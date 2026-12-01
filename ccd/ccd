@@ -9571,6 +9571,8 @@ EOF
   echo docs-folder; echo docs-folders-v1   # native Docs parity X2 P2.1 (spec 2026-11-18 section 4.1): the outside-folder registry verb, and the token that says this ccd takes its three shapes (--list, --add --path, --remove) and `docs-folder-read`, which P2.2 adds beside it; the server sends either only behind the token
   echo docs-folder-read   # native Docs parity X2 P2.2 (spec 2026-11-18 section 4.1 "Reading"): the read verb of a registered outside folder, its four ops (tree, show, prepare, range); the token above covers it
   echo kit-homes; echo kit-homes-v1   # Kit W1 A6: the read-only census of the account homes (`ccd kit-homes --all`, one JSON line of names only), and the token that says this ccd takes exactly that argv; the server sends it only behind the token
+  echo kit-run   # Kit W3 PR B: the person's hand run (`ccrc run`); never composed by the server, and refused inside a session
+  echo kit-launches; echo kit-launches-v1   # Kit W3 PR B: the read-only census of the live kit launches (`ccd kit-launches --all`, one JSON line of names and counts), and the token that says this ccd takes exactly that argv; the server and doctor ask it only behind the token
   # ws-title-v1 / ws-wrapper-v1 — this ccd takes `--title <text>` and `--wrapper <lane>` on `ws-add` (named workspaces S1,
   # design 2026-10-20 §4.1). Two tokens, because the two flags are separable: the server sends each only behind its own
   # word, and PLACES IT BEFORE THE PROJECT. An older ccd binds an unknown `--` token as a positional (D-6164): leading,
@@ -26720,7 +26722,7 @@ _kit_launch_ok() {   # id wrapper -> rc 0 iff a live pin's kit can be composed o
   [[ -z "$KIT_WHY" ]] || return 1
   _kit_live_compose "$1" "$2" "" "$KIT_CV" "$KIT_LIST" check
 }
-_kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…" [check] -> KIT_SPAWN_FLAGS, KIT_LIVE_NOTE; rc 1 with KIT_WHY = the record (word[:detail]); reads, writes no home, and with `check` stops before the settings file is written
+_kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…" [check] [workdir] -> KIT_SPAWN_FLAGS, KIT_LIVE_NOTE; rc 1 with KIT_WHY = the record (word[:detail]); reads, writes no home, and with `check` stops before the settings file is written; `workdir` is a hand run's (`kit-run`: its id has no registry row), else the row's
   local id="$1" wrapper="$2" flags="$3" cv="$4" e name pkg cfg sf lf=/dev/null md="$HOME/.claude/CLAUDE.md" wd rw rh pf f="$3" nums v="" base="" run="$REG/kit/run" out tmp="" re="--settings '[^']*'" sre="--settings '([^']*)'"
   local -a ents dirs=()
   KIT_SPAWN_FLAGS="$flags"; KIT_WHY=""
@@ -26748,7 +26750,7 @@ _kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…"
   # The instructions file (M7): `--setting-sources project,local` drops a lane config directory's own CLAUDE.md, and only reaches `$md` as an ancestor of the workdir.
   if [[ -e "$cfg/CLAUDE.md" || -L "$cfg/CLAUDE.md" ]] && [[ ! "$cfg/CLAUDE.md" -ef "$md" ]]; then KIT_WHY="home-instructions-dropped"; return 1; fi
   if [[ -e "$md" ]]; then
-    wd=$(_reg_get "$id" workdir); wd="${wd%/}"
+    wd="${7-}"; [[ -n "$wd" ]] || wd=$(_reg_get "$id" workdir); wd="${wd%/}"
     [[ "$wd" == "$HOME" || "$wd" == "$HOME"/* ]] \
       || { rw=$(cd -P -- "$wd" 2>/dev/null && pwd -P) && rh=$(cd -P -- "$HOME" 2>/dev/null && pwd -P) && [[ "$rw" == "$rh" || "$rw" == "$rh"/* ]]; } \
       || { KIT_WHY="home-instructions-dropped:workdir-outside-home"; return 1; }
@@ -45827,6 +45829,89 @@ cmd_kit_homes() {   # --all
   printf '%s\n' ${homes[@]+"${homes[@]}"} | jq -sc --argjson p "$_KIT_PKG" '{v: 1, verb: "kit-homes", ok: true, homes: ., ccrcPackage: $p}'
 }
 
+cmd_kit_launches() {   # --all
+  # The read-only census of the kit LAUNCHES (Kit W3 PR B, context C12; spec §8 W3, "`overlord-mods` and the census read what a
+  # ccrc launch actually loads"): for every session whose pin reads `live` (`_kit_pin_read`, the one pin reader; a torn pin it
+  # reads as live is listed too, with its refusal), its id, its pinned entries, the word its launch refuses with (`record`, null
+  # when none), and what its own launch settings file (`$REG/kit/run/<id>.settings.json`) holds: its state (`read`, `absent`,
+  # `unreadable`, `malformed`), each hook as its event and the first 12 hex of the sha256 of its command (`_kit_settings`, as
+  # `kit-homes` prints a home's), whether a status line stands, and how many env keys. ONE JSON line, the `LaunchCensusLine` of
+  # `shared/kit.ts`. Names and counts only: never a command, an env key or value, a status line or a path. A shadow pin and a
+  # hand run's file (`kit-run`) are not listed. It writes nothing, takes no lock, and never names the secret directory.
+  [[ $# -eq 1 && "${1-}" == --all ]] || die "usage: ccd kit-launches --all"
+  command -v jq >/dev/null 2>&1 || die "kit-launches: jq is not installed"
+  local f id sf st hooks extra lines=()
+  [[ -d "$REG" && -r "$REG" && -x "$REG" ]] || { jq -nc '{v: 1, verb: "kit-launches", ok: false, detail: "registry-unreadable"}'; return 0; }
+  for f in "$REG"/*.kitpin "$REG"/.*.kitpin; do
+    [[ -e "$f" || -L "$f" ]] || continue
+    id="${f##*/}"; id="${id%.kitpin}"
+    [[ "$id" =~ ^[A-Za-z0-9._-]+$ ]] || continue
+    KIT_LIST="" KIT_WHY=""
+    _kit_pin_read "$id" && [[ "$KIT_MODE" == live ]] || continue
+    sf="$REG/kit/run/$id.settings.json"
+    _kit_settings "$sf"; st="$_KIT_ST"; hooks=$(jq -c '.hooks' <<< "$_KIT_V")
+    # shellcheck disable=SC2016  # the jq program is single-quoted on purpose
+    _kit_json "$sf" '{"statusLine":false,"envKeys":0}' \
+      'if type == "object" then {statusLine: has("statusLine"), envKeys: ((.env // {}) | if type == "object" then length else error("shape") end)} else error("shape") end'
+    [[ "$st" != read || "$_KIT_ST" == read ]] || st="$_KIT_ST"
+    if [[ "$st" == read ]]; then extra="$_KIT_V"; else hooks='[]' extra='{"statusLine":false,"envKeys":0}'; fi
+    lines+=("$(jq -nc --arg id "$id" --arg list "$KIT_LIST" --arg rec "$KIT_WHY" --arg st "$st" --argjson hooks "$hooks" --argjson x "$extra" \
+      '{id: $id, entries: (if $list == "" then [] else [$list | split(",")[] | split("=") | {name: .[0], version: .[1]}] end),
+        record: (if $rec == "" then null else $rec end), settings: {state: $st, hooks: $hooks, statusLine: $x.statusLine, envKeys: $x.envKeys}}')")
+  done
+  printf '%s\n' ${lines[@]+"${lines[@]}"} | jq -sc '{v: 1, verb: "kit-launches", ok: true, launches: sort_by(.id)}'
+}
+
+cmd_kit_run() {   # --kit <v1:live:plain:…> --wrapper <lane> --workdir <dir>
+  # A PERSON'S HAND RUN with the plain role's kit (Kit W3 PR B, `ccrc run`; the coordinator's ruling on Kit W3's open choice 9):
+  # the one write verb of the kit lane that is not server-composed. `ccrc run` asks the server for the route value
+  # (`GET /api/kit/route`, `kitHandRouteOf`) and execs this in the person's own terminal. It composes the launch with the live
+  # arm's own composer (`_kit_live_compose`, for a hand id `hand-<12 hex>` that has no registry row, the workdir passed in), so
+  # every rule and refusal is the fleet's; writes ONLY under `$REG/kit/run/` (the composer's 0600 files), and then execs the
+  # lane's launcher in the workdir with `--settings <that file> --setting-sources project,local` and one `--plugin-dir` per
+  # package, and no `--dangerously-skip-permissions`: the person answers their own prompts. No home is written (R7), and run
+  # by hand without this verb, Claude Code loads its home as before.
+  # THE PERSON'S, NEVER A SESSION'S: it refuses inside a Claude Code session (`CLAUDECODE` set), as `ccrc auth` does, and a
+  # dispatched child is refused it by its deny file (`CHILD_SCOPE_DENY_CCD_VERBS`, shared/api.ts) and the hook's child arm. A
+  # speed bump, not a wall (`env -u CLAUDECODE` runs past it).
+  # ITS OWN OLD FILES: a hand id has no registry row, so `_reg_purge` never sees its files. Before writing, it removes the
+  # REGULAR files in that one directory named `hand-<12 hex>.settings.json` or `hand-<12 hex>.instructions.md` (the composer's
+  # copy of a lane's own CLAUDE.md) and older than 7 days (`find -P -maxdepth 1 -type f`: a link is never followed or removed).
+  # Legitimately a second cleaner beside `_reg_purge`: that one is keyed by a registry row, which a hand run never has. No launch
+  # credential yet (the gateway wave designs its server side).
+  [[ -z "${CLAUDECODE:-}" ]] || die "kit-run-operator-only: a Claude Code session may not start a hand run; nothing was written"
+  local kit="" wrapper="" workdir="" cv="" hid="" f list="" run="$REG/kit/run"
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --kit) [[ $# -ge 2 ]] || die "usage: ccd kit-run --kit <value> --wrapper <lane> --workdir <dir>"; kit="$2"; shift 2 ;;
+      --wrapper) [[ $# -ge 2 ]] || die "usage: ccd kit-run --kit <value> --wrapper <lane> --workdir <dir>"; wrapper="$2"; shift 2 ;;
+      --workdir) [[ $# -ge 2 ]] || die "usage: ccd kit-run --kit <value> --wrapper <lane> --workdir <dir>"; workdir="$2"; shift 2 ;;
+      *) die "usage: ccd kit-run --kit <value> --wrapper <lane> --workdir <dir>" ;;
+    esac
+  done
+  [[ -n "$kit" && -n "$wrapper" && -n "$workdir" ]] || die "usage: ccd kit-run --kit <value> --wrapper <lane> --workdir <dir>"
+  _route_valid kit "$kit" || die "kit-run: the kit value is not a valid route value; nothing was written"
+  [[ "$kit" =~ ^v1:live:plain:([0-9a-f]{64}):([^:]+)$ ]] || die "kit-run: a hand run takes the plain role's composed kit (v1:live:plain:…); nothing was written"
+  list="${BASH_REMATCH[2]}"
+  [[ "$(_kit_entries_digest "$list")" == "${BASH_REMATCH[1]}" ]] || die "kit-run: the kit's entries do not hash to its digest; nothing was written"
+  _is_valid_wrapper "$wrapper" && [[ -x "$WRAPPER_DIR/$wrapper" ]] || die "kit-run: unknown lane '$wrapper' (valid: ${CCRC_ACCOUNTS[*]})"
+  [[ "$workdir" == /* && -d "$workdir" ]] || die "kit-run: the workdir must be an absolute directory"
+  [[ "$workdir" != *"'"* ]] || die "kit-run: the workdir holds a quote"
+  { IFS= read -r cv < "$REG/kit/ccrc/current"; } 2>/dev/null || cv=""
+  [[ "$cv" =~ ^[0-9a-f]{12}$ ]] || die "kit-run: ccrc-package-absent: no ccrc package is staged on this box; nothing was written"
+  hid="hand-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+  [[ "$hid" =~ ^hand-[0-9a-f]{12}$ ]] || die "kit-run: no hand id could be made"
+  if [[ -d "$run" && ! -L "$run" ]]; then
+    while IFS= read -r -d '' f; do
+      [[ "${f##*/}" =~ ^hand-[0-9a-f]{12}\.(settings\.json|instructions\.md)$ ]] && rm -f -- "$f"
+    done < <(find -P "$run" -maxdepth 1 -type f -name 'hand-*' -mtime +7 -print0 2>/dev/null)
+  fi
+  _kit_live_compose "$hid" "$wrapper" "" "$cv" "$list" "" "$workdir" || die "kit-run: kit refused: $KIT_WHY; nothing was launched"
+  cd -- "$workdir" || die "kit-run: cannot enter the workdir"
+  # The flags are ccd's own composition, single-quoted for a shell command line as the spawn line splices them.
+  eval "exec \"\$WRAPPER_DIR/\$wrapper\" $KIT_SPAWN_FLAGS"
+}
+
 _kit_present() {   # path -> rc 0 there, 1 absent, 2 unmeasured (its parent cannot be searched: absent is not a guess)
   [[ -e "$1" || -L "$1" ]] && return 0
   [[ -d "${1%/*}" && ! -x "${1%/*}" ]] && return 2
@@ -51784,6 +51869,8 @@ case "${1:-}" in
   docs-folder) shift; cmd_docs_folder "$@" ;;
   docs-folder-read) shift; cmd_docs_folder_read "$@" ;;
   kit-homes) shift; cmd_kit_homes "$@" ;;
+  kit-launches) shift; cmd_kit_launches "$@" ;;
+  kit-run) shift; cmd_kit_run "$@" ;;
   version)   shift; cmd_version "$@" ;;
   *) echo "usage: ccd {start|ensure|supervise|enable|stop|forget|hibernate|swap|swap-self|carry-dedupe|prefer|ls|menu|attach|clip|caps|ws-add|ws-rm|ws-rename|ws-gc|ws-archive|ws-restore|ws-attic|ws-audit|path-users|ws-reap|ws-reclaim|ws-expire|ws-collect|ws-orphan|scratch-rescue|ws-shed-deps|ws-lease-mark|ws-lease-audit|ws-hold|ws-release|ws-title|coord-pause|reclaim-pause|testbox-remote|pane-scope-stop|scope-sweep-busy|delegation-adopt|keep-awake|limit-watchdog|limit-wait|win-size|account-pane|project-pool|project-add|skill-ensure|route|pool-answer|kit-homes|pr-landing|repo-visibility|pr-template|pr-open|pr-admin-merge|pr-state|pr-train-prove|docs-index|docs-tree|docs-show|docs-fetch|docs-log|docs-show-range|docs-folder|docs-folder-read|version} <args>" >&2; exit 1 ;;
 esac

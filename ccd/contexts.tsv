@@ -859,6 +859,8 @@ cmd_docs_folder	C9
 _docs_folder_py	C9
 cmd_docs_folder_read	C9
 cmd_kit_homes	C12
+cmd_kit_launches	C12
+cmd_kit_run	C12
 _kit_present	C12
 _kit_json	C12
 _kit_names	C12

@@ -123,7 +123,7 @@ describe('ccd kit-run', () => {
     expect(fs.existsSync(path.join(h.home, 'launched-argv'))).toBe(false);
   });
 
-  it('removes its own hand files older than 7 days, and keeps a younger one, a link, another name and a row\'s file', () => {
+  it('removes its own hand files (settings and instructions copy) older than 7 days, and keeps a younger one, a link, another name and a row\'s file', () => {
     fs.mkdirSync(runDir(), { recursive: true });
     const at = (name: string, days: number, body = '{}'): string => {
       const f = path.join(runDir(), name);
@@ -133,6 +133,9 @@ describe('ccd kit-run', () => {
       return f;
     };
     const old = at('hand-000000000001.settings.json', 8);
+    // The composer's copy of a lane's own CLAUDE.md (PR A, D-9202) is the hand run's too, and goes the same way.
+    const oldCopy = at('hand-000000000001.instructions.md', 8, '# lane instructions');
+    const youngCopy = at('hand-000000000002.instructions.md', 3, '# lane instructions');
     const young = at('hand-000000000002.settings.json', 3);
     const other = at('hand-x.settings.json', 30);
     const row = at('lane-a-project-a.settings.json', 30);
@@ -144,7 +147,8 @@ describe('ccd kit-run', () => {
     const r = kitRun(ARGS());
     expect(r.code, r.stderr).toBe(0);
     expect(fs.existsSync(old)).toBe(false);
-    for (const kept of [young, other, row, target]) expect(fs.existsSync(kept), kept).toBe(true);
+    expect(fs.existsSync(oldCopy)).toBe(false);
+    for (const kept of [young, youngCopy, other, row, target]) expect(fs.existsSync(kept), kept).toBe(true);
     expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
   });
 });

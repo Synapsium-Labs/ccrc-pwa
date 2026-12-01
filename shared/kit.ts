@@ -156,6 +156,28 @@ export interface CensusLine {
   ccrcPackage?: CcrcPackageState;
 }
 
+/** The state of one launch's own settings file, as `ccd kit-launches --all` read it (Kit W3 PR B). */
+export type LaunchSettingsState = 'read' | 'absent' | 'unreadable' | 'malformed';
+const LAUNCH_SETTINGS_STATE_MAP: Record<LaunchSettingsState, true> = { read: true, absent: true, unreadable: true, malformed: true };
+export const LAUNCH_SETTINGS_STATES: readonly LaunchSettingsState[] = Object.keys(LAUNCH_SETTINGS_STATE_MAP) as LaunchSettingsState[];
+
+/** One live kit launch as `ccd kit-launches --all` prints it (Kit W3 PR B): its id, its pinned entries, the word its launch refuses
+ *  with (null when none), and its own settings file's state, hooks (event and fingerprint, as a home's), status line presence and
+ *  env key count. Names and counts only: never a command, an env key or value, or a path. A part not `read` carries no hooks. */
+export interface LaunchCensusEntry {
+  id: string;
+  entries: readonly { name: string; version: string }[];
+  record: string | null;
+  settings: { state: LaunchSettingsState; hooks: readonly CensusHook[]; statusLine: boolean; envKeys: number };
+}
+/** `ccd kit-launches --all`'s one JSON line; `server/src/kit/launchCensus.ts` is its one reader. */
+export interface LaunchCensusLine {
+  v: 1;
+  verb: 'kit-launches';
+  ok: true;
+  launches: readonly LaunchCensusEntry[];
+}
+
 // ─── The route value and the pin (Kit W2, Task 3; spec K8, K13; D-9193) ───────────────────────────────────────────
 
 /** The two modes a kit is minted in. Only `shadow` is minted while the `kit-launch` row's gate stands (Kit W2 PR A). */
@@ -292,6 +314,11 @@ export interface DriftRow {
   /** The ccrc package's state as the census measured it. Optional on the wire (an older server sends none, which the console's
    *  one reader, `driftRowOf`, reads as `unmeasured`); the server always sets it. */
   ccrcPackage?: DriftCcrcPackage;
+  /** What a live pin's launch settings file loads beside its kit (Kit W3 PR B, the launch census): its state, or `unmeasured`
+   *  when the census could not be read or does not list the session, and how many of its hooks are not ccrc's. A hook not
+   *  ccrc's makes the row `differs`. Optional: only a live pin that composes carries it, and only while the fleet box's ccd
+   *  advertises the census. */
+  launchSettings?: { state: LaunchSettingsState | 'unmeasured'; foreignHooks: number };
 }
 
 // ─── The seed and the doors' read answers (Task B1: the console reads them, so the PWA imports no server file) ────────
