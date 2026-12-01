@@ -27,6 +27,7 @@ import { STALL_REPLY_WAITING_PREFIX, STALL_REPORT_PREFIX, STALL_WAIT_PREFIX } fr
 import { dequeuedSubject, mergedSubject } from '../src/coord/rundefs.js';
 import { LANDING_EJECTION_KINDS, LANDING_ENTRY_STATES } from '../../shared/landingLine.js';
 import { clientRoutes } from './ccrcApiTable.js';
+import { COORD_SKILL_ROUTE_FILES } from './routeRegistrations.js';
 import { COLLECT_LANE_LIVE_MARKER } from '../src/collectLane.js';
 import type { DoneClaim } from '../src/coord/fingerprint.js';
 import {
@@ -738,19 +739,12 @@ describe('the coordinator skill: linkage', () => {
     return routes;
   };
 
-  // `coord/routes.ts` ONLY (fix, review finding 9) — not the whole server
-  // tree `serverSources()` walks: that file is the coordinator's entire
-  // domain by its own docstring ("MAIL LIVES HERE; RUN ROUTES ARE TASK 9's,
-  // in this same file"), so it is the one place a route this skill OUGHT to
-  // name can be added, renamed or deleted. Scoping the reverse direction to
-  // the whole server would also flag every unrelated PWA route (`/api/
-  // accounts`, `/api/notify`, …) that the coordinator has no business
-  // knowing about.
+  // Only coordinator corpus files, not unrelated PWA routes. The review-rounds door (D-8125)
+  // and the Flows outcome door register from their own files beside the routes they extend.
   const registeredCoordRoutes = (): Set<string> => {
     const routes = new Set<string>();
-    // D-8125: the coordinator's review-rounds door registers from its own file, beside the run routes it extends.
-    for (const f of ['routes.ts', 'reviewRoundsRoute.ts']) {
-      const src = readFileSync(path.join(root, 'server/src/coord', f), 'utf8');
+    for (const f of COORD_SKILL_ROUTE_FILES) {
+      const src = readFileSync(path.join(root, 'server/src', f), 'utf8');
       for (const m of src.matchAll(/app\.(get|post)\(\s*'([^']+)'/g)) {
         routes.add(`${m[1]!.toUpperCase()} ${m[2]}`);
       }
@@ -938,7 +932,7 @@ describe('the coordinator skill: linkage', () => {
       // The corpus is DERIVED, so the message names what it actually read
       // rather than a two-file list that went stale when `peer-protocol.md`
       // joined and staler again with `resume.md`.
-      expect(named.has(r), `${r} is registered in coord/routes.ts but is named nowhere in the route ` +
+      expect(named.has(r), `${r} is registered on the coordinator surface but is named nowhere in the route ` +
         `corpus (SKILL.md + ${REFERENCE_NAMES.filter((n) => !ROUTE_CORPUS_EXCLUDES.has(n)).join(', ')})`)
         .toBe(true);
     }

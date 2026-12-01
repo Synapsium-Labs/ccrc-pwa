@@ -254,6 +254,22 @@ describe('the Flows doors', () => {
     await app.close();
   });
 
+  it('refuses the programmes read when the latest-outcome query fails, rather than omitting the outcome', async () => {
+    const { app, coord } = await open();
+    try {
+      const id = await create(app, { template: 'ccrc' });
+      await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+      coord.setDefaultFlow(id);
+      coord.openRun({ program: 'programme-a', title: 'wave 1', project: 'project-a', wave: 1, waveOf: 1, claimedBy: 'lane-a-project-a' });
+      const url = `/api/flows/${id}/programmes`;
+      expect((await app.inject({ method: 'GET', url })).json()).toMatchObject({ programmes: [{ slug: 'programme-a' }] });
+      coord.db.exec('ALTER TABLE flow_outcomes RENAME TO flow_outcomes_gone');
+      const res = await app.inject({ method: 'GET', url });
+      expect(res.statusCode, res.body).toBe(503);
+      expect(res.json()).toMatchObject({ ok: false, error: 'unavailable' });
+    } finally { await app.close(); }
+  });
+
   // Review 4528 F3 (and F1, F2): one fixture over both new SQL reads, through the real store. Each programme goes red on one
   // mutation: reading the highest wave whatever its state (a), counting a closed review run (b), dropping the work-run
   // filter (c), taking the state column on trust (d), and reading every work run as open (e, wave 9's round 2 review).

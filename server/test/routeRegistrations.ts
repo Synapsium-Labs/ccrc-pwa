@@ -11,6 +11,9 @@ export const here = path.dirname(fileURLToPath(import.meta.url));
 export const REPO = path.resolve(here, '..', '..');
 export const read = (rel: string): string => readFileSync(path.join(REPO, rel), 'utf8');
 
+/** src-relative registration files whose routes must be named by the coordinator skill in both directions. */
+export const COORD_SKILL_ROUTE_FILES = ['coord/routes.ts', 'coord/reviewRoundsRoute.ts', 'flows/outcomeRoute.ts'] as const;
+
 export const COORD_SRC = read('server/src/coord/routes.ts');
 export const SERVER_SRC = read('server/src/server.ts');
 /** The THIRD file that registers routes (update-management W2, design 2026-09-20

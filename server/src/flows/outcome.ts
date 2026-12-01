@@ -3,23 +3,24 @@
 // and returned, and nothing is sent. Only an instruction or a skill block takes a reported outcome: a protocol step is the
 // run machine's to observe (spec §5) and a gate is the server's to measure (wave 4).
 import { renderFlowPrompt, type FlowDoc, type FlowParse, type FlowVar } from '../../../shared/flows.js';
+import { utf8Bytes } from '../../../shared/utf8.js';
 
 export type OutcomeVerdict =
   | { ok: true; blockId: string; outcome: string; next: string; wouldSend: string }
   | { ok: false; refusal: 'bad-request' | 'conflict'; detail: string };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const utf8 = (s: string): number => new TextEncoder().encode(s).length;
 
-/** What entering `next` would do: compose a prompt (its size and what the server could not fill), observe a protocol
- *  step, or measure a gate. */
+/** What entering `next` would do: compose a prompt, observe a protocol step, or measure a gate.
+ *  `bytes=` counts the rendered prompt alone, including skill text but excluding the role's kickoff prefix.
+ *  Wave 2's dispatch-brief shadow counts the prefix too (D-9215). */
 export function wouldSendOf(doc: FlowDoc, next: string, vars: Partial<Record<FlowVar, string>>): string {
   const b = doc.blocks.find((x) => x.id === next);
   if (!b) return `nothing: ${next} is not a block`;
   if (b.kind === 'protocol') return `observe ${b.step}`;
   if (b.kind === 'gate') return `measure ${b.gate?.kind ?? 'gate'}`;
   const r = renderFlowPrompt(b, vars);
-  return `send ${b.role} ${next} bytes=${utf8(r.text)} missing=${r.missing.length ? r.missing.join(',') : 'none'}`;
+  return `send ${b.role} ${next} bytes=${utf8Bytes(r.text)} missing=${r.missing.length ? r.missing.join(',') : 'none'}`;
 }
 
 /** `{ block, outcome }` against the programme's pinned flow. `doc` null: the programme pinned none, or its version

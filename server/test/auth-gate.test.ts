@@ -110,7 +110,10 @@ function scanRoutes(file: string): ScannedRoute[] {
     .map((m) => ({ method: m[1]!.toUpperCase(), routePath: m[2]!, file }));
 }
 
-/** THIRTY-EIGHT files register routes since Kit (`server/src/kit/routes.ts`: six session-gated routes, registered from `server.ts`);
+/** FORTY-ONE files register routes since the Flows outcome door (`server/src/flows/outcomeRoute.ts`: one box-token lane);
+ *  FORTY since SC1's document-section comments read (`server/src/coord/docCommentsRoutes.ts`); THIRTY-NINE since the
+ *  Flows operator doors (`server/src/flows/routes.ts`); THIRTY-EIGHT since Kit (`server/src/kit/routes.ts`: six session-gated
+ *  routes, registered from `server.ts`);
  *  THIRTY-SEVEN since the act read and its Seen door (`server/src/coord/overlordActRoutes.ts`, Overlord W2 act reads A:
  *  one box-token route IN EXEMPT and one session-gated route, registered from `server.ts`); THIRTY-SIX since the coordinator's request doors (`server/src/coord/requestRoutes.ts`, Overlord W2 coordinator doors:
  *  its four box-token routes, registered from `registerCoordRoutes`); THIRTY-FIVE since the label card doors (`server/src/coord/labelCardRoutes.ts`, Overlord W2 label queue:

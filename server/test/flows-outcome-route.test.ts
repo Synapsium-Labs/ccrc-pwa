@@ -32,9 +32,9 @@ async function rig(): Promise<{ app: FastifyInstance; coord: CoordStore }> {
   const flowId = coord.createFlow(ccrc(), { template: 'ccrc', version: 1 }, 1);
   coord.publishFlow(flowId, ccrc(), 2);
   coord.setDefaultFlow(flowId);
-  coord.openRun({ program: 'prog-a', title: 'A', project: 'project-a', wave: 1, waveOf: 2, claimedBy: 'lane-a' });
+  coord.openRun({ program: 'prog-a', title: 'A', project: 'project-a', wave: 1, waveOf: 2, claimedBy: 'lane-a', claimedByUuid: 'u-lane-a' });
   coord.setDefaultFlow(null);
-  coord.openRun({ program: 'prog-b', title: 'B', project: 'project-a', wave: 1, waveOf: 2, claimedBy: 'lane-b' });
+  coord.openRun({ program: 'prog-b', title: 'B', project: 'project-a', wave: 1, waveOf: 2, claimedBy: 'lane-b', claimedByUuid: 'u-lane-b' });
   return { app, coord };
 }
 const post = (a: FastifyInstance, url: string, payload: unknown, headers: Record<string, string> = HEADERS) =>
@@ -47,6 +47,14 @@ describe('decideOutcome (L1)', () => {
     expect(decideOutcome(doc, true, { block: 'brainstorm', outcome: 'done' }, {})).toMatchObject({ ok: true, next: 'spec-approved', wouldSend: 'measure approval' });
     expect(wouldSendOf(doc.doc, 'verify', {})).toBe('observe verify');
     expect(wouldSendOf(doc.doc, 'build', {})).toMatch(/^send worker build bytes=\d+ missing=plan\.path$/);
+  });
+  it('counts the rendered UTF-8 prompt, including skill text but not a kickoff prefix', () => {
+    const flow = ccrc();
+    const build = flow.blocks.find((block) => block.id === 'build')!;
+    build.skill = 'sample';
+    build.prompt = 'café 🧭';
+    // "Run the sample skill.\n\n" is 23 bytes; the prompt adds 10.
+    expect(wouldSendOf(flow, 'build', {})).toBe('send worker build bytes=33 missing=none');
   });
   it('refuses a protocol step, a gate, an unknown block or outcome, and a programme with no flow', () => {
     expect(decideOutcome(doc, true, { block: 'verify', outcome: 'verified' }, {})).toMatchObject({ ok: false, refusal: 'conflict' });
@@ -80,13 +88,22 @@ describe('POST /api/coord/programmes/:slug/flow-outcome', () => {
       value: expect.objectContaining({ blockId: 'build', outcome: 'done', nextBlock: 'verify', byId: 'lane-a' }) });
   });
 
-  // SHADOW ONLY (brief item 5, plan Global Constraints): a recorded outcome sends no mail and moves no run.
-  it('sends nothing and moves no run: the outcome row is the only write', async () => {
+  it('refuses a current pane when the programme is bound to an older incarnation of the same coordinator', async () => {
+    const r = await rig();
+    r.coord.db.prepare('UPDATE programs SET coordinatorUuid = ? WHERE slug = ?').run('u-older', 'prog-a');
+    const res = await post(r.app, URL_A, { ...as(), block: 'build', outcome: 'done' });
+    expect(res.statusCode, res.body).toBe(403);
+    expect(res.json()).toMatchObject({ ok: false, error: 'not-your-programme' });
+    expect(count(r.coord)).toBe(0);
+  });
+
+  // SHADOW ONLY (brief item 5, plan Global Constraints): no new mail, feed, events or rejections, and no run change.
+  it('records an outcome without changing runs or adding mail, deliveries, feed, events or rejections', async () => {
     const r = await rig();
     const snapshot = () => ({
-      mail: (r.coord.db.prepare('SELECT COUNT(*) AS n FROM mail').get() as { n: number }).n,
-      deliveries: (r.coord.db.prepare('SELECT COUNT(*) AS n FROM mail_deliveries').get() as { n: number }).n,
-      runs: r.coord.db.prepare('SELECT id, state, wave, claimedBy FROM runs ORDER BY id').all(),
+      appended: ['mail', 'mail_deliveries', 'feed_events', 'run_events', 'programme_events', 'mail_rejections']
+        .map((table) => r.coord.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()),
+      runs: r.coord.db.prepare('SELECT * FROM runs ORDER BY id').all(),
     });
     const before = snapshot();
     expect((await post(r.app, URL_A, { ...as(), block: 'build', outcome: 'done' })).statusCode).toBe(200);
@@ -106,6 +123,34 @@ describe('POST /api/coord/programmes/:slug/flow-outcome', () => {
     const gone = await post(r.app, URL_A, { ...as(), block: 'build', outcome: 'done' });
     expect(gone.statusCode, gone.body).toBe(409);
     expect(gone.json()).toMatchObject({ ok: false, error: 'conflict', detail: 'the pinned version cannot be read' });
+    expect(count(r.coord)).toBe(0);
+  });
+
+  it('answers 503 when reading the pin fails after ownership was checked', async () => {
+    const r = await rig();
+    r.coord.db.exec('ALTER TABLE programs DROP COLUMN flowVersion');
+    const res = await post(r.app, URL_A, { ...as(), block: 'build', outcome: 'done' });
+    expect(res.statusCode, res.body).toBe(503);
+    expect(res.json()).toMatchObject({ ok: false, error: 'unavailable' });
+    expect(count(r.coord)).toBe(0);
+  });
+
+  it('answers 503 when the outcome cannot be inserted', async () => {
+    const r = await rig();
+    r.coord.db.exec('ALTER TABLE flow_outcomes RENAME TO flow_outcomes_gone');
+    const res = await post(r.app, URL_A, { ...as(), block: 'build', outcome: 'done' });
+    expect(res.statusCode, res.body).toBe(503);
+    expect(res.json()).toMatchObject({ ok: false, error: 'unavailable' });
+    r.coord.db.exec('ALTER TABLE flow_outcomes_gone RENAME TO flow_outcomes');
+    expect(count(r.coord)).toBe(0);
+  });
+
+  it('answers 409 when the pinned version exists but its document cannot be parsed', async () => {
+    const r = await rig();
+    r.coord.db.prepare('UPDATE flow_versions SET doc = ?').run('not JSON');
+    const res = await post(r.app, URL_A, { ...as(), block: 'build', outcome: 'done' });
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json()).toMatchObject({ ok: false, error: 'conflict', detail: 'the pinned version cannot be read: the stored document is not JSON' });
     expect(count(r.coord)).toBe(0);
   });
 

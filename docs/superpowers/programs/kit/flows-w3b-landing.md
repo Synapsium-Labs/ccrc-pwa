@@ -60,7 +60,7 @@ The index is `(program, flowId, at)`, because the programmes read asks for a pro
 
 The built wave counted 112, then 125 and 126 on the stacked branch; none of those slots is this one, so the two commits that
 renumbered and recounted (`c0280a2962`, `1cee3a5859`) were re-derived, not brought: the slot comment, `coord-db`'s version
-and table pins, and the reopen replays in `run-close-switch` and `limit-samples-store` account for the added table.
+pins, and the reopen replays in `run-close-switch` and `limit-samples-store` account for the added table.
 The latter replays 23 migrations from immediately before `limit_samples`.
 
 ## 4. Rules the branch was brought up to
@@ -92,8 +92,8 @@ The latter replays 23 migrations from immediately before `limit_samples`.
   outcome must be declared in that pinned version before anything is recorded. Refusal details can describe invalid
   inputs, so the POST uses the existing write-answer mask. A route test proves the refusal masks an assembled
   credential in an invalid outcome and leaves the outcome table unchanged.
-- **Shadow only:** a case snapshots mail, deliveries and every run's state, wave and claimant around a recorded outcome:
-  the only write is the outcome row.
+- **Shadow only:** a case compares the run rows and counts mail, deliveries, feed, run and programme events, and rejections
+  before and after a report. Those are unchanged, and one outcome row is added.
 
 ## 5. The carried fixes (wave 9's round 2 review)
 
@@ -109,7 +109,7 @@ The latter replays 23 migrations from immediately before `limit_samples`.
    both fixes, `flows-screen` is green (22 of 22).
 3. **Wave 3a's plan.** Its interface line said `waveOf: number`; it says `number | null`, with a landing remark that the
    facts type landed as `FlowRunFacts` with `works`. That is an existing plan file, so the head commit carries a
-   `Ledger-Edit:` trailer naming this brief.
+   `Ledger-Edit:` trailer explaining the nullable `waveOf` correction.
 
 ## 6. Peers
 
@@ -125,12 +125,7 @@ The latter replays 23 migrations from immediately before `limit_samples`.
   after the shadow has run, and is not this wave (plan Decision 4).
 - **Only the bound coordinator reports.** A worker's outcome reaches its coordinator by mail as today; a worker reporting
   directly would need its own ownership rule (plan Decision 2).
-- **A deleted flow's id.** `flows.id` is an `INTEGER PRIMARY KEY` without `AUTOINCREMENT`, so after the newest flow is
-  deleted its id can be taken again, and an outcome recorded against the deleted flow would then show on the new flow's
-  page if the same programme pins it. A flow a programme pins cannot be deleted (wave 2), so this needs a programme to
-  report, move to another flow, the old flow to be deleted as the newest, and a new flow to take its id and be pinned by
-  the same programme. Follow-up `flows-outcome-flow-identity`: key the outcome by the version's own identity, or never
-  reuse a flow id.
+- **Deletion keeps history.** A deleted flow's outcomes remain in `flow_outcomes`; `flows.id` is `AUTOINCREMENT` and is not reused.
 - **The read is one query per pinning programme** for its newest outcome, beside wave 3a's per-programme run reads; fine
   at today's counts.
 - **The Flows writes still ask no account gate** (wave 7's limit, follow-up `flows-doors-account-gate`). The outcome door
@@ -151,3 +146,26 @@ The latter replays 23 migrations from immediately before `limit_samples`.
   shadow label, vertical wrapping without page overflow and no page errors at 390 and 1440 px. Screenshots:
   `flows-editor-outcome-390.png` and `flows-editor-outcome-1440.png`. Neither bar changed, so the separate bar suite did
   not run. The whole suite was not run.
+
+## 9. Fix round 1
+
+- **The coordinator can report.** `ccrc-api programme outcome <slug> --json -` sends `block` and `outcome` through the
+  closed client table. It rejects caller-supplied identity and appends the pane's ID and UUID last, like `programme remaining`.
+  The client, its tests and both prose counts were edited by exact peer approval (the main packet and its one-line addendum).
+  There is no new capability or shared API change: an older server's 404 is returned unchanged and records nothing. The two
+  client cases first failed with `unknown-verb`; both pass with the new row. The coordinator reference now documents the lane,
+  and the coordinator-corpus and route parities both check its owning file.
+- **The refusal pins distinguish the failures.** Omitting the UUID from the binding check turned the stale-incarnation case
+  from 403 to 200; folding an unreadable latest-outcome query into null turned the programmes read from 503 to 200. Only
+  those two cases failed with the mutants in place (28 others passed); both production guards were restored. Separate cases
+  cover 503 on a pin-query or insert failure and 409 on an invalid pinned version. The shadow case compares complete run
+  rows and the side-effect table counts, not just mail.
+- **Bytes and history.** D-9215 uses the shared UTF-8 counter for the rendered prompt and any skill instruction, excluding
+  the kickoff prefix. The test measures 33 bytes for a skill instruction and a multibyte prompt. The proposed flow-ID reuse
+  follow-up was dropped: the creation migration uses `AUTOINCREMENT`, so retained history cannot attach to a reused ID.
+- **Scoped verification.** The 31-file server review run passed 1,640 tests (four skipped) on the test box. The local client
+  batch passed 691/691 across 15 files. On the test box the existing closed-stdout inbox case got empty stderr instead of
+  the expected write-failure line, both in the earlier batch and in isolation (27 other cases passed); it still made one GET
+  and no ack. The same file passed 28/28 locally in isolation. No inbox logic changed. The console passed 22/22 and the
+  Flows browser file passed 13/13. Server source and PWA typechecks passed. The server test typecheck was killed by the
+  shared test slice's memory cap twice (exit 137), including with one checker. The full suite was not run.
