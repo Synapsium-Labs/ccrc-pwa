@@ -33,7 +33,7 @@ build before the switch relies on it. Everything else (staging, the claim, the d
 | T9 | No nudge as new after a shown mail; today's replay stays as a reminder, at rest | One delivery, and the at-least-once backstop stays |
 | T10 | Armed by a `turn-mail` row on Settings' Shadow lanes card | The existing session-gated switch for a shadow lane; census unchanged |
 | T11 | E and `mailhold-notice-live` retire; `mailhold-refuse-live` stays as built | The mail replaces E's notice; A is out of this revision's scope |
-| T12 | The designated Overlord is staged and shown mail mid-turn like any session (the operator's answer, reversing the recommendation); its operator messages and the other fixed-line kinds are never staged | The operator's answer to §11 Q2; operator messages move through the private store's own table |
+| T12 | The designated Overlord is staged and shown mail mid-turn like any session (the operator's answer, reversing the recommendation), once its `inbox` door is extended to read and ack generic mail and the Overlord design's §3.8 is amended; its operator messages and the other fixed-line kinds are never staged | The operator's answer to §11 Q2; operator messages move through the private store's own table |
 | T13 | Typing into a running turn stays out | The rate-limit menu can turn a digit or Enter into a switch to usage credits |
 | T14 | coord-deaf's clock starts at the receipt; a shown mail leaves coord-blocked's set | The coordinator's ruling of fix round 1: the mail was read |
 
@@ -115,6 +115,19 @@ Check 4600's carries (call 2694), for the build plan as well:
 - Table 4's "Q3 rules this shape out" should read "rules it out as an answer to the trust question": Q1 still offers
   sender and subject for a peer's mail.
 
+Check 4611's carries (call 2721), for the build plan as well:
+
+- The reason §3.1 gives for "an unmeasured designation stages nothing" is not the sweep's: the mail sweep returns for
+  every session when the designation read is unmeasured, before any row is matched. §3.5's order (renewal hold, then
+  designation) is the reverse of the code's read order (designation first). Say the sweep's reason and its order.
+- The designation tombstone rests on the in-process designation episode, so a change while the server is down is
+  missed; and after a change the old Overlord session's pending timer and inbox-wake rows read as generic and could be
+  staged to it. Re-read the designation at start, and hold those rows.
+- Measure whether `PreToolUse` fires on the Overlord's door-process tool calls, and say what the stall watch does with a
+  mail shown to the Overlord and never acked.
+- Staging a relay the Overlord sent writes its text to a file any same-user session can read, beside the Overlord
+  design's rule that mail from or to `overlord` is served only to its recipient (H7). Give it a line in §4.1.
+
 ## Fix round 1 (review 4582, ruled by call 2663)
 
 | Finding | What changed |
@@ -185,14 +198,25 @@ What follows from the Overlord answer, and where the spec says it:
 | Who is staged | The designated Overlord's main thread, under every rule of §3.1, renewal hold and handover rule included | In short, §3.1, T12 |
 | Its operator messages | Still `operator-message` rows on the private store's path: a fixed-line kind, never staged, busy or not; so are its inbox wake, timer lines, the spot-probe notice and a report held for its inbox | §3.1, §6 |
 | An unmeasured designation | Nothing is staged that pass, because the three designated-only rows then answer as generic mail | §3.1, §3.5, §6 |
-| Its block | The Overlord has no shell and no mail verb, so its last line names its own `inbox` door, not `ccrc-api`, and the urgent sentence is left out (push, commit and merge are not its acts) | §3.2, §6 |
+| Its block | The Overlord has no shell and no mail verb, and today no door of its reads or acks a generic mail. The build extends its existing `inbox` door (one door, no second) to read and ack generic mail addressed to it, and its block's last line names that door, not `ccrc-api`; the urgent sentence is left out (push, commit and merge are not its acts). Until that door ships, nothing is staged to it (check 4611's F1, call 2721) | §3.1, §3.2, §6, Later |
 | The designation tombstone (round 1's F5) | Kept, for a new reason: a change of designation either way tombstones the moved session's files, so they are staged again with the lines that reader can follow; nothing is lost | §3.3, §3.5, §6 |
 | Renewal and handover (round 2's F3) | Unchanged and apply to the Overlord as to any session: a renewing Overlord's files are tombstoned, and the operator's handover ask is never staged while `draining` or `checkpointed` | §3.1, §3.5, §6 |
-| Trust | The residual now reaches the session with the widest grants; it is bounded there by the Overlord's own rule that only operator messages, grants and the server's rows carry authority, and an operator message never rides the carrier | §4.1 |
-| The Overlord design | Its trust section (§3.8) is amended in a later change to say its main thread is shown mail mid-turn | Later |
+| Trust | The residual now reaches the session with the widest grants. The Overlord design's §3.8 says prompt-level rules fail and structure holds, and its H7 says bodies are never typed; showing a fenced body departs from H7. The bound is structural: authority comes only from operator messages, grants and server rows, none of which rides the carrier, and the fence (check 4611's F2, call 2721) | §4.1 |
+| The Overlord design | Its trust section (§3.8) is amended in a later change to admit the departure; staging to the Overlord waits until it lands | §3.2, §4.1, Later |
 
-Figure captions and §10 never named the Overlord, so they are unchanged. For the build plan: measure that the Overlord's
-launch profile runs the session hook on its door calls, and name the door that settles a generic mail it was shown.
+Figure captions and §10 never named the Overlord, so they are unchanged. T12 stays Proposed, like Table 6's other rows,
+until the operator approves the revision: the answers settle §11's questions, not the revision (check 4611's F3).
+
+The build order for the Overlord, from these answers and check 4611:
+
+1. Amend the Overlord design's §3.8 to admit a fenced mail body shown mid-turn, bounded as the spec's §4.1 says. Gate:
+   staging to the Overlord waits until it lands.
+2. Extend the `inbox` door to list, read and ack generic mail addressed to the designated Overlord, with the red cases of
+   the spec's §6 ("The Overlord's door"): it reads and acks such a mail, the ack moving the row as `mail ack` does; it
+   refuses a mail addressed to another session and an operator message's id on the generic path; it refuses a caller
+   that is not the designated session, as today. Gate: staging to the Overlord waits until it ships.
+3. Measure that the Overlord's launch profile runs the session hook's `PreToolUse` on its door-process tool calls.
+4. Only then stage to the Overlord, and render its block naming the extended door.
 
 ## Checks run
 
