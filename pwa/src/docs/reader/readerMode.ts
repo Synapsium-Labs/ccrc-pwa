@@ -229,6 +229,9 @@ export function readerModeStep(state: ReaderModeState, event: ReaderModeEvent): 
       // cover; the block screen takes no focus, and its Reload is first in the tab order.
       return state.on ? exited(state, { leaveFullScreen: true, stopReading: true, tail: 'step-back', focus: false }) : NOTHING(state);
     case 'full-screen-lost':
+      // Still the fill: this entry never held full screen (the browser grants a request before it fires the entering change), so
+      // the event is the late change of an earlier exit, dispatched after this entry's request (wave 82, D-9232).
+      if (state.on && state.how === 'fill') return NOTHING(state);
       // Never `step-back` at once: the browser's own pop may be in flight, so the step-back waits for `settled`.
       return state.on ? exited(state, { leaveFullScreen: false, stopReading: true, tail: 'await-settle' }) : NOTHING(state);
     case 'settled':
