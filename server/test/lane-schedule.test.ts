@@ -524,9 +524,9 @@ describe('the four reclaim lanes (D-5862, PR 3)', () => {
 });
 
 describe('every throttle is on the monotonic clock (OA-C4, ruled (a) on #803)', () => {
-  it('no row of LANE_SCHEDULE is on the wall clock: 70 of 70 are monotonic (the follow-up lane, Overlord W2 §5.4; the act journal\'s head-signing lane, Overlord W2 act journal A; the done-test lane, Overlord W2 done tests B; the label lane, Overlord W2 label queue; the Overlord readiness lane, Overlord §6.4; the authority witness lane, Overlord W1 §7.6; the limit sampler, Overlord W1 serviceability B; the sequence retention lane, Overlord §10.4; the Overlord inbox wake, W1 inbox Task 4; the coordinator advisor count lane, D-8971; the disk-lane stall alert, D-8955; the coordinator skill rollout mail, D-8126 A9-3; the block-wake lane, D-8126; the Linear plan sync, D-8182; the Linear drift pass, D-8183; the Linear migration, D-8186; the disk alarm, the tmp census and the stale-archive arm are rows, D-7895; the stuck verdict pass, D-8071; the run-close lane, D-8077; the case lane, Overlord §10.5; the generations lane, Overlord §3.3.11; the launch-profile lane, Overlord §3.6; the timers lane, Overlord §3.3.12; the quiz lane, Overlord §3.3.9; the push outbox lane, Overlord §6.7; the response lane, Overlord §4.3; the overlaps arm, Overlord §5.5; the forecast lane, Overlord §5.6; the decision anchors lane, Overlord W2; the skill self-install lane, D-8126; the mailhold projection, mid-turn mail PR 4; the admission wake, D-6095)', () => {
+  it('no row of LANE_SCHEDULE is on the wall clock: 71 of 71 are monotonic (the fleet-ticket lane, D-9206; the follow-up lane, Overlord W2 §5.4; the act journal\'s head-signing lane, Overlord W2 act journal A; the done-test lane, Overlord W2 done tests B; the label lane, Overlord W2 label queue; the Overlord readiness lane, Overlord §6.4; the authority witness lane, Overlord W1 §7.6; the limit sampler, Overlord W1 serviceability B; the sequence retention lane, Overlord §10.4; the Overlord inbox wake, W1 inbox Task 4; the coordinator advisor count lane, D-8971; the disk-lane stall alert, D-8955; the coordinator skill rollout mail, D-8126 A9-3; the block-wake lane, D-8126; the Linear plan sync, D-8182; the Linear drift pass, D-8183; the Linear migration, D-8186; the disk alarm, the tmp census and the stale-archive arm are rows, D-7895; the stuck verdict pass, D-8071; the run-close lane, D-8077; the case lane, Overlord §10.5; the generations lane, Overlord §3.3.11; the launch-profile lane, Overlord §3.6; the timers lane, Overlord §3.3.12; the quiz lane, Overlord §3.3.9; the push outbox lane, Overlord §6.7; the response lane, Overlord §4.3; the overlaps arm, Overlord §5.5; the forecast lane, Overlord §5.6; the decision anchors lane, Overlord W2; the skill self-install lane, D-8126; the mailhold projection, mid-turn mail PR 4; the admission wake, D-6095)', () => {
     expect(LANE_SCHEDULE.filter((r) => r.clock === 'wall').map((r) => r.name), 'a throttle on Date.now()').toEqual([]);
-    expect(LANE_SCHEDULE.filter((r) => r.clock === 'mono')).toHaveLength(70);
+    expect(LANE_SCHEDULE.filter((r) => r.clock === 'mono')).toHaveLength(71);
   });
 
   it('the runner throttles a monotonic row on the monotonic reading: a wall step back runs it at its cadence, a step forward never early', () => {
@@ -764,6 +764,13 @@ describe('the follow-up lane row (Overlord W2, plan w2-follow-up.md Task 5, FU10
     });
     // Never the timers row (C65): a follow-up is not a timer, so the two rows are two rows.
     expect(LANE_SCHEDULE.filter((r) => r.name === 'followUps' || r.name === 'timers')).toHaveLength(2);
+  });
+});
+
+describe('the fleet-ticket lane row (D-9206)', () => {
+  it('has the landed reader\'s shape: the PR lane\'s beat, skip, the PR lane\'s stuck age, its own warning', () => {
+    const landed = laneRow('landed')!;
+    expect(laneRow('fleetTickets')).toEqual({ ...landed, name: 'fleetTickets', warnKey: 'ccrc-server: the fleet ticket lane failed' });
   });
 });
 

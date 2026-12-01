@@ -363,6 +363,33 @@ describe('plan tickets and epics', () => {
       expect(plan.planOf('prog-a').epics.map((e) => e.tickets.map((t) => [t.key, t.state]))).toEqual([[['t1', 'open']], []]);
     });
 
+    /** A pull request's ticket as the fleet files it (D-9207): source `fleet`, `started`, no run. */
+    const fleetify = (key: string): void => {
+      coord.db.prepare("UPDATE plan_tickets SET source = 'fleet', state = 'started', runId = NULL WHERE key = ?").run(key);
+    };
+
+    it('a started fleet ticket moves to another epic; its drop is plan-bad-body; a started run ticket still answers plan-runs-open', async () => {
+      await put(TWO);
+      fleetify('t1');
+      const dropped = await send('/api/programmes/prog-a/plan/tickets/move', { ticket: 't1', drop: { why: 'cut' } });
+      expect([dropped.statusCode, errorOf(dropped)]).toEqual([400, 'plan-bad-body']);
+      const moved = await send('/api/programmes/prog-a/plan/tickets/move', { ticket: 't1', epic: 'e2' });
+      expect(moved.statusCode).toBe(200);
+      expect(view(moved).epics.map((e) => e.tickets.map((t) => [t.key, t.state, t.source]))).toEqual([[], [['t1', 'started', 'fleet']]]);
+      // a started ticket a run holds is still held
+      coord.db.prepare("UPDATE plan_tickets SET source = 'plan', runId = 3 WHERE key = 't1'").run();
+      const held = await send('/api/programmes/prog-a/plan/tickets/move', { ticket: 't1', epic: 'e1' });
+      expect([held.statusCode, errorOf(held)]).toEqual([409, 'plan-runs-open']);
+    });
+
+    it('epic-drop drops a started fleet ticket with its epic', async () => {
+      await put(TWO);
+      fleetify('t1');
+      const res = await send('/api/programmes/prog-a/plan/epics/drop', { epic: 'e1', why: 'cut' });
+      expect(res.statusCode).toBe(200);
+      expect(view(res).epics[0]!.tickets[0]!.state).toBe('dropped');
+    });
+
     it('a done ticket still answers plan-bad-body', async () => {
       await put(TWO);
       plan.updateTicket(plan.planOf('prog-a').epics[0]!.tickets[0]!.id, { state: 'done' }, 5);

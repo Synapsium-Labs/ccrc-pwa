@@ -225,7 +225,7 @@ export type LaneClock = 'mono' | 'wall';
 export type LaneFlight = 'skip' | 'join' | 'join-rerun' | 'none';
 
 export type LaneName =
-  | 'caps' | 'catalogue' | 'inventory' | 'landingChecks' | 'landingRadar' | 'landed' | 'serverCaps'
+  | 'caps' | 'catalogue' | 'inventory' | 'landingChecks' | 'landingRadar' | 'landed' | 'fleetTickets' | 'serverCaps'
   | 'tasks' | 'usage' | 'pr' | 'names' | 'divergences' | 'lifecycle' | 'readiness' | 'ledgerReconcile' | 'ledgerFloor' | 'drift'
   | 'claimRenew' | 'claimLapse' | 'stalls' | 'blockWakes' | 'admissionWake' | 'idleNudge' | 'mail' | 'mailHold' | 'inboxWake' | 'asks' | 'approvalPrune' | 'digestBeat' | 'pushOutbox'
   | 'childReclaim' | 'collect' | 'archivedExpiry' | 'deadCoordinator' | 'orphanTrees' | 'delegation'
@@ -282,6 +282,13 @@ export const LANE_SCHEDULE: readonly LaneRow[] = [
   {
     name: 'landed', cadenceMs: PR_SWEEP_MS, clock: 'mono', flight: 'skip', staleAfterMs: PR_SWEEP_STUCK_MS,
     warnKey: 'ccrc-server: the landed reader lane failed',
+    derivedFrom: { name: 'PR_SWEEP_MS', reason: 'the reader reads what the PR lane reads, at its beat' },
+  },
+  // D-9206: the fleet-ticket lane files and settles a ticket for a pull request with no run. It reads what the PR lane reads, at
+  // its beat, at most five per-pull-request rows a pass; a pass still running after the PR lane's stuck age is abandoned.
+  {
+    name: 'fleetTickets', cadenceMs: PR_SWEEP_MS, clock: 'mono', flight: 'skip', staleAfterMs: PR_SWEEP_STUCK_MS,
+    warnKey: 'ccrc-server: the fleet ticket lane failed',
     derivedFrom: { name: 'PR_SWEEP_MS', reason: 'the reader reads what the PR lane reads, at its beat' },
   },
   { name: 'serverCaps', cadenceMs: SERVER_CAPS_WRITE_MS, derivedFrom: null, clock: 'mono', flight: 'join', warnKey: null },

@@ -13,7 +13,7 @@ import { LinearSection, LINEAR_TEXT, LINEAR_TEAMS_SHOWN, workspaceControls, line
 import { useLinearWorkspaces } from '../src/fleet/useLinearWorkspaces';
 import { renderSettings } from './settingsHost';
 import { expectSecretInput } from './secretInputAttrs';
-import { readLinearConnection, readLinearWorkspaces } from '../src/lib/api';
+import { api, readLinearConnection, readLinearWorkspaces } from '../src/lib/api';
 
 const LEAK = 'BOX-TEXT-THAT-MUST-NOT-REACH-THE-SCREEN';
 const NOW = 1_800_000_000_000;
@@ -800,5 +800,19 @@ describe('readLinearConnection (the legacy row\'s view)', () => {
       expect(readLinearConnection(bad), JSON.stringify(bad)).toBeNull();
     }
     expect(readLinearConnection({ ...CONNECTED, key: 'lin_api_fixture_key_one_0001', extra: 1 })).toEqual(CONNECTED);
+  });
+});
+
+describe('the Behaviour block (D-9205)', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  // The block sits on the Project linking card, which makes the one read of the hierarchy (project-linking-card.test.tsx).
+  it('is not drawn here, and this section reads no hierarchy', async () => {
+    const read = vi.spyOn(api, 'hierarchy').mockResolvedValue({ ok: true, projects: [], coordinators: [], autoTickets: { value: 'on', updatedAt: 1 } });
+    install({ list: () => list({ workspaces: [WS_A] }) });
+    await mount();
+    expect(document.querySelector('[data-linear="list"]')).not.toBeNull();
+    expect(document.querySelector('[data-linear="behaviour"]')).toBeNull();
+    expect(read).not.toHaveBeenCalled();
   });
 });
