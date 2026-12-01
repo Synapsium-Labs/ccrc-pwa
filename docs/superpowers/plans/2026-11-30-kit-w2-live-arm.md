@@ -388,9 +388,10 @@ A number from the programme's issued block is defined here only for a departure 
   builtin and `ccrc`, because that is what ccd launches with `--plugin-dir`, and `missing` and `extra` compare it with
   the current layer decision. So a role or project layer changed since the pin shows as drift. `userSourceLoads` stays
   false and `homeOnly` empty.
-- **D-9199** — `ccd/session-hook.sh` grows by 76 net code lines against the merge-base, past the per-PR limit of 40
-  (39 before fix round 1, 68 after it, 73 after fix round 2; fix round 3's three lines read a find whole across its own
-  `\;` terminators and bound the `-exec` stop to a bare `{} +`; fix round 2's five lines are review 4491's F1 `find` rule, F4's `wget -P` and
+- **D-9199** — `ccd/session-hook.sh` grows by 78 net code lines against the merge-base, past the per-PR limit of 40
+  (39 before fix round 1, 68 after it, 73 after fix round 2; fix round 3's five lines read a find with an `-exec` or
+  `-ok` over the rest of its line for a writer, end each `-exec` arm at its own bare terminator and bound the `-exec`
+  stop to a bare `{} +`; fix round 2's five lines are review 4491's F1 `find` rule, F4's `wget -P` and
   `curl --output-dir` destinations and the xargs writer after a `cd`), and the growth waiver
   `server/test/growth-waivers/D-9199-session-hook.json` allows it. Fix round 1's 29 lines are review 4464's F4 and A3
   rows: the registry directory and the package store `~/.ccrc/kit` as a

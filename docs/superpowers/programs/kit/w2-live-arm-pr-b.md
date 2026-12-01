@@ -265,14 +265,19 @@ items:
 
 | # | Ruling | Done | Measured |
 |---|---|---|---|
-| F1 | The two find arms read the whole find across its own `\;` and quoted `';'` exec terminators | `FJ` turns the `;` that ends an `-exec`, `-execdir`, `-ok` or `-okdir` into a marker before the split, in the kit-word row and the registry-rooted row only; a plain `;` separator after a find still separates commands | The review's seven forms and the registry-rooted pair are refused for all six callers, each red with `FJ` removed. A plain `-print; rm /tmp/x`, a `-exec cat {} \;` writing to `/tmp` and two non-writing execs stay open |
+| F1 | The two find arms read the whole find across its own `\;` and quoted `';'` exec terminators | A find whose own segment carries an `-exec`, `-execdir`, `-ok` or `-okdir` is read over the rest of its line for a writer (`FREST`, fail closed), in the kit-word row and the registry-rooted row; each `-exec` arm ends at its own bare terminator (`XSEMI`: a lone `\;`, `;`, `';'` or `";"` word), so a `;` inside quotes or glued to a word (`a\;b`, `$'a;b'`) is no terminator. A first cut that marked the terminators with a regex (`FJ`) was replaced in the round: the commit security review found a quoted `;` and an escaped one still slipped it, and its marker broke the registry-destination rows (`scp` and `rmdir` into `~/.cc-sessions` went open) | The review's seven forms, the registry-rooted pair, the quoted, escaped and `$'…'` forms, and the `scp`/`rmdir` destination rows are refused for all six callers, each open on the round's first commit and refused now. A second deleting find later on the line is refused too (fail closed). A plain `-print; rm /tmp/x`, `-exec cat {} \; > /tmp/out`, `-exec cat {} \; ; rm /tmp/x` and two non-writing execs stay open |
 | F2 | A shadow pin whose role cannot be checked stays shadow | With the launch profiles file unreadable, a well-formed shadow pin reads as readable and launches as `main` does; a live pin still refuses `kit-vocab-unavailable` | A shadow test and a shadow parity row, each red before. The parity table names the one known difference in its two shapes: a torn pin under a shadow route, and a well-formed live pin |
 | F3 | Bound the `-exec` stop to a bare `{}` | `DIRF` stops only at a bare `{} +` at word bounds, a quoted argument skipped as one unit | Five quoted and `x{} +` forms are refused, each red against round 2's stop. F6's open row stays open |
 | F8 | Say what the code does | The hook comment and section 8's F6 row | — |
 
 **Growth after this round.**
 - `ccd/ccd` reaches +118 under D-9196 (+117 after fix round 2).
-- `ccd/session-hook.sh` reaches +76 under D-9199 (+73 after fix round 2).
+- `ccd/session-hook.sh` reaches +78 under D-9199 (+73 after fix round 2).
+
+**Item 5 (the coordinator's addition).** `ccrc-install-graphify.test.ts`'s case "converges the common-dir exclude for
+a project AND its worktree, ignored from the worktree" carries its own bound, `scaled(60_000)`, as the file's other
+slow cases do. It took 8.7 s to 10 s in a quiet shard and 16.1 s alone, and passed the 20 s default twice in a loaded
+shard. Nothing else in the file changes.
 
 **Corrections.** Section 8's F1 row said the predicate reads "a glob that can" name a kit word. It reads a glob that
 contains the word (corrected there).
