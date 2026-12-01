@@ -13,17 +13,17 @@ const EXEMPT = 'server/src/coord/schema.ts';
 const WRITE = /(INSERT(?:\s+OR\s+\w+)?\s+INTO|UPDATE|DELETE\s+FROM)\s+doc_comments\b/;
 const NAMES = /\bdoc_comments\b/;
 
-/** The files (repo-relative) whose code writes `doc_comments`, and those that name it at all. A comment line is not code. */
+/** The files (repo-relative) whose code writes `doc_comments`, and those that name it at all. A comment line is not code. The
+ *  WRITE arm reads the file's code lines joined, so a statement whose verb and table sit on different lines is still a write
+ *  (SC2's last review, F8); `\s+` in it spans the line breaks. */
 export function commentWriters(files: readonly string[]): { writes: string[]; names: string[] } {
   const writes = new Set<string>();
   const names = new Set<string>();
   for (const f of files) {
     const r = rel(f);
-    for (const line of readFileSync(f, 'utf8').split('\n')) {
-      if (/^\s*(\/\/|\*|\/\*)/.test(line)) continue;
-      if (WRITE.test(line)) writes.add(r);
-      if (NAMES.test(line)) names.add(r);
-    }
+    const code = readFileSync(f, 'utf8').split('\n').filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line));
+    if (WRITE.test(code.join('\n'))) writes.add(r);
+    if (code.some((line) => NAMES.test(line))) names.add(r);
   }
   return { writes: [...writes].sort(), names: [...names].sort() };
 }
