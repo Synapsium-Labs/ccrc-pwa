@@ -112,7 +112,8 @@ describe('the status line', () => {
       expect(rolloutStatusLine({ ...full, word: 'summarised', summaryItemId, unresolved })).not.toContain('migrated');
     }
   });
-  it('complete says so', () => {
-    expect(rolloutStatusLine({ ...full, word: 'complete' })).toMatch(/every team|complete|all/i);
+  it('complete says so, in the past tense: a later Put back does not unwrite the completion (review fix round 1, M2)', () => {
+    expect(rolloutStatusLine({ ...full, word: 'complete' })).toBe('Every team was migrated when the rollout completed.');
+    expect(rolloutStatusLine({ ...full, word: 'complete' })).not.toMatch(/\bis migrated\b/);
   });
 });

@@ -146,7 +146,9 @@ const ROLLOUT_WORD_LINES: Readonly<Record<RolloutWord, (s: RolloutStatus) => str
     ? `Nothing more is left to start.${nextOf(s)}`
     : `The summary lists how each team stood when it was written.${s.unresolved.length === 0 ? ''
       : ` ${teamsOf(s.unresolved)} still need${s.unresolved.length === 1 ? 's' : ''} a decision from you.`}`,
-  complete: () => 'Every team is migrated. The rollout is complete.',
+  // Past tense: completion is written once from the facts of its moment, and a later Put back does not unwrite it
+  // (review fix round 1, whole-round M2), so the line never claims the teams stand migrated now.
+  complete: () => 'Every team was migrated when the rollout completed.',
 };
 /** Why a migrating status holds, naming its team. */
 const ROLLOUT_HOLD_LINES: Readonly<Record<RolloutHold, (team: string) => string>> = {

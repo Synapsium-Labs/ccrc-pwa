@@ -88,6 +88,13 @@ own repository).
   - F5: each summary line whose migration Put back admits now (`putBackVerdict`, no Put back asked, a report item)
     reads `Put back from item N`, which the console draws as a link to that report's page and its existing control;
     a put-back, asked or superseded row names none (D-9223).
+  - The original note's open case, a queued Put back whose restore cannot be built: when the issue's team is absent
+    from a readable slot whose team list is non-empty and under the key check's cap, the restore takes the reversal
+    rule's read-first proof (a fresh read, then listed in `report.putBackFailed` as `team-gone` and Put back goes on,
+    or held when the read fails), pinned by fixtures; it no longer holds the executor (`putBackInability`, D-9222).
+    The unmeasured cases still hold (below).
+  - The `complete` status is in the past tense ("Every team was migrated when the rollout completed."): completion is
+    written once, and a later Put back does not unwrite it, so the line no longer claims the teams stand migrated now.
 
 ## Review 4530's advisories, each carried (not claimed fixed unless it says so)
 
@@ -123,14 +130,19 @@ own repository).
   unresolved; switching On later never summarises again, though completion is still recorded from fresh facts.
 - A map or report item dismissed before this build stays dismissed: nothing re-opens it or answers for it, so a rollout
   row behind one still waits (`not-open` every tick). Only items dismissed from now on are refused.
-- A queued Put back whose restore cannot be built (review fix round 1, the original note's open case), two cases:
-  the issue's team is absent from a readable slot that lists teams: measured, so it goes through the existing reversal
-  rule (a fresh read of the issue, then listed in `report.putBackFailed` as `team-gone` and Put back goes on, or held
-  when that read fails), pinned by a fixture, and no longer a hold. No state of the restored type in the directory:
-  not measured, because the directory's listing stops at its page cap without a mark, so a missing type cannot be told
-  from a truncated list; it still holds the single executor, pinned by a fixture. Measuring it needs a completeness
-  mark on the directory read. An empty team list, or one at the key check's team cap (which may be cut without a
-  mark), is treated as unmeasured and holds too (D-9222).
+- A queued Put back with no state of the restored type in the directory still holds the single executor (pinned by a
+  fixture): the directory's listing stops at its page cap without a mark, so a missing type cannot be told from a
+  truncated list. Measuring it needs a completeness mark on the directory read. An empty team list, or one at the key
+  check's team cap (which may be cut without a mark), is unmeasured and holds too. The measured case shipped (above).
+- `team-gone` is judged by team key, so a Linear team renamed since the apply reads as gone; its rows are given up
+  (after the fresh read) and listed, though a restore by id might have worked. ccrc routes by key everywhere.
+- The close's 429 bookkeeping (the mark given back, the refusal counted, the earlier refusal kept, the retry time
+  only lengthened) is written inline in the close, beside the share limiter's give-back it follows; its verdicts are
+  pure (`issueVerdict`, `terminalWord`, `budgetedRefusals`), the patch is not.
+- The summary names a team put back before it as `put back` and does not list that Put back's failures
+  (`report.putBackFailed`, `team-gone` among them); the report item lists them.
+- The rollout's own console words still say "ccrc" where main's rebrand phase 2 says "Overlord" in nearby console
+  prose; no guard asks for it, and the migration's item text on main says "ccrc" too.
 - The summary's Put back link is written with the summary; a later Put back or a later migration makes it stale, and the
   report's own gate then refuses the act.
 - The plan sync may requeue a structure binding on its own; a later definitive failure still proves the cutover, but

@@ -304,7 +304,7 @@ describe('actionAdmits (A-1)', () => {
   it('an item with an action refuses tick, confirm and return', () => {
     for (const action of [DRIFT, END]) for (const act of ['tick', 'confirm', 'return'] as const) expect(actionAdmits(action, act), `${action.verb} ${act}`).toBe(false);
   });
-  it('a persistent-drift item refuses dismiss, which no other action item does', () => {
+  it('a persistent-drift item refuses dismiss, which an end-run item does not', () => {
     expect(actionAdmits(DRIFT, 'dismiss')).toBe(false);
     expect(actionAdmits(END, 'dismiss')).toBe(true);
   });
