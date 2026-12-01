@@ -362,7 +362,7 @@ describe('DocLink: doc links in-app (M4.U3; refinement (o))', () => {
     ['the committed view (view=committed)', { kind: 'bare', name: 'ws/a' }, '/docs/demo/specs/a.md?ref=ws/a&view=committed'],
     ['a ref view, a bare ref', { kind: 'bare', name: 'ws/a' }, '/docs/demo/specs/a.md?ref=ws/a'],
     ['a ref view, a qualified ref', { kind: 'qualified', ref: 'refs/heads/ws/a' }, '/docs/demo/specs/a.md?ref=refs/heads/ws/a'],
-  ] as const)('a same-page anchor on %s scrolls inside the view being read: no navigation, no history entry, and the href is the bare fragment', (_name, pageRef, url) => {
+  ] as const)('a same-page anchor on %s scrolls inside the view being read: no navigation, no history entry, and the href is the path, the query and the fragment', (_name, pageRef, url) => {
     expect(parseDocsRef(docsRefText(pageRef))).toEqual(pageRef);
     const view = url.endsWith('view=committed') ? 'committed' : 'effective';
     history.replaceState(null, '', url);

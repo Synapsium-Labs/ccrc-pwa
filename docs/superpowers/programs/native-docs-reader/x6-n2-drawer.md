@@ -160,6 +160,16 @@ address and the expanded stop. Unchanged, each alone: `docs-screen` 142, `docs-o
 91, `reader-mode-mount` 71, `docs-host-provided` 8, `docs-host-sites` 17, `docs-host-boundary` 3, `docs-desk-head` 47,
 `docs-compact-head` 57, `docs-layout-row` 14, `docs-tab-links` 27. `docs-host-characterization`: 25 of 26; its fragment
 click case pins the drawn `href` attribute (`#sec`), which the plan's change of the fragment arm turns into the address plus
-the fragment (the same absolute address on the page). That one expectation is put to the coordinator. The typecheck exited
+the fragment (the same absolute address on the page). That one expectation was put to the coordinator, who ruled that the
+plan decides it (one rule for the component, on the page and in the drawer): it was changed alone, with a comment saying the
+attribute moved by design, and the file then passed 26 of 26; the real-Chrome characterization file is untouched. The
+ruling's three conditions: (1) the address includes the query: `docs-links`' same-page table already reads a page opened
+with a ref or view query and pins path, query and fragment (its title, which still said "the bare fragment", now says so);
+(2) a search of `pwa/src` and `ui/src` (scripts, components and stylesheets) for anything that selects or tests a link by an
+href starting with `#` (`href^=`, `[href="#`, `startsWith('#')`, `charAt(0)`, `getAttribute('href')`, an anchor's `.hash`):
+two hits read such an href, `lib/printAllow.ts` (the print tree, built from the renderer's own HTML through
+`readerRenderJob.ts`, never from the reader's rendered links) and `docs/mockup/exportMockup.ts` with the mockup's click
+guard (`mockup/policy.ts`) and census, which read a mockup's own HTML; `review/main.ts` reads the review page's. None reads
+`DocLink`'s drawn attribute, so nothing keys on it; (3) Task 2.7 clicks a fragment link on the Docs page itself. The typecheck exited
 0; `server/test/rings/` and `server/test/single-definition/` passed (66 files, 1913 tests). A local copy of the adapter's href
 splitter in `DocsDrawer.tsx` was folded back onto the adapter's, exported (one splitter).
