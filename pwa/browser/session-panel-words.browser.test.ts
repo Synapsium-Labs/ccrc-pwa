@@ -368,6 +368,8 @@ describe('the composer at a desk draws no key-hint strip (desktop polish wave 20
 
 // HF2 (D-8877; review 3123 F5): the strips give way before the composer, and the Helpers strip never past its head. On a phone
 // too short for the open header, the open Helpers section and the composer together, the strip keeps its head (its floor).
+// Since the overview card's wave C the strips' last row is the card's handle: the composer stays wholly in the viewport and
+// the handle keeps its 44 px, reached by scrolling the strip area (the coordinator's ruling on a short phone, wave 215).
 describe('a short phone with every door open (HF2)', () => {
   for (const skin of SKINS) {
     it(`${skin} at 360 x 520: the Helpers strip keeps its head`, async () => {
@@ -390,6 +392,24 @@ describe('a short phone with every door open (HF2)', () => {
         });
         expect(m.head, 'the head takes the tap floor').toBeGreaterThanOrEqual(44);
         expect(m.shown, `the strip (${m.strip} px) keeps its head (${m.head} px)`).toBe(true);
+        // The overview card's handle (session overview card, wave C; the coordinator's ruling on a short phone): the strips'
+        // last row, so on this screen the composer stays wholly inside the viewport, and the handle keeps its 44 px and is
+        // reached by scrolling the strip area.
+        const composer = await page.evaluate(() => {
+          const r = document.querySelector('.composer')!.getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom, vh: window.innerHeight };
+        });
+        expect(composer.top, 'the composer\'s top is in the viewport').toBeGreaterThanOrEqual(0);
+        expect(composer.bottom, 'the composer\'s foot is in the viewport').toBeLessThanOrEqual(composer.vh + 0.5);
+        const handle = page.locator('.chat-strips .overview-handle');
+        await handle.scrollIntoViewIfNeeded();
+        const reach = await handle.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return { height: r.height, hit: hit !== null && el.contains(hit) };
+        });
+        expect(reach.height, 'the handle keeps its 44 px').toBeGreaterThanOrEqual(44 - 0.5);
+        expect(reach.hit, 'the handle is reachable once the strip area is scrolled').toBe(true);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();

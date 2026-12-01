@@ -11,11 +11,12 @@
 #   rig.sh guard-sock <name>         exit 0 iff <name> matches ^dlg[A-Za-z0-9_-]*$
 #   rig.sh check-scenario <file>     exit 0 iff every step is well formed (verbs, integers, key names)
 #   rig.sh setup <root> [<version>]  fixture HOME <root>/fixhome (config <root>/fixhome/cfg), repo <root>/repo
+#                                    (<root>/fixhome/repo for a scenario with `repoUnderHome: true`)
 #   rig.sh run <version> <scenario.json> <out-dir>   one run; a raw bundle lands in <out-dir>
 #   rig.sh print-launch <version> <scenario.json> <root>   set up <root> as a run would, then print the pane's
 #                                    launch line (port 0) without starting anything: the launch block's proof
 #                                    A scenario may carry `launch` {args, env, settings, files}, `capS`, `timing`,
-#                                    `requests` and `mainMarker` (README.md); flags and env names only from
+#                                    `requests`, `mainMarker`, `kitCcrc`, `kitLiveSettings` and `repoUnderHome` (README.md); flags and env names only from
 #                                    RIG_LAUNCH_FLAGS and RIG_LAUNCH_ENV; a permission bypass only in this rig's
 #                                    own scenarios-overlord/
 #   rig.sh all <raw-root> [<version>...]   reap, then every installed version (or only those named, each checked
@@ -45,6 +46,10 @@ RIG_LAUNCH_FLAGS='--setting-sources --settings --mcp-config --strict-mcp-config 
 RIG_LAUNCH_BARE_FLAGS='--strict-mcp-config --dangerously-skip-permissions --disable-slash-commands'
 RIG_LAUNCH_ENV='RIG_EMIT_LOG RIG_STATUS_LOG DOOR_LOG DOOR_NONCE CLAUDE_CODE_DISABLE_AUTO_MEMORY CLAUDE_CODE_FORK_SUBAGENT CLAUDE_CODE_DISABLE_AGENT_VIEW CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_SUBAGENT_MODEL_FORCE CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_AUTOCOMPACT_PCT_OVERRIDE DISABLE_AUTO_COMPACT CLAUDE_CODE_DISABLE_CRON CLAUDE_CODE_DISABLE_BACKGROUND_TASKS CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK'
 RUN_CAP_S=1200
+# A scenario's `kitLiveSettings: true` (Kit W2 PR B, fix round 1, A6): the session row ccd's own composition is run for. The id
+# names the settings file (`@RIG_KIT_SETTINGS@`), and it is the id `kit-live-argv-scenario.test.ts` runs its own ccd spawn under.
+RIG_KIT_LIVE_ID=project-a-calm-mesa
+RIG_KIT_LIVE_WRAPPER=claude-a
 
 die() { printf 'rig: %s\n' "$*" >&2; exit 2; }
 guard_root() {
@@ -165,6 +170,18 @@ check_scenario() {
     if [[ $verb == relaunch ]]; then jq -e '.relaunch == true or .relaunch == {mode: "fresh"} or .relaunch == {mode: "fork"}' <<<"$step" >/dev/null || return 1; fi
   done < <(jq -c '.steps[]' "$f")
   k=$(jq -r '.settleS // 8 | tostring' "$f"); [[ $k =~ ^[0-9]{1,5}$ ]] || return 1
+  # `kitCcrc` (Kit W2 PR B): a boolean, and the placeholder it makes good (`@RIG_KIT_CCRC@`) is refused without it, so a
+  # scenario never launches on a literal placeholder.
+  jq -e 'if has("kitCcrc") then (.kitCcrc | type == "boolean") else true end' "$f" >/dev/null 2>&1 || return 1
+  # `repoUnderHome` (Kit W2 PR B, M7): a boolean; true puts the fixture repo at <root>/fixhome/repo (see rig_repo).
+  jq -e 'if has("repoUnderHome") then (.repoUnderHome | type == "boolean") else true end' "$f" >/dev/null 2>&1 || return 1
+  if grep -qF -- '@RIG_KIT_CCRC@' "$f" && ! jq -e '.kitCcrc == true' "$f" >/dev/null 2>&1; then return 1; fi
+  # `kitLiveSettings` (Kit W2 PR B, fix round 1, A6): a boolean, true only with `kitCcrc: true` (ccd's composition reads the ccrc
+  # package), and the placeholder it makes good (`@RIG_KIT_SETTINGS@`, the settings file ccd's own composition writes in the
+  # fixture home) is refused without it, so a scenario never launches on a literal placeholder or on a planted copy.
+  jq -e 'if has("kitLiveSettings") then (.kitLiveSettings | type == "boolean") else true end' "$f" >/dev/null 2>&1 || return 1
+  if jq -e '.kitLiveSettings == true' "$f" >/dev/null 2>&1 && ! jq -e '.kitCcrc == true' "$f" >/dev/null 2>&1; then return 1; fi
+  if grep -qF -- '@RIG_KIT_SETTINGS@' "$f" && ! jq -e '.kitLiveSettings == true' "$f" >/dev/null 2>&1; then return 1; fi
   check_launch "$f" || return 1
   return 0
 }
@@ -257,14 +274,115 @@ check_launch() {
 # The launch block's five placeholders, replaced LITERALLY in every string of the JSON on stdin; no other expansion.
 # <root> is the run root; the rest derive from it as cmd_setup lays it out.
 launch_subst() {
-  local R=$1
-  jq --arg root "$R" --arg home "$R/fixhome" --arg cfg "$R/fixhome/cfg" --arg repo "$R/repo" --arg stubs "$HERE/stubs" '
+  local R=$1 kit="" v
+  # `@RIG_KIT_CCRC@` (a scenario with `kitCcrc: true`): the version directory assemble_kit_ccrc made, named by the `current`
+  # file the install spine's own step wrote. Absent (no such scenario, or not yet assembled): the placeholder stays literal.
+  if [[ -f $R/fixhome/.cc-sessions/kit/ccrc/current ]] && v=$(tr -d '\n' < "$R/fixhome/.cc-sessions/kit/ccrc/current") && [[ $v =~ ^[0-9a-f]{12}$ ]]; then
+    kit=$R/fixhome/.cc-sessions/kit/ccrc/$v
+  fi
+  # `@RIG_KIT_SETTINGS@` (a scenario with `kitLiveSettings: true`): the one file ccd's own composition writes in the fixture home,
+  # named by the session id compose_kit_live_settings stages (RIG_KIT_LIVE_ID); a scenario without the key never names it.
+  jq --arg root "$R" --arg home "$R/fixhome" --arg cfg "$R/fixhome/cfg" --arg repo "${RIG_REPO_DIR:-$R/repo}" --arg stubs "$HERE/stubs" --arg kit "$kit" \
+     --arg ks "$R/fixhome/.cc-sessions/kit/run/${RIG_KIT_LIVE_ID-}.settings.json" '
     walk(if type == "string" then
            gsub("@RIG_ROOT@"; $root) | gsub("@RIG_HOME@"; $home) | gsub("@RIG_CFG@"; $cfg) | gsub("@RIG_REPO@"; $repo)
-           | gsub("@RIG_STUBS@"; $stubs)
+           | gsub("@RIG_STUBS@"; $stubs) | (if $kit != "" then gsub("@RIG_KIT_CCRC@"; $kit) else . end) | gsub("@RIG_KIT_SETTINGS@"; $ks)
          else . end)'
 }
-g() { local R=$1; shift; HOME=$R/fixhome GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null -C "$R/repo" "$@"; }
+# The text of one top-level function of ccd/ccrc (`name() {` to the `}` at column 0), so the rig runs the install spine's own
+# step and never a copy of it.
+ccrc_fn() { awk -v n="$1" 'index($0, n "() {") == 1 { p = 1 } p { print } p && $0 == "}" { exit }' "$TREE/ccd/ccrc"; }
+# A scenario with `kitCcrc: true`: the REAL `_inst_kit_ccrc` of ccd/ccrc, run with HOME set to the fixture home and nothing else
+# of the real environment. It copies the staged skill trees out of <fixhome>/.cc-sessions/<tree> into the plugin directory
+# <fixhome>/.cc-sessions/kit/ccrc/<version>/, so the six trees are staged there first, as the spine's `_inst_skills` places the
+# five with `_inst_tree_copy` (the same function, from the same file) from this repo's ccd/. The per-account installers of
+# `_inst_skills` are not run: they write into rostered homes, and this fixture has none. The graphify tree is assembled by its
+# installer from a venv package this rig does not have, so a one-file stand-in takes its place (its name and description line).
+assemble_kit_ccrc() {
+  local R=$1 H=$1/fixhome script
+  guard_root "$R" || die "refusing root '$R' for the ccrc package"
+  script="$(ccrc_fn _plat_sha256)
+$(ccrc_fn _inst_tree_copy)
+$(ccrc_fn _inst_kit_ccrc)
+_ccrc_die() { echo \"rig: the ccrc package: \$*\" >&2; exit 1; }
+CCD_OS=\$(case \$(uname -s) in Darwin) echo darwin ;; *) echo linux ;; esac)
+INST_ROLE=fleet
+BOX_TREE_DIR=\$RIG_TREE
+mkdir -p \"\$HOME/.cc-sessions\"
+for name in coordinator-skill worker-skill reviewer-skill history-skill linear-skill; do
+  _inst_tree_copy \"\$BOX_TREE_DIR/ccd/\$name\" \"\$HOME/.cc-sessions/\$name\"
+done
+mkdir -p \"\$HOME/.cc-sessions/graphify-skill\"
+printf -- '---\\nname: graphify\\ndescription: rig stand-in for the graphify skill (the real tree is assembled from a venv package)\\n---\\n\\nstand-in\\n' > \"\$HOME/.cc-sessions/graphify-skill/SKILL.md\"
+_inst_kit_ccrc"
+  [[ -n $(ccrc_fn _inst_kit_ccrc) && -n $(ccrc_fn _inst_tree_copy) && -n $(ccrc_fn _plat_sha256) ]] || die "ccd/ccrc has no _inst_kit_ccrc, _inst_tree_copy or _plat_sha256 to run"
+  env -i PATH="$(rig_path)" HOME="$H" RIG_TREE="$TREE" bash -c "$script" >/dev/null || die "the install spine's _inst_kit_ccrc failed in the fixture home"
+  [[ -f $H/.cc-sessions/kit/ccrc/current ]] || die "the ccrc package was not staged in the fixture home"
+}
+# The text of one top-level definition of ccd/ccd, so the rig runs ccd's own code and never a copy of it: a function (`name() {`
+# to the `}` at column 0; one whose whole body is on its first line, a `}` ending the line before any comment, is that line), or
+# a variable assignment (`NAME=` to the line that closes its single quote, when it opens one).
+ccd_fn() {
+  awk -v n="$1" '
+    index($0, n "() {") == 1 { p = 1; l = $0; sub(/[ ]+#.*/, "", l); print; if (l ~ /\}$/) exit; next }
+    p { print } p && $0 == "}" { exit }' "$TREE/ccd/ccd"
+}
+ccd_var() {
+  awk -v n="$1" '
+    index($0, n "=") == 1 { p = 1 }
+    p { print; q = gsub(/\047/, "&"); open = (open + q) % 2; if (!open) exit }' "$TREE/ccd/ccd"
+}
+# A scenario with `kitLiveSettings: true`: ccd's OWN composition of the live kit's one `--settings` file, run in the fixture home
+# with HOME set to it and nothing else of the real environment, so the scenario launches with the file ccd writes in this run and
+# not a copy of it (review 4464 A6). ccd's definitions are cut out of ccd/ccd (the roster, which ccd refuses to be sourced
+# without, is the one thing stubbed: `_ccrc_cfg_dir` names the fixture's config directory) and run in the order `_spawn_start` runs
+# them for a top-level row: the account deny file's merge (`_account_spawn_compose`, over the file the installer wrote in the
+# fixture home), the fleet pins (`_fleet_spawn_compose`), then the kit (`_kit_live_compose`, not its `check` arm), which reads the
+# lane's `env` from the fixture config's settings.json, merges the ccrc package's hooks and status line, and writes
+# `<fixhome>/.cc-sessions/kit/run/<id>.settings.json` (0600, in a 0700 directory) by its own temp file and rename. The pinned
+# packages are the ccrc package and every `--plugin-dir` of the scenario's launch.args under `<fixhome>/.ccrc/kit/`. The browser
+# servers' denial and the launch profile are not composed (the fixture home enables no browser plugin and the row names no profile).
+# Staged: the row's `workdir` only, which `_kit_live_compose` reads. Nothing is written outside the run root.
+compose_kit_live_settings() {
+  local R=$1 H=$1/fixhome list script cv fn
+  guard_root "$R" || die "refusing root '$R' for ccd's kit composition"
+  for fn in _reg_get _file_read_to _account_spawn_compose _spawn_settings_last _fleet_spawn_compose _kit_live_compose; do
+    [[ -n $(ccd_fn "$fn") ]] || die "ccd/ccd has no $fn to run"
+  done
+  for fn in SETTINGS_UNION_JQ ACCOUNT_DENY_SETTINGS FLEET_SPAWN_PINS KIT_STORE_DIR; do
+    [[ -n $(ccd_var "$fn") ]] || die "ccd/ccd has no $fn to run"
+  done
+  [[ -f $H/.cc-sessions/account-deny.settings.json ]] || die "the installer left no account deny file in the fixture home for ccd's composition"
+  [[ -f $H/.cc-sessions/kit/ccrc/current ]] || die "the ccrc package was not staged in the fixture home"
+  cv=$(tr -d '\n' < "$H/.cc-sessions/kit/ccrc/current")
+  list=$(jq '.launch.args // []' "$SCEN" | launch_subst "$R" | jq -r --arg dir "$H/.ccrc/kit/" '
+    . as $a | ["ccrc=builtin"] + [range(0; length) | select($a[.] == "--plugin-dir") | $a[. + 1] | select(startswith($dir)) | ltrimstr($dir) | sub("/"; "=")] | join(",")')
+  script="REG=\$HOME/.cc-sessions
+$(ccd_var KIT_STORE_DIR)
+$(ccd_var SETTINGS_UNION_JQ)
+$(ccd_var ACCOUNT_DENY_SETTINGS)
+$(ccd_var FLEET_SPAWN_PINS)
+$(ccd_fn _file_read_to)
+$(ccd_fn _reg_get)
+$(ccd_fn _account_spawn_compose)
+$(ccd_fn _spawn_settings_last)
+$(ccd_fn _fleet_spawn_compose)
+$(ccd_fn _kit_live_compose)
+_ccrc_cfg_dir() { printf '%s' \"\$HOME/cfg\"; }
+printf '%s' \"\$RIG_WORKDIR\" > \"\$REG/\$RIG_ID.workdir\"
+flags=''
+_account_spawn_compose \"\$RIG_ID\" \"\$flags\"; flags=\$ACCOUNT_SPAWN_FLAGS
+_fleet_spawn_compose \"\$RIG_ID\" \"\$flags\"; flags=\$FLEET_SPAWN_FLAGS
+_kit_live_compose \"\$RIG_ID\" \"\$RIG_WRAPPER\" \"\$flags\" \"\$RIG_CV\" \"\$RIG_LIST\" || { echo \"rig: ccd refused the kit: \$KIT_WHY\" >&2; exit 1; }
+[[ -f \$REG/kit/run/\$RIG_ID.settings.json ]]"
+  env -i PATH="$(rig_path)" HOME="$H" RIG_ID="$RIG_KIT_LIVE_ID" RIG_WRAPPER="$RIG_KIT_LIVE_WRAPPER" RIG_WORKDIR="${RIG_REPO_DIR:-$R/repo}" RIG_CV="$cv" RIG_LIST="$list" \
+    bash -c "$script" >/dev/null || die "ccd's kit composition failed in the fixture home"
+}
+g() { local R=$1; shift; HOME=$R/fixhome GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null -C "${RIG_REPO_DIR:-$R/repo}" "$@"; }
+# The fixture repo's directory: <root>/repo, or, for a scenario with `repoUnderHome: true`, <root>/fixhome/repo, so the
+# directory Claude Code runs in sits UNDER the fixture HOME and HOME/.claude/CLAUDE.md is one of its ancestors' project
+# files, as on the fleet. Read once by cmd_setup into RIG_REPO_DIR; every other use takes `${RIG_REPO_DIR:-<root>/repo}`.
+rig_repo() { local R=$1; if [[ -n ${SCEN-} ]] && jq -e '.repoUnderHome == true' "$SCEN" >/dev/null 2>&1; then printf '%s/fixhome/repo' "$R"; else printf '%s/repo' "$R"; fi; }
 cmd_setup() {
   local R=${1-} V=${2:-0.0.0} H phys
   guard_root "$R" || die "refusing root '$R': it must be absolute, canonical, named ccrc-dlg-rig.*, and outside \$HOME"
@@ -274,13 +392,14 @@ cmd_setup() {
   else phys=$R; fi
   guard_root "$phys" || die "refusing root '$R': it resolves to '$phys', which the guard refuses"
   H=$R/fixhome
-  mkdir -p "$H/cfg" "$H/.cc-sessions" "$H/.ccrc" "$R/repo" "$R/tmp"
-  if [[ ! -d $R/repo/.git ]]; then
+  RIG_REPO_DIR=$(rig_repo "$R")
+  mkdir -p "$H/cfg" "$H/.cc-sessions" "$H/.ccrc" "$RIG_REPO_DIR" "$R/tmp"
+  if [[ ! -d $RIG_REPO_DIR/.git ]]; then
     g "$R" init -q -b main
     g "$R" config user.name 'Rig Fixture'
     g "$R" config user.email 'you@example.com'
     g "$R" config commit.gpgsign false
-    printf '# rig fixture repo\n' > "$R/repo/README.md"
+    printf '# rig fixture repo\n' > "$RIG_REPO_DIR/README.md"
     g "$R" add README.md
     GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z g "$R" commit -q -m 'fixture: initial commit'
   fi
@@ -291,6 +410,8 @@ cmd_setup() {
   jq -n '{env: {DISABLE_AUTOUPDATER: "1"}, enableWorkflows: true, worktree: {baseRef: "head"},
           permissions: {defaultMode: "default", disableAutoMode: "disable", allow: ["Bash", "Read", "Write", "Edit", "Agent", "Task", "Workflow"]}}' > "$H/cfg/settings.json"
   HOME=$H bash "$TREE/ccd/install-session-hooks.sh" --homes "$H/cfg" >/dev/null
+  # A scenario's `kitCcrc: true` (Kit W2 PR B): the real ccrc package, assembled in the fixture home, before any placeholder is read.
+  if [[ -n ${SCEN-} ]] && jq -e '.kitCcrc == true' "$SCEN" >/dev/null 2>&1; then assemble_kit_ccrc "$R"; fi
   # A scenario's launch.settings (W0): merged over the fixture with jq's `*`, except that each hooks.<event> array is
   # APPENDED to the fixture's, so ccrc's own hook stays registered. No launch block: the file is untouched.
   if [[ -n ${SCEN-} ]] && jq -e '.launch.settings | type == "object"' "$SCEN" >/dev/null 2>&1; then
@@ -301,7 +422,7 @@ cmd_setup() {
       | reduce (($s.hooks // {}) | to_entries[]) as $h (.; .hooks[$h.key] = ((.hooks[$h.key] // []) + $h.value))' \
       "$H/cfg/settings.json" > "$H/cfg/settings.json.w0" && mv "$H/cfg/settings.json.w0" "$H/cfg/settings.json"
   fi
-  jq -n --arg tail "$(tail -c 20 "$R/key")" --arg repo "$R/repo" --arg v "$V" '{
+  jq -n --arg tail "$(tail -c 20 "$R/key")" --arg repo "$RIG_REPO_DIR" --arg v "$V" '{
       numStartups: 5, hasCompletedOnboarding: true, firstStartTime: "2026-01-01T00:00:00.000Z",
       lastOnboardingVersion: $v, lastReleaseNotesSeen: $v, lastClawdEntranceVersion: $v,
       fullscreenUpsellSeenCount: 3, officialMarketplaceAutoInstallAttempted: true,
@@ -309,7 +430,10 @@ cmd_setup() {
       projects: {($repo): {hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true,
                            projectOnboardingSeenCount: 5, allowedTools: []}}}' > "$H/cfg/.claude.json"
   # A scenario's launch.files (W0), last, so a file may stand in for anything above. `cfg2` files wait for swapConfig.
-  if [[ -n ${SCEN-} ]]; then apply_launch_files "$R" cfg "$H/cfg"; apply_launch_files "$R" repo "$R/repo"; apply_launch_files "$R" root "$R"; fi
+  if [[ -n ${SCEN-} ]]; then apply_launch_files "$R" cfg "$H/cfg"; apply_launch_files "$R" repo "$RIG_REPO_DIR"; apply_launch_files "$R" root "$R"; fi
+  # A scenario's `kitLiveSettings: true`, after every file it plants (ccd reads the lane's settings, the instructions file and the
+  # packages): the settings file ccd's own composition writes, which the scenario's `--settings` names (`@RIG_KIT_SETTINGS@`).
+  if [[ -n ${SCEN-} ]] && jq -e '.kitLiveSettings == true' "$SCEN" >/dev/null 2>&1; then compose_kit_live_settings "$R"; fi
 }
 # The launch.files entries whose `in` is <in>, written under <base>: each by a path check_launch already held to relative
 # and `..`-free, `@RIG_PROJECT@` in it replaced by the project directory name Claude Code derives from the fixture repo
@@ -317,7 +441,7 @@ cmd_setup() {
 apply_launch_files() {
   local R=$1 want=$2 base=$3 i n in path dest project
   jq -e '(.launch.files // []) | length > 0' "$SCEN" >/dev/null 2>&1 || return 0
-  project=$(printf '%s' "$R/repo" | sed 's/[^A-Za-z0-9]/-/g')
+  project=$(printf '%s' "${RIG_REPO_DIR:-$R/repo}" | sed 's/[^A-Za-z0-9]/-/g')
   n=$(jq '.launch.files | length' "$SCEN")
   for (( i = 0; i < n; i++ )); do
     in=$(jq -r --argjson i "$i" '.launch.files[$i].in' "$SCEN")
@@ -418,13 +542,13 @@ launch_cmd() {   # [claude args...] -> one shell command line for the pane (run 
   # private socket, so the hook's own display-message asks the rig, never the default server.
   # The key is read from its 0600 file by that bash, so it never appears on a command line.
   printf 'cd %q && exec env -i PATH=%q TERM=tmux-256color LANG=C.UTF-8 LC_ALL=C.UTF-8 HOME=%q TMPDIR=%q CLAUDE_CONFIG_DIR=%q ANTHROPIC_API_KEY="$(cat %q)" ANTHROPIC_BASE_URL=http://127.0.0.1:%s DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_NO_FLICKER=0 CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 CCRC_SESSION_GENERATION=%q TMUX="$TMUX" TMUX_PANE="$TMUX_PANE" %s%s%q%s' \
-    "$RUN_R/repo" "$(rig_path)" "$RUN_H" "$RUN_R/tmp" "$CFG" "$RUN_R/key" "$PORT" "$gen" "$lenv" "$to" "$bin" "$args"
+    "${RIG_REPO_DIR:-$RUN_R/repo}" "$(rig_path)" "$RUN_H" "$RUN_R/tmp" "$CFG" "$RUN_R/key" "$PORT" "$gen" "$lenv" "$to" "$bin" "$args"
 }
 snapshot() {   # <name>: the admin records and the .claude/worktrees entries, at this instant
   local d=$RUN_R/snapshots/$1
   mkdir -p "$d"
-  { ls -A "$RUN_R/repo/.git/worktrees" 2>/dev/null || true; } > "$d/admin-records"
-  { ls -A "$RUN_R/repo/.claude/worktrees" 2>/dev/null || true; } > "$d/worktrees"
+  { ls -A "${RIG_REPO_DIR:-$RUN_R/repo}/.git/worktrees" 2>/dev/null || true; } > "$d/admin-records"
+  { ls -A "${RIG_REPO_DIR:-$RUN_R/repo}/.claude/worktrees" 2>/dev/null || true; } > "$d/worktrees"
 }
 sessions_snap() {   # <name>: Claude Code's live-session records, and each transcript's name and size in bytes, at this instant (W0-05)
   local d=$RUN_R/snapshots/$1
@@ -482,7 +606,7 @@ collect() {
   printf '%s\n' "$VERSIONS" > "$O/versions-dir"
   basename "$SCEN" .json > "$O/scenario"
   cp "$RUN_H"/.ccrc/hook-capture/rig-hookcap/*.cap "$O/caps/" 2>/dev/null || true
-  for a in "$RUN_R"/repo/.git/worktrees/*/; do
+  for a in "${RIG_REPO_DIR:-$RUN_R/repo}"/.git/worktrees/*/; do
     [[ -d $a ]] || continue
     n=$(basename "$a"); mkdir -p "$O/admin/$n"
     ls -A "$a" > "$O/admin/$n/files"
@@ -490,7 +614,7 @@ collect() {
     # The first reflog line names the creator (`Rig Fixture <you@example.com>`); keep its NEW sha only.
     [[ -f $a/logs/HEAD ]] && head -n 1 "$a/logs/HEAD" | awk '{print $2}' > "$O/admin/$n/first-log-sha"
   done
-  { ls -A "$RUN_R/repo/.claude/worktrees" 2>/dev/null || true; } > "$O/worktrees-left"
+  { ls -A "${RIG_REPO_DIR:-$RUN_R/repo}/.claude/worktrees" 2>/dev/null || true; } > "$O/worktrees-left"
   g "$RUN_R" worktree list --porcelain > "$O/worktree-list" 2>/dev/null || true
   g "$RUN_R" for-each-ref --format='%(refname:short)' refs/heads > "$O/branches" 2>/dev/null || true
   for c in "$RUN_H/cfg" "$RUN_H/cfg2"; do
@@ -696,5 +820,5 @@ case ${1-} in
   all)            shift; cmd_all "$@" ;;
   versions)       shift; pick_versions "$@"; if (( ${#VERS[@]} )); then printf '%s\n' "${VERS[@]}"; fi ;;
   reap)           cmd_reap ;;
-  *)              sed -n '2,29p' "$0" >&2; exit 2 ;;
+  *)              sed -n '2,30p' "$0" >&2; exit 2 ;;
 esac

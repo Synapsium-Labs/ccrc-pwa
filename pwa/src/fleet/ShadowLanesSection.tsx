@@ -18,9 +18,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button, QuickConfirm, Section, Skeleton } from '@ccrc/ui';
 import {
-  ANCHOR_SLOT_LANE, APPROVAL_PARK_LANE, CAP_COUNTS_WORKING_LANE, CONTINUITY_LANE, INVARIANTS_LANE, LANE_ARM_TEXT, LAUNCH_PROFILE_LANE, ROSTER_CARD_LANE,
-  ROSTER_CARD_SHADOW_LOG, WORKING_IDLE_SLEEP_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_SHADOW_LOG,
-  type LaneArmChoice, type LaneArmConfirmRequired, type LaneArmLane, type LaneArmQuizView, type LaneArmRefusal, type LaneArmRequest, type LaneArmRowView,
+  LANE_ARM_CONFIRM_EXTRA, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT,
+  type LaneArmChoice, type LaneArmConfirmRequired, type LaneArmQuizView, type LaneArmRefusal, type LaneArmRequest, type LaneArmRowView,
 } from '../../../shared/lane-arm';
 import { ConfirmItsYou } from '../accounts/ConfirmItsYou';
 import { useStepUp, type StepUpDeps } from '../accounts/useStepUp';
@@ -39,19 +38,6 @@ const T = LANE_ARM_TEXT;
  *  its detail. */
 const OWN_REFUSAL_TEXT: Readonly<Record<Extract<LaneArmRefusal, 'sign-in-unarmed'>, string>> = {
   'sign-in-unarmed': T.signInUnarmed,
-};
-
-/** The shadow record each row names, where it has one. */
-const SHADOW_LOG: Readonly<Record<LaneArmLane, string | null>> = {
-  [ROSTER_CARD_LANE]: ROSTER_CARD_SHADOW_LOG,
-  [CONTINUITY_LANE]: null,
-  [LAUNCH_PROFILE_LANE]: null,
-  [ANCHOR_SLOT_LANE]: null,
-  [APPROVAL_PARK_LANE]: null,
-  [WORKING_IDLE_SLEEP_LANE]: null,
-  [CAP_COUNTS_WORKING_LANE]: null,
-  [INVARIANTS_LANE]: null,
-  [KIT_LAUNCH_LANE]: KIT_LAUNCH_SHADOW_LOG,
 };
 
 /** The hook is told the session's step-up is fresh until an act proves otherwise (the secret door's rule, `ItemView`). */
@@ -134,13 +120,13 @@ function LaneRow({ row, poll }: { row: LaneArmRowView; poll: LaneArmPoll }): Rea
         ]}
       />
       <ResultLine line={line.line} />
-      {laneArmLines(row, SHADOW_LOG[row.lane]).map((l, i) => (
+      {laneArmLines(row, LANE_ARM_SHADOW_LOGS[row.lane]).map((l, i) => (
         <p key={i} className={l.tone === 'warn' ? SETTINGS_AMBER_NOTE : SETTINGS_NOW_CLASS.note}>{l.text}</p>
       ))}
       <QuickConfirm
         open={pending !== null}
         title={T.confirmTitle}
-        consequence={pending === null ? [] : T.confirmLines(words.legend, pending.facts.shadowLog)}
+        consequence={pending === null ? [] : T.confirmLines(words.legend, pending.facts.shadowLog, LANE_ARM_CONFIRM_EXTRA[pending.lane] ?? null)}
         confirmLabel={T.confirmLabel}
         onConfirm={() => {
           const p = pending;
