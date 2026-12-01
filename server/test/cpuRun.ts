@@ -51,8 +51,8 @@ export const childCpu = (argv: readonly string[], input: string, timeoutMs = sca
 };
 
 /** The faster of each side over `rounds` interleaved pairs, the reference first in every pair (hook cost under load).
- * One sample of a side read a single load spike as cost: a merge-queue shard measured a deny run near 1.6 times its
- * quiet cost beside a quiet reference. The faster of several, taken alternately, needs every sample of the measured
+ * One sample of a side read a single load spike as cost: a merge-queue shard read the approval deny's assignments
+ * ratio at 3.95x, about 1.6 times its quiet value. The faster of several, taken alternately, needs every sample of the measured
  * side to be slowed before it reads slow, while a real regression slows every one of them. Pure but for `time`, so a
  * case pins its order, its count and its cells with stand-ins and no CPU spent. */
 export const fasterOfInterleaved = <T>(rounds: number, reference: T, measured: T, time: (side: T) => number):
