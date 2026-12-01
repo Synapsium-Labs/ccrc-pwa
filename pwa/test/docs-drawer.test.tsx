@@ -338,8 +338,11 @@ describe('Escape (spec 6.1)', () => {
     renderDrawer({}, docsLoaders(), spy.reader);
     await dialogNamed('a.md');
     await waitFor(() => expect(spy.inputs).toHaveLength(1));
-    // The mount is kept by the visit once the frame has landed (`places.host`), a beat after the mount's promise.
-    await waitFor(() => { act(() => { spy.inputs[0]!.onPlace?.('overlay'); }); });
+    // The mount is kept by the visit once the frame has landed (`places.host`), in the frame's continuation of the mount's
+    // promise: wait for that promise (the frame's continuation, queued first, has run when this one does), then report the
+    // figure once (review F13: a wait whose callback cannot throw never waited).
+    await act(async () => { await vi.mocked(spy.reader.mount).mock.results[0]!.value; });
+    act(() => { spy.inputs[0]!.onPlace?.('overlay'); });
     await userEvent.keyboard('{Escape}');
     expect(spy.closeOverlay).toHaveBeenCalledTimes(1);
     expect(calls.onClose, 'the drawer stays open').not.toHaveBeenCalled();

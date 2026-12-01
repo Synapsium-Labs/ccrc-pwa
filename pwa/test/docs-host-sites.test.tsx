@@ -12,6 +12,7 @@
 // Mutation table (each break, alone: the site calls `BROWSER_DOCS_HOST.<member>(...)` by name instead of its host; the row or
 // rows that go red, measured one break at a time and restored):
 //   DocLink.tsx, the fragment arm's `here()` ....................... "DocLink.tsx: a same-page fragment link's explicit place is the host's here()"
+//   DocLink.tsx, the fragment arm's drawn `href` ................... the same row (it reads the drawn address too, review F8)
 //   DocsTreeView.tsx, DocsPageLink's `follow` ...................... "DocsTreeView.tsx: DocsPageLink follows in the host"
 //   DocsTreeView.tsx, RowButton's `follow` ......................... "DocsTreeView.tsx: RowButton follows in the host"
 //   DocsIndexView.tsx, the home row's `follow` ..................... "DocsIndexView.tsx: the home row follows in the host"
@@ -23,6 +24,7 @@
 //   MockupView.tsx, Close's `back` ................................. "MockupView.tsx: Close, an entry marked from this leaf, goes back in the host"
 //   MockupView.tsx, Close's `follow` ............................... "MockupView.tsx: Close, an entry with no mark, follows to the leaf in the host"
 //   MockupView.tsx, Full screen's `follow` ......................... "MockupView.tsx: Full screen follows ..." and the full view's mark row
+//   ReaderFrame.tsx, the visit's `doc: here()` ..................... "ReaderFrame.tsx: the visit is opened for the host's here()" (review F8)
 //   ReaderFrame.tsx, `onExplicit`'s `here()` ....................... "ReaderFrame.tsx: the visit's onExplicit reports the host's here()"
 //   ReaderFrame.tsx, an in-app link's `follow` ..................... "ReaderFrame.tsx: onLink in-app follows in the host"
 //   ReaderFrame.tsx, the hash arm's `here()` ....................... "ReaderFrame.tsx: onLink hash reports the host's here() and writes the fragment through the host"
@@ -234,6 +236,8 @@ const rows: readonly Row[] = [
       const h = watchHistory();
       render(screenAt(host, {}));
       const link = await screen.findByRole('link', { name: 'here' });
+      // The drawn address too (review F8): the host's address plus the fragment, never the page's (`/#sec`).
+      expect(link.getAttribute('href')).toBe(`${AT}#sec`);
       h.clear();
       host.here.mockClear();
       fireEvent.click(link);
@@ -390,6 +394,16 @@ const rows: readonly Row[] = [
       h.clear();
       fireEvent.click(screen.getByRole('button', { name: MOCKUP_TEXT.fullScreen }));
       expect(host.follow.mock.calls).toEqual([[FULL_M]]);
+      h.expectNone();
+    },
+  },
+  {
+    title: 'ReaderFrame.tsx: the visit is opened for the host\'s here()',
+    run: async () => {
+      const { host } = fakeHost(AT);
+      const h = watchHistory();
+      await withReader(host);
+      expect(host.openVisit.mock.calls[0]?.[0].doc, 'the visit\'s document is the host\'s address, not the page\'s').toBe(AT);
       h.expectNone();
     },
   },
