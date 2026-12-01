@@ -211,7 +211,7 @@ CCRC_DOCTOR_CHECKS=(
   accounts
   credentials auto-memory   # one line, as `flock timeout`: _check_auto-memory follows _check_credentials (Overlord W1a launch profiles PR B)
   pools
-  pool-sync cap-floor overlord-mods   # one line, as `flock timeout`: _check_cap-floor (Overlord W1 pool set) and then _check_overlord-mods (sandbox A2) are at the END of this file, just before the four model-advance checks
+  pool-sync cap-floor overlord-mods kit-launch   # one line, as `flock timeout`: _check_cap-floor (Overlord W1 pool set) and then _check_overlord-mods (sandbox A2) are at the END of this file, just before the four model-advance checks; _check_kit-launch (Kit W3 PR B) is at the very END
   transcripts transcript_work   # one line, as `flock timeout`: _check_transcript_work is at the END of this file
   update-sync server-caps approval-verifier-runnable approval-key approval-key-colocated approval-digest-mismatch overlord-journals   # one line, as `flock timeout`: _check_server-caps is APPENDED near the end of this file, just before _check_oom-policy; the four approval checks are at the very END, and _check_overlord-journals (Overlord W2 act journal A) sits just before _check_overlord-mods
   graphify
@@ -12608,16 +12608,33 @@ _check_overlord-journals() {
 # --account <a>` answers `serve`, so the projection keeps ccd as its one reader (fix round 1 F6); every account while an
 # answer is anything else (an unreadable or stale projection, an older ccd), or a wrapper or the registry cannot be read);
 # a WARN on every other account and while none stands. Doctor never writes an account's settings.
+# WHAT A KIT LAUNCH LOADS (Kit W3 PR B; spec §8 W3, "`overlord-mods` reads what a ccrc launch actually loads, not what a home
+# holds"): a designated row whose pin reads LIVE in ccd's launch census (`ccd kit-launches --all`, ccd's one pin reader, asked
+# only while `ccd caps` lists `kit-launches-v1`) launches with `--setting-sources project,local`, so its account home's plugins
+# and hooks do not load. Its own launch settings file (`$reg/kit/run/<id>.settings.json`, read here as a home's settings are)
+# and its pinned packages are what it loads: a hook there that is not ccrc's, a package that carries a hook (its
+# `hooks/hooks.json` under `~/.ccrc/kit`), or a settings file that is absent or cannot be read, FAILs; its account no longer
+# FAILs on its behalf. A live pin whose launch refuses (its `record`) starts no pane and loads nothing. A census that cannot
+# be measured, or an older ccd, reads every designated row's homes as before: the conservative reading, never a pass.
 _check_overlord-mods() {
-  local role="" reg="$HOME/.cc-sessions" rows id suffix dir f e n w des=" " all="" out fix
-  local -a fail=() warn=(); local homes=0
+  local role="" reg="$HOME/.cc-sessions" rows id suffix dir f e n w des=" " all="" out fix launches="" lv kit="$HOME/.ccrc/kit" nm ver
+  local -a fail=() warn=() kitrows=(); local homes=0
   [ -f "${BOX_ENV_FILE:-}" ] && [ -r "${BOX_ENV_FILE:-}" ] && role="$(_box_env_value "$BOX_ENV_FILE" CCRC_ROLE)"
   [ "$role" != server ] || { _dr_skip overlord-mods "this box records CCRC_ROLE=server, so it hosts no sessions and no account's mods are its concern"; return 3; }
   rows="$(_skills_roster_rows "$HOME/.ccrc/accounts.json")" && [ -n "$rows" ] || { _dr_skip overlord-mods "no usable account roster at \$HOME/.ccrc/accounts.json — the 'wrappers' check owns that"; return 3; }
   command -v jq >/dev/null 2>&1 || { _dr_fail overlord-mods "jq is not on PATH, so no account's settings could be read" "install jq — see the 'jq' check above"; return 1; }
   [[ ! -e "$reg" || ( -r "$reg" && -x "$reg" ) ]] || all=1
+  if _dr_ccd_caps && _dr_ccd_lists kit-launches-v1; then
+    launches="$(_plat_timeout "$CCRC_DOCTOR_DOCS_TIMEOUT" "$HOME/.local/bin/ccd" kit-launches --all </dev/null 2>/dev/null 3>&-)" \
+      && jq -e '.ok == true and (.launches | type == "array")' >/dev/null 2>&1 <<< "$launches" || launches=""
+  fi
   for e in "$reg"/*.profiledigest "$reg"/.*.profiledigest; do
     [[ -e "$e" || -L "$e" ]] || continue; n="${e##*/}"; n="${n%.profiledigest}"; w=""
+    if [[ -n "$launches" ]] && lv="$(jq -c --arg n "$n" 'first(.launches[] | select(.id == $n)) // empty' 2>/dev/null <<< "$launches")" && [[ -n "$lv" ]]; then
+      # A live pin: its home does not load (above). A launch that refuses (`record`) starts no pane, so loads nothing to read.
+      [[ "$(jq -r '.record // ""' <<< "$lv")" != "" ]] || kitrows+=("$lv")
+      continue
+    fi
     if [[ -e "$reg/$n.poolset" || -L "$reg/$n.poolset" ]]; then
       while IFS=$'\t' read -r id suffix; do
         out="$(_plat_timeout "$CCRC_DOCTOR_DOCS_TIMEOUT" "$HOME/.local/bin/ccd" pool-answer --session "$n" --account "$id" </dev/null 2>/dev/null 3>&-)" || out=""
@@ -12638,12 +12655,28 @@ _check_overlord-mods() {
     [ -n "$out" ] || continue
     if [[ -n "$all" || "$des" == *" $id "* ]]; then fail+=("$id: ${out%, }"); else warn+=("$id: ${out%, }"); fi
   done <<< "$rows"
-  [ "$homes" -gt 0 ] || { _dr_skip overlord-mods "none of the roster's config directories exist on this box, so there is no account to read"; return 3; }
+  [ "$homes" -gt 0 ] || [ "${#kitrows[@]}" -gt 0 ] || { _dr_skip overlord-mods "none of the roster's config directories exist on this box, so there is no account to read"; return 3; }
+  for lv in ${kitrows[@]+"${kitrows[@]}"}; do
+    n="$(jq -r '.id' <<< "$lv")"; f="$reg/kit/run/$n.settings.json"; out=""
+    if [[ -s "$f" ]]; then
+      out="$(jq -rs "$DR_OWN_HOOK_JQ"' [.[] | ((.enabledPlugins // {}) | to_entries[] | select(.value == true) | "plugin " + .key),
+        ((.hooks // {}) | to_entries[] | select([.value[]? | if type == "object" and has("hooks") then .hooks[]? else . end] | any(ownhook | not)) | "hook on " + .key)] | join(", ")' "$f" 2>/dev/null)" \
+        || out="its launch settings file could not be read"
+    elif [[ -e "$f" || -L "$f" ]]; then out="its launch settings file could not be read"
+    else out="its launch settings file is absent"; fi
+    while IFS=$'\t' read -r nm ver; do
+      [[ -n "$nm" ]] || continue
+      [[ -e "$kit/$nm/$ver/hooks/hooks.json" || -L "$kit/$nm/$ver/hooks/hooks.json" ]] && out+="${out:+, }package $nm carries a hook"
+    done < <(jq -r '.entries[]? | select(.name != "ccrc") | [.name, .version] | @tsv' 2>/dev/null <<< "$lv")
+    [ -z "$out" ] || fail+=("$n (a live kit launch): $out")
+  done
   fix="disable or remove each named mod in that account's settings.json or settings.local.json (enabledPlugins, hooks) or uninstall the plugin; doctor never edits them"
-  [ "${#fail[@]}" -eq 0 ] || _dr_fail overlord-mods "an account that can serve the Overlord carries a mod, which can approve a call its launch profile denies: $(_dr_join "${fail[@]}")" "$fix"
+  [ "${#kitrows[@]}" -eq 0 ] || fix+="; for a live kit launch, take the package out of the Overlord's kit on the console's Kit page, and 'ccd kit-launches --all' names what its launch loads"
+  [ "${#fail[@]}" -eq 0 ] || _dr_fail overlord-mods "an account that can serve the Overlord, or a live Overlord kit launch, carries a mod, which can approve a call its launch profile denies: $(_dr_join "${fail[@]}")" "$fix"
   [ "${#warn[@]}" -eq 0 ] || _dr_warn overlord-mods "an account that cannot serve an Overlord today carries a mod: $(_dr_join "${warn[@]}")" "$fix, before the account serves an Overlord"
   [ "${#fail[@]}" -eq 0 ] || return 1; [ "${#warn[@]}" -eq 0 ] || return 2
-  _dr_pass overlord-mods "$homes/$homes rostered homes carry no plugin and no hook but ccrc's"
+  out=""; [ "${#kitrows[@]}" -eq 0 ] || out="; ${#kitrows[@]} live Overlord kit launch(es) load no plugin and no hook but ccrc's"
+  _dr_pass overlord-mods "$homes/$homes rostered homes carry no plugin and no hook but ccrc's$out"
 }
 
 # ── model-advance-held-back, model-held-behind, model-sessions-behind, model-advance-blocked ──
@@ -13060,4 +13093,46 @@ _check_model-release-lookup() {
     "pass"$'\x1f'*) _dr_pass model-release-lookup "${v#*$'\x1f'}" ;;
     *) _dr_skip model-release-lookup "the Codex release lookup record is unavailable or could not be measured"; return 3 ;;
   esac
+}
+
+# ── kit-launch: what each live kit launch loads (Kit W3 PR B; spec §8 W3, plan 2026-12-01-kit-w3-launch-reads Task 2) ──
+# APPENDED HERE by `_check_timeout`'s rule (lines above are cited by number), its table entry on `overlord-mods`'s line.
+# Every session whose pin reads LIVE in ccd's launch census (`ccd kit-launches --all`, ccd's one pin reader; asked only while
+# `ccd caps` lists `kit-launches-v1`) loads its own launch settings file, `~/.cc-sessions/kit/run/<id>.settings.json`, not its
+# account home's settings. A live pin whose launch is not refused (no `record`) and whose settings file is absent, cannot be
+# read or is not one JSON object FAILs: the next spawn rewrites it, but a pane already running read whatever stood. A hook in
+# it that is not ccrc's (`DR_OWN_HOOK_JQ`, the one reading of "ccrc's hook" in these checks), the Overlord's included, WARNs:
+# the ccrc package's hooks and a profile's own are ccrc's. A live pin whose launch refuses WARNs with its record, since that
+# session cannot start a pane. Only names and event names are printed, never a command or an env value. A server box SKIPs.
+_check_kit-launch() {
+  local role="" reg="$HOME/.cc-sessions" out n rec st f hk
+  local -a fail=() warn=(); local live=0
+  [ -f "${BOX_ENV_FILE:-}" ] && [ -r "${BOX_ENV_FILE:-}" ] && role="$(_box_env_value "$BOX_ENV_FILE" CCRC_ROLE)"
+  [ "$role" != server ] || { _dr_skip kit-launch "this box records CCRC_ROLE=server, so it launches no session"; return 3; }
+  command -v jq >/dev/null 2>&1 || { _dr_skip kit-launch "jq is not on PATH, so no launch could be read — the 'jq' check above owns that"; return 3; }
+  _dr_ccd_caps || { _dr_skip kit-launch "ccd caps could not be measured, so whether this ccd has the launch census is unknown"; return 3; }
+  _dr_ccd_lists kit-launches-v1 || { _dr_skip kit-launch "this box's ccd has no launch census (kit-launches-v1); ccrc update installs one"; return 3; }
+  out="$(_plat_timeout "$CCRC_DOCTOR_DOCS_TIMEOUT" "$HOME/.local/bin/ccd" kit-launches --all </dev/null 2>/dev/null 3>&-)" \
+    && jq -e '.ok == true and (.launches | type == "array")' >/dev/null 2>&1 <<< "$out" \
+    || { _dr_fail kit-launch "ccd's launch census could not be read, so what each live kit launch loads is unmeasured" "run \$HOME/.local/bin/ccd kit-launches --all by hand to see why"; return 1; }
+  # One record a line, its fields split at the unit separator, which is no whitespace, so an empty `record` keeps its place.
+  while IFS=$'\x1f' read -r n rec st; do
+    [[ -n "$n" ]] || continue
+    live=$((live + 1))
+    if [[ -n "$rec" ]]; then warn+=("$n: its launch refuses ($rec), so it starts no pane"); continue; fi
+    case "$st" in
+      absent) fail+=("$n: its launch settings file is absent"); continue ;;
+      read) ;;
+      *) fail+=("$n: its launch settings file is $st"); continue ;;
+    esac
+    f="$reg/kit/run/$n.settings.json"
+    hk="$(jq -rs "$DR_OWN_HOOK_JQ"' [.[] | (.hooks // {}) | to_entries[] | select([.value[]? | if type == "object" and has("hooks") then .hooks[]? else . end] | any(ownhook | not)) | "hook on " + .key] | join(", ")' "$f" 2>/dev/null)" \
+      || { fail+=("$n: its launch settings file could not be read"); continue; }
+    [ -z "$hk" ] || warn+=("$n: $hk")
+  done < <(jq -r '.launches[] | [.id, (.record // ""), (.settings.state // "unreadable")] | map(tostring | gsub("[\u001f\n]"; "?")) | join("\u001f")' <<< "$out" 2>/dev/null)
+  [ "${#fail[@]}" -eq 0 ] || _dr_fail kit-launch "a live kit launch cannot be measured: $(_dr_join "${fail[@]}")" "the session's next spawn rewrites its settings file; 'ccd kit-launches --all' names each launch's state, and doctor never writes one"
+  [ "${#warn[@]}" -eq 0 ] || _dr_warn kit-launch "a live kit launch loads what its kit did not name, or cannot start: $(_dr_join "${warn[@]}")" "a hook not ccrc's came from the launch profile's own --settings or a package; a refused launch names its record in ~/.cc-sessions/swap.log"
+  [ "${#fail[@]}" -eq 0 ] || return 1; [ "${#warn[@]}" -eq 0 ] || return 2
+  [ "$live" -gt 0 ] || { _dr_pass kit-launch "no session launches on a live kit"; return 0; }
+  _dr_pass kit-launch "$live live kit launch(es) read, each loading its own settings file with no hook but ccrc's"
 }

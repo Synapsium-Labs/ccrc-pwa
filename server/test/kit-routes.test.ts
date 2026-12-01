@@ -16,11 +16,12 @@ import type { AccountGate, AccountGateAsk } from '../src/accounts/gate.js';
 import { Bus } from '../src/bus.js';
 import { KIT_HOMES_CAP } from '../src/ccdargv.js';
 import { openCoordDb } from '../src/coord/db.js';
+import { MAIL_TOKEN_HEADER } from '../src/coord/token.js';
 import { CoordStore } from '../src/coord/store.js';
 import type { CcdResult, RunCcd } from '../src/coord/ports.js';
 import { kitDigestOf } from '../src/kit/decideKit.js';
 import { encodeKitRoute, type KitPinFacts } from '../src/kit/kitRoute.js';
-import { applySeed, kitEvents, kitStoreView, setLayer } from '../src/kit/kitStore.js';
+import { applySeed, kitEvents, kitStoreView, setLayer, setSourceTrust } from '../src/kit/kitStore.js';
 import { registerKitRoutes, type KitProfileRoles, type KitRouteDeps } from '../src/kit/routes.js';
 import { answerMasked, buildServer, MASKED_GET_ROUTES } from '../src/server.js';
 import { FleetWatcher } from '../src/watch.js';
@@ -64,8 +65,10 @@ interface Rig {
   gate: { refuse: boolean; refuseStepUpOnly: boolean };
   fleet: { sessions: FleetSession[] | null }; roles: { value: KitProfileRoles | null }; wall: { value: number };
   pins: { value: ReadonlyMap<string, KitPinFacts> | null };
-  state: { value: { ccdVerbs: string[] | null } | undefined }; dbWired: { value: boolean };
+  state: { value: { ccdVerbs: string[] | null } | undefined }; dbWired: { value: boolean }; token: { value: string | null };
 }
+/** The box token the rig's server is given (`GET /api/kit/route`). */
+const BOX_TOKEN = 'b'.repeat(64);
 let apps: FastifyInstance[] = [];
 afterEach(async () => {
   for (const a of apps) await a.close();
@@ -82,7 +85,7 @@ async function rig(over: Partial<{ line: CensusLine; seeded: boolean }> = {}): P
   const r: Rig = {
     app: Fastify(), db, asks: [], runs: 0, census: { value: ran(JSON.stringify(over.line ?? CENSUS)) },
     gate: { refuse: false, refuseStepUpOnly: false }, fleet: { sessions: [] }, roles: { value: null }, wall: { value: 5_000 },
-    pins: { value: new Map() }, state: { value: { ccdVerbs: [KIT_HOMES_CAP] } }, dbWired: { value: true },
+    pins: { value: new Map() }, state: { value: { ccdVerbs: [KIT_HOMES_CAP] } }, dbWired: { value: true }, token: { value: BOX_TOKEN },
   };
   const gate: AccountGate = (_req, reply, ask) => {
     r.asks.push(ask);
@@ -95,7 +98,7 @@ async function rig(over: Partial<{ line: CensusLine; seeded: boolean }> = {}): P
   const runCcd: RunCcd = async () => { r.runs += 1; return typeof r.census.value === 'function' ? r.census.value() : r.census.value; };
   const deps: KitRouteDeps = {
     gate, db: () => (r.dbWired.value ? db : undefined), runCcd, fleetState: () => r.state.value, fleet: () => r.fleet.sessions,
-    kitPins: () => r.pins.value, profileRoles: () => r.roles.value, now: () => r.wall.value,
+    kitPins: () => r.pins.value, profileRoles: () => r.roles.value, now: () => r.wall.value, mailToken: () => r.token.value,
   };
   registerKitRoutes(r.app, deps);
   apps.push(r.app);
@@ -694,6 +697,62 @@ describe('GET /api/kit/drift', () => {
     await json(r, 'GET', '/api/kit/drift');
     expect(r.runs).toBe(2);
     expect(kitEvents(r.db, 10)).toHaveLength(events);
+  });
+});
+
+describe('GET /api/kit/route (Kit W3 PR B: the hand run\'s kit, a box-token read)', () => {
+  const routeOf = async (r: Rig, query: string, token: string | null = BOX_TOKEN): Promise<{ status: number; body: Record<string, any> }> => {
+    const res = await r.app.inject({ method: 'GET', url: `/api/kit/route${query}`, headers: token === null ? {} : { [MAIL_TOKEN_HEADER]: token } });
+    return { status: res.statusCode, body: res.json() as Record<string, any> };
+  };
+
+  it('answers the plain role\'s composed kit for the project, asks no account gate and writes nothing', async () => {
+    const r = await rig({ seeded: true });
+    setLayer(r.db, { scope: 'role', key: 'plain', packages: ['pkg-a@market-a'] }, 'actor-op', 2_000);
+    setLayer(r.db, { scope: 'project', key: 'project-a', packages: ['pkg-b@market-a'] }, 'actor-op', 2_001);
+    const events = kitEvents(r.db, 10).length;
+    const { status, body } = await routeOf(r, '?role=plain&project=project-a');
+    expect(status).toBe(200);
+    const entries = [{ name: 'ccrc', version: 'builtin', builtin: true }, { name: 'pkg-a@market-a', version: '1.0.0', builtin: false }, { name: 'pkg-b@market-a', version: '2.0.0', builtin: false }];
+    expect(body).toEqual({ ok: true, route: encodeKitRoute({ mode: 'live', role: 'plain', digest: kitDigestOf(entries), entries }) });
+    expect(r.asks).toEqual([]);
+    expect(r.runs).toBe(0);
+    expect(kitEvents(r.db, 10)).toHaveLength(events);
+  });
+
+  it.each([
+    ['no token', null, 'legacy'],
+    ['a wrong token', 'c'.repeat(64), 'bad'],
+  ])('%s is 401 unauthenticated before anything is read', async (_w, token) => {
+    const r = await rig({ seeded: true });
+    r.dbWired.value = false;   // a read would answer store-unavailable: the refusal must come first
+    expect(await routeOf(r, '?role=plain&project=project-a', token)).toMatchObject({ status: 401, body: { ok: false, error: 'unauthenticated' } });
+  });
+
+  it('a server given no box token refuses unauthenticated: it fails shut', async () => {
+    const r = await rig({ seeded: true });
+    r.token.value = null;
+    expect(await routeOf(r, '?role=plain&project=project-a')).toMatchObject({ status: 401, body: { error: 'unauthenticated' } });
+  });
+
+  it.each(['worker', 'reviewer', 'overlord', 'coordinator', '', 'nope'])('role %j is 400 bad-role: a hand run is the plain role only', async (role) => {
+    const r = await rig({ seeded: true });
+    expect(await routeOf(r, `?role=${role}&project=project-a`)).toMatchObject({ status: 400, body: { error: 'bad-role' } });
+  });
+
+  it('a project off the registry grammar, or none, is 400 bad-project', async () => {
+    const r = await rig({ seeded: true });
+    expect(await routeOf(r, '?role=plain&project=..')).toMatchObject({ status: 400, body: { error: 'bad-project' } });
+    expect(await routeOf(r, '?role=plain')).toMatchObject({ status: 400, body: { error: 'bad-project' } });
+  });
+
+  it('a refused kit answers 409 kit-refused with the decider\'s word; no coordination store 503 store-unavailable', async () => {
+    const r = await rig({ seeded: true });
+    setSourceTrust(r.db, 'market-a', false, 'actor-op', 1_999);
+    setLayer(r.db, { scope: 'role', key: 'plain', packages: ['pkg-a@market-a'] }, 'actor-op', 2_000);
+    expect(await routeOf(r, '?role=plain&project=project-a')).toMatchObject({ status: 409, body: { error: 'kit-refused', refusal: 'untrusted-source' } });
+    r.dbWired.value = false;
+    expect(await routeOf(r, '?role=plain&project=project-a')).toMatchObject({ status: 503, body: { error: 'store-unavailable' } });
   });
 });
 
