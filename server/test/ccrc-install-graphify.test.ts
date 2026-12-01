@@ -1754,7 +1754,8 @@ describe('ccrc install: graphify exclude writer (_inst_graph_excludes)', () => {
     execFileSync('git', ['-C', repoA, 'worktree', 'remove', ws1]);
     expect(existsSync(ws1)).toBe(false);
     expect(readFileSync(join(target, 'graph.json'), 'utf8')).toBe('{}\n');
-  });
+    // AN EXPLICIT BOUND: 8.7 s to 10 s in a quiet shard and 16.1 s alone on the test box; in a loaded shard it passed the 20 s default twice.
+  }, scaled(60_000));
 
   it('is skipped entirely on a server-role box', () => {
     const home = freshBox('ccrc-inst-gfx-excl-server-');
