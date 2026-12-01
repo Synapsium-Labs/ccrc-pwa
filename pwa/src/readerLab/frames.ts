@@ -27,6 +27,9 @@ export interface LabFrameSpec {
 export interface LabFrame {
   /** How many `load` events the frame has fired: its srcdoc's, then any navigation's. */
   loads(): number;
+  /** Stops the frame receiving input (`inert`, and no pointer events), while it stays mounted to send what it was already
+   *  doing. Idempotent. */
+  freeze(): void;
   /** Removes the frame. Idempotent. */
   remove(): void;
 }
@@ -73,6 +76,10 @@ export function mountLabFrame(stage: HTMLElement, spec: LabFrameSpec, nonce: () 
   el.scrollIntoView({ block: 'nearest' });
   return {
     loads: () => loads,
+    freeze: () => {
+      el.setAttribute('inert', '');
+      el.style.pointerEvents = 'none';
+    },
     remove: () => {
       el.remove();
     },
