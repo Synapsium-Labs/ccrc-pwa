@@ -1,6 +1,6 @@
 # Outside review lens: a second model reads each review, through a CLI the owner installed
 
-**Spec** · 2026-11-29 · Status: Approved 2026-11-29 · Owner: the repository owner · Linear: none · Related: `docs/superpowers/specs/2026-09-14-review-runs-design.md`, `ccd/coordinator-skill/references/review-panel.md`
+**Spec** · 2026-11-29 · Status: Approved 2026-11-29, amended 2026-12-01 (the lens's own sign-in home; Google's terms of 2026-12-01) · Owner: the repository owner · Linear: none · Related: `docs/superpowers/specs/2026-09-14-review-runs-design.md`, `ccd/coordinator-skill/references/review-panel.md`
 
 ## In short
 
@@ -12,8 +12,10 @@ finding must quote the code it is about, and it then goes through the panel's ow
 sees it. The lens is off until the owner switches it on for a project, it has a fixed daily cap, and when it is off,
 missing, signed out, out of quota or slow, the review goes on exactly as it does today. Nothing on the server
 changes in this first version. The owner approved this design on 2026-11-29, having read section 5 (the outside
-tool's terms, and which side of them this design is on). The on-the-box proof in section 3 waits on the tool's
-sign-in, and nothing is built before it.
+tool's terms, and which side of them this design is on). On 2026-12-01 Google's terms changed to permit calling the
+unmodified tool from another harness, and the owner chose where its sign-in lives: in a home of the lens's own,
+which ccrc makes and points the tool at, and whose contents ccrc never reads (section 2.6, L11). The on-the-box
+proof in section 3 waits on the tool's sign-in, and nothing is built before it.
 
 ## 1. Context
 
@@ -44,6 +46,9 @@ and little else, and its output must be filtered hard. Sourced; neither paper me
 | `agy -p` with no terminal, standard input closed, not signed in | Exit code 1 after 61 seconds, one JSON object on standard output with `"status":"ERROR"` and `"error":"authentication failed or timed out"`, the sign-in address on standard error |
 | Flags the build offers | `--output-format json`, `--json-schema`, `--mode` (`accept-edits`, `auto`, `plan`), `--sandbox`, `--print-timeout`, `--settings` (session-only settings, never saved), `--add-dir`, `--log-file` |
 | A successful run with no terminal | Not yet measured: it needs a sign-in (section 3) |
+| The same signed-out run with `HOME` set to an empty directory and only `HOME`, `LANG` and `PATH` in the environment (2026-12-01) | The same answer after 60 seconds. Every file the tool wrote was under that directory's `.gemini/` (its settings, project, conversation store, logs and updater state), and nothing outside it |
+| A keyring service on the fleet box (2026-12-01) | None runs: no secret-service, GNOME keyring or KWallet process |
+| The sign-in prompt (2026-12-01) | It prints a sign-in address and also accepts the authorization code pasted into the terminal, so a box with no browser can be signed in over SSH |
 
 **Sourced from Google's pages, read 2026-11-29.**
 
@@ -138,6 +143,9 @@ How the tool is run. Each point is fixed in the command and is never chosen by t
 - **Bounded in time.** A lock wait of at most 1 minute, `--print-timeout` of 6 minutes and an outer kill at 7. The
   worst case is about 8 minutes, inside the 10-minute limit of one shell call from a session. An exit code of 0
   with empty output is a failure, because older builds did that.
+- **In the lens's own home.** The tool runs with `HOME` set to `~/.ccrc/outside-lens/home/` (section 2.6), never
+  the box user's home. So it signs in, keeps its settings and writes its conversations there, and it does not load
+  the owner's own settings, servers or plugins for the tool.
 - **One at a time.** The lock is `flock` on an open file, so a killed run releases it.
 - **No model flag.** The tool's own default model is used, so the lens follows the vendor's current model without
   a setting that goes stale. The journal records which model each run used.
@@ -209,11 +217,17 @@ What stays exactly as it is:
 - `ccrc doctor` gains one check, skipped while no project is switched on. It never fails. It warns when the tool is
   missing or below the floor version, or when the last word is `signed-out`; any other last word is shown in the
   detail of a pass. It runs no prompt, so it costs no quota.
-- The tool's stored sign-in, if it is a file, is added to the session deny list as an accident guard: the entry in
-  `shared/api.ts#ACCOUNT_SECRET_PATHS` with the count in its comment, the account bullet of the repository's
-  `CLAUDE.md`, and a test that the session hook's account arm refuses the path-qualified form.
-- ccrc never installs, updates or signs in the tool. It is the owner's tool, in the sense the roster already uses
-  for an executable "ccrc records but never touches".
+- **The sign-in lives in the lens's own home, `~/.ccrc/outside-lens/home/` (L11).** ccrc owns the directory, not
+  what is in it: `ccrc outside-lens sign-in` makes it (mode 0700) and runs the tool's own interactive sign-in there,
+  in the owner's terminal, with `HOME` pointing at it. The tool writes its credential itself. ccrc never reads,
+  copies, moves, refreshes or sends that credential, and never passes the sign-in's address or code through
+  anything of its own. Until the build lands, the owner runs the same two steps by hand (Where things stand).
+- The whole home directory is added to the session deny list as an accident guard, whatever the tool keeps in it:
+  the entry in `shared/api.ts#ACCOUNT_SECRET_PATHS` with the count in its comment, the account bullet of the
+  repository's `CLAUDE.md`, and a test that the session hook's account arm refuses the path-qualified form. Only
+  the command reaches it, by running the tool there.
+- ccrc never installs or updates the tool. It is the owner's tool, in the sense the roster already uses for an
+  executable "ccrc records but never touches".
 - The build also places the new directory in the release tarball and the install spine, and adds the `ccrc`
   dispatch line. Like `ccd/history/`, the Node program takes no row in `ccd/contexts.tsv`, which maps the shell
   functions of `ccd/ccd` and its libraries; a row is added only if the build adds such a function.
@@ -232,15 +246,17 @@ shape, with one exception: if neither of the two forms P3 names can be confined,
 | P3 | With the hand-over directory as the workspace, can the tool be kept from writing, from running a command, and from reading a planted file elsewhere in the home? | The confinement recipe (`--mode`, `--sandbox`, `--settings`). If the tool's own settings cannot confine reads, a second form is tried: the text handed over on standard input with every tool refused, measured under P1 again first, since an open input pipe is reported to hang the tool |
 | P4 | How long does a real range take, and how many tokens? | The time limits and the size limit |
 | P5 | What text, status and exit code does a quota or rate limit give, and does the measured signed-out text hold? | The `quota` and `signed-out` tests |
-| P6 | Where is the sign-in kept: a file (its name only, never its contents) or a keyring? Can a session's shell reach it? | The deny-list entry; whether P1 needs anything more |
+| P6 | Does the sign-in land in the lens's home as a file (its name only, never its contents), with no keyring on the box? Does a run from a session's shell, with `HOME` at the lens's home, find it? | Whether the lens's home holds the whole sign-in; whether P1 needs anything more. The tool's state is known to follow `HOME` (section 1, 2026-12-01) |
 | P7 | Do two runs at once interfere? | Whether the lock stays at one |
-| P8 | Which environment variables does a signed-in run need? | The by-name environment the runner passes |
+| P8 | Which environment variables does a signed-in run need? `HOME`, `LANG` and `PATH` were enough to reach the sign-in prompt (2026-12-01) | The by-name environment the runner passes |
 | P9 | How is a run's model read (the output, the log file or the settings)? | The journal's model field |
 | P10 | Do `/usage` or `/quota` answer in print mode? | Whether the command can skip a run when little quota is left |
+| P11 | How much does the lens's home grow per run, and does `agy conversations clean` bound it? | Whether the command cleans the tool's conversations after each run |
 
 ## 4. Decisions
 
-Each row is a choice this design makes. The owner agreed to all of them by approving the spec on 2026-11-29.
+Each row is a choice this design makes. The owner agreed to L1 to L10 by approving the spec on 2026-11-29, and to
+L11 and the change to L8 on 2026-12-01.
 
 | # | Decision | Options considered | Chosen, and why | Status |
 |---|---|---|---|---|
@@ -251,37 +267,40 @@ Each row is a choice this design makes. The owner agreed to all of them by appro
 | L5 | The cap | A setting; a fixed number | Fixed at 60 tool starts a day per box | Agreed |
 | L6 | The model | A named model; the tool's default | The default, so it moves with the vendor; recorded per run | Agreed |
 | L7 | Server changes | A table, routes and a console row now; none now | None now. The journal on the box is enough to judge the trial | Agreed |
-| L8 | Who installs and signs in | ccrc; the owner | The owner, once. ccrc only detects | Agreed |
+| L8 | Who installs and signs in | ccrc; the owner | The owner installs, once. The owner signs in, once, through `ccrc outside-lens sign-in`, which only starts the tool's own sign-in in the lens's home (L11). ccrc otherwise only detects | Agreed (amended 2026-12-01) |
 | L9 | The trial's project | Any; this repository | This repository: it is public, so the hand-over holds nothing that is not already published, and it has the most reviews | Agreed |
 | L10 | What the tool may see | The worktree; the whole home; a hand-over directory | A hand-over directory with the diff, the changed files and the plan. An agent that can read the box and is steered by text in a diff must not be near credentials | Agreed |
+| L11 | Where the tool's sign-in lives | The box user's home, where the tool keeps it by default; a home of the lens's own, which ccrc makes and the tool writes; ccrc holding the credential itself | A home of the lens's own. It keeps the lens's account and quota apart from the owner's own use of the tool (a different Google account if the owner wants one), it is one path the deny list can name, the tool there loads none of the owner's settings, and a console sign-in can later start it. ccrc holding the credential is the use Google's terms forbid (section 5), and it would buy nothing: the tool already keeps and refreshes its own | Agreed (owner, 2026-12-01) |
 
 ## 5. The outside tool's terms and data
 
 This section states what the vendor publishes, so that whoever switches the lens on does it knowingly. ccrc ships
 the lens off.
 
-**What Google's pages say** (read 2026-11-29):
+**What Google's pages say** (the terms and the FAQ, read 2026-12-01; the change was reported on 2026-11-30):
 
-- The FAQ: "Using third-party software, tools, or services to access Antigravity is a violation of our Terms of
-  Service", and "Such actions can result in suspension or termination of your account." It also says headless mode
-  "is intended for direct scripting and CI workflows", and: "Wrapping `agy` inside third-party coding agents or
-  applications, or automating account rotation, is not supported under consumer plans." It recommends "a Gemini
-  Enterprise or Google AI Studio API key" for a third-party coding agent ([FAQ](https://antigravity.google/docs/faq)).
-- A collaborator on the tool's repository drew the line by who drives the run. Supported: "Running agy -p directly
-  from your own deterministic scripts, Git hooks, or CI workflows on a single account". Not permitted on a consumer
-  sign-in: "Having another agent, autonomous loop, or background task queue generate prompts and drive" it. The
-  reply adds that there is "no carve-out for single-account or personal use", and that such use "is subject to
-  automated abuse enforcement, rate limiting, or account suspension"
-  ([issue 1493](https://github.com/google-antigravity/antigravity-cli/issues/1493), 2026-11-12).
-- The same reply says the tool supports "API-key and Google Cloud pay-as-you-go authentication, which are governed
-  by their respective API and Google Cloud terms rather than consumer subscription OAuth". Sourced; that sign-in was
-  not measured here.
+- Not permitted, in section 6 of the [terms](https://antigravity.google/terms/): "using entitlements or credentials
+  (such as OAuth tokens) provided by the Antigravity service directly within third-party software, tools, or
+  services outside the official Antigravity runtime"; "modifying or bypassing the Antigravity runtime, or
+  repurposing the Antigravity harness to act as a raw model proxy for an external agent loop or inference
+  backend"; and "sharing, pooling, or reselling individual entitlements across multiple users".
+- Permitted, in the same section: "running the unmodified Antigravity harness through its supported interfaces",
+  with the examples "wrapping it with a third-party UI (e.g., via agent client protocol)", "calling it as a tool or
+  subagent from another harness", "using the Antigravity CLI in headless mode" and "configuring it through
+  supported customization and extension mechanisms". The [FAQ](https://antigravity.google/docs/faq) says the same,
+  naming "running the unmodified Antigravity CLI in headless mode (agy -p)".
+- What a violation costs: "Violations may result in suspension of your Antigravity access with an appeal path for
+  re-enablement", and "This will have no impact on your broader Google account."
+- Before 2026-12-01 the line was stricter. On 2026-11-29 the FAQ called "Wrapping `agy` inside third-party coding
+  agents or applications" "not supported under consumer plans", and a collaborator on the tool's repository said
+  "another agent, autonomous loop, or background task queue" driving it was not permitted
+  ([issue 1493](https://github.com/google-antigravity/antigravity-cli/issues/1493), 2026-11-12). The owner accepted
+  that risk on 2026-11-29; the current terms remove it for this design.
 
-**Which side this design is on.** The prompt is a fixed file, but a review session decides when the tool runs. So
-with a consumer subscription sign-in this lens is on the side Google says is not permitted, and the account that is
-signed in carries the risk of rate limits or suspension. With an API-key or cloud sign-in the same lens is under the
-API terms and is paid by use. ccrc works the same either way, reads neither credential, and hides nothing about what
-is calling the tool. The same quota pool serves the owner's own use of the tool, which is why the cap exists.
+**Which side this design is on.** The permitted side. The lens runs the unmodified tool, as a tool called from
+another harness, in headless mode. ccrc never holds or uses the tool's credential (L11), never sends model traffic
+through anything of its own, never rotates accounts, and hides nothing about what is calling the tool. The same
+quota pool serves the owner's own use of the tool when both sign in to one account, which is why the cap exists.
 
 **What leaves the box.** Each run sends the vendor the diff of the range, the full text of the files it changes,
 and the plan file when it is tracked in the same repository. Nothing else is readable by the tool (L10). Google's
@@ -324,7 +343,11 @@ become the next piece of work.
 ## 8. Rejected
 
 - **A proxy or a lane on the subscription.** A session whose every turn runs through the outside tool is a different
-  product, and the press reported account suspensions for it in February 2026.
+  product. Built the way the Codex lane is, with ccrc holding the sign-in and speaking to the vendor's backend
+  behind Claude Code, it is exactly what the terms still forbid ("a raw model proxy for an external agent loop"),
+  and the press reported account suspensions for it in February 2026.
+- **ccrc holding the tool's credential.** Reading, copying or refreshing it would be using it "within third-party
+  software" (section 5), and it would buy nothing: the tool keeps and refreshes its own sign-in (L11).
 - **Disguising the caller.** No pseudo-identity, no typing simulation, no rotation between accounts.
 - **Running the tool in the worktree or the home.** It would let text in a diff steer a file-reading agent that
   sits beside every credential on the box.
@@ -346,17 +369,27 @@ become the next piece of work.
   2026-11-29).
 - This design as written: the ten decisions in section 4, the fixed cap of 60 tool starts a day, and the keep-or-drop
   rule in section 7 (owner, 2026-11-29).
+- The tool's sign-in lives in a home of the lens's own that ccrc makes and never reads; ccrc never holds the
+  credential (L11, owner, 2026-12-01). Google's terms of 2026-12-01 permit calling the unmodified tool this way
+  (section 5).
+- The tool keeps all its state under `HOME`, no keyring service runs on the fleet box, and its sign-in accepts a
+  pasted code (measured, 2026-12-01).
 
 ### Waiting on you
 
-- Sign the tool in once on the fleet box, and create the switch file for the trial's project in the same sitting.
-  Everything in section 3 waits on the sign-in.
+- Sign the tool in once, in an SSH terminal on the fleet box, into the lens's own home:
+  `mkdir -p -m 700 ~/.ccrc/outside-lens/home && HOME=~/.ccrc/outside-lens/home ~/.local/bin/agy`, then open the
+  address it prints, sign in with the Google account the lens should use, and paste the code back. Then quit it, and
+  create the switch file for the trial's project: `mkdir -p ~/.ccrc/outside-lens/enabled && touch
+  ~/.ccrc/outside-lens/enabled/ccrc-pwa`. Everything in section 3 waits on the sign-in.
 
 ### Later
 
 - A console setting and a readout for the lens, in the shape the coordinator advisor's setting has: if the trial
   keeps the lens.
-- A sign-in door in the console, so no shell is needed: with the console setting.
+- A sign-in door in the console, so no shell is needed: with the console setting. It must start the tool's own
+  sign-in in the lens's home and keep nothing of it, and is checked against the terms in section 5 before it is
+  designed.
 - Other uses of the same tool by sessions, such as image generation or a second opinion on a design: after the
   trial, each as its own decision.
 - A second outside tool behind the same command: when one is asked for.
