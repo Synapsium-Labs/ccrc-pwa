@@ -3,14 +3,17 @@
 //
 // What jsdom cannot hold: at 360, 390, 899, 900, 1280 and 1920 in both skins and both palettes, a workspace session
 // with EVERY chip (a long branch, a long model id, a coordinator) and a main checkout show no chip text ellipsized and
-// no chip text running out of its pill (below 900 on Refined inside the rail's own sideways scroll, on Instrument
-// wrapped); from 900 the header's three doors show their words beside the glyph, below 900 they stay glyphs at 44 px;
+// no chip text running out of its pill (wrapped, in the overview card since wave D); from 900 the header's three doors show their words beside the glyph, below 900 they stay glyphs at 44 px;
 // and Instrument's interim header (the shared `SessionHeader`) at 1280 is no taller than it was on the base, and at
-// 900 no taller than the 201 px the coordinator accepted (188 until the overview card's Overview button, wave B).
+// 900 no taller than its one line measures (84 px since the overview card's wave D; 201 before it). Since wave D the header
+// is one line (the title, the status and the row's fault, the doors) and the chips are the overview card's, which the
+// ellipsis case opens and reads with the header.
 //
 // Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/session-header.browser.test.ts )`.
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chromium, type Browser } from 'playwright-core';
+import { chromium, type Browser, type Page } from 'playwright-core';
 import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
 import { resolveChrome } from './harness';
 import { openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer } from './app';
@@ -30,9 +33,12 @@ const BASE_HEAD_PX: Readonly<Record<string, number>> = { [PHOSPHOR]: 108.25, lig
  *  measured 187.63 px in both palettes at 2ca0659b5 (139.63 on the base). The coordinator accepted that growth; this
  *  bound stops it creeping (review 1078 F2). Never raise it: a taller header is fixed in the stylesheet.
  *  RAISED ONCE, BY RULING (the coordinator's ruling A, session overview card wave B, 2026-11-30): the Overview button is
- *  the header's new door and the only door to the floating card at that width; glyph-only below 1280, it brings the header
- *  to 200.8 px in both palettes. 201 holds until wave D slims the header to one line and re-pins a tighter bound. */
-const HEAD_900_PX = 201;
+ *  the header's new door and the only door to the floating card at that width; glyph-only below 1280, it brought the header
+ *  to 200.8 px in both palettes, and 201 held until wave D.
+ *  RE-PINNED BY WAVE D (the header is one line; its chips, details and coordination line are the overview card's): measured
+ *  83.31 px in both palettes on this box's Chromium (the title, with the long `with coordinator · …` status wrapping under
+ *  it in the narrowest pane, beside the doors), and 65 px at 1280, where the status sits on the title's line. */
+const HEAD_900_PX = 84;
 
 // ---- the fixture: neutral names -----------------------------------------------------------------------------------
 const NOW = 1_792_362_479;
@@ -86,23 +92,37 @@ afterAll(async () => {
 async function openSession(view: AppView, id: string) {
   const opened = await openApp(browser!, view, FIXTURE);
   await opened.page.goto(`${server!.origin}/s/${id}`);
-  await opened.page.waitForSelector('.chat-head .metachip, .chat-head .keycap--more', { timeout: 20_000 });
-  await opened.page.waitForFunction((n) => document.querySelectorAll('.chat-head .metachip-text').length >= n, 3, { timeout: 20_000 });
+  // The status (from the fleet frame) and the doors: since wave D the header's one line, and the chips are the card's.
+  await opened.page.waitForSelector('.chat-head .status-line', { timeout: 20_000 });
+  await opened.page.waitForSelector('.chat-head .keycap--more', { timeout: 20_000 });
   await opened.page.waitForTimeout(500); // the first paint's transitions and the fleet frame settle
   return opened;
 }
 
-describe('no chip text is ellipsized', () => {
+/** Open the overview card where it is closed (the float's header button at a narrower desk, the foot handle on a phone; a
+ *  column is open on arrival), and wait for its Session section's chips. */
+async function openCard(page: Page): Promise<void> {
+  const open = await page.evaluate(() => document.querySelector('#overview[data-open="true"]') !== null);
+  if (!open) await page.click(".chat-head [data-command='toggle-overview'], .chat .overview-handle");
+  await page.waitForFunction(() => document.querySelectorAll('#overview [data-section="session"] .metachip-text').length >= 2,
+    undefined, { timeout: 20_000 });
+  await page.waitForTimeout(400); // the sheet's rise settles
+}
+
+// Since wave D the header keeps the title, the crumb and the status, and the chips are the overview card's Session section's:
+// the case opens the card and reads the header and the card together, so no chip leaves the rule by moving.
+describe('no chip text is ellipsized, in the header or in the overview card', () => {
   for (const view of views([360, 390, 899, 900, 1280, 1920])) {
     for (const session of [WS, MAIN]) {
       it(`${named(view)}, ${session.workspace === null ? 'a main checkout' : 'a workspace'}`, async () => {
         const { ctx, page, errors } = await openSession(view, session.id);
         try {
+          await openCard(page);
           const faults = await page.evaluate(() => {
             const out: string[] = [];
             const texts = document.querySelectorAll<HTMLElement>(
-              '.chat-head .metachip-text, .chat-head .status-line, .chat-head .status-line-lead, .chat-head .status-line-name, '
-              + '.chat-head .chat-meta .chip, .chat-head .chat-title, .chat-head .chat-crumb',
+              '.chat-head .status-line, .chat-head .status-line-lead, .chat-head .status-line-name, .chat-head .chat-title, '
+              + '.chat-head .chat-crumb, #overview .metachip-text, #overview [data-section="session"] .chip',
             );
             for (const el of texts) {
               const name = `${el.className.toString().split(' ')[0]} "${(el.textContent ?? '').slice(0, 24)}"`;
@@ -119,7 +139,7 @@ describe('no chip text is ellipsized', () => {
               }
             }
             if (texts.length < 4) out.push(`only ${texts.length} chip texts were found`);
-            // A wrapped header never scrolls the page sideways; the phone rail scrolls inside itself.
+            // A wrapped header, or an open card, never scrolls the page sideways.
             if (document.documentElement.scrollWidth > window.innerWidth + 0.5) out.push('the page scrolls sideways');
             return out;
           });
@@ -187,10 +207,10 @@ describe('the doors carry words at the desk and stay glyphs on a phone', () => {
   }
 });
 
-describe("Instrument's interim header at 1280 is no taller than on the base, and at 900 no taller than the accepted growth", () => {
+describe("Instrument's interim header at 1280 is no taller than on the base, and at 900 no taller than its one line", () => {
   const ceilings: { width: number; px: (theme: string) => number; why: string }[] = [
     { width: 1280, px: (theme) => BASE_HEAD_PX[theme]!, why: 'base' },
-    { width: 900, px: () => HEAD_900_PX, why: 'accepted' },
+    { width: 900, px: () => HEAD_900_PX, why: 'one line' },
   ];
   for (const { width, px, why } of ceilings) {
     for (const theme of THEMES) {
@@ -205,5 +225,28 @@ describe("Instrument's interim header at 1280 is no taller than on the base, and
         }
       });
     }
+  }
+});
+
+// THE BEFORE AND AFTER PICTURES (session overview card, plan wave D, task D3): with `CCRC_SHOTS=<dir>` this case saves the
+// session screen of the workspace session at 390, 900 and 1440, in both skins and both palettes
+// (`header-<skin>-<theme>-<width>.png`), the same views over `main` and over the branch. Without it the case only holds that
+// each view draws its header.
+describe('the header, pictured at 390, 900 and 1440', () => {
+  for (const view of views([390, 900, 1440])) {
+    it(named(view), async () => {
+      const { ctx, page, errors } = await openSession(view, WS_DESK.id);
+      try {
+        expect(await page.evaluate(() => document.querySelector('.chat-head') !== null)).toBe(true);
+        const shots = process.env['CCRC_SHOTS'];
+        if (shots !== undefined && shots !== '') {
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({ path: path.join(shots, `header-${view.skin}-${view.theme}-${view.width}.png`) });
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
   }
 });

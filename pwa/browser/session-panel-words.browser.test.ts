@@ -2,15 +2,17 @@
 // Chrome over the production build, at each width of the plan's acceptance matrix (360, 390, 1280, 1600 for the rail and
 // 1920), in both skins, dark and light. The session runs two subagents, the broker holds three recorded entries and two
 // worktrees for it (one whose presence on disk was not measured), and its Helpers section draws a row of every state with a
-// stale roster. With every door of the panel open (the details on a phone, the Helpers head under the transcript, the
-// finished fold):
+// stale roster. With every door of the panel open (the overview card, which holds the details row and its worktrees since
+// wave D, by the door its width has; the Helpers head under the transcript; the finished fold):
 //   - the panel says no condition word of the broker, none of their sentences and no bare `unmeasured`, in its text, its
 //     titles or its accessible names, and draws no subagent or delegated toggle and no recorded entry;
+//   - (wave D: the session header is one line, so the details door of the earlier cases is gone: the worktrees are read in the
+//     overview card, a modal sheet below 900, a float at 1280, a column from 1440;)
 //   - the Helpers section is drawn once (the strip under the transcript below the desk, or the overview card's section at a
 //     desk, in both skins: session overview card wave B, where the inspector rail held it at 1600 and up in Refined),
 //     and so is the worktrees section, whose rows each start their path on the screen;
-//   - nothing scrolls the page sideways, no page error is thrown, and on a touch screen the details door and the Helpers
-//     head take the tap floor;
+//   - nothing scrolls the page sideways, no page error is thrown, and on a touch screen the Helpers
+//     head takes the tap floor;
 //   - session helpers HF2 (D-8877, review 3123 F3 and F6): below the desk a worktree's path takes its row's full width on a
 //     line of its own, at a desk it shares its row's line (review 3184 F2), and at every width it breaks only after a `/`
 //     unless a segment is wider than its line; and a raw worktree's `inferred` and `Bash call …` chips sit side by side; and
@@ -128,12 +130,16 @@ describe.each(SKINS)('the whole session panel in %s (H3)', (skin) => {
             await page.locator('.chat-head [data-command="toggle-overview"]').click();
           }
           await page.waitForFunction(() => document.querySelector('[data-helper-row]') !== null || document.querySelector('.helpers-strip') !== null, null, { timeout: 20_000 });
-          const door = page.getByRole('button', { name: 'Session details' });
-          if (await door.count() > 0 && await door.getAttribute('aria-expanded') === 'false') await door.click();
+          // Wave D: the details row (the worktrees) lives in the card's Session section at every width, so there is no details
+          // door to click. Below a desk the card is a modal sheet: the strips' doors are opened first, then the foot handle's tap.
           const head = page.locator('.chat-strips .helpers-strip button[aria-expanded="false"]').first();
           if (await head.count() > 0) await head.click();
           const fold = page.locator('.helpers-fold-toggle[aria-expanded="false"]').first();
           if (await fold.count() > 0) await fold.click();
+          if (width < 900) {
+            await page.locator('.chat .overview-handle').tap();
+            await page.waitForSelector('[role="dialog"][data-state="open"]:has(#overview)', { timeout: 20_000 });
+          }
           await page.waitForSelector('.sess-worktrees .proj-work >> nth=1', { state: 'attached', timeout: 20_000 });
           await page.evaluate(async () => { await document.fonts.ready; });
           await page.waitForTimeout(400);
@@ -149,7 +155,8 @@ describe.each(SKINS)('the whole session panel in %s (H3)', (skin) => {
               const el = document.querySelector<HTMLElement>(sel);
               return el === null ? 0 : el.getBoundingClientRect().height;
             };
-            const clipOf = (el: Element): DOMRect => (el.closest('.ref-chip-rail') ?? el.closest('.chat-head')!).getBoundingClientRect();
+            // The window a row must start in: the card's sheet below a desk, else the card's column or float (wave D).
+            const clipOf = (el: Element): DOMRect => (el.closest('[role="dialog"]') ?? el.closest('#overview') ?? document.documentElement).getBoundingClientRect();
             return {
               texts,
               sideScroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -163,7 +170,6 @@ describe.each(SKINS)('the whole session panel in %s (H3)', (skin) => {
                 return r.width > 0 && r.left >= c.left - 0.5 && r.left < c.right && p.scrollWidth <= p.clientWidth + 1;
               }),
               coarse: matchMedia('(pointer: coarse)').matches,
-              door: box('.chat-details-toggle'),
               helpersHead: box('.chat-strips .helpers-strip > * > button[aria-expanded]') || box('.chat-strips .helpers-strip button[aria-expanded]'),
               line2Overflow: [...document.querySelectorAll('.helper-line2')].filter((l) => l.scrollWidth > l.clientWidth + 1).length,
               // HF2 (review 3123 F5 and F7): with every door open the composer still lies inside the session's pane and the
@@ -283,7 +289,6 @@ describe.each(SKINS)('the whole session panel in %s (H3)', (skin) => {
             expect(p.badBreaks, `path ${i}: breaks only after a "/" where it can`).toEqual([]);
           }
           if (read.coarse) {
-            if (read.door > 0) expect(read.door, 'the details door takes the tap floor').toBeGreaterThanOrEqual(44);
             if (read.helpersHead > 0) expect(read.helpersHead, 'the Helpers head takes the tap floor').toBeGreaterThanOrEqual(44);
           }
           expect(errors).toEqual([]);
@@ -379,11 +384,11 @@ describe('a short phone with every door open (HF2)', () => {
         await page.goto(`${server!.origin}/s/${ID}`);
         await page.waitForFunction((text) => document.body.textContent?.includes(text) === true, LAST_TEXT, { timeout: 20_000 });
         await page.waitForFunction(() => document.querySelector('.helpers-strip') !== null, null, { timeout: 20_000 });
-        const door = page.getByRole('button', { name: 'Session details' });
-        if (await door.count() > 0 && await door.getAttribute('aria-expanded') === 'false') await door.click();
+        // Wave D: no details door; the worktrees live in the overview card, which this case leaves closed (its sheet is modal and
+        // would cover the strips measured here), so what it needs is the Helpers head and the handle.
         const head = page.locator('.chat-strips .helpers-strip button[aria-expanded="false"]').first();
         if (await head.count() > 0) await head.click();
-        await page.waitForSelector('.sess-worktrees .proj-work >> nth=1', { state: 'attached', timeout: 20_000 });
+        await page.waitForSelector('.chat-strips .overview-handle', { timeout: 20_000 });
         await page.waitForTimeout(300);
         const m = await page.evaluate(() => {
           const strip = document.querySelector('.chat-strips .helpers-strip')!.getBoundingClientRect();

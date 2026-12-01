@@ -311,3 +311,35 @@ describe.each(SKINS)('the overview on a phone in %s', (skin) => {
     }, 90_000);
   }
 });
+
+// A SHORT PHONE, 360 x 520 (session overview card, plan wave D, task D3; wave C's short-phone ruling named this wave): with
+// the header on one line, the foot handle stands above the composer without scrolling the strip area, with the tasks, the
+// mail and the helper strips drawn (closed), in both skins. Wave C measured Instrument's header at 427 px there with the
+// details open, which pushed the handle under the strip area's scroll; one line leaves the room. (A strip opened on such a
+// screen still yields its height by scrolling the strip area: session-panel-words' HF2 case.)
+describe('a short phone, 360 x 520 (wave D)', () => {
+  for (const skin of SKINS) {
+    it(`${skin}: the handle shows above the composer without scrolling the strip area`, async () => {
+      const { ctx, page, errors } = await openApp(browser!, { skin, theme: PHOSPHOR, width: 360 }, FIXTURE);
+      try {
+        await page.setViewportSize({ width: 360, height: 520 });
+        await page.goto(`${server!.origin}/s/${ID}`);
+        await page.waitForFunction((text) => document.body.textContent?.includes(text) === true, LAST_TEXT, { timeout: 20_000 });
+        await page.waitForSelector('.composer textarea', { timeout: 20_000 });
+        await page.waitForSelector('.chat-strips .helpers-strip', { timeout: 20_000 });
+        // Every door the header has, opened, as wave C measured it: before wave D the header's "Session details" door
+        // (gone since: the details are the card's, so on this branch there is none to open).
+        const details = page.getByRole('button', { name: 'Session details' });
+        if (await details.count() > 0 && await details.getAttribute('aria-expanded') === 'false') await details.click();
+        await page.waitForTimeout(600);
+        await shoot(page, `phone-short-${skin}-360x520`);
+        const head = await page.evaluate(() => document.querySelector('.chat-head')!.getBoundingClientRect().height);
+        expect(head, 'the one-line header leaves the room').toBeLessThan(150);
+        await handleAboveComposer(page);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+  }
+});
