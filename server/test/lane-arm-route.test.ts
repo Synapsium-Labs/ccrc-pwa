@@ -145,6 +145,12 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
       lane: 'invariants', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
     }, {
       lane: 'kit-launch', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
+    }, {
+      lane: 'kit-launch-worker', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
+    }, {
+      lane: 'kit-launch-plain', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
+    }, {
+      lane: 'kit-launch-overlord', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
     }], quizBaseline: { baseline: { state: 'not-yet' }, pending: { ok: true, runs: [] }, unattended: { state: 'none' } } });
   });
 
@@ -213,7 +219,7 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
     expect((await post(app, { lane: 'continuity', choice: 'shadow' })).statusCode).toBe(200);
     // The gate mechanism stays for a row that needs one; approvals PR 3's park row has one until PR 3v.
     // Kit W2 PR B Task 5: the kit-launch row's gate is lifted (ccd's live arm ships; the mint reads `kit-live-v1`), so it joins them.
-    for (const lane of ['roster-card', 'continuity', 'launch-profile', 'anchor-slot', 'working-idle-sleep', 'cap-counts-working', 'invariants', 'kit-launch'] as const) expect(laneArmGate(lane)).toBeNull();
+    for (const lane of ['roster-card', 'continuity', 'launch-profile', 'anchor-slot', 'working-idle-sleep', 'cap-counts-working', 'invariants', 'kit-launch', 'kit-launch-worker', 'kit-launch-plain', 'kit-launch-overlord'] as const) expect(laneArmGate(lane)).toBeNull();
     expect(laneArmGate('approval-park')).not.toBeNull();
     expect(LANE_ARM_REFUSALS).toContain('lane-gated');
     expect(REFUSAL_STATUS['lane-gated']).toBe(409);
@@ -237,6 +243,19 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
     expect(confirmed.statusCode).toBe(200);
     expect(coord.laneArmSetting('kit-launch')).toMatchObject({ choice: 'live' });
   });
+
+  it.each(['kit-launch-worker', 'kit-launch-plain', 'kit-launch-overlord'] as const)(
+    'Kit W3: Live on %s answers confirm-required, naming the swap log, writes nothing until confirmed, and the row is ungated', async (lane) => {
+      const { app, coord } = await setup();
+      expect(laneArmGate(lane)).toBeNull();
+      const res = await post(app, { lane, choice: 'live' });
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({ ok: false, error: 'confirm-required', lane, facts: { shadowLog: '~/.cc-sessions/swap.log' } });
+      expect(coord.laneArmSetting(lane)).toMatchObject({ choice: 'shadow', updatedAt: 0 });
+      const confirmed = await post(app, { lane, choice: 'live', confirm: (res.json() as { confirmKey: string }).confirmKey });
+      expect(confirmed.statusCode).toBe(200);
+      expect(coord.laneArmSetting(lane)).toMatchObject({ choice: 'live' });
+    });
 
   it('the confirm\'s shadow record is the one table\'s: for every lane laneArmShadowLog is LANE_ARM_SHADOW_LOGS (Kit W2 PR B, review 4427)', () => {
     for (const lane of LANE_ARM_LANES) expect(laneArmShadowLog(lane), lane).toBe(LANE_ARM_SHADOW_LOGS[lane]);

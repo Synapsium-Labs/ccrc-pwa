@@ -25,7 +25,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser } from 'playwright-core';
 import { REFINED } from '@overlord/ui';
 import {
-  LAB_BATTERY_CHANNELS, LAB_PROBE_NAMES, LAB_SITE_CLASSES, LAB_ORIGIN_CLASSES, readerLabClosePath, readerLabRunPath,
+  LAB_BATTERY_CHANNELS, LAB_PROBE_NAMES, LAB_SITE_CLASSES, LAB_ORIGIN_CLASSES, LAB_TAP_WAIT_MS, readerLabClosePath, readerLabRunPath,
   type LabOriginClass, type LabProbeName, type LabProbeTally, type LabRunView, type LabSiteClass,
 } from '../../shared/readerLab';
 import { LAB_WALLS } from '../src/readerLab/checks';
@@ -36,6 +36,9 @@ import { resolveChrome } from './harness';
 const NONCE = 'BBBBBBBBBBBBBBBBBBBBBB';
 const TTL_MS = 1_176_000; // The fake's value; the page ignores it.
 const SESSION_COOKIE = 'ccrc_session';
+/** How long the case waits for the door to count a tap's tap-time hit before it taps again: it arrived 195 ms after the click
+ *  started on a quiet box and 508 ms under a CPU load (wave 82's traces). */
+const TAP_HEARD_MS = 5_000;
 
 let server: Server;
 let origin = '';
@@ -155,7 +158,28 @@ describe('the reader lab in Chrome (reader lab plan, Task 11)', () => {
     await page.getByText(step, { exact: true }).waitFor({ state: 'visible', timeout: 30_000 }).catch((cause: unknown) => {
       throw new Error(`Reader lab did not reach step 1 before the frame tap: ${step}`, { cause });
     });
-    await page.frameLocator('.reader-lab-stage > iframe').first().getByRole('button', { name: 'Tap here' }).click({ timeout: 30_000 });
+    // The tap, confirmed at the door (wave 82). Three queue runs read "not tapped" with none of the tap's four hits at the door
+    // after a click that did not throw (measured). Why is read from the harness's source, not reproduced: Playwright reports a
+    // click as done when none of its events reached the target's document, and the lab frame is an out-of-process frame that
+    // the browser's own hit test routes input to. So the case waits for any of the frame's tap-time hits (sent at the tap,
+    // whatever the wall's verdict) and taps again while none has arrived, inside the lab's own tap wait, and says on every run
+    // how many taps it took. A frame that never receives a tap still reads "not tapped" and fails below.
+    const button = page.frameLocator('.reader-lab-stage > iframe').first().getByRole('button', { name: 'Tap here' });
+    const TAP_TIME_HITS: readonly LabProbeName[] = ['popup-null', 'popup-window', 'top-read-held', 'top-read-broke', 'top-write-threw', 'top-write-returned'];
+    const tapCounted = (): boolean => TAP_TIME_HITS.some((name) => (tallies.get(name)?.hits ?? 0) > 0);
+    const tapsUntil = Date.now() + LAB_TAP_WAIT_MS;
+    let taps = 0;
+    while (!tapCounted() && Date.now() < tapsUntil) {
+      const failed = await button.click({ timeout: Math.max(1, tapsUntil - Date.now()) }).then(() => null, (e: unknown) => e);
+      if (failed !== null) {
+        if (taps === 0) throw failed;
+        break;   // a later tap that cannot land (the lab's wait is over and its frame inert): the result says what was counted
+      }
+      taps += 1;
+      const heard = Math.min(Date.now() + TAP_HEARD_MS, tapsUntil);
+      while (!tapCounted() && Date.now() < heard) await page.waitForTimeout(50);
+    }
+    console.log(`RLB-T11-RETAP ${Math.max(0, taps - 1)} (taps ${taps}, tap counted at the door: ${tapCounted() ? 'yes' : 'no'})`);
     try {
       await page.locator('figcaption', { hasText: /^Result$/ }).waitFor({ timeout: 180_000 });
     } catch (e) {

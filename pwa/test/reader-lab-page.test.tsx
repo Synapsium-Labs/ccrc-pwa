@@ -112,7 +112,7 @@ describe('the reader lab page (reader lab plan, Task 10)', () => {
     const mod: RunModule = { ...realRun, defaultLabDeps: ({ stage, signal }) => ({
       stage, signal, origin: 'https://box.example', gapWindow: 'ready',
       door: { open: async () => ({ nonce: 'AAAAAAAAAAAAAAAAAAAAAA' }), read: async () => view, close, probe: async () => undefined },
-      mountFrame: () => ({ loads: () => 1, remove: () => undefined }),
+      mountFrame: () => ({ loads: () => 1, freeze: () => undefined, remove: () => undefined }),
       render: async () => ({ kind: 'not-rendered' }) as Awaited<ReturnType<LabDeps['render']>>,
       mountReader: async () => { throw new Error('unexpected mount'); },
       frame: async () => (clock += 16), now: () => clock,

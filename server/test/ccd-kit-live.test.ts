@@ -174,7 +174,9 @@ describe('a live first launch composes the kit (K7, K8)', () => {
     expect(settings.hooks).toEqual(LAUNCH_SETTINGS.hooks);
     expect(settings.statusLine).toEqual({ command: 'bash "$HOME/.claude/statusline-command.sh"', type: 'command' });
     expect(settings.env).toEqual(LANE_ENV['claude-a']);
-    expect(settings.skipDangerousModePermissionPrompt).toBeUndefined();
+    // Kit W3 (R7): the skip key rides the launch's own file, so the bypass dialog never shows and Claude Code never writes the
+    // home's settings.json to record its acceptance (measured in the rig, kit-w3-bypass-write-a/-b).
+    expect(settings.skipDangerousModePermissionPrompt).toBe(true);
     // ccrc's hook is registered once: one object holds each event, and the settings text names the hook script once per event
     const hookText = JSON.stringify(settings.hooks);
     expect(hookText.split('session-hook.sh').length - 1).toBe(14);
@@ -437,11 +439,22 @@ describe('a person\'s instructions file is never dropped silently (M7)', () => {
   const HOME_MD = (r: Rig): string => r.dir('.claude', 'CLAUDE.md');
   const writeHomeMd = (r: Rig): void => { fs.mkdirSync(r.dir('.claude'), { recursive: true }); fs.writeFileSync(HOME_MD(r), 'my instructions\n'); };
 
-  it('15. a lane config directory holding its own CLAUDE.md, not $HOME/.claude/CLAUDE.md: home-instructions-dropped', () => {
+  // Kit W3 (the coordinator's ruling on M8): a lane's own CLAUDE.md is carried by value; one that cannot be read refuses.
+  it('15. a lane config directory holding its own CLAUDE.md composes with its copy; one that cannot be read: home-instructions-unreadable', () => {
     stage(k);
     fs.writeFileSync(path.join(cfgOf(k, 'claude-a'), 'CLAUDE.md'), 'lane instructions\n');
-    expectRefused(k, k.spawn(), 'home-instructions-dropped');
-    expect(k.pin()!.trim()).toMatch(/ record=home-instructions-dropped$/);
+    const [line] = k.spawn();
+    expect(line, k.swapLog()).toBeDefined();
+    expect(line).toContain('--append-system-prompt-file');
+    expect(k.pin()!.trim()).toMatch(/ record=ok$/);
+
+    const k2 = rig();
+    try {
+      stage(k2);
+      fs.mkdirSync(path.join(cfgOf(k2, 'claude-a'), 'CLAUDE.md'));
+      expectRefused(k2, k2.spawn(), 'home-instructions-unreadable');
+      expect(k2.pin()!.trim()).toMatch(/ record=home-instructions-unreadable$/);
+    } finally { k2.h.cleanup(); }
   });
 
   it('16. the same file reached through a link launches; so does the one lane whose config directory IS $HOME/.claude', () => {
@@ -459,13 +472,17 @@ describe('a person\'s instructions file is never dropped silently (M7)', () => {
     } finally { k2.h.cleanup(); }
   });
 
-  it('17. a swap to a lane that holds its own CLAUDE.md refuses at the swap\'s respawn', () => {
+  it('17. a swap to a lane that holds its own CLAUDE.md carries that lane\'s file; one whose file cannot be read refuses at the respawn', () => {
     stage(k);
     k.spawn();
     k.planted('started');
     fs.writeFileSync(path.join(cfgOf(k, 'claude-b'), 'CLAUDE.md'), 'lane b instructions\n');
     k.set('wrapper', 'claude-b');
-    expectRefused(k, k.spawn(), 'home-instructions-dropped');
+    expect(k.spawn(), k.swapLog()).toHaveLength(1);
+    expect(fs.readFileSync(k.dir('.cc-sessions', 'kit', 'run', `${ID}.instructions.md`), 'utf8')).toMatch(/\nlane b instructions\n$/);
+    fs.rmSync(path.join(cfgOf(k, 'claude-b'), 'CLAUDE.md'));
+    fs.mkdirSync(path.join(cfgOf(k, 'claude-b'), 'CLAUDE.md'));
+    expectRefused(k, k.spawn(), 'home-instructions-unreadable');
   });
 
   it('18. the workdir outside $HOME while $HOME/.claude/CLAUDE.md exists: home-instructions-dropped with its own detail; no such file, no refusal', () => {
@@ -749,22 +766,27 @@ describe('a move never ends a live-pinned pane it cannot respawn (swap, start, r
     expect(refused(k)).toHaveLength(1);
     expect(refused(k)[0]!.replace(/^\S+ \S+ /, '')).toBe(`kit-live-refused ${ID}: lane-env-unreadable`);
     expect(k.h.reg(ID, 'swapblocked')).toContain('kit: lane-env-unreadable');
+    // Kit W3: a lane word is the lane's to fix, so the refusal says so (a pin word says no lane helps: test 36).
+    expect(`${k.h.reg(ID, 'swapblocked')}\n${r.out}`).toContain('fix that lane, or swap to another.');
+    expect(`${k.h.reg(ID, 'swapblocked')}\n${r.out}`).not.toContain('no lane helps');
     expect(k.swapLog()).not.toMatch(/kit-live /);
     expect(k.lanes(), 'the lanes are read, never written').toStrictEqual(before);
     expect(fs.existsSync(k.dir('.cc-sessions', 'kit', 'run')), 'a pre-check writes no settings file').toBe(false);
     expect(k.pin()!.trim()).toMatch(/ record=ok$/);
   });
 
-  it('25. a swap to a lane holding its own CLAUDE.md refuses the same way', () => {
+  // Kit W3 (the coordinator's ruling on M8): a lane's own CLAUDE.md that can be read is carried, so only one that cannot refuses.
+  it('25. a swap to a lane whose own CLAUDE.md cannot be read refuses the same way, before teardown', () => {
     seedMove(k);
-    fs.writeFileSync(path.join(cfgOf(k, 'claude-b'), 'CLAUDE.md'), 'lane b instructions\n');
+    fs.mkdirSync(path.join(cfgOf(k, 'claude-b'), 'CLAUDE.md'));
     const r = runMove(k, `cmd_swap ${ID} claude-b`);
     expect(r.code, r.out).not.toBe(0);
     expect(kills(k)).toEqual([]);
     expect(k.h.reg(ID, 'wrapper')).toBe('claude');
     expect(refused(k)).toHaveLength(1);
-    expect(refused(k)[0]!.replace(/^\S+ \S+ /, '')).toBe(`kit-live-refused ${ID}: home-instructions-dropped`);
-    expect(k.h.reg(ID, 'swapblocked')).toContain('kit: home-instructions-dropped');
+    expect(refused(k)[0]!.replace(/^\S+ \S+ /, '')).toBe(`kit-live-refused ${ID}: home-instructions-unreadable`);
+    expect(k.h.reg(ID, 'swapblocked')).toContain('kit: home-instructions-unreadable');
+    expect(`${k.h.reg(ID, 'swapblocked')}\n${r.out}`).toContain('fix that lane, or swap to another.');
   });
 
   it('26. a swap to a good lane goes through and its respawn composes that lane\'s env', () => {
@@ -837,6 +859,9 @@ describe('a move never ends a live-pinned pane it cannot respawn (swap, start, r
     expect(refused(k)).toHaveLength(1);
     expect(refused(k)[0]!.replace(/^\S+ \S+ /, '')).toBe(`kit-live-refused ${ID}: kit-pin-missing`);
     expect(k.h.reg(ID, 'swapblocked')).toContain('kit: kit-pin-missing');
+    // Kit W3: a pin word is no lane's to fix, so the refusal never advises a swap that cannot help.
+    expect(`${k.h.reg(ID, 'swapblocked')}\n${r.out}`).toContain('no lane helps');
+    expect(`${k.h.reg(ID, 'swapblocked')}\n${r.out}`).not.toContain('swap to another');
     expect(k.pin()).toBeNull();
     expect(k.lanes()).toStrictEqual(before);
   });

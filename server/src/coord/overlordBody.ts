@@ -107,8 +107,11 @@ export function ccdOverlordBody(deps: OverlordBodyDeps): OverlordBody {
     if (!capSupported(state(), WS_TITLE_CAP) || !capSupported(state(), WS_WRAPPER_CAP)) {
       return { ...refuse('the deployed ccd cannot name a workspace or pick its account (ws-title-v1, ws-wrapper-v1)'), created: 'no' };
     }
-    // Only the three fields the create may carry: ccd refuses `poolset` and `acctorder` on `--route`.
-    const carried: RouteFields = { class: route.class, profile: route.profile, profiledigest: route.profiledigest };
+    // Only the fields the create may carry: ccd refuses `poolset` and `acctorder` on `--route`. `kit` rides when the route holds
+    // one (Kit W3: the Overlord's kit, minted by the designation's route), and is left off otherwise, so a create with no kit
+    // sends the argv it always did.
+    const carried: RouteFields = { class: route.class, profile: route.profile, profiledigest: route.profiledigest,
+      ...(route.kit === undefined ? {} : { kit: route.kit }) };
     const res = await ran(CCD_ARGV.wsAddNamed(OVERLORD_PROJECT, slug, { title: OVERLORD_TITLE, wrapper }, carried, dec));
     if (!res.ok) {
       const detail = detailOf('ws-add', res);

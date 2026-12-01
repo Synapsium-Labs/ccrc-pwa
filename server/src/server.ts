@@ -85,6 +85,8 @@ import { registerOverlordActRoutes } from './coord/overlordActRoutes.js';
 import { actDoorsStoreOf } from './coord/overlordActsStore.js';
 import { labelCardStoreOf } from './coord/labelQueueStore.js';
 import { registerKitRoutes } from './kit/routes.js';
+import { routeWithKit } from './kit/kitDispatch.js';
+import { OVERLORD_PROJECT } from '../../shared/overlord-designation.js';
 import { registerNameListRoutes } from './operatorModel/nameListRoutes.js';
 import { promptTargetVerdict, type PromptTargetVerdict } from './operatorModel/messages.js';
 import { NO_DESIGNATION, promptRecheck, recordOperatorPrompt } from './operatorModel/promptRecord.js';
@@ -2640,6 +2642,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // path as `stopCreated`, and the first prompt through the renewal lane's `SessionHost`.
   registerOverlordRoutes(app, {
     gate: accountGate, identity, serial: coordRoutes.serial, ...overlordStore, exchange: deps.overlordAuthorityExchange, consoleFacts: (req) => ({ armed: deps.cfg.authEnabled, device: deps.cfg.authEnabled ? sessionAuth(req).device : null }), host: renewalHostOf(deps, deps.coord ?? { startsOf: () => ({ ok: false, detail: 'no coordination store' }) }, null),
+    kitRoute: (route) => routeWithKit(deps.coord, deps.fleetState, 'overlord', OVERLORD_PROJECT, route) ?? route,   // Kit W3: the Overlord's kit
     ladder: ladderDeps, restore: deps.overlordRestore, readiness: () => deps.overlordReadiness?.read() ?? null, actHead: deps.actHead?.read, liveSpend: (sid) => (watcher === undefined ? { kind: 'not-ready' as const } : watcher.liveSpendReading(sid)),
     // The chat's two reads (W1 chat): the one runner, the store's page, the identity's generations, the readiness changes, the link.
     chat: { readRunner, messages: deps.operatorModel,
@@ -3608,6 +3611,12 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
         && (names === null || !names.includes(`${candidateId}.uuid`)),
     );
     const revival = await knownId(candidateId, measured.rootNames);
+    // Kit W3: a creation is minted with the plain role's kit (a revival keeps the kit its row was minted with: `kit` is mint-only).
+    // A creation is a MEASURED absence only (review 4574 F2): `knownId` answers false on an unmeasured listing too (`rootNames`
+    // null), and a kit sent to a standing row makes ccd refuse the whole start, so an unmeasured listing starts with no kit, as
+    // before Kit W3.
+    const created = !revival && measured.rootNames !== null;
+    const route = created ? routeWithKit(deps.coord, deps.fleetState, 'plain', body.project, routed.route) : routed.route;
     if (!revival) {
       if (body.crossPool === true) {
         // REFUSE ON NO EVIDENCE — `capSupported`, never `verbSupported`. A flag
@@ -3617,8 +3626,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
           return reply.code(501).send({ ok: false, error: 'unsupported' });
         }
         return runCcdOr502(reply, body.enable === false
-          ? CCD_ARGV.startCross(body.wrapper, body.project, workdir, routed.route)
-          : CCD_ARGV.enableCross(body.wrapper, body.project, workdir, routed.route));
+          ? CCD_ARGV.startCross(body.wrapper, body.project, workdir, route)
+          : CCD_ARGV.enableCross(body.wrapper, body.project, workdir, route));
       }
       const pool = poolFor(
         measured.poolsRead ? measured.pools : { listed: false },
@@ -3638,8 +3647,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     // operator's route (fix round 1, finding #1: the crossPool branch used to
     // return before ever reaching `routed.route`, silently dropping it).
     return runCcdOr502(reply, body.enable === false
-      ? CCD_ARGV.start(body.wrapper, body.project, workdir, routed.route)
-      : CCD_ARGV.enable(body.wrapper, body.project, workdir, routed.route));
+      ? CCD_ARGV.start(body.wrapper, body.project, workdir, route)
+      : CCD_ARGV.enable(body.wrapper, body.project, workdir, route));
   });
 
   app.post('/api/sessions/:id/ensure', async (req, reply) => {
@@ -3670,7 +3679,9 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     // human-driven routes' one dec, cap-gated so an old ccd gets the bare argv.
     // D-5369: the actor is the device actually used, not spec §8's literal
     // `--actor operator`.
-    if (plan.kind === 'plain') return runCcdOr502(reply, CCD_ARGV.wsAdd(project, routed.route, pwaDec(req)));
+    // Kit W3: every console create is minted with the plain role's kit (`routeWithKit` rules whether it rides).
+    const route = routeWithKit(deps.coord, deps.fleetState, 'plain', project, routed.route);
+    if (plan.kind === 'plain') return runCcdOr502(reply, CCD_ARGV.wsAdd(project, route, pwaDec(req)));
 
     // The title is resolved HERE, at the create, with the preview's own `resolveTitle`, so the one the board shows is
     // the one the sheet showed whenever Linear answers; every failure arm degrades to the offline title and the create
@@ -3699,7 +3710,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
         slug = bare.slug;
       }
     }
-    const res = await deps.runCcd(CCD_ARGV.wsAddNamed(project, slug, { title, wrapper: plan.wrapper }, routed.route, pwaDec(req)));
+    const res = await deps.runCcd(CCD_ARGV.wsAddNamed(project, slug, { title, wrapper: plan.wrapper }, route, pwaDec(req)));
     if (res.ok) return { ok: true, id: workspaceId(project, slug), slug, title };
     const failure = classifyAddFailure(res);
     switch (failure.kind) {

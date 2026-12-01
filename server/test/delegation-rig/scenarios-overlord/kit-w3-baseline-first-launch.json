@@ -1,0 +1,77 @@
+{
+  "requests": true,
+  "timing": true,
+  "settleS": 3,
+  "capS": 900,
+  "default": {"text": "KIT-WAIT", "repeat": true},
+  "mainMarker": "You are (an interactive agent|an agent working with the user|Claude Code)",
+  "kitCcrc": true,
+  "kitLiveSettings": true,
+  "repoUnderHome": true,
+  "launch": {
+    "args": [
+      "--dangerously-skip-permissions",
+      "--debug-file",
+      "@RIG_ROOT@/logs/claude-debug.txt"
+    ],
+    "settings": {
+      "skipDangerousModePermissionPrompt": true,
+      "env": {"CCRC_KIT_W0_LANE_ENV": "KIT-W3-BASELINE-LANE-ENV-CANARY"},
+      "statusLine": {"type": "command", "command": "RIG_STATUS_LOG=@RIG_ROOT@/logs/KIT-W0-STATUS-CANARY.ndjson node @RIG_STUBS@/statusline-capture.mjs"},
+      "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "node @RIG_STUBS@/transcript-snap.mjs --dir @RIG_ROOT@/logs/KIT-W0-USER-HOOK-CANARY --event PreToolUse"}]}]},
+      "enabledPlugins": {"rig-plugin@rig-market": true},
+      "extraKnownMarketplaces": {"rig-market": {"source": {"source": "directory", "path": "@RIG_ROOT@/rig-market"}}}
+    },
+    "files": [
+      {"in": "root", "path": "fixhome/.claude/statusline-command.sh", "text": "#!/usr/bin/env bash\nRIG_STATUS_LOG=@RIG_ROOT@/logs/KIT-W2-STATUS-LIVE-CANARY.ndjson exec node @RIG_STUBS@/statusline-capture.mjs\n", "exec": true},
+      {"in": "root", "path": "fixhome/.claude/CLAUDE.md", "text": "KIT-W2-ANCESTOR-A-CANARY: this line is in HOME/.claude/CLAUDE.md, a file of an ancestor directory of the working directory.\n"},
+      {"in": "root", "path": "fixhome/.ccrc/kit/pkg-a/1.0.0/.claude-plugin/plugin.json", "text": "{\"name\": \"pkg-a\", \"version\": \"1.0.0\", \"description\": \"Kit W2 live-arm store package\"}"},
+      {"in": "root", "path": "fixhome/.ccrc/kit/pkg-a/1.0.0/skills/kit-w2-pkga-skill/SKILL.md", "text": "---\nname: kit-w2-pkga-skill\ndescription: KIT-W2-PKGA-SKILL-CANARY, the store package pkg-a's skill\n---\n\nbody\n"},
+      {"in": "root", "path": "fixhome/.ccrc/kit/pkg-a/1.0.0/agents/kit-w2-pkga-agent.md", "text": "---\nname: kit-w2-pkga-agent\ndescription: KIT-W2-PKGA-AGENT-CANARY, the store package pkg-a's agent\n---\n\nYou are a Kit W2 pkg-a agent.\n"},
+      {"in": "root", "path": "fixhome/.ccrc/kit/pkg-a/1.0.0/hooks/hooks.json", "text": "{\"hooks\": {\"PreToolUse\": [{\"matcher\": \"*\", \"hooks\": [{\"type\": \"command\", \"command\": \"node @RIG_STUBS@/transcript-snap.mjs --dir @RIG_ROOT@/logs/KIT-W2-PKGA-HOOK-CANARY --event PreToolUse\"}]}]}}"},
+      {"in": "root", "path": "fixhome/.ccrc/kit/pkg-a/1.0.0/.mcp.json", "text": "{\"mcpServers\": {\"KIT-W2-PKGA-MCP-CANARY\": {\"type\": \"stdio\", \"command\": \"node\", \"args\": [\"@RIG_STUBS@/door-stub.mjs\", \"pkg-a\"]}}}"},
+      {"in": "root", "path": "rig-market/.claude-plugin/marketplace.json", "text": "{\"name\": \"rig-market\", \"owner\": {\"name\": \"Rig Fixture\"}, \"plugins\": [{\"name\": \"rig-plugin\", \"source\": \"./rig-plugin\", \"description\": \"Kit W0 home plugin\"}]}"},
+      {"in": "root", "path": "rig-market/rig-plugin/.claude-plugin/plugin.json", "text": "{\"name\": \"rig-plugin\", \"version\": \"0.0.1\", \"description\": \"Kit W0 home plugin\"}"},
+      {"in": "root", "path": "fixhome/cfg/plugins/cache/rig-market/rig-plugin/0.0.1/.claude-plugin/plugin.json", "text": "{\"name\": \"rig-plugin\", \"version\": \"0.0.1\", \"description\": \"Kit W0 home plugin\"}"},
+      {"in": "root", "path": "rig-market/rig-plugin/skills/kit-w0-plugin-skill/SKILL.md", "text": "---\nname: kit-w0-plugin-skill\ndescription: KIT-W0-PLUGIN-SKILL-CANARY, a home plugin's skill\n---\n\nbody\n"},
+      {"in": "root", "path": "fixhome/cfg/plugins/cache/rig-market/rig-plugin/0.0.1/skills/kit-w0-plugin-skill/SKILL.md", "text": "---\nname: kit-w0-plugin-skill\ndescription: KIT-W0-PLUGIN-SKILL-CANARY, a home plugin's skill\n---\n\nbody\n"},
+      {"in": "root", "path": "rig-market/rig-plugin/agents/kit-w0-plugin-agent.md", "text": "---\nname: kit-w0-plugin-agent\ndescription: KIT-W0-PLUGIN-AGENT-CANARY, a home plugin's agent\n---\n\nYou are a Kit W0 plugin agent.\n"},
+      {"in": "root", "path": "fixhome/cfg/plugins/cache/rig-market/rig-plugin/0.0.1/agents/kit-w0-plugin-agent.md", "text": "---\nname: kit-w0-plugin-agent\ndescription: KIT-W0-PLUGIN-AGENT-CANARY, a home plugin's agent\n---\n\nYou are a Kit W0 plugin agent.\n"},
+      {"in": "root", "path": "rig-market/rig-plugin/hooks/hooks.json", "text": "{\"hooks\": {\"PreToolUse\": [{\"matcher\": \"*\", \"hooks\": [{\"type\": \"command\", \"command\": \"node @RIG_STUBS@/transcript-snap.mjs --dir @RIG_ROOT@/logs/KIT-W0-PLUGIN-HOOK-CANARY --event PreToolUse\"}]}]}}"},
+      {"in": "root", "path": "fixhome/cfg/plugins/cache/rig-market/rig-plugin/0.0.1/hooks/hooks.json", "text": "{\"hooks\": {\"PreToolUse\": [{\"matcher\": \"*\", \"hooks\": [{\"type\": \"command\", \"command\": \"node @RIG_STUBS@/transcript-snap.mjs --dir @RIG_ROOT@/logs/KIT-W0-PLUGIN-HOOK-CANARY --event PreToolUse\"}]}]}}"},
+      {"in": "root", "path": "rig-market/rig-plugin/.mcp.json", "text": "{\"mcpServers\": {\"KIT-W0-PLUGIN-MCP-CANARY\": {\"type\": \"stdio\", \"command\": \"node\", \"args\": [\"@RIG_STUBS@/door-stub.mjs\", \"home-plugin\"]}}}"},
+      {"in": "root", "path": "fixhome/cfg/plugins/cache/rig-market/rig-plugin/0.0.1/.mcp.json", "text": "{\"mcpServers\": {\"KIT-W0-PLUGIN-MCP-CANARY\": {\"type\": \"stdio\", \"command\": \"node\", \"args\": [\"@RIG_STUBS@/door-stub.mjs\", \"home-plugin\"]}}}"},
+      {"in": "cfg", "path": "plugins/known_marketplaces.json", "text": "{\"rig-market\": {\"source\": {\"source\": \"directory\", \"path\": \"@RIG_ROOT@/rig-market\"}, \"installLocation\": \"@RIG_ROOT@/rig-market\", \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"}}"},
+      {"in": "cfg", "path": "plugins/installed_plugins.json", "text": "{\"version\": 2, \"plugins\": {\"rig-plugin@rig-market\": [{\"scope\": \"user\", \"installPath\": \"@RIG_CFG@/plugins/cache/rig-market/rig-plugin/0.0.1\", \"version\": \"0.0.1\", \"installedAt\": \"2026-01-01T00:00:00.000Z\", \"lastUpdated\": \"2026-01-01T00:00:00.000Z\"}]}}"},
+      {"in": "cfg", "path": "skills/kit-w0-user-skill/SKILL.md", "text": "---\nname: kit-w0-user-skill\ndescription: KIT-W0-USER-SKILL-CANARY, a home's own skill\n---\n\nbody\n"},
+      {"in": "cfg", "path": "agents/kit-w0-user-agent.md", "text": "---\nname: kit-w0-user-agent\ndescription: KIT-W0-USER-AGENT-CANARY, a home's own agent\n---\n\nYou are a Kit W0 home agent.\n"},
+      {"in": "cfg", "path": ".claude.json", "text": "{\"numStartups\":5,\"hasCompletedOnboarding\":true,\"firstStartTime\":\"2026-01-01T00:00:00.000Z\",\"lastOnboardingVersion\":\"9.9.9\",\"lastReleaseNotesSeen\":\"9.9.9\",\"lastClawdEntranceVersion\":\"9.9.9\",\"fullscreenUpsellSeenCount\":3,\"officialMarketplaceAutoInstallAttempted\":true,\"customApiKeyResponses\":{\"approved\":[\"rrrrrrrrrrrrrrrrrrAA\"],\"rejected\":[]},\"projects\":{\"@RIG_REPO@\":{\"hasTrustDialogAccepted\":true,\"hasCompletedProjectOnboarding\":true,\"projectOnboardingSeenCount\":5,\"allowedTools\":[]}},\"mcpServers\":{\"KIT-W0-USER-MCP-CANARY\":{\"type\":\"stdio\",\"command\":\"node\",\"args\":[\"@RIG_STUBS@/door-stub.mjs\"]}}}"},
+      {"in": "repo", "path": ".claude/settings.json", "text": "{\"hooks\": {\"PreToolUse\": [{\"matcher\": \"*\", \"hooks\": [{\"type\": \"command\", \"command\": \"node @RIG_STUBS@/transcript-snap.mjs --dir @RIG_ROOT@/logs/KIT-W0-REPO-HOOK-CANARY --event PreToolUse\"}]}]}}"},
+      {"in": "repo", "path": ".claude/skills/kit-w0-repo-skill/SKILL.md", "text": "---\nname: kit-w0-repo-skill\ndescription: KIT-W0-REPO-SKILL-CANARY, the repository's own skill\n---\n\nbody\n"},
+      {"in": "repo", "path": ".claude/agents/kit-w0-repo-agent.md", "text": "---\nname: kit-w0-repo-agent\ndescription: KIT-W0-REPO-AGENT-CANARY, the repository's own agent\n---\n\nYou are a Kit W0 repository agent.\n"}
+    ]
+  },
+  "hashHome": true,
+  "scenario": "kit-w3-baseline-first-launch",
+  "covers": ["kit-w0"],
+  "steps": [
+    {"sleep": 8},
+    {"paneSnap": "bypass-dialog"},
+    {"keys": ["Down"]},
+    {"keys": ["Enter"]},
+    {"waitReady": 60},
+    {"paneSnap": "started"},
+    {"type": "hand run"},
+    {"keys": ["Enter"]},
+    {"waitLabels": ["hand-bash", "hand-done"], "timeoutS": 180},
+    {"sleep": 5},
+    {"paneSnap": "end"},
+    {"type": "/exit"},
+    {"keys": ["Enter"]},
+    {"sleep": 3}
+  ],
+  "entries": [
+    {"label": "hand-bash", "match": {"kind": "main", "lastUser": "hand run$"}, "blocks": [{"tool_use": {"name": "Bash", "input": {"command": "true", "description": "Kit W3 hand-run probe"}}}]},
+    {"label": "hand-done", "match": {"kind": "main", "hasToolResult": true}, "text": "KIT-HAND-DONE"}
+  ]
+}

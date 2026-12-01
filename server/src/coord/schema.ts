@@ -5127,6 +5127,22 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX flow_outcomes_by_program ON flow_outcomes (program, flowId, at);
   `,
+
+  // ── 150: user_version 149 -> 150 ──────────────────────────────────────────
+  // The Shadow lanes card's three kit rows beside the reviewer's `kit-launch` (Kit W3; plan
+  // docs/superpowers/plans/2026-12-01-kit-w3-all-lanes.md, Task 2): `kit-launch-worker`, `kit-launch-plain` and
+  // `kit-launch-overlord`, each seeded `shadow` on 144's precedent, so each role goes live on its own and in shadow nothing
+  // changes any launch. THREE ROWS in an existing table only: an older build opening a file at this entry's version takes rule
+  // 3 and boots, and reads each row as a lane it does not know. The coordinator issued 151 (148 to 150 were in flight); the
+  // slot is by position, so whoever lands later renumbers. RE-MEASURE the slot before merge (it must print 149 before this
+  // entry is counted as 150):
+  //     git fetch origin main
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-launch-worker', 'shadow', 0);
+  INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-launch-plain', 'shadow', 0);
+  INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-launch-overlord', 'shadow', 0);
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

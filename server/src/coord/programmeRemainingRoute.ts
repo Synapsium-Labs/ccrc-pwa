@@ -5,7 +5,7 @@
 // `claimsProgramme`'s. A lane source of its own for `box-token-census.test.ts`, registered from `registerCoordRoutes` beside
 // the call record's door, whose order it copies (`coordCallsRoute.ts#registerCoordCallsRoute`).
 //
-// THE ORDER: the box token, before any await; not configured (501); the slug (`isSlotSlug`); `byId`/`byUuid`; the body
+// THE ORDER: the box token, before any await; not configured (501); the slug (`isProgramSlug`); `byId`/`byUuid`; the body
 // (`remainingBodyOf`); attribution (`requireAttribution`); ownership (`claimsProgramme(byId, slug)`: a throw is 503
 // `run-unreadable`, else 403 `not-your-programme`); a body naming a run must name one of this programme; each edge's target
 // tied to a row of this tree; the insert (400 on `too-many-open-edges`, 503 on a throw); the answer. A refusal at any step
@@ -16,7 +16,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { refuseRoute } from '../refuse.js';
 import { LEDGER_ROUTE_REFUSALS } from '../../../shared/refusal.js';
-import { isSlotSlug } from '../../../shared/ledgers.js';
+import { PROGRAM_SLUG_MAX_CHARS } from '../../../shared/api.js';
+import { isProgramSlug } from '../../../shared/ledgers.js';
 import type { RemainingAnswer } from '../../../shared/programmeFacts.js';
 import { remainingBodyOf } from './programmeRemaining.js';
 import type { CoordStore } from './store.js';
@@ -43,7 +44,7 @@ export function registerProgrammeRemainingRoute(app: FastifyInstance, deps: Prog
     if (!deps.requireMailToken(req, reply, 'POST /api/coord/programmes/:slug/remaining')) return;
     if (!coord) return refuseRoute(reply, 'not-configured');
     const slug = (req.params as { slug: string }).slug;
-    if (!isSlotSlug(slug)) return bad(reply, 'the programme is a lower-case slug of at most 40 characters');
+    if (!isProgramSlug(slug)) return bad(reply, `the programme is a slug of letters, digits, '_' and '-', at most ${PROGRAM_SLUG_MAX_CHARS} characters`);
     const body = req.body;
     const byId = isObject(body) ? body['byId'] : undefined;
     const byUuid = isObject(body) ? body['byUuid'] : undefined;

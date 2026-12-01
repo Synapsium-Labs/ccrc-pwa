@@ -105,7 +105,7 @@ function rig(o: RigOptions = {}) {
     },
     origin: 'https://box.example',
     stage,
-    mountFrame: (s) => { const el = document.createElement('i'); s.append(el); return { loads: () => 1, remove: () => el.remove() }; },
+    mountFrame: (s) => { const el = document.createElement('i'); s.append(el); return { loads: () => 1, freeze: () => undefined, remove: () => el.remove() }; },
     render: async (src, b) => {
       renders.push({ bytes: utf8Bytes(src), budgetMs: b.budgetMs });
       clock += RENDER_MS;

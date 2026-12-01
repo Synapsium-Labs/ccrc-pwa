@@ -318,8 +318,10 @@ describe('DocLink (spec 4.1)', () => {
     const link = await screen.findByRole('link', { name: 'here' });
     fireEvent.click(link);
     await waitFor(() => expect(openInBrowser()).not.toBeNull());
+    // The drawn attribute moved by design in the drawer's build wave 2 (spec 2026-11-30 §5.4): the host's address plus the
+    // fragment, on the page and in the drawer alike. On the page it resolves to the same absolute address `#sec` did.
     expect({ ...step(), href: link.getAttribute('href'), open: openInBrowser() })
-      .toEqual({ ...S('/docs/demo/specs/a.md', 0, idx(0), stamp(0)), href: '#sec', open: '/docs/demo/specs/a.md#sec' });
+      .toEqual({ ...S('/docs/demo/specs/a.md', 0, idx(0), stamp(0)), href: '/docs/demo/specs/a.md#sec', open: '/docs/demo/specs/a.md#sec' });
   });
 });
 

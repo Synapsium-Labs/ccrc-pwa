@@ -345,7 +345,10 @@ describe('DocLink: doc links in-app (M4.U3; refinement (o))', () => {
     }
     const { container, ctx } = renderDoc('[x](a.md#sec)');
     const a = firstLink(container);
-    expect(a.getAttribute('href')).toBe('#sec');
+    // The fragment arm's href is its host's address plus the fragment (the session drawer, wave 2, Task 2.5), so a middle click
+    // or copy link in the drawer names the drawer's document; on the page it resolves to the same absolute address as the bare
+    // `#sec` did. This case has no provider, so the host is the browser's, and the jsdom address is `/`.
+    expect(a.getAttribute('href')).toBe('/#sec');
     const target = document.createElement('h2');
     target.id = 'sec';
     container.querySelector('article')!.append(target);
@@ -359,7 +362,7 @@ describe('DocLink: doc links in-app (M4.U3; refinement (o))', () => {
     ['the committed view (view=committed)', { kind: 'bare', name: 'ws/a' }, '/docs/demo/specs/a.md?ref=ws/a&view=committed'],
     ['a ref view, a bare ref', { kind: 'bare', name: 'ws/a' }, '/docs/demo/specs/a.md?ref=ws/a'],
     ['a ref view, a qualified ref', { kind: 'qualified', ref: 'refs/heads/ws/a' }, '/docs/demo/specs/a.md?ref=refs/heads/ws/a'],
-  ] as const)('a same-page anchor on %s scrolls inside the view being read: no navigation, no history entry, and the href is the bare fragment', (_name, pageRef, url) => {
+  ] as const)('a same-page anchor on %s scrolls inside the view being read: no navigation, no history entry, and the href is the path, the query and the fragment', (_name, pageRef, url) => {
     expect(parseDocsRef(docsRefText(pageRef))).toEqual(pageRef);
     const view = url.endsWith('view=committed') ? 'committed' : 'effective';
     history.replaceState(null, '', url);
@@ -373,8 +376,8 @@ describe('DocLink: doc links in-app (M4.U3; refinement (o))', () => {
     }
     const { container, ctx } = renderDoc('[x](a.md#sec)', { pageRef, view });
     const a = firstLink(container);
-    // A bare fragment resolves against the URL being read, so the page's own view and ref stay in it.
-    expect(a.getAttribute('href')).toBe('#sec');
+    // The href is the address being read plus the fragment (see the case above), so the page's own view and ref stay in it.
+    expect(a.getAttribute('href')).toBe(`${url}#sec`);
     const target = document.createElement('h2');
     target.id = 'sec';
     container.querySelector('article')!.append(target);
@@ -494,7 +497,7 @@ describe('DocLink: fragments scroll inside the article (M4.U7)', () => {
     const before = history.length;
     const { container } = renderDoc(FOOTNOTE);
     const a = firstLink(container);
-    expect(a.getAttribute('href')).toBe('#user-content-fn-1');
+    expect(a.getAttribute('href')).toBe('/#user-content-fn-1');
     expect(fireEvent.click(a)).toBe(false);
     expect(scroll).toHaveBeenCalledTimes(1);
     expect(scroll.mock.contexts[0]).toBe(container.querySelector('li#user-content-fn-1'));
@@ -515,7 +518,7 @@ describe('DocLink: fragments scroll inside the article (M4.U7)', () => {
   it('the footnote reference keeps its id, so the back-reference finds it', () => {
     const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
     const { container } = renderDoc(FOOTNOTE);
-    const back = container.querySelector('a[href="#user-content-fnref-1"]');
+    const back = container.querySelector('a[href$="#user-content-fnref-1"]');
     expect(back).not.toBeNull();
     fireEvent.click(back!);
     expect(scroll.mock.contexts[0]).toBe(container.querySelector('a#user-content-fnref-1'));
@@ -540,7 +543,7 @@ describe('fragments are compared as strings: no selector is built from document 
   it('a footnote label holding a dot: a tap on its reference scrolls the footnote li', () => {
     const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
     const { container } = renderDoc('A claim.[^a.b]\n\n[^a.b]: The note.\n');
-    const ref = container.querySelector('a[href="#user-content-fn-a.b"]');
+    const ref = container.querySelector('a[href$="#user-content-fn-a.b"]');
     expect(ref).not.toBeNull();
     fireEvent.click(ref!);
     expect(scroll).toHaveBeenCalledTimes(1);
@@ -599,7 +602,7 @@ describe('no URL reaches the DOM except through DocLink (spec 4.11)', () => {
       ['A', 'http://www.a.example/'],
       ['A', 'https://a.example/auto'],
       ['A', '/docs/demo/plans/p.md?ref=ws/a'],
-      ['A', '#k'],
+      ['A', '/#k'],
       ['A', 'https://github.com/example-org/example-repo/blob/main/README.md'],
     ]);
     expect(container.querySelectorAll('span.doc-link-inert')).toHaveLength(7);

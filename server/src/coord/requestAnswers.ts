@@ -10,7 +10,7 @@ import {
   DECLINE_REASONS, READBACK_BOUNDS, REQUEST_BOUNDS, isDeclineReason, type DeclineReason,
 } from '../../../shared/overlordRequests.js';
 import type { DoneTest } from '../../../shared/doneTests.js';
-import { isSlotSlug } from '../../../shared/ledgers.js';
+import { isProgramSlug } from '../../../shared/ledgers.js';
 import { DONE_TEST_REFUSALS, parseDoneTest, type DoneTestRefusal } from './doneTests.js';
 
 /** The two words a body decider answers: a body the caller can fix, or a text past its bound. */
@@ -125,7 +125,7 @@ export function blockedBodyOf(raw: unknown): { ok: true; dependsOn: DependsOn } 
   }
   if (d.startsWith(PROGRAMME_PREFIX)) {
     const slug = d.slice(PROGRAMME_PREFIX.length);
-    if (isSlotSlug(slug)) return { ok: true, dependsOn: { kind: 'programme', slug } };
+    if (isProgramSlug(slug)) return { ok: true, dependsOn: { kind: 'programme', slug } };
   }
   return bad('depends-on');
 }
