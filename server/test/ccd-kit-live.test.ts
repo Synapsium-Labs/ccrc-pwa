@@ -174,7 +174,9 @@ describe('a live first launch composes the kit (K7, K8)', () => {
     expect(settings.hooks).toEqual(LAUNCH_SETTINGS.hooks);
     expect(settings.statusLine).toEqual({ command: 'bash "$HOME/.claude/statusline-command.sh"', type: 'command' });
     expect(settings.env).toEqual(LANE_ENV['claude-a']);
-    expect(settings.skipDangerousModePermissionPrompt).toBeUndefined();
+    // Kit W3 (R7): the skip key rides the launch's own file, so the bypass dialog never shows and Claude Code never writes the
+    // home's settings.json to record its acceptance (measured in the rig, kit-w3-bypass-write-a/-b).
+    expect(settings.skipDangerousModePermissionPrompt).toBe(true);
     // ccrc's hook is registered once: one object holds each event, and the settings text names the hook script once per event
     const hookText = JSON.stringify(settings.hooks);
     expect(hookText.split('session-hook.sh').length - 1).toBe(14);

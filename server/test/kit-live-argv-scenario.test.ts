@@ -222,7 +222,9 @@ describe('the kit-w2-live-arm scenario launches ccd\'s own live argv and ccd\'s 
     const rigs = normalised(r.settings, r.home);
     expect(rigs).toEqual(ccd);
     // It is a real settings file, not an empty pass: ccrc's hooks, ccd's status line, the fleet pins, the permissions and the lane env.
-    expect(Object.keys(ccd).sort()).toEqual(['autoContinueAtUsageLimit', 'crossSessionInbound', 'env', 'hooks', 'idleCompaction', 'permissions', 'statusLine']);
+    expect(Object.keys(ccd).sort()).toEqual(['autoContinueAtUsageLimit', 'crossSessionInbound', 'env', 'hooks', 'idleCompaction', 'permissions',
+      'skipDangerousModePermissionPrompt', 'statusLine']);
+    expect(ccd.skipDangerousModePermissionPrompt).toBe(true);   // Kit W3 (R7): no bypass dialog, so no write of the home's settings
     expect(ccd.hooks).toEqual((LAUNCH_SETTINGS as { hooks: unknown }).hooks);
     expect(ccd.statusLine).toEqual((LAUNCH_SETTINGS as { statusLine: unknown }).statusLine);
     expect(ccd.permissions.deny.length).toBeGreaterThan(0);

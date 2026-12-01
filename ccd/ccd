@@ -26798,13 +26798,17 @@ _kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…"
   # whole to a temp file in that directory, then renamed) holds the flags' own `--settings` merged with the package's hooks and
   # status line and `{env}`, last (`SETTINGS_UNION_JQ`), in ONE jq that reads the lane's file itself: no secret rides an argv.
   # It lies under `$REG/kit/`, which a session may not write, and is rewritten at every live spawn from the pin; `_reg_purge` takes it.
+  # It also carries `skipDangerousModePermissionPrompt: true` (Kit W3, R7): with the user source off the home's own copy of that key
+  # is not read, so the bypass dialog showed at every launch (wave 5's M6), ccd's settle accepted it, and Claude Code then WROTE the
+  # home's settings.json to record the acceptance (measured in the rig: the key added, or the file re-serialized). With the key in
+  # this file the dialog does not show and the home is not written. A launch with no bypass flag ignores the key.
   if [[ "$flags" =~ $sre ]]; then
     v="${BASH_REMATCH[1]}"
     if [[ "$v" == "{"* ]]; then base="$v"; elif [[ -f "$v" && ! -L "$v" ]]; then base=$(jq -c . "$v" 2>/dev/null) || base=""; fi
   else base='{}'; fi
   out="$run/$id.settings.json"
   { [[ -n "$base" ]] && (umask 077; mkdir -p "$run") && chmod 700 "$run" && tmp=$(umask 077; mktemp "$run/.$id.XXXXXX") \
-    && jq -c --argjson b "$base" --argjson own "$pown" --slurpfile ln "$lf" "[\$b, ({hooks, statusLine} | with_entries(select(.value != null and ((.key as \$k | \$own | any(.[]; . == \$k)) and \$b[.key] != null | not))) | .env = ((\$ln[0] // {}) | .env // {}))] | $SETTINGS_UNION_JQ" "$pf" > "$tmp" \
+    && jq -c --argjson b "$base" --argjson own "$pown" --slurpfile ln "$lf" "[\$b, ({hooks, statusLine} | with_entries(select(.value != null and ((.key as \$k | \$own | any(.[]; . == \$k)) and \$b[.key] != null | not))) | .env = ((\$ln[0] // {}) | .env // {}) | .skipDangerousModePermissionPrompt = true)] | $SETTINGS_UNION_JQ" "$pf" > "$tmp" \
     && nums=$(jq -r '"env \(.env | length) keys, \(if .statusLine then "statusLine" else "no statusLine" end), hooks \((.hooks // {}) | length) events"' "$tmp") \
     && mv -f "$tmp" "$out"; } 2>/dev/null || { [[ -z "$tmp" ]] || rm -f -- "$tmp"; KIT_WHY="kit-settings-unmergeable"; return 1; }
   # The instructions copy (above): the header line, then the lane file's bytes, written whole to a temp file in the same 0700
