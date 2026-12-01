@@ -185,6 +185,10 @@ This section settles what a comment names and how the server checks it without a
   `refs/heads/<branch>`. If the two sha256 are equal, the comment stores that committed pin. If they are not, the answer
   is `draft-uncommitted`, and the reader keeps the text.
 - `draft-changed` and `worktree-moved` answer `version-moved`. The other failure words answer `version-unreadable`.
+- A committed read is believed only when the show measured the commit as contained in the served ref the pin names,
+  because that ref decides the owner and a client's routing input is never taken on its word (SC2's review). A commit
+  that is not contained answers `version-moved`; one the show could not measure answers `version-unreadable`. The
+  draft's read at `head` is a committed read too.
 
 Every comment names a commit, so the coordinator can always read the commented version with `git show <commit>:<path>`.
 

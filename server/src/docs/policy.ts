@@ -970,6 +970,18 @@ export function pinnedReadWordOf(failure: string): 'version-moved' | 'too-large'
   }
 }
 
+/** A section comment's pinned read of a COMMITTED pin (review 4546 F11, the coordinator's ruling: fail closed): the ref a pin
+ *  names decides its owner, so the read believes the pin only when the show measured its commit as contained in that ref.
+ *  `contains` is null (believed); `not-contained` is `version-moved`; `unmeasured`, or no word at all, is `version-unreadable`.
+ *  A routing input the client names is never taken on its word. */
+export function pinnedRefWordOf(onRef: string | undefined): 'version-moved' | 'version-unreadable' | null {
+  switch (onRef) {
+    case 'contains': return null;
+    case 'not-contained': return 'version-moved';
+    default: return 'version-unreadable';
+  }
+}
+
 /** The answer of an artifact read or prepare that fits no read (no pin to show or range, a range outside the file): `unreadable`
  *  with no exec. Frozen, so no caller can change every other caller's answer. */
 export const ARTIFACT_UNREADABLE = Object.freeze({ ok: false, error: 'unreadable' } as const);

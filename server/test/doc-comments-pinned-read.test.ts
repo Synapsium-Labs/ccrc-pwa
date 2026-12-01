@@ -27,7 +27,7 @@ type Script = (pin: DocPin) => Uint8Array | { failure: string } | 'throw';
 
 interface Rig { read: ReturnType<typeof pinnedReadOver>; asked: { pin: DocPin; ask: DocsShowAsk }[] }
 
-function rig(script: Script, o: { readLane?: () => DocsReadLane; noReader?: boolean } = {}): Rig {
+function rig(script: Script, o: { readLane?: () => DocsReadLane; noReader?: boolean; onRef?: string } = {}): Rig {
   const asked: Rig['asked'] = [];
   const docs = composeDocs({ runCcd: scripted(() => okRes('')).run, fleetState: { ccdVerbs: ['caps', DOCS_CAP] } },
     { nowMs: () => 1, readLane: o.readLane ?? passThroughLane });
@@ -37,7 +37,8 @@ function rig(script: Script, o: { readLane?: () => DocsReadLane; noReader?: bool
       const out = script(pin);
       if (out === 'throw') throw new Error('fixture: the show threw');
       if ('failure' in out) return { ok: false, failure: out.failure as never };
-      return { ok: true, answer: JSON.parse(showLine(pin, out)) as DocsShowOk, bytes: out };
+      const over = pin.kind === 'committed' && o.onRef !== undefined ? { onRef: o.onRef } : {};
+      return { ok: true, answer: JSON.parse(showLine(pin, out, over)) as DocsShowOk, bytes: out };
     },
   } as unknown as DocsReader;
   const readers = { primary: docs.readers.primary, byNode: o.noReader === true ? new Map() : new Map([[docs.readers.primary, fake]]) };
@@ -97,6 +98,22 @@ describe('pinnedReadOver: the committed whole read', () => {
     expect(await rig(() => enc('x'), { readLane: busy }).read.read('project-a', committedPin, signal)).toEqual({ ok: false, word: 'version-unreadable' });
     expect(await rig(() => 'throw').read.read('project-a', committedPin, signal)).toEqual({ ok: false, word: 'version-unreadable' });
     expect(await rig(() => enc('x'), { noReader: true }).read.read('project-a', committedPin, signal)).toEqual({ ok: false, word: 'version-unreadable' });
+  });
+
+  // Review 4546 F11 (the coordinator's ruling: fail closed). A committed pin's served ref decides its owner, so a show is
+  // believed only when it measured the commit contained in that ref: `contains` reads (the cases above), `not-contained` is
+  // `version-moved`, and `unmeasured` is `version-unreadable`. The draft's head read is a committed show too.
+  describe("a committed show is believed only when its commit is contained in the pin's ref", () => {
+    it.each([['not-contained', 'version-moved'], ['unmeasured', 'version-unreadable']])('onRef %s answers %s', async (onRef, word) => {
+      const r = rig(() => enc('# Title\n'), { onRef });
+      expect(await r.read.read('project-a', committedPin, signal)).toEqual({ ok: false, word });
+    });
+    it("a draft whose head is not contained in its branch answers version-moved, at the head read", async () => {
+      const bytes = enc('# Title\n');
+      const r = rig(() => bytes, { onRef: 'not-contained' });
+      expect(await r.read.read('project-a', draftPin(bytes), signal)).toEqual({ ok: false, word: 'version-moved' });
+      expect(r.asked).toHaveLength(2);
+    });
   });
 
   it('nothing is cached across reads: the same pin read twice is shown twice, and a second pin reads its own bytes', async () => {

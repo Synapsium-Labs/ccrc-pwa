@@ -54,7 +54,7 @@ import {
   docsProjectKey, docsRangeAnswerShape, docsRangeFlightKey, docsRangePlan, docsRefreshAnswer, docsRefreshFetchHalf, docsRefreshFlightKey, docsShowBound, docsShowFlightKey,
   docsShowPlan, docsStoredShow, docsTreeEcho, docsTreeFlightKey, fetchBranchFor, folderGateRefusal, folderReadGate,
   folderRemoveGate, parseDocsApiQuery, parseDocsFolderAddBody, parseDocsFolderLabel, parseDocsProjectParam,
-  parseDocsRefreshBody, pinnedReadWordOf, refreshDue, type DocsApiRequest, type DocsFileReply, type DocsFolderFileReply, type DocsJob,
+  parseDocsRefreshBody, pinnedReadWordOf, pinnedRefWordOf, refreshDue, type DocsApiRequest, type DocsFileReply, type DocsFolderFileReply, type DocsJob,
   type DocsListedFile, type DocsRangeFrameAsk, type DocsRefreshHalf, type DocsRefreshRequest, type DocsSignIn,
 } from './policy.js';
 import type {
@@ -346,7 +346,8 @@ export function readPrimaryIndex(readers: DocsNodes<DocsReader>, lanes: DocsNode
 
 /** One whole show of `pin` on the primary node for a section comment's pinned read: booked on the node's read lane at the
  *  pin's class cap (`DOCS_MAX_DOC_BYTES` for Markdown), believed as the file route believes a show, and never cached (no
- *  listing is passed). A lane that did not run it is `version-unreadable`; a failure is `pinnedReadWordOf`'s word. */
+ *  listing is passed). A lane that did not run it is `version-unreadable`; a failure is `pinnedReadWordOf`'s word; and a
+ *  committed show is believed only when its `onRef` measured the commit contained in the ref the pin names (`pinnedRefWordOf`). */
 async function pinnedShow(reader: DocsReader, at: DocsNodeLanes, src: DocsSourceId, pin: DocPin, signal: AbortSignal):
   Promise<{ ok: true; bytes: Uint8Array; sha256: string } | { ok: false; word: DocsPinnedReadWord }> {
   const plan = docsShowPlan(pin.path, undefined);
@@ -355,6 +356,10 @@ async function pinnedShow(reader: DocsReader, at: DocsNodeLanes, src: DocsSource
     async () => believeShow(at, src.node, pin, undefined, plan.job, await reader.show(src, pin, ask)));
   if (run.kind !== 'ran') return { ok: false, word: 'version-unreadable' };
   if (!run.value.ok) return { ok: false, word: pinnedReadWordOf(run.value.failure) };
+  if (pin.kind === 'committed') {
+    const refWord = pinnedRefWordOf(run.value.answer.onRef);
+    if (refWord !== null) return { ok: false, word: refWord };
+  }
   return { ok: true, bytes: run.value.bytes, sha256: run.value.answer.sha256 };
 }
 
