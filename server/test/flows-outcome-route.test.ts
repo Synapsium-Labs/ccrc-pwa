@@ -4,6 +4,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { SECRET_MASK } from '../../shared/api.js';
+import type { FlowDoc } from '../../shared/flows.js';
 import { buildServer } from '../src/server.js';
 import { Bus } from '../src/bus.js';
 import { openCoordDb } from '../src/coord/db.js';
@@ -23,14 +24,21 @@ const ccrc = () => structuredClone(findTemplate('ccrc')!.doc);
 let app: FastifyInstance | null = null;
 afterEach(async () => { await app?.close(); app = null; removeTmpFixtures(); });
 
-/** prog-a pins the ccrc template's copy and is claimed by lane-a; prog-b pins nothing, claimed by lane-b. */
-async function rig(): Promise<{ app: FastifyInstance; coord: CoordStore }> {
+/** The ccrc template with its `merged` gate made `attested` (wave 4a), and that gate's first outcome. */
+const attestedMerged = (d: FlowDoc): FlowDoc => {
+  d.blocks.find((b) => b.id === 'merged')!.gate = { kind: 'attested' };
+  return d;
+};
+const MERGED_OUT = ccrc().blocks.find((b) => b.id === 'merged')!.outcomes[0]!;
+
+/** prog-a pins the ccrc template's copy (or `shape` of it) and is claimed by lane-a; prog-b pins nothing, claimed by lane-b. */
+async function rig(shape: (d: FlowDoc) => FlowDoc = (d) => d): Promise<{ app: FastifyInstance; coord: CoordStore }> {
   const home = mkTmp('ccrc-flow-outcome-');
   for (const id of ['lane-a', 'lane-b', 'lane-w']) seedRow(home, id);
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
   app = await buildServer({ ...testDeps(home, recorder().run), mailToken: ID_GATE_TOKEN, coord }, new Bus());
-  const flowId = coord.createFlow(ccrc(), { template: 'ccrc', version: 1 }, 1);
-  coord.publishFlow(flowId, ccrc(), 2);
+  const flowId = coord.createFlow(shape(ccrc()), { template: 'ccrc', version: 1 }, 1);
+  coord.publishFlow(flowId, shape(ccrc()), 2);
   coord.setDefaultFlow(flowId);
   coord.openRun({ program: 'prog-a', title: 'A', project: 'project-a', wave: 1, waveOf: 2, claimedBy: 'lane-a', claimedByUuid: 'u-lane-a' });
   coord.setDefaultFlow(null);
@@ -55,6 +63,39 @@ describe('decideOutcome (L1)', () => {
     build.prompt = 'café 🧭';
     // "Run the sample skill.\n\n" is 23 bytes; the prompt adds 10.
     expect(wouldSendOf(flow, 'build', {})).toBe('send worker build bytes=33 missing=none');
+  });
+  it('an attested gate takes an outcome with its evidence, and refuses one without (wave 4a)', () => {
+    const d = ccrc();
+    const g = d.blocks.find((b) => b.id === 'merged')!;
+    g.gate = { kind: 'attested' };
+    const att = { ok: true as const, doc: d };
+    const report = (evidence?: unknown) =>
+      decideOutcome(att, true, { block: 'merged', outcome: g.outcomes[0], ...(evidence === undefined ? {} : { evidence }) }, {});
+    const refused = { ok: false, refusal: 'bad-request', detail: 'an attested gate takes evidence: one to 2000 characters' };
+    expect(report('suite: 412 passed, 0 failed')).toMatchObject({ ok: true, evidence: 'suite: 412 passed, 0 failed' });
+    expect(report()).toEqual(refused);
+    expect(report('')).toEqual(refused);
+    expect(report(' \n\t ')).toEqual(refused);
+    expect(report(412)).toEqual(refused);
+    expect(report('x'.repeat(2001))).toEqual(refused);
+    expect(report('x'.repeat(2000))).toMatchObject({ ok: true, evidence: 'x'.repeat(2000) });
+    // Characters, not UTF-16 halves: 2000 characters outside the basic plane are 4000 code units and still within the cap.
+    expect(report('🧭'.repeat(2000))).toMatchObject({ ok: true });
+    expect(report('🧭'.repeat(2001))).toEqual(refused);
+    // The refusal never echoes the evidence.
+    expect(JSON.stringify(report('y'.repeat(2001)))).not.toContain('yyy');
+    // An instruction or skill block records no evidence, whatever the body says.
+    expect(decideOutcome(doc, true, { block: 'build', outcome: 'done', evidence: 'x' }, {})).toMatchObject({ ok: true, evidence: null });
+    expect(decideOutcome(doc, true, { block: 'build', outcome: 'done' }, {})).toMatchObject({ ok: true, evidence: null });
+  });
+  it('approval and PR-state gates still refuse, evidence or not: they are wave 4b\'s (D-8897)', () => {
+    const d = ccrc();
+    const gates = d.blocks.filter((b) => b.kind === 'gate' && b.gate?.kind !== 'attested');
+    expect(new Set(gates.map((b) => b.gate?.kind))).toEqual(new Set(['approval', 'pr-state']));
+    for (const g of gates) {
+      expect(decideOutcome({ ok: true, doc: d }, true, { block: g.id, outcome: g.outcomes[0], evidence: 'suite: green' }, {}))
+        .toEqual({ ok: false, refusal: 'conflict', detail: `${g.id} is a gate: the server measures it` });
+    }
   });
   it('refuses a protocol step, a gate, an unknown block or outcome, and a programme with no flow', () => {
     expect(decideOutcome(doc, true, { block: 'verify', outcome: 'verified' }, {})).toMatchObject({ ok: false, refusal: 'conflict' });
@@ -85,7 +126,7 @@ describe('POST /api/coord/programmes/:slug/flow-outcome', () => {
     expect(res.json()).toMatchObject({ ok: true, next: 'verify', wouldSend: 'observe verify' });
     const pin = r.coord.readProgrammeFlowPin('prog-a')!;
     expect(r.coord.lastFlowOutcome('prog-a', pin.flowId)).toEqual({ ok: true,
-      value: expect.objectContaining({ blockId: 'build', outcome: 'done', nextBlock: 'verify', byId: 'lane-a' }) });
+      value: expect.objectContaining({ blockId: 'build', outcome: 'done', nextBlock: 'verify', byId: 'lane-a', evidence: null }) });
   });
 
   it('refuses a current pane when the programme is bound to an older incarnation of the same coordinator', async () => {
@@ -161,6 +202,31 @@ describe('POST /api/coord/programmes/:slug/flow-outcome', () => {
     expect(res.statusCode).toBe(409);
     expect(res.json()).toMatchObject({ ok: false, error: 'conflict', detail: expect.stringContaining(SECRET_MASK) });
     expect(res.body.includes(secretShape)).toBe(false);
+    expect(count(r.coord)).toBe(0);
+  });
+
+  // Wave 4a: an attested gate, reported with its evidence. The ccrc template's `merged` gate is made attested for the rig.
+  it('records an attested gate\'s outcome with its evidence and who attested it, and never echoes the evidence', async () => {
+    const r = await rig(attestedMerged);
+    const res = await post(r.app, URL_A, { ...as(), block: 'merged', outcome: MERGED_OUT, evidence: 'suite: 412 passed, 0 failed' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.body).not.toContain('412 passed');
+    const pin = r.coord.readProgrammeFlowPin('prog-a')!;
+    expect(r.coord.lastFlowOutcome('prog-a', pin.flowId)).toEqual({ ok: true,
+      value: expect.objectContaining({ blockId: 'merged', outcome: MERGED_OUT, byId: 'lane-a', evidence: 'suite: 412 passed, 0 failed' }) });
+  });
+
+  it('refuses an attested gate\'s outcome without evidence or over the cap, 400, records nothing and masks a credential', async () => {
+    const r = await rig(attestedMerged);
+    for (const evidence of [undefined, '', '   ', 'x'.repeat(2001)]) {
+      const res = await post(r.app, URL_A, { ...as(), block: 'merged', outcome: MERGED_OUT, ...(evidence === undefined ? {} : { evidence }) });
+      expect(res.statusCode, res.body).toBe(400);
+      expect(res.json()).toMatchObject({ ok: false, error: 'bad-request', detail: 'an attested gate takes evidence: one to 2000 characters' });
+    }
+    const secretShape = ['sk', 'or', 'v1', 'a1'.repeat(32)].join('-');
+    const over = await post(r.app, URL_A, { ...as(), block: 'merged', outcome: MERGED_OUT, evidence: `${secretShape} ${'x'.repeat(2000)}` });
+    expect(over.statusCode).toBe(400);
+    expect(over.body.includes(secretShape)).toBe(false);
     expect(count(r.coord)).toBe(0);
   });
 

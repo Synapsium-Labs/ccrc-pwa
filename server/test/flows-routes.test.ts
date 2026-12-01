@@ -240,13 +240,16 @@ describe('the Flows doors', () => {
     // Wave 3b: the newest outcome reported against THIS flow, titled from the version it was reported against.
     expect(rows.find((p) => p.slug === 'programme-a')?.lastOutcome).toBeUndefined();
     coord.recordFlowOutcome({ program: 'programme-a', flowId: id, version: 1, blockId: 'build', outcome: 'done', nextBlock: 'verify',
-      wouldSend: 'observe verify', byId: 'lane-a-project-a', at: 9 });
+      wouldSend: 'observe verify', byId: 'lane-a-project-a', at: 9, evidence: 'suite: 412 passed, 0 failed' });
     coord.recordFlowOutcome({ program: 'programme-a', flowId: id, version: 1, blockId: 'build', outcome: 'done', nextBlock: 'verify',
-      wouldSend: 'observe verify', byId: 'lane-a-project-a', at: 5 });
+      wouldSend: 'observe verify', byId: 'lane-a-project-a', at: 5, evidence: null });
     // An outcome against another flow (the programme was on it before) never shows on this flow's page.
     coord.recordFlowOutcome({ program: 'programme-a', flowId: id + 100, version: 1, blockId: 'other', outcome: 'done', nextBlock: 'end',
-      wouldSend: 'observe end', byId: 'lane-a-project-a', at: 20 });
-    const again = ((await app.inject({ method: 'GET', url: `/api/flows/${id}/programmes` })).json() as { programmes: FlowProgrammeRow[] }).programmes;
+      wouldSend: 'observe end', byId: 'lane-a-project-a', at: 20, evidence: null });
+    const againRes = await app.inject({ method: 'GET', url: `/api/flows/${id}/programmes` });
+    // Wave 4a: the read never answers an outcome's evidence; it stays in the record (the plan's Outcome).
+    expect(againRes.body).not.toContain('412 passed');
+    const again = (againRes.json() as { programmes: FlowProgrammeRow[] }).programmes;
     expect(again.find((p) => p.slug === 'programme-a')?.lastOutcome).toEqual({ blockId: 'build', blockTitle: 'Build, test first',
       outcome: 'done', nextBlock: 'verify', wouldSend: 'observe verify', at: 9 });
     expect(again.find((p) => p.slug === 'programme-b')?.lastOutcome).toBeUndefined();

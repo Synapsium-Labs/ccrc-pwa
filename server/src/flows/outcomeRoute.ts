@@ -10,7 +10,8 @@
 //
 // SHADOW ONLY: the answer names the block the flow leads to and what the engine would do there, and nothing is sent.
 // Only the programme's bound coordinator reports, this incarnation by its uuid (one per programme, D-8985; a worker's outcome
-// reaches its coordinator as today, by mail).
+// reaches its coordinator as today, by mail). An `attested` gate's outcome carries its evidence (wave 4a, plan
+// `2026-11-20-flows-w4a.md`): recorded with the row, never echoed in the answer or a refusal's detail.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { refuseRoute } from '../refuse.js';
 import { LEDGER_ROUTE_REFUSALS } from '../../../shared/refusal.js';
@@ -64,7 +65,7 @@ export function registerFlowOutcomeRoute(app: FastifyInstance, deps: FlowOutcome
     try {
       // `pin!`: `decideOutcome` refuses an unpinned programme before any ok verdict.
       id = coord.recordFlowOutcome({ program: slug, flowId: pin!.flowId, version: pin!.version, blockId: v.blockId,
-        outcome: v.outcome, nextBlock: v.next, wouldSend: v.wouldSend, byId, at: deps.now() });
+        outcome: v.outcome, nextBlock: v.next, wouldSend: v.wouldSend, byId, at: deps.now(), evidence: v.evidence });
     } catch (err) {
       return refuseRoute(reply, 'unavailable', { detail: err instanceof Error ? err.message : String(err) });
     }

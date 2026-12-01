@@ -843,6 +843,15 @@ describe('programme outcome reports in shadow as the pane', () => {
     expect(seen[0]!.body).toBe('{"block":"build","outcome":"done","byId":"demo-ws","byUuid":"uuid-7"}');
   });
 
+  it('carries an attested gate\'s evidence unchanged, the pane pair still last (Flows wave 4a)', async () => {
+    plantPane('demo-ws', 'uuid-7');
+    const r = await run(['programme', 'outcome', 'prog-a', '--json', '-'],
+      '{"block":"merged","outcome":"merged","evidence":"suite: 412 passed, 0 failed"}', { TMUX_PANE: '%7' });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.body).toBe('{"block":"merged","outcome":"merged","evidence":"suite: 412 passed, 0 failed","byId":"demo-ws","byUuid":"uuid-7"}');
+  });
+
   it('passes through an older server’s unknown-route 404 unchanged', async () => {
     plantPane('demo-ws', 'uuid-7');
     reply = { code: 404, body: '{"message":"Route not found","error":"Not Found","statusCode":404}' };

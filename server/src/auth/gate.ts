@@ -491,7 +491,8 @@ export const EXEMPT: ReadonlyMap<string, string> = new Map([
     'request\'s programme); an unknown, unowned or foreign request is refused 403 `request-not-yours` and nothing is written'],
   ['POST /api/coord/programmes/:slug/flow-outcome',
     'box-token machine lane, box token and attribution checked (Flows wave 3b). A coordinator reports the outcome of an ' +
-    'instruction or skill block of its own programme\'s pinned flow, recorded in shadow with where the flow would go next ' +
+    'instruction or skill block, or an attested gate with its evidence (wave 4a), of its own programme\'s pinned flow, ' +
+    'recorded in shadow with where the flow would go next ' +
     '(`requireMailToken`, `requireAttribution`, then `claimsProgramme` ownership); a worker, or another programme\'s ' +
     'coordinator, is refused 403 and nothing is written'],
   ['POST /api/items/:id/confirm',

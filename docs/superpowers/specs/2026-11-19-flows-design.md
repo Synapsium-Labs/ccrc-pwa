@@ -225,7 +225,9 @@ hues stay accounts') and live positions (a breathing dot on a block).
    `POST /api/coord/programmes/:slug/flow-outcome` (the programme's bound coordinator by current UUID, D-8985; instruction
    and skill blocks only), records in shadow what the engine would do next. Going live is the operator's arm, after the
    shadow has run.
-4. **Gates**: approval, PR state, attested.
+4. **Gates**: approval, PR state, attested. *As built so far (`plans/2026-11-20-flows-w4a.md`, 4a):* `attested`, through the
+   outcome door with required evidence (one to 2000 characters), recorded with who attested it and never run; approval and
+   PR state are 4b (D-8897).
 5. **The canvas**: drag and drop, connect by dragging, live positions.
 6. **Plugins**: per-session loading, plugin templates, `requires` and the confirm-to-install screen (§14.3).
 7. **Harnesses** (§14.2), once the harness adapter seam exists: capability tables, derived support levels, the policy hook.
