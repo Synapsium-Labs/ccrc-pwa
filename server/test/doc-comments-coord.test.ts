@@ -10,6 +10,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { PROGRAM_SLUG_MAX_CHARS } from '../../shared/api.js';
 import type { DocCommentCoordList, DocCommentRead } from '../../shared/docComments.js';
 import { REFUSAL_STATUS } from '../../shared/refusal.js';
 import { DOC_COMMENT_NOT_YOURS_DETAIL } from '../src/coord/docCommentsPolicy.js';
@@ -60,6 +61,42 @@ describe('the list door: the programme\'s open comments, no words and no label',
     expect(body.comments.map((c) => [c.id, c.state])).toEqual([[readOne, 'read'], [queued, 'queued']]);
     eraseDueInTx(r.coord.db, NOW + 91 * 86_400_000);
     expect(((await list(r, 'programme-a')).json() as DocCommentCoordList).comments.map((c) => c.id)).toEqual([readOne, queued]);
+  });
+
+  it('leaves out an erased comment that was never answered (review 4591 F11a: only the erase, not the answer, hides it)', async () => {
+    const r = await coordRig();
+    // Reachable as the review measured it: the programme ended, ninety days passed and the erase ran, then it was reopened.
+    const erased = seedComment(r.coord, 'programme-a', 1);
+    r.coord.db.prepare("UPDATE programs SET state = 'done', planEndAt = ? WHERE slug = 'programme-a'").run(NOW);
+    expect(eraseDueInTx(r.coord.db, NOW + 91 * 86_400_000)).toEqual({ ok: true, erased: 1 });
+    r.coord.db.prepare("UPDATE programs SET state = 'active', planEndAt = NULL WHERE slug = 'programme-a'").run();
+    const queued = seedComment(r.coord, 'programme-a', 2);
+    expect(row(r, erased)).toMatchObject({ answeredAt: null, erasedAt: NOW + 91 * 86_400_000 });
+    const body = (await list(r, 'programme-a')).json() as DocCommentCoordList;
+    expect(body.comments.map((c) => c.id)).toEqual([queued]);
+  });
+
+  it('a programme slug of the programme grammar lists (review 4591 F2): an upper-case letter, an underscore, 41 to 56 characters',
+    async () => {
+      const r = await coordRig();
+      const long41 = `p${'a'.repeat(40)}`;
+      const longMax = `p${'b'.repeat(PROGRAM_SLUG_MAX_CHARS - 1)}`;
+      expect([long41.length, longMax.length]).toEqual([41, 56]);
+      const add = r.coord.db.prepare(`INSERT INTO programs (slug, title, createdAt, state, specPath, homeProject, coordinator, coordinatorUuid)
+        VALUES (?, ?, 1, 'active', NULL, 'project-a', 'lane-a-one', 'u-1')`);
+      for (const slug of ['Programme-A', 'programme_a', long41, longMax]) {
+        add.run(slug, slug);
+        const res = await list(r, slug);
+        expect(res.statusCode, `${slug}: ${res.body}`).toBe(200);
+        expect(res.json()).toEqual({ ok: true, programme: slug, comments: [] });
+      }
+    });
+
+  it('a slug outside the programme grammar is bad-request: too long, a dot, a space', async () => {
+    const r = await coordRig();
+    for (const slug of [`p${'c'.repeat(PROGRAM_SLUG_MAX_CHARS)}`, 'programme.a', 'programme%20a']) {
+      expect((await list(r, slug)).json(), slug).toMatchObject({ ok: false, error: 'bad-request' });
+    }
   });
 
   it('a slug the caller does not lead answers comment-not-yours, with the one detail', async () => {
@@ -206,6 +243,17 @@ describe('the lane\'s order: the box token, then attribution, then ownership', (
     const res = await read(r, id);
     expect(res.json()).toMatchObject({ ok: false, error: 'stale-uuid' });
     expect(row(r, id)).toMatchObject({ readAt: null });
+  });
+
+  it('attribution is asked before ownership, on a comment the caller does not own (review 4591 F11b)', async () => {
+    // A comment of `programme-b`, which `lane-a-one` does not lead: with the order swapped, ownership would answer first.
+    const r = await coordRig();
+    const id = seedComment(r.coord, 'programme-b', 1);
+    r.world.attribution = { ok: false, error: 'stale-uuid', detail: 'byUuid does not match' };
+    expect((await read(r, id)).json()).toMatchObject({ ok: false, error: 'stale-uuid' });
+    expect((await answer(r, id, 'Done.')).json()).toMatchObject({ ok: false, error: 'stale-uuid' });
+    expect((await list(r, 'programme-b')).json()).toMatchObject({ ok: false, error: 'stale-uuid' });
+    expect(row(r, id)).toMatchObject({ readAt: null, answer: null });
   });
 
   it('a bad id or caller is bad-request', async () => {
