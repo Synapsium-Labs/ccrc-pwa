@@ -102,6 +102,19 @@ Round 3's carries (review 4596), for the build plan; this revision does not fix 
 - Item, call, review and run numbers in a public spec are the deployment's own ledger ids, within precedent; a public
   reader cannot resolve them.
 
+Check 4600's carries (call 2694), for the build plan as well:
+
+- §7's Live observation, filtered alike, still hides what it exists to see: a reader who ignores a mail is replayed and
+  drops out, and a mail never acked has no ack time, so the share acked within ten minutes is high on both sides almost
+  by construction. Both sides are cut at their first rest after ten minutes, and an ack that lands before the lane reads
+  the receipt leaves no turn-side `shownAt`. Show the share replayed and the share never acked beside the median on each
+  side, record `shownAt` even when an ack came first, and say both sides use the same rule.
+- Under (b) the header adds up to 256 bytes, so §3.2's "file under 3,400 bytes" fails (about 3,601 with a 255-byte
+  sender; it still fits the 4,096-byte read). Say whether (b) still stages the block, and that the hook also reads the
+  lease and the mode.
+- Table 4's "Q3 rules this shape out" should read "rules it out as an answer to the trust question": Q1 still offers
+  sender and subject for a peer's mail.
+
 ## Fix round 1 (review 4582, ruled by call 2663)
 
 | Finding | What changed |
@@ -149,7 +162,7 @@ Round 3's carries (review 4596), for the build plan; this revision does not fix 
 
 | Finding | What changed |
 |---|---|
-| F1: option (b) made true | §11's (b) paragraph: the header gains a sender field, so (b) does not stage the same file; the sender is checked against the registry-id grammar (the bash twin of `isRegistryId`) before its file test; the residual is restated: one id-shaped token any session can mint, or one of the four role words (`operator` included), plus a number, so a forged standing remains but no free text. Q3 (b) says a forged notice can still read "from operator". Q3 is item 839 |
+| F1: option (b) made true | §11's (b) paragraph: the header gains a sender field, so (b) does not stage the same file; the sender is checked against the registry-id grammar (the bash twin of `isRegistryId`) before its file test; the residual is restated: one id-shaped token any session can mint, or one of the four role words (`operator` included), plus a number, so a forged standing remains, and no mail text, though the sender field, one id-shaped token of up to 255 bytes, can spell a short hyphen-joined phrase (check 4600's R4-1, ruled by call 2694). Q3 (b) says a forged notice can still read "from operator". Q3 is item 839 |
 | F2: Table 4 | The sender-and-subject row says Q3 rules that shape out and (b) is the narrower answer |
 | F3: the Live observation | Both sides keep only rows whose `replayCount` is zero; the card shows the median and the share acked within ten minutes |
 | Carries | Listed under "For the plan that follows" as build-plan items, not fixed here |

@@ -1,6 +1,6 @@
 # Mail a busy session sees mid-turn (design)
 
-**Spec** · 2026-11-19, revision 2 of 2026-12-01, fix round 2 · Status: revision 2, a draft for the operator's approval
+**Spec** · 2026-11-19, revision 2 of 2026-12-01, fix round 3 and its last text fix · Status: revision 2, a draft for the operator's approval
 (revision 1 was ruled on 2026-11-19 and built in #3063 to #3147) · Owner: the Overlord programme (#2491), wave 289 ·
 Linear: none · Related: `docs/superpowers/plans/2026-11-19-mid-turn-mail.md` (revision 1's plan),
 `docs/superpowers/specs/2026-11-09-overlord-design.md` (§3.8, what it trusts),
@@ -660,7 +660,8 @@ raised them as items 834, 835 and 839.
      pane, already exists for any same-user session, with no fence at all.
    - **(b) The fixed-fields shape.** The hook shows only fields it builds itself, for every sender, so no mail text
      reaches a turn (below). A forged notice can still read "from operator": it can carry one id-shaped token any
-     session can mint, or one of the four role words, plus a number. A forged standing remains, but no free text.
+     session can mint, or one of the four role words, plus a number. A forged standing remains, and no mail text,
+     though the sender field, one id-shaped token of up to 255 bytes, can spell a short hyphen-joined phrase.
    - **(c) Do not ship mid-turn mail.** Mail stays on the idle nudge.
 
    Showing only the sender and the subject is not an option here: the subject is free text, and a forged file would
@@ -678,7 +679,8 @@ is shown, and the mail waits for the idle nudge. The claim, the receipt, the one
 watch's moves stay as §3 says, though a receipt then records a shown notice (§3.6, T14 read again). The residual: the
 file test proves only that a file of that name exists, and any session of the box can create one. So a forged notice can
 carry one id-shaped token any session can mint, or one of the four role words (`operator` included), plus a number. A
-forged standing remains, but no free text reaches the system position. The cost is the brief's scope: the reader
+forged standing remains, and no mail text reaches the system position, though the sender field, one id-shaped token of
+up to 255 bytes, can spell a short hyphen-joined phrase. The cost is the brief's scope: the reader
 learns that mail waits, not what it says, and must run `mail fetch` mid-turn to act on it.
 
 ## Where things stand
