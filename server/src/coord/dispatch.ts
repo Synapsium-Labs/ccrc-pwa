@@ -21,7 +21,7 @@ import {
 } from './rundefs.js';
 import { queueSystemMail } from './rundefsTx.js';
 import { WAVE_BRIEF_SUBJECT } from './briefwatch.js';
-import { flowBriefShadow, type FlowBriefShadowInput } from '../flows/briefShadow.js';
+import { FLOW_BRIEF_FAILED, flowBriefShadow, type FlowBriefShadowInput } from '../flows/briefShadow.js';
 import type { FlowParse } from '../../../shared/flows.js';
 import {
   SPAWN_NOT_RECORDED, armEventDetail, routeForBrowserCap,
@@ -1118,20 +1118,26 @@ export async function bindRunInPlace(
 
 /** The shadow's reads, for `flowBriefShadow` (L1): the programme's pin and the pinned version. A read that throws is
  *  passed in as what it is (the pin `unreadable`, the version `null`), never a thrown dispatch, and the decider names the
- *  word (D-9213): the brief has already been decided and the shadow only records. */
+ *  word (D-9213): the brief has already been decided and the shadow only records. The decider's own call sits inside the
+ *  try too (Flows wave 3a, carried from wave 2's review), so a decider that throws records `FLOW_BRIEF_FAILED` and the
+ *  brief mail below still goes. */
 function flowBriefShadowOf(coord: CoordStore, run: { id: number; program: string; kind: string }, body: string): string {
-  const kind = run.kind === 'review' ? 'review' : 'work';
-  const prefix = kickoffPrefixFor(kind);
-  const todayBytes = new TextEncoder().encode(body).length;
-  const vars = { 'run.id': String(run.id), 'programme.slug': run.program };
-  let pin: FlowBriefShadowInput['pin'];
-  try { pin = coord.readProgrammeFlowPin(run.program); } catch { pin = 'unreadable'; }
-  let doc: FlowParse | null = null;
-  if (pin !== null && pin !== 'unreadable') {
-    try {
-      const read = coord.readFlowVersion(pin.flowId, pin.version);
-      doc = read.ok && read.value !== null ? read.value.doc : null;
-    } catch { doc = null; }
+  try {
+    const kind = run.kind === 'review' ? 'review' : 'work';
+    const prefix = kickoffPrefixFor(kind);
+    const todayBytes = new TextEncoder().encode(body).length;
+    const vars = { 'run.id': String(run.id), 'programme.slug': run.program };
+    let pin: FlowBriefShadowInput['pin'];
+    try { pin = coord.readProgrammeFlowPin(run.program); } catch { pin = 'unreadable'; }
+    let doc: FlowParse | null = null;
+    if (pin !== null && pin !== 'unreadable') {
+      try {
+        const read = coord.readFlowVersion(pin.flowId, pin.version);
+        doc = read.ok && read.value !== null ? read.value.doc : null;
+      } catch { doc = null; }
+    }
+    return flowBriefShadow({ pin, doc, kind, vars, prefix, todayBytes });
+  } catch {
+    return FLOW_BRIEF_FAILED;
   }
-  return flowBriefShadow({ pin, doc, kind, vars, prefix, todayBytes });
 }

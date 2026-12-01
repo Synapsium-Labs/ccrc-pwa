@@ -773,9 +773,11 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   coordination-write counts.
   The Flows doors (flows design 2026-11-19 §8), the operator's flow definitions, `GET /api/flows`, `GET /api/flows/:id`,
   `GET /api/flows/:id/versions/:version`, `POST /api/flows`, `PUT /api/flows/:id/draft`, `POST /api/flows/:id/publish`
-  and `DELETE /api/flows/:id`, and wave 2's `PUT /api/flows/default` (the flow new programmes pin), are session-gated when
+  and `DELETE /api/flows/:id`, wave 2's `PUT /api/flows/default` (the flow new programmes pin), and wave 3a's
+  `GET /api/flows/:id/programmes` (the programmes on a flow and where each one is, derived from their runs on the read and
+  masked by the one answer hook), are session-gated when
   armed and consult no box token: a session never writes a flow. They ask no account gate yet, so the five writes also work
-  while sign-in is dark. All eight register from
+  while sign-in is dark. All nine register from
   `server/src/flows/routes.ts`, which the census checks against `FLOW_DOORS` in both directions, outside the
   coordination-write counts.
   Don't assume — read the guards.
