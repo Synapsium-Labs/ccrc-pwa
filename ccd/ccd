@@ -26673,6 +26673,9 @@ _kit_mint_ctx() {   # [wrapper project ...] -> rc 0 iff this start or enable cre
   local id; (( $# >= 2 )) || return 1
   id=$(_id "$1" "$2"); _reg_id_ok "$id" && [[ ! -e "$REG/$id.uuid" && ! -L "$REG/$id.uuid" ]]
 }
+_kit_pair_in() {   # k=v... -> rc 0 iff one pair names `kit` (the mint-only field)
+  local kv; for kv in "$@"; do [[ "$kv" != kit=* ]] || return 0; done; return 1
+}
 _kit_refused() {   # id record -> journal one kit-live-refused line (the caller returns 1: no pane starts)
   echo "$(date '+%F %T') kit-live-refused $1: $2" >> "$REG/swap.log"; echo "ccd: error: $1: kit refused: $2" >&2
 }
@@ -26755,11 +26758,19 @@ _kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…"
     jq -es 'length == 1 and (.[0] | type == "object" and ((has("env") | not) or (.env | type == "object" and all(.[]; type == "string"))))' "$sf" >/dev/null 2>&1 \
       || { KIT_WHY="lane-env-unreadable"; return 1; }
   fi
-  # A profile's flags may not choose plugin directories, nor settings sources outside `project` and `local` (the `--settings` values are
-  # not flags). One whose own `--setting-sources` names only those keeps it, and the arm adds none (Kit W3: the Overlord's `project`).
+  # A profile's flags may not choose plugin directories, nor settings sources (the `--settings` values are not flags), with ONE
+  # exception (Kit W3: the Overlord's `project`): the surfaced profile row, as its digest vouches for it (`_profile_digest_ok`), may
+  # name `--setting-sources` of `project`/`local` only; then that pair is the row's own, it keeps it and the arm adds none. Flag TEXT
+  # vouches for nothing: a pair the row does not name, or one inside another flag's quoted value, still refuses (fail closed).
+  # The same row says which of `hooks` and `statusLine` its own settings carry (`pown`, read at the merge below).
+  local prow="" psrc="" pown='[]' own=0
+  _profile_digest_ok "$id" 2>/dev/null && prow="$PROFILE_DIGEST_ROW"
+  if [[ -n "$prow" ]]; then
+    psrc=$(jq -r '(.flags // []) as $f | ($f | index(["--setting-sources"])) as $i | if $i == null then "" else ($f[$i + 1] // "") end' <<<"$prow" 2>/dev/null) || psrc=""
+    pown=$(jq -c '[(.surfaceSettings // {}) | keys[] | select(. == "hooks" or . == "statusLine")]' <<<"$prow" 2>/dev/null) || pown='[]'
+  fi
   while [[ "$f" =~ $re ]]; do f="${f/"${BASH_REMATCH[0]}"/}"; done
-  local ssre="[[:space:]](--setting-sources[[:space:]=](project|local)(,(project|local))*)[[:space:]]" own=0
-  [[ ! " $f " =~ $ssre ]] || { own=1; f="${f/"${BASH_REMATCH[1]}"/}"; }
+  if [[ "$psrc" =~ ^(project|local)(,(project|local))*$ && " $f " == *" --setting-sources $psrc "* ]]; then own=1; f="${f/"--setting-sources $psrc"/}"; fi
   [[ ! " $f " =~ [[:space:]]--(setting-sources|plugin-dir)([[:space:]=]|$) ]] || { KIT_WHY="kit-flags-conflict"; return 1; }
   # The instructions file (M7): `--setting-sources project,local` drops a lane config directory's own CLAUDE.md, and only reaches `$md` as an ancestor of the workdir.
   if [[ -e "$cfg/CLAUDE.md" || -L "$cfg/CLAUDE.md" ]] && [[ ! "$cfg/CLAUDE.md" -ef "$md" ]]; then KIT_WHY="home-instructions-dropped"; return 1; fi
@@ -26781,7 +26792,7 @@ _kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…"
   else base='{}'; fi
   out="$run/$id.settings.json"
   { [[ -n "$base" ]] && (umask 077; mkdir -p "$run") && chmod 700 "$run" && tmp=$(umask 077; mktemp "$run/.$id.XXXXXX") \
-    && jq -c --argjson b "$base" --slurpfile ln "$lf" "[\$b, ({hooks, statusLine} | with_entries(select(.value != null and \$b[.key] == null)) | .env = ((\$ln[0] // {}) | .env // {}))] | $SETTINGS_UNION_JQ" "$pf" > "$tmp" \
+    && jq -c --argjson b "$base" --argjson own "$pown" --slurpfile ln "$lf" "[\$b, ({hooks, statusLine} | with_entries(select(.value != null and ((.key as \$k | \$own | any(.[]; . == \$k)) and \$b[.key] != null | not))) | .env = ((\$ln[0] // {}) | .env // {}))] | $SETTINGS_UNION_JQ" "$pf" > "$tmp" \
     && nums=$(jq -r '"env \(.env | length) keys, \(if .statusLine then "statusLine" else "no statusLine" end), hooks \((.hooks // {}) | length) events"' "$tmp") \
     && mv -f "$tmp" "$out"; } 2>/dev/null || { [[ -z "$tmp" ]] || rm -f -- "$tmp"; KIT_WHY="kit-settings-unmergeable"; return 1; }
   if [[ -n "$v" ]]; then KIT_SPAWN_FLAGS="${flags%%"--settings '$v'"*}--settings '$out'${flags#*"--settings '$v'"}"; else KIT_SPAWN_FLAGS="${flags:+$flags }--settings '$out'"; fi
@@ -28536,6 +28547,7 @@ cmd_start() {   # <id>  |  <wrapper> <project> [workdir]
     # describes it. Nothing is TYPED: `--route` is not `--apply`, and the
     # supervise tick applies what this writes at the next idle pane.
     if (( ${#route[@]} )); then
+      ! _kit_pair_in "${route[@]}" || die "kit-mint-only: $id was created by another call since this one checked; the kit was not written"
       _route_argv_write "$id" start argv "${route[@]}"
     fi
     echo "already running: $id (find on claude.ai by name: $id)"; return 0
@@ -28634,6 +28646,9 @@ cmd_start() {   # <id>  |  <wrapper> <project> [workdir]
   # same rule as `ws-add`'s); a revival writes the named pairs alone.
   [[ -z "$regw" ]] && _route_seed_default "$id" "$wrapper" "${route[@]}"
   if (( ${#route[@]} )); then
+    # The kit is written only by the call that made the row (Kit W3): `_kit_mint_ctx` checked before any write, and a row another call
+    # made since (its wrapper read here, `regw`) refuses, so a kit is never written onto a standing row.
+    [[ -z "$regw" ]] || ! _kit_pair_in "${route[@]}" || die "kit-mint-only: $id was created by another call since this one checked; the kit was not written"
     _route_argv_write "$id" start argv "${route[@]}"
   fi
   # The crossing marker for a creating `--cross-pool`. `_ws_seed_home` above

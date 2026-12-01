@@ -162,6 +162,17 @@ describe('A. kit is accepted at start and enable only when the call creates the 
     expect(boxTree(k)).toStrictEqual(before);
   });
 
+  // The race (security review of c77dd15656): `_kit_mint_ctx` answered "this call creates the row", then another call made it before
+  // this one wrote. Stubbing the check to answer as it did before the row appeared, the kit is still never written onto the row.
+  it.each([['a live row (the already-running arm)', ALIVE], ['a row that is not running (the minting arm)', START_SPAWNLESS]])(
+    'a row made since the check refuses kit-mint-only at the write, on %s, and writes no kit', (_arm, stubs) => {
+      k.h.sh(`_reg_set claude-demo wrapper claude; _reg_set claude-demo uuid ${UUID}`);
+      const r = run(`${stubs} _kit_mint_ctx() { return 0; }; cmd_start --route 'kit=${V}' claude demo`);
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toMatch(/kit-mint-only: claude-demo was created by another call since this one checked/);
+      expect(k.h.reg('claude-demo', 'kit')).toBeNull();
+    });
+
   it('a kit pair on a call that carries no kit is unchanged: a new row with another field is accepted', () => {
     const r = run(`${START_SPAWNLESS} cmd_start --route class=sonnet claude demo`);
     expect(r.status, r.out).toBe(0);
@@ -244,14 +255,21 @@ describe('C. a profile that keeps its own setting sources and hooks (open choice
     expect(k.swapLog()).toBe(log);
   });
 
-  it.each([['project'], ['local'], ['project,local'], ['local,project']])('a profile flag --setting-sources %s is kept once and the arm adds none', (v) => {
+  // Flag TEXT vouches for nothing (security review of c77dd15656): only the surfaced row its digest vouches for may keep its own
+  // sources. The same allowed values, handed in by a composer with no vouched row, refuse.
+  it.each([['project'], ['local'], ['project,local'], ['local,project']])('a flag --setting-sources %s that no vouched profile row names refuses kit-flags-conflict', (v) => {
     stage(k);
-    const [line] = k.spawn(stub(`--setting-sources ${v}`));
-    expect(line, k.swapLog()).toBeDefined();
-    const flags = flagsOf(line!);
-    expect(flags.filter((f) => f === '--setting-sources')).toHaveLength(1);
-    expect(flags[flags.indexOf('--setting-sources') + 1]).toBe(v);
-    expect(flags.filter((f) => f === '--plugin-dir')).toHaveLength(2);
+    expect(k.spawn(stub(`--setting-sources ${v}`))).toEqual([]);
+    expect(refusals(k)).toEqual([`kit-live-refused ${ID}: kit-flags-conflict`]);
+  });
+
+  it('the surfaced row\'s pair inside another flag\'s quoted value is not the row\'s own: the launch refuses (fail closed)', () => {
+    surfaced(k);
+    // the real row's flags, then a quoted value whose text names the same pair; the replace takes the text's first match, so the
+    // real pair is left in the flags and the conflict check refuses rather than trust the text
+    const wrapped = (r: Rig): string => `_profile_spawn_compose_real() { :; }; eval "$(declare -f _profile_spawn_compose | sed '1s/_profile_spawn_compose/_profile_spawn_compose_real/')"; _profile_spawn_compose() { _profile_spawn_compose_real "$@"; PROFILE_SPAWN_FLAGS="--model 'x --setting-sources project y' $PROFILE_SPAWN_FLAGS"; };`;
+    expect(k.spawn(wrapped(k))).toEqual([]);
+    expect(refusals(k)).toEqual([`kit-live-refused ${ID}: kit-flags-conflict`]);
   });
 
   it.each([['user,project'], ['user'], ['project,user'], ['project,foo'], ['managed']])('a profile flag --setting-sources %s refuses kit-flags-conflict and starts no pane', (v) => {
@@ -285,14 +303,16 @@ describe('C. a profile that keeps its own setting sources and hooks (open choice
     expect(k.spawn(`LAUNCH_PROFILES_JSON='${alt}';`)).toEqual([]);
   });
 
-  it('a base that holds hooks keeps them whatever the role; a base with neither takes the package\'s (wave 5 unchanged)', () => {
+  it('a base that holds hooks no vouched profile row names never drops the package\'s; a base with neither takes the package\'s (wave 5 unchanged)', () => {
     stage(k);
     const mine = { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'base-hook' }] }] } };
-    // the profile composer is stubbed to hand the arm a base of hooks alone (the earlier layers' `--settings` is dropped for the case)
+    // the profile composer is stubbed to hand the arm a base of hooks alone (the earlier layers' `--settings` is dropped for the case):
+    // no surfaced row vouches for them (security review of c77dd15656), so the package's hooks merge last, as in wave 5
     fs.writeFileSync(k.dir('base.json'), JSON.stringify(mine));
     const s1 = settingsOfLine(k.spawn(`_profile_spawn_compose() { PROFILE_SPAWN_FLAGS="--settings '$(cat "$HOME/base.json")'"; PROFILE_SPAWN_ENV=; };`)[0]!, k);
-    expect(s1.hooks).toStrictEqual(mine.hooks);
-    expect(s1.statusLine).toStrictEqual(LAUNCH_SETTINGS.statusLine);   // the base holds hooks only: the package's status line still merges
+    expect(s1.hooks).toStrictEqual(LAUNCH_SETTINGS.hooks);
+    expect(JSON.stringify(s1.hooks)).not.toContain('base-hook');
+    expect(s1.statusLine).toStrictEqual(LAUNCH_SETTINGS.statusLine);
     const k2 = rig();
     try {
       stage(k2);
