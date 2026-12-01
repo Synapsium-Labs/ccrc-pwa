@@ -89,7 +89,15 @@ Wave 2's plan and landing note are existing files under `plans/` and `programs/`
 
 Each approved hunk was applied with the edit tool and compared byte for byte with the packet.
 
-## 7. Known limits
+## 7. After the first fast run
+
+The installer case `ccrc-install-graphify` ("is idempotent: a second run finds nothing left to remove") timed out at 20 s in
+shard 11/12 twice; the shard packing repeats it. By the flows coordinator's word this PR carries kit wave 5's identical fix
+(#3913, `ws/kit-w2-live-arm` at `e22944ba10`, applied byte for byte from a peer packet its holder approved): an explicit
+`scaled(60_000)` bound on the exclude-writer and hook-removal blocks. `horkos` stays red on `rules-mixed` (this PR changes
+`CLAUDE.md` with code, and the census needs the door named in the same PR, as wave 1 recorded) and on `proof-not-built`.
+
+## 8. Known limits
 
 - **Positions before a wave opens, and on instruction blocks, are not observable** until wave 3b's outcome door; the answer
   says "before the first wave" or names the run fact, never a guessed block (D-8895, the plan's Decision 2).
