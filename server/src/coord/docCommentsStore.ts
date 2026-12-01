@@ -3,8 +3,9 @@
 // facts (SC1), and the `doc_comments` table, whose ONE writer this file is (SC2; D-9225, the record as a store legitimately
 // different from the existing owners: mail bodies may not hold the words, items run the other way, and the Overlord's stores
 // are typed for its own moves, spec §13). Every function takes the store's `DatabaseSync` by argument and is synchronous, as
-// `coordCallsStore.ts` is; no route and no lane holds the handle: the composition root and the watcher bind these functions to
-// the open store, and every transaction over the table is a function here.
+// `coordCallsStore.ts` is; no route and no lane holds the handle: the composition root binds these functions to the open store,
+// the watcher reaches the erase through the store's own method (`CoordStore.eraseDocComments`, over `eraseDueInTx`) and binds none
+// of them, and every transaction over the table is a function here.
 //
 // Nothing is stored for ownership (spec §5): both ties are read at the moment of asking.
 //   * THE RUN TIE: open runs (state outside `TERMINAL_RUN_STATES`) whose `project` and `branch` equal the document's

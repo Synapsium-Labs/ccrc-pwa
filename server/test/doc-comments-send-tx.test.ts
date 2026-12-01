@@ -174,6 +174,10 @@ describe('acceptComment: one row and one record-only notice, in one transaction'
       expect(mails(c), move).toEqual([]);
       restoreOwner.run(`docs/superpowers/specs/${SPEC}`);
     }
+    // SC2's last review (F7): the restore is proved, so a drifted restore cannot leave a later probe refused by the one before.
+    expect(acceptComment(c.db, c, ask())).toMatchObject({ kind: 'accepted', receipt: { programme: 'programme-a', sentTo: 'lane-a-one' } });
+    expect(rows(c)).toHaveLength(1);
+    expect(mails(c)).toHaveLength(1);
   });
 
   it('owner facts that cannot be read inside the transaction throw (unavailable), never owner-changed', () => {

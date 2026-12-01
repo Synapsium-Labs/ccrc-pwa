@@ -2596,9 +2596,10 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   registerFaceRoutes(app, { coord: deps.coord });
   registerFlowsRoutes(app, { coord: deps.coord });
   // Comments on a document section's reader doors (spec 2026-11-30 §5, §6): the destination read (SC1), the send and the list
-  // (SC2), behind the account gate, over the Docs index the server reads itself, the committed whole read, the open store's
-  // methods (its one writer's transaction among them), and one registry reading of the bound session. No store: every
-  // store method throws, and the door answers `unavailable`.
+  // (SC2), behind the account gate, over the Docs index the server reads itself, the committed whole read, the store file's
+  // functions (its one writer's transaction among them), bound here to the open store's handle, since binding is the
+  // composition root's work (the route file holds no handle), and one registry reading of the bound session. No store: every
+  // bound function throws, and the door answers `unavailable`.
   const commentsDb = (): NonNullable<Deps['coord']> => {
     if (deps.coord === undefined) throw new Error('doc comments: no coordination store');
     return deps.coord;

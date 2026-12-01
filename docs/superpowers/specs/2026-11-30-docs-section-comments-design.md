@@ -189,6 +189,10 @@ This section settles what a comment names and how the server checks it without a
   because that ref decides the owner and a client's routing input is never taken on its word (SC2's review). A commit
   that is not contained answers `version-moved`; one the show could not measure answers `version-unreadable`. The
   draft's read at `head` is a committed read too.
+- **Residual (SC2's last review, kept by the coordinator's ruling):** a served ref that has vanished, such as a branch
+  merged and deleted or a pruned remote ref, is one the show could not measure, so it keeps `version-unreadable` (503,
+  retry), though a retry of that pin cannot succeed. A shallow repository and a containment probe that runs out of time
+  answer the same word. No new word is added; the reader's words for these cases are SC4's.
 
 Every comment names a commit, so the coordinator can always read the commented version with `git show <commit>:<path>`.
 

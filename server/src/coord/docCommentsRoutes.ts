@@ -24,7 +24,7 @@
 //
 // DECIDE IN L1, ACT IN L4: every decision is `docCommentsPolicy.ts`'s; this file reads through its consumer-declared deps
 // and sends the word through `refuseRoute`. It never holds the store's handle: `accept`, `replayOf` and `list` are the
-// store's methods, bound in `server.ts#buildServer`. No word of a comment, a label or a path reaches a log line or a refusal
+// store file's functions, bound to the open store in `server.ts#buildServer`. No word of a comment, a label or a path reaches a log line or a refusal
 // body: a log line names the door and the refusal word only.
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import {

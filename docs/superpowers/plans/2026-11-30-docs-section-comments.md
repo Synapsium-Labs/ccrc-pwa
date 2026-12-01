@@ -337,7 +337,9 @@ is defined. The expected rows are:
 - Produces: `DocsPinnedRead.read(project, pin, signal)`. It answers `{ok: true; text; committed}` or `{ok: false;
   word}`, with the word from `draft-uncommitted`, `version-moved`, `version-unreadable` and `too-large`. It never
   throws.
-  - A committed pin reads once.
+  - A committed pin reads once, and its show is believed only when its commit is contained in the ref the pin names
+    (`docs/policy.ts#pinnedRefWordOf`, added by SC2's review round): not contained answers `version-moved`, unmeasured
+    answers `version-unreadable`. A draft's head read is a committed show and is held to the same check.
   - A draft reads at its pin, then at `head` through a committed pin with served ref `refs/heads/<branch>`.
   - `draft-changed` and `worktree-moved` answer `version-moved`.
 
@@ -345,7 +347,8 @@ is defined. The expected rows are:
   - each mapping;
   - a draft equal to its head, and one that differs;
   - the derived pin's served ref;
-  - nothing cached across pins.
+  - nothing cached across pins;
+  - the containment answer: `contains` believed, `not-contained` and unmeasured refused, at a committed pin and a draft's head.
 - [x] **Step 2: Run** it. Expected: FAIL.
 - [x] **Step 3: Implement** the port and the adapter.
 - [x] **Step 4: Run** it and `test/rings`. Expected: PASS.
@@ -685,6 +688,7 @@ filter has one home, and its mutant is aimed at that file (review 4481's A5). SC
 | SC2-M8 | `docCommentsPolicy.ts` | an open comment of a live programme erased | `doc-comments-erase` |
 | SC2-M9 | `docCommentsStore.ts` | the digests kept at the erase | `doc-comments-erase` |
 | SC2-M10 | `docCommentsPolicy.ts` | the text digest left out of the replay compare | `doc-comments-send` |
+| SC2-M11 | `server/src/docs/routes.ts#pinnedShow` | a committed show believed without its containment answer (`pinnedRefWordOf` not asked) | `doc-comments-pinned-read` (3 of 16, measured in SC3's note) |
 | SC3-M1 | `docCommentsCoordRoutes.ts` | another programme's comment readable | `doc-comments-coord` |
 | SC3-M2 | `envelope.ts` | the fence computed over the comment alone | `doc-comments-envelope` |
 | SC3-M3 | `docCommentsCoordRoutes.ts` | a replayed answer raises a notice | `doc-comments-answer-notice` |
