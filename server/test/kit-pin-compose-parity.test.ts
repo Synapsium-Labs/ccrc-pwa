@@ -20,7 +20,7 @@ import path from 'node:path';
 import { makeCcdHarness, type CcdHarness } from './ccdWsHelpers.js';
 import { kitDigestOf } from '../src/kit/decideKit.js';
 import { encodeKitRoute, kitPinComposeOf, kitPinViewOf, parseKitPinLine } from '../src/kit/kitRoute.js';
-import { KIT_LAUNCH_WORDS, type KitEntry } from '../../shared/kit.js';
+import { KIT_LANE_WORDS, KIT_LAUNCH_WORDS, type KitEntry } from '../../shared/kit.js';
 
 const ID = 'project-a-calm-mesa';
 const UUID = 'deadbeef-0000-4000-8000-000000000000';
@@ -70,9 +70,18 @@ const CASES: Case[] = [
   { name: 'a :detail outside the name class: torn', pin: pinLine('live', { record: 'package-absent:Pkg_B' }), route: null,
     expect: { state: 'refused', word: 'kit-pin-unreadable' } },
   { name: 'ok with a :detail: torn', pin: pinLine('live', { record: 'ok:x' }), route: null, expect: { state: 'refused', word: 'kit-pin-unreadable' } },
-  { name: 'home-instructions-dropped:workdir-outside-home (its detail is allowed): the recorded word, detail and all',
+  // Kit W3 (open choice 6): a lane word is a fact of the lane, not of the pin, so the pin composes (the spawn re-checks the current lane).
+  // Review fix round 1 (F6): only the BARE record is a lane word; the detail form is the pin's own fact and refuses on both sides.
+  { name: 'home-instructions-dropped:workdir-outside-home (its detail is allowed) is no lane word: both sides refuse with the whole word',
     pin: pinLine('live', { record: 'home-instructions-dropped:workdir-outside-home' }), route: null,
     expect: { state: 'refused', word: 'home-instructions-dropped:workdir-outside-home' } },
+  { name: 'lane-env-unreadable: a lane word, so the pin composes', pin: pinLine('live', { record: 'lane-env-unreadable' }), route: null, expect: { state: 'composes' } },
+  { name: 'home-instructions-dropped: a lane word, so the pin composes', pin: pinLine('live', { record: 'home-instructions-dropped' }), route: null, expect: { state: 'composes' } },
+  { name: 'kit-settings-unmergeable: a lane word, so the pin composes', pin: pinLine('live', { record: 'kit-settings-unmergeable' }), route: null, expect: { state: 'composes' } },
+  { name: 'a lane word beside a mismatch: the mismatch is a fact of the pin and refuses', pin: pinLine('live', { entries: 'ccrc=builtin,pkg-a=1.0.1', record: 'kit-settings-unmergeable' }),
+    route: null, expect: { state: 'refused', word: 'kit-pin-mismatch' } },
+  { name: 'ccrc-package-absent: a pin word, so it refuses', pin: pinLine('live', { record: 'ccrc-package-absent' }), route: null, expect: { state: 'refused', word: 'ccrc-package-absent' } },
+  { name: 'kit-flags-conflict: a pin word, so it refuses', pin: pinLine('live', { record: 'kit-flags-conflict' }), route: null, expect: { state: 'refused', word: 'kit-flags-conflict' } },
   { name: 'a live pin with blanks around the line: the server trims it, so does ccd', pin: `  ${pinLine('live').trim()}  \n`, route: null, expect: { state: 'composes' } },
 ];
 
@@ -156,8 +165,18 @@ describe('the server\'s answer to "does this pin compose a launch" equals ccd\'s
       fs.writeFileSync(reg(`${ID}.kitpin`), pin);
       fs.rmSync(reg(`${ID}.kit`), { force: true });
       const server = serverAnswer({ name: w, pin, route: null, expect: { state: 'shadow' } });
-      expect(server, w).toEqual({ state: 'refused', word: record });
-      expect(h.sh(`_kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`), w).toBe(`rc=1 why=${record}`);
+      if ((KIT_LANE_WORDS as readonly string[]).includes(w)) {
+        expect(server, w).toEqual({ state: 'composes' });
+        expect(h.sh(`_kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`), w).toBe('rc=0 why=');
+      } else {
+        expect(server, w).toEqual({ state: 'refused', word: record });
+        expect(h.sh(`_kit_launch_ok ${ID} claude-a; echo "rc=$? why=$KIT_WHY"`), w).toBe(`rc=1 why=${record}`);
+      }
     }
+  });
+
+  it('ccd\'s lane word list line is KIT_LANE_WORDS, and each lane word is a launch word', () => {
+    expect(h.sh('echo "$KIT_LANE_WORDS"')).toBe(KIT_LANE_WORDS.join(' '));
+    for (const w of KIT_LANE_WORDS) expect(KIT_LAUNCH_WORDS as readonly string[], w).toContain(w);
   });
 });

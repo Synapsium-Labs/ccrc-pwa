@@ -4,7 +4,7 @@
 // L0's `LANE_ARM_TEXT`, read by name. The card at every width is `browser/shadow-lanes-card.browser.test.ts`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { KIT_LAUNCH_LANE, KIT_LAUNCH_SHADOW_LOG, LANE_ARM_CONFIRM_EXTRA, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT as T, ROSTER_CARD_SHADOW_LOG, laneArmGate, type LaneArmQuizPending, type LaneArmQuizView, type LaneArmRowView, type LaneArmView } from '../../shared/lane-arm';
+import { KIT_LAUNCH_LANE, KIT_LAUNCH_OVERLORD_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_SHADOW_LOG, KIT_LAUNCH_WORKER_LANE, LANE_ARM_CONFIRM_EXTRA, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT as T, ROSTER_CARD_SHADOW_LOG, laneArmGate, type LaneArmQuizPending, type LaneArmQuizView, type LaneArmRowView, type LaneArmView } from '../../shared/lane-arm';
 import { COORDINATOR_ROSTER_CARD_LIVE_MARKER } from '../../shared/switches';
 import { ShadowLanesSection } from '../src/fleet/ShadowLanesSection';
 import { asLaneArmConfirm, asLaneArmView, laneArmLines, laneArmQuizDate } from '../src/fleet/laneArmWords';
@@ -185,6 +185,48 @@ describe('Settings › Automation › Shadow lanes (D-8274)', () => {
     expect(within(rosterSheet).queryByText(extra)).toBeNull();
     expect(T.confirmLines(R.legend, ROSTER_CARD_SHADOW_LOG)).toHaveLength(3);
   });
+
+  it('Kit W3: the worker, plain and Overlord kit rows follow kit-launch in that order, each in its own legend, ungated, with the swap log as its shadow record', async () => {
+    const lanes = [KIT_LAUNCH_LANE, KIT_LAUNCH_WORKER_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_OVERLORD_LANE] as const;
+    vi.spyOn(api, 'laneArm').mockResolvedValue({ lanes: [row(), ...lanes.map((lane) => row({ lane, marker: null }))] });
+    mount();
+    await waitFor(() => expect(screen.getByRole('group', { name: T.rows[KIT_LAUNCH_OVERLORD_LANE].legend })).toBeInTheDocument());
+    const groups = screen.getAllByRole('group').map((g) => g.getAttribute('aria-label') ?? g.querySelector('legend')?.textContent);
+    const at = lanes.map((l) => groups.indexOf(T.rows[l].legend));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    for (const lane of lanes.slice(1)) {
+      const R = T.rows[lane];
+      const own = within(screen.getByRole('group', { name: R.legend }).parentElement!);
+      expect(own.getByText(R.shadowNote)).toBeInTheDocument();
+      expect(own.getByText(R.liveNote)).toBeInTheDocument();
+      expect(R.gate).toBeNull();
+      expect(laneArmGate(lane)).toBeNull();
+      expect(LANE_ARM_SHADOW_LOGS[lane]).toBe(KIT_LAUNCH_SHADOW_LOG);
+      expect((within(screen.getByRole('group', { name: R.legend })).getByRole('radio', { name: T.live }) as HTMLInputElement).disabled).toBe(false);
+    }
+    expect(screen.getAllByText(T.shadowLog(KIT_LAUNCH_SHADOW_LOG))).toHaveLength(lanes.length);
+  });
+
+  it.each([KIT_LAUNCH_WORKER_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_OVERLORD_LANE] as const)(
+    'Kit W3: the %s row\'s Live confirm sheet carries the swap log line and its own LANE_ARM_CONFIRM_EXTRA line', async (lane) => {
+      const R = T.rows[lane];
+      const extra = LANE_ARM_CONFIRM_EXTRA[lane]!;
+      expect(extra).toMatch(/\w/);
+      expect(extra).not.toBe(LANE_ARM_CONFIRM_EXTRA[KIT_LAUNCH_LANE]);
+      vi.spyOn(api, 'laneArm').mockResolvedValue({ lanes: [row({ lane, marker: null })] });
+      vi.spyOn(api, 'setLaneArm').mockRejectedValueOnce(new ApiError(409, {
+        ok: false, error: 'confirm-required', lane, confirmKey: `${lane}:shadow:0`,
+        facts: { stored: 'shadow', updatedAt: 0, shadowLog: KIT_LAUNCH_SHADOW_LOG },
+      }));
+      mount();
+      await waitFor(() => expect(screen.getByRole('group', { name: R.legend })).toBeInTheDocument());
+      fireEvent.click(within(screen.getByRole('group', { name: R.legend })).getByRole('radio', { name: T.live }));
+      const sheet = await screen.findByRole('dialog', { name: T.confirmTitle });
+      for (const l of T.confirmLines(R.legend, KIT_LAUNCH_SHADOW_LOG, extra)) expect(within(sheet).getByText(l)).toBeInTheDocument();
+      expect(within(sheet).getByText(`Its shadow record is ${KIT_LAUNCH_SHADOW_LOG} on the fleet box; read it first if you have not.`)).toBeInTheDocument();
+      expect(within(sheet).getByText(extra)).toBeInTheDocument();
+    });
 
   it('the continuity row carries no gate since the renewal act: its Live is enabled, and a lane-gated refusal from a server still says the server\'s reason (review 2003 F3)', async () => {
     expect(laneArmGate('continuity')).toBeNull();
