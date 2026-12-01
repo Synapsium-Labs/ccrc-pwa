@@ -154,7 +154,8 @@ The existing Docs files, one at a time on the moved code, all passed: `docs-scre
 
 ## Task 1.5: the whole suites
 
-jsdom, `--shard=i/8`, two workers, on the moved code (720 files):
+jsdom, `--shard=i/8`, two workers, on the moved code (729 files: 720 under `pwa/test`, four under `pwa/src/fleet` and five
+type tests, as the shard sizes add up):
 
 | Shard | Result |
 |---|---|
@@ -190,19 +191,64 @@ Browser, `--config vitest.browser.config.ts --shard=i/16`, two workers, the sess
 | 15 | 11 | 403 passed |
 | 16 | 11 | 594 passed |
 
-All 148 files passed on their first run; no red to re-run. Shards 1 to 10 ran before the one merge of `main` (the coordinator's
-direction, to bring this plan and spec in at `b1d235e456`; it also brought the Docs head's focus-carry fix), shards 11 to 16
-after it. After the merge, re-run: this wave's browser file three times in a row (2 passed, each time),
+All 148 files passed on their first run here; no red to re-run (the review's own run of the suite, under its load, saw three
+files red in their shards, none touched by this wave, each green alone). Shards 1 to 10 ran before the one merge of `main`,
+shards 11 to 16 after it. That merge (the coordinator's direction, to bring this plan and spec in) took `main` at
+`0482483665`: five merged pull requests (#3884, #3930, #3923, #3926, #3927), 15 files, namely this drawer's spec and plan, the
+section-comments spec and plan, the Docs head's focus-carry fix with its tests, the frame reducer's carries in
+`shared/framesReduce.ts` with its test, the agent's dependency bump and two programme notes. None of them is a file of this
+wave. After the merge, re-run: this wave's browser file three times in a row (2 passed, each time),
 `docs-compact-head.browser` (160 passed, 1 skipped), and in jsdom the characterization (26), the guard (3), the adapter
 test (11), `docs-desk-head` (47), `docs-compact-head` (57) and `docs-screen` (142); the typecheck exited 0.
 
+## Fix round 1 (the review's four findings, as the coordinator ruled them)
+
+Tests and words only: no moved call site, the port and the adapter are unchanged, and no line the app ships changed.
+
+- **F1, a provided host reaching the call sites.** New `pwa/test/docs-host-provided.test.tsx` (8 cases): the real
+  `DocsScreen` under a fake host whose nine members are spies, provided through `DocsHostContext`. A link followed in the
+  document reaches the fake's `follow` (so the screen hands its children the host it resolved) and the browser's history is
+  not written; the head's Up action (`useFollowLink`) follows in the fake; the incoming fragment is the fake's; a redirect's
+  replace reaches the fake; the reader frame opens its visit through the fake at the fake's address and reports to that
+  visit; a version move follows in the fake; the layout address slot answers the fake's address while the screen is mounted
+  and is cleared at unmount; and the screen clears it only if it is still its own. Each of the review's five breaks, alone,
+  then restored (the four source files' hashes checked equal after):
+
+  | Break | Red case(s) |
+  |---|---|
+  | (a) DocLink's in-app arm follows through `BROWSER_DOCS_HOST.follow` | "a link followed in the document reaches the provided host's follow" |
+  | (b) `useFollowLink` ignores the provided host | "the head's Up action (useFollowLink) follows in the provided host" |
+  | (c) `ReaderFrame` hands the history start no host | "a version move from the reader follows in the provided host" |
+  | (d) the screen never sets the layout address slot | "the layout address slot answers the provided host's address while the screen is mounted, and is cleared with it" |
+  | (d) the screen clears the slot on unmount whoever holds it | "the screen clears it only if it is still its own" |
+  | (e) the screen provides the browser adapter instead of the host it resolved | the link, Up action, visit and version move cases (4 red) |
+
+- **F3, the `from` option at the call.** The new file pins the redirect's replace at the call: `follow` receives
+  `('/docs/demo/specs#top', { replace: true, from: '/docs/demo/specs/' })`; dropping `from: here` turns that case red, then
+  restored. The characterization case is kept, retitled for what it proves (the screen's own re-check of the address).
+- **F4, the re-open arm.** Its case now mounts a frame with an `openAt` spy, so the arm runs, and records what the visit is
+  handed (a transparent wrapper over `useDocsVisit`'s `setFragment`, one function per original, so no identity changes): the
+  re-open case records `handed: [['sec', '/docs/demo/specs/a.md']]` and `openAt: [['sec']]`, the plain hash case on the
+  same kind of mount `handed: []` and `openAt: []`. Same history calls in both, as before.
+- **F2, this note.** Corrected above: 729 files; what the merge of `main` at `0482483665` brought; which commit edits the plan
+  and which carries the trailer; and the signature sentence, said against the plan as merged.
+- **Words.** The real-Chrome file's header and the plan's Task 1.2 lines no longer say the token is left out during a smooth
+  scroll or a pin (that is another function of the library); they say a jump's token is absent only with no block in the
+  reading band at the top of the page.
+- **The layout test reset** (`resetReaderLayoutChoiceForTests`) is unchanged: the new cases clear the slot themselves and
+  every screen clears its own at unmount, so no reset needs it, and no app file that imports `layoutPref.ts` was touched.
+
 ## Deviations and notes for the ledger
 
-- No deviation number was needed: no scope line was crossed and no signature in the plan changed.
+- No deviation number was needed: no scope line was crossed. Against the plan as it was merged, two names are new: the
+  history start's optional `host` input and the layout slot's getter `readerLayoutAddress()`, both the last review's
+  corrections, which the amended plan now names; the port's nine members are exactly the merged plan's.
 - The guard reads with the repository's parser rather than stripping text by hand; the rule it applies is the plan's.
 - The plan's wave 1 text is amended for the last review's four corrections (the position token normalised beside the visit
   id; `startReaderHistory`'s host optional with the browser default; per-case visit ids; five mutants, the layout slot's
   getter, and the type-only import), in a commit of its own after the plan reached `main`. Waves 2 and 3 are not amended.
-- This note's head commit carries a `Ledger-Edit:` trailer because that commit of this branch edits the plan file.
+- The plan is edited by its own commit (`373aa422b4`, and fix round 1's wording commit), which carries no trailer; the
+  ledger guard reads the trailer from the branch's head commit only, so the head commit of each push carries
+  `Ledger-Edit:`, first the note's (`f5204c9c52`), then fix round 1's last.
 - Observed while recording, for wave 2: Back from another document passes over the first visit's places, which ended with
   that visit, to its base entry (the real-Chrome literal's "Back to the first document" step).
