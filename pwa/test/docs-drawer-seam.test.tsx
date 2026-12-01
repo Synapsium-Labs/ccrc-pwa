@@ -1,0 +1,612 @@
+// The session drawer's link seam, entry and closes (session document drawer, spec 2026-11-30 §3, §6.1-6.4, §7.4; plan build
+// wave 2, Task 2.6): a real `SessionScreen` over a fake fleet and a transcript, the real `DocsDrawer` (its Docs loaders and reader
+// are the test seam, handed in through a module wrapper, since the screen passes none), the real history of jsdom. Placeholders
+// only: project `project-a`, Docs project `demo`.
+//
+// THE SEAM'S STAND-INS, said once: `DocsDrawer` is wrapped (a `vi.mock` of its module) only to add `testSeam` (fixture loaders, a
+// parser, no reader mount), the props the app never passes. `HistoryTab` is replaced by a sheet holding one `useTabLink` anchor at
+// a Docs address: no real session sheet of wave 2 draws a Docs anchor (the menu's own item runs a command door, Task 3.2), and the
+// case "a Docs link inside another open session sheet" needs one. Opening it is the real path: ⋯ menu, then History.
+//
+// Mutation table (each break, alone, and the cases that go red; the runs are in the task note):
+//   (a) `useTabLink` consults the opener before the host ........ "under a Docs host a plain click follows in the host, not the opener"
+//   (b) `useSessionDocsDrawer`'s `close` loses its latch (the `token.current === null` return) ... "two closes in one tick step back once"
+// WHAT JSDOM CANNOT SAY: a drag through vaul (it computes no transform), layout and the real keyboard. Task 2.7's, in Chrome.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { StrictMode, type ReactNode } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ChatEvent, FleetSession } from '../../shared/api';
+import type { DocPin, DocsTreeOk } from '../../shared/docs';
+import { fleetSession } from './fleetFixture';
+import { entry, failedAnswer, fakeLoaders, fileResponse, okTree, treeOk, type FakeLoaders } from './docsFixtures';
+import type { DocsDrawerTestSeam } from '../src/docs/DocsDrawer';
+import { DRAWER_WORDS } from '../src/docs/docsDrawerWords';
+import type { DocsHost } from '../src/docs/docsHost';
+import { DocsHostContext } from '../src/docs/docsHost';
+import type { DocsFileAnswer } from '../src/docs/failures';
+import { DocsScreen } from '../src/screens/DocsScreen';
+import { sessionLabel } from '../src/fleet/sessionLabel';
+import { clearAuthLost, raiseAuthLost, useAuthLost } from '../src/lib/auth';
+import { parseMarkdown } from '../src/lib/markdownParse';
+import type { MarkdownParser } from '../src/lib/markdownRunner';
+import { useTabLink } from '../src/lib/useTabLink';
+import { DocsDrawerOpenerContext } from '../src/session/docsDrawerOpener';
+import { DRAWER_ENTRY_KEY, drawerTokenOf } from '../src/session/drawerEntry';
+import { MessageBubble } from '../src/session/MessageBubble';
+import { ChatRefsContext } from '../src/session/chatRefsContext';
+import { CommandLayer } from '../src/command/CommandLayer';
+import { useShortcuts } from '../src/command/useShortcuts';
+import { createFleetStore } from '../src/stores/fleet';
+import { createSessionStore } from '../src/stores/session';
+import { withSyncHighlight } from './highlightTestStore';
+
+const seam = vi.hoisted(() => ({ current: undefined as undefined | DocsDrawerTestSeam }));
+
+vi.mock('react-virtuoso', async () => {
+  const React = await import('react');
+  return {
+    Virtuoso: (props: { totalCount: number; itemContent: (i: number) => ReactNode }) =>
+      React.createElement('div', { 'data-testid': 'virtuoso' },
+        Array.from({ length: props.totalCount }, (_, i) => React.createElement('div', { key: i }, props.itemContent(i)))),
+  };
+});
+
+vi.mock('../src/docs/DocsDrawer', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/docs/DocsDrawer')>();
+  const React = await import('react');
+  return {
+    ...real,
+    DocsDrawer: (p: Parameters<typeof real.DocsDrawer>[0]) => React.createElement(real.DocsDrawer, { ...p, testSeam: seam.current }),
+  };
+});
+
+vi.mock('../src/session/HistoryTab', async () => {
+  const React = await import('react');
+  const { Sheet } = await import('@overlord/ui');
+  const { useTabLink: tabLink } = await import('../src/lib/useTabLink');
+  function Probe(): ReactNode {
+    const props = tabLink()('/docs/demo/specs/b.md');
+    return React.createElement('a', { ...props, 'data-probe': '' }, 'a link in the sheet');
+  }
+  return {
+    HistoryTab: (p: { open: boolean; onClose: () => void }) =>
+      p.open ? React.createElement(Sheet, { open: true, onClose: p.onClose, title: 'Probe sheet', children: React.createElement(Probe) }) : null,
+  };
+});
+
+const { api } = await import('../src/lib/api');
+const { SessionScreen } = await import('../src/screens/SessionScreen');
+
+const parser: MarkdownParser = async (src) => parseMarkdown(src, 'docs');
+
+function fileAs(path: string, text: string): DocsFileAnswer {
+  const r = fileResponse(text);
+  return { s: 'ok', value: { ...r, contentClass: 'markdown', show: { ...r.show, path, size: text.length } } };
+}
+
+function docsLoaders(): FakeLoaders {
+  const tree: DocsTreeOk = treeOk({ entries: [entry('specs', 'a.md'), entry('specs', 'b.md')] });
+  const files: Readonly<Record<string, DocsFileAnswer>> = {
+    'a.md': fileAs('a.md', '# A\n\n## Sec\n\n[to b](b.md)\n'), 'b.md': fileAs('b.md', '# B\n'),
+  };
+  const f = fakeLoaders({ tree: okTree(tree) });
+  f.file.mockImplementation(async (_project: string, pin: DocPin) => files[pin.path] ?? failedAnswer('absent-path'));
+  return f;
+}
+
+const ID = 'project-a-quiet-basin';
+const SESSION_PATH = `/sessions/${ID}`;
+const S: FleetSession = fleetSession({ id: ID, project: 'project-a', workspace: 'quiet-basin', branch: 'ws/quiet-basin' });
+const TS = '2026-11-30T10:00:00.000Z';
+const CHIP_HREF = '/docs/project-a/specs/a.md?ref=ws/quiet-basin';
+const WRITTEN_HREF = '/docs/demo/specs/a.md#sec';
+
+const MESSAGES: ChatEvent[] = [
+  { kind: 'assistant', uuid: 'a1', ts: TS, text: 'Read `docs/superpowers/specs/a.md` first.' },
+  { kind: 'user', uuid: 'u1', ts: TS, text: 'I have read docs/superpowers/specs/a.md already.' },
+  { kind: 'assistant', uuid: 'a2', ts: TS, text: 'See [the section](/docs/demo/specs/a.md#sec) and [the run](/runs/12).' },
+];
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** The fine pointer (the Escape interrupt's predicate); coarse otherwise, as setup.ts's shim answers. */
+const stubPointer = (fine: boolean): void => {
+  vi.stubGlobal('matchMedia', (q: string) => ({
+    matches: q.includes('pointer: fine') ? fine : false,
+    media: q, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {},
+    onchange: null, dispatchEvent: () => false,
+  }));
+};
+
+const fakeSocket = (): WebSocket =>
+  ({ onopen: null, onmessage: null, onclose: null, onerror: null, close(): void {} }) as unknown as WebSocket;
+
+/** The sign-in cover's stand-in: a field that takes focus as the cover mounts (the app's real cover is `app.tsx`'s, above the screen). */
+function Cover(): ReactNode {
+  const { lost } = useAuthLost();
+  return lost ? <input data-testid="signin" autoFocus /> : null;
+}
+
+interface MountOver {
+  readonly status?: 'idle' | 'busy';
+  readonly events?: ChatEvent[];
+  readonly strict?: boolean;
+  readonly cover?: boolean;
+}
+
+/** `SessionScreen` with the command layer beside it, as `app.tsx` mounts them. */
+function mount(o: MountOver = {}) {
+  const status = o.status ?? 'idle';
+  const store = createSessionStore(ID, { makeSocket: fakeSocket, api: { prompt: vi.fn().mockResolvedValue(undefined) } });
+  const fleet = createFleetStore({ makeSocket: fakeSocket });
+  act(() => { fleet.setState({ sessions: [{ ...S, status }], conn: 'open' }); });
+  const tree = (
+    <>
+      {o.cover === true && <Cover />}
+      <CommandLayer openNewSession={() => {}} />
+      <SessionScreen id={ID} store={store} fleet={fleet} />
+    </>
+  );
+  const view = render(o.strict === true ? <StrictMode>{tree}</StrictMode> : tree);
+  act(() => { store.setState({ uuid: 'u1', status, events: o.events ?? MESSAGES }); });
+  return { store, fleet, view };
+}
+
+/** The drawer's dialog: an open dialog holding the drawer's content, or null. */
+const drawerDialog = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[role="dialog"][data-state="open"]:has([data-docs-drawer])');
+const link = (href: string): HTMLAnchorElement => document.querySelector<HTMLAnchorElement>(`a[href="${href}"]`)!;
+const here = (): string => location.pathname + location.search;
+
+/** Run `step` (a history call) and let the browser's pop and the app's answer land. */
+async function traverse(step: () => void): Promise<void> {
+  await act(async () => { step(); await sleep(60); });
+}
+
+/** Open the drawer by a plain click on `a` and wait for its dialog. */
+async function openBy(a: Element): Promise<HTMLElement> {
+  fireEvent.click(a);
+  await waitFor(() => expect(drawerDialog()).not.toBeNull());
+  return drawerDialog()!;
+}
+
+const closeButton = (dialog: HTMLElement): HTMLElement => within(dialog).getByRole('button', { name: DRAWER_WORDS.close });
+const gone = (): void => { expect(drawerDialog()).toBeNull(); };
+
+beforeEach(() => {
+  seam.current = { loaders: docsLoaders().loaders, parser, reader: null };
+  history.replaceState(null, '', SESSION_PATH);
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+});
+
+afterEach(() => {
+  cleanup();
+  clearAuthLost();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  document.body.replaceChildren();
+  Reflect.deleteProperty(window, 'visualViewport');
+});
+
+describe('in a session screen a Docs link opens the drawer and the session stays where it is', () => {
+  it.each([
+    ['a document reference (the assistant\'s chip)', CHIP_HREF],
+    ['a written root-relative link', WRITTEN_HREF],
+  ])('%s: a plain click', async (_what, href) => {
+    mount();
+    const before = here();
+    const a = link(href);
+    expect(a, `the transcript draws ${href}`).not.toBeNull();
+    const dialog = await openBy(a);
+    expect(dialog.querySelector('[data-docs-drawer]')).not.toBeNull();
+    expect(here(), 'the session\'s path and search are unchanged').toBe(before);
+    expect(await within(dialog).findByRole('heading', { name: 'A' })).toBeInTheDocument();
+  });
+
+  it('a document reference in a user message opens it too', async () => {
+    mount();
+    const a = document.querySelector<HTMLAnchorElement>('.msg-user a');
+    expect(a, 'the user message draws the path as a link').not.toBeNull();
+    expect(a!.getAttribute('href')).toBe(CHIP_HREF);
+    const before = here();
+    await openBy(a!);
+    expect(here()).toBe(before);
+  });
+
+  it('Enter on a focused link is the browser\'s click, and it opens the drawer', async () => {
+    mount();
+    const a = link(CHIP_HREF);
+    a.focus();
+    expect(document.activeElement).toBe(a);
+    // user-event delivers Enter on an anchor with an address as a click, as the browser does.
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(drawerDialog()).not.toBeNull());
+    expect(here()).toBe(SESSION_PATH);
+  });
+
+  it.each([
+    ['Ctrl', { ctrlKey: true }],
+    ['Cmd', { metaKey: true }],
+    ['Shift', { shiftKey: true }],
+    ['Alt', { altKey: true }],
+    ['a middle-button', { button: 1 }],
+  ])('a %s click opens nothing and is not prevented', (_what, mod) => {
+    mount();
+    for (const href of [CHIP_HREF, WRITTEN_HREF]) {
+      const ev = new MouseEvent('click', { bubbles: true, cancelable: true, ...mod });
+      act(() => { link(href).dispatchEvent(ev); });
+      expect(ev.defaultPrevented, `${href} left to the browser`).toBe(false);
+    }
+    expect(drawerDialog()).toBeNull();
+    expect(here()).toBe(SESSION_PATH);
+  });
+
+  it('a link to a run page moves the tab, as today', () => {
+    mount();
+    fireEvent.click(link('/runs/12'));
+    expect(here()).toBe('/runs/12');
+    expect(drawerDialog()).toBeNull();
+  });
+
+  it('a Docs link inside another open session sheet opens the drawer above it, and Escape closes the drawer first', async () => {
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(await screen.findByRole('button', { name: /History/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Probe sheet' });
+    const probe = within(sheet).getByText('a link in the sheet');
+    const dialog = await openBy(probe);
+    // The drawer is above: it is later in the body, and the sheet stands behind it.
+    expect(sheet.compareDocumentPosition(dialog) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sheet).toHaveAttribute('data-state', 'open');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(gone);
+    expect(screen.getByRole('dialog', { name: 'Probe sheet' }), 'the other sheet is still open').toHaveAttribute('data-state', 'open');
+  });
+});
+
+describe('outside a session the same link moves the tab', () => {
+  const MESSAGE_CTX = { repo: 'owner-a/repo-a', project: 'project-a', branch: 'ws/quiet-basin', knownRuns: new Set<number>(), knownItems: new Set<number>(), runsElsewhere: false };
+
+  it('the chat\'s message bubble, with no session screen above it', () => {
+    render(withSyncHighlight(
+      <ChatRefsContext value={MESSAGE_CTX}>
+        <MessageBubble id="sess-a" event={{ kind: 'assistant', uuid: 'a1', ts: TS, text: 'Read `docs/superpowers/specs/a.md` and [this](/docs/demo/specs/a.md#sec).' }} />
+      </ChatRefsContext>,
+    ));
+    const chip = link(CHIP_HREF);
+    expect(chip).not.toBeNull();
+    fireEvent.click(chip);
+    expect(here()).toBe(CHIP_HREF);
+    expect(drawerDialog()).toBeNull();
+    history.replaceState(null, '', SESSION_PATH);
+    fireEvent.click(link('/docs/demo/specs/a.md#sec'));
+    expect(location.pathname).toBe('/docs/demo/specs/a.md');
+    expect(drawerDialog()).toBeNull();
+  });
+
+  it('a link on the Docs page moves the tab (its own host), with no drawer', async () => {
+    const AT = '/docs/demo/specs/a.md';
+    history.replaceState(null, '', AT);
+    render(<DocsScreen path={AT} search="" loaders={docsLoaders().loaders} parser={parser} reader={null} />);
+    fireEvent.click(await screen.findByRole('link', { name: 'to b' }));
+    expect(location.pathname).toBe('/docs/demo/specs/b.md');
+    expect(drawerDialog()).toBeNull();
+  });
+});
+
+describe('useTabLink: the host, then the opener, then the tab (spec 3.2)', () => {
+  const DOCS = '/docs/demo/specs/a.md#sec';
+
+  function Anchor({ href }: { href: string }): ReactNode {
+    const props = useTabLink()(href);
+    return <a data-testid="t" {...props}>x</a>;
+  }
+  function fakeHost(): { host: DocsHost; follow: ReturnType<typeof vi.fn> } {
+    const follow = vi.fn();
+    return { host: { follow } as unknown as DocsHost, follow };
+  }
+  const click = (mod: MouseEventInit = {}): MouseEvent => {
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true, ...mod });
+    act(() => { screen.getByTestId('t').dispatchEvent(ev); });
+    return ev;
+  };
+
+  it('under a Docs host a plain click follows in the host, not the opener', () => {
+    const { host, follow } = fakeHost();
+    const opener = vi.fn();
+    render(<DocsHostContext value={host}><DocsDrawerOpenerContext value={opener}><Anchor href={DOCS} /></DocsDrawerOpenerContext></DocsHostContext>);
+    const ev = click();
+    expect(follow.mock.calls).toEqual([[DOCS]]);
+    expect(opener).not.toHaveBeenCalled();
+    expect(ev.defaultPrevented).toBe(true);
+    expect(here(), 'the tab did not move').toBe(SESSION_PATH);
+  });
+
+  it.each([
+    ['Ctrl', { ctrlKey: true }], ['Cmd', { metaKey: true }], ['Shift', { shiftKey: true }], ['Alt', { altKey: true }], ['middle', { button: 1 }],
+  ])('a %s click calls neither and is not prevented', (_what, mod) => {
+    const { host, follow } = fakeHost();
+    const opener = vi.fn();
+    render(<DocsHostContext value={host}><DocsDrawerOpenerContext value={opener}><Anchor href={DOCS} /></DocsDrawerOpenerContext></DocsHostContext>);
+    const ev = click(mod);
+    expect(follow).not.toHaveBeenCalled();
+    expect(opener).not.toHaveBeenCalled();
+    expect(ev.defaultPrevented).toBe(false);
+  });
+
+  it('with no host, the opener takes a plain Docs click, with the anchor to give focus back to', () => {
+    const opener = vi.fn();
+    render(<DocsDrawerOpenerContext value={opener}><Anchor href={DOCS} /></DocsDrawerOpenerContext>);
+    const ev = click();
+    expect(opener).toHaveBeenCalledTimes(1);
+    expect(opener).toHaveBeenCalledWith(DOCS, screen.getByTestId('t'));
+    expect(ev.defaultPrevented).toBe(true);
+    expect(here()).toBe(SESSION_PATH);
+  });
+
+  it('with no host, an opener leaves a non-Docs address to the tab, and no opener leaves a Docs one to it too', () => {
+    const opener = vi.fn();
+    const first = render(<DocsDrawerOpenerContext value={opener}><Anchor href="/runs/12" /></DocsDrawerOpenerContext>);
+    click();
+    expect(opener).not.toHaveBeenCalled();
+    expect(here()).toBe('/runs/12');
+    first.unmount();
+    history.replaceState(null, '', SESSION_PATH);
+    render(<Anchor href={DOCS} />);
+    click();
+    expect(location.pathname).toBe('/docs/demo/specs/a.md');
+  });
+});
+
+describe('the drawer\'s one history entry (spec 6.4)', () => {
+  it('opening pushes exactly one entry carrying the drawer token, and the drawer stands after the push\'s own pop', async () => {
+    mount();
+    const push = vi.spyOn(history, 'pushState');
+    await openBy(link(CHIP_HREF));
+    expect(push).toHaveBeenCalledTimes(1);
+    const state = push.mock.calls[0]![0] as Record<string, unknown>;
+    expect(typeof state[DRAWER_ENTRY_KEY]).toBe('string');
+    expect(drawerTokenOf(history.state)).toBe(state[DRAWER_ENTRY_KEY]);
+    await act(async () => { await sleep(60); });
+    expect(drawerDialog(), 'the push\'s own pop did not close it').not.toBeNull();
+    expect(push, 'and nothing else pushed').toHaveBeenCalledTimes(1);
+  });
+
+  it('Back closes the drawer with no history call of ours', async () => {
+    mount();
+    await openBy(link(CHIP_HREF));
+    const back = history.back.bind(history);
+    const spyBack = vi.spyOn(history, 'back');
+    const spyPush = vi.spyOn(history, 'pushState');
+    await traverse(back);
+    gone();
+    expect(spyBack, 'the app did not step back again').not.toHaveBeenCalled();
+    expect(spyPush).not.toHaveBeenCalled();
+    expect(drawerTokenOf(history.state)).toBeNull();
+    expect(here()).toBe(SESSION_PATH);
+  });
+
+  it('the Close control steps back once', async () => {
+    mount();
+    const dialog = await openBy(link(CHIP_HREF));
+    const spyBack = vi.spyOn(history, 'back');
+    await act(async () => { fireEvent.click(closeButton(dialog)); await sleep(60); });
+    gone();
+    expect(spyBack).toHaveBeenCalledTimes(1);
+    expect(drawerTokenOf(history.state)).toBeNull();
+  });
+
+  it('Escape steps back once', async () => {
+    mount();
+    await openBy(link(CHIP_HREF));
+    const spyBack = vi.spyOn(history, 'back');
+    await act(async () => { await userEvent.keyboard('{Escape}'); await sleep(60); });
+    gone();
+    expect(spyBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('the scrim steps back once, though a scrim tap is heard twice', async () => {
+    mount();
+    await openBy(link(CHIP_HREF));
+    const spyBack = vi.spyOn(history, 'back');
+    const scrims = screen.getAllByTestId('sheet-overlay');
+    await act(async () => { await userEvent.click(scrims[scrims.length - 1]!); await sleep(60); });
+    gone();
+    expect(spyBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('two closes in one tick step back once', async () => {
+    mount();
+    const dialog = await openBy(link(CHIP_HREF));
+    const spyBack = vi.spyOn(history, 'back');
+    const close = closeButton(dialog);
+    const scrims = screen.getAllByTestId('sheet-overlay');
+    await act(async () => {
+      close.click();
+      close.click();
+      scrims[scrims.length - 1]!.click();
+      await sleep(60);
+    });
+    gone();
+    expect(spyBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('a reload with the drawer entry on top steps off it once', () => {
+    history.replaceState({ [DRAWER_ENTRY_KEY]: 'a-token-of-an-earlier-page' }, '', SESSION_PATH);
+    const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+    mount();
+    expect(drawerDialog(), 'no drawer is opened by it').toBeNull();
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('and under StrictMode (a double mount) still once', () => {
+    history.replaceState({ [DRAWER_ENTRY_KEY]: 'a-token-of-an-earlier-page' }, '', SESSION_PATH);
+    const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+    mount({ strict: true });
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('Forward onto a dead drawer entry (after a close) steps off it once', async () => {
+    mount();
+    const dialog = await openBy(link(CHIP_HREF));
+    await act(async () => { fireEvent.click(closeButton(dialog)); await sleep(60); });
+    gone();
+    expect(drawerTokenOf(history.state)).toBeNull();
+    const spyBack = vi.spyOn(history, 'back');
+    await traverse(() => { history.forward(); });
+    expect(spyBack, 'the dead entry is stepped off, once').toHaveBeenCalledTimes(1);
+    expect(drawerTokenOf(history.state)).toBeNull();
+    gone();
+  });
+});
+
+describe('the keys while the drawer stands', () => {
+  it('Ctrl+K opens the palette with the drawer closed, and opens none with it open', async () => {
+    mount();
+    fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
+    expect(screen.getAllByRole('option').length, 'CONTROL: the palette opens').toBeGreaterThan(0);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryAllByRole('option')).toEqual([]));
+
+    await openBy(link(CHIP_HREF));
+    fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: 'k', metaKey: true });
+    expect(screen.queryAllByRole('option'), 'no palette over the drawer').toEqual([]);
+  });
+
+  it('useShortcuts alone: an open dialog holding [data-docs-drawer] holds the palette, any other does not', () => {
+    const onPalette = vi.fn();
+    function Keys(): null {
+      useShortcuts({ enabled: true, commands: [], context: () => ({}) as never, onPalette });
+      return null;
+    }
+    render(<Keys />);
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('data-state', 'open');
+    document.body.append(dialog);
+    fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
+    expect(onPalette, 'CONTROL: another open dialog does not hold it').toHaveBeenCalledTimes(1);
+    const drawer = document.createElement('div');
+    drawer.setAttribute('data-docs-drawer', '');
+    dialog.append(drawer);
+    fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
+    expect(onPalette).toHaveBeenCalledTimes(1);
+  });
+
+  it('Escape with the drawer open never interrupts the session\'s turn', async () => {
+    stubPointer(true);
+    const interrupt = vi.spyOn(api, 'interrupt').mockResolvedValue(undefined);
+    mount({ status: 'busy' });
+    await openBy(link(CHIP_HREF));
+    await act(async () => { await userEvent.keyboard('{Escape}'); await sleep(60); });
+    gone();
+    expect(interrupt).not.toHaveBeenCalled();
+    // CONTROL: the turn is interruptible, so the Escape that closed the drawer was the only reason it did not.
+    fireEvent.keyDown(document.body, { key: 'Escape', code: 'Escape', keyCode: 27 });
+    expect(interrupt).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the keyboard inset (spec 6.2)', () => {
+  it('reads 0 while the drawer is open, with the keyboard up before it opened, and returns when it closes', async () => {
+    const vv = Object.assign(new EventTarget(), { height: window.innerHeight - 300, offsetTop: 0 });
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+    mount();
+    const chat = document.querySelector<HTMLElement>('.chat')!;
+    expect(chat.getAttribute('data-kb'), 'CONTROL: the session follows the keyboard').toBe('true');
+    expect(chat.style.paddingBottom).toBe('300px');
+    const dialog = await openBy(link(CHIP_HREF));
+    expect(chat.hasAttribute('data-kb')).toBe(false);
+    expect(chat.style.paddingBottom).toBe('');
+    await act(async () => { fireEvent.click(closeButton(dialog)); await sleep(60); });
+    gone();
+    expect(chat.getAttribute('data-kb')).toBe('true');
+    expect(chat.style.paddingBottom).toBe('300px');
+  });
+});
+
+describe('sign-in lost with the drawer open (spec 7.4)', () => {
+  /** Open, then press Expand: focus is first moved INTO the drawer, or the case passes whatever the code does. */
+  async function openAndFocusInside(): Promise<HTMLElement> {
+    const dialog = await openBy(link(CHIP_HREF));
+    await userEvent.click(within(dialog).getByRole('button', { name: DRAWER_WORDS.expand }));
+    expect(dialog.getAttribute('data-stop')).toBe('expanded');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    return dialog;
+  }
+
+  it('unmounts the Sheet, and the sign-in field has focus once it is gone', async () => {
+    mount({ cover: true });
+    await openAndFocusInside();
+    act(() => { raiseAuthLost('expired'); });
+    await waitFor(gone);
+    expect(document.querySelector('[role="dialog"]'), 'the Sheet is not rendered at all').toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId('signin'));
+  });
+
+  it('Back while suspended closes it, with no history call of ours, and regained shows nothing', async () => {
+    mount({ cover: true });
+    await openAndFocusInside();
+    act(() => { raiseAuthLost('expired'); });
+    await waitFor(gone);
+    const back = history.back.bind(history);
+    const spyBack = vi.spyOn(history, 'back');
+    await traverse(back);
+    expect(spyBack).not.toHaveBeenCalled();
+    expect(drawerTokenOf(history.state)).toBeNull();
+    act(() => { clearAuthLost(); });
+    await act(async () => { await sleep(60); });
+    gone();
+  });
+
+  it('regained, after a fresh open and not after Back, the drawer is back at the same address and stop', async () => {
+    mount({ cover: true });
+    const first = await openAndFocusInside();
+    // Follow inside, so the address to keep is not the opening's.
+    await userEvent.click(await within(first).findByRole('link', { name: 'to b' }));
+    expect(await within(drawerDialog()!).findByRole('heading', { name: 'B' })).toBeInTheDocument();
+    act(() => { raiseAuthLost('expired'); });
+    await waitFor(gone);
+    act(() => { clearAuthLost(); });
+    const again = await waitFor(() => { const d = drawerDialog(); expect(d).not.toBeNull(); return d!; });
+    expect(again.getAttribute('data-stop'), 'the stop is kept').toBe('expanded');
+    expect(await within(again).findByRole('heading', { name: 'B' })).toBeInTheDocument();
+    expect(drawerTokenOf(history.state), 'the entry was kept, not pushed again').not.toBeNull();
+  });
+});
+
+describe('the region the drawer falls back to (spec 6.3)', () => {
+  it('the .chat root is a focusable named region', () => {
+    mount();
+    const chat = document.querySelector<HTMLElement>('.chat')!;
+    expect(chat.getAttribute('role')).toBe('region');
+    expect(chat.tabIndex).toBe(-1);
+    expect(chat.getAttribute('tabindex')).toBe('-1');
+    expect(chat.getAttribute('aria-label')).toBe(sessionLabel(S));
+    expect(screen.getByRole('region', { name: sessionLabel(S) })).toBe(chat);
+  });
+
+  it('at close focus goes back to the link while it is in the document', async () => {
+    mount();
+    const a = link(CHIP_HREF);
+    a.focus();
+    const dialog = await openBy(a);
+    await act(async () => { fireEvent.click(closeButton(dialog)); await sleep(60); });
+    gone();
+    expect(document.activeElement).toBe(a);
+  });
+
+  it('and to the region when the link has left the document', async () => {
+    const { store } = mount();
+    const a = link(CHIP_HREF);
+    (document.activeElement as HTMLElement | null)?.blur();
+    const dialog = await openBy(a);
+    act(() => { store.setState({ events: [] }); });
+    expect(a.isConnected, 'the link has left the document').toBe(false);
+    await act(async () => { fireEvent.click(closeButton(dialog)); await sleep(60); });
+    gone();
+    expect(document.activeElement).toBe(document.querySelector('.chat'));
+  });
+});
