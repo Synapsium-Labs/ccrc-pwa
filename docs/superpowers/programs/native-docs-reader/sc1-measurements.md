@@ -135,6 +135,14 @@ routes 369 to 370, the HTTP half 366 to 367, the gated count 241 to 242, and the
 without a conflict, still at 366, which its own pin refuses). The flag-aware set stays at forty-six, the exempt count at
 125. The holder of the gate files accepted the re-derived rows as a third peer packet before the push.
 
+**The second merge.** Flows wave 2 (#3936) landed next and took the following slot, so its merge conflicted in the gate
+test again. Main's lines stand as main has them; this wave's rows were re-derived one further over the merged tree, and
+the gate test checks each against Fastify's own route table (463 passed): the scanned routes 370 to 371, the HTTP half
+367 to 368, the gated count 242 to 243, and the gate's docstring 367 to 368 (it merged cleanly at 367 again, which its pin
+refuses). The flag-aware set stays at forty-six (main's forty-five and the destination read), the exempt count at 125.
+The census test merged cleanly; its diff is byte-identical to the accepted packet and carries no count. The rows went to
+the files' new holder as a fourth peer packet before the push.
+
 **Fix round 1 (review 4506: five minor findings, no change to the decider, the store read, the door or the line check).**
 
 | Finding | What changed | Measured |
