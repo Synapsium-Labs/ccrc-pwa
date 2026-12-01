@@ -2,12 +2,13 @@
 // with Task 7's `DocImage`, the only way a URL reaches the DOM from a document: `detachUrls` took every URL out of the
 // tree, and `DocLink` reads the link's own from the map through its `node`, asks `docLinkTarget` what it is, and
 // renders that: an in-app link, an anchor that scrolls inside the article, an external or GitHub link opened on tap,
-// or an inert span with no `href`.
+// or an inert span with no `href`. An in-app link follows, and a fragment link reports, through its tree's Docs host
+// (`docsHost.ts`, the session drawer spec 2026-11-30 4.2).
 import { createContext, useContext, type ComponentProps, type MouseEvent, type ReactNode } from 'react';
 import type { Element as HastElement } from 'hast';
 import type { DocSectionSlug, DocsRefSpec, DocsTreeOk, ReaderLayout } from '../../../shared/docs';
 import { openExternal } from '../lib/markdown';
-import { navigate } from '../lib/router';
+import { useDocsHost } from './browserDocsHost';
 import { DOCS_HEAD_TEXT, DOC_LINK_OUTSIDE_PAGE } from './docsText';
 import { docLinkTarget, type DetachedUrls } from './docsLinks';
 import { ExplicitPlaceContext } from './explicitPlace';
@@ -93,6 +94,7 @@ export function DocLink(p: ComponentProps<'a'> & { node?: HastElement }): ReactN
   const ctx = useContext(DocLinkContext);
   // The screen's receiver of explicit places (Open in browser): a link the reader follows is a place they chose.
   const explicit = useContext(ExplicitPlaceContext);
+  const host = useDocsHost();
   if (ctx === null) return <span className="doc-link-inert" title={DOC_LINK_OUTSIDE_PAGE}>{children}</span>;
   const raw = (node === undefined ? undefined : ctx.urls.get(node)?.attrs['href']) ?? '';
   const t = docLinkTarget(ctx, raw);
@@ -104,12 +106,12 @@ export function DocLink(p: ComponentProps<'a'> & { node?: HastElement }): ReactN
           e.preventDefault();
           explicit?.(t.fragment, t.href);
           if (t.fragment !== null) ctx.onFragment(t.fragment, t.href);
-          navigate(t.href);
+          host.follow(t.href);
         }}><DocInLinkContext value={true}>{children}</DocInLinkContext></a>
       );
     case 'fragment':
       return <a {...rest} href={`#${t.fragment}`} onClick={(e) => {
-        explicit?.(t.fragment, location.pathname + location.search);
+        explicit?.(t.fragment, host.here());
         scrollToFragment(e, t.fragment);
       }}>
         <DocInLinkContext value={true}>{children}</DocInLinkContext>

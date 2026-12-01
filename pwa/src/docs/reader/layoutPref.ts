@@ -24,12 +24,30 @@
 // (`location.pathname + location.search`) the latest choice was made at, in module state, so a reload (a new visit) starts empty. The
 // Docs screen reads it to derive the page it hands every view (`docsLinkBase.ts#pageAfterVariantEnded`), so no view reads the raw
 // address for its links.
+//
+// Which address a choice is recorded at comes from a module slot of the shape `readerLayoutHandle.ts` has (the session drawer, spec
+// 2026-11-30 4.2): the mounted Docs screen sets it to its host's `here` and clears it on unmount only if it is still its own. Empty,
+// the choice records the inline `window.location` read it always has, so this module imports no host adapter. On the page the two
+// agree; in the drawer the slot keeps a choice from recording the session's address.
 import { UNREADABLE, pageStorage, readKey, writeKey } from '../../lib/storage';
 import { READER_PREFS_KEY, readerLayoutOfPref, withLayoutInPref, type ReaderLayout } from './policy';
 
 const listeners = new Set<(layout: ReaderLayout) => void>();
 /** The address the latest choice was made at, `null` until this page loads makes one. */
 let chosenAt: string | null = null;
+/** The mounted Docs screen's address read, or `null` for none (then the inline read). */
+let address: (() => string) | null = null;
+
+/** Set by the Docs screen while it is mounted, to its host's address read, and cleared by it on unmount, only if the slot is still
+ *  its own (`readerLayoutAddress`). */
+export function setReaderLayoutAddress(read: (() => string) | null): void {
+  address = read;
+}
+
+/** The address read the slot holds now, or `null` for none. */
+export function readerLayoutAddress(): (() => string) | null {
+  return address;
+}
 
 /** The device's layout: the prefs object's `layout` when it is one of the five names, else `default` (nothing stored, an unreadable
  *  or foreign object, a name no build knows, or a storage that throws). */
@@ -42,7 +60,7 @@ export function readReaderLayout(): ReaderLayout {
  *  the listeners run anyway. When the read of the stored prefs throws, nothing is written (the object's other fields could not be kept),
  *  and the listeners run anyway. */
 export function chooseReaderLayout(layout: ReaderLayout): void {
-  chosenAt = window.location.pathname + window.location.search;
+  chosenAt = address === null ? window.location.pathname + window.location.search : address();
   const stored = readKey(READER_PREFS_KEY, pageStorage, UNREADABLE);
   if (stored !== UNREADABLE) writeKey(READER_PREFS_KEY, withLayoutInPref(stored, layout));
   for (const listener of [...listeners]) listener(layout);
