@@ -33,7 +33,8 @@ import { api } from '../lib/api';
 import { toggleLandingLineOpen, useLandingLineOpen } from './foldState';
 import { landingRowOfPr, landingSummaryFor, type LandingCardState, type LandingLineCard } from './landingLineView';
 import {
-  LINE_TITLE, PAUSE_NAME, STALE_PREFIX, TAG_FIXES_MAIN, TAG_MINE, TAG_NO_RUN, WITHDRAW_LABEL, WITHDRAW_VISIBLE, landingFailureOf,
+  LINE_LABEL, LINE_TITLE, PAUSE_NAME, STALE_PREFIX, TAG_FIXES_MAIN, TAG_MINE, TAG_NO_RUN, WITHDRAW_LABEL, WITHDRAW_VISIBLE,
+  landingFailureOf,
 } from './landingWords';
 import { LandingWithdrawSheet, type LandingWithdrawer } from './LandingWithdrawSheet';
 import './landing-line.css';
@@ -42,12 +43,13 @@ export type LandingPauser = (project: string, paused: boolean) => Promise<{ ok: 
 export interface LandingLineProps {
   /** Absent is a no-op (F12): `ProjectCard.tsx` has no `noop` in scope, so the card passes its optional prop straight on. */
   project: string; state: LandingCardState; onReload?: () => void;
-  /** The card's own `<section>`, focused when the block has gone (m7, R6). */
+  /** Where the focus goes when the block has gone (m7, R6): an element of whatever holds the line, inside it (since
+   *  desktop polish wave 216, the marker's sheet's empty-line sentence). */
   focusFallback: RefObject<HTMLElement | null>;
   pause?: LandingPauser; withdraw?: LandingWithdrawer;   // default api.landingPause, api.landingWithdraw
-  /** The open session's PR (desktop polish wave 216, the overview card's Landing section): its row is marked `data-mine`
-   *  and tagged, and the rolled-up summary reads its role first (`landingRowOfPr`, `landingSummaryFor`). Absent or `null`,
-   *  or a PR not in the line, draws as before. */
+  /** The open session's PR (desktop polish wave 216, for the overview card's Landing section, plan wave E2, pending): its
+   *  row is marked `data-mine` and tagged, and the rolled-up summary reads its role first (`landingRowOfPr`,
+   *  `landingSummaryFor`). Absent or `null`, or a PR not in the line, draws as before. */
   mine?: number | null;
 }
 
@@ -142,7 +144,7 @@ export function LandingLine({
       <section
         ref={sectionRef}
         className="landing-line"
-        aria-label={`Landing line of ${project}`}
+        aria-label={LINE_LABEL(project)}
         onFocus={(e) => { if (e.target instanceof HTMLElement) lastFocused.current = e.target; }}
         onBlur={(e) => {
           // Only a move to an element outside the block forgets the control: a blur to nowhere (the window lost focus,

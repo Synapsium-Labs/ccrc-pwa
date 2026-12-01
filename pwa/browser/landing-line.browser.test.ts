@@ -13,9 +13,9 @@
 // a re-read and Instrument's view switch, and a reload that rolls every block up again.
 //
 // Desktop polish wave 216 (plan wave E3, the coordinator's ruling 4): the card draws a one-line marker, "N in the landing
-// line", and the line itself is drawn in the sheet the marker opens (and in the session overview card). Every case opens
-// its project's sheet first (`open`'s last argument, or `lineSheet`), and what was measured against the card is measured
-// against the sheet's panel; the marker's own fit and focus are a family of their own.
+// line", and the line itself is drawn in the sheet the marker opens (the overview card's section is plan wave E2,
+// pending). Every case opens its project's sheet first (`open`'s last argument, or `lineSheet`), and what was measured
+// against the card is measured against the sheet's panel; the marker's own fit and focus are a family of their own.
 //
 //   CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/landing-line.browser.test.ts
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -453,9 +453,12 @@ for (const skin of [REFINED, INSTRUMENT]) {
             expect(await dialog.textContent()).toContain('Told lane-a-project-a, its coordinator.');
             await button(dialog, 'Done').click();
             await dialog.waitFor({ state: 'detached' });
-            // Wave 216: the line's sheet stays open and says the line is empty; closing it leaves the card focused, its
-            // marker gone with the line.
+            // Wave 216: the line's sheet stays open and says the line is empty, and the focus stays inside it, never on
+            // the marker behind its scrim (fix round 1, F1); closing it leaves the card focused, its marker gone with the
+            // line.
             await sheetOf(page, 'project-c').getByText('Nothing is in the landing line now.').waitFor();
+            await page.waitForTimeout(600);
+            expect(await sheetOf(page, 'project-c').evaluate((d) => d.contains(document.activeElement)), 'focus inside the open sheet after Done').toBe(true);
             await closeSheet(page, 'project-c');
             expect(await page.locator('.landing-marker-door[aria-label^="Landing line of project-c: "]').count()).toBe(0);
             await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('proj-card') === true)).toBe(true);
@@ -502,8 +505,11 @@ for (const skin of [REFINED, INSTRUMENT]) {
             };
             await button(cc, 'Resume line for project-c').click();
             await expect.poll(() => page.locator('section.landing-line[aria-label="Landing line of project-c"]').count()).toBe(0);
-            // Wave 216: the sheet says the line is empty until it is closed, and then the card holds the focus.
+            // Wave 216: the sheet says the line is empty until it is closed, with the focus inside it (fix round 1, F1),
+            // and then the card holds the focus.
             await sheetOf(page, 'project-c').getByText('Nothing is in the landing line now.').waitFor();
+            await page.waitForTimeout(600);
+            expect(await sheetOf(page, 'project-c').evaluate((d) => d.contains(document.activeElement)), 'focus inside the open sheet after Resume').toBe(true);
             await closeSheet(page, 'project-c');
             await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('proj-card') === true)).toBe(true);
             expect(c.posts).toEqual([{ path: '/api/landing/pause', body: { project: 'project-c', paused: false } }]);
@@ -628,6 +634,10 @@ for (const skin of [REFINED, INSTRUMENT]) {
               await lineSheet(page, 'project-a');
               expect(await toggleOf(page, 'project-a').getAttribute('aria-expanded'), 'still open after Status and back').toBe('true');
               await closeSheet(page, 'project-a');
+              // Fix round 1, F8: and the line left rolled up stays rolled up after Status and back.
+              await lineSheet(page, 'project-b');
+              expect(await toggleOf(page, 'project-b').getAttribute('aria-expanded'), 'still rolled up after Status and back').toBe('false');
+              await closeSheet(page, 'project-b');
             }
 
             // A reload starts every block rolled up: the choice was never stored in the browser.

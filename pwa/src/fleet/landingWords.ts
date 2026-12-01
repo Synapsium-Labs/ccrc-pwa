@@ -158,7 +158,8 @@ export const SUMMARY_WORD = { waits: 'waiting on a withdrawn entry', ejected: 's
 export const SUMMARY_ENTRY = (pr: number, word: string | null): string => (word === null ? `#${pr}` : `#${pr} (${word})`);
 /** The tail of a cut list: how many entries it does not name. */
 export const SUMMARY_MORE = (n: number): string => `and ${n} more`;
-// Desktop polish wave 216: the open session's PR, read out first in the overview card's summary and tagged on its row.
+// Desktop polish wave 216: the open session's PR, read out first in the summary and tagged on its row, for the overview
+// card's Landing section (plan wave E2, pending).
 /** The summary's lead: the session's PR and its row's role text. */
 export const SUMMARY_MINE = (pr: number, role: string): string => `This session's #${pr}: ${role}.`;
 /** The tag on the session's own row. */
@@ -169,10 +170,11 @@ export const TAG_MINE = 'this session';
 export const MARKER_COUNT = (n: number): string => `${n} in the landing line`;
 /** An operator pause on a line with no entry. */
 export const MARKER_PAUSED = 'Landing line paused';
+/** Whose line it is, written once (fix round 1, F7): the line's region label, the title of the sheet the marker opens,
+ *  and the head of the marker's accessible name. */
+export const LINE_LABEL = (project: string): string => `Landing line of ${project}`;
 /** The marker's accessible name: whose line it opens, then what it says. */
-export const MARKER_NAME = (project: string, text: string): string => `Landing line of ${project}: ${text}`;
-/** The title of the sheet the marker opens. */
-export const MARKER_SHEET_TITLE = (project: string): string => `Landing line of ${project}`;
+export const MARKER_NAME = (project: string, text: string): string => `${LINE_LABEL(project)}: ${text}`;
 /** The sheet's one sentence once a re-read leaves the line nothing to say while it is open. */
 export const MARKER_EMPTY = 'Nothing is in the landing line now.';
 

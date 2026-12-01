@@ -1,11 +1,15 @@
 // One project's landing line as its project card shows it since desktop polish wave 216 (plan wave E3, the coordinator's
-// ruling 4): one line, "N in the landing line", that opens the line itself in a sheet. The line lives in the session
-// overview card's Landing section; the marker keeps a line with no open session reachable. L4: the words and the choice
-// are `landingMarkerOf`'s (`landingLineView.ts`); this draws them and owns the sheet.
+// ruling 4): one line, "N in the landing line", that opens the line itself in a sheet. The session overview card's
+// Landing section is to draw the line too once plan wave E2 lands (pending); the marker keeps a line with no open session
+// reachable either way. L4: the words and the choice are `landingMarkerOf`'s (`landingLineView.ts`); this draws them and
+// owns the sheet.
 //
 // - The sheet holds the same `LandingLine`, fed by the same poll state and reload the card is handed (the chrome's one
 //   poll), so the pause control, the Withdraw doors and the fold-state key (`foldState.ts`) work as they do anywhere the
-//   line is drawn. Its focus fallback is the marker; the sheet primitive gives focus back to the marker on close.
+//   line is drawn. The sheet primitive gives focus back to the marker on close.
+// - The line's focus fallback is inside the open sheet (fix round 1, F1): the sentence saying the line is empty, which is
+//   drawn exactly when the line has gone, the one case the line falls back. The marker sits behind the sheet's scrim, so
+//   a fallback there would leave the focus on the page the sheet hides.
 // - The sheet outlives the line (F1's rule, carried): while it is open the marker stays drawn with the words it last
 //   showed, so the sheet keeps its opener, and a re-read that empties the line says so in the sheet until the operator
 //   closes it. Closed with nothing to say, the marker is gone, and the focus that fell to the page goes to the card.
@@ -14,7 +18,7 @@ import type { ReactNode, RefObject } from 'react';
 import { Button, Sheet } from '@ccrc/ui';
 import { LandingLine } from './LandingLine';
 import { landingMarkerOf, type LandingCardState } from './landingLineView';
-import { MARKER_EMPTY, MARKER_NAME, MARKER_SHEET_TITLE } from './landingWords';
+import { LINE_LABEL, MARKER_EMPTY, MARKER_NAME } from './landingWords';
 import './landing-line.css';
 
 export interface LandingMarkerProps {
@@ -28,9 +32,12 @@ export interface LandingMarkerProps {
 
 export function LandingMarker({ project, state, onReload, focusFallback }: LandingMarkerProps): ReactNode {
   const [open, setOpen] = useState(false);
-  const markerRef = useRef<HTMLButtonElement>(null);
+  /** The sheet's empty-line sentence: the line's focus fallback, inside the open sheet (F1). */
+  const emptyRef = useRef<HTMLParagraphElement>(null);
   const text = landingMarkerOf(state);
-  /** The words the marker last showed, so an open sheet keeps its opener when a re-read empties the line. */
+  /** The words the marker last showed, so an open sheet keeps its opener when a re-read empties the line. Meanwhile the
+   *  view-hold key already reads no marker (`landingLineHoldPart` is `''`): the strip still drawn under the open sheet is
+   *  one line, and the card is held while its sheet is open, so nothing below it moves until the sheet closes (F6). */
   const shown = useRef(text);
   if (text !== null) shown.current = text;
   /** Set as the sheet closes over an emptied line; the effect below moves the focus once the marker has gone. */
@@ -51,7 +58,6 @@ export function LandingMarker({ project, state, onReload, focusFallback }: Landi
   return (
     <div className="landing-marker">
       <Button
-        ref={markerRef}
         className="landing-marker-door"
         variant="quiet"
         size="fit"
@@ -61,9 +67,9 @@ export function LandingMarker({ project, state, onReload, focusFallback }: Landi
       >
         {words}
       </Button>
-      <Sheet open={open} onClose={close} title={MARKER_SHEET_TITLE(project)}>
-        {state.kind === 'none' && <p className="landing-marker-empty">{MARKER_EMPTY}</p>}
-        <LandingLine project={project} state={state} onReload={onReload} focusFallback={markerRef} />
+      <Sheet open={open} onClose={close} title={LINE_LABEL(project)}>
+        {state.kind === 'none' && <p ref={emptyRef} tabIndex={-1} className="landing-marker-empty">{MARKER_EMPTY}</p>}
+        <LandingLine project={project} state={state} onReload={onReload} focusFallback={emptyRef} />
       </Sheet>
     </div>
   );
