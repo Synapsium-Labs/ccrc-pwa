@@ -87,6 +87,25 @@ describe('a sheet opened over an open sheet (D-9224)', () => {
       expect(screen.getByRole('dialog', { name: 'A' }).contains(document.activeElement)).toBe(true);
     });
   }
+  // Fix round 1, F9: over an open sheet the panel's ref moves no focus (`overAnOpenLayer`). Moved there, the focus would
+  // leave the open sheet's live trap, which pulls it back to the opener before the autofocus event moves it again, so
+  // the opener would take the focus a second time (its focus handlers run again) on its way into the sheet on top.
+  for (const [shape, Shape] of [['drawn inside it', Nested], ['drawn beside it', Siblings]] as const) {
+    it(`${shape}: the opener under it is not focused again while the new sheet opens`, async () => {
+      render(<Shape />);
+      act(() => { screen.getByRole('button', { name: 'Open A' }).focus(); });
+      fireEvent.click(screen.getByRole('button', { name: 'Open A' }));
+      await settle();
+      const openB = screen.getByRole('button', { name: 'Open B' });
+      act(() => { openB.focus(); });
+      let refocused = 0;
+      openB.addEventListener('focus', () => { refocused += 1; });
+      fireEvent.click(openB);
+      await settle();
+      expect(screen.getByRole('dialog', { name: 'B' }).contains(document.activeElement)).toBe(true);
+      expect(refocused, 'the opener took the focus again').toBe(0);
+    });
+  }
   it('the new sheet\'s own first focus (initialFocus) is honoured over an open sheet', async () => {
     render(<NestedInitial />);
     await openBoth();
