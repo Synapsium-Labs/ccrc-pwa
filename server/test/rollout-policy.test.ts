@@ -100,6 +100,16 @@ describe('pilotOf', () => {
     expect(pilotOf(evidence(persisted), [row({ id: 1, reportDoneAt: null })]).kind).toBe('open');
     expect(pilotOf(evidence(persisted), [row({ id: 1, reportDoneAt: 1 })]).kind).toBe('done');
   });
+  it('a queued Put back on the done pilot is not done', () => {
+    const r = pilotOf(evidence(persisted), [row({ id: 1, reportDoneAt: 3, putBackAskedAt: 5 })]);
+    expect(r).toEqual({ kind: 'reversed', pilot: PILOT, rowId: 1 });
+  });
+  it('a pinned team with no rows is not reshaped', () => {
+    expect(pilotOf(evidence(persisted), [row({ id: 1, workspaceId: 'ws-b' })])).toEqual({ kind: 'unproven', why: 'not-reshaped' });
+  });
+  it('a pinned team whose newest row has no recorded home is unrecorded', () => {
+    expect(pilotOf(evidence(persisted), [row({ id: 1 }), row({ id: 2, project: null })])).toEqual({ kind: 'unproven', why: 'home-unrecorded' });
+  });
   it('a newest row put back or failed is reversed', () => {
     expect(pilotOf(evidence(persisted), [row({ id: 1, state: 'put-back', reportDoneAt: 1 })]).kind).toBe('reversed');
     expect(pilotOf(evidence(persisted), [row({ id: 1, state: 'failed' })]).kind).toBe('reversed');
@@ -279,6 +289,12 @@ describe('rolloutStep', () => {
     expect(s.step.kind).toBe('hold');
     expect(s.status.word).toBe('waiting-share');
     expect(s.status.waitingShare).toEqual(['TEAM-B']);
+  });
+  it('an owner-unmeasured team is listed as unresolved and blocks completion', () => {
+    const f = facts({ rows: [row({ id: 1, reportDoneAt: 1 })], teams: teams({ ready: [ref('TEAM-A')], ownerUnmeasured: [ref('TEAM-B')] }), summaryItemId: 4 });
+    expect(rolloutStep(f).status.unresolved).toEqual(['TEAM-B']);
+    expect(rolloutComplete(f)).toBe(false);
+    expect(rolloutStep(f).step.kind).toBe('hold');
   });
   it('complete is false with a failed cutover, a put back team, a waiting owner or an unresolved team, even when unresolved is empty', () => {
     const ok = facts({ rows: [row({ id: 1, reportDoneAt: 1 }), doneRow(2, 'TEAM-B')], teams: teams({ ready: [ref('TEAM-A'), ref('TEAM-B')] }) });

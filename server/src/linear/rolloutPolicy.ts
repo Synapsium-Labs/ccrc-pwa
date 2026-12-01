@@ -37,7 +37,7 @@ function pinnedVerdict(pilot: PilotIdentity, rows: readonly RolloutRow[]): Pilot
   const last = newest(rows.filter((r) => sameTeam(r, pilot)));
   if (last === undefined) return { kind: 'unproven', why: 'not-reshaped' };
   if (last.project !== pilot.project) return { kind: 'unproven', why: last.project === null ? 'home-unrecorded' : 'home-mismatch' };
-  if (last.state === 'put-back' || last.state === 'failed') return { kind: 'reversed', pilot, rowId: last.id };
+  if (last.state === 'put-back' || last.state === 'failed' || last.putBackAskedAt !== null) return { kind: 'reversed', pilot, rowId: last.id };
   return { kind: last.state === 'applied' && last.reportDoneAt !== null ? 'done' : 'open', pilot, rowId: last.id };
 }
 
@@ -147,7 +147,8 @@ const holdReason = (r: RolloutRow, ownerLive: RolloutFacts['ownerLive']): Rollou
 };
 
 export function rolloutStep(f: RolloutFacts): { step: RolloutStep; ownerItems: TeamRef[]; status: RolloutStatus } {
-  const unresolved = 'unmeasurable' in f.teams ? [] : f.teams.unresolved.map((u) => u.teamKey);
+  // A team whose owner is unmeasured waits like an unresolved one: the status never leaves it out.
+  const unresolved = 'unmeasurable' in f.teams ? [] : [...f.teams.unresolved.map((u) => u.teamKey), ...f.teams.ownerUnmeasured.map((t) => t.teamKey)];
   const status = (word: RolloutWord, o: Partial<RolloutStatus> = {}): RolloutStatus => ({
     word, hold: null, why: null, team: null, next: null, waitingOwner: [], waitingShare: [], unresolved, summaryItemId: f.summaryItemId, completedAt: f.completedAt, ...o,
   });
