@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { isPlanKebab, MIGRATION_WAITING_WHY, ROLLOUT_HOLDS, ROLLOUT_WORDS, PILOT_UNPROVEN_WHY, MIGRATION_STARTERS, ROLLOUT_SHARE_WORDS } from '../../shared/plan.js';
 import {
-  pilotOf, rolloutComplete, rolloutOrder, rolloutStep, rolloutSummaryInput, rolloutApprovalNote, rolloutDoneNote, rolloutFeed,
+  pilotOf, rereadVerdict, shareRefusalVerdict, teamOutcomeOf, rolloutComplete, rolloutOrder, rolloutStep, rolloutSummaryInput, rolloutApprovalNote, rolloutDoneNote, rolloutFeed,
   type PilotEvidence, type RolloutFacts, type RolloutRow, type TeamOutcome, type TeamRef, type TeamShare, type TeamsRead,
 } from '../src/linear/rolloutPolicy.js';
 
@@ -309,6 +309,42 @@ describe('rolloutStep', () => {
     expect(rolloutComplete(withRow(doneRow(2, 'TEAM-B', { reportDoneAt: null })))).toBe(false);
     expect(rolloutComplete({ ...ok, teams: { unmeasurable: true } })).toBe(false);
     expect(rolloutComplete({ ...ok, rows: [row({ id: 1, reportDoneAt: 1 })] })).toBe(false);
+  });
+});
+
+describe('completion and the lane\'s verdicts (D-9221)', () => {
+  it('a migrated team counts whatever its owner\'s presence is now, the pilot included', () => {
+    const f = facts({
+      rows: [row({ id: 1, reportDoneAt: 1 }), doneRow(2, 'TEAM-B')],
+      teams: teams({ ready: [], noOwner: [ref('TEAM-A'), ref('TEAM-B')] }),
+    });
+    expect(rolloutComplete(f)).toBe(true);
+    expect(rolloutComplete({ ...f, teams: teams({ noOwner: [ref('TEAM-A')], ownerUnmeasured: [ref('TEAM-B')] }) })).toBe(true);
+    // ... but a remaining team without an owner still blocks.
+    expect(rolloutComplete({ ...f, rows: [row({ id: 1, reportDoneAt: 1 })] })).toBe(false);
+  });
+  it.each([
+    [0, null, 'deferred', 1, NOW + 5 * 60_000], [1, null, 'deferred', 2, NOW + 15 * 60_000], [2, null, 'deferred', 3, NOW + 3_600_000],
+    [0, 600, 'deferred', 1, NOW + 600_000], [0, 1, 'deferred', 1, NOW + 5 * 60_000], [3, null, 'unmeasured', 4, null], [3, 600, 'unmeasured', 4, null],
+  ] as const)('shareRefusalVerdict(%i prior, retry-after %s) is %s as attempt %i', (prior, after, word, attempts, retryAt) => {
+    expect(shareRefusalVerdict(prior, after, NOW)).toEqual({ word, attempts, retryAt });
+  });
+  it.each([
+    ['closed', 1, 'closed'], ['reopened', 3, 'reopened'], ['gone', 1, 'unknown'], ['refused', 1, 'unknown'],
+    ['rate', 1, null], ['rate', 2, null], ['rate', 3, 'unknown'],
+  ] as const)('rereadVerdict(%s, attempt %i) is %s', (read, tries, want) => {
+    expect(rereadVerdict(read, tries)).toBe(want);
+  });
+  it.each([
+    [null, true, 'waiting-owner'], [null, false, 'unresolved'],
+    [{ state: 'failed', putBackAskedAt: null, failedIssues: 0 }, false, 'failed-cutover'],
+    [{ state: 'put-back', putBackAskedAt: null, failedIssues: 0 }, false, 'put-back'],
+    [{ state: 'applied', putBackAskedAt: 5, failedIssues: 0 }, false, 'put-back'],
+    [{ state: 'applied', putBackAskedAt: null, failedIssues: 2 }, false, 'migrated-with-failures'],
+    [{ state: 'applied', putBackAskedAt: null, failedIssues: 0 }, false, 'migrated'],
+    [{ state: 'proposing', putBackAskedAt: null, failedIssues: 0 }, false, 'unresolved'],
+  ] as const)('teamOutcomeOf(%j, waits %s) is %s', (r, waits, want) => {
+    expect(teamOutcomeOf(r, waits)).toBe(want);
   });
 });
 

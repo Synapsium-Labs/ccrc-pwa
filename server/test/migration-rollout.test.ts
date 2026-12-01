@@ -278,6 +278,9 @@ describe('one team at a time', () => {
     await L.drive(() => L.rowOf('TEAMC') !== undefined);
     expect(L.rows().filter((m) => m.teamKey === 'TEAMB')).toHaveLength(1);
     expect(L.r.plan.managedTeams().map((t) => t.teamKey)).not.toContain('TEAMB');
+    await L.drive(() => L.summaries().length === 1, 120);
+    expect(L.summaries()[0]!.how).toContain('TEAMB: failed cutover; migration');
+    expect(L.summaries()[0]!.how).toContain('linear-invalid on epic:e1');
     const reportItemId = L.rowOf('TEAMB')!.reportItemId!;
     expect(L.r.mig.act(reportItemId, id, 'put-back', null)).toEqual({ ok: true });
     await L.drive(() => L.rowOf('TEAMB')!.state === 'put-back');

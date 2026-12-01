@@ -134,7 +134,9 @@ const resolvedOf = (t: Exclude<TeamsRead, { unmeasurable: true }>): TeamRef[] =>
 export function rolloutComplete(f: RolloutFacts): boolean {
   if (f.choice === 'unreadable' || 'unmeasurable' in f.teams || f.pilot.kind !== 'done') return false;
   const t = f.teams;
-  if (t.noOwner.length > 0 || t.ownerUnmeasured.length > 0 || t.unresolved.length > 0) return false;
+  // A team without a live owner blocks only while it is still to migrate: the `every` below needs its newest row applied and done, so
+  // a migrated team (the pilot included) counts whatever its owner's presence is now.
+  if (t.unresolved.length > 0) return false;
   const all = resolvedOf(t);
   if (all.length === 0) return false;
   return all.every((team) => {
@@ -263,6 +265,32 @@ export const rolloutApprovalNote = (c: MapCounts): string => `Approved by the au
 /** The note the rollout leaves when it closes a report: nothing is waited on, a problem is reported. */
 export const rolloutDoneNote = (c: MapCounts): string =>
   `Closed by the automatic rollout: ${c.created} created, ${c.moved} moved, ${c.closed} closed, ${c.left} left, ${c.skipped} skipped as changed. Put back stays available.`;
+/** P10: what a refused share read becomes, from the attempts made before it and the Retry-After a rate refusal carried (null: none). The
+ *  fourth attempt is the final `unmeasured`; any earlier one is `deferred` until the later of its backoff and the Retry-After. */
+export function shareRefusalVerdict(priorAttempts: number, retryAfterS: number | null, now: number):
+  { word: 'unmeasured'; attempts: number; retryAt: null } | { word: 'deferred'; attempts: number; retryAt: number } {
+  const attempts = priorAttempts + 1;
+  if (attempts >= SHARE_READ_ATTEMPTS) return { word: 'unmeasured', attempts, retryAt: null };
+  return { word: 'deferred', attempts, retryAt: now + Math.max(SHARE_RETRY_MS[attempts - 1]!, (retryAfterS ?? 0) * 1000) };
+}
+
+/** P11: what one re-read of a closed issue records. A result ends it; a non-rate refusal or a missing issue is `unknown` at once; a rate
+ *  refusal counts and is `unknown` only at the attempt cap (`tries` counts this attempt). null: no result yet. */
+export function rereadVerdict(read: 'closed' | 'reopened' | 'gone' | 'rate' | 'refused', tries: number): 'reopened' | 'closed' | 'unknown' | null {
+  if (read === 'closed' || read === 'reopened') return read;
+  return read === 'rate' && tries < REREAD_ATTEMPTS ? null : 'unknown';
+}
+
+/** P11: a team's word in the summary, from its newest row (null: none) and whether it waits for an owner. A team never started that
+ *  waits for no owner (the switch is Off, or its owner is unmeasured) is `unresolved`. */
+export function teamOutcomeOf(row: { state: MigrationState; putBackAskedAt: number | null; failedIssues: number } | null, waitsForOwner: boolean): TeamOutcomeWord {
+  if (row === null) return waitsForOwner ? 'waiting-owner' : 'unresolved';
+  if (row.state === 'failed') return 'failed-cutover';
+  if (row.state === 'put-back' || row.putBackAskedAt !== null) return 'put-back';
+  if (row.state === 'applied') return row.failedIssues > 0 ? 'migrated-with-failures' : 'migrated';
+  return 'unresolved';
+}
+
 export type RolloutAct = 'adopt' | 'measure' | 'start' | 'approve' | 'done' | 'collect' | 'summarise' | 'complete';
 /** One feed line for an act of the lane. `detail` is the caller's own words, never Linear text. */
 export const rolloutFeed = (act: RolloutAct, team: string, detail: string): string => `rollout ${act} ${team}: ${detail}`;

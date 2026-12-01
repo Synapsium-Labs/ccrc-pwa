@@ -26,8 +26,8 @@ import { countsOfMap, reportCounts, type IssueSnapshotRow } from './migrationPol
 import { isFleetMarked } from './ops.js';
 import { measuredProjectTeam, type TeamRoutes } from './route.js';
 import {
-  pilotOf, REREAD_ATTEMPTS, rolloutApprovalNote, rolloutComplete, rolloutDoneNote, rolloutFeed, rolloutStep, rolloutSummaryInput,
-  SHARE_READ_ATTEMPTS, SHARE_RETRY_MS,
+  pilotOf, rereadVerdict, rolloutApprovalNote, rolloutComplete, rolloutDoneNote, rolloutFeed, rolloutStep, rolloutSummaryInput,
+  shareRefusalVerdict, teamOutcomeOf,
   type PilotEvidence, type RolloutAct, type RolloutFacts, type RolloutRow, type RolloutStep, type TeamOutcome, type TeamRef, type TeamsRead,
 } from './rolloutPolicy.js';
 
@@ -245,7 +245,7 @@ export class LinearRollout {
       const m = newestOf(migrations, ref);
       const isPilot = pilot !== null && sameTeam(pilot, ref);
       if (m === undefined) {
-        out.push({ ...empty(ref.teamKey, ref.workspaceId, noOwner.has(`${ref.workspaceId}/${ref.teamKey}`) ? 'waiting-owner' : 'unresolved'), pilot: isPilot });
+        out.push({ ...empty(ref.teamKey, ref.workspaceId, teamOutcomeOf(null, noOwner.has(`${ref.workspaceId}/${ref.teamKey}`))), pilot: isPilot });
         continue;
       }
       const report = m.report;
@@ -255,9 +255,7 @@ export class LinearRollout {
         && plan.driftEventsOf(x.after['bindingId'] as number, x.appliedAt).some((e) => (ISSUE_MOVE_FIELDS as readonly string[]).includes(e.field))).length;
       const reread = report?.reread ?? {};
       const failed = (report?.failed ?? []).map((i) => ({ identifier: i.identifier, word: i.word }));
-      const outcome: TeamOutcome['outcome'] = m.state === 'failed' ? 'failed-cutover'
-        : m.state === 'put-back' || m.putBackAskedAt !== null ? 'put-back'
-          : m.state === 'applied' ? (failed.length > 0 ? 'migrated-with-failures' : 'migrated') : 'unresolved';
+      const outcome = teamOutcomeOf({ state: m.state, putBackAskedAt: m.putBackAskedAt, failedIssues: failed.length }, false);
       out.push({
         teamKey: ref.teamKey, workspaceId: ref.workspaceId, migrationId: m.id, reportItemId: m.reportItemId, outcome, startedBy: m.startedBy ?? 'operator', pilot: isPilot,
         failed, failure: report?.failure === undefined ? null : { word: report.failure.word, object: report.failure.object },
@@ -315,15 +313,9 @@ export class LinearRollout {
         this.feed('measure', team.teamKey, `${read.kind}: ${read.open} open, ${read.unmarked} without a fleet mark`);
         return;
       }
-      const attempts = (prior?.attempts ?? 0) + 1;
-      if (attempts >= SHARE_READ_ATTEMPTS) {
-        this.deps.plan.writeTeamShare({ ...base, open: null, unmarked: null, word: 'unmeasured', attempts, retryAt: null });
-        this.feed('measure', team.teamKey, `not measured after ${attempts} attempts`);
-        return;
-      }
-      const wait = Math.max(SHARE_RETRY_MS[attempts - 1]!, (read.retryAfterS ?? 0) * 1000);
-      this.deps.plan.writeTeamShare({ ...base, open: null, unmarked: null, word: 'deferred', attempts, retryAt: now + wait });
-      this.feed('measure', team.teamKey, `deferred, attempt ${attempts}`);
+      const v = shareRefusalVerdict(prior?.attempts ?? 0, read.retryAfterS, now);
+      this.deps.plan.writeTeamShare({ ...base, open: null, unmarked: null, ...v });
+      this.feed('measure', team.teamKey, v.word === 'unmeasured' ? `not measured after ${v.attempts} attempts` : `deferred, attempt ${v.attempts}`);
     });
   }
 
@@ -348,10 +340,7 @@ export class LinearRollout {
         if (newestOf(plan.migrationsOf(), m)?.id !== m.id || m.report?.reread?.[r.identifier] !== undefined) continue;
         const fresh = m.report ?? { skipped: [], waiting: [], movedSince: [], milestonesLeft: [] };
         const tries = (fresh.rereadTries?.[r.identifier] ?? 0) + 1;
-        const rate = typeof r.read === 'object' && 'rate' in r.read;
-        // A result, a non-rate refusal or a missing issue ends it; a rate refusal ends it only at the attempt cap.
-        const result: 'reopened' | 'closed' | 'unknown' | null = r.read === 'closed' || r.read === 'reopened' ? r.read
-          : rate && tries < REREAD_ATTEMPTS ? null : 'unknown';
+        const result = rereadVerdict(typeof r.read === 'string' ? r.read : 'rate' in r.read ? 'rate' : 'refused', tries);
         const next = { ...fresh, rereadTries: { ...(fresh.rereadTries ?? {}), [r.identifier]: tries }, ...(result === null ? {} : { reread: { ...(fresh.reread ?? {}), [r.identifier]: result } }) };
         if (plan.setMigration(m.id, ['applied'], { report: next }, this.deps.now()) && result !== null) this.feed('collect', m.teamKey, `${r.identifier} ${result}`);
       }
