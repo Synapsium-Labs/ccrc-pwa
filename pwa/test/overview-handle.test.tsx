@@ -268,13 +268,13 @@ describe('the handle (C1)', () => {
   it("a pull is the primary pointer's, pressed with the main button: a second finger, a right press and a cancel start, move and end nothing", () => {
     open(390);
     const h = handle()!;
-    // A second finger lands below the first, pulls up past the threshold from its own press, and lifts: nothing opens, and
-    // the first finger's pull still stands.
+    // A second finger lands below the first, pulls up past the threshold from its own press and from the first finger's,
+    // and lifts: nothing opens, and the first finger's pull still stands.
     down(h, { pointerId: 1, clientY: 700 });
     down(h, { pointerId: 2, isPrimary: false, clientY: 760 });
-    move(h, { pointerId: 2, isPrimary: false, clientY: 700 });
+    move(h, { pointerId: 2, isPrimary: false, clientY: 700 - PULL_OPEN_PX });
     expect(sheet(), "the second finger's pull").toBeNull();
-    up(h, { pointerId: 2, isPrimary: false, clientY: 700 });
+    up(h, { pointerId: 2, isPrimary: false, clientY: 700 - PULL_OPEN_PX });
     expect(captured, "only the first finger's pointer is captured").toEqual([1]);
     act(() => { move(h, { pointerId: 1, clientY: 700 - PULL_OPEN_PX }); });
     expect(sheet(), "the first finger's pull opens it").not.toBeNull();
