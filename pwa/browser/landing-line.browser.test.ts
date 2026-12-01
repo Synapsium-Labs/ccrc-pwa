@@ -12,6 +12,11 @@
 // once first (`unroll`); the fifth reads the rolled-up block: its summary's fit, Enter and Space, the choice kept across
 // a re-read and Instrument's view switch, and a reload that rolls every block up again.
 //
+// Desktop polish wave 216 (plan wave E3, the coordinator's ruling 4): the card draws a one-line marker, "N in the landing
+// line", and the line itself is drawn in the sheet the marker opens (and in the session overview card). Every case opens
+// its project's sheet first (`open`'s last argument, or `lineSheet`), and what was measured against the card is measured
+// against the sheet's panel; the marker's own fit and focus are a family of their own.
+//
 //   CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/landing-line.browser.test.ts
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core';
@@ -104,7 +109,24 @@ afterAll(async () => {
   await server?.close();
 });
 
-async function open(skin: string, theme: string, width: number, c: Line): Promise<OpenedApp> {
+/** Wave 216: the project card's marker of `project`, the one drawn. */
+const markerOf = (page: Page, project: string): Locator =>
+  page.locator(`.landing-marker-door[aria-label^="Landing line of ${project}: "] >> visible=true`).first();
+/** Wave 216: the sheet the marker of `project` opens. */
+const sheetOf = (page: Page, project: string): Locator => page.getByRole('dialog', { name: `Landing line of ${project}`, exact: true });
+/** Wave 216: tap the marker of `project` and wait for its sheet to hold the line. */
+async function lineSheet(page: Page, project: string): Promise<void> {
+  await markerOf(page, project).click();
+  await sheetOf(page, project).locator(`section.landing-line[aria-label="Landing line of ${project}"]`).waitFor({ timeout: 10_000 });
+}
+/** Close the line's sheet with Escape, and wait for it to go. */
+async function closeSheet(page: Page, project: string): Promise<void> {
+  await page.keyboard.press('Escape');
+  await sheetOf(page, project).waitFor({ state: 'detached' });
+}
+
+/** Open the fleet, wait for the cards' markers, and (wave 216) open `sheetFor`'s line in its sheet unless it is `null`. */
+async function open(skin: string, theme: string, width: number, c: Line, sheetFor: Project | null = 'project-a'): Promise<OpenedApp> {
   const opened = await openApp(browser!, { skin, theme, width }, FIXTURE);
   await opened.ctx.addInitScript(([key]) => {
     try { localStorage.setItem(key, 'project'); } catch { /* the default mode is then measured, and the line is absent */ }
@@ -112,11 +134,13 @@ async function open(skin: string, theme: string, width: number, c: Line): Promis
   await routeLine(opened.ctx, c);
   await opened.page.goto(server!.origin + '/fleet');
   await expectStampedTheme(opened.page, theme);
-  await opened.page.waitForSelector('section.landing-line', { timeout: 20_000 });
+  await opened.page.waitForSelector('.landing-marker', { timeout: 20_000 });
   await opened.page.evaluate(async () => { await document.fonts.ready; });
+  if (sheetFor !== null) await lineSheet(opened.page, sheetFor);
   return opened;
 }
-const regionOf = (page: Page, project: string): Locator => page.locator(`section.landing-line[aria-label="Landing line of ${project}"] >> visible=true`).first();
+/** The line of `project`, as the marker's sheet draws it (wave 216; on the card until then). */
+const regionOf = (page: Page, project: string): Locator => sheetOf(page, project).locator(`section.landing-line[aria-label="Landing line of ${project}"]`).first();
 const button = (scope: Page | Locator, name: string): Locator => scope.getByRole('button', { name, exact: true }).first();
 /** Desktop polish wave 192: the block's disclosure, the title. The block starts rolled up. */
 const toggleOf = (page: Page, project: string): Locator => button(regionOf(page, project), 'Landing line');
@@ -129,10 +153,11 @@ const focusedName = (page: Page): Promise<string> => page.evaluate(() => {
   const el = document.activeElement as HTMLElement | null;
   return el === null ? '' : (el.getAttribute('aria-label') ?? el.textContent ?? '').trim();
 });
-/** Every control of the block at the tap floor, the block not wider than its card, its focus rings inside the window. */
+/** Every control of the block at the tap floor, the block not wider than its sheet's panel (the card until wave 216), its
+ *  focus rings inside the window. */
 const measureBlock = (page: Page, project: string) => page.evaluate((p) => {
   const block = [...document.querySelectorAll<HTMLElement>(`section.landing-line[aria-label="Landing line of ${p}"]`)].find((el) => el.offsetParent !== null)!;
-  const card = block.closest<HTMLElement>('section.proj-card')!;
+  const card = block.closest<HTMLElement>('[role="dialog"]')!;
   return {
     vw: innerWidth,
     buttons: [...block.querySelectorAll<HTMLElement>('button')].map((b) => { const r = b.getBoundingClientRect(); return { name: b.getAttribute('aria-label') ?? '', h: r.height, left: r.left, right: r.right }; }),
@@ -141,11 +166,11 @@ const measureBlock = (page: Page, project: string) => page.evaluate((p) => {
     pageX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
   };
 }, project);
-/** Wave 192: the rolled-up block's fit. Its buttons (the disclosure alone), and its summary: inside the card, not running
- *  sideways, and how many lines it wraps to. */
+/** Wave 192: the rolled-up block's fit. Its buttons (the disclosure alone), and its summary: inside its sheet's panel (the
+ *  card until wave 216), not running sideways, and how many lines it wraps to. */
 const measureRolled = (page: Page, project: string) => page.evaluate((p) => {
   const block = [...document.querySelectorAll<HTMLElement>(`section.landing-line[aria-label="Landing line of ${p}"]`)].find((el) => el.offsetParent !== null)!;
-  const card = block.closest<HTMLElement>('section.proj-card')!;
+  const card = block.closest<HTMLElement>('[role="dialog"]')!;
   const s = block.querySelector<HTMLElement>('.landing-line-summary');
   const cr = card.getBoundingClientRect();
   let summary: { left: number; right: number; overflow: number; lines: number } | null = null;
@@ -166,6 +191,18 @@ const measureRolled = (page: Page, project: string) => page.evaluate((p) => {
   };
 }, project);
 const summaryOf = (page: Page, project: string): Promise<string | null> => regionOf(page, project).locator('.landing-line-summary').textContent();
+/** Wave 216: the card's marker: its height, its edges, its card's and the page's sideways overflow. */
+const measureMarker = (page: Page, project: string) => page.evaluate((p) => {
+  const door = [...document.querySelectorAll<HTMLElement>(`.landing-marker-door[aria-label^="Landing line of ${p}: "]`)].find((el) => el.offsetParent !== null)!;
+  const card = door.closest<HTMLElement>('section.proj-card')!;
+  const r = door.getBoundingClientRect();
+  const cr = card.getBoundingClientRect();
+  return {
+    vw: innerWidth, h: r.height, left: r.left, right: r.right, card: { left: cr.left, right: cr.right },
+    cardOverflow: card.scrollWidth - card.clientWidth,
+    pageX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  };
+}, project);
 interface AxNode { nodeId: string; ignored: boolean; role?: { value: string }; name?: { value: string }; childIds?: string[] }
 /** Wave 192 (D-9153): what Chrome's own accessibility tree holds under the block's region, read over CDP, because the open
  *  body is drawn with `display: contents`, a box under which some engines have dropped roles. Chromium only: this file
@@ -289,8 +326,9 @@ for (const skin of [REFINED, INSTRUMENT]) {
           const c = fiveLine();
           const { ctx, page, errors } = await open(skin, theme, width, c);
           try {
-            // The empty line's card draws no block.
+            // The empty line's card draws no block, and (wave 216) no marker.
             await expect.poll(() => page.locator('section.landing-line[aria-label="Landing line of project-b"]').count()).toBe(0);
+            expect(await page.locator('.landing-marker-door[aria-label^="Landing line of project-b: "]').count()).toBe(0);
             const a = regionOf(page, 'project-a');
             await unroll(page, 'project-a');
             expect(await a.getByRole('status').textContent()).toBe('Next to land: #101.');
@@ -307,7 +345,7 @@ for (const skin of [REFINED, INSTRUMENT]) {
               expect(b.right, `${b.name}'s ring inside the window`).toBeLessThanOrEqual(m.vw - 2);
             }
             expect(m.blockOverflow, 'nothing in the block runs sideways').toBeLessThanOrEqual(1);
-            expect(m.cardOverflow, 'nothing in the card runs sideways').toBeLessThanOrEqual(1);
+            expect(m.cardOverflow, 'nothing in the sheet runs sideways').toBeLessThanOrEqual(1);
             expect(m.pageX, 'no sideways page scroll').toBeLessThanOrEqual(0);
 
             // Pause: one POST whose answer says paused while the re-read after it still reads running (fix round 1, F4), so
@@ -336,7 +374,8 @@ for (const skin of [REFINED, INSTRUMENT]) {
             await button(a, "Withdraw #107 from project-a's landing line").click();
             const dialog107 = page.getByRole('dialog', { name: 'Withdraw #107?' });
             await dialog107.waitFor();
-            expect(await page.evaluate(() => document.activeElement?.closest('[role="dialog"]') !== null), 'focus moved into the sheet').toBe(true);
+            // Wave 216: the withdraw sheet stacks over the line's sheet; the focus moves into the withdraw sheet itself.
+            await expect.poll(() => dialog107.evaluate((d) => d.contains(document.activeElement)), { message: 'focus moved into the sheet' }).toBe(true);
             await button(dialog107, 'Cancel').click();
             await dialog107.waitFor({ state: 'detached' });
             await expect.poll(() => focusedName(page)).toBe("Withdraw #107 from project-a's landing line");
@@ -346,7 +385,7 @@ for (const skin of [REFINED, INSTRUMENT]) {
             await button(a, "Withdraw #104 from project-a's landing line").click();
             const dialog = page.getByRole('dialog', { name: 'Withdraw #104?' });
             await dialog.waitFor();
-            expect(await page.evaluate(() => document.activeElement?.closest('[role="dialog"]') !== null), 'focus moved into the sheet').toBe(true);
+            await expect.poll(() => dialog.evaluate((d) => d.contains(document.activeElement)), { message: 'focus moved into the sheet' }).toBe(true);
             c.next = () => {
               c.answers['project-a'] = () => line('project-a', FIVE().filter((e) => e.pr !== 104));
               return { status: 200, body: { ok: true, entry: { ...entry('project-a', 104), state: 'withdrawn' }, previous: entry('project-a', 104), changed: true, seq: 6, notices: [NOTICE] } };
@@ -397,7 +436,7 @@ for (const skin of [REFINED, INSTRUMENT]) {
           const c = fiveLine();
           const only = entry('project-c', 301);
           c.answers['project-c'] = () => line('project-c', [only]);
-          const { ctx, page, errors } = await open(skin, theme, width, c);
+          const { ctx, page, errors } = await open(skin, theme, width, c, 'project-c');
           try {
             const cc = regionOf(page, 'project-c');
             await unroll(page, 'project-c');
@@ -414,14 +453,20 @@ for (const skin of [REFINED, INSTRUMENT]) {
             expect(await dialog.textContent()).toContain('Told lane-a-project-a, its coordinator.');
             await button(dialog, 'Done').click();
             await dialog.waitFor({ state: 'detached' });
+            // Wave 216: the line's sheet stays open and says the line is empty; closing it leaves the card focused, its
+            // marker gone with the line.
+            await sheetOf(page, 'project-c').getByText('Nothing is in the landing line now.').waitFor();
+            await closeSheet(page, 'project-c');
+            expect(await page.locator('.landing-marker-door[aria-label^="Landing line of project-c: "]').count()).toBe(0);
             await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('proj-card') === true)).toBe(true);
 
             // The same line answering landing-entry-terminal: the sentence and the gone line stay until the sheet is closed.
             c.answers['project-c'] = () => line('project-c', [only]);
             await expect.poll(async () => {
               await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-              return page.locator('section.landing-line[aria-label="Landing line of project-c"]').count();
+              return page.locator('.landing-marker-door[aria-label^="Landing line of project-c: "] >> visible=true').count();
             }, { timeout: 15_000 }).toBeGreaterThan(0);
+            await lineSheet(page, 'project-c');
             // Wave 192: the block came back on a later read still open, as the operator left it; no second tap.
             expect(await toggleOf(page, 'project-c').getAttribute('aria-expanded')).toBe('true');
             await button(regionOf(page, 'project-c'), "Withdraw #301 from project-c's landing line").click();
@@ -445,9 +490,10 @@ for (const skin of [REFINED, INSTRUMENT]) {
         it(`at ${width}px: Resume on a line with no entries removes the block and puts the focus on the card`, async () => {
           const c = fiveLine();
           c.answers['project-c'] = () => line('project-c', [], true);
-          const { ctx, page, errors } = await open(skin, theme, width, c);
+          const { ctx, page, errors } = await open(skin, theme, width, c, 'project-c');
           try {
             const cc = regionOf(page, 'project-c');
+            expect(await markerOf(page, 'project-c').textContent()).toBe('Landing line paused');
             expect(await cc.getByRole('status').textContent()).toBe('Paused by you. Nothing lands.');
             await unroll(page, 'project-c');
             c.next = () => {
@@ -456,6 +502,9 @@ for (const skin of [REFINED, INSTRUMENT]) {
             };
             await button(cc, 'Resume line for project-c').click();
             await expect.poll(() => page.locator('section.landing-line[aria-label="Landing line of project-c"]').count()).toBe(0);
+            // Wave 216: the sheet says the line is empty until it is closed, and then the card holds the focus.
+            await sheetOf(page, 'project-c').getByText('Nothing is in the landing line now.').waitFor();
+            await closeSheet(page, 'project-c');
             await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('proj-card') === true)).toBe(true);
             expect(c.posts).toEqual([{ path: '/api/landing/pause', body: { project: 'project-c', paused: false } }]);
             expect(errors).toEqual([]);
@@ -476,19 +525,37 @@ for (const skin of [REFINED, INSTRUMENT]) {
             },
             posts: [], next: null,
           };
-          const { ctx, page, errors } = await open(skin, theme, width, c);
+          const { ctx, page, errors } = await open(skin, theme, width, c, null);
           try {
+            // Wave 216: each card draws its marker, saying how many entries its line holds, at the tap floor and inside
+            // its card; no card draws a line.
+            expect(await markerOf(page, 'project-a').textContent()).toBe('5 in the landing line');
+            expect(await markerOf(page, 'project-b').textContent()).toBe('13 in the landing line');
+            expect(await markerOf(page, 'project-c').textContent()).toBe('1 in the landing line');
+            expect(await page.locator('section.proj-card section.landing-line').count(), 'no card draws a line').toBe(0);
             for (const p of PROJECTS) {
-              await regionOf(page, p).waitFor();
+              const m = await measureMarker(page, p);
+              expect(m.h, `${p}'s marker at the tap floor`).toBeGreaterThanOrEqual(44);
+              expect(m.left, `${p}'s marker ring inside the window`).toBeGreaterThanOrEqual(2);
+              expect(m.right, `${p}'s marker ring inside the window`).toBeLessThanOrEqual(m.vw - 2);
+              expect(m.left, `${p}'s marker inside its card`).toBeGreaterThanOrEqual(m.card.left);
+              expect(m.right, `${p}'s marker inside its card`).toBeLessThanOrEqual(m.card.right);
+              expect(m.cardOverflow, `${p}: nothing in the card runs sideways`).toBeLessThanOrEqual(1);
+              expect(m.pageX, 'no sideways page scroll').toBeLessThanOrEqual(0);
+            }
+            const summaries: Record<Project, string> = {
+              'project-a': '5 in line: #101, #104, #107 (waiting on a withdrawn entry), #102 (sent back), #109 (set aside)',
+              'project-b': `13 in line: ${THIRTEEN().slice(0, 12).map((x) => `#${x.pr}`).join(', ')} and 1 more`,
+              'project-c': 'One in line: #301',
+            };
+            const statuses: Partial<Record<Project, string>> = { 'project-a': 'Next to land: #101.', 'project-c': 'Paused by you. Nothing lands.' };
+            for (const p of PROJECTS) {
+              await lineSheet(page, p);
               expect(await toggleOf(page, p).getAttribute('aria-expanded'), p).toBe('false');
               expect(await regionOf(page, p).getByRole('button').count(), `${p}: the disclosure is the block's only control`).toBe(1);
-            }
-            expect(await regionOf(page, 'project-a').getByRole('status').textContent()).toBe('Next to land: #101.');
-            expect(await summaryOf(page, 'project-a')).toBe('5 in line: #101, #104, #107 (waiting on a withdrawn entry), #102 (sent back), #109 (set aside)');
-            expect(await summaryOf(page, 'project-b')).toBe(`13 in line: ${THIRTEEN().slice(0, 12).map((x) => `#${x.pr}`).join(', ')} and 1 more`);
-            expect(await regionOf(page, 'project-c').getByRole('status').textContent()).toBe('Paused by you. Nothing lands.');
-            expect(await summaryOf(page, 'project-c')).toBe('One in line: #301');
-            for (const p of PROJECTS) {
+              const status = statuses[p];
+              if (status !== undefined) expect(await regionOf(page, p).getByRole('status').textContent()).toBe(status);
+              expect(await summaryOf(page, p)).toBe(summaries[p]);
               const m = await measureRolled(page, p);
               for (const b of m.buttons) {
                 expect(b.h, `${p} ${b.name} at the tap floor`).toBeGreaterThanOrEqual(44);
@@ -496,14 +563,18 @@ for (const skin of [REFINED, INSTRUMENT]) {
                 expect(b.right, `${p} ${b.name}'s ring inside the window`).toBeLessThanOrEqual(m.vw - 2);
               }
               expect(m.summary, `${p} draws its summary`).not.toBeNull();
-              expect(m.summary!.left, `${p}: the summary inside its card`).toBeGreaterThanOrEqual(m.card.left);
-              expect(m.summary!.right, `${p}: the summary inside its card`).toBeLessThanOrEqual(m.card.right);
+              expect(m.summary!.left, `${p}: the summary inside its sheet`).toBeGreaterThanOrEqual(m.card.left);
+              expect(m.summary!.right, `${p}: the summary inside its sheet`).toBeLessThanOrEqual(m.card.right);
               expect(m.summary!.overflow, `${p}: the summary does not run sideways`).toBeLessThanOrEqual(1);
               expect(m.blockOverflow, `${p}: nothing in the block runs sideways`).toBeLessThanOrEqual(1);
-              expect(m.cardOverflow, `${p}: nothing in the card runs sideways`).toBeLessThanOrEqual(1);
+              expect(m.cardOverflow, `${p}: nothing in the sheet runs sideways`).toBeLessThanOrEqual(1);
               expect(m.pageX, 'no sideways page scroll').toBeLessThanOrEqual(0);
+              if (p === 'project-b' && width <= 390) expect(m.summary!.lines, 'thirteen entries wrap at phone width').toBeGreaterThanOrEqual(2);
+              await closeSheet(page, p);
+              // The sheet gives the focus back to the marker that opened it.
+              await expect.poll(() => focusedName(page)).toBe(`Landing line of ${p}: ${(await markerOf(page, p).textContent()) ?? ''}`);
             }
-            if (width <= 390) expect((await measureRolled(page, 'project-b')).summary!.lines, 'thirteen entries wrap at phone width').toBeGreaterThanOrEqual(2);
+            await lineSheet(page, 'project-a');
             // Rolled up, Chrome's tree holds the disclosure and the status, and no pause control, list or Withdraw.
             const rolled = await axUnder(page, 'project-a');
             expect(rolled.filter((n) => n.role === 'button').map((n) => n.name)).toEqual(['Landing line']);
@@ -540,24 +611,32 @@ for (const skin of [REFINED, INSTRUMENT]) {
             await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
             await reread;
             expect(await toggleOf(page, 'project-a').getAttribute('aria-expanded')).toBe('true');
+            // Wave 216: the choice is kept when the sheet closes and opens again; the other lines stay rolled up.
+            await closeSheet(page, 'project-a');
+            await lineSheet(page, 'project-a');
+            expect(await toggleOf(page, 'project-a').getAttribute('aria-expanded'), 'still open in a new sheet').toBe('true');
+            await closeSheet(page, 'project-a');
+            await lineSheet(page, 'project-b');
             expect(await toggleOf(page, 'project-b').getAttribute('aria-expanded')).toBe('false');
+            await closeSheet(page, 'project-b');
 
             // Instrument draws the cards in its Project view: a switch to Status unmounts them, and back draws them open.
             if (skin === INSTRUMENT) {
               await page.getByRole('radio', { name: 'Status', exact: true }).first().click();
-              await expect.poll(() => page.locator('section.landing-line[aria-label="Landing line of project-a"] >> visible=true').count()).toBe(0);
+              await expect.poll(() => page.locator('.landing-marker-door >> visible=true').count()).toBe(0);
               await page.getByRole('radio', { name: 'Project', exact: true }).first().click();
-              await regionOf(page, 'project-a').waitFor();
+              await lineSheet(page, 'project-a');
               expect(await toggleOf(page, 'project-a').getAttribute('aria-expanded'), 'still open after Status and back').toBe('true');
-              expect(await toggleOf(page, 'project-b').getAttribute('aria-expanded')).toBe('false');
+              await closeSheet(page, 'project-a');
             }
 
             // A reload starts every block rolled up: the choice was never stored in the browser.
             await page.reload();
-            await page.waitForSelector('section.landing-line', { timeout: 20_000 });
+            await page.waitForSelector('.landing-marker', { timeout: 20_000 });
             for (const p of PROJECTS) {
-              await regionOf(page, p).waitFor();
+              await lineSheet(page, p);
               expect(await toggleOf(page, p).getAttribute('aria-expanded'), `${p} after the reload`).toBe('false');
+              await closeSheet(page, p);
             }
             expect(errors).toEqual([]);
           } finally {
