@@ -5,7 +5,7 @@ import {
   type IssueSnapshotRow, type MapContext, type MoveRow, type PlanFacts,
 } from '../src/linear/migrationPolicy.js';
 import {
-  awaitsFollowUp, bindingRefusalOf, budgetedSends, definitiveRefusal, putBackRefusalVerdict, cutoverSubject, cutoverVerdict, executorTurn, hierarchyStateOf, proposeMail, failedReportItemInput, issueVerdict, migrationSettled, MIGRATION_SEND_BUDGET, MIGRATION_REFUSAL_BUDGET, terminalWord, putBackVerdict, startVerdict,
+  awaitsFollowUp, bindingRefusalOf, budgetedSends, definitiveRefusal, putBackRefusalVerdict, cutoverSubject, cutoverVerdict, executorTurn, hierarchyStateOf, proposeMail, failedReportItemInput, issueVerdict, migrationSettled, MIGRATION_SEND_BUDGET, MIGRATION_REFUSAL_BUDGET, terminalWord, budgetedRefusals, putBackVerdict, startVerdict,
   type MigrationFacts,
 } from '../src/linear/migrationPolicy.js';
 import { ISSUE_MOVE_FIELDS, OWNED_FIELDS } from '../src/linear/driftPolicy.js';
@@ -564,6 +564,10 @@ describe('issueVerdict (P7): the read first', () => {
     expect(issueVerdict(o({ sends: 0, refusals: MIGRATION_REFUSAL_BUDGET, read: after }))).toBe('applied');
     expect(issueVerdict(o({ sends: 0, refusals: MIGRATION_REFUSAL_BUDGET, read: snap({ team: 'TEAM-C', project: 'p-9' }) }))).toBe('skip');
     expect(issueVerdict(o({ sends: 0, refusals: MIGRATION_REFUSAL_BUDGET, before: null }))).toBe('hold');
+  });
+  it('F2: budgetedRefusals counts a close row\'s state refusals and an adopted row\'s none', () => {
+    expect(budgetedRefusals({ adopted: false, stateRefusals: 3 })).toBe(3);
+    expect(budgetedRefusals({ adopted: true, stateRefusals: 3 })).toBe(0);
   });
   it('F2: the refusal budget is the send budget; its terminal word is rate-limited, a definitive refusal keeps its own', () => {
     expect(MIGRATION_REFUSAL_BUDGET).toBe(MIGRATION_SEND_BUDGET);

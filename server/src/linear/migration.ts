@@ -46,7 +46,7 @@ import { LinearRollout, type RolloutDeps } from './rollout.js';
 import { rolloutOwnerItemInput, rolloutOwnerItemTitle } from './rolloutPolicy.js';
 import type { LinearStoreRead } from './store.js';
 import {
-  applySteps, awaitsFollowUp, bindingRefusalOf, budgetedSends, checkMap, closerRelation, countsOfMap, cutoverSubject, cutoverVerdict, declareMail, executorTurn, expectOfOwned, failedReportItemInput, finishedComment,
+  applySteps, awaitsFollowUp, bindingRefusalOf, budgetedRefusals, budgetedSends, checkMap, closerRelation, countsOfMap, cutoverSubject, cutoverVerdict, declareMail, executorTurn, expectOfOwned, failedReportItemInput, finishedComment,
   hierarchyStateOfRow, issueVerdict, mapItemInput, MIGRATION_SEND_BUDGET, parseMapProposal, resolveMapProposal,
   definitiveRefusal, terminalWord, programmeOfEntry, proposeMail, putBackRefusalVerdict, putBackSteps, putBackVerdict, reconcileMove, replacementComment, reportCounts,
   reportItemInput, returnMail, shedTaken, startVerdict, NO_TEAM_KEY, ticketKeyOf, ticketKindOf,
@@ -811,7 +811,7 @@ export class LinearMigration {
   }
   /** The state write's proven refusals on a close row (review fix round 1, F2); an adopted row's sends are the sync's, so 0. */
   private refusalsOf(row: MoveRowStored): number {
-    return typeof row.after['ticketId'] === 'number' ? 0 : num(row.after['stateRefusals']);
+    return budgetedRefusals({ adopted: typeof row.after['ticketId'] === 'number', stateRefusals: num(row.after['stateRefusals']) });
   }
   /** The durable `report.failed` entry of an issue the executor gave up on, written once, before the row is set aside or flagged. */
   private recordFailed(m: MigrationRow, identifier: string, word: string): void {
@@ -1217,7 +1217,7 @@ export class LinearMigration {
       const limit = update.ok ? null : rateOf(update);
       if (update.ok) stampClosed();
       else if (limit !== null) {
-        if (limit.from === 'share') mark({ stateSends: n });
+        if (limit.from === 'share') mark({ stateSends: n, refusal: prior });   // proven unsent: a prior unknown refusal stays too
         // A Linear 429 to this write: THIS attempt did not apply (never evidence about an earlier one), so its mark goes back to its
         // own counter, a prior unknown refusal stays as it was, and the next send waits for Linear's retry time.
         else mark({ stateSends: n, refusal: prior, stateRefusals: num(after['stateRefusals']) + 1, stateRetryAt: Math.max(num(after['stateRetryAt']), this.deps.now() + limit.retryAfterS * 1000) });

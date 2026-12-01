@@ -7,7 +7,7 @@ import { InboundLane } from '../src/linear/inboundLane.js';
 import { readLinearStore } from '../src/linear/store.js';
 import { adoptIssueBindingInTx, applyPlanChanges, NO_PLAN_CHANGES, takeInboundIntoEpic, type NewTicket, type PlanChanges } from '../src/coord/planStore.js';
 import { cleanMigRigs, entry, leaf, migRig, ok, fail, SLUG, T, U, OWNER, VIEWER, type MigRig } from './migrationRig.js';
-import { WS } from './linearProxyRig.js';
+import { WS, seedSlot } from './linearProxyRig.js';
 import type { CcrcOpOutcome } from '../src/linear/ccrcCall.js';
 
 afterEach(() => { vi.restoreAllMocks(); cleanMigRigs(); });
@@ -1294,13 +1294,26 @@ describe('the executor (P7, P8, P9; D-9222)', () => {
     const r = await migRig();
     r.addIssue(2);
     let first = true;
-    r.override.current = (ask) => (isState(ask) && first ? (first = false, rate(100)) : undefined);
+    let shareOnce = false;
+    r.override.current = (ask) => {
+      if (isState(ask) && first) { first = false; return rate(100); }
+      if (ask.op === 'teamOpenIssues' && shareOnce) { shareOnce = false; return limited('share'); }
+      return undefined;
+    };
     const id = await r.approved([entry(2, 'stale')]);
     await r.tick(1_000);
     const at = rowOf(r, id, 2).after['stateRetryAt'] as number;
     expect(at).toBeGreaterThanOrEqual(r.t.now + 100_000 - 1);
     expect(stateSends(r)).toHaveLength(1);
-    r.restart();                                                      // a fresh process has no in-process rest
+    // A later share refusal with a short wait overwrites the in-process rest, so only the row's stateRetryAt holds the send back.
+    shareOnce = true;
+    await r.mig.readTeamOpen(r.workspaceId, 'AAA', null);
+    expect(r.mig.resting()).toBe(true);
+    await r.tick(2_000);
+    expect(r.mig.resting()).toBe(false);                              // the rest is spent; the gate is not
+    expect(r.t.now).toBeLessThan(at);
+    expect(stateSends(r)).toHaveLength(1);
+    r.restart();                                                   // a fresh process has no in-process rest
     await r.tick(31_000);                                             // before stateRetryAt
     expect(r.t.now).toBeLessThan(at);
     expect(stateSends(r)).toHaveLength(1);
@@ -1311,6 +1324,39 @@ describe('the executor (P7, P8, P9; D-9222)', () => {
     expect(r.t.now).toBeGreaterThanOrEqual(at);
     expect(stateSends(r)).toHaveLength(2);
     expect(r.stateOf(id)).toBe('applied');
+  });
+
+  it('F2: a later 429 with a shorter Retry-After never shortens the stored stateRetryAt', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let n = 0;
+    r.override.current = (ask) => {
+      if (!isState(ask)) return undefined;
+      n += 1;
+      if (n === 1) return rate(100);
+      if (n === 2) { r.t.now -= 200_000; return rate(10); }           // the clock steps back during the call
+      return undefined;
+    };
+    const id = await r.approved([entry(2, 'stale')]);
+    await r.tick(1_000);
+    const at = rowOf(r, id, 2).after['stateRetryAt'] as number;
+    r.t.now = at;                                                     // the gate has just opened
+    await r.mig.tick();
+    expect(n).toBe(2);
+    expect(rowOf(r, id, 2).after['stateRefusals']).toBe(2);
+    expect(rowOf(r, id, 2).after['stateRetryAt']).toBe(at);
+  });
+
+  it('F2: a share refusal after a timeout keeps the timeout\'s refusal on the row and its mark', async () => {
+    const r = await migRig();
+    r.addIssue(2);
+    let n = 0;
+    r.override.current = (ask) => { if (!isState(ask)) return undefined; n += 1; return n === 1 ? fail('timeout', true) : n === 2 ? limited('share') : undefined; };
+    const id = await r.approved([entry(2, 'stale')]);
+    await r.tick(); await r.tick();
+    expect(n).toBe(2);
+    expect(rowOf(r, id, 2).after['stateSends']).toBe(1);
+    expect(rowOf(r, id, 2).after['refusal']).toEqual(expect.objectContaining({ word: 'timeout', maybeSent: true }));
   });
 
   it('F2: one transient Linear 429, then ok: applied, no failure, one proven refusal', async () => {
@@ -1363,9 +1409,10 @@ describe('the executor (P7, P8, P9; D-9222)', () => {
     let other = true;
     a.override.current = async (ask) => {
       if (ask.op === 'teamOpenIssues' && !other) return rate(1);
-      if (other && ask.op === 'issueOwned') { other = false; await a.mig.readTeamOpen(a.workspaceId, 'AAA', null); }   // the rollout's read, mid-tick
+      if (other && ask.op === 'issueOwned') { other = false; await a.mig.readTeamOpen(a.workspaceId, 'BBB', null); }   // the rollout's read of another team, mid-tick
       return undefined;
     };
+    await seedSlot(a.ccrcDir, 'a', { teams: [...WS.a.teams, ...WS.b.teams] });   // the workspace has a second team to read
     const ia = await a.approved([entry(2, 'stale')]);
     await a.until(() => a.stateOf(ia) === 'applied', 6);
     expect(a.stateOf(ia)).toBe('applied');

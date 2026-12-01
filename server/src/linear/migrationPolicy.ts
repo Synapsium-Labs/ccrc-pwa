@@ -424,6 +424,10 @@ export function putBackRefusalVerdict(o: { before: IssueSnapshot; expect: Partia
 export const budgetedSends = (o: { adopted: boolean; commented: boolean; stateSends: number }): number =>
   o.adopted || o.commented ? o.stateSends : 0;
 
+/** The proven refusals of the write a move row would send next, as `issueVerdict` reads them (review fix round 1, F2): a close row's
+ *  `stateRefusals`; an adopted row's sends are the sync's, so it has none. */
+export const budgetedRefusals = (o: { adopted: boolean; stateRefusals: number }): number => (o.adopted ? 0 : o.stateRefusals);
+
 /** The failed-cutover proof (P8), through the sync's own create recovery. `failed` is the first object the apply needs whose
  *  binding is failed; `probe` what the report holds of the one probe. No failed object: go on. A failed object with no probe
  *  for that binding: probe it (`to` by the requeue rule). Only a definitive failure AFTER the probe (class `fail`; not
