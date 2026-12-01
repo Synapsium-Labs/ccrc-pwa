@@ -1,0 +1,129 @@
+// The session document drawer (spec 2026-11-30 4.3, 5.3, 5.4, 6.1, 6.3, 7.1-7.4, 8.2; plan build wave 2, Task 2.5): the Docs reader in a
+// `stops` Sheet, under its own Docs host. One `DocsScreen` (`surface="drawer"`) sits under `DocsHostContext` with the drawer adapter
+// (`drawerDocsHost.ts`), so every address it reads and every follow it makes stays in memory and never reaches the browser's history.
+//
+// ONE OPENING PER TOKEN. The inner component is keyed by `open.token`: it holds the drawer host and the stop, so a new opening starts
+// fresh at its own address, and `open: null` unmounts it and discards both. SUSPENDED (sign-in lost, spec 7.4): the Sheet is not rendered
+// at all, so it unmounts at once with no exit animation and its focus trap goes with it; this component, its host and its stop stay
+// mounted, so the address and the stop are kept, and the Docs screen reads again when the Sheet comes back. The give-back of focus is
+// asked at the Sheet's unmount, so it reads a ref the render before the unmount has already written (`'nothing'` while suspended).
+//
+// Ring L4 delivery: a component that composes the Sheet, the adapter and the screen; the words are `docsDrawerWords.ts`'s, the list of
+// addresses is `docsDrawerHistory.ts`'s, and the sizing is `docsDrawer.css`'s.
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { Sheet } from '@overlord/ui';
+import { DocsScreen } from '../screens/DocsScreen';
+import { useKeyboardInset } from '../lib/keyboard';
+import { DocsHostContext } from './docsHost';
+import { DRAWER_WORDS, drawerTitle } from './docsDrawerWords';
+import { useDrawerDocsHost } from './drawerDocsHost';
+import './docsDrawer.css';
+
+/** The Docs screen's own dependencies, which the app never passes (the defaults apply). A TEST SEAM: only a test passes it, to
+ *  hand the real screen fixture loaders, a parser and a fake reader mount, as `DocsScreen`'s own props do. */
+export type DocsDrawerTestSeam = Pick<ComponentProps<typeof DocsScreen>, 'loaders' | 'parser' | 'reader' | 'folders' | 'readSettings'>;
+
+export interface DocsDrawerOpen {
+  /** One opening per token: a new token starts the drawer afresh at its `href`. */
+  readonly token: string;
+  /** The in-app address the drawer opens at, with its `#fragment` if it names one. */
+  readonly href: string;
+  /** The element the opening came from, which takes focus back at close while it is still in the document. */
+  readonly opener: HTMLElement | null;
+}
+
+/** Below this rest height (px) the drawer opens expanded and offers no Collapse (spec 5.2). */
+const REST_MIN_PX = 320;
+const REST_SHARE = 0.66;
+
+/** Whether rest would be too short at the window's current height. */
+const restTooShort = (): boolean => Math.round(REST_SHARE * window.innerHeight) < REST_MIN_PX;
+
+/** An in-app href split at its first `#`: the address and the fragment, `null` when absent or empty. */
+function splitFragment(href: string): { readonly address: string; readonly fragment: string | null } {
+  const cut = href.indexOf('#');
+  if (cut < 0) return { address: href, fragment: null };
+  const fragment = href.slice(cut + 1);
+  return { address: href.slice(0, cut), fragment: fragment === '' ? null : fragment };
+}
+
+export function DocsDrawer(p: {
+  open: DocsDrawerOpen | null;
+  /** Sign-in lost: NO Sheet is rendered (unmounted, no exit animation); this component, its host and its stop stay mounted. */
+  suspended: boolean;
+  onClose(): void;
+  /** A follow to an address that is not a Docs page (the drawer host's `onLeave`). */
+  onLeave(href: string): void;
+  fallbackFocus: () => HTMLElement | null;
+  /** Test seam: see `DocsDrawerTestSeam`. */
+  testSeam?: DocsDrawerTestSeam;
+}): ReactNode {
+  const { open, ...rest } = p;
+  if (open === null) return null;
+  return <Opening key={open.token} open={open} {...rest} />;
+}
+
+function Opening(p: {
+  open: DocsDrawerOpen; suspended: boolean; onClose(): void; onLeave(href: string): void; fallbackFocus: () => HTMLElement | null;
+  testSeam?: DocsDrawerTestSeam;
+}): ReactNode {
+  const [first] = useState(() => splitFragment(p.open.href));
+  const dh = useDrawerDocsHost({ open: first, onLeave: p.onLeave });
+  // The element focused when this opening mounted: the give-back's second choice.
+  const [mountedFocus] = useState<HTMLElement | null>(() => {
+    const a = document.activeElement;
+    return a instanceof HTMLElement && a !== document.body ? a : null;
+  });
+  const [restAllowed, setRestAllowed] = useState(() => !restTooShort());
+  const [stop, setStop] = useState<'rest' | 'expanded'>(() => (restTooShort() ? 'expanded' : 'rest'));
+  useEffect(() => {
+    const read = (): void => { setRestAllowed(!restTooShort()); };
+    window.addEventListener('resize', read);
+    return () => { window.removeEventListener('resize', read); };
+  }, []);
+  const inset = useKeyboardInset({ active: !p.suspended });
+  // Read by the Sheet's give-back at close AND at unmount, from the latest render: written here, before the commit that
+  // unmounts the Sheet, so a suspension is already in it.
+  const live = useRef({ suspended: p.suspended, opener: p.open.opener, fallback: p.fallbackFocus });
+  live.current = { suspended: p.suspended, opener: p.open.opener, fallback: p.fallbackFocus };
+  const returnFocus = (): HTMLElement | 'nothing' | null => {
+    const now = live.current;
+    if (now.suspended) return 'nothing';
+    if (now.opener !== null && now.opener.isConnected) return now.opener;
+    if (mountedFocus !== null && mountedFocus.isConnected) return mountedFocus;
+    return now.fallback();
+  };
+
+  const address = dh.address.path + dh.address.search;
+  return (
+    <>
+      {!p.suspended && (
+        <Sheet
+          open
+          onClose={p.onClose}
+          title={drawerTitle(address)}
+          // Escape closes an open figure first (spec 6.1); with none open the Sheet closes as usual.
+          onEscapeKeyDown={(e) => {
+            if (!dh.figureOpen()) return;
+            e.preventDefault();
+            dh.closeFigure();
+          }}
+          stops={{
+            stop: restAllowed ? stop : 'expanded',
+            onStop: setStop,
+            restAllowed,
+            labels: { expand: DRAWER_WORDS.expand, collapse: DRAWER_WORDS.collapse, close: DRAWER_WORDS.close },
+            returnFocus,
+            keyboardInset: inset,
+          }}
+        >
+          <div className="docs-drawer" data-docs-drawer="">
+            <DocsHostContext value={dh.host}>
+              <DocsScreen surface="drawer" path={dh.address.path} search={dh.address.search} {...p.testSeam} />
+            </DocsHostContext>
+          </div>
+        </Sheet>
+      )}
+    </>
+  );
+}

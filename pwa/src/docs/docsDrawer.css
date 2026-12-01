@@ -1,0 +1,36 @@
+/* The session document drawer's sizing chain (spec 2026-11-30 5.3, 5.4; build wave 2, Task 2.5).
+
+   The drawer is portalled to `body`, so none of the shell's rules reach it: `.app-shell:has(.docs-reader)` (which would resize the
+   session's shell were the reader mounted inside it), `.shell-detail > .docs-screen:has(.docs-reader)` (the flex column that gives
+   `.docs-reader` its height) and the phone bar's `--safe-bottom`. The drawer gives the reader its height itself. The Sheet's
+   `stops` arm draws its body (`.sheet-body`) as a flex column with `min-h-0 flex-1`, so `.docs-drawer`, the one child the drawer
+   puts in it, takes what is left, and a Docs screen that holds the reader fills it. A page with no reader (a listing, the plain
+   view, a failure) keeps the body's own scrolling. `docs.css` is not edited: its rules for `.docs-reading > .docs-leaf`
+   and `.docs-reader` are not scoped to the shell and apply here, and the ones that are scoped to it are restated below. */
+.docs-drawer {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-block-size: 0;
+  min-inline-size: 0;
+  /* §5.4: nothing done inside the drawer scrolls the session behind it. */
+  overscroll-behavior: contain;
+}
+.docs-drawer > .docs-screen:has(.docs-reader) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-block-size: 0;
+}
+.docs-drawer .docs-screen:has(.docs-reader) > *,
+.docs-drawer .docs-screen:has(.docs-reader) > .docs-reading > * { flex: none; }
+.docs-drawer .docs-screen:has(.docs-reader) > .docs-reading > .docs-leaf {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-block-size: 0;
+  gap: var(--sp-2);
+}
+.docs-drawer .docs-leaf:has(.docs-reader) > .doc-formatting { flex: none; }
+.docs-drawer .docs-screen:has(.docs-reader) > .docs-reading > .docs-leaf > .docs-in-parts { flex: 1 1 auto; min-block-size: 0; }
+.docs-drawer .docs-reader { position: relative; flex: 1 1 0; inline-size: 100%; min-block-size: 20rem; overscroll-behavior: contain; }
