@@ -147,7 +147,7 @@ export function registerDocCommentsRoutes(app: FastifyInstance, deps: DocComment
     let out: DocCommentAcceptAnswer;
     try {
       out = deps.accept({
-        requestId: ask.requestId, key, actor: key.actor, actorHash: g.sessionIdHash, pin: read.committed, section: ask.section,
+        requestId: ask.requestId, key, actor: key.actor, pin: read.committed, section: ask.section,
         label: heading.label, text: admitted.text, query: d.query,
         owner: { programme: d.owner.programme, binding: d.owner.binding }, recipient: { session: d.to.session, uuid: d.to.uuid },
         now: deps.now(),

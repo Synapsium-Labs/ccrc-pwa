@@ -35,7 +35,7 @@ function comment(c: CoordStore, requestId = 'req-erase-00000001'): number {
   const text = 'Please say what the binding means.';
   const out = acceptComment(c.db, c, {
     requestId, key: { project: 'project-a', pin: PIN, section: { line: 3, lineEnd: 3, level: 2 }, actor: 'device-a 0123abcd', textDigest: textDigestOf(text) },
-    actor: 'device-a 0123abcd', actorHash: 'h'.repeat(64), pin: PIN, section: { line: 3, lineEnd: 3, level: 2 }, label: 'The binding', text,
+    actor: 'device-a 0123abcd', pin: PIN, section: { line: 3, lineEnd: 3, level: 2 }, label: 'The binding', text,
     query: { project: 'project-a', section: 'specs', path: SPEC, branch: 'main', defaultBranch: 'main' },
     owner: { programme: 'programme-a', binding: { session: 'lane-a-one', uuid: 'u-1' } }, recipient: { session: 'lane-a-one', uuid: 'u-1' }, now: T0,
   });

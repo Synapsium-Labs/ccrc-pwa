@@ -37,7 +37,7 @@ function ask(over: Partial<DocCommentAccept> = {}, text = 'Please say what the b
   const key: DocCommentKeyAsk = { project: 'project-a', pin: PIN, section: { line: 3, lineEnd: 3, level: 2 }, actor: 'device-a 0123abcd',
     textDigest: textDigestOf(text) };
   return {
-    requestId: 'req-0000000000000001', key, actor: key.actor, actorHash: 'h'.repeat(64), pin: PIN, section: key.section,
+    requestId: 'req-0000000000000001', key, actor: key.actor, pin: PIN, section: key.section,
     label: 'The binding', text, query: QUERY, owner: { programme: 'programme-a', binding: { session: 'lane-a-one', uuid: 'u-1' } },
     recipient: { session: 'lane-a-one', uuid: 'u-1' }, now: NOW, ...over,
   };
@@ -52,7 +52,7 @@ describe('the doc_comments table', () => {
     const c = store();
     const cols = (c.db.prepare('PRAGMA table_info(doc_comments)').all() as { name: string }[]).map((r) => r.name);
     expect(cols).toEqual([
-      'id', 'requestId', 'actor', 'actorHash', 'project', 'section', 'path', 'pinCommit', 'pinRef', 'line', 'lineEnd', 'level',
+      'id', 'requestId', 'actor', 'project', 'section', 'path', 'pinCommit', 'pinRef', 'line', 'lineEnd', 'level',
       'label', 'text', 'textDigest', 'program', 'sentTo', 'sentToUuid', 'mailId', 'notifiedAt', 'at', 'readAt', 'readBy',
       'answer', 'answerDigest', 'answeredAt', 'answeredBy', 'erasedAt',
     ]);
@@ -63,8 +63,8 @@ describe('the doc_comments table', () => {
   it('a second row with the same requestId fails at the unique index', () => {
     const c = store();
     expect(acceptComment(c.db, c, ask()).kind).toBe('accepted');
-    const insert = () => c.db.prepare(`INSERT INTO doc_comments (requestId, actor, actorHash, project, section, path, pinCommit, pinRef, line,
-      lineEnd, level, label, program, sentTo, sentToUuid, notifiedAt, at) VALUES ('req-0000000000000001', 'a', 'h', 'project-a', 'specs',
+    const insert = () => c.db.prepare(`INSERT INTO doc_comments (requestId, actor, project, section, path, pinCommit, pinRef, line,
+      lineEnd, level, label, program, sentTo, sentToUuid, notifiedAt, at) VALUES ('req-0000000000000001', 'a', 'project-a', 'specs',
       'x.md', 'c', 'r', 1, 1, 1, 'l', 'programme-a', 'lane-a-one', 'u-1', 1, 1)`).run();
     expect(insert).toThrow(/UNIQUE constraint failed: doc_comments\.requestId/);
   });
@@ -112,9 +112,9 @@ describe('acceptComment: one row and one record-only notice, in one transaction'
   it('stores the committed pin, the lines, the label, the text and its digest, the actor and the uuid the registry read', () => {
     const c = store();
     acceptComment(c.db, c, ask());
-    expect(c.db.prepare(`SELECT actor, actorHash, project, section, path, pinCommit, pinRef, line, lineEnd, level, label, text, textDigest,
+    expect(c.db.prepare(`SELECT actor, project, section, path, pinCommit, pinRef, line, lineEnd, level, label, text, textDigest,
       sentToUuid, notifiedAt, at, readAt, answeredAt, erasedAt FROM doc_comments`).get()).toEqual({
-      actor: 'device-a 0123abcd', actorHash: 'h'.repeat(64), project: 'project-a', section: 'specs', path: SPEC, pinCommit: 'c'.repeat(40),
+      actor: 'device-a 0123abcd', project: 'project-a', section: 'specs', path: SPEC, pinCommit: 'c'.repeat(40),
       pinRef: 'refs/remotes/origin/main', line: 3, lineEnd: 3, level: 2, label: 'The binding', text: 'Please say what the binding means.',
       textDigest: textDigestOf('Please say what the binding means.'), sentToUuid: 'u-1', notifiedAt: NOW, at: NOW, readAt: null,
       answeredAt: null, erasedAt: null,

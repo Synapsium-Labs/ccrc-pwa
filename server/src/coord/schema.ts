@@ -5102,8 +5102,8 @@ export const MIGRATIONS: readonly string[] = [
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
   CREATE TABLE doc_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, requestId TEXT NOT NULL, actor TEXT NOT NULL,
-    actorHash TEXT NOT NULL, project TEXT NOT NULL, section TEXT NOT NULL, path TEXT NOT NULL, pinCommit TEXT NOT NULL,
-    pinRef TEXT NOT NULL, line INTEGER NOT NULL, lineEnd INTEGER NOT NULL, level INTEGER NOT NULL, label TEXT NOT NULL,
+    project TEXT NOT NULL, section TEXT NOT NULL, path TEXT NOT NULL, pinCommit TEXT NOT NULL, pinRef TEXT NOT NULL,
+    line INTEGER NOT NULL, lineEnd INTEGER NOT NULL, level INTEGER NOT NULL, label TEXT NOT NULL,
     text TEXT, textDigest TEXT, program TEXT NOT NULL, sentTo TEXT NOT NULL, sentToUuid TEXT NOT NULL, mailId INTEGER,
     notifiedAt INTEGER NOT NULL, at INTEGER NOT NULL, readAt INTEGER, readBy TEXT, answer TEXT, answerDigest TEXT,
     answeredAt INTEGER, answeredBy TEXT, erasedAt INTEGER);

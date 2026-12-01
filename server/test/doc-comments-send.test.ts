@@ -129,13 +129,13 @@ describe('POST /api/doc-comments: Figure 1, in order', () => {
     const r = await rig({ dark: true, index: { ok: false }, read: { ok: false, word: 'version-unreadable' }, reading: { kind: 'unreadable' } });
     acceptComment(r.coord.db, r.coord, {
       requestId: 'req-conflict-000001', key: { project: 'project-a', pin: committed, section: { line: 1, lineEnd: 1, level: 1 }, actor: 'x', textDigest: 'd' },
-      actor: 'x', actorHash: 'h', pin: committed as never, section: { line: 1, lineEnd: 1, level: 1 }, label: 'l', text: 't',
+      actor: 'x', pin: committed as never, section: { line: 1, lineEnd: 1, level: 1 }, label: 'l', text: 't',
       query: { project: 'project-a', section: 'specs', path: SPEC, branch: 'main', defaultBranch: 'main' },
       owner: { programme: 'programme-a', binding: { session: 'lane-a-one', uuid: 'u-1' } }, recipient: { session: 'lane-a-one', uuid: 'u-1' }, now: 1,
     });
     // 51 open comments would hold the programme at too-many: seeded as rows with no mail of their own.
-    const seed = r.coord.db.prepare(`INSERT INTO doc_comments (requestId, actor, actorHash, project, section, path, pinCommit, pinRef, line, lineEnd,
-      level, label, program, sentTo, sentToUuid, notifiedAt, at) VALUES (?, 'x', 'h', 'project-a', 'specs', ?, 'c', 'r', 1, 1, 1, 'l', 'programme-a', 'lane-a-one', 'u-1', 1, 1)`);
+    const seed = r.coord.db.prepare(`INSERT INTO doc_comments (requestId, actor, project, section, path, pinCommit, pinRef, line, lineEnd,
+      level, label, program, sentTo, sentToUuid, notifiedAt, at) VALUES (?, 'x', 'project-a', 'specs', ?, 'c', 'r', 1, 1, 1, 'l', 'programme-a', 'lane-a-one', 'u-1', 1, 1)`);
     for (let i = 0; i < 50; i++) seed.run(`req-seed-${String(i).padStart(10, '0')}`, SPEC);
     const before = stored(r);
     const ladder: [string, () => void, Body][] = [

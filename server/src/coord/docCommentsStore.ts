@@ -110,7 +110,6 @@ export interface DocCommentAccept {
   readonly requestId: string;
   readonly key: DocCommentKeyAsk;
   readonly actor: string;
-  readonly actorHash: string;
   readonly pin: DocCommittedPin;
   readonly section: DocSectionLines;
   readonly label: string;
@@ -143,9 +142,9 @@ export function acceptComment(db: DatabaseSync, mail: WatcherCoordPort, a: DocCo
     const counts = countsVerdict(countsOf(db, a.owner.programme, a.now));
     if (!counts.ok) return { kind: 'refused', why: counts.why };
     const id = Number(db.prepare(
-      `INSERT INTO doc_comments (requestId, actor, actorHash, project, section, path, pinCommit, pinRef, line, lineEnd, level, label,
-         text, textDigest, program, sentTo, sentToUuid, notifiedAt, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(a.requestId, a.actor, a.actorHash, a.key.project, a.pin.section, a.pin.path, a.pin.commit, a.pin.servedRef,
+      `INSERT INTO doc_comments (requestId, actor, project, section, path, pinCommit, pinRef, line, lineEnd, level, label,
+         text, textDigest, program, sentTo, sentToUuid, notifiedAt, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(a.requestId, a.actor, a.key.project, a.pin.section, a.pin.path, a.pin.commit, a.pin.servedRef,
       a.section.line, a.section.lineEnd, a.section.level, a.label, a.text, a.key.textDigest, a.owner.programme,
       a.recipient.session, a.recipient.uuid, a.now, a.now).lastInsertRowid);
     const notice = insertSystemMailTx(mail, { program: a.owner.programme }, {
