@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeCcdHarness, ghContainedEnv, CCD, type CcdHarness } from './ccdWsHelpers.js';
+import { makeCcdHarness, ghContainedEnv, CCD, ccdSource, type CcdHarness } from './ccdWsHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { committedDigest } from './sim/launchProfileSets.js';
 import { encodeKitRoute } from '../src/kit/kitRoute.js';
@@ -267,7 +267,7 @@ describe('C. a profile that keeps its own setting sources and hooks (open choice
     surfaced(k);
     // the real row's flags, then a quoted value whose text names the same pair; the replace takes the text's first match, so the
     // real pair is left in the flags and the conflict check refuses rather than trust the text
-    const wrapped = (r: Rig): string => `_profile_spawn_compose_real() { :; }; eval "$(declare -f _profile_spawn_compose | sed '1s/_profile_spawn_compose/_profile_spawn_compose_real/')"; _profile_spawn_compose() { _profile_spawn_compose_real "$@"; PROFILE_SPAWN_FLAGS="--model 'x --setting-sources project y' $PROFILE_SPAWN_FLAGS"; };`;
+    const wrapped = (r: Rig): string => `eval "$(declare -f _profile_spawn_compose | sed '1s/_profile_spawn_compose/_profile_spawn_compose_real/')"; _profile_spawn_compose() { _profile_spawn_compose_real "$@"; PROFILE_SPAWN_FLAGS="--model 'x --setting-sources project y' $PROFILE_SPAWN_FLAGS"; };`;
     expect(k.spawn(wrapped(k))).toEqual([]);
     expect(refusals(k)).toEqual([`kit-live-refused ${ID}: kit-flags-conflict`]);
   });
@@ -330,7 +330,7 @@ describe('D. lane words are not facts of the pin (open choice 6)', () => {
   it('KIT_LANE_WORDS are launch words, and ccd\'s list line is KIT_LANE_WORDS', () => {
     for (const w of KIT_LANE_WORDS) expect(KIT_LAUNCH_WORDS as readonly string[], w).toContain(w);
     expect(k.h.sh('echo "$KIT_LANE_WORDS"')).toBe(KIT_LANE_WORDS.join(' '));
-    const src = fs.readFileSync(CCD, 'utf8');
+    const src = ccdSource();
     expect(src.split('\n').filter((l) => l.startsWith('KIT_LANE_WORDS=')), 'one list line').toHaveLength(1);
   });
 

@@ -182,3 +182,17 @@ Three subagents each made a tracked edit outside the file tools:
   by shell redirection.
 
 Each diff was read and is the intended content.
+
+## 9. The first fast run's reds
+
+The fast run on `98dd281b6f` found four breaks of this PR's own, each fixed in the next commit:
+
+- **`shellcheck-ratchet`:** `mint=ws-add` twice in `ccd/ccd`. Read as one program, `ws` is a variable name elsewhere, so
+  shellcheck takes the value for arithmetic (SC2100, 82 to 84). The value is quoted now.
+- **`ccd-lib-load`:** `ccd-kit-roles.test.ts` read ccd as text, which now goes through `ccdSource()`.
+- **`ccd-harness-integrity`:** the same file defined a placeholder `_profile_spawn_compose_real` that its own `eval`
+  defines anyway. The placeholder is gone.
+- **`ccd-workspaces`:** `_reg_purge`'s unlink count is 31, with the instructions copy beside the live settings file.
+
+Two reds were load: `session-hook-merge-deny`'s three 100 KB timing cases and pwa's `contrast.test.ts` 5 s timeout both
+pass run alone. Neither was re-run in CI.

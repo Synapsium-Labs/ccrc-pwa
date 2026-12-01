@@ -28373,7 +28373,7 @@ cmd_start() {   # <id>  |  <wrapper> <project> [workdir]
                          # variable error under `set -u`, as in cmd_swap.
   # BEFORE ANY WRITE, and before the two forms diverge: a bad value must leave
   # the registry exactly as it found it whichever form was typed (spec §5.3).
-  local mint=""; _kit_mint_ctx "${args[@]}" && mint=ws-add   # `kit` is accepted only by a call that creates the row (Kit W3, `kit-roles-v1`)
+  local mint=""; _kit_mint_ctx "${args[@]}" && mint='ws-add'   # `kit` is accepted only by a call that creates the row (Kit W3, `kit-roles-v1`)
   (( ${#route[@]} )) && ROUTE_ARGV_MINT=$mint ROUTE_ARGV_LANE=${args[1]+${args[0]}} _route_argv_check "${route[@]}"   # the two-positional form's wrapper, apart from the user's pairs (A3.3)
   local id wrapper="" project="" workdir=""
   if [[ $# -ge 2 ]]; then
@@ -32853,7 +32853,7 @@ cmd_enable() {   # <id>  |  <wrapper> <project> [workdir]
   # folding these would report one act where two happened.
   if (( $# >= 2 )); then _reg_id_cap "$id" || die "$_REG_ID_CAP_WHY — choose a shorter project; nothing was created"; fi
   # `kit` on a call that creates no row dies here, before the journal line below, with `_route_argv_check`'s own refusal (Kit W3).
-  local kv mint=""; _kit_mint_ctx "$@" && mint=ws-add
+  local kv mint=""; _kit_mint_ctx "$@" && mint='ws-add'
   for kv in "${route[@]}"; do case "$kv" in kit=* | --route=kit=*) ROUTE_ARGV_MINT=$mint _route_argv_check "kit=${kv#*kit=}" ;; esac; done
   _ws_expire_refuse_return "$id" enable   # a return during an expiry refuses, before anything is journaled (EXPIRE region)
   _lc_done enable "$id" ""
