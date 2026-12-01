@@ -56,15 +56,27 @@ own repository).
 - **Red-first proof.** Every guard was mutated by hand and its named assertion went red: 49 mutants across the seven
   tasks (the plan's mutation tool takes Python modules only).
 
+- **The final review's rulings (one fix wave).** A failed cutover shows its own `failed` state on the project row,
+  linking its report, and Reshape is not offered while it can still be put back. The status after the summary no longer
+  claims every team migrated. The rollout raises its own owner item, once per team, even after a dismissal. The
+  console's report lists failed issues, rate limits and put-back failures. The close's comment is exempt from the send
+  budget (its request id makes every resend idempotent, and no read of the issue's fields can reconcile it), while the
+  state write keeps its budget and hold. Put back's restore writes are read-proved like an apply's: a restore Linear
+  refuses for good, whose fresh read still shows the moved value, is listed and the Put back finishes, so one refused
+  restore never blocks the single executor (D-9222). The cutover's subject choice moved into L1 (`cutoverSubject`).
+
 ## Where the design and the code still disagree (for the next wave)
 
-- A cutover object probed once, answered bound, and later failed with a maybe-sent word holds `write-uncertain` with no
-  second probe; the migration stays `applying`, and Put back needs `applied` or `failed`, so the operator has no exit
-  but Linear itself (P8's literal "one probe per object").
+- A migration held `applying` (an unknown state write past its budget, or a probed object waiting on the sync) has no
+  console exit: Return, Done and Put back refuse it, and under the single executor it holds every other start until
+  Linear or the sync answers. An operator door is a new decision.
+- Off with nothing in flight raises the one summary (the plan's Global Constraint), listing paused ready teams as
+  unresolved; switching On later never summarises again, though completion is still recorded from fresh facts.
 - A map item the operator dismisses (rather than approves or returns) leaves the lane asking to approve it every tick,
-  answered `not-open`, with no feed line.
+  answered `not-open`, with no feed line. Proposed follow-up: refuse dismiss on `linear-map` and `linear-report` items.
 - A done report whose migration is already put back keeps its Put back control; a tap answers the generic
-  "does not take this action" sentence.
+  "does not take this action" sentence. Hiding it needs the item page, held by another run during this wave.
+- The rollout's owner item is keyed by team key, so the same key in two workspaces shares one item.
 - The plan sync may requeue a structure binding on its own; a later definitive failure still proves the cutover, but
   that send sits outside the probe record.
 - `viaFleet` answers an empty set when its read fails, which only moves a team later in the order (unchanged).
