@@ -515,6 +515,10 @@ expanded is `calc(100dvh − --safe-top − --sp-6 − inset)`; the panel's `bot
 10 px is a tap; a release 40 px past its press, up from rest or down from expanded, moves the stop. With `restAllowed`
 false the stop is `expanded` whatever is asked. The height transition is an important `transition-property` listing
 `transform` and `height`, so vaul's inline transform transition survives; duration and curve stay the motion tokens'.
+While a handle gesture is live the body leaves the hit test (`pointer-events: none`, set on the element, never through
+state, so no render falls mid-gesture; a release, a cancel or a lost capture ends it): a sandboxed frame in the body
+swallows the pointer once it crosses into it, so a drag from expanded that ended over the document lost its release
+(measured in Chrome, Task 2.7).
 
 - [ ] **Step 1: Write the tests.** With `stops`:
   - a bottom panel at 390 and 1280 px (no centred desk arm);

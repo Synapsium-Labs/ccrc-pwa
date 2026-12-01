@@ -206,3 +206,81 @@ regression pin with a control, not a drawer red. Unchanged, each alone: `chat-li
 `fleet-characterization` 2, `instrument-shell` 54, `docs-drawer` 26, `header` 107; with the screen's hunks also
 `control-census` 13, `role-census` 10, `focus-ring` 11, `tap-targets` 108, `session-screen-refusals` 33,
 `session-screen-worktrees` 5. The typecheck exited 0.
+
+## Task 2.7: the browser proof (`pwa/browser/docs-drawer.browser.test.ts`, `pwa/browser/chat-links.browser.test.ts`)
+
+72 cases: the whole battery at 390 px (Refined, light) and 1280 px (Instrument, light), and the opening, stops and scrim cases
+also at 390 px Instrument and 1280 px Refined in the dark (Phosphor) theme. `chat-links.browser`: only its document-path case
+(it now pins the drawer at the session's branch and an unmoved address) and the header sentence about it changed. It includes
+the coordinator's step on the Docs page itself: a same-page fragment link scrolls in place, adds no entry, and its `href`
+resolved against the page is the page's address plus the fragment.
+
+The first runs were red on two cases at both widths, and one of them was a real defect of the arm:
+- **A mouse drag from expanded lost its release once the pointer crossed into the reader's frame** (the last move seen at
+  y=166 with the frame from y=180, no release within 1.5 s; a touch drag and a release over the head were fine). Fixed in the
+  arm: the body leaves the hit test while a handle gesture is live, set on the element so no render falls mid-gesture (a
+  render through state made vaul measure the panel at expanded, which two existing cases forbid, and they went red until the
+  state was replaced by the element). jsdom: two new cases, red on the arm without it (with a third that the same fix
+  covers: a cancel or a lost capture ends the gesture), 54 green with it. The browser case is green since.
+- **A touch scroll over the frame did nothing** was not a defect: Chrome's synthesized touch scroll gesture scrolls nothing
+  in the headless build, not even a plain scroller on a page with no drawer, nor the frame on the Docs page. An override of
+  the panel's `touch-action` that seemed to fix it had been read after an earlier mouse-wheel scroll; a detour that set the
+  panel's `touch-action` to `auto` was reverted. The case now sends real touch events (`Input.dispatchTouchEvent`): the
+  frame scrolls about 1000 px in the drawer, and the stop and the session stay.
+
+Then three runs in a row: 72 passed (72), three times (340 s, 350 s, 389 s); `chat-links.browser` 14, `browser-dist` 21.
+Earlier, each alone and with the same code: `docs-host-characterization.browser` 2, `reader-places.browser` 10,
+`docs-own-tab.browser` 17, `docs-compact-head.browser` 160 (1 skipped).
+
+Measurements: the rest height is 557 px at 390 px and 594 px at 1280 px (66 % of each viewport, rounded, exactly);
+expanded reaches 24 px from the top (`--safe-top` plus `--sp-6`); the height animates on the motion tokens' spring curve and
+overshoots by about 5 px each way (5.2 to 5.7 px), a device look. **Task 2.0 Step 2:** the reader keeps its place when the
+frame's height changes: from rest to expanded and back after a jump, the frame's scroll stayed at 3559 (390 px) and 3571
+(1280 px) with the same top block.
+
+Mutants, each alone and undone:
+
+| Mutant | Red cases |
+|---|---|
+| the drawer adapter's `follow` calls `navigate` | no other entries (`the entry count: expected 4 to be 3`), open, follow inside, then Back; Open in browser after a followed link; sign-in |
+| the pop decider answers `stay` whenever the drawer is open on a session address | open, then Back; open, follow inside, then Back; Back while suspended |
+
+Observed, not this wave's: the plain view's headings carry no ids, so a heading fragment link scrolls nothing there, on the
+Docs page and in the drawer alike (the cases use the document's footnote, which has one).
+
+## Task 2.8: the whole suites
+
+On `c25902a265` (the build complete, after the last merge of `main` at `7ce61d5395`), each run through the fleet wrapper with
+two workers; memory pressure (some, avg10) 0.00 to 1.78; no run killed.
+
+- jsdom, 8 shards: 746 files, 24733 tests passed, 2 skipped, and **1 failed**: `contrast.test.ts`, "every stylesheet under
+  src/ is audited > discovers them from disk rather than from a list" (`expected [ …(64) ] to deeply equal [ …(63) ]`), red
+  alone twice: the new `docsDrawer.css` was not on the audit's list. **A real red of this wave**, so the suite line is `red`,
+  failure `shallow`. Fixed by listing it (layout only, no colour of its own): 383 passed.
+- The design system's `npm test` and the app's typecheck exited 0.
+- Browser, 16 shards: 149 files. Three files were red in their shards, none touched by this wave, each green alone:
+  `docs-review` (shard 7; its fast-taps restore case timed out at 46 s, a timing case known to be load-sensitive; alone 12),
+  `delegation-adopt-card` (shard 10; a focus read that timed out; alone 36), `programme-box` (shard 10; a 20 s selector wait;
+  alone 60). Every `sheet-*` browser file (`sheet-desktop-arm`, `sheet-focus-ring`, `sheet-footer`, `sheet-stack-hide`) and
+  `refined-bar` passed unchanged.
+
+## For the coordinator to raise, and the follow-ups
+
+- **Device items** (a real phone; jsdom and an emulated touch prove none of these): the handle's drag against the document's
+  scroll, the keyboard up in the frame's search, the safe areas, Open in browser from the installed app, and whether the
+  5 px spring overshoot of the height reads well.
+- **Follow-ups:** `inAppClick` onto the shared `lib/plainClick.ts` once its file is free; every modal sheet hides the sign-in
+  cover the way the drawer would have (spec 7.4, outside this programme); the plain view's headings have no ids (above).
+- **When another programme's Sheet focus fix reaches `main`** (a Sheet opened over another open Sheet moves its focus at
+  Radix's open-autofocus time; agreed with its worker on this wave's claim), the `stops` arm should take the same timing,
+  because the drawer opens over other session sheets. It was not on `main` at this wave's hand-off probe.
+
+## Deviations and notes for the ledger
+
+- No deviation number was needed. Against the plan as merged, these are as-built details the plan now names: the `stops`
+  arm's `keyboardInset` input (the design system cannot import the app's keyboard hook); `DocsDrawer`'s `open.token` and
+  its test seam, and the drawer holding its own stop; the session screen's state machine in its own file,
+  `pwa/src/session/useSessionDocsDrawer.ts`; the body out of the hit test during a handle gesture.
+- One ruling of the coordinator's: the fragment link draws the host's address plus the fragment on the page too, so wave
+  1's jsdom characterization file changed one expectation (above, Task 2.5).
+- The plan and this note are edited by several commits of this branch; the head commit of the push carries `Ledger-Edit:`.
