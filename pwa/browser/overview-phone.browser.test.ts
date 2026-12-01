@@ -317,6 +317,11 @@ describe.each(SKINS)('the overview on a phone in %s', (skin) => {
 // mail and the helper strips drawn (closed), in both skins. Wave C measured Instrument's header at 427 px there with the
 // details open, which pushed the handle under the strip area's scroll; one line leaves the room. (A strip opened on such a
 // screen still yields its height by scrolling the strip area: session-panel-words' HF2 case.)
+/** The header at 360 x 520, one line: Back and the doors on the first row, the title and its status on the next in
+ *  Instrument, beside the doors in Refined. Measured 87.75 and 61 px on this box's Chromium (wave D). Never raise one: a
+ *  taller header is fixed in the stylesheet, or it takes the handle's room again. */
+const SHORT_HEAD_PX: Readonly<Record<(typeof SKINS)[number], number>> = { [INSTRUMENT]: 88, [REFINED]: 61.5 };
+
 describe('a short phone, 360 x 520 (wave D)', () => {
   for (const skin of SKINS) {
     it(`${skin}: the handle shows above the composer without scrolling the strip area`, async () => {
@@ -334,7 +339,7 @@ describe('a short phone, 360 x 520 (wave D)', () => {
         await page.waitForTimeout(600);
         await shoot(page, `phone-short-${skin}-360x520`);
         const head = await page.evaluate(() => document.querySelector('.chat-head')!.getBoundingClientRect().height);
-        expect(head, 'the one-line header leaves the room').toBeLessThan(150);
+        expect(head, `the header's one line (${SHORT_HEAD_PX[skin]} px)`).toBeLessThanOrEqual(SHORT_HEAD_PX[skin]);
         await handleAboveComposer(page);
         expect(errors).toEqual([]);
       } finally {
