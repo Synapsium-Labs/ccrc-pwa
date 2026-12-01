@@ -21,7 +21,9 @@ const FILES = [
 ];
 /** The calls whose arguments leave the server as a log line, a refusal, a mail or a push. */
 const SINKS = /\b(console\.(?:warn|log|error|info)|refuseRoute|log|warn|insertSystemMailTx|notify|pushOne|docCommentNoticeBody|docCommentSubject)\s*\(/g;
-const WORDS = /(?<![\w'-])(text|label|path)\b(?!\s*:)/;
+const WORDS = /(?<![\w'-])(text|label|path)\b/;
+// Only skip keys at the start of an object member, not the value before a ternary colon.
+const WORD_KEYS = /([,{]\s*)(?:text|label|path)\s*:/g;
 
 /** Each sink call in `src` with its argument text (balanced parentheses), and whether the arguments name a word. */
 export function leakingCalls(src: string): string[] {
@@ -35,7 +37,7 @@ export function leakingCalls(src: string): string[] {
       else if (src[i] === ')') depth--;
     }
     const args = src.slice(start, i - 1).replace(/'[^'\n]*'|`[^`$]*`/g, "''");
-    if (WORDS.test(args)) out.push(`${m[1]}(${args.trim().slice(0, 80)})`);
+    if (WORDS.test(args.replace(WORD_KEYS, '$1:'))) out.push(`${m[1]}(${args.trim().slice(0, 80)})`);
   }
   return out;
 }
@@ -54,6 +56,12 @@ describe('the scan: no log, refusal, mail or push call of the comment files name
     expect(leakingCalls('insertSystemMailTx(mail, null, { subject: s, body: a.text });')).toHaveLength(1);
     expect(leakingCalls("console.warn(`ccrc-server: doc comments: comment ${id}`);")).toEqual([]);
     expect(leakingCalls("refuseRoute(reply, 'version-unreadable');")).toEqual([]);
+  });
+
+  it('CONTROL: a word before a ternary colon is caught, but a word used only as an object key is not', () => {
+    expect(leakingCalls("console.warn(`ccrc-server: ${ok ? ask.text : ''}`);")).toHaveLength(1);
+    expect(leakingCalls("deps.log(`${ok ? label : ''}`);")).toHaveLength(1);
+    expect(leakingCalls('refuseRoute(reply, word, { label: id, path: kind });')).toEqual([]);
   });
 
   it('CONTROL: a planted word in the notice body is caught', () => {

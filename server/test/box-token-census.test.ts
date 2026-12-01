@@ -1562,8 +1562,8 @@ describe('the docs surface: twenty session-gated doors, no box token, no /docs r
 // behind the account gate, NOT EXEMPT, and consults no box token, so the census is the docs surface's: every registration
 // the file holds is a door in `DOC_COMMENT_READER_DOORS`, in both directions, and the file is no lane source. Like the docs
 // doors it joins neither `SESSION_ONLY_ALL` nor `ALL_LANES`, so no number word moves; the send (SC2) writes `coord.db` with no
-// box token, so CLAUDE.md's box-token bullet names the three doors in one sentence of their own, beside the Flows doors'. The
-// coordinator's doors (SC3) live in another file, as lanes.
+// box token, and the sentence that names the three doors in CLAUDE.md's box-token bullet lands in a pull request of its own once
+// the coordinator's side (SC3) is on main. The coordinator's doors (SC3) live in another file, as lanes.
 describe('comments on a document section: the reader doors are session-gated, no box token (spec 2026-11-30 §10)', () => {
   const READER_SRC = read('server/src/coord/docCommentsRoutes.ts');
   /** Hand-kept for the NAMES only: the case below derives the same set from the file and compares in both directions. */

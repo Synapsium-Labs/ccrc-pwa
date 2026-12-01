@@ -15,7 +15,8 @@
 // SC2 (spec §6, §9; plan SC2.3, SC2.5), one home each as well:
 //   * `parseSendBody`  the send's path check, before any read; `parseListQuery` the console list's query;
 //   * `replayVerdict`  the replay: the same comment by place, committed pin (a draft's derived with no read), lines and text
-//                      digest, never by the actor (S9), an erased row's key answering its receipt whatever the body;
+//                      digest, never by the actor (S9); for an erased row, the key alone suffices after the door parses the
+//                      body and admits its text;
 //   * `ownerChanged`   whether the owner or its binding moved between the slow reads and the transaction;
 //   * `countsVerdict`  the two counts of §9; `docCommentStateOf` a state from its times; `eraseDue` the retention clock.
 import {
@@ -233,9 +234,10 @@ export interface DocCommentKeyAsk {
   readonly textDigest: string;
 }
 
-/** Spec §6's replay. No stored row: a new comment. An erased row: its receipt, whatever the body. Otherwise the request is the
- *  same comment, and answers the first receipt, only when its project, its COMMITTED pin (a draft request's derived with no
- *  read, `committedPinOf`), its lines and its text digest all equal the row's; anything else is `key-conflict` (K6). */
+/** Spec §6's replay, after the door has parsed the body and admitted its text. No stored row: a new comment. An erased row:
+ *  its receipt, without comparing content. Otherwise the request is the same comment, and answers the first receipt, only
+ *  when its project, its COMMITTED pin (a draft request's derived with no read, `committedPinOf`), its lines and its text
+ *  digest all equal the row's; anything else is `key-conflict` (K6). */
 export function replayVerdict(row: DocCommentKeyRow | null, ask: DocCommentKeyAsk): 'new' | 'replay' | 'key-conflict' {
   if (row === null) return 'new';
   if (row.erasedAt !== null) return 'replay';

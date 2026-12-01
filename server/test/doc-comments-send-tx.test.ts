@@ -131,10 +131,14 @@ describe('acceptComment: one row and one record-only notice, in one transaction'
 
   it('a throw after the mail (the row stamp) rolls back the row and the mail together', () => {
     const c = store();
-    const failing = Object.create(c, { setDeliveryEnvelope: { value: () => ({ changed: false, state: 'queued' }) } }) as CoordStore;
-    expect(() => acceptComment(c.db, failing, ask())).toThrow();
+    // Fail at the stamp only if the real notice and its delivery already exist in this transaction.
+    c.db.exec(`CREATE TEMP TRIGGER fail_comment_stamp BEFORE UPDATE OF mailId ON doc_comments
+      WHEN EXISTS (SELECT 1 FROM mail JOIN mail_deliveries ON mail.id = mail_deliveries.mailId WHERE mail.id = NEW.mailId)
+      BEGIN SELECT RAISE(ABORT, 'fixture: the comment mail stamp failed'); END;`);
+    expect(() => acceptComment(c.db, c, ask())).toThrow('fixture: the comment mail stamp failed');
     expect(rows(c)).toEqual([]);
     expect(mails(c)).toEqual([]);
+    expect(c.db.prepare('SELECT id FROM mail_deliveries').all()).toEqual([]);
   });
 
   it('the same key again (the transaction re-runs the lookup): the first receipt, replay true, still one row and one mail', () => {
@@ -155,17 +159,20 @@ describe('acceptComment: one row and one record-only notice, in one transaction'
   });
 
   it('a binding that moved since the slow reads (another session, another uuid, another programme): owner-changed, nothing stored', () => {
+    const c = store();
+    const restoreOwner = c.db.prepare(`UPDATE programs SET coordinator = 'lane-a-one', coordinatorUuid = 'u-1',
+      state = 'active', specPath = ? WHERE slug = 'programme-a'`);
     for (const move of [
       "UPDATE programs SET coordinator = 'lane-a-two' WHERE slug = 'programme-a'",
       "UPDATE programs SET coordinatorUuid = 'u-2' WHERE slug = 'programme-a'",
       "UPDATE programs SET state = 'done' WHERE slug = 'programme-a'",
       "UPDATE programs SET specPath = NULL WHERE slug = 'programme-a'",
     ]) {
-      const c = store();
       c.db.exec(move);
       expect(acceptComment(c.db, c, ask()), move).toEqual({ kind: 'refused', why: 'owner-changed' });
       expect(rows(c), move).toEqual([]);
       expect(mails(c), move).toEqual([]);
+      restoreOwner.run(`docs/superpowers/specs/${SPEC}`);
     }
   });
 

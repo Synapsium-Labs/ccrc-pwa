@@ -780,12 +780,6 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   while sign-in is dark. All nine register from
   `server/src/flows/routes.ts`, which the census checks against `FLOW_DOORS` in both directions, outside the
   coordination-write counts.
-  The reader doors of comments on a document section (spec 2026-11-30 §10), `GET /api/doc-comments/destination` (SC1),
-  `POST /api/doc-comments` (SC2: the send, which stores one comment and queues one record-only notice to the owning
-  programme's coordinator in one `coord.db` transaction) and `GET /api/doc-comments` (SC2: the console's list), consult no
-  box token and are session-gated when armed: each asks the account gate with no step-up, so each refuses `auth-off` while
-  sign-in is dark. All three register from `server/src/coord/docCommentsRoutes.ts`, which the census checks against
-  `DOC_COMMENT_READER_DOORS` in both directions, outside the coordination-write counts.
   Don't assume — read the guards.
 - **The dispatch cap counts ACTIVE runs** (`ACTIVE_RUN_STATES` in `shared/api.ts`: `dispatched`, `working`,
   `unknown`) — a run at `awaiting-review`/`merging`/`closing`/`planned` holds no slot, and `advance -> working`

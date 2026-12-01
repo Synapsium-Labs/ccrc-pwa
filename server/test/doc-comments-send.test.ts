@@ -39,7 +39,7 @@ interface World {
   read: { ok: true; text: string } | { ok: false; word: DocsPinnedReadWord };
   reading: CoordinatorRegistryReading;
   /** Runs inside the registry reading: the test hook that moves the binding between the slow reads and the transaction. */
-  duringReading?: () => void;
+  duringReading?: () => void | Promise<void>;
   mailThrows: boolean;
 }
 
@@ -94,7 +94,7 @@ async function rig(over: Partial<World> = {}): Promise<Rig> {
     gate: gateOf(world),
     docsIndex: async () => world.index,
     ownerFacts: (q) => { facts.push(q); return ownerFactsOf(coord.db, q); },
-    coordinatorReading: async () => { world.duringReading?.(); return world.reading; },
+    coordinatorReading: async () => { await world.duringReading?.(); return world.reading; },
     pinnedRead,
     replayOf: (id) => replayOf(coord.db, id),
     accept: (a) => acceptComment(coord.db, mailPort, a),
@@ -195,6 +195,31 @@ describe('POST /api/doc-comments: Figure 1, in order', () => {
     }
   });
 
+  it('a dot segment in a pin answers 400 bad-request before a pinned read', async () => {
+    const r = await rig();
+    expect(await send(r, body({ pin: { ...committed, path: `notes/./${SPEC}` } })))
+      .toEqual({ status: 400, body: { ok: false, error: 'bad-request' } });
+    expect(r.pinsRead).toEqual([]);
+    expect(stored(r)).toEqual({ rows: 0, mails: 0 });
+  });
+
+  it('a body with 2001 code points of text answers 400 too-long before a pinned read', async () => {
+    const r = await rig();
+    expect(await send(r, body({ text: '🌱'.repeat(2001) })))
+      .toEqual({ status: 400, body: { ok: false, error: 'too-long' } });
+    expect(r.pinsRead).toEqual([]);
+    expect(stored(r)).toEqual({ rows: 0, mails: 0 });
+  });
+
+  it('an invented project answers 503 owner-unmeasured even if the pinned reader returns text', async () => {
+    const r = await rig();
+    expect(await send(r, body({ project: 'project-b' })))
+      .toEqual({ status: 503, body: { ok: false, error: 'owner-unmeasured' } });
+    expect(r.pinsRead).toHaveLength(1);
+    expect(r.facts).toEqual([]);
+    expect(stored(r)).toEqual({ rows: 0, mails: 0 });
+  });
+
   it('a refusal body carries the word alone: no text, label, path or programme words', async () => {
     const r = await rig({ read: { ok: true, text: 'nothing here\n' } });
     const out = await send(r, body({ text: 'MARKER-IN-A-REFUSAL' }));
@@ -215,6 +240,24 @@ describe('the replay: the same comment answers its first receipt; other content 
     r.world.actor = 'b';
     const again = await send(r, body());
     expect(again).toEqual({ status: 200, body: { ...first.body, replay: true } });
+    expect(stored(r)).toEqual({ rows: 1, mails: 1 });
+  });
+
+  it('two sends racing on one request ID get one 200 accept and one 200 replay of the same receipt', async () => {
+    let arrived = 0;
+    let release!: () => void;
+    const bothAtReading = new Promise<void>((resolve) => { release = resolve; });
+    const r = await rig({ duringReading: () => {
+      if (++arrived === 2) release();
+      return bothAtReading;
+    } });
+    const answers = await Promise.all([send(r, body()), send(r, body())]);
+    expect(arrived).toBe(2); // Both passed the door's replay lookup before either could enter the transaction.
+    const accepted = { ok: true, id: 1, programme: 'programme-a', sentTo: 'lane-a-one', at: NOW, replay: false };
+    expect(answers).toEqual(expect.arrayContaining([
+      { status: 200, body: accepted },
+      { status: 200, body: { ...accepted, replay: true } },
+    ]));
     expect(stored(r)).toEqual({ rows: 1, mails: 1 });
   });
 
@@ -243,10 +286,12 @@ describe('the replay: the same comment answers its first receipt; other content 
     expect((await send(r, body())).body).toEqual({ ...first.body, replay: true });
   });
 
-  it('an erased comment\'s key answers its receipt, whatever the body', async () => {
+  it('an erased comment\'s key answers its receipt without comparing admitted content', async () => {
     const r = await rig();
     const first = await send(r, body());
     r.coord.db.exec('UPDATE doc_comments SET text = NULL, textDigest = NULL, erasedAt = 9');
+    expect(await send(r, body({ section: {} }))).toEqual({ status: 400, body: { ok: false, error: 'bad-request' } });
+    expect(await send(r, body({ text: ' ' }))).toEqual({ status: 400, body: { ok: false, error: 'empty' } });
     expect((await send(r, body({ text: 'Something else entirely.', section: { line: 1, lineEnd: 1, level: 1 } }))).body)
       .toEqual({ ...first.body, replay: true });
   });
