@@ -31,12 +31,12 @@ import {
   DOC_COMMENT_TEXT_MAX, docCommentAnsweredNotice, type DocCommentAnswerReceipt, type DocCommentCoordList, type DocCommentCoordRow,
   type DocCommentRead,
 } from '../../../shared/docComments.js';
-import { isSlotSlug } from '../../../shared/ledgers.js';
 import { admitNoteText } from '../../../shared/plainNote.js';
 import type { NoticeSink } from '../notice.js';
 import { refuseRoute } from '../refuse.js';
 import {
-  DOC_COMMENT_NOT_YOURS_DETAIL, docCommentStateOf, parseCommentId, parseCoordCaller, recordOf, type DocCommentCoordFacts,
+  DOC_COMMENT_NOT_YOURS_DETAIL, docCommentStateOf, parseCommentId, parseCoordCaller, parseProgrammeSlug, recordOf,
+  type DocCommentCoordFacts,
 } from './docCommentsPolicy.js';
 import type { DocCommentAnswerAsk, DocCommentAnswerOutcome } from './docCommentsStore.js';
 import { renderDocCommentEnvelope } from './envelope.js';
@@ -95,9 +95,9 @@ export function registerDocCommentsCoordRoutes(app: FastifyInstance, deps: DocCo
 
   app.get('/api/programmes/:slug/doc-comments', { exposeHeadRoute: false }, async (req, reply) => {
     if (!requireMailToken(req, reply)) return reply;
-    const slug = (req.params as { slug: string }).slug;
+    const slug = parseProgrammeSlug((req.params as { slug: unknown }).slug);
     const who = parseCoordCaller(req.query);
-    if (!isSlotSlug(slug) || who === null) return refuseRoute(reply, 'bad-request', { detail: 'a programme slug, byId and byUuid' });
+    if (slug === null || who === null) return refuseRoute(reply, 'bad-request', { detail: 'a programme slug, byId and byUuid' });
     if (!(await attributed(reply, who))) return reply;
     let comments: DocCommentCoordRow[];
     try {
