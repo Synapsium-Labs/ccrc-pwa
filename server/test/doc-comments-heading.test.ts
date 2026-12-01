@@ -193,8 +193,9 @@ describe('a Setext body whose first line is indented four or more, or by a tab, 
 // spaces it is an ordinary heading line, so it is accepted; the reader gives it its own line inside the item
 // (pwa/test/doc-comment-heading-lines.test.ts). Four or more spaces are refused, even where the renderer makes a heading
 // inside a list item (SC1's last review, F5: the reader renders `## Inside` at four and five spaces as a heading in the
-// item); the composer does not offer it. What is neither offered nor accepted is a heading whose own source line starts
-// with a quote or a list marker (the ATX group, and the Setext group above).
+// item); the composer does not offer it. The Setext shape keeps the same rule (review 4546 F1, the group above). What is
+// neither offered nor accepted is a heading whose own source line starts with a quote or a list marker (the ATX group, and
+// the Setext group above).
 describe('a heading on an indented continuation line of a list item', () => {
   it('is accepted at two and at three spaces, with its own label', () => {
     expect(label('- item\n\n  ## Inside the item\n', 3, 3, 2)).toBe('Inside the item');

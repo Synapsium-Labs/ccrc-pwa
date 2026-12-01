@@ -709,8 +709,10 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   the server cannot disagree. Residual: a heading-shaped line inside a code fence or an HTML block passes when a client
   names its lines. The Setext arm checks only that the body lines are non-blank, that the first of them does not start
   with a quote marker or a list marker (SC2, after SC1's last review: as the ATX arm, it refuses a heading inside a quote or
-  a list item), and that a valid underline follows them, not whether the renderer makes those lines a heading, so an ATX
-  line, indented code, an underline or a table row over an underline passes too, and a range may start inside a paragraph. The harm in every case is a
+  a list item) and is led by at most three spaces and no tab (SC2's review: the ATX arm's indent rule, so a heading on a
+  list item's continuation line at four or more spaces is refused in both shapes), and that a valid underline follows them,
+  not whether the renderer makes those lines a heading, so an ATX line, an underline or a table row over an underline
+  passes too, and a range may start inside a paragraph. The harm in every case is a
   wrong label on that client's own comment, through `stripLine` and bounded to 200 characters; the route and the owner
   are not affected. `server/test/doc-comments-heading.test.ts` pins each shape with the label it returns, so a later
   tightening shows as a changed test.

@@ -199,7 +199,7 @@ therefore never offers a section the server refuses. It splits the text by the p
 | Shape | Lines | The check |
 |---|---|---|
 | ATX | `a = b` | Line `a` is up to three spaces, exactly `level` `#`, then a space, a tab or the end of the line. |
-| Setext | `b > a` | Lines `a` to `b-1` are not blank, and line `a` does not start, after up to three spaces, with a quote marker or a list marker. Line `b` is up to three spaces, then a run of `=` (level 1) or `-` (level 2), with only spaces or tabs after. Nothing more: it does not check whether the renderer makes those lines a heading, and a range may start inside a paragraph (D-9219's residual, below). |
+| Setext | `b > a` | Lines `a` to `b-1` are not blank, and line `a` is led by at most three spaces and no tab, and does not start, after those spaces, with a quote marker or a list marker. Line `b` is up to three spaces, then a run of `=` (level 1) or `-` (level 2), with only spaces or tabs after. Nothing more: it does not check whether the renderer makes those lines a heading, and a range may start inside a paragraph (D-9219's residual, below). |
 
 Anything else answers `section-not-found`.
 
@@ -210,10 +210,10 @@ joined. It passes `stripLine`, is cut to 200 characters, and is shown as text. I
 |---|---|
 | Two headings with one title | Two sections. The identity is the lines, and a repeated title shows "line N". |
 | A heading whose own source line starts with a quote marker or a list marker | Neither offered nor accepted, in either shape. Its `data-line` is its own line (measured by SC1, correcting this spec's first reading), but that line starts with `>` or a list marker: the ATX arm refuses it, and the Setext arm refuses a body whose first line starts with one (SC2, after SC1's last review), so `- Title` over an indented `---`, which the reader renders as a heading inside the item, is not offered either. |
-| A heading on an indented continuation line of a list item | At up to three spaces, an ordinary heading line: accepted, and offered. The reader gives it its own line inside the item (measured by SC1). Four or more spaces are refused, even where the renderer makes a heading inside a list item; the composer does not offer it. |
+| A heading on an indented continuation line of a list item | At up to three spaces, an ordinary heading line: accepted, and offered. The reader gives it its own line inside the item (measured by SC1). Four or more spaces, or a tab, are refused in both shapes, even where the renderer makes a heading inside a list item (an ATX line, and the first line of a Setext heading, after SC2's review); the composer does not offer it. |
 | The rule for SC4 | The composer offers a heading exactly when the shared line check accepts its lines, so the composer and the server cannot disagree. |
 | A heading-shaped line inside a code fence or an HTML block | Accepted if a client forges its lines. The harm is a wrong label on that client's own comment (stated residual, D-9219). |
-| Non-blank lines over a valid underline that the renderer does not make a heading (an ATX line, indented code, an underline or a table row), or a range starting inside a paragraph | Accepted, with the label those lines give: the same residual and the same bounded harm (D-9219). The route and the owner are not affected. |
+| Non-blank lines over a valid underline that the renderer does not make a heading (an ATX line, an underline or a table row; indented code is refused by the indent rule), or a range starting inside a paragraph | Accepted, with the label those lines give: the same residual and the same bounded harm (D-9219). The route and the owner are not affected. |
 | The section moved after the send | Nothing changes. The comment names a commit, and it is never retargeted. |
 | A path not ending in `.md` | `not-markdown`, after `isDocsProject`, `isDocsSection` and `isDocsRelPath`, on every door that takes a path. |
 | Front matter, CRLF, a lone CR | Measured by SC1: the library numbers the file's own lines in each case, so no client correction is needed. |
