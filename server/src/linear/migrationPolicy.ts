@@ -371,16 +371,18 @@ export const MIGRATION_SEND_BUDGET = PLAN_SYNC_BACKOFF_MS.length;
  *  last refusal, if any; `sends` is the counter of THE write in question (comment or state), never their sum. A read of `expect`
  *  is `applied` whatever was refused. A read of `before` is `terminal` only after a definitive refusal (class `fail`, not maybe
  *  sent), so an unknown earlier attempt is never classed failed by a later definitive one; else `resend` within the budget and
- *  `hold` past it. `unread` holds; `gone` or any other read is `skip`. */
+ *  `hold` past it. `unread` holds; `gone` or any other read is `skip`. A row with no recorded `before` (null) cannot show the
+ *  issue unchanged, so only `applied` can end it: any other read holds (final review M7). */
 export function issueVerdict(o: {
   refusal: { word: string; maybeSent: boolean; outsideTable?: true } | null; sends: number; read: IssueSnapshot | 'gone' | 'unread';
-  before: IssueSnapshot; expect: Partial<IssueSnapshot>;
+  before: IssueSnapshot | null; expect: Partial<IssueSnapshot>;
 }): 'applied' | 'terminal' | 'skip' | 'resend' | 'hold' {
   if (o.read === 'unread') return 'hold';
   if (o.read === 'gone') return 'skip';
   // An `expect` that names no field proves nothing, as in `reconcileMove`.
   const named = FIELDS.filter((f) => f in o.expect);
   if (named.length > 0 && sameOn(o.read, o.expect, named)) return 'applied';
+  if (o.before === null) return 'hold';
   if (!snapshotHolds(o.before, o.read)) return 'skip';
   if (o.refusal !== null && !o.refusal.maybeSent && linearFailureClass(o.refusal) === 'fail') return 'terminal';
   return o.sends < MIGRATION_SEND_BUDGET ? 'resend' : 'hold';
@@ -403,6 +405,35 @@ export function cutoverVerdict(o: {
   const definitive = o.failed.failedAt > o.probe.requeuedAt && linearFailureClass({ word: o.failed.word }) === 'fail';
   if (!definitive || o.unreconciled > 0 || o.unfenced > 0) return { kind: 'hold' };
   return { kind: 'fail', failure: { word: o.failed.word, object: o.failed.object } };
+}
+
+/** Which hierarchy object the cutover judges this tick, from the objects the apply needs and the probe records by binding id (final
+ *  review F6; was inline in the apply). A probe the sync has not answered (its binding still `pending`) takes precedence over every
+ *  other failed object: the tick holds and probes nothing else, so no create is sent twice for it. Each binding keeps its OWN probe, so
+ *  a failed object that already has one is judged first (its record is the proof or the wait), then any other failed object is probed
+ *  in its turn. `under` is the object the verdict is asked about; `blockers` are the objects whose entries are not written this tick. */
+export function cutoverSubject<O extends { bindingId: number; state: string }>(objects: readonly O[], probes: Readonly<Record<string, unknown>>):
+  { unanswered: O | null; failedObj: O | null; under: O | null; blockers: O[] } {
+  const probed = (o: O): boolean => probes[o.bindingId] !== undefined;
+  const unanswered = objects.find((o) => probed(o) && o.state === 'pending') ?? null;
+  const failedObj = unanswered !== null ? null : objects.find((o) => o.state === 'failed' && probed(o)) ?? objects.find((o) => o.state === 'failed') ?? null;
+  return { unanswered, failedObj, under: unanswered ?? failedObj, blockers: objects.filter((o) => o.state === 'failed' || o === unanswered) };
+}
+
+/** The write's last refusal, as an issue's verdict reads it (P7; final review F6, was `bindingRefusal` in the apply). An adopted row's is
+ *  the word the sync failed its binding with, maybe sent unless the word is a definitive one (`linearFailureClass` `fail`); no binding,
+ *  or one that has not failed, is none. A closer's is the one its last send was refused with, kept on the row (`kept`), maybe sent unless
+ *  it says otherwise. Null: none (never sent, or a send whose answer was lost, which is unknown). */
+export function bindingRefusalOf(o: { adopted: boolean; binding: { state: string; failedWord: string | null } | null; kept: unknown }):
+  { word: string; maybeSent: boolean; outsideTable?: true } | null {
+  if (o.adopted) {
+    if (o.binding === null || o.binding.state !== 'failed') return null;
+    const word = o.binding.failedWord ?? 'malformed';
+    return { word, maybeSent: linearFailureClass({ word }) !== 'fail' };
+  }
+  const kept = o.kept;
+  if (!isObj(kept) || typeof kept['word'] !== 'string') return null;
+  return { word: kept['word'], maybeSent: kept['maybeSent'] !== false, ...(kept['outsideTable'] === true ? { outsideTable: true as const } : {}) };
 }
 
 /** The `do` item a failed cutover raises (P8): Put back (reverses the moves that landed) and Done. */
@@ -475,7 +506,7 @@ export function hierarchyStateOf(m: MigrationFacts | null): { state: HierarchySt
     case 'proposing': case 'approved': case 'applying': return { state: 'migrating', at: m.createdAt, itemId: m.itemId };
     case 'applied': return { state: 'migrated', at: m.appliedAt, itemId: m.reportItemId };
     case 'put-back': return { state: 'put-back', at: m.putBackAt, itemId: m.reportItemId };
-    default: return { state: 'not-migrated', at: null, itemId: null };
+    case 'failed': return { state: 'failed', at: m.updatedAt, itemId: m.reportItemId };
   }
 }
 
@@ -631,13 +662,18 @@ export function mapItemInput(migrationId: number, team: string, owner: string, c
 }
 /** The report's `do` item: Put back (confirm) or Done. `done` names the finished programmes the map placed open tickets into:
  *  their initiatives are not forced to Completed (D-8796, point 6), and the report says so (review 2892 A6). */
-export function reportItemInput(migrationId: number, team: string, c: MapCounts, done: readonly string[] = []): RaiseItemInput {
+export function reportItemInput(
+  migrationId: number, team: string, c: MapCounts, done: readonly string[] = [], failed: readonly { identifier: string }[] = [],
+): RaiseItemInput {
+  // P9: a migration the executor finished with some issues given up on is "migrated with issue failures", and says so (final review F4).
+  const failures = failed.length === 0 ? ''
+    : ` It is migrated with ${failed.length} issue ${failed.length === 1 ? 'failure' : 'failures'}: Linear refused ${failed.map((f) => f.identifier).join(', ')}; the report lists each with its word.`;
   const doneLine = done.length === 0 ? ''
     : ` ${done.length === 1 ? 'Programme' : 'Programmes'} ${done.join(', ')} ${done.length === 1 ? 'is' : 'are'} done: each one's initiative stays active in Linear while its placed tickets are open.`;
   return {
     program: LINEAR_SYNC_PROGRAMME, runId: null, raisedBy: 'ccrc', kind: 'do', neededBy: 'later', soonLabel: null, secretSlot: null,
     title: `Linear migration report for team ${team}`,
-    why: `The map for team ${team} is applied: ${c.created} created, ${c.moved} moved, ${c.closed} closed, ${c.skipped} skipped as changed, ${c.left} left. Team ${team} is now managed: ccrc keeps its Linear hierarchy.${doneLine}`,
+    why: `The map for team ${team} is applied: ${c.created} created, ${c.moved} moved, ${c.closed} closed, ${c.skipped} skipped as changed, ${c.left} left.${failures} Team ${team} is now managed: ccrc keeps its Linear hierarchy.${doneLine}`,
     how: [
       'Read the counts and the full list below.',
       'Done: the report closes, and the next team may start.',
@@ -647,7 +683,7 @@ export function reportItemInput(migrationId: number, team: string, c: MapCounts,
   };
 }
 /** The mail asking the team's Linear owner for the map (Task 7.2), deduped by its subject. */
-export function proposeMail(migrationId: number, team: string, project: string, followUp: readonly string[] = []): { subject: string; body: string } {
+export function proposeMail(migrationId: number, team: string, project: string, followUp: readonly string[] = [], by: MigrationStarter | null = null): { subject: string; body: string } {
   return {
     subject: followUp.length === 0 ? `linear migration ${migrationId}: propose the map for team ${team}`
       : `linear migration ${migrationId}: propose a follow-up map for team ${team} (${followUp.length} skipped)`,
@@ -656,7 +692,7 @@ export function proposeMail(migrationId: number, team: string, project: string, 
       followUp.length === 0
         ? 'Read the team\'s open issues, then send the map with `ccrc-api plan map-propose ' + team + ' --json -` (references/plan.md, "The migration map").'
         : `A follow-up map covers only the issues skipped as changed: ${followUp.join(', ')}. Send it with \`ccrc-api plan map-propose ${team} --json -\`.`,
-      'The operator approves it in the console; nothing in Linear changes before that.',
+      `${by === 'rollout' ? 'The automatic rollout approves it' : 'The operator approves it in the console'}; nothing in Linear changes before that.`,
     ].join('\n'),
   };
 }

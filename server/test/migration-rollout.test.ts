@@ -353,6 +353,24 @@ describe('owners', () => {
     expect(L.rowOf('TEAMB')).toMatchObject({ startedBy: 'rollout' });
   });
 
+  it("F3: the rollout's owner item has its own words naming the team, and is raised once per team even after it is closed", async () => {
+    const L = await lane();
+    L.seedPilot(true);
+    L.r.db.prepare("UPDATE project_linking SET linearOwner = NULL WHERE project = 'project-b'").run();
+    const items = () => L.r.db.prepare("SELECT id, title, why, state FROM operator_items WHERE title LIKE 'Name a Linear owner%'").all() as unknown as { id: number; title: string; why: string; state: string }[];
+    await L.ticks(3);
+    expect(items()).toHaveLength(1);
+    expect(items()[0]!.title).toBe('Name a Linear owner so the rollout can migrate team TEAMB');
+    expect(items()[0]!.why).toBe('The automatic rollout cannot start team TEAMB until its project project-b names a live Linear owner. The other teams go on without it.');
+    expect(items()[0]!.why).not.toContain('outside ccrc');
+    // The operator closes it (here: a settle, the closed state the Name act and a dismissal share): the next ticks raise no second item.
+    L.r.coord.moveItem(items()[0]!.id, 'settle', 'ccrc', { note: 'closed' }, L.r.t.now, { programmeHasOpenRun: false });
+    expect(L.ownerItems('TEAMB')).toBe(0);
+    await L.ticks(4);
+    expect(items()).toHaveLength(1);
+    expect(L.ownerItems('TEAMB')).toBe(0);
+  });
+
   it('waiting for an owner while nobody can start: no row, one owner item, waiting-owner, the one summary lists it, completedAt stays null', async () => {
     const L = await lane();
     L.seedPilot(true);
@@ -532,7 +550,7 @@ describe('the summary and the re-reads', () => {
     L.r.plan.recordDrift({ bindingId: 77, at: L.r.t.now + 5, field: 'projectId', value: 'p', actor: 'person', restored: false });
     L.r.plan.recordDrift({ bindingId: 78, at: L.r.t.now + 5, field: 'title', value: 't', actor: 'person', restored: false });
     await L.drive(() => L.summaries().length === 1, 20);
-    expect(L.summaries()[0]!.how).toContain(`migration ${bId}, 1 moved`);
+    expect(L.summaries()[0]!.how).toContain(`migration ${bId}, 1 moved since by hand`);
   });
 });
 

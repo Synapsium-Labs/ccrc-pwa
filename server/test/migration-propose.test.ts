@@ -448,6 +448,8 @@ describe('review 2892 fix round 1: the follow-up map and the row state (D-8186)'
     const v = r.mig.view(id);
     expect(v).toMatchObject({ state: 'proposed', counts: { moved: 1, closed: 0, created: 0, left: 0 } });
     expect(v!.entries.map((e) => e.identifier)).toEqual(['AAA-2']);
+    // Final review M5: the view says who started it (a row with no recorded starter reads as an operator's).
+    expect(v!.startedBy).toBe('operator');
   });
 
   it("A4: a project row's state is its team's newest migration in the workspace its key routes to", async () => {

@@ -5,7 +5,7 @@ import {
   type IssueSnapshotRow, type MapContext, type MoveRow, type PlanFacts,
 } from '../src/linear/migrationPolicy.js';
 import {
-  awaitsFollowUp, cutoverVerdict, executorTurn, failedReportItemInput, issueVerdict, migrationSettled, MIGRATION_SEND_BUDGET, putBackVerdict, startVerdict,
+  awaitsFollowUp, bindingRefusalOf, cutoverSubject, cutoverVerdict, executorTurn, hierarchyStateOf, proposeMail, failedReportItemInput, issueVerdict, migrationSettled, MIGRATION_SEND_BUDGET, putBackVerdict, startVerdict,
   type MigrationFacts,
 } from '../src/linear/migrationPolicy.js';
 import { ISSUE_MOVE_FIELDS, OWNED_FIELDS } from '../src/linear/driftPolicy.js';
@@ -296,6 +296,14 @@ describe('review 2892 fix round 1 (D-8186)', () => {
     expect(why).toContain('prog-b');
     expect(why).toContain('initiative stays active in Linear while its placed tickets are open');
   });
+
+  it('F4 (P9): a migration finished with issue failures says so and names them; with none it says nothing of failures', () => {
+    const c = { created: 0, moved: 1, closed: 0, left: 0, skipped: 0 };
+    expect(reportItemInput(4, 'AAA', c).why).not.toContain('failure');
+    expect(reportItemInput(4, 'AAA', c, [], []).why).not.toContain('failure');
+    expect(reportItemInput(4, 'AAA', c, [], [{ identifier: 'AAA-3' }]).why).toContain('It is migrated with 1 issue failure: Linear refused AAA-3; the report lists each with its word.');
+    expect(reportItemInput(4, 'AAA', c, [], [{ identifier: 'AAA-3' }, { identifier: 'AAA-5' }]).why).toContain('migrated with 2 issue failures: Linear refused AAA-3, AAA-5');
+  });
 });
 
 describe('shedTaken (review 2955 F2)', () => {
@@ -564,6 +572,13 @@ describe('issueVerdict (P7): the read first', () => {
     expect(issueVerdict(o({ refusal: { word: 'unreachable', maybeSent: false, outsideTable: true }, sends: MIGRATION_SEND_BUDGET }))).toBe('hold');
     expect(issueVerdict(o({ refusal: { word: 'linear-invalid', maybeSent: true }, sends: MIGRATION_SEND_BUDGET }))).toBe('hold');
   });
+  it('M7: no recorded before is never terminal, never skip and never resent: hold; expect still reads applied', () => {
+    expect(issueVerdict(o({ refusal: definitive, before: null }))).toBe('hold');
+    expect(issueVerdict(o({ refusal: null, before: null }))).toBe('hold');
+    expect(issueVerdict(o({ refusal: definitive, before: null, read: after }))).toBe('applied');
+    expect(issueVerdict(o({ refusal: definitive, before: null, read: 'gone' }))).toBe('skip');
+    expect(issueVerdict(o({ refusal: definitive, before: null, read: 'unread' }))).toBe('hold');
+  });
   it('unread: hold, whatever the refusal', () => {
     expect(issueVerdict(o({ refusal: definitive, read: 'unread' }))).toBe('hold');
     expect(issueVerdict(o({ refusal: null, read: 'unread' }))).toBe('hold');
@@ -623,5 +638,72 @@ describe('failedReportItemInput and the shared lists (P8)', () => {
   });
   it('MIGRATION_SEND_BUDGET is the backoff length', () => {
     expect(MIGRATION_SEND_BUDGET).toBe(PLAN_SYNC_BACKOFF_MS.length);
+  });
+});
+
+describe('cutoverSubject (final review F6): which object the cutover judges', () => {
+  const ob = (bindingId: number, state: string) => ({ bindingId, state });
+  const probe = (bindingId: number) => ({ object: 'o', bindingId, word: 'malformed', requeuedAt: 1 });
+  it('no failed or pending object: nothing to judge, nothing blocks', () => {
+    expect(cutoverSubject([ob(1, 'bound'), ob(2, 'retired')], {})).toEqual({ unanswered: null, failedObj: null, under: null, blockers: [] });
+    expect(cutoverSubject([], {})).toEqual({ unanswered: null, failedObj: null, under: null, blockers: [] });
+  });
+  it('a failed object with no probe is judged, and it blocks', () => {
+    const [a, b] = [ob(1, 'failed'), ob(2, 'bound')];
+    expect(cutoverSubject([a, b], {})).toEqual({ unanswered: null, failedObj: a, under: a, blockers: [a] });
+  });
+  it('a failed object that has a probe is judged before an earlier failed one without', () => {
+    const [a, b] = [ob(1, 'failed'), ob(2, 'failed')];
+    const s = cutoverSubject([a, b], { 2: probe(2) });
+    expect(s.failedObj).toBe(b);
+    expect(s.blockers).toEqual([a, b]);
+  });
+  it('a probe the sync has not answered (pending) takes precedence over every failed object, and also blocks', () => {
+    const [a, b] = [ob(1, 'failed'), ob(2, 'pending')];
+    const s = cutoverSubject([a, b], { 2: probe(2) });
+    expect(s.unanswered).toBe(b);
+    expect(s.failedObj).toBeNull();
+    expect(s.under).toBe(b);
+    expect(s.blockers).toEqual([a, b]);
+  });
+  it('a pending binding with no probe is no unanswered probe, and blocks nothing', () => {
+    expect(cutoverSubject([ob(2, 'pending')], {})).toEqual({ unanswered: null, failedObj: null, under: null, blockers: [] });
+  });
+});
+
+describe('bindingRefusalOf (final review F6): the write\'s last refusal', () => {
+  it('an adopted row: its failed binding is the refusal, maybe sent unless the word is definitive; any other binding is none', () => {
+    expect(bindingRefusalOf({ adopted: true, binding: { state: 'failed', failedWord: 'linear-invalid' }, kept: null })).toEqual({ word: 'linear-invalid', maybeSent: false });
+    expect(bindingRefusalOf({ adopted: true, binding: { state: 'failed', failedWord: 'timeout' }, kept: null })).toEqual({ word: 'timeout', maybeSent: true });
+    expect(bindingRefusalOf({ adopted: true, binding: { state: 'failed', failedWord: null }, kept: null })).toEqual({ word: 'malformed', maybeSent: true });
+    expect(bindingRefusalOf({ adopted: true, binding: { state: 'bound', failedWord: 'linear-invalid' }, kept: null })).toBeNull();
+    expect(bindingRefusalOf({ adopted: true, binding: null, kept: { word: 'timeout' } })).toBeNull();
+  });
+  it("a closer's: the kept refusal, maybe sent unless it says otherwise; nothing kept or a word-less one is none", () => {
+    expect(bindingRefusalOf({ adopted: false, binding: null, kept: { word: 'timeout' } })).toEqual({ word: 'timeout', maybeSent: true });
+    expect(bindingRefusalOf({ adopted: false, binding: null, kept: { word: 'linear-invalid', maybeSent: false } })).toEqual({ word: 'linear-invalid', maybeSent: false });
+    expect(bindingRefusalOf({ adopted: false, binding: null, kept: { word: 'x', maybeSent: false, outsideTable: true } })).toEqual({ word: 'x', maybeSent: false, outsideTable: true });
+    expect(bindingRefusalOf({ adopted: false, binding: null, kept: undefined })).toBeNull();
+    expect(bindingRefusalOf({ adopted: false, binding: null, kept: { maybeSent: false } })).toBeNull();
+  });
+});
+
+describe('proposeMail (final review M4): who approves the map', () => {
+  it('a rollout row says the automatic rollout approves it; any other says the operator does', () => {
+    expect(proposeMail(1, 'TEAM-A', 'project-a', [], 'rollout').body).toContain('The automatic rollout approves it; nothing in Linear changes before that.');
+    expect(proposeMail(1, 'TEAM-A', 'project-a', [], 'rollout').body).not.toContain('operator');
+    for (const by of ['operator', null] as const) {
+      expect(proposeMail(1, 'TEAM-A', 'project-a', [], by).body).toContain('The operator approves it in the console; nothing in Linear changes before that.');
+    }
+  });
+});
+
+describe('hierarchyStateOf (final review F1): a failed cutover is not "not migrated"', () => {
+  it('names each migration state, a failed one carrying its report item', () => {
+    expect(hierarchyStateOf(null)).toEqual({ state: 'not-migrated', at: null, itemId: null });
+    expect(hierarchyStateOf(mf(1, { state: 'proposed', updatedAt: 7, itemId: 4 }))).toEqual({ state: 'map-waiting', at: 7, itemId: 4 });
+    expect(hierarchyStateOf(mf(1, { state: 'applied', appliedAt: 9, reportItemId: 5 }))).toEqual({ state: 'migrated', at: 9, itemId: 5 });
+    expect(hierarchyStateOf(mf(1, { state: 'put-back', putBackAt: 11, reportItemId: 5 }))).toEqual({ state: 'put-back', at: 11, itemId: 5 });
+    expect(hierarchyStateOf(mf(1, { state: 'failed', updatedAt: 13, reportItemId: 6 }))).toEqual({ state: 'failed', at: 13, itemId: 6 });
   });
 });

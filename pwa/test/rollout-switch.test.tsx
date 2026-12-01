@@ -2,7 +2,7 @@
 // answer carries `rollout`, and the status sentence for every word, hold and pilot reason. Neutral fixtures: TEAMA, TEAMB.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { PILOT_UNPROVEN_WHY, ROLLOUT_HOLDS, ROLLOUT_WORDS, type RolloutStatus } from '../../shared/plan';
+import { PILOT_UNPROVEN_WHY, ROLLOUT_HOLDS, ROLLOUT_NEXT, ROLLOUT_WORDS, type RolloutStatus } from '../../shared/plan';
 import { ROLLOUT_TEXT, rolloutStatusLine } from '../src/fleet/hierarchyWords';
 import { api } from '../src/lib/api';
 import { ApiError } from '../src/lib/apiError';
@@ -48,7 +48,7 @@ describe('the rollout switch', () => {
 });
 
 describe('the status line', () => {
-  const full = status({ team: 'TEAMA', next: 'TEAMB', waitingOwner: ['TEAMC'], waitingShare: ['TEAMD'], unresolved: ['TEAME'] });
+  const full = status({ team: 'TEAMA', next: 'approve', waitingOwner: ['TEAMC'], waitingShare: ['TEAMD'], unresolved: ['TEAME'] });
   it('every word says one non-empty sentence, and the words are told apart', () => {
     const lines = ROLLOUT_WORDS.map((word) => rolloutStatusLine({ ...full, word }));
     for (const l of lines) expect(l.length).toBeGreaterThan(0);
@@ -87,8 +87,23 @@ describe('the status line', () => {
   it('names the teams that wait, and the one up next', () => {
     expect(rolloutStatusLine({ ...full, word: 'waiting-owner' })).toContain('TEAMC');
     expect(rolloutStatusLine({ ...full, word: 'waiting-share' })).toContain('TEAMD');
-    expect(rolloutStatusLine({ ...full, word: 'pilot-open' })).toContain('TEAMB');
     expect(rolloutStatusLine({ ...full, word: 'summarised' })).toContain('TEAME');
+  });
+  // Final review M2: a step is said in plain words, never as the raw step word.
+  it.each(ROLLOUT_NEXT)('the next step %s is said in plain words', (next) => {
+    for (const word of ['pilot-open', 'migrating'] as const) {
+      const line = rolloutStatusLine({ ...full, word, next });
+      expect(line).toMatch(/ Next: [a-z' -]+\.$/);
+      expect(line).not.toContain(`${next} is next`);
+    }
+  });
+  it('the exact sentences of the next step, the pilot adoption and the collecting and summarised lines', () => {
+    expect(rolloutStatusLine({ ...full, word: 'pilot-open', next: 'adopt-pilot' })).toBe('The pilot on TEAMA is open. Next: adopting the pilot.');
+    expect(rolloutStatusLine({ ...full, word: 'migrating', next: 'approve' })).toBe('Migrating TEAMA. Next: approving the map.');
+    expect(rolloutStatusLine({ ...full, word: 'collecting', team: null })).toBe('Collecting the report of the migrated teams.');
+    // Final review F2: with nothing unresolved the line claims no team is migrated.
+    expect(rolloutStatusLine({ ...full, word: 'summarised', unresolved: [] })).toBe('Nothing more to start. The summary lists how each team stands.');
+    expect(rolloutStatusLine({ ...full, word: 'summarised' })).toBe('Every other team is migrated. TEAME still needs a decision from you.');
   });
   it('complete says so', () => {
     expect(rolloutStatusLine({ ...full, word: 'complete' })).toMatch(/every team|complete|all/i);

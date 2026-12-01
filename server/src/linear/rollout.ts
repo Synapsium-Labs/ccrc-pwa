@@ -26,7 +26,7 @@ import { countsOfMap, reportCounts, type IssueSnapshotRow } from './migrationPol
 import { isFleetMarked } from './ops.js';
 import { measuredProjectTeam, type TeamRoutes } from './route.js';
 import {
-  pilotOf, rereadVerdict, rolloutApprovalNote, rolloutComplete, rolloutDoneNote, rolloutFeed, rolloutStep, rolloutSummaryInput,
+  newest, pilotOf, rereadVerdict, sameTeam, rolloutApprovalNote, rolloutComplete, rolloutDoneNote, rolloutFeed, rolloutStep, rolloutSummaryInput,
   shareRefusalVerdict, teamOutcomeOf,
   type PilotEvidence, type RolloutAct, type RolloutFacts, type RolloutRow, type RolloutStep, type TeamOutcome, type TeamRef, type TeamsRead,
 } from './rolloutPolicy.js';
@@ -46,10 +46,9 @@ type Next = { kind: 'measure'; team: TeamRef } | { kind: 'collect' } | null;
 type ShareRead = { kind: 'measured' | 'too-many'; open: number; unmarked: number } | { kind: 'refused'; retryAfterS: number | null };
 type RereadRead = { id: number; identifier: string; read: 'closed' | 'reopened' | 'gone' | { rate: true } | { refused: true } };
 
-const sameTeam = (a: { workspaceId: string; teamKey: string }, b: { workspaceId: string; teamKey: string }): boolean => a.workspaceId === b.workspaceId && a.teamKey === b.teamKey;
 const asciiLower = (s: string): string => s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
 const newestOf = (rows: readonly MigrationRow[], t: { workspaceId: string; teamKey: string }): MigrationRow | undefined =>
-  rows.filter((r) => sameTeam(r, t)).reduce<MigrationRow | undefined>((n, r) => (n === undefined || r.id > n.id ? r : n), undefined);
+  newest(rows.filter((r) => sameTeam(r, t)));
 const closingState = (after: Readonly<Record<string, unknown>>): boolean => {
   const e = after['expect'];
   const st = typeof e === 'object' && e !== null ? (e as { state?: unknown }).state : undefined;
@@ -182,7 +181,7 @@ export class LinearRollout {
     const f = this.facts(routes);
     const answer = rolloutStep(f);
     const now = this.deps.now();
-    for (const t of answer.ownerItems) this.mig.raiseOwnerItemOnce(t.project, now);
+    for (const t of answer.ownerItems) this.mig.raiseRolloutOwnerItemOnce(t.teamKey, t.project, now);
     const step: RolloutStep = answer.step;
     switch (step.kind) {
       case 'hold': return null;

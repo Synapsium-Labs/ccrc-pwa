@@ -1,7 +1,7 @@
 // The project row's hierarchy settings: every word the Linear owner, the initiatives toggle, the owning-project control and
 // the hierarchy state line say (Linear hierarchy design 2026-11-10 §11.1 and §7.5, D-8184). L1: pure, no I/O. The sentences a
 // refusal says are `refusalWords.ts`'s (`linkingErrorText`); the box's own text never reaches the screen.
-import type { AutoTicketChoice, HierarchyProjectRow, PilotUnprovenWhy, RolloutHold, RolloutStatus, RolloutWord } from '../../../shared/plan';
+import type { AutoTicketChoice, HierarchyProjectRow, PilotUnprovenWhy, RolloutHold, RolloutNext, RolloutStatus, RolloutWord } from '../../../shared/plan';
 import { ApiError, writeOutcomeUnknown } from '../lib/apiError';
 import { linkingErrorText, migrateRefusalText, refusalText } from '../lib/refusalWords';
 import { isPlaceableInstant, releaseDate } from '../lib/format';
@@ -12,6 +12,8 @@ export const HIERARCHY_TEXT = {
   initiatives: 'File into initiatives',
   owning: 'Owning project',
   mapWaiting: 'Map waiting for you',
+  /** The link of a failed cutover's report: it holds Put back, and Reshape is not offered until that is settled. */
+  failedReport: 'Open the failed migration report',
   upkeep: 'Open the Upkeep epic',
   allAct: 'Make one coordinator the Linear owner of every project',
   allPick: 'Coordinator for every project',
@@ -111,23 +113,35 @@ export const ROLLOUT_TEXT = {
 
 const teamsOf = (names: readonly string[]): string => names.join(', ');
 const teamOf = (s: RolloutStatus): string => s.team ?? 'the pilot team';
+/** What the lane does next, in plain words: one row per step the status can name (a new step is a compile error until it has one). */
+const ROLLOUT_NEXT_WORDS: Readonly<Record<RolloutNext, string>> = {
+  'adopt-pilot': 'adopting the pilot',
+  measure: "measuring the next team's open issues",
+  start: 'starting the next team',
+  approve: 'approving the map',
+  done: 'closing the report',
+  collect: 'collecting the closed issues',
+  summarise: 'writing the summary',
+  complete: 'completing the rollout',
+};
+const nextOf = (s: RolloutStatus): string => (s.next === null ? '' : ` Next: ${ROLLOUT_NEXT_WORDS[s.next]}.`);
 const pilotNot = (because: string): string => `The pilot is not proven: ${because}`;
 
 /** One sentence per status word. Each is an exhaustive row, so a new word is a compile error until it has its sentence. */
 const ROLLOUT_WORD_LINES: Readonly<Record<RolloutWord, (s: RolloutStatus) => string>> = {
   unmeasured: () => 'The rollout has not been measured yet.',
   'pilot-unproven': () => 'The pilot is not proven yet.',
-  'pilot-open': (s) => `The pilot on ${teamOf(s)} is open.${s.next === null ? '' : ` ${s.next} is next.`}`,
+  'pilot-open': (s) => `The pilot on ${teamOf(s)} is open.${nextOf(s)}`,
   'pilot-reversed': (s) => `The pilot on ${teamOf(s)} was put back, so no other team moves.`,
-  migrating: (s) => `Migrating ${s.team ?? 'a team'}.${s.next === null ? '' : ` ${s.next} is next.`}`,
+  migrating: (s) => `Migrating ${s.team ?? 'a team'}.${nextOf(s)}`,
   'by-hand': () => 'Teams are migrated by hand, from each project row.',
   off: () => 'The rollout is off.',
   measuring: () => 'Measuring each team\'s open issues to put the teams in order.',
   'waiting-owner': (s) => `Waiting for a live Linear owner for ${teamsOf(s.waitingOwner)}.`,
   'waiting-share': (s) => `Waiting to measure the open issues of ${teamsOf(s.waitingShare)}.`,
-  collecting: (s) => `Collecting the report of ${s.team ?? 'the last team'}.`,
+  collecting: (s) => `Collecting the report of ${s.team ?? 'the migrated teams'}.`,
   summarised: (s) => s.unresolved.length === 0
-    ? 'Every team is migrated. The summary is waiting for you.'
+    ? 'Nothing more to start. The summary lists how each team stands.'
     : `Every other team is migrated. ${teamsOf(s.unresolved)} still need${s.unresolved.length === 1 ? 's' : ''} a decision from you.`,
   complete: () => 'Every team is migrated. The rollout is complete.',
 };
@@ -202,6 +216,7 @@ export function stateWords(row: Pick<HierarchyProjectRow, 'state' | 'stateAt'>):
     case 'migrated': return `Migrated${day(row.stateAt)}`;
     case 'put-back': return `Put back${day(row.stateAt)}`;
     case 'unmeasured': return 'Not measured';
+    case 'failed': return `Migration failed${day(row.stateAt)}`;
   }
 }
 

@@ -194,6 +194,8 @@ describe('rolloutStep', () => {
     expect(un.status.why).toBe('not-reshaped');
     const ad = rolloutStep(facts({ pilot: { kind: 'adopt', pilot: PILOT } }));
     expect(ad.step).toEqual({ kind: 'adopt-pilot', pilot: PILOT });
+    // M2: the pilot's adoption is a pilot-open status with its next step named, never "measuring".
+    expect(ad.status).toMatchObject({ word: 'pilot-open', team: PILOT.teamKey, next: 'adopt-pilot' });
     expect(rolloutStep(facts({ choice: 'unreadable' })).status.word).toBe('unmeasured');
     expect(rolloutStep(facts({ teams: { unmeasurable: true } })).status.word).toBe('unmeasured');
   });
@@ -376,11 +378,23 @@ describe('rolloutSummaryInput', () => {
     expect(input.program).toBe('linear-sync');
     expect(input.how.some((l) => l.startsWith('TEAM-C:') && l.includes('TEAM-C-4') && l.includes('TEAM-C-7'))).toBe(true);
     expect(input.how.some((l) => l.startsWith('TEAM-D:') && l.includes('no-state'))).toBe(true);
+    // M3: `moved` counts moves people made since the apply, and the line says so.
+    expect(input.how.find((l) => l.startsWith('TEAM-B:'))).toContain('3 moved since by hand');
   });
   it('notes and the feed line say what happened', () => {
     const c = { created: 1, moved: 2, closed: 3, left: 4, skipped: 0 };
     expect(rolloutApprovalNote(c)).toContain('1 to create');
     expect(rolloutDoneNote(c)).toContain('2 moved');
     expect(rolloutFeed('start', 'TEAM-A', 'migration 4')).toBe('rollout start TEAM-A: migration 4');
+  });
+});
+
+describe('one copy of the team comparison and the newest pick (final review M6)', () => {
+  it('the lane imports sameTeam and newest from the policy and defines neither', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../src/linear/rollout.ts', import.meta.url), 'utf8');
+    expect(src).not.toMatch(/const sameTeam\s*=/);
+    expect(src).not.toMatch(/reduce<MigrationRow/);
+    expect(src).toMatch(/import \{[^}]*\bsameTeam\b[^}]*\} from '\.\/rolloutPolicy\.js'/s);
   });
 });

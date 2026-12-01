@@ -28,6 +28,7 @@ import type { CoordStore } from '../coord/store.js';
 import type { MigrationRow, MoveRowStored, PlanStorePort } from '../coord/planStore.js';
 import { EMPTY_MIGRATION_REPORT, IssueHeldError, MIGRATION_PLAN_BY } from '../coord/planStore.js';
 import { insertSystemMailTx } from '../coord/rundefsTx.js';
+import { itemRaisedWithTitle } from '../coord/ledgersStore.js';
 import { tx } from '../coord/tx.js';
 import { diffPlan, linearOwnerOfTeam, teamOwnerProject } from '../coord/planPolicy.js';
 import { runCcrcOp, type CcrcOpAsk, type CcrcOpOutcome } from './ccrcCall.js';
@@ -42,9 +43,10 @@ import { PLAN_SYNC_CALL_TIMEOUT_MS, slotsOf, type PlanSync, type SlotInfo } from
 import { projectOnTeam, measuredTeamRoutes, measuredProjectTeam, type TeamRoutes } from './route.js';
 import { egress, linearFailureClass, uuidOf } from './planSyncPolicy.js';
 import { LinearRollout, type RolloutDeps } from './rollout.js';
+import { rolloutOwnerItemInput, rolloutOwnerItemTitle } from './rolloutPolicy.js';
 import type { LinearStoreRead } from './store.js';
 import {
-  applySteps, awaitsFollowUp, checkMap, closerRelation, countsOfMap, cutoverVerdict, declareMail, executorTurn, expectOfOwned, failedReportItemInput, finishedComment,
+  applySteps, awaitsFollowUp, bindingRefusalOf, checkMap, closerRelation, countsOfMap, cutoverSubject, cutoverVerdict, declareMail, executorTurn, expectOfOwned, failedReportItemInput, finishedComment,
   hierarchyStateOfRow, issueVerdict, mapItemInput, MIGRATION_SEND_BUDGET, parseMapProposal, resolveMapProposal,
   programmeOfEntry, proposeMail, putBackSteps, putBackVerdict, reconcileMove, replacementComment, reportCounts,
   reportItemInput, returnMail, shedTaken, startVerdict, NO_TEAM_KEY, ticketKeyOf, ticketKindOf,
@@ -160,10 +162,9 @@ interface NeededObject {
 
 const num = (v: unknown): number => (typeof v === 'number' ? v : 0);
 type CutoverProbe = { object: string; bindingId: number; word: string; requeuedAt: number };
-/** The report's probe records by binding id (P8: one per binding). A single `cutoverProbe` an older build stored is one entry; the
- *  map's own record of the same binding wins. */
-const probesOf = (report: { cutoverProbe?: CutoverProbe; cutoverProbes?: Record<string, CutoverProbe> } | null | undefined): Record<string, CutoverProbe> =>
-  ({ ...(report?.cutoverProbe === undefined ? {} : { [report.cutoverProbe.bindingId]: report.cutoverProbe }), ...(report?.cutoverProbes ?? {}) });
+/** The report's probe records by binding id (P8: one per binding). */
+const probesOf = (report: { cutoverProbes?: Record<string, CutoverProbe> } | null | undefined): Record<string, CutoverProbe> =>
+  ({ ...(report?.cutoverProbes ?? {}) });
 /** The rate refusal's own arm of an outcome (the word alone does not narrow: the answer words include `rate-limited` too); null otherwise. */
 const rateOf = (o: CcrcOpOutcome): Extract<CcrcOpOutcome, { retryAfterS: number }> | null => (!o.ok && 'retryAfterS' in o ? o : null);
 /** What a move row expects the issue to read after its write (`after.expect`), as the verdicts compare it. */
@@ -485,7 +486,7 @@ export class LinearMigration {
       structure.push({ programme: slug, title: titleOf(slug), backlog: false, declared: false,
         epics: stored.map((e) => ({ key: e.key, title: e.title, checkpoints: e.checkpoints.filter((c) => c.putBackAt === null).map((c) => ({ key: c.key, title: c.title })) })) });
     }
-    return { ok: true, id: m.id, team: m.teamKey, state: m.state, counts, entries: map.entries, structure, report: m.report };
+    return { ok: true, id: m.id, team: m.teamKey, state: m.state, counts, entries: map.entries, structure, report: m.report, startedBy: m.startedBy ?? 'operator' };
   }
   /** The project row's hierarchy state (§11.1): the newest migration of its team in ITS workspace (`migrationOfProject`, D-8808). */
   async stateOfProject(row: { teamKey: string | null; workspaceId: string | null }, routes?: TeamRoutes | null): Promise<ReturnType<typeof hierarchyStateOfRow>> {
@@ -546,7 +547,7 @@ export class LinearMigration {
     if (owner.kind === 'unmeasured') return;
     const project = m.project ?? (owner.kind === 'owner' ? owner.project : null);
     if (project === null) return;
-    const mail = proposeMail(m.id, m.teamKey, project, m.state === 'applied' ? m.report?.skipped ?? [] : []);
+    const mail = proposeMail(m.id, m.teamKey, project, m.state === 'applied' ? m.report?.skipped ?? [] : [], m.startedBy);
     tx(coord.db, () => {
       if (owner.kind === 'owner' && owner.id !== null && owner.live) {
         if (!coord.hasMailWithSubject('operator', null, owner.id, mail.subject)) {
@@ -567,15 +568,24 @@ export class LinearMigration {
         }
       }
     });
-    if (owner.kind !== 'owner' || owner.id === null || !owner.live) this.raiseOwnerItemOnce(project, now);
+    if (owner.kind !== 'owner' || owner.id === null || !owner.live) {
+      if (m.startedBy === 'rollout') this.raiseRolloutOwnerItemOnce(m.teamKey, project, now);
+      else this.raiseOwnerItemOnce(project, now);
+    }
   }
-  /** The inbound path's "Name a Linear owner" item for a project, raised once (an open one stands for it). The rollout raises it too. */
+  /** The inbound path's "Name a Linear owner" item for a project, raised once (an open one stands for it). */
   raiseOwnerItemOnce(project: string, now: number): void {
     const { coord, plan, presenceOf } = this.deps;
     const open = coord.itemsFor(LINEAR_SYNC_PROGRAMME, now).open.some((i) => i.action?.verb === 'linear-owner' && (i.action as { project?: string }).project === project);
     if (open) return;
-    // The inbound path's own item, as it raises it (`ownerItemInput`), so one item names the owner for both.
     coord.raiseItem(ownerItemInput(project, plan.coordinatorIdsOf().filter((id) => presenceOf(id) === 'alive')), now, 'ccrc');
+  }
+  /** The rollout's own "Name a Linear owner" item for a team (final review F3), raised at most once per team: any item of that title,
+   *  open, settled or dismissed, stands for it (`itemRaisedWithTitle`), so a dismissal is not raised again on the next tick. */
+  raiseRolloutOwnerItemOnce(team: string, project: string, now: number): void {
+    const { coord, plan, presenceOf } = this.deps;
+    if (itemRaisedWithTitle(coord.db, LINEAR_SYNC_PROGRAMME, 'ccrc', rolloutOwnerItemTitle(team))) return;
+    coord.raiseItem(rolloutOwnerItemInput(team, project, plan.coordinatorIdsOf().filter((id) => presenceOf(id) === 'alive')), now, 'ccrc');
   }
 
   /** One apply tick of an `approved` or `applying` migration (Task 7.3; D-8796). */
@@ -644,14 +654,8 @@ export class LinearMigration {
     // sync has not answered) is not written this tick; the others go on.
     const objects = this.neededObjects(m, map);
     const probes = probesOf(report);
-    // A probe the sync has not answered (its binding still `pending`) takes precedence over every other failed object: the tick holds
-    // and probes nothing else, so no create is sent twice for it. Each binding keeps its OWN probe record, so a later probe of
-    // another object never replaces it: a failed object that already has a record is judged first (its record is the proof or the
-    // wait), then any other failed object is probed in its turn, once.
-    const unanswered = objects.find((o) => probes[o.bindingId] !== undefined && o.state === 'pending') ?? null;
-    const failedObj = unanswered !== null ? null : objects.find((o) => o.state === 'failed' && probes[o.bindingId] !== undefined) ?? objects.find((o) => o.state === 'failed') ?? null;
-    const under = unanswered ?? failedObj;
-    const blockers = objects.filter((o) => o.state === 'failed' || o === unanswered);
+    // Which object the cutover judges, and what blocks the entries under it, is `cutoverSubject`'s (L1); this only gathers the facts.
+    const { unanswered, failedObj, under, blockers } = cutoverSubject(objects, probes);
     const blocked = (e: MapEntry): boolean => blockers.some((o) => o.blocks(e));
     // An unanswered probe on an Upkeep object has no entry of ours to drive its pass (the entries under it wait): drive it here.
     if (unanswered !== null && unanswered.key.startsWith(UPKEEP_DUE_PREFIX)) await this.deps.planSync.passFor(unanswered.key, now + MIGRATION_PASS_BUDGET_MS).catch(() => 'deferred');
@@ -673,7 +677,7 @@ export class LinearMigration {
       // refusal; a closer's refusals are the tick's own (`closeIssue` reads again after each).
       const refusal = this.bindingRefusal(row);
       const v = seen === 'gone' ? (reconcileMove(asMoveRow(row), 'closed') === 'applied' ? 'applied' : 'skip')
-        : issueVerdict({ refusal, sends: this.nextSends(row), read: seen, before: row.before ?? seen, expect: expectOf(row.after) });
+        : issueVerdict({ refusal, sends: this.nextSends(row), read: seen, before: row.before, expect: expectOf(row.after) });
       if (v === 'applied') {
         plan.setMove(row.id, { appliedAt: now });
         if (relation?.kind === 'none') unrelated.add(e.identifier);   // the state write landed: it joins the list (review 2955 A2)
@@ -792,20 +796,13 @@ export class LinearMigration {
 
   // ── The executor's proof (P7) and the failed cutover (P8; D-9222) ──
 
-  /** The write's last refusal, as the row's verdict reads it (P7). An adopted row's is the word the sync failed its binding with:
-   *  maybe sent unless the word is a definitive one (`linearFailureClass` `fail`). A closer's is the one its last send was refused
-   *  with, kept on the row. Null: none (never sent, or a send whose answer was lost, which is unknown). */
-  private bindingRefusal(row: MoveRowStored): { word: string; maybeSent: boolean; outsideTable?: true } | null {
+  /** The write's last refusal, as the row's verdict reads it (P7): the facts gathered here (the row's binding, its kept refusal),
+   *  the decision `bindingRefusalOf`'s (L1). */
+  private bindingRefusal(row: MoveRowStored): ReturnType<typeof bindingRefusalOf> {
     const id = row.after['bindingId'];
-    if (typeof id === 'number') {
-      const b = this.deps.plan.bindingsOf(String(row.after['key'] ?? '')).find((x) => x.id === id);
-      if (b === undefined || b.state !== 'failed') return null;
-      const word = b.failedWord ?? 'malformed';
-      return { word, maybeSent: linearFailureClass({ word }) !== 'fail' };
-    }
-    const kept = row.after['refusal'];
-    if (!isObj(kept) || typeof kept['word'] !== 'string') return null;
-    return { word: kept['word'], maybeSent: kept['maybeSent'] !== false, ...(kept['outsideTable'] === true ? { outsideTable: true as const } : {}) };
+    const adopted = typeof id === 'number';
+    const b = adopted ? this.deps.plan.bindingsOf(String(row.after['key'] ?? '')).find((x) => x.id === id) : undefined;
+    return bindingRefusalOf({ adopted, binding: b === undefined ? null : { state: b.state, failedWord: b.failedWord }, kept: row.after['refusal'] });
   }
   /** The counter of the write a row would send next (P7): the comment's until it is made, then the state's; an adopted row has the
    *  state's alone (its sends are the sync's, counted here only when a failed binding is sent again). */
@@ -945,7 +942,7 @@ export class LinearMigration {
       await this.deps.planSync.withFlight(String(row.after['key'] ?? `migration:${e.issue}`), async () => {
         const seen = await this.readIssue(m, slot, e.issue, budget);
         if (seen === 'unread') return;   // not proved either way: it stays unfenced and the cutover holds
-        const v = seen === 'gone' ? 'skip' : issueVerdict({ refusal: null, sends: 0, read: seen, before: row.before ?? seen, expect: expectOf(row.after) });
+        const v = seen === 'gone' ? 'skip' : issueVerdict({ refusal: null, sends: 0, read: seen, before: row.before, expect: expectOf(row.after) });
         if (v === 'applied') plan.setMove(row.id, { appliedAt: this.deps.now() });
         else this.skipAdopted(row, e, lists.skipped, now);
       });
@@ -1253,7 +1250,7 @@ export class LinearMigration {
     // A done programme the map placed open tickets into keeps its initiative active while they are open (D-8796, point 6).
     const placedInto = new Set(map.entries.flatMap((e) => (e.class === 'leaf' && programmeOfEntry(e) !== null && moves.some((x) => x.subject === `issue:${e.issue}` && x.appliedAt !== null) ? [programmeOfEntry(e)!] : [])));
     const done = coord.programs().filter((p) => p.state === 'done' && placedInto.has(p.slug)).map((p) => p.slug).sort();
-    coord.raiseItemWithMail(reportItemInput(m.id, m.teamKey, counts, done), now, 'ccrc', (reportItemId) => {
+    coord.raiseItemWithMail(reportItemInput(m.id, m.teamKey, counts, done, report.failed ?? []), now, 'ccrc', (reportItemId) => {
       if (!plan.setMigration(m.id, ['applying'], { state: 'applied', appliedAt: m.appliedAt ?? now, reportItemId, report }, now)) throw new Error(`migration ${m.id} moved while it was finished`);
       plan.setPlanRequired([...required]);
     });

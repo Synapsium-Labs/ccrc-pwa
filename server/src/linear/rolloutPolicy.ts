@@ -27,9 +27,10 @@ export type PilotVerdict =
   | { kind: 'adopt'; pilot: PilotIdentity }
   | { kind: 'open' | 'reversed' | 'done'; pilot: PilotIdentity; rowId: number };
 
-const sameTeam = (a: { workspaceId: string; teamKey: string }, b: { workspaceId: string; teamKey: string }): boolean =>
+/** The one team comparison and the one "newest row" pick of the rollout (the lane imports them; there is no second copy). */
+export const sameTeam = (a: { workspaceId: string; teamKey: string }, b: { workspaceId: string; teamKey: string }): boolean =>
   a.workspaceId === b.workspaceId && a.teamKey === b.teamKey;
-const newest = <R extends { id: number }>(rows: readonly R[]): R | undefined => rows.reduce<R | undefined>((n, r) => (n === undefined || r.id > n.id ? r : n), undefined);
+export const newest =<R extends { id: number }>(rows: readonly R[]): R | undefined => rows.reduce<R | undefined>((n, r) => (n === undefined || r.id > n.id ? r : n), undefined);
 
 /** Whether the pinned team's reshape is open, reversed or done, from its newest row in its workspace alone: an older done
  *  row, another workspace's row or another team's row never speaks for it, and a repeat attempt needs its own done report. */
@@ -169,7 +170,7 @@ export function rolloutStep(f: RolloutFacts): { step: RolloutStep; ownerItems: T
   // 2. the pilot
   const p = f.pilot;
   if (p.kind === 'unproven') return hold('pilot-unproven', [], { why: p.why });
-  if (p.kind === 'adopt') return { step: { kind: 'adopt-pilot', pilot: p.pilot }, ownerItems: [], status: status('measuring', { team: p.pilot.teamKey, next: 'adopt-pilot' }) };
+  if (p.kind === 'adopt') return { step: { kind: 'adopt-pilot', pilot: p.pilot }, ownerItems: [], status: status('pilot-open', { team: p.pilot.teamKey, next: 'adopt-pilot' }) };
   if (p.kind === 'open') return hold('pilot-open', [], { team: p.pilot.teamKey });
   if (p.kind === 'reversed') return hold('pilot-reversed', [], { team: p.pilot.teamKey });
 
@@ -239,7 +240,7 @@ const OUTCOME_WORDS: Readonly<Record<TeamOutcomeWord, string>> = {
 };
 const teamLine = (t: TeamOutcome): string => {
   const parts = [OUTCOME_WORDS[t.outcome]];
-  if (t.migrationId !== null) parts.push(`migration ${t.migrationId}, ${t.moved} moved, ${t.left} left, ${t.skipped} skipped`);
+  if (t.migrationId !== null) parts.push(`migration ${t.migrationId}, ${t.moved} moved since by hand, ${t.left} left, ${t.skipped} skipped`);
   if (t.pilot) parts.push('the pilot');
   if (t.failure !== null) parts.push(`${t.failure.word} on ${t.failure.object}`);
   if (t.failed.length > 0) parts.push(`issues that failed: ${t.failed.map((i) => `${i.identifier} (${i.word})`).join(', ')}`);
@@ -258,6 +259,23 @@ export function rolloutSummaryInput(teams: readonly TeamOutcome[]): RaiseItemInp
     why: 'The rollout has nothing more in flight. This is how each team stood when it was written: a team that still waits or is unresolved is not counted as migrated, and a later change raises no second summary.',
     how: teams.map(teamLine),
     options: null, action: null,
+  };
+}
+/** The title of the rollout's own "name an owner" item for a team. The lane keys "once per team" on this exact title
+ *  (`ledgersStore.ts#itemRaisedWithTitle`, any state), so a dismissed or settled item is never raised again. */
+export const rolloutOwnerItemTitle = (team: string): string => `Name a Linear owner so the rollout can migrate team ${team}`;
+/** The operator's item for a team the rollout cannot start for want of a live Linear owner (its own text: the inbound path's
+ *  "issues were filed outside ccrc" is not true here). It keeps the Name control of `linear-owner`. `live` are the coordinators live now. */
+export function rolloutOwnerItemInput(team: string, project: string, live: readonly string[]): RaiseItemInput {
+  return {
+    program: LINEAR_SYNC_PROGRAMME, runId: null, raisedBy: 'ccrc', kind: 'do', neededBy: 'later', soonLabel: null, secretSlot: null,
+    title: rolloutOwnerItemTitle(team),
+    why: `The automatic rollout cannot start team ${team} until its project ${project} names a live Linear owner. The other teams go on without it.`,
+    how: [
+      live.length === 0 ? 'No coordinator is live now: start the coordinator that should own this team, then choose it.' : `Coordinators live now: ${live.join(', ')}.`,
+      "Choose one with this item's Name control: the rollout then migrates the team in its turn, and this item closes.",
+    ],
+    options: null, action: { verb: 'linear-owner', project },
   };
 }
 /** The note the rollout leaves when it approves a map in the operator's place. */

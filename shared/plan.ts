@@ -42,8 +42,9 @@ export type TriageDecision = (typeof TRIAGE_DECISIONS)[number];
 /** A project's place in the per-team migration, as its row in the console says it. `unmeasured` is a row that cannot be measured
  *  (D-8808): an unpinned row whose routing cannot be read (no listing, or an unreadable slot that could hold its key), a pinned
  *  row outranked by such a row, or a pinned row whose own workspace cannot be measured (its slot unreadable, or no listing).
- *  Never "not-migrated", and no Reshape for it. */
-export const HIERARCHY_STATES = ['not-migrated', 'map-waiting', 'migrating', 'migrated', 'put-back', 'unmeasured'] as const;
+ *  Never "not-migrated", and no Reshape for it. `failed` is a cutover that failed: its report item is the way on, and no
+ *  Reshape is offered while that row can still be put back. */
+export const HIERARCHY_STATES = ['not-migrated', 'map-waiting', 'migrating', 'migrated', 'put-back', 'unmeasured', 'failed'] as const;
 export type HierarchyState = (typeof HIERARCHY_STATES)[number];
 /** What a phase reference names: a whole epic or one ticket (programme work map, WM0, D14). */
 export const PHASE_REF_KINDS = ['epic', 'ticket'] as const;
@@ -106,7 +107,7 @@ let planKebab: ReadonlySet<string> | null = null;
 export const isPlanKebab = (tok: string): boolean => (planKebab ??= new Set<string>([
   LINEAR_SYNC_PROGRAMME, ...PLAN_REFUSALS, ...EPIC_STATES, ...CHECKPOINT_KINDS, ...CHECKPOINT_STATES, ...TICKET_KINDS,
   ...TICKET_SOURCES, ...TICKET_STATES, ...AUTO_TICKET_CHOICES, ...AUTO_TICKET_OVERRIDES, ...FLEET_FILE_REFUSALS, ...PLAN_END_OUTCOMES, ...BINDING_KINDS, ...BINDING_STATES, ...MIGRATION_STATES, ...MIGRATION_WAITING_WHY, MIGRATION_PLAN_BY,
-  ...MIGRATION_STARTERS, ...ROLLOUT_WORDS, ...ROLLOUT_HOLDS, ...PILOT_UNPROVEN_WHY, ...ROLLOUT_SHARE_WORDS,
+  ...MIGRATION_STARTERS, ...ROLLOUT_WORDS, ...ROLLOUT_HOLDS, ...PILOT_UNPROVEN_WHY, ...ROLLOUT_SHARE_WORDS, ...ROLLOUT_NEXT,
   ...HIERARCHY_STATES, ...INBOUND_STATES, ...PHASE_REF_KINDS, ...PHASE_REF_OPS,
   ...WORK_STATUSES, ...WORK_GROUPS, ...WORK_SOURCES, ...WORK_VERDICT_READS, WORK_READ_FAILED, ...MAP_CLASSES,
 ])).has(tok);
@@ -361,8 +362,11 @@ export type PilotUnprovenWhy = (typeof PILOT_UNPROVEN_WHY)[number];
 /** A team's share read: how many open issues carry no mark. A share only ranks teams; it never gates one. */
 export const ROLLOUT_SHARE_WORDS = ['measured', 'too-many', 'deferred', 'unmeasured'] as const;
 export type RolloutShareWord = (typeof ROLLOUT_SHARE_WORDS)[number];
+/** What the lane does next, as the status names it: one word per step the lane acts on (the console says each in plain words). */
+export const ROLLOUT_NEXT = ['adopt-pilot', 'measure', 'start', 'approve', 'done', 'collect', 'summarise', 'complete'] as const;
+export type RolloutNext = (typeof ROLLOUT_NEXT)[number];
 export interface RolloutStatus {
-  word: RolloutWord; hold: RolloutHold | null; why: PilotUnprovenWhy | null; team: string | null; next: string | null;
+  word: RolloutWord; hold: RolloutHold | null; why: PilotUnprovenWhy | null; team: string | null; next: RolloutNext | null;
   waitingOwner: string[]; waitingShare: string[]; unresolved: string[]; summaryItemId: number | null; completedAt: number | null;
 }
 export interface MapCounts { created: number; moved: number; closed: number; left: number; skipped: number }
@@ -401,6 +405,8 @@ export interface MigrationView {
     failure?: { word: string; object: string; at: number };
     /** The executor met Linear's rate limit during this migration. */
     rateLimited?: boolean;
+    /** The moved issues Put back gave up on, by identifier, the failure word and when (Linear refused the restore for good). */
+    putBackFailed?: { identifier: string; word: string; at: number }[];
     /** What a bounded re-read found for a closed issue: reopened, still closed, or not known. */
     reread?: Record<string, 'reopened' | 'closed' | 'unknown'>;
     skipped: string[]; waiting: string[]; movedSince: string[]; milestonesLeft: string[]; waitingWhy?: Record<string, MigrationWaitingWhy>;

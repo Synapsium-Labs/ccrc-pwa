@@ -1328,13 +1328,13 @@ export interface MigrationReport {
   failed?: NonNullable<MigrationView['report']>['failed'];
   /** A failure of the hierarchy itself: its word, the object and when. */
   failure?: NonNullable<MigrationView['report']>['failure'];
-  /** P8: the proof of a maybe-sent create, persisted before the binding is requeued, so a restart holds `write-uncertain`. */
-  cutoverProbe?: { object: string; bindingId: number; word: string; requeuedAt: number };
-  /** P8: ONE probe record per binding, by binding id, kept across the probes of other objects (the executor's writer). A single
-   *  `cutoverProbe` an older build stored is read as one entry of it (`probesOf`, migration.ts). */
+  /** P8: the proof of a maybe-sent create, ONE record per binding, by binding id, persisted before the binding is requeued so a
+   *  restart holds `write-uncertain`, and kept across the probes of other objects (the executor's writer). */
   cutoverProbes?: Record<string, { object: string; bindingId: number; word: string; requeuedAt: number }>;
   rateLimited?: boolean;
   reread?: NonNullable<MigrationView['report']>['reread'];
+  /** Final review F5b: the moved issues Put back gave up on (Linear refused the restore for good and the read still shows the moved value). */
+  putBackFailed?: NonNullable<MigrationView['report']>['putBackFailed'];
   /** How many bounded re-reads were tried, by identifier (a rate refusal counts), so a restart keeps each issue's count. */
   rereadTries?: Record<string, number>;
 }

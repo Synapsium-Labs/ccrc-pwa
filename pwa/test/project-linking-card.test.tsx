@@ -1122,7 +1122,7 @@ describe('an Overlord link (D-8809, D-8808)', () => {
 
 // Reshape in Linear (Linear hierarchy design §11.1, D-8186, Task 5.1): the button, its confirm, the re-read and the fixed sentences.
 describe('Reshape in Linear', () => {
-  const STATES = ['not-migrated', 'map-waiting', 'migrating', 'migrated', 'put-back', 'unmeasured'] as const;
+  const STATES = ['not-migrated', 'map-waiting', 'migrating', 'migrated', 'put-back', 'unmeasured', 'failed'] as const;
   const reshape = (n: string): HTMLElement | null => within(rowOf(n)).queryByRole('button', { name: HIERARCHY_TEXT.reshape });
 
   it('the control shows only when not migrated or put back (each of the six states)', async () => {
@@ -1138,6 +1138,15 @@ describe('Reshape in Linear', () => {
   it('a project with no team key has no control', async () => {
     await mount([row('project-a', wire({ teamKey: null }))], hier([hrow('project-a', { teamKey: null })]));
     await within(rowOf('project-a')).findByText('Default: coord-a (live)');
+    expect(reshape('project-a')).toBeNull();
+  });
+
+  it('a failed cutover says so, links its report and offers no Reshape (final review F1)', async () => {
+    await mount([row('project-a', wire({ teamKey: 'AAA' }))], hier([hrow('project-a', { state: 'failed', itemId: 77 })]));
+    const r = within(rowOf('project-a'));
+    expect((await r.findAllByText('Migration failed')).length).toBeGreaterThan(0);
+    expect(r.queryByText('Not migrated')).toBeNull();
+    expect(r.getByRole('link', { name: HIERARCHY_TEXT.failedReport }).getAttribute('href')).toBe(itemPath(77));
     expect(reshape('project-a')).toBeNull();
   });
 

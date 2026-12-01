@@ -238,6 +238,9 @@ function useHierarchyParts({ name, answer, reread, busy, locked, setBusy, raise,
     rest: (
       <>
         {inbound !== null && <p className="settings-note">{inbound}</p>}
+        {h.state === 'failed' && h.itemId !== null && (
+          <TextLink href={itemPath(h.itemId)} onClick={inAppClick(itemPath(h.itemId))}>{HIERARCHY_TEXT.failedReport}</TextLink>
+        )}
         {reshapeOffered(h) && (
           <Button variant="ghost" className="linking-reshape" disabled={off} onClick={() => setReshaping(true)}>{HIERARCHY_TEXT.reshape}</Button>
         )}
