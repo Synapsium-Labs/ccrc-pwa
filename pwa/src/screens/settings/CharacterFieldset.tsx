@@ -2,10 +2,10 @@
 // cards, each drawing its own face at rest. The choice is the person's, not this device's: `lib/character.ts` keeps it as
 // one server row, so the card's scope reads "You". It is the Switch character command's door (`doorMark`).
 //
-// The face is `@ccrc/ui`'s `Character` component; the vocabulary's type of the same name is imported under another
+// The face is `@overlord/ui`'s `Character` component; the vocabulary's type of the same name is imported under another
 // name, so neither shadows the other. The keys are `radioArrows`', as Theme's are.
 import type { ReactNode } from 'react';
-import { Character, Radio, Section } from '@ccrc/ui';
+import { Character, Radio, Section } from '@overlord/ui';
 import { AppearanceFieldset, radioArrows } from '../AppearanceRow';
 import { SETTINGS_CARDS } from '../../fleet/settingsText';
 import { setCharacter, useCharacter } from '../../lib/character';

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { stateWordFor } from '../../shared/accounts';
 import type { AccountUsage, LaneWire, RosterWire } from '../../shared/api';
 import { AccountsScreen } from '../src/screens/AccountsScreen';

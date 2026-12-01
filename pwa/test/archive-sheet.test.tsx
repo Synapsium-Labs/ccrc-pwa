@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { FleetSession, RunSummary } from '../../shared/api';
 import { fleetSession } from './fleetFixture';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { ArchiveSheet, type ArchiveSheetProps } from '../src/fleet/ArchiveSheet';
 import { createFleetStore } from '../src/stores/fleet';
 import { ApiError, type api } from '../src/lib/api';

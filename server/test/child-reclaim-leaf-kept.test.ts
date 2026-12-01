@@ -37,9 +37,9 @@ const derive = (rows: readonly ChildReclaimLeafSourceRow[],
 
 const HORIZON = 'This line ends when the id is used for a new workspace, or 7 days after ccd recorded the reclaim; '
   + 'the feed keeps the record.';
-const CLIPS_HALF = 'ccrc never removes the clips directory; a person removes it once nothing still uses it.';
-const TMP_HALF = 'ccrc’s temp-root collector removes the temp root once it has stood idle, but only while the '
-  + 'collector is switched on, the fleet box’s ccd can collect and cleanup is not paused, and only if ccrc recorded '
+const CLIPS_HALF = 'Overlord never removes the clips directory; a person removes it once nothing still uses it.';
+const TMP_HALF = 'Overlord’s temp-root collector removes the temp root once it has stood idle, but only while the '
+  + 'collector is switched on, the fleet box’s ccd can collect and cleanup is not paused, and only if Overlord recorded '
   + 'handing that directory out; until then, or if the collector lists it for you, a person removes it once nothing '
   + 'still uses it. The temp root leaves this line once it is collected.';
 const TMP_IN_USE = 'The reclaim of this child completed, but ccd kept its temp root ~/.cc-tmp/demo-gone (in-use: a '
@@ -249,7 +249,7 @@ describe('on the list: one item per child, and the collapse', () => {
     ]);
     expect(childReclaimLeafKeptManySentence(6)).toBe('6 reclaimed child workspaces have a clips directory or a temp '
       + 'root that ccd kept on disk. Each clips directory stays until a person removes it; each temp root stays until '
-      + 'ccrc’s temp-root collector removes it, while the collector is switched on and cleanup is not paused, or until '
+      + 'Overlord’s temp-root collector removes it, while the collector is switched on and cleanup is not paused, or until '
       + 'a person does. The feed row of each names what was kept and why. Each one leaves this line when its id is '
       + 'used for a new workspace, or 7 days after ccd recorded its reclaim.');
   });

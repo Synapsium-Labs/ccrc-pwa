@@ -14,7 +14,7 @@
 // The banner draws only in the exposed state. Every non-answer draws NOTHING, because a red banner is a claim about
 // this box, and a status read that told us nothing is not evidence of an open gate.
 import type { ReactNode } from 'react';
-import { Section, Skeleton, TextLink } from '@ccrc/ui';
+import { Section, Skeleton, TextLink } from '@overlord/ui';
 import { SETTINGS_AMBER_NOTE, SETTINGS_CARDS, SIGN_IN_GATE_TEXT, inAppClick } from '../../fleet/settingsText';
 import type { AuthRead } from './SettingsDataProvider';
 

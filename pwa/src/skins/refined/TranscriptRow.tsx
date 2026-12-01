@@ -14,7 +14,7 @@
 // back through this part, unchanged.
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
-import { FOCUS_RING } from '@ccrc/ui';
+import { FOCUS_RING } from '@overlord/ui';
 import { ToolActivityRow } from '../../session/ToolActivityRow';
 import type { ToolGroupItem } from '../../session/toolSummary';
 import { useTranscriptRow } from '../../session/transcriptRow';

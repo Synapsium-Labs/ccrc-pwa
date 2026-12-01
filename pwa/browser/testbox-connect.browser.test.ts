@@ -1,4 +1,4 @@
-// Settings › Automation › Test box › "Connect a test box" (test box connect plan TC15, D-8166; spec 2026-11-07 §2.2's width
+// Settings › Debug › Test box › "Connect a test box" (test box connect plan TC15, D-8166; spec 2026-11-07 §2.2's width
 // table), in a real Chrome over the production build, at 360, 390, 1280, 1470 and 1920 px, in both skins and both themes.
 // `src/fleet/TestBoxConnect.test.tsx` holds the flow's behaviour in jsdom; this file holds what only an engine can say,
 // row by row of the spec's table:
@@ -230,7 +230,7 @@ describe.each(SKINS)('Connect a test box in %s', (skin) => {
         const { ctx, page, errors, fleet } = await open(skin, theme, width);
         try {
           page.setDefaultTimeout(10_000); // an action that cannot happen fails with its own words, not the test's deadline
-          await page.goto(server!.origin + '/settings/automation');
+          await page.goto(server!.origin + '/settings/debug');
           const section = page.getByRole('region', { name: TITLE });
           const flow = section.locator('[data-testbox="connect"]');
           await flow.getByRole('button', { name: T.begin }).waitFor({ timeout: 20_000 });

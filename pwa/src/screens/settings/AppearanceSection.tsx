@@ -18,7 +18,7 @@
 // `setTheme`, one storage write. The checked card is `useThemeChoice()`, the choice in force as the boot read it from
 // storage or `setTheme` last made it (D-5572), never a copy of the last tap.
 import { useId, type ReactNode } from 'react';
-import { Radio, SYSTEM, Section } from '@ccrc/ui';
+import { Radio, SYSTEM, Section } from '@overlord/ui';
 import { AppearanceFieldset, THEME_CHOICES, radioArrows } from '../AppearanceRow';
 import { CharacterFieldset } from './CharacterFieldset';
 import { SkinFieldset } from '../SkinFieldset';

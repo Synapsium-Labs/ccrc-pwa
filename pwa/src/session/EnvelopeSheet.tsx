@@ -17,7 +17,7 @@ import { Fragment, useContext } from 'react';
 import type { ReactNode } from 'react';
 import type { Dialog, DialogTabTarget } from '../../../shared/api';
 import { parseAskTabs } from '../../../shared/ask-menu';
-import { Button, OptionRow } from '@ccrc/ui';
+import { Button, OptionRow } from '@overlord/ui';
 import { AskContainer } from './AskSurface';
 // C1's correspondence check (D-5089) is the SERVER's since D-7184 (`server/src/pane/askPairing.ts`): it applies it to
 // EVERY question of the envelope, the title only breaking a tie, and this content reads the answer (`view`).

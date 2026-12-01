@@ -114,7 +114,9 @@ the task note `docs/superpowers/programs/native-docs-reader/x6-n2-host-seam.md` 
 **Interfaces:** None produced. Consumes `DocsScreen` with fixture loaders and a fake reader mount, as
 `pwa/test/docs-own-tab.test.tsx` and `pwa/test/reader-frame.test.tsx` already do. Read both for the fixture shape; do not
 edit them. Fix visit ids with a module mock of `reader/places` (`vi.mock` over the actual module, as existing tests
-mock modules) whose `startPlaces` passes a fixed `newVisitId`.
+mock modules) whose `startPlaces` passes a `newVisitId` drawn from a per-case counter (`visit-1`, `visit-2`, ...), reset
+before every case. Not one fixed id: a visit writes its id into the tab's record and a pop compares the entry's visit with
+it, so a case with two visits sharing one id could pin a state a real browser never produces.
 
 - [ ] **Step 1: Write one case per row of spec §4.1**, each asserting the observable effect on `location` and `history`
   (spy on `history.pushState`, `history.replaceState`, `history.back`, and record `history.state` after each act):
@@ -145,9 +147,13 @@ mock modules) whose `startPlaces` passes a fixed `newVisitId`.
 `pwa/browser/reader-places.browser.test.ts` uses (read it; do not edit it).
 
 - [ ] **Step 1: Write the recorder.** It records `history.length`, `history.state` with every visit id normalised to
-  `"<visit>"`, and `location.pathname + location.search + location.hash`, never the origin. Why: a visit id is random
-  per visit (`places.ts`, `randomVisitId`), and `serveDist` listens on port 0, so the origin's port changes every run;
-  normalising, rather than `toMatchObject`, keeps every other key in the assertion.
+  `"<visit>"` and the reader library's position token (`docsPlace.from`) normalised to `"<token>"`, and
+  `location.pathname + location.search + location.hash`, never the origin. Why: a visit id is random per visit
+  (`places.ts`, `randomVisitId`); the position token is made by the library from an anchor's float offset and the scroll
+  position, which differ across machines, fonts and widths (a jump's token is absent only when no block is in the reading
+  band at the top of the page), while the committed literal must pass in the merge queue on another machine at both widths; and `serveDist`
+  listens on port 0, so the origin's port changes every run. Normalising, rather than `toMatchObject`, keeps every other key
+  in the assertion.
 - [ ] **Step 2: Write the sequence test.** At 390 and 1280 px, on a Docs page with a document that has headings and a
   figure, record after each of these acts:
   - load with a fragment, then the reader ready;
@@ -233,10 +239,14 @@ export interface DocsHost {
 export const DocsHostContext: React.Context<DocsHost | null>;   // default null
 ```
 
+The two names `docsHost.ts` takes from `reader/places.ts`, `Places` and `startPlaces`, are a type-only import
+(`import type`): `verbatimModuleSyntax` is on, so a plain import would be kept at run time.
+
 In `pwa/src/docs/browserDocsHost.ts` it produces `BROWSER_DOCS_HOST: DocsHost` and `useDocsHost(): DocsHost` (the
 context's value, or `BROWSER_DOCS_HOST` when none). In `pwa/src/docs/reader/layoutPref.ts` it produces
-`setReaderLayoutAddress(read: (() => string) | null): void`, a module slot of the same shape as
-`readerLayoutHandle.ts`'s. `chooseReaderLayout(layout)` keeps its one argument and records the slot's answer, or, when
+`setReaderLayoutAddress(read: (() => string) | null): void` and its getter `readerLayoutAddress(): (() => string) | null`, a
+module slot of the same shape as `readerLayoutHandle.ts`'s (the getter is what the screen's clear-if-own rule reads).
+`chooseReaderLayout(layout)` keeps its one argument and records the slot's answer, or, when
 the slot is empty, today's inline `window.location` read: `layoutPref.ts` imports no adapter, so no ring rule bends.
 `DocsHead.tsx` and `commands.ts`, its callers, are not edited.
 
@@ -253,9 +263,12 @@ the slot is empty, today's inline `window.location` read: `layoutPref.ts` import
   `location`'s. Run it. Expected: FAIL, module not found.
 - [ ] **Step 2: Write the two modules and the slot.** Run the test. Expected: PASS.
 - [ ] **Step 3: Move each call site** of Task 1.3's list to `useDocsHost()`, or to the host the caller already holds:
-  `ReaderFrame`'s effect reads it from its live ref, and `startReaderHistory` takes it as an input. Then:
+  `ReaderFrame`'s effect reads it from its live ref, and `startReaderHistory` takes it as an optional input (`host?`,
+  default `BROWSER_DOCS_HOST`), so the typed call sites in test files outside this wave's claim that build the input
+  without a host need no edit. Then:
   - `DocsScreen` provides the resolved host with `DocsHostContext` around everything it renders.
-  - `DocsScreen` sets `setReaderLayoutAddress(host.here)` while it is mounted, and clears it only if it is still its own.
+  - `DocsScreen` sets `setReaderLayoutAddress(() => host.here())` while it is mounted, and clears it only if it is still its
+    own (`readerLayoutAddress()` is still that function).
   - `useFollowLink` returns `host.follow` when a `DocsHostContext` is above it, else `navigate`.
 - [ ] **Step 4: Run the guard.**
   Run: `ccrc test --local -- ./node_modules/.bin/vitest run --maxWorkers=2 test/docs-host-boundary.test.ts`
@@ -275,7 +288,7 @@ the slot is empty, today's inline `window.location` read: `layoutPref.ts` import
 
 - [ ] **Step 1:** The pwa jsdom suite, then the whole browser suite in shards. Expected: PASS (a load flake re-run
   alone, both runs noted).
-- [ ] **Step 2:** Write the task note: the guard's red list, each characterization case, the four mutants, the suite
+- [ ] **Step 2:** Write the task note: the guard's red list, each characterization case, the five mutants, the suite
   runs, and the one-implementation statement. Commit, push once, open the PR as a draft, wait for its fast run, send
   wave-done.
 

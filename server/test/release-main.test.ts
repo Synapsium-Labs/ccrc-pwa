@@ -81,7 +81,7 @@ const FILES: Record<string, string> = {
   'server/package-lock.json': '{}\n',
   'agent/package.json': '{ "name": "a" }\n', 'agent/package-lock.json': '{}\n',
   'pwa/package.json': '{ "name": "p" }\n', 'pwa/package-lock.json': '{}\n',
-  // build-release.sh installs ui before pwa (pwa builds @ccrc/ui from source).
+  // build-release.sh installs ui before pwa (pwa builds @overlord/ui from source).
   'ui/package.json': '{ "name": "u" }\n', 'ui/package-lock.json': '{}\n',
 };
 

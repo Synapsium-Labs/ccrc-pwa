@@ -25,7 +25,7 @@
 // action, under its effect; below 900 they stack, the primary first, each at the tap floor.
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, toast } from '@ccrc/ui';
+import { Button, toast } from '@overlord/ui';
 import type { AccountStateWord } from '../../../shared/accounts';
 import { useFleetStore, type FleetStore } from '../stores/fleet';
 import { CHECK_AGAIN_LABEL, STATE_LAMPS, moveOffLabel, type TroubleCopy } from './accountWords';

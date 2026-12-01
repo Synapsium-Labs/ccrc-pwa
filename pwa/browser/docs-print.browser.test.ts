@@ -37,7 +37,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
-import { REFINED } from '@ccrc/ui';
+import { REFINED } from '@overlord/ui';
 import {
   DOC_SECTION_SLUGS, DOCS_RANGE_FRAME_BYTES, DOCS_RESPONSE_HEADERS, type DocSectionSlug,
 } from '../../shared/docs';

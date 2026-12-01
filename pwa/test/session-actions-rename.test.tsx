@@ -3,7 +3,7 @@
 // project. The PWA cannot see `ccd caps`, so a box without the verb answers 501 inside the Rename sheet.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import type { FleetSession } from '../../shared/api';
 import { SessionActionsSheet } from '../src/fleet/SessionActionsSheet';
 import { fleetSession } from './fleetFixture';

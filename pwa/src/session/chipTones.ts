@@ -1,7 +1,7 @@
 // THE CHIP TONES THIS CONSOLE HAS, NAMED — and named HERE, in the app, which
 // is the whole point of the file.
 //
-// A design-system audit asked for a typed `tone` axis on `@ccrc/ui`'s `Chip`
+// A design-system audit asked for a typed `tone` axis on `@overlord/ui`'s `Chip`
 // and `Well`, on the observation that "the call sites already spell tones as
 // free-form strings". The observation was right and the remedy was not, and
 // both halves are measured in those components' own headers: `.chip--active`

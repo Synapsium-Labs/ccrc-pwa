@@ -21,7 +21,7 @@
 // state line; wide, a third area with the ledger's recent acts. The band is the card's (`TestBoxSection`'s one read).
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, Skeleton, TextInput } from '@ccrc/ui';
+import { Button, Skeleton, TextInput } from '@overlord/ui';
 import { parityArmable, parityCurrentOf, TESTBOX_ADMIN_PHASES, TESTBOX_BOX_KEYS, TESTBOX_REPO_ROWS_MAX, fitsTestboxShape, isBoxAddress, isLoginUser, isPrivateNetworkAddress, isSshPort,
   type TestboxAdminFields, type TestboxAdminStatus, type TestboxAdminSub, type TestboxPhasedSub } from '../../../shared/testbox-admin';
 import type { TestboxAdminResult, TestboxEventRow } from '../../../shared/api';

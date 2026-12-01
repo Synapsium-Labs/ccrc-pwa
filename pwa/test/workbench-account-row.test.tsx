@@ -50,7 +50,7 @@ import {
   hottestWindows,
   type WorkbenchAccountItem,
   type WorkbenchUsageWindow,
-} from '@ccrc/ui';
+} from '@overlord/ui';
 import { atBlock, declaredValues, declValue, norm, ruleIn, stripComments } from './cssRule';
 import { labelWords, shownText } from './labelInName';
 

@@ -1,4 +1,4 @@
-// WorkbenchSidebar (@ccrc/ui): the desk's workspace tree. It only DRAWS — the app groups, orders, filters and seeds
+// WorkbenchSidebar (@overlord/ui): the desk's workspace tree. It only DRAWS — the app groups, orders, filters and seeds
 // the folds — so this file pins behaviour and accessibility, not pixels: the flat tree's roles and levels, the roving
 // focus and its keys, the coordinator fold and its summary line, the `+` and the coordinator tag as pointer helpers
 // (and the `+`'s key route, Shift+Enter on the head), the yield order on a long id,
@@ -37,7 +37,7 @@ import {
   type WorkbenchSection,
   type WorkbenchSessionItem,
   type WorkbenchSidebarProps,
-} from '@ccrc/ui';
+} from '@overlord/ui';
 import { labelInName, shownText } from './labelInName';
 
 afterEach(cleanup);

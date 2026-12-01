@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import type { FleetSession } from '../../shared/api';
 import { fleetSession as baseSession, hibernatedSession, DEAD_LIFECYCLE } from './fleetFixture';
 import { withRunBinding } from './runBindingFixture';
-import { Sheet, ToastHost } from '@ccrc/ui';
+import { Sheet, ToastHost } from '@overlord/ui';
 import { api, ApiError } from '../src/lib/api';
 import { SessionHeaderHost, type HeaderHostProps } from './sessionHost';
 import { SessionScreen, chatPulsing, useKeyboardInsets } from '../src/screens/SessionScreen';

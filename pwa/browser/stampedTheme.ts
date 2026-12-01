@@ -7,10 +7,10 @@
 // the choice was kept, because a fall back to the system choice stamps light there.
 import type { Page } from 'playwright-core';
 import { expect } from 'vitest';
-import { PHOSPHOR, SYSTEM } from '@ccrc/ui';
+import { PHOSPHOR, SYSTEM } from '@overlord/ui';
 
 /** The theme `<html>` carries: its `data-theme`, or `PHOSPHOR` when it has none (PHOSPHOR is applied by removing the
- *  attribute, `applyTheme` in @ccrc/ui). */
+ *  attribute, `applyTheme` in @overlord/ui). */
 export async function stampedTheme(page: Page): Promise<string> {
   return (await page.evaluate(() => document.documentElement.getAttribute('data-theme'))) ?? PHOSPHOR;
 }

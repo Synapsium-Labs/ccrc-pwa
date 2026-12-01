@@ -1,5 +1,5 @@
 // TextLink — a link that sits INSIDE a line of text and opens another site
-// (D-5550). The first anchor @ccrc/ui draws: until now every app anchor was
+// (D-5550). The first anchor @overlord/ui draws: until now every app anchor was
 // hand-drawn, and the control census (`pwa/test/control-census.test.ts`)
 // registered each one by file and class. A link in prose is one shape, so it
 // is a primitive, and an app line that needs one renders this.

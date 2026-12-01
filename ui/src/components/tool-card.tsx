@@ -17,7 +17,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import type { ChatEvent } from '../../../shared/api';
 // NOT framer-motion's `useReducedMotion`, although it is right there in the
 // same import a line up. A consumer's test cannot mock a module INSIDE this
-// package — @ccrc/ui is an inlined external dep in pwa's vitest config, so a
+// package — @overlord/ui is an inlined external dep in pwa's vitest config, so a
 // `vi.mock('framer-motion')` reaches the test file and nothing else (measured).
 // This hook reads `matchMedia`, a GLOBAL, which a consumer's test steers with
 // `vi.stubGlobal`. See use-reduced-motion.ts's own header for the full

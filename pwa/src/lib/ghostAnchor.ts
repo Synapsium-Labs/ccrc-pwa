@@ -4,6 +4,6 @@
 //
 // ITS OWN HOVER AND PRESS (D-5101): the variant gates both on `enabled:`, which matches form controls only, so an
 // anchor would never lift or sink. The two ungated utilities give it the ghost's grounds (`hover-states.test.ts`).
-import { buttonVariants, cn } from '@ccrc/ui';
+import { buttonVariants, cn } from '@overlord/ui';
 
 export const GHOST_ANCHOR = cn(buttonVariants({ variant: 'ghost' }), 'hover:bg-hover active:bg-pressed');

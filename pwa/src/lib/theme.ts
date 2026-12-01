@@ -4,7 +4,7 @@
 // This file owns three things and nothing else: the stored preference, the
 // system media query, and keeping the browser-chrome `theme-color` meta on the
 // page's own background. WHICH palettes exist, what they are called, and what
-// stamping one means are all @ccrc/ui's (`styles/themes.ts`) — this app picks
+// stamping one means are all @overlord/ui's (`styles/themes.ts`) — this app picks
 // among them, it does not enumerate them.
 //
 // The default is SYSTEM: follow `prefers-color-scheme` between the two
@@ -18,7 +18,7 @@
 // Theme picker both call `setTheme`, so the picker's checked row follows a
 // choice made in either, never a copy taken at mount.
 import { useSyncExternalStore } from 'react';
-import { THEME_STORAGE_KEY, SYSTEM, applyTheme, resolveTheme } from '@ccrc/ui';
+import { THEME_STORAGE_KEY, SYSTEM, applyTheme, resolveTheme } from '@overlord/ui';
 import { readKey, writeKey } from './storage';
 
 /** The slice of MediaQueryList the theme needs — injectable for tests. */

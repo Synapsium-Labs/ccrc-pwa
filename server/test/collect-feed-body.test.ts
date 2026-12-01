@@ -60,19 +60,19 @@ describe('the collector feed bodies (spec §5.10)', () => {
   });
 
   it.each<readonly [CollectReadWhat, string]>([
-    ['no-document', 'demo-a, child of run #41: ccd answered nothing; what ccrc saw: ccd: killed.'],
-    ['unreadable', 'demo-a, child of run #41: ccrc could not read ccd’s answer; what ccrc saw: ccd: killed.'],
-    ['unaccepted', 'demo-a, child of run #41: ccrc could not accept ccd’s answer; what ccrc saw: ccd: killed.'],
+    ['no-document', 'demo-a, child of run #41: ccd answered nothing; what Overlord saw: ccd: killed.'],
+    ['unreadable', 'demo-a, child of run #41: Overlord could not read ccd’s answer; what Overlord saw: ccd: killed.'],
+    ['unaccepted', 'demo-a, child of run #41: Overlord could not accept ccd’s answer; what Overlord saw: ccd: killed.'],
   ])('an answer this reader made, %s, is worded as ccrc’s, with what ccrc saw after it', (what, body) => {
     expect(collectFeedReadBody('demo-a', 41, what, 'ccd: killed')).toBe(body);
   });
 
   it('an answer this reader made says what ccrc saw only when it is something, and escapes it like any other string', () => {
     expect(collectFeedReadBody('demo-a', null, 'no-document', '')).toBe('demo-a: ccd answered nothing.');
-    expect(collectFeedReadBody('demo-a', null, 'unaccepted', `${RLO}${NL}`)).toBe('demo-a: ccrc could not accept ccd’s answer.');
+    expect(collectFeedReadBody('demo-a', null, 'unaccepted', `${RLO}${NL}`)).toBe('demo-a: Overlord could not accept ccd’s answer.');
     const bad = `x${NL}${RLO}y`;
     const body = collectFeedReadBody('demo-a', null, 'unreadable', bad);
-    expect(body).toBe('demo-a: ccrc could not read ccd’s answer; what ccrc saw: x y.');
+    expect(body).toBe('demo-a: Overlord could not read ccd’s answer; what Overlord saw: x y.');
     expect(body.includes(NL) || body.includes(RLO)).toBe(false);
   });
 

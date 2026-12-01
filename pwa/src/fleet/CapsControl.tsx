@@ -40,7 +40,7 @@
 // renders `null`.
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, ControlRow, CONTROL_ROW_NOTE } from '@ccrc/ui';
+import { Button, ControlRow, CONTROL_ROW_NOTE } from '@overlord/ui';
 import type { CoordCapsView } from '../../../shared/api';
 import type { CoordCapsWrite } from '../../../shared/runCap';
 import { ApiError, api, apiErrorText } from '../lib/api';

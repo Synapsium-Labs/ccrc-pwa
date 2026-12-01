@@ -27,7 +27,7 @@
 // mid-failure never retires the standing kickoff recovery (D-1149)" is the
 // mechanism; this note is the reason.
 import type { ReactNode } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import { navigate } from '../lib/router';
 import { sessionPath } from '../lib/routes';
 

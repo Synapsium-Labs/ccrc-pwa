@@ -12,7 +12,7 @@
 //    marks that row alone.
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import { api } from '../lib/api';
 import { onPageHidden, onPageVisible } from '../lib/pageClock';
 import { HANDLED_WORDS } from '../responses/responseWords';

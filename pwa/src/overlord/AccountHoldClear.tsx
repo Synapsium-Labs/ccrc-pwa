@@ -7,7 +7,7 @@
 // after an answer the button goes. `not-found` (no hold stands any more) takes the button with it too; any other refusal is
 // drawn by its sentence and leaves the button to be pressed again. A 401 is the sign-in screen's.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import { ApiError, api, overlordSettingsRefusalText } from '../lib/api';
 import { FACT_WORDS } from './overlordSettingsWords';
 

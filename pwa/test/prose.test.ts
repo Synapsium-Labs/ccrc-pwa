@@ -1,6 +1,6 @@
 // Prose, and the defect the design system could not see until it owned it.
 //
-// WHAT THE FIRST LOOK FOUND. `@ccrc/ui`'s Storybook rendered the prose stories
+// WHAT THE FIRST LOOK FOUND. `@overlord/ui`'s Storybook rendered the prose stories
 // for the first time in this project's life, and markdown bullet lists had no
 // bullets: the vendored preflight's `ol, ul { list-style: none }` reached every
 // prose list and nothing in the prose rules put the markers back, so

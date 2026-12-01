@@ -1,5 +1,5 @@
 // The reader frame's three sheets (native Docs reader, W8a Task 8; the rich-docs spec's (amended 2026-10-31) M8.7 and M8.19).
-// Ring L4 delivery over @ccrc/ui's `Sheet`: they show what `ReaderFrame` hands them and report the reader's choice,
+// Ring L4 delivery over @overlord/ui's `Sheet`: they show what `ReaderFrame` hands them and report the reader's choice,
 // and they decide nothing. Their words are `readerText.ts`'s. The external-link sheet names the address and, for a host
 // that is not the console's own, the foreign warning; the copy sheet shows the selected text with each hidden character
 // the host's scan found replaced in place by its visible marker.
@@ -7,7 +7,7 @@
 // be copied by hand.
 // None acts on its own: `window.open` and the clipboard write belong to `ReaderFrame`, run from the buttons here.
 import type { ReactNode } from 'react';
-import { Button, QC_ACTIONS, Sheet } from '@ccrc/ui';
+import { Button, QC_ACTIONS, Sheet } from '@overlord/ui';
 import { READER_COPY_SHEET_MARKERS_MAX } from '../lib/readerLimits';
 import { markHiddenText, READER_SHEET_TEXT, type ReaderHiddenChar } from './reader/readerText';
 

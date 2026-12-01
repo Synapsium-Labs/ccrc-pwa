@@ -24,7 +24,7 @@
 // holds `pwa/src` to no such pair.
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Keycap } from '@ccrc/ui';
+import { Keycap } from '@overlord/ui';
 import {
   GRID_KEYS,
   KEY_CAP,

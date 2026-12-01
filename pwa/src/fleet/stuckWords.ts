@@ -48,8 +48,8 @@ export function closeWhen(at: number, nowMs: number): string | null {
 export function stuckNext(closes: RunStuck['closes'], nowMs: number): string {
   if (closes === null) return 'Nothing closes this on its own';
   const when = closeWhen(closes.at, nowMs);
-  if (closes.armed) return when === null ? 'ccrc closes this soon' : `ccrc closes this ${when}`;
-  return when === null ? 'ccrc would close this now' : `ccrc would close this ${when}`;
+  if (closes.armed) return when === null ? 'Overlord closes this soon' : `Overlord closes this ${when}`;
+  return when === null ? 'Overlord would close this now' : `Overlord would close this ${when}`;
 }
 
 /** The line each cause says (§7, A54). A `Record`, so a cause with no line does not compile. */
@@ -145,5 +145,5 @@ export function programmeStuckLine(stuck: readonly RunStuck[], nowMs: number): s
   const soonest = Math.min(...counted.map((c) => c.at));
   const when = closeWhen(soonest, nowMs) ?? (armed ? 'soon' : 'now');
   const who = counted.length === total ? (total === 1 ? 'it' : 'them') : String(counted.length);
-  return `${head} · ccrc ${armed ? 'closes' : 'would close'} ${who} ${when}`;
+  return `${head} · Overlord ${armed ? 'closes' : 'would close'} ${who} ${when}`;
 }

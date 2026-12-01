@@ -14,7 +14,7 @@ import { renderFleet } from './fleetHost';
 import { SkinSetProvider } from '../src/skins/frame';
 import { REFINED_SET } from '../src/skins/refined/parts';
 import { AccountsStrip } from '../src/fleet/AccountsStrip';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { TEST_ROSTER } from './rosterFixture';
 import { activity, frame, lease, unowned } from './delegationFixture';
 import { clearScreenCache } from '../src/lib/screenCache';

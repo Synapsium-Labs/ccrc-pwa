@@ -22,7 +22,7 @@
 // screen's `blocked` reason does not hold it back; the sheet itself sends nothing offline.
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, toast } from '@ccrc/ui';
+import { Button, toast } from '@overlord/ui';
 import type { AccountStateWord } from '../../../shared/accounts';
 import type { LaneWire } from '../../../shared/api';
 import { api } from '../lib/api';

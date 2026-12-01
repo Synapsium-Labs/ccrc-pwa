@@ -2,7 +2,7 @@
 // and who. The words are `trailWords.ts`'s; the detail is shown as the server stored it, which has already passed the
 // redaction profile. L4: it draws what it is given and decides nothing.
 import type { ReactNode } from 'react';
-import { Section } from '@ccrc/ui';
+import { Section } from '@overlord/ui';
 import type { RunRecordEvent } from '../../../shared/api';
 import { runWhen } from '../fleet/runDetailWords';
 import { olderEventsLine, trailBy, trailLine } from '../fleet/trailWords';

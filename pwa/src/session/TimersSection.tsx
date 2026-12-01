@@ -11,7 +11,7 @@
 // cancelled or gone. A failed read says so, never "No pending timers."
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, SECTION_PURPOSE, Section, useNow } from '@ccrc/ui';
+import { Button, SECTION_PURPOSE, Section, useNow } from '@overlord/ui';
 import { api } from '../lib/api';
 import { onPageVisible } from '../lib/pageClock';
 import {

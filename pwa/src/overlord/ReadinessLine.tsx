@@ -5,7 +5,7 @@
 //
 // Class hooks: `ovl-line` (the line) with `ovl-status--ok|quiet|attention|dead` through the `data-tone` it carries.
 import type { ReactNode } from 'react';
-import { useNow } from '@ccrc/ui';
+import { useNow } from '@overlord/ui';
 import { useOverlordShown, useReadiness } from '../stores/overlord';
 import { readinessOneLine, readinessViewOf } from './readinessWords';
 

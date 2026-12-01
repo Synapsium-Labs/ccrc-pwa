@@ -1326,7 +1326,7 @@ describe('the release push — once per tag, across restarts, sessionless (desig
   const notifiedAt = (coord: CoordStore, tag: string): number | null | undefined =>
     coord.releases().find((r) => r.tag === tag)?.notifiedAt;
   const COPY_V009 = {
-    title: 'ccrc v0.0.9 is out',
+    title: 'Overlord v0.0.9 is out',
     body: 'On stable — fleet and server are on v0.0.7. Tap to see what\'s new.',
     tag: 'release-v0.0.9',
     url: '/settings/updates',
@@ -1369,7 +1369,7 @@ describe('the release push — once per tag, across restarts, sessionless (desig
     intent(w, { channel: 'dev' });
     expect(w.w.pushRelease(T)).toMatchObject({ did: 'pushed', tag: 'v0.0.10' });   // semver: v0.0.10 > v0.0.9
     expect(sent.map((p) => [p.title, p.body, p.tag])).toEqual([
-      ['ccrc v0.0.10 is out', 'On dev — fleet v0.0.7 · server v0.0.9. Tap to see what\'s new.', 'release-v0.0.10'],
+      ['Overlord v0.0.10 is out', 'On dev — fleet v0.0.7 · server v0.0.9. Tap to see what\'s new.', 'release-v0.0.10'],
     ]);
   });
 
@@ -1431,7 +1431,7 @@ describe('the release push — once per tag, across restarts, sessionless (desig
 
     expect(w.coord!.applyReleaseListing([listed('v0.0.10'), listed('v0.0.9')], T + 1, 'complete')).toMatchObject({ ok: true });
     expect(w.w.pushRelease(T + 1)).toMatchObject({ did: 'pushed', tag: 'v0.0.10' });
-    expect(sent.map((p) => p.title)).toEqual(['ccrc v0.0.10 is out']);
+    expect(sent.map((p) => p.title)).toEqual(['Overlord v0.0.10 is out']);
   });
 
   // D-3295: the mark is COMMITTED — visible to another connection — before the send starts.

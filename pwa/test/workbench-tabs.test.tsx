@@ -34,7 +34,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react';
-import { WorkbenchTabs, nextAfterClose, type WorkbenchTabItem } from '@ccrc/ui';
+import { WorkbenchTabs, nextAfterClose, type WorkbenchTabItem } from '@overlord/ui';
 
 afterEach(cleanup);
 

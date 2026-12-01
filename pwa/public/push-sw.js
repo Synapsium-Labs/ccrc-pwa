@@ -104,9 +104,9 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch {
-    data = { title: 'ccrc', body: event.data ? event.data.text() : '' };
+    data = { title: 'Overlord', body: event.data ? event.data.text() : '' };
   }
-  const title = data.title || 'ccrc';
+  const title = data.title || 'Overlord';
   // Capped at two here as well as server-side. The ceiling is the platform's
   // (Android shows two), and a payload that somehow carried more would have the
   // extras silently dropped by the browser anyway — better to drop them where

@@ -24,7 +24,7 @@
 // and in Instrument's fleet column below the desk width. A door runs its command (`commandDoor`), and navigates by
 // nothing of its own.
 import type { ReactNode } from 'react';
-import { CloseButton, Door, toast } from '@ccrc/ui';
+import { CloseButton, Door, toast } from '@overlord/ui';
 import { commandDoor } from '../command/door';
 import { focusShownLandmark } from '../skins/frame';
 import { useFleetChrome } from './FleetChrome';

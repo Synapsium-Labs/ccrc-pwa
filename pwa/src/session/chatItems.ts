@@ -9,7 +9,7 @@
 // the list that renders it.
 import type { ChatEvent, MailEnvelope, TaskNotification } from '../../../shared/api';
 import { parseFetchedMailEnvelope, parseMailEnvelope, parseTaskNotification } from '../../../shared/api';
-import type { ToolResultEvent, ToolUseEvent } from '@ccrc/ui';
+import type { ToolResultEvent, ToolUseEvent } from '@overlord/ui';
 import type { PendingSend } from '../stores/session';
 import { isLocalDivider } from './localDivider';
 import { isMailPrompt } from './mailRows';

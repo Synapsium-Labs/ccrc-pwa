@@ -43,8 +43,8 @@ export function untrustedBuildItemOf(openBuilds: ReadonlySet<string>, row: Claud
       + `itself (it stops after ${BUILD_CAPTURE_FAIL_CEILING} failed captures). Until a capture passes, ccrc refuses a child's `
       + 'permission prompt on it, so the prompt comes to you in the session.',
     how: [
-      `Open ${UNTRUSTED_BUILD_SETTINGS_PATH} and find Claude Code ${version} in the Test box's build list: its replay output `
-        + 'says what failed.',
+      `Open ${UNTRUSTED_BUILD_SETTINGS_PATH} and find Claude Code ${version} in the Test box's build list on the Debug page: `
+        + 'its replay output says what failed.',
       'Once the cause is fixed (the test box, the replay tests, or ccrc\'s readers for this build), choose Capture again. '
         + 'Only you can: it is a signed-in act.',
       'ccrc closes this item when the build is captured again, by your Capture again or once it passes.',

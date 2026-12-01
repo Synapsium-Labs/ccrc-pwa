@@ -11,7 +11,7 @@
 // The call reads `api.ensure` when it runs, never at import, so a suite that mocks `api.ensure` (a `vi.mock` of
 // `lib/api` or a `vi.spyOn`) holds every owner through this one seam.
 import { useState } from 'react';
-import { toast } from '@ccrc/ui';
+import { toast } from '@overlord/ui';
 import { api } from '../lib/api';
 
 /** The one call: `POST /api/sessions/:id/ensure`. */

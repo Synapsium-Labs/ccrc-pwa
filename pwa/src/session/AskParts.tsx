@@ -8,7 +8,7 @@
 // longer keeps it (D-6324, Task T1a; the rule is `server/src/askkey.ts`'s, not restated here). When it does arrive, the
 // source moves to the transcript's copy of the question (`askSource`), and these parts draw it unchanged.
 //
-// What is on the pane is read by `askLive.ts`; this file only renders it. Every row is `@ccrc/ui`'s `OptionRow`, and
+// What is on the pane is read by `askLive.ts`; this file only renders it. Every row is `@overlord/ui`'s `OptionRow`, and
 // every class here is one chat.css already grounds (`.dlg-*`, `.opts`, `.ask-envelope-more*`).
 //
 // D-5090 (Task 3) adds the own-words region (`OwnWords`) and the `Chat about this` row (`ChatRow`), which the structured
@@ -28,7 +28,7 @@
 // rows it opens under.
 import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import type { Dialog, DialogMulti } from '../../../shared/api';
-import { Button, Chip, EYEBROW, FOCUS_RING, OptionRow, RESET_LIST, Well } from '@ccrc/ui';
+import { Button, Chip, EYEBROW, FOCUS_RING, OptionRow, RESET_LIST, Well } from '@overlord/ui';
 import type { ReviewRows } from '../../../shared/ask-menu';
 import { rowKey } from './askKeys';
 import { AskContainer } from './AskSurface';
@@ -69,7 +69,7 @@ export const KICKER_ASKING = 'Claude is asking';
 export const KICKER_WAITING = 'Claude is waiting';
 export const KICKER_CHOICE = 'Claude needs a choice';
 
-/** The `Recommended` tag after an option's label (D-6325): `@ccrc/ui`'s `Chip`, in the header chip's paint (an accent
+/** The `Recommended` tag after an option's label (D-6325): `@overlord/ui`'s `Chip`, in the header chip's paint (an accent
  *  tint, which the contrast gate already grounds). `undefined` (no tag) for a label that is not marked. */
 export function recommendedTag(recommended: boolean): ReactNode {
   return recommended ? <Chip className="dlg-header-chip">Recommended</Chip> : undefined;
@@ -623,7 +623,7 @@ const MULTI_OWN_WORDS = 'To add your own answer, use the terminal';
  *    ticked, or the cursor off the boxes; each of the last two says so in one line.
  *  - Free text inside such a question is the terminal's, said in one line where the pane paints the row.
  *
- * Rows are `@ccrc/ui`'s `OptionRow` with `checked` (role `checkbox`, 52px and up at every width); the commit is the
+ * Rows are `@overlord/ui`'s `OptionRow` with `checked` (role `checkbox`, 52px and up at every width); the commit is the
  * sheet's full-width primary `Button` in `.dlg-actions`, as every sheet's main action is.
  */
 export function MultiPick({

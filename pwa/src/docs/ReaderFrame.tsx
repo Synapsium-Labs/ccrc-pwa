@@ -56,6 +56,9 @@
 // screen the explicit places the reader chose (`ExplicitPlaceContext`, Open in browser): a link followed, and, through the visit, a
 // pushed jump and the Back or Forward to one; the scroll report is never one.
 //
+// The address it reads, the links it follows, the fragment it writes and the visit it opens are its tree's Docs host's
+// (`docsHost.ts`, the session drawer spec 2026-11-30 4.2), read through the live ref when the effect and the frame's callbacks run.
+//
 // The library's host and the frame's asset texts reach the main bundle only through the two literal dynamic imports in
 // `lazyMountReader`; this file names the adapter's types with `import type` only.
 import { THEMES } from '@ccrc/ui';
@@ -67,7 +70,6 @@ import type { MarkdownParser, MarkdownRunner } from '../lib/markdownRunner';
 import type { ReaderRenderOutcome } from '../lib/readerRenderJob';
 import type { TrackerRule } from '../../../shared/docsTrackerRule';
 import { onAuthRegained } from '../lib/auth';
-import { navigate, replaceFragment } from '../lib/router';
 import { useThemeChoice } from '../lib/theme';
 import { useHostAppearance } from '../lib/appearance';
 import { appearanceStamp } from '../lib/appearanceStamp';
@@ -90,7 +92,7 @@ import { onReaderLayout, readReaderLayout } from './reader/layoutPref';
 import { ReaderModeContext, type ReaderModeFrame } from './useReaderMode';
 import { readerServedHash, readerVersionSeed } from './reader/history';
 import { startReaderHistory } from './readerHistory';
-import { docNow, startPlaces } from './reader/places';
+import { useDocsHost } from './browserDocsHost';
 import { ExplicitPlaceContext } from './explicitPlace';
 import {
   copyDecision, readerBarTitle, readerBodyReducer, readerDocKey, readerItemWords, readerMountLayout, readerPrefsOf, readerTrackerLinks,
@@ -276,13 +278,15 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
   const readerMode = useContext(ReaderModeContext);
   /** The screen's receiver of explicit places (Open in browser, `explicitPlace.ts`); `null` outside a Docs screen. */
   const explicit = useContext(ExplicitPlaceContext);
+  /** The Docs host of this tree: the address it reads, the links it follows, the visit it opens. */
+  const docsHost = useDocsHost();
   const hostRef = useRef<HTMLDivElement | null>(null);
   /** The frame theme the frame was last given: the mount's seed, then each `setPrefs`. */
   const seededPrefs = useRef<ReaderThemePref['theme'] | null>(null);
   /** The latest props, for the callbacks the frame holds for its whole life. */
-  const live = useRef({ props: p, link, assets, prefs, stamp, barSlot, readerMode, partCtx, explicit });
+  const live = useRef({ props: p, link, assets, prefs, stamp, barSlot, readerMode, partCtx, explicit, docsHost });
   useEffect(() => {
-    live.current = { props: p, link, assets, prefs, stamp, barSlot, readerMode, partCtx, explicit };
+    live.current = { props: p, link, assets, prefs, stamp, barSlot, readerMode, partCtx, explicit, docsHost };
   });
   const followedStamp = useRef<string | null>(null);
 
@@ -319,10 +323,10 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
     if (overGate) return undefined;
     const ac = new AbortController();
     // The visit's places (D-8763): started before the frame mounts, for the doc this body shows, and ended with the body.
-    const places = startPlaces({
-      doc: docNow(), scope: p.bodyKey,
+    const places = live.current.docsHost.openVisit({
+      doc: live.current.docsHost.here(), scope: p.bodyKey,
       // The places the reader chose (a pushed jump, the Back or Forward to one) are the screen's explicit place for this doc.
-      onExplicit: (fragment) => live.current.explicit?.(fragment, docNow()),
+      onExplicit: (fragment) => live.current.explicit?.(fragment, live.current.docsHost.here()),
     });
     let mount: ReaderMount | null = null;
     let landed = false;
@@ -458,11 +462,11 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
           // The reader chose that document (and its fragment, if the link names one): Open in browser follows it.
           cur.explicit?.(r.fragment, r.href);
           if (r.fragment !== null) cur.link.onFragment(r.fragment, r.href);
-          navigate(r.href);
+          cur.docsHost.follow(r.href);
           break;
         case 'hash':
-          cur.explicit?.(r.id, location.pathname + location.search);
-          replaceFragment(r.id);
+          cur.explicit?.(r.id, cur.docsHost.here());
+          cur.docsHost.writeFragment(r.id);
           // The policy says the frame did not scroll (a link to this very page spelled with its file name): this body's
           // live mount opens the same document again at the anchor. The visit holds the anchor too, so a fallback of the
           // frame opened at it lands the plain view there; that frame's `ready` spends it. `mount` is null before the mount
@@ -470,7 +474,7 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
           if (r.reopen && mount !== null && mount.openAt !== undefined) {
             const currentMount = mount;
             reopened = r.id;
-            cur.link.onFragment(r.id, location.pathname + location.search);
+            cur.link.onFragment(r.id, cur.docsHost.here());
             if (mount !== currentMount) break;
             // The anchor wins over a layout remount still waiting out the quiet (M1): it is dropped, and the frame opens at the anchor in
             // the layout the mount has. The bridge drops one that is already loading the same way, except reader mode's own swap into
@@ -537,6 +541,7 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
         history: first.props.reader.history ?? null, loaders: first.assets?.loaders ?? null,
         queue: first.assets?.queue ?? null, signal: ac.signal,
         part: first.partCtx === null ? null : { whole: first.partCtx.whole, part: first.partCtx.part },
+        host: first.docsHost,
       });
       // The item words (X2 P5.2): the names of the rules that apply to this project. With none the render is asked for no items, no job
       // is made and the mount seeds no link; the rules are the ones the console holds as the body starts.

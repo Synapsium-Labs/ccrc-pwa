@@ -20,7 +20,7 @@ import { buildChatItems, type ChatItem } from '../src/session/chatItems';
 import { HEIGHT_BUCKETS } from '../src/session/itemHeight';
 import { activityWords, foldToolActivity, liveWaitOf, waitKey, type LiveWait, type ToolActivityItem } from '../src/session/toolActivity';
 import { groupToolRun } from '../src/session/toolSummary';
-import { NO_RESULT_WORD } from '@ccrc/ui';
+import { NO_RESULT_WORD } from '@overlord/ui';
 
 const seen = vi.hoisted(() => ({
   props: null as Record<string, unknown> | null,

@@ -14,7 +14,7 @@
 // A tap while a revoke is under way is ignored (a ref, set in the tap itself, since the disabled state only lands with the next render). After a revoke that ended, focus
 // moves to the list's heading, which the dropped row's button no longer holds.
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Button, useNow } from '@ccrc/ui';
+import { Button, useNow } from '@overlord/ui';
 import type { ArtifactRow } from '../../../../shared/artifacts';
 import { fillSentence } from '../docsText';
 import type { ArtifactAnswer, ArtifactKnown } from './tier';

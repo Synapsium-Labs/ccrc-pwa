@@ -4,7 +4,7 @@
 // trouble card's Check again calls the same route.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { ToastHost } from '@ccrc/ui';
+import { ToastHost } from '@overlord/ui';
 import { stateWordFor } from '../../shared/accounts';
 import type { AccountsConnect, AccountsResponse, AccountUsage, FleetSession, LaneWire, RosterWire } from '../../shared/api';
 import { AccountsScreen } from '../src/screens/AccountsScreen';

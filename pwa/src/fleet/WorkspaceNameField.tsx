@@ -12,7 +12,7 @@
 // field and says it in one line, instead of leaving an input that silently ignores what is typed into it.
 import { useId } from 'react';
 import type { ChangeEvent, InputHTMLAttributes, KeyboardEvent, ReactNode } from 'react';
-import { Button, Chip, QC_ACTIONS, TextInput } from '@ccrc/ui';
+import { Button, Chip, QC_ACTIONS, TextInput } from '@overlord/ui';
 import { LOOKUP_NOTE, type Lookup, type NamePreview } from './workspaceNameWords';
 import { slugStays } from './workspaceRenameWords';
 import { workspaceId } from '../../../shared/slug';

@@ -32,7 +32,7 @@
 // ending above holds. The lane's gateway reloads the sign-in itself, so the restart list only offers a way out of a
 // stuck session, and the fresh check starts the gateway. It has no identity to read back, and no token to revoke.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, TextLink } from '@ccrc/ui';
+import { Button, TextLink } from '@overlord/ui';
 import type { AccountStateWord } from '../../../shared/accounts';
 import type { AccountsConnect, AccountUsage, LaneWire, RosterWire } from '../../../shared/api';
 import { api } from '../lib/api';

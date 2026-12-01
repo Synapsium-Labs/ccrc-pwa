@@ -521,7 +521,7 @@ export const DOCS_VIEW_TEXT = {
   opaque: 'Drafts inside nested repositories are not shown: {dirs}.',
   emptyListing: 'Nothing is listed here.',
   missing: 'Not in this listing at {short}.',
-  sectionUnserved: "The fleet box does not serve this section yet; it appears once that box's ccrc is updated.",
+  sectionUnserved: "The fleet box does not serve this section yet; it appears once Overlord on that box is updated.",
   versionUnknownCommit: "This box's copy of the repository has no commit {short}.",
   openDraftView: 'Open the draft view',
   loading: 'Loading…',

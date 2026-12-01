@@ -49,7 +49,7 @@ import {
   FLEET_REBOOT_NOT_CONFIGURED_TEXT, FLEET_REBOOT_REMEDY_TEXT, type FleetHealth, type NodeWire, type ReleaseWire, type UpdateIntentWire,
 } from '../../../shared/api';
 import { api, failedTo } from '../lib/api';
-import { Banner, Button, elapsedWords, QuickConfirm, toast, useNow } from '@ccrc/ui';
+import { Banner, Button, elapsedWords, QuickConfirm, toast, useNow } from '@overlord/ui';
 import { useFleetHealth } from './useFleetHealth';
 import { remoteSides, statedOf } from '../../../shared/update-summary';
 import {
@@ -64,7 +64,7 @@ const POLL_MS = 15_000;
 
 /** "5m ago" / "2h 10m ago" / "moments ago" — elapsed time since `downSince`.
  *  The span comes from `elapsedWords`; the preposition is this banner's own,
- *  which is the whole reason the split is where it is (@ccrc/ui lib/elapsed.ts). */
+ *  which is the whole reason the split is where it is (@overlord/ui lib/elapsed.ts). */
 const elapsedSince = (downSince: number, nowMs: number): string =>
   `${elapsedWords(nowMs - downSince)} ago`;
 

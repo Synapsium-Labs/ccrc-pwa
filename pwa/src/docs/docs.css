@@ -22,7 +22,7 @@
    (`.docs-fail-suggest a`) and the links inside a rendered document. A Docs link that stands alone as a control
    (`.docs-action`, `.docs-hint-link`, `.docs-owner-link`) carries the floor. The `btn-ghost` controls (the banner and
    failure actions, the part bar's Previous and Next, the range read's Cancel and Download) take the
-   floor from @ccrc/ui's ghost `Button` (its `min-h-tap`) and restate it here beside the width they give back. */
+   floor from @overlord/ui's ghost `Button` (its `min-h-tap`) and restate it here beside the width they give back. */
 
 /* — the Docs door, in the fleet header before `.accounts-door` (section 4.8): the box `.settings-door` had before `Door` — */
 .docs-door {
@@ -466,7 +466,7 @@
 }
 
 /* — the rich reader (W8a): the frame fills the pane, and its two sheets lay their lines out. The frame's own page is
-   drawn inside the iframe, so nothing here colours it. The sheets' buttons are @ccrc/ui's `Button`, which carries its own
+   drawn inside the iframe, so nothing here colours it. The sheets' buttons are @overlord/ui's `Button`, which carries its own
    `min-height: var(--tap-min)`; the sheets paint no ground or ink of their own (the `Sheet` panel's are inherited). — */
 /* §4.1: the reader is sized to the Docs pane and the frame scrolls itself. A Docs page that holds the reader is one
    pane tall: the shell is a viewport-tall column (the desktop grid already is), the pane and the screen and the leaf are
@@ -601,7 +601,7 @@
    Share's is (tap-targets.test.tsx holds both halves); `.docs-export` adds the pointer and, while it waits ("Updating
    to …", "Formatting…", "Highlighting…"), drops the underline. The export sheet sets no colour, ground or border colour
    of its own: it inherits the Sheet panel's measured ink and ground, as the share sheet does, so design/audit.mjs owes
-   it no entry (docs-export-sheet.test.tsx holds that). Save and Retry are @ccrc/ui's Button, which carries the floor. — */
+   it no entry (docs-export-sheet.test.tsx holds that). Save and Retry are @overlord/ui's Button, which carries the floor. — */
 .docs-export { cursor: pointer; }
 .docs-export:disabled { cursor: default; text-decoration: none; }
 .docs-export-sheet { display: grid; gap: var(--sp-3); min-width: 0; }

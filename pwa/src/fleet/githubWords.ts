@@ -37,7 +37,7 @@ export function githubSignIn(readings: ReadonlyArray<ProjectLinkingWire['measure
 
 /** The card's words. `ago` is the elapsed span as the page's clock words say it ("3h"). */
 export const GITHUB_TEXT = {
-  uses: 'ccrc holds no GitHub key. It reaches GitHub through the GitHub CLI signed in on the fleet box. '
+  uses: 'Overlord holds no GitHub key. It reaches GitHub through the GitHub CLI signed in on the fleet box. '
     + 'That sign-in reads pull requests, their checks and repository visibility, opens pull requests and merges them, '
     + 'so it has to be able to write to the repositories. Every session on the fleet box uses the same one.',
   answered: (ago: string): string => `GitHub answered the fleet box ${ago} ago, so its sign-in worked then.`,

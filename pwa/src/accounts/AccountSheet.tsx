@@ -2,7 +2,7 @@
 // live region (a step change announced politely, a terminal state as an alert) and the offline sentence above the
 // frame. The connect sheet and the method switch sheet draw the same shell, so it is written once here.
 import type { ReactNode } from 'react';
-import { Sheet } from '@ccrc/ui';
+import { Sheet } from '@overlord/ui';
 
 /** What the live region says: a step change (`status`) or a terminal state (`alert`). */
 export type Announcement = { readonly kind: 'status' | 'alert'; readonly text: string };

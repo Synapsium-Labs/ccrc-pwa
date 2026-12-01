@@ -1,8 +1,9 @@
 <div align="center">
 
-# ccrc
+# Overlord
 
-**Self-hosted remote control for a fleet of Claude Code sessions.**
+**The ultimate tool for an agentic solo developer.**
+Self-hosted remote control for a fleet of Claude Code sessions.
 Run it on your own box. Drive twenty agents from your phone.
 
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](#license)
@@ -18,23 +19,27 @@ Run it on your own box. Drive twenty agents from your phone.
 > blocked on a question you could answer in four seconds, and when the account it runs on
 > hits its limit and the work has to move somewhere else.
 >
-> **ccrc is the console for that.** One installable web app, served by your own machine,
+> **Overlord is the console for that.** One installable web app, served by your own machine,
 > that sees every session, answers their questions, and moves a running conversation
 > between accounts without losing it.
 
+Overlord was called ccrc until 2026-12. Its commands keep their names for now — `ccrc`, `ccd` and
+`ccrc-api`, as this README types them — and gain new names in a later release, with the old names
+kept working beside them.
+
 ## Why
 
-The official claude.ai app cannot follow a session across an account swap. ccrc can — and
+The official claude.ai app cannot follow a session across an account swap. Overlord can — and
 that is the feature the whole design is bent around.
 
-When a session's account runs out, ccrc relocates the **conversation itself**. The
+When a session's account runs out, Overlord relocates the **conversation itself**. The
 transcript is found **by uuid**, globally unique, across every project directory under the
 source account, rather than by one guessed path. A swap that finds nothing to carry
 **refuses** rather than completing and quietly losing your history. The PWA also finds
 history that an older, buggier swap stranded on another account — and the chat that had to
 look elsewhere says so, under a banner naming where it came from.
 
-Everything else in ccrc exists to serve one loop:
+Everything else in Overlord exists to serve one loop:
 
 ```
 spec  →  plan  →  waves of subagents  →  per-PR review lenses  →  whole-branch pass
@@ -51,13 +56,13 @@ spec  →  plan  →  waves of subagents  →  per-PR review lenses  →  whole-
 | **Mail between sessions** | Delivered only into an idle turn boundary, so a nudge never lands mid-thought. The body lives in a durable store; what arrives is one line. |
 | **Sessions that stay out of each other's way** | A session claims the paths it is about to edit, all or nothing, and a conflict names the holder to mail. A dispatched worker is denied `gh pr merge` — the coordinator lands work — and deviation numbers are issued by the server, never guessed. |
 | **Hook-first session state** | Each session reports its own state through a Claude Code hook; scraping the tmux pane is the ranked fallback, not the source. |
-| **A code graph for every tree** | graphify keeps an AST-derived knowledge graph fresh per git tree on the fleet host, and a ccrc session that searches a freshly graphed tree before querying it is turned back, at most three times (`touch ~/.ccrc/graph-gate-off` lifts the gate). |
+| **A code graph for every tree** | graphify keeps an AST-derived knowledge graph fresh per git tree on the fleet host, and an Overlord session that searches a freshly graphed tree before querying it is turned back, at most three times (`touch ~/.ccrc/graph-gate-off` lifts the gate). |
 | **Answer from the lock screen** | A session asks a question; your phone gets a push and you answer it from the notification, without opening a terminal. A worker's question goes to its coordinator first, and reaches you when the coordinator passes on it or three minutes go by. |
 | **A terminal, a transcript and a PR in the browser** | The transcript streams as it is written, agent mail rendered as cards; a terminal drawer attaches to the real tmux pane; type, interrupt or attach a screenshot from the phone, and open a PR or a draft — there is no merge button, by design. |
 | **Workspace holds** | A program declares a claim on a worktree. No timeout, no expiry — the reason string *is* the display, and the verbs that delete, rename or reclaim the workspace refuse or defer while it stands. |
 | **Two-phase workspace destruction** | Nothing irreversible happens on one tap, and every precondition is re-proved at the moment it matters. |
 | **Branch names the model already wrote** | The branch takes the name from the work, instead of asking you to invent one. |
-| **Accounts are runtime data** | A roster in `~/.ccrc/accounts.json`, edited by `ccrc account` — Claude subscriptions, an OpenRouter key, any Anthropic-compatible endpoint, or a ChatGPT/Codex lane ccrc runs end to end. A lane `ccrc account` connects starts switched off; usage and placement are projected *before* you tap, not discovered after. |
+| **Accounts are runtime data** | A roster in `~/.ccrc/accounts.json`, edited by `ccrc account` — Claude subscriptions, an OpenRouter key, any Anthropic-compatible endpoint, or a ChatGPT/Codex lane Overlord runs end to end. A lane `ccrc account` connects starts switched off; usage and placement are projected *before* you tap, not discovered after. |
 | **One memory store per project** | Claude Code keeps durable memory per account; `ccrc memory --apply` converges every home's copy into one store per project, so a swap stops leaving what a session learned behind. |
 | **Model class and effort per session** | Pick them from the phone; ccd applies them at the next idle turn boundary, and placement routes by class. Nothing escalates a session above Opus on its own — the class above it, `fable`, is only ever a human's choice. |
 | **Account pools** | Tag projects and accounts into pools; placement, swaps and rescues stay inside one, and a blocked session with no room left in its pool strands, loudly, instead of crossing. |
@@ -83,7 +88,7 @@ seeds `~/.ccrc` (the roster, `ccrc.env`, a node id), places the tree under
 `~/.local/bin`, installs and starts the systemd user units and timers (on macOS, one
 LaunchAgent) — one timer, the telemetry keepalive, spends a little account usage on
 purpose ([Privacy](#privacy)) —
-registers the session hook and the ccrc skills in every account home the roster names,
+registers the session hook and Overlord's skills in every account home the roster names,
 and ends by running `ccrc doctor`, whose exit code is the install's. The server comes up
 on `127.0.0.1:7788`. Keep the checkout out of `~/ccrc`: that is where the installed tree's
 link goes, and a real directory there is moved aside and removed after a green install.
@@ -114,9 +119,9 @@ the repositories you want to drive there, or make `~/projects` a symlink to wher
 install does not create it. In the app, the floating **+** starts a session
 ([Using the console](#using-the-console)).
 
-> **Reaching it from your phone.** ccrc binds loopback and speaks plain HTTP on purpose —
+> **Reaching it from your phone.** Overlord binds loopback and speaks plain HTTP on purpose —
 > a PWA needs a *secure context* to install, so something in front has to terminate TLS.
-> Bring your own reverse proxy, or let ccrc configure one:
+> Bring your own reverse proxy, or let Overlord configure one:
 >
 > ```bash
 > ccrc expose duckdns   # a dynamic-DNS name + Caddy + an automatic certificate
@@ -133,7 +138,7 @@ install does not create it. In the app, the floating **+** starts a session
 <details>
 <summary><b>Installing from a release artifact instead of a checkout</b></summary>
 
-Release mode skips the clone and the build of ccrc itself — the dists ship prebuilt — but
+Release mode skips the clone and the build of Overlord itself — the dists ship prebuilt — but
 not the runtime: the staged `ccrc install` it hands off to refuses without `node`, runs
 `npm ci --omit=dev` for the server's runtime dependencies (and the agent's on a fleet box),
 and on every role but `server` builds the graph engine's venv from PyPI. So the box needs
@@ -386,8 +391,8 @@ from its markdown ledger, the registry and `.prhistory`; the rest is gone.
 
 ## Privacy
 
-ccrc has no telemetry and no analytics, and nothing in it reports to its authors: your
-sessions, your fleet and your transcripts are not sent anywhere ccrc chose. Transcripts are
+Overlord has no telemetry and no analytics, and nothing in it reports to its authors: your
+sessions, your fleet and your transcripts are not sent anywhere Overlord chose. Transcripts are
 read on the box that holds them and served only to your own browser — in the two-box split,
 through your own server. What does leave the box, all of it on your behalf:
 
@@ -436,7 +441,7 @@ what the guarantees are, and where they stop.
 
 ## Install (single box)
 
-From a **release artifact** — ccrc itself is not built on the box (its runtime dependencies are
+From a **release artifact** — Overlord itself is not built on the box (its runtime dependencies are
 still fetched and, on Linux, `node-pty` compiled — below); the clone is only a way of having
 `install.sh`:
 
@@ -506,7 +511,7 @@ way; the refusal on a missing `diff` comes from the skill installers it then run
 | `ccd-cap-scopes.timer` | all | 60 s | caps each new tmux pane scope's memory | — |
 | `ccd-pool-sync.timer`, `ccd-update-sync.timer` | fleet | 60 s | pull the account-pool and update projections from the server | — |
 | `ccrc-update-watchdog.timer` | server, both | 60 s | re-measures a self-update that died with its updater ("Releases") | — |
-| `ccrc-settings.timer` | all | 5 min | `ccrc settings --write --from timer`: records what ccrc's settings resolve to, with the backups and free disk, for the console's Box settings card ("Seeing a box's settings", below) | — |
+| `ccrc-settings.timer` | all | 5 min | `ccrc settings --write --from timer`: records what Overlord's settings resolve to, with the backups and free disk, for the console's Box settings card ("Seeing a box's settings", below) | — |
 | `ccd-history-sweep.timer` | fleet, both | 2 min | copies every rostered home's transcripts verbatim, secrets a session printed included, into the store `ccrc history` reads ("Session history", below) | `~/.ccrc/history-off` |
 | `ccd-land-probe.timer` | fleet, both | 5 min | measures, for each project opted in by `~/.ccrc/landing/<project>.conf`, which open PRs conflict with the base and each other, the base's required checks, and each workspace branch's lineage of clean base merges, read-only ("Conflict radar", below) | `~/.cc-sessions/land-probe-paused`; per project `~/.cc-sessions/landing/<project>/paused` |
 | `ccd-graph-sweep.timer` | fleet, both | 15 min (`CCRC_GRAPH_REFRESH_SECS`) | refreshes one code graph per repository, built from its main line in the graph store and linked into each of its trees ("Graph layer", below) | `~/.ccrc/graph-sweep-paused` |
@@ -539,13 +544,13 @@ re-enables the timer. What it costs and what it never touches: "Account health a
 keepalive", below.
 
 **Two files in your own namespace.** On a `fleet` or `both` box, `ccrc install` (and every update)
-replaces `~/.tmux.conf` with ccrc's `ccd/tmux.conf` — two settings, truecolor passthrough for the
-PWA's terminal drawer — and `~/.claude/statusline-command.sh` with ccrc's statusline, which writes the
+replaces `~/.tmux.conf` with Overlord's `ccd/tmux.conf` — two settings, truecolor passthrough for the
+PWA's terminal drawer — and `~/.claude/statusline-command.sh` with Overlord's statusline, which writes the
 `~/.cc-limits` telemetry placement and swaps read; a differing original is first copied aside as
 `<file>.pre-ccrc-<UTC>`, so a personal one is never lost. `deploy.sh agent` overwrites both without
 that copy. The hook installer points each rostered home's `statusLine` at that script only where
 none is set; a home with a status line of its own keeps it, and reports no `~/.cc-limits` telemetry
-unless that line runs ccrc's script. Beyond those two files, every rostered home gets ccrc's managed
+unless that line runs Overlord's script. Beyond those two files, every rostered home gets Overlord's managed
 hook entries in its `settings.json` and five skills (`ccrc-coordinator`, `ccrc-worker`, `ccrc-reviewer`, `ccrc-history`
 and graphify's; the Overlord's `ccrc-overlord` is staged once on the box instead, in no home) — on a fresh box that home is your own `~/.claude`, so the skills are listed in every
 Claude Code session you start there, while the hook entries act only inside a `ccd` session's
@@ -611,16 +616,16 @@ ends with. A `server`-role box SKIPs the checks that measure per-account or per-
 |---|---|
 | `node`, `tmux`, `git`, `gh`, `jq`, `python3`, `flock` | on `PATH`; `node` also against the `engines.node` floor |
 | `timeout` | `timeout` or `gtimeout` on `PATH`: the session hook and the status line bound their one `tmux` call with it and skip the call without it — the hook then does nothing at all, and the status line writes no usage sidecar |
-| `model-default` | each Anthropic lane's `settings.json` default model (`env.ANTHROPIC_MODEL`, else `model`, else `env.ANTHROPIC_DEFAULT_MODEL`), read as Claude Code reads it — trimmed, any case, `[1m]` in any case: a WARN when it is Fable (`fable`, `fable[1m]`, `best` — Fable where the account is entitled to it — an id carrying `-fable-`, or an alias the lane's own `env.ANTHROPIC_DEFAULT_<ALIAS>_MODEL` points at such an id), because a session there with no routing record, or class `default`, starts on Fable; a file it cannot read or parse, a reader (node) that fails, or a lane with no config dir is a WARN, unmeasured (never a FAIL, no `--fix`: ccrc does not own the key). Not measured: the remap of the account's implicit default when no key names a model |
+| `model-default` | each Anthropic lane's `settings.json` default model (`env.ANTHROPIC_MODEL`, else `model`, else `env.ANTHROPIC_DEFAULT_MODEL`), read as Claude Code reads it — trimmed, any case, `[1m]` in any case: a WARN when it is Fable (`fable`, `fable[1m]`, `best` — Fable where the account is entitled to it — an id carrying `-fable-`, or an alias the lane's own `env.ANTHROPIC_DEFAULT_<ALIAS>_MODEL` points at such an id), because a session there with no routing record, or class `default`, starts on Fable; a file it cannot read or parse, a reader (node) that fails, or a lane with no config dir is a WARN, unmeasured (never a FAIL, no `--fix`: Overlord does not own the key). Not measured: the remap of the account's implicit default when no key names a model |
 | `model-advance-held-back`, `model-held-behind`, `model-sessions-behind`, `model-advance-blocked` | the automatic model advance ("Classes follow new releases", under `ccrc models`), read through `deploy/models-op.mjs advance-health`, which writes nothing and never takes or opens a lane's lock: a class whose last advance failed its canary or its move (it clears on a later advance, or when the candidate leaves the catalogue); a held class whose hold has come due to end by the evidence (a model newer than the one its Revert left, or its held pin gone from the catalogue past the retirement grace, or on an Anthropic lane the alias, seen after the hold began, naming a third id) and which still stands 90 minutes after the refresh that saw it, while a hold still waiting for something newer PASSes; a running session that still renders a model a move replaced a day or more ago, in a turn begun after the move, named with the time of its last reply, the time its turn began and how long ago the move was (a running session does not always pick up a re-pin by itself: once it is idle, `ccd stop <id>` then `ccd start <id>` relaunches it and resumes its conversation, though one with no class in its routing record may come back on its old model), with a count, on the same line, of the sessions it could not measure and why (a session on a lane whose registry or advance file cannot be read among them); and a lane or class that cannot advance, by cause, with one remedy per cause (an Anthropic lane's four are `alias-source-absent`, `alias-cache-stale`, `aliases-file-unreadable` and `aliases-file-invalid`, read from its aliases file, and a class waiting out the retirement grace names `pin-missing`): its advance file, registry, catalogue or windows file present and unreadable (the advance file's remedy is a repair, never `rm`: removing it loses its holds and history, and the next hourly refresh refills every emptied class), a pin outside `<vendor>-<version>-<family>`, two classes on one family, a lane that is not `exec.kind: "codex"`, or a lane-files lock path or lock directory this account cannot use (a symlink, a FIFO or anything else standing where the lock belongs, a lock file it cannot write, or a lock directory another account owns). Each is a WARN, never a FAIL; each SKIPs on a `server`-role box, without `jq`, when the op gives no answer within `CCRC_DOCTOR_GH_TIMEOUT`, and when no lane has a model registry |
 | `tmux_skew` | the tmux client on disk against the running tmux server (a WARN: restart that server at a quiet moment) |
 | `jq_regex` | jq's regex engine can match a lookbehind, which the session hook's merge deny needs to read a command (a jq without Oniguruma leaves the deny failing open); a SKIP with no jq on `PATH`, which `jq`'s own row owns |
 | `gh_auth`, `git_email` | `gh` logged in with the `repo` scope; a commit identity |
 | `linger`, `path`, `disk` | linger enabled; `~/.local/bin` on `PATH`; free space on `$HOME`'s filesystem |
-| `services`, `scopes` | ccrc's installed services and timers active (the graph sweep is judged by its census instead, under `graphify`; the Codex usage timers under `codex`; the usage sweep by neither); no pane scope throttled at its memory cap |
+| `services`, `scopes` | Overlord's installed services and timers active (the graph sweep is judged by its census instead, under `graphify`; the Codex usage timers under `codex`; the usage sweep by neither); no pane scope throttled at its memory cap |
 | `config`, `auth`, `rc` | `ccrc.env` coherent for its fleet mode; the session gate and its passphrase file; this box's `--remote-control` setting |
 | `exposure`, `update-exposure`, `caddy`, `caddyfile`, `cert`, `name` | the exposure pieces ("Exposure", below) |
-| `wrappers`, `skills`, `accounts`, `credentials` | the roster against `~/.local/bin` (Claude Code's binary included); the ccrc skills in every home; declared credential files and provider env blocks (a Codex lane's may omit `ANTHROPIC_BASE_URL`, which its launcher exports, but may not name an endpoint other than its loopback shim); a token file for every account the health probe measures |
+| `wrappers`, `skills`, `accounts`, `credentials` | the roster against `~/.local/bin` (Claude Code's binary included); Overlord's skills in every home; declared credential files and provider env blocks (a Codex lane's may omit `ANTHROPIC_BASE_URL`, which its launcher exports, but may not name an endpoint other than its loopback shim); a token file for every account the health probe measures |
 | `codex` | for each `exec.kind: "codex"` lane: the five GPT-lane executables in `~/.local/bin` against the shipped tree; the isolated runtime (`ccgpt-runtime check`, which trusts the build's stamp and compares the installed LiteLLM patch with `patch-source`), asked only when a lane of the roster runs in `litellm` mode (with none, the line reads `runtime not needed`); the roster row and its ports; `exec.authDir`, then its `auth.json` through the auth library's non-secret status (signed in or not, `needs-signin`, `config-error`, another family's or an unreadable file) and the file's owner and mode; `lane.json` against the roster row and the class registry; a `codex` class registry and its haiku-class probe model; the rendered LiteLLM config against the catalogue; the two tiers (half up, foreign, unmeasurable, down under a live session, or running and not proven to run the installed bytes); and its usage timer and `~/.cc-limits` row. Lane state left under `~/.ccrc/codex/` for an id no longer `codex` is a WARN |
 | `pools`, `memory`, `routing`, `models` | project pool tags; one memory store per project; lane routing; model-catalogue freshness |
 | `transcripts` | every registry row's uuid against its transcript, read by the one `continued-in` rule `ccd` and the server share: a WARN names the sessions reading a transcript Claude Code has superseded (a supervised one clears on its next supervise tick; a stopped or archived one is followed when it is next resumed) and, apart, a session whose marker names a successor never written (it clears at that job's first line, or at the first prompt the session answers on its own transcript; the row's wrapper is named, because `<wrapper> agents` lists only that account's jobs); rows it could not measure (at neither direct spelling, unreadable, or a registry row it cannot read) are counted apart inside the PASS, never claimed clean; a FAIL when `~/.cc-sessions` is not a readable, searchable directory |
@@ -668,12 +673,12 @@ and remains pending. `docs/superpowers/specs/2026-08-19-stage2-vm-gate-runbook.m
 
 A box goes public the same way its session gate arms ("The session gate"
 below): dark by default, one operator verb, and nothing privileged ever run
-by ccrc. Three arms, one decision — how much of the outside world you want
+by Overlord. Three arms, one decision — how much of the outside world you want
 involved:
 
 | mode | you bring | name | certificate | passkeys | third parties |
 |---|---|---|---|---|---|
-| `ccrc expose duckdns` | a free DuckDNS account | `<sub>.duckdns.org`, zero-cost — a ccrc timer keeps it pointed here | public ACME (automatic) | yes | DuckDNS + the ACME CA |
+| `ccrc expose duckdns` | a free DuckDNS account | `<sub>.duckdns.org`, zero-cost — an Overlord timer keeps it pointed here | public ACME (automatic) | yes | DuckDNS + the ACME CA |
 | `ccrc expose byo` | your own domain | yours — DNS stays yours by contract | public ACME (automatic) | yes | your DNS host + the ACME CA |
 | `ccrc expose ip` | nothing | none — the box's bare global IPv4, measured by the verb itself | caddy's internal CA (`tls internal`) — each device trusts the printed root once | no — passkeys need a domain, so the gate runs on passphrase login only | **none at all** |
 
@@ -728,7 +733,7 @@ verb writes two ccrc-owned files and prints the rest:
 Everything root-side is a printed three-step ceremony — install caddy from the
 distro, copy the Caddyfile to `/etc/caddy/Caddyfile` (a copy, never a symlink:
 caddy runs as its own user and cannot read inside your home — D-165),
-`sudo systemctl enable --now caddy` — that ccrc never executes: the same
+`sudo systemctl enable --now caddy` — that Overlord never executes: the same
 degraded-step doctrine as the installer's linger step, at verb scale. On the
 DuckDNS arm the verb also installs a user timer (`ccrc-ddns.timer`; a launchd job on macOS) that
 re-points the record at this box every five minutes, reading the token from
@@ -737,9 +742,9 @@ re-points the record at this box every five minutes, reading the token from
 piece, and all five SKIP on a box that never ran the verb: not-configured is a valid end state, not
 a fault. `caddyfile` is the one a re-run trips (D-166): `ccrc expose` regenerates only
 `~/.ccrc/Caddyfile`, so the check FAILs while `/etc/caddy/Caddyfile` is missing, is a symlink, or is
-older than ccrc's copy — copy it across again
+older than Overlord's copy — copy it across again
 (`sudo install -m 0644 ~/.ccrc/Caddyfile /etc/caddy/Caddyfile`) and `sudo systemctl reload caddy`.
-A sixth, `update-exposure`, needs no verb run: on a box that serves ccrc it FAILs while the box is
+A sixth, `update-exposure`, needs no verb run: on a box that serves Overlord it FAILs while the box is
 reachable — `CCRC_HOST` off loopback, `~/.ccrc/exposure.env`, a Caddyfile or a `ccrc-ddns` unit
 present — and `CCRC_AUTH` is not
 `on` (read from `exposure.env` over `ccrc.env`, the order the unit reads them in), because an
@@ -752,7 +757,7 @@ make the box reachable. It SKIPs on a fleet box, which serves none.
 
 Users with their own proxy skip the Caddy step; the documented contract is
 "terminate TLS, forward to `localhost:$CCRC_PORT`" (set in ccrc.env at
-install; default 7788). ccrc itself never speaks TLS and
+install; default 7788). Overlord itself never speaks TLS and
 listens on loopback unless `CCRC_HOST` says otherwise.
 
 After exposing: restart the server so it reads the new origin, and **re-enrol
@@ -822,7 +827,7 @@ version floor (design §9), unless `--downgrade` is typed.
 `latest/download` never serves a prerelease, so a `dev` build needs its tag) downloads the
 tarball and `SHA256SUMS`, verifies it against the digest on the tarball's own `SHA256SUMS` line (`sha256sum`;
 `shasum -a 256` on macOS; the updater does the same, D-8390) **before extracting a single file**, extracts to a
-staging dir and hands off to the STAGED `ccrc install` — no build of ccrc on the box, though its runtime
+staging dir and hands off to the STAGED `ccrc install` — no build of Overlord on the box, though its runtime
 dependencies are still fetched (`npm ci --omit=dev`, which compiles `node-pty` on Linux) and, on every role but `server`, the graph engine is installed from PyPI into `~/.ccrc/graphify-venv`
 ("Requirements" and "What the box needs first", above, list the toolchain, `python3 -m venv` and the registry
 access this takes). The first install trusts the transport checksum only and says so; every update from
@@ -1085,12 +1090,12 @@ failed with its word), whether a rotation is owed and why, whether the fleet con
 generation, its transport (`http` said as unencrypted), the previous and retired values still presented, the
 proof that the retired value is refused, a boot recovery, a token-file finding from the last re-read, an
 alert after three failures in a row or a stall (a failed mint, a rotation owed for a day), and **Rotate now**
-(`POST /api/token/rotate`, session-only). The services ccrc works with have a section of their own,
-**Integrations** (`/settings/integrations`), with three cards. **Linear** (#1444): the Linear keys ccrc holds, one per
+(`POST /api/token/rotate`, session-only). The services Overlord works with have a section of their own,
+**Integrations** (`/settings/integrations`), with three cards. **Linear** (#1444): the Linear keys Overlord holds, one per
 workspace, each row with its workspace's name, teams, key tail and last check, **Add a workspace** to add a key, and
 the older single key as a legacy row; every session reaches Linear through these keys alone, by way of `ccrc-api
 linear` (below), and never signs in to Linear itself. **Project linking** ("Linking PRs to Linear", below). **GitHub**, which
-is read-only: ccrc holds no GitHub key and reaches GitHub through the GitHub CLI signed in on the fleet box, and the
+is read-only: Overlord holds no GitHub key and reaches GitHub through the GitHub CLI signed in on the fleet box, and the
 card says when GitHub last answered that box, or that it refused its sign-in, from the visibility readings the project
 list already carries. Settings then has
 a further section, **Notifications**: the push bell for this browser (the same
@@ -1276,7 +1281,7 @@ the lock cannot be measured; hand-made siblings are never touched), as update an
 After its prune, and only an update or `ccrc backup` (never a rollback by flip, which takes no backup; a rollback by re-install thins as the update it runs), the run thins the coordination
 data set (D-6346): of the backups that carry one, the newest `CCRC_BACKUP_DATA_KEEP` keep it, counting this run's own first, and
 every older one loses its `coord.db`, delegation journal, checkpoint and manifest and keeps the rest (its code, `memory/`, the
-units). The knob is a whole number from 2 to 9999, default 3, read as every ccrc setting is (below); `0` and `1` are
+units). The knob is a whole number from 2 to 9999, default 3, read as every Overlord setting is (below); `0` and `1` are
 refused, and an invalid value, or a line naming the knob that the reader does not take, stops the thinning only, while the
 count prune still runs (D-6590). A `ccrc.env` that is there but cannot be read at all stops each keep it is read for
 (a keep set in the environment is never read from the file), and each says so. Read as bytes, after its leading spaces and
@@ -1309,11 +1314,11 @@ journal or checkpoint that does not validate, so `ccrc backup`, `ccrc update` an
 capture, which never writes the journal, leaves it out of the snapshot (`delegation.journalTailOmitted` in the manifest, one warning line) and succeeds.
 `ccrc logs [-f] [-n N]` is `journalctl --user` against this box's own unit (`ccrc.service`, or `ccrc-agent.service`
 when the recorded role is `fleet`) — on macOS it tails the LaunchAgent's `~/.ccrc/logs/<label>.log`, with `-f`/`-n`
-passed through. `ccrc uninstall` takes the box off ccrc and leaves reinstall safe: it refuses while live sessions
+passed through. `ccrc uninstall` takes the box off Overlord and leaves reinstall safe: it refuses while live sessions
 exist, and while an update holds `~/.ccrc/update.lock` or that lock cannot be measured (`--force` passes both;
 D-3453), removes the units (every enabled `ccrc-codex-usage@<id>.timer` disabled first, while its template is still on
-disk; another tool's `ccgpt-usage@` units are never touched), ccrc's own hook command from settings.json (per-file
-backup; each entry keeps its matcher and every other hook), marker-verified wrappers only, ccrc's own artifacts inside
+disk; another tool's `ccgpt-usage@` units are never touched), Overlord's own hook command from settings.json (per-file
+backup; each entry keeps its matcher and every other hook), marker-verified wrappers only, Overlord's own artifacts inside
 `~/.cc-sessions` file-by-file, `~/ccrc`, a staged `~/ccrc.new` link (D-3452), every kept tree under `~/ccrc-versions`
 and a leftover `~/ccrc.migrating`, and the installed executables — and preserves `~/.ccrc` (less the node's
 install-state files — `installed`, `node-id`, `ccrc-caps`, `floor`, `previous`, `install-step`, `update.json`,
@@ -1324,22 +1329,22 @@ removes `~/.ccrc`'s config (roster, identity, `ccrc.env`, `build.json`, …) and
 `~/.ccrc/memory`** (every project's durable memory, the sole live copy since `ccrc memory --apply`;
 a session's prose is not configuration) unless `--purge-memory` is also given, which extends `--purge`
 to remove it too; it likewise preserves `~/.ccrc/history` (the session-history store: verbatim session text, which Claude Code's retention may already have deleted elsewhere) and the `~/.ccrc/history-*` operator files, which only `--purge-history` (refused without `--purge`) removes, and `--purge-memory` never reaches them; never worktrees, never tmux state. It also removes graphify's skill from every rostered home,
-ccrc's `~/.local/bin/graphify` link and the Codex runtime under `~/.ccrc/runtime/codex`, and stops any Codex lane
-tier it can prove is that lane's own. It leaves, for you to remove by hand, the four ccrc skills — `skills/ccrc-coordinator`,
+Overlord's `~/.local/bin/graphify` link and the Codex runtime under `~/.ccrc/runtime/codex`, and stops any Codex lane
+tier it can prove is that lane's own. It leaves, for you to remove by hand, Overlord's four skills — `skills/ccrc-coordinator`,
 `skills/ccrc-worker`, `skills/ccrc-reviewer`, `skills/ccrc-history` — in each account home, and
 the `ccrc-ddns` units `ccrc expose duckdns` installed, whose timer keeps re-pointing the DNS record (after
 `--purge` removes `~/.ccrc/exposure.env` it fails every five minutes instead —
 `systemctl --user disable --now ccrc-ddns.timer` first).
 
-**ccrc's own settings.** Nine values decide what ccrc keeps or removes, how long it waits before judging an update, where
+**Overlord's own settings.** Nine values decide what Overlord keeps or removes, how long it waits before judging an update, where
 it fetches a release from, whether a step runs at all, and how much memory and swap the box's sessions may hold together:
 `CCRC_BACKUP_KEEP`, `CCRC_BACKUP_DATA_KEEP`, `CCRC_VERSIONS_KEEP`, `CCRC_UPDATE_HEALTH_S`, `CCRC_UPDATE_DEADLINE_MS`,
 `CCRC_RELEASE_BASE_URL`, `CCRC_MODELS_ADVANCE_BUDGET_S`, `CCRC_SESSION_SLICE_MEMORY_MAX` and
 `CCRC_SESSION_SLICE_SWAP_MAX` (the last two are the session slice's limits, see
-[Memory guardrails](#memory-guardrails-linux)). `deploy/ccrc.env.example` documents each, with its default and range. ccrc takes each
+[Memory guardrails](#memory-guardrails-linux)). `deploy/ccrc.env.example` documents each, with its default and range. Overlord takes each
 from its process environment, else from `~/.ccrc/ccrc.env`, read by name as systemd's `EnvironmentFile=` reads a line and
 never sourced, else the default. A console-driven update, the update watchdog and the models timer run with no shell of
-yours, so the file is where a lasting setting goes. A line ccrc cannot read stops only the act that reads it: the backup
+yours, so the file is where a lasting setting goes. A line Overlord cannot read stops only the act that reads it: the backup
 keep stops the count prune and the data keep the thinning (D-6590), the deadline lets no verification start this run past
 the keep-set's first (D-6591, D-6592), the health gate waits its default 90 seconds (D-6593), the release base stops the
 update before anything on the box changes (D-6594), the models budget turns the advance step off for that run (D-6595),
@@ -1380,13 +1385,13 @@ through the store's `settings.json`, and every other key at the next pass.
 Two of the fleet box's ccd-* sweeps read their settings the same way (wave 29, D-6981): `CCRC_KEEPALIVE_MODEL`,
 `CCRC_KEEPALIVE_PROMPT` and `CCRC_KEEPALIVE_FRESH` (`ccd-telemetry-keepalive`) and `CCRC_USAGE_SWEEP_DAYS`
 (`ccd-usage-sweep`). Their units have no shell and no `EnvironmentFile=`, so each sweep sources
-`ccd/lib/ccrc-settings.sh`, ccrc's own reader generated from `ccd/ccrc` and placed at `~/.local/libexec/ccrc`, and a line
+`ccd/lib/ccrc-settings.sh`, Overlord's own reader generated from `ccd/ccrc` and placed at `~/.local/libexec/ccrc`, and a line
 in `ccrc.env` survives a reboot. A line that reader refuses, or a value a sweep cannot use, stops that sweep's pass with a
 line naming the setting, where it came from and what was refused; a server-role box runs none of these sweeps.
 The test box's 44 settings (D-7403, D-7451; see **The test box**) are box-wide, so each is read in `file` mode only
 (an environment value is ignored, with a warning), checked against its shape, and kept at its default with a warning
 naming the file when it is not that shape. Sixteen are the fleet host's, read from `~/.ccrc/ccrc.env`: `CCRC_TESTBOX_URL`, `CCRC_TESTBOX_TOKEN_FILE`, `CCRC_TESTBOX_GIT_URL_BASE`, `CCRC_TESTBOX_GIT_KEY`, `CCRC_TESTBOX_UNTRACKED_FILE_MAX`, `CCRC_TESTBOX_SNAPSHOT_MAX`, `CCRC_TESTBOX_STATUS_DEADLINE`, `CCRC_TESTBOX_RECONNECT_DEADLINE`, `CCRC_TESTBOX_LOST_RUN`, `CCRC_TESTBOX_QUEUE_LIMIT`, `CCRC_TESTBOX_QUEUE_WAIT`, `CCRC_TESTBOX_BUDGET`, `CCRC_TESTBOX_DENY_GLOBS`, `CCRC_TESTBOX_POLL`, `CCRC_TESTBOX_FALLBACK_INSTALL` and `CCRC_TESTBOX_TIMES`. The Test box card may also write these sixteen, and these
-alone, into `~/.ccrc/testbox.env` (D-8166), which ccrc's one reader reads after `ccrc.env` and only for a key `ccrc.env` does not name;
+alone, into `~/.ccrc/testbox.env` (D-8166), which Overlord's one reader reads after `ccrc.env` and only for a key `ccrc.env` does not name;
 its lines are read by the same rules as `ccrc.env`'s, so a line it cannot decide refuses that key alone, and a value from it
 reads as `file`. The other
 thirty-two are the test box's own, read on the box from its root-owned `/etc/ccrc-testbox/ccrc.env` alone
@@ -1485,7 +1490,7 @@ reached from elsewhere (an exposure file, a Caddyfile or the ddns unit: that box
 `ccrc expose byo` or `ccrc expose ip`; a `CCRC_HOST` bind beyond loopback: bind it back to `127.0.0.1`, or arm it by
 hand), on a box whose `ccrc.service` can take its bind or a sign-in key from anywhere but `ccrc.env` and the exposure
 file (a drop-in, an `Environment=` line, another environment file, the service manager's own environment), on a box
-whose `ccrc.service` is not, byte for byte, the unit file ccrc installs (any hand edit of it, an `ExecStart=` one
+whose `ccrc.service` is not, byte for byte, the unit file Overlord installs (any hand edit of it, an `ExecStart=` one
 included: `ccrc install --role <the role ccrc.env records>` puts the shipped file back and reloads systemd, which an
 update does not do on a box already on its version; name the role, since a bare install takes role `both`), or is a
 link or anything but a regular file, or is not the file systemd loaded (a unit of the same name earlier on its search
@@ -1527,7 +1532,7 @@ measured on a GitHub-hosted macOS runner, not on a Mac in use (the task note say
 `CCRC_ORIGIN` into `~/.ccrc/exposure.env` itself — and `CCRC_RP_ID` too, on every arm but
 `ip`, where an address cannot be an rp id and the gate runs on the passphrase alone — and
 refuses to run while `ccrc.env` sets any of the three, so there the order is `ccrc passwd`,
-then `ccrc expose …`, then the restart. The `ccrc.env` edit above is for a box ccrc did not
+then `ccrc expose …`, then the restart. The `ccrc.env` edit above is for a box Overlord did not
 expose: one behind a TLS-terminating proxy of your own.
 
 > **`CCRC_RP_ID` and `CCRC_ORIGIN` must be set in the same edit that arms
@@ -1752,12 +1757,12 @@ pins that order.
 ### The roster is runtime data: `~/.ccrc/accounts.json`
 
 **The account list is not in the code.** It is a JSON file on each box, and
-without it neither half of ccrc runs:
+without it neither half of Overlord runs:
 
 | File | Owner | Read by | Missing ⇒ |
 |---|---|---|---|
-| `~/.ccrc/accounts.json` | **you** — ccrc seeds it once and never overwrites it on its own; `ccrc account` edits it only when you run it | the server, at boot (`loadConfig` → `loadRoster`, `server/src/config.ts`) | the server **refuses to boot** (`RosterError`, naming the remedy) rather than run against a roster that is not the box's |
-| `~/.ccrc/accounts.sh` | **ccrc** — regenerated and replaced wholesale by every `ccrc install` (and so every `ccrc update`), every roster change `ccrc account` makes, and every agent deploy | `ccd` on **every invocation**; also the agent (its roster fingerprint, below), the statusline hook, the `ccrc-codex` launcher, `ccd-account-auth`, the usage, temp-dir, graph and history sweeps, the telemetry keepalive, `ccrc account`, doctor, and every installer (`install-session-hooks.sh`, `install-coordinator-skill.sh`, the worker, reviewer, history and graphify skill installers) | `ccd` dies (`ccd: no account roster at …`) and every installer `exit 1`s |
+| `~/.ccrc/accounts.json` | **you** — Overlord seeds it once and never overwrites it on its own; `ccrc account` edits it only when you run it | the server, at boot (`loadConfig` → `loadRoster`, `server/src/config.ts`) | the server **refuses to boot** (`RosterError`, naming the remedy) rather than run against a roster that is not the box's |
+| `~/.ccrc/accounts.sh` | **Overlord** — regenerated and replaced wholesale by every `ccrc install` (and so every `ccrc update`), every roster change `ccrc account` makes, and every agent deploy | `ccd` on **every invocation**; also the agent (its roster fingerprint, below), the statusline hook, the `ccrc-codex` launcher, `ccd-account-auth`, the usage, temp-dir, graph and history sweeps, the telemetry keepalive, `ccrc account`, doctor, and every installer (`install-session-hooks.sh`, `install-coordinator-skill.sh`, the worker, reviewer, history and graphify skill installers) | `ccd` dies (`ccd: no account roster at …`) and every installer `exit 1`s |
 
 `accounts.sh` is a pure projection of `accounts.json` — `deploy/gen-accounts.mjs`
 produces it (`CCRC_ACCOUNTS`, `CCRC_HOME_ABLE`, `CCRC_MEASURED`,
@@ -1816,13 +1821,13 @@ overflow lane can be chosen while healthy tagged accounts sit refused. That is
 ruled behaviour, and such a move is deliberately **not** recorded as a pool
 crossing — nothing was overridden, because nothing constrained it.
 
-`exec` says how ccrc reaches the account's binary, and it carries the account's
+`exec` says how Overlord reaches the account's binary, and it carries the account's
 connection: `{kind: 'upstream' | 'generated' | 'external' | 'codex', secretsFile?, provider?, baseUrl?,
 models?, proxyPort?, litellmPort?, authDir?}`. `secretsFile` is legal on every kind — on a
-`generated` account it is the 0600 file ccrc writes and the wrapper sources; on
+`generated` account it is the 0600 file Overlord writes and the wrapper sources; on
 `upstream` and `external` it is DECLARATIVE, naming the file somebody else's launcher
 sources so `ccrc doctor` can say whether it exists without ever opening it.
-`codex` is a ChatGPT/Codex subscription lane ccrc owns end to end ("A ChatGPT/Codex lane" below), and it
+`codex` is a ChatGPT/Codex subscription lane Overlord owns end to end ("A ChatGPT/Codex lane" below), and it
 alone takes three topology fields, none of which has a default — a defaulted port is how one lane binds
 another lane's: `proxyPort` and `litellmPort`, two different unprivileged loopback ports that no other
 `codex` lane in the roster uses, and `authDir`, the `$HOME`-relative directory holding the lane's OAuth,
@@ -1913,7 +1918,7 @@ ccrc account add …                   # connect a lane by verb rather than by h
 - `ccrc wrappers` goes roster → disk for every `generated` and `codex` account — a `codex` wrapper execs
   `ccrc-codex` rather than the upstream binary — and is the reason `accounts.json` now
   PRODUCES `~/.local/bin/<id>` rather than merely describing it. **It writes
-  only the wrappers ccrc marked as its own** (`shared/mark.mjs`'s provenance
+  only the wrappers Overlord marked as its own** (`shared/mark.mjs`'s provenance
   marker) **and refuses everything else, with a remedy** — a hand-edited
   wrapper, somebody's bespoke launcher, a file it could not read. It backs up
   before every overwrite (`<id>.pre-ccrc-<UTC>`, a name no account id can
@@ -1921,7 +1926,7 @@ ccrc account add …                   # connect a lane by verb rather than by h
   points at) and writes atomically. `upstream` and `external` accounts are never
   written, backed up, moved or removed, under any flag. `--dry-run` reports
   without touching anything; `--adopt` takes over a hand-written wrapper that
-  already says exactly what the roster says; `--force` overwrites ccrc's own
+  already says exactly what the roster says; `--force` overwrites Overlord's own
   edited files and, after a backup, any foreign file **that this reader can
   parse as a wrapper** under a generated id. Orphans — a marked wrapper the
   roster no longer names — are reported and never removed.
@@ -1936,7 +1941,7 @@ ccrc account add …                   # connect a lane by verb rather than by h
   `~/.local/bin/claude` is a launcher script rather than the installer's symlink
   — flipping that id to `generated` and running `ccrc wrappers --force`
   overwrote the launcher and exited 0, closing an exec loop across every lane at
-  once. And `--force` was never the only route: obeying ccrc's own "move it
+  once. And `--force` was never the only route: obeying Overlord's own "move it
   aside and re-run" remedy makes the path `absent`, which the absent arm writes
   with no flag at all. Lock 5 is keyed on the OTHER files precisely so that
   moving the subject file away does not defeat it.
@@ -2119,7 +2124,7 @@ ccrc account remove --id <id> [--mode remove|discard] [--dry-run] [--rehome-slee
   names and nothing answers on, from `CCRC_ACCOUNT_CODEX_PORT_BASE` (default 14100), refusing `no-free-port`, and names
   a fresh folder, `exec.authDir: ".local/share/ccrc/codex/<id>-<six random hex digits>"`, refusing `authdir-occupied` if
   anything stands there. So a re-added id never meets an old lane's sign-in. The folder is only a name until the first
-  sign-in makes it. The row carries `exec.bridge: "direct"`: a new lane runs on ccrc's own bridge under the system
+  sign-in makes it. The row carries `exec.bridge: "direct"`: a new lane runs on Overlord's own bridge under the system
   `python3`, and an add neither needs nor builds a LiteLLM runtime. It refuses `codex-python-absent`, with nothing
   written, on a box with no `python3` at 3.9 or later. After the converge it runs `ccrc models <id> init codex`, and says in `operator-steps` that
   the next `ccrc install` or `ccrc update` enables `ccrc-codex-usage@<id>.timer`. The next step is `auth-start --method
@@ -2197,15 +2202,15 @@ ccrc account remove --id <id> [--mode remove|discard] [--dry-run] [--rehome-slee
   wave-1 path, runs the same helper on the same private socket (`--cancel` stops it) and writes the token straight to
   `~/.cc-secrets/<id>-oauth.env`.
 - **`declare`** records a launcher somebody else wrote — `candidates` lists them — as an `external` entry with
-  `homeAble: false` and `telemetry: "none"` (default suffix `.<id>`), also switched off. ccrc never writes,
+  `homeAble: false` and `telemetry: "none"` (default suffix `.<id>`), also switched off. Overlord never writes,
   moves or removes that launcher.
 - **`credential`** replaces a token lane's key file in place. It refuses an `external` lane (its launcher owns
   its credential), a `codex` lane (`ccrc codex login`) and a `login` lane.
 - **`remove`** refuses the upstream account, a lane with a live pane (or one whose pane liveness it cannot
   measure), and the last placeable home-able lane. Otherwise it rehomes every registry field that names the
   account onto the upstream account — and names those rows in its answer — stops a Codex lane's tiers, drops
-  the roster entry, regenerates `accounts.sh`, and removes what ccrc put there: its wrapper (an `external`
-  launcher, or a wrapper edited since ccrc wrote it, is kept), ccrc's own `ccrc-codex-usage@<id>.timer` if
+  the roster entry, regenerates `accounts.sh`, and removes what Overlord put there: its wrapper (an `external`
+  launcher, or a wrapper edited since Overlord wrote it, is kept), Overlord's own `ccrc-codex-usage@<id>.timer` if
   this box has it enabled, whatever the lane's kind (when systemd will not disable it, the command is one of
   the answer's `operator-steps`), the `-disabled` marker, the limits file and the ccrc-managed settings,
   hooks and skills in the config dir. The config dir and its transcripts stay; the key
@@ -2225,7 +2230,7 @@ ccrc account remove --id <id> [--mode remove|discard] [--dry-run] [--rehome-slee
   `--dry-run` takes no lock, writes nothing and answers what a removal would meet: live, sleeping and archived
   sessions, upstream, the other placeable lanes, a sign-in in progress, and whether Discard applies.
 
-`add`'s answer also carries `operator-steps`: box tooling outside ccrc that enumerates accounts by hand and
+`add`'s answer also carries `operator-steps`: box tooling outside Overlord that enumerates accounts by hand and
 may need the new id.
 
 ### Model classes per lane: `ccrc models`
@@ -2233,7 +2238,7 @@ may need the new id.
 **A session asks for a class; a lane says what the class means there.** Sessions route by four classes —
 `haiku`, `sonnet`, `opus`, `fable`. On a lane whose roster `telemetry` is `"anthropic"` those are Claude
 Code's own aliases and there is no registry to classify: `show` answers, and `set-class`, `set-subagent`,
-`set-effort`, `set-window`, `discovery` and `init` are refused. What ccrc keeps there is an aliases file, below, and
+`set-effort`, `set-window`, `discovery` and `init` are refused. What Overlord keeps there is an aliases file, below, and
 the Revert, `hold` and `release` verbs.
 That includes every lane `ccrc account add` creates, whose key lanes route through their own `--models` map
 (`exec.models`) instead. A lane whose `telemetry` is `"codex"`, `"openrouter"` or `"none"` — a Codex lane, an OpenRouter
@@ -2252,7 +2257,7 @@ switch (plugin 2.0.19): it turns every LLM review off and keeps the pattern warn
 given it (external, OpenRouter and compatible lanes keep the reviews, and `materialise` refuses an Anthropic lane).
 It reaches a lane at that lane's next materialise (any `ccrc models <id>` change, or the hourly `ccrc models
 refresh` after a probe that succeeds) and a session at its next launch, because Claude Code reads the file at
-launch. ccrc owns the key on every lane that carries a registry, as it owns the model keys: a hand-set value on a
+launch. Overlord owns the key on every lane that carries a registry, as it owns the model keys: a hand-set value on a
 Codex lane is reverted to `0`, and a hand-set copy on any other kind of lane is removed, at the next materialise,
 and `show` lists either under settings drift until then. `rm` clears it from any rostered lane, an Anthropic lane
 included, since `rm` runs before that refusal.
@@ -2311,7 +2316,7 @@ the sheet shows the result of the fresh read made after the act.
 
 **The context window.** The eighth key, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, follows one rule. A lane may record a
 measured window per model in `~/.ccrc/models/<id>.windows.json`, a sibling of the registry, never a key in it (an
-older ccrc refuses registry keys it does not know): `set-window` writes one, a whole number
+older Overlord refuses registry keys it does not know): `set-window` writes one, a whole number
 from 1,000 to 1,000,000 that you measured — a catalogue number never sets it — and `clear-window` drops one. When
 every model the lane's classes name has a window, the key is the smallest of them, capped at 1,000,000 (a measured window is
 rounded down to 1,000; an advertised one is used as listed), because Claude Code applies one value to every model in the session, subagents included.
@@ -2331,7 +2336,7 @@ below the smallest measured one; `show`, `lanes` and doctor's `models` check nam
 model with no measurement, and so lowered the window below the old model's measured one, is named the same way, with
 `set-window` as the remedy. A new window reaches sessions
 started after it; whether a session already running re-reads `settings.json` has not been measured.
-A rollback to a ccrc from before measured windows is safe on a lane whose catalogue is fresh: its next successful
+A rollback to an Overlord from before measured windows is safe on a lane whose catalogue is fresh: its next successful
 refresh materialises and writes the default. With a stale or absent catalogue a measured key stays until the next
 successful probe, so before rolling back across this change on a lane with windows set, run
 `ccrc models <id> clear-window <model>` for each measured model: each one re-materialises, and clearing the last
@@ -2358,7 +2363,7 @@ never lowers it again, because `refusalsApplied` survives the clear, though a la
 reaches sessions started after it, like any new window (above).
 
 **Holds, revert and the advance file.** Each lane may carry `~/.ccrc/models/<id>.advance.json`, a sibling of the
-registry and never a key in it, so an older ccrc keeps reading the registry after a rollback. Per class it records
+registry and never a key in it, so an older Overlord keeps reading the registry after a rollback. Per class it records
 the family the class follows (the last part of a `<vendor>-<version>-<family>` model id), an optional hold, the
 model the class had before its last automatic advance, and its last ten moves. `init codex` writes it, with a
 family for every class, an empty one included. `set-class` records the move and takes the family from the new pin,
@@ -2423,7 +2428,7 @@ else the default, 250 (an empty value is the default too); a whole number is rea
 timer and a hand `ccrc models refresh` (the one `ccrc doctor`'s remedies name included) both honour it. A drop-in
 (`systemctl --user edit ccrc-models.service`, then `[Service]` and `Environment=CCRC_MODELS_ADVANCE_BUDGET_S=0`; without
 the `[Service]` line systemd ignores the assignment) still works as an override for that one unit, because a set
-environment wins. A `ccrc.env` line ccrc cannot read turns the step off for that run and says why on standard error. A hand hold
+environment wins. A `ccrc.env` line Overlord cannot read turns the step off for that run and says why on standard error. A hand hold
 keeps a class still only until a newer model appears. The
 step also does nothing where there is no `flock`, where the lock directory is absent and `mkdir` is not to be had, or
 where `timeout` cannot escalate to KILL.
@@ -2478,7 +2483,7 @@ whichever comes first: the next refresh whose step reaches that lane's backfill,
 it was, and sends no push.
 
 **Classes follow the alias (Anthropic lanes).** An Anthropic lane's sessions already launch on whatever Claude Code's own
-`opus`, `sonnet` and `haiku` aliases resolve to, so ccrc never re-pins a class there. It reads which id each alias
+`opus`, `sonnet` and `haiku` aliases resolve to, so Overlord never re-pins a class there. It reads which id each alias
 resolves to, from Claude Code's model catalogue cache in the lane's home or from a fresh launch ccd marked, and the
 hourly `ccrc models refresh` records the answer in `~/.ccrc/models/<id>.aliases.json`, under the lane lock, beside the
 advance file. From it come the class labels, the effort levels each model offers and the Models sheet. A class whose id
@@ -2486,10 +2491,10 @@ changes gets a history entry and a `previous`, so Revert has something to put ba
 the first launch on the new id is the proof. A class's first id is not a move. A session's effort stays keyed by its class, so it
 keeps its level when the id moves, and ccd carries a level the home saved under an older id to the new one at launch,
 for that session only, when the session's routing record says the lane decides. The model id each launch used is kept in the session's record. A Revert holds the class by
-launching its sessions with the held id in their environment, the one case where ccrc puts a concrete model id on an
+launching its sessions with the held id in their environment, the one case where Overlord puts a concrete model id on an
 Anthropic lane, and a hold ends when the alias, seen after the hold began, names a third id. A session already running
 on a replaced id is not given a typed command: the existing automatic roll relaunches it when it is idle, resuming the
-same conversation, and a session whose model is not behind is left alone. This is the roll's own behaviour; ccrc claims
+same conversation, and a session whose model is not behind is left alone. This is the roll's own behaviour; Overlord claims
 nothing about it beyond that. Doctor's four model-advance checks read the aliases file too: the blocked causes on
 an Anthropic lane are `alias-source-absent` (no class has an id; a WARN only once the box's ccd marks alias launches,
 a note before), `alias-cache-stale`, `aliases-file-unreadable` and `aliases-file-invalid`. A refusal writes nothing and
@@ -2520,7 +2525,7 @@ resumes its conversation.
 
 ### A ChatGPT/Codex lane: `exec.kind: "codex"` and `ccrc codex`
 
-**ccrc can run a ChatGPT/Codex subscription as a lane, end to end, in one of two modes**, the roster's `exec.bridge`:
+**Overlord can run a ChatGPT/Codex subscription as a lane, end to end, in one of two modes**, the roster's `exec.bridge`:
 `litellm`, the default and the mode a row without the key reads, and `direct` ("A `direct` lane: the bridge", below).
 In `litellm` mode Claude Code talks to a loopback **shim**
 (`ccgpt-proxy.py`) on the lane's `proxyPort`, which forwards to the lane's own **LiteLLM gateway** on
@@ -2581,7 +2586,7 @@ whose lanes all run `direct` needs none: the install builds none there and leave
 asks for none, and `ccrc codex runtime remove` takes it off the box. That verb is refused, with nothing removed, while
 the roster records a lane in `litellm` mode, while it cannot tell, and while a LiteLLM or shim tier of any lane still
 runs. To run a lane in `litellm` mode again, build the runtime first, then switch the lane. Each generation also carries
-ccrc's one patch to LiteLLM (`ccgpt-runtime patch-source` prints it): when Codex streams no delta events for a
+Overlord's one patch to LiteLLM (`ccgpt-runtime patch-source` prints it): when Codex streams no delta events for a
 tool call or a reply, it hands the finished arguments or text on, so parallel tool calls keep their input. The
 probe is its acceptance test, and `ccgpt-runtime check` reads `mutated` for a generation that has lost it.
 Per-lane state lives in
@@ -2590,7 +2595,7 @@ Per-lane state lives in
 `~/.ccrc/logs/codex/<id>/`. The verbs need `jq` (and every one but `login` needs `node`) and are refused on a
 `server`-role box.
 
-**One library owns the credential.** Exactly one ccrc program reads and writes `auth.json` in `exec.authDir`:
+**One library owns the credential.** Exactly one Overlord program reads and writes `auth.json` in `exec.authDir`:
 the auth library `ccgpt-auth.py`, placed beside the shim. `ccrc codex login` is its device-code sign-in and needs
 no Codex runtime. The check of a sign-in made through `auth-start` needs one on a `litellm` lane only: a `direct`
 lane's is checked under the system `python3`. It writes nothing until the sign-in completes, so an abandoned one leaves the authDir as it was,
@@ -2609,12 +2614,12 @@ runtime, and keeps the lane directory and logs), and not `--purge`, because the 
 as `seven`, a 5h-style window as `five` only while it is active — so the swapper and the accounts screen see
 real headroom instead of guessing from 429s. Each poll sends one minimal request — the lane's haiku-class
 model, read from `lane.json` — with the lane's own token, and publishes what the answer's usage headers say. On a
-Linux `fleet` or `both` box `ccrc install` (and every update) places ccrc's own
+Linux `fleet` or `both` box `ccrc install` (and every update) places Overlord's own
 `ccrc-codex-usage@.{service,timer}` pair and converges its enabled instances to exactly the roster's `codex`
 lanes: `ccrc-codex-usage@<id>.timer` (every 15 minutes) is enabled for each, and one still enabled for an id
-that is no longer a `codex` lane is disabled. A lane's instance is withheld — and disabled if ccrc had enabled
+that is no longer a `codex` lane is disabled. A lane's instance is withheld — and disabled if Overlord had enabled
 it — while another tool's `ccgpt-usage@<id>.timer` is enabled for that lane, because two publishers would race
-its `~/.cc-limits` row (the install names the unit to disable, and never disables it for you; ccrc's own poll adds
+its `~/.cc-limits` row (the install names the unit to disable, and never disables it for you; Overlord's own poll adds
 no credential race, because it only reads through the auth library and never refreshes, but that other timer
 refreshes outside the library's lock, so it can still race the tier's refresh); a roster it cannot read converges
 nothing, and each of those is a degraded step. macOS places none. The publisher reads the lane's credential
@@ -2637,7 +2642,7 @@ not `anthropic`, its sessions never get `--remote-control`, placement never send
 the rescue never chain-waits it.
 
 **A `direct` lane: the bridge.** In `direct` mode one process answers Claude Code, the **bridge**: the same
-`ccgpt-proxy.py` started in its direct mode, which imports ccrc's standard-library package `ccd/codexbridge/` from the
+`ccgpt-proxy.py` started in its direct mode, which imports Overlord's standard-library package `ccd/codexbridge/` from the
 box's installed tree and speaks the ChatGPT backend's Responses route itself, with no LiteLLM gateway and no LiteLLM
 prompt. It listens on the lane's `proxyPort`, takes the lane's gateway key (read in its own process, never put in its
 environment) and runs under the shim's unit name, so the launcher and Claude Code's settings do not change and the shim
@@ -2647,7 +2652,7 @@ it, below).
 It runs on the system `python3`, 3.9 or later (below that `ccrc codex start` refuses `python-too-old`), and its tier
 needs no LiteLLM runtime. It sends `originator: ccrc` and a ccrc user agent, never presenting itself as Codex. Claude
 Code's top-level system prompt travels as the first developer message, with no `instructions` field and no prompt of the
-bridge's own; a lane directory holding the marker file `bridge-instructions` (no ccrc code writes it) sends it as
+bridge's own; a lane directory holding the marker file `bridge-instructions` (no Overlord code writes it) sends it as
 `instructions` instead. Four more marker files, `bridge-reasoning-all-turns`, `bridge-verbosity`, `bridge-turn-state`
 and `bridge-service-tier-fast`, each add one part of native Codex's request (below). A
 mid-conversation `role: "system"` entry becomes a developer message in its place, and effort follows the shim's own rule
@@ -2748,7 +2753,7 @@ once the bridge has been idle for 10 seconds after its last answer, so a run's f
 ends rather than at the next request (D-8624).
 
 **The request markers** close four gaps between the bridge's request and native Codex's (D-8622, D-8623, D-8632). Each
-is off until an operator touches its file in the lane directory (no ccrc code writes them), and each is read at every
+is off until an operator touches its file in the lane directory (no Overlord code writes them), and each is read at every
 request:
 - `bridge-reasoning-all-turns` adds `reasoning.context: "all_turns"`, after the effort, for a model whose catalogue row
   says `useResponsesLite: true`;
@@ -2771,12 +2776,12 @@ marker (`markers`), each marker a fallback dropped (`fallbacks`), and the turn-s
 
 **The per-request record** (D-8619) is one JSON line per upstream answer, for the parity eval, which joins a run's rows by
 its Claude Code session id and a time window. It is off until an operator touches `record-requests` in the lane
-directory (no ccrc code writes it), and it is read at every answer; with no marker nothing is written, and the marker
+directory (no Overlord code writes it), and it is read at every answer; with no marker nothing is written, and the marker
 changes nothing on the wire or in the client's answer. The file is `lane.json`'s `bridgeFiles.requests`,
 `bridge.requests.jsonl`, mode 0600, appended one whole line at a time and never through a symlink; at 16 MiB it is
 renamed to `bridge.requests.jsonl.1`, replacing the older one, so at most two generations (32 MiB) are kept. A
 `lane.json` rendered before the record existed names no file: the bridge, the live probe and lane removal accept it,
-and the bridge then writes no record and says so once in its log. ccrc reads such a `lane.json` as stale, as one from
+and the bridge then writes no record and says so once in its log. Overlord reads such a `lane.json` as stale, as one from
 before the bridge, so `ccrc update` re-renders it (its codex-lanes step), as do a lane start and `ccrc doctor --fix`;
 until then doctor FAILs it as a `lane.json` that disagrees with its roster row, never as a record file.
 Each row holds, in order: `v` (1), `at` and `postAt` (UTC milliseconds when the answer ended and when the request
@@ -2800,7 +2805,7 @@ naming the first one's (`record-requests write-failed eisdir`, say).
 **A restart cuts long streams.** The bridge runs under the shim's unit, so a restart (a rollout's install restarts a
 running bridge whose bytes are stale; a switch stops it) is a stop, then a start. On the stop the bridge closes its
 listener, a stream that finishes within 5 seconds (`DRAIN_S`) ends normally, and every stream still open then gets one
-`api_error` event, so Claude Code sends it again. ccrc's stop waits 10 seconds before a KILL under `nohup`, and the
+`api_error` event, so Claude Code sends it again. Overlord's stop waits 10 seconds before a KILL under `nohup`, and the
 user manager's stop timeout under systemd (90 seconds by systemd's default; a box that sets it below 10 cuts the drain
 short). Between the close and the new process's bind nothing listens: Claude Code retries a lane's request twice, at
 about 0.6 and 1.1 seconds (measured on a 429; a refused connection is assumed to follow the same schedule), so a
@@ -3451,11 +3456,11 @@ turn now also records the background tasks it ended as lost.
 
 ### What was in flight at a restart is recorded, and read by nothing yet (session-continuity stage 3, wave 6b)
 
-Before a restart can hand a session its unfinished background work, ccrc has to know what that work was. Wave 6b records
+Before a restart can hand a session its unfinished background work, Overlord has to know what that work was. Wave 6b records
 it, in shadow. **The launch record** is `$REG/<id>.deleg`, written by the session hook beside its delegation spool: four
 row kinds (a launch, a resume, a send, and a counted `drop`), kept under a byte budget with a reserve for the drops, and
 compacted by the manifest. **The manifest** is `$REG/<id>.inflight`, written by `ccd/ccd#_inflight_write` at the three
-sites ccrc restarts a session itself: the swap, the limit-resume and a supervisor revival. The hibernate has none: it
+sites Overlord restarts a session itself: the swap, the limit-resume and a supervisor revival. The hibernate has none: it
 refuses unless the turn marker reads no background work, and its wake is a spawn. Each file holds a header (its verdict
 `listed`, `none`, `unread`, `not-applicable` or `unmeasured`, and the counts) and its items. Every restart a site reaches
 rewrites the file, except a directory standing at its path, which is kept (the log line still says `why=error`), so the
@@ -3574,7 +3579,7 @@ force names it (D-8382).
 
 ### One memory store per project: `ccrc memory`
 
-**A project's durable memory is per-ACCOUNT, and ccrc exists to move sessions between
+**A project's durable memory is per-ACCOUNT, and Overlord exists to move sessions between
 accounts.** Claude Code keeps it at `<config dir>/projects/<slug>/memory` — inside the
 *account's* home, not the project's — so the swap this whole design is bent around carries
 the conversation across and leaves the memory behind. Each home a box carries accumulates its
@@ -3595,10 +3600,10 @@ a project a home has never held is not a pair and is not listed — and it reads
 the link's spelling) or `forked` (a real directory, or any link that does not resolve to a
 store directory — pointing at another home, dangling, or landing on a plain file).
 **Homes are enumerated from the FILESYSTEM (`~/.claude*/`), never from the roster** — the
-roster describes the accounts ccrc places work on and was never a census of homes, and a box
+roster describes the accounts Overlord places work on and was never a census of homes, and a box
 can carry config dirs no roster entry names. **Scratch slugs are skipped**, because the harness
 mints one for every throwaway directory a session was started in — four prefixes, because the OS
-scratch root is not spelled alike on the two platforms ccrc ships to: `-tmp*` (Linux `/tmp`),
+scratch root is not spelled alike on the two platforms Overlord ships to: `-tmp*` (Linux `/tmp`),
 `-private-tmp*` and `-var-folders*`/`-private-var-folders*` (macOS `/tmp` resolves through
 `/private`, and `$TMPDIR` is a per-user `/var/folders/<x>/<y>/T`) — and one infix, `*--cc-tmp-*`,
 a marked child's own temp root (`$HOME/.cc-tmp/<id>`, which is its `TMPDIR`), wherever that home
@@ -3888,7 +3893,7 @@ to the bottom, or **Back to live**, returns to the pane.
 ### Pull requests from the phone
 
 Every workspace's header carries a PR keycap — `#N` once a PR exists, `PR` before — and a tap only ever opens the
-PR sheet. With no PR yet the sheet shows an editable title and a read-only body ccrc composed without a model
+PR sheet. With no PR yet the sheet shows an editable title and a read-only body Overlord composed without a model
 call: the title is the single commit's subject, else the oldest non-fixup commit's, else the branch name; the
 body is the repository's PR template if it has one, else the first real commit's opening paragraph, then the
 session's plan as a `## Plan` checklist, `## Commits`, and a line naming the workspace and `branch → base`. It
@@ -3896,7 +3901,7 @@ states the commit count and warns about uncommitted files (they will not be in t
 read. **Open pull request** and **Open as draft** each ask for confirmation and run `ccd pr-open`, which pushes the
 branch with an upstream and opens the PR; both are disabled while the session works. For an open PR the sheet
 shows its title and checks with **Open on GitHub**, **Copy link** and **Refresh**; for a merged one it offers
-**Archive now** — ccrc never archives on merge — and, once archived, **Restore** or **Clean up…**. There is no
+**Archive now** — Overlord never archives on merge — and, once archived, **Restore** or **Clean up…**. There is no
 merge button in any state: merging is a review decision, and the diff is on GitHub.
 
 ### Linking PRs to Linear
@@ -3917,16 +3922,16 @@ settings". A linked project is one line: its name, its team (key and name), how 
 where its migration stands, and a few words where it differs from a quiet row (inbound issues waiting, a public
 repository, no PR template). Projects with no team sit behind one line, "N projects not linked to Linear". A row opens
 to its controls: its **Team key**
-(the Linear team's key, such as `KEY`; empty clears it), the repository's **visibility** as ccrc last read it ("Private,
+(the Linear team's key, such as `KEY`; empty clears it), the repository's **visibility** as Overlord last read it ("Private,
 read 3h ago", "Not read yet", "Couldn't read: …") with an **override** (Automatic, Private or Public) that wins over the
 reading, and whether the repository has `.github/pull_request_template.md`. For a private project with a key and no
-template the row offers **Open a template PR**: after a confirmation that names the repository and the file, ccrc opens
+template the row offers **Open a template PR**: after a confirmation that names the repository and the file, Overlord opens
 a pull request on a branch of its own that adds the template. It is only ever the operator's tap, and nothing is pushed
 to the default branch. The **Add a project** sheet takes the same two things when a project is made: an optional team key
-and, for a clone, an unchecked **Open a PR adding the linking template**; a repository ccrc has not read yet says to
+and, for a clone, an unchecked **Open a PR adding the linking template**; a repository Overlord has not read yet says to
 open the template from the Settings row a few minutes later.
 
-ccrc reads visibility itself (`ccd repo-visibility`, one `gh api` call a project, on the PR sweep, at most one project a
+Overlord reads visibility itself (`ccd repo-visibility`, one `gh api` call a project, on the PR sweep, at most one project a
 pass) and keeps a reading for a day. A repository nothing has measured is treated as public for every act that would
 write a tracker id, so a wrong guess never leaks one. Sessions read the answer with `ccrc-api linking show` (mode, team
 key, override and the reading); the worker and coordinator skills and `ccrc-linear` state the rule by that mode.
@@ -3974,7 +3979,7 @@ edge pushes as before. Delegated background work keeps its push for the moment t
 
 - **Unseen watermark** (`pwa/src/lib/seen.ts`): a session is unseen when it
   entered a human-wanting bucket (`attention`, `done`, `cleanup`) after this
-  device last acknowledged it. Per-device in `localStorage` on purpose — ccrc
+  device last acknowledged it. Per-device in `localStorage` on purpose — Overlord
   has no user accounts, so "seen" belongs to the person holding the phone.
 - **Push copy discipline** (`server/src/watch.ts`): project context appears in a
   title only when more than one project is active, and nothing fires for a
@@ -5870,7 +5875,7 @@ for `VIEWER_OPEN_TTL_MS` (10 minutes) and dropped at close; the PWA's heartbeat 
 (`visible:false`, which leaves notifications as they were), and for that long after a server start every session counts
 as viewed.
 
-**The automatic roll (D-7452 to D-7454; D-8276).** An idle session is restarted onto the node's current ccrc
+**The automatic roll (D-7452 to D-7454; D-8276).** An idle session is restarted onto the node's current Overlord
 release and the newest Claude Code build its lane reaches, its conversation resumed, so a new release, new skill text
 or a new build reaches it. Since the operator's ruling of 2026-11-10 (D-8276, reversing the 2026-10-29 coordinators-only rule) that
 is every idle session, whatever its role. It is **behind** when its Claude Code process started (the live file's
@@ -5932,7 +5937,7 @@ clause 15 is the other half: the coordinator never calls `update-branch` by any 
 repository's rulesets, branch protection, merge-method settings, auto-merge setting or `allow_update_branch`, sends a
 rebase-check only on a conflict it has measured, and commits programme-ledger documents on its own
 ledger PR, never inside a feature PR. The session hook carries the rule to every session, and is the
-only place a session that loads no ccrc skill sees it: a `Bash` call that merges, pulls or rebases
+only place a session that loads no Overlord skill sees it: a `Bash` call that merges, pulls or rebases
 `main`, `origin/main` or `origin/HEAD` into the current branch, or names GitHub's branch update
 (`gh pr update-branch`, its REST route, its GraphQL mutation), draws the **landing advisory** as
 `additionalContext` — advice, never a deny; the call runs either way, and the pattern's known misses
@@ -5981,7 +5986,7 @@ naming the queue's own `merge_group` CI run as the place to read why, plus a `�
 record. Each notice goes out once; a restart repeats neither, and since wave 3d it does not repeat
 the merged lane's `✓ merged` feed record either while that record is still in the archive (one written
 before wave 3d whose run has closed since is repeated once, at the deploy). Beside it runs the checks
-lane, `sweepLandingChecks` (stage 1 of PR landing in ccrc; its own beat, never inside the PR sweep, and every
+lane, `sweepLandingChecks` (stage 1 of PR landing in Overlord; its own beat, never inside the PR sweep, and every
 decision in `server/src/coord/landing.ts`): for each run at `merging` whose advance recorded an episode
 (`merging-at:<head>:<pr>:<mode>`), it reads the PR's required checks with `ccd pr-landing` (one read-only call
 per project, at most 16 sessions each, every 30 s while a check is unsettled or red and every 120 s
@@ -6508,7 +6513,7 @@ who a message claims to be from.
 ### Graph layer (graphify)
 
 **graphify** keeps one AST-derived knowledge graph fresh per **repository** on the fleet host (graph revision 2):
-built from the repository's main line in ccrc's graph store and shared by every tree of the repository through one
+built from the repository's main line in Overlord's graph store and shared by every tree of the repository through one
 ignored link, `<tree>/graphify-out`.
 `ccrc install`/`update` provision it in six role-gated steps (a server box has no rostered wrapper
 homes to graph, so all six skip there): an **engine**, a ccrc-owned venv at
@@ -6518,7 +6523,7 @@ homes to graph, so all six skip there): an **engine**, a ccrc-owned venv at
 remove); a **skill**, assembled from the *installed package* — unlike the coordinator/worker
 skills, it has no vendored tree — into every rostered account's skills directory; the **read-rule
 removal** (below), which takes back what D-1243 wrote into each rostered home's `CLAUDE.md`; the
-**default noise list**, ccrc's own footprint converged to
+**default noise list**, Overlord's own footprint converged to
 `~/.ccrc/graph-noise/_default.list`; **excludes**, `graphify-out/`, `graphify-out` (no slash: the slash-only line
 does not ignore a symlink, so without it `git status` lists the link and `git worktree remove` refuses the tree) and
 `.graphifyignore` converged into each tree's common-dir `info/exclude` through `_graph_exclude_common`, the one writer
@@ -6538,7 +6543,7 @@ appended to every rostered home's config-dir `CLAUDE.md` between ccrc's markers 
 retired it**, because it was wrong on two counts. That block is written for a PROJECT file ("This
 project has a knowledge graph at graphify-out/"), so account-wide it asserted that of every project
 the account opens, including the trees the sweep refuses; and the file is the *operator's*, not
-ccrc's, which is the sole reason every one of D-1244's six data-loss classes existed at all.
+Overlord's, which is the sole reason every one of D-1244's six data-loss classes existed at all.
 Measured over the one day since it was deployed (2026-09-01, measured 2026-09-02): 109
 `query`/`path`/`explain` calls across 4 corpora, 103 of them in the one repository whose *project*
 `CLAUDE.md` had carried graphify's block since July, and zero in ccrc-pwa — the busiest project on
@@ -6551,8 +6556,8 @@ else is *left in place; remove by hand*, counted, and reported as a degraded ste
 `_inst_graph_hooks_off`'s shape and stays in the tree the same way. What replaced it — starting with
 the `SessionStart` card that tells a session to run `graphify query` before it greps — is below.
 
-**What replaced it: four mechanisms, each in an artifact ccrc owns outright.** The rule D-1245 states
-is that the read side lives only where ccrc owns the file it is written in, and that its effect is
+**What replaced it: four mechanisms, each in an artifact Overlord owns outright.** The rule D-1245 states
+is that the read side lives only where Overlord owns the file it is written in, and that its effect is
 *measured* rather than asserted.
 
 - **The graph card (R1).** On `SessionStart` — every source, `compact` included, because compaction is
@@ -6742,7 +6747,7 @@ graphify's own hooks are left exactly where they are and **coexist** (D-1746): `
 search` and `graphify hook-guard read`, written into a project's `.claude/settings.json` by its
 installer, nudge on every matching call, never block, never look at freshness, and reach only the
 projects where someone ran that installer — vanishing from a fresh clone or worktree wherever that
-file is untracked. ccrc's half is the fleet-wide one: it reaches every tree on the box with no
+file is untracked. Overlord's half is the fleet-wide one: it reaches every tree on the box with no
 per-project act, it weighs the graph's freshness before it says anything, and it stops the moment the
 session queries — until then the nudge rides every matching read and the deny at most three searches,
 where graphify's keeps nudging for the life of the session (D-1797 corrected an earlier "once per
@@ -6876,7 +6881,7 @@ exists at all and why the number above only has to cover the fields that **are**
 printed nothing, and the hook prints nothing at all — deleting the graphify card too.
 
 **The kill-switch.** `~/.ccrc/ccrc-card-off` is the operator's own file, the same shape as
-`~/.ccrc/graph-gate-off`: touched by hand, in a directory ccrc owns and nothing in this tree writes,
+`~/.ccrc/graph-gate-off`: touched by hand, in a directory Overlord owns and nothing in this tree writes,
 releasable without a deploy and without a token. `_hook_hold_card` and
 `_hook_ccrc_card` each check it first and return early; `_hook_graph_card` never consults it, so it
 silences the two ccrc subjects only — the graphify card (and its own `graph-gate-off`-governed gate
@@ -6929,7 +6934,7 @@ plan's job.
   builds the card is plain node beside the hook,
   `~/.cc-sessions/compact-card.mjs`, installed by `deploy.sh`'s agent lane and by `ccrc install`, backed up
   by `ccrc update` and removed by `ccrc uninstall` — all four doors, so a box an operator believes is off
-  ccrc really is.
+  Overlord really is.
 - **Reading the journal.** It is JSONL: one complete JSON object per physical line, appended in order.
   Each record carries exactly SIXTEEN keys and no ordinal — a reader derives which compaction a line was
   from its physical position in the file, because a persisted counter under concurrent writers is derived
@@ -6985,7 +6990,7 @@ from `CCRC_GRAPH_REFRESH_SECS`, default `15min`: the period is counted from the 
 never run back to back, D-7876), builds **one graph per repository** (graph revision 2, D-7350). A
 pass takes its own flock (a second entrant is `pass-locked`), then reads the pause file:
 `touch ~/.ccrc/graph-sweep-paused` makes every pass `paused` before any fetch, store write or build, and nothing in
-ccrc removes it — not the sweep, not `ccrc install`/`update`, not `deploy.sh agent`, though those enable and start the
+Overlord removes it — not the sweep, not `ccrc install`/`update`, not `deploy.sh agent`, though those enable and start the
 timer (D-7365); only you do, with `rm`. The pass then loads its library from the shipped tree (`ccd/ccrc`'s body and
 `ccd/graph-resolve`, which owns the store, the repository key and the source ref) and reads the host's pressure (PSI
 memory and cpu, `some avg10`, the reading `ccrc test` queues on): above `CCRC_GRAPH_PRESSURE_MAX` (default 60; 0 turns
@@ -7030,11 +7035,11 @@ service's start timeout takes effect at the next `ccrc update` (or `deploy.sh ag
 every other graph setting takes effect at the next pass.
 
 **Noise lists.** Two sources, unioned, and they are not the same kind of thing.
-`~/.ccrc/graph-noise/_default.list` is **ccrc's own**, converged by `ccrc install` and shipped on
-the agent deploy lane; it carries only ccrc's own footprint (`.claude/`, `.remember/`,
-`.superpowers/`, `CLAUDE.local.md`), because the artifacts ccrc's skills write into every repo a
+`~/.ccrc/graph-noise/_default.list` is **Overlord's own**, converged by `ccrc install` and shipped on
+the agent deploy lane; it carries only Overlord's own footprint (`.claude/`, `.remember/`,
+`.superpowers/`, `CLAUDE.local.md`), because the artifacts Overlord's skills write into every repo a
 session touches were otherwise held against that repo by the corpus guard and refused its build for
-ever. `~/.ccrc/graph-noise/<repo>.list` beside it is the **operator's**, and ccrc never writes it.
+ever. `~/.ccrc/graph-noise/<repo>.list` beside it is the **operator's**, and Overlord never writes it.
 One path-glob per line; together they become the `.graphifyignore` the sweep generates in a repository's
 checkout in the store, for its own builds.
 
@@ -7439,7 +7444,7 @@ one writer); `ccrc doctor`'s `pane-scope-stop` check names the mode.
 
 ### Browser MCP servers, off by default
 
-ccrc manages one MCP decision for fleet sessions (D-8121): whether a session starts the browser MCP servers its
+Overlord manages one MCP decision for fleet sessions (D-8121): whether a session starts the browser MCP servers its
 account's config dir enables (the `playwright` and `chrome-devtools-mcp` plugins). Each costs a handful of processes per
 session whether or not it ever opens a browser, so the box default is **off**:
 
@@ -7566,7 +7571,7 @@ test or typecheck as a transient scope in `ccrctests.slice` (`deploy/systemd/ccr
 install`, `ccrc update` and `deploy.sh agent`), with the session's environment, working directory and terminal. The
 slice has a hard `MemoryMax` (default 6G), a bounded `MemorySwapMax` (1G), `CPUWeight` and `IOWeight` of 20 against
 app.slice's 100 (the slice is top-level, its name dashless, so that is every session, pane scope and ccrc-agent at once), and a `CPUQuota` (400%), and no `MemoryHigh`: a session always wins the CPU, and a run past the cap is
-killed inside the slice, never pushing the session slice into reclaim. Each value is a setting (see **ccrc's own
+killed inside the slice, never pushing the session slice into reclaim. Each value is a setting (see **Overlord's own
 settings**), read from `~/.ccrc/ccrc.env` alone because the slice is the whole box's (a session's environment that sets
 one is ignored, with a warning), applied with `systemctl --user set-property --runtime` before every run; the unit file holds the
 defaults. A slice the user manager has not loaded is never asked for, since `systemd-run --slice=` would make an unlimited
@@ -7629,7 +7634,7 @@ dispatch) for each row of `~/.ccrc/testbox-times.sources` (`<repository> <owner>
 `CCRC_TESTBOX_TIMES` with `.sources` in place of `.json`; D-7567), and replaces `CCRC_TESTBOX_TIMES` whole by a rename;
 a failed pass keeps the previous file and logs one line. With no durations a file counts at a per-file default and the
 summary says `estimate: no durations (<why>)`. A repository runs on the box only when the box's repository table
-(`CCRC_TESTBOX_REPOS`, on the box) has its row; ccrc's code names no repository.
+(`CCRC_TESTBOX_REPOS`, on the box) has its row; Overlord's code names no repository.
 
 **How a run gets there** (TB1 to TB8). The wrapper never copies the session's tree: it builds the session's HEAD, its
 branch, its resolved `origin/main` and its dirty state (from a copy of the index, so the session's index and tree are
@@ -7715,7 +7720,7 @@ the job again, so nothing downloads a build. One capture runs at a time, none st
 sync's takeover or a drain), and a fault of the box is never a failed verdict: the build stays queued.
 
 **The settings.** The fleet host's keys are in `~/.ccrc/ccrc.env`, the box's in its own `/etc/ccrc-testbox/ccrc.env`;
-**ccrc's own settings** names every one, and `deploy/testbox/ccrc.env.example` documents the box's with their defaults.
+**Overlord's own settings** names every one, and `deploy/testbox/ccrc.env.example` documents the box's with their defaults.
 The fleet host also holds two operator-placed files, the token the agent op and the wrapper present
 (`CCRC_TESTBOX_TOKEN_FILE`, default `~/.ccrc/testbox.token`) and the push key (`CCRC_TESTBOX_GIT_KEY`). Connect writes both,
 create-only, and Disconnect removes both (`shared/lifecycle.ts`); a box set up by hand keeps placing them itself.
@@ -7751,17 +7756,17 @@ box guards secrets, so a change to it asks for the step-up too. With sign-in off
    host (a tailnet, a VPN or the provider's private network): the test service has no TLS and its firewall matches only
    its listen address, so an address outside `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, the shared address
    space `100.64/10` (RFC 6598, which tailnets use) and `fc00::/7` is refused (the card says so at once for an IP literal; the preflight and Connect check the resolved
-   address and the listen address again). The address ccrc reaches the box on must be the listen address, because the
+   address and the listen address again). The address Overlord reaches the box on must be the listen address, because the
    installed firewall accepts ssh and the service port only there.
-2. **Give ccrc access.** ccrc makes its own key pair on the fleet host and the card shows the one public line, restricted
+2. **Give Overlord access.** Overlord makes its own key pair on the fleet host and the card shows the one public line, restricted
    with `from=` to the fleet host's address, with a copy button. Add it to the login user's `authorized_keys`, then press
    **I have added it**. The private half never leaves the fleet host. A box behind a NAT, or on a second network, sees
-   ccrc arrive from another address than the fleet host's route says, and refuses a key whose `from=` is not the one it
+   Overlord arrive from another address than the fleet host's route says, and refuses a key whose `from=` is not the one it
    sees; only the box can say which, so **Show the access line again** takes the address the box sees (its ssh log names
    it) and puts it in the line. Once an address is recorded the card keeps **Show the access line again** and **Start
    over** (a Disconnect: see below) beside the current step, so a
    refused login, a mistyped address or a reloaded tab never needs a shell.
-3. **Check the box.** ccrc connects once and shows the box's host key fingerprint; confirm it against the provider's
+3. **Check the box.** Overlord connects once and shows the box's host key fingerprint; confirm it against the provider's
    console and the key is pinned, under the address as typed and, for a host name, the IP address it resolves to (the push
    dials the listen address, an IP literal, and strict host checking needs an entry for it). The read-only preflight then lists each prerequisite with a pass or the reason it
    failed (the release host must be reachable from the box; the npm upstream is the installer's own setting, typed at
@@ -7827,15 +7832,15 @@ waiting.
 - **Replace** is Disconnect of the old box followed by Connect of a new address, in one flow, with the new fingerprint
   shown for confirmation at step 3. Runs on the old box finish or fall back locally.
 - **Disconnect** turns the switch off first. On the box it stops and disables the service and removes the push-key
-  line, the service token and ccrc's access line; on the fleet host it removes the token and the push key (only the paths
-  the overlay names, which Connect wrote, and a push key only when it carries ccrc's own comment), the overlay,
-  the host key pin and the parity record. A box paired by hand, whose pairing keys sit in `ccrc.env`, is not ccrc's to take
+  line, the service token and Overlord's access line; on the fleet host it removes the token and the push key (only the paths
+  the overlay names, which Connect wrote, and a push key only when it carries Overlord's own comment), the overlay,
+  the host key pin and the parity record. A box paired by hand, whose pairing keys sit in `ccrc.env`, is not Overlord's to take
   apart: Disconnect and **Start over** then leave the switch, the box's service, the token and the push key (wherever the hand
-  setup put them) as they are, and remove only ccrc's access line and the connection recorded here; Connect likewise refuses
-  a push key at the push key's path that ccrc did not make (`foreign-key`) rather than adopt it. It wipes no data: the box is then rebuilt, never reused. ccrc's own access
+  setup put them) as they are, and remove only Overlord's access line and the connection recorded here; Connect likewise refuses
+  a push key at the push key's path that Overlord did not make (`foreign-key`) rather than adopt it. It wipes no data: the box is then rebuilt, never reused. Overlord's own access
   key stays on the fleet host. The access line comes out whatever the box's own unpair did, whenever the pin still
   matches the box (it is root-capable, and a box that cannot unpair is the one that must not keep it). Three answers
-  follow a clean fleet side: done; `box-side-skipped` (ccrc did not touch the box: it did not answer, or its host key
+  follow a clean fleet side: done; `box-side-skipped` (Overlord did not touch the box: it did not answer, or its host key
   was not trusted, so a line you added is yours to remove); and `unpair-failed` (the box was reached and its unpair, or
   the removal of the line, did not finish: run the installer's `--unpair` there by hand and remove the line ending in
   `ccrc-testbox-admin`). A Connect refused in the installer's first phase left nothing installed, so there is nothing to
@@ -7988,7 +7993,7 @@ variables: `CCRC_RECALL_SESSION`, the session's id; `CCRC_RECALL_ARM`, `control`
 `CCRC_RECALL_ASOF`, the uuid of the compaction boundary the run replays from. Nothing else is meant to set
 them. A variable counts as set only when it is non-empty; with none set, every verb works exactly as above,
 and `status`, `doctor` and the operator verbs ignore all three. The seam is armed only by
-`~/.ccrc/history/headless-on`, which nothing in ccrc writes: the operator writes it for an eval window, from
+`~/.ccrc/history/headless-on`, which nothing in Overlord writes: the operator writes it for an eval window, from
 the W2 open record, and removes it when the window closes. Its first line that is not a `#` comment is
 `store <store_id>`, naming this box's store; every later line is empty, a `#` comment, or
 `<ccrc_id> <generation>` for one admitted family, with `-` as the generation of a family that has none.
@@ -8016,7 +8021,7 @@ project is not the session's answers exit 2 `cross-project`. A call is counted o
 admitted, and its counter line carries the arm; under `~/.ccrc/history-off` nothing is counted.
 
 **The replay driver (W2's eval).** `deploy/history-replay.mjs` runs W2's replay eval, and it is the operator's
-alone: nothing in ccrc runs it. Every act below is run by hand on a named node, from a shell outside tmux, once
+alone: nothing in Overlord runs it. Every act below is run by hand on a named node, from a shell outside tmux, once
 W2's final release is rolled onto every named node with its update intent off or pinned to that tag. Its
 shebang is `#!/usr/bin/env -S node --no-warnings`, because loading `node:sqlite` prints Node's
 experimental-feature warning before any module body runs: run the file itself, or `node --no-warnings` on it.
@@ -8172,14 +8177,14 @@ you need to reason about one.*
 
 HTTPS is whatever fronts the box — `ccrc expose`'s Caddy, a tailnet's own
 serving layer, or a proxy you already run (a secure context is required for
-the service worker + install-to-home-screen); ccrc itself never speaks TLS.
+the service worker + install-to-home-screen); Overlord itself never speaks TLS.
 A proxy shared with co-tenant paths needs the PWA's service worker to leave
 those paths alone — that is the builder's `CCRC_SW_DENYLIST` knob
 (comma-separated paths, e.g. `/wiki,/grafana`; each covers itself and
 everything under it), read by `pwa/vite.config.ts` when the PWA is **built**
 and documented in `deploy/deploy.sh`'s header (set it in `~/.ccrc/deploy.env`
 on the machine that runs `deploy.sh`, or export it before a checkout's
-`bash install.sh`). The built-in denylist covers only ccrc's own `/api/` and
+`bash install.sh`). The built-in denylist covers only Overlord's own `/api/` and
 `/ws/`, and that is all a release's service worker has: releases are built in
 CI with no extra paths, so a box that installs or updates from releases cannot
 keep another app's client-side routes out of the service worker — only a PWA
@@ -8364,7 +8369,7 @@ and `CCD=` from `~/.ccrc/ccclip.env` on the Mac (template:
 ## How a session's state is known
 
 **Hooks first, the pane as a ranked fallback.** Claude Code fires hooks on its
-own lifecycle, so ccrc no longer has to infer what a session is doing from
+own lifecycle, so Overlord no longer has to infer what a session is doing from
 terminal text.
 
 `ccd/session-hook.sh` runs on the hot path of every tool call in every fleet
@@ -8378,7 +8383,7 @@ the account roster names — each account's own config dir,
 sweeping its own managed entries and leaving anything else in `settings.json`
 untouched; every write is `jq`-gated and backed up to `~/ccrc-backups/<ts>/`.
 
-One open can still wait. Where `~/.ccrc/history/spool/` exists (a `fleet` or `both` box with ccrc
+One open can still wait. Where `~/.ccrc/history/spool/` exists (a `fleet` or `both` box with Overlord
 history installed), the hook also appends a text-free line to `spool/<id>.jsonl` on a few events,
 and only when builtin tests find `spool/` a real directory and that path a regular file or nothing;
 any other node there gets no line. Bash has no redirection that refuses to follow a link or to
@@ -8801,7 +8806,7 @@ full Linux suite — every server shard, the agent, pwa and browser tests and th
 browser suite there and `test (server)` a red node floor, so either stops the merge (the perf legs stay advisory).
 Nothing reaches `main` through the queue without it. The one way around it is a bypass actor's direct merge
 (`gh pr merge --admin`, which the ruleset's admin bypass still allows): the required checks are then satisfied by the
-fast run, so such a merge lands only what the fast run tested. Don't do it here (ccrc's admin-merge door, D-8124, refuses any repository with a merge queue, so it never lands this one); the daily `full-suite` is the next run that
+fast run, so such a merge lands only what the fast run tested. Don't do it here (Overlord's admin-merge door, D-8124, refuses any repository with a merge queue, so it never lands this one); the daily `full-suite` is the next run that
 would catch what it skipped. A server shard's deadline is 45 minutes on every run, not 30: a full queue shard
 measured from 15m47 to 29m53 by runner, and a green one was cancelled at 30m00 and its entry removed (D-9014). The long
 jobs of a queue run first ask `.github/ci/queue-live.mjs`, fetched from the default branch, whether their group still
@@ -8856,7 +8861,7 @@ Anything set in the environment overrides the file, and `CCRC_DEPLOY_ENV` points
 at a different one. The post-deploy health check derives its URL from the box
 itself — an exposed box is probed through its public origin, a plain one at
 `http://<host>:7788/health` — and `CCRC_HEALTH_URL` overrides both, for a box
-fronted by something ccrc did not configure. The agent target takes its box
+fronted by something Overlord did not configure. The agent target takes its box
 from the `<host>` argument, or from `CCRC_AGENT_BOX` when that is omitted — it
 **never** falls back to `$CCRC_BOX`, which in a two-box fleet is the *server*
 box (see "Remote fleet mode" above), and refuses with exit 2 when neither is
@@ -8959,7 +8964,7 @@ collector stays safety-stopped until a fresh change in Settings.
 
 ## Live end-to-end tests
 
-Drive a throwaway `cctest` session through ccrc's public API, run from the
+Drive a throwaway `cctest` session through Overlord's public API, run from the
 server box:
 
 ```bash
@@ -9025,7 +9030,7 @@ Known real-format subtleties already encoded:
   measured), so an RC-off box DOES render that marker — the status file is the
   reading that is correct either way, which is why it stays the source.
 - **The live status file's vocabulary drifts too, and silently.** It is at least
-  four words now, not the three ccrc was written against: `idle`, `busy`,
+  four words now, not the three Overlord was written against: `idle`, `busy`,
   `shell`, and — measured in the 2.1.229–2.1.233 bundles — `waiting`, which
   Claude Code writes with `working: false` and a `waitingFor` reason beside it
   (`'sandbox request'`, `'input needed'`, `'dialog open'`, or the top dialog's
@@ -9117,12 +9122,12 @@ and an unmeasured hour is final: it is never read later as empty.
   unreadable registration, a home or roster it cannot read, a spool root that is a symlink or unsearchable, and a directory that exists
   but is unreadable; it WARNs for a running session whose own directory does not exist yet (the session is not observed until its next
   spawn: nothing is lost by waiting, and `ccd stop` then `ccd start` observes it now at the cost of an in-flight turn) and for a
-  `WorktreeCreate` or `WorktreeRemove` hook that is not ccrc's (ccrc never registers either); and it WARNs for a home whose
+  `WorktreeCreate` or `WorktreeRemove` hook that is not Overlord's (Overlord never registers either); and it WARNs for a home whose
   `settings.json` `env` sets `BASH_MAX_TIMEOUT_MS` or `BASH_DEFAULT_TIMEOUT_MS`, naming the home and the key, never the value: the
   delegation broker's twenty-minute rung-4 margin assumes Claude Code's ten-minute Bash ceiling, and changing the margin is a code change
   (it does not read a project's own `.claude/settings.json` or the environment ccd spawns sessions with). The check writes nothing.
-  `ccrc doctor --fix` runs only the shipped `install-session-hooks.sh`, which removes only ccrc's own hook command from an entry,
-  keeping the entry's matcher and every other hook (an entry that mixes ccrc's hook with another command keeps the other command),
+  `ccrc doctor --fix` runs only the shipped `install-session-hooks.sh`, which removes only Overlord's own hook command from an entry,
+  keeping the entry's matcher and every other hook (an entry that mixes Overlord's hook with another command keeps the other command),
   and backs up the file first; it leaves every foreign registration byte for byte, and makes no spool directory.
 - **`ccrc coordination-snapshot`** (above, under "The maintenance verbs") is how the journal and checkpoint are backed up, validated
   and restored as one set with `coord.db`.
@@ -9297,7 +9302,7 @@ These conventions carry more weight here than style:
   placeholder, `# ccrc:stamp-at-install …`; `ccd/ccd-entry-install.py` swaps it, in place, for the
   `# ccrc:generated 1 sha256=…` marker in the INSTALLED copy and renders the launcher with the
   digest of those stamped bytes, so the chain is the one it was (the launcher refuses a body it
-  was not rendered for; the marker tells a hand edit from ccrc's own). Editing `ccd/ccd` needs no
+  was not rendered for; the marker tells a hand edit from Overlord's own). Editing `ccd/ccd` needs no
   restamp, and a merge in which both sides edited it has no stamp line to conflict on.
   `server/test/ownership.test.ts` reds if the INSTALLED copy does not carry exactly one marker
   that verifies; `ccrc restamp ccd/ccd` is refused. `restamp` also refuses a file with no
@@ -9343,7 +9348,7 @@ issue to open in public.
 
 Copyright (C) 2026 Synapsium Labs.
 
-ccrc is free software: you can redistribute it and/or modify it under the terms of the
+Overlord is free software: you can redistribute it and/or modify it under the terms of the
 **GNU Affero General Public License, version 3**, as published by the Free Software
 Foundation. The full text is in [`LICENSE`](LICENSE).
 
@@ -9351,11 +9356,11 @@ This program is distributed in the hope that it will be useful, but WITHOUT ANY 
 without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU Affero General Public License for more details.
 
-**Why AGPL, and what §13 means for you.** ccrc is a server you reach over a network, and
-that is exactly the case an ordinary GPL does not cover: someone could run a modified ccrc
+**Why AGPL, and what §13 means for you.** Overlord is a server you reach over a network, and
+that is exactly the case an ordinary GPL does not cover: someone could run a modified Overlord
 as a service for others and never publish the changes. AGPL §13 closes that — if you run a
 modified version and let other people interact with it remotely, those users are entitled to
-the source of *your* version. Running unmodified ccrc for yourself or your own fleet
+the source of *your* version. Running unmodified Overlord for yourself or your own fleet
 triggers nothing; you owe source only when you both modify it and expose it to others.
 
 Source files carry no per-file licence headers. Every file in this repository opens with a

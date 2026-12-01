@@ -187,7 +187,7 @@ function closesSection(store: WatcherCoordPort, fromMs: number, toMs: number): D
   const total = [...per.values()].reduce((a, b) => a + b, 0);
   if (total === 0) return null;
   const parts = [...per].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([w, n]) => `${n} ${w}`);
-  return { total, line: `ccrc closed ${total} stuck ${total === 1 ? 'run' : 'runs'} (${parts.join(', ')})` };
+  return { total, line: `Overlord closed ${total} stuck ${total === 1 ? 'run' : 'runs'} (${parts.join(', ')})` };
 }
 
 /** The drift section (D-5923): the findings open at the window's end, never counted into `decisions`. An unreadable

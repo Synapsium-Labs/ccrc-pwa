@@ -14,7 +14,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { SKIN_TOKENS } from '@ccrc/ui';
+import { SKIN_TOKENS } from '@overlord/ui';
 import { declValue, norm, rootBody, ruleIn, stripComments } from './cssRule';
 
 const ROOT = path.join(import.meta.dirname, '..', '..');

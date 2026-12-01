@@ -12,7 +12,7 @@ import {
 } from '../../../shared/docs';
 import { onAuthRegained } from '../lib/auth';
 import { openExternal } from '../lib/markdown';
-import { navigate } from '../lib/router';
+import { useDocsHost } from './browserDocsHost';
 import { DocInLinkContext, DocLinkContext, type DocLinkContextValue } from './DocLink';
 import { docsLocation, imagePinFor } from './docsLinks';
 import { base64Of } from './mockup/load';
@@ -279,6 +279,8 @@ export function DocImage(p: ComponentProps<'img'> & { node?: HastElement }): Rea
   const ctx = useContext(DocLinkContext);
   const assets = useContext(DocsAssetContext);
   const inLink = useContext(DocInLinkContext);
+  /** The tree's Docs host: the viewer's and the image's own page open in it. */
+  const host = useDocsHost();
   const [asked, setAsked] = useState(false);
   const outside = ctx === null || assets === null;
   const plan = useMemo(
@@ -329,7 +331,7 @@ export function DocImage(p: ComponentProps<'img'> & { node?: HastElement }): Rea
           </button></>
         )}
         {action?.kind === 'viewer' && (
-          <>{' '}<button type="button" className="doc-img-action" onClick={() => navigate(action.href)}>
+          <>{' '}<button type="button" className="doc-img-action" onClick={() => host.follow(action.href)}>
             {DOC_IMAGE_TEXT.openViewer}
           </button></>
         )}
@@ -369,7 +371,7 @@ export function DocImage(p: ComponentProps<'img'> & { node?: HastElement }): Rea
   const leafHref = plan.leafHref;
   return (
     <>
-      <button type="button" className="doc-img-link" onClick={() => navigate(leafHref)}>
+      <button type="button" className="doc-img-link" onClick={() => host.follow(leafHref)}>
         <img src={shown.src} alt={label} title={title} className="msg-img" />
       </button>
       {chips}

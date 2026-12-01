@@ -23,7 +23,7 @@ import { authCodeShapeOk, type AuthStatusState } from '../../../shared/accounts'
 import type { AccountAuthStartAnswer, AccountAuthStatusAnswer } from '../../../shared/api';
 import { ApiError, api } from '../lib/api';
 import { usePoll } from '../lib/usePoll';
-import { Button } from '@ccrc/ui';
+import { Button } from '@overlord/ui';
 import {
   CANCEL_SIGN_IN, CODE_NOTICE, KEEP_IT, SIGN_OUT_RESTART, SIGN_IN_END, SIGN_IN_LEDGER, cancelRefused, chatgptEnd, signInFailed, signInLedger, signInOffline,
   signInStartRefusal, type SignInEndKind,

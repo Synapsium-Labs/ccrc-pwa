@@ -12,7 +12,7 @@ import { TEST_ROSTER } from './rosterFixture';
 import { SessionDetails } from '../src/session/SessionDetails';
 import { sessionFacts, type FactInput } from '../src/fleet/sessionFacts';
 import { HeaderTitleText } from '../src/session/SessionHeader';
-import { elapsedShort } from '@ccrc/ui';
+import { elapsedShort } from '@overlord/ui';
 import { sessionHeaderView } from '../src/session/sessionHeaderView';
 
 // vitest runs without globals, so RTL's auto-cleanup never registers itself

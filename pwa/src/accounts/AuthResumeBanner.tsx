@@ -15,7 +15,7 @@
 // or the tab bar: on a phone's session view the pane becomes a column so the chat keeps its composer on screen
 // (`fleet.css`, `.shell-detail:has(> .auth-resume)`).
 import type { ReactNode } from 'react';
-import { Button, useNow } from '@ccrc/ui';
+import { Button, useNow } from '@overlord/ui';
 import type { LaneWire } from '../../../shared/api';
 import { CONTINUE, minutesLeft, resumeBannerText } from '../fleet/accountWords';
 import { navigate, useLocation } from '../lib/router';

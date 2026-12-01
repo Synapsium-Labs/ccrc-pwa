@@ -9,7 +9,7 @@
 // something of the session shown arrives below (a card the reader saw open stays open, `useOpen`).
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { MailCard, MailPromptLine, MailPromptText } from '@ccrc/ui';
+import { MailCard, MailPromptLine, MailPromptText } from '@overlord/ui';
 import type { ChatItem } from './chatItems';
 import { cardTime, openOf, promptWords, promptsOf, type MailPromptItem } from './mailRows';
 import { expansionMemo, type ExpansionMemo } from './transcriptRow';

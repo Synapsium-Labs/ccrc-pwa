@@ -1,6 +1,8 @@
-// Settings' index (settings spec §3.2, D-5503): six rows, one per section, then three diagnostic-style doors (Reader lab,
-// Measure highlighting, and the Kit place at `/kit`, which has no "Go to" command). Every row has its icon, its name and its purpose line (the phone index) and is a link to
-// `/settings/<id>`; only a section has a measured status line (`sectionStatus.ts`), and a diagnostic has none.
+// Settings' index (settings spec §3.2, D-5503): one row per section, Debug the last (polish wave 214), then one
+// diagnostic-style door, the Kit place at `/kit`, which has no "Go to" command. Reader lab and Measure highlighting are doors on
+// the Debug page now (`DebugSection.tsx`, drawn by this file's `SettingsIndexRow`), not rows here. Every row has its icon, its
+// name and its purpose line (the phone index) and is a link to `/settings/<id>`; a section has its status line
+// (`sectionStatus.ts`) unless that says it has none (Debug's), and a diagnostic has none.
 //
 // THE ONE INDEX. Refined's phone page and narrow pane render it now (R2b1); Refined's desktop nav (R2c) and
 // Instrument's list column (R3a) render this same component, so a section's name, status and order are said once.
@@ -34,6 +36,8 @@ export const SECTION_ICON: Readonly<Record<SettingsSectionId, IconName>> = {
   integrations: 'network',
   // The Overlord place's own door icon, so the section and the place are drawn alike (one definition).
   overlord: OVERLORD_PLACE.icon,
+  // Debug (polish wave 214): measurement pages, test lanes and raw readings for developing ccrc.
+  debug: 'folder-code',
 };
 
 /** A status line's ink, from the measured token pairs on the page's ground. */
@@ -49,7 +53,7 @@ export function indexRowOf(id: SettingsSectionId): HTMLElement | null {
   return document.querySelector<HTMLElement>(`.settings-index-row[data-section="${id}"]`);
 }
 
-type SettingsIndexRowProps = {
+export type SettingsIndexRowProps = {
   readonly title: string;
   readonly href: string;
   readonly icon: IconName;
@@ -66,9 +70,10 @@ type SettingsIndexRowProps = {
       readonly commandId?: string }
 );
 
-/** One row of the index: a section (with its measured status) or a diagnostic page under Settings (no status, no
- *  `data-section`, so the six ordinary sections stay exactly countable). */
-function SettingsIndexRow(p: SettingsIndexRowProps): ReactNode {
+/** One row of the index: a section (with its measured status, if it has one) or a diagnostic page (no status, no
+ *  `data-section`, so the sections stay exactly countable). The Debug page draws its two doors with it, so a door to a
+ *  measurement page is one shape wherever it stands. */
+export function SettingsIndexRow(p: SettingsIndexRowProps): ReactNode {
   const door = p.commandId === undefined ? { 'data-command': undefined, onClick: () => navigate(p.href) } : commandDoor(p.commandId);
   return (
     <a
@@ -90,11 +95,11 @@ function SettingsIndexRow(p: SettingsIndexRowProps): ReactNode {
         <span className="settings-index-purpose text-meta text-ink-secondary">{p.purpose}</span>
         {p.kind === 'section' && (p.status.kind === 'skeleton' ? (
           <Skeleton lines={1} />
-        ) : (
+        ) : p.status.kind === 'line' ? (
           <span className={cn('settings-index-status text-meta', TONE_CLASS[p.status.tone])} data-tone={p.status.tone}>
             {p.status.text}
           </span>
-        ))}
+        ) : null)}
       </span>
       <Icon name="chevron-right" size={16} className="settings-index-chevron text-ink-tertiary" />
     </a>
@@ -120,8 +125,7 @@ export function SettingsIndex({ view, current = null }: {
   return (
     <nav aria-label={SETTINGS_INDEX_TEXT.navLabel} className="settings-index">
       {SETTINGS_SECTIONS.filter((s) => s.id !== 'overlord' || overlordShown).map((s) => {
-        const status = view === null ? { kind: 'skeleton' as const }
-          : sectionStatus(s.id, view, { skin, theme, hostname: location.hostname, now, overlord });
+        const status = sectionStatus(s.id, view, { skin, theme, hostname: location.hostname, now, overlord });
         return (
           <SettingsIndexRow
             key={s.id}
@@ -137,25 +141,8 @@ export function SettingsIndex({ view, current = null }: {
           />
         );
       })}
-      <SettingsIndexRow
-        kind="diagnostic"
-        id="reader-lab"
-        title="Reader lab"
-        href="/settings/reader-lab"
-        commandId="go-reader-lab"
-        icon={SECTION_ICON.automation}
-        purpose={SETTINGS_INDEX_TEXT.diagnosticPurpose['reader-lab']}
-      />
-      <SettingsIndexRow
-        kind="diagnostic"
-        id="measure-highlighting"
-        title="Measure highlighting"
-        href="/settings/measure-highlighting"
-        commandId="go-measure-highlighting"
-        icon={SECTION_ICON.automation}
-        purpose={SETTINGS_INDEX_TEXT.diagnosticPurpose['measure-highlighting']}
-      />
-      {/* The Kit place (Kit W1 B1): a door beside the diagnostics, not a seventh counted section; no "Go to" command of its own. */}
+      {/* The Kit place (Kit W1 B1): a door under the sections, not a counted section; no "Go to" command of its own. It stays
+          here, not in Debug: it is a place the operator uses (the Debug note's D3). */}
       <SettingsIndexRow
         kind="diagnostic"
         id="kit"

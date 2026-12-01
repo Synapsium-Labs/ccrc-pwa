@@ -1,4 +1,4 @@
-// Settings › Automation › Work in transcript folders, in a real Chrome over the production build (D-7898). jsdom lays
+// Settings › Debug › Work in transcript folders, in a real Chrome over the production build (D-7898). jsdom lays
 // nothing out, so `test/transcript-work-card.test.tsx` holds the words and the markup, and this file holds what the
 // operator's every-width rule asks: at 360, 390, 1280 and 1920, in Refined and Instrument, in the dark and the light
 // theme, the line and the largest entries (one long token each) sit inside their card with nothing scrolling sideways.
@@ -71,13 +71,13 @@ afterAll(async () => {
   await server?.close();
 });
 
-describe('Settings › Automation › Work in transcript folders fits at every width, skin and theme (D-7898)', () => {
+describe('Settings › Debug › Work in transcript folders fits at every width, skin and theme (D-7898)', () => {
   for (const c of ['warn', 'none', 'unmeasured'] as const) {
     for (const view of c === 'warn' ? VIEWS : VIEWS.filter((v) => v.theme === PHOSPHOR)) {
       it(`${c}: ${named(view)}`, async () => {
         const { ctx, page, errors } = await openApp(browser!, view, fixture(c));
         try {
-          await page.goto(server!.origin + '/settings/automation');
+          await page.goto(server!.origin + '/settings/debug');
           const section = page.getByRole('region', { name: SETTINGS_CARDS.automation.transcripts.title });
           const line = section.locator('[data-transcript-work-line]');
           await expect.poll(async () => (await line.textContent()) ?? '', { timeout: 20_000 }).toMatch(LINES[c]);

@@ -108,7 +108,7 @@ describe('the stuck attention item (spec §5.9)', () => {
   });
 
   it('the retry clause is conditional, and names the long backoff and the breadcrumb', () => {
-    expect(CHILD_RECLAIM_STUCK_RETRY).toBe('While automatic reclamation runs, ccrc retries it on its long backoff; '
+    expect(CHILD_RECLAIM_STUCK_RETRY).toBe('While automatic reclamation runs, Overlord retries it on its long backoff; '
       + 'the box resumes from its breadcrumb once the tree or row is fixed.');
   });
 
@@ -124,7 +124,7 @@ describe('the stuck attention item (spec §5.9)', () => {
   });
 
   it('the hold clause replaces the retry clause for a held child: no retry while the hold stands, the backoff once it lifts (spec §5.9)', () => {
-    expect(CHILD_RECLAIM_STUCK_HELD).toBe('This workspace carries a hold, so ccrc does not retry it while the hold stands; '
+    expect(CHILD_RECLAIM_STUCK_HELD).toBe('This workspace carries a hold, so Overlord does not retry it while the hold stands; '
       + 'its long backoff resumes once the hold lifts.');
     const plain = childReclaimStuckSentence(W, DETAIL, refusalSentence, null);
     const held = childReclaimStuckHeld(plain);

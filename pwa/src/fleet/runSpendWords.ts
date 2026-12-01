@@ -1,7 +1,7 @@
 // L1 words (D-6799): how the run board says what a run's sessions have spent.
 // Pure: the row mounts what this returns and decides nothing. A MEASUREMENT -
 // no word here is a budget, a cap or a warning.
-import { formatTokens } from '@ccrc/ui';
+import { formatTokens } from '@overlord/ui';
 import type { RunSpend, RunSpendUnmeasuredReason } from '../../../shared/api';
 
 const WHY: Record<RunSpendUnmeasuredReason, string> = {

@@ -713,7 +713,7 @@ describe('child-spent (reclaimChild): rejections, gone, the act, effects, argv a
       ['deferred', {}, (k) => { k.see(true); }, 'child reclaim deferred',
         (k) => `${KID}, child of run #${k.runId}: reclaim deferred (presence) — someone is viewing this session. Deferred for 90 minutes so far.`],
       ['refused', {}, (k) => { k.answers.act = () => k.actDoc({ refused: 'not-a-child', detail: 'a detail' }); }, 'child reclaim refused',
-        (k) => `${KID}, child of run #${k.runId}: ccrc did not create this workspace for a run, or its record of which run did is missing or disagrees `
+        (k) => `${KID}, child of run #${k.runId}: Overlord did not create this workspace for a run, or its record of which run did is missing or disagrees `
           + '— so it is never reclaimed automatically. Nothing was removed. (a detail)'],
       ['failed', {}, (k) => { k.answers.act = () => k.actDoc({ failed: 'tree-busy', detail: 'the tree is busy', crumb: true }); },
         'child reclaim failed',

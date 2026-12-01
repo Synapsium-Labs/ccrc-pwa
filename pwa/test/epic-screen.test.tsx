@@ -171,7 +171,7 @@ describe('the Upkeep page', () => {
     ['not-found', 'The issue is gone from Linear'],
     ['linear-forbidden', 'Linear refused the close: no permission'],
     ['linear-invalid', 'Linear did not accept the close'],
-    ['malformed', 'Linear answered in a form ccrc could not read'],
+    ['malformed', 'Linear answered in a form Overlord could not read'],
     ['policy-denied', 'The write policy denied the close'],
     ['some-other-word', 'Linear refused the close (some-other-word)'],
   ])('a close given up with the word %s reads as its fixed sentence', (word, sentence) => {

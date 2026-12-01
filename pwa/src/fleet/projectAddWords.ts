@@ -231,7 +231,7 @@ export const LINKING_ADD_TEXT = {
   teamKey: 'Linear team key (optional)',
   template: 'Open a PR adding the linking template',
   /** `repo-unmeasured` on the template act: a project just cloned has not been read yet. */
-  unmeasured: "ccrc has not read this repository's visibility yet; open the template from Settings › Project linking in a few minutes.",
+  unmeasured: "Overlord has not read this repository's visibility yet; open the template from Settings › Project linking in a few minutes.",
   keySaved: (key: string): string => `Linear team key ${key} saved.`,
   keyFailed: (why: string): string => `The team key was not saved. ${why}`,
   /** The key's write gave no answer, or a 5xx that can follow a commit: it may have been saved. */

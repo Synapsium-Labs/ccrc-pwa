@@ -8,7 +8,7 @@
 // under a fine pointer and 44 under a coarse one), because the select's own `min-h-tap` (44) would grow that row in
 // project mode and move the toggle and the list by the difference on every mode switch.
 import type { ReactNode } from 'react';
-import { cn, Select } from '@ccrc/ui';
+import { cn, Select } from '@overlord/ui';
 import { CLASSES, type ModelClass } from '../../../shared/models';
 import { AUTOMATIC_CLASS } from './classWords';
 import { useFleetChrome } from './FleetChrome';

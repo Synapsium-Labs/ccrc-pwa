@@ -16,18 +16,18 @@ import { reviveWsAudit, type ReapResult, type WsAudit } from '../../shared/api.j
  * once did with nothing noticing.
  */
 export const SENTENCES: Record<string, string> = {
-  'no-such-session': 'ccrc has no record of this session.',
+  'no-such-session': 'Overlord has no record of this session.',
   'not-a-workspace': 'This is a project’s main checkout, not a workspace — there is nothing to remove.',
   'not-archived': 'This workspace has not been archived. Archiving is the staging step; it stops the session and destroys nothing.',
-  'incomplete-registry': 'This session’s registry entry is missing its branch or workdir, so ccrc cannot tell what removing it would delete.',
-  'worktree-missing': 'The worktree is already gone; the branch and the registry entry are still here. `ccd ws-attic` lists the commits ccrc pinned.',
+  'incomplete-registry': 'This session’s registry entry is missing its branch or workdir, so Overlord cannot tell what removing it would delete.',
+  'worktree-missing': 'The worktree is already gone; the branch and the registry entry are still here. `ccd ws-attic` lists the commits Overlord pinned.',
   // The three rungs of `_ws_wt_branch` (ccd:3671-3681), which is where every
   // branch name in ccd comes from. These three sentences and ccd's three
   // refusals move together: renaming a token without moving its copy leaves the
   // fallback below printing a bash identifier on a phone screen, which is the
   // one failure mode this map exists to prevent.
-  'no-worktree-record': 'git has no record of this directory as a worktree of this project, so nothing here is ccrc’s to remove.',
-  'detached-head': 'git has this worktree on a detached HEAD, so ccrc cannot tell which branch it belongs to.',
+  'no-worktree-record': 'git has no record of this directory as a worktree of this project, so nothing here is Overlord’s to remove.',
+  'detached-head': 'git has this worktree on a detached HEAD, so Overlord cannot tell which branch it belongs to.',
   // ONE PRODUCER LEFT, and the sentence follows it. `ws-reap` stopped emitting
   // this token: drift is the normal end state of a workspace that was archived
   // and reused, `ccd ws-rm` has always resolved it (git's record decides, the
@@ -37,7 +37,7 @@ export const SENTENCES: Record<string, string> = {
   // removes the branch git actually has. `ws-rename` still refuses, because a
   // rename ACTS ON the name itself: renaming git's branch off a stale registry
   // entry is how the two records drift further apart rather than closer.
-  'registry-branch-drift': 'git has this worktree on a different branch than ccrc recorded. Nothing is renamed while the two disagree — run `ccd ws-rename` once by hand to reconcile them.',
+  'registry-branch-drift': 'git has this worktree on a different branch than Overlord recorded. Nothing is renamed while the two disagree — run `ccd ws-rename` once by hand to reconcile them.',
   'foreign-worktree': 'This worktree belongs to a different repository than the project it is registered under.',
   // The parent's copy of `child-branch-elsewhere`, and it exists because
   // `ws-reap` stopped refusing branch drift: the branch it removes is now
@@ -46,12 +46,12 @@ export const SENTENCES: Record<string, string> = {
   // checkout is standing on. `update-ref -d` — the CAS this verb deletes with,
   // because `git branch -d` refuses a squash merge — does not make the check
   // `branch -d` makes, so ccd makes it.
-  'branch-elsewhere': 'ccrc deletes a branch only when it is proven to belong to this workspace alone — checked out nowhere else (and, for a reclaim, not the project’s main line) — and here that could not be proven. Nothing is removed.',
+  'branch-elsewhere': 'Overlord deletes a branch only when it is proven to belong to this workspace alone — checked out nowhere else (and, for a reclaim, not the project’s main line) — and here that could not be proven. Nothing is removed.',
   'dirty-tree': 'There are uncommitted or untracked changes here. Commit or move them first.',
   // A read that FAILED, not a tree that was clean. It gets its own sentence
   // rather than borrowing dirty-tree's, because "commit or move them first" is
   // advice about files, and this is a worktree ccrc could not open at all.
-  'tree-unreadable': 'ccrc could not read this worktree, so it cannot prove nothing here would be lost. Nothing was removed.',
+  'tree-unreadable': 'Overlord could not read this worktree, so it cannot prove nothing here would be lost. Nothing was removed.',
   'sensitive-ignored': 'There are secret-shaped files here that are in no commit and cannot be recovered. Move them out, then try again — there is no override.',
   'nested-checkouts-present':
     'Checkouts of their own live under this workspace — they are not build output. Remove or finish them first; ccd deletes no repository it did not create.',
@@ -100,22 +100,22 @@ export const SENTENCES: Record<string, string> = {
   // would reach nobody who could act on it. `git reflog expire --all` leaves
   // `refs/stash` resolving over an empty reflog (deviation 21), which is a
   // healthy repository ccrc cannot distinguish from a broken one.
-  'stash-unreadable': 'ccrc could not read this repository’s stash list, so it cannot prove nothing is stashed here. Nothing was removed. If this repository has no stashes, `git stash clear` in it clears the stale ref.',
+  'stash-unreadable': 'Overlord could not read this repository’s stash list, so it cannot prove nothing is stashed here. Nothing was removed. If this repository has no stashes, `git stash clear` in it clears the stale ref.',
   'no-upstream': 'This branch was never pushed, so nothing on the remote holds its commits.',
   'unpushed-commits': 'This branch has commits that are not on the remote.',
   'branch-missing': 'The branch this workspace names does not resolve.',
-  'no-remote': 'This project has no `origin` remote, so ccrc cannot check its pull requests.',
-  'gh-unreadable': 'ccrc could not reach GitHub, so it cannot prove this work was merged. Nothing was removed.',
+  'no-remote': 'This project has no `origin` remote, so Overlord cannot check its pull requests.',
+  'gh-unreadable': 'Overlord could not reach GitHub, so it cannot prove this work was merged. Nothing was removed.',
   'no-bound-pr': 'No merged pull request belongs to this branch.',
   'pr-head-not-ours': 'The pull request that matches this branch name was opened from a different commit — it is not this workspace’s.',
   'not-merged': 'The pull request for this branch is not merged.',
-  'pr-fields-malformed': 'GitHub’s answer for this pull request did not contain usable commit ids, so ccrc will not put any of it in a git command.',
-  'fetch-failed': 'ccrc could not fetch from origin, so it cannot prove this work was merged. Nothing is claimed about your commits.',
+  'pr-fields-malformed': 'GitHub’s answer for this pull request did not contain usable commit ids, so Overlord will not put any of it in a git command.',
+  'fetch-failed': 'Overlord could not fetch from origin, so it cannot prove this work was merged. Nothing is claimed about your commits.',
   'merge-commit-missing': 'GitHub named a merge commit that is not in this repository even after fetching.',
-  'base-missing': 'The base branch this workspace was cut from no longer resolves, so ccrc cannot describe what removing it would leave behind.',
-  'tree-differs': 'GitHub reports this pull request merged, but ccrc cannot prove this branch’s work is in the merge (checked: ancestor, tree, patch-id, cherry). Not removing anything.',
+  'base-missing': 'The base branch this workspace was cut from no longer resolves, so Overlord cannot describe what removing it would leave behind.',
+  'tree-differs': 'GitHub reports this pull request merged, but Overlord cannot prove this branch’s work is in the merge (checked: ancestor, tree, patch-id, cherry). Not removing anything.',
   'session-busy': 'This session is in the middle of a turn.',
-  'status-unknown': 'ccrc cannot read this session’s status, so it will not act on a guess.',
+  'status-unknown': 'Overlord cannot read this session’s status, so it will not act on a guess.',
   // NOT a refusal — the one verdict that is neither `reapable` nor a refusal
   // (deviation 19). The proof holds and the worktree is already gone, so there
   // is nothing to confirm and no token to confirm it with; `parseAudit` gives
@@ -123,7 +123,7 @@ export const SENTENCES: Record<string, string> = {
   'reap-interrupted': 'A previous cleanup of this workspace stopped part-way and its worktree is already gone. Finish it from ccd — there is nothing left here to confirm.',
   'state-changed': 'This workspace changed since the list you were shown — nothing was removed.',
   'in-progress': 'Another cleanup of this workspace is already running.',
-  'worktree-remove-failed': 'ccrc stopped: git refused to remove a worktree, or ccrc could not prove that the tree at this workspace’s path — or a checkout inside it — is its own, or a process still works inside it. The session is stopped and nothing further was deleted.',
+  'worktree-remove-failed': 'Overlord stopped: git refused to remove a worktree, or Overlord could not prove that the tree at this workspace’s path — or a checkout inside it — is its own, or a process still works inside it. The session is stopped and nothing further was deleted.',
   // Whole-branch review, finding I6: the teardown loop's merge-base
   // pre-probe (`git -C $main merge-base --is-ancestor`) never calls
   // `worktree remove` at all — it is checking, ahead of time, whether
@@ -141,14 +141,14 @@ export const SENTENCES: Record<string, string> = {
   // `worktree|branch|clips`) now refuses here rather than silently skipping
   // the worktree-removal step and deleting the branch, clips and registry
   // anyway. Deviation 35.
-  'reaping-phase-unknown': 'A previous cleanup left a marker ccrc does not recognise. Nothing was removed — this needs a human to look at it directly.',
+  'reaping-phase-unknown': 'A previous cleanup left a marker Overlord does not recognise. Nothing was removed — this needs a human to look at it directly.',
   // Pre-merge fix round, finding E: a resume now re-reads the clips
   // directory and rewrites the tombstone's `clips` field before finishing —
   // the record has to cover what THIS run destroys, not only what the
   // original run saw. If that rewrite itself fails (a hand-edited or
   // corrupted tombstone), the resume refuses rather than destroy clips a
   // document could not be made to name truthfully.
-  'tombstone-unwritable': 'ccrc could not write, update or read this workspace’s cleanup record, so it stopped rather than delete anything it could not accurately describe. This needs a human to look at the tombstone file directly.',
+  'tombstone-unwritable': 'Overlord could not write, update or read this workspace’s cleanup record, so it stopped rather than delete anything it could not accurately describe. This needs a human to look at the tombstone file directly.',
   // Final-round confirmation-surface review, the sixteenth instance of the
   // measurement-forgery class. The clips directory EXISTS and ccd could not
   // list what is in it, so the sheet cannot name what the delete would
@@ -158,7 +158,7 @@ export const SENTENCES: Record<string, string> = {
   // this sheet that exists nowhere else at all. The remedy is IN THE SENTENCE
   // for the reason `stash-unreadable` states — `ReapSheet` renders
   // `audit.sentence` and never `audit.detail`.
-  'clips-unreadable': 'ccrc could not list this session’s pasted images (`~/.cc-clips/<session>`), so it cannot say what removing them would destroy. Nothing was removed. Check that directory’s permissions.',
+  'clips-unreadable': 'Overlord could not list this session’s pasted images (`~/.cc-clips/<session>`), so it cannot say what removing them would destroy. Nothing was removed. Check that directory’s permissions.',
   // Build 2.5's hold rung in `cmd_ws_reap` — the one token on this map that
   // reports a DECLARATION rather than a measurement: a program said it is
   // mid-flight in this workspace, and nothing archives or reaps it until
@@ -196,7 +196,7 @@ export const SENTENCES: Record<string, string> = {
   // token: the key is a bare string in a flat map shared across every ccd
   // verb the linkage scan covers, not namespaced per-verb, so the copy stays
   // neutral even though `ws-rename` is the only emitter today.
-  'bad-args': 'ccrc built a request ccd could not read. This is a ccrc bug, not something about this workspace.',
+  'bad-args': 'Overlord built a request ccd could not read. This is an Overlord bug, not something about this workspace.',
   'bad-branch': 'The name this would rename the branch to is not a valid git branch name.',
   'worktree-unregistered': 'git has no record of this directory as a worktree of this project, so there is no branch name to rename.',
   'detached': 'git has this worktree on a detached HEAD, so there is no branch to rename.',
@@ -239,12 +239,12 @@ export const SENTENCES: Record<string, string> = {
   // it), never only an in-progress git operation. `branch-gone-checked-out`
   // (D-5944) is the ladder's and the pin's one predicate: the sentence says what
   // was proven, and no retry changes it.
-  'not-a-child': 'ccrc did not create this workspace for a run, or its record of which run did is missing or disagrees — so it is never reclaimed automatically. Nothing was removed.',
+  'not-a-child': 'Overlord did not create this workspace for a run, or its record of which run did is missing or disagrees — so it is never reclaimed automatically. Nothing was removed.',
   'branch-gone-checked-out': 'This worktree is still on a branch that no longer exists, so its HEAD names no commit and its work cannot be kept. Nothing was removed.',
   'paused': 'Reclamation is paused fleet-wide. Nothing was removed; it resumes when the pause is lifted.',
   'attached': 'A terminal is attached to this session, so nothing was removed. Reclamation tries again later.',
   'tree-busy': 'A git operation — a rebase, merge, cherry-pick or revert — is in progress in this worktree, or its index is locked (an `index.lock` file is present, possibly left by a crash), so nothing was removed. Reclamation tries again later.',
-  'containment-unproven': 'ccrc cannot prove that the tree at this workspace’s path is its own, so nothing was removed — for example when the path is a symbolic link, is not one plain absolute path, or is not git’s own record of that tree; when the directory belongs to another repository; when a checkout nested inside it is not itself this project’s own worktree, or is one of another repository not proven clean, fully pushed and free of any edit ccd cannot pin elsewhere; or when another session’s record names, sits inside, or is spelled through this same path.',
+  'containment-unproven': 'Overlord cannot prove that the tree at this workspace’s path is its own, so nothing was removed — for example when the path is a symbolic link, is not one plain absolute path, or is not git’s own record of that tree; when the directory belongs to another repository; when a checkout nested inside it is not itself this project’s own worktree, or is one of another repository not proven clean, fully pushed and free of any edit ccd cannot pin elsewhere; or when another session’s record names, sits inside, or is spelled through this same path.',
   // The flavour pair (spec §5.6): neither verb finishes the other's interrupted
   // work. `reap-in-progress` is ws-reclaim's refusal of a ws-reap breadcrumb;
   // `reclaim-in-progress` is ws-reap's refusal of a `reclaim:` one.
@@ -273,7 +273,7 @@ export const SENTENCES: Record<string, string> = {
  *  hands this a journal token as ccd wrote it, would then render a
  *  function's source text as the sentence. */
 export function refusalSentence(token: string): string {
-  return Object.prototype.hasOwnProperty.call(SENTENCES, token) ? SENTENCES[token]! : `ccrc declined: ${token}.`;
+  return Object.prototype.hasOwnProperty.call(SENTENCES, token) ? SENTENCES[token]! : `Overlord declined: ${token}.`;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
@@ -326,7 +326,7 @@ export function parseReap(stdout: string, code: number, rawStderr: string): Reap
     } catch { /* fall through to the indeterminate/failed split below */ }
   }
   if (code !== 0 && stderr.trim() === '') {
-    return { indeterminate: true, sentence: 'ccrc lost contact while cleaning up. Re-open the workspace to see its state.' };
+    return { indeterminate: true, sentence: 'Overlord lost contact while cleaning up. Re-open the workspace to see its state.' };
   }
-  return { refused: 'error', detail: stderr.trim(), sentence: stderr.trim() || 'ccrc could not clean up this workspace.' };
+  return { refused: 'error', detail: stderr.trim(), sentence: stderr.trim() || 'Overlord could not clean up this workspace.' };
 }

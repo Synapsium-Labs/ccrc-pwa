@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import { OptionRow } from '@ccrc/ui';
+import { OptionRow } from '@overlord/ui';
 import { declValue, ruleIn } from './cssRule';
 
 afterEach(cleanup);

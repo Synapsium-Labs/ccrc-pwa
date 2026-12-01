@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import type { FleetHealth, NodeWire } from '../../shared/api';
 import type { BuildInfo } from '../../shared/buildinfo';
-import { BuildLine } from '@ccrc/ui';
+import { BuildLine } from '@overlord/ui';
 import { declValue, ruleIn } from './cssRule';
 import { UPDATES_STALE_TEXT } from '../src/fleet/useUpdatesView';
 

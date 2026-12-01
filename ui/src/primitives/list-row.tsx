@@ -32,7 +32,7 @@
 // gap 5px, the account chip squeezed to 18px. So a hook class handed to this
 // component must name nothing else: the picker wears `acct-pick`, and
 // `pwa/test/hook-class-collision.test.ts` reds on a class name worn both by a
-// @ccrc/ui component and by any other element.
+// @overlord/ui component and by any other element.
 //
 // NO GROUND, like ControlRow and for the same reason: `background: none` was
 // one of the twelve, so neither rule ever painted. `.menu-item` keeps its own

@@ -162,7 +162,7 @@ export const NOTHING_LEARNED = 'nothing was learned about the credential; it may
 const CHECK_FINDINGS: Readonly<Record<string, { readonly found: string; readonly credential: string }>> = {
   unreachable: { found: "couldn't reach the provider, or got a server error back", credential: NOTHING_LEARNED },
   timeout: { found: "didn't get an answer in time", credential: NOTHING_LEARNED },
-  unknown: { found: "got no answer ccrc can read as a pass or a refusal", credential: "don't rely on the credential until a check passes" },
+  unknown: { found: "got no answer Overlord can read as a pass or a refusal", credential: "don't rely on the credential until a check passes" },
 };
 export const checkFinding = (verdict: string): { readonly found: string; readonly credential: string } =>
   CHECK_FINDINGS[Object.hasOwn(CHECK_FINDINGS, verdict) ? verdict : 'unknown']!;

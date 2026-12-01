@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { THEMES, THEME_STORAGE_KEY, PHOSPHOR, SYSTEM, applyTheme, resolveTheme } from '@ccrc/ui';
+import { THEMES, THEME_STORAGE_KEY, PHOSPHOR, SYSTEM, applyTheme, resolveTheme } from '@overlord/ui';
 
 const TOKENS = path.join(
   import.meta.dirname, '..', '..', 'ui', 'src', 'styles', 'tokens.css');

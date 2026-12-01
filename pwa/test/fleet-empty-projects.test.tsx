@@ -5,7 +5,7 @@
 // view-hold key, as `landing-line-hold.test.tsx` does.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { INSTRUMENT, REFINED, type SkinId } from '@ccrc/ui';
+import { INSTRUMENT, REFINED, type SkinId } from '@overlord/ui';
 import type { ReactNode } from 'react';
 import type { FleetSession, UpdatesView } from '../../shared/api';
 import { FleetCards } from '../src/fleet/FleetCards';

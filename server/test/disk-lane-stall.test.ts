@@ -215,9 +215,9 @@ describe('the decider (D-8955): pressure, candidates, a recent done, the reason'
     expect(item.title).toBe('Child workspace cleanup has stalled while the disk is under pressure');
     expect(item.why).toBe('2 closed child workspaces wait to be removed, and none has been removed for 4 hours. '
       + 'The disk holding home, worktrees is 98% full, 2 GiB free. Registry row lane-a-project-a holds them (entry-pending).');
-    expect(item.how[0]).toBe('the sentence for lane-a-project-a ccrc\'s automatic roll may stop and start that session by itself once '
+    expect(item.how[0]).toBe('the sentence for lane-a-project-a Overlord\'s automatic roll may stop and start that session by itself once '
       + 'it is idle, unless the roll is kept from it (its setting, a no-roll marker, the Overlord); stopping and starting it now clears this.');
-    expect(item.how[1]).toBe('ccrc closes this item when child workspace cleanup removed one again.');
+    expect(item.how[1]).toBe('Overlord closes this item when child workspace cleanup removed one again.');
     expect(item).toMatchObject({ program: DISK_LANE_STALL_ITEM_PROGRAMME, kind: 'do', neededBy: 'soon', soonLabel: null,
       action: { verb: 'disk-lane-stall', lane: 'reclaim', reason: 'entry-pending' } });
     expect(push).toEqual({

@@ -4,7 +4,7 @@
 // `approvalsTopologyOf`, whose answer is the ruling gate's own), and the file's name comes off the wire. No control: the
 // opt-in is placed and removed at a terminal on the server box, and the line says so.
 import type { ReactNode } from 'react';
-import { Section, Skeleton } from '@ccrc/ui';
+import { Section, Skeleton } from '@overlord/ui';
 import { APPROVALS_TOPOLOGY_TEXT, approvalsTopologyLine } from '../../../../shared/overrides';
 import { COLLECT_SECTION_TEXT } from '../../fleet/collectLaneWords';
 import { SETTINGS_CARDS, SETTINGS_NOW_CLASS } from '../../fleet/settingsText';

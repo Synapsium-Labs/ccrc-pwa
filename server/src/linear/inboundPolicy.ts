@@ -226,10 +226,10 @@ export function ownerItemInput(project: string, live: readonly string[]): RaiseI
   return {
     program: LINEAR_SYNC_PROGRAMME, runId: null, raisedBy: 'ccrc', kind: 'do', neededBy: 'later', soonLabel: null, secretSlot: null,
     title: 'Name a Linear owner',
-    why: `Issues were filed in the Linear team of the project ${project}, outside ccrc, and no live coordinator is its Linear owner, so they wait. ccrc mails them to the owner as soon as one is named and live.`,
+    why: `Issues were filed in the Linear team of the project ${project}, outside Overlord, and no live coordinator is its Linear owner, so they wait. Overlord mails them to the owner as soon as one is named and live.`,
     how: [
       live.length === 0 ? 'No coordinator is live now: start the coordinator that should own this team, then choose it.' : `Coordinators live now: ${live.join(', ')}.`,
-      'Choose one with this item\'s Name control: ccrc mails the waiting issues to it and closes this item.',
+      'Choose one with this item\'s Name control: Overlord mails the waiting issues to it and closes this item.',
     ],
     options: null, action: { verb: 'linear-owner', project },
   };
@@ -244,10 +244,10 @@ export function sharedKeyItemInput(teamKey: string, projects: readonly string[])
   return {
     program: LINEAR_SYNC_PROGRAMME, runId: null, raisedBy: 'ccrc', kind: 'do', neededBy: 'later', soonLabel: null, secretSlot: null,
     title: `Choose the Linear workspace of team ${teamKey}`,
-    why: `Issues were filed in a Linear team ${teamKey} outside ccrc, and more than one connected Linear workspace has a team with that key. ${holders}, so ccrc cannot tell which project owns these issues, and they wait.`,
+    why: `Issues were filed in a Linear team ${teamKey} outside Overlord, and more than one connected Linear workspace has a team with that key. ${holders}, so Overlord cannot tell which project owns these issues, and they wait.`,
     how: [
       `Open ${LINEAR_PROJECTS_SETTINGS_PATH} and, on the row of the project that owns team ${teamKey}, choose its Workspace, then Save.`,
-      'ccrc then routes the waiting issues to that project\'s Linear owner, or asks you to name one. This item closes itself once no issue of the team waits on the choice.',
+      'Overlord then routes the waiting issues to that project\'s Linear owner, or asks you to name one. This item closes itself once no issue of the team waits on the choice.',
     ],
     options: null, action: { verb: 'linear-team-workspace', teamKey },
   };
@@ -261,7 +261,7 @@ export function raisedItemInput(row: InboundText, note: string | undefined): Rai
     program: LINEAR_SYNC_PROGRAMME, runId: null, raisedBy: 'ccrc', kind: 'decide', neededBy: 'later', soonLabel: null, secretSlot: null,
     title: 'A Linear issue may change a programme\'s scope',
     why: [
-      `The Linear owner of team ${row.teamKey} raised the issue ${row.identifier}, which was filed in Linear outside ccrc and may change the scope of a programme. Scope is yours to decide.`,
+      `The Linear owner of team ${row.teamKey} raised the issue ${row.identifier}, which was filed in Linear outside Overlord and may change the scope of a programme. Scope is yours to decide.`,
       reporterBlock(row),
       ...(note === undefined ? [] : ['The owner\'s note:', noteBlock(note)]),
     ].join('\n\n'),

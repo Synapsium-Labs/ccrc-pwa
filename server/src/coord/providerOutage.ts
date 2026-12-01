@@ -37,7 +37,7 @@ export interface ProviderOutageNotice {
 const minutes = (ms: number): string => `${ms / 60_000} minutes`;
 const raised = (key: string, o: Pick<ProviderOutage, 'since' | 'name'>): ProviderOutageNotice => ({
   mode: 'push', key, dedupeKey: `provider-outage:${key}:${o.since}`, title: `${o.name} is returning errors`,
-  body: `${PROVIDER_OUTAGE_SESSIONS} or more sessions stopped on a provider error within ${minutes(PROVIDER_OUTAGE_WINDOW_MS)}, or one has got past none for ${minutes(PROVIDER_OUTAGE_STUCK_MS)}. ccrc keeps telling each one to continue. To stop waiting, move a session to another account.`,
+  body: `${PROVIDER_OUTAGE_SESSIONS} or more sessions stopped on a provider error within ${minutes(PROVIDER_OUTAGE_WINDOW_MS)}, or one has got past none for ${minutes(PROVIDER_OUTAGE_STUCK_MS)}. Overlord keeps telling each one to continue. To stop waiting, move a session to another account.`,
 });
 
 /** One pass: the next set of standing outages, and the notices it makes due, in key order. */

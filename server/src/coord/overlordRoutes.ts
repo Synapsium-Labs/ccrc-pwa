@@ -668,7 +668,7 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
     try {
       coord.raiseItem({
         program: OVERLORD_PROJECT, runId: null, raisedBy: 'ccrc', kind: 'do',
-        title: `The new Overlord body ${id} carries a keep-awake marker ccrc did not write`,
+        title: `The new Overlord body ${id} carries a keep-awake marker Overlord did not write`,
         why: `Starting the Overlord asked for its keep-awake marker, and ccd found one it did not write (${markers.join(', ')}). The Overlord is running; `
           + 'the marker is left where it is.',
         how: ['Look at who put the marker there.', 'Remove it if it is not wanted: the Overlord is kept awake by its own marker.'],

@@ -1,9 +1,9 @@
-// The confirm sheet of "Overturn…" on a call made for the operator (D-8126; ring L4 delivery over @ccrc/ui's `Sheet`). One
+// The confirm sheet of "Overturn…" on a call made for the operator (D-8126; ring L4 delivery over @overlord/ui's `Sheet`). One
 // tap on a call opens it: the options the coordinator weighed with the chosen one marked, and a note (required) that is mailed
 // to the coordinator as written. Confirm sends the one correction door's body; a refusal is shown in words on the sheet, which
 // stays open. It decides nothing: the words are `callWords.ts`'s and the door is the one the digest uses.
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Button, QC_ACTIONS, Sheet } from '@ccrc/ui';
+import { Button, QC_ACTIONS, Sheet } from '@overlord/ui';
 import { DIGEST_CORRECTION_MAX_CHARS, type CallView, type DigestCorrectBody } from '../../../shared/api';
 import { apiErrorText } from '../lib/refusalWords';
 import { callRefusalText } from './callWords';
