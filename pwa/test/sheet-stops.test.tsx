@@ -496,6 +496,38 @@ describe('the panel is sized by height, never by transform', () => {
     await renderStops();
     expect(panel().className).toContain('[transition-property:transform,height]!');
   });
+
+  it('the panel takes the browser\'s touch handling back from vaul\'s `none` (a frame in the body scrolls by touch); the handle keeps none', async () => {
+    await renderStops();
+    expect(panel().className).toContain('[touch-action:auto]!');
+    expect(handle().className).toContain('touch-none');
+  });
+});
+
+describe('the body during a handle gesture (a frame there would swallow the pointer)', () => {
+  const body = (): HTMLElement => document.querySelector<HTMLElement>('.sheet-body')!;
+
+  it('is out of the hit test from the press to the release, and back in after', async () => {
+    await renderStops({ stop: 'expanded' });
+    expect(body().style.pointerEvents).toBe('');
+    fireEvent.pointerDown(handle(), { clientY: 100, pointerId: 1, button: 0 });
+    expect(body().style.pointerEvents).toBe('none');
+    fireEvent.pointerMove(handle(), { clientY: 200, pointerId: 1 });
+    fireEvent.pointerUp(handle(), { clientY: 200, pointerId: 1 });
+    expect(body().style.pointerEvents).toBe('');
+  });
+
+  it('is back in the hit test after a cancel, and after a lost capture with no release', async () => {
+    await renderStops();
+    fireEvent.pointerDown(handle(), { clientY: 300, pointerId: 1, button: 0 });
+    expect(body().style.pointerEvents).toBe('none');
+    fireEvent.pointerCancel(handle(), { pointerId: 1 });
+    expect(body().style.pointerEvents).toBe('');
+    fireEvent.pointerDown(handle(), { clientY: 300, pointerId: 2, button: 0 });
+    expect(body().style.pointerEvents).toBe('none');
+    fireEvent(handle(), new Event('lostpointercapture', { bubbles: true }));
+    expect(body().style.pointerEvents).toBe('');
+  });
 });
 
 /** An opener outside the React tree, focused before the sheet opens, and a second element to hand focus to. */

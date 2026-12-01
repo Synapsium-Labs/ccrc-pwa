@@ -619,9 +619,23 @@ function StopsSheet({
   // click that may follow it.
   const gesture = useRef<{ startY: number; farthest: number } | null>(null);
   const lastFarthest = useRef(0);
+  // WHILE A HANDLE GESTURE IS LIVE THE BODY TAKES NO POINTER: a sandboxed frame in the body (the Docs reader) swallows the
+  // pointer once it crosses into it, even under pointer capture, so a drag from expanded that ends over the document never
+  // saw its release (measured in Chrome, build wave 2 Task 2.7). With the body out of the hit test the pointer stays on the
+  // panel, whose captured handle keeps every move and the release. Set on the element itself, never through state: a render
+  // in the middle of a gesture would have vaul measure the panel at expanded, where it must never press.
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const setDragging = (on: boolean): void => {
+    const el = bodyRef.current;
+    if (el === null) return;
+    el.style.pointerEvents = on ? 'none' : '';
+    if (on) el.setAttribute('data-dragging', '');
+    else el.removeAttribute('data-dragging');
+  };
   const onDown = (event: ReactPointerEvent<HTMLElement>): void => {
     gesture.current = { startY: event.clientY, farthest: 0 };
     lastFarthest.current = 0;
+    setDragging(true);
   };
   const onMove = (event: ReactPointerEvent<HTMLElement>): void => {
     const g = gesture.current;
@@ -630,6 +644,7 @@ function StopsSheet({
   const onUp = (event: ReactPointerEvent<HTMLElement>): void => {
     const g = gesture.current;
     gesture.current = null;
+    setDragging(false);
     if (g === null) return;
     const dy = event.clientY - g.startY;
     lastFarthest.current = Math.max(g.farthest, Math.abs(dy));
@@ -640,6 +655,7 @@ function StopsSheet({
   const onCancel = (): void => {
     const g = gesture.current;
     gesture.current = null;
+    setDragging(false);
     if (g !== null) lastFarthest.current = g.farthest;
   };
   const onTap = (): void => {
@@ -686,6 +702,10 @@ function StopsSheet({
           style={{ height, bottom: `${keyboardInset}px` }}
           className={cn(
             'sheet-panel fixed inset-x-0 bottom-0 z-sheet flex flex-col outline-none!',
+            // vaul's unlayered `[data-vaul-drawer]` rule sets `touch-action: none` on the whole panel, which a frame in the
+            // body inherits, so a touch scroll of the document did nothing (measured in Chrome, build wave 2 Task 2.7). The
+            // panel takes the browser's own touch handling back; the handle alone keeps `touch-action: none`.
+            '[touch-action:auto]!',
             VAUL_MOTION,
             SHEET_MOTION_VARS,
             '[transition-property:transform,height]!',
@@ -702,6 +722,9 @@ function StopsSheet({
             onPointerMoveCapture={onMove}
             onPointerUpCapture={onUp}
             onPointerCancelCapture={onCancel}
+            // A release that never reached the handle (lost outside the window) still ends the gesture, so the body never
+            // stays out of the hit test.
+            onLostPointerCaptureCapture={onCancel}
             onClick={onTap}
             {...ownPress}
           />
@@ -721,7 +744,7 @@ function StopsSheet({
               : null}
             <CloseButton label={labels.close} onClick={onClose} />
           </div>
-          <div className="sheet-body -mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-1">
+          <div ref={bodyRef} className="sheet-body -mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-1">
             {children}
           </div>
         </Drawer.Content>
