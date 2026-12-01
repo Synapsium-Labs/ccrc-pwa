@@ -240,7 +240,7 @@ describe('overlord-mods: what a live kit launch loads (Kit W3 PR B)', () => {
   });
 
   it.each([
-    ['absent', (_h: string) => undefined, 'its launch settings file is absent'],
+    ['absent', (_h: string): undefined => undefined, 'its launch settings file is absent'],
     ['not JSON', (h: string) => { writeFileSync(launchSettings(h), '{ nope'); }, 'its launch settings file could not be read'],
     ['empty', (h: string) => { writeFileSync(launchSettings(h), ''); }, 'its launch settings file could not be read'],
   ] as const)('a launch settings file that is %s FAILs, never a pass', (_w, plant, said) => {

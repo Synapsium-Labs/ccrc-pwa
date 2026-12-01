@@ -1839,8 +1839,13 @@ export const anyVerdictFor = (out: string, name: string): string | undefined =>
  *  RAISED BY ONE AGAIN, on every platform (Overlord W2, act journal A): `overlord-journals` SKIPs - `healthy()` places no
  *  deploy/overlord-journals-verify.mjs, so nothing in the fixture tree reads an Overlord journal. Measured the same way: with
  *  the check in the table and this `+ 1` absent, `ccrc-doctor-core.test.ts` reds in 2 cases (26 skipped measured where 25 was
- *  pinned, and 25 where 24). `ccrc-doctor-overlord-journals.test.ts` plants the helper and drives every grade. */
-export const HEALTHY_SKIPS = (process.platform === 'darwin' ? 3 : 0) + 25;
+ *  pinned, and 25 where 24). `ccrc-doctor-overlord-journals.test.ts` plants the helper and drives every grade.
+ *
+ *  RAISED BY ONE AGAIN, on every platform (Kit W3 PR B): `kit-launch` SKIPs - `healthy()`'s ccd lists no `kit-launches-v1`
+ *  cap, so there is no launch census to read. Measured the same way: with the check in the table and this `+ 1` absent,
+ *  `ccrc-doctor-fleet.test.ts` reds (26 skipped measured where 25 was pinned) and so does `ccrc-doctor-core-state.test.ts`.
+ *  `ccrc-doctor-kit-launch.test.ts` plants the cap and the census. */
+export const HEALTHY_SKIPS = (process.platform === 'darwin' ? 3 : 0) + 26;
 
 // ── the session gate: the flag, and the passphrase it needs ───────────────
 // Stage 3a, Task 9. TWO FACTS, ONE VERDICT — `CCRC_AUTH` (out of `ccrc.env`,

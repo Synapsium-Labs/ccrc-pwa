@@ -721,9 +721,9 @@ describe('GET /api/kit/route (Kit W3 PR B: the hand run\'s kit, a box-token read
   });
 
   it.each([
-    ['no token', null, 'legacy'],
-    ['a wrong token', 'c'.repeat(64), 'bad'],
-  ])('%s is 401 unauthenticated before anything is read', async (_w, token) => {
+    ['no token', null],
+    ['a wrong token', 'c'.repeat(64)],
+  ] as const)('%s is 401 unauthenticated before anything is read', async (_w, token) => {
     const r = await rig({ seeded: true });
     r.dbWired.value = false;   // a read would answer store-unavailable: the refusal must come first
     expect(await routeOf(r, '?role=plain&project=project-a', token)).toMatchObject({ status: 401, body: { ok: false, error: 'unauthenticated' } });

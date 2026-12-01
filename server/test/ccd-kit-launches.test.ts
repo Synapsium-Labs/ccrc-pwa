@@ -79,7 +79,7 @@ describe('ccd kit-launches --all', () => {
   });
 
   it.each([
-    ['absent', () => undefined, 'absent'],
+    ['absent', (): undefined => undefined, 'absent'],
     ['not one JSON object', () => settings('lane-a-project-a', '[1]'), 'malformed'],
     ['two documents', () => settings('lane-a-project-a', '{} {}'), 'malformed'],
     ['an env that is not an object', () => settings('lane-a-project-a', { env: ['x'] }), 'malformed'],

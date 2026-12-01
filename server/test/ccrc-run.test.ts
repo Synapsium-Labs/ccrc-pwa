@@ -35,7 +35,7 @@ function box(prefix: string, answer = JSON.stringify({ ok: true, route: ROUTE })
   return home;
 }
 function envOf(home: string, extra: Record<string, string> = {}): Record<string, string> {
-  const e = ccrcContainedEnv(home, process.env, {});
+  const e = ccrcContainedEnv(home, process.env, { managers: false, curl: 'poison' });
   for (const k of ['CLAUDECODE', 'TMUX', 'TMUX_PANE']) delete e[k];
   return { ...(e as Record<string, string>), ...extra };
 }
