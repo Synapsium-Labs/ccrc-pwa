@@ -7,7 +7,7 @@
 // `laneArmLive`). Every other read (a token this build does not know, a lost row, a read that failed, a gated row) is
 // shadow, so doubt never arms a lane.
 import {
-  LANE_ARM_LANES, LANE_ARM_MARKER, LANE_ARM_TEXT, ROSTER_CARD_LANE, ROSTER_CARD_SHADOW_LOG, isLaneArmChoice, isLaneArmImport, isLaneArmLane,
+  LANE_ARM_LANES, LANE_ARM_MARKER, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT, ROSTER_CARD_LANE, isLaneArmChoice, isLaneArmImport, isLaneArmLane,
   laneArmGate, laneArmLive,
   type LaneArmChoice, type LaneArmConfirmRequired, type LaneArmImport, type LaneArmLane, type LaneArmQuizPending, type LaneArmQuizTick, type LaneArmQuizView,
   type LaneArmRequest, type LaneArmRowView, type LaneArmView,
@@ -81,7 +81,7 @@ export function rosterCardFieldOf(read: LaneArmRead): LaneArmChoice | null {
 }
 
 /** The shadow record a row's card names, where it has one. */
-export const laneArmShadowLog = (lane: LaneArmLane): string | null => (lane === ROSTER_CARD_LANE ? ROSTER_CARD_SHADOW_LOG : null);
+export const laneArmShadowLog = (lane: LaneArmLane): string | null => LANE_ARM_SHADOW_LOGS[lane];
 
 /** The key a Live confirm binds: the row's stored choice and write time as the server read them. A write in between
  *  changes it, so a sheet opened over an older row is asked again with the newer facts. */

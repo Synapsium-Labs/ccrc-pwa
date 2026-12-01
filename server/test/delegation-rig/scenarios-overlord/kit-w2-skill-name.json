@@ -1,0 +1,193 @@
+{
+  "requests": true,
+  "timing": true,
+  "settleS": 3,
+  "capS": 900,
+  "default": {
+    "text": "KIT-WAIT",
+    "repeat": true
+  },
+  "mainMarker": "You are (an interactive agent|an agent working with the user|Claude Code)",
+  "kitCcrc": true,
+  "launch": {
+    "args": [
+      "--dangerously-skip-permissions",
+      "--debug-file",
+      "@RIG_ROOT@/logs/claude-debug.txt",
+      "--setting-sources",
+      "project,local",
+      "--plugin-dir",
+      "@RIG_KIT_CCRC@"
+    ],
+    "settings": {
+      "skipDangerousModePermissionPrompt": true
+    },
+    "files": [
+      {
+        "in": "cfg",
+        "path": "CLAUDE.md",
+        "text": "KIT-W2-HOME-MEMORY-CANARY: this line is in the home's own instructions file.\n"
+      }
+    ]
+  },
+  "scenario": "kit-w2-skill-name",
+  "covers": [
+    "kit-w0"
+  ],
+  "steps": [
+    {
+      "sleep": 8
+    },
+    {
+      "paneSnap": "first-launch"
+    },
+    {
+      "waitReady": 20
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "waitReady": 60
+    },
+    {
+      "paneSnap": "started"
+    },
+    {
+      "type": "kit m4-bare"
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "waitLabels": [
+        "m4-bare",
+        "m4-bare-done"
+      ],
+      "timeoutS": 180
+    },
+    {
+      "sleep": 3
+    },
+    {
+      "paneSnap": "after-bare"
+    },
+    {
+      "relaunch": {
+        "mode": "fresh"
+      }
+    },
+    {
+      "sleep": 8
+    },
+    {
+      "paneSnap": "relaunch"
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "waitReady": 60
+    },
+    {
+      "type": "kit m4-ns"
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "waitLabels": [
+        "m4-ns",
+        "m4-ns-done"
+      ],
+      "timeoutS": 180
+    },
+    {
+      "sleep": 3
+    },
+    {
+      "paneSnap": "after-ns"
+    },
+    {
+      "type": "/exit"
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "sleep": 3
+    }
+  ],
+  "entries": [
+    {
+      "label": "m4-bare",
+      "match": {
+        "kind": "main",
+        "lastUser": "kit m4-bare$"
+      },
+      "blocks": [
+        {
+          "tool_use": {
+            "name": "Skill",
+            "input": {
+              "skill": "ccrc-reviewer"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "label": "m4-bare-done",
+      "match": {
+        "kind": "main",
+        "lastUser": "^(?!kit m4)"
+      },
+      "text": "KIT-M4-BARE-DONE"
+    },
+    {
+      "label": "m4-ns",
+      "match": {
+        "kind": "main",
+        "lastUser": "kit m4-ns$"
+      },
+      "blocks": [
+        {
+          "tool_use": {
+            "name": "Skill",
+            "input": {
+              "skill": "ccrc:ccrc-reviewer"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "label": "m4-ns-done",
+      "match": {
+        "kind": "main",
+        "lastUser": "^(?!kit m4)"
+      },
+      "text": "KIT-M4-NS-DONE"
+    }
+  ]
+}

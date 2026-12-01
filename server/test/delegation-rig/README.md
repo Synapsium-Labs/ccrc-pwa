@@ -57,6 +57,38 @@ subagent metadata — measured per installed binary, so the delegation broker (s
     `MOCK_MAIN_MARKER` and the default; one that does not compile is refused by `check-scenario` and answered HTTP 500
     by the mock); every `scenarios-overlord` file carries
     `You are (an interactive agent|an agent working with the user|Claude Code)`, which a test holds.
+  - `kitCcrc` — `true` (a boolean; any other value is refused): at setup the rig stages this repo's six skill trees in the
+    fixture home (`<root>/fixhome/.cc-sessions/<tree>`, the five of `_inst_skills` by `_inst_tree_copy`, and a one-file
+    stand-in for the graphify tree, which its installer assembles from a venv package the rig does not have) and runs the
+    install spine's REAL `_inst_kit_ccrc`, cut out of `ccd/ccrc`, with `HOME` set to the fixture home and nothing else of
+    the real environment. The package it makes, `<root>/fixhome/.cc-sessions/kit/ccrc/<version>/`, is what the placeholder
+    `@RIG_KIT_CCRC@` expands to (in args, env values, settings strings and file texts, like the five above). A scenario
+    that names `@RIG_KIT_CCRC@` without `kitCcrc: true` is refused. Kit W2 PR B's `kit-w2-skill-name` is the one user:
+    whether a brief's bare skill name reaches the package's skill, whether the home's own `CLAUDE.md` loads under
+    `--setting-sources project,local`, and whether the permission-bypass launch shows a dialog.
+  - `repoUnderHome` — `true` (a boolean; any other value is refused, and so is the key inside `launch`): the fixture repo, the
+    directory Claude Code runs in, is made at `<root>/fixhome/repo` instead of `<root>/repo`, and `@RIG_REPO@`, the launch
+    line's `cd`, the trusted project in `cfg/.claude.json`, `@RIG_PROJECT@` and the worktree readings follow it. The
+    fixture home is then an ancestor of the working directory, as the real home is of a fleet session's workspace, so
+    `<root>/fixhome/.claude/CLAUDE.md` (a `launch.files` entry `in: "root"`, path `fixhome/.claude/CLAUDE.md`) is an
+    ancestor's project instructions file while the lane's config directory (`CLAUDE_CONFIG_DIR`, `<root>/fixhome/cfg`) is
+    another directory, so a canary there is not the config's user memory. Kit W2 PR B's `kit-w2-ancestor-memory` and
+    `kit-w2-ancestor-memory-control` (measurement M7) are the users.
+  - `kitLiveSettings` — `true` (a boolean; any other value is refused, and so is `true` without `kitCcrc: true`, and so is the key
+    inside `launch`): at setup, after the scenario's files are planted, the rig runs ccd's OWN composition of the live kit's one
+    `--settings` file in the fixture home, with `HOME` set to it and nothing else of the real environment, so a scenario launches
+    with the settings file ccd writes in that run and never a planted copy (review 4464 A6). The definitions are cut out of `ccd/ccd`
+    (the roster, which ccd refuses to be sourced without, is the one thing stubbed: `_ccrc_cfg_dir` names `<root>/fixhome/cfg`) and run
+    in the order `_spawn_start` runs them for a top-level row: `_account_spawn_compose` over the account deny file the installer wrote
+    in the fixture home, `_fleet_spawn_compose` (the fleet pins), then `_kit_live_compose` (not its `check` arm), which reads the lane's
+    `env` from the fixture config's `settings.json`, merges the ccrc package's hooks and status line, and writes
+    `<root>/fixhome/.cc-sessions/kit/run/<id>.settings.json` (0600, in a 0700 directory). The browser servers' denial and the launch
+    profile are not composed: the fixture home enables no browser plugin and the row names no profile. The packages it pins are the
+    ccrc package and each `--plugin-dir` of `launch.args` under `<root>/fixhome/.ccrc/kit/`; the row staged is `workdir` alone, the
+    fixture repo. `@RIG_KIT_SETTINGS@` expands to that file (in args, env values, settings strings and file texts); a scenario that
+    names it without `kitLiveSettings: true` is refused. `server/test/kit-live-argv-scenario.test.ts` holds the file equal, key for key,
+    to what ccd's full spawn writes in a harness home (env values replaced by a marker), and `delegation-rig-w0.test.ts` mutates a copy
+    of `ccd/ccd` to show the rig reads ccd's code. Kit W2 PR B's `kit-w2-live-arm` is the one user.
   Steps gain `relaunch` `{"mode":"fresh"}` (no `--resume`) and `{"mode":"fork"}` (`--resume <sid> --fork-session`)
   beside `true`, `paneSnap: <name>` (the pane's text, for a dialog), and `sessionsSnap: <name>` (Claude Code's `sessions/*.json`, and each transcript's name and size, at
   that instant). `rig.sh print-launch <version> <scenario> <root>` prints the launch line a run would type, after the same
