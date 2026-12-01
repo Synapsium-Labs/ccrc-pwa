@@ -499,9 +499,22 @@ stops: {
   readonly restAllowed: boolean;                  // false: open expanded, no Collapse (rest under 320 px)
   readonly labels: { readonly expand: string; readonly collapse: string; readonly close: string };
   readonly returnFocus: () => HTMLElement | 'nothing' | null;   // null: the Sheet's default; 'nothing': give none back
-};                                                // read through a ref at close or unmount, never the open render's
-// with `full`, `footer` and `size` typed `never` in this arm
+                                                  // read through a ref at close or unmount, never the open render's
+  readonly keyboardInset: number;                 // px the keyboard covers; the caller reads the app's keyboard hook
+};
+// with `full`, `footer` and `size` typed `never` in this arm, and `stops` `never` in the other two
 ```
+
+`keyboardInset` is the arm's one input beyond the spec's list: the design system cannot import the app's keyboard hook
+(`pwa/src/lib/keyboard.ts#useKeyboardInset`), so the drawer reads it and passes it, as the terminal drawer applies its own
+(spec §8.2). No type is exported from `ui/src/index.ts`; a caller names `SheetProps['stops']`.
+
+As built: `Sheet` hands a `stops` caller to a render of its own (`StopsSheet`) and every other caller to the unchanged body
+(`PlainSheet`), so no other Sheet's code path or class moves (A9). Rest is `Math.round(0.66 × (innerHeight − inset))` px;
+expanded is `calc(100dvh − --safe-top − --sp-6 − inset)`; the panel's `bottom` is the inset. A gesture that moved at most
+10 px is a tap; a release 40 px past its press, up from rest or down from expanded, moves the stop. With `restAllowed`
+false the stop is `expanded` whatever is asked. The height transition is an important `transition-property` listing
+`transform` and `height`, so vaul's inline transform transition survives; duration and curve stay the motion tokens'.
 
 - [ ] **Step 1: Write the tests.** With `stops`:
   - a bottom panel at 390 and 1280 px (no centred desk arm);
