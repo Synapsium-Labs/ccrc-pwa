@@ -32448,7 +32448,10 @@ cmd_swap() {   # [--force] [--cross-pool] [--interrupt] id target-wrapper — mo
   _profile_launch_ok "$id" || { _profile_refused "$id" "swap to $target: $PROFILE_DIGEST_WHY"; _swap_refuse "$id" "$cur" "$target" "launch profile: $PROFILE_DIGEST_WHY" 0 "--force does not move it: the session's launch profile cannot spawn here (the digest or the workspace named above); fix that, or retire or rebind the session first."; return 1; }
   # THE KIT'S LIVE PIN, the same way (Kit W2 PR B): the spawn re-reads the TARGET lane's env and instructions file, so a lane that
   # fails a kit check is refused here, with the kit's word, before the pane ends. `_kit_launch_ok` is read only; a shadow pin or none passes.
-  _kit_launch_ok "$id" "$target" || { _kit_refused "$id" "$KIT_WHY"; _swap_refuse "$id" "$cur" "$target" "kit: $KIT_WHY" 0 "--force does not move it: the session's kit cannot launch on $target (the word above); fix that lane, or swap to another."; return 1; }
+  # Only a lane word (`KIT_LANE_WORDS`) is a lane's to fix; any other word is the pin's own, which no swap helps (Kit W3).
+  _kit_launch_ok "$id" "$target" || { local kfix="the word is the pin's own, so no lane helps: a fresh session gets the kit its layers decide now."
+    [[ " $KIT_LANE_WORDS " != *" ${KIT_WHY%%:*} "* ]] || kfix="fix that lane, or swap to another."
+    _kit_refused "$id" "$KIT_WHY"; _swap_refuse "$id" "$cur" "$target" "kit: $KIT_WHY" 0 "--force does not move it: the session's kit cannot launch on $target (the word above); $kfix"; return 1; }
   # ── THE AUTOMATIC GATES, AT THE ACT (D-5240) ───────────────────────────
   # Last before the first write the stop path makes (`.choicekept`, then the
   # stop), so a refusal leaves nothing behind but the `lastswap` it restores.

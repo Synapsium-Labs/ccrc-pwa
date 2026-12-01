@@ -749,6 +749,9 @@ describe('a move never ends a live-pinned pane it cannot respawn (swap, start, r
     expect(refused(k)).toHaveLength(1);
     expect(refused(k)[0]!.replace(/^\S+ \S+ /, '')).toBe(`kit-live-refused ${ID}: lane-env-unreadable`);
     expect(k.h.reg(ID, 'swapblocked')).toContain('kit: lane-env-unreadable');
+    // Kit W3: a lane word is the lane's to fix, so the refusal says so (a pin word says no lane helps: test 36).
+    expect(`${k.h.reg(ID, 'swapblocked')}\n${r.out}`).toContain('fix that lane, or swap to another.');
+    expect(`${k.h.reg(ID, 'swapblocked')}\n${r.out}`).not.toContain('no lane helps');
     expect(k.swapLog()).not.toMatch(/kit-live /);
     expect(k.lanes(), 'the lanes are read, never written').toStrictEqual(before);
     expect(fs.existsSync(k.dir('.cc-sessions', 'kit', 'run')), 'a pre-check writes no settings file').toBe(false);
@@ -837,6 +840,9 @@ describe('a move never ends a live-pinned pane it cannot respawn (swap, start, r
     expect(refused(k)).toHaveLength(1);
     expect(refused(k)[0]!.replace(/^\S+ \S+ /, '')).toBe(`kit-live-refused ${ID}: kit-pin-missing`);
     expect(k.h.reg(ID, 'swapblocked')).toContain('kit: kit-pin-missing');
+    // Kit W3: a pin word is no lane's to fix, so the refusal never advises a swap that cannot help.
+    expect(`${k.h.reg(ID, 'swapblocked')}\n${r.out}`).toContain('no lane helps');
+    expect(`${k.h.reg(ID, 'swapblocked')}\n${r.out}`).not.toContain('swap to another');
     expect(k.pin()).toBeNull();
     expect(k.lanes()).toStrictEqual(before);
   });
