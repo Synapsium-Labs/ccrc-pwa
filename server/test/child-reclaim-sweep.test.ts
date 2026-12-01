@@ -1527,7 +1527,7 @@ describe('the attention list — derived from the mirror, carried on the coord f
     const listed = f.watcher.currentCoord()?.childReclaimAttention ?? [];
     expect(attentionLabels(f)).toEqual(['failing:demo-a']);
     expect(listed[0]!.sentence).not.toMatch(/keeps retrying/);
-    expect(listed[0]!.sentence).toContain('While automatic reclamation is running, ccrc retries it');
+    expect(listed[0]!.sentence).toContain('While automatic reclamation is running, Overlord retries it');
     expect(f.requests, 'the paused lane asked for the child it lists').toEqual([]);
   });
 
@@ -1545,7 +1545,7 @@ describe('the attention list — derived from the mirror, carried on the coord f
     await f.pass();
     await f.watcher.tick();
     const listed = f.watcher.currentCoord()?.childReclaimAttention ?? [];
-    expect(listed.map((a) => a.sentence)).toEqual([childReclaimFailingSentence('ccrc declined: constructor.')]);
+    expect(listed.map((a) => a.sentence)).toEqual([childReclaimFailingSentence('Overlord declined: constructor.')]);
     expect(listed[0]!.sentence).not.toMatch(/function|native code/);
   });
 
@@ -2993,7 +2993,7 @@ describe('the kept reason and the stale sibling — named in the feed, ignored w
     expect(f.requests.map((q) => q.sessionId), 'the child reaches the executor').toEqual(['demo-a']);
     expect(rows(f)).toHaveLength(1);
     expect(rows(f)[0]!.body).toContain(`stale sibling run #${siblingId}`);
-    expect(rows(f)[0]!.body).toContain('ccrc does not close it');
+    expect(rows(f)[0]!.body).toContain('Overlord does not close it');
     const after = f.coord.run(siblingId);
     expect(after.ok && after.run?.state, 'the stale sibling is left open').toBe('planned');
   });

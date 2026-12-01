@@ -73,7 +73,7 @@ const ROWS: readonly { readonly name: string; readonly input: ChildReclaimStatus
     input: base({ event: ev('refused', '') }), want: { word: 'refused', sentence: S.refusedNoReason, at: EV_AT } },
   { name: 'refused with a token this build cannot classify → refused, refusalSentence’s fallback (spec §5.9)',
     input: base({ event: ev('refused', 'from-a-newer-ccd') }),
-    want: { word: 'refused', sentence: 'ccrc declined: from-a-newer-ccd.', at: EV_AT } },
+    want: { word: 'refused', sentence: 'Overlord declined: from-a-newer-ccd.', at: EV_AT } },
   { name: 'failed with an audit token → deferred, that token’s sentence', input: base({ event: ev('failed', 'state-changed') }),
     want: { word: 'deferred', sentence: refusalSentence('state-changed'), at: EV_AT } },
   // Wave 3's post-start failures are journal-only `LcRefusalToken`s: their words
@@ -130,7 +130,7 @@ const ROWS: readonly { readonly name: string; readonly input: ChildReclaimStatus
     want: { word: 'refused', sentence: S.refusedNoReason, at: EV_AT } },
   { name: 'fleet paused, a token this build cannot classify → still refused, refusalSentence’s fallback (spec §5.8)',
     input: base({ fleetPaused: true, event: ev('refused', 'from-a-newer-ccd') }),
-    want: { word: 'refused', sentence: 'ccrc declined: from-a-newer-ccd.', at: EV_AT } },
+    want: { word: 'refused', sentence: 'Overlord declined: from-a-newer-ccd.', at: EV_AT } },
   { name: 'fleet paused, the on-box paused token → its own sentence and time',
     input: base({ fleetPaused: true, event: ev('refused', 'paused') }),
     want: { word: 'paused', sentence: refusalSentence('paused'), at: EV_AT } },
@@ -301,8 +301,8 @@ describe('childReclaimStatus — every mapping row (wave 5, spec §5.7–§5.9)'
   });
 
   it('the unclassified-token row really is refusalSentence’s fallback, not a sentence of this file', () => {
-    expect(refusalSentence('from-a-newer-ccd')).toBe('ccrc declined: from-a-newer-ccd.');
-    expect(Object.values(S)).not.toContain('ccrc declined: from-a-newer-ccd.');
+    expect(refusalSentence('from-a-newer-ccd')).toBe('Overlord declined: from-a-newer-ccd.');
+    expect(Object.values(S)).not.toContain('Overlord declined: from-a-newer-ccd.');
   });
 
   it('gives every word it answers a sentence', () => {

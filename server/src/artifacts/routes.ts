@@ -62,7 +62,7 @@ export interface ArtifactRouteDeps {
 /** The fixed page every unknown or unfilled path answers (spec 3.4): one sentence, no script, no reference to anything. */
 export const ARTIFACT_NOT_FOUND_BODY =
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-  + '<title>ccrc artifacts</title></head><body><p>This host serves ccrc artifacts by private link only.</p></body></html>';
+  + '<title>Overlord artifacts</title></head><body><p>This host serves Overlord artifacts by private link only.</p></body></html>';
 
 const MISDIRECTED_BODY = 'Misdirected request.';
 const METHOD_BODY = 'Method not allowed.';
@@ -92,7 +92,7 @@ function answer(reply: FastifyReply, status: number, contentType: string, body: 
 
 /** `/clear`'s page: empty, fixed, no script and no reference to anything (spec 3.4). */
 const CLEAR_BODY =
-  '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ccrc artifacts</title></head><body></body></html>';
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Overlord artifacts</title></head><body></body></html>';
 
 /** The content door's reply over the instance's reply (X5 A3.3). `notFound` and `fixed` answer through the instance, so its
  *  hardening headers and its error handling apply; `head` takes the reply over and writes the head on the raw response, with the

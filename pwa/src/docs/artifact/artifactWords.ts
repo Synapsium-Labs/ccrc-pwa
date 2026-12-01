@@ -12,11 +12,11 @@ export const ARTIFACT_TEXT = {
   byAddress: 'This box is reached by address, and artifacts need names.',
   listenerDown: 'This box\'s artifact listener is not running. ccrc doctor says why.',
   version: 'Only the current version of a page runs as an artifact. Go back to the latest to open it.',
-  why: 'The view above runs this page within ccrc\'s walls, where dialogs, windows, downloads, WebAssembly, workers and large files may not work. '
+  why: 'The view above runs this page within Overlord\'s walls, where dialogs, windows, downloads, WebAssembly, workers and large files may not work. '
     + 'As an artifact it runs in full, in a new tab.',
   sheetTitle: 'Open as artifact',
-  whatRuns: 'This page\'s own code runs in a new tab on {host}, a separate site where ccrc holds no session. '
-    + 'It can read the {n} files beside it at this version ({m} uncommitted). It cannot reach ccrc.',
+  whatRuns: 'This page\'s own code runs in a new tab on {host}, a separate site where Overlord holds no session. '
+    + 'It can read the {n} files beside it at this version ({m} uncommitted). It cannot reach Overlord.',
   originNote: 'loads from this host can carry what the page shows to it, and may see this link',
   above: '{n} references point above this page\'s folder and will not load',
   unsized: '{n} files beside it could not be measured and will not load',

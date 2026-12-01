@@ -678,6 +678,24 @@ describe('verifyAssertion', () => {
     expect(r.uv).toBe(true);
   });
 
+  it('a passkey enrolled before the rename to Overlord still verifies: the relying party is its rpId, never a display name', () => {
+    // The rebrand (phase 2) changed the names the console hands the browser at enrolment (`rp.name`, the user's
+    // `displayName`, pwa/src/lib/passkey.ts). Neither reaches the server: the registration body, the stored row and the
+    // assertion bind the rpId (its hash in authenticatorData) and the origin, and nothing else names the relying party.
+    const reg = withChallenge('register');
+    const body = auth.register(reg.challenge);
+    const enrolled = verifyRegistration(body, rp, reg.store, 10_000);
+    expect(enrolled.ok, enrolled.ok ? '' : enrolled.detail).toBe(true);
+    // The row as it sits on disk from an enrolment made under the old names, read back after the update.
+    const row = JSON.parse(JSON.stringify(auth.stored())) as StoredCredential;
+    for (const text of [JSON.stringify(body), JSON.stringify(row)]) {
+      expect(text, 'no product name rides enrolment or the stored row').not.toMatch(/ccrc|overlord/i);
+    }
+    const { store, challenge } = withChallenge('assert');
+    const r = verifyAssertion(auth.assert(challenge, { signCount: 1 }), row, store, 10_000);
+    expect(r.ok, r.ok ? '' : r.detail).toBe(true);
+  });
+
   // ── THE MUTATION TARGETS ──
 
   it('REFUSES A SIGNATURE OVER THE WRONG MESSAGE', () => {

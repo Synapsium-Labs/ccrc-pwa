@@ -22,7 +22,7 @@ is a request and a red suite is a mechanism. Bring the measurement, not the volu
 when someone shows you a measurement that contradicts you, that is the argument ending, not
 an attack. Reviews here quote line numbers and counts; that is rigour, not hostility.
 
-**Most contributors will be running an AI coding agent.** ccrc exists to drive fleets of
+**Most contributors will be running an AI coding agent.** Overlord exists to drive fleets of
 them. Work produced with an agent's help is welcome and needs no disclaimer. What is not
 welcome is unread output: opening a pull request whose diff you cannot explain, or whose
 tests you have not run, moves your review burden onto a single maintainer. Read what you

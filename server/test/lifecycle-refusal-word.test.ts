@@ -74,7 +74,7 @@ describe('DISJOINT from wsaudit`s SENTENCES — one word for one token, once', (
       'nested-checkouts-present', 'in-progress']) {
       expect(isLcRefusalToken(t), t).toBe(false);
       expect(refusalSentence(t), `${t} must still be answerable`)
-        .not.toBe(`ccrc declined: ${t}.`);
+        .not.toBe(`Overlord declined: ${t}.`);
     }
   });
 });

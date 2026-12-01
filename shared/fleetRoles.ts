@@ -106,7 +106,7 @@ const OVERLORD_SURFACE: LaunchSurface = {
   skills: ['ccrc-overlord'],
   stagedSkills: { 'ccrc-overlord': 'overlord-skill' },
   memory: 'lib/overlord-constitution.md',
-  constitutionSha256: '18a4028e19ec73a4bfbe63917ad0288b093762c03f24a3aba0bee0187fea5ebb',
+  constitutionSha256: '34b3082e41c247b9cf20c95142d182a87d8cdb9f6fe9a0b0d6789d3ace04ea18',
 };
 
 export interface FleetRoleRow {

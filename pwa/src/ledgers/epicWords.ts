@@ -20,7 +20,7 @@ export const EPIC_TEXT = {
   readingUpkeep: 'Reading the Upkeep epic…',
   noUpkeepYet: 'The Upkeep epic has not been used yet. It is created when the first issue is filed into it.',
   notClosedHeading: 'Closes Linear refused',
-  notClosedNone: 'Every close ccrc made in Linear went through.',
+  notClosedNone: 'Every close Overlord made in Linear went through.',
   backProgramme: 'Back to the programme',
   backSettings: 'Back to Settings',
 } as const;
@@ -57,7 +57,7 @@ const NOT_CLOSED_WORDS: Readonly<Record<string, string>> = {
   'not-found': 'The issue is gone from Linear',
   'linear-forbidden': 'Linear refused the close: no permission',
   'linear-invalid': 'Linear did not accept the close',
-  malformed: 'Linear answered in a form ccrc could not read',
+  malformed: 'Linear answered in a form Overlord could not read',
   'policy-denied': 'The write policy denied the close',
 };
 export const notClosedWords = (word: string): string =>

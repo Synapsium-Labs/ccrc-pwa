@@ -432,16 +432,16 @@ export class DriftPass {
     const planKey = this.planKeyOf(key, fresh);
     const restores = new Set(plan.driftRestoresOf(fresh.id, now - DRIFT_PERSIST.windowMs)).size;
     const said = why === 'refused'
-      ? `Linear refused ccrc's attempt to put the plan's value back (${word ?? 'refused'}), so this ${WORD[kind]} stays as it was changed in Linear until that is cleared.`
+      ? `Linear refused Overlord's attempt to put the plan's value back (${word ?? 'refused'}), so this ${WORD[kind]} stays as it was changed in Linear until that is cleared.`
       : why === 'unrestorable'
-        ? `Linear holds this ${WORD[kind]} differently from the plan in a way ccrc cannot put back with an update, so ccrc leaves it as it stands.`
-        : `ccrc found this ${WORD[kind]} changed in Linear and put the plan's values back ${restores} times in the last 7 days, and it keeps doing so until you decide.`;
+        ? `Linear holds this ${WORD[kind]} differently from the plan in a way Overlord cannot put back with an update, so Overlord leaves it as it stands.`
+        : `Overlord found this ${WORD[kind]} changed in Linear and put the plan's values back ${restores} times in the last 7 days, and it keeps doing so until you decide.`;
     const input: RaiseItemInput = {
       program: LINEAR_SYNC_PROGRAMME, runId: null, raisedBy: 'ccrc', kind: 'decide', neededBy: 'later', soonLabel: null, secretSlot: null,
       title: `Linear keeps changing ${WORD[kind]} ${planKey}`,
       why: `${said}\n\n${this.recordBlock(fresh.id, now)}`,
       how: [], options: ['Hand to the coordinator', 'Keep the plan'], recommended: 0,
-      recommendedWhy: 'The coordinator decides whether the plan itself should change, which is what repeated edits in Linear usually mean; keeping the plan only tells ccrc to carry on restoring it.',
+      recommendedWhy: 'The coordinator decides whether the plan itself should change, which is what repeated edits in Linear usually mean; keeping the plan only tells Overlord to carry on restoring it.',
       action: { verb: 'linear-drift', bindingId: fresh.id },
     };
     plan.setDriftItem(fresh.id, coord.raiseItem(input, now, 'ccrc'));
@@ -453,7 +453,7 @@ export class DriftPass {
     const lines = this.deps.plan.driftEventsOf(bindingId, now - DRIFT_PERSIST.windowMs).map((e) => {
       const day = new Date(e.at).toISOString().slice(0, 10);
       const value = e.value.replace(/\s+/gu, ' ');
-      return `${day} ${driftEventText(e.field, value)} (${e.restored ? 'put back' : 'not put back'}; who: not read by ccrc)`;
+      return `${day} ${driftEventText(e.field, value)} (${e.restored ? 'put back' : 'not put back'}; who: not read by Overlord)`;
     });
     return untrustedBlock(lines.join('\n'), UNTRUSTED_CAP_BYTES, 'on the drift record', LINEAR_TEXT_PREFACE);
   }

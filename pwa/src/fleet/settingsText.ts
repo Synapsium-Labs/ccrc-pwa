@@ -38,8 +38,8 @@ export const UNCONFIRMED_TEXT = "Saved — the server's answer could not be read
  *  in a nav row's `title`; and the one line an unknown section id says, above the index (§4.1, D-5504). */
 export const SETTINGS_INDEX_TEXT = {
   purpose: {
-    updates: 'Which ccrc release the fleet runs, and how new releases reach it.',
-    appearance: 'How ccrc looks: the layout and theme on this device, and your character on every device.',
+    updates: 'Which Overlord release the fleet runs, and how new releases reach it.',
+    appearance: 'How Overlord looks: the layout and theme on this device, and your character on every device.',
     notifications: 'What this browser is told, and which releases the server announces to everyone.',
     automation: 'What the server does to the fleet by itself: checking on quiet workers, abandoning dispatches that never '
       + 'came back, and clearing what dead sessions leave behind.',
@@ -79,7 +79,7 @@ export const UPDATES_TEXT = {
   whatsNewWhen: 'A release is waiting and you want to know what it brings.',
   checkNowNote: 'Asks GitHub for new releases now, instead of waiting for the next check.',
   checkNowWhen: 'You know a release just shipped.',
-  nodesLead: "Each machine ccrc runs on. A node's Update and Roll back move that node only.",
+  nodesLead: "Each machine Overlord runs on. A node's Update and Roll back move that node only.",
   channelPurpose: "Sets which release the fleet treats as newest. That drives the update line, each node's → arrow, "
     + 'the release window and, with auto-install on, what installs.',
   channelWhen: 'Once, at set-up. Choose Dev only if you want fixes as they merge and accept less tested builds.',
@@ -114,8 +114,8 @@ export function autoGateNoteText(labels: readonly string[]): string {
 
 /** Settings › Notifications (spec §5.3). */
 export const NOTIFICATIONS_TEXT = {
-  browserPurpose: "Lets this browser show ccrc's alerts, such as a session asking for you or a release being announced, "
-    + 'even when ccrc is closed. Other browsers and devices are turned on separately.',
+  browserPurpose: "Lets this browser show Overlord's alerts, such as a session asking for you or a release being announced, "
+    + 'even when Overlord is closed. Other browsers and devices are turned on separately.',
   browserWhen: 'On each device where you want to be told.',
   announceLegend: 'Announce new releases',
   announcePurpose: 'Chooses which new releases the server pushes about, to every browser that has push turned on, not '
@@ -325,7 +325,7 @@ export const SETTINGS_CARDS = {
   appearance: {
     look: {
       scope: SETTINGS_SCOPE.device, title: 'Layout and theme',
-      purpose: 'How ccrc looks on this device. Other devices keep their own choice.',
+      purpose: 'How Overlord looks on this device. Other devices keep their own choice.',
     },
     character: {
       scope: SETTINGS_SCOPE.you, title: 'Character',
@@ -359,7 +359,7 @@ export const SETTINGS_CARDS = {
     },
     roll: {
       scope: SETTINGS_SCOPE.fleet, title: 'Roll idle sessions',
-      purpose: 'Restarts an idle session onto the current ccrc release and the newest Claude Code build, resuming its '
+      purpose: 'Restarts an idle session onto the current Overlord release and the newest Claude Code build, resuming its '
         + 'conversation, once it has been quiet for 90 minutes. One session at a time, and never one that is working.',
     },
     /** Overlord W1a launch profiles PR B (H14): auto memory for plain sessions, after Roll idle sessions. */
@@ -448,7 +448,7 @@ export const SETTINGS_CARDS = {
     // box holds, so its scope is the box's. Its body, the state sentences and the controls are `LinearSection.tsx`'s.
     linear: {
       scope: SETTINGS_SCOPE.box, title: 'Linear',
-      purpose: 'Linear keys let every session on this fleet read and write Linear through ccrc, and show real ticket titles. Add one key for each Linear workspace. Sessions never see a key.',
+      purpose: 'Linear keys let every session on this fleet read and write Linear through Overlord, and show real ticket titles. Add one key for each Linear workspace. Sessions never see a key.',
     },
     // The Project linking card (the linking standard, D-8147) follows Linear: a private repository carries the ticket id
     // in its branch, pull request and commits; a public one never does. Its rows and controls are
@@ -461,7 +461,7 @@ export const SETTINGS_CARDS = {
     // `githubWords.ts`). The sign-in is the fleet box's, and every session and every project rides it.
     github: {
       scope: SETTINGS_SCOPE.fleet, title: 'GitHub',
-      purpose: 'How ccrc reaches GitHub.',
+      purpose: 'How Overlord reaches GitHub.',
     },
     // The Docs folders card (X2 P2.4, spec 4.1 "Settings"): the folders outside the projects that Docs may read. They are
     // registered on the fleet box and apply to the whole console, so the scope is the box's. Its body is

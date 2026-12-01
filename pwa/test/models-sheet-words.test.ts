@@ -176,7 +176,7 @@ describe('the lane advance and pending words', () => {
   });
   it('an unreported record says holds are not known, in one sentence for every lane kind, with no hold remedy', () => {
     const a = { state: 'unreported', detail: null, pending: null, classes: null } as const;
-    expect(advanceStateWords(a).text).toBe('The fleet box\'s ccrc predates the advance record, so holds are not known. Update it to revert from here.');
+    expect(advanceStateWords(a).text).toBe('Overlord on the fleet box predates the advance record, so holds are not known. Update it to revert from here.');
     expect(advanceStateWords(undefined).text).not.toMatch(/hold or|release/i);
   });
   it('a detail that already ends in a period is not given a second one (F20); an absent detail says no reason', () => {
@@ -294,7 +294,7 @@ describe('what a class card says about its hold, its previous and its revert', (
     expect(previousWords(null)).toBeNull();
   });
   it('the unoffered note says what the fleet box lacks and what brings Revert back', () => {
-    expect(MODELS_REVERT_UNOFFERED).toBe('This fleet box\'s ccrc does not end a revert\'s hold by itself, so Revert is not offered. Updating the fleet box brings it back.');
+    expect(MODELS_REVERT_UNOFFERED).toBe('Overlord on this fleet box does not end a revert\'s hold by itself, so Revert is not offered. Updating the fleet box brings it back.');
   });
   it('a done revert says it was held and that the hold ends by itself; a partial one keeps its bookkeeping sentence', () => {
     const answer = (partial: boolean): never => ({ lane: 'lane-a', action: 'revert', class: 'opus', changed: null, partial, models: { kind: 'busy' } }) as never;
