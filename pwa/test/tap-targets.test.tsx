@@ -1367,8 +1367,10 @@ describe('Print: .docs-print on .docs-action (docs X2 P6.1)', () => {
   it('is the class the rendered control carries, in Page details; the desk row and the compact row\'s icons have none', async () => {
     openDocs('/docs/demo/specs/a.md', markdownLeaf('# A\n'));
     await screen.findByRole('button', { name: DOCS_HEAD_TEXT.export });
-    // SC5.2: the desk's Page details panel has it; its row has none.
-    const onDesk = screen.getByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true });
+    // SC5.2: the desk's Page details panel has it once open (a closed panel mounts none, fix round 2); its row has none.
+    expect(screen.queryByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true }), 'a closed desk panel holds Print').toBeNull();
+    fireEvent.click(document.querySelector<HTMLButtonElement>('.docs-head-bar .docs-more')!);
+    const onDesk = await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true });
     expect(onDesk).toHaveClass('docs-action', 'docs-print');
     expect(onDesk.closest('.docs-more-panel')).not.toBeNull();
     expect(onDesk.closest('.docs-head-bar')).toBeNull();

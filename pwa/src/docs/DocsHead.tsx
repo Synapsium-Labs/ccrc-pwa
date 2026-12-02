@@ -1436,17 +1436,21 @@ function DeskPageDetails(p: {
   const { page } = p;
   const printed = useContext(PrintControlContext) !== null;
   const framed = useContext(ReaderModeContext)?.layoutRowDrawn === true;
+  const { open } = p.toggle;
+  // Closed, the panel draws nothing and asks nothing (fix round 2): Print, the Layout row and the artifact list mount only while it
+  // is open, so no pin, Tab or request meets them in a closed panel. The comment root stays mounted, hidden: it asks nothing until
+  // the panel opens, and it is what steps a reload off a dead composer entry (D-9263) and holds an open composer.
   return (
     <PageDetailsPanel toggle={p.toggle}>
-      {(printed || framed) && (
+      {open && (printed || framed) && (
         <div className="docs-details-actions">
           <PrintAction />
           <LayoutRow />
         </div>
       )}
       {/* Keyed by the page (not the pin): another page mounts a fresh comment root, so its list never shows the last page's rows. */}
-      <DocCommentsMount key={pageHeadKey(page)} project={page.project} path={page.path} file={p.file} body={p.body} place={p.place} open={p.toggle.open} />
-      <ArtifactList scope={{ project: page.project, section: page.section, path: page.path }} />
+      <DocCommentsMount key={pageHeadKey(page)} project={page.project} path={page.path} file={p.file} body={p.body} place={p.place} open={open} />
+      {open && <ArtifactList scope={{ project: page.project, section: page.section, path: page.path }} />}
     </PageDetailsPanel>
   );
 }
