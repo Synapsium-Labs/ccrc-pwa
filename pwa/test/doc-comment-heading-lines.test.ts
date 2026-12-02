@@ -37,7 +37,7 @@ function headings(md: string): Found[] {
 
 const top = (tag: string, id: string, line: string): Found => ({ tag, id, line, container: null });
 // MEASURED: the heading carries its OWN line (3-3), not its container's start; the spec read it as the container's line.
-// The shared line check refuses the `> ## …` source line either way (`shared/docComments.ts#headingAtLines`).
+// The shared line check refuses the `> ## …` source line either way (`shared/docHeadingLines.ts#headingAtLines`).
 const MEASURED_QUOTE: Found[] = [{ tag: 'h2', id: 'in-quote', line: '3-3', container: 'blockquote[1-3]' }];
 // MEASURED: the third item and its heading both carry line 3; the list (`ul`) around them starts at 1.
 const MEASURED_LIST: Found[] = [{ tag: 'h2', id: 'in-item', line: '3-3', container: 'li[3-3]' }];
