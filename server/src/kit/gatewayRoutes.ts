@@ -122,8 +122,9 @@ export function registerGatewayRoutes(app: FastifyInstance, deps: GatewayDeps): 
   let budget: BudgetState = emptyBudgetState();
   const ring = new GatewayShadowRing(deps.now());
 
-  /** Each door's options: the outer limiter, Fastify's body refusals in ccrc's words, and the token check on `onRequest`. */
-  const opts = (route: string) => ({
+  /** Each door's options: the outer limiter, Fastify's body refusals in ccrc's words, and the token check on `onRequest`. The
+   *  verdict is computed in the registration itself, which names its route, so the census reads each door as a box-token lane. */
+  const opts = (verdictOf: (req: FastifyRequest) => ReturnType<typeof checkMailToken>) => ({
     config: { rateLimit: GATEWAY_RATE_LIMIT },
     errorHandler: (err: FastifyError, _req: FastifyRequest, reply: FastifyReply) => {
       const status = err.statusCode ?? 500;
@@ -134,7 +135,7 @@ export function registerGatewayRoutes(app: FastifyInstance, deps: GatewayDeps): 
       return refuseRoute(reply, 'internal');
     },
     onRequest: async (req: FastifyRequest, reply: FastifyReply) => {
-      const verdict = checkMailToken(deps.mailToken(), req.headers[MAIL_TOKEN_HEADER], route);
+      const verdict = verdictOf(req);
       if (verdict !== 'ok') return refuseRoute(reply, 'unauthenticated', { detail: TOKEN_DETAIL[verdict] });
       return undefined;
     },
@@ -157,7 +158,7 @@ export function registerGatewayRoutes(app: FastifyInstance, deps: GatewayDeps): 
   const identityDetail = (f: GatewayLaunchFacts): Record<string, unknown> =>
     (f.launch.kind === 'fleet' && !f.launch.attribution.ok ? { detail: f.launch.attribution.detail } : {});
 
-  app.post('/api/gateway/tools', opts(GATEWAY_DOOR_ROUTES.tools), async (req, reply) => {
+  app.post('/api/gateway/tools', opts((req) => checkMailToken(deps.mailToken(), req.headers[MAIL_TOKEN_HEADER], GATEWAY_DOOR_ROUTES.tools)), async (req, reply) => {
     reply.header('cache-control', 'no-store');
     const who = gatewayCallerOf(req.body);
     if (!who.ok) return refuseRoute(reply, 'bad-request', { detail: who.field });
@@ -167,7 +168,7 @@ export function registerGatewayRoutes(app: FastifyInstance, deps: GatewayDeps): 
     return { ok: true, tools: v.tools };
   });
 
-  app.post('/api/gateway/call', opts(GATEWAY_DOOR_ROUTES.call), async (req, reply) => {
+  app.post('/api/gateway/call', opts((req) => checkMailToken(deps.mailToken(), req.headers[MAIL_TOKEN_HEADER], GATEWAY_DOOR_ROUTES.call)), async (req, reply) => {
     reply.header('cache-control', 'no-store');
     const parsed = gatewayCallBodyOf(req.body);
     if (!parsed.ok) return refuseRoute(reply, 'bad-request', { detail: parsed.field });

@@ -1405,7 +1405,7 @@ describe('EXEMPT is complete in both directions', () => {
     expect([...EXEMPT_BUT_AUTHENTICATED].sort()).toEqual([...EXEMPT_BUT_AUTHENTICATED_DERIVED].sort());
   });
 
-  it('the thirty-nine box-token lanes in EXEMPT are those coord routes, and one hundred and eighteen with notify, pools/epoch, updates/intent, the Linear proxy, the ledgers, the linking lanes, the call record, the remaining-work door, the flow outcome door, the request doors, the plan lanes, the start report, the loads report, the act-key claim, the report door, the card door, the note door, the timer doors, the probe door, the quiz record door, its confirmation, its tick report, the coordinator\'s Live, the Overlord\'s inbox doors, its history door, its cursor read, its board, its act read, the section comments\' coordinator doors and the test box\'s frames read', () => {
+  it('the thirty-nine box-token lanes in EXEMPT are those coord routes, and one hundred and twenty with notify, pools/epoch, updates/intent, the Linear proxy, the credential gateway, the ledgers, the linking lanes, the call record, the remaining-work door, the flow outcome door, the request doors, the plan lanes, the start report, the loads report, the act-key claim, the report door, the card door, the note door, the timer doors, the probe door, the quiz record door, its confirmation, its tick report, the coordinator\'s Live, the Overlord\'s inbox doors, its history door, its cursor read, its board, its act read, the section comments\' coordinator doors and the test box\'s frames read', () => {
     // ORDER-PINNED TITLE. `box-token-census.test.ts` reads the number words in the
     // line above IN SEQUENCE — lanes first, total second — so rewording the title
     // the other way round is a red suite until that expectation moves with it
@@ -1500,6 +1500,16 @@ describe('EXEMPT is complete in both directions', () => {
     }));
     expect(proxyRoutes).toHaveLength(13);
     for (const { k, body } of proxyRoutes) {
+      expect(body, `${k} consults no box token`).toMatch(/checkMailToken\(/);
+      expect(EXEMPT.has(k), `${k} is box-token gated but not EXEMPT`).toBe(true);
+    }
+    // …and the credential gateway's two, in `kit/gatewayRoutes.ts` (Kit W4), the same shape as the proxy's.
+    const gateway = readFileSync(path.join(srcRoot, 'kit/gatewayRoutes.ts'), 'utf8');
+    const gatewayRoutes = [...gateway.matchAll(/app\.(get|post)\('([^']+)'/g)].map((m, i, all) => ({
+      k: `${m[1]!.toUpperCase()} ${m[2]!}`, body: gateway.slice(m.index!, all[i + 1]?.index ?? gateway.length),
+    }));
+    expect(gatewayRoutes.map((r) => r.k)).toEqual(['POST /api/gateway/tools', 'POST /api/gateway/call']);
+    for (const { k, body } of gatewayRoutes) {
       expect(body, `${k} consults no box token`).toMatch(/checkMailToken\(/);
       expect(EXEMPT.has(k), `${k} is box-token gated but not EXEMPT`).toBe(true);
     }
