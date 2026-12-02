@@ -644,12 +644,12 @@ describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
         gateSince: T0 - MAIL_GATE_HELD_MS - 1_000, gateAt: T0 - 10_000,
       }),
     ];
-    const marks = (c: HTMLElement): string[] =>
-      [...c.querySelectorAll('.mail-strip-blocked-mark, .mail-strip-held-mark')].map((e) => e.outerHTML);
-    const head = marks(render(<MailStrip mail={mixed} now={T0} />).container.querySelector('.mail-strip-head')!);
+    const marks = (c: Element): Element[] => [...c.querySelectorAll('.mail-strip-blocked-mark, .mail-strip-held-mark')];
+    const headMarks = marks(render(<MailStrip mail={mixed} now={T0} />).container.querySelector('.mail-strip-head')!);
+    expect(headMarks.map((e) => e.textContent)).toEqual(['blocked', 'held 1']);
+    const head = headMarks.map((e) => e.outerHTML);
     cleanup();
-    expect(head.map((h) => h.replace(/<[^>]*>/g, ''))).toEqual(['blocked', 'held 1']);
-    expect(marks(render(<MailMarks mail={mixed} now={T0} />).container)).toEqual(head);
+    expect(marks(render(<MailMarks mail={mixed} now={T0} />).container).map((e) => e.outerHTML)).toEqual(head);
   });
 
   // Review 4681 A3 (spec §2.7, list rows lead with an icon): in the card each mail row leads with the mail icon, hidden
