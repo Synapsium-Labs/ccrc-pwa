@@ -56,10 +56,14 @@ export const KIT_LAUNCH_LANE = 'kit-launch';
 export const KIT_LAUNCH_WORKER_LANE = 'kit-launch-worker';
 export const KIT_LAUNCH_PLAIN_LANE = 'kit-launch-plain';
 export const KIT_LAUNCH_OVERLORD_LANE = 'kit-launch-overlord';
+/** The credential gateway's row (Kit W4; spec §5): in shadow the gateway runs every check on a session's call and records
+ *  its verdict on the Kit page, and calls no service; live, a call that passes every check is answered through the
+ *  service (Linear first, through the server's Linear proxy). */
+export const KIT_GATEWAY_LANE = 'kit-gateway';
 /** The lanes the Shadow lanes card has a row for, in the card's order. */
 export const LANE_ARM_LANES = [
   ROSTER_CARD_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE, ANCHOR_SLOT_LANE, APPROVAL_PARK_LANE, WORKING_IDLE_SLEEP_LANE, CAP_COUNTS_WORKING_LANE,
-  INVARIANTS_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_WORKER_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_OVERLORD_LANE,
+  INVARIANTS_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_WORKER_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_OVERLORD_LANE, KIT_GATEWAY_LANE,
 ] as const;
 /** The roles minted with a kit, each with its own row: the ONE table the mint (`kitRouteFor`) reads. */
 export const KIT_ROLE_LANES = {
@@ -98,7 +102,7 @@ export const LANE_ARM_SHADOW_LOGS: Readonly<Record<LaneArmLane, string | null>> 
   [ROSTER_CARD_LANE]: ROSTER_CARD_SHADOW_LOG, [CONTINUITY_LANE]: null, [LAUNCH_PROFILE_LANE]: null, [ANCHOR_SLOT_LANE]: null,
   [APPROVAL_PARK_LANE]: null, [WORKING_IDLE_SLEEP_LANE]: null, [CAP_COUNTS_WORKING_LANE]: null, [INVARIANTS_LANE]: null,
   [KIT_LAUNCH_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_WORKER_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_PLAIN_LANE]: KIT_LAUNCH_SHADOW_LOG,
-  [KIT_LAUNCH_OVERLORD_LANE]: KIT_LAUNCH_SHADOW_LOG,
+  [KIT_LAUNCH_OVERLORD_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_GATEWAY_LANE]: null,
 };
 /** The kit rows' shared confirm line: a package whose bytes are not on the fleet box stops the launch (K14). */
 const kitPackageLine = (who: string, layer: string): string => `${who} whose kit names a package that is not on the fleet box `
@@ -114,6 +118,8 @@ export const LANE_ARM_CONFIRM_EXTRA: Readonly<Partial<Record<LaneArmLane, string
   [KIT_LAUNCH_WORKER_LANE]: `${kitPackageLine('A worker', 'worker')} ${kitRoleLines('Each worker')}`,
   [KIT_LAUNCH_PLAIN_LANE]: `${kitPackageLine('A session the console creates', 'plain')} ${kitRoleLines('Each such session')}`,
   [KIT_LAUNCH_OVERLORD_LANE]: `${kitPackageLine('The Overlord', 'Overlord')} Its layer takes no package with a hook. ${kitRoleLines('The Overlord', 'it launches with its kit and its profile\'s own hooks and status line')}`,
+  [KIT_GATEWAY_LANE]: 'Its shadow record is the Kit page\'s gateway line; read it first if you have not. A launch credential is '
+    + 'attribution and an accident guard on one Unix user, not a wall: a process of that user can read another\'s files.',
 };
 
 /** The field of the `GET /api/runs` reply that carries the roster card's switch to the session hook (R-6's "Readers"):
@@ -384,6 +390,15 @@ export const LANE_ARM_TEXT = {
       liveNote: 'An Overlord created from now on launches with its pinned kit on its profile\'s own settings sources and hooks, '
         + 'and none of its account home\'s own plugins, skills or hooks; a swap, a resume or a restart keeps that kit. The '
         + 'Overlord already running keeps the launch it started with.',
+      gate: null,
+    },
+    [KIT_GATEWAY_LANE]: {
+      legend: 'Kit gateway',
+      shadowNote: 'A session\'s call to a service through the gateway is checked (its box token, who it is, its launch '
+        + 'credential, whether its kit names the service, the budget) and the verdict is recorded on the Kit page; the gateway '
+        + 'calls no service and answers that it is in shadow.',
+      liveNote: 'A call that passes every check is answered through the service, Linear first, through the server\'s Linear '
+        + 'proxy; the key stays on the server. Setting this back to Shadow stops the next call.',
       gate: null,
     },
   },

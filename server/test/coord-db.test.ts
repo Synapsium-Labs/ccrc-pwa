@@ -810,9 +810,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[147] (doc_comments, the accepted record of comments on a document section, D-9225),
     // and MIGRATIONS[148] (flow_outcomes, flows wave 3b),
     // and MIGRATIONS[149] (the three kit rows, kit-launch-worker, -plain and -overlord, seeded shadow, Kit W3),
-    // and MIGRATIONS[150] (flow_outcomes.evidence, flows wave 4a).
-    expect(COORD_SCHEMA_VERSION).toBe(151);
-    expect(MIGRATIONS.length).toBe(151);
+    // and MIGRATIONS[150] (flow_outcomes.evidence, flows wave 4a),
+    // and MIGRATIONS[151] (the kit-gateway row, seeded shadow, Kit W4).
+    expect(COORD_SCHEMA_VERSION).toBe(152);
+    expect(MIGRATIONS.length).toBe(152);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -1005,8 +1006,9 @@ describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-1
     // and MIGRATIONS[147] (doc_comments, section comments SC2),
     // and MIGRATIONS[148] (flows wave 3b),
     // and MIGRATIONS[149] (the three kit rows, Kit W3),
-    // and MIGRATIONS[150] (flows wave 4a); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(151);
+    // and MIGRATIONS[150] (flows wave 4a),
+    // and MIGRATIONS[151] (the kit-gateway row, Kit W4); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(152);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();
@@ -2792,6 +2794,7 @@ describe('coord.db: continuity_generations and continuity_cursor, the generation
       .toEqual([{ lane: 'anchor-slot', choice: 'shadow', updatedAt: 0 }, { lane: 'approval-park', choice: 'shadow', updatedAt: 0 },
         { lane: 'cap-counts-working', choice: 'shadow', updatedAt: 0 },
         { lane: 'continuity', choice: 'shadow', updatedAt: 0 }, { lane: 'invariants', choice: 'shadow', updatedAt: 0 },
+        { lane: 'kit-gateway', choice: 'shadow', updatedAt: 0 },
         { lane: 'kit-launch', choice: 'shadow', updatedAt: 0 }, { lane: 'kit-launch-overlord', choice: 'shadow', updatedAt: 0 },
         { lane: 'kit-launch-plain', choice: 'shadow', updatedAt: 0 }, { lane: 'kit-launch-worker', choice: 'shadow', updatedAt: 0 },
         { lane: 'launch-profile', choice: 'shadow', updatedAt: 0 },
