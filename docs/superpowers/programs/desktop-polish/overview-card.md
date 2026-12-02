@@ -1629,9 +1629,12 @@ Routing and Lane, open before, now start folded, which gives some of that height
   `workflow-strip`.
 - **A touch pointer at a desk.** Its one difference is the chevron, which `overview-card` measures in the browser under a
   touch context.
-- **Four rows, then See all, in the sheet at 390.** The sheet draws no list: on a phone the chat keeps its tasks, mail
-  and helpers strips, and the sheet's foldable sections are Session, Routing and Lane. So that view cannot be driven in
-  the sheet; `overview-card` drives it in both skins at 1440 and 1100 (section 8).
+- **Four rows, then See all, in the sheet at 390.** The sheet draws no Tasks, Mail or Helpers list: on a phone the chat
+  keeps its tasks, mail and helpers strips. The sheet's foldable sections are Session, Programme, PR, Landing, Routing and
+  Lane, none of them a list cut at four rows. So that view cannot be driven in the sheet; `overview-card` drives it in both
+  skins at 1440 and 1100 (section 8).
+- **A fold kept on the next session, in the sheet at 390.** The sheet's case reloads only; the desk's cases at 1440 and
+  1100 also open the next session, through the same store and key (section 9).
 
 ## 5. The pictures
 
@@ -1671,6 +1674,14 @@ The browser files run for real only in the merge queue, which is their arbiter.
   its count, folded and open, through one renderer the chat strip's head draws too, `MailMarks`; a mail row's status
   line and a running helper's meter stay under their row; the card's mail rows lead with an icon and its open mail list
   is no nested scroller; the fold store writes the folds in force; the column card is a containing block.
+- The second fix round (section 9): in the card a long sender is cut and an artifact path breaks anywhere, so neither
+  scrolls the card sideways; the fold store forgets the page's choices only when storage reads back, and on another tab's
+  write; the Mail heading's marks and its rows read one clock, and the mail strip given a clock starts no timer.
+- Departure `card-marks-reach-in`: the card colours the marks' classes, which the ui package emits, from its own sheet
+  (pills on their own ground, the held mark in the secondary ink where the chat strip's head uses the tertiary). The
+  sanctioned shape would be a modifier the ui package defines. Carried, not this wave.
+- Carried: the marks' explanations ride `title` only, so a keyboard or screen-reader user hears the word ("parked",
+  "held 1") and not the sentence, as in the chat strip's head before this wave.
 - No other deviation was found.
 
 ## 8. Fix round 1
@@ -1689,7 +1700,7 @@ coordinator ruled on each. What changed, in the order the round's commits tell i
   draws no mail strip). The strip's marks are now one exported renderer, `MailMarks`, over every delivery: the chat strip's
   head draws it, and `InspectorSection` takes an optional `marks` it draws in the fold button beside the count, folded and
   open, so the button's accessible name says them ("Mail 3 parked"). In the card they are small pills, each ink declared
-  beside its own ground (the attention ink for parked and blocked, the informational one for held), measured by the
+  beside its own ground (the attention ink for parked and blocked, the secondary ink for held, section 9), measured by the
   contrast gate in every theme. In the card each mail row leads with the mail icon, hidden from a screen reader; the chat
   strip's rows draw none. Under `rowsOnly` the strip drops its height cap and its rows their inner scroll, so the card
   scrolls as a whole and no mail row sits in a scroller with no focusable child.
@@ -1721,8 +1732,9 @@ mark); `mail-strip`, "rowsOnly rows lead with the mail icon; the chat strip rows
 height cap and the rows inner scroll; the chat strip keeps both"; `overview-card` in the browser, "a long column card,
 every fold open, adds no scroll height round it" in both skins (the pane and the detail column scrolled 1276 px for 791
 in Refined, 1272 for 763 in Instrument), and, given long subjects and a parked row, "… and its mail stays inside it" (13
-boxes past the card). "The head's marks are MailMarks" pins the one renderer and was green once `MailMarks` existed;
-M4 below shows it reds on a second copy.
+boxes past the card). "The head's marks are MailMarks" pins the one renderer and was green once `MailMarks` existed. It
+guards against the head's marks drifting from that renderer, no more: a faithful second copy in the head would pass it
+(section 9). M4 below, a one-line edit of the head's marks, was killed by the strip's older head-mark cases.
 
 Ten mutants, each a single edit on the scratch clone at the round's code head, each restored after its run:
 
@@ -1731,7 +1743,7 @@ Ten mutants, each a single edit on the scratch clone at the round's code head, e
 | M1 a write stores storage's words plus the toggle | `section-fold`: a write after a refused one |
 | M2 a write that took keeps the page's choices | `section-fold`: a write that took forgets the page's choices |
 | M3 the card's Mail heading drops the marks | `inspector`: the parked, blocked and held heading cases, and the cut-no-row case |
-| M4 the strip's head draws its own copy of the marks | `mail-strip`: "the head's marks are MailMarks", and five head-mark cases |
+| M4 a one-line edit of the strip head's marks | `mail-strip`: six head-mark cases |
 | M5 the chat strip's rows lead with the icon too | `mail-strip`: rowsOnly rows lead with the mail icon |
 | M6 the card's strip keeps its height cap | `mail-strip`: rowsOnly drops the strip height cap |
 | M7 the card's strip has no `min-width: 0` | `mail-strip` (the same case); `overview-card` in the browser: the long column card, both skins |
@@ -1762,3 +1774,95 @@ None is committed or attached.
 | The docs guards over this note | `docs-scans` green; the note's commit carries the `Ledger-Edit` trailer, and the pull request's ledger-guard check is the arbiter |
 | Mutants of the round's new guards | 10 of 10 killed |
 | The merge probe against `main` at `5727307774` | exit 0: no absorb |
+
+## 9. Fix round 2
+
+The second review found nothing red and one regression of the first fix round; the coordinator ruled on it and on nine
+smaller items. What changed:
+
+- **The fold store** (`fix(pwa): the fold store forgets the page's choices only when storage reads back, and on another
+  tab's write`). Since the first round a write that took forgot the page's choices, and `folds()` reads them alone when
+  storage cannot be read, so with reads throwing and writes taking the toggle did nothing. The choices are now forgotten
+  only when the read also works. And another tab's write to the key cleared the refused flag but kept the page's choices,
+  so a later refused write re-applied choices older than that tab's word; it now forgets them too. The cross-tab case
+  mounts a reader, so the `storage` event is heard (before, no hook was mounted and nothing listened).
+- **One clock for the Mail marks and rows** (`fix(pwa): the card's Mail heading marks and its rows read one clock`). The
+  heading's marks and the strip's rows each started their own 30 s clock, the heading's when the card drew it folded and
+  the rows' only when Mail opened, so near the held threshold the heading could say "held 1" over rows that said no such
+  thing. The Mail section keeps one clock and hands it to both, and `MailMarks` starts no timer when it is given one (the
+  chat strip's head hands it the strip's); nor, since the mutants below, does the strip, so the card's Mail section runs
+  exactly one timer. The chat strip is handed no clock and keeps its own.
+- **A long sender or an unbroken path** (`fix(pwa): a long sender or an unbroken artifact path never scrolls the card
+  sideways`). The first round's `overflow: visible` let a long sender id or an artifact path with no break in it run past
+  the card, and the column or the float scrolled sideways. In the card the sender is now cut with an ellipsis (its full
+  id is in the row's `title`) and the artifact list breaks anywhere; the chat strip's sheet names neither rule, pinned. The
+  long-card fixture gains a 90-character sender and one path segment of 120 characters.
+- **The proof.** The long-card case asserts that nothing is left folded after its loop, that no element of the open mail
+  list scrolls itself (and that the list stands taller than the chat strip's 320 px cap), and that the card does not
+  scroll sideways. A new browser case reads the folded Mail heading's parked mark as drawn: inside the heading's box, on
+  top, shown, with an ink that is not its ground, in both skins at 1440. A jsdom case puts a held and a blocked delivery
+  past the fourth row, so marks computed over the first rows would red. `helpers-rail`'s case title names the label.
+- **Words.** "The head's marks are MailMarks" guards the head's marks drifting from the one renderer, no more; the test's
+  comment and section 8 now say so. The comment that called the card's held mark the chat strip's tone is corrected (the
+  card uses the secondary ink, the chat strip's head the tertiary), and section 7 names the card's colouring of the ui
+  package's mark classes as the departure `card-marks-reach-in`. The comment on the containing block says the phone sheet
+  is not one (it scrolls in its body, which is not positioned), harmless while the sheet draws no Tasks, Mail or Helpers
+  list. Section 4's Not measured list names the sheet's other foldable sections, and gains the next-session half of the
+  fold at 390.
+- **Accepted, recorded:** `MailMarks` writes a space before the held mark, so the chat strip's head with a held delivery
+  gains one whitespace node it did not have before the first round; its accessible name reads the same words, spaced.
+- **Carried:** the marks' explanations ride `title` only (section 7).
+
+**Red first.** Each was run and seen failing through the supported runner with the local flag before its fix:
+`section-fold`, "another tab's write forgets the page's refused choices too" and "a write that takes while reads throw
+keeps the page's choice, so the toggle still folds"; `inspector`, "the heading's marks and the open rows read one clock,
+near the held threshold" (the rows said held under a heading that did not) and "the card's Mail section starts one timer,
+folded and open" (two once Mail opened); `mail-strip`, "the card cuts its sender and
+breaks its artifact paths; the chat strip's sheet does neither"; and `overview-card` in the browser, "a long column card,
+every fold open, …" in both skins, on the scratch clone with the card's sheet as it was: the card scrolled 682 px
+sideways, two boxes ran past it, and the sender was not cut.
+
+The mutants found one gap, closed in the round. Detaching only the heading's marks from the section's clock (N3) first
+survived: the heading and the section mount together, so their two clocks start at once and the threshold case cannot
+tell them apart. What tells them apart is a second timer, and the strip too started its own even when handed a clock. So
+the strip, like the marks, now starts no timer when given one (`fix(ui): the mail strip given a now starts no timer, so
+the card's Mail section runs one clock`), and `inspector`'s "the card's Mail section starts one timer, folded and open"
+counts them; red first on the strip as it was (two timers once Mail opened). Then N3 was killed. And the long card's
+measure read a missing strip as a crash when its loop opened too little (N10's first run); it now answers, so its closed
+count says why (`test(pwa): the long card's measure answers when Mail is folded, so its closed count says why`).
+
+Each mutant a single edit on the scratch clone at the round's code head, each restored after its run:
+
+| Mutant | Killed by |
+|---|---|
+| N1 a write that took forgets the page's choices though reads throw | `section-fold`: a write that takes while reads throw |
+| N2 another tab's write keeps the page's choices | `section-fold`: another tab's write forgets the page's refused choices too |
+| N3 the heading's marks keep a clock of their own | `inspector`: the Mail section starts one timer (after the strip's fix; it survived before) |
+| N3b the rows keep a clock of their own (the review's case) | `inspector`: one clock near the held threshold, and the Mail section starts one timer |
+| N4 `MailMarks` starts a timer though given a now | `mail-strip`: MailMarks given a now starts no timer; `inspector`: one timer |
+| N5 held counted over the first four deliveries only | `mail-strip`: the marks read every delivery |
+| N5b blocked read over the first four deliveries only | `mail-strip`: the marks read every delivery |
+| N6 the card's sender not cut (`flex: none` again) | `mail-strip`: the card cuts its sender; `overview-card` in the browser: the long column card, both skins |
+| N7 the card's artifact paths do not break | `mail-strip` (the same case); `overview-card`: the long column card, both skins (682 px sideways) |
+| N8 the heading's marks are not drawn (`display: none`) | `overview-card`: the folded heading's mark, both skins |
+| N9 the card's mail rows scroll in a 200 px box | `overview-card`: the long column card, both skins (the list stands under the 320 px floor) |
+| N9b the same in a 400 px box | `overview-card`: the long column card, both skins ("no inner scroller": the rows list scrolls) |
+| N10 the long card's loop opens one fold only | `overview-card`: the long column card, both skins ("nothing is left folded": 3 left) |
+
+**The figures.** Re-measured at the round's code head on the same fixture, both skins and both palettes, at 390, 1100,
+1440 and 1920, on arrival and open: all 32 views equal the wave's first measure (section 4). **The pictures:** none new;
+the card's look changes only where a sender is longer than its room, which the figures' fixture has not.
+
+**Evidence**, at the round's code head, each run through the supported runner with the local flag, one at a time:
+
+| What | Result |
+|---|---|
+| The whole pwa suite | 756 files green, 25,126 cases, 2 skipped |
+| Alone, section 8's 254 files (every changed suite, the readers of the card, the strips and the fold store, the design-system, boundary, hover and contrast guards, and the pwa tree scanners) | every file green, 12,333 cases. `docs-markdown` ended early once (exit 1, 25 of its 48 cases reported, no failed case printed; its log was overwritten by the next file's) and was green alone on the re-run, 48 cases; it is green in the whole suite above |
+| Contrast, review-contrast, and the gate | green in both runs above; ALL 13224 PASS |
+| The pwa type check (src, test and browser) and the ui type check | clean, clean |
+| Alone, the server's guards, section 6's 80 files (`deviation-refs` against a fresh `origin/main`) | every file green, 2,812 cases, 3 skipped |
+| Alone, browser files on this box's Chromium: `overview-card`, `overview-phone`, `helpers-rail`, `lanes-row`, `session-polish`, `instrument-desk` | every file green: 50, 18, 5, 89, 56, 33 |
+| The docs guards over this note | `docs-scans` green; the note's commit carries the `Ledger-Edit` trailer, and the pull request's ledger-guard check is the arbiter |
+| Mutants of the round's new guards | every one killed (the table above) |
+| The merge probe against `main` at `a30607b232` | exit 0: no absorb |
