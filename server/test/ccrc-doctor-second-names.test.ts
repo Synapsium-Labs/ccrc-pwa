@@ -2,8 +2,10 @@
 // name whose first name is installed in `$HOME/.local/bin` is the link `ccrc install` placed and reaches that same file.
 // The verdicts are `ccd/ccrc-second-names`' (the one decider the install spine places with); the check only reports them.
 // A FOREIGN file at an owed second name is reported first, because that name does not run ccrc's command; a name whose
-// old name is not installed is owed nothing, whatever stands at it. The
-// names also join `CCRC_SESSION_COMMANDS`, the commands the `path` check asks a session to reach bare.
+// old name is not installed is owed nothing, whatever stands at it (an unreadable dangling link reads `unmeasured` and
+// is refused instead). The names also join `CCRC_SESSION_COMMANDS`, the commands the `path` check asks a session to
+// reach bare. The rebrand's text phase: doctor's remedies name ccrc as `overlord` only where the decider proves that
+// name ours (`DR_CCRC`, the last describe), and as `ccrc` everywhere else.
 //
 // Fixture HOMEs only; the check runs alone, sourced from the checked-in files, as the pane-scope-stop suite runs its own,
 // so `$CCRC_HERE` is this checkout's `ccd/` and the decider is the one this branch ships.
@@ -19,6 +21,9 @@ removeTmpFixturesEachTest();
 installDoctorHooks();
 
 const DECIDER = join(REPO, 'ccd', 'ccrc-second-names');
+/** What a remedy adds when the build stamp carries no release version: where the tag the placeholder stands for is read
+ *  (review 4656 F6), naming ccrc by the name these boxes prove, the old one. */
+const NO_VERSION = '; the build stamp names no release version, so put the tag this box runs in the placeholder\'s place (ccrc version shows the build)';
 const PAIRS = (['ccrc', 'ccd', 'api'] as const).map((c) => commandNames(c) as readonly [string, string]);
 
 /** A fixture HOME whose `.local/bin` holds the named first names, each a small script, with the real `readlink` on
@@ -99,7 +104,7 @@ describe('second-names: overlord, ovd and overlord-api reach ccrc, ccd and the c
     // resolves no target (ccrc-update-phases pins the printed form getting past that). This box has no build stamp, so
     // the version is the placeholder; the stamped case below prints the version.
     expect(r.remedy).toBe(`  remedy: inspect it (ls -l "${b.bin}/ovd"); if it is not yours to keep, move it aside, then run: ccrc update --to <the version this box runs> --downgrade --force `
-      + '(it reinstalls the version this box runs, which places the name; without --to a converged box resolves nothing to install)');
+      + '(it reinstalls the version this box runs, which places the name; without --to a converged box resolves nothing to install)' + NO_VERSION);
     expect(readFileSync(join(b.bin, 'ovd'), 'utf8')).toBe('#!/bin/sh\necho somebody else\n');
     // A link that names something else is foreign as well, and two foreign names share the one sentence ("each").
     const c = box('ccrc-doctor-sn-foreign-link-', ['ccrc', 'ccd']);
@@ -111,7 +116,7 @@ describe('second-names: overlord, ovd and overlord-api reach ccrc, ccd and the c
   it('WARN when a second name is owed (not placed yet) or stale (its own link reaching nothing), each said apart, with the reinstall as the remedy', () => {
     const remedy = '  remedy: run: ccrc update --to <the version this box runs> --downgrade --force — it reinstalls the version this box runs, '
       + 'whose install places each owed second name as a link to its installed old name and removes a link of its own that reaches nothing '
-      + '(without --to a converged box resolves nothing to install)';
+      + '(without --to a converged box resolves nothing to install)' + NO_VERSION;
     const b = box('ccrc-doctor-sn-owed-', ['ccrc', 'ccd']);
     expect(check(b.home)).toEqual({
       line: 'WARN second-names: in $HOME/.local/bin, overlord, ovd: each is not in place yet as a link to its old name (the old names are untouched)',
@@ -140,6 +145,8 @@ describe('second-names: overlord, ovd and overlord-api reach ccrc, ccd and the c
     }
     expect(check(owed.home).remedy).toMatch(/^ {2}remedy: run: ccrc update --to v2\.3\.4 --downgrade --force — it reinstalls the version this box runs, /);
     expect(check(foreign.home).remedy).toMatch(/ then run: ccrc update --to v2\.3\.4 --downgrade --force \(it reinstalls the version this box runs, /);
+    // A stamped version needs no pointer at where the tag is read.
+    for (const b of [owed, foreign]) expect(check(b.home).remedy).not.toContain('names no release version');
   });
 
   it('PASS, saying so, when no old name is installed at all', () => {
@@ -171,5 +178,44 @@ describe('second-names: overlord, ovd and overlord-api reach ccrc, ccd and the c
     const r = check(b.home, `CCRC_HERE=${shq(join(b.home, 'nowhere'))}`);
     expect(r.line).toBe('SKIP second-names: this tree carries no ccrc-second-names, so the second command names could not be measured');
     expect(r.code).toBe(3);
+  });
+});
+
+describe('the remedy names ccrc by the proved name (rebrand phase 3, the text: DR_CCRC, from the decider\'s name verb)', () => {
+  it('ours: with `overlord` our link, the foreign WARN about another name tells the operator to run overlord update', () => {
+    const b = box('ccrc-doctor-sn-proved-ours-', ['ccrc', 'ccd']);
+    symlinkSync('ccrc', join(b.bin, 'overlord'));
+    writeFileSync(join(b.bin, 'ovd'), '#!/bin/sh\necho somebody else\n', { mode: 0o755 });
+    const r = check(b.home);
+    expect(r.line).toMatch(/^WARN second-names: in \$HOME\/\.local\/bin, ovd: each is not a link ccrc placed/);
+    expect(r.remedy).toContain(' then run: overlord update --to <the version this box runs> --downgrade --force (it reinstalls ');
+    expect(r.remedy).toContain('(overlord version shows the build)');
+    expect(r.remedy).not.toMatch(/\bccrc (update|version)\b/);
+  });
+
+  it('foreign: with something else at `overlord`, the remedy keeps ccrc, which this box has, and never the foreign name', () => {
+    const b = box('ccrc-doctor-sn-proved-foreign-', ['ccrc', 'ccd']);
+    writeFileSync(join(b.bin, 'overlord'), '#!/bin/sh\necho somebody else\n', { mode: 0o755 });
+    const r = check(b.home);
+    expect(r.line).toMatch(/^WARN second-names: in \$HOME\/\.local\/bin, overlord: each is not a link ccrc placed/);
+    expect(r.remedy).toContain(' then run: ccrc update --to <the version this box runs> --downgrade --force (it reinstalls ');
+    expect(r.remedy).not.toMatch(/\boverlord (update|version)\b/);
+  });
+
+  it('absent: with `overlord` owed and not placed, the owed WARN keeps ccrc', () => {
+    const b = box('ccrc-doctor-sn-proved-absent-', ['ccrc']);
+    expect(check(b.home).remedy).toMatch(/^ {2}remedy: run: ccrc update --to <the version this box runs> --downgrade --force — /);
+  });
+
+  it('a tree whose decider does not answer leaves the old names (DR_CCRC and DR_CCD), and so does a box with every name ours but no decider', () => {
+    const b = box('ccrc-doctor-sn-proved-nodecider-', ['ccrc', 'ccd']);
+    place(b);
+    const said = (here: string): string => {
+      const r = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(CCRC_SRC)}\nCCRC_HERE=${shq(here)}\n. ${shq(CHECKS_SRC)}\nprintf '%s %s\\n' "$DR_CCRC" "$DR_CCD"`],
+        { env: doctorEnv(b.home), encoding: 'utf8', timeout: 30_000 });
+      return r.stdout ?? '';
+    };
+    expect(said(join(REPO, 'ccd'))).toBe('overlord ovd\n');
+    expect(said(join(b.home, 'nowhere'))).toBe('ccrc ccd\n');
   });
 });

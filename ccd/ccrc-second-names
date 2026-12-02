@@ -12,6 +12,8 @@
 # second name that is not this file's link is `foreign` when its old name is installed (the name is owed, and `place`
 # refuses it, says why, and leaves it exactly as it is; doctor's `second-names` check reports it until the operator
 # moves it), and `idle` when its old name is not installed (nothing is owed there, so nothing is refused or touched).
+# The one exception at either name: a link that reaches nothing and whose target cannot be read reads `unmeasured`,
+# and `place` refuses it instead.
 #
 # THE ONE DECIDER. The install spine (`_inst_bins` in ccd/ccrc), the fallback installer (`deploy/deploy.sh`), uninstall
 # (`_uninst_tree_bins`) and doctor (`_check_second-names`) all ask this file, and none of them judges a second name
@@ -28,12 +30,13 @@
 #               not installed: it is still ours
 #   unmeasured  a link that reaches nothing and whose text could not be read (no `readlink`): never taken for foreign
 #   foreign     `<old>` is installed and `<bin>/<new>` is anything but its link: a file, a directory, a link to another
-#               file, or a link that reaches nothing
+#               file, or a link that reaches nothing (an unreadable one of those reads `unmeasured` instead)
 # A ROLLBACK to a build that does not know the names leaves each link standing and working: that build still places the
 # old names, so the link reaches its file and a later install reads it `ours`. An uninstall by such a build removes the
 # old names and never asks this file, so it leaves the links reaching nothing; their text reads `stale`, never
-# `foreign`. The next install of this build puts the old names back first, so each link reaches its file again, reads
-# `ours` and is re-used; the next uninstall of this build removes them. Neither ever refuses its own link.
+# `foreign`. The next install of this build first puts back the old names its role installs, so each such link reaches
+# its file again, reads `ours` and is re-used, and a link whose old name stays gone (`overlord-api` on a server-role
+# box) is removed by `place`; the next uninstall of this build removes them. Neither ever refuses its own link.
 #
 # THE VERBS (`<bin>` is the directory the old names are installed in, `$HOME/.local/bin` on a box):
 #   place <bin>   absent -> placed with `ln -sn` and no `-f`, then confirmed: `<bin>/<new>` must be a link that
@@ -48,12 +51,19 @@
 #   remove <bin>  ours and stale links removed; every other verdict left, and anything left at a name is named.
 #                 Exit 0, or 3 when a removal failed.
 #   check <bin>   the verdict lines. Exit 0, or 2 on bad usage.
+#   name <old> <bin>
+#                 the name a text should print for the command `<old>` on this box: its second name when the verdict
+#                 is `ours`, and `<old>` itself on every other verdict, because only `ours` proves the second name
+#                 reaches our file (a `foreign` one runs someone else's program; an `absent` one runs nothing). A
+#                 reader that prints a command for a person or a session to run (doctor's remedies first; the
+#                 rebrand's text phase) asks this once per run and never judges a name itself. Changes nothing. Exit
+#                 0, or 2 on bad usage (an `<old>` that is not in SECOND_NAMES, or an empty `<bin>`).
 set -u
 
 # @anchor second-names
 SECOND_NAMES=(ccrc:overlord ccd:ovd ccrc-api:overlord-api)
 
-_sn_usage() { printf 'usage: ccrc-second-names place|remove|check <bin dir>\n' >&2; exit 2; }
+_sn_usage() { printf 'usage: ccrc-second-names place|remove|check <bin dir>\n       ccrc-second-names name <old name> <bin dir>\n' >&2; exit 2; }
 
 _sn_verdict() {   # <bin> <old> <new> -> one verdict word on stdout
   local bin="$1" old="$2" new="$3" text
@@ -93,6 +103,16 @@ _sn_what() {   # <path> -> what is there, for a refusal's sentence
 }
 
 _sn_there() { [ -e "$1" ] || [ -L "$1" ]; }   # <path> -> 0 when anything stands at it, a dangling link included
+
+if [ "${1-}" = name ]; then   # name <old> <bin>: the proved name, read only
+  [ "$#" -eq 3 ] && [ -n "$3" ] || _sn_usage
+  for pair in "${SECOND_NAMES[@]}"; do
+    [ "${pair%%:*}" = "$2" ] || continue
+    if [ "$(_sn_verdict "$3" "$2" "${pair#*:}")" = ours ]; then printf '%s\n' "${pair#*:}"; else printf '%s\n' "$2"; fi
+    exit 0
+  done
+  _sn_usage
+fi
 
 [ "$#" -eq 2 ] || _sn_usage
 verb="$1" bin="$2"

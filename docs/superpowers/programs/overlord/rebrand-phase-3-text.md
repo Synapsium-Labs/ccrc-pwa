@@ -1,0 +1,167 @@
+# The rebrand to Overlord, phase 3, the text: C2.1, doctor names the proved command, notes for the ledger
+
+Run 4664 builds the first piece of the text phase of `docs/superpowers/specs/2026-11-29-overlord-rebrand-design.md`
+(section 4.2, section 5 and section 6). The text phase moves the text that names a command, for agents (C1) and for
+people (C2), to the second names `overlord`, `ovd` and `overlord-api` that PR B (#4008) places. This pull request is
+C2.1:
+
+- the second names' one decider gains a read verb, `ccrc-second-names name <old> <bin>`;
+- doctor's verdicts and remedies name `ccrc` and `ccd` by the name that verb proves on the box;
+- the wording carries from PR B's reviews (`rebrand-p3-placement-wording-carries`) and the test comment carry from PR A's
+  review (`rebrand-p3a-carries`).
+
+This note says:
+
+- the rule that decides where a new name may appear, and why;
+- what stays true on a box whose second names are not ours;
+- how the rest of the phase is split, and what each piece waits for;
+- the history replay hunk, which is held;
+- the two follow-ups, the skill caps, the dead labels, and corrections to the earlier notes;
+- the new guards and the test that goes red when each is removed (measured);
+- where the build departed from the brief, each by a slug.
+
+No deviation number was allocated, so each departure has a slug, and the coordinator mints its number when it folds this
+note into the ledger.
+
+This piece adds no dependence on the coding harness: the name is chosen by a script the product ships, and printed by
+the product's own doctor.
+
+## The rule, and why
+
+**A new command name appears only where the box's own decider proved it ours.** A text that an agent runs word for word,
+or that the operator pastes, is safe only when it names a file that is ours on the box where it runs. The old names are
+ours on every box, because the install spine places them. A second name is ours only where the decider answers `ours`.
+Measured on a fixture bin directory (never the live HOME):
+
+| What stands at `overlord-api` | The decider's verdict | What a reader following the text runs |
+|---|---|---|
+| Our link | `ours` | The real client |
+| Another program | `foreign`; `place` exits 3 and the install degrades | **That program.** `overlord-api mail ack 1 --json -` handed it the argument list and a standard input holding the session's id and uuid. A `mail send` would hand it the mail body too |
+| Nothing (a box below #4008, or a placement that failed) | `absent` | Exit 127. The mail loop breaks, and the delivery parks after its replays |
+
+The server has no reading of the second names: no cap names them, and nothing in `server/src`, `shared` or `agent/src`
+asks about them. So the text splits four ways:
+
+| Text | Which name it prints |
+|---|---|
+| Box-rendered: hook reasons and cards, the `ccd/lib` jq labels, the client's and `ccd`'s hints, doctor's and `ccrc`'s remedies | Asks the decider through `name`, once per run, and prints the second name only on `ours`, else the old one. No renderer judges a name itself |
+| Server-rendered: the mail nudge, mail and brief bodies, the continuity card, renewal prompts, `detail` strings | Keeps today's names (follow-up `rebrand-server-text-second-names-fact`) |
+| The skills, one static text in every home | Keep today's names (follow-up `rebrand-skills-move-at-removal`). No skill grows |
+| People text: README, docs, CLAUDE.md, the console | Names the new commands, with one sentence that the old names work on every box. A CLAUDE.md prohibition names both names; a console line for a lagging or rolled-back box keeps the old name |
+
+## What stays true on a degraded box
+
+On a box where `overlord-api` (or `overlord`, or `ovd`) is foreign or absent:
+
+| Reader | What they read |
+|---|---|
+| A session reading the nudge, a mail body, a brief or its card | The old path, exactly as today. Always ours |
+| A session reading a hook refusal or card (C1.1) | The name the decider proved on that box: the old one there |
+| A session following a skill | The old names, which every box has |
+| The operator reading doctor's output (this PR) or `ccrc`'s (C2.4) | The proved name. On that box doctor's `second-names` line warns and names the remedy |
+| The operator reading README or the console | `overlord …`, beside the sentence that `ccrc …` works on every box. A person sees doctor's warning; an agent does not |
+
+## How doctor asks
+
+`ccd/ccrc-doctor-checks` asks the decider once, when `cmd_doctor` sources it, through `_dr_proved_name`: `DR_CCRC` holds
+`overlord` or `ccrc`, and `DR_CCD` holds `ovd` or `ccd`. Every check's subshell reads the same two words. A tree with no
+decider, a decider that fails, or an answer that is not a plain name leaves the old name. The command words in verdict and
+remedy text are written `$DR_CCRC <verb>` and `$DR_CCD <verb>`. Comments, the commands doctor itself runs, patterns, path
+forms (`$HOME/.local/bin/ccd`), product nouns ("a bug in ccrc", "every ccd session") and `ccd`'s parsed output prefixes
+stay as they are. `ccrc-api` appears in doctor's text only as a path or a noun, so doctor asks no name for it.
+
+The healthy doctor fixture places `ccd` and an `ovd` link, and no `overlord`. So on it the `ccd` remedies read `ovd` and
+the `ccrc` remedies read `ccrc`, and the suites that pin a `ccd` remedy changed with it (listed under "What ran").
+
+## The split and its gates
+
+| Piece | Scope | Waits for |
+|---|---|---|
+| **C2.1** (this PR) | The decider's `name` verb; doctor's remedies; the carries | Nothing. No landing gate on the fleet update: on a box below #4008 the verb is absent, `_dr_proved_name` reads no answer, and doctor prints the old names |
+| **C2.2** the console | About 30 copy and remedy lines; the lagging-box and rollback lines keep the old name | A second worker, now |
+| **C1.1** agent text, box-rendered | Hook reasons and cards; `mail-hold.jq` and `roster-card.jq`; the client's and `ccd`'s hints; `ccd-entry.py`'s two lines; the label anchors in `rebrand-command-names` | Kit wave 13 PR B (run 4658), which holds the hook, `ccd/ccd`, `ccd/ccrc-api` and `shared/api.ts` |
+| **C2.4** the `ccrc` CLI's messages and `deploy/` | About 436 and 55 lines, through `name` | The same run, which holds `ccd/ccrc` |
+| **C2.3** the docs | README, CLAUDE.md, agent/CLAUDE.md, SECURITY.md, CONTRIBUTING.md, and their six pins | #4020, #4021 and the fleet box running a release with #4008 |
+| **H** the history replay hunk | Below | Held |
+
+## The held hunk
+
+`deploy/history-replay.mjs` is gate code, and under the rule above nothing teaches `overlord history` yet (the history
+skill, the card and coordinator clause 23 keep `ccrc history`), so the replay's new arms are not owed. The patch is kept
+ready for whichever piece first moves one of those:
+
+- `TAUGHT_NAMES = ['ccrc', 'overlord']`, with `allowedToolSpellings` built from it: six spellings, the old name's three
+  first, so `spelling-1` to `spelling-3` keep their meaning and index;
+- `STEP0B_PROBES` and `STEP0B_CHECKS` gain `spelling-4` to `spelling-6`;
+- the `card = taught[2]` comment says it still picks the card's old-name spelling, because the card still prints it;
+- a stale comment ("the three spellings") is corrected.
+
+What it costs when it goes in: the `probe` subcommand grows from 3 to 6 paid jobs, and step 0b's treatment probes from 7
+to 10 (still one batch at `BATCH_MAX` 10, repeated weekly by the unattended quiz). The next weekly quiz reads
+`code-changed` and pilots again. The tests that move with it are in `history-replay.test.ts` (the spellings list, the
+independently spelled commands, the probe rows and file list, and the step 0b check order), and one census row in
+`rebrand-command-names.test.ts` holds `TAUGHT_NAMES` equal to `commandNames('ccrc')`. The history coordinator says yes
+before any edit of the file.
+
+## Follow-ups, by slug
+
+- `rebrand-server-text-second-names-fact`: a measured per-node fact (for example, the agent reports the decider's verdicts
+  as an additive field) so that server-rendered text can name a proved second name. It is a new fact with a new owner, so
+  it is a wave of its own.
+- `rebrand-skills-move-at-removal`: the skills' command lines move at the removal phase (spec section 5, rule 5), which
+  already requires every box to be proven first.
+
+## Findings recorded
+
+- **The skill caps cannot rise for a rename.** `server/test/skill-size-ratchet.test.ts`, rules R4 and R5, lets a cap rise
+  and a file grow only by the bytes of a newly appended clause. `ccrc` to `overlord` and `ccrc-api` to `overlord-api` add
+  4 bytes each (`ccd` to `ovd` adds none). Moving every command form would add about 100 bytes to the coordinator skill
+  (2 bytes of headroom, 10 in its contract), 64 to the worker's (37), 24 to the reviewer's (0) and 48 to the history
+  skill's (8). Moving the skills therefore needs a trim of the same bytes, or an amendment of R4 and R5.
+- **The classifier's `why` labels are dead text.** `server/src/coord/approvalguard.ts` carries five labels naming old
+  commands, and no production code reads them: only the patterns are tested. Nothing is spent on them.
+- **Correction to PR A's note** (`rebrand-phase-3.md`, the history card row): the card's `describe` line is written by
+  `ccd/history/lib.mjs#CARD_DESCRIBE_CMD`, not by the hook; the hook only checks the card against `HISTORY_CARD_RE`.
+- **Correction to PR A's note** (row (a), the child prefilter's `*ovd*` and `*overlord*` dropped): case 1 fails on seven
+  new-name rows, not six (review 4561, C1). The failing-test count stays 1.
+- **Corrections to PR B's note** (`rebrand-phase-3-placement.md`), from review 4656 F1: the four mutation rows went stale
+  in its second fix round, because new cases there also go red. Row D1 fails 2 cases, F3a 3, F3b 2 and F1 2. This PR adds
+  cases to the same suites, so its own rows below are counted afresh.
+
+## The carries
+
+`rebrand-p3-placement-wording-carries` (review 4656):
+
+| Finding | Carried in |
+|---|---|
+| F2: the update case was managed but not converged | `ccrc-update-phases.test.ts`: the release is packed with `selfConvergedTree`, a control run of `--to` without `--force` stops at "nothing to do" and runs no staged install, and the title and comment say managed (`desired none`) and converged; the false "at its floor" claim is gone |
+| F3: the unmeasured exception to idle | The decider's rule 4 paragraph and its `foreign` verdict line; the two suites' headers |
+| F4: the rollback sentence was too general | The decider's header: the next install puts back the old names its role installs, and a link whose old name stays gone is removed by `place`. The same sentence in `ccd/ccrc` goes to C2.4, which holds that file |
+| F5: `--downgrade` matters on more than a restored update | Doctor's comment above `_check_second-names`: after a rollback, a hand downgrade or a restored update; the floor is never lowered |
+| F6: the placeholder version | Where the stamp carries no `vX.Y.Z`, both remedies end by saying so and pointing at `<proved name> version` for the build. `--downgrade` stays in the placeholder form |
+
+`rebrand-p3a-carries` (review 4561): the comment above the client's tie in `rebrand-command-names.test.ts` names only QZP
+and the mail-hold acknowledgement as spelling the client from ccrc's name; the prefilter glob meets it only as a
+substring. The assertion is kept.
+
+## The new guards, and their mutation rows
+
+MUTATION_ROWS
+
+## What ran
+
+WHAT_RAN
+
+## Departures
+
+- `doctor-asks-once-at-source`: the brief says each renderer asks once per run. Doctor asks when `cmd_doctor` sources the
+  checks file, not inside `cmd_doctor`, because `ccd/ccrc` is held by run 4658. The effect is the same: one ask per doctor
+  run, before any check.
+- `doctor-api-name-not-asked`: doctor asks no name for `ccrc-api`. Its two mentions in printed text are a path and a
+  noun, so there is nothing to print by a proved name.
+
+## Hook refusals met while building
+
+- The session hook refused a read-only `diff` run after a `cd` into a directory held in a variable, because it could not
+  resolve the directory and a deny rule names files under one it might be. Nothing ran. It was redone once with literal
+  absolute paths, as a read.
