@@ -196,3 +196,16 @@ export function docsRetryPlan(body: DocsFailureBody): DocsRetryPlan {
   if (typeof after === 'number' && Number.isFinite(after) && after >= 0) return { kind: 'auto', afterMs: after };
   return { kind: 'auto', afterMs: word === 'caps-unknown' ? DOCS_CAPS_UNKNOWN_RETRY_MS : 0 };
 }
+
+/** The docs word a not-ok answer reads as, for a decision that takes words: a docs word is itself, and each client slot is the
+ *  nearest word (W88's where ask: sign-in lost, a link that did not answer, a pre-Docs route, an unexpected response). The slot's
+ *  own sentence is still what a page says; this is classification only. */
+export function docsWhereWord(notOk: DocsNotOk): DocsFailure {
+  switch (notOk.s) {
+    case 'failed': return notOk.body.failure;
+    case 'auth': return 'unauthenticated';
+    case 'unreachable': return 'link-failed';
+    case 'no-docs-route': return 'unsupported';
+    case 'unexpected-response': return 'malformed-answer';
+  }
+}

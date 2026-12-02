@@ -11,14 +11,15 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import {
   DOCS_CLASS_CAP, DOCS_STALE_MS, contentClass, docsRefText, entryView, isDocsFolderLocation, isDocsQualifiedRef, parseDocsPage,
   type DocListPin, type DocPin, type DocsEntry, type DocsFailure, type DocsFailureBody, type DocsFileResponse, type DocsPageLocation,
-  type DocsRefreshFetch, type DocsRefSpec, type DocsTreeOk, type DocsTreeResponse,
+  type DocsRefreshFetch, type DocsRefSpec, type DocsTreeOk, type DocsTreeResponse, type DocsWhereOk,
 } from '../../../shared/docs';
 import { onAuthRegained } from '../lib/auth';
 import { onPageVisible } from '../lib/pageClock';
 import {
-  docsRetryPlan, type DocsClientSlot, type DocsFileAnswer, type DocsLoaders, type DocsNotOk,
-  type DocsRefreshLoaderAnswer, type DocsTreeAnswer,
+  docsRetryPlan, docsWhereWord, type DocsClientSlot, type DocsFileAnswer, type DocsLoaders, type DocsNotOk,
+  type DocsRefreshLoaderAnswer, type DocsTreeAnswer, type DocsWhereLoader,
 } from './failures';
+import type { WhereState } from './branchFallback';
 import { DOCS_RELIST_WORDS } from './docsText';
 import { openedRangePin, rangePinOf, rangeReadKey } from './range/rangePolicy';
 
@@ -876,5 +877,85 @@ export function useDocsVisit(page: DocsPageLocation | null, loaders: DocsLoaders
       changed();
     },
     setFragment,
+  };
+}
+
+// ===== W88 B6: the visit's `where` slot (spec 2026-12-02 section 2.3). It is a hook of its own beside the visit, so no hand-built
+// `DocsVisit` of a test moves: the screen mounts both, and one mount is one visit for both. =====
+
+/** One page key's where read: in flight, answered, or the answer that was not one. */
+type WhereEntry = { s: 'loading' } | { s: 'ok'; answer: DocsWhereOk } | { s: 'failed'; notOk: DocsNotOk };
+
+/** What the screen reads of the where slot. */
+export interface DocsWhereSlot {
+  /** The decision's input: `unasked` until an answer lands (an ask in flight is still `unasked`, so the one ask is not repeated). */
+  readonly state: WhereState;
+  /** The ask's failure as the loader gave it, for the line's sentence; null when the ask did not fail. */
+  readonly failed: DocsNotOk | null;
+  /** Ask the lookup for the open page, once per page key: a no-op when the key has an entry, the page is no path page, or the
+   *  loader has no `where`. The screen calls it only when the decision says `ask`. */
+  ask(): void;
+  /** Retry on the line: forgets a failed ask for the open page's key and asks again. Any other entry stays. */
+  retry(): void;
+}
+
+/** A path page's where key: its tree key, section and path (never a view or an `at`, which the decision never asks on). */
+function whereKey(page: DocsPageLocation | null): string | null {
+  if (page === null || page.kind !== 'path') return null;
+  return [treeKey(page.project, page.ref), page.section, page.path].join(NUL);
+}
+
+export function useDocsWhere(page: DocsPageLocation | null, loaders: Partial<DocsWhereLoader>): DocsWhereSlot {
+  const [, bump] = useReducer((n: number) => n + 1, 0);
+  const loadersRef = useRef(loaders);
+  loadersRef.current = loaders;
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  const entries = useRef(new Map<string, WhereEntry>());
+  const alive = useRef(false);
+  useEffect(() => {
+    alive.current = true;
+    // A sign-in that comes back ends the asks that were refused for want of it, as the index slot's `auth` ends: they are asked
+    // again by the next render's decision. Every other failed ask keeps its mark until Retry.
+    const unsubscribe = onAuthRegained(() => {
+      let dropped = false;
+      for (const [k, e] of entries.current) {
+        if (e.s === 'failed' && e.notOk.s === 'auth') { entries.current.delete(k); dropped = true; }
+      }
+      if (dropped) bump();
+    });
+    return () => { alive.current = false; unsubscribe(); };
+  }, []);
+  const ask = (): void => {
+    const p = pageRef.current;
+    const key = whereKey(p);
+    const read = loadersRef.current.where;
+    if (p === null || p.kind !== 'path' || key === null || read === undefined || entries.current.has(key)) return;
+    entries.current.set(key, { s: 'loading' });
+    void read.call(loadersRef.current, p.project, p.section, p.path).then((a) => {
+      entries.current.set(key, a.s === 'ok' ? { s: 'ok', answer: a.value.where } : { s: 'failed', notOk: a });
+      if (alive.current) bump();
+    }, (err: unknown) => {
+      // The entry is the mark that the one ask was made: a loader that rejects ends it as an unreachable answer, never a loop.
+      entries.current.set(key, { s: 'failed', notOk: { s: 'unreachable' } });
+      if (alive.current) bump();
+      throw err;
+    });
+  };
+  const key = whereKey(page);
+  const e = key === null ? undefined : entries.current.get(key);
+  const state: WhereState = e === undefined || e.s === 'loading' ? { s: 'unasked' }
+    : e.s === 'ok' ? { s: 'ok', answer: e.answer } : { s: 'failed', failure: docsWhereWord(e.notOk) };
+  return {
+    state,
+    failed: e?.s === 'failed' ? e.notOk : null,
+    ask,
+    retry: () => {
+      const k = whereKey(pageRef.current);
+      if (k === null || entries.current.get(k)?.s !== 'failed') return;
+      entries.current.delete(k);
+      ask();
+      bump();
+    },
   };
 }
