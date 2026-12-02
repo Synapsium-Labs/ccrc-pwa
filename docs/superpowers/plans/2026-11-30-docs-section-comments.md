@@ -736,14 +736,15 @@ the desk row; `pwa/browser/docs-compact-head.browser.test.ts`, `docs-drawer.brow
   list). `PhoneHead` and the desk head (`HeadRowAndLine`) both mount it; neither keeps a copy.
 - The desk row's entry: a `.docs-more` button, the last child of the row's actions on a leaf, an icon with no words at every
   stage (it never folds), sized as the row's other icons (the icon's own width under a mouse, a tap under a coarse pointer), named
-  "Page details". The desk panel follows the truth line, hidden while closed, and holds Print, Layout, Comment with its list and
-  the artifact list (the row's links and the truth line are not repeated). Escape in the button or the panel closes it and puts
-  the focus back on the button; a navigation closes it (`pageHeadKey`).
-- The four standing rules it moves, as the coordinator ruled (mail 47168): the page's name keeps the room it has today at every
-  width, and where the icon costs room the stage boundary moves, not the name; on a Docs tab at 1280 the action words may fold
-  one stage earlier only where Chrome shows no room; at the last stage the keyboard goes through the row's actions, Page
-  details, the truth line, then Open in browser; and the desk head's no-Page-details pins and the control-list count are pinned
-  again, each in the commit that changes the behaviour. No number in `pwa/browser/docsHeadBudgets.ts` moves (a stop and ask).
+  "Page details". The desk panel follows the row, before the truth line, hidden while closed, and holds Print, Layout, Comment
+  with its list and the artifact list (the row's links and the truth line are not repeated). Escape in the button or the panel
+  closes it and puts the focus back on the button; a navigation closes it (`pageHeadKey`).
+- The four standing rules it moves, as the coordinator ruled for this wave: the page's name keeps the room it has today at every
+  width, and where the icon costs room the stage boundary moves, not the name (at the last stage, where no boundary is left to
+  move, D-9266 says what the icon costs); on a Docs tab at 1280 the action words may fold one stage earlier only where Chrome
+  shows no room; at the last stage the keyboard goes through the row's actions, Page details, the open panel's controls, the
+  truth line, then Open in browser; and the desk head's no-Page-details pins and the control-list count are pinned again, each
+  in the commit that changes the behaviour. No number in `pwa/browser/docsHeadBudgets.ts` moves (a stop and ask).
 
 - [ ] **Step 1: Write the failing tests.** The desk head's jsdom file: Page details is the row's last control on a leaf, opens
   the panel with Print and Comment, closes on Escape with the focus back; none on a listing or an outside folder. The census and
@@ -865,6 +866,9 @@ filter has one home, and its mutant is aimed at that file (review 4481's A5). SC
 - **The session drawer's cases.** No gate and no second control: the drawer hosts the same `DocsHead`, so the
   **Comment** control in Page details appears there once this plan's SC4 and the drawer's build are both on `main`.
   Whichever of the two lands second adds the drawer's cases (its census and tap rows if they change, and one browser case).
+- **`x6-f1-fu-desk-last-stage-name-room`.** At the desk row's last stage the Page details icon's width comes off a cut name
+  (D-9266). Give the name its room back there under a coarse pointer, for example by moving one of the row's actions into Page
+  details at that stage. Filed by the coordinator; not wave 87's.
 - The spec's Later list.
 
 ## Deviations found
@@ -938,7 +942,8 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   comment's text box, `.docs-comment-text`, whose own rule in `docs.css` is three floors tall. The section select is the
   system's `<Select>`, which the census does not list. `tap-targets.test.tsx` checks both halves (the rules carry the floor; a
   rendered panel draws Comment there and never in the row). The limit this leaves: the desk head has no Page details, so a
-  reader opened at 600 px or wider has no Comment, while a phone-born reader widened keeps its one bar and its panel.
+  reader opened at 600 px or wider has no Comment, while a phone-born reader widened keeps its one bar and its panel. Repaid in
+  SC5 (D-9262): the desk row has Page details, with Comment in it.
 - **D-9238** (SC4) — the lazy headings job. The composer's headings come from the reader's own worker chunk, as a third
   optional flag on the render job (`headings: true`, beside `blocks` and `print`), not a job kind of its own and not a parse on
   the main thread. It runs on the composer's first open of a mount, and again on a later open after a failure, never with the
@@ -955,3 +960,23 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   the drawer, and the composer goes with it: text the server never refused is lost (a refused send's text is kept in the tab,
   and comes back when the composer opens again on that section). A stated limit, not built in SC4. Escape and the sheet's own
   close still close the composer alone, leaving the drawer and Page details open (`pwa/browser/docs-comments.browser.test.ts`).
+- **D-9262** (SC5.2) — the desk row's Page details and the four standing rules it moves. Page details has one owner in
+  `DocsHead.tsx` (`usePageDetails`, `PageDetailsButton`, `PageDetailsPanel`), mounted by the phone head and the desk head alike.
+  On a leaf (`docsHeadWords.ts#isLeafPage`, the rule `headLayoutFor` already used) the desk row's actions end in its button at
+  every stage: an icon, never folded, 24 px wide under a mouse and a whole tap under a coarse pointer, named "Page details",
+  with no freshness dot (the truth line beside it says that). Its panel (`DeskPageDetails`) follows the row, before the truth
+  line, so at the last stage the keyboard meets Page details, the open panel's controls, then Open in browser; it holds Print
+  and the Layout row (the same controls under the same drawn rules; the desk ROW still has neither), Comment with its list, and
+  the artifact list, which is read once when a desk leaf mounts, as the phone head's always was (a page load makes four
+  requests where it made three). The standing pins moved in the same commit: the desk control list has ten names, Page details
+  last; the no-Page-details pins now pin the entry; and on a Docs tab at 1280 the action words fold one stage earlier, because
+  Chrome measured no room for them beside the icon (the whole name and every crumb still shown, one line). No number in
+  `pwa/browser/docsHeadBudgets.ts` moved, and the control census needed no new key (the one button keeps one source site).
+- **D-9266** (SC5.2, the coordinator's ruling for this wave) — what the desk entry costs at the row's last stage. Ruling 1 (the
+  name keeps its room; a stage boundary moves instead) holds at every stage but the last, where no boundary is left to move. There
+  the entry's width comes off the name wherever the name is cut (the icon's own width under a mouse, a whole tap under a coarse
+  pointer), and the name never goes under its floor. The row's existing last give-way step (the actions wrap only once the name is
+  at its floor) therefore moves by the entry's width: in the instrument skin under a coarse pointer the wrap seam moves from below
+  900 px to between 900 and 920 px. The monotonic-name sweep for that skin and pointer starts its comparison at 920, and a row pins
+  what 900 now draws (the actions on a second line and the whole name), so the seam is held from both sides. The refined skin and
+  the mouse rows did not move. Later: `x6-f1-fu-desk-last-stage-name-room`.

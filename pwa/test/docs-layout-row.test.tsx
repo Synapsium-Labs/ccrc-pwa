@@ -157,13 +157,18 @@ describe('the Docs head and the layout rule (X2 P5.1)', () => {
       mountIt('review');
       expect(readerAction(), `${form}: Reader mode drawn in review under default-only`).toBeNull();
       if (form === 'desk') {
-        // D-9180: the desk's row has no Layout control; the note is its own line under the head's row, where the Print note sits,
-        // in the desk's words (the palette is where the layout is chosen).
-        expect(layoutSelect(), 'desk: a Layout control in the head').toBeNull();
+        // D-9180: the desk's ROW has no Layout control; the note is its own line under the head's row, where the Print note sits,
+        // in the desk's words (the palette is where the layout is chosen). SC5.2: Page details' panel, right after the row, holds
+        // the Layout row and the note beside it, as the phone's does.
+        const select = layoutSelect();
+        expect(select, 'desk: the Layout row in Page details').not.toBeNull();
+        expect(select!.closest('.docs-head-bar'), 'desk: a Layout control in the row').toBeNull();
+        expect(select!.closest('.docs-head > .docs-more-panel'), 'desk: the Layout row is in the panel').not.toBeNull();
         const deskNote = screen.getByText(READER_LAYOUT_TEXT.deskNote, { selector: 'p', exact: true });
         expect(deskNote.closest('.docs-actions'), 'desk: the note is inside the actions row').toBeNull();
         expect(deskNote.parentElement?.classList.contains('docs-head'), 'desk: the note is a line of the head').toBe(true);
-        expect(screen.queryByText(READER_LAYOUT_TEXT.note), 'desk: Page details\' words on the desk').toBeNull();
+        const panelNote = screen.getByText(READER_LAYOUT_TEXT.note, { selector: 'p', exact: true });
+        expect(panelNote.closest('.docs-layout-row')?.contains(select!), 'desk: Page details\' note is beside its select').toBe(true);
       } else {
         // Page details (the panel the bar and the compact row open) holds the Layout row and the note beside it, tied to the select.
         const select = layoutSelect();
@@ -254,15 +259,17 @@ describe('the Docs head and the layout rule (X2 P5.1)', () => {
     expect(DOCS_HEAD_TEXT.back).toBeTruthy();
   });
 
-  it('desk head: no Layout control in the actions row (D-9180)', () => {
-    // The desk's row is crowded at its widths: the layout is chosen from the command palette on every width, and Page details keeps
-    // the row. Over a ready frame in every layout the desk head draws no combobox and no Layout row anywhere.
+  it('desk head: no Layout control in the actions row (D-9180); Layout is in Page details\' panel (SC5.2)', () => {
+    // The desk's row is crowded at its widths: it has no Layout row, and the layout is chosen from Page details (its panel, which
+    // follows the row) or the command palette. Over a ready frame in every layout the row draws no combobox and no Layout row.
     atWidth(1280);
     for (const layout of READER_LAYOUTS) {
       render(<Harness frame={fakeFrame(layout)} />);
-      expect(layoutSelect(), `${layout}: a Layout select in the desk head`).toBeNull();
-      expect(document.querySelector('.docs-layout-row'), `${layout}: a Layout row in the desk head`).toBeNull();
+      expect(document.querySelector('.docs-head-bar .docs-layout-row'), `${layout}: a Layout row in the desk row`).toBeNull();
+      expect(layoutSelect()?.closest('.docs-head-bar') ?? null, `${layout}: a Layout select in the desk row`).toBeNull();
       expect(document.querySelector('.docs-actions')?.textContent ?? '', `${layout}: the word Layout in the actions row`).not.toContain(READER_LAYOUT_TEXT.label);
+      expect(layoutSelect()?.closest('.docs-head > .docs-more-panel'), `${layout}: the Layout select is in Page details' panel`).not.toBeNull();
+      expect(layoutSelect()!.value).toBe(layout);
       cleanup();
     }
     // CONTROL: Page details (the phone) still draws it over the same frame.

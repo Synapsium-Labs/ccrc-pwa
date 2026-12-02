@@ -139,7 +139,7 @@
   color: inherit; text-decoration: underline; text-underline-offset: 2px;
   overflow-wrap: anywhere;
 }
-.docs-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
+.docs-actions, .docs-details-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
 .docs-leaf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 
 /* — the full head as one row and one dense line (desk-nav Part B, D-8101). `DocsHead` draws back, the crumbs and the
@@ -259,6 +259,15 @@
    (fix round 1, F3; registered in design/audit.mjs's OPACITY_REGISTRY beside the compact bar's). */
 .docs-full .docs-action:has(> .docs-action-words) { text-decoration: none; }
 .docs-full .docs-action:disabled { opacity: 0.35; }
+/* Page details on the desk row (SC5.2): the row's last icon, sized as its other icon actions are (a 16 px icon between the
+   row's own 4 px padding, 24 px wide under a mouse; a whole tap under a coarse pointer), never the compact row's 44 px, so the
+   stage widths under a mouse move by that icon alone. The panel it opens is stacked, and its list of actions is
+   `.docs-details-actions`, not `.docs-actions`, so none of the row's rules for `.docs-actions` (pushed to the end, one line of
+   icons) lay it out. */
+.docs-full .docs-more { min-width: 0; padding: 0 var(--sp-1); }
+@media (pointer: coarse) {
+  .docs-full .docs-more { min-width: var(--tap-min); }
+}
 .docs-full > .docs-head-bar[data-words='off'] .docs-action-words { display: none; }
 @container docs-head (width < 530px) {
   .docs-action-words { display: none; }

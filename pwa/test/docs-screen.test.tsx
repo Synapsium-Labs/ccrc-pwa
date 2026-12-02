@@ -947,10 +947,13 @@ describe('one mount is one visit', () => {
     navigate('/docs/demo/specs/a.md');
     const { rerender, container } = render(<DocsScreen path="/docs/demo/specs/a.md" search="" parser={parser} />);
     await waitFor(() => expect(container.querySelector('article img')?.getAttribute('src')).toMatch(/^blob:/));
-    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    // Four: the tree, the file, the image, and (SC5.2) the document's artifact list, which the desk's Page details panel (drawn
+    // closed, as the phone head's always was) reads once on mount, shared by every mount of it.
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
+    expect(fetchSpy.mock.calls.filter(([u]) => /artifact/i.test(String(u))).length).toBe(1);
     rerender(<DocsScreen path="/docs/demo/specs/a.md" search="" parser={parser} />);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
     expect(container.querySelector('article img')?.getAttribute('src')).toMatch(/^blob:/);
   });
 

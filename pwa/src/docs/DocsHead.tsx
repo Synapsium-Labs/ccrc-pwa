@@ -14,7 +14,8 @@
 // phone-born bar remains on widening. While the tree is not `ok` the compact width draws back and the crumbs
 // (`CompactHead`). Other pages retain the existing header: at a wider
 // viewport, one row and one dense line (desk-nav Part B, D-8101), with back, crumbs and actions sharing `HeadRow`, action
-// words giving way first, and the dense truth line below. A desktop-born reader keeps its frame bar on narrowing.
+// words giving way first, and the dense truth line below. A leaf's row ends in Page details too (SC5.2, an icon at every stage,
+// `usePageDetails`), whose panel (`DeskPageDetails`) follows the row: Print, Layout, Comment and the artifacts. A desktop-born reader keeps its frame bar on narrowing.
 import {
   useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject,
@@ -37,7 +38,7 @@ import { docsLocation } from './docsLinks';
 import { pageHeadKey } from './docsLinkBase';
 import { ArtifactList } from './artifact/ArtifactList';
 import { DocCommentsMount } from './comments/DocComments';
-import { ROW_FOLD_STAGE, ROW_STAGES, fullHeadFormFor, headLayoutFor, type FullHeadForm, type RowStage } from './docsHeadWords';
+import { ROW_FOLD_STAGE, ROW_STAGES, fullHeadFormFor, headLayoutFor, isLeafPage, type FullHeadForm, type RowStage } from './docsHeadWords';
 import {
   DOCS_FOLDER_TEXT, DOCS_HEAD_TEXT, DOCS_TOOL_TEXT, ENTRY_BADGE_TEXT, EXPORT_WAIT_TEXT, GITHUB_REFUSAL_TEXT, VIA_SENTENCE,
   failureSentence, fillSentence, kib, relationSentence, servedRefText, shortCommit, slotSentence, worktreeLabel,
@@ -841,8 +842,9 @@ function ExportAction(p: {
 
 /** Print (spec 2026-11-18 4.6) in PAGE DETAILS only (the plan's "a Print row in Page details"; the coordinator's ruling): a `<button>`
  *  wearing `.docs-action`, with its word, in the compact row's panel (`CompactPanelTail`) and in the stacked actions the one bar's
- *  panel draws (`ActionsRow`). The desk row has none (it is where a fifth action broke the head's layout), and neither has the
- *  compact row's icon strip: the desk prints with Ctrl+P or the browser's menu, which mount from what is prepared (`usePrint`).
+ *  panel draws (`ActionsRow`), and in the desk's Page details (`DeskPageDetails`). The desk ROW has none (it is where a fifth action
+ *  broke the head's layout), and neither has the compact row's icon strip: the desk also prints with Ctrl+P or the browser's menu,
+ *  which mount from what is prepared (`usePrint`).
  *  It reads the Docs screen's print control (`PrintControlContext`), so it is drawn only where a body has published something to
  *  print, and never on a listing. "Print", or "Download to print" for a PDF or an HTML page (`printOffer`'s answer, which prints
  *  from its downloaded file); while Print waits for the parts' trees it reads "Preparing part k of n…" and is disabled with that
@@ -1026,12 +1028,15 @@ function ActionsRow(p: ActionInputs & { readonly form: FullHeadForm; readonly he
   // stacked list is the page's details), and only while the Docs screen's context offers it: a ready frame outside the plain view.
   const readerMode = useContext(ReaderModeContext);
   const reader = row && readerMode !== null && readerMode.offered ? readerMode : null;
-  // The Layout row (X2 P5.1): Page details' list only, one control (`LayoutRow`), drawn by `readerLayoutRowDrawn`. The desk's row has none
-  // (D-9180: it is crowded at its widths); the layout is chosen from the command palette there, and `DeskLayoutNote` says why reader mode
-  // is not offered.
+  // The Layout row (X2 P5.1): Page details' list only, one control (`LayoutRow`), drawn by `readerLayoutRowDrawn`. The desk's ROW has
+  // none (D-9180: it is crowded at its widths): Layout is in Page details at every width, the desk's panel (`DeskPageDetails`) included,
+  // and `DeskLayoutNote` says why reader mode is not offered.
   const layoutRow = !row && page.kind === 'path' && readerMode !== null && readerMode.layoutRowDrawn;
+  // Page details (SC5.2): the desk row's LAST child, an icon only at every stage of the row, drawn for a leaf. The panel it opens is
+  // `DeskPageDetails`, which `HeadRowAndLine` puts right after the row.
+  const details = row ? p.pageDetails ?? null : null;
   const { openInBrowserHref } = p;
-  if (target === null && committedHref === null && reader === null && !layoutRow && openInBrowserHref === null) return null;
+  if (target === null && committedHref === null && reader === null && !layoutRow && openInBrowserHref === null && details === null) return null;
   return (
     <div className="docs-actions">
       {reader !== null && <ReaderModeAction ctx={reader} />}
@@ -1057,6 +1062,7 @@ function ActionsRow(p: ActionInputs & { readonly form: FullHeadForm; readonly he
       {openInBrowserHref !== null && p.openInBrowserMoved !== true && (
         <OpenInBrowserAction href={openInBrowserHref} row={row} anchorRef={p.openInBrowserRef} />
       )}
+      {details !== null && <PageDetailsButton toggle={details} dot={null} size={16} tooltip />}
     </div>
   );
 }
@@ -1074,6 +1080,8 @@ interface ActionInputs {
   readonly openInBrowserMoved?: boolean;
   /** The desk row only: the ref that carries the focus when the anchor moves (`useFocusCarried`). */
   readonly openInBrowserRef?: (el: HTMLAnchorElement | null) => void;
+  /** The desk row only: Page details' disclosure (`HeadRowAndLine`'s), whose button the row draws last; absent: none. */
+  readonly pageDetails?: PageDetailsToggle;
 }
 
 /** The actions on a page, worked out once for either header (phone-header refinement (e)): View on GitHub's target (`null`: none),
@@ -1278,7 +1286,7 @@ function ProjectHead(p: {
     <header className="docs-head docs-full">
       <HeadRowAndLine
         page={page} crumbs={crumbs} listed={listed} actionInputs={actionInputs} visit={visit} receivedAt={receivedAt} now={now}
-        plainView={p.plainView === true}
+        plainView={p.plainView === true} explicitPlace={p.explicitPlace ?? null}
       />
       <PrintNote />
       {visit.updatedTo !== null && (
@@ -1416,6 +1424,32 @@ function HeadRow(p: {
   );
 }
 
+/** The desk's Page details panel (SC5.2): in the DOM right after the row and before the truth line, so at the row's last stage the
+ *  keyboard meets Page details, then this panel's controls while it is open, then Open in browser (which that stage moved to the
+ *  truth line's end). Print and the Layout row (the same controls, under the same drawn rules as the compact panel's), then the
+ *  page's comments, then its artifacts. It is the panel `PhoneHead` draws, minus the crumbs and the truth line the desk shows
+ *  anyway; docs.css's `.docs-full` row rules leave its own action list stacked. */
+function DeskPageDetails(p: {
+  readonly toggle: PageDetailsToggle; readonly page: Leaf; readonly file: DocsVisit['file']; readonly body: ExportBody | null;
+  readonly place: string | null;
+}): ReactNode {
+  const { page } = p;
+  const printed = useContext(PrintControlContext) !== null;
+  const framed = useContext(ReaderModeContext)?.layoutRowDrawn === true;
+  return (
+    <PageDetailsPanel toggle={p.toggle}>
+      {(printed || framed) && (
+        <div className="docs-details-actions">
+          <PrintAction />
+          <LayoutRow />
+        </div>
+      )}
+      <DocCommentsMount project={page.project} path={page.path} file={p.file} body={p.body} place={p.place} open={p.toggle.open} />
+      <ArtifactList scope={{ project: page.project, section: page.section, path: page.path }} />
+    </PageDetailsPanel>
+  );
+}
+
 /** The full head's row and its truth line (native Docs reader wave 73, fix round 2; the coordinator's ruling): the row's stage
  *  (`useRowStage`) is decided here, once, so that at the last stage the row draws no Open in browser and the truth line draws it
  *  at its end, in its words, and the page's name keeps the room it had before that action was drawn. One anchor at every stage,
@@ -1425,18 +1459,23 @@ function HeadRowAndLine(p: {
   readonly listed: { readonly tree: DocsTreeOk; readonly page: TreePage } | null;
   readonly actionInputs: Omit<ActionInputs, 'page' | 'tree'>;
   readonly visit: DocsVisit; readonly receivedAt: number; readonly now: number; readonly plainView: boolean;
+  /** The explicit place's fragment, the section a comment starts on; `null`: none. */
+  readonly explicitPlace: string | null;
 }): ReactNode {
   const ref = useRef<HTMLDivElement>(null);
   const { stage, readerWord } = useRowStage(ref);
   const anchorRef = useFocusCarried();
+  const details = usePageDetails(pageHeadKey(p.page), false);
   const href = p.actionInputs.openInBrowserHref;
   const moved = stage === ROW_STAGES.at(-1) && href !== null;
+  const leaf = isLeafPage(p.page) && p.listed !== null ? p.page : null;
   return (
     <>
       <HeadRow
         rowRef={ref} stage={stage} readerWord={readerWord} page={p.page} crumbs={p.crumbs} listed={p.listed}
-        actionInputs={{ ...p.actionInputs, openInBrowserMoved: moved, openInBrowserRef: anchorRef }}
+        actionInputs={{ ...p.actionInputs, openInBrowserMoved: moved, openInBrowserRef: anchorRef, pageDetails: leaf === null ? undefined : details }}
       />
+      {leaf !== null && <DeskPageDetails toggle={details} page={leaf} file={p.visit.file} body={p.actionInputs.exportBody} place={p.explicitPlace} />}
       {p.listed !== null && (
         <>
           <TruthLine
@@ -1555,14 +1594,64 @@ function CompactHead(p: Pick<CompactProps, 'page' | 'visit' | 'crumbs' | 'plainV
   );
 }
 
-/** What the phone head's disclosure hands the control that opens it: whether the panel is open, the panel's id, the ref the
+/** What Page details' disclosure hands the control that opens it: whether the panel is open, the panel's id, the ref the
  *  shell returns focus to on Escape (the control puts it on its button), and the tap and key handlers. */
-interface PhoneToggle {
+interface PageDetailsToggle {
   readonly open: boolean;
   readonly panelId: string;
   readonly button: RefObject<HTMLButtonElement | null>;
   readonly onToggle: () => void;
   readonly onKeyDown: (e: KeyboardEvent) => void;
+}
+
+/** THE one owner of Page details' disclosure (SC5.2), mounted by both heads: the phone head's shell and the desk's row. Its open
+ *  state, the panel's id, the button's ref, the toggle and Escape. The panel closes whenever `resetKey` changes (the desk: the page,
+ *  `pageHeadKey`; the phone: the swap between the row and the one bar, which is the state's own key). With `scoped`, a key
+ *  pressed outside the element the handler sits on (a sheet the panel's Share or Export opened, portalled out but bubbling here
+ *  through React's tree) is that sheet's own and does not close the panel. Escape returns focus to the button. */
+function usePageDetails(resetKey: string, scoped: boolean): PageDetailsToggle {
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState(resetKey);
+  if (key !== resetKey) {
+    setKey(resetKey);
+    setOpen(false);
+  }
+  const button = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const onKeyDown = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape' || !open) return;
+    if (scoped && (!(e.target instanceof Node) || !e.currentTarget.contains(e.target))) return;
+    e.stopPropagation();
+    setOpen(false);
+    button.current?.focus();
+  };
+  return { open, panelId, button, onToggle: () => setOpen((o) => !o), onKeyDown };
+}
+
+/** The Page details button, ⋯ (the compact row's, 20 px, with the freshness dot; the desk row's, 16 px like its other icons, with
+ *  none): named "Page details", or by what the dot says. */
+function PageDetailsButton(p: { readonly toggle: PageDetailsToggle; readonly dot: FreshDot; readonly size: 16 | 20; readonly tooltip?: true }): ReactNode {
+  const { toggle } = p;
+  return (
+    <button
+      ref={toggle.button} type="button" className="docs-more" aria-expanded={toggle.open} aria-controls={toggle.panelId}
+      aria-label={moreName(p.dot)} title={p.tooltip === true ? moreName(p.dot) : undefined}
+      onClick={toggle.onToggle} onKeyDown={toggle.onKeyDown}
+    >
+      <Icon name="ellipsis" size={p.size} />
+      {p.dot !== null && <span className="docs-more-dot" data-tone={p.dot} aria-hidden="true" />}
+    </button>
+  );
+}
+
+/** Page details' panel: a region in the page's flow under the row, `hidden` while closed, closed by Escape inside it. */
+function PageDetailsPanel(p: { readonly toggle: PageDetailsToggle; readonly children: ReactNode }): ReactNode {
+  const { toggle } = p;
+  return (
+    <div id={toggle.panelId} className="docs-more-panel" role="region" aria-label={DOCS_HEAD_TEXT.more} onKeyDown={toggle.onKeyDown} hidden={!toggle.open}>
+      {p.children}
+    </div>
+  );
 }
 
 /** The phone head once the tree is `ok` (phone-header refinements (a) to (h); the library 1.1 take-up plan, refinements (f) to
@@ -1585,27 +1674,12 @@ function PhoneHead(p: CompactProps & { readonly tree: DocsTreeOk; readonly bar: 
   const { page, visit, tree, bar } = p;
   const file = visit.file;
   const oneBar = bar !== null;
-  const [open, setOpen] = useState(false);
-  const [wasOneBar, setWasOneBar] = useState(oneBar);
-  if (wasOneBar !== oneBar) {
-    setWasOneBar(oneBar);
-    setOpen(false);
-  }
-  const button = useRef<HTMLButtonElement>(null);
-  const panelId = useId();
+  const toggle = usePageDetails(oneBar ? 'bar' : 'row', oneBar);
   const head = useHeadActions({
     page, tree, file, leafImage: p.leafImage, exportBody: p.exportBody, pageStore: p.pageStore,
     exportAssets: p.exportAssets, onPlainView: p.onPlainView, rangeOpened: visit.rangeOpened, openInBrowserHref: p.openInBrowserHref,
   });
   const dot = freshDot(freshnessChip(tree, p.receivedAt, visit.freshness, p.now).state);
-  const onKeyDown = (e: KeyboardEvent): void => {
-    if (e.key !== 'Escape' || !open) return;
-    if (oneBar && (!(e.target instanceof Node) || !e.currentTarget.contains(e.target))) return;
-    e.stopPropagation();
-    setOpen(false);
-    button.current?.focus();
-  };
-  const toggle: PhoneToggle = { open, panelId, button, onToggle: () => setOpen((o) => !o), onKeyDown };
   return (
     <header className={oneBar ? 'docs-head docs-compact docs-one-bar' : 'docs-head docs-compact'}>
       <div className="docs-compact-bar">
@@ -1614,10 +1688,7 @@ function PhoneHead(p: CompactProps & { readonly tree: DocsTreeOk; readonly bar: 
           ? <CompactControls {...p} head={head} dot={dot} toggle={toggle} />
           : <OneBarControls page={page} visit={visit} tree={tree} crumbs={p.crumbs} bar={bar} dot={dot} toggle={toggle} />}
       </div>
-      <div
-        id={panelId} className="docs-more-panel" role="region" aria-label={DOCS_HEAD_TEXT.more} onKeyDown={onKeyDown}
-        hidden={!open}
-      >
+      <PageDetailsPanel toggle={toggle}>
         {/* Keyed by the state, so the swap draws the panel's content anew, as the two heads did before this shell: a
             control focused inside the open panel is not left focused, hidden, once the swap closes it (D-8730). */}
         <Crumbs key={`${bar === null ? 'row' : 'bar'}:${p.crumbs.at(-1)?.href ?? ''}`} crumbs={p.crumbs} unfold />
@@ -1631,9 +1702,9 @@ function PhoneHead(p: CompactProps & { readonly tree: DocsTreeOk; readonly bar: 
               openInBrowserHref={p.openInBrowserHref}
             />
           )}
-        <DocCommentsMount project={page.project} path={page.path} file={file} body={p.exportBody} place={p.explicitPlace} open={open} />
+        <DocCommentsMount project={page.project} path={page.path} file={file} body={p.exportBody} place={p.explicitPlace} open={toggle.open} />
         <ArtifactList scope={{ project: page.project, section: page.section, path: page.path }} />
-      </div>
+      </PageDetailsPanel>
       {bar === null && p.plainView && <PlainViewNote />}
       <PrintNote />
       {visit.updatedTo !== null && (
@@ -1646,7 +1717,7 @@ function PhoneHead(p: CompactProps & { readonly tree: DocsTreeOk; readonly bar: 
 /** The compact row's controls after back (phone-header refinements (c) to (g)): the label, Share and Export as icons, and the
  *  Page details button, which opens the shell's panel. */
 function CompactControls(p: CompactProps & {
-  readonly tree: DocsTreeOk; readonly head: HeadActions; readonly dot: FreshDot; readonly toggle: PhoneToggle;
+  readonly tree: DocsTreeOk; readonly head: HeadActions; readonly dot: FreshDot; readonly toggle: PageDetailsToggle;
 }): ReactNode {
   const { page, visit, tree, head, toggle } = p;
   const file = visit.file;
@@ -1670,14 +1741,7 @@ function CompactControls(p: CompactProps & {
         />
       )}
       {readerMode !== null && readerMode.offered && <ReaderModeAction ctx={readerMode} compact />}
-      <button
-        ref={toggle.button} type="button" className="docs-more" aria-expanded={toggle.open} aria-controls={toggle.panelId}
-        aria-label={moreName(p.dot)}
-        onClick={toggle.onToggle} onKeyDown={toggle.onKeyDown}
-      >
-        <Icon name="ellipsis" size={20} />
-        {p.dot !== null && <span className="docs-more-dot" data-tone={p.dot} aria-hidden="true" />}
-      </button>
+      <PageDetailsButton toggle={toggle} dot={p.dot} size={20} />
     </>
   );
 }
@@ -1739,7 +1803,7 @@ const keepFrameFocus = (e: { preventDefault(): void }): void => e.preventDefault
  *  actions, in §4.5's order (`PhoneHead`). */
 function OneBarControls(p: {
   readonly page: Leaf; readonly visit: DocsVisit; readonly tree: DocsTreeOk; readonly crumbs: readonly DocsCrumb[];
-  readonly bar: ReaderBar; readonly dot: FreshDot; readonly toggle: PhoneToggle;
+  readonly bar: ReaderBar; readonly dot: FreshDot; readonly toggle: PageDetailsToggle;
 }): ReactNode {
   const { page, visit, tree, bar, toggle } = p;
   const readerMode = useContext(ReaderModeContext);

@@ -3965,8 +3965,9 @@ composer stays open, with its text and section, while the document is listed aga
 leaves the page or closes the drawer, and the text is kept in the tab and comes back on the next open. The coordinator reads and
 answers through `ccrc-api comments …`; a comment's words reach the coordinator only inside a fenced envelope.
 
-A reader opened at 600 px or wider draws the desk head, which has no Page details, so it has no Comment. A reader opened on a
-phone and then widened keeps its one bar and its Comment.
+At every width the reader has Page details. On the desk it is the last icon of the head's row, and it opens a panel under the
+row with Print, Layout, Comment and the document's artifacts. A reader opened on a phone and then widened keeps its one bar and
+its Comment.
 
 ## Attention, notifications and answering
 
