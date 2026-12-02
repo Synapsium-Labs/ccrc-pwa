@@ -726,4 +726,33 @@ describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
     expect(css).toMatch(/max-height:\s*min\(40vh, 320px\);/);
     expect(rule(shared, '.mail-strip-rows,\n  .task-rows')).toMatch(/overflow-y:\s*auto;/);
   });
+
+  // Review 4694 F1: in the card the sender is cut with an ellipsis and an artifact path breaks anywhere, so neither runs
+  // past the card (measured in the browser, `overview-card`'s long card). Those are the card's rules only: the chat strip
+  // names neither in its own sheet, so its rows are as they were.
+  it("the card cuts its sender and breaks its artifact paths; the chat strip's sheet does neither", () => {
+    const card = readFileSync(path.join(import.meta.dirname, '../src/inspector/overview.css'), 'utf8');
+    const ui = readFileSync(path.join(import.meta.dirname, '../../ui/src/components/mail-strip.css'), 'utf8');
+    const rule = (src: string, selector: string): string => {
+      const at = src.indexOf(`${selector} {`);
+      expect(at, selector).toBeGreaterThanOrEqual(0);
+      return src.slice(at, src.indexOf('}', at));
+    };
+    const from = rule(card, '.overview .mail-strip--rows .mail-strip-from');
+    expect(from).toMatch(/min-width:\s*0;/);
+    expect(from).toMatch(/overflow:\s*hidden;/);
+    expect(from).toMatch(/text-overflow:\s*ellipsis;/);
+    expect(from).not.toMatch(/flex:\s*none;/);
+    expect(rule(card, '.overview .mail-strip--rows .mail-strip-artifacts')).toMatch(/overflow-wrap:\s*anywhere;/);
+    // Every card rule naming the sender or the artifacts is the card strip's.
+    const selectors = card.split('}').map((b) => {
+      const end = b.lastIndexOf('*/', b.indexOf('{'));
+      return b.slice(end < 0 ? 0 : end + 2, b.indexOf('{')).trim();
+    })
+      .flatMap((s) => s.split(/,(?![^(]*\))/).map((x) => x.trim())).filter((s) => /mail-strip-(from|artifacts)\b/.test(s));
+    expect(selectors.length).toBeGreaterThan(1);
+    for (const s of selectors) expect(s, s).toMatch(/^\.overview \.mail-strip--rows /);
+    expect(ui).not.toMatch(/text-overflow/);
+    expect(ui).not.toMatch(/overflow-wrap:\s*anywhere/);
+  });
 });

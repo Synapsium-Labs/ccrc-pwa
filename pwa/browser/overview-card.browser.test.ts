@@ -63,6 +63,9 @@ const frames = (id: string): object[] => [
 // mail rows, every fold opened once (Tasks' "See all" and Mail's heading), so "the float never covers the
 // composer" reds when the float's height cap goes.
 const TALL = 'lane-a-project-a-long-ridge';
+/** Review 4694 F1: a sender id of 90 characters and a path whose one segment is 120 characters with no break in it. */
+const LONG_SENDER = 'lane-a-project-a-a-session-whose-name-runs-on-and-on-past-any-id-in-use-on-the-fleet-today'.slice(0, 90);
+const LONG_PATH = `/w/project-a/notes/${'abcdefghij'.repeat(12)}.md`;
 const tallFrames = (id: string): object[] => [
   backlogFrame(EVENTS),
   { type: 'tasks', tasks: Array.from({ length: 30 }, (_, i) => ({
@@ -70,10 +73,12 @@ const tallFrames = (id: string): object[] => [
     status: i === 0 ? 'in_progress' : 'pending',
   })) },
   // Subjects long enough to be cut in the card, and one delivery parked, whose status line is long too (fix round 1: the
-  // card's open mail list, uncapped, must still stay inside the card).
+  // card's open mail list, uncapped, must still stay inside the card); a sender id of 90 characters and an artifact path
+  // with one unbroken segment of 120 (fix round 2, review 4694 F1: each made the card scroll sideways).
   { type: 'mail', mail: Array.from({ length: 12 }, (_, i) => ({
-    id: i + 1, deliveryId: i + 1, at: NOW * 1000 - 30_000 - i * 60_000, fromId: 'coordinator', toId: id, runId: 3,
-    kind: 'question', subject: `question ${i + 1} for the worker, a subject long enough to be cut in the card`, artifacts: [],
+    id: i + 1, deliveryId: i + 1, at: NOW * 1000 - 30_000 - i * 60_000, fromId: i === 4 ? LONG_SENDER : 'coordinator', toId: id,
+    runId: 3, kind: 'question', subject: `question ${i + 1} for the worker, a subject long enough to be cut in the card`,
+    artifacts: i === 5 ? [LONG_PATH] : [],
     state: i === 1 ? 'queued' : 'delivered', attempts: i === 1 ? 7 : 0, lastError: i === 1 ? 'draft-present' : null,
     ...(i === 1 ? { parkedAt: NOW * 1000 - 120_000 } : {}),
     lastGate: null, gateCount: 0, gateSince: null, gateAt: null,
@@ -494,7 +499,7 @@ describe('the sections fold from their headings (wave H)', () => {
           await page.waitForFunction((n) => document.querySelectorAll(n.sel).length < n.was, { sel: closedFold, was });
         }
         await page.waitForTimeout(200);
-        const m = await page.evaluate(() => {
+        const m = await page.evaluate((sender) => {
           const card = document.getElementById('overview')!;
           const grown: string[] = [];
           for (let el: Element | null = card.parentElement; el !== null; el = el.parentElement) {
@@ -502,21 +507,78 @@ describe('the sections fold from their headings (wave H)', () => {
           }
           // The open mail list has no scroller of its own (review 4681 A5), so nothing may push it wider than the card.
           const right = card.getBoundingClientRect().right - card.clientLeft;
+          const strip = card.querySelector('.mail-strip')!;
+          const from = [...card.querySelectorAll<HTMLElement>('.mail-strip-from')].find((e) => e.textContent === sender);
           return {
+            closed: card.querySelectorAll('[aria-expanded="false"]:is(.insp-more, .insp-fold)').length,
             hidden: card.querySelectorAll('.insp-tasks .sr-only').length,
             content: card.scrollHeight, room: card.clientHeight, grown,
             mail: card.querySelectorAll('.mail-strip-row').length,
-            wide: [...card.querySelectorAll('.mail-strip, .mail-strip-row')]
+            wide: [...card.querySelectorAll('.mail-strip, .mail-strip-row, .mail-strip-from, .mail-strip-artifacts')]
               .filter((e) => e.getBoundingClientRect().right > right + 1).length,
             sideways: card.scrollWidth - card.clientWidth,
+            // Review 4694 F8: no element of the open mail list scrolls itself (an overflow that scrolls, and more to show
+            // than it stands), and the strip stands as tall as its rows.
+            scrollers: [strip, ...strip.querySelectorAll('*')].filter((e) => {
+              const s = getComputedStyle(e);
+              return /auto|scroll/.test(s.overflowY) && e.scrollHeight > e.clientHeight + 1;
+            }).map((e) => e.className),
+            stripTall: strip.getBoundingClientRect().height,
+            senderCut: from === undefined ? null : from.scrollWidth > from.clientWidth,
+            paths: card.querySelectorAll('.mail-strip-artifacts li').length,
           };
-        });
+        }, LONG_SENDER);
+        expect(m.closed, 'every fold opened: nothing is left folded').toBe(0);
         expect(m.hidden, 'not vacuous: hidden descriptions in the card').toBeGreaterThan(4);
         expect(m.content, 'not vacuous: the card is longer than its room').toBeGreaterThan(m.room);
         expect(m.grown, 'no ancestor of the card scrolls taller than it stands').toEqual([]);
         expect(m.mail, 'not vacuous: every mail row drawn').toBe(12);
-        expect(m.wide, 'no mail row, nor the strip, runs past the card').toBe(0);
+        expect(m.senderCut, 'not vacuous: the 90-character sender is drawn, and cut').toBe(true);
+        expect(m.paths, 'not vacuous: the long artifact path is drawn').toBe(1);
+        expect(m.stripTall, 'not vacuous: the open mail list is taller than the chat strip\'s cap (320 px)').toBeGreaterThan(320);
+        expect(m.scrollers, 'the open mail list has no inner scroller').toEqual([]);
+        expect(m.wide, 'no mail row, sender, path list, nor the strip, runs past the card').toBe(0);
         expect(m.sideways, 'the card does not scroll sideways').toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+  }
+
+  // Review 4694 F8 (and F7's not-measured item): the folded Mail heading's mark as drawn. A parked delivery in the long
+  // card: Mail starts folded, and its heading draws the parked mark beside the count, inside the heading's box, on top
+  // (nothing covers it), with an ink that is not its ground.
+  for (const skin of SKINS) {
+    it(`${skin} at 1440: Mail folded, its heading draws the parked mark beside the count, and it is visible`, async () => {
+      const { ctx, page, errors } = await openSession({ skin, theme: PHOSPHOR, width: 1440 }, TALL);
+      try {
+        expect((await measure(page)).placement).toBe('column');
+        const mail = page.locator(heading(/Mail/));
+        await mail.waitFor({ timeout: 20_000 });
+        await mail.scrollIntoViewIfNeeded();
+        const r = await page.evaluate(() => {
+          const b = [...document.querySelectorAll('#overview .insp-fold')]
+            .find((x) => x.querySelector('.insp-fold-name')?.textContent === 'Mail')!;
+          const mark = b.querySelector<HTMLElement>('.insp-fold-marks .mail-strip-parked-mark');
+          if (mark === null) return null;
+          const s = getComputedStyle(mark);
+          const box = mark.getBoundingClientRect();
+          const head = b.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return {
+            expanded: b.getAttribute('aria-expanded'), text: mark.textContent, drawn: box.width > 4 && box.height > 4,
+            shown: s.display !== 'none' && s.visibility === 'visible' && Number(s.opacity) > 0.5,
+            inside: box.left >= head.left - 1 && box.right <= head.right + 1 && box.top >= head.top - 1 && box.bottom <= head.bottom + 1,
+            onTop: hit !== null && (hit === mark || mark.contains(hit)),
+            inked: s.color !== s.backgroundColor,
+          };
+        });
+        expect(r, 'the folded heading draws a parked mark').not.toBeNull();
+        expect(r!.expanded, 'Mail is folded').toBe('false');
+        expect(r!.text).toBe('parked');
+        expect(await page.locator('#overview').getByRole('button', { name: 'Mail 12 parked', exact: true }).count(), 'beside the count, in the name').toBe(1);
+        expect(r, 'drawn, shown, inside the heading, on top, inked').toMatchObject({ drawn: true, shown: true, inside: true, onTop: true, inked: true });
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();

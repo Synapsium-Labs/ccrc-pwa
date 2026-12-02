@@ -42,7 +42,9 @@
    320 px track (its width less the inset on both sides, and the inset as margins), so the track, and the chat's box
    beside it, are the same width as before the panel. It is a containing block (review 4681's split vote, measured): a
    row's visually hidden text is absolutely positioned, and without one here its box stood below a long card and the pane
-   round it scrolled 485 px past its height at 1440. The float is absolute and the sheet fixed, so each is one already. */
+   round it scrolled 485 px past its height at 1440. The float is absolute, so it is one already. The phone sheet is not:
+   it scrolls in its body, which is not positioned; that is harmless while the sheet draws no Tasks, Mail or Helpers list,
+   the rows that carry such text. */
 .overview--column {
   position: relative;
   width: calc(320px - 2 * var(--sp-3));
@@ -148,7 +150,9 @@
 
 /* THE MARKS beside a heading's count (review 4681 F1: Mail's `MailMarks`, parked or blocked, and held N, which the folded
    heading must still show): words in small pills, each ink declared beside its own ground, as the count's. The blocked and
-   parked fate in the attention ink; the held description in the informational one, as in the chat strip. */
+   parked fate in the attention ink; the held description in the secondary ink, a step stronger than the chat strip's
+   tertiary, since here it stands in a pill on its own ground. These rules colour classes the ui package emits, a reach-in
+   the task note names as the departure `card-marks-reach-in`. */
 .overview .insp-fold-marks {
   display: inline-flex;
   align-items: center;
@@ -322,9 +326,21 @@
   flex-wrap: wrap;
   padding: var(--sp-1) 0;
 }
-.overview .mail-strip--rows .mail-strip-from,
+/* The sender is cut with an ellipsis too, and an artifact path breaks anywhere (review 4694 F1): a long sender id or one
+   unbroken path segment would otherwise run past the card, and the column or the float would scroll sideways. The full
+   sender is in the row's `title`. The chat strip keeps its own rules. */
+.overview .mail-strip--rows .mail-strip-from {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .overview .mail-strip--rows .mail-strip-kind {
   flex: none;
+}
+.overview .mail-strip--rows .mail-strip-artifacts {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .overview .mail-strip--rows .mail-strip-subject {
   flex: 1 1 0;
