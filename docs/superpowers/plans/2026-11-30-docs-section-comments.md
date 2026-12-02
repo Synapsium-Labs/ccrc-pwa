@@ -640,13 +640,13 @@ drawer's cases.
 - Consumes: `commentOffer`, `CommentSheet`, `CommentList`.
 - Produces: the mount.
 
-- [ ] **Step 1: Write the failing census and tap rows.** A control that cannot be placed without changing an existing
+- [x] **Step 1: Write the failing census and tap rows.** A control that cannot be placed without changing an existing
   entry, floor row, budget, or a head test's action list is a stop-and-ask.
-- [ ] **Step 2: Run** each. Expected: FAIL.
-- [ ] **Step 3: Implement** the mount.
-- [ ] **Step 4: Run** them, the four head tests above and the head browser suites. Expected: PASS, the head tests
+- [x] **Step 2: Run** each. Expected: FAIL.
+- [x] **Step 3: Implement** the mount.
+- [x] **Step 4: Run** them, the four head tests above and the head browser suites. Expected: PASS, the head tests
   unchanged.
-- [ ] **Step 5: Commit** `feat(docs): comment on a section from the page reader (SC4.3)`.
+- [x] **Step 5: Commit** `feat(docs): comment on a section from the page reader (SC4.3)`.
 
 ### Task SC4.4: The real browser
 
@@ -656,14 +656,14 @@ drawer's cases.
 
 **Interfaces:** consumes the whole of SC4; produces nothing new.
 
-- [ ] **Step 1: Write the test.**
+- [x] **Step 1: Write the test.**
   - Jump to a section, open Comment, see the destination, send, and see Queued.
   - `owner-changed` from a fake server keeps the text.
   - No owner says why.
 
   The fast PR run skips the browser leg, so run this test locally; the merge queue runs it.
-- [ ] **Step 2: Run** it through `ccrc test` with `--config vitest.browser.config.ts`. Expected: PASS.
-- [ ] **Step 3: Commit** `test(docs): section comments in a real browser (SC4.4)`.
+- [x] **Step 2: Run** it through `ccrc test` with `--config vitest.browser.config.ts`. Expected: PASS.
+- [x] **Step 3: Commit** `test(docs): section comments in a real browser (SC4.4)`.
 
 ---
 
@@ -776,3 +776,20 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   `renderEnvelope` would put a second grammar inside the mail path. The fence is `fenceFor` over the whole envelope, its
   third user after `renderEnvelope` and `renderInboxEntry`, shared and not copied, so no backtick run in any text closes it.
   `server/test/doc-comments-envelope.test.ts` proves it by attack.
+- **D-9237** (SC4) — the new control against the census and the tap budgets. Comment is drawn in Page details only, before
+  the artifact list, in the compact row's panel and the one bar's alike (`DocsHead.tsx#PhoneHead`, through
+  `docs/comments/DocComments.tsx#DocCommentsMount`), so the head's action row, its four tests (`docs-desk-head`,
+  `docs-compact-head`, `docs-one-bar`, `docs-screen`) and `pwa/browser/docsHeadBudgets.ts` do not move: they ran unchanged and
+  green. Two census entries are new and no existing one changed: Comment, a `<button>` on `.docs-action` as Print is, and the
+  comment's text box, `.docs-comment-text`, whose own rule in `docs.css` is three floors tall. The section select is the
+  system's `<Select>`, which the census does not list. `tap-targets.test.tsx` checks both halves (the rules carry the floor; a
+  rendered panel draws Comment there and never in the row). The limit this leaves: the desk head has no Page details, so a
+  reader opened at 600 px or wider has no Comment, while a phone-born reader widened keeps its one bar and its panel.
+- **D-9238** (SC4) — the lazy headings job. The composer's headings come from the reader's own worker chunk, as a third
+  optional flag on the render job (`headings: true`, beside `blocks` and `print`), not a job kind of its own and not a parse on
+  the main thread. It runs on the composer's first open of a mount, and again on a later open after a failure, never with the
+  page's render, so an ordinary render posts, renders and parses exactly as before (a counter pins no html parse). It renders
+  under the page's own caps with highlighting off, so its ids are the page's (a case compares them with the page's and print's
+  renders). `renderTree.ts#renderedHeadings` keeps a heading only where the shared line check accepts its lines; to ask that
+  check of many headings, `shared/docComments.ts#headingAtSourceLines` takes text already split, and `headingAtLines` is that
+  call after one split, the same answers.
