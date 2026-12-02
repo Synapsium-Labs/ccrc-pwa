@@ -168,7 +168,7 @@ describe('the moved controls: their cards, in the section\'s order', () => {
   });
 
   it('the designation card\'s purpose no longer sends Start, Open and Rebind to the Throne Room', () => {
-    expect(SETTINGS_CARDS.overlord.designation.purpose).not.toMatch(/Throne Room/);
+    expect(SETTINGS_CARDS.overlord.designation.purpose).not.toMatch(/Start|Open|Rebind/);
     expect(SETTINGS_CARDS.overlord.session.purpose).toMatch(/Start/);
     expect(SETTINGS_CARDS.overlord.ladder.purpose).toMatch(/Pause/);
   });

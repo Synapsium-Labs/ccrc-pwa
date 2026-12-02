@@ -1,7 +1,7 @@
-// The Overlord place's body part: its words and its pure deciders (Overlord W1 home B, Task 5; spec 2026-11-09 §3.1, §3.2, §6.4;
-// plan `w1-home.md` Task 5). Ring L1: no store, no React, no DOM, no clock and no `lib/api.ts`; it imports types, L0 shared
-// vocabulary and other L1 modules only, and `now` is always an argument. `BodyPart.tsx` (L4) draws what these answer and
-// decides nothing.
+// The Overlord's body part and the Throne Room's own lines: their words and their pure deciders (Overlord W1 home B, Task 5; spec
+// 2026-11-09 §3.1, §3.2, §4, §6.4; plan `w1-home.md` Task 5; Overlord wave 299). Ring L1: no store, no React, no DOM, no clock and
+// no `lib/api.ts`; it imports types, L0 shared vocabulary and other L1 modules only, and `now` is always an argument. `BodyPart.tsx`
+// (L4, drawn in Settings › The Overlord since wave 299) and `OverlordPlace.tsx` (L4) draw what these answer and decide nothing.
 //
 // WHICH CONTROLS A STATE DRAWS is one table (`BODY_CONTROLS`), read by `bodyControlsOf` and by the tests alike:
 // - `none` and `failed-start` draw Start (the second as "Start again", with the failed attempt's sentence);
@@ -136,6 +136,37 @@ export const ATTEMPT_OUTCOME_TEXT: Readonly<Record<AttemptOutcome, string>> = {
 /** The outcome as a sentence. `ATTEMPT_OUTCOME_MAP` is the wire's vocabulary: a word outside it is drawn raw. */
 export function attemptOutcomeText(outcome: string): string {
   return Object.hasOwn(ATTEMPT_OUTCOME_MAP, outcome) ? ATTEMPT_OUTCOME_TEXT[outcome as AttemptOutcome] : `The last start failed (${outcome}).`;
+}
+
+// ── the Throne Room's own lines (Overlord wave 299) ──
+//
+// The Throne Room is the Overlord's session: the chat under a slim header. Start, Open, Rebind, Restart and the ladder live in
+// Settings › The Overlord, so the place names where they are and never draws one.
+
+export const THRONE_WORDS = {
+  /** The header's name for the Overlord. */
+  name: 'The Overlord',
+  /** The gear's accessible name. */
+  gear: "The Overlord's settings",
+  /** The link to the settings screen, inside a sentence. */
+  settingsLink: 'Settings › The Overlord',
+  /** Before the link, when no Overlord is designated. */
+  noneLead: 'Start one in',
+  /** Before the link, after a failed first start's outcome. */
+  failedLead: 'Start it again in',
+  /** A latch's link to its card. */
+  latchLink: 'Clear it in Settings',
+  /** The report panel's toggle. */
+  reports: 'Reports',
+} as const;
+
+/** What the place says of Start in a state: nothing while an Overlord is bound or starting, or while the read is unanswered (the
+ *  header's designation word says it); `none` with no Overlord designated, and `failed` with the failed first start's sentence. */
+export type StartNote = { readonly kind: 'none' } | { readonly kind: 'failed'; readonly outcome: string } | null;
+export function startNoteOf(d: DesignationState): StartNote {
+  if (d.kind === 'none') return { kind: 'none' };
+  if (d.kind === 'failed-start') return { kind: 'failed', outcome: attemptOutcomeText(d.outcome) };
+  return null;
 }
 
 /** A pending attempt, from the designation read: its session, its kind and its deadline. Null unless an answered (or stale)

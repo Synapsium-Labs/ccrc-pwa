@@ -7,10 +7,11 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
 import type { DesignationView } from '../../shared/overlord-designation';
 import type { LadderWire } from '../../shared/overlord-ladder';
 import type { ReadinessWire } from '../../shared/overlord-readiness';
+import { DOOR_EVENT } from '../src/command/door';
 import { api } from '../src/lib/api';
 import { memoryStorage } from '../src/lib/storage';
 import { OverlordPlace } from '../src/overlord/OverlordPlace';
@@ -77,7 +78,8 @@ beforeEach(() => {
   vi.spyOn(api, 'waiting').mockImplementation(never);
   vi.spyOn(api, 'programmes').mockImplementation(never);
   vi.spyOn(api, 'portfolio').mockImplementation(never);
-  vi.spyOn(api, 'poolRunway').mockImplementation(never);
+  // The capacity line draws nothing while its read loads (`runwayWords.ts`), so its read fails here: it is drawn, as unmeasured.
+  vi.spyOn(api, 'poolRunway').mockRejectedValue(new Error('offline'));
   vi.spyOn(api, 'overlordRestore').mockImplementation(never);
   vi.spyOn(api, 'overlordActHead').mockImplementation(never);
   vi.spyOn(api, 'overlordChat').mockImplementation(never);
@@ -139,13 +141,16 @@ describe('the header', () => {
     }
   });
 
-  it('the gear opens Settings › The Overlord', () => {
+  it('the gear is a door to Settings › The Overlord: it runs the registry\'s command, never a handler of its own', () => {
     show('bound');
-    const gear = head().querySelector<HTMLAnchorElement>('[data-throne-settings]')!;
-    expect(gear.getAttribute('href')).toBe('/settings/overlord');
+    const gear = head().querySelector<HTMLElement>('[data-throne-settings]')!;
+    expect(gear.getAttribute('data-command')).toBe('go-settings-overlord');
     expect(gear.getAttribute('aria-label')).toBe(THRONE_WORDS.gear);
-    fireEvent.click(gear);
-    expect(location.pathname).toBe('/settings/overlord');
+    const ran: string[] = [];
+    const hear = (e: Event): void => { ran.push((e as CustomEvent<string>).detail); };
+    window.addEventListener(DOOR_EVENT, hear);
+    try { fireEvent.click(gear); } finally { window.removeEventListener(DOOR_EVENT, hear); }
+    expect(ran).toEqual(['go-settings-overlord']);
   });
 });
 
@@ -200,8 +205,10 @@ describe('a latch that holds the rung shows on the readiness line', () => {
 });
 
 describe('the report parts beside the chat', () => {
-  it('Since, the portfolio and the capacity, in Table 4a\'s order, in the reports; the chat after them and outside them', () => {
+  it('Since, the portfolio and the capacity, in Table 4a\'s order, in the reports; the chat after them and outside them', async () => {
     show('bound');
+    // The capacity line's failed read lands after the first render.
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     const reports = place().querySelector<HTMLElement>('[data-throne-reports]')!;
     const parts = ['[data-overlord-since]', '[data-overlord-portfolio]', '[data-overlord-capacity]'].map((s) => reports.querySelector(s));
     for (const p of parts) expect(p).not.toBeNull();

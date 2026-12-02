@@ -1,12 +1,22 @@
-// The Overlord's place (Overlord W1 home B, Task 4; spec 2026-11-09 §4, Table 4a): L4. One column, read from the top, in
-// Table 4a's order: the readiness word with Pause and the Overlord's own controls (part 1, with the ladder beside Pause),
-// "Since you were last here" (2), the portfolio strip (4), the capacity line (5) and the chat (7, `ChatPart`, below them). Parts
-// 3 and 6 come from W3 and W2; neither is drawn here.
+// The Throne Room, the Overlord's place (Overlord W1 home B, Task 4; spec 2026-11-09 §4, Table 4a; Overlord wave 299): L4. It is
+// the Overlord's session, read from the top (the operator's steer of 2026-12-02: the settings screen and the session are two
+// screens):
+// - the header (slot `head`): the face, the Overlord's name, the designation word, the readiness word with its since and Pause
+//   (part 1, `ReadinessPart`), and a gear to Settings › The Overlord (`ThroneGear`);
+// - the notes (slot `notes`): each latch that holds the rung, with a link to its card (`LatchHolds`), and, with no Overlord
+//   designated or after a failed first start, one sentence with a link to where Start lives (`StartNote`);
+// - the banners (slot `banners`): the restore banner and the act head line;
+// - the body (slot `body`): the report parts in Table 4a's order ("Since you were last here" (2), the portfolio strip (4) and the
+//   capacity line (5); parts 3 and 6 join them when W3 and W2 draw them), then the chat (7), which fills the main area. From a
+//   place 52rem wide the parts sit in a rail beside the chat; below it, in a panel above the chat that folds per device
+//   (`ReportsPanel`, `overlord.css`).
+//
+// Start, Open, Rebind, Restart and the ladder's rungs and Clear are drawn in Settings › The Overlord, never here
+// (`overlord-place.test.tsx`'s census). So the place keeps no step-up: Pause, its one door, asks none, and its ladder doors are
+// called with no step-up (`useLadderDoors(null)`). `RestoreBanner` keeps its own, as its plan says. A rung that cannot be read
+// keeps the place and Pause (the home plan, `home-unmeasured-rules`).
 //
 // It is drawn only under `overlord-v1`: `OverlordRoute` replaces the address with the Fleet's otherwise (plan question 9).
-//
-// ONE STEP-UP FOR THE PAGE (F16): one `useStepUp` and one `ConfirmItsYou` serve the body part (Start, Rebind) and the ladder
-// part (a raise, a latch's Clear). `RestoreBanner` keeps its own, as its plan says.
 //
 // ONE STREAM (ruled F3): the place opens the bound Overlord's session store through `useOverlordSessionStream`, so the
 // store's existing visibility beat tells the server the place is on display; the chat piece reuses that handle.
@@ -14,51 +24,57 @@
 // It decides nothing: every part reads the store or its own read and asks its L1 words module.
 import type { ReactNode } from 'react';
 import { PageScaffold } from '@overlord/ui';
-import { ConfirmItsYou } from '../accounts/ConfirmItsYou';
-import { useStepUp, type StepUpDeps } from '../accounts/useStepUp';
 import { useDesignationState, useOverlordStore } from '../stores/overlord';
 import { ActHeadLiveLine } from './ActHeadLine';
-import { BodyPart } from './BodyPart';
 import { CapacityLine } from './CapacityLine';
 import { ChatPart } from './ChatPart';
 import { FacePart } from './FacePart';
 import { designationWordOf } from './homePlace';
-import { LadderPart } from './LadderPart';
+import { THRONE_WORDS } from './placeWords';
 import { PortfolioStrip } from './PortfolioStrip';
 import { ReadinessPart } from './ReadinessPart';
 import { RestoreBanner } from './RestoreBanner';
 import { SincePart } from './SincePart';
+import { LatchHolds, ReportsPanel, StartNote, ThroneGear } from './ThroneParts';
 import { useLadderDoors } from './useLadderDoors';
 import { useOverlordSessionStream } from './useOverlordSessionStream';
 import './overlord.css';
 
-const NO_STEP_UP_DEPS: StepUpDeps = {};
-/** The place acts first and shows the step on `step-up-required` (`useStepUp`'s rule): the server's gate is the authority. */
-const ASSUME_FRESH = Infinity;
-
-export function OverlordPlace({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDeps?: StepUpDeps }): ReactNode {
+export function OverlordPlace(): ReactNode {
   const state = useDesignationState();
   const designation = useOverlordStore((s) => s.designation);
   useOverlordSessionStream(state.kind === 'bound' ? state.sessionId : null);
-  const stepUp = useStepUp(ASSUME_FRESH, stepUpDeps);
-  const doors = useLadderDoors(stepUp);
+  const doors = useLadderDoors(null);
   return (
-    <PageScaffold title="Throne Room">
+    <PageScaffold title="Throne Room" wide>
       <div className="ov-place" data-overlord-place>
-        <RestoreBanner />
-        <header className="ov-place-head">
-          <FacePart />
-          <p className="ov-place-word" data-designation-word>{designationWordOf(designation)}</p>
+        <header className="ov-place-head" data-throne-head data-throne-slot="head">
+          <FacePart scale={2} />
+          <div className="ov-place-id">
+            <p className="ov-place-name" data-overlord-name>{THRONE_WORDS.name}</p>
+            <p className="ov-place-word" data-designation-word>{designationWordOf(designation)}</p>
+          </div>
+          <ReadinessPart doors={doors} />
+          <ThroneGear />
         </header>
-        <ReadinessPart doors={doors} />
-        <ActHeadLiveLine />
-        <BodyPart stepUp={stepUp} />
-        <LadderPart doors={doors} />
-        <SincePart />
-        <PortfolioStrip />
-        <CapacityLine />
-        <ChatPart sessionId={state.kind === 'bound' ? state.sessionId : null} />
-        <ConfirmItsYou stepUp={stepUp} subject="Confirm it's you to change The Overlord" />
+        <div className="ov-throne-notes" data-throne-slot="notes">
+          <LatchHolds />
+          <StartNote />
+        </div>
+        <div className="ov-throne-banners" data-throne-slot="banners">
+          <RestoreBanner />
+          <ActHeadLiveLine />
+        </div>
+        <div className="ov-throne-body" data-throne-slot="body">
+          <ReportsPanel>
+            <SincePart />
+            <PortfolioStrip />
+            <CapacityLine />
+          </ReportsPanel>
+          <div className="ov-throne-chat">
+            <ChatPart sessionId={state.kind === 'bound' ? state.sessionId : null} />
+          </div>
+        </div>
       </div>
     </PageScaffold>
   );
