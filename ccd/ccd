@@ -7214,7 +7214,8 @@ _ws_slug_residue() {   # project slug -> the $REG-relative basenames the registr
 }
 
 # WHAT AN EARLIER SESSION OF THE ID LEFT OUTSIDE THE REGISTRY (D-TBD-unique-names-leftover), the
-# one owner of that fact: its tombstone, its temp root, and Claude Code's per-directory temp dir for
+# one owner of that fact: its tombstone, its temp root (and any `<id>+<inc>` incarnation of it, the
+# temp-cleanup design's naming, #4037, so the two agree whichever lands first), and Claude Code's per-directory temp dir for
 # its worktree path, under the path as ccd spells it and as it resolves (Claude Code keys on the
 # directory it runs in, which a linked worktrees root resolves). Every path found is printed, so
 # every reason it refuses is one it names; rc 0 when any stands, rc 1 when none does.
@@ -7227,7 +7228,7 @@ _ws_slug_residue() {   # project slug -> the $REG-relative basenames the registr
 # an earlier id is about one in 242 million, and refusing would stop every ws-add on a permission fault.
 _ws_slug_leftover() {   # project slug -> the leftovers found, `, `-joined; rc 0 iff any stands
   local id="$1-$2" wt="$WORKTREES_ROOT/$1/$2" p out=""
-  for p in "$REG/.reaped/$id.json" "$HOME/.cc-tmp/$id" "$(_ws_claude_tmpdir "$wt")" "$(_ws_claude_tmpdir "$(_ws_realpath "$wt")")"; do
+  for p in "$REG/.reaped/$id.json" "$HOME/.cc-tmp/$id" "$HOME/.cc-tmp/$id"+* "$(_ws_claude_tmpdir "$wt")" "$(_ws_claude_tmpdir "$(_ws_realpath "$wt")")"; do
     [[ ( -e "$p" || -L "$p" ) && ", $out, " != *", $p, "* ]] && out+="${out:+, }$p"
   done
   printf '%s' "$out"; [[ -n "$out" ]]

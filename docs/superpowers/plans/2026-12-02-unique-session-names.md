@@ -32,11 +32,14 @@ longer safe.
 ## Task 2: a generated name is not one an earlier session left anything behind under
 
 - [x] Red first, the same file: with the draw pinned to one candidate, each of the tombstone, the temp root (a
-  directory, and a dangling link), and Claude Code's temp dir (under the logical worktree path and under its resolved
+  directory, and a dangling link), any `~/.cc-tmp/<id>+<inc>` incarnation of it, and Claude Code's temp dir (under the logical worktree path and under its resolved
   one) makes `_ws_slug_new` find no free name; with two candidates it takes the clean one.
 - [x] `_ws_slug_leftover` (`ccd/ccd#_ws_slug_leftover`), defined beside `_ws_slug_free` and `_ws_slug_residue`, is the
   one owner of "an earlier session of this id left something outside the registry". It prints every leftover it
   finds, so each reason it refuses is one it names. `_ws_slug_new`'s random loop asks it between the registry and git.
+  At the coordinator's direction it also counts `~/.cc-tmp/<id>+*`: the temp-cleanup design (draft #4037) names a
+  child's temp root `<id>+<inc>`, so the two changes agree whichever lands first. A nested id's incarnation
+  (`<id>-x+<inc>`) is not matched, and a case pins that.
 - [x] Claude Code's temp dir is derived by one helper, `_ws_claude_tmpdir` (`ccd/ccd#_ws_claude_tmpdir`), moved out of
   `_ws_reclaim_residue` with its derivation unchanged (`${TMPDIR:-/tmp}/claude-<uid>/<path with / turned into ->`, and
   `CCD_RECLAIM_RESIDUE_ROOT` for the test harness). `ccd-child-reclaim-verb-tail.test.ts`'s residue cases are its
@@ -70,6 +73,6 @@ longer safe.
 
 - **D-TBD-unique-names-tail** — generated workspace names gain a four-character base36 tail, `<adjective>-<noun>-<tail>`,
   so the 144-name pool per project that recycled purged names becomes about 242 million.
-- **D-TBD-unique-names-leftover** — a generated name is refused while a tombstone, a temp root or Claude Code's temp
-  dir of that id stands; the check is a new owner beside `_ws_slug_free` rather than a widening of it, because the
+- **D-TBD-unique-names-leftover** — a generated name is refused while a tombstone, a temp root (or a `<id>+<inc>`
+  incarnation of one) or Claude Code's temp dir of that id stands; the check is a new owner beside `_ws_slug_free` rather than a widening of it, because the
   collector and the disk-retention census need `_ws_slug_free` to answer about registry rows alone.

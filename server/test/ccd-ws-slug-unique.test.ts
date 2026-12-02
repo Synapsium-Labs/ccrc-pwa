@@ -118,6 +118,17 @@ describe('a generated name is not one an earlier session of the id left anything
     expect(sh(NONE)).toBe('NONE');
   });
 
+  it('an incarnation of its temp root, ~/.cc-tmp/<id>+<inc> (the temp-cleanup design\'s naming)', () => {
+    h.makeRepo('demo');
+    const inc = path.join(home, '.cc-tmp', `${ID}+k3x9`);
+    fs.mkdirSync(inc, { recursive: true });
+    expect(sh(NONE)).toBe('NONE');
+    expect(sh('_ws_slug_leftover demo quiet-delta-ab12')).toBe(inc);
+    // A NESTED id is not this one: `demo-quiet-delta-ab12-x+k3x9` belongs to slug `quiet-delta-ab12-x`.
+    fs.rmdirSync(inc); fs.mkdirSync(path.join(home, '.cc-tmp', `${ID}-x+k3x9`));
+    expect(sh(`${PIN} _ws_slug_new demo`)).toBe('quiet-delta-ab12');
+  });
+
   it('Claude Code\'s temp dir for the worktree path, under the box TMPDIR', () => {
     h.makeRepo('demo');
     const d = claudeTmp(path.join(home, 'worktrees', 'demo', 'quiet-delta-ab12'));
