@@ -118,7 +118,10 @@ describe('`_ws_tmproot_of`: the row\'s own root, the one reader of `.tmpinc`', (
 
   it.each([
     ['a directory', (): void => { unreadableInc(); }],
-    ['a link', (): void => { fs.symlinkSync(path.join(reg(), 'elsewhere'), path.join(reg(), `${ID}.tmpinc`)); }],
+    ['a link, even to a file that reads one', (): void => {
+      fs.writeFileSync(path.join(h.home, 'inc-file'), `${INC}\n`);
+      fs.symlinkSync(path.join(h.home, 'inc-file'), path.join(reg(), `${ID}.tmpinc`));
+    }],
     ['five characters', (): void => { fs.writeFileSync(path.join(reg(), `${ID}.tmpinc`), 'a1b2c\n'); }],
     ['upper case', (): void => { fs.writeFileSync(path.join(reg(), `${ID}.tmpinc`), 'A1B2\n'); }],
     ['empty', (): void => { fs.writeFileSync(path.join(reg(), `${ID}.tmpinc`), ''); }],
