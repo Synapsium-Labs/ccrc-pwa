@@ -101,12 +101,14 @@ describe('Back with the composer open', () => {
     const back = vi.spyOn(history, 'back');
     onPop(() => undefined);
     const view = render(tree());
-    await settle();
+    // The mount's effect ran inside `render`, and its step back has not landed (a traversal fires a task later): the entry
+    // still carries the token when the root goes away and a new one mounts on it.
     expect(back).toHaveBeenCalledTimes(1);
-    view.rerender(tree(MOVED));
-    view.rerender(tree());
+    expect(composerTokenOf(history.state), 'the step back has not landed').toBe('reload-token');
+    view.unmount();
+    render(tree());
     await settle();
-    expect(back, 'a remount of the same entry steps off once').toHaveBeenCalledTimes(1);
+    expect(back, 'a real remount on the same entry steps off once').toHaveBeenCalledTimes(1);
     await traversed();
     expect(composerTokenOf(history.state)).toBeNull();
     expect(sheetOpen()).toBe(false);
@@ -114,6 +116,66 @@ describe('Back with the composer open', () => {
     await screen.findByText('Comment on this section');
     expect(textArea().value).toBe('words kept across the reload');
     expect(window.sessionStorage.getItem(draftKey(PIN))).not.toBeNull();
+  });
+
+  it('(b2) a root that mounts on the entry of a LIVE opening (the composer open in another root) steps off nothing', async () => {
+    const first = await open();
+    const token = composerTokenOf(history.state);
+    expect(token, 'the opening wrote its entry').not.toBeNull();
+    const back = vi.spyOn(history, 'back');
+    const second = render(tree());
+    await settle();
+    expect(back, 'the second root\'s mount stepped off a live opening\'s entry').not.toHaveBeenCalled();
+    await traversed();
+    expect(composerTokenOf(history.state), 'the entry is still the one shown').toBe(token);
+    expect(sheetOpen(), 'the first root\'s composer is still open').toBe(true);
+    second.unmount();
+    first.view.unmount();
+  });
+
+  it('(d) a Back after that Forward does in one press what Back did before the composer was opened', async () => {
+    // One entry below the one the composer opens over, at another address: Back there is the router's (an unnumbered entry).
+    history.pushState(null, '', '/docs/demo/specs/b.md');
+    const { heard } = await open();
+    history.back();
+    await traversed();
+    expect(sheetOpen()).toBe(false);
+    history.forward();
+    await traversed();
+    expect(composerTokenOf(history.state), 'stepped off the dead entry').toBeNull();
+    expect(location.pathname).toBe('/docs/demo/specs/b.md');
+    const back = vi.spyOn(history, 'back');
+    const ran = heard.mock.calls.length;
+    history.back();
+    await traversed();
+    expect(location.pathname, 'one Back moved the address underneath').toBe(ADDRESS);
+    expect(heard.mock.calls.length, 'and it ran the subscribers as an ordinary pop').toBeGreaterThan(ran);
+    expect(back, 'only the press itself: nothing skipped on from it').toHaveBeenCalledTimes(1);
+    expect(sheetOpen()).toBe(false);
+  });
+
+  it('(e) a Back straight after a reload steps off the dead entry once, then leaves the page as it would have', async () => {
+    // The page loads on the composer's entry, with two entries below it; the composer is never opened or closed here.
+    history.replaceState({ prev: 1 }, '', '/docs/demo/specs/p.md');
+    history.pushState({ other: 1 }, '', ADDRESS);
+    history.pushState({ docComment: 'reload-token-e' }, '', ADDRESS);
+    const back = vi.spyOn(history, 'back');
+    const heard = vi.fn();
+    onPop(heard);
+    render(tree());
+    await settle();
+    expect(back, 'the mount steps off the dead entry').toHaveBeenCalledTimes(1);
+    await traversed();
+    expect(composerTokenOf(history.state)).toBeNull();
+    expect(location.pathname).toBe(ADDRESS);
+    expect(sheetOpen()).toBe(false);
+    const ran = heard.mock.calls.length;
+    history.back();
+    await traversed();
+    expect(location.pathname, 'one Back left for the entry underneath').toBe('/docs/demo/specs/p.md');
+    expect(heard.mock.calls.length, 'as an ordinary pop').toBeGreaterThan(ran);
+    expect(back, 'the mount\'s step and the press itself, nothing more').toHaveBeenCalledTimes(2);
+    expect(sheetOpen()).toBe(false);
   });
 
   it('(c) one opening writes exactly one entry, whatever re-renders and a moved pin do', async () => {
@@ -221,7 +283,5 @@ describe('the session drawer and the mount step-off', () => {
     expect(src).toMatch(/if \(open === null\) return null;\s+return <Opening /);
     const screenAt = src.indexOf('<DocsScreen');
     expect(screenAt).toBeGreaterThan(src.indexOf('{!p.suspended && ('));
-    // The control: the matcher sees a drawer that drew its screen with no open check red.
-    expect('return <Opening />;').not.toMatch(/if \(open === null\) return null;\s+return <Opening /);
   });
 });
