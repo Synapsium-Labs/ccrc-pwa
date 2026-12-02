@@ -2,7 +2,9 @@
 // document drawer, spec 2026-11-30 §3.1 row L4 and the paragraph after §3.2's table; plan build wave 3, Task 3.1). The chat
 // hands it a link as written and the origin it runs on; the caller owns `location`. It applies to Docs addresses only: every
 // other absolute link, this origin's other pages included, keeps `openExternal` (§9, row 6), so a link the console cannot
-// show in place never starts to navigate the app itself.
+// show in place never starts to navigate the app itself. A recognised address behaves as a root-relative Docs link on every
+// surface that draws chat links: the drawer where a session offers one, the same tab elsewhere (a chat with no drawer
+// included), by design.
 import { isDocsHref } from './docTab';
 
 /** The root-relative address (path, search and fragment) of `text` when it is an absolute `http:` or `https:` URL, with no
