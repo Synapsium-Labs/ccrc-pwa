@@ -63,7 +63,6 @@ export const FILE_MS: Readonly<Record<string, number>> = {
   'linear-items.browser.test.ts': 101473,
   'reader-frame.browser.test.ts': 100500,
   'drawer-prompt-glyph.browser.test.ts': 95054,
-  'goals-door-height.browser.test.ts': 94913,
   'item-nav.browser.test.ts': 94706,
   'refusal-copy.browser.test.ts': 93535,
   'delegation-adopt-card.browser.test.ts': 93480,

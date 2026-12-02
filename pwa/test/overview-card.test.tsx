@@ -14,6 +14,8 @@
 //     a float re-entered open ...................................................... "an opened float comes back closed…"
 //   focus left on the body when the card folds or closes with focus inside it ..... "folding with focus inside the card…",
 //                                                                                   "closing a float with focus inside it…"
+//   focus left on the body when a column or float crossing takes the card away .... "a column narrowed to a float with the focus…",
+//                                                                                   "a float widened to a folded column…"
 //   the strips in the chat beside a card that holds them, or twice .............. "the strips leave the chat at a desk…"
 //   the toggle or the command offered where no card is placed ..................... "toggle-overview is offered only…"
 //   the button with a handler of its own, or its state not said .................. "the Overview button is a door…"
@@ -268,10 +270,10 @@ describe('the column (B3)', () => {
     expect(cardOpen(), 'the same screen, another session: open again').toBe(true);
   });
 
-  // The coordinator's ruling B (wave 213, 2026-11-30): until wave D slims the header, the card's Session section draws the
-  // fact chips only and the details (worktrees and their controls included) stay in the header, so every control and focus
-  // path is on the page once at every width.
-  it("at a column desk the details are drawn once, in the header; the card's Session section holds no details row", () => {
+  // Wave D (it was the coordinator's ruling B of wave 213 until then, with the details in the header): the header keeps
+  // one line, and the card's Session section draws the details, so every control and focus path is on the page once, in
+  // the card, at every width.
+  it("at a column desk the details are drawn once, in the card's Session section; the header holds none", () => {
     open(1920, 1400);
     act(() => useFleetStore.setState({
       sessions: [{ ...row(ID, 'quiet-basin'), held: 'waiting on the schema decision' }, row(OTHER, 'still-cove')],
@@ -279,11 +281,11 @@ describe('the column (B3)', () => {
     expect(cardOpen()).toBe(true);
     const details = [...document.querySelectorAll('.chat-facts')];
     expect(details, 'the details are drawn once').toHaveLength(1);
-    expect(header().contains(details[0]!), 'in the header').toBe(true);
     const session = card()!.querySelector('[data-section="session"]');
-    expect(session, "the card's Session section draws its chips").not.toBeNull();
-    expect(session!.querySelector('.chat-facts'), 'and no details row').toBeNull();
-    expect(session!.textContent).not.toContain('waiting on the schema decision');
+    expect(session, "the card's Session section").not.toBeNull();
+    expect(session!.contains(details[0]!), 'in the Session section').toBe(true);
+    expect(session!.textContent).toContain('waiting on the schema decision');
+    expect(header().querySelector('.chat-facts, .chat-coord, .metachip, .chat-meta'), 'the header holds none of them').toBeNull();
   });
 
   it("the folded rail's door opens the column again", () => {
@@ -391,6 +393,54 @@ describe('the column (B3)', () => {
     press('i', c!);
     expect(card()).toBeNull();
     expect(document.activeElement).toBe(button());
+  });
+
+  // Review 4558 F3: a crossing between the column and the float keeps the header's door, but it can take the card holding the
+  // focus away (the float is entered closed; a folded column draws only its rail). The focus then goes to the Overview button,
+  // as the phone and desk crossings send it to theirs, once the crossing's task has ended; never to the body. RED FIRST at
+  // the wave's first head: the body.
+  const inside = (): HTMLElement => {
+    const c = card()!.querySelector<HTMLElement>('.overview-sections button, button:not(.overview-unfold)');
+    expect(c, 'a control inside the open card').not.toBeNull();
+    act(() => c!.focus());
+    expect(card()!.contains(document.activeElement), 'the focus is in the card').toBe(true);
+    return c!;
+  };
+  const crossingSettles = (): Promise<void> => act(async () => { await new Promise((r) => { setTimeout(r, 0); }); });
+  it('a column narrowed to a float with the focus in the open column puts it on the Overview button', async () => {
+    open(1920, 1400);
+    await crossingSettles();
+    expect(placed()).toBe('column');
+    inside();
+    resizePane(900);
+    expect(card(), 'the float is entered closed').toBeNull();
+    await crossingSettles();
+    expect(document.activeElement, 'the Overview button, never the body').toBe(button());
+  });
+
+  it('a float widened to a folded column with the focus in the open float puts it on the Overview button', async () => {
+    open(1920, 1400);
+    await crossingSettles();
+    press('i');
+    resizePane(900);
+    act(() => { fireEvent.click(button()!); });
+    expect(cardOpen(), 'the float opened').toBe(true);
+    inside();
+    resizePane(1400);
+    expect(card()!.getAttribute('data-open'), 'the column comes back folded').toBe('false');
+    await crossingSettles();
+    expect(document.activeElement, 'the Overview button, never the body').toBe(button());
+  });
+
+  it('a float widened to an open column with the focus in it leaves the focus where it is', async () => {
+    open(1280, 950);
+    await crossingSettles();
+    act(() => { fireEvent.click(button()!); });
+    const c = inside();
+    resizePane(1400);
+    expect(cardOpen(), 'the column is open').toBe(true);
+    await crossingSettles();
+    expect(document.activeElement, 'the same control').toBe(c);
   });
 
   it('the strips leave the chat at every desk width and stay on a phone, each mounted once', () => {

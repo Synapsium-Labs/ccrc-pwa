@@ -217,7 +217,9 @@ const REGISTERED: Record<string, string> = {
   // blocks — see design/audit.mjs's `ruleKey`) or has a reason of its own.
 
   // ── DIFFERENT THINGS: these rules agree and will keep agreeing ──────────
-  ['chat.css .chat-meta + fleet.css .settings-release-actions, .settings-node-actions']:
+  // The session header's meta row (`.chat-meta`) seeded this entry until the session overview card's wave D took the row out
+  // of the header; the terminal's chip row, the next rule of the idiom in sheet order, seeds it now. Same argument.
+  ['chat.css .term-chips + fleet.css .settings-release-actions, .settings-node-actions']:
     'DIFFERENT THINGS. Five declarations — flex, centred, wrapping, one gap '
     + 'token, one row-gap — which is the most common five in the tree. This is '
     + 'a utility that these elements write as a rule because they already have '
@@ -266,8 +268,13 @@ const REGISTERED: Record<string, string> = {
   // and seeds the copies it is closest to, and the two it is not close enough
   // to cluster on their own. Same argument for both.
   // The theme picker's head left it when Theme became a preview grid (settings Task R2e, D-5503).
-  ['chat.css .term-confirm + fleet.css .acct-url-acts + fleet.css .child-reclaim-status '
-    + '+ fleet.css .settings-release-head']:
+  // Wave D of the session overview card: the header's status group (`.chat-status`, the lamp, the word and the row's fault
+  // beside the title) sorts before the terminal's confirm in chat.css and seeds two of this entry's former members.
+  'chat.css .chat-status + fleet.css .acct-url-acts + fleet.css .settings-release-head':
+    'DIFFERENT THINGS. Wrapping flex with a min-width floor and a centred cross axis, one gap token: the session '
+    + 'header\'s status group (the lamp, the status word and the row\'s fault, which drops under the status before it '
+    + 'squeezes it), the sign-in URL card\'s link row and the theme picker\'s head. Layout glue, nothing they mean.',
+  'chat.css .term-confirm + fleet.css .child-reclaim-status':
     'DIFFERENT THINGS. Wrapping flex with a min-width floor and a centred cross '
     + 'axis — the same idiom as the actions rows above, in three parts of the '
     + 'tree. The terminal drawer\'s ^C confirm (the consequence, then `send ^C` '

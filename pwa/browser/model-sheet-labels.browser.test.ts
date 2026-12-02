@@ -83,16 +83,21 @@ describe('the model sheet names its rows from the lane registry, at every width 
       try {
         const { page } = opened;
         await page.goto(`${server!.origin}/s/${SESSION.id}`);
-        const door = page.locator(".chat-head [data-command='session-model']").first();
-        await door.waitFor({ timeout: 20_000 });
+        // The door is the ⋯ menu's Change model, at every width: the header's model chip went to the overview card's
+        // Session section (session overview card, plan wave D), which is a column, a float or a phone's sheet by width.
+        const more = page.locator('.chat-head .keycap--more').first();
+        await more.waitFor({ timeout: 20_000 });
         await page.waitForTimeout(300); // the first paint's transitions and the models read settle
+        await more.click();
+        const door = page.locator(".menu-item[data-command='session-model']").first();
+        await door.waitFor({ timeout: 20_000 });
         await door.click();
         await page.waitForFunction(() => document.querySelectorAll('[role="dialog"] .opt').length >= 5, undefined, { timeout: 20_000 });
         await page.waitForFunction((l) => document.querySelector('[role="dialog"] .opt-label')?.textContent === l, LONG_LABEL,
           { timeout: 20_000 });
         await page.waitForTimeout(400); // the sheet's entry transition
         const m = await page.evaluate((): SheetMeasure => {
-          const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+          const dialog = document.querySelector<HTMLElement>('[role="dialog"]:has(.opt)')!; // the model sheet, not the menu's
           const box = dialog.getBoundingClientRect();
           const rows = [...dialog.querySelectorAll<HTMLElement>('.opt')];
           const escapes: string[] = [];

@@ -539,18 +539,22 @@ describe('SWITCH_CLOSES is exact', () => {
   });
 });
 
-// W2 Task S7c (D-5471): SessionScreen mounts the skin's own chrome. Refined's is the short header (one chip rail, no
-// esc cap on a coarse pointer); Instrument's set places none, so the shared header comes back. Red when SessionScreen
-// ignores the set's `SessionChrome` and always draws the shared header.
+// W2 Task S7c (D-5471): SessionScreen mounts the skin's own chrome. Refined's is the short header (no esc cap on a coarse
+// pointer); Instrument's set places none, so the shared header comes back. Since wave D of the session overview card both are
+// ONE line (no chip rail, no `.chat-meta` row: the chips, details and coordination line live in the card). Red when
+// SessionScreen ignores the set's `SessionChrome` and always draws the shared header.
 describe("the session screen mounts the skin's chrome", () => {
-  it("Refined's short header, then the shared one after a switch, with the same composer", () => {
+  it("Refined's one-line header, then the shared one after a switch, with the same composer", () => {
     stubPointer(false);
     openSession(S, 'busy');
-    expect(document.querySelectorAll('.ref-chip-rail')).toHaveLength(1);
+    for (const gone of ['.ref-chip-rail', '.chat-meta', '.chat-facts', '.chat-coord']) {
+      expect(document.querySelectorAll(`.chat-head ${gone}, ${gone}`), `Refined: no ${gone} in the header`).toHaveLength(0);
+    }
     expect(document.querySelector('.keycap--esc')).toBeNull();
     const box = screen.getByRole('textbox', { name: 'Message' });
     toInstrument();
     expect(document.querySelectorAll('.ref-chip-rail')).toHaveLength(0);
+    expect(document.querySelectorAll('.chat-head .chat-meta')).toHaveLength(0);
     expect(document.querySelector('.chat-title-wrap')).not.toBeNull();
     expect(screen.getByRole('textbox', { name: 'Message' })).toBe(box);
   });
@@ -580,13 +584,12 @@ describe("the session screen mounts the skin's chrome", () => {
 });
 
 // GOALS FROM INSIDE A SESSION (desktop-polish PL11, D-7986; spec §2, D30; review 1537 F1, ruled in fix round 1): a session in a
-// programme shows a Goals icon in its chrome, in both skins, and it opens that programme's Goals page. The session's programme is
-// read off its fleet row and the runs the store holds (`sessionProgramme`), never a field of its own. A session in no programme
-// shows none. ONE door is drawn, in the slot the view gives it (`goals.slot`; goals-door-height.browser.test.ts measures what
-// it costs): in Instrument below 900 on Back's row, and from 900 on the coordination line, or after the last chip for a
-// coordinator, which has no coordination line of its own; in Refined on a phone first on the coordination line in its rail,
-// and at a desk the rail's last item (review 1548 F1). Its name names the programme (review 1537 A10).
-describe('the Goals icon in a session\'s chrome', () => {
+// programme shows a Goals icon, in both skins, and it opens that programme's Goals page. The session's programme is read off its
+// fleet row and the runs the store holds (`sessionProgramme`), never a field of its own. A session in no programme shows none.
+// Since wave D of the session overview card the header is one line and the ONE Goals door is in the overview card's Programme
+// section (the header, the chip row and the coordination line draw none), so each case opens the card first: the handle on a
+// phone, the header's Overview button at a desk (a float here, the pane unmeasured). Its name names the programme (review 1537 A10).
+describe('the Goals icon in a session\'s overview card', () => {
   const COORDINATOR = fleetSession({ id: 'lane-a-project-a', wrapper: 'lane-a', home: 'lane-a', project: 'project-a', workspace: null });
   const RUNS = [runRow({ id: 7, program: 'prog-a', sessionId: WS.id, claimedBy: COORDINATOR.id, homeProject: 'project-a' } as never)];
   /** Open `session`, with the coordinator's row in the fleet too, so a worker's coordination line names it. */
@@ -606,28 +609,30 @@ describe('the Goals icon in a session\'s chrome', () => {
       addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
     }));
   };
-  /** The one Goals door in the header, and where it stands. */
-  const door = (skin: string): { el: HTMLElement; slot: string } => {
-    const head = document.querySelector<HTMLElement>('.chat-head')!;
-    const all = within(head).getAllByRole('button', { name: /^Goals: / });
+  /** Open the overview card by its door: the foot handle below the desk, the header's Overview button at a desk. */
+  const openCard = (): HTMLElement => {
+    const handle = document.querySelector<HTMLElement>('.chat .overview-handle');
+    fireEvent.click(handle ?? document.querySelector<HTMLElement>(".chat-head [data-command='toggle-overview']")!);
+    return document.querySelector<HTMLElement>('#overview, [role="dialog"][aria-label="Overview"], [role="dialog"]')!;
+  };
+  /** The one Goals door, in the card's Programme section; none is drawn in the header. */
+  const door = (skin: string): HTMLElement => {
+    expect(within(document.querySelector<HTMLElement>('.chat-head')!).queryAllByRole('button', { name: /^Goals/ }), `${skin}: none in the header`).toHaveLength(0);
+    const card = openCard();
+    const all = within(card).getAllByRole('button', { name: /^Goals: / });
     expect(all, `${skin}: one door`).toHaveLength(1);
-    const el = all[0]!;
-    const slot = el.closest('.chat-coord') !== null ? 'coordination line' : el.closest('.chat-meta') !== null ? 'chip row'
-      : el.parentElement === head ? "Back's row" : 'elsewhere';
-    return { el, slot };
+    expect(all[0]!.closest('section[data-section="programme"]'), `${skin}: in the Programme section`).not.toBeNull();
+    return all[0]!;
   };
   afterEach(() => { act(() => useFleetStore.setState({ runs: [], runsFrameSeen: false })); });
 
   for (const desk of [false, true]) {
-    it(`${desk ? 'at a desk' : 'on a phone'}: a session in a programme shows one Goals icon in both skins, named by its programme, and it opens that programme's Goals page`, () => {
+    it(`${desk ? 'at a desk' : 'on a phone'}: the card holds one Goals icon for a session in a programme, in both skins, named by its programme, and it opens that programme's Goals page`, () => {
       stubWidth(desk);
       for (const skin of ['Refined', 'Instrument']) {
         if (skin === 'Instrument') toInstrument();
         openIn(WS, RUNS);
-        const { el, slot } = door(skin);
-        // Refined at a desk: the last item of its one rail, where it can add no more than its own line (review 1548 F1).
-        expect(slot, skin).toBe(skin === 'Instrument' ? (desk ? 'coordination line' : "Back's row") : desk ? 'chip row' : 'coordination line');
-        if (skin === 'Refined' && desk) expect(document.querySelector('.ref-chip-rail')!.lastElementChild, skin).toBe(el);
+        const el = door(skin);
         expect(el.getAttribute('aria-label'), skin).toBe('Goals: prog-a');
         expect(el.getAttribute('title'), skin).toBe('Goals: prog-a');
         fireEvent.click(el);
@@ -638,14 +643,12 @@ describe('the Goals icon in a session\'s chrome', () => {
     });
 
     // REVIEW 1537 A9: the door for a coordinator, whose programme is the run it claims (its runs bind its workers, not it).
-    it(`${desk ? 'at a desk' : 'on a phone'}: a coordinator shows the Goals icon of the programme whose run it claims, and it opens that Goals page`, () => {
+    it(`${desk ? 'at a desk' : 'on a phone'}: the card holds a coordinator's Goals icon of the programme whose run it claims, and it opens that Goals page`, () => {
       stubWidth(desk);
       for (const skin of ['Refined', 'Instrument']) {
         if (skin === 'Instrument') toInstrument();
         openIn(COORDINATOR, RUNS);
-        const { el, slot } = door(skin);
-        expect(slot, skin).toBe(skin === 'Instrument' ? (desk ? 'chip row' : "Back's row") : desk ? 'chip row' : 'coordination line');
-        if (skin === 'Refined' && desk) expect(document.querySelector('.ref-chip-rail')!.lastElementChild, skin).toBe(el);
+        const el = door(skin);
         fireEvent.click(el);
         expect(location.pathname, skin).toBe('/programmes/prog-a');
         cleanup();
@@ -654,13 +657,14 @@ describe('the Goals icon in a session\'s chrome', () => {
     });
   }
 
-  it('a session in no programme shows no Goals icon', () => {
+  it('a session in no programme shows no Goals icon, in the header or in its card', () => {
     for (const desk of [false, true]) {
       stubWidth(desk);
       for (const skin of ['Refined', 'Instrument']) {
         if (skin === 'Instrument') toInstrument();
         openIn(WS, []);
         expect(within(document.querySelector('.chat-head') as HTMLElement).queryByRole('button', { name: /^Goals/ }), skin).toBeNull();
+        expect(within(openCard()).queryByRole('button', { name: /^Goals/ }), `${skin}: none in the card`).toBeNull();
         cleanup();
         navigate('/');
       }

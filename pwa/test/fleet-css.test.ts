@@ -1550,7 +1550,9 @@ describe('delegation rows read tokens only (delegation broker wave 4)', () => {
 describe('the session\'s worktree section shrinks below its rows (delegation visibility)', () => {
   const chatCss = readFileSync(path.join(import.meta.dirname, '..', 'src', 'session', 'chat.css'), 'utf8');
 
-  it('SW-CSS1 (D-8782, review 2864 F6): the session\'s worktree section is a full-width flex item of .chat-facts with a min-width of 0, and Refined\'s rail wraps for it', () => {
+  // Refined's chip rail, which had to wrap for the section, left the header in the session overview card's wave D (the
+  // details are the card's), so the case holds the section's own rules and that no rail rule is left for it.
+  it('SW-CSS1 (D-8782, review 2864 F6): the session\'s worktree section is a full-width flex item of .chat-facts with a min-width of 0', () => {
     const rule = ruleIn(chatCss, '.chat-facts .sess-worktrees');
     expect(declValue(rule, 'flex-basis')).toBe('100%');
     expect(declValue(rule, 'min-width')).toBe('0');
@@ -1560,7 +1562,6 @@ describe('the session\'s worktree section shrinks below its rows (delegation vis
     const pathRule = ruleIn(chatCss, '.chat-facts .sess-worktrees .proj-work-name-text');
     expect([declValue(pathRule, 'white-space'), declValue(pathRule, 'overflow-wrap')], 'the path wraps, anywhere').toEqual(['normal', 'anywhere']);
     const refined = readFileSync(path.join(import.meta.dirname, '..', 'src', 'skins', 'refined', 'refined.css'), 'utf8');
-    expect(declValue(ruleIn(refined, '.chat-head .ref-chip-rail:has(.sess-worktrees)'), 'flex-wrap')).toBe('wrap');
-    expect(declValue(ruleIn(refined, '.chat-head .ref-chip-rail .sess-worktrees .chat-fact'), 'white-space')).toBe('normal');
+    expect(refined, 'no rail rule is left').not.toContain('.ref-chip-rail');
   });
 });

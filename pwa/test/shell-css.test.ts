@@ -160,7 +160,9 @@ describe('the desktop detail pane scrolls by default (D-161)', () => {
     const owner = readFileSync(path.join(import.meta.dirname, '..', '..', 'ui', 'src', 'lib', 'use-media-query.ts'), 'utf8');
     expect(owner).toContain(`DESK_QUERY = '(min-width: ${BREAKPOINT}px)'`);
     expect(src('lib/useMediaQuery.ts'), 'the app\'s path is a re-export, not a second owner').not.toMatch(/min-width/);
-    for (const rel of ['screens/FleetColumn.tsx', 'skins/frame.tsx', 'docs/DocsHead.tsx', 'session/SessionDetails.tsx']) {
+    // `session/SessionDetails.tsx` left this list in the session overview card's wave D: the details are the card's, drawn in
+    // full at every width, so it no longer reads the desk query.
+    for (const rel of ['screens/FleetColumn.tsx', 'skins/frame.tsx', 'docs/DocsHead.tsx']) {
       expect(src(rel), rel).toContain('useMediaQuery(DESK_QUERY)');
     }
     expect(src('app.tsx'), 'no second spelling in the shell').not.toMatch(/min-width:\s*\d+px/);

@@ -1,7 +1,7 @@
-// Session header — the chat's sticky, safe-area-padded top strip: back
+// Session header — the chat's sticky, safe-area-padded top strip, ONE line (session overview card, plan wave D): back
 // chevron, the session's live name (fleet `name`, falling back to project),
-// status meta (breathing dot + mono word; busy ticks a live elapsed clock),
-// the account chip, and raised keycaps — `>_` opens the terminal drawer,
+// status meta (breathing dot + mono word; busy ticks a live elapsed clock) and
+// the row's own fault beside it, and raised keycaps — `>_` opens the terminal drawer,
 // `⋯` opens the lifecycle overflow menu (change model / move account /
 // archive), and `esc` interrupts (DIRECTION: "a keycap, not an icon"), enabled
 // only while the session is busy. Confirm-free: pressing esc just sends it.
@@ -18,21 +18,20 @@ import {
 } from '@ccrc/ui';
 import { commandDoor, doorMark } from '../command/door';
 import { OverviewToggle } from '../inspector/OverviewToggle';
-import { navigate } from '../lib/router';
-import { useDesk, useMediaQuery } from '../lib/useMediaQuery';
+import { useMediaQuery } from '../lib/useMediaQuery';
 // main's TypedLabel import is dropped, not lost: the component lives in
 // @ccrc/ui now and the line above already carries it.
 import { PrKeycap } from './PrKeycap';
 import { useSessionFlows } from './SessionFlows';
 import './chat.css';
 import { chipTone, metaChipTone } from './chipTones';
-import { GoalsDoor, SessionCoordination, SessionDetails } from './SessionDetails';
+import { CardMarker } from '../fleet/SessionMeta';
 import type { Coordination } from '../fleet/fleetTree';
 import { COORDINATOR_BADGE, WAITING_ON_WORKERS, type SessionFactSet } from '../fleet/sessionFacts';
 // W2 Task S7a (D-5471): every word, chip and state below is the view's (`sessionHeaderView`), the one derivation both
 // skins' session chrome render from. This part holds the hooks (the clock, the pointer query, the flows' doors) and
 // the markup, nothing else.
-import { headerChip, headerTickMs, sessionHeaderView, type GoalsSlot, type SessionHeaderView } from './sessionHeaderView';
+import { headerChip, headerTickMs, sessionHeaderView, type SessionHeaderView } from './sessionHeaderView';
 
 export interface SessionHeaderProps {
   session: FleetSession | null;
@@ -90,7 +89,8 @@ export function useSessionChromeInputs(): SessionHeaderProps {
   return inputs;
 }
 
-/** The header's view with the part's hooks (the clock, the pointer and desk queries): what every session chrome renders from. */
+/** The header's view with the part's hooks (the clock and the pointer query): what every session chrome, and the overview
+ *  card, renders from. */
 export function useSessionHeaderView({
   session, status, statusUpdatedAt, fallback, roster = [], queuedField = null, repo = null, coordination = null,
   facts = null, programme = null,
@@ -102,10 +102,8 @@ export function useSessionHeaderView({
   // is the session screen's `useEscapeInterrupt` (W2 Task S2d), which reads the
   // same query, so the cap hides exactly where the key takes over.
   const finePointer = useMediaQuery('(pointer: fine)');
-  // Where the Goals door stands (`goals.slot`) turns at 900.
-  const desk = useDesk();
   return sessionHeaderView({
-    session, status, statusUpdatedAt, queuedField, fallback, roster, repo, coordination, facts, now, finePointer, desk, programme,
+    session, status, statusUpdatedAt, queuedField, fallback, roster, repo, coordination, facts, now, finePointer, programme,
   });
 }
 
@@ -183,38 +181,6 @@ export function HeaderTitle({ view }: { view: SessionHeaderView }): ReactNode {
   );
 }
 
-/** D-5527: who this session works for. `goals`: the Goals door this line draws, or `null` where the chrome draws it in
- *  another slot (`GoalsSlot`). */
-export function HeaderCoordination({ view, goals = null }: {
-  view: SessionHeaderView; goals?: SessionHeaderView['goals'];
-}): ReactNode {
-  const coord = headerChip(view,'coordination');
-  return coord === undefined ? null : <SessionCoordination facts={coord.facts} coordination={coord.coordination} goals={goals} />;
-}
-
-/** GOALS FROM INSIDE A SESSION (desktop-polish PL11, D-7986; spec §2, D30; review 1537 F1 and review 1548 F1 to F3, ruled in
- *  fix rounds 1 and 2): the Goals door's `back-row` slot (`GoalsSlot`, the view's). It is the programme's own glyph, the one
- *  its box's kicker wears, and it opens that programme's Goals page. One door is drawn, in the slot the view gives it:
- *    - `back-row`, the shared header (Instrument) below 900: here, a glyph-only key first of the doors on Back's row, which has
- *      room for it, so a phone's header is the height it is out of a programme;
- *    - `coordination-line`, at a desk: last on the coordination line (`SessionCoordination`), the line that already names the
- *      programme, so the door takes no width from the title;
- *    - `chip-row`, at a desk, for a session whose line has no clause of its own (a coordinator, whose runs bind its workers):
- *      after its last chip.
- *  Refined has no Back's-row keys and one rail: it draws the door first on the coordination line in its rail on a phone, and
- *  as the rail's last item at a desk. Its word shows from 1280 (chat.css). At a desk the door stands last on a line that
- *  wraps, so where that line is full it takes a line of its own: the header is then taller by at most the door's own row (its
- *  height and its row's gap), and no other row of the header changes height; where the line has room it is the height it is
- *  out of a programme (`goals-door-height.browser.test.ts`). */
-export function HeaderGoalsKey({ view }: { view: SessionHeaderView }): ReactNode {
-  const goals = view.goals;
-  return goals === null ? null : (
-    <Keycap className="keycap--goals" aria-label={goals.label} title={goals.label} onClick={() => navigate(goals.href)}>
-      <span aria-hidden="true"><Icon name="workflow" /></span>
-    </Keycap>
-  );
-}
-
 /** The status: the lamp and its word (`with coordinator · <parent>` in its place while the parent holds the question). Nothing
  *  before the first frame gives a bucket. Its own part (overview card, wave A) because the header keeps it where the
  *  session's other facts leave for the overview card. */
@@ -240,27 +206,25 @@ export function HeaderStatus({ view }: { view: SessionHeaderView }): ReactNode {
   );
 }
 
-/** The meta chips, status first, in the view's order. `afterStatus` is a skin's slot beside the status (Refined's rail
- *  places the coordination line there); `beforeDetails` one after the last chip, before the details (the shared header's
- *  Goals door in its `chip-row` slot, `HeaderGoalsKey`); `afterDetails` the last (Refined's Goals door at a desk). */
-export function HeaderChips({ view, afterStatus = null, beforeDetails = null, afterDetails = null }: {
-  view: SessionHeaderView; afterStatus?: ReactNode; beforeDetails?: ReactNode; afterDetails?: ReactNode;
-}): ReactNode {
+/** THE HEADER'S ONE LINE AFTER THE TITLE (session overview card, plan wave D, tasks D1 and D2; spec §2.1): the status, the
+ *  lamp and its word with the clock, then the fault beside it, the row's own attention marker (`view.fault`, drawn by the
+ *  row's renderer, `CardMarker`), so a fault that needs attention now is seen without opening the card. Both skins draw it
+ *  beside the title. Every other fact is the overview card's. */
+export function HeaderStatusLine({ view }: { view: SessionHeaderView }): ReactNode {
+  const spawn = headerChip(view, 'details')?.facts.spawn ?? null;
+  if (headerChip(view, 'status') === undefined && view.fault === null) return null;
   return (
-    <>
+    <span className="chat-status">
       <HeaderStatus view={view} />
-      {afterStatus}
-      <SessionFactChips view={view} beforeDetails={beforeDetails} afterDetails={afterDetails} />
-    </>
+      <CardMarker marker={view.fault} spawn={spawn} />
+    </span>
   );
 }
 
-/** The session's facts after the status, in the view's order: the lane, a restart, the repository, the archived chip, the
- *  model and effort doors, the branch and every other fact (`SessionDetails`). `details: false` leaves the details out, for
- *  a place that draws them itself (the overview card's Session section, `SessionDetails placement="card"`). */
-export function SessionFactChips({ view, beforeDetails = null, afterDetails = null, details: withDetails = true }: {
-  view: SessionHeaderView; beforeDetails?: ReactNode; afterDetails?: ReactNode; details?: boolean;
-}): ReactNode {
+/** The session's fact chips after the status, in the view's order: the lane, a restart, the repository, the archived chip,
+ *  the model and effort doors, the branch. The overview card's Session section draws them, then every other fact
+ *  (`SessionDetails`); the header draws none of them (wave D). */
+export function SessionFactChips({ view }: { view: SessionHeaderView }): ReactNode {
   const lane = headerChip(view,'lane');
   const restart = headerChip(view,'restart');
   const repoChip = headerChip(view,'repo');
@@ -268,7 +232,6 @@ export function SessionFactChips({ view, beforeDetails = null, afterDetails = nu
   const model = headerChip(view,'model');
   const effort = headerChip(view,'effort');
   const branch = headerChip(view,'branch');
-  const details = withDetails ? headerChip(view,'details') : undefined;
   return (
     <>
       {lane !== undefined && (
@@ -287,9 +250,7 @@ export function SessionFactChips({ view, beforeDetails = null, afterDetails = nu
         </Chip>
       )}
       {archived !== undefined && <Chip className={chipTone('archived')}>{archived.parts}</Chip>}
-      {/* Status, account, model, effort and branch share ONE row — two fixed
-          rows cost a line of chat height on every screen to say what fits
-          comfortably on one. Tapping the model or effort chip opens its chooser. */}
+      {/* Tapping the model or effort chip opens its chooser. */}
       {model !== undefined && (model.text !== null ? (
         <button type="button" className={metaChipTone('model')} {...commandDoor('session-model')}>
           {/* D-5100's 🤖, drawn as the icon (W2 Task S7c). */}
@@ -316,10 +277,6 @@ export function SessionFactChips({ view, beforeDetails = null, afterDetails = nu
           <span className="metachip-text">{branch.text}</span>
         </span>
       )}
-      {beforeDetails}
-      {/* D-5545: every other fact, in full — a details row from 900px, behind one door on a phone. */}
-      {details !== undefined && <SessionDetails facts={details.facts} coordination={details.coordination} />}
-      {afterDetails}
     </>
   );
 }
@@ -337,16 +294,16 @@ export function HeaderDoors({ view, openMenu }: { view: SessionHeaderView; openM
         <span aria-hidden="true">&gt;_</span>
         <span className="keycap-word" aria-hidden="true">Terminal</span>
       </Keycap>
+      {/* The spec's order (session overview card §2.1; review 4558 F7): Terminal, Open PR, More, then the Overview button.
+          `esc` keeps the OUTER edge because it is the interrupt and its position is muscle memory; on a fine pointer esc
+          is absent. */}
+      {pr !== undefined && (
+        <PrKeycap pr={pr.pr} onOpen={prDoor.onClick} data-command={prDoor['data-command']} />
+      )}
       <Keycap className="keycap--more" aria-label="More" title="More" onClick={openMenu}>
         <span aria-hidden="true">⋯</span>
         <span className="keycap-word" aria-hidden="true">More</span>
       </Keycap>
-      {/* Top right, to the right of the ···. `esc` keeps the OUTER edge because
-          it is the interrupt and its position is muscle memory; on a fine
-          pointer esc is absent and this becomes rightmost naturally. */}
-      {pr !== undefined && (
-        <PrKeycap pr={pr.pr} onOpen={prDoor.onClick} data-command={prDoor['data-command']} />
-      )}
     </>
   );
 }
@@ -354,23 +311,16 @@ export function HeaderDoors({ view, openMenu }: { view: SessionHeaderView; openM
 export function SessionHeader(props: SessionHeaderProps): ReactNode {
   const { openMenu } = useSessionFlows();
   const view = useSessionHeaderView(props);
-  // The Goals door stands in the slot the view gives it (`GoalsSlot`, `HeaderGoalsKey`).
-  const goals = view.goals;
-  const at = (slot: GoalsSlot): typeof goals => (goals !== null && goals.slot === slot ? goals : null);
-  const chipRow = at('chip-row');
+  // ONE LINE (session overview card, plan wave D): the crumb and title, the status and the fault beside them, then the
+  // doors. Who it works for, the Goals door, the chips and the details are the overview card's (its Programme and Session
+  // sections), drawn there once. Below 900 Back and the doors share the first row and the title line takes the next.
   return (
     <header className="chat-head">
       <HeaderBack onBack={props.onBack} />
       <div className="chat-title-wrap">
         <HeaderTitle view={view} />
-        {/* D-5527: under the name, because it says what this session IS for —
-            whose code, whose programme — before the meta row says how it is. */}
-        <HeaderCoordination view={view} goals={at('coordination-line')} />
-        <div className="chat-meta">
-          <HeaderChips view={view} beforeDetails={chipRow === null ? null : <GoalsDoor goals={chipRow} />} />
-        </div>
+        <HeaderStatusLine view={view} />
       </div>
-      {at('back-row') !== null && <HeaderGoalsKey view={view} />}
       <HeaderDoors view={view} openMenu={openMenu} />
       {/* The overview card's door, last of the doors, only while the session screen places a card (session overview card
           wave B). */}

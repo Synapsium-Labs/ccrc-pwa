@@ -32,8 +32,7 @@ export function OverviewSections({ view, landingSlot = null, strips = true }: {
   return (
     <>
       <OverviewDoorsSection view={view} />
-      {/* The details stay in the header until wave D (the coordinator's ruling B, wave 213): wave D drops this `false`. */}
-      <SessionSection view={view} details={false} />
+      <SessionSection view={view} />
       <ProgrammeSection view={view} />
       <PrSection />
       {landingSlot}
