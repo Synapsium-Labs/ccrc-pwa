@@ -8,11 +8,14 @@
 // runs the rule on again.
 //
 // THE TEXT IS KEPT WHILE IT IS TYPED: in the tab's storage under `draftKey` (one key per version of the document; the value holds
-// the text, the section, the last send's attempt and the record of unknown-outcome sends). It is read ONCE, when the composer
-// opens (state initialisers, before any write), and written as the text or the section changes and after each send's answer.
+// the text, the section, the last send's attempt and the record of unknown-outcome sends, each with the request id it was sent
+// with). It is read ONCE, when the composer opens (state initialisers, before any write), and written as the text or the section
+// changes, before each send's request leaves and after its answer.
 // Emptied text with no attempt and no unknown record removes the key; an accepted send removes it. The saved section wins over
 // the page's place, and the composer says so. The request id is minted once per comment and reused on a retry (also after a
-// reopen) while the text and the section are what the last attempt sent; an edit of either mints a new one.
+// reopen) while the text and the section are what the last attempt sent, and for an unknown send's own words and section the id
+// that send was sent with is reused too, even after other sends in between; an edit to words and a section no send was made for
+// mints a new one. An id the server answers `key-conflict` for is spent: no unknown record keeps it.
 // A SEND IS SAVED BEFORE IT LEAVES: the attempt and the send's entry in the unknown record are written before the request goes,
 // so a send whose answer is never seen (a close or a reload while it is out; Back still closes) counts as an unknown outcome:
 // the reopen reuses the id for the same words and warns for edited ones. A late answer for a composer that has closed never
@@ -34,7 +37,7 @@ import { fillSentence } from '../docsText';
 import { COMMENT_STACK } from './CommentList';
 import {
   COMMENT_TEXT, counterLine, draftKey, explicitHeading, headingChoices, maybeSecondComment, mintRequestId, outcomeUnknown, parseSectionKey,
-  pinShort, readDraft, sectionKey, sendRefusalSentence, withUnknown, type SectionLines, type SentFor,
+  pinShort, readDraft, sectionKey, sendRefusalSentence, unknownIdFor, withoutSpentId, withUnknown, type SectionLines, type SentFor,
 } from './commentWords';
 
 /** The headings job's state, as the composer is told it. */
@@ -136,13 +139,16 @@ export function CommentSheet(p: {
     const where = sectionKey(heading.line, heading.lineEnd);
     const lines = { line: heading.line, lineEnd: heading.lineEnd };
     const prior = attempt.current;
-    const id = prior !== null && prior.text === text && sectionKey(prior.lines.line, prior.lines.lineEnd) === where ? prior.id : mint();
+    // The id: the last attempt's when it was sent for these words and this section; else the id an unknown send of exactly these
+    // words and this section was sent with (the server replays it and makes no second comment); else a new one.
+    const id = prior !== null && prior.text === text && sectionKey(prior.lines.line, prior.lines.lineEnd) === where
+      ? prior.id : unknownIdFor(unknown, text, where) ?? mint();
     const sentText = text;
     attempt.current = { id, text: sentText, lines };
     // The attempt and its send are in the saved draft BEFORE the request leaves: a send whose answer is never seen (a close, a
     // reload) is an unknown outcome, so a reopen reuses the id for the same words and warns for edited ones.
     const pre = unknown;
-    const pending = withUnknown(pre, { text: sentText, key: where });
+    const pending = withUnknown(pre, { text: sentText, key: where, requestId: id });
     setUnknown(pending);
     save(sentText, where, attempt.current, pending);
     setBusy(true);
@@ -151,10 +157,13 @@ export function CommentSheet(p: {
       requestId: id, project: p.project, pin: p.pin, section: { line: heading.line, lineEnd: heading.lineEnd, level: heading.level },
       expect: { programme: p.to.programme, coordinator: p.to.coordinator }, text: sentText,
     });
-    // A key-conflict means the id is spent on other content: the retry, and the kept draft, take a new one.
-    const keepId = !a.ok && a.word === 'key-conflict' ? mint() : id;
+    // A key-conflict means the id is spent on other content: the retry, and the kept draft, take a new one, and no unknown
+    // record keeps the spent id (it loses it; the entry stays, so the warning rule is as before).
+    const spent = !a.ok && a.word === 'key-conflict';
+    const keepId = spent ? mint() : id;
     // Only an accepted send clears the record; a refusal the server answered for this send drops only this send's entry.
-    const kept = !a.ok && outcomeUnknown(a.word) ? pending : pre;
+    const base = !a.ok && outcomeUnknown(a.word) ? pending : pre;
+    const kept = spent ? withoutSpentId(base, id) : base;
     if (!alive.current) {
       // The composer has closed: the answer writes only over what this sheet itself last wrote, never over newer words a later
       // composer on the same version has kept since; a refusal keeps this sheet's words as they were at its close.

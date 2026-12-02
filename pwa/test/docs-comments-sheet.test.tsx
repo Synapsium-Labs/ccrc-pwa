@@ -645,7 +645,7 @@ describe('a send, a refusal and a retry', () => {
       await screen.findByText('Comment on this section');
       await settle();
     };
-    const stored = (): { text: string; attempt: { requestId: string; text: string } | null; unknown: { text: string; key: string }[] } =>
+    const stored = (): { text: string; attempt: { requestId: string; text: string } | null; unknown: { text: string; key: string; requestId?: string }[] } =>
       JSON.parse(window.sessionStorage.getItem(draftKey(PIN)) ?? 'null') as never;
     const ids = (): string[] => send.mock.calls.map((c: unknown[]) => (c[0] as { requestId: string }).requestId);
 
@@ -681,7 +681,7 @@ describe('a send, a refusal and a retry', () => {
       const s = stored();
       expect(s.attempt?.requestId).toBe(ids()[0]);
       expect(s.attempt?.text).toBe('same words');
-      expect(s.unknown).toEqual([{ text: 'same words', key: '5-5' }]);
+      expect(s.unknown).toEqual([{ text: 'same words', key: '5-5', requestId: ids()[0] }]);
       await openComposer('plan');
       expect(screen.queryByText(COMMENT_TEXT.maybeSecond)).toBeNull();
       await act(async () => { fireEvent.click(sendButton()); });
@@ -731,7 +731,7 @@ describe('a send, a refusal and a retry', () => {
       await act(async () => { fireEvent.click(sendButton()); });
       const s = JSON.parse(seen ?? 'null') as { attempt: { requestId: string } | null; unknown: unknown[] } | null;
       expect(s?.attempt?.requestId).toBe(ids()[0]);
-      expect(s?.unknown).toEqual([{ text: 'same words', key: '5-5' }]);
+      expect(s?.unknown).toEqual([{ text: 'same words', key: '5-5', requestId: ids()[0] }]);
     });
     it('a late refusal after words typed during the send and a close keeps those words, and drops the refused send from the record', async () => {
       const held = hold();
@@ -754,6 +754,99 @@ describe('a send, a refusal and a retry', () => {
       await close();
       await held.answer({ ok: true, value: RECEIPT });
       expect(window.sessionStorage.getItem(draftKey(PIN))).toBeNull();
+    });
+  });
+  describe('an unknown send keeps its own request id through other sends (review of SC5, fix round 2)', () => {
+    const idsSent = (): string[] => send.mock.calls.map((c: unknown[]) => (c[0] as { requestId: string }).requestId);
+    const click = async (): Promise<void> => { await act(async () => { fireEvent.click(sendButton()); }); await settle(); };
+    const storedUnknown = (): { text: string; key: string; requestId?: string }[] =>
+      (JSON.parse(window.sessionStorage.getItem(draftKey(PIN)) ?? 'null') as { unknown: { text: string; key: string; requestId?: string }[] }).unknown;
+
+    it('words sent unknown, then other words refused, then the first words again reuse the first id (1)', async () => {
+      send.mockResolvedValueOnce({ ok: false, word: 'unreachable' }).mockResolvedValueOnce({ ok: false, word: 'owner-changed' });
+      await openComposer('plan');
+      type('first words');
+      await click();
+      type('second words');
+      await click();
+      type('first words');
+      await click();
+      const ids = idsSent();
+      expect(ids).toHaveLength(3);
+      expect(ids[1]).not.toBe(ids[0]);
+      expect(ids[2]).toBe(ids[0]);
+    });
+    it('the stored record carries each unknown send\'s id, and a reload reuses it (1)', async () => {
+      send.mockResolvedValueOnce({ ok: false, word: 'unreachable' }).mockResolvedValueOnce({ ok: false, word: 'version-moved' });
+      await openComposer('plan');
+      type('first words');
+      await click();
+      type('second words');
+      await click();
+      expect(storedUnknown()).toEqual([{ text: 'first words', key: '5-5', requestId: idsSent()[0] }]);
+      cleanup();
+      await openComposer('plan');
+      type('first words');
+      await click();
+      expect(idsSent()[2]).toBe(idsSent()[0]);
+    });
+    it('words that match no record take a new id, and the warning shows before they are sent (2)', async () => {
+      send.mockResolvedValueOnce({ ok: false, word: 'unreachable' }).mockResolvedValueOnce({ ok: false, word: 'owner-changed' });
+      await openComposer('plan');
+      type('first words');
+      await click();
+      type('second words');
+      await click();
+      type('third words');
+      expect(screen.getByText(COMMENT_TEXT.maybeSecond)).toBeTruthy();
+      await click();
+      const ids = idsSent();
+      expect(ids).toHaveLength(3);
+      expect(ids[2]).not.toBe(ids[0]);
+      expect(ids[2]).not.toBe(ids[1]);
+    });
+    it('the same words on another section take a new id (1)', async () => {
+      send.mockResolvedValueOnce({ ok: false, word: 'unreachable' });
+      await openComposer('plan');
+      type('first words');
+      await click();
+      fireEvent.change(sectionSelect(), { target: { value: '1-1' } });
+      await click();
+      const ids = idsSent();
+      expect(ids[1]).not.toBe(ids[0]);
+    });
+    it('an id the server answered key-conflict for is spent: no record keeps it, and the same words never reuse it (3)', async () => {
+      send.mockResolvedValueOnce({ ok: false, word: 'unreachable' })
+        .mockResolvedValueOnce({ ok: false, word: 'key-conflict' })
+        .mockResolvedValueOnce({ ok: false, word: 'version-moved' });
+      await openComposer('plan');
+      type('first words');
+      await click();
+      await click();
+      const spent = idsSent()[0]!;
+      expect(idsSent()[1]).toBe(spent);
+      expect(storedUnknown().map((u) => u.requestId)).not.toContain(spent);
+      type('second words');
+      await click();
+      type('first words');
+      await click();
+      const ids = idsSent();
+      expect(ids).toHaveLength(4);
+      expect(ids[2]).not.toBe(spent);
+      expect(ids[3]).not.toBe(spent);
+      expect(ids[3]).not.toBe(ids[2]);
+    });
+    it('a key-conflict on a send leaves the next send of the same words with a fresh id (3)', async () => {
+      send.mockResolvedValueOnce({ ok: false, word: 'unreachable' }).mockResolvedValueOnce({ ok: false, word: 'key-conflict' });
+      await openComposer('plan');
+      type('first words');
+      await click();
+      await click();
+      await click();
+      const ids = idsSent();
+      expect(ids).toHaveLength(3);
+      expect(ids[1]).toBe(ids[0]);
+      expect(ids[2]).not.toBe(ids[0]);
     });
   });
   it('calls onSent through a re-read of the list after an accept', async () => {

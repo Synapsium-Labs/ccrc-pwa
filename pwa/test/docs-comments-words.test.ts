@@ -120,6 +120,16 @@ describe('refusal sentences', () => {
     expect(two).toHaveLength(2);
     expect(maybeSecondComment(two, { text: 'b', key: 'k' })).toBe(true);
   });
+  it('keeps one entry for identical text and section, carrying the newest request id', () => {
+    const first = withUnknown([], { text: 'a', key: 'k', requestId: 'id-one' });
+    expect(first).toEqual([{ text: 'a', key: 'k', requestId: 'id-one' }]);
+    const again = withUnknown(first, { text: 'a', key: 'k', requestId: 'id-two' });
+    expect(again).toEqual([{ text: 'a', key: 'k', requestId: 'id-two' }]);
+    // Another section or other words is another entry.
+    expect(withUnknown(again, { text: 'a', key: 'k2', requestId: 'id-three' })).toHaveLength(2);
+    // The same send again changes nothing.
+    expect(withUnknown(again, { text: 'a', key: 'k', requestId: 'id-two' })).toBe(again);
+  });
 });
 
 describe('headingChoices and explicitHeading', () => {
@@ -186,6 +196,21 @@ describe('request ids, draft keys and drafts', () => {
     expect(readDraft('not json')).toBeNull();
     expect(readDraft('3')).toBeNull();
     expect(readDraft(JSON.stringify({ text: 3 }))).toBeNull();
+  });
+  it('reads an unknown send\'s own request id when it passes the grammar, and an entry without one or with a bad one as before', () => {
+    const id = mintRequestId((n) => new Uint8Array(n).fill(9));
+    const unknown = [
+      { text: 'a', key: '5-6', requestId: id },
+      { text: 'b', key: '5-6' },
+      { text: 'c', key: '5-6', requestId: 'not an id' },
+      { text: 'd', key: '5-6', requestId: 3 },
+    ];
+    expect(readDraft(JSON.stringify({ text: 'hello', unknown }))?.unknown).toEqual([
+      { text: 'a', key: '5-6', requestId: id },
+      { text: 'b', key: '5-6' },
+      { text: 'c', key: '5-6' },
+      { text: 'd', key: '5-6' },
+    ]);
   });
   it('counts the characters left by the text rule, in code points', () => {
     expect(counterLine('')).toBe(`${DOC_COMMENT_TEXT_MAX} left`);
