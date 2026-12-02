@@ -1,6 +1,6 @@
 # Docs links that open on the branch that has the page
 
-**Spec** · 2026-12-02 · Status: Agreed (E11 open) · Owner: native Docs reader programme, wave 88 · Linear: none · Related:
+**Spec** · 2026-12-02 · Status: Agreed · Owner: native Docs reader programme, wave 88 · Linear: none · Related:
 `docs/superpowers/plans/2026-12-02-docs-absent-path-branch-fallback.md`,
 `docs/superpowers/specs/2026-10-01-native-docs-reader-design.md`,
 `docs/superpowers/specs/2026-11-18-native-docs-parity-design.md`
@@ -21,7 +21,7 @@ one path and whether the default branch does. One pure policy in the reader deci
 - or show today's not-found page, plus one line when the lookup could not be completed.
 
 A link takes one redirect at most. Item, chat and ledger links do not change. The coordinator accepted the design on
-2026-12-02 with seven conditions, which are written in below. **Open:** E11, where the argv's exact shape is enforced
+2026-12-02 with seven conditions, which are written in below, and ruled E11, where the argv's exact shape is enforced
 (§2.1).
 
 ## 1. Context: the two failures, measured
@@ -161,13 +161,19 @@ Failures use the docs words that already exist, with no new word and no changed 
 - a `--ref` or `--commit` flag.
 
 The server refuses each at its parse, and `CCD_ARGV.docsWhere` takes only values L1 admitted. ccd refuses each with
-its usage refusal or `bad-*` word before any git call.
+its usage refusal or `bad-*` word before any git call. The shared path grammar refuses an empty path and every control
+character, a newline among them, but it admits a leading dash, since a file may be named `-x.md`. So `docs-where` alone
+adds that refusal, at the server's parse and in ccd. The limit: a document whose path begins with a dash is never
+looked up, and its link stays at today's not found.
 
 The agent's exec whitelist is prefix data. Every docs row there is the verb and its one flag (`['docs-log',
 '--project']`), enrolled in `REQUIRED_VERB_FLAG`, and leaves the values to ccd and the server. `docs-where` gets a row of
-that shape, and the agent's tests pin that a bare verb or a wrong flag is refused. **Open (C4):** the coordinator's
-condition asks the agent row itself to admit exactly six tokens. That is a value check the whitelist has for no verb,
-so it waits on the coordinator's ruling (§8, E11).
+that shape, and the agent's tests pin that a bare verb or a wrong flag is refused. The coordinator ruled this way
+(E11). The three value layers therefore carry the boundary alone, and two things are pinned there:
+- ccd reads the six tokens by position and refuses any other shape before discovery. A value that begins with a dash
+  can never be taken for an option by ccd or by git.
+- `CCD_ARGV.docsWhere` is the only way the server makes this argv. Its case shows it cannot emit a seventh token or a
+  value outside the grammar.
 
 ### 2.2 The server read
 
@@ -311,7 +317,7 @@ until the fleet box moves the line shows. Nothing on the wire changes number: th
 ## 8. Decisions
 
 The coordinator ruled E1 to E10 on 2026-12-02 (its go), with seven conditions. The conditions are written into §2.1,
-§2.3, §5 and §7, and into the plan. E11 is open.
+§2.3, §5 and §7, and into the plan. It ruled E11 the same day: option (a).
 
 | # | Decision | Options considered | Chosen, and why | Status |
 |---|---|---|---|---|
@@ -325,7 +331,7 @@ The coordinator ruled E1 to E10 on 2026-12-02 (its go), with seven conditions. T
 | E8 | Server cache | (a) a 30 s micro-cache keyed with the generation, beside the index's; (b) no cache; (c) the listing map | (a): a link opened twice reads once, and Refresh clears it; the listing map keys by commit, not by path | Agreed |
 | E9 | Enumerating carrying branch names | (a) accept, bounded to 12 names of carriers; (b) answer only the best name | (a) is §6's argument; (b) loses the list the operator asked for | Agreed |
 | E10 | Drafts not yet committed | (a) out of scope: committed refs only; (b) look in worktrees too | (a): a draft is shown only on its own branch's ref view today; the lookup does not widen that | Agreed |
-| E11 | Where the six-token argv is enforced | (a) the server's parse and argv builder and ccd, with the agent row as prefix data like every docs row; (b) a value check in the agent's whitelist for this verb alone | (a) keeps the whitelist one mechanism; the must-refuse set is pinned at each layer that sees values. (b) is a second check in the file that guards every exec | Open |
+| E11 | Where the six-token argv is enforced | (a) the server's parse and argv builder and ccd, with the agent row as prefix data like every docs row; (b) a value check in the agent's whitelist for this verb alone | (a) keeps the whitelist one mechanism; the must-refuse set is pinned at each layer that sees values. (b) is a second check in the file that guards every exec | Agreed |
 
 ## Where things stand
 
@@ -337,8 +343,11 @@ The coordinator ruled E1 to E10 on 2026-12-02 (its go), with seven conditions. T
   ancestry cap, a symlink never carries, the must-refuse argv set, no lookup outside branches, the older-box sentence,
   and the census counts re-derived at the last fetch.
 
+- E11 (a): the agent row stays prefix data. The must-refuse set is pinned whole at the server's parse, the argv
+  builder and ccd.
+
 **Waiting on you**
-- E11: whether the agent row enforces the six tokens itself (§2.1, "The argv boundary").
+- Nothing.
 
 **Later**
 - Putting a ref into item and chat links at their source. An item step often names the branch in the same sentence as

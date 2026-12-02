@@ -76,7 +76,9 @@ home of each fact this plan builds:
   1. one redirect at most: B5, B7;
   2. the default-carries stop and the ancestry cap: B2;
   3. a symlink never carries: B2;
-  4. the must-refuse argv set: B2, B4, and E11 for the agent row;
+  4. the must-refuse argv set: B2 (ccd refuses by position, before discovery), B3 (the argv builder cannot emit a
+     seventh token or a value outside the grammar), B4 (the parse). The agent row stays prefix data (E11 (a)), with its
+     cases for a bare verb and a wrong flag, in B3;
   5. no lookup outside branches: B5;
   6. the older-box sentence: B6;
   7. the census counts: the hand-off.
@@ -179,7 +181,7 @@ An unused number is never written. The expected rows are:
 
 - [x] **Step 1:** The spec and this plan, committed.
 - [x] **Step 2:** Mail the coordinator `plan-ready` and wait. The go came on 2026-12-02 with E9 accepted and seven
-  conditions; E11 (where the six-token argv is enforced) is put to the coordinator.
+  conditions. E11 was ruled option (a) the same day.
 
 ## Step B1: the L0 vocabulary
 
