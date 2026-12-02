@@ -13,6 +13,12 @@
 // Emptied text with no attempt and no unknown record removes the key; an accepted send removes it. The saved section wins over
 // the page's place, and the composer says so. The request id is minted once per comment and reused on a retry (also after a
 // reopen) while the text and the section are what the last attempt sent; an edit of either mints a new one.
+// A SEND IS SAVED BEFORE IT LEAVES: the attempt and the send's entry in the unknown record are written before the request goes,
+// so a send whose answer is never seen (a close or a reload while it is out; Back still closes) counts as an unknown outcome:
+// the reopen reuses the id for the same words and warns for edited ones. A late answer for a composer that has closed never
+// overwrites newer words: it touches the stored draft only while that is still exactly what this sheet last wrote. A refusal
+// that arrives after more typing saves the words as they are now (at the close, for a closed sheet), with the attempt
+// describing what was sent.
 //
 // EVERY WORD A PERSON OR THE SERVER WROTE is a React text child: no raw HTML, no Markdown component. No log line, URL or key
 // carries the text, a label or an answer.
@@ -86,12 +92,30 @@ export function CommentSheet(p: {
   const [unknown, setUnknown] = useState<readonly SentFor[]>(saved?.unknown ?? []);
   const selectId = useId();
 
-  // Writes the draft: removed when nothing stands (no text, no attempt, no unknown send), else the whole value.
-  const save = (t: string, k: string, a: Attempt | null, u: readonly SentFor[]): void => {
-    if (t === '' && a === null && u.length === 0) { removeKey(store.where, tabStorage); return; }
-    writeKey(store.where, JSON.stringify({
+  // The words and the section as they are NOW (read by a send's answer, which may come after more typing), and whether this
+  // sheet is still mounted (an answer after a close touches no state).
+  const latest = useRef({ text, key });
+  latest.current = { text, key };
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+
+  /** The draft's stored value: null when nothing stands (no text, no attempt, no unknown send), else the whole value. */
+  const draftValue = (t: string, k: string, a: Attempt | null, u: readonly SentFor[]): string | null =>
+    t === '' && a === null && u.length === 0 ? null : JSON.stringify({
       text: t, lines: parseSectionKey(k), attempt: a === null ? null : { requestId: a.id, text: a.text, lines: a.lines }, unknown: u,
-    }), tabStorage);
+    });
+  // The value this sheet last wrote (null: it removed the key, or wrote nothing yet): an answer after a close compares storage
+  // with it, so words this sheet kept after its Send still count as its own, and only a later composer's are "newer".
+  const lastWritten = useRef<string | null>(null);
+  // Writes the draft (removing the key when nothing stands) and answers the string it wrote, null when it removed the key.
+  const save = (t: string, k: string, a: Attempt | null, u: readonly SentFor[]): string | null => {
+    const v = draftValue(t, k, a, u);
+    if (v === null) removeKey(store.where, tabStorage); else writeKey(store.where, v, tabStorage);
+    lastWritten.current = v;
+    return v;
   };
   // As the text or the section changes (an accepted send has removed the key and writes no more).
   useEffect(() => {
@@ -113,13 +137,36 @@ export function CommentSheet(p: {
     const lines = { line: heading.line, lineEnd: heading.lineEnd };
     const prior = attempt.current;
     const id = prior !== null && prior.text === text && sectionKey(prior.lines.line, prior.lines.lineEnd) === where ? prior.id : mint();
-    attempt.current = { id, text, lines };
+    const sentText = text;
+    attempt.current = { id, text: sentText, lines };
+    // The attempt and its send are in the saved draft BEFORE the request leaves: a send whose answer is never seen (a close, a
+    // reload) is an unknown outcome, so a reopen reuses the id for the same words and warns for edited ones.
+    const pre = unknown;
+    const pending = withUnknown(pre, { text: sentText, key: where });
+    setUnknown(pending);
+    save(sentText, where, attempt.current, pending);
     setBusy(true);
     setStatus(null);
     const a = await api.sendDocComment({
       requestId: id, project: p.project, pin: p.pin, section: { line: heading.line, lineEnd: heading.lineEnd, level: heading.level },
-      expect: { programme: p.to.programme, coordinator: p.to.coordinator }, text,
+      expect: { programme: p.to.programme, coordinator: p.to.coordinator }, text: sentText,
     });
+    // A key-conflict means the id is spent on other content: the retry, and the kept draft, take a new one.
+    const keepId = !a.ok && a.word === 'key-conflict' ? mint() : id;
+    // Only an accepted send clears the record; a refusal the server answered for this send drops only this send's entry.
+    const kept = !a.ok && outcomeUnknown(a.word) ? pending : pre;
+    if (!alive.current) {
+      // The composer has closed: the answer writes only over what this sheet itself last wrote, never over newer words a later
+      // composer on the same version has kept since; a refusal keeps this sheet's words as they were at its close.
+      const own = lastWritten.current;
+      if (own !== null && readKey(store.where, tabStorage) === own) {
+        if (a.ok) removeKey(store.where, tabStorage);
+        else save(latest.current.text, latest.current.key, { id: keepId, text: sentText, lines }, kept);
+      }
+      if (a.ok) p.onSent(a.value);
+      else if (a.word === 'owner-changed') p.onDestination?.();
+      return;
+    }
     setBusy(false);
     if (a.ok) {
       removeKey(store.where, tabStorage);
@@ -129,13 +176,10 @@ export function CommentSheet(p: {
       return;
     }
     setStatus(sendRefusalSentence(a.word, a.programmes === undefined ? {} : { programmes: a.programmes }));
-    // Only an accepted send clears the record; a refusal the server answered for this send leaves the earlier unknown ones.
-    const kept = outcomeUnknown(a.word) ? withUnknown(unknown, { text, key: where }) : unknown;
     setUnknown(kept);
-    // A key-conflict means the id is spent on other content: the retry, and the kept draft, take a new one.
-    const keep = a.word === 'key-conflict' ? mint() : id;
-    attempt.current = { id: keep, text, lines };
-    save(text, where, attempt.current, kept);
+    // The attempt describes the request that was sent; the draft keeps the words as they are now.
+    attempt.current = { id: keepId, text: sentText, lines };
+    save(latest.current.text, latest.current.key, attempt.current, kept);
     if (a.word === 'owner-changed') p.onDestination?.();
   };
 

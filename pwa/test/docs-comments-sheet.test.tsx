@@ -627,6 +627,135 @@ describe('a send, a refusal and a retry', () => {
       expect(screen.getByRole('status').textContent).toContain('Queued: sent to lane-a.');
     });
   });
+  describe('a send still out when the composer closes or the page reloads (review of SC5, F1 with A2)', () => {
+    type Answer = { ok: true; value: DocCommentReceipt } | { ok: false; word: string };
+    /** Makes the next send wait for the answer this hands back. */
+    const hold = (): { answer: (a: Answer) => Promise<void> } => {
+      let resolve: (a: Answer) => void = () => {};
+      send.mockImplementationOnce(() => new Promise<Answer>((r) => { resolve = r; }));
+      return { answer: async (a) => { await act(async () => { resolve(a); await new Promise((r) => setTimeout(r, 0)); }); } };
+    };
+    const close = async (): Promise<void> => {
+      fireEvent.keyDown(textArea(), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByText('Comment on this section')).toBeNull());
+    };
+    const reopen = async (): Promise<void> => {
+      await close();
+      fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+      await screen.findByText('Comment on this section');
+      await settle();
+    };
+    const stored = (): { text: string; attempt: { requestId: string; text: string } | null; unknown: { text: string; key: string }[] } =>
+      JSON.parse(window.sessionStorage.getItem(draftKey(PIN)) ?? 'null') as never;
+    const ids = (): string[] => send.mock.calls.map((c: unknown[]) => (c[0] as { requestId: string }).requestId);
+
+    it('after a close mid-send, an unedited Send reuses the id and says nothing of a second comment (i)', async () => {
+      hold();
+      await openComposer('plan');
+      type('same words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      await reopen();
+      expect(textArea().value).toBe('same words');
+      expect(screen.queryByText(COMMENT_TEXT.maybeSecond)).toBeNull();
+      expect(sendButton().disabled).toBe(false);
+      await act(async () => { fireEvent.click(sendButton()); });
+      expect(ids()).toHaveLength(2);
+      expect(ids()[1]).toBe(ids()[0]);
+    });
+    it('after a close mid-send, an edited text says it may be a second comment (ii)', async () => {
+      hold();
+      await openComposer('plan');
+      type('same words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      await reopen();
+      expect(screen.queryByText(COMMENT_TEXT.maybeSecond)).toBeNull();
+      type('same words, edited');
+      expect(screen.getByText(COMMENT_TEXT.maybeSecond)).toBeTruthy();
+    });
+    it('after a reload mid-send, the stored draft holds the attempt and the unknown send, and a fresh page reuses the id (iii)', async () => {
+      hold();
+      await openComposer('plan');
+      type('same words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      cleanup();
+      const s = stored();
+      expect(s.attempt?.requestId).toBe(ids()[0]);
+      expect(s.attempt?.text).toBe('same words');
+      expect(s.unknown).toEqual([{ text: 'same words', key: '5-5' }]);
+      await openComposer('plan');
+      expect(screen.queryByText(COMMENT_TEXT.maybeSecond)).toBeNull();
+      await act(async () => { fireEvent.click(sendButton()); });
+      expect(ids()[1]).toBe(ids()[0]);
+    });
+    it('a refusal that arrives after an edit saves the words as they are now (iv)', async () => {
+      const held = hold();
+      await openComposer('plan');
+      type('first words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      type('edited words');
+      await held.answer({ ok: false, word: 'version-moved' });
+      expect(textArea().value).toBe('edited words');
+      const s = stored();
+      expect(s.text).toBe('edited words');
+      expect(s.attempt?.requestId).toBe(ids()[0]);
+      expect(s.attempt?.text).toBe('first words');
+      expect(s.unknown).toEqual([]);
+    });
+    it('a late acceptance after a close never removes the words a newer composer has typed (v)', async () => {
+      const held = hold();
+      await openComposer('plan');
+      type('old words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      await reopen();
+      type('newer words');
+      await held.answer({ ok: true, value: RECEIPT });
+      expect(stored().text).toBe('newer words');
+      expect(textArea().value).toBe('newer words');
+    });
+    it('a late refusal after a close never overwrites the words a newer composer has typed (v)', async () => {
+      const held = hold();
+      await openComposer('plan');
+      type('old words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      await reopen();
+      type('newer words');
+      await held.answer({ ok: false, word: 'version-moved' });
+      expect(stored().text).toBe('newer words');
+      expect(textArea().value).toBe('newer words');
+    });
+    it('the draft already holds the attempt and the send when the request leaves (vi)', async () => {
+      let seen: string | null = 'unset';
+      send.mockImplementationOnce(() => { seen = window.sessionStorage.getItem(draftKey(PIN)); return Promise.resolve({ ok: true, value: RECEIPT }); });
+      await openComposer('plan');
+      type('same words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      const s = JSON.parse(seen ?? 'null') as { attempt: { requestId: string } | null; unknown: unknown[] } | null;
+      expect(s?.attempt?.requestId).toBe(ids()[0]);
+      expect(s?.unknown).toEqual([{ text: 'same words', key: '5-5' }]);
+    });
+    it('a late refusal after words typed during the send and a close keeps those words, and drops the refused send from the record', async () => {
+      const held = hold();
+      await openComposer('plan');
+      type('first words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      type('words typed while it was out');
+      await close();
+      await held.answer({ ok: false, word: 'version-moved' });
+      const s = stored();
+      expect(s.text).toBe('words typed while it was out');
+      expect(s.attempt?.text).toBe('first words');
+      expect(s.unknown).toEqual([]);
+    });
+    it('a late acceptance after a close, with nothing newer written, clears the draft', async () => {
+      const held = hold();
+      await openComposer('plan');
+      type('old words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      await close();
+      await held.answer({ ok: true, value: RECEIPT });
+      expect(window.sessionStorage.getItem(draftKey(PIN))).toBeNull();
+    });
+  });
   it('calls onSent through a re-read of the list after an accept', async () => {
     await openComposer('plan');
     list.mockClear();
