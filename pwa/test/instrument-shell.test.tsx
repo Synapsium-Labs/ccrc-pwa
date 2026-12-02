@@ -23,8 +23,8 @@
 //
 // W2 Task T2e (desk-polish, D-6335): the frame's fourth track, the list column's one head, the pool-lag readout.
 // MUTATION TABLE (plan Task T2e Step 3; RUN, each mutant on the working tree, this suite alone, then reverted):
-//   the fourth track unconditional ..................... "the fourth-track attribute follows the set's Inspector part, whatever its id"
-//   the attribute set from the skin id ................. "the fourth-track attribute follows the set's Inspector part, whatever its id"
+//   (the fourth track and its attribute retired with the frame's inspector slot, session overview card wave F:
+//   "no set has an Inspector part, and the frame draws no Inspector aside and no data-inspector, in either skin")
 //   `ListColumn` keeps the head chrome ................. "at 900, 1280 and 1920 the frame holds one wordmark, and one each of …"
 //   the banners tied to the head flag .................. "one banner stack at any width"
 //   the pool lag dropped with the chrome ............... "the pool-lag readout shows once at the desk when the epochs differ"
@@ -708,11 +708,10 @@ describe('the desk top bar (desk-nav Task A)', () => {
     expect(Object.keys(REFINED_SET)).not.toContain('Rail');
   });
 
-  it('the grid has two tracks below 1600 and from 1600, a third only with an inspector', () => {
+  it('the grid has two tracks below 1600 and from 1600, and never a third (the inspector slot retired, wave F)', () => {
     expect(declsOf('.ins-frame', '(min-width: 900px)')).toMatch(/grid-template-columns:\s*340px minmax\(0, 1fr\)\s*(;|$)/);
     expect(declsOf('.ins-frame', '(min-width: 1600px)')).toMatch(/grid-template-columns:\s*420px minmax\(0, 1fr\)\s*(;|$)/);
-    expect(declsOf(".ins-frame[data-inspector='placed']", '(min-width: 1600px)'))
-      .toMatch(/grid-template-columns:\s*420px minmax\(0, 1fr\) 320px\s*(;|$)/);
+    expect(CSS).not.toMatch(/data-inspector/);
     expect(CSS).not.toMatch(/\b52px\b/);
     expect(declsOf('.ins-frame .shell-accounts', '(min-width: 900px)')).toMatch(/grid-column:\s*1\s*\/\s*-1/);
     expect(declsOf('.ins-frame .shell-nav', '(min-width: 900px)')).toMatch(/grid-column:\s*1\s*(;|$)/);
@@ -1049,30 +1048,34 @@ function doorCounts(): Record<string, number> {
 }
 
 describe('the desk (T2e): no second head in the list column, no empty fourth column', () => {
-  it("the fourth-track attribute follows the set's Inspector part, whatever its id", () => {
-    function Stub(): ReactNode { return <p>an inspector</p>; }
+  // Session overview card, wave F (F2): the overview card in the session pane holds what an inspector would, so the frame
+  // has no inspector slot: no set names the part, the frame draws no `<aside aria-label="Inspector">` and sets no
+  // `data-inspector` in either skin at any width, and neither skin's sheet keeps a track for one.
+  it('no set has an Inspector part, and the frame draws no Inspector aside and no data-inspector, in either skin', () => {
+    expect(Object.keys(INSTRUMENT_SET)).not.toContain('Inspector');
+    expect(Object.keys(REFINED_SET)).not.toContain('Inspector');
     // The frame is driven directly: the sets' own parts read providers this case does not mount.
-    const bare = { Bar: null, Banners: null, Nav: null, StatusBar: null } as const;
-    const attr = (set: Parameters<typeof ShellFrame>[0]['set']): string | null => {
-      const view = render(<ShellFrame set={set} view="fleet" detailRef={{ current: null }}><p>ladder</p></ShellFrame>);
-      const value = view.container.querySelector('.app-shell')!.getAttribute('data-inspector');
-      view.unmount();
-      return value;
-    };
-    stubAt(1920);
-    expect(attr({ ...INSTRUMENT_SET, ...bare, Inspector: Stub })).toBe('placed');
-    expect(attr({ ...INSTRUMENT_SET, ...bare, Inspector: null })).toBe('none');
-    expect(attr({ ...REFINED_SET, ...bare, Inspector: null })).toBe('none');
-    expect(attr({ ...REFINED_SET, ...bare, Inspector: Stub })).toBe('placed');
-    // Instrument's set carries no Inspector part until S12: the attribute reads none for the set as shipped.
-    expect(INSTRUMENT_SET.Inspector).toBeNull();
-    expect(attr({ ...INSTRUMENT_SET, ...bare })).toBe('none');
-    // The sheet keys the 320px track on the attribute and on nothing else.
+    const bare = { Bar: null, Banners: null, Nav: null, StatusBar: null, PhoneNav: null } as const;
+    for (const width of [390, 1280, 1920]) {
+      stubAt(width);
+      for (const set of [INSTRUMENT_SET, REFINED_SET]) {
+        const at = `${set.id} at ${width}`;
+        const view = render(<ShellFrame set={{ ...set, ...bare }} view="session" detailRef={{ current: null }}><p>ladder</p></ShellFrame>);
+        expect(view.container.querySelector('.app-shell')!.hasAttribute('data-inspector'), at).toBe(false);
+        expect(view.container.querySelector('aside'), at).toBeNull();
+        expect(screen.queryByRole('complementary', { name: 'Inspector' }), at).toBeNull();
+        view.unmount();
+      }
+    }
+    // Neither sheet keys a track on the attribute or on the slot, and Instrument's tracks stay two at every width.
+    const REFINED_CSS = readFileSync(path.join(SKIN_DIR, 'refined', 'refined.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const [name, css] of [['instrument.css', CSS], ['refined.css', REFINED_CSS]] as const) {
+      expect(css, name).not.toMatch(/data-inspector|shell-inspector/);
+    }
     expect(declsOf('.ins-frame', '(min-width: 1600px)')).toMatch(/grid-template-columns:\s*420px minmax\(0, 1fr\)\s*(;|$)/);
-    expect(declsOf(".ins-frame[data-inspector='placed']", '(min-width: 1600px)'))
-      .toMatch(/grid-template-columns:\s*420px minmax\(0, 1fr\) 320px/);
-    for (const media of [null, '(min-width: 900px)'] as const) expect(declsOf('.ins-frame', media), String(media)).not.toMatch(/\b320px/);
-    expect(declsOf('.ins-frame', '(min-width: 1600px)')).not.toMatch(/\b320px/);
+    for (const media of [null, '(min-width: 900px)', '(min-width: 1600px)'] as const) {
+      expect(declsOf('.ins-frame', media), String(media)).not.toMatch(/\b320px/);
+    }
   });
 
   // The rebrand to Overlord, design §2.1 (review 4400 F3): the word types in on the sign-in screen and the splash only;

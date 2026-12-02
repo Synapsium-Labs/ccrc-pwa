@@ -572,13 +572,14 @@ describe('the command and the button (B2)', () => {
   });
 });
 
-describe('Refined places no inspector (B3)', () => {
-  it("Refined's frame draws no inspector rail at 1920: no aside content, data-inspector none", () => {
+// B3 unplaced Refined's rail; wave F (F2) retired the frame's inspector slot, so there is no aside to be empty.
+describe('Refined places no inspector (B3, F2)', () => {
+  it("Refined's frame draws no inspector at 1920: no aside, no data-inspector, the card in the main landmark", () => {
     open(1920, 1400);
     expect(document.querySelector('.ref-inspector')).toBeNull();
-    expect(document.querySelector('.app-shell')!.getAttribute('data-inspector')).toBe('none');
-    const aside = document.querySelector('aside.shell-inspector');
-    expect(aside === null || aside.innerHTML === '').toBe(true);
+    expect(document.querySelector('.app-shell')!.hasAttribute('data-inspector')).toBe(false);
+    expect(document.querySelector('aside')).toBeNull();
+    expect(document.querySelector('main#content #overview')).not.toBeNull();
   });
 });
 

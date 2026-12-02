@@ -471,8 +471,9 @@ describe('the strips beside the overview card', () => {
     expect(strips(900)).toEqual({ task: false, mail: false });
     expect(strips(899)).toEqual({ task: true, mail: true });
     expect(strips(390)).toEqual({ task: true, mail: true });
-    // Instrument places no inspector, and its card holds the strips the same way: the card is the session screen's.
-    expect(INSTRUMENT_SET.Inspector).toBeNull();
+    // No set has an inspector part (wave F; the frame's half is `instrument-shell.test.tsx`'s), and Instrument's card holds
+    // the strips the same way: the card is the session screen's.
+    expect(Object.keys(INSTRUMENT_SET)).not.toContain('Inspector');
     expect(strips(1920, INSTRUMENT_SET)).toEqual({ task: false, mail: false });
     expect(strips(390, INSTRUMENT_SET)).toEqual({ task: true, mail: true });
   });

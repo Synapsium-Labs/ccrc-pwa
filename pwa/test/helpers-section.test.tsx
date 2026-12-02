@@ -554,7 +554,7 @@ describe('the card at a desk, and the rail (one instance per width)', () => {
     expect(at(900)).toBe(false);
     expect(at(899)).toBe(true);
     expect(at(360)).toBe(true);
-    expect(INSTRUMENT_SET.Inspector).toBeNull();
+    expect(Object.keys(INSTRUMENT_SET), 'no set has an inspector part (wave F)').not.toContain('Inspector');
     expect(at(1920, INSTRUMENT_SET)).toBe(false);
     expect(at(360, INSTRUMENT_SET)).toBe(true);
   });

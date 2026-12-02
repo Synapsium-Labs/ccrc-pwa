@@ -32,7 +32,7 @@ const LANE_READY: LaneWire = { state: { word: 'signed-in', source: 'checked just
 const LANE_NEW: LaneWire = { state: { word: 'off', source: 'Off on the fleet host' }, ready: false, notReadyReason: 'not-checked' };
 const TOKEN = 'sk-ant-oat01-' + 'Q'.repeat(60);
 
-/** A viewport `width` px wide: every `(min-width: Npx)` answers from it (inspector-hide.test.tsx's stub). */
+/** A viewport `width` px wide: every `(min-width: Npx)` answers from it (the stub the retired inspector-hide suite used). */
 function stubWidth(width: number): void {
   vi.stubGlobal('matchMedia', (q: string) => {
     const min = /min-width:\s*(\d+(?:\.\d+)?)px/.exec(q);
