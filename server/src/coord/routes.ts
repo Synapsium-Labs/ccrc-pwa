@@ -3189,6 +3189,13 @@ export function registerCoordRoutes(
       collectWarn(`a ${decided.request.kind} write answered ${w.kind}, and the re-read after it does not show the requested state`);
       return collectRefuse(reply, 'write-failed', 'the re-read after the write does not show the requested state');
     }
+    // Temp-root cleanup spec 2026-12-02 §7: a Live the operator confirmed clears the cleanup's server stop, Live already
+    // standing included (that write answers `unchanged`). The box's own stop file is not the server's to remove.
+    if (decided.request.kind === 'live') {
+      try { coord.writeCollectNewClassStop({ kind: 'clear' }, Date.now()); } catch (err) {
+        collectWarn(`the temp-root cleanup stop could not be cleared (${err instanceof Error ? err.message : String(err)})`);
+      }
+    }
     return reply.code(200).send({ ok: true, ...collectLaneView({
       row: proofRow, journal: proofJournal, switches, epoch, node, caps, counts, notice: COLLECT_LANE_APPLIES_TEXT,
     }) });

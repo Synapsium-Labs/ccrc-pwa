@@ -348,6 +348,7 @@ import {
   type CollectClock, type CollectControlDeps, type CollectGenerations, type CollectJobOutcome, type CollectLanePort,
   collectRetireLatch,
 } from './coord/collectTempRoot.js';
+import { CollectNewClassStopLane } from './collectNewClassStopLane.js';
 import {
   COLLECT_KEPT_ACT, COLLECT_KEPT_RETRY_MS, COLLECT_KEPT_ROWS_MAX, collectKeptEntry, collectKeptWaits, type CollectKeptRow,
 } from './collectKeptPace.js';
@@ -1152,6 +1153,8 @@ export class FleetWatcher {
   private readonly providerRetry = new ProviderRetryLane(() => this.deps);
   /** D-8955: a cleanup lane that stops finishing anything while the disk is under pressure raises one item and one push. */
   private readonly diskLaneStall = new DiskLaneStallLane(() => this.deps);
+  /** Temp-root cleanup's stop, its server half (spec 2026-12-02 §7): run at the head of the collector's pass. */
+  private readonly newClassStop = new CollectNewClassStopLane(() => this.deps);
   /** The host-pressure beat (#1170): its last reading classifies a stalled link. */
   private readonly pressureLane = new PressureLane(() => this.deps);
   /** D-8147: one repository-visibility reading per PR pass at most; D-8405: then the automatic team link. */
@@ -5527,6 +5530,7 @@ export class FleetWatcher {
    *  calls and never awaits them (`sweepTempRootCollect`). Its connection epoch is read at its head and again after the
    *  gather (path-identity spec 2026-10-12 §5.5), and its listing is handed to the switch's latch (§5.4) and nothing else. */
   private async collectPass(coord: WatcherCoordPort, names: readonly string[]): Promise<void> {
+    this.newClassStop.pass(names);
     // ZERO — THE CONNECTION EPOCH (path-identity spec 2026-10-12 §5.5): the epoch the lane's observation pairs stand under.
     // One that moved since the last pass clears every pair, so no pair straddles two connections. An act job is queued
     // under it (`collectAct`), and its executor composes nothing when the epoch it reads after its final listing differs.

@@ -5156,6 +5156,19 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE flow_outcomes ADD COLUMN evidence TEXT;
   `,
+
+  // ── 152: user_version 151 -> 152 ──────────────────────────────────────────
+  // Temp-root cleanup spec 2026-12-02 §7, the stop's server half: the collector's own latch. `newClassStop` is the cause
+  // in a person's words while the stop stands, NULL otherwise; `newClassStopAt` is when it was last set or cleared (the
+  // journal rows before a clear are not counted again), NULL until the first. Writer: `store.ts#writeCollectNewClassStop`
+  // alone; it never touches the switch's own columns or generation. TWO NULLABLE COLUMNS: an older build opening a file at
+  // this `user_version` takes `db.ts` rule 3, and its reads and writes name their own columns only. The slot is POSITIONAL
+  // (main may be ahead): whoever lands later renumbers; RE-MEASURE before merge:
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE collect_lane_settings ADD COLUMN newClassStop TEXT;
+  ALTER TABLE collect_lane_settings ADD COLUMN newClassStopAt INTEGER;
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a
