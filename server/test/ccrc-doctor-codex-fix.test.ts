@@ -200,6 +200,9 @@ function runFixCodex(c: FixCodexCase = {}): {
     ccrcFunction('_box_env_value'),
     'BOX_TREE_DIR="$HOME/ccrc"',
     'BOX_ENV_FILE="$HOME/.ccrc/ccrc.env"',
+    // The table's top level sets the old command names, which `cmd_doctor` replaces by the proved ones; a cut function
+    // never runs that top level, so it needs them set here.
+    'DR_CCRC=ccrc DR_CCD=ccd',
     checksFunction('_dr_join'),
     checksDecl('CODEX_LANE_BINS'),
     ...Object.values(defs),
@@ -679,7 +682,7 @@ describe('ccrc doctor --fix: wrappers — a launcher is regenerated only when cc
     const wall = isolationManagerStubs(home);
     const env = { PATH: `${wall}:${process.env['PATH'] ?? ''}`, HOME: home, LC_ALL: 'C' };
     assertIsolationWallFirst(env, home);
-    const r = spawnSync(BASH, ['-c', ['set -uo pipefail', 'BOX_TREE_DIR="$HOME/ccrc"', checksFunction('_fix_wrappers'),
+    const r = spawnSync(BASH, ['-c', ['set -uo pipefail', 'BOX_TREE_DIR="$HOME/ccrc"', 'DR_CCRC=ccrc DR_CCD=ccd', checksFunction('_fix_wrappers'),
       '_fix_wrappers; echo "rc=$?"'].join('\n')], { env, encoding: 'utf8' });
     expect(strayManagerCalls(home)).toEqual([]);
     expect((r.stdout ?? '').split('\n').filter(Boolean)).toEqual([

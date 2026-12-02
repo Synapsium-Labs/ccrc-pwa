@@ -114,7 +114,7 @@ export const BROWSER_TEXT = {
   countLegend: 'Running sessions',
   serversCustom: 'The fleet box sets its own list (CCRC_BROWSER_MCP_SERVERS).',
   perSession: 'A session turns its own on or off from its menu (Browser tools), a coordinator with a dispatch route of '
-    + 'browser=on, and a session itself with ccd route --set browser=on. A running session keeps what it has until its next start.',
+    + 'browser=on, and a session itself with ovd route --set browser=on. A running session keeps what it has until its next start.',
   parking: 'Hibernation ends the pane; with Stop leftovers on, it also stops the server processes a pane leaves behind.',
   stopLeftovers: 'Go to Stop leftovers',
   restartLimit: 'There is no restart-now control yet: a change reaches a running session when it next starts.',

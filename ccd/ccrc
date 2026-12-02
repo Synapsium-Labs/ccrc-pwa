@@ -4517,6 +4517,7 @@ cmd_doctor() {
     || _ccrc_die "doctor's check table declares no CCRC_DOCTOR_CHECKS: $checks"
   [[ "${#CCRC_DOCTOR_CHECKS[@]}" -gt 0 ]] \
     || _ccrc_die "doctor's check table is empty: $checks — refusing to report a box nobody measured"
+  _dr_ask_names   # the proved command names, asked once per run before any check (rebrand phase 3, the text)
 
   # `ran` counts CHECKS and `skipped` counts the ones with nothing to measure;
   # pass/warn/fail count VERDICT LINES. They were one number until a check

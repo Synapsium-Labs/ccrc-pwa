@@ -174,7 +174,7 @@ export function addRefusalText(r: AddRefusal, ctx: AddContext): string {
     case 'account-refused': return r.leftBehind
       // ccd's own remedy for what it left (`cmd_ws_add`): adopt the worktree and branch onto a working account. A retry
       // of the same name reads `slug-taken`, because the slug is on disk though no row names it, so that is said too.
-      ? `${accountRefusedText(r.reason, ctx.roster)} The worktree and branch for ${ctx.slug === null ? 'this workspace' : workspaceId(ctx.project, ctx.slug)} were already made and are still on the fleet box with no session. Fix the account or pick another, then adopt them there with: ccd start <account> ${ctx.project} <worktree>. Adding the same name again will say it already exists.`
+      ? `${accountRefusedText(r.reason, ctx.roster)} The worktree and branch for ${ctx.slug === null ? 'this workspace' : workspaceId(ctx.project, ctx.slug)} were already made and are still on the fleet box with no session. Fix the account or pick another, then adopt them there with: ovd start <account> ${ctx.project} <worktree>. Adding the same name again will say it already exists.`
       : `${accountRefusedText(r.reason, ctx.roster)} Pick another account. Nothing was created.`;
     case 'unsupported': return r.needs === null
       ? "The fleet box's ccd doesn't support that yet. Update the fleet box, or change the options."

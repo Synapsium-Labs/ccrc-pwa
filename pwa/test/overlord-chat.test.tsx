@@ -101,7 +101,7 @@ describe('what the part draws', () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(screen.getByLabelText('recorded, delivered, picked up, settled')).toBeInTheDocument();
     expect(screen.getByLabelText('recorded, queued')).toBeInTheDocument();
-    expect(screen.getByText('Read generation 1 in ccrc history')).toBeInTheDocument();
+    expect(screen.getByText('Read generation 1 in overlord history')).toBeInTheDocument();
     expect(bubbles()).toHaveLength(2);
   });
 

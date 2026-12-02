@@ -98,7 +98,7 @@ export const STALE_CHALLENGE_TEXT = 'Getting a fresh check. Tap again in a momen
  *  not listed reads as {@link UNREACHABLE_TEXT}'s sibling below, never as the server's own text. */
 const WORD_TEXT: Readonly<Record<string, { text: string; retry: boolean }>> = {
   'auth-off': { text: 'Sign-in is off on this box, so accounts cannot be changed from here.', retry: false },
-  'not-configured': { text: "This box's passkey settings are incomplete. ccrc doctor names the fix.", retry: false },
+  'not-configured': { text: "This box's passkey settings are incomplete. overlord doctor names the fix.", retry: false },
   'rate-limited': { text: 'Too many tries at once. Wait a moment, then try again.', retry: true },
   'unmeasured': { text: "The box couldn't read its passkey list. Try again.", retry: true },
 };

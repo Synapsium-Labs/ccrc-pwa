@@ -161,7 +161,7 @@ describe('the GitHub card', () => {
   it('a reading refused for the sign-in: said in amber, with what to run on the fleet box', async () => {
     await mount([row('project-a', measured(NOW - 3 * 3_600_000)), row('project-b', { state: 'failed', reason: 'unauthenticated', at: NOW - 600_000 })]);
     expect(state()).toBe('refused');
-    const line = within(github()).getByText("GitHub refused the fleet box's sign-in 10m ago. Run gh auth login on the fleet box, then ccrc doctor to check it.");
+    const line = within(github()).getByText("GitHub refused the fleet box's sign-in 10m ago. Run gh auth login on the fleet box, then overlord doctor to check it.");
     expect(line).toHaveClass('settings-catalogue--amber');
   });
 
