@@ -67,7 +67,7 @@ running ccrc, not the placed tree's, so a box rolled back to an older tree still
 | `_uninst_tree_bins` | runs `"$CCRC_HERE/ccrc-second-names" remove "$HOME/.local/bin"` before the tree goes | `install-census.test.ts` (removal census and order), the uninstall case |
 | `deploy/deploy.sh` | `install_ccrc_shim` runs the decider's `place` after the launcher | `install-census.test.ts` (deploy places every name `_inst_bins` places) |
 | `ccd/ccrc-doctor-checks#CCRC_SESSION_COMMANDS` | `ccrc ccd ccrc-api overlord ovd overlord-api` | `ccrc-doctor-second-names.test.ts` (in `commandNames` order) |
-| doctor's `second-names` check | new, on the table's `path` line, the function at the file's end | `ccrc-doctor-second-names.test.ts` |
+| doctor's `second-names` check | new, on the table's `path` line, the function just before the model-advance checks (which are pinned as the file's last five) | `ccrc-doctor-second-names.test.ts` |
 | `offered-commands.test.ts#NEW_NAME_IS_A_COMMAND` | `true`: a command under `overlord` is judged as one under `ccrc` | its new-name case |
 | `installTreeFixture.ts` `TREE_FILES`, `ccrc-doctorFixture.ts#installCcrc` | the decider, as a real tree carries it | the install and doctor suites |
 
