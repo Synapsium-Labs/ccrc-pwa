@@ -1,24 +1,31 @@
-// The Overlord's place in a real Chrome over the production build (Overlord W1 home B, Tasks 4 to 6; plan Global
-// Constraints, "Phone first"; review 3998 F1 and F2). The place is drawn only under `overlord-v1`, so every fixture names the
-// word on `/health` and answers every read the place makes: the designation, the ladder (rows above `chat` unavailable, one
-// latch, one condition), the readiness word, the portfolio (two programmes), the pools' runway, the accounts (a roster whose
-// pools have long names), Waiting on you and the programmes read, and the authority guard's state.
+// The Throne Room, the Overlord's place, in a real Chrome over the production build (Overlord W1 home B, Tasks 4 to 6; plan
+// Global Constraints, "Phone first"; review 3998 F1 and F2; Overlord wave 299, where the place became the Overlord's session and
+// Start, Open, Rebind, Restart and the ladder moved to Settings › The Overlord, whose own browser file measures them now, "Rebind
+// anyway" included). The place is drawn only under `overlord-v1`, so every fixture names the word on `/health` and answers every
+// read the place makes: the designation, the ladder (one latch that holds the rung, one condition), the readiness word, the
+// portfolio (two programmes), the pools' runway, the accounts, Waiting on you and the programmes read, and the authority guard's
+// state.
 //
-// FIVE STATES OF THE OVERLORD'S BODY, through one sweep, so every control the place can draw is drawn and measured:
-// - `bound`: a bound Overlord whose word is ready (Open, Rebind);
-// - `restartable`: a bound one whose word is dead with `restartable: true` (Restart);
-// - `none`: no designation (the Start form: the model radios and the account boxes, with long pool names);
-// - `failed-start`: no binding and a failed last attempt (its sentence, and Start again with its form);
-// - `pending`: an attempt pending its first start (the pending line, no control).
-// And one flow: Rebind answered `overlord-body-alive` (the route is answered 409 for that case alone) draws "Rebind anyway".
+// FIVE STATES OF THE OVERLORD, through one sweep, so every line the place can draw is drawn and measured:
+// - `bound`: a bound Overlord whose word is ready, with a latch that holds the rung (its line and link);
+// - `restartable`: a bound one whose word is dead with `restartable: true`;
+// - `none`: no designation (the sentence that links to where Start lives);
+// - `failed-start`: no binding and a failed last attempt (its outcome and the same link);
+// - `pending`: an attempt pending its first start.
+// In every state the header draws Pause and the gear, and the place draws no Start, Open, Rebind, Restart, rung or Clear.
 //
-// At 320, 360, 390, 899 and 1280 px, in both skins and in the light and the dark palette (the dark palette's id is
+// At 320, 360, 390, 768, 899 and 1280 px, in both skins and in the light and the dark palette (the dark palette's id is
 // `PHOSPHOR`; each case asserts the theme the page stamped, so a name the app does not keep can never pass as dark):
 // - nothing scrolls sideways, and the page throws nothing;
 // - every control of the place is at least 44 px tall and 44 px wide at every phone width (a radio or a checkbox is measured
-//   by its label, the hit area);
+//   by its label, the hit area; a link inside a sentence is exempt, WCAG 2.2 SC 2.5.8, and is measured inside the page only);
 // - the readiness word's status label is drawn in every state, with the state's own word (home C's carried 4b), and reads at
-//   4.5:1 or better on the ground drawn behind it, measured in the page; the settle waits for the word itself.
+//   4.5:1 or better on the ground drawn behind it, measured in the page; the settle waits for the word itself;
+// - THE RAIL OR THE PANEL: at 320, 360, 390 and 768 px the report parts are a panel above the chat, with its toggle at the tap
+//   floor; at 1280 px they are a rail beside the chat, with no toggle; at 899 px the shape follows the place's own width against
+//   the 52rem threshold (`overlord.css`), which a phone layout of that width passes.
+// At 390 px: the panel folds, the fold survives a reload of the page (the device remembers it), and at 1280 px the same stored
+// fold leaves the rail open.
 // At 320 and 360 px: the portfolio strip's rank control reorders the strip with no sideways scroll, and it is reachable and
 // usable by keyboard alone (Tab to a Move button, Enter).
 //
@@ -76,13 +83,14 @@ const READINESS: Readonly<Record<BodyState, unknown>> = {
 const WORD: Readonly<Record<BodyState, string>> = {
   bound: 'ready', restartable: 'dead', none: 'absent', 'failed-start': 'absent', pending: 'absent',
 };
-/** The control each state must draw (a `data-overlord-control` hook), or the pending line's hook. */
+/** What each state must draw before it is measured: the header's Pause and gear in every one, and each state's own line. */
+const HEAD = ['[data-throne-head] .ovl-pause button', '[data-throne-head] [data-throne-settings]'] as const;
 const DRAWS: Readonly<Record<BodyState, readonly string[]>> = {
-  bound: ['[data-overlord-control="open"]', '[data-overlord-control="rebind"]'],
-  restartable: ['[data-overlord-control="restart"]'],
-  none: ['[data-overlord-control="start"]', '[data-overlord-start-form] input[type="radio"]', '[data-overlord-account-set] input[type="checkbox"]'],
-  'failed-start': ['[data-overlord-outcome]', '[data-overlord-control="start"]', '[data-overlord-start-form]'],
-  pending: ['[data-overlord-pending]'],
+  bound: [...HEAD, '[data-latch-hold="unwitnessed-third"] a[href]'],
+  restartable: [...HEAD],
+  none: [...HEAD, '[data-throne-start-note="none"] a[href]'],
+  'failed-start': [...HEAD, '[data-throne-start-note="failed"] a[href]'],
+  pending: [...HEAD],
 };
 
 function fixtureFor(state: BodyState): AppFixture {
@@ -126,7 +134,11 @@ function fixtureFor(state: BodyState): AppFixture {
 }
 
 const SKINS = [REFINED, INSTRUMENT] as const;
-const WIDTHS = [320, 360, 390, 899, 1280] as const;
+const WIDTHS = [320, 360, 390, 768, 899, 1280] as const;
+/** The widths whose shape the brief pins: a panel below the threshold, a rail above it. 899 px follows the place's width. */
+const SHAPE: Readonly<Partial<Record<(typeof WIDTHS)[number], 'panel' | 'rail'>>> = { 320: 'panel', 360: 'panel', 390: 'panel', 768: 'panel', 1280: 'rail' };
+/** The threshold, in px, the stylesheet's container query names (52rem at the 16 px root). */
+const RAIL_FROM_PX = 52 * 16;
 /** The light palette and the dark one, by the ids the app keeps (`@overlord/ui`'s `THEMES`): `PHOSPHOR` is the dark palette. */
 const PALETTES = ['light', PHOSPHOR] as const;
 const STATES: readonly BodyState[] = ['bound', 'restartable', 'none', 'failed-start', 'pending'];
@@ -150,8 +162,9 @@ afterAll(async () => {
 /** What the page measures, in the page: every visible control of the place with its box, the readiness label's contrast on
  *  the nearest opaque ground behind it, and the theme the page stamped (`PHOSPHOR` is applied by removing `data-theme`). */
 const measure = (phosphor: string): {
-  controls: { name: string; w: number; h: number; left: number; right: number }[]; vw: number;
-  label: { text: string; ratio: number } | null; theme: string;
+  controls: { name: string; w: number; h: number; left: number; right: number; inline: boolean }[]; vw: number;
+  label: { text: string; ratio: number } | null; theme: string; moved: number;
+  shape: { place: number; reports: DOMRect; chat: DOMRect; toggle: { w: number; h: number } | null };
 } => {
   const rgb = (s: string): number[] => {
     const v = (s.match(/[\d.]+/g) ?? []).map(Number);
@@ -177,16 +190,27 @@ const measure = (phosphor: string): {
       const box = target.getBoundingClientRect();
       return {
         name: el.getAttribute('aria-label') ?? target.textContent?.trim() ?? el.tagName, w: box.width, h: box.height, left: box.left, right: box.right,
+        // A link inside a sentence (a note's link to Settings) is exempt from the tap floor (WCAG 2.2 SC 2.5.8).
+        inline: el.closest('.ov-throne-note') !== null,
       };
     });
   // The place's own label: the one-line form beside the Fleet's BuildLine carries the same hook, and comes first in the document
   // at every width, because the fleet column is mounted at every width and only CSS hides it on a phone.
   const word = place.querySelector('[data-readiness-word]');
+  const toggle = place.querySelector<HTMLElement>('[data-throne-reports-toggle]');
+  const tbox = toggle !== null && toggle.getClientRects().length > 0 ? toggle.getBoundingClientRect() : null;
   return {
     controls,
     vw: document.documentElement.clientWidth,
     label: word === null ? null : { text: word.textContent ?? '', ratio: ratio(word) },
     theme: document.documentElement.getAttribute('data-theme') ?? phosphor,
+    moved: place.querySelectorAll('[data-overlord-control], [data-overlord-start-form], [data-ladder-part], [data-rung]').length,
+    shape: {
+      place: place.getBoundingClientRect().width,
+      reports: place.querySelector('[data-throne-reports]')!.getBoundingClientRect().toJSON() as DOMRect,
+      chat: place.querySelector('.ov-throne-chat')!.getBoundingClientRect().toJSON() as DOMRect,
+      toggle: tbox === null ? null : { w: tbox.width, h: tbox.height },
+    },
   };
 };
 
@@ -198,7 +222,6 @@ async function settle(page: Page, drawn: readonly string[]): Promise<void> {
   await page.waitForFunction(() => (document.querySelector('[data-overlord-place] [data-readiness-word]')?.textContent ?? '') !== '',
     undefined, { timeout: 20_000 });
   await page.waitForSelector('[data-overlord-place] [data-portfolio-row]', { timeout: 20_000 });
-  await page.waitForSelector('[data-overlord-place] [data-rung]', { timeout: 20_000 });
   for (const sel of drawn) await page.waitForSelector(`[data-overlord-place] ${sel}`, { timeout: 20_000 });
   await page.evaluate(async () => { await document.fonts.ready; });
   await page.waitForTimeout(250); // the first paint's transitions settle
@@ -217,17 +240,32 @@ async function check(page: Page, theme: string, width: number, errors: readonly 
   expect(await page.evaluate(sideways), 'sideways scroll').toBe(0);
   const m = await page.evaluate(measure, PHOSPHOR);
   expect(m.theme, 'the palette the page stamped is the one asked for').toBe(theme);
-  expect(m.controls.length, 'the place draws its controls').toBeGreaterThanOrEqual(6);
+  expect(m.controls.length, 'the place draws its controls').toBeGreaterThanOrEqual(4);
+  expect(m.moved, 'no Start, Open, Rebind, Restart, rung or Clear on the place (they are in Settings)').toBe(0);
   // Inside the page too: an overflow inside a clipped scroller widens no document, so the page-level check above cannot see it.
   for (const c of m.controls) {
     expect(c.left, `"${c.name}" starts inside the page`).toBeGreaterThanOrEqual(0);
     expect(c.right, `"${c.name}" ends inside the page`).toBeLessThanOrEqual(m.vw + 0.5);
   }
   if (width < 900) {
-    for (const c of m.controls) {
+    for (const c of m.controls.filter((x) => !x.inline)) {
       expect(c.h, `"${c.name}" is at the tap floor`).toBeGreaterThanOrEqual(44);
       expect(c.w, `"${c.name}" is at the tap floor`).toBeGreaterThanOrEqual(44);
     }
+  }
+  // The rail or the panel (wave 299): the shape the brief pins at its widths, and the place's own width's at the others.
+  const s = m.shape;
+  const shape = SHAPE[width as keyof typeof SHAPE] ?? (s.place >= RAIL_FROM_PX ? 'rail' : 'panel');
+  expect(s.place >= RAIL_FROM_PX ? 'rail' : 'panel', `the place is ${Math.round(s.place)} px wide`).toBe(shape);
+  if (shape === 'rail') {
+    expect(s.toggle, 'a rail draws no toggle').toBeNull();
+    expect(s.reports.left, 'the rail sits beside the chat, to its right').toBeGreaterThanOrEqual(s.chat.right - 0.5);
+    expect(s.reports.top, 'the rail starts level with the chat').toBeLessThanOrEqual(s.chat.top + 0.5);
+    expect(s.chat.width, 'the chat keeps the larger share').toBeGreaterThan(s.reports.width);
+  } else {
+    expect(s.toggle, 'a panel draws its toggle').not.toBeNull();
+    expect(s.toggle!.h, 'the toggle is at the tap floor').toBeGreaterThanOrEqual(44);
+    expect(s.reports.bottom, 'the panel sits above the chat').toBeLessThanOrEqual(s.chat.top + 0.5);
   }
   // The label is drawn in every state (carried 4b), so its contrast is measured in every one, never skipped.
   expect(m.label, 'the readiness label is drawn').not.toBeNull();
@@ -246,10 +284,6 @@ describe.each(SKINS)('the Overlord place in %s', (skin) => {
             if (shots !== undefined && shots !== '') await page.screenshot({ path: `${shots}/overlord-place-${skin}-${state}-${theme}-${width}.png`, fullPage: true });
             // Every state draws its readiness word, by the text its read answers (carried 4b).
             expect((await page.evaluate(measure, PHOSPHOR)).label?.text, `${state} draws its readiness word`).toBe(WORD[state]);
-            if (state === 'none' || state === 'failed-start') {
-              const boxes = await page.$$eval('[data-overlord-account-set] label', (ls) => ls.map((l) => l.textContent?.trim() ?? ''));
-              expect(boxes, 'the account set draws both long pool names and untagged').toEqual([...LONG_POOLS, 'Untagged accounts']);
-            }
             await check(page, theme, width, errors);
           } finally {
             await ctx.close();
@@ -260,26 +294,33 @@ describe.each(SKINS)('the Overlord place in %s', (skin) => {
   }
 });
 
-describe.each(SKINS)('"Rebind anyway" in %s', (skin) => {
-  for (const theme of PALETTES) {
-    for (const width of WIDTHS) {
-      it(`at ${width} (${theme}): a Rebind answered overlord-body-alive draws the offer and its sentence, and they measure as the rest`, async () => {
-        const { ctx, page, errors } = await open(skin, theme, width, 'bound');
-        try {
-          // This case alone answers Rebind with the door's refusal; a later route takes precedence over the harness's own.
-          await ctx.route('**/api/overlord/rebind', (route) => route.fulfill({
-            status: 409, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'overlord-body-alive', detail: 'it measures alive' }),
-          }));
-          await page.click('[data-overlord-control="rebind"]');
-          await page.waitForSelector('[data-overlord-control="rebind-anyway"]', { timeout: 20_000 });
-          await page.waitForSelector('[data-overlord-refusal]', { timeout: 20_000 });
-          await check(page, theme, width, errors);
-        } finally {
-          await ctx.close();
-        }
-      }, 60_000);
+describe.each(SKINS)('the report panel\'s fold in %s', (skin) => {
+  const shown = (): boolean => {
+    const body = document.querySelector('[data-throne-reports-body]');
+    return body !== null && body.getClientRects().length > 0;
+  };
+  it('at 390: the panel folds, the device keeps the fold across a reload, and at 1280 the rail stays open over it', async () => {
+    const { ctx, page, errors } = await open(skin, 'light', 390);
+    try {
+      expect(await page.evaluate(shown), 'open by default').toBe(true);
+      await page.click('[data-throne-reports-toggle]');
+      expect(await page.evaluate(shown), 'folded').toBe(false);
+      expect(await page.getAttribute('[data-throne-reports-toggle]', 'aria-expanded')).toBe('false');
+      await page.reload();
+      await page.waitForSelector('[data-overlord-place] [data-throne-reports-toggle]', { timeout: 20_000 });
+      expect(await page.evaluate(shown), 'the fold survives a reload').toBe(false);
+      expect(await page.evaluate(sideways), 'sideways scroll, folded').toBe(0);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.waitForFunction(() => {
+        const t = document.querySelector('[data-throne-reports-toggle]');
+        return t !== null && t.getClientRects().length === 0;
+      }, undefined, { timeout: 20_000 });
+      expect(await page.evaluate(shown), 'the rail is open whatever the panel\'s fold').toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
     }
-  }
+  }, 60_000);
 });
 
 describe.each(SKINS)('the portfolio strip\'s rank control in %s', (skin) => {
