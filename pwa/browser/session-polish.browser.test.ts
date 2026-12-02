@@ -453,16 +453,25 @@ describe('the pilot holds under the Review Focus', () => {
   const deskMin = Number(/(\d+)px/.exec(DESK_QUERY)![1]);
   for (const skin of SKINS) {
     it(`(5) one divider in every placement and at each boundary (${skin})`, async () => {
-      // The window that gives the column boundary: the pane at 1440 tells this skin's left side.
-      const probe = await openSession({ skin, theme: PHOSPHOR, width: 1440 });
-      let side: number;
-      try {
-        side = 1440 - await probe.page.evaluate(() => document.querySelector<HTMLElement>('.session-pane')!.getBoundingClientRect().width);
-      } finally {
-        await probe.ctx.close();
+      // The window that gives the column boundary: the first whole window whose pane is `OVERVIEW_COLUMN_MIN` wide. A skin's
+      // left side need not be a fixed width (Refined's is not), so the estimate from one window is measured again at the
+      // window it names until it holds.
+      const paneAt = async (width: number): Promise<number> => {
+        const probe = await openSession({ skin, theme: PHOSPHOR, width });
+        try {
+          return await probe.page.evaluate(() => document.querySelector<HTMLElement>('.session-pane')!.getBoundingClientRect().width);
+        } finally {
+          await probe.ctx.close();
+        }
+      };
+      let columnMin = Math.ceil(OVERVIEW_COLUMN_MIN + 1440 - await paneAt(1440));
+      for (let i = 0; i < 4; i += 1) {
+        const pane = await paneAt(columnMin);
+        const next = pane >= OVERVIEW_COLUMN_MIN && await paneAt(columnMin - 1) < OVERVIEW_COLUMN_MIN
+          ? columnMin : Math.ceil(OVERVIEW_COLUMN_MIN + columnMin - pane) + (pane >= OVERVIEW_COLUMN_MIN ? -1 : 0);
+        if (next === columnMin) break;
+        columnMin = next;
       }
-      // A window is whole pixels and Refined's side is not: the first whole window whose pane reaches the column.
-      const columnMin = Math.ceil(OVERVIEW_COLUMN_MIN + side);
       const widths = [1440, 1100, 390, columnMin, columnMin - 1, deskMin, deskMin - 1];
       const drawn: string[] = [];
       for (const width of widths) {
@@ -486,8 +495,11 @@ describe('the pilot holds under the Review Focus', () => {
         }
       }
       expect(drawn.every((d) => d.endsWith(': one')), drawn.join('; ')).toBe(true);
-      // The widths reached every placement.
-      for (const placement of ['column', 'float', 'sheet']) expect(drawn.some((d) => d.includes(` ${placement}:`)), placement).toBe(true);
+      // Each boundary and one pixel short of it: the column, then the float; the float at the desk's edge, then the sheet.
+      const at = (width: number): string => drawn.find((d) => d.startsWith(`${width} `))?.split(':')[0] ?? '?';
+      expect([at(columnMin), at(columnMin - 1), at(deskMin), at(deskMin - 1)]).toEqual([
+        `${columnMin} column`, `${columnMin - 1} float`, `${deskMin} float`, `${deskMin - 1} sheet`,
+      ]);
     }, 180_000);
   }
 });
