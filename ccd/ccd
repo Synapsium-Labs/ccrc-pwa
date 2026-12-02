@@ -41757,7 +41757,7 @@ _ws_reclaim_tail() {   # id phase lctx childof surface declared resumed(phase|''
   keptall=$(_ws_reclaim_kept_read "$tomb") || keptall=""
   dparts="${keptall:+kept branch(es): $keptall}"
   [[ -z "$clipskept" ]] || dparts+="${dparts:+; }clips $HOME/.cc-clips/$id kept ($clipskept): $clipswhy"
-  [[ -z "$tmpkept" ]] || dparts+="${dparts:+; }temp root $HOME/.cc-tmp/${tn:-$id} kept ($tmpkept): $tmpwhy"
+  [[ -z "$tmpkept" ]] || dparts+="${dparts:+; }temp root ${tn:+$HOME/.cc-tmp/}${tn:-of $id, unnamed,} kept ($tmpkept): $tmpwhy"
   _lc_done "$_WS_RCL_ACT" "$id" "$lctx" verb "ws-$_WS_RCL_ACT" "meas.$bindkey" "$childof" meas.branch "$branch" \
     meas.tip "$tip" meas.wip "$wip" meas.tombstone "$tomb" meas.attic "${attic:-0}" \
     meas.residueBytes "$residue" meas.resumed "$resumed" \

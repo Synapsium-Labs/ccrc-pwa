@@ -69,6 +69,18 @@ describe.skipIf(!LINUX)('the tail acts on the row\'s own temp root', () => {
     expect(a.detail).toContain(`${CHILD_ID}.tmpinc names no temp root`);
   }, 90_000);
 
+  it('a tail that cannot name the row\'s root (its `.tmpinc` turned unreadable after the rungs) keeps it unmeasured, and says so', () => {
+    const tn = mintedChild();
+    // Only the tail's own read fails: the rungs before it read the field as ccd wrote it.
+    const TAIL_CANNOT_NAME = 'eval "_orig_of() $(declare -f _ws_tmproot_of | tail -n +2)";'
+      + ' _ws_tmproot_of() { [[ "${FUNCNAME[1]-}" != _ws_reclaim_tail ]] || return 2; _orig_of "$@"; };';
+    expect(reclaim(`${NOBODY} ${TAIL_CANNOT_NAME}`)).toMatchObject({ reclaimed: CHILD_ID, tmpRootKept: 'unmeasured' });
+    expect(fs.existsSync(leafOf(tn)), 'the root nobody named stands').toBe(true);
+    const done = eventsOf(h.home, 'reclaim').find((e) => e['outcome'] === 'done')!;
+    expect(String(done['detail'])).toContain(`temp root of ${CHILD_ID}, unnamed, kept (unmeasured)`);
+    expect(String(done['detail'])).toContain('does not name a temp root ccd minted');
+  }, 90_000);
+
   it('the rows rung measures the row\'s own root: a session\'s tree inside it holds the reclaim', () => {
     const tn = mintedChild();
     const inner = path.join(leafOf(tn), 'nested-wt');
