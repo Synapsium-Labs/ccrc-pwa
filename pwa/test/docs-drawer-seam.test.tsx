@@ -610,8 +610,8 @@ describe('the drawer\'s one history entry (spec 6.4)', () => {
   });
 });
 
-// A REFUSED PUSH (review F1, the coordinator's ruling): a browser may refuse `pushState` (its rate limit, a SecurityError). The
-// drawer still opens, with no entry of its own, so no close may step Back (that would leave the session's own entry) and a
+// A REFUSED PUSH (review F1, the coordinator's ruling): a browser may refuse `pushState` (a SecurityError, or a push that
+// returns without writing an entry, which no browser measured does). The drawer still opens, with no entry of its own, so no close may step Back (that would leave the session's own entry) and a
 // leave pushes where it would have replaced. Whether the drawer's entry is on top is read from the entry's own state after
 // the call, never from the call returning: the push helper can throw after the entry was written (its synchronous pop).
 describe('a refused push: the drawer opens with no entry, and no close or leave touches the session\'s entry (F1)', () => {

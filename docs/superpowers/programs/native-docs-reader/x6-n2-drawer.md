@@ -324,7 +324,8 @@ The coordinator's three focus situations:
 
 Each finding, and what changed:
 
-- **F1, a refused push.** A browser may refuse `pushState` (a rate limit, a SecurityError). The hook only logged, so a close
+- **F1, a refused push.** A browser may refuse `pushState` (a SecurityError; the rate limit this line once named was never
+  measured, and build wave 3 dropped it). The hook only logged, so a close
   stepped Back off the session's own entry and a leave replaced it. Now the drawer still opens, with no entry, and a close or
   a leave asks the decider whether the entry shown is the open drawer's (`drawerEntryOnClose`, `drawerEntryOnLeave` in
   `drawerEntry.ts`), read from the entry's token after the push, never from the call returning (it can throw after writing

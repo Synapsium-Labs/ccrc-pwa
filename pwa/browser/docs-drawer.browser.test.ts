@@ -666,7 +666,7 @@ for (const view of MAIN) {
     it('a refused push still opens the drawer, with no entry; its Close steps nowhere and the session keeps its own entry (F1)', async () => {
       await withSession(view, async ({ page }) => {
         const before = await prepare(page);
-        // The browser refuses the drawer's push once (a rate limit or a SecurityError), as `pushState` may.
+        // The browser refuses the drawer's push once, by throwing (a SecurityError), as `pushState` may.
         await page.evaluate(() => {
           const real = history.pushState.bind(history);
           history.pushState = (...args: Parameters<History['pushState']>): void => {
