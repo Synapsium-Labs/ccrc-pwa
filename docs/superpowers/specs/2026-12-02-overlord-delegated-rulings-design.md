@@ -1,6 +1,6 @@
 # Delegated rulings: "Let the Overlord rule", "Rule them all!" and naming your character
 
-**Spec** · 2026-12-02 · Status: Draft, fix round 1 · Owner: the operator · Linear: none · Related: [the Overlord design](2026-11-09-overlord-design.md), the collaboration design (#4002, not yet on main), [the rebrand](2026-11-29-overlord-rebrand-design.md)
+**Spec** · 2026-12-02 · Status: Draft, fix round 2 · Owner: the operator · Linear: none · Related: [the Overlord design](2026-11-09-overlord-design.md), the collaboration design (#4002, not yet on main), [the rebrand](2026-11-29-overlord-rebrand-design.md)
 
 ## In short
 
@@ -9,28 +9,40 @@ The second is a "Rule them all!" button on Waiting on you, which asks it to rule
 warning. The third is a name for your character, chosen in setup, with a die that rolls a themed name.
 
 **Handing over one item.** Your tap lets the Overlord rule on that one item, as it stands when you tap, and on nothing
-else. In code this is an **entrustment**, a word nothing else in the tree uses. It covers only a class the coordinator
-**stated** when it raised the item, never a class the Overlord reads for itself. It never covers spending, secrets,
-credentials and accounts, anything irreversible or outward-facing, overriding a person, or an item with no stated class.
+else. In code this is an **entrustment**, a word nothing else in the tree uses.
+- **What it covers.** Only the class and effect the coordinator **stated** when it raised the item, never a class the
+  Overlord reads for itself, and never an item with no stated class.
+- **What it never covers.** Spending, secrets, credentials and accounts, anything irreversible or outward-facing,
+  overriding a person, goals and definitions of done, or a choice you reserved.
+- **What a ruling can be.** Always one of the item's own options, or for a fact, an entry you already stated. The
+  Overlord never writes an answer of its own under an entrustment.
 
-**What guards each ruling.** Every ruling passes one explicit check of its own in the decider. That check refuses, by
-name, whenever a safety latch has stepped the Overlord down. A ruling that approves a spec or widens scope waits ten
-minutes of your watched time, with Veto and Answer now. An item the Overlord will not or cannot rule on comes back to you
-with its reason, never silently. Every ruling is marked as its own and can be overturned.
+**What guards each ruling.**
+- **Its own check in the decider.** That check fails closed: it refuses, naming the cause, whenever anything has stepped
+  the Overlord down to `advise` or below, including a cause this build does not know.
+- **A wait on bigger rulings.** A ruling that approves a spec or widens scope waits ten minutes of your watched time,
+  with Veto and Answer now.
+- **Nothing dropped silently.** An item the Overlord will not or cannot rule on comes back to you with its reason.
+- **Everything visible.** Every ruling is marked as the Overlord's, and you can overturn it.
 
 **"Rule them all!"** is the same hand-over, one item at a time, over what the programme rail shows. It covers routine
-items and facts you have told it, and never goals, specs or an item with no stated class.
+items and facts you have told it. It never covers goals, specs, scope or an item with no stated class.
 
-**What runs today.** These rulings rest on the server being isolated from the sessions, and on today's installs the
-server cannot show that. A one-box install reads `shared-user`, and a two-box install reads `unmeasured`. So nothing is
-ruled until the split install, unless you allow routine items and stated facts before it (Q3, recommended yes).
+**What runs today.** Rulings rest on the server being kept apart from the sessions, and no install can show that yet. A
+one-box install reads `shared-user`, and a two-box install reads `unmeasured`. So nothing is ruled before the split
+install, unless you allow routine items and stated facts before it, each waiting ten minutes for your veto (Q4,
+recommended yes, which amends your "no opt-in" ruling of 2026-11-10).
 
-**What else you need to know.**
-- Items carry no class yet. Until the build's first server piece gives them one, almost every item comes back with the
-  reason "no stated class".
-- Naming goes in the Overlord's Start form on the Throne Room, on a one-time card there, and in Settings.
+**Two prerequisites.**
+- **A stated "none".** The routine lane needs a coordinator to be able to say "this touches no operator-only class".
+  The approved collaboration design (#4002) accepts only O1 to O8 on a raise. Q1 asks to add `none`, and recommends yes.
+  Without it, the tap and the batch cover only facts you have told the Overlord, and spec or scope approvals on one tap.
+- **A stated class at all.** Items carry no class yet. Until #4002's class column lands, with this spec's PR 2 on top,
+  every item comes back with the reason "no stated class".
 
-**What to check:** the nine questions in "Waiting on you", each with a recommendation and why it beats the alternatives.
+**Naming** goes in the Overlord's Start form on the Throne Room, on a one-time card there, and in Settings.
+
+**What to check:** the ten questions in "Waiting on you", each with a recommendation and why it beats the alternatives.
 
 **Dependence.** This design adds no new dependence on the coding harness. One existing dependence is reused. A ruling on
 a session's question is pressed into that session's dialog by the existing question door, as a coordinator's answer is
@@ -59,24 +71,25 @@ Each line below was read from the tree at `main` 5727307774 on 2026-12-02 (sourc
 
 | What | Where | What it means here |
 |---|---|---|
-| Waiting on you's header | `pwa/src/ledgers/WaitingScreen.tsx#WaitingHead`: the title and the readiness line, in `.wl-head` (a flex row with no wrap) | The button joins this row |
+| Waiting on you's header | `pwa/src/ledgers/WaitingScreen.tsx#WaitingHead`: the title and the readiness line in `.wl-head`, a flex row with no wrap. The line (`.ovl-line`, `flex: 1 1 100%`) shrinks to share the row with the title | The button joins this row |
 | The summary pills | `pwa/src/ledgers/ledgerWords.ts#summaryWords`: up to seven ("blocking now", questions, usage limits, review caps, "needed soon", "being checked", "came back"), a list below the header | Counts, not filters. They count what the programme rail shows |
-| The real filter | the programme rail (`.wl-rail`, "All programmes" and one button per programme), held in the URL query | "What the list shows" means the rail's choice |
+| The real filter | the programme rail (`.wl-rail`, "All programmes" and one button per programme), held in the URL query. It sits beside the list above 760 px and above it at 760 px and below (`ledgers.css`, `max-width: 760px`) | "What the list shows" means the rail's choice |
 | The list's order | `ledgerWords.ts`: programme groups, blocking programmes first, then by name. Inside one: blocking items, limits, questions, review caps, then the rest | The batch follows this order |
 | Row controls | `ItemActs.tsx`: `.wl-acts` only on rows with an action or a cap. The answer marks are their own group, `.wl-marks` | The new control is a group of its own beside `.wl-marks` |
 | Item kinds | `shared/ledgers.ts`: `decide`, `do`, `value`, `secret`; items with an `action` | Section 2.4 says which can be handed over |
-| An item's revision | `operator_items.revision`, raised by each item move. `raise`, `block` and `unblock` are non-moves (`shared/ledgers.ts#isItemNonMove`) | An entrustment binds the revision. Its own events are non-moves (section 2.6) |
+| An item's revision | `operator_items.revision`, raised by each item move. `raise`, `block` and `unblock` are non-moves (`shared/ledgers.ts#isItemNonMove`) | An entrustment binds the revision. Its own events are non-moves (section 2.5) |
 | The item's actors | `ItemActor = 'operator' \| 'coordinator' \| 'ccrc'` | An Overlord ruling needs the actor `overlord` (design C19, E2) |
-| The operator's answer | `POST /api/items/:id/tick`, mail by `server/src/coord/ledgersMail.ts#tickMail`, `fromId: 'operator'`. The continuity reader selects `fromId = 'operator'` | A ruling needs its own mail and a reader arm |
-| Classes on items | none stored. Clause 24 tells coordinators to raise with `operatorClass`, and the item door does not read it. #4002 adds `operator_items.operatorClass` | Every item's class reads `unknown` today |
-| Effects on items | none stored. A carrier with no effect is refused at the decider's first step (`overlordMayAct.ts`) | The build gives items an effect beside the class |
+| The operator's answer | `POST /api/items/:id/tick`, mail by `server/src/coord/ledgersMail.ts#tickMail`, `fromId: 'operator'`. The store stamps `tickedAt` on a tick only. `ledgersStore.ts#newestTickMail` reads only `operator` mail, and is the one reader for the stale label and the duplicate-tick guard | A ruling needs its own mail, a reader arm and a `tickedAt` stamp (section 3.8) |
+| Classes on items | none stored. Clause 24 tells coordinators to raise "with `operatorClass` and the effect set", and the item door reads neither. #4002 adds `operator_items.operatorClass`, O1 to O8 only, refusing a raise with none (`class-required`) or an unknown one (`bad-class`) | Every item's class reads `unknown` today |
+| Effects on items | none stored. A carrier with no effect, or one not in the catalogue, is refused at the decider's first step (`overlordMayAct.ts#mayCarryRefusal`) | The build gives items an effect beside the class |
 | A released ask's class | none: the release body is `{kind, fromId, fromUuid}`. #4002 adds `asks.releaseClass` | Every ask's class reads `unknown` today |
 | The could-handle marks | `shared/answerMarks.ts`, labels in `answerMarkWords.ts` | A label that grants nothing. This spec does not change it |
-| The authority decider | `server/src/coord/overlordMayAct.ts`, covers `grant`, `command`, `operator-request`, `stated-entry` (`shared/overlord.ts#CLASS_COVERS`) | A new cover and a new act kind with its own cell |
-| Answer rungs | `answer-item` and `answer-ask` refuse at `chat` and `advise` and need arming at `full` (`FULL_ARMED`). The gate runs the rung step before the decider | A ruling must not ride those kinds (section 2.3) |
+| The authority decider | `server/src/coord/overlordMayAct.ts`. A member is covered only by a cover in both `CLASS_COVERS` and its own row's `covers` (`shared/overlord.ts`). Its isolation step runs on the grant and command paths only. It mints authority `none`, `entry`, `request`, `command` or `grant` (`ACT_AUTHORITY_KINDS`) | A new cover, a new authority kind and a new act kind with its own cell (section 2.3) |
+| Answer rungs | `answer-item` and `answer-ask` refuse at `chat` and `advise` and need arming at `full` (`FULL_ARMED`). The gate runs the rung step before the decider | A ruling does not ride those kinds (section 2.3) |
+| The ladder | `server/src/coord/overlordLadder.ts#effectiveRung` answers the rung, every binding cause (latches and conditions whose cap is at or below it, each marked known or not) and the causes a named decider reads. The causes are one table, `shared/overlord-ladder.ts#LADDER_CAUSE_MAP` | The cell derives its refusals from this answer (section 2.3) |
 | The answer doors | Designed as E2, wave W3, not built. `overlordDoors.ts` has no answer or escalate row | This wave builds four of them (section 7.2) |
 | The Overlord's inbox | `shared/overlordInbox.ts`: kinds `probe-round` and `operator-message`; bands served `probe` and `operator` only | The `deadline` band is served for the first time |
-| Isolation | `shared/isolation.ts`: `shared-user`, `separate-user`, `separate-host`, and `unmeasured`, which every reader that acts treats as `shared-user` | Section 2.3 |
+| Isolation | `shared/isolation.ts`: `shared-user`, `separate-user`, `separate-host`, and `unmeasured`, which every reader that acts treats as `shared-user`. A one-box install reads `shared-user`, the two-box link `unmeasured` | Section 2.2 |
 | The authority journal | `overlordAuthorityJournal.ts#OVERLORD_AUTHORITY_TABLES` | The new tables join it (section 6.2) |
 | Overturning an act | `POST /api/digest/correct`, kinds `ask`, `approval`, `call` (`shared/api.ts#DigestRowKind`). `overturnableNow` is not shipped | The build adds both pieces (section 7.2) |
 | The character | `shared/face.ts` (`orb`, `dark-lord`, default `dark-lord`), one server row `face_settings`, `GET`/`POST /api/face` | No name exists. The labels are "The Orb" and "The Dark Lord" |
@@ -95,9 +108,9 @@ its recommendation for you, once that recommendation is on screen.
 
 Nothing lets you hand back a question that has already reached you, before the Overlord has said anything, and say "you
 rule on this". An entrustment fills that gap. It is the one operator act that lifts `operator-has-it` for one row at
-one revision. It is not a command: a command is your tap on the one act the server rendered (§3.8). An entrustment comes
-before any option is chosen. So it gets its own cell in the decider, its own guards, and the staging the design gives
-any O3 answer you did not pick yourself.
+one revision. It is not a command: a command is your tap on the one act the server rendered (§3.8, H8). An entrustment
+comes before any option is chosen. So it gets its own cell in the decider, its own guards, and the staging the design
+gives any O3 answer you did not pick yourself.
 
 ## 2. Handing over one item: "Let the Overlord rule"
 
@@ -117,7 +130,7 @@ through `/escalate` with a reason.
 | "I'm not sure of my answer" (unsure) | A label on your own answer | No | You | Kept as a record |
 | "You decide" (designed, §6.6) | Pick the recommendation shown | It is your answer | You, by picking theirs | One row |
 | A command (designed, §3.8) | Do this one act the server rendered | Yes, that act | The Overlord, that act only | Once |
-| **"Let the Overlord rule" (new)** | **Rule this one, now** | **Yes, a stated class it covers, on this row at this revision** | **The Overlord, or it comes back** | **Until it ends (section 2.5)** |
+| **"Let the Overlord rule" (new)** | **Pick one of this item's options, now** | **Yes, for a stated class it covers, on this row at this revision** | **The Overlord, or it comes back** | **Until it ends (section 2.5)** |
 | A grant (designed, §7.2) | One effect, one programme, standing | Yes, after a shadow period | The Overlord, on held rows | 30 days |
 | The autonomy rung (designed, §7.5.1) | Every answer off the critical list | Yes, standing | The Overlord, on held rows | Until lowered or latched |
 
@@ -126,22 +139,24 @@ through `/escalate` with a reason.
 - **The tap does not tick the could-answer mark.** An entrustment is its own record. Marks keep their meaning.
 - **The code word is "entrust"**, chosen because "delegation" already names delegated worktree leases in the tree. The
   console's words stay "Let the Overlord rule".
+- **A ruling is an option pick, for every class.** The Overlord picks one of the options the item carries. On a `value`
+  item it answers with the span of an entry you stated, as the server renders it. It never writes an answer of its own
+  under an entrustment. An item with no options to pick is not entrustable (`not-entrustable:no-options`).
 
 ### 2.2 What one tap covers
 
-A tap covers only the class the raiser stated on the row, read from the item: the coordinator's `operatorClass` and
-effect, written once at the raise (clause 24). It never covers a class the Overlord states, and never `unknown`. The
-Overlord may still add a class member it sees (design H17: a class only grows), and an added member it cannot cover
-sends the item back.
+A tap covers only the class and effect the raiser stated on the row, read from the item. It never covers a class the
+Overlord states, and never `unknown`. The Overlord may still add a class member it sees (design H17: a class only
+grows), and an added member it cannot cover sends the item back.
 
 | Stated class and effect | One tap? | Why |
 |---|---|---|
-| none | Yes | A routine answer |
-| O3, `approve-spec` or `widen-scope` | Yes, **staged** (section 2.3), after the split install | You read the item and chose. Staging keeps the design's forged-caller promise |
-| O3, `approve-dod`, `change-goal` or `accept-limit` | **No (Q1, recommended no)** | `change-goal` and `accept-limit` are refuse cells at every rung, and all three are on the critical list (C81) |
-| O5, a fact only you hold (a `value` item) | Only through `state-a-fact`, from a stated entry resting on your own message | The tap adds nothing to O5's one cover (`CLASS_COVERS.O5` stays `stated-entry`). It cannot know a fact you have not stated |
-| O7 and O8, from #4002 | **No (Q2, recommended no)** | #4002, approved 2026-12-02, gives each "an empty entry in `CLASS_COVERS`" |
-| no class stated (`unknown`) | **Never** | The design's floor (below) |
+| `none`, effect `pick-option` (needs Q1) | Yes | A routine choice the coordinator raised for your preference |
+| O3, effect `approve-spec` or `widen-scope` | Yes, **staged** (section 2.3), after the split install only | You read the item and chose. Staging keeps the design's forged-caller promise |
+| O3, effect `approve-dod`, `change-goal` or `accept-limit` | **No (Q2, recommended no)** | `change-goal` and `accept-limit` are refuse cells at every rung, and all three are on the critical list (C81) |
+| O5, effect `state-a-fact` (a `value` item) | Yes, answered only from a stated entry resting on your own message | The tap adds nothing to O5's one cover: `CLASS_COVERS.O5` stays `stated-entry`. It cannot know a fact you have not stated |
+| O7 and O8, from #4002 | **No (Q3, recommended no)** | #4002, approved 2026-12-02, gives each "an empty entry in `CLASS_COVERS`" |
+| no class stated (`unknown`), or no effect stated | **Never** | The design's floor (below) |
 | O1, O2, O4, O6, or an effect whose reversibility is `irreversible` | **Never** | The operator-only list's hard core (design §7.3, R1) |
 
 *Table 2b. What one tap covers.*
@@ -151,83 +166,149 @@ floor": *"An optional field can be left out. If a missing class meant none, an o
 D-8126 a coordinator raises items only for O1 to O6, so an item with no class is more likely operator-only than not."*
 The catalogue keeps that line: `unknown` is *"a class this build does not know: never none (R1), and never covered"*
 (`shared/overlord.ts`), and `CLASS_COVERS.unknown` stays empty. Covering it would let the never list rest on the
-Overlord's own reading of a class. So until coordinators raise items with a stated class and effect, almost every item
-comes back with the reason `no-stated-class`. The build's first server piece gives items those two fields (section 7.2).
+Overlord's own reading of a class.
 
-**The isolation gate.** A ruling needs the server's isolation word to read a measured `separate-user` or
-`separate-host`, the same rule the decider already applies to a grant or a command (§7.4). Today a one-box install reads
-`shared-user` and a two-box install reads `unmeasured`, so every ruling is refused `server-not-isolated` until the split
-install. **Q3** asks whether to allow a narrow set before then.
+**A stated `none`** (Q1). #4002, approved, stores O1 to O8 only, refuses a raise with no class (`class-required`) and
+one it does not know (`bad-class`, "for an unknown class or `unknown`"), and rules its not-an-ask cases the
+coordinator's, never raised: *"N8 | A choice with a clear best option: act on it and report what was done"*. So under
+#4002 alone no class-none item can exist. Q1 asks to make `none` a class a raiser may **state**, distinct from an absent
+class:
+- **What it is for.** An item the coordinator chose to raise for your preference, that touches no operator-only class.
+  The N cases stay the coordinator's and are never raised.
+- **What stays the same.** An absent class still reads `unknown` and is never covered. `bad-class` still refuses
+  `unknown`.
+- **Its effect.** A stated `none` carries the new routine effect, `pick-option` (section 2.3).
+- **What a no leaves.** The tap covers stated facts, and spec or scope approvals after the split install. The batch
+  covers stated facts only. Asks are out of scope. The warning and Table 3b shrink with it.
+
+**The isolation gate.** A ruling needs the server's isolation read to be a measured `separate-user` or `separate-host`.
+Today none is:
+- **A one-box install** reads `shared-user` and is refused `server-not-isolated`.
+- **A two-box install** reads `unmeasured` and is refused `unmeasured`.
+- **What you see.** Both show one plain sentence: "Waits for the split install: this server cannot yet show it is kept
+  apart from the sessions."
+
+**Before the split install (Q4).** The design caps the ladder at `advise` on a shared box and refuses grants and
+commands there, by your ruling: *"There is no opt-in (the operator's ruling of 2026-11-10): a switch that turns
+authority on where it can be forged would ask the operator to accept a risk the design can remove"* (§7.4). A yes to Q4
+amends that ruling for one narrow lane:
 
 | Before the split install, a tap covers | Exposure to a forged caller | Recommended? |
 |---|---|---|
-| **Class none, and `state-a-fact` from a stated entry** | A process that forges the Overlord's attribution could answer an entrusted routine item with one of its own options, while the item is open, as an act row you can overturn. That is the same exposure the design already accepts for class-none answers (Table 7.4a). A `state-a-fact` answer is the stated entry's span as the server renders it, so a forger cannot invent a fact | **Yes (Q3)** |
+| **Class `none` and `state-a-fact` only, every ruling staged with the veto window, an option pick or a stated entry only, never an ask** | A process that forges the Overlord's attribution, with an entrustment open, could stage a pick among that item's own options, or a stated entry you wrote. You can Veto it in the ten-minute window, or overturn it after. A forger cannot write its own text, cannot reach an O3 item, and cannot answer a session's question, because no ask answer is ever staged | **Yes (Q4)** |
 | Nothing | None | No: the feature you asked for would not run on any install you have |
-| Everything a tap covers after the split install | A forger could approve a spec or widen scope with an open entrustment, held back only by the ten-minute veto window | No |
+| Everything a tap covers after the split install | A forger could stage a spec approval or a scope widening, held back only by the window | No |
 
-*Table 2c. Q3, before the split install. Everything above class none and stated facts waits for the split install.*
+*Table 2c. Q4, before the split install. Everything above class none and stated facts waits for the split install.*
 
 ### 2.3 The decider cell
 
 A ruling never rides `answer-item` or `answer-ask`, which refuse at `advise` and need arming at `full`. It rides one new
-act kind, `rule-entrusted`, with a cell of its own.
+act kind with a cell of its own.
 
-- **The row.** `rule-entrusted` is a carrier of its question's effect. Its cover is `entrusted`, its compensator is the
-  correction mail, and its ceiling is the `answer` group. Its rung cell is `chat` refuse, `advise` allow and `full` allow.
-  It reads its effect's row for class and reversibility. An effect whose own cell refuses at every rung stays refused,
-  so `change-goal` and `accept-limit` can never pass this way.
-- **One target.** The cell allows an answer only on the row an entrustment names, at that revision, while the
-  entrustment is `handed`. So at `advise` it is the only path that answers anything, and only the entrusted row. No
-  answer kind is armed by it.
-- **It refuses by name** whenever a latch or condition of Table 7.5a would cap the rung at `advise` or below, or would
-  stop answers. Each refusal is the word `entrust-refused:<cause>`, and each has a red-first test in the build:
+**The catalogue edits** (`shared/overlord.ts`), and no others:
 
-| Cause | Its row in design Table 7.5a | Refusal |
+| Edit | Where |
+|---|---|
+| A new cover, `entrusted`: "the operator's open entrustment of this row at this revision" | `COVER_KIND_MAP` |
+| `CLASS_COVERS.O3` gains `entrusted` | `['grant', 'command', 'operator-request', 'entrusted']` |
+| `approve-spec` gains `entrusted` | its `covers`: `['grant', 'command', 'entrusted']` |
+| `widen-scope` gains `entrusted` | its `covers`: `['grant', 'command', 'operator-request', 'entrusted']` |
+| A new effect, `pick-option`: "Answer a routine question with one of its options", `classes: []`, `answer: true`, `compensable`, compensator `correction-mail`, no covers, rungs `FULL_ARMED`, ceiling `answer` | a new row, off the critical list |
+| A new carrier act kind, `rule-entrusted`: carries its question's effect, chat refuse, advise allow, full allow | a new row |
+| `ActAuthorityKind` gains `entrusted` | `ACT_AUTHORITY_MAP` |
+
+*Table 2d. The catalogue edits. `approve-dod`, `accept-limit`, `change-goal`, `state-a-fact`, O5, O7, O8 and every other
+row and class are unchanged, and D4 pins that.*
+
+**The one-target rule.** The cell allows an answer only on the row an entrustment names, at that revision, while the
+entrustment is `handed`, or `staged` at the commit re-check. So at `advise` it is the only path that answers anything,
+and only the entrusted row. It arms no answer kind.
+
+**It fails closed.** The cell reads `effectiveRung`'s answer and refuses whenever any of these holds, naming the cause
+as `entrust-refused:<cause>`:
+- a binding cause, a latch or a standing or unmeasured condition, whose cap is at or below `advise`;
+- a binding cause this build does not know (`known: false`), as `entrust-refused:unknown`;
+- a cause read by a named decider that stands or is unmeasured: supervision debt (`askOrAct`'s) and a missed drill
+  (arming's).
+
+The causes come from `LADDER_CAUSE_MAP`, the one table, so no second copy is kept here. A cause added there later is
+refused with no edit to the cell. The only exemption is `ENTRUST_EXEMPT_CAUSES`, a named allow-list in L0 holding the
+isolation cause, `shared-user`, and only if you answer yes to Q4. Then that cause forces staging instead of refusing.
+The rung step still stops anything at `chat` first, as `rung-below`.
+
+| Cause, as Table 7.5a writes it | Cap or reader | The cell's word |
 |---|---|---|
-| three answers overturned in 24 hours | latch, cap `advise` | `entrust-refused:overturns` |
-| the audit under its floor, or no verdict past its gap | latch and condition, cap `advise` | `entrust-refused:audit` |
-| an act ceiling hit | latch, cap `advise` | `entrust-refused:ceiling` |
-| the third unwitnessed write in a day (the forgery detector) | latch, cap `advise` | `entrust-refused:unwitnessed` |
-| an invariant-monitor violation | latch, cap `advise` | `entrust-refused:invariant` |
-| no witness off the server's volume since boot | condition, cap `advise` | `entrust-refused:witness` |
-| isolation `shared-user` or `unmeasured` (Q3's carve-out excepted) | condition, cap `advise` | `server-not-isolated` |
-| the breaker opened three times today | condition, cap `advise` | `entrust-refused:breaker` |
-| supervision debt | condition, read by `askOrAct` | `entrust-refused:supervision-debt` |
-| a missed drill | latch, answers to shadow | `entrust-refused:drill` |
-| a restore detected, probes failed, `degraded`, the 95% load line, Pause | caps `chat` | the rung step: `rung-below` |
+| three answers overturned in 24 hours | `advise` | `entrust-refused:<its cause key>` |
+| the audit under its floor, or down ten points | `advise` | as above |
+| no audit verdict past the audit gap | `advise` | as above |
+| an act ceiling hit | `advise` | `entrust-refused:act-ceiling-hit` |
+| the third unwitnessed write in a day | `advise` | `entrust-refused:unwitnessed-third` |
+| an invariant-monitor violation | `advise` | `entrust-refused:invariant-violation` |
+| no witness off the server's volume since boot | `advise` | `entrust-refused:no-witness-since-boot` |
+| a generation off the designated model, its replay not passed | one under your rung: `advise` at `full` | `entrust-refused:off-model` |
+| `server-isolation` `shared-user` or `unmeasured` | `advise` | the isolation step's word: `server-not-isolated` on one box, `unmeasured` on two. "Waits for the split install: this server cannot yet show it is kept apart from the sessions" |
+| the breaker opened three times today | `advise` | as above |
+| supervision debt | read by `askOrAct` | `entrust-refused:supervision-debt` |
+| a missed drill | read by arming | `entrust-refused:missed-drill` |
+| a latch whose cause this build does not know | its stored cap | `entrust-refused:unknown` |
+| a restore detected, probes failed, `degraded`, the 95% load line, Pause | `chat` | the rung step: `rung-below` |
 
-*Table 2d. The latches a ruling meets. The rung step stops it at `chat`, and the cell's own refusals stop it at
-`advise`, so no safety latch is skipped.*
+*Table 2e. What the derivation refuses today. Rows without a key yet join `LADDER_CAUSE_MAP` in the Overlord programme's
+wave W3, and are refused the moment they do.*
 
-- **What else the cell runs.** It runs the fence (term, generation, act key), the identity floor of the effect, the
-  isolation gate, and the evidence floor for a classed answer: an O3 ruling resting only on inferred evidence or none
-  comes back `evidence-too-weak` (§6.3). It does not ask `askOrAct`, because you priced the ask yourself when you tapped
-  (author's call).
-- **Staging.** Every ruling on an O3 item is **staged** while identity is attributed, as H26 stages a grant's: "The
-  Overlord will answer B at 14:10", with Veto and Answer now. The window is ten minutes of observed time, and the answer
-  falls back to you after eight hours of wall time. The commit runs the cell again. O7 and O8 would be staged the same way
-  if Q2 were yes. A ruling of class none, and `state-a-fact`, acts at once.
-- **Never an O3 ask.** An entrustment never covers an ask whose class holds O3 (design §7.2: "No ask answer is ever
-  staged ... An O3 ask goes to the operator").
-- **The authority word.** The act row's authority is `entrusted:<id>`. It is not `delegated`, which the design's act
-  table already uses for your own "You decide" (§10.1).
-- **Citing it.** A committed O3 ruling is your ruling for that item. `goals modify`'s reference check gains one arm:
-  an `entrusted` act that committed (not staged, vetoed, voided or overturned) for an item of the same programme row and
-  incarnation (design C19).
+**What else the cell runs.**
+- **The decider's own steps.** The fence (term, generation, act key), the identity floor of the effect and the evidence
+  floor for a classed answer: an O3 ruling resting only on inferred evidence comes back `evidence-too-weak` (§6.3). The
+  isolation step runs on the `entrusted` path too, as it does on the grant and command paths. The cell does not ask
+  `askOrAct`, because you priced the ask yourself when you tapped (author's call).
+- **C81's derivation, in the cell and again at the commit.** *"`change-goal` is derived, never taken from a label ...
+  whatever the row states: any effect, `widen-scope` included, whose subject is a goals version that changes the
+  definition of done (`doneWhen`) or the pin (`specPath`, `inShort`) is `change-goal`"* (design §7.5.1). An entrustment
+  is your own cover, so the subject rule applies as it does under a grant. An effect that derives to `change-goal` is
+  refused `operator-only:change-goal`.
+- **Staging.** A ruling is **staged** while identity is attributed, as H26 stages a grant's: "The Overlord will answer B
+  at 14:10", with Veto and Answer now. The window is ten minutes of observed time. After eight hours of wall time with
+  the window not run out, the item falls back to you. The commit runs the cell again. Which rulings are staged:
+  - **after the split install:** every O3 ruling;
+  - **before it:** every ruling, class none and stated facts included, under Q4.
+  A class-none ruling or a stated fact acts at once only after the split install.
+- **Never an O3 ask.** An entrustment never covers an ask whose class holds O3 (design §7.2: *"No ask answer is ever
+  staged. A child waits on a live dialog. An O3 ask goes to the operator"*). For the same reason no ask is covered
+  before the split install.
+- **The authority word, on every path.** The decider mints what it mints today, plus the new kind: `none` for class
+  none, `entry:<id>` for a stated fact, `entrusted:<id>` for O3. Every `rule-entrusted` act row also carries the
+  entrustment's id in a column of its own, written by the lane, so every ruling names its entrustment whatever the
+  decider minted. The authority is never `delegated`, which the design's act table uses for your own "You decide"
+  (§10.1).
+- **Until staging is built.** PR 3's cell refuses every O3 ruling as `entrust-refused:staging-absent` until PR 6
+  lands, so no O3 ruling can commit unstaged, even if the split install lands between them. A test pins it.
+
+**Citing a ruling in `goals modify`.** The reference check gains one arm. It accepts an act that:
+- is a committed `rule-entrusted` act, never staged, vetoed or voided;
+- has the effect `approve-spec` or `widen-scope`;
+- targets an item of the same programme row and incarnation;
+- names this change as its subject;
+- is off the critical list after C81's derivation;
+- carries neither `overturned` nor `superseded`.
+
+A class-none or O5 entrusted act never validates a reference. D4 and PR 6 pin it.
 
 ### 2.4 Which rows get the control
 
 | Row on Waiting on you | Control | What the Overlord can do |
 |---|---|---|
-| `decide` item, no action, with a stated class it may cover | "Let the Overlord rule" | Pick one of the options, or write an answer where the item allows one |
+| `decide` item with options and a stated class it may cover | "Let the Overlord rule" | Pick one of its options |
 | `value` item stated O5 | "Let the Overlord rule" | `state-a-fact` from a stated entry, or hand it back `only-you-know` |
-| A session's question: an `asks` row (an AskUserQuestion dialog), released with a stated class of none | "Let the Overlord rule" | Pick one option. The existing question door presses its key in the dialog. No free text reaches a child |
-| `do` item (a task) | **Q4, recommended "Ask for another way"** | Section 2.8 |
-| An item or ask with no stated class | The control shown off, with "No stated class: the coordinator must say what kind of decision this is" | Nothing |
-| `secret`, action items, painted dialogs, permission prompts, usage limits, review caps, label cards, "Ask me" rows | none | Section 2.2 and the design's reasons: a secret never reaches a session; an action is a door act, not an option; prompts keep their own keys; a limit is O4; a cap lift is its own act kind; a label card is training data; "Ask me" is yours by your own mark |
+| A session's question (an `asks` row, an AskUserQuestion dialog) released with class `none` and effect `pick-option`, after the split install | "Let the Overlord rule" | Pick one option. The existing question door presses its key in the dialog |
+| `do` item (a task) | **Q5, recommended "Ask for another way"** | Section 2.8 |
+| An item or ask with no stated class or effect | The control shown off: "No stated class: the coordinator must say what kind of decision this is" | Nothing |
+| A row the split install must come first for | The control shown off: "Waits for the split install: this server cannot yet show it is kept apart from the sessions" | Nothing |
+| `secret`, action items, painted dialogs, permission prompts, usage limits, review caps, label cards, "Ask me" rows, a `decide` item with no options | none | Section 2.2 and the design's reasons: a secret never reaches a session; an action is a door act, not an option; prompts keep their own keys; a limit is O4; a cap lift is its own act kind; a label card is training data; "Ask me" is yours by your own mark; with no options there is nothing to pick |
 
-*Table 2e. The control on each row. An ask is bound to its `asks` row id and its `askKey`; an answer to an ask whose
-state or key moved is refused `row-moved`.*
+*Table 2f. The control on each row. An ask is bound to its `asks` row id and its `askKey`, and an answer to an ask whose
+state or key moved is refused `row-moved`. An ask is covered only when its release states class `none` and effect
+`pick-option` (PR 9 adds the effect to the release body). One released without them comes back `no-stated-class`.*
 
 ### 2.5 Its states
 
@@ -235,44 +316,46 @@ state or key moved is refused `row-moved`.*
 stateDiagram-v2
   [*] --> queued: tap, or a batch member
   queued --> handed: the lane hands it over
-  queued --> withdrawn: Take back, Stop, or you answer
-  queued --> returned: row moved, refused, queue bound passed
-  handed --> ruled: class none or a stated fact, accepted
-  handed --> staged: an O3 ruling, accepted
+  queued --> withdrawn: Take back, Stop, or your own answer
+  queued --> returned: row moved, refused, or its deadline passed
+  handed --> ruled: class none or a stated fact, after the split install
+  handed --> staged: an O3 ruling, or any ruling before the split install
   handed --> returned: hand-back, deadline, not ready, refused, row moved
-  handed --> withdrawn: Take back, Stop, or you answer first
-  staged --> ruled: the veto window ran out, and the commit passed
-  staged --> withdrawn: Veto, or Answer now
-  staged --> returned: voided, or eight hours unseen
+  handed --> withdrawn: Take back, Stop, or your own answer
+  staged --> ruled: the window ran out, and the commit passed
+  staged --> withdrawn: Veto, Answer now, or your own answer
+  staged --> returned: voided, row moved, or the window not run in eight hours
   ruled --> [*]
   returned --> [*]
   withdrawn --> [*]
 ```
-*Figure 1. An entrustment's states, one closed list in L0 (`ENTRUST_STATES`, moves in `ENTRUST_TRANSITIONS`). `ruled`,
-`returned` and `withdrawn` are terminal. Every other state has a deadline column, and every deadline has an edge to a
-terminal state, so every entrustment ends. The L0 test derives that from the table.*
+*Figure 1. An entrustment's states, one closed list in L0 (`ENTRUST_STATES`, moves in `ENTRUST_TRANSITIONS`, which holds
+exactly these edges). `ruled`, `returned` and `withdrawn` are terminal. Every other state has a deadline, and every
+deadline has an edge to a terminal state, so every entrustment ends. The L0 test derives that from the table.*
 
-| State | Its deadline | What the lane does at the deadline |
+| State | Its deadline, fixed when the state is entered and never moved | At the deadline |
 |---|---|---|
-| `queued`, one tap | 30 minutes from the tap | `returned`, `not-ready:<word>` with the readiness word then |
+| `queued`, one tap | 30 minutes from the tap | `returned`: `not-ready:<word>` if the Overlord is not `ready` then, else `queued-too-long` |
 | `queued`, a batch member | the batch's bound, 3 hours from its start | `returned`, `timed-out` |
 | `handed` | 20 minutes from the hand-over | `returned`, `timed-out` |
-| `staged` | ten minutes of observed time, or eight hours of wall time | commit to `ruled`, or `returned`, `unseen` |
+| `staged` | ten minutes of observed time, or eight hours of wall time | commit to `ruled`, or `returned`, `window-not-run` |
 
-*Table 2f. Deadlines, each written once and never moved (author's call on the numbers).*
+*Table 2g. Deadlines (author's call on the numbers). A queued entrustment keeps its fixed deadline whatever the readiness
+word, unlike a hold (design Table 6.7c): the console shows you a countdown, so it never moves.*
 
 - **The revision binds.** The tap records the item's revision. Entrusting, taking back and coming back are **non-moves**
-  in the item's history, like `raise` and `block`, so they leave the revision alone. Any real move of the item (your
-  tick, the coordinator's return or withdraw, a settle) raises it, and the next sweep ends the entrustment: `withdrawn` if
-  you moved it, `returned`, `row-moved`, if anyone else did. An answer that names another revision is refused
-  `revision-stale` and changes nothing.
-- **One at a time, fleet-wide.** The lane hands one entrustment at a time, single taps and batch members alike, single
-  taps first. The Overlord's thread rules one item per turn, and a restart loses what queues in its head.
-- **You answering first wins.** While an entrustment is `queued` or `handed`, your own answer ends it `withdrawn`, and a
-  late ruling is refused. If its ruling landed first, your answer is the design's correction (§6.7): `overturned` if
-  you saw its ruling, `superseded` if you did not.
-- **Take back** ends a `queued` or `handed` entrustment `withdrawn`. It narrows, so it takes no step-up and works while
-  sign-in is dark. **Veto** ends a `staged` one the same way.
+  in the item's history, like `raise` and `block`, so they leave the revision alone. Any real move of the item, by
+  anyone, raises it, and the next sweep ends the entrustment in any non-terminal state, `staged` included: `withdrawn`
+  if you moved it (your own tick or answer), `returned`, `row-moved`, if anyone else did. An answer that names another
+  revision is refused `revision-stale` and changes nothing.
+- **One at a time, fleet-wide** (author's call). The lane hands one entrustment at a time, single taps and batch members
+  alike, single taps first. The Overlord's thread rules one item per turn, and a restart loses what queues in its head.
+  A staged ruling is not handed, so it does not hold the lane.
+- **You answering first wins.** While an entrustment is not terminal, your own answer ends it `withdrawn`, and a late
+  ruling is refused. If its ruling committed first, your answer is the design's correction (§6.7): `overturned` if you
+  saw its ruling, `superseded` if you did not.
+- **Take back** ends a `queued` or `handed` entrustment `withdrawn`. **Veto** ends a `staged` one the same way. Both
+  narrow, so neither takes a step-up, and both work while sign-in is dark.
 
 ### 2.6 What the Overlord rules from, and what it records
 
@@ -284,15 +367,15 @@ It follows the design's procedure (C18):
 4. **Your model**: the five best entries for the question.
 5. **The item itself**: the options, the coordinator's recommendation and why, any brief, and the item's history.
 
-Its answer records the option, the classes it sees, the ids it rests on, **its confidence** (a stated probability that
-the pick holds up, scored, shown beside the cell's measured record and never instead of it), up to three reasons each
-marked measured or judged, and a sealed outcome test (§6.9). The act row is a `rule-entrusted` act with `authority:
-entrusted:<id>`.
+Its answer records the option it picked, the classes it sees, the ids it rests on, **its confidence** (a stated
+probability that the pick holds up, scored, shown beside the cell's measured record and never instead of it), up to
+three reasons each marked measured or judged, and a sealed outcome test (§6.9). The act row is a `rule-entrusted` act
+with the authority of section 2.3 and the entrustment's id.
 
 ### 2.7 When it will not or cannot rule
 
 An entrustment that does not end in a ruling leaves the item on your list with the pill "Back from the Overlord" and one
-line. The reasons are one closed list in L0 (`ENTRUST_RETURN_REASONS`):
+line. The reasons are one closed list in L0 (`ENTRUST_RETURN_REASONS`), which every return reads:
 
 | Reason | Who decides it | What you see |
 |---|---|---|
@@ -301,30 +384,33 @@ line. The reasons are one closed list in L0 (`ENTRUST_RETURN_REASONS`):
 | `only-you-know` | the Overlord | "Only you know this: <what it needs>" |
 | `needs-your-direction` | the Overlord | "This turns on direction you have not set: <the question>" |
 | `options-do-not-fit` | the Overlord | "None of the options serves the goal. It would want: <one line>" |
-| `evidence-too-weak` | the cell | "It found nothing to rest an O3 ruling on" |
-| `entrust-refused:<cause>` or `server-not-isolated` | the cell | The cause in plain words, from Table 2d |
+| `evidence-too-weak` | the cell | "It found nothing to rest a spec or scope ruling on" |
+| `server-not-isolated`, `unmeasured` (isolation) | the cell | "Waits for the split install: this server cannot yet show it is kept apart from the sessions" |
+| `entrust-refused:<cause>` | the cell | The cause in plain words, from Table 2e |
 | `not-ready:<word>` | the lane | "The Overlord is <readiness sentence>" |
-| `released:rung` | the lane | "The Overlord was paused or stepped down" |
+| `queued-too-long` | the lane | "It waited behind other hand-overs too long" |
+| `released:rung` | the lane | "The Overlord was paused or stepped down." A `rung-below` refusal at hand-over is returned as this word |
 | `timed-out` | the lane | "It did not rule in time" |
-| `unseen` | the lane | "The staged ruling waited eight hours unseen" |
+| `window-not-run` | the lane | "The ten-minute veto window did not run within eight hours" |
 | `voided` | the lane | "The staged ruling no longer held when it came to commit" |
 | `row-moved` | the lane | "The coordinator changed or withdrew this item" |
 | `restored` | Confirm the restore | "A restore ended this hand-over" |
+| `no-other-way` | the coordinator, on "Ask for another way" | "The coordinator found no other way: <what you still need to do>" |
 
-*Table 2g. Why an item comes back. A hand-back carries the Overlord's lean when it has one, attached as a brief.*
+*Table 2h. Why an item comes back. A hand-back carries the Overlord's lean when it has one, attached as a brief.*
 
 - **Low confidence is not a reason.** It rules with its best pick and says how sure it is.
 
 ### 2.8 A task (a `do` item)
 
-The Overlord cannot do your act: it has no shell and does no execution (R12). **Q4** has two answers:
+The Overlord cannot do your act: it has no shell and does no execution (R12). **Q5** has two answers:
 
 | Option | What happens | Better because | Worse because |
 |---|---|---|---|
 | **"Ask for another way" (recommended)** | The Overlord relays to the coordinator, as an outcome: "find a way to this item's goal that needs no act of the operator's". It never suggests loosening a rule, the sandbox or an approval (#4002's N7). The item stays on your list, marked "The Overlord asked for another way". The coordinator withdraws the item if it finds one, or it comes back `no-other-way`, with what you still need to do | It turns the one thing the Overlord can do for a task into a tap, and leaves the act yours | It adds a relay per task, which a coordinator may answer slowly |
 | No control on tasks | Nothing | It is simplest, and says plainly that tasks are yours | A task you could avoid stays on your list until you ask the coordinator yourself |
 
-*Table 2h. Q4. "Rule them all!" never includes tasks.*
+*Table 2i. Q5. "Rule them all!" never includes tasks.*
 
 ### 2.9 Undoing a ruling
 
@@ -335,7 +421,7 @@ acted on is compensable: the correction asks it to undo, and nothing rolls back 
 the session went on at once.
 
 An overturn of a ruling counts like any other. It is a miss in the cell's record, and three in 24 hours latch the rung at
-`advise`. That latch then refuses every ruling by name (Table 2d) until you clear it.
+`advise`. The fail-closed cell then refuses every ruling until you clear it.
 
 ## 3. "Rule them all!"
 
@@ -344,14 +430,14 @@ the Overlord is busy or down, what you see after, and what the coordinators rece
 
 ### 3.1 Which items
 
-**Q5.** The button covers what the programme rail shows:
+**Q6.** The button covers what the programme rail shows:
 
 | Option | Better because | Worse because |
 |---|---|---|
 | **The rail's choice (recommended)**: "All programmes" is everything, one programme is that programme | You rule on what you are looking at, and the button's count says how many | You must pick "All programmes" to sweep the fleet |
 | Always every programme | One meaning, whatever the rail shows | It rules on items you are not looking at |
 
-*Table 3a. Q5.*
+*Table 3a. Q6.*
 
 ### 3.2 What it covers
 
@@ -359,45 +445,47 @@ A batch writes one entrustment per member at once. You have not read each item, 
 
 | | One tap | "Rule them all!" |
 |---|---|---|
-| Stated class none (decide items and asks) | Yes | Yes |
+| Stated class `none` (decide items; asks after the split install), if Q1 is yes | Yes | Yes |
 | `value` items stated O5, through `state-a-fact` | Yes | Yes |
 | O3: approving a spec, widening scope | Yes, staged, after the split install | **Never**, so a batch never approves a spec |
-| No stated class (`unknown`) | Never | Never |
-| Goal and definition-of-done changes, O7, O8 | Q1 and Q2, recommended no | Never |
-| Tasks | Q4 | Never |
-| Never-list classes, secrets, action items, prompts, limits, caps, labels, "Ask me" | No | No |
+| No stated class or effect (`unknown`) | Never | Never |
+| Goal and definition-of-done changes, O7, O8 | Q2 and Q3, recommended no | Never |
+| Tasks | Q5 | Never |
+| Never-list classes, secrets, action items, prompts, limits, caps, labels, "Ask me", items with no options | No | No |
 | Items already handed over | n/a | Left out |
 
-*Table 3b. One tap against the batch. Items the batch leaves out stay on your list untouched. The batch row records the
-list it left out, with each reason, once at its start. At most 50 members a batch (author's call).*
+*Table 3b. One tap against the batch. If Q1 is no, the batch covers stated facts only. Items the batch leaves out stay on
+your list untouched. The batch row records the list it left out, with each reason, once at its start.*
+
+- **Its size.** At most 50 members a batch (author's call), and a bound of three hours from its start. A member not
+  handed by then comes back `timed-out`, which the warning says ("for up to three hours").
 
 ### 3.3 The warning, word for word
 
-The button opens a sheet in the page. The server fills in the numbers from what it will try. **Q6** asks you to approve
-this text. Recommended: approve it. Every sentence is true of what the build does, and each item the review found
-missing or wrong is now in it.
+The button opens a sheet in the page. The server fills in the numbers and picks the first bullet's one true sentence for
+this install. **Q7** asks you to approve this text. Recommended: approve it. Every sentence is true of what the build
+does. Counted from the title to the Stop line, with markup left out, it is 157 words as shown here, against 228 for
+round 1's text counted the same way. As the sheet draws it, with one of the two sentences, it is 145 words before the
+split install and 139 after.
 
 > **Let the Overlord rule on 9 routine items?**
 >
-> The Overlord will rule on the 9 items below, one at a time. Each is a routine question its coordinator marked as such,
-> or a fact you have already told it. It rules from the item's options and the coordinator's recommendation, your
-> programmes' goals, your past rulings and what it has learned of how you decide. It rules even when it is unsure, and
-> says how sure it was.
+> It picks one of each item's own options, one item at a time, for up to three hours. It rules from your goals, your
+> past rulings and what it has learned of you, even when unsure, and says how sure it was.
 >
-> - **Each ruling takes effect at once.** It goes to the coordinator, or presses the option in the session that asked,
->   marked as the Overlord's.
-> - **You can overturn any ruling.** The coordinator is told what to undo. Work already done is not rolled back, and a
->   session that went on cannot be taken back. Three overturns in a day stop it ruling for you until you clear that.
-> - **It never rules on** goals, specs or scope, spending, secrets, accounts, anything public or that cannot be undone,
->   overriding a person, a choice you reserved, or an item with no stated class.
-> - **14 items are left out** and stay on your list: 6 with no stated class, 3 goal or spec decisions, 2 tasks, 1 secret
->   and 2 already handed over.
+> - **Before the split install:** each pick waits ten minutes of your watched time, with Veto, then takes effect.
+>   **After it:** each pick takes effect at once, marked as the Overlord's.
+> - **You can overturn any pick.** Work already done is not rolled back. Three overturns in a day stop it.
+> - **It never rules on** goals, specs, scope, spending, secrets, accounts, people, or anything public or permanent.
+> - **14 items are left out** and stay on your list: 6 with no stated class, 3 goal or spec decisions, 2 tasks, 1 secret,
+>   2 already handed over.
 >
-> Stop at any time. Items it has not ruled on come back to you, and a ruling that arrives after Stop is refused.
+> Stop at any time: items it has not ruled on stay on your list.
 >
 > [ Cancel ]   [ Rule them all (9) ]
 
 - **Cancel is the default.** It has the focus when the sheet opens, and Escape cancels.
+- **The first bullet shows one of its two sentences**, the one true for this install.
 - **The members are listed** under the text, collapsed to titles on a phone, each with its programme.
 - **The count is measured at confirm.** If the list changed, the sheet says "2 items changed since you opened this"
   and shows the new count before it starts.
@@ -406,8 +494,8 @@ missing or wrong is now in it.
 ### 3.4 Confirmation
 
 The batch always asks the account gate's step-up ("Confirm it's you") after "Rule them all". A single tap asks it when
-the row's stated class is anything but none (the programme coordinator's ruling, F6 of review 4686). Stop and Take back
-take none: they narrow.
+the row's stated class is anything but `none` (the programme coordinator's ruling, F6 of review 4686). Stop, Take back
+and Veto take none: they narrow.
 
 ### 3.5 Pace and order
 
@@ -427,14 +515,14 @@ take none: they narrow.
 |---|---|---|
 | `ready` | The button works | Members are handed one at a time |
 | Mid-turn | The button works | The wake mail is idle-gated. The member waits inside its deadline |
-| `renewing`, `restarting` | The button is off, with the readiness sentence | Nothing new is handed. The handed member keeps its deadline. Queued members wait for the word's own bound (the renewal budget, the measured restart time), then come back `not-ready:<word>` |
-| `saturated`, `unproved` | Off | Nothing new is handed; queued members wait to the batch bound |
+| `renewing`, `restarting`, `saturated`, `unproved` | The button is off, with the readiness sentence | Nothing new is handed. The handed member keeps its deadline. Queued members wait to their fixed deadline (Table 2g), then come back `not-ready:<word>` |
 | `unmeasured`, the server just started | Off | Nothing new is handed until the boot re-seed reads the word |
 | `unmeasured`, the registry unreadable; `absent`, `off`, `dead`, `stranded`, `dialog-open`, `wedged`, `deaf`, `degraded` | Off | Everything not yet ruled comes back at once, `not-ready:<word>`, in one grouped push |
 | Paused, or the rung below `advise` | Off | Everything not yet ruled comes back, `released:rung` |
 
-*Table 3c. Readiness and the lane, shaped as the design's retention table (Table 6.7c). One decider,
-`entrustRetention`, reads it. A staged ruling is not "not yet ruled": its window runs on.*
+*Table 3c. Readiness and the lane, shaped as the design's retention table (Table 6.7c), with one departure: a queued
+entrustment's deadline is fixed (Table 2g). One decider, `entrustRetention`, reads it. A staged ruling is not "not yet
+ruled": its window runs on.*
 
 ### 3.7 What you see after
 
@@ -465,16 +553,21 @@ From: overlord
 Subject: done: item 812: Retry policy for the sync lane
 The Overlord ruled item 812 (decide) of programme p for the operator,
 who entrusted it (entrustment 41).
-The ruling: B, exponential, cap 5.
-Authority: entrusted 41, the operator's ruling for this item.
+The ruling: option B, exponential, cap 5.
+Authority: none (class none), entrustment 41.
 Cite it by act 9034 through the act read.
 Re-measure before you confirm; return it with what you found if it does not hold.
 ```
 
-The item moves `open` to `checking` by a new move, `overlord-answer`, with the new actor `overlord`. The continuity
-reader that collects your rulings gains one arm: it reads `overlord` mail whose authority line is `entrusted`, marked as
-the Overlord's. A ruling on an ask presses the option through the existing question door, and its coordinator gets
-system mail from `overlord`, as the design's Figure 5 draws.
+- **The move.** The item moves `open` to `checking` by a new move, `overlord-answer`, with the new actor `overlord`. The
+  move stamps `tickedAt`, as your tick does, and its answer is the option's text.
+- **The stale label and the duplicate guard.** `newestTickMail` gains an arm: it reads the newest tick mail from
+  `operator` or `overlord`. So the label and the guard see the ruling's mail as they see yours. A test pins that a ruled
+  item whose mail the coordinator acked never reads stale.
+- **Your rulings' history.** The continuity reader that collects your rulings gains one arm: it reads `overlord` mail
+  that names an entrustment, marked as the Overlord's.
+- **A session's question.** A ruling on an ask presses the option through the existing question door, and its
+  coordinator gets system mail from `overlord`, as the design's Figure 5 draws.
 
 ## 4. Naming your character
 
@@ -484,7 +577,7 @@ reads it, and how you change it.
 ### 4.1 Where "setup" is
 
 The console has no setup flow. The one moment that works as setup is **starting the Overlord**, on the Throne Room
-(`pwa/src/overlord/BodyPart.tsx`, its Start form). Settings only links there. **Q7**:
+(`pwa/src/overlord/BodyPart.tsx`, its Start form). Settings only links there. **Q8**:
 
 | Place | What it shows | Ends when |
 |---|---|---|
@@ -492,7 +585,7 @@ The console has no setup flow. The one moment that works as setup is **starting 
 | A one-time card on the Throne Room, "Meet your Overlord" | The same field and die, for installs started before this ships | A name is saved, or you tap "Not now". Both are recorded on the server, so the card never returns, even if you later clear the name |
 | Settings, Appearance, the Character card | The name field and the die under the two characters | Never: this is where the name is changed |
 
-*Table 4a. Q7. Recommended: all three. The alternative, a new first-run wizard, would be a whole flow for one field, and
+*Table 4a. Q8. Recommended: all three. The alternative, a new first-run wizard, would be a whole flow for one field, and
 the console has nothing else to set up yet. Settings alone would hide the name from most people starting the Overlord.*
 
 ### 4.2 The die
@@ -512,34 +605,37 @@ the console has nothing else to set up yet. Settings alone would hide the name f
 - **The roll is pure.** One L1 function, `rollName(character, current, random)`, where `random` is a plain function
   returning a number in [0, 1). The console passes `Math.random`, and tests pass a seeded one.
 - **The join.** A title starting "the" or "of" follows a space ("Skarvex the Unrebased", "Gloamrick of the Long
-  Ledger"). A title starting "who" follows a comma ("Wrathmere, who never sleeps"). Any other title follows a comma
+  Ledger"). A title starting "who" follows a comma ("Lumirel, who counts the waves"). Any other title follows a comma
   ("Obsidrel, Keeper of the Landing Line").
 
 ### 4.3 The names
 
-Each character has its own list (**Q8**). Every name was composed for this spec and checked with a web search on
-2026-12-02. A name that matched, or came within one letter of, a character, place, brand, company or real person was
-dropped, and so was any name that was only cautioned. The titles were checked the same way. Titles echoing a known line
-were dropped. **Q9** asks you to approve the lists.
+Each character has its own list (**Q9**). **Q10** asks you to approve the lists. Every name and every title was composed
+for this spec and checked with web searches on 2026-12-02, each searched on its own, quoted.
+
+**The rule.** A candidate was dropped if it matched, or came within one letter of, any of these:
+- a character, place, brand, company or real person;
+- the title of a work, a known title or epithet, or a well-known phrase.
+
+A candidate that was only cautioned was dropped too. A search that finds nothing is not proof that nothing exists, so
+the field stays editable.
 
 | The Dark Lord: names | | | | |
 |---|---|---|---|---|
-| Skarvex | Sablethorn | Vashkar | Gloamrick | Quorvane |
-| Kelvorax | Wrathmere | Obsidrel | Ixtrebor | Duskarion |
-| Thornevar | | | | |
+| Skarvex | Sablethorn | Gloamrick | Quorvane | Kelvorax |
+| Wrathmere | Obsidrel | Ixtrebor | Duskarion | Thornevar |
 
-*Table 4b. Eleven names for the Dark Lord.*
+*Table 4b. Ten names for the Dark Lord.*
 
 | The Dark Lord: titles | | |
 |---|---|---|
 | the Unrebased | of the Long Ledger | Keeper of the Landing Line |
-| the Unblinking | the Patient | of the Seven Pools |
-| Master of Waves | the Thrice-Reviewed | Sealer of Predictions |
-| the Green-Checked | who never sleeps | the Unhurried |
-| Shepherd of Sessions | of the Quiet Fleet | the Final Word |
+| of the Seven Pools | the Thrice-Reviewed | Sealer of Predictions |
+| the Green-Checked | the Unhurried | Shepherd of Sessions |
+| of the Quiet Fleet | | |
 
-*Table 4c. Fifteen titles, themed on the work it rules: 165 names in all. The longest is "Sablethorn, Keeper of the
-Landing Line", 38 characters.*
+*Table 4c. Ten titles, themed on the work it rules: 100 names in all. The longest is "Sablethorn, Keeper of the Landing
+Line", 38 characters.*
 
 | The Orb: names | | | | |
 |---|---|---|---|---|
@@ -557,11 +653,22 @@ Landing Line", 38 characters.*
 
 *Table 4e. Ten titles for the Orb: 70 names in all.*
 
-**Dropped by the check:** for the Dark Lord, Vorthane, Velkarth, Azkorr and Corvath (each one letter off a published
-name or a surname), and Morvael, Ombrith, Thrennos, Zerethul and Stygorn (cautioned). For the Orb, Caelith, Quessa,
-Lorivel, Ithrel, Calumen, Nivaline and Vireen, and Pellara and Meridane (cautioned). From the review: Seravo, Draxholm,
-Veyra and Kastrel. The titles "Warden of Main", "Breaker of Stalls", "Lord of the Merge Queue", "Who Watches the Queue"
-and "the All-Seeing" each echo a known line.
+**Dropped by the checks.**
+- **Dark Lord names:**
+  - Vorthane, Velkarth, Azkorr and Corvath, each one letter off a published name or a surname;
+  - Vashkar, one letter off a village;
+  - Morvael, Ombrith, Thrennos, Zerethul and Stygorn, cautioned.
+- **Orb names:**
+  - Caelith, Quessa, Lorivel, Ithrel, Calumen, Nivaline and Vireen;
+  - Pellara and Meridane, cautioned.
+- **From the first review:** Seravo, Draxholm, Veyra and Kastrel.
+- **Titles:**
+  - "Warden of Main", "Breaker of Stalls", "Lord of the Merge Queue", "Who Watches the Queue" and "the All-Seeing",
+    each an echo of a known line;
+  - "the Patient", the title of a television series;
+  - "Master of Waves", the name of a trading card;
+  - "the Final Word", the title of an album;
+  - "the Unblinking" and "who never sleeps", cautioned (a trope page's title, and a well-known nickname).
 
 ### 4.4 Where the name is kept, and who reads it
 
@@ -571,8 +678,8 @@ and "the All-Seeing" each echo a known line.
   `pwa/src/lib/character.ts` keeps the name for first paint and offline, under its existing rules.
 - **The door is the face door, widened.** `POST /api/face` accepts `{name: {character, value}}` and `{nameCard: 'ended'}`
   beside `{character}`. `GET /api/face` answers `names` (a map with one key per named character, a missing key meaning
-  never named) and `nameCardEnded` (a boolean). Both are additive. The gate is today's: session-gated, no box token,
-  no step-up. A name grants nothing.
+  never named) and `nameCardEnded` (a boolean). Both are additive, and the console shows the name field only when `GET`
+  answers `names`. The gate is today's: session-gated, no box token, no step-up. A name grants nothing.
 - **Checked once, in L0.** `shared/face.ts#parseCharacterName` (new): trimmed, 1 to 40 characters, letters of any
   script, digits, spaces, apostrophes, hyphens, commas and full stops. An empty value clears it.
 
@@ -592,39 +699,45 @@ name back. The Overlord's card picks up a change at its next turn. No renewal is
 
 ## 5. The console
 
-This section places each control at each width, in both skins, and lists their states.
+This section places each control at each width, in both skins, against the shipped CSS, and lists their states.
 
-### 5.1 900 px and up (Instrument, and Refined at desk width)
+### 5.1 Above 760 px (Instrument, and Refined at desk width)
 
 ```text
-┌ Waiting on you ── Skarvex is ready ───────────────────────── [ ⚔ Rule them all! (9) ] ┐
-│ 3 blocking now · 4 needed soon · 1 being checked · 1 came back                        │
-├──────────────┬────────────────────────────────────────────────────────────────────────┤
-│ All          │ Decide #812  Retry policy for the sync lane              Blocking      │
-│ programme-a  │   [ ] Could answer  [ ] Not sure     [ Let the Overlord rule ]         │
-│ programme-b  │ Decide #815  Default sort for the run list               Needed soon   │
-│              │   With the Overlord since 14:03 · 17 min left            [ Take back ] │
-│              │ Decide #819  Approve the export spec                     Later         │
-│              │   The Overlord will answer B at 14:10        [ Veto ]  [ Answer now ]  │
-│              │ Do     #823  Rotate the box token            [ Ask for another way ]   │
-└──────────────┴────────────────────────────────────────────────────────────────────────┘
+┌ Waiting on you  Skarvex is ready ──────────────────────── [ ⚔ Rule them all! (9) ] ┐
+│ 3 blocking now · 4 needed soon · 1 being checked · 1 came back                     │
+├──────────────┬─────────────────────────────────────────────────────────────────────┤
+│ All          │ Decide #812  Retry policy for the sync lane           Blocking      │
+│ programme-a  │   [ ] Could answer  [ ] Not sure   [ Let the Overlord rule ]        │
+│ programme-b  │ Decide #815  Default sort for the run list            Needed soon   │
+│              │   With the Overlord since 14:03 · 17 min left         [ Take back ] │
+│              │ Decide #819  Approve the export spec                  Later         │
+│              │   The Overlord will answer B at 14:10     [ Veto ]  [ Answer now ]  │
+│              │ Do     #823  Rotate the box token         [ Ask for another way ]   │
+└──────────────┴─────────────────────────────────────────────────────────────────────┘
 ```
-*Mockup 1. The button sits at the end of `.wl-head`, after the readiness line. The pills stay where they are, below.
-The row control is a new group, `.wl-entrust`, beside the marks group (`.wl-marks`), never inside the row's button.*
+*Mockup 1. `.wl-head` stays a flex row with no wrap, as shipped. The readiness line keeps `flex: 1 1 100%` and shrinks
+beside the title. The button is `flex: none` at the row's end, so the three share one row. The pills stay below. The row
+control is a new group, `.wl-entrust`, beside the marks group (`.wl-marks`), never inside the row's button.*
 
-### 5.2 640 to 899 px
+### 5.2 From 640 to 760 px
 
-`.wl-head` gains `flex-wrap: wrap`. When the title, the readiness line and the button do not fit on one line, the button
-wraps to its own line, right-aligned. From 760 px up the rail stays beside the list. Below 760 px it collapses above the
-list, as it does today.
+The head is the same row: the title, the readiness line shrinking between them (its text wraps inside its own box,
+`overflow-wrap: anywhere`) and the full button. At 760 px and below the rail leaves the side and sits above the list, as
+it does today (`max-width: 760px`, inclusive).
 
 ### 5.3 Under 640 px (Refined on a phone)
 
 ```text
 ┌──────────────────────────────┐
-│ Waiting on you        [⚔ 9]  │
-│ Skarvex is ready             │
-│ 3 blocking now · 4 soon      │
+│ Waiting on you ┌──────┐[⚔ 9] │
+│                │Skarv…│      │
+│                │ready │      │
+│                └──────┘      │
+│ 3 blocking now · 4 needed    │
+│ soon                         │
+├──────────────────────────────┤
+│ All · programme-a · progr…   │
 ├──────────────────────────────┤
 │ Decide #812  Blocking        │
 │ Retry policy for the sync…   │
@@ -637,8 +750,8 @@ list, as it does today.
 └──────────────────────────────┘
 ```
 *Mockup 2. The button shrinks to its icon and count, with "Rule them all!" as its accessible name. The readiness line
-keeps its place under the title, as `WaitingHead` draws it today. Under `pointer: coarse` the button is at least 44 by
-44 px, as the screen's other tap targets are. The sheet of section 3.3 opens full height.*
+stays beside the title as shipped, wrapping inside its own box. The rail sits above the list. Under `pointer: coarse`
+the button is at least 44 by 44 px, as the screen's other tap targets are. The sheet of section 3.3 opens full height.*
 
 ### 5.4 States
 
@@ -646,12 +759,13 @@ keeps its place under the title, as `WaitingHead` draws it today. Under `pointer
 |---|---|---|
 | Rule them all! | idle | "Rule them all! (9)" |
 | | nothing to rule | Hidden when the count is zero |
-| | unavailable | Shown off, with the reason on hover or long press: the readiness sentence, `server-not-isolated` ("Waits for the split install"), a latch's cause, or "Sign in to hand over rulings" |
+| | unavailable | Shown off, with the reason on hover or long press: the readiness sentence; for isolation, "Waits for the split install: this server cannot yet show it is kept apart from the sessions"; a cause in plain words; or "Sign in to hand over rulings" |
 | | confirming | The sheet, then the step-up |
 | | running | "Ruling 4 of 9 · Stop" in its place, with a thin progress bar under the header |
 | | partly done, done | The summary card, until dismissed |
 | A row | can be handed over | "Let the Overlord rule" |
 | | no stated class | The control off, with the one-line reason |
+| | waits for the split install | The control off: "Waits for the split install: this server cannot yet show it is kept apart from the sessions" |
 | | queued, handed | "With the Overlord since 14:03 · 17 min left · Take back", and in a batch "Queued, 3rd" |
 | | staged | "The Overlord will answer B at 14:10 · Veto · Answer now" |
 | | ruled | "Ruled by Skarvex: B · sure 0.80 · Overturn", until the coordinator confirms |
@@ -674,20 +788,26 @@ failure contract. Every operator door is session-gated, and nothing new types in
 
 | Door | Caller | Gate | What it does | Refusals |
 |---|---|---|---|---|
-| `POST /api/entrustments` | the operator | session, account gate; step-up beyond class none | Hand over one row: `{kind: 'item' or 'ask', id, revision or askKey, mode: 'rule' or 'another-way'}` | `auth-off`, `step-up`, `no-stated-class`, `not-entrustable:<why>`, `already-entrusted`, `row-moved`, `rung-below`, `entrust-refused:<cause>`, `server-not-isolated`, `not-ready:<word>`, `authority-rolled-back` (503), `journal-unreadable` (503), `unavailable` |
+| `POST /api/entrustments` | the operator | session, account gate; step-up beyond class none | Hand over one row: `{kind: 'item' or 'ask', id, revision or askKey, mode: 'rule' or 'another-way'}` | `auth-off`, `step-up`, `no-stated-class`, `not-entrustable:<why>`, `already-entrusted`, `row-moved`, `rung-below`, `entrust-refused:<cause>`, `server-not-isolated`, `unmeasured`, `not-ready:<word>`, `authority-rolled-back` (503), `journal-unreadable` (503), `unavailable` |
 | `POST /api/entrustments/:id/withdraw` | the operator | session, works dark | Take back | `already-ended`, `unknown-entrustment` |
-| `POST /api/entrustments/:id/veto` | the operator | session, works dark | Veto a staged ruling | `not-staged`, `already-ended` |
+| `POST /api/entrustments/:id/veto` | the operator | session, works dark | Veto a staged ruling | `not-staged`, `already-ended`, `unknown-entrustment` |
 | `POST /api/entrust-batches` | the operator | session, account gate, step-up always | Start a batch: `{programme or null, shown: [{kind, id, revision or askKey}]}` | the first door's, and `batch-running`, `list-changed` (with the new count), `nothing-to-rule`, `too-many` |
-| `POST /api/entrust-batches/:id/stop` | the operator | session, works dark | Stop: queued and handed members end `withdrawn` | `already-ended` |
+| `POST /api/entrust-batches/:id/stop` | the operator | session, works dark | Stop: queued and handed members end `withdrawn` | `already-ended`, `unknown-batch` |
 | `GET /api/waiting` | the operator | as today | Each item and ask view gains `entrustment`: absent from an older server, else `{state: 'none'}` or the entrustment's view. The view gains `entrustBatch`, absent or the batch's view. Never `null` | as today |
-| `POST /api/overlord/items/:id/answer` and `/escalate` (design E2) | the Overlord | box token, the Overlord gate, the fence | The entrusted arm only. W3 adds the held arm | the cell's words, `revision-stale`, `entrustment-ended`, `bad-reason` |
+| `POST /api/overlord/items/:id/answer` and `/escalate` (design E2) | the Overlord | box token, the Overlord gate, the fence | The entrusted arm only. W3 adds the held arm | the cell's words, `revision-stale`, `entrustment-ended`, `not-an-option`, `bad-reason` |
 | `POST /api/overlord/questions/:id/answer` and `/escalate` (design E2) | the Overlord | as above | As above, for an `asks` row, through the existing press | as above |
 | `POST /api/digest/correct` | the operator | as today | Gains the `overlord-act` kind (design §10.3) | as today, and `cannot-undo` from `overturnableNow` |
 | `POST /api/face` | the operator | as today | Gains `name` and `nameCard` | `bad-request` with `name` |
 
-*Table 6a. Doors. The five new operator doors join a hand-kept `ENTRUST_DOORS` in the box-token census, checked against
-their source file in both directions. The four Overlord doors are new: each gets a row in `overlordDoors.ts`, a row in
-`auth/gate.ts`'s EXEMPT table, a census lane and a sentence in CLAUDE.md's box-token bullet.*
+*Table 6a. Doors.*
+
+**The census.**
+- **The five new operator doors** form a hand-kept `ENTRUST_DOORS` in the box-token census, checked against their
+  source file in both directions. `ENTRUST_DOORS` joins `SESSION_ONLY_ALL`, so the session-only count reds if a door is
+  added or removed without it. CLAUDE.md's box-token bullet names the five.
+- **The four Overlord doors** each get a row in `overlordDoors.ts`, a row in `auth/gate.ts`'s EXEMPT table, a census
+  lane and a sentence in that bullet.
+- **When each lands.** Each pull request that adds a door extends the census in the same pull request (Table 7b).
 
 **One capability word, `overlord-entrust-v1`**, advertised only once the answer doors' entrusted arm is live. An older
 console with no such word shows no control. An older server answers the doors 404, which the console reads as "not
@@ -695,25 +815,30 @@ supported", never as a refusal of the row.
 
 ### 6.2 Store and journal
 
-| Table | Holds | One writer |
+| Table or column | Holds | One writer |
 |---|---|---|
 | `item_entrustments` | id, rowKind, rowId, rowRevision or askKey, batchId, mode, state, reason and detail, actId, queuedAt, handedAt, deadlineAt, settledAt, actor | `entrustStore.ts#writeEntrustment`, through `ENTRUST_TRANSITIONS` |
-| `entrust_batches` | id, programme or null, actor, startedAt, boundAt, endedAt, state (`running`, `done`, `stopped`), the left-out list with reasons (written once at start), dismissedAt | the same store. Member counts are derived from `item_entrustments`, never stored |
-| `operator_items.operatorClass`, `operator_items.effect` | the raiser's stated class and effect | `raiseItem`, the one writer of a raise. Shared with #4002: whichever build lands first owns the columns, and the other reads them |
+| `entrust_batches` | id, programme or null, actor, startedAt, boundAt, endedAt, state (`running`, `done`, `stopped`, `restored`), the left-out list with reasons (written once at start), dismissedAt | the same store. Member counts are derived from `item_entrustments`, never stored |
+| `operator_items.operatorClass`, `asks.releaseClass` | the raiser's stated class | **#4002's build owns both**, with one writer each (the raise, the release door). This spec's PR 2 adds the value `none` to what they accept |
+| `operator_items.effect`, `asks.releaseEffect` | the raiser's stated effect | this spec: PR 2 for items (writer: the raise), PR 9 for asks (writer: the release door) |
+| the act row's `entrustmentId` | the entrustment a `rule-entrusted` act serves | the lane, in the act's own transaction |
 | `face_names`, `face_settings.nameCardEndedAt` | the names and the card's end | `CoordStore.setFaceName`, `CoordStore.endNameCard` |
 
-*Table 6b. Each table and column has one writer.*
+*Table 6b. Each table and column has one named owner and one writer.*
 
 - **The authority journal.** `item_entrustments` and `entrust_batches` join `OVERLORD_AUTHORITY_TABLES`. Every write to
   them opens through `txWithAuthorityReceipt`, so the journal record and the row commit together. Boot coherence then
   sees them. An entrustment writes two records, at its start and at its end, and a batch writes two of its own. The
   design calls an authority record rare (§7.6). These records are bounded by your own taps and by the 50-member cap.
+- **A cover is open only when both say so.** The cell reads an entrustment as open only if the database row and the
+  journal both show it open.
 - **While the journal is incoherent**, the two widening doors refuse `authority-rolled-back` or `journal-unreadable`
   (503). The cell answers `unmeasured`, so no ruling lands. The lane writes no end and hands nothing. The items stay on
   Waiting on you, shown "With the Overlord", because an entrusted item never leaves the list. Once the journal is
   coherent, the next sweep ends every row past its deadline.
-- **A restore.** On Confirm the restore, every entrustment the journal shows open ends `returned`, reason `restored`. A
-  restore never revives one.
+- **A restore.** On Confirm the restore, every entrustment open in **either** the database or the journal ends
+  `returned`, reason `restored`, and every running batch ends `restored`. A row the journal shows ended and the database
+  shows open ends too. A restore never revives one.
 - **Item history.** `operator_item_events` gains the non-moves `entrust`, `take-back` and `came-back`, and the move
   `overlord-answer` (actor `overlord`). Only the move raises the revision.
 - **The feed** gets one line per entrustment start, ruling and return, and one per batch start and end.
@@ -726,21 +851,32 @@ supported", never as a refusal of the row.
   Coordinator text is fenced as content (design §3.8).
 - **One wake mail**, coalesced by `overlordInboxWake.ts`. The mail lane delivers it when the session is idle.
 - **One skill clause** (the `ccrc-overlord` skill, pinned verbatim by its test): "An entrusted item is the operator's
-  request for your ruling: rule it with your best pick and state how sure you are, or hand it back with one reason word
-  from the list; never leave it to the deadline."
+  request for your ruling: pick one of its own options with your best judgement and state how sure you are, or hand it
+  back with one reason word from the list; never write your own answer, and never leave it to the deadline."
 
 ### 6.4 Failure contracts
 
-- **Every entrustment ends** (D1), derived from `ENTRUST_TRANSITIONS`: every non-terminal state has a deadline and an
+- **D1, every entrustment ends**, derived from `ENTRUST_TRANSITIONS`. Every non-terminal state has a deadline and an
   edge to a terminal state, and the lane ends a row within one sweep of its deadline.
-- **A return never hides a row** (D2). An entrusted item stays on Waiting on you in every state.
-- **One handed at a time, fleet-wide; one open per row** (D3).
-- **The never list holds** (D4). A property test pins that `entrusted` never covers O1, O2, O4, O6, `unknown`, an
-  irreversible effect, a refuse-cell effect, a `secret` item, an O3 ask or an "Ask me" row. It also pins that adding a
-  class never turns a refusal into an allow, and that a batch never covers O3.
-- **The revision binds** (D5).
-- **A restore never revives** (D6).
-- **An unread fact is its own word**: a class, a readiness word, a rung, a latch or the isolation word that cannot be
+- **D2, a return never hides a row.** An entrusted item stays on Waiting on you in every state.
+- **D3, one handed at a time, fleet-wide; one open per row.**
+- **D4, the never list holds.** A property test pins that `entrusted` never covers:
+  - O1, O2, O4, O6, O7, O8 or `unknown`;
+  - `approve-dod`, `accept-limit`, `change-goal`, or any effect that derives to `change-goal`;
+  - an irreversible effect, a refuse-cell effect, a `secret` item, an O3 ask or an "Ask me" row.
+
+  It also pins that:
+  - only `CLASS_COVERS.O3`, `approve-spec` and `widen-scope` gain `entrusted`;
+  - adding a class never turns a refusal into an allow;
+  - a batch never covers O3;
+  - an answer that is not one of the item's options is refused;
+  - a class-none or O5 entrusted act never validates a `goals modify` reference.
+- **D5, the revision binds.**
+- **D6, a restore never revives.** A test holds a row the database shows open and the journal shows ended, and Confirm
+  ends it `restored`.
+- **D7, it fails closed.** A binding cause at or below `advise`, known or not, refuses. The only exemption is
+  `ENTRUST_EXEMPT_CAUSES`.
+- **An unread fact is its own word.** A class, a readiness word, a rung, a cause or the isolation word that cannot be
   read answers `unmeasured`, never a ruling.
 
 ## 7. Risks, and the build
@@ -753,12 +889,13 @@ This section names the risks and the order of the build, with the guards first.
 |---|---|
 | You hand over everything and stop overseeing | Rulings count toward supervision debt and the weekly spot-checks (§9.6). Supervision debt refuses rulings by name. A batch's rulings are `glanced` at most |
 | A wrong class stated by a coordinator | The class only grows: the Overlord may add a member, and any it cannot cover sends the item back. O3 is staged. A coordinator's misstatement is the coordinator's, recorded at the raise |
-| A ruling is wrong and work moves on it at once | Compensable, overturnable and scored. Three overturns latch the rung, and the latch refuses rulings |
-| A forged caller rules in the Overlord's name | The isolation gate, the fence and the revision. O3 is staged with the veto window. Before the split install, Q3's carve-out limits exposure to what Table 7.4a already accepts |
+| A ruling is wrong and work moves on it at once | Compensable, overturnable and scored. Three overturns latch the rung, and the fail-closed cell then refuses |
+| A forged caller rules in the Overlord's name | The isolation gate, the fence and the revision. An option pick only, so no text of its own. O3 is staged, and before the split install everything is staged |
+| A ruling reaches a goal change | C81's derivation in the cell and at the commit, and the `goals modify` arm's conditions |
 | The Overlord goes down mid-batch | Table 3c: members come back at once, with the reason |
 | A ruling on an ask presses the wrong key | The existing question door's press, which coordinators already use, and its checks |
 | The name carries an instruction into the Overlord's card | A 40-character field, quoted as data, read by nothing that decides |
-| A rolled name is someone else's | The check of section 4.3, and the field is editable |
+| A rolled name is someone else's | The checks of section 4.3, and the field is editable |
 
 *Table 7a. Risks.*
 
@@ -766,12 +903,13 @@ This section names the risks and the order of the build, with the guards first.
 
 Each pull request gets one review. Guards come before any control the operator can tap. The answer and escalate doors,
 the `deadline` band, the actor `overlord` and its move, and the readiness-retention decider are wave W3 pieces of the
-Overlord programme, built here with only the entrusted arm. W3 adds the held arm to the same doors.
+Overlord programme, built here with only the entrusted arm. W3 adds the held arm to the same doors. PR 2 builds on
+#4002's class columns, which land first.
 
 ```mermaid
 flowchart LR
   N["PR 1<br/>Naming"]
-  C["PR 2<br/>Stated class and effect"] --> V["PR 3<br/>Vocabulary and the cell"]
+  C["PR 2<br/>Stated none and effect"] --> V["PR 3<br/>Vocabulary and the cell"]
   V --> S["PR 4<br/>Store, journal, operator doors, lane"]
   S --> O["PR 5<br/>Overlord doors, inbox, mail"]
   O --> G["PR 6<br/>Staging and veto"]
@@ -781,21 +919,21 @@ flowchart LR
   A --> B["PR 10<br/>Rule them all!"]
   U --> W["PR 11<br/>Ask for another way"]
 ```
-*Figure 2. The order. PR 1 stands alone. PR 2 to PR 10 are one line. PR 11 waits on Q4.*
+*Figure 2. The order. PR 1 stands alone. PR 2 to PR 10 are one line. PR 11 waits on Q5.*
 
 | PR | What | Its guards |
 |---|---|---|
 | 1. Naming | `face_names`, the card's end, the widened face door, `parseCharacterName`, the lists and `rollName`, the Start form field, the Throne Room card, Settings, the speaker labels, the name on the Overlord's card | the parser's edges, `rollName` never repeating, the card never returning |
-| 2. Stated class and effect | `operatorClass` and `effect` on items, read by the raise door, one writer; the coordinator skill's raise clause gains the effect | a raise with no class reads `unknown`; one writer |
-| 3. Vocabulary and the cell | `shared/entrust.ts` (states, transitions, return reasons, the entrustable predicate), the cover `entrusted`, the act kind `rule-entrusted`, the authority word, the cell and its refusals in `overlordMayAct` | a red-first test per row of Table 2d, the D4 property test, D1 from the transition table |
-| 4. Store, journal, operator doors, lane | the two tables in the authority journal, `POST /api/entrustments` and withdraw, the lane row, `entrustRetention` | D2, D3, D5, D6; each row of Table 3c; the journal refusals |
-| 5. Overlord doors, inbox, mail | the item answer and escalate doors, the `entrust` inbox kind and the `deadline` band, the ruling mail, `overlord-answer`, the actor, the continuity reader's arm, the skill clause, `overlord-entrust-v1` | the census, the EXEMPT rows, the skill pin |
-| 6. Staging and veto | the `staged` state for O3, the observed veto clock, Veto, Answer now, the commit re-check, `goals modify`'s entrusted arm | a staged act voided by each cause the design lists |
+| 2. Stated none and effect | on #4002's class column: the value `none` (if Q1 is yes), `operator_items.effect` read by the raise door, the `pick-option` effect row. Clause 24 already asks for the effect; the server now reads it | a raise with no class reads `unknown`; a stated `none` without `pick-option` is refused; one writer each |
+| 3. Vocabulary and the cell | `shared/entrust.ts` (states, transitions, return reasons, `ENTRUST_EXEMPT_CAUSES`, the entrustable predicate), the catalogue edits of Table 2d, the cell in `overlordMayAct` and its isolation step on the `entrusted` path | red-first: an off-model generation at an operator rung of `full`, an unknown-cause latch, the audit latch's ten-point drop, each cause of Table 2e; O3 refused `staging-absent`; C81's derivation; D1 from the transition table; the D4 and D7 property tests |
+| 4. Store, journal, operator doors, lane | the two tables in the authority journal, `POST /api/entrustments` and withdraw, the lane row, `entrustRetention` | D2, D3, D5, D6; each row of Table 3c; the journal refusals; `ENTRUST_DOORS` in the census and in `SESSION_ONLY_ALL` |
+| 5. Overlord doors, inbox, mail | the item answer and escalate doors, the `entrust` inbox kind and the `deadline` band, the ruling mail, `overlord-answer` with `tickedAt`, the actor, the `newestTickMail` and continuity arms, the act row's `entrustmentId`, the skill clause, `overlord-entrust-v1` | the census, the EXEMPT rows, the skill pin, an acked ruling never stale, an answer that is not an option refused |
+| 6. Staging and veto | the `staged` state, before the split install for every ruling and after it for O3; the observed veto clock, Veto, Answer now, the commit re-check with C81; `goals modify`'s entrusted arm | a staged act voided by each cause the design lists; the arm's six conditions; class-none and O5 acts never a reference; the veto door in `ENTRUST_DOORS` |
 | 7. Overturn pieces | the `overlord-act` correction kind and `overturnableNow` for answers. If the Overlord programme's wave W2 lands them first, this PR is dropped | an overturn mails the coordinator once |
 | 8. Console: one tap | the row control, the item page control, every state of Table 5a, "Ruled for you" | the states in both skins at each width |
-| 9. Session questions | the question answer and escalate doors, the control on `asks` rows, `asks.releaseClass` if #4002 has not landed it | never an O3 ask; bound to the `askKey` |
-| 10. Rule them all! | `entrust_batches`, its two doors, the header button, the sheet, progress, Stop, the summary card, the push | never O3 or `unknown`; the left-out list |
-| 11. Ask for another way | the `another-way` mode through the relay door, `no-other-way`; only if Q4 is yes | never a suggestion to loosen a rule |
+| 9. Session questions | the question answer and escalate doors, the control on `asks` rows after the split install, `asks.releaseEffect` and the release body's effect (and the class, if #4002 has not landed it) | never an O3 ask; never before the split install; bound to the `askKey`; released without class and effect comes back `no-stated-class`; the two doors in the census and EXEMPT |
+| 10. Rule them all! | `entrust_batches`, its two doors, the header button, the sheet, progress, Stop, the summary card, the push | never O3 or `unknown`; the left-out list; the bound; the two doors in `ENTRUST_DOORS` |
+| 11. Ask for another way | the `another-way` mode through the relay door, `no-other-way`; only if Q5 is yes | never a suggestion to loosen a rule |
 
 *Table 7b. Eleven pull requests. No shadow stage (author's call): every act is your own tap, and Pause, the latches,
 Take back and Veto stop it. If PR 7's pieces cannot be built, the warning drops its overturn sentence until they are.*
@@ -805,18 +943,21 @@ Take back and Veto stop it. If PR 7's pieces cannot be built, the warning drops 
 This section lists how the build shows each claim holds. Every guard ships with a test that goes red when the guard is
 removed, measured with the mutation tool.
 
-- **The cell.** One red-first test per row of Table 2d. The D4 property test. Adding a class never turns a refusal into
-  an allow. `unknown` is refused for a tap and a batch alike.
-- **The states.** Every state of Figure 1 is reached, every terminal state is final, and D1 is derived from the table.
-- **Deadlines and the lane.** A fake clock: each row of Table 2f ends at its deadline within one sweep. One handed at a
-  time, single taps first.
+- **The cell.** It fails closed (D7): red-first tests for an off-model generation at an operator rung of `full`, an
+  unknown-cause latch and the audit latch's ten-point drop, and one per cause of Table 2e. The D4 property test. `unknown`
+  is refused for a tap and a batch alike. O3 is refused until staging lands. C81 refuses a derived `change-goal`.
+- **The states.** Every edge of Figure 1 is taken, every terminal state is final, and D1 is derived from the table.
+- **Deadlines and the lane.** A fake clock: each row of Table 2g ends at its deadline within one sweep, including
+  `queued-too-long` with a `ready` Overlord. One handed at a time, single taps first.
 - **Readiness.** Each row of Table 3c, before and during a batch.
-- **Staging.** An O3 ruling is staged, commits after observed time, and is voided by a latch, a revocation, a lower
-  rung, a raised term or a new generation.
-- **The journal.** Both widening doors refuse while the journal is incoherent. A restore ends every open entrustment
-  `restored`.
-- **The mail.** The subject stays readable by `items confirm` and `items return`, and the continuity reader reads the
-  ruling as the Overlord's.
+- **Staging.** Before the split install every ruling is staged. After it O3 is staged. Each commits after observed
+  time, and is voided by a latch, a revocation, a lower rung, a raised term or a new generation. A row move ends a
+  staged entrustment.
+- **The journal.** Both widening doors refuse while the journal is incoherent. A restore ends every entrustment open in
+  either store, and every running batch, `restored` (D6).
+- **The mail.** The subject stays readable by `items confirm` and `items return`, the continuity reader reads the
+  ruling as the Overlord's, and an acked ruling never reads stale.
+- **`goals modify`.** Each of the arm's six conditions refuses on its own, and a class-none or O5 act never validates.
 - **The console.** Each state of Table 5a in both skins, light and dark, at 375, 768 and 1280 px. The browser suite
   runs in the merge queue.
 - **The names.** The parser's edges, the join rule, `rollName` never repeating, and the lists' sizes.
@@ -834,11 +975,13 @@ none - a design spec that ships no behaviour; the build pull requests of section
 - **Entrustment:** the code word for your tap that lets the Overlord rule on one item, as it stands when you tapped.
   The console says "Let the Overlord rule".
 - **Stated class:** the class and effect the coordinator wrote on an item when it raised it. Only a stated class can be
-  covered.
+  covered. `none` is a stated class; an absent one is `unknown`.
+- **Option pick:** the only answer a ruling can be: one of the item's own options, or a stated entry for a fact.
 - **Cover:** what makes a class member something the Overlord may act on: a grant, a command, an operator request, a
   stated entry, the autonomy rung, or now an entrustment.
 - **Never list:** O1, O2, O4, O6, `unknown` and irreversible effects. No tap, grant or rung covers them.
 - **Staged:** a ruling held for ten minutes of your watched time, with Veto and Answer now, before it takes effect.
+- **Split install:** the server running as a measured separate user or on a separate host from the sessions.
 - **Hand back:** the Overlord's return of an entrusted item, with one reason word.
 - **Ruled for you:** the group of rulings the Overlord made on your entrustment.
 - **Batch:** one "Rule them all!", made of one entrustment per item it took.
@@ -849,43 +992,77 @@ none - a design spec that ships no behaviour; the build pull requests of section
 
 - The three asks, in your words of 2026-12-02 (section 1.1).
 - Out of scope: building any of it, changing the could-handle mark's meaning, and the rebrand's command names.
-- The programme coordinator's rulings on review 4686 (2026-12-02). Only a stated class is covered, never `unknown`. A
-  ruling has its own cell, with every safety latch refusing it by name. O3 is staged, an O3 ask is never covered, and
-  a batch never covers O3 or `unknown`. Session questions stay in scope through the existing question door. The step-up
-  applies to one tap beyond class none and to every batch. The code word is "entrust". The build order is as in
-  section 7.2.
+- The programme coordinator's rulings on review 4686 (2026-12-02).
+  - Only a stated class is covered, never `unknown`.
+  - A ruling has its own cell.
+  - O3 is staged, and an O3 ask is never covered.
+  - A batch never covers O3 or `unknown`.
+  - Session questions stay in scope through the existing question door.
+  - The step-up applies to one tap beyond class none and to every batch.
+  - The code word is "entrust".
+  - The build order is guards first.
+- The programme coordinator's rulings on review 4692 (2026-12-02).
+  - A ruling is an option pick only, for every class.
+  - The `goals modify` arm is stated in full, and C81's derivation runs in the cell and at the commit.
+  - The cell fails closed over the ladder's cause table.
+  - Before the split install every ruling is staged.
+  - Asks need a stated class and effect.
+  - The columns' owner is #4002's build.
 
 ### Waiting on you
 
-- **Q1. Goal and definition-of-done changes on one tap.** Recommended: **no**. A yes would amend approved text and
-  cells. `change-goal` and `accept-limit` are refused at every rung (design Table 7.1a; `accept-limit` is `refused` in
-  `shared/overlord.ts`). `approve-dod`'s covers are `grant` and `command` only. All three sit on the critical list, C81:
-  *"a change to a programme's goal or its definition of done (O3): `approve-dod`; `accept-limit` ...; and a new effect,
-  `change-goal`"*. No beats yes because these are the "higher-level stuff" you said stays with you (R21), and a staged
-  window is a thin guard for a change of direction. No beats "yes, as a command" because a command needs the Overlord's
-  proposed text rendered first, which is a different control from this tap.
-- **Q2. O7 and O8 on one tap.** Recommended: **no**. A yes would reverse #4002's approved sentence: *"Neither changes
-  what the Overlord may do. Each takes an empty entry in `CLASS_COVERS` (`shared/overlord.ts`), which means no cover
-  ever satisfies it, so neither can be acted on by anyone but you."* No beats yes because you approved that sentence
-  today, and a costly preference or a reserved choice is exactly what a tap made in passing could get wrong.
-- **Q3. Before the split install.** Recommended: **allow class none and stated facts only**, as Table 2c argues. This
-  beats "nothing" because nothing would run on any install you have. It beats "everything" because an O3 approval by a
-  forged caller would be held back only by the veto window.
-- **Q4. Tasks.** Recommended: **"Ask for another way"** (Table 2h).
-- **Q5. What "Rule them all!" covers.** Recommended: **the programme rail's choice** (Table 3a).
-- **Q6. The warning's words** (section 3.3). Recommended: **approve them as written**. Every sentence is true of the
-  build. The other choice is to change them, which means more words in a sheet you read in a hurry.
-- **Q7. Where naming lives** (Table 4a). Recommended: **the Start form, a one-time Throne Room card and Settings**.
-- **Q8. A list per character.** Recommended: **yes**. A dark lord's name on the Orb reads wrong. One shared list would
-  fit neither character.
-- **Q9. The names** (section 4.3). Recommended: **approve the lists as checked**. The other choice, a syllable generator,
-  would roll names nobody has checked.
+- **Q1. May a coordinator state class `none`?** Recommended: **yes**.
+  - **What a yes amends.** #4002's class gate, which accepts O1 to O8 only and refuses `class-required` and `bad-class`
+    (#4002 §4.3, §4.5).
+  - **What it allows.** A coordinator may state `none`, with the effect `pick-option`, on an item it chose to raise for
+    your preference that touches no operator-only class. The N cases stay never raised, an absent class stays
+    `unknown`, and `bad-class` still refuses `unknown`.
+  - **Yes against no.** A yes is what makes "Rule them all!" rule on routine items at all. A no leaves the tap with
+    facts and staged spec or scope approvals, and the batch with facts only.
+  - **Yes against treating absent as none.** That would lower the class of every omission, the design's own reason for
+    the floor.
+- **Q2. Goal and definition-of-done changes on one tap.** Recommended: **no**.
+  - **What a yes would amend.** Approved text and cells: `change-goal` and `accept-limit` are refused at every rung
+    (design Table 7.1a; `accept-limit` is `refused` in `shared/overlord.ts`), and `approve-dod`'s covers are `grant` and
+    `command` only.
+  - **The critical list.** All three sit on C81: *"a change to a programme's goal or its definition of done (O3):
+    `approve-dod`; `accept-limit` ...; and a new effect, `change-goal`"*.
+  - **No against yes.** These are the "higher-level stuff" you said stays with you (R21), and a staged window is a thin
+    guard for a change of direction.
+  - **No against "yes, as a command".** A command needs the Overlord's proposed text rendered first, which is a
+    different control from this tap.
+- **Q3. O7 and O8 on one tap.** Recommended: **no**.
+  - **What a yes would reverse.** #4002's approved sentence: *"Neither changes what the Overlord may do. Each takes an
+    empty entry in `CLASS_COVERS` (`shared/overlord.ts`), which means no cover ever satisfies it, so neither can be
+    acted on by anyone but you."*
+  - **No against yes.** You approved that sentence today, and a costly preference or a reserved choice is exactly what a
+    tap made in passing could get wrong.
+- **Q4. Before the split install.** Recommended: **yes, class none and stated facts only, every ruling staged**.
+  - **What a yes amends.** Your ruling of 2026-11-10, *"There is no opt-in ... a switch that turns authority on where it
+    can be forged would ask the operator to accept a risk the design can remove"*, for this one lane (Table 2c).
+  - **The exposure.** A forger with an entrustment open could stage a pick among that item's own options, which you can
+    veto in the window or overturn after.
+  - **Yes against no.** With a no, nothing you asked for would run on any install you have.
+  - **Yes against a wider yes.** A wider yes would let a forger stage a spec approval.
+- **Q5. Tasks.** Recommended: **"Ask for another way"** (Table 2i).
+- **Q6. What "Rule them all!" covers.** Recommended: **the programme rail's choice** (Table 3a).
+- **Q7. The warning's words** (section 3.3). Recommended: **approve them as written**.
+  - Every sentence is true of the build, and the sheet is shorter than round 1's.
+  - The other choice is to change them, which means more words in a sheet you read in a hurry.
+- **Q8. Where naming lives** (Table 4a). Recommended: **the Start form, a one-time Throne Room card and Settings**.
+- **Q9. A list per character.** Recommended: **yes**. A dark lord's name on the Orb reads wrong, and one shared list
+  would fit neither character.
+- **Q10. The names** (section 4.3). Recommended: **approve the lists as checked**.
+  - **How they were checked.** Each candidate name and all 25 candidate titles were searched on the web on 2026-12-02,
+    quoted and alone. Titles were also searched with words such as "title", "epithet" and "character". The rule of
+    section 4.3 dropped any match or caution, which left 17 names and 20 titles.
+  - **Approve against a syllable generator.** A generator would roll names nobody has checked.
 
 The author's calls, which you may overrule:
 - the cell skips `askOrAct` but keeps the evidence floor (2.3);
-- the deadlines of Table 2f;
+- the deadlines of Table 2g, fixed and never moved;
 - one handed at a time, single taps first (2.5);
-- 50 members a batch (3.2);
+- 50 members and three hours a batch (3.2);
 - controls keep "the Overlord" while speakers use the name (4.4);
 - no shadow stage (7.2).
 
