@@ -97,10 +97,15 @@ const indentedPastLead = (lineText: string): boolean => /^(?: {4}| {0,3}\t)/.tes
 
 /** Spec §4's line check: is there a heading of `s.level` at `s.line` to `s.lineEnd` of `text`, and what is its label? */
 export function headingAtLines(text: string, s: DocSectionLines): { ok: true; label: string } | { ok: false } {
+  return headingAtSourceLines(sourceLines(text), s);
+}
+
+/** `headingAtLines` over text already split by `sourceLines`: the one check, for a caller that asks it of many headings of one
+ *  text (the composer's headings job, SC4.1) and so splits the text once rather than once per heading. */
+export function headingAtSourceLines(lines: readonly string[], s: DocSectionLines): { ok: true; label: string } | { ok: false } {
   const { line, lineEnd, level } = s;
   if (!isLine(line) || !isLine(lineEnd) || !Number.isInteger(level) || level < 1 || level > 6) return { ok: false };
   if (lineEnd < line) return { ok: false };
-  const lines = sourceLines(text);
   if (lineEnd > lines.length) return { ok: false };
   if (lineEnd === line) {
     const t = atxText(lines[line - 1]!, level);

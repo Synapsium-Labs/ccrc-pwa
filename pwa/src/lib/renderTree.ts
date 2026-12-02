@@ -23,8 +23,15 @@
 // `items` are its direct `li` elements (each an `other` block whose own `items` are its outermost marked descendants), a
 // `quote`'s `items` are its outermost marked descendants, and an item's own items carry no items: one level only. Then the
 // blocks are sorted by `from`, and any two that overlap (`b.from < a.to`) merge into one `other` block with no items.
+//
+// `renderedHeadings` (section comments SC4.1, spec 2026-11-30 section 4) lists the headings a reader may comment on: every `h1` to
+// `h6` at any depth whose mark is valid, with its `id`, its level from the tag and its 1-based inclusive source lines (the mark's
+// `[from, to)` as `from + 1` and `to`). Each is asked of the shared line check (`headingAtLines`), which refuses a heading the
+// server would refuse (one inside a quote or a list item carries its OWN line in the mark, measured in SC1.1); a heading that
+// check does not accept is left out, and the label is the check's own, never the rendered text.
 import { fromHtml } from 'hast-util-from-html';
 import type { Element, ElementContent, Root, RootContent } from 'hast';
+import { headingAtSourceLines, sourceLines } from '../../../shared/docComments';
 
 export type MdBlockKind = 'heading' | 'list' | 'quote' | 'fence' | 'code' | 'other';
 
@@ -207,4 +214,36 @@ export function renderedBlocks(root: Root, src: string): MdBlock[] {
     else merged.push(b);
   }
   return merged;
+}
+
+/** One heading a reader may comment on: its `id` (null when the element has none), its level, its 1-based inclusive source lines and
+ *  the shared line check's label. */
+export interface RenderedHeading { readonly id: string | null; readonly level: number; readonly line: number; readonly lineEnd: number; readonly label: string }
+
+/** The headings of a rendered tree in document order, at every depth, that carry a valid mark and that `headingAtLines` accepts
+ *  over `src` (see the header). */
+export function renderedHeadings(root: Root, src: string): RenderedHeading[] {
+  const out: RenderedHeading[] = [];
+  // Split once: a document of the render gate's size holds hundreds of headings, and the check would split it again for each.
+  const lines = sourceLines(src);
+  const walk = (children: readonly Node[]): void => {
+    for (const n of children) {
+      if (n.type !== 'element') continue;
+      const m = /^h([1-6])$/.exec(n.tagName);
+      const mark = m === null ? null : marked(n);
+      if (m !== null && mark !== null) {
+        const level = Number(m[1]);
+        const line = mark.from + 1;
+        const lineEnd = mark.to;
+        const at = headingAtSourceLines(lines, { line, lineEnd, level });
+        if (at.ok) {
+          const id = n.properties?.id;
+          out.push({ id: typeof id === 'string' ? id : null, level, line, lineEnd, label: at.label });
+        }
+      }
+      walk(n.children);
+    }
+  };
+  walk(root.children);
+  return out;
 }
