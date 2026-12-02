@@ -34,7 +34,7 @@
 // body: a log line names the door and the refusal word only.
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
-  DOC_COMMENT_TEXT_MAX, headingAtLines, type DocCommentList, type DocCommentListRow, type DocCommentNotifyReceipt,
+  DOC_COMMENT_TEXT_MAX, branchOfPin, headingAtLines, type DocCommentList, type DocCommentListRow, type DocCommentNotifyReceipt,
 } from '../../../shared/docComments.js';
 import type { DocsIndexOk } from '../../../shared/docs.js';
 import { admitNoteText } from '../../../shared/plainNote.js';
@@ -43,7 +43,7 @@ import type { AccountGate } from '../accounts/gate.js';
 import { refuseRoute } from '../refuse.js';
 import type { DocsPinnedRead } from './docCommentsPorts.js';
 import {
-  branchOfPin, defaultBranchOf, docCommentStateOf, ownerOf, parseCommentId, parseDestinationQuery, parseListQuery, parseSendBody,
+  defaultBranchOf, docCommentStateOf, ownerOf, parseCommentId, parseDestinationQuery, parseListQuery, parseSendBody,
   queuedVerdict, recipientOf, receiptOf, replayVerdict, type DocCommentKeyAsk, type DocCommentKeyRow, type DocCommentListQuery,
   type DocCommentNotifyFacts, type DocDestinationQuery, type DocOwner, type DocOwnerFacts, type DocOwnerQuery, type DocRecipient,
 } from './docCommentsPolicy.js';

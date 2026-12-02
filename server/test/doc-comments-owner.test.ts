@@ -10,8 +10,9 @@ import type { DatabaseSync } from 'node:sqlite';
 import { openCoordDb } from '../src/coord/db.js';
 import { ownerFactsOf } from '../src/coord/docCommentsStore.js';
 import {
-  branchOfPin, defaultBranchOf, ownerOf, recipientOf, tiesOf, type DocOwnerQuery,
+  defaultBranchOf, ownerOf, recipientOf, tiesOf, type DocOwnerQuery,
 } from '../src/coord/docCommentsPolicy.js';
+import { branchOfPin } from '../../shared/docComments.js';
 import type { DocsIndexOk } from '../../shared/docs.js';
 import { mkTmp } from './tmpHelpers.js';
 

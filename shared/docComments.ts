@@ -152,6 +152,19 @@ export function committedPinOf(pin: DocPin): DocCommittedPin {
   return { kind: 'committed', commit: pin.head, servedRef: `refs/heads/${pin.branch}`, section: pin.section, path: pin.path };
 }
 
+/** A committed pin's served ref with exactly one qualified prefix removed, or a draft pin's branch. A served ref with
+ *  neither prefix (a tag, a bare name) names no branch: null, and the run tie is not asked. */
+export function branchOfPin(pin: DocPin): string | null {
+  if (pin.kind === 'draft') return pin.branch;
+  for (const prefix of ['refs/heads/', 'refs/remotes/origin/']) {
+    if (pin.servedRef.startsWith(prefix)) {
+      const rest = pin.servedRef.slice(prefix.length);
+      return rest === '' ? null : rest;
+    }
+  }
+  return null;
+}
+
 /** What the preview showed, carried by the send so a moved owner fails it (`owner-changed`). It names no recipient the
  *  server would use: it can only make a send fail (T3). */
 export interface DocCommentExpect {
