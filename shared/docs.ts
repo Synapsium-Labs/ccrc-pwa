@@ -1063,6 +1063,9 @@ export type DocsRefreshFetch =
   | { state: 'skipped'; why: 'local-ref' };
 export interface DocsRefreshResponse { ok: true; fetch: DocsRefreshFetch; tree: DocsTreeResponse | DocsFailureBody }
 export interface DocsHistoryResponse { ok: true; log: DocsLogOk }
+/** The where route's 200 (W88, spec 2026-12-02 section 2.2): ccd's `docs-where` answer, believed, and its age in the
+ *  server's micro-cache (null: ccd answered this very request). */
+export interface DocsWhereResponse { ok: true; where: DocsWhereOk; cacheAgeMs: number | null }
 /** The range route's two 200s (X2 P1, spec 4.3): a prepare's snapshot, and one frame of it. Each carries exactly the
  *  fields of ccd's answer that the PWA reads, never ccd's envelope. */
 export interface DocsRangePrepareResponse { ok: true; prepared: DocsRangePrepared }

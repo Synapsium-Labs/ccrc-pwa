@@ -20,7 +20,7 @@ import { DOCS_CACHE_IMMUTABLE, docsBusyBody } from '../src/docs/policy.js';
 import { buildServer, type Deps } from '../src/server.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
-import { DOCS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP } from '../src/ccdargv.js';
+import { DOCS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP, DOCS_WHERE_CAP } from '../src/ccdargv.js';
 import { EMPTY_DOCS_SETTINGS } from '../../shared/docsTracker.js';
 import { hashLine, type ScryptParams } from '../src/auth/secret.js';
 import type { ExecResult, Runner } from '../src/exec.js';
@@ -461,11 +461,11 @@ describe('W3 T3: hooks.ts spells none of the response-policy headers (it sets wh
 /** The passphrase and the fast scrypt parameters of an armed fixture (`update-routes.test.ts`'s pair). */
 const M54_PASSPHRASE = 'correct horse battery staple';
 const M54_FAST_PARAMS: ScryptParams = { n: 1024, r: 8, p: 1, keylen: 32 };
-/** The thirteen Docs routes as `METHOD path` keys (including X2 P4's two settings doors and X5 A2.3's five artifact doors):
+/** The fourteen Docs routes (W88 B4 added the where read) as `METHOD path` keys (including X2 P4's two settings doors and X5 A2.3's five artifact doors):
  *  what the derived set must equal. */
 const M54_DOCS_KEYS = [
   'GET /api/docs/:project/file', 'GET /api/docs/:project/history', 'GET /api/docs/:project/range',
-  'GET /api/docs/:project/tree', 'GET /api/docs/artifacts', 'GET /api/docs/artifacts/scope', 'GET /api/docs/projects',
+  'GET /api/docs/:project/tree', 'GET /api/docs/:project/where', 'GET /api/docs/artifacts', 'GET /api/docs/artifacts/scope', 'GET /api/docs/projects',
   'GET /api/docs/settings', 'POST /api/docs/:project/refresh', 'POST /api/docs/artifacts', 'POST /api/docs/artifacts/:id/revoke',
   'POST /api/docs/artifacts/revoke-all', 'PUT /api/docs/settings',
 ];
@@ -533,6 +533,10 @@ const RECIPES: Readonly<Record<string, { ok: M54Req; refused: M54Req; fault?: nu
   'GET /api/docs/:project/history': {
     ok: { method: 'GET', url: docsApi.history('demo', M54_LOG_ASK) },
     refused: { method: 'GET', url: `${docsApi.history('demo', M54_LOG_ASK)}&commit=x` },
+  },
+  'GET /api/docs/:project/where': {
+    ok: { method: 'GET', url: '/api/docs/demo/where?section=specs&path=a.md' },
+    refused: { method: 'GET', url: '/api/docs/demo/where?section=specs&path=a.md&ref=main' },
   },
   'GET /api/docs/:project/range': {
     ok: { method: 'GET', url: docsApi.rangePrepare('demo', M54_PIN, M54_RANGE_PIN) },
@@ -610,6 +614,13 @@ async function m54Server(o: { auth?: boolean; fault?: boolean } = {}): Promise<{
         entries: [{ sha: FIXTURE_COMMIT, parent: null, date: '2026-11-01T10:00:00+00:00', author: 'demo', subject: 'add a' }],
       }));
     }
+    if (args[0] === 'docs-where') {
+      return m54Exit(0, line({
+        v: 1, verb: 'docs-where', ok: true, elapsedMs: 3, project: 'demo', section: 'specs', path: 'a.md',
+        default: { served: FIXTURE_SERVED, commit: FIXTURE_COMMIT, carries: true }, carriers: null, skipped: 'default-carries',
+        counts: { refs: 1, checked: 1, unaddressable: 0, sides: 0, touched: 0 }, bounded: false,
+      }));
+    }
     if (args[0] === 'docs-show-range') {
       return m54Exit(0, line(args.includes('--prepare')
         ? { v: 1, verb: 'docs-show-range', ok: true, elapsedMs: 3, snapshot: M54_SNAPSHOT, size: M54_MD.byteLength, digest: sha256Hex(M54_MD) }
@@ -633,7 +644,8 @@ async function m54Server(o: { auth?: boolean; fault?: boolean } = {}): Promise<{
       `${await hashLine(M54_PASSPHRASE, M54_FAST_PARAMS, 1)}\n`, { mode: 0o600 });
   }
   const state: FleetState = {
-    connected: true, downSince: null, ccdVerbs: ['caps', DOCS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP], rosterFp: null, build: null,
+    connected: true, downSince: null, ccdVerbs: ['caps', DOCS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP, DOCS_WHERE_CAP], rosterFp: null,
+    build: null,
   };
   // The fault arm has no settings store, to exercise the real doors' unreadable replies alongside ccd faults.
   const coord = o.fault ? undefined : new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
@@ -669,7 +681,7 @@ function expectDecorated(key: string, res: { statusCode: number; headers: Record
 }
 
 describe('M5.4 — every docs route in the real server\'s table carries the four headers (section 5.3, section 5.8)', () => {
-  it('the derived set: the real table under /api/docs is exactly the thirteen Docs routes, and the walk read every row', async () => {
+  it('the derived set: the real table under /api/docs is exactly the fourteen Docs routes, and the walk read every row', async () => {
     const { app } = await m54Server();
     expect(derivedDocsRoutes(app)).toEqual(M54_DOCS_KEYS);
   });
@@ -725,7 +737,7 @@ describe('M5.4 — every docs route in the real server\'s table carries the four
     for (const key of derivedDocsRoutes(app)) {
       const recipe = recipeFor(key);
       const req = recipe.ok;
-      state.ccdVerbs = req.method === 'POST' ? null : ['caps', DOCS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP];
+      state.ccdVerbs = req.method === 'POST' ? null : ['caps', DOCS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP, DOCS_WHERE_CAP];
       const res = await sendM54(app, req, PWA);
       expect(res.statusCode, key).toBe(recipe.fault ?? (req.method === 'POST' ? 503 : 502));
       expectDecorated(key, res);

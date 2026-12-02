@@ -221,8 +221,8 @@ export function refreshDue(tree: DocsTreeOk): boolean {
 /** The five project GET routes, the outside-folder reads and the folder Remove DELETE (X2 P2.3), whose query
  *  `parseDocsApiQuery` reads (Remove's takes no key, like the listings'). The refresh POST's body is
  *  `parseDocsRefreshBody`'s and the folder Add's `parseDocsFolderAddBody`'s. */
-export type DocsApiRoute = 'projects' | 'tree' | 'file' | 'history' | 'range' | 'folder-list' | 'folder-tree' | 'folder-file'
-  | 'folder-range' | 'folder-remove';
+export type DocsApiRoute = 'projects' | 'tree' | 'file' | 'history' | 'where' | 'range' | 'folder-list' | 'folder-tree'
+  | 'folder-file' | 'folder-range' | 'folder-remove';
 
 /** Where a range read's leaf is: a committed doc at its commit, or a draft at its branch and head, as ccd's
  *  `docs-show-range` takes it. The file route's `servedRef` and `fp` are not here: ccd never reads them, and the range pin
@@ -255,6 +255,7 @@ export type DocsApiRequest =
   | { route: 'tree'; ref: DocsRefSpec | null }
   | { route: 'file'; pin: DocFilePin }
   | { route: 'history'; ask: DocsLogAsk }
+  | { route: 'where'; section: DocSectionSlug; path: string }
   | { route: 'range'; query: DocsRangeQuery }
   | { route: 'folder-list' }
   | { route: 'folder-remove' }
@@ -274,6 +275,8 @@ const API_KEYS: Readonly<Record<DocsApiRoute, readonly string[]>> = {
   tree: ['ref'],
   file: [...DOCS_PIN_KEYS, 'section', 'path'],
   history: [PIN_COMMIT, 'section', 'path'],
+  // W88: which branches carry one path. No `ref`, `at` or pin: the lookup is of the whole project, never of one view.
+  where: ['section', 'path'],
   range: [PIN_COMMIT, PIN_BRANCH, PIN_HEAD, 'section', 'path', 'pin', 'prepare', 'snapshot', 'offset', 'length'],
   // A folder has no commit, branch or head: its reads name the leaf by section and path alone, and pin it by `fp` or `pin`.
   'folder-list': [],
@@ -498,6 +501,14 @@ export function parseDocsApiQuery(route: DocsApiRoute, query: Readonly<Record<st
     if (!isText(commit) || !isDocsCommit(commit)) return refused('bad-commit');
     const place = parsePinPlace(query);
     return place.ok ? { ok: true, req: { route, ask: { commit, section: place.section, path: place.path } } } : place;
+  }
+  if (route === 'where') {
+    // W88 (spec 2026-12-02 section 2.2): both keys, then each value in ccd's argv order (section, path). The path also
+    // never starts with `-` (the argv boundary: ccd refuses it too, and no flag-shaped value reaches the verb).
+    if (!Object.hasOwn(query, 'section') || !Object.hasOwn(query, 'path')) return badQuery('pin-shape');
+    const place = parsePinPlace(query);
+    if (!place.ok) return place;
+    return place.path.startsWith('-') ? refused('bad-path') : { ok: true, req: { route, section: place.section, path: place.path } };
   }
   if (route === 'range') {
     const range = parseRangeQuery(query);
@@ -1206,6 +1217,10 @@ export const DOCS_LISTING_MAP_ENTRIES = 50000;
 export const DOCS_LISTING_PROVENANCE_MS = DOCS_STALE_MS;
 /** The per-node index micro-cache's lifetime (section 6.5); any refresh drops it. */
 export const DOCS_INDEX_CACHE_MS = 30000;
+/** The where micro-cache's lifetime and size (W88, spec 2026-12-02 section 2.2 and section 5): a believed answer is
+ *  served for 30 s, at most 256 answers are held, least recently used out first. A Refresh retires them by generation. */
+export const DOCS_WHERE_CACHE_MS = 30000;
+export const DOCS_WHERE_CACHE_ENTRIES = 256;
 /** The most entries the draft `fp -> size` map holds (section 6.5, section 3.12). */
 export const DOCS_DRAFT_SIZE_ENTRIES = 10000;
 /** The shortest gap between two log lines for the same refusal reason (section 3.8: "at most once a minute"). */
@@ -1334,6 +1349,7 @@ const KEY_TREE = 'tree';
 const KEY_SHOW = 'show';
 const KEY_REFRESH = 'refresh';
 const KEY_LOG = 'log';
+const KEY_WHERE = 'where';
 const KEY_RANGE = 'range';
 const KEY_PROJECT = 'project';
 const KEY_BLOB = 'blob';
@@ -1380,6 +1396,13 @@ export function docsRefreshFlightKey(node: string, project: string, branch: stri
  *  joiner, so no generation is needed. */
 export function docsLogFlightKey(node: string, project: string, ask: DocsLogAsk): string {
   return docsKey(KEY_LOG, [node, project, ask.commit, ask.section, ask.path]);
+}
+
+/** A where flight (W88): the ask's section and path, and the project's generation. Which branches carry a path changes
+ *  when a Refresh or a Fetch from origin moves a ref, so the generation is part of the key: an ask after a bump never joins
+ *  a flight begun before it, and the micro-cache (keyed by this same text) retires every answer of the project at once. */
+export function docsWhereFlightKey(node: string, project: string, section: DocSectionSlug, path: string, gen: number): string {
+  return docsKey(KEY_WHERE, [node, project, section, path, String(gen)]);
 }
 
 /** A range flight (X2 P1): the leaf's place, section, path and range pin, then the step: `prepare`, or the snapshot,
@@ -1617,7 +1640,7 @@ function whereCarrierOk(c: unknown): boolean {
   const commit = own(c, 'commit');
   const touched = own(c, 'touched');
   if (!isText(name) || !isDocsBareRef(name) || !isText(served) || !isDocsQualifiedRef(served)) return false;
-  if (served !== 'refs/heads/' + name && served !== 'refs/remotes/origin/' + name) return false;
+  if (served !== LOCAL_REF_PREFIX + name && served !== ORIGIN_REF_PREFIX + name) return false;
   return isText(commit) && isDocsCommit(commit) && wholeCount(own(c, 'tip')) && (touched === null || wholeCount(touched));
 }
 
