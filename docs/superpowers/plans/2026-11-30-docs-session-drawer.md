@@ -645,9 +645,9 @@ sizes rest (F11).
 
 `SessionScreen` (spec §6.4), through one hook of a file of its own, `pwa/src/session/useSessionDocsDrawer.ts` (so the held
 screen takes seven hunks: three imports, the keyboard flag, one hook call, the opener's provider, the region attributes and
-the drawer's mount; as built, 21 lines in and 4 out, and the keyboard flag's hunk rewrites four of `main`'s lines, the tail
-of `useKeyboardInsets`' doc comment, its signature, its body and `const kbInset = useKeyboardInsets();`, which becomes three
-lines in the hook call's hunk; the five other hunks only add):
+the drawer's mount; as built, 21 lines in and 4 out: the keyboard flag's hunk rewrites three of `main`'s lines, the tail
+of `useKeyboardInsets`' doc comment, its signature and its body, and the hook call's hunk rewrites the fourth,
+`const kbInset = useKeyboardInsets();`, which becomes three lines; the five other hunks only add):
 - holds the drawer's opening (address, opener, suspended; the stop is the drawer's own) and its token in a ref, written before
   `pushHereWith(DRAWER_ENTRY_KEY, token)`; its `onPop` subscriber reads the ref, never state, and acts on
   `drawerEntryOnPop`; a suspended drawer keeps the token;
@@ -871,7 +871,7 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
 
 ## Deviations found
 
-- **D-9236** (build wave 3, Task 3.3): the spec drew Previous in the drawer's bar (Waiting on you, item 2; D14). That bar is
+- **D-9236** (build wave 3, Task 3.3) — the spec drew Previous in the drawer's bar (Waiting on you, item 2; D14). That bar is
   drawn by the shared sheet's `stops` arm, which has no place for a control of the caller's, so the drawer draws Previous
   itself as the first row of its body, directly under the bar and above the Docs head, and draws no row at all when there is
   nothing to go back to. Moving it into the bar needs a slot in the shared sheet, which is its owner's to add. The spec now
