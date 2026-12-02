@@ -47,6 +47,7 @@ export const DISK_PRESSURE_AGES: readonly DiskPressureAge[] = [
   { sweep: 'tmp-sweep-budget-untouched-floor', normalS: 172800, pressureS: 172800 },
   { sweep: 'tmp-sweep-live-cadence', normalS: 21600, pressureS: 0 },
   { sweep: 'tmp-sweep-test-run-quiet', normalS: 21600, pressureS: 3600 },
+  { sweep: 'tmp-sweep-retired-units', normalS: 21600, pressureS: 21600 },
   { sweep: 'ws-collect-loose-floor', normalS: 172800, pressureS: 86400 },
   { sweep: 'ws-collect-witnessed-floor', normalS: 86400, pressureS: 86400 },
   { sweep: 'orphan-trees-idle', normalS: 604800, pressureS: 259200 },
@@ -126,7 +127,8 @@ export interface DiskHolder {
 /** The orphan-worktree lane's census in the `disk` block (spec §2.3, D-6631): how many linked worktrees no registry row
  *  names, by location class, and how many of the audited ones stand at each outcome. Counts only; it names no path. */
 export interface DiskOrphanTrees {
-  readonly byClass: Readonly<Record<'ccd-root' | 'claude' | 'superpowers' | 'other' | 'not-a-worktree', number>>;
+  /** `tmproot` (temp-root cleanup §4.3) is absent from an older server, whose census never had the class. */
+  readonly byClass: Readonly<Record<'ccd-root' | 'claude' | 'superpowers' | 'other' | 'not-a-worktree', number>> & { readonly tmproot?: number };
   readonly byOutcome: Readonly<Record<'pending' | 'would' | 'left' | 'removed', number>>;
   /** Trees whose last act job stopped because the delegation checkpoint was not ready (delegation PR4): a stuck applier shows on
    *  the orphan lane's own row. Present only when above zero: absent means no tree is so stopped, which an older server, whose
@@ -362,8 +364,12 @@ function readOrphanTrees(v: unknown): DiskOrphanTrees | undefined {
   const byClass = countsOf(v['byClass'], CLASS_KEYS);
   const byOutcome = countsOf(v['byOutcome'], OUTCOME_KEYS);
   if (byClass === null || byOutcome === null) return undefined;
+  const tmp = isObj(v['byClass']) ? v['byClass']['tmproot'] : undefined;   // absent from an older server: absence permits
+  const tn = num(tmp);
+  if (tmp !== undefined && (tn === null || !Number.isInteger(tn))) return undefined;
+  const classes = tn === null ? byClass : { ...byClass, tmproot: tn };
   const lu = num(v['leaseUnready']);
-  return lu === null || !Number.isInteger(lu) ? { byClass, byOutcome } : { byClass, byOutcome, leaseUnready: lu };
+  return lu === null || !Number.isInteger(lu) ? { byClass: classes, byOutcome } : { byClass: classes, byOutcome, leaseUnready: lu };
 }
 
 /** THE ONE READER of `FleetHealth.disk`: the block, or `null`. Absent (an older server, or no pass yet) and malformed

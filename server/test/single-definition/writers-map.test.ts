@@ -780,7 +780,9 @@ describe(TABLES_PIN, () => {
 // `_ws_tomb_children`, a `-s` test or a `sed -n`), and no line writes through `$tomb`. MAY ONLY SHRINK: a new function
 // naming the path reds until it is classified. KNOWN WIDTH: a path handed to a Python writer through a reader's
 // variable is a read here. `_ws_collect_rescue_of` (D-9254) joined as a read: the collector's rescue reads the project
-// and run from the tombstone through a `tomb=` binding.
+// and run from the tombstone through a `tomb=` binding. `_ws_retired_uuids` (temp-root cleanup PR 7, spec 2026-12-02 §4.4)
+// joined as a read: `ccd ws-audit --retired-uuids` hands the folder to one Python reader through a `tomb=` binding, so the
+// temp sweep's dead pass asks ccd and never names the path itself (the last pin below still holds it to that).
 const TOMB_WRITERS = ['_ws_tombstone', '_ws_tombstone_patch', '_ws_tombstone_reclip'];
 const TOMB_READ = /\btomb=|_ws_tomb_str |_ws_tomb_children |\[\[ ! -s |\bsed -n /;
 
@@ -800,7 +802,7 @@ describe(TOMB_PIN, () => {
   it('the ccd functions naming the tombstone path, may only shrink', () => {
     expect([...new Set(sites().map((s) => s.fn))].sort()).toEqual([
       '_attic_project', '_ws_collect_rescue_of', '_ws_expire_locked', '_ws_expire_resume_eval', '_ws_reap_eval', '_ws_reap_locked', '_ws_reap_tail',
-      '_ws_reclaim_locked', '_ws_reclaim_recorded_crumb', '_ws_reclaim_resume_eval', '_ws_reclaim_tail',
+      '_ws_reclaim_locked', '_ws_reclaim_recorded_crumb', '_ws_reclaim_resume_eval', '_ws_reclaim_tail', '_ws_retired_uuids',
       ...TOMB_WRITERS,
     ]);
   });

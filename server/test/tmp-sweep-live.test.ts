@@ -109,12 +109,14 @@ function mk(name: string, o: MkOpts): string {
 }
 
 const stubDir = (): string => path.join(h.home, 'stub');
-/** `ccd`'s path-users entry as a stub: it sources ccd's body (as the suite's harness does) and answers the verb. */
+/** `ccd`'s path-users entry as a stub: it sources ccd's body (as the suite's harness does) and answers the verb. The delay is
+ *  the holder probe's alone: the dead pass's one ask before the live arm (`ws-audit --retired-uuids`, temp-root cleanup PR 7)
+ *  answers at once, so "seconds into the pass" still means the probe's seconds. */
 function ccdStub(fail = false, delayS = 0): string {
   fs.mkdirSync(stubDir(), { recursive: true });
   const f = path.join(stubDir(), fail ? 'ccd-fail' : delayS ? 'ccd-slow' : 'ccd-real');
   fs.writeFileSync(f, fail ? '#!/bin/sh\nexit 1\n'
-    : `#!/bin/bash\n${delayS ? `sleep ${delayS}\n` : ''}exec 2>/dev/null\nverb="$1"; shift; args=("$@"); set --\n. "$CCD_SRC" || exit 1\n[ "$verb" = path-users ] || exit 2\ncmd_path_users "\${args[@]}"\n`, { mode: 0o755 });
+    : `#!/bin/bash\n[ "$1" = path-users ] || exit 2\n${delayS ? `sleep ${delayS}\n` : ''}exec 2>/dev/null\nverb="$1"; shift; args=("$@"); set --\n. "$CCD_SRC" || exit 1\ncmd_path_users "\${args[@]}"\n`, { mode: 0o755 });
   return f;
 }
 

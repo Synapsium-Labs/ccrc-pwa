@@ -92,6 +92,16 @@ describe('tmproot: a tree under a STANDING child\'s temp root is the orphan lane
     expect(audit(t).refusal).toBe('out-of-scope');
   }, 60_000);
 
+  it('a ~/.cc-tmp that is a link to another volume still counts, by the physical spelling git lists', () => {
+    childRow('child-a');
+    const vol = path.join(h.home, 'vol', 'cc-tmp'); fs.mkdirSync(vol, { recursive: true });
+    fs.symlinkSync(vol, path.join(h.home, '.cc-tmp'));
+    const t = rootTree('child-a');
+    expect(t.startsWith(real(vol))).toBe(true);
+    expect(censusClass(t)).toBe('tmproot');
+    expect(audit(t).class).toBe('tmproot');
+  }, 60_000);
+
   it('a tree directly at the root\'s own path is not inside it', () => {
     childRow('child-d');
     fs.mkdirSync(path.join(h.home, '.cc-tmp'), { recursive: true });
