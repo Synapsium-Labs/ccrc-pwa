@@ -367,7 +367,10 @@ The design step defined none. The build defines each issued number it uses, in t
   served side (`resolve_default`, `resolve_bare`, `relation_of`), and the verb reuses them there rather than writing a
   second resolver. It is legitimately different from `docs-tree`: that verb lists one ref's tree, while this one asks
   one path of every ref in one batch, which no existing verb can answer without one call per branch. Waiver
-  `server/test/growth-waivers/D-9269-ccd-ccd.json`.
+  `server/test/growth-waivers/D-9269-ccd-ccd.json`. Restated after review fix round 1 at +203: the round's F2 added
+  eight code lines to `verb_where` (an unmeasured ancestry check counted in `counts.unmeasured`, the answer marked
+  `bounded`, and `shallow` reported), so an empty list after an unmeasured check is never read as absent. The verb was
+  read for a second copy of the same logic to remove instead, and none was found; no guard was trimmed for room.
 - **D-9270** — The spec's "Also on:" overflow said "and {n} more" past 12 carriers. The lookup stops at
   `DOCS_WHERE_MAX_LISTED` and never counts the carriers it did not list, so no number can be told. When the answer lists
   exactly 12, the banner says "Docs lists at most 12 branches." instead, and never when fewer are listed. Spec §5
