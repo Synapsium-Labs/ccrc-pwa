@@ -1,6 +1,6 @@
 # Temp root cleanup: why session temp folders stay, and the fix
 
-**Spec** · 2026-12-02 · Status: draft for the operator · Owner: the ccrc coordinator · Issue: to be filed (the operator's
+**Spec** · 2026-12-02 · Status: ruled by the operator on 2026-12-02 (§14), rev 1 · Plan: `docs/superpowers/plans/2026-12-02-temp-root-cleanup.md` · Owner: the ccrc coordinator · Issue: to be filed (the operator's
 question of 2026-12-02, "can we consider why temp folders are NOT being cleaned up?") · Related:
 `docs/superpowers/specs/2026-09-22-child-workspace-reclamation-design.md` (§5.2 the child temp root, §5.6 the reclaim
 tail, §5.10 `ws-collect`), `docs/superpowers/specs/2026-10-23-fleet-disk-retention-design.md` (§2.1 the live arm,
@@ -30,6 +30,8 @@ purpose. The fix:
    folder the session's own uid made unreadable is opened again inside the quarantine. The `.git` count cap
    becomes a time bound. One change in `ccd/ccd#_ws_leaf_checkout_one` fixes both the reclaim tail (at run end)
    and the collector (the 134 GB backlog).
+   Before any removal, the removal helper rescues each repository in the root that holds work on none of its
+   remotes into the project's attic (§4.1.1).
 2. **A temp root carries its incarnation** (§5). A child's root becomes `~/.cc-tmp/<id>+<inc>`, minted when the
    row is created, so two sessions that share a coordinator-chosen name never share a root, and the collector can
    take an earlier incarnation's root while a later one runs.
@@ -232,6 +234,31 @@ unmeasured, as today.
 **Where it applies.** Both callers of `_ws_leaf_checkouts`: the reclaim tail, so a child's root goes at run end,
 and the collector, so the backlog goes. The loose arm uses the same rung and gains the same classes.
 
+#### 4.1.1 Scratch repositories are rescued before any removal (rev 1)
+
+Today a leaf's own clones (class A) and the repositories classes B to E leave in it are deleted with the leaf,
+whatever work they hold. Before §4.1 releases 134 GB of roots, each holding tens of such repositories, the one
+removal helper rescues them. `ccd/ccd#_ws_leaf_remove`, after its identity checks and its checkout question,
+and before anything is touched, does this for every repository root in the leaf, which means each `.git`
+directory and each `.git` file classes B to E pass:
+- **Clean and pushed:** a repository whose every commit is on one of its own remotes, with no uncommitted
+  change, is skipped (`_ws_reclaim_foreign_clean`, the G3 rule).
+- **Otherwise:** it is rescued through `_ws_nested_rescue`, the G3 rescue that `cmd_scratch_rescue` also
+  calls. The refs go to `refs/ccrc/attic/<id>/tmproot/<run>/<pathhex>/` in the project's main repository.
+  `<pathhex>` is the repository's path relative to the leaf, so two fixture repositories with one base name
+  never collide. `<run>` is the witness's run, so two incarnations of one id never collide.
+- **A failed or too-large rescue** keeps the leaf: `refused` (`nested-rescue-failed` or
+  `nested-rescue-too-large`, the G3 words), with the repository named. Nothing is removed.
+- **The bound** is the G3 bound (`WS_NESTED_RESCUE_MAX_MB`) per repository, plus `WS_LEAF_RESCUE_MAX`
+  repositories (64) per leaf under the scan's time bound. More is `unmeasured` and keeps the leaf, so a leaf of
+  35,000 fixture clones stays.
+
+The project comes from the caller. The reclaim and expiry tails know it. The collector reads it from the
+tombstone (`$REG/.reaped/<id>.json`): its `childOf` must equal the witness's `run`, or the rescue is
+`unmeasured` and the leaf stays. A caller that cannot name a project gets today's behaviour, and so does every
+removal while `nested-rescue-live` is absent. The marker is armed on the fleet. Class F (an outside-pointing
+`.git`) stays refused (D-9254). `cmd_scratch_rescue` keeps its own direct-entry form for the live arm's budget.
+
 ### 4.2 The collector's floor under pressure
 
 `ccd/ccd#_ws_collect_floor_s` is 24 hours of ctime quiet for a witnessed root. Under the box's own pressure
@@ -266,9 +293,11 @@ class.
 `quarantine-kept` stays terminal (`COLLECT_REFUSAL_CLASS`). The lane retries such a slot at most once a day, or at
 once when the slot's listing changes, instead of taking its act slot about once an hour. The verb's failure
 detail gains the count and owner uid of what it could not remove. The attention list shows the slot once, with
-its size and the owner. The fix needs root, and this spec does not give ccrc root (§10). The source is closed as
-well: the worker and coordinator skills gain one sentence, saying a container that mounts a temp folder runs as
-the session's uid (`--user`). The sentence is pinned verbatim, so it ships as its own reviewed change (D-TBD-temp-cleanup-4).
+its size and the owner. The fix needs root, and this spec does not give ccrc root (§10). The operator ruled the
+0.8 GB not worth a manual step, so those slots stay kept and are shown once. The source is closed as well: the
+worker, coordinator and reviewer skills each gain one sentence, saying a container that mounts a temp folder runs
+as the session's uid (`--user`). Each sentence is pinned verbatim, so its skill test changes in the same PR
+(D-9257).
 
 ### 4.6 The census warning says what it is
 
@@ -332,7 +361,7 @@ the create act is the one moment that sees all of it.
 - **Readers** accept both forms: the collector's grammar (`_ws_tmproot_id_ok`, `parseCollectRecordName`), the
   live arm's child roots (`_ts_add_root`), and the test-run arm.
 - **The generated-names change** treats a leftover `~/.cc-tmp/<id>` as making the name taken. It must also
-  treat `~/.cc-tmp/<id>+*` that way, for as long as such a root stands (D-TBD-temp-cleanup-3: one shared reader of
+  treat `~/.cc-tmp/<id>+*` that way, for as long as such a root stands (D-9256: one shared reader of
   "an id's temp leftovers", owned by ccd, read by both).
 
 ### 5.6 Path length
@@ -359,26 +388,34 @@ box's TMPDIR and warns. This is a measured limit, not a new behaviour.
 
 ## 7. Arming: live, with an automatic stop
 
-The tail, the collector, the loose arm, the dead pass and the orphan lane are all live on the fleet. This
-spec widens what they accept. Following the operator's choice on a recent lane, the widening ships live and
-stops itself on a sign of error:
+The operator ruled (2026-12-02, D-9259): **live, with an automatic stop, and no shadow-only phase.** The tail,
+the collector, the loose arm, the dead pass and the orphan lane are all live on the fleet. This spec widens what
+they accept, and the widening stops itself on a sign of error. It has two halves.
 
-- **Shadow rows first, for one pass.** On its first pass after deploy, the collector records a `would collect`
-  shadow row for each root the new classes release, with its bytes and the class that released it. It acts from
-  the second pass. This gives the operator a list without a switch.
-- **The stop.** The lane latches the **new classes off** (D, E, F, the unreadable-folder arm, `superseded`, and
-  the pressure floor) and falls back to today's rule if any of these happens:
-  - a verb's re-prove moves a leaf back for identity or in-use reasons twice in 24 hours;
-  - a verb answers a word the lane does not know;
-  - after an act, a project's `git worktree list --porcelain` names a path under the collected leaf that the
-    act had not recorded as accepted (class G). That would mean the act removed a tree git still recorded.
-- **The latch** is state, not a setting. It is one column on the existing `collect_lane_settings` row
-  (`newClassStop`, with its time and cause), written by the lane's L4 executor from an L1 decider
-  (`collectNewClassStop`, `coord/collectTempRoot.ts`). Setting the existing collector switch to Live in Settings
-  clears it. The reclaim tail reads the same latch through the agent's switch file (`$REG/collect-newclass-stop`,
-  the server its one writer, mirroring the switch's own projection). Under the latch, the tail answers as today.
-- `nested-rescue-live` still arms class F, `orphan-tree-live` arms §4.3, and the dead pass's rule (§4.4) rides
-  `tmp-sweep-live-arm`. No marker is added.
+**The box half (ccd, with the widening).** Classes D and E assume that no repository records the tree. Before
+`_ws_leaf_remove` removes a leaf that some entry passes only by class D or E, it tests that assumption against
+the records that exist: every `$PROJECTS_ROOT/*/.git/worktrees/*/gitdir`, read as a file, the way the class G
+back-link is read. If any of them names such an entry's `.git`, the assumption is false. ccd then:
+- writes the latch `$REG/leaf-newclass-stop`, holding the time and the entry; `_ws_leaf_remove` is its one writer;
+- refuses this leaf;
+- from then on answers classes D and E as today (refused) while the latch stands.
+
+The reclaim tail, the collector and the loose arm all share the helper, so they all fall back together.
+
+**The server half (a later PR).** The collect lane reads the latch from its registry listing. It raises one
+attention row and one push. It adds two causes of its own, kept on its existing `collect_lane_settings` row
+(`newClassStop`, written by the L4 executor from an L1 decider `collectNewClassStop` in
+`coord/collectTempRoot.ts`):
+- a verb's re-prove moves a leaf back for identity or in-use reasons twice in 24 hours;
+- a verb answers a word the lane does not know.
+
+On either cause it stops composing acts for a root whose audit says a new class released it (the audit
+document names the class). Setting the existing collector switch to Live in Settings clears the server's latch.
+Until that PR lands, the box latch is cleared by hand. It should never fire, because a fire means git wrote what
+§4.1 argues it never writes.
+
+No new marker arms anything. `nested-rescue-live` arms §4.1.1, `orphan-tree-live` arms §4.3, and the dead pass's
+rule (§4.4) rides `tmp-sweep-live-arm`. The latch is a stop with a writer, not an arming marker.
 
 ## 8. What the operator sees
 
@@ -425,6 +462,7 @@ stops itself on a sign of error:
 | Piece | Ring / context | Change |
 |---|---|---|
 | `ccd/ccd#_ws_leaf_checkout_one`, `_ws_leaf_checkouts` | ccd (anti-corruption), workspace lifecycle | classes D, E, F, H |
+| `ccd/ccd#_ws_leaf_remove` | ccd | the rescue before removal (§4.1.1), the box half of the stop and its latch (§7) |
 | `ccd/ccd#cmd_ws_collect`, `_ws_collect_eval`, `_ws_collect_floor_s` | ccd | the unreadable-folder arm, the pressure floor, `superseded` |
 | `ccd/ccd#cmd_ws_add`, `_child_tmpdir`, `_ws_tmproot_witness_write`, `_reg_purge` | ccd | `.tmpinc`, `<id>+<inc>`, witness `v=2` |
 | `ccd/lib/disk-retention.sh#cmd_scratch_rescue`, `_ws_orphan_class`, `_ws_loose_eval` | ccd | rowless rescue, `tmproot` class, shared rung |
@@ -455,7 +493,10 @@ fixture HOMEs through `makeCcdHarness`.
 - **Incarnation.** Two rows of one name in sequence get two roots. The first, rowless, is `superseded` and
   collectable while the second runs. A process inside the first holds it. A legacy root with a new row is
   `superseded`. A missing `.tmpinc` refuses to adopt.
-- **Stop.** Each of the three causes latches. A latched lane answers as today. Live clears it.
+- **Rescue.** A leaf's clone with an unpushed commit lands under the attic before the leaf goes. A failed rescue
+  keeps the leaf. Without `nested-rescue-live`, or without a project, behaviour is today's.
+- **Stop.** A project admin directory that back-links a class D or E entry writes the latch and refuses the
+  leaf. While the latch stands, D and E answer as today. The server's two causes latch its column. Live clears it.
 - **Dead pass.** A tombstoned uuid goes after 6 hours. An archived row's uuid does not.
 - **Orphan `tmproot`.** A clean, pushed tree under a live root goes after 7 days idle. A dirty one does not.
 - **Census.** No warning before the first link. A warning an hour later, with a count.
@@ -467,51 +508,44 @@ fixture HOMEs through `makeCcdHarness`.
 - **Deleting by session name.** Names are reused (§2.3).
 - **Refusing a reused coordinator-chosen name** while its old root stands. That moves the cost to dispatch, and
   §5 makes reuse harmless.
+- **A one-pass shadow list before acting.** The operator ruled live with an automatic stop, and no shadow-only
+  phase (D-9259).
 - **Removing everything but the refused subtree** ("prune around"). The verb moves the leaf whole into its
   quarantine, so this would need a second removal shape. Classes D and E remove the cause instead.
 - **A root helper for root-owned files.** It would give ccrc root, a new trust boundary, for 0.8 GB.
 - **Temp roots for top-level sessions.** Their scratch is `/tmp/claude-<uid>`, which §4.4 already ties to the
-  row's retirement. Fleet-wide containment stays "a different spec" (2026-09-22 §5.2), and §14 asks whether to
-  open it.
+  row's retirement. Fleet-wide containment stays "a different spec" (2026-09-22 §5.2); the operator ruled
+  not now (§14).
 - **Running `git worktree prune` after a collection.** It prunes every missing worktree of the repository,
   including those on an unmounted volume. The admin directories left are a few KB each.
 
-## 14. Questions for the operator
+## 14. The operator's rulings (2026-12-02)
 
-1. **Live with the automatic stop (§7), or shadow first?** Recommended: live, with the one-pass shadow list.
-2. **The incarnation spelling `<id>+<inc>`, 4 characters (§5.1).** Recommended as written. The alternative is
-   `<id>.<inc>`, which the id grammar makes ambiguous.
-3. **Root-owned leftovers (§4.5).** Recommended: the skill sentence, plus a one-time removal by hand of the 0.8 GB.
-   The alternative is to accept them as kept.
-4. **The pressure floor of 6 hours (§4.2)** and **the retired-scratch age of 6 hours (§4.4).** Recommended as
-   written.
-5. **Should top-level sessions get a temp root of their own** (a later spec)? Recommended: not now.
+1. **Live, with the automatic stop, and no shadow-only phase** (D-9259). §7.
+2. **`<id>+<inc>`, with 4 characters:** agreed. §5.1.
+3. **Root-owned leftovers:** not worth a manual step. They stay kept and are shown once. The skill sentence on
+   containers ships, in the worker, coordinator and reviewer skills (§4.5, D-9257).
+4. **The waits as designed:**
+   - 24 hours, or 6 at 92%, for a rowless or superseded root;
+   - 6 hours after retirement for Claude Code scratch;
+   - 7 days idle for finished worktrees in a live child's root.
+5. **Top-level sessions' own temp folders: not now.** Their Claude scratch (about 22 GB under `/tmp/claude-<uid>`
+   and about 3 GB in `/tmp`) is the dead pass's once they end.
 
 ## 15. Rollout
 
-One PR each, in order:
-1. Characterization pins for `_ws_leaf_checkout_one`.
-2. Classes D, E and H, with the stop and the one-pass shadow list (ccd, server, migration).
-3. The unreadable-folder arm.
-4. Class F: rowless `scratch-rescue`, behind `nested-rescue-live`.
-5. Incarnation roots, witness `v=2`, census classes, and the shared leftovers reader for the generated-names change.
-6. The dead pass's retired-uuid age.
-7. The orphan lane's `tmproot` class.
-8. The daily retry for `quarantine-kept`, and the census warning cadence.
-9. The skill sentence on containers.
+The plan, `docs/superpowers/plans/2026-12-02-temp-root-cleanup.md`, splits the build into PRs that are each safe
+alone and each within the program growth row (+40 net code lines in `ccd/ccd` plus `ccd/lib`). The biggest win
+lands first: the rescue before any removal, then the relaxed `.git` check with its box-side stop. The fleet box
+deploys first, then the server box.
 
-Deploy the fleet box first, then the server box. PR 2 frees the backlog, about 134 GB, on its first live pass.
+## Deviations
 
-## Deviations found
-
-- **D-TBD-temp-cleanup-1.** `ccd/lib/disk-retention.sh#cmd_scratch_rescue` says it is "called ONLY by
-  `ccd-tmp-sweep`", but nothing calls it. The sweep keeps an unpushed scratch repository as `git-work-unrescued`
-  instead (disk-retention §2.1.1 planned the call). §4.1 class F gives it its caller.
-- **D-TBD-temp-cleanup-2.** Disk-retention §2.1 says the live arm walks each witnessed child root "whose row is
-  live". `ccd/ccd-tmp-sweep#_ts_add_root`'s child loop adds every witnessed root without checking the row. That
-  is harmless, because the arm's candidates need a live uuid, but the prose and the code disagree.
-- **D-TBD-temp-cleanup-3.** The generated-names change and this spec both read "an id's temp leftovers". One
-  ccd reader owns the answer, and both consumers call it.
-- **D-TBD-temp-cleanup-4.** The worker and coordinator skills' container sentence (§4.5) is a pinned-clause change.
-- **D-TBD-temp-cleanup-5.** `_ws_leaf_checkout_one` refuses every absent relative spelling, citing a moved-in
-  tree. Only a spelling that climbs out with `..` can be one (§4.1, class D).
+D-9254 to D-9259 are defined in the plan's ledger (`docs/superpowers/plans/2026-12-02-temp-root-cleanup.md`,
+"Deviations found"):
+- D-9254: `cmd_scratch_rescue` has no caller;
+- D-9255: the live arm's child roots disagree with their prose;
+- D-9256: one reader of an id's temp leftovers;
+- D-9257: the container sentence in the skills;
+- D-9258: the absent relative spelling;
+- D-9259: the ruling for live with an automatic stop.
