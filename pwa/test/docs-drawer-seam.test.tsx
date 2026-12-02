@@ -467,6 +467,21 @@ describe('the session\'s own ways in open the drawer at the session\'s Docs page
     expect(here()).toBe(SESSION_PATH);
   });
 
+  it('a drawer the palette opened, closed: the focus goes to the session\'s named region, never the body', async () => {
+    // The palette runs the command before it closes, so the element focused at the drawer's opening is the palette's own input,
+    // which then leaves; the close falls back to the session's chat region (spec 6.3).
+    mount();
+    fireEvent.keyDown(document.body, { key: 'k', metaKey: true });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Open this session\'s docs' } });
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    await waitFor(() => expect(drawerDialog()).not.toBeNull());
+    await act(async () => { fireEvent.click(closeButton(drawerDialog()!)); await sleep(60); });
+    gone();
+    const region = document.querySelector<HTMLElement>('.chat')!;
+    await waitFor(() => expect(document.activeElement, 'the session\'s region').toBe(region));
+    expect(region).toHaveAccessibleName(sessionLabel(S));
+  });
+
   it('the session-docs command run as a door (the overview card\'s path) opens the drawer there, and the tab stays', async () => {
     mount();
     act(() => { commandDoor('session-docs').onClick(); });

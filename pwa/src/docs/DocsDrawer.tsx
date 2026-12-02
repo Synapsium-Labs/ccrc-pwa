@@ -73,7 +73,9 @@ function Opening(p: {
   // The element focused when this opening mounted: the give-back's second choice. Read in the mount's effect, not its render:
   // a command run from a sheet (the session menu's Docs item) closes that sheet in the same commit, and the sheet gives the
   // focus back to its own opener in its effect's cleanup, which runs before this effect, so the element read here is the
-  // one that stays (the menu's button), never the menu item that is about to leave.
+  // one that stays (the menu's button), never the menu item that is about to leave. The palette is the other way round: it
+  // runs the command first and closes in a later commit, so the element read here is its own input, which then leaves, and
+  // the close falls back to the session's region (`fallbackFocus`, spec 6.3).
   const mountedFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const a = document.activeElement;
