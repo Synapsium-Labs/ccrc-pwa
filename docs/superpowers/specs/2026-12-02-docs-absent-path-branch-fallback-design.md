@@ -272,7 +272,7 @@ banner.
 | Default carries (step 4) | Carriers not computed: `carriers: null`, `skipped: 'default-carries'` | Case 2 opens the default view. Case 1 shows today's view, whose Refresh re-lists |
 | Ancestry checks (`DOCS_WHERE_MAX_SIDES`) | 16, in tip order, only for two-sided names whose sides differ. Here 39 names have two sides and 9 differ: 220 ms for all 9 | Past 16: the answer is `bounded`. Rows already held still open; with none held, the line |
 | Last-touch reads (`DOCS_WHERE_MAX_TOUCH`) | 8 | Nothing changes; the order uses tip time past the 8th |
-| Carriers listed (`DOCS_WHERE_MAX_LISTED`) | 12 | "Also on:" lists 11 links, plus "and {n} more" |
+| Carriers listed (`DOCS_WHERE_MAX_LISTED`) | 12 | "Also on:" lists the other 11, then "Docs lists at most 12 branches." The lookup stops at 12 and never counts the rest, so no number can be told (D-9270) |
 | Helper deadline (`HELPER_DEADLINE_S['docs-where']`) | 8 s; a single git call 5 s | During steps 1 and 2: `git-timeout`, then the unmeasured line with Retry. During step 4: the order falls back to tip time |
 | Server micro-cache | 30 s, 256 entries, keyed with the generation | Refresh or Fetch from origin clears it |
 | Read lane | One listing-sized job, behind the lane's existing queue bound | `docs-busy`, then the unmeasured line with Retry |

@@ -365,3 +365,7 @@ The design step defined none. The build defines each issued number it uses, in t
   second resolver. It is legitimately different from `docs-tree`: that verb lists one ref's tree, while this one asks
   one path of every ref in one batch, which no existing verb can answer without one call per branch. Waiver
   `server/test/growth-waivers/D-9269-ccd-ccd.json`.
+- **D-9270** — The spec's "Also on:" overflow said "and {n} more" past 12 carriers. The lookup stops at
+  `DOCS_WHERE_MAX_LISTED` and never counts the carriers it did not list, so no number can be told. When the answer lists
+  exactly 12, the banner says "Docs lists at most 12 branches." instead, and never when fewer are listed. Spec §5
+  amended.

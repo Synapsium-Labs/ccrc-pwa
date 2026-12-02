@@ -13,10 +13,10 @@
 // 4.2): it reads the host provided above it, or the browser adapter where none is, and provides that host to everything it renders.
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import {
-  DOCS_PAGE_PREFIX, docsPageUrl, docsResolvedRefLocation, isDocsFolderLocation, parseDocsPage, parseDocsRef,
+  DOCS_PAGE_PREFIX, DOCS_WHERE_MAX_LISTED, docsPageUrl, docsResolvedRefLocation, isDocsFolderLocation, parseDocsPage, parseDocsRef,
   type DocPin, type DocsPageLocation, type DocsProjectsResponse, type DocsRefSpec, type DocsTreeOk,
 } from '../../../shared/docs';
-import { parseDocsSettings, type DocsSettings, type DocsSettingsResponse } from '../../../shared/docsTracker';
+import { EMPTY_DOCS_SETTINGS, parseDocsSettings, type DocsSettings, type DocsSettingsResponse } from '../../../shared/docsTracker';
 import type { TrackerRule } from '../../../shared/docsTrackerRule';
 import { DocsAssetContext, type DocsAssetContextValue } from '../docs/DocImage';
 import { DocsBanners } from '../docs/DocsBanners';
@@ -40,8 +40,9 @@ import type { PrintRender } from '../docs/print/preparePrint';
 import { PrintControlContext, usePrint } from '../docs/print/usePrint';
 import { ReaderBarContext, type ReaderBar, type ReaderBarSlot } from '../docs/readerBar';
 import { readerChromeFor } from '../docs/reader/policy';
-import { docsRetryPlan, type DocsAnswer, type DocsLoaders, type DocsNotOk } from '../docs/failures';
-import { docsDefaultBranchFallback, docsLocation } from '../docs/docsLinks';
+import { docsRetryPlan, type DocsAnswer, type DocsLoaders, type DocsNotOk, type DocsWhereLoader } from '../docs/failures';
+import { docsLocation } from '../docs/docsLinks';
+import { branchFallback, type FallbackAnswer, type FallbackNote, type OtherCarrier, type TreeFacts } from '../docs/branchFallback';
 import { pageAfterVariantEnded } from '../docs/docsLinkBase';
 import { onReaderLayout, readerLayoutAddress, readerLayoutChosenAt, setReaderLayoutAddress } from '../docs/reader/layoutPref';
 import { useDocsHost } from '../docs/browserDocsHost';
@@ -54,7 +55,8 @@ import { docsPathKind } from '../docs/docsTree';
 import {
   ExplicitPlaceContext, openInBrowserUrl, placeAfterRedirect, placeFor, type ExplicitPlace, type ExplicitPlaceReceiver,
 } from '../docs/explicitPlace';
-import { canFetchUnresolvedRef, useDocsVisit, type Freshness, type TreeSlot } from '../docs/useDocsVisit';
+import { canFetchUnresolvedRef, useDocsVisit, useDocsWhere, type Freshness, type TreeSlot } from '../docs/useDocsVisit';
+import { Button } from '@overlord/ui';
 import { api } from '../lib/api';
 import { onAuthRegained } from '../lib/auth';
 import { HighlighterContext, type HighlighterContextValue } from '../lib/highlighterContext';
@@ -67,7 +69,7 @@ import '../docs/docs.css';
 
 /** The defaults are module-scope constants (spec 4.3, the `MailScreen` idiom), so their identities are stable across
  *  renders: a new `loaders` would reload every image on the page (`DocsAssetContext`'s contract). */
-const DEFAULT_DOCS_LOADERS: DocsLoaders = api.docs;
+const DEFAULT_DOCS_LOADERS: DocsLoaders & DocsWhereLoader = api.docs;
 const DEFAULT_DOCS_PARSER: MarkdownParser = (src, o) => docsRunner.parse(src, o);
 const DEFAULT_DOCS_FOLDERS: DocsFolderLoaders = api.docs.folders;
 /** The rich reader's defaults: the runner's render job, the lazily loaded mount, and the page's image loader. The
@@ -93,11 +95,49 @@ const DEFAULT_PRINT_RENDER: PrintRender = () => Promise.resolve({ kind: 'worker-
 type IndexSlot = { s: 'loading' } | { s: 'ok'; answer: DocsProjectsResponse } | DocsNotOk;
 
 /** A replace-navigation the screen owes, and the note the page it lands on shows (`null`: none). */
-interface Redirect { readonly href: string; readonly note: string | null }
+interface Redirect {
+  readonly href: string; readonly note: string | null;
+  /** Set only by the branch fallback (W88): the other carriers its banner lists. */
+  readonly others?: readonly OtherCarrier[];
+  readonly capped?: boolean;
+}
 
 /** The redirect note, with the URL it was written for. `arrived`: the reader has been on that URL, so the note is
- *  spent as soon as the URL moves away from it (it does not come back on a later visit to the same URL). */
-interface Note { readonly at: string; readonly text: string; readonly arrived: boolean }
+ *  spent as soon as the URL moves away from it (it does not come back on a later visit to the same URL). `fallback`
+ *  (W88): the branch fallback wrote it, so the page it lands on is final (`reachedByFallback`); `others` are the other
+ *  carriers the banner links, as text unless an address is held. */
+interface Note {
+  readonly at: string; readonly text: string; readonly arrived: boolean;
+  readonly fallback: boolean; readonly others: readonly OtherCarrier[]; readonly capped: boolean;
+}
+
+/** The banner's sentence for a fallback's note (the words are `docsText`'s). */
+function fallbackNoteText(note: FallbackNote): string {
+  switch (note.kind) {
+    case 'configured-default-gone': return fillSentence(DOCS_VIEW_TEXT.configuredBranchGone, { branch: note.branch });
+    case 'not-on-default': return fillSentence(DOCS_VIEW_TEXT.fallbackNotOnDefault, { branch: note.branch });
+    case 'gone-to-default': return fillSentence(DOCS_VIEW_TEXT.fallbackGoneToDefault, { gone: note.gone });
+    case 'gone-to-carrier': return fillSentence(DOCS_VIEW_TEXT.fallbackGoneToCarrier, { gone: note.gone, branch: note.branch });
+  }
+}
+
+/** What the page's tree slot says, in the decision's terms: whether the listing holds the page, or the failure's facts. */
+function treeFactsOf(page: DocsPageLocation, slot: TreeSlot | null): TreeFacts {
+  if (slot?.s === 'ok') {
+    const listsPage = page.kind !== 'path'
+      || docsPathKind(slot.answer.tree, page.section, page.path, page.ref === null ? 'default' : 'ref').kind !== 'missing';
+    return { s: 'ok', listsPage };
+  }
+  if (slot?.s === 'failed') {
+    return {
+      s: 'failed', failure: slot.body.failure, resolved: docsResolvedRefLocation(page, slot.body) !== null, hint: slot.body.hint !== undefined,
+    };
+  }
+  return { s: 'loading' };
+}
+
+const NO_FALLBACK: FallbackAnswer = { answer: 'none' };
+const NO_OTHERS: readonly OtherCarrier[] = [];
 
 /** The owner redirects of one chain: the pages already redirected from, and the URL the last one went to (the chain
  *  ends when the URL is anything else). Inconsistent owner data (a names b, b names a) is refused by it. */
@@ -202,7 +242,8 @@ function isLeafPage(page: DocsPageLocation, tree: DocsTreeOk): boolean {
 }
 
 export function DocsScreen(p: {
-  path: string; search: string; loaders?: DocsLoaders; parser?: MarkdownParser;
+  /** `loaders` may carry a `where` (the default does); one that does not asks no lookup and shows today's view. */
+  path: string; search: string; loaders?: DocsLoaders & Partial<DocsWhereLoader>; parser?: MarkdownParser;
   /** The rich reader's deps. Absent: the default where this browser has a `Worker`, else none. `null`: none. */
   reader?: ReaderDeps | null;
   /** The outside folders' loaders (X2 P2.4): the labels read the index makes and every folder page's reads. */
@@ -250,6 +291,7 @@ export function DocsScreen(p: {
     () => (parsedPage === null ? null : pageAfterVariantEnded(parsedPage, here, endedAt)), [parsedPage, here, endedAt],
   );
   const visit = useDocsVisit(page, loaders);
+  const whereSlot = useDocsWhere(page, loaders);
 
   // The image queue and the drafted-asset count, one each per visit, stable across renders (DocsAssetContext).
   const [queue] = useState(createFetchQueue);
@@ -444,13 +486,25 @@ export function DocsScreen(p: {
   const looped = owned !== null && page !== null && leadsBack(owned, page, here, trail);
   const failure = visit.tree?.s === 'failed' ? visit.tree.body : null;
   const waitingSettings = needsSettings && readSettings !== undefined && settings === null;
-  const fallback = page === null ? null : docsDefaultBranchFallback(page, failure?.failure ?? null, settings?.value);
+  // The branch fallback (W88, spec 2026-12-02 2.3): the configured-default arm and the page another branch has, one decision.
+  // The address a fallback's note was written for is final (`reachedByFallback`), so a landing page is never asked about again.
+  // `undefined` settings mean only "not read yet": a read that failed or answered nothing usable is the Git defaults, as everywhere else here.
+  // `landed` is the address the last fallback went to, set before the move itself, so the landing render never asks even while the
+  // note (a state) has not been drawn yet.
+  const landed = useRef<string | null>(null);
+  useEffect(() => { if (landed.current !== null && landed.current !== here) landed.current = null; }, [here]);
+  const fb: FallbackAnswer = page === null ? NO_FALLBACK : branchFallback({
+    page, tree: treeFactsOf(page, visit.tree), settings: settings?.value ?? (settings === null ? undefined : EMPTY_DOCS_SETTINGS),
+    reachedByFallback: (note?.fallback === true && note.at === here) || landed.current === here, where: whereSlot.state,
+  });
   // An unresolved bare name can also resolve as a tag or commit. Wait for settings before choosing between that
   // legacy destination and the Git default for a configured branch that disappeared.
   const resolved = page === null || waitingSettings ? null : docsResolvedRefLocation(page, failure);
-  const refRedirect: Redirect | null = fallback !== null
-    ? { href: fallback.href, note: fillSentence(DOCS_VIEW_TEXT.configuredBranchGone, { branch: fallback.branch }) }
+  const refRedirect: Redirect | null = fb.answer === 'open'
+    ? { href: fb.href, note: fallbackNoteText(fb.note), others: fb.others, capped: fb.capped }
     : resolved === null ? null : { href: docsPageUrl(resolved), note: null };
+  const askWhere = whereSlot.ask;
+  useEffect(() => { if (fb.answer === 'ask') askWhere(); }, [fb.answer, here, askWhere]);
   const slash = page !== null && tree !== null ? slashRedirect(page, tree) : null;
   let redirect: Redirect | null = null;
   if (parsed.ok && parsed.canonical !== here) redirect = { href: parsed.canonical, note: null };
@@ -461,13 +515,25 @@ export function DocsScreen(p: {
   const viaRef = redirect !== null && redirect === refRedirect;
   const target = redirect?.href ?? null;
   const targetNote = redirect?.note ?? (slash !== null && redirect === slash && note?.at === here ? note.text : null);
+  // A fallback's note keeps its flag and its carriers through a slash redirect that carries it on (the page it lands on stays final).
+  const carriedNote = redirect !== null && redirect === slash && note?.at === here ? note : null;
+  const targetFallback = redirect?.others !== undefined
+    ? { others: redirect.others, capped: redirect.capped === true } : carriedNote?.fallback === true ? carriedNote : null;
+  const fallbackRef = useRef(targetFallback);
+  fallbackRef.current = targetFallback;
+  const fallbackKey = targetFallback === null ? '' : JSON.stringify([targetFallback.others, targetFallback.capped]);
   useEffect(() => {
     if (target === null || target === here) return;
     let live = true;
     // On mount the parent router subscribes after this effect; let it install its popstate listener first.
     queueMicrotask(() => {
       if (!live || host.here() !== here) return;
-      if (targetNote !== null) setNote({ at: target, text: targetNote, arrived: false });
+      if (targetNote !== null) {
+        const via = fallbackRef.current;
+        setNote({ at: target, text: targetNote, arrived: false, fallback: via !== null, others: via?.others ?? NO_OTHERS, capped: via?.capped ?? false });
+      }
+      // Recorded before the move, so the page it lands on is final at once, whatever the note's state has drawn by then.
+      if (fallbackRef.current !== null) landed.current = target;
       if (viaOwner) setTrail((t) => ({ from: [...t.from, here], next: target }));
       // The router never reads the fragment. A new project, ref or pin changes the key the visit holds it under,
       // so hand it to the replacement page as well (refinement (o)).
@@ -479,7 +545,7 @@ export function DocsScreen(p: {
       host.follow(target + (fragment === null ? '' : `#${fragment}`), { replace: true, from: here });
     });
     return () => { live = false; };
-  }, [target, targetNote, viaOwner, viaRef, here, setFragment, host]);
+  }, [target, targetNote, fallbackKey, viaOwner, viaRef, here, setFragment, host]);
 
   // Open in browser (the header's one explicit way to a new browser tab): this document, as the page now holds it, at the explicit
   // place for it, if any. Read during this render, so a context menu, a middle click and Copy link see the current target. None in
@@ -532,6 +598,31 @@ export function DocsScreen(p: {
       );
     }
   }
+  // The line under today's not-found body or failure view (W88): the lookup could not say whether another branch has the page.
+  if (fb.answer === 'line' && page !== null && page.kind !== 'index' && !viaRef) {
+    const failed = whereSlot.failed;
+    let sentence: string;
+    let retry = false;
+    if (fb.line === 'bounded') {
+      sentence = fb.reason.kind === 'refs'
+        ? fillSentence(DOCS_VIEW_TEXT.fallbackLineRefsChecked, { checked: fb.reason.checked, refs: fb.reason.refs })
+        : DOCS_VIEW_TEXT.fallbackLineBounded;
+    } else if (fb.line === 'unsupported') {
+      sentence = DOCS_VIEW_TEXT.fallbackLineUnsupported;
+    } else {
+      // The decision says `unmeasured` only for a ask the slot holds as failed: its absence is a defect, never a sentence.
+      if (failed === null) throw new Error('the where slot holds no failure for an unmeasured line');
+      sentence = fillSentence(DOCS_VIEW_TEXT.fallbackLineUnmeasured, { sentence: failed.s === 'failed' ? failureSentence(failed.body) : slotSentence(failed) });
+      retry = failed.s === 'failed' ? docsRetryPlan(failed.body).kind !== 'none' : failed.s !== 'auth' && failed.s !== 'no-docs-route';
+    }
+    body = (
+      <>
+        {body}
+        <p className="docs-note docs-fallback-line">{sentence}</p>
+        {retry && <Button variant="ghost" className="docs-fail-action" onClick={whereSlot.retry}>Retry</Button>}
+      </>
+    );
+  }
   const screen = (
     <DocsAssetContext value={assets}>
       {/* In the drawer the value is `null`, the context's own default: no head action and no Layout row, whatever a provider above says. */}
@@ -546,7 +637,24 @@ export function DocsScreen(p: {
               />
             </PrintControlContext>
           )}
-          {note?.at === here && <p className="docs-note docs-redirect-note" role="status">{note.text}</p>}
+          {note?.at === here && (
+            <p className="docs-note docs-redirect-note" role="status">
+              {note.text}
+              {note.others.length > 0 && (
+                <>
+                  {' '}{DOCS_VIEW_TEXT.fallbackAlsoOn}
+                  {note.others.map((o, i) => (
+                    <span key={o.name}>
+                      {i === 0 ? ' ' : ', '}
+                      {o.href === null ? o.name : <DocsPageLink href={o.href}>{o.name}</DocsPageLink>}
+                    </span>
+                  ))}
+                  {/* Whether the list is capped is the decision's (`capped`); the screen only says it. */}
+                  {note.capped && <>{' '}{fillSentence(DOCS_VIEW_TEXT.fallbackListCapped, { max: DOCS_WHERE_MAX_LISTED })}</>}
+                </>
+              )}
+            </p>
+          )}
           {page !== null && page.kind !== 'index' && tree !== null && (
             <DocsBanners page={page} tree={tree} file={visit.file} draftAssets={draftAssets} onRelist={visit.retryTree} />
           )}
