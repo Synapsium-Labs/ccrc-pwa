@@ -123,8 +123,65 @@
 
 /* The card's own pieces the inspector sheet left unstyled (review 4450's note): the count beside a heading, the fold's
    door, the Overview doors and the Session section's chips. */
+/* THE COUNT, in a small pill (wave H, spec §2.7): its ink declared beside its own ground, so the auditor measures the pair
+   in every theme wherever the card stands. */
 .overview .insp-count {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-full);
+  color: var(--ink-secondary);
+  background: var(--bg-surface);
   font-variant-numeric: tabular-nums;
+  text-align: center;
+  line-height: 1.5;
+}
+
+/* THE HEADING'S FOLD (wave H, task H2; `InspectorSection`'s `fold`): one button the width of the heading, holding the
+   name, the count pill and the chevron. It takes the heading's ink and ground (no pair of its own) and the tap floor. */
+.overview .insp-fold {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.overview .insp-fold-chevron {
+  display: inline-grid;
+  place-items: center;
+}
+/* THE CHEVRON'S VISIBILITY, by pointer (spec §2.7): with a mouse it shows while the pointer is over the heading or the
+   heading has keyboard focus; on a touch screen (no hover, or a coarse pointer) it always shows. Hidden by visibility,
+   never by display, so a heading never moves when it appears. `overview-card.test.tsx` pins these rules as written. */
+.overview .insp-fold .insp-fold-chevron {
+  visibility: hidden;
+}
+.overview .insp-fold:hover .insp-fold-chevron,
+.overview .insp-fold:focus-visible .insp-fold-chevron {
+  visibility: visible;
+}
+@media (hover: none), (pointer: coarse) {
+  .overview .insp-fold .insp-fold-chevron {
+    visibility: visible;
+  }
+}
+/* The body under a heading: the section's own gap between its rows. */
+.overview .insp-body {
+  display: grid;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+/* Folded: the heading line only (the body is empty and takes no room, not even the section's gap). */
+.overview .insp-body[hidden] {
+  display: none;
 }
 /* THE CARD'S SECTION LABELS (desktop polish wave 219, the console visual polish's session pilot): quiet labels in sentence
    case, as written, in the skin's metadata size and the secondary ink, left-aligned; the inspector rail's eyebrows

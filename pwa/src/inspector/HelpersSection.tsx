@@ -54,7 +54,7 @@ function HelpersBody({ store, fold }: { store: SessionStore; fold: boolean }): R
   const rows = shownRows(view.main.length, expanded);
   const drawnView = helpersView(input, rows.shown) ?? view;
   return (
-    <InspectorSection id="helpers" title="Helpers" count={view.main.length + view.finished.length}>
+    <InspectorSection id="helpers" title="Helpers" count={view.main.length + view.finished.length} fold="helpers">
       <div id={listId}>
         <HelpersPanel view={drawnView} reports={reports} onReport={onReport} />
       </div>

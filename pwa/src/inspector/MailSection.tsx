@@ -20,7 +20,7 @@ function MailBody({ store, fold }: { store: SessionStore; fold: boolean }): Reac
   const mail = useSyncExternalStore(store.subscribe, () => store.getState().mail);
   if (mail.length === 0) return null;
   return (
-    <InspectorSection id="mail" title="Mail" count={fold ? mail.length : undefined}>
+    <InspectorSection id="mail" title="Mail" count={fold ? mail.length : undefined} fold={fold ? 'mail' : undefined}>
       <MailStrip mail={mail} />
     </InspectorSection>
   );

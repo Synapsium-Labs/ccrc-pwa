@@ -11,6 +11,7 @@
 //   the sections out of the spec's order, a History section, or an empty one drawn ... "…in the spec's order"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import type { FleetSession, MailSummary, TaskItem } from '../../shared/api';
 import { fleetSession } from './fleetFixture';
@@ -317,6 +318,116 @@ describe('OverviewSections composes the card in the spec\'s order (A4)', () => {
     expect(container.querySelector('[data-section="history"]')).toBeNull();
     expect(within(container.querySelector<HTMLElement>('[data-section="overview"]')!).getByRole('button', { name: 'History' }))
       .toHaveAttribute('data-command', 'open-history');
+  });
+
+  // Wave H, task H2 (spec §2.7, D8 to D10). RED FIRST, and what each case catches:
+  //   a heading that is text, or a fold that leaves the body drawn ........ "…the heading's one button folds and opens"
+  //   Enter or Space not folding (a div, or a key handler of its own) .... "…by click, Enter and Space"
+  //   a default other than D10's, or the Overview section folding ........ "…the defaults: Mail, Helpers, Routing and Lane folded"
+  //   a fold kept per session or per mount, not per browser .............. "…the same on the next session"
+  const fullCard = (): HTMLElement => {
+    act(() => {
+      useFleetStore.setState({
+        sessions: [PR_ROW],
+        usage: [{ wrapper: 'lane-a', five: 12, seven: 64, ts: null, fiveResetAt: null, sevenResetAt: null, fiveRolledOver: false,
+          sevenRolledOver: false, disabled: false, authDead: false } as never],
+        roster: [{ id: 'lane-a', label: 'Lane A', hue: 'acct-1', homeAble: true } as never],
+      });
+      const s = getSessionStore(ID).getState();
+      s.apply({ type: 'tasks', tasks: TASKS });
+      s.apply({ type: 'mail', mail: MAIL });
+      s.apply({ type: 'workflows', workflows: [], agents: [{
+        id: 'h1', description: 'Measure h1', agentType: 'general-purpose', model: 'Sonnet', effort: 'high', state: 'running',
+        startedAt: Date.now() - 60_000, endedAt: null, lastActivityAt: Date.now() - 1_000, tokens: null, summary: null, hasReport: false,
+      }] } as never);
+    });
+    const view = viewOf({ session: PR_ROW, now: NOW, childRun: childRun() }, { programme: { slug: 'port-api', title: 'Port the API' } });
+    return render(<OverviewSections view={view} />).container;
+  };
+  const section = (c: HTMLElement, id: string): HTMLElement => c.querySelector<HTMLElement>(`[data-section="${id}"]`)!;
+  const foldOf = (c: HTMLElement, id: string): HTMLButtonElement => section(c, id).querySelector<HTMLButtonElement>('h2 > button.insp-fold')!;
+  /** Folded: the heading line only, its body empty and hidden. */
+  const isFolded = (c: HTMLElement, id: string): boolean => {
+    const s = section(c, id);
+    const body = s.querySelector('.insp-body');
+    const folded = foldOf(c, id).getAttribute('aria-expanded') === 'false';
+    if (folded) {
+      expect(body?.hasAttribute('hidden'), `${id}: hidden`).toBe(true);
+      expect(body?.childNodes.length, `${id}: nothing drawn under the heading`).toBe(0);
+      expect([...s.children].map((e) => e.tagName), `${id}: the heading line only`).toEqual(['H2', 'DIV']);
+    } else {
+      expect(body?.hasAttribute('hidden'), `${id}: shown`).toBe(false);
+      expect(body?.childNodes.length, `${id}: its body drawn`).toBeGreaterThan(0);
+    }
+    return folded;
+  };
+
+  it('the defaults: Mail, Helpers, Routing and Lane folded, the rest open; the Overview section has no fold', () => {
+    const c = fullCard();
+    const folds = Object.fromEntries(
+      ['session', 'programme', 'pr', 'tasks', 'mail', 'helpers', 'routing', 'lane'].map((id) => [id, isFolded(c, id)]),
+    );
+    expect(folds).toEqual({
+      session: false, programme: false, pr: false, tasks: false, mail: true, helpers: true, routing: true, lane: true,
+    });
+    const overview = section(c, 'overview');
+    expect(overview.querySelector('h2 button')).toBeNull();
+    expect(overview.querySelector('.insp-fold')).toBeNull();
+  });
+
+  it("the heading's one button folds and opens its section, says so to a screen reader, and names the body it controls", () => {
+    const c = fullCard();
+    const button = screen.getByRole('button', { name: 'Helpers 1' });
+    expect(button).toBe(foldOf(c, 'helpers'));
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button.getAttribute('aria-controls')).toBe(section(c, 'helpers').querySelector('.insp-body')!.id);
+    // The heading holds the name, the count pill and the chevron, all inside the one button.
+    expect(section(c, 'helpers').querySelector('h2')!.children).toHaveLength(1);
+    expect(button.querySelector('.insp-count')?.textContent).toBe('1');
+    expect(button.querySelector('.insp-fold-chevron svg')).not.toBeNull();
+    expect(button.querySelector('.insp-fold-chevron')).toHaveAttribute('aria-hidden', 'true');
+    fireEvent.click(button);
+    expect(isFolded(c, 'helpers')).toBe(false);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(button);
+    expect(isFolded(c, 'helpers')).toBe(true);
+  });
+
+  it('by click, Enter and Space', async () => {
+    const user = userEvent.setup();
+    const c = fullCard();
+    const tasks = foldOf(c, 'tasks');
+    expect(isFolded(c, 'tasks')).toBe(false);
+    await user.click(tasks);
+    expect(isFolded(c, 'tasks')).toBe(true);
+    tasks.focus();
+    await user.keyboard('{Enter}');
+    expect(isFolded(c, 'tasks')).toBe(false);
+    await user.keyboard(' ');
+    expect(isFolded(c, 'tasks')).toBe(true);
+  });
+
+  it('the fold is the same on the next session opened, and after a remount', () => {
+    let c = fullCard();
+    fireEvent.click(foldOf(c, 'session'));
+    fireEvent.click(foldOf(c, 'mail'));
+    cleanup();
+    const NEXT = 'lane-a-project-a-ws-b';
+    act(() => navigate(`/s/${NEXT}`));
+    act(() => {
+      useFleetStore.setState({ sessions: [{ ...PR_ROW, id: NEXT, workspace: 'ws-b' }] });
+      const s = getSessionStore(NEXT).getState();
+      s.apply({ type: 'mail', mail: MAIL });
+      s.apply({ type: 'workflows', workflows: [], agents: [{
+        id: 'h2', description: 'Measure h2', agentType: 'general-purpose', model: 'Sonnet', effort: 'high', state: 'running',
+        startedAt: Date.now() - 60_000, endedAt: null, lastActivityAt: Date.now() - 1_000, tokens: null, summary: null, hasReport: false,
+      }] } as never);
+    });
+    const view = viewOf({ session: { ...PR_ROW, id: NEXT, workspace: 'ws-b' }, now: NOW, childRun: childRun() });
+    c = render(<OverviewSections view={view} />).container;
+    expect(isFolded(c, 'session')).toBe(true);
+    expect(isFolded(c, 'mail')).toBe(false);
+    expect(isFolded(c, 'helpers')).toBe(true);
   });
 
   it('with nothing else to show, only the Overview doors and Session draw', () => {

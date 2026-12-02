@@ -44,7 +44,7 @@ function TasksBody({ store, fold }: { store: SessionStore; fold: boolean }): Rea
   const rows = fold ? shownRows(ordered.length, expanded) : null;
   const drawn = rows === null ? ordered : ordered.slice(0, rows.shown);
   return (
-    <InspectorSection id="tasks" title="Tasks" count={fold ? tasks.length : undefined}>
+    <InspectorSection id="tasks" title="Tasks" count={fold ? tasks.length : undefined} fold={fold ? 'tasks' : undefined}>
       {head !== null && <p className="insp-tasks-head">{head}</p>}
       <ol className="insp-tasks" id={fold ? listId : undefined} data-stale={stale ? 'true' : undefined}>
         {drawn.map((t) => (

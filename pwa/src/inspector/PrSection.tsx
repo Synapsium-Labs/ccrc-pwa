@@ -11,7 +11,8 @@ import { InspectorSection } from './InspectorSection';
 import { useSessionDoor } from './sessionDoor';
 import { useInspectorSession } from './useInspectorSession';
 
-export function PrSection(): ReactNode {
+/** `fold`: the overview card's section, folding from its heading (wave H); absent, the suites' open section. */
+export function PrSection({ fold = false }: { fold?: boolean } = {}): ReactNode {
   const session = useInspectorSession();
   // Inert, and marked so, until the session screen can run it (console speed C1, review 1464 F4).
   const door = useSessionDoor('session-pr');
@@ -23,7 +24,7 @@ export function PrSection(): ReactNode {
   const number = pr?.number ?? null;
   if (!hasPrCap(row) || pr === null || number === null) return null;
   return (
-    <InspectorSection id="pr" title="PR">
+    <InspectorSection id="pr" title="PR" fold={fold ? 'pr' : undefined}>
       <div className="insp-pr">
         <PrKeycap pr={pr} onOpen={door.onClick} data-command={door['data-command']} notYet={door.title} />
       </div>

@@ -14,7 +14,7 @@ import { useFleetStore } from '../stores/fleet';
 import { InspectorSection } from './InspectorSection';
 import { useInspectorSession } from './useInspectorSession';
 
-function LaneBody({ wrapper }: { wrapper: string }): ReactNode {
+function LaneBody({ wrapper, fold }: { wrapper: string; fold: boolean }): ReactNode {
   const roster = useFleetStore((s) => s.roster);
   const usage = useFleetStore((s) => s.usage);
   const now = useNow(30_000);
@@ -22,7 +22,7 @@ function LaneBody({ wrapper }: { wrapper: string }): ReactNode {
   const win = reading === null ? null : bindingWindow(reading);
   if (reading === null || win === null) return null;
   return (
-    <InspectorSection id="lane" title="Lane">
+    <InspectorSection id="lane" title="Lane" fold={fold ? 'lane' : undefined}>
       <p className="insp-lane-name">{accountLabel(roster, wrapper)}</p>
       <AccountMeterRow
         label={win.label} pct={win.pct} resetAt={win.resetAt} nowSec={Math.floor(now / 1000)}
@@ -32,9 +32,10 @@ function LaneBody({ wrapper }: { wrapper: string }): ReactNode {
   );
 }
 
-export function LaneSection(): ReactNode {
+/** `fold`: the overview card's section, folding from its heading (wave H); absent, the suites' open section. */
+export function LaneSection({ fold = false }: { fold?: boolean } = {}): ReactNode {
   const session = useInspectorSession();
   if (session === null) return null;
   const wrapper = session.row?.wrapper ?? null;
-  return wrapper === null ? null : <LaneBody wrapper={wrapper} />;
+  return wrapper === null ? null : <LaneBody wrapper={wrapper} fold={fold} />;
 }

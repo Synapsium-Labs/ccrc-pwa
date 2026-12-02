@@ -16,7 +16,8 @@ import { TASKS_STALE_MS, type AccountUsage, type FleetSession, type MailSummary,
 import {
   HelpersSection, HistorySection, InspectorSections, LaneSection, MailSection, PrSection, RoutingSection, TasksSection,
 } from '../src/inspector/InspectorSections';
-import { OVERVIEW_ROWS } from '../src/inspector/overviewWords';
+import { FEWER_LABEL, OVERVIEW_ROWS, SEE_ALL_LABEL } from '../src/inspector/overviewWords';
+import { setSectionFolded } from '../src/inspector/sectionFold';
 import { navigate } from '../src/lib/router';
 import { clearScreenCache, laneModelsKey, put } from '../src/lib/screenCache';
 import { routeView } from '../src/session/routeView';
@@ -509,18 +510,18 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     expect(screen.getByRole('heading', { level: 2, name: 'Tasks 7' })).toBeInTheDocument();
   });
 
-  it('Tasks with more rows than OVERVIEW_ROWS draws OVERVIEW_ROWS, then show N more, which opens them all and folds back', () => {
+  it('Tasks with more rows than OVERVIEW_ROWS draws OVERVIEW_ROWS, then See all, which opens them all, and Show fewer', () => {
     act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN }));
     const { container } = render(<TasksSection fold />);
     expect(subjects(container)).toHaveLength(OVERVIEW_ROWS);
-    const more = screen.getByRole('button', { name: `show ${7 - OVERVIEW_ROWS} more` });
+    const more = screen.getByRole('button', { name: SEE_ALL_LABEL });
     expect(more).toHaveAttribute('aria-expanded', 'false');
     const list = container.querySelector('.insp-tasks')!;
     expect(list.id).not.toBe('');
     expect(more).toHaveAttribute('aria-controls', list.id);
     fireEvent.click(more);
     expect(subjects(container)).toHaveLength(7);
-    const fewer = screen.getByRole('button', { name: 'show fewer' });
+    const fewer = screen.getByRole('button', { name: FEWER_LABEL });
     expect(fewer).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(fewer);
     expect(subjects(container)).toHaveLength(OVERVIEW_ROWS);
@@ -543,6 +544,7 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
       ...(i === 6 ? { state: 'queued', parkedAt: Date.now() - 60_000 } : {}),
     }) as MailSummary);
     act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: EIGHT }));
+    setSectionFolded('mail', false);
     const { container } = render(<MailSection fold />);
     expect(screen.getByRole('heading', { level: 2, name: 'Mail 8' })).toBeInTheDocument();
     // The strip is closed: no row is drawn, and its head counts all eight.
@@ -560,13 +562,14 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     act(() => getSessionStore(ID).getState().apply({
       type: 'workflows', workflows: [], agents: [...running, helper('finished-0', 'done')],
     } as never));
+    setSectionFolded('helpers', false);
     const { container } = render(<HelpersSection fold />);
     expect(screen.getByRole('heading', { level: 2, name: 'Helpers 8' })).toBeInTheDocument();
     const mainRows = (): number => container.querySelectorAll('.helpers-main > li').length;
     expect(mainRows()).toBe(OVERVIEW_ROWS);
     // The finished fold is the panel's own, and stays.
     expect(container.querySelector('.helpers-fold')).not.toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: `show ${7 - OVERVIEW_ROWS} more` }));
+    fireEvent.click(screen.getByRole('button', { name: SEE_ALL_LABEL }));
     expect(mainRows()).toBe(7);
   });
 
@@ -581,11 +584,12 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     act(() => getSessionStore(ID).getState().apply({
       type: 'workflows', workflows: Array.from({ length: 7 }, (_, i) => flow(`w${i}`)), agents: [],
     } as never));
+    setSectionFolded('helpers', false);
     const { container } = render(<HelpersSection fold />);
     const head = (): string => container.querySelector('.helpers-panel-head')?.textContent ?? '';
     expect(head()).toContain('7 running');
     expect(head()).toContain(`tokens not known for ${OVERVIEW_ROWS} workflows`);
-    fireEvent.click(screen.getByRole('button', { name: `show ${7 - OVERVIEW_ROWS} more` }));
+    fireEvent.click(screen.getByRole('button', { name: SEE_ALL_LABEL }));
     expect(head()).toContain('7 running');
     expect(head()).toContain('tokens not known for 7 workflows');
   });

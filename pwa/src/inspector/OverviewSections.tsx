@@ -34,13 +34,13 @@ export function OverviewSections({ view, landingSlot = null, strips = true }: {
       <OverviewDoorsSection view={view} />
       <SessionSection view={view} />
       <ProgrammeSection view={view} />
-      <PrSection />
+      <PrSection fold />
       {landingSlot}
       {strips && <TasksSection fold />}
       {strips && <MailSection fold />}
       {strips && <HelpersSection fold />}
-      <RoutingSection />
-      <LaneSection />
+      <RoutingSection fold />
+      <LaneSection fold />
     </>
   );
 }
