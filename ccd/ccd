@@ -15273,7 +15273,7 @@ cmd_ws_audit() {   # ccd ws-audit --session <id> — read-only about the WORKSPA
   # against a default the remote had deleted (measured, git 2.43).
   # `--reclaim` is the one exception to that: see "WS-AUDIT --RECLAIM" in the RECLAIM region.
   local mode=reap defer=0 _WS_STALE_WORD="" _WS_STALE_DIGEST=""
-  case "${1-}" in --orphans) shift; _ws_orphan_census "$@"; return ;; --orphan-hex) shift; _ws_orphan_audit "$@"; return ;; esac   # DR-16 (D-6628): the orphan census and ladder, read-only
+  case "${1-}" in --orphans) shift; _ws_orphan_census "$@"; return ;; --orphan-hex) shift; _ws_orphan_audit "$@"; return ;; --retired-uuids) shift; _ws_retired_uuids "$@"; return ;; esac   # DR-16 (D-6628): the orphan census and ladder; temp-root cleanup §4.4: the retired uuids, ccd/lib/disk-retention.sh. All read-only
   [[ ( $# -ge 2 && $# -le 8 ) && $1 == --session ]] \
     || { _ws_loose_route "$@"; _WS_LR=$?; (( _WS_LR == 99 )) || return "$_WS_LR"; die "usage: ccd ws-audit --session <id> [--reclaim [--defer-expired] | --expire | --collect]"; }   # the loose arm's two forms ride this line
   if (( $# >= 3 )); then [[ $3 != --expire || ( $# -ne 3 && ( $# -ne 5 || $4 != --child-of ) ) ]] || { local EXPIRE_CHILDOF=''; (( $# == 3 )) || { _child_runid_valid "$5" || die "bad run id"; EXPIRE_CHILDOF=$5; }; _ws_expire_audit "$2"; return; }; [[ $3 != --collect || $# -ne 3 ]] || { _ws_collect_audit "$2"; return; }   # "WS-AUDIT --EXPIRE" and "WS-AUDIT --COLLECT", in their regions

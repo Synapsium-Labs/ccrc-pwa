@@ -55,14 +55,21 @@ _ws_orphan_stanzas() {   # main -> one line per worktree git lists: path<TAB>hea
   done < <(git -C "$1" worktree list --porcelain 2>/dev/null; echo)
 }
 
-_ws_orphan_class() {   # tree mainreal wsroot project [checkouts] -> echoes ccd-root | claude | superpowers | other (LOCATION only)
+_ws_orphan_class() {   # tree mainreal wsroot project [checkouts] -> echoes ccd-root | claude | superpowers | tmproot | other (LOCATION only)
   #   `checkouts` (DR-22, G4): every checkout of the repository, one per line; a `.claude`/`.superpowers` directory of ANY of them counts
+  #   `tmproot` (temp-root cleanup spec 2026-12-02 §4.3): INSIDE the temp root `~/.cc-tmp/<id>` of a STANDING child row (`.uuid`
+  #   and `.child`), by its literal or physical spelling. The row owns the root, not the tree; rung 4 still refuses a row that
+  #   names the tree. A rowless root's trees stay `other`, the collector's whole with their leaf.
   local t="$1" m="$2" w="$3" pj="$4" rel k x
   rel="${t#$w/$pj/}";            [[ "$t" == "$w/$pj/"* && -n "$rel" && "$rel" != */* ]] && { echo ccd-root; return 0; }
   for k in claude superpowers; do
     [[ "$t" == */."$k"/worktrees/* && "${t##*/."$k"/worktrees/}" != */* && -n "${t##*/."$k"/worktrees/}" ]] || continue
     x="${t%/."$k"/worktrees/*}"
     [[ "$x" == "$m" || $'\n'"${5-}"$'\n' == *$'\n'"$x"$'\n'* ]] && { echo "$k"; return 0; }
+  done
+  for x in "$HOME/.cc-tmp" "$(cd "$HOME/.cc-tmp" >/dev/null 2>&1 && pwd -P)"; do
+    k="${t#"$x"/}"; k="${k%%/*}"
+    [[ -n "$x" && "$t" == "$x/$k/"?* ]] && _ws_tmproot_id_ok "$k" && [[ -f "$REG/$k.uuid" && -f "$REG/$k.child" ]] && { echo tmproot; return 0; }
   done
   echo other
 }
@@ -220,7 +227,7 @@ _ws_orphan_ladder() {   # path -> 0 with _WS_ORPHAN_TOKEN (and _WS_ORPHAN_VERDIC
   slug=$(basename "$sp"); _WS_ORPHAN_TREE="$sp"
   # 2: scope
   cls=$(_ws_orphan_class "$sp" "$_WS_ORPHAN_MAIN" "$wsroot" "$pj" "$(_ws_orphan_stanzas "$_WS_ORPHAN_MAIN" | cut -f1)"); _WS_ORPHAN_CLASS="$cls"
-  [[ "$cls" != other ]] || { _ws_orphan_refuse out-of-scope "$sp is neither under the ccd worktree root nor a claude or superpowers worktree"; return 1; }
+  [[ "$cls" != other ]] || { _ws_orphan_refuse out-of-scope "$sp is not under the ccd worktree root, not a claude or superpowers worktree, and not inside a standing child's temp root"; return 1; }
   # 3: not the main checkout under any spelling
   if [[ "$smain" == 1 ]]; then _ws_orphan_refuse not-a-workspace "$sp is a main checkout"; return 1; fi
   for m in "$PROJECTS_ROOT"/*; do
@@ -679,6 +686,34 @@ cmd_scratch_rescue() {   # ccd scratch-rescue --session <id> <path> — keep a s
   project=""; [[ -f "$REG/$2.project" && ! -L "$REG/$2.project" ]] && _file_read_to project "$REG/$2.project"
   [[ -n "$project" && "$3" == /* && -d "$3" && ! -L "${3%/}" ]] || die "$3 is not one plain absolute directory"
   _ws_reclaim_contained _ws_scratch_rescue_run "$2" "$PROJECTS_ROOT/$project" "$3"
+}
+
+# RETIRED UUIDS (temp-root cleanup spec 2026-12-02 §4.4, D-TBD-temp-cleanup-retired-uuids). `ccd ws-audit --retired-uuids`,
+# READ-ONLY: the Claude Code uuids a tombstone names (the reap, reclaim and expire tails' record) that no current row
+# carries, an archived row's included (`ws-restore` resumes the same uuid), one per line. `ccd-tmp-sweep`'s dead pass is
+# its one caller, so the tombstone's grammar keeps its one owner here and the sweep never reads a tombstone. A tombstone
+# that is a link or will not parse names nothing (doubt keeps the scratch); a row whose uuid cannot be read answers
+# nothing at rc 1, because that row may carry any of them.
+_ws_retired_uuids() {
+  local f u tomb="$REG/.reaped"; local -a rows=()
+  (( $# == 0 )) || die "usage: ccd ws-audit --retired-uuids"
+  for f in "$REG"/*.uuid; do
+    [[ -e "$f" || -L "$f" ]] || continue
+    if [[ ! -f "$f" || -L "$f" ]] || ! _file_read_to u "$f"; then echo "ccd: ws-audit --retired-uuids: $f could not be read" >&2; return 1; fi
+    rows+=("$u")
+  done
+  [[ -d "$tomb" ]] || return 0
+  python3 -c 'import json, os, sys
+d, rows, out = sys.argv[1], set(sys.argv[2:]), set()
+for n in os.listdir(d):
+    p = os.path.join(d, n)
+    if not n.endswith(".json") or os.path.islink(p) or not os.path.isfile(p): continue
+    try:
+        with open(p, encoding="utf-8") as fh: doc = json.load(fh)
+    except (OSError, ValueError): continue
+    u = doc.get("uuid") if isinstance(doc, dict) else None
+    if isinstance(u, str) and u and u not in rows: out.add(u)
+sys.stdout.write("".join(x + "\n" for x in sorted(out)))' "$tomb" ${rows[@]+"${rows[@]}"}
 }
 
 # @ccd-lib:stale
