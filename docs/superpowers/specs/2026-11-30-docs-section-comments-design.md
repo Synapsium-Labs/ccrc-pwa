@@ -444,7 +444,7 @@ these files): no route file and no lane holds the handle.
 envelope, with the info string `ccrc-doc-comment`. Above the `--` line stand only server facts: the comment id, the
 programme, the project, the commit, the repository path, the lines and the sign-in hash. The repository path (`path:`) is
 the one `git show <commit>:<path>` takes, mapped from the section and the section-relative path by `docRepoPath`. It is
-printed only for a path of Unicode letters and digits, `.`, `_`, `-` and `/` (`isCommandSafeDocPath`, deny by default), so
+printed only for a path of Unicode letters and numbers, `.`, `_`, `-` and `/` (`isCommandSafeDocPath`, deny by default), so
 the reference page's command is safe as written; a section the document grammar refuses, or any other path, never reaches
 the head, and its line says `(not a document path)`. The page then says to run no command built from the envelope (SC3
 review, as built). Below
