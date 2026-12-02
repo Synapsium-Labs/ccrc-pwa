@@ -8,13 +8,17 @@ Real Chrome here is the box's Chrome for Testing 153.0.8010.12; the merge queue'
 
 ## Task 0: what wave 2's last two reviews carried
 
-Each item is a commit of its own, red first, or a pin of code that already behaved, said as such.
+Each item is a commit of its own, red first, or a pin of code that already behaved, said as such. How "red first" was
+measured: the case was written and run in the working tree over the code before its fix, and failed with the message quoted
+here; the fix then followed and the commit holds both, so in the branch's history a test and its fix land together, and the
+red is reproduced by putting a commit's tests over its parent's source.
 
 **1. Pins of the sheet focus hook's window-blur refocus** (`pwa/test/sheet-blur-refocus.test.tsx`, new, beside the owner's
 stacked-sheet focus file; the owner's yes, through the coordinator, for the new file as it is). Eight jsdom cases: animation
 frames are queued by a stubbed `requestAnimationFrame` and run by hand, an iframe is made the active element by a stubbed
 getter (jsdom would not keep a real frame focused against the dialog's trap), and only the focus calls the frames make are
-counted. At `d4511b0d71`: 8 of 8; with the owner's stacked-sheet and single-sheet focus files, unchanged, 32 of 32. Each guard
+counted. At `cc22aec622` (the file's own commit; the sheet file is the same there as at `d4511b0d71`): 8 of 8; with the owner's
+stacked-sheet and single-sheet focus files, unchanged, 32 of 32. Each guard
 deleted alone in a scratch copy of the sheet file, run, restored (the final restore: diff empty, 8 of 8):
 
 | Guard deleted alone | Cases red |
@@ -42,7 +46,7 @@ in, three out, every one a comment line; the design system's compile check exits
 **3. The packet.** Both diffs against `main` at `d4511b0d71` went to the coordinator before either file was edited, and the
 sheet file was claimed before its edit. Nothing else in it changed.
 
-**4. Wave 2's browser file** (in a scratch copy at a Task 0 head, Chrome 153):
+**4. Wave 2's browser file** (in a scratch copy at `84850cba7c`, Chrome 153; picked as `4a0cac1bd7`):
 - The switch-away control can now fail: before the made-up window blur and focus it moves the focus to the body (a focusout
   with no related target, which the sheet's trap lets go), and asserts nothing moves. With the hook's iframe clause deleted it
   goes red at both widths ("no focusin or focusout on the page across the switch: expected 1 to be +0"); restored, green. A
@@ -54,7 +58,8 @@ sheet file was claimed before its edit. Nothing else in it changed.
   sheet is cancelled and the frame takes the focus.
 - `openDocsPage` became `withDocsPage(view, body)`: the route, the page load and the 90 s wait for the reader run inside the
   try that closes the context.
-- Runs: the focus describe, 8 passed; with the Docs page's describe, restored, 10 passed.
+- Runs, in that scratch copy with the change: the focus describe, 8 passed; with the Docs page's describe, restored, 10 passed.
+  The Escape tail's new assertion has no recorded red of its own; it was green on its first run.
 
 **5. From the review of wave 2's first fix round.**
 - A push that returns without writing an entry (no browser measured does this; the shape is answered all the same): the
@@ -63,12 +68,14 @@ sheet file was claimed before its edit. Nothing else in it changed.
   it runs. Red first: the seam case (the drawer never appeared) and the decider's row (`expected 'close' to be 'stay'`);
   green after. Measured on the way: the router numbers the session's unnumbered entry on that pop (`docsIdx`), which is
   harmless, so the case reads the token and `history.length`, not the state object. The real-Chrome case (the page's
-  `pushState` made a no-op before the tap) went red at both widths with the hook answering `own: false` (the drawer closed at
-  the push's own pop, so its panel never showed), and green restored: its describe, 28 passed.
+  `pushState` made a no-op before the tap) was written after its code (`c1ebb9f9e8`), in the scratch copy at `84850cba7c`,
+  and picked as `78936d8405`: it went red at both widths only by the mutant of the hook answering `own: false` (the drawer
+  closed at the push's own pop, so its panel never showed), and green restored there: its describe, 28 passed.
 - The entry keeps the first opening's give-back across a second opening, a `null` one (a command's) included. Red first
   (`expected <a> to be null`), green after.
 - A second opening keeps the first document one step behind it: a pin of code that already did so, written after it; with the
-  drawer's follow of a second opening made a replace, it goes red alone (78 other drawer and seam cases green); restored.
+  drawer's follow of a second opening made a replace, it goes red alone (at `f01dfc9e6f`: 78 other drawer and seam cases
+  green); restored.
 - The opening's stop reads the keyboard's inset before it stores it: `keyboardInsetNow` (`pwa/src/lib/keyboard.ts`) is the
   one reading, which the inset hook now follows too. A drawer opened with the keyboard up on a window too short for rest
   stored rest and dropped to it when the keyboard went down; it now stores expanded. Red first (`expected 'rest' to be
@@ -108,7 +115,7 @@ same commit, gives the focus back to its button in its own effect's cleanup, whi
 `docs-drawer-seam.test.tsx`, which mounts the drawer with fixture loaders; `session-flows.test.tsx` runs unchanged. The
 fleet's action sheet's Docs row still moves the tab (`session-docs-link.test.tsx`, unchanged). The ten files around it
 (seam, drawer, session flows, command layer, the actions sheet, session docs link, Docs tab links, the Docs page's own tab,
-chat links, the host's sites): 446 passed; the app's compile check exits 0.
+chat links, the host's sites), at `2fb4c8b1ed`: 446 passed; the app's compile check exits 0.
 
 ## Task 3.3: Previous (`pwa/src/docs/DocsDrawer.tsx`), D-9236
 
