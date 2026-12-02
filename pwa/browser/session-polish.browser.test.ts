@@ -356,18 +356,27 @@ describe('the pilot holds under the Review Focus', () => {
           if (i > 0) await page.keyboard.press('Tab');
           const r = await page.evaluate(() => {
             const el = document.activeElement as HTMLElement;
-            const head = document.querySelector<HTMLElement>('.chat-head')!.getBoundingClientRect();
+            const headEl = document.querySelector<HTMLElement>('.chat-head')!;
+            const head = headEl.getBoundingClientRect();
             const cs = getComputedStyle(el);
             const out = parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset);
             const b = el.getBoundingClientRect();
+            // The ring is drawn outside the door, over the header's surface: its contrast against that surface (WCAG).
+            const lum = (c: string): number => {
+              const [r8, g8, b8] = (c.match(/[\d.]+/g) ?? []).map(Number);
+              const lin = (v: number): number => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+              return 0.2126 * lin(r8 ?? 0) + 0.7152 * lin(g8 ?? 0) + 0.0722 * lin(b8 ?? 0);
+            };
+            const [hi, lo] = [lum(cs.outlineColor), lum(getComputedStyle(headEl).backgroundColor)].sort((x, y) => y - x);
             return {
               inGroup: el.closest('.chat-head-actions') !== null, focusVisible: el.matches(':focus-visible'), style: cs.outlineStyle,
               name: el.getAttribute('aria-label') ?? '?',
               inside: b.left - out >= head.left - 0.5 && b.right + out <= head.right + 0.5
                 && b.top - out >= head.top - 0.5 && b.bottom + out <= head.bottom + 0.5,
+              ratio: Math.round(((hi! + 0.05) / (lo! + 0.05)) * 100) / 100,
             };
           });
-          rings.push(`${r.name}: ${r.inGroup && r.focusVisible && r.style !== 'none' && r.inside ? 'ok' : JSON.stringify(r)}`);
+          rings.push(`${r.name}: ${r.inGroup && r.focusVisible && r.style !== 'none' && r.inside && r.ratio >= 3 ? 'ok' : JSON.stringify(r)}`);
         }
         expect(rings.every((r) => r.endsWith(': ok')), rings.join('; ')).toBe(true);
         expect(errors).toEqual([]);

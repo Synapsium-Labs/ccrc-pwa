@@ -293,6 +293,10 @@ const APP_ROLE_RULES: Readonly<Record<string, Readonly<Record<string, TypeRole>>
   },
   'chat.css': {
     '.chat-coord': META,
+    // The header's metadata under its title (desktop polish wave 219, the console visual polish's session pilot): the
+    // crumb, and the status line's words and the fault beside them.
+    '.chat-crumb': META,
+    '.chat-status .status-line, .chat-status > .sess-marker, .chat-status > .sess-spawn': META,
     '.metachip-glyph': META,
     '.pr-lede': UI,
     '.pr-facts': META,
