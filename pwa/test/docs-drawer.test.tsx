@@ -353,6 +353,23 @@ describe('Previous', () => {
     expect(back).not.toHaveBeenCalled();
     expect(location.pathname).toBe(SESSION);
   });
+
+  it('the first document opens at its place again: the reader is handed the fragment its entry holds', async () => {
+    const spy = readerSpy();
+    renderDrawer({}, docsLoaders(), spy.reader);
+    let dialog = await dialogNamed('a.md');
+    await waitFor(() => expect(spy.inputs.length).toBeGreaterThan(0));
+    // The reader reports a place in the first document, as a jump inside it would; then a link opens the second.
+    act(() => { caught.host!.writeFragment('sec'); });
+    act(() => { caught.host!.follow('/docs/demo/specs/b.md'); });
+    dialog = await dialogNamed('b.md');
+    const before = spy.inputs.length;
+    await userEvent.click(previous(dialog)!);
+    await dialogNamed('a.md');
+    await waitFor(() => expect(spy.inputs.length).toBeGreaterThan(before));
+    expect(spy.inputs.at(-1)!.title).toBe('a.md');
+    expect(spy.inputs.at(-1)!.document.initialHash, 'the reader opens the first document at its place').toBe('sec');
+  });
 });
 
 describe('no reader mode in the drawer', () => {

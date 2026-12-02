@@ -104,6 +104,9 @@ function Opening(p: {
     return now.fallback();
   };
 
+  // Raised on each step of Previous: the screen then opens the entry stepped back to at the place it holds (D-9236's Previous).
+  const [arrival, setArrival] = useState(0);
+
   const address = dh.address.path + dh.address.search;
   return (
     <>
@@ -135,13 +138,13 @@ function Opening(p: {
               // room (spec 7.1). Offered only when there is a document to go back to. When it leaves with the focus on it,
               // the dialog's own focus scope moves the focus to the panel (measured), so it stays in the drawer.
               <div className="docs-drawer-previous">
-                <Button variant="ghost" size="fit" onClick={dh.goBack}>
+                <Button variant="ghost" size="fit" onClick={() => { dh.goBack(); setArrival((n) => n + 1); }}>
                   {DRAWER_WORDS.previous}
                 </Button>
               </div>
             )}
             <DocsHostContext value={dh.host}>
-              <DocsScreen surface="drawer" path={dh.address.path} search={dh.address.search} {...p.testSeam} />
+              <DocsScreen surface="drawer" path={dh.address.path} search={dh.address.search} arrival={arrival} {...p.testSeam} />
             </DocsHostContext>
           </div>
         </Sheet>
