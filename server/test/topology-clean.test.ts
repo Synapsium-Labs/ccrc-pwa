@@ -469,6 +469,14 @@ function scoresOn(cls: ForbiddenClass, token: string): number {
     .filter((m) => !cls.allowed?.(m[0])).length;
 }
 
+/** The per-case bound of every case that walks a whole corpus. The corpus is
+ *  read ONCE per file (module scope above), so what a case spends is the scan:
+ *  the hashed class hashes every line of every tracked file and measured 16.7 s
+ *  alone, 21 to 24.4 s on the busy CI shards, against the suite's default 20 s,
+ *  and the tree only grows. A per-case argument, never a config or file-wide
+ *  change, so it moves nothing else; the pin below keeps it explicit. */
+const TREE_WALK_TIMEOUT_MS = 60_000;
+
 /** The tree row's corpus and the branch row's, per class (see `match`). */
 const treeCorpusOf = (cls: ForbiddenClass): CorpusFile[] => (cls.match ? CORPUS_WITH_SELF : CORPUS);
 const branchCorpusOf = (cls: ForbiddenClass): CorpusFile[] => (cls.match ? NET_ADDED_CORPUS : HISTORY_CORPUS);
@@ -551,6 +559,25 @@ describe('the corpus this walks', () => {
     const paths = PATH_CORPUS.map((c) => c.file);
     expect(paths).toContain(SELF);
     expect(paths.length).toBeGreaterThanOrEqual(CORPUS.length);
+  });
+});
+
+describe('the corpus walks carry an explicit bound', () => {
+  // Without a per-case argument vitest applies its 20 s default, and the hashed
+  // class's tree scan sits at that edge (21 to 24.4 s on busy CI shards, no
+  // violation listed). A comment is a request; this text check is the mechanism.
+  const source = readFileSync(path.join(root, SELF), 'utf8');
+
+  it('names one 60 s bound, as a per-case argument and not a config', () => {
+    expect(source).toMatch(/^const TREE_WALK_TIMEOUT_MS = 60_000;$/m);
+  });
+
+  it('closes each of the three corpus-walking cases with that bound', () => {
+    const bounded = source.match(
+      /violationsOf\(cls, (?:treeCorpusOf\(cls\)|branchCorpusOf\(cls\)|PATH_CORPUS)\)\)\.toEqual\(\[\]\);\n\s*\}, TREE_WALK_TIMEOUT_MS\);/g,
+    ) ?? [];
+    expect(bounded.length, 'a corpus-walking case lost its explicit bound and would run under the 20 s default')
+      .toBe(3);
   });
 });
 
@@ -655,7 +682,7 @@ for (const cls of FORBIDDEN) {
 
     it('nothing in the tree speaks it', () => {
       expect(violationsOf(cls, treeCorpusOf(cls))).toEqual([]);
-    });
+    }, TREE_WALK_TIMEOUT_MS);
 
     it('and nothing this branch ADDS speaks it (every blob of the range; a hashed class: its net added lines)', () => {
       // D-208: the rows above pass over a branch whose MIDDLE commits are
@@ -664,14 +691,14 @@ for (const cls of FORBIDDEN) {
       // The hashed class reads the branch's NET added lines instead
       // (`netAddedCorpus` says why).
       expect(violationsOf(cls, branchCorpusOf(cls))).toEqual([]);
-    });
+    }, TREE_WALK_TIMEOUT_MS);
 
     it('and no tracked path is NAMED after it', () => {
       // D-207: the pseudo-line rides the same violationsOf machinery as the
       // content scan, so the liveness rows above cover this walk too — a
       // neutered violationsOf reds them before it could quietly green this.
       expect(violationsOf(cls, PATH_CORPUS)).toEqual([]);
-    });
+    }, TREE_WALK_TIMEOUT_MS);
   });
 }
 
