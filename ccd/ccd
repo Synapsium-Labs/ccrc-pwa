@@ -7227,8 +7227,9 @@ _ws_slug_residue() {   # project slug -> the $REG-relative basenames the registr
 # beside this. A path that cannot be examined reads as absent: with the tail, a draw that lands on
 # an earlier id is about one in 242 million, and refusing would stop every ws-add on a permission fault.
 _ws_slug_leftover() {   # project slug -> the leftovers found, `, `-joined; rc 0 iff any stands
-  local id="$1-$2" wt="$WORKTREES_ROOT/$1/$2" p out=""
-  for p in "$REG/.reaped/$id.json" "$HOME/.cc-tmp/$id" "$HOME/.cc-tmp/$id"+* "$(_ws_claude_tmpdir "$wt")" "$(_ws_claude_tmpdir "$(_ws_realpath "$wt")")"; do
+  local id="$1-$2" wt="$WORKTREES_ROOT/$1/$2" tomb p out=""
+  tomb="$REG/.reaped/$id.json"   # a read: an existence test, classified in writers-map.test.ts
+  for p in "$tomb" "$HOME/.cc-tmp/$id" "$HOME/.cc-tmp/$id"+* "$(_ws_claude_tmpdir "$wt")" "$(_ws_claude_tmpdir "$(_ws_realpath "$wt")")"; do
     [[ ( -e "$p" || -L "$p" ) && ", $out, " != *", $p, "* ]] && out+="${out:+, }$p"
   done
   printf '%s' "$out"; [[ -n "$out" ]]
