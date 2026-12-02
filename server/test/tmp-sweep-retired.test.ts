@@ -7,7 +7,7 @@
 //
 // Linux-only, for the script's own reason (it reads /proc; its timer never installs on the Darwin arm).
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -72,14 +72,80 @@ function sweep(o: { plusS: number; env?: NodeJS.ProcessEnv; args?: string[] }): 
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 
-describe('today: the dead pass keeps a tombstoned uuid\'s unit for 7 days of mtime (characterisation)', () => {
-  it('a unit written within 7 days is recent, tombstone or not, 7 hours on', () => {
+describe('a retired uuid\'s unit goes after 6 hours of ctime quiet (spec §4.4)', () => {
+  const setup = (): void => {
     fs.mkdirSync(root(), { recursive: true });
     scratch(U.retired); scratch(U.plain); tombstone('child-a', U.retired); arm();
+  };
+
+  it('7 hours on, the tombstoned uuid\'s unit goes; a unit no tombstone names keeps the 7 days of mtime', () => {
+    setup();
+    const r = sweep({ plusS: 7 * HOUR });
+    expect(r.code, r.err).toBe(0);
+    expect(exists(unit(U.retired))).toBe(false);
+    expect(exists(unit(U.plain))).toBe(true);
+    expect(r.out).toMatch(/removed 1 unit\(s\) \(1 session dir\(s\), 0 loose\).*skipped 0 live, 0 in-use, 1 recent, 0 unreadable/);
+  }, 120_000);
+
+  it('5 hours on, it is still recent', () => {
+    setup();
+    const r = sweep({ plusS: 5 * HOUR });
+    expect(r.code, r.err).toBe(0);
+    expect(exists(unit(U.retired))).toBe(true);
+    expect(r.out).toMatch(/skipped 0 live, 0 in-use, 2 recent/);
+  }, 120_000);
+
+  it('--dry-run names it and removes nothing', () => {
+    setup();
+    const r = sweep({ plusS: 7 * HOUR, args: ['--dry-run'] });
+    expect(r.code, r.err).toBe(0);
+    expect(r.out.split('\n').filter((l) => l.startsWith('would-remove '))).toEqual([expect.stringContaining(`./${PROJ}/${U.retired} `)]);
+    expect(exists(unit(U.retired))).toBe(true);
+  }, 120_000);
+
+  it('an archived row that carries the uuid keeps today\'s rule (ws-restore resumes the same uuid)', () => {
+    setup();
+    fs.writeFileSync(path.join(reg(), 'top-a.uuid'), `${U.retired}\n`);
+    fs.writeFileSync(path.join(reg(), 'top-a.archived'), '');
     const r = sweep({ plusS: 7 * HOUR });
     expect(r.code, r.err).toBe(0);
     expect(exists(unit(U.retired))).toBe(true);
-    expect(exists(unit(U.plain))).toBe(true);
-    expect(r.out).toMatch(/skipped 0 live, 0 in-use, 2 recent, 0 unreadable/);
+  }, 120_000);
+
+  it('a process holding it keeps it (the holder probe is unchanged)', () => {
+    setup();
+    const p = spawn('sleep', ['60'], { cwd: path.join(unit(U.retired), 'scratchpad'), stdio: 'ignore', detached: true });
+    try {
+      for (let i = 0; i < 200 && !fs.existsSync(`/proc/${p.pid}/cwd`); i += 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+      const r = sweep({ plusS: 7 * HOUR });
+      expect(r.code, r.err).toBe(0);
+      expect(exists(unit(U.retired))).toBe(true);
+      expect(r.out).toMatch(/skipped 0 live, 1 in-use/);
+    } finally { try { process.kill(-p.pid!, 'SIGKILL'); } catch { /* already gone */ } }
+  }, 120_000);
+
+  it('the rule rides the live arm\'s marker: without it the unit keeps today\'s rule', () => {
+    setup();
+    fs.unlinkSync(path.join(h.home, '.ccrc', 'tmp-sweep-live-arm'));
+    const r = sweep({ plusS: 7 * HOUR });
+    expect(r.code, r.err).toBe(0);
+    expect(exists(unit(U.retired))).toBe(true);
+  }, 120_000);
+
+  it('a ccd that cannot answer leaves every unit on today\'s rule', () => {
+    setup();
+    const fail = path.join(h.home, 'ccd-fail');
+    fs.writeFileSync(fail, `#!/bin/sh\necho ${U.retired}\nexit 1\n`, { mode: 0o755 });
+    const r = sweep({ plusS: 7 * HOUR, env: { CCD_TMP_SWEEP_CCD: fail } });
+    expect(r.code, r.err).toBe(0);
+    expect(exists(unit(U.retired))).toBe(true);
+  }, 120_000);
+
+  it('a unit the retired uuid names that is not a session folder (a loose entry) keeps today\'s rule', () => {
+    setup();
+    fs.writeFileSync(path.join(root(), U.retired), 'x\n');
+    const r = sweep({ plusS: 7 * HOUR });
+    expect(r.code, r.err).toBe(0);
+    expect(exists(path.join(root(), U.retired))).toBe(true);
   }, 120_000);
 });

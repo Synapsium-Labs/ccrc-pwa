@@ -42,7 +42,7 @@ const rootTree = (id: string, name = 'review-a'): string => {
   return real(at);
 };
 
-describe('today: a tree under a temp root is out of the lane\'s scope (characterisation)', () => {
+describe('a tree under a temp root no standing child owns stays out of the lane\'s scope', () => {
   it('under a ROWLESS root: class other, refused out-of-scope (the collector\'s, through the leaf)', () => {
     const t = rootTree('gone-b');
     expect(censusClass(t)).toBe('other');
@@ -56,12 +56,46 @@ describe('today: a tree under a temp root is out of the lane\'s scope (character
     expect(censusClass(t)).toBe('other');
     expect(audit(t).refusal).toBe('out-of-scope');
   }, 60_000);
+});
 
-  it('under a STANDING child\'s root: class other, refused out-of-scope', () => {
+describe('tmproot: a tree under a STANDING child\'s temp root is the orphan lane\'s (§4.3)', () => {
+  it('the census classes it tmproot; clean, on a remote and idle 7 days, its audit mints a token', () => {
     childRow('child-a');
     const t = rootTree('child-a');
-    expect(censusClass(t)).toBe('other');
+    expect(censusClass(t)).toBe('tmproot');
     const d = audit(t);
-    expect([d.class, d.refusal], d.detail).toEqual(['other', 'out-of-scope']);
+    expect([d.class, d.verdict, d.refusal], d.detail).toEqual(['tmproot', 'token', null]);
+    expect(d.token).toMatch(/^[0-9a-f]{64}$/);
+    expect(d.floorS).toBe(604800);
+  }, 60_000);
+
+  it('the rest of the ladder is unchanged: dirty, recent, on no remote, and a row that names the tree each refuse', () => {
+    childRow('child-a');
+    const dirty = rootTree('child-a', 'dirty-a'); fs.writeFileSync(path.join(dirty, 'notes.md'), 'draft\n');
+    expect(audit(dirty).refusal).toBe('dirty');
+    const recent = rootTree('child-a', 'recent-a');
+    expect(audit(recent, 2).refusal).toBe('changed-recently');
+    const ahead = rootTree('child-a', 'ahead-a');
+    fs.writeFileSync(path.join(ahead, 'w.txt'), 'w\n'); h.git(ahead, 'add', 'w.txt'); h.git(ahead, 'commit', '-m', 'wip');
+    const a = audit(ahead);
+    expect([a.class, a.refusal, a.token], a.detail).toEqual(['tmproot', 'head-not-on-remote', null]);
+    const named = rootTree('child-a', 'named-a');
+    fs.writeFileSync(path.join(regDir(), 'other-b.uuid'), 'u\n'); fs.writeFileSync(path.join(regDir(), 'other-b.workdir'), named);
+    expect(audit(named).refusal).toBe('registered');
+  }, 90_000);
+
+  it('the root counts only while its row stands: once the row goes, the tree is out of scope again', () => {
+    childRow('child-a');
+    const t = rootTree('child-a');
+    expect(audit(t).class).toBe('tmproot');
+    for (const f of ['uuid', 'child', 'workdir']) fs.unlinkSync(path.join(regDir(), `child-a.${f}`));
+    expect(audit(t).refusal).toBe('out-of-scope');
+  }, 60_000);
+
+  it('a tree directly at the root\'s own path is not inside it', () => {
+    childRow('child-d');
+    fs.mkdirSync(path.join(h.home, '.cc-tmp'), { recursive: true });
+    h.git(path.join(h.home, 'projects', 'demo'), 'worktree', 'add', '-b', 'rv/child-d', path.join(h.home, '.cc-tmp', 'child-d'));
+    expect(audit(real(path.join(h.home, '.cc-tmp', 'child-d'))).refusal).toBe('out-of-scope');
   }, 60_000);
 });
