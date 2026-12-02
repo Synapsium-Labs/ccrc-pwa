@@ -24,7 +24,7 @@ longer safe.
   `od` fails.
 - [x] The longest name is `bright-prairie-` plus four, 19 characters: inside the slug grammar's 31, the branch
   budget's 40 (`ws/` plus 19), and the console's card budget (`NAME_BUDGET`, 28, and 22 beside the coordinator cell),
-  so no card ever shortens a generated name by dropping its tail (`pwa/test/generated-name-fits-card.test.ts` reads the
+  so no card ever shortens a generated name by dropping its tail (`server/test/generated-name-fits-card.test.ts` reads the
   word lists out of `ccd/ccd`). The id cap (`_reg_id_cap`, 128 bytes) is unchanged; a project name of 108 or more
   bytes now leaves a generated name no room, where 114 did before, and ws-add refuses it the same way.
 - [x] There are 144 × 36^4 (about 242 million) names per project.

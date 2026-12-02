@@ -6941,7 +6941,7 @@ PY
 # readable, the four base36 characters of `_ws_slug_tail` keep it from coming back. The words alone
 # were 144 names a project, so a purged session's name was drawn again while its temp root still
 # stood. The longest, `bright-prairie-` plus four, is 19 characters: inside `_ws_slug_valid`'s 31,
-# and the console's card budget keeps it whole (`pwa/test/generated-name-fits-card.test.ts`).
+# and the console's card budget keeps it whole (`server/test/generated-name-fits-card.test.ts`).
 WS_ADJ=(quiet swift amber still brisk clear plain warm bright calm keen soft)
 WS_NOUN=(mesa river ridge harbor meadow canyon summit hollow prairie basin cove delta)
 _WS_B36=0123456789abcdefghijklmnopqrstuvwxyz
