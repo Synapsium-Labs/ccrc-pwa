@@ -80,7 +80,10 @@ Ledger: `docs/superpowers/programs/kit.md`. Wave 6's notes: `docs/superpowers/pr
    masked by the one answer hook, byte for byte as the masker masks any write's answer. Test in Task 5.
 4. **The fleet box unreachable** (the agent link down). Expected: the credential and pin reads answer unmeasured and the
    gateway refuses `launch-credential-unmeasured`; it never passes on a cached digest. Test in Task 5.
-5. **A session's Bash reading or printing the credential** (`cat`, `head`, `cp` of `~/.cc-sessions/kit/cred/*`, or
+5. **A hand launch (`ccrc run`) asking for a Linear write** (create, update, comment, link). Expected: `hand-write-refused`
+   before any budget, bucket, journal row or call to Linear; a hand read still works once its credential is verified.
+   Tests in Tasks 2, 3 and 5. Hand writes are a known limit of this wave, owned by the Linear programme.
+6. **A session's Bash reading or printing the credential** (`cat`, `head`, `cp` of `~/.cc-sessions/kit/cred/*`, or
    `ccrc-api gateway call` typed by hand). Expected: refused by the hook for a top-level session, a coordinator, a child
    and each one's subagent, and by the deny file's Read rule. Tests in Tasks 9 and 11.
 
@@ -105,7 +108,7 @@ Ledger: `docs/superpowers/programs/kit.md`. Wave 6's notes: `docs/superpowers/pr
   whole line, `entries` only on a hand record); `GatewayWord`, the union of the refusal words below.
 - Refusal words, each its status, declared once: `unknown-service` 404, `unknown-tool` 404, `launch-credential-missing` 401,
   `launch-credential-absent` 403, `launch-credential-mismatch` 403, `launch-credential-unmeasured` 503,
-  `kit-lacks-service` 403, `kit-unmeasured` 503, `gateway-budget` 429, `gateway-shadow` 409.
+  `kit-lacks-service` 403, `kit-unmeasured` 503, `hand-write-refused` 403, `gateway-budget` 429, `gateway-shadow` 409.
 
 - [ ] **Step 1:** Write the failing test: every `LinearVerb` has exactly one tool; `parseLaunchRecordLine` accepts a fleet
   line and a hand line and refuses a short digest, an uppercase digest, a trailing field, a missing `at`, a second
@@ -134,7 +137,8 @@ The order, each refusal answering at once: service, tool; attribution (a fleet l
 `presented` null → `launch-credential-missing`; record absent → `launch-credential-absent`, unmeasured →
 `launch-credential-unmeasured`; `same(digestOf(presented), record.digest)` false → `launch-credential-mismatch`; the kit
 (fleet: pin absent or entries without the service's package → `kit-lacks-service`, pin unreadable, malformed or unmeasured
-→ `kit-unmeasured`; hand: the record's `entries`, null → `kit-lacks-service`); then the lane: `shadow` answers
+→ `kit-unmeasured`; hand: the record's `entries`, null → `kit-lacks-service`); a hand launch asking a write tool →
+`hand-write-refused` (the Linear programme's ruling, Task 3); then the lane: `shadow` answers
 `{ kind: 'shadow', would: 'pass' }`, and a refusal above in shadow answers `{ kind: 'shadow', would: <word> }`; last, live
 only, the budget → `gateway-budget` with its wait. The digest and comparison are injected (`node:crypto` stays in L3/L4,
 `timingSafeEqual` over equal-length buffers).
@@ -155,17 +159,31 @@ only, the budget → `gateway-budget` with its wait. The digest and comparison a
 - Test: `server/test/linear-proxy-seam.test.ts`; the existing `linear-proxy-*.test.ts` stay unchanged and green
 
 **Interfaces:**
-- Produces: `linearProxyAnswer(deps: LinearProxyDeps, ask: { verb: LinearVerb; who: { id: string; uuid: string | null }; params: Record<string, string>; query: Record<string, unknown>; body: unknown }): Promise<{ status: number; payload: unknown; headers: Record<string, string> }>`,
+- Produces: `linearProxyAnswer(deps: LinearProxyDeps, ask: { verb: LinearVerb; who: { id: string; uuid: string | null }; params: Record<string, string>; query: Record<string, unknown>; body: unknown; startedAt?: number }): Promise<{ status: number; payload: unknown; headers: Record<string, string> }>`,
   which runs every step of the handler after attribution (validator with `linear-egress`, routing, `plan-owned`, the
   buckets keyed by `who.id`, the key read per call, resolve, policy point, journal, shaping, outcome). The thirteen routes
   keep their `onRequest` token check, identity shape and attribution, then call this entry and send its answer.
+  `AnswerSink` (`server/src/refuse.ts`): the three reply methods an answer is written through (`code`, `header`, `send`),
+  which `refuseRoute` (generic over it) and `refuseOtherLane` accept, so the entry's collector is typed against what it
+  supports and never cast to a full reply.
+- **The Linear programme's three conditions** (its coordinator's answer to the first packet, 2026-12-02):
+  - a route's twenty-second budget still starts before its attribution: the route passes that moment as `startedAt`,
+    pinned by a slow-attribution case;
+  - the collector is an `AnswerSink`, not a cast;
+  - **hand-launch writes are refused before any Linear call** (`hand-write-refused`, 403). The journal and the policy point
+    are unchanged, because an id spelling is not launch attribution. The gateway's verdict refuses them (Task 2), and the
+    entry refuses any write whose `who.uuid` is null, before any bucket, journal row or call.
+- The packet's census-test change: block 5 of `overlord-other-lanes-census` reads attribution then `linearProxyAnswer(` in
+  the route, and the other-lane check once before the validator in the entry.
 
-- [ ] **Step 1:** Claim the file; send the holder (the Linear programme's session) a peer packet with the unified diff of
-  the refactor; edit only after its yes.
+- [ ] **Step 1:** Claim the file, `server/src/refuse.ts` and the census test; send the Linear programme's coordinator one
+  revised packet against a named base; edit only after its yes.
 - [ ] **Step 2:** Characterization first: run the existing proxy suites on this branch, green, before any edit.
 - [ ] **Step 3:** Write the failing seam test: a call through `linearProxyAnswer` with a mock fetch and a fixture slot
-  returns the same status and payload the route returns for the same ask; a hand id (`hand-0123456789ab`, uuid null)
-  reaches the mock fetch and its journal row names it; the key never appears in the answer, the journal or a log line.
+  returns the same status, JSON and headers the route returns for the same ask; a fleet write journals its attributed
+  pair; a hand read (`hand-0123456789ab`, uuid null) reaches the mock fetch only through the gateway's verified launch;
+  each of the four write verbs with a null uuid answers `hand-write-refused` and the mock fetch is never called; a slow
+  attribution still counts against the route's budget; the key never appears in the answer, the journal or a log line.
 - [ ] **Step 4:** Move the handler body into the entry, the route reply adapter built from the answer. One commit that
   moves code and changes no test; the existing suites stay green unchanged.
 - [ ] **Step 5:** Run the seam test and every `linear-proxy-*` suite; expect PASS. Commit.
