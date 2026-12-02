@@ -238,6 +238,7 @@ export const KIT_LAUNCH_WORD_TEXT: Readonly<Record<KitLaunchWord, string>> = {
   'kit-flags-conflict': 'its launch profile already sets where settings and plugins load from',
   'home-instructions-dropped': 'its home\'s own instructions file would not be read, so it was not started',
   'home-instructions-unreadable': 'its account\'s own instructions file could not be read whole, so it was not started',
+  'launch-credential-unwritten': 'the fleet box could not write its launch credential, so it was not started; the next start tries again',
 };
 
 /** The server's re-measure of a pin against the route it was minted from, in words; `holds` says nothing more. */
