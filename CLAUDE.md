@@ -856,13 +856,13 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   hand only. `coordinator-paused` does: Build 4's whitelisted `ccd coord-pause --state on|off`, driven by
   `POST /api/coord/pause`, both raises and lowers it, so it is reachable from a phone — `routes.ts` calls the
   boundary what it now is, "convention with a speed bump".
-- **The worker has a skill too** (`ccd/worker-skill/SKILL.md`, `ccrc-worker`, twenty clauses pinned by
+- **The worker has a skill too** (`ccd/worker-skill/SKILL.md`, `ccrc-worker`, twenty-one clauses pinned by
   `server/test/worker-skill.test.ts`; it ships no `references/` and points at the coordinator's).
   `WORKER_KICKOFF_PREFIX` (`server/src/coord/dispatch.ts`) prefixes EVERY brief mail with the sentence that
   invokes it, so a wave brief carries WAVE SPECIFICS — plan path, task range, interfaces, deviations — never the
   standing protocol. The one exception is deliberate: the branch-discipline sentence is said in both, because a
   skill reaches a home only once its installer has run there.
-- **So does the reviewer** (`ccd/reviewer-skill/SKILL.md`, `ccrc-reviewer`, ten clauses pinned by
+- **So does the reviewer** (`ccd/reviewer-skill/SKILL.md`, `ccrc-reviewer`, eleven clauses pinned by
   `server/test/reviewer-skill.test.ts`; no `references/` of its own). A review run (design 2026-09-14) is
   dispatched by the coordinator on a verified wave-done; the reviewer reads the worker branch at one measured
   tip in its OWN worktree and mails one report; the coordinator rules. `REVIEWER_KICKOFF_PREFIX` prefixes its
