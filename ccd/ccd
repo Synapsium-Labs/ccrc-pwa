@@ -40133,10 +40133,11 @@ _ws_leaf_uid() {   # path -> the uid that owns the path ITSELF (`ls -dn`: numeri
   printf '%s' "$u"
 }
 # ── does a leaf hold a checkout git records ELSEWHERE (child reclamation wave 6, spec §5.5, §5.6) ──
-WS_LEAF_CHECKOUTS_CAP=1024   # the most `.git` entries one leaf's scan examines (a directory is not one: it needs no examination); more is
-#                                unmeasured. Measured (D-6860): ~20 ms an entry on the worst path (an outside admin directory with its
-#                                back-link), so 1024 is ~21 s; the examination is bounded by REAP_SCAN_SECONDS as well, so a slower box
-#                                stops unmeasured rather than overrunning it
+WS_LEAF_CHECKOUTS_CAP=16384  # the most `.git` entries one leaf's scan examines (a directory is not one: it needs no examination); more is
+#                                unmeasured. Raised from 1024 (temp-root cleanup spec 2026-12-02 §4.1, class H): a fixture-heavy temp root
+#                                held more. Measured (D-6860): ~20 ms an entry on the worst path (an outside admin directory with its
+#                                back-link); the examination is bounded by REAP_SCAN_SECONDS as well, and that time bound, not this cap,
+#                                is what stops a slow one (unmeasured rather than overrunning); the cap bounds the list a scan holds
 _WS_CHECKOUTS_CAPPED=''     # '1' when `_ws_leaf_checkouts` answered 2 because of that cap (a fixed fact of the leaf), else ''
 _WS_SMALL=''; _WS_SMALL_NUL=''
 _ws_leaf_read_small() {   # file -> 0 with _WS_SMALL = its bytes, each NUL read as a newline, and _WS_SMALL_NUL
@@ -40374,8 +40375,13 @@ _ws_leaf_checkouts() {   # leaf [alias accepted] -> 0 when no checkout in it is 
   # absolutely inside the pre-move leaf is read at the leaf's new place while
   # nothing stands at that spelling. Every other caller passes neither, and
   # nothing it is answered changes.
+  # THE OPAQUE READ (the collector's alone, temp-root cleanup spec §4.1): with
+  # `_WS_WALK_OPAQUE` set, a directory this uid owns and cannot read or search
+  # is pruned, unread and unchanged, so nothing under it is examined. The
+  # removal helper unlocks such directories and asks again with full sight
+  # before anything is removed (its UNLOCK says why that is safe).
   local lp outf errf err rc f why='' n=0 deadline alias="${2-}" accepted="${3-}"
-  local -a gits=()
+  local -a gits=() opq=()
   _WS_CHECKOUTS_WHY=''; _WS_CHECKOUTS_ACCEPTED=''; _WS_CHECKOUTS_CAPPED=''; _WS_CHECKOUTS_NEWCLASS=()
   if [[ -n "$alias" ]]; then
     [[ "$alias" == /* && "$alias" != *$'\n'* ]] \
@@ -40388,7 +40394,8 @@ _ws_leaf_checkouts() {   # leaf [alias accepted] -> 0 when no checkout in it is 
   lp="$_WS_PHYS"
   outf=$(_plat_mktemp) || { _WS_CHECKOUTS_WHY="could not make a scratch file to walk $lp for checkouts"; return 2; }
   errf=$(_plat_mktemp) || { rm -f "$outf"; _WS_CHECKOUTS_WHY="could not make a scratch file to walk $lp for checkouts"; return 2; }
-  _plat_timeout "$REAP_SCAN_SECONDS" find -P "$lp" -xdev -mindepth 1 -name .git -print0 >"$outf" 2>"$errf"; rc=$?
+  [[ -z "${_WS_WALK_OPAQUE-}" ]] || opq=(-type d -user "$(id -u)" ! -perm -u=rx -prune -o)
+  _plat_timeout "$REAP_SCAN_SECONDS" find -P "$lp" -xdev -mindepth 1 ${opq[@]+"${opq[@]}"} -name .git -print0 >"$outf" 2>"$errf"; rc=$?
   err=$(cat "$errf" 2>/dev/null); rm -f "$errf"
   if (( rc == 124 )); then
     rm -f "$outf"
@@ -40568,10 +40575,11 @@ _ws_leaf_remove() {   # root id [expect-devino [alias accepted]] -> 0 removed, o
   #   DIRECTORY leaf is asked `_ws_leaf_checkouts` after the identity checks
   #   above (owner, dev:ino, mount, physical path) — and so after the
   #   owner-bits pass, which must run before the leaf is entered for its
-  #   physical path. That pass is the ONE write before the question: it sets
-  #   the owner bits of the leaf ITSELF, never of anything under it, so a
-  #   foreign tree moved in AS the leaf has its root's owner bits set (555
-  #   reads 755 afterwards) even when it is then refused. The question comes
+  #   physical path. That pass and the UNLOCK below are the only writes before
+  #   the question, both owner bits of this uid's own directories: a foreign
+  #   tree moved in AS the leaf has its root's owner bits set (555 reads 755
+  #   afterwards), and its unreadable directories read and search, even when
+  #   it is then refused. The question comes
   #   before the permission pass and the `rm`, which reach the whole tree:
   #   1 refused, 2 unmeasured, `_WS_LEAF_WHY` naming the checkout, and
   #   NOTHING more is touched. A caller keeps and records such a
@@ -40584,6 +40592,24 @@ _ws_leaf_remove() {   # root id [expect-devino [alias accepted]] -> 0 removed, o
   #   (iii) a clone, a submodule of one, or a worktree of one inside the leaf
   #   is the leaf's own, and goes with it; (iv) a bind-mount alias spelling of
   #   the leaf is not compared.
+  # - THE UNLOCK (temp-root cleanup spec 2026-12-02 §4.1, unreadable folders):
+  #   after the identity checks and before the checkout question, every
+  #   directory under the leaf that this uid owns and cannot read or search
+  #   gets `u+rx`, and nothing else (no file, no write bit, no other owner's
+  #   directory: that one stays unreadable, so the question stays unmeasured,
+  #   as before). Pre-order, one `chmod` per directory (`\;`, as
+  #   `_ws_reclaim_normalise` says), so a nested one is unlocked before it is
+  #   entered; find's rc 1 (what it still could not read) is the question's to
+  #   measure, and a pass that timed out is unmeasured. SAFE WHERE IT RUNS: every
+  #   caller has proven the leaf no live session's before calling (the tail
+  #   after its kill and its users probe; the collector after its move into a
+  #   slot and its re-prove, under the lock), and owner bits lose no content. The
+  #   collector's audit changed no mode: it read these directories as opaque
+  #   (`_WS_WALK_OPAQUE`), its token binds their own ctimes and the entry count
+  #   (a chmod or an entry made or removed in one is another token), and the
+  #   holder probe answers for an open file inside. So this chmod, which stamps
+  #   ctime, runs after every token compare, and what the opaque read could not
+  #   see is asked here.
   # - THE COLLECTOR'S ALIAS (spec §5.10): `alias` and `accepted`, passed by the
   #   collector alone, with the witness's dev:ino, for a leaf in a quarantine
   #   slot (`<slot>/leaf`), and handed to the checkout question unchanged
@@ -40634,6 +40660,8 @@ _ws_leaf_remove() {   # root id [expect-devino [alias accepted]] -> 0 removed, o
       || { _WS_LEAF_WHY="$leaf cannot be entered, so where it resolves was never asked"; return 2; }
     [[ "$lreal" == "$leaf" ]] \
       || { _WS_LEAF_WHY="$leaf resolves to $lreal — ccd never removes a tree it would reach through another path"; return 1; }
+    _plat_timeout "$REAP_SCAN_SECONDS" find -P "$leaf" -xdev -type d -user "$me" ! -perm -u=rx -exec chmod u+rx {} \; 2>/dev/null; rc=$?
+    (( rc <= 1 )) || { _WS_LEAF_WHY="the directories under $leaf could not be unlocked (find exit $rc), so nothing under it was removed"; return 2; }
     if [[ -n "$alias" ]]; then _ws_leaf_checkouts "$leaf" "$alias" "$accepted"; rc=$?
     else _ws_leaf_checkouts "$leaf"; rc=$?; fi
     (( rc == 0 )) || { _WS_LEAF_WHY="$_WS_CHECKOUTS_WHY — nothing under $leaf was removed"; (( rc == 1 )) && return 1; return 2; }
@@ -43259,7 +43287,10 @@ _ws_collect_idle() {   # leaf -> 0 with _WS_IDLE_NEWEST_NS = the newest CTIME un
   # leaf spelt ending in `/`, `/.` or `/..` — which names what a link before it
   # points at — is refused unwalked. It never crosses a file system. No pass
   # before it makes anything readable, so an unreadable entry is unmeasured,
-  # said in its own word, and never normalised here. It writes nothing inside
+  # said in its own word, and never normalised here; with `_WS_WALK_OPAQUE` set
+  # (the collector's eval), a directory this uid owns and cannot read or search
+  # is opaque instead: its own entry and ctime count, nothing under it is
+  # walked (`_ws_leaf_remove`'s UNLOCK says why that is safe). It writes nothing inside
   # the leaf UNLESS `$TMPDIR` is at or under it: its one write is the stderr
   # scratch file `_plat_mktemp` makes in `$TMPDIR` before `find` starts, so the
   # walk then counts that file with a ctime of now and the leaf reads busy —
@@ -43267,6 +43298,7 @@ _ws_collect_idle() {   # leaf -> 0 with _WS_IDLE_NEWEST_NS = the newest CTIME un
   # `WS_COLLECT_IDLE_SCAN_S` and `WS_COLLECT_IDLE_CAP`. The newest value is
   # kept as two exact integers, seconds then nanoseconds, never one float.
   local LC_ALL=C leaf="${1-}" errf res tail err frc arc
+  local -a opq=()
   _WS_IDLE_NEWEST_NS=''; _WS_IDLE_COUNT=''; _WS_IDLE_WHY=''; _WS_IDLE_DETAIL=''; _WS_IDLE_LEAF=''
   if [[ "$CCD_OS" == darwin ]]; then
     _WS_IDLE_WHY=walk-failed; _WS_IDLE_DETAIL="the idle walk is GNU find's, and this box is Darwin"; return 2
@@ -43277,7 +43309,8 @@ _ws_collect_idle() {   # leaf -> 0 with _WS_IDLE_NEWEST_NS = the newest CTIME un
   [[ -d "$leaf" && ! -L "$leaf" ]] \
     || { _WS_IDLE_WHY=walk-failed; _WS_IDLE_DETAIL="$leaf is not a real directory, so it was not walked"; return 2; }
   errf=$(_plat_mktemp) || { _WS_IDLE_WHY=walk-failed; _WS_IDLE_DETAIL="could not make a scratch file to walk $leaf"; return 2; }
-  res=$(LC_ALL=C _plat_timeout "$WS_COLLECT_IDLE_SCAN_S" find -P "$leaf" -xdev -printf '%C@\n' 2>"$errf" \
+  [[ -z "${_WS_WALK_OPAQUE-}" ]] || opq=(-type d -user "$(id -u)" ! -perm -u=rx -prune -printf '%C@\n' -o)
+  res=$(LC_ALL=C _plat_timeout "$WS_COLLECT_IDLE_SCAN_S" find -P "$leaf" -xdev ${opq[@]+"${opq[@]}"} -printf '%C@\n' 2>"$errf" \
         | LC_ALL=C awk -v cap="$WS_COLLECT_IDLE_CAP" '
             { if (++n > cap) { over = 1; exit }
               if ($0 !~ /^[0-9]+[.][0-9]+$/) { bad = 1; exit }
@@ -43871,7 +43904,7 @@ _ws_collect_eval() {   # id -> the FRESH rungs: REAP_VERDICT `collectable` (REAP
   owner="00$mode"; owner="${owner: -3:1}"
   (( (owner & 2) != 0 )) \
     || { _ws_collect_unmeasured mode "$leaf is mode $mode: without owner write it cannot be renamed into the quarantine, so it is not licensed to move — the collector never changes a leaf's mode, and it stays listed as it is"; return 1; }
-  _ws_collect_idle "$leaf"; rc=$?
+  _WS_WALK_OPAQUE=1 _ws_collect_idle "$leaf"; rc=$?
   if (( rc != 0 )) || [[ ! "${_WS_IDLE_NEWEST_NS-}" =~ ^[0-9]{1,19}$ || ! "${_WS_IDLE_COUNT-}" =~ ^[0-9]{1,9}$ ]]; then
     if (( rc != 0 )); then case "${_WS_IDLE_WHY-}" in timeout|unreadable|cap) why="$_WS_IDLE_WHY" ;; esac; fi
     _ws_collect_unmeasured "idle:$why" "the walk of $leaf for its newest change did not finish ($why), so how long it has been idle is unknown"
@@ -43888,7 +43921,7 @@ _ws_collect_eval() {   # id -> the FRESH rungs: REAP_VERDICT `collectable` (REAP
   _ws_path_users "$leaf"; rc=$?
   (( rc != 2 )) || { _ws_collect_unmeasured in-use "${_WS_PATH_USERS_WHY-}"; return 1; }
   (( rc != 1 )) || { _ws_refuse in-use "a process of this uid still uses $leaf (pid ${_WS_PATH_USERS_PIDS-}: ${_WS_PATH_USERS_WHY-})"; return 1; }
-  _ws_leaf_checkouts "$leaf"; rc=$?
+  _WS_WALK_OPAQUE=1 _ws_leaf_checkouts "$leaf"; rc=$?   # opaque, as the idle walk: the removal asks again unlocked
   (( rc != 2 )) || { [[ -z "${_WS_CHECKOUTS_CAPPED-}" ]] || { _ws_collect_unmeasured checkouts-cap "${_WS_CHECKOUTS_WHY-}"; return 1; }; _ws_collect_unmeasured checkouts "${_WS_CHECKOUTS_WHY-}"; return 1; }
   (( rc != 1 )) || { _ws_refuse containment-unproven "${_WS_CHECKOUTS_WHY-}"; return 1; }
   _ws_collect_rows_clear "$id" "$leaf"; rc=$?
@@ -44857,8 +44890,8 @@ _ws_collect_fresh() {   # id q orig lctx surface actor reason — steps 2 to 4 o
   # 3a — THE CHECKOUT QUESTION, of the ORIGINAL path, before anything moves.
   # Anything but 0 stops here; on 0 the accepted pairs it leaves (each outside
   # admin directory a back-link let pass) ride the record into step 6's alias,
-  # which accepts no other.
-  _ws_leaf_checkouts "$orig"; rc=$?
+  # which accepts no other. Opaque, as the evaluation's (`_ws_leaf_checkouts`).
+  _WS_WALK_OPAQUE=1 _ws_leaf_checkouts "$orig"; rc=$?
   case "$rc" in
     0) : ;;
     1) _ws_collect_refused "$id" "" containment-unproven "nothing was moved: ${_WS_CHECKOUTS_WHY-}" "$surface" "$actor" "$reason"
