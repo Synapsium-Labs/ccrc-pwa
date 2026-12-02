@@ -3958,7 +3958,8 @@ coordinator now**. If the owner or its coordinator changed between the composer'
 the text is kept, and the composer asks again, with Send off until it has the answer. A send the server refused keeps the text
 in the box and in this tab, so it comes back when the composer is opened again on that section; text closed without a send is
 not kept. When no answer came back, or one that could not be read, the composer says it is not known whether the comment was
-sent and keeps the text: sending it unchanged cannot make a second comment, and an edit first is warned that it may. The
+sent and keeps the text: sending it unchanged cannot make a second comment, and an edit first is warned that it may; the warning
+holds across a later refusal and across closing and reopening the composer, until a send is accepted. The
 composer stays open, with its text and section, while the document is listed again. Back does not close the composer first: it
 leaves the page or closes the drawer, and text no send refused goes with it. The coordinator reads and
 answers through `ccrc-api comments …`; a comment's words reach the coordinator only inside a fenced envelope.

@@ -136,11 +136,16 @@ export const sendRefusalSentence = (word: string, ctx: RefusalContext = {}): str
 /** What a send was made for: its text and its draft key (the pin and the lines). */
 export interface SentFor { readonly text: string; readonly key: string }
 
-/** Does the composer say the next send may be a second comment? After a send whose outcome was unknown (`unknown`), while the
- *  text or the section now differs from what it was sent for (`current`; null: no section chosen), because an edit takes a new
- *  request id and the earlier send may have arrived. An unedited retry reuses the id and cannot make a second comment. */
-export const maybeSecondComment = (unknown: SentFor | null, current: SentFor | null): boolean =>
-  unknown !== null && (current === null || current.text !== unknown.text || current.key !== unknown.key);
+/** Does the composer say the next send may be a second comment? After a send whose outcome was unknown, while the text or the
+ *  section now differs from what ANY such send (`unknown`: all of them since the last accepted send) was made for (`current`;
+ *  null: no section chosen), because an edit takes a new request id and an earlier send may have arrived. An unedited retry of
+ *  one of them reuses its id and cannot make a second comment of that one, but can of another that differs. */
+export const maybeSecondComment = (unknown: readonly SentFor[], current: SentFor | null): boolean =>
+  unknown.some((u) => current === null || current.text !== u.text || current.key !== u.key);
+
+/** The record of unknown-outcome sends with one more; an identical one is not added twice. */
+export const withUnknown = (unknown: readonly SentFor[], add: SentFor): readonly SentFor[] =>
+  unknown.some((u) => u.text === add.text && u.key === add.key) ? unknown : [...unknown, add];
 
 // ===== The action's two states =====
 
@@ -184,14 +189,24 @@ export function explicitHeading(fragment: string | null, headings: readonly Rend
 /** The `sessionStorage` key of an unsent draft: per pin and lines, and nothing else. */
 export const draftKey = (pin: DocPin, line: number, lineEnd: number): string => `docs-comment-draft:${docListPinKey(pin)}:${line}-${lineEnd}`;
 
-/** A saved draft: the text and the request id it was sent under. Anything else stored is no draft. */
-export function readDraft(raw: string | null): { readonly requestId: string; readonly text: string } | null {
+/** A saved draft: the text, the request id it was sent under, and the sends of unknown outcome kept beside them (`unknown`; a
+ *  malformed field reads as none, entry by entry). Anything else stored is no draft. */
+export function readDraft(raw: string | null): { readonly requestId: string; readonly text: string; readonly unknown: readonly SentFor[] } | null {
   if (raw === null) return null;
   try {
     const v: unknown = JSON.parse(raw);
     if (typeof v !== 'object' || v === null) return null;
-    const { requestId, text } = v as { requestId?: unknown; text?: unknown };
-    return typeof requestId === 'string' && DOC_COMMENT_REQUEST_ID_RE.test(requestId) && typeof text === 'string' ? { requestId, text } : null;
+    const { requestId, text, unknown } = v as { requestId?: unknown; text?: unknown; unknown?: unknown };
+    if (typeof requestId !== 'string' || !DOC_COMMENT_REQUEST_ID_RE.test(requestId) || typeof text !== 'string') return null;
+    const kept: SentFor[] = [];
+    if (Array.isArray(unknown)) {
+      for (const e of unknown as unknown[]) {
+        if (typeof e !== 'object' || e === null) continue;
+        const { text: t, key: k } = e as { text?: unknown; key?: unknown };
+        if (typeof t === 'string' && typeof k === 'string') kept.push({ text: t, key: k });
+      }
+    }
+    return { requestId, text, unknown: kept };
   } catch {
     return null;
   }

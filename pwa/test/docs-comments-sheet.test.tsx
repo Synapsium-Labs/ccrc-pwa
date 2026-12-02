@@ -12,7 +12,7 @@ import type { ReactNode } from 'react';
 import { DocComments, DocCommentsMount } from '../src/docs/comments/DocComments';
 import type { FileSlot } from '../src/docs/useDocsVisit';
 import { UNREACHABLE } from '../src/docs/comments/commentWire';
-import { draftKey } from '../src/docs/comments/commentWords';
+import { COMMENT_TEXT, draftKey } from '../src/docs/comments/commentWords';
 
 const COMMIT = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 const PIN: DocPin = { kind: 'committed', commit: COMMIT, servedRef: 'refs/heads/main', section: 'specs', path: 'a.md' };
@@ -317,6 +317,33 @@ describe('a send, a refusal and a retry', () => {
     await act(async () => { fireEvent.click(sendButton()); });
     type('same words, edited');
     expect(screen.queryByText(/may be a second comment/)).toBeNull();
+  });
+  it('keeps the warning after a later edited send the server refused (F1)', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'unreachable' }).mockResolvedValueOnce({ ok: false, word: 'too-many' });
+    await openComposer('plan');
+    type('same words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    type('same words, edited');
+    expect(screen.getByText(COMMENT_TEXT.maybeSecond)).toBeTruthy();
+    await act(async () => { fireEvent.click(sendButton()); });
+    expect(screen.getByRole('status').textContent ?? '').toContain('Nothing was sent');
+    type('same words, edited again');
+    expect(screen.getByText(COMMENT_TEXT.maybeSecond)).toBeTruthy();
+  });
+  it('keeps the warning when the composer is closed and opened again on the section (F2)', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'unreachable' });
+    await openComposer('plan');
+    type('same words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    fireEvent.keyDown(textArea(), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByText('Comment on this section')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    await screen.findByText('Comment on this section');
+    await settle();
+    expect(textArea().value).toBe('same words');
+    expect(screen.queryByText(COMMENT_TEXT.maybeSecond)).toBeNull();
+    type('same words, edited');
+    expect(screen.getByText(COMMENT_TEXT.maybeSecond)).toBeTruthy();
   });
   it('asks the destination again on owner-changed', async () => {
     send.mockResolvedValueOnce({ ok: false, word: 'owner-changed' });

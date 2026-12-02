@@ -7,9 +7,11 @@
 // until a section is chosen and the text passes the text rule (`admitNoteText`); the box holds the raw text, which the server
 // runs the rule on again.
 //
-// A REFUSED SEND KEEPS THE TEXT: in the box, and in the tab's storage under `draftKey` (the value holds the text and the request
-// id; the key holds the pin and the lines only). An accepted send removes the key. The request id is minted once per comment and
-// reused on a retry while the text and the section are what the last attempt sent; an edit of either mints a new one.
+// A REFUSED SEND, OR ONE WHOSE OUTCOME IS UNKNOWN, KEEPS THE TEXT: in the box, and in the tab's storage under `draftKey` (the value
+// holds the text, the request id and the record of unknown-outcome sends; the key holds the pin and the lines only). The record
+// stays with the text, across a later refusal and a close and reopen, until a send is accepted, which removes the key. The request
+// id is minted once per comment and reused on a retry while the text and the section are what the last attempt sent; an edit of
+// either mints a new one.
 //
 // EVERY WORD A PERSON OR THE SERVER WROTE is a React text child: no raw HTML, no Markdown component. No log line, URL or key
 // carries the text, a label or an answer.
@@ -25,7 +27,7 @@ import { fillSentence } from '../docsText';
 import { COMMENT_STACK } from './CommentList';
 import {
   COMMENT_TEXT, counterLine, draftKey, explicitHeading, headingChoices, maybeSecondComment, mintRequestId, outcomeUnknown, pinShort, readDraft,
-  sendRefusalSentence, type SentFor,
+  sendRefusalSentence, withUnknown, type SentFor,
 } from './commentWords';
 
 /** The headings job's state, as the composer is told it. */
@@ -71,7 +73,8 @@ export function CommentSheet(p: {
   const [sent, setSent] = useState<DocCommentReceipt | null>(null);
   const attempt = useRef<Attempt | null>(null);
   // What the last send was made for, when its outcome is unknown (no answer, or one that could not be read).
-  const [unknown, setUnknown] = useState<SentFor | null>(null);
+  // Every such send since the last accepted one: a refusal of a later send does not clear them, and they are saved with the draft.
+  const [unknown, setUnknown] = useState<readonly SentFor[]>([]);
   const selectId = useId();
 
   // Opening on a section, or moving to one, with an empty box: a draft saved for it comes back, text and request id.
@@ -82,6 +85,7 @@ export function CommentSheet(p: {
     if (draft === null) return;
     attempt.current = { id: draft.requestId, text: draft.text, key: where };
     setText(draft.text);
+    setUnknown((u) => draft.unknown.reduce(withUnknown, u));
     // `text` is read, not a trigger: a draft restores into an empty box only when the section changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, heading?.line, heading?.lineEnd]);
@@ -112,11 +116,13 @@ export function CommentSheet(p: {
       return;
     }
     setStatus(sendRefusalSentence(a.word, a.programmes === undefined ? {} : { programmes: a.programmes }));
-    setUnknown(outcomeUnknown(a.word) ? { text, key: where } : null);
+    // Only an accepted send clears the record; a refusal the server answered for this send leaves the earlier unknown ones.
+    const kept = outcomeUnknown(a.word) ? withUnknown(unknown, { text, key: where }) : unknown;
+    setUnknown(kept);
     // A key-conflict means the id is spent on other content: the retry, and the kept draft, take a new one.
     const keep = a.word === 'key-conflict' ? mint() : id;
     attempt.current = { id: keep, text, key: where };
-    writeKey(where, JSON.stringify({ requestId: keep, text }), tabStorage);
+    writeKey(where, JSON.stringify({ requestId: keep, text, unknown: kept }), tabStorage);
     if (a.word === 'owner-changed') p.onDestination?.();
   };
 

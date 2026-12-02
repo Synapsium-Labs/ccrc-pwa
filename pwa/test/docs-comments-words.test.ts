@@ -9,7 +9,7 @@ import { DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
 import type { RenderedHeading } from '../src/lib/renderTree';
 import {
   COMMENT_TEXT, commentOffer, counterLine, destinationView, draftKey, explicitHeading, headingChoices, listLabels, mintRequestId,
-  maybeSecondComment, notifyOffered, outcomeUnknown, readDraft, refusalSentence, sendRefusalSentence, sentLine,
+  maybeSecondComment, notifyOffered, outcomeUnknown, readDraft, refusalSentence, sendRefusalSentence, sentLine, withUnknown,
 } from '../src/docs/comments/commentWords';
 import {
   UNREACHABLE, destinationQuery, listQuery, readDestination, readList, readNotify, readReceipt,
@@ -107,13 +107,17 @@ describe('refusal sentences', () => {
     }
   });
   it('says an edit after an unknown outcome may be a second comment, only while the edit stands', () => {
-    const sent = { text: 'a', key: 'k' };
+    const sent = [{ text: 'a', key: 'k' }];
     expect(COMMENT_TEXT.maybeSecond).toBe('The earlier send may have arrived, so this may be a second comment.');
-    expect(maybeSecondComment(null, { text: 'b', key: 'k' })).toBe(false);
+    expect(maybeSecondComment([], { text: 'b', key: 'k' })).toBe(false);
     expect(maybeSecondComment(sent, { text: 'a', key: 'k' })).toBe(false);
     expect(maybeSecondComment(sent, { text: 'b', key: 'k' })).toBe(true);
     expect(maybeSecondComment(sent, { text: 'a', key: 'k2' })).toBe(true);
     expect(maybeSecondComment(sent, null)).toBe(true);
+    // Two unknown sends: the current content equals one and differs from the other, so a send may still be a second comment.
+    const two = withUnknown(withUnknown(sent, { text: 'b', key: 'k' }), { text: 'b', key: 'k' });
+    expect(two).toHaveLength(2);
+    expect(maybeSecondComment(two, { text: 'b', key: 'k' })).toBe(true);
   });
 });
 
@@ -155,7 +159,11 @@ describe('request ids, draft keys and drafts', () => {
   });
   it('reads a saved draft only when it is well formed', () => {
     const id = mintRequestId((n) => new Uint8Array(n).fill(7));
-    expect(readDraft(JSON.stringify({ requestId: id, text: 'hello' }))).toEqual({ requestId: id, text: 'hello' });
+    expect(readDraft(JSON.stringify({ requestId: id, text: 'hello' }))).toEqual({ requestId: id, text: 'hello', unknown: [] });
+    const u = [{ text: 'a', key: 'k' }];
+    expect(readDraft(JSON.stringify({ requestId: id, text: 'hello', unknown: u }))).toEqual({ requestId: id, text: 'hello', unknown: u });
+    expect(readDraft(JSON.stringify({ requestId: id, text: 'hello', unknown: 'x' }))?.unknown).toEqual([]);
+    expect(readDraft(JSON.stringify({ requestId: id, text: 'hello', unknown: [null, 3, { text: 1, key: 'k' }, { text: 'a', key: 'k' }] }))?.unknown).toEqual(u);
     expect(readDraft(null)).toBeNull();
     expect(readDraft('not json')).toBeNull();
     expect(readDraft(JSON.stringify({ requestId: 'x', text: 'hello' }))).toBeNull();
