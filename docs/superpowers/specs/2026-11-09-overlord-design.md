@@ -3045,6 +3045,15 @@ what the operator reads there and when, and how the console spends the operator'
     Fleet.
   - **The place states its own health.** The Overlord place opens even when the readiness word (§6.4) is not `ready`.
     It then shows the word, since when, and where questions go meanwhile.
+  - **While it starts (amended 2026-12-02, §3.2.1).** With the consent on and no session bound, `homePlace` answers the
+    Throne Room too, so the operator sees why there is no Overlord yet; a designation that cannot be read still goes to
+    the Fleet, and with the consent off and nothing bound the home is the Fleet. The Throne Room's header, beside its
+    readiness word, carries one line from the start lane's cause (C86), and the controls stay where wave 299 puts
+    them: the consent is a row of Start, in the session card of Settings › The Overlord. The line reads "Confirm once to
+    start the Overlord" with the one-time prompt (C84);
+    "Starting the Overlord" while the row is pending; "Waiting on `<gate>`" with one plain sentence and a link to the one
+    card that fixes it (C85); "Could not start: `<outcome>`. Next try at `<time>`", or after the third failure "Could
+    not start: `<outcome>`" with Try again. The line never offers a tap the lane would make itself.
   - **The Fleet keeps its own path.** Today `/` is the Fleet's route. The Fleet moves to a path of its own, so its
     links and push addresses keep working. The Fleet is `/fleet` and the place is `/overlord` (the home plan, question 2).
   - **Every go-fleet door navigates to the Fleet's path, never to `/`.** Today the wordmark, the page backs and the
