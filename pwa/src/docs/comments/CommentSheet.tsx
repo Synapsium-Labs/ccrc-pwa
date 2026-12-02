@@ -1,0 +1,134 @@
+// The composer for a comment on one section (section comments SC4.2; spec 2026-11-30 §3, §5, §6). Ring L4 over @overlord/ui's
+// `Sheet`: it draws the section select, the preview of who receives the comment, the text box and Send, and makes the one send
+// call; every word and decision (the choices, the sentences, the key, the room left) is `commentWords.ts`'s.
+//
+// THE SECTION IS NEVER GUESSED: the composer starts on the heading the page's own fragment names (`explicitHeading`) or on
+// "Choose a section", and only the reader's own pick moves it. Send stays off until a section is chosen and the text passes the
+// text rule (`admitNoteText`); the box holds the raw text, which the server runs the rule on again.
+//
+// A REFUSED SEND KEEPS THE TEXT: in the box, and in the tab's storage under `draftKey` (the value holds the text and the request
+// id; the key holds the pin and the lines only). An accepted send removes the key. The request id is minted once per comment and
+// reused on a retry while the text and the section are what the last attempt sent; an edit of either mints a new one.
+//
+// EVERY WORD A PERSON OR THE SERVER WROTE is a React text child: no raw HTML, no Markdown component. No log line, URL or key
+// carries the text, a label or an answer.
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Button, SELECT, Sheet, TEXT_INPUT } from '@overlord/ui';
+import { DOC_COMMENT_TEXT_MAX, type DocCommentReceipt } from '../../../../shared/docComments';
+import type { DocPin } from '../../../../shared/docs';
+import { admitNoteText } from '../../../../shared/plainNote';
+import { api } from '../../lib/api';
+import { readKey, removeKey, tabStorage, writeKey } from '../../lib/storage';
+import type { RenderedHeading } from '../../lib/renderTree';
+import { fillSentence } from '../docsText';
+import {
+  COMMENT_TEXT, charsLeft, draftKey, explicitHeading, headingChoices, mintRequestId, pinShort, readDraft, sendRefusalSentence,
+} from './commentWords';
+
+/** The headings job's state, as the composer is told it. */
+export type HeadingsState =
+  | { readonly s: 'loading' }
+  | { readonly s: 'ready'; readonly headings: readonly RenderedHeading[] }
+  | { readonly s: 'failed' };
+
+const NO_HEADINGS: readonly RenderedHeading[] = [];
+
+/** The request id of the last attempt, with what it was sent for. */
+interface Attempt { readonly id: string; readonly text: string; readonly key: string }
+
+export function CommentSheet(p: {
+  readonly project: string;
+  readonly pin: DocPin;
+  readonly headings: HeadingsState;
+  readonly place: string | null;
+  readonly to: { readonly programme: string; readonly coordinator: string };
+  readonly onClose: () => void;
+  readonly onSent: (r: DocCommentReceipt) => void;
+  readonly onDestination?: () => void;
+}): ReactNode {
+  const list = p.headings.s === 'ready' ? p.headings.headings : NO_HEADINGS;
+  const choices = useMemo(() => headingChoices(list), [list]);
+  // The reader's own pick (null: not touched yet, so the page's explicit place stands; '' is "Choose a section").
+  const [picked, setPicked] = useState<string | null>(null);
+  const explicit = explicitHeading(p.place, list);
+  const key = picked ?? (explicit === null ? '' : `${explicit.line}-${explicit.lineEnd}`);
+  const heading = list.find((h) => `${h.line}-${h.lineEnd}` === key) ?? null;
+  const [text, setText] = useState('');
+  const [status, setStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState<DocCommentReceipt | null>(null);
+  const attempt = useRef<Attempt | null>(null);
+  const selectId = useId();
+
+  // Opening on a section, or moving to one, with an empty box: a draft saved for it comes back, text and request id.
+  useEffect(() => {
+    if (heading === null || text !== '') return;
+    const draft = readDraft(readKey(draftKey(p.pin, heading.line, heading.lineEnd), tabStorage));
+    if (draft === null) return;
+    attempt.current = { id: draft.requestId, text: draft.text, key };
+    setText(draft.text);
+    // `text` is read, not a trigger: a draft restores into an empty box only when the section changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, heading?.line, heading?.lineEnd]);
+
+  const canSend = heading !== null && !busy && sent === null && admitNoteText(text, DOC_COMMENT_TEXT_MAX).ok;
+
+  const send = async (): Promise<void> => {
+    if (heading === null || !canSend) return;
+    const prior = attempt.current;
+    const id = prior !== null && prior.text === text && prior.key === key ? prior.id : mintRequestId((n) => crypto.getRandomValues(new Uint8Array(n)));
+    attempt.current = { id, text, key };
+    const where = draftKey(p.pin, heading.line, heading.lineEnd);
+    setBusy(true);
+    setStatus(null);
+    const a = await api.sendDocComment({
+      requestId: id, project: p.project, pin: p.pin, section: { line: heading.line, lineEnd: heading.lineEnd, level: heading.level },
+      expect: { programme: p.to.programme, coordinator: p.to.coordinator }, text,
+    });
+    setBusy(false);
+    if (a.ok) {
+      removeKey(where, tabStorage);
+      setSent(a.value);
+      setStatus(fillSentence(COMMENT_TEXT.accepted, { a: a.value.sentTo }));
+      p.onSent(a.value);
+      return;
+    }
+    setStatus(sendRefusalSentence(a.word, a.programmes === undefined ? {} : { programmes: a.programmes }));
+    writeKey(where, JSON.stringify({ requestId: id, text }), tabStorage);
+    if (a.word === 'owner-changed') p.onDestination?.();
+  };
+
+  return (
+    <Sheet
+      open
+      onClose={p.onClose}
+      title={COMMENT_TEXT.title}
+      footer={
+        sent === null
+          ? <Button variant="primary" disabled={!canSend} onClick={() => { void send(); }}>{busy ? COMMENT_TEXT.sending : COMMENT_TEXT.send}</Button>
+          : <Button variant="ghost" onClick={p.onClose}>{COMMENT_TEXT.close}</Button>
+      }
+    >
+      <div className="grid gap-[var(--sp-2)]">
+        <label className="docs-row-name" htmlFor={selectId}>{COMMENT_TEXT.section}</label>
+        <select
+          id={selectId} className={SELECT} value={key} disabled={p.headings.s !== 'ready' || sent !== null}
+          onChange={(e) => setPicked(e.target.value)}
+        >
+          <option value="">{COMMENT_TEXT.chooseSection}</option>
+          {choices.map((c) => <option key={c.key} value={c.key}>{c.text}</option>)}
+        </select>
+        {p.headings.s === 'failed' && <span className="docs-row-note">{COMMENT_TEXT.noSections}</span>}
+        <span className="docs-row-note">{fillSentence(COMMENT_TEXT.readAt, { short: pinShort(p.pin) })}</span>
+        <span className="docs-row-name">{COMMENT_TEXT.to}</span>
+        <span className="docs-row-note">{fillSentence(COMMENT_TEXT.toLine, { programme: p.to.programme, session: p.to.coordinator })}</span>
+        <textarea
+          className={TEXT_INPUT} rows={6} value={text} placeholder={COMMENT_TEXT.placeholder} disabled={sent !== null}
+          aria-label={COMMENT_TEXT.action} onChange={(e) => setText(e.target.value)}
+        />
+        <span className="docs-row-note">{fillSentence(COMMENT_TEXT.left, { n: charsLeft(text) })}</span>
+        <p className="docs-note" role="status">{status}</p>
+      </div>
+    </Sheet>
+  );
+}

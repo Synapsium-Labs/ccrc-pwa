@@ -1,0 +1,362 @@
+// Section comments SC4.2: the Comment action, its composer sheet and the list of this console's comments (`docs/comments/`). The
+// api and the headings job are spies; nothing here reaches a server. Fixture words only.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { DocCommentListRow, DocCommentReceipt } from '../../shared/docComments';
+import type { DocPin } from '../../shared/docs';
+import { api } from '../src/lib/api';
+import { docsRunner } from '../src/lib/markdownRunner';
+import type { RenderedHeading } from '../src/lib/renderTree';
+import { CommentList } from '../src/docs/comments/CommentList';
+import { DocComments } from '../src/docs/comments/DocComments';
+import { UNREACHABLE } from '../src/docs/comments/commentWire';
+import { draftKey } from '../src/docs/comments/commentWords';
+
+const COMMIT = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+const PIN: DocPin = { kind: 'committed', commit: COMMIT, servedRef: 'refs/heads/main', section: 'specs', path: 'a.md' };
+const H = (line: number, label: string, id: string | null): RenderedHeading => ({ id, level: 2, line, lineEnd: line, label });
+const HEADINGS = [H(1, 'Intro', 'intro'), H(5, 'Plan', 'plan')];
+const DEST = { ok: true, value: { programme: 'programme-a', coordinator: 'lane-a' } } as const;
+const RECEIPT: DocCommentReceipt = { ok: true, id: 7, programme: 'programme-a', sentTo: 'lane-a', at: 1, replay: false };
+const ROW: DocCommentListRow = {
+  id: 1, project: 'project-a', pin: PIN as DocCommentListRow['pin'], line: 1, lineEnd: 1, level: 2, label: 'Intro', programme: 'programme-a',
+  state: 'queued', at: 1, readAt: null, answeredAt: null, erasedAt: null, text: 'first words', answer: null, sentTo: 'lane-a',
+  coordinator: 'lane-a', programmeEnded: false,
+};
+
+let dest: ReturnType<typeof vi.spyOn>;
+let list: ReturnType<typeof vi.spyOn>;
+let send: ReturnType<typeof vi.spyOn>;
+let notify: ReturnType<typeof vi.spyOn>;
+let headings: ReturnType<typeof vi.spyOn>;
+const parentKey = vi.fn();
+
+beforeEach(() => {
+  parentKey.mockReset();
+  dest = vi.spyOn(api, 'docCommentDestination').mockResolvedValue(DEST);
+  list = vi.spyOn(api, 'docComments').mockResolvedValue({ ok: true, value: { ok: true, comments: [], more: false } });
+  send = vi.spyOn(api, 'sendDocComment').mockResolvedValue({ ok: true, value: RECEIPT });
+  notify = vi.spyOn(api, 'renotifyDocComment').mockResolvedValue({ ok: true, value: { ok: true, id: 1, sentTo: 'lane-a', notifiedAt: 2, replay: false } });
+  headings = vi.spyOn(docsRunner, 'render').mockResolvedValue({ kind: 'headings', headings: HEADINGS } as never);
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  window.sessionStorage.clear();
+});
+
+const settle = async (): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+
+function mount(place: string | null = null, open = true): ReturnType<typeof render> {
+  return render(
+    <div onKeyDown={parentKey}>
+      <DocComments project="project-a" pin={PIN} source={'# Intro\n\n## Plan\n'} place={place} open={open} />
+    </div>,
+  );
+}
+
+/** Mounts, waits for the destination, taps Comment, and waits for the sheet. */
+async function openComposer(place: string | null = null): Promise<void> {
+  mount(place);
+  await settle();
+  fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+  await screen.findByText('Comment on this section');
+  await settle();
+}
+const sectionSelect = (): HTMLSelectElement => screen.getByLabelText('Section') as HTMLSelectElement;
+const textArea = (): HTMLTextAreaElement => screen.getByPlaceholderText('Plain text. 2000 characters at most.') as HTMLTextAreaElement;
+const sendButton = (): HTMLButtonElement => screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement;
+const type = (v: string): void => { fireEvent.change(textArea(), { target: { value: v } }); };
+
+describe('the action asks who receives comments first', () => {
+  it('asks on open, and is disabled and named while the destination is unanswered', async () => {
+    let answer: (v: unknown) => void = () => {};
+    dest.mockReturnValue(new Promise((r) => { answer = r; }));
+    mount();
+    expect(dest).toHaveBeenCalledWith('project-a', PIN);
+    expect(list).toHaveBeenCalledWith('project-a', 'specs', 'a.md');
+    const b = screen.getByRole('button', { name: 'Comment: Checking who receives comments…' }) as HTMLButtonElement;
+    expect(b.disabled).toBe(true);
+    await act(async () => { answer(DEST); });
+    expect((screen.getByRole('button', { name: 'Comment' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+  it('asks again on a later open, and not while closed', async () => {
+    const view = mount(null, false);
+    await settle();
+    expect(dest).not.toHaveBeenCalled();
+    view.rerender(<div><DocComments project="project-a" pin={PIN} source="# x" place={null} open /></div>);
+    await settle();
+    expect(dest).toHaveBeenCalledTimes(1);
+    view.rerender(<div><DocComments project="project-a" pin={PIN} source="# x" place={null} open={false} /></div>);
+    view.rerender(<div><DocComments project="project-a" pin={PIN} source="# x" place={null} open /></div>);
+    await settle();
+    expect(dest).toHaveBeenCalledTimes(2);
+  });
+  it('with no owner says why, disables the action and opens nothing', async () => {
+    dest.mockResolvedValue({ ok: false, word: 'document-unowned' });
+    mount();
+    await settle();
+    const b = screen.getByRole('button', { name: 'Comment' }) as HTMLButtonElement;
+    expect(b.disabled).toBe(true);
+    expect(screen.getByText('No programme owns this document.')).toBeTruthy();
+    expect(b.getAttribute('aria-describedby')).toBeTruthy();
+    fireEvent.click(b);
+    await settle();
+    expect(screen.queryByText('Comment on this section')).toBeNull();
+    expect(headings).not.toHaveBeenCalled();
+  });
+  it('while sign-in is dark disables the action with "Comments need sign-in"', async () => {
+    dest.mockResolvedValue({ ok: false, word: 'auth-off' });
+    mount();
+    await settle();
+    expect((screen.getByRole('button', { name: 'Comment' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Comments need sign-in')).toBeTruthy();
+  });
+});
+
+describe('the composer\'s section', () => {
+  it('starts on the explicit place\'s heading', async () => {
+    await openComposer('plan');
+    expect(sectionSelect().value).toBe('5-5');
+    type('a note');
+    expect(sendButton().disabled).toBe(false);
+  });
+  it('starts on no section without a place, and Send stays off (never the first heading)', async () => {
+    await openComposer(null);
+    expect(sectionSelect().value).toBe('');
+    expect(within(sectionSelect()).getAllByRole('option')[0]!.textContent).toBe('Choose a section');
+    type('a note');
+    expect(sendButton().disabled).toBe(true);
+    fireEvent.change(sectionSelect(), { target: { value: '1-1' } });
+    expect(sendButton().disabled).toBe(false);
+  });
+  it('starts on no section when the place names no heading', async () => {
+    await openComposer('nowhere');
+    expect(sectionSelect().value).toBe('');
+  });
+  it('shows "line N" for a repeated title', async () => {
+    headings.mockResolvedValue({ kind: 'headings', headings: [H(1, 'Intro', null), H(9, 'Intro', null)] } as never);
+    await openComposer(null);
+    const texts = within(sectionSelect()).getAllByRole('option').map((o) => o.textContent);
+    expect(texts).toEqual(['Choose a section', 'Intro (line 1)', 'Intro (line 9)']);
+  });
+  it('says the sections could not be listed and keeps Send off when the job fails', async () => {
+    headings.mockResolvedValue({ kind: 'not-rendered', why: 'failed' } as never);
+    await openComposer('plan');
+    expect(screen.getByText('The sections could not be listed.')).toBeTruthy();
+    type('a note');
+    expect(sendButton().disabled).toBe(true);
+  });
+  it('starts the headings job once, on the first open, with the source', async () => {
+    await openComposer(null);
+    expect(headings).toHaveBeenCalledTimes(1);
+    expect(headings.mock.calls[0]![0]).toBe('# Intro\n\n## Plan\n');
+    expect(headings.mock.calls[0]![1]).toMatchObject({ headings: true });
+  });
+  it('shows what the reader sees: the pin\'s short commit, the coordinator and the room left', async () => {
+    await openComposer('plan');
+    expect(screen.getByText('as read at a1b2c3d4')).toBeTruthy();
+    expect(screen.getByText('coordinator of programme-a (session lane-a)')).toBeTruthy();
+    expect(screen.getByText('2000 left')).toBeTruthy();
+    type('abc');
+    expect(screen.getByText('1997 left')).toBeTruthy();
+  });
+});
+
+describe('a send, a refusal and a retry', () => {
+  it('sends the raw text with the preview and the section\'s lines', async () => {
+    await openComposer('plan');
+    type('  a note  ');
+    await act(async () => { fireEvent.click(sendButton()); });
+    expect(send).toHaveBeenCalledTimes(1);
+    const ask = send.mock.calls[0]![0] as Record<string, unknown>;
+    expect(ask).toMatchObject({
+      project: 'project-a', pin: PIN, section: { line: 5, lineEnd: 5, level: 2 },
+      expect: { programme: 'programme-a', coordinator: 'lane-a' }, text: '  a note  ',
+    });
+    expect(String(ask.requestId)).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  });
+  it('keeps the text in the box and in the tab\'s storage on a refusal, and clears the key on accept', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'version-moved' });
+    await openComposer('plan');
+    type('my words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    expect(textArea().value).toBe('my words');
+    const status = screen.getByRole('status');
+    expect(status.textContent).toContain('The document changed since you opened it. Open it again to comment.');
+    expect(status.textContent).toContain('Nothing was sent; your text is kept.');
+    const key = draftKey(PIN, 5, 5);
+    const saved = JSON.parse(window.sessionStorage.getItem(key) ?? 'null') as { requestId: string; text: string };
+    expect(saved.text).toBe('my words');
+    expect(saved.requestId).toBe((send.mock.calls[0]![0] as { requestId: string }).requestId);
+    expect(window.sessionStorage.length).toBe(1);
+    await act(async () => { fireEvent.click(sendButton()); });
+    expect(window.sessionStorage.getItem(key)).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('Queued: sent to lane-a.');
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
+  });
+  it('keeps the text when no answer came at all', async () => {
+    send.mockResolvedValueOnce(UNREACHABLE);
+    await openComposer('plan');
+    type('my words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    expect(textArea().value).toBe('my words');
+    expect(window.sessionStorage.getItem(draftKey(PIN, 5, 5))).not.toBeNull();
+  });
+  it('asks the destination again on owner-changed', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'owner-changed' });
+    await openComposer('plan');
+    expect(dest).toHaveBeenCalledTimes(1);
+    type('my words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    await settle();
+    expect(dest).toHaveBeenCalledTimes(2);
+    expect(textArea().value).toBe('my words');
+  });
+  it('reuses the request id on a retry of the same text and section, and mints a new one for an edit', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'unavailable' }).mockResolvedValueOnce({ ok: false, word: 'unavailable' });
+    await openComposer('plan');
+    type('same words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    await act(async () => { fireEvent.click(sendButton()); });
+    const ids = send.mock.calls.map((c: unknown[]) => (c[0] as { requestId: string }).requestId);
+    expect(ids[1]).toBe(ids[0]);
+    type('same words, edited');
+    await act(async () => { fireEvent.click(sendButton()); });
+    const third = (send.mock.calls[2]![0] as { requestId: string }).requestId;
+    expect(third).not.toBe(ids[0]);
+  });
+  it('mints a new id when the section changes', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'unavailable' });
+    await openComposer('plan');
+    type('same words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    fireEvent.change(sectionSelect(), { target: { value: '1-1' } });
+    await act(async () => { fireEvent.click(sendButton()); });
+    const ids = send.mock.calls.map((c: unknown[]) => (c[0] as { requestId: string }).requestId);
+    expect(ids[1]).not.toBe(ids[0]);
+  });
+  it('restores a saved draft, its text and its request id, on open', async () => {
+    const id = 'AAAAAAAAAAAAAAAAAAAAAA';
+    window.sessionStorage.setItem(draftKey(PIN, 5, 5), JSON.stringify({ requestId: id, text: 'kept from before' }));
+    await openComposer('plan');
+    expect(textArea().value).toBe('kept from before');
+    await act(async () => { fireEvent.click(sendButton()); });
+    expect((send.mock.calls[0]![0] as { requestId: string }).requestId).toBe(id);
+  });
+  it('calls onSent through a re-read of the list after an accept', async () => {
+    await openComposer('plan');
+    list.mockClear();
+    type('a note');
+    await act(async () => { fireEvent.click(sendButton()); });
+    await settle();
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the list of this console\'s comments', () => {
+  const rows: DocCommentListRow[] = [
+    ROW,
+    { ...ROW, id: 2, state: 'read', readAt: 2, text: 'second words', label: 'Plan', line: 5, lineEnd: 5 },
+    { ...ROW, id: 3, state: 'answered', answeredAt: 3, text: 'third words', answer: 'the answer words', label: 'Plan', line: 9, lineEnd: 9 },
+    { ...ROW, id: 4, text: 'ended words', label: 'Ending', programmeEnded: true, coordinator: 'lane-b' },
+    { ...ROW, id: 5, text: 'led words', label: 'Led', coordinator: 'lane-b' },
+    { ...ROW, id: 6, state: 'answered', answeredAt: 3, text: null, answer: null, erasedAt: 9, label: 'Gone' },
+  ];
+  it('draws nothing for an empty list', () => {
+    const { container } = render(<CommentList comments={[]} onNotify={() => {}} />);
+    expect(container.textContent).toBe('');
+  });
+  it('shows the three states with their words, and the erased note', () => {
+    render(<CommentList comments={rows} onNotify={() => {}} />);
+    expect(screen.getByText('Comments from this console')).toBeTruthy();
+    expect(screen.getAllByRole('listitem')).toHaveLength(rows.length);
+    expect(screen.getAllByText('Queued').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Read')).toHaveLength(1);
+    expect(screen.getAllByText('Answered')).toHaveLength(2);
+    for (const w of ['first words', 'second words', 'third words', 'the answer words']) expect(screen.getByText(w)).toBeTruthy();
+    expect(screen.getByText('Its words were erased.')).toBeTruthy();
+    expect(screen.getAllByText('§ Plan (line 5)').length + screen.getAllByText('§ Plan (line 9)').length).toBe(2);
+  });
+  it('says an ended programme and a hand-over, and offers Notify only where it can act', () => {
+    const onNotify = vi.fn();
+    render(<CommentList comments={rows} onNotify={onNotify} />);
+    expect(screen.getByText('sent to lane-a; the programme has ended')).toBeTruthy();
+    expect(screen.getByText('sent to lane-a, now led by lane-b')).toBeTruthy();
+    const ended = screen.getByText('ended words').closest('li')!;
+    expect(within(ended).queryByRole('button')).toBeNull();
+    const led = screen.getByText('led words').closest('li')!;
+    fireEvent.click(within(led).getByRole('button', { name: 'Notify the coordinator now' }));
+    expect(onNotify).toHaveBeenCalledWith(5);
+    expect(screen.getAllByRole('button', { name: 'Notify the coordinator now' })).toHaveLength(2);
+  });
+  it('shows a notify outcome beside its row and disables the button while busy', () => {
+    render(<CommentList comments={[ROW]} onNotify={() => {}} notifyState={{ 1: { busy: true, said: 'Notified lane-a.' } }} />);
+    expect((screen.getByRole('button', { name: 'Notify the coordinator now' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Notified lane-a.')).toBeTruthy();
+  });
+  it('notifies through the api, says so and reads the list again', async () => {
+    list.mockResolvedValue({ ok: true, value: { ok: true, comments: [ROW], more: false } });
+    mount();
+    await settle();
+    list.mockClear();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Notify the coordinator now' })); });
+    await settle();
+    expect(notify).toHaveBeenCalledWith(1);
+    expect(screen.getByText('Notified lane-a.')).toBeTruthy();
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+  it('says a replay is already notified and a refusal in words', async () => {
+    list.mockResolvedValue({ ok: true, value: { ok: true, comments: [ROW], more: false } });
+    notify.mockResolvedValueOnce({ ok: true, value: { ok: true, id: 1, sentTo: 'lane-a', notifiedAt: 2, replay: true } });
+    mount();
+    await settle();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Notify the coordinator now' })); });
+    await settle();
+    expect(screen.getByText('Already notified.')).toBeTruthy();
+    notify.mockResolvedValueOnce({ ok: false, word: 'not-queued' });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Notify the coordinator now' })); });
+    await settle();
+    expect(screen.getByText('This comment has been read already.')).toBeTruthy();
+  });
+});
+
+describe('text is drawn as text, never as Markdown or HTML', () => {
+  const NASTY = '**x** <b>y</b>\n```js\nz\n```';
+  it('draws a comment, its answer and a label literally in the list', () => {
+    const { container } = render(
+      <CommentList comments={[{ ...ROW, text: NASTY, answer: '*a* <i>b</i>', state: 'answered', answeredAt: 2, label: '`code` <u>t</u>' }]} onNotify={() => {}} />,
+    );
+    expect(container.textContent).toContain('**x** <b>y</b>');
+    expect(container.textContent).toContain('```js');
+    expect(container.textContent).toContain('*a* <i>b</i>');
+    expect(container.textContent).toContain('`code` <u>t</u>');
+    expect(container.querySelector('strong, b, i, u, em, pre, code')).toBeNull();
+  });
+  it('keeps the same text literal in the composer and in the status after a send', async () => {
+    send.mockResolvedValueOnce({ ok: true, value: { ...RECEIPT, sentTo: '**lane** <b>x</b>' } });
+    await openComposer('plan');
+    type(NASTY);
+    expect(textArea().value).toBe(NASTY);
+    await act(async () => { fireEvent.click(sendButton()); });
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toContain('Queued: sent to **lane** <b>x</b>.');
+    expect(dialog.querySelector('strong, b, pre, code')).toBeNull();
+  });
+});
+
+describe('Escape', () => {
+  it('closes the composer and stops at the component, so a panel around it stays open', async () => {
+    await openComposer('plan');
+    fireEvent.keyDown(textArea(), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByText('Comment on this section')).toBeNull());
+    expect(parentKey).not.toHaveBeenCalled();
+  });
+  it('lets a key pressed inside the component itself bubble as before', async () => {
+    mount();
+    await settle();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Comment' }), { key: 'Escape' });
+    expect(parentKey).toHaveBeenCalledTimes(1);
+  });
+});

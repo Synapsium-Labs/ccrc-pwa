@@ -587,14 +587,14 @@ drawer's cases.
   no numbering correction: every heading's `data-line` is its own line, a quote's or a list item's included, and
   `headingAtLines` is what leaves those out. The job runs when the composer first opens.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - Every heading of SC1.1's documents comes with its lines.
   - Quote and list-item headings are left out.
   - An ordinary render runs no extra parse.
-- [ ] **Step 2: Run** them. Expected: FAIL.
-- [ ] **Step 3: Implement** the collector and the job.
-- [ ] **Step 4: Run** them. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(docs): headings with their source lines, on demand (SC4.1)`.
+- [x] **Step 2: Run** them. Expected: FAIL.
+- [x] **Step 3: Implement** the collector and the job.
+- [x] **Step 4: Run** them. Expected: PASS.
+- [x] **Step 5: Commit** `feat(docs): headings with their source lines, on demand (SC4.1)`.
 
 ### Task SC4.2: The composer, the states and the calls
 
@@ -610,7 +610,7 @@ drawer's cases.
   - `CommentSheet {project; pin; headings; place; onClose}`;
   - `CommentList {comments; onNotify}`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - The destination is asked first; with no owner, the action says why and opens nothing.
   - The composer opens on the explicit place's heading, or on no section with Send off.
   - A repeated title shows "line N".
@@ -621,10 +621,10 @@ drawer's cases.
   - A Queued comment of an ended programme reads "sent to A; the programme has ended" (spec §7), with no tap on Notify.
   - `**x**`, `<b>` and a backtick fence render literally.
   - Parts, HTML, raw views and docs-folder pages offer nothing; dark disables the action.
-- [ ] **Step 2: Run** each file. Expected: FAIL.
-- [ ] **Step 3: Implement** with text nodes only.
-- [ ] **Step 4: Run** them and `test/contrast.test.ts`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(docs): the section comment composer and its states (SC4.2)`.
+- [x] **Step 2: Run** each file. Expected: FAIL.
+- [x] **Step 3: Implement** with text nodes only.
+- [x] **Step 4: Run** them and `test/contrast.test.ts`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(docs): the section comment composer and its states (SC4.2)`.
 
 ### Task SC4.3: The page reader's mount
 

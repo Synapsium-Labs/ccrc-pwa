@@ -37,8 +37,10 @@ import { TOKEN_ROTATE_PATH } from '../../../shared/box-token';
 import { READER_LAB_RUNS_PATH, readerLabClosePath, readerLabProbePath, readerLabRunPath } from '../../../shared/readerLab';
 import {
   DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, contentClass, docsApi, type DocsFileResponse, type DocsProjectsResponse,
-  type DocsHistoryResponse, type DocsRefreshResponse, type DocsTreeResponse,
+  type DocsHistoryResponse, type DocsRefreshResponse, type DocsTreeResponse, type DocPin,
 } from '../../../shared/docs';
+import type { DocCommentSendAsk } from '../../../shared/docComments';
+import { UNREACHABLE, destinationQuery, listQuery, readDestination, readList, readNotify, readReceipt } from '../docs/comments/commentWire';
 import {
   declaredRaster, docsAnswerFromError, readDocsEnvelope, readDocsRaster, type DocsAnswer, type DocsLoaders,
   type DocsHistoryLoader,
@@ -450,6 +452,13 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     fetchLabelCards: () => readAnswer<LabelRead>('/api/labels', undefined, readLabelRead, { kind: 'no-answer' }),
     sendLabelAnswer: (id: number, answer: LabelAnswer) =>
       readAnswer<LabelSend>(`/api/labels/${id}`, jsonInit({ answer }), readLabelSend, { kind: 'no-answer' }),
+    /** The section comments' four doors (spec 2026-11-30): every answer read by `docs/comments/commentWire.ts`; only no answer is `UNREACHABLE`. */
+    docCommentDestination: (project: string, pin: DocPin) =>
+      readAnswer(`/api/doc-comments/destination?${destinationQuery(project, pin)}`, undefined, readDestination, UNREACHABLE),
+    sendDocComment: (ask: DocCommentSendAsk) => readAnswer('/api/doc-comments', jsonInit(ask), readReceipt, UNREACHABLE),
+    docComments: (project: string, section: string, path: string) =>
+      readAnswer(`/api/doc-comments?${listQuery(project, section, path)}`, undefined, readList, UNREACHABLE),
+    renotifyDocComment: (id: number) => readAnswer(`/api/doc-comments/${id}/renotify`, jsonInit(), readNotify, UNREACHABLE),
     rebootFleet: () => post('/api/fleet/reboot'),
 
     /** `GET /api/updates` — the control plane read (W2 Task 13): catalogue line,
