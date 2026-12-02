@@ -6959,13 +6959,16 @@ _auth_on_signal() {
 # ── cmd_run — a hand session with the plain role's kit (Kit W3 PR B; spec §8 W3) ──
 # `ccrc run [--project <p>] [--wrapper <lane>]` asks the server for the plain role's composed kit for the project
 # (`GET /api/kit/route`, through `ccrc-api kit route`, which reads the box token itself), then execs
-# `ccd kit-run`, which composes the launch with the fleet's own live arm, writes only its settings file under
-# `~/.cc-sessions/kit/run/`, and execs the lane's launcher here, in the person's terminal, in this directory. The
+# `ccd kit-run`, which composes the launch with the fleet's own live arm, writes its settings file and the launch's
+# credential record under `~/.cc-sessions/kit/run/` and the credential's value under `~/.cc-sessions/kit/cred/`, then
+# runs the lane's launcher as its child here, in the person's terminal, in this directory, and removes the value and
+# the record when the launcher ends (Kit W4, D-9251). The
 # project defaults to the repository this directory is in (the directory that holds its common git directory, so a
 # worktree names its parent project); the lane defaults to the roster's upstream account. THE OPERATOR'S: the speed
 # bumps of `_ccrc_operator_only` run first, and a dispatched child is refused `ccd kit-run` by its deny file. No home
-# is written (R7): `claude` run by hand, without this verb, loads its home exactly as before. No launch credential
-# yet: the gateway wave designs its server side (the coordinator's ruling on Kit W3's open choice 8).
+# is written (R7): `claude` run by hand, without this verb, loads its home exactly as before. A hand run is the
+# person's own session: it carries no session hook and no account deny file, so its credential's value is guarded by
+# its file mode alone (attribution and an accident guard on one Unix user), and its gateway calls may only read.
 cmd_run() {
   local project="" wrapper="" common="" out route why
   while [ $# -gt 0 ]; do

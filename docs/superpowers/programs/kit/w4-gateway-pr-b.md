@@ -9,8 +9,9 @@ decisions, D-9250 to D-9253) · PR A's note: `docs/superpowers/programs/kit/w4-g
 A session launched with a live kit, or a person's `ccrc run`, can now reach Linear through ccrc's gateway with no Linear key on
 the fleet box. ccd mints one random launch credential at each live launch and records its sha256 beside the pin. The `ccrc`
 package carries a small MCP server, `ccrc-mcp`, which lists and calls the gateway's tools through `ccrc-api`. The client reads
-the launch's value and sends it only as the credential header. No session's own tools may read the value, write the record or
-run the client's gateway rows. A kit names Linear by adding the built-in package `ccrc-linear` to a layer.
+the launch's value and sends it only as the credential header. No fleet session's own tools may read the value, write the record
+or run the client's gateway rows. A hand run (`ccrc run`) is the person's own session: it has no session hook and no account deny
+file, so its value is guarded by its file mode alone (§4). A kit names Linear by adding the built-in package `ccrc-linear` to a layer.
 
 What a launch credential is, plainly: attribution and an accident guard on one Unix user. Any process of that user can read
 another's files and environment, so it is no wall against a session that goes looking. It makes a cross-session use impossible
@@ -70,19 +71,35 @@ must-allow corpus (`server/test/fixtures/account-deny/must-allow.json`, eight ne
 | D-9252 | Refuse reads naming the value file | Also reads that reach it without naming it | A recursive `grep`/`rg` and the Grep tool on the registry or its `kit` directory; one open test row moved to `kit/ccrc` |
 | D-9253 | — | The service entry carries `builtin: false`; ccd holds `KIT_SERVICE_ENTRIES`, held equal to `GATEWAY_SERVICES` | The digest flag stays `ccrc`'s alone on every reader; ccd cannot import the table |
 | D-9253 | `ccrc-mcp` learns its launch from `ccrc-api whoami` | The client resolves the launch and reads the value; `ccrc-mcp` never touches it | One reader of the value |
-| D-9253 | The rig runs the whole chain and scans the fleet tree for the key | The rig measures Claude Code's leg with a stub client; the server leg and the key scan are `ccrc-mcp.test.ts`'s and the gateway tests' | The rig has no loopback ccrc server; see §5 |
+| D-9253 | The rig runs the whole chain and scans the fleet tree for the key | The rig measures Claude Code's leg with a stub client; the server leg is `ccrc-mcp.test.ts`'s and the gateway tests'; the key scan is `ccrc-mcp.test.ts`'s (§5, fix round 1) | The rig has no loopback ccrc server, and its run holds no Linear key to scan for; see §5 |
 
 ## 4. What stays open (the accident guard's named limits)
 
 After a `cd` into `~/.ccrc`: an `xargs` that runs its writer through a shell (`xargs sh -c …`), a `-C.` or `-d.` glued to the
 dot, and an option word after a redirection that follows the destination are not read as writes into it. For the credential
-value: a `grep -r` or `rg` with no path after a `cd` into `~/.cc-sessions` or its `kit`, a recursive `grep` of an ancestor above
-the registry (`~`, the home path, `/`), a `find` of either directory whose `-exec` only reads, an archive or copy of the whole
-registry, and a `..` climb. As everywhere in the account arm: `bash -c` with an assembled string, another interpreter or a script
+value (corrected in fix round 1, review 4677 F8): after a `cd` into `~/.cc-sessions` or its `kit`, a `grep -r` or `rg` with no
+path or of a relative directory such as `kit`, and a `find`; a `find` of either directory piped into `xargs cat` (its `-exec cat`
+is refused for an absolute root); `egrep -r`, `fgrep -r`, `ack` and `ag`; a glob or brace in the grep root (`ki?`,
+`{kit,run}`); a recursive `grep` of an ancestor above the registry (`~`, the home path, `/`); an archive or copy of the whole
+registry; and a `..` climb. As everywhere in the account arm: `bash -c` with an assembled string, another interpreter or a script
 file runs past it. CLAUDE.md's account bullet names these.
+
+**A hand run is not a fleet session** (review 4677 F3). `ccrc run` starts the person's own Claude Code in their terminal. It
+carries no session hook and no account deny file, before this wave and after it, so nothing refuses its tools a read of its own
+value or a `ccrc-api gateway` row. Its value is guarded by its file mode alone (0600, the person's own Unix user): attribution
+and an accident guard, as everywhere here. What bounds it: the model runs without the bypass flag, so the person answers its
+prompts; a hand launch's gateway calls may only read (`hand-write-refused`); and the pair is removed when the run ends.
 
 A `kit-run` killed by SIGKILL leaves its pair until the next hand run's sweep takes it after 8 days. A `kit/cred` that is itself a
 link is followed by the mint's `mkdir -p`, as the composer's writes already are; no session may write there.
+
+Two more, named rather than changed (review 4677 F5 and F6). F5: `kit-run` sets its TERM and HUP forwarding before the launcher's
+pid is known, so a signal in the microseconds between starting the launcher and reading its pid is forwarded to nothing (under
+the old `exec` it would have ended `kit-run` and the launcher with it). F6: the 8-day sweep keys on the value file's age, set
+once at the mint, and nothing tells a killed run from a live one, so a hand run still open after 8 days loses its value and
+record the next time any `ccrc run` starts, and its gateway calls are then refused `launch-credential-missing` until it is
+started again. Touching the value file while `kit-run` lives would need a timer in its wait loop, which wakes only on signals,
+so both stay named limits.
 
 ## 5. The rig measurement (Task 12)
 
@@ -102,8 +119,17 @@ Run once by hand on Claude Code 2.1.334 (2026-12-02), in the rig's fixture home 
 Not measured here, and why: the rig has no loopback ccrc server, so the credential's check, the kit check, the refusal words,
 the absence of the value from every frame and a second launch's refusal of the first credential are measured by
 `ccrc-mcp.test.ts` (a real `ccrc-mcp` process, the real `ccrc-api` and a real loopback server with a mock Linear fetch) and the
-gateway's own tests. That a fleet box holds no Linear key is the server's design (the key lives in the server's slot) and is the
-operator's check in §6.
+gateway's own tests.
+
+**The key scan** (fix round 1, review 4677 F2; `ccrc-mcp.test.ts`, "Task 12: … the fleet side holds no byte of the Linear key").
+Its fixture HOME stands for both boxes. After a fleet call and a hand call that both reached the Linear stand-in, the test
+searches for the fixture key's bytes in every regular file of that HOME outside the server's slot store (`~/.ccrc/linear/`, the
+one place the key may be): the registry with its credential values, digest records and pins, the client's home and its logs
+(curl's argv log). It also searches every MCP frame and the tool server's stderr. It first proves the slot store does hold the
+key, so the scan can see it, and a control plants copies in the registry and beside the client and finds both. What it does not
+scan: a Claude Code transcript. No Claude Code runs in that test, and the rig's run, which has transcripts, holds no Linear key
+anywhere (its client is a stub), so a scan there would be vacuous. On a real fleet box the operator's §6 check (c) is the same
+question asked of the box itself.
 
 ## 6. How the operator arms it (one item)
 
@@ -143,3 +169,18 @@ are fixed in the next push and pass alone.
   `node -e` one-off rather than the Write tool; it was read back whole.
 - One mail of mine was refused by the session hook's account arm because its body spelt a registry glob path in prose; it was
   reported, and sent with the paths worded instead.
+
+## 9. Fix round 1 (review 4677 at `e86197cc5a`)
+
+The review found nothing critical. The coordinator's rulings, item by item:
+
+| Item | Done | Held by |
+|---|---|---|
+| F1 (blocks) | A test sends SIGINT to `kit-run`'s whole process group, as a terminal's Ctrl-C does: `kit-run` and the launcher both keep running, the value and the record stand, and the status is the launcher's own (5). Measured red with `kit-run`'s INT trap deleted: the pair was gone while the launcher ran | `ccd-launch-credential.test.ts`, "review 4677 F1" |
+| F2 (blocks) | The key scan Task 12 asked for, built in `ccrc-mcp.test.ts`, with a control that finds planted copies; D-9253 and §5 now say exactly what it covers and what it does not (a transcript) | `ccrc-mcp.test.ts`, "Task 12: … no byte of the Linear key" |
+| F3 | A hand run has no session hook and no account deny file; the note's "In short", a §4 paragraph, the plan's expected-behaviour item 6, CLAUDE.md's sentence and `cmd_run`'s header now say so, a known limit | words |
+| F4 | After its wait loop `kit-run` takes the launcher's saved status with one more `wait`, so a forwarded signal's 128+n never replaces it. The test (a launcher that exits 0 at once on the forwarded SIGTERM) passes, but **it does not go red with the fix removed** on this box's bash 5.3.9 (3 of 3 runs green, and 20 of 20 in a standalone copy): bash keeps the exited launcher as an unreaped zombie, so the loop's `kill -0` finds it and the next `wait` returns its status. The review reproduced the race only when it forced it. The test pins the outcome; the fix is the code the review measured | `ccd-launch-credential.test.ts`, "review 4677 F4" |
+| F5, F6 | Named in §4, not changed: touching the value while `kit-run` lives would need a timer in a wait loop that wakes only on signals | words |
+| F7 | `cmd_run`'s header in `ccd/ccrc` says what `kit-run` writes and that it runs the launcher as a child | words |
+| F8 | The credential row's open shapes are corrected in the hook's comment, CLAUDE.md and §4: a `find … -exec cat` is refused for an absolute root; `find … \| xargs cat`, a `find`, `grep -r` or `rg` after a `cd`, `egrep -r`, `fgrep -r`, `ack`, `ag` and a glob or brace in the grep root are open | words |
+| F9 | One sentence in the test file's header: a child's deny-mode prefilter already wakes on any `.cc-sessions` payload, so no child row can go red when the account-mode prefilter's `grep`/`rg`/Grep wake is removed | `session-hook-launch-credential.test.ts` |

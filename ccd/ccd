@@ -46045,6 +46045,7 @@ cmd_kit_run() {   # --kit <v1:live:plain:…> --wrapper <lane> --workdir <dir>
   KIT_RUN_PID=$!
   local rc=0
   while :; do wait "$KIT_RUN_PID"; rc=$?; kill -0 "$KIT_RUN_PID" 2>/dev/null || break; done   # a trapped signal ends `wait` early
+  wait "$KIT_RUN_PID"; rc=$?   # the launcher's own saved status, never a forwarded signal's 128+n (review 4677 F4)
   exit "$rc"
 }
 

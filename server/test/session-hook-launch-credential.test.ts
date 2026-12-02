@@ -15,6 +15,11 @@
  * settings file (also rows of `fixtures/account-deny/must-allow.json`). Each refusing group goes red with its piece of the
  * hook removed (measured: see the PR's note). An accident guard, as the whole arm is.
  *
+ * One piece is red for the top-level session and the coordinator only, by design (review 4677 F9): the account-mode
+ * prefilter's `grep`, `rg` and Grep-tool wake. A child's deny-mode prefilter already wakes on any payload that names
+ * `.cc-sessions` at all, so every row here reaches the program for a child with that piece removed, and no child row can
+ * go red on it.
+ *
  * Runs `ccd/session-hook.sh` for real in a fixture HOME (`session-hook-account-deny.test.ts`'s harness). Never the live HOME.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

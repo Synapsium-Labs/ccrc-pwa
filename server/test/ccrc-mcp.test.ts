@@ -24,7 +24,7 @@ import { kitDigestOf } from '../src/kit/decideKit.js';
 import { CCRC_API, ghContainedEnv, harnessBin } from './ccdWsHelpers.js';
 import { writeClientHome } from './ccrcApiClient.js';
 import { loopbackCurlFront } from './containedTools.js';
-import { PROXY_TOKEN, SESSION, proxyRig, seedSlot, type ProxyRig } from './linearProxyRig.js';
+import { PROXY_TOKEN, SESSION, WS, proxyRig, seedSlot, type ProxyRig } from './linearProxyRig.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
 const MCP = path.resolve(__dirname, '../../ccd/kit/ccrc-mcp.mjs');
@@ -385,6 +385,58 @@ describe('each refusal word is the tool error\'s whole text', () => {
     expect(await toolNames(s)).toEqual([]);
     expect((await callTool(s, 'linear_issue', { id: 'AAA-12' })).isError).toBe(true);
     expect(s.err()).toBe('');
+  });
+});
+
+// ─── Task 12's key scan: the fleet side holds no byte of the Linear key ────────────────────────────────────────────
+//
+// The fixture HOME stands for both boxes: the server's Linear slot store (`~/.ccrc/linear/`, the one place the key may be)
+// and the fleet side (the registry with its credentials, records and pins, the client's home, its logs). After calls that
+// reached Linear, every file of that HOME outside the slot store, every MCP frame and the tool server's stderr is searched
+// for the fixture key's bytes. No Claude Code runs here, so there is no transcript to scan; the rig's run, which has one,
+// holds no Linear key anywhere (its client is a stub), so a scan there would be vacuous.
+
+/** Every regular file under `root` (links are not followed), less `skip` and what is under it, whose bytes hold `needle`. */
+function holdersOf(root: string, needle: string, skip: string): string[] {
+  const bytes = Buffer.from(needle, 'utf8');
+  const found: string[] = [];
+  const walk = (d: string): void => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (p === skip) continue;
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile() && fs.readFileSync(p).includes(bytes)) found.push(path.relative(root, p));
+    }
+  };
+  walk(root);
+  return found.sort();
+}
+const slotStore = (g: Rig): string => path.join(g.r.ccrcDir, 'linear');
+
+describe('Task 12: after calls that reached Linear, the fleet side holds no byte of the Linear key', () => {
+  it('a fleet call and a hand call: no file of the fixture HOME outside the slot store, no frame and no stderr holds the key', async () => {
+    const g = await rig();
+    expect(holdersOf(g.r.ccrcDir, WS.a.key, ''), 'the slot store holds the key (the scan can see it)').not.toEqual([]);
+    g.fleet();
+    const fleet = mcp(g);
+    expect((await callTool(fleet, 'linear_issue', { id: 'AAA-12' })).isError).toBe(false);
+    g.hand();
+    const hand = mcp(g, { CCRC_LAUNCH_ID: HAND, TMUX_PANE: undefined });
+    expect((await callTool(hand, 'linear_issue', { id: 'AAA-12' })).isError).toBe(false);
+    expect(g.r.calls.filter((c) => c.op === 'Issue').length, 'both calls reached the Linear stand-in').toBe(2);
+    expect(holdersOf(g.home, WS.a.key, slotStore(g)), 'a fleet-side file holds the Linear key').toEqual([]);
+    for (const s of [fleet, hand]) {
+      expect(s.out.filter((l) => l.includes(WS.a.key)), 'an MCP frame holds the Linear key').toEqual([]);
+      expect(s.err().includes(WS.a.key), 'the tool server\'s stderr holds the Linear key').toBe(false);
+    }
+  });
+
+  it('control: a copy of the key planted in the registry, or in a log beside the client, is found', async () => {
+    const g = await rig();
+    fs.mkdirSync(path.join(g.reg, 'kit', 'run'), { recursive: true });
+    fs.writeFileSync(path.join(g.reg, 'kit', 'run', 'planted.log'), `x ${WS.a.key} y\n`);
+    fs.writeFileSync(path.join(g.home, 'curl-argv'), `--header ${WS.a.key}\n`);
+    expect(holdersOf(g.home, WS.a.key, slotStore(g))).toEqual(['.cc-sessions/kit/run/planted.log', 'curl-argv']);
   });
 });
 

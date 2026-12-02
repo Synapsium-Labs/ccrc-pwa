@@ -353,6 +353,55 @@ while :; do sleep 0.1; done`);
     } finally { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } }
   }, 40_000);
 
+  /** Starts kit-run in a process group of its own (as a terminal's foreground job), waits until the launcher has written
+   *  kit-run's pid, and hands back the child and its exit. */
+  const startKitRun = async (): Promise<{ child: ReturnType<typeof spawn>; done: Promise<number | null> }> => {
+    const child = spawn('bash', KIT_RUN_ARGS(), {
+      env: ghContainedEnv(h.home, h.env(), { systemd: true, tmux: true, net: true }), cwd: h.home, stdio: ['ignore', 'ignore', 'pipe'], detached: true,
+    });
+    const done = new Promise<number | null>((res) => child.on('exit', (code) => res(code)));
+    const pidFile = dir('kit-run-pid');
+    for (let i = 0; i < 600 && !fs.existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(Number(fs.readFileSync(pidFile, 'utf8').trim()), 'the launcher\'s parent is kit-run itself').toBe(child.pid);
+    return { child, done };
+  };
+  const waitFor = async (f: string): Promise<boolean> => {
+    for (let i = 0; i < 400 && !fs.existsSync(f); i++) await new Promise((r) => setTimeout(r, 50));
+    return fs.existsSync(f);
+  };
+
+  it('review 4677 F1: a Ctrl-C (SIGINT to the whole foreground group) leaves kit-run and the launcher running, and the pair standing', async () => {
+    launcher(`trap 'echo int > "$HOME/got-int"' INT
+echo $PPID > "$HOME/kit-run-pid"
+while [ ! -e "$HOME/release" ]; do sleep 0.1; done
+exit 5`);
+    const { child, done } = await startKitRun();
+    try {
+      process.kill(-child.pid!, 'SIGINT');   // the group, as the terminal sends it
+      expect(await waitFor(dir('got-int')), 'the launcher saw the SIGINT').toBe(true);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(child.exitCode, 'kit-run is still running after the SIGINT').toBeNull();
+      expect(handPairs().length, 'the value and the record still stand while the launcher runs').toBe(2);
+      fs.writeFileSync(dir('release'), '');
+      const code = await Promise.race([done, new Promise<'hung'>((r) => setTimeout(() => r('hung'), 20_000))]);
+      expect(code, 'the status is the launcher\'s own').toBe(5);
+      expect(handPairs(), 'the pair goes when the launcher ends').toEqual([]);
+    } finally { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } }
+  }, 40_000);
+
+  it('review 4677 F4: a launcher that exits 0 at once on the forwarded SIGTERM gives kit-run status 0, never 143', async () => {
+    launcher(`trap 'exit 0' TERM
+echo $PPID > "$HOME/kit-run-pid"
+while :; do :; done`);
+    const { child, done } = await startKitRun();
+    try {
+      process.kill(child.pid!, 'SIGTERM');   // kit-run alone; it forwards the signal
+      const code = await Promise.race([done, new Promise<'hung'>((r) => setTimeout(() => r('hung'), 20_000))]);
+      expect(code).toBe(0);
+      expect(handPairs()).toEqual([]);
+    } finally { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } }
+  }, 40_000);
+
   it('a refused hand run (a package not in the store) writes no credential', () => {
     launcher();
     fs.rmSync(dir('.ccrc', 'kit', 'pkg-a'), { recursive: true });

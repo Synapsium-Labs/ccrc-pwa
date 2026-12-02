@@ -164,9 +164,12 @@ real values: `deploy/reference-fleet.md` (gitignored).
   store, do a name spelled with an ANSI-C escape (an octal or hex escape inside `$'…'`), a glob or brace in the ccrc home's
   own name (`~/.cc[r]c`), `ln` or `install` into `~/.ccrc`, a non-recursive copy of a file named `kit` into it, and, after a
   `cd` into it, an `xargs` that runs its writer through a shell (`xargs sh -c …`), a `-C.` or `-d.` glued to the dot, and an
-  option word after a redirection that follows the destination; for the credential value, a `grep -r` or `rg` with no path
-  after a `cd` into `~/.cc-sessions` or its `kit`, a recursive `grep` of an ancestor above the registry (`~`, `/`), a `find` of either whose `-exec` only reads, an archive or copy of the
-  whole registry, and a `..` climb. The same three
+  option word after a redirection that follows the destination; for the credential value, after a `cd` into `~/.cc-sessions`
+  or its `kit` a `grep -r` or `rg` with no path or of a relative directory and a `find`, a `find` of either piped into
+  `xargs cat`, `egrep -r`, `fgrep -r`, `ack` and `ag`, a glob or brace in the grep root, a recursive `grep` of an ancestor
+  above the registry (`~`, `/`), an archive or copy of the whole registry, and a `..` climb; and a hand run (`ccrc run`)
+  is the person's own session, with no session hook and no deny file, so its credential is guarded by its file mode alone.
+  The same three
   layers refuse a write of the roster `~/.ccrc/accounts.json` or its mirror `~/.ccrc/accounts.sh` and a direct run of
   `deploy/account-op.mjs` (matched by the script's name, in any path; reads of all three stay open), because they carry the
   billing and continuity facts that relax a serviceability gate; it is an accident guard there too. **Switching

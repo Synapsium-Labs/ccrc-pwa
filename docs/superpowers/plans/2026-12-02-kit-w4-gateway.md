@@ -85,7 +85,9 @@ Ledger: `docs/superpowers/programs/kit.md`. Wave 6's notes: `docs/superpowers/pr
    Tests in Tasks 2, 3 and 5. Hand writes are a known limit of this wave, owned by the Linear programme.
 6. **A session's Bash reading or printing the credential** (`cat`, `head`, `cp` of `~/.cc-sessions/kit/cred/*`, or
    `ccrc-api gateway call` typed by hand). Expected: refused by the hook for a top-level session, a coordinator, a child
-   and each one's subagent, and by the deny file's Read rule. Tests in Tasks 9 and 11.
+   and each one's subagent, and by the deny file's Read rule. Tests in Tasks 9 and 11. These are fleet sessions: a hand
+   run (`ccrc run`) is the person's own session and gets no session hook and no account deny file, in this wave as
+   before, so its value is guarded by its file mode alone, a known limit (review 4677 F3).
 
 ---
 
@@ -413,4 +415,8 @@ The programme coordinator issued D-9250 to D-9253 to PR B (run 4658). The task n
   for its launch: the client resolves it itself (`CCRC_LAUNCH_ID`, else the pane) and reads the value, so `ccrc-mcp` never
   touches it. The rig measures Claude Code's leg (the package's `.mcp.json` loaded, a tool listed and called) with a stub client;
   the server's leg (credential, kit, refusal words, no value in any frame) is measured by `ccrc-mcp.test.ts` against a real
-  loopback server, and the fleet-tree scan for a Linear key is that test's and the gateway tests', not the rig's.
+  loopback server. The scan for the Linear key is that test's too (fix round 1, review 4677 F2): after a fleet call and a
+  hand call that reached the Linear stand-in, no file of the fixture HOME outside the server's slot store
+  (`~/.ccrc/linear/`), which holds the registry, the credentials, records and pins and the client's logs, no MCP frame and
+  no stderr of the tool server holds a byte of the fixture key, and a planted copy is found. No Claude Code transcript is
+  scanned: none exists in that test, and the rig's run, which has one, holds no Linear key anywhere (its client is a stub).

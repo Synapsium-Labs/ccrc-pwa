@@ -5700,8 +5700,10 @@ fi
 # `globw`; with a further component, or in a `grep`/`rg` line), a recursive `grep` or `rg` of `~/.cc-sessions` or
 # `~/.cc-sessions/kit`, the Grep tool on either, and after a `cd` into either a relative name or glob that can reach it or a
 # `grep`/`rg` of `.` (the kit directory's other files, its listing, the package and a run's settings file stay readable;
-# not covered: `grep -r` or `rg` with no path after that `cd`, a `find` of either directory whose `-exec` only reads, an
-# archive or copy of the whole registry, and a `..` climb into it), a write under
+# not covered, review 4677 F8: after that `cd`, a `grep -r` or `rg` with no path or of a relative directory such as `kit`,
+# and a `find`; a `find` of either directory piped into `xargs cat` (its `-exec cat` is refused for an absolute root);
+# `egrep -r`, `fgrep -r`, `ack` and `ag`; a glob or brace in the grep root (`ki?`, `{kit,run}`); a recursive `grep` of an
+# ancestor above the registry (`~`, `/`); an archive or copy of the whole registry; and a `..` climb into it), a write under
 # `~/.cc-sessions/.auth` or `.accounts`, a write of the roster `~/.ccrc/accounts.json` or its mirror `accounts.sh`
 # (`ARF`, `APRF` for the edit tools; reads stay open), a write under `~/.cc-sessions/kit/` (the ccrc package) or of a
 # session's `<id>.kit`, `<id>.kitpin` or launch credential digest record `<id>.launchcred` (Kit W4; every row below that reads
