@@ -16,7 +16,6 @@ import { SkinSetProvider } from '../src/skins/frame';
 import { REFINED_SET } from '../src/skins/refined/parts';
 import { INSTRUMENT_SET } from '../src/skins/instrument/parts';
 import { InspectorSections } from '../src/inspector/InspectorSections';
-import { InspectorRail } from '../src/skins/refined/InspectorRail';
 import { navigate } from '../src/lib/router';
 import { createSessionStore, getSessionStore } from '../src/stores/session';
 import type { SessionStreamMsg } from '../../shared/api';
@@ -573,15 +572,6 @@ describe('the card at a desk, and the rail (one instance per width)', () => {
     expect(sec.textContent).toContain('3 running · 1 finished');
     expect(sec.querySelectorAll('.helpers-main [data-helper-row]')).toHaveLength(3);
     expect(within(sec as HTMLElement).getByRole('button', { name: /Finished · last 10 min \(1\)/ })).toBeTruthy();
-  });
-
-  it('Refined\'s own rail places the Helpers section at 1600', () => {
-    stubWidth(1600);
-    act(() => navigate(`/s/${ID}`));
-    act(() => getSessionStore(ID).getState().apply({ type: 'workflows', workflows: [], agents: RUNNING }));
-    const r = render(<InspectorRail />);
-    const sections = [...r.container.querySelectorAll('[data-section]')].map((e) => e.getAttribute('data-section'));
-    expect(sections).toContain('helpers');
   });
 
   it('the rail section renders nothing for a session with no helpers (a characterization pin)', () => {

@@ -1,12 +1,10 @@
-// The inspector's shared sections and Refined's rail (W2 Task S8, D-5474; spec §5.1 and §5.3, Inspector).
+// The inspector's shared sections (W2 Task S8, D-5474; spec §5.1 and §5.3, Inspector). Refined's rail, which placed them
+// until the session overview card, is gone (wave F); the card places them now.
 //
 // RED FIRST, and what each case catches:
-//   the rail at `min-width: 1440px` ....................................... "…renders at 1600 and not at 1599…"
 //   the column keeps the task strip at 1600 ............................... "…one instance per width"
-//   a section re-implemented inside `InspectorRail.tsx` .................... "…are the shared components"
 //   `useInspectorSession` reads the id from a prop the frame never passes .. "…nothing off a session route"
 //   the section ignores `tasksTouchedAt` (D-5372 lost at >=1600) ............ "…a stale plan is a plan left open"
-//   a section re-implemented as an arrow or an aliased import .............. "…the same markup as the shared ones"
 //   the model and effort doors named by their value alone .................. "…named by their field"
 //   the routing tail's nowrap rule removed from inspector.css ................ "…its rule is nowrap"
 //   "set effort" typed again in routingLine.ts or the header (C12 item 1) ... "…the header chip's, written once"
@@ -14,7 +12,6 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { ReactNode } from 'react';
 import { TASKS_STALE_MS, type AccountUsage, type FleetSession, type MailSummary, type TaskItem } from '../../shared/api';
 import {
   HelpersSection, HistorySection, InspectorSections, LaneSection, MailSection, PrSection, RoutingSection, TasksSection,
@@ -27,7 +24,6 @@ import { routingLine } from '../src/session/routingLine';
 import { SessionScreen } from '../src/screens/SessionScreen';
 import { SkinSetProvider } from '../src/skins/frame';
 import { INSTRUMENT_SET } from '../src/skins/instrument/parts';
-import { InspectorRail } from '../src/skins/refined/InspectorRail';
 import { REFINED_SET } from '../src/skins/refined/parts';
 import { createFleetStore, useFleetStore } from '../src/stores/fleet';
 import { createSessionStore, getSessionStore } from '../src/stores/session';
@@ -131,9 +127,9 @@ describe('the inspector sections', () => {
         expect(r.container.innerHTML, `${p} ${S.name}`).toBe('');
         r.unmount();
       }
-      const rail = render(<Rail />);
-      expect(rail.container.innerHTML, p).toBe('');
-      rail.unmount();
+      const all = render(<InspectorSections />);
+      expect(all.container.innerHTML, p).toBe('');
+      all.unmount();
     }
   });
 
@@ -265,7 +261,7 @@ describe('a section with nothing to show renders nothing (desktop polish T3d, D-
     goTo(`/s/${BARE}`);
     // No fleet row yet (a deep link), no tasks, no mail, no usage reading.
     act(() => useFleetStore.setState({ sessions: [], usage: null }));
-    let r = render(<Rail />);
+    let r = render(<InspectorSections />);
     expect(sectionIds(r.container)).toEqual(['history']);
     r.unmount();
 
@@ -274,7 +270,7 @@ describe('a section with nothing to show renders nothing (desktop polish T3d, D-
       sessions: [fleetSession({ id: BARE, wrapper: 'lane-a', home: 'lane-a', project: 'project-a', model: 'model-x', effort: 'high' })],
       usage: [],
     }));
-    r = render(<Rail />);
+    r = render(<InspectorSections />);
     expect(sectionIds(r.container)).toEqual(['routing', 'history']);
     r.unmount();
   });
@@ -438,39 +434,10 @@ describe('a section with nothing to show renders nothing (desktop polish T3d, D-
   });
 });
 
-/** The rail itself. Refined's set places it no more (session overview card, wave B: the overview card holds its sections
- *  in the session pane), but the file stands until wave F retires it, so its cases render it directly. */
-function Rail(): ReactNode {
-  expect(REFINED_SET.Inspector, "Refined's set places no inspector from wave B").toBeNull();
-  return <InspectorRail />;
-}
-
-describe("Refined's inspector rail", () => {
-  it("Refined's rail renders at 1600 and not at 1599, only on a session route", () => {
-    goTo(`/s/${ID}`);
-    stubWidth(1600);
-    let r = render(<Rail />);
-    expect(r.container.querySelector('.ref-inspector')).not.toBeNull();
-    expect(r.container.querySelectorAll('[data-section]').length).toBe(6);
-    r.unmount();
-
-    stubWidth(1599);
-    r = render(<Rail />);
-    expect(r.container.innerHTML).toBe('');
-    r.unmount();
-
-    stubWidth(1920);
-    goTo('/');
-    r = render(<Rail />);
-    expect(r.container.innerHTML).toBe('');
-    r.unmount();
-
-    // The stylesheet gives the rail its 320 track at the same width, and an empty aside no cell.
-    const css = readFileSync(path.join(SRC, 'skins/refined/refined.css'), 'utf8');
-    expect(css).toMatch(/@media \(min-width: 1600px\)\s*\{[^@]*minmax\(0, 1fr\) 320px/);
-    expect(css).toMatch(/\.ref-frame > \.shell-inspector:empty\s*\{\s*display: none;/);
-  });
-
+// Refined's inspector rail is gone (session overview card, wave F): the overview card holds its sections in the session
+// pane at every desk width, so the rail's own cases (its width gate, its source scan, its markup against the shared
+// sections) went with it. The card's order is `overview-sections.test.tsx`'s, its placement `overview-card.test.tsx`'s.
+describe('the strips beside the overview card', () => {
   // Session overview card, wave B (B3): the overview card in the session pane holds the strips at every desk width, in
   // both skins, open or not; on a phone they stay in the chat. The card's own suite (`overview-card.test.tsx`) places it.
   it('at a desk the task and mail strips are not in the column, in either skin; below 900 they are (one instance per width)', () => {
@@ -509,39 +476,10 @@ describe("Refined's inspector rail", () => {
     expect(strips(1920, INSTRUMENT_SET)).toEqual({ task: false, mail: false });
     expect(strips(390, INSTRUMENT_SET)).toEqual({ task: true, mail: true });
   });
-
-  it("the rail's sections are the shared components", () => {
-    const src = readFileSync(path.join(SRC, 'skins/refined/InspectorRail.tsx'), 'utf8');
-    const code = src.replace(/^\s*\/\/.*$/gm, '');
-    for (const name of ['TasksSection', 'MailSection', 'PrSection', 'RoutingSection', 'LaneSection', 'HistorySection']) {
-      expect(code, name).toMatch(new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from '\\.\\./\\.\\./inspector/`));
-      expect(code, name).toContain(`<${name} />`);
-    }
-    // It defines one component, the rail, and reads no store itself: no arrow component, no aliased import.
-    expect([...code.matchAll(/\bfunction\s+(\w+)/g)].map((m) => m[1])).toEqual(['InspectorRail']);
-    expect(code).not.toMatch(/\bconst\s+[A-Z]\w*\s*=/);
-    expect(code).not.toMatch(/import \{[^}]*\bas\b[^}]*\}/);
-    expect(code).not.toMatch(/getSessionStore|useSyncExternalStore|useFleetStore|<section|<ol\b|<Meter|MailStrip|PrKeycap/);
-  });
-
-  it("the rail's sections render the same markup as the shared ones, in the spec's order", () => {
-    stubWidth(1600);
-    goTo(`/s/${ID}`);
-    const rail = render(<Rail />);
-    // React's generated ids differ between two renders; everything else must match.
-    const markup = (e: Element): string => e.outerHTML.replace(/_r_\w+_/g, 'ID');
-    const railSections = [...rail.container.querySelectorAll('[data-section]')].map(markup);
-    rail.unmount();
-    const shared = render(<InspectorSections />);
-    const sharedSections = [...shared.container.querySelectorAll('[data-section]')].map(markup);
-    shared.unmount();
-    expect(railSections).toHaveLength(6);
-    expect(railSections).toEqual(sharedSections);
-  });
 });
 
 // Session overview card, plan wave A, task A1 (the coordinator's ruling of 2026-11-30: the count and the fold are the
-// card's, opt-in by `fold`; the rail passes nothing and renders as on main until wave F retires it).
+// card's, opt-in by `fold`; a section given no `fold` draws as the rail drew it, which wave F deleted).
 //   a count not in the heading, or not heard with it ....................... "…its count in the heading a reader hears"
 //   the fold sliced by a literal, or its door not wired to the list ......... "…draws OVERVIEW_ROWS, then show N more"
 //   MailStrip handed every delivery under a fold ............................ "…Mail is sliced the same way"
@@ -649,20 +587,6 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     fireEvent.click(screen.getByRole('button', { name: `show ${7 - OVERVIEW_ROWS} more` }));
     expect(head()).toContain('7 running');
     expect(head()).toContain('tokens not known for 7 workflows');
-  });
-
-  // Wave B, B0 (review 4450 F5): the rail itself, not the bare sections, so `<HelpersSection fold />` written into the rail
-  // reds here. It stands until wave F retires the rail.
-  it("the rail's own Helpers section has no count and no fold", () => {
-    const running = Array.from({ length: 7 }, (_, i) => helper(`run-${i}`, 'running'));
-    act(() => getSessionStore(ID).getState().apply({ type: 'workflows', workflows: [], agents: running } as never));
-    const { container } = render(<InspectorRail />);
-    const helpers = container.querySelector('[data-section="helpers"]')!;
-    expect(helpers).not.toBeNull();
-    expect(within(helpers as HTMLElement).getByRole('heading', { level: 2, name: 'Helpers' })).toBeInTheDocument();
-    expect(helpers.querySelector('.insp-count')).toBeNull();
-    expect(helpers.querySelector('.insp-more')).toBeNull();
-    expect(helpers.querySelectorAll('.helpers-main > li')).toHaveLength(7);
   });
 
   it("the rail's section at the same rows shows no count and no fold (the rail as on main)", () => {
