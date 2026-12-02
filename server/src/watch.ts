@@ -348,6 +348,9 @@ import {
   type CollectClock, type CollectControlDeps, type CollectGenerations, type CollectJobOutcome, type CollectLanePort,
   collectRetireLatch,
 } from './coord/collectTempRoot.js';
+import {
+  COLLECT_KEPT_ACT, COLLECT_KEPT_RETRY_MS, COLLECT_KEPT_ROWS_MAX, collectKeptEntry, collectKeptWaits, type CollectKeptRow,
+} from './collectKeptPace.js';
 
 import { OrphanTreeBeat } from './orphanTreeBeat.js';
 import type { DiskOrphanTrees } from '../../shared/disk.js';
@@ -5594,8 +5597,9 @@ export class FleetWatcher {
     // SIX — who is asked (L1), and the calls, each on its id's queue key, the act first. None is awaited.
     const busy = new Set<string>(this.collectInFlight.keys());
     if (this.collectSlot.kind === 'kept') busy.add(this.collectSlot.id);
+    const kept = this.collectKeptNow(coord, pop.candidates);
     const offers = collectOffers({
-      candidates: pop.candidates.map((id) => collectCandidateOf(id, this.collectState.get(id), mono,
+      candidates: pop.candidates.filter((id) => !kept.has(id)).map((id) => collectCandidateOf(id, this.collectState.get(id), mono,
         CHILD_RECLAIM_SWEEP_MS, COLLECT_OBSERVE_INTERVAL_MS)),
       busy, nowMono: mono, auditsMax: COLLECT_AUDITS_PER_PASS,
       act: { slotFree: this.collectSlot.kind === 'free', flockLatched: this.collectFlockLatched,
@@ -5964,6 +5968,24 @@ export class FleetWatcher {
   private collectClearPairs(): void {
     this.collectLaneGen = ++this.collectGen;
     for (const [id, e] of this.collectState) this.collectState.set(id, collectClearPair(e));
+  }
+
+  /** Temp-root cleanup spec 2026-12-02 §4.5: the candidates whose slot only root can empty wait a day, read from ccd's
+   *  journal (L1's `collectKeptWaits`), and one this process holds no memory of is seeded with that failure, so the
+   *  attention list shows it. A journal that cannot be read holds none back. */
+  private collectKeptNow(coord: WatcherCoordPort, candidates: readonly string[]): ReadonlySet<string> {
+    const clock = this.collectClock();
+    let rows: CollectKeptRow[] | null;
+    try { rows = coord.lifecycleLaneRowsSince(clock.wall - COLLECT_KEPT_RETRY_MS, [COLLECT_KEPT_ACT], COLLECT_KEPT_ROWS_MAX); } catch { rows = null; }
+    const waits = collectKeptWaits(rows, clock.wall);
+    const asked = new Set(candidates);
+    const kept = new Set<string>();
+    for (const [id, w] of waits) {
+      if (!asked.has(id)) continue;
+      kept.add(id);
+      if (!this.collectState.has(id)) this.collectState.set(id, collectKeptEntry(w, this.collectStepAt(clock)));
+    }
+    return kept;
   }
 
   /** One call or job settled: its flight ends, and its pass's tally counts it. The latest pass whose calls have all
