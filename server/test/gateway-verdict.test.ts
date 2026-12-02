@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { GATEWAY_SERVICES, GATEWAY_TOOLS, type GatewayWord, type LaunchRecord } from '../../shared/gateway.js';
-import type { KitEntry, KitPin } from '../../shared/kit.js';
+import { KIT_LANE_WORDS, type KitEntry, type KitPin } from '../../shared/kit.js';
 import { emptyBudgetState } from '../src/kit/gatewayBudget.js';
 import {
   gatewayAnswerOutcome, gatewayCallBodyOf, gatewayCallVerdict, gatewayCallerOf, gatewayLinearParts, gatewayToolsVerdict, gatewayVerdict,
@@ -121,6 +121,28 @@ describe('the gateway verdict (Kit W4 Task 2)', () => {
         expect(v.kind === 'pass' || (v.kind === 'shadow' && v.would === 'pass'), `${lane}`).toBe(false);
       }
     }
+  });
+
+  describe("a fleet launch's pin names the service only when it composed it (review 4650 A1)", () => {
+    const pinOf = (over: Partial<KitPin>): Measured<KitPin> => read({ ...pin([CCRC, LINEAR]), ...over });
+    it('a shadow pin naming the service is a prediction: kit-lacks-service', () => {
+      expect(verdict(fleet({ pin: pinOf({ mode: 'shadow' }) }))).toEqual({ kind: 'refused', word: 'kit-lacks-service' });
+      expect(verdict(fleet({ pin: pinOf({ mode: 'shadow' }), lane: 'shadow' }))).toEqual({ kind: 'shadow', would: 'kit-lacks-service' });
+    });
+    it('a live pin whose record is a refusal word names nothing', () => {
+      for (const record of ['kit-pin-mismatch', 'package-absent', 'ccrc-package-absent', 'route-kit-malformed'] as const) {
+        expect(verdict(fleet({ pin: pinOf({ record }) })), record).toEqual({ kind: 'refused', word: 'kit-lacks-service' });
+      }
+    });
+    it('a live pin whose record is ok or a bare lane word passes (ccd reads it as ok)', () => {
+      for (const record of ['ok', ...KIT_LANE_WORDS] as const) {
+        expect(verdict(fleet({ pin: pinOf({ record }) })), record).toEqual({ kind: 'pass', tool: GATEWAY_TOOLS.find((t) => t.name === 'linear_issue') });
+      }
+    });
+    it('a lane word with a detail is no lane word: it is compared whole, as ccd does', () => {
+      expect(verdict(fleet({ pin: pinOf({ record: 'home-instructions-dropped', recordDetail: 'workdir-outside-home' }) })))
+        .toEqual({ kind: 'refused', word: 'kit-lacks-service' });
+    });
   });
 
   it('a hand launch ignores any pin: its kit is its record', () => {

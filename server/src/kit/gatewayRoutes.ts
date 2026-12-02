@@ -54,7 +54,7 @@ import {
 /** The doors' route keys, as the token check counts a retired token against them. */
 export const GATEWAY_DOOR_ROUTES = { tools: 'POST /api/gateway/tools', call: 'POST /api/gateway/call' } as const;
 /** The outer limiter's bound: it protects the server from a token holder's flood of calls that the gateway's own budget, which
- *  charges only a pass, does not count. The Linear proxy's figure. */
+ *  charges only a call the gateway passes (on its own verdict, before the Linear entry answers), does not count. The Linear proxy's figure. */
 export const GATEWAY_RATE_LIMIT = { max: 1200, timeWindow: '1 minute' } as const;
 /** How many verdicts the record keeps (open choice 6). */
 export const GATEWAY_RECORD_SIZE = 200;

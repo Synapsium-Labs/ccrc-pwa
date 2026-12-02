@@ -225,9 +225,10 @@ describe('Layers', () => {
     const row = layerRow('role:worker');
     const select = within(row).getByRole('combobox') as HTMLSelectElement;
     const options = Array.from(select.options).map((o) => o.value).filter((v) => v !== '');
-    expect(options).toEqual([LONG, 'pkg-c@market-a'].sort());
+    expect(options).toEqual([LONG, 'pkg-c@market-a', 'ccrc-linear'].sort());
     expect(options).not.toContain('ccrc');
     expect(options).not.toContain('pkg-a@market-a');
+    expect(Array.from(select.options).find((o) => o.value === 'ccrc-linear')!.textContent, 'the service package is marked').toBe('ccrc-linear (gateway service)');
     fireEvent.change(select, { target: { value: 'pkg-c@market-a' } });
     fireEvent.click(within(row).getByRole('button', { name: /^Add/ }));
     await settle();
@@ -510,7 +511,7 @@ describe('a package whose source is not trusted', () => {
     await open({ store: store() });
     const select = within(layerRow('project:project-a')).getByRole('combobox') as HTMLSelectElement;
     const byValue = Object.fromEntries(Array.from(select.options).filter((o) => o.value !== '').map((o) => [o.value, o.textContent]));
-    expect(Object.keys(byValue).sort()).toEqual(['pkg-a@market-a', 'pkg-b@market-b']);
+    expect(Object.keys(byValue).sort()).toEqual(['ccrc-linear', 'pkg-a@market-a', 'pkg-b@market-b']);
     expect(byValue['pkg-a@market-a']).toBe('pkg-a@market-a');
     expect(byValue['pkg-b@market-b']).toContain('not trusted');
   });

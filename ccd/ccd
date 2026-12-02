@@ -26675,6 +26675,7 @@ _advisor_spawn_compose() {   # id launchflags -> sets ADVISOR_SPAWN_FLAGS; write
 # exists and the workdir is not under HOME. A profile that keeps its own setting sources (the Overlord's) takes neither: it never loads
 # a lane's instructions file today, so its kit launch does not either (review 4574 F1).
 KIT_STORE_DIR="$HOME/.ccrc/kit"
+KIT_SERVICE_ENTRIES=" ccrc-linear=builtin "   # the gateway services' built-in entries (`GATEWAY_SERVICES`, shared/gateway.ts; held equal by kit-pin-compose-parity.test.ts): ccrc's own, no directory in the store, so no `--plugin-dir` and never `package-absent`; `builtin` in the digest is `ccrc`'s alone
 KIT_RECORD_WORDS="package-absent ccrc-package-absent lane-env-unreadable route-kit-malformed kit-pin-mismatch kit-pin-unreadable kit-pin-missing kit-vocab-unavailable kit-settings-unmergeable kit-flags-conflict home-instructions-dropped home-instructions-unreadable launch-credential-unwritten"   # `KIT_LAUNCH_WORDS` (shared/kit.ts), the words a pin's `record` may carry beside `ok`; held equal by kit-pin-compose-parity.test.ts
 KIT_INSTRUCTIONS_HEADER="Contents of the lane's CLAUDE.md (user's private global instructions for all projects):"   # the label a lane's own instructions file had while the user source was on (Kit W3, M8); the copy's first line
 KIT_LANE_WORDS="lane-env-unreadable home-instructions-dropped home-instructions-unreadable kit-settings-unmergeable launch-credential-unwritten"   # `KIT_LANE_WORDS` (shared/kit.ts): facts of the LANE (or of the box at that moment: a credential write), not of the pin; a live pin recording one is read as ok here, and the spawn re-checks the current lane (Kit W3). A record with a `:detail` is no lane word (review 4574 F6: `home-instructions-dropped:workdir-outside-home` is the box's and the workdir's, the same on every lane), so both readers test the WHOLE record
@@ -26778,7 +26779,7 @@ _kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…"
   dirs+=("$REG/kit/ccrc/$cv")
   IFS=, read -ra ents <<< "$5"
   for e in "${ents[@]}"; do
-    name="${e%%=*}"; [[ "$name" == ccrc ]] && continue
+    name="${e%%=*}"; [[ "$name" == ccrc || "$KIT_SERVICE_ENTRIES" == *" $e "* ]] && continue
     pkg="$KIT_STORE_DIR/$name/${e#*=}"
     [[ -d "$pkg" ]] || { KIT_WHY="package-absent:$name"; return 1; }
     dirs+=("$pkg")
@@ -26914,7 +26915,7 @@ _kit_spawn_compose() {   # id wrapper launchflags -> KIT_SPAWN_FLAGS; the pin at
     if [[ "$rec" == ok ]]; then
       dirs+=("$REG/kit/ccrc/$cv")
       hooks=$(jq -r '.hooks | if type == "object" then length else 0 end' "$REG/kit/ccrc/$cv/ccrc-launch-settings.json" 2>/dev/null) || hooks=0
-      for e in "${ents[@]}"; do name="${e%%=*}"; [[ "$name" == ccrc ]] || dirs+=("$KIT_STORE_DIR/$name/${e#*=}"); done
+      for e in "${ents[@]}"; do name="${e%%=*}"; [[ "$name" == ccrc || "$KIT_SERVICE_ENTRIES" == *" $e "* ]] || dirs+=("$KIT_STORE_DIR/$name/${e#*=}"); done
       cfg=$(_ccrc_cfg_dir "$wrapper" 2>/dev/null) || cfg=""
       [[ ! -e "$cfg/settings.json" && ! -L "$cfg/settings.json" ]] || envkeys=$(jq -r '(.env // {}) | length' "$cfg/settings.json" 2>/dev/null) || envkeys=0
     fi
