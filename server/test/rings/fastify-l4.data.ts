@@ -39,6 +39,7 @@ export const FASTIFY_L4_ALLOWLIST: EntrySet = {
   'server/src/coord/nextStepTap.ts': { reason: "the next-step tap, the console's prompt route's body branch: it answers the tap on the route's reply (Overlord W2 home requests A)", since: '2026-11-28' },
   'server/src/continuity/quizRoutes.ts': { reason: "the replay quiz's record door and its rule door (Overlord W1a quiz record), and the weekly unattended run's confirm, status and Live doors (run 3212)", since: '2026-11-17' },
   'server/src/kit/routes.ts': { reason: "the kit's seven doors: six operator doors (the store view, the drift read, the seed's preview and apply, a layer's and a source's write, behind the account gate, Kit W1 A8) and the hand run's route read, a box-token door (Kit W3 PR B)", since: '2026-11-29' },
+  'server/src/kit/gatewayRoutes.ts': { reason: "the credential gateway's two box-token doors, its tools list and its call (Kit W4, Task 5)", since: '2026-12-02' },
   'server/src/docs/routes.ts': { reason: "the docs context's HTTP routes", since: '2026-10-20' },
   'server/src/docs/hooks.ts': { reason: "the docs plugin's request and response hooks (L4 by its header)", since: '2026-10-20' },
   'server/src/review/routes.ts': { reason: "the draft review read door's L4 HTTP delivery module", since: '2026-11-20' },

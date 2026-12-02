@@ -572,6 +572,8 @@ const GATE_FILES = [
   'coord/siblingRead.ts',
   // coord/radar.ts (D-7479): a probe head's `id` is vetted by the predicate before it can match a registry row.
   'coord/radar.ts',
+  // kit/gatewayReads.ts (Kit W4): a fleet launch's id is vetted by the predicate before its launch record or pin path is built.
+  'kit/gatewayReads.ts',
   // coord/archiveDoor.ts (D-8199): a claims choice's `heir` is vetted by the predicate before the hand-over reads its row.
   'coord/archiveDoor.ts',
   // coord/overlordBody.ts (Overlord W1 designation A): `setRoute` and `keepAwake` vet their id with the predicate before composing.

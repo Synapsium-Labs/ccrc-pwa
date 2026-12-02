@@ -185,14 +185,19 @@ describe('5. the Linear and plan lanes', () => {
     }
   });
 
-  it('handle asks linearLaneOf and refuseOtherLane once, after attribution and before the validator', () => {
-    const handle = between(LINEAR_PROXY_SRC, 'async function handle(', '\n  }\n');
+  it('the route handler attributes, then calls the entry; the entry asks linearLaneOf and refuseOtherLane once, before the validator', () => {
+    // The route's handler: attribution, then the entry, and no lane of its own (the entry is the one door of the lane).
+    const route = between(LINEAR_PROXY_SRC, 'async function handle(', '\n  }\n');
+    expect(count(route, 'refuseOtherLane(')).toBe(0);
+    expect(before(route, 'deps.attribute(', 'linearProxyAnswer(')).toBe(true);
+    // The entry's handler: one lane ask, after nothing it attributes itself, before the validator.
+    const handle = between(LINEAR_PROXY_SRC, 'export async function linearProxyAnswer(', '\n  async function run(');
     expect(count(handle, 'linearLaneOf(verb)')).toBe(1);
     expect(count(handle, 'refuseOtherLane(')).toBe(1);
     // The lane it passes is linearLaneOf's result, never a literal (assertion 3 also finds no Linear key quoted there).
     expect(count(handle, 'const lane = linearLaneOf(verb);')).toBe(1);
     expect(count(handle, 'refuseOtherLane(reply, lane, ')).toBe(1);
-    expect(before(handle, 'deps.attribute(', 'refuseOtherLane(')).toBe(true);
+    expect(count(handle, 'deps.attribute(')).toBe(0);
     expect(before(handle, 'refuseOtherLane(', 'validateLinearCall(')).toBe(true);
   });
 
@@ -270,7 +275,7 @@ describe('6. the claimant lanes', () => {
 // ── 7. every write door is classified (the plan's question 8, Table 2) ────────────────────────────────────────────
 
 type DoorClass = 'run-ownership' | 'programme-ownership' | 'lease-ownership' | 'launch-profile' | 'stays-open'
-  | 'operator-sign-in' | 'overlord-door';
+  | 'operator-sign-in' | 'overlord-door' | 'linear-entry';
 
 /** The write doors outside Table 1 that a session's identity can reach (every one is in `gate.ts`' EXEMPT), by what
  *  stops the Overlord's body there. Hand-kept: a new such door is red until it has a row. */
@@ -318,6 +323,10 @@ const NOT_REFUSED: Readonly<Record<string, readonly [DoorClass, string]>> = {
   'POST /api/continuity/quiz-baseline/live': ['programme-ownership', 'attribution, then `claimsProgramme` (the quiz\'s programme), then the baseline'],
   'POST /api/mail/:id/ack': ['stays-open', 'the Overlord acks its own deliveries: its timer mail reaches it as mail (question 5)'],
   'POST /api/linear/proxy/search': ['stays-open', 'a read sent as a POST (question 7)'],
+  // The credential gateway (Kit W4): a live pass answers through `linearProxyAnswer` with the caller's id, so a Linear write
+  // meets the entry's one `refuseOtherLane` as the proxy's routes do (`gateway-routes.test.ts`, the Overlord's body case).
+  'POST /api/gateway/tools': ['stays-open', 'a read sent as a POST: it lists tool names and calls no service'],
+  'POST /api/gateway/call': ['linear-entry', 'box token, attribution, launch credential, kit, then the Linear entry, whose `refuseOtherLane` refuses the Overlord\'s body a write'],
   'POST /api/linking/suggest': ['stays-open', 'a box-token write lane, attribution-checked, that the Overlord uses too: below the full rung it suggests a team instead of linking (D-8808, spec §3.1 step 5); it stores the caller\'s own suggestion only'],
   'POST /api/linking/confirm': ['overlord-door', 'an Overlord door (`link-team` in `OVERLORD_DOORS`, class `other`, others refused): it runs the Overlord gate, which refuses every caller that is not the designated Overlord and allows the act at `full` only (D-8809)'],
   'POST /api/overlord/messages/:id/acknowledge': ['overlord-door', 'an Overlord door (`acknowledge` in `OVERLORD_DOORS`, class `other`, others refused, fenced): it runs the Overlord gate, which refuses every caller that is not the designated Overlord (the W1 inbox piece)'],

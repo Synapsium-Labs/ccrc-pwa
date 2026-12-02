@@ -5156,6 +5156,19 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE flow_outcomes ADD COLUMN evidence TEXT;
   `,
+
+  // ── 152: user_version 151 -> 152 ──────────────────────────────────────────
+  // The Shadow lanes card's `kit-gateway` row (Kit W4, the credential gateway; plan
+  // docs/superpowers/plans/2026-12-02-kit-w4-gateway.md, Task 6), seeded `shadow` on 144's and 150's precedent: in shadow the
+  // gateway runs every check and records its verdict, and answers no session's call through a service. ONE ROW in an
+  // existing table, `INSERT OR IGNORE` so a replay over a row the operator already set never fails: an older build opening a
+  // file at this entry's version takes `db.ts` rule 3 and boots, and reads the row as a lane it does not know. The slot is
+  // POSITIONAL (the coordinator's yes, 2026-12-02): whoever lands later merges main and renumbers this entry, its comment and
+  // the counts by position; RE-MEASURE (it must print 151 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-gateway', 'shadow', 0);
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

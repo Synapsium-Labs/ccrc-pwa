@@ -151,6 +151,8 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
       lane: 'kit-launch-plain', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
     }, {
       lane: 'kit-launch-overlord', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
+    }, {
+      lane: 'kit-gateway', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
     }], quizBaseline: { baseline: { state: 'not-yet' }, pending: { ok: true, runs: [] }, unattended: { state: 'none' } } });
   });
 
@@ -219,7 +221,7 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
     expect((await post(app, { lane: 'continuity', choice: 'shadow' })).statusCode).toBe(200);
     // The gate mechanism stays for a row that needs one; approvals PR 3's park row has one until PR 3v.
     // Kit W2 PR B Task 5: the kit-launch row's gate is lifted (ccd's live arm ships; the mint reads `kit-live-v1`), so it joins them.
-    for (const lane of ['roster-card', 'continuity', 'launch-profile', 'anchor-slot', 'working-idle-sleep', 'cap-counts-working', 'invariants', 'kit-launch', 'kit-launch-worker', 'kit-launch-plain', 'kit-launch-overlord'] as const) expect(laneArmGate(lane)).toBeNull();
+    for (const lane of ['roster-card', 'continuity', 'launch-profile', 'anchor-slot', 'working-idle-sleep', 'cap-counts-working', 'invariants', 'kit-launch', 'kit-launch-worker', 'kit-launch-plain', 'kit-launch-overlord', 'kit-gateway'] as const) expect(laneArmGate(lane)).toBeNull();
     expect(laneArmGate('approval-park')).not.toBeNull();
     expect(LANE_ARM_REFUSALS).toContain('lane-gated');
     expect(REFUSAL_STATUS['lane-gated']).toBe(409);

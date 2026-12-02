@@ -121,7 +121,8 @@ import { registerDelegationBackfillRoutes } from './coord/delegationBackfillRout
 import { overridesViewNow } from './overridesRead.js';
 import { readLaneModels } from './laneModels.js';
 import { registerLinearRoutes, registerLinearWorkspaceRoutes } from './linear/routes.js';
-import { registerLinearProxyRoutes } from './linear/proxyRoutes.js';
+import { linearProxyAnswer, registerLinearProxyRoutes, type LinearProxyDeps } from './linear/proxyRoutes.js';
+import { registerGatewayRoutes } from './kit/gatewayRoutes.js';
 import { registerLinkingRoutes } from './linking/routes.js';
 import { registerContinuityRoutes, settleFactOf, settleLoads, type SandboxSettlePort } from './continuity/routes.js';
 import { expectedSurfaceOf } from './continuity/sandboxCheck.js';
@@ -158,7 +159,7 @@ import { sequenceAfter } from './coord/overlordSequenceStore.js';
 import { invariantsReadOver } from './coord/invariantLane.js';
 import { readTurnMarkMeasured } from './turnmark.js';
 import { actKeyFact, advanceCounterGuarded, recordFenceRefusal } from './coord/overlordGateStore.js';
-import { CONTINUITY_LANE } from '../../shared/lane-arm.js';
+import { CONTINUITY_LANE, KIT_GATEWAY_LANE, laneArmGate } from '../../shared/lane-arm.js';
 import { NO_LADDER_AUTHORITY } from './coord/overlordAuthorityJournal.js';
 import { renewalHostOf } from './continuity/renewalWiring.js';
 import { generationsOf } from './continuity/continuityStore.js';
@@ -2339,7 +2340,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // The Linear proxy's thirteen box-token routes (#1444, spec §6), beside the connection's: the same rate service and
   // refresher, the one journal and the policy point, each passed through as it is (possibly absent, never a default),
   // the box token read at request time as every lane reads it, and `attributionVerdict` over this server's registry.
-  registerLinearProxyRoutes(app, {
+  const linearProxyDeps: LinearProxyDeps = {
     ccrcDir: deps.cfg.ccrcDir, mailToken: () => deps.mailToken ?? null,
     attribute: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'byUuid'), otherLaneReads,
     rate: deps.linearRate ?? null, refresher: deps.linearRefresher ?? null,
@@ -2348,6 +2349,19 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     // D-8183: the plan owns the tickets of a managed team (`plan-owned`).
     managed: (w, t) => deps.plan?.managedTeams().some((m) => m.workspaceId === w && m.teamKey.toUpperCase() === t.toUpperCase()) ?? false,
     boundIssue: (w, i) => deps.plan?.issueBound(w, i) ?? false,
+  };
+  registerLinearProxyRoutes(app, linearProxyDeps);
+  // The credential gateway's two box-token doors (Kit W4, Task 5): the same attribution, the fleet box's reads, the Shadow lanes
+  // row `kit-gateway` read at each call, and the Linear proxy's in-process entry over the SAME deps, so the proxy stays the one
+  // owner of the key, the buckets, the policy point and the journal. Its budget and its record are built inside, one per server.
+  const gateway = registerGatewayRoutes(app, {
+    mailToken: () => deps.mailToken ?? null,
+    attribute: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'byUuid'),
+    io: deps.io, registryDir: deps.cfg.registryDir,
+    lane: () => (deps.coord !== undefined
+      && laneArmRowViewOf(KIT_GATEWAY_LANE, deps.coord.laneArmSetting(KIT_GATEWAY_LANE), laneArmGate(KIT_GATEWAY_LANE)).live ? 'live' : 'shadow'),
+    linear: (ask) => linearProxyAnswer(linearProxyDeps, ask),
+    now: () => deps.time.clock.wall(),
   });
   // The caller identity port (Overlord W1 gates A, §3.6 H2): its one adapter, over the readers the continuity routes take.
   const identity = attributionIdentity({
@@ -3089,7 +3103,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // The hand run's kit read (Kit W3 PR B, `GET /api/kit/route`) checks the box token.
   registerKitRoutes(app, { gate: accountGate, db: () => deps.coord?.db, runCcd: deps.runCcd, fleetState: () => deps.fleetState,
     fleet: () => watcher?.currentFleetListing()?.sessions ?? null, kitPins: () => watcher?.currentKitPins() ?? null,
-    profileRoles: () => watcher?.lastProfileRoles() ?? null, now: () => deps.time.clock.wall(), mailToken: () => deps.mailToken ?? null });
+    profileRoles: () => watcher?.lastProfileRoles() ?? null, now: () => deps.time.clock.wall(), gateway: () => gateway.ring.view(),
+    mailToken: () => deps.mailToken ?? null });
   registerDecisionModelRoutes(app, {
     store: () => deps.decisions?.store, ccrcDir: deps.cfg.ccrcDir, gate: accountGate, time: deps.time, notice,
     actorOf: consoleActor,

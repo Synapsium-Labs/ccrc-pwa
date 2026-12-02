@@ -783,6 +783,14 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   shell on the fleet box through `ccrc-api`, so it checks the box token in its own `onRequest` and sits in `auth/gate.ts`'s
   EXEMPT table; it writes nothing. All seven register from `server/src/kit/routes.ts`, which the census checks against
   `KIT_DOOR_KEYS` in both directions, outside the coordination-write counts.
+  The credential gateway's two doors (Kit W4), `POST /api/gateway/tools` and `POST /api/gateway/call`, are box-token
+  machine lanes: a launch's MCP gateway calls them through `ccrc-api` with the box token and its launch credential, each
+  checks the token in its own `onRequest` before any body is read, and both sit in `auth/gate.ts`'s EXEMPT table. A
+  call is decided by one verdict (attribution, the credential against the digest ccd recorded, the kit, a hand launch's
+  writes refused `hand-write-refused`, the lane, a budget) and a live pass answers through the Linear proxy's own entry,
+  which keeps the key, the policy point and the journal; the `kit-gateway` Shadow lanes row keeps it recording only.
+  They register from `server/src/kit/gatewayRoutes.ts`, which the census reads as a lane source of its own and counts
+  among the box-token lanes.
   The Flows doors (flows design 2026-11-19 §8), the operator's flow definitions, `GET /api/flows`, `GET /api/flows/:id`,
   `GET /api/flows/:id/versions/:version`, `POST /api/flows`, `PUT /api/flows/:id/draft`, `POST /api/flows/:id/publish`
   and `DELETE /api/flows/:id`, wave 2's `PUT /api/flows/default` (the flow new programmes pin), and wave 3a's
