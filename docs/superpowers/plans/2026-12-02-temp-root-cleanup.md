@@ -159,7 +159,12 @@ knob stays raise-only.
 
 **Tests:** under a pressure seam, 6 h; without it, 24 h; the token binds the floor it used.
 
-**Growth:** about +3.
+**As built:** the token does not bind the floor, and never did: it binds the witness and the walk. The verb's evaluation,
+in its own lock, reads the floor in force at the act, so a token minted under pressure is refused (`changed-recently`)
+once the pressure is gone, and nothing moves. That is pinned instead. L0's `ws-collect-witnessed-floor` row becomes
+86400/21600, and ccd's two numbers twin it (`disk-twins.test.ts`).
+
+**Growth:** about +3 (as built: +1).
 
 ## PR 5 — incarnation roots, readers first (spec §5)
 
