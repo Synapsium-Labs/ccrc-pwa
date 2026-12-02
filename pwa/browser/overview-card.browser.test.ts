@@ -507,7 +507,8 @@ describe('the sections fold from their headings (wave H)', () => {
           }
           // The open mail list has no scroller of its own (review 4681 A5), so nothing may push it wider than the card.
           const right = card.getBoundingClientRect().right - card.clientLeft;
-          const strip = card.querySelector('.mail-strip')!;
+          // Null while Mail is folded (no strip drawn): the measure answers, and `closed` says why.
+          const strip = card.querySelector('.mail-strip');
           const from = [...card.querySelectorAll<HTMLElement>('.mail-strip-from')].find((e) => e.textContent === sender);
           return {
             closed: card.querySelectorAll('[aria-expanded="false"]:is(.insp-more, .insp-fold)').length,
@@ -519,11 +520,11 @@ describe('the sections fold from their headings (wave H)', () => {
             sideways: card.scrollWidth - card.clientWidth,
             // Review 4694 F8: no element of the open mail list scrolls itself (an overflow that scrolls, and more to show
             // than it stands), and the strip stands as tall as its rows.
-            scrollers: [strip, ...strip.querySelectorAll('*')].filter((e) => {
+            scrollers: strip === null ? ['no mail strip drawn'] : [strip, ...strip.querySelectorAll('*')].filter((e) => {
               const s = getComputedStyle(e);
               return /auto|scroll/.test(s.overflowY) && e.scrollHeight > e.clientHeight + 1;
             }).map((e) => e.className),
-            stripTall: strip.getBoundingClientRect().height,
+            stripTall: strip === null ? 0 : strip.getBoundingClientRect().height,
             senderCut: from === undefined ? null : from.scrollWidth > from.clientWidth,
             paths: card.querySelectorAll('.mail-strip-artifacts li').length,
           };
