@@ -43631,13 +43631,20 @@ _ws_collect_slug_askable() {   # id -> 0 when id names a project and a slug (it 
 # old session still inside the old root holds it). A `.tmpinc` that stands but does not read as 4 base36 characters,
 # or whose absence cannot be proven, is unmeasured, NEVER superseded. Read by `_ws_collect_registered` and
 # `_ws_collect_rows_clear` under the reap lock, and by the census (`_ws_loose_census`), which only classes.
+# THE ROW'S OWN TEMP ROOT, by name: the ONE reader of `$REG/<id>.tmpinc`, set once at the row's creation and never
+# rewritten (temp-root cleanup PR 6 makes `cmd_ws_add` its one writer; until then no row has one).
+_ws_tmproot_of() {   # id -> rc 0 and `<id>+<inc>` on stdout, or `<id>` when no `.tmpinc` stands (a row made before incarnations); 2, printing nothing, when the field stands but does not read as 4 base36 characters, or its absence cannot be proven
+  local LC_ALL=C id="${1-}" inc='' _WS_SMALL='' _WS_SMALL_NUL=''
+  _ws_reclaim_absent "$REG/$id.tmpinc" && { printf '%s' "$id"; return 0; }
+  [[ ! -L "$REG/$id.tmpinc" ]] && _ws_leaf_read_small "$REG/$id.tmpinc" && inc="${_WS_SMALL%$'\n'}"
+  [[ "$inc" =~ ^[0-9a-z]{4}$ ]] || return 2
+  printf '%s+%s' "$id" "$inc"
+}
+
 _ws_tmproot_superseded() {   # name -> 0 superseded; 1 the row's own root; 2 unmeasured (_WS_COLLECT_REG_WHY)
-  local LC_ALL=C n="${1-}" inc='' rc _WS_SMALL='' _WS_SMALL_NUL=''; local id="${n%+*}"
-  _ws_reclaim_absent "$REG/$id.tmpinc"; rc=$?
-  (( rc != 0 )) || { [[ "$n" == *+* ]]; return; }
-  (( rc == 1 )) && [[ ! -L "$REG/$id.tmpinc" ]] && _ws_leaf_read_small "$REG/$id.tmpinc" && inc="${_WS_SMALL%$'\n'}"
-  [[ ! "$inc" =~ ^[0-9a-z]{4}$ ]] || { [[ "$n" != "$id+$inc" ]]; return; }
-  _WS_COLLECT_REG_WHY="$REG/$id.tmpinc does not read as the incarnation ccd writes${_WS_ABSENT_WHY:+ ($_WS_ABSENT_WHY)}, so whether $n is that row's temp root was never told — it is never read as superseded"
+  local n="${1-}" own; local id="${n%+*}"
+  own=$(_ws_tmproot_of "$id") && { [[ "$n" != "$own" ]]; return; }
+  _WS_COLLECT_REG_WHY="$REG/$id.tmpinc stands but does not read as the incarnation ccd writes, or could not be looked at, so whether $n is that row's temp root was never told — it is never read as superseded"
   return 2
 }
 

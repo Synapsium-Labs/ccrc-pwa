@@ -104,6 +104,30 @@ describe('the witness of an incarnation root, `v=2 … inc=`', () => {
   });
 });
 
+describe('`_ws_tmproot_of`: the row\'s own root, the one reader of `.tmpinc`', () => {
+  const of = (id: string = ID): string => sh(`_ws_tmproot_of '${id}'; printf ' rc=%s' "$?"`);
+
+  it('no `.tmpinc`: the flat root, the id itself', () => {
+    expect(of()).toBe(`${ID} rc=0`);
+  });
+
+  it('a `.tmpinc` that reads 4 base36 characters: `<id>+<inc>`', () => {
+    row(ID, INC);
+    expect(of()).toBe(`${NAME} rc=0`);
+  });
+
+  it.each([
+    ['a directory', (): void => { unreadableInc(); }],
+    ['a link', (): void => { fs.symlinkSync(path.join(reg(), 'elsewhere'), path.join(reg(), `${ID}.tmpinc`)); }],
+    ['five characters', (): void => { fs.writeFileSync(path.join(reg(), `${ID}.tmpinc`), 'a1b2c\n'); }],
+    ['upper case', (): void => { fs.writeFileSync(path.join(reg(), `${ID}.tmpinc`), 'A1B2\n'); }],
+    ['empty', (): void => { fs.writeFileSync(path.join(reg(), `${ID}.tmpinc`), ''); }],
+  ])('a `.tmpinc` that is %s: unmeasured, and no name', (_label, plant) => {
+    plant();
+    expect(of()).toBe('rc=2');
+  });
+});
+
 describe('whose root is it: `_ws_collect_registered` (spec §5.2)', () => {
   it('no row of the id: an incarnation root is no one\'s, as a flat one is', () => {
     expect(registered(NAME)).toBe('rc=0');
