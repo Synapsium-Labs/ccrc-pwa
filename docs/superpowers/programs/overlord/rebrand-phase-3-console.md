@@ -93,11 +93,16 @@ Mutation rows, measured by hand on the file alone:
 | Mutant | Result |
 |---|---|
 | `ccrc doctor` put back in `scopeSweepWords.ts`, `ccd ensure` put back in `SessionActionsSheet.tsx` | red: 1 case, both lines named |
-| the `boxTokenWords.ts` entry's `sentence` in `OLD_NAME_KEEPS` changed so it no longer matches | red: 3 cases (the probe case, the census, the stale keep) |
-| a new unrelated line `<code>ccrc rollout</code>` in `FleetHostBanner.tsx` (fix round 1) | red: 1 case, the banner keep's count (`expected 3 to be 2`) |
+| the `boxTokenWords.ts` entry's `sentence` in `OLD_NAME_KEEPS` changed so it no longer matches (`on` to `at`; re-measured by the docs piece C2.3 on main `96d59aec87`) | red: 4 cases (the probe case, the census, the stale keep, and the new-line case, whose count guard then names the stale keep too) |
+| a new unrelated line `<code>ccrc rollout</code>` in `FleetHostBanner.tsx` (fix round 1; re-measured by the docs piece) | red: 2 cases, each an array diff naming the banner keep's count: the keep case (`excuses 3, counted 2`) and the new-line case, whose probe makes it 4 |
 | a new unrelated sentence naming `ccrc rollback --to` in `refusalWords.ts` (fix round 1) | red: 1 case, the census, naming the line |
-| the comparison inside `miscounted`, the one count guard, deleted (fix round 2) | red: 1 case, the new-line case, which runs the guard over the tree plus its probe |
-| the literal arm of `keeps` changed to a substring match (fix round 2) | red: 1 case, its negative probe (the kept rollout command inside a longer sentence in the banner's file) |
+| `miscounted`'s comparison made to pass always (`n === k.count` read as `true`; fix round 2, the mutant re-measured and named by the docs piece) | red: 1 case, the new-line case, which runs the guard over the tree plus its probe |
+| `miscounted`'s ternary removed, so the guard names every keep (measured by the docs piece) | red: 2 cases, the keep case and the new-line case |
+| the literal arm of `keeps` changed to a substring match (fix round 2) | red: 1 case, its negative probes (the kept rollout command inside a longer sentence in the banner's file) |
+| the literal arm of `keeps` changed to a match on the start of the text (the docs piece's new probe, review 4675 point 4) | red: 1 case, the probe `<code>ccrc rollout --to v1</code>` in the banner's file |
+
+The new-line case derives the miscount it expects from the keep's own count (`banner.count + 1`), never a written
+number (review 4675 point 3).
 
 ## Departures, by slug
 
