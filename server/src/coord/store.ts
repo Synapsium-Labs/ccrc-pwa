@@ -12058,20 +12058,20 @@ export class CoordStore {
   }
 
   // ── the temp-root cleanup stop's server latch (spec 2026-12-02 §7) ─────────────────────────────────────────────────
-  // Two columns on the switch's row, with ONE reader and ONE writer of their own: neither touches the switch's columns or
-  // its generation, so the switch's coherence never reads them. L1's `collectNewClassStop` decides; these read and write.
+  // Its own one-row table (`collect_new_class_stop`), with ONE reader and ONE writer, apart from the switch's row and its
+  // generation. L1's `collectNewClassStop` decides; these read and write.
 
   /** The latch as read: clear (with the instant of its last clear), stopped, or a read that failed. Never a throw. */
   collectNewClassStopRead(): CollectNewClassStopRead {
     try {
-      const r = this.db.prepare('SELECT newClassStop, newClassStopAt FROM collect_lane_settings WHERE id = 1').get() as
-        { newClassStop: unknown; newClassStopAt: unknown } | undefined;
-      if (r === undefined) return { kind: 'unreadable', detail: 'the collector setting row is absent' };
-      const at = typeof r.newClassStopAt === 'number' && Number.isSafeInteger(r.newClassStopAt) ? r.newClassStopAt : null;
-      if (r.newClassStop === null) return r.newClassStopAt === null || at !== null ? { kind: 'clear', since: at }
+      const r = this.db.prepare('SELECT cause, at FROM collect_new_class_stop WHERE id = 1').get() as
+        { cause: unknown; at: unknown } | undefined;
+      if (r === undefined) return { kind: 'unreadable', detail: 'the stop row is absent' };
+      const at = typeof r.at === 'number' && Number.isSafeInteger(r.at) ? r.at : null;
+      if (r.cause === null) return r.at === null || at !== null ? { kind: 'clear', since: at }
         : { kind: 'unreadable', detail: 'the stop instant is not an integer' };
-      return typeof r.newClassStop === 'string' && r.newClassStop !== '' && at !== null
-        ? { kind: 'stopped', cause: r.newClassStop, at } : { kind: 'unreadable', detail: 'the stop is not a cause and an instant' };
+      return typeof r.cause === 'string' && r.cause !== '' && at !== null
+        ? { kind: 'stopped', cause: r.cause, at } : { kind: 'unreadable', detail: 'the stop is not a cause and an instant' };
     } catch (err) {
       return { kind: 'unreadable', detail: err instanceof Error ? err.message : String(err) };
     }
@@ -12081,9 +12081,8 @@ export class CoordStore {
    *  stamps when. Answers whether the row changed. Throws what `node:sqlite` throws. */
   writeCollectNewClassStop(next: { readonly kind: 'stop'; readonly cause: string } | { readonly kind: 'clear' }, at: number): boolean {
     const r = next.kind === 'stop'
-      ? this.db.prepare('UPDATE collect_lane_settings SET newClassStop = ?, newClassStopAt = ? WHERE id = 1 AND newClassStop IS NULL')
-        .run(next.cause, at)
-      : this.db.prepare('UPDATE collect_lane_settings SET newClassStop = NULL, newClassStopAt = ? WHERE id = 1').run(at);
+      ? this.db.prepare('UPDATE collect_new_class_stop SET cause = ?, at = ? WHERE id = 1 AND cause IS NULL').run(next.cause, at)
+      : this.db.prepare('UPDATE collect_new_class_stop SET cause = NULL, at = ? WHERE id = 1').run(at);
     return Number(r.changes) === 1;
   }
 

@@ -72,7 +72,7 @@ describe('the migration (the plan\'s F15)', () => {
     const first = openCoordDb(file);
     first.exec("CREATE TABLE kept_fixture (x TEXT); INSERT INTO kept_fixture VALUES ('kept')");
     first.exec('DROP TABLE limit_samples');
-    // Undo the twenty-five later migrations too: programme lifecycle (127), timers (128), invariant findings (129),
+    // Undo the twenty-six later migrations too: programme lifecycle (127), timers (128), invariant findings (129),
     // paste delivery (130), Docs settings (131), the readiness word's two tables (132), the account holds (133), box
     // frames (134), the request record's three tables (135), the act rows (136), the label queue (137), the request
     // ids' three columns and index (138), the frames' shape column (139, gone with the box frames table), the act
@@ -80,8 +80,9 @@ describe('the migration (the plan\'s F15)', () => {
     // four tables (143), the kit-launch lane-arm row (144), the flows' two tables (145), the automatic tickets' three
     // tables and column (146), the flow settings row and the programme flow pin (147, Flows wave 2), and the section
     // comments' table (148, SC2), then the flow outcomes table (149, Flows wave 3b), the three kit rows (150, Kit W3), and
-    // the flow outcomes' evidence column (151, Flows wave 4a, gone with the table). The reopen replays all twenty-six from
-    // the version before limit samples.
+    // the flow outcomes' evidence column (151, Flows wave 4a, gone with the table), and the temp-root cleanup stop's latch
+    // (152). The reopen replays all twenty-seven from the version before limit samples.
+    first.exec('DROP TABLE collect_new_class_stop;');
     first.exec("DELETE FROM lane_arm_settings WHERE lane IN ('kit-launch-worker', 'kit-launch-plain', 'kit-launch-overlord')");
     first.exec('DROP TABLE flow_outcomes;');
     first.exec('DROP TABLE doc_comments;');
@@ -110,7 +111,7 @@ describe('the migration (the plan\'s F15)', () => {
       ALTER TABLE programs DROP COLUMN filedInto; ALTER TABLE programs DROP COLUMN placeholder; ALTER TABLE programs DROP COLUMN coordinatorSince;
       ALTER TABLE programs DROP COLUMN coordinatorUuid; ALTER TABLE programs DROP COLUMN coordinator;`);
     const slot = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE limit_samples'));
-    expect(slot).toBe(COORD_SCHEMA_VERSION - 26);
+    expect(slot).toBe(COORD_SCHEMA_VERSION - 27);
     first.exec(`PRAGMA user_version = ${slot}`);
     first.close();
     const db = openCoordDb(file);

@@ -92,7 +92,8 @@ describe('the store: three states per group, default shadow', () => {
     const file = path.join(mkTmp('ccrc-runclose-migrate-'), 'coord.db');
     const fresh = openCoordDb(file);
     fresh.prepare("UPDATE run_close_settings SET neverStarted = 'on', claimantCrashed = 'off', updatedAt = 9").run();
-    // Back to version 53: undo migrations 151 (flow_outcomes.evidence, Flows wave 4a, gone with flow_outcomes below),
+    // Back to version 53: undo migrations 152 (collect_new_class_stop, the temp-root cleanup stop's latch),
+    // 151 (flow_outcomes.evidence, Flows wave 4a, gone with flow_outcomes below),
     // 150 (the three kit rows, Kit W3, gone with lane_arm_settings below),
     // 149 (flow_outcomes, Flows wave 3b),
     // 148 (doc_comments, section comments SC2),
@@ -162,6 +163,7 @@ describe('the store: three states per group, default shadow', () => {
       ALTER TABLE programs DROP COLUMN planBy; ALTER TABLE programs DROP COLUMN planAt; ALTER TABLE programs DROP COLUMN planRequired;
       ALTER TABLE programs DROP COLUMN planEnd; ALTER TABLE programs DROP COLUMN planEndWhy; ALTER TABLE programs DROP COLUMN planEndAt;
       DELETE FROM programs WHERE slug = 'linear-sync';`);
+    fresh.exec('DROP TABLE collect_new_class_stop;');
     fresh.exec('ALTER TABLE coordinator_state DROP COLUMN capMode;');
     fresh.exec('ALTER TABLE delegation_activities DROP COLUMN endBasis;');
     fresh.exec(`DROP TABLE approval_parks; DROP INDEX approvals_by_park_key; ALTER TABLE approvals DROP COLUMN parkWord;

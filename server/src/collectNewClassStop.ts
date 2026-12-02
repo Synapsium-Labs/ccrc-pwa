@@ -9,9 +9,9 @@
 // - two causes of the server's own, read from ccd's journal of the collector's acts since the server's latch was last
 //   cleared, and at most a day back: a collection that MOVED A LEAF BACK after its move (a `refused` row that closes an
 //   intent, so it carries a `tx`) for an in-use or containment reason twice; or a refusal word the collector does not know;
-// - the server's latch is kept on the collector switch's row (`collect_lane_settings.newClassStop`), and while it stands the
-//   executor HOLDS every root whose audit says only the relaxed rule released it (`newClass`). The Live tap in Settings
-//   clears it. Nothing the server composes can remove the box latch: it is cleared by hand.
+// - the server's latch is kept in its own one-row table (`collect_new_class_stop`; the switch's row has one writer), and
+//   while it stands the executor HOLDS every root whose audit says only the relaxed rule released it (`newClass`). The
+//   Live tap in Settings clears it. Nothing the server composes can remove the box latch: it is cleared by hand.
 import { collectRefusalBlocks } from './collectLane.js';
 import { TEMP_CLEANUP_STOP_VERB } from '../../shared/ledgers.js';
 import { OVERLORD_PROJECT } from '../../shared/overlord-designation.js';

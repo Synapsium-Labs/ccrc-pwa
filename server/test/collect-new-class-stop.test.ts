@@ -1,5 +1,5 @@
 // Temp-root cleanup spec 2026-12-02 §7, the stop's server half: the decider (`collectNewClassStop.ts`, L1), the latch's
-// column and its one writer (`collect_lane_settings.newClassStop`, migration and store), the pass (`collectNewClassStopLane.ts`,
+// one-row table and its one writer (`collect_new_class_stop`, migration and store), the pass (`collectNewClassStopLane.ts`,
 // L4: one Waiting on you item and one push), the executor's hold on a root only the relaxed rule released, and the audit
 // reader's `newClass`. FIXTURE coord.db files only; no ccd runs here.
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -101,12 +101,10 @@ describe('collectNewClassStop (L1)', () => {
 
 const fresh = (): CoordStore => new CoordStore(openCoordDb(path.join(mkTmp('ccrc-new-class-stop-'), '.ccrc', 'coord.db')));
 
-describe('collect_lane_settings.newClassStop', () => {
-  it('is one entry of two nullable columns, after the switch’s table', () => {
-    const slot = MIGRATIONS.findIndex((m) => m.includes('ADD COLUMN newClassStop TEXT'));
-    expect(slot).toBeGreaterThan(MIGRATIONS.findIndex((m) => /CREATE TABLE collect_lane_settings\b/.test(m)));
-    expect(MIGRATIONS.filter((m) => m.includes('newClassStop')).length).toBe(1);
-    expect(MIGRATIONS[slot]).toContain('ADD COLUMN newClassStopAt INTEGER');
+describe('collect_new_class_stop', () => {
+  it('is one entry: the table and its one seed row, clear', () => {
+    expect(MIGRATIONS.filter((m) => m.includes('collect_new_class_stop')).length).toBe(1);
+    expect(MIGRATIONS.at(-1)).toContain('INSERT INTO collect_new_class_stop (id, cause, at) VALUES (1, NULL, NULL)');
   });
 
   it('reads clear on a new database; the first stop stands; a clear stamps its instant', () => {
@@ -130,7 +128,7 @@ describe('collect_lane_settings.newClassStop', () => {
     const p = path.join(mkTmp('ccrc-new-class-stop-raw-'), '.ccrc', 'coord.db');
     const c = new CoordStore(openCoordDb(p));
     const raw = new DatabaseSync(p);
-    raw.exec("UPDATE collect_lane_settings SET newClassStop = 'c', newClassStopAt = NULL WHERE id = 1");
+    raw.exec("UPDATE collect_new_class_stop SET cause = 'c', at = NULL WHERE id = 1");
     raw.close();
     expect(c.collectNewClassStopRead().kind).toBe('unreadable');
   });

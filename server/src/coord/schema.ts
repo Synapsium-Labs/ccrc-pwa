@@ -5158,16 +5158,21 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 152: user_version 151 -> 152 ──────────────────────────────────────────
-  // Temp-root cleanup spec 2026-12-02 §7, the stop's server half: the collector's own latch. `newClassStop` is the cause
-  // in a person's words while the stop stands, NULL otherwise; `newClassStopAt` is when it was last set or cleared (the
-  // journal rows before a clear are not counted again), NULL until the first. Writer: `store.ts#writeCollectNewClassStop`
-  // alone; it never touches the switch's own columns or generation. TWO NULLABLE COLUMNS: an older build opening a file at
-  // this `user_version` takes `db.ts` rule 3, and its reads and writes name their own columns only. The slot is POSITIONAL
-  // (main may be ahead): whoever lands later renumbers; RE-MEASURE before merge:
+  // Temp-root cleanup spec 2026-12-02 §7, the stop's server half: the collector's own latch, ONE ROW. `cause` is the cause
+  // in a person's words while the stop stands, NULL otherwise; `at` is when it was last set or cleared (the journal rows
+  // before a clear are not counted again), NULL until the first. Its own table, not columns on `collect_lane_settings`
+  // (as the spec sketched): that row has one writer, `setCollectLane` (`collect-lane-writers.test.ts`), and the stop is
+  // another fact. Writer: `store.ts#writeCollectNewClassStop` alone. A NEW TABLE AND ITS SEED: an older build opening a file
+  // at this `user_version` takes `db.ts` rule 3 and never names it. The slot is POSITIONAL (main may be ahead): whoever
+  // lands later renumbers; RE-MEASURE before merge:
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
-  ALTER TABLE collect_lane_settings ADD COLUMN newClassStop TEXT;
-  ALTER TABLE collect_lane_settings ADD COLUMN newClassStopAt INTEGER;
+  CREATE TABLE collect_new_class_stop (
+    id    INTEGER PRIMARY KEY CHECK (id = 1),
+    cause TEXT,
+    at    INTEGER
+  );
+  INSERT INTO collect_new_class_stop (id, cause, at) VALUES (1, NULL, NULL);
   `,
 ];
 
