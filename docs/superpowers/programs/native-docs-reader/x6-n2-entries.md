@@ -179,6 +179,61 @@ One fetch at the hand-off: `main` at `cbd740c62c`, five commits past the base, n
 probe against it exits 0, so nothing was merged, and the suites above stand at `0431dd7689`. The session menu's ⋯ button and
 its Docs item, which the new cases click, are unchanged there.
 
+## Fix round 1: the review of `920284f468`, by the coordinator's rulings
+
+Each item a commit of its own; the counts below name their commit.
+
+- **F1, Previous's place** (`45a1176ff8`, then the browser case `4ebda49391`). The case that said Previous returns "to the
+  first document and its place" read back only what the drawer's list stored: the Docs screen reads the incoming fragment
+  once, at its mount, so the document opened from its top. Wired: the drawer raises a count after each step of Previous, and
+  the screen, at each rise, honours the host's incoming fragment again through the same function its mount uses (the
+  visit's held fragment and the explicit place), so the reader is handed the entry's place. The page never passes the count.
+  `pwa/src/screens/DocsScreen.tsx` is held by the section comments' fourth wave; the edit was packeted to the coordinator
+  (16 lines against `main` at `cbd740c62c`), made by its yes under the holder's claim, plus one comment it asked for: a
+  screen that mounts with the count already raised (a suspended drawer coming back after a Previous) runs both effects, and
+  the second writes the same fragment and place, which changes nothing. Red first in jsdom: the spy reader's mount input
+  ("the reader opens the first document at its place: expected null to be 'sec'"). In real Chrome at both widths, written
+  after the code: the section jumped to (`part 20`) is in the frame's view after Previous and the frame is not at its top;
+  with the count held back it goes red at both widths ("Previous opens the first document at its place: expected false to
+  be true"), restored green. At `45a1176ff8` the nine Docs page and drawer files (the host's boundary, characterization,
+  provided host and sites, the screen, the Docs tab's own, Docs tab links, the seam, the drawer): 388 passed; the app's
+  compile check exits 0.
+- **F2**: the PR body's proof sentence says the jsdom cases carry the reds, the real-Chrome pins were green first, and which
+  of them have mutants.
+- **F3** (`baadeea019`): words only, no number: the spec's 6.4 table gains the push's own pop (Stay, whatever is shown) and
+  its sentence on what the decider reads; the plan's Review Focus 2 and Task 2.3's interface and test step; the decider's
+  header line.
+- **A1** (`4145596f3c`): intended, and said in the spec's 3.1 row L4 and the same-origin file's header: a recognised absolute
+  address behaves as a root-relative Docs link on every surface, a chat with no drawer included.
+- **A2** (`2226db6b6a`): a drawer the palette opened, closed: the palette runs the command before it closes, so the drawer
+  reads the palette's own input as the element focused at its opening, which then leaves, and the close falls back to the
+  session's named region. The comment says so and a seam case pins it: green on its first run; with the drawer's fallback
+  removed the focus went to the body (red); restored.
+- **A3, A4** (`94e967fe7a`): this note names the commit for each count, says how red first was measured, labels the refused
+  push's real-Chrome case as written after its code and red by its mutant, and says the Escape tail has no recorded red.
+- **A5** (`13df3cfa1e`): the switch-away control's comment and this note give the hook's two tests in their order (the frame
+  test first).
+- **A6** (`5c32e600a8`): wave 2's note says `f391689ca0` is a head of #3967's branch before the squash.
+- **A7, A9** (`00f92469c8`): the plan's hunk sentence split as built (three lines in the keyboard flag's hunk, the fourth in
+  the hook call's); D-9236's entry takes the em-dash, so the deviation guard reads it (the server's document guards: 48
+  passed).
+- **A8** (`764410e159`): two test comments and wave 2's note no longer name a browser rate limit.
+- **A10**: accepted as it stands (the library's move, its mutant in place of a red).
+
+**This round's runs**, real Chrome for Testing 153.0.8010.12, at `5c32e600a8` with the browser case in the working tree (the
+next commit, `4ebda49391`, adds only it): the drawer's file three times in a row, 114 of 114, 114 of 114 and 113 of 114. The
+one red in run 3 was "Up one level keeps the drawer open" at 390 px, `page.evaluate: Target crashed` after 1.1 s, while other
+sessions' heavy runs shared the box; alone it passed at both widths, and nothing was changed. The sheet and focus files once
+(`sheet-desktop-arm`, `sheet-focus-ring`, `sheet-footer`, `sheet-stack-hide`, `confirm-focus`, `content-focus-ring`,
+`page-head-focus`, `overview-phone`): 8 files, 190 passed.
+
+**The review's own runs** recorded the thirty-second miss once in its seven runs of the "Open in browser opens one page" family,
+at 390 px after a followed link (`browserContext.waitForEvent: Timeout 30000ms exceeded while waiting for event "page"`); it did
+not show in this round's runs. No wait was changed.
+
+**The hand-off of this round**: one fetch, `main` at `bc5c616a08`, the merge probe from a variable exits 0, no landed file is one
+of this branch's, nothing merged, so the whole suites stand as above with this round's targeted runs.
+
 ## Deviations and notes for the ledger
 
 - **D-9236**, defined in the plan's deviations section: Previous is drawn directly under the drawer's bar, not in it. Moving
