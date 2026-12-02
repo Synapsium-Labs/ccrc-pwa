@@ -64,7 +64,7 @@ Each wave is one worker run, one context, one pull request, started after the pr
    after the move.
 2. **History.** One entry per opening and none inside the drawer; after any close the position (the entry's `docsIdx`)
    and address are as before the open, the forward entry keeps the dead token, Forward is stepped off, and the decider
-   reads the token alone (spec §6.4). `history.length` is never asserted after a close: an entry stepped off stays.
+   reads the tokens alone, and whether the pop is the push's own (spec §6.4; that input since build wave 3). `history.length` is never asserted after a close: an entry stepped off stays.
 3. **The close.** One latched close: the open token is a ref written before the push, so the push's own pop finds the
    drawer open, and two closes in one tick step back once.
 4. **The order of the two contexts.** A Docs host above a link or command wins over the drawer opener (spec §3.2); each
@@ -467,7 +467,8 @@ reads what a `writeFragment` wrote.
 - `DRAWER_ENTRY_KEY = 'docsDrawer'`;
 - `drawerTokenOf(state: unknown): string | null`;
 - `drawerEntryOnPop(o: { shown: string | null; open: string | null }): 'stay' | 'close' | 'step-off' | 'nothing'`, the
-  table in spec §6.4.
+  table in spec §6.4. As built in build wave 3 (Task 0): a third input, `own?: boolean`, the push's own pop, answers `stay`
+  whatever is shown (the table's first row).
 
 In `router.ts` it produces `pushHereWith(key: string, value: string): void`. That is one `history.pushState` at the
 current address, whose state is the current state less `docsIdx` and `docsPlace`, plus `key: value`, followed by the
@@ -475,8 +476,8 @@ same `flushSync` synthetic `popstate` `navigate` dispatches. It runs no view tra
 the address does not change.
 
 - [ ] **Step 1: Write the tests.**
-  - The decider: all four rows of the table; a token read from a state that is not an object; the address is never an
-    input.
+  - The decider: all four rows of the table (five since build wave 3: the push's own pop); a token read from a state that
+    is not an object; the address is never an input.
   - The push: one entry forward; the address unchanged; the state carries the key, keeps other keys, has no `docsIdx`
     or `docsPlace` from the session's entry, and is numbered by the synthetic pop; router subscribers run once.
 
@@ -644,18 +645,22 @@ sizes rest (F11).
 
 `SessionScreen` (spec §6.4), through one hook of a file of its own, `pwa/src/session/useSessionDocsDrawer.ts` (so the held
 screen takes seven hunks: three imports, the keyboard flag, one hook call, the opener's provider, the region attributes and
-the drawer's mount; as built, 21 lines in and 4 out, and the keyboard flag's hunk rewrites four of `main`'s lines, the tail
-of `useKeyboardInsets`' doc comment, its signature, its body and `const kbInset = useKeyboardInsets();`, which becomes three
-lines; every other hunk only adds):
+the drawer's mount; as built, 21 lines in and 4 out: the keyboard flag's hunk rewrites three of `main`'s lines, the tail
+of `useKeyboardInsets`' doc comment, its signature and its body, and the hook call's hunk rewrites the fourth,
+`const kbInset = useKeyboardInsets();`, which becomes three lines; the five other hunks only add):
 - holds the drawer's opening (address, opener, suspended; the stop is the drawer's own) and its token in a ref, written before
   `pushHereWith(DRAWER_ENTRY_KEY, token)`; its `onPop` subscriber reads the ref, never state, and acts on
   `drawerEntryOnPop`; a suspended drawer keeps the token;
-- has one close, latched: the first call clears the ref; the control, Escape, a drag and the scrim step back once;
-  a pop, `onLeave` (`navigate(href, { replace: true })`), a suspension and an unmount never do. As built (the review of wave
-  2, F1): a browser may refuse the push, and the drawer then opens with no entry of its own, so the close and the leave ask
-  the decider (`drawerEntryOnClose`, `drawerEntryOnLeave`) whether the entry shown is the open drawer's, read from its token
-  after the push and never from the push call returning. With none on top a close makes no history call and a leave pushes;
-- a second opening while the drawer stands keeps the token and the first opener, and the drawer shows its document (F4);
+- has one close, latched: the first call clears the ref; the control, Escape, a drag and the scrim step back once when the
+  drawer's own entry is on top; a pop, `onLeave` (`navigate`, replacing the drawer's entry when it is on top, else pushing),
+  a suspension and an unmount never do. As built (the review of wave 2, F1): a browser may refuse the push, and the drawer
+  then opens with no entry of its own, so the close and the leave ask the decider (`drawerEntryOnClose`,
+  `drawerEntryOnLeave`) whether the entry shown is the open drawer's, read from its token after the push and never from the
+  push call returning. With none on top a close makes no history call and a leave pushes. As built in wave 3 (Task 0): a
+  push may also return without writing an entry, and the router's own pop after it then shows the session's entry; the hook
+  marks its push while it runs, and the decider answers `stay` for the push's own pop, so the drawer still opens;
+- a second opening while the drawer stands keeps the token and the first opening's give-back (an element, or none for a
+  command), and the drawer shows its document, the first one kept behind it (F4; wave 3's Task 0);
 - steps off a dead drawer entry on mount, latched by a ref so a development double mount steps back once, by asking
   `drawerEntryOnPop` (F10);
 - provides the opener around everything it renders, `SessionFlows` included, and mounts `DocsDrawer` beside
@@ -693,7 +698,8 @@ on you item 3; if the operator chose the palette, this edit is dropped).
   As built: this step did not run first. `docs-drawer-seam.test.tsx` was written after the code, so its first 40 cases have
   no red of their own; its mutation rows (eight breaks, each alone, in the task note, reproduced by the review of wave 2) are
   the recorded proof that each case bites. The coordinator records it as a departure from the plan's order, with no number.
-  The cases the review's fix round added (a refused push, a second opening) did run red first.
+  The cases the review's fix round added (a refused push, a second opening) did run red first, except two controls (the
+  throw after the entry was written, and the leave with the drawer's entry on top), which passed before and after.
 - [ ] **Step 2: Implement.** Run. Expected: PASS. Then the mutant: put the opener before the host in `useTabLink`;
   expected FAIL on the test anchor's case; restore.
 - [ ] **Step 3: Run unchanged:** `chat-links`, `session-flows`, `session-actions-sheet`, `docs-tab-links`,
@@ -771,6 +777,18 @@ on you item 3; if the operator chose the palette, this edit is dropped).
 **Browser files:** changes `pwa/browser/docs-drawer.browser.test.ts` (wave 2's). Runs `chat-links.browser.test.ts`
 unchanged.
 
+**As built.** Before Task 3.1 the wave paid what wave 2's last two reviews carried (its Task 0, in the task note): jsdom pins
+of each guard of the sheet focus hook's window-blur refocus in a new file beside the owner's stacked-sheet focus file
+(`pwa/test/sheet-blur-refocus.test.tsx`), and the hook's doc comment in the owner's wording (`ui/src/primitives/sheet.tsx`,
+comment only); the drawer's browser file's focus controls; a push that returns without writing an entry, which now opens the
+drawer (the decider's row for the push's own pop); the first opening's give-back kept by a second; the opening stop read
+with the keyboard's inset (`keyboardInsetNow`, `pwa/src/lib/keyboard.ts`); the rest share registered as no skin class
+(`pwa/test/design-system-boundary.test.ts`); words and counts in wave 2's note and this plan. So the files claimed beyond
+the list above were those, `pwa/src/session/useSessionDocsDrawer.ts`, `pwa/src/session/drawerEntry.ts`,
+`pwa/test/drawer-entry.test.ts`, `pwa/src/docs/docsDrawer.css` (Previous's row), `pwa/src/session/docsDrawerOpener.ts` and
+`pwa/src/session/SessionFlows.tsx` (comments), the spec and wave 2's note. Task 3.2's cases went in
+`docs-drawer-seam.test.tsx`, which mounts the drawer with fixture loaders; `session-flows.test.tsx` runs unchanged.
+
 ### Task 3.1: Absolute links to this origin's Docs (L4)
 
 **Files:**
@@ -817,6 +835,11 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   Run. Expected: FAIL.
 - [ ] **Step 2: Implement.** Run. Expected: PASS. Then the mutant: put the opener before the host in `useFollowLink`;
   expected FAIL on the Up action case; restore. Run `command-layer` and `session-actions-sheet` unchanged.
+
+  As built: `DocsDrawer` reads the element focused at its opening in its mount effect, not its first render. The menu closes
+  in the same commit and gives the focus back to its button in its own effect's cleanup, which runs first, so a close of a
+  drawer the menu opened returns the focus to the menu's button (its case was red until then: the focus went to the chat
+  region, because the render had read the menu item, which then left).
 - [ ] **Step 3: Commit.**
 
 ### Task 3.3: Previous (only if the operator kept the default)
@@ -827,6 +850,11 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
 - [ ] **Step 1: Write the tests**: no Previous on open; after a link followed inside the drawer, Previous returns to the
   first document and its place, and disappears; it never changes `history.length`. Run. Expected: FAIL.
 - [ ] **Step 2: Implement** with the adapter's `canGoBack` and `goBack`. Run. Expected: PASS. Commit.
+
+  As built: Previous is the body's first row, directly under the bar (D-9236), its word `DRAWER_WORDS.previous`, its name the
+  plain word (the adapter exposes no address before the current one, so naming its target would widen the adapter). No row
+  is drawn when there is nothing to go back to. When it leaves while it holds the focus, the dialog's own focus scope moves
+  the focus to the drawer's panel (measured; no code of the drawer's), and a case pins it in jsdom and in real Chrome.
 
 ### Task 3.4: The browser proof and the hand-off
 
@@ -843,6 +871,12 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
 
 ## Deviations found
 
-None numbered. No number was issued for this plan, and none is used. One departure from the plan's order is recorded where it
-happened, by the coordinator's ruling on the review of wave 2: Tasks 2.5 and 2.6 wrote their test files after the code, so
-those cases have no red of their own, and their mutation rows stand as the proof (Task 2.5 Step 1, Task 2.6 Step 1).
+- **D-9236** (build wave 3, Task 3.3) — the spec drew Previous in the drawer's bar (Waiting on you, item 2; D14). That bar is
+  drawn by the shared sheet's `stops` arm, which has no place for a control of the caller's, so the drawer draws Previous
+  itself as the first row of its body, directly under the bar and above the Docs head, and draws no row at all when there is
+  nothing to go back to. Moving it into the bar needs a slot in the shared sheet, which is its owner's to add. The spec now
+  says "directly under the drawer's bar" (Waiting on you, item 2; and §6.3's tab order and §7.1 name the row).
+
+One departure from the plan's order is recorded where it happened, with no number, by the coordinator's ruling on the review
+of wave 2: Tasks 2.5 and 2.6 wrote their test files after the code, so those cases have no red of their own, and their mutation
+rows stand as the proof (Task 2.5 Step 1, Task 2.6 Step 1).

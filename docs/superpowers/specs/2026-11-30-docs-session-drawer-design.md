@@ -140,7 +140,7 @@ This section lists every place a session draws a link that leads to a Docs page,
 | L1 | A document reference in an assistant message: a `docs/….md` mark drawn as a chip (`pwa/src/lib/markdown.tsx#ChatRef`, then `#ChatLink`) | `pwa/src/lib/chatRefs.ts#refHref` through `pwa/src/docs/docsLinks.ts#docHref` at the session's branch (`#sessionBranchRef`) | `useTabLink`, so `navigate` in this tab | Yes, at the branch already resolved | 2 |
 | L2 | The same mark in a user message (`pwa/src/session/MessageBubble.tsx#linkify`, then `ChatLink`) | As L1 | As L1 | Yes | 2 |
 | L3 | A written Markdown link with a root-relative address, `[x](/docs/…)` (`pwa/src/lib/markdown.tsx#CHAT_COMPONENTS`, its `a` arm) | `pwa/src/lib/routes.ts#routedHref` | `ChatLink`'s in-app arm: `navigate` | Yes, at the explicit destination it names (ref, `at`, fragment) | 2 |
-| L4 | A pasted absolute link to this console's own Docs, `https://<this origin>/docs/…`, written as a Markdown link or bare | `routedHref` refuses it (its pattern needs a leading `/`), so it is an external link | `pwa/src/lib/markdown.tsx#openExternal`: a new tab, even on a plain click; it has no modifier guard | Yes, once it is recognised as this origin's Docs address | 3 |
+| L4 | A pasted absolute link to this console's own Docs, `https://<this origin>/docs/…`, written as a Markdown link or bare | `routedHref` refuses it (its pattern needs a leading `/`), so it is an external link | `pwa/src/lib/markdown.tsx#openExternal`: a new tab, even on a plain click; it has no modifier guard | Yes, once it is recognised as this origin's Docs address. Recognised, it behaves as a root-relative Docs link on every surface: the drawer where a session offers one, the same tab elsewhere (a chat with no drawer included), as Docs links have done since the first wave of this feature | 3 |
 | L5 | The session menu's Docs item (`pwa/src/session/SessionFlows.tsx#DocsMenuItem`) | `pwa/src/docs/docsLinks.ts#sessionDocsHref`: the project's Docs page at the session's branch | Runs the `session-docs` command, which calls `useFollowLink`, so `navigate` | Yes, at that page | 3 |
 | L6 | The palette's "Open this session's docs" (`pwa/src/command/commands.ts`, the `session-docs` row), run through the session's flows (`pwa/src/session/SessionFlows.tsx#SessionFlows`) | As L5 | `useFollowLink`, so `navigate` | Yes, while a session screen is shown | 3 |
 | L6b | The overview card's Docs door (`pwa/src/inspector/OverviewDoorsSection.tsx#OverviewDoorsSection`, on `main` since `7b6874aa34`, not yet mounted by any screen there) | `commandDoor('session-docs')`: the same command as L6, run by the command layer through the session's flows | As L6 | Yes, through the same path as L6, once it is mounted | 3 |
@@ -378,7 +378,7 @@ The session screen's keyboard handling runs today whatever is open: `useKeyboard
 
 - **The dialog's name.** The Sheet names its dialog by its `title`. The drawer passes the name of the page it shows: a document's file name, or a listing's section or project, derived from the drawer's current address by a pure helper in `pwa/src/docs/docsDrawerWords.ts` over the screen's own parser (`parseDocsPage`). It changes as the drawer follows a link.
 - **Open.** Focus goes to the panel, so a screen reader hears that name.
-- **Inside.** Tab order: the drawer's bar (its controls; the handle is not a stop), then the Docs head, then the document. The trap holds focus in the drawer.
+- **Inside.** Tab order: the drawer's bar (its controls; the handle is not a stop), then Previous when it is shown (directly under the bar, D-9236), then the Docs head, then the document. The trap holds focus in the drawer.
 - **Close.** Focus returns to the element the seam handed over, if it is still in the document. A command (L5, L6, L6b) hands over no element: for it, and for a link whose element has gone (its transcript row left the virtual list), focus goes to the element that was focused when the drawer opened, if it is still in the document, else to the session screen's root region. That region is made focusable for this (`tabIndex={-1}`), with `role="region"` and an accessible name from the session's display name. The session's header is not used because another programme holds it this week (§11.2).
 - **Phone keyboard.** Returning focus never focuses the composer, so closing never opens the keyboard.
 
@@ -392,6 +392,7 @@ Opening the drawer adds exactly one browser history entry, the drawer entry, so 
 
 | The entry shown | The drawer | Answer | What the session screen does |
 |---|---|---|---|
+| Any, when the pop is the push's own (heard while the opening's push runs) | Open | Stay | Nothing: a push that returned without writing an entry shows the session's own entry, and the drawer still opens (build wave 3) |
 | Carries this opening's token | Open | Stay | Nothing (its own synthetic pop, or a Forward that returned to it while open) |
 | Carries no drawer token | Open | Close | Closes the drawer without a history call: Back already left the entry |
 | Carries a token | Closed, or another token | Step off | One `history.back()`: a dead drawer entry, reached by Forward after a close or by a reload |
@@ -399,7 +400,7 @@ Opening the drawer adds exactly one browser history entry, the drawer entry, so 
 
 **One close, latched.** The session screen has one close function, which clears the token ref on its first call, so two calls in one tick step back once. Closes that step off the entry with one `history.back()`: the control, Escape, a drag and the scrim. Closes that never do: a pop (Back already left it), a leave to a non-Docs page (which replaces it, §4.5), a suspension (§7.4) and an unmount. The entry stays as a dead forward entry; **Forward does not reopen**: Forward onto it is stepped off. **A reload** with the drawer entry on top loads the session at its address; the session screen, finding a token and no open drawer on mount, steps off it once, latched so a development double mount steps back once.
 
-**The router's duplicate entries.** `navigate` pushes even when the address does not change, so the session can stand on several entries with the same address. The decider never reads the address; it reads only the token, so Back from the drawer entry closes the drawer whatever lies beneath.
+**The router's duplicate entries.** `navigate` pushes even when the address does not change, so the session can stand on several entries with the same address. The decider never reads the address; it reads only the tokens and whether the pop is the push's own (the table's first row), so Back from the drawer entry closes the drawer whatever lies beneath.
 
 **A Close racing a Back.** The latch sees calls, not traversals. If a Back is still in flight when Close calls `history.back()`, both steps run and the session's own entry is passed over: the reader lands on the page before the session, and an unsent message is lost. It takes two acts inside one traversal, in a real browser only; no test can pin it reliably, so it is listed under Later.
 
@@ -429,7 +430,7 @@ This section says how the Docs head behaves at the drawer's widths and what the 
 ### 7.1 The head's row
 
 The head decides its layout as it does on the page: the compact head below the Docs compact width (`pwa/src/docs/DocsHead.tsx#DOCS_COMPACT_QUERY`, a media query on the window), and at a desk the row's stages (`useRowStage`, `pwa/src/docs/docsHeadWords.ts#ROW_STAGES`), which measure the row itself. The drawer spans the window's width at every size, so the window query and the row's own width agree with the page's and nothing in the head is told it is in a drawer.
-The drawer's own bar sits above the Docs head and takes no room from its row.
+The drawer's own bar sits above the Docs head and takes no room from its row. Previous, when it is shown, is a row of its own between them (D-9236), and takes none either.
 
 ### 7.2 Open in browser
 
@@ -565,7 +566,7 @@ none - design of a reading surface of the native Docs reader programme; it ships
 ### Waiting on you
 
 1. **Back closes the drawer.** The coordinator amended its own decision: opening the drawer adds one history entry, so Back, and a phone's Back gesture, close the drawer and leave the session as it was, with its unsent message. Closing it any other way steps off the entry, and Forward does not reopen it. The alternative is a drawer with no history at all, where Back leaves the session. Recommended default, which the build takes if you do not answer: **Back closes the drawer**.
-2. **A Previous control in the drawer.** Following a link inside the drawer moves the drawer to another document. Should the drawer have its own Previous, which steps back through the documents opened in it and never touches the browser's history? Recommended default: **yes**, drawn in the drawer's bar, hidden when there is nothing to go back to.
+2. **A Previous control in the drawer.** Following a link inside the drawer moves the drawer to another document. Should the drawer have its own Previous, which steps back through the documents opened in it and never touches the browser's history? Recommended default: **yes**, drawn directly under the drawer's bar (D-9236), hidden when there is nothing to go back to.
 3. **Ctrl or Cmd+K while the drawer is open.** Inside the document it is the reader's own quick jump either way. With focus on the drawer's bar or head, should it open the console's palette (whose session commands would act on the session behind the drawer), or do nothing? Recommended default: **nothing**, so the palette never opens over the drawer.
 4. **A third, low stop.** Should the drawer also rest low (about a third of the height), so that you can read the session and keep the document open? Recommended default: **no**, two stops (rest and expanded, opening expanded on a short window); a drag down past rest closes.
 

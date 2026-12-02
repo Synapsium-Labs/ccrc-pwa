@@ -214,9 +214,13 @@ export function DocsScreen(p: {
    *  that places nothing (`NO_READER_PLACES`), provides no reader-mode context (so the head draws no reader-mode action and no Layout
    *  row), and tells `DocsReading` to provide no sheet portal. */
   surface?: 'page' | 'drawer';
+  /** A count the session drawer raises on each step of its Previous (spec 2026-11-30, D-9236): at each rise the screen honours
+   *  the host's incoming fragment again, by the same path it honours it on mount, so the document stepped back to opens at the
+   *  place its entry holds. Absent (the page): never, as before. */
+  arrival?: number;
 }): ReactNode {
   const {
-    path, search, loaders = DEFAULT_DOCS_LOADERS, parser = DEFAULT_DOCS_PARSER, surface = 'page',
+    path, search, loaders = DEFAULT_DOCS_LOADERS, parser = DEFAULT_DOCS_PARSER, surface = 'page', arrival,
     reader = typeof Worker === 'function' ? DEFAULT_READER : null, folders = DEFAULT_DOCS_FOLDERS,
   } = p;
   const here = path + search;
@@ -316,15 +320,26 @@ export function DocsScreen(p: {
   const inDocsTab = useContext(DocsTabContext);
 
   // A direct load's `#fragment` is honoured once, like a cross-doc link's (refinement (o)). It is the first explicit place too.
+  // The drawer's Previous (`arrival`) honours it again, by the same function, for the entry it stepped back to.
   const setFragment = visit.setFragment;
-  useEffect(() => {
+  const honourIncoming = (): void => {
     const incoming = host.incomingFragment();
     if (incoming !== null) {
       setFragment(incoming);
       receivePlace(incoming, here);
     }
+  };
+  useEffect(() => {
+    honourIncoming();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount: `here` is the address the incoming hash belongs to
   }, [setFragment, receivePlace, host]);
+  // A screen that mounts with the count already raised (a suspended drawer's sheet coming back after a Previous) runs both
+  // effects on that mount: the second call writes the same fragment and the same place for the same address, so it changes
+  // nothing.
+  useEffect(() => {
+    if (arrival !== undefined && arrival > 0) honourIncoming();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- at each rise of `arrival` only, with the address it arrived at
+  }, [arrival]);
 
   // The index: one GET per visit, re-made after a sign-in when it answered `auth`.
   const [index, setIndex] = useState<IndexSlot | null>(null);

@@ -12,9 +12,9 @@
 // Ring L4 delivery: a component that composes the Sheet, the adapter and the screen; the words are `docsDrawerWords.ts`'s, the list of
 // addresses is `docsDrawerHistory.ts`'s, and the sizing is `docsDrawer.css`'s.
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { Sheet, SHEET_REST_SHARE } from '@overlord/ui';
+import { Button, Sheet, SHEET_REST_SHARE } from '@overlord/ui';
 import { DocsScreen } from '../screens/DocsScreen';
-import { useKeyboardInset } from '../lib/keyboard';
+import { keyboardInsetNow, useKeyboardInset } from '../lib/keyboard';
 import { DocsHostContext } from './docsHost';
 import { DRAWER_WORDS, drawerTitle } from './docsDrawerWords';
 import { splitHref, useDrawerDocsHost } from './drawerDocsHost';
@@ -70,11 +70,17 @@ function Opening(p: {
     seen.current = p.open;
     dh.host.follow(p.open.href);
   }, [p.open, dh.host]);
-  // The element focused when this opening mounted: the give-back's second choice.
-  const [mountedFocus] = useState<HTMLElement | null>(() => {
+  // The element focused when this opening mounted: the give-back's second choice. Read in the mount's effect, not its render:
+  // a command run from a sheet (the session menu's Docs item) closes that sheet in the same commit, and the sheet gives the
+  // focus back to its own opener in its effect's cleanup, which runs before this effect, so the element read here is the
+  // one that stays (the menu's button), never the menu item that is about to leave. The palette is the other way round: it
+  // runs the command first and closes in a later commit, so the element read here is its own input, which then leaves, and
+  // the close falls back to the session's region (`fallbackFocus`, spec 6.3).
+  const mountedFocus = useRef<HTMLElement | null>(null);
+  useEffect(() => {
     const a = document.activeElement;
-    return a instanceof HTMLElement && a !== document.body ? a : null;
-  });
+    mountedFocus.current = a instanceof HTMLElement && a !== document.body ? a : null;
+  }, []);
   const inset = useKeyboardInset({ active: !p.suspended });
   const [height, setHeight] = useState(() => window.innerHeight);
   useEffect(() => {
@@ -83,7 +89,8 @@ function Opening(p: {
     return () => { window.removeEventListener('resize', read); };
   }, []);
   const restAllowed = !restTooShort(height, inset);
-  const [stop, setStop] = useState<'rest' | 'expanded'>(() => (restTooShort(window.innerHeight, inset) ? 'expanded' : 'rest'));
+  // The opening's stop reads the keyboard's inset now: the hook's own value is 0 until its effect has run.
+  const [stop, setStop] = useState<'rest' | 'expanded'>(() => (restTooShort(window.innerHeight, keyboardInsetNow()) ? 'expanded' : 'rest'));
   // Read by the Sheet's give-back at close AND at unmount, from the latest render: written here, before the commit that
   // unmounts the Sheet, so a suspension is already in it.
   const live = useRef({ suspended: p.suspended, opener: p.open.opener, fallback: p.fallbackFocus });
@@ -92,9 +99,13 @@ function Opening(p: {
     const now = live.current;
     if (now.suspended) return 'nothing';
     if (now.opener !== null && now.opener.isConnected) return now.opener;
-    if (mountedFocus !== null && mountedFocus.isConnected) return mountedFocus;
+    const atOpen = mountedFocus.current;
+    if (atOpen !== null && atOpen.isConnected) return atOpen;
     return now.fallback();
   };
+
+  // Raised on each step of Previous: the screen then opens the entry stepped back to at the place it holds (D-9236's Previous).
+  const [arrival, setArrival] = useState(0);
 
   const address = dh.address.path + dh.address.search;
   return (
@@ -120,8 +131,20 @@ function Opening(p: {
           }}
         >
           <div className="docs-drawer" data-docs-drawer="">
+            {dh.canGoBack && (
+              // PREVIOUS (spec 2026-11-30, Waiting on you item 2, the build's default; plan Task 3.3): one step back through
+              // the documents opened in this drawer, in memory, never the browser's history. Drawn as the body's first row,
+              // under the Sheet's bar (which takes no control of the caller's) and above the Docs head, whose row keeps its
+              // room (spec 7.1). Offered only when there is a document to go back to. When it leaves with the focus on it,
+              // the dialog's own focus scope moves the focus to the panel (measured), so it stays in the drawer.
+              <div className="docs-drawer-previous">
+                <Button variant="ghost" size="fit" onClick={() => { dh.goBack(); setArrival((n) => n + 1); }}>
+                  {DRAWER_WORDS.previous}
+                </Button>
+              </div>
+            )}
             <DocsHostContext value={dh.host}>
-              <DocsScreen surface="drawer" path={dh.address.path} search={dh.address.search} {...p.testSeam} />
+              <DocsScreen surface="drawer" path={dh.address.path} search={dh.address.search} arrival={arrival} {...p.testSeam} />
             </DocsHostContext>
           </div>
         </Sheet>

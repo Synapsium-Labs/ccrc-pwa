@@ -34,3 +34,5 @@
 .docs-drawer .docs-leaf:has(.docs-reader) > .doc-formatting { flex: none; }
 .docs-drawer .docs-screen:has(.docs-reader) > .docs-reading > .docs-leaf > .docs-in-parts { flex: 1 1 auto; min-block-size: 0; }
 .docs-drawer .docs-reader { position: relative; flex: 1 1 0; inline-size: 100%; min-block-size: 20rem; overscroll-behavior: contain; }
+/* Previous (plan Task 3.3): the body's first row, under the Sheet's bar and above the Docs head; it keeps its height. */
+.docs-drawer > .docs-drawer-previous { display: flex; flex: none; padding-block-end: var(--sp-2); }
