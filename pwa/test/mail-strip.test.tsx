@@ -683,6 +683,8 @@ describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
     };
     expect(rule(css, '.mail-strip.mail-strip--rows')).toMatch(/max-height:\s*none;/);
     expect(rule(css, '.mail-strip.mail-strip--rows')).toMatch(/overflow:\s*visible;/);
+    // No scroll container, so its least width would be its rows' uncut text: held to the card's width.
+    expect(rule(css, '.mail-strip.mail-strip--rows')).toMatch(/min-width:\s*0;/);
     expect(rule(css, '.mail-strip--rows .mail-strip-rows')).toMatch(/overflow-y:\s*visible;/);
     expect(css).toMatch(/max-height:\s*min\(40vh, 320px\);/);
     expect(rule(shared, '.mail-strip-rows,\n  .task-rows')).toMatch(/overflow-y:\s*auto;/);

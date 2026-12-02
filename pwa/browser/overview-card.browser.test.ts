@@ -69,10 +69,14 @@ const tallFrames = (id: string): object[] => [
     id: String(i + 1), subject: `step ${i + 1} of the long plan`, description: 'why', activeForm: `doing step ${i + 1}`,
     status: i === 0 ? 'in_progress' : 'pending',
   })) },
+  // Subjects long enough to be cut in the card, and one delivery parked, whose status line is long too (fix round 1: the
+  // card's open mail list, uncapped, must still stay inside the card).
   { type: 'mail', mail: Array.from({ length: 12 }, (_, i) => ({
     id: i + 1, deliveryId: i + 1, at: NOW * 1000 - 30_000 - i * 60_000, fromId: 'coordinator', toId: id, runId: 3,
-    kind: 'question', subject: `question ${i + 1} for the worker`, artifacts: [], state: 'delivered', attempts: 0,
-    lastError: null, lastGate: null, gateCount: 0, gateSince: null, gateAt: null,
+    kind: 'question', subject: `question ${i + 1} for the worker, a subject long enough to be cut in the card`, artifacts: [],
+    state: i === 1 ? 'queued' : 'delivered', attempts: i === 1 ? 7 : 0, lastError: i === 1 ? 'draft-present' : null,
+    ...(i === 1 ? { parkedAt: NOW * 1000 - 120_000 } : {}),
+    lastGate: null, gateCount: 0, gateSince: null, gateAt: null,
   })) },
 ];
 const FIXTURE: AppFixture = {
@@ -477,7 +481,7 @@ describe('the sections fold from their headings (wave H)', () => {
   // positioned), so without a containing block of the card's own its box could stand at its static place below a long
   // column card and add scroll height to the pane round it. The column card is a containing block, so it cannot.
   for (const skin of SKINS) {
-    it(`${skin} at 1440: a long column card, every fold open, adds no scroll height round it`, async () => {
+    it(`${skin} at 1440: a long column card, every fold open, adds no scroll height round it, and its mail stays inside it`, async () => {
       const { ctx, page, errors } = await openSession({ skin, theme: PHOSPHOR, width: 1440 }, TALL);
       try {
         expect((await measure(page)).placement).toBe('column');
@@ -496,14 +500,23 @@ describe('the sections fold from their headings (wave H)', () => {
           for (let el: Element | null = card.parentElement; el !== null; el = el.parentElement) {
             if (el.scrollHeight > el.clientHeight + 1) grown.push(`${el.tagName.toLowerCase()}.${[...el.classList].join('.')} ${el.scrollHeight}/${el.clientHeight}`);
           }
+          // The open mail list has no scroller of its own (review 4681 A5), so nothing may push it wider than the card.
+          const right = card.getBoundingClientRect().right - card.clientLeft;
           return {
             hidden: card.querySelectorAll('.insp-tasks .sr-only').length,
             content: card.scrollHeight, room: card.clientHeight, grown,
+            mail: card.querySelectorAll('.mail-strip-row').length,
+            wide: [...card.querySelectorAll('.mail-strip, .mail-strip-row')]
+              .filter((e) => e.getBoundingClientRect().right > right + 1).length,
+            sideways: card.scrollWidth - card.clientWidth,
           };
         });
         expect(m.hidden, 'not vacuous: hidden descriptions in the card').toBeGreaterThan(4);
         expect(m.content, 'not vacuous: the card is longer than its room').toBeGreaterThan(m.room);
         expect(m.grown, 'no ancestor of the card scrolls taller than it stands').toEqual([]);
+        expect(m.mail, 'not vacuous: every mail row drawn').toBe(12);
+        expect(m.wide, 'no mail row, nor the strip, runs past the card').toBe(0);
+        expect(m.sideways, 'the card does not scroll sideways').toBe(0);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();
