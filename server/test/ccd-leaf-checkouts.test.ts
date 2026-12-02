@@ -399,8 +399,11 @@ describe('_ws_leaf_checkouts — unmeasured: rc 2, never "nothing there"', () =>
     expect(a.capped, 'the cap is named, apart from a load failure').toBe('1');
   }, 60_000);
 
-  it('the shipped cap is 1024 (D-6860): measured at ~20 ms an entry, under the scan bound it shares', () => {
-    expect(h.sh('printf %s "$WS_LEAF_CHECKOUTS_CAP"')).toBe('1024');
+  // Raised from 1024 (D-6860) by the temp-root cleanup spec 2026-12-02 §4.1, class H: a fixture-heavy temp root held
+  // more `.git` files than that and stayed unmeasured for ever. The time bound REAP_SCAN_SECONDS, which the
+  // examination shares, is what stops a slow one; the cap only bounds the list a scan holds.
+  it('the shipped cap is 16384 (spec 2026-12-02 class H): the scan bound it shares stops a slow examination', () => {
+    expect(h.sh('printf %s "$WS_LEAF_CHECKOUTS_CAP"')).toBe('16384');
   });
 
   it('a LARGE but finite leaf (200 `.git` files, as many `git worktree add` temp dirs) is examined whole and passes', () => {
