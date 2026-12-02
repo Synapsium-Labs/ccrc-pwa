@@ -46,16 +46,15 @@ are on before you act. Read it again after a compaction, which keeps none of the
 
 - `references/wave-steps.md`: the steps of a wave, in order. Read it before the first
   dispatch of a program.
-- `references/wave-lifecycle.md`: the index of the steps in full. Each step is a file of
-  its own beside it, with each call and each refusal: read the one for your step.
-- `references/api.md`: how to call the API through `ccrc-api`, and what each refusal
-  means.
-- `references/decision-procedure.md`: how to decide instead of asking (clause 21).
+- `references/wave-lifecycle.md`: the steps in full, one file each, with each call and
+  each refusal: read the one for your step.
+- `references/api.md`: how to call the API through `ccrc-api`, and what each refusal means.
+- `references/decision-procedure.md`: deciding instead of asking (clause 21).
 - `references/plan.md`: the plan, its verbs, and the Linear owner's triage.
-- `references/cross-project.md`: a wave that runs in another project than the
-  programme's home.
-- `references/resume.md`: resuming a program after this session was revived.
-- The steps name the others where they use them: `mail-envelope.md`, `routing-matrix.md`,
+- `references/cross-project.md`: a wave in another project than the programme's home.
+- `references/resume.md`: resuming a program after a revive.
+- `references/doc-comments.md`: a `doc-comment:<id>` notice: a section comment waits.
+- The steps name the others: `mail-envelope.md`, `routing-matrix.md`,
   `review-brief.md`, `review-panel.md`, `peer-protocol.md`, `ledger-template.md` and
   `delegated-worktrees.md`.
 
