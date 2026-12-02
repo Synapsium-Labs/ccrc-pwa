@@ -483,6 +483,7 @@ _kit_mint_ctx	C12
 _kit_pair_in	C12
 _kit_refused	C12
 _kit_live_journal	C12
+_kit_cred_mint	C12
 _kit_pin_read	C12
 _kit_unpinned_why	C12
 _kit_launch_ok	C12
