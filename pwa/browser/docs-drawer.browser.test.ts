@@ -1488,6 +1488,27 @@ for (const view of MAIN) {
       });
     }, T);
 
+    it('Previous opens the first document at its place: a section jumped to is in view again, not the top', async () => {
+      await withSession(view, async ({ page }) => {
+        await prepare(page);
+        await openDrawer(page, refLink(page));
+        const place = (): Promise<{ top: number | null; inner: number; scrollY: number }> => frameOf(page).then((f) => f.evaluate(() => {
+          const h = document.getElementById('part-20');
+          return { top: h === null ? null : h.getBoundingClientRect().top, inner: window.innerHeight, scrollY: window.scrollY };
+        }));
+        await clickInFrame(page, 'part 20');
+        await expect.poll(async () => { const p = await place(); return p.top !== null && p.top >= 0 && p.top < p.inner; }, { timeout: 15_000, message: 'the jump put part 20 in view' }).toBe(true);
+        await follow(page);
+        await previousButton(page).click();
+        await expect.poll(() => dialogCount(page, SPEC), { timeout: 30_000, message: 'the first document again' }).toBe(1);
+        await drawerReady(page);
+        await expect.poll(async () => {
+          const p = await place();
+          return p.top !== null && p.top >= 0 && p.top < p.inner && p.scrollY > 0;
+        }, { timeout: 15_000, message: 'Previous opens the first document at its place' }).toBe(true);
+      });
+    }, T);
+
     it('Previous by the keyboard: the focus rests on the drawer\'s panel as the row leaves, the first document is back, history.length is unchanged', async () => {
       await withSession(view, async ({ page }) => {
         await prepare(page);
