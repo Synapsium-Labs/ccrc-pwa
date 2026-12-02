@@ -1290,3 +1290,183 @@ Evidence for this round, at the round's code, each through the supported runner 
 | The merge probe against `main` at `1295134ffe` | exit 0: no absorb |
 
 No screenshot this round: nothing the section draws changed.
+
+# The session overview card, wave F: the Inspector's remnants retire (desktop polish wave 220)
+
+Built on `main` at `5708d0be40`, which holds waves A to E2 of the overview card and the visual polish pilot (#4018). Since
+wave B the overview card has held what the Inspector rail held, so what was left of the Inspector was dead code: the
+stored show-or-hide choice and its storage key, Refined's `InspectorRail`, the frame's inspector slot, and the skins' CSS
+tracks for it. This wave deletes them and changes nothing that is drawn. A deletion wave: no new feature, no token, theme,
+font, package or animation change, and no server, agent, `ccd` or `shared/` change.
+
+## 1. What each task did
+
+- **F1, the stored choice and its key** (`refactor(pwa): retire the inspector's stored choice`). `inspectorShown.ts` lost
+  its choice half: the stored word, the page's copy, its setter, its reset and its hook. Only the width fact stayed, for
+  the frame's attribute, until F2 removed it as well. The storage-key census (`w7-storage-keys`) drops `ccrc-inspector`
+  and the case that drove the choice. `skins/refined/InspectorRail.tsx` and `test/inspector-hide.test.tsx` are deleted,
+  with the reasons in the commit body. **A user's stored `ccrc-inspector` value stays in their browser and is ignored:
+  nothing reads it and nothing writes it.** Nothing removes it either, because removing it would mean writing the key
+  again for no gain.
+- **F2, the frame slot and its tracks** (`refactor(pwa): the frame drops the inspector slot`). `SkinSet` has no
+  `Inspector` part (`skins/types.ts`), and neither set names one (`refined/parts.tsx`, `instrument/parts.tsx`). The
+  frame (`skins/frame.tsx`) draws no `<aside aria-label="Inspector">`. It has no `INSPECTOR_ID`, sets no `data-inspector`
+  attribute, and has no `Inspector` in the Docs tab's empty parts. Its header's landmark list now says the card is a
+  `<section aria-label="Overview">` inside the main landmark. `inspector/inspectorShown.ts` is deleted (its last reader
+  was the frame's attribute), and `INSPECTOR_QUERY` with it (`useInspectorSession.ts`). `refined.css` loses the rail's
+  rules: the empty-aside rule and the 1600 block that added a 320 track. `instrument.css` loses the
+  `[data-inspector='placed']` 320 track at 1600. Every other landmark, track and width is unchanged (section 5).
+  Comments that described the slot or the rail are corrected where they stood: the sections' header, the session reader's
+  header, `overviewTarget.ts`, and two suites (`refined-shell`, `connect-sheet`).
+- **F3, the contrast suite over the card.** `overview.css` draws two inks, `--ink-secondary` on `--bg-page` and on
+  `--bg-sheet`. The other values it uses are grounds and edges. `overview.css` is in the contrast suite's covered list.
+  `contrast` (383) and `review-contrast` (7) are green, and the gate (`design/contrast-check.mjs`) reads ALL 13104 PASS.
+  No pair failed, so nothing changed and there is no commit.
+
+## 2. What was already gone on `main`
+
+The plan predates waves B to E2, and some of wave F had already happened:
+
+- `pwa/src/inspector/InspectorToggle.tsx` was gone. Wave B replaced it with `OverviewToggle.tsx`.
+- `pwa/browser/inspector-hide.browser.test.ts` was gone. Wave B deleted it, with its timing row, and
+  `overview-card.browser.test.ts` carries its guards.
+- `flipInspector` and `toggle-inspector` were gone with wave B's `toggle-overview`.
+- Both sets already had `Inspector: null` (Refined since wave B), so no skin drew the aside, and the frame's attribute
+  always read `none`.
+- Nothing in `pwa/src` imported `InspectorRail`. Two suites still mounted it (section 3).
+- The plan's line numbers (`inspectorShown.ts` 24-78, `frame.tsx` 57-59, 74-85, 95-97, 148-160, 191-195, `refined.css`
+  166-180, `instrument.css` 63-74, `w7-storage-keys` 74-79 and 154) no longer matched. Each file was read again
+  before its edit.
+
+## 3. The coordinator's rulings asked for in this wave
+
+The brief said to stop before deleting anything still live that the plan calls dead. The rail was still mounted by test
+cases, and the coordinator ruled on each before any deletion:
+
+- **Deleted with the rail, each guarding only the rail.** In the inspector sections' suite: the rail's width gate (with
+  its pins on the rail's `refined.css` track, which F2 deletes), its source scan, its markup against the shared sections,
+  and the rail's own Helpers section with no count and no fold. In the Helpers section's suite: the rail placing the
+  Helpers section at 1600. The card's order, placement and no-fold default stay guarded by `overview-sections`,
+  `overview-card`, and the bare-sections case that remains ("the rail's section at the same rows shows no count and no
+  fold").
+- **Retargeted, not deleted.** Two cases used the rail only to draw every section, through the suite's local helper:
+  "each section renders from the session store and the fleet row, and nothing off a session route" (its off-route half)
+  and "History renders alone when nothing else has content". Both now draw the shared sections the rail drew
+  (`InspectorSections`) with the same assertions. The coordinator was told.
+- **Each "the set's Inspector part is null" line becomes the F2 assertion.** In `instrument-shell` it is the whole frame
+  case (section 4). In the two strips cases, which render the session screen without the frame, it is the set-level half:
+  the set names no `Inspector` part.
+- **Left for later: `inspector-sections-function-test-only`.** After the rail went, only suites call the
+  `InspectorSections()` component function (`inspector`, `helpers-section`, `inspector-session-doors`). The file stays as
+  the sections' re-export. The function is kept this wave because no task names it, and moving its callers would widen
+  the wave. The coordinator carries it as a follow-up.
+
+## 4. Red first, and the mutants
+
+Each red case was run, and seen failing, through the supported runner with the local flag:
+
+- **F1:** in `w7-storage-keys`, "the literal list (the union of the rows above)" without `ccrc-inspector` failed while the
+  module still wrote it (`+ "ccrc-inspector"`). It passed once the choice and its case were deleted.
+- **F2:** in `instrument-shell`, "no set has an Inspector part, and the frame draws no Inspector aside and no
+  data-inspector, in either skin" failed on the old code ("expected [ 'id', 'frameClass', 'Bar', …(12) ] to not include
+  'Inspector'"). It replaces "the fourth-track attribute follows the set's Inspector part, whatever its id". It renders the
+  frame for both sets at 390, 1280 and 1920 and checks three things: no `data-inspector`, no `aside`, and no
+  complementary landmark named Inspector. It also checks that neither skin's sheet names `data-inspector` or
+  `shell-inspector`, and that Instrument has no 320 track at any width. The overview card's B3 case ("Refined's frame
+  draws no inspector at 1920") now checks the whole app: no aside, no attribute, and the card inside `main#content`.
+
+Five mutants, each a single edit on a scratch clone under the session's temp root, with its own install, at this wave's F2
+commit. Each was run against the named cases. Both cases passed unmutated, and each mutant was killed by a failing
+assertion (one case failed, not a load error):
+
+| Mutant | Killed by |
+|---|---|
+| the frame sets `data-inspector="none"` again | the F2 case; the B3 case |
+| the frame draws an empty `<aside aria-label="Inspector">` again | the F2 case; the B3 case |
+| Refined's set names `Inspector: null` again | the F2 case |
+| `instrument.css` keys a 320 track on `[data-inspector='placed']` again | the F2 case |
+| `refined.css` hides an empty `.shell-inspector` again | the F2 case |
+
+## 5. Nothing drawn changes: the figures before and after
+
+Measured in real Chromium on the browser tests' own fixture app (`browser/app.ts`, served from the production build).
+One session (`lane-a`, `project-a`, `quiet-basin`) was open with a long transcript and one task. Each view was measured
+on the session screen and the fleet screen, in both skins, dark palette, at 390, 900, 1280 and 1440, and also at 1600 and
+1920, where the deleted rules applied. The measuring file is a scratch file under the session's temp root and is not
+committed. "Before" is `main` at `5708d0be40`, read in this workspace before the first edit, and "after" is the F2 commit.
+Each figure is the frame's grid tracks, the main landmark's left edge and width, the session pane's width and the card's
+placement, the card's box, the page's sideways scroll, and every landmark's role, name and box.
+
+| Skin, width | Screen | Frame tracks | Detail (left, width) | Pane, placement | Card (left, width, height) | Asides | `data-inspector` |
+|---|---|---|---|---|---|---|---|
+| Refined 390 | session | one (phone) | 0, 390 | 390, sheet | closed | 0 → 0 | none → absent |
+| Refined 390 | fleet | one (phone) | hidden | - | - | 0 → 0 | none → absent |
+| Refined 900 | session | 320px 580px | 320, 580 | 580, float | closed | 0 → 0 | none → absent |
+| Refined 900 | fleet | 320px 580px | 320, 580 | - | - | 0 → 0 | none → absent |
+| Refined 1280 | session | 320px 960px | 320, 960 | 960, float | closed | 0 → 0 | none → absent |
+| Refined 1280 | fleet | 320px 960px | 320, 960 | - | - | 0 → 0 | none → absent |
+| Refined 1440 | session | 345.6px 1094.4px | 346, 1094 | 1094, column | 1120, 320, 791 | 0 → 0 | none → absent |
+| Refined 1440 | fleet | 345.6px 1094.4px | 346, 1094 | - | - | 0 → 0 | none → absent |
+| Refined 1600 | session | 400px 1200px | 400, 1200 | 1200, column | 1280, 320, 791 | 0 → 0 | none → absent |
+| Refined 1600 | fleet | 400px 1200px | 400, 1200 | - | - | 0 → 0 | none → absent |
+| Refined 1920 | session | 400px 1520px | 400, 1520 | 1520, column | 1600, 320, 791 | 0 → 0 | none → absent |
+| Refined 1920 | fleet | 400px 1520px | 400, 1520 | - | - | 0 → 0 | none → absent |
+| Instrument 390 | session | one (phone) | 0, 390 | 390, sheet | closed | 0 → 0 | none → absent |
+| Instrument 390 | fleet | one (phone) | hidden | - | - | 0 → 0 | none → absent |
+| Instrument 900 | session | 340px 560px | 340, 560 | 560, float | closed | 0 → 0 | none → absent |
+| Instrument 900 | fleet | 340px 560px | 340, 560 | - | - | 0 → 0 | none → absent |
+| Instrument 1280 | session | 340px 940px | 340, 940 | 940, float | closed | 0 → 0 | none → absent |
+| Instrument 1280 | fleet | 340px 940px | 340, 940 | - | - | 0 → 0 | none → absent |
+| Instrument 1440 | session | 340px 1100px | 340, 1100 | 1100, column | 1120, 320, 763 | 0 → 0 | none → absent |
+| Instrument 1440 | fleet | 340px 1100px | 340, 1100 | - | - | 0 → 0 | none → absent |
+| Instrument 1600 | session | 420px 1180px | 420, 1180 | 1180, column | 1280, 320, 763 | 0 → 0 | none → absent |
+| Instrument 1600 | fleet | 420px 1180px | 420, 1180 | - | - | 0 → 0 | none → absent |
+| Instrument 1920 | session | 420px 1500px | 420, 1500 | 1500, column | 1600, 320, 763 | 0 → 0 | none → absent |
+| Instrument 1920 | fleet | 420px 1500px | 420, 1500 | - | - | 0 → 0 | none → absent |
+
+**The one figure that moves is the attribute.** `data-inspector` read `none` everywhere before and is absent after.
+It was a hook for the deleted CSS rules and drew nothing. Every other figure in all 24 views is identical before and
+after: the tracks, the detail, the pane, the card's placement and box, the side scroll (0 everywhere), and every
+landmark's role, name and box. No skin ever drew the aside, so there were no asides before or after.
+
+**Not measured, and why:**
+
+- **The light palette.** The change is layout only and neither skin's palette affects a track. The contrast gate covers
+  colour (section 1, F3).
+- **The float opened, and the phone sheet opened.** Both open inside the session pane, which this wave does not touch,
+  and the pane's width and placement are measured above. `overview-card` and `overview-phone` open them in the browser
+  (section 6).
+- **A touch pointer at a desk.** No deleted rule read the pointer.
+- **Other routes (Settings, Waiting on you, an item, Runs) and the Docs tab.** The frame change is the same on every route.
+  It removes an attribute that only the deleted rules read, and an aside no skin drew. The Docs tab's empty parts never
+  had an inspector (`docs-own-tab`, green, still checks there is no `.shell-inspector`).
+
+No picture was taken. The figures are the proof, and nothing drawn changed.
+
+## 6. Evidence
+
+At the F2 commit, each run through the supported runner with the local flag, one at a time:
+
+| What | Result |
+|---|---|
+| The whole pwa suite, its first full run after the code was complete | 753 files green, 24,955 cases, 2 skipped |
+| Alone, every pwa suite changed or with a reference deleted (`w7-storage-keys`, `inspector`, `helpers-section`, `instrument-shell`, `overview-card`, `refined-shell`, `connect-sheet`) | 23, 23, 58, 54, 38, 22, 41 green |
+| Alone, every pwa suite that reads the frame, a skin's parts or stylesheet, the inspector modules, the storage-key census or the card's placement (found as text across `pwa/test`), 37 files, among them `skin-switch`, `fleet-css`, `fleet-screen`, `docs-own-tab`, `overview-sections`, `overview-placement`, `skin-axis-census`, `skin-boundary`, `skin-identity`, `shell-css`, `command-layer`, `inspector-session-doors`, and `fleet-screen-frame` (1) | every file green, 1,727 cases; those named: 29, 100, 121, 71, 37, 10, 5, 47, 74, 11, 65, 1 |
+| Alone, the pwa tree scanners (every pwa test that reads the tree from disk, `reach.mjs`'s list) not already above, 220 files | every file green, 10,892 cases |
+| Contrast, review-contrast, and the gate | 383, 7 green; ALL 13104 PASS |
+| The pwa type check (src, test and browser) and the ui type check | clean, clean |
+| Alone, browser files on this box's Chromium: the brief's (`overview-card`, `overview-phone`, `session-header`, `session-polish`, `console-spacing`, `instrument-desk`, `refined-phone`, `chat-width`, `one-waiting-page`, `role-fact`, `helpers-rail`, `lanes-row`) and every one that names the inspector, an aside or landmark, or a skin's frame or columns, 40 files | every file green, 2,305 cases, 23 skipped; the brief's: 24, 10, 88, 56, 90, 33, 61, 46, 12, 66, 5, 89 |
+| Alone, the server's ring guards (`pwa-one-owner` 42 among them), single-definition, `growth-check`, `growth-caps`, `anchors`, `citations`, `dtbd`, `ownership`, `deviation-refs` (against a fresh `origin/main`, `5708d0be40`), `oss-metadata`, `topology-clean`, `private-names` and the ledger guard's suite, 79 files | every file green, 2,231 cases, 3 skipped |
+| The docs guards over this note: `ledger-guard` and the pwa `docs-scans` | ledger-guard passed (by the head commit's trailer), layout ok; `docs-scans` 199 green |
+| Mutants of the new guard | 5 of 5 killed (section 4) |
+| The merge probe against `main` at `5708d0be40` | exit 0: no absorb |
+
+The browser files run for real only in the merge queue, which is their arbiter.
+
+## 7. For the ledger
+
+- Wave F of the plan is done as F1 to F3, with the differences from the plan in section 2: the toggle and the browser
+  file were already gone, and the plan's line numbers no longer matched the code.
+- The stored `ccrc-inspector` value is left in browsers, never read and never written.
+- Left for later: `inspector-sections-function-test-only` (section 3).
+- No deviation was found.
