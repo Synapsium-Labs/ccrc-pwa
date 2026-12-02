@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { makeCcdHarness, ghContainedEnv, harnessBin, CCD, WS_ADD, type CcdHarness, ccdSource } from './ccdWsHelpers.js';
 import { mungePath } from '../src/munge.js';
 import { CCD_CAPABILITY_TOKENS } from './ccdCapTokens.js';
-import { ACCOUNT_POOLS_CAP, ACTOR_FLAGS_CAP, BROWSER_ROUTE_CAP, CHILD_ARGV_CAP, COLLECT_CAP, DOCS_CAP, DOCS_FOLDERS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP, DOCS_SECTIONS_CAP, EXPIRE_CAP, KEEP_AWAKE_CAP, KIT_HOMES_CAP, LAUNCH_SURFACE_CAP, MAILHOLD_ROUTE_CAP, POOL_SYNC_ABSENT_CAP, POOL_SET_CAP, POOL_SYNC_INSTALLED_CAP, POOLS_CAP, PR_STATE_PR_CAP, RECLAIM_CAP, RECLAIM_PAUSE_CAP, ROUTE_APPLY_CAP, ROUTE_ARGV_CAP, ROUTE_CAP, ROUTE_DEFAULT_CAP, SWAP_BUSY_CAP, WIN_SIZE_CAP, WS_TITLE_CAP, WS_WRAPPER_CAP } from '../src/ccdargv.js';
+import { ACCOUNT_POOLS_CAP, ACTOR_FLAGS_CAP, BROWSER_ROUTE_CAP, CHILD_ARGV_CAP, COLLECT_CAP, DOCS_CAP, DOCS_FOLDERS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP, DOCS_SECTIONS_CAP, EXPIRE_CAP, KEEP_AWAKE_CAP, KIT_HOMES_CAP, KIT_LAUNCHES_CAP, LAUNCH_SURFACE_CAP, MAILHOLD_ROUTE_CAP, POOL_SYNC_ABSENT_CAP, POOL_SET_CAP, POOL_SYNC_INSTALLED_CAP, POOLS_CAP, PR_STATE_PR_CAP, RECLAIM_CAP, RECLAIM_PAUSE_CAP, ROUTE_APPLY_CAP, ROUTE_ARGV_CAP, ROUTE_CAP, ROUTE_DEFAULT_CAP, SWAP_BUSY_CAP, WIN_SIZE_CAP, WS_TITLE_CAP, WS_WRAPPER_CAP } from '../src/ccdargv.js';
 
 /** sha256 of the empty string — what a failed read used to be indistinguishable
  *  from, and what a genuinely empty ignored set still legitimately hashes to. */
@@ -229,6 +229,8 @@ describe('ccd caps', () => {
     expect(KNOWN_CAPABILITY_TOKENS).toContain(DOCS_FOLDERS_CAP);
     // The census token (Kit W1 A6): held equal to the constant the `kitHomes` row reads and to ccd's own `echo kit-homes-v1`.
     expect(KNOWN_CAPABILITY_TOKENS).toContain(KIT_HOMES_CAP);
+    // The launch census token (Kit W3 PR B): held equal to the constant the `kitLaunches` row reads and to ccd's own `echo kit-launches-v1`.
+    expect(KNOWN_CAPABILITY_TOKENS).toContain(KIT_LAUNCHES_CAP);
     // The delegation broker's wave-3 token: the spool grammar plus ccd making each session's spool directory. The server-side constant
     // that gates ingestion arrives with the ingestion task; until then this list and ccd's own `echo delegation-events-v1` are the two
     // spellings, and `delegation-spool.test.ts` pins that the token is advertised exactly once.

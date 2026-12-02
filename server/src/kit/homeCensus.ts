@@ -15,7 +15,7 @@
 //   exception: `ccrcSkills` is optional (absent from an older ccd, read as none), and present it must be a string list.
 //   The line's `ccrcPackage` (Kit W2) is optional the same way, and present it must be one of its three shapes.
 // - It never throws: a runner that throws or rejects is `unreadable` with its message.
-import { CCD_ARGV, ccdCan } from '../ccdargv.js';
+import { CCD_ARGV, ccdCan, type CcdArgv } from '../ccdargv.js';
 import type { RunCcd } from '../coord/ports.js';
 import type { FleetState } from '../fleetstate.js';
 import { CENSUS_PARTS, KIT_SOURCE_KINDS, type CensusLine } from '../../../shared/kit.js';
@@ -93,14 +93,23 @@ function lineFault(v: unknown): string | null {
   return null;
 }
 
-export async function readHomeCensus(runCcd: RunCcd, fleetState: Pick<FleetState, 'ccdVerbs'> | undefined): Promise<CensusRead> {
+type CensusState = Pick<FleetState, 'ccdVerbs'> | undefined;
+
+/** One census verb's line, gated, run and shape-checked: the half both census readers share (this file's and
+ *  `launchCensus.ts`'s, Kit W3 PR B), so each keeps only its own gate, its own argv and its own shape check. `can` is the
+ *  caller's own `ccdCan(<state>, '<row>')`, written beside its `CCD_ARGV` call so the verb gate's census sees the pair; it is
+ *  asked only once the verb set is known to have been measured. `fault` names why a parsed value is not the line, or null. */
+export async function readCensusVerb<L>(
+  runCcd: RunCcd, fleetState: CensusState, can: (s: CensusState) => boolean, build: () => CcdArgv,
+  fault: (v: unknown) => string | null,
+): Promise<{ kind: 'read'; line: L } | { kind: 'ccd-too-old' } | { kind: 'unreadable'; detail: string }> {
   // Unmeasured first: `ccdCan` answers a row's default on no evidence, which would read as "too old".
   if ((fleetState?.ccdVerbs ?? null) === null) return { kind: 'unreadable', detail: 'caps-unmeasured' };
-  if (!ccdCan(fleetState, 'kitHomes')) return { kind: 'ccd-too-old' };
+  if (!can(fleetState)) return { kind: 'ccd-too-old' };
 
   let res;
   try {
-    res = await runCcd(CCD_ARGV.kitHomes());
+    res = await runCcd(build());
   } catch (e) {
     return { kind: 'unreadable', detail: cut(`ccd-threw: ${e instanceof Error ? e.message : String(e)}`) };
   }
@@ -114,7 +123,11 @@ export async function readHomeCensus(runCcd: RunCcd, fleetState: Pick<FleetState
   } catch {
     return { kind: 'unreadable', detail: 'not-json' };
   }
-  const fault = lineFault(parsed);
-  if (fault !== null) return { kind: 'unreadable', detail: fault };
-  return { kind: 'read', line: parsed as CensusLine };
+  const bad = fault(parsed);
+  if (bad !== null) return { kind: 'unreadable', detail: bad };
+  return { kind: 'read', line: parsed as L };
+}
+
+export async function readHomeCensus(runCcd: RunCcd, fleetState: Pick<FleetState, 'ccdVerbs'> | undefined): Promise<CensusRead> {
+  return readCensusVerb<CensusLine>(runCcd, fleetState, (s) => ccdCan(s, 'kitHomes'), () => CCD_ARGV.kitHomes(), lineFault);
 }

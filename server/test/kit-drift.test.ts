@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FLEET_ROLE_NAMES, FLEET_ROLES, type FleetRole } from '../../shared/fleetRoles.js';
 import {
   KIT_CCRC_PACKAGE, KIT_REFUSALS, type CcrcPackageState, type CensusHome, type CensusPartState, type CensusPlugin, type KitDecision, type KitEntry,
-  type KitPackageParts, type KitPinView,
+  type KitPackageParts, type KitPinView, type LaunchCensusEntry,
 } from '../../shared/kit.js';
 import { userSourceLoads } from '../src/kit/decideKit.js';
 import { driftOf, OWN_HOOK_FINGERPRINT, type DriftSession } from '../src/kit/driftOf.js';
@@ -206,6 +206,44 @@ describe('driftOf: homeOnly', () => {
       const pin = pinOf('live', 'holds', [ccrcEntry, entry('pkg-b@market-a'), entry('pkg-a@market-a')]);
       const row = driftOf(session(userRole), censusOf(h), () => kitOf('pkg-a@market-a'), true, READ_PKG, pin);
       expect(row).toMatchObject({ loadsNow: ['pkg-a@market-a', 'pkg-b@market-a'], missing: [], extra: ['pkg-b@market-a'], state: 'differs' });
+    });
+
+    // Kit W3 PR B: the launch census reads the live launch's own settings file; a hook there that is not ccrc's is drift.
+    describe('the launch census (Kit W3 PR B)', () => {
+      const launchEntry = (state: LaunchCensusEntry['settings']['state'], fingerprints: string[] = []): LaunchCensusEntry => ({
+        id: 'sess-1', entries: [{ name: 'ccrc', version: 'builtin' }], record: null,
+        settings: { state, hooks: fingerprints.map((fp) => ({ event: 'Stop', fingerprint: fp })), statusLine: true, envKeys: 2 },
+      });
+      const rowWith = (e: LaunchCensusEntry | 'unmeasured' | undefined, pin: KitPinView = pinOf('live', 'holds')) =>
+        driftOf(session(userRole), censusOf(h), () => kitOf(), true, READ_PKG, pin, e);
+
+      it('ccrc\'s own hooks only: the row stays same and says the file was read with no foreign hook', () => {
+        expect(rowWith(launchEntry('read', [OWN_HOOK_FINGERPRINT, OWN_HOOK_FINGERPRINT]))).toMatchObject({ state: 'same', launchSettings: { state: 'read', foreignHooks: 0 } });
+      });
+
+      it('a hook not ccrc\'s makes the row differ, counted', () => {
+        expect(rowWith(launchEntry('read', [OWN_HOOK_FINGERPRINT, 'f00f00f00f00', 'baabaabaabaa']))).toMatchObject({ state: 'differs', launchSettings: { state: 'read', foreignHooks: 2 } });
+      });
+
+      it.each(['absent', 'unreadable', 'malformed'] as const)('a settings file the census reads %s is carried as is, never a clean read', (state) => {
+        expect(rowWith(launchEntry(state)).launchSettings).toEqual({ state, foreignHooks: 0 });
+      });
+
+      it('a census that could not be read, or does not list the session, is unmeasured', () => {
+        expect(rowWith('unmeasured').launchSettings).toEqual({ state: 'unmeasured', foreignHooks: 0 });
+      });
+
+      // Review 4587 A12, a recorded choice: the row's `state` is scoped to the lists and the foreign hooks (`shared/kit.ts`), and the
+      // launch file's own unmeasured word is a separate field, so an unmeasured `launchSettings` leaves the row `same`.
+      it('an unmeasured launchSettings leaves the row state same: the row state reads the lists and foreign hooks only', () => {
+        expect(rowWith('unmeasured')).toMatchObject({ state: 'same', launchSettings: { state: 'unmeasured', foreignHooks: 0 } });
+      });
+
+      it('no census asked (an older ccd), a shadow pin and a pin that does not compose carry no launchSettings', () => {
+        expect(rowWith(undefined)).not.toHaveProperty('launchSettings');
+        expect(rowWith(launchEntry('read', ['f00f00f00f00']), pinOf('shadow', 'holds'))).not.toHaveProperty('launchSettings');
+        expect(rowWith(launchEntry('read', ['f00f00f00f00']), pinOf('live', 'digest-differs'))).not.toHaveProperty('launchSettings');
+      });
     });
 
     it('a live pin whose route is absent composes like one that holds (ccd: an absent route is no mismatch)', () => {

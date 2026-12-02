@@ -1096,6 +1096,10 @@ export const CCD_ARGV = {
    *  `shared/kit.ts`, under the grant `['kit-homes','--all']` (enrolled in `REQUIRED_VERB_FLAG` on `--all`, as `docs-index`
    *  is), behind `KIT_HOMES_CAP`. Read-only: ccd opens home files and writes nothing. */
   kitHomes: () => argv(['kit-homes', '--all']),
+  /** The census of the live kit launches (Kit W3 PR B, context C12): one JSON line of names and counts, the `LaunchCensusLine` of
+   *  `shared/kit.ts`, under the grant `['kit-launches','--all']` (enrolled in `REQUIRED_VERB_FLAG` on `--all`, as `kit-homes` is),
+   *  behind `KIT_LAUNCHES_CAP`. Read-only: ccd reads the pins and the launches' settings files and writes nothing. */
+  kitLaunches: () => argv(['kit-launches', '--all']),
 } as const;
 
 /** The four reads `CCD_ARGV.docsFolderRead` writes, discriminated by `op` (the argv's own `--op` word). */
@@ -1452,6 +1456,11 @@ export const DOCS_FOLDERS_CAP = 'docs-folders-v1';
  *  `ccdCan`'s `kitHomes` row (refuses on no evidence). */
 export const KIT_HOMES_CAP = 'kit-homes-v1';
 
+/** The `ccd caps` token that says this box's ccd has `kit-launches` at exactly the argv `kitLaunches` builds (Kit W3 PR B).
+ *  Spelled ONCE in `server/src`; ccd's `echo kit-launches-v1` and `ccdCapTokens.ts` are the other two spellings. Read through
+ *  `ccdCan`'s `kitLaunches` row (refuses on no evidence). */
+export const KIT_LAUNCHES_CAP = 'kit-launches-v1';
+
 /** The `ccd caps` token that says this box has the child temp-root collector (child reclamation spec 2026-09-22 §5.10,
  *  §8's wave 7): `ws-audit --collect`, `ws-collect`, the `collect` journal act and the quarantine record — one ccd
  *  inode. Spelled ONCE in `server/src`; ccd's `echo collect-v1` and `ccd-archive.test.ts`'s `KNOWN_CAPABILITY_TOKENS`
@@ -1720,6 +1729,7 @@ export const CCD_CAN = {
   docsFolderList: capRow(DOCS_FOLDERS_CAP), docsFolderAdd: capRow(DOCS_FOLDERS_CAP), docsFolderRemove: capRow(DOCS_FOLDERS_CAP),
   docsFolderRead: capRow(DOCS_FOLDERS_CAP),
   kitHomes: capRow(KIT_HOMES_CAP),
+  kitLaunches: capRow(KIT_LAUNCHES_CAP),
 } as const satisfies Record<keyof typeof CCD_ARGV, CanRow>;
 
 /** A `CCD_ARGV` row name: what `ccdCan` is asked about. */

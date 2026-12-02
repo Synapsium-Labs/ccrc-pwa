@@ -154,13 +154,16 @@ real values: `deploy/reference-fleet.md` (gitignored).
   `check`, `enable`, `disable`, `credential`, `remove`, `seed`), `openrouter-management` with any sub (`ceiling`
   included), `ccd-account-auth` or `ccd account-pane`; reads `~/.cc-secrets/`, `~/.ccrc/auth-scratch/`,
   `~/.ccrc/codex/*/runtime.env`, `~/.ccrc/agent.env`, the Linear slot store `~/.ccrc/linear/`, the legacy
-  `~/.ccrc/linear.key` (D-7675) or the operator's secret slots `~/.ccrc/operator-secrets/` (D-7714), or the Overlord's private store and every copy of it (`~/.ccrc/operator-model.db*`, `~/.ccrc/privacy-journal.log`, `~/.ccrc/privacy-journal.torn/`, `~/ccrc-backups/*/operator-model.db*`, `~/.ccrc/coordination-restore.stage/*/operator-model.db*`, `~/.ccrc/coordination-restore.foreign/*/operator-model.db*`); writes under `~/.cc-sessions/.auth/` or `~/.cc-sessions/.accounts/`, or under the ccrc package `~/.cc-sessions/kit/`, to a session's kit route file `~/.cc-sessions/*.kit` or pin `~/.cc-sessions/*.kitpin` (Kit W2: the pin decides a live launch), or under the package store `~/.ccrc/kit/` (a live launch passes its packages to Claude Code as plugin directories, whose hooks run code), and any copy, move, extraction or `find` deletion that names `~/.cc-sessions` or `~/.ccrc/kit` itself as its destination, which reaches the same files; or prints the
+  `~/.ccrc/linear.key` (D-7675) or the operator's secret slots `~/.ccrc/operator-secrets/` (D-7714), or the Overlord's private store and every copy of it (`~/.ccrc/operator-model.db*`, `~/.ccrc/privacy-journal.log`, `~/.ccrc/privacy-journal.torn/`, `~/ccrc-backups/*/operator-model.db*`, `~/.ccrc/coordination-restore.stage/*/operator-model.db*`, `~/.ccrc/coordination-restore.foreign/*/operator-model.db*`); writes under `~/.cc-sessions/.auth/` or `~/.cc-sessions/.accounts/`, or under the ccrc package `~/.cc-sessions/kit/`, to a session's kit route file `~/.cc-sessions/*.kit` or pin `~/.cc-sessions/*.kitpin` (Kit W2: the pin decides a live launch), or under the package store `~/.ccrc/kit/` (a live launch passes its packages to Claude Code as plugin directories, whose hooks run code), and any copy, move, extraction or `find` deletion that names `~/.cc-sessions` or `~/.ccrc/kit` itself as its destination, which reaches the same files, and a recursive copy, a move or an `rsync` into `~/.ccrc` itself or a recursive removal of it (an `rm` or a writing `find`), each also after a `cd` into it with `.` (Kit W3 PR B); or prints the
   whole environment (bare `env`, `printenv`). They are the operator's, from
   the PWA's Accounts screen or their own shell. `~/.cc-sessions/.door/` is the Overlord's door process directory (its
   tool-server config holds the launch nonce): no session reads or writes it. `~/.ccrc/authority-witness.json` is the agent's held authority witness tuple: no session edits it (a read stays open). `ACCOUNT_DENY_RULES` (`shared/api.ts`) is passed to every session's
   spawn in `~/.cc-sessions/account-deny.settings.json`, the session hook's account arm refuses the path-qualified,
   quoted and `$VAR` forms, and the classifier marks the verbs forbidden, so no approval can rule one. It is an
-  accident guard: `bash -c` with an assembled string, another interpreter or a script file runs past it. The same three
+  accident guard: `bash -c` with an assembled string, another interpreter or a script file runs past it, and so, for the kit
+  store, do a name spelled with an ANSI-C escape (an octal or hex escape inside `$'…'`), a glob or brace in the ccrc home's
+  own name (`~/.cc[r]c`), `ln` or `install` into `~/.ccrc`, a non-recursive copy of a file named `kit` into it, and, after a
+  `cd` into it, a `tar -x` with no `-C` or an `unzip` with no `-d`. The same three
   layers refuse a write of the roster `~/.ccrc/accounts.json` or its mirror `~/.ccrc/accounts.sh` and a direct run of
   `deploy/account-op.mjs` (matched by the script's name, in any path; reads of all three stay open), because they carry the
   billing and continuity facts that relax a serviceability gate; it is an accident guard there too. **Switching
@@ -590,6 +593,11 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   file (`childDenyRules`, `shared/api.ts`) and the hook's `CCD_WSADD_RE` refuse it, as an accident guard (D-8979),
   and they cannot tell a fixture `HOME` from the live one, so a child's `HOME=<fixture> ./ccd/ccd ws-add` is refused
   too: a worker exercises `ws-add` through the test harness (`makeCcdHarness`), whose calls no hook sees.
+- **No session runs `ccd kit-run` or `ccrc run`** (Kit W3 PR B): the person's hand run with the plain role's kit, from
+  their own terminal. Both refuse inside a Claude Code session (`CLAUDECODE` set), `ccrc run` also without a terminal
+  and inside a `cc-*` pane (`_ccrc_operator_only`): speed bumps, not walls. A dispatched child is also refused `ccd
+  kit-run` by its deny file (`CHILD_SCOPE_DENY_CCD_VERBS`, `shared/api.ts`) and the hook's `CCD_KITRUN_RE`, with the
+  same cannot-tell-a-fixture-`HOME` limit as `ws-add`; the tests stub the launcher (`ccd-kit-run.test.ts`).
 - **Box token gates every coordination WRITE** (`/api/mail*`, `/api/runs*`) — header `x-ccrc-mail-token`, `401`
   on missing — **except FOUR deliberately ungated operator doors: `POST /api/coord/pause`, `POST
   /api/runs/:id/abandon`, `POST /api/claims/:id/break` and `POST /api/runs/:id/reclaim`** (D-282 (was D-B4-9),
@@ -770,9 +778,11 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   the census reads as a lane source of its own and checks against `CODE_DOORS` and `TOKEN_DOORS` in both directions.
   Kit's reads, `GET /api/kit`, `GET /api/kit/drift` and `GET /api/kit/seed`, are session-gated when armed. Its writes,
   `POST /api/kit/seed`, `PUT /api/kit/layers/:scope/:key` and `PUT /api/kit/sources/:name`, ask the account gate,
-  with step-up for applying the seed or widening a layer or source trust. None consults the box token. All six register
-  from `server/src/kit/routes.ts`, which the census checks against `KIT_DOOR_KEYS` in both directions, outside the
-  coordination-write counts.
+  with step-up for applying the seed or widening a layer or source trust. None consults the box token. The hand run's kit
+  read, `GET /api/kit/route` (Kit W3 PR B), is the one kit door that does: its one caller is `ccrc run`, the operator's own
+  shell on the fleet box through `ccrc-api`, so it checks the box token in its own `onRequest` and sits in `auth/gate.ts`'s
+  EXEMPT table; it writes nothing. All seven register from `server/src/kit/routes.ts`, which the census checks against
+  `KIT_DOOR_KEYS` in both directions, outside the coordination-write counts.
   The Flows doors (flows design 2026-11-19 §8), the operator's flow definitions, `GET /api/flows`, `GET /api/flows/:id`,
   `GET /api/flows/:id/versions/:version`, `POST /api/flows`, `PUT /api/flows/:id/draft`, `POST /api/flows/:id/publish`
   and `DELETE /api/flows/:id`, wave 2's `PUT /api/flows/default` (the flow new programmes pin), and wave 3a's

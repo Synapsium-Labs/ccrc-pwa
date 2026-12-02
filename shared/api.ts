@@ -13372,7 +13372,7 @@ const CHILD_DENY_CCD_VERBS: readonly string[] =
  *  coordinator. The server's dispatch (`ws-add --no-rc --child <run>`) is an agent exec through `CcdArgv`, never a child's
  *  tool call, so no deny rule can reach it. The hook's twin is `CCD_WSADD_RE` (`ccd/session-hook.sh`), the installer's its
  *  loop's second list (`ccd/install-session-hooks.sh`). An accident guard, not a wall (D-8979). */
-const CHILD_SCOPE_DENY_CCD_VERBS: readonly string[] = 'ws-add'.split('|');
+const CHILD_SCOPE_DENY_CCD_VERBS: readonly string[] = 'ws-add|kit-run'.split('|');   // kit-run: Kit W3 PR B, the person's hand run (`ccrc run`)
 
 /** Whether the deny file also names each verb's path-qualified forms (`Bash(*\/ccd ws-rm:*)`,
  *  `Bash(~/.local/bin/ccd ws-rm:*)` and the like). FALSE until plan Task 13 records, on the rig, that Claude Code's
