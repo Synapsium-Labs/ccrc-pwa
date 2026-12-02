@@ -1853,6 +1853,9 @@ export const docsApi = {
   /** One doc's history (rich-docs spec G4): commit, section, path, in ccd's argv order. */
   history: (project: string, ask: DocsLogAsk): string => apiProjectPath(project) + '/history'
     + apiQuery([['commit', ask.commit], ['section', ask.section], ['path', ask.path]]),
+  /** Which branches carry one doc path (W88, spec 2026-12-02 section 2.2): section and path only, never a ref. */
+  where: (project: string, section: DocSectionSlug, path: string): string => apiProjectPath(project) + '/where'
+    + apiQuery([['section', section], ['path', path]]),
   /** One range read's prepare (X2 P1, spec 4.3): the leaf's place as ccd takes it (a committed doc's `commit`, a draft's
    *  `branch` and `head`; neither the file route's `servedRef` nor `fp`, which ccd never reads, the range pin being the
    *  pin), then section, path and the range pin's wire form, then `prepare=1`. */

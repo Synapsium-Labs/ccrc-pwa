@@ -12,7 +12,7 @@ import {
   DOCS_FAILURE_RETRY, DOCS_FAILURES, DOCS_RASTER_EXT, DOCS_RASTER_TYPES, contentClass, sniffRaster,
   type DocPin, type DocsFailure, type DocsFailureBody, type DocsFileResponse, type DocsHistoryResponse,
   type DocsLogAsk, type DocsProjectsResponse, type DocsRefreshResponse, type DocsRefSpec, type DocsTreeResponse,
-  type RasterMime, type RasterType,
+  type RasterMime, type RasterType, type DocSectionSlug, type DocsWhereResponse,
 } from '../../../shared/docs';
 // A type-only import, erased at build time: lib/api.ts imports this module, so a value import back would be a cycle.
 import type { ApiError } from '../lib/api';
@@ -55,6 +55,12 @@ export type DocsHistoryAnswer = DocsAnswer<DocsHistoryResponse>;
 /** The history loader (refinement (s)): beside `DocsLoaders`, not in it, so no visit fake moves until a view reads
  *  history (W8b). Resolves a union, as every docs loader does. */
 export interface DocsHistoryLoader { history(project: string, ask: DocsLogAsk): Promise<DocsHistoryAnswer> }
+
+/** A where read's answer (W88, spec 2026-12-02 section 2.2). */
+export type DocsWhereAnswer = DocsAnswer<DocsWhereResponse>;
+
+/** The where loader, beside `DocsLoaders` as the history loader is, so no visit fake moves until a view asks. */
+export interface DocsWhereLoader { where(project: string, section: DocSectionSlug, path: string): Promise<DocsWhereAnswer> }
 
 /** The loader seam (spec 4.3). `api.docs` is the default; tests inject their own.
  *  - `tree`'s `ref: null` is the default view (no `?ref=`).
