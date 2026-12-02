@@ -627,6 +627,24 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     }
   });
 
+  // The same ruling, counted: the card's Mail section, folded and open, runs ONE clock, its own; the heading's marks and the
+  // strip's rows each start none of their own, so neither can drift from the other.
+  it('the card\'s Mail section starts one timer, folded and open', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: markedMail({}) }));
+    const real = window.setInterval;
+    let started = 0;
+    window.setInterval = ((...args: Parameters<typeof window.setInterval>) => { started += 1; return real(...args); }) as typeof window.setInterval;
+    try {
+      render(<MailSection fold />);
+      expect(started, 'folded').toBe(1);
+      fireEvent.click(screen.getByRole('button', { name: /^Mail 2/ }));
+      expect(screen.getByRole('button', { name: /^Mail 2/ })).toHaveAttribute('aria-expanded', 'true');
+      expect(started, 'open: the rows start none').toBe(1);
+    } finally {
+      window.setInterval = real;
+    }
+  });
+
   it('Tasks rows are one line in the card: the description visually hidden but read, both in the row\'s title', () => {
     act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: PLAN }));
     const { container, unmount } = render(<TasksSection fold />);

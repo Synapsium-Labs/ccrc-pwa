@@ -349,7 +349,9 @@ export function MailStrip({ mail, now: nowProp, rowsOnly = false }: {
 }): ReactNode {
   // 30s, matching FleetHostBanner: the coarsest span `elapsedWords` prints is
   // a minute, so a faster tick would re-render without ever changing a word.
-  const tick = useNow(30_000);
+  // Given a `now` (the card's Mail section hands its one clock to the rows and
+  // the heading's marks, review 4694 F4), the strip starts no timer of its own.
+  const tick = useNow(30_000, nowProp === undefined);
   const now = nowProp ?? tick;
   if (mail.length === 0) return null;
 
