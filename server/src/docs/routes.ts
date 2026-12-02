@@ -52,7 +52,7 @@ import {
   docsFolderTreeFlightKey, docsIndexCacheable,
   docsIndexFlightKey, docsKnownSize, docsLogDue, docsLogFlightKey, docsNodeKey,
   docsProjectKey, docsRangeAnswerShape, docsRangeFlightKey, docsRangePlan, docsRefreshAnswer, docsRefreshFetchHalf, docsRefreshFlightKey, docsShowBound, docsShowFlightKey,
-  docsShowPlan, docsStoredShow, docsTreeEcho, docsTreeFlightKey, docsWhereFlightKey, fetchBranchFor, folderGateRefusal, folderReadGate,
+  docsShowPlan, docsStoredShow, docsTreeEcho, docsTreeFlightKey, docsWhereCacheable, docsWhereFlightKey, fetchBranchFor, folderGateRefusal, folderReadGate,
   folderRemoveGate, parseDocsApiQuery, parseDocsFolderAddBody, parseDocsFolderLabel, parseDocsProjectParam,
   parseDocsRefreshBody, pinnedReadWordOf, pinnedRefWordOf, refreshDue, type DocsApiRequest, type DocsFileReply, type DocsFolderFileReply, type DocsJob,
   type DocsListedFile, type DocsRangeFrameAsk, type DocsRefreshHalf, type DocsRefreshRequest, type DocsSignIn,
@@ -478,7 +478,8 @@ export function registerDocsReadRoutes(app: FastifyInstance, readers: DocsNodes<
   // W88 (spec 2026-12-02 section 2.2): which branches carry one path. The parse refuses before any read; a micro-cache hit
   // (keyed with the project's generation, so a Refresh retires it) answers with no read; otherwise one flight per key books a
   // listing-sized job on the read lane. The adapter has already believed the answer (`docsAnswerShape` and the echo), so the
-  // route does not check it again, and only an ok answer fills the cache: a failure goes out as it came and is never kept.
+  // route does not check it again, and only an ok answer fills the cache: a failure goes out as it came and is never kept, and
+  // neither is an answer that left a comparison unmeasured (`docsWhereCacheable`).
   app.get('/api/docs/:project/where', { exposeHeadRoute: false }, async (req, reply) => {
     const p = parseDocsProjectParam((req.params as DocsParams).project);
     if (!p.ok) return sendDocsFailure(reply, p);
@@ -495,7 +496,7 @@ export function registerDocsReadRoutes(app: FastifyInstance, readers: DocsNodes<
     }
     const run = await at.flights.join(key, clientGone(reply), (flight) => at.read.run(LISTING_JOB, flight, async () => {
       const got = await reader.where(src, section, path);
-      if (got.ok) at.caches.where.set(key, got.answer, at.nowMs());
+      if (got.ok && docsWhereCacheable(got.answer)) at.caches.where.set(key, got.answer, at.nowMs());
       return got;
     }));
     if (run.kind !== 'ran') return notRan(reply, run);

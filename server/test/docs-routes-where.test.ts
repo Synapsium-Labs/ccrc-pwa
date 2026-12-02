@@ -30,13 +30,13 @@ const SHA = 'a'.repeat(40);
 const enc = encodeURIComponent;
 
 /** ccd's ok line for the ask its argv names (the adapter holds the answer to its echo). */
-function whereFor(argv: string[]): string {
+function whereFor(argv: string[], over: Record<string, unknown> = {}): string {
   const at = (flag: string): string => argv[argv.indexOf(flag) + 1];
   return line({
     v: 1, verb: 'docs-where', ok: true, elapsedMs: 3, project: at('--project'), section: at('--section'), path: at('--path'),
     default: { served: 'refs/remotes/origin/main', commit: SHA, carries: false },
     carriers: [{ name: 'branch-a', served: 'refs/heads/branch-a', commit: SHA, tip: 1700000000, touched: 1700000000 }],
-    skipped: null, counts: { refs: 2, checked: 2, unaddressable: 0, sides: 0, touched: 1 }, bounded: false,
+    skipped: null, counts: { refs: 2, checked: 2, unaddressable: 0, sides: 0, touched: 1 }, bounded: false, ...over,
   });
 }
 
@@ -187,6 +187,21 @@ describe('the where read, flight and cache (W88 B4)', () => {
     expect(bad.json().ok).toBe(false);
     const good = await get(app, url());
     expect(good.statusCode).toBe(200);
+    expect(rec.calls).toHaveLength(2);
+  });
+
+  it('an answer with a relation it could not measure is not cached: the reader\'s Retry asks ccd again (F2)', async () => {
+    const unmeasured = { bounded: true, shallow: false, counts: { refs: 2, checked: 2, unaddressable: 0, sides: 1, touched: 0, unmeasured: 1 } };
+    let n = 0;
+    const { app, rec } = await open((argv) => okRes(whereFor(argv, n++ === 0 ? unmeasured : {})));
+    const first = await get(app, url());
+    expect(first.statusCode).toBe(200);
+    expect((first.json() as DocsWhereResponse).where.counts.unmeasured).toBe(1);
+    const second = await get(app, url());
+    expect((second.json() as DocsWhereResponse).cacheAgeMs).toBeNull();
+    expect(rec.calls).toHaveLength(2);
+    // CONTROL: a measured answer is cached as before.
+    await get(app, url());
     expect(rec.calls).toHaveLength(2);
   });
 

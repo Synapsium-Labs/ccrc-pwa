@@ -23,11 +23,11 @@ beforeEach(() => { h = makeCcdHarness('ccd-docs-'); });
 afterEach(() => { h.cleanup(); });
 
 interface Carrier { name: string; served: string; commit: string; tip: number; touched: number | null }
-interface Counts { refs: number; checked: number; unaddressable: number; sides: number; touched: number }
+interface Counts { refs: number; checked: number; unaddressable: number; sides: number; touched: number; unmeasured: number }
 interface Where {
   v: 1; verb: string; ok: true; elapsedMs: number; project: string; section: string; path: string;
   default: { served: string; commit: string; carries: boolean } | null;
-  carriers: Carrier[] | null; skipped: string | null; counts: Counts; bounded: boolean;
+  carriers: Carrier[] | null; skipped: string | null; counts: Counts; bounded: boolean; shallow: boolean;
 }
 type Failed = { ok: false; failure: string };
 
@@ -129,8 +129,9 @@ describe('docs-where: what a branch carries (spec 2.1, acceptance A1, A2)', () =
     expect(w.default).toEqual({ served: 'refs/remotes/origin/main', commit: mainOf(dir), carries: false });
     expect(w.carriers).toEqual([{ name: 'ws/a', served: 'refs/heads/ws/a', commit: c, tip: T0, touched: T0 }]);
     expect(Object.keys(w)).toEqual(['v', 'verb', 'ok', 'elapsedMs', 'project', 'section', 'path', 'default', 'carriers',
-      'skipped', 'counts', 'bounded']);
-    expect(w.counts).toEqual({ refs: 4, checked: 4, unaddressable: 0, sides: 0, touched: 1 });
+      'skipped', 'counts', 'bounded', 'shallow']);
+    expect(w.counts).toEqual({ refs: 4, checked: 4, unaddressable: 0, sides: 0, touched: 1, unmeasured: 0 });
+    expect(w.shallow).toBe(false);
   });
 
   it('A2: ws/b touched the path last, ws/a has the newer tip: ws/b first', () => {
@@ -249,7 +250,7 @@ describe('docs-where: the served side decides (spec 2.1 step 5)', () => {
     const dir = twoProjects();
     expect(git(dir, ['symbolic-ref', 'refs/remotes/origin/HEAD'])).toBe('refs/remotes/origin/main');
     const w = where('x.md');
-    expect(w.counts).toEqual({ refs: 2, checked: 2, unaddressable: 0, sides: 0, touched: 0 });
+    expect(w.counts).toEqual({ refs: 2, checked: 2, unaddressable: 0, sides: 0, touched: 0, unmeasured: 0 });
     expect(w.carriers).toEqual([]);
   });
 
@@ -403,6 +404,73 @@ describe('docs-where: the bounds (spec 5)', () => {
     const w = where('x.md');
     expect(w.counts.sides).toBe(0);
     expect(w.bounded).toBe(false);
+  });
+
+  // F2: a name whose two sides differ and whose relation was NOT measured (a shallow repository, a git call that ran out) is
+  // still listed by what the ref view serves (the local side), but the answer says it could not be sure of that side.
+  /** A name whose sides differ: the local side lacks the path, the origin side carries it. The ref view serves the local
+   *  side when the relation cannot be told, so the name is not listed; a measured relation (origin ahead) would serve origin. */
+  function originCarriesOnly(dir: string): void {
+    const l = child(dir, mainOf(dir), [], T0 + 5);
+    setRefs(dir, 'branch-a', l, child(dir, l, [add('x.md')], T0 + 6));
+  }
+
+  it('unmeasured: a measured relation is not bounded and counts none (control)', () => {
+    const dir = twoProjects();
+    originCarriesOnly(dir);
+    const w = where('x.md');
+    expect(names(w)).toEqual(['branch-a']);
+    expect(w).toMatchObject({ bounded: false, shallow: false, counts: { sides: 1, unmeasured: 0 } });
+  });
+
+  it('unmeasured: a merge-base that ran out is counted, the answer is bounded, and the local side decides (not listed)', () => {
+    const dir = twoProjects();
+    originCarriesOnly(dir);
+    const w = unitWhere(runsOut('merge-base')) as Where;
+    expect(w.ok).toBe(true);
+    expect(w.carriers).toEqual([]);
+    expect(w.bounded).toBe(true);
+    expect(w.shallow).toBe(false);
+    expect(w.counts.unmeasured).toBe(1);
+  });
+
+  /** `project-a` as a `--depth 1` clone of a two-commit origin repository (`project-0`). */
+  function shallowProject(): string {
+    const origin = h.makeRepo('project-0');
+    git(origin, ['commit', '-q', '--allow-empty', '-m', 'second']);
+    git(origin, ['push', '-q', 'origin', 'main']);
+    const dir = path.join(h.home, 'projects', 'project-a');
+    git(h.home, ['clone', '-q', '--depth', '1', `file://${path.join(h.home, 'origins', 'project-0.git')}`, dir]);
+    expect(git(dir, ['rev-parse', '--is-shallow-repository'])).toBe('true');   // CONTROL: the clone really is shallow
+    return dir;
+  }
+
+  it('unmeasured: a shallow repository cannot compare a name\'s two sides: counted, bounded, shallow, and not listed', () => {
+    const dir = shallowProject();
+    originCarriesOnly(dir);
+    const w = where('x.md');
+    expect(w.carriers).toEqual([]);
+    expect(w.bounded).toBe(true);
+    expect(w.shallow).toBe(true);
+    expect(w.counts.unmeasured).toBe(1);
+  });
+
+  it('unmeasured: a shallow repository with the local side carrying still lists it, and says the answer is bounded', () => {
+    const dir = shallowProject();
+    const l = child(dir, mainOf(dir), [add('x.md')], T0 + 5);
+    setRefs(dir, 'branch-a', l, child(dir, mainOf(dir), [], T0 + 6));
+    const w = where('x.md');
+    expect(names(w)).toEqual(['branch-a']);
+    expect(w).toMatchObject({ bounded: true, shallow: true, counts: { unmeasured: 1 } });
+  });
+
+  it('unmeasured: an equal pair in a shallow repository needs no comparison and is not unmeasured', () => {
+    const dir = shallowProject();
+    const c = child(dir, mainOf(dir), [add('x.md')], T0 + 5);
+    setRefs(dir, 'branch-a', c, c);
+    const w = where('x.md');
+    expect(names(w)).toEqual(['branch-a']);
+    expect(w).toMatchObject({ bounded: false, shallow: true, counts: { unmeasured: 0 } });
   });
 
   it('listed: at most DOCS_WHERE_MAX_LISTED rows, the newest tips, and the answer is bounded when a carrier remains', () => {

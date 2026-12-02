@@ -140,6 +140,9 @@ export const DOCS_BARE_REF_RE_BODY = String.raw`(?!HEAD$)(?!refs/)(?!.*\.\.)(?!.
 export const DOCS_REF_MAX_CHARS = 200;
 /** The two prefixes a qualified ref may carry. Only `origin` is ever consulted. */
 export const DOCS_QUALIFIED_PREFIX_RE_BODY = '(?:refs/heads/|refs/remotes/origin/)';
+/** The start of a bare name that the ref view reads as "the origin branch of the rest" when no local branch has that
+ *  whole name (the helper's `resolve_bare` origin/ arm): `origin/<rest>` serves `refs/remotes/origin/<rest>`. */
+export const DOCS_ORIGIN_NAME_PREFIX = 'origin/';
 /** A qualified ref: a prefix, then a bare name. Derived by concatenation, as the helper derives its copy. */
 export const DOCS_QUALIFIED_REF_RE_BODY = DOCS_QUALIFIED_PREFIX_RE_BODY + DOCS_BARE_REF_RE_BODY;
 /** A full commit or HEAD id, sha1 or sha256. The helper also requires the repo's own object-format length. */
@@ -894,15 +897,18 @@ export interface DocsWhereCarrier { name: string; served: string; commit: Sha; t
  *  served ref and whether it carries the path, or null when no default branch resolves. `carriers` is null exactly when
  *  `skipped` is set (the default carries, so none were computed), never an empty list standing for "not computed".
  *  `counts` are refs found, tips checked, names dropped by the bare grammar, ancestry checks made and last-touch reads
- *  made; `bounded` is true when any bound cut something. */
+ *  made; `bounded` is true when any bound cut something. Two additive fields (an older ccd omits both, and a reader
+ *  takes absent as none): `counts.unmeasured`, the two-sided names whose relation could not be told (the local side is
+ *  listed then, as the ref view serves it, and `bounded` is true), and `shallow`, that the repository is shallow. */
 export interface DocsWhereOk {
   v: 1; verb: 'docs-where'; ok: true; elapsedMs: number;
   project: string; section: DocSectionSlug; path: string;
   default: { served: string; commit: Sha; carries: boolean } | null;
   carriers: DocsWhereCarrier[] | null;
   skipped: 'default-carries' | null;
-  counts: { refs: number; checked: number; unaddressable: number; sides: number; touched: number };
+  counts: { refs: number; checked: number; unaddressable: number; sides: number; touched: number; unmeasured?: number };
   bounded: boolean;
+  shallow?: boolean;
 }
 
 /** A ccd failure line: the envelope plus the word, a redacted `detail` of at most 2 KiB, and that word's context.

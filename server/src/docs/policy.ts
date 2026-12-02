@@ -13,7 +13,7 @@ import {
   DOCS_LOG_AUTHOR_MAX_CHARS, DOCS_LOG_MAX_ENTRIES,
   DOCS_LOG_MAX_WIRE_BYTES, DOCS_LOG_SUBJECT_MAX_CHARS, DOCS_MAX_LISTING_WIRE_BYTES, DOCS_PIN_KEYS,
   DOCS_QUALIFIED_PREFIX_RE_BODY, DOCS_RANGE_FRAME_BYTES, DOCS_RANGE_MAX_BYTES, DOCS_RASTER_EXT, DOCS_RASTER_TYPES,
-  DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, DOCS_WHERE_MAX_LISTED,
+  DOCS_ORIGIN_NAME_PREFIX, DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, DOCS_WHERE_MAX_LISTED,
   DOCS_RESPONSE_HEADERS, DOCS_RETRY_FLOOR_MS, DOCS_STALE_MS, contentClass, docsRangePinText, docsRefText, isDocsBareRef, isDocsCommit,
   isDocsFingerprint, isDocsMtimeNs, isDocsProject, isDocsQualifiedRef, isDocsRangeSnapshot, isDocsRelPath, isDocsSection,
   parseDocsRangeCount, parseDocsRangePinText, parseDocsRef, redactDocsText, sniffRaster,
@@ -21,7 +21,7 @@ import {
   type DocsFetchOk, type DocsFileResponse, type DocsFolderFileResponse, type DocsFolderLabelRow, type DocsFolderListRow,
   type DocsFolderShowOk, type DocsFolderTreeOk, type DocsLogAsk, type DocsRangePin, type DocsRefreshFetch,
   type DocsRefreshResponse, type DocsRefSpec,
-  type DocsShowOk, type DocsTreeOk, type DocsTreeResponse, type DocsVerb, type RasterMime, type RasterType,
+  type DocsShowOk, type DocsTreeOk, type DocsTreeResponse, type DocsVerb, type DocsWhereOk, type RasterMime, type RasterType,
 } from '../../../shared/docs.js';
 
 // ===== HTTP status and Retry-After (section 2 (i), section 3.7) =====
@@ -1405,6 +1405,13 @@ export function docsWhereFlightKey(node: string, project: string, section: DocSe
   return docsKey(KEY_WHERE, [node, project, section, path, String(gen)]);
 }
 
+/** Whether a believed where answer fills the micro-cache. One that left a name's two copies uncompared (`counts.unmeasured`,
+ *  a bound that ran out or a shallow repository) is not kept: the reader's Retry on its line must ask ccd again, and a held
+ *  copy of the same answer would hand it the same line for 30 s. An older ccd omits the count, which reads as none. */
+export function docsWhereCacheable(answer: DocsWhereOk): boolean {
+  return (answer.counts.unmeasured ?? 0) === 0;
+}
+
 /** A range flight (X2 P1): the leaf's place, section, path and range pin, then the step: `prepare`, or the snapshot,
  *  offset and length. The same prepare, or the same frame of one snapshot, is the same answer for every joiner. */
 export function docsRangeFlightKey(node: string, project: string, target: DocsRangeTarget,
@@ -1640,14 +1647,19 @@ function whereCarrierOk(c: unknown): boolean {
   const commit = own(c, 'commit');
   const touched = own(c, 'touched');
   if (!isText(name) || !isDocsBareRef(name) || !isText(served) || !isDocsQualifiedRef(served)) return false;
-  if (served !== LOCAL_REF_PREFIX + name && served !== ORIGIN_REF_PREFIX + name) return false;
+  // The ref view's own three arms for a bare name: the local branch, the origin branch, and, for `origin/<rest>` with no
+  // local branch of that whole name, the origin branch of the rest (the helper's `resolve_bare` origin/ arm).
+  const rest = name.startsWith(DOCS_ORIGIN_NAME_PREFIX) ? name.slice(DOCS_ORIGIN_NAME_PREFIX.length) : null;
+  if (served !== LOCAL_REF_PREFIX + name && served !== ORIGIN_REF_PREFIX + name
+    && (rest === null || served !== ORIGIN_REF_PREFIX + rest)) return false;
   return isText(commit) && isDocsCommit(commit) && wholeCount(own(c, 'tip')) && (touched === null || wholeCount(touched));
 }
 
 /** The `docs-where` fields the route sends (W88, spec 2026-12-02 section 2.1): the echoed project, section and path
  *  (their grammars; the ADAPTER holds them equal to the ask), `default` null or a qualified served ref, a commit and a
  *  boolean, `carriers` null exactly when `skipped` is `default-carries`, never more than `DOCS_WHERE_MAX_LISTED` rows each
- *  `whereCarrierOk`, five whole counts, and a boolean `bounded`. */
+ *  `whereCarrierOk`, five whole counts, and a boolean `bounded`; and, only when present, a whole `counts.unmeasured` and a
+ *  boolean `shallow`. */
 function whereShapeOk(w: AnswerRecord): boolean {
   const project = own(w, 'project');
   const section = own(w, 'section');
@@ -1670,7 +1682,11 @@ function whereShapeOk(w: AnswerRecord): boolean {
     if (!Array.isArray(carriers) || carriers.length > DOCS_WHERE_MAX_LISTED || !carriers.every(whereCarrierOk)) return false;
   } else return false;
   const counts = own(w, 'counts');
+  // `counts.unmeasured` and `shallow` are additive (W88 fix round 1): an older ccd omits them, a present one must be whole.
+  const unmeasured = isRecord(counts) ? own(counts, 'unmeasured') : undefined;
+  const shallow = own(w, 'shallow');
   return isRecord(counts) && ['refs', 'checked', 'unaddressable', 'sides', 'touched'].every((k) => wholeCount(own(counts, k)))
+    && (unmeasured === undefined || wholeCount(unmeasured)) && (shallow === undefined || typeof shallow === 'boolean')
     && typeof own(w, 'bounded') === 'boolean';
 }
 

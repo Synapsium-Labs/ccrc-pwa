@@ -149,6 +149,30 @@ describe('docsAnswerShape for docs-where (B1 L0 shape case)', () => {
       carriers: [carrier({ name: 'branch-a', served: 'refs/remotes/origin/branch-a' })],
     }))).toEqual({ ok: true });
   });
+  it('F2: counts.unmeasured and shallow are additive: absent passes, a whole count and a boolean pass, anything else is refused', () => {
+    const counts = (more: Record<string, unknown>) => ({ refs: 3, checked: 3, unaddressable: 0, sides: 0, touched: 1, ...more });
+    expect(docsAnswerShape('docs-where', okAnswer({ counts: counts({ unmeasured: 2 }), shallow: true }))).toEqual({ ok: true });
+    expect(docsAnswerShape('docs-where', okAnswer({ counts: counts({ unmeasured: 0 }), shallow: false }))).toEqual({ ok: true });
+    for (const bad of [-1, 1.5, '1', null, true]) {
+      expect(docsAnswerShape('docs-where', okAnswer({ counts: counts({ unmeasured: bad }) })), String(bad)).toMatchObject(MALFORMED);
+    }
+    for (const bad of [0, 1, 'true', null]) {
+      expect(docsAnswerShape('docs-where', okAnswer({ shallow: bad })), String(bad)).toMatchObject(MALFORMED);
+    }
+  });
+  it('accepts an origin/<rest> name served from refs/remotes/origin/<rest> (resolve_bare\'s origin/ arm), and only that', () => {
+    const ok = (name: string, served: string) =>
+      docsAnswerShape('docs-where', okAnswer({ carriers: [carrier({ name, served })] }));
+    expect(ok('origin/branch-a', 'refs/remotes/origin/branch-a')).toEqual({ ok: true });
+    // The two arms every name has still hold for such a name.
+    expect(ok('origin/branch-a', 'refs/heads/origin/branch-a')).toEqual({ ok: true });
+    expect(ok('origin/branch-a', 'refs/remotes/origin/origin/branch-a')).toEqual({ ok: true });
+    // A served ref that matches neither arm is refused: another rest, the local side of the rest, a name without the prefix.
+    expect(ok('origin/branch-a', 'refs/remotes/origin/branch-b')).toMatchObject(MALFORMED);
+    expect(ok('origin/branch-a', 'refs/heads/branch-a')).toMatchObject(MALFORMED);
+    expect(ok('branch-a', 'refs/remotes/origin/branch-b')).toMatchObject(MALFORMED);
+    expect(ok('xorigin/branch-a', 'refs/remotes/origin/branch-a')).toMatchObject(MALFORMED);
+  });
 });
 
 describe('CCD_ARGV.docsWhere cannot emit a seventh token or a value outside the grammar (coordinator pin)', () => {

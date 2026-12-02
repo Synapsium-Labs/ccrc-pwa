@@ -49836,7 +49836,9 @@ def verb_where(ctx, a):
     """docs-where: DocsWhereOk's body. Discovery first, as every verb; then spec 2.1's steps 1 to 7. `refs` counts the
     commit-peeling refs the bare grammar admits (so `checked < refs` is exactly the ref bound), and `unaddressable` the
     ones it drops, beside it. A last-touch read that fails without running out is a null `touched` and `bounded`, as one
-    that runs out is: the carrier is still listed, only its order is the tip's."""
+    that runs out is: the carrier is still listed, only its order is the tip's. `counts.unmeasured` counts the two-sided
+    names whose relation could not be told (a shallow repository, a bound that ran out): the local side is listed then,
+    as the ref view serves it, and the answer is `bounded`; `shallow` says which of those reasons stood."""
     dl = Deadline(HELPER_DEADLINE_S[ctx.verb])
     repo = discover(ctx, a.project, dl)
     spec_path = SECTIONS[a.section] + '/' + a.path
@@ -49855,10 +49857,11 @@ def verb_where(ctx, a):
         answers = answers[1:]
     carries = dict(((t[2]), ans) for t, ans in zip(checked, answers))
     found_ref = dict((t[2], (t[3], t[4])) for t in found)
-    counts = {'refs': len(found), 'checked': len(checked), 'unaddressable': unaddressable, 'sides': 0, 'touched': 0}
+    counts = {'refs': len(found), 'checked': len(checked), 'unaddressable': unaddressable, 'sides': 0, 'touched': 0,
+              'unmeasured': 0}
     default = None if d is None else {'served': d['served'], 'commit': d['commit'], 'carries': default_carries}
     body = {'project': a.project, 'section': a.section, 'path': a.path, 'default': default,
-            'carriers': None, 'skipped': None, 'counts': counts, 'bounded': bounded}
+            'carriers': None, 'skipped': None, 'counts': counts, 'bounded': bounded, 'shallow': repo.shallow}
     if default_carries:
         body['skipped'] = 'default-carries'
         return body
@@ -49896,7 +49899,12 @@ def verb_where(ctx, a):
                     continue   # only a name that needs a check is skipped; later names that need none are still read
                 counts['sides'] += 1
                 # resolve_bare's rule, read as it reads it: behind serves the origin side, anything else the local one.
-                served = oside if relation_of(repo, lside[1], oside[1], dl) == 'behind' else lside
+                rel = relation_of(repo, lside[1], oside[1], dl)
+                if rel == 'unmeasured':
+                    # The ref view cannot tell either, so it serves the local side; the answer says it was not sure of it.
+                    counts['unmeasured'] += 1
+                    bounded = True
+                served = oside if rel == 'behind' else lside
         if carries[served[0]]:
             held.append({'name': bare, 'served': served[0], 'commit': served[1], 'tip': served[2], 'touched': None})
     held.sort(key=lambda r: (-r['tip'], r['name']))
