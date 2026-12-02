@@ -21910,7 +21910,7 @@ _inst_graphify_skill() {
 # ONE DEFINITION. `ccd/lib/kit-ccrc.json` names every skill ccrc installs into a home and the staged tree it comes from
 # (`~/.cc-sessions/<tree>`, which `_inst_skills` and the graphify installer place just before this step). This step copies
 # those trees into a Claude Code plugin directory, `~/.cc-sessions/kit/ccrc/<version>/` (`.claude-plugin/plugin.json`,
-# `skills/<name>/` and `ccrc-launch-settings.json`), and names it in `~/.cc-sessions/kit/ccrc/current`. The version is the first 12 hex of the sha256 over the
+# `skills/<name>/`, `ccrc-launch-settings.json`, and since Kit W4 `bin/<name>` and `.mcp.json`), and names it in `~/.cc-sessions/kit/ccrc/current`. The version is the first 12 hex of the sha256 over the
 # definition and every file's `<path> <sha256>` line, sorted, so the same content is the same version and a version
 # directory, once there, is never rewritten: a session pinned to it keeps its bytes (spec K8). Nothing is removed here; an
 # old version stays until a later wave's collector. A dotless directory under the registry, the `pools/` precedent: no
@@ -21919,12 +21919,21 @@ _inst_kit_ccrc() {
   if [ "$INST_ROLE" = server ]; then echo "install: kit: skipped — a server-role box hosts no sessions"; return 0; fi
   local def="$BOX_TREE_DIR/ccd/lib/kit-ccrc.json" root="$HOME/.cc-sessions/kit/ccrc" stage name tree f v
   jq -e '.v == 1 and .name == "ccrc" and (.skills | type == "object" and length > 0)
-    and (.skills | to_entries | all((.key | test("^[a-z0-9-]+$")) and (.value.tree | type == "string" and test("^[a-z0-9-]+$"))))' "$def" >/dev/null 2>&1 \
+    and (.skills | to_entries | all((.key | test("^[a-z0-9-]+$")) and (.value.tree | type == "string" and test("^[a-z0-9-]+$"))))
+    and (.bin | type == "object" and (to_entries | all((.key | test("^[a-z0-9.-]+$")) and (.value | type == "string" and test("^[a-z0-9-]+/[a-z0-9.-]+$")))))
+    and (.mcpServers | type == "object")' "$def" >/dev/null 2>&1 \
     || _ccrc_die "the shipped tree's ccd/lib/kit-ccrc.json is missing or not the ccrc package's definition — is this a complete ccrc tree?"
   mkdir -p "$root" || _ccrc_die "cannot create $root"
   stage="$root/.stage.$$"
   rm -rf -- "$stage"
-  mkdir -p "$stage/skills" "$stage/.claude-plugin" || _ccrc_die "cannot stage the ccrc package under $root"
+  mkdir -p "$stage/skills" "$stage/.claude-plugin" "$stage/bin" || _ccrc_die "cannot stage the ccrc package under $root"
+  # Kit W4 (Task 11): the package's programs, from the shipped tree's `ccd/` (`bin/ccrc-mcp.mjs`, the credential gateway's tool
+  # server), and the `.mcp.json` that names it, at the package root where Claude Code reads a plugin's tool servers.
+  while IFS=$'\t' read -r name f; do
+    cp -- "$BOX_TREE_DIR/ccd/$f" "$stage/bin/$name" \
+      || { rm -rf -- "$stage"; _ccrc_die "could not copy the shipped tree's ccd/$f into the ccrc package — nothing was replaced"; }
+  done < <(jq -r '.bin | to_entries[] | "\(.key)\t\(.value)"' "$def")
+  jq -S '{mcpServers: .mcpServers}' "$def" > "$stage/.mcp.json" || { rm -rf -- "$stage"; _ccrc_die "could not write the ccrc package's .mcp.json"; }
   while IFS=$'\t' read -r name tree; do
     [ -d "$HOME/.cc-sessions/$tree" ] || { rm -rf -- "$stage"; _ccrc_die "the ccrc package names ~/.cc-sessions/$tree, which no step placed — nothing was replaced"; }
     { mkdir -p "$stage/skills/$name" && cp -a "$HOME/.cc-sessions/$tree/." "$stage/skills/$name/"; } \
@@ -21934,7 +21943,7 @@ _inst_kit_ccrc() {
   # pinned version pins them too. A name of ccrc's own at the package root, which Claude Code does not read.
   jq -cS '.settings' "$def" > "$stage/ccrc-launch-settings.json" || { rm -rf -- "$stage"; _ccrc_die "could not write the ccrc package's launch settings"; }
   v=$( { jq -cS . "$def"; while IFS= read -r -d '' f; do printf '%s %s\n' "$f" "$(_plat_sha256 < "$stage/$f" | cut -d' ' -f1)"; done \
-    < <(cd "$stage" && find skills ccrc-launch-settings.json -type f -print0 | LC_ALL=C sort -z); } | _plat_sha256 | cut -c1-12)
+    < <(cd "$stage" && find skills ccrc-launch-settings.json bin .mcp.json -type f -print0 | LC_ALL=C sort -z); } | _plat_sha256 | cut -c1-12)
   # NOT FATAL: a box with no sha256 tool keeps installing (the `versions` step says so itself); the package is not staged, so
   # a kit launch's pin records `ccrc-package-absent`, its own word, and nothing launches with a wrong ccrc package.
   if [[ ! "$v" =~ ^[0-9a-f]{12}$ ]]; then

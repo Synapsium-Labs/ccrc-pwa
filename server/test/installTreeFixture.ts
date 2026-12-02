@@ -267,6 +267,8 @@ export const TREE_FILES = [
   'ccd/lib/launch-profiles.json',
   // The ccrc package's one definition (Kit W2); `_inst_kit_ccrc` reads it from the placed tree and refuses without it.
   'ccd/lib/kit-ccrc.json',
+  // The package's program it names under `bin` (Kit W4, Task 11): `_inst_kit_ccrc` copies it into the package and refuses without it.
+  'ccd/kit/ccrc-mcp.mjs',
   // The Overlord's constitution (W1 sandbox); `_inst_files` places it under `.cc-sessions/lib`.
   'ccd/lib/overlord-constitution.md',
   // The transcript reader ccd and the doctor load with `jq -L` (ARCH-65); `_inst_files` places it under `.cc-sessions/lib`.
