@@ -229,6 +229,8 @@ export const TREE_FILES = [
   // role but server; without it `_inst_atomic` dies naming a source the tree
   // does not carry.
   'ccd/ccrc-api',
+  // The second names' one decider (rebrand phase 3 PR B), which `_inst_bins` runs last; without it the step degrades.
+  'ccd/ccrc-second-names',
   // The pane-scope sweep (session-continuity wave 4), shipped by `_inst_bins` on
   // the same non-Darwin, every-ROLE arm as the reaper above.
   'ccd/ccd-scope-sweep',

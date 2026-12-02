@@ -180,6 +180,12 @@ describe('the bash and jq copies are held equal to commandNames', () => {
     for (const a of arms) expect(a).toContain(`${commandNames('ccrc').join('|')}|ccrc-test)`);
   });
 
+  // PR B: the placement's one decider pairs each old name with its second name, and must pair exactly these.
+  it('the second names\' decider places each command under the name commandNames gives it (PR B)', () => {
+    const pairs = (['ccrc', 'ccd', 'api'] as const).map((c) => commandNames(c).join(':')).join(' ');
+    expect(line(read('ccd/ccrc-second-names'), 'SECOND_NAMES=(')).toBe(`SECOND_NAMES=(${pairs})`);
+  });
+
   it('the history library takes ccrc\'s names from one array', () => {
     expect(read('ccd/history/lib.mjs')).toContain(`return [${commandNames('ccrc').map((n) => `'${n}'`).join(', ')}].some((n) => first === n`);
   });

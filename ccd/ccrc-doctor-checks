@@ -193,7 +193,7 @@ CCRC_DOCTOR_CHECKS=(
   gh_auth
   git_email
   linger
-  path
+  path second-names   # one line, as `flock timeout`: _check_second-names (rebrand phase 3 PR B) is near the END of this file, just before the four model-advance checks
   services
   scopes scope-sweep oom-policy land-probe pane-scope-stop quiz-weekly   # one line, as `flock timeout`: _check_scope-sweep, _check_oom-policy and _check_land-probe are near the END of this file, before _check_delegation-hooks; _check_pane-scope-stop is at the very END (D-7902), and _check_quiz-weekly follows it (Overlord W1a)
   config
@@ -12185,8 +12185,9 @@ _check_quiz-weekly() {
 DR_SESSION_NOT_THESE="\$HOME/.profile, \$HOME/.bashrc and 'ccrc install' cannot do this: a session's PATH comes from the service manager through tmux, and no login shell runs on the way. A session's own restart also gives it \$HOME/.local/bin, which ccd's launch line adds (D-8050)"
 
 # The commands a session calls bare. A generated wrapper is not here: ccd launches
-# those by absolute path. Only what this box installed is asked about.
-CCRC_SESSION_COMMANDS=(ccrc ccd ccrc-api)
+# those by absolute path. Only what this box installed is asked about. The second
+# names (rebrand phase 3 PR B) are links beside the first, placed by `ccrc install`.
+CCRC_SESSION_COMMANDS=(ccrc ccd ccrc-api overlord ovd overlord-api)
 
 _dr_environ_path() {   # <environ file> -> its PATH; rc 1 when it cannot be read or holds none
   local kv
@@ -12953,6 +12954,62 @@ _dr_ma_blocked_fix() {   # <lane> <cause>…
     out+="${out:+; }$part"
   done
   printf '%s' "per cause: $out"
+}
+
+# ── second-names: overlord, ovd and overlord-api reach ccrc, ccd and the client (rebrand phase 3 PR B) ──
+# Spec 2026-11-29 §5, rules 1 and 4. The verdicts are `ccd/ccrc-second-names`', the one decider the install spine
+# places with; this check only reports them. PASS when each second name whose first name is installed is the link
+# ccrc placed and reaches that same file (`-ef`, the decider's `ours`). WARN, before anything else, on a FOREIGN file
+# at an owed second name: install refused it and left it untouched, so that name does not run ccrc's command. WARN on a
+# name still owed (`absent`) or a link of ccrc's that reaches nothing (`stale`). Both remedies reinstall the version
+# this box runs (`--to` it, from the build stamp, with `--downgrade --force`): install only degrades over a refused
+# name, so a box can read converged with the name still missing; a plain update there does nothing, and on a managed
+# box (the control plane answering `desired none`) an update without `--to` resolves no target at all. `--downgrade`
+# matters only on a box below its floor after a restored update. The reinstall runs the install spine, which places or
+# clears each name. A name whose first name is not installed is owed nothing (`idle`), whatever stands at it, unless it
+# is a link that reaches nothing and cannot be read (`unmeasured`, the SKIP below). PASS, saying so, when no
+# first name is installed in $HOME/.local/bin (nothing is owed: a measured answer, not an unmeasured one). SKIP only
+# when the decider cannot be run. Placed here, just before the model-advance checks, because those five are pinned as
+# the file's last functions.
+_check_second-names() {
+  local bin="$HOME/.local/bin" sn="$CCRC_HERE/ccrc-second-names" out new v old list said="" ok=() owed=() stale=() foreign=() unread=() to='<the version this box runs>'
+  [ -f "$sn" ] || { _dr_skip second-names "this tree carries no ccrc-second-names, so the second command names could not be measured"; return 3; }
+  # Under doctor's own Bash, not the decider's `env bash` shebang: doctor is the tool for a box whose PATH has lost
+  # things. The decider asks `readlink` only of a link it finds, and answers `unmeasured` when it cannot read one.
+  out="$("$BASH" "$sn" check "$bin" 2>/dev/null)" || { _dr_skip second-names "ccrc-second-names could not measure $bin"; return 3; }
+  # Each message lists its names and says "each", so one sentence reads true for one name or three.
+  while read -r new v old; do
+    case "$v" in
+      ours) ok+=("$new reaches $old") ;;
+      absent) owed+=("$new") ;;
+      stale) stale+=("$new") ;;
+      foreign) foreign+=("$new") ;;
+      idle) ;;   # its old name is not installed here, so nothing is owed (an unreadable dangling link is unmeasured instead)
+      *) unread+=("$new") ;;
+    esac
+  done <<< "$out"
+  if _box_build_fields 2>/dev/null && [[ "${BOX_BUILD[4]:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then to="${BOX_BUILD[4]}"; fi
+  if [ "${#foreign[@]}" -gt 0 ]; then
+    list="$(_dr_join "${foreign[@]}")"
+    _dr_warn second-names "in \$HOME/.local/bin, ${list//; /, }: each is not a link ccrc placed, so it does not run ccrc's command; install refused to replace it and left it untouched (the old names are untouched)" \
+      "inspect it (ls -l \"$bin/${foreign[0]}\"); if it is not yours to keep, move it aside, then run: ccrc update --to $to --downgrade --force (it reinstalls the version this box runs, which places the name; without --to a converged box resolves nothing to install)"
+    return 2
+  fi
+  if [ "${#unread[@]}" -gt 0 ]; then
+    list="$(_dr_join "${unread[@]}")"
+    _dr_skip second-names "the link at ${list//; /, } in \$HOME/.local/bin could not be read (is readlink on PATH?), so whether it is ccrc's is unmeasured"
+    return 3
+  fi
+  if [ "${#owed[@]}" -gt 0 ]; then list="$(_dr_join "${owed[@]}")"; said="${list//; /, }: each is not in place yet as a link to its old name"; fi
+  if [ "${#stale[@]}" -gt 0 ]; then list="$(_dr_join "${stale[@]}")"; said+="${said:+; }${list//; /, }: each is a link ccrc placed that reaches nothing, because its old name is not installed"; fi
+  if [ -n "$said" ]; then
+    _dr_warn second-names "in \$HOME/.local/bin, $said (the old names are untouched)" \
+      "run: ccrc update --to $to --downgrade --force — it reinstalls the version this box runs, whose install places each owed second name as a link to its installed old name and removes a link of its own that reaches nothing (without --to a converged box resolves nothing to install)"
+    return 2
+  fi
+  if [ "${#ok[@]}" -eq 0 ]; then _dr_pass second-names "none of ccrc, ccd and ccrc-api is installed in \$HOME/.local/bin, so no second name is owed"; return 0; fi
+  list="$(_dr_join "${ok[@]}")"; list="${list//; /, }"
+  _dr_pass second-names "$list: each a link to the installed file, so both names run one file"
 }
 
 _check_model-advance-held-back() {

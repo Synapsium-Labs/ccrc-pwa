@@ -4604,6 +4604,28 @@ describe('ccrc update: the projection (role-aware reader, --channel)', () => {
     expect(localUrls(home)[0]).toBe(`local://${home}/releases/download/v2.1.0/SHA256SUMS`);
   });
 
+  // THE SECOND-NAMES REMEDY ON A MANAGED CONVERGED BOX (rebrand phase 3 PR B, review 4649 F1). Doctor's `second-names`
+  // check and `ccd/ccrc-second-names` print `--to <the version this box runs> --downgrade --force` for a refused or owed
+  // name. On a managed box at rest (`desired none`, the case below) a bare or force-only update dies at target
+  // resolution before it reads `--force`; the printed form names its target, so it resolves from `--to`, fetches that
+  // release and runs its staged install, the spine that places the names. `--downgrade` is inert here (the box is at its
+  // floor) and lets the same form through on a box below its floor after a restored update.
+  itLinux('the second-names remedy form (--to the running version, --downgrade, --force) resolves a target on a managed converged box; --force alone does not', () => {
+    const home = managedFleetBox('ccrc-update-intent-none-remedy-');
+    writeFileSync(join(home, '.ccrc', 'installed'), 'oldsha0000000000000000000000000000000000\n');   // plantOldBox's stamp sha: converged
+    plantIntent(home, intentDoc({ desired: 'none', desiredStable: 'none' }));
+    packRelease(home, stubTree(home, { version: 'v1.0.0' }), { tag: 'v1.0.0', latest: false });
+    const forceOnly = runUpdate(home, ['--force']);
+    expect(forceOnly.code).toBe(1);
+    expect(forceOnly.stderr).toMatch(/^ccrc: update: the control plane resolves no target for this box \(desired none\) — .*; name one with --to <tag>$/m);
+    expect(localUrls(home)).toEqual([]);
+    const r = runUpdate(home, ['--to', 'v1.0.0', '--downgrade', '--force']);
+    expect(r.stderr).not.toMatch(/resolves no target/);
+    expect(localUrls(home)[0]).toBe(`local://${home}/releases/download/v1.0.0/SHA256SUMS`);
+    expect(existsSync(join(home, 'staged-ccrc-argv')), `the staged install ran: ${r.stdout}${r.stderr}`).toBe(true);
+    expect(r.code, `stderr: ${r.stderr}\nstdout: ${r.stdout}`).toBe(0);
+  });
+
   // A CONVERGED managed node's projection IS `desired none`: W2 names a tag
   // only when one is strictly newer than the floor (`notNewerThanFloor`), and
   // a completed install raises the floor to the running tag. So --check reads

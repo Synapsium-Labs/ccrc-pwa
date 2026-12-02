@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { ccdSource } from './ccdWsHelpers.js';
+import { commandNames } from '../../shared/api.js';
 import { BASH, CCRC_SRC, CHECKS_SRC, REPO, doctorEnv, healthy, installDoctorHooks, lineFor, realPath, runDoctor, shq, stub } from './ccrc-doctorFixture.js';
 
 removeTmpFixturesEachTest();
@@ -60,7 +61,15 @@ function installCommands(home: string): void {
   for (const c of ['ccrc', 'ccd', 'ccrc-api']) {
     writeFileSync(join(localBin(home), c), `#!/bin/sh\necho "${c} ran: $*"\n`, { mode: 0o755 });
   }
+  // …and their second names (rebrand phase 3 PR B), the relative links `ccrc install` places beside them. healthy()
+  // already links `ovd`; this replaces it with the same link.
+  for (const [old, name] of SECOND) {
+    rmSync(join(localBin(home), name), { force: true });
+    symlinkSync(old, join(localBin(home), name));
+  }
 }
+/** Each old name and its second name, `commandNames`' pairs. */
+const SECOND = (['ccrc', 'ccd', 'api'] as const).map((c) => commandNames(c) as readonly [string, string]);
 
 /** The pinned engine and its link, which is all `graphify-path` reads. */
 function plantEngine(home: string): string {
@@ -98,7 +107,7 @@ describe('ccrc doctor: path measures the PATH a session gets', () => {
     plantPanes(home, [['cc-lane-a', `${sys}:/usr/bin`], ['cc-lane-b', `${sys}:/usr/bin`]]);
     const { line, remedy, code } = check(home, 'path');
     expect(line).toMatch(/^WARN path: 2 of 2 live sessions run without \$HOME\/\.local\/bin on PATH/);
-    expect(line).toContain('ccrc, ccd, ccrc-api');
+    expect(line).toContain('ccrc, ccd, ccrc-api, overlord, ovd, overlord-api');
     expect(code).toBe(2);
     expect(remedy, 'a remedy that cannot reach a session').not.toMatch(/export PATH|\.profile.*then log in/);
     expect(remedy).toContain(sys);
@@ -142,7 +151,7 @@ describe('ccrc doctor: path measures the PATH a session gets', () => {
     runRemedy(check(home, 'path').remedy);
     expect(spawnSync(BASH, ['-c', 'type -P uv claude git-lfs'], { env: { PATH: sys }, encoding: 'utf8' }).stdout, 'the session reaches none of them').toBe('');
     const { line, code } = check(home, 'path');
-    expect(line).toMatch(/^PASS path: every session resolves ccrc, ccd, ccrc-api /);
+    expect(line).toMatch(/^PASS path: every session resolves ccrc, ccd, ccrc-api, overlord, ovd, overlord-api /);
     expect(line).toContain('nothing else in $HOME/.local/bin was checked, and 1 of 1 live sessions run without it on PATH');
     expect(line, 'the session does not reach what the directory holds').not.toMatch(/reaches what|holds/);
     expect(code).toBe(0);
@@ -150,12 +159,12 @@ describe('ccrc doctor: path measures the PATH a session gets', () => {
 
   it('a PASS names only the commands this box installed', () => {
     const home = healthy('ccrc-doctor-spath-names-partial-'); installCommands(home);
-    rmSync(join(localBin(home), 'ccrc-api'));
+    rmSync(join(localBin(home), 'ccrc-api')); rmSync(join(localBin(home), 'overlord-api'));
     const sys = systemBin();
-    for (const c of ['ccrc', 'ccd']) writeFileSync(join(sys, c), '#!/bin/sh\n', { mode: 0o755 });
+    for (const c of ['ccrc', 'ccd', 'overlord', 'ovd']) writeFileSync(join(sys, c), '#!/bin/sh\n', { mode: 0o755 });
     plantPanes(home, [['cc-lane-a', sys]]);
     const { line } = check(home, 'path');
-    expect(line).toMatch(/^PASS path: every session resolves ccrc, ccd /);
+    expect(line).toMatch(/^PASS path: every session resolves ccrc, ccd, overlord, ovd /);
     expect(line.split('(')[0]).not.toContain('ccrc-api');
   });
 
@@ -168,9 +177,9 @@ describe('ccrc doctor: path measures the PATH a session gets', () => {
   it('one session on the directory and one on the launchers still says only what the second one proves', () => {
     const home = healthy('ccrc-doctor-spath-both-'); installCommands(home);
     const sys = systemBin();
-    for (const c of ['ccrc', 'ccd', 'ccrc-api']) writeFileSync(join(sys, c), '#!/bin/sh\n', { mode: 0o755 });
+    for (const c of SECOND.flat()) writeFileSync(join(sys, c), '#!/bin/sh\n', { mode: 0o755 });
     plantPanes(home, [['cc-lane-a', localBin(home)], ['cc-lane-b', sys], ['cc-lane-c', sys]]);
-    expect(check(home, 'path').line).toMatch(/^PASS path: every session resolves ccrc, ccd, ccrc-api .*nothing else in \$HOME\/\.local\/bin was checked, and 2 of 3 live sessions run without it on PATH$/);
+    expect(check(home, 'path').line).toMatch(/^PASS path: every session resolves ccrc, ccd, ccrc-api, overlord, ovd, overlord-api .*nothing else in \$HOME\/\.local\/bin was checked, and 2 of 3 live sessions run without it on PATH$/);
   });
 
   it('the step goes into the first usable bin on the PATH, past an sbin, a directory under $HOME and one that does not exist', () => {
@@ -195,18 +204,20 @@ describe('ccrc doctor: path measures the PATH a session gets', () => {
 
   it('names only the commands that are missing, and only those this box installed', () => {
     const home = healthy('ccrc-doctor-spath-partial-'); installCommands(home);
-    rmSync(join(localBin(home), 'ccrc-api'));
+    rmSync(join(localBin(home), 'ccrc-api')); rmSync(join(localBin(home), 'overlord-api'));
     const sys = systemBin();
     writeFileSync(join(sys, 'ccrc'), '#!/bin/sh\n', { mode: 0o755 });
+    writeFileSync(join(sys, 'overlord'), '#!/bin/sh\n', { mode: 0o755 });
     plantPanes(home, [['cc-lane-a', sys]]);
     const { line, remedy } = check(home, 'path');
-    expect(line).toContain('ccd does not resolve');
-    expect(remedy).toContain('in ccd; do');
+    // ccd's second name is missing with it: the remedy's launcher for `ovd` execs the link, which reaches ccd's launcher.
+    expect(line).toContain('ccd, ovd do not resolve');
+    expect(remedy).toContain('in ccd ovd; do');
   });
 
   it('a session PATH on a box with no ccrc command installed yet sends the operator to the install, not to a root step', () => {
     const home = healthy('ccrc-doctor-spath-uninstalled-');
-    for (const c of ['ccrc', 'ccd', 'ccrc-api']) rmSync(join(localBin(home), c), { force: true });
+    for (const c of SECOND.flat()) rmSync(join(localBin(home), c), { force: true });
     plantPanes(home, [['cc-lane-a', '/usr/bin']]);
     const { line, remedy } = check(home, 'path');
     expect(line).toMatch(/^WARN path: 1 of 1 live sessions run without .*no ccrc command is installed there yet/);

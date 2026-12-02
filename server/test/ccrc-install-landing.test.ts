@@ -3,14 +3,14 @@
 // LOAD-TIME INSTALLS in this file: `converged` and `skillBox`.
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync, chmodSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync, lstatSync, readlinkSync, chmodSync, readdirSync, rmSync, renameSync } from 'node:fs';
 import path, { join } from 'node:path';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { scaled } from './timeScale.js';
 import { itLinux, itDarwin, IS_DARWIN } from './platformFixtures.js';
 import { golden } from './authGolden.js';
 import { GPT_LANE_BINS } from './codexLaneFixture.js';
-import { here, REPO, BASH, PYTHON3, treeRoot, ccrcIn, treeFile, placed, FIXTURE_BINS, freshBox, freshBoxNoUpstream, ccrcEnv, replantDoctorStubs, runInstall, read, mtime, preexisting, strays, FIVE_ACCOUNT_ROSTER, gitInit, unitDir, UNIT_FILES, systemctlCalls, loginctlCalls, type Result } from './ccrc-installFixture.js';
+import { here, REPO, BASH, PYTHON3, treeRoot, ccrcIn, treeFile, placed, FIXTURE_BINS, freshBox, freshBoxNoUpstream, ccrcEnv, replantDoctorStubs, runInstall, itInstalls, read, mtime, preexisting, strays, FIVE_ACCOUNT_ROSTER, gitInit, unitDir, UNIT_FILES, systemctlCalls, loginctlCalls, type Result } from './ccrc-installFixture.js';
 
 removeTmpFixturesEachTest();
 
@@ -146,7 +146,9 @@ describe('ccrc install: linger, the account dirs, the hooks and the wrappers', (
         // commits that wrote them (fix round 1, Finding 1). NEVER `ccgpt`
         // (D-3478).
         // wave 17 (D-5313): `ccrc-api`, the closed client the role skills call, is on BOTH arms for every role but server.
-        ? ['ccd', 'ccd-account-auth', 'ccrc', 'ccrc-api', 'graphify', ...GPT_LANE_BINS].sort()
+        // Rebrand phase 3 PR B: `overlord`, `ovd` and `overlord-api` join BOTH arms — they are relative links to `ccrc`,
+        // `ccd` and `ccrc-api`, which are placed on both, and `ccd/ccrc-second-names` places them last.
+        ? ['ccd', 'ccd-account-auth', 'ccrc', 'ccrc-api', 'graphify', 'overlord', 'overlord-api', 'ovd', ...GPT_LANE_BINS].sort()
         // account-pool-membership wave 1, Task 4 fix round 1 (F1): `ccd-pool-sync`
         // joins the non-Darwin list on the timer-bound names' own terms. THIS
         // ASSERTION IS THE MUTATION SITE for that line in `_inst_bins`: it is
@@ -161,7 +163,22 @@ describe('ccrc install: linger, the account dirs, the hooks and the wrappers', (
         // D-7857: `ccd-carry-dedupe-sweep` joins on the same terms.
         : ['ccd', 'ccd-account-auth', 'ccd-account-health', 'ccd-cap-scopes', 'ccd-graph-sweep', 'ccd-history-sweep',
            'ccd-land-probe', 'ccd-pool-sync', 'ccd-carry-dedupe-sweep', 'ccd-scope-sweep', 'ccd-telemetry-keepalive', 'ccd-testbox-times', 'ccd-tmp-sweep', 'ccd-tool-adj', 'ccd-update-sync', 'ccd-usage-sweep',
-           'ccd-usage-sweep.py', 'ccrc', 'ccrc-api', 'graphify', ...GPT_LANE_BINS].sort());
+           'ccd-usage-sweep.py', 'ccrc', 'ccrc-api', 'graphify', 'overlord', 'overlord-api', 'ovd', ...GPT_LANE_BINS].sort());
+  });
+
+  it('the three second command names are RELATIVE links to the old names, and the decider says it placed them (rebrand phase 3 PR B)', () => {
+    // Rule 1 of the rebrand spec (§5): both names reach ONE file, so each second name is a symlink whose text is exactly
+    // the old name (relative, never a path under this HOME, so it follows a moved `$HOME`). A copy, an absolute link or
+    // a wrapper would pass the listing above and fail here.
+    const { home, r } = converged;
+    const bin = join(home, '.local', 'bin');
+    for (const [second, old] of [['overlord', 'ccrc'], ['ovd', 'ccd'], ['overlord-api', 'ccrc-api']] as const) {
+      expect(lstatSync(join(bin, second)).isSymbolicLink(), `${second} is not a symlink`).toBe(true);
+      expect(readlinkSync(join(bin, second)), `${second} does not link to ${old} by its bare name`).toBe(old);
+      expect(statSync(join(bin, second)).ino, `${second} does not reach ${old}'s file`).toBe(statSync(join(bin, old)).ino);
+      expect(r.stdout, `the transcript never says ${second} was placed`)
+        .toMatch(new RegExp(`^second-names: ${second} -> ${old} placed$`, 'm'));
+    }
   });
 
   it('_inst_bins\' own closing line names every executable it placed', () => {
@@ -176,7 +193,9 @@ describe('ccrc install: linger, the account dirs, the hooks and the wrappers', (
     // by the same mechanism rather than by someone remembering this line —
     // `macos-platform.test.ts#shebangged`'s rule under D-1250. `graphify` is
     // excluded because `_inst_graphify_engine`'s symlink into the pinned venv
-    // is not one of `_inst_bins`' copies.
+    // is not one of `_inst_bins`' copies. Rebrand phase 3 PR B: `overlord`, `ovd` and `overlord-api` are excluded for
+    // the same reason — they are links `ccd/ccrc-second-names` places, not `_inst_bins`' copies, and that decider's own
+    // lines (`second-names: ovd -> ccd placed`) name them, which the loop after the exclusion asserts.
     //
     // Plan 2b-1 Task 2: the blanket `!b.endsWith('.py')` this line used to
     // carry is gone. A `.py` file is exempt only when a non-`.py` SIBLING
@@ -198,8 +217,13 @@ describe('ccrc install: linger, the account dirs, the hooks and the wrappers', (
     expect(line, 'no `install: bins:` line in the transcript at all').toBeDefined();
     const placed = readdirSync(join(home, '.local', 'bin'))
       .filter((b) => !FIXTURE_BINS.includes(b) && b !== 'graphify'
+        && !['overlord', 'ovd', 'overlord-api'].includes(b)
         && !PY_SIDECARS_COVERED_BY_SIBLING.includes(b))
       .sort();
+    for (const [second, old] of [['overlord', 'ccrc'], ['ovd', 'ccd'], ['overlord-api', 'ccrc-api']]) {
+      expect(r.stdout, `${second} is excluded from the echo's census, so the decider's own line must name it`)
+        .toContain(`second-names: ${second} -> ${old} placed`);
+    }
     // Fix round 1, Finding 5: the floor is the DARWIN-ARM minimum — `ccd`,
     // `ccd-account-auth`, `ccrc`, `ccrc-api` and the GPT lane's five, nine since
     // codex bridge Stage 1 Task 5 placed `ccgpt-auth.py` (seven since Plan 2b-2
@@ -1276,5 +1300,54 @@ describe('ccrc install: running the WHOLE verb twice', () => {
     // 6. And no run left a temp sibling behind, in any directory a step writes
     //    into — including the two drop-in dirs and the escaped one.
     expect(strays(home)).toEqual([]);
+  });
+
+  // Rebrand phase 3 PR B, rule 4 (spec 2026-11-29 §5): a second name that is not ccrc's own link is never replaced.
+  itInstalls(2)('a FOREIGN file at ovd is refused and left untouched, the other two links are placed, the install degrades one step (second-names), and once it is moved aside the install re-run places ovd', () => {
+    const home = freshBox('ccrc-install-second-foreign-');
+    const foreign = join(home, '.local', 'bin', 'ovd');
+    const body = '#!/bin/sh\n# the operator\'s own ovd\nexit 0\n';
+    writeFileSync(foreign, body, { mode: 0o750 });
+    const modeBefore = statSync(foreign).mode;
+    const r = runInstall(home);
+    // Measured: a degraded step does not fail the install, and doctor (which does not know this step) answers 0.
+    expect(r.code, r.stderr).toBe(0);
+    expect(lstatSync(foreign).isSymbolicLink(), 'the foreign ovd was replaced by a link').toBe(false);
+    expect(read(foreign)).toBe(body);
+    expect(statSync(foreign).mode).toBe(modeBefore);
+    for (const [second, old] of [['overlord', 'ccrc'], ['overlord-api', 'ccrc-api']] as const) {
+      expect(readlinkSync(join(home, '.local', 'bin', second)), `${second} was not placed beside the refused ovd`).toBe(old);
+    }
+    // The refusal goes to stderr (the decider's own stream); the install's transcript merges what the operator sees.
+    expect(r.stdout + r.stderr).toMatch(/^second-names: REFUSED ovd .* move it aside, then run: ccrc update --to <the version this box runs> --downgrade --force \(/m);
+    expect(r.stdout).toMatch(/^install: done — converged with 1 degraded step \(second-names\)$/m);
+    expect(r.stdout).not.toMatch(/^install: done — every step above converged$/m);
+    // THE INSTALL RE-RUN PLACES IT (reviews 4629 F1, 4649 F1). This case runs the install spine again, not the printed
+    // remedy: the remedy reinstalls the running version (`--to` it, `--downgrade --force`), which
+    // `ccrc-update-phases.test.ts` shows resolving a target and running the staged install on a managed converged box;
+    // that staged install is this spine, and moved aside, the next run places `ovd` with nothing degraded.
+    renameSync(foreign, `${foreign}.mine`);
+    const again = runInstall(home);
+    expect(again.code, again.stderr).toBe(0);
+    expect(readlinkSync(foreign)).toBe('ccd');
+    expect(again.stdout).toMatch(/^second-names: ovd -> ccd placed$/m);
+    expect(again.stdout).toMatch(/^install: done — every step above converged$/m);
+    expect(read(`${foreign}.mine`)).toBe(body);
+  });
+
+  itInstalls(2)('a second install over a converged box leaves the three links as they are: "already in place", same inode, same text', () => {
+    const home = freshBox('ccrc-install-second-idem-');
+    const first = runInstall(home);
+    expect(first.code, first.stderr).toBe(0);
+    const bin = join(home, '.local', 'bin');
+    const names = ['overlord', 'ovd', 'overlord-api'];
+    const before = names.map((n) => [readlinkSync(join(bin, n)), lstatSync(join(bin, n)).ino]);
+    const r = runInstall(home);
+    expect(r.code, r.stderr).toBe(0);
+    expect(names.map((n) => [readlinkSync(join(bin, n)), lstatSync(join(bin, n)).ino])).toEqual(before);
+    for (const [second, old] of [['overlord', 'ccrc'], ['ovd', 'ccd'], ['overlord-api', 'ccrc-api']]) {
+      expect(r.stdout).toMatch(new RegExp(`^second-names: ${second} -> ${old} already in place$`, 'm'));
+    }
+    expect(r.stdout).not.toMatch(/second-names: .* placed$/m);
   });
 });

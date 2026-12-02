@@ -211,6 +211,15 @@ def is_protected(argv):
     return True
 
 
+def one_hop(path):
+    # `path` read as a link ONE hop, resolved beside itself without resolving
+    # its directory; '' when it is not a link or cannot be read.
+    try:
+        return os.path.normpath(os.path.join(os.path.dirname(path), os.readlink(path)))
+    except OSError:
+        return ''
+
+
 def body_path():
     # The launcher's OWN location, never an inherited HOME: its CANONICAL path
     # first, so absolute, relative, PATH and symlinked spellings converge; then,
@@ -219,8 +228,21 @@ def body_path():
     # or a hard link anywhere else names no body, so it refuses rather than
     # guessing one — and whichever path names it, the body still has to match
     # the digest below.
+    #
+    # A SECOND NAME (the rebrand's phase 3, PR B): `ovd` is placed as the
+    # relative link `~/.local/bin/ovd -> ccd`, so its canonical path is this
+    # file's and the first candidate finds the body. When ~/.local or
+    # ~/.local/bin is itself a link, that canonical path carries no
+    # `.local/bin`, and the path the kernel was handed ends in `ovd`, not
+    # `ccd`; the third candidate is that link read ONE hop, beside itself,
+    # which is the `~/.local/bin/ccd` the second candidate finds for `ccd`.
+    # So `ovd` and `ccd` find one body on every layout, and run alike. The
+    # third candidate reads no name: ANY link whose one-hop target is the
+    # installed `~/.local/bin/ccd` finds that body, as the first candidate
+    # already does for any name in the ordinary layout, and `check_body`
+    # holds it to the digest either way.
     given = os.path.abspath(sys.argv[0])
-    for me in (os.path.realpath(given), given):
+    for me in (os.path.realpath(given), given, one_hop(given)):
         if me.endswith(ENTRY_SUFFIX):
             return me[:-len(ENTRY_SUFFIX)] + BODY_SUFFIX
     refuse('layout', '%s is not an installed direct entry (…%s), so it names no ccd body to run'

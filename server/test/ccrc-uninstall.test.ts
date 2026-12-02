@@ -973,6 +973,27 @@ describe('ccrc uninstall: the remove set (spec §7)', () => {
     expect(r.stdout).toMatch(/ccrc-codex, ccrc-api and the ccrc launcher removed/);
   });
 
+  it('the second command names go as the links ccrc placed, and a FOREIGN file at one of them stays, byte for byte, with its "left in place" line (rebrand phase 3 PR B)', () => {
+    // `_uninst_tree_bins` asks `ccd/ccrc-second-names remove` (the decider beside the RUNNING ccrc) before the tree
+    // goes. `ovd` and `overlord-api` are the relative links `_inst_bins` places; `overlord` is the operator's own file,
+    // which the decider reads `foreign` and leaves. Neither `_uninst_wrappers` nor the census may judge any of them.
+    const home = mkTmp('ccrc-uninst-second-names-');
+    plantInstalledBox(home);
+    const bin = join(home, '.local', 'bin');
+    symlinkSync('ccd', join(bin, 'ovd'));
+    symlinkSync('ccrc-api', join(bin, 'overlord-api'));
+    const mine = '#!/bin/sh\n# the operator\'s own overlord\nexit 0\n';
+    writeFileSync(join(bin, 'overlord'), mine, { mode: 0o755 });
+    const r = runVerb(home, 'uninstall');
+    expect(r.code, r.stderr).toBe(0);
+    expect(() => lstatSync(join(bin, 'ovd')), 'the ovd link survived').toThrow();
+    expect(() => lstatSync(join(bin, 'overlord-api')), 'the overlord-api link survived').toThrow();
+    expect(readFileSync(join(bin, 'overlord'), 'utf8'), 'a file ccrc never placed was removed').toBe(mine);
+    expect(r.stdout + r.stderr).toMatch(/^second-names: ovd removed \(it was the link to ccd\)$/m);
+    expect(r.stdout + r.stderr).toMatch(/^second-names: overlord-api removed \(it was the link to ccrc-api\)$/m);
+    expect(r.stdout + r.stderr).toMatch(/^second-names: overlord left in place — it is a file, not a link ccrc placed$/m);
+  });
+
   it('ccd\'s BODY goes with its launcher, and ~/.local/libexec/ccrc only when that leaves it empty (D-3696)', () => {
     // The pair: `_inst_bins` publishes the launcher at ~/.local/bin/ccd and the
     // body at ~/.local/libexec/ccrc/ccd, so an uninstall that removed only the

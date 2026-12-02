@@ -19927,6 +19927,14 @@ _inst_bins() {   # what has to be ON PATH: ccrc's own executables, and the launc
   _inst_shim > "$gen" || { rm -f -- "$gen"; _ccrc_die "could not generate the ccrc launcher at $gen"; }
   _inst_atomic "$gen" "$bin/ccrc" 755
   rm -f -- "$gen"
+  # THE SECOND NAMES (the rebrand's phase 3, PR B; spec 2026-11-29 §5, rules 1 and 4): `overlord`, `ovd` and
+  # `overlord-api`, each a RELATIVE link to the name placed above, so both names reach one file. LAST, so each link
+  # reaches a file already in place. `ccd/ccrc-second-names` is the one decider, out of the placed tree like every
+  # placement here: it never replaces a file it did not place, and a refusal (or a link it could not write) DEGRADES
+  # this run rather than failing it, because every old name still works; doctor's `second-names` check names it.
+  local sn_rc=0
+  "$tree/ccd/ccrc-second-names" place "$bin" || sn_rc=$?
+  [ "$sn_rc" -eq 0 ] || INST_DEGRADED+=(second-names)
   if [ "$CCD_OS" = darwin ]; then
     echo "install: bins: ccd, ccd-account-auth${api_bin}${lane_bins} and the ccrc launcher in \$HOME/.local/bin${lane_note} (no ccd-cap-scopes — it caps cgroup scopes, and macOS has none; no ccd-graph-sweep, no ccd-account-health, no ccd-telemetry-keepalive, no ccd-usage-sweep, no ccd-tmp-sweep, no ccd-scope-sweep, no ccd-land-probe, no ccd-testbox-times, no ccd-carry-dedupe-sweep, no ccd-tool-adj, no ccd-history-sweep, no ccd-pool-sync and no ccd-update-sync — their timers are systemd-only)"
   else
@@ -31052,7 +31060,9 @@ _uninst_wrappers() {
     # launcher (the fleet box's copy was removed by Plan 4), which the marker test
     # below already keeps, and nothing here places it (D-3478). `ccd-update-sync`
     # joins on the same terms as the timer-bound binary from programme wave 4.
-    case "$name" in ccd|ccrc|ccd-cap-scopes|ccd-graph-sweep|ccd-account-health|ccd-telemetry-keepalive|ccd-account-auth|ccd-usage-sweep|ccd-tmp-sweep|ccd-scope-sweep|ccd-land-probe|ccd-testbox-times|ccd-carry-dedupe-sweep|ccd-tool-adj|ccd-history-sweep|ccd-pool-sync|ccd-update-sync|ccgpt-runtime|ccrc-codex|ccrc-api) continue ;; esac
+    # The second names `overlord`, `ovd` and `overlord-api` (rebrand phase 3 PR B) are links to three names above, and
+    # `_uninst_tree_bins` removes them through `ccd/ccrc-second-names`, which leaves a file it did not place.
+    case "$name" in ccd|ccrc|ccd-cap-scopes|ccd-graph-sweep|ccd-account-health|ccd-telemetry-keepalive|ccd-account-auth|ccd-usage-sweep|ccd-tmp-sweep|ccd-scope-sweep|ccd-land-probe|ccd-testbox-times|ccd-carry-dedupe-sweep|ccd-tool-adj|ccd-history-sweep|ccd-pool-sync|ccd-update-sync|ccgpt-runtime|ccrc-codex|ccrc-api|overlord|ovd|overlord-api) continue ;; esac
     [[ "$name" =~ $WRAPPER_ID_RE ]] || continue
     verdict="$(node --no-warnings --input-type=module -e '
 import { readFileSync, statSync } from "node:fs";
@@ -31183,6 +31193,16 @@ _uninst_tree_bins() {
   # version THROUGH the link, answers 0 and leaves the link standing —
   # measured 2026-09-23 (coreutils 9.4); the uninstall suite's linked case
   # pins this spelling.
+  #
+  # THE SECOND NAMES FIRST (rebrand phase 3 PR B): the links `_inst_bins` placed, and only those. The decider is the
+  # one beside the running ccrc (`$CCRC_HERE`), and it runs before the tree goes. A file it did not place is left and
+  # named. When an older build's own uninstall runs instead (a box rolled back below this build), it never asks the
+  # decider: its links are left reaching nothing and read `stale`. The next install of this build puts the old names
+  # back first, so they read `ours` and are re-used; the next uninstall of this build removes them.
+  [ -f "$CCRC_HERE/ccrc-second-names" ] \
+    || _ccrc_die "the second command names in \$HOME/.local/bin were not removed: $CCRC_HERE/ccrc-second-names, which decides them, is missing from this tree"
+  "$CCRC_HERE/ccrc-second-names" remove "$HOME/.local/bin" \
+    || _ccrc_die "removing a second command name from \$HOME/.local/bin failed (the decider's line above names which)"
   rm -rf -- "$BOX_TREE_DIR" \
     || _ccrc_die "removing $BOX_TREE_DIR failed"
   # THE VERSIONS ROOT (spec §11's audit: `cmd_uninstall` "gains a sweep of
