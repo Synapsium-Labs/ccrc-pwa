@@ -281,7 +281,10 @@ export function SessionFactChips({ view }: { view: SessionHeaderView }): ReactNo
   );
 }
 
-/** The doors on the header's edge: the terminal, ⋯ and the PR cap. `esc` is the shared header's alone. */
+/** The doors on the header's edge, both skins': the terminal, the PR cap, ⋯ and the overview card's door, as ONE action
+ *  family (desktop polish wave 219, the console visual polish's session pilot): a group named "Session actions", drawn as
+ *  one quiet unit (`.chat-head-actions`, chat.css) so the doors read apart from the title and the status. Its order, names,
+ *  commands and gates are the doors' own. `esc` is the shared header's alone, outside the group. */
 export function HeaderDoors({ view, openMenu }: { view: SessionHeaderView; openMenu: () => void }): ReactNode {
   // The PR cap runs `session-pr` (D-5469's door rule), which opens `SessionFlows`' PR sheet.
   const prDoor = commandDoor('session-pr');
@@ -289,7 +292,7 @@ export function HeaderDoors({ view, openMenu }: { view: SessionHeaderView; openM
   // The doors carry a visible word from 900 (`.keycap-word`, chat.css), and a `title` at every width; below 900 they
   // stay glyphs at 44px and the More sheet lists each door with its word (`sessionMenu`).
   return (
-    <>
+    <div className="chat-head-actions" role="group" aria-label="Session actions">
       <Keycap className="keycap--term" aria-label="Terminal" title="Terminal" {...commandDoor('open-terminal')}>
         <span aria-hidden="true">&gt;_</span>
         <span className="keycap-word" aria-hidden="true">Terminal</span>
@@ -304,7 +307,10 @@ export function HeaderDoors({ view, openMenu }: { view: SessionHeaderView; openM
         <span aria-hidden="true">⋯</span>
         <span className="keycap-word" aria-hidden="true">More</span>
       </Keycap>
-    </>
+      {/* The overview card's door, last of the doors, only while the session screen places a card (session overview card
+          wave B). */}
+      <OverviewToggle />
+    </div>
   );
 }
 
@@ -321,11 +327,10 @@ export function SessionHeader(props: SessionHeaderProps): ReactNode {
         <HeaderTitle view={view} />
         <HeaderStatusLine view={view} />
       </div>
+      {/* The doors, the overview card's door last among them, as one group (`HeaderDoors`). */}
       <HeaderDoors view={view} openMenu={openMenu} />
-      {/* The overview card's door, last of the doors, only while the session screen places a card (session overview card
-          wave B). */}
-      <OverviewToggle />
-      {/* The cap shows `esc`, so its name leads with it (label in name, D-8383). */}
+      {/* The cap shows `esc`, so its name leads with it (label in name, D-8383). It stays outside the doors' group, on the
+          header's outer edge. */}
       {view.stop.shown && (
         <Keycap className="keycap--esc" aria-label="Esc (Stop)" disabled={!view.stop.enabled} onClick={() => props.onInterrupt('keycap')}>
           esc

@@ -1,0 +1,427 @@
+// The console visual polish, its session-screen pilot (desktop polish wave 219; spec 2026-12-01
+// `overlord-console-visual-polish-design`, plan `console-visual-polish-pilot`), measured in a real Chrome over the
+// production build.
+//
+// One stress session (`POLISH_FIXTURE`): a 96-character title, a 120-character project path, an actionable fault (a worker
+// stalled at a high context), an open PR, a transcript with an 80-line tool output and a 300-column code block, and a
+// 12-line composer draft. Every view (320, 390, 768 and 1280 px, both skins, Phosphor & Ink and light) is measured by
+// `measureSessionScreen`: the header's height, the title's and the prose's left edges, every header door's box, and
+// whether the page scrolls sideways. The views assert only that it never does; the figures are the pilot's before and
+// after (the task note, `docs/superpowers/programs/desktop-polish/visual-polish-pilot.md`).
+//
+// `CCRC_SHOTS=<a directory>` keeps one picture per view (`polish-<skin>-<theme>-<width>.png`) and writes every view's
+// figures to `polish-figures.json` there. Pictures come only from this fixture; none is committed.
+//
+// Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/session-polish.browser.test.ts )`.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { chromium, type Browser, type Page } from 'playwright-core';
+import { DESK_QUERY, INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
+import { resolveChrome } from './harness';
+import { openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer, type OpenedApp } from './app';
+import { fleetSession } from '../test/fleetFixture';
+import { servedSocket } from '../test/wirePairing';
+import { OVERVIEW_COLUMN_MIN } from '../src/inspector/overviewPlacement';
+
+const THEMES = [PHOSPHOR, 'light'];
+const SKINS = [REFINED, INSTRUMENT];
+const views = (widths: readonly number[]): AppView[] => SKINS.flatMap((skin) => THEMES.flatMap((theme) =>
+  widths.map((width) => ({ skin, theme, width }))));
+const named = (v: AppView): string => `${v.skin}, ${v.theme}, ${v.width}px`;
+
+// ---- the fixture: one stress session, neutral names ----------------------------------------------------------------
+const NOW_MS = Date.now();
+const TS = new Date(NOW_MS - 600_000).toISOString();
+/** 96 characters, one hyphenated run: the hardest title to fit, since it breaks only inside itself. */
+const TITLE = `ws-a-${'a-long-session-title-'.repeat(5)}`.slice(0, 96);
+/** 120 characters. */
+const WORKDIR = `/w/project-a/${'deep-folder/'.repeat(10)}`.slice(0, 120);
+const SESSION = fleetSession({
+  id: 'project-a-ws-a', wrapper: 'lane-a', home: 'lane-a', project: 'project-a', workdir: WORKDIR, workspace: 'ws-a',
+  name: TITLE, status: 'busy', bucket: 'working', hookState: 'waiting', started: true,
+  // The actionable fault: a busy session at a high context whose last turn boundary is three hours old reads `stalled`.
+  ctxPct: 95, statusUpdatedAt: NOW_MS - 3 * 3_600_000,
+  model: 'claude-opus-5-5', effort: 'high', branch: 'ws/ws-a',
+  pr: {
+    phase: 'open', number: 123, url: null, title: null, checks: 'pass', checkNames: null, ahead: 1, reason: null,
+    checkedAt: null, mergedAt: null, retryAt: null,
+  },
+});
+/** An idle session with no PR: the disabled-door case (Review Focus 4). Idle, so the touch header's `esc` is drawn disabled;
+ *  the PR door is drawn whatever the PR is (enabled, `unchecked`), so `esc` is the header's one door that is ever disabled. */
+const NO_PR = fleetSession({
+  ...SESSION, id: 'project-a-ws-b', workspace: 'ws-b', name: 'ws-b', pr: null, status: 'idle', bucket: 'idle', ctxPct: 20,
+  statusUpdatedAt: NOW_MS - 60_000,
+});
+
+const WIDE_LINE = Array.from({ length: 30 }, (_, i) => `col_${String(i).padStart(4, '0')}`).join(' ').padEnd(300, '=');
+const WORDS = ['the', 'header', 'names', 'the', 'session', 'and', 'the', 'transcript', 'is', 'the', 'work'];
+const PARAGRAPH = Array.from({ length: 120 }, (_, i) => WORDS[i % WORDS.length]).join(' ') + '.';
+const TOOL_OUTPUT = Array.from({ length: 80 }, (_, i) => `line ${String(i + 1).padStart(2, '0')}: checked module-${i + 1}, 12 passed`).join('\n');
+const DRAFT = Array.from({ length: 12 }, (_, i) => `draft line ${i + 1}: what to check next`).join('\n');
+const backlog = (): object => ({
+  type: 'backlog', uuid: 'u-1', offset: 1, file: '/w/t.jsonl', missing: false, searchComplete: true, fileMeasured: true,
+  events: [
+    { kind: 'user', uuid: 'q1', ts: TS, text: 'Please check the modules and report what you find.' },
+    { kind: 'assistant', uuid: 'a1', ts: TS, text: `${PARAGRAPH}\n\n\`\`\`text\n${WIDE_LINE}\n\`\`\`\n\nI will run the checks.` },
+    { kind: 'tool_use', uuid: 'u1', ts: TS, toolId: 't1', name: 'Bash', input: JSON.stringify({ command: 'npm run check' }) },
+    { kind: 'tool_result', ts: TS, toolId: 't1', text: TOOL_OUTPUT, isError: false },
+    { kind: 'assistant', uuid: 'a2', ts: TS, text: PARAGRAPH },
+  ],
+});
+
+export const POLISH_FIXTURE: AppFixture = {
+  api: {
+    '/api/accounts': {
+      accounts: [{
+        wrapper: 'lane-a', five: 40, seven: 50, ts: Math.floor(NOW_MS / 1000), fiveResetAt: null, sevenResetAt: null,
+        fiveRolledOver: false, sevenRolledOver: false, disabled: false, authDead: false,
+      }],
+      projected: null,
+      roster: [{ id: 'lane-a', label: 'lane-a', hue: 'cyan', pool: null, homeAble: true, hidden: false }],
+    },
+    '/api/projects': { roots: ['/w'], projects: [{ name: 'project-a', workdir: '/w/project-a' }] },
+    '/api/runs': [], '/api/claims': [],
+  },
+  fleetFrames: [{ type: 'fleet', sessions: [SESSION, NO_PR] }],
+};
+
+// ---- the measure ---------------------------------------------------------------------------------------------------
+export interface DoorBox { command: string; x: number; y: number; w: number; h: number }
+export interface Figures {
+  /** `.chat-head`'s border box height. */
+  headHeight: number;
+  /** The title's left edge (`.chat-head .chat-title`) and the first assistant paragraph's. */
+  titleLeft: number;
+  proseLeft: number;
+  /** Every header door, by its `data-command` or else its accessible name. */
+  doorBoxes: DoorBox[];
+  pageOverflowX: boolean;
+  /** What the header's fault says (`.chat-head .sess-marker`), so a view says it drew the fault. */
+  fault: string | null;
+}
+
+export async function measureSessionScreen(page: Page): Promise<Figures> {
+  return page.evaluate((): Figures => {
+    const head = document.querySelector<HTMLElement>('.chat-head')!;
+    const title = head.querySelector<HTMLElement>('.chat-title')!;
+    const prose = document.querySelector<HTMLElement>('.chat-item .msg-assist > p');
+    const doors = [...head.querySelectorAll<HTMLElement>('.keycap, [data-command]')]
+      .filter((el, i, all) => all.indexOf(el) === i && el.getClientRects().length > 0 && !el.matches('.chat-back'));
+    const round = (n: number): number => Math.round(n * 100) / 100;
+    return {
+      headHeight: round(head.getBoundingClientRect().height),
+      titleLeft: round(title.getBoundingClientRect().left),
+      proseLeft: prose === null ? Number.NaN : round(prose.getBoundingClientRect().left),
+      doorBoxes: doors.map((d) => {
+        const r = d.getBoundingClientRect();
+        return {
+          command: d.getAttribute('data-command') ?? d.getAttribute('aria-label') ?? '?',
+          x: round(r.left), y: round(r.top), w: round(r.width), h: round(r.height),
+        };
+      }),
+      pageOverflowX: document.documentElement.scrollWidth > window.innerWidth + 0.5,
+      fault: head.querySelector<HTMLElement>('.sess-marker')?.textContent ?? null,
+    };
+  });
+}
+
+let dist: string | undefined;
+let server: DistServer | undefined;
+let browser: Browser | undefined;
+const figures: Record<string, Figures> = {};
+
+beforeAll(async () => {
+  const executablePath = resolveChrome(); // throws on a box with no Chrome: red, never skipped
+  dist = sharedDist();
+  server = await serveDist(dist);
+  browser = await chromium.launch({ executablePath, headless: true });
+}, 180_000);
+
+afterAll(async () => {
+  await browser?.close();
+  await server?.close();
+  const shots = process.env['CCRC_SHOTS'];
+  if (shots !== undefined && shots !== '' && Object.keys(figures).length > 0) {
+    mkdirSync(shots, { recursive: true });
+    writeFileSync(path.join(shots, 'polish-figures.json'), `${JSON.stringify(figures, null, 2)}\n`);
+  }
+});
+
+/** Open `id`'s session screen at `view` with the transcript loaded, the tool output opened and the draft typed. */
+async function openSession(view: AppView, id: string = SESSION.id): Promise<OpenedApp> {
+  const opened = await openApp(browser!, view, POLISH_FIXTURE);
+  const status = id === NO_PR.id ? 'idle' : 'busy';
+  await opened.ctx.routeWebSocket(/\/ws\/session\//, (ws) => {
+    servedSocket(ws);
+    for (const frame of [backlog(), { type: 'status', status, statusUpdatedAt: null }]) ws.send(JSON.stringify(frame));
+  });
+  const { page } = opened;
+  await page.goto(`${server!.origin}/s/${id}`);
+  await page.waitForSelector('.chat-head .keycap', { timeout: 20_000 });
+  await page.waitForSelector('.chat-item .msg-assist > p', { timeout: 30_000 });
+  // Open the tool output (a grouped row in Refined, a card in Instrument): every closed disclosure in the transcript, in
+  // two passes, since an opened group shows the card's own closed disclosure.
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (const toggle of await page.locator('.chat-item [aria-expanded="false"]').all()) {
+      await toggle.click().catch(() => undefined);
+    }
+  }
+  await page.locator('.composer textarea').fill(DRAFT);
+  await page.waitForTimeout(600); // the first layout, the fonts and the fleet frame settle
+  return opened;
+}
+
+const shotsDir = (): string | null => {
+  const shots = process.env['CCRC_SHOTS'];
+  return shots === undefined || shots === '' ? null : shots;
+};
+
+describe('the session screen, measured in every view', () => {
+  for (const view of views([320, 390, 768, 1280])) {
+    it(named(view), async () => {
+      const { ctx, page, errors } = await openSession(view);
+      try {
+        const m = await measureSessionScreen(page);
+        figures[`${view.skin}-${view.theme}-${view.width}`] = m;
+        const shots = shotsDir();
+        if (shots !== null) {
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({ path: path.join(shots, `polish-${view.skin}-${view.theme}-${view.width}.png`) });
+        }
+        expect(m.pageOverflowX, 'the page scrolls sideways').toBe(false);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+});
+
+/** Open the overview card where it is closed (the float's header door, the phone's handle) and wait for its sections. */
+async function openCard(page: Page): Promise<void> {
+  const open = await page.evaluate(() => document.querySelector('#overview[data-open="true"]') !== null);
+  if (!open) await page.click(".chat-head [data-command='toggle-overview'], .chat .overview-handle");
+  await page.waitForFunction(() => document.querySelectorAll('.overview .insp-section').length >= 2, undefined, { timeout: 20_000 });
+  await page.waitForTimeout(400); // the sheet's rise settles
+}
+
+/** The card's sections, each with its `data-section` and its top border's width. */
+const sectionEdges = (page: Page): Promise<{ section: string; top: number }[]> => page.evaluate(() =>
+  [...document.querySelectorAll<HTMLElement>('.overview .insp-section')].map((s) => ({
+    section: s.dataset['section'] ?? '?', top: parseFloat(getComputedStyle(s).borderTopWidth),
+  })));
+
+// Plan Task 3: what is true about the session is quieter than who it is, and the header's title starts on the prose's edge.
+describe('metadata quieter than identity; one reading edge; overview labels', () => {
+  for (const view of SKINS.flatMap((skin) => [1280, 900].map((width) => ({ skin, theme: PHOSPHOR, width })))) {
+    it(`aligns the title with the prose edge at a desk (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openSession(view);
+      try {
+        const m = await measureSessionScreen(page);
+        expect(Math.abs(m.titleLeft - m.proseLeft), `title ${m.titleLeft}, prose ${m.proseLeft}`).toBeLessThanOrEqual(1);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  for (const view of SKINS.map((skin) => ({ skin, theme: PHOSPHOR, width: 1440 }))) {
+    it(`labels overview sections in sentence case (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openSession(view);
+      try {
+        await openCard(page);
+        const cases = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.overview .insp-heading')]
+          .map((h) => `${h.textContent ?? ''}: ${getComputedStyle(h).textTransform}`));
+        expect(cases.length).toBeGreaterThan(1);
+        for (const c of cases) expect(c).toMatch(/: none$/);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    it(`draws one divider after the doors section (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openSession(view);
+      try {
+        await openCard(page);
+        const edges = await sectionEdges(page);
+        expect(edges[0]?.section, 'the doors section comes first').toBe('overview');
+        const ruled = edges.filter((e) => e.top > 0);
+        expect(ruled.map((e) => e.section)).toEqual([edges[1]!.section]);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+});
+
+/** Two boxes overlap when they share any area (a shared edge is not an overlap). */
+const intersects = (a: DoorBox, b: DoorBox): boolean =>
+  a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
+
+// Plan Task 4: the plan's Review Focus, one case each.
+describe('the pilot holds under the Review Focus', () => {
+  // (1) The long title and path at 390: every door on screen, no door over another.
+  for (const view of views([390])) {
+    it(`(1) at 390 every door is on screen and no two overlap (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openSession(view);
+      try {
+        const m = await measureSessionScreen(page);
+        expect(m.doorBoxes.length).toBeGreaterThanOrEqual(3);
+        for (const d of m.doorBoxes) {
+          expect(d.x, `${d.command} left`).toBeGreaterThanOrEqual(0);
+          expect(d.y, `${d.command} top`).toBeGreaterThanOrEqual(0);
+          expect(d.x + d.w, `${d.command} right`).toBeLessThanOrEqual(view.width + 0.5);
+        }
+        const overlaps = m.doorBoxes.flatMap((a, i) => m.doorBoxes.slice(i + 1).filter((b) => intersects(a, b)).map((b) => `${a.command} × ${b.command}`));
+        expect(overlaps).toEqual([]);
+        expect(m.pageOverflowX).toBe(false);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  // (2) Keyboard focus on each door while the transcript has scrolled under the sticky header: the ring stays inside it.
+  for (const view of SKINS.flatMap((skin) => THEMES.map((theme) => ({ skin, theme, width: 1280 })))) {
+    it(`(2) a door's focus ring stays inside the header while the transcript scrolls (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openSession(view);
+      try {
+        await page.evaluate(() => { document.querySelector<HTMLElement>('.chat-scroller')!.scrollTop += 2000; });
+        await page.waitForTimeout(300);
+        const doors = page.locator('.chat-head-actions .keycap');
+        const count = await doors.count();
+        expect(count).toBeGreaterThanOrEqual(3);
+        // Into the group from the keyboard: focus the first door, step back out and in again, so the focus is a keyboard one.
+        await doors.first().focus();
+        await page.keyboard.press('Shift+Tab');
+        await page.keyboard.press('Tab');
+        const rings: string[] = [];
+        for (let i = 0; i < count; i += 1) {
+          if (i > 0) await page.keyboard.press('Tab');
+          const r = await page.evaluate(() => {
+            const el = document.activeElement as HTMLElement;
+            const head = document.querySelector<HTMLElement>('.chat-head')!.getBoundingClientRect();
+            const cs = getComputedStyle(el);
+            const out = parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset);
+            const b = el.getBoundingClientRect();
+            return {
+              inGroup: el.closest('.chat-head-actions') !== null, focusVisible: el.matches(':focus-visible'), style: cs.outlineStyle,
+              name: el.getAttribute('aria-label') ?? '?',
+              inside: b.left - out >= head.left - 0.5 && b.right + out <= head.right + 0.5
+                && b.top - out >= head.top - 0.5 && b.bottom + out <= head.bottom + 0.5,
+            };
+          });
+          rings.push(`${r.name}: ${r.inGroup && r.focusVisible && r.style !== 'none' && r.inside ? 'ok' : JSON.stringify(r)}`);
+        }
+        expect(rings.every((r) => r.endsWith(': ok')), rings.join('; ')).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  // (3) Text at 200% at a 1280 desk: no sideways page scroll, every door still at least 44 px tall, one header block.
+  for (const view of SKINS.flatMap((skin) => THEMES.map((theme) => ({ skin, theme, width: 1280 })))) {
+    it(`(3) text at 200% keeps the page and the doors (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openSession(view);
+      try {
+        await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        await page.waitForTimeout(500);
+        const m = await measureSessionScreen(page);
+        expect(m.pageOverflowX, 'the page scrolls sideways').toBe(false);
+        for (const d of m.doorBoxes) expect(d.h, `${d.command} height`).toBeGreaterThanOrEqual(44);
+        expect(await page.evaluate(() => document.querySelectorAll('.chat-head').length)).toBe(1);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  // (4) A disabled door beside the quiet family. In the header only `esc` is ever disabled (idle, on touch); the PR door is
+  // drawn enabled with no PR (`unchecked`). Disabled keeps today's ground and its own hairline, in the disabled ink; the
+  // family's doors draw no hairline of their own and rest in the secondary ink, so the two differ by more than colour.
+  for (const view of THEMES.map((theme) => ({ skin: INSTRUMENT, theme, width: 390 }))) {
+    it(`(4) a disabled door reads as disabled beside the enabled family (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openSession(view, NO_PR.id);
+      try {
+        const m = await page.evaluate(() => {
+          const probe = (v: string): string => {
+            const p = document.createElement('i');
+            p.style.cssText = `position:absolute;color:${v}`;
+            document.querySelector('.chat-head')!.appendChild(p);
+            const c = getComputedStyle(p).color;
+            p.remove();
+            return c;
+          };
+          const pick = (el: HTMLElement): { bg: string; border: string; ink: string; disabled: boolean } => {
+            const cs = getComputedStyle(el);
+            return { bg: cs.backgroundColor, border: cs.borderTopColor, ink: cs.color, disabled: (el as HTMLButtonElement).disabled };
+          };
+          const esc = document.querySelector<HTMLElement>('.chat-head .keycap--esc')!;
+          const term = document.querySelector<HTMLElement>('.chat-head-actions .keycap--term')!;
+          return {
+            esc: pick(esc), term: pick(term), escInGroup: esc.closest('.chat-head-actions') !== null,
+            surface: probe('var(--bg-surface)'), subtle: probe('var(--edge-subtle)'),
+          };
+        });
+        expect(m.esc.disabled).toBe(true);
+        expect(m.term.disabled).toBe(false);
+        expect(m.escInGroup).toBe(false);
+        // Today's `:disabled` ground and hairline.
+        expect(m.esc.bg).toBe(m.surface);
+        expect(m.esc.border).toBe(m.subtle);
+        // The family's door: no hairline of its own, another ink.
+        expect(m.term.border).toBe('rgba(0, 0, 0, 0)');
+        expect(m.term.ink).not.toBe(m.esc.ink);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  // (5) The card's one divider in every placement: the column (1440), the float (1100) and the phone's sheet (390, from the
+  // handle), and at each placement boundary and one pixel short of it, the boundaries the decider's own constants give
+  // (the desk query's width, and the window whose session pane is `OVERVIEW_COLUMN_MIN` wide).
+  const deskMin = Number(/(\d+)px/.exec(DESK_QUERY)![1]);
+  for (const skin of SKINS) {
+    it(`(5) one divider in every placement and at each boundary (${skin})`, async () => {
+      // The window that gives the column boundary: the pane at 1440 tells this skin's left side.
+      const probe = await openSession({ skin, theme: PHOSPHOR, width: 1440 });
+      let side: number;
+      try {
+        side = 1440 - await probe.page.evaluate(() => document.querySelector<HTMLElement>('.session-pane')!.getBoundingClientRect().width);
+      } finally {
+        await probe.ctx.close();
+      }
+      // A window is whole pixels and Refined's side is not: the first whole window whose pane reaches the column.
+      const columnMin = Math.ceil(OVERVIEW_COLUMN_MIN + side);
+      const widths = [1440, 1100, 390, columnMin, columnMin - 1, deskMin, deskMin - 1];
+      const drawn: string[] = [];
+      for (const width of widths) {
+        const { ctx, page, errors } = await openSession({ skin, theme: PHOSPHOR, width });
+        try {
+          await openCard(page);
+          const placement = await page.evaluate(() => document.querySelector<HTMLElement>('.session-pane')?.dataset['overview'] ?? '?');
+          const edges = await sectionEdges(page);
+          const ruled = edges.filter((e) => e.top > 0).map((e) => e.section);
+          drawn.push(`${width} ${placement}: ${edges[0]?.section === 'overview' && ruled.length === 1 && ruled[0] === edges[1]?.section ? 'one' : JSON.stringify({ first: edges[0]?.section, ruled })}`);
+          expect(errors).toEqual([]);
+        } finally {
+          await ctx.close();
+        }
+      }
+      expect(drawn.every((d) => d.endsWith(': one')), drawn.join('; ')).toBe(true);
+      // The widths reached every placement.
+      for (const placement of ['column', 'float', 'sheet']) expect(drawn.some((d) => d.includes(` ${placement}:`)), placement).toBe(true);
+    }, 180_000);
+  }
+});

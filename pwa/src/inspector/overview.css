@@ -1,7 +1,8 @@
 /* The overview card at a desk (session overview card, plan wave B, tasks B3 and B4) and on a phone (wave C: the handle
    and the sheet). Structure, spacing and the chat's own ground and edge; the sections take the ink of the page they sit
-   on, as they did in the inspector rail. The one ink declared here is the phone's handle, each time beside its own ground
-   (--bg-page above the composer, --bg-sheet in the open sheet), so the contrast auditor measures it in every theme.
+   on, as they did in the inspector rail. Two inks are declared here, each time beside its own ground (--bg-page at a desk
+   and above the composer, --bg-sheet in the open sheet), so the contrast auditor measures them in every theme: the
+   phone's handle, and the sections' labels (desktop polish wave 219).
 
    THE PANE. `SessionScreen` wraps `.chat` in `.session-pane`, whose `data-overview` is the decider's answer
    (`overviewPlacement.ts`): `sheet` below the desk, where the pane is a plain block and `.chat` keeps its phone rules
@@ -124,6 +125,29 @@
    door, the Overview doors and the Session section's chips. */
 .overview .insp-count {
   font-variant-numeric: tabular-nums;
+}
+/* THE CARD'S SECTION LABELS (desktop polish wave 219, the console visual polish's session pilot): quiet labels in sentence
+   case, as written, in the skin's metadata size and the secondary ink, left-aligned; the inspector rail's eyebrows
+   (`inspector.css`) keep their caps outside the card. The ink is declared beside each ground the card stands on: the
+   page's at a desk (column and float), the sheet's on a phone. */
+.overview .insp-heading {
+  font-size: var(--fs-meta);
+  font-weight: var(--weight-medium);
+  text-transform: none;
+  letter-spacing: normal;
+  text-align: start;
+  color: var(--ink-secondary);
+  background: var(--bg-page);
+}
+.overview--sheet .insp-heading {
+  color: var(--ink-secondary);
+  background: var(--bg-sheet);
+}
+/* One dividing line, after the doors section (the Overview section's doors, `data-section="overview"`): it parts what you
+   can open from what is true about the session. The doors section draws none of its own, so a card that opens on it has
+   no line above its first section, and no other section draws one. */
+.overview .insp-section[data-section='overview'] + .insp-section {
+  border-top: 1px solid var(--edge-subtle);
 }
 .overview .insp-more {
   justify-self: start;

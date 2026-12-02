@@ -843,6 +843,27 @@ describe('the one-line header (wave D)', () => {
   });
 });
 
+// The console visual polish's session pilot (desktop polish wave 219, plan Task 2): the header's doors are one action family,
+// a group named "Session actions", in the spec's order; `esc`, the interrupt, keeps the outer edge outside it. Every door keeps
+// its name, its command and its gate (`data-command` where the door is a command door; More opens the flows' menu).
+describe('the header doors are one action family', () => {
+  it('groups the header doors as one family, in order', () => {
+    stubPointer(false);
+    const ws = fleetSession({ id: WS_ID, workspace: 'quiet-basin', status: 'busy', bucket: 'working' });
+    renderHeader({ session: ws, status: 'busy' });
+    const head = document.querySelector<HTMLElement>('.chat-head')!;
+    const group = within(head).getByRole('group', { name: 'Session actions' });
+    expect(group.classList.contains('chat-head-actions')).toBe(true);
+    const doors = within(group).getAllByRole('button');
+    expect(doors.map((d) => d.getAttribute('aria-label'))).toEqual(['Terminal', expect.stringMatching(/pull request/i), 'More']);
+    expect(doors.map((d) => d.getAttribute('data-command'))).toEqual(['open-terminal', 'session-pr', null]);
+    // `esc` is drawn on touch, last of the header and outside the family.
+    const esc = within(head).getByRole('button', { name: 'Esc (Stop)' });
+    expect(group.contains(esc)).toBe(false);
+    expect(head.lastElementChild).toBe(esc);
+  });
+});
+
 describe('the PR cap in the header', () => {
   it('renders for a workspace session, whatever its pr value is', () => {
     render(<SessionHeaderHost {...props({ session: fleetSession({ workspace: 'quiet-basin', pr: null }) })} />);
