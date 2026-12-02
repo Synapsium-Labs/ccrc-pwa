@@ -1,6 +1,6 @@
 # Delegated rulings: "Let the Overlord rule", "Rule them all!" and naming your character
 
-**Spec** · 2026-12-02 · Status: Draft, fix round 2 · Owner: the operator · Linear: none · Related: [the Overlord design](2026-11-09-overlord-design.md), the collaboration design (#4002, not yet on main), [the rebrand](2026-11-29-overlord-rebrand-design.md)
+**Spec** · 2026-12-02 · Status: Draft, fix round 4 · Owner: the operator · Linear: none · Related: [the Overlord design](2026-11-09-overlord-design.md), the collaboration design (#4002, not yet on main), [the rebrand](2026-11-29-overlord-rebrand-design.md)
 
 ## In short
 
@@ -31,8 +31,8 @@ items and facts you have told it. It never covers goals, specs, scope or an item
 **What runs today.** Two things stand between this design and a first ruling:
 - **The rung.** A ruling needs the Overlord's rung at `advise` or above. Today the rung door stops at `chat`: raising it
   to `advise` needs the Overlord programme's W2 route word, `overlord-route-v1`, and to `full` its answer word,
-  `overlord-answer-v1`, and neither has shipped. Until you can raise it, every tap comes back "The Overlord may not rule
-  until you raise its rung".
+  `overlord-answer-v1`, and neither has shipped. Until you can raise it, the control stays off, showing "The Overlord may
+  not rule until you raise its rung".
 - **Isolation.** Rulings rest on the server being kept apart from the sessions, and no install can show that yet. A
   one-box install reads `shared-user`, and a two-box install reads `unmeasured`. So once the rung is raised, nothing is
   ruled before the split install, unless you allow routine items and stated facts before it, each waiting ten minutes
@@ -44,7 +44,7 @@ items and facts you have told it. It never covers goals, specs, scope or an item
   Without it, the tap and the batch cover only facts you have told the Overlord, and, after the split install, spec or
   scope approvals on one tap.
 - **A stated class at all.** Items carry no class yet. Until #4002's class column lands, with this spec's PR 2 on top,
-  every item comes back with the reason "no stated class".
+  every item's control stays off, showing the reason "no stated class".
 
 **Naming** goes in the Overlord's Start form on the Throne Room, on a one-time card there, and in Settings.
 
@@ -183,8 +183,8 @@ coordinator's, never raised: *"N8 | A choice with a clear best option: act on it
 class:
 - **What it is for.** An item the coordinator chose to raise for your preference, that touches no operator-only class.
   The N cases stay the coordinator's and are never raised.
-- **Where it stops.** A preference whose wrong pick would be costly and that the Overlord cannot infer is O7, never
-  `none`. PR 2 pins that line in the coordinator skill's text, with its test.
+- **Where it stops.** A preference whose wrong pick would be costly and that the coordinator cannot infer (#4002's O7,
+  with its `notInferable`) is O7, never `none`. PR 2 pins that line in the coordinator skill's text, with its test.
 - **What stays the same.** An absent class still reads `unknown` and is never covered. `bad-class` still refuses
   `unknown`.
 - **Its effect.** A stated `none` carries the new routine effect, `pick-option` (section 2.3).
@@ -282,8 +282,8 @@ class-none ruling or a stated fact, the cause forces staging instead of refusing
 | a missed drill | a latch: answers return to shadow | `entrust-refused:missed-drill`, refused as a latch |
 | a latch whose cause this build does not know | its stored cap | `entrust-refused:unknown` |
 | a condition whose cause this build does not know | cap `off` | the rung step: `rung-below`, returned as `released:rung` |
-| a restore detected, probes failed, `degraded`, the 95% load line, Pause | `chat` | the rung step: `rung-below`, returned as `released:rung` |
-| your own rung below `advise` | your rung | the rung step: `rung-below`, returned as `rung-not-raised` |
+| a restore detected, probes failed, `degraded`, the 95% load line | `chat` | the rung step: `rung-below`, returned as `released:rung` |
+| your own rung below `advise`, Pause and a manual step-down included | your rung | the rung step: `rung-below`, returned as `rung-not-raised` |
 
 *Table 2e. What the derivation refuses today. Rows without a key yet join `LADDER_CAUSE_MAP` in the Overlord programme's
 wave W3, and are refused the moment they do.*
@@ -294,10 +294,11 @@ wave W3, and are refused the moment they do.*
   every `rule-entrusted` act the isolation check reads as above: a measured separate user or host goes on; otherwise,
   under a yes to Q4, a class-none ruling or a stated fact is staged; otherwise it is refused with the read's word. The
   cell does not ask `askOrAct`, because you priced the ask yourself when you tapped (author's call).
-- **The act ceiling.** A batch over one programme could hit the `answer` ceiling, and an act-ceiling hit raises a latch
-  that caps `advise`, which the cell then reads as a refusal of every ruling, fleet-wide, until you clear it. So the
-  batch stops short of the ceiling: the lane hands a member only while the programme's count and the all-programme
-  count are under their ceilings. A member held back waits inside its fixed deadline, then comes back
+- **The act ceiling.** A batch over one programme could hit a ceiling, and an act-ceiling hit raises a latch that caps
+  `advise`, which the cell then reads as a refusal of every ruling, fleet-wide, until you clear it. A carrier counts
+  against its own group, `answer`, and against its carried effect's group too, such as `fact` for a stated fact. So the
+  batch stops short of the ceilings: the lane holds a member while the act's group or its carried effect's group is at
+  its programme or all-programme ceiling. A member held back waits inside its fixed deadline, then comes back
   `ceiling-reached`.
 - **C81's derivation, in the cell and again at the commit.** *"`change-goal` is derived, never taken from a label ...
   whatever the row states: any effect, `widen-scope` included, whose subject is a goals version that changes the
@@ -427,9 +428,9 @@ line. The reasons are one closed list in L0 (`ENTRUST_RETURN_REASONS`), which ev
 | `entrust-refused:<cause>` | the cell | The cause in plain words, from Table 2e |
 | `not-ready:<word>` | the lane | "The Overlord is <readiness sentence>" |
 | `queued-too-long` | the lane | "It waited behind other hand-overs too long" |
-| `rung-not-raised` | the door or the lane | "The Overlord may not rule until you raise its rung." A `rung-below` refusal while your own rung is below `advise` |
-| `released:rung` | the lane | "The Overlord was paused or stepped down." A `rung-below` refusal while a cap, not your own rung, holds it below `advise` |
-| `ceiling-reached` | the lane | "It stopped short of the hourly limit on answers for this programme" |
+| `rung-not-raised` | the door or the lane | "The Overlord may not rule until you raise its rung." A `rung-below` refusal while your own rung is below `advise`: never raised, paused or stepped down. When a cap also holds, this word wins |
+| `released:rung` | the door or the lane | "A cap holds the Overlord below `advise`: <the cap>." A `rung-below` refusal while a cap, not your own rung, holds it below `advise` |
+| `ceiling-reached` | the lane | "It stopped short of the hourly limit on answers or facts for this programme" |
 | `timed-out` | the lane | "It did not rule in time" |
 | `window-not-run` | the lane | "The ten-minute veto window did not run within eight hours" |
 | `voided` | the lane | "The staged ruling no longer held when it came to commit" |
@@ -501,7 +502,8 @@ your list untouched. The batch row records the list it left out, with each reaso
 
 - **Its size.** At most 50 members a batch (author's call), and a bound of three hours from its start. A member not
   handed by then comes back `timed-out`, which the warning says ("for up to three hours"). The lane also stops short of
-  the hourly `answer` ceiling (section 2.3), so a long batch over one programme slows rather than tripping the latch.
+  the hourly ceilings of the act's group and its carried effect's group, `answer` and `fact` among them (section 2.3),
+  so a long batch over one programme slows rather than tripping the latch.
 
 ### 3.3 The warning, word for word
 
@@ -562,8 +564,8 @@ and Veto take none: they narrow.
 | `renewing`, `restarting`, `saturated`, `unproved` | The button is off, with the readiness sentence | Nothing new is handed. The handed member keeps its deadline. Queued members wait to their fixed deadline (Table 2g), then come back `not-ready:<word>` |
 | `unmeasured`, the server just started | Off | Nothing new is handed until the boot re-seed reads the word |
 | `unmeasured`, the registry unreadable; `absent`, `off`, `dead`, `stranded`, `dialog-open`, `wedged`, `deaf`, `degraded` | Off | Everything not yet ruled comes back at once, `not-ready:<word>`, in one grouped push |
-| Paused, or a cap below `advise` | Off | Everything not yet ruled comes back, `released:rung` |
-| Your own rung below `advise` | Off: "The Overlord may not rule until you raise its rung" | Everything not yet ruled comes back, `rung-not-raised` |
+| A cap below `advise` | Off | Everything not yet ruled comes back, `released:rung` |
+| Your own rung below `advise`, Pause and a manual step-down included | Off: "The Overlord may not rule until you raise its rung" | Everything not yet ruled comes back, `rung-not-raised` |
 
 *Table 3c. Readiness and the lane, shaped as the design's retention table (Table 6.7c), with one departure: a queued
 entrustment's deadline is fixed (Table 2g). One decider, `entrustRetention`, reads it. A staged ruling is not "not yet
@@ -836,7 +838,7 @@ failure contract. Every operator door is session-gated, and nothing new types in
 
 | Door | Caller | Gate | What it does | Refusals |
 |---|---|---|---|---|
-| `POST /api/entrustments` | the operator | session, account gate; step-up beyond class none | Hand over one row: `{kind: 'item' or 'ask', id, revision or askKey, mode: 'rule' or 'another-way'}` | `auth-off`, `step-up`, `no-stated-class`, `not-entrustable:<why>`, `already-entrusted`, `row-moved`, `rung-below`, `entrust-refused:<cause>`, `server-not-isolated`, `unmeasured`, `not-ready:<word>`, `authority-rolled-back` (503), `journal-unreadable` (503), `unavailable` |
+| `POST /api/entrustments` | the operator | session, account gate; step-up beyond class none | Hand over one row: `{kind: 'item' or 'ask', id, revision or askKey, mode: 'rule' or 'another-way'}` | `auth-off`, `step-up`, `no-stated-class`, `not-entrustable:<why>`, `already-entrusted`, `row-moved`, `rung-not-raised` (it wins when a cap also holds), `released:rung`, `entrust-refused:<cause>`, `server-not-isolated`, `unmeasured`, `not-ready:<word>`, `authority-rolled-back` (503), `journal-unreadable` (503), `unavailable` |
 | `POST /api/entrustments/:id/withdraw` | the operator | session, works dark | Take back | `already-ended`, `unknown-entrustment` |
 | `POST /api/entrustments/:id/veto` | the operator | session, works dark | Veto a staged ruling | `not-staged`, `already-ended`, `unknown-entrustment` |
 | `POST /api/entrust-batches` | the operator | session, account gate, step-up always | Start a batch: `{programme or null, shown: [{kind, id, revision or askKey}]}` | the first door's, and `batch-running`, `list-changed` (with the new count), `nothing-to-rule`, `too-many` |
@@ -973,7 +975,7 @@ flowchart LR
   U --> A["PR 9<br/>Session questions"]
   A --> B["PR 10<br/>Rule them all!"]
   U --> W["PR 11<br/>Ask for another way"]
-  R["W2: the rung word"] -.-> U
+  R["W2: the rung words<br/>overlord-route-v1, overlord-answer-v1"] -.-> U
   L["W3: the overturn latch row"] -.-> B
 ```
 *Figure 2. The order. PR 1 stands alone. PR 2 to PR 10 are one line. PR 11 waits on Q5. Dotted edges are the Overlord
@@ -982,13 +984,13 @@ programme's pieces this build waits on: the first ruling needs W2's rung word, a
 | PR | What | Its guards |
 |---|---|---|
 | 1. Naming | `face_names`, the card's end, the widened face door, `parseCharacterName`, the lists and `rollName`, the Start form field, the Throne Room card, Settings, the speaker labels, the name on the Overlord's card | the parser's edges, `rollName` never repeating, the card never returning |
-| 2. Stated none and effect | on #4002's class column: the value `none` (if Q1 is yes), `operator_items.effect` read by the raise door, the `pick-option` effect row. Clause 24 already asks for the effect; the server now reads it | a raise with no class reads `unknown`; a stated `none` without `pick-option` is refused; one writer each |
+| 2. Stated none and effect | on #4002's class column: the value `none` (if Q1 is yes), `operator_items.effect` read by the raise door, the `pick-option` effect row. Clause 24 already asks for the effect; the server now reads it. The coordinator skill's text gains the O7 line of section 2.2, pinned verbatim by the coordinator skill's test | a raise with no class reads `unknown`; a stated `none` without `pick-option` is refused; one writer each |
 | 3. Vocabulary and the cell | `shared/entrust.ts` (states, transitions, return reasons, `ENTRUST_EXEMPT_CAUSES`, the entrustable predicate), the catalogue edits of Table 2d, the cell in `overlordMayAct` and its isolation step on the `entrusted` path | red-first: an off-model generation at an operator rung of `full`, and at `autonomous` once W3 adds that rung; an unknown-cause latch; the audit latch's ten-point drop; each cause of Table 2e; a read-by condition refused only when its reader is on `ENTRUST_REFUSING_READERS`, with a synthetic cause table (D7); the isolation word, `server-not-isolated` or `unmeasured`, never `entrust-refused:shared-user`, and Q4's staging on both installs; every ruling it would stage refused `staging-absent`; `rule-entrusted`'s row (`answer: true`, the effect's least strength, ceiling `answer`) and the four decider edits, with the evidence floor and the skipped `askOrAct` holding together; C81's derivation; D1 from the transition table; the D4 and D7 property tests |
-| 4. Store, journal, operator doors, lane | the two tables in the authority journal, `POST /api/entrustments` and withdraw, the lane row, `entrustRetention` | D2, D3, D5, D6; each row of Table 3c; the journal refusals; `ENTRUST_DOORS` in the census and in `SESSION_ONLY_ALL`; the lane hands a member only under the programme and all-programme `answer` ceilings, and one held back returns `ceiling-reached`, so no batch raises the act-ceiling latch; a read-by condition on the cell's list stops the lane handing |
+| 4. Store, journal, operator doors, lane | the two tables in the authority journal, `POST /api/entrustments` and withdraw, the lane row, `entrustRetention` | D2, D3, D5, D6; each row of Table 3c; the journal refusals; `ENTRUST_DOORS` in the census and in `SESSION_ONLY_ALL`; the lane holds a member while the act's group or its carried effect's group is at its programme or all-programme ceiling, with an `answer` case and a `fact` case, and one held back returns `ceiling-reached`, so no batch raises the act-ceiling latch; a read-by condition on the cell's list stops the lane handing |
 | 5. Overlord doors, inbox, mail | the item answer and escalate doors, the `entrust` inbox kind and the `deadline` band, the ruling mail, `overlord-answer` with `tickedAt`, the actor, the `newestTickMail` and continuity arms, the act row's `entrustmentId`, the skill clause, `overlord-entrust-v1` | the census, the EXEMPT rows, the skill pin, an acked ruling never stale, an answer that is not an option refused |
 | 6. Staging and veto | the `staged` state, before the split install for every ruling and after it for O3; the observed veto clock, Veto, Answer now, the commit re-check with C81; `goals modify`'s entrusted arm | a staged act voided by each cause the design lists; the arm's six conditions; class-none and O5 acts never a reference; the veto door in `ENTRUST_DOORS` |
 | 7. Overturn pieces | the `overlord-act` correction kind and `overturnableNow` for answers. If the Overlord programme's wave W2 lands them first, this PR is dropped | an overturn mails the coordinator once |
-| 8. Console: one tap | the row control, the item page control, every state of Table 5a, "Ruled for you" | the states in both skins at each width |
+| 8. Console: one tap | the row control, the item page control, every state of Table 5a, "Ruled for you". Its control shows "The Overlord may not rule until you raise its rung" until W2's `overlord-route-v1` and `overlord-answer-v1` ship | the states in both skins at each width |
 | 9. Session questions | the question answer and escalate doors, the control on `asks` rows after the split install, `asks.releaseEffect` and the release body's effect. The ask's class stays #4002's column, with #4002's writer | never an O3 ask; never before the split install; bound to the `askKey`; released without class and effect comes back `no-stated-class`; the two doors in the census and EXEMPT |
 | 10. Rule them all! | `entrust_batches`, its two doors, the header button, the sheet, progress, Stop, the summary card, the push. Waits on W3's overturn latch row | never O3 or `unknown`; the left-out list; the bound; Stop leaves staged members their Veto; the two doors in `ENTRUST_DOORS` |
 | 11. Ask for another way | the `another-way` mode through the relay door, `no-other-way`; only if Q5 is yes | never a suggestion to loosen a rule |
@@ -1005,7 +1007,8 @@ removed, measured with the mutation tool.
 - **The cell.** It fails closed (D7): red-first tests for an off-model generation at an operator rung of `full`, an
   unknown-cause latch and the audit latch's ten-point drop, and one per cause of Table 2e. The D4 property test. `unknown`
   is refused for a tap and a batch alike. Every ruling it would stage is refused until staging lands. C81 refuses a
-  derived `change-goal`. A tap below `advise` comes back `rung-not-raised`.
+  derived `change-goal`. A tap below `advise` comes back `rung-not-raised`, and so does one after Pause or a manual
+  step-down.
 - **The states.** Every edge of Figure 1 is taken, every terminal state is final, and D1 is derived from the table.
 - **Deadlines and the lane.** A fake clock: each row of Table 2g ends at its deadline within one sweep, including
   `queued-too-long` with a `ready` Overlord. One handed at a time, single taps first.
@@ -1070,7 +1073,8 @@ none - a design spec that ships no behaviour; the build pull requests of section
   - The columns' owner is #4002's build.
 - The programme coordinator's rulings on review 4693 (2026-12-02), text only.
   - The spec names the rung-word dependence, and a tap below `advise` comes back `rung-not-raised`.
-  - Q1 quotes what it amends, and a costly preference the Overlord cannot infer is O7, never `none`.
+  - Q1 quotes what it amends, and a preference whose wrong pick would be costly and that the coordinator cannot infer
+    (#4002's O7, with its `notInferable`) is O7, never `none`.
   - The warning covers facts, and PR 10 waits on W3's overturn latch row.
   - "the Lucent" and "Sablethorn" are replaced, each replacement searched.
 
@@ -1084,8 +1088,9 @@ none - a design spec that ships no behaviour; the build pull requests of section
   - **What it allows.** A coordinator may state `none`, with the effect `pick-option`, on an item it chose to raise for
     your preference that touches no operator-only class. The N cases stay never raised, an absent class stays
     `unknown`, and `bad-class` still refuses `unknown`.
-  - **Where it stops.** A preference whose wrong pick would be costly and that the Overlord cannot infer is O7, never
-    `none`. PR 2 pins that line in the coordinator skill's text, with its test.
+  - **Where it stops.** A preference whose wrong pick would be costly and that the coordinator cannot infer (#4002's
+    O7, with its `notInferable`) is O7, never `none`. PR 2 pins that line in the coordinator skill's text, with its
+    test.
   - **Yes against no.** A yes is what makes "Rule them all!" rule on routine items at all. A no leaves the tap with
     facts and staged spec or scope approvals, and the batch with facts only.
   - **Yes against treating absent as none.** That would lower the class of every omission, the design's own reason for
@@ -1130,7 +1135,8 @@ none - a design spec that ships no behaviour; the build pull requests of section
     section 4.3 dropped any match or caution. The last review then dropped "the Lucent" (a company's name) and
     "Sablethorn" (one letter off a fictional planet). Their replacements, "the Softly Shining" and "Morgrevane", were
     each searched quoted and alone, with no match and nothing within one letter; "Gravenmoor", one letter off a
-    published village, was dropped on the way. So 17 names and 20 titles remain, of 31 titles searched in all.
+    published village, was dropped on the way. So 17 names and 20 titles remain, of 31 titles searched in all: the 30 first
+    candidates and the one replacement.
   - **Approve against a syllable generator.** A generator would roll names nobody has checked.
 
 The author's calls, which you may overrule:
@@ -1148,6 +1154,16 @@ The author's calls, which you may overrule:
 - The operator model learning from entrustments as a source of its own (the Overlord programme's wave W4).
 - `decisionRank` ordering the batch, once it exists (the Overlord programme's wave W3).
 - A name list for any third character, as more rows.
+- For the build plan: a member held back by the ceiling at its batch's three-hour bound returns `ceiling-reached`, not
+  `timed-out`, stated in Table 2g with a fake-clock test row (PR 4).
+- For the build plan: after the split install, show "A ruling still waiting its ten minutes keeps its Veto" only with
+  the before-the-split bullet, or keep it for a batch the install lands during (PR 10).
+- For the build plan: `ENTRUST_REFUSING_READERS` and the missed drill: the D7 case says any standing latch is refused,
+  or the drill row is relabelled (PR 3).
+- For the build plan: the Overlord answer door names its refusal for a `value` answer that is not a stated entry's
+  span, pinned in D4 (PR 5).
+- For the build plan: Table 2e gains a row for `launch-profile-unengaged`, refused by the gate's own step for every
+  door (PR 3).
 
 ---
 
