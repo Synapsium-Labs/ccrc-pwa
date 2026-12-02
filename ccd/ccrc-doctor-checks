@@ -3550,14 +3550,14 @@ _check_wrappers() {
 _fix_wrappers() {
   local ccrc="$BOX_TREE_DIR/ccd/ccrc" said rc=0 l
   if [ ! -f "$ccrc" ]; then
-    echo "FIX wrappers: refused — the shipped tree has no \$HOME/ccrc/ccd/ccrc, so its '$DR_CCRC wrappers' cannot be run; run '$DR_CCRC update' (or '$DR_CCRC install' from a checkout)"
+    echo "FIX wrappers: refused — the shipped tree has no \$HOME/ccrc/ccd/ccrc, so its 'ccrc wrappers' cannot be run; run '$DR_CCRC update' (or '$DR_CCRC install' from a checkout)"
     return 1
   fi
   said="$("${BASH:-bash}" "$ccrc" wrappers 2>&1)" || rc=$?
   while IFS= read -r l; do
     [ -z "$l" ] || printf 'FIX wrappers: %s\n' "$l"
   done <<< "$said"
-  echo "FIX wrappers: ran the shipped tree's '$DR_CCRC wrappers' with no flag (exit $rc) — it overwrites only a launcher whose ccrc marker still verifies, writes only where nothing is, and refuses every other file; the re-measurement below is the verdict"
+  echo "FIX wrappers: ran the shipped tree's 'ccrc wrappers' with no flag (exit $rc) — it overwrites only a launcher whose ccrc marker still verifies, writes only where nothing is, and refuses every other file; the re-measurement below is the verdict"
 }
 
 # ── skills — every rostered home carries the SHIPPED skills ────────────────
@@ -7281,7 +7281,7 @@ _check_docs() {
   eval "$cap"
 
   if [ "$rc" -eq 124 ]; then
-    _dr_fail docs "$DR_CCD docs-index did not answer within $CCRC_DOCTOR_DOCS_TIMEOUT s" \
+    _dr_fail docs "ccd docs-index did not answer within $CCRC_DOCTOR_DOCS_TIMEOUT s" \
       "run \$HOME/.local/bin/ccd docs-index --all by hand to see whether it returns at all, then re-run: $DR_CCRC doctor"
     return 1
   fi
@@ -7340,7 +7340,7 @@ _check_docs() {
       local tok missing=""
       if ! _dr_ccd_caps; then
         # Unmeasured: never "does not list", which is a measured answer (doctor-caps-one-reader).
-        _dr_warn docs "$line; $DR_CCD caps did not answer, so whether this ccd lists $CCRC_DOCTOR_DOCS_CAPS was not measured" \
+        _dr_warn docs "$line; ccd caps did not answer, so whether this ccd lists $CCRC_DOCTOR_DOCS_CAPS was not measured" \
           "$DR_CCD_CAPS_FIX"
         return 2
       fi
@@ -8306,10 +8306,10 @@ _dr_cx_lane() {   # <id> <models: 1 = its model state is measurable> <roster> �
         "END"' 2>/dev/null)
   if [ "${#f[@]}" -ne 6 ] || [ "${f[5]}" != END ]; then
     if printf '%s' "$ans" | jq -e '.ok == false' >/dev/null 2>&1; then
-      _dr_cx_fail "$id: '$DR_CCRC models' refused to read the lane's model state — $(printf '%s' "$ans" | jq -r '"\(.error // "?"): \(.detail // "" | gsub("[\n\t]"; " "))"' 2>/dev/null)" \
+      _dr_cx_fail "$id: 'ccrc models' refused to read the lane's model state — $(printf '%s' "$ans" | jq -r '"\(.error // "?"): \(.detail // "" | gsub("[\n\t]"; " "))"' 2>/dev/null)" \
         "fix what that sentence names, then re-run doctor"
     else
-      _dr_cx_fail "$id: '$DR_CCRC models' printed no answer about the lane (deploy/models-op.mjs), so its class registry and catalogue are unmeasured" \
+      _dr_cx_fail "$id: 'ccrc models' printed no answer about the lane (deploy/models-op.mjs), so its class registry and catalogue are unmeasured" \
         "ccrc and deploy/models-op.mjs ship together and must be one build: run '$DR_CCRC update', then re-run doctor"
     fi
     return 0
@@ -8346,7 +8346,7 @@ _dr_cx_lane() {   # <id> <models: 1 = its model state is measurable> <roster> �
         _dr_cx_fail "$id's lane.json disagrees with what its roster row and class registry render: one of them has moved (the row's mode or upstream, the registry's haiku class, which is the lane's probe model, or another field lane.json carries) since the file was written" \
           "re-render it: $DR_CCRC models $id set-subagent ${sub:-sonnet} (any models mutation re-renders the lane's files, lane.json among them)" ;;
       *)
-        _dr_cx_fail "whether $id's lane.json matches its class registry could not be measured ('$DR_CCRC models' answered ${lc:-nothing})" \
+        _dr_cx_fail "whether $id's lane.json matches its class registry could not be measured ('ccrc models' answered ${lc:-nothing})" \
           "ccrc and deploy/models-op.mjs ship together and must be one build: run '$DR_CCRC update', then re-run doctor" ;;
     esac
   fi
@@ -8376,10 +8376,10 @@ _dr_cx_lane() {   # <id> <models: 1 = its model state is measurable> <roster> �
       _dr_cx_fail "$id has never been probed, so there is no catalogue for its LiteLLM config to be rendered from" \
         "probe it: $DR_CCRC models refresh $id" ;;
     refused:*)
-      _dr_cx_fail "$id: '$DR_CCRC models' refused to render the lane's LiteLLM config — ${lc#refused:}" \
+      _dr_cx_fail "$id: 'ccrc models' refused to render the lane's LiteLLM config — ${lc#refused:}" \
         "fix what that sentence names, then re-run doctor" ;;
     *)
-      _dr_cx_fail "whether $id's LiteLLM config is current could not be measured ('$DR_CCRC models' printed no answer)" \
+      _dr_cx_fail "whether $id's LiteLLM config is current could not be measured ('ccrc models' printed no answer)" \
         "ccrc and deploy/models-op.mjs ship together and must be one build: run '$DR_CCRC update', then re-run doctor" ;;
   esac
   return 0
@@ -9735,7 +9735,7 @@ _check_history() {
     return 3
   fi
   if ! command -v jq >/dev/null 2>&1; then
-    _dr_warn history "jq is not on PATH, so $DR_CCRC history status --json could not be read — see the 'jq' check above" \
+    _dr_warn history "jq is not on PATH, so ccrc history status --json could not be read — see the 'jq' check above" \
       "install jq (the 'jq' check above names what is missing), then re-run $DR_CCRC doctor"
     return 2
   fi
@@ -9744,7 +9744,7 @@ _check_history() {
   log="$(_dr_log_hint ccd-history-sweep.service)"
   out="$(_plat_timeout "$CCRC_DOCTOR_GH_TIMEOUT" node --no-warnings "$cli" status --json 2>/dev/null)"; rc=$?
   if [ "$rc" -eq 124 ]; then
-    _dr_fail history "status-unreadable: $DR_CCRC history status --json did not answer within ${CCRC_DOCTOR_GH_TIMEOUT}s — a store on a hung filesystem blocks every stat on it" \
+    _dr_fail history "status-unreadable: ccrc history status --json did not answer within ${CCRC_DOCTOR_GH_TIMEOUT}s — a store on a hung filesystem blocks every stat on it" \
       "check the store's mount (ls -ld \$HOME/.ccrc/history/db/), then re-run $DR_CCRC doctor; the sweep's own log: $log"
     return 1
   fi
@@ -9762,7 +9762,7 @@ _check_history() {
              | all(type == "object"
                    and (.word | type) == "string" and (.word | test("^[a-z][a-z0-9-]*$"))
                    and (.detail | type) == "string" and (.remedy | type) == "string"))' >/dev/null 2>&1; then
-    _dr_fail history "status-unreadable: $DR_CCRC history status --json exited $rc and printed nothing this check can read as a health report" \
+    _dr_fail history "status-unreadable: ccrc history status --json exited $rc and printed nothing this check can read as a health report" \
       "run it by hand to see why: node --no-warnings $cli status; the sweep's own log: $log"
     return 1
   fi
@@ -9794,7 +9794,7 @@ _check_history() {
     return 3
   fi
   if [ -z "$pass" ] && [ -n "$xc" ] && [ "$xc" != 0 ]; then
-    _dr_fail history "status-unreadable: $DR_CCRC history status --json exited $xc${reason:+ ($reason)} and reported no health verdict" \
+    _dr_fail history "status-unreadable: ccrc history status --json exited $xc${reason:+ ($reason)} and reported no health verdict" \
       "run it by hand to see why: node --no-warnings $cli status; the sweep's own log: $log"
     return 1
   fi
@@ -10226,12 +10226,12 @@ _bt_find() {
     fleet:generation-malformed)
       say="$a is not one line of 16 lowercase hex"; fix="$card; the next sync rewrites it" ;;
     fleet:never-synced)
-      say="$a does not exist, so $DR_CCRC token sync has never run here"; fix="$card" ;;
+      say="$a does not exist, so ccrc token sync has never run here"; fix="$card" ;;
     fleet:proof-unmeasured)
-      say="the last $DR_CCRC token sync ($(_bt_age "$a") ago) wrote the value but could not prove it"
+      say="the last ccrc token sync ($(_bt_age "$a") ago) wrote the value but could not prove it"
       fix="$DR_CCRC token probe --file ~/.cc-secrets/ccrc-mail.token measures it again" ;;
     fleet:sync:*)
-      say="the last $DR_CCRC token sync ($(_bt_age "$a") ago) refused: ${word#sync:}"
+      say="the last ccrc token sync ($(_bt_age "$a") ago) refused: ${word#sync:}"
       fix="read the console's Box token card and the server's log; $DR_CCRC token probe --file ~/.cc-secrets/ccrc-mail.token says whether the server accepts this box's value" ;;
     *) cls=FAIL; say="this check has no sentence for this finding"; fix="this is a bug in ccrc, not a fact about your box — see _bt_find in this file" ;;
   esac
@@ -11804,7 +11804,7 @@ _check_carry-copies() {
     while IFS= read -r line || [ -n "$line" ]; do [ -z "$line" ] || last="$line"; done < "$rec"
   fi
   local S='([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2})' N='(0|[1-9][0-9]{0,18})'
-  local arm="read the record first ($rd/carry-dedupe-record, one line a day, mode=shadow until armed); when its shadow lines read right, arm the sweep: touch $rd/carry-dedupe-live, and its next daily pass runs $DR_CCD carry-dedupe --identical-only --apply"
+  local arm="read the record first ($rd/carry-dedupe-record, one line a day, mode=shadow until armed); when its shadow lines read right, arm the sweep: touch $rd/carry-dedupe-live, and its next daily pass runs ccd carry-dedupe --identical-only --apply"
   if [ ! -f "$rec" ] || [ -z "$last" ]; then
     if [ "${CCD_OS:-linux}" = darwin ]; then rnote="no dedupe sweep runs on this box (its timer is systemd-only)"
     else rnote="the dedupe sweep has not recorded a pass yet (ccd-carry-dedupe.timer runs it daily)"; fi
@@ -12062,7 +12062,7 @@ _check_pane-scope-stop() {
     _dr_skip pane-scope-stop "no session registry at ~/.cc-sessions, so no session has been started here to stop"; return 3
   fi
   if [ -e "$reg/pane-scope-stop-live" ] || [ -L "$reg/pane-scope-stop-live" ]; then
-    _dr_pass pane-scope-stop "live: a deliberate stop ($DR_CCD stop, hibernation, a finished worker) also stops the session's pane scope once its main process has exited; each stop is a pane-scope line in $reg/swap.log"
+    _dr_pass pane-scope-stop "live: a deliberate stop (ccd stop, hibernation, a finished worker) also stops the session's pane scope once its main process has exited; each stop is a pane-scope line in $reg/swap.log"
   else
     _dr_pass pane-scope-stop "shadow: a deliberate stop only logs the pane scope it would stop (pane-scope lines in $reg/swap.log); arm it in Settings › Automation"
   fi
@@ -12545,7 +12545,7 @@ _check_cap-floor() {
     "give ~/.cc-sessions its read bit back (chmod u+r ~/.cc-sessions), then re-run: $DR_CCRC doctor"; return 1; }
   [ "${#CAP_FLOOR_STANDING[@]}" -gt 0 ] || { _dr_pass cap-floor "no fact stands on this box that needs a ccd capability"; return 0; }
   # The one bounded reader (`cmd_doctor` has no per-check timeout); its remedy is this check's, word for word.
-  _dr_ccd_caps || { _dr_fail cap-floor "unmeasured: a fact stands, and this box's $DR_CCD caps did not answer" "$DR_CCD_CAPS_FIX"; return 1; }
+  _dr_ccd_caps || { _dr_fail cap-floor "unmeasured: a fact stands, and this box's ccd caps did not answer" "$DR_CCD_CAPS_FIX"; return 1; }
   for row in "${CAP_FLOOR_STANDING[@]}"; do
     IFS='|' read -r fact word say ids <<<"$row"
     _dr_ccd_lists "$word" && continue
@@ -12715,7 +12715,7 @@ _check_kit-launch() {
   [ -f "${BOX_ENV_FILE:-}" ] && [ -r "${BOX_ENV_FILE:-}" ] && role="$(_box_env_value "$BOX_ENV_FILE" CCRC_ROLE)"
   [ "$role" != server ] || { _dr_skip kit-launch "this box records CCRC_ROLE=server, so it launches no session"; return 3; }
   command -v jq >/dev/null 2>&1 || { _dr_skip kit-launch "jq is not on PATH, so no launch could be read — the 'jq' check above owns that"; return 3; }
-  _dr_ccd_caps || { _dr_skip kit-launch "$DR_CCD caps could not be measured, so whether this ccd has the launch census is unknown"; return 3; }
+  _dr_ccd_caps || { _dr_skip kit-launch "ccd caps could not be measured, so whether this ccd has the launch census is unknown"; return 3; }
   _dr_ccd_lists kit-launches-v1 || { _dr_skip kit-launch "this box's ccd has no launch census (kit-launches-v1); $DR_CCRC update installs one"; return 3; }
   out="$(_plat_timeout "$CCRC_DOCTOR_DOCS_TIMEOUT" "$HOME/.local/bin/ccd" kit-launches --all </dev/null 2>/dev/null 3>&-)" \
     && jq -e '.ok == true and (.launches | type == "array")' >/dev/null 2>&1 <<< "$out" \
@@ -13167,7 +13167,7 @@ _check_model-advance-blocked() {
   # says why (doctor-caps-one-reader): a box whose ccd did not answer never reads as healthy.
   if ! _dr_ccd_caps; then
     case "$rows" in *$'\x1f'alias-source-absent$'\x1f'*)
-      ma_note="; $DR_CCD caps did not answer, so whether this box's ccd marks alias launches was not measured" ;;
+      ma_note="; ccd caps did not answer, so whether this box's ccd marks alias launches was not measured" ;;
     esac
   elif ! _dr_ccd_lists alias-launch-v1; then
     while IFS=$'\x1f' read -r id key text; do
