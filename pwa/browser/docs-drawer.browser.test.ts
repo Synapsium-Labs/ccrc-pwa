@@ -1676,9 +1676,10 @@ for (const view of MAIN) {
 
     // Headless Chrome sends the page no blur and no focus when another page is brought to the front (measured), so the case
     // sends the window's blur and focus itself, as a switch away and back delivers them. The page's active element is the BODY
-    // for it: the sheet's own element, or a child of it (Cancel), is inside the panel, where the hook returns at its "inside the
-    // panel" test before it reaches its frame test, so such a case passes with or without the frame clause. With the body
-    // active, the hook gets past the panel test and only the frame clause stops it from moving the focus to the panel.
+    // for it: with the sheet's own element, or a child of it (Cancel), active, the hook returns at its frame test (that element
+    // is no frame), and with the frame clause deleted its "inside the panel" test returns next, so such a case passes with or
+    // without the frame clause. With the body active, nothing after the frame test stops the hook, so only the frame clause keeps
+    // it from moving the focus to the panel.
     it('a switch away and back with the sheet open and the body active moves no focus', async () => {
       await withSession(view, async ({ page }) => {
         await prepare(page);

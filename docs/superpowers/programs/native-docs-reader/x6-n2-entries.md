@@ -46,7 +46,8 @@ sheet file was claimed before its edit. Nothing else in it changed.
 - The switch-away control can now fail: before the made-up window blur and focus it moves the focus to the body (a focusout
   with no related target, which the sheet's trap lets go), and asserts nothing moves. With the hook's iframe clause deleted it
   goes red at both widths ("no focusin or focusout on the page across the switch: expected 1 to be +0"); restored, green. A
-  child of the sheet (its Cancel) cannot make it fail: the hook returns at its inside-the-panel test first, as the case says.
+  child of the sheet (its Cancel) cannot make it fail: with it active the hook returns at its frame test, and with the frame
+  clause deleted at its inside-the-panel test next, as the case says (the order corrected after the review of this wave).
 - The Escape tail of the forced drawer case names the opener it expects: the drawer's own reader frame, which the external-link
   sheet records as its opener.
 - The two frame controls are one case: a frame inside the open drawer keeps the focus a click gave it, and again after the
