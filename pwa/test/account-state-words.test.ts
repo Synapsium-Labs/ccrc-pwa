@@ -343,14 +343,14 @@ describe('the Accounts card says the one word it was given (D-7718)', () => {
     });
     expect(out?.wrong).toBe("lane-b's sign-in was refused, or it has none (2h ago).");
     expect(out?.effect).toBe('New sessions are not placed here. 3 sessions on it will fail their next turn.');
-    expect(out?.commands).toEqual(['ccrc account check --id lane-b']);
+    expect(out?.commands).toEqual(['overlord account check --id lane-b']);
     const tok = troubleCopy({
       id: 'lane-b', answer: stateWordFor(token(undefined, { authDead: true })),
       entry: { provider: 'anthropic', kind: 'token' }, lane: undefined, usage: null, sessions: 0, now,
     });
     expect(tok?.wrong).toBe("lane-b's token was refused (HTTP 401).");
     expect(tok?.effect).toBe('New sessions are not placed here.');
-    expect(tok?.commands[0]).toMatch(/^ccrc account credential --id lane-b --credential - < /);
+    expect(tok?.commands[0]).toMatch(/^overlord account credential --id lane-b --credential - < /);
     // Signed out on the box (D-7992): no provider refused anything, and placement does not read the sign-out.
     const signedOutAt = now - 2 * 3_600_000;
     const answer = stateWordFor(token(read({ signedOutAt })));
@@ -358,14 +358,14 @@ describe('the Accounts card says the one word it was given (D-7718)', () => {
     const gone = troubleCopy({ id: 'lane-b', answer, entry: { provider: 'anthropic', kind: 'sign-in' }, lane, usage: null, sessions: 2, now });
     expect(gone?.wrong).toBe('lane-b was signed out on the fleet host 2h ago.');
     expect(gone?.effect).toBe('New sessions on it fail until it has a sign-in or a token again. 2 sessions on it may fail their next turn.');
-    expect(gone?.commands).toEqual(['ccrc account check --id lane-b']);
+    expect(gone?.commands).toEqual(['overlord account check --id lane-b']);
     const limited = troubleCopy({
       id: 'lane-c', answer: stateWordFor(token(undefined, { five: 100 })), entry: undefined, lane: undefined,
       usage: usage({ wrapper: 'lane-c', five: 100, fiveResetAt: Math.floor(now / 1000) + 72 * 60 }), sessions: 4, now,
     });
     expect(limited?.wrong).toBe('lane-c reached its 5-hour limit.');
     expect(limited?.effect).toBe('Resets in 1h 12m. 4 sessions on it are waiting.');
-    expect(limited?.commands).toEqual(['ccrc account disable --id lane-c']);
+    expect(limited?.commands).toEqual(['overlord account disable --id lane-c']);
     // Not trouble, no card body.
     expect(troubleCopy({
       id: 'lane-a', answer: stateWordFor(token(read(okAt(60_000)))), entry: undefined, lane: undefined, usage: null, sessions: 0, now,

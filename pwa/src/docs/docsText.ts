@@ -72,7 +72,7 @@ export const DOCS_FAILURE_SENTENCE: Record<DocsFailure, string> = {
   'fetch-failed': 'Fetching from origin failed.',
   'git-failed': 'A git command failed on the fleet box ({step}).',
   'git-timeout': 'A git command took too long on the fleet box and was stopped.',
-  'helper-unavailable': 'The fleet box has no usable python3, which Docs needs; run ccrc doctor there.',
+  'helper-unavailable': 'The fleet box has no usable python3, which Docs needs; run overlord doctor there.',
   'helper-failed': "The fleet box's Docs helper failed.",
   'unsupported': "The fleet box's ccd predates Docs; roll out a newer release.",
   'caps-unknown': 'The server has not yet learned what the fleet agent can do.',
@@ -137,9 +137,9 @@ export const DOCS_FAILURE_FALLBACK_SENTENCE: Partial<Record<DocsFailure, readonl
  *  blaming python3. A python detail (`python-missing`, `python-too-old`), an unknown one or none keeps the spec's own
  *  sentence above; `ccrc doctor` names the cause in every case. */
 export const HELPER_UNAVAILABLE_DETAIL_SENTENCE: Readonly<Record<string, string>> = {
-  'node-missing': 'The fleet box has no node its ccd can run, and Docs redacts through node; run ccrc doctor there.',
-  'redactor-missing': "The fleet box's Docs redactor is not where its ccd looks for it; run ccrc doctor there.",
-  'redactor-mismatch': "The fleet box's installed Docs redactor is not the one its ccd pins; run ccrc doctor there.",
+  'node-missing': 'The fleet box has no node its ccd can run, and Docs redacts through node; run overlord doctor there.',
+  'redactor-missing': "The fleet box's Docs redactor is not where its ccd looks for it; run overlord doctor there.",
+  'redactor-mismatch': "The fleet box's installed Docs redactor is not the one its ccd pins; run overlord doctor there.",
 };
 
 /** A page-URL refusal (spec 4.4: a parse failure renders this and a link to the index), 20+ characters each. */

@@ -1702,7 +1702,9 @@ describe('every static opacity is registered and composited', () => {
     }
   });
 
-  it('the GATE, not just this file, rejects an entry with neither pairs nor noText', () => {
+  // This case copies the tree and runs the whole gate, as every case of 'the gate fails a mutated tree' does, so it takes
+  // that block's budget rather than vitest's 5 s default (it timed out at 5 s on CI shards).
+  it('the GATE, not just this file, rejects an entry with neither pairs nor noText', { timeout: 30_000 }, () => {
     // The escape hatch survived in the gate binary: `if (!('pairs' in entry))
     // continue;` meant `node design/contrast-check.mjs` — the single auditor
     // this round elevated — printed ALL 232 PASS and exited 0 for a

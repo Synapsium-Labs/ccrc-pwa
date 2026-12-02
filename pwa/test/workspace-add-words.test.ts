@@ -125,7 +125,7 @@ describe('addRefusalText', () => {
     expect(left).toContain('project-a-eng-1234');
     expect(left).toMatch(/worktree and branch/);
     expect(left).toMatch(/still on the fleet box with no session/);
-    expect(left).toContain('ccd start <account> project-a <worktree>');
+    expect(left).toContain('ovd start <account> project-a <worktree>');
     expect(left).toMatch(/same name again will say it already exists/);
     // With no slug asked for there is no id to name; the sentence still says it.
     expect(addRefusalText({ kind: 'account-refused', reason: 'lane-a:auth-dead', leftBehind: true }, { ...ctx, slug: null })).toContain('for this workspace');
@@ -226,7 +226,7 @@ describe('addRefusalText for a sheet that is gone', () => {
 
   it('an account refusal that created nothing says so and no more; one that left a worktree keeps ccd\'s remedy', () => {
     expect(addRefusalText({ kind: 'account-refused', reason: 'lane-a:auth-dead', leftBehind: false }, gone)).toMatch(/can't sign in right now\. Nothing was created\.$/);
-    expect(addRefusalText({ kind: 'account-refused', reason: 'lane-a:auth-dead', leftBehind: true }, gone)).toContain('ccd start <account> project-a <worktree>');
+    expect(addRefusalText({ kind: 'account-refused', reason: 'lane-a:auth-dead', leftBehind: true }, gone)).toContain('ovd start <account> project-a <worktree>');
   });
 
   it('is the open sheet\'s sentence when the sheet is not gone', () => {
