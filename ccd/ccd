@@ -40478,6 +40478,16 @@ _ws_removal_mounts_clear() {   # dir [resolve] -> 0 nothing is mounted at dir or
   _ws_collect_mounts_clear "$d" && return 0
   return 2
 }
+_ws_leaf_left() {   # leaf uid -> what a failed removal left that uid does not own, as a clause for its reason, or nothing
+  # Temp-root cleanup spec 2026-12-02 §4.5: a slot only root can empty is shown once, with its count, owner and size. Reads only.
+  local n p k w=entries
+  n=$(find -P "$1" -xdev ! -user "$2" 2>/dev/null | wc -l); n="${n//[!0-9]/}"
+  [[ -n "$n" && "$n" != 0 ]] || return 0
+  [[ "$n" != 1 ]] || w=entry
+  p=$(find -P "$1" -xdev ! -user "$2" -print -quit 2>/dev/null)
+  k=$(du -sk -- "$1" 2>/dev/null); k="${k%%[!0-9]*}"
+  printf ', leaving %s %s uid %s does not own (the first owned by uid %s), %s KiB in all' "$n" "$w" "$2" "$(_ws_leaf_uid "$p" || echo unknown)" "${k:-unknown}"
+}
 _ws_leaf_remove() {   # root id [expect-devino [alias accepted]] -> 0 removed, or absent — PROVEN by `_ws_reclaim_absent`;
   #                       1 refused (_WS_LEAF_WHY); 2 unmeasured (_WS_LEAF_WHY)
   # THE ONE REMOVAL of `<root>/<id>`, a per-session leaf under a box-wide root:
@@ -40648,7 +40658,7 @@ _ws_leaf_remove() {   # root id [expect-devino [alias accepted]] -> 0 removed, o
     if [[ "$CCD_OS" == darwin ]]; then err=$(rm -rfx -- "$leaf" 2>&1); rc=$?
     else err=$(rm -rf --one-file-system -- "$leaf" 2>&1); rc=$?; fi
     (( rc == 0 )) \
-      || { _WS_LEAF_WHY="removing $leaf failed (rm exit $rc): $(printf '%s' "${err:-rm said nothing}" | head -1)"; return 2; }
+      || { _WS_LEAF_WHY="removing $leaf failed (rm exit $rc): $(printf '%s' "${err:-rm said nothing}" | head -1)$(_ws_leaf_left "$leaf" "$me")"; return 2; }
   fi
   _ws_reclaim_absent "$leaf"; rc=$?
   (( rc != 1 )) || { _WS_LEAF_WHY="$leaf stands again after its removal — something re-created it"; return 2; }
