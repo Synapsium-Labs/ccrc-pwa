@@ -854,6 +854,7 @@ cmd_docs_tree	C9
 cmd_docs_show	C9
 cmd_docs_fetch	C9
 cmd_docs_log	C9
+cmd_docs_where	C9
 _docs_range_count_ok	C9
 _docs_range_nums_ok	C9
 cmd_docs_show_range	C9

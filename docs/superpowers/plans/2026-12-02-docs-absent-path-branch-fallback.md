@@ -131,8 +131,8 @@ home of each fact this plan builds:
 | Step | Tasks | Claims (create or modify) | Depends on |
 |---|---|---|---|
 | B0 (design) | B0.1, B0.2 | this plan; the spec; new `server/test/ccd-docs-absent-path-today.test.tsx`, `pwa/test/docs-absent-path-today.test.tsx` | none |
-| Build, ccd | B1, B2 | `shared/docs.ts`; `ccd/ccd`; `ccd/contexts.tsv`; `agent/src/whitelist.ts`; the agent's whitelist test; `server/test/ccdCapTokens.ts`; new `server/test/ccd-docs-where.test.ts`; the caps census tests that list every token (found by the first red run) | the go |
-| Build, server | B3, B4 | `server/src/ccdargv.ts`; `server/src/docs/ports.ts`, `ccdsource.ts`, `policy.ts`, `cache.ts`, `routes.ts`; `server/test/docs-source-w5b.test.ts` or new `docs-source-where.test.ts`; new `server/test/docs-routes-where.test.ts`; the verb-gate test | B1 |
+| Build, ccd | B1, B2 | `shared/docs.ts`; `ccd/ccd`; `ccd/contexts.tsv`; `server/test/ccdCapTokens.ts`; new `server/test/ccd-docs-where.test.ts`; the caps census tests that list every token (found by the first red run) | the go |
+| Build, server | B3, B4 | `server/src/remote/runner.ts`; `agent/src/whitelist.ts`; the agent's whitelist tests; `server/src/ccdargv.ts`; `server/src/docs/ports.ts`, `ccdsource.ts`, `policy.ts`, `cache.ts`, `routes.ts`; `server/test/docs-source-w5b.test.ts` or new `docs-source-where.test.ts`; new `server/test/docs-routes-where.test.ts`; the verb-gate test | B1 |
 | Build, reader | B5 to B7 | new `pwa/src/docs/branchFallback.ts`; `pwa/src/docs/docsLinks.ts` (the move); `pwa/src/docs/useDocsVisit.ts`; `pwa/src/screens/DocsScreen.tsx`; `pwa/src/docs/docsText.ts`; `pwa/src/lib/api.ts`; new `pwa/test/docs-branch-fallback.test.ts`, `pwa/test/docs-branch-fallback-screen.test.tsx`, `pwa/browser/docs-branch-fallback.browser.test.ts`; the note `docs/superpowers/programs/native-docs-reader/w88-absent-path.md` | B3, and wave 87 merged |
 
 ## Deviation numbers
@@ -206,8 +206,9 @@ An unused number is never written. The expected rows are:
 
 **Files:** `ccd/ccd` (the bash wrapper `cmd_docs_where`, the dispatcher row, the `ccd caps` echo
 `docs-where; docs-where-v1`, and the Docs helper's `docs-where` section with its `HELPER_DEADLINE_S` and `CALL_S` entries);
-`ccd/contexts.tsv`; `agent/src/whitelist.ts` (both rows, as `docs-log`'s); the agent's whitelist test;
-`server/test/ccdCapTokens.ts`; new `server/test/ccd-docs-where.test.ts`.
+`ccd/contexts.tsv`; `server/test/ccdCapTokens.ts`; new `server/test/ccd-docs-where.test.ts`; the census tests that list
+every Docs verb or deadline (`docs-parity`, `docs-budget`); a growth waiver for `ccd/ccd`. The agent's row moved to B3
+with E11's ruling.
 
 - [ ] **Step 1: Failing cases**, in fixture repositories built by `docsRepo`, `commitDocs` and `shapeBranch`:
   - **A1 first:** two projects under the fixture projects root. The ask names `project-a`, not the first project. Its
@@ -243,7 +244,10 @@ An unused number is never written. The expected rows are:
 
 **Files:** `server/src/ccdargv.ts` (`CCD_ARGV.docsWhere`, `DOCS_WHERE_CAP`, the `docsWhere: capRow(DOCS_WHERE_CAP)` row);
 `server/src/docs/ports.ts` (`DocsReader.where`); `server/src/docs/ccdsource.ts` (the `docs-where` arm of `readDocs` and
-its belief); new `server/test/docs-source-where.test.ts`; the verb-gate test.
+its belief); `server/src/remote/runner.ts` (the `docs-where` row of `CCD_VERB_TIMEOUT_MS`, 20 000 ms, which
+`docs-budget` holds against the helper's 8 s deadline); `agent/src/whitelist.ts` (the prefix row
+`['docs-where','--project']`, enrolled in `REQUIRED_VERB_FLAG`, E11 (a)); the agent's whitelist tests and a bypass case
+for a bare verb; new `server/test/docs-source-where.test.ts`, with B1's shape case; the verb-gate test.
 
 - [ ] **Step 1: Failing cases:**
   - caps without the token: `unsupported`, with no exec;
@@ -352,3 +356,12 @@ The spec's Later list.
 ## Deviations found
 
 The design step defined none. The build defines each issued number it uses, in the commit that needs it.
+
+- **D-9269** — `ccd/ccd` grows past the per-PR limit: +195 net code lines against the merge-base (24394 to 24589, on
+  wave 220's merge as the base). The growth is B2's `docs-where`: the bash wrapper, its caps words and dispatcher line, and in the Docs
+  helper its argv reader, its two git allowlist rows, and the ref listing, carry batch, served-side walk and last-touch
+  reads. It stays in `ccd/ccd` because the Docs helper is the one owner of a project's refs, the bare grammar and the
+  served side (`resolve_default`, `resolve_bare`, `relation_of`), and the verb reuses them there rather than writing a
+  second resolver. It is legitimately different from `docs-tree`: that verb lists one ref's tree, while this one asks
+  one path of every ref in one batch, which no existing verb can answer without one call per branch. Waiver
+  `server/test/growth-waivers/D-9269-ccd-ccd.json`.

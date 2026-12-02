@@ -9569,6 +9569,7 @@ EOF
   echo orphan-lease-v1   # delegation broker wave 5 PR4: the orphan ladder's lease rung (`_dl_orphan_rung`, ccd/lib/delegation-lease.sh)
   echo docs-v1; echo delegation-events-v1   # delegation broker wave 3: the spool grammar and ccd-made spool directories (`_delegation_spool_dir`); the hook's registration is the doctor's to measure, not this token's
   echo docs-sections-v2   # native Docs reader W5b (rich-docs spec G1): SECTIONS in the Docs helper holds vision and promise; the server names either only behind this word
+  echo docs-where; echo docs-where-v1   # Docs reader W88 (spec 2026-12-02 2.1): which branches carry one docs path; the token says it takes exactly the six-token argv, and the server sends it only behind the token
   echo docs-log; echo docs-log-v1   # native Docs reader W5b (rich-docs spec G4): the verb, and the token that says it takes exactly this argv; the server sends it only behind the token
   echo docs-show-range; echo docs-range-v1   # native Docs parity X2 P1.2 (spec 2026-11-18 section 4.3): one file read by range, a snapshot prepare then frames; the verb, and the token that says it takes exactly these four argv shapes; the server sends it only behind the token
   echo docs-folder; echo docs-folders-v1   # native Docs parity X2 P2.1 (spec 2026-11-18 section 4.1): the outside-folder registry verb, and the token that says this ccd takes its three shapes (--list, --add --path, --remove) and `docs-folder-read`, which P2.2 adds beside it; the server sends either only behind the token
@@ -45802,6 +45803,16 @@ cmd_docs_log() {   # --project P --commit C --section S --path X; one doc's comm
   _docs_py docs-log "$PROJECTS_ROOT" "$WORKTREES_ROOT" "$REG" "$@" </dev/null
 }
 
+cmd_docs_where() {   # --project P --section S --path X; which branches carry one doc path (Docs reader W88, spec 2026-12-02 2.1)
+  # Exactly 6 tokens in this order, read by fixed index: no ref, no commit and no other flag can reach the helper, and a
+  # value is a value, never an option or a pathspec. The shape is refused here, and each value by the helper, both before
+  # any git call (and before discovery).
+  [[ $# -eq 6 && "${1-}" == --project && "${3-}" == --section && "${5-}" == --path ]] \
+    || die "usage: ccd docs-where --project P --section S --path X"
+  _docs_front docs-where || return 0
+  _docs_py docs-where "$PROJECTS_ROOT" "$WORKTREES_ROOT" "$REG" "$@" </dev/null
+}
+
 # OFFSET LENGTH -> 0 iff OFFSET is 0 or a count and LENGTH is a count: a count is one to ten digits, no leading zero, under
 # LC_ALL=C. A byte count is not a run id, so it has its own one spelling, `_docs_range_count_ok` (ccd-ws-add-child sets it apart).
 _docs_range_count_ok() { local LC_ALL=C; [[ "${1-}" =~ ^[1-9][0-9]{0,9}$ ]]; }
@@ -46257,6 +46268,10 @@ DOCS_LOG_MAX_ENTRIES=100
 DOCS_LOG_SUBJECT_MAX_CHARS=200
 DOCS_LOG_AUTHOR_MAX_CHARS=100
 DOCS_LOG_MAX_WIRE_BYTES=131072
+DOCS_WHERE_MAX_REFS=4000
+DOCS_WHERE_MAX_SIDES=16
+DOCS_WHERE_MAX_TOUCH=8
+DOCS_WHERE_MAX_LISTED=12
 DOCS_RANGE_FRAME_BYTES=524288
 DOCS_RANGE_MAX_BYTES=67108864
 DOCS_RANGE_PREPARE_BUDGET_MS=10000
@@ -46429,10 +46444,12 @@ ShowCommittedArgs = namedtuple('ShowCommittedArgs', ['project', 'commit', 'ref',
 ShowDraftArgs = namedtuple('ShowDraftArgs', ['project', 'branch', 'head', 'section', 'path', 'fp', 'max_bytes'])
 FetchArgs = namedtuple('FetchArgs', ['project', 'branch'])
 LogArgs = namedtuple('LogArgs', ['project', 'commit', 'section', 'path'])
+WhereArgs = namedtuple('WhereArgs', ['project', 'section', 'path'])
 
 SHOW_COMMITTED_FLAGS = ('--project', '--commit', '--ref', '--section', '--path', '--max-bytes')
 SHOW_DRAFT_FLAGS = ('--project', '--draft-branch', '--head', '--section', '--path', '--fingerprint', '--max-bytes')
 LOG_ARG_FLAGS = ('--project', '--commit', '--section', '--path')
+WHERE_ARG_FLAGS = ('--project', '--section', '--path')
 
 
 def _contract(ok, what):
@@ -46519,6 +46536,15 @@ def read_args(verb, rest):
         rel = valid_rel_path(raw_path)
         _refuse(rel is not None, 'bad-path')
         return LogArgs(project, commit, section, rel)
+    if verb == 'docs-where':
+        project, section, raw_path = _values(rest, WHERE_ARG_FLAGS)
+        _refuse(valid_project(project), 'bad-project')
+        _refuse(valid_section(section), 'bad-section')
+        rel = valid_rel_path(raw_path)
+        # A path beginning with a dash is refused for this verb alone: it is a value, but no option-shaped value
+        # ever reaches a later reader of it (spec 2026-12-02 2.1, "The argv boundary").
+        _refuse(rel is not None and not rel.startswith('-'), 'bad-path')
+        return WhereArgs(project, section, rel)
     if verb == 'docs-show-range':
         return range_args(rest)
     raise RuntimeError('docs argv contract: no argument reader for ' + repr(verb))
@@ -46551,8 +46577,8 @@ import time
 # both waits and 2 s of admission, purge and fsync between them. docs-folder-read: ONE row for its four ops, the longest
 # being a prepare (its copy budget DOCS_RANGE_PREPARE_BUDGET_MS and the cache's lock waits, as docs-show-range's), so 20 s;
 # a tree walk, a show and a frame end far inside it. docs-budget.test.ts holds both against the runner's rows.
-HELPER_DEADLINE_S={'docs-index':12,'docs-tree':12,'docs-show':7,'docs-fetch':45,'docs-log':10,'docs-show-range':20,'docs-folder':12,'docs-folder-read':20}
-CALL_S={'ref':5,'list':8,'count':2,'show':5,'onref':2,'fetch':40,'index':5,'log':8}
+HELPER_DEADLINE_S={'docs-index':12,'docs-tree':12,'docs-show':7,'docs-fetch':45,'docs-log':10,'docs-show-range':20,'docs-folder':12,'docs-folder-read':20,'docs-where':8}
+CALL_S={'ref':5,'list':8,'count':2,'show':5,'onref':2,'fetch':40,'index':5,'log':8,'where':5}
 KILL_GRACE_S=2
 REDACT_BUDGET_MS=900
 GIT_STDOUT_CAP=16777216
@@ -46889,9 +46915,15 @@ LOG_CFLAGS = ('-c', 'log.showSignature=false', '-c', 'log.follow=false', '-c', '
               '-c', 'log.showRoot=true')
 LOG_ROW = ('log', '--no-show-signature', '--encoding=UTF-8', '--no-merges',
            '--format=%H%x00%P%x00%cI%x00%an%x00%s', '-z', '--name-only')
+# docs-where's two rows (W88). The batch's format is fixed and holds no colon, so the path rides stdin and never an argv;
+# the last-touch log is `log -1 --format=%ct --end-of-options <commit> -- <pathspec>` under LOG_CFLAGS and the leading
+# global switch WHERE_LITERAL, which makes the one pathspec a literal (`*` and `:(` match only themselves).
+WHERE_BATCH_ROW = ('cat-file', '--batch-check=%(objectmode) %(objecttype)')
+WHERE_LOG_HEAD = ('log', '-1', '--format=%ct')
+WHERE_LITERAL = '--literal-pathspecs'
 READ_ALLOW = (
     ('rev-parse',), ('symbolic-ref',), ('for-each-ref',), ('ls-tree',),
-    ('cat-file', '--batch-check'), ('cat-file', 'blob'),
+    ('cat-file', '--batch-check'), ('cat-file', 'blob'), WHERE_BATCH_ROW, WHERE_LOG_HEAD,
     ('worktree', 'list'), ('status',), ('ls-files',),
     ('merge-base', '--is-ancestor'), ('rev-list', '--left-right', '--count'),
     ('config', '--get'), ('config', '-z', '--get-regexp'),
@@ -46941,21 +46973,34 @@ def git_step(args):
 def git_argv(cwd, args, fetch=False):
     """The whole argv: the hardened prefix, the caller's -c pairs, -C <cwd>,
     then the subcommand. Raises GitRefused for anything off the allowlist."""
+    args = list(args)
+    literal = args[:1] == [WHERE_LITERAL]
+    if literal:
+        args = args[1:]
     cflags, sub = split_cflags(args)
     allow = FETCH_ALLOW if fetch else READ_ALLOW
     if not any(sub[:len(row)] == list(row) for row in allow):
         raise GitRefused('subcommand not allowed: ' + ' '.join(sub[:3]))
+    where_log = sub[:len(WHERE_LOG_HEAD)] == list(WHERE_LOG_HEAD)
+    if literal != where_log:
+        raise GitRefused(WHERE_LITERAL + ' belongs to docs-where\'s last-touch log, and that log to it')
     for a in sub:
         if a.startswith(NEVER_FLAGS):
             raise GitRefused('a flag the runner never passes: ' + a.split('=', 1)[0])
-    if sub[0] in OBJECT_NAME_VERBS and any(':' in a for a in sub[1:]):
+    # The last-touch log's one pathspec is a path, not an object name, so a colon in it is no <rev>:<path>.
+    named = sub[1:6] if where_log else sub[1:]
+    if sub[0] in OBJECT_NAME_VERBS and any(':' in a for a in named):
         raise GitRefused('no <rev>:<path> object names: ' + sub[0])
-    if sub[0] == 'log' and (tuple(cflags) != LOG_CFLAGS or len(sub) != len(LOG_ROW) + 4
+    if where_log:
+        if (tuple(cflags) != LOG_CFLAGS or len(sub) != len(WHERE_LOG_HEAD) + 4
+                or sub[-4] != '--end-of-options' or sub[-2] != '--'):
+            raise GitRefused('the last-touch log takes its fixed flags, one commit and one pathspec')
+    elif sub[0] == 'log' and (tuple(cflags) != LOG_CFLAGS or len(sub) != len(LOG_ROW) + 4
                             or sub[-4] != '--end-of-options' or sub[-2] != '--'
                             or sub[-1] not in SECTIONS.values()):
         raise GitRefused('log takes its fixed flags, one commit and one section path')
     prefix = FETCH_PREFIX if fetch else READ_PREFIX
-    return list(prefix) + cflags + ['-C', cwd] + sub
+    return list(prefix) + ([WHERE_LITERAL] if literal else []) + cflags + ['-C', cwd] + sub
 
 
 def read_env(ceiling):
@@ -49705,6 +49750,168 @@ def verb_log(ctx, a):
     truncated = len(entries) < DOCS_LOG_MAX_ENTRIES and (cut or repo.shallow) or skipped > 0
     return {'commit': a.commit, 'section': a.section, 'path': a.path, 'entries': entries, 'truncated': truncated}
 
+# docs-where (Docs reader W88, spec 2026-12-02 2.1): which branches of one project carry one docs path. It reuses the ref
+# resolution above (resolve_default, relation_of, valid_bare_ref, usable_commit) and writes no rule of its own for the
+# default view, the bare grammar or the served side. ONE for-each-ref lists every tip, ONE cat-file batch (the path on
+# stdin, never an argv) says which tips carry the path, and at most DOCS_WHERE_MAX_TOUCH `log -1` reads, under literal
+# pathspecs, date the last touch. Its git calls are each held to CALL_S['where'] (5 s) inside the verb's 8 s deadline.
+WHERE_FER_FORMAT = FER_FORMAT + '%00%(committerdate:unix)%00%(*committerdate:unix)'
+WHERE_MODE_RE = re.compile(r'(100644|100755) blob')
+
+
+def where_refs(repo, dl):
+    """Every servable ref that peels to a commit, as (bare name, side, refname, commit, tip) tuples, newest tip first,
+    and the count of those the bare grammar drops. origin/HEAD and a ref that is no commit are left out, and so is a
+    name outside the bare grammar (counted, never listed). A tip is the committer date of the commit the ref peels to."""
+    r = ref_git(repo, ['for-each-ref', '--sort=-committerdate', '--format=' + WHERE_FER_FORMAT, '--end-of-options',
+                       REF_HEADS, REF_ORIGIN], dl, call_s=CALL_S['where'])
+    if r.rc != 0:
+        raise fail('git-failed', step='for-each-ref', rc=r.rc, stderrHead=stderr_head(r.err))
+    out, unaddressable = [], 0
+    for rec in r.out.split(b'\n'):
+        if not rec:
+            continue
+        parts = [p.decode('utf-8', 'surrogateescape') for p in rec.split(b'\x00')]
+        if len(parts) != 7:
+            raise fail('git-failed', step='for-each-ref', detail='a for-each-ref record with %d fields' % len(parts))
+        name, typ, oid, ptyp, poid, own, peeled = parts
+        if name == ORIGIN_HEAD:
+            continue
+        commit = usable_commit((typ, oid, ptyp, poid))
+        if commit is None:
+            continue
+        if name.startswith(REF_HEADS):
+            side, bare = 'local', name[len(REF_HEADS):]
+        elif name.startswith(REF_ORIGIN):
+            side, bare = 'origin', name[len(REF_ORIGIN):]
+        else:
+            continue
+        if not valid_bare_ref(bare):
+            unaddressable += 1
+            continue
+        stamp = own or peeled
+        out.append((bare, side, name, commit, int(stamp) if stamp.isdigit() else 0))
+    out.sort(key=lambda t: (-t[4], t[0], t[1]))
+    return out, unaddressable
+
+
+def where_carries(repo, commits, spec_path, dl):
+    """ONE `cat-file --batch-check='%(objectmode) %(objecttype)'`, its stdin one `<commit>:<spec_path>` line per commit
+    in `commits`; -> a list of booleans in the same order. A commit carries only when the object is a blob of mode 100644
+    or 100755, which is what the ref view lists; a symlink, a directory and a missing path do not. A git that refuses
+    the format, or answers another number of lines, is git-failed (unmeasured, never absent)."""
+    if '\n' in spec_path:
+        raise RuntimeError('docs argv contract: a newline reached the where batch')   # valid_rel_path refuses it
+    if not commits:
+        return []
+    stdin = ''.join(c + ':' + spec_path + '\n' for c in commits).encode('utf-8', 'surrogateescape')
+    r = docs_git(repo.path, ['cat-file', WHERE_BATCH_ROW[1]], call_s=CALL_S['where'], dl=dl,
+                 ceiling=ceiling_of(repo.path), stdin=stdin, soft=True)
+    if r.timed_out:
+        raise fail('git-timeout', step='cat-file')
+    if r.overflow:
+        raise fail('too-many-entries', bytes=len(r.out))
+    lines = r.out.decode('utf-8', 'replace').split('\n')
+    if lines[-1:] == ['']:
+        lines.pop()
+    if r.rc != 0 or len(lines) != len(commits):
+        raise fail('git-failed', step='cat-file', rc=r.rc, stderrHead=stderr_head(r.err),
+                   detail=None if r.rc != 0 else 'a cat-file batch answered %d lines for %d' % (len(lines), len(commits)))
+    return [WHERE_MODE_RE.fullmatch(line) is not None for line in lines]
+
+
+def where_touched(repo, commit, pathspec, dl):
+    """The committer time (Unix seconds) of the newest commit at or below `commit` that touched `pathspec`, from one
+    `log -1` under literal pathspecs, or None when the read could not be made or answered nothing usable."""
+    r = docs_git(repo.path, [WHERE_LITERAL] + list(LOG_CFLAGS) + list(WHERE_LOG_HEAD)
+                 + ['--end-of-options', commit, '--', pathspec],
+                 call_s=CALL_S['where'], dl=dl, ceiling=ceiling_of(repo.path), soft=True)
+    text = r.out.decode('ascii', 'replace').strip()
+    if r.timed_out or r.overflow or r.rc != 0 or not text.isdigit():
+        return None
+    return int(text)
+
+
+def verb_where(ctx, a):
+    """docs-where: DocsWhereOk's body. Discovery first, as every verb; then spec 2.1's steps 1 to 7. `refs` counts the
+    commit-peeling refs the bare grammar admits (so `checked < refs` is exactly the ref bound), and `unaddressable` the
+    ones it drops, beside it. A last-touch read that fails without running out is a null `touched` and `bounded`, as one
+    that runs out is: the carrier is still listed, only its order is the tip's."""
+    dl = Deadline(HELPER_DEADLINE_S[ctx.verb])
+    repo = discover(ctx, a.project, dl)
+    spec_path = SECTIONS[a.section] + '/' + a.path
+    found, unaddressable = where_refs(repo, dl)
+    checked = found[:DOCS_WHERE_MAX_REFS]
+    bounded = len(checked) < len(found)
+    try:
+        d = resolve_default(repo, dl)
+    except Fail as f:
+        if f.word != 'no-default-branch':
+            raise
+        d = None
+    answers = where_carries(repo, ([d['commit']] if d is not None else []) + [t[3] for t in checked], spec_path, dl)
+    default_carries = bool(d is not None and answers[0])
+    if d is not None:
+        answers = answers[1:]
+    carries = dict(((t[2]), ans) for t, ans in zip(checked, answers))
+    found_ref = dict((t[2], (t[3], t[4])) for t in found)
+    counts = {'refs': len(found), 'checked': len(checked), 'unaddressable': unaddressable, 'sides': 0, 'touched': 0}
+    default = None if d is None else {'served': d['served'], 'commit': d['commit'], 'carries': default_carries}
+    body = {'project': a.project, 'section': a.section, 'path': a.path, 'default': default,
+            'carriers': None, 'skipped': None, 'counts': counts, 'bounded': bounded}
+    if default_carries:
+        body['skipped'] = 'default-carries'
+        return body
+    # One candidate per bare name; the two sides of a name are one, in tip order by the newer side.
+    by_name = collections.OrderedDict()
+    for bare, side, name, commit, tip in checked:
+        by_name.setdefault(bare, {})[side] = (name, commit, tip)
+    held = []
+    cands = list(by_name.items())
+    for i, (bare, sides) in enumerate(cands):
+        if len(held) >= DOCS_WHERE_MAX_LISTED:
+            # A candidate left unexamined matters only when one of its sides carries the path.
+            if any(carries[s[0]] for _b, ss in cands[i:] for s in ss.values()):
+                bounded = True
+            break
+        target = REF_ORIGIN + bare[len('origin/'):] if bare.startswith('origin/') and 'local' not in sides else None
+        if target is not None and target in found_ref:
+            # resolve_bare's origin/ arm: with no local branch of the name, `origin/<rest>` serves
+            # refs/remotes/origin/<rest> when that peels to a commit, never refs/remotes/origin/origin/<rest>.
+            if target not in carries:
+                bounded = True   # found, but past the checked tips: its carry answer was never read
+                continue
+            served = (target, found_ref[target][0], found_ref[target][1])
+        elif len(sides) == 1:
+            served = list(sides.values())[0]
+        else:
+            lside, oside = sides['local'], sides['origin']
+            if lside[1] == oside[1]:
+                served = lside
+            elif not (carries[lside[0]] or carries[oside[0]]):
+                continue   # no side carries it, so no check can change the answer
+            else:
+                if counts['sides'] >= DOCS_WHERE_MAX_SIDES:
+                    bounded = True
+                    continue   # only a name that needs a check is skipped; later names that need none are still read
+                counts['sides'] += 1
+                # resolve_bare's rule, read as it reads it: behind serves the origin side, anything else the local one.
+                served = oside if relation_of(repo, lside[1], oside[1], dl) == 'behind' else lside
+        if carries[served[0]]:
+            held.append({'name': bare, 'served': served[0], 'commit': served[1], 'tip': served[2], 'touched': None})
+    held.sort(key=lambda r: (-r['tip'], r['name']))
+    for row in held[:DOCS_WHERE_MAX_TOUCH]:
+        if dl.left() <= 0:
+            break
+        counts['touched'] += 1
+        row['touched'] = where_touched(repo, row['commit'], spec_path, dl)
+    if any(row['touched'] is None for row in held):
+        bounded = True
+    held.sort(key=lambda r: (r['touched'] is None, -(r['touched'] or 0), -r['tip'], r['name']))
+    body['carriers'] = held
+    body['bounded'] = bounded
+    return body
+
 # ===== docs: fetch =====
 # docs-fetch (spec 2026-10-01 section 2 (g) steps 1-9): ONE branch from origin
 # into refs/remotes/origin/<b>, and nothing else. In order: discovery (a
@@ -51527,7 +51734,7 @@ def guard_folder_read(obj, line):
 # ===== docs: entry =====
 # The verbs, by the name ccd's front passes first. A unit swaps one entry to
 # make run() reach a stand-in body.
-VERBS = {'docs-index': verb_index, 'docs-tree': verb_tree, 'docs-show': verb_show, 'docs-fetch': verb_fetch, 'docs-log': verb_log, 'docs-show-range': verb_show_range, 'docs-folder': verb_folder,
+VERBS = {'docs-index': verb_index, 'docs-tree': verb_tree, 'docs-show': verb_show, 'docs-fetch': verb_fetch, 'docs-log': verb_log, 'docs-where': verb_where, 'docs-show-range': verb_show_range, 'docs-folder': verb_folder,
          'docs-folder-read': verb_folder_read}
 
 # The verbs whose ok answer is a listing, bounded by guard_listing.
@@ -51953,6 +52160,7 @@ case "${1:-}" in
   docs-show)  shift; cmd_docs_show "$@" ;;
   docs-fetch) shift; cmd_docs_fetch "$@" ;;
   docs-log)   shift; cmd_docs_log "$@" ;;
+  docs-where) shift; cmd_docs_where "$@" ;;
   docs-show-range) shift; cmd_docs_show_range "$@" ;;
   docs-folder) shift; cmd_docs_folder "$@" ;;
   docs-folder-read) shift; cmd_docs_folder_read "$@" ;;
@@ -51960,6 +52168,6 @@ case "${1:-}" in
   kit-launches) shift; cmd_kit_launches "$@" ;;
   kit-run) shift; cmd_kit_run "$@" ;;
   version)   shift; cmd_version "$@" ;;
-  *) echo "usage: ccd {start|ensure|supervise|enable|stop|forget|hibernate|swap|swap-self|carry-dedupe|prefer|ls|menu|attach|clip|caps|ws-add|ws-rm|ws-rename|ws-gc|ws-archive|ws-restore|ws-attic|ws-audit|path-users|ws-reap|ws-reclaim|ws-expire|ws-collect|ws-orphan|scratch-rescue|ws-shed-deps|ws-lease-mark|ws-lease-audit|ws-hold|ws-release|ws-title|coord-pause|reclaim-pause|testbox-remote|pane-scope-stop|scope-sweep-busy|delegation-adopt|keep-awake|limit-watchdog|limit-wait|win-size|account-pane|project-pool|project-add|skill-ensure|route|pool-answer|kit-homes|kit-launches|kit-run|pr-landing|repo-visibility|pr-template|pr-open|pr-admin-merge|pr-state|pr-train-prove|docs-index|docs-tree|docs-show|docs-fetch|docs-log|docs-show-range|docs-folder|docs-folder-read|version} <args>" >&2; exit 1 ;;
+  *) echo "usage: ccd {start|ensure|supervise|enable|stop|forget|hibernate|swap|swap-self|carry-dedupe|prefer|ls|menu|attach|clip|caps|ws-add|ws-rm|ws-rename|ws-gc|ws-archive|ws-restore|ws-attic|ws-audit|path-users|ws-reap|ws-reclaim|ws-expire|ws-collect|ws-orphan|scratch-rescue|ws-shed-deps|ws-lease-mark|ws-lease-audit|ws-hold|ws-release|ws-title|coord-pause|reclaim-pause|testbox-remote|pane-scope-stop|scope-sweep-busy|delegation-adopt|keep-awake|limit-watchdog|limit-wait|win-size|account-pane|project-pool|project-add|skill-ensure|route|pool-answer|kit-homes|kit-launches|kit-run|pr-landing|repo-visibility|pr-template|pr-open|pr-admin-merge|pr-state|pr-train-prove|docs-index|docs-tree|docs-show|docs-fetch|docs-log|docs-where|docs-show-range|docs-folder|docs-folder-read|version} <args>" >&2; exit 1 ;;
 esac
 fi

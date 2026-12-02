@@ -90,6 +90,14 @@ export const DOCS_LOG_SUBJECT_MAX_CHARS = 200;
 export const DOCS_LOG_AUTHOR_MAX_CHARS = 100;
 /** ccd's final docs-log guard, in framed bytes; over it the answer is `too-many-entries {count, bytes}`. */
 export const DOCS_LOG_MAX_WIRE_BYTES = 131072;
+/** ccd: the most ref tips one docs-where answer checks, newest first (W88). Past it the answer is `bounded`. */
+export const DOCS_WHERE_MAX_REFS = 4000;
+/** ccd: the most ancestry checks one docs-where answer makes, one per two-sided name whose sides differ. Past it the answer is `bounded`. */
+export const DOCS_WHERE_MAX_SIDES = 16;
+/** ccd: the most last-touch reads one docs-where answer makes, for the newest listed carriers. */
+export const DOCS_WHERE_MAX_TOUCH = 8;
+/** ccd: the most carriers one docs-where answer lists. */
+export const DOCS_WHERE_MAX_LISTED = 12;
 /** refreshDue: the age at which a last attempt that ended `ok` or `remote-branch-absent` is due again. */
 export const DOCS_STALE_MS = 600000;
 /** refreshDue: the age at which any other last attempt is due again. */
@@ -599,12 +607,12 @@ export function redactDocsText(s: string): string {
 // Additive only: no FLEET_PROTO bump. Every ccd answer is one JSON line: `{v:1, verb, ok, elapsedMs, ...}`.
 
 export type DocsVerb = 'docs-index' | 'docs-tree' | 'docs-show' | 'docs-fetch' | 'docs-log' | 'docs-show-range'
-  | 'docs-folder' | 'docs-folder-read';
+  | 'docs-folder' | 'docs-folder-read' | 'docs-where';
 
 /** D-6048 (ARCH-12): the runtime list, derived from the type (`SESSION_ROLE_MAP`'s idiom). */
 const DOCS_VERB_MAP: Record<DocsVerb, true> = {
   'docs-index': true, 'docs-tree': true, 'docs-show': true, 'docs-fetch': true, 'docs-log': true, 'docs-show-range': true,
-  'docs-folder': true, 'docs-folder-read': true,
+  'docs-folder': true, 'docs-folder-read': true, 'docs-where': true,
 };
 export const DOCS_VERBS: readonly DocsVerb[] = Object.keys(DOCS_VERB_MAP) as DocsVerb[];
 
@@ -875,6 +883,26 @@ export interface DocsLogEntry { sha: Sha; parent: Sha | null; date: string; auth
 export interface DocsLogOk {
   v: 1; verb: 'docs-log'; ok: true; elapsedMs: number;
   commit: Sha; section: DocSectionSlug; path: string; entries: DocsLogEntry[]; truncated: boolean;
+}
+
+/** One branch name that carries the asked path (W88). `served` is the full refname `?ref=<name>` serves; `commit` is that
+ *  side's tip; `tip` and `touched` are Unix seconds (committer dates): `tip` of that commit, `touched` of the newest
+ *  commit at or below it that touched the path, or null when that read was not made. */
+export interface DocsWhereCarrier { name: string; served: string; commit: Sha; tip: number; touched: number | null }
+
+/** `docs-where`'s answer: which branches carry one path (spec 2026-12-02 section 2.1). `default` is the default view's
+ *  served ref and whether it carries the path, or null when no default branch resolves. `carriers` is null exactly when
+ *  `skipped` is set (the default carries, so none were computed), never an empty list standing for "not computed".
+ *  `counts` are refs found, tips checked, names dropped by the bare grammar, ancestry checks made and last-touch reads
+ *  made; `bounded` is true when any bound cut something. */
+export interface DocsWhereOk {
+  v: 1; verb: 'docs-where'; ok: true; elapsedMs: number;
+  project: string; section: DocSectionSlug; path: string;
+  default: { served: string; commit: Sha; carries: boolean } | null;
+  carriers: DocsWhereCarrier[] | null;
+  skipped: 'default-carries' | null;
+  counts: { refs: number; checked: number; unaddressable: number; sides: number; touched: number };
+  bounded: boolean;
 }
 
 /** A ccd failure line: the envelope plus the word, a redacted `detail` of at most 2 KiB, and that word's context.
