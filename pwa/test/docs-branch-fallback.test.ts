@@ -118,7 +118,7 @@ describe('open', () => {
   it('case 2, the default lacking the path and a carrier: that carrier, with both things said', () => {
     const where = okWhere({ carriers: [carrier('ws/b'), carrier('ws/a')] });
     expect(branchFallback(base({ url: `${SPEC}?ref=branch-a`, tree: GONE, where }))).toEqual({
-      answer: 'open', href: href('ws/b'), note: { kind: 'gone-to-carrier', gone: 'branch-a', branch: 'ws/b' },
+      answer: 'open', href: href('ws/b'), note: { kind: 'gone-to-branch', gone: 'branch-a', branch: 'ws/b' },
       others: [{ name: 'ws/a', href: href('ws/a') }], capped: false,
     });
   });

@@ -45,7 +45,7 @@ export type FallbackNote =
   | { kind: 'configured-default-gone'; branch: string }
   | { kind: 'not-on-default'; branch: string }
   | { kind: 'gone-to-default'; gone: string }
-  | { kind: 'gone-to-carrier'; gone: string; branch: string };
+  | { kind: 'gone-to-branch'; gone: string; branch: string };
 
 /** Another carrier, drawn as text; `href` is null when the name fails the bare-ref rule. */
 export interface OtherCarrier { readonly name: string; readonly href: string | null }
@@ -66,7 +66,7 @@ export type FallbackAnswer =
 const NONE: FallbackAnswer = { answer: 'none' };
 
 /** A branch name's address on `page`'s project, only through the bare-ref rule; null when it fails it. */
-function carrierHref(page: PathPage, name: string): string | null {
+function branchHref(page: PathPage, name: string): string | null {
   const ref = parseDocsRef(name);
   if (ref === null || ref.kind !== 'bare') return null;
   return docsPageUrl(docsLocation(page, { kind: 'same-page', project: page.project, ref }));
@@ -105,7 +105,7 @@ export function branchFallback(input: FallbackInput): FallbackAnswer {
     return { answer: 'open', href: docsPageUrl(docsLocation(page, { kind: 'same-page', project: page.project, ref: null })), note: { kind: 'gone-to-default', gone }, others: [], capped: false };
   }
   if (a.default?.carries === true || a.carriers === null) return NONE; // the default carries a listing older than the lookup: Refresh cures it
-  const linked = a.carriers.map((c) => ({ name: c.name, href: carrierHref(page, c.name) }));
+  const linked = a.carriers.map((c) => ({ name: c.name, href: branchHref(page, c.name) }));
   const best = linked.find((c) => c.href !== null);
   if (best === undefined) {
     if (!a.bounded) return NONE;
@@ -116,6 +116,6 @@ export function branchFallback(input: FallbackInput): FallbackAnswer {
   const others = linked.filter((c) => c !== best);
   const note: FallbackNote = gone === null
     ? { kind: 'not-on-default', branch: best.name }
-    : { kind: 'gone-to-carrier', gone, branch: best.name };
+    : { kind: 'gone-to-branch', gone, branch: best.name };
   return { answer: 'open', href: best.href!, note, others, capped: a.carriers.length >= DOCS_WHERE_MAX_LISTED };
 }

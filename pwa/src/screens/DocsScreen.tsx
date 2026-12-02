@@ -117,7 +117,7 @@ function fallbackNoteText(note: FallbackNote): string {
     case 'configured-default-gone': return fillSentence(DOCS_VIEW_TEXT.configuredBranchGone, { branch: note.branch });
     case 'not-on-default': return fillSentence(DOCS_VIEW_TEXT.fallbackNotOnDefault, { branch: note.branch });
     case 'gone-to-default': return fillSentence(DOCS_VIEW_TEXT.fallbackGoneToDefault, { gone: note.gone });
-    case 'gone-to-carrier': return fillSentence(DOCS_VIEW_TEXT.fallbackGoneToCarrier, { gone: note.gone, branch: note.branch });
+    case 'gone-to-branch': return fillSentence(DOCS_VIEW_TEXT.fallbackGoneToCarrier, { gone: note.gone, branch: note.branch });
   }
 }
 
