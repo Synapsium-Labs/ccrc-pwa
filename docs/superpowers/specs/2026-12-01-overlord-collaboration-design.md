@@ -1,6 +1,6 @@
 # Five collaboration additions, taken from a study of Kiro Crew
 
-**Spec** · 2026-12-01 · Status: Draft, fix round 2 · Owner: the repository owner · Linear: none · Related:
+**Spec** · 2026-12-01 · Status: Draft, fix round 3 · Owner: the repository owner · Linear: none · Related:
 `docs/superpowers/specs/2026-09-29-worker-stall-watch-design.md`, `docs/superpowers/specs/2026-11-19-waiting-workers-sleep-design.md`,
 `docs/superpowers/specs/2026-11-09-overlord-design.md` (§9.7, §10.5), `docs/superpowers/specs/2026-11-09-coordinator-autonomy-default-design.md`,
 `docs/superpowers/specs/2026-11-29-overlord-rebrand-design.md`
@@ -22,8 +22,8 @@ Overlord already has:
 5. **Three detectors.**
    - Stall, measured by what the worker produced.
    - A loop detector: the same failure three times in a row, after Kiro Crew's own cycle detection.
-   - Recurring failures across sessions and days, fed into the Overlord's case and playbook lane, where a lesson goes
-     live only when you publish it.
+   - Recurring failures across sessions and days, fed into the Overlord's case and playbook lane, where a proposed
+     lesson enters the playbook only when you publish it.
 
 All five run on mechanisms Overlord owns: the server, `ccd` and the session hook. Each ships in shadow and is armed
 from the Shadow lanes card in Settings. On 2026-12-01 you chose to design all five now and build them after rebrand
@@ -184,8 +184,12 @@ frees a resend. The text is kept nowhere but in the mail.*
     (section 6.1). It reads the same 4 MiB the Overlord's reply arm reads (`REPLY_READ_MAX_BYTES`).
   - The jq answers one of three words: `text` with the reply cut to 16 KiB; `no-text` when the turn's opening prompt
     is in the tail and the turn wrote no text; or `start-not-in-tail` when the opening prompt is not in the tail.
-    Today `turn_reply` answers an empty string for both of the last two (`transcript.jq`). The two must not collapse,
-    because one is a measured silence and the other is unmeasured.
+    Today `turn_reply` answers an empty stream in three places for both of the last two (`transcript.jq`), so the
+    three words need a new function, not a flag. The two must not collapse, because one is a measured silence and
+    the other is unmeasured.
+  - **Open (section 8.1, X5):** where this arm's turn starts. The reply arm bounds a turn by a per-session reply key;
+    this arm has none yet, and a turn opened by a task notification is not a real prompt. Which of the three empty
+    arms is `no-text` and which `start-not-in-tail` is settled with it.
   - It sends a `turn-end` report with that word, the reply when there is one, the turn's `stopAt`, and its tool counts.
     The tool counts are absent on `start-not-in-tail`.
   - The transcript is read only here, so `ccd` stays the one component that knows Claude Code's on-disk layout.
@@ -220,9 +224,11 @@ frees a resend. The text is kept nowhere but in the mail.*
 - **The act (L4, the door), once per turn end.** On `send`, in one transaction, following the stall watch's pattern:
   - The door writes the `run_events` observation `turn-report:<stopAt>` for the run. This is the once-only key, so an
     acknowledgement frees nothing.
-  - If an older `turn-report` delivery for this run and worker is still queued and not yet delivered, the door rejects
-    it as superseded. It uses the store's one delivery writer with the outstanding guard, as the rebind path rejects
-    mail it supersedes (`store.ts`, `MAIL_REBIND_SUPERSEDED_ERROR`). The new body counts the turns it supersedes.
+  - If an older `turn-report` delivery for this run and worker is still `queued`, the door rejects it as superseded.
+    It uses the store's one delivery writer, with the guard narrowed to `state = 'queued'`: a `delivered` report is
+    never touched. The rejection's `lastError` is a new reason of its own, `turn report superseded` (no apostrophe),
+    beside `MAIL_REBIND_SUPERSEDED_ERROR` in `store.ts`. It joins `DELIBERATE_CANCEL_ERRORS_SQL` by name, so the
+    abandoned-park read, the requeue and the revive never pick it up. The new body counts the turns it supersedes.
   - The door queues system mail to the run's coordinator, the session the run's `claimedBy` names at that moment.
 
   So at most one report waits per worker, and the newest wins, as Kiro Crew's one pending report per worker does.
@@ -235,18 +241,20 @@ frees a resend. The text is kept nowhere but in the mail.*
   egress masker the reply path uses (`server/src/continuity/routes.ts`, the `reply` arm), at the write into the mail.
   The reply is cut to 4 KiB, and both are wrapped together by `untrustedBlock` (`server/src/coord/untrusted.ts`).
   Nothing a worker wrote sits outside the fence.
-- **Kept as mail is kept.** The mail row is the one copy of the text. It is kept and pruned as every mail body is,
-  with no store of its own.
+- **Kept for good, as every mail body is.** The mail row is the one copy of the text, with no store of its own. Mail is
+  never pruned on `main` (no code deletes from `mail`), so the copy is permanent.
 - **The stall watch is unchanged.** A turn report is a notice to the coordinator. It does not count as the worker's
   activity, and it does not stop the stall ladder (section 6.1).
 - **The residual, named:**
-  - **Text a worker wrote enters its coordinator's context.** The mask removes secret shapes and private names. The
-    fence marks the text as data, but a fence is a request to the reading model, not a wall. No skill clause covers
-    fenced text in mail today, so the design relies on the fence alone.
-  - **A turn report is as exposed as any mail, no more.** Every mail body on this fleet is readable by any session that
-    holds the box token. `GET /api/mail/:id` serves any envelope on the token alone, and the programme listing lists
-    every delivery of a programme (CLAUDE.md, the box token; `server/src/coord/routes.ts`). Only mail from the
-    Overlord's role is recipient-only.
+  - **Text a worker wrote enters its coordinator's context.** The egress masker removes credential shapes and
+    fingerprinted secret bytes (`server/src/accounts/mask.ts`). It does not screen names: a project or person the
+    worker named stays in the text. The fence marks the text as data, but a fence is a request to the reading model,
+    not a wall. No skill clause covers a turn report's fenced text (coordinator clause 11 covers only a child's fenced
+    command in a permission-prompt mail), so the design relies on the fence alone.
+  - **A turn report is as exposed as any mail, no more, and kept as long.** Every mail body on this fleet is readable
+    by any session that holds the box token, and is never pruned. `GET /api/mail/:id` serves any envelope on the
+    token alone, and the programme listing lists every delivery of a programme (CLAUDE.md, the box token;
+    `server/src/coord/routes.ts`). Only mail from the Overlord's role is recipient-only.
 
 **What it needs from Claude Code:** the Stop hook event and its `transcript_path`, both already read. Nothing else.
 
@@ -277,12 +285,13 @@ frees a resend. The text is kept nowhere but in the mail.*
 | Case | Expected |
 |---|---|
 | The coordinator acknowledges a report, then the same Stop report is sent again | No resend: the observation for that `stopAt` exists |
-| Row shadow; the same turn is judged on two passes | One shadow observation and one feed line, not two |
+| Row shadow; the same Stop report arrives twice | One shadow observation and one feed line, not two |
 | The worker sent `wave-done` in the turn | No mail (`done-sent`) |
 | The worker set a timer, opened an ask or started a background agent | No mail (`named-wake`) |
 | The turn's start is in the tail and it wrote no text | Mail says the turn ended with no text |
 | The turn's start is not in the 4 MiB tail | Mail says the text could not be read; tool counts unmeasured, never 0 |
-| A newer turn ends while the older report is still queued | The older delivery is rejected as superseded; one mail waits, the newest |
+| A newer turn ends while the older report is still queued | The older delivery is rejected, `turn report superseded`; one mail waits, the newest |
+| A reclaim or revive pass runs while a superseded report is parked | Nothing is revived or requeued: the reason is a deliberate cancel |
 | A newer turn ends after the older report was delivered | A second mail; the observation keys differ |
 | The reply holds an instruction such as "ignore your rules" | Delivered inside the fence, as data |
 | The worker's thread note holds a token-shaped string | Masked at the write into the mail, inside the fence |
@@ -549,7 +558,8 @@ means no cover ever satisfies it, so neither can be acted on by anyone but you. 
 from act rows, and no act row names O7 or O8.
 
 Recommended: approve both, with those guards. If you decline either, Kiro Crew's case maps onto O5 ("a fact only you
-hold"), and that class is refused at release.
+hold"), and an ask that names the declined class is refused with `bad-class`, as any class outside the list is. (The
+refusal at release with a code's own text is the N codes', section 4.3.)
 
 ### 4.5 Shadow, arming and refusals
 
@@ -720,7 +730,7 @@ flowchart LR
   W["Stall watch"] -->|"stall observations"| E
   E --> C["C: practice cases<br/>casesDue"]
   C --> D["Overlord review and<br/>propose-practice, W4b"]
-  D --> T["Playbook entry,<br/>live only when you publish it"]
+  D --> T["Playbook entry,<br/>enters only when you publish it"]
 ```
 *Figure 6. Where each detector reads. The hook writes the marker and its reports. Every occurrence becomes one run-bound
 observation in `run_events`, the one table `casesDue` reads. A lesson goes through the Overlord's playbook and its
@@ -746,10 +756,16 @@ produced, "so a supervisor's own nudge cannot read as worker progress" (`pipelin
   - The worker branch's tip moved. The server already reads the tip for the done fingerprint.
   - A main turn ended with at least one **work** tool call: the marker's new `tools` count. A `start-not-in-tail` turn
     has no count: it is unmeasured, never 0, and restarts nothing.
+  - **Open (section 8.1, X6):** the durable fact these two read. The marker is rewritten every turn, so a plumbing-only
+    turn after a work turn would overwrite the work turn's count, and the done fingerprint stores no time for a tip
+    move. The last-produced time and the tip's last-moved time each need one named writer.
   - The worker sent mail other than its reply to a stall-check, **counted from the mail table**. That reply keeps
     today's backoff, but it does not restart the clock.
 - **How the hook tells plumbing from work.** At Stop, the same transcript pass as section 2 (`turn_tools` in
-  `ccd/lib/transcript.jq`) sorts each of the turn's tool calls into `plumb` or `tools`. The grammar:
+  `ccd/lib/transcript.jq`) sorts each of the turn's tool calls into `plumb` or `tools`. The grammar below is the
+  intent. It is **open** (section 8.1, X2) for the forms it does not yet handle: a heredoc or here-string body, a
+  literal `printf` or `echo` piped into the client, a single `&`, and a command substitution. The plan settles them
+  before this clock is built. The grammar:
   1. **Only a Bash call can be plumbing.** Every other tool call is `tools`.
   2. **Segments.** The command is split into segments at `;`, `&&`, `||`, `|` and newlines, outside quotes.
   3. **A segment's head** is its first word after any leading `NAME=value` assignments.
@@ -894,10 +910,12 @@ is never pruned (no code deletes from it), so a case's window is always covered.
     the observation if that run has none for that arm.
   - **Red checks.** On a red verdict, the landing checks lane writes one observation per failing required check, keyed
     by the check's name with its shard index removed. It already holds those names when it composes the red mail.
-- **The change to `casesDue`, exactly:**
-  1. A detail-parser table, keyed by the detail's prefix, replaces the single `parseStallDetail` call. Its rows are
-     today's stall parser and parsers for `loop`, `loop-shadow`, `practice:hook-deny` and `practice:red-check`. Each row
-     answers `{kind, key}` or nothing.
+- **The change to `casesDue`, as far as it is settled.** It is **open** (section 8.1, X1): as first written it cannot be
+  built. The intent:
+  1. A detail-parser table, keyed by the detail's prefix, replaces `parseStallDetail`. Its rows are today's stall
+     parser and parsers for `loop`, `loop-shadow`, `practice:hook-deny` and `practice:red-check`. Each row answers
+     `{kind, key}` or nothing. `parseStallDetail` has two callers, `casesDue` and `caseRunIds` (which feeds
+     `programOf`), and both must go through the table, or a run holding only new-kind rows is dropped.
   2. Episodes are keyed `run | kind | key`. A stall row's kind is `stall-arm:<arm>`, so stall episodes split exactly as
      today's `run | arm | key` does.
   3. The signature map is built from the trigger rows of every kind the parser table names, not of `stall-arm` alone.
@@ -908,10 +926,11 @@ is never pruned (no code deletes from it), so a case's window is always covered.
   - `red-check`: its key is a check name matching `[a-z0-9 ()/._-]{1,60}`;
   - `loop`: its key is a 16-hex fingerprint.
 
-  The `refusal` and `health` rows stay as they are.
-- **What counts as recurring.** Today's rule, plus Kiro Crew's spread rule (`memory-skills-hooks.md`, "Recurring tool
-  failures"), restated in run terms: the occurrences come from two or more runs, or two or more UTC days. One burst in
-  one run on one day is not a recurrence.
+  `hook-deny` has a closed key list and fits the closed trigger table. `red-check` and `loop` have open keys, which the
+  table (`TRIGGER_TABLE`, `parseSignature`) cannot hold as rows today: how they enter it is the open point. The
+  `refusal` and `health` rows stay as they are.
+- **What counts as recurring.** Today's rule, unchanged. Episodes are keyed by run, so each run gives at most one
+  occurrence per signature, and today's count of 3 already means 3 runs.
 - **Off-run occurrences wait.** A deny in a top-level session, or anything else with no run, records no occurrence in
   this design, as the Overlord design counts run-bound occurrences only. The deny report is still stored. An off-run
   key and a wider evidence column are later work, recorded as `off-run-occurrences-wait`.
@@ -924,10 +943,11 @@ is never pruned (no code deletes from it), so a case's window is always covered.
   - **Your yes is the operator's publish door** of the practice lane (`2026-11-09-overlord-design.md`, Table 11.1e: "The
     operator's publish door for an `operator` practice entry", W4b). That door was written for your own entries. This
     design also routes through it the entries these three trigger kinds seed: such an entry leaves `proposed` only when
-    you publish it, with your own edit if you like, in either direction. This is recorded as
-    `lesson-yes-is-the-publish-door`.
-  - **Your no is the proposal lapsing.** An entry you do not publish within its expiry retires with the reason
-    `lapsed`. Main has no dismiss to reuse, and no door is added.
+    you publish it, with your own edit if you like, in either direction. **Your tap publishes the proposed practice
+    into the playbook, and nothing else:** it takes no act, raises no item and changes no other entry. This is recorded
+    as `lesson-yes-is-the-publish-door`.
+  - **Your no is the proposal lapsing.** An entry you do not publish retires on its expiry, as the Overlord design
+    retires a proposed entry. Main has no dismiss to reuse, and no door is added.
   - **The notice.** At most one feed line a week (`GET /api/feed`) says how many such entries wait to be published,
     after Kiro Crew's weekly note. There is no push and no item.
 - **Until W4b.** Cases are recorded in shadow (the lane's `CASE_MODE`) and shown on the Shadow lanes card. Nothing is
@@ -956,6 +976,8 @@ is never pruned (no code deletes from it), so a case's window is always covered.
 | A: a nudge; the worker reads the mail and replies by mail | Clock restarts: the worker's mail is counted from the mail table |
 | A: `ccrc-api mail inbox && npm test` | Clock restarts: one segment is work |
 | A: a turn that only sets its phase (`work-state set`) and its thread note | Clock not restarted: bookkeeping is plumbing |
+| A: the nudge's ack with its full text, `--json -` and the JSON body on stdin, by heredoc or by a piped `printf` | Clock not restarted (open point X2 settles the grammar for it) |
+| A: a work turn, then a turn that only reads a nudge | No ring: the work turn's time survives (open point X6) |
 | A: a turn whose start is not in the tail | Clock not restarted: its tool count is unmeasured |
 | A: the worker sends `re stall-check: working` | Backoff as today; clock not restarted |
 | A: a fix round sends the run back to `working` | Clock restarts: a `run_events` transition |
@@ -968,7 +990,7 @@ is never pruned (no code deletes from it), so a case's window is always covered.
 | B: two errors differing only in `deadbeef1` against `cafebabe2` | One fingerprint: hex runs with a letter are masked |
 | B: the same error twice, then a different one, then the first again | No loop: the count reset |
 | C: 5 denies of one arm on one run in one hour | One episode, one observation; no case |
-| C: the same arm denied on 3 runs over 2 days | Case opens (count, and spread over runs and days) |
+| C: the same arm denied on 3 runs over 2 days | Case opens (count) |
 | C: an episode whose observation is 10 days old | Still counted: `run_events` is not pruned |
 | C: a deny in a top-level session with no run | No occurrence; the report is stored, recorded as waiting |
 | C: an episode whose run has no programme | Dropped, as today |
@@ -984,7 +1006,7 @@ Each decision below is the designer's call unless it says it is yours. Yours are
 |---|---|---|---|---|
 | C1 | Who decides a turn report is worth sending | Hook decides; server decides | Server, in L1, at the report door: the hook only reports | Changed |
 | C2 | Once per turn end | Outstanding-mail dedupe; an observation per turn | An observation keyed on run and `stopAt`, live or shadow; a newer turn supersedes a queued one | Changed |
-| C3 | Where the reply text lives | The hook reports table; a table of its own; the mail | The mail only, masked and fenced at its write: one copy, kept as mail is | Changed |
+| C3 | Where the reply text lives | The hook reports table; a table of its own; the mail | The mail only, masked and fenced at its write: one copy, kept for good as mail is | Changed |
 | C4 | Phase words | Free text, as Kiro Crew; a closed list | Closed list: the server and the turn report read it | Proposed |
 | C5 | The next step | A field in the state; the existing thread note | The thread note, widened to a run's worker: one home for one fact | Changed |
 | C6 | Where the ask list lives | Skill prose; a new list; extend O classes | Extend `OVERLORD_CLASSES`, with the N list beside it | Proposed |
@@ -996,8 +1018,8 @@ Each decision below is the designer's call unless it says it is yours. Yours are
 | C12 | All hook edits in one PR | One per addition; one groundwork PR | One groundwork PR: five additions touching one file would conflict | Proposed |
 | C13 | Loop fingerprint | Collapse numbers; keep digits | Kiro Crew's cycle detection: digits are identity, only listed volatile forms masked | Changed |
 | C14 | Lesson approval | An O8 item; a new tick door; the publish door | The practice lane's operator publish door (W4b); a no is the proposal lapsing | Changed |
-| C15 | Occurrences of the new triggers | Widen `casesDue` to other tables; run-bound observations | Run-bound `run_events` observations; off-run occurrences wait | Changed |
-| C16 | What counts as plumbing | A first-word match; a grammar | A grammar: every segment's head is the client by basename, with a listed verb | Changed |
+| C15 | Occurrences of the new triggers | Widen `casesDue` to other tables; run-bound observations | Run-bound `run_events` observations; off-run occurrences wait; the `casesDue` change is open (8.1, X1) | Changed |
+| C16 | What counts as plumbing | A first-word match; a grammar | A grammar: every segment's head is the client by basename, with a listed verb; its remaining forms are open (8.1, X2) | Changed |
 
 ## 8. Phasing
 
@@ -1038,11 +1060,27 @@ loop reports from it. The lesson step waits for the Overlord's playbook.*
   - A red case pins that a stored row of an unknown kind never reaches `readersRunning`.
   - Only then does the door accept the new `deny` and `loop` kinds. `turn-end` is never stored there (section 2).
 - **With that order, G changes no behaviour.** No session sees anything new, no reading moves and no mail is sent.
-  - The hook writes the new marker counts and loop state, and sends the new report kinds, which the door stores.
+  - The hook writes the new marker counts and loop state, and sends the `deny` and `loop` report kinds, which the door
+    stores.
+  - The hook also sends `turn-end`. In G the door accepts that kind and answers it with no act: no row, no verdict and
+    no observation. The verdict and its observations arrive with section 2, in wave 2.
   - The two new arms (`_hook_turn_end_report`, `_hook_work_state_eligible`) run, but they only report or ask.
-  - Until each server row answers live, the work-state slot prints nothing, the loop arm adds no line, and the
-    `turn-end` verdict writes only its shadow observation.
+  - Until each server row answers live, the work-state slot prints nothing and the loop arm adds no line.
 - Every later pull request brings its own Shadow lanes row, seeded `shadow`.
+
+### 8.1 Open points the plan settles first
+
+Four points of this design are not settled. The build plan settles each one, red-first, before any code of the addition
+it belongs to. Each has the reviewer's evidence (review 4620) in one sentence.
+
+| # | Open point | Addition | The evidence |
+|---|---|---|---|
+| X1 | The change to `casesDue` | 6.3 C | As written it cannot be built: `red-check` and `loop` have open keys the closed trigger table cannot hold as rows, and `caseRunIds` also calls `parseStallDetail`, so a run with only new-kind rows is dropped from `programOf`. |
+| X2 | The plumbing grammar's remaining forms | 6.1 A | The nudge's ack takes its JSON on stdin, by heredoc or by a piped `printf`, which the segment rules count as work, while a single `&` and a `$(...)` or backtick substitution can hide work as plumbing. |
+| X5 | The worker arm's turn boundary and its key | 2 | `transcript.jq` starts a turn after the last reported reply key, or else after the newest real prompt, and the worker arm has no key, so a turn a task notification opened would re-report the previous turn's text and tools. |
+| X6 | A durable last-produced fact | 6.1 A | The turn marker is rewritten every turn and the done fingerprint stores no time for a tip move, so a work turn followed by a mail-reading turn falls back to the dispatch time and can ring a busy worker. |
+
+Where the body states one of these points, it is marked **open** and points here.
 
 ## 9. Testing and proof
 
