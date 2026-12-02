@@ -174,8 +174,14 @@ Each row was made with the edit tool, measured red through `ccrc test` with the 
 | (b) the verb's other arm | `name` prints the second name on every verdict that is not `ours` | `ccrc-second-names`: foreign; absent, idle, stale and unmeasured. `ccrc-doctor-second-names`: foreign, absent |
 | (c) absent read as ours | the verb's test is `!= foreign` in place of `= ours` | `ccrc-second-names`: absent, idle, stale and unmeasured. `ccrc-doctor-second-names`: absent |
 | (d) doctor's fallback | `_dr_proved_name` prints nothing, not the old name, when the decider gives no answer | `ccrc-doctor-second-names`: the no-decider case |
-| (e) doctor judges a name itself | `DR_CCRC=overlord`, the decider never asked | `ccrc-doctor-second-names`: 6 cases, the foreign, owed and stamped WARNs of PR B's describe among them, and foreign, absent and the no-decider case |
+| (e) doctor judges a name itself | `_dr_ask_names` sets `DR_CCRC=overlord`, the decider never asked | `ccrc-doctor-second-names`: 6 cases, the foreign, owed and stamped WARNs of PR B's describe among them, and foreign, absent and the no-decider case |
 | (f) the placeholder sentence (F6) | the remedy's tag sentence is dropped where the stamp names no version | `ccrc-doctor-second-names`: the foreign and the owed WARN, and the ours case |
+| (g) `cmd_doctor` never asks | the one `_dr_ask_names` line in `cmd_doctor` removed | `ccrc-doctor-fleet-box` (pools): 2 cases; `ccrc-doctor-exposure` (docs): 2 cases. Each pins an `ovd` remedy through a whole `ccrc doctor` run |
+| (h) the ask at source time | the table's defaults replaced by a top-level ask | `ccrc-doctor-second-names`: the no-decider case (its sourcing-asks-nothing half); `single-definition/kernel-tail-cadence`: "nothing runs at source time" |
+
+Rows (a) to (c) and (f) were measured on the first shape, which asked at source time. The verb's rows do not depend on
+where doctor asks; doctor's half of them runs through the suite's `check`, which now asks as `cmd_doctor` does. Rows (d),
+(e), (g) and (h) were measured on the final shape.
 
 ## What ran
 
@@ -198,8 +204,19 @@ ratchet never ran.
   without sourcing the file, so `DR_CCRC` was unbound under `set -u`. Their harnesses now set both names to the old ones,
   and they re-ran green: codex-fix 76 and codex-direct 124. The third, core-state, timed out once under load and re-ran
   green alone: 74.
+- **Third pass, the readers of doctor's text outside the doctor suites.** Green: ccrc-cli 38, ccrc-models 210,
+  ccrc-settings-census 22, ccrc-token-sync 93, ccrc-codex-lifecycle 108, census-w8/cadence 12, ccrc-account 375.
+- **The pull request's first run, red** (tip 6202979018). Three server shards failed:
+  - the two doctor source-time guards (see "How doctor asks");
+  - `runbook-holds`, whose dated stage-2 runbook quotes the wrappers remedy from the table. It now reads the template with
+    `$DR_CCRC` replaced by `ccrc`, the name its box (from before the second names) proves.
+
+  After the ask moved into `cmd_doctor`, these were green: ccrc-doctor-second-names 15,
+  single-definition/kernel-tail-cadence 6, census-w8/cadence 12, codex-fix 76, codex-direct 124, growth-check 63,
+  exposure 34 and fleet-box 23 (filtered as above), codex-host 60 (filtered, after its two direct runners asked as
+  `cmd_doctor` does), ccrc-doctor-core 118, runbook-holds 23 and ccrc-cli 38.
 - **Shellcheck**, on the changed shell files alone: `ccd/ccrc-second-names` 0 findings, as on main; `ccd/ccrc-doctor-checks`
-  68, against 69 on main. `bash -n` is clean on both.
+  68, against 69 on main; `ccd/ccrc` 146, as on main. `bash -n` is clean on all three.
 
 ## Departures
 
