@@ -55,6 +55,7 @@ and at the policy point. This is not a follow-up of the Kit programme.
 | — | The tools door records nothing in the ring and takes no budget; it offers a hand launch its read tools only | It calls no service. |
 | — | The same outer limiter as the proxy (1200 a minute) on both doors, and the body errors in ccrc's refusal words | A token holder's flood is not counted by the gateway's budget, which charges only a pass. |
 | `opts(route)` helper with the token check inside | Each registration passes its own `checkMailToken` verdict, as the proxy's do | The census reads a lane by the check inside its registration. |
+| — | The other-lanes census gains one door class, `linear-entry`, for the call door; the tools door is `stays-open` | The call door is not a Table 1 lane of its own: a live pass reaches `linearProxyAnswer` with the caller's id, whose one `refuseOtherLane` refuses the Overlord's session a write. `gateway-routes.test.ts` pins it end to end. |
 
 ## 4. What the record holds
 
@@ -70,4 +71,5 @@ across a pass, a mismatch, a missing record and a shadow call; planting the cred
 - `ccrc-mcp` lists through `/api/gateway/tools` and calls through `/api/gateway/call` via `ccrc-api`.
 - The deny lists gain the credential directory inside the existing account-secret line.
 - The built-in package `ccrc-linear@builtin` names the service in a kit.
-- CLAUDE.md's box-token bullet names the two doors (after #3980 lands, whose holder edits the same bullet).
+- CLAUDE.md's box-token bullet already names the two doors (this PR, after #3980 landed); PR B adds what the fleet side
+  changes there, if anything.
