@@ -137,13 +137,15 @@ home of each fact this plan builds:
 
 ## Deviation numbers
 
-Four numbers were issued for this wave: D-9269 to D-9272. Each is defined once, below, in the commit that needs it.
-An unused number is never written. The expected rows are:
+The coordinator issued a block of numbers for this wave. Each one used is defined once, in "Deviations found" below, in
+the commit that needs it, and an unused number is never written. The build used two:
 
-| Step | Rows | What each records |
+| Step | Number | What it records |
 |---|---|---|
-| B2 | 1 | `docs-where` as a ccd read legitimately different from `docs-tree`'s resolution: one batched probe of many refs for one path. It reuses that resolution's rules and writes none of its own |
-| B6 | 1 | the redirect note's optional list of other branches: one field on an existing note, not a second banner mechanism |
+| B2 | D-9269 | `docs-where` as a ccd read legitimately different from `docs-tree`'s resolution (one batched probe of many refs for one path, reusing that resolution's rules), and the growth waiver it needs |
+| B7 | D-9270 | the "Also on:" overflow sentence, which cannot give a number past the twelve the lookup lists |
+
+The redirect note's list of other branches needed no number: it is one field on the existing note, not a second banner.
 | any | 0 to 2 | a finding of the build, if any |
 
 ---
