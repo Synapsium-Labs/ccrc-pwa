@@ -100,7 +100,7 @@ const REASON_TEXT: Record<PrReason, string> = {
   // re-binding the PR to a name nobody chose. The copy names the remedy,
   // because unlike every other reason here this one is fixed by the operator
   // rather than by waiting.
-  'branch-drift': 'ccrc’s registry and git disagree about this workspace’s branch, so its PR was not measured. Reconcile with `ccd ws-rename`.',
+  'branch-drift': 'ccrc’s registry and git disagree about this workspace’s branch, so its PR was not measured. Reconcile with `ovd ws-rename`.',
   // The two that split off `error` (measured on a live repo, 2026-08-26). Both
   // are failed reads like the eight above, and both say something `error`
   // could not: WHOSE fault it was, and therefore what happens next. This one

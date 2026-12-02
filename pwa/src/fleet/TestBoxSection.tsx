@@ -55,7 +55,7 @@ export const TESTBOX_TEXT = {
   legend: 'Remote runs',
   on: 'On',
   off: 'Off',
-  switchNote: 'When on, ccrc test sends each run it can to the test box, and runs it here whenever the box cannot take it.',
+  switchNote: 'When on, overlord test sends each run it can to the test box, and runs it here whenever the box cannot take it.',
   switchUnknown: 'The server could not read the switch, so neither position is checked.',
   state: (summary: string) => `State: ${summary}`,
   offNote: 'No test box is set up, so every run stays on this host.',

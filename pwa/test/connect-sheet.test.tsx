@@ -127,7 +127,7 @@ describe('the door (D-5522)', () => {
     // Each narrowing's copy line, or none, as written (fix round 1): one that exists, changes nothing run alone and says
     // something true on the box that sees it. Literals, so a changed command is a red case here, not only a new string.
     const cases: [AccountsConnect | null, boolean, string, string | null][] = [
-      [null, true, DOOR_NARROWED['gate-dark'].text, 'ccrc passwd'],
+      [null, true, DOOR_NARROWED['gate-dark'].text, 'overlord passwd'],
       [{ ...FRESH(), origin: 'insecure' }, true, DOOR_NARROWED['insecure-origin'].text,
         "grep -sHE '^[[:space:]]*CCRC_(ORIGIN|RP_ID|AUTH|COOKIE_INSECURE)=' ~/.ccrc/ccrc.env ~/.ccrc/exposure.env"],
       [{ ...FRESH(), accountOps: 'unsupported', caps: [] }, true, DOOR_NARROWED.unsupported.text, null],
@@ -349,18 +349,23 @@ describe('the door (D-5522)', () => {
     expect(within(box() as HTMLElement).queryByRole('button', { name: /Copied/ })).toBeNull();
   });
 
-  it('the localhost route names ccrc auth on in the gate-dark reason only, and the insecure-origin reason is true on its box (wave 181)', () => {
+  it('the localhost route names overlord auth on in the gate-dark reason only, and the insecure-origin reason is true on its box (wave 181)', () => {
     // Literals, so a changed sentence is a red case here, not only a new string.
-    const local = 'Used only at localhost on the box itself: once a passphrase is set (ccrc passwd sets it), run ccrc auth on '
+    const local = 'Used only at localhost on the box itself: once a passphrase is set (overlord passwd sets it), run overlord auth on '
       + 'there: it turns sign-in on, restarts the server and prints the address to open.';
     expect(DOOR_NARROWED['gate-dark'].more!.lines).toContain(local);
-    expect(LOCAL_ARMING).toContain('ccrc auth on');
+    // The commands are named by their new names, and the list closes with the one sentence that the old ones still work
+    // (rebrand phase 3 C2.2).
+    expect(DOOR_NARROWED['gate-dark'].more!.lines.at(-1)).toBe('The old names keep working: ccrc, ccd and ccrc-api run '
+      + 'wherever they are installed, and where overlord, ovd or overlord-api is placed beside one, the two names run the '
+      + 'same installed file.');
+    expect(LOCAL_ARMING).toContain('overlord auth on');
     expect(LOCAL_ARMING).not.toMatch(/restart the server|by hand/);
     // The insecure-origin box is armed with a plain-HTTP origin that is not localhost, where the verb refuses: its
     // reason never offers the verb, and it says the cookie key, the two files and the unit.
     const insecure = DOOR_NARROWED['insecure-origin'].more!.lines.join(' ');
     expect(insecure).not.toContain(LOCAL_ARMING);
-    expect(insecure).not.toContain('ccrc auth');
+    expect(insecure).not.toMatch(/\b(?:ccrc|overlord) auth\b/);
     expect(insecure).toContain('CCRC_COOKIE_INSECURE');
     expect(insecure).toContain('~/.ccrc/exposure.env (the later file wins)');
     expect(insecure).toContain('or in the unit itself');
