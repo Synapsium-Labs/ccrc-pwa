@@ -116,6 +116,19 @@ describe('Icon', () => {
     }
   });
 
+  // The overview card's rows (desktop polish wave 221, spec §2.7): the History and Browser tools doors and the PR row each
+  // lead with an icon for their kind. Each is vendored, and each draws.
+  it("the overview card's row icons are vendored", () => {
+    const GEOMETRIC = new Set(['path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse']);
+    for (const name of ['history', 'app-window', 'git-pull-request'] as const) {
+      expect(Object.keys(ICONS), name).toContain(name);
+      const { container, unmount } = render(<Icon name={name} size={16} />);
+      const drawn = [...container.querySelector('svg')!.children].filter((c) => GEOMETRIC.has(c.tagName.toLowerCase()));
+      expect(drawn.length, `${name} draws at least one geometric child`).toBeGreaterThan(0);
+      unmount();
+    }
+  });
+
   it('the vendored set ships its licence and names its lucide version', () => {
     const licence = readFileSync(path.join(ROOT, 'ui/src/icons/LICENSE.lucide'), 'utf8');
     expect(licence).toMatch(/^ISC License/);

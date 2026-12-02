@@ -288,7 +288,16 @@ function statusArm(item: MailSummary, held: { gate: string; forMs: number } | nu
  *  testable at a fixed epoch otherwise. The hook is called UNCONDITIONALLY and
  *  overridden after — a hook behind a `??` would be a hook behind a condition,
  *  which React forbids and which no test would catch until the prop was used. */
-export function MailStrip({ mail, now: nowProp }: { mail: MailSummary[]; now?: number }): ReactNode {
+export function MailStrip({ mail, now: nowProp, rowsOnly = false }: {
+  mail: MailSummary[];
+  now?: number;
+  /** The overview card's strip (desktop polish wave 221): every row drawn, open, with no head of its own, because the
+   *  card's section heading is the one fold over mail; each row carries its one-line text as its `title`, for a row the
+   *  card cuts with an ellipsis. No row is left out, so every row's own status line still says what the head's marks
+   *  would. Absent (the chat's strip), the strip is exactly as it was: a head, closed by default, its marks over every
+   *  delivery, no row titles. */
+  rowsOnly?: boolean;
+}): ReactNode {
   // 30s, matching FleetHostBanner: the coarsest span `elapsedWords` prints is
   // a minute, so a faster tick would re-render without ever changing a word.
   const tick = useNow(30_000);
@@ -299,6 +308,58 @@ export function MailStrip({ mail, now: nowProp }: { mail: MailSummary[]; now?: n
   const held = mail.map((item) => heldGate(item, now));
   const arm = mail.map((item, i) => statusArm(item, held[i]!));
   const heldCount = arm.filter((a) => a === 'held').length;
+
+  const rows = mail.map((item, i) => (
+    <li
+      key={item.id}
+      className="mail-strip-row"
+      data-state={item.state}
+      title={rowsOnly ? `${item.fromId} · ${item.kind} · ${item.subject}` : undefined}
+    >
+      <span className="mail-strip-from">{item.fromId}</span>
+      <span className="mail-strip-kind">{item.kind}</span>
+      <span className="mail-strip-subject">{item.subject}</span>
+      {/* ONE status line per row, and `statusArm` — not this JSX — is
+          where the precedence lives, so the head's count and the row's
+          line cannot drift apart. Reading the arm here rather than
+          re-deciding it is the whole point. A rejected delivery is
+          terminal and says so; a queued-but-blocked one is still being
+          retried and says how much room is left. Rendering both would
+          state two different fates for one message. */}
+      {arm[i] === 'abandoned' ? (
+        <span className="mail-strip-abandoned" title="The delivery lane gave up retrying this before it was acked.">
+          undeliverable — act on it directly
+        </span>
+      ) : arm[i] === 'parked' ? (
+        <span className="mail-strip-blocked mail-strip-parked" title="Parked, not lost: the lane retries it and delivers it the moment this session's input box changes. It is rejected only after 24 h parked.">
+          parked — this session's input box would not take it; it lands when the box is submitted or cleared
+        </span>
+      ) : arm[i] === 'blocked' ? (
+        <span className="mail-strip-blocked" title="The lane is still retrying. Clear this session's input box and it will land.">
+          {blockedLine(item)}
+        </span>
+      ) : arm[i] === 'held' ? (
+        <span className="mail-strip-held" title="Nothing has failed. The delivery lane keeps re-offering this message and one gate keeps declining it.">
+          {heldLine(held[i]!)}
+        </span>
+      ) : null}
+      {/* Artifacts are PATHS, never payloads (spec §1) — so they render
+          as paths, in the machine's voice, and nothing here fetches one. */}
+      {item.artifacts.length > 0 && (
+        <ul className="mail-strip-artifacts">
+          {item.artifacts.map((p) => <li key={p}>{p}</li>)}
+        </ul>
+      )}
+    </li>
+  ));
+
+  if (rowsOnly) {
+    return (
+      <section className="mail-strip mail-strip--open mail-strip--rows" aria-label="Mail">
+        <ol className="mail-strip-rows">{rows}</ol>
+      </section>
+    );
+  }
 
   return (
     <CollapsibleStrip
@@ -342,44 +403,7 @@ export function MailStrip({ mail, now: nowProp }: { mail: MailSummary[]; now?: n
         </>
       }
     >
-      {mail.map((item, i) => (
-        <li key={item.id} className="mail-strip-row" data-state={item.state}>
-          <span className="mail-strip-from">{item.fromId}</span>
-          <span className="mail-strip-kind">{item.kind}</span>
-          <span className="mail-strip-subject">{item.subject}</span>
-          {/* ONE status line per row, and `statusArm` — not this JSX — is
-              where the precedence lives, so the head's count and the row's
-              line cannot drift apart. Reading the arm here rather than
-              re-deciding it is the whole point. A rejected delivery is
-              terminal and says so; a queued-but-blocked one is still being
-              retried and says how much room is left. Rendering both would
-              state two different fates for one message. */}
-          {arm[i] === 'abandoned' ? (
-            <span className="mail-strip-abandoned" title="The delivery lane gave up retrying this before it was acked.">
-              undeliverable — act on it directly
-            </span>
-          ) : arm[i] === 'parked' ? (
-            <span className="mail-strip-blocked mail-strip-parked" title="Parked, not lost: the lane retries it and delivers it the moment this session's input box changes. It is rejected only after 24 h parked.">
-              parked — this session's input box would not take it; it lands when the box is submitted or cleared
-            </span>
-          ) : arm[i] === 'blocked' ? (
-            <span className="mail-strip-blocked" title="The lane is still retrying. Clear this session's input box and it will land.">
-              {blockedLine(item)}
-            </span>
-          ) : arm[i] === 'held' ? (
-            <span className="mail-strip-held" title="Nothing has failed. The delivery lane keeps re-offering this message and one gate keeps declining it.">
-              {heldLine(held[i]!)}
-            </span>
-          ) : null}
-          {/* Artifacts are PATHS, never payloads (spec §1) — so they render
-              as paths, in the machine's voice, and nothing here fetches one. */}
-          {item.artifacts.length > 0 && (
-            <ul className="mail-strip-artifacts">
-              {item.artifacts.map((p) => <li key={p}>{p}</li>)}
-            </ul>
-          )}
-        </li>
-      ))}
+      {rows}
     </CollapsibleStrip>
   );
 }

@@ -56,15 +56,18 @@ function HelpersBody({ store, fold }: { store: SessionStore; fold: boolean }): R
   return (
     <InspectorSection id="helpers" title="Helpers" count={view.main.length + view.finished.length} fold="helpers">
       <div id={listId}>
-        <HelpersPanel view={drawnView} reports={reports} onReport={onReport} />
+        <HelpersPanel view={drawnView} reports={reports} onReport={onReport} oneLine />
       </div>
       <ShowMore more={rows.more} expanded={expanded} onToggle={() => setExpanded((v) => !v)} controls={listId} />
     </InspectorSection>
   );
 }
 
-/** In the rail: the same rows, always open, under the section's heading. `fold`: the overview card's section, with its
- *  count (every row, running and finished) and its fold of the running rows (A1). */
+/** Without `fold` (the suites' `InspectorSections()`): the same rows, always open, under the section's heading. `fold`: the
+ *  overview card's section, with its count (every row, running and finished), the heading's fold (wave H), its first
+ *  `OVERVIEW_ROWS` running rows then See all (A1), and each row on one line (`oneLine`, wave H): the glyph and label cut
+ *  with an ellipsis, line 2 visually hidden but read, the whole row in its `title`. Opening a row shows its report or
+ *  detail as before. */
 export function HelpersSection({ fold = false }: { fold?: boolean } = {}): ReactNode {
   const session = useInspectorSession();
   return session === null ? null : <HelpersBody store={session.store} fold={fold} />;

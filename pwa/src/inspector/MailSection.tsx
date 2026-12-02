@@ -5,10 +5,12 @@
 // No mail renders nothing (desktop polish T3d, D-6334).
 //
 // The overview card draws the same section with `fold` (session overview card, plan wave A, task A1): the mail count
-// beside the heading. The section folds NOTHING itself (wave B, B0: review 4450 F1, the coordinator's ruling): `MailStrip`
-// is its own fold, closed by default, and its count, newest headline and parked, blocked and held marks are read over the
-// list it is handed, so it is handed every delivery and the heading's count is the strip's. A slice would hide an older
-// delivery's parked mark while the strip is closed. The rail passes nothing and draws no count.
+// beside the heading, and the heading folds the section (wave H). The section CUTS NO ROW (wave B, B0: review 4450 F1, the
+// coordinator's ruling; kept in wave H as the departure `card-mail-unsliced`, the coordinator's ruling on wave 221): the
+// strip is handed every delivery, so a status mark is never read over a slice. In the card the heading's fold is the one
+// fold over mail, so the strip draws its rows open with no head of its own (`rowsOnly`), each row titled with its one
+// line, which the card cuts with an ellipsis; every row's own status line says what the chat strip's head marks would.
+// The suites' section passes nothing: the chat's strip, a head closed by default, and no count.
 import { useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { MailStrip } from '@ccrc/ui';
@@ -21,7 +23,7 @@ function MailBody({ store, fold }: { store: SessionStore; fold: boolean }): Reac
   if (mail.length === 0) return null;
   return (
     <InspectorSection id="mail" title="Mail" count={fold ? mail.length : undefined} fold={fold ? 'mail' : undefined}>
-      <MailStrip mail={mail} />
+      <MailStrip mail={mail} rowsOnly={fold} />
     </InspectorSection>
   );
 }

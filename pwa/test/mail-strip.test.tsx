@@ -601,3 +601,33 @@ describe('the strip names the gate holding a delivery (D-792)', () => {
     });
   });
 });
+
+// Desktop polish wave 221 (the coordinator's ruling on the card's mail): the overview card draws the strip with `rowsOnly`,
+// every row open under no head of its own, each titled with its one line. The chat's strip passes nothing and must stay
+// exactly as it was. RED FIRST, both ways:
+//   the chat strip opened by default, or its rows titled ................... "the chat's strip, without rowsOnly, is as it was"
+//   the card's strip with a head, a fold of its own, a row left out ........ "rowsOnly draws every row open, no head, each titled"
+describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
+  const MAIL = [m({ id: 1, deliveryId: 1, subject: 'first' }), m({ id: 2, deliveryId: 2, at: T0 - 10_000, subject: 'second' })];
+
+  it("the chat's strip, without rowsOnly, is as it was: a head closed by default, no row drawn, no row titled", () => {
+    const { container } = render(<MailStrip mail={MAIL} now={T0} />);
+    const head = container.querySelector('.mail-strip-head')!;
+    expect(head).toHaveAttribute('aria-expanded', 'false');
+    expect(container.querySelector('.mail-strip-row')).toBeNull();
+    expect(container.querySelector('.mail-strip--rows')).toBeNull();
+    fireEvent.click(head);
+    const rows = [...container.querySelectorAll('.mail-strip-row')];
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(r.hasAttribute('title')).toBe(false);
+  });
+
+  it('rowsOnly draws every row open, no head and no fold of its own, each titled with its one line', () => {
+    const { container } = render(<MailStrip mail={MAIL} now={T0} rowsOnly />);
+    expect(container.querySelector('.mail-strip-head')).toBeNull();
+    expect(container.querySelector('[aria-expanded]')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Mail' })).toHaveClass('mail-strip--rows');
+    const rows = [...container.querySelectorAll('.mail-strip-row')];
+    expect(rows.map((r) => r.getAttribute('title'))).toEqual(['coordinator · question · first', 'coordinator · question · second']);
+  });
+});

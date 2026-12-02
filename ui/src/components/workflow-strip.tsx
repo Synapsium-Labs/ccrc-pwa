@@ -298,9 +298,23 @@ function Report({ answer, cutNote }: { answer: HelperReportView | undefined; cut
   );
 }
 
-function HelperRow({ it, now, finished, cutNote, reports, onReport }: {
+/** A row's whole text on one line, for its `title` where the overview card draws it on one line (`oneLine`): what it is,
+ *  then line 2's words, each from the same functions line 2 draws from. */
+function rowTitle(it: HelperItem, finished: boolean, elapsed: string | null, now: number): string {
+  if (finished) {
+    const f = finishedFacts(it);
+    return present([whatOf(it), ...f.state, f.prose]).join(SEP);
+  }
+  const activity = activityWords(it.kind === 'agent' ? it.agent.lastActivityAt : it.workflow.lastActivityAt, now);
+  return present([whatOf(it), ...mainFacts(it), ...mainState(it), elapsed, activity?.text ?? null, tokensOf(it)]).join(SEP);
+}
+
+function HelperRow({ it, now, finished, cutNote, reports, onReport, oneLine }: {
   it: HelperItem; now: number; finished: boolean; cutNote: string;
   reports: Readonly<Record<string, HelperReportView>>; onReport: (id: string) => void;
+  /** The overview card's row (desktop polish wave 221): line 2 stays in the DOM, visually hidden (`sr-only`, so a screen
+   *  reader still hears every fact), and the row's whole text is its `title`. Absent, the row is as it was. */
+  oneLine: boolean;
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const hasReport = finished && it.kind === 'agent' && it.agent.hasReport;
@@ -319,7 +333,12 @@ function HelperRow({ it, now, finished, cutNote, reports, onReport }: {
   const tokens = finished ? null : tokensOf(it);
   const what = <span className="helper-what">{whatOf(it)}</span>;
   return (
-    <li className="helper-row" data-helper-row={it.id} data-state={it.kind === 'agent' ? it.agent.state : it.workflow.state}>
+    <li
+      className="helper-row"
+      data-helper-row={it.id}
+      data-state={it.kind === 'agent' ? it.agent.state : it.workflow.state}
+      title={oneLine ? rowTitle(it, finished, elapsed, now) : undefined}
+    >
       <Glyph it={it} />
       {opens ? (
         <button type="button" className={`helper-open ${FOCUS_RING}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>{what}</button>
@@ -328,7 +347,7 @@ function HelperRow({ it, now, finished, cutNote, reports, onReport }: {
       {w !== null && w.state === 'running' && (
         <span className="helper-bar"><Meter {...meterOf(w)} /></span>
       )}
-      <span className="helper-line2">
+      <span className={oneLine ? 'helper-line2 sr-only' : 'helper-line2'}>
         {finished
           ? <Line2 {...finishedFacts(it)} elapsed={null} activity={null} tokens={null} />
           : (
@@ -345,10 +364,12 @@ function HelperRow({ it, now, finished, cutNote, reports, onReport }: {
 }
 
 /** The main list and the finished fold, as list items of the caller's `<ol>`: the strip's rows and the rail's list. */
-export function HelpersList({ view, reports, onReport }: {
+export function HelpersList({ view, reports, onReport, oneLine = false }: {
   view: HelpersView;
   reports: Readonly<Record<string, HelperReportView>>;
   onReport: (id: string) => void;
+  /** Each row on one line (`HelperRow`'s `oneLine`): the overview card's. */
+  oneLine?: boolean;
 }): ReactNode {
   const [foldOpen, setFoldOpen] = useState(false);
   const ticking = view.main.length > 0;
@@ -358,7 +379,7 @@ export function HelpersList({ view, reports, onReport }: {
       {view.main.length > 0 && (
         <li className="helpers-main-item">
           <ol className="helpers-main">
-            {view.main.map((it) => <HelperRow key={`${it.kind}:${it.id}`} it={it} now={now} finished={false} cutNote={view.cutNote} reports={reports} onReport={onReport} />)}
+            {view.main.map((it) => <HelperRow key={`${it.kind}:${it.id}`} it={it} now={now} finished={false} cutNote={view.cutNote} reports={reports} onReport={onReport} oneLine={oneLine} />)}
           </ol>
         </li>
       )}
@@ -369,7 +390,7 @@ export function HelpersList({ view, reports, onReport }: {
           </button>
           {foldOpen && (
             <ol className="helpers-finished">
-              {view.finished.map((it) => <HelperRow key={`${it.kind}:${it.id}`} it={it} now={now} finished cutNote={view.cutNote} reports={reports} onReport={onReport} />)}
+              {view.finished.map((it) => <HelperRow key={`${it.kind}:${it.id}`} it={it} now={now} finished cutNote={view.cutNote} reports={reports} onReport={onReport} oneLine={oneLine} />)}
             </ol>
           )}
         </li>
@@ -423,12 +444,14 @@ export function HelpersStrip({ view, reports, onReport }: {
   );
 }
 
-/** The same section in a column of its own (the inspector rail at 1600 px and up): always open, no head of its own (the
- *  rail's section heading is the title), the counts and notes as one line. */
-export function HelpersPanel({ view, reports, onReport }: {
+/** The same section in a column of its own (the overview card): always open, no head of its own (the section's heading
+ *  is the title), the counts and notes as one line. `oneLine` (desktop polish wave 221): each row on one line, its whole
+ *  text in its `title` and line 2 visually hidden but read (`HelperRow`); absent, the rows are as they were. */
+export function HelpersPanel({ view, reports, onReport, oneLine = false }: {
   view: HelpersView;
   reports: Readonly<Record<string, HelperReportView>>;
   onReport: (id: string) => void;
+  oneLine?: boolean;
 }): ReactNode {
   return (
     <div className="helpers-strip helpers-strip--panel">
@@ -436,7 +459,7 @@ export function HelpersPanel({ view, reports, onReport }: {
         <p className="helpers-panel-head">{[view.count, ...view.notes].filter((x) => x !== null).join(' · ')}</p>
       )}
       <ol className="helpers-rows">
-        <HelpersList view={view} reports={reports} onReport={onReport} />
+        <HelpersList view={view} reports={reports} onReport={onReport} oneLine={oneLine} />
       </ol>
     </div>
   );

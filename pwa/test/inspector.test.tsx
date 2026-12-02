@@ -535,10 +535,11 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     expect(screen.getByRole('heading', { level: 2, name: `Tasks ${OVERVIEW_ROWS}` })).toBeInTheDocument();
   });
 
-  // Wave B, B0 (review 4450 F1, the coordinator's ruling): the strip is its own fold, closed by default, and it says its
-  // count, its newest headline and its parked, blocked and held marks over EVERY delivery. The section hands it the whole
-  // list and folds nothing, so the heading's count is the strip's and a parked delivery past the fifth is still marked.
-  it("Mail hands MailStrip every delivery and folds nothing: the strip's own fold, count and marks cover them all", () => {
+  // Wave B, B0 (review 4450 F1, the coordinator's ruling), kept in wave H as the departure `card-mail-unsliced`: the
+  // section hands the strip EVERY delivery and cuts no row, so no status mark is read over a slice. In the card the
+  // heading is the one fold over mail, so the strip draws every row open with no head of its own (`rowsOnly`), each row
+  // titled with its one line, and a parked delivery past the fourth says so on its own row.
+  it('Mail hands the strip every delivery and cuts no row: every row drawn, each titled, a parked one past the fourth marked', () => {
     const EIGHT: MailSummary[] = Array.from({ length: 8 }, (_, i) => ({
       ...MAIL[0]!, id: 200 + i, deliveryId: 200 + i, at: Date.now() - 1_000 * i, subject: `note ${i}`,
       ...(i === 6 ? { state: 'queued', parkedAt: Date.now() - 60_000 } : {}),
@@ -547,14 +548,56 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     setSectionFolded('mail', false);
     const { container } = render(<MailSection fold />);
     expect(screen.getByRole('heading', { level: 2, name: 'Mail 8' })).toBeInTheDocument();
-    // The strip is closed: no row is drawn, and its head counts all eight.
-    expect(container.querySelector('.mail-strip-row')).toBeNull();
-    expect(container.querySelector('.mail-strip-count')?.textContent).toBe('8');
-    // The parked delivery is the seventh, past OVERVIEW_ROWS, and the closed strip still marks it.
-    expect(OVERVIEW_ROWS).toBeLessThan(7);
-    expect(container.querySelector('.mail-strip-parked-mark')).not.toBeNull();
-    // The section offers no fold of its own over the strip's.
+    // Every row drawn, open: no head, no fold of the strip's own, no See all.
+    const rows = [...container.querySelectorAll('.mail-strip-row')];
+    expect(rows).toHaveLength(8);
+    expect(container.querySelector('.mail-strip-head')).toBeNull();
     expect(container.querySelector('.insp-more')).toBeNull();
+    // Each row carries its one line as its title, and its text in the DOM.
+    expect(rows[0]).toHaveAttribute('title', 'coordinator · question · note 0');
+    expect(rows[0]!.querySelector('.mail-strip-subject')?.textContent).toBe('note 0');
+    // The parked delivery is the seventh, past OVERVIEW_ROWS, and its own row says so.
+    expect(OVERVIEW_ROWS).toBeLessThan(7);
+    expect(rows[6]!.querySelector('.mail-strip-parked')).not.toBeNull();
+  });
+
+  it('Tasks rows are one line in the card: the description visually hidden but read, both in the row\'s title', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: PLAN }));
+    const { container, unmount } = render(<TasksSection fold />);
+    const row = container.querySelector<HTMLElement>('.insp-task[data-status="completed"]')!;
+    expect(row).toHaveAttribute('title', 'write the spec · why write the spec');
+    const detail = row.querySelector('.insp-task-detail')!;
+    expect(detail.textContent).toBe('why write the spec');
+    expect(detail.classList.contains('sr-only')).toBe(true);
+    unmount();
+    // Without `fold` (the suites' section) every row is as it was: the description shown, no title.
+    const open = render(<TasksSection />).container;
+    const plain = open.querySelector<HTMLElement>('.insp-task[data-status="completed"]')!;
+    expect(plain.hasAttribute('title')).toBe(false);
+    expect(plain.querySelector('.insp-task-detail')!.classList.contains('sr-only')).toBe(false);
+  });
+
+  it('a list of six shows four and See all, which opens six and Show fewer', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN.slice(0, 6) }));
+    const { container } = render(<TasksSection fold />);
+    expect(subjects(container)).toHaveLength(4);
+    fireEvent.click(screen.getByRole('button', { name: 'See all' }));
+    expect(subjects(container)).toHaveLength(6);
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+    expect(subjects(container)).toHaveLength(4);
+  });
+
+  it('Helpers rows are one line in the card: line 2 visually hidden but read, the whole row in its title', () => {
+    act(() => getSessionStore(ID).getState().apply({
+      type: 'workflows', workflows: [], agents: [helper('run-0', 'running')],
+    } as never));
+    setSectionFolded('helpers', false);
+    const { container } = render(<HelpersSection fold />);
+    const row = container.querySelector<HTMLElement>('.helper-row')!;
+    const line2 = row.querySelector('.helper-line2')!;
+    expect(line2.classList.contains('sr-only')).toBe(true);
+    expect(line2.textContent).toContain('subagent · general-purpose');
+    expect(row.getAttribute('title')).toMatch(/^Measure run-0 · subagent · general-purpose · Sonnet · high/);
   });
 
   it('Helpers counts every row and slices its running rows only', () => {

@@ -23,7 +23,7 @@ import { OverviewSections } from '../src/inspector/OverviewSections';
 import { ProgrammeSection } from '../src/inspector/ProgrammeSection';
 import { SessionSection } from '../src/inspector/SessionSection';
 import {
-  OVERVIEW_DOOR_IDS, SESSION_CHIP_KINDS, sessionSectionShows, type SessionChipKind,
+  OVERVIEW_DOOR_ICONS, OVERVIEW_DOOR_IDS, SESSION_CHIP_KINDS, sessionSectionShows, type SessionChipKind,
 } from '../src/inspector/overviewWords';
 import { navigate } from '../src/lib/router';
 import { setSkin } from '../src/lib/skin';
@@ -98,6 +98,22 @@ describe('the Overview section (A3)', () => {
       window.removeEventListener(DOOR_EVENT, listen);
     }
     expect(ran).toEqual([...OVERVIEW_DOOR_IDS]);
+  });
+
+  // Wave H (task H3, spec §2.7): the doors are a vertical list of rows, each an icon for its kind and its label. RED FIRST:
+  // doors drawn side by side as underlined links, or a row with no icon, reds here.
+  it('draws the doors as a list of rows, each an icon and its label', () => {
+    const { container } = render(<OverviewDoorsSection view={viewOf({ session: row(), now: NOW })} />);
+    const list = container.querySelector('[data-section="overview"] ul.insp-doors')!;
+    expect(list).not.toBeNull();
+    const items = [...list.children];
+    expect(items.map((li) => li.tagName)).toEqual(['LI', 'LI', 'LI']);
+    for (const li of items) {
+      const button = li.querySelector('button')!;
+      expect(button.firstElementChild!.tagName.toLowerCase(), button.textContent!).toBe('svg');
+      expect(button.querySelector('.insp-row-label')!.textContent, button.textContent!).toBe(button.textContent);
+    }
+    expect(Object.keys(OVERVIEW_DOOR_ICONS).sort()).toEqual([...OVERVIEW_DOOR_IDS].sort());
   });
 
   it('draws Docs only when the menu offers it, and a door the menu offers disabled is disabled', () => {

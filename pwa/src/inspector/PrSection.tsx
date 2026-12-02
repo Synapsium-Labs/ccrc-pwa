@@ -5,6 +5,7 @@
 // that has not opened a PR all render nothing, because the header's PR door is the door to make one and a heading
 // over "No PR" would only repeat it (desktop polish T3d, D-6334).
 import type { ReactNode } from 'react';
+import { Icon } from '@ccrc/ui';
 import { PrKeycap } from '../session/PrKeycap';
 import { hasPrCap } from '../session/prCap';
 import { InspectorSection } from './InspectorSection';
@@ -26,6 +27,8 @@ export function PrSection({ fold = false }: { fold?: boolean } = {}): ReactNode 
   return (
     <InspectorSection id="pr" title="PR" fold={fold ? 'pr' : undefined}>
       <div className="insp-pr">
+        {/* The card's row (wave H, spec §2.7): an icon for its kind, then the header's own cap, unchanged. */}
+        {fold && <Icon name="git-pull-request" />}
         <PrKeycap pr={pr} onOpen={door.onClick} data-command={door['data-command']} notYet={door.title} />
       </div>
     </InspectorSection>

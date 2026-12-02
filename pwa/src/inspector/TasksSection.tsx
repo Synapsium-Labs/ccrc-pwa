@@ -10,8 +10,10 @@
 // A session with no plan renders nothing: an empty heading over "No plan" tells the operator nothing the missing
 // section does not (desktop polish T3d, D-6334).
 //
-// The overview card draws the same section with `fold` (session overview card, plan wave A, task A1): the task count
-// beside the heading and the first `OVERVIEW_ROWS` tasks, then "show N more". The rail passes nothing and stays open.
+// The overview card draws the same section with `fold` (session overview card, plan wave A, task A1; wave H): the task
+// count beside the heading, which folds the section, and the first `OVERVIEW_ROWS` tasks, then "See all". Each row is one
+// line (wave H, the coordinator's ruling on wave 221): the subject cut with an ellipsis, the description visually hidden
+// but read, and both in the row's `title`. The suites' section passes nothing and stays open, every row in full.
 import { useId, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { elapsedShort, orderTasks, useNow } from '@ccrc/ui';
@@ -40,23 +42,33 @@ function TasksBody({ store, fold }: { store: SessionStore; fold: boolean }): Rea
   const head = stale
     ? `Plan · untouched ${elapsedShort(untouchedFor) ?? ''}`
     : running === null ? null : running.activeForm || running.subject;
-  // The overview card's fold (A1): its first rows in the terminal's order, then "show N more". The rail draws every task.
+  // The overview card's cut (A1): its first rows in the terminal's order, then "See all". Without `fold`, every task.
   const rows = fold ? shownRows(ordered.length, expanded) : null;
   const drawn = rows === null ? ordered : ordered.slice(0, rows.shown);
   return (
     <InspectorSection id="tasks" title="Tasks" count={fold ? tasks.length : undefined} fold={fold ? 'tasks' : undefined}>
       {head !== null && <p className="insp-tasks-head">{head}</p>}
       <ol className="insp-tasks" id={fold ? listId : undefined} data-stale={stale ? 'true' : undefined}>
-        {drawn.map((t) => (
-          <li key={t.id} className="insp-task" data-status={t.status}>
-            <span className="insp-task-glyph" aria-hidden="true">{GLYPH[t.status]}</span>
-            <span className="insp-task-text">
-              <span className="insp-task-subject">{t.subject}</span>
-              <span className="sr-only">{` (${stale && t.status === 'in_progress' ? 'open' : WORD[t.status]})`}</span>
-              {t.description.trim() !== '' && <span className="insp-task-detail">{t.description}</span>}
-            </span>
-          </li>
-        ))}
+        {drawn.map((t) => {
+          const detail = t.description.trim();
+          return (
+            <li
+              key={t.id}
+              className="insp-task"
+              data-status={t.status}
+              title={fold ? (detail === '' ? t.subject : `${t.subject} · ${detail}`) : undefined}
+            >
+              <span className="insp-task-glyph" aria-hidden="true">{GLYPH[t.status]}</span>
+              <span className="insp-task-text">
+                <span className="insp-task-subject">{t.subject}</span>
+                <span className="sr-only">{` (${stale && t.status === 'in_progress' ? 'open' : WORD[t.status]})`}</span>
+                {detail !== '' && (
+                  <span className={fold ? 'insp-task-detail sr-only' : 'insp-task-detail'}>{t.description}</span>
+                )}
+              </span>
+            </li>
+          );
+        })}
       </ol>
       {rows !== null && (
         <ShowMore more={rows.more} expanded={expanded} onToggle={() => setExpanded((v) => !v)} controls={listId} />

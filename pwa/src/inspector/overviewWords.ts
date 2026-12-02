@@ -20,6 +20,7 @@
 // The Session and Programme sections draw the header's own view (`SessionHeaderView`), never a fact recomputed from the
 // row; `sessionSectionShows` and `programmeSectionShows` say whether either has anything to draw, from the header's own
 // readings (`detailsHaveFacts`, `hasCoordinationClause`), so a section with nothing in it is not drawn.
+import type { IconName } from '@ccrc/ui';
 import type { SessionMenuEntry } from '../session/sessionMenu';
 import {
   detailsHaveFacts, hasCoordinationClause, headerChip, type HeaderChipKind, type SessionHeaderView,
@@ -95,6 +96,12 @@ export function sectionFolded(folds: SectionFolds, id: FoldableSection): boolean
 
 /** The ⋯ menu's doors the Overview section shows, in its order. */
 export const OVERVIEW_DOOR_IDS = ['session-docs', 'open-history', 'session-browser'] as const satisfies readonly SessionMenuEntry['id'][];
+
+/** Each Overview door's icon, drawn before its label on its row (wave H, spec §2.7). A `Record` over the door ids, so a door
+ *  the list gains is a compile error here until it has one. */
+export const OVERVIEW_DOOR_ICONS: Readonly<Record<(typeof OVERVIEW_DOOR_IDS)[number], IconName>> = {
+  'session-docs': 'file-text', 'open-history': 'history', 'session-browser': 'app-window',
+};
 
 /** The Overview section's doors: the menu's entries whose ids `OVERVIEW_DOOR_IDS` names, in that order. An id the menu does
  *  not offer (Docs for a project the docs links refuse, before the first frame) is not drawn. */

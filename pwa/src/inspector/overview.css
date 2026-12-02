@@ -35,14 +35,20 @@
   overscroll-behavior: contain;
 }
 
-/* The column: full height beside the chat, header included, and it scrolls itself. Its edge is the inspector rail's
-   (`refined.css`), the bar's own edge token. */
+/* THE PANEL (wave H, spec §2.7): at a desk the card is a panel, rounded, with a subtle edge, inset from the pane's edges
+   by the spacing scale, on the column and on the float alike; on a phone the sheet is the panel. */
+
+/* The column: full height beside the chat, header included, and it scrolls itself. The panel is inset INSIDE the column's
+   320 px track (its width less the inset on both sides, and the inset as margins), so the track, and the chat's box
+   beside it, are the same width as before the panel. */
 .overview--column {
-  width: 320px;
-  height: 100%;
+  width: calc(320px - 2 * var(--sp-3));
+  height: calc(100% - 2 * var(--sp-3));
+  margin: var(--sp-3);
   min-height: 0;
   overflow-y: auto;
-  border-left: 1px solid var(--edge-subtle);
+  border: 1px solid var(--edge-subtle);
+  border-radius: var(--r-lg);
 }
 
 /* Folded for this visit: a narrow rail holding the unfold door. */
@@ -69,14 +75,14 @@
    reflows. */
 .overview--float {
   position: absolute;
-  top: var(--session-head-h);
-  right: 0;
+  top: calc(var(--session-head-h) + var(--sp-3));
+  right: var(--sp-3);
   z-index: var(--z-header);
   width: 320px;
-  max-height: calc(100% - var(--session-head-h) - var(--composer-h, 0px));
+  max-height: calc(100% - var(--session-head-h) - var(--composer-h, 0px) - 2 * var(--sp-3));
   overflow-y: auto;
   border: 1px solid var(--edge-subtle);
-  border-right: 0;
+  border-radius: var(--r-lg);
   box-shadow: var(--elev-pop);
 }
 
@@ -200,19 +206,101 @@
   color: var(--ink-secondary);
   background: var(--bg-sheet);
 }
-/* One dividing line, after the doors section (the Overview section's doors, `data-section="overview"`): it parts what you
-   can open from what is true about the session. The doors section draws none of its own, so a card that opens on it has
-   no line above its first section, and no other section draws one. */
-.overview .insp-section[data-section='overview'] + .insp-section {
+/* A HAIRLINE BETWEEN EVERY SECTION (wave H, spec §2.7; it replaces wave 219's one line after the doors): each section
+   after the first draws one above itself, so the card's first section has none above it. */
+.overview .insp-section + .insp-section {
   border-top: 1px solid var(--edge-subtle);
 }
 .overview .insp-more {
   justify-self: start;
 }
-.overview .insp-doors,
 .overview .insp-session-facts {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-2);
   align-items: center;
+}
+
+/* THE ROWS (wave H, task H3, spec §2.7). The Overview section's doors are a vertical list of rows, each an icon and its
+   label, the height of a list row and no underline; a row that opens something takes a rounded highlight under the
+   pointer and on keyboard focus, which reaches a little past the text on each side so the icons line up with the
+   headings. The highlight's ink is declared beside its ground. */
+.overview .insp-doors {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.overview .insp-doors .insp-link {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: calc(100% + 2 * var(--sp-2));
+  margin-inline: calc(-1 * var(--sp-2));
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-md);
+  text-decoration: none;
+  text-align: start;
+}
+.overview .insp-doors .insp-link:not(:disabled):hover,
+.overview .insp-doors .insp-link:focus-visible,
+.overview .helpers-strip .helper-open:hover,
+.overview .helpers-strip .helper-open:focus-visible {
+  color: var(--ink-primary);
+  background: var(--bg-hover);
+}
+.overview .helpers-strip .helper-open {
+  border-radius: var(--r-md);
+}
+.overview .insp-row-label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.overview .insp-pr {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+/* A list row is one line, cut with an ellipsis; its full text is in the row's `title` (hover) and in the DOM (a screen
+   reader hears it all): Tasks' subject (its description visually hidden), Mail's sender, kind and subject (a row's own
+   status line, when it has one, stays under it), Helpers' label (its facts line visually hidden). */
+.overview .insp-task-text {
+  overflow-wrap: normal;
+}
+.overview .insp-task-subject {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.overview .mail-strip--rows .mail-strip-row {
+  flex-wrap: wrap;
+  padding: var(--sp-1) 0;
+}
+.overview .mail-strip--rows .mail-strip-from,
+.overview .mail-strip--rows .mail-strip-kind {
+  flex: none;
+}
+.overview .mail-strip--rows .mail-strip-subject {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.overview .mail-strip--rows .mail-strip-row > :is(.mail-strip-abandoned, .mail-strip-blocked, .mail-strip-held, .mail-strip-artifacts) {
+  flex-basis: 100%;
+}
+.overview .helpers-strip .helper-open {
+  overflow: hidden;
+}
+.overview .helpers-strip .helper-what {
+  display: block;
+  overflow: hidden;
+  overflow-wrap: normal;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }

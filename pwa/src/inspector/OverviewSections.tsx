@@ -2,7 +2,7 @@
 // spec's order, Overview doors, Session, Programme, PR, the Landing slot (filled in wave E), Tasks, Mail, Helpers, Routing,
 // Lane. History is a door of the Overview section only (the coordinator's ruling 5 of 2026-11-30), so the card has no
 // History section. Each section draws nothing when it has nothing to show, as the Inspector's already do; the list
-// sections pass `fold`, the card's count and "show N more" (A1). The slot's prop is `landingSlot`, not the plan's `landing`:
+// sections pass `fold`: each folds from its heading, with its count, and shows four rows then "See all" (wave H). The slot's prop is `landingSlot`, not the plan's `landing`:
 // an identifier named `landing` anywhere in pwa/src reads as a second reader of the row's landing fact
 // (`rings/pwa-one-owner.test.ts`), and this slot reads none, it only places what wave E hands it.
 //

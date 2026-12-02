@@ -865,4 +865,49 @@ describe("the card's CSS (wave H)", () => {
   it('no section folds or opens with an animation', () => {
     expect(css).not.toMatch(/\b(transition|animation)\b/);
   });
+
+  // Tasks H3 and H4. RED FIRST, and what each case catches:
+  //   a list row that wraps instead of one line cut with an ellipsis ......... "a list row is one line…"
+  //   a door row with no highlight under the pointer or on keyboard focus .... "a door row takes a rounded highlight…"
+  //   one line after the doors only, or none between the sections ............ "a hairline between every section…"
+  //   a card at a desk with square corners, no edge, or no inset ............. "at a desk the card is a panel…"
+  const bodyOf = (sel: string, at = ''): string => rules()
+    .filter((r) => r.at === at && r.sel.split(',').map((s) => s.trim()).includes(sel))
+    .map((r) => r.body).join(' ');
+  const oneLine = (body: string): boolean => /white-space:\s*nowrap/.test(body) && /text-overflow:\s*ellipsis/.test(body)
+    && /overflow:\s*hidden/.test(body);
+
+  it('a list row is one line cut with an ellipsis: a door label, a task subject, a mail subject, a helper label', () => {
+    for (const sel of ['.overview .insp-row-label', '.overview .insp-task-subject', '.overview .mail-strip--rows .mail-strip-subject',
+      '.overview .helpers-strip .helper-what']) {
+      expect(oneLine(bodyOf(sel)), sel).toBe(true);
+    }
+  });
+
+  it('a door row takes a rounded highlight under the pointer and on keyboard focus, its ink beside its ground', () => {
+    for (const sel of ['.overview .insp-doors .insp-link:not(:disabled):hover', '.overview .insp-doors .insp-link:focus-visible']) {
+      expect(bodyOf(sel), sel).toMatch(/background:\s*var\(--bg-hover\)/);
+      expect(bodyOf(sel), sel).toMatch(/color:\s*var\(--ink-primary\)/);
+    }
+    expect(bodyOf('.overview .insp-doors .insp-link')).toMatch(/border-radius:\s*var\(--r-md\)/);
+    expect(bodyOf('.overview .insp-doors .insp-link')).toMatch(/text-decoration:\s*none/);
+  });
+
+  it('a hairline between every section, and no other line after the doors', () => {
+    expect(bodyOf('.overview .insp-section + .insp-section')).toMatch(/border-top:\s*1px solid var\(--edge-subtle\)/);
+    expect(rules().filter((r) => /data-section=.overview.\]/.test(r.sel) && /border/.test(r.body))).toEqual([]);
+  });
+
+  it('at a desk the card is a panel: rounded, a subtle edge, inset by the spacing scale, as a column and as a float', () => {
+    for (const sel of ['.overview--column', '.overview--float']) {
+      const body = bodyOf(sel);
+      expect(body, sel).toMatch(/border:\s*1px solid var\(--edge-subtle\)/);
+      expect(body, sel).toMatch(/border-radius:\s*var\(--r-lg\)/);
+    }
+    expect(bodyOf('.overview--column')).toMatch(/margin:\s*var\(--sp-3\)/);
+    // Inset inside the column's 320 px track, so the chat's box beside it does not move.
+    expect(bodyOf('.overview--column')).toMatch(/width:\s*calc\(320px - 2 \* var\(--sp-3\)\)/);
+    expect(bodyOf('.overview--float')).toMatch(/right:\s*var\(--sp-3\)/);
+    expect(bodyOf('.overview--float')).toMatch(/top:\s*calc\(var\(--session-head-h\) \+ var\(--sp-3\)\)/);
+  });
 });
