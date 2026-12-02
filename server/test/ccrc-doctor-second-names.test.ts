@@ -92,18 +92,18 @@ describe('second-names: overlord, ovd and overlord-api reach ccrc, ccd and the c
     // `overlord` is still owed too: the foreign verdict is the one reported.
     const r = check(b.home);
     expect(r.code).toBe(2);
-    expect(r.line).toBe('WARN second-names: ovd in $HOME/.local/bin is not a link ccrc placed, so that name does not run ccrc\'s command; '
+    expect(r.line).toBe('WARN second-names: in $HOME/.local/bin, ovd: each is not a link ccrc placed, so it does not run ccrc\'s command; '
       + 'install refused to replace it and left it untouched (the old names are untouched)');
     // The forced update, never the plain one: install only degrades over a refused name, so a box reads converged and a
     // plain `ccrc update` does nothing there (ccrc-update-fetch's "already there" gate); the forced one re-runs install.
     expect(r.remedy).toBe(`  remedy: inspect it (ls -l "${b.bin}/ovd"); if it is not yours to keep, move it aside, then run: ccrc update --force `
       + '(a plain update does nothing on a box already on its build; the forced one re-runs the install, which places the name)');
     expect(readFileSync(join(b.bin, 'ovd'), 'utf8')).toBe('#!/bin/sh\necho somebody else\n');
-    // A link that names something else is foreign as well, and two foreign names are said in the plural.
+    // A link that names something else is foreign as well, and two foreign names share the one sentence ("each").
     const c = box('ccrc-doctor-sn-foreign-link-', ['ccrc', 'ccd']);
     symlinkSync('/usr/bin/env', join(c.bin, 'overlord'));
     writeFileSync(join(c.bin, 'ovd'), '#!/bin/sh\n', { mode: 0o755 });
-    expect(check(c.home).line).toMatch(/^WARN second-names: overlord, ovd in \$HOME\/\.local\/bin are not links ccrc placed, so those names do not run ccrc's commands; install refused to replace them/);
+    expect(check(c.home).line).toMatch(/^WARN second-names: in \$HOME\/\.local\/bin, overlord, ovd: each is not a link ccrc placed, so it does not run ccrc's command; install refused/);
   });
 
   it('WARN when a second name is owed (not placed yet) or stale (its own link reaching nothing), each said apart, with the forced update as the remedy', () => {
@@ -111,16 +111,16 @@ describe('second-names: overlord, ovd and overlord-api reach ccrc, ccd and the c
       + 'and removes a link of its own that reaches nothing (a plain update does nothing on a box already on its build)';
     const b = box('ccrc-doctor-sn-owed-', ['ccrc', 'ccd']);
     expect(check(b.home)).toEqual({
-      line: 'WARN second-names: overlord, ovd are not in place yet as links to their old names in $HOME/.local/bin (the old names are untouched)',
+      line: 'WARN second-names: in $HOME/.local/bin, overlord, ovd: each is not in place yet as a link to its old name (the old names are untouched)',
       remedy, code: 2,
     });
     const one = box('ccrc-doctor-sn-owed-one-', ['ccd']);
-    expect(check(one.home).line).toBe('WARN second-names: ovd is not in place yet as a link to its old name in $HOME/.local/bin (the old names are untouched)');
+    expect(check(one.home).line).toBe('WARN second-names: in $HOME/.local/bin, ovd: each is not in place yet as a link to its old name (the old names are untouched)');
     const s = box('ccrc-doctor-sn-stale-', ['ccrc']);
     symlinkSync('ccd', join(s.bin, 'ovd'));
     expect(check(s.home)).toEqual({
-      line: 'WARN second-names: overlord is not in place yet as a link to its old name in $HOME/.local/bin; '
-        + 'ovd in $HOME/.local/bin is a link ccrc placed that reaches nothing, because its old name is not installed (the old names are untouched)',
+      line: 'WARN second-names: in $HOME/.local/bin, overlord: each is not in place yet as a link to its old name; '
+        + 'ovd: each is a link ccrc placed that reaches nothing, because its old name is not installed (the old names are untouched)',
       remedy, code: 2,
     });
   });
