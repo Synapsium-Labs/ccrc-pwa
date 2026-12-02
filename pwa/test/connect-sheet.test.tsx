@@ -356,8 +356,9 @@ describe('the door (D-5522)', () => {
     expect(DOOR_NARROWED['gate-dark'].more!.lines).toContain(local);
     // The commands are named by their new names, and the list closes with the one sentence that the old ones still work
     // (rebrand phase 3 C2.2).
-    expect(DOOR_NARROWED['gate-dark'].more!.lines.at(-1)).toBe('The old names still work on every box: ccrc, ccd and '
-      + 'ccrc-api run the same commands as overlord, ovd and overlord-api.');
+    expect(DOOR_NARROWED['gate-dark'].more!.lines.at(-1)).toBe('The old names keep working: ccrc, ccd and ccrc-api run '
+      + 'wherever they are installed, and where overlord, ovd or overlord-api is placed beside one, the two names run the '
+      + 'same installed file.');
     expect(LOCAL_ARMING).toContain('overlord auth on');
     expect(LOCAL_ARMING).not.toMatch(/restart the server|by hand/);
     // The insecure-origin box is armed with a plain-HTTP origin that is not localhost, where the verb refuses: its

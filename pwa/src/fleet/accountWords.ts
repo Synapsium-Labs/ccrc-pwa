@@ -410,14 +410,16 @@ export interface DoorNarrowed {
  *  passphrase, so it says what sets one. ONE string literal, so the command scan reads the command whole. The one place
  *  the localhost route is written; the gate-dark reason says it through this. */
 export const LOCAL_ARMING = 'once a passphrase is set (overlord passwd sets it), run overlord auth on there: it turns sign-in on, restarts the server and prints the address to open';
+/** The one sentence that says the commands' old names still work. It closes the one list of commands the console
+ *  explains. Rebrand spec 2026-11-29 §5: rule 5 keeps the old names wherever they are installed, and rule 1 places a new
+ *  name only as a second name of the same installed file. It claims no new name on a box where none was placed, and no
+ *  client on a box that installs none. */
+export const OLD_COMMAND_NAMES = 'The old names keep working: ccrc, ccd and ccrc-api run wherever they are installed, and '
+  + 'where overlord, ovd or overlord-api is placed beside one, the two names run the same installed file.';
 /** The insecure-origin reason's copy line: a read of the four keys that set the origin, arm the gate and loosen the
  *  cookie, from both files the server unit reads, each line with its file, an indented line included. It changes
  *  nothing, prints no secret (no other key matches), and stays quiet about a file that is not there. */
-/** The one sentence that says the commands' old names still work (rebrand spec 2026-11-29 §5, rule 5): each old name
- *  and its new one reach the same installed file on every box. It closes the one list of commands the console explains. */
-export const OLD_COMMAND_NAMES = 'The old names still work on every box: ccrc, ccd and ccrc-api run the same commands as '
-  + 'overlord, ovd and overlord-api.';
-export const ORIGIN_READ ="grep -sHE '^[[:space:]]*CCRC_(ORIGIN|RP_ID|AUTH|COOKIE_INSECURE)=' ~/.ccrc/ccrc.env ~/.ccrc/exposure.env";
+export const ORIGIN_READ = "grep -sHE '^[[:space:]]*CCRC_(ORIGIN|RP_ID|AUTH|COOKIE_INSECURE)=' ~/.ccrc/ccrc.env ~/.ccrc/exposure.env";
 /** The copy field's name for a command the door offers: it runs where this console's server runs, which on a two-box
  *  fleet is not the fleet host (the trouble card's commands run there). */
 export const DOOR_COMMAND_LABEL = "Command to run on this console's server";

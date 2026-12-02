@@ -51,12 +51,15 @@
 // server or shared/ sends are not. The dispatch is read, not the usage text.
 //
 // THE CONSOLE NAMES THE NEW COMMANDS (rebrand phase 3 C2.2, spec 2026-11-29 §4.2, §5; the coordinator's ruling of call
-// 2844). A person reads `overlord`, `ovd` and `overlord-api`; the old names still work on every box, and the console says
-// so once (`OLD_COMMAND_NAMES`, pwa/src/fleet/accountWords.ts). The census below reads the same shown text as the scan
-// above and is red on any `ccrc <verb>` (a verb of `ccd/ccrc`'s dispatch), `ccd <verb>` (a `cmd_<verb>` of `ccd/ccd`) or
-// `ccrc-api` there, unless the hit stands inside a sentence `OLD_NAME_KEEPS` lists for its file, with why: a line a box
-// that predates the new names or is rolling back below them may read, or a sentence the lists above read. `ccrc` or
-// `ccd` as a noun ("the fleet box's ccd is too old") is not a hit. A keep that no longer stands is red too.
+// 2844). A person reads `overlord`, `ovd` and `overlord-api`; the old names keep working wherever they are installed, and
+// the console says so once (`OLD_COMMAND_NAMES`, pwa/src/fleet/accountWords.ts). The census below reads the same shown
+// text as the scan above and is red on any `ccrc <verb>` (a verb of `ccd/ccrc`'s dispatch), `ccd <verb>` (a `cmd_<verb>`
+// of ccd or a label of its dispatch, the aliases included) or `ccrc-api` there, unless `OLD_NAME_KEEPS` keeps the hit in
+// its file, by a sentence of more than two words or a whole literal, with why: a line a box that predates the new names
+// or is rolling back below them may read, or a sentence the lists above read. Each keep counts the lines it excuses, so a
+// new line with a kept command is red. `ccrc` or `ccd` as a noun ("the fleet box's ccd is too old") is not a hit. A keep
+// that no longer stands is red too. The census checks only that the old names are gone: whether an `ovd <verb>` or an
+// `overlord-api` line names a command that exists is not checked here (the `overlord <verb>` lines are, by the scan above).
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -482,12 +485,16 @@ describe('every ccrc command the console shows is one the CLI has (desktop-polis
   });
 });
 
-/** The verbs of `ccd`: every `cmd_<verb>` function of its body with its libraries spliced in (`ccdSource`, the one
- *  reader of the script's path), an underscore read as a dash (`cmd_ws_attic` is `ws-attic`), which is how its
- *  dispatch finds a verb. */
-const CCD_VERBS: ReadonlySet<string> = new Set(
-  [...ccdSource().matchAll(/^cmd_([a-z0-9_]+)\s*\(\)/gm)].map((m) => m[1]!.replace(/_/g, '-')),
-);
+/** The verbs of `ccd`, read from its body with its libraries spliced in (`ccdSource`, the one reader of the script's
+ *  path): every `cmd_<verb>` function, an underscore read as a dash (`cmd_ws_attic` is `ws-attic`), and every label of
+ *  its top-level dispatch (`case "${1:-}" in` to the `esac` at the start of a line), which adds the alias spellings
+ *  (`list` for `ls`, `pick` for `menu`). */
+const CCD_SOURCE = ccdSource();
+const CCD_DISPATCH = /^case "\$\{1:-\}" in\n([\s\S]*?)^esac/m.exec(CCD_SOURCE)?.[1] ?? '';
+const CCD_VERBS: ReadonlySet<string> = new Set([
+  ...[...CCD_SOURCE.matchAll(/^cmd_([a-z0-9_]+)\s*\(\)/gm)].map((m) => m[1]!.replace(/_/g, '-')),
+  ...[...CCD_DISPATCH.matchAll(/^[ \t]+([a-z][a-z0-9-]*(?:\|[a-z][a-z0-9-]*)*)\)/gm)].flatMap((m) => m[1]!.split('|')),
+]);
 
 /** One old command name in shown text: `ccrc-api`, `ccrc <verb>` or `ccd <verb>`, bounded by `at` and `end` in `text`. */
 interface OldHit { file: string; line: number; text: string; name: string; at: number; end: number }
@@ -505,39 +512,48 @@ function oldHitsOf(file: string, source: string): OldHit[] {
   return out;
 }
 
-/** The lines that keep an old command name, each excused only inside its sentence in its file, with why. */
-interface OldNameKeep { readonly file: string; readonly sentence: string; readonly why: string }
+/** A line that keeps an old command name, in its file, with why. A `sentence` keep excuses a hit its sentence stands
+ *  over, and is more than the two words; a `literal` keep excuses a hit whose whole literal it is (a code element's
+ *  text, a template piece), as the scan's exact literals above do. `count` is how many hits it excuses in its file, so a
+ *  new line carrying a kept command in a kept file is red even where a keep's words would cover it (review 4672 F1). */
+interface OldNameKeep { readonly file: string; readonly sentence?: string; readonly literal?: string; readonly count: number; readonly why: string }
 const BEHIND = 'a box that predates the new names, or is rolling back below them, may be the one that reads it, and there '
   + 'only the old name runs (call 2844 keeps it)';
 const OLD_NAME_KEEPS: readonly OldNameKeep[] = [
-  { file: 'pwa/src/fleet/FleetHostBanner.tsx', sentence: 'ccrc rollout', why: `the banner for a box left behind: ${BEHIND}` },
-  { file: 'pwa/src/fleet/FleetHostBanner.tsx', sentence: 'ccrc update', why: `the banner for a box left behind: ${BEHIND}` },
-  { file: 'pwa/src/screens/updates.tsx', sentence: 'ccrc rollback --to <tag>', why: `the updates screen's way back: ${BEHIND}` },
-  { file: 'pwa/src/screens/updates.tsx', sentence: 'ccrc rollout --to <tag> --downgrade', why: `the updates screen's way back: ${BEHIND}` },
-  { file: 'pwa/src/screens/updates.tsx', sentence: 'ccrc update --to ', why: `the updates screen's way back: ${BEHIND}` },
-  { file: 'pwa/src/lib/refusalWords.ts', sentence: 'ccrc rollback --to', why: `noBundleRollbackText, a way back by hand: ${BEHIND}` },
-  { file: 'pwa/src/lib/refusalWords.ts', sentence: 'ccrc update --to', why: `noBundleRollbackText, a way back by hand: ${BEHIND}` },
-  { file: 'pwa/src/screens/settings/boxTokenWords.ts', sentence: 'a stale ccrc-api on',
+  { file: 'pwa/src/fleet/FleetHostBanner.tsx', literal: 'ccrc rollout', count: 2, why: `the banner for a box left behind: ${BEHIND}` },
+  { file: 'pwa/src/fleet/FleetHostBanner.tsx', literal: 'ccrc update', count: 2, why: `the banner for a box left behind: ${BEHIND}` },
+  { file: 'pwa/src/screens/updates.tsx', sentence: 'run `ccrc rollback --to <tag>` on each node', count: 1,
+    why: `the updates screen's way back: ${BEHIND}` },
+  { file: 'pwa/src/screens/updates.tsx', sentence: '`ccrc rollout --to <tag> --downgrade` from your own machine', count: 1,
+    why: `the updates screen's way back: ${BEHIND}` },
+  { file: 'pwa/src/screens/updates.tsx', literal: '`ccrc update --to', count: 1, why: `the updates screen's floor line, a way back by hand: ${BEHIND}` },
+  { file: 'pwa/src/lib/refusalWords.ts', sentence: 'On the node itself, ccrc rollback --to', count: 2,
+    why: `noBundleRollbackText, a way back by hand: ${BEHIND}` },
+  { file: 'pwa/src/lib/refusalWords.ts', sentence: 'otherwise ccrc update --to', count: 2, why: `noBundleRollbackText, a way back by hand: ${BEHIND}` },
+  { file: 'pwa/src/screens/settings/boxTokenWords.ts', sentence: 'a stale ccrc-api on', count: 1,
     why: 'names the client on a box whose release predates the token verb, so it predates the new names too' },
-  { file: 'pwa/src/fleet/settingsText.ts', sentence: '(ccrc expose writes all three)',
+  { file: 'pwa/src/fleet/settingsText.ts', sentence: '(ccrc expose writes all three)', count: 1,
     why: 'AFTER_VERB_PROSE above reads this sentence by its old name; the brief leaves the lists unworded' },
-  { file: 'pwa/src/fleet/accountWords.ts', sentence: 'ccrc-api run the same commands as',
-    why: 'OLD_COMMAND_NAMES, the one sentence that says the old names still work, names them on purpose' },
+  { file: 'pwa/src/fleet/accountWords.ts', sentence: 'ccrc, ccd and ccrc-api run wherever they are installed', count: 1,
+    why: 'OLD_COMMAND_NAMES, the one sentence that says the old names keep working, names them on purpose' },
 ];
 
-const keptBy = (h: OldHit): OldNameKeep | undefined => OLD_NAME_KEEPS.find((k) => {
+const keeps = (k: OldNameKeep, h: OldHit): boolean => {
   if (k.file !== h.file) return false;
-  for (let i = h.text.indexOf(k.sentence); i >= 0; i = h.text.indexOf(k.sentence, i + 1)) {
-    if (i <= h.at && h.end <= i + k.sentence.length) return true;
+  if (k.literal !== undefined) return h.text.trim() === k.literal;
+  for (let i = h.text.indexOf(k.sentence!); i >= 0; i = h.text.indexOf(k.sentence!, i + 1)) {
+    if (i <= h.at && h.end <= i + k.sentence!.length) return true;
   }
   return false;
-});
+};
+const keptBy = (h: OldHit): OldNameKeep | undefined => OLD_NAME_KEEPS.find((k) => keeps(k, h));
 const OLD_HITS: OldHit[] = SHOWN_FILES.flatMap((f) => oldHitsOf(f.file, f.source));
 const oldCheck = (src: string, file = 'probe.tsx'): OldHit[] => oldHitsOf(file, src).filter((h) => keptBy(h) === undefined);
 
 describe('the console names the new commands; an old name stands only where a box may not have the new one (rebrand phase 3 C2.2)', () => {
   it('reads both CLIs: the verbs the moved lines name are verbs, and nouns are not hits', () => {
-    for (const v of ['start', 'ensure', 'route', 'ws-attic', 'ws-rename']) expect(CCD_VERBS.has(v), v).toBe(true);
+    for (const v of ['start', 'ensure', 'route', 'ws-attic', 'ws-rename', 'list', 'pick']) expect(CCD_VERBS.has(v), v).toBe(true);
+    expect(oldCheck("const s = 'run ccd list there.';").map((h) => h.name)).toEqual(['ccd list']);
     for (const v of ['doctor', 'passwd', 'expose', 'account', 'auth', 'test', 'settings', 'history']) expect(VERBS.has(v), v).toBe(true);
     expect(oldCheck("const s = \"The fleet box's ccd is too old to name a workspace.\";")).toEqual([]);
     expect(oldCheck("const s = 'ccrc has not read it yet.';")).toEqual([]);
@@ -561,10 +577,27 @@ describe('the console names the new commands; an old name stands only where a bo
     expect(bad).toEqual([]);
   });
 
-  it('every keep still stands, names an old command and says why', () => {
+  it('every keep still stands, excuses exactly its count of lines, is a sentence or a whole literal, and says why', () => {
     for (const k of OLD_NAME_KEEPS) {
-      expect(OLD_HITS.some((h) => keptBy(h) === k), `OLD_NAME_KEEPS ${k.file}: "${k.sentence}" is gone`).toBe(true);
-      expect(k.why.split(/\s+/).length, `OLD_NAME_KEEPS ${k.file}: "${k.sentence}" says why`).toBeGreaterThan(5);
+      const words = k.sentence ?? k.literal;
+      expect((k.sentence === undefined) !== (k.literal === undefined), `OLD_NAME_KEEPS ${k.file}: a sentence or a literal`).toBe(true);
+      if (k.sentence !== undefined) {
+        expect(k.sentence.trim().split(/\s+/).length, `OLD_NAME_KEEPS ${k.file}: "${k.sentence}" is more than the two words`).toBeGreaterThan(2);
+      }
+      expect(k.count, `OLD_NAME_KEEPS ${k.file}: "${words}" counts its lines`).toBeGreaterThan(0);
+      expect(OLD_HITS.filter((h) => keeps(k, h)).length, `OLD_NAME_KEEPS ${k.file}: "${words}" excuses ${k.count}`).toBe(k.count);
+      expect(k.why.split(/\s+/).length, `OLD_NAME_KEEPS ${k.file}: "${words}" says why`).toBeGreaterThan(5);
     }
+  });
+
+  it('a new line carrying a kept command in a kept file is red, even where a keep\'s words cover it (review 4672 F1)', () => {
+    const banner = OLD_NAME_KEEPS.find((k) => k.literal === 'ccrc rollout')!;
+    const probe = 'const e = <p>Run <code>ccrc rollout</code> now.</p>;';
+    const hits = oldHitsOf(banner.file, probe);
+    expect(hits.map((h) => keeps(banner, h))).toEqual([true]);
+    // Its words cover the new line, but the file would then hold one more than the keep counts.
+    expect(OLD_HITS.filter((h) => keeps(banner, h)).length + hits.length).not.toBe(banner.count);
+    // A sentence keep covers only its own sentence; the bare command elsewhere in its file is red.
+    expect(oldCheck("const s = 'Run ccrc update --to v1 by hand.';", 'pwa/src/lib/refusalWords.ts')).toHaveLength(1);
   });
 });
