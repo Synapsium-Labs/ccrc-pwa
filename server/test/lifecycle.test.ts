@@ -1112,7 +1112,8 @@ describe('shared/lifecycle.ts — the policy §4(a) manifest', () => {
     const c = LIFECYCLE.find((x) => x.name === 'child-tmp-roots');
     expect(c, 'shared/lifecycle.ts declares no child-tmp-roots class').toBeTruthy();
     expect(c!.pattern).toBe('S');
-    expect(c!.root).toBe('~/.cc-tmp/<id>/');
+    expect(c!.root, 'both spellings: the flat root a row made before incarnations keeps, and `<id>+<inc>` (spec 2026-12-02 §5)')
+      .toBe('~/.cc-tmp/<id>/ or ~/.cc-tmp/<id>+<inc>/');
     expect(c!.creators.join(' ')).toContain('_child_tmpdir');
     expect(c!.collector).toContain('_ws_tmproot_remove');
     expect(c!.collector).toContain('ws-collect');

@@ -56,9 +56,12 @@ export const LIFECYCLE: readonly LifecycleClass[] = [
   // top-level entries in ~/.cc-tmp are a separate class, and this row does not claim them. D-5888 declined them because
   // nothing identified them; that is REVERSED by D-6627 (fleet disk retention spec 2026-10-23 section 2.4): the loose
   // arm of ws-collect binds an entry's own identity in a token, and the class has its own row, `cc-tmp-loose-entries`.
-  { name: 'child-tmp-roots', root: '~/.cc-tmp/<id>/', pattern: 'S',
+  // Temp-root cleanup spec 2026-12-02 §5: a root per incarnation, `<id>+<inc>` (4 base36), its row's while the row's
+  // `.tmpinc` reads <inc>; the flat `<id>` is a row's only while it has no `.tmpinc`. Any other root beside a row is
+  // superseded, and ws-collect takes it as it takes a rowless one.
+  { name: 'child-tmp-roots', root: '~/.cc-tmp/<id>/ or ~/.cc-tmp/<id>+<inc>/', pattern: 'S',
     creators: ['ccd (_child_tmpdir: a --child workspace spawns with TMPDIR here)', 'everything that follows TMPDIR in that session, Claude Code\'s scratch included'],
-    collector: 'the reclaim tail (_ws_tmproot_remove, kept while in use); ws-collect for a root that outlived its row (server-composed, witness-gated)',
+    collector: 'the reclaim tail (_ws_tmproot_remove, kept while in use); ws-collect for a root that outlived its row, or that an earlier incarnation of its name left (superseded) (server-composed, witness-gated)',
     bound: 'the child\'s lifetime; a root kept in use, until ws-collect takes it on a server-minted audit token (witness-gated)', tier: 'per child; the scratch ccd-tmp-sweep would otherwise hold under claude-<uid>', ruling: null },
   // Fleet disk retention DR-19 (D-6631; spec 2026-10-23 section 2.3; resolves policy Open Question 6, option (a)): linked
   // worktrees no registry row names. W: each is a checkout of a project repository. The server's orphan-tree lane is
