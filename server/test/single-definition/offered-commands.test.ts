@@ -601,10 +601,13 @@ describe('the console names the new commands; an old name stands only where a bo
     const hits = oldHitsOf(banner.file, probe);
     expect(hits.map((h) => keeps(banner, h))).toEqual([true]);
     // Its words cover the new line, but the file then holds one more than the keep counts: the one count guard says so.
-    expect(miscounted([...OLD_HITS, ...hits])).toEqual([`${banner.file}: "ccrc rollout" excuses 3, counted ${banner.count}`]);
+    // The number it excuses is derived from the keep's own count, never written out (review 4675 point 3).
+    expect(miscounted([...OLD_HITS, ...hits])).toEqual([`${banner.file}: "ccrc rollout" excuses ${banner.count + 1}, counted ${banner.count}`]);
     // A literal keep excuses only a hit whose whole text it is; the same command inside longer text in its file is red
-    // (review 4673 F2).
+    // (review 4673 F2), whether the longer text holds it in its middle or starts with it (review 4675 point 4: a
+    // match on the start would excuse the second probe).
     expect(oldCheck("const s = 'Run ccrc rollout now.';", banner.file)).toHaveLength(1);
+    expect(oldCheck('const e = <code>ccrc rollout --to v1</code>;', banner.file)).toHaveLength(1);
     // A sentence keep covers only its own sentence; the bare command elsewhere in its file is red.
     expect(oldCheck("const s = 'Run ccrc update --to v1 by hand.';", 'pwa/src/lib/refusalWords.ts')).toHaveLength(1);
   });

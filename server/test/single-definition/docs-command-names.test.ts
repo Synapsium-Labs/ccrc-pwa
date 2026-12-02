@@ -11,6 +11,8 @@
 // agents too, so there a hit is also excused when its block (a paragraph or a list item) names the same command under
 // its new name: a prohibition names both names, so a forbidden act stays forbidden under either. Its SAFETY section
 // holds that both ways: a command named there under one name only is red, whichever name it is, unless a keep says why.
+// README's move waits on #4051, which holds the file: until it lands, one whole-file keep (`readme-moves-after-4051`)
+// excuses README's old command lines at their exact count on main, so any change to them is red until the move.
 //
 // KNOWN WIDTH. Prose outside code is not read: in these files a command a person types is written as code, and an
 // uncoded `ccrc` is the product's old name. A command assembled across two spans, written with a variable, or with an
@@ -124,45 +126,21 @@ const inOldNamesSentence = (h: DocHit): boolean => {
 /** A line of a doc that keeps an old command name, with why and the exact number of hits it excuses in its file, so a
  *  new line carrying a kept command is red even where the keep's words would cover it. A `sentence` keep excuses a hit
  *  its words stand over, and is more than two words; a `literal` keep a hit whose whole span (or fenced line) it is; a
- *  `head` keep a hit whose span is, or begins with, those words, for the commands every line keeps. */
+ *  `head` keep a hit whose span is, or begins with, those words, for the commands every line keeps. A `wholeFile` keep,
+ *  named by its slug, excuses every old hit of a file whose move waits on another pull request, and is that file's only
+ *  keep: its exact count reds any change to the file's old commands until the move lands and the keep goes. */
 interface DocKeep { readonly file: string; readonly sentence?: string; readonly literal?: string; readonly head?: string;
-  readonly count: number; readonly why: string }
+  readonly wholeFile?: string; readonly count: number; readonly why: string }
 /** The four reasons a doc keeps an old command, each the coordinator's rule (call 2844). */
 const BOX = 'a box that predates the new names, or rolls back below them, answers to the old name only';
 const CCD = 'names a ccd verb as the system runs it: the server through the agent, a unit, a timer or a session skill';
-const SYS = 'names what the system itself runs (an install, a timer, the agent or a session skill) under the old name';
 const API = 'the client every skill, timer and gateway calls, which the skills still name by its old name';
 const AGENT = 'the agent\'s own argv for this op, run on a fleet box that may predate the new names';
-const README_CCD_HEADS: readonly (readonly [string, number])[] = [
-  ['account-pane', 1], ['caps', 15], ['carry-dedupe', 2], ['clip', 1], ['coord-pause', 3], ['delegation-adopt', 1],
-  ['enable', 2], ['ensure', 11], ['hibernate', 6], ['keep-awake', 2], ['limit-wait', 1], ['pane-scope-stop', 1],
-  ['path-users', 1], ['pr-admin-merge', 5], ['pr-landing', 1], ['pr-open', 2], ['pr-state', 5], ['pr-train-prove', 1],
-  ['project-add', 1], ['project-pool', 1], ['reclaim-pause', 1], ['repo-visibility', 1], ['route', 2],
-  ['scope-sweep-busy', 1], ['start', 8], ['stop', 5], ['supervise', 5], ['swap', 1], ['testbox-remote', 1], ['ws-add', 5],
-  ['ws-archive', 2], ['ws-attic', 2], ['ws-audit', 5], ['ws-collect', 1], ['ws-expire', 1], ['ws-hold', 4],
-  ['ws-orphan', 1], ['ws-reap', 1], ['ws-reclaim', 2], ['ws-release', 3], ['ws-rename', 4], ['ws-restore', 1],
-];
-const README_CCRC_HEADS: readonly (readonly [string, number, string])[] = [
-  ['ccrc update', 60, BOX], ['~/.local/bin/ccrc update', 2, BOX], ['ccrc rollback', 9, BOX], ['ccrc rollout', 15, BOX],
-  ['ccrc version', 6, BOX],
-  ['ccrc codex', 9, SYS], ['ccrc doctor', 4, SYS], ['ccrc history', 3, SYS], ['ccrc install', 9, SYS], ['ccrc models', 8, SYS],
-  ['ccrc quiz-record', 1, SYS], ['ccrc restamp', 1, SYS], ['~/.local/bin/ccrc restamp', 1, SYS], ['ccrc settings', 2, SYS],
-  ['ccrc test', 7, SYS], ['ccrc token', 2, SYS], ['~/.local/bin/ccrc token', 1, SYS], ['ccrc watchdog', 1, SYS],
-  ['ccrc wrappers', 1, SYS],
-  ['ccrc-api', 28, API], ['~/.local/bin/ccrc-api', 7, API],
-];
 const DOC_KEEPS: readonly DocKeep[] = [
-  ...README_CCRC_HEADS.map(([head, count, why]) => ({ file: 'README.md', head, count, why })),
-  ...README_CCD_HEADS.map(([verb, count]) => ({ file: 'README.md', head: `ccd ${verb}`, count, why: CCD })),
-  { file: 'README.md', literal: 'ssh <box> ccrc update --to vX.Y.Z', count: 1, why: BOX },
-  { file: 'README.md', literal: 'ssh <box> ccrc version', count: 1, why: BOX },
-  { file: 'README.md', literal: 'API="$HOME/.local/bin/ccrc-api"', count: 1, why: API },
-  { file: 'README.md', literal: 'for c in ccrc ccd ccrc-api graphify; do PATH="$sp" command -v "$c" || echo "MISSING: $c"; done',
-    count: 1, why: 'checks that a session finds each installed name on its PATH, the old ones included' },
-  { file: 'README.md', literal: 'U["claude-session@ID.service<br/>ExecStart: ccd supervise ID"]', count: 1,
-    why: 'the diagram names what the session unit\'s ExecStart line runs, which is ccd' },
-  { file: 'README.md', literal: 'History: node L03a9c1… (this compaction) · parent N7c1e2f… · ~/.local/bin/ccrc history describe L03a9c1',
-    count: 1, why: 'quotes the history card a session is shown, which prints the old name' },
+  // README's move waits on #4051, which holds the file (the coordinator's ruling): until it lands, every old command
+  // line README has on main 96d59aec87 is kept, at that exact count, and the move drops this keep for per-line keeps.
+  { file: 'README.md', wholeFile: 'readme-moves-after-4051', count: 654,
+    why: 'README is held by another pull request until it lands, so its old command lines move in a later round' },
   { file: 'CLAUDE.md', head: 'ccrc update', count: 3, why: BOX },
   { file: 'CLAUDE.md', head: 'ccrc rollback', count: 2, why: BOX },
   { file: 'CLAUDE.md', head: 'ccrc version', count: 2, why: BOX },
@@ -177,6 +155,7 @@ const DOC_KEEPS: readonly DocKeep[] = [
 
 const docKeeps = (k: DocKeep, h: DocHit): boolean => {
   if (k.file !== h.file || !h.old) return false;
+  if (k.wholeFile !== undefined) return true;
   const span = h.span.trim();
   if (k.literal !== undefined) return span === k.literal;
   if (k.head !== undefined) return span === k.head || span.startsWith(`${k.head} `);
@@ -196,11 +175,12 @@ const docRed = (hits: readonly DocHit[]): DocHit[] =>
 /** Every command in CLAUDE.md's SAFETY section named under one name only; a keep may excuse an old one, never a new one. */
 const safetyUnpaired = (hits: readonly DocHit[]): DocHit[] =>
   hits.filter((h) => h.block.safety && !paired(h, hits) && !(h.old && docKeptBy(h) !== undefined));
+const wordsOf = (k: DocKeep): string => k.sentence ?? k.literal ?? k.head ?? k.wholeFile!;
 /** The one count guard: each keep whose number of excused hits in `hits` is not its `count`. A hit the old-names
  *  sentence or a CLAUDE.md pair already excuses is not the keep's. */
 const docMiscounted = (hits: readonly DocHit[]): string[] => DOC_KEEPS.flatMap((k) => {
   const n = hits.filter((h) => docKeeps(k, h) && !paired(h, hits) && !inOldNamesSentence(h)).length;
-  return n === k.count ? [] : [`${k.file}: "${k.sentence ?? k.literal ?? k.head}" excuses ${n}, counted ${k.count}`];
+  return n === k.count ? [] : [`${k.file}: "${wordsOf(k)}" excuses ${n}, counted ${k.count}`];
 });
 
 const DOC_SOURCES = DOC_FILES.map((f) => ({ file: f, md: readFileSync(path.join(ccrcRoot, f), 'utf8') }));
@@ -221,10 +201,10 @@ describe('the docs name the new commands; an old name stands only where a box ma
   });
 
   it('an old command in a doc is red outside DOC_KEEPS, and a keep excuses its own file only', () => {
-    expect(docRed(docHitsOf('README.md', 'Run `ccrc doctor` now.')).map((h) => h.name)).toEqual(['ccrc doctor']);
-    expect(docRed(docHitsOf('README.md', 'Run `ovd ws-add lane-a` now.'))).toEqual([]);
+    expect(docRed(docHitsOf('SECURITY.md', 'Run `ccrc doctor` now.')).map((h) => h.name)).toEqual(['ccrc doctor']);
+    expect(docRed(docHitsOf('SECURITY.md', 'Run `ovd ws-add lane-a` now.'))).toEqual([]);
     // Outside CLAUDE.md, naming both names does not excuse the old one: a person reads the new name.
-    expect(docRed(docHitsOf('README.md', 'Run `ccrc doctor` or `overlord doctor`.'))).toHaveLength(1);
+    expect(docRed(docHitsOf('SECURITY.md', 'Run `ccrc doctor` or `overlord doctor`.'))).toHaveLength(1);
     for (const k of DOC_KEEPS.filter((x) => x.head !== undefined)) {
       expect(docRed(docHitsOf(k.file, `Run \`${k.head} x\`.`)), `${k.file}: ${k.head}`).toEqual([]);
       expect(docRed(docHitsOf('CONTRIBUTING.md', `Run \`${k.head} x\`.`)), `CONTRIBUTING.md: ${k.head}`).toHaveLength(1);
@@ -233,13 +213,13 @@ describe('the docs name the new commands; an old name stands only where a box ma
 
   it('the old-names sentence excuses its own names, and only inside it', () => {
     const s = OLD_NAMES_SENTENCE.replace(/\b(ccrc-api|overlord-api|ccrc|ccd|overlord|ovd)\b/g, '`$1`');
-    expect(docRed(docHitsOf('README.md', s))).toEqual([]);
-    expect(docRed(docHitsOf('README.md', `${s} Then run \`ccrc-api mail inbox\`.`))).toHaveLength(1);
+    expect(docRed(docHitsOf('SECURITY.md', s))).toEqual([]);
+    expect(docRed(docHitsOf('SECURITY.md', `${s} Then run \`ccrc-api mail inbox\`.`))).toHaveLength(1);
   });
 
   it('every doc that names a new command says once that the old names keep working', () => {
     const naming = DOC_SOURCES.filter((d) => DOC_HITS.some((h) => h.file === d.file && !h.old));
-    expect(naming.map((d) => d.file)).toEqual(expect.arrayContaining(['README.md', 'CLAUDE.md', 'SECURITY.md']));
+    expect(naming.map((d) => d.file)).toEqual(expect.arrayContaining(['CLAUDE.md', 'SECURITY.md']));
     for (const d of naming) {
       const n = docBlocks(d.file, d.md).filter((b) => plain(b.text).includes(OLD_NAMES_SENTENCE)).length;
       expect(n, `${d.file} says the old names keep working, in these words, once`).toBe(1);
@@ -250,17 +230,21 @@ describe('the docs name the new commands; an old name stands only where a box ma
     expect(docRed(DOC_HITS).map((h) => `${show(h)}: name it overlord, ovd or overlord-api, or keep it with why`)).toEqual([]);
   });
 
-  it('every keep stands, excuses exactly its count, is one of a sentence, a literal or a head, and says why', () => {
+  it('every keep stands, excuses exactly its count, is one of a sentence, a literal, a head or a whole file, and says why', () => {
     for (const k of DOC_KEEPS) {
-      const words = k.sentence ?? k.literal ?? k.head;
-      expect([k.sentence, k.literal, k.head].filter((x) => x !== undefined), `DOC_KEEPS ${k.file}: "${words}"`).toHaveLength(1);
+      const words = wordsOf(k);
+      expect([k.sentence, k.literal, k.head, k.wholeFile].filter((x) => x !== undefined), `DOC_KEEPS ${k.file}: "${words}"`).toHaveLength(1);
+      if (k.wholeFile !== undefined) {
+        expect(DOC_KEEPS.filter((x) => x.file === k.file), `DOC_KEEPS ${k.file}: a whole-file keep is its file's only keep`).toEqual([k]);
+        expect(k.wholeFile, `DOC_KEEPS ${k.file}: a whole-file keep is named by a slug`).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)+$/);
+      }
       if (k.sentence !== undefined) {
         expect(k.sentence.trim().split(/\s+/).length, `DOC_KEEPS ${k.file}: "${k.sentence}" is more than two words`).toBeGreaterThan(2);
       }
       expect(k.count, `DOC_KEEPS ${k.file}: "${words}" counts its hits`).toBeGreaterThan(0);
       expect(k.why.split(/\s+/).length, `DOC_KEEPS ${k.file}: "${words}" says why`).toBeGreaterThan(5);
     }
-    const keys = DOC_KEEPS.map((k) => `${k.file} ${k.sentence ?? k.literal ?? k.head}`);
+    const keys = DOC_KEEPS.map((k) => `${k.file} ${wordsOf(k)}`);
     expect(keys.filter((x, i) => keys.indexOf(x) !== i), 'one keep per file and words').toEqual([]);
     expect(docMiscounted(DOC_HITS)).toEqual([]);
   });
@@ -274,6 +258,17 @@ describe('the docs name the new commands; an old name stands only where a box ma
     // A literal keep excuses only a hit whose whole span it is, and a head keep only a span that begins with it.
     expect(docKeeps({ file: k.file, literal: `${k.head} x`, count: 1, why: '' }, docHitsOf(k.file, `\`${k.head} x y\``)[0]!)).toBe(false);
     expect(docKeeps(k, docHitsOf(k.file, `\`FOO=1 ${k.head} x\``)[0]!)).toBe(false);
+  });
+
+  it('a whole-file keep excuses its file\'s old commands at its exact count, so one more is red', () => {
+    for (const w of DOC_KEEPS.filter((x) => x.wholeFile !== undefined)) {
+      const probe = docHitsOf(w.file, 'Run `ccrc doctor` now.');
+      expect(probe.map((h) => docKeeps(w, h)), `${w.file}: ${w.wholeFile}`).toEqual([true]);
+      expect(docMiscounted([...DOC_HITS, ...probe])).toEqual([`${w.file}: "${w.wholeFile}" excuses ${w.count + 1}, counted ${w.count}`]);
+      // It excuses its own file only, and never a new name.
+      expect(docRed(docHitsOf('SECURITY.md', 'Run `ccrc doctor` now.'))).toHaveLength(1);
+      expect(docHitsOf(w.file, 'Run `overlord doctor` now.').map((h) => docKeeps(w, h))).toEqual([false]);
+    }
   });
 
   it('CLAUDE.md names a prohibited command by both names, and its SAFETY section always does', () => {
