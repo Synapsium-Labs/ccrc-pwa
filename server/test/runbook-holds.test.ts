@@ -194,9 +194,16 @@ describe('the VM-gate runbook quotes what a real fresh install actually prints',
       .exec(doctorChecksSrc);
     expect(remedyTemplate, 'remedy template not found in ccrc-doctor-checks').not.toBeNull();
     // The table prints `ccrc` by the name the box proves (`$DR_CCRC`, rebrand phase 3, the text). The dated runbook
-    // quotes the old name; a fresh install on this tree places `overlord` and prints `overlord doctor`, which the
-    // runbook says in a line beside the quote. The pin compares the quote with the template on the old name.
+    // quotes the old name; a fresh install on this tree places `overlord` and prints `overlord doctor`. The pin
+    // compares the quote with the template on the old name, and holds the runbook's paragraph that says the other
+    // spelling: the template's clause with each name, which the paragraph quotes.
     const expectedRemedy = `install Claude Code so its binary lands at $HOME/.local/bin/${id} — ${remedyTemplate![1]!.replaceAll('$DR_CCRC', 'ccrc')}`;
+    const clause = /then re-run '\$DR_CCRC doctor'\./.exec(remedyTemplate![1]!);
+    expect(clause, 'the remedy template has no re-run clause').not.toBeNull();
+    for (const name of ['ccrc', 'overlord']) {
+      expect(step2Section(), `the runbook's paragraph quotes the clause with ${name}`)
+        .toContain(`\`${clause![0].replace('$DR_CCRC', name)}\``);
+    }
     // The runbook manually word-wraps the remedy across markdown lines for
     // readability, with a "remedy: " label on the first of them (matching
     // `_dr_fail`'s own `"  remedy: %s\n"` line); `_dr_fail`'s printf never

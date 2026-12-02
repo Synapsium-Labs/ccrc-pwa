@@ -70,7 +70,8 @@ bash install.sh
 **Expected result: exit 1.** This is not a failure of the run — it is the first measurement. A
 truly fresh VM has a roster (the seeded default, one `upstream` account named `claude`) but no
 Claude Code binary yet, so the closing `ccrc doctor` inside the install finds nothing at
-`$HOME/.local/bin/claude` and fails on it. Confirm the transcript reads exactly this
+`$HOME/.local/bin/claude` and fails on it. Confirm the transcript reads exactly this, with either
+spelling of the doctor command it names (see the paragraph after the quote)
 (the sentence is quoted verbatim from `ccd/ccrc-doctor-checks:1568`;
 `server/test/ccrc-install.test.ts`'s A2-NEW case pins the `FAIL wrappers: ` prefix, the
 `claude has no executable at $HOME/.local/bin/claude` substring, and that the remedy names
@@ -91,8 +92,9 @@ If your transcript instead names `ccrc adopt`, or fails on a different step, sto
 regression, not an expected state, and belongs in a bug report, not a checkbox.
 
 The quote above names the old command. On a tree that places the second names (the rebrand to Overlord, phase 3), the
-install places `overlord` before its closing doctor, and that doctor prints the name it proves, so the remedy ends
-`re-run 'overlord doctor'`. Either spelling is this step's expected result; the old name works on every box.
+install places `overlord` before its closing doctor, and that doctor prints the name it proves, so the middle of the
+remedy reads `then re-run 'overlord doctor'.` in place of `then re-run 'ccrc doctor'.`, and the line still ends with
+the symlink sentence. Either spelling is this step's expected result; the old name works on every box.
 
 One of the lines above it is `install: skills: ...`, and it is the step that makes this box able to
 run a coordinated program at all. It places both skill trees from the tree it just installed —
