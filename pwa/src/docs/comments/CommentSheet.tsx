@@ -3,8 +3,9 @@
 // call; every word and decision (the choices, the sentences, the key, the room left) is `commentWords.ts`'s.
 //
 // THE SECTION IS NEVER GUESSED: the composer starts on the heading the page's own fragment named when it opened
-// (`explicitHeading`, the place read once) or on "Choose a section", and only the reader's own pick moves it. Send stays off until a section is chosen and the text passes the
-// text rule (`admitNoteText`); the box holds the raw text, which the server runs the rule on again.
+// (`explicitHeading`, the place read once) or on "Choose a section", and only the reader's own pick moves it. Send stays off
+// until a section is chosen and the text passes the text rule (`admitNoteText`); the box holds the raw text, which the server
+// runs the rule on again.
 //
 // A REFUSED SEND KEEPS THE TEXT: in the box, and in the tab's storage under `draftKey` (the value holds the text and the request
 // id; the key holds the pin and the lines only). An accepted send removes the key. The request id is minted once per comment and
