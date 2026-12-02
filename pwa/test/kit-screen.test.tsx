@@ -687,3 +687,23 @@ describe('Seed', () => {
     expect(text.length).toBeGreaterThan(10);
   });
 });
+
+describe('the credential gateway line (Kit W4)', () => {
+  const grow = (outcome: string, lane: 'live' | 'shadow' = 'shadow') => ({ at: 1, launch: { kind: 'fleet' as const, id: 'launch-a' }, service: 'service-a', tool: 'tool-a', lane, outcome });
+  const line = (): string | null => document.querySelector('[data-kit-gateway]')?.textContent ?? null;
+
+  it('draws the shadow line with its last refusals', async () => {
+    await open({ store: storeOf({ gateway: { counts: { pass: 2, 'no-grant': 2 }, last: [grow('no-grant'), grow('pass'), grow('no-grant'), grow('pass')], since: 1_700_000_000_000 } }) });
+    expect(line()).toMatch(/^Gateway \(shadow\): 4 calls since .+, 2 would pass; last refusals: no-grant ×2$/);
+  });
+
+  it('draws the empty ring as one plain sentence', async () => {
+    await open({ store: storeOf({ gateway: { counts: {}, last: [], since: 1_700_000_000_000 } }) });
+    expect(line()).toBe('Gateway: no call since the server started');
+  });
+
+  it('draws nothing when the server sends no record', async () => {
+    await open();
+    expect(line()).toBeNull();
+  });
+});

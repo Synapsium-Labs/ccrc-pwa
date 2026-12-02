@@ -14,8 +14,9 @@ import { FLEET_ROLE_NAMES } from '../../../shared/fleetRoles';
 import {
   CCRC_PACKAGE_STATES, KIT_CCRC_PACKAGE, KIT_LAUNCH_WORDS, KIT_REFUSALS, KIT_SOURCE_KINDS, reviveKitLaunchView, reviveKitPinView, roleLayersHeldOf, type DriftCcrcPackage, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEntry, type KitLayer,
   type KitLaunchView, type KitLaunchWord, type KitPackage, type KitPackageParts, type KitPinCheck, type KitPinView, type KitRefusal, type KitSeedAnswer, type KitSource, type KitSourceKind,
-  type KitStoreAnswer, type SeedExpectation, type SeedPlan,
+  type GatewayRecordRow, type GatewayRecordView, type KitStoreAnswer, type SeedExpectation, type SeedPlan,
 } from '../../../shared/kit';
+import { resetClock } from '../lib/clock';
 import type { KitDoorRefusal } from '../../../shared/refusal';
 import { ApiError } from '../lib/apiError';
 import { isCount, isOneOf, isRecord } from '../lib/wire';
@@ -428,6 +429,46 @@ export function seedCountsLine(plan: SeedPlan): string {
   return `${read}, ${unread} ${unread === 1 ? 'home' : 'homes'} not read${unread > 0 ? ` (${plan.homesUnread.join(', ')})` : ''}`;
 }
 
+// ─── The credential gateway's record line (Kit W4) ─────────────────────────────────────────────────────────────────────
+
+const GATEWAY_REFUSALS_SHOWN = 3;
+
+/** The Kit page's one gateway line from the record `GET /api/kit` answers, or null when the server has none (an older server):
+ *  the lane is the newest row's, N the sum of the counts, M the `pass` count; the refusals are the distinct non-pass outcomes of
+ *  the newest rows, most frequent first (ties in order of first sight), at most three, left out when there are none. `now` makes
+ *  the time line identical in every time zone. */
+export function gatewayLineOf(gateway: GatewayRecordView | undefined, now: Date = new Date()): string | null {
+  if (gateway === undefined) return null;
+  const calls = Object.values(gateway.counts).reduce((a, b) => a + b, 0);
+  const newest = gateway.last[0];
+  if (calls === 0 || newest === undefined) return 'Gateway: no call since the server started';
+  const passed = Object.hasOwn(gateway.counts, 'pass') ? gateway.counts['pass']! : 0;
+  const tally = new Map<string, number>();
+  for (const r of gateway.last) if (r.outcome !== 'pass') tally.set(r.outcome, (tally.get(r.outcome) ?? 0) + 1);
+  const refusals = [...tally].sort((a, b) => b[1] - a[1]).slice(0, GATEWAY_REFUSALS_SHOWN).map(([w, n]) => `${w} ×${n}`);
+  const since = resetClock(gateway.since / 1000, now);
+  const head = `Gateway (${newest.lane}): ${calls} ${calls === 1 ? 'call' : 'calls'}${since === null ? '' : ` since ${since}`}, ${passed} ${newest.lane === 'live' ? 'passed' : 'would pass'}`;
+  return refusals.length === 0 ? head : `${head}; last refusals: ${refusals.join(', ')}`;
+}
+
+const GATEWAY_LANES: readonly GatewayRecordRow['lane'][] = ['live', 'shadow'];
+
+/** The gateway record as read off the wire, or null for one this console cannot read (shown as no line, never as an empty record). */
+function gatewayOf(v: unknown): GatewayRecordView | null {
+  if (!isRecord(v) || !isRecord(v['counts']) || !Array.isArray(v['last']) || typeof v['since'] !== 'number') return null;
+  const counts: Record<string, number> = {};
+  for (const [k, n] of Object.entries(v['counts'])) { if (!isCount(n)) return null; counts[k] = n; }
+  const last: GatewayRecordRow[] = [];
+  for (const r of v['last']) {
+    if (!isRecord(r) || typeof r['at'] !== 'number' || !isRecord(r['launch']) || typeof r['service'] !== 'string' || typeof r['tool'] !== 'string'
+      || !isOneOf(GATEWAY_LANES, r['lane']) || typeof r['outcome'] !== 'string') return null;
+    const l = r['launch'];
+    if ((l['kind'] !== 'fleet' && l['kind'] !== 'hand') || typeof l['id'] !== 'string') return null;
+    last.push({ at: r['at'], launch: { kind: l['kind'], id: l['id'] }, service: r['service'], tool: r['tool'], lane: r['lane'], outcome: r['outcome'] });
+  }
+  return { counts, last, since: v['since'] };
+}
+
 // ─── The answers, read whole or not at all ─────────────────────────────────────────────────────────────────────────────
 
 const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
@@ -471,7 +512,8 @@ export function kitAnswerOf(body: unknown): KitStoreAnswer | null {
   const layers = listOf(body['layers'], layerOf);
   const seededAt = body['seededAt'];
   if (packages === null || sources === null || layers === null || !(seededAt === null || typeof seededAt === 'number')) return null;
-  return { ok: true, seeded: body['seeded'], seededAt, packages, sources, layers };
+  const gateway = body['gateway'] === undefined ? null : gatewayOf(body['gateway']);
+  return { ok: true, seeded: body['seeded'], seededAt, packages, sources, layers, ...(gateway === null ? {} : { gateway }) };
 }
 
 const DRIFT_STATES: readonly DriftRow['state'][] = ['same', 'differs', 'unmeasured'];

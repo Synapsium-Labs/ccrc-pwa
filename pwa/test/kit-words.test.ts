@@ -10,7 +10,7 @@ import {
   hookWarningOf, homeOnlyLinesOf, kitAnswerOf, KIT_PART_NAMES, kitReadWords, kitRefusalText, layerNoticesOf, layerRowsOf, layerSavedWords, partsLine, readKitDrift,
   readKitSeed, readKitStore, doorWordText, roleRowWords, seedAnswerOf, seedEmptyMajorityWords, seedLeftOutLines, seedPartOf, seedRoleLayersHeldLine, sortDriftRows,
   trustNoticeOf, unmeasuredWords, heldRolesOf, sourceNameWords, pinLineOf, KIT_LAUNCH_WORD_TEXT, KIT_PIN_CHECK_TEXT,
-  ccrcPackageLineOf, launchLineOf,
+  ccrcPackageLineOf, launchLineOf, gatewayLineOf,
 } from '../src/kit/kitWords';
 import { CCRC_PACKAGE_STATES, KIT_LAUNCH_WORDS, type KitPin, type KitPinView } from '../../shared/kit';
 
@@ -428,5 +428,41 @@ describe('the answers are read whole or not at all', () => {
     const p = { homesRead: 1, homesUnread: [], packages: [], sources: [], roleLayers: [], majority: [], leftOut: [] };
     expect(seedEmptyMajorityWords(p)).toContain('No package is enabled in more than half');
     expect(seedEmptyMajorityWords({ ...p, leftOut: [{ name: 'a@b', reason: 'untrusted-source' }] })).toContain('is left out');
+  });
+});
+
+describe('the gateway record line (Kit W4)', () => {
+  const NOW = new Date(2026, 11, 2, 12, 0, 0);
+  const SINCE = new Date(2026, 11, 2, 9, 5, 0).getTime();
+  const r = (outcome: string, lane: 'live' | 'shadow' = 'shadow') => ({ at: 1, launch: { kind: 'fleet' as const, id: 'launch-a' }, service: 'service-a', tool: 'tool-a', lane, outcome });
+
+  it('absent record draws nothing', () => {
+    expect(gatewayLineOf(undefined, NOW)).toBeNull();
+  });
+
+  it('an empty ring says so', () => {
+    expect(gatewayLineOf({ counts: {}, last: [], since: SINCE }, NOW)).toBe('Gateway: no call since the server started');
+  });
+
+  it('shadow: sums the counts, says would pass, lists refusals most frequent first, at most three', () => {
+    const last = [r('a-word'), r('b-word'), r('b-word'), r('c-word'), r('pass'), r('d-word'), r('b-word')];
+    expect(gatewayLineOf({ counts: { pass: 4, 'a-word': 1, 'b-word': 3, 'c-word': 1, 'd-word': 1 }, last, since: SINCE }, NOW))
+      .toBe('Gateway (shadow): 10 calls since 09:05, 4 would pass; last refusals: b-word ×3, a-word ×1, c-word ×1');
+  });
+
+  it('live with no refusals says passed and leaves the refusals out', () => {
+    expect(gatewayLineOf({ counts: { pass: 1 }, last: [r('pass', 'live')], since: SINCE }, NOW)).toBe('Gateway (live): 1 call since 09:05, 1 passed');
+  });
+
+  it('a count with no pass key reads as zero passed', () => {
+    expect(gatewayLineOf({ counts: { 'a-word': 2 }, last: [r('a-word')], since: SINCE }, NOW)).toContain(', 0 would pass; last refusals: a-word ×1');
+  });
+
+  it('kitAnswerOf keeps a readable record and drops an unreadable one', () => {
+    const body = { ok: true, seeded: true, seededAt: null, packages: [], sources: [], layers: [] };
+    const g = { counts: { pass: 1 }, last: [r('pass')], since: 5 };
+    expect(kitAnswerOf({ ...body, gateway: g })?.gateway).toEqual(g);
+    expect(kitAnswerOf({ ...body, gateway: { counts: 'x' } })?.gateway).toBeUndefined();
+    expect(kitAnswerOf(body)?.gateway).toBeUndefined();
   });
 });

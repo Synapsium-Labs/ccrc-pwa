@@ -26,7 +26,7 @@ import {
   sourceNameWords,
   kitRefusalText, layerNoticesOf, layerRowsOf, layerSavedWords, partsLine, roleRowWords, seedAppliedWords, seedCountsLine, seedEmptyMajorityWords,
   seedLeftOutLines, seedPartOf, seedRoleLayersHeldLine, sortDriftRows, sourceSavedWords, trustNoticeOf, unmeasuredWords, type KitRead, type LayerRow,
-  KIT_PART_NAMES,
+  KIT_PART_NAMES, gatewayLineOf,
 } from './kitWords';
 import './kit.css';
 
@@ -319,6 +319,7 @@ export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDep
   const afterSeed = async (done: boolean): Promise<void> => { if (done) void drift.reread(); await Promise.all([store.reread(), seed.reread()]); };
 
   const kit = store.read?.kind === 'view' ? store.read.view : null;
+  const gatewayLine = kit === null ? null : gatewayLineOf(kit.gateway);
   const driftV = drift.read?.kind === 'view' ? drift.read.view : null;
   const seedV = seed.read?.kind === 'view' ? seed.read.view : null;
   const back = { label: 'Back to Settings', onClick: () => navigate('/settings') };
@@ -372,6 +373,7 @@ export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDep
             <ReadNote part="store" read={store.read} />
             {kit !== null && (
               <>
+                {gatewayLine !== null && <p className="kit-note" data-kit-gateway>{gatewayLine}</p>}
                 {kit.packages.length === 0 ? <p className="kit-note">{W.noPackages}</p> : (
                   <ul className="kit-list">{kit.packages.map((p) => <PackageItem key={p.name} pkg={p} sources={kit.sources} />)}</ul>
                 )}
