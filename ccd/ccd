@@ -40186,14 +40186,24 @@ _ws_leaf_read_small() {   # file -> 0 with _WS_SMALL = its bytes, each NUL read 
   return 0
 }
 _WS_CHECKOUTS_WHY=''
+_WS_CHECKOUTS_NEWCLASS=()   # the `.git` entries the last `_ws_leaf_checkouts` passed by class D or E alone (spec 2026-12-02 §4.1)
 _WS_CHECKOUTS_ACCEPTED=''   # `_ws_leaf_checkouts`' rc 0: every OUTSIDE admin directory a back-link let pass, with that back-link
 _ws_leaf_checkout_accepted() {   # admin back-link -> appends `<admin>=<back-link>`, each `_ws_collect_enc`'s spelling, to _WS_CHECKOUTS_ACCEPTED
   _WS_CHECKOUTS_ACCEPTED+="${_WS_CHECKOUTS_ACCEPTED:+,}$(_ws_collect_enc "$1")=$(_ws_collect_enc "$2")"
 }
 _ws_leaf_checkout_one() {   # leaf-physical .git-entry [alias accepted] -> 0 the leaf's own; 1 refused; 2 unmeasured (_WS_CHECKOUTS_WHY)
   # ONE `.git` entry, asked without following it (`_ws_leaf_checkouts` says why).
-  local lp="$1" f="$2" d="${2%/.git}" alias="${3-}" accepted="${4-}" buf gd rest lex adp rec rc pre
+  local lp="$1" f="$2" d="${2%/.git}" alias="${3-}" accepted="${4-}" buf gd rest lex adp rec rc pre raw t
   if [[ -L "$f" ]]; then
+    # CLASS E (temp-root cleanup spec §4.1, D-9258): no removal follows a link. A DANGLING `.git` link names nothing, and
+    # one whose target is a directory physically inside the leaf goes with the leaf, where the walk answers for what it
+    # holds. Any other link refuses, as before, and so does every link while the stop's latch stands (spec §7).
+    if [[ ! -e "$REG/leaf-newclass-stop" ]] && t=$(readlink -- "$f"); then
+      [[ "$t" == /* ]] || t="$d/$t"
+      if _ws_reclaim_absent "$t" || { [[ -d "$f" ]] && _ws_dir_physical "$f" && [[ "$_WS_PHYS" == "${lp%/}/"* ]]; }; then
+        _WS_CHECKOUTS_NEWCLASS+=("$f"); return 0
+      fi
+    fi
     _WS_CHECKOUTS_WHY="$f is a symbolic link — git follows a .git link and ccd never does, so the tree at $d may be a checkout git records elsewhere"
     return 1
   elif [[ -d "$f" ]]; then
@@ -40211,7 +40221,7 @@ _ws_leaf_checkout_one() {   # leaf-physical .git-entry [alias accepted] -> 0 the
   # as LF. A second line or an inner NUL is unmeasured; a trailing NUL is stripped.
   [[ "$buf" == "gitdir: "?* && "$buf" != *$'\n'* ]] \
     || { _WS_CHECKOUTS_WHY="$f is not one 'gitdir: <path>' line — git cannot tell what it names, so neither can ccd"; return 2; }
-  gd="${buf#gitdir: }"
+  gd="${buf#gitdir: }"; raw="$gd"
   # A RELATIVE gitdir is relative to the `.git` file's own directory (git's
   # rule), which is physical here: `find -P` from a physical root walks no link.
   # Its leading `..`s therefore read the same logically and physically; a `..`
@@ -40257,6 +40267,12 @@ _ws_leaf_checkout_one() {   # leaf-physical .git-entry [alias accepted] -> 0 the
       */../*|*/./*|//) ;;
       *) [[ "$lex/" != "${lp%/}/"?* ]] || return 0 ;;
     esac
+    # CLASS D (temp-root cleanup spec §4.1, D-9258): a RELATIVE spelling with no `.` or `..` segment names a place beneath
+    # the `.git` file's own directory. Git spells another repository's admin directory climbing out with `..`, so this
+    # one, absent, is a fixture nothing records. Off while the stop's latch stands (spec §7).
+    if (( spelled_rel )) && [[ ! -e "$REG/leaf-newclass-stop" ]]; then
+      case "/$raw/" in */../*|*/./*|//) ;; *) _WS_CHECKOUTS_NEWCLASS+=("$f"); return 0 ;; esac
+    fi
     _WS_CHECKOUTS_WHY="$f names $gd as its git directory, which no longer exists — git no longer records the tree at $d"
     return 1
   fi
@@ -40360,7 +40376,7 @@ _ws_leaf_checkouts() {   # leaf [alias accepted] -> 0 when no checkout in it is 
   # nothing it is answered changes.
   local lp outf errf err rc f why='' n=0 deadline alias="${2-}" accepted="${3-}"
   local -a gits=()
-  _WS_CHECKOUTS_WHY=''; _WS_CHECKOUTS_ACCEPTED=''; _WS_CHECKOUTS_CAPPED=''
+  _WS_CHECKOUTS_WHY=''; _WS_CHECKOUTS_ACCEPTED=''; _WS_CHECKOUTS_CAPPED=''; _WS_CHECKOUTS_NEWCLASS=()
   if [[ -n "$alias" ]]; then
     [[ "$alias" == /* && "$alias" != *$'\n'* ]] \
       || { _WS_CHECKOUTS_WHY="the leaf's pre-move spelling '$alias' is not an absolute path, so no back-link is compared with it"; return 2; }
@@ -40403,6 +40419,23 @@ _ws_leaf_checkouts() {   # leaf [alias accepted] -> 0 when no checkout in it is 
   _WS_CHECKOUTS_WHY="$why"
   [[ -z "$why" ]] || return 2
   return 0
+}
+# THE STOP'S BOX HALF (temp-root cleanup spec §7, D-9259). Classes D and E assume that no repository records the tree.
+# Before a leaf they passed is removed, every project's worktree admin record is read; one naming such an entry's `.git`,
+# in the leaf's spelling or its pre-move one, proves the assumption false. The latch `$REG/leaf-newclass-stop` is then
+# written (this function is its one writer), the leaf is refused, and D and E answer as before while the latch stands.
+_ws_leaf_newclass_check() {   # leaf [alias] -> 0 no project records an entry D or E passed; 1 one does (_WS_LEAF_WHY)
+  local leaf="$1" alias="${2-}" a f g
+  for a in "$PROJECTS_ROOT"/*/.git/worktrees/*/gitdir; do
+    _ws_leaf_read_small "$a" || continue
+    g="${_WS_SMALL%%$'\n'*}"
+    for f in "${_WS_CHECKOUTS_NEWCLASS[@]}"; do
+      [[ "$g" == "$f" || ( -n "$alias" && "$g" == "${alias%/}${f#"$leaf"}" ) ]] || continue
+      printf '%s %s\n' "$(date +%s)" "$f" > "$REG/leaf-newclass-stop" 2>/dev/null || :
+      _WS_LEAF_WHY="$a records $f, which the relaxed checkout rule read as no checkout — the rule is stopped until $REG/leaf-newclass-stop is removed, and nothing under $leaf was removed"
+      return 1
+    done
+  done
 }
 _ws_removal_mounts_clear() {   # dir [resolve] -> 0 nothing is mounted at dir or under it — on Darwin, never asked
   #                                (path-identity spec §3.5); 2 (_WS_MOUNTS_WHY) one is, the table could not be read
@@ -40604,6 +40637,7 @@ _ws_leaf_remove() {   # root id [expect-devino [alias accepted]] -> 0 removed, o
     if [[ -n "$alias" ]]; then _ws_leaf_checkouts "$leaf" "$alias" "$accepted"; rc=$?
     else _ws_leaf_checkouts "$leaf"; rc=$?; fi
     (( rc == 0 )) || { _WS_LEAF_WHY="$_WS_CHECKOUTS_WHY — nothing under $leaf was removed"; (( rc == 1 )) && return 1; return 2; }
+    (( ${#_WS_CHECKOUTS_NEWCLASS[@]} == 0 )) || _ws_leaf_newclass_check "$leaf" "$alias" || return 1
     _ws_reclaim_contained _ws_leaf_rescue "$leaf"; rc=$?   # every scratch repository rescued first (spec §4.1.1)
     (( rc == 0 )) || { (( rc == 1 )) && return 1; return 2; }
     _ws_reclaim_normalise "$leaf"; rc=$?
