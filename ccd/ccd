@@ -7207,6 +7207,19 @@ _ws_slug_residue() {   # project slug -> the $REG-relative basenames the registr
   printf '%s' "$out"
 }
 
+# AN ID'S TEMP LEFTOVERS (temp-root cleanup spec 2026-12-02 §5.5, D-9256): the ONE reader of what earlier sessions of
+# an id left under `~/.cc-tmp`, its flat root `<id>` and every incarnation root `<id>+*`. Name minting asks it (a
+# generated name counts as taken while any leftover stands); the collector does not, it reads witnesses. Read only.
+# A `~/.cc-tmp` that cannot be listed answers 2 and prints nothing, which a caller reads as taken: never a guess.
+_ws_tmp_leftovers() {   # id -> rc 0 and each leftover's path on stdout, one per line (none when none stands); 2 unmeasured
+  local LC_ALL=C id="${1-}" d="$HOME/.cc-tmp" p rc
+  [[ "$id" != *+* ]] && _ws_tmproot_id_ok "$id" || return 2
+  _ws_reclaim_absent "$d"; rc=$?
+  (( rc != 0 )) || return 0
+  (( rc == 1 )) && [[ -d "$d" && -r "$d" && -x "$d" ]] || return 2
+  for p in "$d/$id" "$d/$id"+*; do [[ ! -e "$p" && ! -L "$p" ]] || printf '%s\n' "$p"; done
+}
+
 _ws_slug_new() {   # project -> echo a free, valid slug (or fail)
   local project="$1" slug i gs
   if [[ -n "${CCD_WS_SLUG:-}" ]]; then             # tests and manual naming
@@ -16296,6 +16309,7 @@ _ws_reap_lock_run() {   # act verb id busy-detail cmd [args...] -> cmd's rc, run
   # The BREADCRUMB remains the recovery record; this only serialises runs.
   local act="$1" verb="$2" id="$3" busy="$4"; shift 4
   local lock="$REG/.reap-$id.lock" lfd rc=0
+  [[ "$id" != *+* ]] || lock="$REG/.reap-${id%+*}.lock"   # an incarnation root's name locks its ID (spec 2026-12-02 §5.2): a row and its roots, one lock
   # NOT a degraded mode. Without `flock` the serialisation is absent, not
   # weaker, so the destructive verb does not run — the same shape as the
   # `_json_str` probe above, and the same `die`. Pinned by `refuses to run the
@@ -27029,7 +27043,11 @@ _reg_id_cap() {   # id -> 0 iff its BYTES fit _REG_ID_MAX; 1 sets _REG_ID_CAP_WH
 
 # THE ID A WITNESS MAY BE NAMED FOR (path-identity spec §2.4): an id `_reg_id_ok` accepts, so never
 # dash-leading, and never dot-leading either — `.`, `..` and the writer's `.<id>.*.tmp` names live there.
-_ws_tmproot_id_ok() { _reg_id_ok "${1-}" && [[ "${1-}" != .* ]]; }   # id -> 0 iff a witness, a token verb or its audit may name it
+# OR AN INCARNATION OF ONE (temp-root cleanup spec 2026-12-02 §5.1): `<id>+<inc>`, <inc> 4 base36 characters. `+` is
+# outside the id grammar, so the last `+` splits the name without doubt, and no id's name is another's incarnation.
+# The collector's whole family (witness, record, aside, slot, lock, token) is keyed by this NAME; the verbs that bind
+# a registry ROW (ws-reclaim, ws-expire) refuse a `+` before they ask this, because a row is never named so.
+_ws_tmproot_id_ok() { local LC_ALL=C n="${1-}"; _reg_id_ok "${n%+*}" && [[ "$n" != .* && ( "$n" != *+* || "${n##*+}" =~ ^[0-9a-z]{4}$ ) ]]; }   # name -> 0 iff a witness, a token verb or its audit may name it
 
 _ws_tmproot_witness_parse() {   # path id -> 0 parsed (sets _WS_WIT_DEV _WS_WIT_INO _WS_WIT_BTIME _WS_WIT_RUN _WS_WIT_UID _WS_WIT_AT) | 1 absent | 2 unreadable or malformed
   # THE ONE WITNESS-BODY PARSER (path-identity spec §3.6). The witness at its
@@ -27046,7 +27064,9 @@ _ws_tmproot_witness_parse() {   # path id -> 0 parsed (sets _WS_WIT_DEV _WS_WIT_
   # before that call, whose own `=~` resets it.
   local LC_ALL=C w="${1-}" id="${2-}" body="" line fd
   local -a m
-  local re='^v=1 id=([A-Za-z0-9._-]+) run=([^ ]+) dev=([0-9]+) ino=([0-9]+) btime=([1-9][0-9]*|-) uid=([0-9]+) at=([0-9]{13})$'
+  # v=2 (temp-root cleanup spec 2026-12-02 §5.1) is an incarnation root's: `v=2 id=<id> inc=<inc> run=…`, read at the
+  # name `<id>+<inc>`, and nowhere else; v=1 is a flat root's, read at `<id>`. The id compare below says which.
+  local re='^v=(1 id=([A-Za-z0-9._-]+)|2 id=([A-Za-z0-9._-]+) inc=([0-9a-z]{4})) run=([^ ]+) dev=([0-9]+) ino=([0-9]+) btime=([1-9][0-9]*|-) uid=([0-9]+) at=([0-9]{13})$'
   _WS_WIT_DEV=''; _WS_WIT_INO=''; _WS_WIT_BTIME=''; _WS_WIT_RUN=''; _WS_WIT_UID=''; _WS_WIT_AT=''
   [[ ! -L "${w%/*}" ]] || return 2
   [[ -e "$w" || -L "$w" ]] || return 1
@@ -27058,10 +27078,10 @@ _ws_tmproot_witness_parse() {   # path id -> 0 parsed (sets _WS_WIT_DEV _WS_WIT_
   line="${body%$'\n'}"
   [[ "$line" != *$'\n'* && "$line" =~ $re ]] || return 2
   m=("${BASH_REMATCH[@]}")
-  [[ "${m[1]}" == "$id" ]] || return 2
-  _child_runid_valid "${m[2]}" || return 2
-  _WS_WIT_RUN="${m[2]}"; _WS_WIT_DEV="${m[3]}"; _WS_WIT_INO="${m[4]}"
-  _WS_WIT_BTIME="${m[5]}"; _WS_WIT_UID="${m[6]}"; _WS_WIT_AT="${m[7]}"
+  [[ "${m[2]}${m[3]}${m[4]:+"+${m[4]}"}" == "$id" ]] || return 2
+  _child_runid_valid "${m[5]}" || return 2
+  _WS_WIT_RUN="${m[5]}"; _WS_WIT_DEV="${m[6]}"; _WS_WIT_INO="${m[7]}"
+  _WS_WIT_BTIME="${m[8]}"; _WS_WIT_UID="${m[9]}"; _WS_WIT_AT="${m[10]}"
   return 0
 }
 
@@ -35423,7 +35443,7 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   while IFS= read -r n; do
     [[ -n "$n" ]] || continue
     o="${n##*/}"; o="${o%.workdir}"
-    [[ "$o" != "$id" || -n "${3-}" ]] || continue   # the loose arm passes a third word: the entry is no session, so a row of its name is another
+    [[ "$o" != "$id" || -n "${3-}" ]] || continue   # the loose arm passes a third word: the entry is no session, so a row of its name is another; so does the collector for a superseded root (spec 2026-12-02 §5.2), whose id's row is a newer session's
     w=$(_reg_read "$o" workdir); rc=$?
     (( rc == 1 )) && continue   # gone between the listing and the read
     (( rc == 0 )) || { unread+="${unread:+, }$n"; _ws_held_by_put workdir-unreadable "$o"; continue; }
@@ -41768,7 +41788,7 @@ cmd_ws_reclaim() {   # ccd ws-reclaim --expect <token> --child-of <runId> --sess
   #   - a malformed session id, because it is no id to journal against;
   #   - the python3 probe below, which cannot journal at all, because the
   #     journal's encoder (`_lc_json`) is python3.
-  _ws_tmproot_id_ok "$id" || die "bad session id"
+  [[ $id != *+* ]] && _ws_tmproot_id_ok "$id" || die "bad session id"   # a row is never named <id>+<inc>
   [[ $token =~ ^[0-9a-f]{64}$ ]]         || _lc_refuse reclaim "$id" token-malformed "bad token"
   # wave 1's grammar, ASCII under LC_ALL=C
   _child_runid_valid "$childof"          || _lc_refuse reclaim "$id" run-id-malformed "bad run id"
@@ -42437,7 +42457,7 @@ cmd_ws_expire() {   # ccd ws-expire --expect <token> --session <id> [--surface <
   local token=$2 id=$4
   [[ $token =~ ^[0-9a-f]{64}$ ]]         || die "bad token"
   # NO FLAG SPELLING AND NO DOT-LEADING NAME BINDS: `_ws_tmproot_id_ok` refuses both (path-identity spec §2.4, §2.6), before the reap lock.
-  _ws_tmproot_id_ok "$id" || die "bad session id"
+  [[ $id != *+* ]] && _ws_tmproot_id_ok "$id" || die "bad session id"   # a row is never named <id>+<inc>
   _json_str probe >/dev/null 2>&1 \
     || die "python3 unavailable — cannot quote the expiry record safely"
   # THE FLAVOUR, for this call and everything it reaches (THE FLAVOUR, RECLAIM region).
@@ -42559,7 +42579,7 @@ _ws_expire_audit() {   # id -> `ccd ws-audit --session <id> --expire`, whole: th
 
 _ws_expire_audit_contained() {   # `_ws_expire_audit`'s body, run under `_ws_reclaim_contained` — call that
   local id="$1" exists=false aliveflag=false workdir reaping sens="[" first=1 s
-  _ws_tmproot_id_ok "$id" || die "bad session id"
+  [[ $id != *+* ]] && _ws_tmproot_id_ok "$id" || die "bad session id"   # a row is never named <id>+<inc>
   _json_str probe >/dev/null 2>&1 \
     || die "python3 unavailable — cannot quote the audit record safely"
   _alive "$id" && aliveflag=true
@@ -42969,7 +42989,7 @@ _ws_collect_record_read() {   # file -> 0 parsed (sets _WS_QREC_ID _WS_QREC_SLOT
   # absent. An older ccd reads such a record as malformed: kept, the operator's.
   local LC_ALL=C f="${1-}" name body line fd max rc
   local -a m
-  local re='^v=1 id=([A-Za-z0-9._-]+) dev=([0-9]+) ino=([0-9]+) btime=([1-9][0-9]*) run=([^ ]+) at=([0-9]{13}) token=([0-9a-f]{64}) checkouts=([^ ]*)( leaf=([0-9]+):([0-9]+):([1-9][0-9]*))?$'
+  local re='^v=1 id=([A-Za-z0-9._+-]+) dev=([0-9]+) ino=([0-9]+) btime=([1-9][0-9]*) run=([^ ]+) at=([0-9]{13}) token=([0-9a-f]{64}) checkouts=([^ ]*)( leaf=([0-9]+):([0-9]+):([1-9][0-9]*))?$'
   _WS_QREC_ID=''; _WS_QREC_SLOT=''; _WS_QREC_DEV=''; _WS_QREC_INO=''; _WS_QREC_BTIME=''
   _WS_QREC_RUN=''; _WS_QREC_AT=''; _WS_QREC_TOKEN=''; _WS_QREC_CHECKOUTS=''
   _WS_QREC_LEAF=''; _WS_QREC_PDEV=''; _WS_QREC_PINO=''; _WS_QREC_PBTIME=''
@@ -43403,10 +43423,13 @@ _ws_collect_rows_clear() {   # id leaf -> 0 when no registry row lies at, inside
   # other rows' repositories run contained, so a caller asks this only under
   # `_ws_reclaim_contained`. Asked on the pre-move spelling, before the move
   # and after it.
-  local id="${1-}" leaf="${2-}" rc
+  local id="${1-}" leaf="${2-}" rc sup=''
   _WS_COLLECT_ROWS_WHY=''
   _ws_tmproot_id_ok "$id" || { _WS_COLLECT_ROWS_WHY="'$id' is not an id a witness is named for"; return 2; }
-  _ws_reclaim_absent "$REG/$id.workdir"; rc=$?
+  _ws_reclaim_absent "$REG/${id%+*}.workdir"; rc=$?
+  # A SUPERSEDED root (spec 2026-12-02 §5.2) stands beside its id's newer row by definition: that row is then asked
+  # as any other (the third word), never skipped as the root's own.
+  (( rc != 1 )) || ! _ws_tmproot_superseded "$id" || { sup=superseded; rc=0; }
   if (( rc == 1 )); then
     _WS_COLLECT_ROWS_WHY="$id's own registry row stands ($REG/$id.workdir) — a temp root whose id has a row is never collected"
     return 1
@@ -43415,7 +43438,7 @@ _ws_collect_rows_clear() {   # id leaf -> 0 when no registry row lies at, inside
     _WS_COLLECT_ROWS_WHY="whether $id's own registry row stands could not be measured (${_WS_ABSENT_WHY:-its absence was not proven})"
     return 2
   fi
-  _ws_reclaim_workdir_shared "$id" "$leaf"; rc=$?
+  _ws_reclaim_workdir_shared "$id" "$leaf" ${sup:+"$sup"}; rc=$?
   if (( rc == 0 )); then
     [[ -n "$_WS_SHARED_ROWS$_WS_NESTED_ROWS$_WS_THROUGH_ROWS" ]] || return 0
     _WS_COLLECT_ROWS_WHY="registry row(s) lie at, inside or through $leaf, or $id's clips leaf $HOME/.cc-clips/$id (a row there is listed as inside) — at: ${_WS_SHARED_ROWS:-none}; inside: ${_WS_NESTED_ROWS:-none}; through: ${_WS_THROUGH_ROWS:-none}"
@@ -43601,16 +43624,34 @@ _ws_collect_slug_askable() {   # id -> 0 when id names a project and a slug (it 
     || { _WS_COLLECT_REG_WHY="$id names no project and slug, so whether its slug is free cannot be asked"; return 1; }
 }
 
-_ws_collect_registered() {   # id -> 0 when no registry row stands for id; 1 when one does; 2 when that could not be
-  #                               told — each with _WS_COLLECT_REG_WHY. The CALLER HOLDS `$REG/.reap-<id>.lock`.
-  local id="$1" f rc
+# WHOSE ROOT IS IT (temp-root cleanup spec 2026-12-02 §5.2), asked once a row of the name's id stands: a root
+# `<id>+<inc>` is that row's only while its `$REG/<id>.tmpinc` reads <inc>, and a flat legacy root `<id>` only while
+# the row has NO `.tmpinc` (a row made before incarnations). Anything else beside the row is SUPERSEDED, an earlier
+# incarnation's, which the collector takes under every other rung (the in-use probe among them: a process of the
+# old session still inside the old root holds it). A `.tmpinc` that stands but does not read as 4 base36 characters,
+# or whose absence cannot be proven, is unmeasured, NEVER superseded. Read by `_ws_collect_registered` and
+# `_ws_collect_rows_clear` under the reap lock, and by the census (`_ws_loose_census`), which only classes.
+_ws_tmproot_superseded() {   # name -> 0 superseded; 1 the row's own root; 2 unmeasured (_WS_COLLECT_REG_WHY)
+  local LC_ALL=C n="${1-}" inc='' rc _WS_SMALL='' _WS_SMALL_NUL=''; local id="${n%+*}"
+  _ws_reclaim_absent "$REG/$id.tmpinc"; rc=$?
+  (( rc != 0 )) || { [[ "$n" == *+* ]]; return; }
+  (( rc == 1 )) && [[ ! -L "$REG/$id.tmpinc" ]] && _ws_leaf_read_small "$REG/$id.tmpinc" && inc="${_WS_SMALL%$'\n'}"
+  [[ ! "$inc" =~ ^[0-9a-z]{4}$ ]] || { [[ "$n" != "$id+$inc" ]]; return; }
+  _WS_COLLECT_REG_WHY="$REG/$id.tmpinc does not read as the incarnation ccd writes${_WS_ABSENT_WHY:+ ($_WS_ABSENT_WHY)}, so whether $n is that row's temp root was never told — it is never read as superseded"
+  return 2
+}
+
+_ws_collect_registered() {   # name -> 0 when no registry row stands for its id, or the root is superseded (spec
+  #                               2026-12-02 §5.2); 1 when the row's own; 2 when that could not be told — each with
+  #                               _WS_COLLECT_REG_WHY. The CALLER HOLDS `$REG/.reap-<id>.lock`, the ID's.
+  local id="${1-}" f rc; id="${id%+*}"
   local -a ctl=()
   _WS_COLLECT_REG_WHY=''
   for f in child uuid; do
     _ws_reclaim_absent "$REG/$id.$f"; rc=$?
     if (( rc == 1 )); then
       _WS_COLLECT_REG_WHY="$REG/$id.$f stands — a workspace is registered as $id, so the temp root at its id is that workspace's"
-      return 1
+      _ws_tmproot_superseded "$1"; return
     fi
     (( rc == 0 )) \
       || { _WS_COLLECT_REG_WHY="whether $REG/$id.$f stands could not be measured (${_WS_ABSENT_WHY:-its absence was not proven})"; return 2; }
@@ -43623,7 +43664,7 @@ _ws_collect_registered() {   # id -> 0 when no registry row stands for id; 1 whe
   _ws_collect_slug_askable "$id" || return 2
   _ws_slug_free "${id%-*}" "${id##*-}" && return 0
   _WS_COLLECT_REG_WHY="the registry still holds $(_ws_slug_residue "${id%-*}" "${id##*-}") — a row of $id, or what one left behind"
-  return 1
+  _ws_tmproot_superseded "$1"
 }
 
 _WS_QSLOTS=(); _WS_QSLOTS_WHY=''
@@ -44178,7 +44219,7 @@ _ws_collect_prelock() {   # id -> 0 the reap lock may be opened; 1 an answer is 
   #     `witness` (the asides could not be listed).
   # A judgement that reads sound on its second look met a writer between the
   # two reads: unmeasured, and the next pass asks again.
-  local id="$1" out r rc wrc
+  local id="$1" b="${1%+*}" out r rc wrc   # b: the id a name `<id>+<inc>` is for, whose row the peek reads
   local -a recs=() ctl=()
   _ws_collect_reset
   _ws_collect_slug_askable "$id" || { _ws_collect_unmeasured registry "$_WS_COLLECT_REG_WHY"; return 1; }
@@ -44207,9 +44248,9 @@ _ws_collect_prelock() {   # id -> 0 the reap lock may be opened; 1 an answer is 
   # THE LISTING CONTROL, as `_ws_collect_registered` keeps one: the one name a
   # wildcard of `$REG` must find is the directory the witness was read from.
   ctl=("$REG"/tmproot[s])
-  _ws_reclaim_absent "$REG/$id.child" && _ws_reclaim_absent "$REG/$id.uuid" \
+  _ws_reclaim_absent "$REG/$b.child" && _ws_reclaim_absent "$REG/$b.uuid" \
     && [[ ${#ctl[@]} -eq 1 && "${ctl[0]}" == "$REG/tmproots" ]] \
-    && _ws_slug_free "${id%-*}" "${id##*-}" || return 0
+    && _ws_slug_free "${b%-*}" "${b##*-}" || return 0
   _ws_collect_witness_judge "$id" || return 1
   _ws_collect_unmeasured witness "the witness of $id read as ccd writes it only on a second look, so it changed while it was read — the next pass asks again"
   return 1
@@ -44290,8 +44331,9 @@ _ws_collect_audit_contained() {   # `_ws_collect_audit`'s body, run under `_ws_r
   # vouches for, or a registry row may own. It grants nothing: the fork below
   # judges all of it again under the lock.
   _ws_collect_prelock "$id" || { _ws_collect_audit_doc "$id"; return; }
-  exec {lfd}>>"$REG/.reap-$id.lock" || {
-    _ws_collect_unmeasured lock "cannot open the reap lock at $REG/.reap-$id.lock"
+  local lk="$REG/.reap-$id.lock"; [[ "$id" != *+* ]] || lk="$REG/.reap-${id%+*}.lock"   # an incarnation's: its ID's lock, as `_ws_reap_lock_run` takes it
+  exec {lfd}>>"$lk" || {
+    _ws_collect_unmeasured lock "cannot open the reap lock at $lk"
     _ws_collect_audit_doc "$id"; return; }
   if ! flock -n "$lfd"; then
     exec {lfd}>&-
@@ -44609,6 +44651,7 @@ _ws_collect_witness_cad() {   # id dev ino btime run at -> 0 with _WS_CAD = drop
   fi
   if _ws_leaf_read_small "$aside"; then line="${_WS_SMALL%$'\n'}"; fi
   pre="v=1 id=$id run=$run dev=$dev ino=$ino btime=$bt uid="; suf=" at=$at"
+  [[ "$id" != *+* ]] || pre="v=2 id=${id%+*} inc=${id##*+} ${pre#"v=1 id=$id "}"   # an incarnation root's witness is v=2 (spec 2026-12-02 §5.1)
   mid="${line#"$pre"}"; mid="${mid%"$suf"}"
   if [[ "$line" != *$'\n'* && "$line" == "$pre"*"$suf" && "$mid" =~ ^[0-9]+$ ]]; then
     rm -f -- "$aside" 2>/dev/null || :

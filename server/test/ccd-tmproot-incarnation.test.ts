@@ -54,7 +54,7 @@ describe('the name a witness, a record and a collection may be for', () => {
   });
 
   it('an incarnation spelling, `<id>+<4 base36>`, is one', () => {
-    expect(idOk(NAME)).toBe('rc=1');
+    expect(idOk(NAME)).toBe('rc=0');
   });
 
   it.each([
@@ -88,7 +88,7 @@ describe('the witness of an incarnation root, `v=2 … inc=`', () => {
 
   it('a v=2 witness at `<id>+<inc>` reads, its fields as v=1 carries them', () => {
     plant(NAME, V2);
-    expect(read(NAME)).toBe('rc=2 |||||');
+    expect(read(NAME)).toBe('rc=0 7|64|99|1790000000|1000|1790000000000');
   });
 
   it('a v=1 body at an incarnation name, and a v=2 body at a flat name, are no witness of either', () => {
@@ -122,7 +122,7 @@ describe('whose root is it: `_ws_collect_registered` (spec §5.2)', () => {
 
   it('a row whose `.tmpinc` reads the inc: that incarnation root is the row\'s', () => {
     row(ID, INC);
-    expect(registered(NAME)).toBe('rc=0');
+    expect(registered(NAME)).toBe('rc=1');
   });
 
   it('a row whose `.tmpinc` reads another inc: this incarnation root is superseded', () => {
@@ -132,14 +132,14 @@ describe('whose root is it: `_ws_collect_registered` (spec §5.2)', () => {
 
   it('a row with a `.tmpinc`: the flat legacy root of its id is superseded', () => {
     row(ID, INC);
-    expect(registered(ID)).toBe('rc=1');
+    expect(registered(ID)).toBe('rc=0');
   });
 
   it('an unreadable `.tmpinc` is unmeasured, never superseded, for either spelling', () => {
     row();
     unreadableInc();
-    expect(registered(ID)).toBe('rc=1');
-    expect(registered(NAME)).toBe('rc=0');
+    expect(registered(ID)).toBe('rc=2');
+    expect(registered(NAME)).toBe('rc=2');
   });
 });
 
@@ -150,11 +150,75 @@ describe('the loose census never takes an incarnation root of a standing row', (
   it('an unwitnessed `<id>+<inc>` leaf beside a standing row of the id is the row\'s, never loose', () => {
     fs.mkdirSync(path.join(ccTmp(), NAME), { recursive: true });
     row(ID, INC);
-    expect(classOf(NAME)).toBe('rc=0 loose');
+    expect(classOf(NAME)).toBe('rc=0 registered');
+  });
+
+  it('an id with no dash (no slug to ask): its `.child` alone makes the incarnation leaf its row\'s', () => {
+    fs.mkdirSync(path.join(ccTmp(), `nodash+${INC}`), { recursive: true });
+    row('nodash');
+    expect(classOf(`nodash+${INC}`)).toBe('rc=0 registered');
+  });
+
+  it('a row that is only residue (no `.child`, no `.uuid`): the slug check reads the id, so the leaf is its row\'s', () => {
+    fs.mkdirSync(path.join(ccTmp(), NAME), { recursive: true });
+    fs.writeFileSync(path.join(reg(), `${ID}.workdir`), '/nowhere\n');
+    expect(classOf(NAME)).toBe('rc=0 registered');
+  });
+
+  it('the loose verb\'s re-proof (`_ws_loose_registered`) reads the id\'s row too', () => {
+    row('nodash');
+    expect(sh(`_ws_loose_registered 'nodash+${INC}'; printf 'rc=%s' "$?"`)).toBe('rc=1');
+    expect(sh(`_ws_loose_registered 'other-id+${INC}'; printf 'rc=%s' "$?"`), 'CONTROL: no row of that id').toBe('rc=0');
   });
 
   it('CONTROL: with no row of the id it is loose', () => {
     fs.mkdirSync(path.join(ccTmp(), NAME), { recursive: true });
     expect(classOf(NAME)).toBe('rc=0 loose');
+  });
+});
+
+describe('the verbs that bind a registry ROW refuse an incarnation name: a row is never named `<id>+<inc>`', () => {
+  const TOKEN = 'a'.repeat(64);
+  it.each([
+    ['ws-reclaim', `cmd_ws_reclaim --expect ${TOKEN} --child-of 7 --session '${NAME}'`],
+    ['ws-expire', `cmd_ws_expire --expect ${TOKEN} --session '${NAME}'`],
+    ['ws-audit --expire', `cmd_ws_audit --session '${NAME}' --expire`],
+  ])('%s dies `bad session id` before it reads anything', (_verb, snippet) => {
+    const r = h.run(snippet);
+    expect(r.code, r.stdout).not.toBe(0);
+    expect(r.stderr).toContain('bad session id');
+  });
+});
+
+describe('`_ws_tmp_leftovers`: the one reader of an id\'s temp leftovers (D-9256)', () => {
+  const leftovers = (id: string): string => sh(`_ws_tmp_leftovers '${id}'; printf 'rc=%s' "$?"`);
+  const at = (n: string): string => path.join(ccTmp(), n);
+
+  it('no `~/.cc-tmp` at all: none, measured', () => {
+    expect(leftovers(ID)).toBe('rc=0');
+  });
+
+  it('the flat root and every incarnation root of the id, and nothing of another id', () => {
+    for (const n of [ID, NAME, `${ID}+zzzz`, `${ID}-2`, `${ID}x+a1b2`, 'other-id']) fs.mkdirSync(at(n), { recursive: true });
+    fs.writeFileSync(at(`${ID}+c3d4`), 'a file is a leftover too\n');
+    fs.symlinkSync('/nonexistent', at(`${ID}+e5f6`));
+    expect(leftovers(ID)).toBe([ID, NAME, `${ID}+c3d4`, `${ID}+e5f6`, `${ID}+zzzz`].map(at).join('\n') + '\nrc=0');
+    expect(leftovers('other-id')).toBe(`${at('other-id')}\nrc=0`);
+    expect(leftovers('none-here')).toBe('rc=0');
+  });
+
+  it('an id that is no id (an incarnation name, a flag, a dot name) is unmeasured, never "none"', () => {
+    for (const id of [NAME, '--x', '.x', '']) expect(leftovers(id), id).toBe('rc=2');
+  });
+
+  it('a `~/.cc-tmp` that is no directory, or cannot be listed, is unmeasured', () => {
+    fs.writeFileSync(ccTmp(), 'not a directory\n');
+    expect(leftovers(ID)).toBe('rc=2');
+  });
+
+  it.skipIf(process.getuid?.() === 0)('a `~/.cc-tmp` this uid cannot read is unmeasured, never "none"', () => {
+    fs.mkdirSync(at(NAME), { recursive: true });
+    fs.chmodSync(ccTmp(), 0o300);
+    try { expect(leftovers(ID)).toBe('rc=2'); } finally { fs.chmodSync(ccTmp(), 0o700); }
   });
 });
