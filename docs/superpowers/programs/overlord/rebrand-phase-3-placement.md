@@ -70,6 +70,7 @@ running ccrc, not the placed tree's, so a box rolled back to an older tree still
 | doctor's `second-names` check | new, on the table's `path` line, the function just before the model-advance checks (which are pinned as the file's last five) | `ccrc-doctor-second-names.test.ts` |
 | `offered-commands.test.ts#NEW_NAME_IS_A_COMMAND` | `true`: a command under `overlord` is judged as one under `ccrc` | its new-name case |
 | `installTreeFixture.ts` `TREE_FILES`, `ccrc-doctorFixture.ts#installCcrc` | the decider, as a real tree carries it | the install and doctor suites |
+| `ccrc-installFixture.ts#FLEET_BOX_CLASSES` | `second-names: PASS`, re-measured from the PR's first CI run, whose two box-token cases in `ccrc-install-codex.test.ts` were red on that one key | those two cases |
 
 **Session PATH composition.** `ccd`'s launch line adds `$HOME/.local/bin` to a pane's PATH (`SESSION_PANE_PATH`) and names
 no command, so it needed no change: the second names sit in the same directory as the first.

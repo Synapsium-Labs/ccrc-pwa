@@ -1988,6 +1988,9 @@ export const FLEET_BOX_CLASSES: Readonly<Record<string, string>> = {
   "scope-sweep": "SKIP",
   "scopes": "SKIP",
   "secrets-backup-excluded": "SKIP",
+  // Rebrand phase 3 PR B: PASS at every stage (the install placed each second name as a link to its old name),
+  // re-measured from both box-token cases' own failing diff.
+  "second-names": "PASS",
   "server-caps": "PASS",
   "services": "PASS",
   // D-8388: SKIP at every stage: the fixture tree (TREE_FILES) ships no deploy/verify-provenance.mjs, so nothing in it

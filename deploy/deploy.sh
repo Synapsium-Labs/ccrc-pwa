@@ -347,7 +347,7 @@ CCRC_SHIM
   # lane placed, by the one decider `ccrc install` runs too, from the rsynced tree, on both lanes and last, after the
   # launcher above. A file it did not place is refused and left, and that refusal warns rather than aborting a deploy
   # whose every old name works; doctor's `second-names` check names it.
-  "${SSH[@]}" "$BOX" '~/ccrc/ccd/ccrc-second-names place "$HOME/.local/bin"' \
+  "${SSH[@]}" "$BOX" 'bash ~/ccrc/ccd/ccrc-second-names place "$HOME/.local/bin"' \
     || echo "deploy: warning: a second command name was not placed (the line above says which and why); every old name still works" >&2
 }
 
