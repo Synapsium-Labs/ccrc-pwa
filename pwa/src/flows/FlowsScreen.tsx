@@ -15,8 +15,8 @@ import { navigate } from '../lib/router';
 import { FlowDiagram } from './FlowDiagram';
 import './flows.css';
 import {
-  EDITABLE_KINDS, KIND_WORD, addOutcome, addStepAfter, flowFileName, outlineOrder, protocolNote, removeOutcome, removeStep,
-  roleOptionsFor, setBlock, setTarget, targetOf,
+  EDITABLE_KINDS, KIND_WORD, addOutcome, addStepAfter, flowFileName, moveBlock, outlineOrder, protocolNote, removeOutcome,
+  removeStep, roleOptionsFor, setBlock, setTarget, targetOf,
 } from './flowEdits';
 
 const flowPath = (id: number): string => `/flows/${id}`;
@@ -271,8 +271,8 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
           </Section>
           <div className="grid gap-4 @min-[900px]:grid-cols-[minmax(0,1fr)_360px] @min-[900px]:items-start">
             <div className="grid min-w-0 gap-4">
-              <Section title="Diagram" purpose="Dashed steps are ccrc's own and locked; an amber arrow is a fix round. Edit a step from the outline.">
-                <FlowDiagram doc={doc} selected={selected} />
+              <Section title="Diagram" purpose="Dashed steps are ccrc's own and locked; an amber arrow is a fix round. Drag a step, or focus it and use the arrow keys, to move it.">
+                <FlowDiagram doc={doc} selected={selected} onSelect={setSelected} onMove={(id, at) => edit(moveBlock(doc, id, at))} />
               </Section>
               <Section title="Steps" scope="outline">
                 <ol className="m-0 grid gap-0 p-0">
@@ -291,7 +291,7 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
               </Section>
             </div>
             {block === null
-              ? <Section title="Step"><p className={SECTION_PURPOSE}>Select a step in the outline.</p></Section>
+              ? <Section title="Step"><p className={SECTION_PURPOSE}>Select a step in the outline or on the diagram.</p></Section>
               : <Inspector doc={doc} block={block} onEdit={edit} onSelect={setSelected} />}
           </div>
           {(answer.flow.pinnedBy ?? 0) > 0 && <ProgrammesOnFlow id={p.id} />}

@@ -10,3 +10,12 @@
   background: var(--bg-raised); color: var(--ink-primary);
   font: var(--weight-regular) var(--fs-input) / var(--lh-mono) var(--family-mono); resize: vertical;
 }
+/* Wave 5a: a step on the canvas that can be moved, with a focus ring for the arrow keys. Chrome ignores `touch-action` on an
+   svg's inner elements, so FlowDiagram holds a one-finger touchmove on a step itself; the declaration stays for a browser that
+   honours it. */
+.flow-movable { cursor: grab; touch-action: none; outline: none; }
+.flow-movable:active { cursor: grabbing; }
+/* Keyboard focus is its own shape, a ring inside the step's edge in the accent hue, which a selected step (an accent edge) never
+   draws, so focus and selection read apart and together (fix round 1, F1). It paints nothing until the step has focus. */
+.flow-focus { fill: none; stroke: none; pointer-events: none; }
+.flow-movable:focus-visible .flow-focus { stroke: var(--accent); stroke-width: 2; }
