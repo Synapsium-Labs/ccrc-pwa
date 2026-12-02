@@ -275,7 +275,7 @@ describe('6. the claimant lanes', () => {
 // ── 7. every write door is classified (the plan's question 8, Table 2) ────────────────────────────────────────────
 
 type DoorClass = 'run-ownership' | 'programme-ownership' | 'lease-ownership' | 'launch-profile' | 'stays-open'
-  | 'operator-sign-in' | 'overlord-door';
+  | 'operator-sign-in' | 'overlord-door' | 'linear-entry';
 
 /** The write doors outside Table 1 that a session's identity can reach (every one is in `gate.ts`' EXEMPT), by what
  *  stops the Overlord's body there. Hand-kept: a new such door is red until it has a row. */
@@ -323,6 +323,10 @@ const NOT_REFUSED: Readonly<Record<string, readonly [DoorClass, string]>> = {
   'POST /api/continuity/quiz-baseline/live': ['programme-ownership', 'attribution, then `claimsProgramme` (the quiz\'s programme), then the baseline'],
   'POST /api/mail/:id/ack': ['stays-open', 'the Overlord acks its own deliveries: its timer mail reaches it as mail (question 5)'],
   'POST /api/linear/proxy/search': ['stays-open', 'a read sent as a POST (question 7)'],
+  // The credential gateway (Kit W4): a live pass answers through `linearProxyAnswer` with the caller's id, so a Linear write
+  // meets the entry's one `refuseOtherLane` as the proxy's routes do (`gateway-routes.test.ts`, the Overlord's body case).
+  'POST /api/gateway/tools': ['stays-open', 'a read sent as a POST: it lists tool names and calls no service'],
+  'POST /api/gateway/call': ['linear-entry', 'box token, attribution, launch credential, kit, then the Linear entry, whose `refuseOtherLane` refuses the Overlord\'s body a write'],
   'POST /api/linking/suggest': ['stays-open', 'a box-token write lane, attribution-checked, that the Overlord uses too: below the full rung it suggests a team instead of linking (D-8808, spec §3.1 step 5); it stores the caller\'s own suggestion only'],
   'POST /api/linking/confirm': ['overlord-door', 'an Overlord door (`link-team` in `OVERLORD_DOORS`, class `other`, others refused): it runs the Overlord gate, which refuses every caller that is not the designated Overlord and allows the act at `full` only (D-8809)'],
   'POST /api/overlord/messages/:id/acknowledge': ['overlord-door', 'an Overlord door (`acknowledge` in `OVERLORD_DOORS`, class `other`, others refused, fenced): it runs the Overlord gate, which refuses every caller that is not the designated Overlord (the W1 inbox piece)'],

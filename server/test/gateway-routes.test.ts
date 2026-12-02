@@ -20,6 +20,7 @@ import { GATEWAY_RECORD_SIZE, GatewayShadowRing, registerGatewayRoutes, type Gat
 import type { LinearProxyAnswer, LinearProxyAsk } from '../src/linear/proxyRoutes.js';
 import type { Deps } from '../src/server.js';
 import { PROXY_TOKEN, SESSION, issueNode, proxyRig, seedSlot, type ProxyRig, type Responder } from './linearProxyRig.js';
+import { boundReads } from './otherLanesFixture.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
 const sha = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex');
@@ -355,6 +356,20 @@ describe('the tools door', () => {
   });
 });
 
+describe("the Overlord's body: a Linear write through the gateway is refused as through the proxy", () => {
+  // The other-lanes census classes the call door by this: the gateway hands the entry the caller's id, and the entry's one
+  // `refuseOtherLane` refuses the designated session a write before any call (H10). A read of the same caller still passes.
+  it('the designated session writes nothing through the call door, and reads through it', async () => {
+    const g = await goodRig({ live: true });
+    vi.spyOn(g.coord, 'designationRead').mockReturnValue(boundReads(SESSION).designation());
+    const write = await g.call(fleetBody('linear_comment', { id: 'AAA-12', body: 'A note.' }));
+    expect({ status: write.statusCode, error: json(write)['error'] }, write.body).toEqual({ status: 403, error: 'overlord-uses-its-doors' });
+    expect(g.r.calls).toEqual([]);
+    expect(g.r.rows()).toEqual([]);
+    expect((await g.call(fleetBody('linear_issue', { id: 'AAA-12' }))).statusCode).toBe(200);
+  });
+});
+
 // ─── The doors alone, with a spy for the Linear entry ─────────────────────────────────────────────────────────────
 
 interface Direct { app: FastifyInstance; linear: ReturnType<typeof vi.fn>; files: Map<string, MeasuredRead>; ring: GatewayShadowRing }
@@ -380,7 +395,7 @@ async function direct(o: { lane?: 'live' | 'shadow' } = {}): Promise<Direct> {
   directs.push(app);
   return { app, linear, files, ring };
 }
-const send = (d: Direct, body: Record<string, unknown>, cred: string | null = CRED): Promise<LightMyRequestResponse> => d.app.inject({
+const send = (d: Pick<Direct, 'app'>, body: Record<string, unknown>, cred: string | null = CRED): Promise<LightMyRequestResponse> => d.app.inject({
   method: 'POST', url: '/api/gateway/call',
   headers: { 'x-ccrc-mail-token': PROXY_TOKEN, ...(cred === null ? {} : { [LAUNCH_CREDENTIAL_HEADER]: cred }) }, payload: body,
 });
@@ -441,9 +456,9 @@ describe('a refused call charges no budget', () => {
       registryDir: REG, lane: () => lane, linear, now: () => 1_764_633_600_000,
     });
     directs.push(app);
-    for (let i = 0; i < 61; i += 1) expectWord(await send({ app } as Direct, fleetBody('linear_workspaces')), 'gateway-shadow');
+    for (let i = 0; i < 61; i += 1) expectWord(await send({ app }, fleetBody('linear_workspaces')), 'gateway-shadow');
     lane = 'live';
-    expect((await send({ app } as Direct, fleetBody('linear_workspaces'))).statusCode).toBe(200);
+    expect((await send({ app }, fleetBody('linear_workspaces'))).statusCode).toBe(200);
   });
 });
 
