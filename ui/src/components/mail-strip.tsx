@@ -283,6 +283,53 @@ function statusArm(item: MailSummary, held: { gate: string; forMs: number } | nu
   return isBlocked(item) ? 'blocked' : null;
 }
 
+/** THE MARKS over EVERY delivery: `parked` (or, with none parked, `blocked`) and `held N`. ONE renderer, drawn in the
+ *  head of this strip and beside the Mail count of the overview card, folded or open (desktop polish wave 221, review 4681 F1), so
+ *  the two can never say different things. A word each, with its title; the host styles them. Nothing when there is
+ *  nothing to mark. `now` as `MailStrip`'s. */
+export function MailMarks({ mail, now: nowProp }: { mail: readonly MailSummary[]; now?: number }): ReactNode {
+  const tick = useNow(30_000);
+  const now = nowProp ?? tick;
+  const parked = mail.some(isParked);
+  const heldCount = mail.filter((item) => statusArm(item, heldGate(item, now)) === 'held').length;
+  return (
+    <>
+      {/* THE STRIP OPENS CLOSED, and the card's Mail starts folded, so a flag that only exists in the expanded rows is
+          invisible in the state the operator is actually in. */}
+      {parked && (
+        <span className="mail-strip-blocked-mark mail-strip-parked-mark" title="A message is parked — this session's input box would not take it. It lands when the box is submitted or cleared.">
+          parked
+        </span>
+      )}
+      {!parked && mail.some(isBlocked) && (
+        <span className="mail-strip-blocked-mark" title="A message can't be delivered — this session's input box has unsent text.">
+          blocked
+        </span>
+      )}
+      {/* Same argument as the blocked mark directly above, for the same
+          reason: the strip OPENS CLOSED, so a gate named only in an
+          expanded row is invisible in the state the operator is in. It is a
+          COUNT and not a reason — the reason is per-row and there may be
+          more than one, and picking one to promote would be the console
+          choosing which of two true things to say. The space before it keeps
+          two marks two words in an accessible name. */}
+      {heldCount > 0 && (
+        <>
+          {' '}
+          <span
+            className="mail-strip-held-mark"
+            title={heldCount === 1
+              ? 'One gate has been holding a message for a while. Open the strip for which, and how long.'
+              : `${heldCount} messages are each being held at a gate. Open the strip for which, and how long.`}
+          >
+            held {heldCount}
+          </span>
+        </>
+      )}
+    </>
+  );
+}
+
 /** `now` is injectable for the same reason `heldGate` takes it rather than
  *  reading the clock: three thresholds compared against `Date.now()` are not
  *  testable at a fixed epoch otherwise. The hook is called UNCONDITIONALLY and
@@ -292,10 +339,11 @@ export function MailStrip({ mail, now: nowProp, rowsOnly = false }: {
   mail: MailSummary[];
   now?: number;
   /** The overview card's strip (desktop polish wave 221): every row drawn, open, with no head of its own, because the
-   *  card's section heading is the one fold over mail; each row carries its one-line text as its `title`, for a row the
-   *  card cuts with an ellipsis. No row is left out, so every row's own status line still says what the head's marks
-   *  would. Absent (the chat's strip), the strip is exactly as it was: a head, closed by default, its marks over every
-   *  delivery, no row titles. */
+   *  card's section heading is the one fold over mail, and it draws `MailMarks` (review 4681 F1); each row leads with the
+   *  mail icon (A3) and carries its one-line text as its `title`, for a row the card cuts with an ellipsis; no height
+   *  cap and no inner scroll, so the card scrolls as a whole (A5, `mail-strip.css`). No row is left out, so every row's
+   *  own status line says which delivery a mark means. Absent (the chat's strip), the strip is exactly as it was: a head,
+   *  closed by default, its marks over every delivery, no row icon, no row titles, its height capped. */
   rowsOnly?: boolean;
 }): ReactNode {
   // 30s, matching FleetHostBanner: the coarsest span `elapsedWords` prints is
@@ -307,7 +355,6 @@ export function MailStrip({ mail, now: nowProp, rowsOnly = false }: {
   const newest = [...mail].sort((a, b) => b.at - a.at)[0]!;
   const held = mail.map((item) => heldGate(item, now));
   const arm = mail.map((item, i) => statusArm(item, held[i]!));
-  const heldCount = arm.filter((a) => a === 'held').length;
 
   const rows = mail.map((item, i) => (
     <li
@@ -316,6 +363,7 @@ export function MailStrip({ mail, now: nowProp, rowsOnly = false }: {
       data-state={item.state}
       title={rowsOnly ? `${item.fromId} · ${item.kind} · ${item.subject}` : undefined}
     >
+      {rowsOnly && <span className="mail-strip-icon" aria-hidden="true"><Icon name="mail" /></span>}
       <span className="mail-strip-from">{item.fromId}</span>
       <span className="mail-strip-kind">{item.kind}</span>
       <span className="mail-strip-subject">{item.subject}</span>
@@ -370,38 +418,7 @@ export function MailStrip({ mail, now: nowProp, rowsOnly = false }: {
       headline={newest.subject}
       count={mail.length}
       summary={summarizeMail(mail)}
-      marks={
-        <>
-          {/* THE STRIP OPENS CLOSED, so a flag that only exists in the expanded
-              rows is invisible in the state the operator is actually in. */}
-          {mail.some(isParked) && (
-            <span className="mail-strip-blocked-mark mail-strip-parked-mark" title="A message is parked — this session's input box would not take it. It lands when the box is submitted or cleared.">
-              parked
-            </span>
-          )}
-          {!mail.some(isParked) && mail.some(isBlocked) && (
-            <span className="mail-strip-blocked-mark" title="A message can't be delivered — this session's input box has unsent text.">
-              blocked
-            </span>
-          )}
-          {/* Same argument as the blocked mark directly above, for the same
-              reason: the strip OPENS CLOSED, so a gate named only in an
-              expanded row is invisible in the state the operator is in. It is a
-              COUNT and not a reason — the reason is per-row and there may be
-              more than one, and picking one to promote would be the console
-              choosing which of two true things to say. */}
-          {heldCount > 0 && (
-            <span
-              className="mail-strip-held-mark"
-              title={heldCount === 1
-                ? 'One gate has been holding a message for a while. Open the strip for which, and how long.'
-                : `${heldCount} messages are each being held at a gate. Open the strip for which, and how long.`}
-            >
-              held {heldCount}
-            </span>
-          )}
-        </>
-      }
+      marks={<MailMarks mail={mail} now={now} />}
     >
       {rows}
     </CollapsibleStrip>

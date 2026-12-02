@@ -12,7 +12,9 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { TASKS_STALE_MS, type AccountUsage, type FleetSession, type MailSummary, type TaskItem } from '../../shared/api';
+import {
+  MAIL_GATE_HELD_COUNT, MAIL_GATE_HELD_MS, TASKS_STALE_MS, type AccountUsage, type FleetSession, type MailSummary, type TaskItem,
+} from '../../shared/api';
 import {
   HelpersSection, HistorySection, InspectorSections, LaneSection, MailSection, PrSection, RoutingSection, TasksSection,
 } from '../src/inspector/InspectorSections';
@@ -547,7 +549,7 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: EIGHT }));
     setSectionFolded('mail', false);
     const { container } = render(<MailSection fold />);
-    expect(screen.getByRole('heading', { level: 2, name: 'Mail 8' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Mail 8 parked' })).toBeInTheDocument();
     // Every row drawn, open: no head, no fold of the strip's own, no See all.
     const rows = [...container.querySelectorAll('.mail-strip-row')];
     expect(rows).toHaveLength(8);
@@ -559,6 +561,38 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     // The parked delivery is the seventh, past OVERVIEW_ROWS, and its own row says so.
     expect(OVERVIEW_ROWS).toBeLessThan(7);
     expect(rows[6]!.querySelector('.mail-strip-parked')).not.toBeNull();
+  });
+
+  // Review 4681 F1, the coordinator's ruling on wave 221: Mail starts folded and a folded section draws its heading line
+  // only, so a parked, blocked or held delivery would be invisible there. The heading draws the strip's own marks over
+  // every delivery (`MailMarks`, the one renderer the chat strip's head draws too) beside the count, folded and open
+  // alike, and the heading's accessible name carries them.
+  const markedMail = (over: Partial<MailSummary>): MailSummary[] => [
+    { ...MAIL[0]!, id: 300, deliveryId: 300 },
+    { ...MAIL[0]!, id: 301, deliveryId: 301, subject: 'the marked one', ...over },
+  ];
+  it.each([
+    ['parked', { state: 'queued', attempts: 7, lastError: 'draft-present', parkedAt: Date.now() - 60_000 }, 'parked'],
+    ['blocked', { state: 'queued', attempts: 3, lastError: 'draft-present' }, 'blocked'],
+    ['held', {
+      state: 'delivered', lastGate: 'not-idle', gateCount: MAIL_GATE_HELD_COUNT,
+      gateSince: Date.now() - MAIL_GATE_HELD_MS - 60_000, gateAt: Date.now() - 1_000,
+    }, 'held 1'],
+  ] as const)('with Mail folded by default, a %s delivery shows its mark in the heading, folded and open', (_, over, mark) => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: markedMail(over as Partial<MailSummary>) }));
+    const { container } = render(<MailSection fold />);
+    const fold = screen.getByRole('button', { name: `Mail 2 ${mark}` });
+    expect(fold, 'folded by default').toHaveAttribute('aria-expanded', 'false');
+    expect(container.querySelector('.mail-strip-row'), 'folded: no row drawn').toBeNull();
+    expect(screen.getByRole('heading', { level: 2, name: `Mail 2 ${mark}` })).toBeInTheDocument();
+    fireEvent.click(fold);
+    expect(screen.getByRole('button', { name: `Mail 2 ${mark}` })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('with nothing to mark, the Mail heading is its name and count only', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: markedMail({}) }));
+    render(<MailSection fold />);
+    expect(screen.getByRole('button', { name: 'Mail 2' })).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('Tasks rows are one line in the card: the description visually hidden but read, both in the row\'s title', () => {

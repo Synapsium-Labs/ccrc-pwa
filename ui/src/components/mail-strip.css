@@ -28,6 +28,24 @@
   .mail-strip--open {
     border-color: var(--edge-strong);
   }
+  /* The overview card's strip (`rowsOnly`, desktop polish wave 221, review 4681 A5): the card scrolls as a whole, so its
+     open mail list is no nested scroller (one with no focusable child is out of a keyboard's reach in an engine that does
+     not focus scrollers). No height cap here and no inner scroll on its rows; the chat's strip keeps both. */
+  .mail-strip.mail-strip--rows {
+    max-height: none;
+    overflow: visible;
+  }
+  .mail-strip--rows .mail-strip-rows {
+    overflow-y: visible;
+  }
+  /* The card's row lead (`rowsOnly`, review 4681 A3): the mail icon, in the kind's informational ink. */
+  .mail-strip .mail-strip-icon {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    align-self: center;
+    color: var(--ink-tertiary);
+  }
 
   /* The head is `<BareRow>` now — three strip heads, in three stylesheets,
      declared the same ten declarations. What stays is its ink. */

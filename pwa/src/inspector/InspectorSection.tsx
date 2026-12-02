@@ -11,7 +11,9 @@
 //     count pill and a chevron, down while open and right while folded, which the card's CSS shows on hover and keyboard
 //     focus with a fine pointer and always on a touch screen (`overview.css`). Folded, the section draws its heading line
 //     only: the body is not rendered. Whether a section is folded is `useSectionFold`'s (`sectionFold.ts`), remembered in
-//     this browser for every session, from the defaults `SECTION_FOLDED_BY_DEFAULT` names.
+//     this browser for every session, from the defaults `SECTION_FOLDED_BY_DEFAULT` names. A section whose fold could hide
+//     a fault passes `marks` (review 4681 F1: Mail's parked, blocked and held marks), drawn in the button beside the
+//     count, folded and open, so the button's name says them.
 // Without a count the heading is the name alone; without a fold, the heading is text, as the Overview section's is.
 import { useId } from 'react';
 import type { ReactNode } from 'react';
@@ -25,6 +27,8 @@ interface SectionProps {
   count?: number;
   /** The card's fold: the heading folds this section, remembered under this id. */
   fold?: FoldableSection;
+  /** Marks the folded heading must still show, beside the count, folded and open (review 4681 F1: Mail's `MailMarks`). */
+  marks?: ReactNode;
   children?: ReactNode;
 }
 
@@ -39,7 +43,7 @@ function Count({ count }: { count: number | undefined }): ReactNode {
   );
 }
 
-function FoldingSection({ id, title, count, fold, children }: SectionProps & { fold: FoldableSection }): ReactNode {
+function FoldingSection({ id, title, count, fold, marks, children }: SectionProps & { fold: FoldableSection }): ReactNode {
   const headingId = useId();
   const bodyId = useId();
   const [folded, toggle] = useSectionFold(fold);
@@ -49,6 +53,12 @@ function FoldingSection({ id, title, count, fold, children }: SectionProps & { f
         <button type="button" className="insp-fold" aria-expanded={!folded} aria-controls={bodyId} onClick={toggle}>
           <span className="insp-fold-name">{title}</span>
           <Count count={count} />
+          {marks !== undefined && (
+            <>
+              {' '}
+              <span className="insp-fold-marks">{marks}</span>
+            </>
+          )}
           <span className="insp-fold-chevron" aria-hidden="true">
             <Icon name={folded ? 'chevron-right' : 'chevron-down'} />
           </span>
@@ -61,10 +71,10 @@ function FoldingSection({ id, title, count, fold, children }: SectionProps & { f
   );
 }
 
-export function InspectorSection({ id, title, count, fold, children }: SectionProps): ReactNode {
+export function InspectorSection({ id, title, count, fold, marks, children }: SectionProps): ReactNode {
   const headingId = useId();
   if (fold !== undefined) {
-    return <FoldingSection id={id} title={title} count={count} fold={fold}>{children}</FoldingSection>;
+    return <FoldingSection id={id} title={title} count={count} fold={fold} marks={marks}>{children}</FoldingSection>;
   }
   return (
     <section className="insp-section" data-section={id} aria-labelledby={headingId}>

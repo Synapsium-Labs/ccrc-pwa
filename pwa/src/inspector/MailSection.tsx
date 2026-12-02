@@ -9,11 +9,13 @@
 // coordinator's ruling; kept in wave H as the departure `card-mail-unsliced`, the coordinator's ruling on wave 221): the
 // strip is handed every delivery, so a status mark is never read over a slice. In the card the heading's fold is the one
 // fold over mail, so the strip draws its rows open with no head of its own (`rowsOnly`), each row titled with its one
-// line, which the card cuts with an ellipsis; every row's own status line says what the chat strip's head marks would.
+// line, which the card cuts with an ellipsis. Mail starts folded, so the heading draws the strip head's own marks over
+// every delivery (`MailMarks`: parked or blocked, and held N) beside the count, folded and open (review 4681 F1, the
+// coordinator's ruling), and every row's own status line says which delivery they mean.
 // The suites' section passes nothing: the chat's strip, a head closed by default, and no count.
 import { useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
-import { MailStrip } from '@ccrc/ui';
+import { MailMarks, MailStrip } from '@ccrc/ui';
 import type { SessionStore } from '../stores/session';
 import { InspectorSection } from './InspectorSection';
 import { useInspectorSession } from './useInspectorSession';
@@ -22,7 +24,13 @@ function MailBody({ store, fold }: { store: SessionStore; fold: boolean }): Reac
   const mail = useSyncExternalStore(store.subscribe, () => store.getState().mail);
   if (mail.length === 0) return null;
   return (
-    <InspectorSection id="mail" title="Mail" count={fold ? mail.length : undefined} fold={fold ? 'mail' : undefined}>
+    <InspectorSection
+      id="mail"
+      title="Mail"
+      count={fold ? mail.length : undefined}
+      fold={fold ? 'mail' : undefined}
+      marks={fold ? <MailMarks mail={mail} /> : undefined}
+    >
       <MailStrip mail={mail} rowsOnly={fold} />
     </InspectorSection>
   );

@@ -143,6 +143,35 @@
   line-height: 1.5;
 }
 
+/* THE MARKS beside a heading's count (review 4681 F1: Mail's `MailMarks`, parked or blocked, and held N, which the folded
+   heading must still show): words in small pills, each ink declared beside its own ground, as the count's. The blocked and
+   parked fate in the attention ink; the held description in the informational one, as in the chat strip. */
+.overview .insp-fold-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.overview .insp-fold-marks:empty {
+  display: none;
+}
+.overview .insp-fold-marks .mail-strip-blocked-mark,
+.overview .insp-fold-marks .mail-strip-held-mark {
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-full);
+  font: var(--weight-medium) var(--fs-2xs) / 1.5 var(--family-mono);
+  white-space: nowrap;
+}
+.overview .insp-fold-marks .mail-strip-blocked-mark {
+  text-transform: uppercase;
+  letter-spacing: var(--ls-caps-sm);
+  color: var(--status-attention-text);
+  background: var(--bg-surface);
+}
+.overview .insp-fold-marks .mail-strip-held-mark {
+  color: var(--ink-secondary);
+  background: var(--bg-surface);
+}
+
 /* THE HEADING'S FOLD (wave H, task H2; `InspectorSection`'s `fold`): one button the width of the heading, holding the
    name, the count pill and the chevron. It takes the heading's ink and ground (no pair of its own) and the tap floor. */
 .overview .insp-fold {

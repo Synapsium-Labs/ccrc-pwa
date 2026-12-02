@@ -98,7 +98,7 @@ export { MailCard, mailLineLabel, runLabel, type MailCardFold } from './componen
 export { MailPromptLine, MailPromptText, type MailPromptLineProps } from './components/mail-prompt-line';
 export { TaskCard } from './components/task-card';
 export { OlderEdge, OlderGap, OLDER_WORDS, OLDER_GAP_WORDS, type OlderEdgeState } from './components/older-edge';
-export { MailStrip, summarizeMail, heldGate } from './components/mail-strip';
+export { MailMarks, MailStrip, summarizeMail, heldGate } from './components/mail-strip';
 export {
   ToolCard,
   NO_RESULT_WORD,

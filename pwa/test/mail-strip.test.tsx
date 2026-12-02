@@ -6,7 +6,7 @@ import type { MailGate, MailSummary } from '../../shared/api';
 import {
   MAIL_GATES, MAIL_GATE_HELD_MS, MAIL_GATE_HELD_COUNT, MAIL_GATE_FRESH_MS,
 } from '../../shared/api';
-import { MailStrip, summarizeMail, heldGate } from '@overlord/ui';
+import { MailMarks, MailStrip, summarizeMail, heldGate } from '@overlord/ui';
 import { ICONS } from '../../ui/src/icons/lucide';
 import { SessionScreen } from '../src/screens/SessionScreen';
 import { applySessionMsg, createSessionStore } from '../src/stores/session';
@@ -607,6 +607,9 @@ describe('the strip names the gate holding a delivery (D-792)', () => {
 // exactly as it was. RED FIRST, both ways:
 //   the chat strip opened by default, or its rows titled ................... "the chat's strip, without rowsOnly, is as it was"
 //   the card's strip with a head, a fold of its own, a row left out ........ "rowsOnly draws every row open, no head, each titled"
+//   a second renderer of the head's marks ..................................... "the head's marks are MailMarks"
+//   a card mail row with no leading icon, or a chat row given one .............. "rowsOnly rows lead with the mail icon"
+//   the card's mail list a nested scroller, or the chat strip uncapped ......... "rowsOnly drops the strip height cap"
 describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
   const MAIL = [m({ id: 1, deliveryId: 1, subject: 'first' }), m({ id: 2, deliveryId: 2, at: T0 - 10_000, subject: 'second' })];
 
@@ -629,5 +632,59 @@ describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
     expect(screen.getByRole('region', { name: 'Mail' })).toHaveClass('mail-strip--rows');
     const rows = [...container.querySelectorAll('.mail-strip-row')];
     expect(rows.map((r) => r.getAttribute('title'))).toEqual(['coordinator · question · first', 'coordinator · question · second']);
+  });
+
+  // Review 4681 F1: the card's folded Mail heading draws the marks, so there is ONE renderer of them, `MailMarks`, and the
+  // chat strip's head draws it too.
+  it("the head's marks are MailMarks, the one renderer the card's Mail heading draws too", () => {
+    const mixed = [
+      m({ id: 1, deliveryId: 1, state: 'queued', attempts: 3, lastError: 'draft-present' }),
+      m({
+        id: 2, deliveryId: 2, state: 'delivered', lastGate: 'not-idle', gateCount: MAIL_GATE_HELD_COUNT,
+        gateSince: T0 - MAIL_GATE_HELD_MS - 1_000, gateAt: T0 - 10_000,
+      }),
+    ];
+    const marks = (c: HTMLElement): string[] =>
+      [...c.querySelectorAll('.mail-strip-blocked-mark, .mail-strip-held-mark')].map((e) => e.outerHTML);
+    const head = marks(render(<MailStrip mail={mixed} now={T0} />).container.querySelector('.mail-strip-head')!);
+    cleanup();
+    expect(head.map((h) => h.replace(/<[^>]*>/g, ''))).toEqual(['blocked', 'held 1']);
+    expect(marks(render(<MailMarks mail={mixed} now={T0} />).container)).toEqual(head);
+  });
+
+  // Review 4681 A3 (spec §2.7, list rows lead with an icon): in the card each mail row leads with the mail icon, hidden
+  // from a screen reader (the section says Mail); the chat strip's rows are as they were.
+  it('rowsOnly rows lead with the mail icon; the chat strip rows draw none', () => {
+    const card = render(<MailStrip mail={MAIL} now={T0} rowsOnly />).container;
+    const rows = [...card.querySelectorAll('.mail-strip-row')];
+    for (const r of rows) {
+      const lead = r.firstElementChild!;
+      expect(lead).toHaveClass('mail-strip-icon');
+      expect(lead).toHaveAttribute('aria-hidden', 'true');
+      expect(lead.querySelector('svg path')!.getAttribute('d')).toBe(ICONS.mail[0]![1].d);
+    }
+    cleanup();
+    const chat = render(<MailStrip mail={MAIL} now={T0} />).container;
+    fireEvent.click(chat.querySelector('.mail-strip-head')!);
+    expect(chat.querySelectorAll('.mail-strip-row')).toHaveLength(2);
+    expect(chat.querySelector('.mail-strip-row .mail-strip-icon')).toBeNull();
+  });
+
+  // Review 4681 A5: in the card the open mail list is not a nested scroller (a keyboard cannot scroll one with no
+  // focusable child in every engine); under rowsOnly the strip drops its height cap and the rows their inner scroll, so
+  // the card scrolls as a whole. The chat strip keeps both, pinned in the same stylesheet.
+  it('rowsOnly drops the strip height cap and the rows inner scroll; the chat strip keeps both', () => {
+    const css = readFileSync(path.join(import.meta.dirname, '../../ui/src/components/mail-strip.css'), 'utf8');
+    const shared = readFileSync(path.join(import.meta.dirname, '../../ui/src/primitives/collapsible-strip.css'), 'utf8');
+    const rule = (src: string, selector: string): string => {
+      const at = src.indexOf(`${selector} {`);
+      expect(at, selector).toBeGreaterThanOrEqual(0);
+      return src.slice(at, src.indexOf('}', at));
+    };
+    expect(rule(css, '.mail-strip.mail-strip--rows')).toMatch(/max-height:\s*none;/);
+    expect(rule(css, '.mail-strip.mail-strip--rows')).toMatch(/overflow:\s*visible;/);
+    expect(rule(css, '.mail-strip--rows .mail-strip-rows')).toMatch(/overflow-y:\s*visible;/);
+    expect(css).toMatch(/max-height:\s*min\(40vh, 320px\);/);
+    expect(rule(shared, '.mail-strip-rows,\n  .task-rows')).toMatch(/overflow-y:\s*auto;/);
   });
 });
