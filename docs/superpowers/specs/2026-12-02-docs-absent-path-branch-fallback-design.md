@@ -1,6 +1,6 @@
 # Docs links that open on the branch that has the page
 
-**Spec** · 2026-12-02 · Status: Proposed · Owner: native Docs reader programme, wave 88 · Linear: none · Related:
+**Spec** · 2026-12-02 · Status: Agreed (E11 open) · Owner: native Docs reader programme, wave 88 · Linear: none · Related:
 `docs/superpowers/plans/2026-12-02-docs-absent-path-branch-fallback.md`,
 `docs/superpowers/specs/2026-10-01-native-docs-reader-design.md`,
 `docs/superpowers/specs/2026-11-18-native-docs-parity-design.md`
@@ -16,11 +16,13 @@ The cure is one new bounded read, `ccd docs-where`, behind its own capability to
 one path and whether the default branch does. One pure policy in the reader decides from that answer:
 
 - open the page from the best branch, replacing the history entry, with a banner and the other branches;
-- or open it on the default branch, with a banner saying the old branch is gone;
+- or, for a gone branch, open it on the default branch, or on the branch that has it, with a banner saying the old
+  branch is gone;
 - or show today's not-found page, plus one line when the lookup could not be completed.
 
-Item, chat and ledger links do not change. **Check:** the branch choice and its bound (§3), the address rule (§4), the
-bounds table (§5), and one open question on what the lookup reveals (§6).
+A link takes one redirect at most. Item, chat and ledger links do not change. The coordinator accepted the design on
+2026-12-02 with seven conditions, which are written in below. **Open:** E11, where the argv's exact shape is enforced
+(§2.1).
 
 ## 1. Context: the two failures, measured
 
@@ -62,6 +64,8 @@ The build is accepted when each case below holds end to end. A1 is the case the 
 | A2 | The same spec on `ws/a` and `ws/b`; `ws/b` touched it last | `ws/b` opens; the banner links `ws/a` |
 | A3 | A link at `?ref=ws/a` after `ws/a` was merged and deleted | The default view opens with "the branch is gone" |
 | A4 | A fleet box without `docs-where-v1` | Today's not found, plus the line that other branches could not be checked |
+| A5 | A link at `?ref=ws/a` after `ws/a` was deleted unmerged, while `ws/b` has the spec and the default branch does not | One redirect to `ws/b`, with a sentence saying `ws/a` is gone and the page is shown from `ws/b` |
+| A6 | An outside folder's page, and a project that is not a git repository | No lookup is asked |
 
 ## 2. Design
 
@@ -88,12 +92,13 @@ flowchart TD
   U --> P
   P -- "case 1: a branch carries it" --> O1["Replace the address with ?ref=best<br/>banner: not on the default branch yet,<br/>shown from best; also on: others"]
   P -- "case 2: the default branch carries it" --> O2["Replace the address with the default view<br/>banner: the branch is gone,<br/>the page is now on the default branch"]
+  P -- "case 2: only another branch carries it" --> O5["Replace the address with ?ref=best<br/>banner: the branch is gone,<br/>shown from best"]
   P -- "none carries it, all checked" --> O3["Today's not found"]
   P -- "unmeasured or bounded" --> O4["Today's not found, plus one line:<br/>other branches could not be checked"]
 ```
 *Figure 1. The lookup. The reader asks only in the two failure states. The server sends the verb only to a fleet box
-that lists the capability token. The reader's policy reaches one of four outcomes; the two that open a page replace
-the address.*
+that lists the capability token. The reader's policy reaches one of five outcomes. The three that open a page replace
+the address, and the page they open is final.*
 
 ### 2.1 The ccd read: `docs-where`
 
@@ -105,20 +110,29 @@ and the helper passes that path as a value, never as a pathspec. It writes nothi
 1. **Refs.** One `for-each-ref --sort=-committerdate` over `refs/heads/*` and `refs/remotes/origin/*`. `origin/HEAD` and
    any ref that does not peel to a commit are left out, and so is any name outside the bare-ref grammar (`valid_bare_ref`;
    counted as `unaddressable`). The newest `DOCS_WHERE_MAX_REFS` tips are checked.
-2. **Carriers.** One `cat-file --batch-check` reads `<tip>:<section dir>/<path>` for every checked tip, plus the default
-   view's commit. A ref carries the path when the object there is a blob.
-3. **One row per name.** A local branch and its origin branch share a name. The row keeps the side that `resolve_bare`
-   would serve: the only side, or, when both exist and differ, the newer by the same `relation_of` rule. That is one
-   ancestry check per carrying name that has two sides. A name whose served side does not carry the path is dropped.
-   So every listed name, opened as `?ref=<name>`, serves a commit that has the path.
-4. **Last touch.** For the newest `DOCS_WHERE_MAX_TOUCH` carriers by tip, one `log -1 --format=%ct <commit>` of the
-   path, with literal pathspecs. A carrier left unread has `touched: null`. When the helper's deadline is spent during
-   this step, the remaining carriers have `touched: null` and the answer is still ok.
-5. **The default branch.** The verb resolves the default view with `resolve_default`, the same chain as a ref-less
-   `docs-tree`, and step 2 answers whether that commit carries the path. When no default resolves, `default` is null and
-   the verb does not fail.
-6. **Order and cut.** Carriers are sorted by `touched` (newest first, null last), then by tip time (newest first), then
-   by name. The first `DOCS_WHERE_MAX_LISTED` are returned.
+2. **The default branch first.** The verb resolves the default view with `resolve_default`, the same chain as a ref-less
+   `docs-tree`. When no default resolves, `default` is null and the verb does not fail.
+3. **Carriers.** One `cat-file --batch-check='%(objectmode) %(objecttype)'` reads `<commit>:<section dir>/<path>` for
+   the default view's commit and for every checked tip. The path reaches git only as text in that batch input, never as
+   an argument. A ref carries the path only when the object is a blob with mode `100644` or `100755`, which is what the
+   ref view lists and opens. A symlink (`120000`) is a blob to the batch, but the ref view refuses it, so it never
+   carries. The mode atom was measured on git 2.53. A git that refuses the atom fails the batch, so the answer is
+   `git-failed`, which reads as unmeasured and never as absent.
+4. **When the default carries, stop.** If the default view's commit carries the path, carriers are not computed: the
+   answer is `carriers: null` with `skipped: 'default-carries'`. That is never an empty list, which would read as
+   measured. On this repository, a path that every branch carries is the worst case: 768 of 1,422 tips carry an old
+   spec. Case 2 needs only the default's answer then.
+5. **One row per name.** A local branch and its origin branch share a name and are one candidate (A1). The row keeps
+   the side that `resolve_bare` would serve: the only side, or, when both exist and differ, the newer by the same
+   `relation_of` rule. Candidates are taken in tip order until `DOCS_WHERE_MAX_LISTED` rows hold. Each two-sided name
+   whose sides differ costs one ancestry check, and at most `DOCS_WHERE_MAX_SIDES` are made; past that, `bounded` is
+   true. A name whose served side does not carry the path is dropped. So every listed name, opened as `?ref=<name>`,
+   serves a commit that has the path and that the ref view opens.
+6. **Last touch.** For the newest `DOCS_WHERE_MAX_TOUCH` listed rows by tip, one `log -1 --format=%ct <commit>` of the
+   path. The verb runs it with git's literal pathspecs (`--literal-pathspecs`, so `*` or `:(` match only themselves),
+   after `--`. A row left unread has `touched: null`. When the helper's deadline is spent during this step, the
+   remaining rows have `touched: null` and the answer is still ok, with `bounded` true.
+7. **Order.** Rows are sorted by `touched` (newest first, null last), then by tip time (newest first), then by name.
 
 The answer (L0, `shared/docs.ts`) is one JSON line, as every docs verb answers:
 
@@ -126,9 +140,10 @@ The answer (L0, `shared/docs.ts`) is one JSON line, as every docs verb answers:
 |---|---|
 | `project`, `section`, `path` | The ask, echoed; the server checks that they match |
 | `default` | `{served, commit, carries}`, or null when no default branch resolves |
-| `carriers[]` | `{name, served, commit, tip, touched}`, best first; `tip` and `touched` are Unix seconds, `touched` may be null |
-| `counts` | `{refs, checked, carriers, touched, unaddressable}`; `carriers` counts before the cut |
-| `bounded` | True when any bound cut something: `checked < refs`, `carriers` above the cut, or a last-touch read that was not made |
+| `carriers` | `[{name, served, commit, tip, touched}]`, best first, at most 12; `tip` and `touched` are Unix seconds, `touched` may be null. Null exactly when `skipped` is set |
+| `skipped` | `'default-carries'` when step 4 stopped, else null |
+| `counts` | `{refs, checked, unaddressable, sides, touched}`: the refs found, the tips probed, the names dropped by the grammar, the ancestry checks and last-touch reads made |
+| `bounded` | True when any bound cut something: `checked < refs`, the ancestry cap, a candidate past the 12th left unexamined, or a last-touch read that was not made |
 
 Failures use the docs words that already exist, with no new word and no changed meaning:
 
@@ -136,6 +151,23 @@ Failures use the docs words that already exist, with no new word and no changed 
 - discovery (`unknown-project` and its family);
 - `git-failed` and `git-timeout` when step 1 or 2 cannot complete;
 - the server's own gate words (`caps-unknown`, `unsupported`, `docs-busy`, the link words).
+
+**The argv boundary.** The same must-refuse set is pinned at each layer that sees the argv:
+- a seventh token;
+- a flag in place of a value;
+- a value beginning with a dash;
+- an empty value;
+- a path holding a newline;
+- a `--ref` or `--commit` flag.
+
+The server refuses each at its parse, and `CCD_ARGV.docsWhere` takes only values L1 admitted. ccd refuses each with
+its usage refusal or `bad-*` word before any git call.
+
+The agent's exec whitelist is prefix data. Every docs row there is the verb and its one flag (`['docs-log',
+'--project']`), enrolled in `REQUIRED_VERB_FLAG`, and leaves the values to ccd and the server. `docs-where` gets a row of
+that shape, and the agent's tests pin that a bare verb or a wrong flag is refused. **Open (C4):** the coordinator's
+condition asks the agent row itself to admit exactly six tokens. That is a value check the whitelist has for no verb,
+so it waits on the coordinator's ruling (§8, E11).
 
 ### 2.2 The server read
 
@@ -164,10 +196,19 @@ of four things:
 
 | Answer | When |
 |---|---|
-| `ask` | **Case 1:** a path page at the default view (`ref` null, no `at`, not `view=committed`), its tree `ok` and the page missing from it. **Case 2:** a path page at a bare ref, the tree `unresolved-ref` with no `resolved` and no `hint`, and not the configured default. |
-| `open` | Case 1 with at least one carrier: the best one. Case 2 with `default.carries`. |
+| `ask` | **Case 1:** a path page at the default view (`ref` null, no `at`, not `view=committed`), its tree `ok` and the page missing from it. **Case 2:** a path page at a bare ref, the tree `unresolved-ref` with no `resolved` and no `hint`, and not the configured default. In both, never on a page the address reached by a fallback (below). |
+| `open` | Case 1 with at least one carrier: the best one. Case 2 with `default.carries`: the default view. Case 2 when the default lacks the path and a carrier exists: that carrier, in one redirect. |
 | `line` | No page to open and the lookup did not measure everything: an `unsupported` box, any other failure, or an ok answer with `bounded` true. |
-| `none` | Everything else, which is today's view unchanged. |
+| `none` | Everything else, which is today's view unchanged. That includes case 2 when nothing carries the path, and case 1 when the answer says the default carries it (a listing older than the lookup, which Refresh cures). |
+
+**Where the lookup is never asked** (condition 5). The policy takes only a project's path page:
+- an outside folder's page is `FolderPage`'s and never reaches it;
+- a project that is not a git repository answers its tree with `not-a-git-repo`, which is neither ok nor
+  `unresolved-ref`;
+- a listing page (a project, a section or a directory) is not missing;
+- a page whose tree is loading, or failed for any other reason, matches no arm.
+
+One pinned case each covers the outside folder and the non-git project.
 
 `DocsScreen` (L4) acts on that answer:
 
@@ -179,15 +220,20 @@ of four things:
 The banner is the redirect note, which already lives on the target address until the person leaves it. It grows one
 optional field, the list of other carriers. Case 1's text: "This page is not on the default branch yet. Shown from
 {branch}." When there are other carriers it adds "Also on:" and a link for each of them. Case 2's text: "Branch
-{branch} is no longer in the repository. This page is now on the default branch."
+{branch} is no longer in the repository. This page is now on the default branch." Case 2 to a carrier says both:
+"Branch {gone} is no longer in the repository, and this page is not on the default branch. Shown from {branch}." It
+also lists the others.
 
 Every branch name is drawn as text. Each one becomes an address only through `parseDocsRef` and `docsLocation` (the
 bare-ref rule), and a name that fails the rule is shown without a link.
 
-**No loop.** Case 1 asks only at the default view and always lands on a ref view, where case 1 never asks. Case 2 asks
-only at a ref view and always lands on the default view. So one link takes at most two redirects: a branch view that is
-gone, then a default view missing the path, then a third branch that has it. A pinned case holds this, and Back passes
-over every redirect because each one replaces the history entry.
+**One redirect, never two.** A fallback's note records the address it was written for. The policy never asks on an
+address the current note says a fallback reached. So the page a fallback lands on is final, even when its listing
+disagrees with the lookup because the branch moved in between. A ref view that cannot serve the path shows that view's
+own not-found or failure, and nothing asks again. Pinned cases cover:
+- each of the three `open` arms;
+- a landing page whose listing lacks the path;
+- Back, which passes over the redirect because the redirect replaced the history entry.
 
 ## 3. Which branch to open
 
@@ -216,6 +262,9 @@ banner.
 | Bound | Value | What the person sees at the bound |
 |---|---|---|
 | Refs checked (`DOCS_WHERE_MAX_REFS`) | 4,000, newest tips first (this repository: 1,422) | Not found, plus "Docs checked the newest {checked} of {refs} branches." |
+| The probe, worst case measured | A path 768 of the 1,422 tips carry: 35 ms (a path one tip carries: 40 ms) | Nothing |
+| Default carries (step 4) | Carriers not computed: `carriers: null`, `skipped: 'default-carries'` | Case 2 opens the default view. Case 1 shows today's view, whose Refresh re-lists |
+| Ancestry checks (`DOCS_WHERE_MAX_SIDES`) | 16, in tip order, only for two-sided names whose sides differ. Here 39 names have two sides and 9 differ: 220 ms for all 9 | Past 16: the answer is `bounded`. Rows already held still open; with none held, the line |
 | Last-touch reads (`DOCS_WHERE_MAX_TOUCH`) | 8 | Nothing changes; the order uses tip time past the 8th |
 | Carriers listed (`DOCS_WHERE_MAX_LISTED`) | 12 | "Also on:" lists 11 links, plus "and {n} more" |
 | Helper deadline (`HELPER_DEADLINE_S['docs-where']`) | 8 s; a single git call 5 s | During steps 1 and 2: `git-timeout`, then the unmeasured line with Retry. During step 4: the order falls back to tip time |
@@ -233,18 +282,26 @@ The lookup never shows the reader a document's bytes: it answers refs, commits a
 opened as `?ref=<name>`, serves that path at that commit. The ref view would answer the same for anyone who typed the
 name, and its head and history (`docs-log`) already show the commits and their dates.
 
-**Open: one thing is new.** The lookup enumerates the names of the branches that carry one path, so a reader learns
-names without having to guess them. This is bounded to the branches that carry a path in the six sections, and to 12
-names. Today, `unresolved-ref`'s `suggest` names a branch too, and the console's session rows already show every
-workspace's branch. I propose to accept it. The brief makes this the coordinator's call.
+**Ruled: one thing is new, and it is accepted (E9).** The lookup enumerates the names of the branches that carry one
+path, so a reader learns names without having to guess them. The coordinator accepted it on 2026-12-02:
+- the read is session-gated like every docs read;
+- each name already opens in the ref view;
+- the console already shows workspace branches.
+
+It stays bounded to the carriers of one admitted path, and to 12 names.
 
 ## 7. Old fleet box and rollout
 
 The capability token `docs-where-v1` gates the lookup. ccd echoes it in `ccd caps` beside `docs-log-v1`, and the agent's
 exec whitelist gets a `docs-where` row. The server sends the verb only behind the token. A box whose `ccd caps` lacks the
 token answers `unsupported` before any exec. A box whose caps were never measured answers `caps-unknown`. The reader
-shows today's not-found page or failure view plus one line: "Other branches could not be checked: the fleet box runs
-an older Overlord."
+shows today's not-found page or failure view plus one line. That line follows the reader's standing sentence for an
+unsupported box, which names no product: "Other branches could not be checked: the fleet box's ccd predates this
+check; roll out a newer release." Any other failure's line is "Other branches could not be checked:" followed by that
+failure word's standing sentence.
+
+**The fix reaches people only when the fleet box, and then the server box, run the release that holds it.** The pull
+request says so in one line.
 
 **Rollout: fleet box first.** The fleet box gets the ccd verb, the token and the whitelist row. The server box follows
 with the route and the reader. The other order is safe, because a new server only ever asks less of an old box, but
@@ -253,20 +310,22 @@ until the fleet box moves the line shows. Nothing on the wire changes number: th
 
 ## 8. Decisions
 
-The coordinator rules each row. "Proposed" means this spec's recommendation.
+The coordinator ruled E1 to E10 on 2026-12-02 (its go), with seven conditions. The conditions are written into §2.1,
+§2.3, §5 and §7, and into the plan. E11 is open.
 
 | # | Decision | Options considered | Chosen, and why | Status |
 |---|---|---|---|---|
-| E1 | How to find the branches | (a) the reader asks `docs-tree` per branch; (b) a new ccd read, one batched probe; (c) a search index | (b): one for-each-ref and one cat-file over every ref in 40 ms; (a) is one listing per branch; (c) is a second store | Proposed |
-| E2 | Which branch opens | (a) newest last touch; (b) newest tip; (c) the session's branch | (a) within 8 reads, exact under the ancestry argument of §3, falling back to (b); (c) has no session in an item link | Proposed |
-| E3 | Open or offer | (a) open the best, with a banner and the others; (b) offer a list on the not-found page | (a): the complaint is that links never open; the banner, the list and the head's served ref keep it honest | Proposed |
-| E4 | The address | (a) replace with `?ref=<best>`; (b) push; (c) keep the address and render the branch | (a): the address says what is shown and Back does not loop; (c) makes a copied link wrong | Proposed |
-| E5 | Where it is cured | (a) in the reader, for every source; (b) put a ref into each link at its source | (a): item, chat and old links are cured at once; (b) decays again when the branch is deleted | Proposed |
-| E6 | Case 2's lookup | (a) the same read, which carries `default`; (b) the reader loads the default view's tree | (a): one mechanism and one capability; (b) is a second path to the same fact | Proposed |
-| E7 | The banner's home | (a) the redirect note, with an optional list; (b) a new banner in `DocsBanners` from a stored flag | (a): the note already lives on the target address; (b) needs state that a reload loses anyway | Proposed |
-| E8 | Server cache | (a) a 30 s micro-cache keyed with the generation, beside the index's; (b) no cache; (c) the listing map | (a): a link opened twice reads once, and Refresh clears it; the listing map keys by commit, not by path | Proposed |
-| E9 | Enumerating carrying branch names | (a) accept, bounded to 12 names of carriers; (b) answer only the best name | (a) is §6's argument; (b) loses the list the operator asked for | Open |
-| E10 | Drafts not yet committed | (a) out of scope: committed refs only; (b) look in worktrees too | (a): a draft is shown only on its own branch's ref view today; the lookup does not widen that | Proposed |
+| E1 | How to find the branches | (a) the reader asks `docs-tree` per branch; (b) a new ccd read, one batched probe; (c) a search index | (b): one for-each-ref and one cat-file over every ref in 40 ms; (a) is one listing per branch; (c) is a second store | Agreed |
+| E2 | Which branch opens | (a) newest last touch; (b) newest tip; (c) the session's branch | (a) within 8 reads, exact under the ancestry argument of §3, falling back to (b); (c) has no session in an item link | Agreed |
+| E3 | Open or offer | (a) open the best, with a banner and the others; (b) offer a list on the not-found page | (a): the complaint is that links never open; the banner, the list and the head's served ref keep it honest | Agreed |
+| E4 | The address | (a) replace with `?ref=<best>`; (b) push; (c) keep the address and render the branch | (a): the address says what is shown and Back does not loop; (c) makes a copied link wrong | Agreed |
+| E5 | Where it is cured | (a) in the reader, for every source; (b) put a ref into each link at its source | (a): item, chat and old links are cured at once; (b) decays again when the branch is deleted | Agreed |
+| E6 | Case 2's lookup | (a) the same read, which carries `default`; (b) the reader loads the default view's tree | (a): one mechanism and one capability; (b) is a second path to the same fact | Agreed |
+| E7 | The banner's home | (a) the redirect note, with an optional list; (b) a new banner in `DocsBanners` from a stored flag | (a): the note already lives on the target address; (b) needs state that a reload loses anyway | Agreed |
+| E8 | Server cache | (a) a 30 s micro-cache keyed with the generation, beside the index's; (b) no cache; (c) the listing map | (a): a link opened twice reads once, and Refresh clears it; the listing map keys by commit, not by path | Agreed |
+| E9 | Enumerating carrying branch names | (a) accept, bounded to 12 names of carriers; (b) answer only the best name | (a) is §6's argument; (b) loses the list the operator asked for | Agreed |
+| E10 | Drafts not yet committed | (a) out of scope: committed refs only; (b) look in worktrees too | (a): a draft is shown only on its own branch's ref view today; the lookup does not widen that | Agreed |
+| E11 | Where the six-token argv is enforced | (a) the server's parse and argv builder and ccd, with the agent row as prefix data like every docs row; (b) a value check in the agent's whitelist for this verb alone | (a) keeps the whitelist one mechanism; the must-refuse set is pinned at each layer that sees values. (b) is a second check in the file that guards every exec | Open |
 
 ## Where things stand
 
@@ -274,13 +333,14 @@ The coordinator rules each row. "Proposed" means this spec's recommendation.
 - The cause, measured: an address with no ref opens the default view, where a draft spec is missing; an address with a
   branch ref fails once the branch is deleted.
 - The cure lives in the reader. `linkRuns` and `docHref` do not change: the measurement gives no reason to change them.
+- E1 to E10, the go (2026-12-02), and its seven conditions: one redirect at most, the default-carries stop and the
+  ancestry cap, a symlink never carries, the must-refuse argv set, no lookup outside branches, the older-box sentence,
+  and the census counts re-derived at the last fetch.
 
 **Waiting on you**
-- E9: whether the lookup may list up to 12 names of branches that carry the path (§6).
-- A go on E1 to E8 and E10 as proposed, so the build can start.
+- E11: whether the agent row enforces the six tokens itself (§2.1, "The argv boundary").
 
 **Later**
-- Case 2 when the default branch lacks the page but another branch has it. That case shows today's failure in this wave.
 - Putting a ref into item and chat links at their source. An item step often names the branch in the same sentence as
   the path ("on branch ws/…"), which a source could use as a hint. That stays outside this wave.
 - A path that is a directory: the lookup answers files only.

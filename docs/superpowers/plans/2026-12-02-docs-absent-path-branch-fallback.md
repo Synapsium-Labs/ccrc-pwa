@@ -71,6 +71,20 @@ home of each fact this plan builds:
   New tests go into new files where they can, so no held test file has to change.
 - **Growth.** `pwa/src/lib/api.ts` carries a ceiling of 40 net code lines per change. The new loader is about 15.
 - **No new dependency**, no new door that is not a read, and no box token.
+- **The coordinator's go (2026-12-02)** carries seven conditions, written into spec §2.1, §2.3, §5 and §7 and owned
+  below:
+  1. one redirect at most: B5, B7;
+  2. the default-carries stop and the ancestry cap: B2;
+  3. a symlink never carries: B2;
+  4. the must-refuse argv set: B2, B4, and E11 for the agent row;
+  5. no lookup outside branches: B5;
+  6. the older-box sentence: B6;
+  7. the census counts: the hand-off.
+- **Census counts** (condition 7). The new route is one more session-gated read, so the gate, route and caps
+  censuses change their counts. Other pull requests move the same counts this week, so they are re-derived on `main`
+  after the one fetch before the push, never written from memory.
+- **The pull request body** says in one line that the fix reaches people only once the fleet box, and then the server
+  box, run the release that holds it.
 - **Tests.**
   - Each guard ships with a test measured red with the guard mutated (the Mutation rows), and the PR says which.
   - Every test and typecheck runs through `ccrc test -- <command>`, one file at a time, in the foreground, with a timeout
@@ -92,12 +106,19 @@ home of each fact this plan builds:
 | `branch-a` local is behind its origin, and only the local side has the path | `branch-a` is not listed | B2 |
 | A name outside the bare grammar carries the path | Not listed; counted `unaddressable` | B2 |
 | `?ref=branch-a` after `branch-a` is merged and deleted | Opens the default view with "branch is gone" | B7 |
-| `?ref=branch-a` gone, and the default branch lacks the page | Today's failure view, unchanged | B5 |
+| `?ref=branch-a` gone, the default branch lacks the page, `branch-b` carries it | One redirect to `branch-b`; the sentence says both | B5, B7 |
+| `?ref=branch-a` gone, and no branch carries the page | Today's failure view, unchanged | B5 |
+| The default branch carries the path, and 700 branches do too | `carriers: null`, `skipped: 'default-carries'`; no ancestry check is made | B2 |
+| More two-sided names whose sides differ than `DOCS_WHERE_MAX_SIDES` | At most 16 checks; `bounded` | B2 |
+| The path is a symlink on `branch-a` | `branch-a` does not carry it | B2 |
+| A seventh token, a flag for a value, a value starting with `-`, an empty value, a newline in the path, `--ref` or `--commit` | Refused at the server's parse and by ccd before any git call | B2, B4 |
+| An outside folder's page; a project that is not a git repository | No lookup is asked | B5 |
 | A fleet box without `docs-where-v1` | Today's not found plus the older-box line; no exec | B3, B5 |
 | The lookup times out, or the lane is busy | Not found plus the unmeasured line with Retry; never bare not found | B5, B7 |
 | More refs than `DOCS_WHERE_MAX_REFS`, and none of the checked ones carries the path | Not found plus "checked the newest N of M" | B2, B5 |
 | A Refresh between two lookups | The second lookup runs ccd again | B4 |
-| A gone branch whose default view also lacks the path, where `branch-c` has it | Two redirects, then the page; Back leaves at once | B7 |
+| A fallback's landing page whose listing lacks the path (the branch moved between the lookup and the listing) | That view's own not found; no second lookup and no second redirect | B5, B7 |
+| Back after a fallback | Leaves the page in one step | B7 |
 | A query with `ref` or `at` on the where route | `bad-request` before any read | B4 |
 | A configured default branch that disappeared | Today's redirect and note, unchanged | B5 |
 
@@ -157,7 +178,8 @@ An unused number is never written. The expected rows are:
 ### Task B0.2: The design, and the coordinator's go
 
 - [x] **Step 1:** The spec and this plan, committed.
-- [ ] **Step 2:** Mail the coordinator `plan-ready` and wait. E9 (spec §6) is the open question.
+- [x] **Step 2:** Mail the coordinator `plan-ready` and wait. The go came on 2026-12-02 with E9 accepted and seven
+  conditions; E11 (where the six-token argv is enforced) is put to the coordinator.
 
 ## Step B1: the L0 vocabulary
 
@@ -166,8 +188,10 @@ An unused number is never written. The expected rows are:
 **Interfaces produced:**
 - `DocsWhereOk` (spec §2.1's table), with `v: 1; verb: 'docs-where'; ok: true; elapsedMs: number`.
 - `DocsWhereCarrier`.
-- `DOCS_WHERE_MAX_REFS = 4000`, `DOCS_WHERE_MAX_TOUCH = 8`, `DOCS_WHERE_MAX_LISTED = 12`, each with a `ccd:` comment, as
-  `DOCS_LOG_MAX_ENTRIES` has.
+- `DOCS_WHERE_MAX_REFS = 4000`, `DOCS_WHERE_MAX_SIDES = 16`, `DOCS_WHERE_MAX_TOUCH = 8` and
+  `DOCS_WHERE_MAX_LISTED = 12`, each with a `ccd:` comment, as `DOCS_LOG_MAX_ENTRIES` has.
+- `carriers: DocsWhereCarrier[] | null` with `skipped: 'default-carries' | null`, null together, never an empty list
+  standing for "not computed".
 - `'docs-where'` in `DocsVerb` and its map.
 - `DocsWhereResponse = { ok: true; where: DocsWhereOk; cacheAgeMs: number | null }`.
 
@@ -192,7 +216,16 @@ An unused number is never written. The expected rows are:
   - each of the six branch shapes, with the side holding the path varied;
   - an unaddressable name;
   - `origin/HEAD` not counted;
-  - `default` carrying, not carrying, and null with no default branch;
+  - `default` carrying (`carriers: null`, `skipped: 'default-carries'`, no ancestry or touch read made), not carrying,
+    and null with no default branch;
+  - a symlink at the path on a branch: not a carrier;
+  - more differing two-sided names than the ancestry cap (the cap lowered in a unit run): at most that many checks, and
+    `bounded`;
+  - the must-refuse argv set: a seventh token, a flag in place of a value, a value beginning with `-`, an empty value, a
+    newline in the path, `--ref` or `--commit`. Each is refused before any git call (a recorder planted on PATH sees
+    none);
+  - the path reaching git: only as batch input to `cat-file`, and under `--literal-pathspecs` after `--` for `log`,
+    both read from the recorder;
   - each bound, with the helper's constant lowered in a unit run (`unitJson`, as `ccd-docs-tree.test.ts` does): refs,
     listed, and touch;
   - a git call that runs out during the probe (`git-timeout`) and during the touch step (ok, `touched: null`, `bounded`);
@@ -227,6 +260,7 @@ its belief); new `server/test/docs-source-where.test.ts`; the verb-gate test.
 
 - [ ] **Step 1: Failing cases:**
   - a query with `ref`, `at` or any unknown key: `bad-request`, before any read;
+  - a path or section beginning with `-`, an empty one, and a path with a newline: refused before any read;
   - two concurrent asks: one ccd call;
   - a hit within 30 s: no call, with `cacheAgeMs`;
   - after a Refresh (a generation bump): a new call;
@@ -248,6 +282,11 @@ its belief); new `server/test/docs-source-where.test.ts`; the verb-gate test.
   - an ok answer with `bounded` and no carrier: `line`, not `none`;
   - each failure word: `line`, naming which;
   - case 1's target is a ref view, so case 1 never asks there;
+  - case 2 with the default lacking the path and a carrier: `open` that carrier, with the both-things sentence;
+  - case 2 with nothing carrying: `none`;
+  - case 1 when the answer is `skipped: 'default-carries'`: `none`;
+  - an address the current note says a fallback reached: never `ask`, whatever its listing says;
+  - an outside folder's location, and a tree that answers `not-a-git-repo`: never `ask`;
   - a carrier name `parseDocsRef` refuses: no link.
 - [ ] **Step 3:** Build the decision. Run: PASS.
 - [ ] **Step 4: Commit** `feat(docs): one pure decision for a page another branch has (W88 B5)`.
@@ -273,7 +312,7 @@ under the not-found body and the failure view); new `pwa/test/docs-branch-fallba
     where answer naming only `ws/a`, opens at `?ref=ws/a` with the banner and no "Also on";
   - case 1 opens the best branch with a replace, with the banner and the other branches' links;
   - case 2 opens the default view with the "gone" banner;
-  - the two-redirect chain ends;
+  - a fallback's landing page whose listing lacks the path: no second ask, no second redirect;
   - the fragment and the explicit place follow the redirect;
   - an unsupported box shows not found plus the older-box line.
 
@@ -299,6 +338,10 @@ Each row is measured red, then restored from a saved copy. The failing count is 
 | W88-M8 | `branchFallback.ts` | a failure folded into `none` | `docs-branch-fallback` |
 | W88-M9 | `branchFallback.ts` | case 1 asked at a ref view | `docs-branch-fallback` |
 | W88-M10 | `DocsScreen.tsx` | the redirect pushed, not replaced | `docs-branch-fallback-screen` |
+| W88-M11 | `ccd/ccd` | a symlink counted as carrying | `ccd-docs-where` |
+| W88-M12 | `ccd/ccd` | carriers computed when the default carries, or `skipped` answered as an empty list | `ccd-docs-where` |
+| W88-M13 | `ccd/ccd` | the ancestry cap removed | `ccd-docs-where` |
+| W88-M14 | `branchFallback.ts` | an ask on an address a fallback reached | `docs-branch-fallback` |
 
 ## Later
 
