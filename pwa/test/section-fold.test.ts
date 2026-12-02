@@ -10,6 +10,8 @@
 //   a refused write that storage's stale word then overrides ...... "a refused write: the page's choice holds"
 //   a write after a refused one that drops the refused choice ...... "a write after a refused one stores the folds in force"
 //   a page's old choices re-applied over another tab's newer word .. "a write that took forgets the page's choices"
+//   the same, after another tab's write rather than this page's ..... "another tab's write forgets the page's refused choices too"
+//   a write that takes while reads throw, so the toggle does nothing  "a write that takes while reads throw keeps the page's choice"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { FOLDABLE_SECTIONS, SECTION_FOLDED_BY_DEFAULT } from '../src/inspector/overviewWords';
@@ -107,13 +109,49 @@ describe('useSectionFold', () => {
 
   it('a write that took forgets the page\'s choices, so a later refused write does not re-apply them over another tab\'s word', () => {
     act(() => { setSectionFolded('tasks', true); });
+    // A mounted reader hears the other tab's write, as the card's sections do; with no hook mounted nothing listens.
+    const reader = renderHook(() => useSectionFold('tasks'));
+    expect(reader.result.current[0]).toBe(true);
     // Another tab opens Tasks.
     window.localStorage.setItem(SECTION_FOLDS_KEY, '{"tasks":"open"}');
     act(() => { window.dispatchEvent(new StorageEvent('storage', { key: SECTION_FOLDS_KEY })); });
+    expect(reader.result.current[0], 'the reader follows the other tab').toBe(false);
     const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
     act(() => { setSectionFolded('pr', true); });
     expect(readSectionFolded('pr'), 'this page\'s refused choice').toBe(true);
     expect(readSectionFolded('tasks'), 'the other tab\'s newer word').toBe(false);
+    expect(reader.result.current[0], 'the reader, after the refused write').toBe(false);
     set.mockRestore();
+    reader.unmount();
+  });
+
+  it('another tab\'s write forgets the page\'s refused choices too, so a later refused write does not re-apply them over its word', () => {
+    const reader = renderHook(() => useSectionFold('tasks'));
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    act(() => { setSectionFolded('tasks', true); });
+    expect(reader.result.current[0], 'the refused choice holds').toBe(true);
+    set.mockRestore();
+    // Another tab opens Tasks; the mounted reader hears it.
+    window.localStorage.setItem(SECTION_FOLDS_KEY, '{"tasks":"open"}');
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: SECTION_FOLDS_KEY })); });
+    expect(reader.result.current[0], 'the other tab\'s word').toBe(false);
+    // A later refused write of another section must not bring the older refused choice back.
+    const again = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    act(() => { setSectionFolded('pr', true); });
+    expect(readSectionFolded('pr'), 'this page\'s new refused choice').toBe(true);
+    expect(reader.result.current[0], 'the other tab\'s word, not the page\'s older choice').toBe(false);
+    again.mockRestore();
+    reader.unmount();
+  });
+
+  it('a write that takes while reads throw keeps the page\'s choice, so the toggle still folds', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+    const { result, unmount } = renderHook(() => useSectionFold('session'));
+    expect(result.current[0], 'the default').toBe(false);
+    act(() => { result.current[1](); });
+    expect(result.current[0], 'folded, though storage cannot be read back').toBe(true);
+    act(() => { result.current[1](); });
+    expect(result.current[0], 'open again').toBe(false);
+    unmount();
   });
 });
