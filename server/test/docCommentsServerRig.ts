@@ -14,6 +14,8 @@ import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import type { ExecResult, Runner } from '../src/exec.js';
 import type { FleetState } from '../src/fleetstate.js';
+import { NotifyLog } from '../src/notifylog.js';
+import type { PushPayload } from '../src/push.js';
 import { buildServer, type Deps } from '../src/server.js';
 import { indexOk, line } from './docsRouteHelpers.js';
 import { testDeps } from './helpers.js';
@@ -39,10 +41,23 @@ export interface CommentsRig {
   /** Every ccd argv the runner was asked, in order. */
   calls: string[][];
   origin: string;
+  /** With `notices`: the notify log the composition records each notice in (its ring is the console's feed). */
+  notifyLog: NotifyLog | null;
+  /** With `notices`: every push payload the composition handed the push service, in order. */
+  pushed: PushPayload[];
+}
+
+/** What a case may change in the composition (SC3): sign-in dark rather than armed, the box token the server holds, and
+ *  `notices`, a notify log and a push double, so a notice is recorded in the ring, archived in `feed_events` and pushed
+ *  (review 4591 F4: without them a notice writes nothing a case can search). */
+export interface CommentsServerOptions {
+  readonly dark?: boolean;
+  readonly mailToken?: string;
+  readonly notices?: boolean;
 }
 
 /** The real server over a fresh fixture HOME. `answer` scripts the runner by argv (default: the index, then failures). */
-export async function commentsServer(answer?: (args: string[]) => ExecResult | undefined): Promise<CommentsRig> {
+export async function commentsServer(answer?: (args: string[]) => ExecResult | undefined, opts: CommentsServerOptions = {}): Promise<CommentsRig> {
   const calls: string[][] = [];
   const run: Runner = async (_cmd, args) => {
     calls.push([...args]);
@@ -56,10 +71,18 @@ export async function commentsServer(answer?: (args: string[]) => ExecResult | u
   writeFileSync(path.join(home, '.ccrc', 'auth.scrypt'), `${await hashLine(PASSPHRASE, FAST_PARAMS, 1)}\n`, { mode: 0o600 });
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
   const state: FleetState = { connected: true, downSince: null, ccdVerbs: ['caps', DOCS_CAP], rosterFp: null, build: null };
-  const deps: Deps = { ...base, cfg: { ...base.cfg, authEnabled: true, cookieSecure: false }, fleetState: state, coord };
+  const pushed: PushPayload[] = [];
+  let notifyLog: NotifyLog | null = null;
+  if (opts.notices === true) {
+    notifyLog = new NotifyLog(path.join(home, '.ccrc', 'notify.json'));
+    await notifyLog.load();
+  }
+  const deps: Deps = { ...base, cfg: { ...base.cfg, authEnabled: opts.dark !== true, cookieSecure: false }, fleetState: state, coord,
+    ...(opts.mailToken === undefined ? {} : { mailToken: opts.mailToken }),
+    ...(notifyLog === null ? {} : { notifyLog, push: { notify: async (p: PushPayload) => { pushed.push(p); } } as never }) };
   const app = await buildServer(deps);
   await app.ready();
-  return { app, coord, home, calls, origin: base.cfg.origin };
+  return { app, coord, home, calls, origin: base.cfg.origin, notifyLog, pushed };
 }
 
 /** Sign in (204) and answer the session cookie pair. */

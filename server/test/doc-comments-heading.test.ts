@@ -118,8 +118,9 @@ describe('the stated residual (spec §4): no parser, so a fence is not seen', ()
 });
 
 // D-9219's Setext residual (review 4506 F1, the coordinator's ruling: the words made true, no tighter check): the Setext arm
-// checks only that the body lines are non-blank and that a valid underline follows them, never whether the renderer makes
-// those lines a heading, and a range may start inside a paragraph. Each shape below is accepted with the label it returns,
+// checks only that the body lines are non-blank, that the first of them is led by at most three spaces and no tab and starts
+// with no quote or list marker (the later groups of this file pin those refusals), and that a valid underline follows them,
+// never whether the renderer makes those lines a heading, and a range may start inside a paragraph. Each shape below is accepted with the label it returns,
 // so a later tightening shows here as a changed test. The harm is D-9219's: a wrong label on a forging client's own comment,
 // through `stripLine`, bounded; the route and the owner do not move.
 describe("D-9219's Setext residual: non-blank lines over a valid underline pass, whatever the renderer makes of them", () => {

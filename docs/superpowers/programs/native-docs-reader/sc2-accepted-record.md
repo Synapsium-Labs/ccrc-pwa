@@ -55,7 +55,9 @@ The real-server rig is `server/test/docCommentsServerRig.ts`, which the SC2 door
   - the gate and census tests and the gate's docstring, against `837dc1fe7f`: yes from the Flows landing's worker, whose
     branch adds one more route (372, 369 HTTP, 244 gated): whoever lands second re-derives every count from the tree;
   - the repository instructions (one sentence for the three reader doors), against `ab17b98e50`: yes from the Kit worker,
-    whose own change to that file is in another bullet;
+    whose own change to that file is in another bullet. **This packet was later dropped, never applied:** the review judge
+    refuses instructions changed beside other files and no test needed the sentence, so the branch's `CLAUDE.md` equals
+    `main` (§6, §8); the sentences for every comment door land in a pull request of their own after SC3;
   - a follow-up to the census's reader-doors comment (it said a read owes the instructions no sentence), against this
     branch's copy: yes from the Flows landing's worker.
 
@@ -197,7 +199,9 @@ and `doc_comments` takes slot 148 in this tree.
 
 On the merged tree the feature, route, migration, lane, mail and mask suites passed again on the test box. New counts:
 heading **39**, send **26**, pinned read **16**, no-words **11**, gate **466**, mask **99** with one skipped. All 12 rings
-files (**138**) and 56 single-definition files (**1,781**) passed locally, one file at a time. The app's heading-line file
+files (**138**) and 56 single-definition files (**1,781**) passed locally, one file at a time. (SC2's last review counted 57
+files and 1,783 tests: vitest's path filter `test/single-definition` also matches `single-definition-pin.test.ts`, two tests,
+beside the directory. Both counts hold; SC3's note re-measured the directory's 56 files on the test box.) The app's heading-line file
 passed **10/10**; the server, app and tests-inclusive compile commands each exited 0.
 
 The local tests-inclusive compiler initially exited 137 under the shared 10 GiB test-slice cap; its direct run with a

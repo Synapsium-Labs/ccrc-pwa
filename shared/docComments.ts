@@ -24,12 +24,16 @@ import type { DocPin } from './docs.js';
 import { DOC_COMMENT_REFUSALS } from './refusal.js';
 import { stripLine } from './unprintable.js';
 
-/** Is `w` one of comments' own refusal words (`DOC_COMMENT_REFUSALS`, one status each)? The coordination directory's
- *  kebab-word census (`server/test/mail-routes.test.ts`) admits the decider's, the store's and the doors' words through
- *  this guard, derived from the map, never through a hand-kept allowlist. */
+/** Is `w` one of comments' own words: a refusal word (`DOC_COMMENT_REFUSALS`, one status each) or the envelope's fence info
+ *  string (`DOC_COMMENT_FENCE_INFO`, SC3)? The coordination directory's kebab-word census (`server/test/mail-routes.test.ts`)
+ *  admits the decider's, the store's and the doors' words through this guard: the refusal words derived from the map, and the
+ *  one info string named here by its constant, the one word this guard adds by hand (review 4591 F12). */
 export function isDocCommentWord(w: string): boolean {
-  return (Object.keys(DOC_COMMENT_REFUSALS) as string[]).includes(w);
+  return (Object.keys(DOC_COMMENT_REFUSALS) as string[]).includes(w) || w === DOC_COMMENT_FENCE_INFO;
 }
+
+/** The info string of the coordinator's envelope (spec §7, SC3): the read door's fence is opened with it. */
+export const DOC_COMMENT_FENCE_INFO = 'ccrc-doc-comment';
 
 /** One section: its heading's first and last source line (1-based, inclusive) and its level (1 to 6). */
 export interface DocSectionLines {
@@ -210,4 +214,80 @@ export interface DocCommentList {
   readonly ok: true;
   readonly comments: readonly DocCommentListRow[];
   readonly more: boolean;
+}
+
+// ===== SC3: the coordinator's side (spec §7, §10; plan SC3.1 to SC3.4) =====
+
+/** One row of the coordinator's list (`GET /api/programmes/:slug/doc-comments`): the comment's place, pin, lines, state and
+ *  times. No words and no label: those reach the coordinator only inside the read door's envelope. */
+export interface DocCommentCoordRow {
+  readonly id: number;
+  readonly project: string;
+  readonly pin: DocCommittedPin;
+  readonly line: number;
+  readonly lineEnd: number;
+  readonly level: number;
+  readonly state: DocCommentState;
+  readonly at: number;
+  readonly readAt: number | null;
+  readonly sentTo: string;
+  readonly notifiedAt: number;
+}
+
+/** The coordinator's list's 200: the programme's comments not answered and not erased, oldest last (newest first). */
+export interface DocCommentCoordList {
+  readonly ok: true;
+  readonly programme: string;
+  readonly comments: readonly DocCommentCoordRow[];
+}
+
+/** The record the read door returns beside the envelope: ids, place, lines, state and times, and the sign-in's hash. No words,
+ *  no label and no answer: the envelope alone carries them, fenced. */
+export interface DocCommentRecord {
+  readonly id: number;
+  readonly programme: string;
+  readonly project: string;
+  readonly pin: DocCommittedPin;
+  readonly line: number;
+  readonly lineEnd: number;
+  readonly level: number;
+  readonly state: DocCommentState;
+  readonly signIn: string;
+  readonly at: number;
+  readonly readAt: number | null;
+  readonly answeredAt: number | null;
+  readonly erasedAt: number | null;
+}
+
+/** `POST /api/doc-comments/:id/read`'s 200: the record, and the envelope as the server rendered it (the client prints it as
+ *  served). */
+export interface DocCommentRead {
+  readonly ok: true;
+  readonly comment: DocCommentRecord;
+  readonly envelope: string;
+}
+
+/** `POST /api/doc-comments/:id/answer`'s 200: the comment, its programme, when it was answered, and whether this answer is the
+ *  first one again (`replay`: the same answer, nothing written, nothing raised). */
+export interface DocCommentAnswerReceipt {
+  readonly ok: true;
+  readonly id: number;
+  readonly programme: string;
+  readonly answeredAt: number;
+  readonly replay: boolean;
+}
+
+/** `POST /api/doc-comments/:id/renotify`'s 200: the coordinator notified and when; `replay` when that session and uuid had the
+ *  notice already, so no mail was queued. */
+export interface DocCommentNotifyReceipt {
+  readonly ok: true;
+  readonly id: number;
+  readonly sentTo: string;
+  readonly notifiedAt: number;
+  readonly replay: boolean;
+}
+
+/** The operator's one notice for a first answer (spec §7, Figure 2's push): the id and the programme, never a word. */
+export function docCommentAnsweredNotice(id: number, programme: string): { readonly title: string; readonly body: string } {
+  return { title: `Comment ${id} answered`, body: `A coordinator answered comment ${id} (${programme})` };
 }

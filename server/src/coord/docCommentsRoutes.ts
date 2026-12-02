@@ -1,5 +1,6 @@
 // L4 delivery, context Coordination (C5): the reader's doors of comments on a document section (spec
-// `docs/superpowers/specs/2026-11-30-docs-section-comments-design.md` §5, §6, §8, §9, §10; plan SC1.4, SC2.3). Three doors:
+// `docs/superpowers/specs/2026-11-30-docs-section-comments-design.md` §5, §6, §7, §8, §9, §10; plan SC1.4, SC2.3, SC3.4). Four
+// doors:
 //
 //   GET  /api/doc-comments/destination?project&section&path&branch
 //        the programme and the coordinator a comment on this document would reach, or why there is none, asked before the
@@ -10,6 +11,11 @@
 //   GET  /api/doc-comments[?project&section&path][&before&limit]
 //        every comment of this console, newest first, with its state from its times, its words and answer (null once
 //        erased), and `sentTo` beside the programme's current coordinator. (SC2)
+//   POST /api/doc-comments/:id/renotify
+//        Notify the coordinator now: one record-only notice to the CURRENT coordinator of a comment still Queued (after a
+//        hand-over, the heir), replacing `sentTo`, `sentToUuid`, `mailId` and `notifiedAt`; a replay with no mail when that
+//        session and uuid had it already; `not-queued` once Read, `not-found` for an unknown id; the destination read's
+//        recipient words otherwise, decided by the same `ownerOf` and `recipientOf` over the comment's own programme. (SC3)
 //
 // UNDER THE SIGN-IN COOKIE (spec §8). Every door asks the account gate with `{ cap: null }` and no step-up, so it refuses
 // `auth-off` while sign-in is dark and `unauthenticated` without a session, before reading anything. None consults the box
@@ -24,11 +30,11 @@
 //
 // DECIDE IN L1, ACT IN L4: every decision is `docCommentsPolicy.ts`'s; this file reads through its consumer-declared deps
 // and sends the word through `refuseRoute`. It never holds the store's handle: `accept`, `replayOf` and `list` are the
-// store's methods, bound in `server.ts#buildServer`. No word of a comment, a label or a path reaches a log line or a refusal
+// store file's functions, bound to the open store in `server.ts#buildServer`. No word of a comment, a label or a path reaches a log line or a refusal
 // body: a log line names the door and the refusal word only.
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
-  DOC_COMMENT_TEXT_MAX, headingAtLines, type DocCommentList, type DocCommentListRow,
+  DOC_COMMENT_TEXT_MAX, headingAtLines, type DocCommentList, type DocCommentListRow, type DocCommentNotifyReceipt,
 } from '../../../shared/docComments.js';
 import type { DocsIndexOk } from '../../../shared/docs.js';
 import { admitNoteText } from '../../../shared/plainNote.js';
@@ -37,12 +43,13 @@ import type { AccountGate } from '../accounts/gate.js';
 import { refuseRoute } from '../refuse.js';
 import type { DocsPinnedRead } from './docCommentsPorts.js';
 import {
-  branchOfPin, defaultBranchOf, docCommentStateOf, ownerOf, parseDestinationQuery, parseListQuery, parseSendBody, recipientOf,
-  receiptOf, replayVerdict, type DocCommentKeyAsk, type DocCommentKeyRow, type DocCommentListQuery, type DocDestinationQuery,
-  type DocOwner, type DocOwnerFacts, type DocOwnerQuery, type DocRecipient,
+  branchOfPin, defaultBranchOf, docCommentStateOf, ownerOf, parseCommentId, parseDestinationQuery, parseListQuery, parseSendBody,
+  queuedVerdict, recipientOf, receiptOf, replayVerdict, type DocCommentKeyAsk, type DocCommentKeyRow, type DocCommentListQuery,
+  type DocCommentNotifyFacts, type DocDestinationQuery, type DocOwner, type DocOwnerFacts, type DocOwnerQuery, type DocRecipient,
 } from './docCommentsPolicy.js';
 import {
-  textDigestOf, type DocCommentAccept, type DocCommentAcceptAnswer, type DocCommentListSql,
+  textDigestOf, type DocCommentAccept, type DocCommentAcceptAnswer, type DocCommentListSql, type DocCommentNotifyAsk,
+  type DocCommentNotifyOutcome,
 } from './docCommentsStore.js';
 
 /** What the reader's doors read and write, declared here by their consumer and bound in `server.ts#buildServer`. */
@@ -63,6 +70,12 @@ export interface DocCommentsReaderDeps {
   accept(a: DocCommentAccept): DocCommentAcceptAnswer;
   /** The console's list (`docCommentsStore.ts#listOf`); throws when the store cannot be read. */
   list(q: DocCommentListQuery): DocCommentListSql[];
+  /** Notify's read of one comment (`docCommentsStore.ts#notifyFactsOf`), or null; throws when the store cannot be read. */
+  notifyFacts(id: number): DocCommentNotifyFacts | null;
+  /** The owner facts of a comment's own programme (`docCommentsStore.ts#programmeFactsOf`). */
+  programmeFacts(slug: string): DocOwnerFacts;
+  /** Notify's transaction (`docCommentsStore.ts#notifyInTx`); throws, rolled back, when it could not commit. */
+  renotify(n: DocCommentNotifyAsk): DocCommentNotifyOutcome;
   /** The wall clock, ms. */
   now(): number;
 }
@@ -172,6 +185,37 @@ export function registerDocCommentsRoutes(app: FastifyInstance, deps: DocComment
       return refuseRoute(reply, 'unavailable');
     }
     const body: DocCommentList = { ok: true, comments: rows.slice(0, q.q.limit).map(listRowOf), more: rows.length > q.q.limit };
+    return reply.send(body);
+  });
+
+  app.post('/api/doc-comments/:id/renotify', async (req, reply) => {
+    if (!deps.gate(req, reply, { cap: null }).pass) return reply;
+    const id = parseCommentId((req.params as { id: string }).id);
+    if (id === null) return refuseRoute(reply, 'bad-request', { detail: 'a comment id' });
+    let row: DocCommentNotifyFacts | null;
+    try {
+      row = deps.notifyFacts(id);
+    } catch {
+      console.warn('ccrc-server: doc comments: Notify could not read the store (unavailable)');
+      return refuseRoute(reply, 'unavailable');
+    }
+    const queued = queuedVerdict(row);
+    if (queued !== 'queued') return refuseRoute(reply, queued);
+    const owner = ownerOf(deps.programmeFacts(row!.program));
+    if (!owner.ok) return refuseRoute(reply, owner.why);
+    const session = owner.binding.session;
+    const reading: CoordinatorRegistryReading = session === null ? { kind: 'absent' } : await deps.coordinatorReading(session);
+    const to = recipientOf(owner, reading);
+    if (!to.ok) return refuseRoute(reply, to.why);
+    let out: DocCommentNotifyOutcome;
+    try {
+      out = deps.renotify({ id, programme: owner.programme, binding: owner.binding, recipient: { session: to.session, uuid: to.uuid }, now: deps.now() });
+    } catch {
+      console.warn('ccrc-server: doc comments: Notify could not be stored (unavailable)');
+      return refuseRoute(reply, 'unavailable');
+    }
+    if (out.kind === 'refused') return refuseRoute(reply, out.why);
+    const body: DocCommentNotifyReceipt = { ok: true, id, sentTo: out.sentTo, notifiedAt: out.notifiedAt, replay: out.kind === 'replay' };
     return reply.send(body);
   });
 }

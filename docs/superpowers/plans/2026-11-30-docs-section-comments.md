@@ -43,8 +43,8 @@ and S1 to S11 are not reopened. It is the one home of each fact this plan builds
 
 ## Global Constraints
 
-- Design wave 77 built nothing. SC1's tasks were built by build wave 79 and SC2's by build wave 81, and both are ticked;
-  SC3 and SC4 belong to later build runs.
+- Design wave 77 built nothing. SC1's tasks were built by build wave 79, SC2's by build wave 81 and SC3's by build wave 83,
+  and all three are ticked; SC4 belongs to a later build run.
 - **The operator's three choices** (coverage, retention, visibility) are built to the spec's defaults unless the
   operator rules otherwise before the wave that carries each one: SC1.3, SC2.5, and the doors of SC2.3 and SC3.1.
 - **Rings and context.** The context is C5, except the adapter and the PWA files, which are C9. The ring-context table
@@ -337,7 +337,9 @@ is defined. The expected rows are:
 - Produces: `DocsPinnedRead.read(project, pin, signal)`. It answers `{ok: true; text; committed}` or `{ok: false;
   word}`, with the word from `draft-uncommitted`, `version-moved`, `version-unreadable` and `too-large`. It never
   throws.
-  - A committed pin reads once.
+  - A committed pin reads once, and its show is believed only when its commit is contained in the ref the pin names
+    (`docs/policy.ts#pinnedRefWordOf`, added by SC2's review round): not contained answers `version-moved`, unmeasured
+    answers `version-unreadable`. A draft's head read is a committed show and is held to the same check.
   - A draft reads at its pin, then at `head` through a committed pin with served ref `refs/heads/<branch>`.
   - `draft-changed` and `worktree-moved` answer `version-moved`.
 
@@ -345,7 +347,8 @@ is defined. The expected rows are:
   - each mapping;
   - a draft equal to its head, and one that differs;
   - the derived pin's served ref;
-  - nothing cached across pins.
+  - nothing cached across pins;
+  - the containment answer: `contains` believed, `not-contained` and unmeasured refused, at a committed pin and a draft's head.
 - [x] **Step 2: Run** it. Expected: FAIL.
 - [x] **Step 3: Implement** the port and the adapter.
 - [x] **Step 4: Run** it and `test/rings`. Expected: PASS.
@@ -453,11 +456,16 @@ is defined. The expected rows are:
   - the census, gate and mask tests;
   - `server/test/overlord-other-lanes-census.test.ts` (two `NOT_REFUSED` rows,
     `['programme-ownership', 'attribution, then claimsProgramme']`, for the read and the answer);
-  - `CLAUDE.md`, `README.md` (the derived lane counts);
+  - `CLAUDE.md`, `README.md` (the derived lane counts). As built (build wave 83, the coordinator's ruling): `README.md`
+    only. `CLAUDE.md` is not changed beside other files, because the review judge refuses instructions changed beside
+    other files, and no test needed the sentence; the sentences for every comment door land in a pull request of their own
+    after SC3;
   - the three guards: `isDocCommentWord` also admits the envelope's info string `ccrc-doc-comment` (`mail-routes.test.ts`);
     one `rings/fastify-l4.data.ts` row for `docCommentsCoordRoutes.ts`; no `HANDLE_HOLDERS` row, because the doors reach
     the store only through its methods;
-  - the lane source: `server/test/routeRegistrations.ts`, or declared in the census file.
+  - the lane source: `server/test/routeRegistrations.ts`, or declared in the census file. As built: declared in
+    `box-token-census.test.ts` (`DOC_COMMENT_COORD_LANES`, in `ALL_LANES` and `MACHINE_LANES`), and the doors register
+    from `server.ts#buildServer`, so `coord/routes.ts` does not change.
 
   `coord-routes-single-file.test.ts` covers only the coordination prefixes, which these paths are not, so it needs no
   row.
@@ -467,7 +475,7 @@ is defined. The expected rows are:
 - Consumes: `CoordStore#claimsProgramme`, after attribution.
 - Produces: the three doors of the spec's §7.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - The list carries no words or label.
   - A read stamps `readAt` once.
   - An answer stamps `readAt` if it is unset. The same answer replays; another is `already-answered`.
@@ -478,10 +486,10 @@ is defined. The expected rows are:
   - A seeded binding with no stored uuid is served.
   - The doors work dark.
   - The other-lanes census goes red without its two rows.
-- [ ] **Step 2: Run** it and each census suite. Expected: FAIL.
-- [ ] **Step 3: Implement** the doors, writers, gate rows and prose.
-- [ ] **Step 4: Run** them, `test/rings`, `test/mail-routes.test.ts` and `test/single-definition`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(coord): the coordinator reads and answers section comments (SC3.1)`.
+- [x] **Step 2: Run** it and each census suite. Expected: FAIL.
+- [x] **Step 3: Implement** the doors, writers, gate rows and prose.
+- [x] **Step 4: Run** them, `test/rings`, `test/mail-routes.test.ts` and `test/single-definition`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(coord): the coordinator reads and answers section comments (SC3.1)`.
 
 ### Task SC3.2: The envelope
 
@@ -490,15 +498,16 @@ is defined. The expected rows are:
   `docCommentsCoordRoutes.ts`
 - Test: `server/test/doc-comments-envelope.test.ts`
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.** (As built: written after the renderer, which landed with SC3.1's doors, so
+  measured red by SC3-M2 instead; the task note says so.)
   - Runs of three, five and nine backticks in the comment, the label and the path never close the fence.
   - A comment holding `comment: 99` and `--` leaves the header unchanged.
   - Markdown and HTML are carried byte for byte.
   - The version line names the commit.
-- [ ] **Step 2: Run** it. Expected: FAIL.
-- [ ] **Step 3: Implement** the renderer.
-- [ ] **Step 4: Run** it, `test/coord-envelope.test.ts` and `test/mail-envelope-parse.test.ts`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(coord): the section comment's fenced envelope (SC3.2)`.
+- [x] **Step 2: Run** it. Expected: FAIL.
+- [x] **Step 3: Implement** the renderer.
+- [x] **Step 4: Run** it, `test/coord-envelope.test.ts` and `test/mail-envelope-parse.test.ts`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(coord): the section comment's fenced envelope (SC3.2)`.
 
 ### Task SC3.3: The answer notice
 
@@ -507,33 +516,36 @@ is defined. The expected rows are:
   in mode `push`, the spec's Figure 2 push, handed to the file as `coordCallsRoute.ts` is handed it), `server/src/server.ts`
 - Test: `server/test/doc-comments-answer-notice.test.ts`
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.** (As built: written after the notice, which landed with SC3.1's answer door, so
+  measured red by SC3-M3 instead; the task note says so.)
   - A first answer raises one notice holding the id and the programme, and no words.
   - A replayed answer writes nothing and raises nothing.
 
   No dedupe key is set: the answer's transaction is what stops a second notice.
-- [ ] **Step 2: Run** it. Expected: FAIL.
-- [ ] **Step 3: Implement** the notice.
-- [ ] **Step 4: Run** it. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(coord): an answered comment notifies the operator once (SC3.3)`.
+- [x] **Step 2: Run** it. Expected: FAIL.
+- [x] **Step 3: Implement** the notice.
+- [x] **Step 4: Run** it. Expected: PASS.
+- [x] **Step 5: Commit** `feat(coord): an answered comment notifies the operator once (SC3.3)`.
 
 ### Task SC3.4: Notify
 
 **Files:**
 - Modify: `docCommentsRoutes.ts` (`POST /api/doc-comments/:id/renotify`), `docCommentsStore.ts` (`notifyInTx`),
-  `shared/refusal.ts` (`not-queued`), the census and gate tests, `CLAUDE.md`
+  `shared/refusal.ts` (`not-queued`), the census and gate tests, `CLAUDE.md` (as built: not changed, SC3.1's ruling). Also
+  `docCommentsPolicy.ts` (`queuedVerdict`, `renotifyVerdict`) and `docCommentsStore.ts` (`notifyFactsOf`, `programmeFactsOf`,
+  over which the destination read's own `ownerOf` and `recipientOf` decide the recipient words)
 - Test: `server/test/doc-comments-renotify.test.ts`
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - After a hand-over, one record-only mail goes to the heir.
   - A second Notify is a replay with no mail.
   - A Read comment answers `not-queued`, and an unknown id `not-found`.
   - Every recipient refusal of SC1.3 applies.
   - Dark answers `auth-off`.
-- [ ] **Step 2: Run** it. Expected: FAIL.
-- [ ] **Step 3: Implement** the door and the writer.
-- [ ] **Step 4: Run** it and the census and gate suites. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(coord): notify the current coordinator of a queued comment (SC3.4)`.
+- [x] **Step 2: Run** it. Expected: FAIL.
+- [x] **Step 3: Implement** the door and the writer.
+- [x] **Step 4: Run** it and the census and gate suites. Expected: PASS.
+- [x] **Step 5: Commit** `feat(coord): notify the current coordinator of a queued comment (SC3.4)`.
 
 ### Task SC3.5: The client rows and the reference page
 
@@ -546,15 +558,15 @@ is defined. The expected rows are:
 - Test: `server/test/ccrc-api-closed.test.ts`, `server/test/ccrc-api.test.ts` (the pinned length, 110 to 113), and a
   new `server/test/ccrc-api-comments.test.ts` (fixture HOMEs and a loopback server, as `ccrc-api-mail-quote.test.ts`)
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `comments read` prints the envelope as served.
   - `comments answer --json -` sends `byId`, `byUuid` and the text.
   - The pins count the new rows.
   - The skill install suite ships the page.
-- [ ] **Step 2: Run** each file. Expected: FAIL.
-- [ ] **Step 3: Implement** the rows and write the page.
-- [ ] **Step 4: Run** them, `test/coordinator-skill.test.ts` and `test/skill-size-ratchet.test.ts`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(ccd): the coordinator's comment verbs and reference (SC3.5)`.
+- [x] **Step 2: Run** each file. Expected: FAIL.
+- [x] **Step 3: Implement** the rows and write the page.
+- [x] **Step 4: Run** them, `test/coordinator-skill.test.ts` and `test/skill-size-ratchet.test.ts`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(ccd): the coordinator's comment verbs and reference (SC3.5)`.
 
 ---
 
@@ -685,6 +697,7 @@ filter has one home, and its mutant is aimed at that file (review 4481's A5). SC
 | SC2-M8 | `docCommentsPolicy.ts` | an open comment of a live programme erased | `doc-comments-erase` |
 | SC2-M9 | `docCommentsStore.ts` | the digests kept at the erase | `doc-comments-erase` |
 | SC2-M10 | `docCommentsPolicy.ts` | the text digest left out of the replay compare | `doc-comments-send` |
+| SC2-M11 | `server/src/docs/routes.ts#pinnedShow` | a committed show believed without its containment answer (`pinnedRefWordOf` not asked) | `doc-comments-pinned-read` (3 of 16, measured in SC3's note) |
 | SC3-M1 | `docCommentsCoordRoutes.ts` | another programme's comment readable | `doc-comments-coord` |
 | SC3-M2 | `envelope.ts` | the fence computed over the comment alone | `doc-comments-envelope` |
 | SC3-M3 | `docCommentsCoordRoutes.ts` | a replayed answer raises a notice | `doc-comments-answer-notice` |
@@ -736,3 +749,30 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   `docCommentsErase` is a row of its own (hourly, monotonic throttle, one pass at a time), run by
   `FleetWatcher.sweepDocCommentsErase` never awaited, as the sequence retention lane is; the lane reaches the store's one
   erase through a port it declares. A restore that brings erased words back is erased again on the next pass.
+- **D-9234** (SC3) — a read door that records Read. `POST /api/doc-comments/:id/read` is a read that writes: on its first
+  call it stamps `readAt` and `readBy` (`docCommentsStore.ts#markReadInTx`, only while unset), because Read must mean the
+  leading coordinator received the words, so a coordinator's read is a `POST`, not a `GET`, and a repeated read changes
+  nothing. Ownership (`claimsProgramme`) is asked between the comment's read and the stamp with no await between them; a
+  comment that is missing, of another programme, or of one the caller no longer leads is `comment-not-yours` and nothing is
+  stamped. The answer door stamps Read too when it is unset. Residuals (review 4591 F8), no behaviour change:
+  - Read is committed before the read door's answer is sent, so a lost answer leaves a comment Read that the coordinator
+    has not seen; a second read returns the same words, and Notify then answers `not-queued`.
+  - An erased comment that was never answered (its programme ended, the retention passed and the erase ran, then the
+    programme was reopened) is stamped Read by a read and takes an answer, with the operator's notice, though its words are
+    gone. The spec defines the erased case for an answered comment only; the coordinator carries this as a follow-up.
+  - The answer's operator notice is raised after the answer's transaction commits, not inside it, as spec §7 orders it, so
+    it is at most once: a crash between the two stores the answer and pushes nothing, and the replay raises none.
+  - After a hand-over, a comment the old coordinator Read cannot be sent to the heir again (Notify answers `not-queued`);
+    the heir's `comments list` is the cover, and shows it.
+- **D-9235** (SC3) — the second envelope renderer, with document text below its separator.
+  `server/src/coord/envelope.ts#renderDocCommentEnvelope` stands beside `renderEnvelope` (mail) as the read door's own
+  renderer. A mail envelope carries sender-written lines above its separator too (`renderEnvelope` writes the `subject:` line
+  and one line per artifact there), so the difference is not who wrote the head. It is what the envelope is: its own info
+  string (`ccrc-doc-comment`), so no mail parser takes it for a mail; a head of a comment's server facts only (id,
+  programme, project, commit, the repository path when it holds only letters, digits, `.`, `_`, `-` and `/`, lines, sign-in
+  hash, state, times) with no sender, subject, artifacts or `ack:` lines, none of which a comment has; and a body that
+  opens with a server data note,
+  then the text people wrote: the document's path, ref and heading (its authors') and the comment (a reader's). Extending
+  `renderEnvelope` would put a second grammar inside the mail path. The fence is `fenceFor` over the whole envelope, its
+  third user after `renderEnvelope` and `renderInboxEntry`, shared and not copied, so no backtick run in any text closes it.
+  `server/test/doc-comments-envelope.test.ts` proves it by attack.

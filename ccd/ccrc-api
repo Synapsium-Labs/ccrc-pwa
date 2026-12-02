@@ -21,7 +21,7 @@
 #     this process's caller does not supply. Absent, it REFUSES; it never guesses
 #     a host. (A worker guessed one on 2026-08-25 and reported success against
 #     nothing.)
-#   * The route comes from ROUTES below, one-hundred-and-eleven rows, and nothing else; the
+#   * The route comes from ROUTES below, one-hundred-and-fourteen rows, and nothing else; the
 #     four claimant rows name the question door family's template, their only
 #     door since the old ones were retired (D-7324), refused here, unsent, when a
 #     current cap file says the server lacks `questions-v1` (D-7328); `runs
@@ -42,6 +42,9 @@
 # stops writing it by default. Exit 0 whenever a response arrived, 3 when none did.
 # ONE VERB PRINTS PLAIN TEXT: `mail inbox` (D-6780) prints each unacked mail and
 # what it did with it, not a JSON body, writes no status line, and needs `jq`.
+# `comments read` (section comments SC3) prints a comment's envelope as the server
+# rendered it, plain text, when the answer carries one, and the JSON answer when it
+# does not (a refusal); it also needs `jq`, and refuses unsent without it.
 #
 # `server/test/ccrc-api-closed.test.ts` pins those as standing tests, because a
 # property this load-bearing must be a mechanism and not a docstring.
@@ -115,7 +118,7 @@ SAFE_RE='^[A-Za-z0-9_-]+$'
 # (`/api/questions/<ask|approval>-{id}/<rule|release>`): from Q3j it was their
 # fifth field, sent only while the server advertised `questions-v1` (D-7325), and
 # since the old doors were retired it is their path (D-7324). Every row has four.
-# One-hundred-and-eleven rows, and that word is SCANNED: `server/test/ccrc-api.test.ts`
+# One-hundred-and-fourteen rows, and that word is SCANNED: `server/test/ccrc-api.test.ts`
 # derives the count from the table below and reds if this line or the bullet at
 # the top of this file states a different one. The original rows were chosen on
 # 2026-08-26 by measuring the skill corpora; the standing executable-corpus
@@ -281,6 +284,15 @@ declare -A ROUTES=(
   [request.decline]='POST|/api/requests/{id}/decline|yes|-'
   [request.blocked]='POST|/api/requests/{id}/blocked|yes|-'
   [request.failed]='POST|/api/requests/{id}/failed|yes|-'
+  # Comments on a document section, the coordinator's side (spec 2026-11-30 §7, SC3): `comments list <programme>` lists the
+  # programme's comments not yet answered (ids, documents, pins, lines, states, times: no words and no label); `comments read
+  # <id>` prints the comment's envelope as served, its words inside a fence of their own, and records it Read; `comments answer
+  # <id> --json -` stores one answer, `{"text":"..."}`. Box token, attribution and ownership gate each on the server. The pane's
+  # pair rides the list's query and is appended LAST to the read's body (built here, no `--json`) and the answer's (the
+  # `calls.record` rule: a body naming either is refused, unsent). The read and the answer take a positive number for `{id}`.
+  [comments.list]='GET|/api/programmes/{id}/doc-comments|yes|-'
+  [comments.read]='POST|/api/doc-comments/{id}/read|yes|-'
+  [comments.answer]='POST|/api/doc-comments/{id}/answer|yes|-'
   # Linear, through the server's proxy and the key ccrc holds for each workspace (D-7669, #1444): sessions never sign
   # in to Linear and never hold a key. Thirteen rows, nine reads and four writes; the SERVER decides each row's class,
   # never the method, which is why `search`, a read, is a POST: its text is free text, and free text never rides a URL
@@ -1268,6 +1280,9 @@ main() {
     if [[ "$group" == 'overlord' ]]; then
       [[ "$id" =~ ^[1-9][0-9]{0,9}$ ]] || refuse 'bad-id' 'the message id is not a positive number'
     fi
+    if [[ "$key" == 'comments.read' || "$key" == 'comments.answer' ]]; then
+      [[ "$id" =~ ^[1-9][0-9]{0,15}$ ]] || refuse 'bad-id' 'the comment id is not a positive number'
+    fi
     if [[ "$group" == 'linear' ]]; then
       [[ "$id" =~ $LINEAR_REF_RE ]] || refuse 'bad-ref' 'the issue reference is not an identifier such as AAA-12'
     fi
@@ -1479,6 +1494,36 @@ main() {
     derive_identity
     append_body_field 'byId' "$DERIVED_ID" 'the body is not a JSON object; byId cannot be added'
     append_body_field 'byUuid' "$DERIVED_UUID" 'the body is not a JSON object; byUuid cannot be added'
+  fi
+
+  # THE COMMENT DOORS' IDENTITY (section comments SC3), the `calls.record` rule: a read and an answer are attributed to this
+  # pane. `comments answer` refuses a body that names `byId` or `byUuid`, and a bodyless call, unsent; `comments read` takes no
+  # body (one given is refused, unsent) and builds one over `{}`, refusing unsent without jq, which prints its envelope. Both
+  # append the pane's pair LAST, byId then byUuid. `comments list` carries the pair in the query.
+  if [[ "$key" == 'comments.answer' ]]; then
+    [[ -n "$body" ]] || refuse 'no-body' 'comments answer needs a body on --json'
+    local cab="${body//[[:space:]]/}"
+    case "$cab" in
+      *'"byId":'*|*'"byUuid":'*)
+        refuse 'bad-body' 'the body names byId or byUuid; the answer is attributed to this pane, and the client fills both' ;;
+    esac
+    derive_identity
+    append_body_field 'byId' "$DERIVED_ID" 'the answer body is not a JSON object; byId cannot be added'
+    append_body_field 'byUuid' "$DERIVED_UUID" 'the answer body is not a JSON object; byUuid cannot be added'
+  fi
+  if [[ "$key" == 'comments.read' ]]; then
+    [[ -z "$body_src" ]] \
+      || refuse 'bad-body' 'comments read takes no body; it is attributed to this pane, and the client builds it'
+    command -v jq >/dev/null 2>&1 \
+      || refuse 'no-jq' 'comments read prints the envelope with jq, and jq is not on PATH; nothing was read'
+    derive_identity
+    body='{}'
+    append_body_field 'byId' "$DERIVED_ID" 'the read body is not a JSON object; byId cannot be added'
+    append_body_field 'byUuid' "$DERIVED_UUID" 'the read body is not a JSON object; byUuid cannot be added'
+  fi
+  if [[ "$key" == 'comments.list' ]]; then
+    derive_identity
+    query+="${query:+&}byId=$DERIVED_ID&byUuid=$DERIVED_UUID"
   fi
 
   # THE SUGGESTION AND CONFIRM DOORS' IDENTITY (D-8808, D-8809), the `calls.record` rule: a suggestion or a confirm is attributed
@@ -1794,7 +1839,14 @@ main() {
   TOKEN=""
   (( rc == 0 )) || transport_exit
 
-  print_body
+  # `comments read` prints the envelope AS SERVED, plain text, when the answer carries one; any other answer (a refusal) is
+  # printed as the JSON it is.
+  if [[ "$key" == 'comments.read' ]] \
+    && jq -e 'type == "object" and .ok == true and (.envelope | type == "string")' "$REQ_OUT" >/dev/null 2>&1; then
+    jq -r '.envelope' "$REQ_OUT"
+  else
+    print_body
+  fi
   # THE KEY'S ECHO (Overlord wave 164, review 2725 F3): a server that knows `clientKey` echoes it in every answer to a keyed
   # send. An accepted answer without it came from a server that ignored the key (one older than the key, as after a
   # rollback), so it deduplicated nothing: say so once, on stderr, and leave stdout and the exit status as they are.

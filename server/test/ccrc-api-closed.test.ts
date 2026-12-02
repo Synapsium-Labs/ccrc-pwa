@@ -481,8 +481,10 @@ describe('the client stays closed', () => {
     // coordinator's request doors: the `calls.record` fill's rule, the pane's pair appended last) to one hundred and nine.
     // `acts.list` (Overlord W2 act reads A: the act read, the slug in the query, no body, no splice, no fill) to one hundred
     // and ten.
-    // `programme.outcome` (Flows wave 3b, shadow only) to one hundred and eleven.
-    expect(routeKeys().size).toBe(111);
+    // `programme.outcome` (Flows wave 3b, shadow only) to one hundred and eleven. `comments.list`, `comments.read` and
+    // `comments.answer` (section comments SC3: the list's pair in the query, the read's body built over `{}` and the answer's
+    // the `calls.record` rule, each pair appended last) to one hundred and fourteen.
+    expect(routeKeys().size).toBe(114);
     // The call record's fill is the one that REFUSES a caller's identity (D-8126): it tests the stripped copy for both keys and
     // refuses, then derives the pair from the pane and appends it LAST, byId then byUuid (review 2039 F7, review 3245 A2). Each
     // slice below ends at its own block's closing `fi`, so a later block's splice (`runs.review-rounds`) cannot satisfy it
@@ -514,7 +516,9 @@ describe('the client stays closed', () => {
     const blocks = [...code.matchAll(/^  if \[\[ ("\$key" == '[a-z.-]+'(?: \|\| "\$key" == '[a-z.-]+')*) \]\]; then\n([\s\S]*?)^  fi$/gm)];
     const keysOf = (head: string): string[] => [...head.matchAll(/'([a-z.-]+)'/g)].map((m) => m[1]!);
     const appendLast = blocks.filter((b) => /append_body_field 'byId'/.test(b[2]!)).flatMap((b) => keysOf(b[1]!)).sort();
-    expect(appendLast).toEqual(['calls.record', 'goals.merged', 'goals.modify', 'goals.pin', 'linking.confirm', 'linking.suggest', 'note.add', 'note.close', 'note.handover', 'overlord.acknowledge', 'probe.answer', 'programme.outcome', 'programme.remaining']);
+    // The coordinator's comment doors (section comments SC3) joined them: `comments.answer` takes the call record's rule and
+    // `comments.read` the acknowledgement's (no body taken, one built from the pane's pair alone).
+    expect(appendLast).toEqual(['calls.record', 'comments.answer', 'comments.read', 'goals.merged', 'goals.modify', 'goals.pin', 'linking.confirm', 'linking.suggest', 'note.add', 'note.close', 'note.handover', 'overlord.acknowledge', 'probe.answer', 'programme.outcome', 'programme.remaining']);
     const lastFirst = ['programme.outcome', 'programme.remaining', 'calls.record', 'linking.suggest'];
     expect(blocks.filter((x) => keysOf(x[1]!).some((k) => lastFirst.includes(k)))).toHaveLength(3);
     for (const b of blocks.filter((x) => keysOf(x[1]!).some((k) => lastFirst.includes(k)))) {

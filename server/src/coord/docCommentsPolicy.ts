@@ -21,8 +21,8 @@
 //   * `countsVerdict`  the two counts of §9; `docCommentStateOf` a state from its times; `eraseDue` the retention clock.
 import {
   DOC_COMMENT_LIST_DEFAULT, DOC_COMMENT_LIST_MAX, DOC_COMMENT_OPEN_PER_PROGRAMME_MAX, DOC_COMMENT_PER_HOUR_MAX,
-  DOC_COMMENT_REQUEST_ID_RE, DOC_COMMENT_RETENTION_MS, committedPinOf, type DocCommentReceipt, type DocCommentSendAsk, type DocCommentState,
-  type DocCommittedPin, type DocSectionLines,
+  DOC_COMMENT_REQUEST_ID_RE, DOC_COMMENT_RETENTION_MS, committedPinOf, type DocCommentCoordRow, type DocCommentReceipt,
+  type DocCommentRecord, type DocCommentSendAsk, type DocCommentState, type DocCommittedPin, type DocSectionLines,
 } from '../../../shared/docComments.js';
 import {
   DOCS_PIN_KEYS, docRepoPath, isDocsBareRef, isDocsProject, isDocsRelPath, isDocsSection, type DocPin, type DocSectionSlug,
@@ -34,6 +34,7 @@ import {
   type ProgrammeLifecycle, type ProgrammeRunFacts,
 } from '../../../shared/programmeLifecycle.js';
 import type { DocCommentRefusal } from '../../../shared/refusal.js';
+import { isProgramSlug } from '../../../shared/ledgers.js';
 
 /** What the owner read is asked: the document's place, the pin's branch (null when the pin names none), and the
  *  project's resolved default branch (measured before the read; the route answers `owner-unmeasured` without one). */
@@ -344,4 +345,105 @@ export function defaultBranchOf(index: { readonly ok: true; readonly answer: Doc
   const row = rows[0]!;
   if (row.state !== 'ready' || row.default === undefined || row.default.name === '') return { ok: false };
   return { ok: true, name: row.default.name };
+}
+
+// ===== SC3: the coordinator's side (spec §7, §10; plan SC3.1 to SC3.4) =====
+//   * `parseCommentId`, `parseCoordCaller`  a door's id and the caller's pair, before any read;
+//   * `answerVerdict`   the answer's one rule: the first answer is stored, the same answer replays, another is refused;
+//   * `renotifyVerdict` Notify's: an unknown id, a comment already Read or answered, a replay to the same incarnation;
+//   * `coordRowOf`, `recordOf`  what the coordinator is shown, with no words and no label outside the envelope.
+
+/** One detail for every `comment-not-yours` (spec §7): a missing comment, another programme's, one of a programme the caller no
+ *  longer leads, and a slug it does not lead all read the same, so the answer tells a caller nothing about another programme. */
+export const DOC_COMMENT_NOT_YOURS_DETAIL = 'no comment of a programme you lead has this id';
+
+/** A door's `:id`: a positive decimal integer with no leading zero, or null. */
+export function parseCommentId(raw: unknown): number | null {
+  return typeof raw === 'string' && COUNT_RE.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : null;
+}
+
+const CALLER_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
+
+/** The caller's attributed pair (`byId`, `byUuid`), from a list's query or a body: two non-empty strings of the registry's
+ *  alphabet, or null. Attribution itself is the lane's check, after this. */
+export function parseCoordCaller(raw: unknown): { readonly byId: string; readonly byUuid: string } | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const { byId, byUuid } = raw as Record<string, unknown>;
+  return typeof byId === 'string' && CALLER_RE.test(byId) && typeof byUuid === 'string' && CALLER_RE.test(byUuid)
+    ? { byId, byUuid } : null;
+}
+
+/** The list door's programme slug (review 4591 F2): the one programme slug grammar, asked of the shared predicate
+ *  `isProgramSlug` (shared/ledgers.ts: `shapeProgramSlug`'s letters, digits, `_` and `-`, at most `PROGRAM_SLUG_MAX_CHARS`,
+ *  held exactly), so a slug the grammar would trim is not this slug. Null: refused. */
+export function parseProgrammeSlug(raw: unknown): string | null {
+  return isProgramSlug(raw) ? raw : null;
+}
+
+/** The facts the answer rule reads off a stored comment. */
+export interface DocCommentAnswerFacts {
+  readonly answeredAt: number | null;
+  readonly answerDigest: string | null;
+  readonly erasedAt: number | null;
+}
+
+/** Spec §7's answer rule. An unanswered comment takes the answer. An answered one replays the same answer (by its digest) and
+ *  refuses another (`already-answered`). An answered comment whose words were erased has no digest left to compare, so any
+ *  answer replays: the first answer stands, nothing is written and nothing is raised (the send's erased-key rule, §6). */
+export function answerVerdict(row: DocCommentAnswerFacts, digest: string): 'answer' | 'replay' | 'already-answered' {
+  if (row.answeredAt === null) return 'answer';
+  if (row.erasedAt !== null || row.answerDigest === digest) return 'replay';
+  return 'already-answered';
+}
+
+/** The facts Notify reads off a stored comment (null: no such comment). */
+export interface DocCommentNotifyFacts {
+  readonly id: number;
+  readonly program: string;
+  readonly readAt: number | null;
+  readonly answeredAt: number | null;
+  readonly sentTo: string;
+  readonly sentToUuid: string;
+  readonly notifiedAt: number;
+}
+
+/** Notify's first question, asked before the slow reads: an unknown id is `not-found`; a comment already Read (or answered,
+ *  which stamps Read) is `not-queued`. */
+export function queuedVerdict(row: Pick<DocCommentNotifyFacts, 'readAt' | 'answeredAt'> | null): 'not-found' | 'not-queued' | 'queued' {
+  if (row === null) return 'not-found';
+  return row.readAt !== null || row.answeredAt !== null ? 'not-queued' : 'queued';
+}
+
+/** Spec §7's Notify rule, asked again inside its transaction: `queuedVerdict`, then a comment whose notice already went to this
+ *  session and uuid (one incarnation) replays with no mail; anything else notifies the current coordinator once. */
+export function renotifyVerdict(row: DocCommentNotifyFacts | null, to: { readonly session: string; readonly uuid: string }):
+  'not-found' | 'not-queued' | 'replay' | 'notify' {
+  const q = queuedVerdict(row);
+  if (q !== 'queued') return q;
+  return row!.sentTo === to.session && row!.sentToUuid === to.uuid ? 'replay' : 'notify';
+}
+
+/** One stored comment as the coordinator's doors read it (`docCommentsStore.ts#coordCommentOf`). `text`, `label` and `answer`
+ *  reach the envelope alone; `signIn` is the sign-in's hash, never the actor. */
+export interface DocCommentCoordFacts {
+  readonly id: number; readonly program: string; readonly project: string; readonly pin: DocCommittedPin;
+  readonly line: number; readonly lineEnd: number; readonly level: number; readonly label: string;
+  readonly text: string | null; readonly signIn: string; readonly sentTo: string; readonly notifiedAt: number;
+  readonly at: number; readonly readAt: number | null; readonly answeredAt: number | null; readonly erasedAt: number | null;
+}
+
+/** The read door's record: the comment's facts with no words, no label and no answer. */
+export function recordOf(f: DocCommentCoordFacts): DocCommentRecord {
+  return {
+    id: f.id, programme: f.program, project: f.project, pin: f.pin, line: f.line, lineEnd: f.lineEnd, level: f.level,
+    state: docCommentStateOf(f), signIn: f.signIn, at: f.at, readAt: f.readAt, answeredAt: f.answeredAt, erasedAt: f.erasedAt,
+  };
+}
+
+/** One row of the coordinator's list: place, pin, lines, state and times, with no words and no label. */
+export function coordRowOf(f: Omit<DocCommentCoordFacts, 'label' | 'text' | 'signIn' | 'program' | 'answeredAt' | 'erasedAt'>): DocCommentCoordRow {
+  return {
+    id: f.id, project: f.project, pin: f.pin, line: f.line, lineEnd: f.lineEnd, level: f.level, state: docCommentStateOf({ ...f, answeredAt: null }),
+    at: f.at, readAt: f.readAt, sentTo: f.sentTo, notifiedAt: f.notifiedAt,
+  };
 }
