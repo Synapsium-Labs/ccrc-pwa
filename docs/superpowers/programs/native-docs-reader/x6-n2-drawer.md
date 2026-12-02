@@ -456,8 +456,8 @@ Every Sheet is modal (both arms mount vaul's `Drawer` with its default; nothing 
 - **No "closing" case:** the reader's sheets leave the page in the first animation frame after their close (measured), so
   no sheet outside a frame is ever mounted and closing. The listener also ends with `open`.
 
-**Measured on this tree**, through the test slice, at `f391689ca0` (the next-frame fix; the commits after it change only this
-note and move two helpers, below), each of the four counts that follow the typechecks:
+**Measured on this tree**, through the test slice, at `f391689ca0` on #3967's branch (the next-frame fix, before the squash;
+the commits after it change only this note and move two helpers, below), each of the four counts that follow the typechecks:
 - the design system's and the app's typechecks exit 0;
 - the queue's case, 50 times on Chrome 158 with the fix: 50 passed (against about 1 in 47 failing without it); the fifty
   ran through a repeat count set on the case in the working tree for that run only, never committed;
