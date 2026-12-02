@@ -36,6 +36,7 @@ import { Button, Icon, useNow, type IconName } from '@overlord/ui';
 import { docsLocation } from './docsLinks';
 import { pageHeadKey } from './docsLinkBase';
 import { ArtifactList } from './artifact/ArtifactList';
+import { DocCommentsMount } from './comments/DocComments';
 import { ROW_FOLD_STAGE, ROW_STAGES, fullHeadFormFor, headLayoutFor, type FullHeadForm, type RowStage } from './docsHeadWords';
 import {
   DOCS_FOLDER_TEXT, DOCS_HEAD_TEXT, DOCS_TOOL_TEXT, ENTRY_BADGE_TEXT, EXPORT_WAIT_TEXT, GITHUB_REFUSAL_TEXT, VIA_SENTENCE,
@@ -1179,6 +1180,9 @@ function ProjectHead(p: {
    *  reads the place during its render). Absent or `null`: the page offers no such action (a listing, a Docs tab, a page not
    *  yet known to be a document). */
   readonly openInBrowserHref?: string | null;
+  /** The explicit place's fragment for this document (`DocsScreen`'s, `docs/explicitPlace.ts`): the section a comment starts on.
+   *  Absent or `null`: none, and the composer starts on no section. */
+  readonly explicitPlace?: string | null;
 }): ReactNode {
   const { page, visit, tree } = p;
   const slow = useNow(30_000, tree !== null);
@@ -1236,7 +1240,7 @@ function ProjectHead(p: {
         key={pageHeadKey(page)} page={page} visit={visit} tree={tree} bar={oneBarUp ? bar : null} receivedAt={receivedAt} now={now}
         crumbs={crumbs} leafImage={p.leafImage ?? null} exportBody={p.exportBody ?? null} pageStore={p.pageStore ?? null}
         exportAssets={p.exportAssets ?? null} plainView={p.plainView === true} onPlainView={onPlainView}
-        openInBrowserHref={p.openInBrowserHref ?? null}
+        openInBrowserHref={p.openInBrowserHref ?? null} explicitPlace={p.explicitPlace ?? null}
       />
     );
   }
@@ -1528,6 +1532,8 @@ interface CompactProps {
   readonly onPlainView: (() => void) | null;
   /** Open in browser's address, drawn in the panel only (`CompactPanelTail`, or the one bar's stacked `ActionsRow`); `null`: none. */
   readonly openInBrowserHref: string | null;
+  /** The explicit place's fragment, the section a comment starts on (section comments SC4.3); `null`: none. */
+  readonly explicitPlace: string | null;
 }
 
 /** The compact head while the tree slot is not `ok` (loading, or failed): back and the crumbs, as the full header's is (spec
@@ -1625,6 +1631,7 @@ function PhoneHead(p: CompactProps & { readonly tree: DocsTreeOk; readonly bar: 
               openInBrowserHref={p.openInBrowserHref}
             />
           )}
+        <DocCommentsMount project={page.project} path={page.path} file={file} body={p.exportBody} place={p.explicitPlace} open={open} />
         <ArtifactList scope={{ project: page.project, section: page.section, path: page.path }} />
       </div>
       {bar === null && p.plainView && <PlainViewNote />}

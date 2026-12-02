@@ -47,9 +47,13 @@ const ROOTS: readonly string[] = [
  * The shared kernel files the closure reaches, relative to the package: the one UTF-8 byte counter, which
  * `markdownGuard.ts` re-exports (desktop-polish server carry, row 27), and the tracker rule core (X2 P5.2, D-9183),
  * which `trackerLinkJob.ts` imports and which is split from `shared/docsTracker.ts` so that it can. Both import
- * nothing, so they add no specifier.
+ * nothing, so they add no specifier. And the section line check (section comments SC4, D-9238), which `renderTree.ts`'s
+ * headings job imports and which is split from `shared/docComments.ts` so that it can, with the one file it imports,
+ * `shared/unprintable.ts` (its `stripLine`), which imports nothing.
  */
-const SHARED_FILES: readonly string[] = ['../shared/utf8.ts', '../shared/docsTrackerRule.ts'];
+const SHARED_FILES: readonly string[] = [
+  '../shared/utf8.ts', '../shared/docsTrackerRule.ts', '../shared/docHeadingLines.ts', '../shared/unprintable.ts',
+];
 const ALLOWED_PACKAGES: ReadonlySet<string> = new Set([
   'unified', 'remark-parse', 'remark-gfm', 'remark-rehype', 'hast', 'mdast', '@synapsium-labs/pinax-lib/render',
   'hast-util-from-html',
@@ -60,7 +64,10 @@ const PARSER_HOME = 'src/lib/renderTree.ts';
 /** The file a relative specifier names, or `undefined` when no `.ts`/`.tsx` file answers it. */
 function resolveRelative(from: string, spec: string): string | undefined {
   const base = path.resolve(path.dirname(from), spec);
-  return [`${base}.ts`, `${base}.tsx`, base, path.join(base, 'index.ts')]
+  // A `shared/` file names a sibling as `./x.js`, as the server's module resolution needs, and TypeScript reads it as `./x.ts`
+  // (`shared/docHeadingLines.ts`'s import of `./unprintable.js`, SC4); so does this walk.
+  const fromJs = base.endsWith('.js') ? [`${base.slice(0, -3)}.ts`] : [];
+  return [...fromJs, `${base}.ts`, `${base}.tsx`, base, path.join(base, 'index.ts')]
     .find((p) => /\.tsx?$/.test(p) && existsSync(p));
 }
 
@@ -76,9 +83,11 @@ const GLOB_NAMES: ReadonlySet<string> = new Set(['glob', 'globEager']);
  * Reads one module with TypeScript's full parser and walks every node: each `import` and `export ... from`
  * specifier (`export * as ns from` and `import type` included), `import x = require()`, `import('x')` types, and every
  * `import()` and `require()` call. A call whose argument is not a string literal, and any `import.meta.glob`, cannot be
- * proved pure, so each is reported under its line and column in `unprovable`.
+ * proved pure, so each is reported under its line and column in `unprovable`. With `runtimeOnly`, a whole-declaration
+ * `import type` or `export type ... from` and an `import('x')` type are skipped: they load nothing when the code runs (a
+ * named `{ type X }` inside a value import still counts, as the import statement stays). The worker's cases never pass it.
  */
-function scanModule(source: string, fileName: string): ModuleScan {
+function scanModule(source: string, fileName: string, runtimeOnly = false): ModuleScan {
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, false,
     fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const specs: string[] = [];
@@ -91,8 +100,9 @@ function scanModule(source: string, fileName: string): ModuleScan {
   };
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      const typeOnly = ts.isImportDeclaration(node) ? node.importClause?.isTypeOnly === true : node.isTypeOnly;
       const spec = literal(node.moduleSpecifier);
-      if (spec !== undefined) specs.push(spec);
+      if (spec !== undefined && !(runtimeOnly && typeOnly)) specs.push(spec);
     } else if (ts.isImportEqualsDeclaration(node)) {
       if (ts.isExternalModuleReference(node.moduleReference)) {
         const spec = literal(node.moduleReference.expression);
@@ -100,7 +110,7 @@ function scanModule(source: string, fileName: string): ModuleScan {
       }
     } else if (ts.isImportTypeNode(node)) {
       const spec = ts.isLiteralTypeNode(node.argument) ? literal(node.argument.literal) : undefined;
-      if (spec !== undefined) specs.push(spec);
+      if (spec !== undefined && !runtimeOnly) specs.push(spec);
     } else if (ts.isCallExpression(node)) {
       const callee = node.expression;
       const kind = callee.kind === ts.SyntaxKind.ImportKeyword ? 'import()'
@@ -124,9 +134,10 @@ function scanModule(source: string, fileName: string): ModuleScan {
 
 /**
  * Walks the closure from ROOTS: the files reached, and every specifier that is neither a closure file nor allowed.
- * `read` answers a file's source (the real file by default; a case passes a reader that appends to one).
+ * `read` answers a file's source (the real file by default; a case passes a reader that appends to one). `runtimeOnly`
+ * is `scanModule`'s: only the edges that load a module when the code runs.
  */
-function closure(read: (file: string) => string = (f) => readFileSync(f, 'utf8'), roots: readonly string[] = ROOTS, allowed: ReadonlySet<string> = ALLOWED_PACKAGES): { files: string[]; refused: string[] } {
+function closure(read: (file: string) => string = (f) => readFileSync(f, 'utf8'), roots: readonly string[] = ROOTS, allowed: ReadonlySet<string> = ALLOWED_PACKAGES, runtimeOnly = false): { files: string[]; refused: string[] } {
   const seen = new Set<string>();
   const refused: string[] = [];
   const todo = roots.map((r) => path.join(LIB, r));
@@ -135,7 +146,7 @@ function closure(read: (file: string) => string = (f) => readFileSync(f, 'utf8')
     if (seen.has(file)) continue;
     seen.add(file);
     const rel = path.relative(PWA, file).split(path.sep).join('/');
-    const scan = scanModule(read(file), file);
+    const scan = scanModule(read(file), file, runtimeOnly);
     for (const u of scan.unprovable) refused.push(`${rel}:${u}`);
     for (const spec of scan.specs) {
       if (spec.startsWith('.')) {
@@ -170,6 +181,28 @@ describe('the parse worker closure', () => {
     const importers = files.filter((f) => f.startsWith('src/') && scanModule(readFileSync(path.join(PWA, f), 'utf8'), f)
       .specs.some((s) => /(^|\/)docsTrackerRule$/.test(s)));
     expect(importers).toEqual(['src/lib/trackerLinkJob.ts']);
+  });
+
+  it('the section line check imports only unprintable.ts, and only the tree renderer in the closure imports it (section comments SC4)', () => {
+    const CHECK = '../shared/docHeadingLines.ts';
+    expect(scanModule(readFileSync(path.join(PWA, CHECK), 'utf8'), CHECK)).toEqual({ specs: ['./unprintable.js'], unprovable: [] });
+    const importers = files.filter((f) => f.startsWith('src/') && scanModule(readFileSync(path.join(PWA, f), 'utf8'), f)
+      .specs.some((s) => /(^|\/)docHeadingLines$/.test(s)));
+    expect(importers).toEqual([PARSER_HOME]);
+  });
+});
+
+// The comment composer's words module is L1, and an L1 module loads no fetch adapter (`server/test/rings/pwa-rings.test.ts`'s
+// rule, which reads direct edges only). Review 4647 F7 found it reaching `lib/api.ts` through the passkey module for the
+// four-line base64url encoder; the encoder moved to `lib/base64url.ts`, a pure module. This walk is the closure walk above, from
+// the words module, over the edges that load a module at run time (a whole `import type` loads nothing: `docs/failures.ts`
+// names the adapter's error type that way), so it is red on any runtime path back to the adapter, direct or not.
+describe('the comment words module never reaches the fetch adapter (section comments, review 4647 F7)', () => {
+  it('commentWords.ts\'s runtime import closure does not hold lib/api.ts', () => {
+    const { files } = closure(undefined, ['../docs/comments/commentWords.ts'], ALLOWED_PACKAGES, true);
+    expect(files, 'the walk did not start at the words module, so this case would prove nothing').toContain('src/docs/comments/commentWords.ts');
+    expect(files).toContain('src/lib/base64url.ts');
+    expect(files.filter((f) => f === 'src/lib/api.ts')).toEqual([]);
   });
 });
 

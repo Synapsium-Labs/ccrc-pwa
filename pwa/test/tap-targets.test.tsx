@@ -1459,6 +1459,60 @@ describe('the one bar: the rendered bar carries .docs-title and .docs-tool (docs
   });
 });
 
+// — Section comments SC4.3 (D-9237): Comment, in Page details only, a <button> wearing `.docs-action` as Print does, so its floor is
+//   that rule's; its composer's text box wears `.docs-comment-text` alone, three floors tall, and its section select is the system's `<Select>`. Both
+//   halves: the rules carry the token, and a rendered panel draws the control wearing the class, in the row's form and the bar's. —
+describe('Comment: .docs-comment on .docs-action, in Page details (section comments SC4.3)', () => {
+  afterEach(() => {
+    history.replaceState(null, '', '/');
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('is at least one tap tall: .docs-action on the token, and no rule of its own that gives the floor back', () => {
+    expect(floorIn(docsCss, '.docs-action')).toBe('var(--tap-min)');
+    expect(docsCss).not.toMatch(/\.docs-comment\s*\{[^}]*(min-height|height)\s*:/m);
+    expect(floorIn(docsCss, '.docs-comment-text')).toBe('calc(var(--tap-min)* 3)');
+    expect(SELECT).toContain('min-h-tap');
+  });
+
+  it('is the class the rendered control carries, in Page details, in the row\'s form and the one bar\'s; never in the row itself', async () => {
+    vi.spyOn(api, 'docCommentDestination').mockResolvedValue({ ok: true, value: { programme: 'programme-a', coordinator: 'lane-a' } });
+    vi.spyOn(api, 'docComments').mockResolvedValue({ ok: true, value: { ok: true, comments: [], more: false } });
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: q === DOCS_COMPACT_QUERY, media: q, onchange: null,
+      addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+    }));
+    const inputs: ReaderMountInput[] = [];
+    const reader = {
+      render: vi.fn(async () => ({
+        kind: 'rendered',
+        result: { outcome: 'rendered', html: '<h1 id="a">A</h1>', meta: { title: 'A', frontList: null, headings: [], figures: 0, mermaidKinds: [] } },
+        mermaid: { fences: 0, largestBytes: 0, totalBytes: 0, largestChars: 0, totalChars: 0 },
+        images: [], imagesTruncated: false,
+      })),
+      mount: vi.fn(async (_el: HTMLElement, input: ReaderMountInput) => {
+        inputs.push(input);
+        return { destroy: vi.fn(), setPrefs: vi.fn(), command: vi.fn(), seed: { hosted: false }, follow: vi.fn() } as unknown as ReaderMount;
+      }),
+      images: vi.fn(async () => ({ urls: {}, drafts: 0, auth: 0 })),
+    } as unknown as ReaderDeps;
+    const f = markdownLeaf('# A\n');
+    navigate('/docs/demo/specs/a.md');
+    render(<DocsScreen path={location.pathname} search={location.search} loaders={f.loaders} parser={docsParser} reader={reader} />);
+    await waitFor(() => expect(inputs.length).toBe(1));
+    const inRow = await screen.findByRole('button', { name: /^Comment/, hidden: true });
+    expect(inRow).toHaveClass('docs-action', 'docs-comment');
+    expect(inRow.closest('.docs-more-panel')).not.toBeNull();
+    expect(inRow.closest('.docs-compact-bar')).toBeNull();
+    act(() => inputs[0]!.onReady());
+    const inBar = await screen.findByRole('button', { name: /^Comment/, hidden: true });
+    expect(inBar).toHaveClass('docs-action', 'docs-comment');
+    expect(inBar.closest('.docs-more-panel')).not.toBeNull();
+    expect(inBar.closest('.docs-compact-bar')).toBeNull();
+  });
+});
+
 // — Reader mode's entry (reader-mode plan Task XR1.5, spec 2026-11-20 sections 3.1 and 4.6): the one bar's last control is a
 //   `.docs-tool` and the desk row's first action a `.docs-action`, so each takes the floor from its class's rule. Both
 //   halves: the rules carry the token, and a rendered ready frame draws a control wearing the class. —

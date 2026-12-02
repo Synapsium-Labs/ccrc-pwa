@@ -1,0 +1,296 @@
+// Section comments SC4.2: the composer's words and deciders (`docs/comments/commentWords.ts`, L1) and the readers of the four
+// answers (`commentWire.ts`, L1). Fixture words only.
+import { describe, expect, it } from 'vitest';
+import { DOC_COMMENT_REQUEST_ID_RE, DOC_COMMENT_TEXT_MAX, type DocCommentListRow } from '../../shared/docComments';
+import type { DocPin } from '../../shared/docs';
+import { DOC_COMMENT_REFUSALS } from '../../shared/refusal';
+import { createApi } from '../src/lib/api';
+import { DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
+import type { RenderedHeading } from '../src/lib/renderTree';
+import {
+  COMMENT_TEXT, commentOffer, counterLine, destinationView, draftKey, explicitHeading, headingChoices, listLabels, mintRequestId,
+  maybeSecondComment, notifyOffered, outcomeUnknown, readDraft, refusalSentence, sendRefusalSentence, sentLine,
+} from '../src/docs/comments/commentWords';
+import {
+  UNREACHABLE, destinationQuery, listQuery, readDestination, readList, readNotify, readReceipt,
+} from '../src/docs/comments/commentWire';
+
+const COMMIT = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+const PIN: DocPin = { kind: 'committed', commit: COMMIT, servedRef: 'refs/heads/main', section: 'specs', path: 'a.md' };
+const H = (line: number, label: string, id: string | null = null, lineEnd = line): RenderedHeading => ({ id, level: 2, line, lineEnd, label });
+
+const ROW: DocCommentListRow = {
+  id: 1, project: 'project-a', pin: PIN as DocCommentListRow['pin'], line: 3, lineEnd: 3, level: 2, label: 'Intro', programme: 'programme-a',
+  state: 'queued', at: 1, readAt: null, answeredAt: null, erasedAt: null, text: 't', answer: null, sentTo: 'lane-a', coordinator: 'lane-a',
+  programmeEnded: false,
+};
+
+describe('commentOffer (spec section 3 table)', () => {
+  const base = { place: 'project' as const, path: 'docs/a.md', bytes: 10, body: 'reader' as const, fileOk: true };
+  it('offers nothing on a docs-folder page: an outside folder has no git version', () => {
+    expect(commentOffer({ ...base, place: 'folder' })).toEqual({ offered: false });
+  });
+  it('offers a Markdown reader render, up to the render gate and not one byte over', () => {
+    expect(commentOffer(base)).toEqual({ offered: true });
+    expect(commentOffer({ ...base, bytes: DOCS_RENDER_GATE_BYTES })).toEqual({ offered: true });
+    expect(commentOffer({ ...base, bytes: DOCS_RENDER_GATE_BYTES + 1 })).toEqual({ offered: false });
+  });
+  it('offers nothing for another body, another type or a file that did not open', () => {
+    expect(commentOffer({ ...base, body: 'other' })).toEqual({ offered: false });
+    expect(commentOffer({ ...base, body: null })).toEqual({ offered: false });
+    for (const path of ['a.html', 'a.pdf', 'a.png', 'a.md.txt']) expect(commentOffer({ ...base, path })).toEqual({ offered: false });
+    expect(commentOffer({ ...base, fileOk: false })).toEqual({ offered: false });
+  });
+});
+
+describe('destinationView', () => {
+  it('is ready with a programme and a coordinator', () => {
+    expect(destinationView({ ok: true, value: { programme: 'programme-a', coordinator: 'lane-a' } }))
+      .toEqual({ s: 'ready', programme: 'programme-a', coordinator: 'lane-a' });
+  });
+  it('says "Comments need sign-in" while sign-in is dark or absent', () => {
+    for (const word of ['auth-off', 'unauthenticated']) {
+      expect(destinationView({ ok: false, word })).toEqual({ s: 'off', why: COMMENT_TEXT.needSignIn });
+    }
+    expect(COMMENT_TEXT.needSignIn).toBe('Comments need sign-in');
+  });
+  it('gives every other word its sentence, the ambiguous owner its programmes', () => {
+    expect(destinationView({ ok: false, word: 'document-unowned' })).toEqual({ s: 'off', why: 'No programme owns this document.' });
+    const v = destinationView({ ok: false, word: 'owner-ambiguous', programmes: ['programme-a', 'programme-b'] });
+    expect(v.s === 'off' && v.why).toContain('programme-a, programme-b');
+  });
+});
+
+describe('refusal sentences', () => {
+  it('has a sentence for every refusal word of the doors', () => {
+    for (const word of Object.keys(DOC_COMMENT_REFUSALS)) {
+      const s = refusalSentence(word);
+      expect(s, word).not.toMatch(/^The server refused this/);
+      expect(s.length).toBeGreaterThan(10);
+    }
+    for (const word of ['no-coordinator', 'programme-ended', 'programme-unknown', 'programme-provisional', 'key-conflict', 'too-large', 'too-many',
+      'auth-off', 'unauthenticated', 'bad-request', 'not-found', 'unavailable', 'unreachable', 'unreadable']) {
+      expect(refusalSentence(word), word).not.toMatch(/^The server refused this/);
+    }
+  });
+  it('names an unknown word plainly', () => {
+    expect(refusalSentence('brand-new')).toBe('The server refused this (brand-new).');
+  });
+  it('writes the spec sentences', () => {
+    expect(refusalSentence('version-moved')).toBe('The document changed since you opened it. Open it again to comment.');
+    expect(refusalSentence('not-queued')).toBe('This comment has been read already.');
+    expect(refusalSentence('too-many')).toBe('Too many comments are waiting right now. Try again later.');
+  });
+  it('too-large is about the document, never the comment, and does not suggest shortening (A1)', () => {
+    const s = refusalSentence('too-large');
+    expect(s).toBe('This document is larger than the comment door reads, so no comment can be sent on it.');
+    expect(s).toContain('document');
+    expect(s).not.toMatch(/shorten|shorter|fewer/i);
+    expect(s).not.toMatch(/^The comment is too large/);
+  });
+  it('a send refusal adds that nothing was sent and the text is kept', () => {
+    expect(sendRefusalSentence('empty')).toMatch(/ Nothing was sent; your text is kept\.$/);
+  });
+  it('a word the server answered keeps "Nothing was sent", whatever it is', () => {
+    for (const word of ['version-moved', 'unavailable', 'too-many', 'key-conflict', 'owner-changed', 'brand-new']) {
+      expect(outcomeUnknown(word), word).toBe(false);
+      expect(sendRefusalSentence(word), word).toContain('Nothing was sent; your text is kept.');
+    }
+  });
+  it('the two words the client makes itself leave the outcome unknown, and are never told as "nothing was sent"', () => {
+    for (const word of ['unreachable', 'unreadable']) {
+      expect(outcomeUnknown(word), word).toBe(true);
+      const s = sendRefusalSentence(word);
+      expect(s, word).toContain('It is not known whether the comment was sent.');
+      expect(s, word).toContain('Your text is kept, and sending it unchanged cannot make a second comment.');
+      expect(s, word).not.toContain('Nothing was sent');
+    }
+  });
+  it('says an edit after an unknown outcome may be a second comment, only while the edit stands', () => {
+    const sent = { text: 'a', key: 'k' };
+    expect(COMMENT_TEXT.maybeSecond).toBe('The earlier send may have arrived, so this may be a second comment.');
+    expect(maybeSecondComment(null, { text: 'b', key: 'k' })).toBe(false);
+    expect(maybeSecondComment(sent, { text: 'a', key: 'k' })).toBe(false);
+    expect(maybeSecondComment(sent, { text: 'b', key: 'k' })).toBe(true);
+    expect(maybeSecondComment(sent, { text: 'a', key: 'k2' })).toBe(true);
+    expect(maybeSecondComment(sent, null)).toBe(true);
+  });
+});
+
+describe('headingChoices and explicitHeading', () => {
+  it('shows "line N" for a repeated title and a name for an empty one', () => {
+    const c = headingChoices([H(1, 'Intro'), H(5, 'Intro'), H(9, 'Plan'), H(12, '')]);
+    expect(c.map((x) => x.text)).toEqual(['Intro (line 1)', 'Intro (line 5)', 'Plan', '(untitled, line 12)']);
+    expect(c.map((x) => x.key)).toEqual(['1-1', '5-5', '9-9', '12-12']);
+  });
+  it('keys a Setext heading by both lines', () => {
+    expect(headingChoices([H(4, 'Title', null, 5)])[0]!.key).toBe('4-5');
+  });
+  it('matches the raw and the percent-encoded id and nothing else', () => {
+    const hs = [H(1, 'A', 'intro'), H(3, 'B', 'a b'), H(5, 'C', null)];
+    expect(explicitHeading('intro', hs)).toBe(hs[0]);
+    expect(explicitHeading('a%20b', hs)).toBe(hs[1]);
+    expect(explicitHeading('a b', hs)).toBe(hs[1]);
+    expect(explicitHeading('nope', hs)).toBeNull();
+    expect(explicitHeading('%E0%A4%A', hs)).toBeNull();
+    expect(explicitHeading(null, hs)).toBeNull();
+    expect(explicitHeading('', hs)).toBeNull();
+    expect(explicitHeading('c', hs)).toBeNull();
+  });
+});
+
+describe('request ids, draft keys and drafts', () => {
+  it('mints 22 base64url characters that pass the request id grammar', () => {
+    const id = mintRequestId((n) => new Uint8Array(n).fill(255));
+    expect(id).toHaveLength(22);
+    expect(id).toMatch(DOC_COMMENT_REQUEST_ID_RE);
+    expect(mintRequestId((n) => crypto.getRandomValues(new Uint8Array(n)))).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  });
+  it('keys a draft by the pin and the lines, and holds no label or text', () => {
+    const k = draftKey(PIN, 3, 4);
+    expect(k.startsWith('docs-comment-draft:')).toBe(true);
+    expect(k.endsWith(':3-4')).toBe(true);
+    expect(k).toContain(COMMIT);
+    expect(draftKey(PIN, 3, 3)).not.toBe(k);
+  });
+  it('reads a saved draft only when it is well formed', () => {
+    const id = mintRequestId((n) => new Uint8Array(n).fill(7));
+    expect(readDraft(JSON.stringify({ requestId: id, text: 'hello' }))).toEqual({ requestId: id, text: 'hello' });
+    expect(readDraft(null)).toBeNull();
+    expect(readDraft('not json')).toBeNull();
+    expect(readDraft(JSON.stringify({ requestId: 'x', text: 'hello' }))).toBeNull();
+    expect(readDraft(JSON.stringify({ requestId: id, text: 3 }))).toBeNull();
+  });
+  it('counts the characters left by the text rule, in code points', () => {
+    expect(counterLine('')).toBe(`${DOC_COMMENT_TEXT_MAX} left`);
+    expect(counterLine('  ab  ')).toBe(`${DOC_COMMENT_TEXT_MAX - 2} left`);
+    expect(counterLine('😀😀')).toBe(`${DOC_COMMENT_TEXT_MAX - 2} left`);
+  });
+  it('says "0 left" at the limit, and how many are over past it with what to do (A2)', () => {
+    expect(counterLine('x'.repeat(DOC_COMMENT_TEXT_MAX))).toBe('0 left');
+    expect(counterLine('x'.repeat(DOC_COMMENT_TEXT_MAX + 5)))
+      .toBe(`5 over the limit of ${DOC_COMMENT_TEXT_MAX} characters: shorten the comment to send it.`);
+    expect(counterLine('😀'.repeat(DOC_COMMENT_TEXT_MAX + 1))).toContain('1 over the limit');
+    expect(counterLine(`  ${'x'.repeat(DOC_COMMENT_TEXT_MAX)}  `)).toBe('0 left');
+  });
+});
+
+describe('the list rows', () => {
+  it('says where a comment was sent', () => {
+    expect(sentLine(ROW)).toBe('sent to lane-a');
+    expect(sentLine({ ...ROW, coordinator: 'lane-b' })).toBe('sent to lane-a, now led by lane-b');
+    expect(sentLine({ ...ROW, coordinator: null })).toBe('sent to lane-a');
+    expect(sentLine({ ...ROW, coordinator: 'lane-b', programmeEnded: true })).toBe('sent to lane-a; the programme has ended');
+  });
+  it('offers Notify only on a Queued, unerased comment of a programme that has not ended', () => {
+    expect(notifyOffered(ROW)).toBe(true);
+    expect(notifyOffered({ ...ROW, programmeEnded: true })).toBe(false);
+    expect(notifyOffered({ ...ROW, state: 'read' })).toBe(false);
+    expect(notifyOffered({ ...ROW, state: 'answered' })).toBe(false);
+    expect(notifyOffered({ ...ROW, erasedAt: 5 })).toBe(false);
+  });
+  it('adds "line N" to a label two rows share', () => {
+    expect(listLabels([ROW, { ...ROW, id: 2, line: 8, lineEnd: 8 }, { ...ROW, id: 3, label: 'Other' }]))
+      .toEqual(['§ Intro (line 3)', '§ Intro (line 8)', '§ Other']);
+  });
+});
+
+describe('the wire readers', () => {
+  it('reads a destination, and a 200 with a missing field as unreadable', () => {
+    expect(readDestination(200, { ok: true, programme: 'programme-a', coordinator: 'lane-a' }))
+      .toEqual({ ok: true, value: { programme: 'programme-a', coordinator: 'lane-a' } });
+    expect(readDestination(200, { ok: true, programme: 'programme-a' })).toEqual({ ok: false, word: 'unreadable' });
+    expect(readDestination(200, { programme: 'programme-a', coordinator: 'lane-a' })).toEqual({ ok: false, word: 'unreadable' });
+    expect(readDestination(200, null)).toEqual({ ok: false, word: 'unreadable' });
+  });
+  it('carries the word of a refusal, and the programmes of an ambiguous owner', () => {
+    expect(readDestination(409, { ok: false, error: 'owner-ambiguous', programmes: ['programme-a', 'programme-b'] }))
+      .toEqual({ ok: false, word: 'owner-ambiguous', programmes: ['programme-a', 'programme-b'] });
+    expect(readDestination(501, { ok: false, error: 'auth-off' })).toEqual({ ok: false, word: 'auth-off' });
+    expect(readDestination(409, { ok: false, error: 'x', programmes: [1] })).toEqual({ ok: false, word: 'x' });
+  });
+  it('reads a non-JSON or shapeless failure as unreadable', () => {
+    expect(readDestination(502, null)).toEqual({ ok: false, word: 'unreadable' });
+    expect(readDestination(500, 'oops')).toEqual({ ok: false, word: 'unreadable' });
+    expect(readDestination(500, { error: 3 })).toEqual({ ok: false, word: 'unreadable' });
+  });
+  it('reads a receipt', () => {
+    const body = { ok: true, id: 4, programme: 'programme-a', sentTo: 'lane-a', at: 9, replay: false };
+    expect(readReceipt(200, body)).toEqual({ ok: true, value: body });
+    expect(readReceipt(200, { ...body, id: '4' })).toEqual({ ok: false, word: 'unreadable' });
+    expect(readReceipt(200, { ...body, replay: undefined })).toEqual({ ok: false, word: 'unreadable' });
+  });
+  it('reads a list and checks every row it reads', () => {
+    expect(readList(200, { ok: true, comments: [ROW], more: false })).toEqual({ ok: true, value: { ok: true, comments: [ROW], more: false } });
+    expect(readList(200, { ok: true, comments: [{ ...ROW, state: 'weird' }], more: false })).toEqual({ ok: false, word: 'unreadable' });
+    expect(readList(200, { ok: true, comments: [{ ...ROW, label: 3 }], more: false })).toEqual({ ok: false, word: 'unreadable' });
+    expect(readList(200, { ok: true, comments: [], more: 'no' })).toEqual({ ok: false, word: 'unreadable' });
+    expect(readList(200, { ok: true, more: false })).toEqual({ ok: false, word: 'unreadable' });
+  });
+  it('reads a notify receipt', () => {
+    expect(readNotify(200, { ok: true, id: 1, sentTo: 'lane-b', notifiedAt: 3, replay: true }).ok).toBe(true);
+    expect(readNotify(200, { ok: true, id: 1, replay: true })).toEqual({ ok: false, word: 'unreadable' });
+    expect(readNotify(409, { ok: false, error: 'not-queued' })).toEqual({ ok: false, word: 'not-queued' });
+  });
+  it('has one constant for no answer', () => {
+    expect(UNREACHABLE).toEqual({ ok: false, word: 'unreachable' });
+  });
+});
+
+describe('the query builders', () => {
+  it('asks the destination by project, section, path and the pin\'s branch', () => {
+    expect(destinationQuery('project-a', PIN)).toBe('project=project-a&section=specs&path=a.md&branch=main');
+    expect(destinationQuery('project-a', { ...PIN, kind: 'committed', servedRef: 'refs/tags/v1' } as DocPin))
+      .toBe('project=project-a&section=specs&path=a.md');
+    expect(destinationQuery('project-a', { kind: 'draft', branch: 'ws/x', head: COMMIT, section: 'plans', path: 'b c.md', fp: 'f' }))
+      .toBe('project=project-a&section=plans&path=b+c.md&branch=ws%2Fx');
+  });
+  it('lists by project, section and path', () => {
+    expect(listQuery('project-a', 'specs', 'a.md')).toBe('project=project-a&section=specs&path=a.md');
+  });
+});
+
+describe('the four calls on the wire (review of SC4.2, I2)', () => {
+  /** A fetch that records each request and answers `body` with `status`. */
+  function wire(status: number, body: unknown): { calls: { url: string; method: string; body: unknown }[]; impl: typeof fetch } {
+    const calls: { url: string; method: string; body: unknown }[] = [];
+    const impl = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method ?? 'GET', body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
+      return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch;
+    return { calls, impl };
+  }
+  const ASK = {
+    requestId: 'a'.repeat(22), project: 'project-a', pin: PIN, section: { line: 3, lineEnd: 3, level: 2 },
+    expect: { programme: 'programme-a', coordinator: 'lane-a' }, text: 'words',
+  };
+
+  it('the destination: GET with the query, and its 200 read', async () => {
+    const w = wire(200, { ok: true, programme: 'programme-a', coordinator: 'lane-a' });
+    const a = await createApi(w.impl).docCommentDestination('project-a', PIN);
+    expect(w.calls).toEqual([{ url: '/api/doc-comments/destination?project=project-a&section=specs&path=a.md&branch=main', method: 'GET', body: undefined }]);
+    expect(a).toEqual({ ok: true, value: { programme: 'programme-a', coordinator: 'lane-a' } });
+  });
+  it('the send: POST of exactly the six keys the door reads, and a refusal with its programmes', async () => {
+    const w = wire(409, { ok: false, error: 'owner-ambiguous', programmes: ['programme-a', 'programme-b'] });
+    const a = await createApi(w.impl).sendDocComment(ASK);
+    expect(w.calls).toHaveLength(1);
+    expect(w.calls[0]!.url).toBe('/api/doc-comments');
+    expect(w.calls[0]!.method).toBe('POST');
+    expect(Object.keys(w.calls[0]!.body as object).sort()).toEqual(['expect', 'pin', 'project', 'requestId', 'section', 'text']);
+    expect(w.calls[0]!.body).toEqual(ASK);
+    expect(a).toEqual({ ok: false, word: 'owner-ambiguous', programmes: ['programme-a', 'programme-b'] });
+  });
+  it('the list: GET with the query', async () => {
+    const w = wire(200, { ok: true, comments: [], more: false });
+    const a = await createApi(w.impl).docComments('project-a', 'specs', 'a.md');
+    expect(w.calls.map((c) => [c.url, c.method])).toEqual([['/api/doc-comments?project=project-a&section=specs&path=a.md', 'GET']]);
+    expect(a).toEqual({ ok: true, value: { ok: true, comments: [], more: false } });
+  });
+  it('Notify: POST to the comment\'s renotify door, and sign-in dark read as its word', async () => {
+    const w = wire(501, { ok: false, error: 'auth-off' });
+    const a = await createApi(w.impl).renotifyDocComment(12);
+    expect(w.calls.map((c) => [c.url, c.method])).toEqual([['/api/doc-comments/12/renotify', 'POST']]);
+    expect(a).toEqual({ ok: false, word: 'auth-off' });
+  });
+});

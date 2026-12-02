@@ -13,9 +13,11 @@ import { parseRendered } from '../src/lib/renderTree';
 
 /** When set, the html parse of the render output throws (the print job's one new failure). */
 let parseThrows = false;
+/** How many times the html parse ran (an ordinary render must run none). */
+let parseCalls = 0;
 vi.mock('../src/lib/renderTree', async (importOriginal) => {
   const lib = await importOriginal<typeof import('../src/lib/renderTree')>();
-  return { ...lib, parseRendered: ((html: string) => { if (parseThrows) throw new RangeError('x'); return lib.parseRendered(html); }) as typeof lib.parseRendered };
+  return { ...lib, parseRendered: ((html: string) => { parseCalls += 1; if (parseThrows) throw new RangeError('x'); return lib.parseRendered(html); }) as typeof lib.parseRendered };
 });
 
 /** The options each `render()` call of the library received, in order (the library itself still renders). */
@@ -264,5 +266,83 @@ describe('answerRenderJob', () => {
     expect(seen).toEqual([{ id: 6, outcome: { kind: 'threw', error: 'DataCloneError' } }]);
     // A throwing second post is swallowed.
     expect(() => answerRenderJob({ id: 7, kind: 'render', src: 'x' }, () => { throw new Error('no'); })).not.toThrow();
+  });
+});
+
+describe('answerRenderJob: the headings job (SC4.1)', () => {
+  const src = '# One\n\n## Two\n\n> ## Quoted\n';
+  const expected = [
+    { id: 'one', level: 1, line: 1, lineEnd: 1, label: 'One' },
+    { id: 'two', level: 2, line: 3, lineEnd: 3, label: 'Two' },
+  ];
+
+  it('headings: true answers the heading list under the page\'s own caps, highlight off', () => {
+    renderCalls.length = 0;
+    const out = posts({ id: 1, kind: 'render', src, headings: true });
+    expect(out).toEqual([{ id: 1, outcome: { kind: 'headings', headings: expected } }]);
+    expect(renderCalls).toEqual([{ maxBytes: DOCS_RENDER_GATE_BYTES, maxHtmlBytes: READER_HTML_MAX_BYTES, highlight: false }]);
+  });
+
+  it('a headings job ignores print and reader', () => {
+    renderCalls.length = 0;
+    const out = posts({ id: 2, kind: 'render', src, headings: true, print: true, reader: { itemFields: ['a'], itemHeadings: ['b'] } });
+    expect(out[0]!.outcome).toEqual({ kind: 'headings', headings: expected });
+    expect(renderCalls).toEqual([{ maxBytes: DOCS_RENDER_GATE_BYTES, maxHtmlBytes: READER_HTML_MAX_BYTES, highlight: false }]);
+  });
+
+  it('a pre-scan refusal is still refused', () => {
+    const bad = `a ${String.fromCharCode(42).repeat(MD_MAX_DELIMITER_RUN + 1)} b`;
+    expect(posts({ id: 3, kind: 'render', src: bad, headings: true })[0]!.outcome).toMatchObject({ kind: 'refused', why: 'delimiter-run' });
+  });
+
+  it('a render the library does not render answers not-rendered', () => {
+    const big = 'a'.repeat(DOCS_RENDER_GATE_BYTES + 1);
+    expect(posts({ id: 4, kind: 'render', src: big, headings: true })[0]!.outcome).toEqual({ kind: 'not-rendered', why: 'over-limit' });
+  });
+
+  it('a parse that throws answers threw', () => {
+    parseThrows = true;
+    try {
+      expect(posts({ id: 5, kind: 'render', src, headings: true })[0]!.outcome).toEqual({ kind: 'threw', error: 'RangeError' });
+    } finally { parseThrows = false; }
+  });
+
+  it('only true counts: other values give the ordinary answer', () => {
+    for (const v of [false, 1, 'true', undefined, null]) {
+      const outcome = posts({ id: 6, kind: 'render', src, headings: v })[0]!.outcome;
+      expect(outcome.kind, String(v)).toBe('rendered');
+    }
+  });
+
+  it('blocks: true with headings: true is a blocks job', () => {
+    expect(posts({ id: 7, kind: 'render', src, blocks: true, headings: true })[0]!.outcome.kind).toBe('blocks');
+  });
+
+  it('an ordinary render runs no html parse, a headings job runs one', () => {
+    parseCalls = 0;
+    posts({ id: 8, kind: 'render', src });
+    expect(parseCalls).toBe(0);
+    posts({ id: 9, kind: 'render', src, headings: true });
+    expect(parseCalls).toBe(1);
+  });
+
+  it('the job\'s ids are the ids the page shows: the same as a highlighted render with item words, and a print render\'s', () => {
+    // A fence (highlighting), a repeated title (the slugger), an item heading (the item words) and a quoted heading.
+    const doc = '# Plan\n\n```ts\nconst a = 1;\n```\n\n## Tasks\n\n## Tasks\n\n### Task 1: one\n\nStatus: open\n\n> ## Quoted\n';
+    const out = posts({ id: 10, kind: 'render', src: doc, headings: true })[0]!.outcome;
+    if (out.kind !== 'headings') throw new Error(out.kind);
+    const shown = (o: unknown): string[] => {
+      const r = o as { kind: string; result: { html: string } };
+      if (r.kind !== 'rendered') throw new Error(r.kind);
+      return [...r.result.html.matchAll(/<h[1-6][^>]*\sid="([^"]*)"/g)].map((m) => m[1]!);
+    };
+    const page = shown(posts({ id: 11, kind: 'render', src: doc, reader: { itemFields: ['Status'], itemHeadings: ['Task'] } })[0]!.outcome);
+    const print = shown(posts({ id: 12, kind: 'render', src: doc, print: true })[0]!.outcome);
+    const ids = out.headings.map((h) => h.id);
+    expect(ids).toEqual(['plan', 'tasks', 'tasks-1', 'task-1-one']);
+    for (const id of ids) {
+      expect(page, id!).toContain(id);
+      expect(print, id!).toContain(id);
+    }
   });
 });

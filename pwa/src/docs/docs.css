@@ -297,6 +297,14 @@
   font: var(--weight-regular) var(--text-xs) / var(--leading-normal) var(--font-mono);
   color: var(--ink-tertiary); overflow-wrap: anywhere;
 }
+/* A section comment's text box (SC4.2): three floors tall, because a comment is a paragraph; it grows by its own handle. */
+.docs-comment-text {
+  width: 100%; box-sizing: border-box; min-width: 0; min-height: calc(var(--tap-min) * 3); padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--edge-strong); border-radius: var(--r-md);
+  background: var(--bg-surface); color: var(--ink-primary);
+  font: var(--weight-regular) var(--text-input) / 1.4 var(--font-ui); resize: vertical;
+}
+.docs-comment-text::placeholder { color: var(--ink-tertiary); opacity: 1; }
 
 /* — the rows: index, project, section and directory listings — */
 .docs-filter {

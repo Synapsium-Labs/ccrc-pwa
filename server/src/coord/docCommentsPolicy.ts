@@ -151,19 +151,6 @@ export function parseDestinationQuery(query: DocDestinationQuery):
   return { ok: true, project, section, path, branch: typeof branch === 'string' ? branch : null };
 }
 
-/** A committed pin's served ref with exactly one qualified prefix removed, or a draft pin's branch. A served ref with
- *  neither prefix (a tag, a bare name) names no branch: null, and the run tie is not asked. */
-export function branchOfPin(pin: DocPin): string | null {
-  if (pin.kind === 'draft') return pin.branch;
-  for (const prefix of ['refs/heads/', 'refs/remotes/origin/']) {
-    if (pin.servedRef.startsWith(prefix)) {
-      const rest = pin.servedRef.slice(prefix.length);
-      return rest === '' ? null : rest;
-    }
-  }
-  return null;
-}
-
 // ===== SC2: the send's deciders (spec §5's Figure 1, §6; plan SC2.3, SC2.5) =====
 
 /** The send's six keys. Nothing else is read, so no recipient can come from the body (T3). */

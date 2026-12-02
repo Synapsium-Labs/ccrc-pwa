@@ -542,7 +542,7 @@ export function DocsScreen(p: {
               <DocsHead
                 page={page} visit={visit} tree={tree} leafImage={leafImage} exportBody={exportBody} pageStore={pageStore}
                 exportAssets={exportAssets} plainView={plainAt === here} onPlainView={() => setPlainAt(here)}
-                readerBar={readerBar} openInBrowserHref={openInBrowserHref}
+                readerBar={readerBar} openInBrowserHref={openInBrowserHref} explicitPlace={placeFor(place, here)?.fragment ?? null}
               />
             </PrintControlContext>
           )}

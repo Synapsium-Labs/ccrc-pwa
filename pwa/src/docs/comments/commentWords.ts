@@ -1,0 +1,247 @@
+// The words and the decisions of comments on a document section (section comments SC4.2; spec 2026-11-30 §3, §5, §6, §7, §10).
+// Ring L1: pure, no IO, no component, no store, no `lib/api.ts`; it imports `shared/` and L1 modules only (type imports aside).
+// Everything a person reads in the Comment action, its composer and the list of this console's comments is here: the offer
+// table (`commentOffer`), the destination's two states, one sentence for every refusal word, the section choices, the unsent
+// draft's key, the composer's key (`mintRequestId`) and the list rows' lines. The components draw what this file decides.
+//
+// WHAT IS NEVER HERE: a label, a comment's text or an answer in a key, a URL or a log line. `draftKey` holds the document's pin
+// and the section's lines only.
+import { DOC_COMMENT_REQUEST_ID_RE, DOC_COMMENT_TEXT_MAX, type DocCommentListRow } from '../../../../shared/docComments';
+import { docListPinKey, type DocPin } from '../../../../shared/docs';
+import type { DocCommentRefusal } from '../../../../shared/refusal';
+import { stripMultiline } from '../../../../shared/unprintable';
+import { DOCS_RENDER_GATE_BYTES } from '../../lib/markdownLimits';
+import { toB64url } from '../../lib/base64url';
+import type { RenderedHeading } from '../../lib/renderTree';
+import { fillSentence } from '../docsText';
+import type { CommentAnswer, CommentDestination } from './commentWire';
+
+/** The words of the action, the sheet and the list. `{x}` slots are filled by `fillSentence`. */
+export const COMMENT_TEXT = {
+  action: 'Comment',
+  checking: 'Checking who receives comments…',
+  needSignIn: 'Comments need sign-in',
+  title: 'Comment on this section',
+  section: 'Section',
+  chooseSection: 'Choose a section',
+  noSections: 'The sections could not be listed.',
+  readAt: 'as read at {short}',
+  to: 'To',
+  toLine: 'coordinator of {programme} (session {session})',
+  placeholder: 'Plain text. 2000 characters at most.',
+  left: '{n} left',
+  over: '{n} over the limit of {max} characters: shorten the comment to send it.',
+  send: 'Send',
+  sending: 'Sending…',
+  close: 'Close',
+  heading: 'Comments from this console',
+  notify: 'Notify the coordinator now',
+  states: { queued: 'Queued', read: 'Read', answered: 'Answered' },
+  sentTo: 'sent to {a}',
+  sentToLed: 'sent to {a}, now led by {b}',
+  sentToEnded: 'sent to {a}; the programme has ended',
+  erased: 'Its words were erased.',
+  accepted: 'Queued: sent to {a}.',
+  notified: 'Notified {a}.',
+  alreadyNotified: 'Already notified.',
+  nothingSent: ' Nothing was sent; your text is kept.',
+  outcomeUnknown: ' It is not known whether the comment was sent. Your text is kept, and sending it unchanged cannot make a second comment.',
+  maybeSecond: 'The earlier send may have arrived, so this may be a second comment.',
+} as const;
+
+// ===== The offer (spec §3's table) =====
+
+/** What the head knows of the leaf it shows: whether it is a project's page or an outside folder's, its path and size, whether
+ *  the body is the library's reader render (the caller maps `ExportBody.kind === 'reader'` to `'reader'`, any other body to
+ *  `'other'`, none yet to null), and whether the file opened. */
+export interface CommentOfferInput {
+  readonly place: 'project' | 'folder';
+  readonly path: string;
+  readonly bytes: number;
+  readonly body: 'reader' | 'other' | null;
+  readonly fileOk: boolean;
+}
+
+/** Is the Comment action offered? Only on a project's Markdown file the reader renders whole: not a docs-folder page (an outside
+ *  folder has no git version), not a file that did not open, not another type (HTML, PDF, an image), not a text above the render
+ *  gate (the reader then reads parts), not "Show as text", the raw view or the plain view. Not offered means no control at all.
+ *  A shared snapshot never reaches the head that asks. */
+export function commentOffer(d: CommentOfferInput): { readonly offered: boolean } {
+  return { offered: d.place === 'project' && d.fileOk && d.path.endsWith('.md') && d.bytes <= DOCS_RENDER_GATE_BYTES && d.body === 'reader' };
+}
+
+// ===== One sentence for every refusal =====
+
+/** The words the doors send besides `DOC_COMMENT_REFUSALS`' own, and the two the client adds (`unreachable`: no answer;
+ *  `unreadable`: an answer that was not one). */
+type GenericWord = 'no-coordinator' | 'programme-ended' | 'programme-unknown' | 'programme-provisional' | 'key-conflict' | 'too-large'
+  | 'too-many' | 'auth-off' | 'unauthenticated' | 'bad-request' | 'not-found' | 'unavailable' | 'unreachable' | 'unreadable';
+
+/** A refusal's context: the programmes an ambiguous owner names. */
+export interface RefusalContext { readonly programmes?: readonly string[] }
+
+/** One sentence per word, typed so a new refusal word is a compile error here. */
+const SENTENCES: Readonly<Record<DocCommentRefusal | GenericWord, string>> = {
+  'not-markdown': 'Only a Markdown document takes comments.',
+  'document-unowned': 'No programme owns this document.',
+  'owner-ambiguous': 'More than one programme owns this document ({programmes}), so it has no single coordinator.',
+  'owner-unmeasured': 'Who owns this document cannot be measured right now.',
+  'coordinator-unmeasured': 'The coordinator cannot be measured right now.',
+  'section-not-found': 'That section is not in this version of the document. Choose another.',
+  'draft-uncommitted': 'This draft is not committed yet. Comment on a committed version.',
+  'version-moved': 'The document changed since you opened it. Open it again to comment.',
+  'owner-changed': 'Who receives comments on this document changed. Check the new destination and send again.',
+  'version-unreadable': 'This version cannot be read right now. If its branch was merged or deleted, open the document again.',
+  'too-long': 'The comment is longer than 2000 characters.',
+  'empty': 'The comment is empty.',
+  'comment-not-yours': 'This comment is not available.',
+  'already-answered': 'This comment has been answered already.',
+  'not-queued': 'This comment has been read already.',
+  'no-coordinator': 'The programme that owns this document has no coordinator right now.',
+  'programme-ended': 'The programme that owns this document has ended.',
+  'programme-unknown': 'The programme that owns this document is not known.',
+  'programme-provisional': 'The programme that owns this document is not set up yet.',
+  'key-conflict': 'This send clashes with an earlier one. Send again.',
+  // The only `too-large` the doors answer is the server's read of the document, over what the comment door reads (2 MiB).
+  'too-large': 'This document is larger than the comment door reads, so no comment can be sent on it.',
+  'too-many': 'Too many comments are waiting right now. Try again later.',
+  'auth-off': COMMENT_TEXT.needSignIn,
+  'unauthenticated': COMMENT_TEXT.needSignIn,
+  'bad-request': 'The server could not read what this app sent about the comment.',
+  'not-found': 'This comment was not found.',
+  'unavailable': 'Comments are unavailable right now. Try again in a moment.',
+  'unreachable': 'The server did not answer.',
+  'unreadable': 'The server answered in a way this app cannot read.',
+};
+
+/** The sentence for a refusal word, or a plain one naming a word this build does not know. */
+export function refusalSentence(word: string, ctx: RefusalContext = {}): string {
+  if (!Object.hasOwn(SENTENCES, word)) return fillSentence('The server refused this ({word}).', { word });
+  return fillSentence(SENTENCES[word as keyof typeof SENTENCES], { programmes: (ctx.programmes ?? []).join(', ') });
+}
+
+/** The two words the client makes itself, not the server's answer: no answer came, or one it could not read (a 2xx with a cut
+ *  body means the server may have stored the comment). Of a send under either, nobody knows whether the comment arrived. */
+const CLIENT_OUTCOME_WORDS: ReadonlySet<string> = new Set<GenericWord>(['unreachable', 'unreadable']);
+
+/** Is the outcome of a send that ended in this word unknown? Only for the client's own two words; every word the server answered
+ *  says the send did not happen. */
+export const outcomeUnknown = (word: string): boolean => CLIENT_OUTCOME_WORDS.has(word);
+
+/** A failed send's line: the sentence, then either that nothing was sent (a server answer) or that it is not known whether the
+ *  comment was sent (`outcomeUnknown`); the text is kept in both. */
+export const sendRefusalSentence = (word: string, ctx: RefusalContext = {}): string =>
+  refusalSentence(word, ctx) + (outcomeUnknown(word) ? COMMENT_TEXT.outcomeUnknown : COMMENT_TEXT.nothingSent);
+
+/** What a send was made for: its text and its draft key (the pin and the lines). */
+export interface SentFor { readonly text: string; readonly key: string }
+
+/** Does the composer say the next send may be a second comment? After a send whose outcome was unknown (`unknown`), while the
+ *  text or the section now differs from what it was sent for (`current`; null: no section chosen), because an edit takes a new
+ *  request id and the earlier send may have arrived. An unedited retry reuses the id and cannot make a second comment. */
+export const maybeSecondComment = (unknown: SentFor | null, current: SentFor | null): boolean =>
+  unknown !== null && (current === null || current.text !== unknown.text || current.key !== unknown.key);
+
+// ===== The action's two states =====
+
+/** The destination read as the action shows it: ready with its recipient, or off with the reason (the action is disabled and says why). */
+export type DestinationView =
+  | { readonly s: 'ready'; readonly programme: string; readonly coordinator: string }
+  | { readonly s: 'off'; readonly why: string };
+
+/** From the destination read's answer to the action's state; sign-in dark or absent reads "Comments need sign-in". */
+export function destinationView(a: CommentAnswer<CommentDestination>): DestinationView {
+  if (a.ok) return { s: 'ready', programme: a.value.programme, coordinator: a.value.coordinator };
+  return { s: 'off', why: refusalSentence(a.word, a.programmes === undefined ? {} : { programmes: a.programmes }) };
+}
+
+// ===== The sections =====
+
+/** One option of the composer's select: the key `line-lineEnd` and its text. */
+export interface HeadingChoice { readonly key: string; readonly text: string }
+
+/** The options for the headings the job listed: the heading's label, with " (line N)" when two or more share it; an empty label is
+ *  "(untitled, line N)". */
+export function headingChoices(headings: readonly RenderedHeading[]): HeadingChoice[] {
+  const seen = new Map<string, number>();
+  for (const h of headings) seen.set(h.label, (seen.get(h.label) ?? 0) + 1);
+  return headings.map((h) => ({
+    key: `${h.line}-${h.lineEnd}`,
+    text: h.label === '' ? `(untitled, line ${h.line})` : (seen.get(h.label) ?? 0) > 1 ? `${h.label} (line ${h.line})` : h.label,
+  }));
+}
+
+/** The heading a page's own fragment names: its `id` equals the fragment, raw or percent-decoded. Nothing else picks a section. */
+export function explicitHeading(fragment: string | null, headings: readonly RenderedHeading[]): RenderedHeading | null {
+  if (fragment === null || fragment === '') return null;
+  let decoded: string | null = null;
+  try { decoded = decodeURIComponent(fragment); } catch { decoded = null; }
+  return headings.find((h) => h.id !== null && (h.id === fragment || h.id === decoded)) ?? null;
+}
+
+// ===== The composer's keys =====
+
+/** The `sessionStorage` key of an unsent draft: per pin and lines, and nothing else. */
+export const draftKey = (pin: DocPin, line: number, lineEnd: number): string => `docs-comment-draft:${docListPinKey(pin)}:${line}-${lineEnd}`;
+
+/** A saved draft: the text and the request id it was sent under. Anything else stored is no draft. */
+export function readDraft(raw: string | null): { readonly requestId: string; readonly text: string } | null {
+  if (raw === null) return null;
+  try {
+    const v: unknown = JSON.parse(raw);
+    if (typeof v !== 'object' || v === null) return null;
+    const { requestId, text } = v as { requestId?: unknown; text?: unknown };
+    return typeof requestId === 'string' && DOC_COMMENT_REQUEST_ID_RE.test(requestId) && typeof text === 'string' ? { requestId, text } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The composer's key: 16 random bytes as 22 characters of base64url, spelled by its one owner (`lib/base64url.ts#toB64url`). The
+ *  bytes are copied into a buffer of their own, so a view over a larger buffer encodes only its 16 bytes. */
+export const mintRequestId = (random: (n: number) => Uint8Array): string => toB64url(new Uint8Array(random(16)).buffer);
+
+/** The counter line under the box: "{n} left" up to the limit (0 left at it), and past it how many characters are over and what to
+ *  do. The count is the code points the text rule leaves (`stripMultiline`, trimmed). Send is off past the limit (`admitNoteText`),
+ *  and this line is what tells the reader why. */
+export function counterLine(text: string): string {
+  const room = DOC_COMMENT_TEXT_MAX - [...stripMultiline(text).trim()].length;
+  return room >= 0 ? fillSentence(COMMENT_TEXT.left, { n: room }) : fillSentence(COMMENT_TEXT.over, { n: -room, max: DOC_COMMENT_TEXT_MAX });
+}
+
+// ===== The list's rows =====
+
+type SentFacts = Pick<DocCommentListRow, 'sentTo' | 'coordinator' | 'programmeEnded'>;
+
+/** Where a comment went: "sent to A", "sent to A, now led by B" after a hand-over, "sent to A; the programme has ended". */
+export function sentLine(row: SentFacts): string {
+  if (row.programmeEnded) return fillSentence(COMMENT_TEXT.sentToEnded, { a: row.sentTo });
+  if (row.coordinator !== null && row.coordinator !== row.sentTo) return fillSentence(COMMENT_TEXT.sentToLed, { a: row.sentTo, b: row.coordinator });
+  return fillSentence(COMMENT_TEXT.sentTo, { a: row.sentTo });
+}
+
+/** Is Notify offered on this row? Only a Queued comment whose words stand, of a programme that has not ended. */
+export const notifyOffered = (row: Pick<DocCommentListRow, 'state' | 'erasedAt' | 'programmeEnded'>): boolean =>
+  row.state === 'queued' && row.erasedAt === null && !row.programmeEnded;
+
+/** When a row's state began, in local time: `HH:MM` on the day of `now`, `YYYY-MM-DD HH:MM` on any other day, a dash for an
+ *  instant this build's `Date` cannot place. */
+export function commentWhen(ms: number, now: number): string {
+  const d = new Date(ms);
+  if (typeof ms !== 'number' || Number.isNaN(d.getTime())) return '—';
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const n = new Date(now);
+  const sameDay = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+  return sameDay ? time : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${time}`;
+}
+
+/** The section line of each row: "§ label", with " (line N)" when two rows of the list share a label. */
+export function listLabels(rows: readonly Pick<DocCommentListRow, 'label' | 'line'>[]): string[] {
+  const seen = new Map<string, number>();
+  for (const r of rows) seen.set(r.label, (seen.get(r.label) ?? 0) + 1);
+  return rows.map((r) => `§ ${r.label}` + ((seen.get(r.label) ?? 0) > 1 ? ` (line ${r.line})` : ''));
+}
+
+/** The short commit the composer says the document was read at: a committed pin's commit, a draft's head, first 8 characters. */
+export const pinShort = (pin: DocPin): string => (pin.kind === 'committed' ? pin.commit : pin.head).slice(0, 8);

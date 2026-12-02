@@ -3942,6 +3942,30 @@ pass) and keeps a reading for a day. A repository nothing has measured is treate
 write a tracker id, so a wrong guess never leaks one. Sessions read the answer with `ccrc-api linking show` (mode, team
 key, override and the reading); the worker and coordinator skills and `ccrc-linear` state the rule by that mode.
 
+### Commenting on a document section
+
+A signed-in reader can send a comment on one section of a project's Markdown document to the coordinator of the programme
+that owns the document. **Comment** is in the page reader's Page details, which opens from the title of the reader's one bar
+on a phone; before the reader is ready, the compact row opens Page details from its own button. It is offered only on a Markdown file the reader renders whole: not on an outside docs folder, another
+file type, a file above the render limit, or the text, raw or plain views. Before anything is sent, the composer says who
+receives the comment ("coordinator of programme-a (session lane-a)"). It opens on the section the page was opened at (its
+`#fragment`), or on "Choose a section", and never guesses one. The text is plain, at most 2000 characters, and is shown as typed,
+never as Markdown. A document no programme owns says so, and Comment stays off.
+
+A sent comment is listed under **Comments from this console** in the same panel, as Queued, then Read when the coordinator
+reads it, then Answered with the answer beside it. A Queued comment of a programme that has not ended offers **Notify the
+coordinator now**. If the owner or its coordinator changed between the composer's question and the send, nothing is sent,
+the text is kept, and the composer asks again, with Send off until it has the answer. A send the server refused keeps the text
+in the box and in this tab, so it comes back when the composer is opened again on that section; text closed without a send is
+not kept. When no answer came back, or one that could not be read, the composer says it is not known whether the comment was
+sent and keeps the text: sending it unchanged cannot make a second comment, and an edit first is warned that it may. The
+composer stays open, with its text and section, while the document is listed again. Back does not close the composer first: it
+leaves the page or closes the drawer, and text no send refused goes with it. The coordinator reads and
+answers through `ccrc-api comments …`; a comment's words reach the coordinator only inside a fenced envelope.
+
+A reader opened at 600 px or wider draws the desk head, which has no Page details, so it has no Comment. A reader opened on a
+phone and then widened keeps its one bar and its Comment.
+
 ## Attention, notifications and answering
 
 **Turning push on.** Push is the one notification channel that needs configuration, and `ccrc install` writes

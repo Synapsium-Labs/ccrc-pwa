@@ -212,9 +212,10 @@ function outcomeReason(o: Exclude<ReaderRenderOutcome, { kind: 'rendered' | 'tim
     case 'worker-unavailable':
       return o.kind;
     case 'blocks':
-      // Only a job that asked for blocks is answered so, and the frame never asks: a render that came back as blocks is a
-      // wrong answer, not a page.
-      return 'blocks: not a page';
+    case 'headings':
+      // Only a job that asked for blocks or for headings is answered so, and the frame never asks for either: a render that
+      // came back as one is a wrong answer, not a page.
+      return `${o.kind}: not a page`;
   }
 }
 

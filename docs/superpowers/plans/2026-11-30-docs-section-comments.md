@@ -122,7 +122,7 @@ and S1 to S11 are not reopened. It is the one home of each fact this plan builds
 | SC1 | SC1.1-SC1.4 | new `shared/docComments.ts`, `shared/plainNote.ts`, `server/src/coord/docCommentsPolicy.ts`, `docCommentsStore.ts` (reads), `docCommentsRoutes.ts`; `shared/refusal.ts`; `server/src/server.ts`; `server/src/docs/routes.ts` (`readIndex`); `server/src/auth/gate.ts` (the route count); `server/test/box-token-census.test.ts`, `auth-gate.test.ts`, `secret-mask.test.ts`; the three guards: `server/test/mail-routes.test.ts`, `server/test/rings/fastify-l4.data.ts`, `server/test/single-definition/core-vocab.test.ts`; new `server/test/doc-comments-heading.test.ts`, `plain-note.test.ts`, `doc-comments-owner.test.ts`, `doc-comments-destination.test.ts`; new `pwa/test/doc-comment-heading-lines.test.ts`, `pwa/browser/docs-explicit-place.browser.test.ts`; a note `docs/superpowers/programs/native-docs-reader/sc1-measurements.md`; `CLAUDE.md`, `README.md` where the census asks (SC1's read: neither) | none |
 | SC2 | SC2.1-SC2.5 | new `server/src/coord/docCommentsPorts.ts`, `docCommentsEraseLane.ts`; `docCommentsStore.ts`, `docCommentsPolicy.ts`, `docCommentsRoutes.ts`; `server/src/coord/schema.ts`; `server/src/docs/routes.ts`; `server/src/server.ts`; `server/src/watch.ts`; `server/src/laneSchedule.ts`; `shared/docComments.ts`, `shared/refusal.ts`; the census, gate and mask tests; the three guards (`mail-routes.test.ts`, `rings/fastify-l4.data.ts`, `single-definition/core-vocab.test.ts`); the four migration and lane guards: `server/test/coord-db.test.ts`, `limit-samples-store.test.ts`, `run-close-switch.test.ts`, `lane-schedule.test.ts`; new `server/test/single-definition/doc-comments.test.ts`, `doc-comments-pinned-read.test.ts`, `doc-comments-send.test.ts`, `doc-comments-send-tx.test.ts`, `doc-comments-push.test.ts`, `doc-comments-erase.test.ts`, `doc-comments-no-words.test.ts` | SC1 merged |
 | SC3 | SC3.1-SC3.5 | new `server/src/coord/docCommentsCoordRoutes.ts`; `docCommentsStore.ts`, `docCommentsRoutes.ts`; `server/src/coord/envelope.ts`; `server/src/auth/gate.ts`; `server/src/server.ts`; `shared/docComments.ts`, `shared/refusal.ts`; `ccd/ccrc-api`; new `ccd/coordinator-skill/references/doc-comments.md`; the census, gate and mask tests; the three guards (`mail-routes.test.ts`, `rings/fastify-l4.data.ts`, `single-definition/core-vocab.test.ts`); `server/test/routeRegistrations.ts` (the lane source, or declared in the census file); `server/test/overlord-other-lanes-census.test.ts`; `ccrc-api-closed.test.ts`, `ccrc-api.test.ts`; new `server/test/doc-comments-coord.test.ts`, `doc-comments-envelope.test.ts`, `doc-comments-answer-notice.test.ts`, `doc-comments-renotify.test.ts`, `ccrc-api-comments.test.ts`; `CLAUDE.md`, `README.md` | SC2 merged |
-| SC4 | SC4.1-SC4.4 | `pwa/src/lib/renderTree.ts`, `pwa/src/lib/readerRenderJob.ts`, `pwa/src/lib/api.ts`; new `pwa/src/docs/comments/**`; `pwa/src/docs/DocsHead.tsx` (the page reader's one mount, in Page details); `pwa/test/control-census.test.ts`, `tap-targets.test.tsx`; `pwa/design/audit.mjs`; `pwa/test/render-tree.test.ts`, `pwa/test/doc-comment-heading-lines.test.ts`; the head tests it must leave unchanged (`docs-desk-head.test.tsx`, `docs-compact-head.test.tsx`, `docs-one-bar.test.tsx`, `docs-screen.test.tsx`) and `pwa/browser/docsHeadBudgets.ts`; new `pwa/test/docs-comments-*.test.ts(x)`, `pwa/browser/docs-comments.browser.test.ts`; the README's Docs section | SC3 merged |
+| SC4 | SC4.1-SC4.4 | `pwa/src/lib/renderTree.ts`, `pwa/src/lib/readerRenderJob.ts`, `pwa/src/lib/markdownRunner.ts`, `pwa/src/lib/api.ts`; `pwa/src/lib/passkey.ts` and new `pwa/src/lib/base64url.ts` (the encoder's one pure home, fix round 1); new `pwa/src/docs/comments/**` (`CommentList.tsx`, `CommentSheet.tsx`, `DocComments.tsx`, `commentWire.ts`, `commentWords.ts`); `pwa/src/docs/DocsHead.tsx` (the page reader's one mount, in Page details); `pwa/src/docs/ReaderFrame.tsx`, `pwa/src/docs/print/printWords.ts`, `pwa/src/docs/docs.css`, `pwa/src/screens/DocsScreen.tsx`; new `shared/docHeadingLines.ts` and `shared/docComments.ts` (the line check's move, and `branchOfPin` from `server/src/coord/docCommentsPolicy.ts`), with `server/src/coord/docCommentsRoutes.ts` and `server/test/doc-comments-owner.test.ts` following it; `pwa/test/control-census.test.ts`, `tap-targets.test.tsx`, `markdown-purity.test.ts`; `pwa/test/render-tree.test.ts`, `reader-render-job.test.ts`, `markdown-runner.test.ts`, `doc-comment-heading-lines.test.ts`; the head tests it leaves unchanged (`docs-desk-head.test.tsx`, `docs-compact-head.test.tsx`, `docs-one-bar.test.tsx`, `docs-screen.test.tsx`) and `pwa/browser/docsHeadBudgets.ts`; new `pwa/test/docs-comments-sheet.test.tsx`, `docs-comments-words.test.ts`, `pwa/browser/docs-comments.browser.test.ts`; this plan, the spec and the notes `sc3-coordinator-side.md` and `sc4-reader-action.md`; the README's Docs section | SC3 merged |
 
 ## Deviation numbers
 
@@ -587,14 +587,14 @@ drawer's cases.
   no numbering correction: every heading's `data-line` is its own line, a quote's or a list item's included, and
   `headingAtLines` is what leaves those out. The job runs when the composer first opens.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - Every heading of SC1.1's documents comes with its lines.
   - Quote and list-item headings are left out.
   - An ordinary render runs no extra parse.
-- [ ] **Step 2: Run** them. Expected: FAIL.
-- [ ] **Step 3: Implement** the collector and the job.
-- [ ] **Step 4: Run** them. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(docs): headings with their source lines, on demand (SC4.1)`.
+- [x] **Step 2: Run** them. Expected: FAIL.
+- [x] **Step 3: Implement** the collector and the job.
+- [x] **Step 4: Run** them. Expected: PASS.
+- [x] **Step 5: Commit** `feat(docs): headings with their source lines, on demand (SC4.1)`.
 
 ### Task SC4.2: The composer, the states and the calls
 
@@ -610,7 +610,7 @@ drawer's cases.
   - `CommentSheet {project; pin; headings; place; onClose}`;
   - `CommentList {comments; onNotify}`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - The destination is asked first; with no owner, the action says why and opens nothing.
   - The composer opens on the explicit place's heading, or on no section with Send off.
   - A repeated title shows "line N".
@@ -621,10 +621,10 @@ drawer's cases.
   - A Queued comment of an ended programme reads "sent to A; the programme has ended" (spec §7), with no tap on Notify.
   - `**x**`, `<b>` and a backtick fence render literally.
   - Parts, HTML, raw views and docs-folder pages offer nothing; dark disables the action.
-- [ ] **Step 2: Run** each file. Expected: FAIL.
-- [ ] **Step 3: Implement** with text nodes only.
-- [ ] **Step 4: Run** them and `test/contrast.test.ts`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(docs): the section comment composer and its states (SC4.2)`.
+- [x] **Step 2: Run** each file. Expected: FAIL.
+- [x] **Step 3: Implement** with text nodes only.
+- [x] **Step 4: Run** them and `test/contrast.test.ts`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(docs): the section comment composer and its states (SC4.2)`.
 
 ### Task SC4.3: The page reader's mount
 
@@ -640,13 +640,13 @@ drawer's cases.
 - Consumes: `commentOffer`, `CommentSheet`, `CommentList`.
 - Produces: the mount.
 
-- [ ] **Step 1: Write the failing census and tap rows.** A control that cannot be placed without changing an existing
+- [x] **Step 1: Write the failing census and tap rows.** A control that cannot be placed without changing an existing
   entry, floor row, budget, or a head test's action list is a stop-and-ask.
-- [ ] **Step 2: Run** each. Expected: FAIL.
-- [ ] **Step 3: Implement** the mount.
-- [ ] **Step 4: Run** them, the four head tests above and the head browser suites. Expected: PASS, the head tests
+- [x] **Step 2: Run** each. Expected: FAIL.
+- [x] **Step 3: Implement** the mount.
+- [x] **Step 4: Run** them, the four head tests above and the head browser suites. Expected: PASS, the head tests
   unchanged.
-- [ ] **Step 5: Commit** `feat(docs): comment on a section from the page reader (SC4.3)`.
+- [x] **Step 5: Commit** `feat(docs): comment on a section from the page reader (SC4.3)`.
 
 ### Task SC4.4: The real browser
 
@@ -656,14 +656,14 @@ drawer's cases.
 
 **Interfaces:** consumes the whole of SC4; produces nothing new.
 
-- [ ] **Step 1: Write the test.**
+- [x] **Step 1: Write the test.**
   - Jump to a section, open Comment, see the destination, send, and see Queued.
   - `owner-changed` from a fake server keeps the text.
   - No owner says why.
 
   The fast PR run skips the browser leg, so run this test locally; the merge queue runs it.
-- [ ] **Step 2: Run** it through `ccrc test` with `--config vitest.browser.config.ts`. Expected: PASS.
-- [ ] **Step 3: Commit** `test(docs): section comments in a real browser (SC4.4)`.
+- [x] **Step 2: Run** it through `ccrc test` with `--config vitest.browser.config.ts`. Expected: PASS.
+- [x] **Step 3: Commit** `test(docs): section comments in a real browser (SC4.4)`.
 
 ---
 
@@ -675,8 +675,8 @@ filter has one home, and its mutant is aimed at that file (review 4481's A5). SC
 
 | Row | File | Mutation | Expected red |
 |---|---|---|---|
-| SC1-M1 | `shared/docComments.ts` | the level not compared | `doc-comments-heading` |
-| SC1-M2 | `shared/docComments.ts` | the label not passed through `stripLine` | `doc-comments-heading` |
+| SC1-M1 | `shared/docHeadingLines.ts` (moved from `shared/docComments.ts` in SC4, D-9238) | the level not compared | `doc-comments-heading` |
+| SC1-M2 | `shared/docHeadingLines.ts` (moved from `shared/docComments.ts` in SC4, D-9238) | the label not passed through `stripLine` | `doc-comments-heading` |
 | SC1-M3 | `shared/plainNote.ts` | a bespoke strip in place of `stripMultiline` | `plain-note` (its behaviour cases and its scan that the file imports and calls `stripMultiline` and spells no character class) |
 | SC1-M4 | `docCommentsStore.ts` | in-place runs counted in the run tie | `doc-comments-owner` |
 | SC1-M4b | `docCommentsStore.ts` | terminal runs counted in the run tie | `doc-comments-owner` |
@@ -718,7 +718,7 @@ filter has one home, and its mutant is aimed at that file (review 4481's A5). SC
 The design wave defined none. Each build wave defines the numbers issued for it.
 
 - **D-9219** (SC1) — the line check in place of a server parse. The server checks a section with one shared function,
-  `shared/docComments.ts#headingAtLines`, over the source lines, not with a Markdown parser of its own, so the composer and
+  `shared/docHeadingLines.ts#headingAtLines` (in `shared/docComments.ts` until SC4 moved it, D-9238), over the source lines, not with a Markdown parser of its own, so the composer and
   the server cannot disagree. Residual: a heading-shaped line inside a code fence or an HTML block passes when a client
   names its lines. The Setext arm checks only that the body lines are non-blank, that the first of them does not start
   with a quote marker or a list marker (SC2, after SC1's last review: as the ATX arm, it refuses a heading inside a quote or
@@ -769,10 +769,35 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   renderer. A mail envelope carries sender-written lines above its separator too (`renderEnvelope` writes the `subject:` line
   and one line per artifact there), so the difference is not who wrote the head. It is what the envelope is: its own info
   string (`ccrc-doc-comment`), so no mail parser takes it for a mail; a head of a comment's server facts only (id,
-  programme, project, commit, the repository path when it holds only letters, digits, `.`, `_`, `-` and `/`, lines, sign-in
+  programme, project, commit, the repository path when it holds only letters, numbers, `.`, `_`, `-` and `/`, lines, sign-in
   hash, state, times) with no sender, subject, artifacts or `ack:` lines, none of which a comment has; and a body that
   opens with a server data note,
   then the text people wrote: the document's path, ref and heading (its authors') and the comment (a reader's). Extending
   `renderEnvelope` would put a second grammar inside the mail path. The fence is `fenceFor` over the whole envelope, its
   third user after `renderEnvelope` and `renderInboxEntry`, shared and not copied, so no backtick run in any text closes it.
   `server/test/doc-comments-envelope.test.ts` proves it by attack.
+- **D-9237** (SC4) — the new control against the census and the tap budgets. Comment is drawn in Page details only, before
+  the artifact list, in the compact row's panel and the one bar's alike (`DocsHead.tsx#PhoneHead`, through
+  `docs/comments/DocComments.tsx#DocCommentsMount`), so the head's action row, its four tests (`docs-desk-head`,
+  `docs-compact-head`, `docs-one-bar`, `docs-screen`) and `pwa/browser/docsHeadBudgets.ts` do not move: they ran unchanged and
+  green. Two census entries are new and no existing one changed: Comment, a `<button>` on `.docs-action` as Print is, and the
+  comment's text box, `.docs-comment-text`, whose own rule in `docs.css` is three floors tall. The section select is the
+  system's `<Select>`, which the census does not list. `tap-targets.test.tsx` checks both halves (the rules carry the floor; a
+  rendered panel draws Comment there and never in the row). The limit this leaves: the desk head has no Page details, so a
+  reader opened at 600 px or wider has no Comment, while a phone-born reader widened keeps its one bar and its panel.
+- **D-9238** (SC4) — the lazy headings job. The composer's headings come from the reader's own worker chunk, as a third
+  optional flag on the render job (`headings: true`, beside `blocks` and `print`), not a job kind of its own and not a parse on
+  the main thread. It runs on the composer's first open of a mount, and again on a later open after a failure, never with the
+  page's render, so an ordinary render posts, renders and parses exactly as before (a counter pins no html parse). It renders
+  under the page's own caps with highlighting off, so its ids are the page's (a case compares them with the page's and print's
+  renders). `renderTree.ts#renderedHeadings` keeps a heading only where the shared line check accepts its lines; to ask that
+  check of many headings, `shared/docHeadingLines.ts#headingAtSourceLines` takes text already split, and `headingAtLines` is
+  that call after one split, the same answers. The worker may reach only small shared files that import (almost) nothing
+  (`pwa/test/markdown-purity.test.ts`), so the line check moved, unchanged, out of `shared/docComments.ts` into
+  `shared/docHeadingLines.ts`, which imports only `shared/unprintable.ts`; `docComments.ts` re-exports it, so every other
+  caller is unchanged.
+- **D-9249** (SC4, fix round 1, review 4647 F3b) — Back does not close the composer first. The composer is a sheet over the
+  page or over the session drawer, and it takes no history entry of its own, so the browser's Back leaves the page, or closes
+  the drawer, and the composer goes with it: text the server never refused is lost (a refused send's text is kept in the tab,
+  and comes back when the composer opens again on that section). A stated limit, not built in SC4. Escape and the sheet's own
+  close still close the composer alone, leaving the drawer and Page details open (`pwa/browser/docs-comments.browser.test.ts`).
