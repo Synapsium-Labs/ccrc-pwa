@@ -792,6 +792,21 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   while sign-in is dark. All nine register from
   `server/src/flows/routes.ts`, which the census checks against `FLOW_DOORS` in both directions, outside the
   coordination-write counts.
+  Comments on a document section (native Docs reader SC1 to SC3, spec 2026-11-30 §7, §8, §10) have two sets of doors.
+  The coordinator's three, `GET /api/programmes/:slug/doc-comments`, `POST /api/doc-comments/:id/read` and
+  `POST /api/doc-comments/:id/answer`, are box-token lanes: each checks the box token first, then the caller's `byId` and
+  `byUuid` against the registry, then `claimsProgramme` on the comment's programme, and a comment that is missing, another
+  programme's, or one of a programme the caller no longer leads is refused 404 `comment-not-yours` with one detail. They
+  consult no account gate, so they work while sign-in is dark, and each has a row in `auth/gate.ts`'s EXEMPT table. They
+  register from `server/src/coord/docCommentsCoordRoutes.ts`, which the census reads as a lane source of its own, and they
+  count in the lane totals. The reader's four, `GET /api/doc-comments/destination`, `POST /api/doc-comments`,
+  `GET /api/doc-comments` and `POST /api/doc-comments/:id/renotify`, are session-gated behind the account gate with no
+  step-up, consult no box token and have no EXEMPT row: while sign-in is dark each is refused `auth-off`, and armed with no
+  session `unauthenticated`. The send and Notify write `coord.db` with no box token, one transaction each. They
+  register from `server/src/coord/docCommentsRoutes.ts`, whose names the census keeps in a hand-kept
+  `DOC_COMMENT_READER_DOORS`, checked against that file in both directions, and they join neither `SESSION_ONLY` nor the
+  lane totals. A comment's words reach a coordinator only inside the fenced envelope of the read door, and never a log line,
+  a feed row, a notice or a push.
   Don't assume — read the guards.
 - **The dispatch cap counts ACTIVE runs** (`ACTIVE_RUN_STATES` in `shared/api.ts`: `dispatched`, `working`,
   `unknown`) — a run at `awaiting-review`/`merging`/`closing`/`planned` holds no slot, and `advance -> working`
