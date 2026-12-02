@@ -791,5 +791,8 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   page's render, so an ordinary render posts, renders and parses exactly as before (a counter pins no html parse). It renders
   under the page's own caps with highlighting off, so its ids are the page's (a case compares them with the page's and print's
   renders). `renderTree.ts#renderedHeadings` keeps a heading only where the shared line check accepts its lines; to ask that
-  check of many headings, `shared/docComments.ts#headingAtSourceLines` takes text already split, and `headingAtLines` is that
-  call after one split, the same answers.
+  check of many headings, `shared/docHeadingLines.ts#headingAtSourceLines` takes text already split, and `headingAtLines` is
+  that call after one split, the same answers. The worker may reach only small shared files that import (almost) nothing
+  (`pwa/test/markdown-purity.test.ts`), so the line check moved, unchanged, out of `shared/docComments.ts` into
+  `shared/docHeadingLines.ts`, which imports only `shared/unprintable.ts`; `docComments.ts` re-exports it, so every other
+  caller is unchanged.

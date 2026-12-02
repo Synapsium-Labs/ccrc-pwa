@@ -3956,8 +3956,8 @@ coordinator now**. If the owner or its coordinator changed between the composer'
 the text is kept, and the composer asks again. An unsent draft stays in this tab until it is sent. The coordinator reads and
 answers through `ccrc-api comments …`; a comment's words reach the coordinator only inside a fenced envelope.
 
-A reader opened at 600 px or wider draws the desk head, which has no Page details, so it has no Comment yet. A reader opened on
-a phone and then widened keeps its one bar and its Comment.
+A reader opened at 600 px or wider draws the desk head, which has no Page details, so it has no Comment. A reader opened on a
+phone and then widened keeps its one bar and its Comment.
 
 ## Attention, notifications and answering
 
