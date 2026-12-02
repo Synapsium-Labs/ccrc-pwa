@@ -23,7 +23,7 @@ import type { RenderedHeading } from '../../lib/renderTree';
 import { fillSentence } from '../docsText';
 import { COMMENT_STACK } from './CommentList';
 import {
-  COMMENT_TEXT, charsLeft, draftKey, explicitHeading, headingChoices, maybeSecondComment, mintRequestId, outcomeUnknown, pinShort, readDraft,
+  COMMENT_TEXT, counterLine, draftKey, explicitHeading, headingChoices, maybeSecondComment, mintRequestId, outcomeUnknown, pinShort, readDraft,
   sendRefusalSentence, type SentFor,
 } from './commentWords';
 
@@ -145,7 +145,7 @@ export function CommentSheet(p: {
           className="docs-comment-text" rows={6} value={text} placeholder={COMMENT_TEXT.placeholder} disabled={sent !== null}
           aria-label={COMMENT_TEXT.action} onChange={(e) => setText(e.target.value)}
         />
-        <span className="docs-row-note">{fillSentence(COMMENT_TEXT.left, { n: charsLeft(text) })}</span>
+        <span className="docs-row-note">{counterLine(text)}</span>
         {p.off != null && sent === null && <p className="docs-note">{p.off}</p>}
         {maybeSecond && sent === null && <p className="docs-note">{COMMENT_TEXT.maybeSecond}</p>}
         <p className="docs-note" role="status">{status}</p>

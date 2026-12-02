@@ -189,6 +189,16 @@ describe('the composer\'s section', () => {
     const texts = within(sectionSelect()).getAllByRole('option').map((o) => o.textContent);
     expect(texts).toEqual(['Choose a section', 'Intro (line 1)', 'Intro (line 9)']);
   });
+  it('past the limit says how many are over and why Send is off (A2)', async () => {
+    await openComposer('plan');
+    type('x'.repeat(2005));
+    expect(screen.getByText('5 over the limit of 2000 characters: shorten the comment to send it.')).toBeTruthy();
+    expect(screen.queryByText(/ left$/)).toBeNull();
+    expect(sendButton().disabled).toBe(true);
+    type('x'.repeat(2000));
+    expect(screen.getByText('0 left')).toBeTruthy();
+    expect(sendButton().disabled).toBe(false);
+  });
   it('says the sections could not be listed and keeps Send off when the job fails', async () => {
     headings.mockResolvedValue({ kind: 'not-rendered', why: 'failed' } as never);
     await openComposer('plan');

@@ -8,7 +8,7 @@ import { createApi } from '../src/lib/api';
 import { DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
 import type { RenderedHeading } from '../src/lib/renderTree';
 import {
-  COMMENT_TEXT, charsLeft, commentOffer, destinationView, draftKey, explicitHeading, headingChoices, listLabels, mintRequestId,
+  COMMENT_TEXT, commentOffer, counterLine, destinationView, draftKey, explicitHeading, headingChoices, listLabels, mintRequestId,
   maybeSecondComment, notifyOffered, outcomeUnknown, readDraft, refusalSentence, sendRefusalSentence, sentLine,
 } from '../src/docs/comments/commentWords';
 import {
@@ -161,11 +161,17 @@ describe('request ids, draft keys and drafts', () => {
     expect(readDraft(JSON.stringify({ requestId: 'x', text: 'hello' }))).toBeNull();
     expect(readDraft(JSON.stringify({ requestId: id, text: 3 }))).toBeNull();
   });
-  it('counts the characters left by the text rule, never below 0', () => {
-    expect(charsLeft('')).toBe(DOC_COMMENT_TEXT_MAX);
-    expect(charsLeft('  ab  ')).toBe(DOC_COMMENT_TEXT_MAX - 2);
-    expect(charsLeft('😀😀')).toBe(DOC_COMMENT_TEXT_MAX - 2);
-    expect(charsLeft('x'.repeat(DOC_COMMENT_TEXT_MAX + 5))).toBe(0);
+  it('counts the characters left by the text rule, in code points', () => {
+    expect(counterLine('')).toBe(`${DOC_COMMENT_TEXT_MAX} left`);
+    expect(counterLine('  ab  ')).toBe(`${DOC_COMMENT_TEXT_MAX - 2} left`);
+    expect(counterLine('😀😀')).toBe(`${DOC_COMMENT_TEXT_MAX - 2} left`);
+  });
+  it('says "0 left" at the limit, and how many are over past it with what to do (A2)', () => {
+    expect(counterLine('x'.repeat(DOC_COMMENT_TEXT_MAX))).toBe('0 left');
+    expect(counterLine('x'.repeat(DOC_COMMENT_TEXT_MAX + 5)))
+      .toBe(`5 over the limit of ${DOC_COMMENT_TEXT_MAX} characters: shorten the comment to send it.`);
+    expect(counterLine('😀'.repeat(DOC_COMMENT_TEXT_MAX + 1))).toContain('1 over the limit');
+    expect(counterLine(`  ${'x'.repeat(DOC_COMMENT_TEXT_MAX)}  `)).toBe('0 left');
   });
 });
 

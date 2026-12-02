@@ -30,6 +30,7 @@ export const COMMENT_TEXT = {
   toLine: 'coordinator of {programme} (session {session})',
   placeholder: 'Plain text. 2000 characters at most.',
   left: '{n} left',
+  over: '{n} over the limit of {max} characters: shorten the comment to send it.',
   send: 'Send',
   sending: 'Sending…',
   close: 'Close',
@@ -200,8 +201,13 @@ export function readDraft(raw: string | null): { readonly requestId: string; rea
  *  bytes are copied into a buffer of their own, so a view over a larger buffer encodes only its 16 bytes. */
 export const mintRequestId = (random: (n: number) => Uint8Array): string => toB64url(new Uint8Array(random(16)).buffer);
 
-/** The room left: the text limit less the code points the text rule leaves, never below 0. */
-export const charsLeft = (text: string): number => Math.max(0, DOC_COMMENT_TEXT_MAX - [...stripMultiline(text).trim()].length);
+/** The counter line under the box: "{n} left" up to the limit (0 left at it), and past it how many characters are over and what to
+ *  do. The count is the code points the text rule leaves (`stripMultiline`, trimmed). Send is off past the limit (`admitNoteText`),
+ *  and this line is what tells the reader why. */
+export function counterLine(text: string): string {
+  const room = DOC_COMMENT_TEXT_MAX - [...stripMultiline(text).trim()].length;
+  return room >= 0 ? fillSentence(COMMENT_TEXT.left, { n: room }) : fillSentence(COMMENT_TEXT.over, { n: -room, max: DOC_COMMENT_TEXT_MAX });
+}
 
 // ===== The list's rows =====
 
