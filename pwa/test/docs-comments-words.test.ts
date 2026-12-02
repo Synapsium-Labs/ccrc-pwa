@@ -9,7 +9,7 @@ import { DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
 import type { RenderedHeading } from '../src/lib/renderTree';
 import {
   COMMENT_TEXT, charsLeft, commentOffer, destinationView, draftKey, explicitHeading, headingChoices, listLabels, mintRequestId,
-  notifyOffered, readDraft, refusalSentence, sendRefusalSentence, sentLine,
+  maybeSecondComment, notifyOffered, outcomeUnknown, readDraft, refusalSentence, sendRefusalSentence, sentLine,
 } from '../src/docs/comments/commentWords';
 import {
   UNREACHABLE, destinationQuery, listQuery, readDestination, readList, readNotify, readReceipt,
@@ -83,6 +83,30 @@ describe('refusal sentences', () => {
   });
   it('a send refusal adds that nothing was sent and the text is kept', () => {
     expect(sendRefusalSentence('empty')).toMatch(/ Nothing was sent; your text is kept\.$/);
+  });
+  it('a word the server answered keeps "Nothing was sent", whatever it is', () => {
+    for (const word of ['version-moved', 'unavailable', 'too-many', 'key-conflict', 'owner-changed', 'brand-new']) {
+      expect(outcomeUnknown(word), word).toBe(false);
+      expect(sendRefusalSentence(word), word).toContain('Nothing was sent; your text is kept.');
+    }
+  });
+  it('the two words the client makes itself leave the outcome unknown, and are never told as "nothing was sent"', () => {
+    for (const word of ['unreachable', 'unreadable']) {
+      expect(outcomeUnknown(word), word).toBe(true);
+      const s = sendRefusalSentence(word);
+      expect(s, word).toContain('It is not known whether the comment was sent.');
+      expect(s, word).toContain('Your text is kept, and sending it unchanged cannot make a second comment.');
+      expect(s, word).not.toContain('Nothing was sent');
+    }
+  });
+  it('says an edit after an unknown outcome may be a second comment, only while the edit stands', () => {
+    const sent = { text: 'a', key: 'k' };
+    expect(COMMENT_TEXT.maybeSecond).toBe('The earlier send may have arrived, so this may be a second comment.');
+    expect(maybeSecondComment(null, { text: 'b', key: 'k' })).toBe(false);
+    expect(maybeSecondComment(sent, { text: 'a', key: 'k' })).toBe(false);
+    expect(maybeSecondComment(sent, { text: 'b', key: 'k' })).toBe(true);
+    expect(maybeSecondComment(sent, { text: 'a', key: 'k2' })).toBe(true);
+    expect(maybeSecondComment(sent, null)).toBe(true);
   });
 });
 

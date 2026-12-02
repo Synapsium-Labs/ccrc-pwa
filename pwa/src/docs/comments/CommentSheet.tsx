@@ -23,7 +23,8 @@ import type { RenderedHeading } from '../../lib/renderTree';
 import { fillSentence } from '../docsText';
 import { COMMENT_STACK } from './CommentList';
 import {
-  COMMENT_TEXT, charsLeft, draftKey, explicitHeading, headingChoices, mintRequestId, pinShort, readDraft, sendRefusalSentence,
+  COMMENT_TEXT, charsLeft, draftKey, explicitHeading, headingChoices, maybeSecondComment, mintRequestId, outcomeUnknown, pinShort, readDraft,
+  sendRefusalSentence, type SentFor,
 } from './commentWords';
 
 /** The headings job's state, as the composer is told it. */
@@ -63,6 +64,8 @@ export function CommentSheet(p: {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<DocCommentReceipt | null>(null);
   const attempt = useRef<Attempt | null>(null);
+  // What the last send was made for, when its outcome is unknown (no answer, or one that could not be read).
+  const [unknown, setUnknown] = useState<SentFor | null>(null);
   const selectId = useId();
 
   // Opening on a section, or moving to one, with an empty box: a draft saved for it comes back, text and request id.
@@ -77,6 +80,7 @@ export function CommentSheet(p: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, heading?.line, heading?.lineEnd]);
 
+  const maybeSecond = maybeSecondComment(unknown, heading === null ? null : { text, key: draftKey(p.pin, heading.line, heading.lineEnd) });
   const canSend = heading !== null && !busy && sent === null && p.off == null && admitNoteText(text, DOC_COMMENT_TEXT_MAX).ok;
 
   const send = async (): Promise<void> => {
@@ -102,6 +106,7 @@ export function CommentSheet(p: {
       return;
     }
     setStatus(sendRefusalSentence(a.word, a.programmes === undefined ? {} : { programmes: a.programmes }));
+    setUnknown(outcomeUnknown(a.word) ? { text, key: where } : null);
     // A key-conflict means the id is spent on other content: the retry, and the kept draft, take a new one.
     const keep = a.word === 'key-conflict' ? mint() : id;
     attempt.current = { id: keep, text, key: where };
@@ -139,6 +144,7 @@ export function CommentSheet(p: {
         />
         <span className="docs-row-note">{fillSentence(COMMENT_TEXT.left, { n: charsLeft(text) })}</span>
         {p.off != null && sent === null && <p className="docs-note">{p.off}</p>}
+        {maybeSecond && sent === null && <p className="docs-note">{COMMENT_TEXT.maybeSecond}</p>}
         <p className="docs-note" role="status">{status}</p>
       </div>
     </Sheet>

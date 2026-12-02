@@ -204,6 +204,61 @@ describe('a send, a refusal and a retry', () => {
     expect(textArea().value).toBe('my words');
     expect(window.sessionStorage.getItem(draftKey(PIN, 5, 5))).not.toBeNull();
   });
+  it.each(['unreachable', 'unreadable'])('tells a %s send as unknown, never as "nothing was sent" (review of SC4.2, F1)', async (word) => {
+    send.mockResolvedValueOnce({ ok: false, word });
+    await openComposer('plan');
+    type('my words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    const said = screen.getByRole('status').textContent ?? '';
+    expect(said).toContain('It is not known whether the comment was sent.');
+    expect(said).toContain('Your text is kept, and sending it unchanged cannot make a second comment.');
+    expect(said).not.toContain('Nothing was sent');
+    expect(textArea().value).toBe('my words');
+  });
+  it('still tells a refusal the server answered as "nothing was sent" (review of SC4.2, F1)', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'too-many' });
+    await openComposer('plan');
+    type('my words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    const said = screen.getByRole('status').textContent ?? '';
+    expect(said).toContain('Nothing was sent; your text is kept.');
+    expect(said).not.toContain('not known');
+  });
+  it('after an unknown outcome an unedited Send reuses the request id and says nothing of a second comment (F1)', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'unreadable' });
+    await openComposer('plan');
+    type('same words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    expect(screen.queryByText(/may be a second comment/)).toBeNull();
+    await act(async () => { fireEvent.click(sendButton()); });
+    const ids = send.mock.calls.map((c: unknown[]) => (c[0] as { requestId: string }).requestId);
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).toBe(ids[0]);
+    expect(screen.queryByText(/may be a second comment/)).toBeNull();
+  });
+  it('after an unknown outcome an edit says it may be a second comment before Send, and the send takes a new id (F1)', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'unreachable' });
+    await openComposer('plan');
+    type('same words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    type('same words, edited');
+    expect(screen.getByText('The earlier send may have arrived, so this may be a second comment.')).toBeTruthy();
+    expect(send).toHaveBeenCalledTimes(1);
+    type('same words');
+    expect(screen.queryByText(/may be a second comment/)).toBeNull();
+    type('same words, edited');
+    await act(async () => { fireEvent.click(sendButton()); });
+    const ids = send.mock.calls.map((c: unknown[]) => (c[0] as { requestId: string }).requestId);
+    expect(ids[1]).not.toBe(ids[0]);
+  });
+  it('says nothing of a second comment after an edit that follows a refusal the server answered (F1)', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'unavailable' });
+    await openComposer('plan');
+    type('same words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    type('same words, edited');
+    expect(screen.queryByText(/may be a second comment/)).toBeNull();
+  });
   it('asks the destination again on owner-changed', async () => {
     send.mockResolvedValueOnce({ ok: false, word: 'owner-changed' });
     await openComposer('plan');

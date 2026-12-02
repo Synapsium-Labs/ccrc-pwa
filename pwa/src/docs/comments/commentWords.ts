@@ -44,6 +44,8 @@ export const COMMENT_TEXT = {
   notified: 'Notified {a}.',
   alreadyNotified: 'Already notified.',
   nothingSent: ' Nothing was sent; your text is kept.',
+  outcomeUnknown: ' It is not known whether the comment was sent. Your text is kept, and sending it unchanged cannot make a second comment.',
+  maybeSecond: 'The earlier send may have arrived, so this may be a second comment.',
 } as const;
 
 // ===== The offer (spec §3's table) =====
@@ -116,8 +118,27 @@ export function refusalSentence(word: string, ctx: RefusalContext = {}): string 
   return fillSentence(SENTENCES[word as keyof typeof SENTENCES], { programmes: (ctx.programmes ?? []).join(', ') });
 }
 
-/** A refused send's line: the sentence, and that nothing was sent and the text is kept. */
-export const sendRefusalSentence = (word: string, ctx: RefusalContext = {}): string => refusalSentence(word, ctx) + COMMENT_TEXT.nothingSent;
+/** The two words the client makes itself, not the server's answer: no answer came, or one it could not read (a 2xx with a cut
+ *  body means the server may have stored the comment). Of a send under either, nobody knows whether the comment arrived. */
+const CLIENT_OUTCOME_WORDS: ReadonlySet<string> = new Set<GenericWord>(['unreachable', 'unreadable']);
+
+/** Is the outcome of a send that ended in this word unknown? Only for the client's own two words; every word the server answered
+ *  says the send did not happen. */
+export const outcomeUnknown = (word: string): boolean => CLIENT_OUTCOME_WORDS.has(word);
+
+/** A failed send's line: the sentence, then either that nothing was sent (a server answer) or that it is not known whether the
+ *  comment was sent (`outcomeUnknown`); the text is kept in both. */
+export const sendRefusalSentence = (word: string, ctx: RefusalContext = {}): string =>
+  refusalSentence(word, ctx) + (outcomeUnknown(word) ? COMMENT_TEXT.outcomeUnknown : COMMENT_TEXT.nothingSent);
+
+/** What a send was made for: its text and its draft key (the pin and the lines). */
+export interface SentFor { readonly text: string; readonly key: string }
+
+/** Does the composer say the next send may be a second comment? After a send whose outcome was unknown (`unknown`), while the
+ *  text or the section now differs from what it was sent for (`current`; null: no section chosen), because an edit takes a new
+ *  request id and the earlier send may have arrived. An unedited retry reuses the id and cannot make a second comment. */
+export const maybeSecondComment = (unknown: SentFor | null, current: SentFor | null): boolean =>
+  unknown !== null && (current === null || current.text !== unknown.text || current.key !== unknown.key);
 
 // ===== The action's two states =====
 
