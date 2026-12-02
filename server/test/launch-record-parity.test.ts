@@ -13,7 +13,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { HAND_LAUNCH_ID_RE, parseLaunchRecordLine } from '../../shared/gateway.js';
 import { parseKitEntries } from '../../shared/kit.js';
-import { CCD, makeCcdHarness, type CcdHarness } from './ccdWsHelpers.js';
+import { ccdSource, makeCcdHarness, type CcdHarness } from './ccdWsHelpers.js';
 
 const FLEET_ID = 'project-a-calm-mesa';
 const HAND_ID = 'hand-0123456789ab';
@@ -48,7 +48,7 @@ describe("the line ccd's _kit_cred_mint writes is the line the server reads", ()
 });
 
 describe("ccd's hand launch id is HAND_LAUNCH_ID_RE's class", () => {
-  const ccd = fs.readFileSync(CCD, 'utf8');
+  const ccd = ccdSource();
   const body = ((): string => {
     const start = ccd.indexOf('\ncmd_kit_run() {');
     expect(start, 'cmd_kit_run is in ccd').toBeGreaterThan(0);

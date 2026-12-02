@@ -118,7 +118,22 @@ operator's check in §6.
 
 ## 7. Tests run (all through `ccrc test`)
 
-TESTS-PENDING
+- The credential and record: `ccd-launch-credential` (22), `launch-record-parity`, `kit-pin-compose-parity`, `ccd-kit-run`,
+  `ccd-kit-roles`, `ccd-kit-live`, `ccd-workspaces`.
+- The client and the tool server: `ccrc-mcp` (18), `ccrc-api` (457), `ccrc-api-closed` (53), `kit-ccrc-package` (12).
+- The hook and deny rows: every `session-hook*` file (47), `account-deny` (22). `session-hook-account-deny` failed 3 cases in a
+  loaded batch (896 s) and passed 283 of 283 alone. Two real-tmux cases in `session-hook.test.ts` fail on the test box before the
+  hook runs; this branch does not touch that file.
+- The server and pwa: the gateway suites, `kit-decide`, `single-definition`, the pwa kit and shadow-lanes suites; a full server
+  run of the changed areas (2381 passed); server and pwa typechecks.
+- The guards: `box-token-census`, `auth-gate`, `ccd-contexts`, `ccd-verb-sets`, `growth-check`, `deviation-refs`, `dtbd`,
+  `anchors`, `citations`, `build-release`, `oss-metadata`, `ccd-harness-integrity`.
+- The rig: `delegation-rig-w0` and `kit-live-argv-scenario`. `delegation-rig.test.ts`'s symlinked-HOME case fails on the test box
+  (`ENOENT` reading a gone process's `/proc/<pid>/exe`); this branch does not touch that file.
+
+The PR's first fast run (tip `249aaf684e`) was red in two guards this branch had missed: `ccd-lib-load` (the record parity read
+ccd bare, not through `ccdSource()`) and `ccrc-settings-census` (`CCRC_LAUNCH_ID`, which the client reads, had no class). Both
+are fixed in the next push and pass alone.
 
 ## 8. Process notes
 
