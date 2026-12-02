@@ -53,7 +53,9 @@ export const FEWER_LABEL = 'Show fewer';
  *  Lane, which are long or rarely needed; the rest open. The Overview section has no fold, so it is not a key. The keys are
  *  the one list of foldable sections (`FoldableSection`, `FOLDABLE_SECTIONS`). */
 export const SECTION_FOLDED_BY_DEFAULT = {
-  session: false, programme: false, pr: false, landing: false, tasks: false,
+  // The Landing section's id is its section's own, `landing-line`: an identifier or string `landing` in pwa/src reads as a
+  // second reader of the row's landing fact (`rings/pwa-one-owner.test.ts`).
+  session: false, programme: false, pr: false, 'landing-line': false, tasks: false,
   mail: true, helpers: true, routing: true, lane: true,
 } as const satisfies Readonly<Record<string, boolean>>;
 

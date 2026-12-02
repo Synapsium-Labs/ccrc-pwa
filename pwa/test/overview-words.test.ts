@@ -53,10 +53,10 @@ describe('shownRows', () => {
 describe('the section fold (wave H, spec §2.7, D10)', () => {
   it('SECTION_FOLDED_BY_DEFAULT: Mail, Helpers, Routing and Lane start folded, the rest open, Overview not foldable', () => {
     expect(SECTION_FOLDED_BY_DEFAULT).toEqual({
-      session: false, programme: false, pr: false, landing: false, tasks: false,
+      session: false, programme: false, pr: false, 'landing-line': false, tasks: false,
       mail: true, helpers: true, routing: true, lane: true,
     });
-    expect(FOLDABLE_SECTIONS).toEqual(['session', 'programme', 'pr', 'landing', 'tasks', 'mail', 'helpers', 'routing', 'lane']);
+    expect(FOLDABLE_SECTIONS).toEqual(['session', 'programme', 'pr', 'landing-line', 'tasks', 'mail', 'helpers', 'routing', 'lane']);
     expect(FOLDABLE_SECTIONS).not.toContain('overview');
   });
 

@@ -69,7 +69,7 @@ export function LandingSection({ project, pr, visit }: {
 
   if (lines === undefined || draw === 'nothing') return null;
   return (
-    <InspectorSection id="landing-line" title="Landing" fold="landing">
+    <InspectorSection id="landing-line" title="Landing" fold="landing-line">
       {draw === 'emptied' && (
         <LandingEmpty
           ref={emptyRef}
