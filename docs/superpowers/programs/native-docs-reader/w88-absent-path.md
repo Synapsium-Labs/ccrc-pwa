@@ -36,8 +36,8 @@ merged when this branch was handed off; the merge probe against that `main` answ
 
 ## Process notes
 
-- **Two implementer slips, both reported to the coordinator at the time:** a Python rewrite of a `ccd/ccd` batch (mail 47288), and a
-  stream editor on two imports and a census row (mail 47297). Neither shipped anything the file tools would not have; both were
+- **Two implementer slips, both reported to the coordinator at the time:** a Python rewrite of a `ccd/ccd` batch, and a
+  stream editor on two imports and a census row. Neither shipped anything the file tools would not have; both were
   re-checked by diff.
 - **W88-M5 is an equivalent mutation.** Deleting the carrier name's own grammar check turns nothing red, because the served side's
   qualified grammar and its prefix equality imply it. Deleting the check together with that equality turns 5 of 51 red, so the
@@ -48,8 +48,18 @@ merged when this branch was handed off; the merge probe against that `main` answ
 - **Recorded, no code:** when the configured default branch is gone and the Git default branch lacks the page too, the reader shows
   today's not found with no line, because one redirect is the rule. A server with no `where` route reads as an older box; in practice
   the same server serves the page, so this arises only mid-rollout.
-- **Holders' approvals before each shared-file commit:** `ccd/ccd` (mail 47295), the box-token census (47310), the client API file
-  (47345) and the Docs words file (47349).
+- **Shared files:** each holder approved the exact hunk before the commit: `ccd/ccd`, the box-token census, the client API file,
+  the Docs words file, and in fix round 1 the delegation broker's closed scope census.
+- **Fix round 1: two rules the local runs did not cover.** The first fast run was red on the browser build rule (the new browser
+  file served the shared build without the exact two-line form the rule reads) and on the delegation broker's closed scope census,
+  which reserves the word carrier in the reader. The reader's own uses were renamed (the note kind `gone-to-branch`, the helper
+  `branchHref`), so the screen names none of it; the decision file still reads the lookup answer's `carriers` field, so the census's
+  carrier row admits that one file, with its reason. Both rules are worth naming in the next reader wave's brief.
+- **The review judge's reasons.** The spec gained its Promise-change block (none: a defect fix in an existing reading surface). The
+  judge's reason that a pull request adding a spec holds only that spec is accepted by the coordinator for this wave: the design was
+  ruled inside the wave and is small, the wave repairs a defect the operator reported, and a separate design pull request would add
+  one more landing to a stalled line. The brief set one pull request; the next wave that needs a new spec puts the design first.
+  The proof reason is covered by the operator's standing yes.
 
 ## Rollout
 
@@ -73,4 +83,7 @@ The fix reaches people only when the fleet box, and then the server box, run the
 | `be4f317dbf` | B5: capped and the bounded reason in the decision |
 | `aa3625a08d` | B6: the ask |
 | `b235032215` | B7: the redirect, the banner and the line |
-| (head) | the docs verb census pins `docs-where`; the plan's number table; this note |
+| `c5ab830b83` | the docs verb census pins `docs-where`; the plan's number table; this note |
+| `947009c378` | fix round 1: the reader's words leave the broker's; the browser file serves the shared build |
+| `9bb98ef6a1` | fix round 1: the closed scope census admits the decision's read of `carriers` |
+| (head) | the spec's Promise-change block; this note brought up to date |

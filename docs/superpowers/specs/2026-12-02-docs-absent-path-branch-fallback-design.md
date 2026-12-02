@@ -333,6 +333,14 @@ The coordinator ruled E1 to E10 on 2026-12-02 (its go), with seven conditions. T
 | E10 | Drafts not yet committed | (a) out of scope: committed refs only; (b) look in worktrees too | (a): a draft is shown only on its own branch's ref view today; the lookup does not widen that | Agreed |
 | E11 | Where the six-token argv is enforced | (a) the server's parse and argv builder and ccd, with the agent row as prefix data like every docs row; (b) a value check in the agent's whitelist for this verb alone | (a) keeps the whitelist one mechanism; the must-refuse set is pinned at each layer that sees values. (b) is a second check in the file that guards every exec | Agreed |
 
+## 9. Promise delta
+
+This section is the design's Promise change, in the grammar the review judge parses.
+
+```promise-delta
+none - a defect fix in an existing reading surface of the native Docs reader; no Promise capability or scenario changes
+```
+
 ## Where things stand
 
 **Agreed**
