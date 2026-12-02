@@ -480,15 +480,19 @@ describe('_ws_leaf_remove asks it of every DIRECTORY leaf, after the identity ch
     expect((fs.statSync(ro).mode & 0o777).toString(8), 'the permission pass never ran').toBe('500');
   }, 60_000);
 
+  // A mode-000 directory of this uid no longer stands for "the scan cannot measure": the helper unlocks it first
+  // (temp-root cleanup spec 2026-12-02 §4.1, unreadable folders; `ccd-leaf-unreadable.test.ts`). A FIFO named `.git`
+  // does, and a mode-000 FILE shows the permission pass never ran (the unlock touches directories alone).
   it.skipIf(ROOT_USER)('a leaf the scan cannot measure is UNMEASURED: rc 2, nothing normalised, nothing removed', () => {
-    fs.mkdirSync(path.join(leafOf(), 'locked'), { recursive: true });
+    fs.mkdirSync(path.join(leafOf(), 'x'), { recursive: true });
+    h.sh(`mkfifo "${path.join(leafOf(), 'x', '.git')}"`);
     fs.writeFileSync(path.join(leafOf(), 'keep'), 'k');
-    chmodFor(path.join(leafOf(), 'locked'), 0o000);
+    chmodFor(path.join(leafOf(), 'keep'), 0o000);
     const a = remove(rootOf(), ID);
     expect(a.rc, a.why).toBe('2');
-    expect(a.why).toContain('could not read all of');
+    expect(a.why).toContain(`${leafOf()}/x/.git`);
     expect(fs.existsSync(path.join(leafOf(), 'keep'))).toBe(true);
-    expect((fs.statSync(path.join(leafOf(), 'locked')).mode & 0o777).toString(8), 'the permission pass never ran').toBe('0');
+    expect((fs.statSync(path.join(leafOf(), 'keep')).mode & 0o777).toString(8), 'the permission pass never ran').toBe('0');
   }, 60_000);
 
   it('a leaf holding only its own scratch — a clone, a self-back-linked worktree, a submodule — is removed and proven gone', () => {
