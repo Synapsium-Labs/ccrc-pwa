@@ -17,7 +17,30 @@ import { docsRunner } from '../../lib/markdownRunner';
 import { fillSentence } from '../docsText';
 import { CommentList, type NotifyState } from './CommentList';
 import { CommentSheet, type HeadingsState } from './CommentSheet';
-import { COMMENT_TEXT, destinationView, refusalSentence, type DestinationView } from './commentWords';
+import { COMMENT_TEXT, commentOffer, destinationView, refusalSentence, type DestinationView } from './commentWords';
+import { docMarkdownSource } from '../DocMarkdown';
+import type { ExportBody } from '../exportBody';
+import type { FileSlot } from '../useDocsVisit';
+
+/** What the page head mounts in Page details (SC4.3): the action for the document it shows, when `commentOffer` offers it (a
+ *  project's Markdown file the library reader shows whole), else nothing. One `DocComments` per document version: keyed by the
+ *  pin, so a new version starts a new destination ask, list and headings job. */
+export function DocCommentsMount(p: {
+  readonly project: string;
+  readonly path: string;
+  readonly file: FileSlot;
+  readonly body: ExportBody | null;
+  readonly place: string | null;
+  readonly open: boolean;
+}): ReactNode {
+  const { file } = p;
+  const body = p.body === null ? null : p.body.kind === 'reader' ? 'reader' : 'other';
+  const bytes = file.s === 'ok' ? file.answer.show.size : Number.POSITIVE_INFINITY;
+  if (file.s !== 'ok' || !commentOffer({ place: 'project', path: p.path, bytes, body, fileOk: true }).offered) return null;
+  const source = docMarkdownSource(file.answer.show);
+  if (source.kind !== 'markdown') return null;
+  return <DocComments key={docListPinKey(file.pin)} project={p.project} pin={file.pin} source={source.text} place={p.place} open={p.open} />;
+}
 
 type Asking = { readonly s: 'asking' };
 type To = { readonly programme: string; readonly coordinator: string };

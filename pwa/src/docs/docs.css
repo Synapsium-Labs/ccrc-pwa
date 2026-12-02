@@ -297,6 +297,8 @@
   font: var(--weight-regular) var(--text-xs) / var(--leading-normal) var(--font-mono);
   color: var(--ink-tertiary); overflow-wrap: anywhere;
 }
+/* A section comment's text box (SC4.2): three floors tall, because a comment is a paragraph; it grows by its own handle. */
+.docs-comment-text { min-height: calc(var(--tap-min) * 3); }
 
 /* — the rows: index, project, section and directory listings — */
 .docs-filter {
