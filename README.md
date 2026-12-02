@@ -3961,8 +3961,10 @@ section wins over the page's place, which the composer says. Another version ope
 server refused keeps it. When no answer came back, or one that could not be read, the composer says it is not known whether the comment was
 sent and keeps the text: sending it unchanged cannot make a second comment, and an edit first is warned that it may; the warning
 holds across a later refusal and across closing and reopening the composer, until a send is accepted. The
-composer stays open, with its text and section, while the document is listed again. Back does not close the composer first: it
-leaves the page or closes the drawer, and the text is kept in the tab and comes back on the next open. The coordinator reads and
+composer stays open, with its text and section, while the document is listed again. With the composer open, the browser's Back
+closes the composer and nothing else, on the page and in the drawer; the next Back does what it did before. After a reload the
+composer is closed and one Back leaves the page as before; the text comes back when Comment is opened. If the composer asks
+who receives comments again and that fails, it offers **Check again**. The coordinator reads and
 answers through `ccrc-api comments …`; a comment's words reach the coordinator only inside a fenced envelope.
 
 At every width the reader has Page details. On the desk it is the last icon of the head's row, and it opens a panel under the

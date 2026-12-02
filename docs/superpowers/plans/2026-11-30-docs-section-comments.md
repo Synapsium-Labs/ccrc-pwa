@@ -858,7 +858,7 @@ filter has one home, and its mutant is aimed at that file (review 4481's A5). SC
 | SC5-M3 | `DocComments.tsx` | no asking state while the destination is asked again for a moved pin | `docs-comments-sheet` |
 | SC5-M4 | `pwa/src/docs/comments/commentWords.ts` | a relative import the closure walk cannot map (it lands in the walk's refused list) | `markdown-purity` |
 | SC5-M5 | `DocsHead.tsx` | the desk row draws no Page details | `docs-desk-head` |
-| SC5-M6 | `lib/historyPlaces.ts#decidePop` | the composer rule removed | `reader-places` and `docs-comments-sheet` |
+| SC5-M6 | `lib/historyPlaces.ts#decidePop` | the composer rule removed | `reader-places` and `docs-composer-back` |
 | SC5-M7 | `CommentSheet.tsx` | the draft written only on a refusal | `docs-comments-sheet` |
 
 ## Later
@@ -960,6 +960,7 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   the drawer, and the composer goes with it: text the server never refused is lost (a refused send's text is kept in the tab,
   and comes back when the composer opens again on that section). A stated limit, not built in SC4. Escape and the sheet's own
   close still close the composer alone, leaving the drawer and Page details open (`pwa/browser/docs-comments.browser.test.ts`).
+  Repaid in SC5 (wave 87): Back closes the composer first (D-9263), and the text is kept while it is typed (D-9264).
 - **D-9262** (SC5.2) — the desk row's Page details and the four standing rules it moves. Page details has one owner in
   `DocsHead.tsx` (`usePageDetails`, `PageDetailsButton`, `PageDetailsPanel`), mounted by the phone head and the desk head alike.
   On a leaf (`docsHeadWords.ts#isLeafPage`, the rule `headLayoutFor` already used) the desk row's actions end in its button at
@@ -980,3 +981,34 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   900 px to between 900 and 920 px. The monotonic-name sweep for that skin and pointer starts its comparison at 920, and a row pins
   what 900 now draws (the actions on a second line and the whole name), so the seam is held from both sides. The refined skin and
   the mouse rows did not move. Later: `x6-f1-fu-desk-last-stage-name-room`.
+- **D-9263** (SC5.3) — the composer's history entry and the pop rule that closes it. Each opening (a tap on Comment, never a
+  render or a moved pin) writes one entry at the current address through the drawer's own writer (`router.ts#pushHereWith`),
+  under `docComment` with a token minted for that opening; it carries no place, and in the drawer it keeps the drawer's token.
+  `historyPlaces.ts#decidePop` takes the open composer's entry (its token, its number and the number it was opened over) and two
+  rules after its first two: C1, a landing below the composer's entry closes the composer (`close-composer`), and is consumed
+  when it lands on the entry the composer was opened over, while a deeper landing keeps the decision it would have had; C2, an
+  entry carrying a composer token with no composer open is dead and skipped in the direction of travel, and a Forward onto one at
+  the top of history steps back off it instead (a browser cannot drop a forward entry), so the tab never rests on one. The token
+  reading rule is one function, `historyPlaces.ts#entryToken`, which the drawer's `drawerTokenOf` now calls. `popstate.ts` holds
+  one composer host slot, as it holds the reader's, and acts only on the decider's word. A close by Escape, Close or an accepted
+  send steps back once off the composer's own entry when it is on top, and that landing is consumed; the root going away steps
+  nothing (whatever unmounts it owns that act: the drawer's close, a navigation, or a head swapped across the compact width,
+  whose new root's mount steps off the dead entry once). A reload with the composer's entry on top loads with no composer, and
+  the comment root's mount steps off it once; in the session drawer the root is not mounted while the drawer is closed, so the
+  drawer's own step-off is the only one.
+- **D-9264** (SC5.4, with SC5.1) — the draft kept while typing, one per version of the document. Its key is the pin alone
+  (`commentWords.ts#draftKey`, no lines and no words); its value holds the text, the section's lines (none until one is picked),
+  the last send's request id with the text and lines it carried, and the record of every send whose outcome is unknown since the
+  last accepted one (SC5.1: a refusal of a later send leaves that record, so the second-comment warning cannot be lost). It is
+  read once when the composer opens, before any write, and written as the text or the section changes and after each send's
+  answer; text emptied with no attempt and no unknown record removes the key, and an accepted send removes it. The saved section
+  wins over the page's place, and the composer says so beside the section select. A store that refuses (full or denied) keeps no
+  draft and breaks no typing or sending: every read and write goes through `lib/storage.ts`, which answers a failure as nothing stored, and a case
+  with every store call throwing types, sends and is accepted. A draft of the SC4 shape (per section, under another key) is not
+  read, so a draft from before this wave is not brought back.
+- **D-9265** (SC5.0d) — the destination's re-ask. A moved pin asks the destination again only when the destination's own query
+  moved (`commentWire.ts#destinationQuery`: the project, section, path and `branchOfPin`), since the pin's commit is not part of
+  it; so a pin moved only in its commit neither asks again nor reads the list again (the list's query holds no commit either).
+  When a re-ask under an open composer fails (unreachable, or an answer with no destination), the composer offers **Check
+  again**, which asks once more. It is the design system's `Button`, as Send and Close are, which neither the control census nor
+  the tap budgets classify, so neither moved.

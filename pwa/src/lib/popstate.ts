@@ -41,6 +41,14 @@ export interface ReaderPlaceHost {
   leaveDead(): void;
 }
 
+/** What the open comment composer gives the dispatcher (SC5.3). `entry` is the composer's history entry: its token, the `docsIdx`
+ *  of that entry and of the entry it was opened over, or null when its push wrote no entry (Back then does what it did before).
+ *  `close` closes the composer, and also gives the slot up (a close that stepped back keeps the host until its landing). */
+export interface ComposerHost {
+  entry(): { readonly token: string; readonly idx: number; readonly over: number } | null;
+  close(): void;
+}
+
 interface Subscription {
   readonly listener: () => void;
   active: boolean;
@@ -52,6 +60,7 @@ let installed = false;
 let seeded = false;
 let host: PlaceHost | null = null;
 let readerHost: ReaderPlaceHost | null = null;
+let composerHost: ComposerHost | null = null;
 /** The record as this page last wrote it: a store that throws or loses the key still works within the page. */
 let memo: TabRecord | null = null;
 
@@ -87,6 +96,15 @@ export function setReaderPlaceHost(next: ReaderPlaceHost | null): () => void {
   readerHost = next;
   return () => {
     if (next !== null && readerHost === next) readerHost = null;
+  };
+}
+
+/** The open comment composer's: it takes the pop that leaves the composer's entry. `null` when none is open. The same unregister
+ *  contract as `setPlaceHost`: it clears the slot only while it is still `next`, and is idempotent. */
+export function setComposerHost(next: ComposerHost | null): () => void {
+  composerHost = next;
+  return () => {
+    if (next !== null && composerHost === next) composerHost = null;
   };
 }
 
@@ -153,12 +171,25 @@ function stampEntry(stamp: number): void {
 }
 
 /** What the decider reads of the record, with `places` as given (the second ask of a routed exit leaves the reader places out). */
-function tabOf(rec: TabRecord, places: TabRecord['places']): Parameters<typeof decidePop>[1] {
+function tabOf(
+  rec: TabRecord, places: TabRecord['places'], composer: ReturnType<ComposerHost['entry']> = null,
+): Parameters<typeof decidePop>[1] {
   return {
     visit: rec.visit, places, pendingSeq: rec.pendingSeq, lastIdx: rec.lastIdx, skips: rec.skips,
     skipDir: rec.skipDir, host: host !== null, top: rec.top, baseIdx: rec.baseIdx, exitPending: rec.exitPending,
-    readerHost: readerHost !== null,
+    readerHost: readerHost !== null, composer,
   };
+}
+
+/** The open composer's entry, as its host says; no host, or a host that throws, reads null (the throw is warned, as any host
+ *  call's is). */
+function composerEntry(): ReturnType<ComposerHost['entry']> {
+  try {
+    return composerHost?.entry() ?? null;
+  } catch (e) {
+    console.warn('ccrc: the comment composer host refused to say where its entry is', e);
+    return null;
+  }
 }
 
 /** Whether reader mode is on, as its host says; no host, or a host that throws, reads false (the throw is warned, as any
@@ -181,7 +212,27 @@ function perform(d: PopDecision): void {
 function onWindowPop(): void {
   const state: unknown = history.state;
   const rec = readPlaces();
-  const d = decidePop(state, tabOf(rec, rec.places), readerIsOn());
+  const d = decidePop(state, tabOf(rec, rec.places, composerEntry()), readerIsOn());
+  // The pop that leaves the open comment composer's entry (SC5.3): the record is written as for the decision it carries, the
+  // composer is closed, and then that decision is acted on as any pop's (none: the composer was all the pop was for).
+  if (d.kind === 'close-composer') {
+    const closeComposer = (): void => run(() => composerHost?.close());
+    if (d.then !== null) {
+      settle(d.then, state, rec, closeComposer);
+      return;
+    }
+    const after = afterPop(rec, state, d);
+    writePlaces(after.rec);
+    if (after.stamp !== null) stampEntry(after.stamp);
+    closeComposer();
+    return;
+  }
+  settle(d, state, rec, null);
+}
+
+/** Record and act on a decision that is not `close-composer`; `afterRecord` (the composer's close) runs once the record is
+ *  written, before the decision is acted on. */
+function settle(d: PopDecision, state: unknown, rec: TabRecord, afterRecord: (() => void) | null): void {
   if (d.kind === 'exit-reader') {
     // The exit's landing is consumed (`afterPop` clears the mark). A landing below the doc is below the visit's base, so
     // it leaves every place of the visit: it is asked again with none, which answers for the screen landed on (the router's,
@@ -192,6 +243,7 @@ function onWindowPop(): void {
     const after = afterPop({ ...rec, exitPending: false }, state, inner);
     writePlaces(after.rec);
     if (after.stamp !== null) stampEntry(after.stamp);
+    afterRecord?.();
     if (d.closeOverlay) act({ kind: 'close-overlay' }, host);
     run(() => readerHost?.exitReader(d.closeOverlay));
     if (d.route) perform(inner);
@@ -201,6 +253,7 @@ function onWindowPop(): void {
   writePlaces(after.rec);
   // The entry keeps its state and its URL; only its number is added, and the pop still routes if the browser refuses.
   if (after.stamp !== null) stampEntry(after.stamp);
+  afterRecord?.();
   if (d.kind === 'leave-dead-reader') run(() => readerHost?.leaveDead());
   else perform(d);
 }
@@ -248,6 +301,7 @@ export function resetPopstateForTests(): void {
   uninstall();
   host = null;
   readerHost = null;
+  composerHost = null;
   memo = null;
   seeded = false;
   removeKey(PLACES_RECORD_KEY, tabStorage);

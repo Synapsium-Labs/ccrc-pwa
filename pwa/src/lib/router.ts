@@ -64,9 +64,11 @@ export function navigate(href: string, opts?: { replace?: boolean; from?: string
  *  `navigate` dispatches, so the one dispatcher numbers the entry as it numbers any routed push. No view transition and
  *  no `reloadOnMove`: the address does not change.
  *
- *  Its one caller is the session screen's drawer (the token it passes is minted for one opening; `session/drawerEntry.ts`
- *  reads it back). The entry carries no `docsPlace`, so the decider (`historyPlaces.ts#decidePop`) answers every pop onto
- *  or off it as the router's, and the subscribers run. A `pushState` the browser refuses throws: the caller decides. */
+ *  It has two writers, each under its own key and each passing a token minted for one opening: the session screen's drawer
+ *  (`docsDrawer`; `session/drawerEntry.ts` reads it back) and the comment composer (`docComment`, SC5.3;
+ *  `historyPlaces.ts#composerTokenOf` reads it back, and the composer opened in the drawer keeps the drawer's token). The
+ *  entry carries no `docsPlace`, so the decider (`historyPlaces.ts#decidePop`) answers a pop onto or off a drawer entry as
+ *  the router's, and the subscribers run; the composer's entry is the decider's own (its rules C1 and C2). A `pushState` the browser refuses throws: the caller decides. */
 export function pushHereWith(key: string, value: string): void {
   const state: unknown = history.state;
   const kept: Record<string, unknown> =

@@ -4,9 +4,10 @@
 // composer opens on that section with who receives it, a send is Queued and the list says so; `owner-changed` keeps the text;
 // a document with no owner says why and opens nothing. Each case runs at 412 x 844, the phone the one bar is drawn at, and at a
 // phone-born reader widened to 1280 (the one bar persists, so Page details stays reachable; a reader opened at a desk width has
-// no Page details, the limit the pull request states). Fix round 1 (0c) adds the session drawer at 390 px: Comment in the
-// drawer's Page details once the destination answered, the composer above the drawer with the focus in it, and Escape closing
-// the composer alone. Fixture words only.
+// the desk row's own Page details since SC5.2). Fix round 1 (0c) adds the session drawer at 390 px: Comment in the drawer's Page
+// details once the destination answered, the composer above the drawer with the focus in it, and Escape closing the composer
+// alone. SC5 adds Escape in the compact row's Page details (SC5.0e) and Back closing the composer first, on the page over a
+// jump's place and in the drawer, and after a reload (SC5.3). Fixture words only.
 //
 // Run: `( cd pwa && ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/docs-comments.browser.test.ts )`,
 // through `ccrc test`.
@@ -23,7 +24,8 @@ const SECTION = DOC_SECTION_SLUGS[0]!;
 const BLOB = 'd'.repeat(40);
 const NAME = 'comments.md';
 const PATH = `/docs/demo/${SECTION}/${NAME}`;
-const body = (i: number): string => Array.from({ length: 3 }, (_, j) => `Paragraph ${j + 1} of part ${i}.`).join('\n\n');
+// A link back to the top in each part: SC5.3's jump, made from the part the reader stands on.
+const body = (i: number): string => `Back to [top ${i}](#comments).\n\n` + Array.from({ length: 3 }, (_, j) => `Paragraph ${j + 1} of part ${i}.`).join('\n\n');
 const DOC = '# Comments\n\nIntro.\n\n' + Array.from({ length: 5 }, (_, i) => `## Part ${i}\n\n${body(i)}\n\n`).join('');
 /** The 1-based line of `## Part 3`, the section the reader is taken to. */
 const PART3 = DOC.split('\n').indexOf('## Part 3') + 1;
@@ -221,6 +223,98 @@ describe('SC4.4: a section comment from the page reader, in a real Chrome', () =
     }
   }, 180_000);
 
+  // SC5.3: Back with the composer open closes it and nothing else, whatever place entries stand under it.
+  it('Back with the composer open closes it only, over a jump\'s place entry; the next Back returns from the jump', async () => {
+    const d = doors();
+    const app = await open(d, 'phone');
+    try {
+      const page = app.page;
+      const frameEl = await page.locator('.docs-reader iframe').elementHandle();
+      const frame = await frameEl?.contentFrame();
+      if (!frame) throw new Error('reader frame absent');
+      const scrollY = (): Promise<number> => frame.evaluate(() => Math.round(document.scrollingElement?.scrollTop ?? window.scrollY));
+      // A scroll is smooth: read the place once it has stopped moving.
+      const settled = async (): Promise<number> => {
+        let y = await scrollY();
+        for (let i = 0; i < 40; i += 1) {
+          await page.waitForTimeout(150);
+          const now = await scrollY();
+          if (now === y) break;
+          y = now;
+        }
+        return y;
+      };
+      const y3 = await settled();
+      expect(y3, 'the reader stands at Part 3').toBeGreaterThan(100);
+      await frame.getByRole('link', { name: 'top 3', exact: true }).click();
+      await expect.poll(() => page.url().endsWith('#comments'), { timeout: 30_000 }).toBe(true);
+      const place = (): Promise<string | null> => page.evaluate(() => (history.state as { docsPlace?: { kind: string } } | null)?.docsPlace?.kind ?? null);
+      expect(await place(), 'a jump place stands under the composer').toBe('jump');
+      const y4 = await settled();
+      expect(y4, 'the jump moved the reader to the top').toBeLessThan(y3 - 100);
+      await pageDetails(page);
+      const comment = page.getByRole('button', { name: 'Comment', exact: true });
+      await expect.poll(() => comment.isEnabled(), { timeout: 30_000 }).toBe(true);
+      await comment.click();
+      const composer = page.getByRole('dialog', { name: 'Comment on this section', exact: true });
+      await composer.waitFor({ timeout: 30_000 });
+      await page.waitForFunction(() => (history.state as { docComment?: string } | null)?.docComment !== undefined);
+      const len = await page.evaluate(() => history.length);
+
+      await page.goBack();
+      await expect.poll(() => composer.count(), { timeout: 10_000 }).toBe(0);
+      await page.waitForTimeout(400);
+      expect(page.url().endsWith('#comments'), 'the address did not move').toBe(true);
+      expect(await place(), 'the jump\'s entry is the one shown').toBe('jump');
+      expect(Math.abs((await scrollY()) - y4), 'the reader did not scroll').toBeLessThan(5);
+      expect(await page.locator('.docs-one-bar .docs-title').getAttribute('aria-expanded'), 'Page details stays open').toBe('true');
+      expect(await page.evaluate(() => history.length), 'no entry was added or lost by the close').toBe(len);
+
+      await page.goBack();
+      await expect.poll(() => page.url().endsWith('#part-3'), { timeout: 30_000 }).toBe(true);
+      await expect.poll(async () => Math.abs((await scrollY()) - y3) < 40, { timeout: 30_000 }).toBe(true);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.ctx.close();
+    }
+  }, 180_000);
+
+  // SC5.3: a reload with the composer's entry on top loads the page with no composer; the mount steps off the entry, one Back then
+  // leaves the document as it did before, and Comment brings the saved text back.
+  it('a reload with the composer open steps off its entry, keeps the text, and the next Back leaves the document', async () => {
+    const d = doors();
+    const app = await open(d, 'phone');
+    try {
+      const page = app.page;
+      await pageDetails(page);
+      const comment = page.getByRole('button', { name: 'Comment', exact: true });
+      await expect.poll(() => comment.isEnabled(), { timeout: 30_000 }).toBe(true);
+      await comment.click();
+      const composer = page.getByRole('dialog', { name: 'Comment on this section', exact: true });
+      await composer.waitFor({ timeout: 30_000 });
+      await composer.getByPlaceholder('Plain text. 2000 characters at most.').fill(TEXT);
+      await page.waitForFunction(() => (history.state as { docComment?: string } | null)?.docComment !== undefined);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator('.docs-head.docs-one-bar').waitFor({ timeout: 90_000 });
+      expect(await composer.count(), 'the reload shows no composer').toBe(0);
+      await page.waitForFunction(() => (history.state as { docComment?: string } | null)?.docComment === undefined, undefined, { timeout: 30_000 });
+      expect(page.url().includes(PATH), 'still on the document').toBe(true);
+      await pageDetails(page);
+      await expect.poll(() => comment.isEnabled(), { timeout: 30_000 }).toBe(true);
+      await comment.click();
+      await composer.waitFor({ timeout: 30_000 });
+      expect(await composer.getByPlaceholder('Plain text. 2000 characters at most.').inputValue(), 'the saved text came back').toBe(TEXT);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => composer.count(), { timeout: 10_000 }).toBe(0);
+      await page.waitForFunction(() => (history.state as { docComment?: string } | null)?.docComment === undefined, undefined, { timeout: 30_000 });
+      await page.goBack();
+      await expect.poll(() => page.url().includes(PATH), { timeout: 30_000 }).toBe(false);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.ctx.close();
+    }
+  }, 180_000);
+
   it.each(PHASES)('%s: a document with no owner says why, and Comment opens nothing', async (phase) => {
     const d = doors();
     d.destination = { status: 409, body: { ok: false, error: 'document-unowned' } };
@@ -326,6 +420,49 @@ describe('SC4 fix round 1 (0c): Comment in the session drawer, below the compact
       expect(await drawer.count(), 'Escape left the drawer open').toBe(1);
       expect(await title.getAttribute('aria-expanded'), 'Escape left Page details open').toBe('true');
       expect(await details.count()).toBe(1);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.ctx.close();
+    }
+  }, 180_000);
+
+  // SC5.3: Back with the composer open closes it and leaves the drawer; the next Back closes the drawer as before.
+  it('390 px: Back with the composer open closes the composer only; the next Back closes the drawer', async () => {
+    const d = doors();
+    const app = await openApp(browser, { width: 390, skin: SKINS[0]!.id, theme: 'light' }, DRAWER_FIXTURE);
+    try {
+      const page = app.page;
+      await answerDoors(app, d, 'specs', DRAWER_NAME);
+      await page.goto(`${server.origin}/s/${DRAWER_SID}`);
+      const ref = page.locator('.msg-assist a', { hasText: DRAWER_REF });
+      await ref.waitFor({ timeout: 30_000 });
+      await ref.click();
+      const drawer = page.locator('[data-sheet-stops]');
+      await drawer.waitFor({ timeout: 30_000 });
+      await page.waitForFunction(
+        () => document.querySelector('.docs-drawer .docs-reader iframe') !== null && document.querySelector('.docs-drawer .doc-formatting') === null,
+        undefined, { timeout: 90_000 },
+      );
+      const title = page.locator('.docs-drawer .docs-one-bar .docs-title');
+      await title.click();
+      await expect.poll(() => title.getAttribute('aria-expanded'), { timeout: 30_000 }).toBe('true');
+      const comment = page.locator('.docs-more-panel').getByRole('button', { name: 'Comment', exact: true });
+      await expect.poll(() => comment.isEnabled(), { timeout: 30_000 }).toBe(true);
+      await comment.click();
+      const composer = page.getByRole('dialog', { name: 'Comment on this section', exact: true });
+      await composer.waitFor({ timeout: 30_000 });
+      await page.waitForFunction(() => (history.state as { docComment?: string; docsDrawer?: string } | null)?.docComment !== undefined);
+      const url = page.url();
+
+      await page.goBack();
+      await expect.poll(() => composer.count(), { timeout: 10_000 }).toBe(0);
+      await page.waitForTimeout(400);
+      expect(await drawer.count(), 'Back left the drawer open').toBe(1);
+      expect(page.url(), 'the address did not move').toBe(url);
+      expect(await page.evaluate(() => (history.state as { docsDrawer?: string } | null)?.docsDrawer !== undefined), 'the drawer\'s entry is the one shown').toBe(true);
+
+      await page.goBack();
+      await expect.poll(() => drawer.count(), { timeout: 10_000 }).toBe(0);
       expect(app.errors).toEqual([]);
     } finally {
       await app.ctx.close();
