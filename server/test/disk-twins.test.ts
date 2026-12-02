@@ -44,6 +44,16 @@ describe('the bash twins of shared/disk.ts', () => {
   });
 });
 
+describe('ccd\'s witnessed collector floor twins L0\'s row (temp-root cleanup spec 2026-12-02 §4.2)', () => {
+  it('`_ws_collect_floor_s` spells ws-collect-witnessed-floor, normal then under `_disk_pressure` on ~/.cc-tmp', () => {
+    const m = /^_ws_collect_floor_s\(\) \{[\s\S]*?^ {2}local b=(\d+) [\s\S]*?^ {2}if _disk_pressure "\$HOME\/\.cc-tmp"; then b=(\d+); fi$/m
+      .exec(code(read('ccd/ccd')));
+    expect(m, 'CONTROL: the reader finds both numbers').not.toBeNull();
+    expect({ sweep: 'ws-collect-witnessed-floor', normalS: Number(m![1]), pressureS: Number(m![2]) })
+      .toEqual(DISK_PRESSURE_AGES.find((r) => r.sweep === 'ws-collect-witnessed-floor'));
+  });
+});
+
 describe('ccd-tmp-sweep twins L0\'s pressure vocabulary (DR-8, D-6620)', () => {
   const SWEEP = read('ccd/ccd-tmp-sweep');
 
