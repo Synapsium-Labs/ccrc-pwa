@@ -125,9 +125,51 @@ panel when a focused child leaves the document), not code of the drawer's: a giv
 changed nothing when deleted, so it was removed. The cases were green on first run for that reason; with the row kept
 mounted and hidden instead of removed, both go red (the row still in the document). The real-Chrome cases are under Task 3.4.
 
-## Task 3.4: the browser proof
+## Task 3.4: the browser proof (`pwa/browser/docs-drawer.browser.test.ts`)
 
-(Measured below.)
+New cases, each at 390 px and 1280 px, green on their first run (the code they prove was already in):
+- Links in the transcript (the session fixture now carries four more messages, built per session since the absolute ones
+  need the test server's origin): an absolute link to this origin's Docs as a Markdown link and bare in a user message, and a
+  root-relative one, each opening one drawer on a plain click (the address bar unchanged, one entry added, the drawer's token
+  on it) and one new page at that address on a Ctrl-click, with no drawer and this page unmoved; another origin's link opens
+  exactly one new page (routed to a stub) and no drawer. 7 cases a width.
+- The session menu's Docs item and the palette's command: the drawer opens named `project-a` (the session's Docs page, not a
+  document), the address bar unchanged, one entry added; Close gives the focus back to the menu's ⋯ button. 2 a width.
+- The head's "Up one level" inside the drawer: the title goes from the document to `specs`, and the drawer, the address bar,
+  `history.length`, the entry's position and its token are unchanged. 1 a width.
+- Previous (D-9236): while it shows, the Docs head keeps its width and height and sits wholly below its row; on open and after
+  the last step back no row is in the document and the gap between the drawer's body and the Docs head is the same (within
+  1 px) as on open (it is the Docs screen's own padding, 8 px at the desk); Previous pressed from the keyboard, as it leaves,
+  leaves the page's active element on the drawer's panel with the page focused, never the body, then the row is gone, the
+  title is the first document's and `history.length` is as before the follow. 3 a width. With the row kept mounted and hidden
+  instead of removed, all three go red at both widths (the focus case: "the page's active element is the drawer's panel,
+  never the body: expected false to be true"; Chrome moves the focus off a hidden element to the body and nothing returns
+  it); restored, green.
+
+## The whole suites, at `0431dd7689` (the head before this note's last commit, which changes only this note)
+
+- The app's jsdom suite, its first full run after the last code commit, in 12 shards: 753 files, 24,901 passed, 2 skipped.
+  An earlier pass of four shards overlapped the browser subagent's temporary hidden-row mutant in the drawer and was
+  discarded. Separately, `contrast`'s "the GATE, not just this file" case timed out at its 5 s default twice in a run of its
+  file while the box's three heavy test slots were full; it passed in the whole suite.
+- The design system's and the app's compile checks exit 0; the server's document guards (`deviation-refs`, `anchors`,
+  `citations`): 48 passed.
+- The whole browser suite, Chrome for Testing 153.0.8010.12, in 16 shards one at a time, two workers: 151 files, 5,412
+  passed, 90 skipped, 2 expected failures. Shard 13's first run lost `waiting-controls.browser` to the test slice's memory
+  cap (a kill, not a result: 10 of its 11 files passed); its re-run passed whole, 11 files, 378 passed, 6 skipped.
+- The drawer's browser file three times in a row (each run both widths): 112 of 112 each (454 s, 453 s, 508 s), with none of
+  the known load cases.
+- Before them, its first whole run after Task 3.4's cases: 111 of 112. The miss was the existing case "Open in browser opens
+  one page at the drawer's document and place, after a jump" at 1280 px, its 90 s wait for the drawer's reader, while the
+  box's three heavy slots held other sessions' runs; alone it passed 4 of 4. Its record is the timeout of that wait, the
+  reader not ready within 90 s; no further trace was taken. No wait was changed. The thirty-second miss at 390 px in the same
+  family, which wave 2 recorded, did not recur.
+
+## The hand-off
+
+One fetch at the hand-off: `main` at `cbd740c62c`, five commits past the base, none touching a file of this branch; the merge
+probe against it exits 0, so nothing was merged, and the suites above stand at `0431dd7689`. The session menu's ⋯ button and
+its Docs item, which the new cases click, are unchanged there.
 
 ## Deviations and notes for the ledger
 
