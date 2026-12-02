@@ -2,8 +2,10 @@
 // §5, §7). Ring L4: the one component the page head mounts in Page details. It asks who receives comments each time the panel
 // opens (`api.docCommentDestination`) and reads this console's comments on the document; the action is disabled and named while
 // the destination is unanswered, and disabled with its reason when there is none (no owner, no coordinator, sign-in dark). Tapping
-// Comment opens `CommentSheet`; the FIRST open on a mount starts the headings job (`docsRunner.render` with `headings: true`) over
-// the source it is given, aborted when the component goes away. Notify is `api.renotifyDocComment`, then the list is read again.
+// Comment opens `CommentSheet`, which HOLDS WHAT IT OPENED ON: the pin and the source as they were at the tap, so a send never
+// pairs a new pin with heading lines read from another blob (when the blob moved, the server's own refusal keeps the text). The
+// tap starts the headings job (`docsRunner.render` with `headings: true`) over that source, unless it already ran over that very
+// text; the job is aborted when the component goes away. Notify is `api.renotifyDocComment`, then the list is read again.
 //
 // ESCAPE: the composer's sheet is portalled, but React bubbles its keydown through this component's root. An Escape whose target
 // is outside this root's own DOM stops here, so closing the composer does not also close the Page details panel around it.
@@ -23,8 +25,9 @@ import type { ExportBody } from '../exportBody';
 import type { FileSlot } from '../useDocsVisit';
 
 /** What the page head mounts in Page details (SC4.3): the action for the document it shows, when `commentOffer` offers it (a
- *  project's Markdown file the library reader shows whole), else nothing. One `DocComments` per document version: keyed by the
- *  pin, so a new version starts a new destination ask, list and headings job. */
+ *  project's Markdown file the library reader shows whole), else nothing. Not keyed by the pin: a re-listing that moves the pin
+ *  (same blob, a new commit) must not drop an open composer. A new pin makes `DocComments` ask the destination and read the list
+ *  again; the composer holds the pin and source it opened on. */
 export function DocCommentsMount(p: {
   readonly project: string;
   readonly path: string;
@@ -39,11 +42,13 @@ export function DocCommentsMount(p: {
   if (file.s !== 'ok' || !commentOffer({ place: 'project', path: p.path, bytes, body, fileOk: true }).offered) return null;
   const source = docMarkdownSource(file.answer.show);
   if (source.kind !== 'markdown') return null;
-  return <DocComments key={docListPinKey(file.pin)} project={p.project} pin={file.pin} source={source.text} place={p.place} open={p.open} />;
+  return <DocComments project={p.project} pin={file.pin} source={source.text} place={p.place} open={p.open} />;
 }
 
 type Asking = { readonly s: 'asking' };
 type To = { readonly programme: string; readonly coordinator: string };
+/** What the composer opened on: the pin and the Markdown source as they were at the tap on Comment. */
+interface Opened { readonly pin: DocPin; readonly source: string }
 
 export function DocComments(p: {
   readonly project: string;
@@ -55,7 +60,9 @@ export function DocComments(p: {
   const [dest, setDest] = useState<Asking | DestinationView>({ s: 'asking' });
   const [to, setTo] = useState<To | null>(null);
   const [rows, setRows] = useState<readonly DocCommentListRow[]>([]);
-  const [composing, setComposing] = useState(false);
+  // The composer holds what it opened on (null: closed), so a re-listing that moves the pin neither drops it nor pairs a new pin
+  // with heading lines read from another blob.
+  const [opened, setOpened] = useState<Opened | null>(null);
   const [headings, setHeadings] = useState<HeadingsState>({ s: 'loading' });
   const [notify, setNotify] = useState<NotifyState>({});
   const noteId = useId();
@@ -65,7 +72,8 @@ export function DocComments(p: {
   const pinKey = docListPinKey(p.pin);
   const askSeq = useRef(0);
   const listSeq = useRef(0);
-  const started = useRef(false);
+  // The source the headings job last ran over (null: none yet).
+  const ranOver = useRef<string | null>(null);
   const abort = useRef<AbortController | null>(null);
 
   const askDestination = useCallback(async (): Promise<void> => {
@@ -93,14 +101,17 @@ export function DocComments(p: {
   // Going away: the headings job is aborted, and an answer still out for the destination or the list is dropped.
   useEffect(() => () => { abort.current?.abort(); askSeq.current += 1; listSeq.current += 1; }, []);
 
-  // The job runs once per mount (the head mounts one per document version), and again on a later open after a failure.
-  const startHeadings = (): void => {
-    if (started.current && headings.s !== 'failed') return;
-    started.current = true;
+  // The job runs once per opened source: at a tap on Comment, over the source as it is then, unless it already ran over that very
+  // text; a later open after a failure runs it again, and an open over a different source aborts the old job and starts a new one.
+  // While the composer is open nothing restarts it.
+  const startHeadings = (source: string): void => {
+    if (ranOver.current === source && headings.s !== 'failed') return;
+    ranOver.current = source;
+    abort.current?.abort();
     const ac = new AbortController();
     abort.current = ac;
     setHeadings({ s: 'loading' });
-    docsRunner.render(p.source, { budgetMs: DOCS_PARSE_BUDGET_MS(utf8Bytes(p.source)), headings: true, signal: ac.signal }).then(
+    docsRunner.render(source, { budgetMs: DOCS_PARSE_BUDGET_MS(utf8Bytes(source)), headings: true, signal: ac.signal }).then(
       (out) => { if (!ac.signal.aborted) setHeadings(out.kind === 'headings' ? { s: 'ready', headings: out.headings } : { s: 'failed' }); },
       () => { if (!ac.signal.aborted) setHeadings({ s: 'failed' }); },
     );
@@ -128,15 +139,15 @@ export function DocComments(p: {
         type="button" className="docs-action docs-comment" disabled={!ready}
         aria-label={asking ? `${COMMENT_TEXT.action}: ${COMMENT_TEXT.checking}` : undefined}
         aria-describedby={dest.s === 'off' ? noteId : undefined}
-        onClick={() => { if (ready) { startHeadings(); setComposing(true); } }}
+        onClick={() => { if (ready) { startHeadings(p.source); setOpened({ pin: p.pin, source: p.source }); } }}
       >
         {COMMENT_TEXT.action}
       </button>
       {dest.s === 'off' && <small id={noteId} className="docs-action-note">{dest.why}</small>}
-      {composing && to !== null && (
+      {opened !== null && to !== null && (
         <CommentSheet
-          project={p.project} pin={p.pin} headings={headings} place={p.place} to={to}
-          onClose={() => setComposing(false)} onSent={() => { void readList(); }} onDestination={() => { void askDestination(); }}
+          project={p.project} pin={opened.pin} headings={headings} place={p.place} to={to}
+          onClose={() => setOpened(null)} onSent={() => { void readList(); }} onDestination={() => { void askDestination(); }}
           off={dest.s === 'off' ? dest.why : null}
         />
       )}

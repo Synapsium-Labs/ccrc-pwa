@@ -8,7 +8,9 @@ import { api } from '../src/lib/api';
 import { docsRunner } from '../src/lib/markdownRunner';
 import type { RenderedHeading } from '../src/lib/renderTree';
 import { CommentList } from '../src/docs/comments/CommentList';
-import { DocComments } from '../src/docs/comments/DocComments';
+import type { ReactNode } from 'react';
+import { DocComments, DocCommentsMount } from '../src/docs/comments/DocComments';
+import type { FileSlot } from '../src/docs/useDocsVisit';
 import { UNREACHABLE } from '../src/docs/comments/commentWire';
 import { draftKey } from '../src/docs/comments/commentWords';
 
@@ -293,7 +295,7 @@ describe('a send, a refusal and a retry', () => {
     expect(ids).toHaveLength(2);
     expect(ids[1]).not.toBe(ids[0]);
   });
-  it('mints a new id when the pin changes under an open composer (review of SC4.2, I1)', async () => {
+  it('keeps the pin the composer opened on, and its request id, when the pin moves under it (review of SC4.2, I1; F2)', async () => {
     send.mockResolvedValueOnce({ ok: false, word: 'unavailable' });
     const view = mount('plan');
     await settle();
@@ -308,8 +310,8 @@ describe('a send, a refusal and a retry', () => {
     await act(async () => { fireEvent.click(sendButton()); });
     const calls = send.mock.calls.map((c: unknown[]) => c[0] as { requestId: string; pin: DocPin });
     expect(calls).toHaveLength(2);
-    expect(calls[1]!.pin).toEqual(moved);
-    expect(calls[1]!.requestId).not.toBe(calls[0]!.requestId);
+    expect(calls[1]!.pin).toEqual(PIN);
+    expect(calls[1]!.requestId).toBe(calls[0]!.requestId);
   });
   it('turns Send off with the reason when the destination asked again after owner-changed has none (review of SC4.2, M2)', async () => {
     send.mockResolvedValueOnce({ ok: false, word: 'owner-changed' });
@@ -347,6 +349,86 @@ describe('a send, a refusal and a retry', () => {
     await act(async () => { fireEvent.click(sendButton()); });
     await settle();
     expect(list).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a re-listing that moves the pin never drops an open composer (F2)', () => {
+  const SRC = '# Intro\n\n## Plan\n';
+  const MOVED: DocPin = { ...PIN, commit: 'b'.repeat(40) } as DocPin;
+  /** A file slot as the page head hands it: the same blob and the same text, read at `pin`. */
+  const slotAt = (pin: DocPin, text = SRC): FileSlot => ({
+    s: 'ok', pin, receivedAt: 1,
+    answer: {
+      ok: true, contentClass: 'markdown', from: 'ccd',
+      show: { v: 1, verb: 'docs-show', ok: true, elapsedMs: 1, source: 'committed', section: 'specs', path: 'a.md', size: text.length, sha256: 'c'.repeat(64), encoding: 'utf8', text },
+    },
+  } as FileSlot);
+  const tree = (file: FileSlot): ReactNode => (
+    <div onKeyDown={parentKey}><DocCommentsMount project="project-a" path="a.md" file={file} body={{ kind: 'reader' }} place={null} open /></div>
+  );
+  async function openThrough(file: FileSlot): Promise<ReturnType<typeof render>> {
+    const view = render(tree(file));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    await screen.findByText('Comment on this section');
+    await settle();
+    return view;
+  }
+
+  it('keeps the sheet, the text, the picked section and the request id, and sends with the pin it opened on', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'unavailable' });
+    const view = await openThrough(slotAt(PIN));
+    fireEvent.change(sectionSelect(), { target: { value: '5-5' } });
+    type('my words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    view.rerender(tree(slotAt(MOVED)));
+    await settle();
+    expect(dest).toHaveBeenLastCalledWith('project-a', MOVED);
+    expect(screen.getByText('Comment on this section')).toBeTruthy();
+    expect(textArea().value).toBe('my words');
+    expect(sectionSelect().value).toBe('5-5');
+    await act(async () => { fireEvent.click(sendButton()); });
+    const calls = send.mock.calls.map((c: unknown[]) => c[0] as { requestId: string; pin: DocPin; section: unknown });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.pin).toEqual(PIN);
+    expect(calls[1]!.pin).toEqual(PIN);
+    expect(calls[1]!.requestId).toBe(calls[0]!.requestId);
+    expect(calls[1]!.section).toMatchObject({ line: 5, lineEnd: 5 });
+  });
+  it('reads the list again after an accepted send, so the reader sees the comment', async () => {
+    const view = await openThrough(slotAt(PIN));
+    view.rerender(tree(slotAt(MOVED)));
+    await settle();
+    fireEvent.change(sectionSelect(), { target: { value: '1-1' } });
+    type('my words');
+    list.mockClear();
+    await act(async () => { fireEvent.click(sendButton()); });
+    await settle();
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenLastCalledWith('project-a', 'specs', 'a.md');
+  });
+  it('runs the headings job once while the composer is open, and over the new source on the next open after a close', async () => {
+    const view = await openThrough(slotAt(PIN));
+    expect(headings).toHaveBeenCalledTimes(1);
+    view.rerender(tree(slotAt(MOVED, '# Other\n\n## Part\n')));
+    await settle();
+    expect(headings).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(textArea(), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByText('Comment on this section')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    await screen.findByText('Comment on this section');
+    expect(headings).toHaveBeenCalledTimes(2);
+    expect(headings.mock.calls[1]![0]).toBe('# Other\n\n## Part\n');
+  });
+  it('does not run the job again on a later open when the source is the one it ran over', async () => {
+    const view = await openThrough(slotAt(PIN));
+    fireEvent.keyDown(textArea(), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByText('Comment on this section')).toBeNull());
+    view.rerender(tree(slotAt(MOVED)));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    await screen.findByText('Comment on this section');
+    expect(headings).toHaveBeenCalledTimes(1);
   });
 });
 
