@@ -32,12 +32,14 @@ const CONTRACT = [
   "Never run `ws-rm`, `ws-reap`, `ws-gc`, `ws-archive` or `ws-restore`. This workspace's lifecycle belongs to ccd and to the human, for any reason.",
   "Every question rides the AskUserQuestion tool — the structured ask the session hook captures — never free text in your pane; your parent (the coordinator) may answer it before the operator is notified. A draft in your input box never stops mail: the delivery lane stashes it and Claude Code restores it after the delivery (`Draft restored`), so keep using your box normally. " + RULE + " You never delete through a variable (`rm -rf \"$X\"`), and a delete of any other shape stops your work on a permission prompt the operator must answer. Subagents never read this skill, and they raise almost all of these prompts: every subagent brief you write carries the rule above and the prose-names line of `../ccrc-coordinator/references/approval-prompts.md`, word for word. Ask one question per AskUserQuestion call, single-select, so your parent can rule it; split independent decisions into separate calls.",
   "Remote control is decided at your creation, not by you: dispatched reviewers spawn WITHOUT it (`ws-add --no-rc`, the dispatch path's own declaration), and `~/.ccrc/remote-control` governs every non-dispatched session on this box. Neither is yours to write.",
+  // Clause 11 (temp-root cleanup spec §4.5, D-9257): a container never writes into a temp root as root.
+  "A container this session starts with a temp folder mounted runs as this session's own user (`--user $(id -u):$(id -g)`), never as root: a file root writes into a temp root is one no cleanup can remove.",
 ];
 const FORBIDS_VERBS = CONTRACT[7]!;
 const FORBIDS_ROUTES = CONTRACT[5]!;
 
 describe('the reviewer skill: its contract', () => {
-  it('carries all ten clauses verbatim', () => {
+  it('carries all eleven clauses verbatim', () => {
     for (const clause of CONTRACT) {
       expect(skill, `missing contract clause: ${clause.slice(0, 48)}…`).toContain(clause);
     }
