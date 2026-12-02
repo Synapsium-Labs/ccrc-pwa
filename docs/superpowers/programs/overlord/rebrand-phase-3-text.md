@@ -44,7 +44,7 @@ asks about them. So the text splits four ways:
 
 | Text | Which name it prints |
 |---|---|
-| Box-rendered: hook reasons and cards, the `ccd/lib` jq labels, the client's and `ccd`'s hints, doctor's and `ccrc`'s remedies | Asks the decider through `name`, once per run, and prints the second name only on `ours`, else the old one. No renderer judges a name itself |
+| Box-rendered: hook reasons and cards, the `ccd/lib` jq labels, the client's and `ccd`'s hints, doctor's and `ccrc`'s remedies | Asks the decider through `name`, once per run, and prints the second name only on `ours`, else the old one. No renderer judges a name itself. A remedy run on another machine keeps the old names (`remedies-for-another-machine-keep-the-old-names`) |
 | Server-rendered: the mail nudge, mail and brief bodies, the continuity card, renewal prompts, `detail` strings | Keeps today's names (follow-up `rebrand-server-text-second-names-fact`) |
 | The skills, one static text in every home | Keep today's names (follow-up `rebrand-skills-move-at-removal`). No skill grows |
 | People text: README, docs, CLAUDE.md, the console | Names the new commands, with one sentence that the old names work on every box. A CLAUDE.md prohibition names both names; a console line for a lagging or rolled-back box keeps the old name |
@@ -58,7 +58,7 @@ On a box where `overlord-api` (or `overlord`, or `ovd`) is foreign or absent:
 | A session reading the nudge, a mail body, a brief or its card | The old path, exactly as today. Always ours |
 | A session reading a hook refusal or card (C1.1) | The name the decider proved on that box: the old one there |
 | A session following a skill | The old names, which every box has |
-| The operator reading doctor's output (this PR) or `ccrc`'s (C2.4) | The proved name. On that box doctor's `second-names` line warns and names the remedy |
+| The operator reading doctor's output (this PR) or `ccrc`'s (C2.4) | The proved name, except in a remedy run on another machine, which keeps the old names (`remedies-for-another-machine-keep-the-old-names`). On that box doctor's `second-names` line warns and names the remedy |
 | The operator reading README or the console | `overlord …`, beside the sentence that `ccrc …` works on every box. A person sees doctor's warning; an agent does not |
 
 ## How doctor asks
@@ -76,11 +76,23 @@ delivery 47202, and the coordinator ruled it in delivery 47201. A test that copi
 shell never runs the table's top level, so it sets the two names itself (the codex fix and direct-lane suites). Two remedy
 texts several checks share (the caps reader's and the session-PATH one) were top-level strings, which expanded at source
 time with the old names; fix round 1 made each a function that builds its text when a check prints it, after the ask.
+Fix round 2 added a case that runs a whole check through its print site (the docs check over a `ccd` whose caps fail,
+with `overlord` ours) and asserts the printed remedy names `overlord` (row (m)).
 
 The ask proves a name for this box only. A remedy the reader runs on **another machine** (each box, the deploying
-machine, the lagging box, the fleet host, the fleet box) prints the literal old names, by the lagging-box rule above:
-the build-skew remedy and its neighbours in the `fleet` check, and the server's two "run ccrc doctor on the fleet box"
-arms in the box-token check. A remedy that addresses this box keeps the proved name.
+machine, the lagging box, the fleet host, the fleet box, the other of two boxes) prints the literal old names, by the
+lagging-box rule above (`remedies-for-another-machine-keep-the-old-names`, under Departures). Seven lines, each marked
+`# another machine` in the table:
+
+- the `fleet` check's armed skip ("compare by hand with 'ccrc version' on each"), its build-skew remedy and its soft
+  warning ("run 'ccrc update' on the fleet host … check 'ccrc version' there");
+- the box-token check's two server arms, "run ccrc doctor on the fleet box";
+- the codex reasoning store's "ccrc rollout --to <its version> across the fleet" (its "update --to" and the lane's
+  stop and start run here and keep the proved name);
+- the approval key's "(ccrc install --role server / --role fleet)": one name has to work on both boxes.
+
+A remedy that addresses this box keeps the proved name. Each of those checks has a case with `overlord` ours that shows
+its line keeps the old names (rows (j) and (n) to (q)). The table header says the rule too.
 
 `ours` proves the file in `$HOME/.local/bin`, not which file the reader's PATH runs first. A foreign `overlord` earlier
 on PATH (a package's, say) still reads `ours`, and doctor would then print `overlord …`. That is a known residual, carried
@@ -90,7 +102,7 @@ Some remedies join text composed in `ccd/ccrc` (which still says `ccrc` and `ccd
 carry both names until C2.4 moves `ccd/ccrc`'s text: the exposure fix, the auth fix and the capability-floor rows. Both
 names work, so the line is safe.
 
-A command the reader is told to run is written `$DR_CCRC <verb>` or `$DR_CCD <verb>`: a remedy, a "run:", a "re-run", a
+A command the reader is told to run on this box is written `$DR_CCRC <verb>` or `$DR_CCD <verb>`: a remedy, a "run:", a "re-run", a
 quoted command to type, and a sentence about what such a command does ("`ccrc expose` writes all three"). Each of these
 keeps the name that actually ran:
 
@@ -147,6 +159,8 @@ before any edit of the file.
   already requires every box to be proven first.
 - `doctor-name-path-precedence`: `ours` proves the file in the bin directory, not the reader's PATH order. Whether doctor
   should also ask `command -v overlord` (or the spec say a sentence) is open; nothing is built for it in C2.1.
+- `rebrand-p3-doctor-checkout-install-wording` (carried by the coordinator, not this PR): the "install from a checkout"
+  remedies name `$DR_CCRC install`, a program a checkout may not have.
 
 ## Findings recorded
 
@@ -191,8 +205,8 @@ Each row was made with the edit tool, measured red through `ccrc test` with the 
 | (a) the verb's ours arm | `name` prints the old name on `ours` | `ccrc-second-names`: ours. `ccrc-doctor-second-names`: ours, and the placed-names half of the no-decider case |
 | (b) the verb's other arm | `name` prints the second name on every verdict that is not `ours` | `ccrc-second-names`: foreign; absent, idle, stale and unmeasured. `ccrc-doctor-second-names`: 5 cases, foreign and absent, and PR B's "WARN, first, on a FOREIGN file", "WARN when a second name is owed … or stale" and "the remedy names the version … from its build stamp" (the review re-measured this; the first record said 2) |
 | (c) absent read as ours | the verb's test is `!= foreign` in place of `= ours` | `ccrc-second-names`: absent, idle, stale and unmeasured. `ccrc-doctor-second-names`: 4 cases, absent among them (the review re-measured this; the first record said 1) |
-| (d) doctor's fallback | `_dr_proved_name` prints nothing, not the old name, when the decider gives no answer | `ccrc-doctor-second-names`: the no-decider case |
-| (e) doctor judges a name itself | `_dr_ask_names` sets `DR_CCRC=overlord`, the decider never asked | `ccrc-doctor-second-names`: 6 cases, the foreign, owed and stamped WARNs of PR B's describe among them, and foreign, absent and the no-decider case |
+| (d) doctor's fallback | `_dr_proved_name` prints nothing, not the old name, when the decider gives no answer | `ccrc-doctor-second-names`: 3 cases, the no-decider case and the two planted-decider cases (re-counted in fix round 2; the first record said 1) |
+| (e) doctor judges a name itself | `_dr_ask_names` sets `DR_CCRC=overlord`, the decider never asked | `ccrc-doctor-second-names`: 8 cases, the foreign, owed and stamped WARNs of PR B's describe, foreign, absent, the no-decider case and the two planted-decider cases (re-counted in fix round 2; the first record said 6) |
 | (f) the placeholder sentence (F6) | the remedy's tag sentence is dropped where the stamp names no version | `ccrc-doctor-second-names`: the foreign and the owed WARN, and the ours case |
 | (g) `cmd_doctor` never asks | the one `_dr_ask_names` line in `cmd_doctor` removed | `ccrc-doctor-fleet-box` (pools): 2 cases; `ccrc-doctor-exposure` (docs): 2 cases. Each pins an `ovd` remedy through a whole `ccrc doctor` run |
 | (h) the ask at source time | the table's defaults replaced by a top-level ask | Three suites: `ccrc-doctor-second-names`, the no-decider case (its sourcing-asks-nothing half); `single-definition/kernel-tail-cadence`, "nothing runs at source time"; `census-w8/cadence`, "doctorSourceTimeCalls: none" (the third measured by the review) |
@@ -200,10 +214,17 @@ Each row was made with the edit tool, measured red through `ccrc test` with the 
 | (j) a remedy for another machine on the proved name (F2) | the skew remedy's `'ccrc rollout'` back to `'$DR_CCRC rollout'` | `ccrc-doctor-second-names`: "a remedy run on another machine names the old commands even where overlord is ours here" |
 | (k) the plain-name filter deleted (F4) | `_dr_proved_name` keeps any non-empty answer | `ccrc-doctor-second-names`: "an answer that is not one plain name leaves the old names" |
 | (l) the failure arm deleted (F4) | `_dr_proved_name` keeps the answer of a decider that exits non-zero | `ccrc-doctor-second-names`: "a decider that prints a name and then fails leaves the old names" |
+| (m) a shared remedy text read at a print site from a top-level string (fix round 2, F2) | a top-level `DR_CCD_CAPS_FIX` holding `$DR_CCRC`, read by the docs check in place of `_dr_ccd_caps_fix` | `ccrc-doctor-second-names`: "a check that prints a shared remedy text prints the proved name" |
+| (n) the `fleet` check's soft warning on the proved name (F3) | `'ccrc update' on the fleet host` back to `'$DR_CCRC update'` | `ccrc-doctor-second-names`: "… the fleet check's skip and soft warning" |
+| (o) a box-token server arm on the proved name (F3) | the proof-unmeasured arm's `run ccrc doctor` back to `run $DR_CCRC doctor` | `doctor-box-token`: "server: proof-unmeasured" |
+| (p) the approval key on the proved name (F1) | `(ccrc install --role …` back to `($DR_CCRC install --role …` | `ccrc-doctor-second-names`: "… the approval key beside sessions" |
+| (q) the reasoning store's rollout on the proved name (F1) | `or ccrc rollout --to` back to `or $DR_CCRC rollout --to` | `ccrc-doctor-codex-direct`: "where overlord is ours, the newer store's remedy names it for this box and the old name for the rollout" |
+| (r) the runbook's paragraph deleted (F4) | the paragraph after the quote removed | `runbook-holds`: "Step 2's FAIL wrappers remedy is the real remedy, not a paraphrase" |
 
 Rows (a) to (c) and (f) were measured on the first shape, which asked at source time. The verb's rows do not depend on
-where doctor asks; doctor's half of them runs through the suite's `check`, which now asks as `cmd_doctor` does. Rows (d),
-(e), (g) and (h) were measured on the final shape, and rows (i) to (l) in fix round 1.
+where doctor asks; doctor's half of them runs through the suite's `check`, which now asks as `cmd_doctor` does. Rows (g)
+and (h) were measured on the final shape, rows (i) to (l) in fix round 1, and rows (d), (e) and (m) to (r) in fix
+round 2.
 
 ## What ran
 
@@ -232,7 +253,10 @@ ratchet never ran.
   - the two doctor source-time guards (see "How doctor asks");
   - `runbook-holds`, whose dated stage-2 runbook quotes the wrappers remedy from the table. It now reads the template with
     `$DR_CCRC` replaced by `ccrc`, the name the runbook quotes. In fix round 1 the runbook gained a line beside the quote:
-    a fresh install on this tree places `overlord` and prints `overlord doctor`. The pin was not loosened.
+    a fresh install on this tree places `overlord` and prints `overlord doctor`. The pin was not loosened. In fix round 2
+    the paragraph says where the other spelling sits (the re-run clause in the middle of the remedy; the line still ends
+    with the symlink sentence), the "exactly this" sentence says either spelling is right, and the pin holds the
+    paragraph: it reads the re-run clause from the template and finds it in the runbook with each name (row (r)).
 
   After the ask moved into `cmd_doctor`, these were green: ccrc-doctor-second-names 15,
   single-definition/kernel-tail-cadence 6, census-w8/cadence 12, codex-fix 76, codex-direct 124, growth-check 63,
@@ -242,13 +266,21 @@ ratchet never ran.
   `ccd/`, at the merge base and at the tip): `ccd/ccrc-second-names` 0 and 0; `ccd/ccrc-doctor-checks` 69 and 69; `ccd/ccrc`
   146 and 146. The change adds and removes no finding. (The first record said 68 against 69; that compared two
   invocations.) `bash -n` is clean on all three.
-- **Growth**, counted as CI counts it (`netGrowth` in `server/test/growthCheck.ts`, merge base to tip): the doctor table
-  7683 to 7691 lines (+8), `ccd/ccrc` +1, the decider +9. The limit is 40.
+- **Growth**, by `netGrowth` in `server/test/growthCheck.ts`, merge base to tip: the doctor table 7683 to 7691 lines (+8)
+  and `ccd/ccrc` +1, each as CI counts it, against a limit of 40; the decider 90 to 99 (+9), which CI's growth list does
+  not include, so no limit applies to it there. Fix round 2 adds none.
 - **Fix round 1.** Green, each file alone: ccrc-doctor-second-names 19 (four new cases), ccrc-second-names 14,
   ccrc-doctor-fleet 115, doctor-box-token 284, ccrc-doctor-caps-reader 13, ccrc-doctor-session-path 40,
   ccrc-doctor-graphify 72, ccrc-doctor-artifacts 24, single-definition/kernel-tail-cadence 6, census-w8/cadence 12,
   growth-check 63 (3 skipped), runbook-holds 23, rebrand-command-names 17, codex-fix 76, codex-direct 124 (1 skipped),
   ccrc-doctor-fleet-box 69 and ccrc-doctor-core 118 (3 skipped).
+- **Fix round 2.** Green, each file alone: ccrc-doctor-second-names 22 (three new cases), doctor-box-token 286 (two new),
+  ccrc-doctor-codex-direct 125 (1 skipped; one new), runbook-holds 23, approvals-doctor 9, ccrc-doctor-core 118
+  (3 skipped), ccrc-doctor-fleet 115, ccrc-doctor-caps-reader 13, ccrc-doctor-cap-floor 17,
+  single-definition/kernel-tail-cadence 6, census-w8/cadence 12, growth-check 63 (3 skipped), codex-fix 76, codex-host 325
+  (4 skipped; the full file, where the first record's 60 was the two describes that hold its pins), session-path 40,
+  graphify 72, rebrand-command-names 17 and ccrc-second-names 14. Shellcheck on the doctor table: 69, as at the merge
+  base; `bash -n` clean.
 
 ## Departures
 
@@ -257,7 +289,10 @@ ratchet never ran.
   changes no line near it. Under "How doctor asks" is why the ask cannot sit in the table.
 - `doctor-descriptions-keep-the-name-that-ran`: the ruling says remedies print the proved name. A verdict that reports
   a command doctor or a timer ran keeps the name that ran, because naming `ovd` for a call made as `ccd` would misstate
-  what happened. Only commands the reader is to run move.
+  what happened. Only commands the reader is to run on this box move (the next departure).
+- `remedies-for-another-machine-keep-the-old-names` (fix round 1, F2, and fix round 2, F1): the ask proves a name for
+  this box only, so a remedy the reader runs on another machine prints the literal old names, which every box has. The
+  seven lines are listed under "How doctor asks", each marked `# another machine` in the table.
 - `doctor-api-name-not-asked`: doctor asks no name for `ccrc-api`. Its two mentions in printed text are a path and a
   noun, so there is nothing to print by a proved name.
 
