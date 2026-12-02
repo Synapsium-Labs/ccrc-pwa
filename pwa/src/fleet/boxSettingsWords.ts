@@ -50,7 +50,7 @@ export const BOX_SETTING_SOURCE_TEXT: Readonly<Record<BoxSettingSource, string>>
 /** Which environment the verb read. A shell's can differ from the timer's, which is why the card says which. */
 export const BOX_SETTINGS_READER_TEXT: Readonly<Record<BoxSettingsReader, string>> = {
   timer: "read by the box's timer",
-  shell: "read by a shell's own run of ccrc settings, whose environment can differ from the timer's",
+  shell: "read by a shell's own run of overlord settings, whose environment can differ from the timer's",
 };
 
 /** What a setting reads where the role column of the L0 table says no act of that role reads it (D-7917): one wording for every
@@ -89,7 +89,7 @@ export const BOX_SETTINGS_TEXT = {
   /** What a refused row shows where its value was: a refused value is never kept or shown (D-7911). */
   refused: 'refused',
   /** Under the card (spec §2.5): where a setting is changed, and what the source column is for. */
-  how: "A setting is changed in the box's ccrc.env, never here. The environment can override the file only for backups and updates, and the source says when it does; this view reads ccrc.env alone for every other setting. An update installs the session-slice limits and the graph-unit settings from its shell's environment when that shell sets one, and this view does not show it. A ccrc test run reads the test-pressure bound from its own shell.",
+  how: "A setting is changed in the box's ccrc.env, never here. The environment can override the file only for backups and updates, and the source says when it does; this view reads ccrc.env alone for every other setting. An update installs the session-slice limits and the graph-unit settings from its shell's environment when that shell sets one, and this view does not show it. An overlord test run reads the test-pressure bound from its own shell.",
   /** The mark on a setting the installer renders: a changed value waits for the next update (the table's `applies`). */
   nextUpdate: 'takes effect at the next update',
 } as const;

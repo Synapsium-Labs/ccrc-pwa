@@ -214,7 +214,7 @@ describe('the AuthVerdict → sentence map', () => {
     });
   }
 
-  it('tells an unconfigured box to run `ccrc doctor`, never "try again" and never `ccrc passwd`', () => {
+  it('tells an unconfigured box to run `overlord doctor`, never "try again" and never `passwd` under either name', () => {
     // Half of this is the plan's own words: nothing the operator types will EVER
     // match, so a retry sentence is a lie that costs them the afternoon.
     expect(VERDICT_TEXT.unconfigured).not.toMatch(/try again/i);
@@ -228,8 +228,8 @@ describe('the AuthVerdict → sentence map', () => {
     // REFUSES to overwrite a file it cannot read (D-138). It ended correctly
     // after two hops and was never a lockout — but Task 7's sentence and Task
     // 9's refusal disagreed across the seam.
-    expect(VERDICT_TEXT.unconfigured).not.toContain('ccrc passwd');
-    expect(VERDICT_TEXT.unconfigured).toContain('ccrc doctor');
+    expect(VERDICT_TEXT.unconfigured).not.toMatch(/\b(?:ccrc|overlord) passwd\b/);
+    expect(VERDICT_TEXT.unconfigured).toContain('overlord doctor');
     // …and it must not assert the thing that is false in one of the two states.
     expect(VERDICT_TEXT.unconfigured).not.toMatch(/no passphrase is set/i);
     // It must also not leak WHICH state this box is in — the whole reason the

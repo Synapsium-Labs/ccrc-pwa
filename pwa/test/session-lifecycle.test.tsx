@@ -374,12 +374,12 @@ describe("the row that can be revived says so, and names what revives it", () =>
   // §4.4: no new argv, no new grant, no new caps line — the button that
   // already exists becomes the revive button because §3.1 made `ensure`
   // restore supervision. Kills a mutant that mints a new route or a new verb.
-  it('names ccd start <id> and posts to the existing ensure route', async () => {
+  it('names ovd start <id> and posts to the existing ensure route', async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL) => new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
     render(<SessionActionsSheet session={s({ status: 'dead', bucket: 'dead', lifecycle: 'orphan' })}
                                 open onClose={() => {}} onReap={() => {}} />);
-    expect(screen.getByText(/ccd start demo-quiet-mesa/)).toBeInTheDocument();
+    expect(screen.getByText(/ovd start demo-quiet-mesa/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Restart session'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
@@ -400,7 +400,7 @@ describe("the row that can be revived says so, and names what revives it", () =>
     vi.stubGlobal('fetch', fetchMock);
     render(<SessionActionsSheet session={s({ status: 'idle', bucket: 'idle', lifecycle: 'unsupervised' })}
                                 open onClose={() => {}} onReap={() => {}} />);
-    expect(screen.getByText(/ccd start demo-quiet-mesa/)).toBeInTheDocument();
+    expect(screen.getByText(/ovd start demo-quiet-mesa/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Restart session'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
@@ -441,7 +441,7 @@ describe("the row that can be revived says so, and names what revives it", () =>
   it('a session nobody orphaned gets no revive note', () => {
     render(<SessionActionsSheet session={s({ lifecycle: 'running' })}
                                 open onClose={() => {}} onReap={() => {}} />);
-    expect(screen.queryByText(/ccd start/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/(?:ccd|ovd) start/)).not.toBeInTheDocument();
     expect(screen.queryByText(/nothing is supervising/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Nothing is watching/)).not.toBeInTheDocument();
   });
@@ -457,7 +457,7 @@ describe("the row that can be revived says so, and names what revives it", () =>
     render(<SessionActionsSheet
       session={s({ status: 'dead', bucket: 'dead', lifecycle: 'stopped', stoppedBy: { at: Date.now(), surface: 'pwa' } })}
       open onClose={() => {}} onReap={() => {}} />);
-    expect(screen.queryByText(/ccd start/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/(?:ccd|ovd) start/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Nothing is watching/)).not.toBeInTheDocument();
   });
 });
