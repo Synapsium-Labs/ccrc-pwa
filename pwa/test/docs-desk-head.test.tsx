@@ -14,7 +14,7 @@ import { DOCS_HEAD_TEXT, fillSentence, shortCommit } from '../src/docs/docsText'
 import { NEW_TAB_WORDS } from '../src/lib/docTab';
 import type { DocsLoaders } from '../src/docs/failures';
 import { parseMarkdown } from '../src/lib/markdownParse';
-import type { MarkdownParser } from '../src/lib/markdownRunner';
+import { docsRunner, type MarkdownParser } from '../src/lib/markdownRunner';
 import { navigate, useLocation } from '../src/lib/router';
 import type { DocsVisit } from '../src/docs/useDocsVisit';
 import { ReaderModeContext, type ReaderModeContextValue } from '../src/docs/useReaderMode';
@@ -309,6 +309,30 @@ describe('the desk head is one row and one dense line (desk-nav Part B)', () => 
     expect(list).toHaveBeenCalledTimes(2);
     expect(screen.queryByText('first page words'), "the first page's comment row is gone").toBeNull();
     expect(screen.queryAllByRole('button', { name: 'Notify the coordinator now' }), "and so is its Notify").toHaveLength(0);
+  });
+
+  it("the explicit place reaches the desk composer: its section starts on the heading the page's fragment names (review finding A4)", async () => {
+    atWidth(1280);
+    vi.spyOn(api, 'docCommentDestination').mockResolvedValue({ ok: true, value: { programme: 'programme-a', coordinator: 'lane-a' } } as never);
+    vi.spyOn(api, 'docComments').mockResolvedValue({ ok: true, value: { ok: true, comments: [], more: false } });
+    const heading = (line: number, label: string, id: string): { id: string; level: number; line: number; lineEnd: number; label: string } => ({ id, level: 2, line, lineEnd: line, label });
+    vi.spyOn(docsRunner, 'render').mockResolvedValue({ kind: 'headings', headings: [heading(1, 'Intro', 'intro'), heading(5, 'Plan', 'plan')] } as never);
+    const tree = treeOk();
+    const visit: DocsVisit = {
+      tree: { s: 'ok', answer: treeResponse(tree), receivedAt: Date.now() },
+      file: { s: 'ok', pin: { kind: 'committed', commit: COMMIT_A, servedRef: SERVED, section: 'specs', path: 'a.md' }, answer: fileResponse('# Intro\n\n## Plan\n'), receivedAt: Date.now() },
+      freshness: { s: 'idle' }, updatedTo: null, pendingFragment: null,
+      ...NO_RANGE_VISIT, retryTree: vi.fn(), retryFile: vi.fn(), refreshManual: vi.fn(), fetchFromOrigin: vi.fn(), setFragment: vi.fn(),
+    };
+    render(<DocsHead page={pageAt('/docs/demo/specs/a.md')} visit={visit} tree={tree} exportBody={{ kind: 'reader' }} explicitPlace="plan" />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more })); });
+    await screen.findByRole('button', { name: 'Comment' });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Comment' })); });
+    await screen.findByText('Comment on this section');
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const select = screen.getByLabelText('Section') as HTMLSelectElement;
+    expect(select.value, "the select starts on the explicit place's heading, not on Choose a section").toBe('5-5');
+    expect(select.selectedOptions[0]?.textContent).toBe('Plan');
   });
 
   it("a directory's row has no Page details (SC5.2)", async () => {
