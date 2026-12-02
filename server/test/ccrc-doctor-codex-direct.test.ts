@@ -1066,6 +1066,21 @@ describeCodex('ccrc doctor: codex, the drift row on a direct lane (codex bridge 
       noRunnerBugLine(r.stdout, 'codex');
     });
 
+    // The rebrand to Overlord, phase 3, the text (remedies-for-another-machine-keep-the-old-names): where `overlord` is
+    // ours here, the commands run on this box name it, and the rollout, run from the deploying machine, keeps `ccrc`.
+    it('where overlord is ours, the newer store\'s remedy names it for this box and the old name for the rollout', async () => {
+      const home = await healthyCodexBox('ccrc-doctor-codex-store-newer-ours-', ['codex-a']);
+      plantDirectLane(home, 'codex-a');
+      await writeStore(home, 'codex-a', [{ reason: 'store:newer-version' }]);
+      writeFileSync(join(home, '.local', 'bin', 'ccrc'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      symlinkSync('ccrc', join(home, '.local', 'bin', 'overlord'));
+      const r = runDoctor(home);
+      const fix = NEWER_FIX('codex-a', laneDir(home, 'codex-a'))
+        .replace('(ccrc update --to', '(overlord update --to').replaceAll('(ccrc codex ', '(overlord codex ');
+      expect(fix).toContain('or ccrc rollout --to <its version> across the fleet');
+      expectOnce(r.stdout, DISABLED('codex-a', 'store:newer-version', AT_ISO), fix);
+    });
+
     // Fix round 3, F2: the entry is per process, so a restart writes `ok` while the copy stays. The copy is found on
     // disk, so its WARN lasts until it is deleted; with no entry naming it, the line is NEUTRAL and says no `found`.
     it('a copy still in the lane directory after a restart warns, though the entry reads ok', async () => {

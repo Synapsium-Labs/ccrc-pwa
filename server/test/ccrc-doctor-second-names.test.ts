@@ -12,7 +12,8 @@
 import { describe, expect, it } from 'vitest';
 import { lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { commandNames } from '../../shared/api.js';
+import { APPROVAL_SIGNING_KEY_FILE, commandNames } from '../../shared/api.js';
+import { DOCS_INDEX_READY } from './docsIndexFixtures.js';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { BASH, CCRC_SRC, CHECKS_SRC, REPO, anyVerdictFor, ccrcIn, doctorEnv, healthy, installDoctorHooks, linkReal, runDoctor, shq, stubHealth } from './ccrc-doctorFixture.js';
@@ -253,11 +254,62 @@ describe('the remedy names ccrc by the proved name (rebrand phase 3, the text: D
     expect(notThese).toContain("$HOME/.profile, $HOME/.bashrc and 'overlord install' cannot do this");
   });
 
-  it('a remedy run on another machine names the old commands even where overlord is ours here: the skew remedy', () => {
-    const home = healthy('ccrc-doctor-sn-proved-skew-');
+  /** A healthy box where `overlord` is ours: an installed `ccrc` and the relative link `ccrc install` places. */
+  const oursHere = (prefix: string): string => {
+    const home = healthy(prefix);
     const bin = join(home, '.local', 'bin');
     writeFileSync(join(bin, 'ccrc'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     symlinkSync('ccrc', join(bin, 'overlord'));
+    return home;
+  };
+  /** One check run alone after the ask, as `cmd_doctor` runs it: its verdict line and the line after it. */
+  const checkAsked = (home: string, name: string, pre = ''): { line: string; next: string } => {
+    const r = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(CCRC_SRC)}\n. ${shq(CHECKS_SRC)}\n${pre}\n_dr_ask_names\n_check_${name}`],
+      { env: doctorEnv(home), encoding: 'utf8', timeout: 60_000 });
+    const lines = (r.stdout ?? '').split('\n');
+    const i = lines.findIndex((l) => /^(PASS|WARN|FAIL|SKIP) /.test(l));
+    expect(i, `a verdict line: ${r.stdout}${r.stderr}`).toBeGreaterThanOrEqual(0);
+    return { line: lines[i]!, next: lines[i + 1] ?? '' };
+  };
+
+  it('a check that prints a shared remedy text prints the proved name: the docs check over a ccd whose caps fail', () => {
+    const home = oursHere('ccrc-doctor-sn-proved-print-');
+    writeFileSync(join(home, '.local', 'bin', 'ccd'),
+      `#!/bin/sh\ncase "$1" in\n  caps) exit 1 ;;\n  *) printf '%s\\n' '${JSON.stringify(DOCS_INDEX_READY)}' ;;\nesac\n`, { mode: 0o755 });
+    const r = checkAsked(home, 'docs');
+    expect(r.line).toMatch(/^WARN docs: .*ccd caps did not answer/);
+    expect(r.next).toBe('  remedy: run $HOME/.local/bin/ccd caps by hand to see why; overlord update installs a ccd that answers');
+  });
+
+  it('a remedy run on another machine names the old command where overlord is ours here: the approval key beside sessions', () => {
+    const home = oursHere('ccrc-doctor-sn-proved-aprkey-');
+    mkdirSync(join(home, '.ccrc'), { recursive: true });
+    writeFileSync(join(home, '.ccrc', APPROVAL_SIGNING_KEY_FILE), 'key\n');
+    mkdirSync(join(home, '.cc-sessions'), { recursive: true });
+    writeFileSync(join(home, '.cc-sessions', 'project-a-quiet-basin.uuid'), 'u-1\n');
+    const r = checkAsked(home, 'approval-key-colocated');
+    expect(r.line).toMatch(/^WARN approval-key-colocated: /);
+    expect(r.next).toContain('(ccrc install --role server / --role fleet)');
+    expect(r.next).not.toMatch(/overlord|\bovd\b/);
+  });
+
+  it('a remedy run on another machine names the old commands where overlord is ours here: the fleet check\'s skip and soft warning', () => {
+    const home = oursHere('ccrc-doctor-sn-proved-fleet-');
+    stubHealth(home, '{"ok":false,"error":"unauthenticated","verdict":"no-session"}', 401);
+    const skip = runDoctor(home).stdout.split('\n').find((l) => l.startsWith('SKIP fleet: ')) ?? '';
+    expect(skip).toMatch(/compare by hand with 'ccrc version' on each$/);
+    stubHealth(home, { mode: 'remote', connected: true, build: 'unknown', roster: 'agreed' });
+    const lines = runDoctor(home).stdout.split('\n');
+    const at = lines.findIndex((l) => l.startsWith('WARN fleet: '));
+    expect(at, lines.join('\n')).toBeGreaterThanOrEqual(0);
+    const remedy = lines[at + 1] ?? '';
+    expect(remedy).toContain("run 'ccrc update' on the fleet host");
+    expect(remedy).toContain("check 'ccrc version' there");
+    expect(remedy).not.toMatch(/overlord|\bovd\b/);
+  });
+
+  it('a remedy run on another machine names the old commands even where overlord is ours here: the skew remedy', () => {
+    const home = oursHere('ccrc-doctor-sn-proved-skew-');
     // On this box the ask proves overlord and ovd...
     const asked = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(ccrcIn(home))}\n. ${shq(join(home, 'ccrc', 'ccd', 'ccrc-doctor-checks'))}\n_dr_ask_names\nprintf '%s %s\\n' "$DR_CCRC" "$DR_CCD"`],
       { env: doctorEnv(home), encoding: 'utf8', timeout: 30_000 });

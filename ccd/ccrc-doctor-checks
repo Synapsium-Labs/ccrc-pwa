@@ -150,10 +150,14 @@ if [ -r "$CCRC_WRAPPER_LIB" ]; then
 fi
 
 # The names doctor prints for `ccrc` and `ccd` in a verdict or a remedy (the rebrand to Overlord, phase 3, the text:
-# spec 2026-11-29 §5). A line names `overlord` or `ovd` only where the second names' one decider proves that name
-# reaches our installed file on this box (`ccrc-second-names name`, verdict `ours`), and the old name everywhere else:
-# a foreign file at a second name runs someone else's program, and an absent one runs nothing, while the old names are
-# on every box. `cmd_doctor` asks once per run, through `_dr_ask_names`, after this table loads and before the first
+# spec 2026-11-29 §5). A line names `overlord` or `ovd` only where the second names' one decider proves the second
+# name in this box's bin directory is our link to our file (`ccrc-second-names name`, verdict `ours`), and the old name
+# everywhere else: a foreign file at a second name runs someone else's program, and an absent one runs nothing, while
+# the old names are on every box. `ours` proves the file in the bin directory, not which file a reader's PATH runs
+# first (a known residual, doctor-name-path-precedence). The ask proves a name for this box only, so a remedy the
+# reader runs on another machine (each box, the deploying machine, the lagging box, the fleet host or box, the other
+# of two boxes) prints the literal old names, marked `# another machine` where it stands
+# (remedies-for-another-machine-keep-the-old-names). `cmd_doctor` asks once per run, through `_dr_ask_names`, after this table loads and before the first
 # check, so every check's subshell and every fixer reads the same words. Sourcing the table runs nothing: a row that
 # sources it alone keeps the old names, and so does a tree with no decider or a decider that does not answer. Doctor
 # never judges a name itself.
@@ -8887,7 +8891,7 @@ _dr_cx_store() {   # <id>
     [ "$aside" != copy ] || clause="; at its start it had set its damaged store ($found) aside as $file"
     if [ "$reason" = store:newer-version ]; then
       sp="$dir/$sn"; [ -n "$sn" ] || sp="the store lane.json's bridgeFiles.store names"
-      fix="a newer build of the bridge wrote this reasoning store (its user_version is above USER_VERSION in ccd/codexbridge/store.py), and a restart does not change it: the start never checks or touches a newer store. Run that build again ($DR_CCRC update --to <its version>, or $DR_CCRC rollout --to <its version> across the fleet), or stop the lane ($DR_CCRC codex stop $id), move $sp and its -wal and -shm aside by hand, then start it again ($DR_CCRC codex start $id): the bridge makes a fresh store, without the model's earlier reasoning — ccrc never moves it for you"
+      fix="a newer build of the bridge wrote this reasoning store (its user_version is above USER_VERSION in ccd/codexbridge/store.py), and a restart does not change it: the start never checks or touches a newer store. Run that build again ($DR_CCRC update --to <its version>, or ccrc rollout --to <its version> across the fleet), or stop the lane ($DR_CCRC codex stop $id), move $sp and its -wal and -shm aside by hand, then start it again ($DR_CCRC codex start $id): the bridge makes a fresh store, without the model's earlier reasoning — ccrc never moves it for you"   # another machine (the rollout half): the old name
     else
       fix="restart the lane's bridge so its start check runs again: $DR_CCRC codex stop $id, then $DR_CCRC codex start $id (a bridge that is not running needs the start alone, which every session launch runs too); the stop drains the bridge, so a request in flight gets DRAIN_S (ccd/codexbridge/server.py) to finish and one still open then is cut with an error that Claude Code sends again. At the start a damaged store is set aside and a fresh one made, and this line clears once the new process writes its stats file, before it serves"
     fi
@@ -11470,7 +11474,7 @@ _check_approval-key-colocated() {
       opt="the operator opted in (\$HOME/.ccrc/approvals-single-box), so rulings are minted and signed here"
     fi
     _dr_warn approval-key-colocated "approval-key-colocated: the server's approval signing key sits beside $n session row(s) on this box, so a same-user session could read it; $opt" \
-      "run the server and the sessions on two boxes ($DR_CCRC install --role server / --role fleet) for a signature that separates them; on one box, keep \$HOME/.ccrc/approvals-single-box only if you accept that"
+      "run the server and the sessions on two boxes (ccrc install --role server / --role fleet) for a signature that separates them; on one box, keep \$HOME/.ccrc/approvals-single-box only if you accept that"   # another machine: the old name
     return 2
   fi
   _dr_pass approval-key-colocated "the approval signing key sits on a box with no session rows"
