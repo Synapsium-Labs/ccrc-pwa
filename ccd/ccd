@@ -6937,7 +6937,7 @@ PY
 # No dots: tmux -t parses `session:window.pane`. No slashes: systemd
 # instance names escape them. Lowercase only, so a slug is never ambiguous
 # on a case-insensitive filesystem.
-# A GENERATED slug is `<adjective>-<noun>-<tail>` (D-TBD-unique-names-tail): the two words keep it
+# A GENERATED slug is `<adjective>-<noun>-<tail>` (D-9260): the two words keep it
 # readable, the four base36 characters of `_ws_slug_tail` keep it from coming back. The words alone
 # were 144 names a project, so a purged session's name was drawn again while its temp root still
 # stood. The longest, `bright-prairie-` plus four, is 19 characters: inside `_ws_slug_valid`'s 31,
@@ -7213,7 +7213,7 @@ _ws_slug_residue() {   # project slug -> the $REG-relative basenames the registr
   printf '%s' "$out"
 }
 
-# WHAT AN EARLIER SESSION OF THE ID LEFT OUTSIDE THE REGISTRY (D-TBD-unique-names-leftover), the
+# WHAT AN EARLIER SESSION OF THE ID LEFT OUTSIDE THE REGISTRY (D-9261), the
 # one owner of that fact: its tombstone, its temp root (and any `<id>+<inc>` incarnation of it, the
 # temp-cleanup design's naming, #4037, so the two agree whichever lands first), and Claude Code's per-directory temp dir for
 # its worktree path, under the path as ccd spells it and as it resolves (Claude Code keys on the

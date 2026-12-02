@@ -71,8 +71,8 @@ longer safe.
 
 ## Deviations found
 
-- **D-TBD-unique-names-tail** — generated workspace names gain a four-character base36 tail, `<adjective>-<noun>-<tail>`,
+- **D-9260** — generated workspace names gain a four-character base36 tail, `<adjective>-<noun>-<tail>`,
   so the 144-name pool per project that recycled purged names becomes about 242 million.
-- **D-TBD-unique-names-leftover** — a generated name is refused while a tombstone, a temp root (or a `<id>+<inc>`
+- **D-9261** — a generated name is refused while a tombstone, a temp root (or a `<id>+<inc>`
   incarnation of one) or Claude Code's temp dir of that id stands; the check is a new owner beside `_ws_slug_free` rather than a widening of it, because the
   collector and the disk-retention census need `_ws_slug_free` to answer about registry rows alone.
