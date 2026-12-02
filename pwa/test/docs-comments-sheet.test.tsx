@@ -244,10 +244,10 @@ describe('a send, a refusal and a retry', () => {
     const status = screen.getByRole('status');
     expect(status.textContent).toContain('The document changed since you opened it. Open it again to comment.');
     expect(status.textContent).toContain('Nothing was sent; your text is kept.');
-    const key = draftKey(PIN, 5, 5);
-    const saved = JSON.parse(window.sessionStorage.getItem(key) ?? 'null') as { requestId: string; text: string };
+    const key = draftKey(PIN);
+    const saved = JSON.parse(window.sessionStorage.getItem(key) ?? 'null') as { attempt: { requestId: string }; text: string };
     expect(saved.text).toBe('my words');
-    expect(saved.requestId).toBe((send.mock.calls[0]![0] as { requestId: string }).requestId);
+    expect(saved.attempt.requestId).toBe((send.mock.calls[0]![0] as { requestId: string }).requestId);
     expect(window.sessionStorage.length).toBe(1);
     await act(async () => { fireEvent.click(sendButton()); });
     expect(window.sessionStorage.getItem(key)).toBeNull();
@@ -261,7 +261,7 @@ describe('a send, a refusal and a retry', () => {
     type('my words');
     await act(async () => { fireEvent.click(sendButton()); });
     expect(textArea().value).toBe('my words');
-    expect(window.sessionStorage.getItem(draftKey(PIN, 5, 5))).not.toBeNull();
+    expect(window.sessionStorage.getItem(draftKey(PIN))).not.toBeNull();
   });
   it.each(['unreachable', 'unreadable'])('tells a %s send as unknown, never as "nothing was sent" (review of SC4.2, F1)', async (word) => {
     send.mockResolvedValueOnce({ ok: false, word });
@@ -514,11 +514,118 @@ describe('a send, a refusal and a retry', () => {
   });
   it('restores a saved draft, its text and its request id, on open', async () => {
     const id = 'AAAAAAAAAAAAAAAAAAAAAA';
-    window.sessionStorage.setItem(draftKey(PIN, 5, 5), JSON.stringify({ requestId: id, text: 'kept from before' }));
+    const lines = { line: 5, lineEnd: 5 };
+    window.sessionStorage.setItem(draftKey(PIN), JSON.stringify({ text: 'kept from before', lines, attempt: { requestId: id, text: 'kept from before', lines }, unknown: [] }));
     await openComposer('plan');
     expect(textArea().value).toBe('kept from before');
     await act(async () => { fireEvent.click(sendButton()); });
     expect((send.mock.calls[0]![0] as { requestId: string }).requestId).toBe(id);
+  });
+  describe('the text is kept while it is typed (SC5.4)', () => {
+    const reopen = async (): Promise<void> => {
+      fireEvent.keyDown(textArea(), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByText('Comment on this section')).toBeNull());
+      fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+      await screen.findByText('Comment on this section');
+      await settle();
+    };
+    it('keeps text typed with no section, and Send stays off until one is picked (a)', async () => {
+      await openComposer();
+      type('words with no section');
+      await reopen();
+      expect(textArea().value).toBe('words with no section');
+      expect(sectionSelect().value).toBe('');
+      expect(sendButton().disabled).toBe(true);
+      fireEvent.change(sectionSelect(), { target: { value: '5-5' } });
+      expect(sendButton().disabled).toBe(false);
+    });
+    it('keeps the text and the section across a close and reopen (b)', async () => {
+      await openComposer('plan');
+      fireEvent.change(sectionSelect(), { target: { value: '1-1' } });
+      type('on the intro');
+      await reopen();
+      expect(textArea().value).toBe('on the intro');
+      expect(sectionSelect().value).toBe('1-1');
+    });
+    it('opens empty on another version of the document (c)', async () => {
+      const view = mount('plan');
+      await settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+      await screen.findByText('Comment on this section');
+      await settle();
+      type('for the first version');
+      fireEvent.keyDown(textArea(), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByText('Comment on this section')).toBeNull());
+      const moved: DocPin = { ...PIN, commit: 'b'.repeat(40) } as DocPin;
+      view.rerender(<div onKeyDown={parentKey}><DocComments project="project-a" pin={moved} source={'# Intro\n\n## Plan\n'} place="plan" open /></div>);
+      await settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+      await screen.findByText('Comment on this section');
+      await settle();
+      expect(textArea().value).toBe('');
+    });
+    it('opens empty after an accepted send, and the key is gone (d)', async () => {
+      await openComposer('plan');
+      type('sent words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      expect(window.sessionStorage.getItem(draftKey(PIN))).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(screen.queryByText('Comment on this section')).toBeNull());
+      fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+      await screen.findByText('Comment on this section');
+      await settle();
+      expect(textArea().value).toBe('');
+      expect(window.sessionStorage.getItem(draftKey(PIN))).toBeNull();
+    });
+    it('reuses the request id after an unknown outcome, a close and a reopen (e)', async () => {
+      send.mockResolvedValueOnce({ ok: false, word: 'unreachable' });
+      await openComposer('plan');
+      type('same words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      await reopen();
+      await act(async () => { fireEvent.click(sendButton()); });
+      const ids = send.mock.calls.map((c: unknown[]) => (c[0] as { requestId: string }).requestId);
+      expect(ids).toHaveLength(2);
+      expect(ids[1]).toBe(ids[0]);
+    });
+    it('removes the key when the text is emptied with no send behind it (f)', async () => {
+      await openComposer('plan');
+      type('a few words');
+      expect(window.sessionStorage.getItem(draftKey(PIN))).not.toBeNull();
+      type('');
+      expect(window.sessionStorage.getItem(draftKey(PIN))).toBeNull();
+    });
+    it('lets the restored section win over the page\'s place, says so, and goes where the reader then chooses (g)', async () => {
+      const lines = { line: 5, lineEnd: 5 };
+      window.sessionStorage.setItem(draftKey(PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [] }));
+      await openComposer('intro');
+      expect(sectionSelect().value).toBe('5-5');
+      expect(textArea().value).toBe('kept words');
+      expect(screen.getByText(COMMENT_TEXT.draftSection)).toBeTruthy();
+      fireEvent.change(sectionSelect(), { target: { value: '1-1' } });
+      expect(screen.queryByText(COMMENT_TEXT.draftSection)).toBeNull();
+      expect(textArea().value).toBe('kept words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      expect((send.mock.calls[0]![0] as { section: { line: number } }).section.line).toBe(1);
+    });
+    it('does not say it when the restored section is the page\'s place', async () => {
+      const lines = { line: 5, lineEnd: 5 };
+      window.sessionStorage.setItem(draftKey(PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [] }));
+      await openComposer('plan');
+      expect(screen.queryByText(COMMENT_TEXT.draftSection)).toBeNull();
+    });
+    it('types and sends with a store that throws on every call (h)', async () => {
+      const boom = (): never => { throw new Error('denied'); };
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(boom);
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(boom);
+      vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(boom);
+      await openComposer('plan');
+      type('words in a broken store');
+      await act(async () => { fireEvent.click(sendButton()); });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect((send.mock.calls[0]![0] as { text: string }).text).toBe('words in a broken store');
+      expect(screen.getByRole('status').textContent).toContain('Queued: sent to lane-a.');
+    });
   });
   it('calls onSent through a re-read of the list after an accept', async () => {
     await openComposer('plan');

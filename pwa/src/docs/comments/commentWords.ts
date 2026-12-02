@@ -4,8 +4,8 @@
 // table (`commentOffer`), the destination's two states, one sentence for every refusal word, the section choices, the unsent
 // draft's key, the composer's key (`mintRequestId`) and the list rows' lines. The components draw what this file decides.
 //
-// WHAT IS NEVER HERE: a label, a comment's text or an answer in a key, a URL or a log line. `draftKey` holds the document's pin
-// and the section's lines only.
+// WHAT IS NEVER HERE: a label, a comment's text or an answer in a key, a URL or a log line. `draftKey` holds the document's version
+// (its pin) alone; the section's lines and the text live in the value.
 import { DOC_COMMENT_REQUEST_ID_RE, DOC_COMMENT_TEXT_MAX, type DocCommentListRow } from '../../../../shared/docComments';
 import { docListPinKey, type DocPin } from '../../../../shared/docs';
 import type { DocCommentRefusal } from '../../../../shared/refusal';
@@ -48,6 +48,7 @@ export const COMMENT_TEXT = {
   outcomeUnknown: ' It is not known whether the comment was sent. Your text is kept, and sending it unchanged cannot make a second comment.',
   maybeSecond: 'The earlier send may have arrived, so this may be a second comment.',
   checkAgain: 'Check again',
+  draftSection: 'Kept from before: this comment goes to the section chosen then. You can change it.',
 } as const;
 
 // ===== The offer (spec §3's table) =====
@@ -134,7 +135,7 @@ export const outcomeUnknown = (word: string): boolean => CLIENT_OUTCOME_WORDS.ha
 export const sendRefusalSentence = (word: string, ctx: RefusalContext = {}): string =>
   refusalSentence(word, ctx) + (outcomeUnknown(word) ? COMMENT_TEXT.outcomeUnknown : COMMENT_TEXT.nothingSent);
 
-/** What a send was made for: its text and its draft key (the pin and the lines). */
+/** What a send was made for: its text and its section (`sectionKey`). */
 export interface SentFor { readonly text: string; readonly key: string }
 
 /** Does the composer say the next send may be a second comment? After a send whose outcome was unknown, while the text or the
@@ -187,27 +188,66 @@ export function explicitHeading(fragment: string | null, headings: readonly Rend
 
 // ===== The composer's keys =====
 
-/** The `sessionStorage` key of an unsent draft: per pin and lines, and nothing else. */
-export const draftKey = (pin: DocPin, line: number, lineEnd: number): string => `docs-comment-draft:${docListPinKey(pin)}:${line}-${lineEnd}`;
+/** The `sessionStorage` key of an unsent draft: the document's version alone (one draft per version, so no lines and no words). */
+export const draftKey = (pin: DocPin): string => `docs-comment-draft:${docListPinKey(pin)}`;
 
-/** A saved draft: the text, the request id it was sent under, and the sends of unknown outcome kept beside them (`unknown`; a
- *  malformed field reads as none, entry by entry). Anything else stored is no draft. */
-export function readDraft(raw: string | null): { readonly requestId: string; readonly text: string; readonly unknown: readonly SentFor[] } | null {
+/** A section's name inside the composer: its lines alone (the composer's pin is fixed for its whole life). */
+export const sectionKey = (line: number, lineEnd: number): string => `${line}-${lineEnd}`;
+
+/** A section's lines. */
+export interface SectionLines { readonly line: number; readonly lineEnd: number }
+
+/** The lines a section name holds, or null for "no section" or a name that is not `line-lineEnd`. */
+export function parseSectionKey(key: string): SectionLines | null {
+  const m = /^(\d+)-(\d+)$/.exec(key);
+  return m === null ? null : { line: Number(m[1]), lineEnd: Number(m[2]) };
+}
+
+/** The last send's request id with what it was sent for: its text and the section's lines. */
+export interface DraftAttempt { readonly requestId: string; readonly text: string; readonly lines: SectionLines }
+
+/** A saved draft, one per version of the document: the text as typed (`text`), the section chosen (`lines`, null: none yet), the
+ *  last send's attempt (`attempt`: its request id, so a retry after a reopen reuses it while text and section are unchanged) and
+ *  the sends of unknown outcome (`unknown`). */
+export interface Draft {
+  readonly text: string;
+  readonly lines: SectionLines | null;
+  readonly attempt: DraftAttempt | null;
+  readonly unknown: readonly SentFor[];
+}
+
+const readLines = (v: unknown): SectionLines | null => {
+  if (typeof v !== 'object' || v === null) return null;
+  const { line, lineEnd } = v as { line?: unknown; lineEnd?: unknown };
+  return Number.isInteger(line) && Number.isInteger(lineEnd) ? { line: line as number, lineEnd: lineEnd as number } : null;
+};
+
+/** A saved draft, read leniently: a store that does not hold an object with a text reads as no draft; a malformed `lines`,
+ *  `attempt` or `unknown` entry reads as none, field by field. Never throws. */
+export function readDraft(raw: string | null): Draft | null {
   if (raw === null) return null;
   try {
     const v: unknown = JSON.parse(raw);
     if (typeof v !== 'object' || v === null) return null;
-    const { requestId, text, unknown } = v as { requestId?: unknown; text?: unknown; unknown?: unknown };
-    if (typeof requestId !== 'string' || !DOC_COMMENT_REQUEST_ID_RE.test(requestId) || typeof text !== 'string') return null;
-    const kept: SentFor[] = [];
+    const { text, lines, attempt, unknown } = v as { text?: unknown; lines?: unknown; attempt?: unknown; unknown?: unknown };
+    if (typeof text !== 'string') return null;
+    let kept: DraftAttempt | null = null;
+    if (typeof attempt === 'object' && attempt !== null) {
+      const { requestId, text: t, lines: l } = attempt as { requestId?: unknown; text?: unknown; lines?: unknown };
+      const ls = readLines(l);
+      if (typeof requestId === 'string' && DOC_COMMENT_REQUEST_ID_RE.test(requestId) && typeof t === 'string' && ls !== null) {
+        kept = { requestId, text: t, lines: ls };
+      }
+    }
+    const sent: SentFor[] = [];
     if (Array.isArray(unknown)) {
       for (const e of unknown as unknown[]) {
         if (typeof e !== 'object' || e === null) continue;
         const { text: t, key: k } = e as { text?: unknown; key?: unknown };
-        if (typeof t === 'string' && typeof k === 'string') kept.push({ text: t, key: k });
+        if (typeof t === 'string' && typeof k === 'string') sent.push({ text: t, key: k });
       }
     }
-    return { requestId, text, unknown: kept };
+    return { text, lines: readLines(lines), attempt: kept, unknown: sent };
   } catch {
     return null;
   }
