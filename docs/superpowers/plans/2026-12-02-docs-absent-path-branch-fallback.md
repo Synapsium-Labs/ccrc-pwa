@@ -130,7 +130,7 @@ home of each fact this plan builds:
 
 | Step | Tasks | Claims (create or modify) | Depends on |
 |---|---|---|---|
-| B0 (design) | B0.1, B0.2 | this plan; the spec; new `server/test/ccd-docs-absent-path-today.test.tsx`, `pwa/test/docs-absent-path-today.test.tsx` | none |
+| B0 (design) | B0.1, B0.2 | this plan; the spec; new `server/test/ccd-docs-absent-path-today.test.ts`, `pwa/test/docs-absent-path-today.test.tsx` | none |
 | Build, ccd | B1, B2 | `shared/docs.ts`; `ccd/ccd`; `ccd/contexts.tsv`; `server/test/ccdCapTokens.ts`; new `server/test/ccd-docs-where.test.ts`; the caps census tests that list every token (found by the first red run) | the go |
 | Build, server | B3, B4 | `server/src/remote/runner.ts`; `agent/src/whitelist.ts`; the agent's whitelist tests; `server/src/ccdargv.ts`; `server/src/docs/ports.ts`, `ccdsource.ts`, `policy.ts`, `cache.ts`, `routes.ts`; `server/test/docs-source-w5b.test.ts` or new `docs-source-where.test.ts`; new `server/test/docs-routes-where.test.ts`; the verb-gate test | B1 |
 | Build, reader | B5 to B7 | new `pwa/src/docs/branchFallback.ts`; `pwa/src/docs/docsLinks.ts` (the move); `pwa/src/docs/useDocsVisit.ts`; `pwa/src/screens/DocsScreen.tsx`; `pwa/src/docs/docsText.ts`; `pwa/src/lib/api.ts`; new `pwa/test/docs-branch-fallback.test.ts`, `pwa/test/docs-branch-fallback-screen.test.tsx`, `pwa/browser/docs-branch-fallback.browser.test.ts`; the note `docs/superpowers/programs/native-docs-reader/w88-absent-path.md` | B3, and wave 87 merged |
@@ -146,7 +146,6 @@ the commit that needs it, and an unused number is never written. The build used 
 | B7 | D-9270 | the "Also on:" overflow sentence, which cannot give a number past the twelve the lookup lists |
 
 The redirect note's list of other branches needed no number: it is one field on the existing note, not a second banner.
-| any | 0 to 2 | a finding of the build, if any |
 
 ---
 
@@ -155,7 +154,7 @@ The redirect note's list of other branches needed no number: it is one field on 
 ### Task B0.1: Pin today's two failures
 
 **Files:**
-- Create: `server/test/ccd-docs-absent-path-today.test.tsx`
+- Create: `server/test/ccd-docs-absent-path-today.test.ts`
 - Create: `pwa/test/docs-absent-path-today.test.tsx`
 
 **Interfaces:** none produced.
@@ -340,7 +339,7 @@ Each row is measured red, then restored from a saved copy. The failing count is 
 | W88-M2 | `ccd/ccd` | an unaddressable name not dropped | `ccd-docs-where` |
 | W88-M3 | `ccd/ccd` | the path passed as a pathspec, not a literal | `ccd-docs-where` |
 | W88-M4 | `ccdsource.ts` | the `ccdCan` gate skipped for `docs-where` | `docs-source-where` |
-| W88-M5 | `policy.ts` (`whereShapeOk`, the answer's one shape check, which the adapter and B4's route both use) | a carrier's name not held to the bare grammar | `docs-source-where`: measured an equivalent mutation (0 red). The name's own check is implied by the two beside it: `served` must pass the qualified grammar, whose remainder is a bare name, and must equal a branch prefix plus the name. Deleting the name check together with that equality turns 5 of 51 red, so the boundary is pinned |
+| W88-M5 | `policy.ts` (`whereShapeOk`, the answer's one shape check, which the adapter and B4's route both use) | a carrier's name not held to the bare grammar | `docs-source-where`: measured an equivalent mutation (0 red). The name's own check is implied by the two beside it: `served` must pass the qualified grammar, whose remainder is a bare name, and must equal a branch prefix plus the name. Re-argued after review fix round 1, which added the `origin/<rest>` arm: there `served` is origin's prefix plus `<rest>`, a bare name by the qualified grammar, and the name is `origin/` plus that bare name, which the bare grammar admits, so the check is still implied. Measured again: the name check alone 0 red across the four where files (809 tests); with the served equalities 6 of 52 red, so the boundary is pinned |
 | W88-M6 | `policy.ts#docsWhereFlightKey` | the generation left out of the key | `docs-routes-where` |
 | W88-M7 | `branchFallback.ts` | a bounded answer with no carrier read as absent | `docs-branch-fallback` |
 | W88-M8 | `branchFallback.ts` | a failure folded into `none` | `docs-branch-fallback` |
@@ -350,6 +349,8 @@ Each row is measured red, then restored from a saved copy. The failing count is 
 | W88-M12 | `ccd/ccd` | carriers computed when the default carries, or `skipped` answered as an empty list | `ccd-docs-where` |
 | W88-M13 | `ccd/ccd` | the ancestry cap removed | `ccd-docs-where` |
 | W88-M14 | `branchFallback.ts` | an ask on an address a fallback reached | `docs-branch-fallback` |
+| W88-M15 | `policy.ts` (`whereCarrierOk`) | the `origin/<rest>` arm refused, as before review fix round 1 | `docs-source-where` (1) and `ccd-docs-where-shape` (1), which runs ccd's own answer for every arm of a name's resolution through the server's shape check |
+| W88-M16 | `ccd/ccd` (`verb_where`) | an unmeasured ancestry check not marking the answer `bounded` | `ccd-docs-where` (3: a timed-out check, and a shallow clone where only origin's copy carries and where only the local copy carries) |
 
 ## Later
 

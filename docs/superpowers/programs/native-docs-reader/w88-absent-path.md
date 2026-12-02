@@ -24,6 +24,7 @@ merged when this branch was handed off; the merge probe against that `main` answ
 |---|---|---|
 | Refs read | 4000 newest by commit date | "Docs checked the newest {checked} of {refs} branches." |
 | Ancestry checks | 16 | a later name that needs a check is not listed (names that need none still are), and the answer is bounded; the bounded line shows only when no carrier is openable |
+| Ancestry not measured | a shallow repository, the 2 s soft bound, a git failure, the spent deadline | the local copy is listed as the ref view serves it, the answer is bounded and not cached, and the line says shallow (no retry helps) or not finished (Retry) |
 | Carriers listed | 12 | "Docs lists at most 12 branches." (D-9270) |
 | Last-touch reads | 8 | the rest sort after them by tip date, and the answer is bounded |
 | Helper deadline | 8 s (call 5 s; server runner 20 s) | `timeout`, with Retry |
@@ -42,9 +43,12 @@ merged when this branch was handed off; the merge probe against that `main` answ
 - **W88-M5 is an equivalent mutation.** Deleting the carrier name's own grammar check turns nothing red, because the served side's
   qualified grammar and its prefix equality imply it. Deleting the check together with that equality turns 5 of 51 red, so the
   boundary is pinned. Recorded in the plan's mutation table.
-- **The F4 guard (a fallback's landing address recorded before the move)** is pinned by a test that passes with and without it: jsdom
-  does not reproduce the one-render window React's update lanes can open. The guard stays as defence; the browser row covers the
-  real navigation.
+- **The landing-address guard is gone** (review fix round 1, F3). It recorded a fallback's landing address before the move, against
+  a render where the note had not been drawn yet. No case could be made red without it: with it removed, the screen and Docs screen
+  cases stayed green (174 tests), and a probe that threw whenever only the guard could have answered fired in none of them,
+  including a landing whose tree was cached and lacked the page. The router's synchronous flush draws the pending note in the same
+  render, so the note alone holds the one redirect. The earlier claim that the browser row covered it was wrong: its landing page
+  has the page.
 - **Recorded, no code:** when the configured default branch is gone and the Git default branch lacks the page too, the reader shows
   today's not found with no line, because one redirect is the rule. A server with no `where` route reads as an older box; in practice
   the same server serves the page, so this arises only mid-rollout.
@@ -60,6 +64,21 @@ merged when this branch was handed off; the merge probe against that `main` answ
   ruled inside the wave and is small, the wave repairs a defect the operator reported, and a separate design pull request would add
   one more landing to a stalled line. The brief set one pull request; the next wave that needs a new spec puts the design first.
   The proof reason is covered by the operator's standing yes.
+
+## Review fix round 1
+
+The first review found two places where ccd and the server were each green alone and disagreed together, and five small items.
+
+| Item | What it became |
+|---|---|
+| F1 | The server accepts the ref view's `origin/<rest>` arm; a new case runs ccd's own answer for every arm of a name's resolution through the server's shape check (W88-M15); M5 re-argued and still equivalent |
+| F2 | An unmeasured ancestry check marks the answer bounded, with two additive fields (`counts.unmeasured`, `shallow`); the reader says shallow or not finished; such an answer is not cached, so Retry asks again (W88-M16) |
+| F3 | The landing-address guard deleted: no case reaches it |
+| F4 | A server with no where route is its own word, shown with the reader's standing sentence for a server that is behind |
+| F5 | A path beginning with a dash asks nothing: one decision case |
+| F6 | The refs line says what it counts: refs, a branch with a local and an origin copy counting twice |
+| F7 | Four corrections in the spec and the plan |
+| R1 | Accepted as built; the coordinator files the follow-up |
 
 ## Rollout
 
