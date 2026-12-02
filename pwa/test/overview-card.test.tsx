@@ -855,7 +855,7 @@ describe("the card's CSS (wave H)", () => {
 
   it('the chevron shows on hover and focus with a fine pointer, and always with a coarse one; hidden by visibility', () => {
     expect(visibilityOf('.overview .insp-fold .insp-fold-chevron'), 'hidden at rest').toBe('hidden');
-    expect(visibilityOf('.overview .insp-fold:hover .insp-fold-chevron'), 'on hover').toBe('visible');
+    expect(visibilityOf('.overview .insp-fold:hover .insp-fold-chevron', '@media (hover: hover)'), 'on hover').toBe('visible');
     expect(visibilityOf('.overview .insp-fold:focus-visible .insp-fold-chevron'), 'on keyboard focus').toBe('visible');
     expect(visibilityOf('.overview .insp-fold .insp-fold-chevron', '@media (hover: none), (pointer: coarse)'), 'touch').toBe('visible');
     // Never `display: none`: the heading would move when the chevron appears.
@@ -885,9 +885,10 @@ describe("the card's CSS (wave H)", () => {
   });
 
   it('a door row takes a rounded highlight under the pointer and on keyboard focus, its ink beside its ground', () => {
-    for (const sel of ['.overview .insp-doors .insp-link:not(:disabled):hover', '.overview .insp-doors .insp-link:focus-visible']) {
-      expect(bodyOf(sel), sel).toMatch(/background:\s*var\(--bg-hover\)/);
-      expect(bodyOf(sel), sel).toMatch(/color:\s*var\(--ink-primary\)/);
+    for (const [sel, at] of [['.overview .insp-doors .insp-link:not(:disabled):hover', '@media (hover: hover)'],
+      ['.overview .insp-doors .insp-link:focus-visible', '']] as const) {
+      expect(bodyOf(sel, at), sel).toMatch(/background:\s*var\(--bg-hover\)/);
+      expect(bodyOf(sel, at), sel).toMatch(/color:\s*var\(--ink-primary\)/);
     }
     expect(bodyOf('.overview .insp-doors .insp-link')).toMatch(/border-radius:\s*var\(--r-md\)/);
     expect(bodyOf('.overview .insp-doors .insp-link')).toMatch(/text-decoration:\s*none/);

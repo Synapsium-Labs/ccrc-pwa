@@ -368,7 +368,7 @@ export function HelpersList({ view, reports, onReport, oneLine = false }: {
   view: HelpersView;
   reports: Readonly<Record<string, HelperReportView>>;
   onReport: (id: string) => void;
-  /** Each row on one line (`HelperRow`'s `oneLine`): the overview card's. */
+  /** Each row on one line, as the overview card draws it (the `oneLine` of `HelperRow`). */
   oneLine?: boolean;
 }): ReactNode {
   const [foldOpen, setFoldOpen] = useState(false);

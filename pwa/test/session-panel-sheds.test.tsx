@@ -194,11 +194,14 @@ function panel(width: number, set = REFINED_SET): HTMLElement {
   act(() => navigate('/s/coord-a'));
   act(() => getSessionStore('coord-a').getState().apply({ type: 'workflows', workflows: [], ...HELPERS } as SessionStreamMsg));
   const r = render(<SkinSetProvider set={set}><CommandLayer openNewSession={() => {}} /><SessionScreen id="coord-a" store={store} fleet={fleet} /><ToastHost /></SkinSetProvider>);
-  // The Helpers head first (the strip under the transcript on a phone; the card's section at a desk is always open), then the
-  // card by its door, then the finished fold. A finished row is left closed, so no report is asked.
+  // The Helpers head first (the strip under the transcript on a phone), then the card by its door, then the card's Helpers
+  // section from its heading at a desk (it starts folded since desktop polish wave 221), then the finished fold. A finished
+  // row is left closed, so no report is asked.
   const strip = r.container.querySelector<HTMLElement>('.chat-strips .helpers-strip');
   if (strip !== null) fireEvent.click(within(strip).getByRole('button', { name: /^Helpers/ }));
   fireEvent.click(r.container.querySelector<HTMLElement>('.chat .overview-handle') ?? r.container.querySelector<HTMLElement>(".chat-head [data-command='toggle-overview']")!);
+  const cardHelpers = document.body.querySelector<HTMLElement>('#overview [data-section="helpers"] .insp-fold[aria-expanded="false"]');
+  if (cardHelpers !== null) fireEvent.click(cardHelpers);
   for (const b of document.body.querySelectorAll<HTMLElement>('.helpers-fold-toggle[aria-expanded="false"]')) fireEvent.click(b);
   expect(document.body.querySelectorAll('.helpers-fold-toggle[aria-expanded="true"]').length, 'the finished fold is open').toBeGreaterThan(0);
   return document.body;

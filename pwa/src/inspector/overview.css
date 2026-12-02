@@ -170,9 +170,14 @@
 .overview .insp-fold .insp-fold-chevron {
   visibility: hidden;
 }
-.overview .insp-fold:hover .insp-fold-chevron,
 .overview .insp-fold:focus-visible .insp-fold-chevron {
   visibility: visible;
+}
+/* A hover only where the pointer can hover (`hover-states.test.ts`). */
+@media (hover: hover) {
+  .overview .insp-fold:hover .insp-fold-chevron {
+    visibility: visible;
+  }
 }
 @media (hover: none), (pointer: coarse) {
   .overview .insp-fold .insp-fold-chevron {
@@ -242,12 +247,17 @@
   text-decoration: none;
   text-align: start;
 }
-.overview .insp-doors .insp-link:not(:disabled):hover,
 .overview .insp-doors .insp-link:focus-visible,
-.overview .helpers-strip .helper-open:hover,
 .overview .helpers-strip .helper-open:focus-visible {
   color: var(--ink-primary);
   background: var(--bg-hover);
+}
+@media (hover: hover) {
+  .overview .insp-doors .insp-link:not(:disabled):hover,
+  .overview .helpers-strip .helper-open:hover {
+    color: var(--ink-primary);
+    background: var(--bg-hover);
+  }
 }
 .overview .helpers-strip .helper-open {
   border-radius: var(--r-md);
