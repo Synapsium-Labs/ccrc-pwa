@@ -141,7 +141,16 @@ resolves physically inside the leaf. It refuses when the target is outside, as t
 - A token whose bound inode changed: refused.
 - The shipped cap value is pinned (update the D-6860 test).
 
-**Growth:** about +25.
+**As built (smaller than the plan above):** no `dev:ino` list is bound and no `find -inum` is run.
+- The audit reads a directory this uid owns and cannot read or search as opaque (`_WS_WALK_OPAQUE`, in the collector's
+  idle walk and its two checkout questions): its own entry and ctime count, nothing under it is walked, and no mode
+  changes. The token already binds those ctimes and the entry count, so a chmod or an entry made or removed in one mints
+  another token.
+- `_ws_leaf_remove` unlocks (`u+rx`, pre-order, this uid's directories only) after its identity checks and before its
+  checkout question, for every caller. The collector reaches it at step 6, after every token compare, and the tail
+  after its kill and users probe. What the opaque read could not see is asked there, with full sight.
+
+**Growth:** about +25 (as built: +5).
 
 ## PR 4 — the collector's pressure floor (spec §4.2)
 
