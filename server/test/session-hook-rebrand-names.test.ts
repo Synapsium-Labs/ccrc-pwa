@@ -153,6 +153,13 @@ describe('4. a child never creates a workspace, under either name', () => {
       expect(fire(TOP, command), `top-level, ${names}: ${command}`).toBeNull();
     }
   }, 60_000);
+  // Kit W3 PR B: the person's hand run is a child's never, under either name, with its own reason.
+  it('`kit-run` gets the hand-run deny, a top-level session is not asked', () => {
+    for (const [names, command] of BOTH((c) => `${c} kit-run --kit x`)) {
+      expect(fire(CHILD, command), `${names}: ${command}`).toContain('`ccd kit-run` is the person\'s own hand run');
+      expect(fire(TOP, command), `top-level, ${names}: ${command}`).toBeNull();
+    }
+  }, 60_000);
 });
 
 describe('5. the mail hold reads the second names', () => {

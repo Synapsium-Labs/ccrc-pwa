@@ -483,8 +483,9 @@ describe('the client stays closed', () => {
     // and ten.
     // `programme.outcome` (Flows wave 3b, shadow only) to one hundred and eleven. `comments.list`, `comments.read` and
     // `comments.answer` (section comments SC3: the list's pair in the query, the read's body built over `{}` and the answer's
-    // the `calls.record` rule, each pair appended last) to one hundred and fourteen.
-    expect(routeKeys().size).toBe(114);
+    // the `calls.record` rule, each pair appended last) to one hundred and fourteen. `kit.route` (Kit W3 PR B: the hand run's kit
+    // read, two query keys, no body, no splice, no fill) to one hundred and fifteen.
+    expect(routeKeys().size).toBe(115);
     // The call record's fill is the one that REFUSES a caller's identity (D-8126): it tests the stripped copy for both keys and
     // refuses, then derives the pair from the pane and appends it LAST, byId then byUuid (review 2039 F7, review 3245 A2). Each
     // slice below ends at its own block's closing `fi`, so a later block's splice (`runs.review-rounds`) cannot satisfy it

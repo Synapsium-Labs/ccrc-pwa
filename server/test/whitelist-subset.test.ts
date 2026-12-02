@@ -742,6 +742,7 @@ describe('layer 2c — exact argv, not just prefix compliance (mutation-sweep fi
     docsFolderRead: ['docs-folder-read', '--label', 'notes', '--op', 'tree'],
     // Kit W1 A6: the read-only census of the account homes, `--all` its one flag.
     kitHomes: ['kit-homes', '--all'],
+    kitLaunches: ['kit-launches', '--all'],
   };
 
   it.each(Object.keys(CCD_ARGV) as (keyof typeof CCD_ARGV)[])('%s builds the exact argv, token for token', (key) => {

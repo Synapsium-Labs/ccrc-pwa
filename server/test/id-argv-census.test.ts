@@ -85,6 +85,8 @@ const ID_BUILDERS = {
   docsFolderList: 'no-id', docsFolderAdd: 'no-id', docsFolderRemove: 'no-id', docsFolderRead: 'no-id',
   // Kit W1 A6: the census of the account homes takes no id.
   kitHomes: 'no-id',
+  // Kit W3 PR B: the census of the live kit launches takes no id.
+  kitLaunches: 'no-id',
 } as const satisfies Record<keyof typeof CCD_ARGV, 'id' | 'no-id'>;
 
 type IdBuilder = {

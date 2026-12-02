@@ -98,7 +98,7 @@ describe('the deny files name every command by both its names', () => {
     for (const rules of [CHILD_DENY_RULES, childDenyRules('upstream-a')]) {
       const ccdTwins = twin(rules, CCD, OVD);
       const ccrcTwins = twin(rules, CCRC, OVERLORD);
-      expect(ccdTwins.length).toBe(FORBIDDEN_CCD_VERBS.length + 1);   // the SAFETY verbs and ws-add
+      expect(ccdTwins.length).toBe(FORBIDDEN_CCD_VERBS.length + 2);   // the SAFETY verbs, ws-add and kit-run (Kit W3 PR B)
       expect(ccrcTwins).toEqual([`Bash(${OVERLORD} update:*)`, `Bash(${OVERLORD} rollback:*)`, `Bash(${OVERLORD} rollout:*)`]);
       for (const r of [...ccdTwins, ...ccrcTwins]) expect(rules, r).toContain(r);
     }
@@ -152,6 +152,8 @@ describe('the bash and jq copies are held equal to commandNames', () => {
     expect(line(hook, '"quiz\\tccrc quiz-record"')).toContain(`(test(WB + "${alt('ccrc')}" + NW) and test(EXPV + QZR))`);   // the variable-program clause
     expect(line(hook, 'CCD_DOOR_RE=${GH_MERGE_RE')).toContain(`?${ere('ccd')}[ \\t]+pr-admin-merge`);
     expect(line(hook, 'CCD_WSADD_RE=${GH_MERGE_RE')).toContain(`?${ere('ccd')}[ \\t]+ws-add`);
+    // Kit W3 PR B: the child's hand-run deny reads both names too.
+    expect(line(hook, 'CCD_KITRUN_RE=${GH_MERGE_RE')).toContain(`?${ere('ccd')}[ \\t]+kit-run`);
   });
 
   it('the deny-file installer writes each head under both names', () => {

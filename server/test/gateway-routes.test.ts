@@ -332,7 +332,8 @@ describe('the credential never leaks', () => {
     const all = [...answers, ...lines].join('\n');
     expect(all).not.toContain(CRED);
     expect(all).not.toContain(CRED_DIGEST);
-  });
+    // Three whole servers in one case: about 1.3 s on an idle box, past the suite's 20 s twice in loaded batch runs.
+  }, 60_000);
 });
 
 describe('the tools door', () => {

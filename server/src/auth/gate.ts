@@ -5,7 +5,7 @@ import { SESSION_COOKIE, expireCookie, parseCookies } from './cookie.js';
 import type { SessionStore } from './sessions.js';
 
 /**
- * THE GATE. One `onRequest` hook stands in front of all 378 routes, the static
+ * THE GATE. One `onRequest` hook stands in front of all 379 routes, the static
  * wildcard, the SPA fallback and all three websocket upgrades.
  *
  * ONE HOOK, NOT A PER-ROUTE CHECK, and that is the whole design: a route added
@@ -719,6 +719,11 @@ export const EXEMPT: ReadonlyMap<string, string> = new Map([
     "the hook's reports: box token and attribution — it records what the session did and moves an operator message to picked up; " +
     "box-token gated in its own onRequest whatever the flag, no cookie accepted, the path's session the sender, attribution " +
     'checked against the registry, a message moved only when it is that session\'s own'],
+  // The hand run's kit read (Kit W3 PR B; the coordinator's ruling on Kit W3's open choice 9): `ccrc run`'s one read.
+  ['GET /api/kit/route',
+    "the hand run's kit: box token — its one caller is `ccrc run`, the operator's own shell on the fleet box through " +
+    'ccrc-api, which holds the token and no cookie; box-token gated in its own onRequest whatever the flag, no cookie ' +
+    "accepted; it writes nothing and answers the plain role's composed route value, names and versions only"],
   // The card door (Overlord §3.3.3, W1a): a session reads its own card, page by page.
   ['GET /api/sessions/:id/card',
     "a session reads its own card: box token and attribution — box-token gated in its own onRequest whatever the flag, no " +

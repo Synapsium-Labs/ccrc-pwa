@@ -222,7 +222,7 @@ describe('ccrc: dispatch and usage', () => {
     // owns what it does, this line owns that an operator can find it.
     const home = mkTmp('ccrc-cli-usage-verbs-');
     const r = runCcrcRaw(home, ['-h']);
-    expect(r.stdout).toMatch(/usage: ccrc \{doctor\|status\|adopt\|wrappers\|account\|memory\|models\|codex\|install\|update\|rollback\|versions\|channel\|rollout\|uninstall\|backup\|coordination-snapshot\|settings\|logs\|passwd\|auth\|expose\|token\|restamp\|version\|watchdog\|history\|test\|testbox-admin\|quiz-record\}/);
+    expect(r.stdout).toMatch(/usage: ccrc \{doctor\|status\|adopt\|wrappers\|account\|memory\|models\|codex\|install\|update\|rollback\|versions\|channel\|rollout\|uninstall\|backup\|coordination-snapshot\|settings\|logs\|passwd\|auth\|expose\|token\|restamp\|version\|watchdog\|history\|test\|testbox-admin\|quiz-record\|run\}/);
     // `settings` joined it with the box settings view (D-6914): the read-only verb that prints and records what the box's
     // settings resolve to, by display class. It sits after `coordination-snapshot`, which `install-census` pins right after `backup`.
     // `server/test/ccrc-settings-verb.test.ts` owns what it does; this row owns that an operator can find it.
@@ -236,6 +236,9 @@ describe('ccrc: dispatch and usage', () => {
     // dispatch line that execs ccd/ccrc-quiz-record, its paragraph (_usage_quiz_paragraph) reached beside test's.
     // `server/test/ccrc-quiz-record.test.ts` owns what it does.
     expect(r.stdout).toMatch(/^ {2}quiz-record {2}record a replay quiz run, by hand outside any session or pane:$/m);
+    // `run` joined it with Kit W3 PR B: the person's hand run with the plain role's kit, last. `server/test/ccrc-run.test.ts`
+    // owns what it does; this row owns that an operator can find it.
+    expect(r.stdout).toMatch(/^ {2}run {7}\[--project <p>\] \[--wrapper <lane>\]: start Claude Code here, in$/m);
     // codex bridge Stage 2's whole-wave addendum (U-1): the paragraph names each mode's tiers, and `switch`.
     expect(r.stdout).toMatch(/^ {2}codex {5}run a Codex lane's tiers - in litellm mode its LiteLLM gateway$/m);
     expect(r.stdout.replace(/\s+/g, ' ')).toContain('in direct mode its bridge alone');

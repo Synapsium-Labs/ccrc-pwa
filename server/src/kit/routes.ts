@@ -1,4 +1,5 @@
-// L4 delivery, context C12 (Kit): the kit's six operator doors (Kit W1, Task A8; spec §10, "every write is the signed-in operator's").
+// L4 delivery, context C12 (Kit): the kit's six operator doors (Kit W1, Task A8; spec §10, "every write is the signed-in operator's"),
+// and one box-token read for `ccrc run` (Kit W3 PR B).
 //
 //   GET  /api/kit                      the store view (packages, sources, layers), the gateway's record (Kit W4) and the newest 50 events
 //   GET  /api/kit/drift                every live session's home against the kit it would get, with the census counts
@@ -6,6 +7,11 @@
 //   POST /api/kit/seed                 the seed, apply: re-reads the census and refuses `census-changed` when a count or the plan digest moved
 //   PUT  /api/kit/layers/:scope/:key   one layer's package names (role: a `FleetRole`, refused `seed-first` before the seed; project: the registry's project grammar)
 //   PUT  /api/kit/sources/:name        one source's trust
+//   GET  /api/kit/route                the kit a hand run starts with (`?role=plain&project=<p>`): `{ route }`, the composed route
+//                                      value `kitHandRouteOf` decides. BOX TOKEN, whatever the flag, no cookie accepted: its one
+//                                      caller is `ccrc run`, the operator's own shell on the fleet box through `ccrc-api`, which
+//                                      holds the token and no session (the coordinator's ruling on Kit W3's open choice 9). It
+//                                      writes nothing and answers names and versions only, the same text a minted route carries.
 //
 // THE GATES. The three reads carry no account gate: the server's session gate covers them while sign-in is armed, and they work
 // dark, like the other operator reads. Every write asks the account gate (`accounts/gate.ts`), so each refuses `auth-off` while
@@ -13,7 +19,8 @@
 // also needs `kit-homes-v1`, the census verb's cap), a layer write only when it WIDENS (`layerWidens`: it names a package the
 // stored row does not), a source only when it sets `trusted` true. A layer write asks the gate twice: once first, with no
 // step-up, so the caller is known before any body or store is read, and again with the step-up only when the write widens,
-// which no one can know before the stored row is read. No door consults the box token.
+// which no one can know before the stored row is read. No operator door consults the box token; the hand run's read is the one
+// door that does, and it asks no account gate (its caller has no session).
 //
 // DECIDE IN L1, ACT HERE. The handlers read (the store, the census, the live fleet, the launch-profile lane's roles), ask the
 // deciders (`seededOf`, `roleLayersHeldOf`, `layerWidens`, `layerRefusalOf`, `layerSeedRefusalOf`, `seedOf`, `driftOf`, `decideKit`) and pass the verdict to the store's
@@ -28,23 +35,26 @@
 // text a ccd or a home could shape (a census `detail`, a name) leaves through the one answer hook, which masks these three GETs
 // (`MASKED_GET_ROUTES`) and every write's answer.
 import type { DatabaseSync } from 'node:sqlite';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { FleetSession } from '../../../shared/api.js';
 import { FLEET_ROLES, isFleetRole, type FleetRole } from '../../../shared/fleetRoles.js';
 import {
   KIT_LAYER_SCOPES, type CensusHome, type GatewayRecordView, type KitDriftAnswer, type KitLayer, type KitLayerScope, type KitSeedAnswer,
-  type KitStoreAnswer,
+  type KitStoreAnswer, type LaunchCensusEntry,
 } from '../../../shared/kit.js';
 import { isWsProject } from '../../../shared/slug.js';
 import type { AccountGate } from '../accounts/gate.js';
 import { KIT_HOMES_CAP } from '../ccdargv.js';
 import type { RunCcd } from '../coord/ports.js';
+import { MAIL_TOKEN_HEADER, TOKEN_DETAIL, checkMailToken, type BoxTokenHolder } from '../coord/token.js';
 import type { FleetState } from '../fleetstate.js';
 import { refuseRoute } from '../refuse.js';
 import { measuredWrapperOf, rowStanding, type RowStandingFacts } from '../sessionReading.js';
 import { decideKit, layerRefusalOf, layerSeedRefusalOf, layerWidens, roleLayersHeldOf, seededOf, type KitStoreView } from './decideKit.js';
 import { driftHomesOf, driftOf, type DriftSession } from './driftOf.js';
+import { KIT_HAND_ROLE, kitHandRouteOf } from './handRoute.js';
 import { readHomeCensus } from './homeCensus.js';
+import { readLaunchCensus } from './launchCensus.js';
 import { kitPinViewIn, type KitPinFacts } from './kitRoute.js';
 import { applySeed, kitEvents, kitStoreView, setLayer, setSourceTrust, type KitRead } from './kitStore.js';
 import { seedExpectationMatches, seedExpectationOf, seedOf } from './seedOf.js';
@@ -71,6 +81,8 @@ export interface KitRouteDeps {
   readonly now: () => number;
   /** The credential gateway's in-memory record (Kit W4; `gatewayRoutes.ts#GatewayShadowRing.view`), answered as `gateway`. */
   readonly gateway: () => GatewayRecordView;
+  /** The box token `GET /api/kit/route` checks (`checkMailToken`); null when this server was given none (`unconfigured`). */
+  readonly mailToken: () => string | BoxTokenHolder | null;
 }
 
 type View = Extract<KitRead<KitStoreView & { layers: readonly KitLayer[]; seededAt: number | null }>, { kind: 'read' }>['value'];
@@ -134,6 +146,11 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     const lane = deps.profileRoles();
     const pins = deps.kitPins();
     const census = new Map<string, CensusHome>(line.homes.map((h) => [h.account, h]));
+    // Kit W3 PR B: what each live launch's own settings file loads (`ccd kit-launches --all`). A ccd without the verb is asked
+    // nothing and no row claims a launch file; a census that cannot be read reads `unmeasured` on every live row, never clean.
+    const lc = await readLaunchCensus(deps.runCcd, deps.fleetState());
+    const launchOf = (id: string): LaunchCensusEntry | 'unmeasured' | undefined =>
+      lc.kind === 'ccd-too-old' ? undefined : lc.kind === 'unreadable' ? 'unmeasured' : lc.line.launches.find((l) => l.id === id) ?? 'unmeasured';
     const seeded = seededOf(view);
     const layerOf = (scope: KitLayerScope, key: string): KitLayer | null => view.layers.find((l) => l.scope === scope && l.key === key) ?? null;
     const rows = fleet.filter((s) => rowStanding(s) !== 'gone').map((s) => {
@@ -143,7 +160,7 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
       const row = driftOf(session, census, (role) => decideKit({
         role, profile: FLEET_ROLES[role].launchProfile, roleLayer: layerOf('role', role), projectLayer: layerOf('project', s.project),
         flowPackages: [], store: view,
-      }), seeded, line.ccrcPackage, pin);
+      }), seeded, line.ccrcPackage, pin, launchOf(s.id));
       return { ...row, pin };
     });
     // The drift's own count of its homes (the parts a row reports on), not the seed's.
@@ -228,5 +245,24 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     if (!w.ok) return reply;
     if (w.value === 'absent') return refuseRoute(reply, 'unknown-source');
     return { ok: true, name, trusted };
+  });
+
+  app.get('/api/kit/route', {
+    onRequest: async (req: FastifyRequest, reply: FastifyReply) => {
+      const verdict = checkMailToken(deps.mailToken(), req.headers[MAIL_TOKEN_HEADER], 'GET /api/kit/route');
+      if (verdict !== 'ok') return refuseRoute(reply, 'unauthenticated', { detail: TOKEN_DETAIL[verdict] });
+      return undefined;
+    },
+  }, async (req, reply) => {
+    const q = isRecord(req.query) ? req.query : {};
+    if (q['role'] !== KIT_HAND_ROLE) return refuseRoute(reply, 'bad-role', { detail: `a hand run starts with the ${KIT_HAND_ROLE} role's kit only` });
+    const project = q['project'];
+    if (typeof project !== 'string' || !isWsProject(project)) return refuseRoute(reply, 'bad-project');
+    const got = viewOf(reply);
+    if (got === null) return reply;
+    const d = kitHandRouteOf({ project, layers: got.view.layers, store: got.view });
+    if (d.kind === 'refused') return refuseRoute(reply, 'kit-refused', { refusal: d.refusal });
+    if (d.kind === 'none') return refuseRoute(reply, 'kit-refused', { refusal: 'none' });
+    return { ok: true, route: d.value };
   });
 }

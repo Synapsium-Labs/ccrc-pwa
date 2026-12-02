@@ -21,7 +21,7 @@ import { refuseRoute } from '../refuse.js';
 import { INBOX_SERVED_BANDS, parseMessageId, type InboxAnswer } from '../../../shared/overlordInbox.js';
 import type { DesignationRead } from '../../../shared/overlord-designation.js';
 import type { OperatorModelStore } from '../operatorModel/store.js';
-import { MAIL_TOKEN_HEADER, checkMailToken, type BoxTokenHolder } from './token.js';
+import { MAIL_TOKEN_HEADER, TOKEN_DETAIL, checkMailToken, type BoxTokenHolder } from './token.js';
 import { doorRow, type OverlordDoorRow } from './overlordDoors.js';
 import { callerGenerationOf, type overlordGateRun } from './overlordGateRun.js';
 import { acknowledgeVerdict, composeInbox, inboxProbeSourceOf, type GenerationFact } from './overlordInbox.js';
@@ -46,12 +46,8 @@ export interface OverlordInboxRoutesDeps {
 }
 
 const IDENTITY_RE = /^[A-Za-z0-9_-]{1,128}$/;
-/** Each box-token verdict's detail (the history door answers the same words). */
-export const TOKEN_DETAIL = {
-  legacy: `no box token presented: this lane takes the box token (${MAIL_TOKEN_HEADER}) and nothing else`,
-  bad: 'wrong box token',
-  unconfigured: 'no box token is configured on this server: this lane fails shut, it does not fail open',
-} as const;
+/** Each box-token verdict's detail, owned by `./token.js` beside the check; re-exported for the history, sequence and board doors. */
+export { TOKEN_DETAIL };
 
 /** The caller's pair, from the query of a `GET` or the body of a `POST`: a shape check only, answered before the gate (the
  *  history door's too). */

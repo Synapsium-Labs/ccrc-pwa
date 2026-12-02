@@ -140,6 +140,9 @@ export const DOOR_REFUSAL_WORDS: Readonly<Record<KitDoorRefusal | GateWord, stri
   'census-unreadable': 'The fleet box could not read the account homes.',
   'ccd-too-old': "The fleet box's ccd is too old to read the account homes. Update the fleet box.",
   'fleet-unmeasured': 'The fleet could not be listed just now, so the sessions were not compared.',
+  // The hand run's kit read (`GET /api/kit/route`, Kit W3 PR B) is a box-token door this console never calls; the sentence is
+  // here because the map is keyed by every kit door word.
+  'kit-refused': 'The kit for that project could not be worked out from the stored layers.',
   'auth-off': 'Sign-in is off on this box, so the kit cannot be changed from here.',
   'insecure-origin': 'This console is not on a secure address, so the kit cannot be changed from here.',
   'unauthenticated': 'You are not signed in. Sign in, then try again.',
