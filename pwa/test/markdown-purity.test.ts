@@ -47,9 +47,13 @@ const ROOTS: readonly string[] = [
  * The shared kernel files the closure reaches, relative to the package: the one UTF-8 byte counter, which
  * `markdownGuard.ts` re-exports (desktop-polish server carry, row 27), and the tracker rule core (X2 P5.2, D-9183),
  * which `trackerLinkJob.ts` imports and which is split from `shared/docsTracker.ts` so that it can. Both import
- * nothing, so they add no specifier.
+ * nothing, so they add no specifier. And the section line check (section comments SC4, D-9238), which `renderTree.ts`'s
+ * headings job imports and which is split from `shared/docComments.ts` so that it can, with the one file it imports,
+ * `shared/unprintable.ts` (its `stripLine`), which imports nothing.
  */
-const SHARED_FILES: readonly string[] = ['../shared/utf8.ts', '../shared/docsTrackerRule.ts'];
+const SHARED_FILES: readonly string[] = [
+  '../shared/utf8.ts', '../shared/docsTrackerRule.ts', '../shared/docHeadingLines.ts', '../shared/unprintable.ts',
+];
 const ALLOWED_PACKAGES: ReadonlySet<string> = new Set([
   'unified', 'remark-parse', 'remark-gfm', 'remark-rehype', 'hast', 'mdast', '@synapsium-labs/pinax-lib/render',
   'hast-util-from-html',
@@ -60,7 +64,10 @@ const PARSER_HOME = 'src/lib/renderTree.ts';
 /** The file a relative specifier names, or `undefined` when no `.ts`/`.tsx` file answers it. */
 function resolveRelative(from: string, spec: string): string | undefined {
   const base = path.resolve(path.dirname(from), spec);
-  return [`${base}.ts`, `${base}.tsx`, base, path.join(base, 'index.ts')]
+  // A `shared/` file names a sibling as `./x.js`, as the server's module resolution needs, and TypeScript reads it as `./x.ts`
+  // (`shared/docHeadingLines.ts`'s import of `./unprintable.js`, SC4); so does this walk.
+  const fromJs = base.endsWith('.js') ? [`${base.slice(0, -3)}.ts`] : [];
+  return [...fromJs, `${base}.ts`, `${base}.tsx`, base, path.join(base, 'index.ts')]
     .find((p) => /\.tsx?$/.test(p) && existsSync(p));
 }
 

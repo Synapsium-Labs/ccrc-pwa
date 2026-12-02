@@ -31,7 +31,7 @@
 // check does not accept is left out, and the label is the check's own, never the rendered text.
 import { fromHtml } from 'hast-util-from-html';
 import type { Element, ElementContent, Root, RootContent } from 'hast';
-import { headingAtSourceLines, sourceLines } from '../../../shared/docComments';
+import { headingAtSourceLines, sourceLines } from '../../../shared/docHeadingLines';
 
 export type MdBlockKind = 'heading' | 'list' | 'quote' | 'fence' | 'code' | 'other';
 
