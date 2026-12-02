@@ -16,6 +16,7 @@ import {
 } from '../../../shared/docs';
 // A type-only import, erased at build time: lib/api.ts imports this module, so a value import back would be a cycle.
 import type { ApiError } from '../lib/api';
+import type { WhereWord } from './branchFallback';
 import type { RangeLoader } from './range/readRange';
 
 /** What a loader answers when the server did not answer a page or a docs word (spec 4.3, 4.7):
@@ -197,15 +198,16 @@ export function docsRetryPlan(body: DocsFailureBody): DocsRetryPlan {
   return { kind: 'auto', afterMs: word === 'caps-unknown' ? DOCS_CAPS_UNKNOWN_RETRY_MS : 0 };
 }
 
-/** The docs word a not-ok answer reads as, for a decision that takes words: a docs word is itself, and each client slot is the
- *  nearest word (W88's where ask: sign-in lost, a link that did not answer, a pre-Docs route, an unexpected response). The slot's
- *  own sentence is still what a page says; this is classification only. */
-export function docsWhereWord(notOk: DocsNotOk): DocsFailure {
+/** The word a not-ok answer reads as, for a decision that takes words: a docs word is itself, and each client slot is the
+ *  nearest word (W88's where ask: sign-in lost, a link that did not answer, an unexpected response). A server with no where
+ *  route keeps a word of its own, `no-docs-route`: it is not the fleet box's `unsupported` (its ccd lacking the lookup), and
+ *  the two have different remedies. The slot's own sentence is still what a page says; this is classification only. */
+export function docsWhereWord(notOk: DocsNotOk): WhereWord {
   switch (notOk.s) {
     case 'failed': return notOk.body.failure;
     case 'auth': return 'unauthenticated';
     case 'unreachable': return 'link-failed';
-    case 'no-docs-route': return 'unsupported';
+    case 'no-docs-route': return 'no-docs-route';
     case 'unexpected-response': return 'malformed-answer';
   }
 }

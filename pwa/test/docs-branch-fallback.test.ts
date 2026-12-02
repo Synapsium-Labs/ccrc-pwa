@@ -70,6 +70,11 @@ describe('ask: where the lookup is asked', () => {
   it('case 1 never asks on a ref view', () => {
     expect(branchFallback(base({ url: `${SPEC}?ref=branch-a`, tree: OK })).answer).toBe('none');
   });
+  it('F5: a page path that begins with a dash is never looked up (ccd and the server refuse it): today\'s not found', () => {
+    expect(branchFallback(base({ url: '/docs/project-a/specs/-x.md' })).answer).toBe('none');
+    expect(branchFallback(base({ url: '/docs/project-a/specs/-x.md?ref=branch-a', tree: GONE })).answer).toBe('none');
+    expect(branchFallback(base({ url: '/docs/project-a/specs/sub/-x.md' })).answer).toBe('ask');   // only the path's first character
+  });
   it('a loading tree and another failure match no arm', () => {
     expect(branchFallback(base({ tree: { s: 'loading' } })).answer).toBe('none');
     expect(branchFallback(base({ tree: { s: 'failed', failure: 'git-failed', resolved: false, hint: false } })).answer).toBe('none');
@@ -162,8 +167,42 @@ describe('line', () => {
     expect(branchFallback(base({ where: okWhere({ carriers: [], bounded: true, counts: { ...counts, checked: 5000 } }) })))
       .toMatchObject({ reason: { kind: 'comparisons' } });
   });
+  describe('F2: the bounded line\'s reason, in the order refs, shallow, unmeasured, comparisons', () => {
+    const counts = { refs: 3, checked: 3, unaddressable: 0, sides: 1, touched: 0 };
+    const line = (over: Partial<DocsWhereOk>): FallbackAnswer =>
+      branchFallback(base({ where: okWhere({ carriers: [], bounded: true, ...over }) }));
+    const reason = (over: Partial<DocsWhereOk>): unknown => (line(over) as { reason?: unknown }).reason;
+    it('shallow: the repository is shallow and a relation was not measured', () => {
+      expect(line({ counts: { ...counts, unmeasured: 1 }, shallow: true }))
+        .toEqual({ answer: 'line', line: 'bounded', reason: { kind: 'shallow' }, failure: null });
+    });
+    it('unmeasured: a relation was not measured and the repository is not shallow (or does not say)', () => {
+      expect(reason({ counts: { ...counts, unmeasured: 2 }, shallow: false })).toEqual({ kind: 'unmeasured' });
+      expect(reason({ counts: { ...counts, unmeasured: 2 } })).toEqual({ kind: 'unmeasured' });
+    });
+    it('a shallow repository with no relation left unmeasured is not the shallow reason', () => {
+      expect(reason({ counts: { ...counts, unmeasured: 0 }, shallow: true })).toEqual({ kind: 'comparisons' });
+      expect(reason({ counts, shallow: true })).toEqual({ kind: 'comparisons' });
+    });
+    it('an older ccd that omits both fields reads as comparisons', () => {
+      expect(reason({ counts })).toEqual({ kind: 'comparisons' });
+    });
+    it('precedence: refs beats shallow, shallow beats unmeasured, unmeasured beats comparisons', () => {
+      const both = { counts: { ...counts, unmeasured: 1 }, shallow: true };
+      expect(reason({ ...both, counts: { ...both.counts, refs: 5000, checked: 4000 } })).toEqual({ kind: 'refs', checked: 4000, refs: 5000 });
+      expect(reason(both)).toEqual({ kind: 'shallow' });
+      expect(reason({ ...both, shallow: false })).toEqual({ kind: 'unmeasured' });
+      expect(reason({ ...both, counts: { ...counts, unmeasured: 0 }, shallow: false })).toEqual({ kind: 'comparisons' });
+    });
+  });
   it('an unsupported box is the older-box line', () => {
     expect(branchFallback(base({ where: { s: 'failed', failure: 'unsupported' } }))).toEqual({ answer: 'line', line: 'unsupported', failure: null });
+  });
+  it('F4: a server with no where route is its own word, an unmeasured line, never the fleet box\'s unsupported line', () => {
+    expect(branchFallback(base({ where: { s: 'failed', failure: 'no-docs-route' } })))
+      .toEqual({ answer: 'line', line: 'unmeasured', failure: 'no-docs-route' });
+    expect(branchFallback(base({ url: `${SPEC}?ref=branch-a`, tree: GONE, where: { s: 'failed', failure: 'no-docs-route' } })))
+      .toEqual({ answer: 'line', line: 'unmeasured', failure: 'no-docs-route' });
   });
   it.each(['git-timeout', 'git-failed', 'docs-busy', 'link-timeout', 'ccd-timeout', 'malformed-answer', 'unknown-project'] as DocsFailure[])(
     'failure %s is the unmeasured line naming it', (failure) => {

@@ -895,7 +895,8 @@ export interface DocsWhereSlot {
   /** Ask the lookup for the open page, once per page key: a no-op when the key has an entry, the page is no path page, or the
    *  loader has no `where`. The screen calls it only when the decision says `ask`. */
   ask(): void;
-  /** Retry on the line: forgets a failed ask for the open page's key and asks again. Any other entry stays. */
+  /** Retry on the line: forgets the held answer (a failed ask, or a bounded one whose line offers Retry) for the open page's
+   *  key and asks again. An ask still in flight stays. */
   retry(): void;
 }
 
@@ -952,7 +953,9 @@ export function useDocsWhere(page: DocsPageLocation | null, loaders: Partial<Doc
     ask,
     retry: () => {
       const k = whereKey(pageRef.current);
-      if (k === null || entries.current.get(k)?.s !== 'failed') return;
+      // A failed ask, or an answer that was bounded by a comparison that did not finish (its line offers Retry); an ask in flight stays.
+      const held = k === null ? undefined : entries.current.get(k);
+      if (k === null || held === undefined || held.s === 'loading') return;
       entries.current.delete(k);
       ask();
       bump();

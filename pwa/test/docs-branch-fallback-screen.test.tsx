@@ -292,7 +292,53 @@ describe('the line under today\'s view', () => {
     }));
     open(SPEC, w);
     await screen.findByText(MISSING);
-    expect(await screen.findByText('Docs checked the newest 4000 of 5000 branches.')).toBeInTheDocument();
+    // F6: the count is of refs, so a branch both here and on origin counts twice, and the words say so.
+    expect(await screen.findByText(
+      "Docs checked the newest 4000 of the repository's 5000 branch refs (a branch both here and on origin counts twice).")).toBeInTheDocument();
+  });
+
+  const COUNTS = { refs: 3, checked: 3, unaddressable: 0, sides: 1, touched: 0 };
+
+  it('F2: a shallow repository says Docs cannot compare a branch\'s two copies, and offers no Retry', async () => {
+    const w = world({ default: LACKING }, answer({ carriers: [], bounded: true, shallow: true, counts: { ...COUNTS, unmeasured: 1 } }));
+    open(SPEC, w);
+    await screen.findByText(MISSING);
+    expect(await screen.findByText(
+      "Other branches could not all be checked: the repository's history is shallow, so Docs cannot compare a branch's two copies, and trying again will not help.",
+    )).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('F2: a comparison that did not finish says so, and Retry asks again', async () => {
+    const w = world({ default: LACKING, 'ws/a': HAVING }, answer({ carriers: [], bounded: true, counts: { ...COUNTS, unmeasured: 1 } }));
+    open(SPEC, w);
+    await screen.findByText(MISSING);
+    expect(await screen.findByText(
+      "Other branches could not all be checked: comparing a branch's two copies did not finish in time.")).toBeInTheDocument();
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(w.where).toHaveBeenCalledTimes(1);
+    w.where.mockResolvedValue(answer({ carriers: [carrier('ws/a')] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(here()).toBe(`${SPEC}?ref=ws/a`));
+    expect(w.where).toHaveBeenCalledTimes(2);
+  });
+
+  it('the other bounded reasons offer no Retry (the comparison limit, the refs cut)', async () => {
+    const w = world({ default: LACKING }, answer({ carriers: [], bounded: true }));
+    open(SPEC, w);
+    await screen.findByText(MISSING);
+    await screen.findByText(/stopped at its limit of comparisons/);
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('F4: a server with no where route shows the standing "predates Docs" sentence, not the fleet box\'s, and no Retry', async () => {
+    const w = world({ default: LACKING }, { s: 'no-docs-route' } as never);
+    open(SPEC, w);
+    await screen.findByText(MISSING);
+    expect(await screen.findByText('Other branches could not be checked: This server predates Docs; update the server box.')).toBeInTheDocument();
+    expect(screen.queryByText(/the fleet box's ccd predates this check/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(here()).toBe(SPEC);
   });
 
   it('a bounded answer that read every ref names the comparison limit', async () => {

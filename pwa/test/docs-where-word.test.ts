@@ -12,7 +12,8 @@ describe('docsWhereWord', () => {
   it.each([
     [{ s: 'auth' }, 'unauthenticated'],
     [{ s: 'unreachable' }, 'link-failed'],
-    [{ s: 'no-docs-route' }, 'unsupported'],
+    // F4: a server with no where route is NOT the fleet box's `unsupported` (another remedy): it keeps a word of its own.
+    [{ s: 'no-docs-route' }, 'no-docs-route'],
     [{ s: 'unexpected-response', status: 502, contentType: '' }, 'malformed-answer'],
   ] as const)('the slot %j reads as %s', (slot, word) => {
     expect(docsWhereWord(slot)).toBe(word);

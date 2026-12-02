@@ -24,11 +24,15 @@ export type TreeFacts =
   | { s: 'ok'; listsPage: boolean }
   | { s: 'failed'; failure: DocsFailure; resolved: boolean; hint: boolean };
 
-/** The visit's `where` slot: not asked yet, an answer, or the failure word the ask ended in (`unsupported` included). */
+/** The word a failed where ask ended in: a docs word (`unsupported`, the fleet box's ccd lacking the lookup, included), or
+ *  `no-docs-route`, the server itself having no where route. The two stay apart: each has its own remedy. */
+export type WhereWord = DocsFailure | 'no-docs-route';
+
+/** The visit's `where` slot: not asked yet, an answer, or the word the ask ended in. */
 export type WhereState =
   | { s: 'unasked' }
   | { s: 'ok'; answer: DocsWhereOk }
-  | { s: 'failed'; failure: DocsFailure };
+  | { s: 'failed'; failure: WhereWord };
 
 export interface FallbackInput {
   readonly page: DocsPageLocation | DocsFolderLocation;
@@ -50,16 +54,28 @@ export type FallbackNote =
 /** Another carrier, drawn as text; `href` is null when the name fails the bare-ref rule. */
 export interface OtherCarrier { readonly name: string; readonly href: string | null }
 
-/** Which bound cut a `bounded` answer: the refs read stopped below the refs found, else the ancestry comparisons ran out. */
-export type BoundedReason = { kind: 'refs'; checked: number; refs: number } | { kind: 'comparisons' };
+/** Which bound cut a `bounded` answer, in this precedence: the refs read stopped below the refs found (`refs`); a shallow
+ *  repository left a name's two copies uncompared (`shallow`, which a retry cannot cure); a comparison was not measured for
+ *  another reason, such as a bound that ran out (`unmeasured`, which a retry may); else the comparisons ran out of their cap. */
+export type BoundedReason =
+  | { kind: 'refs'; checked: number; refs: number } | { kind: 'shallow' } | { kind: 'unmeasured' } | { kind: 'comparisons' };
+
+/** The reason a bounded answer names. `counts.unmeasured` and `shallow` are additive: an older ccd omits them, which reads as none. */
+function boundedReason(a: DocsWhereOk): BoundedReason {
+  if (a.counts.checked < a.counts.refs) return { kind: 'refs', checked: a.counts.checked, refs: a.counts.refs };
+  const unmeasured = (a.counts.unmeasured ?? 0) > 0;
+  if (unmeasured && a.shallow === true) return { kind: 'shallow' };
+  return unmeasured ? { kind: 'unmeasured' } : { kind: 'comparisons' };
+}
 
 export type FallbackAnswer =
   | { answer: 'ask'; project: string; section: DocSectionSlug; path: string }
   /** `capped`: the answer lists the lookup's cap of carriers, so more may lie past it. */
   | { answer: 'open'; href: string; note: FallbackNote; others: OtherCarrier[]; capped: boolean }
-  /** `unsupported`: the box lacks the lookup; `unmeasured`: it failed (`failure` names the word); `bounded`: not all measured. */
+  /** `unsupported`: the fleet box lacks the lookup; `unmeasured`: it failed (`failure` names the word, `no-docs-route` when the
+   *  server has no where route); `bounded`: not all measured. */
   | { answer: 'line'; line: 'unsupported'; failure: null }
-  | { answer: 'line'; line: 'unmeasured'; failure: DocsFailure }
+  | { answer: 'line'; line: 'unmeasured'; failure: WhereWord }
   | { answer: 'line'; line: 'bounded'; reason: BoundedReason; failure: null }
   | { answer: 'none' };
 
@@ -84,6 +100,9 @@ export function branchFallback(input: FallbackInput): FallbackAnswer {
   }
   if (input.reachedByFallback) return NONE;
   if (page.kind !== 'path' || page.dirSlash || page.at !== null || page.view !== 'effective') return NONE;
+  // ccd and the server refuse a path that begins with a dash (a file may be named `-x.md`, but it is never looked up): nothing
+  // is asked, and the page stays today's not found.
+  if (page.path.startsWith('-')) return NONE;
   let gone: string | null = null;
   if (page.ref === null) {
     if (tree.s !== 'ok' || tree.listsPage) return NONE;
@@ -109,9 +128,7 @@ export function branchFallback(input: FallbackInput): FallbackAnswer {
   const best = linked.find((c) => c.href !== null);
   if (best === undefined) {
     if (!a.bounded) return NONE;
-    const reason: BoundedReason = a.counts.checked < a.counts.refs
-      ? { kind: 'refs', checked: a.counts.checked, refs: a.counts.refs } : { kind: 'comparisons' };
-    return { answer: 'line', line: 'bounded', reason, failure: null };
+    return { answer: 'line', line: 'bounded', reason: boundedReason(a), failure: null };
   }
   const others = linked.filter((c) => c !== best);
   const note: FallbackNote = gone === null

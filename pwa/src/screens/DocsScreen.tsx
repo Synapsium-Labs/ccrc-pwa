@@ -489,13 +489,9 @@ export function DocsScreen(p: {
   // The branch fallback (W88, spec 2026-12-02 2.3): the configured-default arm and the page another branch has, one decision.
   // The address a fallback's note was written for is final (`reachedByFallback`), so a landing page is never asked about again.
   // `undefined` settings mean only "not read yet": a read that failed or answered nothing usable is the Git defaults, as everywhere else here.
-  // `landed` is the address the last fallback went to, set before the move itself, so the landing render never asks even while the
-  // note (a state) has not been drawn yet.
-  const landed = useRef<string | null>(null);
-  useEffect(() => { if (landed.current !== null && landed.current !== here) landed.current = null; }, [here]);
   const fb: FallbackAnswer = page === null ? NO_FALLBACK : branchFallback({
     page, tree: treeFactsOf(page, visit.tree), settings: settings?.value ?? (settings === null ? undefined : EMPTY_DOCS_SETTINGS),
-    reachedByFallback: (note?.fallback === true && note.at === here) || landed.current === here, where: whereSlot.state,
+    reachedByFallback: note?.fallback === true && note.at === here, where: whereSlot.state,
   });
   // An unresolved bare name can also resolve as a tag or commit. Wait for settings before choosing between that
   // legacy destination and the Git default for a configured branch that disappeared.
@@ -532,8 +528,6 @@ export function DocsScreen(p: {
         const via = fallbackRef.current;
         setNote({ at: target, text: targetNote, arrived: false, fallback: via !== null, others: via?.others ?? NO_OTHERS, capped: via?.capped ?? false });
       }
-      // Recorded before the move, so the page it lands on is final at once, whatever the note's state has drawn by then.
-      if (fallbackRef.current !== null) landed.current = target;
       if (viaOwner) setTrail((t) => ({ from: [...t.from, here], next: target }));
       // The router never reads the fragment. A new project, ref or pin changes the key the visit holds it under,
       // so hand it to the replacement page as well (refinement (o)).
@@ -604,9 +598,14 @@ export function DocsScreen(p: {
     let sentence: string;
     let retry = false;
     if (fb.line === 'bounded') {
-      sentence = fb.reason.kind === 'refs'
-        ? fillSentence(DOCS_VIEW_TEXT.fallbackLineRefsChecked, { checked: fb.reason.checked, refs: fb.reason.refs })
-        : DOCS_VIEW_TEXT.fallbackLineBounded;
+      const reason = fb.reason;
+      switch (reason.kind) {
+        case 'refs': sentence = fillSentence(DOCS_VIEW_TEXT.fallbackLineRefsChecked, { checked: reason.checked, refs: reason.refs }); break;
+        case 'shallow': sentence = DOCS_VIEW_TEXT.fallbackLineShallow; break;
+        // A comparison that ran out of time may finish on another ask: the one bounded reason a retry can cure.
+        case 'unmeasured': sentence = DOCS_VIEW_TEXT.fallbackLineCompareTimedOut; retry = true; break;
+        case 'comparisons': sentence = DOCS_VIEW_TEXT.fallbackLineBounded; break;
+      }
     } else if (fb.line === 'unsupported') {
       sentence = DOCS_VIEW_TEXT.fallbackLineUnsupported;
     } else {
