@@ -20,7 +20,6 @@ import { fleetSession } from './fleetFixture';
 import { loadFolded, loadRollupPrefs, saveFolded, saveRollupPrefs } from '../src/fleet/foldState';
 import { dismissRelease, readDismissed, resetDismissalForTests } from '../src/fleet/releaseDismissal';
 import { setStripExpanded, useStripExpanded } from '../src/fleet/stripExpanded';
-import { inspectorHidden, resetInspectorChoiceForTests, setInspectorHidden } from '../src/inspector/inspectorShown';
 import { loadMark, saveMark } from '../src/lib/notifymark';
 import { forgetWaitingSnapshot, loadFleetSnapshot, loadWaitingSnapshot, saveFleetSnapshot, saveWaitingSnapshot } from '../src/lib/offline';
 import { ack, loadAcks } from '../src/lib/seen';
@@ -80,12 +79,6 @@ describe('each storage owner\'s keys (read and write), byte for byte', () => {
   it('fleet/releaseDismissal.ts', async () => {
     resetDismissalForTests();
     expect(await keysTouched(() => { dismissRelease('v1.2.3'); readDismissed(); })).toEqual(['ccrc-release-dismissed']);
-  });
-  it('inspector/inspectorShown.ts (the per-device choice: a write, then a read on a fresh page)', async () => {
-    resetInspectorChoiceForTests();
-    expect(await keysTouched(() => { setInspectorHidden(true); resetInspectorChoiceForTests(); inspectorHidden(); })).toEqual(['ccrc-inspector']);
-    expect(window.localStorage.getItem('ccrc-inspector')).toBe('hidden');
-    resetInspectorChoiceForTests();
   });
   it('turn: the storage key is in the census and written in one place', async () => {
     // Driven through the hook itself: a read as it starts, and the write its `setTurn` makes. The key is the census's, byte for byte.
@@ -161,7 +154,7 @@ describe('each storage owner\'s keys (read and write), byte for byte', () => {
 describe('every key, across the owners above, as one sorted list', () => {
   it('the literal list (the union of the rows above)', () => {
     expect([...ALL].sort()).toEqual([
-      'ccrc-accounts-strip', 'ccrc-character', 'ccrc-character-v2', 'ccrc-fleet-group', 'ccrc-inspector', 'ccrc-reader-turn', 'ccrc-release-dismissed',
+      'ccrc-accounts-strip', 'ccrc-character', 'ccrc-character-v2', 'ccrc-fleet-group', 'ccrc-reader-turn', 'ccrc-release-dismissed',
       'ccrc-skin', 'ccrc-theme',
       'ccrc.drawer-view.v1', 'ccrc.fleet-folded.v1', 'ccrc.fleet-rollup.v1', 'ccrc.fleet-snapshot.v1',
       'ccrc.waiting-snapshot.v1', 'ccrc:chat-row-samples', 'ccrc:chat-row-samples-v2', 'ccrc:notify:v1', 'ccrc:seen:v1',
