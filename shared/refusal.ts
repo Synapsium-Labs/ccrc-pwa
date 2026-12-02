@@ -512,7 +512,9 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
   // F3), and Live on a W1a row before the replay quiz's baseline is recorded (Overlord W1a, W0-28).
   | Extract<LaneArmRefusal, 'lane-gated' | 'baseline-missing'>
   // The kit doors' words (Kit W1 A8): declared once, `KIT_DOOR_REFUSALS` below, each with its status.
-  | KitDoorRefusal;
+  | KitDoorRefusal
+  // The credential gateway's words (Kit W4): declared once, `KIT_GATEWAY_REFUSALS` below, each with its status.
+  | KitGatewayRefusal;
 
 /** The kit doors' (`server/src/kit/routes.ts`, Kit W1 A8) own words, each with its one status, declared once here and spread
  *  into `REFUSAL_STATUS` (`DECISION_MODEL_REFUSALS`' idiom). CHOSEN, not measured, new words. 400 for a body or a path the
@@ -529,6 +531,23 @@ export const KIT_DOOR_REFUSALS = {
   'store-unavailable': 503, 'store-unreadable': 503, 'census-unreadable': 503, 'ccd-too-old': 503, 'fleet-unmeasured': 503,
 } as const;
 export type KitDoorRefusal = keyof typeof KIT_DOOR_REFUSALS;
+
+/** The credential gateway's (Kit W4, spec 2026-11-27 §5) own words, each with its one status, declared once here and spread into
+ *  `REFUSAL_STATUS` (`KIT_DOOR_REFUSALS`' idiom); `shared/gateway.ts#GatewayWord` is this union. CHOSEN, not measured, new words.
+ *  404 for a service or a tool the gateway does not offer; 401 for a call that presents no launch credential; 403 for a credential
+ *  no record stands for or that is not the record's, for a kit that does not name the service, and for a write tool asked by a hand
+ *  launch (`ccrc run`), which may only read (the Linear programme's ruling); 503 for a record or a pin this
+ *  server could not read, each its own word because each has its own remedy (never a pass, never a "no"); 429 for the gateway's
+ *  own budget, with its wait; 409 for a call the Shadow lanes row only records. */
+export const KIT_GATEWAY_REFUSALS = {
+  'unknown-service': 404, 'unknown-tool': 404,
+  'launch-credential-missing': 401,
+  'launch-credential-absent': 403, 'launch-credential-mismatch': 403, 'kit-lacks-service': 403, 'hand-write-refused': 403,
+  'launch-credential-unmeasured': 503, 'kit-unmeasured': 503,
+  'gateway-budget': 429,
+  'gateway-shadow': 409,
+} as const;
+export type KitGatewayRefusal = keyof typeof KIT_GATEWAY_REFUSALS;
 
 /** The landing family's statuses, declared once (wave 5f, shared contract §5): every infrastructure word is 503, a
  *  missing thing 404, a refused graph or identity 409, an unreadable dependency 503. Spread into `REFUSAL_STATUS` and
@@ -766,6 +785,8 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   ...DECISION_MODEL_REFUSALS,
   // The kit doors (Kit W1 A8): CHOSEN, not measured, each status declared once in `KIT_DOOR_REFUSALS`.
   ...KIT_DOOR_REFUSALS,
+  // The credential gateway (Kit W4): CHOSEN, not measured, each status declared once in `KIT_GATEWAY_REFUSALS`.
+  ...KIT_GATEWAY_REFUSALS,
   // D-8126: CHOSEN, not measured. 400 for both: the coordinator sent a list of the wrong shape, or a change with nothing
   // to stand on; either is theirs to fix, as `bad-in-short`.
   [LEDGER_ROUTE_REFUSALS.badDoneWhen]: 400, [LEDGER_ROUTE_REFUSALS.doneWhenNeedsRuling]: 400,

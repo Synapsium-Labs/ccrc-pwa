@@ -61,7 +61,7 @@ import { DOCS_PAGE_PREFIX } from '../../shared/docs.js';
 import { ccdSource } from './ccdWsHelpers.js';
 import { HELPER_ROUTES } from './boxTokenHelperRoutes.js';
 import {
-  REPO, read, COORD_SRC, SERVER_SRC, UPDATE_SRC, TOKEN_SRC, LEDGER_SRC, LINEAR_PROXY_SRC, LINKING_SRC, CALLS_SRC, REMAINING_SRC, REQUEST_SRC, FLOW_OUTCOME_SRC, PLAN_SRC, CONTINUITY_SRC, GATE_PATTERNS, registrationsIn, lanesIn, handlerBody, UNGATED_DOORS, SESSION_ONLY_DOORS,
+  REPO, read, COORD_SRC, SERVER_SRC, UPDATE_SRC, TOKEN_SRC, LEDGER_SRC, LINEAR_PROXY_SRC, LINKING_SRC, CALLS_SRC, REMAINING_SRC, REQUEST_SRC, FLOW_OUTCOME_SRC, GATEWAY_SRC, PLAN_SRC, CONTINUITY_SRC, GATE_PATTERNS, registrationsIn, lanesIn, handlerBody, UNGATED_DOORS, SESSION_ONLY_DOORS,
 } from './routeRegistrations.js';
 
 /** The Overlord's designation doors' file (Overlord W1 designation A): three session-gated routes and no box-token lane, so no lane source. */
@@ -133,6 +133,9 @@ const REQUEST_LANES = lanesIn(REQUEST_SRC);
 /** The flow outcome door (Flows wave 3b, `flows/outcomeRoute.ts`): one box-token lane, its handler opening with its own
  *  `requireMailToken(req` check. */
 const FLOW_OUTCOME_LANES = lanesIn(FLOW_OUTCOME_SRC);
+/** The credential gateway's two doors (Kit W4, `kit/gatewayRoutes.ts`): box-token lanes, each registration passing its own
+ *  `checkMailToken` verdict to its `onRequest`, then the launch credential decides. */
+const GATEWAY_LANES = lanesIn(GATEWAY_SRC);
 const PLAN_LANES = lanesIn(PLAN_SRC);
 const CONTINUITY_LANES = lanesIn(CONTINUITY_SRC);
 const QUIZ_LANES = lanesIn(QUIZ_SRC);
@@ -159,10 +162,10 @@ const ACT_LANES = lanesIn(ACT_SRC);
  *  `requireMailToken(req` check, then attribution and `claimsProgramme`. The reader's doors beside them are no lanes. */
 const DOC_COMMENT_COORD_SRC = read('server/src/coord/docCommentsCoordRoutes.ts');
 const DOC_COMMENT_COORD_LANES = lanesIn(DOC_COMMENT_COORD_SRC);
-const ALL_LANES = [...COORD_LANES, ...lanesIn(SERVER_SRC), ...UPDATE_LANES, ...TOKEN_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES];
+const ALL_LANES = [...COORD_LANES, ...lanesIn(SERVER_SRC), ...UPDATE_LANES, ...TOKEN_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...GATEWAY_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES];
 /** The box-token machine lanes gate.ts counts first (#1444, PL3): the coordination routes, the Linear proxy's and the programme
  *  ledgers', before `/api/notify`, `/api/pools/epoch` and the update projection read join them in the total. */
-const MACHINE_LANES = [...COORD_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES];
+const MACHINE_LANES = [...COORD_LANES, ...LINEAR_PROXY_LANES, ...LEDGER_LANES, ...LINKING_LANES, ...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES, ...GATEWAY_LANES, ...PLAN_LANES, ...CONTINUITY_LANES, ...QUIZ_LANES, ...OVERLORD_INBOX_LANES, ...OVERLORD_HISTORY_LANES, ...OVERLORD_SEQUENCE_LANES, ...OVERLORD_BOARD_LANES, ...TESTBOX_FRAMES_LANES, ...ACT_LANES, ...DOC_COMMENT_COORD_LANES];
 
 /** The one session-only write that cannot be harvested, with the reason stated so
  *  it is a recorded exception rather than a retyped list. `SESSION_ONLY` lives in
@@ -420,7 +423,10 @@ const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'e
   // The coordinator's comment doors (section comments SC3): GET /api/programmes/:slug/doc-comments, POST /api/doc-comments/:id/read
   // and /answer, box-token lanes in the comment coordinator routes file: one hundred and fifteen machine lanes, one hundred and
   // eighteen in all.
-  'one hundred and sixteen', 'one hundred and seventeen', 'one hundred and eighteen'];
+  'one hundred and sixteen', 'one hundred and seventeen', 'one hundred and eighteen',
+  // The credential gateway (Kit W4): POST /api/gateway/tools and POST /api/gateway/call, box-token lanes in the Kit module's
+  // gateway routes file: one hundred and seventeen machine lanes, one hundred and twenty in all.
+  'one hundred and nineteen', 'one hundred and twenty'];
 // D-2168: LONGEST FIRST, not numeric order. A JS alternation is leftmost-first,
 // so with `twenty` ahead of `twenty-one` the shorter branch wins and `\b` ends
 // the match at the hyphen — `twenty-one` scanned as `twenty`, and `twenty-two`
@@ -619,12 +625,22 @@ describe('the box-token surface is derived, and no prose site under-claims it', 
       .toEqual(['POST /api/coord/programmes/:slug/flow-outcome']);
     expect(registrationsIn(FLOW_OUTCOME_SRC).map((r) => r.key), 'flows/outcomeRoute.ts registers a route that is not a box-token lane')
       .toEqual(FLOW_OUTCOME_LANES);
+    // …and the credential gateway's two (Kit W4), the only routes its file registers.
+    expect(GATEWAY_LANES, 'kit/gatewayRoutes.ts lost a box-token lane, or gained a door with no census row')
+      .toEqual(['POST /api/gateway/tools', 'POST /api/gateway/call']);
+    expect(registrationsIn(GATEWAY_SRC).map((r) => r.key), 'kit/gatewayRoutes.ts registers a route that is not a box-token lane')
+      .toEqual(GATEWAY_LANES);
+    for (const k of GATEWAY_LANES) {
+      const at = GATE_SRC.indexOf(`  ['${k}',`);
+      expect(at, `${k} is not EXEMPT`).toBeGreaterThan(-1);
+      expect(GATE_SRC.slice(at, GATE_SRC.indexOf('],', at)), `${k}'s reason does not say how it is gated`).toContain('box-token gated');
+    }
     // …and the coordinator's comment doors' three (spec 2026-11-30, SC3), a file that registers nothing else.
     expect(DOC_COMMENT_COORD_LANES, 'coord/docCommentsCoordRoutes.ts lost a box-token lane, or gained a door with no census row')
       .toEqual(['GET /api/programmes/:slug/doc-comments', 'POST /api/doc-comments/:id/read', 'POST /api/doc-comments/:id/answer']);
     expect(registrationsIn(DOC_COMMENT_COORD_SRC).map((r) => r.key), 'coord/docCommentsCoordRoutes.ts registers a route that is not a box-token lane')
       .toEqual(DOC_COMMENT_COORD_LANES);
-    expect(ALL_LANES.length).toBe(COORD_LANES.length + 3 + LINEAR_PROXY_LANES.length + LEDGER_LANES.length + LINKING_LANES.length + CALLS_LANES.length + REMAINING_LANES.length + REQUEST_LANES.length + FLOW_OUTCOME_LANES.length + PLAN_LANES.length + CONTINUITY_LANES.length + QUIZ_LANES.length + OVERLORD_INBOX_LANES.length + OVERLORD_HISTORY_LANES.length + OVERLORD_SEQUENCE_LANES.length + OVERLORD_BOARD_LANES.length + TESTBOX_FRAMES_LANES.length + ACT_LANES.length + DOC_COMMENT_COORD_LANES.length);
+    expect(ALL_LANES.length).toBe(COORD_LANES.length + 3 + LINEAR_PROXY_LANES.length + LEDGER_LANES.length + LINKING_LANES.length + CALLS_LANES.length + REMAINING_LANES.length + REQUEST_LANES.length + FLOW_OUTCOME_LANES.length + GATEWAY_LANES.length + PLAN_LANES.length + CONTINUITY_LANES.length + QUIZ_LANES.length + OVERLORD_INBOX_LANES.length + OVERLORD_HISTORY_LANES.length + OVERLORD_SEQUENCE_LANES.length + OVERLORD_BOARD_LANES.length + TESTBOX_FRAMES_LANES.length + ACT_LANES.length + DOC_COMMENT_COORD_LANES.length);
     expect(UNGATED_DOORS.length, 'the door list collapsed').toBeGreaterThan(3);
   });
 
@@ -971,6 +987,12 @@ describe('the box-token surface is derived, and no prose site under-claims it', 
       'POST /api/coord/programmes/:slug/flow-outcome']);
     for (const key of [...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES]) {
       expect(bullet, `the bullet does not name ${key}, a requireMailToken lane in a file of its own`).toContain(`\`${key}\``);
+    }
+    // The credential gateway's two doors (Kit W4) are box-token lanes of a file of their own, which check the token inline in
+    // their own `onRequest`: the bullet names each (review 4650 F1), so deleting its sentence reds here.
+    expect(GATEWAY_LANES.length, 'the gateway scan collapsed').toBe(2);
+    for (const key of GATEWAY_LANES) {
+      expect(bullet, `the bullet does not name ${key}, a box-token lane of the credential gateway`).toContain(`\`${key}\``);
     }
     for (const key of requireSites) {
       // `toContain` on a bare key would let a LONGER sibling satisfy a shorter
@@ -1955,8 +1977,18 @@ describe('the kit surface: six session-only doors and one box-token read (Kit W1
     expect(bullet.match(/`(?:GET|POST|PUT|PATCH|DELETE) \/api\/kit(?:[\/][^`]+)?`/g)?.sort())
       .toEqual(REGISTERED.map((key) => `\`${key}\``).sort());
   });
+  /** The other kit file that consults the box token by design: the credential gateway's two doors (Kit W4), box-token lanes
+   *  counted in `GATEWAY_LANES` above, not operator Kit doors. It may hold those two lanes and nothing else. */
+  const GATEWAY_FILE = 'server/src/kit/gatewayRoutes.ts';
+
+  it('the gateway holds its two box-token lanes alone, beside the kit routes\' hand-run read', () => {
+    expect(KIT_FILES, 'the gateway moved: re-point GATEWAY_FILE').toContain(GATEWAY_FILE);
+    expect(lanesIn(read(GATEWAY_FILE))).toEqual(['POST /api/gateway/tools', 'POST /api/gateway/call']);
+    expect(registrationsIn(read(GATEWAY_FILE)).map((r) => r.key)).toEqual(['POST /api/gateway/tools', 'POST /api/gateway/call']);
+  });
+
   it('only the hand run\'s read consults the box token, in its own lane, and only it is EXEMPT (gate.ts, read as text)', () => {
-    for (const rel of KIT_FILES.filter((f) => f !== 'server/src/kit/routes.ts')) {
+    for (const rel of KIT_FILES.filter((f) => f !== 'server/src/kit/routes.ts' && f !== GATEWAY_FILE)) {
       const src = read(rel);
       for (const re of GATE_PATTERNS) {
         expect(re.test(src), `${rel} consults the box token (${re.source}) — a kit door would be gated by it`).toBe(false);

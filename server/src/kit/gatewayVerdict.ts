@@ -1,0 +1,197 @@
+// L1 policy, context C12 (Kit): the credential gateway's one verdict (Kit W4, Task 2; spec 2026-11-27 §5). Every gateway call is
+// decided here, from facts the doors (L4) measured: the service and the tool, the launch's attribution, the credential it
+// presented, the launch record ccd wrote, the kit, the lane and the budget. Pure: no `fs`, no fastify, no clock; the digest and
+// the comparison are injected, so `node:crypto` (and `timingSafeEqual` over equal-length buffers) stays with the caller.
+//
+// A launch credential is attribution and an accident guard on one Unix user, not a wall: any process of that user can read
+// another's files and environment. It makes a cross-session use impossible by accident and ties every call to one launch.
+//
+// The order, each refusal answering at once: service, tool; attribution (a fleet launch's word is the attribution's own, in
+// either lane: identity is the box-token lanes' check, not the gateway's to shadow); no credential presented; the record absent
+// or unmeasured; the digest not the record's; the kit (a fleet launch's pin, a hand launch's record); a hand launch asking a write
+// tool (`hand-write-refused`: a hand run may only read, the Linear programme's ruling); then the lane, where shadow
+// answers what live would have; last, live only, the budget. An unmeasured read never passes and never reads as "no".
+//
+// Beside it (Task 5), the doors' other decisions, pure too: the call's verdict with the budget kept only on a pass
+// (`gatewayCallVerdict`), the tools door's verdict over the same launch checks (`gatewayToolsVerdict`), who a body says it is
+// (`gatewayCallerOf`, `gatewayCallBodyOf`) and a tool's input as the Linear proxy's route reads its request (`gatewayLinearParts`).
+import {
+  GATEWAY_IDENTITY_RE, GATEWAY_SERVICES, GATEWAY_TOOLS, HAND_LAUNCH_ID_RE, type GatewayService, type GatewayTool, type GatewayWord, type LaunchRecord,
+} from '../../../shared/gateway.js';
+import type { KitEntry, KitPin } from '../../../shared/kit.js';
+import type { AttributionRead, AttributionRefusal } from '../coord/openRun.js';
+import { LINEAR_OPS } from '../linear/ops.js';
+import { budgetAfter, gatewayBudgetTake, type BudgetState, type BudgetVerdict } from './gatewayBudget.js';
+
+/** A read as the gateway's reads answer it (`gatewayReads.ts`): the value, a proven absence, or why it could not be measured. */
+export type Measured<T> = { kind: 'read'; value: T } | { kind: 'absent' } | { kind: 'unmeasured'; detail: string };
+
+export interface GatewayFacts {
+  service: string;
+  tool: string;
+  launch: { kind: 'fleet'; id: string; attribution: AttributionRead } | { kind: 'hand'; id: string };
+  /** The credential the call presented, or null when it presented none. */
+  presented: string | null;
+  record: Measured<LaunchRecord>;
+  /** The fleet launch's pin; null for a hand launch, whose entries ride its record. */
+  pin: Measured<KitPin> | null;
+  lane: 'live' | 'shadow';
+  budget: BudgetVerdict;
+}
+
+export type GatewayVerdict =
+  | { kind: 'pass'; tool: GatewayTool }
+  | { kind: 'shadow'; would: 'pass' | GatewayWord }
+  | { kind: 'refused'; word: GatewayWord | AttributionRefusal; retryAfterS?: number };
+
+/** The facts about the launch alone (who, the credential, the record, the kit): what both doors check, the tools door with no
+ *  service and no tool. */
+export type GatewayLaunchFacts = Pick<GatewayFacts, 'launch' | 'presented' | 'record' | 'pin'>;
+
+const isService = (s: string): s is GatewayService => Object.hasOwn(GATEWAY_SERVICES, s);
+const names = (entries: readonly KitEntry[], pkg: string): boolean => entries.some((e) => e.name === pkg);
+
+/** The kit check: the word, or null when the kit names the service's package. A fleet launch's kit is its pin (absent: no kit
+ *  names it; unmeasured, or no pin handed over at all: not measured); a hand launch's is its record's entries (none: no kit). */
+function kitWord(f: GatewayLaunchFacts, record: LaunchRecord, pkg: string): GatewayWord | null {
+  if (f.launch.kind === 'hand') return record.entries !== null && names(record.entries, pkg) ? null : 'kit-lacks-service';
+  if (f.pin === null || f.pin.kind === 'unmeasured') return 'kit-unmeasured';
+  if (f.pin.kind === 'absent') return 'kit-lacks-service';
+  return names(f.pin.value.entries, pkg) ? null : 'kit-lacks-service';
+}
+
+/** A hand launch (`ccrc run`) may only read: its write tools are refused before any Linear call (the Linear programme's ruling). */
+const handWrite = (f: GatewayLaunchFacts, tool: GatewayTool): boolean => f.launch.kind === 'hand' && tool.write;
+
+/** Every check before the lane, in order: the first gateway word, the attribution's own word, or the tool when all hold. */
+type Checked = { kind: 'word'; word: GatewayWord } | { kind: 'identity'; word: AttributionRefusal } | { kind: 'tool'; tool: GatewayTool };
+const word = (w: GatewayWord): { kind: 'word'; word: GatewayWord } => ({ kind: 'word', word: w });
+
+/** The launch's own checks, in order: the attribution, the credential presented, the record, the digest. The record when all
+ *  hold. Both doors ask exactly these, so there is one order. */
+function launchChecked(f: GatewayLaunchFacts, digestOf: (s: string) => string, same: (a: string, b: string) => boolean):
+  Exclude<Checked, { kind: 'tool' }> | { kind: 'record'; record: LaunchRecord } {
+  // The attribution reaches the caller as the proxy reads it (`linear/proxyRoutes.ts`, `attributed.error`): its word is the
+  // refusal, unchanged. That mapping has no exported owner beyond `AttributionRead` itself, so it is read the same way here.
+  if (f.launch.kind === 'fleet' && !f.launch.attribution.ok) return { kind: 'identity', word: f.launch.attribution.error };
+  if (f.presented === null) return word('launch-credential-missing');
+  if (f.record.kind === 'absent') return word('launch-credential-absent');
+  if (f.record.kind === 'unmeasured') return word('launch-credential-unmeasured');
+  if (!same(digestOf(f.presented), f.record.value.digest)) return word('launch-credential-mismatch');
+  return { kind: 'record', record: f.record.value };
+}
+
+function checked(f: GatewayFacts, digestOf: (s: string) => string, same: (a: string, b: string) => boolean): Checked {
+  if (!isService(f.service)) return word('unknown-service');
+  const tool = GATEWAY_TOOLS.find((t) => t.service === f.service && t.name === f.tool);
+  if (tool === undefined) return word('unknown-tool');
+  const l = launchChecked(f, digestOf, same);
+  if (l.kind !== 'record') return l;
+  const kit = kitWord(f, l.record, GATEWAY_SERVICES[f.service].package);
+  if (kit !== null) return word(kit);
+  if (handWrite(f, tool)) return word('hand-write-refused');
+  return { kind: 'tool', tool };
+}
+
+export function gatewayVerdict(f: GatewayFacts, digestOf: (s: string) => string, same: (a: string, b: string) => boolean): GatewayVerdict {
+  const c = checked(f, digestOf, same);
+  // Identity is never shadowed: a launch the registry does not vouch for is refused in either lane.
+  if (c.kind === 'identity') return { kind: 'refused', word: c.word };
+  if (f.lane === 'shadow') return { kind: 'shadow', would: c.kind === 'word' ? c.word : 'pass' };
+  if (c.kind === 'word') return { kind: 'refused', word: c.word };
+  return f.budget.ok ? { kind: 'pass', tool: c.tool } : { kind: 'refused', word: 'gateway-budget', retryAfterS: f.budget.retryAfterS };
+}
+
+/** One call's verdict and the budget state the door keeps after it. The budget is taken only for a service the gateway offers
+ *  (an unknown one is refused before the budget is read), and the taken state is kept only when the call passes (`budgetAfter`):
+ *  a refused call, and a call in shadow, spend nothing. */
+export function gatewayCallVerdict(f: Omit<GatewayFacts, 'budget'>, state: BudgetState, now: number,
+  digestOf: (s: string) => string, same: (a: string, b: string) => boolean): { verdict: GatewayVerdict; budget: BudgetState } {
+  if (!isService(f.service)) return { verdict: gatewayVerdict({ ...f, budget: { ok: true } }, digestOf, same), budget: state };
+  const take = gatewayBudgetTake(state, { launch: f.launch.id, service: f.service }, now);
+  const verdict = gatewayVerdict({ ...f, budget: take.verdict }, digestOf, same);
+  return { verdict, budget: budgetAfter(verdict, state, take.next) };
+}
+
+/** The tools door's verdict: the launch's own checks (`launchChecked`, the call's order with the service and tool steps skipped),
+ *  then, for each service, its tools when the launch's kit names it. A kit that does not name a service drops that service's
+ *  tools; a kit that could not be measured refuses (never read as "no tools"). A hand launch is offered no write tool, which it
+ *  could only be refused (`hand-write-refused`). The lane does not change the list: a call in shadow is still a call to record. */
+export function gatewayToolsVerdict(f: GatewayLaunchFacts, digestOf: (s: string) => string, same: (a: string, b: string) => boolean):
+  { kind: 'tools'; tools: GatewayTool[] } | { kind: 'refused'; word: GatewayWord | AttributionRefusal } {
+  const l = launchChecked(f, digestOf, same);
+  if (l.kind !== 'record') return { kind: 'refused', word: l.word };
+  const tools: GatewayTool[] = [];
+  for (const service of Object.keys(GATEWAY_SERVICES) as GatewayService[]) {
+    const kit = kitWord(f, l.record, GATEWAY_SERVICES[service].package);
+    if (kit === 'kit-unmeasured') return { kind: 'refused', word: kit };
+    if (kit === null) tools.push(...GATEWAY_TOOLS.filter((t) => t.service === service && !handWrite(f, t)));
+  }
+  return { kind: 'tools', tools };
+}
+
+// ─── The call's input, as the Linear proxy reads a request ────────────────────────────────────────────────────────
+
+const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Who a gateway body says it is: a fleet launch when it carries `byUuid` (attributed by the registry), a hand launch when
+ *  `byId` is a hand run's id and no `byUuid` rides beside it; anything else names the field that is not of its grammar. */
+export type GatewayCaller = { kind: 'fleet'; id: string; uuid: string } | { kind: 'hand'; id: string };
+export function gatewayCallerOf(body: unknown): { ok: true; caller: GatewayCaller } | { ok: false; field: string } {
+  if (!isPlain(body)) return { ok: false, field: 'body' };
+  const id = body['byId'];
+  const uuid = body['byUuid'];
+  if (typeof id !== 'string' || !GATEWAY_IDENTITY_RE.test(id)) return { ok: false, field: 'byId' };
+  if (uuid !== undefined) {
+    if (typeof uuid !== 'string' || !GATEWAY_IDENTITY_RE.test(uuid)) return { ok: false, field: 'byUuid' };
+    return { ok: true, caller: { kind: 'fleet', id, uuid } };
+  }
+  return HAND_LAUNCH_ID_RE.test(id) ? { ok: true, caller: { kind: 'hand', id } } : { ok: false, field: 'byUuid' };
+}
+
+/** A `POST /api/gateway/call` body: the caller, the service, the tool and its input (an object; absent is no field). */
+export type GatewayCallBody = { caller: GatewayCaller; service: string; tool: string; input: Record<string, unknown> };
+export function gatewayCallBodyOf(body: unknown): { ok: true; call: GatewayCallBody } | { ok: false; field: string } {
+  if (!isPlain(body)) return { ok: false, field: 'body' };
+  const who = gatewayCallerOf(body);
+  if (!who.ok) return who;
+  const { service, tool, input } = body;
+  if (typeof service !== 'string') return { ok: false, field: 'service' };
+  if (typeof tool !== 'string') return { ok: false, field: 'tool' };
+  if (input !== undefined && !isPlain(input)) return { ok: false, field: 'input' };
+  return { ok: true, call: { caller: who.caller, service, tool, input: input ?? {} } };
+}
+
+/** A tool's input as the matching proxy route reads its request: `id` is the path's issue reference, the verb's declared query
+ *  keys (`LINEAR_OPS[verb].query`) ride the query as the strings a URL carries (a number is written as one), and every other
+ *  field is the body, which a verb with no body is handed only when a field is left over, so the proxy's one validator refuses it.
+ *  Nothing is checked here: the bounds and grammars are the validator's (`validateLinearCall`), which refuses a field out of them. */
+export function gatewayLinearParts(verb: GatewayTool['verb'], input: Record<string, unknown>):
+  { params: Record<string, string>; query: Record<string, unknown>; body: unknown } {
+  const row = LINEAR_OPS[verb];
+  const params: [string, string][] = [];
+  const query: [string, unknown][] = [];
+  const rest: [string, unknown][] = [];
+  for (const [k, v] of Object.entries(input)) {
+    if (k === 'id' && typeof v === 'string') params.push([k, v]);
+    else if ((row.query as readonly string[]).includes(k)) query.push([k, typeof v === 'number' ? String(v) : v]);
+    else rest.push([k, v]);
+  }
+  // Built by `Object.fromEntries`, which defines each key as an own property, so no field name can reach a prototype.
+  const body = Object.fromEntries(rest);
+  return {
+    params: Object.fromEntries(params), query: Object.fromEntries(query),
+    body: row.body === null ? (rest.length > 0 ? body : undefined) : body,
+  };
+}
+
+/** A refusal word as the service's entry answers one: ccrc's word grammar, so the record never keeps free text. */
+const ANSWER_WORD_RE = /^[a-z][a-z0-9-]{0,63}$/;
+
+/** What the record keeps for a call that passed the gateway, from the service's answer (review 4650 m1): `pass` only on its ok,
+ *  else the entry's own refusal word, else `http-<status>` when the answer carries no word of the grammar. */
+export function gatewayAnswerOutcome(status: number, payload: unknown): string {
+  if (status < 400) return 'pass';
+  const word = isPlain(payload) ? payload['error'] : undefined;
+  return typeof word === 'string' && ANSWER_WORD_RE.test(word) ? word : `http-${status}`;
+}

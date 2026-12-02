@@ -199,6 +199,25 @@ export const KIT_ROUTE_MAX_BYTES = 1024;
 export const KIT_ROUTE_NAME_RE = /^(?!\.{1,2}$)[a-z0-9._@-]{1,96}$/;
 export const KIT_ROUTE_VERSION_RE = /^(?!\.{1,2}$)[A-Za-z0-9._+-]{1,64}$/;
 
+/** A kit's entry list as the route value, the pin and a hand run's launch record all carry it, `name=version,…`: its one reader
+ *  (Kit W4 fix round 1, review 4650 A2), which `server/src/kit/kitRoute.ts#parseKitRoute` and `shared/gateway.ts`'s launch-record
+ *  reader both call. Each entry within its class, names strictly ascending, `ccrc=builtin` among them; null for anything else.
+ *  The length bound is the caller's: the route value bounds the whole value, the launch record the list. */
+export function parseKitEntries(list: string): KitEntry[] | null {
+  const entries: KitEntry[] = [];
+  for (const item of list.split(',')) {
+    const eq = item.indexOf('=');
+    const name = eq < 0 ? '' : item.slice(0, eq);
+    const version = eq < 0 ? '' : item.slice(eq + 1);
+    if (!KIT_ROUTE_NAME_RE.test(name) || !KIT_ROUTE_VERSION_RE.test(version)) return null;
+    const prev = entries[entries.length - 1];
+    if (prev !== undefined && !(prev.name < name)) return null;
+    entries.push({ name, version, builtin: name === KIT_CCRC_PACKAGE && version === 'builtin' });
+  }
+  // Every kit holds the built-in (K12): a list without it is no decided kit.
+  return entries.some((e) => e.builtin) ? entries : null;
+}
+
 /** What ccd records or journals when it cannot compose the kit: each word its own remedy (spec §4: unmeasured is never empty).
  *  Shadow journals them and launches as today; the live arm refuses the spawn on them (`kit-live-refused`), and a pin keeps the
  *  word its first launch decided (`package-absent:<name>`, `home-instructions-dropped[:<why>]` carry a detail). */
@@ -358,6 +377,32 @@ export interface KitStoreAnswer {
   packages: readonly KitPackage[];
   sources: readonly KitSource[];
   layers: readonly KitLayer[];
+  /** The credential gateway's shadow record (Kit W4, open choice 6). Absent from a server older than the gateway, which the
+   *  console reads as "no record", never as an empty one. */
+  gateway?: GatewayRecordView;
+}
+
+/** One verdict of the credential gateway, as its in-memory record keeps it (Kit W4): when, which launch, the service and tool the
+ *  call named, the lane it was decided in, and the outcome. In live, `pass` only once the service answered ok, and otherwise the
+ *  service's own refusal word; in shadow, `pass` is a call that would have gone on to the service, which shadow never asks and
+ *  whose budget it never checks; elsewhere the word it was refused, or would be refused, with. Never the credential, its digest
+ *  or the call's input. */
+export interface GatewayRecordRow {
+  at: number;
+  launch: { kind: 'fleet' | 'hand'; id: string };
+  service: string;
+  tool: string;
+  lane: 'live' | 'shadow';
+  outcome: string;
+}
+
+/** The gateway's record as `GET /api/kit` answers it: each lane's count of each outcome, kept apart so a flip never mixes shadow's
+ *  would-pass with live's passed (review 4650 m2), since the record began (`since`: its first call or its first read, not the
+ *  server's start), and the newest verdicts of both lanes, newest first. A restart empties it. */
+export interface GatewayRecordView {
+  counts: Record<'live' | 'shadow', Record<string, number>>;
+  last: readonly GatewayRecordRow[];
+  since: number;
 }
 
 /** `GET /api/kit/drift`: every live session against the kit it would get, and the drift's own count of homes. */

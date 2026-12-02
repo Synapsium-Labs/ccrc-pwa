@@ -49,6 +49,15 @@ const DRIFT: KitDriftAnswer = {
       launch: { state: 'unmeasured' } }),
   ],
 };
+/** Kit W4: the credential gateway's record, in shadow, with three long refusal words to stress the line's wrap. */
+const gwRow = (outcome: string, kind: 'fleet' | 'hand' = 'hand') => ({
+  at: 6, launch: { kind, id: kind === 'hand' ? 'hand-0123456789ab' : 's-same' }, service: 'linear', tool: 'linear_issue', lane: 'shadow' as const, outcome,
+});
+const GATEWAY: NonNullable<KitStoreAnswer['gateway']> = {
+  counts: { live: {}, shadow: { pass: 1, 'launch-credential-unmeasured': 2, 'kit-lacks-service': 2, 'hand-write-refused': 1 } }, since: Date.now() - 3_600_000,
+  last: [gwRow('hand-write-refused'), gwRow('kit-lacks-service'), gwRow('pass', 'fleet'), gwRow('kit-lacks-service'),
+    gwRow('launch-credential-unmeasured'), gwRow('launch-credential-unmeasured')],
+};
 const storeOf = (workerPackages: readonly string[]): KitStoreAnswer => ({
   ok: true, seeded: true, seededAt: 5, packages: PACKAGES,
   sources: [{ name: 'market-a', kind: 'github', location: 'org-a/market-a', trusted: true }, { name: 'market-b', kind: 'git', location: 'org-b/market-b', trusted: false }],
@@ -57,6 +66,7 @@ const storeOf = (workerPackages: readonly string[]): KitStoreAnswer => ({
     { scope: 'role', key: 'reviewer', packages: ['pkg-a@market-a'] },
     { scope: 'project', key: 'project-a', packages: ['pkg-a@market-a', LONG] },
   ],
+  gateway: GATEWAY,
 });
 
 let dist: string | undefined;
@@ -172,6 +182,10 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Kit screen at $width px', 
         .toEqual([['s-differs', 'kit-warning']]);
       expect(await page.locator('[data-kit-drift-row="s-differs"] [data-kit-ccrc-package]').textContent())
         .toBe('ccrc\'s own skills are not told apart: their package could not be read on the fleet box.');
+      // Kit W4: the credential gateway's record line, drawn once, inside the place (its three refusal words are long).
+      const gatewayLine = page.locator('[data-kit-gateway]');
+      expect(await gatewayLine.count()).toBe(1);
+      expect(await gatewayLine.textContent()).toMatch(/^Gateway \(shadow\): 6 calls since [^,]+, 1 would pass; last refusals: kit-lacks-service ×2, launch-credential-unmeasured ×2, hand-write-refused ×1$/);
       expect(await page.evaluate(sideways), 'sideways scroll').toBe(0);
       expect(await page.evaluate(overflowInside), 'overflow inside the place').toEqual([]);
       // M1: a chip's button never wraps its label: nowrap, and every chip button is as tall as the shortest (one line).

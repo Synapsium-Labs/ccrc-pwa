@@ -5,7 +5,7 @@ import { SESSION_COOKIE, expireCookie, parseCookies } from './cookie.js';
 import type { SessionStore } from './sessions.js';
 
 /**
- * THE GATE. One `onRequest` hook stands in front of all 377 routes, the static
+ * THE GATE. One `onRequest` hook stands in front of all 379 routes, the static
  * wildcard, the SPA fallback and all three websocket upgrades.
  *
  * ONE HOOK, NOT A PER-ROUTE CHECK, and that is the whole design: a route added
@@ -72,7 +72,8 @@ import type { SessionStore } from './sessions.js';
  *     the moment the operator arms the flag. It publishes an `ok` and a build
  *     stamp and nothing about the fleet.
  *
- *  2. The one hundred and fifteen box-token machine lanes (the coordination routes, the Linear proxy's routes, #1444, and the programme
+ *  2. The one hundred and seventeen box-token machine lanes (the coordination routes, the Linear proxy's routes, #1444, the credential
+ *     gateway's doors (Kit W4), and the programme
  *     ledgers' coordinator lanes, the coordinator call record's one, the remaining-work door's one, the flow outcome door's one, the request doors', the plan verbs', the linking standard's read, suggestion and confirm, the hook's start report and its
  *     loads report, the door process's act-key claim, the hook's reports, the card door, the note door's lanes, the timer doors, the probe door's lanes, the replay quiz's record
  *     door, its unattended confirmation, the timer's tick report and the coordinator's Live on its baseline, the Overlord's inbox doors,
@@ -83,7 +84,7 @@ import type { SessionStore } from './sessions.js';
  *     are `curl` inside a Claude Code session, ccd's `notify.sh`, `ccd-pool-sync.timer`
  *     (account-pool-membership wave 1, T7, D-3084), from update-management W4,
  *     `ccd-update-sync.timer`, the operator's own shell on the fleet box (`ccrc quiz-record`, through `ccrc-api`), and `ccd-quiz-weekly.timer`;
- *     none of them has a cookie jar and never will. All one hundred and eighteen CHECK the box token (`checkMailToken`), and the mail pair
+ *     none of them has a cookie jar and never will. All one hundred and twenty CHECK the box token (`checkMailToken`), and the mail pair
  *     records every refusal — but "checks" is not "requires", and the difference is
  *     worth stating rather than rounding off, in BOTH directions rather than only
  *     one (D-1242: this paragraph used to say it in one, and was wrong in kind
@@ -644,6 +645,18 @@ export const EXEMPT: ReadonlyMap<string, string> = new Map([
     'a session attaches a GitHub pull-request or issue URL to a Linear issue — box-token gated in its own onRequest whatever ' +
     'the flag, no cookie accepted, attribution checked against the registry, the URL held to github.com, resolved to the ' +
     "issue's current team, asked of the policy point and journaled before the one mutation is sent"],
+
+  // The credential gateway (Kit W4, spec 2026-11-27 §5): two box-token lanes, the MCP gateway's `ccrc-mcp` calling through
+  // `ccrc-api` on the fleet box with no cookie jar, the argument the Linear proxy makes above. Each route's own `onRequest`
+  // refuses every token verdict but `ok` before its body is read, whatever `CCRC_AUTH` says, and takes no session cookie in
+  // its place; then the launch credential, the pinned kit and the Shadow lanes row decide (`kit/gatewayRoutes.ts`).
+  ['POST /api/gateway/tools',
+    "a launch lists the gateway's tools its kit names — box-token gated in its own onRequest whatever the flag, no cookie " +
+    "accepted, attribution and the launch credential checked against what ccd recorded for that launch; no service call"],
+  ['POST /api/gateway/call',
+    'a launch calls one gateway tool — box-token gated in its own onRequest whatever the flag, no cookie accepted, ' +
+    'attribution, the launch credential, the pinned kit and the budget checked; in live it answers through the Linear ' +
+    "proxy's own entry, so that proxy's policy point and journal still apply; a hand launch may only read"],
 
   // The linking standard (D-8147): a session reads its own project's Linear team key, visibility override and measured
   // visibility, and so which linking rule applies to its pull requests.
@@ -1218,8 +1231,8 @@ export function originVerdict(origin: unknown, expected: string): OriginVerdict 
  * clause. Checking reads would additionally refuse `<img>`/`<link>` style
  * same-site loads of the SPA shell for no gain.
  *
- * EXEMPT ROUTES ARE SKIPPED, and it costs nothing: the one hundred and fifteen box-token machine
- * lanes plus `/api/notify`, `/api/pools/epoch` and `/api/updates/intent/:nodeId` — one hundred and eighteen in all — are `curl` inside a Claude Code session (no `Origin`
+ * EXEMPT ROUTES ARE SKIPPED, and it costs nothing: the one hundred and seventeen box-token machine
+ * lanes plus `/api/notify`, `/api/pools/epoch` and `/api/updates/intent/:nodeId` — one hundred and twenty in all — are `curl` inside a Claude Code session (no `Origin`
  * at all, hence `'absent'`, hence permitted even if they were checked), and
  * their real guard is a header a cross-site page cannot add without triggering a
  * preflight it will fail. (ORDER-PINNED, like reason 2 above and for the same
