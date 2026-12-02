@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CCD } from './ccdWsHelpers.js';
 import { makePrHarness, type PrHarness } from './ccdPrHelpers.js';
-import { CHILD_ID, childReclaimVerb, evalOf, makeChild } from './childReclaimFixture.js';
+import { CHILD_ID, childReclaimVerb, childTmpName, evalOf, makeChild } from './childReclaimFixture.js';
 
 let h: PrHarness;
 beforeEach(() => { h = makePrHarness('ccrc-ccd-tmproot-witness-'); });
@@ -437,12 +437,14 @@ describe('_ws_tmproot_remove: the witness dies only after the leaf is PROVEN abs
 
 describe('the tail removes the witness only with the leaf, and keeps both when it keeps the leaf (spec §5.6, spec §5.2)', () => {
   const NOBODY = '_ws_path_users() { _WS_PATH_USERS_PIDS=""; return 0; };';
-  /** A real child whose leaf the REAL writer has witnessed. */
+  /** A real child whose leaf the REAL writer has witnessed: its own root, `<id>+<inc>` (temp-root cleanup PR 6). */
+  let tn = CHILD_ID;
   const witnessed = (): string => {
     makeChild(h);
+    tn = childTmpName(h);
     h.sh(`_child_tmpdir ${CHILD_ID} >/dev/null`);
-    expect(fs.existsSync(witness(CHILD_ID)), 'the CONTROL: the real writer witnessed the child’s leaf').toBe(true);
-    return fs.readFileSync(witness(CHILD_ID), 'utf8');
+    expect(fs.existsSync(witness(tn)), 'the CONTROL: the real writer witnessed the child’s leaf').toBe(true);
+    return fs.readFileSync(witness(tn), 'utf8');
   };
 
   it('a reclaim whose leaf nobody uses removes the leaf, THEN its witness — tmproots/ itself stays', () => {
@@ -450,8 +452,8 @@ describe('the tail removes the witness only with the leaf, and keeps both when i
     const r = childReclaimVerb(h, evalOf(h).token, { pre: NOBODY });
     expect(r.code, r.stdout + r.stderr).toBe(0);
     expect((JSON.parse(r.stdout) as { reclaimed: string }).reclaimed).toBe(CHILD_ID);
-    expect(fs.existsSync(leaf(CHILD_ID)), 'temp root').toBe(false);
-    expect(fs.existsSync(witness(CHILD_ID)), 'witness').toBe(false);
+    expect(fs.existsSync(leaf(tn)), 'temp root').toBe(false);
+    expect(fs.existsSync(witness(tn)), 'witness').toBe(false);
     expect(fs.statSync(wdir()).isDirectory()).toBe(true);
   }, 90_000);
 
@@ -467,8 +469,8 @@ describe('the tail removes the witness only with the leaf, and keeps both when i
     const r = childReclaimVerb(h, evalOf(h).token, { pre });
     expect(r.code, r.stdout + r.stderr).toBe(0);
     expect((JSON.parse(r.stdout) as { reclaimed: string }).reclaimed, 'a kept leaf is not a refusal (spec §5.6)').toBe(CHILD_ID);
-    expect(fs.existsSync(leaf(CHILD_ID)), 'the kept leaf').toBe(true);
-    expect(fs.readFileSync(witness(CHILD_ID), 'utf8')).toBe(before);
+    expect(fs.existsSync(leaf(tn)), 'the kept leaf').toBe(true);
+    expect(fs.readFileSync(witness(tn), 'utf8')).toBe(before);
   }, 90_000);
 });
 

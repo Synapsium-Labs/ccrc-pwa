@@ -7727,7 +7727,7 @@ cmd_ws_add() {   # [--no-rc] [--child <runId>] [--base <commit>] [--surface <wor
   # `--actor` (`run:<id> dispatch`). Same ruling as `cmd_ws_hold`'s
   # (ccd#cmd_ws_hold), for the same reason — never put a second string on a verb
   # with nothing to say which one a reader is looking at.
-  local norc=0 lc_rdef=0 lc_child='' lc_gc=0 lc_surface=none lc_actor='' lc_gs=0 lc_ga=0 lc_args=() lc_route=()
+  local norc=0 lc_rdef=0 lc_child='' lc_gc=0 lc_inc='' lc_surface=none lc_actor='' lc_gs=0 lc_ga=0 lc_args=() lc_route=()
   # TWO FLAGS FOR A NAMED WORKSPACE (design 2026-10-20 §4.1), each parsed the way `--actor` is — at most once,
   # non-blank, no control character, `_lc_dec_ok` — and for the same reasons. `lc_gt`/`lc_gw` are GIVENNESS, as
   # `lc_gs`/`lc_ga` are: `--title ''` is a declared blank, and refusing it is not the same act as never being asked.
@@ -8207,6 +8207,14 @@ cmd_ws_add() {   # [--no-rc] [--child <runId>] [--base <commit>] [--surface <wor
   # fail-safe direction, per session).
   (( norc )) && _reg_set "$id" rc off
   (( lc_gc )) && { _reg_set "$id" child "$lc_child" || echo "ccd: warn: could not write $REG/$id.child — $id is NOT a child of run $lc_child and nothing will ever reclaim it as one" >&2; }
+  # THE CHILD'S TEMP ROOT, MINTED AT THE CREATE ACT (temp-root cleanup spec 2026-12-02 §5.1): `~/.cc-tmp/<id>+<inc>`,
+  # made here by `_ws_tmproot_mint`, and `$REG/<id>.tmpinc` written ONCE, here, its one writer, never rewritten while
+  # the row stands. A mint that fails writes `unminted`, which no reader takes for an inc: the row then spawns with the
+  # box's TMPDIR (`_child_tmpdir`), never on a flat root an earlier session of this name may have left.
+  if (( lc_gc )); then
+    lc_inc=$(_ws_tmproot_mint "$id") || { lc_inc=unminted; echo "ccd: warn: no temp root could be made for $id under $HOME/.cc-tmp — it spawns with the box's own TMPDIR, so its scratch is not contained" >&2; }
+    _reg_set "$id" tmpinc "$lc_inc" || echo "ccd: warn: could not write $REG/$id.tmpinc — $id spawns on the flat temp root a row made before incarnations had" >&2
+  fi
   # THE DISPLAY TITLE AND THE MARKER THAT A HUMAN CHOSE THE NAME (design 2026-10-20 §4.1), written ONLY when `--title`
   # was given — never on a bare slug. Coordinator dispatch passes a slug too, and keying `named` on the slug would
   # exempt every dispatched worker from the ai-title sweep for life. Each write WARNS on failure the way `--child`'s
@@ -26145,20 +26153,45 @@ _tool_adj_env() {   # -> one line of KEY=value assignments for `env`, or nothing
 # volume, `$HOME/projects`'s shape) — the root is followed, only the leaf refused.
 # ITS rc-0 ARM ALSO WRITES THE LEAF'S POSITIVE WITNESS, `$REG/tmproots/<id>`
 # (spec §5.2): see the block below. rc 1 and rc 2 never do.
+# THE ROOT IS THE ROW'S OWN (temp-root cleanup spec 2026-12-02 §5.1, §5.5): `<id>+<inc>` from `$REG/<id>.tmpinc`
+# (`_ws_tmproot_of`), the same on every spawn, respawn, swap and restore of the row; the flat `<id>` only for a row made
+# before incarnations, which has no `.tmpinc` and keeps its root for life. A `.tmpinc` that names no minted root is
+# `tmproot-unminted`, rc 2. So is an incarnation root whose path, with 40 bytes for a socket under it, passes the
+# 108-byte socket path limit (§5.6); a flat root is never moved for it.
 _child_tmpdir() {   # id -> rc 0 + path on stdout | 1 not a child | 2 child, leaf unusable (warned)
-  local id="$1" root="$HOME/.cc-tmp" dir run
+  local LC_ALL=C id="$1" root="$HOME/.cc-tmp" dir run name why='' max=108   # max: a Unix socket path's limit, in bytes
+  [[ ! "${CCD_CHILD_TMPDIR_SUN_MAX-}" =~ ^[1-9][0-9]{0,4}$ ]] || max="$CCD_CHILD_TMPDIR_SUN_MAX"   # the test harness's seam: a fixture HOME is longer than a box's
   run=$(_reg_get "$id" child)
   _child_runid_valid "$run" || return 1
-  dir="$root/$id"
-  if [[ -L "$dir" ]] || ! mkdir -p -m 0700 -- "$root" "$dir" 2>/dev/null \
+  name=$(_ws_tmproot_of "$id") || why="it has no temp root ccd minted (tmproot-unminted: $REG/$id.tmpinc names none)"
+  dir="$root/$name"
+  [[ -n "$why" || "$name" == "$id" ]] || (( ${#dir} + 40 <= max )) \
+    || why="$dir, with 40 bytes for a socket under it, passes the $max-byte socket path limit"
+  if [[ -n "$why" ]] || [[ -L "$dir" ]] || ! mkdir -p -m 0700 -- "$root" "$dir" 2>/dev/null \
      || [[ ! -d "$dir" ]] || ! chmod -- 0700 "$dir" 2>/dev/null; then
-    echo "ccd: warn: $id is a child but $dir could not be made a private directory — spawning with the box's own TMPDIR, so this session's scratch is not contained" >&2
+    echo "ccd: warn: $id is a child but ${why:-$dir could not be made a private directory} — spawning with the box's own TMPDIR, so this session's scratch is not contained" >&2
     return 2
   fi
   # rc 0 only, and never a refusal: the witness block below says why.
-  _ws_tmproot_witness_write "$id" "$dir" "$run" \
-    || echo "ccd: warn: $id's temp root $dir has no current witness — $(_ws_tmproot_witness_file "$id") could not be written; the spawn proceeds, and no collector will take this leaf until a later spawn writes it" >&2
+  _ws_tmproot_witness_write "$name" "$dir" "$run" \
+    || echo "ccd: warn: $id's temp root $dir has no current witness — $(_ws_tmproot_witness_file "$name") could not be written; the spawn proceeds, and no collector will take this leaf until a later spawn writes it" >&2
   printf '%s' "$dir"
+}
+
+# THE INCARNATION'S MINT (temp-root cleanup spec 2026-12-02 §5.1), asked by `cmd_ws_add` alone: 4 base36 characters
+# from the box's random source (`_ws_tmproot_draw`, a function so a test can name the draw), and `~/.cc-tmp/<id>+<inc>`
+# made BY THIS CALL, `mkdir -m 0700` and never `-p`: a name that already stands is a clash, never adopted, and another
+# <inc> is drawn, up to 8 times.
+_ws_tmproot_draw() { LC_ALL=C tr -dc '0-9a-z' < /dev/urandom 2>/dev/null | head -c 4; }   # -> 4 base36 characters
+_ws_tmproot_mint() {   # id -> rc 0 and the <inc> on stdout, its root made; 1 none was made
+  local LC_ALL=C id="${1-}" root="$HOME/.cc-tmp" inc i
+  [[ -d "$root" ]] || mkdir -m 0700 -- "$root" 2>/dev/null; [[ -d "$root" ]] || return 1
+  for (( i = 0; i < 8; i++ )); do
+    inc=$(_ws_tmproot_draw)
+    [[ "$inc" =~ ^[0-9a-z]{4}$ ]] || return 1
+    if mkdir -m 0700 -- "$root/$id+$inc" 2>/dev/null; then printf '%s' "$inc"; return 0; fi
+  done
+  return 1
 }
 
 # ── THE OWNER'S DELEGATION SPOOL DIRECTORY (delegation broker wave 3, spec §5.3) ─
@@ -27094,8 +27127,8 @@ _ws_tmproot_witness_read() {   # id -> 0 parsed (sets _WS_WIT_DEV _WS_WIT_INO _W
   _ws_tmproot_witness_parse "$(_ws_tmproot_witness_file "$id")" "$id"
 }
 
-_ws_tmproot_witness_write() {   # id leaf run -> 0 written or already current | 1 not written (the caller warns)
-  local LC_ALL=C id="${1-}" leaf="${2-}" run="${3-}" dir="$REG/tmproots" w di dev ino bt at tmp
+_ws_tmproot_witness_write() {   # name leaf run -> 0 written or already current | 1 not written (the caller warns)
+  local LC_ALL=C id="${1-}" leaf="${2-}" run="${3-}" dir="$REG/tmproots" w di dev ino bt at tmp head
   _ws_tmproot_id_ok "$id" || return 1
   _child_runid_valid "$run" || return 1
   # The leaf `_child_tmpdir` just made: a real directory, not a link, ours.
@@ -27120,8 +27153,9 @@ _ws_tmproot_witness_write() {   # id leaf run -> 0 written or already current | 
   # onto a directory moves the temp file INSIDE it and answers 0.
   if [[ -L "$w" ]] || { [[ -e "$w" ]] && [[ ! -f "$w" ]]; }; then return 1; fi
   tmp="$dir/.$id.$BASHPID.$RANDOM.tmp"
-  { printf 'v=1 id=%s run=%s dev=%s ino=%s btime=%s uid=%s at=%s\n' \
-      "$id" "$run" "$dev" "$ino" "$bt" "$EUID" "$at" > "$tmp"; } 2>/dev/null \
+  head="v=1 id=$id"; [[ "$id" != *+* ]] || head="v=2 id=${id%+*} inc=${id##*+}"   # an incarnation root's (spec 2026-12-02 §5.1)
+  { printf '%s run=%s dev=%s ino=%s btime=%s uid=%s at=%s\n' \
+      "$head" "$run" "$dev" "$ino" "$bt" "$EUID" "$at" > "$tmp"; } 2>/dev/null \
     || { rm -f -- "$tmp" 2>/dev/null; return 1; }
   mv -f -- "$tmp" "$w" 2>/dev/null || { rm -f -- "$tmp" 2>/dev/null; return 1; }
 }
@@ -35382,7 +35416,7 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   # reads (its two arms) are outside the walk and have no bound of their own
   # (`rows-rung-git-reads-unbounded`).
   local id="$1" wd="$2" mine='' minewhy='' names n o w wr rok basis rc lit unread='' unplaced='' unmine='' unproc='' unres=''
-  local llit lhit lw lr k unleaf=''
+  local llit lhit lw lr k unleaf='' ln tn
   local -a lspell=() lres=()
   local minebasis='' mi='' mreq=0 nbt=0 jb t0='' ri hk hi hw ha hrest q unwalk='' unmount=''
   local -a rid=() req=()
@@ -35405,8 +35439,12 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   else
     minewhy="cannot be resolved (a directory or link on its path cannot be entered or followed, something on its path is not a directory, or it holds a control character), so ccd cannot compare another row with it — make it searchable if a directory on its path cannot be searched; never remove or replace what stands at this child's own workdir to clear this"
   fi
+  # The temp leaf is the row's own root (`_ws_tmproot_of`, temp-root cleanup spec 2026-12-02 §5.1); one that cannot be
+  # named is a leaf that cannot be measured.
+  tn=$(_ws_tmproot_of "$id") || unleaf+="${unleaf:+; and }$REG/$id.tmpinc names no temp root, so which root is removed with $id was never told"
   for k in .cc-clips .cc-tmp; do
-    lw="$HOME/$k/$id"
+    ln="$id"; [[ "$k" != .cc-tmp || -z "$tn" ]] || ln="$tn"
+    lw="$HOME/$k/$ln"
     _ws_reclaim_absent "$lw"; rc=$?
     (( rc != 0 )) || continue
     lr=''
@@ -35414,7 +35452,7 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
       unleaf+="${unleaf:+; and }$_WS_ABSENT_WHY"
     elif [[ ! -L "$lw" && -d "$lw" ]]; then
       if _ws_dir_physical "$HOME/$k" && [[ "$_WS_PHYS" != //[!/]* ]]; then
-        lr="${_WS_PHYS%/}/$id"
+        lr="${_WS_PHYS%/}/$ln"
       else
         unleaf+="${unleaf:+; and }$lw stands, but its root $HOME/$k cannot be resolved (${_WS_PHYS_WHY:-it resolves to a path opening with //})"
       fi
@@ -40613,8 +40651,8 @@ _ws_leaf_remove() {   # root id [expect-devino [alias accepted]] -> 0 removed, o
   #   only for the one recorded leaf, so the identity check is never skipped.
   local root="$1" id="$2" want="${3-}" alias="${4-}" accepted="${5-}" rroot leaf me owner lreal have ldev rdev err rc
   _WS_LEAF_WHY=''
-  if ! [[ "$id" =~ ^[A-Za-z0-9._-]+$ ]] || [[ "$id" == . || "$id" == .. ]]; then
-    _WS_LEAF_WHY="'$id' is not a session id ccd mints, so nothing under $root was touched"; return 1
+  if ! [[ "$id" =~ ^[A-Za-z0-9._-]+(\+[0-9a-z]{4})?$ ]] || [[ "$id" == . || "$id" == .. ]]; then   # an id, or its incarnation root's name (spec 2026-12-02 §5.1)
+    _WS_LEAF_WHY="'$id' is not a session id ccd mints, nor an incarnation of one, so nothing under $root was touched"; return 1
   fi
   [[ -z "$alias" || -n "$want" ]] \
     || { _WS_LEAF_WHY="the leaf's pre-move spelling was handed with no expected dev:ino — the alias speaks only for the recorded leaf, so nothing under $root was touched"; return 2; }
@@ -40991,7 +41029,7 @@ _ws_reclaim_tail() {   # id phase lctx childof surface declared resumed(phase|''
   local regproject regworkdir reguuid regbranch childlines recorded merged cj first cline cpath crest cbr chead
   local holders wdreal kept=() k keptjson keptall treegone crc killrc dropped bstate
   local noun=reclaim donekey=reclaimed bindkey=childOf
-  local clipskept='' clipswhy='' tmpkept='' tmpwhy='' lfrc cword tword gone dparts tmpq tarc orc wdrc cwrc qwd
+  local clipskept='' clipswhy='' tmpkept='' tmpwhy='' lfrc cword tword gone dparts tmpq tarc orc wdrc cwrc qwd tn
   local wdid='' mainid='' cid='' rarc
   [[ "$_WS_RCL_ACT" != expire ]] || { noun=expiry; donekey=expired; bindkey=archivedAt; }
   # Every failure from here on is printed past a breadcrumb, for both verbs
@@ -41125,7 +41163,11 @@ _ws_reclaim_tail() {   # id phase lctx childof surface declared resumed(phase|''
   # asked, is refused at step (3) and step (4), which ask again directly
   # before each standing forced removal.
   qwd=$(_ws_tomb_str "$tomb" workdir 2>/dev/null) || qwd=''
-  _ws_reclaim_tmproot_quiet "$HOME/.cc-tmp/$id" ${qwd:+"$qwd"} || :   # its answers are asked again at steps (3), (4) and (6)
+  # THE ROW'S OWN TEMP ROOT (temp-root cleanup spec 2026-12-02 §5.1): `<id>+<inc>`, or the flat `<id>` of a row made
+  # before incarnations. Read from the registry, not the tombstone: `.tmpinc` is set once and never rewritten while the
+  # row stands, and the row is purged last (step 8), so a resume reads what the fresh arm read. Unreadable, it is ''.
+  tn=$(_ws_tmproot_of "$id") || tn=''
+  _ws_reclaim_tmproot_quiet "$HOME/.cc-tmp/${tn:-$id}" ${qwd:+"$qwd"} || :   # its answers are asked again at steps (3), (4) and (6)
   # THE TOMBSTONE IS THE ONE SOURCE for what this tail deletes, fresh and
   # resumed alike: the fresh arm wrote it a moment ago, the resumed arm finds
   # it. The PROJECT, the WORKDIR and the BRANCH come from it — never from the
@@ -41651,30 +41693,33 @@ _ws_reclaim_tail() {   # id phase lctx childof surface declared resumed(phase|''
   # directory between them is removed as a directory, with no probe asked at
   # that instant — the same-uid check-then-act window the helper's header
   # states for its own checks (the single-user trust model).
-  if [[ -L "$HOME/.cc-tmp/$id" || ( -e "$HOME/.cc-tmp/$id" && ! -d "$HOME/.cc-tmp/$id" ) ]]; then
+  if [[ -z "$tn" ]]; then
+    tmpq=3; tmpkept=unmeasured; tmpwhy=$(_ws_leaf_why_line "$REG/$id.tmpinc stands but does not name a temp root ccd minted, so which root is this row's was never told")
+  elif [[ -L "$HOME/.cc-tmp/$tn" || ( -e "$HOME/.cc-tmp/$tn" && ! -d "$HOME/.cc-tmp/$tn" ) ]]; then
     tmpq=0
   else
-    _ws_path_users "$HOME/.cc-tmp/$id"; tmpq=$?
+    _ws_path_users "$HOME/.cc-tmp/$tn"; tmpq=$?
   fi
   case "$tmpq" in
+    3) : ;;   # kept above: no root is named
     # Through `_ws_tmproot_remove`, so the witness goes only once the leaf is PROVEN absent (spec §5.2).
-    0) _WS_LEAF_RESCUE="$main $id ${childof:-none}" _ws_tmproot_remove "$id"; lfrc=$?
+    0) _WS_LEAF_RESCUE="$main $id ${childof:-none}" _ws_tmproot_remove "$tn"; lfrc=$?
        case "$lfrc" in
          0) : ;;
          1) tmpkept=refused; tmpwhy=$(_ws_leaf_why_line "$_WS_LEAF_WHY") ;;
          *) tmpkept=unmeasured; tmpwhy=$(_ws_leaf_why_line "$_WS_LEAF_WHY") ;;
        esac ;;
     # The kept arms: the witness goes ONLY on a proven absence, and alone (spec §5.2); a leaf that stands keeps both.
-    1) _ws_reclaim_absent "$HOME/.cc-tmp/$id"; tarc=$?
+    1) _ws_reclaim_absent "$HOME/.cc-tmp/$tn"; tarc=$?
        case "$tarc" in
-         0) _ws_tmproot_witness_drop "$id"; wdrc=$?   # no leaf stands: its witness goes only on a COMPLETE drop
+         0) _ws_tmproot_witness_drop "$tn"; wdrc=$?   # no leaf stands: its witness goes only on a COMPLETE drop
             (( wdrc == 0 )) || { tmpkept=unmeasured; tmpwhy=$(_ws_leaf_why_line "no leaf stands, but $_WS_WDROP_WHY"); } ;;
          1) tmpkept=in-use; tmpwhy=$(_ws_leaf_why_line "still in use after the bounded wait — $_WS_PATH_USERS_WHY") ;;
          *) tmpkept=unmeasured; tmpwhy=$(_ws_leaf_why_line "$_WS_ABSENT_WHY") ;;
        esac ;;
-    *) _ws_reclaim_absent "$HOME/.cc-tmp/$id"; tarc=$?
+    *) _ws_reclaim_absent "$HOME/.cc-tmp/$tn"; tarc=$?
        case "$tarc" in
-         0) _ws_tmproot_witness_drop "$id"; wdrc=$?   # no leaf stands: its witness goes only on a COMPLETE drop
+         0) _ws_tmproot_witness_drop "$tn"; wdrc=$?   # no leaf stands: its witness goes only on a COMPLETE drop
             (( wdrc == 0 )) || { tmpkept=unmeasured; tmpwhy=$(_ws_leaf_why_line "no leaf stands, but $_WS_WDROP_WHY"); } ;;
          1) tmpkept=unmeasured; tmpwhy=$(_ws_leaf_why_line "$_WS_PATH_USERS_WHY") ;;
          *) tmpkept=unmeasured; tmpwhy=$(_ws_leaf_why_line "$_WS_ABSENT_WHY") ;;
@@ -41712,7 +41757,7 @@ _ws_reclaim_tail() {   # id phase lctx childof surface declared resumed(phase|''
   keptall=$(_ws_reclaim_kept_read "$tomb") || keptall=""
   dparts="${keptall:+kept branch(es): $keptall}"
   [[ -z "$clipskept" ]] || dparts+="${dparts:+; }clips $HOME/.cc-clips/$id kept ($clipskept): $clipswhy"
-  [[ -z "$tmpkept" ]] || dparts+="${dparts:+; }temp root $HOME/.cc-tmp/$id kept ($tmpkept): $tmpwhy"
+  [[ -z "$tmpkept" ]] || dparts+="${dparts:+; }temp root $HOME/.cc-tmp/${tn:-$id} kept ($tmpkept): $tmpwhy"
   _lc_done "$_WS_RCL_ACT" "$id" "$lctx" verb "ws-$_WS_RCL_ACT" "meas.$bindkey" "$childof" meas.branch "$branch" \
     meas.tip "$tip" meas.wip "$wip" meas.tombstone "$tomb" meas.attic "${attic:-0}" \
     meas.residueBytes "$residue" meas.resumed "$resumed" \

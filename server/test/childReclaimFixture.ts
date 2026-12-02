@@ -124,6 +124,12 @@ export const CHILD_ENV = 'CCD_RECLAIM_RESIDUE_ROOT="$HOME/residue"';
 
 export interface Child { main: string; wt: string; tip: string }
 
+/** The child's own temp root as ccd names it (`_ws_tmproot_of`, temp-root cleanup spec 2026-12-02 §5.1): `<id>+<inc>`
+ *  for a child `ws-add --child` minted, the flat id for a row with no `.tmpinc`. Read it while the row stands. */
+export const childTmpName = (h: PrHarness): string => h.sh(`_ws_tmproot_of ${CHILD_ID}`);
+/** That root's path, `~/.cc-tmp/<name>`. */
+export const childTmpLeaf = (h: PrHarness): string => path.join(h.home, '.cc-tmp', childTmpName(h));
+
 export function makeChild(h: PrHarness): Child {
   const main = h.makeGhRepo('demo');
   h.sh(`${WS_ADD} CCD_WS_SLUG=quiet-basin cmd_ws_add --child ${CHILD_RUN} demo`);
