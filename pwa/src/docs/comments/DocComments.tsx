@@ -147,8 +147,8 @@ export function DocComments(p: {
       {opened !== null && to !== null && (
         <CommentSheet
           project={p.project} pin={opened.pin} headings={headings} place={p.place} to={to}
-          onClose={() => setOpened(null)} onSent={() => { void readList(); }} onDestination={() => { void askDestination(); }}
-          off={dest.s === 'off' ? dest.why : null}
+          onClose={() => setOpened(null)} onSent={() => { void readList(); }} onDestination={() => { setDest({ s: 'asking' }); void askDestination(); }}
+          off={dest.s === 'off' ? dest.why : null} asking={asking}
         />
       )}
       <CommentList comments={rows} onNotify={(id) => { void onNotify(id); }} notifyState={notify} />

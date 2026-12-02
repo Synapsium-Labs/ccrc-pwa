@@ -381,6 +381,45 @@ describe('a send, a refusal and a retry', () => {
     expect(screen.getAllByText('No programme owns this document.').length).toBeGreaterThan(0);
     expect(textArea().value).toBe('my words');
   });
+  describe('while the destination is asked again after owner-changed (A3)', () => {
+    /** Opens, types, sends into an `owner-changed` refusal, and holds the re-ask: `answer` settles it. */
+    async function heldReask(): Promise<(v: unknown) => void> {
+      send.mockResolvedValueOnce({ ok: false, word: 'owner-changed' });
+      await openComposer('plan');
+      let answer: (v: unknown) => void = () => {};
+      dest.mockReturnValueOnce(new Promise((r) => { answer = r; }));
+      type('my words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      await settle();
+      return answer;
+    }
+    it('turns Send off and says it is asking, in place of the old recipient', async () => {
+      await heldReask();
+      expect(sendButton().disabled).toBe(true);
+      expect(within(screen.getByRole('dialog')).getByText('Checking who receives comments…')).toBeTruthy();
+      expect(screen.queryByText('coordinator of programme-a (session lane-a)')).toBeNull();
+      expect(textArea().value).toBe('my words');
+    });
+    it('shows no recipient beside the reason when the answer is off', async () => {
+      const answer = await heldReask();
+      await act(async () => { answer({ ok: false, word: 'document-unowned' }); });
+      await settle();
+      expect(sendButton().disabled).toBe(true);
+      expect(screen.queryByText(/coordinator of/)).toBeNull();
+      expect(screen.queryByText('To')).toBeNull();
+      expect(within(screen.getByRole('dialog')).getByText('No programme owns this document.')).toBeTruthy();
+    });
+    it('shows the new recipient and lets Send follow the text rule when it is ready again', async () => {
+      const answer = await heldReask();
+      await act(async () => { answer({ ok: true, value: { programme: 'programme-a', coordinator: 'lane-b' } }); });
+      await settle();
+      expect(screen.getByText('coordinator of programme-a (session lane-b)')).toBeTruthy();
+      expect(screen.getByText('To')).toBeTruthy();
+      expect(sendButton().disabled).toBe(false);
+      await act(async () => { fireEvent.click(sendButton()); });
+      expect((send.mock.calls[1]![0] as { expect: unknown }).expect).toEqual({ programme: 'programme-a', coordinator: 'lane-b' });
+    });
+  });
   it('mints a new id when the section changes', async () => {
     send.mockResolvedValueOnce({ ok: false, word: 'unavailable' });
     await openComposer('plan');

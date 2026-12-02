@@ -51,6 +51,8 @@ export function CommentSheet(p: {
   readonly onDestination?: () => void;
   /** Why the document has no destination now (asked again after `owner-changed`): Send is off and this is said. */
   readonly off?: string | null;
+  /** The destination is being asked now (again after `owner-changed`, or for a moved pin): Send is off and the recipient line says so. */
+  readonly asking?: boolean;
 }): ReactNode {
   const list = p.headings.s === 'ready' ? p.headings.headings : NO_HEADINGS;
   const choices = useMemo(() => headingChoices(list), [list]);
@@ -84,7 +86,7 @@ export function CommentSheet(p: {
   }, [key, heading?.line, heading?.lineEnd]);
 
   const maybeSecond = maybeSecondComment(unknown, heading === null ? null : { text, key: draftKey(p.pin, heading.line, heading.lineEnd) });
-  const canSend = heading !== null && !busy && sent === null && p.off == null && admitNoteText(text, DOC_COMMENT_TEXT_MAX).ok;
+  const canSend = heading !== null && !busy && sent === null && p.off == null && p.asking !== true && admitNoteText(text, DOC_COMMENT_TEXT_MAX).ok;
 
   const send = async (): Promise<void> => {
     if (heading === null || !canSend) return;
@@ -139,8 +141,14 @@ export function CommentSheet(p: {
         </Select>
         {p.headings.s === 'failed' && <span className="docs-row-note">{COMMENT_TEXT.noSections}</span>}
         <span className="docs-row-note">{fillSentence(COMMENT_TEXT.readAt, { short: pinShort(p.pin) })}</span>
-        <span className="docs-row-name">{COMMENT_TEXT.to}</span>
-        <span className="docs-row-note">{fillSentence(COMMENT_TEXT.toLine, { programme: p.to.programme, session: p.to.coordinator })}</span>
+        {p.off == null && (
+          <>
+            <span className="docs-row-name">{COMMENT_TEXT.to}</span>
+            <span className="docs-row-note">
+              {p.asking === true ? COMMENT_TEXT.checking : fillSentence(COMMENT_TEXT.toLine, { programme: p.to.programme, session: p.to.coordinator })}
+            </span>
+          </>
+        )}
         <textarea
           className="docs-comment-text" rows={6} value={text} placeholder={COMMENT_TEXT.placeholder} disabled={sent !== null}
           aria-label={COMMENT_TEXT.action} onChange={(e) => setText(e.target.value)}
