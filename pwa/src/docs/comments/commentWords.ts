@@ -11,7 +11,7 @@ import { docListPinKey, type DocPin } from '../../../../shared/docs';
 import type { DocCommentRefusal } from '../../../../shared/refusal';
 import { stripMultiline } from '../../../../shared/unprintable';
 import { DOCS_RENDER_GATE_BYTES } from '../../lib/markdownLimits';
-import { toB64url } from '../../lib/passkey';
+import { toB64url } from '../../lib/base64url';
 import type { RenderedHeading } from '../../lib/renderTree';
 import { fillSentence } from '../docsText';
 import type { CommentAnswer, CommentDestination } from './commentWire';
@@ -174,7 +174,7 @@ export function readDraft(raw: string | null): { readonly requestId: string; rea
   }
 }
 
-/** The composer's key: 16 random bytes as 22 characters of base64url, spelled by its one owner (`lib/passkey.ts#toB64url`). The
+/** The composer's key: 16 random bytes as 22 characters of base64url, spelled by its one owner (`lib/base64url.ts#toB64url`). The
  *  bytes are copied into a buffer of their own, so a view over a larger buffer encodes only its 16 bytes. */
 export const mintRequestId = (random: (n: number) => Uint8Array): string => toB64url(new Uint8Array(random(16)).buffer);
 
