@@ -5716,11 +5716,18 @@ fi
 # case-insensitively, failing closed on an extglob, a `[^` negation, a brace range, a `$`, a nested or unbalanced
 # bracket or brace, so `~/.ccrc/*.log` and `~/.ccrc/claude-*` stay with the other arms and `rm -rf ~/.ccrc/*` is refused.
 # The store's PARENT as a destination (`hseg`, review 4587 F3): a recursive `cp` or `scp` (`-r`, `-R`, `-a`, `--recursive`,
-# `--archive`) whose last operand or `-t` target is `~/.ccrc`, any `mv` naming it, an `rsync` into it and a recursive `rm` of
-# it are refused; a single file copied in without `-r` stays open. KNOWN LIMITS of the store guard (`AKIT`, `APKIT`, `AKDYN`,
-# `hseg`): the store name spelt with ANSI-C escapes (`$'\153'it`, `$'\x6b'it`) is read as its escape text, not as `kit`, by
-# the prefilter and the program alike; `ln` or `install` into `~/.ccrc` and a non-recursive `cp` of a file named `kit` into it
-# are not read as store writes. The
+# `--archive` and GNU's abbreviations of the two, `--rec…`, `--ar…`, and rm's `--r`, `--re`; review 4619 F3) whose last
+# operand (before any redirection, `&>` and `&>>` included, `DIRL`) or `-t` target is `~/.ccrc`, any `mv` naming it, an
+# `rsync` into it and a recursive `rm` of it are refused; so is a `find` rooted at `~/.ccrc` itself with `-delete`, a writing
+# `-exec` or an `xargs` writer (`FABS`, review 4619 F1), and, after a `cd` or `pushd` into `~/.ccrc`, the same copy, move,
+# rsync or `rm` with `.` as its operand and a `find` of `.` or `kit` with a writer (`hseg(DOT)`, `FDOT`, review 4619 F1 and
+# F2). A single file copied in without `-r`, a reading find, a find rooted below the home and the removal of one file under
+# it stay open; a find of the home with a writer is refused whatever its predicates (`find ~/.ccrc -name '*.log' -delete`).
+# KNOWN LIMITS of the store guard (`AKIT`, `APKIT`, `AKDYN`, `hseg`): the store name spelt with ANSI-C escapes (`$'\153'it`,
+# `$'\x6b'it`) is read as its escape text, not as `kit`, by the prefilter and the program alike; `ln` or `install` into
+# `~/.ccrc` and a non-recursive `cp` of a file named `kit` into it are not read as store writes; a glob or a brace in the
+# home's own name (`~/.cc[r]c`, `~/{.ccrc,x}`, `~/.c?rc`) is not read as the home by the prefilter or the program; and after a
+# `cd` into `~/.ccrc`, a `tar -x` with no `-C` and an `unzip` with no `-d` are not read as writes into it. The
 # registry directory and the store as a DESTINATION (F4 of review 4464; `RD`, `dseg`,
 # answered by `dmatch`, which runs after the build arm so a child's build reason still wins): a pin and the package live directly in the
 # registry, so a `cp`, `mv`, `rsync`, `install` or `ln` whose LAST operand is the directory, a `cp`/`mv`/`install` with `-t` or
@@ -6099,7 +6106,7 @@ def AKDYN: DANC + "\\.cc-sessions" + SEPP + "[^" + WS + ";&|()<>`" + $q + "\"$]{
 def lnsym: any(split(SEG; null)[]; test(NB + "ln" + NA) and test(SP + "-(?:-symbolic" + NA + "|[A-Za-z]*s)") and test(DANC + "\\.cc-sessions"));
 def RD: DANC + "(?:\\.cc-sessions|\\.ccrc" + SEPP + "kit)(?:/\\.?){0,8}(?=$|[" + WS + META + "])";
 def DOT: "(?<=[" + WS + "=])\\.(?:/\\.?){0,8}/?(?=$|[" + WS + META + "])";
-def DIRL: "[)}`" + $q + "\"]*(?:" + SP + "+[0-9]*[<>]+&?" + SP + "*" + NS + "*)*" + SP + "*$";
+def DIRL: "[)}`" + $q + "\"]*(?:" + SP + "*(?:&|[0-9]*)[<>]+&?" + SP + "*" + NS + "*)*" + SP + "*$";
 def DIRT: "(?:^|" + SP + ")(?:--target-directory|-[A-Za-z]*t[A-Za-z]*)(?:=|" + SP + "+)" + NS + "*?";
 def DIRC: "(?:^|" + SP + ")(?:-[A-Za-z]*C|--directory)(?:=|" + SP + "*)" + NS + "*?";
 def DIRX: "(?:(?:^|" + SP + ")(?:-[A-Za-z]*x[A-Za-z]*|--extract|--get)(?=$|[=" + WS + "])|" + NB + "tar" + SP + "+[A-Za-z]*x[A-Za-z]*(?=$|" + SP + "))";
@@ -6109,7 +6116,8 @@ def FREST: split("\n")[] | . as $l | [match(NB + "find" + NA; "g").offset][] | $
 def CDREST($cd): ([match($cd; "g").offset] | .[0]) as $k | select($k != null) | .[$k:] | FREST;
 def FKR: SP + "-(?:i?name|i?path|i?regex|i?wholename)" + SP + "+" + NS + "*?(?i:\\.kit(?:pin)?|(?<![A-Za-z0-9_.-])kit)(?=$|[/*?\\[\\]{}\\\\$" + WS + META + "])";
 def DIRP: "(?:^|" + SP + ")(?:-[A-Za-z]*P|--directory-prefix|--output-dir)(?:=|" + SP + "*)" + NS + "*?";
-def FABS: NB + "find" + NA + ".*?" + DANC + "(?:\\.cc-sessions|\\.ccrc" + SEPP + "kit)" + BT;
+def FABS: NB + "find" + NA + ".*?(?:" + DANC + "(?:\\.cc-sessions|\\.ccrc" + SEPP + "kit)" + BT + "|" + PDIR("\\.ccrc") + ")";
+def FDOT: NB + "find" + NA + "(?:" + SP + "+-[HLPD]" + NS + "*)*" + SP + "+(?:" + DOT + "|(?:\\./)?kit" + BT + ")";
 def FREL: NB + "find" + NA + "(?:" + SP + "+-[HLPD]" + NS + "*)*" + SP + "+(?![" + $q + "\"]?[/~$])" + NS;
 def dseg($d; $fr; $rel):
   (test(NB + "(?:cp|mv|rsync|install|ln|scp)" + NA) and test($d + DIRL))
@@ -6120,7 +6128,7 @@ def dseg($d; $fr; $rel):
   or (test(NB + "tar" + NA) and test(DIRX) and (test(DIRC + $d) or ($rel and (test(DIRC) | not))))
   or (test(NB + "unzip" + NA) and (test(SP + "-d" + SP + "*" + NS + "*?" + $d) or ($rel and (test(SP + "-d") | not))))
   or (test($fr) and test(ACT) and test(WRT));
-def RCP: "(?:^|" + SP + ")(?:-[A-Za-z]*[rRa][A-Za-z]*|--(?:recursive|archive))(?=$|[=" + WS + "])";
+def RCP: "(?:^|" + SP + ")(?:-[A-Za-z]*[rRa][A-Za-z]*|--(?:r(?:e(?:c[a-z]*)?)?|ar[a-z]*))(?=$|[=" + WS + "])";
 def hseg($d): (test(NB + "(?:cp|scp)" + NA) and test(RCP) and test($d + DIRL + "|" + DIRT + $d)) or (test(NB + "mv" + NA) and test($d))
   or (test(NB + "rsync" + NA) and test($d + DIRL)) or (test(NB + "rm" + NA) and test(RCP) and test($d));
 def PMEX: "^" + SP + "*(?:ls|rm)" + NW;
@@ -6156,6 +6164,7 @@ def dmatch:
   (select(test("kit"; "i")) | select(xargsw(NB + "find" + NA + ".*" + FKR) or any(FREST; test(FKR) and test(ACT) and test(WRT))) | "account\ta write by a find, whatever its root, whose name, path or regex predicate names kit, .kit or .kitpin (a delete, a writing exec or a piped xargs writer), which can remove or replace every kit route file and pin"),
   (select(test("\\.(?:cc-sessions|ccrc)")) | kstrip | select(any(split(SEG; null)[]; dseg(RD; FABS; false) or hseg(PDIR("\\.ccrc"))) or xargsw(FABS) or any(FREST; test(FABS) and test(ACT) and test(WRT))) | "account\ta write that names ~/.cc-sessions, ~/.ccrc or the kit package store itself as its destination, which holds the ccrc package and every kit route file and pin"),
   (select(test("\\.(?:cc-sessions|ccrc)")) | kstrip | CDT("(?:\\.cc-sessions|" + AKDIR + ")") as $cd | select(cdthen($cd; BWR + "|" + NB + "find" + NA; dseg(DOT; FREL; true)) or any(CDREST($cd); test(FREL) and test(ACT) and test(WRT))) | "account\ta write into the current directory after a cd into ~/.cc-sessions or the kit package store"),
+  (select(test("\\.ccrc")) | kstrip | CDT("\\.ccrc") as $cd | select(cdthen($cd; BWR + "|" + NB + "scp" + NA; hseg(DOT)) or any(CDREST($cd); test(FDOT) and test(ACT) and test(WRT))) | "account\ta recursive copy, a move or a removal into or of the current directory after a cd into ~/.ccrc, which holds the kit package store"),
   (select(test("\\.ccrc")) | kstrip | select(cdthen(CDT("\\.ccrc"); "kit|[*?\\[{]"; hb1(BWR; "(?<=[" + WS + "=:<>(" + $q + "\"])(?:\\./)?kit" + BT) or ccgw(CCGREL))) | "account\ta write of the kit package store, or a glob that can name it, after a cd into ~/.ccrc");
 def APSEC: "/\\.cc-secrets(?:/|$)|/\\.cc-sessions/\\.door(?:/|$)|/\\.ccrc/auth-scratch(?:/|$)|/\\.ccrc/codex/[^/]+/runtime\\.env$|/\\.ccrc/agent\\.env$|/\\.ccrc/linear(?:/|$)|/\\.ccrc/linear\\.key$|/\\.ccrc/operator-secrets(?:/|$)|/\\.ccrc/operator-model\\.db|/\\.ccrc/privacy-journal\\.log$|/\\.ccrc/privacy-journal\\.torn(?:/|$)|/ccrc-backups/[^/]+/operator-model\\.db|/\\.ccrc/coordination-restore\\.(?:stage|foreign)/[^/]+/operator-model\\.db";
 def APWD: "/\\.cc-sessions/\\.(?:auth|accounts|door)(?:/|$)";

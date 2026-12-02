@@ -131,6 +131,22 @@ describe('ccrc run', () => {
     });
   });
 
+  // Review 4619 F8: an answer that came but is neither a route nor an `ok:false` refusal is its own case, never "could not be
+  // reached": an `ok:true` with no route, and a proxy's HTML page.
+  it.each([
+    ['an ok:true with no route', { code: 200, body: JSON.stringify({ ok: true }) }],
+    ['a proxy\'s HTML page', { code: 502, body: '<html><body>Bad Gateway</body></html>' }],
+  ])('%s is an answer that could not be read, and launches nothing', async (_w, answer) => {
+    await withServer(answer, async (home) => {
+      const r = await runTty(home, join(home, 'projects', 'project-a'), [], 'loopback');
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain("the server's answer could not be read");
+      expect(r.out).not.toContain('could not be reached');
+      expect(r.out).not.toContain('Bad Gateway');
+      expect(existsSync(join(home, 'ccd-argv'))).toBe(false);
+    });
+  });
+
   it('no answer at all is an unreachable server, and launches nothing', async () => {
     await withServer(null, async (home) => {
       const r = await runTty(home, join(home, 'projects', 'project-a'), [], 'loopback');

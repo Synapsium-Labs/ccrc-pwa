@@ -6991,12 +6991,13 @@ cmd_run() {
   fi
   # ccrc-api prints the answer (or its own local refusal) as one JSON object on stdout, whatever its exit, and its status line
   # on stderr. An object with `ok:false` is a refusal, named by its words; its own `transport` word, or no object at all, means
-  # no server answered.
+  # no server answered. Any other answer (an `ok:true` with no route, a body that is no such object) could not be read.
   out="$("$HOME/.local/bin/ccrc-api" kit route --role plain --project "$project" 2>/dev/null)"
   route="$(jq -r 'if .ok == true and (.route | type == "string") then .route else empty end' <<< "$out" 2>/dev/null)"
   if [ -z "$route" ]; then
     why="$(jq -r 'select(type == "object" and .ok == false) | [.error, .refusal, .detail] | map(select(type == "string")) | join(": ")' <<< "$out" 2>/dev/null | head -n 1)"
-    case "$why" in ''|transport*) _ccrc_die "run: the server could not be reached for the kit${why:+ ($why)}; nothing was launched" ;; esac
+    case "$why" in ''|transport*) [[ -n "$why" || -z "${out//[[:space:]]/}" ]] || _ccrc_die "run: the server's answer could not be read; nothing was launched"
+      _ccrc_die "run: the server could not be reached for the kit${why:+ ($why)}; nothing was launched" ;; esac
     _ccrc_die "run: the kit was refused: $why; nothing was launched"
   fi
   exec "$HOME/.local/bin/ccd" kit-run --kit "$route" --wrapper "$wrapper" --workdir "$PWD"

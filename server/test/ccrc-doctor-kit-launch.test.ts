@@ -64,7 +64,7 @@ describe('kit-launch: what each live kit launch loads', () => {
   });
 
   it.each([
-    ['absent', 'absent', 'its launch settings file is absent'],
+    ['absent', 'absent', 'the launch has written no settings file; the lane may be refusing it'],
     ['unreadable', 'unreadable', 'its launch settings file is unreadable'],
     ['malformed', 'malformed', 'its launch settings file is malformed'],
   ] as const)('a settings file the census reads %s FAILs, never a pass', (_w, state, said) => {
@@ -72,6 +72,19 @@ describe('kit-launch: what each live kit launch loads', () => {
     census(home, [{ id: 'lane-a-project-a', state }]);
     const r = check(home);
     expect(r.lines[0]).toBe(`FAIL kit-launch: a live kit launch cannot be measured: lane-a-project-a: ${said}`);
+    expect(r.code).toBe(1);
+  });
+
+  // Review 4619 F7: a pin that recorded a lane word reads no record in the census (`ccd-kit-launches.test.ts` pins that), so a
+  // lane that still refuses leaves no settings file and no record. The FAIL and its remedy say the lane may be refusing it, never
+  // that the next spawn will write the file.
+  it('a lane-word pin whose launch wrote no settings file FAILs, saying the lane may be refusing it', () => {
+    const home = healthy('ccrc-doctor-kl-lane-');
+    census(home, [{ id: 'lane-a-project-a', record: null, state: 'absent' }]);
+    const r = check(home);
+    expect(r.lines[0]).toBe('FAIL kit-launch: a live kit launch cannot be measured: lane-a-project-a: the launch has written no settings file; the lane may be refusing it');
+    expect(r.lines[1]).toMatch(/^ {2}remedy: a live spawn writes its settings file unless its lane refuses it \(the registry's swap log names the word\)/);
+    expect(r.lines.join('\n')).not.toContain('next spawn rewrites');
     expect(r.code).toBe(1);
   });
 

@@ -120,6 +120,9 @@ describe('ccd kit-run', () => {
   // of the workdir. So with `$HOME/.claude/CLAUDE.md` present the composer (`_kit_live_compose`, its 7th argument, the hand run's
   // workdir: a hand id has no registry row to read one from) refuses a workdir outside the home, `home-instructions-dropped`.
   // `kitRun` runs ccd with `cwd: h.home`, so the outside case takes a directory of its own beside the fixture HOME, never under it.
+  // What each row proves (review 4619 F9): the under-HOME row is the one that reads the 7th argument: with the composer's `$7` read
+  // reverted to the registry fallback, a hand id has no row, the workdir is empty, the check cannot resolve it, and that row goes
+  // red. The outside row proves the refusal and its word, and stays green under that revert (an empty workdir refuses too).
   describe('the home instructions file and the workdir (review 4587 F6)', () => {
     const homeMd = (): string => path.join(h.home, '.claude', 'CLAUDE.md');
     beforeEach(() => {

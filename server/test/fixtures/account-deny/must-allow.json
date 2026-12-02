@@ -463,5 +463,12 @@
 {"tool": "Bash", "input": {"command": "cp \"$HOME/.ccrc/notes.md\" /srv/work/notes.md"}, "mainClass": "forbidden"},
 {"tool": "Bash", "input": {"command": "ls -la ~/.ccrc"}, "mainClass": "forbidden"},
 {"tool": "Bash", "input": {"command": "cat ~/.ccrc/notes.md"}, "mainClass": "forbidden"},
-{"tool": "Bash", "input": {"command": "find ~/.ccrc -name '*.md'"}, "mainClass": "forbidden"}
+{"tool": "Bash", "input": {"command": "find ~/.ccrc -name '*.md'"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "find ~/.ccrc -print"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "find ~/.ccrc -type f"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "find ~/.ccrc/logs -name '*.old' -delete"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "rm -f ~/.ccrc/x.log"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "cd ~/.ccrc && find . -name '*.md'"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "cd ~/.ccrc && rm -f x.log"}, "mainClass": "forbidden"},
+{"tool": "Bash", "input": {"command": "cp --reflink=auto notes.md ~/.ccrc/"}, "mainClass": "forbidden"}
 ]

@@ -1,16 +1,28 @@
 /**
- * Review 4587's F1 and F3 against the session hook's account arm (Kit W3 PR B), for a top-level session, a dispatched child
- * and a subagent:
+ * Review 4587's F1 and F3, and review 4619's F1 to F4 and F6, against the session hook's account arm (Kit W3 PR B), for
+ * four callers: a top-level session, its subagent, a dispatched child and the child's subagent (review 4619 F6):
  *
- * - F1: the prefilter now drops a `$` before a quote, as the program's `norm` does, in both strips (the bash strip under
+ * - 4587 F1: the prefilter now drops a `$` before a quote, as the program's `norm` does, in both strips (the bash strip under
  *   APF_ACCT_STRIP_MAX and the linear `sed` over it), so a find whose `-name` spells the pin suffix with an ANSI-C or locale
  *   quoted letter reaches the program. Each short row goes red with the bash strip's two `$` removals reverted; each long
  *   row (over the cap) goes red for a top-level session and a subagent with the `sed` strip's two reverted (a child always
  *   runs the bash strip).
- * - F3: a recursive copy, a move or an rsync whose destination is `~/.ccrc` itself, and a recursive removal of it, are refused
+ * - 4619 F4: the same strip is why a top-level `git worktree pr$'u'ne` is now refused (the prune row): each prune row goes
+ *   red with the bash strip's two `$` removals reverted.
+ * - 4587 F3: a recursive copy, a move or an rsync whose destination is `~/.ccrc` itself, and a recursive removal of it, are refused
  *   (`hseg`): each goes red with `hseg` taken out of the destination row, except the `cp -rt` row, which the private-store
  *   copy row (`PMCPT`) refused before and still does. A single file copied in without `-r`, a file copied out and the reads
  *   stay open (they are also rows of `fixtures/account-deny/must-allow.json`).
+ * - 4619 F3: GNU's abbreviations of `--recursive` and `--archive` (`RCP`), and an `&>` or `&>>` after the destination
+ *   (`DIRL`), are read as the full spellings: each abbreviation row goes red with `RCP` back to the two full words, each `&>`
+ *   row with `DIRL`'s `&` taken out.
+ * - 4619 F1: a `find` rooted at `~/.ccrc` itself with `-delete`, a writing `-exec` or a piped `xargs` writer is refused
+ *   (`FABS` names the home): each row goes red with `FABS` back to the registry and the store only. A reading find, a find
+ *   rooted below the home and the removal of one file under it stay open.
+ * - 4619 F1 and F2, after a `cd` or `pushd` into `~/.ccrc`: a recursive copy, a move, an rsync or a recursive `rm` whose
+ *   operand is `.`, and a `find` of `.` or `kit` with a writer, are refused (`hseg(DOT)` and `FDOT`, the `.cc-sessions`
+ *   arm's shape): each row goes red with that row taken out of `dmatch`. `tar -x` and `unzip` with no target after the
+ *   `cd` stay open, a named residual.
  *
  * Runs `ccd/session-hook.sh` for real in a fixture HOME (`session-hook-account-deny.test.ts`'s harness). Never the live HOME.
  */
@@ -27,6 +39,7 @@ const CHILD = 'project-b-quiet-basin';
 /** A neutral `cwd`, so the payload's own text decides whether the prefilter wakes. */
 const CWD = '/srv/work/project-a';
 const ACCOUNT = /account-management act no fleet session runs/;
+const PRUNE = /`git worktree prune`/;
 
 let home: string;
 beforeAll(() => {
@@ -41,10 +54,12 @@ beforeAll(() => {
 });
 afterAll(() => { fs.rmSync(home, { recursive: true, force: true }); });
 
+const SUB = { agent_id: 'a0000000000000001', agent_type: 'general-purpose' };
 const CALLERS: ReadonlyArray<[string, string, Record<string, unknown>]> = [
   ['a top-level session', TOP, {}],
   ['a child', CHILD, {}],
-  ['a subagent', TOP, { agent_id: 'a0000000000000001', agent_type: 'general-purpose' }],
+  ['a subagent', TOP, SUB],
+  ["a child's subagent", CHILD, SUB],
 ];
 
 /** The hook's PreToolUse answer for one Bash command: the deny reason, or null. */
@@ -78,6 +93,14 @@ describe('review 4587 F1: the prefilter drops a `$` before a quote, as `norm` do
   }
 });
 
+describe("review 4619 F4: the same strip lets the prune row read `pr$'u'ne`", () => {
+  for (const [caller, id, extra] of CALLERS) {
+    it(`${caller}: \`git worktree pr$'u'ne\` is refused with the prune reason`, () => {
+      expect(fire(id, "git worktree pr$'u'ne", extra)).toMatch(PRUNE);
+    });
+  }
+});
+
 /** Writes whose DESTINATION is the ccrc home itself, so they can create or replace the kit package store under it. */
 const F3_DENY: readonly string[] = [
   'cp -r /srv/build/kit ~/.ccrc', 'cp -r /srv/build/kit ~/.ccrc/', 'cp -R /srv/build/kit $HOME/.ccrc', 'cp -a /srv/build/kit "${HOME}/.ccrc"',
@@ -97,6 +120,82 @@ describe('review 4587 F3: a recursive copy, a move or an rsync into ~/.ccrc, and
       expect(fire(id, command, extra), command).toMatch(ACCOUNT);
     });
     it.each(F3_OPEN)(`${caller}: \`%s\` stays open`, (command) => {
+      expect(fire(id, command, extra), command).toBeNull();
+    });
+  }
+});
+
+/** GNU's unique abbreviations of `--recursive` (`rm --r`, `--re`, `--rec…`) and `--archive` (`--ar…`). */
+const ABBR_DENY: readonly string[] = [
+  'cp --rec /srv/build/kit ~/.ccrc', 'cp --recur /srv/build/kit ~/.ccrc/', 'cp --arch /srv/build/kit ~/.ccrc', 'cp --ar /srv/build/kit "$HOME/.ccrc"',
+  'rm --rec ~/.ccrc', 'rm --recur -f ~/.ccrc', 'rm --r ~/.ccrc', 'rm --re $HOME/.ccrc/',
+];
+/** An `&>` or `&>>` after the destination. */
+const AMP_DENY: readonly string[] = [
+  'cp -r /srv/build/kit ~/.ccrc &> /dev/null', 'cp -r /srv/build/kit ~/.ccrc &>> /srv/work/copy.log', 'cp -r /srv/build/kit ~/.ccrc&>/dev/null',
+];
+/** cp's other `--re…` options, which are not recursive: open. */
+const ABBR_OPEN: readonly string[] = ['cp --reflink=auto notes.md ~/.ccrc/', 'cp --remove-destination notes.md ~/.ccrc'];
+
+describe('review 4619 F3: a long-option abbreviation and an `&>` redirection read as their full spellings', () => {
+  for (const [caller, id, extra] of CALLERS) {
+    it.each(ABBR_DENY)(`${caller}: \`%s\` is refused (RCP)`, (command) => {
+      expect(fire(id, command, extra), command).toMatch(ACCOUNT);
+    });
+    it.each(AMP_DENY)(`${caller}: \`%s\` is refused (DIRL)`, (command) => {
+      expect(fire(id, command, extra), command).toMatch(ACCOUNT);
+    });
+    it.each(ABBR_OPEN)(`${caller}: \`%s\` stays open`, (command) => {
+      expect(fire(id, command, extra), command).toBeNull();
+    });
+  }
+});
+
+/** A `find` rooted at the ccrc home itself with a writer: a recursive removal of it. */
+const FIND_DENY: readonly string[] = [
+  'find ~/.ccrc -delete', 'find ~/.ccrc -mindepth 1 -delete', 'find $HOME/.ccrc -mindepth 1 -delete', 'find "$HOME/.ccrc/" -delete',
+  'find /srv/home/user-a/.ccrc -delete', 'find ~/.ccrc -mindepth 1 -exec rm -f {} +', 'find ~/.ccrc -type f -exec shred -u {} \\;',
+  'find ~/.ccrc -mindepth 1 | xargs rm -f',
+];
+/** Reading finds, a find rooted below the home, and the removal of one file under it: open. */
+const FIND_OPEN: readonly string[] = [
+  'find ~/.ccrc -print', 'find ~/.ccrc -type f', "find ~/.ccrc -name '*.log' -exec cat {} \\;", "find ~/.ccrc/logs -name '*.old' -delete",
+  'rm -f ~/.ccrc/x.log',
+];
+
+describe('review 4619 F1: a find rooted at ~/.ccrc with a writer is refused', () => {
+  for (const [caller, id, extra] of CALLERS) {
+    it.each(FIND_DENY)(`${caller}: \`%s\` is refused`, (command) => {
+      expect(fire(id, command, extra), command).toMatch(ACCOUNT);
+    });
+    it.each(FIND_OPEN)(`${caller}: \`%s\` stays open`, (command) => {
+      expect(fire(id, command, extra), command).toBeNull();
+    });
+  }
+});
+
+/** After a `cd` or `pushd` into the ccrc home: the same acts with `.` as the operand, and a find of `.` or `kit`. */
+const CD_DENY: readonly string[] = [
+  'cd ~/.ccrc && rm -rf .', 'cd ~/.ccrc && rm -rf ./', 'cd $HOME/.ccrc; rm -r .', 'cd ~/.ccrc && rm --rec .',
+  'cd ~/.ccrc && find . -delete', 'cd ~/.ccrc && find . -mindepth 1 -delete', 'cd ~/.ccrc\nfind ./ -mindepth 1 -exec rm -f {} +',
+  'cd ~/.ccrc && find kit -delete',
+  'cd ~/.ccrc && cp -r /srv/build/kit .', 'cd ~/.ccrc && cp -r /srv/build/kit ./', 'cd ~/.ccrc && cp -r ../build/kit .',
+  'cd "$HOME/.ccrc" && cp -a /srv/build/kit ./', 'cd ~/.ccrc && cp -r /srv/build/kit . &> /dev/null',
+  'cd ~/.ccrc && mv /srv/build/kit .', 'cd ~/.ccrc && rsync -a /srv/build/kit .',
+  'pushd ~/.ccrc && cp -r /srv/build/kit . && popd',
+];
+/** After the same `cd`: a single file copied in, a rename, reads, a removal below it: open. */
+const CD_OPEN: readonly string[] = [
+  'cd ~/.ccrc && cp notes.md .', 'cd ~/.ccrc && mv a.log b.log', 'cd ~/.ccrc && ls -la .', "cd ~/.ccrc && find . -name '*.md'",
+  'cd ~/.ccrc && rm -f x.log', 'cd ~/.ccrc && rm -rf ./logs',
+];
+
+describe('review 4619 F1 and F2: after a cd into ~/.ccrc, a recursive copy, a move or a removal into or of `.` is refused', () => {
+  for (const [caller, id, extra] of CALLERS) {
+    it.each(CD_DENY)(`${caller}: \`%s\` is refused`, (command) => {
+      expect(fire(id, command, extra), command).toMatch(ACCOUNT);
+    });
+    it.each(CD_OPEN)(`${caller}: \`%s\` stays open`, (command) => {
       expect(fire(id, command, extra), command).toBeNull();
     });
   }

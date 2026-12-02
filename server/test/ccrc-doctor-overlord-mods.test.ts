@@ -250,7 +250,7 @@ describe('overlord-mods: what a live kit launch loads (Kit W3 PR B)', () => {
   });
 
   it.each([
-    ['absent', (_h: string): undefined => undefined, 'its launch settings file is absent'],
+    ['absent (a lane-word pin whose lane still refuses, review 4619 F7)', (_h: string): undefined => undefined, 'the launch has written no settings file; the lane may be refusing it'],
     ['not JSON', (h: string) => { writeFileSync(launchSettings(h), '{ nope'); }, 'its launch settings file could not be read'],
     ['empty', (h: string) => { writeFileSync(launchSettings(h), ''); }, 'its launch settings file could not be read'],
   ] as const)('a launch settings file that is %s FAILs, never a pass', (_w, plant, said) => {

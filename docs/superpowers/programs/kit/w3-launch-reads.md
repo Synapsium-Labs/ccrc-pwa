@@ -64,7 +64,7 @@ from a copy of the hook, all four rows are allowed for a top-level session, its 
    a `$` before a quote (F1); fix round 1 closes that.
 
 **Growth** (each measured with the growth guard's own counter against the merge-base, re-measured on PR A's merge as the base,
-`f7c9ed2565`, with the same deltas): `ccd/ccd` +59 (D-9228, 24335 to 24394), `ccd/ccrc-doctor-checks` +56 (D-9229), `ccd/ccrc` +37, `ccd/session-hook.sh` +13, `ccd/ccrc-api` +4 (each under the
+`f7c9ed2565`; fix round 2 adds 2 to the hook and 1 to `ccrc`, giving +15 and +38): `ccd/ccd` +59 (D-9228, 24335 to 24394), `ccd/ccrc-doctor-checks` +56 (D-9229), `ccd/ccrc` +37, `ccd/session-hook.sh` +13, `ccd/ccrc-api` +4 (each under the
 limit, no waiver), `shared/api.ts` 0. The first push's note said +55, +35 and +9; the measured figures there were +55, +36 and
 +8 (review 4587 A10).
 
@@ -116,10 +116,16 @@ Each was named in the plan mail and approved (45810), unless marked.
 - **The drift's `launchSettings`** is on the wire only; the console does not draw it yet.
 - **F2** (review 4529): a quoted newline inside a find's argument splits the find across the hook's lines, so the find rows do
   not see it whole. Follow-up: test the find rows over the whole payload.
-- **The kit store's residuals after fix round 1** (accident guards, as the account arm is): a store name spelled with an ANSI-C
-  escape (an octal or hex escape inside `$'…'`; neither the prefilter nor `norm` decodes one), `ln` or `install` into the ccrc
-  home, and a non-recursive copy of a file named `kit` into it. The hook's store-guard comment and CLAUDE.md's residual sentence
-  name them too.
+- **The kit store's residuals after fix round 2** (accident guards, as the account arm is): a store name spelled with an ANSI-C
+  escape (an octal or hex escape inside `$'…'`; neither the prefilter nor `norm` decodes one); a glob or a brace in the ccrc
+  home's own name (`~/.cc[r]c`, `~/{.ccrc,x}`, `~/.c?rc`), which neither reads as the home; `ln` or `install` into the ccrc
+  home; a non-recursive copy of a file named `kit` into it; and, after a `cd` into it, a `tar -x` with no `-C` and an `unzip`
+  with no `-d` (the destination row has no arm for an archive's implicit target). The hook's store-guard comment and
+  CLAUDE.md's residual sentence name them too.
+- **What the ccrc home's guard over-refuses**, as the registry's does: a directory named `.ccrc` anywhere outside a literal temp
+  root is read as the ccrc home, as one named `.cc-sessions` is read as the registry (`rm -rf /srv/work/fixture/.ccrc` is
+  refused; under a literal `/tmp/…` it stays open); and a `find` of the home with a writer is refused whatever its predicates
+  (`find ~/.ccrc -name '*.log' -delete`; a find rooted below the home stays open).
 - **The child `kit-run` arm's residuals** (review 4587 A4, the same class as `ws-add`'s): `env -u CLAUDECODE ccd kit-run …` (which
   also passes the verb's own `CLAUDECODE` refusal), `env -i`, `nice`, `stdbuf`, `setsid`, a quoted verb, and a payload over
   `MERGE_PARSE_CAP`. A speed bump, as the verb says.
@@ -198,6 +204,27 @@ What PR A's merge changed for this branch's readers, each with a row:
   word of the pin, and the census header says so.
 - The hand route's plain row now compares `kitHandRouteOf` with `kitRouteFor`'s plain answer (§2).
 
+## 5b. Fix round 2 (review 4619)
+
+Review run 4619 read `4b8e447e1b` with a narrow panel and found nothing critical. The coordinator ruled every finding fixed in
+one push. Each new row goes red with its change reverted, measured in the tree and restored.
+
+| Finding | Change | Proof |
+|---|---|---|
+| F1 | A recursive removal of the ccrc home by its act, not only its `rm` spelling: a `find` rooted at it with `-delete`, a writing `-exec` or an `xargs` writer (`FABS` now names the home), and, after a `cd` or `pushd` into it, `rm -r .` and a `find` of `.` or `kit` with a writer (a new `dmatch` row of the `.cc-sessions` cd row's shape, through `cdthen`, `CDREST`, `hseg(DOT)` and `FDOT`) | `session-hook-kit-store-parent.test.ts`: 8 find rows and 16 cd rows, each for four callers; red with `FABS` reverted (8 per caller) and with the cd row removed (16 per caller). Open: a reading find, a find rooted below the home, `rm -f` of one file under it, and after the cd `cp notes.md .`, `ls -la .`, `find . -name '*.md'`, `rm -rf ./logs` |
+| F2 | The same cd row refuses a recursive `cp` (`.`, `./`, a relative source), `mv`, `rsync` into `.` and the `pushd` spelling. `tar -x` and `unzip` with no target after the cd stay open, named as residuals | Among the 16 cd rows |
+| F3 | `RCP` reads GNU's abbreviations (`--rec…`, `--ar…`, rm's `--r`, `--re`; `--reflink` and `--remove-destination` stay open); `DIRL` reads an `&>` or `&>>` after the destination (shared with the registry's arm, which gains the same). A glob or brace in the home's name is a named residual | 8 abbreviation rows and 4 `&>` rows per caller, red with `RCP` and `DIRL` reverted |
+| F4 | None in code | One `pr$'u'ne` row per caller, red with the bash strip's `$` removals reverted |
+| F5 | One sentence in §3: a directory named `.ccrc` is read as the home, as `.cc-sessions` is | — |
+| F6 | The child's subagent is a fourth caller for every row of `session-hook-kit-store-parent.test.ts` | 292 rows |
+| F7 | A launch with no settings file reads "the launch has written no settings file; the lane may be refusing it", in `kit-launch` and `overlord-mods`, and the remedy no longer says the next spawn rewrites it (the rebrand worker's yes on the two files it holds) | `ccrc-doctor-kit-launch.test.ts`: a lane-word pin (no record) with no file; `ccrc-doctor-overlord-mods.test.ts`'s absent row |
+| F8 | `ccrc run` says "the server's answer could not be read" for an answer that is neither a route nor an `ok:false` refusal (the rebrand worker's yes) | `ccrc-run.test.ts`: an `ok:true` with no route and a proxy's HTML page; both red with the check reverted |
+| F9 | The comment says what each row of the workdir pair proves | — |
+| F10 | `linear/proxyRoutes.ts` joins the `TOKEN_DETAIL` follow-up (§6) | — |
+
+The `DIRL` change widens the registry's destination row too: a copy into `~/.cc-sessions` followed by `&>` is now refused, the
+same direction as the rest. Seven open rows joined `must-allow.json`.
+
 ## 6. What later waves owe
 
 - The launch credential and `ccrc run`'s use of it (the gateway wave).
@@ -205,6 +232,8 @@ What PR A's merge changed for this branch's readers, each with a row:
 - The Overlord's hook approval record (spec §10's "unless the operator approved that package for the Overlord"): `overlord-mods`
   FAILs any package with a hook in a live Overlord's kit until one exists.
 - One owner for the box token's refusal details: the private `TOKEN_DETAIL` copies in `continuity/routes.ts`,
-  `continuity/quizRoutes.ts`, `linking/routes.ts` and `coord/planRoutes.ts` move to `coord/token.ts` (review 4587 A8).
+  `continuity/quizRoutes.ts`, `linking/routes.ts`, `coord/planRoutes.ts` and `linear/proxyRoutes.ts` move to `coord/token.ts`
+  (review 4587 A8). The Linear proxy's two sentences name the Linear proxy where the owner says "this lane", so the owner would
+  take the lane's name, or that file keeps its own words for that recorded reason (review 4619 F10).
 - One composer: `kitRouteFor` and `kitComposedRouteOf` each ask `decideKit` and `encodeKitRoute` in the same few lines; `kitRouteFor`
   can call the shared composer with its mode. Until then the hand-route rows hold the two equal for every role `kitRouteFor` mints.

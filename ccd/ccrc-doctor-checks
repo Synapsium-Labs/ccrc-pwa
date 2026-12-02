@@ -12664,7 +12664,7 @@ _check_overlord-mods() {
         ((.hooks // {}) | to_entries[] | select([.value[]? | if type == "object" and has("hooks") then .hooks[]? else . end] | any(ownhook | not)) | "hook on " + .key)] | join(", ")' "$f" 2>/dev/null)" \
         || out="its launch settings file could not be read"
     elif [[ -e "$f" || -L "$f" ]]; then out="its launch settings file could not be read"
-    else out="its launch settings file is absent"; fi
+    else out="the launch has written no settings file; the lane may be refusing it"; fi
     while IFS=$'\t' read -r nm ver; do
       [[ -n "$nm" ]] || continue
       [[ -e "$kit/$nm/$ver/hooks/hooks.json" || -L "$kit/$nm/$ver/hooks/hooks.json" ]] && { out+="${out:+, }package $nm carries a hook"; continue; }
@@ -12688,7 +12688,8 @@ _check_overlord-mods() {
 # Every session whose pin reads LIVE in ccd's launch census (`ccd kit-launches --all`, ccd's one pin reader; asked only while
 # `ccd caps` lists `kit-launches-v1`) loads its own launch settings file, `~/.cc-sessions/kit/run/<id>.settings.json`, not its
 # account home's settings. A live pin whose launch is not refused (no `record`) and whose settings file is absent, cannot be
-# read or is not one JSON object FAILs: the next spawn rewrites it, but a pane already running read whatever stood. A hook in
+# read or is not one JSON object FAILs: a live spawn writes it, but a lane word in the pin's record is no refusal (the spawn
+# re-checks the current lane), so a lane that still refuses leaves none, and a pane already running read whatever stood. A hook in
 # it that is not ccrc's (`DR_OWN_HOOK_JQ`, the one reading of "ccrc's hook" in these checks), the Overlord's included, WARNs:
 # the ccrc package's hooks and a profile's own are ccrc's. A live pin whose launch refuses WARNs with its record: no new pane
 # starts on it, and a pane already running is not measured. Only names and event names are printed, never a command or an env
@@ -12710,7 +12711,7 @@ _check_kit-launch() {
     live=$((live + 1))
     if [[ -n "$rec" ]]; then warn+=("$n: its launch refuses ($rec): no new pane starts on it, and a pane already running is not measured"); continue; fi
     case "$st" in
-      absent) fail+=("$n: its launch settings file is absent"); continue ;;
+      absent) fail+=("$n: the launch has written no settings file; the lane may be refusing it"); continue ;;
       read) ;;
       *) fail+=("$n: its launch settings file is $st"); continue ;;
     esac
@@ -12719,7 +12720,7 @@ _check_kit-launch() {
       || { fail+=("$n: its launch settings file could not be read"); continue; }
     [ -z "$hk" ] || warn+=("$n: $hk")
   done < <(jq -r '.launches[] | [.id, (.record // ""), (.settings.state // "unreadable")] | map(tostring | gsub("[\u001f\n]"; "?")) | join("\u001f")' <<< "$out" 2>/dev/null)
-  [ "${#fail[@]}" -eq 0 ] || _dr_fail kit-launch "a live kit launch cannot be measured: $(_dr_join "${fail[@]}")" "the session's next spawn rewrites its settings file; 'ccd kit-launches --all' names each launch's state, and doctor never writes one"
+  [ "${#fail[@]}" -eq 0 ] || _dr_fail kit-launch "a live kit launch cannot be measured: $(_dr_join "${fail[@]}")" "a live spawn writes its settings file unless its lane refuses it (the registry's swap log names the word); 'ccd kit-launches --all' names each launch's state, and doctor never writes one"
   [ "${#warn[@]}" -eq 0 ] || _dr_warn kit-launch "a live kit launch loads what its kit did not name, or cannot start: $(_dr_join "${warn[@]}")" "a hook not ccrc's came from the launch profile's own --settings or a package; a refused launch names its record in the registry's swap log"
   [ "${#fail[@]}" -eq 0 ] || return 1; [ "${#warn[@]}" -eq 0 ] || return 2
   [ "$live" -gt 0 ] || { _dr_pass kit-launch "no session launches on a live kit"; return 0; }
