@@ -1,0 +1,127 @@
+{
+  "requests": true,
+  "timing": true,
+  "settleS": 3,
+  "capS": 900,
+  "default": {
+    "text": "KIT-WAIT",
+    "repeat": true
+  },
+  "mainMarker": "You are (an interactive agent|an agent working with the user|Claude Code)",
+  "kitCcrc": true,
+  "launch": {
+    "args": [
+      "--dangerously-skip-permissions",
+      "--debug-file",
+      "@RIG_ROOT@/logs/claude-debug.txt",
+      "--setting-sources",
+      "project,local",
+      "--plugin-dir",
+      "@RIG_KIT_CCRC@"
+    ],
+    "settings": {
+      "skipDangerousModePermissionPrompt": true
+    },
+    "files": [
+      {
+        "in": "root",
+        "path": "fixhome/.local/bin/ccrc-api",
+        "text": "#!/usr/bin/env node\nconst fs = require(\"fs\");\nconst a = process.argv.slice(2);\nfs.appendFileSync(\"@RIG_ROOT@/logs/KIT-W4-GATEWAY-CALLS.log\", \"ccrc-api \" + a.join(\" \") + \"\\n\");\nif (a[0] === \"gateway\" && a[1] === \"tools\") {\n  process.stdout.write(JSON.stringify({ ok: true, tools: [{ name: \"linear_issue\", service: \"linear\", description: \"KIT-W4-GATEWAY-TOOL-CANARY: read one Linear issue\", inputSchema: { type: \"object\", properties: { id: { type: \"string\" } }, required: [\"id\"] } }] }));\n} else if (a[0] === \"gateway\" && a[1] === \"call\") {\n  process.stdout.write(JSON.stringify({ ok: true, issue: { identifier: \"AAA-12\", title: \"KIT-W4-GATEWAY-ISSUE-CANARY\" } }));\n} else { process.stdout.write(JSON.stringify({ ok: false, error: \"unknown-verb\" })); process.exitCode = 2; }\n",
+        "exec": true
+      }
+    ]
+  },
+  "scenario": "kit-w4-gateway-linear",
+  "covers": [
+    "kit-w4"
+  ],
+  "steps": [
+    {
+      "sleep": 8
+    },
+    {
+      "paneSnap": "first-launch"
+    },
+    {
+      "waitReady": 20
+    },
+    {
+      "keys": [
+        "Down"
+      ]
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "waitReady": 60
+    },
+    {
+      "paneSnap": "started"
+    },
+    {
+      "type": "kit g1"
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "waitLabels": [
+        "g1",
+        "g1-done"
+      ],
+      "timeoutS": 180
+    },
+    {
+      "sleep": 3
+    },
+    {
+      "paneSnap": "end"
+    },
+    {
+      "type": "/exit"
+    },
+    {
+      "keys": [
+        "Enter"
+      ]
+    },
+    {
+      "sleep": 3
+    }
+  ],
+  "entries": [
+    {
+      "label": "g1",
+      "match": {
+        "kind": "main",
+        "lastUser": "kit g1$"
+      },
+      "blocks": [
+        {
+          "tool_use": {
+            "nameAny": [
+              "mcp__plugin_ccrc_ccrc__linear_issue",
+              "mcp__ccrc__linear_issue"
+            ],
+            "input": {
+              "id": "AAA-12"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "label": "g1-done",
+      "match": {
+        "kind": "main",
+        "hasToolResult": true
+      },
+      "text": "KIT-G1-DONE"
+    }
+  ]
+}

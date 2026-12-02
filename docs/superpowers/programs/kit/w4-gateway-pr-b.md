@@ -86,7 +86,24 @@ link is followed by the mint's `mkdir -p`, as the composer's writes already are;
 
 ## 5. The rig measurement (Task 12)
 
-RIG-RESULTS-PENDING
+The scenario `kit-w4-gateway-linear` (held by `delegation-rig-w0.test.ts`: `check-scenario` passes, and its staged launch holds
+`bin/ccrc-mcp.mjs` and the `.mcp.json` entry) loads the staged `ccrc` package with `--plugin-dir` and `--setting-sources
+project,local`, as ccd's live arm does. A stub client stands at the fixture home's `~/.local/bin/ccrc-api`, ccrc-mcp's default
+path, and logs its argv, never a credential. The scripted model calls the Linear issue tool, then ends.
+
+Run once by hand on Claude Code 2.1.334 (2026-12-02), in the rig's fixture home and private tmux server, against the mock API:
+- Claude Code connected the package's tool server `plugin:ccrc:ccrc` over stdio, with tools.
+- The model's tools request offered `mcp__plugin_ccrc_ccrc__linear_issue`: that is how Claude Code names a tool of a
+  `--plugin-dir` package's server.
+- The tool call completed, and the stub's log holds exactly `gateway tools`, then `gateway call --service linear --tool
+  linear_issue --json -` (the input rides stdin).
+- The model's next request carried the stub's mock issue in its tool result, and the run reached its last label.
+
+Not measured here, and why: the rig has no loopback ccrc server, so the credential's check, the kit check, the refusal words,
+the absence of the value from every frame and a second launch's refusal of the first credential are measured by
+`ccrc-mcp.test.ts` (a real `ccrc-mcp` process, the real `ccrc-api` and a real loopback server with a mock Linear fetch) and the
+gateway's own tests. That a fleet box holds no Linear key is the server's design (the key lives in the server's slot) and is the
+operator's check in §6.
 
 ## 6. How the operator arms it (one item)
 
@@ -107,6 +124,7 @@ TESTS-PENDING
 
 - One implementer subagent appended a test block to `server/test/kit-pin-compose-parity.test.ts` with a shell heredoc, against the
   rule that file text goes through the Edit and Write tools; the content is as intended. The same subagent edited PR A's note for
-  m-d; that edit was reverted and the correction is carried here (§2).
+  m-d; that edit was reverted and the correction is carried here (§2). Another wrote the new rig scenario file once with a
+  `node -e` one-off rather than the Write tool; it was read back whole.
 - One mail of mine was refused by the session hook's account arm because its body spelt a registry glob path in prose; it was
   reported, and sent with the paths worded instead.
