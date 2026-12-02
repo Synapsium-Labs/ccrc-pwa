@@ -2466,6 +2466,32 @@ describe('the verification is actually wired into the deploy, and can observe a 
       'the mkdir must precede the install it exists for').toBeGreaterThan(mkdirAt);
   });
 
+  it('the agent lane runs the second-names decider after the ccd pair and ccrc-api it links to (rebrand phase 3 PR B)', () => {
+    // `ccd/ccrc-second-names place` links `ovd -> ccd` and `overlord-api -> ccrc-api` only when those old names are
+    // installed (`absent`); run before them, it reads each `idle` and places nothing, silently, until the next deploy.
+    // The decider is run once, wherever it sits: inside `install_ccrc_shim` (then the lane's call of that helper is
+    // where it runs) or straight in the lane. Either way it must come after the pair publisher and the client.
+    const runs = deploySh.split('\n').filter((l) => /ccrc-second-names['"]? place /.test(l) && !l.trimStart().startsWith('#'));
+    expect(runs, 'deploy.sh runs the second-names decider exactly once').toHaveLength(1);
+    const agentBranch = deploySh.slice(
+      deploySh.indexOf('if [ "$TARGET" = "agent" ]'), deploySh.indexOf('\nelse'));
+    const shim = /install_ccrc_shim\(\) \{([\s\S]*?)\n\}/.exec(deploySh)![1]!;
+    const runAt = shim.includes(runs[0]!)
+      ? agentBranch.indexOf('\n  install_ccrc_shim\n')
+      : agentBranch.indexOf(runs[0]!);
+    expect(runAt, 'the agent lane never runs the second-names decider').toBeGreaterThan(-1);
+    const pairAt = agentBranch.indexOf('\n  install_ccd_pair\n');
+    const apiAt = agentBranch.indexOf('install_atomic ccd/ccrc-api .local/bin/ccrc-api 755');
+    expect(pairAt, 'the agent lane no longer calls install_ccd_pair').toBeGreaterThan(-1);
+    expect(apiAt, 'the agent lane no longer installs ccrc-api').toBeGreaterThan(-1);
+    expect(runAt, 'the decider must run after the ccd pair it links ovd to').toBeGreaterThan(pairAt);
+    expect(runAt, 'the decider must run after the ccrc-api it links overlord-api to').toBeGreaterThan(apiAt);
+    if (shim.includes(runs[0]!)) {
+      expect(shim.indexOf(runs[0]!), 'inside the shim helper, the decider runs after the ccrc launcher it links overlord to')
+        .toBeGreaterThan(shim.indexOf('install_atomic "$shim" .local/bin/ccrc 755'));
+    }
+  });
+
   it('BOTH lanes rsync the `ccd` tree the shim points into — the four ccrc files ship and version together', () => {
     // The shim is inert without `~/ccrc/ccd/`, and `ccrc` is inert without the
     // three files beside it. The server lane shipped `server shared deploy`

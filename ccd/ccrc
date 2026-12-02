@@ -31142,10 +31142,14 @@ _uninst_tree_bins() {
   # pins this spelling.
   #
   # THE SECOND NAMES FIRST (rebrand phase 3 PR B): the links `_inst_bins` placed, and only those. The decider is the
-  # one beside the running ccrc, not the placed tree's, so a box rolled back to a tree that predates the names still
-  # loses its links, and it runs before the tree goes. A file it did not place is left and named.
+  # one beside the running ccrc (this build's), not the placed tree's, and it runs before the tree goes. A file it did
+  # not place is left and named. When an older build's own uninstall runs instead (a box rolled back below this
+  # build), it never asks the decider: its links are left reaching nothing, read `stale`, and the next install or
+  # uninstall of this build removes them.
+  [ -f "$CCRC_HERE/ccrc-second-names" ] \
+    || _ccrc_die "the second command names in \$HOME/.local/bin were not removed: $CCRC_HERE/ccrc-second-names, which decides them, is missing from this tree"
   "$CCRC_HERE/ccrc-second-names" remove "$HOME/.local/bin" \
-    || _ccrc_die "removing the second command names from \$HOME/.local/bin failed (the line above names which)"
+    || _ccrc_die "removing a second command name from \$HOME/.local/bin failed (the decider's line above names which)"
   rm -rf -- "$BOX_TREE_DIR" \
     || _ccrc_die "removing $BOX_TREE_DIR failed"
   # THE VERSIONS ROOT (spec §11's audit: `cmd_uninstall` "gains a sweep of

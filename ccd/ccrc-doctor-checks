@@ -12879,14 +12879,17 @@ _dr_ma_blocked_fix() {   # <lane> <cause>…
 # Spec 2026-11-29 §5, rules 1 and 4. The verdicts are `ccd/ccrc-second-names`', the one decider the install spine
 # places with; this check only reports them. PASS when each second name whose first name is installed is the link
 # ccrc placed and reaches that same file (`-ef`, the decider's `ours`). WARN, before anything else, on a FOREIGN file
-# at a second name: install refused it and left it untouched, so typing that name runs something that is not ccrc's.
-# WARN on a name still owed (`absent`) or a link whose first name is gone (`stale`): the next `ccrc update` places or
-# clears it. PASS, saying so, when no first name is installed in $HOME/.local/bin (nothing is owed: a measured answer,
-# not an unmeasured one). SKIP only when the decider cannot be run. Placed here, just before the model-advance checks,
-# because those five are pinned as the file's last functions.
+# at an owed second name: install refused it and left it untouched, so that name does not run ccrc's command. WARN on a
+# name still owed (`absent`) or a link of ccrc's that reaches nothing (`stale`). Both remedies are `ccrc update
+# --force`: install only degrades over a refused name, so a box can read converged with the name still missing, and a
+# plain `ccrc update` there does nothing; the forced one re-runs the install spine, which places or clears each name.
+# A name whose first name is not installed is owed nothing (`idle`), whatever stands at it. PASS, saying so, when no
+# first name is installed in $HOME/.local/bin (nothing is owed: a measured answer, not an unmeasured one). SKIP only
+# when the decider cannot be run. Placed here, just before the model-advance checks, because those five are pinned as
+# the file's last functions.
 _check_second-names() {
   local bin="$HOME/.local/bin" sn="$CCRC_HERE/ccrc-second-names" out new v old
-  local ok=() owed=() foreign=() list
+  local ok=() owed=() stale=() foreign=() list said
   [ -f "$sn" ] || { _dr_skip second-names "this tree carries no ccrc-second-names, so the second command names could not be measured"; return 3; }
   # Under doctor's own Bash, not the decider's `env bash` shebang: doctor is the tool for a box whose PATH has lost
   # things. The decider asks `readlink` only of a link it finds, and answers `unmeasured` when it cannot read one.
@@ -12895,16 +12898,19 @@ _check_second-names() {
   while read -r new v old; do
     case "$v" in
       ours) ok+=("$new reaches $old") ;;
-      absent|stale) owed+=("$new") ;;
+      absent) owed+=("$new") ;;
+      stale) stale+=("$new") ;;
       foreign) foreign+=("$new") ;;
-      idle) ;;   # its old name is not installed here, so nothing is owed
+      idle) ;;   # its old name is not installed here, so nothing is owed, whatever stands at it
       *) unread+=("$new") ;;
     esac
   done <<< "$out"
   if [ "${#foreign[@]}" -gt 0 ]; then
     list="$(_dr_join "${foreign[@]}")"; list="${list//; /, }"
-    _dr_warn second-names "$list in \$HOME/.local/bin is not a link ccrc placed, so typing it runs something that is not ccrc's; install refused to replace it and left it untouched (every old name still works)" \
-      "inspect it (ls -l \"$bin/${foreign[0]}\"); if it is not yours to keep, move it aside, then run: ccrc update"
+    if [ "${#foreign[@]}" -eq 1 ]; then said="$list in \$HOME/.local/bin is not a link ccrc placed, so that name does not run ccrc's command; install refused to replace it and left it untouched"
+    else said="$list in \$HOME/.local/bin are not links ccrc placed, so those names do not run ccrc's commands; install refused to replace them and left them untouched"; fi
+    _dr_warn second-names "$said (the old names are untouched)" \
+      "inspect it (ls -l \"$bin/${foreign[0]}\"); if it is not yours to keep, move it aside, then run: ccrc update --force (a plain update does nothing on a box already on its build; the forced one re-runs the install, which places the name)"
     return 2
   fi
   if [ "${#unread[@]}" -gt 0 ]; then
@@ -12912,10 +12918,20 @@ _check_second-names() {
     _dr_skip second-names "the link at $list in \$HOME/.local/bin could not be read (is readlink on PATH?), so whether it is ccrc's is unmeasured"
     return 3
   fi
-  if [ "${#owed[@]}" -gt 0 ]; then
-    list="$(_dr_join "${owed[@]}")"; list="${list//; /, }"
-    _dr_warn second-names "$list is not in place yet as a link to its old name in \$HOME/.local/bin (every old name still works)" \
-      "run: ccrc update — it places each second name as a link to the installed old name"
+  if [ "${#owed[@]}" -gt 0 ] || [ "${#stale[@]}" -gt 0 ]; then
+    said=""
+    if [ "${#owed[@]}" -gt 0 ]; then
+      list="$(_dr_join "${owed[@]}")"; list="${list//; /, }"
+      if [ "${#owed[@]}" -eq 1 ]; then said="$list is not in place yet as a link to its old name in \$HOME/.local/bin"
+      else said="$list are not in place yet as links to their old names in \$HOME/.local/bin"; fi
+    fi
+    if [ "${#stale[@]}" -gt 0 ]; then
+      list="$(_dr_join "${stale[@]}")"; list="${list//; /, }"
+      if [ "${#stale[@]}" -eq 1 ]; then said+="${said:+; }$list in \$HOME/.local/bin is a link ccrc placed that reaches nothing, because its old name is not installed"
+      else said+="${said:+; }$list in \$HOME/.local/bin are links ccrc placed that reach nothing, because their old names are not installed"; fi
+    fi
+    _dr_warn second-names "$said (the old names are untouched)" \
+      "run: ccrc update --force — the install places each owed second name as a link to its installed old name and removes a link of its own that reaches nothing (a plain update does nothing on a box already on its build)"
     return 2
   fi
   if [ "${#ok[@]}" -eq 0 ]; then

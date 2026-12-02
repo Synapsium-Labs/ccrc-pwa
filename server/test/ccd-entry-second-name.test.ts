@@ -7,7 +7,10 @@
 // `~/.local/libexec/ccrc/ccd` from its OWN location (`body_path`): its canonical path first, then the path the kernel
 // handed it, then (the `one_hop` candidate this file exists for) that path read as a link ONE hop beside itself. When
 // `~/.local/bin` or `~/.local` is itself a symlink, the canonical path of `ovd` carries no `.local/bin` and `argv[0]` ends
-// in `ovd`, so only `one_hop` finds the body. A COPY of the launcher named `ovd` finds nothing and refuses `entry-layout`.
+// in `ovd`, so only `one_hop` finds the body. `one_hop` reads no name: ANY link, under any name, whose one-hop target is
+// the installed `~/.local/bin/ccd` finds the same body (as the canonical candidate already did for any name in the
+// ordinary layout), and the digest check still runs on whatever body is found; one case below pins a link named
+// otherwise. A COPY of the launcher named `ovd` finds nothing and refuses `entry-layout`.
 //
 // What was measured about names: the body is started as `bash -- <body path> <argv>`, so `$0` and every message that names
 // it read the body's own path under either name, and the launcher's refusals say `ccd:` whatever name started it. No byte
@@ -159,6 +162,23 @@ describe('ovd is a second name for ccd, byte for byte', () => {
     }
     const usage = both(binDir(), ['no-such-verb-word']);
     expect(usage.ovd.stderr + usage.ovd.stdout).toContain(UNKNOWN_VERB);
+  }, 120_000);
+
+  it('one_hop reads no name: a link called otherwise, one hop from ~/.local/bin/ccd, runs the same body as ccd (symlinked ~/.local/bin)', () => {
+    de = installDirectEntry(h.home);
+    const real = path.join(h.home, 'real-bin');
+    fs.mkdirSync(real);
+    fs.renameSync(de.entry, path.join(real, 'ccd'));
+    fs.rmSync(binDir(), { recursive: true });
+    fs.symlinkSync(real, binDir());
+    fs.symlinkSync('ccd', path.join(real, 'some-other-name'));
+    expect(fs.realpathSync(path.join(binDir(), 'some-other-name')).endsWith('/.local/bin/ccd')).toBe(false);
+    for (const argv of [['no-such-verb-word'], ['ws-reclaim']]) {
+      const ccd = exec(path.join(binDir(), 'ccd'), argv);
+      const other = exec(path.join(binDir(), 'some-other-name'), argv);
+      expect(other.stderr, `${argv.join(' ')}: the other name must find the body`).not.toContain('refused (entry-layout)');
+      expect(other, argv.join(' ')).toEqual(ccd);
+    }
   }, 120_000);
 
   it('a COPY of the launcher named ovd refuses entry-layout: the reason the installer places a link and never a copy', () => {

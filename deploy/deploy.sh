@@ -346,9 +346,16 @@ CCRC_SHIM
   # THE SECOND NAMES (rebrand phase 3 PR B): `overlord`, `ovd` and `overlord-api` as relative links to the names this
   # lane placed, by the one decider `ccrc install` runs too, from the rsynced tree, on both lanes and last, after the
   # launcher above. A file it did not place is refused and left, and that refusal warns rather than aborting a deploy
-  # whose every old name works; doctor's `second-names` check names it.
-  "${SSH[@]}" "$BOX" 'bash ~/ccrc/ccd/ccrc-second-names place "$HOME/.local/bin"' \
-    || echo "deploy: warning: a second command name was not placed (the line above says which and why); every old name still works" >&2
+  # whose old names are untouched; doctor's `second-names` check names it. Exit 3 is the decider's refusal, which it
+  # explains on the line above; any other failure (ssh, or a tree without the decider) printed no such line, so the
+  # warning says so itself. agent/test/deploy-verify.test.ts pins this run after the ccd pair and ccrc-api.
+  local sn_rc=0
+  "${SSH[@]}" "$BOX" 'bash ~/ccrc/ccd/ccrc-second-names place "$HOME/.local/bin"' || sn_rc=$?
+  case "$sn_rc" in
+    0) ;;
+    3) echo "deploy: warning: a second command name was not placed (the decider's line above says which and why); the old names are untouched" >&2 ;;
+    *) echo "deploy: warning: the second command names were not placed: running ~/ccrc/ccd/ccrc-second-names on $BOX failed with exit $sn_rc (ssh, or the rsynced tree); the old names are untouched, and the next deploy places them" >&2 ;;
+  esac
 }
 
 # Ship a local, gitignored, real-token env file to the box if one exists.

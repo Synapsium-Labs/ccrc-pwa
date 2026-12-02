@@ -169,12 +169,14 @@ const COMMAND_LIKE: Readonly<Record<string, readonly (string | ExactLiteral)[]>>
 
 /** The product's names the scan reads (rebrand phase 2, spec 2026-11-29 §4.1). `ccrc` is the CLI's name today. The
  *  product is Overlord now, and phase 3 places `overlord` as a second name for the same CLI, so prose after `Overlord`
- *  is judged as prose after `ccrc` is, and a command written under the new name is red until that phase lands
- *  (`NEW_NAME_IS_A_COMMAND`): the console never offers an `overlord <verb>` the box cannot run yet. */
+ *  is judged as prose after `ccrc` is. Until phase 3 PR B a command written under the new name was red
+ *  (`NEW_NAME_IS_A_COMMAND` false), so the console offered no `overlord <verb>` a box could not run; since then a box
+ *  this build installed carries the `overlord` link, and the new name is judged as the old. */
 const PRODUCT_NAME = /\b(ccrc|[Oo]verlord)\s+([A-Za-z][\w-]*)(?:\s+([A-Za-z-][\w-]*))?/g;
 /** True since phase 3 PR B places the `overlord` command beside `ccrc` (a link to the same installed file,
  *  `ccd/ccrc-second-names`): a command written under the new name is judged exactly as one under `ccrc`. Flipped back
- *  to false, the new-name case below is red three times, once per command shape. */
+ *  to false, the new-name case below is red: its first expectation over a shaped `overlord update` fails, and vitest
+ *  stops the case there (row O1 of the placement note measured 1 failed). */
 const NEW_NAME_IS_A_COMMAND = true;
 
 /** One `<product name> <word> [<word>]` the console shows. `shaped` when it sits where a command does. `at` and `end`

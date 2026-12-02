@@ -236,7 +236,11 @@ def body_path():
     # `.local/bin`, and the path the kernel was handed ends in `ovd`, not
     # `ccd`; the third candidate is that link read ONE hop, beside itself,
     # which is the `~/.local/bin/ccd` the second candidate finds for `ccd`.
-    # So `ovd` and `ccd` find one body on every layout, and run alike.
+    # So `ovd` and `ccd` find one body on every layout, and run alike. The
+    # third candidate reads no name: ANY link whose one-hop target is the
+    # installed `~/.local/bin/ccd` finds that body, as the first candidate
+    # already does for any name in the ordinary layout, and `check_body`
+    # holds it to the digest either way.
     given = os.path.abspath(sys.argv[0])
     for me in (os.path.realpath(given), given, one_hop(given)):
         if me.endswith(ENTRY_SUFFIX):

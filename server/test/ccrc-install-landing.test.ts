@@ -3,7 +3,7 @@
 // LOAD-TIME INSTALLS in this file: `converged` and `skillBox`.
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync, lstatSync, readlinkSync, chmodSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync, lstatSync, readlinkSync, chmodSync, readdirSync, rmSync, renameSync } from 'node:fs';
 import path, { join } from 'node:path';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { scaled } from './timeScale.js';
@@ -1303,7 +1303,7 @@ describe('ccrc install: running the WHOLE verb twice', () => {
   });
 
   // Rebrand phase 3 PR B, rule 4 (spec 2026-11-29 §5): a second name that is not ccrc's own link is never replaced.
-  itInstalls(1)('a FOREIGN file at ovd is refused and left untouched, the other two links are placed, and the install degrades one step (second-names)', () => {
+  itInstalls(2)('a FOREIGN file at ovd is refused and left untouched, the other two links are placed, the install degrades one step (second-names), and the printed remedy places it', () => {
     const home = freshBox('ccrc-install-second-foreign-');
     const foreign = join(home, '.local', 'bin', 'ovd');
     const body = '#!/bin/sh\n# the operator\'s own ovd\nexit 0\n';
@@ -1319,9 +1319,20 @@ describe('ccrc install: running the WHOLE verb twice', () => {
       expect(readlinkSync(join(home, '.local', 'bin', second)), `${second} was not placed beside the refused ovd`).toBe(old);
     }
     // The refusal goes to stderr (the decider's own stream); the install's transcript merges what the operator sees.
-    expect(r.stdout + r.stderr).toMatch(/^second-names: REFUSED ovd /m);
+    expect(r.stdout + r.stderr).toMatch(/^second-names: REFUSED ovd .* move it aside, then run: ccrc update --force$/m);
     expect(r.stdout).toMatch(/^install: done — converged with 1 degraded step \(second-names\)$/m);
     expect(r.stdout).not.toMatch(/^install: done — every step above converged$/m);
+    // THE REMEDY PLACES IT (review 4629 F1). The box now reads converged (a degraded step is not a failed one), so a
+    // plain `ccrc update` stops at its "already there" gate; `--force` skips that gate and runs the staged install
+    // (`ccrc-update-fetch.test.ts`, "--force skips the gate"). That install is this spine: moved aside, the next run
+    // places `ovd` and converges with nothing degraded.
+    renameSync(foreign, `${foreign}.mine`);
+    const again = runInstall(home);
+    expect(again.code, again.stderr).toBe(0);
+    expect(readlinkSync(foreign)).toBe('ccd');
+    expect(again.stdout).toMatch(/^second-names: ovd -> ccd placed$/m);
+    expect(again.stdout).toMatch(/^install: done — every step above converged$/m);
+    expect(read(`${foreign}.mine`)).toBe(body);
   });
 
   itInstalls(2)('a second install over a converged box leaves the three links as they are: "already in place", same inode, same text', () => {
