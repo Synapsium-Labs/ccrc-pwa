@@ -559,7 +559,8 @@ const CONTROLS: Record<string, string> = {
     + 'class, `.docs-action`, whose rule carries the floor.',
   'docs/comments/CommentSheet.tsx <textarea> docs-comment-text':
     'TOKEN. The section comment\'s text box (SC4.2): `.docs-comment-text` is `min-height: calc(var(--tap-min) * 3)`, three '
-    + 'floors tall, because a comment is a paragraph and grows by its own resize handle. It wears `TEXT_INPUT` beside it.',
+    + 'floors tall, because a comment is a paragraph and grows by its own resize handle. It wears that one class alone, whose rule '
+    + 'in `docs/docs.css` draws the box (edge, radius, ground, ink, the input text size) from the design tokens.',
   'docs/DocsTreeView.tsx <button> docs-row': 'TOKEN. A section or entry row of a Docs directory, the same rule.',
   'docs/DocsTreeView.tsx <a> (computed)':
     'SELECTOR .docs-action, .docs-hint-link, .docs-owner-link. `DocsPageLink`, the in-app <a> every Docs view navigates through, takes its class from '

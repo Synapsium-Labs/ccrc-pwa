@@ -1460,7 +1460,7 @@ describe('the one bar: the rendered bar carries .docs-title and .docs-tool (docs
 });
 
 // — Section comments SC4.3 (D-9237): Comment, in Page details only, a <button> wearing `.docs-action` as Print does, so its floor is
-//   that rule's; its composer's text box takes `TEXT_INPUT`'s `min-h-tap`, and its section select is the system's `<Select>`. Both
+//   that rule's; its composer's text box wears `.docs-comment-text` alone, three floors tall, and its section select is the system's `<Select>`. Both
 //   halves: the rules carry the token, and a rendered panel draws the control wearing the class, in the row's form and the bar's. —
 describe('Comment: .docs-comment on .docs-action, in Page details (section comments SC4.3)', () => {
   afterEach(() => {
