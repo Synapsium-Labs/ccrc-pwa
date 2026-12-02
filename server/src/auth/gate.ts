@@ -5,7 +5,7 @@ import { SESSION_COOKIE, expireCookie, parseCookies } from './cookie.js';
 import type { SessionStore } from './sessions.js';
 
 /**
- * THE GATE. One `onRequest` hook stands in front of all 373 routes, the static
+ * THE GATE. One `onRequest` hook stands in front of all 377 routes, the static
  * wildcard, the SPA fallback and all three websocket upgrades.
  *
  * ONE HOOK, NOT A PER-ROUTE CHECK, and that is the whole design: a route added
@@ -72,17 +72,18 @@ import type { SessionStore } from './sessions.js';
  *     the moment the operator arms the flag. It publishes an `ok` and a build
  *     stamp and nothing about the fleet.
  *
- *  2. The one hundred and twelve box-token machine lanes (the coordination routes, the Linear proxy's routes, #1444, and the programme
+ *  2. The one hundred and fifteen box-token machine lanes (the coordination routes, the Linear proxy's routes, #1444, and the programme
  *     ledgers' coordinator lanes, the coordinator call record's one, the remaining-work door's one, the flow outcome door's one, the request doors', the plan verbs', the linking standard's read, suggestion and confirm, the hook's start report and its
  *     loads report, the door process's act-key claim, the hook's reports, the card door, the note door's lanes, the timer doors, the probe door's lanes, the replay quiz's record
  *     door, its unattended confirmation, the timer's tick report and the coordinator's Live on its baseline, the Overlord's inbox doors,
- *     its history door, its cursor read of the sequence and its board, the act read, the programme lifecycle's end proposal and its reads, and the test box's frames read) plus
+ *     its history door, its cursor read of the sequence and its board, the act read, the programme lifecycle's end proposal and its reads, the
+ *     section comments' coordinator doors, and the test box's frames read) plus
  *     `/api/notify`, `/api/pools/epoch`
  *     and `/api/updates/intent/:nodeId` — the fleet host's ingress. These callers
  *     are `curl` inside a Claude Code session, ccd's `notify.sh`, `ccd-pool-sync.timer`
  *     (account-pool-membership wave 1, T7, D-3084), from update-management W4,
  *     `ccd-update-sync.timer`, the operator's own shell on the fleet box (`ccrc quiz-record`, through `ccrc-api`), and `ccd-quiz-weekly.timer`;
- *     none of them has a cookie jar and never will. All one hundred and fifteen CHECK the box token (`checkMailToken`), and the mail pair
+ *     none of them has a cookie jar and never will. All one hundred and eighteen CHECK the box token (`checkMailToken`), and the mail pair
  *     records every refusal — but "checks" is not "requires", and the difference is
  *     worth stating rather than rounding off, in BOTH directions rather than only
  *     one (D-1242: this paragraph used to say it in one, and was wrong in kind
@@ -489,9 +490,23 @@ export const EXEMPT: ReadonlyMap<string, string> = new Map([
     'box-token machine lane, box token and attribution checked (Overlord W2 coordinator doors). The owning coordinator records that ' +
     'a relayed request failed, with a reason (`requireMailToken`, `requireAttribution`, then `claimsProgramme` ownership of the ' +
     'request\'s programme); an unknown, unowned or foreign request is refused 403 `request-not-yours` and nothing is written'],
+  ['GET /api/programmes/:slug/doc-comments',
+    'box-token machine lane, box token and attribution checked (comments on a document section, spec 2026-11-30 §7, SC3). The ' +
+    'programme\'s coordinator lists its open comments, ids, documents, pins, lines, states and times with no words and no label ' +
+    '(the box token, attribution, then `claimsProgramme`); a slug the caller does not lead is refused 404 `comment-not-yours`'],
+  ['POST /api/doc-comments/:id/read',
+    'box-token machine lane, box token and attribution checked (spec 2026-11-30 §7, SC3). The programme\'s coordinator reads one ' +
+    'comment in its fenced envelope and Read is stamped once (the box token, attribution, then `claimsProgramme` on the comment\'s ' +
+    'programme); a missing comment, another programme\'s, or one of a programme the caller no longer leads is refused 404 ' +
+    '`comment-not-yours` and nothing is stamped'],
+  ['POST /api/doc-comments/:id/answer',
+    'box-token machine lane, box token and attribution checked (spec 2026-11-30 §7, SC3). The programme\'s coordinator stores one ' +
+    'answer (the box token, attribution, then `claimsProgramme` on the comment\'s programme); the same answer replays, another is ' +
+    'refused 409 `already-answered`, and a comment not the caller\'s is refused 404 `comment-not-yours` with nothing written'],
   ['POST /api/coord/programmes/:slug/flow-outcome',
     'box-token machine lane, box token and attribution checked (Flows wave 3b). A coordinator reports the outcome of an ' +
-    'instruction or skill block of its own programme\'s pinned flow, recorded in shadow with where the flow would go next ' +
+    'instruction or skill block, or an attested gate with its evidence (wave 4a), of its own programme\'s pinned flow, ' +
+    'recorded in shadow with where the flow would go next ' +
     '(`requireMailToken`, `requireAttribution`, then `claimsProgramme` ownership); a worker, or another programme\'s ' +
     'coordinator, is refused 403 and nothing is written'],
   ['POST /api/items/:id/confirm',
@@ -1203,8 +1218,8 @@ export function originVerdict(origin: unknown, expected: string): OriginVerdict 
  * clause. Checking reads would additionally refuse `<img>`/`<link>` style
  * same-site loads of the SPA shell for no gain.
  *
- * EXEMPT ROUTES ARE SKIPPED, and it costs nothing: the one hundred and twelve box-token machine
- * lanes plus `/api/notify`, `/api/pools/epoch` and `/api/updates/intent/:nodeId` — one hundred and fifteen in all — are `curl` inside a Claude Code session (no `Origin`
+ * EXEMPT ROUTES ARE SKIPPED, and it costs nothing: the one hundred and fifteen box-token machine
+ * lanes plus `/api/notify`, `/api/pools/epoch` and `/api/updates/intent/:nodeId` — one hundred and eighteen in all — are `curl` inside a Claude Code session (no `Origin`
  * at all, hence `'absent'`, hence permitted even if they were checked), and
  * their real guard is a header a cross-site page cannot add without triggering a
  * preflight it will fail. (ORDER-PINNED, like reason 2 above and for the same

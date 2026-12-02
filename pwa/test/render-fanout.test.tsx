@@ -10,7 +10,8 @@
 // absent node cannot read as "no re-render".
 import { Profiler, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { CommandLayer } from '../src/command/CommandLayer';
 import type { FleetSession, RunSummary } from '../../shared/api';
 import { api } from '../src/lib/api';
 import { navigate } from '../src/lib/router';
@@ -158,11 +159,16 @@ describe('a fleet frame reaches only what reads a changed row (C6, D-6438)', () 
       api: { prompt: vi.fn().mockResolvedValue(undefined) },
     });
     screenCount.renders = 0;
-    render(<SessionScreen id={A} store={session} fleet={d.store} />);
+    render(<><CommandLayer openNewSession={() => {}} /><SessionScreen id={A} store={session} fleet={d.store} /></>);
     const screen = { count: () => screenCount.renders };
     // The mount is real: the counter fired and the header is in the DOM.
     expect(screen.count()).toBeGreaterThan(0);
     expect(document.querySelector('.chat-head')).not.toBeNull();
+    // Session overview card wave D: the coordinator line is the overview card's (on a phone its sheet's), so the card is
+    // opened from the foot handle before any count is taken.
+    const handle = document.querySelector<HTMLElement>('.chat .overview-handle');
+    expect(handle, 'the foot handle').not.toBeNull();
+    act(() => { fireEvent.click(handle!); });
     return { d, screen };
   };
 

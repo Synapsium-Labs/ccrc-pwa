@@ -16,7 +16,7 @@ export { LimitBar, limitBand, fillVariants, TRACK as LIMIT_TRACK, type LimitBand
 // and the pickers' gauges all draw through it.
 export { Meter, type MeterProps } from './primitives/meter';
 export { Skeleton, type SkeletonProps } from './primitives/skeleton';
-export { Sheet, SheetPortalContext, type SheetProps } from './primitives/sheet';
+export { Sheet, SheetPortalContext, SHEET_REST_SHARE, type SheetProps } from './primitives/sheet';
 // Reader mode's hiding of the console as the page's own, which no closing modal lifts (X6 XR1.2).
 export { hideAsPage, releaseAsPage, type PageHiding } from './lib/modal-layers';
 export { CloseButton, type CloseButtonProps } from './primitives/close-button';

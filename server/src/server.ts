@@ -75,8 +75,11 @@ import { registerLedgerOperatorRoutes, waitingViewOf } from './coord/ledgersRout
 import { registerDecisionModelRoutes } from './coord/decisionModelRoutes.js';
 import { registerLabelCardRoutes } from './coord/labelCardRoutes.js';
 import { registerDocCommentsRoutes } from './coord/docCommentsRoutes.js';
+import { registerDocCommentsCoordRoutes } from './coord/docCommentsCoordRoutes.js';
 import {
-  acceptComment, listOf as listComments, ownerFactsOf, replayOf as commentReplayOf,
+  acceptComment, answerInTx as answerComment, coordCommentOf, coordListOf as coordCommentList, listOf as listComments,
+  markReadInTx as markCommentRead, notifyFactsOf as notifyCommentFacts, notifyInTx as notifyComment, ownerFactsOf,
+  programmeFactsOf as commentProgrammeFacts, replayOf as commentReplayOf,
 } from './coord/docCommentsStore.js';
 import { registerOverlordActRoutes } from './coord/overlordActRoutes.js';
 import { actDoorsStoreOf } from './coord/overlordActsStore.js';
@@ -376,6 +379,8 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   '/api/doc-comments/destination',
   // The console's list of its comments (SC2): the reader's words, a coordinator's answer and a label read from a document.
   '/api/doc-comments',
+  // The coordinator's list of a programme's comments (SC3): no words and no label, but a document's path and a ref a person named.
+  '/api/programmes/:slug/doc-comments',
   // The programmes on a flow (Flows wave 3a): each programme's title and (wave 3b) newest outcome, which its coordinator wrote.
   '/api/flows/:id/programmes',
 ]);
@@ -2600,9 +2605,10 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   registerFaceRoutes(app, { coord: deps.coord });
   registerFlowsRoutes(app, { coord: deps.coord });
   // Comments on a document section's reader doors (spec 2026-11-30 §5, §6): the destination read (SC1), the send and the list
-  // (SC2), behind the account gate, over the Docs index the server reads itself, the committed whole read, the open store's
-  // methods (its one writer's transaction among them), and one registry reading of the bound session. No store: every
-  // store method throws, and the door answers `unavailable`.
+  // (SC2), behind the account gate, over the Docs index the server reads itself, the committed whole read, the store file's
+  // functions (its one writer's transaction among them), bound here to the open store's handle, since binding is the
+  // composition root's work (the route file holds no handle), and one registry reading of the bound session. No store: every
+  // bound function throws, and the door answers `unavailable`.
   const commentsDb = (): NonNullable<Deps['coord']> => {
     if (deps.coord === undefined) throw new Error('doc comments: no coordination store');
     return deps.coord;
@@ -2616,6 +2622,22 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     replayOf: (id) => commentReplayOf(commentsDb().db, id),
     accept: (a) => acceptComment(commentsDb().db, commentsDb(), a),
     list: (q) => listComments(commentsDb().db, q),
+    notifyFacts: (id) => notifyCommentFacts(commentsDb().db, id),
+    programmeFacts: (slug) => (deps.coord === undefined ? { ok: false } : commentProgrammeFacts(deps.coord.db, slug)),
+    renotify: (n) => notifyComment(commentsDb().db, commentsDb(), n),
+    now: () => deps.time.clock.wall(),
+  });
+  // The coordinator's three doors (spec 2026-11-30 §7, SC3): box-token lanes, attribution over this server's registry, then
+  // `claimsProgramme` on the comment's programme; the store file's functions bound here as above, and the notice funnel.
+  registerDocCommentsCoordRoutes(app, {
+    mailToken: () => deps.mailToken ?? null,
+    attribute: (id, uuid) => attributionVerdict(deps.io, deps.cfg, id, uuid, 'byUuid'),
+    claimsProgramme: (session, programme, uuid) => commentsDb().claimsProgramme(session, programme, uuid),
+    list: (programme) => coordCommentList(commentsDb().db, programme),
+    comment: (id) => coordCommentOf(commentsDb().db, id),
+    markRead: (id, by, now) => markCommentRead(commentsDb().db, id, by, now),
+    answer: (a) => answerComment(commentsDb().db, a),
+    notice,
     now: () => deps.time.clock.wall(),
   });
   // The Overlord's designation doors (Overlord W1 designation A, plan Tasks 4 and 5): the body over ccd, with the stop route's own

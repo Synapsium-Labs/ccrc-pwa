@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { WorkLine } from '../fleet/WorkLine';
 import { WorktreeControls } from '../fleet/WorktreeControls';
 import { WorksOnChip } from '../fleet/SessionLine';
+import { OVERVIEW_ID } from '../inspector/overviewTarget';
 import { workingOnCard } from '../fleet/fleetTree';
 import type { SessionWorktree } from '../fleet/sessionWorktrees';
 import {
@@ -21,8 +22,8 @@ const NOTE_CLASS = 'chat-fact sess-entries-note';
 export function SessionWorktrees({ worktrees, project, nowMs, detailsStay = () => true }: {
   worktrees: readonly SessionWorktree[];
   /** Whether the details region that holds this section is drawn by the render now committing (`SessionDetails`' own answer,
-   *  review 2995 F2): when it is not, it goes with the last worktree, so the focus the controls hand back rests on the header's
-   *  title, not on a region that is leaving. Asked when the focus moves, never kept from an earlier render. */
+   *  review 2995 F2): when it is not, it goes with the last worktree, so the focus the controls hand back rests on the
+   *  overview card, not on a region that is leaving. Asked when the focus moves, never kept from an earlier render. */
   detailsStay?: () => boolean;
   /** This session's project: a worktree of another project's code says so, as the fleet row did. */
   project: string;
@@ -33,18 +34,22 @@ export function SessionWorktrees({ worktrees, project, nowMs, detailsStay = () =
   // the first render's. The getter it holds asks the details' render of now (review 2995 F2).
   const stays = useRef(detailsStay);
   stays.current = detailsStay;
-  // Where the focus goes when the last row leaves while a control holds it: the section goes with its heading, so the details
-  // region that held it (`tabIndex=-1`, `SessionDetails`) takes it, or the header's title when that region goes too. Kept from the last render that had a section. Refined
-  // draws that region as `display: contents`, which has no box and so cannot hold the focus (measured in a real Chrome,
-  // review 2864 F4): the focus then goes to the nearest ancestor that has one, made a script-focus target if it is not.
-  const host = useRef<HTMLElement | null>(null);
-  const keepHost = (el: HTMLElement | null): void => { if (el !== null) host.current = el.closest<HTMLElement>('.chat-facts'); };
+  // Where the focus goes when the last row leaves while a control holds it, the one reader of that fallback: the section goes
+  // with its heading, so the details region that held it (`tabIndex=-1`, `SessionDetails`) takes it. When the last worktree
+  // was that region's only fact, the region goes with it (`detailsHaveFacts`, desktop polish C51, review 2963 F3), and the
+  // overview card that drew it takes the focus, never `body` (review 4558 F1). Since wave D the details are the card's alone,
+  // and on a phone the card is a modal sheet: the header's title, which took it until then, is behind the modal. The card,
+  // not its Session section: that section can leave in the same commit (`sessionSectionShows`), and a removal's cleanup
+  // cannot tell a node that is leaving from one that stays. Both kept from the last render that had a section; outside a
+  // card, nothing. (Refined's `display: contents` details region, which once sent the focus to an ancestor, left with the
+  // header's rail in wave D.)
+  const host = useRef<{ details: HTMLElement | null; card: HTMLElement | null }>({ details: null, card: null });
+  const keepHost = (el: HTMLElement | null): void => {
+    if (el !== null) host.current = { details: el.closest<HTMLElement>('.chat-facts'), card: el.closest<HTMLElement>(`#${OVERVIEW_ID}`) };
+  };
   const restFocusAt = (): HTMLElement | null => {
-    let el = host.current;
-    // When the last worktree was the details row's only fact, the row goes with it (`detailsHaveFacts`, desktop polish C51 review
-    // 2963 F3) and the region that held the focus is gone: the header's own title takes it, never `body`.
-    if (!stays.current() || el === null || !el.isConnected) el = document.querySelector<HTMLElement>('.chat-head .chat-title');
-    while (el !== null && getComputedStyle(el).display === 'contents') el = el.parentElement;
+    const { details, card } = host.current;
+    const el = stays.current() && details?.isConnected === true ? details : card?.isConnected === true ? card : null;
     if (el !== null && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
     return el;
   };

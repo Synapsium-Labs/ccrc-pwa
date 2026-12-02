@@ -3,8 +3,10 @@
 // test/session-worktrees.test.tsx) pin the markup; this file holds what they cannot. Desktop polish C48 (D-8782): the fleet
 // list draws NO delegation row (not a session's agent or workflow, not a worktree, not an unowned tree, not the foot's region
 // of entries whose session is listed nowhere, and no group of them), so on the list what is measured is that none is drawn and
-// the card still fits at each width. Their home is the session's own page: its header's entry list (the entries it started)
-// and its worktree section (the worktrees it started or holds, with the row's three controls), which this file measures at
+// the card still fits at each width. Their home is the session's own page: its worktree section (the worktrees it started or
+// holds, with the row's three controls), which since desktop polish wave D lives in the session overview card's Session
+// section (the header is one line), opened by the door the width has: the open column at 1440 and up, the header's Overview
+// button at a 1280 window's float, the foot handle's modal sheet below 900. This file measures it at
 // a phone's width and at a desk: every control inside its row and reached by a tap at its centre, the floor at a phone's
 // width, clear of the floating button, the focus ring not clipped, and the focus around the controls' real sheet.
 //
@@ -15,7 +17,7 @@
 //
 //   CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts --maxWorkers=1 browser/delegation-rows.browser.test.ts
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chromium, type Browser } from 'playwright-core';
+import { chromium, type Browser, type Page } from 'playwright-core';
 import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
 import { resolveChrome } from './harness';
 import { openApp, serveDist, sharedDist, type AppFixture, type DistServer } from './app';
@@ -298,12 +300,33 @@ const SESSION_ID = 'lone-tidy-pass';
 const SECTION_WIDTHS = [360, 390, 1280, 1920] as const;
 const touch = (width: number): boolean => width < 900;
 
+/** The overview card's sheet below a desk (a modal dialog named Overview), whose handle is the chat strips' last row. */
+const SHEET = '[role="dialog"][data-state="open"]:has(#overview)';
+/** A worktree control's own confirm (a dialog or bottom sheet), never the overview card's sheet that holds the section. */
+const CONFIRM = '[role="dialog"]:not(:has(#overview))';
+
+/** Opens the session overview card by the door its width has (wave D: the header holds one line, and the details row, the
+ *  worktrees included, lives in the card's Session section at every width): the card's open column on arrival at 1440 and up,
+ *  the Overview button at a 900-1039 pane (a 1280 window's float), the foot handle's sheet below 900. */
+async function openCard(page: Page, width: number): Promise<void> {
+  if (width < 900) {
+    await page.waitForSelector('.chat .overview-handle', { timeout: 20_000 });
+    await page.locator('.chat .overview-handle').tap();
+    await page.waitForSelector(SHEET, { timeout: 20_000 });
+  } else {
+    await page.waitForFunction(() => document.querySelector('.session-pane[data-overview]') !== null, null, { timeout: 20_000 });
+    if (await page.locator('.session-pane[data-overview="float"]').count() > 0) {
+      await page.locator('.chat-head [data-command="toggle-overview"]').click();
+    }
+  }
+  await page.waitForSelector('#overview[data-open="true"]', { timeout: 20_000 });
+}
+
 async function openSession(skin: string, theme: string, width: number) {
   const opened = await openApp(browser!, { skin, theme, width }, FIXTURE);
   await opened.page.goto(`${server!.origin}/s/${SESSION_ID}`);
   await opened.page.waitForSelector('.chat-head', { timeout: 20_000 });
-  const door = opened.page.getByRole('button', { name: 'Session details' });
-  if (await door.count() > 0 && await door.getAttribute('aria-expanded') === 'false') await door.click();
+  await openCard(opened.page, width);
   await opened.page.waitForSelector('.sess-worktrees .proj-work', { timeout: 20_000 });
   await opened.page.evaluate(async () => { await document.fonts.ready; });
   await opened.page.waitForTimeout(400);
@@ -457,6 +480,8 @@ describe.each(SKINS)('the session\'s worktree section in %s (D-8782)', (skin) =>
   }
 });
 
+// Wave D: the worktrees are in the overview card, so every case below opens the card first (below 900 a modal sheet, where the
+// worktree control's confirm is a second dialog on top of it: `CONFIRM` names that one, `SHEET` the card's).
 // ---- where the focus goes around a worktree control's real sheet (review 1624 F3; review 2864 F4) -------------------------
 // jsdom unmounts a closed sheet at once, so the jsdom suite cannot see what the real one does: its panel stays mounted through
 // a 180-320 ms exit, holding the focus, and it gives the focus back to its opener as it closes. Both arms (the bottom sheet at
@@ -472,12 +497,14 @@ const FOCUS_ROW = 'agent-l1';
 const sectionFocusAt = (): string => {
   const a = document.activeElement;
   if (a === null || a === document.body) return 'body';
-  if (a.closest('[role="dialog"]') !== null) return `dialog: ${(a.textContent ?? '').trim() || a.getAttribute('aria-label') || a.tagName}`;
+  if (a.closest('[role="dialog"]:not(:has(#overview))') !== null) return `dialog: ${(a.textContent ?? '').trim() || a.getAttribute('aria-label') || a.tagName}`;
   if (a.classList.contains('proj-work-controls')) return `box: ${a.getAttribute('aria-label') ?? ''}`;
   if (a.matches('.sess-worktrees > .sess-entries-note')) return 'section heading';
-  // The details region, or in Refined (where it is `display: contents`) the rail that holds it.
-  if (a.classList.contains('chat-facts') || a.classList.contains('ref-chip-rail')) return 'details region';
-  // The header's title, which takes the focus when the details row itself goes with the last worktree (desktop polish C51, review 2963 F3).
+  // The details region (the overview card's, since wave D, in both skins).
+  if (a.classList.contains('chat-facts')) return 'details region';
+  // The overview card itself, which takes the focus when the details row goes with the last worktree (review 4558 F1; the
+  // header's title took it until then, desktop polish C51, review 2963 F3).
+  if (a.matches('#overview')) return 'overview card';
   if (a.matches('.chat-head .chat-title')) return 'header title';
   return a.getAttribute('aria-label') ?? a.className;
 };
@@ -496,14 +523,14 @@ describe.each(SKINS)('the focus around a worktree control\'s real sheet in %s (r
       try {
         const control = (name: string) => page.getByRole('button', { name: `${name} (${FOCUS_ROW})`, exact: true });
         const settled = async (): Promise<void> => {
-          await page.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 5_000 });
+          await page.waitForSelector(CONFIRM, { state: 'detached', timeout: 5_000 });
           await page.waitForTimeout(150);
         };
         await control('Not delegated').scrollIntoViewIfNeeded();
         await control('Not delegated').click();
-        await page.waitForSelector('[role="dialog"]');
+        await page.waitForSelector(CONFIRM);
         expect(await page.evaluate(sectionFocusAt), 'a danger confirm opens on Cancel').toBe('dialog: Cancel');
-        await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+        await page.locator(CONFIRM).getByRole('button', { name: 'Cancel', exact: true }).click();
         await settled();
         expect(await page.evaluate(sectionFocusAt), 'after Cancel').toBe(`Not delegated (${FOCUS_ROW})`);
         await page.route('**/api/leases/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: keptAnswer() }));
@@ -514,14 +541,14 @@ describe.each(SKINS)('the focus around a worktree control\'s real sheet in %s (r
         await page.route('**/api/leases/**', (route) => route.fulfill({ status: 409, contentType: 'application/json',
           body: JSON.stringify({ ok: false, error: 'carrier-behind', detail: '' }) }));
         await control('Attach to…').click();
-        await page.waitForSelector('[role="dialog"]');
-        await page.getByRole('dialog').getByRole('button', { name: 'Attach to lone-tidy-pass', exact: true }).click();
+        await page.waitForSelector(CONFIRM);
+        await page.locator(CONFIRM).getByRole('button', { name: 'Attach to lone-tidy-pass', exact: true }).click();
         await page.locator('.sess-worktrees [role="alert"]', { hasText: 'has not caught up' }).first().waitFor();
         await settled();
         expect(await page.evaluate(sectionFocusAt), 'after a refusal').toBe(`box: Worktree ${FOCUS_ROW}`);
         await page.unroute('**/api/leases/**');
         await control('Attach to…').click();
-        await page.waitForSelector('[role="dialog"]');
+        await page.waitForSelector(CONFIRM);
         send('/ws/fleet', withLone({ disposition: 'promoted' }));
         await control('Attach to…').waitFor({ state: 'detached' });
         await settled();
@@ -547,14 +574,14 @@ describe.each(SKINS)('the focus around a worktree control\'s real sheet in %s (r
           send('/ws/fleet', withLone({}));
           await attach.scrollIntoViewIfNeeded();
           await attach.click();
-          await page.waitForSelector('[role="dialog"]');
+          await page.waitForSelector(CONFIRM);
           if (key !== null) {
             await page.keyboard.press(key);
             expect(await page.evaluate(sectionFocusAt), `${variant}: the focus moved inside the confirm`).toMatch(/^dialog: /);
           }
           send('/ws/fleet', next);
           await attach.waitFor({ state: 'detached' });
-          await page.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 5_000 });
+          await page.waitForSelector(CONFIRM, { state: 'detached', timeout: 5_000 });
           await page.waitForTimeout(300);
           expect(await page.evaluate(sectionFocusAt), variant).toBe(lands);
         }
@@ -566,9 +593,10 @@ describe.each(SKINS)('the focus around a worktree control\'s real sheet in %s (r
 
     // Desktop polish C51, review 2963 F3 (the reviewer's probe): a session whose details are worktrees ALONE, with no recorded
     // entry, PR, hold or other fact. When its last worktree leaves, the details row goes with it (`detailsHaveFacts`), so the
-    // region that held the focus is gone: the header's title takes it, never `body`. Before the code decided the row, a
-    // stylesheet hid it and the focus fell to `body` in Instrument.
-    it(`at ${width} (${theme}): a session whose details are worktrees alone hands the focus to the header's title when its last worktree leaves`, async () => {
+    // region that held the focus is gone: the overview card that drew it takes it, never `body`, and never the header's title,
+    // which on a phone is behind the card's modal sheet (review 4558 F1). Before the code decided the row, a stylesheet hid it
+    // and the focus fell to `body` in Instrument.
+    it(`at ${width} (${theme}): a session whose details are worktrees alone hands the focus to the overview card when its last worktree leaves`, async () => {
       const noEntry = { ...DELEGATION, activities: DELEGATION.activities.filter((a: { activityId: string }) => a.activityId !== 'a-lone') };
       const only = (leases: readonly { leaseId: string }[]): object => ({ type: 'delegation', delegation: { ...noEntry, leases } });
       const { ctx, page, errors, send } = await openSession(skin, theme, width);
@@ -580,17 +608,16 @@ describe.each(SKINS)('the focus around a worktree control\'s real sheet in %s (r
         for (const key of [null, 'Tab'] as const) {
           send('/ws/fleet', only(DELEGATION.leases));
           await page.waitForTimeout(300);
-          const door = page.getByRole('button', { name: 'Session details' });
-          if (await door.count() > 0 && await door.getAttribute('aria-expanded') === 'false') await door.click();
+          // The card stays open across the loop (it is the details row's only home, wave D).
           await attach.scrollIntoViewIfNeeded();
           await attach.click();
-          await page.waitForSelector('[role="dialog"]');
+          await page.waitForSelector(CONFIRM);
           if (key !== null) await page.keyboard.press(key);
           send('/ws/fleet', only(DELEGATION.leases.filter((l: { parentId: string }) => l.parentId !== 'lone-tidy-pass')));
           await attach.waitFor({ state: 'detached' });
-          await page.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 5_000 });
+          await page.waitForSelector(CONFIRM, { state: 'detached', timeout: 5_000 });
           await page.waitForTimeout(300);
-          expect(await page.evaluate(sectionFocusAt), `the last worktree dropped${key === null ? '' : ', after a Tab inside the confirm'}`).toBe('header title');
+          expect(await page.evaluate(sectionFocusAt), `the last worktree dropped${key === null ? '' : ', after a Tab inside the confirm'}`).toBe('overview card');
           expect(await page.locator('.chat-facts').count(), 'the details row went with it').toBe(0);
         }
         expect(errors).toEqual([]);
@@ -645,18 +672,11 @@ describe.each(SKINS)('the session header sheds its broker lists in %s (H3)', (sk
       try {
         await page.goto(`${server!.origin}/s/${HEAD_ID}`);
         await page.waitForSelector('.chat-head', { timeout: 20_000 });
-        // HF2 fix round 1 (review 3184 F1): the door is opened the way a reader opens it, a tap on a phone, and nothing after
-        // the tap puts the rail back: Refined's phone rail scrolls sideways and this fixture's branch chip is wider than it, so
-        // reaching the door scrolls the rail, and the paths must start on the screen in that state.
-        const door = page.getByRole('button', { name: 'Session details' });
-        // Where the closed door sits: past the rail's right edge means reaching it scrolls the rail (the positive control below).
-        const doorBeyond = await page.evaluate(() => {
-          const d = document.querySelector<HTMLElement>('.chat-details-toggle');
-          const rail = d?.closest<HTMLElement>('.ref-chip-rail') ?? null;
-          return d !== null && rail !== null && d.getBoundingClientRect().right > rail.getBoundingClientRect().right + 0.5;
-        });
-        if (await door.count() > 0 && await door.getAttribute('aria-expanded') === 'false') await (width < 900 ? door.tap() : door.click());
-        await page.waitForSelector('.chat-head .sess-worktrees .proj-work >> nth=1', { state: 'attached', timeout: 20_000 });
+        // Wave D: the header holds one line and the details (the worktrees among them) live in the overview card, opened by the
+        // door the width has. The old phone rail (a sideways row the details door opened, review 3184 F1) is gone, so what is
+        // measured in its place is that the header holds none of it and the card's section starts inside the card's window.
+        await openCard(page, width);
+        await page.waitForSelector('.sess-worktrees .proj-work >> nth=1', { state: 'attached', timeout: 20_000 });
         await page.evaluate(async () => { await document.fonts.ready; });
         await page.waitForTimeout(300);
         const shots = process.env['CCRC_SHOTS'];
@@ -667,31 +687,27 @@ describe.each(SKINS)('the session header sheds its broker lists in %s (H3)', (sk
         expect(sideScroll, 'sideways scroll').toBe(0);
         const read = await page.evaluate(() => {
           const head = document.querySelector<HTMLElement>('.chat-head')!;
-          const texts = [head.innerText];
-          for (const el of head.querySelectorAll('*')) {
+          const card = document.querySelector<HTMLElement>('#overview')!;
+          const texts = [head.innerText, card.innerText];
+          for (const el of [...head.querySelectorAll('*'), ...card.querySelectorAll('*')]) {
             for (const a of ['title', 'aria-label']) { const v = el.getAttribute(a); if (v !== null && v !== '') texts.push(v); }
           }
-          const clipOf = (el: Element): DOMRect => (el.closest('.ref-chip-rail') ?? el.closest('.chat-head')!).getBoundingClientRect();
-          const paths = [...head.querySelectorAll<HTMLElement>('.sess-worktrees .proj-work-name-text')].map((p) => {
+          // The card's window: a column or float's own box, or the sheet's dialog; the rows start inside it.
+          const clipOf = (el: Element): DOMRect => (el.closest('[role="dialog"]') ?? card).getBoundingClientRect();
+          const paths = [...card.querySelectorAll<HTMLElement>('.sess-worktrees .proj-work-name-text')].map((p) => {
             const r = p.getBoundingClientRect();
             const c = clipOf(p);
             return { text: p.textContent ?? '', onScreen: r.width > 0 && r.left >= c.left - 0.5 && r.left < c.right };
           });
-          const section = head.querySelector<HTMLElement>('.sess-worktrees')!;
-          const rail = head.querySelector<HTMLElement>('.ref-chip-rail');
-          const doorEl = head.querySelector<HTMLElement>('.chat-details-toggle');
+          const section = card.querySelector<HTMLElement>('.sess-worktrees')!;
           const sr = section.getBoundingClientRect();
           const sc = clipOf(section);
-          const dr = doorEl?.getBoundingClientRect() ?? null;
-          const dc = doorEl === null ? null : clipOf(doorEl);
-          return { texts, paths, toggles: head.querySelectorAll('.sess-subagents, .sess-entries, .sess-subagent-list').length,
+          return { texts, paths, toggles: document.querySelectorAll('.sess-subagents, .sess-entries, .sess-subagent-list').length,
             presence: (section.innerText.match(/presence on disk not measured for 1 tree/g) ?? []).length,
-            railOverflow: rail === null ? 0 : rail.scrollWidth - rail.clientWidth,
-            // The section's own start (its head and every row's left edge) inside the rail's window, not only the paths'.
-            sectionIn: sr.left >= sc.left - 0.5 && sr.right <= sc.right + 0.5,
-            // The door just tapped stays where the tap found it: inside the rail's window, and focused.
-            doorIn: dr === null || dc === null ? null : dr.left >= dc.left - 0.5 && dr.right <= dc.right + 0.5,
-            doorFocused: doorEl !== null && document.activeElement === doorEl };
+            // The header is one line: none of the details, the worktrees or the old door in it, and no sideways overflow.
+            headHolds: head.querySelectorAll('.sess-worktrees, .chat-facts, .chat-details-toggle, .ref-chip-rail').length,
+            headOverflow: head.scrollWidth - head.clientWidth,
+            sectionIn: sr.left >= sc.left - 0.5 && sr.right <= sc.right + 0.5 };
         });
         expect(read.toggles, 'no toggle and no list').toBe(0);
         const all = read.texts.join(' \n ');
@@ -702,28 +718,10 @@ describe.each(SKINS)('the session header sheds its broker lists in %s (H3)', (sk
         expect(read.paths.map((p) => p.text), 'each worktree row says its path').toEqual([
           '/w/project-c/.claude/worktrees/agent-h1', '/w/project-c/.claude/worktrees/agent-h2']);
         for (const p of read.paths) expect(p.onScreen, `${p.text}: its path starts on the screen`).toBe(true);
-        expect(read.sectionIn, 'the worktrees section lies inside the rail\'s window').toBe(true);
+        expect(read.sectionIn, 'the worktrees section lies inside the card\'s window').toBe(true);
         expect(read.presence, 'the presence line, once, in the section\'s head').toBe(1);
-        if (skin === REFINED && width < 900) {
-          // A positive control: the closed door sat past the rail's edge, so the tap scrolled the rail to reach it (review 3184 F1).
-          expect(doorBeyond, 'positive control: the closed door sat past the rail\'s edge').toBe(true);
-          expect(read.railOverflow, 'the open rail is no wider than its window').toBeLessThanOrEqual(1);
-          expect(read.doorIn, 'the door the tap opened lies in the rail\'s window').toBe(true);
-          expect(read.doorFocused, 'the door keeps the focus the tap gave it').toBe(true);
-          // Closed again by a tap, the rail is the sideways row it was: wider than its window, and a sideways wheel scrolls it.
-          await door.tap();
-          await page.waitForFunction(() => document.querySelector('.chat-head .sess-worktrees') === null, null, { timeout: 5_000 });
-          const box = (await page.locator('.ref-chip-rail').boundingBox())!;
-          const before = await page.evaluate(() => document.querySelector<HTMLElement>('.ref-chip-rail')!.scrollLeft);
-          await page.mouse.move(box.x + box.width / 2, box.y + 12);
-          await page.mouse.wheel(before > 0 ? -400 : 400, 0);
-          await page.waitForFunction((b) => document.querySelector<HTMLElement>('.ref-chip-rail')!.scrollLeft !== b, before, { timeout: 5_000 });
-          const closed = await page.evaluate(() => {
-            const rail = document.querySelector<HTMLElement>('.ref-chip-rail')!;
-            return { overflow: rail.scrollWidth - rail.clientWidth > 1, expanded: document.querySelector('.chat-details-toggle')?.getAttribute('aria-expanded') };
-          });
-          expect(closed, 'closed: a sideways row again, and the wheel scrolls it').toEqual({ overflow: true, expanded: 'false' });
-        }
+        expect(read.headHolds, 'the header holds none of the details, the worktrees or the old door').toBe(0);
+        expect(read.headOverflow, 'the header is no wider than its box').toBeLessThanOrEqual(1);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();

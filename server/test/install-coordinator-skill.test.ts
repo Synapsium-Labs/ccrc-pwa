@@ -39,6 +39,9 @@ describe('install-coordinator-skill', () => {
       expect(fs.existsSync(skill(d, 'references', 'ledger-template.md'))).toBe(true);
       expect(fs.existsSync(skill(d, 'references', 'routing-matrix.md'))).toBe(true);
       expect(fs.existsSync(skill(d, 'references', 'review-panel.md'))).toBe(true);
+      // Section comments SC3: the coordinator's comment page ships with the skill, byte for byte.
+      expect(fs.readFileSync(skill(d, 'references', 'doc-comments.md'), 'utf8'))
+        .toBe(fs.readFileSync(path.join(SRC, 'references', 'doc-comments.md'), 'utf8'));
     }
   });
 

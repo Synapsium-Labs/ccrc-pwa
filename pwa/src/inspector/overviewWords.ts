@@ -55,7 +55,7 @@ export function overviewDoors(menu: readonly SessionMenuEntry[]): readonly Sessi
 
 /** The header's chip kinds the card draws somewhere other than the Session section's chips: the status (the header keeps
  *  it), the coordination line (the Programme section), the PR cap (the PR section), and the details, which the Session
- *  section draws itself after the chips (`SessionDetails placement="card"`). */
+ *  section draws itself after the chips (`SessionDetails`). */
 const ELSEWHERE_CHIP_KINDS = ['status', 'coordination', 'pr', 'details'] as const satisfies readonly HeaderChipKind[];
 
 /** A header chip kind the Session section draws as a chip: every kind the header has, less those drawn elsewhere. */
@@ -73,11 +73,10 @@ const SESSION_CHIP_ORDER: Readonly<Record<SessionChipKind, number>> = {
 export const SESSION_CHIP_KINDS: readonly SessionChipKind[] = (Object.keys(SESSION_CHIP_ORDER) as SessionChipKind[])
   .sort((a, b) => SESSION_CHIP_ORDER[a] - SESSION_CHIP_ORDER[b]);
 
-/** Whether the Session section has anything to draw: one of its chips, or, when it draws the details (`withDetails`), a
- *  details row with a fact in it (`detailsHaveFacts`, the header's own reading). */
-export function sessionSectionShows(view: SessionHeaderView, withDetails = true): boolean {
+/** Whether the Session section has anything to draw: one of its chips, or a details row with a fact in it
+ *  (`detailsHaveFacts`, the header's own reading). */
+export function sessionSectionShows(view: SessionHeaderView): boolean {
   if (view.chips.some((c) => (SESSION_CHIP_KINDS as readonly HeaderChipKind[]).includes(c.kind))) return true;
-  if (!withDetails) return false;
   const details = headerChip(view, 'details');
   return details !== undefined && detailsHaveFacts(details.facts, details.coordination);
 }

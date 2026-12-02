@@ -167,9 +167,9 @@ describe('D-8142, D-8817: the card wears the coordinator badge', () => {
 });
 
 // D-8834 (C51), after D-8817 (C50): in the session header the badge sits on the TITLE line, right after the session's name,
-// sized to the name's text and on its baseline; the details row no longer carries it, so the header loses the line the badge
-// stood on alone. It is taller than a worker's header only where the name's last line has no room for the glyph, and the
-// sweep below measures that (review 2995 F6). A coordinator that holds a programme's run, so its header draws the Goals door, is
+// sized to the name's text and on its baseline; the details row no longer carries it. Since wave D the header is one line and
+// the details row itself lives in the session overview card, so the header holds no details block at all. It is taller than a worker's header only where the name's last line has no room for the glyph, and the
+// sweep below measures that (review 2995 F6). A coordinator that holds a programme's run, so its card draws the Goals door, is
 // opened at each width in each skin and theme.
 const HEAD_NOW = Date.now();
 const headRow = (id: string, extra: object = {}): object => ({
@@ -211,13 +211,8 @@ interface HeadMeasure {
   /** What the badge's own carrier adds to the header: the height lost when the badge's nearest `.chat-fact` (the details row's
    *  cell, as C50 drew it) or, where it is in the title, the badge itself is hidden. */
   readonly carrierAdds: number | null;
-  /** The line the old placement costs: the header's height with the badge drawn as C50 drew it, as the FIRST cell of the
-   *  details row, less the header's own; the row's height and the gap above it; whether it stood alone on its line. */
-  readonly oldRowAdds: number;
-  /** The same growth of the text block (`.chat-title-wrap`, where the shared header draws it; the header itself where there is none):
-   *  the header's own growth can be held back by its other column, the doors, whose height is a floor at the desk. */
-  readonly oldBlockAdds: number;
-  readonly oldRow: { readonly h: number; readonly gap: number; readonly alone: boolean } | null;
+  /** The header still holds a details block (`.chat-meta` or `.chat-facts`): it lives in the overview card now. */
+  readonly metaInHeader: boolean;
 }
 
 async function measureHead(page: Page): Promise<HeadMeasure> {
@@ -261,55 +256,8 @@ async function measureHead(page: Page): Promise<HeadMeasure> {
       carrierAdds = headH - head.getBoundingClientRect().height;
       carrier.style.display = saved;
     }
-    // THE C50 COMPARISON IS A FROZEN COPY (review 2963 F8): the old placement is rebuilt here from C50's own rules, written into this test,
-    // not read from `main` or from a stylesheet that still holds them (C51 removed them). It matches C50 today (a row of 16.5 px and a 5 px
-    // gap, 21.5 px at 360, equal to the real difference between `main` and the first version of this change), and it exists to give
-    // "one line shorter" a figure that does not move when the header's own rules do. If the details row's rules change, this copy is
-    // not updated by itself and the figure it gives is C50's, not the new row's.
-    // The old placement, rebuilt from C50's own rules (`.chat-fact-role`: a flex line of 1lh at the row's font size, the glyph 1em of
-    // --fs-meta), as the FIRST cell of the details row, measured, then taken out again.
-    let oldRowAdds = 0;
-    let oldBlockAdds = 0;
-    const block = head.querySelector<HTMLElement>('.chat-title-wrap') ?? head;
-    const blockH = block.getBoundingClientRect().height;
-    let oldRow: { h: number; gap: number; alone: boolean } | null = null;
-    // The details row is not drawn for a coordinator with nothing else to show (`detailsHaveFacts`): the old placement is rebuilt as
-    // the row `SessionDetails` drew at C50, a full-width item at the end of the meta block, when there is none to put it in.
-    let facts = head.querySelector<HTMLElement>('.chat-facts');
-    let madeFacts = false;
-    if (facts === null) {
-      const meta = head.querySelector<HTMLElement>('.chat-meta');
-      if (meta !== null) {
-        facts = document.createElement('div');
-        facts.className = 'chat-facts';
-        meta.append(facts);
-        madeFacts = true;
-      }
-    }
-    if (anyBadge !== null && facts !== null) {
-      const row = document.createElement('span');
-      row.className = 'chat-fact';
-      row.style.cssText = 'display:flex;align-items:center;min-height:1lh';
-      const clone = anyBadge.cloneNode(true) as HTMLElement;
-      clone.className = 'inline-flex flex-none items-center justify-center';
-      clone.style.fontSize = 'var(--fs-meta)';
-      clone.querySelector('svg')!.style.cssText = 'width:1em;height:1em';
-      row.append(clone);
-      facts.prepend(row);
-      oldRowAdds = head.getBoundingClientRect().height - headH;
-      oldBlockAdds = block.getBoundingClientRect().height - blockH;
-      const rr = row.getBoundingClientRect();
-      // Alone on its line: nothing else of the meta block (its chips and facts, in either skin's rail) shares its rows.
-      const others = [...head.querySelectorAll<HTMLElement>('.chat-meta *')]
-        .filter((el) => !row.contains(el) && !el.contains(row) && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0);
-      const alone = others.every((el) => { const r = el.getBoundingClientRect(); return r.bottom <= rr.top + 0.5 || r.top >= rr.bottom - 0.5; });
-      // What stands above the row: the meta block's row gap, which every full-width row of it is set apart by.
-      const above = parseFloat(getComputedStyle(facts.parentElement!).rowGap);
-      oldRow = { h: rr.height, gap: Number.isFinite(above) ? above : 0, alone };
-      row.remove();
-    }
-    if (madeFacts) facts?.remove();
-    return { inTitleAfterName, glued, badgesInHeader: head.querySelectorAll(SEL).length, inFacts, badge, name, baseline, carrierAdds, oldRowAdds, oldBlockAdds, oldRow };
+    const metaInHeader = head.querySelector('.chat-meta, .chat-facts') !== null;
+    return { inTitleAfterName, glued, badgesInHeader: head.querySelectorAll(SEL).length, inFacts, badge, name, baseline, carrierAdds, metaInHeader };
   });
 }
 
@@ -371,26 +319,15 @@ describe('D-8834: the header\'s role badge sits on the title line, after the nam
       expect(m.badge!.bottom - m.baseline!, 'and drops no more than the icon rule').toBeLessThanOrEqual(name.fontPx * 0.125 + 0.5);
     });
 
-    it(`${at}: the badge adds no line, and the header is shorter by the line it stood alone on at C50`, async () => {
+    it(`${at}: the badge adds no line, and the header holds no details row for it to stand in`, async () => {
       const m = await measureView(skin, theme, width);
       // At this view's name the glyph fits the name's last line: hiding the badge's carrier changes nothing, so a worker's
       // header of the same name is as tall. (Where the last line has no room, it is taller: the sweep below, review 2995 F6.)
       expect(m.carrierAdds, 'the badge has a carrier').not.toBeNull();
       expect(Math.abs(m.carrierAdds!), 'the badge adds no height of its own').toBeLessThanOrEqual(0.5);
-      // The line saved: C50's placement, rebuilt as a cell of the details row, costs the row's height and the gap above it
-      // when it stands alone on its line, and nothing when it shares one.
-      expect(m.oldRow, 'the old row could be rebuilt').not.toBeNull();
-      const seen = `(row ${m.oldRow!.h}px, gap ${m.oldRow!.gap}px, text block grew ${m.oldBlockAdds}px, header grew ${m.oldRowAdds}px, alone ${m.oldRow!.alone})`;
-      if (m.oldRow!.alone) {
-        // The text block loses exactly the row and its gap. The header loses all of it unless the doors column, which sets a floor
-        // at the desk, is the taller of the two columns (the header then loses what the text block was above that floor).
-        expect(Math.abs(m.oldBlockAdds - (m.oldRow!.h + m.oldRow!.gap)), `one whole line, with its gap ${seen}`).toBeLessThanOrEqual(1.5);
-        expect(m.oldRowAdds, `the header never loses more than the text block ${seen}`).toBeLessThanOrEqual(m.oldBlockAdds + 0.5);
-        if (width < 900) expect(Math.abs(m.oldRowAdds - m.oldBlockAdds), `below the desk the header loses the whole line ${seen}`).toBeLessThanOrEqual(1.5);
-        else expect(m.oldRowAdds, `at the desk the header loses the line less the doors' floor ${seen}`).toBeGreaterThan(0);
-      } else expect(Math.abs(m.oldRowAdds), `a row that shared its line took no line of its own ${seen}`).toBeLessThanOrEqual(1);
-      // Instrument drew the badge alone on a line at both widths (the operator's look of 2026-11-20); Refined's rail drew it on the rail.
-      if (skin === INSTRUMENT) expect(m.oldRow!.alone, 'C50 drew the badge alone on its line in Instrument').toBe(true);
+      // The C50 comparison (the badge as the first cell of the header's details row) has no subject now: the header is one line and
+      // every fact, the details row included, lives in the overview card, so no row is left for the badge to stand alone in.
+      expect(m.metaInHeader, 'the header draws no details block: it lives in the overview card').toBe(false);
     });
   }
 });

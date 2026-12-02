@@ -5,12 +5,12 @@
 // The cases that were about an UNOWNED row are gone with that row (no home in the PWA after C48; the coordinator raises the
 // follow-up). Fix rounds 1 and 2 (reviews 1615, 1623, 1624, 1626) keep their case names; F1's one-post rows are `worktree-confirm-close`'s.
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { fleetSession } from './fleetFixture';
 import type { FleetSession } from '../../shared/api';
 import { frame, lease } from './delegationFixture';
-import { COORD_A, LEASE_ID, cardElement, okJson, renderCard, worldWithLease } from './leaseCardFixture';
+import { COORD_A, LEASE_ID, cardElement, okJson, renderCard, worldWithLease, type CardWorld } from './leaseCardFixture';
 import { clearAuthLost } from '../src/lib/auth';
 
 afterEach(cleanup);
@@ -443,6 +443,35 @@ describe('worktree controls on a project card (delegation broker wave 5, PR10)',
     await vi.waitFor(() => expect(document.activeElement, 'the heading, never the empty box').toBe(container.querySelector('.sess-worktrees > .sess-entries-note')));
     expect(r.calls).toEqual([]);
   });
+
+  // Review 4558's race (wave 217, fix round 1): on a phone the details are in the overview card's modal sheet. A row that leaves
+  // while its confirm is open hands the focus over once the confirm's trap has gone, but by then the sheet's own trap may have
+  // put the focus on its panel, because the element that held it left. The reader did not choose that place, so the hand-off
+  // still moves the focus, to the region inside that panel. A focus the reader put on a control stays theirs. RED FIRST: the
+  // panel kept it (measured in a real Chrome as a race, delegation-rows at 390).
+  for (const where of ['the open sheet\'s own panel', 'a control the reader chose'] as const) {
+    it(`R1 (review 4558): a row that leaves with its confirm open, the focus on ${where} before the hand-off runs`, async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => okJson({ error: 'unexpected-call' }, 500)));
+      const world = worldWithLease({ sourceKind: 'raw' });
+      const inSheet = (w: CardWorld) => (
+        <div role="dialog" aria-label="Overview" tabIndex={-1} data-testid="sheet-panel">
+          {cardElement(w)}
+          <button type="button">elsewhere</button>
+        </div>
+      );
+      const { rerender } = render(inSheet(world));
+      const panel = screen.getByTestId('sheet-panel');
+      await userEvent.click(screen.getByRole('button', { name: 'Attach to… (agent-a1)' }));
+      const confirm = (await screen.findAllByRole('dialog')).find((d) => d !== panel)!;
+      await vi.waitFor(() => expect(confirm.contains(document.activeElement), 'the focus is in the confirm').toBe(true));
+      rerender(inSheet({ ...world, frame: frame({ leases: [] }) }));
+      // Before the hand-off's task runs: the sheet's trap (or the reader) places the focus.
+      const elsewhere = screen.getByRole('button', { name: 'elsewhere' });
+      act(() => { (where === 'a control the reader chose' ? elsewhere : panel).focus(); });
+      await act(async () => { await new Promise((r) => { setTimeout(r, 0); }); });
+      expect(document.activeElement, where).toBe(where === 'a control the reader chose' ? elsewhere : panel.querySelector('.chat-facts'));
+    });
+  }
 
   it('F3 (b) (review 1626): Cancel on a confirm with no opener to give back to leaves no hold, so a later change moves nothing', async () => {
     const world = (disposition: 'retained' | 'transferring') => worldWithLease({ sourceKind: 'raw', disposition });

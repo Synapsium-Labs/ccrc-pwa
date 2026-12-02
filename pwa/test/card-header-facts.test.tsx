@@ -2,8 +2,10 @@
 // One pure model (`sessionFacts.ts`) decides both; these cases pin the rule both
 // ways — the model's card facts are a subset of its header facts, and the
 // rendered card's facts are all in the rendered header, in both skins.
+// Session overview card wave D: the header keeps one line, so "the rendered header" reads the header and the overview card
+// together (the superset rule retargeted, never dropped), and the header's fault is the row's own marker cell (D1).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import type { FleetSession } from '../../shared/api';
 import { fleetSession, DEAD_LIFECYCLE } from './fleetFixture';
 import { SessionLine } from '../src/fleet/SessionLine';
@@ -18,6 +20,9 @@ import {
   sessionFacts, shortenByToken, type FactInput,
 } from '../src/fleet/sessionFacts';
 import type { ChildRunContext } from '../src/fleet/runWords';
+import { SessionMeta } from '../src/fleet/SessionMeta';
+import type { MarkerKey, SessionFactSet } from '../src/fleet/sessionFacts';
+import { sessionHeaderView } from '../src/session/sessionHeaderView';
 import { setSkin } from '../src/lib/skin';
 import { activity } from './delegationFixture';
 
@@ -272,7 +277,18 @@ const visible = (el: Element): string => {
   return (c.textContent ?? '').replace(/\s+/g, ' ');
 };
 
-describe('the rendered card is a glance, and the rendered header holds all of it (both skins)', () => {
+// THE SUPERSET RULE, RETARGETED (session overview card, plan wave D, task D2): the header keeps one line (the title, the
+// status and the row's fault), and every other fact is the overview card's. So the rendered row's facts are looked for in
+// the header and the overview card together (`SessionHeaderHost`'s `card`: the card's own sections over the header's own
+// view), never in the header alone, and never dropped.
+const headerAndCard = (): string => {
+  const head = document.querySelector('.chat-head')!;
+  const overview = document.querySelector('section[aria-label="Overview"]');
+  expect(overview, 'the overview card is drawn beside the header').not.toBeNull();
+  return `${visible(head)} ${visible(overview!)}`;
+};
+
+describe('the rendered card is a glance, and the rendered header and overview card hold all of it (both skins)', () => {
   for (const skin of ['refined', 'instrument'] as const) {
     for (const [name, input] of Object.entries(CASES)) {
       it(`${skin} · ${name}`, () => {
@@ -294,11 +310,9 @@ describe('the rendered card is a glance, and the rendered header holds all of it
 
         const facts = sessionFacts(input);
         const c = cardFacts(facts);
-        render(<SessionHeaderHost {...headerProps({ session: input.session, status: input.session.status, facts, })} />);
+        render(<SessionHeaderHost {...headerProps({ session: input.session, status: input.session.status, facts, card: true })} />);
         const head = document.querySelector('.chat-head')!;
-        const toggle = screen.queryByRole('button', { name: /details/i });
-        if (toggle !== null && toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle);
-        const text = visible(head);
+        const text = headerAndCard();
         // The card's status word as the CARD renders it, in the header's visible text.
         const cardWord = visible(card.querySelector('.sess-state')!);
         // D-8771's one allowance, read from its table row (`HEADER_COUNT_ALLOWANCES`, never a copy of its regex) and applied
@@ -314,10 +328,16 @@ describe('the rendered card is a glance, and the rendered header holds all of it
         expect([headerStatus, headerStatus.replace(allow.count, allow.card)].some((t) => t.includes(cardWord)),
           'the card\'s status word is missing from the header').toBe(true);
         for (const fact of [c.name, c.context, c.marker, c.workingOn]) {
-          if (fact !== null) expect(text, `${fact.key} missing from the header`).toContain(fact.text);
+          if (fact !== null) expect(text, `${fact.key} missing from the header and the card`).toContain(fact.text);
+        }
+        // D1: the row's one marker is the header's own fault, beside the status, in its card form.
+        if (c.marker !== null) {
+          const fault = head.querySelector('.chat-status [data-marker], .chat-status .sess-spawn');
+          expect(fault, 'the header draws the row\'s marker beside the status').not.toBeNull();
+          expect(visible(fault!)).toContain(c.marker.short ?? c.marker.text);
         }
         // D-8142, D-8817: a coordinator's context line begins with the one role badge, which draws no word; the header
-        // draws the same badge in its details, by its accessible name. A child has none.
+        // draws the same badge on its title line, by its accessible name. A child has none.
         const roles = card.querySelectorAll('.sess-role');
         if (input.session.role === 'coordinator') {
           expect(roles.length).toBe(1);
@@ -329,8 +349,12 @@ describe('the rendered card is a glance, and the rendered header holds all of it
         } else {
           expect(roles.length).toBe(0);
         }
-        // The verbatim hold — the card's `held` or programme names it, the header spells it.
+        // The verbatim hold — the card's `held` or programme names it, the overview card's details spell it.
         if (input.session.held !== null) expect(text, 'the verbatim hold').toContain(`held: ${input.session.held}`);
+        // One line: the header holds no chip rail, no meta row, no details row, no coordination line and no Goals key.
+        for (const gone of ['.chat-meta', '.ref-chip-rail', '.chat-facts', '.chat-coord', '.keycap--goals', '.metachip']) {
+          expect(head.querySelector(gone), `${gone} in the header`).toBeNull();
+        }
         cleanup();
       });
     }
@@ -377,17 +401,14 @@ describe('verifier round 1 — the gaps the first suite left open', () => {
     const m = markers(sessionFacts(input)).find((x) => x.key === 'coordinator-gone')!;
     expect(m.title).toContain('reclaim');
     render(<SessionHeaderHost {...headerProps({ session: input.session, status: 'idle', facts: sessionFacts(input) })} />);
-    const toggle = screen.queryByRole('button', { name: /details/i });
-    if (toggle !== null) fireEvent.click(toggle);
-    expect(document.querySelector('.chat-head [data-marker="coordinator-gone"]')?.getAttribute('title')).toContain('reclaim');
+    // The header's fault is the row's marker (D1), with the row's title.
+    expect(document.querySelector('.chat-head .chat-status [data-marker="coordinator-gone"]')?.getAttribute('title')).toContain('reclaim');
   });
 
-  it('a cleanup row names its PR once in the header, not three times', () => {
+  it('a cleanup row names its PR once in the overview card\'s details, not three times', () => {
     const input = CASES['a cleanup row with its merged PR']!;
-    render(<SessionHeaderHost {...headerProps({ session: input.session, status: 'idle', facts: sessionFacts(input) })} />);
-    const toggle = screen.queryByRole('button', { name: /details/i });
-    if (toggle !== null) fireEvent.click(toggle);
-    const facts = document.querySelector('.chat-facts')!;
+    render(<SessionHeaderHost {...headerProps({ session: input.session, status: 'idle', facts: sessionFacts(input), card: true })} />);
+    const facts = document.querySelector('section[aria-label="Overview"] .chat-facts')!;
     expect(visible(facts).match(/#77/g)?.length ?? 0).toBe(1);
   });
 
@@ -418,15 +439,18 @@ describe('verifier round 1 — the gaps the first suite left open', () => {
     for (const el of container.querySelectorAll('.fit-full, .fit-short')) expect(el.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it('on a phone the card\'s marker and its non-programme context sit in the header before the details door is opened', () => {
+  // Wave D: there is no details door any more. The card's marker is the header's fault at every width, so a phone sees it
+  // without opening anything; the card's context fact is in the overview card (its details or its chips).
+  it('the card\'s marker is the header\'s fault without opening anything, and its non-programme context is in the overview card', () => {
     for (const name of ['a limit-hit session whose swap was refused', 'a hold whose run left the board',
       'a busy session under context pressure'] as const) {
       const input = CASES[name]!;
       const c = cardFacts(sessionFacts(input));
-      render(<SessionHeaderHost {...headerProps({ session: input.session, status: input.session.status, facts: sessionFacts(input) })} />);
+      render(<SessionHeaderHost {...headerProps({ session: input.session, status: input.session.status, facts: sessionFacts(input), card: true })} />);
       const head = visible(document.querySelector('.chat-head')!);
       if (c.marker !== null) expect(head, `${name}: marker`).toContain(c.marker.short ?? c.marker.text);
-      if (c.context !== null && c.context.key !== 'programme') expect(head, `${name}: context`).toContain(c.context.text);
+      const overview = visible(document.querySelector('section[aria-label="Overview"]')!);
+      if (c.context !== null && c.context.key !== 'programme') expect(overview, `${name}: context`).toContain(c.context.text);
       cleanup();
     }
   });
@@ -549,29 +573,37 @@ describe('the new header: no subagent and no delegated fact (H3, D-8875)', () =>
     expect(cardWithinHeader(cardFacts(f), head)).toEqual([]);
   });
 
-  it('H3-H2: the rendered header draws neither disclosure, in either skin', () => {
+  // Wave D: the header's former facts are the overview card's Session and Programme sections, so the guard reads the header
+  // and those two sections together (the card's Helpers section is the one place that lists and counts helpers).
+  const factPlaces = (): Element[] => [
+    document.querySelector('.chat-head')!,
+    ...document.querySelectorAll('section[aria-label="Overview"] [data-section="session"], section[aria-label="Overview"] [data-section="programme"]'),
+  ];
+
+  it('H3-H2: the rendered header and the card\'s Session and Programme sections draw neither disclosure, in either skin', () => {
     for (const skin of ['instrument', 'refined'] as const) {
       act(() => setSkin(skin));
       const f = sessionFacts(input as unknown as FactInput);
-      render(<SessionHeaderHost {...headerProps({ session: busy, status: busy.status, facts: f })} />);
-      const toggle = screen.queryByRole('button', { name: /details/i });
-      if (toggle !== null && toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle);
-      const head = document.querySelector('.chat-head')!;
-      expect(head, `${skin}: the header is drawn`).not.toBeNull();
-      expect(visible(head), `${skin}: its name is drawn`).toContain(busy.workspace!);
-      const named = [...head.querySelectorAll('*')].flatMap((el) => [el.getAttribute('aria-label'), el.getAttribute('title')])
-        .filter((x): x is string => x !== null);
-      expect(`${head.textContent} ${named.join(' ')}`, skin).not.toMatch(/subagent|delegated|⑂/i);
+      render(<SessionHeaderHost {...headerProps({ session: busy, status: busy.status, facts: f, card: true })} />);
+      const places = factPlaces();
+      expect(places.length, `${skin}: the header and both sections are drawn`).toBe(3);
+      expect(visible(places[0]!), `${skin}: its name is drawn`).toContain(busy.workspace!);
+      for (const place of places) {
+        const named = [...place.querySelectorAll('*')].flatMap((el) => [el.getAttribute('aria-label'), el.getAttribute('title')])
+          .filter((x): x is string => x !== null);
+        expect(`${place.textContent} ${named.join(' ')}`, skin).not.toMatch(/subagent|delegated|⑂/i);
+      }
       cleanup();
     }
   });
 
   // Review 3123 F12 (HF2, D-8877): a count drawn in other words (`2 helpers`, a bare `2`) has none of the three the case above
   // looks for, so the header is also the same markup with and without its subagents (C46's technique, the row's guard above),
-  // in both skins, on a phone with its door opened and at a desk. The same header with `subagents: null` is the control.
-  it('HF2-H3: the rendered header is the same markup with and without subagents, in either skin, phone and desk', () => {
+  // in both skins, on a phone and at a desk. The same header with `subagents: null` is the control. Since wave D the details are
+  // the overview card's, so the markup compared is the header's and the card's Session and Programme sections'.
+  it('HF2-H3: the rendered header and the card\'s fact sections are the same markup with and without subagents, in either skin, phone and desk', () => {
     // React's ids differ between two roots; nothing else may.
-    const markup = (): string => document.querySelector('.chat-head')!.outerHTML.replace(/«[^»]*»|:r[0-9a-z]+:|_r_[0-9a-z]+_/g, 'ID');
+    const markup = (): string => factPlaces().map((el) => el.outerHTML).join('\n').replace(/«[^»]*»|:r[0-9a-z]+:|_r_[0-9a-z]+_/g, 'ID');
     for (const skin of ['instrument', 'refined'] as const) {
       for (const desk of [false, true]) {
         vi.spyOn(window, 'matchMedia').mockImplementation((q: string) => ({
@@ -581,9 +613,7 @@ describe('the new header: no subagent and no delegated fact (H3, D-8875)', () =>
         act(() => setSkin(skin));
         const drawn = (session: FleetSession): string => {
           const f = sessionFacts({ ...input, session } as unknown as FactInput);
-          render(<SessionHeaderHost {...headerProps({ session, status: session.status, facts: f })} />);
-          const toggle = screen.queryByRole('button', { name: /details/i });
-          if (toggle !== null && toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle);
+          render(<SessionHeaderHost {...headerProps({ session, status: session.status, facts: f, card: true })} />);
           const out = markup();
           cleanup();
           return out;
@@ -633,4 +663,62 @@ describe('a run row and its page header', () => {
     const header = (await waitFor(() => { const h = document.querySelector('.rd-head'); if (h === null) throw new Error('no header'); return h; })).textContent ?? '';
     for (const t of rowTexts) expect(header, t).toContain(t);
   });
+});
+
+// THE FAULT BESIDE THE STATUS (session overview card, plan wave D, task D1; spec §2.1 and §2.5): the header's fault is exactly
+// the row's one marker (`cardFacts(f).marker`), drawn by the row's own renderer (`CardMarker`), so the two never disagree.
+// One fixture per `MARKER_ORDER` key: a plain session's facts with that one marker's fact set, typed as a `Record` over the
+// keys, so a key the order gains is a compile error here until it has its fixture.
+describe('the header\'s fault is the row\'s marker, for every marker key (D1)', () => {
+  const base = sessionFacts({ session: s({ status: 'idle', bucket: 'idle' }), now: NOW });
+  const behind = sessionFacts({ session: s({ version: '2.1.296' }), now: NOW, claudeLatest: '2.1.302', claudeLaneLatest: '2.1.302' });
+  const ONE: Record<MarkerKey, Partial<SessionFactSet>> = {
+    unreachable: { substrate: { text: 'unreachable tmux', title: 'tmux socket gone' } },
+    'coordinator-gone': { orphan: 'gone', orphanTitle: 'coordinator gone — reclaim this programme from the run board' },
+    spawn: { spawn: { word: 'login', data: 'login' } },
+    'needs-you': { needsYou: true },
+    'with-coordinator': { withCoordinator: { text: 'with coordinator', title: 'the coordinator holds its question' } },
+    lifecycle: { lifecycle: 'stopped by cli, 5m ago' },
+    stranded: { strand: { note: 'stranded on lane-b', title: 'no lane can take it' } },
+    'swap-blocked': { swap: { note: 'swap blocked: no eligible account has headroom', title: 'no headroom' } },
+    stalled: { ctx: { pct: 91, wedged: true, text: 'ctx 91% · stalled 12m', title: 'no turn boundary for 12m' } },
+    limit: { limit: { text: 'limit 97%' } },
+    ctx: { ctx: { pct: 86, wedged: false, text: 'ctx 86%', title: 'context window 86%' } },
+    'coordinator-hibernated': { orphan: 'hibernated', orphanTitle: 'its coordinator is hibernated' },
+    restarted: { restart: { text: 'restarted · out of memory · 3m ago', title: 'the process ended', cause: 'oom' } },
+    unreadable: { unmeasured: ['uuid'] },
+    'off-pool': { offPool: 'running on lane-a (pool pool-a), project is pool pool-b' },
+    behind: { build: behind.build },
+  };
+  const view = (f: SessionFactSet) => sessionHeaderView({
+    session: f.session, status: f.session.status, statusUpdatedAt: null, facts: f, now: NOW, finePointer: true,
+  });
+
+  it('no facts yet, or no marker: no fault', () => {
+    expect(sessionHeaderView({ session: null, status: 'idle', statusUpdatedAt: null, now: NOW, finePointer: true }).fault).toBeNull();
+    expect(cardFacts(base).marker, 'the base fixture carries no marker').toBeNull();
+    expect(view(base).fault).toBeNull();
+  });
+
+  for (const key of MARKER_ORDER) {
+    it(`${key}: the view's fault is the row's marker, and the header draws the row's cell`, () => {
+      const f: SessionFactSet = { ...base, ...ONE[key] };
+      const marker = cardFacts(f).marker;
+      expect(marker?.key, 'the fixture gives this one marker').toBe(key);
+      expect(view(f).fault).toEqual(marker);
+      // The row's cell, as the fleet row draws it, and the header's, beside the status.
+      const { container: row } = render(<SessionMeta facts={f} mode="card" onOpenRun={null} />);
+      const rowCell = row.querySelector('[data-marker], .sess-spawn')!;
+      expect(rowCell, 'the row draws its marker').not.toBeNull();
+      render(<SessionHeaderHost {...headerProps({ session: f.session, status: f.session.status, facts: f })} />);
+      const headCell = document.querySelector('.chat-head .chat-status [data-marker], .chat-head .chat-status .sess-spawn')!;
+      expect(headCell, 'the header draws its fault beside the status').not.toBeNull();
+      expect(headCell.textContent).toBe(rowCell.textContent);
+      expect(headCell.getAttribute('data-marker')).toBe(rowCell.getAttribute('data-marker'));
+      expect(headCell.getAttribute('data-spawn')).toBe(rowCell.getAttribute('data-spawn'));
+      expect(headCell.className).toBe(rowCell.className);
+      expect(headCell.getAttribute('title')).toBe(rowCell.getAttribute('title'));
+      cleanup();
+    });
+  }
 });

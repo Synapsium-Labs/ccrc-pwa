@@ -62,12 +62,12 @@ const childRun = (coordinator: string | null = 'programme coordinator'): ChildRu
 
 /** The header's own view, as the session screen builds it, from the facts the fleet card reads. */
 function viewOf(input: FactInput | null, over: { repo?: string | null; programme?: { slug: string; title: string } | null;
-  session?: FleetSession | null; desk?: boolean } = {}): SessionHeaderView {
+  session?: FleetSession | null } = {}): SessionHeaderView {
   const facts = input === null ? null : sessionFacts(input);
   const session = over.session !== undefined ? over.session : (input?.session ?? null);
   return sessionHeaderView({
     session, status: session?.status ?? null, statusUpdatedAt: null, facts, now: NOW, finePointer: true,
-    desk: over.desk ?? true, repo: over.repo ?? null, programme: over.programme ?? null,
+    repo: over.repo ?? null, programme: over.programme ?? null,
     fallback: { title: 'ws-a', crumb: 'project-a', wrapper: 'lane-a' },
   });
 }
@@ -116,7 +116,7 @@ describe('the Session section (A3)', () => {
   it("draws the header's fact chips and every detail in full at a phone's width: no details door, no lifted glance", () => {
     stubWidth(390);
     const session = row({ tasks: { done: 2, total: 5, running: 1, active: null }, held: 'waiting on the schema decision' });
-    const view = viewOf({ session, now: NOW }, { repo: 'org-a/repo-a', desk: false });
+    const view = viewOf({ session, now: NOW }, { repo: 'org-a/repo-a' });
     const { container } = render(<SessionSection view={view} />);
     const section = container.querySelector<HTMLElement>('[data-section="session"]')!;
     expect(section).not.toBeNull();
@@ -163,12 +163,11 @@ describe('the Session section (A3)', () => {
     const held = viewOf({ session: row({ held: 'waiting on the schema decision' }), now: NOW });
     const detailsAlone: SessionHeaderView = { ...held, chips: held.chips.filter((c) => c.kind === 'status' || c.kind === 'details') };
     expect(sessionSectionShows(detailsAlone)).toBe(true);
-    // Wave B, ruling B: while the card leaves the details to the header (`details={false}`), a details row alone is not
-    // enough, and the section draws nothing over it.
-    expect(sessionSectionShows(detailsAlone, false)).toBe(false);
-    const chipsOnly = render(<SessionSection view={detailsAlone} details={false} />);
-    expect(chipsOnly.container.innerHTML).toBe('');
-    chipsOnly.unmount();
+    // Wave D: the card draws the details itself (wave B's ruling B left them to the header until then), so a details row
+    // alone draws the section, with the row in it.
+    const detailsOnly = render(<SessionSection view={detailsAlone} />);
+    expect(detailsOnly.container.querySelector('[data-section="session"] .chat-facts')).not.toBeNull();
+    detailsOnly.unmount();
     const none: SessionHeaderView = { ...view, chips: view.chips.filter((c) => c.kind === 'status' || c.kind === 'pr') };
     expect(sessionSectionShows(none)).toBe(false);
     const { container } = render(<SessionSection view={none} />);
@@ -247,7 +246,7 @@ describe("the card holds every header fact but the name and the status, which st
         it(`${skin} · ${width} px · ${name}`, () => {
           act(() => setSkin(skin));
           stubWidth(width);
-          const view = viewOf(input, { desk: width >= 900 });
+          const view = viewOf(input);
           const { container } = render(
             <>
               <OverviewDoorsSection view={view} />

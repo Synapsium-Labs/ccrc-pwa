@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import type { ReactNode } from 'react';
 import type { FleetSession } from '../../shared/api';
 import { fleetSession } from './fleetFixture';
+import { CommandLayer } from '../src/command/CommandLayer';
 import { SessionScreen } from '../src/screens/SessionScreen';
 import { createSessionStore, type SessionStore } from '../src/stores/session';
 import { createFleetStore, type FleetStore } from '../src/stores/fleet';
@@ -40,13 +41,16 @@ const coord = (over: Partial<FleetSession> = {}): FleetSession =>
   fleetSession({ id: 'coord-a', project: 'project-a', workspace: null, workdir: '/work/project-a', name: 'coord-a', ...over });
 const worker = fleetSession({ id: 'worker-a', project: 'project-a', workspace: 'worker-a', workdir: '/work/project-a/.ws/worker-a', name: 'worker-a' });
 
-/** The screen of session `id` over `sessions` and a frame of `leases`, its details open. */
+/** The screen of session `id` over `sessions` and a frame of `leases`, its overview card open: since the session overview
+ *  card's wave D the details (the worktrees among them) are the card's, drawn in full, on a phone in its sheet. */
 const openScreen = (id: string, sessions: FleetSession[], leases: ReturnType<typeof lease>[]): void => {
   const fleet = makeFleet();
   act(() => { fleet.setState({ sessions, delegation: frame({ leases }) }); });
-  render(<SessionScreen id={id} store={makeStore(id)} fleet={fleet} />);
-  const details = screen.queryByRole('button', { name: 'Session details' });
-  if (details !== null && details.getAttribute('aria-expanded') === 'false') fireEvent.click(details);
+  render(<><CommandLayer openNewSession={() => {}} /><SessionScreen id={id} store={makeStore(id)} fleet={fleet} /></>);
+  expect(screen.queryByRole('button', { name: 'Session details' }), 'no details door').toBeNull();
+  const handle = document.querySelector<HTMLElement>('.chat .overview-handle');
+  expect(handle, 'the foot handle').not.toBeNull();
+  act(() => { fireEvent.click(handle!); });
 };
 /** A worktree whose path ends in its admin record, as Claude Code names them (a row says its path, H3, D-8875). */
 const tree = (over: Parameters<typeof lease>[0] & { adminRecord: string }): ReturnType<typeof lease> =>

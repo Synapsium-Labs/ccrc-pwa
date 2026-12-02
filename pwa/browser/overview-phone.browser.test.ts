@@ -311,3 +311,39 @@ describe.each(SKINS)('the overview on a phone in %s', (skin) => {
     }, 90_000);
   }
 });
+
+// A SHORT PHONE, 360 x 520 (session overview card, plan wave D, task D3; wave C's short-phone ruling named this wave): the
+// header holds its one line, and the foot handle stands above the composer without scrolling the strip area, with the tasks,
+// the mail and the helper strips drawn (closed), in both skins. WHAT IT PINS IS THE HEADER'S HEIGHT (review 4558 F6): this
+// fixture's details are short, so the handle still fits with the chips and the details back in the header (two mutants
+// survived the handle's assertion alone), and the case reds on that only through `SHORT_HEAD_PX` (on the wave's base, with
+// its header's details door opened, 110.75 and 85 px). The handle's assertion stays, as the place the reader's room is
+// checked. (A strip opened on such a screen still
+// yields its height by scrolling the strip area: session-panel-words' HF2 case.)
+/** The header at 360 x 520, one line: Back and the doors on the first row, the title and its status on the next in
+ *  Instrument, beside the doors in Refined. Measured 87.75 and 61 px on this box's Chromium (wave D). Never raise one: a
+ *  taller header is fixed in the stylesheet, or it takes the handle's room again. */
+const SHORT_HEAD_PX: Readonly<Record<(typeof SKINS)[number], number>> = { [INSTRUMENT]: 88, [REFINED]: 61.5 };
+
+describe('a short phone, 360 x 520 (wave D)', () => {
+  for (const skin of SKINS) {
+    it(`${skin}: the header holds its one line's height, and the handle shows above the composer without scrolling the strip area`, async () => {
+      const { ctx, page, errors } = await openApp(browser!, { skin, theme: PHOSPHOR, width: 360 }, FIXTURE);
+      try {
+        await page.setViewportSize({ width: 360, height: 520 });
+        await page.goto(`${server!.origin}/s/${ID}`);
+        await page.waitForFunction((text) => document.body.textContent?.includes(text) === true, LAST_TEXT, { timeout: 20_000 });
+        await page.waitForSelector('.composer textarea', { timeout: 20_000 });
+        await page.waitForSelector('.chat-strips .helpers-strip', { timeout: 20_000 });
+        await page.waitForTimeout(600);
+        await shoot(page, `phone-short-${skin}-360x520`);
+        const head = await page.evaluate(() => document.querySelector('.chat-head')!.getBoundingClientRect().height);
+        expect(head, `the header's one line (${SHORT_HEAD_PX[skin]} px)`).toBeLessThanOrEqual(SHORT_HEAD_PX[skin]);
+        await handleAboveComposer(page);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+  }
+});

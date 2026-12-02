@@ -13,17 +13,17 @@ const EXEMPT = 'server/src/coord/schema.ts';
 const WRITE = /(INSERT(?:\s+OR\s+\w+)?\s+INTO|UPDATE|DELETE\s+FROM)\s+doc_comments\b/;
 const NAMES = /\bdoc_comments\b/;
 
-/** The files (repo-relative) whose code writes `doc_comments`, and those that name it at all. A comment line is not code. */
+/** The files (repo-relative) whose code writes `doc_comments`, and those that name it at all. A comment line is not code. The
+ *  WRITE arm reads the file's code lines joined, so a statement whose verb and table sit on different lines is still a write
+ *  (SC2's last review, F8); `\s+` in it spans the line breaks. */
 export function commentWriters(files: readonly string[]): { writes: string[]; names: string[] } {
   const writes = new Set<string>();
   const names = new Set<string>();
   for (const f of files) {
     const r = rel(f);
-    for (const line of readFileSync(f, 'utf8').split('\n')) {
-      if (/^\s*(\/\/|\*|\/\*)/.test(line)) continue;
-      if (WRITE.test(line)) writes.add(r);
-      if (NAMES.test(line)) names.add(r);
-    }
+    const code = readFileSync(f, 'utf8').split('\n').filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line));
+    if (WRITE.test(code.join('\n'))) writes.add(r);
+    if (code.some((line) => NAMES.test(line))) names.add(r);
   }
   return { writes: [...writes].sort(), names: [...names].sort() };
 }
@@ -44,6 +44,22 @@ describe('doc_comments has one writer (D-9225)', () => {
       writeFileSync(f, "db.prepare('SELECT text FROM doc_comments').all();\n");
       expect(commentWriters([f])).toEqual({ writes: [], names: [rel(f)] });
       writeFileSync(f, '// doc_comments is named in a comment only\n');
+      expect(commentWriters([f])).toEqual({ writes: [], names: [] });
+      // SC2's last review (F8): a write whose verb and table sit on different lines, as a multi-line statement spells it.
+      writeFileSync(f, "db.prepare(`UPDATE\n  doc_comments SET text = NULL WHERE id = ?`).run(1);\n");
+      expect(commentWriters([f]).writes).toHaveLength(1);
+      writeFileSync(f, "db.prepare(`INSERT INTO\n    doc_comments (requestId) VALUES (?)`).run('x');\n");
+      expect(commentWriters([f]).writes).toHaveLength(1);
+      writeFileSync(f, "db.prepare(`DELETE\nFROM doc_comments WHERE id = ?`).run(1);\n");
+      expect(commentWriters([f]).writes).toHaveLength(1);
+      // CONTROL: a read across lines is a read, and a verb in a comment line above the table names nothing.
+      writeFileSync(f, "db.prepare(`SELECT text\n  FROM doc_comments`).all();\n");
+      expect(commentWriters([f])).toEqual({ writes: [], names: [rel(f)] });
+      writeFileSync(f, '// UPDATE the row\nconst t = 1;\n');
+      expect(commentWriters([f])).toEqual({ writes: [], names: [] });
+      // Review 4591 F11e: a commented write that names the table writes nothing; without the comment filter on the WRITE arm
+      // this control goes red.
+      writeFileSync(f, '// UPDATE doc_comments SET text = NULL WHERE id = ?\nconst t = 1;\n');
       expect(commentWriters([f])).toEqual({ writes: [], names: [] });
     } finally { rmSync(d, { recursive: true, force: true }); }
   });

@@ -1720,3 +1720,25 @@ describe('the isolation word: one report reader, one host measurer', () => {
     });
   }
 });
+
+// — Overlord wave 291: the programme slug predicate. `shapeProgramSlug` (shared/api.ts) owns the programme slug's grammar;
+// `isProgramSlug` (shared/ledgers.ts, beside the secret slot's `isSlotSlug`, since shared/api.ts stands at its growth cap) is
+// the one predicate that asks it of a slug held exactly, untrimmed. Two coordinator doors once checked a programme with the
+// slot grammar, and the secrets store kept a private copy of this predicate. —
+describe('the programme slug predicate is defined once, and inline copies only get fewer', () => {
+  const codeOf = (f: string): string => readFileSync(f, 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+
+  it('isProgramSlug is declared in exactly one file, shared/ledgers.ts', () => {
+    const holders = ALL.filter((f) => /\b(?:const|let|var|function)\s+isProgramSlug\b/.test(codeOf(f))).map(rel).sort();
+    expect(holders).toEqual(['shared/ledgers.ts']);
+  });
+
+  it('the untrimmed-shape test is written only by the predicate and the copies that predate it (a ratchet)', () => {
+    // The copies older than the shared predicate. Each may move to `isProgramSlug` and leave this list; no file joins it.
+    const OLDER = ['pwa/src/ledgers/ledgerWords.ts', 'pwa/src/lib/routes.ts', 'server/src/continuity/routes.ts',
+      'server/src/coord/overlordActRoutes.ts', 'server/src/coord/relayBody.ts', 'shared/plan.ts'];
+    const holders = ALL.filter((f) => codeOf(f).includes('shaped.ok && shaped.slug ===')).map(rel).sort();
+    expect(holders).toContain('shared/ledgers.ts');
+    expect(holders.filter((h) => h !== 'shared/ledgers.ts' && !OLDER.includes(h))).toEqual([]);
+  });
+});

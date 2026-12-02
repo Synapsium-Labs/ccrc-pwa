@@ -6,9 +6,11 @@
 //     (Next, Previous, and Next disabled at the filtered list's end, where the combined list would go on), its way back returns
 //     to the filtered list with the rail's filter set, and clearing the filter shows every programme (review 1537 A4: prog-b,
 //     the combined list's FIRST group, so a Next that stops at its end proves the filter);
-//   - a session in a programme shows the Goals icon in its chrome, and it opens that programme's Goals page, whose link opens the
-//     filtered list, and the navigation's Waiting on you opens the whole one; a session in no programme shows none; nothing
-//     scrolls sideways or throws. Where the door stands and what height it costs are goals-door-height.browser.test.ts's.
+//   - a session in a programme shows the Goals icon, last on the coordination line of the session overview card's Programme
+//     section (the card is opened first: the header draws no Goals door), and it opens that programme's Goals page, whose link
+//     opens the filtered list, and the navigation's Waiting on you opens the whole one; a session in no programme shows none,
+//     in the header or the card; nothing scrolls sideways or throws. The door's old height test left with the header's door
+//     (wave D): the card's own geometry is overview-card.browser.test.ts's.
 //
 // The fixture is two programmes in project-a: `prog-b` holds the blocking item and two more, `prog-a` holds two; each has a
 // coordinator and one worker. `solo` is a session in no programme. Names are neutral: the repository is public.
@@ -170,23 +172,37 @@ describe.each(SKINS)('one Waiting on you page in %s', (skin) => {
   }
 });
 
-/** The Goals door in the session's header, as drawn: the one drawn door's box, whether it is inside the viewport, and its word
- *  when the word is displayed, with whether it is visible (computed visibility and opacity), inside the door's box and beside the
- *  glyph (review 1537 A5). */
-const goalsDoor = (page: Page) => page.evaluate(() => {
+/** Where the session overview card is open: the column or float (`#overview`, `data-open="true"`) or the phone's sheet. */
+const CARD = '#overview[data-open="true"], [role="dialog"][data-state="open"]';
+/** Open the session overview card if it is not open: a desk column opens on arrival; a float opens by the header's Overview
+ *  button; below 900 the sheet opens by the foot handle. */
+async function openCard(page: Page, width: number): Promise<void> {
+  if (await page.locator(CARD).count() === 0) {
+    await page.locator(width < 900 ? '.chat .overview-handle' : '.chat-head [data-command="toggle-overview"]').first().click();
+  }
+  await page.waitForSelector(CARD, { timeout: 20_000 });
+  await page.waitForTimeout(500); // the card's own transition settles
+}
+
+/** The Goals door as drawn in the open card's Programme section: the one drawn door's box, whether it is inside the viewport, and
+ *  its word when the word is displayed, with whether it is visible (computed visibility and opacity), inside the door's box and
+ *  beside the glyph (review 1537 A5); and whether the header draws any door of its own. */
+const goalsDoor = (page: Page) => page.evaluate((cardSel) => {
   const head = document.querySelector<HTMLElement>('.chat-head')!;
-  const drawn = [...head.querySelectorAll<HTMLElement>('.chat-coord-goals, .keycap--goals')]
+  const inHeader = head.querySelectorAll('.chat-coord-goals, .keycap--goals').length;
+  const card = document.querySelector<HTMLElement>(cardSel)!;
+  const drawn = [...card.querySelectorAll<HTMLElement>('[data-section="programme"] .chat-coord-goals')]
     .filter((e) => getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0);
   if (drawn.length !== 1) return drawn.length === 0 ? null : { several: drawn.length };
   const el = drawn[0]!;
   const r = el.getBoundingClientRect();
-  const word = el.querySelector<HTMLElement>('.chat-coord-goals-word, .keycap-word');
+  const word = el.querySelector<HTMLElement>('.chat-coord-goals-word');
   const glyph = el.querySelector('svg')!.getBoundingClientRect();
   const displayed = word !== null && getComputedStyle(word).display !== 'none';
   const cs = displayed ? getComputedStyle(word) : null;
   const wr = word?.getBoundingClientRect();
   return {
-    w: r.width, h: r.height, inside: r.left >= 0 && r.right <= innerWidth + 0.5 && r.width > 0,
+    inHeader, w: r.width, h: r.height, inside: r.left >= 0 && r.right <= innerWidth + 0.5 && r.width > 0,
     name: el.getAttribute('aria-label'),
     word: displayed ? word.textContent : null,
     visible: cs !== null && cs.visibility === 'visible' && Number(cs.opacity) === 1 && wr !== undefined && wr.width > 0
@@ -195,17 +211,19 @@ const goalsDoor = (page: Page) => page.evaluate(() => {
     beside: displayed && wr !== undefined && wr.left >= glyph.right - 0.5 && wr.top < glyph.bottom && wr.bottom > glyph.top,
     headFits: head.scrollWidth <= head.clientWidth + 1,
   };
-});
+}, CARD);
 
 describe.each(SKINS)('Goals from inside a session in %s', (skin) => {
   for (const width of WIDTHS) {
     it(`at ${width}: a session in a programme shows the Goals icon, which opens that programme's Goals page; its link opens the filtered list, and the navigation's Waiting on you the whole one`, async () => {
-      const { ctx, page, errors } = await open(skin, width, '/s/prog-a-w1', '.chat-head :is(.chat-coord-goals, .keycap--goals)');
+      const { ctx, page, errors } = await open(skin, width, '/s/prog-a-w1', '.chat-head .keycap--more');
       try {
+        await openCard(page, width);
         const door = await goalsDoor(page);
         expect(door, 'one Goals door').not.toBeNull();
         expect(door).not.toHaveProperty('several');
         const d = door as Exclude<typeof door, null | { several: number }>;
+        expect(d.inHeader, 'the header draws no Goals door at any width').toBe(0);
         expect(d.inside, 'inside the viewport').toBe(true);
         expect(d.headFits, 'the header does not overflow').toBe(true);
         expect(d.name, 'named by its programme').toBe('Goals: Programme A');
@@ -219,7 +237,7 @@ describe.each(SKINS)('Goals from inside a session in %s', (skin) => {
           expect(d.beside, 'the word beside the glyph, on its row').toBe(true);
         }
         expect(await sideScroll(page), 'sideways scroll').toBe(0);
-        await page.click('.chat-head :is(.chat-coord-goals, .keycap--goals) >> visible=true');
+        await page.locator(`:is(${CARD}) [data-section="programme"] .chat-coord-goals`).click();
         await page.waitForSelector('.pv .pv-title');
         expect(await here(page)).toBe('/programmes/prog-a');
         expect(await page.textContent('.pv .pv-title')).toBe('Programme A');
@@ -245,7 +263,9 @@ describe.each(SKINS)('Goals from inside a session in %s', (skin) => {
       const { ctx, page, errors } = await open(skin, width, '/s/solo', '.chat-head .keycap--more');
       try {
         await page.waitForTimeout(300); // the runs frame has landed: a door that would come, would have come
-        expect(await page.locator('.chat-head :is(.chat-coord-goals, .keycap--goals)').count()).toBe(0);
+        expect(await page.locator('.chat-head :is(.chat-coord-goals, .keycap--goals)').count(), 'none in the header').toBe(0);
+        await openCard(page, width);
+        expect(await page.locator(`:is(${CARD}) .chat-coord-goals`).count(), 'none in the card').toBe(0);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();
