@@ -291,7 +291,7 @@ function FlowEditor(p: { readonly id: number }): ReactNode {
               </Section>
             </div>
             {block === null
-              ? <Section title="Step"><p className={SECTION_PURPOSE}>Select a step in the outline.</p></Section>
+              ? <Section title="Step"><p className={SECTION_PURPOSE}>Select a step in the outline or on the diagram.</p></Section>
               : <Inspector doc={doc} block={block} onEdit={edit} onSelect={setSelected} />}
           </div>
           {(answer.flow.pinnedBy ?? 0) > 0 && <ProgrammesOnFlow id={p.id} />}

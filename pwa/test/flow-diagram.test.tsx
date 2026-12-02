@@ -98,6 +98,24 @@ describe('moving steps on the diagram (wave 5a)', () => {
     expect(onSelect).toHaveBeenCalledWith(first.id);
   });
 
+  it('a touch that starts on a step is held (no pan), one on the empty canvas is not; a touch tap selects on release', () => {
+    const onSelect = vi.fn();
+    const { container } = render(<FlowDiagram doc={doc} selected={null} onMove={() => undefined} onSelect={onSelect} />);
+    const step = screen.getByRole('button', { name: `${first.title}: arrow keys move it` });
+    // fireEvent answers false when a listener cancelled the event.
+    expect(fireEvent.touchStart(step.querySelector('rect')!, { touches: [{ clientX: 1, clientY: 1 }] }), 'held').toBe(false);
+    expect(fireEvent.touchStart(container.querySelector('svg')!, { touches: [{ clientX: 1, clientY: 1 }] }), 'the canvas pans').toBe(true);
+    fireEvent.pointerDown(step, { clientX: 10, clientY: 10, pointerId: 3, button: 0, pointerType: 'touch' });
+    fireEvent.pointerUp(step, { clientX: 11, clientY: 10, pointerId: 3, pointerType: 'touch' });
+    expect(onSelect).toHaveBeenCalledWith(first.id);
+  });
+
+  it('the read-only diagram holds no touch: the page pans over it', () => {
+    const { container } = render(<FlowDiagram doc={doc} selected={null} />);
+    const g = [...container.querySelectorAll('g')].find((x) => x.textContent?.includes(first.title))!;
+    expect(fireEvent.touchStart(g, { touches: [{ clientX: 1, clientY: 1 }] })).toBe(true);
+  });
+
   it('a press that travels under 4 px is a click, not a move; Space selects too', () => {
     const onMove = vi.fn();
     const onSelect = vi.fn();

@@ -3,7 +3,7 @@
 // geometry, a fix round (an arrow back to an earlier part of the wave) dashed in the attention hue. Wave 5a adds moving: with
 // `onMove`, a step is dragged by the pointer or moved by the arrow keys, and a press selects it. Connecting by dragging and
 // live positions on the canvas are wave 5b.
-import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { flowPhases, type FlowBlock, type FlowDoc } from '../../../shared/flows';
 import { GRID, KIND_WORD } from './flowEdits';
 
@@ -45,6 +45,18 @@ export function FlowDiagram(p: {
   const [drag, setDrag] = useState<Drag | null>(null);
   // The click a drag ends with is not a selection.
   const dragged = useRef(false);
+  const svg = useRef<SVGSVGElement>(null);
+  const movable = p.onMove !== undefined;
+  // Chrome ignores `touch-action` on an svg's inner elements (measured 2026-12-01: a touch drag on a step panned and sent
+  // pointercancel), so a touch that starts on a step is cancelled at touchstart, which keeps the page and the diagram's box
+  // still while it drags. A touch on the empty canvas is left alone and pans as before. Non-passive, so a native listener.
+  useEffect(() => {
+    const el = svg.current;
+    if (!movable || el === null) return;
+    const hold = (ev: TouchEvent): void => { if (ev.target instanceof Element && ev.target.closest('.flow-movable') !== null) ev.preventDefault(); };
+    el.addEventListener('touchstart', hold, { passive: false });
+    return () => el.removeEventListener('touchstart', hold);
+  }, [movable]);
   const live = (b: FlowBlock): FlowBlock => (drag !== null && drag.id === b.id ? { ...b, at: { x: b.at.x + drag.dx, y: b.at.y + drag.dy } } : b);
   const doc: FlowDoc = drag === null ? p.doc : { ...p.doc, blocks: p.doc.blocks.map(live) };
   const byId = new Map(doc.blocks.map((b) => [b.id, b]));
@@ -83,13 +95,15 @@ export function FlowDiagram(p: {
       const base = p.doc.blocks.find((x) => x.id === drag.id);
       dragged.current = Math.abs(dx) + Math.abs(dy) >= DRAG_SLOP;
       if (dragged.current && base !== undefined) onMove(drag.id, { x: base.at.x + dx, y: base.at.y + dy });
+      // A touch on a step fires no click (its touchstart is cancelled, below), so a touch tap selects here.
+      else if (!dragged.current && ev.pointerType === 'touch') p.onSelect?.(drag.id);
     },
     onPointerCancel: () => setDrag(null),
   });
   return (
     <div className="overflow-auto rounded-md border border-edge-subtle bg-page">
       {/* Read-only it is one picture; with moving its steps are buttons, and an `img` would hide them from assistive tech. */}
-      <svg width={width} height={height} role={move === undefined ? 'img' : 'group'} aria-label="The flow's diagram" className="block font-mono">
+      <svg ref={svg} width={width} height={height} role={move === undefined ? 'img' : 'group'} aria-label="The flow's diagram" className="block font-mono">
         <defs>
           <marker id="flow-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0L10,5L0,10z" style={{ fill: 'var(--edge-strong)' }} />
@@ -133,7 +147,7 @@ export function FlowDiagram(p: {
           return (
             <g key={b.id} transform={`translate(${b.at.x},${b.at.y})`} {...(move === undefined ? {} : moveProps(b, move))}>
               <rect width={W} height={H} rx={10} strokeWidth={on ? 2 : 1} strokeDasharray={locked ? '4 3' : undefined}
-                    style={{ fill: locked ? 'var(--bg-raised)' : 'var(--bg-surface)', stroke: on ? 'var(--accent)' : 'var(--edge-strong)' }} />
+                    style={{ fill: locked ? 'var(--bg-raised)' : 'var(--bg-surface)', stroke: on ? 'var(--accent)' : 'var(--flow-step-edge, var(--edge-strong))' }} />
               <text x={12} y={20} fontSize={10} style={{ fill: 'var(--ink-tertiary)', letterSpacing: '0.08em' }}>
                 {`${KIND_WORD[b.kind].toUpperCase()}${locked ? ' · LOCKED' : ''}`}
               </text>

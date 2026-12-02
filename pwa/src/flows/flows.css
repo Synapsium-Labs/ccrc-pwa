@@ -10,7 +10,11 @@
   background: var(--bg-raised); color: var(--ink-primary);
   font: var(--weight-regular) var(--fs-input) / var(--lh-mono) var(--family-mono); resize: vertical;
 }
-/* Wave 5a: a step on the canvas that can be moved. A visible focus ring for the arrow keys; touch drags the step, not the page. */
+/* Wave 5a: a step on the canvas that can be moved, with a focus ring for the arrow keys. Chrome ignores `touch-action` on an
+   svg's inner elements, so FlowDiagram cancels a step's touchstart itself; the declaration stays for a browser that honours it. */
 .flow-movable { cursor: grab; touch-action: none; outline: none; }
 .flow-movable:active { cursor: grabbing; }
-.flow-movable:focus-visible rect { stroke: var(--accent); stroke-width: 2; }
+/* The ring is the step's own edge in the accent hue: the rect's colour is an inline style, which a rule here cannot beat, so the
+   style reads `--flow-step-edge` and focus sets it (measured in Chrome: a `stroke` rule left the edge grey). */
+.flow-movable:focus-visible { --flow-step-edge: var(--accent); }
+.flow-movable:focus-visible rect { stroke-width: 2; }
