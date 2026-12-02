@@ -1,10 +1,10 @@
 // The drawer entry's decider (session drawer wave 2, Task 2.3; spec 2026-11-30-docs-session-drawer-design.md section 6.4).
 //
-// PURE (L1): two tokens in, one word out. No React, no DOM, no `location`, no `history`. Opening the Docs drawer adds
-// exactly one browser history entry, the drawer entry: an entry at the session's own address whose state carries one
-// key, `docsDrawer`, holding a token minted for that opening (`router.ts#pushHereWith` writes it). The session screen
-// subscribes through `onPop` and, after each router pop, asks this decider what the entry now shown means. It reads the
-// TOKENS only and never the address: `navigate` pushes even when the address does not change, so the session can stand
+// PURE (L1): two tokens in (and, for a pop, whether it is the push's own), one word out. No React, no DOM, no `location`, no
+// `history`. Opening the Docs drawer adds exactly one browser history entry, the drawer entry: an entry at the session's
+// own address whose state carries one key, `docsDrawer`, holding a token minted for that opening (`router.ts#pushHereWith`
+// writes it). The session screen subscribes through `onPop` and, after each router pop, asks this decider what the entry
+// now shown means. It reads the TOKENS only and never the address: `navigate` pushes even when the address does not change, so the session can stand
 // on several entries with one address, and Back from the drawer entry must close the drawer whatever lies beneath.
 //
 // `shown` is the token the entry now shown carries (`drawerTokenOf(history.state)`); `open` is the token of the drawer

@@ -392,6 +392,7 @@ Opening the drawer adds exactly one browser history entry, the drawer entry, so 
 
 | The entry shown | The drawer | Answer | What the session screen does |
 |---|---|---|---|
+| Any, when the pop is the push's own (heard while the opening's push runs) | Open | Stay | Nothing: a push that returned without writing an entry shows the session's own entry, and the drawer still opens (build wave 3) |
 | Carries this opening's token | Open | Stay | Nothing (its own synthetic pop, or a Forward that returned to it while open) |
 | Carries no drawer token | Open | Close | Closes the drawer without a history call: Back already left the entry |
 | Carries a token | Closed, or another token | Step off | One `history.back()`: a dead drawer entry, reached by Forward after a close or by a reload |
@@ -399,7 +400,7 @@ Opening the drawer adds exactly one browser history entry, the drawer entry, so 
 
 **One close, latched.** The session screen has one close function, which clears the token ref on its first call, so two calls in one tick step back once. Closes that step off the entry with one `history.back()`: the control, Escape, a drag and the scrim. Closes that never do: a pop (Back already left it), a leave to a non-Docs page (which replaces it, §4.5), a suspension (§7.4) and an unmount. The entry stays as a dead forward entry; **Forward does not reopen**: Forward onto it is stepped off. **A reload** with the drawer entry on top loads the session at its address; the session screen, finding a token and no open drawer on mount, steps off it once, latched so a development double mount steps back once.
 
-**The router's duplicate entries.** `navigate` pushes even when the address does not change, so the session can stand on several entries with the same address. The decider never reads the address; it reads only the token, so Back from the drawer entry closes the drawer whatever lies beneath.
+**The router's duplicate entries.** `navigate` pushes even when the address does not change, so the session can stand on several entries with the same address. The decider never reads the address; it reads only the tokens and whether the pop is the push's own (the table's first row), so Back from the drawer entry closes the drawer whatever lies beneath.
 
 **A Close racing a Back.** The latch sees calls, not traversals. If a Back is still in flight when Close calls `history.back()`, both steps run and the session's own entry is passed over: the reader lands on the page before the session, and an unsent message is lost. It takes two acts inside one traversal, in a real browser only; no test can pin it reliably, so it is listed under Later.
 

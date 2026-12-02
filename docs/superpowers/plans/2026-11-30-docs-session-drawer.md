@@ -64,7 +64,7 @@ Each wave is one worker run, one context, one pull request, started after the pr
    after the move.
 2. **History.** One entry per opening and none inside the drawer; after any close the position (the entry's `docsIdx`)
    and address are as before the open, the forward entry keeps the dead token, Forward is stepped off, and the decider
-   reads the token alone (spec §6.4). `history.length` is never asserted after a close: an entry stepped off stays.
+   reads the tokens alone, and whether the pop is the push's own (spec §6.4; that input since build wave 3). `history.length` is never asserted after a close: an entry stepped off stays.
 3. **The close.** One latched close: the open token is a ref written before the push, so the push's own pop finds the
    drawer open, and two closes in one tick step back once.
 4. **The order of the two contexts.** A Docs host above a link or command wins over the drawer opener (spec §3.2); each
@@ -467,7 +467,8 @@ reads what a `writeFragment` wrote.
 - `DRAWER_ENTRY_KEY = 'docsDrawer'`;
 - `drawerTokenOf(state: unknown): string | null`;
 - `drawerEntryOnPop(o: { shown: string | null; open: string | null }): 'stay' | 'close' | 'step-off' | 'nothing'`, the
-  table in spec §6.4.
+  table in spec §6.4. As built in build wave 3 (Task 0): a third input, `own?: boolean`, the push's own pop, answers `stay`
+  whatever is shown (the table's first row).
 
 In `router.ts` it produces `pushHereWith(key: string, value: string): void`. That is one `history.pushState` at the
 current address, whose state is the current state less `docsIdx` and `docsPlace`, plus `key: value`, followed by the
@@ -475,8 +476,8 @@ same `flushSync` synthetic `popstate` `navigate` dispatches. It runs no view tra
 the address does not change.
 
 - [ ] **Step 1: Write the tests.**
-  - The decider: all four rows of the table; a token read from a state that is not an object; the address is never an
-    input.
+  - The decider: all four rows of the table (five since build wave 3: the push's own pop); a token read from a state that
+    is not an object; the address is never an input.
   - The push: one entry forward; the address unchanged; the state carries the key, keeps other keys, has no `docsIdx`
     or `docsPlace` from the session's entry, and is numbered by the synthetic pop; router subscribers run once.
 
