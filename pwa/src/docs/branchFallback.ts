@@ -1,7 +1,7 @@
 import type {
   DocSectionSlug, DocsFailure, DocsFolderLocation, DocsPageLocation, DocsWhereOk,
 } from '../../../shared/docs';
-import { docsPageUrl, isDocsFolderLocation, parseDocsRef } from '../../../shared/docs';
+import { DOCS_WHERE_MAX_LISTED, docsPageUrl, isDocsFolderLocation, parseDocsRef } from '../../../shared/docs';
 import { defaultBranchOf, type DocsSettings } from '../../../shared/docsTracker';
 import { docsLocation } from './docLinkTarget';
 
@@ -50,11 +50,17 @@ export type FallbackNote =
 /** Another carrier, drawn as text; `href` is null when the name fails the bare-ref rule. */
 export interface OtherCarrier { readonly name: string; readonly href: string | null }
 
+/** Which bound cut a `bounded` answer: the refs read stopped below the refs found, else the ancestry comparisons ran out. */
+export type BoundedReason = { kind: 'refs'; checked: number; refs: number } | { kind: 'comparisons' };
+
 export type FallbackAnswer =
   | { answer: 'ask'; project: string; section: DocSectionSlug; path: string }
-  | { answer: 'open'; href: string; note: FallbackNote; others: OtherCarrier[] }
+  /** `capped`: the answer lists the lookup's cap of carriers, so more may lie past it. */
+  | { answer: 'open'; href: string; note: FallbackNote; others: OtherCarrier[]; capped: boolean }
   /** `unsupported`: the box lacks the lookup; `unmeasured`: it failed (`failure` names the word); `bounded`: not all measured. */
-  | { answer: 'line'; line: 'unsupported' | 'unmeasured' | 'bounded'; failure: DocsFailure | null }
+  | { answer: 'line'; line: 'unsupported'; failure: null }
+  | { answer: 'line'; line: 'unmeasured'; failure: DocsFailure }
+  | { answer: 'line'; line: 'bounded'; reason: BoundedReason; failure: null }
   | { answer: 'none' };
 
 const NONE: FallbackAnswer = { answer: 'none' };
@@ -74,7 +80,7 @@ export function branchFallback(input: FallbackInput): FallbackAnswer {
   if (isDocsFolderLocation(page) || page.kind === 'index') return NONE;
   const configured = docsDefaultBranchFallback(page, tree.s === 'failed' ? tree.failure : null, input.settings);
   if (configured !== null) {
-    return { answer: 'open', href: configured.href, note: { kind: 'configured-default-gone', branch: configured.branch }, others: [] };
+    return { answer: 'open', href: configured.href, note: { kind: 'configured-default-gone', branch: configured.branch }, others: [], capped: false };
   }
   if (input.reachedByFallback) return NONE;
   if (page.kind !== 'path' || page.dirSlash || page.at !== null || page.view !== 'effective') return NONE;
@@ -96,15 +102,20 @@ export function branchFallback(input: FallbackInput): FallbackAnswer {
   }
   const a = where.answer;
   if (gone !== null && a.default?.carries === true) {
-    return { answer: 'open', href: docsPageUrl(docsLocation(page, { kind: 'same-page', project: page.project, ref: null })), note: { kind: 'gone-to-default', gone }, others: [] };
+    return { answer: 'open', href: docsPageUrl(docsLocation(page, { kind: 'same-page', project: page.project, ref: null })), note: { kind: 'gone-to-default', gone }, others: [], capped: false };
   }
   if (a.default?.carries === true || a.carriers === null) return NONE; // the default carries a listing older than the lookup: Refresh cures it
   const linked = a.carriers.map((c) => ({ name: c.name, href: carrierHref(page, c.name) }));
   const best = linked.find((c) => c.href !== null);
-  if (best === undefined) return a.bounded ? { answer: 'line', line: 'bounded', failure: null } : NONE;
+  if (best === undefined) {
+    if (!a.bounded) return NONE;
+    const reason: BoundedReason = a.counts.checked < a.counts.refs
+      ? { kind: 'refs', checked: a.counts.checked, refs: a.counts.refs } : { kind: 'comparisons' };
+    return { answer: 'line', line: 'bounded', reason, failure: null };
+  }
   const others = linked.filter((c) => c !== best);
   const note: FallbackNote = gone === null
     ? { kind: 'not-on-default', branch: best.name }
     : { kind: 'gone-to-carrier', gone, branch: best.name };
-  return { answer: 'open', href: best.href!, note, others };
+  return { answer: 'open', href: best.href!, note, others, capped: a.carriers.length >= DOCS_WHERE_MAX_LISTED };
 }

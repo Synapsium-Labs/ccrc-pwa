@@ -1,10 +1,10 @@
 // Native Docs reader wave 88, Task B5: the reader's pure decision for a page another branch has (spec 2026-12-02 section
 // 2.3). Placeholders only (`project-a`, `ws/a`, `ws/b`, `branch-a`).
 import { describe, expect, it } from 'vitest';
-import { isDocsFolderLocation, parseDocsPage, type DocsFailure, type DocsWhereCarrier, type DocsWhereOk } from '../../shared/docs';
+import { DOCS_WHERE_MAX_LISTED, isDocsFolderLocation, parseDocsPage, type DocsFailure, type DocsWhereCarrier, type DocsWhereOk } from '../../shared/docs';
 import type { DocsSettings } from '../../shared/docsTracker';
 import {
-  branchFallback, docsDefaultBranchFallback, type FallbackInput, type TreeFacts, type WhereState,
+  branchFallback, docsDefaultBranchFallback, type FallbackAnswer, type FallbackInput, type TreeFacts, type WhereState,
 } from '../src/docs/branchFallback';
 import * as links from '../src/docs/docsLinks';
 import { pageAt } from './docsFixtures';
@@ -35,7 +35,7 @@ describe('A1: the operator case', () => {
   it('a default view lacking the spec asks, then opens ws/a once, with the case-1 note', () => {
     expect(branchFallback(base({}))).toEqual({ answer: 'ask', project: 'project-a', section: 'specs', path: 'x-design.md' });
     const out = branchFallback(base({ where: okWhere({ carriers: [carrier('ws/a')] }) }));
-    expect(out).toEqual({ answer: 'open', href: href('ws/a'), note: { kind: 'not-on-default', branch: 'ws/a' }, others: [] });
+    expect(out).toEqual({ answer: 'open', href: href('ws/a'), note: { kind: 'not-on-default', branch: 'ws/a' }, others: [], capped: false });
   });
 });
 
@@ -95,8 +95,16 @@ describe('open', () => {
     const out = branchFallback(base({ where: okWhere({ carriers: [carrier('ws/b'), carrier('ws/a')] }) }));
     expect(out).toEqual({
       answer: 'open', href: href('ws/b'), note: { kind: 'not-on-default', branch: 'ws/b' },
-      others: [{ name: 'ws/a', href: href('ws/a') }],
+      others: [{ name: 'ws/a', href: href('ws/a') }], capped: false,
     });
+  });
+  it('capped is true when the answer lists the lookup cap of carriers, false for one fewer', () => {
+    const many = (n: number): DocsWhereCarrier[] => Array.from({ length: n }, (_, i) => carrier(`ws/n${i}`));
+    const at = (n: number): FallbackAnswer => branchFallback(base({ where: okWhere({ carriers: many(n) }) }));
+    expect(at(DOCS_WHERE_MAX_LISTED)).toMatchObject({ answer: 'open', capped: true });
+    expect(at(DOCS_WHERE_MAX_LISTED - 1)).toMatchObject({ answer: 'open', capped: false });
+    const gone = branchFallback(base({ url: `${SPEC}?ref=branch-a`, tree: GONE, where: okWhere({ carriers: many(DOCS_WHERE_MAX_LISTED) }) }));
+    expect(gone).toMatchObject({ answer: 'open', capped: true });
   });
   it('case 1 with bounded and a carrier still opens it', () => {
     expect(branchFallback(base({ where: okWhere({ carriers: [carrier('ws/a')], bounded: true }) })).answer).toBe('open');
@@ -104,14 +112,14 @@ describe('open', () => {
   it('case 2 with default.carries opens the default view', () => {
     const where = okWhere({ default: { served: 'refs/remotes/origin/main', commit: SHA, carries: true }, carriers: null, skipped: 'default-carries' });
     expect(branchFallback(base({ url: `${SPEC}?ref=branch-a`, tree: GONE, where }))).toEqual({
-      answer: 'open', href: href(null), note: { kind: 'gone-to-default', gone: 'branch-a' }, others: [],
+      answer: 'open', href: href(null), note: { kind: 'gone-to-default', gone: 'branch-a' }, others: [], capped: false,
     });
   });
   it('case 2, the default lacking the path and a carrier: that carrier, with both things said', () => {
     const where = okWhere({ carriers: [carrier('ws/b'), carrier('ws/a')] });
     expect(branchFallback(base({ url: `${SPEC}?ref=branch-a`, tree: GONE, where }))).toEqual({
       answer: 'open', href: href('ws/b'), note: { kind: 'gone-to-carrier', gone: 'branch-a', branch: 'ws/b' },
-      others: [{ name: 'ws/a', href: href('ws/a') }],
+      others: [{ name: 'ws/a', href: href('ws/a') }], capped: false,
     });
   });
   it('case 2 with no default branch at all still opens a carrier', () => {
@@ -124,7 +132,7 @@ describe('open', () => {
     const old = docsDefaultBranchFallback(page, 'unresolved-ref', settings);
     expect(old).not.toBeNull();
     const out = branchFallback(base({ url: `${SPEC}?ref=branch-a`, tree: GONE, settings, where: okWhere({ carriers: [carrier('ws/a')] }) }));
-    expect(out).toEqual({ answer: 'open', href: old!.href, note: { kind: 'configured-default-gone', branch: 'branch-a' }, others: [] });
+    expect(out).toEqual({ answer: 'open', href: old!.href, note: { kind: 'configured-default-gone', branch: 'branch-a' }, others: [], capped: false });
   });
 });
 
@@ -143,8 +151,16 @@ describe('none', () => {
 
 describe('line', () => {
   it('an ok answer with bounded and no carrier is a line, not none', () => {
-    expect(branchFallback(base({ where: okWhere({ carriers: [], bounded: true }) }))).toEqual({ answer: 'line', line: 'bounded', failure: null });
+    expect(branchFallback(base({ where: okWhere({ carriers: [], bounded: true }) })))
+      .toEqual({ answer: 'line', line: 'bounded', reason: { kind: 'comparisons' }, failure: null });
     expect(branchFallback(base({ url: `${SPEC}?ref=branch-a`, tree: GONE, where: okWhere({ carriers: [], bounded: true }) })).answer).toBe('line');
+  });
+  it('the bounded line names its reason: refs checked below refs found, else the comparison limit', () => {
+    const counts = { refs: 5000, checked: 4000, unaddressable: 0, sides: 0, touched: 0 };
+    expect(branchFallback(base({ where: okWhere({ carriers: [], bounded: true, counts }) })))
+      .toEqual({ answer: 'line', line: 'bounded', reason: { kind: 'refs', checked: 4000, refs: 5000 }, failure: null });
+    expect(branchFallback(base({ where: okWhere({ carriers: [], bounded: true, counts: { ...counts, checked: 5000 } }) })))
+      .toMatchObject({ reason: { kind: 'comparisons' } });
   });
   it('an unsupported box is the older-box line', () => {
     expect(branchFallback(base({ where: { s: 'failed', failure: 'unsupported' } }))).toEqual({ answer: 'line', line: 'unsupported', failure: null });
@@ -159,7 +175,7 @@ describe('line', () => {
 describe('review fixes', () => {
   it('ok+bounded with no openable carrier is a line, not none', () => {
     const where = okWhere({ carriers: [carrier('bad name?')], bounded: true });
-    expect(branchFallback(base({ where }))).toEqual({ answer: 'line', line: 'bounded', failure: null });
+    expect(branchFallback(base({ where }))).toEqual({ answer: 'line', line: 'bounded', reason: { kind: 'comparisons' }, failure: null });
     expect(branchFallback(base({ url: `${SPEC}?ref=branch-a`, tree: GONE, where })).answer).toBe('line');
   });
   it.each(['git-failed', 'not-a-git-repo'] as DocsFailure[])('case 2 never asks when the tree failed %s', (failure) => {
@@ -170,6 +186,7 @@ describe('review fixes', () => {
     const where = okWhere({ carriers: [carrier('bad name?'), carrier('ws/a')] });
     expect(branchFallback(base({ where }))).toEqual({
       answer: 'open', href: href('ws/a'), note: { kind: 'not-on-default', branch: 'ws/a' }, others: [{ name: 'bad name?', href: null }],
+      capped: false,
     });
   });
   it.each(['refs/remotes/origin/x', 'refs/tags/v1'])('case 2 with the non-bare ref %s never asks', (ref) => {
