@@ -9,6 +9,8 @@ export const DRAWER_WORDS = {
   expand: 'Expand',
   collapse: 'Collapse',
   close: 'Close',
+  /** The drawer's own step back to the document before, in memory (offered only when there is one). */
+  previous: 'Previous',
   /** The index, and an address the reader would refuse: no document, no section, no project to name. */
   fallbackTitle: 'Docs',
 } as const;

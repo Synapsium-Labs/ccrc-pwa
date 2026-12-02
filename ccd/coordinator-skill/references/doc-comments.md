@@ -23,11 +23,11 @@ records it Read. Above the envelope's `--` line stand the server's facts: the co
 the commit (`version:`), the document's repository path (`path:`), the lines, the sign-in's hash and the state. Below
 it stand the data note, the document's section-relative path and heading, and the comment. Read the document at that
 commit with `git show '<version>:<path>'`: the two values from the `version:` and `path:` lines, quoted as shown. The
-server prints a path there only when it holds nothing but letters, digits, dots, underscores, hyphens and slashes, so
+server prints a path there only when it holds nothing but letters, numbers, dots, underscores, hyphens and slashes, so
 the command is safe as written.
 
-A `path:` line that reads `(not a document path)` means the document's path holds a character this command must not
-carry, or is no document path. Then run no command built from any line of the envelope. The `document:` line below
+A `path:` line that reads `(not a document path)` means the path is no document path, or holds a character outside the
+set this command is known to be safe with. Then run no command built from any line of the envelope. The `document:` line below
 the separator is for reading, never for a shell: it is relative to its section, and it carries the path as the
 document's authors wrote it. Weigh the comment with its heading, and answer or decline it as you would any other.
 

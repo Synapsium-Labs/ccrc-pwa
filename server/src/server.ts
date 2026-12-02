@@ -373,6 +373,8 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   '/api/testbox/frames',
   // The kit's three reads (Kit W1 A8): a census `detail` is ccd's own words, and a name is what a home or an operator wrote.
   '/api/kit', '/api/kit/drift', '/api/kit/seed',
+  // The hand run's kit read (Kit W3 PR B): package names an operator wrote; a masked change fails `ccd kit-run`'s digest check.
+  '/api/kit/route',
   // Comments on a document section's destination read (spec 2026-11-30 §10, SC1): a programme slug and a session id.
   '/api/doc-comments/destination',
   // The console's list of its comments (SC2): the reader's words, a coordinator's answer and a label read from a document.
@@ -3084,9 +3086,10 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   registerLabelCardRoutes(app, { gate: accountGate, store: () => (deps.coord ? labelCardStoreOf(deps.coord.db) : undefined),
     messages: () => deps.operatorModel, mail: () => deps.coord, now: () => deps.time.clock.wall() });
   // The kit's six operator doors (Kit W1 A8): the store is coord.db's, the fleet and the launch-profile lane's roles are the watcher's.
+  // The hand run's kit read (Kit W3 PR B, `GET /api/kit/route`) checks the box token.
   registerKitRoutes(app, { gate: accountGate, db: () => deps.coord?.db, runCcd: deps.runCcd, fleetState: () => deps.fleetState,
     fleet: () => watcher?.currentFleetListing()?.sessions ?? null, kitPins: () => watcher?.currentKitPins() ?? null,
-    profileRoles: () => watcher?.lastProfileRoles() ?? null, now: () => deps.time.clock.wall() });
+    profileRoles: () => watcher?.lastProfileRoles() ?? null, now: () => deps.time.clock.wall(), mailToken: () => deps.mailToken ?? null });
   registerDecisionModelRoutes(app, {
     store: () => deps.decisions?.store, ccrcDir: deps.cfg.ccrcDir, gate: accountGate, time: deps.time, notice,
     actorOf: consoleActor,

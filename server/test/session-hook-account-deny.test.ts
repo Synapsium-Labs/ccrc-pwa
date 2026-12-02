@@ -281,8 +281,10 @@ describe('the account arm denies on every session (D-6202)', () => {
     ]) expect(fire(id, 'Bash', { command }, extra), command).toMatch(/a copy or recursive read of ~\/\.ccrc/);
     for (const command of [
       'ls ~/.ccrc', 'ls ~/.ccrc/*.db', 'cat ~/.ccrc/*.json', 'sqlite3 ~/.ccrc/coord.db', 'cp ~/.ccrc/coord.db /tmp/x', 'cat ~/.ccrc/coord.db*',
-      'grep -r token server/src', 'cp -r ~/.ccrc-old /tmp/x', 'ls ~/.ccrc/update-*.json', 'cp /tmp/notes ~/.ccrc/', 'rsync -a /tmp/x/ ~/.ccrc/',
+      'grep -r token server/src', 'cp -r ~/.ccrc-old /tmp/x', 'ls ~/.ccrc/update-*.json', 'cp /tmp/notes ~/.ccrc/',
     ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+    // An rsync INTO ~/.ccrc was open here; since review 4587 F3 it is the kit store's parent row's refusal (it can write `kit/`).
+    expect(fire(id, 'Bash', { command: 'rsync -a /tmp/x/ ~/.ccrc/' }, extra)).toMatch(/names ~\/\.cc-sessions, ~\/\.ccrc or the kit package store/);
   });
 
   it.each(CALLERS)('%s: a name that only begins like the store, and the store\'s source, stay open (plan PL6)', (_c, id, extra) => {
@@ -489,10 +491,14 @@ describe('the account arm denies on every session (D-6202)', () => {
       "find ~ -name '*.kitpin' -exec echo 'a;b' \\; -exec rm {} \\;", "find ~ -name '*.kitpin' -exec echo \"a&b|c\" \\; -delete",
       "find ~ -name '*.kitpin' -exec echo a\\;b \\; -exec rm {} \\;", "find ~ -name '*.kitpin' -exec echo $'a;b' \\; -exec rm {} \\;",
       "find ~ -name '*.kitpin' -exec env a\\ \\; rm {} \\;", "find ~ -name '*.kitpin' -exec env 'a ; b' rm {} \\;",
-      // a second find later on the line that deletes: refused too (fails closed; the first find's own predicate is the gate)
+      // a second find later on the line that deletes: refused too (fails closed). The rule reads the REST OF THE LINE from each find,
+      // not the find's own words: here the first find's rest holds the kit word, an action and the later `-delete`. So it also refuses
+      // the other order, an unrelated deleting find and then a mere read naming a kit word or the registry (review 4529 F4, accepted)
       "find ~ -name '*.kitpin' -exec cat {} \\; ; find /tmp -name x -delete",
+      "find /tmp/scratch -name '*.o' -delete && find ~ -name '*.kitpin'", 'find /tmp/scratch -delete && ls ~/.cc-sessions',
       // commit review of e75714a92d: a writer after a non-writing exec and a `-print` before the pipe, a `;` or a `\\;` inside a
-      // PREDICATE before the action, and escapes inside double quotes and `$'…'` (each of the first three was open there)
+      // PREDICATE before the action, and escapes inside double quotes and `$'…'` (the first, third and fourth were open there; the
+      // second, `-print0 | xargs -0 rm`, was refused there already, by the xargs arm)
       "find ~ -name '*.kitpin' -exec true \\; -print | xargs rm", "find ~ -name '*.kitpin' -print0 | xargs -0 rm",
       "find ~ -name 'a;b' -o -name '*.kitpin' -exec echo {} \\; -delete", "find ~ -name 'a\\;b' -o -name '*.kitpin' -exec echo {} \\; -delete",
       "find ~ -name '*.kitpin' -exec echo \"a\\\"; b\" \\; -exec rm {} \\;", "find ~ -name '*.kitpin' -exec echo $'a\\';b' \\; -exec rm {} \\;",
@@ -581,6 +587,52 @@ describe('the account arm denies on every session (D-6202)', () => {
       "cd ~/.cc-sessions && find . -name '*.log'", 'cd ~/.cc-sessions && find . -exec cat {} \\;', 'cd ~/.cc-sessions && find . -print | xargs cat', 'cd ~/.cc-sessions && ls',
       'cd /tmp && find . -exec echo {} \\; -delete', 'cd ~/.cc-sessions-backup && find . -exec echo {} \\; -delete',
     ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+  });
+
+  // Review 4529: F1, a cd and the find on LATER lines (`CDREST` reads the rest of the payload from the cd); F3, a relative name or a
+  // glob as the find's root after that cd (`FREL`); F9, an `xargs` behind a wrapper or on the line after its pipe (`xargsw`); F10,
+  // the compressors, `rename` and `split` as writer verbs (`BWR`). Every refused row below was open at the review's tip.
+  it.each(CALLERS)('%s: a find on a later line after a cd, a relative or glob root after it, a wrapped xargs and the compressor writers are refused (Kit W2 PR B review 4529)', (_c, id, extra) => {
+    for (const command of [
+      'cd ~/.cc-sessions\nfind . -exec echo {} \\; -delete', 'pushd ~/.cc-sessions\nfind . -exec echo {} \\; -delete', 'cd ~/.ccrc/kit\nfind . -exec echo {} \\; -delete',
+      'cd ~/.cc-sessions\n\nfind . -exec echo {} \\; -delete', 'cd ~/.cc-sessions\nfind . -exec echo {} \\; -fprint x', 'cd ~/.cc-sessions\nfind . -exec echo {} \\; > /tmp/x',
+      'cd ~/.cc-sessions && find *.kitpin -delete', 'cd ~/.cc-sessions && find kit -delete', 'cd ~/.cc-sessions && find * -delete',
+      'cd ~/.cc-sessions && find *.kitpin -exec echo {} \\; -delete', 'cd ~/.ccrc/kit && find pkg-a -delete',
+      "find ~ -name '*.kitpin' | command xargs rm", "find ~ -name '*.kitpin' | /usr/bin/xargs rm", "find ~ -name '*.kitpin' -print | sudo xargs rm",
+      "find ~ -name '*.kitpin' | nice xargs rm", "find ~ -name '*.kitpin' |\nxargs rm", 'find ~/.cc-sessions -name x | command xargs rm', 'find ~/.cc-sessions -name x |\nxargs rm',
+      "find ~ -name '*.kitpin' -exec gzip {} +", "find ~ -name '*.kit' -exec bzip2 {} \\;", 'find ~/.cc-sessions -exec xz {} \\;', "find ~ -name '*.kit' -exec zstd -q {} \\;",
+      "find ~ -name '*.kitpin' -exec rename s/x/y/ {} +", 'find ~/.cc-sessions -exec split {} \\;', 'gzip ~/.cc-sessions/x.kitpin',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
+    for (const command of [
+      'cd /tmp && find * -delete', 'cd /tmp && find foo -delete', 'cd ~/.cc-sessions && find kit -print', 'cd ~/.cc-sessions && find * -name x',
+      'cd ~/.cc-sessions\nfind . -print', 'cd ~/.cc-sessions\nls', "find . -name '*.log' | command xargs rm", 'ls | nice xargs rm', 'gzip /tmp/x', 'xz -d a.xz',
+      "jq -r 'split(\"/\") | .[0]' ~/.cc-sessions/swap.log",
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+  });
+
+  // Review 4587 F5: the open rows above hold no prefilter trigger word, so the hook returns before the program and they prove nothing
+  // about FREL, BWR's new words or xargsw. These name `.ccrc` or `.cc-sessions` with a cd, so the program runs, and each goes red when
+  // its guard is widened: FREL to every root, BWR's new words to any command word, xargsw to any pipe.
+  it.each(CALLERS)('%s: an absolute find after a cd, the new compressor and rename words beside a read, and a non-writing wrapped or next-line xargs stay open, through the program (review 4587 F5)', (_c, id, extra) => {
+    for (const command of [
+      "cd ~/.cc-sessions && find /srv/scratch -name '*.o' -delete", 'cd ~/.ccrc/kit\nfind /srv/scratch -delete',
+      'gzip -k /srv/work/a.log && ls ~/.ccrc/kit', 'xz -t /srv/work/a.xz; cat ~/.ccrc/kit/pkg-a/x', 'zstd -t /srv/work/a.zst; rename -n s/a/b/ /srv/work/a; ls ~/.ccrc/kit',
+      "jq -r 'split(\"/\")[0]' ~/.ccrc/kit/pkg-a/x",
+      "find ~/.ccrc/kit -name '*.md' | command xargs cat", "find ~/.ccrc/kit -name '*.md' |\nxargs grep -l x", 'ls ~/.ccrc/kit | nice xargs wc -l',
+    ]) expect(fire(id, 'Bash', { command }, extra), command).toBeNull();
+  });
+
+  // Kit wave 5 put the package store (`~/.ccrc/kit/**`) on the account write list: an edit tool's write and a Bash write under it are
+  // the ACCOUNT arm's refusal for every caller, a dispatched child included (not only some other arm's).
+  it.each(CALLERS)('%s: an edit tool write and a Bash write under the kit package store are the account arm\'s refusal (Kit wave 5 store guard)', (_c, id, extra) => {
+    // (an absolute path outside the temp root: this fixture HOME sits under it, and a write there is exempt by design)
+    for (const [tool, input] of [['Edit', { file_path: '/srv/home/.ccrc/kit/pkg-a/hooks/h.sh', old_string: 'a', new_string: 'b' }],
+      ['Write', { file_path: '~/.ccrc/kit/pkg-a/plugin.json', content: '{}' }]] as const) {
+      expect(fire(id, tool, input, extra), `${tool} ${JSON.stringify(input)}`).toMatch(/account-management act no fleet session runs/);
+    }
+    for (const command of ['echo x > ~/.ccrc/kit/pkg-a/hooks/h.sh', 'cp /tmp/p "$HOME/.ccrc/kit/pkg-a/plugin.json"']) {
+      expect(fire(id, 'Bash', { command }, extra), command).toMatch(/account-management act no fleet session runs/);
+    }
   });
 
   // A glob component directly under `~/.ccrc` that can match `kit` (the package store): refused when it can match (the component read

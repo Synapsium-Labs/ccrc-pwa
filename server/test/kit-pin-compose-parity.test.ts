@@ -7,12 +7,15 @@
 // into a fixture HOME's registry, asks ccd, and holds the server's answer to it: a live pin `composes` iff ccd answers rc 0,
 // `refused` iff rc 1 and then with ccd's own word (`KIT_WHY`); a shadow pin, or a torn pin under a valid shadow route, is `shadow`
 // and ccd passes it. A route the server could not READ is a server-only state (ccd reads the file itself): kit-route.test.ts.
-// ONE KNOWN DIFFERENCE, in TWO shapes, each named by its own row (`EXCEPTIONS`; review 4511 F2): the launch profiles file (ccd's
-// vocabulary, which the server cannot see) is unreadable, so ccd cannot check a role and refuses `kit-vocab-unavailable` where the
-// server answers from the line alone. (1) A torn pin under a valid shadow route: ccd cannot vouch for the route; the server reads
-// it as a shadow one. (2) A well-formed LIVE pin: ccd cannot check its role; the server says it composes. A well-formed SHADOW pin
-// in that state is no difference: both sides say shadow, and ccd launches it as main does (`AGREEING_UNREADABLE`). Every other
-// pin, torn in any field, is torn on both sides.
+// ONE KNOWN DIFFERENCE (review 4511 F2; review 4529 F5): the launch profiles file (ccd's vocabulary, which the server cannot see)
+// is unreadable, so ccd cannot check a role, and the two sides may answer differently for ANY pin whose role ccd cannot check: ccd
+// from what it can read, the server from the line alone. Two shapes are rows of their own (`EXCEPTIONS`): (1) a torn pin under a
+// valid shadow route: ccd cannot vouch for the route and refuses `kit-vocab-unavailable`; the server reads it as a shadow one.
+// (2) A well-formed LIVE pin: ccd refuses `kit-vocab-unavailable`; the server says it composes. A third is read from the code, not
+// a row: a SHADOW pin whose role has the right shape but is not a launch-profile row, which ccd launches as shadow and the server
+// reads as torn (`kit-pin-unreadable`, its role failing `isFleetRole`). A well-formed SHADOW pin with a fleet role in that state is
+// no difference: both sides say shadow, and ccd launches it as main does (`AGREEING_UNREADABLE`). Every other pin, torn in any
+// field, is torn on both sides.
 // Fixture HOMEs only; nothing here touches the live registry.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import fs from 'node:fs';

@@ -8,6 +8,15 @@ import { matchDigestSlots } from '../token/digestSlots.js';
  *  as if the case mattered. */
 export const MAIL_TOKEN_HEADER = 'x-ccrc-mail-token';
 
+/** Each refusing `checkMailToken` verdict's detail: the words a box-token door answers `unauthenticated` with. Its owner is
+ *  this module, beside the check (Kit W3 PR B, review 4587 A8); the Overlord's read doors and the kit's route read take it
+ *  from here, and the older lanes' private copies (continuity, quiz, linking, plan) are a recorded follow-up. */
+export const TOKEN_DETAIL = {
+  legacy: `no box token presented: this lane takes the box token (${MAIL_TOKEN_HEADER}) and nothing else`,
+  bad: 'wrong box token',
+  unconfigured: 'no box token is configured on this server: this lane fails shut, it does not fail open',
+} as const;
+
 /**
  * Pulls the token VALUE out of raw file content: the first line that is
  * neither blank nor a `#`-comment, with ALL whitespace stripped from it (not

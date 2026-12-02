@@ -173,6 +173,72 @@ describe('the chat draws a name as a link (chat reading Task L, D-8062)', () => 
   });
 });
 
+// Session document drawer, wave 3 Task 3.1 (spec 2026-11-30 §3.1 row L4): an absolute link to THIS console's own Docs page is
+// the app's, so a plain click moves the tab (no drawer opener above it here); another origin's keeps `openExternal`.
+describe('an absolute link to this console\'s Docs page moves in the app (drawer wave 3, Task 3.1)', () => {
+  const DOC = '/docs/project-a/specs/a.md?ref=ws/x#sec';
+  const mine = `${location.origin}${DOC}`;
+  const other = 'https://other.example/docs/project-a/specs/a.md';
+  const userBubble = (text: string) => render(withSyncHighlight(
+    <ChatRefsContext value={null}>
+      <MessageBubble id="sess-a" event={{ kind: 'user', uuid: 'u1', ts: '2026-11-06T12:00:00Z', text }} />
+    </ChatRefsContext>,
+  ));
+  const userAnchors = (c: HTMLElement): HTMLAnchorElement[] => [...c.querySelectorAll<HTMLAnchorElement>('.msg-user a')];
+
+  it.each([
+    ['a Markdown link', `Open [the spec](${mine}) now.`],
+    ['a bare URL (a GFM autolink)', `Open ${mine} now.`],
+  ])('%s in assistant text: a plain click moves the tab and opens no window', (_what, md) => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const { container } = assistant(md);
+    const [a, ...rest] = anchors(container);
+    expect(rest).toEqual([]);
+    expect(a!.hasAttribute('target')).toBe(false);
+    fireEvent.click(a!);
+    expect(location.pathname + location.search + location.hash).toBe(DOC);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('a bare URL in a user message (linkify) moves the tab and keeps its text', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const { container } = userBubble(`Open ${mine} now.`);
+    const [a, ...rest] = userAnchors(container);
+    expect(rest).toEqual([]);
+    expect(a!.textContent).toBe(mine);
+    expect(a!.hasAttribute('target')).toBe(false);
+    fireEvent.click(a!);
+    expect(location.pathname + location.search + location.hash).toBe(DOC);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('a modified click is the browser\'s: no move, no window', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const { container } = assistant(`Open [the spec](${mine}) now.`);
+    const a = anchors(container)[0]!;
+    for (const mod of [{ metaKey: true }, { ctrlKey: true }]) {
+      const ev = new MouseEvent('click', { bubbles: true, cancelable: true, ...mod });
+      act(() => { a.dispatchEvent(ev); });
+      expect(ev.defaultPrevented, JSON.stringify(mod)).toBe(false);
+    }
+    expect(location.pathname).toBe('/s/sess-a');
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a Markdown link', `Open [the spec](${other}) now.`, false],
+    ['a bare URL', `Open ${other} now.`, false],
+    ['a bare URL in a user message', `Open ${other} now.`, true],
+  ])('another origin\'s Docs-shaped %s keeps openExternal', (_what, md, user) => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const { container } = user ? userBubble(md) : assistant(md);
+    const a = (user ? userAnchors(container) : anchors(container))[0]!;
+    fireEvent.click(a);
+    expect(open).toHaveBeenCalledWith(other, '_blank', 'noopener,noreferrer');
+    expect(location.pathname).toBe('/s/sess-a');
+  });
+});
+
 // Review 1586 F1: never a link inside a link. A whole-name code span inside a Markdown link draws the link's own anchor alone,
 // so one click does one thing: the link's.
 describe('a name inside a link draws that link alone (chat reading Task L, D-8062)', () => {

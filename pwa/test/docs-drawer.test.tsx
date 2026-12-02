@@ -37,7 +37,9 @@ import { entry, failedAnswer, fakeLoaders, fileResponse, okTree, treeOk, type Fa
 
 // The drawer's host, caught as the drawer builds it, so a case can drive a member the screen's own controls never reach (a follow to
 // an address that is not a Docs page). Everything else passes through to the real hook.
-const caught = vi.hoisted(() => ({ host: null as null | { follow(href: string): void } }));
+const caught = vi.hoisted(() => ({
+  host: null as null | { follow(href: string): void; back(): void; writeFragment(id: string | null): void; incomingFragment(): string | null },
+}));
 vi.mock('../src/docs/drawerDocsHost', async (importOriginal) => {
   const real = await importOriginal<typeof import('../src/docs/drawerDocsHost')>();
   return {
@@ -101,6 +103,7 @@ interface HarnessProps {
   readonly opener?: HTMLElement | null;
   readonly suspended?: boolean;
   readonly fallback?: () => HTMLElement | null;
+  readonly again?: string;
   readonly seam: DocsDrawerTestSeam;
 }
 
@@ -108,6 +111,12 @@ interface HarnessProps {
  *  cover's field is drawn in the same render, and takes focus as it mounts. */
 function Harness(p: HarnessProps): ReactNode {
   const [open, setOpen] = useState<DocsDrawerOpen | null>({ token: 't1', href: p.href ?? AT, opener: p.opener ?? null });
+  // A second opening under the same token (the drawer reused): a new `open` object at `again`, as the session's hook makes it.
+  const [seenAgain, setSeenAgain] = useState(p.again);
+  if (p.again !== seenAgain) {
+    setSeenAgain(p.again);
+    if (p.again !== undefined) setOpen((o) => (o === null ? o : { ...o, href: p.again! }));
+  }
   return (
     <>
       {p.suspended === true && <input data-testid="signin" autoFocus />}
@@ -214,6 +223,23 @@ describe('the drawer opens at its address, named by the page', () => {
     expect(within(dialog).queryByRole('button', { name: DRAWER_WORDS.expand })).toBeNull();
   });
 
+  it('opened with the keyboard up on a window too short for rest, it keeps expanded when the keyboard goes down', async () => {
+    // The opening reads the inset before it stores its stop: 768 px less a 300 px keyboard stores expanded, as a window too
+    // short at open does, so the keyboard going down leaves the drawer where it opened (Collapse now offered), never at rest.
+    const listeners: Array<() => void> = [];
+    const vv = { height: 468, offsetTop: 0, addEventListener(_t: string, f: () => void) { listeners.push(f); }, removeEventListener() {} };
+    Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true, writable: true });
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+    renderDrawer();
+    const dialog = await dialogNamed('a.md');
+    await waitFor(() => expect(dialog.style.bottom).toBe('300px'));
+    vv.height = 768;
+    act(() => { for (const f of listeners) f(); });
+    await waitFor(() => expect(dialog.style.bottom).toBe('0px'));
+    expect(dialog.getAttribute('data-stop')).toBe('expanded');
+    expect(within(dialog).getByRole('button', { name: DRAWER_WORDS.collapse })).toBeTruthy();
+  });
+
   it('follows the keyboard: the panel\'s bottom sits on the inset the visual viewport reports', async () => {
     Object.defineProperty(window, 'visualViewport', {
       value: { height: window.innerHeight - 300, offsetTop: 0, addEventListener() {}, removeEventListener() {} }, configurable: true,
@@ -235,6 +261,16 @@ describe('the drawer\'s subtree resolves the drawer\'s host', () => {
     expect(push, 'the browser\'s history is not pushed').not.toHaveBeenCalled();
     expect(replace, 'the browser\'s history is not replaced').not.toHaveBeenCalled();
     expect(location.pathname, 'the session\'s location is unchanged').toBe(SESSION);
+  });
+
+  it('a second opening under the same token shows its document and keeps the first one behind it', async () => {
+    const view = renderDrawer();
+    await dialogNamed('a.md');
+    view.rerenderWith({ again: '/docs/demo/specs/b.md' });
+    const dialog = await dialogNamed('b.md');
+    expect(await within(dialog).findByRole('heading', { name: 'B' })).toBeInTheDocument();
+    act(() => { caught.host!.back(); });
+    expect(await dialogNamed('a.md'), 'one step back reaches the first document').toBeInTheDocument();
   });
 
   it('the title follows the address after a followed link', async () => {
@@ -273,6 +309,66 @@ describe('the drawer\'s subtree resolves the drawer\'s host', () => {
     expect(screen.getByRole('dialog', { name: 'a.md' })).toBe(dialog);
     expect(screen.getByRole('heading', { name: 'A' })).toBeInTheDocument();
     expect(calls.onClose).not.toHaveBeenCalled();
+  });
+});
+
+// PREVIOUS (spec 2026-11-30, Waiting on you item 2, the build's default; plan Task 3.3): the drawer's own step back through
+// the documents opened in it, in memory, never the browser's history.
+describe('Previous', () => {
+  const PREVIOUS = 'Previous';
+  const previous = (dialog: HTMLElement): HTMLElement | null => within(dialog).queryByRole('button', { name: PREVIOUS });
+
+  it('its word is the words file\'s', () => {
+    expect((DRAWER_WORDS as Record<string, string>).previous).toBe(PREVIOUS);
+  });
+
+  it('is not offered on open, and its row is not drawn at all (no empty band above the Docs head)', async () => {
+    renderDrawer();
+    const dialog = await dialogNamed('a.md');
+    expect(await within(dialog).findByRole('heading', { name: 'A' })).toBeInTheDocument();
+    expect(previous(dialog)).toBeNull();
+    expect(dialog.querySelector('.docs-drawer-previous')).toBeNull();
+  });
+
+  it('after a link followed inside the drawer, returns to the first document and its place, then is gone; history untouched', async () => {
+    renderDrawer();
+    let dialog = await dialogNamed('a.md');
+    // The reader reports a place in the first document, as a jump inside it would.
+    act(() => { caught.host!.writeFragment('sec'); });
+    const length = history.length;
+    const push = vi.spyOn(history, 'pushState');
+    const back = vi.spyOn(history, 'back');
+    await userEvent.click(await within(dialog).findByRole('link', { name: 'to b' }));
+    dialog = await dialogNamed('b.md');
+    await userEvent.click(previous(dialog)!);
+    dialog = await dialogNamed('a.md');
+    expect(caught.host!.incomingFragment(), 'the first document\'s place').toBe('sec');
+    expect(previous(dialog), 'nothing left to go back to').toBeNull();
+    expect(dialog.querySelector('.docs-drawer-previous'), 'its row is gone, not hidden').toBeNull();
+    // Previous held the focus as it left: the focus rests on the drawer's panel, the dialog named by its document, where the
+    // drawer put it on open (D-9236's case; the dialog's own focus scope moves it there when a focused child leaves).
+    expect(document.activeElement, 'the focus rests on the drawer\'s panel').toBe(dialog);
+    expect(history.length).toBe(length);
+    expect(push).not.toHaveBeenCalled();
+    expect(back).not.toHaveBeenCalled();
+    expect(location.pathname).toBe(SESSION);
+  });
+
+  it('the first document opens at its place again: the reader is handed the fragment its entry holds', async () => {
+    const spy = readerSpy();
+    renderDrawer({}, docsLoaders(), spy.reader);
+    let dialog = await dialogNamed('a.md');
+    await waitFor(() => expect(spy.inputs.length).toBeGreaterThan(0));
+    // The reader reports a place in the first document, as a jump inside it would; then a link opens the second.
+    act(() => { caught.host!.writeFragment('sec'); });
+    act(() => { caught.host!.follow('/docs/demo/specs/b.md'); });
+    dialog = await dialogNamed('b.md');
+    const before = spy.inputs.length;
+    await userEvent.click(previous(dialog)!);
+    await dialogNamed('a.md');
+    await waitFor(() => expect(spy.inputs.length).toBeGreaterThan(before));
+    expect(spy.inputs.at(-1)!.title).toBe('a.md');
+    expect(spy.inputs.at(-1)!.document.initialHash, 'the reader opens the first document at its place').toBe('sec');
   });
 });
 

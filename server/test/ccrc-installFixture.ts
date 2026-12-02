@@ -1951,6 +1951,8 @@ export const FLEET_BOX_CLASSES: Readonly<Record<string, string>> = {
   "history": "PASS",
   "jq": "PASS",
   "jq_regex": "PASS",
+  // Kit W3 PR B: PASS at every stage: the installed ccd has the launch census, and a fresh box has no live kit launch.
+  "kit-launch": "PASS",
   "land-probe": "SKIP",
   "linger": "PASS",
   "memory": "PASS",

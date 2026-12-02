@@ -177,4 +177,6 @@ export const CCD_ARGV_SAMPLES: Record<keyof typeof CCD_ARGV, unknown[]> = {
   docsFolderRead: ['notes', { op: 'tree' }],
   // Kit W1 A6: the census of the account homes takes no argument.
   kitHomes: [],
+  // Kit W3 PR B: the census of the live kit launches takes no argument.
+  kitLaunches: [],
 };
