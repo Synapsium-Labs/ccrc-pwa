@@ -84,18 +84,22 @@ describe('moving steps on the diagram (wave 5a)', () => {
     expect(step.getAttribute('transform'), 'a cancelled drag puts it back').toBe(`translate(${first.at.x},${first.at.y})`);
   });
 
-  it('a drag that fires no click (a touch) leaves no flag behind: the next click still selects', () => {
+  it('a click no pointer made (assistive tech, detail 0) selects even right after a drag, with or without its own click', () => {
     const onSelect = vi.fn();
     render(<FlowDiagram doc={doc} selected={null} onMove={() => undefined} onSelect={onSelect} />);
     const step = screen.getByRole('button', { name: `${first.title}: arrow keys move it` });
-    fireEvent.pointerDown(step, { clientX: 10, clientY: 10, pointerId: 1, button: 0 });
-    fireEvent.pointerMove(step, { clientX: 60, clientY: 10, pointerId: 1 });
-    fireEvent.pointerUp(step, { clientX: 60, clientY: 10, pointerId: 1 });
-    // No click here: a moved touch ends without one. The next tap is a press, a release and a click.
-    fireEvent.pointerDown(step, { clientX: 60, clientY: 10, pointerId: 2, button: 0 });
-    fireEvent.pointerUp(step, { clientX: 60, clientY: 10, pointerId: 2 });
-    fireEvent.click(step);
-    expect(onSelect).toHaveBeenCalledWith(first.id);
+    const drag = (id: number): void => {
+      fireEvent.pointerDown(step, { clientX: 10, clientY: 10, pointerId: id, button: 0 });
+      fireEvent.pointerMove(step, { clientX: 60, clientY: 10, pointerId: id });
+      fireEvent.pointerUp(step, { clientX: 60, clientY: 10, pointerId: id });
+    };
+    drag(1);   // a touch drag: it ends with no click, so the flag is not spent
+    fireEvent.click(step, { detail: 0 });
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    drag(2);
+    fireEvent.click(step, { detail: 1 });   // a mouse drag's own click, spent
+    fireEvent.click(step, { detail: 0 });
+    expect(onSelect).toHaveBeenCalledTimes(2);
   });
 
   it('a touch that starts on a step is held (no pan), one on the empty canvas is not; a touch tap selects on release', () => {
@@ -123,7 +127,7 @@ describe('moving steps on the diagram (wave 5a)', () => {
     const step = screen.getByRole('button', { name: `${first.title}: arrow keys move it` });
     fireEvent.pointerDown(step, { clientX: 10, clientY: 10, pointerId: 1, button: 0 });
     fireEvent.pointerUp(step, { clientX: 12, clientY: 11, pointerId: 1 });
-    fireEvent.click(step);
+    fireEvent.click(step, { detail: 1 });
     expect(onMove).not.toHaveBeenCalled();
     expect(onSelect).toHaveBeenCalledTimes(1);
     fireEvent.pointerDown(step, { clientX: 10, clientY: 10, pointerId: 2, button: 0 });
@@ -152,12 +156,12 @@ describe('moving steps on the diagram (wave 5a)', () => {
     fireEvent.pointerMove(step, { clientX: 50, clientY: 26, pointerId: 1 });
     fireEvent.pointerUp(step, { clientX: 50, clientY: 26, pointerId: 1 });
     expect(onMove).toHaveBeenCalledWith(first.id, { x: first.at.x + 40, y: first.at.y + 16 });
-    fireEvent.click(step);   // the click a drag ends with selects nothing
+    fireEvent.click(step, { detail: 1 });   // the click a drag ends with selects nothing (a pointer's click counts 1 and up)
     expect(onSelect).not.toHaveBeenCalled();
     fireEvent.pointerDown(step, { clientX: 10, clientY: 10, pointerId: 2, button: 0 });
     fireEvent.pointerUp(step, { clientX: 11, clientY: 10, pointerId: 2 });
     expect(onMove).toHaveBeenCalledTimes(1);
-    fireEvent.click(step);
+    fireEvent.click(step, { detail: 1 });
     expect(onSelect).toHaveBeenCalledWith(first.id);
     fireEvent.keyDown(step, { key: 'Enter' });
     expect(onSelect).toHaveBeenCalledTimes(2);

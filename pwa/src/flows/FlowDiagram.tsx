@@ -3,7 +3,7 @@
 // geometry, a fix round (an arrow back to an earlier part of the wave) dashed in the attention hue. Wave 5a adds moving: with
 // `onMove`, a step is dragged by the pointer or moved by the arrow keys, and a press selects it. Connecting by dragging and
 // live positions on the canvas are wave 5b.
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { flowPhases, type FlowBlock, type FlowDoc } from '../../../shared/flows';
 import { GRID, KIND_WORD } from './flowEdits';
 
@@ -68,7 +68,13 @@ export function FlowDiagram(p: {
   // `onMove` once, on release, from the step's stored place; the edit (`moveBlock`) snaps it.
   const moveProps = (b: FlowBlock, onMove: (id: string, at: { x: number; y: number }) => void) => ({
     role: 'button', tabIndex: 0, 'aria-label': `${b.title}: arrow keys move it`, className: 'flow-movable',
-    onClick: () => { if (!dragged.current) p.onSelect?.(b.id); },
+    // The click a pointer drag ends with selects nothing and spends the flag. A click no pointer made (`detail` 0: assistive
+    // tech activating the button) always selects, even right after a drag.
+    onClick: (ev: MouseEvent<SVGGElement>) => {
+      const endsDrag = dragged.current && ev.detail > 0;
+      dragged.current = false;
+      if (!endsDrag) p.onSelect?.(b.id);
+    },
     onKeyDown: (ev: KeyboardEvent<SVGGElement>) => {
       if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); p.onSelect?.(b.id); return; }
       const k = KEY_STEP[ev.key];
@@ -79,8 +85,6 @@ export function FlowDiagram(p: {
     },
     onPointerDown: (ev: PointerEvent<SVGGElement>) => {
       if (ev.button !== 0) return;
-      // Every press starts clean: a touch drag fires no click, so a flag left from it would swallow the next real click.
-      dragged.current = false;
       ev.currentTarget.setPointerCapture?.(ev.pointerId);
       setDrag({ id: b.id, pointer: ev.pointerId, x0: ev.clientX, y0: ev.clientY, dx: 0, dy: 0 });
     },
