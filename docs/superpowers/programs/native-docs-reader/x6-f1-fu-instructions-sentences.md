@@ -64,6 +64,23 @@ it. Before and after, as `git diff 65177fe45a` shows them (a line break joined i
 | the last bullet | three lines | one line, same words |
 | `doc-comments.md` (new) | none | ``a `doc-comment:<id>` notice: a section comment waits.`` |
 
+## What ran, and at which head
+
+Each file alone, through the fleet test wrapper, on the tree that is this branch less this note's last edit, based on
+main `65177fe45a` (main had not moved at the hand-off fetch; the merge probe against it answered exit 0):
+
+| File | Result |
+|---|---|
+| `box-token-census.test.ts` | 110 passed (was 109 passed, 1 failed before the CLAUDE.md sentence) |
+| `auth-gate.test.ts` | 471 passed |
+| `coordinator-skill.test.ts`, `coordinator-skill-autonomy.test.ts` | 291 and 32 passed |
+| `skill-size-ratchet.test.ts` | 32 passed |
+| `worker-skill.test.ts`, `reviewer-skill.test.ts` | 84 and 21 passed |
+| `install-coordinator-skill.test.ts`, `install-census.test.ts` | 26 and 76 passed |
+| `anchors.test.ts`, `citations.test.ts`, `deviation-refs.test.ts` | 9, 4 and 35 passed |
+| `oss-metadata.test.ts`, `public-text.test.ts` | 30 and 20 passed |
+| `single-definition/*.test.ts` | 56 files, each green alone |
+
 ## The census pin, red first
 
 Before CLAUDE.md carries the sentence, the new case fails alone: `box-token-census.test.ts` ran at 109 passed and 1
