@@ -266,6 +266,19 @@ only, the budget → `gateway-budget` with its wait. The digest and comparison a
 
 ## PR B: the fleet box (a later run, after #3980 lands)
 
+**PR B's decisions (run 4658; the coordinator's yes in mail of 2026-12-02).** The carried items from PR A's reviews are decided
+here; the task note `docs/superpowers/programs/kit/w4-gateway-pr-b.md` holds the evidence.
+- **m5 (review 4650): ccd ends a hand run's credential when the run ends.** `ccd kit-run` runs the launcher as a child, not by
+  `exec`, and an exit trap removes the value and the record; the person's terminal behaves as before (the launcher keeps the
+  foreground process group and the terminal as its input, SIGTERM and SIGHUP are forwarded, a Ctrl-C reaches it through the
+  terminal, the exit status is the launcher's). A killed `kit-run` leaves the pair until `kit-run`'s 8-day sweep takes it. The
+  server does not age a record by its `at`. D-9251.
+- **A1 (review 4650): the gateway reads a fleet pin as naming a service only when the pin is `live` and its record is `ok` or a
+  bare lane word**; anything else is `kit-lacks-service`. ccd's half: a shadow, kit-less or refused launch writes no credential.
+- **Task 9 gets a second string in `shared/api.ts`**: the digest record's write rule beside the pin's. D-9252.
+- **Task 10's service entry** is an ordinary entry `ccrc-linear=builtin` with `builtin: false` (the flag stays `ccrc`'s alone, so
+  the kit digest is the same on every reader). D-9253.
+
 ### Task 8: ccd mints the credential at each launch
 
 **Files:**
@@ -374,3 +387,30 @@ departures that share a cause; the task note `docs/superpowers/programs/kit/w4-g
   recorded by the Linear entry's answer (`pass` only on its ok, else its word) and each lane is counted apart; and the Live
   confirm's first line is the card's stock one ("Kit gateway stops recording in shadow and acts from its next event."),
   because the Shadow lanes card gives a lane no first line of its own, with the credential sentence as the row's own line.
+
+The programme coordinator issued D-9250 to D-9253 to PR B (run 4658). The task note
+`docs/superpowers/programs/kit/w4-gateway-pr-b.md` §3 lists them row by row.
+
+- **D-9250** (kit-w4-cred-mint-shape): the mint departs from Task 8's words in three ways. `launch-credential-unwritten` joins
+  `KIT_LANE_WORDS` as well as `KIT_LAUNCH_WORDS` and ccd's `KIT_RECORD_WORDS`, so a first launch that records it is tried again
+  at the next spawn instead of being pinned for good (a write that failed is a fact of the box at that moment, not of the pin). At
+  a first launch the credential is minted after the compose passes and before the pin is written, and a pin that cannot be
+  written takes the fresh pair back. A live pin's later spawn removes the last launch's pair before any check, so a relaunch
+  refused for any reason leaves no credential standing.
+- **D-9251** (kit-w4-hand-run-child): `ccd kit-run` no longer `exec`s the launcher (Task 8 and wave 6's note: it did). It runs it
+  as a child so the credential ends with the run (review 4650 m5, decided above): the child is started in the background of a
+  shell with no job control, so it stays in the terminal's foreground process group, with the terminal as its input and SIGINT
+  and SIGQUIT restored, because bash runs a trap only after a foreground child ends and SIGTERM and SIGHUP must be forwarded while
+  it runs. Its 8-day sweep also takes hand records and values a killed run left.
+- **D-9252** (kit-w4-deny-widening): Task 9 named one string in `shared/api.ts`; PR B adds two, each inside an existing line: the
+  value directory in `ACCOUNT_SECRET_PATHS` and the digest record `~/.cc-sessions/*.launchcred` in `ACCOUNT_WRITE_DIRS` (the
+  coordinator's yes: a session could otherwise overwrite a peer's record). The hook also refuses reads that reach the value without
+  naming it (a recursive `grep` or `rg` of the registry or its `kit` directory, the Grep tool on either, a glob that can match
+  `kit/cred`), so one existing open row in `session-hook-account-deny.test.ts` moved from the `kit` directory to `kit/ccrc`.
+- **D-9253** (kit-w4-fleet-shape): Tasks 10 to 12 as built. The service entry is `{name: 'ccrc-linear', version: 'builtin',
+  builtin: false}`, and ccd holds its own list of service entries (`KIT_SERVICE_ENTRIES`, held equal to `GATEWAY_SERVICES` by
+  `kit-pin-compose-parity.test.ts`), because ccd cannot import the TypeScript table. `ccrc-mcp` does not ask `ccrc-api whoami`
+  for its launch: the client resolves it itself (`CCRC_LAUNCH_ID`, else the pane) and reads the value, so `ccrc-mcp` never
+  touches it. The rig measures Claude Code's leg (the package's `.mcp.json` loaded, a tool listed and called) with a stub client;
+  the server's leg (credential, kit, refusal words, no value in any frame) is measured by `ccrc-mcp.test.ts` against a real
+  loopback server, and the fleet-tree scan for a Linear key is that test's and the gateway tests', not the rig's.

@@ -1,0 +1,112 @@
+# Kit wave 13: the credential gateway, PR B (the fleet side)
+
+**Task note** · 2026-12-02 · Run 4658 · Plan: `docs/superpowers/plans/2026-12-02-kit-w4-gateway.md` (Tasks 8 to 12, PR B's
+decisions, D-9250 to D-9253) · PR A's note: `docs/superpowers/programs/kit/w4-gateway.md` · Spec:
+`docs/superpowers/specs/2026-11-27-kit-design.md` (§5, §9, §10)
+
+## In short
+
+A session launched with a live kit, or a person's `ccrc run`, can now reach Linear through ccrc's gateway with no Linear key on
+the fleet box. ccd mints one random launch credential at each live launch and records its sha256 beside the pin. The `ccrc`
+package carries a small MCP server, `ccrc-mcp`, which lists and calls the gateway's tools through `ccrc-api`. The client reads
+the launch's value and sends it only as the credential header. No session's own tools may read the value, write the record or
+run the client's gateway rows. A kit names Linear by adding the built-in package `ccrc-linear` to a layer.
+
+What a launch credential is, plainly: attribution and an accident guard on one Unix user. Any process of that user can read
+another's files and environment, so it is no wall against a session that goes looking. It makes a cross-session use impossible
+by accident, ties every gateway call to one launch rather than to a name any session can type, and is the shape the enterprise
+edition's per-user isolation makes a real boundary.
+
+Every switch stays Shadow: the **Kit gateway** row (PR A) is Shadow, so a call is recorded and never answered until the
+operator sets it Live (§6).
+
+## 1. What was built
+
+| Task | What | Where |
+|---|---|---|
+| 8 | The mint: 32 random bytes, base64url, to `kit/cred/<id>` under the registry (0700/0600, temp file then rename), and `v=1 digest=<sha256> at=<epoch>` to `<id>.launchcred` beside the pin; a hand run's record in `kit/run/hand-<12 hex>.launchcred` with the route's `entries=`. A failed write refuses `launch-credential-unwritten`. `_reg_purge` and `kit-run`'s sweep take stale pairs | `ccd/ccd` (`_kit_cred_mint`, `_kit_spawn_compose`, `cmd_kit_run`, `_reg_purge`), `shared/kit.ts`, `pwa/src/kit/kitWords.ts` |
+| 8 | The record parity: ccd's record lines and hand id held to `parseLaunchRecordLine` and `HAND_LAUNCH_ID_RE` | `server/test/launch-record-parity.test.ts` |
+| 9 | No session reads the value or writes the record: the deny file's Read and Edit rules, the installer's copy, the hook's account arm for every caller | `shared/api.ts` (two strings in existing lines), `ccd/install-session-hooks.sh`, `ccd/session-hook.sh`, `CLAUDE.md` |
+| 10 | The built-in service package `ccrc-linear` in a role or project layer; ccd composes no directory for it; the Overlord takes it; the layer picker offers it as a gateway service | `server/src/kit/decideKit.ts`, `driftOf.ts`, `shared/gateway.ts`, `ccd/ccd` (`KIT_SERVICE_ENTRIES`), `pwa/src/kit/` |
+| 11 | `ccrc-mcp` (MCP over stdio, no dependency), the package's `.mcp.json`, the client's `gateway tools` and `gateway call` rows, and the hook rows that refuse those rows on a session's own Bash | `ccd/kit/ccrc-mcp.mjs`, `ccd/lib/kit-ccrc.json`, `ccd/ccrc`, `ccd/ccrc-api`, `ccd/session-hook.sh` |
+| 12 | The rig measurement of Claude Code's leg (§5) | `server/test/delegation-rig/scenarios-overlord/kit-w4-gateway-linear.json` |
+
+## 2. The carried items
+
+| Item | Decided or done | Held by |
+|---|---|---|
+| A1 (review 4650) | The gateway reads a fleet pin as naming the service only when the pin is `live` and its record is `ok` or a bare lane word; else `kit-lacks-service`. A shadow, kit-less or refused launch writes no credential | `gateway-verdict.test.ts`, `gateway-routes.test.ts`, `ccd-launch-credential.test.ts` (each measured red with its check removed) |
+| m5 (review 4650) | ccd removes a hand run's value and record when the run ends (`kit-run` runs the launcher as a child with an exit trap); the sweep takes what a killed run left after 8 days; the server does not age by `at`. The terminal behaves as before (the coordinator's condition) | `ccd-launch-credential.test.ts`: a SIGTERM to `kit-run` alone reaches the launcher, the exit status is the launcher's (7 gives 7), a launcher killed by SIGKILL still has its pair removed, the launcher's process group is `kit-run`'s, its input is the terminal's, SIGINT is not ignored in it (Linux only) |
+| m-a (review 4657) | The single-definition control plants a real file and runs the holder scan on it | `single-definition/kit-gateway.test.ts` |
+| m-b | The unknown-service call sends no credential, so the title's order claim is tested | `gateway-routes.test.ts` |
+| m-c | The confirm-lines length tautology is replaced by a check that fails when the extra line is dropped | `shadow-lanes-section.test.tsx` |
+| m-d | The budget is charged on the gateway's own pass, before the Linear entry answers, so a call the entry then refuses (`bad-field`, `linear-unavailable`, a Linear rate refusal) still costs one. The test title reads "a call the gateway refused charges no budget", and the doors' limiter comment says so. PR A's note §3 (the "charges only a pass" row) should read the same; this note carries the correction, since PR B does not edit PR A's note | `gateway-routes.test.ts`, `gatewayRoutes.ts` |
+| m-e | `shared/kit.ts`'s header and the grammar comment name `parseKitEntries` | words |
+| m-f | ccd's hand id class and its mint expression are tied to `HAND_LAUNCH_ID_RE`, and the one-owner guard matches either spelling of the class | `launch-record-parity.test.ts`, `single-definition/kit-gateway.test.ts` |
+| m-g | The shadow verdict's `would` is `'pass' \| CheckedWord`, which cannot hold `gateway-budget` or `gateway-shadow` | the type check |
+| F1 (review 4641) | Closed: after a `cd` into `~/.ccrc`, a `find` with no path (`find -delete`, `find -mindepth 1 -delete`) | `session-hook-kit-store-parent.test.ts`, 3 rows per caller |
+| F2 | Closed: an `xargs` writer after a `find .` (`| xargs rm -rf`, `-print0 | xargs -0`, `xargs -a`) | 5 rows per caller |
+| F3 | Closed: `tar -x … -C .` and `unzip … -d .`, and the forms with no target | 4 rows per caller |
+| F4 | Closed, for `~/.ccrc` and `~/.cc-sessions`: `cd -- <dir>` and `cd <dir>/.` | 6 rows per caller |
+| F5 | Closed: an option word after the destination (`cp /srv/pkg . -r`, `rsync /srv/empty/ . -a --delete`) | 3 rows per caller |
+| F6 | Pinned: the registry's `&>` row (`cp x ~/.cc-sessions &> log`) | 1 row per caller |
+| F7 | Correction to wave 6's note (`w3-launch-reads.md` §6): the A8 `TOKEN_DETAIL` follow-up list has six private copies, not five; the sixth is `server/src/coord/docCommentsCoordRoutes.ts` | this note |
+| F8 | Correction to wave 6's note (the F3 row): "4 `&>` rows per caller" is 3 `&>` rows, plus one among the cd rows | this note |
+| F9 | The `kit-run` under-HOME row runs ccd from outside the fixture home, so it goes red with the workdir read reverted on any bash, whether an empty `cd` fails or is a no-op; the comment says exactly that | `ccd-kit-run.test.ts` |
+
+Every refusing row above is run for four callers (a top-level session, its subagent, a child, a child's subagent); the
+credential rows for six (a coordinator and its subagent too). Each group was measured red with its piece reverted, and the
+must-allow corpus (`server/test/fixtures/account-deny/must-allow.json`, eight new open rows) stays open.
+
+## 3. Departures from the plan
+
+| D | Plan said | Built | Why |
+|---|---|---|---|
+| D-9250 | `launch-credential-unwritten` joins the launch and record words | It is also a lane word | A failed write is a fact of the box at that moment: the next spawn tries again instead of the pin refusing for good |
+| D-9250 | — | At a first launch the mint sits after the compose and before the pin; a pin that cannot be written takes the pair back | One record word path for every failure |
+| D-9250 | — | A live pin's spawn removes the last pair before any check | A relaunch refused before the mint would otherwise leave the old credential valid (measured red without it) |
+| D-9251 | `kit-run` execs the launcher | It runs it as a child, with an exit trap and forwarded SIGTERM and SIGHUP | m5: the credential ends with the run; the terminal's behaviour is pinned by tests |
+| D-9252 | One string in `shared/api.ts` | Two, each inside an existing line | The record's write rule (the coordinator's yes): a session could overwrite a peer's record |
+| D-9252 | Refuse reads naming the value file | Also reads that reach it without naming it | A recursive `grep`/`rg` and the Grep tool on the registry or its `kit` directory; one open test row moved to `kit/ccrc` |
+| D-9253 | — | The service entry carries `builtin: false`; ccd holds `KIT_SERVICE_ENTRIES`, held equal to `GATEWAY_SERVICES` | The digest flag stays `ccrc`'s alone on every reader; ccd cannot import the table |
+| D-9253 | `ccrc-mcp` learns its launch from `ccrc-api whoami` | The client resolves the launch and reads the value; `ccrc-mcp` never touches it | One reader of the value |
+| D-9253 | The rig runs the whole chain and scans the fleet tree for the key | The rig measures Claude Code's leg with a stub client; the server leg and the key scan are `ccrc-mcp.test.ts`'s and the gateway tests' | The rig has no loopback ccrc server; see §5 |
+
+## 4. What stays open (the accident guard's named limits)
+
+After a `cd` into `~/.ccrc`: an `xargs` that runs its writer through a shell (`xargs sh -c …`), a `-C.` or `-d.` glued to the
+dot, and an option word after a redirection that follows the destination are not read as writes into it. For the credential
+value: a `grep -r` or `rg` with no path after a `cd` into `~/.cc-sessions` or its `kit`, a recursive `grep` of an ancestor above
+the registry (`~`, the home path, `/`), a `find` of either directory whose `-exec` only reads, an archive or copy of the whole
+registry, and a `..` climb. As everywhere in the account arm: `bash -c` with an assembled string, another interpreter or a script
+file runs past it. CLAUDE.md's account bullet names these.
+
+A `kit-run` killed by SIGKILL leaves its pair until the next hand run's sweep takes it after 8 days. A `kit/cred` that is itself a
+link is followed by the mint's `mkdir -p`, as the composer's writes already are; no session may write there.
+
+## 5. The rig measurement (Task 12)
+
+RIG-RESULTS-PENDING
+
+## 6. How the operator arms it (one item)
+
+1. Open the Kit page. In the plain role's layer, add **ccrc-linear (gateway service)** and save.
+2. Open Settings, Shadow lanes, and set **Kit gateway** to **Live**. Read its confirm: the gateway line on the Kit page is the
+   shadow record to read first, and the credential sentence says what the credential is and is not.
+3. On the fleet box, in a project directory, run `ccrc run` and ask Claude to read one Linear issue by its id.
+4. The checkpoint is met when (a) Claude's answer carries the issue, (b) the Kit page's gateway line shows that call passed, in
+   live, for the hand launch's id (`hand-` and 12 hex), and (c) the fleet box holds no `~/.ccrc/linear/` and no Linear key file. A
+   read writes no Linear journal row (the journal records writes only, and a hand launch may only read). To undo: set **Kit
+   gateway** back to **Shadow**, and remove `ccrc-linear` from the layer.
+
+## 7. Tests run (all through `ccrc test`)
+
+TESTS-PENDING
+
+## 8. Process notes
+
+- One implementer subagent appended a test block to `server/test/kit-pin-compose-parity.test.ts` with a shell heredoc, against the
+  rule that file text goes through the Edit and Write tools; the content is as intended. The same subagent edited PR A's note for
+  m-d; that edit was reverted and the correction is carried here (§2).
+- One mail of mine was refused by the session hook's account arm because its body spelt a registry glob path in prose; it was
+  reported, and sent with the paths worded instead.
