@@ -5701,7 +5701,9 @@ fi
 # `~/.cc-sessions/kit`, the Grep tool on either, and after a `cd` into either a relative name or glob that can reach it or a
 # `grep`/`rg` of `.` (the kit directory's other files, its listing, the package and a run's settings file stay readable;
 # not covered, review 4677 F8: after that `cd`, a `grep -r` or `rg` with no path or of a relative directory such as `kit`,
-# and a `find`; a `find` of either directory piped into `xargs cat` (its `-exec cat` is refused for an absolute root);
+# and a `find`; a `find` of `~/.cc-sessions` itself with any reading `-exec` (`cat`, `head`) or piped into `xargs cat`, which
+# recurses into `kit/cred` (review 4683 B1: this row reads no `find`; for a `find` of `~/.cc-sessions/kit` a reading
+# `-exec` is refused by the kit package's write arm, as a find naming the package, not here, and a pipe into `xargs cat` is open);
 # `egrep -r`, `fgrep -r`, `ack` and `ag`; a glob or brace in the grep root (`ki?`, `{kit,run}`); a recursive `grep` of an
 # ancestor above the registry (`~`, `/`); an archive or copy of the whole registry; and a `..` climb into it), a write under
 # `~/.cc-sessions/.auth` or `.accounts`, a write of the roster `~/.ccrc/accounts.json` or its mirror `accounts.sh`

@@ -273,9 +273,9 @@ ${tail}
 `, { mode: 0o755 });
 };
 const KIT_RUN_ARGS = (): string[] => [CCD, 'kit-run', '--kit', PLAIN, '--wrapper', 'claude-a', '--workdir', WORK()];
-const kitRun = (input = ''): { code: number; stderr: string } => {
+const kitRun = (input = '', extraEnv: Record<string, string> = {}): { code: number; stderr: string } => {
   const r = spawnSyncGroup('bash', KIT_RUN_ARGS(), {
-    env: ghContainedEnv(h.home, h.env(), { systemd: true, tmux: true, net: true }), cwd: h.home, encoding: 'utf8', timeout: 60_000, input,
+    env: { ...ghContainedEnv(h.home, h.env(), { systemd: true, tmux: true, net: true }), ...extraEnv }, cwd: h.home, encoding: 'utf8', timeout: 60_000, input,
   });
   return { code: r.status ?? -1, stderr: r.stderr ?? '' };
 };
@@ -381,6 +381,8 @@ exit 5`);
       expect(await waitFor(dir('got-int')), 'the launcher saw the SIGINT').toBe(true);
       await new Promise((r) => setTimeout(r, 300));
       expect(child.exitCode, 'kit-run is still running after the SIGINT').toBeNull();
+      expect(child.signalCode, 'kit-run was not ended by a signal either (review 4683 A2)').toBeNull();
+      expect(() => process.kill(child.pid!, 0), 'kit-run\'s process still exists').not.toThrow();
       expect(handPairs().length, 'the value and the record still stand while the launcher runs').toBe(2);
       fs.writeFileSync(dir('release'), '');
       const code = await Promise.race([done, new Promise<'hung'>((r) => setTimeout(() => r('hung'), 20_000))]);
@@ -399,6 +401,34 @@ while :; do :; done`);
       const code = await Promise.race([done, new Promise<'hung'>((r) => setTimeout(() => r('hung'), 20_000))]);
       expect(code).toBe(0);
       expect(handPairs()).toEqual([]);
+    } finally { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } }
+  }, 40_000);
+
+  it('review 4683 B2: under POSIX mode (POSIXLY_CORRECT set) the status is still the launcher\'s own (7), never 127', () => {
+    launcher('exit 7');
+    const r = kitRun('', { POSIXLY_CORRECT: '1' });
+    expect(r.code, r.stderr).toBe(7);
+    expect(r.stderr, 'no "not a child" line from a second wait').not.toMatch(/not a child/);
+    expect(handPairs()).toEqual([]);
+  });
+
+  it('review 4683: a SIGHUP sent to kit-run alone reaches the launcher; the pair stands while it lives; the status is its own', async () => {
+    launcher(`trap 'echo hup > "$HOME/got-hup"' HUP
+echo $PPID > "$HOME/kit-run-pid"
+while [ ! -e "$HOME/release" ]; do sleep 0.1; done
+exit 6`);
+    const { child, done } = await startKitRun();
+    try {
+      process.kill(child.pid!, 'SIGHUP');   // the process alone, never its group
+      expect(await waitFor(dir('got-hup')), 'the launcher saw the SIGHUP').toBe(true);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(child.exitCode, 'kit-run is still running after the SIGHUP').toBeNull();
+      expect(child.signalCode, 'kit-run was not ended by the SIGHUP').toBeNull();
+      expect(handPairs().length, 'the value and the record still stand while the launcher runs').toBe(2);
+      fs.writeFileSync(dir('release'), '');
+      const code = await Promise.race([done, new Promise<'hung'>((r) => setTimeout(() => r('hung'), 20_000))]);
+      expect(code, 'the status is the launcher\'s own').toBe(6);
+      expect(handPairs(), 'the pair goes when the launcher ends').toEqual([]);
     } finally { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } }
   }, 40_000);
 

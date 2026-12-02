@@ -48,8 +48,8 @@
 # does not (a refusal); it also needs `jq`, and refuses unsent without it.
 #
 # THE LAUNCH CREDENTIAL (Kit W4, Task 11). The two `gateway` rows are the credential gateway's, and their one caller is
-# ccrc's own tool server, `ccrc-mcp` (the ccrc package's `bin/ccrc-mcp.mjs`); the session hook refuses them on every
-# session's shell. A launch credential is attribution and an accident guard on one Unix user, not a wall: any process of
+# ccrc's own tool server, `ccrc-mcp` (the ccrc package's `bin/ccrc-mcp.mjs`); the session hook refuses them on every fleet
+# session's shell, and not in a hand run (`ccrc run`), the person's own session, where it finds no fleet session. A launch credential is attribution and an accident guard on one Unix user, not a wall: any process of
 # that user can read another's files and environment, so it is no wall against a session that goes looking. It makes a
 # cross-session use impossible by accident, ties every gateway call to one launch rather than to a name any session can
 # type, and is the shape the enterprise edition's per-user isolation makes a real boundary. The launch is `CCRC_LAUNCH_ID`

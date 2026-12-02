@@ -46036,16 +46036,27 @@ cmd_kit_run() {   # --kit <v1:live:plain:…> --wrapper <lane> --workdir <dir>
   _kit_cred_mint "$hid" "$list" || die "kit-run: kit refused: launch-credential-unwritten; nothing was launched"
   # The two literal paths, fixed into the trap now (the trap may run after this function's locals are gone).
   trap "rm -f -- $(printf '%q %q' "$REG/kit/cred/$hid" "$run/$hid.launchcred")" EXIT
-  trap '[[ -z "${KIT_RUN_PID-}" ]] || kill -TERM "$KIT_RUN_PID" 2>/dev/null' TERM
-  trap '[[ -z "${KIT_RUN_PID-}" ]] || kill -HUP "$KIT_RUN_PID" 2>/dev/null' HUP
-  trap ':' INT   # the terminal's Ctrl-C reached the launcher too: wait for it
+  # The traps read these two globals, so neither is ever a value from the person's environment (review 4683 B6). A trapped
+  # signal sets KIT_RUN_SIG, which tells the wait loop below that its `wait` was cut short rather than given a status.
+  unset KIT_RUN_PID KIT_RUN_SIG
+  trap 'KIT_RUN_SIG=1; [[ -z "${KIT_RUN_PID-}" ]] || kill -TERM "$KIT_RUN_PID" 2>/dev/null' TERM
+  trap 'KIT_RUN_SIG=1; [[ -z "${KIT_RUN_PID-}" ]] || kill -HUP "$KIT_RUN_PID" 2>/dev/null' HUP
+  trap 'KIT_RUN_SIG=1' INT   # the terminal's Ctrl-C reached the launcher too: wait for it
   cd -- "$workdir" || die "kit-run: cannot enter the workdir"
   # The flags are ccd's own composition, single-quoted for a shell command line as the spawn line splices them.
   ( trap - INT QUIT; eval "CCRC_LAUNCH_ID=\$hid exec \"\$WRAPPER_DIR/\$wrapper\" $KIT_SPAWN_FLAGS" ) 0<&0 &
   KIT_RUN_PID=$!
-  local rc=0
-  while :; do wait "$KIT_RUN_PID"; rc=$?; kill -0 "$KIT_RUN_PID" 2>/dev/null || break; done   # a trapped signal ends `wait` early
-  wait "$KIT_RUN_PID"; rc=$?   # the launcher's own saved status, never a forwarded signal's 128+n (review 4677 F4)
+  # The launcher's own status (review 4677 F4, 4683 B2): a `wait` a trapped signal cut short is followed by another, which
+  # returns the status bash saved for the launcher if it has ended meanwhile; a `wait` that returned with no signal is the
+  # launcher's status and ends the loop. Only a repeat `wait` may meet a launcher already waited for (a signal that came as
+  # it ended), and its 127 then, under `bash --posix` or POSIXLY_CORRECT, keeps the status the first one returned.
+  local rc r again=
+  while :; do
+    KIT_RUN_SIG=; wait "$KIT_RUN_PID" 2>/dev/null; r=$?
+    [[ -n "$again" && "$r" -eq 127 ]] || rc=$r
+    [[ -n "$KIT_RUN_SIG" ]] || break
+    again=1
+  done
   exit "$rc"
 }
 

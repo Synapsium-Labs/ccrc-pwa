@@ -86,8 +86,9 @@ Ledger: `docs/superpowers/programs/kit.md`. Wave 6's notes: `docs/superpowers/pr
 6. **A session's Bash reading or printing the credential** (`cat`, `head`, `cp` of `~/.cc-sessions/kit/cred/*`, or
    `ccrc-api gateway call` typed by hand). Expected: refused by the hook for a top-level session, a coordinator, a child
    and each one's subagent, and by the deny file's Read rule. Tests in Tasks 9 and 11. These are fleet sessions: a hand
-   run (`ccrc run`) is the person's own session and gets no session hook and no account deny file, in this wave as
-   before, so its value is guarded by its file mode alone, a known limit (review 4677 F3).
+   run (`ccrc run`) is the person's own session: the session hook runs there but finds no fleet session and refuses
+   nothing, and no account deny file is passed, in this wave as before, so its value is guarded by its file mode alone, a
+   known limit (review 4677 F3, 4683 B4).
 
 ---
 
@@ -416,7 +417,9 @@ The programme coordinator issued D-9250 to D-9253 to PR B (run 4658). The task n
   touches it. The rig measures Claude Code's leg (the package's `.mcp.json` loaded, a tool listed and called) with a stub client;
   the server's leg (credential, kit, refusal words, no value in any frame) is measured by `ccrc-mcp.test.ts` against a real
   loopback server. The scan for the Linear key is that test's too (fix round 1, review 4677 F2): after a fleet call and a
-  hand call that reached the Linear stand-in, no file of the fixture HOME outside the server's slot store
-  (`~/.ccrc/linear/`), which holds the registry, the credentials, records and pins and the client's logs, no MCP frame and
-  no stderr of the tool server holds a byte of the fixture key, and a planted copy is found. No Claude Code transcript is
+  hand call that reached the Linear stand-in with the fixture key, no regular file present in the fixture HOME (which
+  holds the registry, the credentials, records and pins and the client's logs) outside the server's slot store
+  (`~/.ccrc/linear/`), no MCP frame and no stderr of the tool server holds the whole key as text, and planted copies are
+  found (fix round 2, review 4683 A5, A6: a truncated, base64 or hex copy, a file behind a link and the client's temp
+  file outside the HOME are not scanned). No Claude Code transcript is
   scanned: none exists in that test, and the rig's run, which has one, holds no Linear key anywhere (its client is a stub).

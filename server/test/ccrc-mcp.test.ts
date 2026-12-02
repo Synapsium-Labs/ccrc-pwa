@@ -388,13 +388,15 @@ describe('each refusal word is the tool error\'s whole text', () => {
   });
 });
 
-// ─── Task 12's key scan: the fleet side holds no byte of the Linear key ────────────────────────────────────────────
+// ─── Task 12's key scan: the fleet side holds no copy of the Linear key ───────────────────────────────────────────
 //
 // The fixture HOME stands for both boxes: the server's Linear slot store (`~/.ccrc/linear/`, the one place the key may be)
 // and the fleet side (the registry with its credentials, records and pins, the client's home, its logs). After calls that
-// reached Linear, every file of that HOME outside the slot store, every MCP frame and the tool server's stderr is searched
-// for the fixture key's bytes. No Claude Code runs here, so there is no transcript to scan; the rig's run, which has one,
-// holds no Linear key anywhere (its client is a stub), so a scan there would be vacuous.
+// reached Linear with the key, every regular file present in that HOME outside the slot store, every MCP frame and the tool
+// server's stderr is searched for the whole fixture key as text. What it does not see (review 4683 A5): a truncated, base64
+// or hex copy, a file behind a link, and the client's per-call temp file under TMPDIR, outside the HOME, which its own exit
+// trap removes. No Claude Code runs here, so there is no transcript to scan; the rig's run, which has one, holds no Linear
+// key anywhere (its client is a stub), so a scan there would be vacuous.
 
 /** Every regular file under `root` (links are not followed), less `skip` and what is under it, whose bytes hold `needle`. */
 function holdersOf(root: string, needle: string, skip: string): string[] {
@@ -413,17 +415,19 @@ function holdersOf(root: string, needle: string, skip: string): string[] {
 }
 const slotStore = (g: Rig): string => path.join(g.r.ccrcDir, 'linear');
 
-describe('Task 12: after calls that reached Linear, the fleet side holds no byte of the Linear key', () => {
+describe('Task 12: after calls that reached Linear, the fleet side holds no copy of the Linear key', () => {
   it('a fleet call and a hand call: no file of the fixture HOME outside the slot store, no frame and no stderr holds the key', async () => {
     const g = await rig();
-    expect(holdersOf(g.r.ccrcDir, WS.a.key, ''), 'the slot store holds the key (the scan can see it)').not.toEqual([]);
+    expect(holdersOf(slotStore(g), WS.a.key, ''), 'the slot store holds the key (the scan can see it)').not.toEqual([]);
     g.fleet();
     const fleet = mcp(g);
     expect((await callTool(fleet, 'linear_issue', { id: 'AAA-12' })).isError).toBe(false);
     g.hand();
     const hand = mcp(g, { CCRC_LAUNCH_ID: HAND, TMUX_PANE: undefined });
     expect((await callTool(hand, 'linear_issue', { id: 'AAA-12' })).isError).toBe(false);
-    expect(g.r.calls.filter((c) => c.op === 'Issue').length, 'both calls reached the Linear stand-in').toBe(2);
+    const issueCalls = g.r.calls.filter((c) => c.op === 'Issue');
+    expect(issueCalls.length, 'both calls reached the Linear stand-in').toBe(2);
+    for (const c of issueCalls) expect(c.authorization.includes(WS.a.key), 'each call reached Linear with the fixture key (review 4683 A4)').toBe(true);
     expect(holdersOf(g.home, WS.a.key, slotStore(g)), 'a fleet-side file holds the Linear key').toEqual([]);
     for (const s of [fleet, hand]) {
       expect(s.out.filter((l) => l.includes(WS.a.key)), 'an MCP frame holds the Linear key').toEqual([]);
@@ -431,12 +435,13 @@ describe('Task 12: after calls that reached Linear, the fleet side holds no byte
     }
   });
 
-  it('control: a copy of the key planted in the registry, or in a log beside the client, is found', async () => {
+  it('control: a copy of the key planted in the registry, beside the client, or under ~/.ccrc outside the slot store, is found', async () => {
     const g = await rig();
     fs.mkdirSync(path.join(g.reg, 'kit', 'run'), { recursive: true });
     fs.writeFileSync(path.join(g.reg, 'kit', 'run', 'planted.log'), `x ${WS.a.key} y\n`);
     fs.writeFileSync(path.join(g.home, 'curl-argv'), `--header ${WS.a.key}\n`);
-    expect(holdersOf(g.home, WS.a.key, slotStore(g))).toEqual(['.cc-sessions/kit/run/planted.log', 'curl-argv']);
+    fs.writeFileSync(path.join(g.r.ccrcDir, 'planted.log'), `${WS.a.key}\n`);   // review 4683 A3: the skip is the slot store, not ~/.ccrc
+    expect(holdersOf(g.home, WS.a.key, slotStore(g))).toEqual(['.cc-sessions/kit/run/planted.log', '.ccrc/planted.log', 'curl-argv']);
   });
 });
 
