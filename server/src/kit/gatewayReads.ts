@@ -8,21 +8,18 @@
 // the gateway's verdict reads as never a pass) BEFORE any path is built, so no caller's text reaches a path join.
 import path from 'node:path';
 import { isRegistryId } from '../../../shared/api.js';
-import { parseLaunchRecordLine, type LaunchRecord } from '../../../shared/gateway.js';
+import { HAND_LAUNCH_ID_RE, parseLaunchRecordLine, type LaunchRecord } from '../../../shared/gateway.js';
 import type { KitPin } from '../../../shared/kit.js';
 import type { FleetIO } from '../io.js';
 import { kitPinOf } from '../registry.js';
 import type { Measured } from './gatewayVerdict.js';
-
-/** A hand run's launch id, as `ccd kit-run` mints it: `hand-` and 12 lowercase hex. */
-const HAND_ID = /^hand-[0-9a-f]{12}$/;
 
 const badId = (what: string): Measured<never> => ({ kind: 'unmeasured', detail: `the ${what} id is not of its grammar` });
 
 /** A launch's record: `$REG/<id>.launchcred` for a fleet launch (a registry id), `$REG/kit/run/<id>.launchcred` for a hand run
  *  (`hand-<12 hex>`). A fleet record carries no entries (its kit is its pin), so one that does is not of its grammar. */
 export async function readLaunchRecord(io: Pick<FleetIO, 'readFileMeasured'>, reg: string, launch: { kind: 'fleet' | 'hand'; id: string }): Promise<Measured<LaunchRecord>> {
-  if (launch.kind === 'hand' ? !HAND_ID.test(launch.id) : !isRegistryId(launch.id)) return badId(launch.kind === 'hand' ? 'hand launch' : 'session');
+  if (launch.kind === 'hand' ? !HAND_LAUNCH_ID_RE.test(launch.id) : !isRegistryId(launch.id)) return badId(launch.kind === 'hand' ? 'hand launch' : 'session');
   const file = launch.kind === 'hand' ? path.join(reg, 'kit', 'run', `${launch.id}.launchcred`) : path.join(reg, `${launch.id}.launchcred`);
   const r = await io.readFileMeasured(file);
   if (!r.ok) return r.reason === 'absent' ? { kind: 'absent' } : { kind: 'unmeasured', detail: 'the launch record on the fleet box could not be read' };

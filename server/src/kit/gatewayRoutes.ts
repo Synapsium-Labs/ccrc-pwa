@@ -24,11 +24,14 @@
 // (`budgetAfter`) and the input's mapping onto the proxy's request (`gatewayLinearParts`) are `gatewayVerdict.ts`'s. A pass in
 // live is answered by the Linear proxy's in-process entry (`linear/proxyRoutes.ts#linearProxyAnswer`), the one owner of the key,
 // the buckets, the policy point and the journal; this file holds no Linear client and no key. Shadow answers `gateway-shadow`
-// with what live would have done, and calls nothing. Both doors are POSTs, so the one answer hook masks every answer.
+// with the word live would have reached before its budget, which shadow neither checks nor spends, and calls nothing. Both doors
+// are POSTs, so the one answer hook masks every answer.
 //
-// THE RECORD. Every call verdict, in either lane, is kept in one in-memory ring (`GatewayShadowRing`, the last 200, with counts
-// since the server started), which `GET /api/kit` answers as `gateway`. A row names the launch, the service and tool (only when
-// the gateway offers them), the lane and the outcome word: never the credential, its digest or the input. A restart empties it.
+// THE RECORD. Every call verdict, in either lane, is kept in one in-memory ring (`GatewayShadowRing`, the last 200, with each
+// lane's counts since the record began: its first call or first read), which `GET /api/kit` answers as `gateway`. A live call
+// that passed is recorded by the service's answer (`gatewayAnswerOutcome`). A row names the launch, the service and tool (only
+// when the gateway offers them), the lane and the outcome word: never the credential, its digest or the input. A restart
+// empties it.
 //
 // THE CREDENTIAL. Its value is hashed (sha256) and compared to the record's digest by `timingSafeEqual`, and then dropped: it is
 // never in a refusal detail, a log line, the ring or the journal (`gateway-routes.test.ts` holds that across every outcome).
@@ -44,7 +47,7 @@ import { refuseRateLimited, refuseRoute } from '../refuse.js';
 import { emptyBudgetState, type BudgetState } from './gatewayBudget.js';
 import { readLaunchRecord, readPinFresh } from './gatewayReads.js';
 import {
-  gatewayCallBodyOf, gatewayCallVerdict, gatewayCallerOf, gatewayLinearParts, gatewayToolsVerdict,
+  gatewayAnswerOutcome, gatewayCallBodyOf, gatewayCallVerdict, gatewayCallerOf, gatewayLinearParts, gatewayToolsVerdict,
   type GatewayCaller, type GatewayLaunchFacts,
 } from './gatewayVerdict.js';
 
@@ -72,10 +75,11 @@ export interface GatewayDeps {
   now: () => number;
 }
 
-/** The gateway's in-memory record (open choice 6): the newest verdicts and the count of each outcome since it was made. */
+/** The gateway's in-memory record (open choice 6): the newest verdicts and each lane's count of each outcome since it began. The
+ *  lanes are counted apart (review 4650 m2), so a flip never mixes shadow's would-pass with live's passed. */
 export class GatewayShadowRing {
   private readonly rows: GatewayRecordRow[] = [];
-  private readonly counts = new Map<string, number>();
+  private readonly counts = { live: new Map<string, number>(), shadow: new Map<string, number>() };
   private began: number | null = null;
   /** `clock` is read once, at the first record or view, never when the ring is made: a server is built before every rig hands it
    *  a clock, and registration reads none (as every other route's clock). */
@@ -90,11 +94,13 @@ export class GatewayShadowRing {
     this.since();
     this.rows.unshift(row);
     if (this.rows.length > this.size) this.rows.length = this.size;
-    this.counts.set(row.outcome, (this.counts.get(row.outcome) ?? 0) + 1);
+    const lane = this.counts[row.lane];
+    lane.set(row.outcome, (lane.get(row.outcome) ?? 0) + 1);
   }
 
   view(): GatewayRecordView {
-    return { counts: Object.fromEntries(this.counts), last: this.rows.map((r) => ({ ...r, launch: { ...r.launch } })), since: this.since() };
+    const counts = { live: Object.fromEntries(this.counts.live), shadow: Object.fromEntries(this.counts.shadow) };
+    return { counts, last: this.rows.map((r) => ({ ...r, launch: { ...r.launch } })), since: this.since() };
   }
 }
 
@@ -114,7 +120,9 @@ const same = (a: string, b: string): boolean => {
   return x.length === y.length && timingSafeEqual(x, y);
 };
 
-/** The credential the request presented: one header value, or null (none, empty, or the header sent twice). */
+/** The credential the request presented: its header's value, or null (none, or empty). Node joins a custom header sent twice into
+ *  one value (`, ` over a socket, measured; `,` through Fastify's inject), so a doubled header is a value no record matches: it
+ *  is refused `launch-credential-mismatch`, fail-closed (`gateway-routes.test.ts`, the doubled-header case). */
 const presentedOf = (req: FastifyRequest): string | null => {
   const v = req.headers[LAUNCH_CREDENTIAL_HEADER];
   return typeof v === 'string' && v !== '' ? v : null;
@@ -188,24 +196,25 @@ export function registerGatewayRoutes(app: FastifyInstance, deps: GatewayDeps): 
     const decided = gatewayCallVerdict({ ...launch, service, tool, lane }, budget, now, digestOf, same);
     budget = decided.budget;
     const v = decided.verdict;
-    ring.record({
-      at: now, launch: { kind: caller.kind, id: caller.id }, ...offered(service, tool), lane,
-      outcome: v.kind === 'pass' ? 'pass' : v.kind === 'shadow' ? v.would : v.word,
-    });
+    const record = (outcome: string): void => ring.record({ at: now, launch: { kind: caller.kind, id: caller.id }, ...offered(service, tool), lane, outcome });
 
-    if (v.kind === 'shadow') return refuseRoute(reply, 'gateway-shadow', { would: v.would });
+    if (v.kind === 'shadow') { record(v.would); return refuseRoute(reply, 'gateway-shadow', { would: v.would }); }
     if (v.kind === 'refused') {
+      record(v.word);
       if (v.retryAfterS !== undefined) reply.header('retry-after', String(v.retryAfterS));
       return refuseRoute(reply, v.word, identityDetail(launch));
     }
+    // A pass is recorded by what the service answered, never before it (review 4650 m1): `pass` only on its ok, else its own word.
     const parts = gatewayLinearParts(v.tool.verb, input);
     let answer: LinearProxyAnswer;
     try {
       answer = await deps.linear({ verb: v.tool.verb, who: { id: caller.id, uuid: caller.kind === 'fleet' ? caller.uuid : null }, ...parts });
     } catch {
+      record('internal');
       console.warn('ccrc-server: gateway: the Linear proxy entry failed on a call that passed the gateway');
       return refuseRoute(reply, 'internal');
     }
+    record(gatewayAnswerOutcome(answer.status, answer.payload));
     for (const [name, value] of Object.entries(answer.headers)) reply.header(name, value);
     return reply.code(answer.status).send(answer.payload);
   });

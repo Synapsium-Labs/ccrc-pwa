@@ -351,4 +351,26 @@ and approvals (later).
 
 ## Deviations found
 
-None yet. A number issued to this wave is defined here, in the commit that first names it.
+The programme coordinator issued D-9239 to D-9242 to this wave (run 4639, fix round 1 of review 4650). Each groups the
+departures that share a cause; the task note `docs/superpowers/programs/kit/w4-gateway.md` §3 lists them row by row.
+
+- **D-9239** (kit-w4-door-shape): the doors are built the way the census and the Linear proxy's doors are, not as the plan
+  drew them. The budget state and the record live inside `registerGatewayRoutes`, one per server, not in `index.ts`; each
+  registration passes its own `checkMailToken` verdict to `onRequest` (no `opts(route)` helper), so the census reads each as a
+  box-token lane; both doors carry the proxy's outer limiter (1200 a minute) and answer Fastify's body errors in ccrc's
+  refusal words; and the other-lanes census gains the `linear-entry` door class for the call door, whose live pass reaches
+  `linearProxyAnswer`'s one `refuseOtherLane`, while the tools door is `stays-open`.
+- **D-9240** (kit-w4-attribution-first): a fleet launch's attribution is the box-token lanes' check, read before the
+  credential and never shadowed. So Review Focus 4 and Task 5 Step 1 answer differently from what they say: with the fleet
+  box unreadable, a fleet launch answers the attribution's `registry-unmeasurable` (a hand launch, which has no attribution,
+  still answers `launch-credential-unmeasured`), and an attribution refusal is refused in both lanes, where the plan's verdict
+  order says refusals above the lane step are shadowed. Both fail shut and call no service.
+- **D-9241** (kit-w4-proxy-owns-its-clock): the gateway does not hand the entry its request's start, so the entry's
+  twenty-second budget starts at the entry (the proxy's own routes are unchanged), and the live checkpoint is met by the Kit
+  page's gateway line showing the hand read passed, not by a journal row, because a Linear read writes none.
+- **D-9242** (kit-w4-record-before-live): what the operator reads before going Live differs from the plan's words. The tools
+  door records nothing and spends no budget, and offers a hand launch its read tools only; shadow records the word live would
+  reach before its budget, which shadow neither checks nor spends, so `gateway-budget` appears only in live; a live pass is
+  recorded by the Linear entry's answer (`pass` only on its ok, else its word) and each lane is counted apart; and the Live
+  confirm's first line is the card's stock one ("Kit gateway stops recording in shadow and acts from its next event."),
+  because the Shadow lanes card gives a lane no first line of its own, with the credential sentence as the row's own line.

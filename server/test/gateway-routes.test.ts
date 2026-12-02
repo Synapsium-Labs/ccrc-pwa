@@ -112,7 +112,7 @@ const expectWord = (res: LightMyRequestResponse, word: string): void => {
 };
 
 describe('each refusal word, end to end, with its status', () => {
-  it('the service and tool words, before anything is read', async () => {
+  it('the service and tool words, decided before the credential (the door reads the launch first; here every read succeeds)', async () => {
     const g = await goodRig({ live: true });
     expectWord(await g.call({ ...fleetBody('linear_issue'), service: 'jira' }), 'unknown-service');
     expectWord(await g.call(fleetBody('linear_delete')), 'unknown-tool');
@@ -142,6 +142,11 @@ describe('each refusal word, end to end, with its status', () => {
     g.handRecord(recordLine());
     expectWord(await g.call(handBody('linear_issue', { id: 'AAA-12' })), 'kit-lacks-service');
     expect(g.r.calls).toEqual([]);
+    // No pin at all: a rig whose fleet launch has its record and never had a pin written.
+    const bare = await gwRig({ live: true });
+    bare.fleetRecord(recordLine());
+    expectWord(await bare.call(fleetBody('linear_issue', { id: 'AAA-12' })), 'kit-lacks-service');
+    expect(bare.r.calls).toEqual([]);
   });
 
   it('hand-write-refused for every write tool of a hand launch, with no Linear call', async () => {
@@ -284,7 +289,7 @@ describe('shadow records and calls nothing', () => {
     const kit = await g.r.app.inject({ method: 'GET', url: '/api/kit' });
     expect(kit.statusCode, kit.body).toBe(200);
     const gw = json(kit)['gateway'];
-    expect(gw.counts).toEqual({ pass: 1, 'launch-credential-mismatch': 1, 'hand-write-refused': 1 });
+    expect(gw.counts).toEqual({ live: {}, shadow: { pass: 1, 'launch-credential-mismatch': 1, 'hand-write-refused': 1 } });
     expect(gw.last.map((x: { outcome: string; lane: string }) => [x.outcome, x.lane])).toEqual([
       ['hand-write-refused', 'shadow'], ['launch-credential-mismatch', 'shadow'], ['pass', 'shadow']]);
     expect(gw.last[2]).toMatchObject({ launch: { kind: 'fleet', id: SESSION }, service: 'linear', tool: 'linear_issue' });
@@ -436,6 +441,64 @@ describe("the Linear programme's conditions: a hand launch reaches the entry onl
   });
 });
 
+describe('fix round 1 (review 4650 m1, m2): a live call is recorded by what the Linear entry answered', () => {
+  const ready = async (): Promise<Direct> => {
+    const d = await direct();
+    d.files.set(FLEET_PATH, { ok: true, content: recordLine() });
+    d.files.set(PIN_PATH, { ok: true, content: pinLine([CCRC, LINEAR]) });
+    return d;
+  };
+
+  it('an ok answer is recorded pass; an entry refusal is recorded under its own word, never as pass', async () => {
+    const d = await ready();
+    expect((await send(d, fleetBody('linear_issue', { id: 'AAA-12' }))).statusCode).toBe(200);
+    d.linear.mockResolvedValueOnce({ status: 503, payload: { ok: false, error: 'linear-unavailable' }, headers: {} });
+    expect((await send(d, fleetBody('linear_issue', { id: 'AAA-12' }))).statusCode).toBe(503);
+    d.linear.mockResolvedValueOnce({ status: 502, payload: { ok: false, error: 'Free Text That Is No Word' }, headers: {} });
+    expect((await send(d, fleetBody('linear_issue', { id: 'AAA-12' }))).statusCode).toBe(502);
+    const v = d.ring.view();
+    expect(v.last.map((r) => r.outcome)).toEqual(['http-502', 'linear-unavailable', 'pass']);
+    expect(v.counts).toEqual({ live: { pass: 1, 'linear-unavailable': 1, 'http-502': 1 }, shadow: {} });
+  });
+
+  it('an entry that throws is recorded internal, and answers internal', async () => {
+    const d = await ready();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    d.linear.mockRejectedValueOnce(new Error('fixture failure'));
+    expect(json(await send(d, fleetBody('linear_issue', { id: 'AAA-12' })))['error']).toBe('internal');
+    expect(d.ring.view().counts.live).toEqual({ internal: 1 });
+  });
+
+  it('through the real proxy entry: a field out of its grammar is recorded bad-field in live, not pass', async () => {
+    const g = await goodRig({ live: true });
+    expect(json(await g.call(fleetBody('linear_issue', { id: 'not an id' })))['error']).toBe('bad-field');
+    const gw = json(await g.r.app.inject({ method: 'GET', url: '/api/kit' }))['gateway'];
+    expect(gw.counts).toEqual({ live: { 'bad-field': 1 }, shadow: {} });
+  });
+
+  it('the lanes are counted apart: shadow would-pass and live pass never share a count', () => {
+    const ring = new GatewayShadowRing(() => 1);
+    const row = { at: 1, launch: { kind: 'hand' as const, id: HAND }, service: 'linear', tool: 'linear_issue', outcome: 'pass' };
+    ring.record({ ...row, lane: 'shadow' });
+    ring.record({ ...row, lane: 'shadow' });
+    ring.record({ ...row, lane: 'live' });
+    expect(ring.view().counts).toEqual({ live: { pass: 1 }, shadow: { pass: 2 } });
+  });
+});
+
+describe('review 4650 m9: a credential header sent twice', () => {
+  it('reads as one joined value no record matches: launch-credential-mismatch, fail-closed, no Linear call', async () => {
+    const d = await direct();
+    d.files.set(HAND_PATH, { ok: true, content: recordLine(CRED_DIGEST, [CCRC, LINEAR]) });
+    const res = await d.app.inject({
+      method: 'POST', url: '/api/gateway/call',
+      headers: { 'x-ccrc-mail-token': PROXY_TOKEN, [LAUNCH_CREDENTIAL_HEADER]: [CRED, CRED] }, payload: handBody('linear_issue', { id: 'AAA-12' }),
+    });
+    expectWord(res, 'launch-credential-mismatch');
+    expect(d.linear).not.toHaveBeenCalled();
+  });
+});
+
 describe('a refused call charges no budget', () => {
   it('61 refused calls (kit-lacks-service), then a good call of the same launch still passes', async () => {
     const d = await direct();
@@ -464,7 +527,7 @@ describe('a refused call charges no budget', () => {
 });
 
 describe('the record (GatewayShadowRing)', () => {
-  it('keeps the newest verdicts, newest first, up to its size, and counts every one since it was made', () => {
+  it('keeps the newest verdicts, newest first, up to its size, and counts every one since its first record', () => {
     let wall = 7;
     const ring = new GatewayShadowRing(() => wall);
     for (let i = 0; i < GATEWAY_RECORD_SIZE + 5; i += 1) {
@@ -474,7 +537,7 @@ describe('the record (GatewayShadowRing)', () => {
     const v = ring.view();
     expect(v.last).toHaveLength(GATEWAY_RECORD_SIZE);
     expect(v.last[0]!.at).toBe(GATEWAY_RECORD_SIZE + 4);
-    expect(v.counts).toEqual({ pass: 103, 'kit-lacks-service': 102 });
+    expect(v.counts).toEqual({ live: {}, shadow: { pass: 103, 'kit-lacks-service': 102 } });
     expect(v.since).toBe(7);
   });
 

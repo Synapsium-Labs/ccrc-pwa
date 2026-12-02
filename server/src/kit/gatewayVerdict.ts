@@ -15,7 +15,9 @@
 // Beside it (Task 5), the doors' other decisions, pure too: the call's verdict with the budget kept only on a pass
 // (`gatewayCallVerdict`), the tools door's verdict over the same launch checks (`gatewayToolsVerdict`), who a body says it is
 // (`gatewayCallerOf`, `gatewayCallBodyOf`) and a tool's input as the Linear proxy's route reads its request (`gatewayLinearParts`).
-import { GATEWAY_SERVICES, GATEWAY_TOOLS, type GatewayService, type GatewayTool, type GatewayWord, type LaunchRecord } from '../../../shared/gateway.js';
+import {
+  GATEWAY_IDENTITY_RE, GATEWAY_SERVICES, GATEWAY_TOOLS, HAND_LAUNCH_ID_RE, type GatewayService, type GatewayTool, type GatewayWord, type LaunchRecord,
+} from '../../../shared/gateway.js';
 import type { KitEntry, KitPin } from '../../../shared/kit.js';
 import type { AttributionRead, AttributionRefusal } from '../coord/openRun.js';
 import { LINEAR_OPS } from '../linear/ops.js';
@@ -130,11 +132,6 @@ export function gatewayToolsVerdict(f: GatewayLaunchFacts, digestOf: (s: string)
 
 // ─── The call's input, as the Linear proxy reads a request ────────────────────────────────────────────────────────
 
-/** The identity pair's grammar: the client's SAFE_RE, bounded as the Linear proxy bounds it. */
-const IDENTITY_RE = /^[A-Za-z0-9_-]{1,128}$/;
-/** A hand run's launch id, as `ccd kit-run` mints it. */
-const HAND_ID_RE = /^hand-[0-9a-f]{12}$/;
-
 const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Who a gateway body says it is: a fleet launch when it carries `byUuid` (attributed by the registry), a hand launch when
@@ -144,12 +141,12 @@ export function gatewayCallerOf(body: unknown): { ok: true; caller: GatewayCalle
   if (!isPlain(body)) return { ok: false, field: 'body' };
   const id = body['byId'];
   const uuid = body['byUuid'];
-  if (typeof id !== 'string' || !IDENTITY_RE.test(id)) return { ok: false, field: 'byId' };
+  if (typeof id !== 'string' || !GATEWAY_IDENTITY_RE.test(id)) return { ok: false, field: 'byId' };
   if (uuid !== undefined) {
-    if (typeof uuid !== 'string' || !IDENTITY_RE.test(uuid)) return { ok: false, field: 'byUuid' };
+    if (typeof uuid !== 'string' || !GATEWAY_IDENTITY_RE.test(uuid)) return { ok: false, field: 'byUuid' };
     return { ok: true, caller: { kind: 'fleet', id, uuid } };
   }
-  return HAND_ID_RE.test(id) ? { ok: true, caller: { kind: 'hand', id } } : { ok: false, field: 'byUuid' };
+  return HAND_LAUNCH_ID_RE.test(id) ? { ok: true, caller: { kind: 'hand', id } } : { ok: false, field: 'byUuid' };
 }
 
 /** A `POST /api/gateway/call` body: the caller, the service, the tool and its input (an object; absent is no field). */
@@ -186,4 +183,15 @@ export function gatewayLinearParts(verb: GatewayTool['verb'], input: Record<stri
     params: Object.fromEntries(params), query: Object.fromEntries(query),
     body: row.body === null ? (rest.length > 0 ? body : undefined) : body,
   };
+}
+
+/** A refusal word as the service's entry answers one: ccrc's word grammar, so the record never keeps free text. */
+const ANSWER_WORD_RE = /^[a-z][a-z0-9-]{0,63}$/;
+
+/** What the record keeps for a call that passed the gateway, from the service's answer (review 4650 m1): `pass` only on its ok,
+ *  else the entry's own refusal word, else `http-<status>` when the answer carries no word of the grammar. */
+export function gatewayAnswerOutcome(status: number, payload: unknown): string {
+  if (status < 400) return 'pass';
+  const word = isPlain(payload) ? payload['error'] : undefined;
+  return typeof word === 'string' && ANSWER_WORD_RE.test(word) ? word : `http-${status}`;
 }

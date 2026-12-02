@@ -8,7 +8,7 @@ import { GATEWAY_SERVICES, GATEWAY_TOOLS, type GatewayWord, type LaunchRecord } 
 import type { KitEntry, KitPin } from '../../shared/kit.js';
 import { emptyBudgetState } from '../src/kit/gatewayBudget.js';
 import {
-  gatewayCallBodyOf, gatewayCallVerdict, gatewayCallerOf, gatewayLinearParts, gatewayToolsVerdict, gatewayVerdict,
+  gatewayAnswerOutcome, gatewayCallBodyOf, gatewayCallVerdict, gatewayCallerOf, gatewayLinearParts, gatewayToolsVerdict, gatewayVerdict,
   type GatewayFacts, type Measured,
 } from '../src/kit/gatewayVerdict.js';
 
@@ -235,5 +235,17 @@ describe("a tool's input as the proxy route reads it (Kit W4 Task 5)", () => {
     const parts = gatewayLinearParts('comment', JSON.parse('{"id":"AAA-12","__proto__":{"polluted":1}}') as Record<string, unknown>);
     expect(Object.getPrototypeOf(parts.body)).toBe(Object.prototype);
     expect(Object.keys(parts.body as object)).toEqual(['__proto__']);
+  });
+});
+
+describe('gatewayAnswerOutcome (fix round 1, review 4650 m1): what the record keeps for a call the gateway passed', () => {
+  it('pass only below 400; else the entry\'s word of the grammar; else http-<status>, never free text', () => {
+    expect(gatewayAnswerOutcome(200, { ok: true })).toBe('pass');
+    expect(gatewayAnswerOutcome(201, null)).toBe('pass');
+    expect(gatewayAnswerOutcome(400, { ok: false, error: 'bad-field' })).toBe('bad-field');
+    expect(gatewayAnswerOutcome(403, { ok: false, error: 'overlord-uses-its-doors' })).toBe('overlord-uses-its-doors');
+    expect(gatewayAnswerOutcome(502, { ok: false, error: 'Not A Word' })).toBe('http-502');
+    expect(gatewayAnswerOutcome(500, 'text')).toBe('http-500');
+    expect(gatewayAnswerOutcome(429, { error: 'x'.repeat(65) })).toBe('http-429');
   });
 });

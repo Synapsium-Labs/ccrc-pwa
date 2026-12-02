@@ -54,7 +54,7 @@ const gwRow = (outcome: string, kind: 'fleet' | 'hand' = 'hand') => ({
   at: 6, launch: { kind, id: kind === 'hand' ? 'hand-0123456789ab' : 's-same' }, service: 'linear', tool: 'linear_issue', lane: 'shadow' as const, outcome,
 });
 const GATEWAY: NonNullable<KitStoreAnswer['gateway']> = {
-  counts: { pass: 1, 'launch-credential-unmeasured': 2, 'kit-lacks-service': 2, 'hand-write-refused': 1 }, since: Date.now() - 3_600_000,
+  counts: { live: {}, shadow: { pass: 1, 'launch-credential-unmeasured': 2, 'kit-lacks-service': 2, 'hand-write-refused': 1 } }, since: Date.now() - 3_600_000,
   last: [gwRow('hand-write-refused'), gwRow('kit-lacks-service'), gwRow('pass', 'fleet'), gwRow('kit-lacks-service'),
     gwRow('launch-credential-unmeasured'), gwRow('launch-credential-unmeasured')],
 };

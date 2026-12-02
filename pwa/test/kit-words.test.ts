@@ -440,29 +440,37 @@ describe('the gateway record line (Kit W4)', () => {
     expect(gatewayLineOf(undefined, NOW)).toBeNull();
   });
 
-  it('an empty ring says so', () => {
-    expect(gatewayLineOf({ counts: {}, last: [], since: SINCE }, NOW)).toBe('Gateway: no call since the server started');
+  it('an empty ring says so, and claims no start time it does not have', () => {
+    expect(gatewayLineOf({ counts: { live: {}, shadow: {} }, last: [], since: SINCE }, NOW)).toBe('Gateway: no call recorded yet (a restart empties the record)');
   });
 
   it('shadow: sums the counts, says would pass, lists refusals most frequent first, at most three', () => {
     const last = [r('a-word'), r('b-word'), r('b-word'), r('c-word'), r('pass'), r('d-word'), r('b-word')];
-    expect(gatewayLineOf({ counts: { pass: 4, 'a-word': 1, 'b-word': 3, 'c-word': 1, 'd-word': 1 }, last, since: SINCE }, NOW))
+    expect(gatewayLineOf({ counts: { live: {}, shadow: { pass: 4, 'a-word': 1, 'b-word': 3, 'c-word': 1, 'd-word': 1 } }, last, since: SINCE }, NOW))
       .toBe('Gateway (shadow): 10 calls since 09:05, 4 would pass; last refusals: b-word ×3, a-word ×1, c-word ×1');
   });
 
   it('live with no refusals says passed and leaves the refusals out', () => {
-    expect(gatewayLineOf({ counts: { pass: 1 }, last: [r('pass', 'live')], since: SINCE }, NOW)).toBe('Gateway (live): 1 call since 09:05, 1 passed');
+    expect(gatewayLineOf({ counts: { live: { pass: 1 }, shadow: {} }, last: [r('pass', 'live')], since: SINCE }, NOW)).toBe('Gateway (live): 1 call since 09:05, 1 passed');
+  });
+
+  it('after a flip to live, the line counts the live lane only: shadow would-passes never read as passed (review 4650 m2)', () => {
+    const last = [r('bad-field', 'live'), r('pass', 'live'), r('pass'), r('a-word'), r('pass')];
+    expect(gatewayLineOf({ counts: { live: { pass: 1, 'bad-field': 1 }, shadow: { pass: 5, 'a-word': 1 } }, last, since: SINCE }, NOW))
+      .toBe('Gateway (live): 2 calls since 09:05, 1 passed; last refusals: bad-field ×1');
   });
 
   it('a count with no pass key reads as zero passed', () => {
-    expect(gatewayLineOf({ counts: { 'a-word': 2 }, last: [r('a-word')], since: SINCE }, NOW)).toContain(', 0 would pass; last refusals: a-word ×1');
+    expect(gatewayLineOf({ counts: { live: {}, shadow: { 'a-word': 2 } }, last: [r('a-word')], since: SINCE }, NOW)).toContain(', 0 would pass; last refusals: a-word ×1');
   });
 
   it('kitAnswerOf keeps a readable record and drops an unreadable one', () => {
     const body = { ok: true, seeded: true, seededAt: null, packages: [], sources: [], layers: [] };
-    const g = { counts: { pass: 1 }, last: [r('pass')], since: 5 };
+    const g = { counts: { live: {}, shadow: { pass: 1 } }, last: [r('pass')], since: 5 };
     expect(kitAnswerOf({ ...body, gateway: g })?.gateway).toEqual(g);
     expect(kitAnswerOf({ ...body, gateway: { counts: 'x' } })?.gateway).toBeUndefined();
+    // Counts not kept per lane are not this record's shape: no line rather than a mixed one.
+    expect(kitAnswerOf({ ...body, gateway: { ...g, counts: { pass: 1 } } })?.gateway).toBeUndefined();
     expect(kitAnswerOf(body)?.gateway).toBeUndefined();
   });
 });

@@ -437,17 +437,19 @@ export function seedCountsLine(plan: SeedPlan): string {
 const GATEWAY_REFUSALS_SHOWN = 3;
 
 /** The Kit page's one gateway line from the record `GET /api/kit` answers, or null when the server has none (an older server):
- *  the lane is the newest row's, N the sum of the counts, M the `pass` count; the refusals are the distinct non-pass outcomes of
- *  the newest rows, most frequent first (ties in order of first sight), at most three, left out when there are none. `now` makes
- *  the time line identical in every time zone. */
+ *  the lane is the newest row's, and every figure is that lane's alone (review 4650 m2), so a flip never mixes shadow's would-pass
+ *  with live's passed: N the sum of its counts, M its `pass` count; the refusals are the distinct non-pass outcomes of its newest
+ *  rows, most frequent first (ties in order of first sight), at most three, left out when there are none. `since` is when the
+ *  record began (its first call or first read). `now` makes the time line identical in every time zone. */
 export function gatewayLineOf(gateway: GatewayRecordView | undefined, now: Date = new Date()): string | null {
   if (gateway === undefined) return null;
-  const calls = Object.values(gateway.counts).reduce((a, b) => a + b, 0);
   const newest = gateway.last[0];
-  if (calls === 0 || newest === undefined) return 'Gateway: no call since the server started';
-  const passed = Object.hasOwn(gateway.counts, 'pass') ? gateway.counts['pass']! : 0;
+  const counts = newest === undefined ? {} : gateway.counts[newest.lane];
+  const calls = Object.values(counts).reduce((a, b) => a + b, 0);
+  if (calls === 0 || newest === undefined) return 'Gateway: no call recorded yet (a restart empties the record)';
+  const passed = Object.hasOwn(counts, 'pass') ? counts['pass']! : 0;
   const tally = new Map<string, number>();
-  for (const r of gateway.last) if (r.outcome !== 'pass') tally.set(r.outcome, (tally.get(r.outcome) ?? 0) + 1);
+  for (const r of gateway.last) if (r.lane === newest.lane && r.outcome !== 'pass') tally.set(r.outcome, (tally.get(r.outcome) ?? 0) + 1);
   const refusals = [...tally].sort((a, b) => b[1] - a[1]).slice(0, GATEWAY_REFUSALS_SHOWN).map(([w, n]) => `${w} ×${n}`);
   const since = resetClock(gateway.since / 1000, now);
   const head = `Gateway (${newest.lane}): ${calls} ${calls === 1 ? 'call' : 'calls'}${since === null ? '' : ` since ${since}`}, ${passed} ${newest.lane === 'live' ? 'passed' : 'would pass'}`;
@@ -459,8 +461,12 @@ const GATEWAY_LANES: readonly GatewayRecordRow['lane'][] = ['live', 'shadow'];
 /** The gateway record as read off the wire, or null for one this console cannot read (shown as no line, never as an empty record). */
 function gatewayOf(v: unknown): GatewayRecordView | null {
   if (!isRecord(v) || !isRecord(v['counts']) || !Array.isArray(v['last']) || typeof v['since'] !== 'number') return null;
-  const counts: Record<string, number> = {};
-  for (const [k, n] of Object.entries(v['counts'])) { if (!isCount(n)) return null; counts[k] = n; }
+  const counts: GatewayRecordView['counts'] = { live: {}, shadow: {} };
+  for (const lane of GATEWAY_LANES) {
+    const of = v['counts'][lane];
+    if (!isRecord(of)) return null;
+    for (const [k, n] of Object.entries(of)) { if (!isCount(n)) return null; counts[lane][k] = n; }
+  }
   const last: GatewayRecordRow[] = [];
   for (const r of v['last']) {
     if (!isRecord(r) || typeof r['at'] !== 'number' || !isRecord(r['launch']) || typeof r['service'] !== 'string' || typeof r['tool'] !== 'string'

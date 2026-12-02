@@ -988,6 +988,12 @@ describe('the box-token surface is derived, and no prose site under-claims it', 
     for (const key of [...CALLS_LANES, ...REMAINING_LANES, ...REQUEST_LANES, ...FLOW_OUTCOME_LANES]) {
       expect(bullet, `the bullet does not name ${key}, a requireMailToken lane in a file of its own`).toContain(`\`${key}\``);
     }
+    // The credential gateway's two doors (Kit W4) are box-token lanes of a file of their own, which check the token inline in
+    // their own `onRequest`: the bullet names each (review 4650 F1), so deleting its sentence reds here.
+    expect(GATEWAY_LANES.length, 'the gateway scan collapsed').toBe(2);
+    for (const key of GATEWAY_LANES) {
+      expect(bullet, `the bullet does not name ${key}, a box-token lane of the credential gateway`).toContain(`\`${key}\``);
+    }
     for (const key of requireSites) {
       // `toContain` on a bare key would let a LONGER sibling satisfy a shorter
       // one — `POST /api/claims` is a substring of `POST /api/claims/:id/release`

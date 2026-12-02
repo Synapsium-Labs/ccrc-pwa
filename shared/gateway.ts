@@ -5,11 +5,11 @@
 // session can type, and is the shape the enterprise edition's per-user isolation makes a real boundary.
 //
 // This file holds the services, the tools (one per Linear verb), the header the credential rides, the launch record's one line
-// reader and the words a gateway call is refused with. Its one runtime import is its sibling `kit.ts`'s pin grammar (the two name
-// classes, the cap and the built-in's name), and its words are `refusal.ts`'s: the PWA may bundle it, and the deciders, the reads
-// and the doors all declare their shapes here, once.
+// reader, the hand launch id and identity grammars, and the words a gateway call is refused with. Its one runtime import is its
+// sibling `kit.ts`'s pin grammar (the entry list's one reader and the cap), and its words are `refusal.ts`'s: the PWA may bundle
+// it, and the deciders, the reads and the doors all declare their shapes here, once.
 
-import { KIT_CCRC_PACKAGE, KIT_ROUTE_MAX_BYTES, KIT_ROUTE_NAME_RE, KIT_ROUTE_VERSION_RE, type KitEntry } from './kit.js';
+import { KIT_ROUTE_MAX_BYTES, parseKitEntries, type KitEntry } from './kit.js';
 import type { KitGatewayRefusal } from './refusal.js';
 
 // ─── Services ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -129,10 +129,8 @@ export interface LaunchRecord {
 const LAUNCH_RECORD_LINE = /^v=1 digest=([0-9a-f]{64}) at=([0-9]{1,12})(?: entries=(\S+))?\n?$/;
 
 /** The record line's one reader: `v=1 digest=<64 lowercase hex> at=<1-12 digits>[ entries=<entries>]`, the whole line, one
- *  trailing newline allowed; null for anything else (a torn line, a padded one, a second field, an empty line). The entries obey
- *  the pin's grammar (`server/src/kit/kitRoute.ts#parseKitRoute`, whose classes are `shared/kit.ts`'s two name regexes, reused
- *  here): `name=version`, comma-separated, names strictly ascending, the built-in `ccrc=builtin` among them, at most
- *  `KIT_ROUTE_MAX_BYTES`. That parser lives in server code, so the loop is written here over the same classes. */
+ *  trailing newline allowed; null for anything else (a torn line, a padded one, a second field, an empty line). The entries are
+ *  read by the pin's own reader, `shared/kit.ts#parseKitEntries`, and the list is at most `KIT_ROUTE_MAX_BYTES`. */
 export function parseLaunchRecordLine(line: string): LaunchRecord | null {
   const m = LAUNCH_RECORD_LINE.exec(line);
   if (m === null) return null;
@@ -140,24 +138,17 @@ export function parseLaunchRecordLine(line: string): LaunchRecord | null {
   const at = Number(m[2]!);
   const list = m[3];
   if (list === undefined) return { v: 1, digest, at, entries: null };
-  const entries = entriesOf(list);
+  const entries = list.length > KIT_ROUTE_MAX_BYTES ? null : parseKitEntries(list);
   return entries === null ? null : { v: 1, digest, at, entries };
 }
 
-function entriesOf(list: string): KitEntry[] | null {
-  if (list.length > KIT_ROUTE_MAX_BYTES) return null;
-  const entries: KitEntry[] = [];
-  for (const item of list.split(',')) {
-    const eq = item.indexOf('=');
-    const name = eq < 0 ? '' : item.slice(0, eq);
-    const version = eq < 0 ? '' : item.slice(eq + 1);
-    if (!KIT_ROUTE_NAME_RE.test(name) || !KIT_ROUTE_VERSION_RE.test(version)) return null;
-    const prev = entries[entries.length - 1];
-    if (prev !== undefined && !(prev.name < name)) return null;
-    entries.push({ name, version, builtin: name === KIT_CCRC_PACKAGE && version === 'builtin' });
-  }
-  return entries.some((e) => e.builtin) ? entries : null;
-}
+// ─── Who calls ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** A hand run's launch id, as `ccd kit-run` mints it: `hand-` and 12 lowercase hex. The server's one copy (the verdict reads a
+ *  body's `byId` by it, the reads build the record's path only for an id of it); ccd's mint holds the same class. */
+export const HAND_LAUNCH_ID_RE = /^hand-[0-9a-f]{12}$/;
+/** A gateway body's identity pair (`byId`, `byUuid`): the client's SAFE_RE, bounded as the Linear proxy bounds it. */
+export const GATEWAY_IDENTITY_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
 // ─── Words ────────────────────────────────────────────────────────────────────────────────────────────────────────
 

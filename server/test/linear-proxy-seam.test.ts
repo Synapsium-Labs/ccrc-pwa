@@ -1,8 +1,10 @@
 // The Linear proxy's in-process entry (Kit W4, plan Task 3): `linearProxyAnswer` runs every step of a route's handler after
-// attribution and answers as data. The routes send its answer, so a call through the entry must be the route's own answer
-// for the same ask: the same status, payload and `retry-after`. A hand launch (an id with no uuid) reaches Linear through
-// it to read, never to write (the Linear programme's ruling), and the key is in no answer, journal row or log line. Linear
-// is the rig's stand-in (`linearProxyRig.ts`).
+// attribution and answers as data. The routes send its answer, so the route-versus-entry cases below compare the entry with
+// its own route, which since this commit is the entry plus one copy step: they hold that the copy step (status, payload,
+// `retry-after`) loses nothing, and they cannot pin the routes' behaviour before the move. What pins that is the unchanged
+// `linear-proxy-routes`, `-auth` and `-deadline` suites, which pass over the moved handler (review 4650 m7). A hand launch (an
+// id with no uuid) reaches Linear through the entry to read, never to write (the Linear programme's ruling), and the key is in
+// no answer, journal row or log line. Linear is the rig's stand-in (`linearProxyRig.ts`).
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { LINEAR_CALL_BUDGET_MS, LINEAR_ROUTE_BUDGET_MS, linearProxyAnswer, type LinearProxyAsk, type LinearProxyDeps } from '../src/linear/proxyRoutes.js';
 import type { LinearVerb } from '../src/linear/ops.js';

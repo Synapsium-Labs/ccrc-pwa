@@ -693,13 +693,13 @@ describe('the credential gateway line (Kit W4)', () => {
   const line = (): string | null => document.querySelector('[data-kit-gateway]')?.textContent ?? null;
 
   it('draws the shadow line with its last refusals', async () => {
-    await open({ store: storeOf({ gateway: { counts: { pass: 2, 'no-grant': 2 }, last: [grow('no-grant'), grow('pass'), grow('no-grant'), grow('pass')], since: 1_700_000_000_000 } }) });
+    await open({ store: storeOf({ gateway: { counts: { live: {}, shadow: { pass: 2, 'no-grant': 2 } }, last: [grow('no-grant'), grow('pass'), grow('no-grant'), grow('pass')], since: 1_700_000_000_000 } }) });
     expect(line()).toMatch(/^Gateway \(shadow\): 4 calls since .+, 2 would pass; last refusals: no-grant ×2$/);
   });
 
   it('draws the empty ring as one plain sentence', async () => {
-    await open({ store: storeOf({ gateway: { counts: {}, last: [], since: 1_700_000_000_000 } }) });
-    expect(line()).toBe('Gateway: no call since the server started');
+    await open({ store: storeOf({ gateway: { counts: { live: {}, shadow: {} }, last: [], since: 1_700_000_000_000 } }) });
+    expect(line()).toBe('Gateway: no call recorded yet (a restart empties the record)');
   });
 
   it('draws nothing when the server sends no record', async () => {

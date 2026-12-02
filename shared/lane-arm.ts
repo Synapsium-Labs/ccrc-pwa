@@ -395,8 +395,8 @@ export const LANE_ARM_TEXT = {
     [KIT_GATEWAY_LANE]: {
       legend: 'Kit gateway',
       shadowNote: 'A session\'s call to a service through the gateway is checked (its box token, who it is, its launch '
-        + 'credential, whether its kit names the service, the budget) and the verdict is recorded on the Kit page; the gateway '
-        + 'calls no service and answers that it is in shadow.',
+        + 'credential, whether its kit names the service) and the verdict is recorded on the Kit page; the budget is checked '
+        + 'only in live, and the gateway calls no service and answers that it is in shadow.',
       liveNote: 'A call that passes every check is answered through the service, Linear first, through the server\'s Linear '
         + 'proxy; the key stays on the server. Setting this back to Shadow stops the next call.',
       gate: null,

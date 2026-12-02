@@ -149,11 +149,11 @@ describe('GET /api/kit', () => {
 
   it("carries the credential gateway's record (Kit W4): empty since the ring was made, then the verdicts newest first with counts", async () => {
     const r = await rig({ seeded: true });
-    expect((await json(r, 'GET', '/api/kit')).body['gateway']).toEqual({ counts: {}, last: [], since: 4_000 });
+    expect((await json(r, 'GET', '/api/kit')).body['gateway']).toEqual({ counts: { live: {}, shadow: {} }, last: [], since: 4_000 });
     r.ring.record({ at: 4_100, launch: { kind: 'hand', id: 'hand-0123456789ab' }, service: 'linear', tool: 'linear_issue', lane: 'shadow', outcome: 'pass' });
     r.ring.record({ at: 4_200, launch: { kind: 'fleet', id: 'lane-a-project-a' }, service: 'linear', tool: 'linear_create', lane: 'shadow', outcome: 'kit-lacks-service' });
     const gw = (await json(r, 'GET', '/api/kit')).body['gateway'];
-    expect(gw.counts).toEqual({ pass: 1, 'kit-lacks-service': 1 });
+    expect(gw.counts).toEqual({ live: {}, shadow: { pass: 1, 'kit-lacks-service': 1 } });
     expect(gw.last.map((x: { at: number }) => x.at)).toEqual([4_200, 4_100]);
     expect(gw.since).toBe(4_000);
   });
