@@ -23,7 +23,7 @@ listed here with the code that makes it true, measured at `65177fe45a` (main whe
 | They register from `docCommentsCoordRoutes.ts`, which the census reads as a lane source of its own, and they count in the lane totals | `server/src/server.ts`, `registerDocCommentsCoordRoutes`; `server/test/box-token-census.test.ts`, `DOC_COMMENT_COORD_SRC`, `DOC_COMMENT_COORD_LANES`, and its place in `ALL_LANES` and `MACHINE_LANES` |
 | The reader's four are session-gated behind the account gate with no step-up, consult no box token and have no EXEMPT row | `server/src/coord/docCommentsRoutes.ts`: every handler opens with `deps.gate(req, reply, { cap: null })`, and the file holds no `requireMailToken`; the census's "no reader door consults the box token, none is EXEMPT" case |
 | While sign-in is dark each is refused `auth-off`, and with no session `unauthenticated` | `server/src/accounts/gate.ts`, `createAccountGate`: `!deps.enabled` answers `auth-off`; a request with no session answers `unauthenticated` |
-| The send and Notify write `coord.db` with no box token, one transaction each | `docCommentsRoutes.ts`, the `accept` and `renotify` deps, bound in `server.ts` to `acceptComment` and `notifyComment` over `commentsDb()`; the file's header ("None consults the box token") |
+| The send and Notify write `coord.db` with no box token, one transaction each | `docCommentsRoutes.ts`, the `accept` and `renotify` deps, bound in `server.ts` to `acceptComment` and `notifyComment` over `commentsDb()`; the file's header ("None consults the box token"); `server/src/coord/docCommentsStore.ts`, `acceptComment` and `notifyInTx`, each one `tx(db, …)` that rolls back whole on a throw |
 | They register from `docCommentsRoutes.ts`, whose names the census keeps in `DOC_COMMENT_READER_DOORS`, checked in both directions, and they join neither `SESSION_ONLY` nor the lane totals | the census's reader describe: the first two cases |
 | A comment's words reach a coordinator only inside the fenced envelope of the read door, and never a log line, a feed row, a notice or a push | spec 2026-11-30 §9 ("No feed row, log line, refusal, push or notice carries the words") and T7; `docCommentsCoordRoutes.ts` header ("No word of a comment, a label, a path or an answer reaches a log line, a refusal body or the notice") and the read door, the only handler that returns `envelope`; the send's notice is record-only mail with the id, the programme and the verb |
 | The skill's index names `references/doc-comments.md` and when to read it | `ccd/coordinator-skill/references/doc-comments.md` opens on the `doc-comment:<id>` record-only mail; `server/test/install-coordinator-skill.test.ts` already ships the page |
@@ -48,6 +48,25 @@ README with the lane totals and the dual-credential reads, which the reader's do
 
 ## Skill size
 
-The index line adds bytes and the size ratchet allows a file to grow only by a new contract clause. Three neighbouring
-index lines are shortened by more than the new line adds, so `SKILL.md` ends 9 bytes under its cap and the cap is
-unchanged. No clause changed.
+The index line adds bytes and the size ratchet allows a file to grow only by a new contract clause. Neighbouring index
+lines are shortened by more than the new line adds, so `SKILL.md` ends at 25620 bytes, 2 under its cap of 25622, and the
+cap is unchanged. No clause changed, and no clause text moved. Each line still says what its page is for and when to read
+it. Before and after, as `git diff 65177fe45a` shows them (a line break joined into a space is a change of layout only):
+
+| Line | Before | After |
+|---|---|---|
+| `wave-steps.md` | `the steps of a wave, in order. Read it before the first` / `dispatch of a program.` | one line, same words |
+| `wave-lifecycle.md` | `the index of the steps in full. Each step is a file of its own beside it, with each call and each refusal: read the one for your step.` | `the steps in full, one file each, with each call and refusal: read the one for your step.` |
+| `api.md` | `how to call the API through ccrc-api, and what each refusal` / `means.` | one line, same words |
+| `decision-procedure.md` | `how to decide instead of asking (clause 21).` | `deciding instead of asking (clause 21).` |
+| `cross-project.md` | `a wave that runs in another project than the` / `programme's home.` | `a wave in another project than the programme's home.` |
+| `resume.md` | `resuming a program after this session was revived.` | `resuming a program after a revive.` |
+| the last bullet | three lines | one line, same words |
+| `doc-comments.md` (new) | none | ``a `doc-comment:<id>` notice: a section comment waits.`` |
+
+## The census pin, red first
+
+Before CLAUDE.md carries the sentence, the new case fails alone: `box-token-census.test.ts` ran at 109 passed and 1
+failed, the failure being "the bullet names a comment door that no file registers, or leaves one out" with an empty list
+found against the seven doors expected. It is green once the sentence is in; the count of the green run is in the pull
+request.
