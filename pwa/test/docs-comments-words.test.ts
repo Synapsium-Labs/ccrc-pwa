@@ -81,6 +81,13 @@ describe('refusal sentences', () => {
     expect(refusalSentence('not-queued')).toBe('This comment has been read already.');
     expect(refusalSentence('too-many')).toBe('Too many comments are waiting right now. Try again later.');
   });
+  it('too-large is about the document, never the comment, and does not suggest shortening (A1)', () => {
+    const s = refusalSentence('too-large');
+    expect(s).toBe('This document is larger than the comment door reads, so no comment can be sent on it.');
+    expect(s).toContain('document');
+    expect(s).not.toMatch(/shorten|shorter|fewer/i);
+    expect(s).not.toMatch(/^The comment is too large/);
+  });
   it('a send refusal adds that nothing was sent and the text is kept', () => {
     expect(sendRefusalSentence('empty')).toMatch(/ Nothing was sent; your text is kept\.$/);
   });

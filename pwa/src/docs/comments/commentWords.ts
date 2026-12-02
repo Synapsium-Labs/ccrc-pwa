@@ -101,7 +101,8 @@ const SENTENCES: Readonly<Record<DocCommentRefusal | GenericWord, string>> = {
   'programme-unknown': 'The programme that owns this document is not known.',
   'programme-provisional': 'The programme that owns this document is not set up yet.',
   'key-conflict': 'This send clashes with an earlier one. Send again.',
-  'too-large': 'The comment is too large to send.',
+  // The only `too-large` the doors answer is the server's read of the document, over what the comment door reads (2 MiB).
+  'too-large': 'This document is larger than the comment door reads, so no comment can be sent on it.',
   'too-many': 'Too many comments are waiting right now. Try again later.',
   'auth-off': COMMENT_TEXT.needSignIn,
   'unauthenticated': COMMENT_TEXT.needSignIn,
