@@ -13,7 +13,7 @@
 // EVERY WORD A PERSON OR THE SERVER WROTE is a React text child: no raw HTML, no Markdown component. No log line, URL or key
 // carries the text, a label or an answer.
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Button, Select, Sheet, TEXT_INPUT } from '@overlord/ui';
+import { Button, Select, Sheet } from '@overlord/ui';
 import { DOC_COMMENT_TEXT_MAX, type DocCommentReceipt } from '../../../../shared/docComments';
 import type { DocPin } from '../../../../shared/docs';
 import { admitNoteText } from '../../../../shared/plainNote';
@@ -21,6 +21,7 @@ import { api } from '../../lib/api';
 import { readKey, removeKey, tabStorage, writeKey } from '../../lib/storage';
 import type { RenderedHeading } from '../../lib/renderTree';
 import { fillSentence } from '../docsText';
+import { COMMENT_STACK } from './CommentList';
 import {
   COMMENT_TEXT, charsLeft, draftKey, explicitHeading, headingChoices, mintRequestId, pinShort, readDraft, sendRefusalSentence,
 } from './commentWords';
@@ -119,7 +120,7 @@ export function CommentSheet(p: {
           : <Button variant="ghost" onClick={p.onClose}>{COMMENT_TEXT.close}</Button>
       }
     >
-      <div className="grid gap-[var(--sp-2)]">
+      <div className={COMMENT_STACK}>
         <label className="docs-row-name" htmlFor={selectId}>{COMMENT_TEXT.section}</label>
         <Select
           id={selectId} value={key} disabled={p.headings.s !== 'ready' || sent !== null}
@@ -133,7 +134,7 @@ export function CommentSheet(p: {
         <span className="docs-row-name">{COMMENT_TEXT.to}</span>
         <span className="docs-row-note">{fillSentence(COMMENT_TEXT.toLine, { programme: p.to.programme, session: p.to.coordinator })}</span>
         <textarea
-          className={`docs-comment-text ${TEXT_INPUT}`} rows={6} value={text} placeholder={COMMENT_TEXT.placeholder} disabled={sent !== null}
+          className="docs-comment-text" rows={6} value={text} placeholder={COMMENT_TEXT.placeholder} disabled={sent !== null}
           aria-label={COMMENT_TEXT.action} onChange={(e) => setText(e.target.value)}
         />
         <span className="docs-row-note">{fillSentence(COMMENT_TEXT.left, { n: charsLeft(text) })}</span>

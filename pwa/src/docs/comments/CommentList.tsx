@@ -7,6 +7,11 @@ import { Button } from '@overlord/ui';
 import type { DocCommentListRow } from '../../../../shared/docComments';
 import { COMMENT_TEXT, commentWhen, listLabels, notifyOffered, sentLine } from './commentWords';
 
+/** The comment's column: its parts one under another, a step apart. The composer's body wears it too. */
+export const COMMENT_STACK = 'grid gap-[var(--sp-2)]';
+/** A comment's or an answer's words: a note that keeps the writer's line breaks. */
+const COMMENT_WORDS = 'docs-note whitespace-pre-wrap';
+
 /** One row's Notify progress: busy while its call is out, and the sentence its last call left. */
 export type NotifyState = Readonly<Record<number, { readonly busy: boolean; readonly said: string | null }>>;
 
@@ -30,7 +35,7 @@ export function CommentList(p: {
   return (
     <div className="docs-comment-list">
       <h3 className="docs-row-name">{COMMENT_TEXT.heading}</h3>
-      <ul className="grid gap-[var(--sp-2)]">
+      <ul className={COMMENT_STACK}>
         {p.comments.map((row, i) => {
           const n = p.notifyState?.[row.id];
           return (
@@ -40,8 +45,8 @@ export function CommentList(p: {
               <span className="docs-row-note">{commentWhen(stateTime(row), now)}</span>
               {row.state === 'queued' && <span className="docs-row-note">{sentLine(row)}</span>}
               {row.erasedAt !== null && <span className="docs-row-note">{COMMENT_TEXT.erased}</span>}
-              {row.text !== null && <span className="docs-note whitespace-pre-wrap">{row.text}</span>}
-              {row.answer !== null && <span className="docs-note whitespace-pre-wrap">{row.answer}</span>}
+              {row.text !== null && <span className={COMMENT_WORDS}>{row.text}</span>}
+              {row.answer !== null && <span className={COMMENT_WORDS}>{row.answer}</span>}
               {notifyOffered(row) && (
                 <Button variant="ghost" size="fit" disabled={n?.busy === true} onClick={() => p.onNotify(row.id)}>
                   {COMMENT_TEXT.notify}

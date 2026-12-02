@@ -31,9 +31,11 @@ type Phase = 'phone' | 'widened';
 const PHASES: readonly Phase[] = ['phone', 'widened'];
 
 let browser: Browser;
+let dist: string;
 let server: DistServer;
 beforeAll(async () => {
-  server = await serveDist(sharedDist());
+  dist = sharedDist();
+  server = await serveDist(dist);
   browser = await chromium.launch({ executablePath: resolveChrome(), headless: true });
 }, 180_000);
 afterAll(async () => { await browser?.close(); await server?.close(); });

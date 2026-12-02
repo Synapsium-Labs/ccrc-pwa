@@ -11,6 +11,7 @@ import { docListPinKey, type DocPin } from '../../../../shared/docs';
 import type { DocCommentRefusal } from '../../../../shared/refusal';
 import { stripMultiline } from '../../../../shared/unprintable';
 import { DOCS_RENDER_GATE_BYTES } from '../../lib/markdownLimits';
+import { toB64url } from '../../lib/passkey';
 import type { RenderedHeading } from '../../lib/renderTree';
 import { fillSentence } from '../docsText';
 import type { CommentAnswer, CommentDestination } from './commentWire';
@@ -102,7 +103,7 @@ const SENTENCES: Readonly<Record<DocCommentRefusal | GenericWord, string>> = {
   'too-many': 'Too many comments are waiting right now. Try again later.',
   'auth-off': COMMENT_TEXT.needSignIn,
   'unauthenticated': COMMENT_TEXT.needSignIn,
-  'bad-request': 'The server could not read this request.',
+  'bad-request': 'The server could not read what this app sent about the comment.',
   'not-found': 'This comment was not found.',
   'unavailable': 'Comments are unavailable right now. Try again in a moment.',
   'unreachable': 'The server did not answer.',
@@ -173,12 +174,9 @@ export function readDraft(raw: string | null): { readonly requestId: string; rea
   }
 }
 
-/** The composer's key: 16 random bytes as 22 characters of base64url. */
-export function mintRequestId(random: (n: number) => Uint8Array): string {
-  let s = '';
-  for (const b of random(16)) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
+/** The composer's key: 16 random bytes as 22 characters of base64url, spelled by its one owner (`lib/passkey.ts#toB64url`). The
+ *  bytes are copied into a buffer of their own, so a view over a larger buffer encodes only its 16 bytes. */
+export const mintRequestId = (random: (n: number) => Uint8Array): string => toB64url(new Uint8Array(random(16)).buffer);
 
 /** The room left: the text limit less the code points the text rule leaves, never below 0. */
 export const charsLeft = (text: string): number => Math.max(0, DOC_COMMENT_TEXT_MAX - [...stripMultiline(text).trim()].length);
