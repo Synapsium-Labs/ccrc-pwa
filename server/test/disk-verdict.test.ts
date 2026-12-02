@@ -230,10 +230,14 @@ describe('the tables', () => {
     expect(loose?.pressureS).toBeGreaterThanOrEqual(86400);
   });
   it('the floors the spec calls never-lowered are not lowered', () => {
-    for (const s of ['tmp-sweep-budget-untouched-floor', 'ws-collect-witnessed-floor']) {
+    for (const s of ['tmp-sweep-budget-untouched-floor']) {
       const r = DISK_PRESSURE_AGES.find((x) => x.sweep === s);
       expect(r?.pressureS, s).toBe(r?.normalS);
     }
+  });
+  it('the witnessed collector’s floor is 24 h, and 6 h under pressure (temp-root cleanup spec 2026-12-02 §4.2)', () => {
+    expect(DISK_PRESSURE_AGES.find((x) => x.sweep === 'ws-collect-witnessed-floor'))
+      .toEqual({ sweep: 'ws-collect-witnessed-floor', normalS: 86400, pressureS: 21600 });
   });
   it('the work roots carry the eight labels, each with a template', () => {
     expect(DISK_WORK_ROOTS.map((r) => r.label)).toEqual(
