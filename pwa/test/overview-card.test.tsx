@@ -521,6 +521,13 @@ describe('the command and the button (B2)', () => {
         if (other === door || other.classList.contains('keycap--esc')) continue;
         expect(door.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_PRECEDING, other.className).toBeTruthy();
       }
+      // The last of the header's one action family (desktop polish wave 219, review 4645 F1): the group holds exactly the
+      // four doors, in order, and this door is its last child.
+      const group = header().querySelector<HTMLElement>('.chat-head-actions')!;
+      expect(group.getAttribute('role')).toBe('group');
+      expect([...group.querySelectorAll('.keycap')].map((k) => k.getAttribute('data-command')))
+        .toEqual(['open-terminal', 'session-pr', null, 'toggle-overview']);
+      expect(group.lastElementChild).toBe(door);
       // One tap, one door event naming the command: the layer runs it.
       const heard: unknown[] = [];
       const listen = (e: Event): void => { heard.push((e as CustomEvent<string>).detail); };

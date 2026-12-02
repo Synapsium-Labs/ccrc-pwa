@@ -65,7 +65,14 @@
   view-transition-name: session-title;
 }
 /* The crumb is the project, drawn before the session's title (desktop polish
-   T3c, D-6333) and secondary to it: same line, lighter ink. */
+   T3c, D-6333) and secondary to it: same line, lighter ink. Since desktop polish
+   wave 219 (the console visual polish's session pilot) it is metadata in size
+   too: the 2xs step, under the title's `--fs-base`. That step is Instrument's
+   metadata size and the size Refined's crumb and status words already had, so
+   neither skin's metadata gets louder (review 4645). The size sits on the
+   header's crumb at two classes, so it outranks Refined's single-class
+   `.ref-session-crumb` (`refined.css`, the same step) whatever order the
+   sheets load in. */
 .chat-crumb-sep { margin: 0 var(--sp-1); color: var(--ink-tertiary); }
 .chat-crumb {
   color: var(--ink-secondary);
@@ -73,6 +80,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.chat-head .chat-crumb { font-size: var(--fs-2xs); }
 /* D-5527 — the coordination line: whose code this session works on, who
    coordinates it, and the programme, wave and run. Under the title, in the
    crumb's ink; it WRAPS rather than ellipsising, because at 360 each clause is
@@ -169,7 +177,11 @@
 /* The status beside the title (session overview card, plan wave D; it was the first item of the wrapping meta row, which
    left the header with the chips): the lamp, the status word and its clock, and the row's fault (`CardMarker`, its ink
    fleet.css's marker rule, the one the fleet row paints). One wrapping group, so the fault drops under the status before
-   it squeezes it. */
+   it squeezes it.
+   METADATA QUIETER THAN IDENTITY (desktop polish wave 219, the console visual polish's session pilot): the status line is
+   what is true about the session, so its words keep the 2xs step (below), under the title's `--fs-base`: Instrument's
+   metadata size, and the size Refined's words had before the pilot, so they get no louder there (review 4645). They keep their own inks: the status word's says its state (busy, attention, dead) and the fault's is the
+   fleet row's marker ink, so neither is folded into one secondary ink. */
 .chat-status {
   display: flex;
   align-items: center;
@@ -363,6 +375,45 @@ button.metachip:active {
       background: var(--bg-raised);
     }
   }
+  /* THE ACTION FAMILY (desktop polish wave 219, the console visual polish's session pilot): the header's doors are one
+     group (`HeaderDoors`, `.chat-head-actions` below), so each door inside it drops its own raised fill and hairline and
+     rests on the header's surface in the secondary ink, at every pointer; the group's one hairline draws the family. A
+     hovered or keyboard-focused door lifts to the raised ground and the primary ink (the primitive's ring draws the
+     focus). The ground is restated with each ink, as the rule above explains, so the gate measures the pair the door
+     paints. Layered with the rule above and later than it, so it wins at the same specificity; the stand-down below is
+     unlayered and still wins, so a disabled door keeps today's ground and hairline. `esc` sits outside the group and keeps
+     the raised cap. */
+  .chat-head-actions .keycap {
+    color: var(--ink-secondary);
+    background: var(--bg-surface);
+    border-color: transparent;
+  }
+  @media (hover: hover) {
+    .chat-head-actions .keycap:enabled:hover {
+      color: var(--ink-primary);
+      background: var(--bg-raised);
+    }
+  }
+  .chat-head-actions .keycap:focus-visible {
+    color: var(--ink-primary);
+    background: var(--bg-raised);
+  }
+}
+/* The group's own box: a row of the doors, one hairline round them, the doors' 44 px targets untouched. Its frame (the 2 px
+   padding and the hairline, 3 px a side) is drawn in the header's own padding: the negative block margin keeps the group's
+   margin box at the doors' height, so the frame adds no height to the header (measured: +6 px at 320 to 768 without it),
+   and the negative end margin keeps the last door on the screen's one right edge, the composer's (desktop polish wave 182,
+   `console-spacing.browser.test.ts`), with the frame just outside it. */
+.chat-head-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 2px;
+  margin-block: -3px;
+  margin-inline-end: -3px;
+  border: 1px solid var(--edge-subtle);
+  border-radius: var(--r-sm);
 }
 .chat-head .keycap:disabled {
   color: var(--ink-disabled);
