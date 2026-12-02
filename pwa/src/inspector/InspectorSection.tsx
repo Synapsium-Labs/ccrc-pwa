@@ -7,7 +7,7 @@
 // a list folded past `OVERVIEW_ROWS` (`shownRows`, overviewWords.ts). Without a count the heading is the name alone.
 import { useId } from 'react';
 import type { ReactNode } from 'react';
-import { FEWER_LABEL, moreLabel } from './overviewWords';
+import { FEWER_LABEL, SEE_ALL_LABEL } from './overviewWords';
 
 export function InspectorSection({ id, title, count, children }: {
   id: string; title: string; count?: number; children?: ReactNode;
@@ -37,7 +37,7 @@ export function ShowMore({ more, expanded, onToggle, controls }: {
   if (more <= 0) return null;
   return (
     <button type="button" className="insp-link insp-more" aria-expanded={expanded} aria-controls={controls} onClick={onToggle}>
-      {expanded ? FEWER_LABEL : moreLabel(more)}
+      {expanded ? FEWER_LABEL : SEE_ALL_LABEL}
     </button>
   );
 }

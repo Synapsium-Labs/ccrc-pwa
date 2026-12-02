@@ -1,10 +1,16 @@
 // The overview card's words and row rule (session overview card, plan wave A; spec 2026-11-29 §2.3). L1: pure, no React,
 // no DOM, no store.
 //
-// Each list section of the card (Tasks, Mail, Helpers) shows a count beside its name, its first `OVERVIEW_ROWS` rows, then
-// "show N more", which opens the rest and folds them back. `shownRows` is the one reader of that limit: a section slices
-// by its answer and never by a literal. The fold is the card's alone (the coordinator's ruling on A1, 2026-11-30): the
-// Inspector rail draws the same sections without a count or a fold until wave F retires it.
+// Each list section of the card (Tasks, Helpers) shows a count beside its name, its first `OVERVIEW_ROWS` rows, then
+// "See all", which opens the rest, and "Show fewer", which folds them back (wave H, spec §2.7). `shownRows` is the one
+// reader of that limit: a section slices by its answer and never by a literal. Only the card folds; the suites'
+// `InspectorSections()` draws the same sections without a count or a fold.
+//
+// THE SECTION FOLD (wave H, spec §2.7, D8 to D10): every section but Overview folds from its heading. Which ones start
+// folded is `SECTION_FOLDED_BY_DEFAULT` (Mail, Helpers, Routing and Lane: long or rarely needed), and what this browser
+// remembers of the operator's folds is read by `parseSectionFolds`, which keeps only a known section's `open` or
+// `folded` word, so a stored value that does not parse falls back to these defaults. The store of the fold, its one
+// storage owner, is `sectionFold.ts` (L4).
 //
 // The card's Overview section holds three doors of the ⋯ menu, Docs, History and Browser tools, in that order
 // (`OVERVIEW_DOOR_IDS`); Terminal stays in the header (spec §2.3, row 1). `overviewDoors` reads them off the menu the
@@ -19,8 +25,8 @@ import {
   detailsHaveFacts, hasCoordinationClause, headerChip, type HeaderChipKind, type SessionHeaderView,
 } from '../session/sessionHeaderView';
 
-/** How many rows a list section of the overview card shows before "show N more". */
-export const OVERVIEW_ROWS = 5;
+/** How many rows a list section of the overview card shows before "See all". */
+export const OVERVIEW_ROWS = 4;
 
 /** What a list section draws: `shown` rows, and `more` rows that fold away while it is closed (0: no fold to offer). */
 export interface ShownRows {
@@ -36,13 +42,56 @@ export function shownRows(total: number, expanded: boolean, limit: number = OVER
   return { shown: expanded || more === 0 ? all : cap, more };
 }
 
-/** The fold's door while the rows are folded: "show 3 more". */
-export function moreLabel(more: number): string {
-  return `show ${more} more`;
+/** The rows' door while the rows past `OVERVIEW_ROWS` are folded away. */
+export const SEE_ALL_LABEL = 'See all';
+
+/** The rows' door while every row is open. */
+export const FEWER_LABEL = 'Show fewer';
+
+/** Whether each section of the card that folds from its heading starts folded (spec §2.7, D10): Mail, Helpers, Routing and
+ *  Lane, which are long or rarely needed; the rest open. The Overview section has no fold, so it is not a key. The keys are
+ *  the one list of foldable sections (`FoldableSection`, `FOLDABLE_SECTIONS`). */
+export const SECTION_FOLDED_BY_DEFAULT = {
+  session: false, programme: false, pr: false, landing: false, tasks: false,
+  mail: true, helpers: true, routing: true, lane: true,
+} as const satisfies Readonly<Record<string, boolean>>;
+
+/** A section of the card that folds from its heading. */
+export type FoldableSection = keyof typeof SECTION_FOLDED_BY_DEFAULT;
+
+/** Every foldable section, in the card's order. */
+export const FOLDABLE_SECTIONS = Object.keys(SECTION_FOLDED_BY_DEFAULT) as readonly FoldableSection[];
+
+/** A section's remembered state, as stored. */
+export type FoldWord = 'open' | 'folded';
+
+/** The folds a browser remembers: a word per section the operator has folded or opened. */
+export type SectionFolds = Readonly<Partial<Record<FoldableSection, FoldWord>>>;
+
+/** What the stored text says: the known sections whose word is `open` or `folded`. Text that is not JSON, JSON that is not a
+ *  plain object, an unknown section and any other word are dropped, so each such section reads its default. */
+export function parseSectionFolds(text: string | null): SectionFolds {
+  if (text === null) return {};
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return {};
+  }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
+  const out: Partial<Record<FoldableSection, FoldWord>> = {};
+  for (const id of FOLDABLE_SECTIONS) {
+    const word = (raw as Record<string, unknown>)[id];
+    if (word === 'open' || word === 'folded') out[id] = word;
+  }
+  return out;
 }
 
-/** The fold's door while the rows are open. */
-export const FEWER_LABEL = 'show fewer';
+/** Whether `id` is folded: its remembered word, else its default. */
+export function sectionFolded(folds: SectionFolds, id: FoldableSection): boolean {
+  const word = folds[id];
+  return word === undefined ? SECTION_FOLDED_BY_DEFAULT[id] : word === 'folded';
+}
 
 /** The ⋯ menu's doors the Overview section shows, in its order. */
 export const OVERVIEW_DOOR_IDS = ['session-docs', 'open-history', 'session-browser'] as const satisfies readonly SessionMenuEntry['id'][];

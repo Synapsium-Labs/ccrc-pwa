@@ -36,6 +36,11 @@ import { BRIDGE_LIMITS } from '@synapsium-labs/pinax-lib/frame';
 import { readerDocKey } from '../src/docs/reader/policy';
 import { NO_READER_PLACES, READER_TURN_STORAGE_KEY, useReaderMode } from '../src/docs/useReaderMode';
 import { READER_STORE_PREFIX } from '../src/lib/readerLimits';
+import { readSectionFolded, resetSectionFoldsForTests, SECTION_FOLDS_KEY, useSectionFold } from '../src/inspector/sectionFold';
+
+/** Keys a retired owner wrote and no module may write or spell again: the inspector's stored choice (session overview
+ *  card wave F). Its owner is gone, so the source scan below expects no file at all to spell it. */
+const RETIRED_KEYS_NO_OWNER = ['ccrc-inspector'] as const;
 
 /** Every key any owner touched in this file. */
 const ALL = new Set<string>();
@@ -134,6 +139,18 @@ describe('each storage owner\'s keys (read and write), byte for byte', () => {
     expect(await keysTouched(() => { rememberRows(visit, rememberedRows(window.localStorage), window.localStorage); rememberedRows(window.localStorage); }))
       .toEqual(['ccrc:chat-row-samples', 'ccrc:chat-row-samples-v2']);
   });
+  it('inspector/sectionFold.ts (the overview card\'s section folds: a read, the write a toggle makes, a read back)', async () => {
+    resetSectionFoldsForTests();
+    expect(SECTION_FOLDS_KEY).toBe('ccrc-overview-folds');
+    expect(await keysTouched(() => {
+      const { result, unmount } = renderHook(() => useSectionFold('helpers'));
+      act(() => { result.current[1](); });
+      unmount();
+      readSectionFolded('helpers');
+    })).toEqual(['ccrc-overview-folds']);
+    expect(JSON.parse(window.localStorage.getItem('ccrc-overview-folds') ?? 'null')).toEqual({ helpers: 'open' });
+    resetSectionFoldsForTests();
+  });
   it('skins/instrument/FleetTable.tsx (the group-mode toggle: its read, and the write a tap makes)', async () => {
     vi.spyOn(api, 'fleetHealth').mockReturnValue(new Promise(() => {}));
     vi.spyOn(api, 'updates').mockReturnValue(new Promise(() => {}));
@@ -154,8 +171,8 @@ describe('each storage owner\'s keys (read and write), byte for byte', () => {
 describe('every key, across the owners above, as one sorted list', () => {
   it('the literal list (the union of the rows above)', () => {
     expect([...ALL].sort()).toEqual([
-      'ccrc-accounts-strip', 'ccrc-character', 'ccrc-character-v2', 'ccrc-fleet-group', 'ccrc-reader-turn', 'ccrc-release-dismissed',
-      'ccrc-skin', 'ccrc-theme',
+      'ccrc-accounts-strip', 'ccrc-character', 'ccrc-character-v2', 'ccrc-fleet-group', 'ccrc-overview-folds', 'ccrc-reader-turn',
+      'ccrc-release-dismissed', 'ccrc-skin', 'ccrc-theme',
       'ccrc.drawer-view.v1', 'ccrc.fleet-folded.v1', 'ccrc.fleet-rollup.v1', 'ccrc.fleet-snapshot.v1',
       'ccrc.waiting-snapshot.v1', 'ccrc:chat-row-samples', 'ccrc:chat-row-samples-v2', 'ccrc:notify:v1', 'ccrc:seen:v1',
     ]);
@@ -168,7 +185,19 @@ describe('every key, across the owners above, as one sorted list', () => {
 describe('retired keys stay retired', () => {
   it('no owner above wrote a retired key on any path this file drove', () => {
     expect(WRITTEN.has(CHARACTER_STORAGE_KEY), 'the writes were recorded').toBe(true);
-    for (const k of RETIRED_CHARACTER_KEYS) expect(WRITTEN.has(k), k).toBe(false);
+    for (const k of [...RETIRED_CHARACTER_KEYS, ...RETIRED_KEYS_NO_OWNER]) expect(WRITTEN.has(k), k).toBe(false);
+  });
+
+  it('a key whose owner retired is spelled by no source file at all (the inspector\'s choice, wave F)', () => {
+    const SRC = path.join(__dirname, '..', 'src');
+    const sources = (readdirSync(SRC, { recursive: true }) as string[])
+      .filter((f) => /\.(ts|tsx)$/.test(f))
+      .map((f) => ({ file: f.split(path.sep).join('/'), text: readFileSync(path.join(SRC, f), 'utf8') }));
+    for (const k of RETIRED_KEYS_NO_OWNER) {
+      const literal = new RegExp(`['"\`]${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`, 'g');
+      const spelled = sources.flatMap((s) => [...s.text.matchAll(literal)].map(() => s.file));
+      expect(spelled, `${k}: spelled by no module`).toEqual([]);
+    }
   });
 
   it("the character store's every writing path writes the new key and never a retired one", async () => {
