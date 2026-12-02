@@ -144,7 +144,7 @@ is defined. The expected rows are:
 | SC2 | 3 | the comment record as a store legitimately different from the five owners in the spec's §13; the record-only `doc-comment:` notice; the erase as a new `LANE_SCHEDULE` row |
 | SC3 | 2 | a read door that records Read; the second envelope renderer, with document text below its separator |
 | SC4 | 2 | the new control against the census and tap budgets; the lazy headings job (SC1.1 recorded no numbering correction) |
-| SC5 | up to 6 (D-9262 to D-9267 issued) | the desk row's Page details and the four standing rules it moves; the composer's history entry and the pop rule that closes it; the draft kept while typing, per version; and one each for what the build measures and rules (a stage boundary moved, the Docs tab's words at 1280, the destination's re-ask) |
+| SC5 | 5 of the 6 issued (D-9262 to D-9266; the sixth is unused) | the desk row's Page details and the four standing rules it moves (with the Docs tab's words at 1280); the composer's history entry and the pop rule that closes it; the draft kept while typing, per version; the destination's re-ask; and what the desk entry costs at the row's last stage |
 
 ---
 
@@ -990,7 +990,11 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   entry carrying a composer token with no composer open is dead and skipped in the direction of travel, and a Forward onto one at
   the top of history steps back off it instead (a browser cannot drop a forward entry), so the tab never rests on one. The token
   reading rule is one function, `historyPlaces.ts#entryToken`, which the drawer's `drawerTokenOf` now calls. `popstate.ts` holds
-  one composer host slot, as it holds the reader's, and acts only on the decider's word. A close by Escape, Close or an accepted
+  one composer host slot, as it holds the reader's, and acts only on the decider's word. Every history act of the composer is
+  `router.ts#openComposerEntry`'s and `router.ts#stepOffDeadComposerEntry`'s, beside the drawer's writer, and none is made through
+  the Docs host (`docs/docsHost.ts`): the entry is a browser entry on every host, the drawer's included, exactly as the drawer's
+  own entry is, so no file under `pwa/src/docs/` touches the History object (`pwa/test/docs-host-boundary.test.ts`, which went
+  red on the first full run with the acts written in `DocComments.tsx`, and is green). A close by Escape, Close or an accepted
   send steps back once off the composer's own entry when it is on top, and that landing is consumed; the root going away steps
   nothing (whatever unmounts it owns that act: the drawer's close, a navigation, or a head swapped across the compact width,
   whose new root's mount steps off the dead entry once). A reload with the composer's entry on top loads with no composer, and
