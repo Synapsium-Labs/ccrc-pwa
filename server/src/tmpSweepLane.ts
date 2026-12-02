@@ -27,6 +27,11 @@ export interface TmpSweepLaneDeps {
   readonly ccrcDir: string;
   /** Absent in a coord-less server: the holders are still read, nothing is mailed. */
   readonly coord: WatcherCoordPort | undefined;
+  /** Temp-root cleanup spec 2026-12-02 §4.6: has the fleet link been up since this process started (local mode: always)?
+   *  Absent reads as yes. A read that fails before it is says nothing: it is the boot, not the census. */
+  readonly linkSeen?: boolean;
+  /** The wall clock the read warning's hourly cadence is kept on; absent, `Date.now()`. */
+  readonly nowMs?: number;
 }
 
 /** What the lane remembers between passes. Nothing here is the proof a mail was sent (the coord store is). */
@@ -37,9 +42,27 @@ export interface TmpSweepLaneState {
   readonly noticed: Set<string>;
   /** Ids already logged as having no registry row, and whether a malformed census was already logged. */
   readonly logged: Set<string>;
+  /** Per read failure reason, when it was last said and how many failed reads were not said since (spec §4.6). */
+  readonly readWarned: Map<string, { atMs: number; unsaid: number }>;
 }
 
-export const newTmpSweepLaneState = (): TmpSweepLaneState => ({ mailed: 0, noticed: new Set(), logged: new Set() });
+export const newTmpSweepLaneState = (): TmpSweepLaneState =>
+  ({ mailed: 0, noticed: new Set(), logged: new Set(), readWarned: new Map() });
+
+/** A failed census read is said at most once in this long per reason, with how many failed since (spec §4.6). */
+export const TMP_SWEEP_READ_WARN_MS = 3_600_000;
+
+/** A failed read, said once an hour per reason with its count, and never before the fleet link has been up once. */
+const warnRead = (deps: TmpSweepLaneDeps, state: TmpSweepLaneState, reason: string): void => {
+  if (deps.linkSeen === false) return;
+  const now = deps.nowMs ?? Date.now();
+  const last = state.readWarned.get(reason);
+  if (last !== undefined && now - last.atMs < TMP_SWEEP_READ_WARN_MS) { last.unsaid += 1; return; }
+  const n = (last?.unsaid ?? 0) + 1;
+  state.readWarned.set(reason, { atMs: now, unsaid: 0 });
+  console.warn(`ccrc-server: tmp-sweep census: the census could not be read (${reason}): ${n} failed read${n === 1 ? '' : 's'} `
+    + `since ${last === undefined ? 'the fleet link was first up' : 'the last warning'}`);
+};
 
 const warnOnce = (state: TmpSweepLaneState, key: string, msg: string): void => {
   if (state.logged.has(key)) return;
@@ -80,7 +103,7 @@ export async function runTmpSweepCensusLane(
   try {
     const read = await readNodeFile(deps.io, path.join(deps.ccrcDir, NODE_FILES.tmpSweep), deadline, TMP_SWEEP_CENSUS_CAP_BYTES);
     if (!read.ok) {
-      if (read.reason !== 'absent') warnOnce(state, `read:${read.reason}`, `the census could not be read (${read.reason})`);
+      if (read.reason !== 'absent') warnRead(deps, state, read.reason);
       return { holders: [] };
     }
     census = parseTmpSweepCensus(read.content);
@@ -133,7 +156,10 @@ export class TmpCensusBeat {
   private readonly state = newTmpSweepLaneState();
   private named: DiskHolder[] = [];
 
-  constructor(private readonly deps: () => Pick<WatcherDeps, 'io' | 'cfg' | 'coord'>) {}
+  /** Whether the fleet link has been up since this process started (spec §4.6): local mode is, from the start. */
+  private linkSeen = false;
+
+  constructor(private readonly deps: () => Pick<WatcherDeps, 'io' | 'cfg' | 'coord' | 'fleetState'>) {}
 
   /** The five largest sessions as the last pass named them: `disk.holders`. Empty until a census reads. */
   holders(): readonly DiskHolder[] { return this.named; }
@@ -142,7 +168,9 @@ export class TmpCensusBeat {
    *  `null` until one lands. Reached through the watcher's `sweepTmpSweepCensus` for the reason `sweepReadiness` is public:
    *  `tick()` dispatches it with `void`. */
   async pass(known: ReadonlySet<string> | null): Promise<void> {
-    const { io, cfg, coord } = this.deps();
-    this.named = (await runTmpSweepCensusLane({ io, ccrcDir: cfg.ccrcDir, coord }, this.state, known)).holders;
+    const { io, cfg, coord, fleetState } = this.deps();
+    // Asked BEFORE the read: a read begun while the link was down is the boot's, even if the link comes up during it.
+    this.linkSeen ||= cfg.fleetMode !== 'remote' || fleetState?.connected === true;
+    this.named = (await runTmpSweepCensusLane({ io, ccrcDir: cfg.ccrcDir, coord, linkSeen: this.linkSeen }, this.state, known)).holders;
   }
 }

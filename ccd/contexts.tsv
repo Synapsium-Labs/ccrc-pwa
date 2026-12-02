@@ -736,6 +736,7 @@ _ws_leaf_checkout_one	C4
 _ws_leaf_checkouts	C4
 _ws_leaf_newclass_check	C4
 _ws_removal_mounts_clear	C4
+_ws_leaf_left	C4
 _ws_leaf_remove	C4
 _ws_tmproot_remove	C4
 _ws_tmproot_witness_drop	C4
