@@ -1303,7 +1303,7 @@ describe('ccrc install: running the WHOLE verb twice', () => {
   });
 
   // Rebrand phase 3 PR B, rule 4 (spec 2026-11-29 §5): a second name that is not ccrc's own link is never replaced.
-  itInstalls(2)('a FOREIGN file at ovd is refused and left untouched, the other two links are placed, the install degrades one step (second-names), and the printed remedy places it', () => {
+  itInstalls(2)('a FOREIGN file at ovd is refused and left untouched, the other two links are placed, the install degrades one step (second-names), and once it is moved aside the install re-run places ovd', () => {
     const home = freshBox('ccrc-install-second-foreign-');
     const foreign = join(home, '.local', 'bin', 'ovd');
     const body = '#!/bin/sh\n# the operator\'s own ovd\nexit 0\n';
@@ -1319,13 +1319,13 @@ describe('ccrc install: running the WHOLE verb twice', () => {
       expect(readlinkSync(join(home, '.local', 'bin', second)), `${second} was not placed beside the refused ovd`).toBe(old);
     }
     // The refusal goes to stderr (the decider's own stream); the install's transcript merges what the operator sees.
-    expect(r.stdout + r.stderr).toMatch(/^second-names: REFUSED ovd .* move it aside, then run: ccrc update --force$/m);
+    expect(r.stdout + r.stderr).toMatch(/^second-names: REFUSED ovd .* move it aside, then run: ccrc update --to <the version this box runs> --downgrade --force \(/m);
     expect(r.stdout).toMatch(/^install: done — converged with 1 degraded step \(second-names\)$/m);
     expect(r.stdout).not.toMatch(/^install: done — every step above converged$/m);
-    // THE REMEDY PLACES IT (review 4629 F1). The box now reads converged (a degraded step is not a failed one), so a
-    // plain `ccrc update` stops at its "already there" gate; `--force` skips that gate and runs the staged install
-    // (`ccrc-update-fetch.test.ts`, "--force skips the gate"). That install is this spine: moved aside, the next run
-    // places `ovd` and converges with nothing degraded.
+    // THE INSTALL RE-RUN PLACES IT (reviews 4629 F1, 4649 F1). This case runs the install spine again, not the printed
+    // remedy: the remedy reinstalls the running version (`--to` it, `--downgrade --force`), which
+    // `ccrc-update-phases.test.ts` shows resolving a target and running the staged install on a managed converged box;
+    // that staged install is this spine, and moved aside, the next run places `ovd` with nothing degraded.
     renameSync(foreign, `${foreign}.mine`);
     const again = runInstall(home);
     expect(again.code, again.stderr).toBe(0);

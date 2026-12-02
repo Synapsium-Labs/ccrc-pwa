@@ -32,13 +32,18 @@
 # A ROLLBACK to a build that does not know the names leaves each link standing and working: that build still places the
 # old names, so the link reaches its file and a later install reads it `ours`. An uninstall by such a build removes the
 # old names and never asks this file, so it leaves the links reaching nothing; their text reads `stale`, never
-# `foreign`, so the next install or uninstall of this build removes them and never refuses its own link.
+# `foreign`. The next install of this build puts the old names back first, so each link reaches its file again, reads
+# `ours` and is re-used; the next uninstall of this build removes them. Neither ever refuses its own link.
 #
 # THE VERBS (`<bin>` is the directory the old names are installed in, `$HOME/.local/bin` on a box):
-#   place <bin>   absent -> placed with `ln -s` and no `-f`, then confirmed: `<bin>/<new>` must be a link that reaches
-#                 `<old>`. A file or link that appears at the name meanwhile fails the link; a directory that appears
-#                 meanwhile takes the link inside it, and the confirmation reports the name not placed. ours -> left;
-#                 stale -> removed; idle -> nothing; foreign and unmeasured -> refused, left untouched.
+#   place <bin>   absent -> placed with `ln -sn` and no `-f`, then confirmed: `<bin>/<new>` must be a link that
+#                 reaches `<old>`. A file, a link, or a link to a directory that appears at the name meanwhile fails
+#                 the link (`-n` keeps `ln` from following that last one), and nothing is written; a real directory
+#                 that appears meanwhile takes the link inside it, and the confirmation reports the name not placed.
+#                 ours -> left; stale -> removed; idle -> nothing; foreign and unmeasured -> refused, left untouched.
+#                 A refusal's remedy names the update verb with `--to` the running version, `--downgrade` and
+#                 `--force`; this file cannot read that version, so it prints a placeholder and points at doctor's
+#                 `second-names` line, which prints the version.
 #                 Exit 0 when nothing was refused, 3 when a name was refused or could not be placed, 2 on bad usage.
 #   remove <bin>  ours and stale links removed; every other verdict left, and anything left at a name is named.
 #                 Exit 0, or 3 when a removal failed.
@@ -122,7 +127,7 @@ for pair in "${SECOND_NAMES[@]}"; do
             printf 'second-names: %s not placed — %s is not installed in %s\n' "$new" "$old" "$bin"
           fi ;;
         absent)
-          if ln -s -- "$old" "$bin/$new" 2>/dev/null && [ -L "$bin/$new" ] && [ "$bin/$new" -ef "$bin/$old" ]; then
+          if ln -sn -- "$old" "$bin/$new" 2>/dev/null && [ -L "$bin/$new" ] && [ "$bin/$new" -ef "$bin/$old" ]; then
             printf 'second-names: %s -> %s placed\n' "$new" "$old"
           else
             printf 'second-names: REFUSED %s — it could not be placed as a link to %s (something appeared at %s/%s meanwhile, or %s cannot be written); nothing was replaced\n' \
@@ -133,7 +138,7 @@ for pair in "${SECOND_NAMES[@]}"; do
           if rm -f -- "$bin/$new"; then printf 'second-names: %s removed — it was the link to %s, which is not installed in %s\n' "$new" "$old" "$bin"
           else printf 'second-names: %s is a link to %s, which is not installed, and it could not be removed\n' "$new" "$old" >&2; rc=3; fi ;;
         foreign)
-          printf 'second-names: REFUSED %s — %s/%s is %s, which ccrc did not place; left untouched, and %s is not touched either. To give %s to ccrc, move it aside, then run: ccrc update --force\n' \
+          printf 'second-names: REFUSED %s — %s/%s is %s, which ccrc did not place; left untouched, and %s is not touched either. To give %s to ccrc, move it aside, then run: ccrc update --to <the version this box runs> --downgrade --force (the second-names line of ccrc doctor prints it with the version)\n' \
             "$new" "$bin" "$new" "$(_sn_what "$bin/$new")" "$old" "$new" >&2
           rc=3 ;;
         unmeasured)

@@ -27,7 +27,7 @@ verdict per pair:
 | Verdict | What is at `<bin>/<new>` | `place` does | `remove` does |
 |---|---|---|---|
 | `ours` | a link that reaches the same file as the installed `<bin>/<old>` (bash's `-ef`, no `readlink`) | leaves it | removes it |
-| `absent` | nothing, and `<old>` is installed | `ln -s <old> <bin>/<new>`, with no `-f`, then confirms the name is a link reaching `<old>` | nothing |
+| `absent` | nothing, and `<old>` is installed | `ln -sn <old> <bin>/<new>`, with no `-f`, then confirms the name is a link reaching `<old>` | nothing |
 | `idle` | `<old>` is not installed (a server-role box places no client), so nothing is owed: nothing at the name, or something ccrc did not place | nothing; says what is there and that it is left untouched | nothing; names what is there |
 | `stale` | a link that reaches nothing, with this program's text, whose `<old>` is not installed | removes it | removes it |
 | `unmeasured` | a link that reaches nothing and whose text could not be read | refuses, leaves it | leaves it |
@@ -43,7 +43,7 @@ Four callers ask it, and none judges a second name itself:
 | `_inst_bins` (`ccd/ccrc`), the install spine | last, after the `ccrc` launcher, out of the placed tree | the run degrades (`second-names`), never fails: every old name still works |
 | `install_ccrc_shim` (`deploy/deploy.sh`), the fallback | on both lanes, after the launcher, from the rsynced tree; on the agent lane after the ccd pair and `ccrc-api` (pinned) | a warning; the deploy goes on. Exit 3 points at the decider's line; any other exit (ssh, a tree without the decider) says so itself |
 | `_uninst_tree_bins` (`ccd/ccrc`) | before the tree is removed, from beside the running ccrc | a foreign file is left and named; a missing decider stops the uninstall with a line that names it |
-| `_check_second-names` (doctor) | every doctor run | WARN for a foreign file (first), WARN for a name owed and for a stale link (each said apart), SKIP for an unread link; both remedies are `ccrc update --force` |
+| `_check_second-names` (doctor) | every doctor run | WARN for a foreign file (first), WARN for a name owed and for a stale link (each said apart), SKIP for an unread link; both remedies are `ccrc update --to <the version this box runs> --downgrade --force`, with the version read from the build stamp |
 
 **ccd is a pair, and the launcher was measured.** `~/.local/bin/ccd` is the Python direct entry (`ccd/ccd-entry.py`), and
 its body is under `~/.local/libexec/ccrc/`. The launcher finds its body from its own path, its canonical path first
@@ -62,23 +62,43 @@ of its own name.
 **Rollback.** A rollback to a build that does not know the names leaves each link standing and working: that build still
 places the old names, so each link reaches its file, and a later install reads it `ours` and leaves it. An uninstall by
 such a build (its own `ccrc uninstall`, which never asks the decider) removes the old names and leaves the links reaching
-nothing; their text reads `stale`, never `foreign`, so the next install or uninstall of this build removes them and
-never refuses its own link (rows F3a and F3b hold both arms). An uninstall by this build removes them through the
-decider beside the running ccrc, before the tree goes.
+nothing; their text reads `stale`, never `foreign`. The next install of this build puts the old names back first, so
+each link reaches its file again, reads `ours` and is re-used; the next uninstall of this build removes them (row F3b
+holds that arm; F3a holds `place` removing a stale link whose old name stays gone). Neither ever refuses its own link.
+An uninstall by this build removes them through the decider beside the running ccrc, before the tree goes.
 
-**The remedy is `ccrc update --force`** (review 4629 F1). A refused name only degrades the install, and the update's
-convergence reads a degraded step as done, so a box on its build stops at the "already there" gate and a plain `ccrc
-update` places nothing. `--force` skips that gate and runs the staged install (`ccrc-update-fetch.test.ts`, "--force skips
-the gate"), which is the spine that places the name: the landing case moves the refused file aside and runs that install
-again, and `ovd` is placed with nothing degraded. Not `ccrc install`: run bare it installs role `both`, whatever role the
-box recorded, which on a fleet or server box would place what that role never runs; `update` reads the recorded role.
-The case does not run a full `update --force` itself: the update suite's full-tarball fixture is heavy, and the two
-halves (the forced update reaches the staged install; that install places the name) are each pinned already.
+**The remedy reinstalls the running version: `ccrc update --to <the version this box runs> --downgrade --force`**
+(reviews 4629 F1 and 4649 F1). A refused name only degrades the install, and the update's convergence reads a degraded
+step as done, so a box on its build stops at the "already there" gate and a plain update places nothing. On a managed
+box at rest, the steady state of almost every real box, it fails earlier: the control plane answers `desired none`, and
+an update without `--to` resolves its target, and dies ("name one with --to <tag>"), before it reads `--force`. So the
+remedy names its target:
+- `--to` the version this box runs. Doctor reads it from the build stamp (`_box_build_fields`, the reader its `build`
+  check uses) and prints it; a box whose stamp carries no release version gets the placeholder
+  `<the version this box runs>`. The decider is handed only a directory and cannot read the stamp cheaply, so its
+  refusal prints the placeholder and points at doctor's `second-names` line, which prints the version.
+- `--downgrade`, decided from the code: the floor check reads it only when the target is below this box's floor
+  (`_upd_floor_check`). A box runs below its floor after an update whose health gate failed and was restored (the floor
+  is raised before the gate and never lowered), and there the reinstall of the running version would otherwise be
+  refused. Everywhere else the flag is inert. The rollback's own "nothing to do" line prints the same form.
+- `--force` skips the "already there" gate, so the converged box reinstalls; the staged install is the spine that
+  places the names.
 
-**A directory that appears between the verdict and the link** (review 4629 F5) takes the link inside it, since `ln -s`
-without `-T` (which macOS lacks) follows a directory. `place` now confirms that the name is a link reaching `<old>`
-after linking, and reports it not placed otherwise; nothing is overwritten either way. No test races it: the window is
-between two calls in one process, and making a directory appear inside it needs a hook in the decider.
+`ccrc-update-phases.test.ts` runs that form on a managed converged fixture box (`desired none`, as the case beside it
+plants): with `--force` alone the box dies at target resolution and fetches nothing; with `--to v1.0.0 --downgrade
+--force` it resolves its target from `--to`, fetches that release from the fixture catalogue and runs the staged
+install, exit 0. Not the install verb: run bare it installs role `both` whatever role the box recorded, and a hand
+install records its tree `unsigned` (doctor's provenance check names the forced update as that cure too); the update
+reads the recorded role and verifies the release. The forced update needs the release catalogue reachable and restarts
+the supervisors, as any reinstall does. The landing suite's foreign-`ovd` case re-runs the install spine itself (moved
+aside, `ovd` is placed with nothing degraded); its title says so.
+
+**A link or a directory that appears between the verdict and the link** (reviews 4629 F5 and 4649 F2). `place` links
+with `ln -sn`: a file, a link, or a link to a directory standing at the name makes the link fail and writes nothing
+(`-n` keeps `ln` from following that last one into the directory it names). A real directory still takes the link
+inside it (`ln` without `-T`, which macOS lacks, follows it), so `place` confirms afterwards that the name is a link
+reaching `<old>`, and reports it not placed otherwise; nothing is overwritten either way. No test races it: the window
+is between two calls in one process, and making something appear inside it needs a hook in the decider.
 
 ## The lists
 
@@ -89,7 +109,7 @@ between two calls in one process, and making a directory appear inside it needs 
 | `deploy/gen-wrappers.mjs#TOOLCHAIN_EXECUTABLES` | the same three | `install-census.test.ts`, the id-shaped describe, which requires it equal to `_inst_bins`' id-shaped names and the case |
 | `_uninst_tree_bins` | runs `"$CCRC_HERE/ccrc-second-names" remove "$HOME/.local/bin"` before the tree goes | `install-census.test.ts` (removal census and order), the uninstall case |
 | `deploy/deploy.sh` | `install_ccrc_shim` runs the decider's `place` after the launcher, and the agent lane calls it after the ccd pair and `ccrc-api` | `install-census.test.ts` (deploy places every name `_inst_bins` places); `agent/test/deploy-verify.test.ts` (the order) |
-| the decider's own arms | each verdict and acting arm | `ccrc-second-names.test.ts` (one case per arm the other suites do not reach) |
+| the decider's own arms | each verdict and acting arm | `ccrc-second-names.test.ts` (one case per arm the other suites do not reach, the two `rm`-failure arms included since fix round 2) |
 | `ccd/ccrc-doctor-checks#CCRC_SESSION_COMMANDS` | `ccrc ccd ccrc-api overlord ovd overlord-api` | `ccrc-doctor-second-names.test.ts` (in `commandNames` order) |
 | doctor's `second-names` check | new, on the table's `path` line, the function just before the model-advance checks (which are pinned as the file's last five) | `ccrc-doctor-second-names.test.ts` |
 | `offered-commands.test.ts#NEW_NAME_IS_A_COMMAND` | `true`: a command under `overlord` is judged as one under `ccrc` | its new-name case |
@@ -108,8 +128,8 @@ the rest by the worker.
 
 | Mutation | Suites run | Red (failing tests) |
 |---|---|---|
-| M-a `body_path` without the `one_hop` candidate (`ccd/ccd-entry.py`) | `ccd-entry-second-name` | 1 (the symlinked `~/.local/bin` case) |
-| M-b the decider's `place` writes a copy (`cp`) instead of a link | `ccd-entry-second-name` | 6 of 7 (all but the copy-refuses case, which never places) |
+| M-a `body_path` without the `one_hop` candidate (`ccd/ccd-entry.py`) | `ccd-entry-second-name` | 2 of 8 (the symlinked `~/.local/bin` case, and the link named otherwise, which also rests on `one_hop`); re-measured in fix round 2 (1 of 7 before fix round 1 added the second) |
+| M-b the decider's `place` writes a copy (`cp`) instead of a link | `ccd-entry-second-name` | 6 of 8 (all but the copy-refuses case, which never places, and the link-named-otherwise case, which builds its own links); re-measured in fix round 2 |
 | M-c the decider's foreign arm of `place` overwrites (`ln -sf`) | `ccrc-install-landing` | 1 (the foreign `ovd` case) |
 | M-d the decider's `place` run taken out of `_inst_bins` | `ccrc-install-landing` | 5 (the bin listing, the relative links, the closing line, the foreign case, the second install) |
 | M-e the decider's `remove` run taken out of `_uninst_tree_bins` | `ccrc-uninstall` | 1 (the new uninstall case) |
@@ -137,7 +157,19 @@ compared byte for byte with copies taken before the first mutation:
 | F12 the agent lane's `install_ccrc_shim` moved above `install_ccd_pair` | `deploy-verify` (agent) | 1 (the new order case; the shim's existing order case stays green, since it still follows the rsync and the roster) |
 | F1 the doctor's foreign remedy back to a plain `ccrc update` | `ccrc-doctor-second-names` | 1 (the foreign case) |
 
-**ovd behaves as ccd** (`ccd-entry-second-name.test.ts`, seven cases on the real launcher and body): the protected verbs
+Fix round 2 (review 4649) added these rows, measured the same way (the two mutated shell files compared byte for byte
+with copies taken first; `ccd/ccd-entry.py` checked equal to the commit):
+
+| Mutation | Suites run | Red (failing tests) |
+|---|---|---|
+| R2-F1a `--to $to` dropped from both of doctor's printed remedies | `ccrc-doctor-second-names` | 3 (the foreign case, the owed and stale case, the stamped-version case) |
+| R2-F1b `--to <the version this box runs>` dropped from the decider's refusal | `ccrc-second-names` | 1 (the file at an owed name) |
+| R2-F4a `remove`'s failed-removal arm no longer sets exit 3 | `ccrc-second-names` | 1 (the read-only bin under `remove`, for an `ours` and a `stale` link) |
+| R2-F4b `place`'s failed stale removal no longer sets exit 3 | `ccrc-second-names` | 1 (the read-only bin under `place`, for a stale link) |
+
+`ln -sn` (R2-F2) has no row: it changes only what the race window does, and no test races it (above).
+
+**ovd behaves as ccd** (`ccd-entry-second-name.test.ts`, eight cases on the real launcher and body): the protected verbs
 `ws-reclaim`, `ws-expire`, `docs-folder` and `ws-audit --session x --expire` refuse identically under both names; under
 both, `ws-lease-mark` and the case variant `WS-RM` start under `bash -p` and drop an inherited `BASH_ENV`, which an ordinary
 start consumes; an unknown verb, a body whose digest no longer matches (`entry-body-digest`) and a symlinked
@@ -163,11 +195,13 @@ Measured: no byte differs between the two names, because the body runs as `bash 
   and an uninstall removes it too. A text check would need `readlink` on every doctor run and buys no safety: such a
   link runs the same file.
 - **`unowed-name-is-idle`** (the coordinator's ruling on review 4629 F7). Rule 4 says a file ccrc did not place is never
-  replaced. At a second name whose old name is not installed nothing is owed, so whatever stands there reads `idle`: it
-  is neither refused nor touched, the install does not degrade over it, and doctor does not WARN. Rule 4 holds, because
-  `idle` touches nothing. At an owed name the same file still refuses. Both directions are pinned (row F7).
-- **`remedy-is-update-force`** (review 4629 F1). The remedies name `ccrc update --force`, not `ccrc install`, for the
-  reason under "The remedy is `ccrc update --force`" above.
+  replaced. At a second name whose old name is not installed nothing is owed, so whatever stands there reads `idle`
+  (except a link that reaches nothing and cannot be read, which stays `unmeasured`): it is neither refused nor touched,
+  the install does not degrade over it, and doctor does not WARN. Rule 4 holds, because `idle` touches nothing. At an
+  owed name the same file still refuses. Both directions are pinned (row F7).
+- **`remedy-is-update-force`** (reviews 4629 F1 and 4649 F1). The remedies name the update verb with `--to` the running
+  version, `--downgrade` and `--force`, not the install verb, for the reasons under "The remedy reinstalls the running
+  version" above.
 - **Peer packets.** `server/test/ccrc-doctorFixture.ts` is claimed by #3980's session; it answered yes, before each edit,
   to the two added lines in `installCcrc` (the decider beside ccrc) and to the two in `healthy()` (the `ovd` link beside
   its `ccd`, so its every-check-passes contract holds). `ccrc-doctor-session-path.test.ts` now installs the second names

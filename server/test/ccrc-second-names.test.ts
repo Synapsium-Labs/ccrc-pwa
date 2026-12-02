@@ -86,7 +86,7 @@ describe('ccrc-second-names: the decider\'s arms, one case each (rebrand phase 3
     expect(verdict(owed, 'overlord-api')).toBe('foreign');
     const q = run(owed, 'place');
     expect(q.code).toBe(3);
-    expect(q.out).toMatch(/^second-names: REFUSED overlord-api — .* is a file, which ccrc did not place; left untouched, and ccrc-api is not touched either\. To give overlord-api to ccrc, move it aside, then run: ccrc update --force$/m);
+    expect(q.out).toMatch(/^second-names: REFUSED overlord-api — .* is a file, which ccrc did not place; left untouched, and ccrc-api is not touched either\. To give overlord-api to ccrc, move it aside, then run: ccrc update --to <the version this box runs> --downgrade --force \(the second-names line of ccrc doctor prints it with the version\)$/m);
     expect(readFileSync(join(owed.bin, 'overlord-api'), 'utf8')).toBe(body);
   });
 
@@ -121,6 +121,40 @@ describe('ccrc-second-names: the decider\'s arms, one case each (rebrand phase 3
     } finally {
       chmodSync(b.bin, 0o755);
     }
+  });
+
+  it.skipIf(process.getuid?.() === 0)('a link remove cannot delete (read-only bin) is reported, exit 3, for ours and for stale alike, and stays', () => {
+    const b = box('ccrc-sn-remove-fails-', ['ccd']);
+    symlinkSync('ccd', join(b.bin, 'ovd'));                  // ours
+    symlinkSync('ccrc-api', join(b.bin, 'overlord-api'));    // stale: its old name is not installed
+    expect(verdict(b, 'ovd')).toBe('ours');
+    expect(verdict(b, 'overlord-api')).toBe('stale');
+    chmodSync(b.bin, 0o555);
+    try {
+      const r = run(b, 'remove');
+      expect(r.code).toBe(3);
+      expect(r.out).toMatch(/^second-names: ovd could not be removed$/m);
+      expect(r.out).toMatch(/^second-names: overlord-api could not be removed$/m);
+    } finally {
+      chmodSync(b.bin, 0o755);
+    }
+    expect(readlinkSync(join(b.bin, 'ovd'))).toBe('ccd');
+    expect(readlinkSync(join(b.bin, 'overlord-api'))).toBe('ccrc-api');
+  });
+
+  it.skipIf(process.getuid?.() === 0)('a stale link place cannot delete (read-only bin) is reported, exit 3, and stays', () => {
+    const b = box('ccrc-sn-place-stale-fails-', []);
+    symlinkSync('ccd', join(b.bin, 'ovd'));
+    expect(verdict(b, 'ovd')).toBe('stale');
+    chmodSync(b.bin, 0o555);
+    try {
+      const p = run(b, 'place');
+      expect(p.code).toBe(3);
+      expect(p.out).toMatch(/^second-names: ovd is a link to ccd, which is not installed, and it could not be removed$/m);
+    } finally {
+      chmodSync(b.bin, 0o755);
+    }
+    expect(readlinkSync(join(b.bin, 'ovd'))).toBe('ccd');
   });
 
   it('F3d: a dangling link whose text cannot be read (no readlink) is unmeasured: place refuses it, exit 3, and leaves it', () => {

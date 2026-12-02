@@ -94,10 +94,12 @@ describe('second-names: overlord, ovd and overlord-api reach ccrc, ccd and the c
     expect(r.code).toBe(2);
     expect(r.line).toBe('WARN second-names: in $HOME/.local/bin, ovd: each is not a link ccrc placed, so it does not run ccrc\'s command; '
       + 'install refused to replace it and left it untouched (the old names are untouched)');
-    // The forced update, never the plain one: install only degrades over a refused name, so a box reads converged and a
-    // plain `ccrc update` does nothing there (ccrc-update-fetch's "already there" gate); the forced one re-runs install.
-    expect(r.remedy).toBe(`  remedy: inspect it (ls -l "${b.bin}/ovd"); if it is not yours to keep, move it aside, then run: ccrc update --force `
-      + '(a plain update does nothing on a box already on its build; the forced one re-runs the install, which places the name)');
+    // A reinstall of the running version, `--to` it with `--downgrade --force`: install only degrades over a refused
+    // name, so a box reads converged, a plain update does nothing there, and on a managed box an update without `--to`
+    // resolves no target (ccrc-update-phases pins the printed form getting past that). This box has no build stamp, so
+    // the version is the placeholder; the stamped case below prints the version.
+    expect(r.remedy).toBe(`  remedy: inspect it (ls -l "${b.bin}/ovd"); if it is not yours to keep, move it aside, then run: ccrc update --to <the version this box runs> --downgrade --force `
+      + '(it reinstalls the version this box runs, which places the name; without --to a converged box resolves nothing to install)');
     expect(readFileSync(join(b.bin, 'ovd'), 'utf8')).toBe('#!/bin/sh\necho somebody else\n');
     // A link that names something else is foreign as well, and two foreign names share the one sentence ("each").
     const c = box('ccrc-doctor-sn-foreign-link-', ['ccrc', 'ccd']);
@@ -106,9 +108,10 @@ describe('second-names: overlord, ovd and overlord-api reach ccrc, ccd and the c
     expect(check(c.home).line).toMatch(/^WARN second-names: in \$HOME\/\.local\/bin, overlord, ovd: each is not a link ccrc placed, so it does not run ccrc's command; install refused/);
   });
 
-  it('WARN when a second name is owed (not placed yet) or stale (its own link reaching nothing), each said apart, with the forced update as the remedy', () => {
-    const remedy = '  remedy: run: ccrc update --force — the install places each owed second name as a link to its installed old name '
-      + 'and removes a link of its own that reaches nothing (a plain update does nothing on a box already on its build)';
+  it('WARN when a second name is owed (not placed yet) or stale (its own link reaching nothing), each said apart, with the reinstall as the remedy', () => {
+    const remedy = '  remedy: run: ccrc update --to <the version this box runs> --downgrade --force — it reinstalls the version this box runs, '
+      + 'whose install places each owed second name as a link to its installed old name and removes a link of its own that reaches nothing '
+      + '(without --to a converged box resolves nothing to install)';
     const b = box('ccrc-doctor-sn-owed-', ['ccrc', 'ccd']);
     expect(check(b.home)).toEqual({
       line: 'WARN second-names: in $HOME/.local/bin, overlord, ovd: each is not in place yet as a link to its old name (the old names are untouched)',
@@ -123,6 +126,20 @@ describe('second-names: overlord, ovd and overlord-api reach ccrc, ccd and the c
         + 'ovd: each is a link ccrc placed that reaches nothing, because its old name is not installed (the old names are untouched)',
       remedy, code: 2,
     });
+  });
+
+  it('the remedy names the version this box runs, read from its build stamp, in both the foreign and the owed WARN', () => {
+    const stamp = '{"sha":"abc0000000000000000000000000000000000000","ref":"release","builtAt":"2026-12-01T00:00:00Z","dirty":false,"version":"v2.3.4"}\n';
+    const owed = box('ccrc-doctor-sn-ver-owed-', ['ccd']);
+    const foreign = box('ccrc-doctor-sn-ver-foreign-', ['ccd']);
+    writeFileSync(join(foreign.bin, 'ovd'), '#!/bin/sh\n', { mode: 0o755 });
+    for (const b of [owed, foreign]) {
+      mkdirSync(join(b.home, '.ccrc'), { recursive: true });
+      writeFileSync(join(b.home, '.ccrc', 'build.json'), stamp);
+      linkReal(b.home, 'jq');
+    }
+    expect(check(owed.home).remedy).toMatch(/^ {2}remedy: run: ccrc update --to v2\.3\.4 --downgrade --force — it reinstalls the version this box runs, /);
+    expect(check(foreign.home).remedy).toMatch(/ then run: ccrc update --to v2\.3\.4 --downgrade --force \(it reinstalls the version this box runs, /);
   });
 
   it('PASS, saying so, when no old name is installed at all', () => {
