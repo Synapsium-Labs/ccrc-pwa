@@ -52,6 +52,17 @@ Asking `docs-tree` for each branch would cost one listing per branch, which is t
 Both failures are reproduced in a fixture and pinned on `main` by this wave's characterization cases:
 `server/test/ccd-docs-absent-path-today.test.ts` and `pwa/test/docs-absent-path-today.test.tsx`.
 
+### 1.1 Acceptance cases
+
+The build is accepted when each case below holds end to end. A1 is the case the operator met, in neutral words.
+
+| # | Given | Expected after this wave |
+|---|---|---|
+| A1 | A Waiting on you item of another programme, whose step names a spec path in its home project `project-a`, which is not the console's own repository. The link opens that project's default view. The spec is absent at origin's `main` and present on exactly one workspace branch, `ws/a`, both locally and at origin. | The reader opens the spec from `ws/a` with the banner. `ws/a` counts once, not twice, and is served from the side the ref view serves. |
+| A2 | The same spec on `ws/a` and `ws/b`; `ws/b` touched it last | `ws/b` opens; the banner links `ws/a` |
+| A3 | A link at `?ref=ws/a` after `ws/a` was merged and deleted | The default view opens with "the branch is gone" |
+| A4 | A fleet box without `docs-where-v1` | Today's not found, plus the line that other branches could not be checked |
+
 ## 2. Design
 
 The fix has three parts, each extending an owner that already exists:
@@ -87,7 +98,8 @@ the address.*
 ### 2.1 The ccd read: `docs-where`
 
 `ccd docs-where --project P --section S --path X` has exactly 6 tokens in that order, as `docs-log`'s argv has. It runs
-in the Docs helper under its own deadline. It takes only a section of the six and a path the section grammar admits,
+in the Docs helper under its own deadline. It finds the project through the helper's own discovery, as `docs-tree`
+does, so it works for every project the reader serves, not only this repository (A1). It takes only a section of the six and a path the section grammar admits,
 and the helper passes that path as a value, never as a pathspec. It writes nothing.
 
 1. **Refs.** One `for-each-ref --sort=-committerdate` over `refs/heads/*` and `refs/remotes/origin/*`. `origin/HEAD` and
@@ -269,5 +281,6 @@ The coordinator rules each row. "Proposed" means this spec's recommendation.
 
 **Later**
 - Case 2 when the default branch lacks the page but another branch has it. That case shows today's failure in this wave.
-- Putting a ref into item and chat links at their source.
+- Putting a ref into item and chat links at their source. An item step often names the branch in the same sentence as
+  the path ("on branch ws/…"), which a source could use as a hint. That stays outside this wave.
 - A path that is a directory: the lookup answers files only.

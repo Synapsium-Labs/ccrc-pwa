@@ -86,6 +86,7 @@ home of each fact this plan builds:
 
 | Input or condition | Expected behaviour | Owning test |
 |---|---|---|
+| **A1 (spec §1.1, the operator's case):** a spec of `project-a`, not this repository, absent at origin's `main` and on exactly one branch `ws/a`, locally and at origin, linked at the default view | Opens from `ws/a` with the banner; `ws/a` is one carrier, served from the side the ref view serves | B2, B7 |
 | A path only on `branch-a`, opened at the default view | Opens at `?ref=branch-a`, replacing the history entry, with the banner | B7 |
 | The same path on `branch-a` and `branch-b`; `branch-b` touched it last, `branch-a`'s tip is newer | Opens `branch-b`; the banner lists `branch-a` | B2, B7 |
 | `branch-a` local is behind its origin, and only the local side has the path | `branch-a` is not listed | B2 |
@@ -183,6 +184,9 @@ An unused number is never written. The expected rows are:
 `server/test/ccdCapTokens.ts`; new `server/test/ccd-docs-where.test.ts`.
 
 - [ ] **Step 1: Failing cases**, in fixture repositories built by `docsRepo`, `commitDocs` and `shapeBranch`:
+  - **A1 first:** two projects under the fixture projects root. The ask names `project-a`, not the first project. Its
+    spec is on `ws/a` only, pushed so local and origin are equal. The answer has `default.carries: false` and exactly
+    one carrier, `ws/a`, with the served side `resolve_bare` picks;
   - one carrier;
   - two carriers ordered by last touch over tip;
   - each of the six branch shapes, with the side holding the path varied;
@@ -265,6 +269,8 @@ under the not-found body and the failure view); new `pwa/test/docs-branch-fallba
 `pwa/browser/docs-branch-fallback.browser.test.ts`; the note `w88-absent-path.md`.
 
 - [ ] **Step 1: Failing cases:**
+  - **A1 first:** an item-style link to `project-a`'s spec at the default view, its listing lacking the path and the
+    where answer naming only `ws/a`, opens at `?ref=ws/a` with the banner and no "Also on";
   - case 1 opens the best branch with a replace, with the banner and the other branches' links;
   - case 2 opens the default view with the "gone" banner;
   - the two-redirect chain ends;
