@@ -741,6 +741,14 @@ Take back stop it. Ask if you want one.*
   runs in the merge queue.
 - **The names.** `parseCharacterName`'s edges, `rollName` never repeating the current name, and the lists' sizes.
 
+## 9. Promise delta
+
+This spec ships no behaviour, so it changes no Promise. The build pull requests carry any change.
+
+```promise-delta
+none - a design spec that ships no behaviour; the build pull requests of section 7.2 carry any Promise change
+```
+
 ## Words used here
 
 - **Delegation:** your tap that lets the Overlord rule on one item, as it stands when you tapped.
