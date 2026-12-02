@@ -8441,9 +8441,12 @@ suppresses the other; the PWA prefers the envelope and falls back to the scrape.
 
 ### The branch takes the name the model already wrote
 
-A workspace is born `ws/soft-prairie` — two words from a random table, fixing
-the session id, the directory, the tmux session, the unit, the registry key and
-the branch. The name says nothing about the work. Claude Code, meanwhile, has
+A workspace is born `ws/soft-prairie-k3x9` — two words from a random table and a
+random four-character tail, fixing the session id, the directory, the tmux
+session, the unit, the registry key and the branch. The tail keeps a generated
+name from coming back: ws-add never draws one while an earlier session of that
+id left its tombstone, its temp root or Claude Code's temp dir behind (a name
+someone chose is judged as before). The name says nothing about the work. Claude Code, meanwhile, has
 already written one: every transcript carries an `ai-title` line generated from
 the first prompt, and until now nothing read it.
 

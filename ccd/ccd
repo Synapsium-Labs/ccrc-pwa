@@ -6937,8 +6937,14 @@ PY
 # No dots: tmux -t parses `session:window.pane`. No slashes: systemd
 # instance names escape them. Lowercase only, so a slug is never ambiguous
 # on a case-insensitive filesystem.
+# A GENERATED slug is `<adjective>-<noun>-<tail>` (D-TBD-unique-names-tail): the two words keep it
+# readable, the four base36 characters of `_ws_slug_tail` keep it from coming back. The words alone
+# were 144 names a project, so a purged session's name was drawn again while its temp root still
+# stood. The longest, `bright-prairie-` plus four, is 19 characters: inside `_ws_slug_valid`'s 31,
+# and the console's card budget keeps it whole (`pwa/test/generated-name-fits-card.test.ts`).
 WS_ADJ=(quiet swift amber still brisk clear plain warm bright calm keen soft)
 WS_NOUN=(mesa river ridge harbor meadow canyon summit hollow prairie basin cove delta)
+_WS_B36=0123456789abcdefghijklmnopqrstuvwxyz
 
 _ws_slug_valid() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]{1,30}$ ]]; }
 
@@ -7081,8 +7087,8 @@ _ws_project_valid() {   # project -> 0 when it is a legal project name to CREATE
 # stranger would wedge slug `quiet-mesa` in project `demo` permanently.
 #
 # The direction of the residual leak changes with this and does not go away: a
-# purge interrupted in its last window now costs a SLUG (144 per project,
-# recycled by ws-reap) rather than costing the next workspace its archive and
+# purge interrupted in its last window now costs a SLUG (one of about 242
+# million generated per project, or a chosen one) rather than costing the next workspace its archive and
 # reap gates. Refusing to build is the safe direction, it is visible — `ws-add`
 # names the files below — and `rm` on the named files reclaims it.
 # THE PRIVATE COMPACTION FAMILIES (D-2605, spec 3.4's inventory), asked of a
@@ -7207,6 +7213,37 @@ _ws_slug_residue() {   # project slug -> the $REG-relative basenames the registr
   printf '%s' "$out"
 }
 
+# WHAT AN EARLIER SESSION OF THE ID LEFT OUTSIDE THE REGISTRY (D-TBD-unique-names-leftover), the
+# one owner of that fact: its tombstone, its temp root, and Claude Code's per-directory temp dir for
+# its worktree path, under the path as ccd spells it and as it resolves (Claude Code keys on the
+# directory it runs in, which a linked worktrees root resolves). Every path found is printed, so
+# every reason it refuses is one it names; rc 0 when any stands, rc 1 when none does.
+# ONLY THE RANDOM DRAW ASKS IT. A chosen name (`CCD_WS_SLUG`, ws-add's own slug, a coordinator's
+# `--slug`) keeps the registry and git judgement alone; refusing those is a separate identity
+# design. `_ws_slug_free` is NOT widened to this: the collector (`_ws_collect_registered`) and the
+# loose-entry census (`_ws_loose_slug_held`) ask it whether a registry row stands, about the very
+# temp roots counted here. The worktree directory is `_ws_slug_git_state`'s (`taken path`), asked
+# beside this. A path that cannot be examined reads as absent: with the tail, a draw that lands on
+# an earlier id is about one in 242 million, and refusing would stop every ws-add on a permission fault.
+_ws_slug_leftover() {   # project slug -> the leftovers found, `, `-joined; rc 0 iff any stands
+  local id="$1-$2" wt="$WORKTREES_ROOT/$1/$2" p out=""
+  for p in "$REG/.reaped/$id.json" "$HOME/.cc-tmp/$id" "$(_ws_claude_tmpdir "$wt")" "$(_ws_claude_tmpdir "$(_ws_realpath "$wt")")"; do
+    [[ ( -e "$p" || -L "$p" ) && ", $out, " != *", $p, "* ]] && out+="${out:+, }$p"
+  done
+  printf '%s' "$out"; [[ -n "$out" ]]
+}
+
+# The tail of a generated slug: four base36 characters, from 32 bits of /dev/urandom (`od` reads it
+# on Linux and macOS alike), else from two `$RANDOM` draws (30 bits). It sets `_WS_TAIL` in the
+# CALLER's shell rather than printing into a command substitution: bash before 5.1 does not reseed
+# `$RANDOM` in a subshell, so two substitutions would draw the same fallback value.
+_ws_slug_tail() {   # -> _WS_TAIL, four characters of [0-9a-z]
+  local n i; _WS_TAIL=''
+  n=$(od -An -N4 -tu4 /dev/urandom 2>/dev/null) || n=''; n=${n//[!0-9]/}
+  [[ -n "$n" ]] || n=$(( (RANDOM << 15) | RANDOM ))
+  for ((i = 0; i < 4; i++)); do _WS_TAIL+=${_WS_B36:n%36:1}; n=$(( n / 36 )); done
+}
+
 _ws_slug_new() {   # project -> echo a free, valid slug (or fail)
   local project="$1" slug i gs
   if [[ -n "${CCD_WS_SLUG:-}" ]]; then             # tests and manual naming
@@ -7215,8 +7252,10 @@ _ws_slug_new() {   # project -> echo a free, valid slug (or fail)
     echo "$CCD_WS_SLUG"; return 0
   fi
   for ((i = 0; i < 60; i++)); do
-    slug="${WS_ADJ[RANDOM % ${#WS_ADJ[@]}]}-${WS_NOUN[RANDOM % ${#WS_NOUN[@]}]}"
-    _ws_slug_free "$project" "$slug" && { gs=$(_ws_slug_git_state "$project" "$slug"); case $? in 0) echo "$slug"; return 0 ;; 2) echo "ccd: $gs" >&2; return 1 ;; esac; }
+    _ws_slug_tail
+    slug="${WS_ADJ[RANDOM % ${#WS_ADJ[@]}]}-${WS_NOUN[RANDOM % ${#WS_NOUN[@]}]}-$_WS_TAIL"
+    _ws_slug_free "$project" "$slug" && ! _ws_slug_leftover "$project" "$slug" >/dev/null \
+      && { gs=$(_ws_slug_git_state "$project" "$slug"); case $? in 0) echo "$slug"; return 0 ;; 2) echo "ccd: $gs" >&2; return 1 ;; esac; }
   done
   return 1
 }
@@ -38877,6 +38916,14 @@ _ws_reclaim_pin_absent_contained() {   # `_ws_reclaim_pin_absent`'s body, run un
   return 0
 }
 
+# Claude Code's per-directory temp dir for a path: `${TMPDIR:-/tmp}/claude-<uid>/` plus the path with
+# `/` turned into `-` (`ccd/ccd-tmp-sweep`'s header states the layout). One derivation, read by the
+# residue probe below and by `_ws_slug_leftover`; `CCD_RECLAIM_RESIDUE_ROOT` overrides the root for
+# the test harness only.
+_ws_claude_tmpdir() {   # path -> the temp dir Claude Code keys on it, on stdout
+  printf '%s/%s' "${CCD_RECLAIM_RESIDUE_ROOT:-${TMPDIR:-/tmp}/claude-$(id -u)}" "${1//\//-}"
+}
+
 _ws_reclaim_residue() {   # workdir -> bytes under the harness's path-keyed temp dir for it, 0 when
   #                            there is none, `null` when it could not be FULLY measured
   # THE RESIDUE PROBE (spec §5.2), and it MEASURES, it never deletes. Claude
@@ -38899,8 +38946,8 @@ _ws_reclaim_residue() {   # workdir -> bytes under the harness's path-keyed temp
   # Non-child sessions (rc 1) land here too, but ws-reclaim never measures them. A bare
   # `/tmp/claude-$(id -u)` measured nothing on a box whose TMPDIR points elsewhere —
   # macOS scan, mail 2375.
-  local root="${CCD_RECLAIM_RESIDUE_ROOT:-${TMPDIR:-/tmp}/claude-$(id -u)}" d b
-  d="$root/${1//\//-}"
+  local d b
+  d=$(_ws_claude_tmpdir "$1")
   _ws_reclaim_absent "$d"; case $? in 0) echo 0; return 0 ;; 2) echo null; return 0 ;; esac
   b=$(_ws_gc_bytes "$d")
   if [[ "$b" =~ ^[0-9]+$ ]]; then echo "$b"; else echo null; fi
