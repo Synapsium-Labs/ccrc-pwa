@@ -345,11 +345,18 @@ describe('the column across visits, the pane and the reader (from the rail file,
   }
 });
 
-// Wave H (tasks H2 to H4, spec §2.7), what jsdom cannot hold: the fold by a real click and real keys, kept across a reload
-// and on the next session; the chat's width unmoved by a section's fold; the chevron by the pointer the page has (a touch
-// screen through the harness's own touch context); four rows, then See all; a hairline above every section but the first.
+// Wave H (tasks H2 to H4, spec §2.7), what jsdom cannot hold, in both skins at 1440 (the column) and 1100 (the float; fix
+// round 1, review 4681 F2: the sheet at 390 is `overview-phone.browser.test.ts`'s): the fold by a real click and real keys,
+// kept across a reload and on the next session; the chat's width unmoved by a section's fold; the chevron by the pointer the
+// page has (a touch screen through the harness's own touch context); four rows, then See all; a hairline above every
+// section but the first; and (the review's split vote) a long column card whose hidden descriptions add no scroll height
+// round it.
 describe('the sections fold from their headings (wave H)', () => {
   const heading = (name: RegExp) => `#overview .insp-fold:has(.insp-fold-name:text-is("${name.source}"))`;
+  const chevron = (page: Page) => page.evaluate(() => getComputedStyle(
+    [...document.querySelectorAll('#overview .insp-fold')]
+      .find((x) => x.querySelector('.insp-fold-name')?.textContent === 'Mail')!.querySelector('.insp-fold-chevron')!,
+  ).visibility);
   const state = (page: Page, name: string) => page.evaluate((n) => {
     const b = [...document.querySelectorAll<HTMLButtonElement>('#overview .insp-fold')]
       .find((x) => x.querySelector('.insp-fold-name')?.textContent === n)!;
@@ -357,12 +364,22 @@ describe('the sections fold from their headings (wave H)', () => {
     return { expanded: b.getAttribute('aria-expanded'), bodyHeight: body.getBoundingClientRect().height, hidden: body.hidden };
   }, name);
   const chatWidth = (page: Page) => page.evaluate(() => document.querySelector('.session-pane > .chat')!.getBoundingClientRect().width);
+  /** Where the card stands at each width this block runs at. */
+  const PLACED = { 1440: 'column', 1100: 'float' } as const;
+  const FOLD_WIDTHS = [1440, 1100] as const;
+  /** The card open with its sections drawn: the column is on arrival, the float (closed on arrival) opens by its door. */
+  const openCard = async (page: Page): Promise<void> => {
+    if (await page.locator('#overview .insp-fold').count() > 0) return;
+    await page.locator(DOOR).click();
+    await page.waitForSelector('#overview[data-open="true"] .insp-fold', { timeout: 20_000 });
+  };
 
-  for (const skin of SKINS) {
-    it(`${skin}: Mail opens and folds by click, Enter and Space; folded, its heading line only; the chat does not move`, async () => {
-      const { ctx, page, errors } = await openSession({ skin, theme: PHOSPHOR, width: 1440 });
+  for (const skin of SKINS) for (const at of FOLD_WIDTHS) {
+    it(`${skin} at ${at}: Mail opens and folds by click, Enter and Space; folded, its heading line only; the chat does not move`, async () => {
+      const { ctx, page, errors } = await openSession({ skin, theme: PHOSPHOR, width: at });
       try {
-        expect((await measure(page)).placement).toBe('column');
+        expect((await measure(page)).placement).toBe(PLACED[at]);
+        await openCard(page);
         const width = await chatWidth(page);
         expect(await state(page, 'Mail'), 'folded by default').toEqual({ expanded: 'false', bodyHeight: 0, hidden: true });
         await page.locator(heading(/Mail/)).click();
@@ -382,78 +399,117 @@ describe('the sections fold from their headings (wave H)', () => {
         await ctx.close();
       }
     }, 60_000);
+
+    it(`${skin} at ${at}: a fold is kept across a reload and on the next session opened`, async () => {
+      const { ctx, page, errors } = await openSession({ skin, theme: PHOSPHOR, width: at });
+      try {
+        await openCard(page);
+        await page.locator(heading(/Mail/)).click();
+        await page.locator(heading(/Tasks/)).click();
+        expect((await state(page, 'Mail')).expanded).toBe('true');
+        expect((await state(page, 'Tasks')).expanded).toBe('false');
+        await page.reload();
+        await page.waitForSelector(DOOR, { timeout: 20_000 });
+        await openCard(page);
+        expect((await state(page, 'Mail')).expanded, 'Mail, after a reload').toBe('true');
+        expect((await state(page, 'Tasks')).expanded, 'Tasks, after a reload').toBe('false');
+        await page.evaluate((id) => { history.pushState(null, '', `/s/${id}`); dispatchEvent(new PopStateEvent('popstate')); }, OTHER);
+        await page.waitForFunction((text) => document.querySelector('.chat-head')?.textContent?.includes(text) === true, 'still-cove');
+        await page.waitForSelector(DOOR, { timeout: 20_000 });
+        await openCard(page);
+        expect((await state(page, 'Mail')).expanded, 'Mail, on the next session').toBe('true');
+        expect((await state(page, 'Tasks')).expanded, 'Tasks, on the next session').toBe('false');
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+
+    it(`${skin} at ${at}: with a mouse the chevron shows under the pointer and on keyboard focus, and is hidden at rest`, async () => {
+      const { ctx, page } = await openSession({ skin, theme: PHOSPHOR, width: at });
+      try {
+        await openCard(page);
+        await page.mouse.move(0, 0);
+        expect(await chevron(page), 'at rest').toBe('hidden');
+        await page.locator(heading(/Mail/)).hover();
+        expect(await chevron(page), 'under the pointer').toBe('visible');
+        await page.mouse.move(0, 0);
+        expect(await chevron(page), 'the pointer gone').toBe('hidden');
+        // Keyboard focus: Tab from the heading before Mail's (Tasks) lands on Mail's, which then matches :focus-visible.
+        await page.locator(heading(/Tasks/)).focus();
+        await page.keyboard.press('Tab');
+        await page.waitForFunction(() => document.activeElement?.querySelector('.insp-fold-name')?.textContent === 'Mail');
+        expect(await chevron(page), 'on keyboard focus').toBe('visible');
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+
+    it(`${skin} at ${at}: on a touch screen (no hover, a coarse pointer) the chevron always shows`, async () => {
+      const { ctx, page } = await openSession({ skin, theme: PHOSPHOR, width: at, touch: true });
+      try {
+        expect(await page.evaluate(() => matchMedia('(hover: none), (pointer: coarse)').matches), 'the page has a touch screen').toBe(true);
+        await openCard(page);
+        expect(await chevron(page), 'at rest, on a touch screen').toBe('visible');
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+
+    it(`${skin} at ${at}: a list shows four rows, then See all draws every one and Show fewer four again`, async () => {
+      const { ctx, page, errors } = await openSession({ skin, theme: PHOSPHOR, width: at }, TALL);
+      try {
+        await openCard(page);
+        const tasks = () => page.evaluate(() => document.querySelectorAll('#overview .insp-tasks > li').length);
+        expect(await tasks()).toBe(4);
+        await page.locator('#overview .insp-more', { hasText: 'See all' }).click();
+        expect(await tasks()).toBe(30);
+        await page.locator('#overview .insp-more', { hasText: 'Show fewer' }).click();
+        expect(await tasks()).toBe(4);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
   }
 
-  it('a fold is kept across a reload and on the next session opened', async () => {
-    const { ctx, page, errors } = await openSession({ skin: REFINED, theme: PHOSPHOR, width: 1920 });
-    try {
-      await page.locator(heading(/Mail/)).click();
-      await page.locator(heading(/Tasks/)).click();
-      expect((await state(page, 'Mail')).expanded).toBe('true');
-      expect((await state(page, 'Tasks')).expanded).toBe('false');
-      await page.reload();
-      await page.waitForSelector('#overview .insp-fold', { timeout: 20_000 });
-      expect((await state(page, 'Mail')).expanded, 'Mail, after a reload').toBe('true');
-      expect((await state(page, 'Tasks')).expanded, 'Tasks, after a reload').toBe('false');
-      await page.evaluate((id) => { history.pushState(null, '', `/s/${id}`); dispatchEvent(new PopStateEvent('popstate')); }, OTHER);
-      await page.waitForFunction((text) => document.querySelector('.chat-head')?.textContent?.includes(text) === true, 'still-cove');
-      await page.waitForSelector('#overview .insp-fold', { timeout: 20_000 });
-      expect((await state(page, 'Mail')).expanded, 'Mail, on the next session').toBe('true');
-      expect((await state(page, 'Tasks')).expanded, 'Tasks, on the next session').toBe('false');
-      expect(errors).toEqual([]);
-    } finally {
-      await ctx.close();
-    }
-  }, 60_000);
-
-  const chevron = (page: Page) => page.evaluate(() => getComputedStyle(
-    [...document.querySelectorAll('#overview .insp-fold')]
-      .find((x) => x.querySelector('.insp-fold-name')?.textContent === 'Mail')!.querySelector('.insp-fold-chevron')!,
-  ).visibility);
-
-  it('with a mouse the chevron shows under the pointer and on keyboard focus, and is hidden at rest', async () => {
-    const { ctx, page } = await openSession({ skin: REFINED, theme: PHOSPHOR, width: 1440 });
-    try {
-      await page.mouse.move(0, 0);
-      expect(await chevron(page), 'at rest').toBe('hidden');
-      await page.locator(heading(/Mail/)).hover();
-      expect(await chevron(page), 'under the pointer').toBe('visible');
-      await page.mouse.move(0, 0);
-      expect(await chevron(page), 'the pointer gone').toBe('hidden');
-      // Keyboard focus: Tab from the heading before Mail's (Tasks) lands on Mail's, which then matches :focus-visible.
-      await page.locator(heading(/Tasks/)).focus();
-      await page.keyboard.press('Tab');
-      await page.waitForFunction(() => document.activeElement?.querySelector('.insp-fold-name')?.textContent === 'Mail');
-      expect(await chevron(page), 'on keyboard focus').toBe('visible');
-    } finally {
-      await ctx.close();
-    }
-  }, 60_000);
-
-  it('on a touch screen (no hover, a coarse pointer) the chevron always shows', async () => {
-    const { ctx, page } = await openSession({ skin: REFINED, theme: PHOSPHOR, width: 1440, touch: true });
-    try {
-      expect(await page.evaluate(() => matchMedia('(hover: none), (pointer: coarse)').matches), 'the page has a touch screen').toBe(true);
-      expect(await chevron(page), 'at rest, on a touch screen').toBe('visible');
-    } finally {
-      await ctx.close();
-    }
-  }, 60_000);
-
-  it('a list shows four rows, then See all draws every one and Show fewer four again', async () => {
-    const { ctx, page, errors } = await openSession({ skin: REFINED, theme: PHOSPHOR, width: 1920 }, TALL);
-    try {
-      const tasks = () => page.evaluate(() => document.querySelectorAll('#overview .insp-tasks > li').length);
-      expect(await tasks()).toBe(4);
-      await page.locator('#overview .insp-more', { hasText: 'See all' }).click();
-      expect(await tasks()).toBe(30);
-      await page.locator('#overview .insp-more', { hasText: 'Show fewer' }).click();
-      expect(await tasks()).toBe(4);
-      expect(errors).toEqual([]);
-    } finally {
-      await ctx.close();
-    }
-  }, 60_000);
+  // Review 4681's split vote, settled by measure: a Tasks row's description is visually hidden (`sr-only`, absolutely
+  // positioned), so without a containing block of the card's own its box could stand at its static place below a long
+  // column card and add scroll height to the pane round it. The column card is a containing block, so it cannot.
+  for (const skin of SKINS) {
+    it(`${skin} at 1440: a long column card, every fold open, adds no scroll height round it`, async () => {
+      const { ctx, page, errors } = await openSession({ skin, theme: PHOSPHOR, width: 1440 }, TALL);
+      try {
+        expect((await measure(page)).placement).toBe('column');
+        const closedFold = '#overview [aria-expanded="false"]:is(.insp-more, .insp-fold)';
+        for (let i = 0; i < 8; i += 1) {
+          const fold = page.locator(closedFold);
+          const was = await fold.count();
+          if (was === 0) break;
+          await fold.first().click();
+          await page.waitForFunction((n) => document.querySelectorAll(n.sel).length < n.was, { sel: closedFold, was });
+        }
+        await page.waitForTimeout(200);
+        const m = await page.evaluate(() => {
+          const card = document.getElementById('overview')!;
+          const grown: string[] = [];
+          for (let el: Element | null = card.parentElement; el !== null; el = el.parentElement) {
+            if (el.scrollHeight > el.clientHeight + 1) grown.push(`${el.tagName.toLowerCase()}.${[...el.classList].join('.')} ${el.scrollHeight}/${el.clientHeight}`);
+          }
+          return {
+            hidden: card.querySelectorAll('.insp-tasks .sr-only').length,
+            content: card.scrollHeight, room: card.clientHeight, grown,
+          };
+        });
+        expect(m.hidden, 'not vacuous: hidden descriptions in the card').toBeGreaterThan(4);
+        expect(m.content, 'not vacuous: the card is longer than its room').toBeGreaterThan(m.room);
+        expect(m.grown, 'no ancestor of the card scrolls taller than it stands').toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+  }
 
   for (const skin of SKINS) {
     it(`${skin}: a hairline above every section but the first`, async () => {

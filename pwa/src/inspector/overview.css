@@ -40,8 +40,11 @@
 
 /* The column: full height beside the chat, header included, and it scrolls itself. The panel is inset INSIDE the column's
    320 px track (its width less the inset on both sides, and the inset as margins), so the track, and the chat's box
-   beside it, are the same width as before the panel. */
+   beside it, are the same width as before the panel. It is a containing block (review 4681's split vote, measured): a
+   row's visually hidden text is absolutely positioned, and without one here its box stood below a long card and the pane
+   round it scrolled 485 px past its height at 1440. The float is absolute and the sheet fixed, so each is one already. */
 .overview--column {
+  position: relative;
   width: calc(320px - 2 * var(--sp-3));
   height: calc(100% - 2 * var(--sp-3));
   margin: var(--sp-3);
