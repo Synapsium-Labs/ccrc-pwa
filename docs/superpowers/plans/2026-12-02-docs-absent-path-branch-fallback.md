@@ -1,0 +1,303 @@
+# Docs links that open on the branch that has the page: implementation plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
+> superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** A Docs reader link to a document that exists on some branch of its project opens the document, and says
+truthfully where it was found. A lookup that cannot finish says so, and never reads as "not found".
+
+**Architecture:** One wave (native Docs reader wave 88), building on a design step:
+- **Design step (B0):** the spec below, this plan, and two characterization files that pin today's two failures on `main`.
+- **ccd (B1, B2):** a new read verb, `docs-where`, in the Docs helper, behind the capability token `docs-where-v1`, with
+  the agent's exec whitelist row.
+- **Server (B3, B4):** one read route, `GET /api/docs/:project/where`, through the docs lane's flight, read lane and a
+  micro-cache beside the index's.
+- **Reader (B5 to B7):** one pure decision, `pwa/src/docs/branchFallback.ts`, which replaces
+  `docsDefaultBranchFallback`, and `DocsScreen`'s existing redirect, which acts on it. The redirect note gains an
+  optional list of the other branches.
+
+**Tech Stack:** TypeScript; Fastify; ccd (bash, with the Docs helper in Python); React 19; vitest, and the browser leg
+under `pwa/browser/*.browser.test.ts`.
+
+**Spec:** `docs/superpowers/specs/2026-12-02-docs-absent-path-branch-fallback-design.md`. Read it first. It is the one
+home of each fact this plan builds:
+- the verb's steps and its answer: §2.1;
+- the route, gate, flight and cache: §2.2;
+- the reader's four answers, the banner and the loop rule: §2.3;
+- the branch choice: §3;
+- the address: §4;
+- the bounds and the absent-versus-unmeasured rule: §5;
+- the open question on names: §6;
+- the capability and rollout: §7.
+
+## Global Constraints
+
+- **Nothing is built before the coordinator's go.** Before it, only B0 is done: this plan, the spec, and the
+  characterization cases.
+- **`pwa/src/lib/api.ts` and the parity spec** are not edited until the coordinator mails that wave 87's pull request
+  has merged. Then this branch absorbs `main` with `git merge`, and B6 starts.
+- **Rings and context.** The context is C9 (docs) throughout.
+
+  | Ring | Files |
+  |---|---|
+  | L0 | `shared/docs.ts`: the answer type, the bounds, the verb word. It imports nothing new |
+  | L1 | `server/src/docs/policy.ts` (the query parse, the flight key, the job, the cache bounds); `pwa/src/docs/branchFallback.ts` (the decision). No I/O, no clock, no React |
+  | L2 | `server/src/docs/ports.ts`: `DocsReader.where`, declared by the routes |
+  | L3 | `server/src/docs/ccdsource.ts` (the adapter and its belief); `server/src/ccdargv.ts` (the argv, the token, the `ccdCan` row); `pwa/src/lib/api.ts` (the fetch) |
+  | L4 | `server/src/docs/routes.ts`, `server/src/docs/cache.ts`; `pwa/src/docs/useDocsVisit.ts`, `pwa/src/screens/DocsScreen.tsx` |
+
+- **One owner per fact.**
+  - ccd's `resolve_default`, `valid_bare_ref` and `relation_of` decide the default view, the grammar and the served
+    side. The new verb calls them and writes no rule of its own.
+  - `branchFallback.ts` is the only place that decides a fallback. `docsDefaultBranchFallback`'s arm moves into it:
+    characterization first, the move commit changing only imports, and the new arms in later commits.
+  - `DocsScreen`'s `refRedirect` stays the only path that follows a fallback.
+- **Wire.** Additive only. `FLEET_PROTO` does not move, and no existing failure word changes meaning. The verb answers
+  only words already in ccd's `FAILURES`.
+- **Untrusted text.** A branch name is repository text. It is admitted by `valid_bare_ref` in ccd, by `isDocsBareRef`
+  in the adapter, and by `parseDocsRef` before it becomes an address. It is drawn as text, and is never a link target
+  in any other way.
+- **ccd.**
+  - The `ccd/ccd` change keeps `ccd/contexts.tsv` true: add the `cmd_docs_where` row, C9.
+  - It runs only in fixture HOMEs through the harness (`makeCcdHarness`, `runCcdDocs`).
+  - It is checked with `shellcheck` on `ccd/ccd` alone, never the whole ratchet.
+  - `ccd/ccd` is claimed by a kit wave as of 2026-12-02. B2 sends that claim's holder an exact diff packet against the
+    named `main`, and waits for a yes.
+- **Peer-held files.** Before editing, read the claims listing for each of these, and send an exact diff packet when
+  one is held:
+  - `pwa/src/docs/docsText.ts`, held by a rebrand wave on 2026-12-02;
+  - `pwa/test/docs-screen.test.tsx` and `pwa/src/lib/api.ts`, held by wave 87.
+
+  New tests go into new files where they can, so no held test file has to change.
+- **Growth.** `pwa/src/lib/api.ts` carries a ceiling of 40 net code lines per change. The new loader is about 15.
+- **No new dependency**, no new door that is not a read, and no box token.
+- **Tests.**
+  - Each guard ships with a test measured red with the guard mutated (the Mutation rows), and the PR says which.
+  - Every test and typecheck runs through `ccrc test -- <command>`, one file at a time, in the foreground, with a timeout
+    of at least 600000 ms.
+  - Fixtures use only `project-a`, `branch-a`, `branch-b` and `lane-a`.
+- **The fast pull-request run does not run** the browser files, or a test that reads a changed source file as text. The
+  worker runs those itself and reports the counts.
+- **Public repository.** Scan every changed file for private names before each commit and before the push. Push once
+  per round (D-8397).
+- **Promise.** None. Docs is not a Horkos product with a Promise in this repository.
+
+## Review Focus
+
+| Input or condition | Expected behaviour | Owning test |
+|---|---|---|
+| A path only on `branch-a`, opened at the default view | Opens at `?ref=branch-a`, replacing the history entry, with the banner | B7 |
+| The same path on `branch-a` and `branch-b`; `branch-b` touched it last, `branch-a`'s tip is newer | Opens `branch-b`; the banner lists `branch-a` | B2, B7 |
+| `branch-a` local is behind its origin, and only the local side has the path | `branch-a` is not listed | B2 |
+| A name outside the bare grammar carries the path | Not listed; counted `unaddressable` | B2 |
+| `?ref=branch-a` after `branch-a` is merged and deleted | Opens the default view with "branch is gone" | B7 |
+| `?ref=branch-a` gone, and the default branch lacks the page | Today's failure view, unchanged | B5 |
+| A fleet box without `docs-where-v1` | Today's not found plus the older-box line; no exec | B3, B5 |
+| The lookup times out, or the lane is busy | Not found plus the unmeasured line with Retry; never bare not found | B5, B7 |
+| More refs than `DOCS_WHERE_MAX_REFS`, and none of the checked ones carries the path | Not found plus "checked the newest N of M" | B2, B5 |
+| A Refresh between two lookups | The second lookup runs ccd again | B4 |
+| A gone branch whose default view also lacks the path, where `branch-c` has it | Two redirects, then the page; Back leaves at once | B7 |
+| A query with `ref` or `at` on the where route | `bad-request` before any read | B4 |
+| A configured default branch that disappeared | Today's redirect and note, unchanged | B5 |
+
+---
+
+## Waves and file ownership
+
+| Step | Tasks | Claims (create or modify) | Depends on |
+|---|---|---|---|
+| B0 (design) | B0.1, B0.2 | this plan; the spec; new `server/test/ccd-docs-absent-path-today.test.tsx`, `pwa/test/docs-absent-path-today.test.tsx` | none |
+| Build, ccd | B1, B2 | `shared/docs.ts`; `ccd/ccd`; `ccd/contexts.tsv`; `agent/src/whitelist.ts`; the agent's whitelist test; `server/test/ccdCapTokens.ts`; new `server/test/ccd-docs-where.test.ts`; the caps census tests that list every token (found by the first red run) | the go |
+| Build, server | B3, B4 | `server/src/ccdargv.ts`; `server/src/docs/ports.ts`, `ccdsource.ts`, `policy.ts`, `cache.ts`, `routes.ts`; `server/test/docs-source-w5b.test.ts` or new `docs-source-where.test.ts`; new `server/test/docs-routes-where.test.ts`; the verb-gate test | B1 |
+| Build, reader | B5 to B7 | new `pwa/src/docs/branchFallback.ts`; `pwa/src/docs/docsLinks.ts` (the move); `pwa/src/docs/useDocsVisit.ts`; `pwa/src/screens/DocsScreen.tsx`; `pwa/src/docs/docsText.ts`; `pwa/src/lib/api.ts`; new `pwa/test/docs-branch-fallback.test.ts`, `pwa/test/docs-branch-fallback-screen.test.tsx`, `pwa/browser/docs-branch-fallback.browser.test.ts`; the note `docs/superpowers/programs/native-docs-reader/w88-absent-path.md` | B3, and wave 87 merged |
+
+## Deviation numbers
+
+Four numbers were issued for this wave: D-9269 to D-9272. Each is defined once, below, in the commit that needs it.
+An unused number is never written. The expected rows are:
+
+| Step | Rows | What each records |
+|---|---|---|
+| B2 | 1 | `docs-where` as a ccd read legitimately different from `docs-tree`'s resolution: one batched probe of many refs for one path. It reuses that resolution's rules and writes none of its own |
+| B6 | 1 | the redirect note's optional list of other branches: one field on an existing note, not a second banner mechanism |
+| any | 0 to 2 | a finding of the build, if any |
+
+---
+
+## Step B0: design
+
+### Task B0.1: Pin today's two failures
+
+**Files:**
+- Create: `server/test/ccd-docs-absent-path-today.test.tsx`
+- Create: `pwa/test/docs-absent-path-today.test.tsx`
+
+**Interfaces:** none produced.
+
+- [x] **Step 1: The ccd fixture.**
+  - A `project-a` repository whose `docs/superpowers/specs/x-design.md` is committed on `branch-a` only, pushed.
+    - Default view `docs-tree`: no entry for the path.
+    - `docs-tree --ref branch-a`: an entry for it.
+    - `docs-show` at the default commit: `absent-path`.
+  - Then merge `branch-a` into `main`, push, and delete `branch-a` on both sides.
+    - `docs-tree --ref branch-a`: `unresolved-ref`, with `tried` absent on both sides and no `resolved`, `hint` or
+      `suggest`.
+    - The default view lists the path.
+- [x] **Step 2: The reader's side.**
+  - `docHref` of the path builds an address with no ref.
+  - `docsDefaultBranchFallback` answers null for `unresolved-ref` on `branch-a` with no configured default, and for an
+    ok tree.
+  - `docsPathKind` answers `missing` for the path against a listing that lacks it.
+  - The tree view's missing sentence is "Not in this listing at {short}.".
+- [x] **Step 3: Run** both through `ccrc test`. Expected: PASS on `main`. These cases are the "before" of B5 and B7:
+  they are left green and unchanged, except where B5 moves an import.
+- [x] **Step 4: Commit** with this plan and the spec.
+
+### Task B0.2: The design, and the coordinator's go
+
+- [x] **Step 1:** The spec and this plan, committed.
+- [ ] **Step 2:** Mail the coordinator `plan-ready` and wait. E9 (spec §6) is the open question.
+
+## Step B1: the L0 vocabulary
+
+**Files:** `shared/docs.ts`; a shape case in the new `server/test/docs-source-where.test.ts`.
+
+**Interfaces produced:**
+- `DocsWhereOk` (spec §2.1's table), with `v: 1; verb: 'docs-where'; ok: true; elapsedMs: number`.
+- `DocsWhereCarrier`.
+- `DOCS_WHERE_MAX_REFS = 4000`, `DOCS_WHERE_MAX_TOUCH = 8`, `DOCS_WHERE_MAX_LISTED = 12`, each with a `ccd:` comment, as
+  `DOCS_LOG_MAX_ENTRIES` has.
+- `'docs-where'` in `DocsVerb` and its map.
+- `DocsWhereResponse = { ok: true; where: DocsWhereOk; cacheAgeMs: number | null }`.
+
+- [ ] **Step 1:** Write the failing shape case: an answer with an extra key, a name outside the bare grammar, or a
+  `served` that is not one of the name's two refs is refused.
+- [ ] **Step 2:** Add the types and constants. Run the case: PASS.
+- [ ] **Step 3: Commit** `feat(docs): the where answer's vocabulary (W88 B1)`.
+
+## Step B2: the ccd verb
+
+**Files:** `ccd/ccd` (the bash wrapper `cmd_docs_where`, the dispatcher row, the `ccd caps` echo
+`docs-where; docs-where-v1`, and the Docs helper's `docs-where` section with its `HELPER_DEADLINE_S` and `CALL_S` entries);
+`ccd/contexts.tsv`; `agent/src/whitelist.ts` (both rows, as `docs-log`'s); the agent's whitelist test;
+`server/test/ccdCapTokens.ts`; new `server/test/ccd-docs-where.test.ts`.
+
+- [ ] **Step 1: Failing cases**, in fixture repositories built by `docsRepo`, `commitDocs` and `shapeBranch`:
+  - one carrier;
+  - two carriers ordered by last touch over tip;
+  - each of the six branch shapes, with the side holding the path varied;
+  - an unaddressable name;
+  - `origin/HEAD` not counted;
+  - `default` carrying, not carrying, and null with no default branch;
+  - each bound, with the helper's constant lowered in a unit run (`unitJson`, as `ccd-docs-tree.test.ts` does): refs,
+    listed, and touch;
+  - a git call that runs out during the probe (`git-timeout`) and during the touch step (ok, `touched: null`, `bounded`);
+  - the argv refused with any other token count or order;
+  - the path passed as a literal: a path holding `*` or `:(` matches only itself.
+- [ ] **Step 2:** Build the verb. Steps 1 to 6 of spec §2.1, calling `for_each_ref`, `usable_commit`,
+  `resolve_default`, `relation_of` and `valid_bare_ref` as they are.
+- [ ] **Step 3:** Run the new file, `ccd-docs-tree.test.ts`, `ccd-docs-log.test.ts`, the agent's whitelist test, and
+  `shellcheck` on `ccd/ccd` alone. Expected: PASS.
+- [ ] **Step 4: Commit** `feat(ccd): docs-where, which branches carry one docs path (W88 B2)`, defining its deviation row.
+
+## Step B3: the adapter and the gate
+
+**Files:** `server/src/ccdargv.ts` (`CCD_ARGV.docsWhere`, `DOCS_WHERE_CAP`, the `docsWhere: capRow(DOCS_WHERE_CAP)` row);
+`server/src/docs/ports.ts` (`DocsReader.where`); `server/src/docs/ccdsource.ts` (the `docs-where` arm of `readDocs` and
+its belief); new `server/test/docs-source-where.test.ts`; the verb-gate test.
+
+- [ ] **Step 1: Failing cases:**
+  - caps without the token: `unsupported`, with no exec;
+  - no caps: `caps-unknown`;
+  - an answer whose echo differs: `schema`;
+  - a name the bare grammar refuses: `schema`;
+  - every docs failure word relayed verbatim.
+- [ ] **Step 2:** Build. Run with `capsupported.test.ts` and `docs-source-w5b.test.ts`. Expected: PASS.
+- [ ] **Step 3: Commit** `feat(docs): the where read behind docs-where-v1 (W88 B3)`.
+
+## Step B4: the route and the cache
+
+**Files:** `server/src/docs/policy.ts` (the `where` query parse, `docsWhereFlightKey`, `WHERE_JOB`,
+`DOCS_WHERE_CACHE_MS`, `DOCS_WHERE_CACHE_ENTRIES`); `server/src/docs/cache.ts` (the `where` micro-cache);
+`server/src/docs/routes.ts`; new `server/test/docs-routes-where.test.ts`; the route censuses the first red run names.
+
+- [ ] **Step 1: Failing cases:**
+  - a query with `ref`, `at` or any unknown key: `bad-request`, before any read;
+  - two concurrent asks: one ccd call;
+  - a hit within 30 s: no call, with `cacheAgeMs`;
+  - after a Refresh (a generation bump): a new call;
+  - a failure: not cached;
+  - entry 257: the oldest goes.
+- [ ] **Step 2:** Build. Run with `docs-routes.test.ts` and `docs-headers.test.ts`. Expected: PASS.
+- [ ] **Step 3: Commit** `feat(docs): GET /api/docs/:project/where, single-flight and cached (W88 B4)`.
+
+## Step B5: the reader's decision
+
+**Files:** new `pwa/src/docs/branchFallback.ts`; `pwa/src/docs/docsLinks.ts`; new
+`pwa/test/docs-branch-fallback.test.ts`; `pwa/test/docs-absent-path-today.test.tsx` (imports only).
+
+- [ ] **Step 1: Move first.** Move `docsDefaultBranchFallback` into `branchFallback.ts` unchanged, re-exported from
+  `docsLinks.ts`. The move commit changes only imports; the B0 cases stay green.
+- [ ] **Step 2: Failing cases** for every row of spec §2.3's table, including:
+  - a version page, `view=committed` and a directory path: never `ask`;
+  - a bare ref with `resolved` or `hint`: never `ask`;
+  - an ok answer with `bounded` and no carrier: `line`, not `none`;
+  - each failure word: `line`, naming which;
+  - case 1's target is a ref view, so case 1 never asks there;
+  - a carrier name `parseDocsRef` refuses: no link.
+- [ ] **Step 3:** Build the decision. Run: PASS.
+- [ ] **Step 4: Commit** `feat(docs): one pure decision for a page another branch has (W88 B5)`.
+
+## Step B6: the loader and the visit
+
+**Files:** `pwa/src/lib/api.ts` (only after wave 87 merges); `pwa/src/docs/useDocsVisit.ts` (a `where` slot, asked once
+per page key, with Retry); `pwa/src/docs/docsText.ts` (the banner and line words).
+
+- [ ] **Step 1: Failing cases**, in the new screen test file: one ask per page key; none in any other state; Retry asks
+  again.
+- [ ] **Step 2:** Build. Commit `feat(docs): the reader asks where a missing page lives (W88 B6)`, defining the note
+  row if B7 needs the list field.
+
+## Step B7: the act, the banner and the browser
+
+**Files:** `pwa/src/screens/DocsScreen.tsx` (the policy's `open` joins `refRedirect`; the note carries the list; the line
+under the not-found body and the failure view); new `pwa/test/docs-branch-fallback-screen.test.tsx`; new
+`pwa/browser/docs-branch-fallback.browser.test.ts`; the note `w88-absent-path.md`.
+
+- [ ] **Step 1: Failing cases:**
+  - case 1 opens the best branch with a replace, with the banner and the other branches' links;
+  - case 2 opens the default view with the "gone" banner;
+  - the two-redirect chain ends;
+  - the fragment and the explicit place follow the redirect;
+  - an unsupported box shows not found plus the older-box line.
+
+  In the real browser: Back after a case 1 redirect leaves the page in one step; a copied link carries `?ref=`.
+- [ ] **Step 2:** Build. Run the screen file, the browser file
+  (`ccrc test -- npx vitest run --config vitest.browser.config.ts browser/docs-branch-fallback.browser.test.ts`), and
+  the docs tests that read sources as text (`docs-scans.test.ts`, `docs-host-boundary.test.ts`). Expected: PASS.
+- [ ] **Step 3: Commit** `feat(docs): open a page from the branch that has it, and say so (W88 B7)`.
+
+## Mutation rows
+
+Each row is measured red, then restored from a saved copy. The failing count is recorded in the note.
+
+| Row | File | Mutation | Expected red |
+|---|---|---|---|
+| W88-M1 | `ccd/ccd` (the helper's served-side rule) | a name listed when only its unserved side carries the path | `ccd-docs-where` |
+| W88-M2 | `ccd/ccd` | an unaddressable name not dropped | `ccd-docs-where` |
+| W88-M3 | `ccd/ccd` | the path passed as a pathspec, not a literal | `ccd-docs-where` |
+| W88-M4 | `ccdsource.ts` | the `ccdCan` gate skipped for `docs-where` | `docs-source-where` |
+| W88-M5 | `ccdsource.ts` | a carrier's name not held to the bare grammar | `docs-source-where` |
+| W88-M6 | `policy.ts#docsWhereFlightKey` | the generation left out of the key | `docs-routes-where` |
+| W88-M7 | `branchFallback.ts` | a bounded answer with no carrier read as absent | `docs-branch-fallback` |
+| W88-M8 | `branchFallback.ts` | a failure folded into `none` | `docs-branch-fallback` |
+| W88-M9 | `branchFallback.ts` | case 1 asked at a ref view | `docs-branch-fallback` |
+| W88-M10 | `DocsScreen.tsx` | the redirect pushed, not replaced | `docs-branch-fallback-screen` |
+
+## Later
+
+The spec's Later list.
+
+## Deviations found
+
+The design step defined none. The build defines each issued number it uses, in the commit that needs it.
