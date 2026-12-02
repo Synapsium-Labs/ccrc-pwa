@@ -21,7 +21,7 @@
 #     this process's caller does not supply. Absent, it REFUSES; it never guesses
 #     a host. (A worker guessed one on 2026-08-25 and reported success against
 #     nothing.)
-#   * The route comes from ROUTES below, one-hundred-and-fifteen rows, and nothing else; the
+#   * The route comes from ROUTES below, one-hundred-and-seventeen rows, and nothing else; the
 #     four claimant rows name the question door family's template, their only
 #     door since the old ones were retired (D-7324), refused here, unsent, when a
 #     current cap file says the server lacks `questions-v1` (D-7328); `runs
@@ -32,7 +32,8 @@
 #     `plan-ticket-done-v1` (WM1), and `plan take` and `plan triage` the same for `plan-inbound-v1` (D-8736), these four rows
 #     from one table gate (D-8183), the three
 #     `timer` rows `capability-missing` for `timers-v1` (Overlord W1a, the timers piece), and the four
-#     `request` rows `capability-missing` for `overlord-route-v1` (Overlord W2, the coordinator's request doors).
+#     `request` rows `capability-missing` for `overlord-route-v1` (Overlord W2, the coordinator's request doors);
+#     the two `gateway` rows carry the launch credential (below).
 #   * The only caller-supplied text that ever reaches a URL is an id or a query
 #     value the row itself declares, each validated against `SAFE_RE` BEFORE the
 #     request is built — refused, never escaped and sent.
@@ -45,6 +46,18 @@
 # `comments read` (section comments SC3) prints a comment's envelope as the server
 # rendered it, plain text, when the answer carries one, and the JSON answer when it
 # does not (a refusal); it also needs `jq`, and refuses unsent without it.
+#
+# THE LAUNCH CREDENTIAL (Kit W4, Task 11). The two `gateway` rows are the credential gateway's, and their one caller is
+# ccrc's own tool server, `ccrc-mcp` (the ccrc package's `bin/ccrc-mcp.mjs`); the session hook refuses them on every fleet
+# session's shell, and not in a hand run (`ccrc run`), the person's own session, where it finds no fleet session. A launch credential is attribution and an accident guard on one Unix user, not a wall: any process of
+# that user can read another's files and environment, so it is no wall against a session that goes looking. It makes a
+# cross-session use impossible by accident, ties every gateway call to one launch rather than to a name any session can
+# type, and is the shape the enterprise edition's per-user isolation makes a real boundary. The launch is `CCRC_LAUNCH_ID`
+# when it is set (a hand run, `hand-<12 hex>`, which `ccd kit-run` sets; anything else is refused `bad-launch`), else this
+# pane's identity, as `whoami` derives it. This client reads that launch's value from `$REG/kit/cred/<launch>` itself, just
+# before the request, and sends it only as one header line on curl's stdin, as the box token rides: never on stdout,
+# stderr, an argument or a refusal's detail. A value file that is missing, unreadable, a link or not one base64url line
+# sends no header, and the server answers `launch-credential-missing`.
 #
 # `server/test/ccrc-api-closed.test.ts` pins those as standing tests, because a
 # property this load-bearing must be a mechanism and not a docstring.
@@ -118,7 +131,7 @@ SAFE_RE='^[A-Za-z0-9_-]+$'
 # (`/api/questions/<ask|approval>-{id}/<rule|release>`): from Q3j it was their
 # fifth field, sent only while the server advertised `questions-v1` (D-7325), and
 # since the old doors were retired it is their path (D-7324). Every row has four.
-# One-hundred-and-fifteen rows, and that word is SCANNED: `server/test/ccrc-api.test.ts`
+# One-hundred-and-seventeen rows, and that word is SCANNED: `server/test/ccrc-api.test.ts`
 # derives the count from the table below and reds if this line or the bullet at
 # the top of this file states a different one. The original rows were chosen on
 # 2026-08-26 by measuring the skill corpora; the standing executable-corpus
@@ -428,6 +441,12 @@ declare -A ROUTES=(
   # role and the project in the query, answered to the box token alone; no body, no splice, no fill. The server answers `{ route }`.
   # A project name may carry a dot, which SAFE_RE refuses, so its `project` value is checked against KIT_PROJECT_RE below.
   [kit.route]='GET|/api/kit/route|no|role,project'
+  # The credential gateway (Kit W4, Task 11): `ccrc-mcp`'s two calls, the tools this launch's kit reaches and one tool call.
+  # Both are parsed whole by `parse_gateway`, which builds the body (the launch's `byId`, and `byUuid` for a fleet launch)
+  # with jq and names the launch's value file; `send_request` adds the credential header from it. `gateway call` takes
+  # `--service <s> --tool <t>` and the tool's input, one JSON object, on `--json -` (or a file); no query, no path id.
+  [gateway.tools]='POST|/api/gateway/tools|no|-'
+  [gateway.call]='POST|/api/gateway/call|no|-'
 )
 
 # A Linear issue identifier, the `<REF>` of the five issue rows (D-7669): a team key that starts with a letter, a hyphen,
@@ -445,6 +464,15 @@ FRAMES_ID_RE='^[abcdefghijklmnopqrstuvwxyz0123456789-]{1,40}@[0123456789]{1,4}x[
 KIT_PROJECT_RE='^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]{0,99}$'
 
 LINEAR_REF_RE='^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*-[0123456789]{1,9}$'
+
+# The gateway rows (Kit W4): a hand run's launch id (`shared/gateway.ts#HAND_LAUNCH_ID_RE`), a service or tool name (`linear`,
+# `linear_issue`), and the credential's shape as ccd mints it (32 random bytes, base64url, no padding: `_kit_cred_mint`). The
+# value's class admits no quote or backslash, so it cannot leave the config line it rides. The header's name is
+# `shared/gateway.ts#LAUNCH_CREDENTIAL_HEADER`, held equal by `ccrc-mcp.test.ts`.
+HAND_LAUNCH_RE='^hand-[0123456789abcdef]{12}$'
+GATEWAY_NAME_RE='^[abcdefghijklmnopqrstuvwxyz][abcdefghijklmnopqrstuvwxyz0123456789_]{0,63}$'
+LAUNCH_CRED_RE='^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-]{43}$'
+LAUNCH_CREDENTIAL_HEADER='x-ccrc-launch-credential'
 
 # >>> D-8270 tmux socket lookup (copied byte for byte into each script that cannot source ccd: tmux-socket-census.test.ts)
 # THE ONE tmux SOCKET LOOKUP (D-8270, ruling Q8). One shared tmux server, and every tmux call starts with the argv
@@ -539,6 +567,8 @@ usage() {
     printf '  %-18s %s\n' '' 'every timer verb fills this pane'"'"'s identity and takes no --json'
     printf '  %-18s %s\n' '' 'overlord history takes <search|describe|expand> [--all | --project <name> | --session <id>] [--agents]'
     printf '  %-18s %s\n' '' 'then the verb'"'"'s own arguments; it fills this pane'"'"'s identity and takes no --json'
+    printf '  %-18s %s\n' '' 'gateway tools takes nothing; gateway call takes --service <s> --tool <t> [--json -]: ccrc-mcp'"'"'s rows,'
+    printf '  %-18s %s\n' '' 'which fill the launch (CCRC_LAUNCH_ID, else this pane) and send its credential'
     printf '  %-18s %s\n' 'probe' 'this session'"'"'s open probe round, one page per call (--page N), as plain text;'
     printf '  %-18s %s\n' '' '`probe answer --json -` answers every question of the round in one call (no id: the pane'"'"'s)'
     printf '  %-18s %s\n' '' 'mail inbox takes nothing: it prints this pane'"'"'s unacked mail as plain text, not JSON,'
@@ -853,6 +883,63 @@ parse_overlord_history() {   # the verb, then the target, --agents and the verb'
   HISTORY_BODY="$body"
 }
 
+# `gateway tools` and `gateway call --service <name> --tool <name> [--json <file|->]` (Kit W4, Task 11): a grammar of their own,
+# parsed whole before the generic parser, as `parse_timer` is. Flags are read with `if`/`elif`, never `case` labels (the
+# identity-flag scan). THE LAUNCH: `CCRC_LAUNCH_ID` when it is set and not empty, which must be a hand run's id (`bad-launch`
+# otherwise, unsent, and the value is never echoed); else the pane's pair through `derive_identity`. A hand launch sends `byId`
+# alone, a fleet launch `byId` and `byUuid`: the server reads a body with no `byUuid` as a hand launch. The call's input is
+# one JSON object on `--json` (absent: `{}`), read whole and built into the body by jq from stdin, never an argument; any
+# other input is `bad-body`, unsent. Sets GATEWAY_BODY and GATEWAY_CRED_FILE, the launch's value file, which `send_request`
+# reads. NEVER call it inside $( ).
+GATEWAY_BODY=''
+GATEWAY_CRED_FILE=''
+parse_gateway() {   # verb, then the verb's arguments
+  local verb="$1" service='' tool='' src='' input='{}' flag id uuid=''
+  shift
+  if [[ "$verb" == 'tools' ]]; then
+    (( $# == 0 )) || refuse 'bad-args' "gateway tools takes no argument: $1"
+  else
+    while (( $# > 0 )); do
+      flag="$1"
+      (( $# >= 2 )) || refuse 'bad-args' "gateway call: $flag needs a value"
+      if [[ "$flag" == '--service' && -z "$service" ]]; then
+        [[ "$2" =~ $GATEWAY_NAME_RE ]] || refuse 'bad-args' 'gateway call: --service is a service name (lowercase letters, digits and _)'
+        service="$2"
+      elif [[ "$flag" == '--tool' && -z "$tool" ]]; then
+        [[ "$2" =~ $GATEWAY_NAME_RE ]] || refuse 'bad-args' 'gateway call: --tool is a tool name (lowercase letters, digits and _)'
+        tool="$2"
+      elif [[ "$flag" == '--json' && -z "$src" ]]; then
+        src="$2"
+      else
+        refuse 'bad-args' "gateway call takes --service, --tool and --json, each once: $flag"
+      fi
+      shift 2
+    done
+    [[ -n "$service" && -n "$tool" ]] || refuse 'bad-args' 'gateway call needs --service <name> and --tool <name>'
+  fi
+  command -v jq >/dev/null 2>&1 || refuse 'no-jq' 'the gateway rows build their body with jq, and jq is not on PATH; nothing was sent'
+  if [[ -n "${CCRC_LAUNCH_ID-}" ]]; then
+    [[ "$CCRC_LAUNCH_ID" =~ $HAND_LAUNCH_RE ]] \
+      || refuse 'bad-launch' "CCRC_LAUNCH_ID is not a hand run's launch id (hand- and 12 hex); nothing was sent"
+    id="$CCRC_LAUNCH_ID"
+  else
+    derive_identity
+    id="$DERIVED_ID"; uuid="$DERIVED_UUID"
+  fi
+  if [[ "$src" == '-' ]]; then
+    input=$(cat)
+  elif [[ -n "$src" ]]; then
+    [[ -r "$src" ]] || refuse 'no-body' "cannot read $src"
+    input=$(cat -- "$src")
+  fi
+  GATEWAY_BODY=$(printf '%s' "$input" | jq -cs --arg byId "$id" --arg byUuid "$uuid" --arg verb "$verb" --arg service "$service" \
+    --arg tool "$tool" 'if length != 1 or (.[0] | type) != "object" then empty
+      else {byId: $byId} + (if $byUuid == "" then {} else {byUuid: $byUuid} end)
+        + (if $verb == "call" then {service: $service, tool: $tool, input: .[0]} else {} end) end' 2>/dev/null) || GATEWAY_BODY=''
+  [[ -n "$GATEWAY_BODY" ]] || refuse 'bad-body' "gateway $verb: the input on --json is not one JSON object; nothing was sent"
+  GATEWAY_CRED_FILE="$REG/kit/cred/$id"
+}
+
 # ONE RUN, MANY REQUESTS (D-6780). Every request this client sends goes through `send_request`: the one-request rows
 # send one, and `mail inbox` sends its read and then one ack per printed entry. So the function NEVER EXITS, NEVER
 # CLEARS `TOKEN` and NEVER SETS A TRAP: `main` owns the run's one temp file (`REQ_OUT`), its one EXIT trap and the one
@@ -909,6 +996,17 @@ send_request() {   # method, url, body -> REQ_CODE / REQ_RC / $REQ_OUT; 0 = an a
   # process mints a key for its write rows only and drops the variable from every other child, and an unfenced read door never
   # reads the header.
   [[ "$method" != GET && "$OP_KEY" =~ ^[0-9a-f]{32}$ ]] && cfg+=$'\n'"header = \"$OP_KEY_HEADER: $OP_KEY\""
+  # Kit W4: the launch credential, on the gateway rows only (`parse_gateway` names the file). Read here, by a builtin, from a
+  # regular file that is no link, its first line only, and added as one header line when it has the minted shape; any other
+  # case adds none and the server answers `launch-credential-missing`. Nothing about it is printed, whatever happens.
+  if [[ -n "$GATEWAY_CRED_FILE" ]]; then
+    local cred=''
+    if [[ -f "$GATEWAY_CRED_FILE" && ! -L "$GATEWAY_CRED_FILE" && -r "$GATEWAY_CRED_FILE" ]]; then
+      { IFS= read -r cred || :; } 2>/dev/null < "$GATEWAY_CRED_FILE"
+    fi
+    [[ "$cred" =~ $LAUNCH_CRED_RE ]] && cfg+=$'\n'"header = \"$LAUNCH_CREDENTIAL_HEADER: $cred\""
+    cred=''
+  fi
   if [[ -n "$body" ]]; then
     esc=${body//\\/\\\\}; esc=${esc//\"/\\\"}; esc=${esc//$'\n'/\\n}; esc=${esc//$'\r'/\\r}
     args+=(-H 'content-type: application/json')
@@ -1268,6 +1366,10 @@ main() {
   elif [[ "$key" == 'overlord.history' ]]; then
     parse_overlord_history "$@"
     intent_body="$HISTORY_BODY"
+    set --
+  elif [[ "$key" == gateway.* ]]; then
+    parse_gateway "$verb" "$@"
+    intent_body="$GATEWAY_BODY"
     set --
   elif [[ "$key" == 'mail.inbox' ]]; then
     # `mail inbox` takes NOTHING (D-6780): no id, no flag, no `--to`. A session reads its own inbox, the pane's.

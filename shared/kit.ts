@@ -1,7 +1,8 @@
 // Context C12 Kit, L0 vocabulary (Kit W1, Task A1). A kit is the set of packages (plugins) ccrc composes for one session
 // at launch: a role layer and a project layer, only ever added together (K2), plus the built-in `ccrc` package (K12).
 // This file holds pure vocabulary (types and literals), one pure rule both sides call (`roleLayersHeldOf`) and, since Kit W2,
-// one wire reader (`reviveKitPinView`, a drift row's `pin`, with its shape guards). It imports nothing at runtime: its two
+// one wire reader (`reviveKitPinView`, a drift row's `pin`, with its shape guards) and, since Kit W4, the entry list's one reader
+// (`parseKitEntries`, which the route reader and the launch record's reader call). It imports nothing at runtime: its two
 // imports are type-only (the read-failure words, declared once in `agent-protocol.ts`, and the role vocabulary,
 // `FleetRole`). The PWA bundles it, and the deciders, the store, the census reader and the doors all declare their shapes
 // here, once.
@@ -194,7 +195,8 @@ export interface KitRouteValue {
 /** At most this many bytes in the route value: ccd refuses a longer one at the mint. */
 export const KIT_ROUTE_MAX_BYTES = 1024;
 /** A package name and a version as the route value carries them (ccd's check holds the same two classes). The grammar,
- *  `v1:<mode>:<role>:<digest>:<name>=<version>,…`, has one encoder and one reader, `server/src/kit/kitRoute.ts`. Neither is
+ *  `v1:<mode>:<role>:<digest>:<name>=<version>,…`, has one encoder and one reader, `server/src/kit/kitRoute.ts`, whose entry
+ *  list is read by `parseKitEntries` below, the one reader of the list for the pin and the launch record alike. Neither is
  *  `.` or `..`: ccd builds a plugin directory `<store>/<name>/<version>` from them, and either would step out of it. */
 export const KIT_ROUTE_NAME_RE = /^(?!\.{1,2}$)[a-z0-9._@-]{1,96}$/;
 export const KIT_ROUTE_VERSION_RE = /^(?!\.{1,2}$)[A-Za-z0-9._+-]{1,64}$/;
@@ -223,15 +225,18 @@ export function parseKitEntries(list: string): KitEntry[] | null {
  *  word its first launch decided (`package-absent:<name>`, `home-instructions-dropped[:<why>]` carry a detail). */
 export const KIT_LAUNCH_WORDS = ['package-absent', 'ccrc-package-absent', 'lane-env-unreadable', 'route-kit-malformed', 'kit-pin-mismatch',
   'kit-pin-unreadable', 'kit-pin-missing', 'kit-vocab-unavailable', 'kit-settings-unmergeable', 'kit-flags-conflict', 'home-instructions-dropped',
-  'home-instructions-unreadable'] as const;
+  'home-instructions-unreadable', 'launch-credential-unwritten'] as const;
 export type KitLaunchWord = (typeof KIT_LAUNCH_WORDS)[number];
 
 /** The launch words that are facts of the LANE a session sits on, not of its pin (Kit W3, review 4464 A1): a live pin whose first
  *  launch recorded one is read as `ok` by ccd's `_kit_pin_read` and by `kitPinComposeOf`, and the spawn's own `_kit_live_compose`
  *  re-checks the CURRENT lane at every spawn, so a fixed lane or a swap to a readable one launches. The pin keeps the word as history.
  *  Every other word is a fact of the pin and keeps refusing. Each is in `KIT_LAUNCH_WORDS`; ccd's `KIT_LANE_WORDS=` line is held equal.
- *  Only a BARE record is a lane word: `home-instructions-dropped:workdir-outside-home` keeps refusing (review 4574 F6). */
-export const KIT_LANE_WORDS = ['lane-env-unreadable', 'home-instructions-dropped', 'home-instructions-unreadable', 'kit-settings-unmergeable'] as const;
+ *  Only a BARE record is a lane word: `home-instructions-dropped:workdir-outside-home` keeps refusing (review 4574 F6).
+ *  `launch-credential-unwritten` (Kit W4) is a fact of the box at that moment, a credential that could not be written, so it is
+ *  re-tried at the next spawn as a lane word is. */
+export const KIT_LANE_WORDS = ['lane-env-unreadable', 'home-instructions-dropped', 'home-instructions-unreadable', 'kit-settings-unmergeable',
+  'launch-credential-unwritten'] as const;
 
 /** `$REG/<id>.kitpin`, as its one reader (`registry.ts#kitPinOf`) decodes ccd's line: what the session's first launch was
  *  minted with, the ccrc package version it resolved (null when none was staged), when, and what ccd recorded. */

@@ -112,8 +112,10 @@ const expectWord = (res: LightMyRequestResponse, word: string): void => {
 };
 
 describe('each refusal word, end to end, with its status', () => {
-  it('the service and tool words, decided before the credential (the door reads the launch first; here every read succeeds)', async () => {
+  it('the service and tool words, decided before the credential (a call that presents none is still told the service is unknown)', async () => {
     const g = await goodRig({ live: true });
+    expectWord(await g.call({ ...fleetBody('linear_issue'), service: 'jira' }, { cred: null }), 'unknown-service');
+    expectWord(await g.call(fleetBody('linear_delete'), { cred: null }), 'unknown-tool');
     expectWord(await g.call({ ...fleetBody('linear_issue'), service: 'jira' }), 'unknown-service');
     expectWord(await g.call(fleetBody('linear_delete')), 'unknown-tool');
     expect(KIT_GATEWAY_REFUSALS['unknown-service']).toBe(404);
@@ -147,6 +149,21 @@ describe('each refusal word, end to end, with its status', () => {
     bare.fleetRecord(recordLine());
     expectWord(await bare.call(fleetBody('linear_issue', { id: 'AAA-12' })), 'kit-lacks-service');
     expect(bare.r.calls).toEqual([]);
+  });
+
+  it('a fleet pin names the service only when it composed it: a shadow pin and a live pin with a refusal record are kit-lacks-service (review 4650 A1)', async () => {
+    const g = await gwRig({ live: true });
+    g.fleetRecord(recordLine());
+    const entries = entriesText([CCRC, LINEAR]);
+    const pin = (mode: string, record: string): string =>
+      `v=1 mode=${mode} role=worker digest=${kitDigestOf([CCRC, LINEAR])} entries=${entries} ccrc=- at=1764633600 record=${record}\n`;
+    g.fleetPin(pin('shadow', 'ok'));
+    expectWord(await g.call(fleetBody('linear_issue', { id: 'AAA-12' })), 'kit-lacks-service');
+    g.fleetPin(pin('live', 'kit-pin-mismatch'));
+    expectWord(await g.call(fleetBody('linear_issue', { id: 'AAA-12' })), 'kit-lacks-service');
+    expect(g.r.calls).toEqual([]);
+    g.fleetPin(pin('live', 'launch-credential-unwritten'));   // a lane word: ccd reads it as ok
+    expect((await g.call(fleetBody('linear_issue', { id: 'AAA-12' }))).statusCode).toBe(200);
   });
 
   it('hand-write-refused for every write tool of a hand launch, with no Linear call', async () => {
@@ -499,7 +516,7 @@ describe('review 4650 m9: a credential header sent twice', () => {
   });
 });
 
-describe('a refused call charges no budget', () => {
+describe('a call the gateway refused charges no budget', () => {
   it('61 refused calls (kit-lacks-service), then a good call of the same launch still passes', async () => {
     const d = await direct();
     d.files.set(FLEET_PATH, { ok: true, content: recordLine() });

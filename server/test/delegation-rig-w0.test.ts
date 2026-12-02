@@ -1780,3 +1780,39 @@ describe('the Kit W3 role scenarios and the hand run (Task 6)', () => {
     }
   }, 480_000);
 });
+
+// Kit W4 Task 12 (plan docs/superpowers/plans/2026-12-02-kit-w4-gateway.md): the gateway's tool-server leg in a real Claude Code.
+// The scenario launches with the ccrc package (`kitCcrc`) as a plugin directory, plants a stub `ccrc-api` at the fixture home's
+// `.local/bin` (where `ccrc-mcp` looks for its client), and scripts one call of `linear_issue`. The rows read the committed file;
+// none starts Claude Code.
+const KIT_W4_GATEWAY = 'kit-w4-gateway-linear';
+
+describe('the kit-w4-gateway-linear scenario (Kit W4, Task 12)', () => {
+  it('passes check-scenario, carries the main marker, stages the package and plants a stub client that records argv only', () => {
+    const f = path.join(RIG, 'scenarios-overlord', `${KIT_W4_GATEWAY}.json`);
+    expect(rigsh(['check-scenario', f]).status).toBe(0);
+    const s = readKit(KIT_W4_GATEWAY);
+    expect(s.scenario).toBe(KIT_W4_GATEWAY);
+    expect(s.mainMarker).toBe('You are (an interactive agent|an agent working with the user|Claude Code)');
+    expect(s.kitCcrc).toBe(true);
+    expect(s.launch.args).toContain('@RIG_KIT_CCRC@');
+    const stub = s.launch.files.find((x: { path: string }) => x.path === 'fixhome/.local/bin/ccrc-api');
+    expect(stub?.exec).toBe(true);
+    expect(stub.text).toContain('KIT-W4-GATEWAY-ISSUE-CANARY');
+    expect(stub.text).not.toMatch(/token|credential|secret/i);
+    const call = s.entries.find((e: { label: string }) => e.label === 'g1').blocks[0].tool_use;
+    expect(call.nameAny).toContain('mcp__plugin_ccrc_ccrc__linear_issue');
+  }, 60_000);
+
+  it('print-launch expands every placeholder and the staged package carries the tool server and its manifest', () => {
+    const root = path.join(mkTmp('ccrc-dlg-w4-'), 'ccrc-dlg-rig.t');
+    const r = rigsh(['print-launch', '2.1.290', path.join(RIG, 'scenarios-overlord', `${KIT_W4_GATEWAY}.json`), root], { HOME: versionsHome('2.1.290') });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).not.toContain('@RIG_');
+    const pkgRoot = path.join(root, 'fixhome', '.cc-sessions', 'kit', 'ccrc');
+    const dir = path.join(pkgRoot, fs.readdirSync(pkgRoot).filter((n) => !n.startsWith('.')).sort()[0]);
+    expect(fs.existsSync(path.join(dir, 'bin', 'ccrc-mcp.mjs'))).toBe(true);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, '.mcp.json'), 'utf8')).mcpServers.ccrc.args[0]).toContain('bin/ccrc-mcp.mjs');
+    expect((fs.statSync(path.join(root, 'fixhome', '.local', 'bin', 'ccrc-api')).mode & 0o111) !== 0).toBe(true);
+  }, 120_000);
+});

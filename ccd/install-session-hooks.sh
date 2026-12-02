@@ -303,12 +303,12 @@ _account_deny_json() {
   for p in '~/.cc-secrets/**' '~/.ccrc/auth-scratch/**' '~/.ccrc/codex/*/runtime.env' '~/.ccrc/agent.env' \
            '~/.ccrc/linear/**' '~/.ccrc/linear.key' '~/.ccrc/operator-secrets/**' \
            '~/.ccrc/operator-model.db*' '~/.ccrc/privacy-journal.log' '~/.ccrc/privacy-journal.torn/**' '~/ccrc-backups/*/operator-model.db*' \
-           '~/.ccrc/coordination-restore.stage/*/operator-model.db*' '~/.ccrc/coordination-restore.foreign/*/operator-model.db*' '~/.cc-sessions/.door/**'; do
+           '~/.ccrc/coordination-restore.stage/*/operator-model.db*' '~/.ccrc/coordination-restore.foreign/*/operator-model.db*' '~/.cc-sessions/.door/**' '~/.cc-sessions/kit/cred/**'; do
     rules+=("Read($p)")
   done
   # shellcheck disable=SC2088  # a deny rule's path keeps its literal tilde: Claude Code expands it, not bash
   for p in '~/.cc-sessions/.auth/**' '~/.cc-sessions/.accounts/**' '~/.cc-sessions/.door/**' '~/.ccrc/authority-witness.json' \
-           '~/.cc-sessions/kit/**' '~/.cc-sessions/*.kit' '~/.cc-sessions/*.kitpin' '~/.ccrc/kit/**'; do rules+=("Edit($p)"); done
+           '~/.cc-sessions/kit/**' '~/.cc-sessions/*.kit' '~/.cc-sessions/*.kitpin' '~/.cc-sessions/*.launchcred' '~/.ccrc/kit/**'; do rules+=("Edit($p)"); done
   # shellcheck disable=SC2088  # a deny rule's path keeps its literal tilde: Claude Code expands it, not bash
   for p in '~/.ccrc/accounts.json' '~/.ccrc/accounts.sh'; do rules+=("Edit($p)"); done   # ACCOUNT_ROSTER_FILES
   for p in 'node deploy/account-op.mjs' 'node ./deploy/account-op.mjs' './deploy/account-op.mjs'; do rules+=("Bash($p:*)"); done   # ACCOUNT_OP_RUNS
