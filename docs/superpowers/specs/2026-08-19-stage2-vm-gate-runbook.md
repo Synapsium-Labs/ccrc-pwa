@@ -90,6 +90,10 @@ this whole workstream (A2-NEW) exists to ship.** Before it, this same box got a 
 If your transcript instead names `ccrc adopt`, or fails on a different step, stop — that is a real
 regression, not an expected state, and belongs in a bug report, not a checkbox.
 
+The quote above names the old command. On a tree that places the second names (the rebrand to Overlord, phase 3), the
+install places `overlord` before its closing doctor, and that doctor prints the name it proves, so the remedy ends
+`re-run 'overlord doctor'`. Either spelling is this step's expected result; the old name works on every box.
+
 One of the lines above it is `install: skills: ...`, and it is the step that makes this box able to
 run a coordinated program at all. It places both skill trees from the tree it just installed —
 `ccd/coordinator-skill` and `ccd/worker-skill` — into `~/.cc-sessions/`, exactly where

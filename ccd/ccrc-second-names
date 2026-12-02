@@ -54,7 +54,10 @@
 #   name <old> <bin>
 #                 the name a text should print for the command `<old>` on this box: its second name when the verdict
 #                 is `ours`, and `<old>` itself on every other verdict, because only `ours` proves the second name
-#                 reaches our file (a `foreign` one runs someone else's program; an `absent` one runs nothing). A
+#                 in `<bin>` is our link to our file (a `foreign` one runs someone else's program; an `absent` one
+#                 runs nothing). It proves the file in `<bin>`, not which file a reader's PATH runs first: a foreign
+#                 `overlord` earlier on PATH still reads `ours` here, a known residual carried as
+#                 `doctor-name-path-precedence`. A
 #                 reader that prints a command for a person or a session to run (doctor's remedies first; the
 #                 rebrand's text phase) asks this once per run and never judges a name itself. Changes nothing. Exit
 #                 0, or 2 on bad usage (an `<old>` that is not in SECOND_NAMES, or an empty `<bin>`).

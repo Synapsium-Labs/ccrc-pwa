@@ -2291,7 +2291,7 @@ _check_caddyfile() {
   # two are equal, which is what `install` leaves behind — so only a
   # regeneration that was never copied trips this.
   if [ "$CCRC_CADDYFILE" -nt "$sys" ]; then
-    _dr_fail caddyfile "$CCRC_CADDYFILE is NEWER than $sys — '$DR_CCRC expose' regenerated the Caddyfile after the last copy, so caddy is still serving the previous origin, port or bind" \
+    _dr_fail caddyfile "$CCRC_CADDYFILE is NEWER than $sys — 'ccrc expose' regenerated the Caddyfile after the last copy, so caddy is still serving the previous origin, port or bind" \
       "copy it across and reload: sudo install -m 0644 $CCRC_CADDYFILE $sys && sudo systemctl reload caddy"
     return 1
   fi
@@ -2638,7 +2638,7 @@ _check_artifacts() {
     out="$(curl -q -s --noproxy '*' --max-time "$CCRC_HEALTH_TIMEOUT" -H "Host: $h" \
       -w '\n%{http_code}' "http://127.0.0.1:$port/" 2>/dev/null)" || rc=$?
     if [ "$rc" -eq 7 ]; then
-      _dr_fail artifacts "nothing listens on 127.0.0.1:$port; the server could not take that port at its last start, or has not restarted since $DR_CCRC expose artifacts; free the port, then restart the server" \
+      _dr_fail artifacts "nothing listens on 127.0.0.1:$port; the server could not take that port at its last start, or has not restarted since ccrc expose artifacts; free the port, then restart the server" \
         "free 127.0.0.1:$port, then restart the server: $(_svc_restart_hint ccrc.service)"
       return 1
     elif [ "$rc" -ne 0 ]; then
@@ -2650,7 +2650,7 @@ _check_artifacts() {
     if [ "$code" != 404 ] || [[ "$body" != *"$_DR_ARTIFACT_FIXED"* ]]; then
       body="${body//[[:cntrl:]]/ }"
       _dr_fail artifacts "the listener on 127.0.0.1:$port answered $code for $h (${body:0:60}), not the artifact tier's fixed 404 page" \
-        "something other than ccrc's artifact listener answers on that port, or the server has not restarted since $DR_CCRC expose artifacts set these names: check what listens on 127.0.0.1:$port, then restart the server"
+        "something other than ccrc's artifact listener answers on that port, or the server has not restarted since ccrc expose artifacts set these names: check what listens on 127.0.0.1:$port, then restart the server"
       return 1
     fi
   done
@@ -5687,7 +5687,7 @@ _check_graphify-path() {
   if [ "$lacking" -gt 0 ]; then
     local dir link
     dir="$(_dr_session_bin_dir "$lack_path")" || dir="<a directory on that PATH>"
-    link="ln -s '$engine' '$dir/graphify' — $dir is already on that PATH, so this reaches every session with no restart. $DR_SESSION_NOT_THESE"
+    link="ln -s '$engine' '$dir/graphify' — $dir is already on that PATH, so this reaches every session with no restart. $(_dr_session_not_these)"
     if [ -e "$engine" ]; then
       _dr_fail graphify-path "$(_dr_session_who "$lacking") with nothing on PATH that answers 'graphify' — the pinned engine at $engine is reachable only by absolute path, so every bare invocation those sessions make fails ($DR_SESSION_FROM)" \
         "as root: $link"
@@ -6184,7 +6184,7 @@ _check_fleet() {
       # saying the gate is armed, and a human reading two adjacent lines can put
       # them together. (`ccrc version` on each box still compares the shas by
       # hand, which is why the sentence names it.)
-      _dr_skip fleet "the server at $addr refused this check because its session gate is ARMED and /api/fleet/health is behind it (see the 'auth' check) — nothing is wrong at either end, but the two boxes cannot be compared from outside the gate, so build skew and roster divergence are NOT being measured on this box; compare by hand with '$DR_CCRC version' on each"
+      _dr_skip fleet "the server at $addr refused this check because its session gate is ARMED and /api/fleet/health is behind it (see the 'auth' check) — nothing is wrong at either end, but the two boxes cannot be compared from outside the gate, so build skew and roster divergence are NOT being measured on this box; compare by hand with 'ccrc version' on each"
       return 3 ;;
   esac
 
@@ -6205,8 +6205,11 @@ _check_fleet() {
 
   local rc=0
   if [ "$build" = skewed ]; then
+    # A remedy run on ANOTHER machine names the old commands: the ask proves a name for this box only, and the other
+    # box may be below the build that places the second names (the note's lagging-box rule). So do 'on each' above,
+    # 'on the fleet host' below and the server's 'on the fleet box' arms.
     _dr_fail fleet "the two boxes are running different builds (the server at $addr answers build: skewed — the shas differ, or one of them is dirty and is therefore not the commit it names)" \
-      "run '$DR_CCRC rollout' from the deploying machine (release/rollout design §4), or '$DR_CCRC update' on the lagging box — fleet box first, then the server box: the server reads what the fleet host's hook writes and the agent caches '$DR_CCD caps' at boot, so the other order runs a server that reads fields the fleet host does not yet write. '$DR_CCRC version' on each box names the sha it is running"
+      "run 'ccrc rollout' from the deploying machine (release/rollout design §4), or 'ccrc update' on the lagging box — fleet box first, then the server box: the server reads what the fleet host's hook writes and the agent caches 'ccd caps' at boot, so the other order runs a server that reads fields the fleet host does not yet write. 'ccrc version' on each box names the sha it is running"
     rc=1
   fi
   if [ "$roster" = divergent ]; then
@@ -6230,7 +6233,7 @@ _check_fleet() {
   esac
   if [ "${#soft[@]}" -gt 0 ]; then
     _dr_warn fleet "$(_dr_join ${soft[@]+"${soft[@]}"})" \
-      "no evidence is not disagreement — run '$DR_CCRC update' on the fleet host (fleet box first is the standing order) so its agent reports both, and check '$DR_CCRC version' there: an unstamped box has nothing to report"
+      "no evidence is not disagreement — run 'ccrc update' on the fleet host (fleet box first is the standing order) so its agent reports both, and check 'ccrc version' there: an unstamped box has nothing to report"
     [ "$rc" -eq 1 ] || rc=2
   fi
 
@@ -7233,7 +7236,8 @@ _check_models() {
 # DR_CCD_CAPS; rc 1, UNMEASURED (no ccd, a non-zero exit, or the bound passed), with DR_CCD_CAPS empty. A caller never
 # folds rc 1 into an empty list: that would say "ccd does not list" of a word nobody measured. `cmd_doctor` runs each
 # check in its own subshell (`out="$( "_check_$name" )"`), so one read serves one check, never the whole run.
-DR_CCD_CAPS_FIX="run \$HOME/.local/bin/ccd caps by hand to see why; $DR_CCRC update installs a ccd that answers"
+# Its remedy is built when a check prints it, after cmd_doctor's ask, so it names the proved name.
+_dr_ccd_caps_fix() { printf '%s' "run \$HOME/.local/bin/ccd caps by hand to see why; $DR_CCRC update installs a ccd that answers"; }
 _dr_ccd_caps() {
   DR_CCD_CAPS=""
   local out
@@ -7343,7 +7347,7 @@ _check_docs() {
       if ! _dr_ccd_caps; then
         # Unmeasured: never "does not list", which is a measured answer (doctor-caps-one-reader).
         _dr_warn docs "$line; ccd caps did not answer, so whether this ccd lists $CCRC_DOCTOR_DOCS_CAPS was not measured" \
-          "$DR_CCD_CAPS_FIX"
+          "$(_dr_ccd_caps_fix)"
         return 2
       fi
       for tok in $CCRC_DOCTOR_DOCS_CAPS; do
@@ -10197,7 +10201,7 @@ _bt_find() {
       fix="a running server starts the scheduled rotation on its next tick unless a backoff stands: read the console's Box token card and the server's log; if the server is not running, start it (ccrc.service)" ;;
     server:proof-unmeasured)
       say="the fleet's last sync ($(_bt_age "$a") ago) wrote the value but could not prove it against this server"
-      fix="run $DR_CCRC doctor on the fleet box: its box-token line names the sync's own result" ;;
+      fix="run ccrc doctor on the fleet box: its box-token line names the sync's own result" ;;   # another machine: the old name
     server:recovered)
       say="the server recovered its token from a sibling file at boot ($(_bt_age "$a") ago), and no rotation has followed"
       fix="$card" ;;
@@ -10213,7 +10217,7 @@ _bt_find() {
       fix="the server owes a forward rotation for it, at most one an hour, and this line clears when that rotation completes; if it stays past an hour, read the server's log for the lane that presented it" ;;
     server:fleet-behind)
       say="the fleet has not confirmed the current generation"
-      fix="run $DR_CCRC doctor on the fleet box; $card resyncs it" ;;
+      fix="run ccrc doctor on the fleet box; $card resyncs it" ;;   # another machine: the old name
     server:fleet-unconfirmed)
       say="the current value carries no generation id and no rotation is owed, so the fleet's confirmation cannot be measured"
       fix="$card: a rotation gives the value an id the fleet confirms" ;;
@@ -12198,7 +12202,8 @@ _check_quiz-weekly() {
 # always did: a server box (no session runs there), Darwin with no readable proc
 # tree, or a box with neither. NOT READ: a lane's settings.json `env` block, which
 # Claude Code applies inside the process, so a lane that sets PATH there reads as lacking.
-DR_SESSION_NOT_THESE="\$HOME/.profile, \$HOME/.bashrc and '$DR_CCRC install' cannot do this: a session's PATH comes from the service manager through tmux, and no login shell runs on the way. A session's own restart also gives it \$HOME/.local/bin, which ccd's launch line adds (D-8050)"
+# Built when a check prints it, after cmd_doctor's ask, so it names the proved name.
+_dr_session_not_these() { printf '%s' "\$HOME/.profile, \$HOME/.bashrc and '$DR_CCRC install' cannot do this: a session's PATH comes from the service manager through tmux, and no login shell runs on the way. A session's own restart also gives it \$HOME/.local/bin, which ccd's launch line adds (D-8050)"; }
 
 # The commands a session calls bare. A generated wrapper is not here: ccd launches
 # those by absolute path. Only what this box installed is asked about. The second
@@ -12337,7 +12342,7 @@ _dr_path_sessions() {   # <the directory>
   list="$(_dr_join "${miss[@]}")"; list="${list//; /, }"
   local verb="do not"; [ "${#miss[@]}" -gt 1 ] || verb="does not"
   _dr_warn path "$(_dr_session_who "$lacking") without \$HOME/.local/bin on PATH, and $list $verb resolve there, so a bare call answers 'command not found' — doctor's own \$PATH cannot show this, because $DR_CCRC update adds the directory itself ($DR_SESSION_FROM)" \
-    "as root: for c in ${miss[*]}; do printf '#!/bin/sh\nexec \"%s/%s\" \"\$@\"\n' '$bin' \"\$c\" > '$dir'/\"\$c\"; chmod 755 '$dir'/\"\$c\"; done — $dir is already on that PATH, so this reaches every session with no restart. $DR_SESSION_NOT_THESE"
+    "as root: for c in ${miss[*]}; do printf '#!/bin/sh\nexec \"%s/%s\" \"\$@\"\n' '$bin' \"\$c\" > '$dir'/\"\$c\"; chmod 755 '$dir'/\"\$c\"; done — $dir is already on that PATH, so this reaches every session with no restart. $(_dr_session_not_these)"
   return 2
 }
 
@@ -12547,7 +12552,7 @@ _check_cap-floor() {
     "give ~/.cc-sessions its read bit back (chmod u+r ~/.cc-sessions), then re-run: $DR_CCRC doctor"; return 1; }
   [ "${#CAP_FLOOR_STANDING[@]}" -gt 0 ] || { _dr_pass cap-floor "no fact stands on this box that needs a ccd capability"; return 0; }
   # The one bounded reader (`cmd_doctor` has no per-check timeout); its remedy is this check's, word for word.
-  _dr_ccd_caps || { _dr_fail cap-floor "unmeasured: a fact stands, and this box's ccd caps did not answer" "$DR_CCD_CAPS_FIX"; return 1; }
+  _dr_ccd_caps || { _dr_fail cap-floor "unmeasured: a fact stands, and this box's ccd caps did not answer" "$(_dr_ccd_caps_fix)"; return 1; }
   for row in "${CAP_FLOOR_STANDING[@]}"; do
     IFS='|' read -r fact word say ids <<<"$row"
     _dr_ccd_lists "$word" && continue

@@ -193,8 +193,9 @@ describe('the VM-gate runbook quotes what a real fresh install actually prints',
     const remedyTemplate = /"install Claude Code so its binary lands at \\\$HOME\/\.local\/bin\/\$upstream_id — ([^"]+)"/
       .exec(doctorChecksSrc);
     expect(remedyTemplate, 'remedy template not found in ccrc-doctor-checks').not.toBeNull();
-    // The table prints `ccrc` by the name the box proves (`$DR_CCRC`, rebrand phase 3, the text). The runbook's box
-    // predates the second names, so it proves none and prints the old name.
+    // The table prints `ccrc` by the name the box proves (`$DR_CCRC`, rebrand phase 3, the text). The dated runbook
+    // quotes the old name; a fresh install on this tree places `overlord` and prints `overlord doctor`, which the
+    // runbook says in a line beside the quote. The pin compares the quote with the template on the old name.
     const expectedRemedy = `install Claude Code so its binary lands at $HOME/.local/bin/${id} — ${remedyTemplate![1]!.replaceAll('$DR_CCRC', 'ccrc')}`;
     // The runbook manually word-wraps the remedy across markdown lines for
     // readability, with a "remedy: " label on the first of them (matching

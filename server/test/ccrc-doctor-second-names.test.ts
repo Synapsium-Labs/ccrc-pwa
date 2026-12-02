@@ -15,14 +15,14 @@ import { join } from 'node:path';
 import { commandNames } from '../../shared/api.js';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
-import { BASH, CCRC_SRC, CHECKS_SRC, REPO, anyVerdictFor, doctorEnv, healthy, installDoctorHooks, linkReal, runDoctor, shq } from './ccrc-doctorFixture.js';
+import { BASH, CCRC_SRC, CHECKS_SRC, REPO, anyVerdictFor, ccrcIn, doctorEnv, healthy, installDoctorHooks, linkReal, runDoctor, shq, stubHealth } from './ccrc-doctorFixture.js';
 
 removeTmpFixturesEachTest();
 installDoctorHooks();
 
 const DECIDER = join(REPO, 'ccd', 'ccrc-second-names');
-/** What a remedy adds when the build stamp carries no release version: where the tag the placeholder stands for is read
- *  (review 4656 F6), naming ccrc by the name these boxes prove, the old one. */
+/** What a remedy adds when the build stamp carries no release version (review 4656 F6): it says so and points at the
+ *  command that shows the build, naming ccrc by the name these boxes prove, the old one. */
 const NO_VERSION = '; the build stamp names no release version, so put the tag this box runs in the placeholder\'s place (ccrc version shows the build)';
 const PAIRS = (['ccrc', 'ccd', 'api'] as const).map((c) => commandNames(c) as readonly [string, string]);
 
@@ -220,5 +220,58 @@ describe('the remedy names ccrc by the proved name (rebrand phase 3, the text: D
     expect(said(join(b.home, 'nowhere'), true)).toBe('ccrc ccd\n');
     // Sourcing the table asks nothing (the doctor source-time guards): only cmd_doctor's ask moves the names.
     expect(said(join(REPO, 'ccd'), false)).toBe('ccrc ccd\n');
+  });
+
+  /** The two names after the ask, with `$CCRC_HERE` holding a planted decider whose whole body is `body`. */
+  const plantedSays = (prefix: string, body: string): string => {
+    const b = box(prefix, ['ccrc', 'ccd']);
+    place(b);
+    const here = join(b.home, 'planted');
+    mkdirSync(here, { recursive: true });
+    writeFileSync(join(here, 'ccrc-second-names'), `${body}\n`, { mode: 0o755 });
+    const r = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(CCRC_SRC)}\nCCRC_HERE=${shq(here)}\n. ${shq(CHECKS_SRC)}\n_dr_ask_names\nprintf '%s %s\\n' "$DR_CCRC" "$DR_CCD"`],
+      { env: doctorEnv(b.home), encoding: 'utf8', timeout: 30_000 });
+    return r.stdout ?? '';
+  };
+
+  it('an answer that is not one plain name leaves the old names: capitalised, or two lines', () => {
+    expect(plantedSays('ccrc-doctor-sn-proved-caps-', 'printf "OVERLORD\\n"'), 'capitalised').toBe('ccrc ccd\n');
+    expect(plantedSays('ccrc-doctor-sn-proved-twolines-', 'printf "overlord\\novd\\n"'), 'two lines').toBe('ccrc ccd\n');
+  });
+
+  it('a decider that prints a name and then fails leaves the old names', () => {
+    expect(plantedSays('ccrc-doctor-sn-proved-fails-', 'printf "overlord\\n"; exit 3')).toBe('ccrc ccd\n');
+  });
+
+  it('the remedy texts several checks share are built after the ask, so they print the proved name', () => {
+    const b = box('ccrc-doctor-sn-proved-texts-', ['ccrc', 'ccd']);
+    place(b);
+    const r = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(CCRC_SRC)}\n. ${shq(CHECKS_SRC)}\n_dr_ask_names\n_dr_ccd_caps_fix; printf '\\n'; _dr_session_not_these; printf '\\n'`],
+      { env: doctorEnv(b.home), encoding: 'utf8', timeout: 30_000 });
+    const [capsFix, notThese] = (r.stdout ?? '').split('\n');
+    expect(capsFix).toBe('run $HOME/.local/bin/ccd caps by hand to see why; overlord update installs a ccd that answers');
+    expect(notThese).toContain("$HOME/.profile, $HOME/.bashrc and 'overlord install' cannot do this");
+  });
+
+  it('a remedy run on another machine names the old commands even where overlord is ours here: the skew remedy', () => {
+    const home = healthy('ccrc-doctor-sn-proved-skew-');
+    const bin = join(home, '.local', 'bin');
+    writeFileSync(join(bin, 'ccrc'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    symlinkSync('ccrc', join(bin, 'overlord'));
+    // On this box the ask proves overlord and ovd...
+    const asked = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(ccrcIn(home))}\n. ${shq(join(home, 'ccrc', 'ccd', 'ccrc-doctor-checks'))}\n_dr_ask_names\nprintf '%s %s\\n' "$DR_CCRC" "$DR_CCD"`],
+      { env: doctorEnv(home), encoding: 'utf8', timeout: 30_000 });
+    expect(asked.stdout).toBe('overlord ovd\n');
+    // ...and the remedy for the lagging box, the deploying machine and each box still says ccrc and ccd.
+    stubHealth(home, { mode: 'remote', connected: true, build: 'skewed', roster: 'agreed' });
+    const lines = runDoctor(home).stdout.split('\n');
+    const at = lines.findIndex((l) => l.startsWith('FAIL fleet: the two boxes are running different builds'));
+    expect(at).toBeGreaterThanOrEqual(0);
+    const remedy = lines[at + 1] ?? '';
+    expect(remedy).toContain("run 'ccrc rollout' from the deploying machine");
+    expect(remedy).toContain("'ccrc update' on the lagging box");
+    expect(remedy).toContain("the agent caches 'ccd caps' at boot");
+    expect(remedy).toContain("'ccrc version' on each box");
+    expect(remedy).not.toMatch(/overlord|\bovd\b/);
   });
 });
