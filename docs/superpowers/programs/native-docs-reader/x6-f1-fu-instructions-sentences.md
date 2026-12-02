@@ -1,14 +1,16 @@
 # Rules prose for section comments (native Docs reader, wave 86)
 
-Words only. No door, no decision and no test expectation of behaviour changes. Every sentence added to a rules file is
-listed here with the code that makes it true, measured at `65177fe45a` (main when this wave began).
+Words only. No door, no decision and no test expectation of behaviour changes. What merged as wave 86 (#4016) changed three
+files: `CLAUDE.md`, the coordinator skill's `SKILL.md` and its `references/doc-comments.md`. The census pin that holds the
+`CLAUDE.md` sentence (row "1 (pin)") came later, with wave 87 (SC5), and so did this note. Every sentence added to a rules
+file is listed here with the code that makes it true, measured at `65177fe45a` (main when wave 86 began).
 
 ## What changed
 
 | Item | File | Change |
 |---|---|---|
 | 1 | `CLAUDE.md`, the box-token bullet | one paragraph naming the coordinator's three comment doors and the reader's four, and the rule that keeps a comment's words in the fenced envelope |
-| 1 (pin) | `server/test/box-token-census.test.ts` | a case in the reader doors' describe: the bullet names every comment door by its backticked verb and path, in both directions, and holds the envelope sentence |
+| 1 (pin), wave 87 | `server/test/box-token-census.test.ts` | a case in the reader doors' describe: the bullet names every comment door by its backticked verb and path, in both directions, and holds the envelope sentence. Not in wave 86's merge: wave 87 (SC5.0a) added it |
 | 2 | `ccd/coordinator-skill/SKILL.md` | one index line for `references/doc-comments.md`; three neighbours shortened by the same bytes, so the file does not grow |
 | 3 | `ccd/coordinator-skill/references/doc-comments.md` | "digits" becomes "numbers"; the fallback paragraph's reason is true for every refused path |
 | 4 | `README.md` | no change, see below |
@@ -66,12 +68,14 @@ it. Before and after, as `git diff 65177fe45a` shows them (a line break joined i
 
 ## What ran, and at which head
 
-Each file alone, through the fleet test wrapper, on the tree that is this branch less this note's last edit, based on
-main `65177fe45a` (main had not moved at the hand-off fetch; the merge probe against it answered exit 0):
+Each file alone, through the fleet test wrapper. The rows below the first were measured by wave 86 on its own working tree,
+based on main `65177fe45a` (main had not moved at its hand-off fetch; the merge probe against it answered exit 0). That
+tree also held a draft of the census pin, and it is on no ref: what merged as wave 86 is the three files above. The census
+row is wave 87's, measured at `58a83f3d06` on wave 87's branch, based on main `b977efdc06`, where the pin first lands:
 
 | File | Result |
 |---|---|
-| `box-token-census.test.ts` | 110 passed (was 109 passed, 1 failed before the CLAUDE.md sentence) |
+| `box-token-census.test.ts` (wave 87, `58a83f3d06`) | 111 passed; 1 failed of 111 with one door's name taken out of the `CLAUDE.md` bullet, and the bullet restored |
 | `auth-gate.test.ts` | 471 passed |
 | `coordinator-skill.test.ts`, `coordinator-skill-autonomy.test.ts` | 291 and 32 passed |
 | `skill-size-ratchet.test.ts` | 32 passed |
@@ -81,9 +85,10 @@ main `65177fe45a` (main had not moved at the hand-off fetch; the merge probe aga
 | `oss-metadata.test.ts`, `public-text.test.ts` | 30 and 20 passed |
 | `single-definition/*.test.ts` | 56 files, each green alone |
 
-## The census pin, red first
+## The census pin, red first (wave 87)
 
-Before CLAUDE.md carries the sentence, the new case fails alone: `box-token-census.test.ts` ran at 109 passed and 1
-failed, the failure being "the bullet names a comment door that no file registers, or leaves one out" with an empty list
-found against the seven doors expected. It is green once the sentence is in; the count of the green run is in the pull
-request.
+The pin landed with wave 87, after wave 86's sentence was already on `main`, so its red proof is a mutation of that
+sentence rather than a run before it: at `58a83f3d06` the file ran 111 passed, and with one door's name taken out of the
+`CLAUDE.md` bullet the new case failed alone, 1 of 111 ("names every comment door ... in both directions"). The bullet was
+restored and the file left unchanged. The review of wave 87 measured the same with a name taken out and with a made-up
+name added: 1 failed of 111 both times.

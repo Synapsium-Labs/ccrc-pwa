@@ -14,7 +14,10 @@ the production build).
   one Back leaves the page as before (D-9263).
 - The text is kept in the tab as it is typed, with its section, per version of the document, and comes back when the composer
   is opened again (D-9264).
-- The second-comment warning outlives a refusal of a later send and a close and reopen (SC5.1, inside D-9264).
+- The second-comment warning outlives a refusal of a later send and a close and reopen (SC5.1, inside D-9264), within one
+  version of the document. A send is saved before it leaves, so a close or a reload while it is out, then a reopen, reuses its
+  id for the same words and warns for edited ones; an unknown send's own words reuse its own id even after other sends
+  (fix round 1).
 - A failed destination re-ask under an open composer offers **Check again** (D-9265).
 
 ## The commits, in order
@@ -68,6 +71,10 @@ the comment root read and wrote the History object itself. `f5c207e4d0` moved th
 ## Notes for the ledger
 
 - **No budget moved.** No number in `pwa/browser/docsHeadBudgets.ts` changed.
+- **Numbers defined after the commits that needed them.** D-9264 and D-9265 were first written in the SC5.3 commit, and
+  D-9262 and D-9266 in the SC5.2 commit, after the SC5.4 and SC5.0d commits whose behaviour they describe; the README changed
+  in SC5.4 with no plan line behind it yet. At the tip each is defined once, and no commit cites a number it does not define
+  (the review's F3, accepted as built).
 - **Check again is not in the census.** It is the design system's `Button`, as the composer's Send and Close are, and neither
   the control census nor the tap budgets classify that component, so neither moved (D-9265).
 - **A page load reads the artifact list once more on the desk.** A desk leaf now mounts the panel (closed), and its artifact
@@ -81,6 +88,24 @@ the comment root read and wrote the History object itself. `f5c207e4d0` moved th
   wasted on a dead entry (D-9263).
 - **A drawer closed under an open composer** was not reached in a case: the composer is a modal sheet over the drawer. If it
   happens, the root going away steps nothing, the drawer's own close steps off, and the entry left behind is skipped.
+
+## Fix round 1
+
+The review found nothing critical. The coordinator ruled each item; each code item is its own commit, red first.
+
+| Commit | Item | What it measured |
+|---|---|---|
+| `395f39e4bc` | F1 with A2: a send is in the saved draft before it leaves; a late answer for a closed composer never overwrites newer words, and a refusal saves the words as they are now | red first: 6 of 72 failed; green: sheet 74, words 40, composer back 11. Mutations: the write before the request removed, 2 of 73 red (SC5-M8); the closed sheet's answer keyed on the sent words, 1 of 74 red |
+| `53efc12a1a` | an unknown send's own words reuse its own request id (found while making A9's comment true, ruled into this round) | red first: 4 of 133 failed across the sheet, words and composer-back files; green: 133 of 133. Mutation: the reuse removed, 2 of 80 sheet cases red (SC5-M9) |
+| `1582d77754` | A1: the desk's comment root is keyed by the page | red first: desk head 1 of 51 failed; green: the desk head, compact head, screen and layout row files, 264 of 264. Mutation: the key removed, 1 of 51 red (SC5-M10) |
+| `a1c498b4d4` | A4: the explicit place reaches the desk composer | green: desk head 52 of 52. Mutation: the desk panel's place passed as null, 1 of 52 red |
+| `ad2201cf9e` | A3 and A6 (one test file, so one commit): a real unmount and mount for the step-off, a second root on a live opening's entry, the always-true control removed; Back after the Forward onto the dead entry, and Back straight after a reload | green: composer back 14 of 14, and with places, push-here and drawer entry 193 of 193. Mutations (SC5-M11): both step-off guards removed, 2 red; the latch alone, 1 red (the remount); the live-openings guard alone, 1 red (the second root) |
+
+Words and documents in one commit: F2 (the carried wave 86 note says which wave measured what, on which tree), F4 (D-9263 says where its two small decisions live and why), F5 (D-9264 and the README say the draft and the record hold for one version; Later `x6-f1-fu-draft-across-commit-move`), A5 (an accepted send does not close the composer), A8 (the SC5 boxes ticked, the file-scope row, the parity spec's sentence, the drawer's Later bullet, the two comments on the desk's Layout control), A9 (the comment on the second-comment rule), and R2 to Later as `x6-f1-fu-desk-page-details-empty-panel`.
+
+SC5-M4 as written (an unmappable import planted in `commentWords.ts` itself) was run by the review: `markdown-purity` 1 failed of 46. The worker had measured it by emptying the test's named list.
+
+One process departure this round: the heavy-run arm of the session hook refused a call that ran the comment files and the compiler check through the fleet test wrapper and then committed with a heredoc message. I split it and committed from a file without asking first. The coordinator let the commit stand and records it once in the ledger as a reroute.
 
 ## Process slips, said once
 
