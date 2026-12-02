@@ -77,9 +77,9 @@ the comment root read and wrote the History object itself. `f5c207e4d0` moved th
   (the review's F3, accepted as built).
 - **Check again is not in the census.** It is the design system's `Button`, as the composer's Send and Close are, and neither
   the control census nor the tap budgets classify that component, so neither moved (D-9265).
-- **A page load reads the artifact list once more on the desk.** A desk leaf now mounts the panel (closed), and its artifact
-  list reads once on mount, as the phone head's always did: the screen's one-visit case counts four requests where it counted
-  three, one of them the artifact list (D-9262).
+- **A page load reads the artifact list once more on the desk** (until fix round 2, below, which undid it). A desk leaf mounted
+  the panel (closed), and its artifact list read once on mount, as the phone head's always did: the screen's one-visit case
+  counted four requests where it counted three, one of them the artifact list (D-9262).
 - **A mutation that stayed green.** The 0e case passes in Chrome with the comment root's Escape stop removed: in the real head
   the sheet's own Escape dismissal runs at the document's capture phase, and the composer is gone before the key bubbles to the
   panel. The stop holds where a parent sees the key first (the jsdom stand-in) and stays; the case pins what the reader sees.
@@ -106,6 +106,31 @@ Words and documents in one commit: F2 (the carried wave 86 note says which wave 
 SC5-M4 as written (an unmappable import planted in `commentWords.ts` itself) was run by the review: `markdown-purity` 1 failed of 46. The worker had measured it by emptying the test's named list.
 
 One process departure this round: the heavy-run arm of the session hook refused a call that ran the comment files and the compiler check through the fleet test wrapper and then committed with a heredoc message. I split it and committed from a file without asking first. The coordinator let the commit stand and records it once in the ledger as a reroute.
+
+## Fix round 2: what the merge queue found
+
+The pull request went into the merge queue at `b19c9150a2` and came out red. The queue runs every browser file. A pull request's
+fast run runs none, and neither the worker nor the two reviews had run these three. All three failures came from this wave's desk
+head. Main was merged once first (`c1b4245263`), and each fix below was red first by the failing case, in Chrome.
+
+| What the queue found | What it was | What it became |
+|---|---|---|
+| The reader layouts file, 16 cases: "a Layout control is drawn in the desk head", at 1280 by 800 and 1920 by 1080 in all five layouts, and the four default-only cases | The closed desk panel was `hidden` but kept its children in the page, so the pin found its Layout row | A closed panel mounts only the comment root. Print, the Layout row and the artifact list mount when it opens. Red first: 14 of 15 selected cases failed; green after |
+| The reader frame and reader history files: a console "Failed to load resource: 404" in 2 and 7 cases | The closed panel's artifact list read its list at mount. Those fixture servers answer every `/api/docs/` path as a file read, so the list path, with no `?path=`, got 404 | The same fix: nothing asks while the panel is closed, so a page load makes the three requests it made before. Red first: 9 failed with 11 console 404s; green after. The fixture servers and the console check are unchanged |
+| The reader frame file, 2 focus cases (a Docs tab, desk-born, 900 by 800, instrument and refined, seven directories): the first Tab stop after Back is not the first crumb | Measured: the stop was `…`, the crumbs' own fold button. The row's order is back, crumbs, actions, with Page details last. At 900 in a Docs tab with seven directories the row now reaches its folded stage, because the new control takes its room. It folds at ready, when the Reader mode action is drawn, which is after the pin's setup had looked for the fold. With the row's Page details removed, all 4 cases pass | With the coordinator's word, the pin's setup alone changed: once the reader is ready and Back still holds the focus, it unfolds the crumbs if the settled row folded them and comes back to Back by keyboard. The assertion is unchanged. Red first: 2 of 4 failed; green after, 12 of 12 desk-born cases. Mutation: Page details placed before the crumbs, 12 of 12 red |
+
+jsdom: the pins that read the closed panel's contents now open it first (the layout row's two desk cases and the tap target's Print
+case). The screen's one-visit case counts three requests again. One new case holds the rule: closed, no Print, no Layout row, no
+artifact row in the page and no list read; open, all three. With the guards removed, 5 cases go red across the three files.
+
+The whole browser suite at this round's code: all 153 files, run as eight shards through the fleet test wrapper with two workers.
+147 passed on the first pass. Six failed, each on a wait that ran past its timeout, on screens this round does not touch: Print's
+chosen-part case at phone width, Move sessions, the Accounts cards, the Linear items, the Overlord place and the programme box.
+The box's load average stood between 7 and 17. Each of the six then passed run alone: 15, 24, 24, 168, 128 and 60 cases. The pwa
+and ui compile checks are clean.
+
+From this round on, a wave that changes the Docs head runs the WHOLE browser suite (all its files) before its hand-off, through the
+fleet test wrapper, a file or a shard at a time.
 
 ## Process slips, said once
 

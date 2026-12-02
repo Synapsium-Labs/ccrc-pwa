@@ -978,10 +978,13 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   with no freshness dot (the truth line beside it says that). Its panel (`DeskPageDetails`) follows the row, before the truth
   line, so at the last stage the keyboard meets Page details, the open panel's controls, then Open in browser; it holds Print
   and the Layout row (the same controls under the same drawn rules; the desk ROW still has neither), Comment with its list, and
-  the artifact list, which is read once when a desk leaf mounts, as the phone head's always was (a page load makes four
-  requests where it made three). The standing pins moved in the same commit: the desk control list has ten names, Page details
-  last; the no-Page-details pins now pin the entry; and on a Docs tab at 1280 the action words fold one stage earlier, because
-  Chrome measured no room for them beside the icon (the whole name and every crumb still shown, one line). No number in
+  the artifact list. A closed panel mounts only the comment root, which asks nothing until the panel opens (fix round 2): Print,
+  the Layout row and the artifact list mount when it opens, so no pin, Tab or request meets them in a closed panel, and a page
+  load makes the three requests it made before. The standing pins moved in the same commit: the desk control list has ten names,
+  Page details last; the no-Page-details pins now pin the entry; and on a Docs tab at 1280 the action words fold one stage
+  earlier, because Chrome measured no room for them beside the icon (the whole name and every crumb still shown, one line). On a
+  Docs tab at 900 with seven directories the row now reaches its folded stage (the middle crumbs behind `…`) once the reader is
+  ready, for the same reason (fix round 2). No number in
   `pwa/browser/docsHeadBudgets.ts` moved, and the control census needed no new key (the one button keeps one source site).
 - **D-9266** (SC5.2, the coordinator's ruling for this wave) — what the desk entry costs at the row's last stage. Ruling 1 (the
   name keeps its room; a stage boundary moves instead) holds at every stage but the last, where no boundary is left to move. There
