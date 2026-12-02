@@ -472,7 +472,14 @@ describe('the pilot holds under the Review Focus', () => {
           const placement = await page.evaluate(() => document.querySelector<HTMLElement>('.session-pane')?.dataset['overview'] ?? '?');
           const edges = await sectionEdges(page);
           const ruled = edges.filter((e) => e.top > 0).map((e) => e.section);
-          drawn.push(`${width} ${placement}: ${edges[0]?.section === 'overview' && ruled.length === 1 && ruled[0] === edges[1]?.section ? 'one' : JSON.stringify({ first: edges[0]?.section, ruled })}`);
+          // Each label is drawn on its card's own ground (the page's at a desk, the sheet's on a phone): no patch of another.
+          const patches = await page.evaluate(() => {
+            const card = document.querySelector<HTMLElement>('.overview:not(.overview--rail)')!;
+            const ground = getComputedStyle(card).backgroundColor;
+            return [...card.querySelectorAll<HTMLElement>('.insp-heading')].filter((h) => getComputedStyle(h).backgroundColor !== ground).length;
+          });
+          const one = edges[0]?.section === 'overview' && ruled.length === 1 && ruled[0] === edges[1]?.section && patches === 0;
+          drawn.push(`${width} ${placement}: ${one ? 'one' : JSON.stringify({ first: edges[0]?.section, ruled, patches })}`);
           expect(errors).toEqual([]);
         } finally {
           await ctx.close();
