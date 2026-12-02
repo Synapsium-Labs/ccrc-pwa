@@ -99,6 +99,7 @@ import type { CapMode } from '../../../shared/runCap.js';
 import type { ClosePrFacts } from '../prstate.js';
 import { liftReviewCapByCoordinator, raiseReviewCapAsk, reviewCapGate, reviewCapStatesOf, type CoordLiftResult, type ReviewCapState } from './reviewCapStore.js';
 import { lifecycleLaneRowsSince, type LifecycleLaneRow } from './lifecycleLaneRows.js';
+import type { CollectNewClassStopRead } from '../collectNewClassStop.js';
 import { heldDeliveryIdsOf, renderEnvelope } from './envelope.js';
 import { decideClaim, heldWithin, lapseWindowStart, ownLapsesUnder, rechainTargets, type ClaimRow, type LivenessVerdict } from './claims.js';
 import { OVERLORD_IDENTITY } from '../roleOf.js';
@@ -12054,6 +12055,35 @@ export class CoordStore {
     if (done.kind !== 'appended') return done;
     return { kind: 'written', generation: done.generation, before: done.before, journalBefore: done.journalBefore,
       after: this.collectLaneRow(), journalAfter: journal.read() };
+  }
+
+  // ── the temp-root cleanup stop's server latch (spec 2026-12-02 §7) ─────────────────────────────────────────────────
+  // Its own one-row table (`collect_new_class_stop`), with ONE reader and ONE writer, apart from the switch's row and its
+  // generation. L1's `collectNewClassStop` decides; these read and write.
+
+  /** The latch as read: clear (with the instant of its last clear), stopped, or a read that failed. Never a throw. */
+  collectNewClassStopRead(): CollectNewClassStopRead {
+    try {
+      const r = this.db.prepare('SELECT cause, at FROM collect_new_class_stop WHERE id = 1').get() as
+        { cause: unknown; at: unknown } | undefined;
+      if (r === undefined) return { kind: 'unreadable', detail: 'the stop row is absent' };
+      const at = typeof r.at === 'number' && Number.isSafeInteger(r.at) ? r.at : null;
+      if (r.cause === null) return r.at === null || at !== null ? { kind: 'clear', since: at }
+        : { kind: 'unreadable', detail: 'the stop instant is not an integer' };
+      return typeof r.cause === 'string' && r.cause !== '' && at !== null
+        ? { kind: 'stopped', cause: r.cause, at } : { kind: 'unreadable', detail: 'the stop is not a cause and an instant' };
+    } catch (err) {
+      return { kind: 'unreadable', detail: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** The latch's ONE writer: `stop` sets a cause only over a clear latch (its first cause stands), `clear` clears it and
+   *  stamps when. Answers whether the row changed. Throws what `node:sqlite` throws. */
+  writeCollectNewClassStop(next: { readonly kind: 'stop'; readonly cause: string } | { readonly kind: 'clear' }, at: number): boolean {
+    const r = next.kind === 'stop'
+      ? this.db.prepare('UPDATE collect_new_class_stop SET cause = ?, at = ? WHERE id = 1 AND cause IS NULL').run(next.cause, at)
+      : this.db.prepare('UPDATE collect_new_class_stop SET cause = NULL, at = ? WHERE id = 1').run(at);
+    return Number(r.changes) === 1;
   }
 
   // ── programme ledgers (plan PL2) ────────────────────────────────────────────────────────────────────────────────────

@@ -434,6 +434,21 @@ describe('GET and POST /api/coord/collect-lane (path-identity spec §5.6)', () =
     expect(t.coord.feedEvents(10)).toHaveLength(1);
   });
 
+  it('temp-root cleanup §7: a confirmed Live clears the cleanup’s server stop, a no-op Live included; Off does not', async () => {
+    const t = await rig({ authEnabled: true });
+    t.coord.writeCollectNewClassStop({ kind: 'stop', cause: 'two move-backs' }, WALL);
+    retire(t);
+    expect((await post(t.app, { choice: 'off' })).statusCode).toBe(200);
+    expect(t.coord.collectNewClassStopRead().kind, 'Off leaves the stop').toBe('stopped');
+    const k = await keyFor(t.app);
+    expect((await post(t.app, { choice: 'live', confirm: k.confirmKey })).statusCode).toBe(200);
+    expect(t.coord.collectNewClassStopRead().kind).toBe('clear');
+    t.coord.writeCollectNewClassStop({ kind: 'stop', cause: 'again' }, WALL + 1);
+    const k2 = await keyFor(t.app);
+    expect((await post(t.app, { choice: 'live', confirm: k2.confirmKey })).statusCode).toBe(200);
+    expect(t.coord.collectNewClassStopRead().kind, 'the no-op Live clears it too').toBe('clear');
+  });
+
   it('Off wins: Live\'s listing held while Off completes; Live then answers confirm-stale; the row is off, node null', async () => {
     const t = await rig({ authEnabled: true });
     retire(t);

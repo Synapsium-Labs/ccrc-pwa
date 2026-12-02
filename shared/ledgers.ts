@@ -113,6 +113,9 @@ export type ItemAction =
   // `unknown`). One open item per lane and reason; ccrc settles it once the lane finishes one again, so it names no run and
   // takes no act of its own.
   | { verb: 'disk-lane-stall'; lane: string; reason: string }
+  // Temp-root cleanup spec 2026-12-02 §7: the cleanup fell back to the strict checkout rule. It names nothing to act on;
+  // the item settles itself once neither half of the stop stands.
+  | { verb: 'temp-cleanup-stop' }
   // Programme lifecycle W2 (D-8987, spec §8): the programme's coordinator proposes its end; the operator's `act` confirms it
   // (behind a step-up) and `decline` keeps it open. It names no run, so it abandons none; the programme is the item's own.
   | { verb: 'end-programme'; outcome: 'done' | 'abandoned' };
@@ -125,6 +128,9 @@ export const endProgrammeAction = (outcome: 'done' | 'abandoned'): EndProgrammeA
 export const DISK_LANE_STALL_VERB = 'disk-lane-stall' as const;
 export type DiskLaneStallAction = Extract<ItemAction, { verb: 'disk-lane-stall' }>;
 export const isDiskLaneStallAction = (a: ItemAction | null): a is DiskLaneStallAction => a !== null && a.verb === DISK_LANE_STALL_VERB;
+/** The temp-root cleanup stop's verb, the one spelling its readers bind (spec 2026-12-02 §7). */
+export const TEMP_CLEANUP_STOP_VERB = 'temp-cleanup-stop' as const;
+export const isTempCleanupStopAction = (a: ItemAction | null): boolean => a !== null && a.verb === TEMP_CLEANUP_STOP_VERB;
 /** The untrusted-build action's verb, the one spelling its readers bind (approvals PR 2, Task 2.2). */
 export const UNTRUSTED_BUILD_VERB = 'untrusted-build' as const;
 export type UntrustedBuildAction = Extract<ItemAction, { verb: 'untrusted-build' }>;
@@ -230,6 +236,7 @@ export function parseItemAction(text: string): ItemAction | null {
     const reason = word('reason');
     return lane === null || reason === null ? null : { verb: DISK_LANE_STALL_VERB, lane, reason };
   }
+  if (o['verb'] === TEMP_CLEANUP_STOP_VERB) return { verb: TEMP_CLEANUP_STOP_VERB };
   if (o['verb'] === END_PROGRAMME_VERB) {
     return o['outcome'] === 'done' || o['outcome'] === 'abandoned' ? endProgrammeAction(o['outcome']) : null;
   }
