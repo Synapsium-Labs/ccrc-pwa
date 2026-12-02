@@ -1,8 +1,8 @@
 // The Flows editor's edits (flows design 2026-11-19 §9): each keeps a publishable flow publishable, or says why not.
 import { describe, expect, it } from 'vitest';
-import { skeletonFlowDoc, validateFlow, type FlowDoc } from '../../shared/flows';
+import { FLOW_LIMITS, skeletonFlowDoc, validateFlow, type FlowDoc } from '../../shared/flows';
 import {
-  GRID, addOutcome, addStepAfter, flowFileName, freshId, moveBlock, outlineOrder, removeOutcome, removeStep, roleOptionsFor,
+  GRID, addOutcome, addStepAfter, flowFileName, freshId, gridStep, moveBlock, outlineOrder, removeOutcome, removeStep, roleOptionsFor,
   setBlock, setTarget, targetOf,
 } from '../src/flows/flowEdits';
 
@@ -114,6 +114,31 @@ describe('moving a step on the canvas (wave 5a)', () => {
   it('a move to an unknown id changes nothing', () => {
     const doc = skeletonFlowDoc('x');
     expect(moveBlock(doc, 'nope', { x: 8, y: 8 })).toBe(doc);
+  });
+  it("never goes past the canvas's far edges, the validator's own bound, so a far move still publishes", () => {
+    const doc = skeletonFlowDoc('x');
+    const id = doc.blocks[0]!.id;
+    const moved = moveBlock(doc, id, { x: FLOW_LIMITS.canvas + 37, y: 99_999 });
+    expect(moved.blocks[0]!.at).toEqual({ x: FLOW_LIMITS.canvas, y: FLOW_LIMITS.canvas });
+    expect(FLOW_LIMITS.canvas % GRID, 'the far edge is a grid line').toBe(0);
+    expect(validateFlow(moved)).toEqual([]);
+  });
+  it('a move that snaps back to where the step is answers the same document: no edit', () => {
+    const doc = skeletonFlowDoc('x');
+    const b = doc.blocks[0]!;
+    expect(moveBlock(doc, b.id, { x: b.at.x + 3, y: b.at.y - 2 })).toBe(doc);
+    expect(moveBlock(doc, b.id, { x: b.at.x, y: b.at.y })).toBe(doc);
+    const atZero = moveBlock(doc, b.id, { x: 0, y: 0 });
+    expect(moveBlock(atZero, b.id, { x: -8, y: 0 }), 'an arrow at the left edge').toBe(atZero);
+  });
+  it('a key step counts grid cells from the nearest line on the near side', () => {
+    expect(gridStep(24, 1, 1)).toBe(32);
+    expect(gridStep(24, -1, 1)).toBe(16);
+    expect(gridStep(24, 1, 5)).toBe(64);
+    expect(gridStep(27, 1, 1), 'off the grid: the next line up').toBe(32);
+    expect(gridStep(27, -1, 1), 'off the grid: the next line down').toBe(24);
+    expect(gridStep(27, -1, 5)).toBe(-8);
+    expect(gridStep(27, 0, 5), 'the other axis is left alone').toBe(27);
   });
   it('a locked step is placed, never edited: only its place changes, and the flow still keeps every rule', () => {
     const doc = skeletonFlowDoc('x');

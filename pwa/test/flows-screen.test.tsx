@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { flowExportJson, skeletonFlowDoc, type FlowAnswer, type FlowDoc, type FlowsListAnswer } from '../../shared/flows';
 import { FlowsScreen } from '../src/flows/FlowsScreen';
+import { stepButtonName } from '../src/flows/flowWords';
 
 type Call = { url: string; method: string; body: unknown };
 
@@ -49,8 +50,8 @@ describe('the Flows editor', () => {
     render(<FlowsScreen openId={4} />);
     // The outline's row for the dispatch step, by the title its name starts with: the open-wave row names it too, in its
     // outcome ("opened → Dispatch the wave") (review 4445 F8). Since wave 5a the diagram's blocks are buttons too, named
-    // "<title>: arrow keys move it", so the outline's row is the one whose name does not go on to say that.
-    fireEvent.click(await screen.findByRole('button', { name: /^Dispatch the wave(?!: arrow keys move it)/ }));
+    // "<title>, <kind>…: arrow keys move it", so the outline's row is the one whose name does not say that.
+    fireEvent.click(await screen.findByRole('button', { name: /^Dispatch the wave(?!.*arrow keys move it)/ }));
     expect(screen.getByText(/It can be moved, never edited or removed/)).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: /Prompt/ })).toBeNull();
 
@@ -363,7 +364,7 @@ describe('moving a step on the canvas (flows wave 5a)', () => {
     });
     render(<FlowsScreen openId={4} />);
     const first = doc.blocks[0]!;
-    const step = await screen.findByRole('button', { name: `${first.title}: arrow keys move it` });
+    const step = await screen.findByRole('button', { name: stepButtonName(first) });
     fireEvent.keyDown(step, { key: 'ArrowRight', shiftKey: true });
     expect(screen.getByText('unsaved changes')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
