@@ -268,7 +268,7 @@ const WIDE_FIXTURE: AppFixture = {
 // §2.7, the coordinator's ruling on the card's helper rows) the card's row is one line and its line 2 is visually hidden,
 // so the wide group is read, not drawn: this case now holds that, and that the label the eye sees is one line.
 describe('the 1600 px card\'s rows (review 3123 F13, session helpers HF2; one line since wave 221)', () => {
-  it('the wide row is one line, its state group read but not drawn and in its title', async () => {
+  it('the wide row\'s label is one line, its state group read but not drawn and in its title', async () => {
     const { ctx, page, errors } = await openSession(view(1600), WIDE_FIXTURE);
     try {
       expect(await place(page)).toEqual({ card: true, column: false, aboveComposer: false, sideScroll: 0 });

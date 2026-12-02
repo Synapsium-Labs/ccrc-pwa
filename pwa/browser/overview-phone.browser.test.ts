@@ -350,9 +350,10 @@ describe('a short phone, 360 x 520 (wave D)', () => {
 
 // WAVE H IN THE SHEET, at 390 (fix round 1, review 4681 F2; the desk's 1440 and 1100 are `overview-card.browser.test.ts`'s):
 // the sections fold from their headings by a tap and by Enter and Space, folded to the heading line only; a fold kept across
-// a reload; the chevron by the pointer the page has. The sheet's foldable sections are Session (open by default), Routing
-// and Lane (folded): on a phone the chat keeps its tasks, mail and helpers strips, so the sheet draws no list, and "four
-// rows, then See all" cannot be driven here (the wave H note's Not measured list says so; the desk's cases drive it). The
+// a reload; the chevron by the pointer the page has. The cases fold Session (open by default) and Routing (folded); the
+// sheet folds Programme, PR, Landing and Lane too. On a phone the chat keeps its tasks, mail and helpers strips, so the
+// sheet draws no Tasks, Mail or Helpers list, and "four rows, then See all" cannot be driven here (the wave H note's Not
+// measured list says so; the desk's cases drive it). The
 // harness gives every phone width a touch screen, so the mouse case opens a desk-width context and narrows it to 390 x 844
 // (the short phone's way), which keeps a fine pointer that can hover.
 
