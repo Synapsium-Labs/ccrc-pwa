@@ -228,15 +228,65 @@ describe('metadata quieter than identity; one reading edge; overview labels', ()
     });
   }
 
+  for (const view of SKINS.flatMap((skin) => [390, 1280].map((width) => ({ skin, theme: PHOSPHOR, width })))) {
+    it(`the crumb and the status are metadata-sized, under the title; the doors' frame adds no height (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openSession(view);
+      try {
+        const m = await page.evaluate(() => {
+          const head = document.querySelector<HTMLElement>('.chat-head')!;
+          const probe = document.createElement('i');
+          probe.style.cssText = 'position:absolute;font-size:var(--fs-meta)';
+          head.appendChild(probe);
+          const meta = getComputedStyle(probe).fontSize;
+          probe.remove();
+          const size = (sel: string): string => getComputedStyle(head.querySelector<HTMLElement>(sel)!).fontSize;
+          const group = head.querySelector<HTMLElement>('.chat-head-actions')!;
+          const gs = getComputedStyle(group);
+          const doors = [...group.querySelectorAll<HTMLElement>('.keycap')].map((d) => d.getBoundingClientRect().height);
+          return {
+            meta, crumb: size('.chat-crumb'), status: size('.chat-status .status-line'), title: size('.chat-title-text'),
+            frame: group.getBoundingClientRect().height + parseFloat(gs.marginTop) + parseFloat(gs.marginBottom),
+            door: Math.max(...doors),
+          };
+        });
+        // Refined draws its crumb above the title by its own rule (`.ref-session-crumb`, refined.css: `--fs-2xs`, one step
+        // under Refined's 12 px `--fs-meta`), which the pilot leaves as it is; Instrument's crumb, inline before the title,
+        // takes `--fs-meta`.
+        expect(parseFloat(m.crumb)).toBeLessThanOrEqual(parseFloat(m.meta));
+        if (view.skin === INSTRUMENT) expect(m.crumb).toBe(m.meta);
+        expect(m.status).toBe(m.meta);
+        expect(parseFloat(m.title)).toBeGreaterThan(parseFloat(m.meta));
+        // The group's margin box is the doors' height: its hairline and padding are drawn in the header's padding.
+        expect(m.frame).toBeLessThanOrEqual(m.door + 0.5);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
   for (const view of SKINS.map((skin) => ({ skin, theme: PHOSPHOR, width: 1440 }))) {
     it(`labels overview sections in sentence case (${named(view)})`, async () => {
       const { ctx, page, errors } = await openSession(view);
       try {
         await openCard(page);
-        const cases = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.overview .insp-heading')]
-          .map((h) => `${h.textContent ?? ''}: ${getComputedStyle(h).textTransform}`));
+        const { cases, quiet } = await page.evaluate(() => {
+          const card = document.querySelector<HTMLElement>('.overview')!;
+          const probe = document.createElement('i');
+          probe.style.cssText = 'position:absolute;color:var(--ink-secondary);font-size:var(--fs-meta)';
+          card.appendChild(probe);
+          const want = `${getComputedStyle(probe).color} ${getComputedStyle(probe).fontSize}`;
+          probe.remove();
+          const heads = [...card.querySelectorAll<HTMLElement>('.insp-heading')];
+          return {
+            cases: heads.map((h) => `${h.textContent ?? ''}: ${getComputedStyle(h).textTransform}`),
+            // Each label in the secondary ink at the metadata size.
+            quiet: heads.filter((h) => `${getComputedStyle(h).color} ${getComputedStyle(h).fontSize}` !== want).map((h) => h.textContent),
+          };
+        });
         expect(cases.length).toBeGreaterThan(1);
         for (const c of cases) expect(c).toMatch(/: none$/);
+        expect(quiet).toEqual([]);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();
