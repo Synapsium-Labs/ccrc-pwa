@@ -397,6 +397,21 @@ describe('a send, a refusal and a retry', () => {
     expect(calls[1]!.pin).toEqual(PIN);
     expect(calls[1]!.requestId).toBe(calls[0]!.requestId);
   });
+  it('keeps the composer asking while the destination of a moved pin is asked (SC5.0c)', async () => {
+    const view = mount('plan');
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    await screen.findByText('Comment on this section');
+    await settle();
+    type('my words');
+    expect(sendButton().disabled).toBe(false);
+    dest.mockReturnValueOnce(new Promise(() => {}));
+    const other: DocPin = { ...PIN, servedRef: 'refs/heads/other' } as DocPin;
+    view.rerender(<div onKeyDown={parentKey}><DocComments project="project-a" pin={other} source={'# Intro\n\n## Plan\n'} place="plan" open /></div>);
+    await settle();
+    expect(sendButton().disabled).toBe(true);
+    expect(within(screen.getByRole('dialog')).getByText('Checking who receives comments…')).toBeTruthy();
+  });
   it('turns Send off with the reason when the destination asked again after owner-changed has none (review of SC4.2, M2)', async () => {
     send.mockResolvedValueOnce({ ok: false, word: 'owner-changed' });
     await openComposer('plan');

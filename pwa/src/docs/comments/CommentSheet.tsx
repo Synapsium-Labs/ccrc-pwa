@@ -95,8 +95,8 @@ export function CommentSheet(p: {
 
   const send = async (): Promise<void> => {
     if (heading === null || !canSend) return;
-    // The attempt is keyed by pin and lines: the server's replay key holds the pin, so a pin that moved under an open composer
-    // takes a new id, as an edited text or another section does.
+    // The attempt is keyed by the pin the composer opened on and the lines. The composer sends that pin, so a pin that moves under
+    // it changes nothing it sends; an edited text or another section takes a new id.
     const where = draftKey(p.pin, heading.line, heading.lineEnd);
     const prior = attempt.current;
     const id = prior !== null && prior.text === text && prior.key === where ? prior.id : mint();
