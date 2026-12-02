@@ -93,9 +93,9 @@ async function openSession(v: AppView, fixture: AppFixture = FIXTURE) {
   const opened = await openApp(browser!, v, fixture);
   await opened.page.goto(`${server!.origin}/s/${ID}`);
   await opened.page.waitForFunction((text) => document.body.textContent?.includes(text) === true, LAST_TEXT, { timeout: 20_000 });
-  // The section is drawn once the helpers frame lands, in the chat's strips or the open card; a closed float draws it
-  // nowhere, so there the pane's placement is what is waited for.
-  await opened.page.waitForFunction(() => document.querySelector('.helpers-strip') !== null
+  // The section is drawn once the helpers frame lands, in the chat's strips or the open card (where it starts folded since
+  // wave 221, its heading alone); a closed float draws it nowhere, so there the pane's placement is what is waited for.
+  await opened.page.waitForFunction(() => document.querySelector('.helpers-strip, #overview [data-section="helpers"]') !== null
     || document.querySelector('.session-pane[data-overview="float"]') !== null, null, { timeout: 20_000 });
   await opened.page.waitForTimeout(400);
   return opened;
@@ -137,10 +137,21 @@ describe('the Helpers section\'s place, by width', () => {
     try {
       expect(await page.locator('.session-pane').getAttribute('data-overview')).toBe('column');
       expect(await place(page)).toEqual({ card: true, column: false, aboveComposer: false, sideScroll: 0 });
-      // Review 3072 F7: in the 320 card no line 2 runs past its row (a group wider than the line breaks between words).
-      const overflow = await page.evaluate(() => [...document.querySelectorAll('#overview .helper-line2')]
-        .filter((l) => l.scrollWidth > l.clientWidth + 1).map((l) => l.textContent ?? ''));
-      expect(overflow).toEqual([]);
+      // Review 3072 F7 asked that no line 2 run past its row in the 320 card. Since wave 221 (spec §2.7, the coordinator's
+      // ruling on the card's helper rows) the card draws no line 2 for the eye at all: the section opens from its heading,
+      // and each row is one line, its line 2 visually hidden but read, its whole text in its title.
+      await page.locator(`${CARD_HELPERS} .insp-fold`).click();
+      await page.waitForFunction((sel) => document.querySelector(`${sel} [data-helper-row]`) !== null, CARD_HELPERS);
+      const rows = await page.evaluate((sel) => [...document.querySelectorAll(`${sel} [data-helper-row]`)].map((r) => {
+        const what = r.querySelector('.helper-what')!;
+        return {
+          hidden: r.querySelector('.helper-line2')?.classList.contains('sr-only') === true,
+          titled: (r.getAttribute('title') ?? '').length > 0,
+          oneLine: what.getBoundingClientRect().height <= 1.5 * parseFloat(getComputedStyle(what).lineHeight),
+        };
+      }), CARD_HELPERS);
+      expect(rows.length, 'running rows drawn').toBeGreaterThan(0);
+      for (const r of rows) expect(r).toEqual({ hidden: true, titled: true, oneLine: true });
       await page.locator('.chat-head [data-command="toggle-overview"]').click();
       await page.waitForFunction(() => document.querySelector('#overview[data-open="false"]') !== null);
       await page.waitForTimeout(300);
@@ -264,17 +275,31 @@ const railLines = (page: Page, root: string): Promise<{ split: string[]; twoLine
   return { split, twoLine };
 }, root);
 
-describe('the 1600 px card\'s line 2 (review 3123 F13, session helpers HF2; the rail\'s until the overview card)', () => {
-  it('a state group wider than the line takes two lines, and no fact or word splits across lines', async () => {
+// Review 3123 F13 measured a state group wider than the 320 card's line breaking between its words. Since wave 221 (spec
+// §2.7, the coordinator's ruling on the card's helper rows) the card's row is one line and its line 2 is visually hidden,
+// so the wide group is read, not drawn: this case now holds that, and that no fact or word the eye sees splits.
+describe('the 1600 px card\'s rows (review 3123 F13, session helpers HF2; one line since wave 221)', () => {
+  it('the wide row is one line, its state group read but not drawn and in its title; no drawn fact or word splits', async () => {
     const { ctx, page, errors } = await openSession(view(1600), WIDE_FIXTURE);
     try {
       expect(await place(page)).toEqual({ card: true, column: false, aboveComposer: false, sideScroll: 0 });
-      // The card shows its first OVERVIEW_ROWS rows (wave A's fold); this fixture's six running rows put the wide one past
-      // them, so the section's fold is opened first.
+      // Helpers starts folded (wave 221), and the card shows its first OVERVIEW_ROWS rows; this fixture's six running rows
+      // put the wide one past them, so the section is opened from its heading and See all is pressed.
+      await page.locator(`${CARD_HELPERS} .insp-fold`).click();
       await page.locator(`${CARD_HELPERS} .insp-more`).click();
       await page.waitForFunction(() => document.querySelector('#overview [data-helper-row="wf_00000000-bbb"]') !== null, null, { timeout: 20_000 });
-      const r = await railLines(page, CARD_HELPERS);
-      expect(r.twoLine.length, 'the fixture holds a state group wider than the rail\'s line').toBeGreaterThan(0);
+      const wide = await page.evaluate(() => {
+        const r = document.querySelector('#overview [data-helper-row="wf_00000000-bbb"]')!;
+        const what = r.querySelector('.helper-what')!;
+        return {
+          read: r.querySelector('.helper-line2.sr-only')?.textContent?.includes('Verify readers') === true,
+          titled: (r.getAttribute('title') ?? '').includes('Verify readers'),
+          oneLine: what.getBoundingClientRect().height <= 1.5 * parseFloat(getComputedStyle(what).lineHeight),
+        };
+      });
+      expect(wide).toEqual({ read: true, titled: true, oneLine: true });
+      const r = await railLines(page, `${CARD_HELPERS} .helpers-rows`);
+      // The hidden line 2 is clipped to one pixel and does not wrap (the pwa's sr-only), so a drawn split would be the eye's.
       expect(r.split, 'no fact or word splits across lines').toEqual([]);
       expect(errors).toEqual([]);
     } finally {

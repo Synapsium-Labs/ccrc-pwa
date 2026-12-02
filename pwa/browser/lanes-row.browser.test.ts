@@ -592,10 +592,13 @@ describe("the meter's inset ring reaches the Helpers section on the session scre
         await page.waitForSelector('.session-pane[data-overview]', { timeout: 20_000 });
         if (await page.locator('.session-pane[data-overview="float"]').count() > 0) {
           await page.locator('.chat-head [data-command="toggle-overview"]').click();
+          // The card's Helpers section starts folded (desktop polish wave 221): it opens from its heading.
+          const fold = page.locator('#overview [data-section="helpers"] .insp-fold[aria-expanded="false"]');
+          await fold.waitFor({ timeout: 20_000 }).then(() => fold.click(), () => undefined);
         }
         const section = await page.waitForSelector('.helpers-strip', { timeout: 20_000 }).then(() => true, () => false);
         expect(section, "the session socket's workflows frame did not reach the Helpers section").toBe(true);
-        // Collapsed under the transcript (a phone): it opens from its head, which must be there. The card's section is open.
+        // Collapsed under the transcript (a phone): it opens from its head, which must be there. The card's section was opened above.
         const head = page.locator('.chat-strips .helpers-strip button[aria-expanded="false"]').first();
         if (view.width < 900) expect(await head.count(), 'the strip\'s head, under the transcript').toBeGreaterThan(0);
         if (await head.count() > 0) await head.click();

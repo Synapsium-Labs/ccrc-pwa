@@ -483,8 +483,8 @@ describe('the strips beside the overview card', () => {
 // Session overview card, plan wave A, task A1 (the coordinator's ruling of 2026-11-30: the count and the fold are the
 // card's, opt-in by `fold`; a section given no `fold` draws as the rail drew it, which wave F deleted).
 //   a count not in the heading, or not heard with it ....................... "…its count in the heading a reader hears"
-//   the fold sliced by a literal, or its door not wired to the list ......... "…draws OVERVIEW_ROWS, then show N more"
-//   MailStrip handed every delivery under a fold ............................ "…Mail is sliced the same way"
+//   the fold sliced by a literal, or its door not wired to the list ......... "…draws OVERVIEW_ROWS, then See all…"
+//   a Mail row cut, or a row's full text not in its title (wave 221) ........ "Mail hands the strip every delivery…"
 //   Helpers' finished rows sliced, or counted out ........................... "…Helpers slices its running rows only"
 //   the fold or the count reaching the rail ................................. "…the rail's section at the same rows"
 describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A1)", () => {
