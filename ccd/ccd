@@ -40133,10 +40133,11 @@ _ws_leaf_uid() {   # path -> the uid that owns the path ITSELF (`ls -dn`: numeri
   printf '%s' "$u"
 }
 # ── does a leaf hold a checkout git records ELSEWHERE (child reclamation wave 6, spec §5.5, §5.6) ──
-WS_LEAF_CHECKOUTS_CAP=1024   # the most `.git` entries one leaf's scan examines (a directory is not one: it needs no examination); more is
-#                                unmeasured. Measured (D-6860): ~20 ms an entry on the worst path (an outside admin directory with its
-#                                back-link), so 1024 is ~21 s; the examination is bounded by REAP_SCAN_SECONDS as well, so a slower box
-#                                stops unmeasured rather than overrunning it
+WS_LEAF_CHECKOUTS_CAP=16384  # the most `.git` entries one leaf's scan examines (a directory is not one: it needs no examination); more is
+#                                unmeasured. Raised from 1024 (temp-root cleanup spec 2026-12-02 §4.1, class H): a fixture-heavy temp root
+#                                held more. Measured (D-6860): ~20 ms an entry on the worst path (an outside admin directory with its
+#                                back-link); the examination is bounded by REAP_SCAN_SECONDS as well, and that time bound, not this cap,
+#                                is what stops a slow one (unmeasured rather than overrunning); the cap bounds the list a scan holds
 _WS_CHECKOUTS_CAPPED=''     # '1' when `_ws_leaf_checkouts` answered 2 because of that cap (a fixed fact of the leaf), else ''
 _WS_SMALL=''; _WS_SMALL_NUL=''
 _ws_leaf_read_small() {   # file -> 0 with _WS_SMALL = its bytes, each NUL read as a newline, and _WS_SMALL_NUL
