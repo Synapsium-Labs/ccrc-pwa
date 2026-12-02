@@ -1504,8 +1504,9 @@ the brand files are not touched.
 - **H3, the rows** (in `feat(pwa): the overview card's doors and lists read as one-line rows, and the card is a panel at a
   desk`). The Overview doors are a vertical list of rows, each an icon for its kind and its label, with no underline and a
   rounded highlight under the pointer and on keyboard focus. Tasks, Mail and Helpers rows are one line cut with an
-  ellipsis in the card, and the row's full text is in its `title` (shown on hover) and in the DOM (a screen reader hears
-  it all), through the pwa's own visually hidden class (`sr-only`, `base.css`). The mail strip takes an optional
+  ellipsis in the card (a mail row's status line and a running helper's meter stay under their row, section 2), and the
+  row's full text is in its `title` (shown on hover) and in the DOM (a screen reader hears it all), through the pwa's own
+  visually hidden class (`sr-only`, `base.css`). The mail strip takes an optional
   `rowsOnly` and the helpers panel an optional `oneLine`; the card passes them, and the chat's strips pass nothing and
   draw exactly as before, which a case pins both ways for each. The PR row leads with an icon for its kind, before the
   header's own cap, which is unchanged. Three icons (`history`, `app-window`, `git-pull-request`) were added to the icon
@@ -1519,13 +1520,17 @@ the brand files are not touched.
 ## 2. The coordinator's rulings asked for in this wave
 
 - **Mail.** The heading is the only fold in the card: the strip opens through `rowsOnly`, a new optional prop whose
-  default leaves the chat's strip unchanged. Each row is one line in the card only, with the full text in the row's title
-  and in the DOM. The strip's four-row cut is not applied in the card, because the strip still hands the section every
-  delivery: departure `card-mail-unsliced`. The four-row cut inside the strip is carried as a follow-up.
+  default leaves the chat's strip unchanged. In the card only, a row's sender, kind and subject are one line, with the
+  full text in the row's title and in the DOM. A row with a fault (undeliverable, parked, blocked or held) keeps its
+  status line on a line of its own under it, as a row's artifact list does, so a fault is never only in a tooltip (the
+  review's finding, recorded on the coordinator's ruling). The strip's four-row cut is not applied in the card, because the
+  strip still hands the section every delivery: departure `card-mail-unsliced`. The four-row cut inside the strip is
+  carried as a follow-up. The heading shows the strip's marks and each row leads with an icon (section 8).
 - **Helpers.** Card only: each row is its glyph and its label on one line with an ellipsis, the facts line in the DOM
-  but visually hidden, and the words in the row's title. Opening a row still shows its report or detail. Running rows keep
-  four, then See all. The chat's strip is unchanged, pinned both ways. The visually hidden class is the pwa's existing
-  `sr-only`, not a new one.
+  but visually hidden, and the words in the row's title. A running helper's progress meter stays under its row: it is a
+  bar, not a line of text (the review's finding, recorded on the coordinator's ruling). Opening a row still shows its
+  report or detail. Running rows keep four, then See all. The chat's strip is unchanged, pinned both ways. The visually
+  hidden class is the pwa's existing `sr-only`, not a new one.
 - **Tasks.** The subject is one line with an ellipsis, the description visually hidden in the card, and both in the row's
   title. The section's head line stays.
 - **PR.** The section keeps the header's cap. The row icon is drawn in the PR section's own file; the cap's file is not
@@ -1624,13 +1629,16 @@ Routing and Lane, open before, now start folded, which gives some of that height
   `workflow-strip`.
 - **A touch pointer at a desk.** Its one difference is the chevron, which `overview-card` measures in the browser under a
   touch context.
+- **Four rows, then See all, in the sheet at 390.** The sheet draws no list: on a phone the chat keeps its tasks, mail
+  and helpers strips, and the sheet's foldable sections are Session, Routing and Lane. So that view cannot be driven in
+  the sheet; `overview-card` drives it in both skins at 1440 and 1100 (section 8).
 
 ## 5. The pictures
 
 Before and after, in both skins and both palettes, at 1440 (the column) and at 390 (the sheet, open), with one section
 folded (Mail, by default) and one open (Tasks), and after at 1440 with the pointer on a folded heading (Mail's, its
 chevron shown): 20 pictures, kept under the session's temp root and named in the wave-done mail. None is committed or
-attached.
+attached. The fix round added 12 more there (section 8).
 
 ## 6. Evidence
 
@@ -1659,4 +1667,98 @@ The browser files run for real only in the merge queue, which is their arbiter.
 - The Landing section's fold id is `landing-line`, its section's own id, not the plan's `landing` (section 3).
 - The storage key `ccrc-overview-folds` is new. The retired `ccrc-inspector` key is left in browsers, never read and never
   written, and no source spells it.
+- The fix round (section 8): the card's Mail heading draws the strip's own marks (parked or blocked, and held N) beside
+  its count, folded and open, through one renderer the chat strip's head draws too, `MailMarks`; a mail row's status
+  line and a running helper's meter stay under their row; the card's mail rows lead with an icon and its open mail list
+  is no nested scroller; the fold store writes the folds in force; the column card is a containing block.
 - No other deviation was found.
+
+## 8. Fix round 1
+
+The wave's review found nothing red. It found one regression, a gap in the browser proof and eight smaller items; the
+coordinator ruled on each. What changed, in the order the round's commits tell it:
+
+- **The fold store's write** (`fix(pwa): a fold write stores the folds in force and forgets the page's choices once
+  storage holds them`). After a refused write, the next write that took stored storage's words plus its one toggle, so
+  the refused choice snapped back; and the page's choices were never forgotten, so a later refused write re-applied them
+  over a word another tab had stored since. A write now stores the folds in force plus the toggle, and a write that took
+  forgets the page's choices.
+- **The Mail marks in the folded heading, the row icon, one scroll** (`fix(pwa): the card's Mail heading shows the
+  strip's marks, and its rows lead with an icon in one scroll`). Mail starts folded and a folded section draws its heading
+  line only, so a parked, blocked or held delivery had no mark anywhere in the card's default state (at a desk the chat
+  draws no mail strip). The strip's marks are now one exported renderer, `MailMarks`, over every delivery: the chat strip's
+  head draws it, and `InspectorSection` takes an optional `marks` it draws in the fold button beside the count, folded and
+  open, so the button's accessible name says them ("Mail 3 parked"). In the card they are small pills, each ink declared
+  beside its own ground (the attention ink for parked and blocked, the informational one for held), measured by the
+  contrast gate in every theme. In the card each mail row leads with the mail icon, hidden from a screen reader; the chat
+  strip's rows draw none. Under `rowsOnly` the strip drops its height cap and its rows their inner scroll, so the card
+  scrolls as a whole and no mail row sits in a scroller with no focusable child.
+- **The column card is a containing block; the browser matrix** (`fix(pwa): the column card is a containing block, and the
+  wave H browser cases run in both skins at 1440 and 1100`). The review's split vote was settled by measure: with every
+  fold of a long card open at 1440, the Tasks rows' visually hidden descriptions stood below the card and the pane round it
+  scrolled 485 px past its height in Refined and 509 in Instrument. The column card is now `position: relative`. The fold
+  by click and keys, the fold kept across a reload and on the next session, the chevron by pointer kind and four rows then
+  See all now run in both skins at 1440 (the column) and 1100 (the float).
+- **The sheet at 390, and test hygiene** (`test(pwa): wave H in the sheet at 390, and the review's test hygiene`). In both
+  skins at 390 the sheet's sections fold and open by a tap, Enter and Space, keep their fold across a reload, and show the
+  chevron always on the phone's touch screen and, with a mouse, under the pointer and on keyboard focus (a desk-width
+  context narrowed to 390 x 844, since the harness gives every phone width a touch screen). Four rows then See all cannot
+  be driven there (section 4's Not measured list). `lanes-row` waits hard for the Helpers fold button, so a missing one
+  fails at its cause. `helpers-rail`'s scan for split facts read only the visually hidden line 2 and could not fail, so it
+  is gone; its one-line measures are named for what they measure, the label's line.
+- **The uncapped strip keeps the card's width** (`fix(ui): the card's uncapped mail strip keeps the card's width`). Found
+  in the round's own pictures: with its overflow visible the strip was no scroll container, so its least width as a grid
+  item became its rows' uncut text, and long subjects and a parked line ran past the card's edge. `min-width: 0` holds it
+  to the card's width; the long-card browser case, its mail given long subjects and a parked row, counts every mail box
+  inside the card.
+
+**Red first.** Each was run and seen failing through the supported runner with the local flag before its fix:
+`section-fold`, "a write after a refused one stores the folds in force, so the refused choice is kept" and "a write that
+took forgets the page's choices, so a later refused write does not re-apply them over another tab's word"; `inspector`,
+"with Mail folded by default, a parked delivery shows its mark in the heading, folded and open", the same for a blocked
+and a held one, and "Mail hands the strip every delivery and cuts no row" (its heading's name now carries the parked
+mark); `mail-strip`, "rowsOnly rows lead with the mail icon; the chat strip rows draw none" and "rowsOnly drops the strip
+height cap and the rows inner scroll; the chat strip keeps both"; `overview-card` in the browser, "a long column card,
+every fold open, adds no scroll height round it" in both skins (the pane and the detail column scrolled 1276 px for 791
+in Refined, 1272 for 763 in Instrument), and, given long subjects and a parked row, "… and its mail stays inside it" (13
+boxes past the card). "The head's marks are MailMarks" pins the one renderer and was green once `MailMarks` existed;
+M4 below shows it reds on a second copy.
+
+Ten mutants, each a single edit on the scratch clone at the round's code head, each restored after its run:
+
+| Mutant | Killed by |
+|---|---|
+| M1 a write stores storage's words plus the toggle | `section-fold`: a write after a refused one |
+| M2 a write that took keeps the page's choices | `section-fold`: a write that took forgets the page's choices |
+| M3 the card's Mail heading drops the marks | `inspector`: the parked, blocked and held heading cases, and the cut-no-row case |
+| M4 the strip's head draws its own copy of the marks | `mail-strip`: "the head's marks are MailMarks", and five head-mark cases |
+| M5 the chat strip's rows lead with the icon too | `mail-strip`: rowsOnly rows lead with the mail icon |
+| M6 the card's strip keeps its height cap | `mail-strip`: rowsOnly drops the strip height cap |
+| M7 the card's strip has no `min-width: 0` | `mail-strip` (the same case); `overview-card` in the browser: the long column card, both skins |
+| M8 the column card is no containing block | `overview-card` in the browser: the long column card, both skins |
+| M9 the chevron always shows with a mouse | `overview-card` in the browser at 1440 and 1100, both skins; `overview-phone` with a mouse at 390, both skins |
+| M10 the fold is written under another key | `overview-card` and `overview-phone` in the browser: the reload cases, and the click and key cases |
+
+**The figures.** Re-measured at the round's code head on the same fixture, both skins and both palettes, at 390, 1100,
+1440 and 1920, on arrival and open: all 32 views equal the wave's first measure (section 4). Nothing in the round moves a
+box on that fixture: the marks show only for a faulty delivery, the row icon only in an open Mail, and the containing
+block moves nothing.
+
+**The pictures.** Twelve more, named `fr1-`, beside the first twenty under the session's temp root: both skins and both
+palettes, Mail folded with a parked delivery (its mark beside the count) and Mail open (each row's icon, the parked line
+under its row) at 1440, and at 390, where the sheet draws no Mail section, the chat strip's head with the same mark.
+None is committed or attached.
+
+**Evidence**, at the round's head, each run through the supported runner with the local flag, one at a time:
+
+| What | Result |
+|---|---|
+| The whole pwa suite | 756 files green, 25,119 cases, 2 skipped |
+| Alone, every pwa suite changed or that reads the card's sections, the inspector modules, the strips or the storage-key census (30 files), the design-system, boundary, hover and contrast guards, and the pwa tree scanners, 254 files in all | every file green, 12,326 cases |
+| Contrast, review-contrast, and the gate | 383, 7 green; ALL 13224 PASS (the card's marks and the row icon among the measured pairs) |
+| The pwa type check (src, test and browser) and the ui type check | clean, clean |
+| Alone, the server's guards, section 6's 80 files (`deviation-refs` against a fresh `origin/main`, `5727307774`) | every file green, 2,812 cases, 3 skipped |
+| Alone, browser files on this box's Chromium: the round's changed files (`overview-card` 48, `overview-phone` 18, `helpers-rail` 5, `lanes-row` 89), `session-polish` 56, `instrument-desk` 33, and the rest of section 6's list, 21 files | every file green, 1,418 cases, 12 skipped |
+| The docs guards over this note | `docs-scans` green; the note's commit carries the `Ledger-Edit` trailer, and the pull request's ledger-guard check is the arbiter |
+| Mutants of the round's new guards | 10 of 10 killed |
+| The merge probe against `main` at `5727307774` | exit 0: no absorb |
