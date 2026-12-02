@@ -2,8 +2,8 @@
 // `Sheet`: it draws the section select, the preview of who receives the comment, the text box and Send, and makes the one send
 // call; every word and decision (the choices, the sentences, the key, the room left) is `commentWords.ts`'s.
 //
-// THE SECTION IS NEVER GUESSED: the composer starts on the heading the page's own fragment names (`explicitHeading`) or on
-// "Choose a section", and only the reader's own pick moves it. Send stays off until a section is chosen and the text passes the
+// THE SECTION IS NEVER GUESSED: the composer starts on the heading the page's own fragment named when it opened
+// (`explicitHeading`, the place read once) or on "Choose a section", and only the reader's own pick moves it. Send stays off until a section is chosen and the text passes the
 // text rule (`admitNoteText`); the box holds the raw text, which the server runs the rule on again.
 //
 // A REFUSED SEND KEEPS THE TEXT: in the box, and in the tab's storage under `draftKey` (the value holds the text and the request
@@ -56,7 +56,10 @@ export function CommentSheet(p: {
   const choices = useMemo(() => headingChoices(list), [list]);
   // The reader's own pick (null: not touched yet, so the page's explicit place stands; '' is "Choose a section").
   const [picked, setPicked] = useState<string | null>(null);
-  const explicit = explicitHeading(p.place, list);
+  // The page's place is read ONCE, when the composer opens (this component mounts at the open): a Back or Forward under typed text
+  // never moves the select. The explicit heading is taken from that place as soon as the headings are ready.
+  const [openPlace] = useState(p.place);
+  const explicit = explicitHeading(openPlace, list);
   const key = picked ?? (explicit === null ? '' : `${explicit.line}-${explicit.lineEnd}`);
   const heading = list.find((h) => `${h.line}-${h.lineEnd}` === key) ?? null;
   const [text, setText] = useState('');

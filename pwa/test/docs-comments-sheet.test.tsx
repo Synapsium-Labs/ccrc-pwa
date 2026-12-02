@@ -136,6 +136,53 @@ describe('the composer\'s section', () => {
     await openComposer('nowhere');
     expect(sectionSelect().value).toBe('');
   });
+  describe('settles on the place the composer opened with (F3a)', () => {
+    const PARTS = [H(1, 'Part 1', 'part-1'), H(5, 'Part 3', 'part-3')];
+    const at = (place: string | null): ReactNode => (
+      <div onKeyDown={parentKey}><DocComments project="project-a" pin={PIN} source={'# Part 1\n\n## Part 3\n'} place={place} open /></div>
+    );
+    async function openAt(place: string | null): Promise<ReturnType<typeof render>> {
+      const view = render(at(place));
+      await settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+      await screen.findByText('Comment on this section');
+      return view;
+    }
+    it('keeps the section and the text when the page\'s place changes under the open composer', async () => {
+      headings.mockResolvedValue({ kind: 'headings', headings: PARTS } as never);
+      const view = await openAt('part-3');
+      await settle();
+      expect(sectionSelect().value).toBe('5-5');
+      type('typed words');
+      view.rerender(at('part-1'));
+      await settle();
+      expect(sectionSelect().value).toBe('5-5');
+      expect(within(sectionSelect()).getByRole('option', { name: 'Part 3', selected: true })).toBeTruthy();
+      expect(textArea().value).toBe('typed words');
+    });
+    it('settles on the opened place\'s heading when the headings arrive, and a later place change does not move it', async () => {
+      let ready: (v: unknown) => void = () => {};
+      headings.mockReturnValue(new Promise((r) => { ready = r; }) as never);
+      const view = await openAt('part-3');
+      expect(sectionSelect().value).toBe('');
+      view.rerender(at('part-1'));
+      await act(async () => { ready({ kind: 'headings', headings: PARTS }); });
+      await settle();
+      expect(sectionSelect().value).toBe('5-5');
+      view.rerender(at(null));
+      await settle();
+      expect(sectionSelect().value).toBe('5-5');
+    });
+    it('stays on "Choose a section" when the opened place names no heading, whatever the place becomes', async () => {
+      headings.mockResolvedValue({ kind: 'headings', headings: PARTS } as never);
+      const view = await openAt('nowhere');
+      await settle();
+      expect(sectionSelect().value).toBe('');
+      view.rerender(at('part-1'));
+      await settle();
+      expect(sectionSelect().value).toBe('');
+    });
+  });
   it('shows "line N" for a repeated title', async () => {
     headings.mockResolvedValue({ kind: 'headings', headings: [H(1, 'Intro', null), H(9, 'Intro', null)] } as never);
     await openComposer(null);
