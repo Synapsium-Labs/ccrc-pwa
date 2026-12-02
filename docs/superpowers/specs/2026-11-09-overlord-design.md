@@ -3066,20 +3066,34 @@ what the operator reads there and when, and how the console spends the operator'
     browser suite sees, so W1 runs that suite in full. Below eight doors of 44 px, the last places drop from the
     bar, from the end of the list, and stay reachable through Search (the home plan, question 13).
 
-The home, the Overlord place, is one column, read from the top. Each part is composed by the server from rows, and
-each is defined once, where the table says. A part from a later wave is not drawn.
+**The home is the Overlord's session, and its controls live in Settings › The Overlord** (amended 2026-12-02, the
+operator: "Overlord settings screen and the actual overlord session must be two separate screens surely?"). The place,
+which the console names the Throne Room, is where the operator talks to the Overlord, so the chat is its main area. A
+slim header carries the Overlord's face and name, the readiness word with its since, Pause, and a door to Settings ›
+The Overlord; a latch that holds the rung shows on that header's line with a link to its card. The report parts sit in
+a rail beside the chat once the place is wide enough to give the chat a reading measure beside them, and below that in
+a panel above the chat, which each device remembers folded or open. Start, Open, Rebind, Restart and the autonomy
+ladder (raising and lowering the rung, and clearing a latch) are cards of Settings › The Overlord, under that section's
+one step-up, with their doors and refusals unchanged. Pause stays on the place, so the brake is in reach wherever the
+operator talks to the Overlord. While no Overlord is designated, or a first start failed, the place says so in one
+sentence and links to where Start lives; it never draws Start itself.
 
-| Order | Part | What it shows | Defined in | Wave |
-|---|---|---|---|---|
-| 1 | The readiness word | The word, since when, and where questions go meanwhile. The Pause control. The Overlord's own spend | §6.4, §7.5, §5.6, below | W1 (the word and Pause), W2 (its spend) |
-| 2 | "Since you were last here" | At most seven lines, in a fixed order, when the operator returns | §4.1 | W1 (what today's rows can say: items waiting, runs closed, programmes stalled), W3 (the Overlord's lines) |
-| 3 | The decision queue | What needs the operator, ranked, each row with its brief and the reason for its place | §6.6 | W3 |
-| 4 | The portfolio strip | Each programme's rank, health word and 85% date | §5.6 | W1 (rank), W2 (health and dates) |
-| 5 | The capacity line | Each pool's runway | §5.6 | W1 |
-| 6 | Requests | Each request, grouped by what the operator must do next (Table 4b), with its owner, its owner's last report in one line, its age and its spend | below, §5 | W2 |
-| 7 | Chat | The conversation with the Overlord, across its generations | below | W1 |
+The home, the Overlord place, is read in three regions: the header, the rail or panel, then the chat. Each part is
+composed by the server from rows, and each is defined once, where the table says. A part from a later wave is not
+drawn.
 
-*Table 4a. The home, in order.*
+| Order | Part | What it shows | Where it sits | Defined in | Wave |
+|---|---|---|---|---|---|
+| 1 | The readiness word | The word, since when, and where questions go meanwhile. The Pause control. The Overlord's own spend | The header | §6.4, §7.5, §5.6, below | W1 (the word and Pause), W2 (its spend) |
+| 2 | "Since you were last here" | At most seven lines, in a fixed order, when the operator returns | The rail or panel | §4.1 | W1 (what today's rows can say: items waiting, runs closed, programmes stalled), W3 (the Overlord's lines) |
+| 3 | The decision queue | What needs the operator, ranked, each row with its brief and the reason for its place | The rail or panel | §6.6 | W3 |
+| 4 | The portfolio strip | Each programme's rank, health word and 85% date | The rail or panel | §5.6 | W1 (rank), W2 (health and dates) |
+| 5 | The capacity line | Each pool's runway | The rail or panel | §5.6 | W1 |
+| 6 | Requests | Each request, grouped by what the operator must do next (Table 4b), with its owner, its owner's last report in one line, its age and its spend | The rail or panel | below, §5 | W2 |
+| 7 | Chat | The conversation with the Overlord, across its generations | The main area | below | W1 |
+
+*Table 4a. The home, in order. Start, Open, Rebind, Restart and the ladder are not parts of it: they are cards of
+Settings › The Overlord (amended 2026-12-02).*
 
 - **Requests are grouped by what the operator must do next.** Code derives each request's group from its state and
   its linked runs' states (W2), by Table 4b, and the first match wins. The groups are shown in that order. A request
