@@ -6,7 +6,11 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { GATEWAY_SERVICES, GATEWAY_TOOLS, type GatewayWord, type LaunchRecord } from '../../shared/gateway.js';
 import type { KitEntry, KitPin } from '../../shared/kit.js';
-import { gatewayVerdict, type GatewayFacts, type Measured } from '../src/kit/gatewayVerdict.js';
+import { emptyBudgetState } from '../src/kit/gatewayBudget.js';
+import {
+  gatewayCallBodyOf, gatewayCallVerdict, gatewayCallerOf, gatewayLinearParts, gatewayToolsVerdict, gatewayVerdict,
+  type GatewayFacts, type Measured,
+} from '../src/kit/gatewayVerdict.js';
 
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 const same = (a: string, b: string): boolean => a === b;
@@ -152,5 +156,84 @@ describe('a hand launch may only read (Kit W4 Task 2, the Linear programme rulin
     expect(verdict(hand({ tool: 'linear_create', record: read(record({ entries: [CCRC, OTHER] })) })))
       .toEqual({ kind: 'refused', word: 'kit-lacks-service' });
     expect(verdict(hand({ tool: 'linear_create', budget: { ok: false, retryAfterS: 3 } }))).toEqual({ kind: 'refused', word: 'hand-write-refused' });
+  });
+});
+
+describe('the call verdict with its budget (Kit W4 Task 5)', () => {
+  const { budget: _b, ...facts } = fleet();
+  const T = 1_764_633_600_000;
+  it('a pass spends; a refusal, a shadow call and an unknown service spend nothing', () => {
+    const s0 = emptyBudgetState();
+    const pass = gatewayCallVerdict(facts, s0, T, sha, same);
+    expect(pass.verdict.kind).toBe('pass');
+    expect(pass.budget).not.toBe(s0);
+    expect(gatewayCallVerdict({ ...facts, presented: 'fixture-credential-0002' }, s0, T, sha, same).budget).toBe(s0);
+    expect(gatewayCallVerdict({ ...facts, lane: 'shadow' }, s0, T, sha, same).budget).toBe(s0);
+    const unknown = gatewayCallVerdict({ ...facts, service: 'github' }, s0, T, sha, same);
+    expect(unknown).toEqual({ verdict: { kind: 'refused', word: 'unknown-service' }, budget: s0 });
+  });
+  it('the 61st pass of a launch in one minute is refused gateway-budget with its wait', () => {
+    let s = emptyBudgetState();
+    for (let i = 0; i < 60; i += 1) s = gatewayCallVerdict(facts, s, T, sha, same).budget;
+    expect(gatewayCallVerdict(facts, s, T, sha, same).verdict).toEqual({ kind: 'refused', word: 'gateway-budget', retryAfterS: 1 });
+  });
+});
+
+describe('the tools verdict (Kit W4 Task 5)', () => {
+  const tools = (f: GatewayFacts) => gatewayToolsVerdict(f, sha, same);
+  const linearNames = GATEWAY_TOOLS.filter((t) => t.service === 'linear').map((t) => t.name);
+  it("a fleet launch whose kit names ccrc-linear is offered every Linear tool; a hand launch its read tools only", () => {
+    const f = tools(fleet());
+    expect(f.kind === 'tools' ? f.tools.map((t) => t.name) : f).toEqual(linearNames);
+    const h = tools(hand());
+    expect(h.kind === 'tools' ? h.tools.map((t) => t.name) : h).toEqual(GATEWAY_TOOLS.filter((t) => !t.write).map((t) => t.name));
+  });
+  it('a kit that does not name the service offers nothing; an unmeasured kit and every launch check refuse', () => {
+    expect(tools(fleet({ pin: read(pin([CCRC, OTHER])) }))).toEqual({ kind: 'tools', tools: [] });
+    expect(tools(fleet({ pin: { kind: 'absent' } }))).toEqual({ kind: 'tools', tools: [] });
+    expect(tools(fleet({ pin: { kind: 'unmeasured', detail: 'x' } }))).toEqual({ kind: 'refused', word: 'kit-unmeasured' });
+    expect(tools(fleet({ presented: null }))).toEqual({ kind: 'refused', word: 'launch-credential-missing' });
+    expect(tools(fleet({ record: { kind: 'absent' } }))).toEqual({ kind: 'refused', word: 'launch-credential-absent' });
+    expect(tools(fleet({ record: { kind: 'unmeasured', detail: 'x' } }))).toEqual({ kind: 'refused', word: 'launch-credential-unmeasured' });
+    expect(tools(fleet({ presented: 'fixture-credential-0002' }))).toEqual({ kind: 'refused', word: 'launch-credential-mismatch' });
+    expect(tools(fleet({ launch: { kind: 'fleet', id: 'x', attribution: { ok: false, error: 'stale-uuid', detail: 'x' } } })))
+      .toEqual({ kind: 'refused', word: 'stale-uuid' });
+  });
+});
+
+describe('the call body and the caller (Kit W4 Task 5)', () => {
+  it('byUuid makes a fleet launch; a hand id with none a hand launch; anything else names its field', () => {
+    expect(gatewayCallerOf({ byId: 'lane-a-project-a', byUuid: 'u-1' })).toEqual({ ok: true, caller: { kind: 'fleet', id: 'lane-a-project-a', uuid: 'u-1' } });
+    expect(gatewayCallerOf({ byId: 'hand-0123456789ab' })).toEqual({ ok: true, caller: { kind: 'hand', id: 'hand-0123456789ab' } });
+    expect(gatewayCallerOf({ byId: 'lane-a-project-a' })).toEqual({ ok: false, field: 'byUuid' });
+    expect(gatewayCallerOf({ byId: 'hand-0123456789AB' })).toEqual({ ok: false, field: 'byUuid' });
+    expect(gatewayCallerOf({ byId: 'a/b', byUuid: 'u' })).toEqual({ ok: false, field: 'byId' });
+    expect(gatewayCallerOf({ byId: 'a', byUuid: 7 })).toEqual({ ok: false, field: 'byUuid' });
+    expect(gatewayCallerOf([])).toEqual({ ok: false, field: 'body' });
+  });
+  it('reads service, tool and an object input (absent is none)', () => {
+    const base = { byId: 'hand-0123456789ab', service: 'linear', tool: 'linear_issue' };
+    expect(gatewayCallBodyOf(base)).toEqual({ ok: true, call: { caller: { kind: 'hand', id: 'hand-0123456789ab' }, service: 'linear', tool: 'linear_issue', input: {} } });
+    expect(gatewayCallBodyOf({ ...base, input: [] })).toEqual({ ok: false, field: 'input' });
+    expect(gatewayCallBodyOf({ ...base, service: 1 })).toEqual({ ok: false, field: 'service' });
+    expect(gatewayCallBodyOf({ ...base, tool: null })).toEqual({ ok: false, field: 'tool' });
+    expect(gatewayCallBodyOf('x')).toEqual({ ok: false, field: 'body' });
+  });
+});
+
+describe("a tool's input as the proxy route reads it (Kit W4 Task 5)", () => {
+  it('id is the path, the verb\'s query keys ride the query as strings, the rest is the body', () => {
+    expect(gatewayLinearParts('comments', { id: 'AAA-12', workspace: 'ws-a', limit: 5 }))
+      .toEqual({ params: { id: 'AAA-12' }, query: { workspace: 'ws-a', limit: '5' }, body: undefined });
+    expect(gatewayLinearParts('search', { workspace: 'ws-a', team: 'AAA', limit: 5, text: 'x' }))
+      .toEqual({ params: {}, query: { workspace: 'ws-a' }, body: { team: 'AAA', limit: 5, text: 'x' } });
+    expect(gatewayLinearParts('comment', { id: 'AAA-12', body: 'hi' })).toEqual({ params: { id: 'AAA-12' }, query: {}, body: { body: 'hi' } });
+    expect(gatewayLinearParts('workspaces', {})).toEqual({ params: {}, query: {}, body: undefined });
+  });
+  it('a field left over on a verb with no body is handed over as a body, so the validator refuses it; no prototype is reached', () => {
+    expect(gatewayLinearParts('issue', { id: 'AAA-12', title: 'x' }).body).toEqual({ title: 'x' });
+    const parts = gatewayLinearParts('comment', JSON.parse('{"id":"AAA-12","__proto__":{"polluted":1}}') as Record<string, unknown>);
+    expect(Object.getPrototypeOf(parts.body)).toBe(Object.prototype);
+    expect(Object.keys(parts.body as object)).toEqual(['__proto__']);
   });
 });

@@ -333,6 +333,29 @@ export interface KitStoreAnswer {
   packages: readonly KitPackage[];
   sources: readonly KitSource[];
   layers: readonly KitLayer[];
+  /** The credential gateway's shadow record (Kit W4, open choice 6). Absent from a server older than the gateway, which the
+   *  console reads as "no record", never as an empty one. */
+  gateway?: GatewayRecordView;
+}
+
+/** One verdict of the credential gateway, as its in-memory record keeps it (Kit W4): when, which launch, the service and tool the
+ *  call named, the lane it was decided in, and the outcome (`pass`, or the word it was refused or would be refused with). Never
+ *  the credential, its digest or the call's input. */
+export interface GatewayRecordRow {
+  at: number;
+  launch: { kind: 'fleet' | 'hand'; id: string };
+  service: string;
+  tool: string;
+  lane: 'live' | 'shadow';
+  outcome: string;
+}
+
+/** The gateway's record as `GET /api/kit` answers it: the count of each outcome since the server started (`since`), and the
+ *  newest verdicts, newest first. A restart empties it. */
+export interface GatewayRecordView {
+  counts: Record<string, number>;
+  last: readonly GatewayRecordRow[];
+  since: number;
 }
 
 /** `GET /api/kit/drift`: every live session against the kit it would get, and the drift's own count of homes. */

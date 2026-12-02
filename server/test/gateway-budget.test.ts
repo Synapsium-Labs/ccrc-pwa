@@ -3,7 +3,7 @@
 // changed; a refusal says how long to wait, in whole seconds, at least one.
 import { describe, expect, it } from 'vitest';
 import {
-  GATEWAY_BUDGET_PER_LAUNCH, GATEWAY_BUDGET_PER_SERVICE, emptyBudgetState, gatewayBudgetTake, type BudgetState, type BudgetVerdict,
+  GATEWAY_BUDGET_PER_LAUNCH, GATEWAY_BUDGET_PER_SERVICE, budgetAfter, emptyBudgetState, gatewayBudgetTake, type BudgetState, type BudgetVerdict,
 } from '../src/kit/gatewayBudget.js';
 
 const T0 = 1_764_633_600_000;
@@ -91,5 +91,20 @@ describe('the gateway budget (Kit W4 Task 2)', () => {
     expect(Object.keys(s.launches)).toHaveLength(50);
     s = gatewayBudgetTake(s, key('launch-late'), T0 + 61_000).next;
     expect(Object.keys(s.launches)).toEqual(['launch-late']);
+  });
+});
+
+describe('budgetAfter: only a pass spends (Kit W4 Task 5)', () => {
+  it('keeps the taken state on a pass and the state before it on any other verdict', () => {
+    const before = emptyBudgetState();
+    const { next } = gatewayBudgetTake(before, key('launch-a'), T0);
+    expect(budgetAfter({ kind: 'pass' }, before, next)).toBe(next);
+    for (const kind of ['refused', 'shadow']) expect(budgetAfter({ kind }, before, next)).toBe(before);
+  });
+
+  it('61 refused calls then a passing one: the pass still has its whole minute', () => {
+    let s = emptyBudgetState();
+    for (let i = 0; i < GATEWAY_BUDGET_PER_LAUNCH + 1; i += 1) s = budgetAfter({ kind: 'refused' }, s, gatewayBudgetTake(s, key('launch-a'), T0).next);
+    expect(gatewayBudgetTake(s, key('launch-a'), T0).verdict).toEqual({ ok: true });
   });
 });

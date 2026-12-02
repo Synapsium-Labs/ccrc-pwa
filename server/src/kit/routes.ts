@@ -1,6 +1,6 @@
 // L4 delivery, context C12 (Kit): the kit's six operator doors (Kit W1, Task A8; spec §10, "every write is the signed-in operator's").
 //
-//   GET  /api/kit                      the store view (packages, sources, layers) and the newest 50 events
+//   GET  /api/kit                      the store view (packages, sources, layers), the gateway's record (Kit W4) and the newest 50 events
 //   GET  /api/kit/drift                every live session's home against the kit it would get, with the census counts
 //   GET  /api/kit/seed                 the seed's preview, which writes nothing, with `roleLayersHeld` (the apply refuses `role-layers-exist` over any); `{ seeded: true }` once seeded
 //   POST /api/kit/seed                 the seed, apply: re-reads the census and refuses `census-changed` when a count or the plan digest moved
@@ -31,7 +31,10 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { FleetSession } from '../../../shared/api.js';
 import { FLEET_ROLES, isFleetRole, type FleetRole } from '../../../shared/fleetRoles.js';
-import { KIT_LAYER_SCOPES, type CensusHome, type KitDriftAnswer, type KitLayer, type KitLayerScope, type KitSeedAnswer, type KitStoreAnswer } from '../../../shared/kit.js';
+import {
+  KIT_LAYER_SCOPES, type CensusHome, type GatewayRecordView, type KitDriftAnswer, type KitLayer, type KitLayerScope, type KitSeedAnswer,
+  type KitStoreAnswer,
+} from '../../../shared/kit.js';
 import { isWsProject } from '../../../shared/slug.js';
 import type { AccountGate } from '../accounts/gate.js';
 import { KIT_HOMES_CAP } from '../ccdargv.js';
@@ -66,6 +69,8 @@ export interface KitRouteDeps {
   readonly kitPins: () => ReadonlyMap<string, KitPinFacts> | null;
   readonly profileRoles: () => KitProfileRoles | null;
   readonly now: () => number;
+  /** The credential gateway's in-memory record (Kit W4; `gatewayRoutes.ts#GatewayShadowRing.view`), answered as `gateway`. */
+  readonly gateway: () => GatewayRecordView;
 }
 
 type View = Extract<KitRead<KitStoreView & { layers: readonly KitLayer[]; seededAt: number | null }>, { kind: 'read' }>['value'];
@@ -113,7 +118,7 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     // The events ride beside the console's typed fields (the console never reads them), so the typed part is checked as its own value.
     const answer = {
       ok: true, seeded: seededOf(view), seededAt: view.seededAt,
-      packages: [...view.packages.values()], sources: [...view.sources.values()], layers: view.layers,
+      packages: [...view.packages.values()], sources: [...view.sources.values()], layers: view.layers, gateway: deps.gateway(),
     } satisfies KitStoreAnswer;
     return { ...answer, events: kitEvents(db, KIT_EVENTS_SHOWN) };
   });

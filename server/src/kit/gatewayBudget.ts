@@ -48,6 +48,11 @@ function settled(r: Readonly<Record<string, Bucket>>, cap: number, now: number, 
   return Object.fromEntries(out);
 }
 
+/** The state to keep after a call: the take's `next` only when the call passed, so a refused call, and a call in shadow, spend
+ *  nothing (the take is computed before the verdict, which reads its answer, so it is kept or dropped here, after it). */
+export const budgetAfter = (verdict: { readonly kind: string }, state: BudgetState, next: BudgetState): BudgetState =>
+  (verdict.kind === 'pass' ? next : state);
+
 /** One call's take: both buckets must hold a token, or the call is refused with the longer of the two waits and nothing taken. */
 export function gatewayBudgetTake(state: BudgetState, key: { launch: string; service: GatewayService }, now: number): { verdict: BudgetVerdict; next: BudgetState } {
   const launchBucket = own(state.launches, key.launch);

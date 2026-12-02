@@ -22,6 +22,7 @@ import { kitDigestOf } from '../src/kit/decideKit.js';
 import { encodeKitRoute, type KitPinFacts } from '../src/kit/kitRoute.js';
 import { applySeed, kitEvents, kitStoreView, setLayer } from '../src/kit/kitStore.js';
 import { registerKitRoutes, type KitProfileRoles, type KitRouteDeps } from '../src/kit/routes.js';
+import { GatewayShadowRing } from '../src/kit/gatewayRoutes.js';
 import { answerMasked, buildServer, MASKED_GET_ROUTES } from '../src/server.js';
 import { FleetWatcher } from '../src/watch.js';
 import { testDeps } from './helpers.js';
@@ -65,6 +66,7 @@ interface Rig {
   fleet: { sessions: FleetSession[] | null }; roles: { value: KitProfileRoles | null }; wall: { value: number };
   pins: { value: ReadonlyMap<string, KitPinFacts> | null };
   state: { value: { ccdVerbs: string[] | null } | undefined }; dbWired: { value: boolean };
+  ring: GatewayShadowRing;
 }
 let apps: FastifyInstance[] = [];
 afterEach(async () => {
@@ -83,6 +85,7 @@ async function rig(over: Partial<{ line: CensusLine; seeded: boolean }> = {}): P
     app: Fastify(), db, asks: [], runs: 0, census: { value: ran(JSON.stringify(over.line ?? CENSUS)) },
     gate: { refuse: false, refuseStepUpOnly: false }, fleet: { sessions: [] }, roles: { value: null }, wall: { value: 5_000 },
     pins: { value: new Map() }, state: { value: { ccdVerbs: [KIT_HOMES_CAP] } }, dbWired: { value: true },
+    ring: new GatewayShadowRing(4_000),
   };
   const gate: AccountGate = (_req, reply, ask) => {
     r.asks.push(ask);
@@ -95,7 +98,7 @@ async function rig(over: Partial<{ line: CensusLine; seeded: boolean }> = {}): P
   const runCcd: RunCcd = async () => { r.runs += 1; return typeof r.census.value === 'function' ? r.census.value() : r.census.value; };
   const deps: KitRouteDeps = {
     gate, db: () => (r.dbWired.value ? db : undefined), runCcd, fleetState: () => r.state.value, fleet: () => r.fleet.sessions,
-    kitPins: () => r.pins.value, profileRoles: () => r.roles.value, now: () => r.wall.value,
+    kitPins: () => r.pins.value, profileRoles: () => r.roles.value, now: () => r.wall.value, gateway: () => r.ring.view(),
   };
   registerKitRoutes(r.app, deps);
   apps.push(r.app);
@@ -124,6 +127,17 @@ describe('GET /api/kit', () => {
     expect(body['layers']).toEqual([{ scope: 'project', key: 'project-a', packages: ['pkg-b@market-a'] }, { scope: 'role', key: 'worker', packages: ['pkg-a@market-a'] }]);
     expect(body['events'].map((e: { act: string }) => e.act)).toEqual(['layer', 'seed']);   // newest first
     expect(r.asks).toEqual([]);
+  });
+
+  it("carries the credential gateway's record (Kit W4): empty since the ring was made, then the verdicts newest first with counts", async () => {
+    const r = await rig({ seeded: true });
+    expect((await json(r, 'GET', '/api/kit')).body['gateway']).toEqual({ counts: {}, last: [], since: 4_000 });
+    r.ring.record({ at: 4_100, launch: { kind: 'hand', id: 'hand-0123456789ab' }, service: 'linear', tool: 'linear_issue', lane: 'shadow', outcome: 'pass' });
+    r.ring.record({ at: 4_200, launch: { kind: 'fleet', id: 'lane-a-project-a' }, service: 'linear', tool: 'linear_create', lane: 'shadow', outcome: 'kit-lacks-service' });
+    const gw = (await json(r, 'GET', '/api/kit')).body['gateway'];
+    expect(gw.counts).toEqual({ pass: 1, 'kit-lacks-service': 1 });
+    expect(gw.last.map((x: { at: number }) => x.at)).toEqual([4_200, 4_100]);
+    expect(gw.since).toBe(4_000);
   });
 
   it('is capped at the newest 50 events', async () => {
