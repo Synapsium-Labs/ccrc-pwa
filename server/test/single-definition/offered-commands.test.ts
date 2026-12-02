@@ -61,6 +61,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ts } from '../scan/parse.js';
+import { ccdSource } from '../ccdWsHelpers.js';
 import { ccrcRoot, rel, sources } from './helpers.js';
 
 const CCRC = readFileSync(path.join(ccrcRoot, 'ccd', 'ccrc'), 'utf8');
@@ -481,10 +482,11 @@ describe('every ccrc command the console shows is one the CLI has (desktop-polis
   });
 });
 
-/** The verbs of `ccd`: every `cmd_<verb>` function of `ccd/ccd`, an underscore read as a dash (`cmd_ws_attic` is
- *  `ws-attic`), which is how its dispatch finds a verb. */
+/** The verbs of `ccd`: every `cmd_<verb>` function of its body with its libraries spliced in (`ccdSource`, the one
+ *  reader of the script's path), an underscore read as a dash (`cmd_ws_attic` is `ws-attic`), which is how its
+ *  dispatch finds a verb. */
 const CCD_VERBS: ReadonlySet<string> = new Set(
-  [...readFileSync(path.join(ccrcRoot, 'ccd', 'ccd'), 'utf8').matchAll(/^cmd_([a-z0-9_]+)\s*\(\)/gm)].map((m) => m[1]!.replace(/_/g, '-')),
+  [...ccdSource().matchAll(/^cmd_([a-z0-9_]+)\s*\(\)/gm)].map((m) => m[1]!.replace(/_/g, '-')),
 );
 
 /** One old command name in shown text: `ccrc-api`, `ccrc <verb>` or `ccd <verb>`, bounded by `at` and `end` in `text`. */
