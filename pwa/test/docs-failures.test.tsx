@@ -77,7 +77,7 @@ describe('the sentence maps (M4.F1)', () => {
     const SPEC: Partial<Record<DocsFailure, string>> = {
       'unknown-project': "There is no project by that name under the fleet box's projects folder ({root}).",
       'too-large': 'This file is {size}; Docs shows files of this kind up to {cap}.',
-      'helper-unavailable': 'The fleet box has no usable python3, which Docs needs; run ccrc doctor there.',
+      'helper-unavailable': 'The fleet box has no usable python3, which Docs needs; run overlord doctor there.',
       'unsupported': "The fleet box's ccd predates Docs; roll out a newer release.",
       'not-granted': 'The fleet agent has not loaded the Docs grants yet. If a rollout is running this clears when it finishes; otherwise update the fleet box.',
       'foreign-request': 'The server refused a request that did not come from the Docs screen.',
@@ -139,11 +139,11 @@ describe('fillSentence, failureSentence, kib and shortCommit', () => {
 
   it('helper-unavailable is worded by its detail (D-7077): node and the redactor are named, never python3', () => {
     expect(failureSentence(bodyOf('helper-unavailable', { detail: 'node-missing' })))
-      .toBe('The fleet box has no node its ccd can run, and Docs redacts through node; run ccrc doctor there.');
+      .toBe('The fleet box has no node its ccd can run, and Docs redacts through node; run overlord doctor there.');
     expect(failureSentence(bodyOf('helper-unavailable', { detail: 'redactor-missing' })))
-      .toBe("The fleet box's Docs redactor is not where its ccd looks for it; run ccrc doctor there.");
+      .toBe("The fleet box's Docs redactor is not where its ccd looks for it; run overlord doctor there.");
     expect(failureSentence(bodyOf('helper-unavailable', { detail: 'redactor-mismatch' })))
-      .toBe("The fleet box's installed Docs redactor is not the one its ccd pins; run ccrc doctor there.");
+      .toBe("The fleet box's installed Docs redactor is not the one its ccd pins; run overlord doctor there.");
     // A python detail, an unknown one and none at all keep the spec's own sentence.
     for (const ctx of [{ detail: 'python-missing' }, { detail: 'python-too-old' }, { detail: 'no-such-detail' }, {}]) {
       expect(failureSentence(bodyOf('helper-unavailable', ctx)), JSON.stringify(ctx)).toBe(DOCS_FAILURE_SENTENCE['helper-unavailable']);

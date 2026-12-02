@@ -357,8 +357,8 @@ describe('the app bar (W2 Task S4b)', () => {
 
 describe("Refined's frame (refined.css)", () => {
   const css = readFileSync(path.join(import.meta.dirname, '..', 'src', 'skins', 'refined', 'refined.css'), 'utf8');
-  /** The bodies of every `@media` block whose query is exactly `query`, joined (S8's inspector rail has its own
-   *  1600 block beside the frame's). */
+  /** The bodies of every `@media` block whose query is exactly `query`, joined (a query can open more than one block;
+   *  S8's inspector rail had its own 1600 block until wave F of the session overview card). */
   const block = (query: string): string => {
     const bodies: string[] = [];
     for (let at = css.indexOf(`@media ${query} {`); at >= 0; at = css.indexOf(`@media ${query} {`, at + 1)) {

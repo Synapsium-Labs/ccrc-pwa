@@ -725,12 +725,12 @@ describe('Revoke asks first, and sign-in has left Accounts (settings Task R2d; D
     expect(f.mock.calls.some(([u]) => String(u) === '/api/auth/passkeys')).toBe(false);
   });
 
-  it('the unreadable-store sentence (D-153) and the ccrc passwd sentence are kept verbatim', async () => {
+  it('the unreadable-store sentence (D-153) and the overlord passwd sentence are kept verbatim', async () => {
     expect(STORE_UNREADABLE_TEXT).toBe(
       'This box\u2019s passkey file exists but cannot be read, so no passkey can sign in and enrolling is refused '
       + '\u2014 adding one would overwrite the keys that are already there. Fix the permissions on '
       + '~/.ccrc/passkeys.json (or wherever CCRC_PASSKEYS_PATH points on this box) and restart the server.');
-    expect(PASSWD_SENTENCE).toBe('To end every session at once, rotate the passphrase with ccrc passwd on the box.');
+    expect(PASSWD_SENTENCE).toBe('To end every session at once, rotate the passphrase with overlord passwd on the box.');
     supportBrowser();
     vi.stubGlobal('fetch', vi.fn(async (url: unknown) => {
       const u = String(url);

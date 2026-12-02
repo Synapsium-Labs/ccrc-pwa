@@ -479,7 +479,7 @@ export function dividerWords(d: Extract<ChatEntry, { kind: 'divider' }>): string
 /** What a divider offers for its generation's earlier text: a page to show, or where to read it. The live one offers nothing. */
 export function earlierWords(d: Extract<ChatEntry, { kind: 'divider' }>): string | null {
   if (d.current) return null;
-  return d.earlier === 'readable' ? `Show generation ${d.gen.n}` : `Read generation ${d.gen.n} in ccrc history`;
+  return d.earlier === 'readable' ? `Show generation ${d.gen.n}` : `Read generation ${d.gen.n} in overlord history`;
 }
 
 export const PANE_TURN_WORDS = "Typed in The Overlord's pane, not from the console";

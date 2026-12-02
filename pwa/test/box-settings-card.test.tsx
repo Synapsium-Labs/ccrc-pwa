@@ -92,7 +92,7 @@ describe('Box settings card: a full snapshot (D-6917)', () => {
 
   it("says a shell's read is a shell's", () => {
     renderCard([fleet(ok(doc({ reader: 'shell' })))]);
-    expect(within(block('fleet')).getByText(/read by a shell's own run of ccrc settings/)).toBeInTheDocument();
+    expect(within(block('fleet')).getByText(/read by a shell's own run of overlord settings/)).toBeInTheDocument();
   });
 
   it('one block per node, in the order given, each labelled with the node', () => {
@@ -108,11 +108,11 @@ describe('Box settings card: a full snapshot (D-6917)', () => {
     expect(screen.getByText(/this view reads ccrc\.env alone for every other setting/)).toBeInTheDocument();
   });
 
-  it('the how line says what this view reads, and says what an update installs from its shell and what a ccrc test run reads (review 1487 F2, review 1496 F3)', () => {
+  it('the how line says what this view reads, and says what an update installs from its shell and what an overlord test run reads (review 1487 F2, review 1496 F3)', () => {
     renderCard([fleet(ok())]);
     const how = screen.getByText(/changed in the box's ccrc\.env/).textContent!;
     expect(how).toContain('this view reads ccrc.env alone for every other setting.');
-    expect(how).toContain('An update installs the session-slice limits and the graph-unit settings from its shell\'s environment when that shell sets one, and this view does not show it. A ccrc test run reads the test-pressure bound from its own shell.');
+    expect(how).toContain('An update installs the session-slice limits and the graph-unit settings from its shell\'s environment when that shell sets one, and this view does not show it. An overlord test run reads the test-pressure bound from its own shell.');
     // The old sentence made a claim about the box, which the installer does not keep.
     expect(how).not.toContain('is read from ccrc.env alone');
   });
