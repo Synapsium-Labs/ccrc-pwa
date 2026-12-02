@@ -796,7 +796,8 @@ describe('ccrc doctor: delegation-hooks', () => {
   function runDh(home: string, extraEnv: NodeJS.ProcessEnv = {}): Result {
     const ccd = join(home, 'ccrc', 'ccd');
     const r = spawnSync(BASH, ['-c',
-      `set -uo pipefail; . ${shq(join(ccd, 'ccrc'))}; . ${shq(join(ccd, 'ccrc-doctor-checks'))}; _check_delegation-hooks`],
+      // `_dr_ask_names` asks the proved command names, as cmd_doctor does once before its first check.
+      `set -uo pipefail; . ${shq(join(ccd, 'ccrc'))}; . ${shq(join(ccd, 'ccrc-doctor-checks'))}; _dr_ask_names; _check_delegation-hooks`],
     { env: { ...doctorEnv(home), ...extraEnv }, encoding: 'utf8' });
     return { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
   }
@@ -2317,7 +2318,8 @@ describe('update-sweep: the last update\'s sweep, read from its report, WARN nev
   const runUs = (home: string, extraEnv: NodeJS.ProcessEnv = {}, cwd?: string): Result => {
     const ccd = join(home, 'ccrc', 'ccd');
     const r = spawnSync(BASH, ['-c',
-      `set -uo pipefail; . ${shq(join(ccd, 'ccrc'))}; . ${shq(join(ccd, 'ccrc-doctor-checks'))}; _check_update-sweep`],
+      // `_dr_ask_names` asks the proved command names, as cmd_doctor does once before its first check.
+      `set -uo pipefail; . ${shq(join(ccd, 'ccrc'))}; . ${shq(join(ccd, 'ccrc-doctor-checks'))}; _dr_ask_names; _check_update-sweep`],
     { env: { ...doctorEnv(home), ...extraEnv }, encoding: 'utf8', ...(cwd === undefined ? {} : { cwd }) });
     return { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
   };

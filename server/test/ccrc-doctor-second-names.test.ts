@@ -42,9 +42,10 @@ const place = (b: { home: string; bin: string }): void => {
   const r = spawnSyncGroup(BASH, [DECIDER, 'place', b.bin], { env: doctorEnv(b.home), encoding: 'utf8', timeout: 30_000 });
   expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
 };
-/** The check, alone, sourced; `pre` runs after sourcing and before the check. */
+/** The check, alone, sourced; `pre` runs after sourcing, then the names are asked as cmd_doctor asks them, then the
+ *  check. */
 function check(home: string, pre = ''): { line: string; remedy: string; code: number } {
-  const r = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(CCRC_SRC)}\n. ${shq(CHECKS_SRC)}\n${pre}\n_check_second-names`],
+  const r = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(CCRC_SRC)}\n. ${shq(CHECKS_SRC)}\n${pre}\n_dr_ask_names\n_check_second-names`],
     { env: doctorEnv(home), encoding: 'utf8', timeout: 30_000 });
   const lines = (r.stdout ?? '').split('\n');
   const i = lines.findIndex((l) => /^(PASS|WARN|FAIL|SKIP) second-names: /.test(l));
@@ -210,12 +211,14 @@ describe('the remedy names ccrc by the proved name (rebrand phase 3, the text: D
   it('a tree whose decider does not answer leaves the old names (DR_CCRC and DR_CCD), and so does a box with every name ours but no decider', () => {
     const b = box('ccrc-doctor-sn-proved-nodecider-', ['ccrc', 'ccd']);
     place(b);
-    const said = (here: string): string => {
-      const r = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(CCRC_SRC)}\nCCRC_HERE=${shq(here)}\n. ${shq(CHECKS_SRC)}\nprintf '%s %s\\n' "$DR_CCRC" "$DR_CCD"`],
+    const said = (here: string, ask: boolean): string => {
+      const r = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(CCRC_SRC)}\nCCRC_HERE=${shq(here)}\n. ${shq(CHECKS_SRC)}\n${ask ? '_dr_ask_names\n' : ''}printf '%s %s\\n' "$DR_CCRC" "$DR_CCD"`],
         { env: doctorEnv(b.home), encoding: 'utf8', timeout: 30_000 });
       return r.stdout ?? '';
     };
-    expect(said(join(REPO, 'ccd'))).toBe('overlord ovd\n');
-    expect(said(join(b.home, 'nowhere'))).toBe('ccrc ccd\n');
+    expect(said(join(REPO, 'ccd'), true)).toBe('overlord ovd\n');
+    expect(said(join(b.home, 'nowhere'), true)).toBe('ccrc ccd\n');
+    // Sourcing the table asks nothing (the doctor source-time guards): only cmd_doctor's ask moves the names.
+    expect(said(join(REPO, 'ccd'), false)).toBe('ccrc ccd\n');
   });
 });

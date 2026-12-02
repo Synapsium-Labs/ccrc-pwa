@@ -153,15 +153,17 @@ fi
 # spec 2026-11-29 §5). A line names `overlord` or `ovd` only where the second names' one decider proves that name
 # reaches our installed file on this box (`ccrc-second-names name`, verdict `ours`), and the old name everywhere else:
 # a foreign file at a second name runs someone else's program, and an absent one runs nothing, while the old names are
-# on every box. Asked once, when `cmd_doctor` sources this table, so every check's subshell reads the same words; a
-# tree with no decider, or a decider that does not answer, leaves the old names. Doctor never judges a name itself.
+# on every box. `cmd_doctor` asks once per run, through `_dr_ask_names`, after this table loads and before the first
+# check, so every check's subshell and every fixer reads the same words. Sourcing the table runs nothing: a row that
+# sources it alone keeps the old names, and so does a tree with no decider or a decider that does not answer. Doctor
+# never judges a name itself.
 _dr_proved_name() {   # <old> -> the decider's answer for <old>, or <old> when it gives none
   local n
   n="$("$BASH" "$CCRC_HERE/ccrc-second-names" name "$1" "$HOME/.local/bin" 2>/dev/null)" || n=""
   case "$n" in ''|*[!a-z-]*) printf '%s' "$1" ;; *) printf '%s' "$n" ;; esac
 }
-DR_CCRC="$(_dr_proved_name ccrc)"
-DR_CCD="$(_dr_proved_name ccd)"
+DR_CCRC=ccrc DR_CCD=ccd   # the old names until cmd_doctor asks
+_dr_ask_names() { DR_CCRC="$(_dr_proved_name ccrc)"; DR_CCD="$(_dr_proved_name ccd)"; }
 
 # How long `gh auth status` may take. Overridable for the same reason
 # `deploy/verify-service.sh:56-62` makes its settle/window knobs overridable: so

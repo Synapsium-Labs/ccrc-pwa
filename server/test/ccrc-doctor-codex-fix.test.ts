@@ -200,7 +200,8 @@ function runFixCodex(c: FixCodexCase = {}): {
     ccrcFunction('_box_env_value'),
     'BOX_TREE_DIR="$HOME/ccrc"',
     'BOX_ENV_FILE="$HOME/.ccrc/ccrc.env"',
-    // The checks file sets the proved command names when it is sourced; a cut function needs them set here.
+    // The table's top level sets the old command names, which `cmd_doctor` replaces by the proved ones; a cut function
+    // never runs that top level, so it needs them set here.
     'DR_CCRC=ccrc DR_CCD=ccd',
     checksFunction('_dr_join'),
     checksDecl('CODEX_LANE_BINS'),

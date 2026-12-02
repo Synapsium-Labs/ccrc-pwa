@@ -63,9 +63,17 @@ On a box where `overlord-api` (or `overlord`, or `ovd`) is foreign or absent:
 
 ## How doctor asks
 
-`ccd/ccrc-doctor-checks` asks the decider once, when `cmd_doctor` sources it, through `_dr_proved_name`: `DR_CCRC` holds
-`overlord` or `ccrc`, and `DR_CCD` holds `ovd` or `ccd`. Every check's subshell reads the same two words. A tree with no
-decider, a decider that fails, or an answer that is not a plain name leaves the old name.
+`cmd_doctor` asks the decider once per run, after the check table loads and before the first check, through the table's
+`_dr_ask_names` (one call each for `ccrc` and `ccd`, by `_dr_proved_name`): `DR_CCRC` then holds `overlord` or `ccrc`, and
+`DR_CCD` holds `ovd` or `ccd`. Every check's subshell and every fixer reads the same two words. A tree with no decider, a
+decider that fails, or an answer that is not a plain name leaves the old name.
+
+Sourcing the table runs nothing: its top level sets the old names as plain assignments, so a row that sources it alone
+keeps them. The first build asked at source time, and the doctor source-time guards (`kernel-tail-cadence`'s "nothing
+runs at source time" and the cadence census's `doctorSourceTimeCalls: none`) went red on the pull request's first run.
+The ask moved into `cmd_doctor`. `ccd/ccrc` is held by run 4658 (claim 8697); its holder agreed to this one line in
+delivery 47202, and the coordinator ruled it in delivery 47201. A test that copies single doctor functions into its own
+shell never runs the table's top level, so it sets the two names itself (the codex fix and direct-lane suites).
 
 A command the reader is told to run is written `$DR_CCRC <verb>` or `$DR_CCD <verb>`: a remedy, a "run:", a "re-run", a
 quoted command to type, and a sentence about what such a command does ("`ccrc expose` writes all three"). Each of these
@@ -195,9 +203,9 @@ ratchet never ran.
 
 ## Departures
 
-- `doctor-asks-once-at-source`: the brief says each renderer asks once per run. Doctor asks when `cmd_doctor` sources the
-  checks file, not inside `cmd_doctor`, because `ccd/ccrc` is held by run 4658. The effect is the same: one ask per doctor
-  run, before any check.
+- `doctor-asks-in-a-held-file`: the one line that asks, in `cmd_doctor`, is in `ccd/ccrc`, which run 4658 holds. It rides
+  this pull request with that holder's yes (delivery 47202) and the coordinator's ruling (delivery 47201); the holder
+  changes no line near it. Under "How doctor asks" is why the ask cannot sit in the table.
 - `doctor-descriptions-keep-the-name-that-ran`: the ruling says remedies print the proved name. A verdict that reports
   a command doctor or a timer ran keeps the name that ran, because naming `ovd` for a call made as `ccd` would misstate
   what happened. Only commands the reader is to run move.
