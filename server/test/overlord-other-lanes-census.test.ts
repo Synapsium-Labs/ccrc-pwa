@@ -185,14 +185,19 @@ describe('5. the Linear and plan lanes', () => {
     }
   });
 
-  it('handle asks linearLaneOf and refuseOtherLane once, after attribution and before the validator', () => {
-    const handle = between(LINEAR_PROXY_SRC, 'async function handle(', '\n  }\n');
+  it('the route handler attributes, then calls the entry; the entry asks linearLaneOf and refuseOtherLane once, before the validator', () => {
+    // The route's handler: attribution, then the entry, and no lane of its own (the entry is the one door of the lane).
+    const route = between(LINEAR_PROXY_SRC, 'async function handle(', '\n  }\n');
+    expect(count(route, 'refuseOtherLane(')).toBe(0);
+    expect(before(route, 'deps.attribute(', 'linearProxyAnswer(')).toBe(true);
+    // The entry's handler: one lane ask, after nothing it attributes itself, before the validator.
+    const handle = between(LINEAR_PROXY_SRC, 'export async function linearProxyAnswer(', '\n  async function run(');
     expect(count(handle, 'linearLaneOf(verb)')).toBe(1);
     expect(count(handle, 'refuseOtherLane(')).toBe(1);
     // The lane it passes is linearLaneOf's result, never a literal (assertion 3 also finds no Linear key quoted there).
     expect(count(handle, 'const lane = linearLaneOf(verb);')).toBe(1);
     expect(count(handle, 'refuseOtherLane(reply, lane, ')).toBe(1);
-    expect(before(handle, 'deps.attribute(', 'refuseOtherLane(')).toBe(true);
+    expect(count(handle, 'deps.attribute(')).toBe(0);
     expect(before(handle, 'refuseOtherLane(', 'validateLinearCall(')).toBe(true);
   });
 
