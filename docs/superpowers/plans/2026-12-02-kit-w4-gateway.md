@@ -338,8 +338,11 @@ call, Task 11's process test is the measurement and the rig gap is reported as a
 
 **What the operator does to arm it** (one item, raised by the coordinator when PR B lands): add `ccrc-linear` to the
 plain role layer in the Kit place; set the Shadow lanes row "Kit gateway" to Live; run `ccrc run` in a project and ask
-Claude to read one Linear issue. The checkpoint reads met when the Linear journal records that call by the hand launch's
-id, and the gateway line shows it passed, while the fleet box holds no `~/.ccrc/linear/` and no Linear key file.
+Claude to read one Linear issue. The checkpoint reads met when the Kit page's gateway line shows that call passed for the
+hand launch's id (a read writes no Linear journal row: the journal records writes only, and a hand launch may only read),
+and Claude's answer carries the issue, while the fleet box holds no `~/.ccrc/linear/` and no Linear key file. Before that,
+the fixture evidence (Tasks 3 and 5): a hand read reaches the proxy's entry only after its credential and kit checks pass,
+and a hand write never reaches it.
 
 ## Not in this wave
 

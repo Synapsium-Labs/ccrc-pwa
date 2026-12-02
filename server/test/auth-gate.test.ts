@@ -110,7 +110,8 @@ function scanRoutes(file: string): ScannedRoute[] {
     .map((m) => ({ method: m[1]!.toUpperCase(), routePath: m[2]!, file }));
 }
 
-/** FORTY-ONE files register routes since the Flows outcome door (`server/src/flows/outcomeRoute.ts`: one box-token lane);
+/** FORTY-TWO files register routes since the credential gateway (`server/src/kit/gatewayRoutes.ts`, Kit W4: two box-token
+ *  routes IN EXEMPT, registered from `server.ts`); FORTY-ONE since the Flows outcome door (`server/src/flows/outcomeRoute.ts`: one box-token lane);
  *  FORTY since SC1's document-section comments read (`server/src/coord/docCommentsRoutes.ts`); THIRTY-NINE since the
  *  Flows operator doors (`server/src/flows/routes.ts`); THIRTY-EIGHT since Kit (`server/src/kit/routes.ts`: six session-gated
  *  routes, registered from `server.ts`);
@@ -180,6 +181,8 @@ const ROUTES: ScannedRoute[] = [
   ...scanRoutes('coord/requestRoutes.ts'),
   ...scanRoutes('coord/overlordActRoutes.ts'),
   ...scanRoutes('kit/routes.ts'),
+  // The credential gateway (Kit W4): two box-token lanes IN EXEMPT, registered from `server.ts`.
+  ...scanRoutes('kit/gatewayRoutes.ts'),
 ];
 
 /** The three websocket upgrades — the same registrations, told apart by their
@@ -937,10 +940,14 @@ describe('the scanner is looking at something', () => {
     // coordinator's three doors, `GET /api/programmes/:slug/doc-comments`, `POST /api/doc-comments/:id/read` and
     // `POST /api/doc-comments/:id/answer` in `coord/docCommentsCoordRoutes.ts`, a routes file of its own: box-token machine
     // lanes IN EXEMPT. The HTTP half 372 -> 376, the gated count 246 -> 247 (376 - 129), the exempt-HTTP count 126 -> 129.
+    // 381 with the credential gateway (Kit W4): `POST /api/gateway/tools` and `POST /api/gateway/call` in
+    // `kit/gatewayRoutes.ts`, a routes file of its own: box-token lanes IN EXEMPT. The HTTP half 376 -> 378, the gated count
+    // stays 247 (378 - 131), the exempt-HTTP count 129 -> 131.
+    expect(scanRoutes('kit/gatewayRoutes.ts').length).toBe(2);
     expect(scanRoutes('flows/outcomeRoute.ts').length).toBe(1);
     expect(scanRoutes('coord/docCommentsRoutes.ts').length).toBe(4);
     expect(scanRoutes('coord/docCommentsCoordRoutes.ts').length).toBe(3);
-    expect(ROUTES.length).toBe(379);
+    expect(ROUTES.length).toBe(381);
     expect(scanRoutes('laneModelsRoutes.ts').length).toBe(1);
     expect(scanRoutes('coord/delegationBackfillRoutes.ts').length).toBe(2);
     expect(scanRoutes('coord/approvalCensusRoutes.ts').length).toBe(1);
@@ -1040,6 +1047,8 @@ describe('the scanner is looking at something', () => {
       // Kit's six, lost together if the sweep stopped reading its routes file.
       'GET /api/kit', 'GET /api/kit/drift', 'GET /api/kit/seed',
       'POST /api/kit/seed', 'PUT /api/kit/layers/:scope/:key', 'PUT /api/kit/sources/:name',
+      // The credential gateway's two (Kit W4), lost together if the sweep stopped reading `kit/gatewayRoutes.ts`.
+      'POST /api/gateway/tools', 'POST /api/gateway/call',
     ]) expect(keys, `${k} was not found by the scanner`).toContain(k);
     // Both a GET and a POST on the same path, which is the case a path-only
     // exempt table would get wrong (the POST is a box-token machine lane, the
@@ -1137,7 +1146,7 @@ describe('the scanner is COMPLETE — measured against Fastify\'s own route tabl
     const w = await openApp(); app = w.app;
     const real = realRouteTable(app);
     expect([...real].filter((r) => r.startsWith('UNPARSED'))).toEqual([]);
-    // 379 scanned + the static wildcard when the bundle is built.
+    // 381 scanned + the static wildcard when the bundle is built.
     // (59 stood here across several waves; the account-pools merge is where
     // it was finally re-measured, not where it went stale.)
     expect(real.size).toBe(ROUTES.length + (HAS_PWA ? 1 : 0));
@@ -1305,6 +1314,9 @@ describe('EXEMPT is complete in both directions', () => {
       'POST /api/coordinators/:session/intent',
       'POST /api/doc-comments/:id/answer',
       'POST /api/doc-comments/:id/read',
+      // The credential gateway (Kit W4): box-token gated in each door's own onRequest, no cookie.
+      'POST /api/gateway/call',
+      'POST /api/gateway/tools',
       'POST /api/items/:id/blocking',
       'POST /api/items/:id/confirm',
       'POST /api/items/:id/return',
@@ -1995,7 +2007,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
   });
 
   it('the gate changes the status of EXACTLY the gated routes, and of nothing else', async () => {
-    // THE PROPERTY, in one loop over all 376 HTTP routes, with THREE probes each:
+    // THE PROPERTY, in one loop over all 378 HTTP routes, with THREE probes each:
     // dark, armed-anonymous, and armed-with-a-live-session. Comparing dark
     // against AUTHENTICATED is what makes this a real status assertion for the
     // gated routes too (review R1) — the earlier version asserted only
@@ -2059,7 +2071,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
           }
 
           // 3. Armed WITH a live session: identical to dark, for every route that
-          //    is not itself flag-aware — the assertion that covers all 376 HTTP routes, not the 129 exempt.
+          //    is not itself flag-aware — the assertion that covers all 378 HTTP routes, not the 131 exempt.
           //    (Both counts are derived and checked against this very sentence at the
           //    bottom of this file. They read fifty-five and fifteen for several builds
           //    after the tree had grown past both — D-1223.)

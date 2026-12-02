@@ -5,7 +5,7 @@ import { SESSION_COOKIE, expireCookie, parseCookies } from './cookie.js';
 import type { SessionStore } from './sessions.js';
 
 /**
- * THE GATE. One `onRequest` hook stands in front of all 376 routes, the static
+ * THE GATE. One `onRequest` hook stands in front of all 378 routes, the static
  * wildcard, the SPA fallback and all three websocket upgrades.
  *
  * ONE HOOK, NOT A PER-ROUTE CHECK, and that is the whole design: a route added
@@ -644,6 +644,18 @@ export const EXEMPT: ReadonlyMap<string, string> = new Map([
     'a session attaches a GitHub pull-request or issue URL to a Linear issue — box-token gated in its own onRequest whatever ' +
     'the flag, no cookie accepted, attribution checked against the registry, the URL held to github.com, resolved to the ' +
     "issue's current team, asked of the policy point and journaled before the one mutation is sent"],
+
+  // The credential gateway (Kit W4, spec 2026-11-27 §5): two box-token lanes, the MCP gateway's `ccrc-mcp` calling through
+  // `ccrc-api` on the fleet box with no cookie jar, the argument the Linear proxy makes above. Each route's own `onRequest`
+  // refuses every token verdict but `ok` before its body is read, whatever `CCRC_AUTH` says, and takes no session cookie in
+  // its place; then the launch credential, the pinned kit and the Shadow lanes row decide (`kit/gatewayRoutes.ts`).
+  ['POST /api/gateway/tools',
+    "a launch lists the gateway's tools its kit names — box-token gated in its own onRequest whatever the flag, no cookie " +
+    "accepted, attribution and the launch credential checked against what ccd recorded for that launch; no service call"],
+  ['POST /api/gateway/call',
+    'a launch calls one gateway tool — box-token gated in its own onRequest whatever the flag, no cookie accepted, ' +
+    'attribution, the launch credential, the pinned kit and the budget checked; in live it answers through the Linear ' +
+    "proxy's own entry, so that proxy's policy point and journal still apply; a hand launch may only read"],
 
   // The linking standard (D-8147): a session reads its own project's Linear team key, visibility override and measured
   // visibility, and so which linking rule applies to its pull requests.
