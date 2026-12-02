@@ -109,6 +109,7 @@ describe('refusal sentences', () => {
   it('says an edit after an unknown outcome may be a second comment, only while the edit stands', () => {
     const sent = [{ text: 'a', key: 'k' }];
     expect(COMMENT_TEXT.maybeSecond).toBe('The earlier send may have arrived, so this may be a second comment.');
+    expect(COMMENT_TEXT.checkAgain).toBe('Check again');
     expect(maybeSecondComment([], { text: 'b', key: 'k' })).toBe(false);
     expect(maybeSecondComment(sent, { text: 'a', key: 'k' })).toBe(false);
     expect(maybeSecondComment(sent, { text: 'b', key: 'k' })).toBe(true);

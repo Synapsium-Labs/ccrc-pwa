@@ -47,6 +47,7 @@ export const COMMENT_TEXT = {
   nothingSent: ' Nothing was sent; your text is kept.',
   outcomeUnknown: ' It is not known whether the comment was sent. Your text is kept, and sending it unchanged cannot make a second comment.',
   maybeSecond: 'The earlier send may have arrived, so this may be a second comment.',
+  checkAgain: 'Check again',
 } as const;
 
 // ===== The offer (spec §3's table) =====

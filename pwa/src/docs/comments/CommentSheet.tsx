@@ -162,6 +162,9 @@ export function CommentSheet(p: {
         />
         <span className="docs-row-note">{counterLine(text)}</span>
         {p.off != null && sent === null && <p className="docs-note">{p.off}</p>}
+        {p.off != null && p.asking !== true && sent === null && p.onDestination !== undefined && (
+          <Button variant="ghost" onClick={p.onDestination}>{COMMENT_TEXT.checkAgain}</Button>
+        )}
         {maybeSecond && sent === null && <p className="docs-note">{COMMENT_TEXT.maybeSecond}</p>}
         <p className="docs-note" role="status">{status}</p>
       </div>

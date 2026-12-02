@@ -11,7 +11,7 @@
 // is outside this root's own DOM stops here, so closing the composer does not also close the Page details panel around it.
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { DocCommentListRow } from '../../../../shared/docComments';
-import { docListPinKey, type DocPin } from '../../../../shared/docs';
+import type { DocPin } from '../../../../shared/docs';
 import { utf8Bytes } from '../../../../shared/utf8';
 import { api } from '../../lib/api';
 import { DOCS_PARSE_BUDGET_MS } from '../../lib/markdownLimits';
@@ -19,6 +19,7 @@ import { docsRunner } from '../../lib/markdownRunner';
 import { fillSentence } from '../docsText';
 import { CommentList, type NotifyState } from './CommentList';
 import { CommentSheet, type HeadingsState } from './CommentSheet';
+import { destinationQuery } from './commentWire';
 import { COMMENT_TEXT, commentOffer, destinationView, refusalSentence, type DestinationView } from './commentWords';
 import { docMarkdownSource } from '../DocMarkdown';
 import type { ExportBody } from '../exportBody';
@@ -69,7 +70,8 @@ export function DocComments(p: {
   // What the asks read: the latest props, so an ask started by an effect or a tap never reads a stale pin.
   const latest = useRef(p);
   latest.current = p;
-  const pinKey = docListPinKey(p.pin);
+  // The destination's own query (project, section, path and the pin's branch): a pin that moved only in its commit asks nothing.
+  const askQuery = destinationQuery(p.project, p.pin);
   const askSeq = useRef(0);
   const listSeq = useRef(0);
   // The source the headings job last ran over (null: none yet).
@@ -96,7 +98,7 @@ export function DocComments(p: {
     setDest({ s: 'asking' });
     void askDestination();
     void readList();
-  }, [p.open, p.project, pinKey, askDestination, readList]);
+  }, [p.open, askQuery, askDestination, readList]);
 
   // Going away: the headings job is aborted, and an answer still out for the destination or the list is dropped.
   useEffect(() => () => { abort.current?.abort(); askSeq.current += 1; listSeq.current += 1; }, []);

@@ -397,6 +397,46 @@ describe('a send, a refusal and a retry', () => {
     expect(calls[1]!.pin).toEqual(PIN);
     expect(calls[1]!.requestId).toBe(calls[0]!.requestId);
   });
+  it('offers Check again when the destination asked again fails, and Send comes back when it answers (SC5.0d)', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'owner-changed' });
+    await openComposer('plan');
+    dest.mockResolvedValueOnce(UNREACHABLE);
+    type('my words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    await settle();
+    expect(sendButton().disabled).toBe(true);
+    const again = within(screen.getByRole('dialog')).getByRole('button', { name: 'Check again' });
+    dest.mockResolvedValueOnce(DEST);
+    await act(async () => { fireEvent.click(again); });
+    await settle();
+    expect(sendButton().disabled).toBe(false);
+    expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Check again' })).toBeNull();
+    expect(textArea().value).toBe('my words');
+  });
+  it('shows no Check again while the destination is ready, or while it is being asked (SC5.0d)', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'owner-changed' });
+    await openComposer('plan');
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
+    dest.mockReturnValueOnce(new Promise(() => {}));
+    type('my words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    await settle();
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
+  });
+  it('does not ask again, nor turn Send off, for a pin that moved only in its commit (SC5.0d)', async () => {
+    const view = mount('plan');
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    await screen.findByText('Comment on this section');
+    await settle();
+    type('my words');
+    const asked = dest.mock.calls.length;
+    const moved: DocPin = { ...PIN, commit: 'b'.repeat(40) } as DocPin;
+    view.rerender(<div onKeyDown={parentKey}><DocComments project="project-a" pin={moved} source={'# Intro\n\n## Plan\n'} place="plan" open /></div>);
+    await settle();
+    expect(dest.mock.calls.length).toBe(asked);
+    expect(sendButton().disabled).toBe(false);
+  });
   it('keeps the composer asking while the destination of a moved pin is asked (SC5.0c)', async () => {
     const view = mount('plan');
     await settle();
@@ -519,9 +559,11 @@ describe('a re-listing that moves the pin never drops an open composer (F2)', ()
     fireEvent.change(sectionSelect(), { target: { value: '5-5' } });
     type('my words');
     await act(async () => { fireEvent.click(sendButton()); });
+    const asked = dest.mock.calls.length;
     view.rerender(tree(slotAt(MOVED)));
     await settle();
-    expect(dest).toHaveBeenLastCalledWith('project-a', MOVED);
+    // A pin that moved only in its commit has the same destination query, so it is not asked again (SC5.0d).
+    expect(dest.mock.calls.length).toBe(asked);
     expect(screen.getByText('Comment on this section')).toBeTruthy();
     expect(textArea().value).toBe('my words');
     expect(sectionSelect().value).toBe('5-5');
