@@ -161,13 +161,18 @@ async function openSession(view: AppView, id: string = SESSION.id): Promise<Open
   await page.goto(`${server!.origin}/s/${id}`);
   await page.waitForSelector('.chat-head .keycap', { timeout: 20_000 });
   await page.waitForSelector('.chat-item .msg-assist > p', { timeout: 30_000 });
-  // Open the tool output (a grouped row in Refined, a card in Instrument): every closed disclosure in the transcript, in
-  // two passes, since an opened group shows the card's own closed disclosure.
-  for (let pass = 0; pass < 2; pass += 1) {
-    for (const toggle of await page.locator('.chat-item [aria-expanded="false"]').all()) {
-      await toggle.click().catch(() => undefined);
-    }
+  // Open the tool output: every closed disclosure in the transcript, pass after pass, since each opened one can show the next
+  // (Refined nests three: the activity row, the grouped row, then the tool card's own; Instrument two).
+  const closedToggles = page.locator('.chat-item [aria-expanded="false"]');
+  for (let pass = 0; pass < 4 && await closedToggles.count() > 0; pass += 1) {
+    for (const toggle of await closedToggles.all()) await toggle.click({ timeout: 5_000 });
+    await page.waitForTimeout(200);
   }
+  // The output is open (review 4645 F9): no transcript disclosure is left closed, and its 80th line is drawn.
+  const closed = await page.evaluate(() => [...document.querySelectorAll('.chat-item [aria-expanded="false"]')]
+    .map((el) => `${el.tagName}.${el.className} "${(el.textContent ?? '').slice(0, 60)}"`));
+  expect(closed, 'a closed disclosure in the transcript').toEqual([]);
+  expect(await page.locator('.chat-item').getByText('line 80: checked module-80').count(), 'the 80th line').toBeGreaterThan(0);
   await page.locator('.composer textarea').fill(DRAFT);
   await page.waitForTimeout(600); // the first layout, the fonts and the fleet frame settle
   return opened;
@@ -229,35 +234,43 @@ describe('metadata quieter than identity; one reading edge; overview labels', ()
   }
 
   for (const view of SKINS.flatMap((skin) => [390, 1280].map((width) => ({ skin, theme: PHOSPHOR, width })))) {
-    it(`the crumb and the status are metadata-sized, under the title; the doors' frame adds no height (${named(view)})`, async () => {
+    it(`the crumb and the status are metadata-sized (the 2xs step, 11 px), under the title; the doors' frame is the doors' height (${named(view)})`, async () => {
       const { ctx, page, errors } = await openSession(view);
       try {
         const m = await page.evaluate(() => {
           const head = document.querySelector<HTMLElement>('.chat-head')!;
           const probe = document.createElement('i');
-          probe.style.cssText = 'position:absolute;font-size:var(--fs-meta)';
+          probe.style.cssText = 'position:absolute;font-size:var(--fs-2xs);border:1px solid var(--edge-subtle);column-gap:var(--sp-1)';
           head.appendChild(probe);
-          const meta = getComputedStyle(probe).fontSize;
+          const ps = getComputedStyle(probe);
+          const step = { size: ps.fontSize, edge: ps.borderTopColor, gap: ps.columnGap };
           probe.remove();
           const size = (sel: string): string => getComputedStyle(head.querySelector<HTMLElement>(sel)!).fontSize;
           const group = head.querySelector<HTMLElement>('.chat-head-actions')!;
           const gs = getComputedStyle(group);
           const doors = [...group.querySelectorAll<HTMLElement>('.keycap')].map((d) => d.getBoundingClientRect().height);
           return {
-            meta, crumb: size('.chat-crumb'), status: size('.chat-status .status-line'), title: size('.chat-title-text'),
+            step, crumb: size('.chat-crumb'), status: size('.chat-status .status-line'), title: size('.chat-title-text'),
             frame: group.getBoundingClientRect().height + parseFloat(gs.marginTop) + parseFloat(gs.marginBottom),
             door: Math.max(...doors),
+            border: [gs.borderTopWidth, gs.borderRightWidth, gs.borderBottomWidth, gs.borderLeftWidth],
+            borderColor: [gs.borderTopColor, gs.borderRightColor, gs.borderBottomColor, gs.borderLeftColor],
+            gap: gs.columnGap,
           };
         });
-        // Refined draws its crumb above the title by its own rule (`.ref-session-crumb`, refined.css: `--fs-2xs`, one step
-        // under Refined's 12 px `--fs-meta`), which the pilot leaves as it is; Instrument's crumb, inline before the title,
-        // takes `--fs-meta`.
-        expect(parseFloat(m.crumb)).toBeLessThanOrEqual(parseFloat(m.meta));
-        if (view.skin === INSTRUMENT) expect(m.crumb).toBe(m.meta);
-        expect(m.status).toBe(m.meta);
-        expect(parseFloat(m.title)).toBeGreaterThan(parseFloat(m.meta));
-        // The group's margin box is the doors' height: its hairline and padding are drawn in the header's padding.
-        expect(m.frame).toBeLessThanOrEqual(m.door + 0.5);
+        // Both skins, the size each had on the base (review 4645): Instrument's crumb comes down from the title's size to its
+        // metadata step, and neither skin's metadata gets louder. Refined's crumb carries `.ref-session-crumb` too, which the
+        // header's two-class rule outranks, so the size does not hang on the sheets' order.
+        expect(m.step.size).toBe('11px');
+        expect(m.crumb).toBe(m.step.size);
+        expect(m.status).toBe(m.step.size);
+        expect(parseFloat(m.title)).toBeGreaterThan(parseFloat(m.step.size));
+        // The group's margin box is the doors' height, both ways: its hairline and padding are drawn in the header's padding.
+        expect(m.frame).toBeCloseTo(m.door, 0);
+        // The frame: one hairline in the subtle edge, round doors set the small gap apart.
+        expect(m.border).toEqual(['1px', '1px', '1px', '1px']);
+        expect(m.borderColor).toEqual(Array(4).fill(m.step.edge));
+        expect(m.gap).toBe(m.step.gap);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();
@@ -279,13 +292,14 @@ describe('metadata quieter than identity; one reading edge; overview labels', ()
           probe.remove();
           const heads = [...card.querySelectorAll<HTMLElement>('.insp-heading')];
           return {
-            cases: heads.map((h) => `${h.textContent ?? ''}: ${getComputedStyle(h).textTransform}`),
+            // Its case and its tracking: no caps, and the letters at their own spacing (review 4645 F5).
+            cases: heads.map((h) => `${h.textContent ?? ''}: ${getComputedStyle(h).textTransform} ${getComputedStyle(h).letterSpacing}`),
             // Each label in the secondary ink at the metadata size.
             quiet: heads.filter((h) => `${getComputedStyle(h).color} ${getComputedStyle(h).fontSize}` !== want).map((h) => h.textContent),
           };
         });
         expect(cases.length).toBeGreaterThan(1);
-        for (const c of cases) expect(c).toMatch(/: none$/);
+        for (const c of cases) expect(c).toMatch(/: none normal$/);
         expect(quiet).toEqual([]);
         expect(errors).toEqual([]);
       } finally {
@@ -301,6 +315,31 @@ describe('metadata quieter than identity; one reading edge; overview labels', ()
         expect(edges[0]?.section, 'the doors section comes first').toBe('overview');
         const ruled = edges.filter((e) => e.top > 0);
         expect(ruled.map((e) => e.section)).toEqual([edges[1]!.section]);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+});
+
+// The card open in each of its places, both skins and both themes (review 4645 F10): the phone's sheet at 390, the float at
+// 1100 and the column at 1440. Each view says the card opened where the decider puts it; with `CCRC_SHOTS` it keeps a
+// picture, `polish-card-<skin>-<theme>-<width>-<placement>.png`.
+describe('the overview card, open in each place', () => {
+  const PLACES: Readonly<Record<number, string>> = { 390: 'sheet', 1100: 'float', 1440: 'column' };
+  for (const view of views([390, 1100, 1440])) {
+    it(`opens as the ${PLACES[view.width]} (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openSession(view);
+      try {
+        await openCard(page);
+        const placement = await page.evaluate(() => document.querySelector<HTMLElement>('.session-pane')?.dataset['overview'] ?? '?');
+        expect(placement).toBe(PLACES[view.width]);
+        const shots = shotsDir();
+        if (shots !== null) {
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({ path: path.join(shots, `polish-card-${view.skin}-${view.theme}-${view.width}-${placement}.png`) });
+        }
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();
@@ -342,11 +381,25 @@ describe('the pilot holds under the Review Focus', () => {
     it(`(2) a door's focus ring stays inside the header while the transcript scrolls (${named(view)})`, async () => {
       const { ctx, page, errors } = await openSession(view);
       try {
-        await page.evaluate(() => { document.querySelector<HTMLElement>('.chat-scroller')!.scrollTop += 2000; });
+        // The list opens at the newest turn, so the transcript scrolls UP, and the case says it moved (review 4645 F2).
+        const before = await page.evaluate(() => document.querySelector<HTMLElement>('.chat-scroller')!.scrollTop);
+        await page.evaluate(() => { document.querySelector<HTMLElement>('.chat-scroller')!.scrollTop -= 2000; });
         await page.waitForTimeout(300);
+        const after = await page.evaluate(() => document.querySelector<HTMLElement>('.chat-scroller')!.scrollTop);
+        expect(before, 'the transcript opens scrolled').toBeGreaterThan(0);
+        expect(after, 'the transcript scrolled up').toBeLessThan(before);
+        // The family (review 4645 F1): exactly the four doors at a desk, in order, the overview card's door the group's last.
+        const family = await page.evaluate(() => {
+          const group = document.querySelector<HTMLElement>('.chat-head .chat-head-actions')!;
+          return {
+            doors: [...group.querySelectorAll<HTMLElement>('.keycap')].map((k) => k.getAttribute('data-command') ?? k.getAttribute('aria-label')),
+            last: group.lastElementChild?.getAttribute('data-command') ?? null,
+          };
+        });
+        expect(family.doors).toEqual(['open-terminal', 'session-pr', 'More', 'toggle-overview']);
+        expect(family.last).toBe('toggle-overview');
         const doors = page.locator('.chat-head-actions .keycap');
         const count = await doors.count();
-        expect(count).toBeGreaterThanOrEqual(3);
         // Into the group from the keyboard: focus the first door, step back out and in again, so the focus is a keyboard one.
         await doors.first().focus();
         await page.keyboard.press('Shift+Tab');
@@ -395,7 +448,11 @@ describe('the pilot holds under the Review Focus', () => {
         await page.waitForTimeout(500);
         const m = await measureSessionScreen(page);
         expect(m.pageOverflowX, 'the page scrolls sideways').toBe(false);
+        // Every door still there and one row of them (review 4645 F7): the four of the family and nothing lost.
+        const family = m.doorBoxes.filter((d) => d.command !== 'Stop');
+        expect(family.map((d) => d.command)).toEqual(['open-terminal', 'session-pr', 'More', 'toggle-overview']);
         for (const d of m.doorBoxes) expect(d.h, `${d.command} height`).toBeGreaterThanOrEqual(44);
+        expect(new Set(family.map((d) => Math.round(d.y))).size, `the doors' tops: ${family.map((d) => d.y).join(', ')}`).toBe(1);
         expect(await page.evaluate(() => document.querySelectorAll('.chat-head').length)).toBe(1);
         expect(errors).toEqual([]);
       } finally {
@@ -437,7 +494,8 @@ describe('the pilot holds under the Review Focus', () => {
         // Today's `:disabled` ground and hairline.
         expect(m.esc.bg).toBe(m.surface);
         expect(m.esc.border).toBe(m.subtle);
-        // The family's door: no hairline of its own, another ink.
+        // The family's door: at rest on the header's surface (review 4645 F4), no hairline of its own, another ink.
+        expect(m.term.bg).toBe(m.surface);
         expect(m.term.border).toBe('rgba(0, 0, 0, 0)');
         expect(m.term.ink).not.toBe(m.esc.ink);
         expect(errors).toEqual([]);
