@@ -5,8 +5,7 @@
 import type { ReactNode } from 'react';
 import { Button } from '@overlord/ui';
 import type { DocCommentListRow } from '../../../../shared/docComments';
-import { clockOf } from '../../overlord/readinessWords';
-import { COMMENT_TEXT, listLabels, notifyOffered, sentLine } from './commentWords';
+import { COMMENT_TEXT, commentWhen, listLabels, notifyOffered, sentLine } from './commentWords';
 
 /** One row's Notify progress: busy while its call is out, and the sentence its last call left. */
 export type NotifyState = Readonly<Record<number, { readonly busy: boolean; readonly said: string | null }>>;
@@ -22,8 +21,11 @@ export function CommentList(p: {
   readonly comments: readonly DocCommentListRow[];
   readonly onNotify: (id: number) => void;
   readonly notifyState?: NotifyState;
+  /** The clock the times are read against (a test passes its own). */
+  readonly now?: number;
 }): ReactNode {
   if (p.comments.length === 0) return null;
+  const now = p.now ?? Date.now();
   const labels = listLabels(p.comments);
   return (
     <div className="docs-comment-list">
@@ -35,7 +37,7 @@ export function CommentList(p: {
             <li key={row.id} className="grid gap-[var(--sp-1)]">
               <span className="docs-row-name">{labels[i]}</span>
               <span className="docs-row-note">{COMMENT_TEXT.states[row.state]}</span>
-              <span className="docs-row-note">{clockOf(stateTime(row))}</span>
+              <span className="docs-row-note">{commentWhen(stateTime(row), now)}</span>
               {row.state === 'queued' && <span className="docs-row-note">{sentLine(row)}</span>}
               {row.erasedAt !== null && <span className="docs-row-note">{COMMENT_TEXT.erased}</span>}
               {row.text !== null && <span className="docs-note whitespace-pre-wrap">{row.text}</span>}

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { DOC_COMMENT_REQUEST_ID_RE, DOC_COMMENT_TEXT_MAX, type DocCommentListRow } from '../../shared/docComments';
 import type { DocPin } from '../../shared/docs';
 import { DOC_COMMENT_REFUSALS } from '../../shared/refusal';
+import { createApi } from '../src/lib/api';
 import { DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
 import type { RenderedHeading } from '../src/lib/renderTree';
 import {
@@ -209,5 +210,50 @@ describe('the query builders', () => {
   });
   it('lists by project, section and path', () => {
     expect(listQuery('project-a', 'specs', 'a.md')).toBe('project=project-a&section=specs&path=a.md');
+  });
+});
+
+describe('the four calls on the wire (review of SC4.2, I2)', () => {
+  /** A fetch that records each request and answers `body` with `status`. */
+  function wire(status: number, body: unknown): { calls: { url: string; method: string; body: unknown }[]; impl: typeof fetch } {
+    const calls: { url: string; method: string; body: unknown }[] = [];
+    const impl = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method ?? 'GET', body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
+      return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch;
+    return { calls, impl };
+  }
+  const ASK = {
+    requestId: 'a'.repeat(22), project: 'project-a', pin: PIN, section: { line: 3, lineEnd: 3, level: 2 },
+    expect: { programme: 'programme-a', coordinator: 'lane-a' }, text: 'words',
+  };
+
+  it('the destination: GET with the query, and its 200 read', async () => {
+    const w = wire(200, { ok: true, programme: 'programme-a', coordinator: 'lane-a' });
+    const a = await createApi(w.impl).docCommentDestination('project-a', PIN);
+    expect(w.calls).toEqual([{ url: '/api/doc-comments/destination?project=project-a&section=specs&path=a.md&branch=main', method: 'GET', body: undefined }]);
+    expect(a).toEqual({ ok: true, value: { programme: 'programme-a', coordinator: 'lane-a' } });
+  });
+  it('the send: POST of exactly the six keys the door reads, and a refusal with its programmes', async () => {
+    const w = wire(409, { ok: false, error: 'owner-ambiguous', programmes: ['programme-a', 'programme-b'] });
+    const a = await createApi(w.impl).sendDocComment(ASK);
+    expect(w.calls).toHaveLength(1);
+    expect(w.calls[0]!.url).toBe('/api/doc-comments');
+    expect(w.calls[0]!.method).toBe('POST');
+    expect(Object.keys(w.calls[0]!.body as object).sort()).toEqual(['expect', 'pin', 'project', 'requestId', 'section', 'text']);
+    expect(w.calls[0]!.body).toEqual(ASK);
+    expect(a).toEqual({ ok: false, word: 'owner-ambiguous', programmes: ['programme-a', 'programme-b'] });
+  });
+  it('the list: GET with the query', async () => {
+    const w = wire(200, { ok: true, comments: [], more: false });
+    const a = await createApi(w.impl).docComments('project-a', 'specs', 'a.md');
+    expect(w.calls.map((c) => [c.url, c.method])).toEqual([['/api/doc-comments?project=project-a&section=specs&path=a.md', 'GET']]);
+    expect(a).toEqual({ ok: true, value: { ok: true, comments: [], more: false } });
+  });
+  it('Notify: POST to the comment\'s renotify door, and sign-in dark read as its word', async () => {
+    const w = wire(501, { ok: false, error: 'auth-off' });
+    const a = await createApi(w.impl).renotifyDocComment(12);
+    expect(w.calls.map((c) => [c.url, c.method])).toEqual([['/api/doc-comments/12/renotify', 'POST']]);
+    expect(a).toEqual({ ok: false, word: 'auth-off' });
   });
 });

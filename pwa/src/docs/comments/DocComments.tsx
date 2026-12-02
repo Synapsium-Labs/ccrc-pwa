@@ -67,13 +67,16 @@ export function DocComments(p: {
     void readList();
   }, [p.open, p.project, pinKey, askDestination, readList]);
 
-  useEffect(() => () => { abort.current?.abort(); }, []);
+  // Going away: the headings job is aborted, and an answer still out for the destination or the list is dropped.
+  useEffect(() => () => { abort.current?.abort(); askSeq.current += 1; listSeq.current += 1; }, []);
 
+  // The job runs once per mount (the head mounts one per document version), and again on a later open after a failure.
   const startHeadings = (): void => {
-    if (started.current) return;
+    if (started.current && headings.s !== 'failed') return;
     started.current = true;
     const ac = new AbortController();
     abort.current = ac;
+    setHeadings({ s: 'loading' });
     docsRunner.render(p.source, { budgetMs: DOCS_PARSE_BUDGET_MS(utf8Bytes(p.source)), headings: true, signal: ac.signal }).then(
       (out) => { if (!ac.signal.aborted) setHeadings(out.kind === 'headings' ? { s: 'ready', headings: out.headings } : { s: 'failed' }); },
       () => { if (!ac.signal.aborted) setHeadings({ s: 'failed' }); },
@@ -111,6 +114,7 @@ export function DocComments(p: {
         <CommentSheet
           project={p.project} pin={p.pin} headings={headings} place={p.place} to={to}
           onClose={() => setComposing(false)} onSent={() => { void readList(); }} onDestination={() => { void askDestination(); }}
+          off={dest.s === 'off' ? dest.why : null}
         />
       )}
       <CommentList comments={rows} onNotify={(id) => { void onNotify(id); }} notifyState={notify} />

@@ -33,8 +33,10 @@ export type HeadingsState =
 
 const NO_HEADINGS: readonly RenderedHeading[] = [];
 
-/** The request id of the last attempt, with what it was sent for. */
+/** The request id of the last attempt, with what it was sent for (`key`: the draft key, so the pin and the lines). */
 interface Attempt { readonly id: string; readonly text: string; readonly key: string }
+
+const mint = (): string => mintRequestId((n) => crypto.getRandomValues(new Uint8Array(n)));
 
 export function CommentSheet(p: {
   readonly project: string;
@@ -45,6 +47,8 @@ export function CommentSheet(p: {
   readonly onClose: () => void;
   readonly onSent: (r: DocCommentReceipt) => void;
   readonly onDestination?: () => void;
+  /** Why the document has no destination now (asked again after `owner-changed`): Send is off and this is said. */
+  readonly off?: string | null;
 }): ReactNode {
   const list = p.headings.s === 'ready' ? p.headings.headings : NO_HEADINGS;
   const choices = useMemo(() => headingChoices(list), [list]);
@@ -63,22 +67,25 @@ export function CommentSheet(p: {
   // Opening on a section, or moving to one, with an empty box: a draft saved for it comes back, text and request id.
   useEffect(() => {
     if (heading === null || text !== '') return;
-    const draft = readDraft(readKey(draftKey(p.pin, heading.line, heading.lineEnd), tabStorage));
+    const where = draftKey(p.pin, heading.line, heading.lineEnd);
+    const draft = readDraft(readKey(where, tabStorage));
     if (draft === null) return;
-    attempt.current = { id: draft.requestId, text: draft.text, key };
+    attempt.current = { id: draft.requestId, text: draft.text, key: where };
     setText(draft.text);
     // `text` is read, not a trigger: a draft restores into an empty box only when the section changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, heading?.line, heading?.lineEnd]);
 
-  const canSend = heading !== null && !busy && sent === null && admitNoteText(text, DOC_COMMENT_TEXT_MAX).ok;
+  const canSend = heading !== null && !busy && sent === null && p.off == null && admitNoteText(text, DOC_COMMENT_TEXT_MAX).ok;
 
   const send = async (): Promise<void> => {
     if (heading === null || !canSend) return;
-    const prior = attempt.current;
-    const id = prior !== null && prior.text === text && prior.key === key ? prior.id : mintRequestId((n) => crypto.getRandomValues(new Uint8Array(n)));
-    attempt.current = { id, text, key };
+    // The attempt is keyed by pin and lines: the server's replay key holds the pin, so a pin that moved under an open composer
+    // takes a new id, as an edited text or another section does.
     const where = draftKey(p.pin, heading.line, heading.lineEnd);
+    const prior = attempt.current;
+    const id = prior !== null && prior.text === text && prior.key === where ? prior.id : mint();
+    attempt.current = { id, text, key: where };
     setBusy(true);
     setStatus(null);
     const a = await api.sendDocComment({
@@ -94,7 +101,10 @@ export function CommentSheet(p: {
       return;
     }
     setStatus(sendRefusalSentence(a.word, a.programmes === undefined ? {} : { programmes: a.programmes }));
-    writeKey(where, JSON.stringify({ requestId: id, text }), tabStorage);
+    // A key-conflict means the id is spent on other content: the retry, and the kept draft, take a new one.
+    const keep = a.word === 'key-conflict' ? mint() : id;
+    attempt.current = { id: keep, text, key: where };
+    writeKey(where, JSON.stringify({ requestId: keep, text }), tabStorage);
     if (a.word === 'owner-changed') p.onDestination?.();
   };
 
@@ -127,6 +137,7 @@ export function CommentSheet(p: {
           aria-label={COMMENT_TEXT.action} onChange={(e) => setText(e.target.value)}
         />
         <span className="docs-row-note">{fillSentence(COMMENT_TEXT.left, { n: charsLeft(text) })}</span>
+        {p.off != null && sent === null && <p className="docs-note">{p.off}</p>}
         <p className="docs-note" role="status">{status}</p>
       </div>
     </Sheet>

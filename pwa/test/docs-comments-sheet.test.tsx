@@ -227,6 +227,46 @@ describe('a send, a refusal and a retry', () => {
     const third = (send.mock.calls[2]![0] as { requestId: string }).requestId;
     expect(third).not.toBe(ids[0]);
   });
+  it('mints a new id after key-conflict, so a retry is not refused again (review of SC4.2, I1)', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'key-conflict' });
+    await openComposer('plan');
+    type('same words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    expect(textArea().value).toBe('same words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    const ids = send.mock.calls.map((c: unknown[]) => (c[0] as { requestId: string }).requestId);
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).not.toBe(ids[0]);
+  });
+  it('mints a new id when the pin changes under an open composer (review of SC4.2, I1)', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'unavailable' });
+    const view = mount('plan');
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    await screen.findByText('Comment on this section');
+    await settle();
+    type('same words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    const moved: DocPin = { ...PIN, commit: 'b'.repeat(40) } as DocPin;
+    view.rerender(<div onKeyDown={parentKey}><DocComments project="project-a" pin={moved} source={'# Intro\n\n## Plan\n'} place="plan" open /></div>);
+    await settle();
+    await act(async () => { fireEvent.click(sendButton()); });
+    const calls = send.mock.calls.map((c: unknown[]) => c[0] as { requestId: string; pin: DocPin });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.pin).toEqual(moved);
+    expect(calls[1]!.requestId).not.toBe(calls[0]!.requestId);
+  });
+  it('turns Send off with the reason when the destination asked again after owner-changed has none (review of SC4.2, M2)', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'owner-changed' });
+    await openComposer('plan');
+    dest.mockResolvedValue({ ok: false, word: 'document-unowned' });
+    type('my words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    await settle();
+    expect(sendButton().disabled).toBe(true);
+    expect(screen.getAllByText('No programme owns this document.').length).toBeGreaterThan(0);
+    expect(textArea().value).toBe('my words');
+  });
   it('mints a new id when the section changes', async () => {
     send.mockResolvedValueOnce({ ok: false, word: 'unavailable' });
     await openComposer('plan');
@@ -264,6 +304,14 @@ describe('the list of this console\'s comments', () => {
     { ...ROW, id: 5, text: 'led words', label: 'Led', coordinator: 'lane-b' },
     { ...ROW, id: 6, state: 'answered', answeredAt: 3, text: null, answer: null, erasedAt: 9, label: 'Gone' },
   ];
+  it('gives an earlier day\'s comment its date, and today\'s its time only (review of SC4.2, M4)', () => {
+    const now = new Date(2026, 11, 2, 15, 0).getTime();
+    const today = new Date(2026, 11, 2, 9, 5).getTime();
+    const before = new Date(2026, 10, 28, 9, 5).getTime();
+    render(<CommentList comments={[{ ...ROW, at: today }, { ...ROW, id: 2, at: before, label: 'Other' }]} onNotify={() => {}} now={now} />);
+    expect(screen.getByText('09:05')).toBeTruthy();
+    expect(screen.getByText('2026-11-28 09:05')).toBeTruthy();
+  });
   it('draws nothing for an empty list', () => {
     const { container } = render(<CommentList comments={[]} onNotify={() => {}} />);
     expect(container.textContent).toBe('');

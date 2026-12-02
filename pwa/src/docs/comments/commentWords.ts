@@ -198,6 +198,18 @@ export function sentLine(row: SentFacts): string {
 export const notifyOffered = (row: Pick<DocCommentListRow, 'state' | 'erasedAt' | 'programmeEnded'>): boolean =>
   row.state === 'queued' && row.erasedAt === null && !row.programmeEnded;
 
+/** When a row's state began, in local time: `HH:MM` on the day of `now`, `YYYY-MM-DD HH:MM` on any other day, a dash for an
+ *  instant this build's `Date` cannot place. */
+export function commentWhen(ms: number, now: number): string {
+  const d = new Date(ms);
+  if (typeof ms !== 'number' || Number.isNaN(d.getTime())) return '—';
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const n = new Date(now);
+  const sameDay = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+  return sameDay ? time : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${time}`;
+}
+
 /** The section line of each row: "§ label", with " (line N)" when two rows of the list share a label. */
 export function listLabels(rows: readonly Pick<DocCommentListRow, 'label' | 'line'>[]): string[] {
   const seen = new Map<string, number>();
