@@ -1444,7 +1444,8 @@ function DeskPageDetails(p: {
           <LayoutRow />
         </div>
       )}
-      <DocCommentsMount project={page.project} path={page.path} file={p.file} body={p.body} place={p.place} open={p.toggle.open} />
+      {/* Keyed by the page (not the pin): another page mounts a fresh comment root, so its list never shows the last page's rows. */}
+      <DocCommentsMount key={pageHeadKey(page)} project={page.project} path={page.path} file={p.file} body={p.body} place={p.place} open={p.toggle.open} />
       <ArtifactList scope={{ project: page.project, section: page.section, path: page.path }} />
     </PageDetailsPanel>
   );

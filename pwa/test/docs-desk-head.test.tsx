@@ -280,6 +280,37 @@ describe('the desk head is one row and one dense line (desk-nav Part B)', () => 
     expect(dest).toHaveBeenCalledTimes(1);
   });
 
+  it("another page does not show the last page's comments: the desk's comment root is keyed by the page (review finding A1)", async () => {
+    atWidth(1280);
+    const rowA = {
+      id: 1, project: 'demo', pin: { kind: 'committed', commit: COMMIT_A, servedRef: SERVED, section: 'specs', path: 'a.md' }, line: 1, lineEnd: 1,
+      level: 2, label: 'Intro', programme: 'programme-a', state: 'queued', at: 1, readAt: null, answeredAt: null, erasedAt: null,
+      text: 'first page words', answer: null, sentTo: 'lane-a', coordinator: 'lane-a', programmeEnded: false,
+    };
+    vi.spyOn(api, 'docCommentDestination').mockResolvedValue({ ok: true, value: { programme: 'programme-a', coordinator: 'lane-a' } } as never);
+    const list = vi.spyOn(api, 'docComments').mockResolvedValueOnce({ ok: true, value: { ok: true, comments: [rowA], more: false } } as never);
+    const tree = treeOk({ entries: [entry('specs', 'a.md'), entry('specs', 'b.md')] });
+    const visitOn = (path: string): DocsVisit => ({
+      tree: { s: 'ok', answer: treeResponse(tree), receivedAt: Date.now() },
+      file: { s: 'ok', pin: { kind: 'committed', commit: COMMIT_A, servedRef: SERVED, section: 'specs', path }, answer: fileResponse('# T\n'), receivedAt: Date.now() },
+      freshness: { s: 'idle' }, updatedTo: null, pendingFragment: null,
+      ...NO_RANGE_VISIT, retryTree: vi.fn(), retryFile: vi.fn(), refreshManual: vi.fn(), fetchFromOrigin: vi.fn(), setFragment: vi.fn(),
+    });
+    const headOn = (path: string): ReactNode => (
+      <DocsHead page={pageAt(`/docs/demo/specs/${path}`)} visit={visitOn(path)} tree={tree} exportBody={{ kind: 'reader' }} />
+    );
+    const view = render(headOn('a.md'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more })); });
+    expect(await screen.findByText('first page words')).toBeTruthy();
+    // The other page's list never answers (a read that fails keeps the old rows the same way); its panel is opened again.
+    list.mockReturnValue(new Promise(() => {}));
+    view.rerender(headOn('b.md'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more })); });
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('first page words'), "the first page's comment row is gone").toBeNull();
+    expect(screen.queryAllByRole('button', { name: 'Notify the coordinator now' }), "and so is its Notify").toHaveLength(0);
+  });
+
   it("a directory's row has no Page details (SC5.2)", async () => {
     atWidth(1280);
     open('/docs/demo/specs/d/', fakeLoaders({ tree: okTree(treeOk({ entries: [entry('specs', 'd/x.md')] })) }));
