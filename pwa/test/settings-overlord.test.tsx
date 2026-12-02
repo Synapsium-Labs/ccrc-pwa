@@ -5,14 +5,19 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { RosterWire } from '../../shared/api';
 import type { DesignationView } from '../../shared/overlord-designation';
+import type { LadderWire } from '../../shared/overlord-ladder';
+import { SETTINGS_CARDS } from '../src/fleet/settingsText';
 import { ApiError, OVERLORD_PLACE_REFUSAL_TEXT, OVERLORD_SETTINGS_REFUSAL_TEXT, api } from '../src/lib/api';
 import { navigate } from '../src/lib/router';
 import { OVERLORD_SETTINGS_WORDS as W } from '../src/overlord/overlordSettingsWords';
+import { BODY_WORDS } from '../src/overlord/placeWords';
 import type { ReadState } from '../src/overlord/readState';
 import { OverlordSection } from '../src/screens/settings/OverlordSection';
 import { useFleetStore } from '../src/stores/fleet';
 import { useOverlordStore } from '../src/stores/overlord';
 import { TEST_ROSTER } from './rosterFixture';
+
+vi.mock('../src/lib/witness', async (orig) => ({ ...(await orig<typeof import('../src/lib/witness')>()), nudgeWitness: vi.fn() }));
 
 const AT = 1_700_000_000_000;
 const ID = 'lane-a-overlord';
@@ -48,6 +53,9 @@ const settle = async (): Promise<void> => { await act(async () => { await new Pr
 const card = (name: string): HTMLElement => document.querySelector<HTMLElement>(`[data-settings-card="${name}"]`)!;
 const controlsIn = (name: string): string[] =>
   [...(card(name)?.querySelectorAll('[data-settings-control]') ?? [])].map((e) => e.getAttribute('data-settings-control')!);
+/** The controls the moved body part draws in a card (wave 299): Start, Open, Rebind, Restart and Rebind anyway, by their own hook. */
+const bodyControlsIn = (name: string): string[] =>
+  [...(card(name)?.querySelectorAll('[data-overlord-control]') ?? [])].map((e) => e.getAttribute('data-overlord-control')!);
 const press = (control: string): void => { fireEvent.click(document.querySelector(`[data-settings-control="${control}"]`)!); };
 const confirmStep = async (): Promise<void> => {
   fireEvent.change(await screen.findByLabelText('Passphrase'), { target: { value: 'a passphrase' } });
@@ -66,6 +74,8 @@ beforeEach(() => {
   vi.spyOn(api, 'privateNameList').mockResolvedValue({ absent: true });
   act(() => {
     useFleetStore.setState({ roster: ROSTER, accountsHeard: true, refreshAccounts: vi.fn().mockResolvedValue('ok') });
+    // The session and ladder cards (wave 299) read these two: each case starts from no answer, so no case's read leaks into the next.
+    useOverlordStore.setState({ readiness: { state: 'loading' }, ladder: { state: 'loading' } });
     navigate('/settings/overlord');
   });
 });
@@ -95,10 +105,11 @@ describe('every card in each store state', () => {
     expect(card('accounts').querySelectorAll('[data-fact-control]').length).toBe(ROSTER.length * 4);
   });
 
-  it('none: "Start the Overlord first", with the place\'s Start link only', async () => {
+  it('none: "Start the Overlord first", and Start itself in its session\'s card (wave 299: no link to the place\'s Start)', async () => {
     show(answered(null));
     await settle();
-    expect(controlsIn('designation')).toEqual(['start-on-place']);
+    expect(controlsIn('designation')).toEqual([]);
+    expect(bodyControlsIn('session')).toEqual(['start']);
     expect(within(card('designation')).getByText(W.none)).toBeTruthy();
     expect(controlsIn('model')).toEqual([]);
     expect(within(card('model')).getByText(W.none)).toBeTruthy();
@@ -110,6 +121,7 @@ describe('every card in each store state', () => {
     show(answered(BOUND));
     await settle();
     expect(controlsIn('designation')).toEqual(['open-place', 'retire']);
+    expect(bodyControlsIn('session')).toEqual(['open', 'rebind']);
     expect(within(card('designation')).getByText(`Bound to ${ID} (term 2).`)).toBeTruthy();
     expect(card('designation').querySelector('[data-settings-owed]')).toBeNull();
     expect(controlsIn('model')).toEqual(['model-save']);
@@ -128,6 +140,141 @@ describe('every card in each store state', () => {
     for (const c of ['designation', 'model', 'account-set']) {
       expect(card(c).querySelector(`[data-settings-stale="${c}"]`)?.textContent, c).toBe(W.stale(AT));
     }
+  });
+});
+
+// Overlord wave 299 (the Throne Room is the session): Start, Open, Rebind, Restart and the ladder moved here from the place, as two
+// cards under the section's one step-up. Their own suites (`overlord-body-part`, `overlord-ladder-part`) pin every door's
+// behaviour on the parts themselves; these cases pin where the cards sit and that the step is drawn in the card that asked for it.
+const LADDER: LadderWire = {
+  ok: true, operatorRung: 'chat', operatorRungSource: 'set', effectiveRung: 'chat',
+  binding: [{ cause: 'unwitnessed-third', kind: 'latch', cap: 'advise', reading: 'standing', known: true }],
+  latches: [{ cause: 'unwitnessed-third', cap: 'advise', raisedAt: AT - 600_000, detail: '', known: true, narrowing: { state: 'done' } }],
+  conditions: [], readBy: [], lastChange: null,
+  rungs: [
+    { rung: 'off', available: true, needs: null }, { rung: 'chat', available: true, needs: null },
+    { rung: 'advise', available: true, needs: null }, { rung: 'full', available: false, needs: 'overlord-answer-v1' },
+  ],
+} as unknown as LadderWire;
+const withLadder = (): void => { act(() => useOverlordStore.setState({ ladder: { state: 'answered', at: AT, value: LADDER }, ladderSeq: 1, ladderIssued: () => 1 })); };
+
+describe('the moved controls: their cards, in the section\'s order', () => {
+  it('the cards, in order: the Overlord, its session, the autonomy ladder, then the rest as before', async () => {
+    show(answered(BOUND));
+    await settle();
+    expect([...document.querySelectorAll('[data-settings-card]')].map((c) => c.getAttribute('data-settings-card'))).toEqual(
+      ['designation', 'session', 'ladder', 'model', 'account-set', 'backstop', 'retention', 'accounts'],
+    );
+  });
+
+  it('the designation card\'s purpose no longer sends Start, Open and Rebind to the Throne Room', () => {
+    expect(SETTINGS_CARDS.overlord.designation.purpose).not.toMatch(/Throne Room/);
+    expect(SETTINGS_CARDS.overlord.session.purpose).toMatch(/Start/);
+    expect(SETTINGS_CARDS.overlord.ladder.purpose).toMatch(/Pause/);
+  });
+
+  it('every state draws the session card and the ladder card; an unread designation draws no body control', async () => {
+    for (const read of [answered(null), answered(BOUND), { state: 'loading' } as Read, { state: 'unmeasured', error: 'HTTP 503' } as Read]) {
+      show(read);
+      await settle();
+      expect(card('session'), read.state).not.toBeNull();
+      expect(card('ladder'), read.state).not.toBeNull();
+      if (read.state !== 'answered') expect(bodyControlsIn('session'), read.state).toEqual([]);
+      cleanup();
+    }
+  });
+
+  it('Rebind\'s step-up is drawn in the session card only, and Rebind runs again only when pressed', async () => {
+    const rebind = vi.spyOn(api, 'overlordRebind').mockRejectedValueOnce(stepUpRequired()).mockResolvedValue({ sessionId: ID, deadlineAt: AT });
+    show(answered(BOUND));
+    await settle();
+    fireEvent.click(within(card('session')).getByRole('button', { name: BODY_WORDS.rebind }));
+    await waitFor(() => expect(card('session').querySelector('[data-step-up]')).not.toBeNull());
+    expect(document.querySelectorAll('[data-step-up]')).toHaveLength(1);
+    await confirmStep();
+    await waitFor(() => expect(document.querySelector('[data-step-up]')).toBeNull());
+    expect(rebind).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(card('session')).getByRole('button', { name: BODY_WORDS.rebind }));
+    await waitFor(() => expect(rebind).toHaveBeenCalledTimes(2));
+    expect(rebind).toHaveBeenLastCalledWith(false, undefined);
+  });
+
+  it('"Rebind anyway" is offered in the session card on overlord-body-alive, with its sentence, behind the step-up', async () => {
+    const rebind = vi.spyOn(api, 'overlordRebind')
+      .mockRejectedValueOnce(new ApiError(409, { ok: false, error: 'overlord-body-alive' }))
+      .mockResolvedValue({ sessionId: ID, deadlineAt: AT });
+    show(answered(BOUND));
+    await settle();
+    fireEvent.click(within(card('session')).getByRole('button', { name: BODY_WORDS.rebind }));
+    await waitFor(() => expect(bodyControlsIn('session')).toContain('rebind-anyway'));
+    expect(within(card('session')).getByText(BODY_WORDS.forceSentence)).toBeTruthy();
+    fireEvent.click(within(card('session')).getByRole('button', { name: BODY_WORDS.rebindAnyway }));
+    await waitFor(() => expect(rebind).toHaveBeenCalledTimes(2));
+    expect(rebind).toHaveBeenLastCalledWith(true, { sessionId: ID, term: 2 });
+  });
+
+  it('Start sends the designate body from its card, and a refusal is drawn in that card', async () => {
+    const designate = vi.spyOn(api, 'overlordDesignate').mockRejectedValue(new ApiError(409, { ok: false, error: 'overlord-attempt-pending' }));
+    show(answered(null));
+    await settle();
+    fireEvent.click(within(card('session')).getByRole('button', { name: BODY_WORDS.start }));
+    await waitFor(() => expect(designate).toHaveBeenCalledTimes(1));
+    expect(await within(card('session')).findByRole('alert')).toBeTruthy();
+  });
+
+  it('Restart asks no step-up, from its card', async () => {
+    act(() => useOverlordStore.setState({ readiness: { state: 'answered', at: AT, value: { word: 'dead', since: AT, why: 'it measures dead', until: null, questionsGo: 'operator', restartable: true, strandCause: null } } }));
+    const restart = vi.spyOn(api, 'overlordRestart').mockResolvedValue({ sessionId: ID });
+    show(answered(BOUND));
+    await settle();
+    expect(bodyControlsIn('session')).toEqual(['open', 'rebind', 'restart']);
+    fireEvent.click(within(card('session')).getByRole('button', { name: BODY_WORDS.restart }));
+    await waitFor(() => expect(restart).toHaveBeenCalledTimes(1));
+    expect(document.querySelector('[data-step-up]')).toBeNull();
+  });
+
+  it('the ladder card draws a rung control per row of the read, and each latch with its Clear', async () => {
+    withLadder();
+    show(answered(BOUND));
+    await settle();
+    expect([...card('ladder').querySelectorAll('[data-rung]')].map((b) => b.getAttribute('data-rung'))).toEqual(['off', 'chat', 'advise', 'full']);
+    expect(card('ladder').querySelector('[data-latch="unwitnessed-third"]')).not.toBeNull();
+    expect(within(card('ladder')).getAllByRole('button', { name: /^Clear / })).toHaveLength(1);
+  });
+
+  it('a raise\'s step-up is drawn in the ladder card, and the raise runs again only when pressed', async () => {
+    withLadder();
+    const rung = vi.spyOn(api, 'overlordRung').mockRejectedValueOnce(stepUpRequired()).mockResolvedValue({ changed: true, rung: 'advise' });
+    show(answered(BOUND));
+    await settle();
+    fireEvent.click(card('ladder').querySelector('[data-rung="advise"]')!);
+    await waitFor(() => expect(card('ladder').querySelector('[data-step-up]')).not.toBeNull());
+    expect(document.querySelectorAll('[data-step-up]')).toHaveLength(1);
+    await confirmStep();
+    await waitFor(() => expect(document.querySelector('[data-step-up]')).toBeNull());
+    expect(rung).toHaveBeenCalledTimes(1);
+    fireEvent.click(card('ladder').querySelector('[data-rung="advise"]')!);
+    await waitFor(() => expect(rung).toHaveBeenCalledTimes(2));
+  });
+
+  it('a latch\'s Clear is a raise: its step-up is drawn in the ladder card', async () => {
+    withLadder();
+    const clear = vi.spyOn(api, 'clearLatch').mockRejectedValueOnce(stepUpRequired()).mockResolvedValue({ changed: true });
+    show(answered(BOUND));
+    await settle();
+    fireEvent.click(within(card('ladder')).getByRole('button', { name: /^Clear / }));
+    await waitFor(() => expect(card('ladder').querySelector('[data-step-up]')).not.toBeNull());
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+
+  it('lowering to Off lands in one tap, with no step', async () => {
+    withLadder();
+    const rung = vi.spyOn(api, 'overlordRung').mockResolvedValue({ changed: true, rung: 'off', narrowing: { state: 'done' } });
+    show(answered(BOUND));
+    await settle();
+    fireEvent.click(card('ladder').querySelector('[data-rung="off"]')!);
+    await waitFor(() => expect(rung).toHaveBeenCalledWith('off'));
+    expect(document.querySelector('[data-step-up]')).toBeNull();
   });
 });
 
