@@ -190,7 +190,8 @@ const docCommentRepoPath = (section: string, p: string): string =>
 /**
  * A section comment's envelope for the coordinator's read door (spec §7; plan SC3.2), the read's second renderer beside
  * `renderEnvelope` (D-9235, the second envelope renderer, with document text below its separator). ABOVE `--` stand only the server's facts: the comment id, the programme, the project, the commit, the
- * repository path (`docCommentRepoPath`, the path `git show` takes, only for a path the document grammar admits), the lines,
+ * repository path (`docCommentRepoPath`, the path `git show` takes, only for a path the document grammar admits that holds
+ * only the characters `isCommandSafeDocPath` allows), the lines,
  * the sign-in's hash, the state, and when it was answered or erased. BELOW it stand the data note, then what people wrote: the
  * document's path, ref and heading (its authors') and the comment (a reader's); an erased comment shows no comment at all.
  *
