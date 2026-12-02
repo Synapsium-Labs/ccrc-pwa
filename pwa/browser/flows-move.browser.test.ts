@@ -11,7 +11,7 @@
 //   alone and both on one step, the ring at 3:1 or more on the step's fill;
 // - a moved step is an unsaved change, Save draft sends one PUT carrying its place, and nothing publishes;
 // - at 390 a touch drag moves the step and neither the page nor the diagram's own box scrolls, and the tap after it selects;
-//   a one-finger touchstart on a step is held, a two-finger one (a pinch) is not;
+//   a one-finger touchmove on a step is held, and a pinch's touches (its touchstarts and its two-finger moves) are not;
 // - nothing scrolls sideways, and the page throws nothing.
 // A walk on a real phone is not made here (the task note names it as a known limit).
 //
