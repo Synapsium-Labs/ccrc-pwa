@@ -181,6 +181,46 @@ describe('SC4.4: a section comment from the page reader, in a real Chrome', () =
     }
   }, 180_000);
 
+  // SC5.0e (review 4659): the compact row's form, through the real head. A reader opened at a desk width keeps its frame's own
+  // bar, so narrowing it below 600 px draws the compact row over a ready reader, whose Page details button opens the panel that
+  // holds Comment. There an Escape that bubbles to the head would close Page details (`PhoneHead`'s handler acts on an Escape
+  // from anywhere in the panel), so the composer's Escape must stop at the comments component.
+  it('the compact row: Escape closes the composer and leaves Page details open', async () => {
+    const d = doors();
+    const app = await openApp(browser, { width: 1280, skin: SKINS[0]!.id, theme: 'light', tab: 'console' }, { api: {}, fleetFrames: [] });
+    try {
+      const page = app.page;
+      await answerDoors(app, d, SECTION, NAME);
+      await page.goto(`${server.origin}${PATH}#part-3`, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(
+        () => document.querySelector('.docs-head.docs-full') !== null && document.querySelector('.docs-reader iframe') !== null
+          && document.querySelector('.doc-formatting') === null,
+        undefined, { timeout: 90_000 },
+      );
+      await page.setViewportSize({ width: 412, height: 844 });
+      const more = page.locator('.docs-head.docs-compact:not(.docs-one-bar) .docs-compact-bar .docs-more');
+      await more.waitFor({ timeout: 30_000 });
+      await more.click();
+      await expect.poll(() => more.getAttribute('aria-expanded'), { timeout: 10_000 }).toBe('true');
+      const details = page.locator('.docs-compact .docs-more-panel');
+      const comment = details.getByRole('button', { name: 'Comment', exact: true });
+      await expect.poll(() => comment.isEnabled(), { timeout: 30_000 }).toBe(true);
+      await comment.click();
+      const composer = page.getByRole('dialog', { name: 'Comment on this section', exact: true });
+      await composer.waitFor({ timeout: 30_000 });
+      await composer.getByPlaceholder('Plain text. 2000 characters at most.').fill(TEXT);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => composer.count(), { timeout: 10_000 }).toBe(0);
+      await page.waitForTimeout(400);
+      expect(await more.getAttribute('aria-expanded'), 'Escape left Page details open').toBe('true');
+      expect(await details.isVisible(), 'the panel is still shown').toBe(true);
+      expect(await page.locator('.docs-head.docs-one-bar').count(), 'still the compact row, not the one bar').toBe(0);
+      expect(app.errors).toEqual([]);
+    } finally {
+      await app.ctx.close();
+    }
+  }, 180_000);
+
   it.each(PHASES)('%s: a document with no owner says why, and Comment opens nothing', async (phase) => {
     const d = doors();
     d.destination = { status: 409, body: { ok: false, error: 'document-unowned' } };
