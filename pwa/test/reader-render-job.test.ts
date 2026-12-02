@@ -325,4 +325,24 @@ describe('answerRenderJob: the headings job (SC4.1)', () => {
     posts({ id: 9, kind: 'render', src, headings: true });
     expect(parseCalls).toBe(1);
   });
+
+  it('the job\'s ids are the ids the page shows: the same as a highlighted render with item words, and a print render\'s', () => {
+    // A fence (highlighting), a repeated title (the slugger), an item heading (the item words) and a quoted heading.
+    const doc = '# Plan\n\n```ts\nconst a = 1;\n```\n\n## Tasks\n\n## Tasks\n\n### Task 1: one\n\nStatus: open\n\n> ## Quoted\n';
+    const out = posts({ id: 10, kind: 'render', src: doc, headings: true })[0]!.outcome;
+    if (out.kind !== 'headings') throw new Error(out.kind);
+    const shown = (o: unknown): string[] => {
+      const r = o as { kind: string; result: { html: string } };
+      if (r.kind !== 'rendered') throw new Error(r.kind);
+      return [...r.result.html.matchAll(/<h[1-6][^>]*\sid="([^"]*)"/g)].map((m) => m[1]!);
+    };
+    const page = shown(posts({ id: 11, kind: 'render', src: doc, reader: { itemFields: ['Status'], itemHeadings: ['Task'] } })[0]!.outcome);
+    const print = shown(posts({ id: 12, kind: 'render', src: doc, print: true })[0]!.outcome);
+    const ids = out.headings.map((h) => h.id);
+    expect(ids).toEqual(['plan', 'tasks', 'tasks-1', 'task-1-one']);
+    for (const id of ids) {
+      expect(page, id!).toContain(id);
+      expect(print, id!).toContain(id);
+    }
+  });
 });
