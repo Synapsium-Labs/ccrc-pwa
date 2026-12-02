@@ -98,7 +98,7 @@ async function rig(over: Partial<{ line: CensusLine; seeded: boolean }> = {}): P
     launch: { value: ran(JSON.stringify(launchLineOf([]))) }, launchRuns: 0,
     gate: { refuse: false, refuseStepUpOnly: false }, fleet: { sessions: [] }, roles: { value: null }, wall: { value: 5_000 },
     pins: { value: new Map() }, state: { value: { ccdVerbs: [KIT_HOMES_CAP] } }, dbWired: { value: true }, token: { value: BOX_TOKEN },
-    ring: new GatewayShadowRing(4_000),
+    ring: new GatewayShadowRing(() => 4_000),
   };
   const gate: AccountGate = (_req, reply, ask) => {
     r.asks.push(ask);

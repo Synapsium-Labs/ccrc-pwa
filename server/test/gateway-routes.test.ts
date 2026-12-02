@@ -465,8 +465,10 @@ describe('a refused call charges no budget', () => {
 
 describe('the record (GatewayShadowRing)', () => {
   it('keeps the newest verdicts, newest first, up to its size, and counts every one since it was made', () => {
-    const ring = new GatewayShadowRing(7);
+    let wall = 7;
+    const ring = new GatewayShadowRing(() => wall);
     for (let i = 0; i < GATEWAY_RECORD_SIZE + 5; i += 1) {
+      if (i === 1) wall = 99;   // read once, at the first record: a later clock moves nothing
       ring.record({ at: i, launch: { kind: 'hand', id: HAND }, service: 'linear', tool: 'linear_issue', lane: 'shadow', outcome: i % 2 === 0 ? 'pass' : 'kit-lacks-service' });
     }
     const v = ring.view();
@@ -474,6 +476,22 @@ describe('the record (GatewayShadowRing)', () => {
     expect(v.last[0]!.at).toBe(GATEWAY_RECORD_SIZE + 4);
     expect(v.counts).toEqual({ pass: 103, 'kit-lacks-service': 102 });
     expect(v.since).toBe(7);
+  });
+
+  it('registering the doors reads no clock: a server is built before every rig hands it one', async () => {
+    // CI's fast run on the first push measured it: ten server shards red, every rig with no `deps.time` failing in buildServer
+    // at the ring's construction. The clock is read at the first record or view, as every other route reads it at a request.
+    const app = Fastify({ logger: false });
+    const now = vi.fn((): number => { throw new Error('the clock was read at registration'); });
+    const { ring } = registerGatewayRoutes(app, {
+      mailToken: () => PROXY_TOKEN, attribute: async () => ({ ok: true }), io: { readFileMeasured: async () => ({ ok: false, reason: 'absent' }) },
+      registryDir: REG, lane: () => 'shadow', linear: vi.fn(), now,
+    });
+    directs.push(app);
+    await app.ready();
+    expect(now).not.toHaveBeenCalled();
+    now.mockReturnValue(42);
+    expect(ring.view().since).toBe(42);
   });
 
   it('keeps no caller free text: an unknown service or tool is recorded as empty', async () => {

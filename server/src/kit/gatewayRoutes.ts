@@ -76,16 +76,25 @@ export interface GatewayDeps {
 export class GatewayShadowRing {
   private readonly rows: GatewayRecordRow[] = [];
   private readonly counts = new Map<string, number>();
-  constructor(private readonly since: number, private readonly size: number = GATEWAY_RECORD_SIZE) {}
+  private began: number | null = null;
+  /** `clock` is read once, at the first record or view, never when the ring is made: a server is built before every rig hands it
+   *  a clock, and registration reads none (as every other route's clock). */
+  constructor(private readonly clock: () => number, private readonly size: number = GATEWAY_RECORD_SIZE) {}
+
+  private since(): number {
+    if (this.began === null) this.began = this.clock();
+    return this.began;
+  }
 
   record(row: GatewayRecordRow): void {
+    this.since();
     this.rows.unshift(row);
     if (this.rows.length > this.size) this.rows.length = this.size;
     this.counts.set(row.outcome, (this.counts.get(row.outcome) ?? 0) + 1);
   }
 
   view(): GatewayRecordView {
-    return { counts: Object.fromEntries(this.counts), last: this.rows.map((r) => ({ ...r, launch: { ...r.launch } })), since: this.since };
+    return { counts: Object.fromEntries(this.counts), last: this.rows.map((r) => ({ ...r, launch: { ...r.launch } })), since: this.since() };
   }
 }
 
@@ -120,7 +129,7 @@ const offered = (service: string, tool: string): { service: string; tool: string
 export function registerGatewayRoutes(app: FastifyInstance, deps: GatewayDeps): { ring: GatewayShadowRing } {
   // One budget state and one record per server, held here between calls.
   let budget: BudgetState = emptyBudgetState();
-  const ring = new GatewayShadowRing(deps.now());
+  const ring = new GatewayShadowRing(deps.now);
 
   /** Each door's options: the outer limiter, Fastify's body refusals in ccrc's words, and the token check on `onRequest`. The
    *  verdict is computed in the registration itself, which names its route, so the census reads each door as a box-token lane. */
