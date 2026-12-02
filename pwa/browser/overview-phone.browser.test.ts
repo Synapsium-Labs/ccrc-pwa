@@ -347,3 +347,123 @@ describe('a short phone, 360 x 520 (wave D)', () => {
     }, 60_000);
   }
 });
+
+// WAVE H IN THE SHEET, at 390 (fix round 1, review 4681 F2; the desk's 1440 and 1100 are `overview-card.browser.test.ts`'s):
+// the sections fold from their headings by a tap and by Enter and Space, folded to the heading line only; a fold kept across
+// a reload; the chevron by the pointer the page has. The sheet's foldable sections are Session (open by default), Routing
+// and Lane (folded): on a phone the chat keeps its tasks, mail and helpers strips, so the sheet draws no list, and "four
+// rows, then See all" cannot be driven here (the wave H note's Not measured list says so; the desk's cases drive it). The
+// harness gives every phone width a touch screen, so the mouse case opens a desk-width context and narrows it to 390 x 844
+// (the short phone's way), which keeps a fine pointer that can hover.
+
+describe.each(SKINS)('the sheet\'s sections fold from their headings in %s at 390 (wave H)', (skin) => {
+  const fold = (name: string) => `${SHEET} .insp-fold:has(.insp-fold-name:text-is("${name}"))`;
+  const state = (page: Page, name: string) => page.evaluate((a) => {
+    const b = [...document.querySelectorAll<HTMLButtonElement>(`${a.sheet} .insp-fold`)]
+      .find((x) => x.querySelector('.insp-fold-name')?.textContent === a.name)!;
+    const body = document.getElementById(b.getAttribute('aria-controls')!)!;
+    return { expanded: b.getAttribute('aria-expanded'), bodyHeight: body.getBoundingClientRect().height, hidden: body.hidden };
+  }, { sheet: SHEET, name });
+  const chevron = (page: Page) => page.evaluate((sheet) => getComputedStyle(
+    [...document.querySelectorAll(`${sheet} .insp-fold`)]
+      .find((x) => x.querySelector('.insp-fold-name')?.textContent === 'Routing')!.querySelector('.insp-fold-chevron')!,
+  ).visibility, SHEET);
+  /** The sheet open, its sections drawn, vaul's entrance over. */
+  const openSheet = async (page: Page, by: 'tap' | 'click' = 'tap'): Promise<void> => {
+    await (by === 'tap' ? page.locator(HANDLE).tap() : page.locator(HANDLE).click());
+    await page.waitForSelector(`${SHEET} .insp-fold`);
+    await page.waitForTimeout(500);
+  };
+  const go = async (page: Page): Promise<void> => {
+    await page.goto(`${server!.origin}/s/${ID}`);
+    await page.waitForFunction((text) => document.body.textContent?.includes(text) === true, LAST_TEXT, { timeout: 20_000 });
+    await page.waitForSelector(HANDLE, { timeout: 20_000 });
+    await page.waitForTimeout(600);
+  };
+
+  it('Routing opens and folds by a tap, Enter and Space; folded, its heading line only', async () => {
+    const { ctx, page, errors } = await openApp(browser!, { skin, theme: PHOSPHOR, width: 390 }, FIXTURE);
+    try {
+      await go(page);
+      await openSheet(page);
+      expect(await state(page, 'Routing'), 'folded by default').toEqual({ expanded: 'false', bodyHeight: 0, hidden: true });
+      await page.locator(fold('Routing')).tap();
+      const open = await state(page, 'Routing');
+      expect(open.expanded).toBe('true');
+      expect(open.bodyHeight, 'opened, its body is drawn').toBeGreaterThan(0);
+      await page.locator(fold('Routing')).focus();
+      await page.keyboard.press('Enter');
+      expect((await state(page, 'Routing')).expanded, 'Enter folds it').toBe('false');
+      await page.keyboard.press('Space');
+      expect((await state(page, 'Routing')).expanded, 'Space opens it').toBe('true');
+      await page.keyboard.press('Space');
+      expect(await state(page, 'Routing')).toEqual({ expanded: 'false', bodyHeight: 0, hidden: true });
+      expect(await page.locator(SHEET).count(), 'the sheet stays open').toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  it('a fold is kept across a reload', async () => {
+    const { ctx, page, errors } = await openApp(browser!, { skin, theme: PHOSPHOR, width: 390 }, FIXTURE);
+    try {
+      await go(page);
+      await openSheet(page);
+      await page.locator(fold('Routing')).tap();
+      await page.locator(fold('Session')).tap();
+      expect((await state(page, 'Routing')).expanded).toBe('true');
+      expect((await state(page, 'Session')).expanded).toBe('false');
+      await page.reload();
+      await page.waitForFunction((text) => document.body.textContent?.includes(text) === true, LAST_TEXT, { timeout: 20_000 });
+      await page.waitForSelector(HANDLE, { timeout: 20_000 });
+      await page.waitForTimeout(600);
+      await openSheet(page);
+      expect((await state(page, 'Routing')).expanded, 'Routing, after a reload').toBe('true');
+      expect((await state(page, 'Session')).expanded, 'Session, after a reload').toBe('false');
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  it('on the phone\'s touch screen the chevron always shows', async () => {
+    const { ctx, page } = await openApp(browser!, { skin, theme: PHOSPHOR, width: 390 }, FIXTURE);
+    try {
+      await go(page);
+      expect(await page.evaluate(() => matchMedia('(hover: none), (pointer: coarse)').matches), 'the page has a touch screen').toBe(true);
+      await openSheet(page);
+      expect(await chevron(page), 'at rest, on a touch screen').toBe('visible');
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  it('with a mouse at 390 the chevron shows under the pointer and on keyboard focus, and is hidden at rest', async () => {
+    const { ctx, page } = await openApp(browser!, { skin, theme: PHOSPHOR, width: 1100 }, FIXTURE);
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await go(page);
+      expect(await page.evaluate(() => matchMedia('(hover: hover) and (pointer: fine)').matches), 'a mouse').toBe(true);
+      expect(await page.evaluate(() => document.querySelector('.session-pane')?.getAttribute('data-overview')), 'the sheet').toBe('sheet');
+      await openSheet(page, 'click');
+      await page.mouse.move(0, 0);
+      expect(await chevron(page), 'at rest').toBe('hidden');
+      await page.locator(fold('Routing')).hover();
+      expect(await chevron(page), 'under the pointer').toBe('visible');
+      await page.mouse.move(0, 0);
+      expect(await chevron(page), 'the pointer gone').toBe('hidden');
+      // Keyboard focus: Tab on from Session's heading, through whatever its body holds, until Routing's heading has it.
+      await page.locator(fold('Session')).focus();
+      for (let i = 0; i < 16; i += 1) {
+        await page.keyboard.press('Tab');
+        if (await page.evaluate(() => document.activeElement?.querySelector('.insp-fold-name')?.textContent === 'Routing')) break;
+      }
+      expect(await page.evaluate(() => document.activeElement?.querySelector('.insp-fold-name')?.textContent), 'Tab reached Routing')
+        .toBe('Routing');
+      expect(await chevron(page), 'on keyboard focus').toBe('visible');
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+});

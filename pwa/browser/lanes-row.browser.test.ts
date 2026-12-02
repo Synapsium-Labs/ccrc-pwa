@@ -594,7 +594,9 @@ describe("the meter's inset ring reaches the Helpers section on the session scre
           await page.locator('.chat-head [data-command="toggle-overview"]').click();
           // The card's Helpers section starts folded (desktop polish wave 221): it opens from its heading.
           const fold = page.locator('#overview [data-section="helpers"] .insp-fold[aria-expanded="false"]');
-          await fold.waitFor({ timeout: 20_000 }).then(() => fold.click(), () => undefined);
+          // A hard wait (review 4681): a missing fold button fails here, at its cause.
+          await fold.waitFor({ timeout: 20_000 });
+          await fold.click();
         }
         const section = await page.waitForSelector('.helpers-strip', { timeout: 20_000 }).then(() => true, () => false);
         expect(section, "the session socket's workflows frame did not reach the Helpers section").toBe(true);

@@ -147,11 +147,13 @@ describe('the Helpers section\'s place, by width', () => {
         return {
           hidden: r.querySelector('.helper-line2')?.classList.contains('sr-only') === true,
           titled: (r.getAttribute('title') ?? '').length > 0,
-          oneLine: what.getBoundingClientRect().height <= 1.5 * parseFloat(getComputedStyle(what).lineHeight),
+          // The row's text line, its label (`.helper-what`), only: a running row's progress meter stays under it, a bar and
+          // not text (review 4681 A2), and is not what this measures.
+          labelOneLine: what.getBoundingClientRect().height <= 1.5 * parseFloat(getComputedStyle(what).lineHeight),
         };
       }), CARD_HELPERS);
       expect(rows.length, 'running rows drawn').toBeGreaterThan(0);
-      for (const r of rows) expect(r).toEqual({ hidden: true, titled: true, oneLine: true });
+      for (const r of rows) expect(r).toEqual({ hidden: true, titled: true, labelOneLine: true });
       await page.locator('.chat-head [data-command="toggle-overview"]').click();
       await page.waitForFunction(() => document.querySelector('#overview[data-open="false"]') !== null);
       await page.waitForTimeout(300);
@@ -262,24 +264,11 @@ const WIDE_FIXTURE: AppFixture = {
   },
 };
 
-/** In `root`'s Helpers section: every fact, or word of a state group, that its width split across two lines, and every state
- *  group that took two lines. */
-const railLines = (page: Page, root: string): Promise<{ split: string[]; twoLine: string[] }> => page.evaluate((root) => {
-  const scope = document.querySelector(root);
-  if (scope === null) return { split: ['no section'], twoLine: [] };
-  const shown = (e: Element): boolean => getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0;
-  const tall = (e: Element): boolean => e.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(e).lineHeight);
-  const split = [...scope.querySelectorAll('.helper-fact:not(.helper-state), .helper-state .helper-word')]
-    .filter((g) => shown(g) && tall(g)).map((g) => g.textContent ?? '');
-  const twoLine = [...scope.querySelectorAll('.helper-state')].filter((g) => shown(g) && tall(g)).map((g) => g.textContent ?? '');
-  return { split, twoLine };
-}, root);
-
 // Review 3123 F13 measured a state group wider than the 320 card's line breaking between its words. Since wave 221 (spec
 // §2.7, the coordinator's ruling on the card's helper rows) the card's row is one line and its line 2 is visually hidden,
-// so the wide group is read, not drawn: this case now holds that, and that no fact or word the eye sees splits.
+// so the wide group is read, not drawn: this case now holds that, and that the label the eye sees is one line.
 describe('the 1600 px card\'s rows (review 3123 F13, session helpers HF2; one line since wave 221)', () => {
-  it('the wide row is one line, its state group read but not drawn and in its title; no drawn fact or word splits', async () => {
+  it('the wide row is one line, its state group read but not drawn and in its title', async () => {
     const { ctx, page, errors } = await openSession(view(1600), WIDE_FIXTURE);
     try {
       expect(await place(page)).toEqual({ card: true, column: false, aboveComposer: false, sideScroll: 0 });
@@ -294,13 +283,13 @@ describe('the 1600 px card\'s rows (review 3123 F13, session helpers HF2; one li
         return {
           read: r.querySelector('.helper-line2.sr-only')?.textContent?.includes('Verify readers') === true,
           titled: (r.getAttribute('title') ?? '').includes('Verify readers'),
-          oneLine: what.getBoundingClientRect().height <= 1.5 * parseFloat(getComputedStyle(what).lineHeight),
+          // The label's one line (`.helper-what`); the meter under a running row is a bar, not text (review 4681 A2).
+          labelOneLine: what.getBoundingClientRect().height <= 1.5 * parseFloat(getComputedStyle(what).lineHeight),
         };
       });
-      expect(wide).toEqual({ read: true, titled: true, oneLine: true });
-      const r = await railLines(page, `${CARD_HELPERS} .helpers-rows`);
-      // The hidden line 2 is clipped to one pixel and does not wrap (the pwa's sr-only), so a drawn split would be the eye's.
-      expect(r.split, 'no fact or word splits across lines').toEqual([]);
+      expect(wide).toEqual({ read: true, titled: true, labelOneLine: true });
+      // Review 4681: the facts-and-words split scan this case used to run read only line 2, which the card now hides, so it
+      // could not fail; it is gone. What the eye sees is the label's one line above.
       expect(errors).toEqual([]);
     } finally {
       await ctx.close();
