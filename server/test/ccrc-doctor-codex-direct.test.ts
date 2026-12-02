@@ -417,6 +417,8 @@ describeCodex('ccrc doctor: codex, a direct lane\'s rows (codex bridge Stage 2, 
       'BOX_ENV_FILE="$HOME/.ccrc/ccrc.env"',
       'CCRC_CODEX_READY_S=1',
       'CX_LITELLM=45010', 'CX_PROXY=45011',
+      // The checks file sets the proved command names when it is sourced; a cut function needs them set here.
+      'DR_CCRC=ccrc DR_CCD=ccd',
       checksFunction('_dr_join'),
       checksDecl('CODEX_LANE_BINS'),
       ccrcLine(/^CODEX_TIERS=.*$/m, 'CODEX_TIERS='),

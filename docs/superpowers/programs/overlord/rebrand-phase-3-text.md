@@ -65,10 +65,21 @@ On a box where `overlord-api` (or `overlord`, or `ovd`) is foreign or absent:
 
 `ccd/ccrc-doctor-checks` asks the decider once, when `cmd_doctor` sources it, through `_dr_proved_name`: `DR_CCRC` holds
 `overlord` or `ccrc`, and `DR_CCD` holds `ovd` or `ccd`. Every check's subshell reads the same two words. A tree with no
-decider, a decider that fails, or an answer that is not a plain name leaves the old name. The command words in verdict and
-remedy text are written `$DR_CCRC <verb>` and `$DR_CCD <verb>`. Comments, the commands doctor itself runs, patterns, path
-forms (`$HOME/.local/bin/ccd`), product nouns ("a bug in ccrc", "every ccd session") and `ccd`'s parsed output prefixes
-stay as they are. `ccrc-api` appears in doctor's text only as a path or a noun, so doctor asks no name for it.
+decider, a decider that fails, or an answer that is not a plain name leaves the old name.
+
+A command the reader is told to run is written `$DR_CCRC <verb>` or `$DR_CCD <verb>`: a remedy, a "run:", a "re-run", a
+quoted command to type, and a sentence about what such a command does ("`ccrc expose` writes all three"). Each of these
+keeps the name that actually ran:
+
+- a line that reports what doctor itself, a timer or an event ran ("ccd caps did not answer", "'ccrc models' refused",
+  "the last ccrc token sync", "ccrc history status --json exited", "a deliberate stop (ccd stop, …)", the sweep that
+  "runs ccd carry-dedupe", "ran the shipped tree's 'ccrc wrappers'");
+- comments, the commands doctor runs, patterns, path forms (`$HOME/.local/bin/ccd`), product nouns ("a bug in ccrc",
+  "every ccd session") and `ccd`'s parsed output prefixes.
+
+`ccrc-api` appears in doctor's text only as a path or a noun, so doctor asks no name for it. The edit was a sweep of
+about 260 lines by a subagent, reviewed line by line for quoting; the first suite run showed it had also renamed
+descriptions, and those 20 occurrences were put back.
 
 The healthy doctor fixture places `ccd` and an `ovd` link, and no `overlord`. So on it the `ccd` remedies read `ovd` and
 the `ccrc` remedies read `ccrc`, and the suites that pin a `ccd` remedy changed with it (listed under "What ran").
@@ -146,17 +157,50 @@ substring. The assertion is kept.
 
 ## The new guards, and their mutation rows
 
-MUTATION_ROWS
+Each row was made with the edit tool, measured red through `ccrc test` with the file run alone, and restored with
+`git checkout` of that one file before the next row.
+
+| Row | Mutation | Red cases |
+|---|---|---|
+| (a) the verb's ours arm | `name` prints the old name on `ours` | `ccrc-second-names`: ours. `ccrc-doctor-second-names`: ours, and the placed-names half of the no-decider case |
+| (b) the verb's other arm | `name` prints the second name on every verdict that is not `ours` | `ccrc-second-names`: foreign; absent, idle, stale and unmeasured. `ccrc-doctor-second-names`: foreign, absent |
+| (c) absent read as ours | the verb's test is `!= foreign` in place of `= ours` | `ccrc-second-names`: absent, idle, stale and unmeasured. `ccrc-doctor-second-names`: absent |
+| (d) doctor's fallback | `_dr_proved_name` prints nothing, not the old name, when the decider gives no answer | `ccrc-doctor-second-names`: the no-decider case |
+| (e) doctor judges a name itself | `DR_CCRC=overlord`, the decider never asked | `ccrc-doctor-second-names`: 6 cases, the foreign, owed and stamped WARNs of PR B's describe among them, and foreign, absent and the no-decider case |
+| (f) the placeholder sentence (F6) | the remedy's tag sentence is dropped where the stamp names no version | `ccrc-doctor-second-names`: the foreign and the owed WARN, and the ours case |
 
 ## What ran
 
-WHAT_RAN
+Every suite ran through `ccrc test`, one file at a time with at most two workers, on fixture homes only. The shell lint
+ratchet never ran.
+
+- **First full pass, red.** The first sweep also renamed lines that describe a command doctor or a timer ran. Seven
+  suites went red on that: caps-reader, pane-scope-stop, carry-copies, kit-launch, exposure, fleet-box and codex-host.
+  Those lines were put back (`doctor-descriptions-keep-the-name-that-ran`). The remedies in exposure, fleet-box and
+  codex-host that tell the reader to run `ccd` were re-pinned to `ovd`, which the healthy fixture places. Green on re-run:
+  caps-reader 13, pane-scope-stop 4, carry-copies 18, kit-launch 12, exposure 34, fleet-box 23 and codex-host 60, the
+  last three filtered to the describes that hold those pins. Also green: model-advance 112.
+- **Second pass, the rest of the doctor suites and the readers named in the plan.** Green: artifacts 24, auto-memory 13,
+  browser-mcp 7, cap-floor 17, codex 118, core-auth 98 (12 skipped), core 118 (3 skipped), fleet-wrappers 74, fleet 115,
+  graphify 72, overlord-journals 23, overlord-mods 32, quiz 15, session-path 40, sigstore-root 14, test-slice 5, testbox 12,
+  pool-name-parity 22, doctor-cadence 49, doctor-box-token 284, approvals-doctor 9, ccd-land-probe-doctor 5,
+  ccrc-install-landing 59, ccrc-update-phases 257 (8 skipped), rebrand-command-names 17, growth-check 63,
+  ccrc-second-names 14, ccrc-doctor-second-names 15.
+  Three files were red. Two of them, codex-fix (11) and codex-direct (1), copy doctor functions into a shell of their own
+  without sourcing the file, so `DR_CCRC` was unbound under `set -u`. Their harnesses now set both names to the old ones,
+  and they re-ran green: codex-fix 76 and codex-direct 124. The third, core-state, timed out once under load and re-ran
+  green alone: 74.
+- **Shellcheck**, on the changed shell files alone: `ccd/ccrc-second-names` 0 findings, as on main; `ccd/ccrc-doctor-checks`
+  68, against 69 on main. `bash -n` is clean on both.
 
 ## Departures
 
 - `doctor-asks-once-at-source`: the brief says each renderer asks once per run. Doctor asks when `cmd_doctor` sources the
   checks file, not inside `cmd_doctor`, because `ccd/ccrc` is held by run 4658. The effect is the same: one ask per doctor
   run, before any check.
+- `doctor-descriptions-keep-the-name-that-ran`: the ruling says remedies print the proved name. A verdict that reports
+  a command doctor or a timer ran keeps the name that ran, because naming `ovd` for a call made as `ccd` would misstate
+  what happened. Only commands the reader is to run move.
 - `doctor-api-name-not-asked`: doctor asks no name for `ccrc-api`. Its two mentions in printed text are a path and a
   noun, so there is nothing to print by a proved name.
 
@@ -165,3 +209,5 @@ WHAT_RAN
 - The session hook refused a read-only `diff` run after a `cd` into a directory held in a variable, because it could not
   resolve the directory and a deny rule names files under one it might be. Nothing ran. It was redone once with literal
   absolute paths, as a read.
+- The same refusal, for the same reason, met a `grep` of test logs after a `cd` into a directory held in a variable. It
+  was redone once with a literal path, as a read.
