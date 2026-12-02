@@ -20,7 +20,7 @@ claim, the code and the README agree, and it is left for the next pull request t
 
 ## 2. The move of `branchOfPin` (approved by the coordinator, mail 46790)
 
-`71f017ef31` moves `branchOfPin` from `server/src/coord/docCommentsRoutes.ts` to `shared/docComments.ts` with its text
+`71f017ef31` moves `branchOfPin` from `server/src/coord/docCommentsPolicy.ts` to `shared/docComments.ts` with its text
 unchanged: the routes import it, and the owner test's import is its only changed test line (`70b59ae55f` corrects that test's
 header citation). Why the composer needs it: the destination is asked with the branch the send derives, from one function,
 so the reader's question and the server's check cannot disagree on the branch.
@@ -40,12 +40,17 @@ so the reader's question and the server's check cannot disagree on the branch.
   page's own caps with highlighting off; `markdownRunner.ts` posts the flag only when it is set; `ReaderFrame.tsx` and
   `printWords.ts` gain the outcome's case. D-9238 records why it is a flag and not a job kind.
 
-| File | Red | Green |
-|---|---|---|
-| `pwa/test/render-tree.test.ts` | 7 failed (17) | 17 passed |
-| `pwa/test/reader-render-job.test.ts` | 4 failed (32) | 32 passed |
-| `pwa/test/markdown-runner.test.ts` | 4 failed (22) | 22 passed |
-| `pwa/test/doc-comment-heading-lines.test.ts` | 1 failed (90) | 90 passed |
+Re-measured in fix round 1 (review 4647 F5; the table this replaces had its counts on the wrong rows). Red: each file as
+`99e003189c` wrote it, run against that commit's parent's source in a scratch worktree. Green: each file at `99e003189c`, and on
+this round's tree after `f15f9a4012` (the composer items, in other files, under way; the only change to the four files and
+their sources since is one comment line in the heading-lines test, A6).
+
+| File | Red (`99e003189c`'s tests, parent's source) | Green at `99e003189c` | Green at `f15f9a4012` |
+|---|---|---|---|
+| `pwa/test/render-tree.test.ts` | 4 failed (32) | 32 passed | 32 passed |
+| `pwa/test/reader-render-job.test.ts` | 4 failed (22) | 22 passed | 23 passed (`85a660102c`'s case) |
+| `pwa/test/markdown-runner.test.ts` | 1 failed (90) | 90 passed | 90 passed |
+| `pwa/test/doc-comment-heading-lines.test.ts` | 7 failed (17) | 17 passed | 17 passed |
 | `server/test/doc-comments-heading.test.ts` | | 39 passed |
 | pwa and server typecheck | | 0 errors |
 
@@ -150,7 +155,8 @@ head refactor (one panel owner for two heads) that rules again on four standing 
 ## 9. The drawer (#4013)
 
 Not on `main` at the fetch that began SC4.4 (`origin/HEAD` at `bc5c616a08`), so this wave merges nothing of it and adds no
-drawer case: the coordinator carries the drawer's cases. No case here measures the drawer.
+drawer case: the coordinator carries the drawer's cases. No case here measures the drawer. (Fix round 1 merged #4013 and adds
+the drawer's Comment case at 390 px: section 12.)
 
 ## 10. Slips and sightings
 
@@ -191,3 +197,72 @@ in 476 s. The new browser file ran again after the text box's rule changed: 6 pa
 
 In all: **151 files, 5,377 passed, 2 expected fail, 90 skipped**. No load sighting in these runs. `main` was not merged into
 this branch: no absorption trigger fired, and #4013 was not on `main` when SC4.4 began.
+
+## 12. Fix round 1 (review 4647; the coordinator's rulings, mail 46970)
+
+Mail 46970 is also the ruling that approves the second shared move (the line check to `shared/docHeadingLines.ts`, beside
+`branchOfPin`'s, section 2) and the two files the purity guard gained (`shared/docHeadingLines.ts` and `shared/unprintable.ts`
+in its `SHARED_FILES`). The plan's SC4 file scope now names every file this wave touched.
+
+- **0a** (`2c64371bc7`): `server/src/coord/envelope.ts` is byte-identical to `main` again (`git diff --quiet 6aab8f4f77 -- <file>`):
+  the doc comment carried from SC3's review goes; the judge's `rules-mixed` named that file alone.
+- **0b** (`22976b48ef`): `main` merged at `6aab8f4f77`, which carries #4013 (the drawer); the probe exited 0.
+- **F7** (`426b35477c`, pin `f15f9a4012`): the two base64url functions move unchanged from `lib/passkey.ts` to a new pure
+  `lib/base64url.ts`, which imports nothing; `passkey.ts` imports and re-exports them (its ceremony and tests are unchanged:
+  `confirm-its-you` 34, `auth-passkey` 43, `docs-images` 107); `commentWords.ts` imports the pure home, so section 11's
+  docs-images fix (the encoder from `passkey.ts`) is superseded. The pin reuses the purity guard's closure walk, from the words
+  module, over the edges that load a module at run time (a new `runtimeOnly` argument skips a whole `import type`, which loads
+  nothing; `docs/failures.ts` names the adapter's error type that way, and the worker's cases still walk every edge). Red with
+  the words importing `lib/passkey` again (1 failed of 44), green with the pure home (44 passed). **A9** in the same commit: the
+  line check imports only `./unprintable.js`, and the tree renderer is its one importer in the closure.
+- **F1** (`b17fc2ae39`): for `unreachable` and `unreadable`, the client's own two words, the line says it is not known whether
+  the comment was sent and that the text is kept; every word the server answered keeps "Nothing was sent". An unedited retry
+  reuses the request id; an edit after an unknown outcome takes a new one, and the sheet says before the send that this may be
+  a second comment. The decision is `commentWords.ts#outcomeUnknown` and `#maybeSecondComment`. Red 3 words and 3 sheet cases.
+- **F2** (`a3853770cf`): `DocCommentsMount` no longer keys `DocComments` by the pin; the composer holds the pin and the source
+  it opened on, the sheet sends with that pin, and the headings job runs over that source (once per opened source, never
+  restarted while the composer is open). A re-listing that moves the pin still asks the destination and reads the list again.
+  The cases go through the mount: the sheet, its text, its picked section and its request id survive a moved pin, a send
+  carries the opened pin, and an accepted send reads the list again. Red 5 (four new cases, and SC4.2's I1 case, which pinned
+  the old remount, rewritten to the ruled behaviour).
+- **F3a** (`1151b5db72`): the page's place is read once, when the composer opens; a place that names a heading still loading
+  settles on it when the headings arrive, and a Back or Forward after the open does not move the select. Red 3.
+- **F3b**: not built. D-9249 records it in the plan: Back does not close the composer first, so it leaves the page or closes
+  the drawer, and the composer and any text no send refused go with it.
+- **A1** (`9480128e57`): the `too-large` sentence names the document (over what the comment door reads) and suggests no
+  shortening. Red 1.
+- **A2** (`7510438aee`): `counterLine` replaces `charsLeft` (one definition): "{n} left" up to the limit, then how many are over
+  the limit of 2000 and that shortening sends it; Send stays off. Red 2 words, 1 sheet.
+- **A3** (`ee54b525e5`): while the destination is asked again (after `owner-changed`, or for a moved pin), Send is off and the
+  recipient line says it is checking; an `off` answer shows its reason and no recipient. Red 2 (the third case, a new
+  recipient on a ready answer, passed before).
+- **0c** (`e0c675d4b8`): the drawer at 390 px, in `pwa/browser/docs-comments.browser.test.ts`: Comment in the drawer's Page
+  details, enabled once the destination answered; the composer a dialog above the drawer (a tap at its text box's centre reaches
+  the box, polled while the sheet slides in: an unpolled read was red once, during the slide) with the focus inside it; Escape
+  closes the composer and leaves the drawer and Page details open. It pins behaviour the reviewer measured, so it was not red
+  first. A mutant that drops `DocComments`' Escape stop survives this case (in the real drawer the Escape stops before it reaches
+  the panel) and reds the jsdom sheet case that pins the stop (1 failed of 50). The file: 7 passed, twice in a row.
+- **Words**: F4 and A5 the README (`2a483d9975`); F6 and A4 the census entry and the tap header (`a1465e5ce0`; census 13,
+  tap 110); A6 the plan's SC1-M1, SC1-M2 and D-9219 cites and the heading-lines test header (`4cdb15c5c7`); A7 section 2
+  (`branchOfPin` moved from `docCommentsPolicy.ts`); F5 section 3's table, re-measured; A8 the plan's SC4 scope.
+- The composer items were built by one implementer, one commit each, red first, and every diff was read before the next step.
+  After them: words 38, sheet 50, control census 13, literal census 5, markup census 11, design-system boundary 17; pwa and
+  server typecheck 0 errors.
+
+**The whole pwa jsdom suite** (at `4cdb15c5c7`, after the merge of `main`, local, two workers, load 2.2): **756 files, 25,074
+passed, 2 skipped (25,076)**, in 458 s. This is the round's first full run, and it was green.
+
+**On the test box** (at `4cdb15c5c7`): rings, single-definition, every comment server file, anchors and citations, the
+comment client verbs and the plain-note rule, **85 files, 2,218 passed, 1 skipped**.
+
+**The whole browser suite, locally, one shard at a time** (at `4cdb15c5c7`, Chrome 153, two workers, `--shard=i/4`):
+
+| Shard | Files | Tests | Time | Load at start |
+|---|---|---|---|---|
+| 1/4 | 38 passed | 1,681 passed, 1 expected fail, 17 skipped | 967 s | 4.4 |
+| 2/4 | 38 passed | 1,396 passed, 10 skipped | 732 s | 5.0 |
+| 3/4 | 38 passed | 1,148 passed, 1 expected fail, 42 skipped | 608 s | 6.6 |
+| 4/4 | 38 passed | 1,196 passed, 23 skipped | 855 s | 5.5 |
+
+In all: **152 files, 5,421 passed, 2 expected fail, 92 skipped** (one file more than section 11's, the drawer's from #4013).
+No load sighting. After the runs, `origin/HEAD` was still `6aab8f4f77`, so no second absorption.
