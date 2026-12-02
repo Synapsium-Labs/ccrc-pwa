@@ -317,7 +317,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /**
      * THE FOUR PASSKEY CEREMONIES (Task 8). Wire shapes only — the WebAuthn
      * ceremony itself lives in `lib/passkey.ts`, which is the one module that
-     * touches `navigator.credentials` and the one place base64url is spoken.
+     * touches `navigator.credentials`; base64url is spoken in `lib/base64url.ts`.
      *
      * The REGISTER pair requires a live session (the server gates it: enrolling
      * a key is something only someone already signed in may do). The ASSERT pair
