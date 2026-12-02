@@ -66,13 +66,15 @@ function disarmedCopy(): string {
 let DISARMED: string | null = null;
 const disarmed = (): string => (DISARMED ??= disarmedCopy());
 
-function runCheck(b: Box, checks = CHECKS_SRC, locale = 'C'): Run {
+/** `ask` runs doctor's ask for the proved names first, as `cmd_doctor` does, and prints what it set to stderr. */
+function runCheck(b: Box, checks = CHECKS_SRC, locale = 'C', ask = false): Run {
   const bin = join(b.home, 'bt-bin');
   mkdirSync(bin, { recursive: true });
   for (const n of ['python3', 'stat']) {
     try { symlinkSync(realBin(n), join(bin, n)); } catch { /* already linked by an earlier run on this box */ }
   }
-  const script = ['set -uo pipefail', `. ${shq(CCRC_SRC)}`, `. ${shq(checks)}`, '_check_box-token'].join('\n');
+  const asked = ask ? ['_dr_ask_names', `printf 'names %s %s\\n' "$DR_CCRC" "$DR_CCD" >&2`] : [];
+  const script = ['set -uo pipefail', `. ${shq(CCRC_SRC)}`, `. ${shq(checks)}`, ...asked, '_check_box-token'].join('\n');
   const r = spawnSync(BASH, ['-c', script], {
     encoding: 'utf8', env: { HOME: b.home, PATH: bin, LC_ALL: locale, TMPDIR: join(b.home, 'tmp') },
   });
@@ -825,6 +827,28 @@ describe('doctor box-token: a retirement in grace is not a retirement past its h
     expect(out).toMatch(/^FAIL box-token: server: retire-overdue:30 — /);
     expect(out).not.toContain('in grace');
     expect(out).not.toContain('retired value refused');
+  });
+});
+
+// The rebrand to Overlord, phase 3, the text (remedies-for-another-machine-keep-the-old-names): doctor's ask proves a
+// name for THIS box only, so the server's two arms that send the reader to the fleet box name the old command even on
+// a server where `overlord` is ours.
+describe('doctor box-token: a remedy run on the fleet box keeps the old name where overlord is ours here', () => {
+  it.each([
+    ['proof-unmeasured', (b: Box) => editState(b, (s) => { s.lastSync = { at: now() - MIN, word: 'proof-unmeasured', transport: 'https' }; })],
+    ['fleet-behind', (b: Box) => editState(b, (s) => { s.fleetConfirmed = ID_OLD; })],
+  ] as const)('server: %s', (_word, plant) => {
+    const b = box({ role: 'server' });
+    plant(b);
+    const bin = join(b.home, '.local', 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'ccrc'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    symlinkSync('ccrc', join(bin, 'overlord'));
+    const r = runCheck(b, CHECKS_SRC, 'C', true);
+    expect(r.stderr).toContain('names overlord ');
+    const remedy = r.stdout.split('\n').find((l) => l.startsWith('  remedy: ')) ?? '';
+    expect(remedy, r.stdout).toMatch(/^ {2}remedy: run ccrc doctor on the fleet box/);
+    expect(remedy).not.toMatch(/overlord|\bovd\b/);
   });
 });
 

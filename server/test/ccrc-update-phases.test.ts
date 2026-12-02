@@ -4604,21 +4604,27 @@ describe('ccrc update: the projection (role-aware reader, --channel)', () => {
     expect(localUrls(home)[0]).toBe(`local://${home}/releases/download/v2.1.0/SHA256SUMS`);
   });
 
-  // THE SECOND-NAMES REMEDY ON A MANAGED CONVERGED BOX (rebrand phase 3 PR B, review 4649 F1). Doctor's `second-names`
-  // check and `ccd/ccrc-second-names` print `--to <the version this box runs> --downgrade --force` for a refused or owed
-  // name. On a managed box at rest (`desired none`, the case below) a bare or force-only update dies at target
-  // resolution before it reads `--force`; the printed form names its target, so it resolves from `--to`, fetches that
-  // release and runs its staged install, the spine that places the names. `--downgrade` is inert here (the box is at its
-  // floor) and lets the same form through on a box below its floor after a restored update.
-  itLinux('the second-names remedy form (--to the running version, --downgrade, --force) resolves a target on a managed converged box; --force alone does not', () => {
+  // THE SECOND-NAMES REMEDY ON A MANAGED (`desired none`), CONVERGED BOX (rebrand phase 3 PR B, review 4649 F1; the
+  // placement wording carries, review 4656 F2). Doctor's `second-names` check and `ccd/ccrc-second-names` print
+  // `--to <the version this box runs> --downgrade --force` for a refused or owed name. On a managed box at rest a bare or
+  // force-only update dies at target resolution before it reads `--force`; the printed form names its target, so it
+  // resolves from `--to`. The staged tree carries the box's own sha (`selfConvergedTree`), so the box is converged:
+  // without `--force` the same `--to` stops at "nothing to do", and `--force` is what runs the staged install, the spine
+  // that places the names. `--downgrade` is inert here (no floor is planted) and lets the same form through on a box
+  // below its floor (after a rollback, a hand downgrade or a restored update).
+  itLinux('the second-names remedy form (--to the running version, --downgrade, --force) reinstalls a managed (`desired none`), converged box; --force alone resolves nothing, and --to without --force does nothing', () => {
     const home = managedFleetBox('ccrc-update-intent-none-remedy-');
-    writeFileSync(join(home, '.ccrc', 'installed'), 'oldsha0000000000000000000000000000000000\n');   // plantOldBox's stamp sha: converged
+    writeFileSync(join(home, '.ccrc', 'installed'), 'oldsha0000000000000000000000000000000000\n');   // plantOldBox's stamp sha
     plantIntent(home, intentDoc({ desired: 'none', desiredStable: 'none' }));
-    packRelease(home, stubTree(home, { version: 'v1.0.0' }), { tag: 'v1.0.0', latest: false });
+    packRelease(home, selfConvergedTree(home, 'v1.0.0', 'oldsha0000000000000000000000000000000000'), { tag: 'v1.0.0', latest: false });
     const forceOnly = runUpdate(home, ['--force']);
     expect(forceOnly.code).toBe(1);
     expect(forceOnly.stderr).toMatch(/^ccrc: update: the control plane resolves no target for this box \(desired none\) — .*; name one with --to <tag>$/m);
     expect(localUrls(home)).toEqual([]);
+    const control = runUpdate(home, ['--to', 'v1.0.0', '--downgrade']);
+    expect(control.code, `stderr: ${control.stderr}\nstdout: ${control.stdout}`).toBe(0);
+    expect(control.stdout).toMatch(/^update: this box already runs v1\.0\.0 \(\S+\) and that install completed — nothing to do \(pass --force to reinstall\)$/m);
+    expect(existsSync(join(home, 'staged-ccrc-argv')), 'without --force the staged install does not run').toBe(false);
     const r = runUpdate(home, ['--to', 'v1.0.0', '--downgrade', '--force']);
     expect(r.stderr).not.toMatch(/resolves no target/);
     expect(localUrls(home)[0]).toBe(`local://${home}/releases/download/v1.0.0/SHA256SUMS`);
