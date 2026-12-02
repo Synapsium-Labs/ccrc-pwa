@@ -607,7 +607,9 @@ describe('the strip names the gate holding a delivery (D-792)', () => {
 // exactly as it was. RED FIRST, both ways:
 //   the chat strip opened by default, or its rows titled ................... "the chat's strip, without rowsOnly, is as it was"
 //   the card's strip with a head, a fold of its own, a row left out ........ "rowsOnly draws every row open, no head, each titled"
-//   a second renderer of the head's marks ..................................... "the head's marks are MailMarks"
+//   the head's marks drifting from the one renderer ......................... "the head's marks are MailMarks"
+//   marks computed over the first rows only ................................. "the marks read every delivery"
+//   the marks starting a second clock beside the host's ..................... "MailMarks given a now starts no timer"
 //   a card mail row with no leading icon, or a chat row given one .............. "rowsOnly rows lead with the mail icon"
 //   the card's mail list a nested scroller, or the chat strip uncapped ......... "rowsOnly drops the strip height cap"
 describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
@@ -635,7 +637,8 @@ describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
   });
 
   // Review 4681 F1: the card's folded Mail heading draws the marks, so there is ONE renderer of them, `MailMarks`, and the
-  // chat strip's head draws it too.
+  // chat strip's head draws it too. What this guards (review 4694 F8): the head's marks drifting from that one renderer.
+  // A faithful second copy in the head would pass it; the guard against a second copy is the single export the card uses.
   it("the head's marks are MailMarks, the one renderer the card's Mail heading draws too", () => {
     const mixed = [
       m({ id: 1, deliveryId: 1, state: 'queued', attempts: 3, lastError: 'draft-present' }),
@@ -650,6 +653,40 @@ describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
     const head = headMarks.map((e) => e.outerHTML);
     cleanup();
     expect(marks(render(<MailMarks mail={mixed} now={T0} />).container).map((e) => e.outerHTML)).toEqual(head);
+  });
+
+  // Review 4694 F8: the marks read EVERY delivery, so a held and a blocked delivery past the fourth row are marked; a
+  // computation over the first OVERVIEW_ROWS would miss both.
+  it('the marks read every delivery: a held and a blocked one past the fourth row are marked', () => {
+    const SIX = [
+      ...Array.from({ length: 4 }, (_, i) => m({ id: 10 + i, deliveryId: 10 + i, subject: `plain ${i}` })),
+      m({
+        id: 14, deliveryId: 14, state: 'delivered', lastGate: 'not-idle', gateCount: MAIL_GATE_HELD_COUNT,
+        gateSince: T0 - MAIL_GATE_HELD_MS - 1_000, gateAt: T0 - 10_000,
+      }),
+      m({ id: 15, deliveryId: 15, state: 'queued', attempts: 3, lastError: 'draft-present' }),
+    ];
+    const { container } = render(<MailMarks mail={SIX} now={T0} />);
+    expect([...container.querySelectorAll('.mail-strip-blocked-mark, .mail-strip-held-mark')].map((e) => e.textContent))
+      .toEqual(['blocked', 'held 1']);
+  });
+
+  // Review 4694 F4: a host that hands the marks its clock (the card's Mail section, the chat strip's head) gets no
+  // second timer from them; without one they keep their own, as the strip does.
+  it('MailMarks given a now starts no timer; without one it keeps its own', () => {
+    const real = window.setInterval;
+    let started = 0;
+    window.setInterval = ((...args: Parameters<typeof window.setInterval>) => { started += 1; return real(...args); }) as typeof window.setInterval;
+    try {
+      const given = render(<MailMarks mail={MAIL} now={T0} />);
+      expect(started, 'given a now').toBe(0);
+      given.unmount();
+      const own = render(<MailMarks mail={MAIL} />);
+      expect(started, 'without one').toBe(1);
+      own.unmount();
+    } finally {
+      window.setInterval = real;
+    }
   });
 
   // Review 4681 A3 (spec §2.7, list rows lead with an icon): in the card each mail row leads with the mail icon, hidden

@@ -595,6 +595,38 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     expect(screen.getByRole('button', { name: 'Mail 2' })).toHaveAttribute('aria-expanded', 'false');
   });
 
+  // Review 4694 F4: the heading's marks and the rows under it read ONE clock. The heading mounts folded and the rows only
+  // when Mail opens, so two clocks would start at two times; near the held threshold the heading could say "held 1" over
+  // rows that say no such thing, or the other way round.
+  it('the heading\'s marks and the open rows read one clock, near the held threshold', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    try {
+      const T0 = Date.UTC(2026, 11, 2, 12, 0, 0);
+      vi.setSystemTime(T0);
+      act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: markedMail({
+        state: 'delivered', lastGate: 'not-idle', gateCount: MAIL_GATE_HELD_COUNT,
+        gateSince: T0 - MAIL_GATE_HELD_MS + 10_000, gateAt: T0,
+      }) }));
+      // Mail folded: the heading's marks are drawn now, the rows are not; nothing is held yet.
+      const { container } = render(<MailSection fold />);
+      expect(screen.getByRole('button', { name: 'Mail 2' })).toHaveAttribute('aria-expanded', 'false');
+      // Twenty seconds on (past the threshold, before the next 30 s tick) the operator opens Mail.
+      vi.setSystemTime(T0 + 20_000);
+      fireEvent.click(screen.getByRole('button', { name: /^Mail 2/ }));
+      const fold = screen.getByRole('button', { name: /^Mail 2/ });
+      expect(fold).toHaveAttribute('aria-expanded', 'true');
+      const heldInHeading = (fold.textContent ?? '').includes('held');
+      const heldInRows = container.querySelector('.mail-strip-row .mail-strip-held') !== null;
+      expect(heldInRows, 'the rows say what the heading says').toBe(heldInHeading);
+      // At the next tick (the fake clock keeps a timer's remaining 30 s across the system time set above) both say held.
+      act(() => { vi.advanceTimersByTime(30_000); });
+      expect(screen.getByRole('button', { name: 'Mail 2 held 1' })).toHaveAttribute('aria-expanded', 'true');
+      expect(container.querySelector('.mail-strip-row .mail-strip-held')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('Tasks rows are one line in the card: the description visually hidden but read, both in the row\'s title', () => {
     act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: PLAN }));
     const { container, unmount } = render(<TasksSection fold />);

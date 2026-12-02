@@ -286,9 +286,10 @@ function statusArm(item: MailSummary, held: { gate: string; forMs: number } | nu
 /** THE MARKS over EVERY delivery: `parked` (or, with none parked, `blocked`) and `held N`. ONE renderer, drawn in the
  *  head of this strip and beside the Mail count of the overview card, folded or open (desktop polish wave 221, review 4681 F1), so
  *  the two can never say different things. A word each, with its title; the host styles them. Nothing when there is
- *  nothing to mark. `now` as `MailStrip`'s. */
+ *  nothing to mark. `now` as `MailStrip`'s: a host that draws the marks and the rows passes the one clock it hands the
+ *  rows (review 4694 F4), and given one the marks start no timer of their own. */
 export function MailMarks({ mail, now: nowProp }: { mail: readonly MailSummary[]; now?: number }): ReactNode {
-  const tick = useNow(30_000);
+  const tick = useNow(30_000, nowProp === undefined);
   const now = nowProp ?? tick;
   const parked = mail.some(isParked);
   const heldCount = mail.filter((item) => statusArm(item, heldGate(item, now)) === 'held').length;

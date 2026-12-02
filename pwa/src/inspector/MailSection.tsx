@@ -11,17 +11,21 @@
 // fold over mail, so the strip draws its rows open with no head of its own (`rowsOnly`), each row titled with its one
 // line, which the card cuts with an ellipsis. Mail starts folded, so the heading draws the strip head's own marks over
 // every delivery (`MailMarks`: parked or blocked, and held N) beside the count, folded and open (review 4681 F1, the
-// coordinator's ruling), and every row's own status line says which delivery they mean.
+// coordinator's ruling), and every row's own status line says which delivery they mean. The heading's marks and the rows
+// read ONE clock, the section's, which it hands to both (review 4694 F4): the heading is drawn folded and the rows only when
+// Mail opens, so two clocks would start at two times and could disagree near the held threshold.
 // The suites' section passes nothing: the chat's strip, a head closed by default, and no count.
 import { useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
-import { MailMarks, MailStrip } from '@ccrc/ui';
+import { MailMarks, MailStrip, useNow } from '@ccrc/ui';
 import type { SessionStore } from '../stores/session';
 import { InspectorSection } from './InspectorSection';
 import { useInspectorSession } from './useInspectorSession';
 
 function MailBody({ store, fold }: { store: SessionStore; fold: boolean }): ReactNode {
   const mail = useSyncExternalStore(store.subscribe, () => store.getState().mail);
+  // 30 s, the strip's own tick; only the card's section keeps a clock here, the rail's strip keeps its own.
+  const now = useNow(30_000, fold && mail.length > 0);
   if (mail.length === 0) return null;
   return (
     <InspectorSection
@@ -29,9 +33,9 @@ function MailBody({ store, fold }: { store: SessionStore; fold: boolean }): Reac
       title="Mail"
       count={fold ? mail.length : undefined}
       fold={fold ? 'mail' : undefined}
-      marks={fold ? <MailMarks mail={mail} /> : undefined}
+      marks={fold ? <MailMarks mail={mail} now={now} /> : undefined}
     >
-      <MailStrip mail={mail} rowsOnly={fold} />
+      <MailStrip mail={mail} rowsOnly={fold} now={fold ? now : undefined} />
     </InspectorSection>
   );
 }
