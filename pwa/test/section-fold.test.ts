@@ -8,6 +8,8 @@
 //   a toggle that loses the other sections' words ................. "a toggle keeps every other section's word"
 //   a private window that cannot fold ............................. "storage that throws still folds for the visit"
 //   a refused write that storage's stale word then overrides ...... "a refused write: the page's choice holds"
+//   a write after a refused one that drops the refused choice ...... "a write after a refused one stores the folds in force"
+//   a page's old choices re-applied over another tab's newer word .. "a write that took forgets the page's choices"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { FOLDABLE_SECTIONS, SECTION_FOLDED_BY_DEFAULT } from '../src/inspector/overviewWords';
@@ -92,5 +94,26 @@ describe('useSectionFold', () => {
     act(() => { window.dispatchEvent(new StorageEvent('storage', { key: SECTION_FOLDS_KEY })); });
     expect(result.current[0], 'storage\'s word, after another tab wrote').toBe(false);
     unmount();
+  });
+
+  it('a write after a refused one stores the folds in force, so the refused choice is kept', () => {
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    act(() => { setSectionFolded('tasks', true); });
+    set.mockRestore();
+    act(() => { setSectionFolded('pr', true); });
+    expect(readSectionFolded('tasks'), 'the refused choice, after the next write took').toBe(true);
+    expect(JSON.parse(window.localStorage.getItem(SECTION_FOLDS_KEY)!)).toEqual({ tasks: 'folded', pr: 'folded' });
+  });
+
+  it('a write that took forgets the page\'s choices, so a later refused write does not re-apply them over another tab\'s word', () => {
+    act(() => { setSectionFolded('tasks', true); });
+    // Another tab opens Tasks.
+    window.localStorage.setItem(SECTION_FOLDS_KEY, '{"tasks":"open"}');
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: SECTION_FOLDS_KEY })); });
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    act(() => { setSectionFolded('pr', true); });
+    expect(readSectionFolded('pr'), 'this page\'s refused choice').toBe(true);
+    expect(readSectionFolded('tasks'), 'the other tab\'s newer word').toBe(false);
+    set.mockRestore();
   });
 });

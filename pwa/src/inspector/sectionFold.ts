@@ -7,14 +7,16 @@
 //
 // WHAT STORAGE MAY SAY: a known section's `open` or `folded`. Anything else (text that is not JSON, another shape, an
 // unknown section, another word) reads that section's default, and the stored text is left as it is until the next
-// toggle, which writes the sections it could read plus the one toggled. Every read and write goes through the one storage
-// port (`lib/storage.ts`, D-7190), which guards each one and says when a read threw or a write was refused.
+// toggle, which writes the folds in force (the sections it could read, with this page's choices over them after a refused
+// write) plus the one toggled. Every read and write goes through the one storage port (`lib/storage.ts`, D-7190), which
+// guards each one and says when a read threw or a write was refused.
 //
-// THE PAGE'S CHOICES: each toggle is also kept in a module value, as `stripExpanded.ts` keeps its one. They answer in two
-// cases only. (1) Storage is unreadable: a section reads this page's choice if it made one, else its default, so a
-// private window still folds for the visit. (2) A write was REFUSED (reads still working): storage then holds a stale
-// word, so this page's choices are authoritative over it until another tab writes the key (a `storage` event) or a
-// later write of this page succeeds. Otherwise storage wins, so a fold another tab stored is followed.
+// THE PAGE'S CHOICES: each toggle is also kept in a module value, as `stripExpanded.ts` keeps its one, and forgotten when a
+// write takes, since storage then holds them. They answer in two cases only. (1) Storage is unreadable: a section reads
+// this page's choice if it made one, else its default, so a private window still folds for the visit. (2) A write was
+// REFUSED (reads still working): storage then holds a stale word, so this page's choices since its last write that took
+// are authoritative over it until another tab writes the key (a `storage` event) or a later write of this page succeeds.
+// Otherwise storage wins, so a fold another tab stored is followed.
 import { useCallback, useSyncExternalStore } from 'react';
 import { pageStorage, readKey, UNREADABLE, writeKey } from '../lib/storage';
 import {
@@ -51,10 +53,12 @@ export function readSectionFolded(id: FoldableSection): boolean {
 /** Fold or open `id`: the page's choice always, storage when it takes it. Every mounted section is told. */
 export function setSectionFolded(id: FoldableSection, folded: boolean): void {
   const word: FoldWord = folded ? 'folded' : 'open';
+  const next: SectionFolds = { ...folds(), [id]: word };
   pageChoices = { ...pageChoices, [id]: word };
-  const s = stored();
-  const base = s === UNREADABLE ? {} : s;
-  writeRefused = !writeKey(SECTION_FOLDS_KEY, JSON.stringify({ ...base, [id]: word }));
+  writeRefused = !writeKey(SECTION_FOLDS_KEY, JSON.stringify(next));
+  // Storage now holds every fold in force, this page's choices included, so they are forgotten: a later refused write
+  // must not re-apply them over a word another tab stores in between.
+  if (!writeRefused) pageChoices = {};
   for (const notify of [...listeners]) notify();
 }
 
