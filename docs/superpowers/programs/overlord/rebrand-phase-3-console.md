@@ -96,6 +96,8 @@ Mutation rows, measured by hand on the file alone:
 | the `boxTokenWords.ts` entry's `sentence` in `OLD_NAME_KEEPS` changed so it no longer matches | red: 3 cases (the probe case, the census, the stale keep) |
 | a new unrelated line `<code>ccrc rollout</code>` in `FleetHostBanner.tsx` (fix round 1) | red: 1 case, the banner keep's count (`expected 3 to be 2`) |
 | a new unrelated sentence naming `ccrc rollback --to` in `refusalWords.ts` (fix round 1) | red: 1 case, the census, naming the line |
+| the comparison inside `miscounted`, the one count guard, deleted (fix round 2) | red: 1 case, the new-line case, which runs the guard over the tree plus its probe |
+| the literal arm of `keeps` changed to a substring match (fix round 2) | red: 1 case, its negative probe (the kept rollout command inside a longer sentence in the banner's file) |
 
 ## Departures, by slug
 

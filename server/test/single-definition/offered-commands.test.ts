@@ -547,6 +547,11 @@ const keeps = (k: OldNameKeep, h: OldHit): boolean => {
   return false;
 };
 const keptBy = (h: OldHit): OldNameKeep | undefined => OLD_NAME_KEEPS.find((k) => keeps(k, h));
+/** The one count guard (review 4673 F1): each keep whose number of excused hits in `hits` is not its `count`. */
+const miscounted = (hits: readonly OldHit[]): string[] => OLD_NAME_KEEPS.flatMap((k) => {
+  const n = hits.filter((h) => keeps(k, h)).length;
+  return n === k.count ? [] : [`${k.file}: "${k.sentence ?? k.literal}" excuses ${n}, counted ${k.count}`];
+});
 const OLD_HITS: OldHit[] = SHOWN_FILES.flatMap((f) => oldHitsOf(f.file, f.source));
 const oldCheck = (src: string, file = 'probe.tsx'): OldHit[] => oldHitsOf(file, src).filter((h) => keptBy(h) === undefined);
 
@@ -585,9 +590,9 @@ describe('the console names the new commands; an old name stands only where a bo
         expect(k.sentence.trim().split(/\s+/).length, `OLD_NAME_KEEPS ${k.file}: "${k.sentence}" is more than the two words`).toBeGreaterThan(2);
       }
       expect(k.count, `OLD_NAME_KEEPS ${k.file}: "${words}" counts its lines`).toBeGreaterThan(0);
-      expect(OLD_HITS.filter((h) => keeps(k, h)).length, `OLD_NAME_KEEPS ${k.file}: "${words}" excuses ${k.count}`).toBe(k.count);
       expect(k.why.split(/\s+/).length, `OLD_NAME_KEEPS ${k.file}: "${words}" says why`).toBeGreaterThan(5);
     }
+    expect(miscounted(OLD_HITS)).toEqual([]);
   });
 
   it('a new line carrying a kept command in a kept file is red, even where a keep\'s words cover it (review 4672 F1)', () => {
@@ -595,8 +600,11 @@ describe('the console names the new commands; an old name stands only where a bo
     const probe = 'const e = <p>Run <code>ccrc rollout</code> now.</p>;';
     const hits = oldHitsOf(banner.file, probe);
     expect(hits.map((h) => keeps(banner, h))).toEqual([true]);
-    // Its words cover the new line, but the file would then hold one more than the keep counts.
-    expect(OLD_HITS.filter((h) => keeps(banner, h)).length + hits.length).not.toBe(banner.count);
+    // Its words cover the new line, but the file then holds one more than the keep counts: the one count guard says so.
+    expect(miscounted([...OLD_HITS, ...hits])).toEqual([`${banner.file}: "ccrc rollout" excuses 3, counted ${banner.count}`]);
+    // A literal keep excuses only a hit whose whole text it is; the same command inside longer text in its file is red
+    // (review 4673 F2).
+    expect(oldCheck("const s = 'Run ccrc rollout now.';", banner.file)).toHaveLength(1);
     // A sentence keep covers only its own sentence; the bare command elsewhere in its file is red.
     expect(oldCheck("const s = 'Run ccrc update --to v1 by hand.';", 'pwa/src/lib/refusalWords.ts')).toHaveLength(1);
   });
