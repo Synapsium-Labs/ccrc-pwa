@@ -338,7 +338,7 @@ Each row is measured red, then restored from a saved copy. The failing count is 
 | W88-M2 | `ccd/ccd` | an unaddressable name not dropped | `ccd-docs-where` |
 | W88-M3 | `ccd/ccd` | the path passed as a pathspec, not a literal | `ccd-docs-where` |
 | W88-M4 | `ccdsource.ts` | the `ccdCan` gate skipped for `docs-where` | `docs-source-where` |
-| W88-M5 | `ccdsource.ts` | a carrier's name not held to the bare grammar | `docs-source-where` |
+| W88-M5 | `policy.ts` (`whereShapeOk`, the answer's one shape check, which the adapter and B4's route both use) | a carrier's name not held to the bare grammar | `docs-source-where` |
 | W88-M6 | `policy.ts#docsWhereFlightKey` | the generation left out of the key | `docs-routes-where` |
 | W88-M7 | `branchFallback.ts` | a bounded answer with no carrier read as absent | `docs-branch-fallback` |
 | W88-M8 | `branchFallback.ts` | a failure folded into `none` | `docs-branch-fallback` |

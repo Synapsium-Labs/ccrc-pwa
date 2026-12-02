@@ -13,7 +13,7 @@ import {
   DOCS_LOG_AUTHOR_MAX_CHARS, DOCS_LOG_MAX_ENTRIES,
   DOCS_LOG_MAX_WIRE_BYTES, DOCS_LOG_SUBJECT_MAX_CHARS, DOCS_MAX_LISTING_WIRE_BYTES, DOCS_PIN_KEYS,
   DOCS_QUALIFIED_PREFIX_RE_BODY, DOCS_RANGE_FRAME_BYTES, DOCS_RANGE_MAX_BYTES, DOCS_RASTER_EXT, DOCS_RASTER_TYPES,
-  DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE,
+  DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, DOCS_WHERE_MAX_LISTED,
   DOCS_RESPONSE_HEADERS, DOCS_RETRY_FLOOR_MS, DOCS_STALE_MS, contentClass, docsRangePinText, docsRefText, isDocsBareRef, isDocsCommit,
   isDocsFingerprint, isDocsMtimeNs, isDocsProject, isDocsQualifiedRef, isDocsRangeSnapshot, isDocsRelPath, isDocsSection,
   parseDocsRangeCount, parseDocsRangePinText, parseDocsRef, redactDocsText, sniffRaster,
@@ -1602,6 +1602,55 @@ function logShapeOk(l: AnswerRecord): boolean {
     && typeof own(l, 'truncated') === 'boolean';
 }
 
+/** A non-negative integer count, as `docs-where`'s `counts` hold. */
+function wholeCount(v: unknown): boolean {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0;
+}
+
+/** One `docs-where` carrier (W88): `name` is bare-grammar, `served` is that name under one of the two qualified
+ *  prefixes (so `?ref=<name>` opens the commit it names), `commit` a sha, and `tip` and `touched` whole seconds, the
+ *  second `null` when its read was not made. */
+function whereCarrierOk(c: unknown): boolean {
+  if (!isRecord(c)) return false;
+  const name = own(c, 'name');
+  const served = own(c, 'served');
+  const commit = own(c, 'commit');
+  const touched = own(c, 'touched');
+  if (!isText(name) || !isDocsBareRef(name) || !isText(served) || !isDocsQualifiedRef(served)) return false;
+  if (served !== 'refs/heads/' + name && served !== 'refs/remotes/origin/' + name) return false;
+  return isText(commit) && isDocsCommit(commit) && wholeCount(own(c, 'tip')) && (touched === null || wholeCount(touched));
+}
+
+/** The `docs-where` fields the route sends (W88, spec 2026-12-02 section 2.1): the echoed project, section and path
+ *  (their grammars; the ADAPTER holds them equal to the ask), `default` null or a qualified served ref, a commit and a
+ *  boolean, `carriers` null exactly when `skipped` is `default-carries`, never more than `DOCS_WHERE_MAX_LISTED` rows each
+ *  `whereCarrierOk`, five whole counts, and a boolean `bounded`. */
+function whereShapeOk(w: AnswerRecord): boolean {
+  const project = own(w, 'project');
+  const section = own(w, 'section');
+  const path = own(w, 'path');
+  if (!isText(project) || !isDocsProject(project) || !isText(section) || !isDocsSection(section)
+    || !isText(path) || !isDocsRelPath(path)) return false;
+  const def = own(w, 'default');
+  if (def !== null) {
+    if (!isRecord(def)) return false;
+    const served = own(def, 'served');
+    const commit = own(def, 'commit');
+    if (!isText(served) || !isDocsQualifiedRef(served) || !isText(commit) || !isDocsCommit(commit)
+      || typeof own(def, 'carries') !== 'boolean') return false;
+  }
+  const carriers = own(w, 'carriers');
+  const skipped = own(w, 'skipped');
+  if (skipped === 'default-carries') {
+    if (carriers !== null) return false;
+  } else if (skipped === null) {
+    if (!Array.isArray(carriers) || carriers.length > DOCS_WHERE_MAX_LISTED || !carriers.every(whereCarrierOk)) return false;
+  } else return false;
+  const counts = own(w, 'counts');
+  return isRecord(counts) && ['refs', 'checked', 'unaddressable', 'sides', 'touched'].every((k) => wholeCount(own(counts, k)))
+    && typeof own(w, 'bounded') === 'boolean';
+}
+
 /** The index field W3 reads: `projects`, an array of plain objects. */
 function indexShapeOk(i: AnswerRecord): boolean {
   const projects = own(i, 'projects');
@@ -1621,6 +1670,7 @@ function indexShapeOk(i: AnswerRecord): boolean {
  *    `draft` slot (`null`, or a fingerprint or `null` and a byte count or `null`);
  * 4. `docs-index`: `projects` is an array of plain objects;
  * 5. `docs-log`: `logShapeOk`.
+ * 6. `docs-where`: `whereShapeOk`.
  * `docs-show` (check 8 ran in the adapter) and `docs-fetch` stop after 2. Takes `unknown`: this is the check that
  * makes the answer's static type true.
  */
@@ -1630,6 +1680,7 @@ export function docsAnswerShape(verb: DocsVerb, answer: unknown): { ok: true } |
   if (verb === 'docs-tree' && !treeShapeOk(answer)) return schemaFault();
   if (verb === 'docs-index' && !indexShapeOk(answer)) return schemaFault();
   if (verb === 'docs-log' && !logShapeOk(answer)) return schemaFault();
+  if (verb === 'docs-where' && !whereShapeOk(answer)) return schemaFault();
   return { ok: true };
 }
 

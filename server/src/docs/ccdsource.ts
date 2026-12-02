@@ -32,7 +32,7 @@ import { ccdEnding, type CcdResult, type CcdRunner } from '../lifecycle.js';
 import type { FleetState } from '../fleetstate.js';
 import {
   DOCS_CCD_FAILURES, docsFailureBlob, docsRefText, isDocsMtimeNs, redactDocsText,
-  type DocFilePin, type DocPin, type DocsFailure, type DocsFailureBody, type DocsFetchOk, type DocsIndexOk, type DocsLogAsk, type DocsLogOk,
+  type DocFilePin, type DocPin, type DocsFailure, type DocsFailureBody, type DocsFetchOk, type DocsIndexOk, type DocsLogAsk, type DocsLogOk, type DocSectionSlug, type DocsWhereOk,
   type DocsRefSpec,
   type DocsShowOk, type DocsTreeOk, type DocsVerb,
   DOCS_RANGE_MAX_BYTES, docsRangePinText, type DocsRangeFrame, type DocsRangeFrameOk, type DocsRangePin, type DocsRangePrepared,
@@ -41,14 +41,14 @@ import {
   type DocsFolderShowOk, type DocsFolderTreeOk,
 } from '../../../shared/docs.js';
 import {
-  DOCS_SECTION_GATED, HISTORY_JOB, LISTING_JOB, RANGE_PREPARE_JOB, docsFolderAnswerShape, docsRangeAnswerShape, rangeFrameJob,
+  DOCS_SECTION_GATED, HISTORY_JOB, LISTING_JOB, RANGE_PREPARE_JOB, docsAnswerShape, docsFolderAnswerShape, docsRangeAnswerShape, rangeFrameJob,
   type DocsFolderFileAsk, type DocsFolderRangeTarget, type DocsJob,
   type DocsRangeFrameAsk,
   type DocsRangeTarget,
 } from './policy.js';
 import type {
   DocsFetchRun, DocsFetcher, DocsFolderAddRun, DocsFolderFrameRead, DocsFolderId, DocsFolderListRead, DocsFolderPrepareRead,
-  DocsFolderReader, DocsFolderRegistry, DocsFolderRemoveRun, DocsFolderShowRead, DocsFolderTreeRead, DocsLogRead,
+  DocsFolderReader, DocsFolderRegistry, DocsFolderRemoveRun, DocsFolderShowRead, DocsFolderTreeRead, DocsLogRead, DocsWhereRead,
   DocsRangeFrameRead, DocsRangePrepareRead, DocsReader, DocsShowAsk, DocsShowRead,
 } from './ports.js';
 
@@ -88,6 +88,7 @@ type DocsReadCall =
   | { verb: 'docs-tree'; project: string; ref: DocsRefSpec | null }
   | { verb: 'docs-show'; project: string; pin: DocFilePin; ask: DocsShowAsk }
   | { verb: 'docs-log'; project: string; log: DocsLogAsk }
+  | { verb: 'docs-where'; project: string; section: DocSectionSlug; path: string }
   | { verb: 'docs-show-range'; project: string; target: DocsRangeTarget; frame: DocsRangeFrameAsk | null };
 
 /** What a gated executor hands back: the run's raw result, or the gate's own failure body. */
@@ -144,14 +145,15 @@ async function readDocs(deps: CcdDocsDeps, call: DocsReadCall): Promise<DocsRan>
   const can = ccdCan(deps.fleetState, call.verb === 'docs-index' ? 'docsIndex'
     : call.verb === 'docs-tree' ? 'docsTree'
       : call.verb === 'docs-log' ? 'docsLog'
-        : call.verb === 'docs-show-range' ? 'docsShowRange'
-          : call.pin.kind === 'committed' ? 'docsShowCommitted' : 'docsShowDraft');
+        : call.verb === 'docs-where' ? 'docsWhere'
+          : call.verb === 'docs-show-range' ? 'docsShowRange'
+            : call.pin.kind === 'committed' ? 'docsShowCommitted' : 'docsShowDraft');
   if (!can) return fail('unsupported');
   // The rich-docs spec's G1 (W5b): a section that came with DOCS_SECTIONS_CAP is named to ccd only on a box that lists
   // that token, so a new server only ever under-calls an old fleet. `null`: this call names no section. Decided before
   // any exec, like the two answers above.
   const section = call.verb === 'docs-show' ? call.pin.section : call.verb === 'docs-log' ? call.log.section
-    : call.verb === 'docs-show-range' ? call.target.section : null;
+    : call.verb === 'docs-where' ? call.section : call.verb === 'docs-show-range' ? call.target.section : null;
   if (section !== null && DOCS_SECTION_GATED[section] && !docsSectionsServed(deps.fleetState)) {
     return fail('unsupported');
   }
@@ -177,6 +179,8 @@ async function readDocs(deps: CcdDocsDeps, call: DocsReadCall): Promise<DocsRan>
         ok: true,
         res: await deps.runCcd(CCD_ARGV.docsLog(call.project, call.log.commit, call.log.section, call.log.path)),
       };
+    case 'docs-where':
+      return { ok: true, res: await deps.runCcd(CCD_ARGV.docsWhere(call.project, call.section, call.path)) };
     case 'docs-show-range':
       return {
         ok: true,
@@ -439,6 +443,16 @@ export function ccdDocsReader(deps: CcdDocsDeps): DocsReader {
       await readDocs(deps, { verb: 'docs-log', project: src.project, log: ask }), 'docs-log', HISTORY_JOB, (line) => {
         const answer = line as unknown as DocsLogOk;
         return answer.commit === ask.commit && answer.section === ask.section && answer.path === ask.path
+          ? { ok: true, answer } : fail('malformed-answer', { why: 'pin' });
+      }),
+    // W88: the answer must echo the ask (project, section, path), as the log arm's pin check; `docsAnswerShape` holds the
+    // rest (names to the bare grammar, `served` to its two refs, the cap, the counts), here and where the route believes it.
+    where: async (src, section, path): Promise<DocsWhereRead> => settle(
+      await readDocs(deps, { verb: 'docs-where', project: src.project, section, path }), 'docs-where', LISTING_JOB, (line) => {
+        const shape = docsAnswerShape('docs-where', line);
+        if (!shape.ok) return shape;
+        const answer = line as unknown as DocsWhereOk;
+        return answer.project === src.project && answer.section === section && answer.path === path
           ? { ok: true, answer } : fail('malformed-answer', { why: 'pin' });
       }),
     // X2 P1: both calls name the same verb through `readDocs`' one gate, so each runs the `docsShowRange` row's check (no
