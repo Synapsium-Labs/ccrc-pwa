@@ -48,8 +48,9 @@ describe('the Flows editor', () => {
     });
     render(<FlowsScreen openId={4} />);
     // The outline's row for the dispatch step, by the title its name starts with: the open-wave row names it too, in its
-    // outcome ("opened → Dispatch the wave"), and the diagram's blocks are not buttons (review 4445 F8).
-    fireEvent.click(await screen.findByRole('button', { name: /^Dispatch the wave/ }));
+    // outcome ("opened → Dispatch the wave") (review 4445 F8). Since wave 5a the diagram's blocks are buttons too, named
+    // "<title>: arrow keys move it", so the outline's row is the one whose name does not go on to say that.
+    fireEvent.click(await screen.findByRole('button', { name: /^Dispatch the wave(?!: arrow keys move it)/ }));
     expect(screen.getByText(/It can be moved, never edited or removed/)).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: /Prompt/ })).toBeNull();
 
@@ -369,5 +370,7 @@ describe('moving a step on the canvas (flows wave 5a)', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
     const saved = (calls.find((c) => c.method === 'PUT')!.body as { doc: FlowDoc }).doc;
     expect(saved.blocks.find((b) => b.id === first.id)?.at).toEqual({ x: first.at.x + 40, y: first.at.y });
+    // A move is a draft edit only: nothing publishes, and no flow runs.
+    expect(calls.filter((c) => c.method === 'POST'), 'no publish, no other write').toEqual([]);
   });
 });

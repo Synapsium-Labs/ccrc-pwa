@@ -51,9 +51,45 @@ export function FlowDiagram(p: {
   const phase = flowPhases(doc);
   const width = Math.max(320, ...doc.blocks.map((b) => b.at.x + W)) + PAD;
   const height = Math.max(160, ...doc.blocks.map((b) => b.at.y + H)) + PAD * 2;
+  const move = p.onMove;
+  // A step's input, only with a move handler: a button named for its keys. The drag is shown live from `drag` and handed to
+  // `onMove` once, on release, from the step's stored place; the edit (`moveBlock`) snaps it.
+  const moveProps = (b: FlowBlock, onMove: (id: string, at: { x: number; y: number }) => void) => ({
+    role: 'button', tabIndex: 0, 'aria-label': `${b.title}: arrow keys move it`, className: 'flow-movable',
+    onClick: () => { if (!dragged.current) p.onSelect?.(b.id); },
+    onKeyDown: (ev: KeyboardEvent<SVGGElement>) => {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); p.onSelect?.(b.id); return; }
+      const k = KEY_STEP[ev.key];
+      if (k === undefined) return;
+      ev.preventDefault();
+      const step = GRID * (ev.shiftKey ? 5 : 1);
+      onMove(b.id, { x: b.at.x + k[0] * step, y: b.at.y + k[1] * step });
+    },
+    onPointerDown: (ev: PointerEvent<SVGGElement>) => {
+      if (ev.button !== 0) return;
+      // Every press starts clean: a touch drag fires no click, so a flag left from it would swallow the next real click.
+      dragged.current = false;
+      ev.currentTarget.setPointerCapture?.(ev.pointerId);
+      setDrag({ id: b.id, pointer: ev.pointerId, x0: ev.clientX, y0: ev.clientY, dx: 0, dy: 0 });
+    },
+    onPointerMove: (ev: PointerEvent<SVGGElement>) => {
+      if (drag === null || drag.pointer !== ev.pointerId) return;
+      setDrag({ ...drag, dx: ev.clientX - drag.x0, dy: ev.clientY - drag.y0 });
+    },
+    onPointerUp: (ev: PointerEvent<SVGGElement>) => {
+      if (drag === null || drag.pointer !== ev.pointerId) return;
+      const dx = ev.clientX - drag.x0, dy = ev.clientY - drag.y0;
+      setDrag(null);
+      const base = p.doc.blocks.find((x) => x.id === drag.id);
+      dragged.current = Math.abs(dx) + Math.abs(dy) >= DRAG_SLOP;
+      if (dragged.current && base !== undefined) onMove(drag.id, { x: base.at.x + dx, y: base.at.y + dy });
+    },
+    onPointerCancel: () => setDrag(null),
+  });
   return (
     <div className="overflow-auto rounded-md border border-edge-subtle bg-page">
-      <svg width={width} height={height} role="img" aria-label="The flow's diagram" className="block font-mono">
+      {/* Read-only it is one picture; with moving its steps are buttons, and an `img` would hide them from assistive tech. */}
+      <svg width={width} height={height} role={move === undefined ? 'img' : 'group'} aria-label="The flow's diagram" className="block font-mono">
         <defs>
           <marker id="flow-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0L10,5L0,10z" style={{ fill: 'var(--edge-strong)' }} />
@@ -95,37 +131,7 @@ export function FlowDiagram(p: {
           const on = b.id === p.selected;
           const locked = b.kind === 'protocol';
           return (
-            <g key={b.id} transform={`translate(${b.at.x},${b.at.y})`}
-               {...(p.onMove === undefined ? {} : {
-                 role: 'button', tabIndex: 0, 'aria-label': `${b.title}: arrow keys move it`, className: 'flow-movable',
-                 onClick: () => { if (dragged.current) dragged.current = false; else p.onSelect?.(b.id); },
-                 onKeyDown: (ev: KeyboardEvent<SVGGElement>) => {
-                   if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); p.onSelect?.(b.id); return; }
-                   const k = KEY_STEP[ev.key];
-                   if (k === undefined) return;
-                   ev.preventDefault();
-                   const step = GRID * (ev.shiftKey ? 5 : 1);
-                   p.onMove!(b.id, { x: b.at.x + k[0] * step, y: b.at.y + k[1] * step });
-                 },
-                 onPointerDown: (ev: PointerEvent<SVGGElement>) => {
-                   if (ev.button !== 0) return;
-                   ev.currentTarget.setPointerCapture?.(ev.pointerId);
-                   setDrag({ id: b.id, pointer: ev.pointerId, x0: ev.clientX, y0: ev.clientY, dx: 0, dy: 0 });
-                 },
-                 onPointerMove: (ev: PointerEvent<SVGGElement>) => {
-                   if (drag === null || drag.pointer !== ev.pointerId) return;
-                   setDrag({ ...drag, dx: ev.clientX - drag.x0, dy: ev.clientY - drag.y0 });
-                 },
-                 onPointerUp: (ev: PointerEvent<SVGGElement>) => {
-                   if (drag === null || drag.pointer !== ev.pointerId) return;
-                   const dx = ev.clientX - drag.x0, dy = ev.clientY - drag.y0;
-                   setDrag(null);
-                   const base = p.doc.blocks.find((x) => x.id === drag.id)!;
-                   dragged.current = Math.abs(dx) + Math.abs(dy) >= DRAG_SLOP;
-                   if (dragged.current) p.onMove!(drag.id, { x: base.at.x + dx, y: base.at.y + dy });
-                 },
-                 onPointerCancel: () => setDrag(null),
-               })}>
+            <g key={b.id} transform={`translate(${b.at.x},${b.at.y})`} {...(move === undefined ? {} : moveProps(b, move))}>
               <rect width={W} height={H} rx={10} strokeWidth={on ? 2 : 1} strokeDasharray={locked ? '4 3' : undefined}
                     style={{ fill: locked ? 'var(--bg-raised)' : 'var(--bg-surface)', stroke: on ? 'var(--accent)' : 'var(--edge-strong)' }} />
               <text x={12} y={20} fontSize={10} style={{ fill: 'var(--ink-tertiary)', letterSpacing: '0.08em' }}>

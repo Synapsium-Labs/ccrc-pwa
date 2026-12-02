@@ -54,8 +54,65 @@ describe('moving steps on the diagram (wave 5a)', () => {
   const first = doc.blocks[0]!;
 
   it('takes no input without a move handler: the read-only diagram of wave 1', () => {
-    render(<FlowDiagram doc={doc} selected={null} />);
-    expect(screen.queryByRole('button', { name: new RegExp(first.title) })).toBeNull();
+    const { container } = render(<FlowDiagram doc={doc} selected={null} />);
+    expect(screen.queryAllByRole('button')).toEqual([]);
+    expect(container.querySelectorAll('[tabindex]'), 'no tab stop').toHaveLength(0);
+    expect(container.querySelectorAll('.flow-movable'), 'no grab cursor, no touch capture').toHaveLength(0);
+    expect(container.querySelector('svg')!.getAttribute('role'), 'one picture').toBe('img');
+    // No pointer handler: a press and a key on a step reach nothing (a handler would need onMove, which is absent).
+    const g = [...container.querySelectorAll('g')].find((x) => x.textContent?.includes(first.title))!;
+    fireEvent.pointerDown(g, { clientX: 0, clientY: 0, pointerId: 1, button: 0 });
+    fireEvent.pointerUp(g, { clientX: 80, clientY: 80, pointerId: 1 });
+    fireEvent.keyDown(g, { key: 'ArrowRight' });
+    expect(g.getAttribute('transform')).toBe(`translate(${first.at.x},${first.at.y})`);
+  });
+
+  it('with a move handler every step is a button in the tab order, inside a group, not a picture', () => {
+    const { container } = render(<FlowDiagram doc={doc} selected={null} onMove={() => undefined} />);
+    expect(screen.getAllByRole('button')).toHaveLength(doc.blocks.length);
+    for (const b of screen.getAllByRole('button')) expect(b.getAttribute('tabindex')).toBe('0');
+    expect(container.querySelector('svg')!.getAttribute('role')).toBe('group');
+  });
+
+  it('shows a drag live, before the release', () => {
+    render(<FlowDiagram doc={doc} selected={null} onMove={() => undefined} />);
+    const step = screen.getByRole('button', { name: `${first.title}: arrow keys move it` });
+    fireEvent.pointerDown(step, { clientX: 10, clientY: 10, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(step, { clientX: 30, clientY: 50, pointerId: 1 });
+    expect(step.getAttribute('transform')).toBe(`translate(${first.at.x + 20},${first.at.y + 40})`);
+    fireEvent.pointerCancel(step, { pointerId: 1 });
+    expect(step.getAttribute('transform'), 'a cancelled drag puts it back').toBe(`translate(${first.at.x},${first.at.y})`);
+  });
+
+  it('a drag that fires no click (a touch) leaves no flag behind: the next click still selects', () => {
+    const onSelect = vi.fn();
+    render(<FlowDiagram doc={doc} selected={null} onMove={() => undefined} onSelect={onSelect} />);
+    const step = screen.getByRole('button', { name: `${first.title}: arrow keys move it` });
+    fireEvent.pointerDown(step, { clientX: 10, clientY: 10, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(step, { clientX: 60, clientY: 10, pointerId: 1 });
+    fireEvent.pointerUp(step, { clientX: 60, clientY: 10, pointerId: 1 });
+    // No click here: a moved touch ends without one. The next tap is a press, a release and a click.
+    fireEvent.pointerDown(step, { clientX: 60, clientY: 10, pointerId: 2, button: 0 });
+    fireEvent.pointerUp(step, { clientX: 60, clientY: 10, pointerId: 2 });
+    fireEvent.click(step);
+    expect(onSelect).toHaveBeenCalledWith(first.id);
+  });
+
+  it('a press that travels under 4 px is a click, not a move; Space selects too', () => {
+    const onMove = vi.fn();
+    const onSelect = vi.fn();
+    render(<FlowDiagram doc={doc} selected={null} onMove={onMove} onSelect={onSelect} />);
+    const step = screen.getByRole('button', { name: `${first.title}: arrow keys move it` });
+    fireEvent.pointerDown(step, { clientX: 10, clientY: 10, pointerId: 1, button: 0 });
+    fireEvent.pointerUp(step, { clientX: 12, clientY: 11, pointerId: 1 });
+    fireEvent.click(step);
+    expect(onMove).not.toHaveBeenCalled();
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    fireEvent.pointerDown(step, { clientX: 10, clientY: 10, pointerId: 2, button: 0 });
+    fireEvent.pointerUp(step, { clientX: 12, clientY: 12, pointerId: 2 });
+    expect(onMove, 'four pixels is a drag').toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(step, { key: ' ' });
+    expect(onSelect).toHaveBeenCalledTimes(2);
   });
 
   it('moves a step with the arrow keys, a grid step at a time, five with Shift', () => {

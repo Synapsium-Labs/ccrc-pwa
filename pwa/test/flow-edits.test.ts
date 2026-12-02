@@ -104,13 +104,24 @@ describe('moving a step on the canvas (wave 5a)', () => {
   it('snaps to the grid, never goes off the top or left, and leaves the original alone', () => {
     const doc = skeletonFlowDoc('x');
     const id = doc.blocks[0]!.id;
+    const before = { ...doc.blocks[0]!.at };
     const moved = moveBlock(doc, id, { x: 21, y: -30 });
     expect(moved.blocks[0]!.at).toEqual({ x: 24, y: 0 });
-    expect(doc.blocks[0]!.at).not.toEqual({ x: 24, y: 0 });
+    expect(moveBlock(doc, id, { x: -50, y: 13 }).blocks[0]!.at).toEqual({ x: 0, y: 16 });
+    expect(doc.blocks[0]!.at, 'the edit returns a new doc and never writes the old one').toEqual(before);
     expect(GRID).toBe(8);
   });
   it('a move to an unknown id changes nothing', () => {
     const doc = skeletonFlowDoc('x');
     expect(moveBlock(doc, 'nope', { x: 8, y: 8 })).toBe(doc);
+  });
+  it('a locked step is placed, never edited: only its place changes, and the flow still keeps every rule', () => {
+    const doc = skeletonFlowDoc('x');
+    const locked = doc.blocks.find((b) => b.kind === 'protocol')!;
+    const moved = moveBlock(doc, locked.id, { x: 400, y: 320 });
+    const after = moved.blocks.find((b) => b.id === locked.id)!;
+    expect(after).toEqual({ ...locked, at: { x: 400, y: 320 } });
+    expect(moved.edges).toBe(doc.edges);
+    expect(validateFlow(moved)).toEqual([]);
   });
 });
