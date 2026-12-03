@@ -111,6 +111,19 @@ Fix round 1 added these:
 | M3: the lane's "item's week at or before the run's week" check dropped | `continuity-quiz-lane` | red, 2 cases |
 | The quiz lane's mutant set, grown by L18 to L24 (the setup tick, its week bounds, the latch) and S1 to S6 (the settle rules) | `sim/mutation-floors` | every mutant killed, at its floor |
 
+The fix-round-1 rows above were measured before D1 shared their `if`. Fix round 2 (A1) measured them again at commit `ea712ba5f6`,
+each against its whole file, alone through the fleet test wrapper, with D1's and the new F1 rows beside them:
+
+| Mutation, at `ea712ba5f6` | Suite | Result |
+|---|---|---|
+| `reopenOf`'s keyless branch never taken (neither F1 nor D1 reopens) | `history-quiz-unattended` | red, 9 cases: D1's pure and integration cases, F1's pure case, the five runner cases through the real measure, and fix round 2's store case. A tenth red in that run, the prune case, was vitest's 20 s case timeout under load, and it was green in the next mutation's run |
+| D1: only the `release-moved` operand dropped | `history-quiz-unattended` | red, 2 cases |
+| The attempts cap dropped | `history-quiz-unattended` | red, 6 cases |
+| M1: `startModeOf`'s build comparison dropped | `history-quiz-unattended` | red, 2 cases |
+| Fix round 2, F1: the re-key moved back before the round spawns | `history-quiz-single` (the re-probe block) | red, 2 cases: the spent pilot allowance on a new build, and the probe stopped part-way |
+| F2: the lane's "setup tick inside this week" check dropped | `continuity-quiz-lane` | red, 3 cases |
+| M3: the lane's "item's week at or before the run's week" check dropped | `continuity-quiz-lane` | red, 2 cases |
+
 ## Proof left to the fleet
 
 No session may run the quiz, the unattended runner or a writing form of `ccrc history`. The 2026-W49 row (`budget-exhausted`, two
