@@ -64,7 +64,9 @@ The plan's section 1 holds the measurements. Two facts changed under the build:
 | `card-absence-reads-no-name` | An absent `characterName` field (another role's facts, a snapshot stored before the field) reads as no name, unlike `messages`, whose absence reads unmeasured | A missing name is the normal state, and reading it unmeasured would add a kept line to every older card |
 | `card-facts-coord-gains-face-reads` | The gather's store type (`CardFactsCoord`, a `Pick` of `CoordStore`) gains `faceSettings` and `faceNames` | The gather reads them; the type names exactly the reads it makes |
 | `throne-heading-reads-the-speaker-name` | `placeWords.ts` is unchanged: `OverlordPlace.tsx` passes `THRONE_WORDS.name` to `speakerName` as the fallback | One reader of the name, and the words file keeps its words |
-| `mutation-rows-by-edit` | The seven rows were measured by editing the committed tree, running the one suite alone, restoring by edit and checking that `git diff` is empty, not through the mutation helper | The helper loads Python modules only; these guards are TypeScript |
+| `mutation-rows-by-edit` | The rows were measured by editing the committed tree, running the one suite alone, restoring by edit and checking that `git diff` is empty, not through the mutation helper | The helper loads Python modules only; these guards are TypeScript |
+| `face-names-read-beside-settings` | Task 2 widens `faceSettings()` to four fields; the build keeps it at two, adds `faceNames()` beside it, and the route merges the two reads into its answer | Each read keeps one table; the wire answer is the one the plan names |
+| `face-write-in-store` | Task 3 puts the write's transaction in the route; the build puts it in `CoordStore.writeFace`, and the route calls it once | The store owns `coord.db`'s transactions; the route stays delivery and makes no decision |
 
 ## Mutation rows
 
@@ -77,9 +79,18 @@ checked clean before the next row.
 | M2 | The NFKC step removed | `server/test/face-names.test.ts` | killed (3 red) |
 | M3 | The 40 limit off by one (41 accepted) | `server/test/face-names.test.ts` | killed (1 red) |
 | M4 | `rollName`'s exclusion of the current name removed | `server/test/face-names.test.ts`, `pwa/test/name-field.test.tsx` | killed (1 and 2 red) |
-| M5 | `endNameCard`'s `COALESCE` removed | `server/test/face-names-store.test.ts`, `server/test/face-route.test.ts` | killed (1 and 1 red) |
+| M5 | `endNameCard`'s `COALESCE` removed | `server/test/face-names-store.test.ts` | killed (1 red) |
 | M6 | The card's `JSON.stringify` replaced by the bare name | `server/test/card-character-name.test.ts` | killed (3 red) |
 | M7 | The gather's saved-only read replaced by a default name | `server/test/card-character-name.test.ts` | killed (2 red) |
+| M8 | The parser's default-ignorable check removed | `server/test/face-names.test.ts` | killed (7 red) |
+| M9 | `startNameToSave`'s outcome clause removed (`outcome !== 'done'`) | `pwa/test/name-field.test.tsx`, `pwa/test/overlord-body-part.test.tsx` | killed (1 and 1 red) |
+| M10 | The Start form's re-seed effect emptied | `pwa/test/overlord-body-part.test.tsx` | killed (1 red) |
+| M11 | The die given the raw draft, not `dieCurrent`'s parsed value | `pwa/test/name-field.test.tsx` | killed (1 red) |
+
+M5 is credited to the store suite alone (review 4849 F6): the route suite also went red when it was measured, but the route
+reads the real clock, so two "card ended" posts in one millisecond let the mutant pass there. The store suite's fixed stamps
+kill it every run. In M9 the Start form's red is the step-up case: a refused Start throws before the save is reached, so its
+test passes under the mutant and holds the throw instead.
 
 ## The first CI run
 
@@ -94,6 +105,35 @@ The first fast run at `6859914905` was red in three places, each a whole-tree gu
   goes with the face beside it."), the in-a-sentence exemption the rule names.
 - **The offered-commands scan** (`single-definition/offered-commands`): its exemption names the literal `Overlord reply ` in
   `ChatReply.tsx`. The unnamed label keeps that literal, and a saved name gets its own template.
+
+## Fix round 1 (review 4849)
+
+- **F1, ruled: refuse in the parser.** `parseCharacterName` refuses every `Default_Ignorable_Code_Point` after NFKC, with the
+  invalid-character word: the variation selectors (U+FE00 to U+FE0F and U+E0100 to U+E01EF), the combining grapheme joiner,
+  the Mongolian free variation selectors and vowel separator, the Khmer inherent vowels and the Hangul fillers. The card never
+  escapes a name, so nothing invisible reaches it. `face-names` has a case per class, inside a name, mid-name and alone, a
+  29-selector payload case, and a case that the visible Hangul, Khmer and Mongolian letters are still names (M8).
+- **F2.** The Start form's save is decided by `startNameToSave` (L1, `characterWords.ts`): a parsed name, only after a Start
+  that answered done, only on a server that keeps names. The Start form's suite now runs with names supported and pins a saved
+  name on done, none on a refused Start, a step-up, an empty draft or a refused draft (M9).
+- **F3.** The die is given `dieCurrent(draft)`, the parsed name when the draft parses, so a listed name with a trailing space
+  is never rolled again (seeded test, M11).
+- **F4.** The two departures are in the table above: `face-names-read-beside-settings` and `face-write-in-store`.
+- **F5.** `face-route` posts a body with all three fields and reads the answer and a later GET; `face-body` unit-tests
+  `decideFacePost`.
+- **F6.** M5 is credited to the store suite only.
+- **F7.** The Start form re-seeds its draft from the character's saved name when the character or that name changes, as
+  `NameSave` does (M10).
+- **F8.** The rolled-from sentence is a polite live region.
+- **F9.** The name is isolated in every speaker label: a `bdi` in the Throne Room's heading, and U+2068 and U+2069 around it
+  in the string labels (`isolatedName`: the readiness sentence, the chat's speaker and reply labels, the face's accessible
+  name). No test pinned a label's exact text with a saved name, so no pin moved; `name-field` pins the isolated forms.
+- **K1, the coordinator's call.** The name field shows the parser's refusal under itself, in the sentence and alert role
+  `NameSave` uses, with `aria-invalid`; it never holds Start, and a Start with a refused name starts and saves no name. The
+  field takes at most the parser's 40 code points (`capNameInput`, counted in code points, not UTF-16 units).
+- **K2, no change.** A card straight after an unnamed Start is the spec's design: Table 4a ends the card on a saved name or
+  "Not now", and nothing else, so the card is a second chance to name the character.
+- **The migration** stays at 154 this round; whichever of this PR and #4136 lands second renumbers.
 
 ## Known left
 
