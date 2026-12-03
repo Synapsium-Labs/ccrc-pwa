@@ -93,24 +93,29 @@ afterEach(() => {
 });
 
 describe('the session flows outlive the chrome that opened them', () => {
+  // The chrome's absence is read from the mount itself (`.chat-head`), never through a role query: an open modal
+  // sheet hides the rest of the page from the accessibility tree, so a role query answers null with the header
+  // still mounted (desktop polish wave 229, review fix round 1). Each case checks the header is there first.
   it('the ⋯ menu stays open when the header unmounts', () => {
     const r = mount();
+    expect(document.querySelector('.chat-head'), 'the chrome is mounted').not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     const sheet = menuSheet();
     expect(sheet).toHaveAttribute('data-state', 'open');
     unmountChrome(r);
-    expect(screen.queryByRole('button', { name: 'More' }), 'the chrome is gone').toBeNull();
+    expect(document.querySelector('.chat-head'), 'the chrome is gone').toBeNull();
     expect(sheet.isConnected, 'the menu is the same node').toBe(true);
     expect(sheet).toHaveAttribute('data-state', 'open');
   });
 
   it('the PR sheet stays open when the header unmounts', () => {
     const r = mount();
+    expect(document.querySelector('.chat-head'), 'the chrome is mounted').not.toBeNull();
     // The overview card's PR section's door runs `session-pr` (the header has no PR door since desktop polish wave 229).
     act(() => { window.dispatchEvent(new CustomEvent(DOOR_EVENT, { detail: 'session-pr' })); });
     const sheet = screen.getByRole('dialog', { name: /quiet-basin/ });
     unmountChrome(r);
-    expect(screen.queryByRole('button', { name: 'More' }), 'the chrome is gone').toBeNull();
+    expect(document.querySelector('.chat-head'), 'the chrome is gone').toBeNull();
     expect(sheet.isConnected).toBe(true);
     expect(sheet).toHaveAttribute('data-state', 'open');
   });
