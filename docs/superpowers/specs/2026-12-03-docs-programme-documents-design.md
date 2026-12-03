@@ -71,11 +71,12 @@ so.
 | Sourced | Other scanners in the shared kernel | `shared/ledgers.ts#linkCandidates`, `shared/itemText.ts`, `shared/docHeadingLines.ts#sourceLines` | `linkCandidates` finds bare absolute addresses in an item's plain text. `itemText` projects an item's Markdown to plain words for summaries. `sourceLines` splits a text into lines by the parser's line model (`\r\n`, `\r`, `\n`). |
 | Sourced | A programme's facts | `programs` in `coord.db`: `slug`, `homeProject`, `specPath`; `shared/api.ts#ledgerPath`; `shared/ledgers.ts#isProgramSlug`, `#isSpecPath` | The ledger is `docs/superpowers/programs/<slug>.md`. The pinned spec is a `specs` path or null, and the home project is a project name or null. The table is keyed by slug alone. `isProgramSlug` admits `TEMPLATE`, the template's name, which no code names as a constant (one comment in `server/src/coord/routes.ts` names the file). |
 | Sourced | Docs settings reach `coord.db` | `server/src/server.ts`, the `composeDocs` call; `server/src/docs/routes.ts`, the settings port | `server.ts` passes two plain functions over `CoordStore` to `composeDocs`, or none when the server has no coordination store, and the route then answers `DOCS_SETTINGS_UNAVAILABLE`. The port is declared in `routes.ts`. `routes.ts` already type-imports one coordination port (`DocsPinnedRead`). |
-| Sourced | A recorded non-goal | `docs/superpowers/specs/2026-10-01-native-docs-reader-design.md`, §3.1 "Reserved" | "`docs/superpowers/programs/` is not a section: programme ledgers are not addressable (non-goal)." This spec reverses that, and the older spec carries a dated amendment line. |
+| Sourced | A recorded non-goal | `docs/superpowers/specs/2026-10-01-native-docs-reader-design.md`, §3.1 "Reserved" | "`docs/superpowers/programs/` is not a section: programme ledgers are not addressable (non-goal)." This spec reverses that, and the older spec gains a dated amendment line with wave 1's build (§3.3). |
 
 ### 1.2 What was measured (2026-12-03, this repository at `2d3b20f98c`)
 
-Each count names its method. The task note keeps the scripts' description.
+Each count names its method here, so a reader can check it from this spec. The task note with the scripts' description
+lands with wave 1's build.
 
 | Measure | Value | Method |
 |---|---|---|
@@ -393,9 +394,12 @@ also edits two source tables that are closed over `DocsFailure`, so each new wor
 `pwa/src/docs/docsText.ts`, which takes the base sentence of §5.3.
 
 **Rules pages and older specs.** No page that the repository's rules hang on says six: neither `CLAUDE.md`,
-`README.md` nor any skill. Three older specs state the reversed rule, and each carries one dated amendment line in this
-change: the original reader design (its non-goals and §3.1 "Reserved"), the parity spec (the outside-folder wall,
-"only the six section directories") and the absent-path fallback spec ("a section of the six"). Other dated plans and
+`README.md` nor any skill. Three older specs state the reversed rule, and each gains one dated amendment line with wave
+1's build, so its sentence becomes true when the code does: the original reader design,
+`docs/superpowers/specs/2026-10-01-native-docs-reader-design.md` (its non-goals and §3.1 "Reserved"), the parity spec,
+`docs/superpowers/specs/2026-11-18-native-docs-parity-design.md` (the outside-folder wall, "only the six section
+directories"), and the absent-path fallback spec,
+`docs/superpowers/specs/2026-12-02-docs-absent-path-branch-fallback-design.md` ("a section of the six"). Other dated plans and
 task notes stay as written, as their history. The operator's own instruction file outside this repository also says
 the reader renders six sections. Updating it is the operator's job, and wave 4's hand-over note says so.
 
@@ -694,7 +698,8 @@ each input below, and pin linearity too: each hostile input's count at 2 MiB is 
 | The largest real ledger | 832,888 characters | at most 4.0 | 36 ms |
 | Every pass at once: a `##` heading whose one long link text holds spans and emphasis, so the heading, link, span, clean-up and collapse reads all run | 2 MiB | 8.997, every pass counted (the third review's scratch scanner); at most 7.0 on each input above with every pass counted | not recorded |
 
-The times are a prototype's in plain Node, recorded in the task note. The last row sits just under the bound, so the
+The times are a prototype's in plain Node, recorded here and not pinned; the task note that lands with wave 1's build
+keeps the prototype's description. The last row sits just under the bound, so the
 build pins it, and a scanner that needs more is a plan question, not a quiet raise. The scan also stops at
 `DOCS_PROGRAMME_MAX_LINKS` references (§5.6), and the answer says so.
 
@@ -985,7 +990,7 @@ the reader's. The card's own work is the desktop polish programme's, after wave 
 
 | Wave | What lands | What it proves |
 |---|---|---|
-| 1. The seventh section | The `DOC_SECTIONS` row and the table of section words; `--sections v3` on the three listing reads, their builders and flight keys, and the index cache's key; `docSectionTakesComments` and its three askers; `DOCS_SECTION_GATED` by word, asked by the project reads and the outside-folder file reads; ccd's parity line, `docs-sections-v3` and doctor's list; the Settings sentence; every file and test of §3.3 | The four box pairings, each by a test: an old server over a new fleet box (a new ccd without the argument lists, counts and walks exactly the six, so every entry passes the old server's section check); a new server over an old fleet box (no `docs-sections-v3`, so the builders add no argument and `programs` answers `unsupported`), and the same over an old fleet box with outside folders, where a folder's `programs` file answers `unsupported` for show, prepare and range, never `bad-section`; new over new (the argument is sent, and a ledger and a task note open on the Docs page); old over old (today's tests, unchanged). The parity test is green. A `programs` path is refused `section-no-comments` (400) at the destination read and the send, and `commentOffer` offers nothing on a ledger page, with a mutation-table row that goes red when any of the three stops asking. An operator item with a code-host link to a ledger is refused `outside-doc-link`, by a test, as one line of this row |
+| 1. The seventh section | The `DOC_SECTIONS` row and the table of section words; `--sections v3` on the three listing reads, their builders and flight keys, and the index cache's key; `docSectionTakesComments` and its three askers; `DOCS_SECTION_GATED` by word, asked by the project reads and the outside-folder file reads; ccd's parity line, `docs-sections-v3` and doctor's list; the Settings sentence; every file and test of §3.3; the three older specs' dated amendment lines (§3.3) and this design's task note, `docs/superpowers/programs/native-docs-reader/w94-programme-documents-design.md` | The four box pairings, each by a test: an old server over a new fleet box (a new ccd without the argument lists, counts and walks exactly the six, so every entry passes the old server's section check); a new server over an old fleet box (no `docs-sections-v3`, so the builders add no argument and `programs` answers `unsupported`), and the same over an old fleet box with outside folders, where a folder's `programs` file answers `unsupported` for show, prepare and range, never `bad-section`; new over new (the argument is sent, and a ledger and a task note open on the Docs page); old over old (today's tests, unchanged). The parity test is green. A `programs` path is refused `section-no-comments` (400) at the destination read and the send, and `commentOffer` offers nothing on a ledger page, with a mutation-table row that goes red when any of the three stops asking. An operator item with a code-host link to a ledger is refused `outside-doc-link`, by a test, as one line of this row |
 | 2. The read | L0 types, caps and the six words; `docsLookupPlace`, with the where route's parser calling it; `docTitle` moved to L0 and `isListedDocument`; `PROGRAMME_TEMPLATE_SLUG`; the scanner; `programmeDocSet`; the facts port, its read and its wiring; the route, its census rows, its mask-exempt row, flight and cache; the six words' rows in `DOCS_FAILURE_HTTP` (`server/src/docs/policy.ts`) and `DOCS_FAILURE_SENTENCE` (`pwa/src/docs/docsText.ts`), with §4.3's arms in `programmeList.ts`; `no-programme-route`; both copies of `DOCS_RING_ROLES` | Every rule of §1.3 is pinned as a case of the pure decision, with the span table of §5.4. The scanner's step bound is pinned on every input of §5.4's table, the every-pass row included, and its ratio at two sizes. Every row of §4.3 is pinned in order, each failure word apart, and each `where` word in its order, a find over a cut included, and each `onDefault` word, a failed default listing under `?ref=` included. A leading `-` in a slug, an entry and a pin answers a word and never throws. Both views are pinned through `entryView`, a deleted, a stat-pinned and an unopenable draft ledger included, and no answer redirects to the ref in view. The lookup bound is pinned. The build's worker measures the no-row count of §1.2 through the server's own read and records it |
 | 3. The list | `programmePageOf` with the listing, `ProgrammeListView`, the words, the bar's name, the drawer's focus record | Jsdom cases for each `where` word and each `onDefault` mark (a `list-ref` row not on the default branch included), each row of §4.3 and each state of §6.3, a folder with notes and no ledger, and the template's name. A browser run at 1280, 900 and 390 px in the drawer and on the page: open a row, then Previous back to the list with focus on that row, in the drawer |
 | 4. The hand-over | `programmeKeyDocs`, and a note for the desktop polish coordinator with the interface of §7 and the operator's instruction-file line | The helper's cases. The card's own wave proves the card |
@@ -1070,7 +1075,9 @@ none - design of a reading surface of the native Docs reader programme; it ships
 - Fix round 3 rulings (2026-12-03): every entry carries `onDefault` (`yes`, `no`, `unmeasured`) apart from its `where`
   word, and a `no` row is marked in any view (§1.3, §4.2, §5.2, §6.1); the outside-folder file reads gated by the word;
   the folder tree's flight key and the index cache take the sections word; the read exempt from the mask by the Docs
-  reads' reason; a base sentence per new word; row 6's ref-in-view arm; a comment closer on the opener's line.
+  reads' reason; a base sentence per new word; row 6's ref-in-view arm; a comment closer on the opener's line. This
+  pull request holds this one spec: the three older specs' amendment lines and the task note land with wave 1's build
+  (§3.3, §9).
 
 **Waiting on you**
 - Nothing.

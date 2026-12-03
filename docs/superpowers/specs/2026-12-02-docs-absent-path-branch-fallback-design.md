@@ -104,7 +104,7 @@ the address, and the page they open is final.*
 
 `ccd docs-where --project P --section S --path X` has exactly 6 tokens in that order, as `docs-log`'s argv has. It runs
 in the Docs helper under its own deadline. It finds the project through the helper's own discovery, as `docs-tree`
-does, so it works for every project the reader serves, not only this repository (A1). It takes only a section of the six and a path the section grammar admits (amended 2026-12-03, native Docs reader wave 94: a section of `DOC_SECTIONS`, seven once `programs` ships; see `docs/superpowers/specs/2026-12-03-docs-programme-documents-design.md`),
+does, so it works for every project the reader serves, not only this repository (A1). It takes only a section of the six and a path the section grammar admits,
 and the helper passes that path as a value, never as a pathspec. It writes nothing.
 
 1. **Refs.** One `for-each-ref --sort=-committerdate` over `refs/heads/*` and `refs/remotes/origin/*`. `origin/HEAD` and
