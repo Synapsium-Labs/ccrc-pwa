@@ -19,11 +19,12 @@ import { utf8Bytes } from './utf8.js';
 
 // ---- (A) Sections ----------------------------------------------------------------------------------------------
 
-/** The six doc sections, slug to repo path, in display order. Every other list of sections is derived from this
- *  object: `DOC_SECTION_SLUGS`, `DOCS_SECTION_RE_BODY`, and ccd's `SECTIONS` parity copy. `vision` and `promise` came
- *  with the rich-docs spec's G1 (W5b): a ccd that serves them says so in `ccd caps` (the token
- *  `server/src/ccdargv.ts#DOCS_SECTIONS_CAP` names), and the server names either to ccd only behind it
- *  (`server/src/docs/ccdsource.ts#readDocs`). */
+/** The doc sections, slug to repo path, in display order. Every other list of sections is derived from this object:
+ *  `DOC_SECTION_SLUGS`, `DOCS_SECTION_RE_BODY`, `DOC_SECTION_WORDS`' keys, and ccd's `SECTIONS` parity copy. `vision`
+ *  and `promise` came with the rich-docs spec's G1 (W5b), and `programs` (the programme ledgers and their task notes)
+ *  with the programme documents design (spec 2026-12-03 section 3.2, N1): a ccd that serves either group says so in `ccd caps`
+ *  (`server/src/ccdargv.ts#DOCS_SECTIONS_CAP`, `#DOCS_SECTIONS_V3_CAP`), and the server names one to ccd only behind
+ *  its word (`server/src/docs/policy.ts#DOCS_SECTION_GATED`). `programs` goes last, so the other six keep their order. */
 export const DOC_SECTIONS = {
   specs: 'docs/superpowers/specs',
   plans: 'docs/superpowers/plans',
@@ -31,12 +32,55 @@ export const DOC_SECTIONS = {
   conventions: 'docs/conventions',
   vision: 'docs/vision',
   promise: 'docs/promise',
+  programs: 'docs/superpowers/programs',
 } as const;
 
 export type DocSectionSlug = keyof typeof DOC_SECTIONS;
 
 /** The slugs, in `DOC_SECTIONS` order (a string key keeps its insertion order). */
 export const DOC_SECTION_SLUGS: readonly DocSectionSlug[] = Object.keys(DOC_SECTIONS) as DocSectionSlug[];
+
+/** One section's words and facts (spec 2026-12-03 section 3.2, N17): the tree's label, the noun of one, the listing order,
+ *  the programme list's group word and its rank, and whether its documents take section comments. */
+export interface DocSectionWords {
+  readonly label: string;
+  readonly one: string;
+  readonly order: 'newest-first' | 'alphabetical';
+  readonly listGroup: string;
+  readonly groupRank: number;
+  readonly takesComments: boolean;
+}
+
+/** The one table of section words (N17). Every label and order the reader draws derives from it
+ *  (`pwa/src/docs/docsTree.ts`), and the programme list's groups read its group word and rank. The tree calls the
+ *  programmes folder "programmes" and the list calls the same section "Notes": both words come from this row. */
+export const DOC_SECTION_WORDS: Readonly<Record<DocSectionSlug, DocSectionWords>> = {
+  specs: { label: 'specs', one: 'spec', order: 'newest-first', listGroup: 'Specs', groupRank: 1, takesComments: true },
+  plans: { label: 'plans', one: 'plan', order: 'newest-first', listGroup: 'Plans', groupRank: 2, takesComments: true },
+  'product-design': {
+    label: 'design', one: 'design', order: 'alphabetical', listGroup: 'Design', groupRank: 4, takesComments: true,
+  },
+  conventions: {
+    label: 'conventions', one: 'convention', order: 'alphabetical', listGroup: 'Conventions', groupRank: 5, takesComments: true,
+  },
+  vision: { label: 'vision', one: 'vision', order: 'alphabetical', listGroup: 'Vision', groupRank: 6, takesComments: true },
+  promise: { label: 'promise', one: 'promise', order: 'alphabetical', listGroup: 'Promise', groupRank: 7, takesComments: true },
+  programs: {
+    label: 'programmes', one: 'programme', order: 'alphabetical', listGroup: 'Notes', groupRank: 3, takesComments: false,
+  },
+};
+
+/** Whether a section's documents take section comments (N16). Ledgers and task notes do not in this delivery. Asked by
+ *  the comment destination read and the send (`server/src/coord/docCommentsPolicy.ts`) and by the Comment offer's
+ *  decider, through its one caller (`pwa/src/docs/comments/DocComments.tsx#DocCommentsMount`). */
+export function docSectionTakesComments(section: DocSectionSlug): boolean {
+  return DOC_SECTION_WORDS[section].takesComments;
+}
+
+/** The sections word a listing is read with (N13): `base`, the six sections every ccd since W5b lists; `v3`, the seven,
+ *  which ccd lists only to a caller that sends `--sections v3`. The server reads it once per request, from the box's
+ *  measured capability words, and the same value keys the listing's flight and builds its argv (D-9299). */
+export type DocsSectionsAsk = 'base' | 'v3';
 
 /** True iff `s` is one of the slugs. A list test, never `in`: `toString` and `__proto__` are no section. */
 export function isDocsSection(s: string): s is DocSectionSlug {
@@ -637,8 +681,9 @@ export interface DocsTreeOk {
     };
   };
   mainCheckout: { path: string; branch: string | null; head: Sha };
-  /** Every section this ccd serves, in DOC_SECTIONS order: all six from a ccd that lists the sections token, the first
-   *  four from an older one. A reader never assumes a slug is here (`pwa/src/docs/docsTree.ts#sectionFacts`). */
+  /** Every section this ccd serves for the sections word it was asked with, in DOC_SECTIONS order: `programs` only when
+   *  asked with `--sections v3`, `vision` and `promise` only from a ccd that lists `docs-sections-v2`. A reader never
+   *  assumes a slug is here (`pwa/src/docs/docsTree.ts#sectionFacts`). */
   sections: { slug: DocSectionSlug; path: string; state: 'present' | 'absent' | 'not-a-directory'; count: number }[];
   entries: DocsEntry[];
   unlisted: { count: number; byReason: Partial<Record<'invalid-utf8' | 'unsafe-char' | 'too-long' | 'too-deep', number>> };
@@ -848,7 +893,7 @@ export interface DocsIndexOk {
     state: 'ready' | 'not-a-git-repo' | 'linked-worktree' | 'shared-repo' | 'partial-clone' | 'no-default-branch' | 'repo-unreadable';
     github: DocsGithub; repoKey?: string;
     default?: { name: string; via: string; commit: Sha };
-    /** One count per section this ccd serves: six, or four from a ccd without the sections token. A slug it does not
+    /** One count per section this ccd serves for the sections word it was asked with (as `DocsTreeOk.sections`). A slug it does not
      *  carry is a section that ccd does not know, never zero (`pwa/src/docs/docsTree.ts#presentSectionCounts`). */
     sections?: Partial<Record<DocSectionSlug, number | null>>;
     sectionsOnDisk?: DocSectionSlug[] /* non-git dirs: one lstat per section */; owner?: string | null; branch?: string | null;
