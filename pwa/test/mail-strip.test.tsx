@@ -613,6 +613,7 @@ describe('the strip names the gate holding a delivery (D-792)', () => {
 //   the chat strip's clock frozen when it is given no now (wave 223) ........ "MailStrip given no now keeps its own clock"
 //   a card mail row with no leading icon, or a chat row given one .............. "rowsOnly rows lead with the mail icon"
 //   the card's mail list a nested scroller, or the chat strip uncapped ......... "rowsOnly drops the strip height cap"
+//   a card sender cut at its end, named twice, or the chat sender split (225) .. "rowsOnly draws a sender as its head…"
 describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
   const MAIL = [m({ id: 1, deliveryId: 1, subject: 'first' }), m({ id: 2, deliveryId: 2, at: T0 - 10_000, subject: 'second' })];
 
@@ -734,6 +735,39 @@ describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
     expect(chat.querySelector('.mail-strip-row .mail-strip-icon')).toBeNull();
   });
 
+  // Wave 225 (review 4746 F5, the coordinator's ruling): the card cuts a sender from the middle. Its sender is drawn as a
+  // head (which the card's sheet cuts) and an end (the last hyphen-separated segment, at most 12 characters, else the last
+  // 12, kept whole), the id split once, so the text a screen reader reads is the whole id, once, and the row's title still
+  // names it whole. A short id with no such end is one part. The chat strip's sender is one text, as it was.
+  it('rowsOnly draws a sender as its head and its end, the id once; the chat strip draws one text', () => {
+    const ids = [
+      'lane-a-project-a-the-shared-session-prefix-coordinator', 'lane-a-project-a-the-shared-session-prefix-reviewer',
+      'coordinator', 'lane-a-project-a-a-segment-far-longer-than-twelve', 'lane-a-project-a-asegmentfarlongerthantwelve',
+    ];
+    const mail = ids.map((fromId, i) => m({ id: i + 1, deliveryId: i + 1, at: T0 - i * 1_000, fromId, subject: `s${i}` }));
+    const card = render(<MailStrip mail={mail} now={T0} rowsOnly />).container;
+    const parts = [...card.querySelectorAll('.mail-strip-from')].map((f) => [...f.children].map((c) => `${c.className}:${c.textContent}`));
+    expect(parts).toEqual([
+      ['mail-strip-from-head:lane-a-project-a-the-shared-session-prefix', 'mail-strip-from-end:-coordinator'],
+      ['mail-strip-from-head:lane-a-project-a-the-shared-session-prefix', 'mail-strip-from-end:-reviewer'],
+      ['mail-strip-from-head:coordinator'],
+      ['mail-strip-from-head:lane-a-project-a-a-segment-far-longer-than', 'mail-strip-from-end:-twelve'],
+      ['mail-strip-from-head:lane-a-project-a-asegmentfarlong', 'mail-strip-from-end:erthantwelve'],
+    ]);
+    // The whole id, once: the sender's text, the row's title, and nothing hidden or labelled beside it.
+    for (const [i, f] of [...card.querySelectorAll('.mail-strip-from')].entries()) {
+      expect(f.textContent, ids[i]).toBe(ids[i]);
+      expect(f.closest('.mail-strip-row')!.getAttribute('title'), ids[i]).toBe(`${ids[i]} · question · s${i}`);
+      expect(f.querySelectorAll('[aria-hidden], [aria-label], .sr-only'), ids[i]).toHaveLength(0);
+    }
+    cleanup();
+    const chat = render(<MailStrip mail={mail} now={T0} />).container;
+    fireEvent.click(chat.querySelector('.mail-strip-head')!);
+    const senders = [...chat.querySelectorAll('.mail-strip-from')];
+    expect(senders.map((f) => f.textContent)).toEqual(ids);
+    for (const f of senders) expect(f.children, 'the chat strip\'s sender is one text').toHaveLength(0);
+  });
+
   // Review 4681 A5: in the card the open mail list is not a nested scroller (a keyboard cannot scroll one with no
   // focusable child in every engine); under rowsOnly the strip drops its height cap and the rows their inner scroll, so
   // the card scrolls as a whole. The chat strip keeps both, pinned in the same stylesheet.
@@ -768,8 +802,12 @@ describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
     const from = rule(card, '.overview .mail-strip--rows .mail-strip-from');
     expect(from).toMatch(/min-width:\s*0;/);
     expect(from).toMatch(/overflow:\s*hidden;/);
-    expect(from).toMatch(/text-overflow:\s*ellipsis;/);
     expect(from).not.toMatch(/flex:\s*none;/);
+    // Cut from the middle since wave 225 (review 4746 F5): the head takes the ellipsis, the end is kept whole.
+    const head = rule(card, '.overview .mail-strip--rows .mail-strip-from-head');
+    expect(head).toMatch(/min-width:\s*0;/);
+    expect(head).toMatch(/text-overflow:\s*ellipsis;/);
+    expect(rule(card, '.overview .mail-strip--rows .mail-strip-from-end')).toMatch(/flex:\s*none;/);
     expect(rule(card, '.overview .mail-strip--rows .mail-strip-artifacts')).toMatch(/overflow-wrap:\s*anywhere;/);
     // Every card rule naming the sender or the artifacts is the card strip's.
     const selectors = card.split('}').map((b) => {
@@ -792,10 +830,20 @@ describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
     const at = card.indexOf('.overview .mail-strip--rows .mail-strip-from {');
     expect(at, 'the card\'s sender rule').toBeGreaterThanOrEqual(0);
     expect(card.slice(at, card.indexOf('}', at))).toMatch(/max-width:\s*calc\(\(100% - var\(--sp-4\) - var\(--sp-2\)\) \/ 2\);/);
-    // Every rule of the chat strip's sheet that names the sender: none carries a max-width.
-    const fromRules = ui.split('}').map((b) => b.slice(b.lastIndexOf('*/', b.indexOf('{')) + 1))
-      .filter((b) => /mail-strip-from\b[^{]*\{/.test(b));
+    // Every rule of the chat strip's sheet with a selector that names the sender: none carries a cap on its width. Wave
+    // 225 (review 4746 F6): selectors split on commas as the pin above does (a comment inside a comma list no longer
+    // hides one), and a cap spelled `max-inline-size`, `width` or `flex-basis` is refused as `max-width` is.
+    const fromRules = ui.split('}').flatMap((b) => {
+      const open = b.indexOf('{');
+      if (open < 0) return [];
+      // Every comment dropped, not only the text before the last one: a comment between two selectors of one list would
+      // otherwise cut the ones before it.
+      const selectors = b.slice(0, open).replace(/\/\*[\s\S]*?\*\//g, '').split(/,(?![^(]*\))/).map((x) => x.trim());
+      return selectors.some((s) => /mail-strip-from\b/.test(s)) ? [{ selectors, body: b.slice(open + 1) }] : [];
+    });
     expect(fromRules.length, 'not vacuous: the chat strip styles its sender').toBeGreaterThan(0);
-    for (const b of fromRules) expect(b, b.trim()).not.toMatch(/max-width/);
+    for (const r of fromRules) {
+      expect(r.body, r.selectors.join(', ')).not.toMatch(/(?<![\w-])(?:max-width|max-inline-size|width|flex-basis)\s*:/);
+    }
   });
 });

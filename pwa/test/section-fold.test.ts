@@ -290,16 +290,20 @@ describe('useSectionFold', () => {
     const reader = renderHook(() => useSectionFold('tasks'));
     const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
     act(() => { setSectionFolded('tasks', true); });
+    act(() => { setSectionFolded('pr', true); });
     refuse.mockRestore();
     const reads = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
     window.localStorage.setItem(SECTION_FOLDS_KEY, '{"tasks":"open"}');
     act(() => { window.dispatchEvent(new StorageEvent('storage', { key: SECTION_FOLDS_KEY })); });
     const again = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
     act(() => { setSectionFolded('session', true); });
+    // PR was chosen before the event and is chosen again after it: the newer choice is the one that counts.
+    act(() => { setSectionFolded('pr', true); });
     expect(readSectionFolded('session'), 'while reads throw, the new choice').toBe(true);
     reads.mockRestore();
     again.mockRestore();
     expect(readSectionFolded('session'), 'reads recovered: the choice made after the event').toBe(true);
+    expect(readSectionFolded('pr'), 'reads recovered: a choice made again after the event').toBe(true);
     expect(readSectionFolded('tasks'), 'reads recovered: the other tab\'s word over the older choice').toBe(false);
     reader.unmount();
   });
