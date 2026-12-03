@@ -820,7 +820,7 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   while sign-in is dark. All nine register from
   `server/src/flows/routes.ts`, which the census checks against `FLOW_DOORS` in both directions, outside the
   coordination-write counts.
-  Comments on a document section (native Docs reader SC1 to SC3, spec 2026-11-30 §7, §8, §10) have two sets of doors.
+  Comments on a document section (native Docs reader SC1 to SC3, spec 2026-11-30 §6 to §10) have two sets of doors.
   The coordinator's three, `GET /api/programmes/:slug/doc-comments`, `POST /api/doc-comments/:id/read` and
   `POST /api/doc-comments/:id/answer`, are box-token lanes: each checks the box token first, then the caller's `byId` and
   `byUuid` against the registry, then `claimsProgramme` on the comment's programme, and a comment that is missing, another
