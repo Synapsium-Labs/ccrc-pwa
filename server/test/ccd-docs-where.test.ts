@@ -434,6 +434,31 @@ describe('docs-where: the bounds (spec 5)', () => {
     expect(w.counts.unmeasured).toBe(1);
   });
 
+  // Fix round 2 F1: in a repository that is not shallow the ref view compares again under its own deadline, and may read
+  // "behind" and serve origin's side. So an unmeasured name is listed only when both sides carry: either side then opens.
+  it('unmeasured, not shallow: local carries, origin is a child that removes it: not listed, counted, bounded', () => {
+    const dir = twoProjects();
+    const l = child(dir, mainOf(dir), [add('x.md')], T0 + 5);
+    setRefs(dir, 'branch-a', l, child(dir, l, [drop('x.md')], T0 + 6));
+    const measured = where('x.md');   // CONTROL: measured, origin is ahead, the ref view serves origin, which lacks it
+    expect(measured.carriers).toEqual([]);
+    expect(measured.counts.unmeasured).toBe(0);
+    const w = unitWhere(runsOut('merge-base')) as Where;
+    expect(w.ok).toBe(true);
+    expect(w.carriers).toEqual([]);
+    expect(w).toMatchObject({ bounded: true, shallow: false, counts: { sides: 1, unmeasured: 1 } });
+  });
+
+  it('unmeasured, not shallow: both sides carry: still listed (either side the ref view serves opens), bounded', () => {
+    const dir = twoProjects();
+    const l = child(dir, mainOf(dir), [add('x.md')], T0 + 5);
+    setRefs(dir, 'branch-a', l, child(dir, l, [add('x.md', 'changed on origin\n')], T0 + 6));
+    const w = unitWhere(runsOut('merge-base')) as Where;
+    expect(w.ok).toBe(true);
+    expect(names(w)).toEqual(['branch-a']);
+    expect(w).toMatchObject({ bounded: true, shallow: false, counts: { sides: 1, unmeasured: 1 } });
+  });
+
   /** `project-a` as a `--depth 1` clone of a two-commit origin repository (`project-0`). */
   function shallowProject(): string {
     const origin = h.makeRepo('project-0');

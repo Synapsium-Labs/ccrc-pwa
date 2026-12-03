@@ -49901,9 +49901,13 @@ def verb_where(ctx, a):
                 # resolve_bare's rule, read as it reads it: behind serves the origin side, anything else the local one.
                 rel = relation_of(repo, lside[1], oside[1], dl)
                 if rel == 'unmeasured':
-                    # The ref view cannot tell either, so it serves the local side; the answer says it was not sure of it.
+                    # The answer says it was not sure of this name. In a shallow repository the ref view cannot tell
+                    # either, so it serves the local side. Otherwise it compares again under its own deadline and may
+                    # serve origin's side, so the name is listed only when both sides carry: either side then opens.
                     counts['unmeasured'] += 1
                     bounded = True
+                    if not repo.shallow and not (carries[lside[0]] and carries[oside[0]]):
+                        continue
                 served = oside if rel == 'behind' else lside
         if carries[served[0]]:
             held.append({'name': bare, 'served': served[0], 'commit': served[1], 'tip': served[2], 'touched': None})
