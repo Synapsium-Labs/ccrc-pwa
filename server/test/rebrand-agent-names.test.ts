@@ -352,12 +352,21 @@ describe('5. the direct entry names ccrc by the proved name in its two remedies'
     expect(bodyAbsent()).toContain('re-run ccrc update (or ccrc install)');
   });
 
-  it('a decider that hangs is cut off at its bound, and ccrc stands', () => {
+  it('a decider that hangs is cut off at its bound, and ccrc stands', async () => {
     stand('ccrc', 'overlord', 'ours');
-    fs.writeFileSync(boxTreeDecider(), 'sleep 30\necho overlord\n');
+    // The decider starts a child and records its pid: the entry runs the decider in a session of its own, so a kill of
+    // its bash alone would leave that child running outside the test's process group, where no group check sees it.
+    const pidFile = path.join(home, 'hang.pid');
+    fs.writeFileSync(boxTreeDecider(), `sleep 30 &\necho $! > '${pidFile}'\nwait\necho overlord\n`);
     const t0 = Date.now();
     expect(bodyAbsent()).toContain('re-run ccrc update (or ccrc install)');
     expect(Date.now() - t0, 'one ask at its 2 s bound, well under the decider\'s sleep').toBeLessThan(20_000);
+    const pid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+    expect(pid, 'the decider ran and recorded its child').toBeGreaterThan(1);
+    const alive = (): boolean => { try { process.kill(pid, 0); } catch { return false; }
+      return !/^State:\s+Z/m.test((() => { try { return fs.readFileSync(`/proc/${pid}/status`, 'utf8'); } catch { return ''; } })()); };
+    for (let i = 0; i < 50 && alive(); i++) await new Promise((r) => setTimeout(r, 100));
+    expect(alive(), 'nothing the decider started outlives the ask').toBe(false);
   }, 60_000);
 });
 
