@@ -443,7 +443,9 @@ through `server/src/refuse.ts#refuseRoute`. Each takes three checks in order:
 The read is a `POST` because Read must mean the leading coordinator received the words. A comment that does not
 exist, that belongs to another programme, or that belongs to one the caller no longer leads answers
 `comment-not-yours`, with one detail for all three cases; the list door answers the same word for a slug the caller does
-not lead. `claimsProgramme` is false for an ended programme, so its comments can no longer be read or answered through
+not lead. An erased comment that was never answered (reachable when a programme ended, the retention passed, the erase ran
+and the programme was reopened) is read with no Read stamp, and an answer to it is refused with the existing word `gone`
+after the ownership check, writing and raising nothing (wave 92, D-9284). `claimsProgramme` is false for an ended programme, so its comments can no longer be read or answered through
 these doors. The operator still sees them, until the erase (§9); a Queued comment of an ended programme says "sent to A;
 the programme has ended", so the reader learns it without tapping Notify.
 
@@ -496,10 +498,6 @@ holds it), so every programme a coordinator can lead can be listed (SC3 review, 
 **Residuals** (SC3 review; plan D-9234), with no behaviour change:
 - Read is committed before the read door's answer is sent, so a lost answer leaves a comment Read that the coordinator has
   not seen. A second read returns the same words; Notify then answers `not-queued`.
-- An erased comment that was never answered is stamped Read by a read and takes an answer, with the operator's notice,
-  though its words are gone. It is reachable when a programme ended, the retention passed and the erase ran, and the
-  programme was then reopened. This section defines the erased case for an answered comment only; it is carried as a
-  follow-up.
 - The answer's notice is raised after the answer's transaction commits, so it is at most once: a crash between the two
   stores the answer and pushes nothing, and the replay raises none.
 - After a hand-over, a comment the old coordinator Read cannot be sent to the heir again (Notify answers `not-queued`). The

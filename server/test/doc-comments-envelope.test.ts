@@ -254,6 +254,103 @@ describe('the page\'s command, typed literally on a fixture repository (review 4
   });
 });
 
+/** The page's fallback read (review 4621's first observation; wave 92): its section table and its two commands, read from the
+ *  page's own text in the exact shape a coordinator types, so a changed command or table reds here. */
+function pageFallback(): { table: Map<string, string>; list: string; read: string } {
+  const page = readFileSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'doc-comments.md'), 'utf8');
+  const table = new Map<string, string>();
+  for (const m of page.matchAll(/^\| `([a-z-]+)` \| `([a-z/-]+)` \|$/gm)) table.set(m[1]!, m[2]!);
+  const list = /`(git -c core\.quotePath=false ls-tree -r '<version>' -- '<directory>')`/.exec(page);
+  const read = /`(git cat-file -p '<id>')`/.exec(page);
+  if (list === null || read === null) throw new Error('the page no longer writes the fallback commands this case types');
+  return { table, list: list[1]!, read: read[1]! };
+}
+
+const HEX_ID = /^[0-9a-f]{40}$/;
+
+describe('the page\'s fallback read, typed literally on a fixture repository with hostile names (wave 92)', () => {
+  it('the table is exactly the six sections and their directories', () => {
+    expect(Object.fromEntries(pageFallback().table)).toEqual(DOC_SECTIONS);
+  });
+
+  it('lists the section by a hex commit id and a directory from the table, then reads each row by its id: the bytes come '
+    + 'back, and nothing else runs or is created', () => {
+    const { table, list, read: readTemplate } = pageFallback();
+    const dir = mkTmp('ccrc-doc-comments-fallback-');
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: dir, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'lane-a',
+      GIT_AUTHOR_EMAIL: 'lane-a@example.invalid', GIT_COMMITTER_NAME: 'lane-a', GIT_COMMITTER_EMAIL: 'lane-a@example.invalid' };
+    const git = (...args: string[]): string => {
+      const r = spawnSync('git', args, { cwd: dir, env, encoding: 'utf8' });
+      if (r.status !== 0) throw new Error(`fixture: git ${args.join(' ')}: ${r.stderr}`);
+      return r.stdout;
+    };
+    const section = 'docs/superpowers/specs';
+    // Hostile names, each a document of its own bytes: a space, a single and a double quote, a substitution, a backtick
+    // substitution, an emoji. The marker files the substitutions would create are what the case looks for.
+    const names = ['a b.md', "x'y.md", 'a"b.md', 'x$(touch INJECTED).md', 'x`touch TICKED`.md', '\u{1F600}.md'];
+    const bodies = new Map(names.map((n, i) => [n, `# doc ${i}\n\nbody of document ${i}\n`]));
+    git('init', '-q');
+    mkdirSync(path.join(dir, section), { recursive: true });
+    for (const [n, body] of bodies) writeFileSync(path.join(dir, section, n), body);
+    git('add', '-A');
+    // Two rows that are not files: a link, and a nested repository entry (a gitlink naming a commit this repository lacks).
+    const linkBlob = spawnSync('git', ['hash-object', '-w', '--stdin'], { cwd: dir, env, input: 'a b.md', encoding: 'utf8' }).stdout.trim();
+    git('update-index', '--add', '--cacheinfo', `120000,${linkBlob},${section}/link.md`);
+    git('update-index', '--add', '--cacheinfo', `160000,${'e'.repeat(40)},${section}/nested`);
+    git('commit', '-q', '-m', 'fixture');
+    const head = git('rev-parse', 'HEAD').trim();
+    const before = git('ls-files', '--others', '--exclude-standard', '-z');
+    const entriesBefore = readdirSync(dir).sort();
+
+    // The coordinator's envelope for a hostile name: its head prints the fallback and the commit, and nothing else of the path.
+    const envelope = renderDocCommentEnvelope({ ...base, commit: head, section: 'specs', path: 'x$(touch INJECTED).md' });
+    const headLines = readBack(envelope).header;
+    expect(headLines[4]).toBe('path: (not a document path)');
+    const version = headLines[3]!.slice('version: '.length);
+    expect(version).toMatch(HEX_ID);
+    const directory = table.get('specs')!;
+    const listCmd = list.replace('<version>', version).replace('<directory>', directory);
+    expect(listCmd).toBe(`git -c core.quotePath=false ls-tree -r '${head}' -- '${section}'`);
+    const listed = spawnSync('bash', ['-c', listCmd], { cwd: dir, env, encoding: 'utf8' });
+    expect(listed.status, listed.stderr).toBe(0);
+    const rows = listed.stdout.split('\n').filter((l) => l !== '').map((l) => {
+      const m = /^(\d{6}) (blob|commit) ([0-9a-f]{40})\t(.*)$/.exec(l);
+      if (m === null) throw new Error(`an unexpected listing row: ${JSON.stringify(l)}`);
+      return { mode: m[1]!, type: m[2]!, id: m[3]!, name: m[4]! };
+    });
+    // What the page says the rows look like: a double quote is escaped inside double quotes, any other name is as it is.
+    const shown = rows.map((r) => r.name);
+    expect(shown).toContain(`"${section}/a\\"b.md"`);
+    for (const n of ['a b.md', "x'y.md", 'x$(touch INJECTED).md', 'x`touch TICKED`.md', '\u{1F600}.md']) expect(shown).toContain(`${section}/${n}`);
+    expect(rows).toHaveLength(names.length + 2);
+
+    const read = (id: string) => {
+      expect(id).toMatch(HEX_ID);
+      const cmd = readTemplate.replace('<id>', id);
+      expect(cmd).toBe(`git cat-file -p '${id}'`);
+      return spawnSync('bash', ['-c', cmd], { cwd: dir, env, encoding: 'utf8' });
+    };
+    const got = new Map<string, string>();
+    for (const r of rows) {
+      const out = read(r.id);
+      if (r.type === 'blob' && r.mode === '100644') {
+        expect(out.status, r.name).toBe(0);
+        got.set(r.name, out.stdout);
+      } else if (r.mode === '120000') {
+        expect(out.stdout).toBe('a b.md');
+      } else {
+        expect(out.status, 'a gitlink names a commit this repository lacks').not.toBe(0);
+      }
+    }
+    expect([...got.values()].sort()).toEqual([...bodies.values()].sort());
+    expect(got.get(`${section}/x$(touch INJECTED).md`)).toBe(bodies.get('x$(touch INJECTED).md'));
+    // Nothing else ran: no marker file anywhere in the tree, no untracked file, the top level unchanged.
+    expect(git('ls-files', '--others', '--exclude-standard', '-z')).toBe(before);
+    expect(readdirSync(dir).sort()).toEqual(entriesBefore);
+    for (const marker of ['INJECTED', 'TICKED']) expect(existsSync(path.join(dir, marker)), marker).toBe(false);
+  });
+});
+
 describe('the data note points at the handling rules (review 4591 F3)', () => {
   it('names the coordinator skill\'s reference page, and that page ships', () => {
     expect(DOC_COMMENT_DATA_NOTE).toContain('the coordinator skill\'s references/doc-comments.md');

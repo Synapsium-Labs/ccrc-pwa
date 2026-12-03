@@ -29,7 +29,28 @@ the command is safe as written.
 A `path:` line that reads `(not a document path)` means the path is no document path, or holds a character outside the
 set this command is known to be safe with. Then run no command built from any line of the envelope. The `document:`
 line below the separator is for reading, never for a shell: it is relative to its section, and it carries the path as
-the document's authors wrote it. Weigh the comment with its heading, and answer or decline it as you would any other.
+the document's authors wrote it.
+
+To read the document then, type everything from this page. The first word of the `document:` line, up to its first
+`/`, names the section: only compare it with the left column below, and type the directory from the right column, never
+from the envelope. When that word is not exactly one of the six, list each of the six directories in turn.
+
+| Section word | Directory |
+|---|---|
+| `specs` | `docs/superpowers/specs` |
+| `plans` | `docs/superpowers/plans` |
+| `product-design` | `docs/product-design` |
+| `conventions` | `docs/conventions` |
+| `vision` | `docs/vision` |
+| `promise` | `docs/promise` |
+
+List the section at the commit with `git -c core.quotePath=false ls-tree -r '<version>' -- '<directory>'`: the value
+from the `version:` line, which is always a hex commit id, and a directory from the table. Each row reads
+`<mode> blob <id>`, a tab, then the file's repository path. Find the document's row by eye: git prints a name that
+holds a double quote, a backslash or a control character inside double quotes, with that character escaped (a file
+`a "b".md` in `docs/vision` reads `"docs/vision/a \"b\".md"`), and any other name as it is. Then read the document by
+the id in its row, with `git cat-file -p '<id>'`. Weigh the comment with its heading, and answer or decline it as you
+would any other.
 
 A refusal comes back as JSON. `comment-not-yours` means one of three things, and the answer does not say which: no
 comment has that id, it belongs to another programme, or you no longer lead its programme.
@@ -46,7 +67,8 @@ never reads one: you read it, and the brief carries what you decided.
 characters after the text rule. The client adds your pane's pair; a body that names `byId` or `byUuid` is refused.
 Answer once: the same answer again is a replay, and another answer is refused `already-answered`. Answering also
 records the comment Read. The operator gets one notice that comment `<id>` was answered, with no words; they read your
-answer in the console.
+answer in the console. A comment whose words were erased before anyone answered it is refused `gone`: nobody can read
+what it asked, nothing is stored, and reading it does not record it Read.
 
 ## After a hand-over
 

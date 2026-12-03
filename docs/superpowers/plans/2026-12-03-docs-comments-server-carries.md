@@ -1,0 +1,74 @@
+# Native Docs reader wave 92: the comments' server carries — Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
+> superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** A coordinator can read the commented lines of any document safely, a coordinator who takes a programme over is
+sent to its waiting comments, a comment whose words were erased is never marked Read or answered as if they had been read,
+and the comments' code comments and rules pages say what the code does.
+
+**Architecture:** Two small rules in the comments' pure policy (`server/src/coord/docCommentsPolicy.ts`), asked inside the
+store's existing transactions and refused by the existing coordinator route; everything else is words on the coordinator
+skill's reference pages, the envelope's doc comments and spec §7. No new door, store field, migration, ccd verb or refusal
+word, and the envelope's bytes do not change.
+
+**Spec:** `docs/superpowers/specs/2026-11-30-docs-section-comments-design.md` §6 to §10, §7 above all.
+
+## Tasks
+
+- [x] **0. Measure.** At main `123e14cbce`: the census case that names every comment door in the instructions bullet is
+  on main (it landed with #4051); the SC3 task note's sentence about the runner is corrected. One note line each, no code.
+- [x] **A1. Words.** The safe-path class's doc comment and the envelope test's oracle say "Unicode letters and numbers";
+  `renderDocCommentEnvelope`'s doc comment gives `docCommentRepoPath`'s narrower rule; one case title says "numbers".
+- [x] **A2. Pointers.** `references/resume.md` §7 sends a coordinator who takes a programme over to
+  `references/doc-comments.md` and `comments list`; the instructions' comments paragraph cites spec §6 to §10 (through a peer
+  packet while another branch holds the file); the page's two over-long lines are re-wrapped, same words.
+- [x] **B3. An erased comment that was never answered** (D-9284): red first (2 failed, 23 passed), then the policy, store
+  and route change, then the spec sentence and the page sentence.
+- [x] **B4. The page's safe read** (D-9285): the page's table and two commands, pinned by a case that types them on a
+  fixture repository with hostile names.
+
+## Mutation rows
+
+Each mutant was made alone with the file tools, the named test file run through `ccrc test`, and the source restored.
+
+| Row | Mutant | Test file | Result |
+|---|---|---|---|
+| M1 | `answerVerdict` answers `'answer'` for every unanswered row (the `gone` arm dropped) | doc-comments-coord | red: 1 failed (the `gone` case) |
+| M2 | `readStampDue` drops `&& row.erasedAt === null` | doc-comments-coord | red: 1 failed (the read stamps nothing case) |
+| M3 | the answer route's `gone` refusal line deleted | doc-comments-coord | red: 1 failed (the `gone` case) |
+| M4 | `answerInTx` returns only `already-answered` early, so `gone` falls through to the write | doc-comments-coord | red: 1 failed (the `gone` case) |
+| M5 | a `gone` shortcut placed before the route's ownership check | doc-comments-coord | red: 2 failed (the `gone` case, the not-yours-first case) |
+| M6 | the page's listing command loses the quotes around `<directory>` | doc-comments-envelope | red: 2 failed (the table, the typed read) |
+| M7 | the page's table names `docs/superpowers/spec` for `specs` | doc-comments-envelope | red: 2 failed |
+| M8 | the page's listing command drops `-c core.quotePath=false` | doc-comments-envelope | red: 2 failed |
+| M9 | the page's read command loses the quotes around `<id>` | doc-comments-envelope | red: 2 failed |
+| M10 | `resume.md` §7 no longer names `references/doc-comments.md` | doc-comments-envelope | red: 1 failed (the hand-over pointer) |
+
+## Deviations found
+
+- **D-9284** (wave 92) — an erased comment that was never answered takes no Read stamp and no answer. Review 4591's F8b found
+  that the read stamped Read on such a comment and the answer door stored an answer, with the operator's push, for words
+  nobody could read any more (reachable when a programme ended, the retention passed, the erase ran and the programme was
+  reopened). Now `docCommentsPolicy.ts#readStampDue` keeps the read's stamp off a comment whose words were erased, asked on the
+  row `markReadInTx` re-reads inside its transaction, and `answerVerdict` answers `gone` for an erased, unanswered comment,
+  inside `answerInTx`'s transaction and so only after the route's ownership check: a caller who does not lead the programme is
+  still answered `comment-not-yours`, with its one detail. The refusal is the existing generic word `gone` (404) with one
+  detail of server words, not a new comments word: a new `DOC_COMMENT_REFUSALS` row would need a console sentence no reader can
+  reach (the door is the coordinator's). Nothing moves on the refusal: no answer or digest, no Read, no notice, no mail. The
+  read answers what it answered before: the record and an envelope that says erased, with no words. The answered-and-erased
+  replay is unchanged. Residual: the commenter's own list keeps the state word it had (Queued, or Read if a read stamped it
+  before this wave), beside "Its words were erased.", for a comment that can no longer be answered; Notify is already hidden
+  for an erased row, so the reader is offered no act on it.
+- **D-9285** (wave 92) — the fallback read is a page change only, and the head names no section. Review 4621's first
+  observation found that when the envelope's `path:` line prints `(not a document path)` the page gave a coordinator no way to
+  read the document. Measured first: the pin's commit is always a full hex id (40 or 64, parsed with the Docs pin grammar at the
+  send), and a comment's section is always one of the six slugs (any other is refused at the send), so no comment lies outside
+  them; but the envelope's head names no section, only the `document:` line below its separator, whose first word the server
+  writes from the checked slug. By the coordinator's ruling the head gains no line: the page's table maps that word, compared
+  by eye only, to a directory typed from the page, and a word that is not exactly one of the six means listing each of the six.
+  The two commands carry only the commit id, a directory from the table and a blob id read off the listing's row:
+  `git -c core.quotePath=false ls-tree -r '<version>' -- '<directory>'`, then `git cat-file -p '<id>'`.
+  `server/test/doc-comments-envelope.test.ts` types both from the page's own text on a fixture whose section holds a space, a
+  single and a double quote, `$(`, a backtick and an emoji in names, plus a link and a nested repository entry: every
+  document's bytes come back and nothing else runs or is created.

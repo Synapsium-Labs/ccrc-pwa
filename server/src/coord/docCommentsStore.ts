@@ -29,7 +29,8 @@ import { runFactsOf } from './programmeLifecycleStore.js';
 import { insertSystemMailTx } from './rundefsTx.js';
 import { tx } from './tx.js';
 import {
-  answerVerdict, coordRowOf, countsVerdict, eraseDue, ownerChanged, ownerOf, receiptOf, renotifyVerdict, replayVerdict, tiesOf,
+  answerVerdict, coordRowOf, countsVerdict, eraseDue, ownerChanged, ownerOf, readStampDue, receiptOf, renotifyVerdict, replayVerdict,
+  tiesOf,
   type DocCommentCoordFacts, type DocCommentCounts, type DocCommentKeyAsk, type DocCommentKeyRow, type DocCommentListQuery,
   type DocCommentNotifyFacts, type DocOwnerCandidate, type DocOwnerFacts, type DocOwnerQuery,
 } from './docCommentsPolicy.js';
@@ -251,11 +252,15 @@ export function coordListOf(db: DatabaseSync, program: string): DocCommentCoordR
   return rows.map((r) => coordRowOf({ ...r, pin: pinOf(r) }));
 }
 
-/** Read, stamped once (spec §7; D-9234, a read door that records Read): `readAt` and `readBy` are written only while unset, in one transaction that re-reads the row;
- *  answers the row as it stands after the stamp. A store that cannot be read or written throws. */
+/** Read, stamped once (spec §7; D-9234, a read door that records Read): in one transaction that re-reads the row, `readAt` and
+ *  `readBy` are written only when `readStampDue` (L1) says so: while unset, and never once the words were erased (D-9284).
+ *  Answers the row as it stands after the transaction. A store that cannot be read or written throws. */
 export function markReadInTx(db: DatabaseSync, id: number, by: string, now: number): DocCommentCoordFacts {
   return tx(db, (): DocCommentCoordFacts => {
-    db.prepare('UPDATE doc_comments SET readAt = ?, readBy = ? WHERE id = ? AND readAt IS NULL').run(now, by, id);
+    const before = coordCommentOf(db, id);
+    if (before === null) throw new Error(`doc comments: comment ${id} vanished inside the read`);
+    if (!readStampDue(before)) return before;
+    db.prepare('UPDATE doc_comments SET readAt = ?, readBy = ? WHERE id = ?').run(now, by, id);
     const after = coordCommentOf(db, id);
     if (after === null) throw new Error(`doc comments: comment ${id} vanished inside the read`);
     return after;
@@ -272,11 +277,12 @@ export interface DocCommentAnswerAsk {
 
 export type DocCommentAnswerOutcome =
   | { readonly kind: 'answered' | 'replay'; readonly programme: string; readonly answeredAt: number }
-  | { readonly kind: 'already-answered' };
+  | { readonly kind: 'already-answered' | 'gone' };
 
 /** Spec §7's answer, in one transaction: re-read the row, ask `answerVerdict` (L1), and on a first answer store it with its
- *  digest, `answeredAt`, `answeredBy`, and Read if unset. A replay and a refusal write nothing. A store that cannot be read or
- *  written throws. The caller has asked ownership already; a comment missing here throws. */
+ *  digest, `answeredAt`, `answeredBy`, and Read if unset. A replay and a refusal (`already-answered`, or `gone` for an erased
+ *  comment never answered, D-9284) write nothing. A store that cannot be read or written throws. The caller has asked
+ *  ownership already; a comment missing here throws. */
 export function answerInTx(db: DatabaseSync, a: DocCommentAnswerAsk): DocCommentAnswerOutcome {
   return tx(db, (): DocCommentAnswerOutcome => {
     const r = db.prepare('SELECT program, answeredAt, answerDigest, erasedAt FROM doc_comments WHERE id = ?').get(a.id) as
@@ -284,7 +290,7 @@ export function answerInTx(db: DatabaseSync, a: DocCommentAnswerAsk): DocComment
     if (r === undefined) throw new Error(`doc comments: comment ${a.id} vanished inside the answer`);
     const digest = textDigestOf(a.text);
     const verdict = answerVerdict(r, digest);
-    if (verdict === 'already-answered') return { kind: 'already-answered' };
+    if (verdict === 'already-answered' || verdict === 'gone') return { kind: verdict };
     if (verdict === 'replay') return { kind: 'replay', programme: r.program, answeredAt: r.answeredAt! };
     db.prepare(`UPDATE doc_comments SET answer = ?, answerDigest = ?, answeredAt = ?, answeredBy = ?,
       readAt = COALESCE(readAt, ?), readBy = COALESCE(readBy, ?) WHERE id = ?`).run(a.text, digest, a.now, a.by, a.now, a.by, a.id);
