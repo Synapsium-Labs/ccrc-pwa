@@ -131,6 +131,8 @@ describe('the table itself', () => {
       'rung', 'pause', 'latch-clear', 'witness',
       // Confirm the restore (authority journal C): the guard's state, and the door.
       'restore-read', 'restore-confirm',
+      // The start consent's door (auto-start PR 1).
+      'auto-start',
       'portfolio-rank', 'goals-ratify', 'private-names-read', 'private-names-write',
       // The operator's Seen on an act (W2 act reads A).
       'act-seen',
@@ -221,8 +223,8 @@ describe('every operator door that writes records its actor through the identity
 
   it('there are admin operator rows to check (a zero would make the rest vacuous), and read rows are not among them', () => {
     expect(adminRows.map(([k]) => k)).toEqual([
-      'designate', 'retire', 'rebind', 'restart', 'model', 'account-set', 'rung', 'pause', 'latch-clear', 'restore-confirm', 'portfolio-rank', 'goals-ratify',
-      'private-names-write',
+      'designate', 'retire', 'rebind', 'restart', 'model', 'account-set', 'rung', 'pause', 'latch-clear', 'restore-confirm', 'auto-start',
+      'portfolio-rank', 'goals-ratify', 'private-names-write',
     ]);
     for (const [k, r] of rows) if (r.group === 'operator' && r.verbClass === 'view') expect(adminRows.map(([x]) => x), k).not.toContain(k);
   });

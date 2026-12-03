@@ -3,7 +3,8 @@
 // pin of the boot step's place in `index.ts`. The verdict's unit cases are in `overlord-autostart-boot.test.ts`.
 import { describe, it, expect, afterAll } from 'vitest';
 import path from 'node:path';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
+import { parsedFile } from './scan/symbols.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { OverlordAuthorityJournal, overlordAuthorityFileAt } from '../src/coord/overlordAuthorityJournal.js';
 import { OverlordAuthorityGuard } from '../src/coord/overlordAuthorityGuard.js';
@@ -76,15 +77,17 @@ describe('the start lane\'s boot step over a real db and journal', () => {
   });
 });
 
-describe('index.ts places the lane\'s boot step (static pin)', () => {
-  const src = readFileSync(path.join(import.meta.dirname, '..', 'src', 'index.ts'), 'utf8');
-  it('calls recordLaneBoot after recordResponseBoot and before the watcher (which builds the responses lane)', () => {
-    const response = src.indexOf('recordResponseBoot(');
-    const lane = src.indexOf('recordLaneBoot(');
-    const watcher = src.indexOf('new FleetWatcher(');
-    expect(response).toBeGreaterThan(-1);
-    expect(lane).toBeGreaterThan(response);
-    expect(watcher).toBeGreaterThan(lane);
-    expect(src.indexOf('recordLaneBoot(', lane + 1)).toBe(-1);
+// Over the parsed calls and bindings (`scan/symbols.ts`), never a text pin (the ARCH-06 ratchet). The watcher is found by its
+// binding's name and class, since this file builds none (the watcher-quiet census reads builders by their constructor call).
+describe('index.ts places the lane\'s boot step (a parse census)', () => {
+  const p = parsedFile('server/src/index.ts');
+  it('calls recordLaneBoot once, after recordResponseBoot and before the watcher (which builds the responses lane)', () => {
+    const calls = (name: string): number[] => p.calls.filter((c) => c.name === name).map((c) => c.start);
+    const response = calls('recordResponseBoot');
+    const lane = calls('recordLaneBoot');
+    const watcher = p.bindings.filter((b) => b.name === 'watcher' && /\bFleetWatcher\b/.test(b.init)).map((b) => b.start);
+    expect([response.length, lane.length, watcher.length]).toEqual([1, 1, 1]);
+    expect(lane[0]!).toBeGreaterThan(response[0]!);
+    expect(watcher[0]!).toBeGreaterThan(lane[0]!);
   });
 });

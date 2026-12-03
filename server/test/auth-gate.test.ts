@@ -961,8 +961,11 @@ describe('the scanner is looking at something', () => {
     // EXEMPT, behind the account gate, no box token (five in FLAG_AWARE: the callback answers its 303 dark too, final review
     // M8). The HTTP half 380 -> 386, the gated count
     // 248 -> 254 (386 - 132), the exempt-HTTP count stays 132.
+    // 390 with the start consent's door (auto-start PR 1): `POST /api/overlord/auto-start` in `coord/overlordRoutes.ts`,
+    // session-gated and NOT EXEMPT, behind the account gate (a step-up for `on`), no box token, in FLAG_AWARE (it answers
+    // `auth-off` dark). The HTTP half 386 -> 387, the gated count 254 -> 255 (387 - 132), the exempt-HTTP count stays 132.
     expect(scanRoutes('kit/oauthRoutes.ts').length).toBe(6);
-    expect(ROUTES.length).toBe(389);
+    expect(ROUTES.length).toBe(390);
     expect(scanRoutes('laneModelsRoutes.ts').length).toBe(1);
     expect(scanRoutes('coord/delegationBackfillRoutes.ts').length).toBe(2);
     expect(scanRoutes('coord/approvalCensusRoutes.ts').length).toBe(1);
@@ -1164,7 +1167,7 @@ describe('the scanner is COMPLETE — measured against Fastify\'s own route tabl
     const w = await openApp(); app = w.app;
     const real = realRouteTable(app);
     expect([...real].filter((r) => r.startsWith('UNPARSED'))).toEqual([]);
-    // 389 scanned + the static wildcard when the bundle is built.
+    // 390 scanned + the static wildcard when the bundle is built.
     // (59 stood here across several waves; the account-pools merge is where
     // it was finally re-measured, not where it went stale.)
     expect(real.size).toBe(ROUTES.length + (HAS_PWA ? 1 : 0));
@@ -1931,6 +1934,9 @@ describe('with CCRC_AUTH off — the shipped default', () => {
     'GET /api/overlord/restore', 'POST /api/overlord/restore/confirm',
     // The witness door asks the account gate with no step-up, and also answers auth-off when dark.
     'POST /api/overlord/witness',
+    // The start consent's door (auto-start PR 1) asks the account gate with `cap: null` (a step-up for `on`), so dark it answers
+    // `auth-off` (501): BY DESIGN.
+    'POST /api/overlord/auto-start',
     // The chat's two reads (Overlord W1 chat): the account gate with `cap: null` and no step-up, refused while sign-in is off before
     // any read, so dark each answers `auth-off` (501): BY DESIGN.
     'GET /api/overlord/chat', 'GET /api/overlord/chat/earlier',
@@ -1972,7 +1978,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
     'POST /api/kit/services/:service/sign-out',
   ]);
 
-  it('FLAG_AWARE is exactly those fifty-four — joining it is how a route leaves the sweep', () => {
+  it('FLAG_AWARE is exactly those fifty-five — joining it is how a route leaves the sweep', () => {
     // Review F2. The set is self-checking in ONE direction (a member is held to an
     // exact 501 dark) and nothing pinned its size, so a future route — Task 8's
     // passkey endpoints plausibly 501 when the gate is dark — could join it and
@@ -2027,6 +2033,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
       'POST /api/linear/workspaces',
       'POST /api/linear/workspaces/:id/check',
       'POST /api/overlord/account-set',
+      'POST /api/overlord/auto-start',
       'POST /api/overlord/designate',
       'POST /api/overlord/latches/:cause/clear',
       'POST /api/overlord/model',
@@ -2049,7 +2056,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
   });
 
   it('the gate changes the status of EXACTLY the gated routes, and of nothing else', async () => {
-    // THE PROPERTY, in one loop over all 386 HTTP routes, with THREE probes each:
+    // THE PROPERTY, in one loop over all 387 HTTP routes, with THREE probes each:
     // dark, armed-anonymous, and armed-with-a-live-session. Comparing dark
     // against AUTHENTICATED is what makes this a real status assertion for the
     // gated routes too (review R1) — the earlier version asserted only
@@ -2113,7 +2120,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
           }
 
           // 3. Armed WITH a live session: identical to dark, for every route that
-          //    is not itself flag-aware — the assertion that covers all 386 HTTP routes, not the 132 exempt.
+          //    is not itself flag-aware — the assertion that covers all 387 HTTP routes, not the 132 exempt.
           //    (Both counts are derived and checked against this very sentence at the
           //    bottom of this file. They read fifty-five and fifteen for several builds
           //    after the tree had grown past both — D-1223.)

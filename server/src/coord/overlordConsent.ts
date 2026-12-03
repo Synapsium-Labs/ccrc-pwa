@@ -71,6 +71,11 @@ export type ConsentDoorVerdict =
   | { readonly act: 'try-again' }
   | { readonly act: 'refuse'; readonly word: ConsentDoorRefusal; readonly detail: string };
 
+/** The consent door's own act word (`try-again`): it picks the door's step, never a refusal sent on the wire, so the coordination
+ *  directory's kebab-token census admits it here. The refusal words are `OVERLORD_REFUSALS`' (`shared/refusal.ts`). */
+const CONSENT_DOOR_WORD_MAP = { 'try-again': true } as const;
+export const isConsentDoorKebab = (word: string): boolean => Object.hasOwn(CONSENT_DOOR_WORD_MAP, word);
+
 export function consentDoorVerdict(body: ConsentDoorBody, read: ConsentRead, opKey: string): ConsentDoorVerdict {
   if ('tryAgain' in body) {
     if (read.word === 'on') return { act: 'try-again' };
