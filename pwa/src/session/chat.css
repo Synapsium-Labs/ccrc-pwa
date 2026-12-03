@@ -2147,11 +2147,28 @@ button.metachip:active {
    today (review 1589 F5). `--measure-chat-prose` must be a plain length (90ch,
    900px): a percentage, `none`, `auto` or a calc with a percentage is no
    `<length>`, so the registered property falls back to its initial 0px and
-   every prose child collapses (review 1589 F1). */
+   every prose child collapses (review 1589 F1).
+
+   THE READING EDGE (desktop polish wave 228, spec 2026-12-01 §3.1 R2-B). The
+   prose's measure is the transcript's own, `--chat-reading-edge`: 54ch in the
+   reading face, which sets about 72 to 80 characters a line (measured in both
+   skins at 768, 1280 and 1440, `browser/session-polish.browser.test.ts`; the
+   skin measures above set 106 to 130 at a desk). It holds at every width, so
+   a tablet's pane reads at it too, and is inert in a pane narrower than it
+   (a phone's). It starts at the column's left edge, the header's title's edge.
+   Both skins draw prose in the same face, so one value sets both: `ch` is
+   resolved in the prose's own font, where its size differs. The skin role
+   `--measure-chat-prose` (tokens.css, skins.css) is no longer the chat's: the
+   ledgers' item column still reads it. */
 @property --chat-prose-cap {
   syntax: '<length>';
   inherits: true;
   initial-value: 0px;
+}
+.chat-item { --chat-reading-edge: 54ch; }
+.chat-item .msg-assist { --chat-prose-cap: var(--chat-reading-edge); }
+.chat-item .msg-assist > :is(p, ul, ol, blockquote, h1, h2, h3, h4, hr, .callout) {
+  max-width: var(--chat-prose-cap);
 }
 @media (min-width: 900px) {
   .chat-item,
@@ -2163,12 +2180,8 @@ button.metachip:active {
     max-width: min(var(--measure-chat), 100%);
     margin-inline: auto;
   }
-  .chat-item .msg-assist { --chat-prose-cap: var(--measure-chat-prose); }
-  .chat-item .msg-assist > :is(p, ul, ol, blockquote, h1, h2, h3, h4, hr, .callout) {
-    max-width: var(--chat-prose-cap);
-  }
   .msg-user,
-  .msg-attach { max-width: min(70%, var(--measure-chat-prose)); }
+  .msg-attach { max-width: min(70%, var(--chat-reading-edge)); }
 }
 /* D-5100's 🤖 is `Icon bot` now: drawn at the glyph's own em, so the chip
    keeps the height the emoji gave it. */
@@ -2435,6 +2448,10 @@ button.metachip:active {
 }
 /* The opened stretch sits one step in from its row, so its rows read as the row's contents. */
 .tool-activity-body { padding-left: var(--sp-3); }
+/* A stretch of one call, opened (desktop polish wave 228): the call's wells on the card's own ground, with no card row
+   above them, so the body's own top rule, which parts it from that row in a card, would be a second line under the card's
+   edge. */
+.tool-activity-call > .tool-body { border-top: none; }
 .tool-activity-wait {
   display: flex;
   flex-wrap: wrap;
