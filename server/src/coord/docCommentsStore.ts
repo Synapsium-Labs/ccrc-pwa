@@ -304,7 +304,7 @@ export function answerInTx(db: DatabaseSync, a: DocCommentAnswerAsk): DocComment
 
 /** The facts Notify reads off one comment, or null when no comment has the id. A store that cannot be read throws. */
 export function notifyFactsOf(db: DatabaseSync, id: number): DocCommentNotifyFacts | null {
-  const r = db.prepare('SELECT id, program, readAt, answeredAt, sentTo, sentToUuid, notifiedAt FROM doc_comments WHERE id = ?')
+  const r = db.prepare('SELECT id, program, readAt, answeredAt, erasedAt, sentTo, sentToUuid, notifiedAt FROM doc_comments WHERE id = ?')
     .get(id) as DocCommentNotifyFacts | undefined;
   return r === undefined ? null : { ...r };
 }

@@ -404,16 +404,19 @@ export interface DocCommentNotifyFacts {
   readonly program: string;
   readonly readAt: number | null;
   readonly answeredAt: number | null;
+  readonly erasedAt: number | null;
   readonly sentTo: string;
   readonly sentToUuid: string;
   readonly notifiedAt: number;
 }
 
 /** Notify's first question, asked before the slow reads: an unknown id is `not-found`; a comment already Read (or answered,
- *  which stamps Read) is `not-queued`. */
-export function queuedVerdict(row: Pick<DocCommentNotifyFacts, 'readAt' | 'answeredAt'> | null): 'not-found' | 'not-queued' | 'queued' {
+ *  which stamps Read) is `not-queued`, and so is one whose words were erased (D-9284, review 4781 F1): a read of it stamps
+ *  nothing, so without this Notify would stay open and queue a notice for words nobody can read. */
+export function queuedVerdict(row: Pick<DocCommentNotifyFacts, 'readAt' | 'answeredAt' | 'erasedAt'> | null):
+  'not-found' | 'not-queued' | 'queued' {
   if (row === null) return 'not-found';
-  return row.readAt !== null || row.answeredAt !== null ? 'not-queued' : 'queued';
+  return row.readAt !== null || row.answeredAt !== null || row.erasedAt !== null ? 'not-queued' : 'queued';
 }
 
 /** Spec §7's Notify rule, asked again inside its transaction: `queuedVerdict`, then a comment whose notice already went to this

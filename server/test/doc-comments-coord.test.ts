@@ -215,7 +215,8 @@ const fullRow = (r: CoordRig, id: number) => r.coord.db.prepare(
   'SELECT readAt, readBy, answer, answerDigest, answeredAt, answeredBy, text, textDigest, erasedAt FROM doc_comments WHERE id = ?').get(id);
 
 describe('an erased comment that was never answered (review 4591 F8b): no Read stamp, and no answer', () => {
-  it('the read answers what it answers today (the record and an envelope that says erased, no words) and stamps nothing', async () => {
+  it('the read answers the record, still Queued with no Read time, and the same envelope that says erased with no words; it '
+    + 'stamps nothing', async () => {
     const r = await coordRig();
     const id = erasedUnanswered(r);
     const before = fullRow(r, id);
