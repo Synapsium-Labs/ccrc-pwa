@@ -6,11 +6,14 @@
 // A launch credential is attribution and an accident guard on one Unix user, not a wall: any process of that user can read
 // another's files and environment. It makes a cross-session use impossible by accident and ties every call to one launch.
 //
-// The order, each refusal answering at once: service, tool; attribution (a fleet launch's word is the attribution's own, in
-// either lane: identity is the box-token lanes' check, not the gateway's to shadow); no credential presented; the record absent
-// or unmeasured; the digest not the record's; the kit (a fleet launch's pin, a hand launch's record); a hand launch asking a write
-// tool (`hand-write-refused`: a hand run may only read, the Linear programme's ruling); then the lane, where shadow
-// answers what live would have; last, live only, the budget. An unmeasured read never passes and never reads as "no".
+// The order, each refusal answering at once: service, tool (for a passthrough service, its sign-in and then the tool from its
+// catalog, below); attribution (a fleet launch's word is the attribution's own, in either lane: identity is the box-token lanes'
+// check, not the gateway's to shadow); no credential presented; the record absent or unmeasured; the digest not the record's; the
+// kit (a fleet launch's pin, a hand launch's record); a hand launch asking a write tool (`hand-write-refused`: a hand run may
+// only read, the Linear programme's ruling); then the lane, where shadow answers what live would have; last, live only, the
+// budget. An unmeasured read never passes and never reads as "no". The checks before the attribution answer first for every
+// caller, one the registry does not vouch for included (the plan's order; Linear's `unknown-tool` did so before Kit W5): such a
+// caller can learn that a tool is unknown or a service's sign-in state, and only the box token limits who may ask.
 //
 // Beside it (Task 5), the doors' other decisions, pure too: the call's verdict with the budget kept only on a pass
 // (`gatewayCallVerdict`), the tools door's verdict over the same launch checks (`gatewayToolsVerdict`), who a body says it is
@@ -145,7 +148,9 @@ function checked(f: GatewayFacts, digestOf: (s: string) => string, same: (a: str
 
 export function gatewayVerdict(f: GatewayFacts, digestOf: (s: string) => string, same: (a: string, b: string) => boolean): GatewayVerdict {
   const c = checked(f, digestOf, same);
-  // Identity is never shadowed: a launch the registry does not vouch for is refused in either lane.
+  // An identity refusal is never shadowed: once the checks reach the attribution, a launch the registry does not vouch for is
+  // refused in either lane. The checks before it (the service and the tool; for a passthrough service its sign-in and its
+  // catalog) answer first, so a call they refuse is answered by their word, in shadow as a `would`, whoever the caller is.
   if (c.kind === 'identity') return { kind: 'refused', word: c.word };
   if (f.lane === 'shadow') return { kind: 'shadow', would: c.kind === 'word' ? c.word : 'pass' };
   if (c.kind === 'word') return { kind: 'refused', word: c.word };
