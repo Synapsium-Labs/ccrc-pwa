@@ -1,0 +1,92 @@
+# The console visual polish, round 2: the session header (desktop polish wave 229)
+
+Row R2-C of the console visual polish design (`2026-12-01-overlord-console-visual-polish-design.md`, §3.1). The
+operator's words: the Open PR button at the top of a session is useless, because nobody opens a pull request by hand, so
+it goes completely. And the session's title is one line.
+
+## 1. What the wave did
+
+| Part | What it did |
+|---|---|
+| The title | `.chat-title` (`pwa/src/session/chat.css`) is a one-line flex row at every width, in both skins: Instrument's crumb and separator, the title's own box (`.chat-title-text`), and a coordinator's badge. Only the title's box shrinks, cut with an ellipsis. The crumb is drawn whole, as it was, and the separator and the badge never shrink. The old rule that let the title wrap is gone. `HeaderTitleText` (`SessionHeader.tsx`) puts the whole title in a `title` attribute on the title's own box, not on the heading: on the heading it would be a description beside the name, and Instrument's heading name also holds the crumb, so a screen reader would read the title twice. The status line is unchanged: where the title and the status do not both fit on one row, the status still wraps under the title. |
+| The badge | A coordinator's role badge is the row's item right after the cut name, so it stays on screen however long the name is. The box that glued it to the name's last character is gone, because the name no longer wraps. A 1em glyph on the baseline rose about 1 px past the text's line box. So `.chat-title-role` sinks its paint by 0.125em (`top`), which matches the old icon rule, and takes the same 0.125em off its layout box (`margin-block-start`). The glyph then sits where it did before and adds no line height. |
+| The PR door | Removed from the header at every width (`HeaderDoors` draws Terminal, More and the overview card's door), and from the ⋯ menu (`sessionMenu.ts`'s `session-pr` entry). Also removed: the header view's `pr` chip, whose only reader was the header cap, and `prDoorWord` with its words ("Open PR", "Check PR", "Retry PR"), which only the header cap and the menu read. The cap's door-word span went too: outside the header it was always hidden. In `chat.css`, every header-only PR cap rule went: the word swap from 900, the desk legend hide, and the closed strike on the word. |
+| What stays | The `session-pr` command: the overview card's PR section (`PrSection`) and the palette still open the PR sheet through it. The PR sheet, the card's PR cap and its rules, the ⋯ menu, every other door, label, order and 44 px target. |
+| Tests | The unit tests that pinned the door now pin its absence: with an open PR, an unchecked one, none, a failed read and a dead session, at a fine and a coarse pointer, in the header and in the menu. The sheet's own cases open it through the palette or the command. The browser files follow: the session-header file's door-word cases, the refusal-copy file (which opened the PR sheet through the header cap and now runs the command), the role-fact file's badge measures and its name-length sweep, and the session-polish file's door-family pins. A new describe block sits at the end of the session-polish file. |
+
+## 2. Choices made in the build
+
+| Choice | Why |
+|---|---|
+| The crumb is never cut; only the title is | The brief keeps the crumb unchanged, and the session-header browser file's rule forbids an ellipsis on the crumb. A first try that let the crumb shrink first was red there. |
+| The hover title is on the title's box, not the heading | One accessible name, read once. The heading keeps no `title` and no description, which the session-polish case pins. |
+| The status still wraps; the badge can move that wrap | The badge never adds a line of its own. Its width can move the status under the title for a band of 2 to 5 name lengths per view (out of the sweep's 130), where a worker's status with the same name still fits beside it. The sweep allows exactly that case, measured as the status being on its own row, and caps it at 6 names per view. This reading went to the coordinator for a ruling. |
+| The refusal-copy case opens the PR sheet through the command | That case is about the archive-conflict sheet, not the door. The card's PR section is not drawn at a phone's width, so the command is the one route at all four widths. |
+
+## 3. Red first
+
+Before the source changed, the new and rewritten unit cases ran against the unchanged source: 22 failed, 115 passed, in the
+header and menu-pin suites (the PR door's absence in the header and the menu for each PR state, the door family and its
+order, the words below 900, the one-line header's contents, and the CSS case). The coordinator-badge suite's CSS case and the
+header suite's CSS case stayed red until the stylesheet hunks were applied. The browser guards were proved by the mutants
+below.
+
+## 4. Mutants (on a scratch clone, each restored after its run)
+
+| # | Mutant | Guard | Result |
+|---|---|---|---|
+| 1 | The PR entry back in the ⋯ menu | `session-menu-pin.test.ts` | red, 15 failed |
+| 1 | The same | `header.test.tsx`, the no-PR-door describe | red, 4 failed |
+| 2 | A PR door back in the header's doors | `header.test.tsx`, the no-PR-door describe | red, 6 failed |
+| 3 | The `title` attribute dropped from the title's box | `header.test.tsx` | red, 2 failed |
+| 4 | `white-space: nowrap` dropped from `.chat-title` | `coordinator-badge.test.tsx` | red, 1 failed |
+| 5 | The badge's `margin-block-start` dropped | `coordinator-badge.test.tsx` | red, 1 failed |
+| 6 | A header-only PR cap rule back in the sheet | `header.test.tsx`, the CSS case | red, 1 failed |
+| 7 | `white-space: nowrap` dropped from `.chat-title` | the session-polish browser file, the one-line cases | red, 16 failed |
+| 8 | The badge's `margin-block-start` dropped | the role-fact browser file, the name-length sweep | red, 10 failed |
+| 9 | A PR door back in the header's doors | the session-polish browser file, the no-PR-door cases | red, 12 failed |
+
+## 5. The header's height, before and after
+
+From the session-polish browser file's figures (`headHeight`, px), base against this branch. Every view is shorter; the
+page never scrolls sideways; every door is at least 44 px.
+
+| View | Before | After | Change | Doors before / after |
+|---|---|---|---|---|
+| refined, phosphor, 320 | 342.8 | 78.05 | −264.75 | 3 / 2 |
+| refined, phosphor, 390 | 190.55 | 78.05 | −112.5 | 3 / 2 |
+| refined, phosphor, 768 | 102.55 | 65.05 | −37.5 | 3 / 2 |
+| refined, phosphor, 1280 | 83.8 | 65.05 | −18.75 | 4 / 3 |
+| refined, light, 320 | 342.8 | 78.05 | −264.75 | 3 / 2 |
+| refined, light, 390 | 190.55 | 78.05 | −112.5 | 3 / 2 |
+| refined, light, 768 | 102.55 | 65.05 | −37.5 | 3 / 2 |
+| refined, light, 1280 | 83.8 | 65.05 | −18.75 | 4 / 3 |
+| instrument, phosphor, 320 | 159 | 102.75 | −56.25 | 4 / 3 |
+| instrument, phosphor, 390 | 140.25 | 102.75 | −37.5 | 4 / 3 |
+| instrument, phosphor, 768 | 121.5 | 102.75 | −18.75 | 4 / 3 |
+| instrument, phosphor, 1280 | 73.5 | 65 | −8.5 | 4 / 3 |
+| instrument, light, 320 | 159 | 102.75 | −56.25 | 4 / 3 |
+| instrument, light, 390 | 140.25 | 102.75 | −37.5 | 4 / 3 |
+| instrument, light, 768 | 121.5 | 102.75 | −18.75 | 4 / 3 |
+| instrument, light, 1280 | 73.5 | 65 | −8.5 | 4 / 3 |
+
+The pictures (the session-polish fixture at 320, 390, 768 and 1280, both skins, Phosphor and light, plus the overview card
+in its three places) are kept under the worker's temp root, before and after in pairs of the same names, and are never
+committed.
+
+## 6. Evidence
+
+Each file ran alone through the fleet test runner (`--local`, `--maxWorkers=2`), in the foreground:
+
+- The suites changed and their readers: `header`, `session-menu-pin`, `coordinator-badge`, `session-header-view`,
+  `overview-sections`, `overview-card`, `skin-switch`, `session-flows`, `session-line`, `typed-label`, `build-and-spend`,
+  `pr-keycap`, `pr-keycap-css`, `tap-targets`, `refined-session`, `command-registry`, `inspector`, `instrument-shell`: all
+  green.
+- The guards: `w7-storage-keys`, `design-system-boundary`, `ui-package-boundary`, `hover-states`, `skin-axis-census`,
+  `contrast` (383 passed) and `review-contrast`: all green.
+- The pwa and ui type checks: clean.
+- The server's `growth-check`, `growth-caps` and `single-definition` (59 files): all green.
+- The browser files: `session-polish` (86), `role-fact` (66), `session-header` (88), `refusal-copy` (16), `instrument-desk`
+  (33), `lanes-row` (89), `overview-card` (50) and `overview-phone` (18): all green.
+
+No colour token, theme seed, font, package, brand primitive or animation changed; `tokens.css` is untouched.

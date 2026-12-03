@@ -49,7 +49,8 @@ const SESSION = fleetSession({
   },
 });
 /** An idle session with no PR: the disabled-door case (Review Focus 4). Idle, so the touch header's `esc` is drawn disabled;
- *  the PR door is drawn whatever the PR is (enabled, `unchecked`), so `esc` is the header's one door that is ever disabled. */
+ *  `esc` is the header's one door that is ever disabled. Its PR is not checked yet (`unchecked`): the header draws no PR door
+ *  for it, nor for any other PR (desktop polish wave 229). */
 const NO_PR = fleetSession({
   ...SESSION, id: 'project-a-ws-b', workspace: 'ws-b', name: 'ws-b', pr: null, status: 'idle', bucket: 'idle', ctxPct: 20,
   statusUpdatedAt: NOW_MS - 60_000,
@@ -363,7 +364,8 @@ describe('the pilot holds under the Review Focus', () => {
       const { ctx, page, errors } = await openSession(view);
       try {
         const m = await measureSessionScreen(page);
-        expect(m.doorBoxes.length).toBeGreaterThanOrEqual(3);
+        // Terminal and More at least (the PR door left the header in desktop polish wave 229; Refined's phone header has no other).
+        expect(m.doorBoxes.length).toBeGreaterThanOrEqual(2);
         for (const d of m.doorBoxes) {
           expect(d.x, `${d.command} left`).toBeGreaterThanOrEqual(0);
           expect(d.y, `${d.command} top`).toBeGreaterThanOrEqual(0);
@@ -391,7 +393,8 @@ describe('the pilot holds under the Review Focus', () => {
         const after = await page.evaluate(() => document.querySelector<HTMLElement>('.chat-scroller')!.scrollTop);
         expect(before, 'the transcript opens scrolled').toBeGreaterThan(0);
         expect(after, 'the transcript scrolled up').toBeLessThan(before);
-        // The family (review 4645 F1): exactly the four doors at a desk, in order, the overview card's door the group's last.
+        // The family (review 4645 F1): exactly the three doors at a desk, in order, the overview card's door the group's last
+        // (the PR door left the header in desktop polish wave 229).
         const family = await page.evaluate(() => {
           const group = document.querySelector<HTMLElement>('.chat-head .chat-head-actions')!;
           return {
@@ -399,7 +402,7 @@ describe('the pilot holds under the Review Focus', () => {
             last: group.lastElementChild?.getAttribute('data-command') ?? null,
           };
         });
-        expect(family.doors).toEqual(['open-terminal', 'session-pr', 'More', 'toggle-overview']);
+        expect(family.doors).toEqual(['open-terminal', 'More', 'toggle-overview']);
         expect(family.last).toBe('toggle-overview');
         const doors = page.locator('.chat-head-actions .keycap');
         const count = await doors.count();
@@ -451,9 +454,9 @@ describe('the pilot holds under the Review Focus', () => {
         await page.waitForTimeout(500);
         const m = await measureSessionScreen(page);
         expect(m.pageOverflowX, 'the page scrolls sideways').toBe(false);
-        // Every door still there and one row of them (review 4645 F7): the four of the family and nothing lost.
+        // Every door still there and one row of them (review 4645 F7): the three of the family and nothing lost.
         const family = m.doorBoxes.filter((d) => d.command !== 'Stop');
-        expect(family.map((d) => d.command)).toEqual(['open-terminal', 'session-pr', 'More', 'toggle-overview']);
+        expect(family.map((d) => d.command)).toEqual(['open-terminal', 'More', 'toggle-overview']);
         for (const d of m.doorBoxes) expect(d.h, `${d.command} height`).toBeGreaterThanOrEqual(44);
         expect(new Set(family.map((d) => Math.round(d.y))).size, `the doors' tops: ${family.map((d) => d.y).join(', ')}`).toBe(1);
         expect(await page.evaluate(() => document.querySelectorAll('.chat-head').length)).toBe(1);
@@ -464,9 +467,9 @@ describe('the pilot holds under the Review Focus', () => {
     });
   }
 
-  // (4) A disabled door beside the quiet family. In the header only `esc` is ever disabled (idle, on touch); the PR door is
-  // drawn enabled with no PR (`unchecked`). Disabled keeps today's ground and its own hairline, in the disabled ink; the
-  // family's doors draw no hairline of their own and rest in the secondary ink, so the two differ by more than colour.
+  // (4) A disabled door beside the quiet family. In the header only `esc` is ever disabled (idle, on touch). Disabled keeps
+  // today's ground and its own hairline, in the disabled ink; the family's doors draw no hairline of their own and rest in the
+  // secondary ink, so the two differ by more than colour.
   for (const view of THEMES.map((theme) => ({ skin: INSTRUMENT, theme, width: 390 }))) {
     it(`(4) a disabled door reads as disabled beside the enabled family (${named(view)})`, async () => {
       const { ctx, page, errors } = await openSession(view, NO_PR.id);
@@ -565,5 +568,112 @@ describe('the pilot holds under the Review Focus', () => {
         `${columnMin} column`, `${columnMin - 1} float`, `${deskMin} float`, `${deskMin - 1} sheet`,
       ]);
     }, 180_000);
+  }
+});
+
+// Round 2, row R2-C (desktop polish wave 229; the spec's §3.1): the session's title is one line at every width, in both skins,
+// cut with an ellipsis, the whole title on hover (`title`) and once to a screen reader. The header draws no PR door, and
+// neither does the ⋯ menu, whatever the PR is: open, none, or not checked yet (the operator, 2026-12-03: nobody opens a PR by
+// hand). The overview card's PR section still shows the PR's state and opens its sheet. The header's height in every view is
+// the first describe's figure (`headHeight`), before and after.
+describe('round 2, the session header: one line of title, and no PR door', () => {
+  /** A workspace with no PR yet (`none`): the third PR state the header and the menu must not offer a door for. */
+  const NONE_PR = fleetSession({
+    ...NO_PR, id: 'project-a-ws-c', workspace: 'ws-c', name: 'ws-c',
+    pr: { ...SESSION.pr!, phase: 'none', number: null, checks: null, ahead: 0 },
+  });
+  const HEADER_FIXTURE: AppFixture = { ...POLISH_FIXTURE, fleetFrames: [{ type: 'fleet', sessions: [SESSION, NO_PR, NONE_PR] }] };
+
+  /** Open `id`'s session screen at `view` with the transcript loaded and the fonts ready. */
+  async function openHeader(view: AppView, id: string): Promise<OpenedApp> {
+    const opened = await openApp(browser!, view, HEADER_FIXTURE);
+    await opened.ctx.routeWebSocket(/\/ws\/session\//, (ws) => {
+      servedSocket(ws);
+      const status = id === SESSION.id ? 'busy' : 'idle';
+      for (const frame of [backlog(), { type: 'status', status, statusUpdatedAt: null }]) ws.send(JSON.stringify(frame));
+    });
+    await opened.page.goto(`${server!.origin}/s/${id}`);
+    await opened.page.waitForSelector('.chat-head .keycap', { timeout: 20_000 });
+    await opened.page.evaluate(async () => { await document.fonts.ready; });
+    await opened.page.waitForTimeout(400);
+    return opened;
+  }
+
+  for (const view of views([320, 390, 768, 1280])) {
+    it(`the long title is one line, cut, whole on hover and once to a screen reader (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openHeader(view, SESSION.id);
+      try {
+        const m = await page.evaluate(() => {
+          const h1 = document.querySelector<HTMLElement>('.chat-head .chat-title')!;
+          const text = h1.querySelector<HTMLElement>('.chat-title-text')!;
+          // Every box the title's text draws, clipped or not: one line draws them all at one top.
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const tops = [...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top));
+          const cs = getComputedStyle(text);
+          return {
+            lines: new Set(tops).size, boxes: tops.length, height: h1.getBoundingClientRect().height,
+            lineHeight: parseFloat(getComputedStyle(h1).lineHeight),
+            style: `${cs.whiteSpace} ${cs.overflowX} ${cs.textOverflow}`, hover: text.getAttribute('title'),
+          };
+        });
+        expect(m.boxes, 'the title drew its text').toBeGreaterThan(0);
+        expect(m.lines, 'the title draws on one line').toBe(1);
+        expect(m.height, `the heading is one line high (${m.lineHeight} px a line)`).toBeLessThan(m.lineHeight * 1.5);
+        expect(m.style, 'cut with an ellipsis where it does not fit').toBe('nowrap hidden ellipsis');
+        expect(m.hover, 'the whole title on hover').toBe(TITLE);
+        // Once to a screen reader: the heading's accessible name (the snapshot's first line; the lines under it are the heading's
+        // own content, which that name is computed from) holds the whole title exactly once, and the heading carries no
+        // description to repeat it: the hover text sits on the title's own box, not on the heading.
+        const snap = await page.locator('.chat-head h1').ariaSnapshot();
+        const nameLine = snap.split('\n')[0] ?? '';
+        expect(nameLine.split(TITLE).length - 1, snap).toBe(1);
+        expect(snap, 'no description on the heading').not.toContain('/description');
+        expect(await page.locator('.chat-head h1').evaluate((h) => [h.getAttribute('title'), h.getAttribute('aria-describedby')]))
+          .toEqual([null, null]);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  const PR_CASES = [['an open PR', SESSION.id], ['a PR not checked yet', NO_PR.id], ['no PR yet', NONE_PR.id]] as const;
+  for (const view of SKINS.flatMap((skin) => [390, 1280].map((width) => ({ skin, theme: PHOSPHOR, width })))) {
+    for (const [what, id] of PR_CASES) {
+      it(`no PR door in the header or the ⋯ menu with ${what} (${named(view)})`, async () => {
+        const { ctx, page, errors } = await openHeader(view, id);
+        try {
+          expect(await page.locator(".chat-head .keycap--pr, .chat-head [data-command='session-pr']").count()).toBe(0);
+          // The control: the header drew its doors.
+          expect(await page.locator(".chat-head [data-command='open-terminal']").count()).toBe(1);
+          await page.locator('.chat-head .keycap--more').click();
+          await page.waitForSelector('.menu-item', { timeout: 10_000 });
+          const items = await page.evaluate(() => [...document.querySelectorAll('.menu-item')].map((r) => r.getAttribute('data-command')));
+          expect(items, 'the menu drew its items').toContain('open-terminal');
+          expect(items).not.toContain('session-pr');
+          expect(errors).toEqual([]);
+        } finally {
+          await ctx.close();
+        }
+      });
+    }
+  }
+
+  for (const view of SKINS.map((skin) => ({ skin, theme: PHOSPHOR, width: 1440 }))) {
+    it(`the card's PR section still shows the PR and opens its sheet (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openHeader(view, SESSION.id);
+      try {
+        await openCard(page);
+        const door = page.locator(".overview [data-section='pr'] [data-command='session-pr']");
+        await expect.poll(() => door.count()).toBe(1);
+        expect(await door.textContent()).toContain('#123');
+        await door.click();
+        await page.waitForSelector('.pr-sheet', { timeout: 10_000 });
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
   }
 });
