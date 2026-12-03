@@ -4,7 +4,7 @@
 // L0's `LANE_ARM_TEXT`, read by name. The card at every width is `browser/shadow-lanes-card.browser.test.ts`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { KIT_GATEWAY_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_OVERLORD_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_SHADOW_LOG, KIT_LAUNCH_WORKER_LANE, LANE_ARM_CONFIRM_EXTRA, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT as T, ROSTER_CARD_SHADOW_LOG, laneArmGate, type LaneArmQuizPending, type LaneArmQuizView, type LaneArmRowView, type LaneArmView } from '../../shared/lane-arm';
+import { KIT_GATEWAY_LANE, KIT_GATEWAY_OAUTH_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_OVERLORD_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_SHADOW_LOG, KIT_LAUNCH_WORKER_LANE, LANE_ARM_CONFIRM_EXTRA, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT as T, ROSTER_CARD_SHADOW_LOG, laneArmGate, type LaneArmQuizPending, type LaneArmQuizView, type LaneArmRowView, type LaneArmView } from '../../shared/lane-arm';
 import { COORDINATOR_ROSTER_CARD_LIVE_MARKER } from '../../shared/switches';
 import { ShadowLanesSection } from '../src/fleet/ShadowLanesSection';
 import { asLaneArmConfirm, asLaneArmView, laneArmLines, laneArmQuizDate } from '../src/fleet/laneArmWords';
@@ -250,6 +250,36 @@ describe('Settings › Automation › Shadow lanes (D-8274)', () => {
     const sheet = await screen.findByRole('dialog', { name: T.confirmTitle });
     // The card gives a lane no first line of its own, so the gateway's first line is the stock one (a departure the note records).
     // Fails if `extra` is dropped from the lines: they hold the sentence, and are one longer than the lines without it.
+    expect(T.confirmLines(R.legend, null, extra)).toContain(extra);
+    expect(T.confirmLines(R.legend, null, extra)).toHaveLength(T.confirmLines(R.legend, null, null).length + 1);
+    for (const l of T.confirmLines(R.legend, null, extra)) expect(within(sheet).getByText(l)).toBeInTheDocument();
+    expect(within(sheet).getByText(extra)).toBeInTheDocument();
+  });
+
+  it('Kit W5: the OAuth services row is listed after the gateway row, draws its notes, ungated, with no shadow log; its Live confirm names the sign-in sentence', async () => {
+    const R = T.rows[KIT_GATEWAY_OAUTH_LANE];
+    const extra = LANE_ARM_CONFIRM_EXTRA[KIT_GATEWAY_OAUTH_LANE]!;
+    expect(extra).toContain('the session acts as you there');
+    expect(extra).toContain('Sign in on the Kit page first');
+    expect(R.shadowNote).toContain('the gateway calls no remote service');
+    expect(R.liveNote).toContain('which the server holds and no session sees');
+    expect(LANE_ARM_SHADOW_LOGS[KIT_GATEWAY_OAUTH_LANE]).toBeNull();
+    expect(laneArmGate(KIT_GATEWAY_OAUTH_LANE)).toBeNull();
+    vi.spyOn(api, 'laneArm').mockResolvedValue({ lanes: [row({ lane: KIT_GATEWAY_LANE, marker: null }), row({ lane: KIT_GATEWAY_OAUTH_LANE, marker: null })] });
+    vi.spyOn(api, 'setLaneArm').mockRejectedValueOnce(new ApiError(409, {
+      ok: false, error: 'confirm-required', lane: KIT_GATEWAY_OAUTH_LANE, confirmKey: `${KIT_GATEWAY_OAUTH_LANE}:shadow:0`,
+      facts: { stored: 'shadow', updatedAt: 0, shadowLog: null },
+    }));
+    mount();
+    await waitFor(() => expect(screen.getByRole('group', { name: R.legend })).toBeInTheDocument());
+    const groups = screen.getAllByRole('group').map((g) => g.getAttribute('aria-label') ?? g.querySelector('legend')?.textContent);
+    expect(groups.indexOf(R.legend)).toBeGreaterThan(groups.indexOf(T.rows[KIT_GATEWAY_LANE].legend));
+    const own = within(screen.getByRole('group', { name: R.legend }).parentElement!);
+    expect(own.getByText(R.shadowNote)).toBeInTheDocument();
+    expect(own.getByText(R.liveNote)).toBeInTheDocument();
+    expect(own.queryByText(/Shadow record:/)).toBeNull();
+    fireEvent.click(within(screen.getByRole('group', { name: R.legend })).getByRole('radio', { name: T.live }));
+    const sheet = await screen.findByRole('dialog', { name: T.confirmTitle });
     expect(T.confirmLines(R.legend, null, extra)).toContain(extra);
     expect(T.confirmLines(R.legend, null, extra)).toHaveLength(T.confirmLines(R.legend, null, null).length + 1);
     for (const l of T.confirmLines(R.legend, null, extra)) expect(within(sheet).getByText(l)).toBeInTheDocument();

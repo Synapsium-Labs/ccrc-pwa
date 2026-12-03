@@ -4,10 +4,14 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  GATEWAY_LINEAR_VERBS, GATEWAY_SERVICES, GATEWAY_TOOLS, LAUNCH_CREDENTIAL_HEADER, isGatewayLinearVerb, parseLaunchRecordLine,
-  type GatewayLinearVerb, type GatewayWord,
+  CCRC_MCP_TOOL_PREFIX, CLAUDE_TOOL_NAME_MAX, GATEWAY_LINEAR_VERBS, GATEWAY_SERVICES, GATEWAY_SERVICE_PACKAGES, GATEWAY_TOOLS,
+  KIT_GATEWAY_OAUTH_LANE, KIT_REMOTE_SERVICES, LAUNCH_CREDENTIAL_HEADER, isGatewayLinearVerb, isGatewayService, isGatewayServicePackage, parseLaunchRecordLine,
+  passthroughToolName, type GatewayLinearVerb, type GatewayWord,
 } from '../../shared/gateway.js';
-import { KIT_GATEWAY_REFUSALS, REFUSAL_STATUS, ROUTE_REFUSALS } from '../../shared/refusal.js';
+import {
+  LANE_ARM_CONFIRM_EXTRA, LANE_ARM_LANES, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT, laneArmGate,
+} from '../../shared/lane-arm.js';
+import { KIT_GATEWAY_REFUSALS, KIT_OAUTH_REFUSALS, REFUSAL_STATUS, ROUTE_REFUSALS } from '../../shared/refusal.js';
 import { LINEAR_OPS, LINEAR_VERBS, type LinearVerb } from '../src/linear/ops.js';
 import { LINEAR_PROXY_ROUTES } from '../src/linear/proxyRoutes.js';
 
@@ -60,9 +64,77 @@ describe('the gateway tools (Kit W4 Task 1)', () => {
     for (const v of ['delete', 'linear_issue', '__proto__', 'constructor', 'toString', '', 1, null]) expect(isGatewayLinearVerb(v), String(v)).toBe(false);
   });
 
-  it('the services table names the linear package, and the header is the one name', () => {
-    expect(GATEWAY_SERVICES).toEqual({ linear: { package: 'ccrc-linear' } });
+  it('the service guard holds exactly the services table, and no prototype name', () => {
+    for (const s of Object.keys(GATEWAY_SERVICES)) expect(isGatewayService(s), s).toBe(true);
+    for (const v of ['figma', 'ccrc-linear', '__proto__', 'constructor', 'toString', '', 1, null]) expect(isGatewayService(v), String(v)).toBe(false);
+  });
+
+  it('the services table names the linear proxy and the atlassian passthrough, and the header is the one name', () => {
+    expect(GATEWAY_SERVICES).toEqual({
+      linear: { kind: 'proxy', package: 'ccrc-linear' },
+      atlassian: {
+        kind: 'passthrough', package: 'ccrc-atlassian', mcpUrl: 'https://mcp.atlassian.com/v1/mcp',
+        issuer: 'https://mcp.atlassian.com', lane: 'kit-gateway-oauth',
+      },
+    });
+    expect(GATEWAY_SERVICE_PACKAGES).toEqual(['ccrc-linear', 'ccrc-atlassian']);
+    expect(isGatewayServicePackage('ccrc-atlassian')).toBe(true);
     expect(LAUNCH_CREDENTIAL_HEADER).toBe('x-ccrc-launch-credential');
+  });
+
+  it('Linear stays thirteen tools, all of the linear service, each with a verb', () => {
+    expect(GATEWAY_TOOLS).toHaveLength(13);
+    expect(GATEWAY_TOOLS.every((t) => t.service === 'linear' && typeof t.verb === 'string')).toBe(true);
+  });
+
+  it('every production passthrough row is https, and its url and issuer share one origin', () => {
+    const rows = Object.values(GATEWAY_SERVICES).filter((s) => s.kind === 'passthrough');
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) {
+      if (r.kind !== 'passthrough') continue;
+      const u = new URL(r.mcpUrl);
+      const i = new URL(r.issuer);
+      expect(u.protocol, r.package).toBe('https:');
+      expect(i.protocol, r.package).toBe('https:');
+      expect(u.origin, r.package).toBe(i.origin);
+    }
+  });
+
+  it('the remote services table names the host each is reached at, and which has an adapter', () => {
+    expect(KIT_REMOTE_SERVICES).toEqual({
+      atlassian: { host: 'mcp.atlassian.com', adapter: 'atlassian' },
+      figma: { host: 'mcp.figma.com', adapter: null },
+    });
+  });
+
+  it('the OAuth lane is its own name', () => {
+    expect(KIT_GATEWAY_OAUTH_LANE).toBe('kit-gateway-oauth');
+    expect(LANE_ARM_LANES).toContain(KIT_GATEWAY_OAUTH_LANE);
+    expect(LANE_ARM_TEXT.rows[KIT_GATEWAY_OAUTH_LANE].legend).toBeTruthy();
+    expect(LANE_ARM_TEXT.rows[KIT_GATEWAY_OAUTH_LANE].gate).toBeNull();
+    expect(laneArmGate(KIT_GATEWAY_OAUTH_LANE)).toBeNull();
+    expect(LANE_ARM_SHADOW_LOGS[KIT_GATEWAY_OAUTH_LANE]).toBeNull();
+    expect(LANE_ARM_CONFIRM_EXTRA[KIT_GATEWAY_OAUTH_LANE]).toBeTruthy();
+  });
+});
+
+describe('the passthrough tool name (Kit W5 Task 1)', () => {
+  it('prefixes the service and keeps the remote name', () => {
+    expect(passthroughToolName('atlassian', 'getJiraIssue')).toBe('atlassian_getJiraIssue');
+    expect(passthroughToolName('atlassian', 'search-v2_x')).toBe('atlassian_search-v2_x');
+  });
+
+  it('is null for a name outside the grammar', () => {
+    for (const n of ['get issue', 'get.issue', '', 'a/b', 'é', 'a\nb']) expect(passthroughToolName('atlassian', n), JSON.stringify(n)).toBeNull();
+  });
+
+  it('is null when the full Claude Code name would pass 64 characters, and fits at the limit', () => {
+    expect(CLAUDE_TOOL_NAME_MAX).toBe(64);
+    expect(CCRC_MCP_TOOL_PREFIX).toBe('mcp__plugin_ccrc_ccrc__');
+    expect(passthroughToolName('atlassian', 'x'.repeat(42))).toBeNull();
+    const room = CLAUDE_TOOL_NAME_MAX - CCRC_MCP_TOOL_PREFIX.length - 'atlassian_'.length;
+    expect(passthroughToolName('atlassian', 'x'.repeat(room))).toBe(`atlassian_${'x'.repeat(room)}`);
+    expect(passthroughToolName('atlassian', 'x'.repeat(room + 1))).toBeNull();
   });
 });
 
@@ -118,13 +190,28 @@ describe('the gateway words (Kit W4 Task 1)', () => {
     'unknown-service': 404, 'unknown-tool': 404, 'launch-credential-missing': 401, 'launch-credential-absent': 403,
     'launch-credential-mismatch': 403, 'launch-credential-unmeasured': 503, 'kit-lacks-service': 403, 'kit-unmeasured': 503,
     'hand-write-refused': 403, 'gateway-budget': 429, 'gateway-shadow': 409,
+    'service-signed-out': 409, 'service-sign-in-expired': 409, 'service-unmeasured': 503, 'service-unreachable': 502,
+    'service-refused': 502, 'service-answer-too-large': 502, 'service-tools-unmeasured': 503,
   };
+  const WANT_OAUTH = {
+    'origin-unset': 409, 'oauth-metadata-refused': 502, 'oauth-registration-unoffered': 409, 'oauth-registration-refused': 502,
+    'oauth-state-unknown': 400, 'oauth-state-expired': 400, 'oauth-state-used': 400, 'oauth-state-foreign': 403, 'oauth-denied': 409,
+    'oauth-exchange-refused': 502, 'oauth-busy': 409, 'kit-service-unknown': 404,
+  } as const;
 
   it('every word is in the route refusal table at its status, declared once in KIT_GATEWAY_REFUSALS', () => {
     expect(KIT_GATEWAY_REFUSALS).toEqual(WANT);
     for (const [word, status] of Object.entries(WANT)) {
       expect(ROUTE_REFUSALS, word).toContain(word);
       expect(REFUSAL_STATUS[word as GatewayWord], word).toBe(status);
+    }
+  });
+
+  it('every OAuth word is in the route refusal table at its status, declared once in KIT_OAUTH_REFUSALS', () => {
+    expect(KIT_OAUTH_REFUSALS).toEqual(WANT_OAUTH);
+    for (const [word, status] of Object.entries(WANT_OAUTH)) {
+      expect(ROUTE_REFUSALS, word).toContain(word);
+      expect((REFUSAL_STATUS as Record<string, number>)[word], word).toBe(status);
     }
   });
 });

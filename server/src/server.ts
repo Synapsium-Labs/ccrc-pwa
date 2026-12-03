@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -123,6 +124,13 @@ import { readLaneModels } from './laneModels.js';
 import { registerLinearRoutes, registerLinearWorkspaceRoutes } from './linear/routes.js';
 import { linearProxyAnswer, registerLinearProxyRoutes, type LinearProxyDeps } from './linear/proxyRoutes.js';
 import { registerGatewayRoutes } from './kit/gatewayRoutes.js';
+import { readHomeCensus } from './kit/homeCensus.js';
+import { mcpRemote } from './kit/mcpRemote.js';
+import { oauthHttp } from './kit/oauthHttp.js';
+import { registerKitOAuthRoutes } from './kit/oauthRoutes.js';
+import { oauthSession } from './kit/oauthSession.js';
+import { OAuthStore, passthroughRowsOf } from './kit/oauthStore.js';
+import { GATEWAY_SERVICES } from '../../shared/gateway.js';
 import { registerLinkingRoutes } from './linking/routes.js';
 import { registerContinuityRoutes, settleFactOf, settleLoads, type SandboxSettlePort } from './continuity/routes.js';
 import { expectedSurfaceOf } from './continuity/sandboxCheck.js';
@@ -376,6 +384,9 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   '/api/kit', '/api/kit/drift', '/api/kit/seed',
   // The hand run's kit read (Kit W3 PR B): package names an operator wrote; a masked change fails `ccd kit-run`'s digest check.
   '/api/kit/route',
+  // The console sign-in's reads (Kit W5): a sign-in view's `detail` is the store's own words; the callback's 303 carries a word
+  // and no body. Neither holds a token, but the one hook masks them like every kit read.
+  '/api/kit/services', '/api/kit/oauth/callback',
   // Comments on a document section's destination read (spec 2026-11-30 §10, SC1): a programme slug and a session id.
   '/api/doc-comments/destination',
   // The console's list of its comments (SC2): the reader's words, a coordinator's answer and a label read from a document.
@@ -2351,6 +2362,20 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     boundIssue: (w, i) => deps.plan?.issueBound(w, i) ?? false,
   };
   registerLinearProxyRoutes(app, linearProxyDeps);
+  // The console sign-in to remote OAuth MCP services (Kit W5, Task 6): ONE composition per server of the sign-in store (coord.db's
+  // row and the server's own slots, each value registered with the egress masker), the OAuth HTTP adapter and the MCP client,
+  // over the gateway table's passthrough rows. Its pending flows live in its closure, so a restart forgets them. It serves the
+  // sign-in doors below and (Task 7) the gateway's passthrough lane. No coordination store: no composition, `store-unavailable`.
+  const kitOAuthRows = passthroughRowsOf(GATEWAY_SERVICES);
+  const kitOAuth = deps.coord === undefined ? undefined : oauthSession({
+    store: new OAuthStore({
+      ccrcDir: deps.cfg.ccrcDir, db: deps.coord.db, rows: kitOAuthRows,
+      register: (l, v, o) => deps.masker?.ingestSecret(l, v, o) ?? 'unregistered',
+    }),
+    http: oauthHttp(fetch), mcp: mcpRemote(fetch), rows: kitOAuthRows,
+    random: (n) => new Uint8Array(randomBytes(n)), sha256: (s) => new Uint8Array(createHash('sha256').update(s).digest()),
+    now: () => deps.time.clock.wall(),
+  });
   // The credential gateway's two box-token doors (Kit W4, Task 5): the same attribution, the fleet box's reads, the Shadow lanes
   // row `kit-gateway` read at each call, and the Linear proxy's in-process entry over the SAME deps, so the proxy stays the one
   // owner of the key, the buckets, the policy point and the journal. Its budget and its record are built inside, one per server.
@@ -2362,6 +2387,15 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
       && laneArmRowViewOf(KIT_GATEWAY_LANE, deps.coord.laneArmSetting(KIT_GATEWAY_LANE), laneArmGate(KIT_GATEWAY_LANE)).live ? 'live' : 'shadow'),
     linear: (ask) => linearProxyAnswer(linearProxyDeps, ask),
     now: () => deps.time.clock.wall(),
+    // Kit W5, Task 7: the passthrough services, over the one sign-in composition, each decided by its own row's Shadow lanes row
+    // (`kit-gateway-oauth` for Atlassian), read as `kit-gateway` is: live only on its exact `live`, an unreadable row shadow.
+    passthrough: {
+      session: () => kitOAuth,
+      lane: (lane) => (deps.coord !== undefined && laneArmRowViewOf(lane, deps.coord.laneArmSetting(lane), laneArmGate(lane)).live ? 'live' : 'shadow'),
+      // A live call's input, keys and leaves, goes out masked by the one masker the answer hook masks with, and then by the
+      // egress profile (review 4749 F3; the verdict's `gatewayPassthroughInput` composes the two).
+      mask: (text) => (deps.masker ?? SHAPE_ONLY_MASKER).maskText(text),
+    },
   });
   // The caller identity port (Overlord W1 gates A, §3.6 H2): its one adapter, over the readers the continuity routes take.
   const identity = attributionIdentity({
@@ -3104,7 +3138,24 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   registerKitRoutes(app, { gate: accountGate, db: () => deps.coord?.db, runCcd: deps.runCcd, fleetState: () => deps.fleetState,
     fleet: () => watcher?.currentFleetListing()?.sessions ?? null, kitPins: () => watcher?.currentKitPins() ?? null,
     profileRoles: () => watcher?.lastProfileRoles() ?? null, now: () => deps.time.clock.wall(), gateway: () => gateway.ring.view(),
+    // The passthrough record, with each service's last failed catalog fetch beside it from the composition that owns that fact
+    // (review 4749 I1), only when one has failed.
+    gatewayOAuth: () => {
+      const view = gateway.oauthRing.view();
+      const catalogFailed = kitOAuth?.catalogFailed() ?? {};
+      return Object.keys(catalogFailed).length === 0 ? view : { ...view, catalogFailed };
+    },
     mailToken: () => deps.mailToken ?? null });
+  // The console sign-in doors (Kit W5, Task 6): every one behind the account gate (the sign-in with a step-up), none the box
+  // token's. `origin` is `CCRC_ORIGIN` as set, never its localhost default: the callback mode refuses `origin-unset` without it.
+  registerKitOAuthRoutes(app, {
+    gate: accountGate, session: () => kitOAuth,
+    origin: () => (deps.cfg.originSet ? deps.cfg.origin : null),
+    homes: async () => {
+      const c = await readHomeCensus(deps.runCcd, deps.fleetState);
+      return c.kind === 'read' ? c.line.homes : null;
+    },
+  });
   registerDecisionModelRoutes(app, {
     store: () => deps.decisions?.store, ccrcDir: deps.cfg.ccrcDir, gate: accountGate, time: deps.time, notice,
     actorOf: consoleActor,
