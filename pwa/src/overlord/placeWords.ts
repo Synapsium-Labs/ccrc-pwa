@@ -15,9 +15,9 @@ import {
   ATTEMPT_OUTCOME_MAP, OVERLORD_MODEL_CLASSES,
   type AttemptOutcome, type DesignationView, type OverlordModelClass, type PendingKind,
 } from '../../../shared/overlord-designation';
-import type { ReadinessWire } from '../../../shared/overlord-readiness';
+import type { ReadinessWire, ReadinessWord } from '../../../shared/overlord-readiness';
 import type { PoolSet } from '../../../shared/poolset';
-import type { DesignationState } from './homePlace';
+import { designationStateOf, designationWordOf, type DesignationState } from './homePlace';
 import type { ReadState } from './readState';
 
 export type BodyControl = 'start' | 'open' | 'rebind' | 'restart';
@@ -158,7 +158,49 @@ export const THRONE_WORDS = {
   latchLink: 'Clear it in Settings',
   /** The report panel's toggle. */
   reports: 'Reports',
+  /** Before the link, when a bound Overlord has stopped and Restart would act. */
+  stoppedLead: 'It has stopped:',
+  /** The stopped line's link to Settings › The Overlord, where Restart lives. */
+  restartLink: 'Restart it in Settings › The Overlord',
+  /** Before the link, when it has stopped restarting repeatedly, so Restart is not offered. */
+  repeatedLead: 'It has stopped, restarting repeatedly:',
+  /** That line's link, where Rebind lives. */
+  rebindLink: 'Rebind it in Settings › The Overlord',
 } as const;
+
+/** The state word a BOUND Overlord takes from its readiness word (review 4713 C, taken in wave 299's fix round): a bound
+ *  designation alone says "running", which is false beside a stopped readiness word, so each readiness word that is not running
+ *  says what it is. A readiness word with no row here (ready, unproved, degraded, a dialog, wedged, deaf, saturated, and an
+ *  `unmeasured` word, which cannot vouch either way) keeps the designation's own word. */
+export const BOUND_READINESS_WORDS: Readonly<Partial<Record<ReadinessWord, string>>> = {
+  dead: 'The Overlord has stopped.',
+  stranded: 'The Overlord cannot run.',
+  restarting: 'The Overlord is restarting.',
+  renewing: 'The Overlord is renewing.',
+  off: 'The Overlord is off.',
+  absent: 'No session is bound to The Overlord.',
+};
+
+/** The header's state word: the designation's (`designationWordOf`), unless the Overlord is bound and an answered (or stale)
+ *  readiness read names a word in `BOUND_READINESS_WORDS`. A readiness read with no answer says nothing over the designation. */
+export function placeWordOf(designation: ReadState<DesignationView | null>, readiness: ReadState<ReadinessWire>): string {
+  const own = designationWordOf(designation);
+  if (designation.state === 'loading' || designationStateOf(designation).kind !== 'bound') return own;
+  if (readiness.state !== 'answered' && readiness.state !== 'stale') return own;
+  return BOUND_READINESS_WORDS[readiness.value.word] ?? own;
+}
+
+/** What the place says of a stopped Overlord (review 4713 C): nothing unless it is bound and its readiness reads `dead`; then
+ *  `restart` when Restart would act (`restartableOf`), else `rebind` (it stopped restarting repeatedly, and Restart is not
+ *  offered). Both point at Settings › The Overlord, where those controls live. */
+export type StoppedNote = { readonly kind: 'restart' | 'rebind' } | null;
+/** The readiness words that mean stopped, read through a table (never a literal compared to the word: the refusal ratchet). */
+const STOPPED_WORDS: Readonly<Partial<Record<ReadinessWord, true>>> = { dead: true };
+export function stoppedNoteOf(d: DesignationState, readiness: ReadState<ReadinessWire>): StoppedNote {
+  if (d.kind !== 'bound') return null;
+  if ((readiness.state !== 'answered' && readiness.state !== 'stale') || STOPPED_WORDS[readiness.value.word] !== true) return null;
+  return { kind: restartableOf(readiness) ? 'restart' : 'rebind' };
+}
 
 /** What the place says of Start in a state: nothing while an Overlord is bound or starting, or while the read is unanswered (the
  *  header's designation word says it); `none` with no Overlord designated, and `failed` with the failed first start's sentence. */

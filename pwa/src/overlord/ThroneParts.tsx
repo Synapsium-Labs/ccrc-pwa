@@ -5,11 +5,13 @@
 //   the registry's `go-settings-overlord` command (`commandDoor`), never a handler of its own, so it and the palette agree.
 // - `StartNote`: with no Overlord designated, or after a failed first start, one sentence with a link to that screen. It never
 //   draws Start.
-// - `LatchHolds`: each latch that holds the rung, on the readiness line, with a link to the ladder card in Settings. The link opens
-//   the section (a `#` fragment is outside the router's contract), where the ladder card is the third card.
+// - `StoppedNote` (review 4713 C): a bound Overlord whose readiness reads dead, in one line under the header with a link to where
+//   its Restart lives, or its Rebind when it stopped restarting repeatedly. It comes before the latch lines.
+// - `LatchHolds`: each latch that holds the rung, in one line under the header, with a link to the ladder card in Settings. The
+//   link opens the section (a `#` fragment is outside the router's contract), where the ladder card is the third card.
 // - `ReportsPanel`: the report parts in one region with a toggle. Its rail or panel shape is the stylesheet's (a container query
 //   on the place), and the fold is the device's (`reportsFold.ts`), read once at mount and written on each toggle; a write the
-//   store refuses still holds for the visit.
+//   store refuses still holds for the visit. It starts folded, so a phone opens on the chat.
 //
 // Class hooks for the place's one stylesheet: `ov-throne-gear`, `ov-throne-notes`, `ov-throne-note`, `ov-reports`,
 // `ov-reports-toggle` and `ov-reports-body`.
@@ -17,9 +19,9 @@ import { useId, useState, type ReactNode } from 'react';
 import { Button, Door, Icon, TextLink } from '@overlord/ui';
 import { commandDoor } from '../command/door';
 import { inAppClick } from '../fleet/settingsText';
-import { useDesignationState, useLadder } from '../stores/overlord';
+import { useDesignationState, useLadder, useReadiness } from '../stores/overlord';
 import { latchHoldsOf } from './ladderWords';
-import { THRONE_WORDS, startNoteOf } from './placeWords';
+import { THRONE_WORDS, startNoteOf, stoppedNoteOf } from './placeWords';
 import { readReportsOpen, rememberReportsOpen } from './reportsFold';
 
 /** Where the moved controls live: Settings › The Overlord. */
@@ -47,6 +49,18 @@ export function StartNote(): ReactNode {
     <p className="ov-throne-note" role="status" data-throne-start-note={note.kind}>
       {note.kind === 'failed' ? `${note.outcome} ${THRONE_WORDS.failedLead} ` : `${THRONE_WORDS.noneLead} `}
       <SettingsLink>{THRONE_WORDS.settingsLink}</SettingsLink>.
+    </p>
+  );
+}
+
+export function StoppedNote(): ReactNode {
+  const note = stoppedNoteOf(useDesignationState(), useReadiness());
+  if (note === null) return null;
+  const restart = note.kind === 'restart';
+  return (
+    <p className="ov-throne-note" role="status" data-throne-stopped={note.kind}>
+      {`${restart ? THRONE_WORDS.stoppedLead : THRONE_WORDS.repeatedLead} `}
+      <SettingsLink>{restart ? THRONE_WORDS.restartLink : THRONE_WORDS.rebindLink}</SettingsLink>.
     </p>
   );
 }

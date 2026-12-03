@@ -1,9 +1,11 @@
 // The Throne Room, the Overlord's place (Overlord W1 home B, Task 4; spec 2026-11-09 §4, Table 4a; Overlord wave 299): L4. It is
 // the Overlord's session, read from the top (the operator's steer of 2026-12-02: the settings screen and the session are two
 // screens):
-// - the header (slot `head`): the face, the Overlord's name, the designation word, the readiness word with its since and Pause
+// - the header (slot `head`): the face, the Overlord's name, its state word (the designation's, which a bound Overlord's
+//   readiness word overrides when it is not running: `placeWordOf`, review 4713 C), the readiness word with its since and Pause
 //   (part 1, `ReadinessPart`), and a gear to Settings › The Overlord (`ThroneGear`);
-// - the notes (slot `notes`): each latch that holds the rung, with a link to its card (`LatchHolds`), and, with no Overlord
+// - the notes (slot `notes`), the lines under the header: a bound Overlord that has stopped, with a link to where its restart
+//   lives (`StoppedNote`), each latch that holds the rung, with a link to its card (`LatchHolds`), and, with no Overlord
 //   designated or after a failed first start, one sentence with a link to where Start lives (`StartNote`);
 // - the banners (slot `banners`): the restore banner and the act head line;
 // - the body (slot `body`): the report parts in Table 4a's order ("Since you were last here" (2), the portfolio strip (4) and the
@@ -24,18 +26,17 @@
 // It decides nothing: every part reads the store or its own read and asks its L1 words module.
 import type { ReactNode } from 'react';
 import { PageScaffold } from '@overlord/ui';
-import { useDesignationState, useOverlordStore } from '../stores/overlord';
+import { useDesignationState, useOverlordStore, useReadiness } from '../stores/overlord';
 import { ActHeadLiveLine } from './ActHeadLine';
 import { CapacityLine } from './CapacityLine';
 import { ChatPart } from './ChatPart';
 import { FacePart } from './FacePart';
-import { designationWordOf } from './homePlace';
-import { THRONE_WORDS } from './placeWords';
+import { THRONE_WORDS, placeWordOf } from './placeWords';
 import { PortfolioStrip } from './PortfolioStrip';
 import { ReadinessPart } from './ReadinessPart';
 import { RestoreBanner } from './RestoreBanner';
 import { SincePart } from './SincePart';
-import { LatchHolds, ReportsPanel, StartNote, ThroneGear } from './ThroneParts';
+import { LatchHolds, ReportsPanel, StartNote, StoppedNote, ThroneGear } from './ThroneParts';
 import { useLadderDoors } from './useLadderDoors';
 import { useOverlordSessionStream } from './useOverlordSessionStream';
 import './overlord.css';
@@ -43,6 +44,7 @@ import './overlord.css';
 export function OverlordPlace(): ReactNode {
   const state = useDesignationState();
   const designation = useOverlordStore((s) => s.designation);
+  const readiness = useReadiness();
   useOverlordSessionStream(state.kind === 'bound' ? state.sessionId : null);
   const doors = useLadderDoors(null);
   return (
@@ -52,12 +54,13 @@ export function OverlordPlace(): ReactNode {
           <FacePart scale={2} />
           <div className="ov-place-id">
             <p className="ov-place-name" data-overlord-name>{THRONE_WORDS.name}</p>
-            <p className="ov-place-word" data-designation-word>{designationWordOf(designation)}</p>
+            <p className="ov-place-word" data-designation-word>{placeWordOf(designation, readiness)}</p>
           </div>
           <ReadinessPart doors={doors} />
           <ThroneGear />
         </header>
         <div className="ov-throne-notes" data-throne-slot="notes">
+          <StoppedNote />
           <LatchHolds />
           <StartNote />
         </div>

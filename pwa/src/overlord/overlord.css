@@ -12,8 +12,8 @@
    holds with no horizontal scroll; every control keeps the tap minimum.
 
    THE RAIL OR THE PANEL. The place is a container (`ov-place`), so the shape follows the width the shell leaves it, not the
-   window's: from 52rem the report parts sit in a 17rem rail beside the chat, and below it in a panel above the chat that the
-   device may fold (`ReportsPanel`). 52rem is the chat's 34rem (a reading measure of about seventy characters at the body size)
+   window's: from 52rem the report parts sit in a 17rem rail beside the chat, and below it in a panel above the chat that starts
+   folded, so a phone opens on the chat and its composer, and that the device may open (`ReportsPanel`). 52rem is the chat's 34rem (a reading measure of about seventy characters at the body size)
    plus the rail's 17rem (the portfolio strip's name, rank controls and facts on one row each) and the gap between them; a
    1280 px desk leaves the place about 54rem beside the fleet column, so a desk draws the rail and a phone or a 768 px tablet
    the panel. */
@@ -52,9 +52,21 @@
 /* The body: the report parts, then the chat, which fills the main area. */
 .ov-throne-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); min-width: 0; }
 .ov-throne-chat { display: grid; min-width: 0; }
+/* The session is the chat (review 4713 D): on the place its composer holds to the foot of the screen, above the phone bar
+   (`--safe-bottom`, shell.css), while the chat reaches below it, so a long thread never pushes it off the first screen. The same
+   rule as the ledgers' sticky foot; the chat's own stylesheet is untouched, and its ground is the chat's page ground. */
+.ov-throne-chat .oc-chat .oc-composer {
+  position: sticky; bottom: var(--safe-bottom, 0px); z-index: 1;
+  background: var(--bg-page);
+}
 .ov-reports { display: grid; gap: var(--sp-2); min-width: 0; align-content: start; }
 .ov-reports-toggle { justify-self: start; min-height: var(--tap-min); }
-.ov-reports-body { display: grid; gap: var(--sp-3); min-width: 0; }
+/* The open panel has a height cap and scrolls inside itself (review 4713 D), so opening it never pushes the chat's composer far
+   below the first screen; the rail beside the chat has none. */
+.ov-reports-body {
+  display: grid; gap: var(--sp-3); min-width: 0;
+  max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain;
+}
 .ov-reports[data-open='false'] .ov-reports-body { display: none; }
 
 @container ov-place (min-width: 52rem) {
@@ -64,6 +76,7 @@
   /* The rail is always open: the device's fold is the panel's alone. */
   .ov-reports-toggle { display: none; }
   .ov-reports[data-open='false'] .ov-reports-body { display: grid; }
+  .ov-reports-body { max-height: none; overflow-y: visible; }
 }
 
 /* The parts: a card each, on the surface ground, with its own ink. */
