@@ -17,7 +17,7 @@ import { utf8Bytes } from './utf8.js';
 import { PLAN_END_OUTCOMES, type PlanEndOutcome } from './plan.js';
 import type { AnswerMarksView, AskMarkRow } from './answerMarks.js';
 import type { OverlordCallView } from './overlordActs.js';
-import { isLaneArmChoice, isLaneArmLane, type LaneArmChoice, type LaneArmLane } from './lane-arm.js';
+import { LANE_ARM_CONFIRM_MAX, isLaneArmChoice, isLaneArmLane, type LaneArmChoice, type LaneArmLane } from './lane-arm.js';
 
 /** What the operator is asked to do. `decide` and `value` carry an answer; `do` needs none, and its tick may carry the
  *  operator's optional note as its answer (D-8931); a `secret`'s value goes to its slot, never through the
@@ -991,8 +991,8 @@ export function refusedCloseReason(detail: string | null | undefined): string | 
  *  `confirm-required` answered with. An absent body is the act as it always was. */
 export interface ItemActBody { reason?: string; programme?: PlanEndOutcome; confirm?: string }
 
-/** The confirm key's bound, the Shadow lanes door's own (`laneArm.ts#decideLaneArmBody`). */
-const ACT_CONFIRM_MAX = 200;
+/** The confirm key's bound: the Shadow lanes door's own, one constant for both bodies. */
+const ACT_CONFIRM_MAX = LANE_ARM_CONFIRM_MAX;
 
 /** THE ONE READER of `act`'s body (D-8558), pure: `reason` is one line of 1 to `CLOSE_REASON_MAX` characters and rides only a
  *  refused-close item; `programme` (`done` or `abandoned`) rides only an item that offers `end-programme`, and `abandoned` takes

@@ -250,3 +250,59 @@ describe('a tick on a switch item (call 3091)', () => {
     expect(stored(r, 'kit-gateway')).toMatchObject({ choice: 'live', updatedAt: 3 });
   });
 });
+
+describe('the operator\'s "Not now" on a switch item (review 4828 A)', () => {
+  const decline = (r: Rig, id: number, headers: Record<string, string> = signedIn(r)) =>
+    r.app.inject({ method: 'POST', url: `/api/items/${id}/decline`, headers });
+
+  it('closes the item with its note, mails the raiser in the move, and frees the row for another switch item', async () => {
+    const r = await rig();
+    const id = await raised(r, 'kit-launch', 'live');
+    const res = await decline(r, id);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ ok: true, item: { id, state: 'dismissed' } });
+    expect(r.coord.itemById(id)!.state).toBe('dismissed');
+    const note = 'not now: Kit for reviewers was not set live; nothing was changed';
+    expect(r.coord.itemHistory(id).at(-1)).toMatchObject({ act: 'decline', note });
+    expect(mailsTo(r, 'lane-a').filter((m) => m.subject.startsWith(`switch item ${id} declined`))).toEqual([
+      { fromId: 'operator', subject: `switch item ${id} declined: ${note}`, body: expect.stringContaining('"Not now"') },
+    ]);
+    expect((await raise(r, { laneArm: { lane: 'kit-launch', target: 'live' } })).statusCode).toBe(200);
+  });
+
+  it('never writes the row: neither Live nor Shadow, and no feed row', async () => {
+    const r = await rig();
+    r.coord.setLaneArm('kit-gateway', 'live', 4);
+    const live = await raised(r, 'kit-launch', 'live');
+    const shadow = await raised(r, 'kit-gateway', 'shadow');
+    for (const id of [live, shadow]) expect((await decline(r, id)).statusCode).toBe(200);
+    expect(stored(r, 'kit-launch')).toMatchObject({ choice: 'shadow', updatedAt: 0 });
+    expect(stored(r, 'kit-gateway')).toMatchObject({ choice: 'live', updatedAt: 4 });
+    expect(feed(r)).toEqual([]);
+  });
+
+  it('works while sign-in is dark, as the Keep does, and still writes nothing', async () => {
+    const r = await rig({ armed: false });
+    const id = await raised(r, 'kit-launch', 'live');
+    expect((await decline(r, id)).statusCode).toBe(200);
+    expect(r.coord.itemById(id)!.state).toBe('dismissed');
+    expect(stored(r, 'kit-launch')).toMatchObject({ choice: 'shadow', updatedAt: 0 });
+  });
+
+  it('a declined item takes no tap and no second decline', async () => {
+    const r = await rig();
+    const id = await raised(r, 'kit-launch', 'live');
+    expect((await decline(r, id)).statusCode).toBe(200);
+    expect((await decline(r, id)).json().error).toBe('not-open');
+    expect((await tap(r, id, { confirm: 'kit-launch:shadow:0' })).json().error).toBe('not-open');
+    expect(stored(r, 'kit-launch')).toMatchObject({ choice: 'shadow', updatedAt: 0 });
+  });
+
+  it('a plain item still takes no decline', async () => {
+    const r = await rig();
+    const plain = (await raise(r, {})).json() as { id: number };
+    const res = await decline(r, plain.id);
+    expect([res.statusCode, res.json().error]).toEqual([409, 'not-open']);
+    expect(r.coord.itemById(plain.id)!.state).toBe('open');
+  });
+});

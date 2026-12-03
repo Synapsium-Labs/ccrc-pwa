@@ -8,13 +8,19 @@
 // the door's own sender (`laneArmAnswer.ts#sendLaneArmRefusal`), so the two doors answer them alike.
 //
 // THE OVERLORD SEAM. Who may perform a switch item is one table, `SWITCH_ITEM_ACTORS`. Today it holds the operator the account
-// gate minted, and every other actor is refused here. The delegated-rulings amendment (#4060) widens it to an entrusted actor
-// by one row of that table, and nowhere else.
+// gate minted, and every other actor is refused here. The delegated-rulings amendment (#4060) widens THIS DECIDER to an
+// entrusted actor by one row of that table. The rest is that amendment's own work, not this table's: the door the actor
+// reaches the act through, the actor's mint, and the `signedIn` value the Shadow lanes decision is handed, which is `true`
+// below only because an operator through the account gate is the one actor today. The table has no per-row column for
+// whether a row may take Live: a new row that may not needs one.
+//
+// THE DECLINE. The operator's "Not now" (`POST /api/items/:id/decline`, review 4828 A) closes a switch item with
+// `switchItemDeclineNote` and mails its raiser `switchItemDeclinedMail`. It reads and writes no row.
 import { LANE_ARM_TEXT, laneArmGate, type LaneArmChoice, type LaneArmRowView } from '../../../shared/lane-arm.js';
 import { LANE_ARM_ITEM_TAP, type LaneArmItemAction } from '../../../shared/ledgers.js';
 import { ACCOUNT_GATE_ISSUER, type ActorIssuer, type ActorKind, type ActorWire, type CallerStrength } from '../../../shared/overlord-identity.js';
 import { LEDGER_ROUTE_REFUSALS } from '../../../shared/refusal.js';
-import { decideLaneArmPost, type LaneArmBaseline, type LaneArmPostVerdict } from './laneArm.js';
+import { LANE_ARM_UNREADABLE_DETAIL, decideLaneArmPost, type LaneArmBaseline, type LaneArmPostVerdict } from './laneArm.js';
 
 /** The actors that may perform a switch item: one row per kind of caller, matched on all three columns. */
 export const SWITCH_ITEM_ACTORS: readonly { readonly kind: ActorKind; readonly issuer: ActorIssuer; readonly strength: CallerStrength }[] = [
@@ -46,6 +52,20 @@ export function switchItemDoneMail(item: { readonly id: number }, note: string, 
   };
 }
 
+/** The note a switch item closes with when the operator declines it: the row and the state it was not set to. */
+export function switchItemDeclineNote(action: Pick<LaneArmItemAction, 'lane' | 'target'>): string {
+  return `not now: ${LANE_ARM_TEXT.rows[action.lane].legend} was not set ${action.target === 'live' ? 'live' : 'to shadow'}; nothing was changed`;
+}
+
+/** The mail the raiser gets when the operator declines its switch item, queued in the decline's own transaction. */
+export function switchItemDeclinedMail(item: { readonly id: number }, note: string): { subject: string; body: string } {
+  return {
+    subject: `switch item ${item.id} declined: ${note}`,
+    body: `The operator declined item ${item.id} with "Not now": ${note}. The row is free for another switch item; raise one `
+      + 'again only when something has changed.',
+  };
+}
+
 /** The detail of a refused tick on a switch item: the tap that does the switch. */
 export const switchItemTickDetail = (id: number, action: Pick<LaneArmItemAction, 'target'>): string =>
   `item ${id} is a switch item: use ${LANE_ARM_ITEM_TAP[action.target]} on it, because a tick never switches the row`;
@@ -55,7 +75,7 @@ export const switchItemTickDetail = (id: number, action: Pick<LaneArmItemAction,
  *  (`lane-gated`: the act could never pass). `gate` is `laneArmGate(lane)`; a caller passes another only in a test. */
 export function switchItemRaiseRefusal(row: LaneArmRowView, target: LaneArmChoice, gate: string | null = laneArmGate(row.lane)):
   { readonly why: 'state-unreadable' | typeof LEDGER_ROUTE_REFUSALS.laneAlready | 'lane-gated'; readonly detail: string } | null {
-  if (row.stored === 'unreadable') return { why: 'state-unreadable', detail: row.detail ?? 'the row could not be read' };
+  if (row.stored === 'unreadable') return { why: 'state-unreadable', detail: row.detail ?? LANE_ARM_UNREADABLE_DETAIL };
   if (laneArmReadsTarget(row, target)) return { why: LEDGER_ROUTE_REFUSALS.laneAlready, detail: `${LANE_ARM_TEXT.rows[row.lane].legend} already reads ${target}` };
   if (target === 'live' && gate !== null) return { why: 'lane-gated', detail: gate };
   return null;

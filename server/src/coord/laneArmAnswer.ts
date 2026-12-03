@@ -1,11 +1,30 @@
-// The Shadow lanes door's refusal answers, written once (overlord wave 311, switch items). L4 delivery, context C5: it owns
-// the reply and decides nothing; `laneArm.ts#decideLaneArmPost` (L1) decides. Two doors send through it: the Shadow lanes
-// door (`POST /api/coord/lane-arm`, `routes.ts`) and the switch item's arm of the operator's act (`POST /api/items/:id/act`,
-// `ledgersRoutes.ts`), so a refusal of the one decision answers the same status and body at both, by construction.
+// The Shadow lanes door's refusal answers and its write, each written once (overlord wave 311, switch items). L4 delivery,
+// context C5: it owns the reply and the write, and decides nothing; `laneArm.ts` (L1) decides. Two doors send their refusals
+// through it: the Shadow lanes door (`POST /api/coord/lane-arm`, `routes.ts`) and the switch item's arm of the operator's act
+// (`POST /api/items/:id/act`, `ledgersRoutes.ts`), so a refusal of the one decision answers the same status and body at both,
+// by construction. Three writers write a decided switch through it (`writeLaneArm`): those two and the coordinator's Live door
+// (`POST /api/continuity/quiz-baseline/live`, `quizRoutes.ts`), so the write and its feed row are one sequence (review 4828 D).
 import type { FastifyReply } from 'fastify';
-import { LANE_ARM_TEXT } from '../../../shared/lane-arm.js';
+import { LANE_ARM_FEED_TITLE, LANE_ARM_TEXT, type LaneArmChoice, type LaneArmLane, type LaneArmRowView } from '../../../shared/lane-arm.js';
+import type { NoticeSink } from '../notice.js';
 import { refuseRoute } from '../refuse.js';
-import type { LaneArmPostVerdict } from './laneArm.js';
+import { laneArmChangeLine, laneArmRowViewOf, type LaneArmPostVerdict } from './laneArm.js';
+import type { CoordStore } from './store.js';
+
+/** A decided switch, written: the store's one write, then, when the row changed, one record-only feed row naming the actor
+ *  (`laneArmChangeLine`). `degraded` is the writer's sentence for a failed feed archive. A record-only notice records nothing
+ *  without a feed log (`notice.ts#notify`), so no writer guards the call. Answers the row as it reads after the write. */
+export function writeLaneArm(coord: Pick<CoordStore, 'setLaneArm'>, notice: NoticeSink, w: {
+  readonly lane: LaneArmLane; readonly choice: LaneArmChoice; readonly before: LaneArmRowView; readonly actor: string;
+  readonly at: number; readonly degraded: string;
+}): LaneArmRowView {
+  const after = laneArmRowViewOf(w.lane, coord.setLaneArm(w.lane, w.choice, w.at));
+  const change = laneArmChangeLine(w.before, after, w.actor);
+  if (change !== null) {
+    notice({ kind: 'coord', sessionId: '', title: LANE_ARM_FEED_TITLE.changed, body: change, runId: null }, 'record-only', { degraded: w.degraded });
+  }
+  return after;
+}
 
 /** Every verdict of the Shadow lanes decision that is not a write. */
 export type LaneArmRefusalVerdict = Exclude<LaneArmPostVerdict, { kind: 'write' }>;

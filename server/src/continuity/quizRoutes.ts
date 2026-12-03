@@ -38,14 +38,15 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AccountGate } from '../accounts/gate.js';
-import { decideLaneArmCoordLive, laneArmChangeLine, laneArmRowViewOf } from '../coord/laneArm.js';
+import { decideLaneArmCoordLive, laneArmRowViewOf } from '../coord/laneArm.js';
+import { writeLaneArm } from '../coord/laneArmAnswer.js';
 import type { AttributionRead } from '../coord/openRun.js';
 import type { CoordStore } from '../coord/store.js';
 import { MAIL_TOKEN_HEADER, checkMailToken, type BoxTokenHolder } from '../coord/token.js';
 import type { NoticeSink } from '../notice.js';
 import type { Entropy } from '../time/ports.js';
 import { refuseRoute } from '../refuse.js';
-import { LANE_ARM_FEED_TITLE, LANE_ARM_TEXT, isLaneArmLane } from '../../../shared/lane-arm.js';
+import { LANE_ARM_TEXT, isLaneArmLane } from '../../../shared/lane-arm.js';
 import { LEDGER_ROUTE_REFUSALS } from '../../../shared/refusal.js';
 import {
   QUIZ_ITEM_PROGRAMME, QUIZ_MATCH_RULING, QUIZ_STATUS_KEYS, QUIZ_UNATTENDED_BY_PREFIX, QUIZ_WITHDRAW_RULING, isQuizRuleAction, isQuizTrace,
@@ -294,12 +295,8 @@ export function registerQuizRoutes(app: FastifyInstance, deps: QuizRouteDeps): v
     if (v.kind === 'gated') return refuseRoute(reply, 'lane-gated', { detail: v.reason });
     if (v.kind === 'unreadable') return refuseRoute(reply, 'state-unreadable', { detail: v.detail });
     if (v.kind === 'baseline-missing') return refuseRoute(reply, 'baseline-missing', { detail: LANE_ARM_TEXT.baselineMissing });
-    const after = laneArmRowViewOf(lane, coord.setLaneArm(v.lane, 'live', deps.wall()));
-    const change = laneArmChangeLine(before, after, `coordinator ${fromId}`);
-    if (change !== null) {
-      deps.notice({ kind: 'coord', sessionId: '', title: LANE_ARM_FEED_TITLE.changed, body: change, runId: null },
-        'record-only', { degraded: 'shadow lane switch written by the coordinator, feed archive degraded' });
-    }
+    const after = writeLaneArm(coord, deps.notice, { lane: v.lane, choice: 'live', before, actor: `coordinator ${fromId}`, at: deps.wall(),
+      degraded: 'shadow lane switch written by the coordinator, feed archive degraded' });
     return reply.code(200).send({ ok: true, lane, stored: after.stored, live: after.live });
   });
 }

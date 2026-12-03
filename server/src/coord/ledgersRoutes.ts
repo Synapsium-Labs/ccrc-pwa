@@ -38,12 +38,15 @@ import {
   type CoordinatorPresence, type GoalsRead, type ItemAction, type ItemKind, type ItemView, type LaneArmItemAction, type NeededBy, type SecretRemoveAnswer,
   type StoredSecret, type StoredSecretsAnswer, type WaitingView,
 } from '../../../shared/ledgers.js';
-import { LANE_ARM_FEED_TITLE, LANE_ARM_LANES, isLaneArmChoice, isLaneArmLane, type LaneArmChoice, type LaneArmLane } from '../../../shared/lane-arm.js';
+import { LANE_ARM_LANES, isLaneArmChoice, isLaneArmLane, type LaneArmChoice, type LaneArmLane } from '../../../shared/lane-arm.js';
 import type { CoordStore, ItemEventRow, ItemRow } from './store.js';
 import { operatorWasShown } from './ledgersStore.js';
-import { laneArmChangeLine, laneArmRowViewOf } from './laneArm.js';
-import { sendLaneArmRefusal } from './laneArmAnswer.js';
-import { decideSwitchItemAct, switchItemDoneMail, switchItemDoneNote, switchItemRaiseRefusal, switchItemTickDetail } from './switchItem.js';
+import { laneArmRowViewOf } from './laneArm.js';
+import { sendLaneArmRefusal, writeLaneArm } from './laneArmAnswer.js';
+import {
+  decideSwitchItemAct, switchItemDeclinedMail, switchItemDeclineNote, switchItemDoneMail, switchItemDoneNote, switchItemRaiseRefusal,
+  switchItemTickDetail,
+} from './switchItem.js';
 import type { CoordRoutesHandle } from './routes.js';
 import type { CloseOutcome } from './close.js';
 import { TERMINAL_RUN_STATES } from '../../../shared/api.js';
@@ -738,9 +741,10 @@ export interface LedgerOperatorDeps {
    *  watcher's `liveSpendReading`. Absent (a test, or no watcher): every reading is `not-ready`, so live spend reads as
    *  unmeasured, never 0. */
   liveSpend?: SpendUsageRead;
-  /** The feed's notice sink (overlord wave 311): a switch item's act records the Shadow lanes change as the lane-arm door does.
-   *  Absent (a test, a composition without a feed), the row is still written and the item closed, with no feed row. */
-  notice?: NoticeSink;
+  /** The feed's notice sink (overlord wave 311): a switch item's act records the Shadow lanes change through the doors' one
+   *  write (`laneArmAnswer.ts#writeLaneArm`). Required, as `LedgerCoordinatorDeps` has it (review 4828 D); a sink with no
+   *  feed log records nothing, so a test that wants no feed row passes one over deps without a feed log. */
+  notice: NoticeSink;
   /** Programme lifecycle W2: the reclaim ladder, the serialiser and one registry reading, for the start naming a session,
    *  the hand-over and the session's programme read. Absent, those answer `not-configured`. */
   lifecycle?: ProgrammeDoorPorts;
@@ -780,12 +784,13 @@ const lastRunEndWhy = (outcome: PlanEndOutcome): { why: string; planEndWhy: stri
 
 /** Why an operator's `act` or `decline` cannot take an item, or null: it must be open (`nextItemState`'s word), not held (the
  *  operator never saw a held item), and carry an action that may abandon (`act`: `end-run`, or `close-refused` with an abandoning
- *  door) or an `end-run` (`decline`). */
+ *  door) or one the operator may decline (`decline`: an `end-run`, or a switch item, overlord wave 311 review 4828 A). */
 function endRunItemRefusal(item: ItemRow, act: 'act' | 'decline', now: number): { why: RouteRefusal; detail: string } | null {
   const verdict = nextItemState(item.state, act, 'operator', { programmeHasOpenRun: true });
   if (!verdict.ok) return { why: verdict.why, detail: `item ${item.id} is ${item.state}, not open` };
-  // `act` abandons: an end request, or a refused close with an abandoning door. `decline` applies to an end request alone.
-  const may = act === 'decline' ? isEndRunAction(item.action) : actAbandons(item.action);
+  // `act` abandons: an end request, or a refused close with an abandoning door. `decline` keeps an end request's run, or leaves a
+  // switch item's row as it reads.
+  const may = act === 'decline' ? isEndRunAction(item.action) || isLaneArmItemAction(item.action) : actAbandons(item.action);
   if (!may) return { why: 'not-open', detail: `item ${item.id} carries no action the operator can ${act}` };
   if (item.heldUntil !== null && item.heldUntil > now) return { why: 'not-open', detail: `item ${item.id} is held and is not yet on the operator's list` };
   return null;
@@ -1158,12 +1163,8 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
     } else if (decided.kind !== 'write') {
       return sendLaneArmRefusal(reply, decided);
     } else {
-      const after = laneArmRowViewOf(action.lane, coord.setLaneArm(decided.lane, decided.choice, now));
-      const change = laneArmChangeLine(before, after, `${actor.subject} via item ${item.id}`);
-      if (change !== null && deps.notice !== undefined) {
-        deps.notice({ kind: 'coord', sessionId: '', title: LANE_ARM_FEED_TITLE.changed, body: change, runId: null },
-          'record-only', { degraded: 'shadow lane switch written, feed archive degraded' });
-      }
+      writeLaneArm(coord, deps.notice, { lane: decided.lane, choice: decided.choice, before, actor: `${actor.subject} via item ${item.id}`,
+        at: now, degraded: 'shadow lane switch written, feed archive degraded' });
       note = switchItemDoneNote(action, false);
       switched = true;
     }
@@ -1295,6 +1296,18 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
     const refusal = endRunItemRefusal(item, 'decline', now);
     if (refusal !== null) return refuseRoute(reply, refusal.why, { detail: refusal.detail });
     if (isActing(coord, id)) return refuseRoute(reply, 'not-open', { detail: ACT_IN_FLIGHT_DETAIL(id) });
+    if (isLaneArmItemAction(item.action)) {
+      // A switch item's "Not now" (overlord wave 311, review 4828 A): the item closes with its note and the raiser is mailed in
+      // the move's own transaction, which frees the row for another switch item. Nothing reads or writes the row.
+      const note = switchItemDeclineNote(item.action);
+      const declined = coord.moveItemWithMail(id, 'decline', 'operator', { note }, now, { programmeHasOpenRun: true }, (moved) => {
+        const mail = switchItemDeclinedMail(moved, note);
+        return insertSystemMailTx(coord, null, { fromId: 'operator', toId: moved.raisedBy, runId: null, kind: 'status', subject: mail.subject, body: mail.body });
+      });
+      if (!declined.ok) return refuseRoute(reply, declined.why, { detail: `item ${id} cannot be declined from here` });
+      deps.bus.emit('waiting');
+      return reply.code(200).send({ ok: true, item: operatorView(coord, declined.item, now) });
+    }
     const action = item.action as { runId: number };
     const res = coord.moveItemWithMail(id, 'decline', 'operator', {}, now, { programmeHasOpenRun: true }, (moved) => {
       const mail = endRequestEndedMail(moved, action.runId, 'declined');
