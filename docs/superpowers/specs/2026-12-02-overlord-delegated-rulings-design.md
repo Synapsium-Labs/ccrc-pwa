@@ -1,6 +1,6 @@
 # Delegated rulings: "Let the Overlord rule", "Rule them all!" and naming your character
 
-**Spec** · 2026-12-02 · Status: Draft, fix round 5, amended 2026-12-03 by your steer on item 842, *"Sorry, the Overlord should be able to do this for me"*, which adds switch items (section 2.10) · Owner: the operator · Linear: none · Related: [the Overlord design](2026-11-09-overlord-design.md), the collaboration design (#4002, not yet on main), [the rebrand](2026-11-29-overlord-rebrand-design.md)
+**Spec** · 2026-12-02 · Status: Draft, fix round 6, amended 2026-12-03 by your steer on item 842, *"Sorry, the Overlord should be able to do this for me"*, which adds switch items (section 2.10) · Owner: the operator · Linear: none · Related: [the Overlord design](2026-11-09-overlord-design.md), the collaboration design (#4002, not yet on main), [the rebrand](2026-11-29-overlord-rebrand-design.md)
 
 ## In short
 
@@ -32,7 +32,7 @@ else. In code this is an **entrustment**, a word nothing else in the tree uses.
 **"Rule them all!"** is the same hand-over, one item at a time, over what the programme rail shows. It covers routine
 items, facts you have told it and switch items. It never covers goals, specs, scope or an item with no stated class.
 
-**What runs today.** Two things stand between this design and a first ruling:
+**What runs today.** Two things stand between this design and a first ruling, and switch items wait on one more:
 - **The rung.** A ruling needs the Overlord's rung at `advise` or above. Today the rung door stops at `chat`: raising it
   to `advise` needs the Overlord programme's W2 route word, `overlord-route-v1`, and to `full` its answer word,
   `overlord-answer-v1`, and neither has shipped. Until you can raise it, the control stays off, showing "The Overlord may
@@ -40,7 +40,9 @@ items, facts you have told it and switch items. It never covers goals, specs, sc
 - **Isolation.** Rulings rest on the server being kept apart from the sessions, and no install can show that yet. A
   one-box install reads `shared-user`, and a two-box install reads `unmeasured`. So once the rung is raised, nothing is
   ruled before the split install, unless you allow routine items and stated facts before it, each waiting ten minutes
-  for your veto (Q4, recommended yes, which amends your "no opt-in" ruling of 2026-11-10).
+  for your veto (Q4, recommended yes, which amends your "no opt-in" ruling of 2026-11-10), except a switch item set back
+  to shadow, which acts at once because it only stops a lane.
+- **Switch items.** Not built: they wait on wave 311 and this build's PR 12.
 
 **Two prerequisites.**
 - **A stated "none".** The routine lane needs a coordinator to be able to say "this touches no operator-only class".
@@ -72,7 +74,7 @@ The operator, 2026-12-02, verbatim:
 > ALSO I want users to name their character when they go through the setup, with a random name generator button in the
 > form of a die, and thematic names for the overlord rolled for them"
 
-On 2026-12-03 you ticked item 842, which asked you to set the reviewers' Kit launch row live on the Shadow lanes card,
+On 2026-12-03 you ticked item 842, which asked you to set the "Kit for reviewers" row live on the Shadow lanes card,
 with the note:
 
 > "Sorry, the Overlord should be able to do this for me"
@@ -217,7 +219,7 @@ amends that ruling for one narrow lane:
 
 | Before the split install, a tap covers | Exposure to a forged caller | Recommended? |
 |---|---|---|
-| **Class `none` and `state-a-fact` only, every ruling staged with the veto window except a switch item set back to shadow, an option pick, a stated entry or a switch item's one act only, never an ask** | A process that forges the Overlord's attribution, with an entrustment open, could stage a pick among that item's own options, a stated entry you wrote, or the live a switch item names, and could set a named row back to shadow at once, which only narrows. You can Veto it in the ten-minute window, or overturn it after. A forger cannot write its own text, cannot reach an O3 item, and cannot answer a session's question, because no ask answer is ever staged | **Yes (Q4)** |
+| **Class `none` and `state-a-fact` only; an option pick, a stated entry or a switch item's one act only, never an ask; every ruling staged with the veto window but a switch set back to shadow** | A process that forges the Overlord's attribution, with an entrustment open, could stage a pick among that item's own options, a stated entry you wrote, or the live a switch item names, and could set a named row back to shadow at once, its shipped default. You can Veto it in the ten-minute window, or overturn it after. A forger cannot write its own text, cannot reach an O3 item, and cannot answer a session's question, because no ask answer is ever staged | **Yes (Q4)** |
 | Nothing | None | No: the feature you asked for would not run on any install you have |
 | Everything a tap covers after the split install | A forger could stage a spec approval or a scope widening, held back only by the window | No |
 
@@ -237,7 +239,7 @@ act kind with a cell of its own.
 | `approve-spec` gains `entrusted` | its `covers`: `['grant', 'command', 'entrusted']` |
 | `widen-scope` gains `entrusted` | its `covers`: `['grant', 'command', 'operator-request', 'entrusted']` |
 | A new effect, `pick-option`: "Answer a routine question with one of its options", `classes: []`, `answer: true`, `compensable`, compensator `correction-mail`, no covers, rungs `FULL_ARMED`, ceiling `answer` | a new row, off the critical list. It is `compensable`, not `reversible`: work moves on a ruling at once, so a ruling is undone by the correction mail, and the catalogue lets only a `compensable` row name a compensator |
-| A new effect, `set-lane`: "Set one Shadow lanes row to the state its switch item names", `classes: []`, `answer: false`, `reversible` (setting the row back undoes it), no covers, rungs `FULL_ARMED`, ceiling a new counted group `lane` (2 a programme an hour, 6 in all; author's call) | a new row, off the critical list. It writes the row through the Shadow lanes door's decider only, never a registry marker, so `live-box-act` stays refused and unchanged (section 2.10) |
+| A new effect, `set-lane`: "Set one Shadow lanes row to the state its switch item names", `classes: []`, `answer: false`, `reversible` (Overturn sets the row back for what starts after it; sessions pinned, put to sleep or dispatched while the row was live stay as they are), no covers, rungs `FULL_ARMED`, ceiling a new counted group `lane` (2 a programme an hour, 6 in all; author's call) | a new row, off the critical list. It writes the row through the Shadow lanes door's decider only, never a registry marker, so `live-box-act` stays refused and unchanged (section 2.10) |
 | A new carrier act kind, `rule-entrusted`: carries its question's effect, `answer: true`, its least strength the effect's, ceiling `answer`, chat refuse, advise allow, full allow | a new row |
 | `ActAuthorityKind` gains `entrusted` | `ACT_AUTHORITY_MAP` |
 
@@ -323,7 +325,8 @@ wave W3, and are refused the moment they do.*
   the window not run out, the item falls back to you. The commit runs the cell again. Which rulings are staged:
   - **after the split install:** every O3 ruling;
   - **before it:** every ruling, class none and stated facts included, under Q4;
-  - **on both:** a switch item's live; its shadow is never staged, because it narrows (section 2.10).
+  - **on both:** a switch item's live; its shadow is never staged, because it returns the row to its shipped default
+    (section 2.10).
   A class-none ruling or a stated fact acts at once only after the split install.
 - **Never an O3 ask.** An entrustment never covers an ask whose class holds O3 (design §7.2: *"No ask answer is ever
   staged. A child waits on a live dialog. An O3 ask goes to the operator with the recommendation"*). For the same reason
@@ -446,7 +449,7 @@ line. The reasons are one closed list in L0 (`ENTRUST_RETURN_REASONS`), which ev
 | `queued-too-long` | the lane | "It waited behind other hand-overs too long" |
 | `rung-not-raised` | the door or the lane | "The Overlord may not rule until you raise its rung." A `rung-below` refusal while your own rung is below `advise`: never raised, paused or stepped down. When a cap also holds, this word wins |
 | `released:rung` | the door or the lane | "A cap holds the Overlord below `advise`: <the cap>." A `rung-below` refusal while a cap, not your own rung, holds it below `advise` |
-| `ceiling-reached` | the lane | "It stopped short of the hourly limit on answers or facts for this programme" |
+| `ceiling-reached` | the lane | "It stopped short of the hourly limit on answers, facts or switches for this programme" |
 | `timed-out` | the lane | "It did not rule in time" |
 | `window-not-run` | the lane | "The ten-minute veto window did not run within eight hours" |
 | `voided` | the lane | "The staged ruling no longer held when it came to commit" |
@@ -477,7 +480,8 @@ An overturn goes through the one correction door, `POST /api/digest/correct`, wi
 (design §10.3). It mails the coordinator what to undo. What can still be undone is measured when you ask
 (`overturnableNow`). Neither piece exists today, and both are in the build (section 7.2). A ruling the coordinator has
 acted on is compensable: the correction asks it to undo, and nothing rolls back by itself. An answered ask is the same:
-the session went on at once.
+the session went on at once. A switch ruling is the exception: it is overturned through the Shadow lanes door (section
+2.10).
 
 An overturn of a ruling counts like any other. It is a miss in the cell's record, and three in 24 hours latch the rung at
 `advise`. The fail-closed cell then refuses every ruling until you clear it. That latch is a row the Overlord programme's
@@ -498,23 +502,34 @@ its own: its answer door takes "do it" for a switch item, and refuses any other 
 - **The decider.** The act runs through the same decider as your Act, with the entrusted actor. The decider accepts
   that actor for exactly the row and the state the item names, and for nothing else.
 - **What it records.** The act row is a `rule-entrusted` act carrying `set-lane`, with the entrustment's id. The item
-  ends by the act move, as your Act ends it, with the actor `overlord`. The Shadow lanes feed line names the Overlord
-  and the entrustment, and the row shows the ruling as the Overlord's.
+  ends by the act move, as your Act ends it, with the actor `overlord`: the act move admits `overlord` for a switch
+  item under an open entrustment, and for nothing else. That is one row of the one-writer transition table, recorded in
+  section 6.2's item history beside the `overlord-answer` move, because a ruling the Overlord made must never be
+  recorded as yours. The Shadow lanes feed line names the Overlord and the entrustment, and the row shows the ruling as
+  the Overlord's.
 - **The rest of this design applies unchanged.** The rung, the isolation rule (Q4), the ten-minute veto wait, the
   ceilings and the fail-closed cell (section 2.3), the states and deadlines (section 2.5) and Overturn (section 2.9).
 
 **Live waits; shadow does not** (the programme coordinator's rulings of 2026-12-03).
 - **Setting a row live widens what runs**, so it is always staged, before and after the split install, with Veto and
   Answer now. The commit runs the cell and the decider again.
-- **Setting a row back to shadow narrows**, so it acts at once, on both installs, which is the one exception to Q4's
-  "every ruling staged". A forger could only stop a lane, which you set live again.
+- **Setting a row back to shadow returns it to its shipped default**, which each row already runs safely, so it acts at
+  once, on both installs, which is the one exception to Q4's "every ruling staged". A forger could only return a lane
+  to its default, which you set live again.
 
 **The decider's refusals stay the decider's.** A gated lane, sign-in off, a missing replay quiz baseline and an
-unreadable row each come back to you with its reason, `switch-refused:<verdict>`. The confirm key binds the row:
-- **At the tap.** The entrustment records the row's confirm key and its state, as the Shadow lanes card's Live reads
-  them. A tap that hands over a live shows you the same facts the card's Live confirm shows, before it is written.
-- **At the commit.** The act passes that key. A row that changed since the tap answers the decider's `confirm`, and the
-  item comes back `row-moved`.
+unreadable row each come back to you with its reason, `switch-refused:<verdict>`.
+- **Sign-in, for the entrusted actor.** The decider's sign-in input is true only when sign-in is armed on the server at
+  the commit and the entrustment was written by an account-gated operator actor. Otherwise a live is
+  `switch-refused:sign-in-unarmed`, so a live staged before you switched sign-in off does not commit.
+
+The tap binds the row:
+- **At the tap.** The store records the row's state and, for a live, its confirm key, as the Shadow lanes card's Live
+  reads them. A tap that hands over a live shows you the same facts the card's Live confirm shows, before it is
+  written.
+- **At the commit.** The cell compares them for every switch ruling, live and shadow alike: the state for a shadow, the
+  confirm key for a live. A row that changed since the tap comes back `row-moved`. The decider never asks a shadow for
+  the key, so the comparison is the cell's.
 
 **Its class.** The coordinator states the item's class as for any item: a switch item is raised with class `none`
 and effect `set-lane`, so it needs Q1. Under a no to Q1 a switch item has no control. One stated anything else is
@@ -530,17 +545,21 @@ places):
 | `continuity`, `launch-profile`, `anchor-slot`, `kit-launch-overlord` | reserved | They run the Overlord's own body. The design arms the first three only through your consent's start lane (C85) |
 | `invariants` | reserved | It checks the Overlord: shadow would silence the monitor that raises its latches |
 | `kit-gateway`, `kit-gateway-oauth` | reserved | Live answers calls through an outside service with your sign-in (O4, outward-facing) |
-| `roster-card`, `approval-park`, `working-idle-sleep`, `cap-counts-working`, `kit-launch`, `kit-launch-worker`, `kit-launch-plain` | entrustable | A fleet behaviour you set on the card, undone by setting it back |
+| `roster-card`, `approval-park`, `working-idle-sleep`, `cap-counts-working`, `kit-launch`, `kit-launch-worker`, `kit-launch-plain` | entrustable | A fleet behaviour you set on the card, undone going forward by setting it back |
 
 *Table 2j. The Shadow lanes rows a switch item may name. A reserved row is refused `not-entrustable:reserved-lane` at
-the tap and again in the cell. Item 842's row, `kit-launch`, is entrustable.*
+the tap and again in the cell. Item 842's row, `kit-launch`, is entrustable. The Shadow lanes card stays the one tap
+until wave 311 and this build's PR 12 land.*
 
 - **The SAFETY rules.** A switch item names a Shadow lanes row only, never a registry marker or a `ccd` verb. Switches
   with doors of their own, such as the collector's, the delegation lane's adoption and Pause, are not Shadow lanes
   rows, so a switch item cannot name them.
-- **Overturn sets the row back.** For a switch ruling, `overturnableNow` is true while the row still holds the state the
-  ruling set. Overturn sets it back through the same decider, as you: back to shadow at once, or back to live with the
-  sign-in and the confirm the card asks. A row someone has changed since says so and changes nothing.
+- **Overturn sets the row back.** A switch ruling is overturned through the Shadow lanes door
+  (`POST /api/coord/lane-arm`), as your own write, with its confirm for a live. `POST /api/digest/correct` answers
+  `cannot-undo` for it and points there. PR 12 extends `overturnableNow` to `set-lane`: true while the row still holds
+  the state the ruling set, and false once anyone has changed it since. It records the overturn as a miss in the cell's
+  record. Overturn sets the row back for what starts after it; sessions pinned, put to sleep or dispatched while the row
+  was live stay as they are.
 
 ## 3. "Rule them all!"
 
@@ -697,8 +716,10 @@ Re-measure before you confirm; return it with what you found if it does not hold
   that names an entrustment, marked as the Overlord's.
 - **A session's question.** A ruling on an ask presses the option through the existing question door, and its
   coordinator gets system mail from `overlord`, as the design's Figure 5 draws.
-- **A switch item.** It ends by the act move, as your Act ends it, so it never reaches `checking`. Its coordinator gets
-  the mail wave 311's act sends, from `overlord`, naming the entrustment and the act.
+- **A switch item.** It ends by the act move, as your Act ends it, so it never reaches `checking`. The move's actor is
+  `overlord`, which the act move admits for a switch item under an open entrustment and for nothing else (section
+  2.10), so the ruling is never recorded as yours. Its coordinator gets the mail wave 311's act sends, from `overlord`,
+  naming the entrustment and the act.
 
 ## 4. Naming your character
 
@@ -903,7 +924,7 @@ the button is at least 44 by 44 px, as the screen's other tap targets are. The s
 | | queued, handed | "With the Overlord since 14:03 · 17 min left · Take back", and in a batch "Queued, 3rd" |
 | | staged | "The Overlord will answer B at 14:10 · Veto · Answer now" |
 | | ruled | "Ruled by Skarvex: B · sure 0.80 · Overturn", until the coordinator confirms |
-| | a switch item, staged or ruled | "Skarvex will set Kit launch live at 14:10 · Veto · Answer now", then "Skarvex set Kit launch live · Overturn" |
+| | a switch item, staged or ruled | "Skarvex will set Kit for reviewers live at 14:10 · Veto · Answer now", then "Skarvex set Kit for reviewers live · Overturn" |
 | | came back | The pill "Back from the Overlord" and its reason line, until you answer |
 
 *Table 5a. States. Both actions join the command palette (`command/registry.ts`), and take a key only where the registry
@@ -931,7 +952,8 @@ failure contract. Every operator door is session-gated, and nothing new types in
 | `GET /api/waiting` | the operator | as today | Each item and ask view gains `entrustment`: absent from an older server, else `{state: 'none'}` or the entrustment's view. The view gains `entrustBatch`, absent or the batch's view. Never `null` | as today |
 | `POST /api/overlord/items/:id/answer` and `/escalate` (design E2) | the Overlord | box token, the Overlord gate, the fence | The entrusted arm only. W3 adds the held arm. For a switch item it takes "do it" in place of an option | the cell's words, `revision-stale`, `entrustment-ended`, `not-an-option`, `not-the-named-switch`, `switch-refused:<verdict>`, `bad-reason` |
 | `POST /api/overlord/questions/:id/answer` and `/escalate` (design E2) | the Overlord | as above | As above, for an `asks` row, through the existing press | as above |
-| `POST /api/digest/correct` | the operator | as today | Gains the `overlord-act` kind (design §10.3) | as today, and `cannot-undo` from `overturnableNow` |
+| `POST /api/digest/correct` | the operator | as today | Gains the `overlord-act` kind (design §10.3) | as today, and `cannot-undo` from `overturnableNow`; for a switch ruling always `cannot-undo`, pointing to the Shadow lanes door |
+| `POST /api/coord/lane-arm` | the operator | as today | Overturns a switch ruling, as your own write with its confirm for a live: a write while the row still holds the state the ruling set records the overturn as a miss in the cell's record (PR 12) | as today |
 | `POST /api/face` | the operator | as today | Gains `name` and `nameCard` | `bad-request` with `name` |
 
 *Table 6a. Doors.*
@@ -952,7 +974,7 @@ supported", never as a refusal of the row.
 
 | Table or column | Holds | One writer |
 |---|---|---|
-| `item_entrustments` | id, rowKind, rowId, rowRevision or askKey, batchId, mode, state, reason and detail, actId, queuedAt, handedAt, deadlineAt, settledAt, actor; for a switch item, the row's confirm key and state at the tap | `entrustStore.ts#writeEntrustment`, through `ENTRUST_TRANSITIONS` |
+| `item_entrustments` | id, rowKind, rowId, rowRevision or askKey, batchId, mode, state, reason and detail, actId, queuedAt, handedAt, deadlineAt, settledAt, actor; for a switch item, the row's state and, for a live, its confirm key at the tap | `entrustStore.ts#writeEntrustment`, through `ENTRUST_TRANSITIONS` |
 | `entrust_batches` | id, programme or null, actor, startedAt, boundAt, endedAt, state (`running`, `done`, `stopped`, `restored`), the left-out list with reasons (written once at start), dismissedAt | the same store. Member counts are derived from `item_entrustments`, never stored |
 | `operator_items.operatorClass`, `asks.releaseClass` | the raiser's stated class | **#4002's build owns both**, with one writer each (the raise, the release door). This spec's PR 2 adds the value `none` to what they accept |
 | `operator_items.effect`, `asks.releaseEffect` | the raiser's stated effect | this spec: PR 2 for items (writer: the raise), PR 9 for asks (writer: the release door) |
@@ -975,7 +997,9 @@ supported", never as a refusal of the row.
   `returned`, reason `restored`, and every running batch ends `restored`. A row the journal shows ended and the database
   shows open ends too. A restore never revives one.
 - **Item history.** `operator_item_events` gains the non-moves `entrust`, `take-back` and `came-back`, and the move
-  `overlord-answer` (actor `overlord`). Only the move raises the revision.
+  `overlord-answer` (actor `overlord`). Only the move raises the revision. Beside it, the one-writer transition table
+  gains one row: the `act` move admits the actor `overlord` for a switch item under an open entrustment, and for
+  nothing else (PR 12).
 - **The feed** gets one line per entrustment start, ruling and return, and one per batch start and end.
 
 ### 6.3 What the Overlord receives
@@ -1030,7 +1054,7 @@ This section names the risks and the order of the build, with the guards first.
 | You hand over everything and stop overseeing | Rulings count toward supervision debt and the weekly spot-checks (§9.6). Supervision debt refuses rulings by name, once the Overlord programme's wave W3 adds its row and reader; it has none today. A batch's rulings are `glanced` at most |
 | A wrong class stated by a coordinator | The class only grows: the Overlord may add a member, and any it cannot cover sends the item back. O3 is staged. A coordinator's misstatement is the coordinator's, recorded at the raise |
 | A ruling is wrong and work moves on it at once | Compensable, overturnable and scored. Three overturns latch the rung, and the fail-closed cell then refuses, once W3 adds the overturn latch's row; it does not exist today, so PR 10 waits on it |
-| A forged caller rules in the Overlord's name | The isolation gate, the fence and the revision. An option pick only, so no text of its own. O3 is staged, and before the split install everything is staged but a switch set back to shadow, which only narrows |
+| A forged caller rules in the Overlord's name | The isolation gate, the fence and the revision. An option pick only, so no text of its own. O3 is staged, and before the split install everything is staged but a switch set back to shadow, its shipped default |
 | A switch ruling widens the Overlord's own reach or turns off its checks | Table 2j: the rows that run it, check it or call outside with your sign-in are reserved, typed over every lane so a new one must be placed. Live is always staged, and the decider's gate, sign-in and baseline refusals stand |
 | A ruling reaches a goal change | C81's derivation in the cell and at the commit, and the `goals modify` arm's conditions |
 | The Overlord goes down mid-batch | Table 3c: members come back at once, with the reason |
@@ -1047,7 +1071,7 @@ the `deadline` band, the actor `overlord` and its move, and the readiness-retent
 Overlord programme, built here with only the entrusted arm. W3 adds the held arm to the same doors. PR 2 builds on
 #4002's class columns, which land first.
 
-Two dependences outside this build:
+Three dependences outside this build:
 - **The rung words.** A tap rules nothing until your rung can reach `advise`, which needs the Overlord programme's W2
   route word, `overlord-route-v1` (and `full` its answer word, `overlord-answer-v1`). PR 8's control ships showing
   "The Overlord may not rule until you raise its rung" until then.
@@ -1083,12 +1107,12 @@ overturn latch, and PR 12 needs wave 311's switch item.*
 | 4. Store, journal, operator doors, lane | the two tables in the authority journal, `POST /api/entrustments` and withdraw, the lane row, `entrustRetention` | D2, D3, D5, D6; each row of Table 3c; the journal refusals; `ENTRUST_DOORS` in the census and in `SESSION_ONLY_ALL`; the lane holds a member while the act's group or its carried effect's group is at its programme or all-programme ceiling, with an `answer` case and a `fact` case, and one held back returns `ceiling-reached`, so no batch raises the act-ceiling latch; a read-by condition on the cell's list stops the lane handing |
 | 5. Overlord doors, inbox, mail | the item answer and escalate doors, the `entrust` inbox kind and the `deadline` band, the ruling mail, `overlord-answer` with `tickedAt`, the actor, the `newestTickMail` and continuity arms, the act row's `entrustmentId`, the skill clause, `overlord-entrust-v1` | the census, the EXEMPT rows, the skill pin, an acked ruling never stale, an answer that is not an option refused |
 | 6. Staging and veto | the `staged` state, before the split install for every ruling and after it for O3; the observed veto clock, Veto, Answer now, the commit re-check with C81; `goals modify`'s entrusted arm | a staged act voided by each cause the design lists; the arm's six conditions; class-none and O5 acts never a reference; the veto door in `ENTRUST_DOORS` |
-| 7. Overturn pieces | the `overlord-act` correction kind and `overturnableNow` for answers. If the Overlord programme's wave W2 lands them first, this PR is dropped | an overturn mails the coordinator once |
+| 7. Overturn pieces | the `overlord-act` correction kind and `overturnableNow` for answers. A switch ruling's overturn is PR 12's, through the Shadow lanes door, and the correction door answers it `cannot-undo`. If the Overlord programme's wave W2 lands them first, this PR is dropped | an overturn mails the coordinator once |
 | 8. Console: one tap | the row control, the item page control, every state of Table 5a, "Ruled for you". Its control shows "The Overlord may not rule until you raise its rung" until W2's `overlord-route-v1` and `overlord-answer-v1` ship | the states in both skins at each width |
 | 9. Session questions | the question answer and escalate doors, the control on `asks` rows after the split install, `asks.releaseEffect` and the release body's effect. The ask's class stays #4002's column, with #4002's writer | never an O3 ask; never before the split install; bound to the `askKey`; released without class and effect comes back `no-stated-class`; the two doors in the census and EXEMPT |
 | 10. Rule them all! | `entrust_batches`, its two doors, the header button, the sheet, progress, Stop, the summary card, the push. Waits on W3's overturn latch row | never O3 or `unknown`; the left-out list; the bound; Stop leaves staged members their Veto; the two doors in `ENTRUST_DOORS` |
 | 11. Ask for another way | the `another-way` mode through the relay door, `no-other-way`; only if Q5 is yes | never a suggestion to loosen a rule |
-| 12. Switch items | after wave 311: the `set-lane` effect and its `lane` ceiling group, `ENTRUST_LANE_PLACES` (Table 2j), the entrusted actor on the act decider for exactly the item's row and state, the confirm key and state at the tap, "do it" on the answer door, `not-the-named-switch`, `switch-refused:<verdict>`, the switch control, and its batch membership with the warning's switch words once PR 10 is in, the skill sentence, Overturn setting the row back | a reserved row refused at the tap and in the cell; another row or state refused; live always staged and shadow never; each decider refusal returned with its reason; a changed row comes back `row-moved`; Overturn sets the row back and refuses a row changed since; every lane placed once |
+| 12. Switch items | after wave 311: the `set-lane` effect and its `lane` ceiling group, `ENTRUST_LANE_PLACES` (Table 2j), the entrusted actor on the act decider for exactly the item's row and state, with its sign-in input, the state and, for a live, the confirm key at the tap, the cell's comparison at the commit, the `act` move's `overlord` row in the transition table, "do it" on the answer door, `not-the-named-switch`, `switch-refused:<verdict>`, the switch control, and its batch membership with the warning's switch words once PR 10 is in, the skill sentence, `overturnableNow` for `set-lane` with the overturn through the Shadow lanes door counted as a miss | a reserved row refused at the tap and in the cell; another row or state refused; live always staged and shadow never; each decider refusal returned with its reason; sign-in switched off inside the window refuses the staged live `switch-refused:sign-in-unarmed`; a shadow whose row state changed since the tap, and a live whose confirm key changed, each come back `row-moved`; the `act` move refuses `overlord` on any other item and on a switch item without an open entrustment; the correction door answers a switch ruling `cannot-undo`; `overturnableNow` true while the row holds the ruling's state and false once anyone changed it, and the overturn counted as a miss; every lane placed once |
 
 *Table 7b. Twelve pull requests. No shadow stage (author's call): every act is your own tap, and Pause, the latches,
 Take back and Veto stop it. If PR 7's pieces cannot be built, the warning drops its overturn sentence until they are.
@@ -1118,8 +1142,11 @@ removed, measured with the mutation tool.
 - **`goals modify`.** Each of the arm's six conditions refuses on its own, and a class-none or O5 act never validates.
 - **Switch items.** Each row of Table 2j is placed once and a reserved row is refused at the tap and in the cell; the
   decider accepts the entrusted actor for the item's row and state only; live is staged on both installs and shadow on
-  neither; each of the decider's refusals comes back with its reason; a row changed since the tap comes back
-  `row-moved`; Overturn sets the row back.
+  neither; each of the decider's refusals comes back with its reason, and sign-in switched off inside the window
+  refuses a staged live; the cell compares the row's state for a shadow and its confirm key for a live, and a changed
+  row comes back `row-moved`; the `act` move refuses `overlord` on any other item and without an open entrustment; an
+  overturn goes through the Shadow lanes door, the correction door answers `cannot-undo`, and the overturn counts as a
+  miss.
 - **The console.** Each state of Table 5a in both skins, light and dark, at 375, 768 and 1280 px. The browser suite
   runs in the merge queue.
 - **The names.** The parser's edges, the join rule, `rollName` never repeating, and the lists' sizes.
@@ -1185,6 +1212,10 @@ none - a design spec that ships no behaviour; the build pull requests of section
   - Setting a row live always waits ten minutes; setting it back to shadow does not.
   - The decider's gate, sign-in and baseline refusals stay its own, each returned with its reason.
   - The coordinator states the class; a switch item never covers a row the SAFETY rules or you reserved.
+- The programme coordinator's rulings on review 4800 (2026-12-03, call 3094).
+  - `set-lane` stays `reversible`: Overturn sets the row back for what starts after it.
+  - The `act` move admits the actor `overlord` for a switch item under an open entrustment, and for nothing else.
+  - A switch ruling is overturned through the Shadow lanes door, never the correction door.
 
 ### Waiting on you
 
@@ -1221,11 +1252,12 @@ none - a design spec that ships no behaviour; the build pull requests of section
   - **No against yes.** You approved that sentence today, and a costly preference or a reserved choice is exactly what a
     tap made in passing could get wrong.
 - **Q4. Before the split install.** Recommended: **yes, class none and stated facts only, every ruling staged** but a
-  switch set back to shadow, which narrows.
+  switch set back to shadow, its shipped default.
   - **What a yes amends.** Your ruling of 2026-11-10, *"There is no opt-in ... a switch that turns authority on where it
     can be forged would ask the operator to accept a risk the design can remove"*, for this one lane (Table 2c).
-  - **The exposure.** A forger with an entrustment open could stage a pick among that item's own options, which you can
-    veto in the window or overturn after.
+  - **The exposure.** A forger with an entrustment open could stage a pick among that item's own options or a stated
+    entry, stage a switch item's live, or set a named row back to shadow at once, which only stops a lane. You can veto
+    a staged one in the window, or overturn any of them after.
   - **Yes against no.** With a no, nothing you asked for would run on any install you have, even once your rung can be
     raised. Either way nothing is ruled until then: the rung door stops at `chat` until the Overlord programme's W2 route
     word ships (section 7.2).
