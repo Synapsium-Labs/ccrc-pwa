@@ -334,7 +334,8 @@ export class OAuthStore {
 
   /**
    * Records a sign-in's tokens: the refresh slot (removed when the answer carried none: it belonged to an older grant), then the
-   * access slot, then the row (`signed-in`, signed in `now`). `no-client` when no client is registered, and nothing is written.
+   * access slot, then the row (`signed-in`, signed in `now`). `no-client` when no client is registered or the registered one was
+   * forgotten, and nothing is written.
    */
   saveTokens(service: GatewayService, tokens: TokenAnswer, now: number): Promise<'saved' | 'no-client' | 'busy' | 'unmeasured'> {
     const { origin } = this.rowFor(service);
@@ -342,7 +343,9 @@ export class OAuthStore {
     return this.chain(service, async () => {
       const r = readRow(this.db, service);
       if (r.kind === 'unreadable') return 'unmeasured' as const;
-      if (r.kind === 'absent') return 'no-client' as const;
+      // A forgotten client is no client (review 4749 m1): an exchange that read the client before a refresh forgot it never stores
+      // tokens under the forgotten id; it answers `no-client`, and the exchange revokes what it obtained.
+      if (r.kind === 'absent' || r.row.clientId === FORGOTTEN_CLIENT_ID) return 'no-client' as const;
       try {
         if (tokens.refresh !== null) await this.writeSlot(slots.refresh, tokens.refresh, origin, now);
         else await removeServerSecret(this.ccrcDir, slots.refresh);

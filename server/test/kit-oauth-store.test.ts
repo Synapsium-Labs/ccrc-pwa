@@ -426,3 +426,20 @@ describe('signOut', () => {
     r.db.close();
   });
 });
+
+describe('a forgotten client (review 4749 m1)', () => {
+  it('saveTokens refuses it no-client, as it refuses a missing row: an exchange that read the client before a refresh forgot it stores nothing', async () => {
+    const r = await signedIn();
+    // A refresh past the access token's expiry, which the service answers by refusing the client: the store expires the sign-in
+    // and forgets the client, on the service's chain.
+    const refused = await r.store.accessFor('atlassian', T0 + 2 * HOUR, async () => 'client-refused');
+    expect(refused).toEqual({ word: 'service-sign-in-expired' });
+    expect(r.store.client('atlassian')).toEqual({ kind: 'absent' });
+    // The exchange that read the client before that refresh now stores its tokens: refused, and nothing written.
+    expect(await r.store.saveTokens('atlassian', { access: ACCESS_2, refresh: REFRESH_2, expiresAt: T0 + 3 * HOUR }, T0 + 2 * HOUR)).toBe('no-client');
+    expect(rowOf(r.db)).toMatchObject({ state: 'expired', client_id: '' });
+    expect(serviceFiles(r.ccrcDir)).toEqual([]);
+    expect(r.store.view('atlassian').state).toBe('expired');
+    r.db.close();
+  });
+});
