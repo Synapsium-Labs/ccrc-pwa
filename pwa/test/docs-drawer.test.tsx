@@ -23,6 +23,7 @@ import type { ReaderDeps } from '../src/docs/ReaderFrame';
 import type { ReaderMount, ReaderMountInput } from '../src/docs/reader/bridge';
 import type { ReaderRenderOutcome } from '../src/lib/readerRenderJob';
 import { DOCS_HEAD_TEXT } from '../src/docs/docsText';
+import { DOCS_COMPACT_QUERY } from '../src/docs/DocsHead';
 import type { DocsFileAnswer } from '../src/docs/failures';
 import { READER_LAYOUT_TEXT, READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';
 import { READER_SHEET_TEXT } from '../src/docs/reader/readerText';
@@ -510,6 +511,84 @@ describe('a read that fails', () => {
     expect(await within(dialog).findByRole('heading', { name: 'A' })).toBeInTheDocument();
     expect(f.tree).toHaveBeenCalledTimes(2);
   });
+});
+
+// THE BAR IN EVERY STATE (native Docs reader wave 93, D-9286; the coordinator's condition 3): the Sheet draws no bar of its own in
+// the drawer (`bar: 'caller'`), so the head's first row draws Previous, Expand or Collapse and Close, and an address the reader
+// refuses, which draws no head, has the drawer's own row. In every state the drawer can show, at a desk width and below 600 px,
+// there is exactly one Close and exactly one Expand or Collapse: never two and never none. Previous is drawn once, only over a
+// document stepped forward from.
+describe('the bar in every state: one Close, one Expand or Collapse', () => {
+  const never = <T,>(): Promise<T> => new Promise<T>(() => {});
+  /** Outside folders whose every read waits: the folder's page draws its head before any answer. */
+  const waitingFolders = new Proxy({}, {
+    get: (_t, k) => (k === 'range' ? { prepare: never, frame: never } : never),
+  }) as unknown as NonNullable<DocsDrawerTestSeam['folders']>;
+  const withFile = (answer: DocsFileAnswer): FakeLoaders => {
+    const f = docsLoaders();
+    f.file.mockImplementation(async () => answer);
+    return f;
+  };
+  interface State {
+    readonly name: string;
+    readonly href: string;
+    readonly loaders?: () => FakeLoaders;
+    readonly reader?: boolean;
+    readonly folders?: boolean;
+    /** Waits for the state to be drawn, then may act (a link followed for Previous). */
+    readonly ready: (dialog: HTMLElement) => Promise<void>;
+    readonly previous?: true;
+  }
+  const settle = async (): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, 30)); }); };
+  const STATES: readonly State[] = [
+    { name: 'a document in the reader', href: AT, reader: true, ready: async (d) => { await within(d).findByTitle('a.md'); } },
+    { name: 'a document in the plain view', href: AT, ready: async (d) => { await within(d).findByRole('heading', { name: 'A' }); } },
+    {
+      name: 'loading: the listing has not answered', href: AT,
+      loaders: () => { const f = docsLoaders(); f.tree.mockImplementation(never); return f; }, ready: settle,
+    },
+    {
+      name: 'a failed listing', href: AT,
+      loaders: () => { const f = docsLoaders(); f.tree.mockResolvedValue({ s: 'unreachable' }); return f; },
+      ready: async (d) => { await within(d).findByRole('button', { name: 'Retry' }); },
+    },
+    { name: 'a failed read', href: AT, loaders: () => withFile(failedAnswer('unreadable-path')), ready: settle },
+    { name: 'a file too large', href: AT, loaders: () => withFile(failedAnswer('too-large')), ready: settle },
+    { name: 'a listing', href: '/docs/demo/specs/', ready: settle },
+    { name: 'the index', href: '/docs', ready: settle },
+    { name: 'an address the reader refuses', href: '/docs/demo/nowhere/a.md', ready: settle },
+    { name: 'an outside folder', href: '/docs/~notes/specs/a.md', folders: true, ready: settle },
+    {
+      name: 'a document open over a Previous', href: AT, previous: true,
+      ready: async (d) => {
+        await userEvent.click(await within(d).findByRole('link', { name: 'to b' }));
+        await within(d).findByRole('heading', { name: 'B' });
+      },
+    },
+  ];
+  const compactAt = (compact: boolean): void => {
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: compact && q === DOCS_COMPACT_QUERY, media: q, onchange: null,
+      addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+    }));
+  };
+  for (const compact of [false, true]) {
+    it.each(STATES.map((s) => [s.name, s] as const))(`${compact ? 'below 600 px' : 'at a desk width'}: %s`, async (_n, s) => {
+      compactAt(compact);
+      const loaders = (s.loaders ?? docsLoaders)();
+      const seam: DocsDrawerTestSeam = {
+        loaders: loaders.loaders, parser, reader: s.reader === true ? readerSpy().reader : null,
+        ...(s.folders === true ? { folders: waitingFolders } : {}),
+      };
+      render(<Harness href={s.href} seam={seam} />);
+      const dialog = await screen.findByRole('dialog');
+      await s.ready(dialog);
+      const named = (name: string): number => within(dialog).queryAllByRole('button', { name }).length;
+      expect(named(DRAWER_WORDS.close), 'Close').toBe(1);
+      expect(named(DRAWER_WORDS.expand) + named(DRAWER_WORDS.collapse), 'Expand or Collapse').toBe(1);
+      expect(named(DRAWER_WORDS.previous), 'Previous').toBe(s.previous === true ? 1 : 0);
+    });
+  }
 });
 
 describe('sign-in lost: suspended (spec 7.4)', () => {

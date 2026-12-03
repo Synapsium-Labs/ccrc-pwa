@@ -27,3 +27,8 @@ export const TAP = 44;
 /** The head itself, from the top of `.docs-head` to the bottom of the truth line, under a mouse at 1280: the row (one tap),
  *  the 4 px gap and the dense line (28 px) is 76. */
 export const HEAD_MAX = 80;
+
+/** The session document drawer (native Docs reader wave 93, D-9286, D-9287): the reader frame's top, from the drawer panel's top,
+ *  at every width and with Previous drawn. The handle (44), line one (44), the 4 px gap, line two (28) and the screen's gap (12)
+ *  are 132; 136 keeps a 4 px margin. Measured before wave 93: 204 at 1280 and 900 (256 with Previous), 156 at 390 (208). */
+export const DRAWER_FRAME_TOP_MAX = 136;

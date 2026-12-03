@@ -30,9 +30,17 @@ import { chromium, type Browser, type BrowserContext, type CDPSession, type Fram
 import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { DOCS_RESPONSE_HEADERS } from '../../shared/docs';
 import { docsDrawFor, READER_E17_MERMAID } from '../src/docs/reader/policy';
+import { DRAWER_WORDS } from '../src/docs/docsDrawerWords';
+import { DOCS_HEAD_TEXT } from '../src/docs/docsText';
 import { COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
 import { backlogFrame, openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer, type OpenedApp } from './app';
+import { DRAWER_FRAME_TOP_MAX, TAP } from './docsHeadBudgets';
 import { resolveChrome } from './harness';
+
+/** The drawer bar's names (wave 93): the words file's. */
+const DRAWER_CLOSE = DRAWER_WORDS.close;
+const DRAWER_EXPAND = DRAWER_WORDS.expand;
+const DRAWER_PREVIOUS = DRAWER_WORDS.previous;
 
 const NOW = Date.now();
 const TS = new Date(NOW - 10 * 60_000).toISOString();
@@ -1933,51 +1941,91 @@ for (const view of MAIN) {
 }
 
 // ---- the chrome above the document (wave 93) -------------------------------------------------------------------------------
-interface ChromePart { readonly part: string; readonly top: number; readonly height: number; readonly text: string }
-/** Every drawn part between the panel's top and the reader frame's top, in document order, each at its offset from the panel's
- *  top, and the frame's own offset: what the drawer draws above the document. */
-const chromeAbove = (page: Page): Promise<{ readonly parts: readonly ChromePart[]; readonly frameTop: number; readonly width: number }> => page.evaluate(() => {
+/** Line one and line two, as the browser lays them out (wave 93): the rows above the frame (each visible part of the head, or of
+ *  the drawer's own bar row, grouped by its top), the visible copies of the file name, and the bar's controls with their boxes. A
+ *  copy is visible when it has a box over 1 px both ways (the dialog's hidden name is 1 px and clipped). */
+interface LineOne {
+  readonly frameTop: number;
+  readonly rows: number;
+  readonly names: readonly string[];
+  readonly panelRight: number;
+  readonly controls: readonly { readonly name: string; readonly left: number; readonly right: number; readonly top: number; readonly width: number; readonly height: number }[];
+}
+const lineOne = (page: Page, file: string): Promise<LineOne> => page.evaluate((name) => {
   const p = document.querySelector('[data-sheet-stops]') as HTMLElement;
-  const top = p.getBoundingClientRect().top;
+  const pr = p.getBoundingClientRect();
   const frame = p.querySelector('.docs-reader iframe');
-  const parts: { part: string; top: number; height: number; text: string }[] = [];
-  const put = (part: string, el: Element | null): void => {
-    if (el === null) return;
+  const frameTop = frame === null ? Number.POSITIVE_INFINITY : frame.getBoundingClientRect().top - pr.top;
+  const parts = [...p.querySelectorAll('.docs-head > *, .docs-drawer > .docs-drawer-bar')]
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.height > 1 && r.width > 1 && r.bottom - pr.top <= frameTop + 0.5);
+  const tops: number[] = [];
+  for (const r of parts) if (!tops.some((t) => Math.abs(t - r.top) < 4)) tops.push(r.top);
+  const names: string[] = [];
+  const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+    if (!(n.textContent ?? '').includes(name)) continue;
+    const el = n.parentElement!;
     const r = el.getBoundingClientRect();
-    if (r.height === 0) return;
-    parts.push({ part, top: Math.round((r.top - top) * 10) / 10, height: Math.round(r.height * 10) / 10, text: (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160) });
-  };
-  put('handle', p.querySelector('.sheet-stops-handle'));
-  put('sheet-bar', p.querySelector('.sheet-stops-bar'));
-  put('previous', p.querySelector('.docs-drawer-previous'));
-  const head = p.querySelector('.docs-head');
-  put(`head(${head?.className ?? 'none'})`, head);
-  for (const c of head === null ? [] : [...head.children]) put(`  ${c.tagName.toLowerCase()}.${(typeof c.className === 'string' ? c.className : '').split(' ').join('.')}`, c);
-  for (const c of [...(p.querySelector('.docs-screen')?.children ?? [])].filter((c) => !c.classList.contains('docs-head'))) {
-    if (frame !== null && c.contains(frame)) break;
-    put(`screen>${c.className}`, c);
+    if (r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== 'hidden') names.push(el.className || el.tagName.toLowerCase());
   }
-  for (const b of [...p.querySelectorAll('.sheet-stops-bar button, .docs-drawer-previous button, .sheet-stops-handle')]) {
+  const controls = [...p.querySelectorAll<HTMLElement>('button, a')].filter((b) => {
     const r = b.getBoundingClientRect();
-    parts.push({ part: `  control ${b.getAttribute('aria-label') ?? b.textContent ?? b.className}`, top: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10, text: 'top=width' });
-  }
-  const body = p.querySelector('.sheet-body')?.getBoundingClientRect();
-  parts.push({ part: '  body inner width', top: Math.round((body?.width ?? -1) * 10) / 10, height: 0, text: '' });
-  return { parts, frameTop: frame === null ? -1 : Math.round((frame.getBoundingClientRect().top - top) * 10) / 10, width: Math.round(p.getBoundingClientRect().width) };
-});
+    return r.width > 0 && r.height > 0 && r.bottom - pr.top <= frameTop + 0.5;
+  }).map((b) => {
+    const r = b.getBoundingClientRect();
+    return { name: b.getAttribute('aria-label') ?? (b.textContent ?? '').trim(), left: r.left, right: r.right, top: r.top - pr.top, width: r.width, height: r.height };
+  });
+  return { frameTop, rows: tops.length, names, panelRight: pr.right, controls };
+}, file);
 
-for (const view of [MAIN[0], { width: 900, skin: INSTRUMENT, theme: 'light' }, MAIN[1]] as readonly AppView[]) {
-  describe(`the chrome above the document, ${named(view)}`, () => {
-    it('reports every row the drawer draws above the document, without and with Previous', async () => {
+const LINE_VIEWS: readonly AppView[] = [
+  { width: 320, skin: REFINED, theme: 'light' }, { width: 390, skin: REFINED, theme: 'light' },
+  { width: 900, skin: INSTRUMENT, theme: 'light' }, { width: 1280, skin: INSTRUMENT, theme: 'light' },
+];
+for (const view of LINE_VIEWS) {
+  describe(`the drawer's chrome on one or two lines (wave 93), ${named(view)}`, () => {
+    it('the frame sits under the budget, with at most two rows above it, the file name drawn once, and the bar on line one', async () => {
       await withSession(view, async ({ page }) => {
         await prepare(page);
         await openDrawer(page, refLink(page));
-        console.log(`DRAWER-CHROME ${JSON.stringify({ view: named(view), previous: false, ...(await chromeAbove(page)) })}`);
-        await clickInFrame(page, 'the other doc');
-        await drawerReady(page);
-        await page.locator(`${PANEL} .docs-drawer-previous`).waitFor({ timeout: 30_000 });
-        await page.waitForTimeout(SETTLE_MS);
-        console.log(`DRAWER-CHROME ${JSON.stringify({ view: named(view), previous: true, ...(await chromeAbove(page)) })}`);
+        for (const withPrevious of [false, true]) {
+          if (withPrevious) {
+            await clickInFrame(page, 'the other doc');
+            await drawerReady(page);
+            await control(page, DRAWER_PREVIOUS).waitFor({ timeout: 30_000 });
+            await page.waitForTimeout(SETTLE_MS);
+          }
+          const file = withPrevious ? 'other.md' : SPEC;
+          const at = `${withPrevious ? 'with' : 'without'} Previous`;
+          const m = await lineOne(page, file);
+          console.log(`DRAWER-LINES ${JSON.stringify({ view: named(view), withPrevious, frameTop: m.frameTop, rows: m.rows, names: m.names })}`);
+          expect(m.frameTop, `${at}: the frame's top`).toBeLessThanOrEqual(DRAWER_FRAME_TOP_MAX);
+          expect(m.rows, `${at}: rows above the frame`).toBeLessThanOrEqual(2);
+          if (compact(view)) expect(m.names.length, `${at}: the file name at most once`).toBeLessThanOrEqual(1);
+          else expect(m.names, `${at}: the file name once, as the last crumb`).toEqual(['docs-crumb-here']);
+          const one = (name: string) => m.controls.filter((c) => c.name === name);
+          expect(one(DRAWER_CLOSE), `${at}: one Close`).toHaveLength(1);
+          expect(one(DRAWER_EXPAND), `${at}: one Expand`).toHaveLength(1);
+          expect(one(DRAWER_PREVIOUS), `${at}: Previous`).toHaveLength(withPrevious ? 1 : 0);
+          const close = one(DRAWER_CLOSE)[0]!;
+          const expand = one(DRAWER_EXPAND)[0]!;
+          const back = one(DOCS_HEAD_TEXT.back)[0];
+          // The three never fold: on line one, inside the panel, each a whole tap; Close the last control on that line.
+          for (const c of [close, expand, ...one(DRAWER_PREVIOUS)]) {
+            expect(Math.abs(c.top - close.top), `${at}: ${c.name} on Close's line`).toBeLessThan(2);
+            expect(c.right, `${at}: ${c.name} inside the panel`).toBeLessThanOrEqual(m.panelRight + 0.5);
+            expect(c.height, `${at}: ${c.name}'s height`).toBeGreaterThanOrEqual(TAP);
+            expect(c.width, `${at}: ${c.name}'s width`).toBeGreaterThanOrEqual(TAP);
+          }
+          const onLine = m.controls.filter((c) => Math.abs(c.top - close.top) < 2);
+          expect(Math.max(...onLine.map((c) => c.right)), `${at}: Close is last on line one`).toBe(close.right);
+          if (withPrevious) {
+            const previous = one(DRAWER_PREVIOUS)[0]!;
+            expect(Math.min(...onLine.map((c) => c.left)), `${at}: Previous is first on line one`).toBe(previous.left);
+            if (back !== undefined) expect(previous.right, `${at}: Previous before back`).toBeLessThanOrEqual(back.left + 0.5);
+          }
+        }
       });
     }, T);
   });
