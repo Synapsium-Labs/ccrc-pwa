@@ -12,7 +12,7 @@ import type { ReactNode } from 'react';
 import { DocComments, DocCommentsMount } from '../src/docs/comments/DocComments';
 import type { FileSlot } from '../src/docs/useDocsVisit';
 import { UNREACHABLE } from '../src/docs/comments/commentWire';
-import { COMMENT_TEXT, draftKey } from '../src/docs/comments/commentWords';
+import { COMMENT_TEXT, draftKey, draftVersion } from '../src/docs/comments/commentWords';
 
 const COMMIT = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 const PIN: DocPin = { kind: 'committed', commit: COMMIT, servedRef: 'refs/heads/main', section: 'specs', path: 'a.md' };
@@ -515,7 +515,7 @@ describe('a send, a refusal and a retry', () => {
   it('restores a saved draft, its text and its request id, on open', async () => {
     const id = 'AAAAAAAAAAAAAAAAAAAAAA';
     const lines = { line: 5, lineEnd: 5 };
-    window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept from before', lines, attempt: { requestId: id, text: 'kept from before', lines }, unknown: [] }));
+    window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept from before', lines, attempt: { requestId: id, text: 'kept from before', lines }, unknown: [], version: draftVersion(PIN) }));
     await openComposer('plan');
     expect(textArea().value).toBe('kept from before');
     await act(async () => { fireEvent.click(sendButton()); });
@@ -547,22 +547,130 @@ describe('a send, a refusal and a retry', () => {
       expect(textArea().value).toBe('on the intro');
       expect(sectionSelect().value).toBe('1-1');
     });
-    it('opens empty on another version of the document (c)', async () => {
-      const view = mount('plan');
-      await settle();
-      fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
-      await screen.findByText('Comment on this section');
-      await settle();
-      type('for the first version');
-      fireEvent.keyDown(textArea(), { key: 'Escape' });
-      await waitFor(() => expect(screen.queryByText('Comment on this section')).toBeNull());
-      const moved: DocPin = { ...PIN, commit: 'b'.repeat(40) } as DocPin;
-      view.rerender(<div onKeyDown={parentKey}><DocComments project="project-a" pin={moved} source={'# Intro\n\n## Plan\n'} place="plan" open /></div>);
-      await settle();
-      fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
-      await screen.findByText('Comment on this section');
-      await settle();
-      expect(textArea().value).toBe('');
+    describe('on another version of the document, the text comes back only where its section is unchanged (c, D-9281)', () => {
+      // Lines: 1 "# Intro", 3 "intro words", 5 "## Plan", 7 "plan words", 9 "## Later", 11 "later words".
+      const SRC = '# Intro\n\nintro words\n\n## Plan\n\nplan words\n\n## Later\n\nlater words\n';
+      const MOVED: DocPin = { ...PIN, commit: 'b'.repeat(40) } as DocPin;
+      /** The headings of `src` as the job lists them: every `#` line, its label, its level, and the label in lower case as its id. */
+      const headingsOf = (src: string): RenderedHeading[] => src.split('\n').flatMap((l, i) => {
+        const m = /^(#{1,6}) (.*)$/.exec(l);
+        return m === null ? [] : [{ id: m[2]!.toLowerCase(), level: m[1]!.length, line: i + 1, lineEnd: i + 1, label: m[2]! }];
+      });
+      const at = (pin: DocPin, source: string): ReactNode => (
+        <div onKeyDown={parentKey}><DocComments project="project-a" pin={pin} source={source} place="plan" open /></div>
+      );
+      const openNow = async (): Promise<void> => {
+        fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+        await screen.findByText('Comment on this section');
+        await settle();
+      };
+      const close = async (): Promise<void> => {
+        fireEvent.keyDown(textArea(), { key: 'Escape' });
+        await waitFor(() => expect(screen.queryByText('Comment on this section')).toBeNull());
+      };
+      /** Types `words` on the Plan section of the first version, then closes the composer. */
+      async function typedOnFirst(words = 'my words'): Promise<ReturnType<typeof render>> {
+        headings.mockImplementation(async (src: string) => ({ kind: 'headings', headings: headingsOf(src) }) as never);
+        const view = render(at(PIN, SRC));
+        await settle();
+        await openNow();
+        expect(sectionSelect().value).toBe('5-5');
+        type(words);
+        await close();
+        return view;
+      }
+      async function openOn(view: ReturnType<typeof render>, pin: DocPin, source: string): Promise<void> {
+        view.rerender(at(pin, source));
+        await settle();
+        await openNow();
+      }
+
+      it('the same bytes: a change elsewhere in the file keeps the text and the section', async () => {
+        const view = await typedOnFirst();
+        await openOn(view, MOVED, SRC.replace('later words', 'later words, edited'));
+        expect(textArea().value).toBe('my words');
+        expect(sectionSelect().value).toBe('5-5');
+        expect(textArea().disabled).toBe(false);
+        expect(screen.queryByText(COMMENT_TEXT.maybeSecond)).toBeNull();
+      });
+      it('other bytes: a change inside the section opens empty, and no warning', async () => {
+        const view = await typedOnFirst();
+        await openOn(view, MOVED, SRC.replace('plan words', 'plan words, edited'));
+        expect(textArea().value).toBe('');
+        expect(screen.queryByText(COMMENT_TEXT.maybeSecond)).toBeNull();
+        expect(window.sessionStorage.getItem(draftKey('project-a', PIN)), 'nothing stands, so the key is gone').toBeNull();
+      });
+      it("shifted lines: the section's text comes back at its new lines, and a send names them", async () => {
+        const view = await typedOnFirst();
+        await openOn(view, MOVED, SRC.replace('intro words', 'intro words\nand one line more'));
+        expect(textArea().value).toBe('my words');
+        expect(sectionSelect().value).toBe('6-6');
+        await act(async () => { fireEvent.click(sendButton()); });
+        const call = send.mock.calls.at(-1)![0] as { pin: DocPin; section: { line: number } };
+        expect(call.pin).toEqual(MOVED);
+        expect(call.section.line).toBe(6);
+      });
+      it("while this version's headings are on their way: the box is empty and off, Send is off, and the kept draft is not written over", async () => {
+        const view = await typedOnFirst();
+        const kept = window.sessionStorage.getItem(draftKey('project-a', PIN));
+        expect(kept).toContain('my words');
+        let answer: (v: unknown) => void = () => {};
+        headings.mockImplementationOnce(() => new Promise((r) => { answer = r; }) as never);
+        const source = SRC.replace('later words', 'later words, edited');
+        await openOn(view, MOVED, source);
+        expect(textArea().value).toBe('');
+        expect(textArea().disabled).toBe(true);
+        expect(sendButton().disabled).toBe(true);
+        expect(window.sessionStorage.getItem(draftKey('project-a', PIN))).toBe(kept);
+        await act(async () => { answer({ kind: 'headings', headings: headingsOf(source) }); });
+        await settle();
+        expect(textArea().value).toBe('my words');
+        expect(textArea().disabled).toBe(false);
+        expect(window.sessionStorage.getItem(draftKey('project-a', PIN))).toContain(draftVersion(MOVED).split('\u0000')[1]!);
+      });
+      it('an unknown send of the first version warns on the next, and the send there takes a new id: the old id never goes with the new commit', async () => {
+        headings.mockImplementation(async (src: string) => ({ kind: 'headings', headings: headingsOf(src) }) as never);
+        send.mockResolvedValueOnce({ ok: false, word: 'unreachable' });
+        const view = render(at(PIN, SRC));
+        await settle();
+        await openNow();
+        type('my words');
+        await act(async () => { fireEvent.click(sendButton()); });
+        await close();
+        await openOn(view, MOVED, SRC);
+        expect(textArea().value).toBe('my words');
+        expect(screen.getByText(COMMENT_TEXT.maybeSecond)).toBeTruthy();
+        await act(async () => { fireEvent.click(sendButton()); });
+        const calls = send.mock.calls.map((c: unknown[]) => c[0] as { requestId: string; pin: DocPin });
+        expect(calls).toHaveLength(2);
+        expect(calls[0]!.pin).toEqual(PIN);
+        expect(calls[1]!.pin).toEqual(MOVED);
+        expect(calls[1]!.requestId).not.toBe(calls[0]!.requestId);
+      });
+      it("when this version's headings fail, the text does not come back, and the warning of an unknown send stays", async () => {
+        headings.mockImplementation(async (src: string) => ({ kind: 'headings', headings: headingsOf(src) }) as never);
+        send.mockResolvedValueOnce({ ok: false, word: 'unreachable' });
+        const view = render(at(PIN, SRC));
+        await settle();
+        await openNow();
+        type('my words');
+        await act(async () => { fireEvent.click(sendButton()); });
+        await close();
+        headings.mockRejectedValueOnce(new Error('job failed'));
+        // Another source, so the job runs again (over the same text it is not run twice).
+        await openOn(view, MOVED, SRC.replace('later words', 'later words, edited'));
+        expect(textArea().value).toBe('');
+        expect(textArea().disabled).toBe(false);
+        expect(screen.getByText(COMMENT_TEXT.maybeSecond)).toBeTruthy();
+      });
+      it('back on the first version, the draft written on the second comes back the same way', async () => {
+        const view = await typedOnFirst();
+        await openOn(view, MOVED, SRC);
+        type('my words, on the second');
+        await close();
+        await openOn(view, PIN, SRC);
+        expect(textArea().value).toBe('my words, on the second');
+      });
     });
     it('opens empty after an accepted send, and the key is gone (d)', async () => {
       await openComposer('plan');
@@ -597,7 +705,7 @@ describe('a send, a refusal and a retry', () => {
     });
     it('lets the restored section win over the page\'s place, says so, and goes where the reader then chooses (g)', async () => {
       const lines = { line: 5, lineEnd: 5 };
-      window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [] }));
+      window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [], version: draftVersion(PIN) }));
       await openComposer('intro');
       expect(sectionSelect().value).toBe('5-5');
       expect(textArea().value).toBe('kept words');
@@ -610,7 +718,7 @@ describe('a send, a refusal and a retry', () => {
     });
     it('does not say it when the restored section is the page\'s place', async () => {
       const lines = { line: 5, lineEnd: 5 };
-      window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [] }));
+      window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [], version: draftVersion(PIN) }));
       await openComposer('plan');
       expect(screen.queryByText(COMMENT_TEXT.draftSection)).toBeNull();
     });

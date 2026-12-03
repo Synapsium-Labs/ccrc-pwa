@@ -7,10 +7,14 @@
 // until a section is chosen and the text passes the text rule (`admitNoteText`); the box holds the raw text, which the server
 // runs the rule on again.
 //
-// THE TEXT IS KEPT WHILE IT IS TYPED: in the tab's storage under `draftKey` (one key per version of the document; the value holds
-// the text, the section, the last send's attempt and the record of unknown-outcome sends, each with the request id it was sent
-// with). It is read ONCE, when the composer opens (state initialisers, before any write), and written as the text or the section
-// changes, before each send's request leaves and after its answer.
+// THE TEXT IS KEPT WHILE IT IS TYPED: in the tab's storage under `draftKey` (one key per document place, its pin less the version;
+// the value holds the text, the section, the last send's attempt, the record of unknown-outcome sends, each with the request id it
+// was sent with, the version it was typed on and the digest of the chosen section's own source text). It is read ONCE, when the
+// composer opens (state initialisers, before any write), and written as the text or the section changes, before each send's
+// request leaves and after its answer. A draft typed on ANOTHER VERSION of the document (D-9281) is not shown at once: the
+// composer opens with the box empty and off, writes nothing, and waits for this version's headings; then `draftAcrossVersions`
+// decides what comes back (the text and the section only where a section's own bytes are unchanged, never the attempt, and every
+// unknown send as an earlier one, which always warns and whose id is not sent again).
 // Emptied text with no attempt and no unknown record removes the key; an accepted send removes it. The saved section wins over
 // the page's place, and the composer says so. The request id is minted once per comment and reused on a retry (also after a
 // reopen) while the text and the section are what the last attempt sent, and for an unknown send's own words and section the id
@@ -38,8 +42,9 @@ import type { RenderedHeading } from '../../lib/renderTree';
 import { fillSentence } from '../docsText';
 import { COMMENT_STACK } from './CommentList';
 import {
-  COMMENT_TEXT, counterLine, draftKey, explicitHeading, headingChoices, maybeSecondComment, mintRequestId, parseSectionKey,
-  pinShort, readDraft, recordAfterAnswer, sectionKey, sendRefusalSentence, unknownIdFor, withUnknown, type SectionLines, type SentFor,
+  COMMENT_TEXT, counterLine, draftAcrossVersions, draftKey, draftVersion, explicitHeading, headingChoices, maybeSecondComment,
+  mintRequestId, parseSectionKey, pinShort, readDraft, recordAfterAnswer, sectionDigest, sectionKey, sendRefusalSentence, unknownIdFor,
+  withUnknown, type SectionLines, type SentFor,
 } from './commentWords';
 
 /** The headings job's state, as the composer is told it. */
@@ -58,6 +63,8 @@ const mint = (): string => mintRequestId((n) => crypto.getRandomValues(new Uint8
 export function CommentSheet(p: {
   readonly project: string;
   readonly pin: DocPin;
+  /** The Markdown source the composer opened on (the headings job ran over it): a section's own bytes are read from it. */
+  readonly source: string;
   readonly headings: HeadingsState;
   readonly place: string | null;
   readonly to: { readonly programme: string; readonly coordinator: string };
@@ -75,10 +82,18 @@ export function CommentSheet(p: {
   // The saved draft is read ONCE, here, when the composer opens, before any write; the pin is the one the composer opened on.
   const [store] = useState(() => {
     const where = draftKey(p.project, p.pin);
-    return { where, draft: readDraft(readKey(where, tabStorage)) };
+    const version = draftVersion(p.pin);
+    const draft = readDraft(readKey(where, tabStorage));
+    return { where, version, draft, other: draft !== null && draft.version !== version };
   });
-  const saved = store.draft;
-  const savedKey = saved?.lines == null ? null : sectionKey(saved.lines.line, saved.lines.lineEnd);
+  // A draft of this version comes back whole, now; one of another version only once `draftAcrossVersions` has decided (D-9281).
+  const saved = store.other ? null : store.draft;
+  // Whether a draft of another version waits for this version's headings: the box is empty and off, and nothing is written.
+  const [waiting, setWaiting] = useState(store.other);
+  // The section the kept draft names (null: none), and its digest when it is known without the headings.
+  const [restored, setRestored] = useState(() =>
+    saved?.lines == null ? null : { key: sectionKey(saved.lines.line, saved.lines.lineEnd), digest: saved.digest });
+  const savedKey = restored?.key ?? null;
   // The reader's own pick, or the saved draft's section (it wins over the page's place); null: neither, so the place stands.
   const [picked, setPicked] = useState<string | null>(savedKey);
   // The page's place is read ONCE, when the composer opens (this component mounts at the open): a Back or Forward under typed text
@@ -107,10 +122,20 @@ export function CommentSheet(p: {
     return () => { alive.current = false; };
   }, []);
 
-  /** The draft's stored value: null when nothing stands (no text, no attempt, no unknown send), else the whole value. */
+  /** The digest of section `k`'s own source text on this version: from the headings once they are ready, else the kept draft's own
+   *  while `k` is its section (null: no section, or not known yet). */
+  const digestOf = (k: string): string | null => {
+    const lines = parseSectionKey(k);
+    if (lines === null) return null;
+    if (p.headings.s === 'ready') return sectionDigest(p.source, p.headings.headings, lines.line);
+    return restored !== null && restored.key === k ? restored.digest : null;
+  };
+  /** The draft's stored value: null when nothing stands (no text, no attempt, no unknown send), else the whole value, with the
+   *  version it is typed on and its section's digest. */
   const draftValue = (t: string, k: string, a: Attempt | null, u: readonly SentFor[]): string | null =>
     t === '' && a === null && u.length === 0 ? null : JSON.stringify({
       text: t, lines: parseSectionKey(k), attempt: a === null ? null : { requestId: a.id, text: a.text, lines: a.lines }, unknown: u,
+      version: store.version, digest: digestOf(k),
     });
   // The value this sheet last wrote (null: it removed the key, wrote nothing yet, or the store refused its last write): an answer
   // after a close compares storage with it, so words this sheet kept after its Send still count as its own, and only a later
@@ -126,17 +151,33 @@ export function CommentSheet(p: {
     lastWritten.current = done ? v : null;
     if (!done && alive.current) setUnkept(true);
   };
-  // As the text or the section changes (an accepted send has removed the key and writes no more).
+  // A draft of another version, once this version's headings are known (or the job failed): what comes back is
+  // `draftAcrossVersions`'s, and only then does the composer write (D-9281).
   useEffect(() => {
-    if (sent === null) save(text, key, attempt.current, unknown);
-    // `save` only closes over the fixed key.
+    if (!waiting || p.headings.s === 'loading' || store.draft === null) return;
+    const ready = p.headings.s === 'ready' ? p.headings.headings : null;
+    const d = draftAcrossVersions(store.draft, p.source, ready);
+    const k = d.lines === null ? null : sectionKey(d.lines.line, d.lines.lineEnd);
+    setText(d.text);
+    setPicked(k);
+    setRestored(k === null ? null : { key: k, digest: null });
+    setUnknown(d.unknown);
+    setWaiting(false);
+    // The draft is read once, and the source is the one the composer opened on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, key, unknown, sent]);
+  }, [waiting, p.headings]);
+  // As the text or the section changes, and once the headings are known (the section's digest is written then); never while a
+  // draft of another version waits (an accepted send has removed the key and writes no more).
+  useEffect(() => {
+    if (sent === null && !waiting) save(text, key, attempt.current, unknown);
+    // `save` only closes over the fixed key, the source and the headings.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, key, unknown, sent, waiting, p.headings]);
 
   const maybeSecond = maybeSecondComment(unknown, heading === null ? null : { text, key });
   // The restored section is said while it still stands and is not the page's own.
   const restoredNote = savedKey !== null && key === savedKey && p.headings.s === 'ready' && (explicit === null || sectionKey(explicit.line, explicit.lineEnd) !== savedKey);
-  const canSend = heading !== null && !busy && sent === null && p.off == null && p.asking !== true && admitNoteText(text, DOC_COMMENT_TEXT_MAX).ok;
+  const canSend = heading !== null && !busy && !waiting && sent === null && p.off == null && p.asking !== true && admitNoteText(text, DOC_COMMENT_TEXT_MAX).ok;
 
   const send = async (): Promise<void> => {
     if (heading === null || !canSend) return;
@@ -212,7 +253,7 @@ export function CommentSheet(p: {
       <div className={COMMENT_STACK}>
         <label className="docs-row-name" htmlFor={selectId}>{COMMENT_TEXT.section}</label>
         <Select
-          id={selectId} value={key} disabled={p.headings.s !== 'ready' || sent !== null}
+          id={selectId} value={key} disabled={p.headings.s !== 'ready' || sent !== null || waiting}
           onChange={(e) => setPicked(e.target.value)}
         >
           <option value="">{COMMENT_TEXT.chooseSection}</option>
@@ -230,7 +271,7 @@ export function CommentSheet(p: {
           </>
         )}
         <textarea
-          className="docs-comment-text" rows={6} value={text} placeholder={COMMENT_TEXT.placeholder} disabled={sent !== null}
+          className="docs-comment-text" rows={6} value={text} placeholder={COMMENT_TEXT.placeholder} disabled={sent !== null || waiting}
           aria-label={COMMENT_TEXT.action} onChange={(e) => setText(e.target.value)}
         />
         <span className="docs-row-note">{counterLine(text)}</span>

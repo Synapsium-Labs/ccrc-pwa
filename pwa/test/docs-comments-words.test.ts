@@ -8,7 +8,8 @@ import { createApi } from '../src/lib/api';
 import { DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
 import type { RenderedHeading } from '../src/lib/renderTree';
 import {
-  COMMENT_TEXT, commentOffer, counterLine, destinationView, draftKey, explicitHeading, headingChoices, listLabels, mintRequestId,
+  COMMENT_TEXT, commentOffer, counterLine, destinationView, draftAcrossVersions, draftKey, draftVersion, sectionDigest, sectionSource,
+  textDigest, withoutSpentId, type Draft, explicitHeading, headingChoices, listLabels, mintRequestId,
   maybeSecondComment, notifyOffered, outcomeUnknown, parseSectionKey, readDraft, recordAfterAnswer, sectionKey, refusalSentence, sendRefusalSentence, sentLine, withUnknown,
 } from '../src/docs/comments/commentWords';
 import {
@@ -186,12 +187,21 @@ describe('request ids, draft keys and drafts', () => {
     expect(id).toMatch(DOC_COMMENT_REQUEST_ID_RE);
     expect(mintRequestId((n) => crypto.getRandomValues(new Uint8Array(n)))).toMatch(/^[A-Za-z0-9_-]{22}$/);
   });
-  it('keys a draft by the project and the document\'s version: no lines, no words', () => {
+  it('keys a draft by the project and the document\'s place, its pin less the version: no commit, no lines, no words (D-9281)', () => {
     const k = draftKey('project-a', PIN);
     expect(k.startsWith('docs-comment-draft:')).toBe(true);
-    expect(k).toContain(COMMIT);
+    expect(k).not.toContain(COMMIT);
     expect(k).not.toMatch(/:\d+-\d+$/);
-    expect(draftKey('project-a', { ...PIN, commit: 'b'.repeat(40) } as DocPin)).not.toBe(k);
+    expect(draftKey('project-a', { ...PIN, commit: 'b'.repeat(40) } as DocPin), 'a new commit: the same key').toBe(k);
+    expect(draftKey('project-a', { ...PIN, servedRef: 'refs/heads/other' } as DocPin), 'another ref').not.toBe(k);
+    expect(draftKey('project-a', { ...PIN, path: 'b.md' } as DocPin), 'another path').not.toBe(k);
+    const draft = (head: string, fp: string): DocPin => ({ kind: 'draft', branch: 'topic', head, section: 'specs', path: 'a.md', fp });
+    expect(draftKey('project-a', draft('c'.repeat(40), 'd'.repeat(64))), "a draft page's new head and bytes: the same key")
+      .toBe(draftKey('project-a', draft('e'.repeat(40), 'f'.repeat(64))));
+    expect(draftKey('project-a', draft('c'.repeat(40), 'd'.repeat(64))), 'a draft page and a committed one').not.toBe(k);
+    // The version is the value's: the pin's whole key, its commit included.
+    expect(draftVersion(PIN)).toContain(COMMIT);
+    expect(draftVersion({ ...PIN, commit: 'b'.repeat(40) } as DocPin)).not.toBe(draftVersion(PIN));
   });
   it('keys two checkouts of one repository apart: equal pins in two projects are two drafts (review 4679 M4)', () => {
     expect(draftKey('project-b', PIN)).not.toBe(draftKey('project-a', PIN));
@@ -212,9 +222,12 @@ describe('request ids, draft keys and drafts', () => {
     const id = mintRequestId((n) => new Uint8Array(n).fill(7));
     const lines = { line: 5, lineEnd: 6 };
     const u = [{ text: 'a', key: '5-6' }];
-    const full = { text: 'hello', lines, attempt: { requestId: id, text: 'hello', lines }, unknown: u };
+    const full = { text: 'hello', lines, attempt: { requestId: id, text: 'hello', lines }, unknown: u, version: 'v-1', digest: '5:0000abcd' };
     expect(readDraft(JSON.stringify(full))).toEqual(full);
-    expect(readDraft(JSON.stringify({ text: 'hello' }))).toEqual({ text: 'hello', lines: null, attempt: null, unknown: [] });
+    expect(readDraft(JSON.stringify({ text: 'hello' }))).toEqual({ text: 'hello', lines: null, attempt: null, unknown: [], version: null, digest: null });
+    expect(readDraft(JSON.stringify({ ...full, version: 3, digest: {} }))).toMatchObject({ version: null, digest: null });
+    expect(readDraft(JSON.stringify({ ...full, unknown: [{ text: 'a', key: '5-6', earlier: true }, { text: 'b', key: '5-6', earlier: 'yes' }] }))?.unknown)
+      .toEqual([{ text: 'a', key: '5-6', earlier: true }, { text: 'b', key: '5-6' }]);
     expect(readDraft(JSON.stringify({ ...full, lines: 'x' }))?.lines).toBeNull();
     expect(readDraft(JSON.stringify({ ...full, lines: { line: 'a', lineEnd: 1 } }))?.lines).toBeNull();
     expect(readDraft(JSON.stringify({ ...full, attempt: { requestId: 'x', text: 'hello', lines } }))?.attempt).toBeNull();
@@ -253,6 +266,74 @@ describe('request ids, draft keys and drafts', () => {
       .toBe(`5 over the limit of ${DOC_COMMENT_TEXT_MAX} characters: shorten the comment to send it.`);
     expect(counterLine('😀'.repeat(DOC_COMMENT_TEXT_MAX + 1))).toContain('1 over the limit');
     expect(counterLine(`  ${'x'.repeat(DOC_COMMENT_TEXT_MAX)}  `)).toBe('0 left');
+  });
+});
+
+describe('a draft across versions of the document (D-9281)', () => {
+  // Lines: 1 "# Intro", 3 "intro words", 5 "## Plan", 7 "plan words", 9 "## Later", 11 "later words".
+  const SRC = '# Intro\n\nintro words\n\n## Plan\n\nplan words\n\n## Later\n\nlater words\n';
+  const HL = (line: number, level: number, label: string): RenderedHeading => ({ id: null, level, line, lineEnd: line, label });
+  const HS = [HL(1, 1, 'Intro'), HL(5, 2, 'Plan'), HL(9, 2, 'Later')];
+  const PLAN = { line: 5, lineEnd: 5 };
+  const saved = (over: Partial<Draft> = {}): Draft => ({
+    text: 'my words', lines: PLAN, attempt: { requestId: 'A'.repeat(22), text: 'my words', lines: PLAN },
+    unknown: [{ text: 'my words', key: '5-5', requestId: 'B'.repeat(22) }], version: 'v-old', digest: sectionDigest(SRC, HS, 5), ...over,
+  });
+
+  it("a section's own source runs from its heading to the next heading of its level or higher, its subsections inside it", () => {
+    expect(sectionSource(SRC, HS, 5)).toBe('## Plan\n\nplan words\n');
+    expect(sectionSource(SRC, HS, 9)).toBe('## Later\n\nlater words\n');
+    expect(sectionSource(SRC, HS, 1), 'a level-1 heading holds the level-2 ones after it').toBe(SRC);
+    expect(sectionSource(SRC, HS, 3), 'no heading starts there').toBeNull();
+    expect(sectionDigest(SRC, HS, 3)).toBeNull();
+  });
+  it('the digest tells equal text from changed text, and is the same for the same text', () => {
+    expect(textDigest('plan words')).toBe(textDigest('plan words'));
+    expect(textDigest('plan words')).not.toBe(textDigest('plan word!'));
+    expect(textDigest('')).toMatch(/^0:[0-9a-f]{8}$/);
+  });
+  it('the same bytes: a change elsewhere in the file keeps the text and the section', () => {
+    const src = SRC.replace('later words', 'later words, edited');
+    expect(draftAcrossVersions(saved(), src, HS)).toMatchObject({ text: 'my words', lines: PLAN });
+  });
+  it('other bytes: a change inside the section opens empty', () => {
+    const src = SRC.replace('plan words', 'plan words, edited');
+    expect(draftAcrossVersions(saved(), src, HS)).toMatchObject({ text: '', lines: null });
+  });
+  it("shifted lines: the section with the same own bytes is chosen at its new lines", () => {
+    const src = SRC.replace('intro words', 'intro words\nand one line more');
+    const hs = [HL(1, 1, 'Intro'), HL(6, 2, 'Plan'), HL(10, 2, 'Later')];
+    expect(draftAcrossVersions(saved(), src, hs)).toMatchObject({ text: 'my words', lines: { line: 6, lineEnd: 6 } });
+  });
+  it('two sections with the same bytes: the one at the old lines, else the nearest', () => {
+    const twin = '## Plan\n\nplan words\n\n## Plan\n\nplan words\n';
+    const hs = [HL(1, 2, 'Plan'), HL(5, 2, 'Plan')];
+    const d = saved({ digest: sectionDigest(twin, hs, 5) });
+    expect(sectionDigest(twin, hs, 1)).toBe(d.digest);
+    expect(draftAcrossVersions(d, twin, hs).lines).toEqual(PLAN);
+    expect(draftAcrossVersions({ ...d, lines: { line: 2, lineEnd: 2 } }, twin, hs).lines).toEqual({ line: 1, lineEnd: 1 });
+  });
+  it('no section, no digest, or no headings: the text does not come back', () => {
+    expect(draftAcrossVersions(saved({ lines: null }), SRC, HS).text).toBe('');
+    expect(draftAcrossVersions(saved({ digest: null }), SRC, HS).text).toBe('');
+    expect(draftAcrossVersions(saved(), SRC, null)).toMatchObject({ text: '', lines: null });
+  });
+  it('every unknown send comes back as an earlier one without its id, whatever happens to the text', () => {
+    for (const d of [draftAcrossVersions(saved(), SRC, HS), draftAcrossVersions(saved(), SRC.replace('plan words', 'x'), HS), draftAcrossVersions(saved(), SRC, null)]) {
+      expect(d.unknown).toEqual([{ text: 'my words', key: '5-5', earlier: true }]);
+    }
+    expect('attempt' in draftAcrossVersions(saved(), SRC, HS), 'the attempt never comes back').toBe(false);
+  });
+  it('an earlier send always warns, even for its own words and section; a send of this version only while the words differ', () => {
+    const earlier = [{ text: 'my words', key: '5-5', earlier: true as const }];
+    expect(maybeSecondComment(earlier, { text: 'my words', key: '5-5' })).toBe(true);
+    expect(maybeSecondComment([{ text: 'my words', key: '5-5' }], { text: 'my words', key: '5-5' })).toBe(false);
+  });
+  it('an earlier entry stays earlier when this version sends its words, and when the server spends that id', () => {
+    const earlier = [{ text: 'my words', key: '5-5', earlier: true as const }];
+    const sent = withUnknown(earlier, { text: 'my words', key: '5-5', requestId: 'C'.repeat(22) });
+    expect(sent).toEqual([{ text: 'my words', key: '5-5', requestId: 'C'.repeat(22), earlier: true }]);
+    expect(withoutSpentId(sent, 'C'.repeat(22))).toEqual(earlier);
   });
 });
 

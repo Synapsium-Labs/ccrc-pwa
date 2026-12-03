@@ -186,7 +186,7 @@ export function DocComments(p: {
       {dest.s === 'off' && <small id={noteId} className="docs-action-note">{dest.why}</small>}
       {opened !== null && to !== null && (
         <CommentSheet
-          project={p.project} pin={opened.pin} headings={headings} place={p.place} to={to}
+          project={p.project} pin={opened.pin} source={opened.source} headings={headings} place={p.place} to={to}
           onClose={finish} onSent={() => { void readList(); }} onDestination={() => { setDest({ s: 'asking' }); void askDestination(); }}
           off={dest.s === 'off' ? dest.why : null} asking={asking}
         />

@@ -2,10 +2,11 @@
 // Ring L1: pure, no IO, no component, no store, no `lib/api.ts`; it imports `shared/` and L1 modules only (type imports aside).
 // Everything a person reads in the Comment action, its composer and the list of this console's comments is here: the offer
 // table (`commentOffer`), the destination's two states, one sentence for every refusal word, the section choices, the unsent
-// draft's key, the composer's key (`mintRequestId`) and the list rows' lines. The components draw what this file decides.
+// draft's key and what a draft keeps across versions (`draftAcrossVersions`), the composer's key (`mintRequestId`) and the list
+// rows' lines. The components draw what this file decides.
 //
-// WHAT IS NEVER HERE: a label, a comment's text or an answer in a key, a URL or a log line. `draftKey` holds the document's version
-// (its pin) alone; the section's lines and the text live in the value.
+// WHAT IS NEVER HERE: a label, a comment's text or an answer in a key, a URL or a log line. `draftKey` holds the document's place
+// (its pin less the version) alone; the version, the section's lines, its digest and the text live in the value.
 import { DOC_COMMENT_REQUEST_ID_RE, DOC_COMMENT_TEXT_MAX, type DocCommentListRow } from '../../../../shared/docComments';
 import { docListPinKey, type DocPin } from '../../../../shared/docs';
 import type { DocCommentRefusal } from '../../../../shared/refusal';
@@ -137,17 +138,20 @@ export const sendRefusalSentence = (word: string, ctx: RefusalContext = {}): str
   refusalSentence(word, ctx) + (outcomeUnknown(word) ? COMMENT_TEXT.outcomeUnknown : COMMENT_TEXT.nothingSent);
 
 /** What a send was made for: its text and its section (`sectionKey`), and the request id it was sent with (`requestId`; absent in a
- *  record an older build saved, and after the server answered `key-conflict` for the id: then the send takes a new one). */
-export interface SentFor { readonly text: string; readonly key: string; readonly requestId?: string }
+ *  record an older build saved, after the server answered `key-conflict` for the id, and for a send made on another version of
+ *  the document: then the send takes a new one). `earlier`: the send was made on another version of the document (D-9281), so
+ *  its section's lines may name another place and the warning shows whatever the text and the section now are. */
+export interface SentFor { readonly text: string; readonly key: string; readonly requestId?: string; readonly earlier?: true }
 
 /** Does the composer say the next send may be a second comment? After a send whose outcome was unknown, while the text or the
  *  section now differs from what ANY such send (`unknown`: all of them since the last accepted send) was made for (`current`;
  *  null: no section chosen), because an edit takes a new request id and an earlier send may have arrived. Each unknown send keeps
  *  the id it was sent with: a send of the same text and section as one of them (the last attempt's, or any unknown record's)
  *  reuses that id, so the server replays it and makes no second comment of that send; the warning shows only while another
- *  unknown send differs. */
+ *  unknown send differs. A send made on another version of the document (`earlier`) always warns: its id is not sent again, so
+ *  no send on this version can be the server's replay of it (D-9281). */
 export const maybeSecondComment = (unknown: readonly SentFor[], current: SentFor | null): boolean =>
-  unknown.some((u) => current === null || current.text !== u.text || current.key !== u.key);
+  unknown.some((u) => u.earlier === true || current === null || current.text !== u.text || current.key !== u.key);
 
 /** The record of unknown-outcome sends with one more. An entry of the same text and section is not added twice: it carries the
  *  newest id (the one the latest send of those words used), and the record is returned as it was when nothing changes. */
@@ -165,7 +169,7 @@ export const unknownIdFor = (unknown: readonly SentFor[], text: string, key: str
 /** The record without a spent id: an id the server answered `key-conflict` for is on other content, so no entry keeps it. */
 export const withoutSpentId = (unknown: readonly SentFor[], spent: string): readonly SentFor[] =>
   unknown.some((u) => u.requestId === spent)
-    ? unknown.map((u) => (u.requestId === spent ? { text: u.text, key: u.key } : u))
+    ? unknown.map((u) => (u.requestId === spent ? { text: u.text, key: u.key, ...(u.earlier === true ? { earlier: true as const } : {}) } : u))
     : unknown;
 
 /** How a send ended, as the record of unknown sends reads it: accepted, or the word it was refused with (a client word too). */
@@ -223,12 +227,68 @@ export function explicitHeading(fragment: string | null, headings: readonly Rend
 
 // ===== The composer's keys =====
 
-/** The `sessionStorage` key of an unsent draft: the project and the document's version (one draft per version, so no lines and no
- *  words). The project is part of it because two project directories can be checkouts of one repository, with equal commits,
- *  refs, sections and paths: without it they would share a draft, its request id included, which the server, comparing the
- *  project, would answer `key-conflict` for (review 4679 M4). A draft an older build kept under the key without the project is not
- *  read: the tab's storage drops it when the tab closes. */
-export const draftKey = (project: string, pin: DocPin): string => `docs-comment-draft:${project}\u0000${docListPinKey(pin)}`;
+/** The `sessionStorage` key of an unsent draft: the project and the document's place, its pin less the version (a committed pin's
+ *  served ref, section and path; a draft pin's branch, section and path), so no commit, no lines and no words (D-9281). The version
+ *  the draft was typed on is in the value (`Draft.version`): a draft read on another version keeps its text only where its section's
+ *  own bytes are unchanged (`draftAcrossVersions`). The project is part of the key because two project directories can be checkouts
+ *  of one repository, with equal refs, sections and paths: without it they would share a draft, its request id included, which the
+ *  server, comparing the project, would answer `key-conflict` for (review 4679 M4). A draft an older build kept under an older key
+ *  (one that named the commit) is not read: the tab's storage drops it when the tab closes. */
+export const draftKey = (project: string, pin: DocPin): string =>
+  `docs-comment-draft:${[project, ...(pin.kind === 'committed' ? ['committed', pin.servedRef] : ['draft', pin.branch]), pin.section, pin.path].join('\u0000')}`;
+
+/** The version a draft was typed on: the pin's whole key (`docListPinKey`, its commit or its draft bytes included). */
+export const draftVersion = (pin: DocPin): string => docListPinKey(pin);
+
+/** A digest of a string, for telling equal text from changed text: FNV-1a over its UTF-16 code units (32 bits, hex) and its length.
+ *  Not a secret and not a hash of record; a collision would only keep a draft over a section that changed. */
+export function textDigest(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i += 1) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `${s.length}:${h.toString(16).padStart(8, '0')}`;
+}
+
+/** A section's own source text: from its heading's first line up to the line before the next heading of the same or a higher level
+ *  (a smaller or equal level number), or to the end of the source. Its subsections are inside it. Null when no listed heading starts
+ *  at `line`. Lines are the source split at `\n`, counted from 1 as the headings job counts them. */
+export function sectionSource(source: string, headings: readonly RenderedHeading[], line: number): string | null {
+  const at = headings.findIndex((h) => h.line === line);
+  if (at < 0) return null;
+  const level = headings[at]!.level;
+  const next = headings.slice(at + 1).find((h) => h.level <= level);
+  const lines = source.split('\n');
+  return lines.slice(line - 1, next === undefined ? lines.length : next.line - 1).join('\n');
+}
+
+/** The digest of a section's own source text (`sectionSource`), or null when no listed heading starts at `line`. */
+export function sectionDigest(source: string, headings: readonly RenderedHeading[], line: number): string | null {
+  const own = sectionSource(source, headings, line);
+  return own === null ? null : textDigest(own);
+}
+
+/** What a draft typed on another version of the document leaves on this one (D-9281), decided once the headings of this version are
+ *  known (`headings`; null: the headings job failed, so no section can be checked):
+ *  - the text and the section come back only when a section of this version has the same own bytes as the chosen one had
+ *    (`Draft.digest`); the one at the old lines first, else the nearest to them, so a section whose lines shifted is chosen at its
+ *    new lines. A change inside the section, a draft with no section chosen, or one with no digest: the text does not come back;
+ *  - the attempt never comes back: its request id was for the other version's pin, and is never sent with this one;
+ *  - every unknown-outcome send comes back as `earlier`, without its id: the warning says the earlier send may have arrived, and a
+ *    send here takes a new id. */
+export function draftAcrossVersions(
+  saved: Draft, source: string, headings: readonly RenderedHeading[] | null,
+): { readonly text: string; readonly lines: SectionLines | null; readonly unknown: readonly SentFor[] } {
+  const unknown = saved.unknown.map((u): SentFor => ({ text: u.text, key: u.key, earlier: true }));
+  const none = { text: '', lines: null, unknown };
+  if (headings === null || saved.lines === null || saved.digest === null) return none;
+  const old = saved.lines.line;
+  const same = headings.filter((h) => sectionDigest(source, headings, h.line) === saved.digest);
+  if (same.length === 0) return none;
+  const pick = same.reduce((a, b) => (Math.abs(b.line - old) < Math.abs(a.line - old) ? b : a));
+  return { text: saved.text, lines: { line: pick.line, lineEnd: pick.lineEnd }, unknown };
+}
 
 /** A section's name inside the composer: its lines alone (the composer's pin is fixed for its whole life). */
 export const sectionKey = (line: number, lineEnd: number): string => `${line}-${lineEnd}`;
@@ -245,14 +305,19 @@ export function parseSectionKey(key: string): SectionLines | null {
 /** The last send's request id with what it was sent for: its text and the section's lines. */
 export interface DraftAttempt { readonly requestId: string; readonly text: string; readonly lines: SectionLines }
 
-/** A saved draft, one per version of the document: the text as typed (`text`), the section chosen (`lines`, null: none yet), the
- *  last send's attempt (`attempt`: its request id, so a retry after a reopen reuses it while text and section are unchanged) and
- *  the sends of unknown outcome (`unknown`). */
+/** A saved draft, one per document place (`draftKey`): the text as typed (`text`), the section chosen (`lines`, null: none yet), the
+ *  last send's attempt (`attempt`: its request id, so a retry after a reopen reuses it while text and section are unchanged), the
+ *  sends of unknown outcome (`unknown`), the version it was typed on (`version`, `draftVersion`; null: unreadable, which reads as
+ *  another version) and the digest of the chosen section's own source text on that version (`digest`, `sectionDigest`; null: no
+ *  section, or the headings were not known when it was written). On its own version it comes back whole; on another, only as
+ *  `draftAcrossVersions` decides. */
 export interface Draft {
   readonly text: string;
   readonly lines: SectionLines | null;
   readonly attempt: DraftAttempt | null;
   readonly unknown: readonly SentFor[];
+  readonly version: string | null;
+  readonly digest: string | null;
 }
 
 const readLines = (v: unknown): SectionLines | null => {
@@ -268,7 +333,8 @@ export function readDraft(raw: string | null): Draft | null {
   try {
     const v: unknown = JSON.parse(raw);
     if (typeof v !== 'object' || v === null) return null;
-    const { text, lines, attempt, unknown } = v as { text?: unknown; lines?: unknown; attempt?: unknown; unknown?: unknown };
+    const { text, lines, attempt, unknown, version, digest } =
+      v as { text?: unknown; lines?: unknown; attempt?: unknown; unknown?: unknown; version?: unknown; digest?: unknown };
     if (typeof text !== 'string') return null;
     let kept: DraftAttempt | null = null;
     if (typeof attempt === 'object' && attempt !== null) {
@@ -282,13 +348,17 @@ export function readDraft(raw: string | null): Draft | null {
     if (Array.isArray(unknown)) {
       for (const e of unknown as unknown[]) {
         if (typeof e !== 'object' || e === null) continue;
-        const { text: t, key: k, requestId } = e as { text?: unknown; key?: unknown; requestId?: unknown };
+        const { text: t, key: k, requestId, earlier } = e as { text?: unknown; key?: unknown; requestId?: unknown; earlier?: unknown };
         if (typeof t !== 'string' || typeof k !== 'string') continue;
         // The id is read only when it passes the grammar the attempt's does; an entry without one, or with a bad one, has none.
-        sent.push(typeof requestId === 'string' && DOC_COMMENT_REQUEST_ID_RE.test(requestId) ? { text: t, key: k, requestId } : { text: t, key: k });
+        const id = typeof requestId === 'string' && DOC_COMMENT_REQUEST_ID_RE.test(requestId) ? { requestId } : {};
+        sent.push({ text: t, key: k, ...id, ...(earlier === true ? { earlier: true as const } : {}) });
       }
     }
-    return { text, lines: readLines(lines), attempt: kept, unknown: sent };
+    return {
+      text, lines: readLines(lines), attempt: kept, unknown: sent,
+      version: typeof version === 'string' ? version : null, digest: typeof digest === 'string' ? digest : null,
+    };
   } catch {
     return null;
   }

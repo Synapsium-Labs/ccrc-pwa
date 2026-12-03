@@ -797,13 +797,15 @@ the desk row; `pwa/browser/docs-compact-head.browser.test.ts`, `docs-drawer.brow
 `docs-comments-words.test.ts`; the README, the SC4 note's D-9249 line and the spec's §3.
 
 **Interfaces:**
-- The draft's key is the document's version alone: `draftKey(pin)` (the pin's list key, no lines, no words), in the tab's
-  storage through `lib/storage.ts`. Its value holds the text, the section picked (its lines, or none), the last attempt's request
-  id with what it carried, and the unknown outcome's record (SC5.1).
-- It is written as the text or the section changes, before a section is picked too; it is read back when the composer opens on
-  the same pin (the draft's section, when it has one, wins over the page's place); an accepted send removes it. Another version
-  of the document reads another key, so its composer opens empty. The request id is reused only while the text and the section
-  are what the last attempt sent.
+- The draft's key is the project and the document's place: `draftKey(project, pin)`, the pin less its version (no commit, no
+  lines, no words; the project since review 4679 M4, the place since D-9281), in the tab's storage through `lib/storage.ts`. Its
+  value holds the text, the section picked (its lines, or none), the last attempt's request id with what it carried, the unknown
+  outcome's record (SC5.1), the version it was typed on and the digest of the chosen section's own source text (D-9281).
+- It is written as the text or the section changes, before a section is picked too; it is read back whole when the composer opens
+  on the same version (the draft's section, when it has one, wins over the page's place); an accepted send removes it. On another
+  version of the document, what comes back is D-9281's. A send's request id is chosen in this order: the last attempt's id when
+  the text and the section are what it sent; else the id of an unknown send of exactly this text and section; else a new one
+  (review 4679 M1).
 
 - [x] **Step 1: Write the failing tests.** Typed with no section, closed, reopened: the text is back and Send off until a section
   is picked. Typed on a section, closed, reopened: text and section back. Reopened on another pin: empty. An accepted send:
@@ -864,15 +866,33 @@ filter has one home, and its mutant is aimed at that file (review 4481's A5). SC
 | SC5-M9 | `CommentSheet.tsx` | an unknown send's own id not reused for its own words (fix round 1) | `docs-comments-sheet` |
 | SC5-M10 | `DocsHead.tsx#DeskPageDetails` | the desk's comment root not keyed by the page (fix round 1, A1) | `docs-desk-head` |
 | SC5-M11 | `lib/router.ts#stepOffDeadComposerEntry` | both of its guards removed (a live opening's entry, and the entry already stepped off) (fix round 1, A3) | `docs-composer-back` |
+| W91-M1 | `commentWords.ts#recordAfterAnswer` | a closed composer's refusal removes the send's entry (review 4679 F1) | `docs-comments-words` (2 of 48), `docs-comments-sheet` (2 of 84) |
+| W91-M2 | `CommentSheet.tsx` | a write the store refused recorded as written, and not said (review 4679 M3) | `docs-comments-sheet` (1 of 84) |
+| W91-M3 | `commentWords.ts#draftKey` | the key without the project (review 4679 M4) | `docs-comments-words` (1), `docs-comments-sheet` (1) |
+| W91-M4 | `commentWords.ts#withUnknown` | the record keeps the older id of the same words (review 4679 M8) | `docs-comments-sheet` (1 of 84) |
+| W91-M5 | `DocsHead.tsx#DeskPageDetails` | a child other than the comment root in the closed panel (review 4714) | `docs-layout-row` (1 of 15) |
+| W91-M6 | `useArtifacts.ts` | the store's under-way check removed (item 5) | `artifact-list` (1 of 35) |
+| W91-M7 | `useArtifacts.ts` | the store keeps no revoke state (item 5) | `artifact-list` (8 of 35) |
+| W91-M8 | `ArtifactList.tsx` | one key for every page (item 5) | `artifact-list` (1 of 35) |
+| W91-M9 | `useArtifacts.ts` | no read again after a revoke that ended with no list mounted (item 5) | `artifact-list` (1 of 35) |
+| W91-M10 | `DocsHead.tsx#DeskPageDetails` | the empty panel's sentence never drawn (item 6) | `docs-desk-head` (5 of 59) |
+| W91-M11 | `DocsHead.tsx#DeskPageDetails` | the sentence drawn in a closed panel (item 6) | `docs-desk-head` (5 of 59) |
+| W91-M12 | `docsHeadWords.ts#deskDetailsNoteFor` | too large read as failed (item 6) | `docs-desk-head` (1 of 59) |
+| W91-M13 | `commentWords.ts#draftKey` | the key keeps the commit (D-9281) | `docs-comments-words` (1 of 58), `docs-comments-sheet` (7 of 90) |
+| W91-M14 | `commentWords.ts#sectionDigest` | the digest over the whole file, not the section (D-9281) | `docs-comments-words` (2 of 58), `docs-comments-sheet` (3 of 90) |
+| W91-M15 | `commentWords.ts#draftAcrossVersions` | no digest check: the text always comes back (D-9281) | `docs-comments-words` (1), `docs-comments-sheet` (1) |
+| W91-M16 | `commentWords.ts#draftAcrossVersions` | only the old lines may match: no shift (D-9281) | `docs-comments-words` (2), `docs-comments-sheet` (1) |
+| W91-M17 | `commentWords.ts#draftAcrossVersions` | unknown sends keep their ids and are not earlier (D-9281) | `docs-comments-words` (1), `docs-comments-sheet` (1) |
+| W91-M18 | `CommentSheet.tsx` | the draft written while another version's draft waits (D-9281) | `docs-comments-sheet` (1 of 90) |
+| W91-M19 | `commentWords.ts#maybeSecondComment` | an earlier send does not warn (D-9281) | `docs-comments-words` (1), `docs-comments-sheet` (1) |
 
 ## Later
 
 - **The session drawer's cases.** Done in SC5 (wave 87): the drawer hosts the same `DocsHead`, and SC5.2 added its browser
   case (at a desk width the drawer's head draws Page details and its Comment); SC5.3 added Back in the drawer. The census and
   tap rows did not change.
-- **`x6-f1-fu-draft-across-commit-move`.** The draft and the unknown-outcome record hold for one version of the document
-  (D-9264): a new commit on the branch opens an empty composer, with no warning. Whether the record, unlike the text, should
-  survive a move that left the document's bytes unchanged is a later ruling.
+- **`x6-f1-fu-draft-across-commit-move`.** Done in wave 91 (D-9281): the text comes back on a new commit where its section's own
+  bytes are unchanged, and the unknown-outcome record always comes back, as a warning, with no old id sent again.
 - **`x6-f1-fu-desk-page-details-empty-panel`.** On a desk leaf whose file failed, is loading or is too large, Page details
   opens a panel with nothing in it, and the next Tab goes to the truth line. Draw the entry only where the panel holds
   something, or say why it is empty.
@@ -1018,8 +1038,11 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   whose new root's mount steps off the dead entry once). A reload with the composer's entry on top loads with no composer, and
   the comment root's mount steps off it once; in the session drawer the root is not mounted while the drawer is closed, so the
   drawer's own step-off is the only one.
-- **D-9264** (SC5.4, with SC5.1) — the draft kept while typing, one per version of the document. Its key is the pin alone
-  (`commentWords.ts#draftKey`, no lines and no words); its value holds the text, the section's lines (none until one is picked),
+- **D-9264** (SC5.4, with SC5.1; amended in wave 91 by review 4679 M4 and by D-9281) — the draft kept while typing, one per
+  version of the document. Its key is the pin alone (`commentWords.ts#draftKey`, no lines and no words); since wave 91 it names
+  the project before the pin, because two project directories can be checkouts of one repository with equal pins, and D-9281
+  takes the version out of it. A draft an older build kept under an older key is not read; the tab's storage drops it when the
+  tab closes. Its value holds the text, the section's lines (none until one is picked),
   the last send's request id with the text and lines it carried, and the record of every send whose outcome is unknown since the
   last accepted one (SC5.1: a refusal of a later send leaves that record, so within one version of the document the
   second-comment warning cannot be lost). It is
@@ -1028,15 +1051,16 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   removes it. The write before the request (fix round 1) holds the attempt and counts the send as one of unknown outcome until
   its answer is seen, so a close (Back, Escape) or a reload while a send is out, then a reopen, reads it back: an unedited Send
   reuses its id, and an edited one shows the warning. The close is not held while a send is out. An answer that arrives after
-  the composer closed writes only while the stored draft is still the one written before its request, so it never overwrites
-  newer words; an answer to an open composer saves the words as they are now, not as they were at Send. Each record of an
+  the composer closed writes only while the stored draft is still the draft this sheet last wrote (review 4679 M2), so it never
+  overwrites newer words, and it never removes an entry from the record of unknown sends (review 4679 F1); an answer to an open
+  composer saves the words as they are now, not as they were at Send. A write the tab's store refuses is not taken as written, and
+  the composer says the text is not kept (review 4679 M3). Each record of an
   unknown send carries the request id it was sent with, and a send of exactly those words on that section reuses that id, so the
   server replays it rather than making a second comment, even after another send in between (an unknown send, an edited send
   the server refused, then the first words again); an id the server answers `key-conflict` for is spent, no record keeps it, and
-  the send takes a new one; a record an older build saved, with no id, is read as before. The draft and the
-  record hold for ONE version of the document: a new commit on the branch moves the pin, so the composer opens empty on the new
-  version, with no warning (the saved lines are only true of the old version's bytes). Later:
-  `x6-f1-fu-draft-across-commit-move`. The saved section
+  the send takes a new one; a record an older build saved, with no id, is read as before. Until wave 91 the draft and the
+  record held for ONE version of the document: a new commit on the branch moved the pin, so the composer opened empty on the new
+  version, with no warning. D-9281 replaces that sentence. The saved section
   wins over the page's place, and the composer says so beside the section select. A store that refuses (full or denied) keeps no
   draft and breaks no typing or sending: every read and write goes through `lib/storage.ts`, which answers a failure as nothing stored, and a case
   with every store call throwing types, sends and is accepted. A draft of the SC4 shape (per section, under another key) is not
@@ -1047,3 +1071,27 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   When a re-ask under an open composer fails (unreachable, or an answer with no destination), the composer offers **Check
   again**, which asks once more. It is the design system's `Button`, as Send and Close are, which neither the control census nor
   the tap budgets classify, so neither moved.
+- **D-9281** (native Docs reader wave 91, item 8; the coordinator's ruling; amends D-9264) — the draft across a commit move. The
+  key is the project and the document's place, the pin less its version (`commentWords.ts#draftKey`: a committed pin's served ref,
+  section and path; a draft pin's branch, section and path), so a new commit on the branch reads the same key. The value records
+  the version the draft was typed on (`draftVersion`, the pin's whole list key) and a digest of the chosen section's own source
+  text (`sectionDigest`: from its heading's line to the line before the next heading of the same or a higher level, or the end of
+  the file, its subsections inside it; FNV-1a over the UTF-16 code units, with the length, written in the pure module, no new
+  dependency). On the same version the draft comes back whole, as before. On another version the composer opens with the box
+  empty and off and Send off, writes nothing, and waits for the headings job over the source it opened on, so it never shows
+  text against sections it has not checked; then `draftAcrossVersions` decides, in the pure module:
+  - "The same bytes" covers the chosen section's own source text and nothing else. A change elsewhere in the file, outside that
+    section, keeps the text and the section. A change inside the section (its heading line, its body or a subsection) opens the box
+    empty. A level-1 section holds every level-2 one after it, so on one a change anywhere below it opens empty.
+  - Shifted lines: a section with the same own bytes is chosen wherever it now starts, the one at the old lines first, else the
+    nearest to them; the select names the new lines and a send carries them.
+  - No section chosen, no digest recorded (the headings were not known when it was written), or headings that fail on this
+    version: the text does not come back.
+  - The last attempt never comes back: its request id was for the other version's pin, so the old id is never sent with the new
+    commit. Every unknown-outcome send comes back as an earlier one, without its id: the warning ("The earlier send may have
+    arrived, so this may be a second comment.") shows whatever the text and the section are, until a send is accepted, and a send
+    here takes a new id. This answers the D-9264 Later item `x6-f1-fu-draft-across-commit-move`: the record survives the move.
+  - The box decided empty with nothing else standing removes the key; a draft written on the new version is that version's, and
+    going back to the old version applies the same rule the other way.
+  Pinned in `docs-comments-words.test.ts` ("a draft across versions of the document") and `docs-comments-sheet.test.tsx` (case
+  (c), seven cases through `DocComments`). A draft under the older key, the one that named the commit, is not read.
