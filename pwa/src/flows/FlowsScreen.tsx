@@ -20,7 +20,7 @@ import { api } from '../lib/api';
 import { ApiError } from '../lib/apiError';
 import { navigate } from '../lib/router';
 import { FlowDiagram } from './FlowDiagram';
-import { flowGateText, flowStepNote } from './flowWords';
+import { FLOW_SUPERSEDED_NOTE, flowGateText, flowStepNote } from './flowWords';
 import './flows.css';
 import {
   EDITABLE_KINDS, KIND_WORD, addOutcome, addStepAfter, flowFileName, moveBlock, outlineOrder, protocolNote, removeOutcome,
@@ -219,13 +219,22 @@ function FlowEditor(p: { readonly id: number; readonly stepUpDeps: StepUpDeps })
   };
   const publish = async (): Promise<void> => {
     setBusy(true);
-    if (dirty && !(await save())) { setBusy(false); return; }
+    if (doc === null || (dirty && !(await save()))) { setBusy(false); return; }
     try {
       let version = 0;
-      const outcome = await stepUp.runAct(async () => { version = (await api.publishFlow(p.id)).version; });
+      // D-9306: the publish carries the draft on screen (just saved when it had changes), so the door publishes this text or
+      // nothing.
+      const outcome = await stepUp.runAct(async () => { version = (await api.publishFlow(p.id, doc)).version; });
       if (outcome === 'step-up') setNote(flowStepNote('Publish'));
       else { setNote(`Published as version ${version}.`); refresh('Published'); }
     } catch (e) {
+      if (e instanceof ApiError && e.message === 'superseded') {
+        // The stored draft is not the one on screen: say so and read it again, so what is published next is what is shown.
+        setNote(FLOW_SUPERSEDED_NOTE);
+        setBusy(false);
+        load();
+        return;
+      }
       const body = e instanceof ApiError ? (e.body as { problems?: FlowProblem[] } | null) : null;
       if (body?.problems) setServerProblems(body.problems);
       setNote(`Not published: ${failWord(e)}`);

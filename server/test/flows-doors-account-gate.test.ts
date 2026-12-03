@@ -73,7 +73,7 @@ async function call(r: Rig, method: Method, url: string, payload?: object, cooki
 const writes = (id: number): readonly (readonly [Method, string, object | undefined])[] => [
   ['POST', '/api/flows', { template: 'ccrc' }],
   ['PUT', `/api/flows/${id}/draft`, { doc: findTemplate('ccrc')!.doc }],
-  ['POST', `/api/flows/${id}/publish`, undefined],
+  ['POST', `/api/flows/${id}/publish`, { doc: findTemplate('ccrc')!.doc }],
   ['PUT', '/api/flows/default', { flowId: id }],
   ['DELETE', `/api/flows/${id}`, undefined],
 ];
@@ -116,12 +116,13 @@ describe('the Flows writes ask the account gate (Kit wave 15 PR A)', () => {
   it('publish refuses step-up-required without a fresh step-up, and publishes with one', async () => {
     const r = rig();
     const id = seedPublished(r.coord);
-    const refused = await call(r, 'POST', `/api/flows/${id}/publish`, undefined, COOKIE);
+    const shown = { doc: findTemplate('ccrc')!.doc };
+    const refused = await call(r, 'POST', `/api/flows/${id}/publish`, shown, COOKIE);
     expect(refused.status).toBe(403);
     expect(refused.body).toMatchObject({ ok: false, error: 'step-up-required' });
     expect(r.coord.readFlow(id)).toMatchObject({ ok: true, value: { versions: [{ version: 1 }] } });
     r.steppedUp.add('session-a');
-    expect(await call(r, 'POST', `/api/flows/${id}/publish`, undefined, COOKIE)).toEqual({ status: 200, body: { ok: true, version: 2 } });
+    expect(await call(r, 'POST', `/api/flows/${id}/publish`, shown, COOKIE)).toEqual({ status: 200, body: { ok: true, version: 2 } });
   });
 
   // Red when the default's second ask loses its step-up (D-9305): a session that has not stepped up would set the default.

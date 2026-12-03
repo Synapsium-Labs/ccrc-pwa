@@ -46,6 +46,11 @@ const create = async (app: FastifyInstance, payload: object): Promise<number> =>
 };
 const read = async (app: FastifyInstance, id: number): Promise<FlowAnswer> =>
   (await app.inject({ method: 'GET', url: `/api/flows/${id}` })).json() as FlowAnswer;
+/** Publishes the draft as the server holds it, as the editor does: since D-9306 the publish carries the draft it was shown. */
+const publish = async (app: FastifyInstance, id: number) => {
+  const draft = (await read(app, id)).draft;
+  return app.inject({ method: 'POST', url: `/api/flows/${id}/publish`, payload: { doc: draft.ok ? draft.doc : skeletonFlowDoc('shown') } });
+};
 
 describe('the Flows doors', () => {
   it('lists the shipped templates and no flow on a new database', async () => {
@@ -66,9 +71,9 @@ describe('the Flows doors', () => {
     expect(got.flow.title).toBe('ccrc (my copy)');
     expect(got.draft.ok).toBe(true);
     expect(got.problems).toEqual([]);
-    const p1 = await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+    const p1 = await publish(app, id);
     expect(p1.json()).toEqual({ ok: true, version: 1 });
-    const p2 = await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+    const p2 = await publish(app, id);
     expect(p2.json()).toEqual({ ok: true, version: 2 });
     expect((await read(app, id)).versions.map((v) => v.version)).toEqual([1, 2]);
     const v1 = await app.inject({ method: 'GET', url: `/api/flows/${id}/versions/1` });
@@ -84,7 +89,7 @@ describe('the Flows doors', () => {
     const put = await app.inject({ method: 'PUT', url: `/api/flows/${id}/draft`, payload: { doc: broken } });
     expect(put.statusCode).toBe(200);
     expect((put.json() as { problems: unknown[] }).problems.length).toBeGreaterThan(0);
-    const pub = await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+    const pub = await publish(app, id);
     expect(pub.statusCode).toBe(409);
     expect(pub.json()).toMatchObject({ ok: false, error: 'conflict' });
     expect((pub.json() as { problems: unknown[] }).problems.length).toBeGreaterThan(0);
@@ -109,15 +114,46 @@ describe('the Flows doors', () => {
     const got = await read(app, id);
     expect(got.draft).toEqual({ ok: false, reason: 'unknown schema 9' });
     expect(got.problems).toEqual([]);
-    const pub = await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+    const pub = await publish(app, id);
     expect(pub.statusCode).toBe(409);
+    await app.close();
+  });
+
+  // D-9306 (Kit wave 15 PR A): red when the door publishes the stored draft instead of the one the body carries. A draft
+  // swapped after the editor read it (a session with no step-up can save a draft) is refused, and nothing is published.
+  it('publishes only the draft the operator was shown: a draft swapped since is refused superseded', async () => {
+    const { app } = await open();
+    const id = await create(app, { template: 'ccrc' });
+    const shown = ((await read(app, id)).draft as { ok: true; doc: FlowDoc }).doc;
+    const swapped: FlowDoc = { ...shown, title: 'Swapped behind the editor' };
+    expect((await app.inject({ method: 'PUT', url: `/api/flows/${id}/draft`, payload: { doc: swapped } })).statusCode).toBe(200);
+    const pub = await app.inject({ method: 'POST', url: `/api/flows/${id}/publish`, payload: { doc: shown } });
+    expect(pub.statusCode, pub.body).toBe(409);
+    expect(pub.json()).toEqual({ ok: false, error: 'superseded', detail: 'the draft changed since it was shown' });
+    expect((await read(app, id)).versions).toEqual([]);
+    // The control: the same body, once the stored draft is the shown one again, publishes.
+    await app.inject({ method: 'PUT', url: `/api/flows/${id}/draft`, payload: { doc: shown } });
+    expect((await app.inject({ method: 'POST', url: `/api/flows/${id}/publish`, payload: { doc: shown } })).json()).toEqual({ ok: true, version: 1 });
+    await app.close();
+  });
+
+  // D-9306: red when a publish with no draft in its body falls back to the stored draft.
+  it('refuses a publish that carries no draft, and publishes nothing', async () => {
+    const { app } = await open();
+    const id = await create(app, { template: 'ccrc' });
+    for (const payload of [undefined, {}, { doc: { schema: 1, title: 'x' } }]) {
+      const pub = await app.inject({ method: 'POST', url: `/api/flows/${id}/publish`, ...(payload === undefined ? {} : { payload }) });
+      expect(pub.statusCode, JSON.stringify(payload)).toBe(400);
+      expect(pub.json(), JSON.stringify(payload)).toMatchObject({ ok: false, error: 'bad-request' });
+    }
+    expect((await read(app, id)).versions).toEqual([]);
     await app.close();
   });
 
   it('a published version is never rewritten by a later draft', async () => {
     const { app } = await open();
     const id = await create(app, { template: 'ccrc' });
-    await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+    await publish(app, id);
     const before = (await app.inject({ method: 'GET', url: `/api/flows/${id}/versions/1` })).json();
     const draft = ((await read(app, id)).draft as { ok: true; doc: FlowDoc }).doc;
     await app.inject({ method: 'PUT', url: `/api/flows/${id}/draft`, payload: { doc: { ...draft, title: 'Renamed' } } });
@@ -140,7 +176,7 @@ describe('the Flows doors', () => {
   it('deletes a flow with its versions', async () => {
     const { app } = await open();
     const id = await create(app, { template: 'ccrc' });
-    await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+    await publish(app, id);
     expect((await app.inject({ method: 'DELETE', url: `/api/flows/${id}` })).json()).toEqual({ ok: true });
     expect((await app.inject({ method: 'GET', url: `/api/flows/${id}/versions/1` })).statusCode).toBe(404);
     await app.close();
@@ -209,7 +245,7 @@ describe('the Flows doors', () => {
     const { app } = await open();
     const draftOnly = await create(app, {});
     const id = await create(app, { template: 'ccrc' });
-    await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+    await publish(app, id);
     const put = (flowId: unknown) => app.inject({ method: 'PUT', url: '/api/flows/default', payload: { flowId } });
     expect((await put('x')).statusCode).toBe(400);
     expect((await put(99)).statusCode).toBe(404);
@@ -227,7 +263,7 @@ describe('the Flows doors', () => {
   it('refuses to delete a flow a programme pins (wave 2)', async () => {
     const { app, coord } = await open();
     const id = await create(app, { template: 'ccrc' });
-    await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+    await publish(app, id);
     await app.inject({ method: 'PUT', url: '/api/flows/default', payload: { flowId: id } });
     coord.openRun({ program: 'programme-a', title: 'wave 1', project: 'project-a', wave: 1, waveOf: 1, claimedBy: 'lane-a-project-a' });
     const del = await app.inject({ method: 'DELETE', url: `/api/flows/${id}` });
@@ -242,7 +278,7 @@ describe('the Flows doors', () => {
   it('lists the programmes on a flow, each where the run machine places it (wave 3a)', async () => {
     const { app, coord } = await open();
     const id = await create(app, { template: 'ccrc' });
-    await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+    await publish(app, id);
     await app.inject({ method: 'PUT', url: '/api/flows/default', payload: { flowId: id } });
     const r = coord.openRun({ program: 'programme-a', title: 'wave 1', project: 'project-a', wave: 1, waveOf: 2, claimedBy: 'lane-a-project-a' });
     const runId = (r as { id: number }).id;
@@ -278,7 +314,7 @@ describe('the Flows doors', () => {
     const { app, coord } = await open();
     try {
       const id = await create(app, { template: 'ccrc' });
-      await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+      await publish(app, id);
       coord.setDefaultFlow(id);
       coord.openRun({ program: 'programme-a', title: 'wave 1', project: 'project-a', wave: 1, waveOf: 1, claimedBy: 'lane-a-project-a' });
       const url = `/api/flows/${id}/programmes`;
@@ -296,7 +332,7 @@ describe('the Flows doors', () => {
   it('the read takes the current wave from its owner, counts only open review runs, and reads a state it does not know as its own answer', async () => {
     const { app, coord } = await open();
     const id = await create(app, { template: 'ccrc' });
-    await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+    await publish(app, id);
     await app.inject({ method: 'PUT', url: '/api/flows/default', payload: { flowId: id } });
     const runOf = (program: string, wave: number, state: string, extra: { kind?: 'review'; reviews?: number } = {}): number => {
       // One coordinator per programme (1:1), so each programme has its own claimant.

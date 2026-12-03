@@ -184,7 +184,16 @@ while sign-in is dark and `unauthenticated` without a session. The reads keep no
 | `PUT /api/flows/default` with `null` | no | a narrowing: new programmes then pin nothing |
 | `DELETE /api/flows/:id` | no | a pinned flow cannot be deleted (wave 8's `flow-pinned`), so a deletion stops nothing that runs |
 
-The default's step-up is an addition to the ledger constraint, which names Publish only. Deviation **D-9305**. The gate's
+The default's step-up is an addition to the ledger constraint, which names Publish only. Deviation **D-9305**.
+
+**Publish carries the draft it publishes (D-9306).** A draft save needs no step-up, so without more a session holding no
+step-up could swap the stored draft between the editor's read and the operator's fresh check, and Publish would publish
+text the operator never saw. So the publish body is `{ doc }`, the draft on screen: `decidePublish` validates that doc, not
+the stored one, and the store's existing `stale` arm publishes it only while the stored draft is byte-identical, else 409
+`superseded` ("the draft changed since it was shown"). A publish with no doc is refused `bad-request`. The page sends the
+draft it shows (saved first when it had changes), and on `superseded` says so and reads the draft again. This changes the
+publish call's shape in `pwa/src/lib/api.ts`, which this plan first said would stay (the coordinator's ruling, found by a
+security review of the first push). The gate's
 actor is recorded nowhere new: the Flows tables have no actor column, and adding one is not this wave's.
 
 **The PWA:** the Flows page's writes go through the card door and its one `ConfirmItsYou`, as the Kit page's do
@@ -260,7 +269,8 @@ then again with the step-up only when the body names a flow, as the Kit layer wr
 **A2. PWA.** `FlowsScreen.tsx`'s editor holds one `useStepUp` and one `ConfirmItsYou`, as `KitScreen.tsx` does: Publish and
 "Use for new programmes" run through `runAct`, and the operator presses the act again after the step (`useStepUp` never
 re-sends an act, so the editor does not either; the Settings cards' card door, with its section context, is not borrowed for
-one page). `pwa/src/lib/api.ts`'s Flows calls keep their shapes. The gate's refusals read through `flowGateText`
+one page). `pwa/src/lib/api.ts`'s Flows calls keep their shapes, except Publish, which carries the draft on screen (D-9306,
+Decision 5). The gate's refusals read through `flowGateText`
 (`flowWords.ts`), and a refused new flow keeps the list on screen instead of reading as a failed list read. Tests: a write
 refused `step-up-required` shows the step and sends nothing more until pressed again; `auth-off` shows its words. Browser on
 for this task (it changes the Flows page): one real-Chrome case of the step at phone and desk widths.
@@ -341,3 +351,6 @@ edit to a held file.
   unique per programme; a live send requires the key. The spec does not say how an entry is made exactly once.
 - **D-9305:** setting the default flow takes the account gate's step-up as Publish does; clearing it does not. The ledger's
   carried constraint names Publish only.
+- **D-9306:** Publish carries the draft it publishes (`{ doc }`) and the door publishes it only while the stored draft is
+  byte-identical, else 409 `superseded`; a publish with no doc is refused `bad-request`. The step-up then binds the text the
+  operator saw. This plan's A2 first said the Flows calls in `pwa/src/lib/api.ts` keep their shapes; the publish call does not.

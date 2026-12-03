@@ -1,6 +1,6 @@
 // The Flows screen's words for assistive tech (`flows/flowWords.ts`, wave 5a fix round 1, F6).
 import { describe, expect, it } from 'vitest';
-import { FLOW_GATE_TEXT, flowGateText, flowStepNote, stepButtonName } from '../src/flows/flowWords';
+import { FLOW_GATE_TEXT, FLOW_SUPERSEDED_NOTE, flowGateText, flowStepNote, stepButtonName } from '../src/flows/flowWords';
 
 // Kit wave 15 PR A: the account gate's refusals of a Flows write, in words.
 describe("the account gate's words on the Flows page", () => {
@@ -12,6 +12,10 @@ describe("the account gate's words on the Flows page", () => {
   });
   it('names the act to press again after the step', () => {
     expect(flowStepNote('Publish')).toBe("Nothing changed yet. Confirm it's you, then press Publish again.");
+  });
+  it('says a superseded publish published nothing and read the draft again (D-9306)', () => {
+    expect(FLOW_SUPERSEDED_NOTE).toMatch(/^Not published: the draft changed/);
+    expect(FLOW_SUPERSEDED_NOTE).toContain('read again');
   });
 });
 

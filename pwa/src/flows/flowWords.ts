@@ -22,6 +22,11 @@ export function flowGateText(word: string): string | null {
  *  after the check (the step never sends it by itself, `useStepUp`'s rule). */
 export const flowStepNote = (act: string): string => `Nothing changed yet. Confirm it's you, then press ${act} again.`;
 
+/** A publish refused `superseded` (D-9306): the stored draft is no longer the one on screen, so nothing was published and the
+ *  page reads the draft again. */
+export const FLOW_SUPERSEDED_NOTE =
+  'Not published: the draft changed since this page read it. It has been read again; check it, then publish.';
+
 /** A movable step's accessible name: the step's own text (its kind, whether it is ccrc's locked one, its title and its role),
  *  then how to move it. The button's name replaces its children's text, so everything the step shows is said here. */
 export function stepButtonName(b: Pick<FlowBlock, 'kind' | 'title' | 'role'>): string {

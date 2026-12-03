@@ -52,13 +52,18 @@ export function decideDraft(body: unknown): { ok: true; doc: FlowDoc; problems: 
   return { ok: true, doc: parsed.doc, problems: validateFlow(parsed.doc) };
 }
 
-/** `POST /api/flows/:id/publish`: only a readable draft with no problem becomes a version. */
-export function decidePublish(draft: FlowParse | null): { ok: true; doc: FlowDoc } | DoorRefusal {
+/** `POST /api/flows/:id/publish`: only a readable draft with no problem becomes a version, and only the draft the operator
+ *  was shown (D-9306). The body carries it, `{ doc }`, and the answer is that doc, never the stored one: the store then
+ *  publishes it only when the stored draft is byte-identical (`flowsStore.ts#publishFlow`'s `stale`), so a draft swapped
+ *  between the editor's read and the operator's step-up is refused, not published under the operator's fresh check. */
+export function decidePublish(draft: FlowParse | null, body: unknown): { ok: true; doc: FlowDoc } | DoorRefusal {
   if (draft === null) return { ok: false, refusal: 'not-found', detail: 'no such flow' };
+  const shown = parseFlowDoc(isObj(body) ? body.doc : undefined);
+  if (!shown.ok) return { ok: false, refusal: 'bad-request', detail: `the body is { doc }, the draft being published: ${shown.reason}` };
   if (!draft.ok) return { ok: false, refusal: 'conflict', detail: `the draft is unreadable: ${draft.reason}` };
-  const problems = validateFlow(draft.doc);
+  const problems = validateFlow(shown.doc);
   if (problems.length > 0) return { ok: false, refusal: 'conflict', detail: 'the draft breaks the flow rules', problems };
-  return { ok: true, doc: draft.doc };
+  return { ok: true, doc: shown.doc };
 }
 
 /** A read's problems: none to report for a draft the read could not parse (its reason says why). */

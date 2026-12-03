@@ -435,6 +435,24 @@ describe('the account gate on the Flows writes (Kit wave 15 PR A)', () => {
     expect(screen.queryByLabelText('Passphrase')).toBeNull();
   });
 
+  // D-9306: red when Publish stops carrying the draft on screen, or a superseded publish stops reading the draft again.
+  it('Publish carries the draft on screen; refused superseded, it says the draft changed and reads it again', async () => {
+    const shown = skeletonFlowDoc('Mine');
+    const changed = { ...shown, title: 'Changed elsewhere' };
+    let reads = 0;
+    const calls = stubServer((c) => {
+      if (c.method === 'POST') return { status: 409, body: { ok: false, error: 'superseded', detail: 'the draft changed since it was shown' } };
+      reads += 1;
+      return { body: answerFor(reads === 1 ? shown : changed) };
+    });
+    render(<FlowsScreen openId={4} stepUpDeps={{ client: stepClient() }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish v1' }));
+    expect(await screen.findByText('Not published: the draft changed since this page read it. It has been read again; check it, then publish.')).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ doc: shown });
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Changed elsewhere'));
+    expect(screen.queryByText(/fresh check that it's you/)).toBeNull();
+  });
+
   // Red when the gate's refusal words are dropped: the note would read the bare wire word `auth-off`.
   it('a write refused auth-off on a dark console says so in words, and shows no step', async () => {
     stubServer((c) => (c.method === 'PUT'

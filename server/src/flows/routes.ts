@@ -6,7 +6,8 @@
 // covers them while sign-in is armed, and they work dark, like Kit's reads. Every write asks the account gate
 // (`accounts/gate.ts`, `cap: null`: no ccd verb) FIRST, before the store or the body is read, so each refuses `auth-off`
 // while sign-in is dark and `unauthenticated` without a session. Publish takes the step-up: a published version is what a
-// programme pins, and with the `flows-engine` row Live its prompts are sent. Setting the default flow takes it too
+// programme pins, and with the `flows-engine` row Live its prompts are sent; and it carries the draft it publishes, so the
+// step-up binds the text the operator saw (D-9306). Setting the default flow takes it too
 // (D-9305), since it decides the version every new programme pins; it asks the gate once with no step-up, then again with
 // the step-up only when the body names a flow, as Kit's layer write does. Clearing the default, a new flow, a draft and a
 // delete take none: a draft governs nothing, a cleared default only narrows, and a pinned flow cannot be deleted.
@@ -136,10 +137,14 @@ export function registerFlowsRoutes(app: FastifyInstance, opts: FlowsRouteOpts):
     if (id === null) return refuseRoute(reply, 'bad-request', { detail: 'id' });
     const read = opts.coord.readFlow(id);
     if (!read.ok) return refuseRoute(reply, 'unavailable', { detail: read.detail });
-    const d = decidePublish(read.value?.draft ?? null);
+    const d = decidePublish(read.value?.draft ?? null, req.body);
     if (!d.ok) return refuse(reply, d);
+    // D-9306: the shown draft, published only while the stored draft is the same; otherwise `superseded`.
     const done = opts.coord.publishFlow(id, d.doc, now());
-    if (!done.ok) return done.reason === 'absent' ? refuseRoute(reply, 'not-found') : refuseRoute(reply, 'superseded');
+    if (!done.ok) {
+      return done.reason === 'absent' ? refuseRoute(reply, 'not-found')
+        : refuseRoute(reply, 'superseded', { detail: 'the draft changed since it was shown' });
+    }
     return { ok: true, version: done.version };
   });
 
