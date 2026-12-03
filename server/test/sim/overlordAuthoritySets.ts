@@ -110,7 +110,7 @@ const ENTRY_SET: MutantSet<Grammar> = {
   modulePath: GRAMMAR_TS,
   mutants: [
     { id: 'E1 any kind', old: "if (typeof k !== 'string' || !Object.hasOwn(OVERLORD_AUTHORITY_KINDS, k)) {", new: "if (typeof k !== 'string') {" },
-    { id: 'E2 no exact keys', old: 'exactKeys(raw, KEYS[kind], `an ${kind} entry`);', new: ';' },
+    { id: 'E2 no exact keys', old: 'exactKeys(raw, keys, `an ${kind} entry`);', new: ';' },
     { id: 'E3 space in a token', old: 'const TOKEN_RE = /^[\\x21-\\x7e]{1,128}$/;', new: 'const TOKEN_RE = /^[\\x20-\\x7e]{1,128}$/;' },
     { id: 'E4 unsorted pools', old: 'if (out.length > 0 && !(out[out.length - 1]! < p))', new: 'if (false)' },
     { id: 'E5 a cause twice', old: "if (out.length > 0 && !(out[out.length - 1]!.cause < pair.cause)) return refuse", new: 'if (out.length > 0 && out[out.length - 1]!.cause > pair.cause) return refuse' },
