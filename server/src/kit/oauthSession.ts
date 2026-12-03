@@ -182,6 +182,10 @@ export function oauthSession(deps: OAuthSessionDeps): OAuthSession {
       console.warn(`ccrc-server: kit oauth: ${service} refresh refused by the service`);
       return 'unreachable';
     }
+    if (v === 'client-refused') {
+      // The store expires the sign-in and forgets the client (review 4749 F4): the console then offers "sign in again".
+      console.warn(`ccrc-server: kit oauth: ${service} refused the registered client; the sign-in is expired and the client forgotten`);
+    }
     return v;
   };
 

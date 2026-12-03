@@ -54,8 +54,14 @@ export class OAuthServiceUnknown extends Error {
   constructor() { super('the sign-in store holds no passthrough row for this service'); this.name = 'OAuthServiceUnknown'; }
 }
 
-/** What the refresher a caller passes to `accessFor` answers: new tokens, the service's `invalid_grant`, or no answer. */
-export type RefreshAnswer = TokenAnswer | 'invalid-grant' | 'unreachable';
+/** What the refresher a caller passes to `accessFor` answers: new tokens, the service's `invalid_grant`, its refusal of the
+ *  registered client (`invalid_client` or `unauthorized_client`), or no answer. */
+export type RefreshAnswer = TokenAnswer | 'invalid-grant' | 'client-refused' | 'unreachable';
+
+/** The `client_id` a row keeps once the service refused its registered client (`client-refused`): the column is NOT NULL, and
+ *  no service issues an empty id (`registrationAnswerOf` refuses one), so the empty string can mean only "forgotten". `client`
+ *  reads such a row's client as absent, so the next sign-in registers again; the row stands, `expired`, for the console. */
+const FORGOTTEN_CLIENT_ID = '';
 /** `accessFor`'s refusal words (`shared/refusal.ts`). */
 export type AccessWord = 'service-signed-out' | 'service-sign-in-expired' | 'service-unmeasured' | 'service-unreachable';
 export type AccessAnswer = { token: string } | { word: AccessWord };
@@ -221,11 +227,13 @@ export class OAuthStore {
 
   // ─── Reads ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  /** The registered client's facts (never its secret). */
+  /** The registered client's facts (never its secret). A client the service refused and the store forgot reads as absent: every
+   *  caller treats it as none registered (a sign-in registers again; an exchange or a refresh with it is refused). */
   client(service: GatewayService): OAuthClientRead {
     this.rowFor(service);
     const r = readRow(this.db, service);
     if (r.kind !== 'read') return r;
+    if (r.row.clientId === FORGOTTEN_CLIENT_ID) return { kind: 'absent' };
     return { kind: 'read', clientId: r.row.clientId, redirectUri: r.row.redirectUri, issuer: r.row.issuer, state: r.row.state };
   }
 
@@ -395,6 +403,7 @@ export class OAuthStore {
    * the token has under a minute left (`tokenRefreshDue`), or when `o.refused` names the token the service just refused (a 401):
    * then a caller whose refused token was already replaced by another caller's refresh gets the new one without a refresh.
    * - `invalid-grant` moves the row to `expired` and removes both token slots (nothing it cannot use is kept);
+   * - `client-refused` does the same and also forgets the registered client and its secret's slot (the next sign-in registers);
    * - `unreachable` (or a refresher that throws) answers the held token while it still lives and was not refused, else
    *   `service-unreachable`; the row stands;
    * - a refresh answer without a refresh token keeps the old one;
@@ -432,6 +441,7 @@ export class OAuthStore {
     try { answer = await refresh(held.value); } catch { answer = 'unreachable'; }
     if (answer === 'unreachable') return stillLives ? { token: access.value } : word('service-unreachable');
     if (answer === 'invalid-grant') return this.expire(service, now);
+    if (answer === 'client-refused') return this.expire(service, now, { forgetClient: true });
     try {
       if (answer.refresh !== null) await this.writeSlot(slots.refresh, answer.refresh, origin, now);
       await this.writeSlot(slots.access, answer.access, origin, now);
@@ -443,15 +453,22 @@ export class OAuthStore {
     return { token: answer.access };
   }
 
-  /** The row to `expired`, then both token slots removed. A slot that cannot be removed stays; the row refuses it anyway. */
-  private async expire(service: GatewayService, now: number): Promise<AccessAnswer> {
+  /** The row to `expired`, then both token slots removed. With `forgetClient` (the service refused the registered client), the
+   *  row's client is forgotten in the same write and the client secret's slot removed too, so the next sign-in registers again.
+   *  A slot that cannot be removed stays; the row refuses it anyway. */
+  private async expire(service: GatewayService, now: number, o: { forgetClient?: boolean } = {}): Promise<AccessAnswer> {
     const slots = oauthSlotsOf(service);
+    const forget = o.forgetClient === true;
     try {
-      tx(this.db, () => this.db.prepare("UPDATE kit_service_sign_ins SET state = 'expired', updated_at = ? WHERE service = ?").run(now, service));
+      tx(this.db, () => (forget
+        ? this.db.prepare("UPDATE kit_service_sign_ins SET state = 'expired', client_id = ?, updated_at = ? WHERE service = ?").run(FORGOTTEN_CLIENT_ID, now, service)
+        : this.db.prepare("UPDATE kit_service_sign_ins SET state = 'expired', updated_at = ? WHERE service = ?").run(now, service)));
     } catch {
       return { word: 'service-unmeasured' };
     }
-    for (const s of [slots.refresh, slots.access]) await removeServerSecret(this.ccrcDir, s).catch(() => 'none');
+    for (const s of forget ? [slots.refresh, slots.access, slots.clientSecret] : [slots.refresh, slots.access]) {
+      await removeServerSecret(this.ccrcDir, s).catch(() => 'none');
+    }
     return { word: 'service-sign-in-expired' };
   }
 }

@@ -214,10 +214,11 @@ describe('registrationAnswerOf (RFC 7591)', () => {
 });
 
 describe('tokenErrorOf (RFC 6749 §5.2)', () => {
-  it('invalid_grant is its own word; any other error code is other', () => {
+  it('invalid_grant is its own word; invalid_client and unauthorized_client are client-refused; any other error code is other', () => {
     expect(tokenErrorOf({ error: 'invalid_grant' })).toBe('invalid-grant');
     expect(tokenErrorOf({ error: 'invalid_grant', error_description: 'expired' })).toBe('invalid-grant');
-    expect(tokenErrorOf({ error: 'invalid_client' })).toBe('other');
+    expect(tokenErrorOf({ error: 'invalid_client' })).toBe('client-refused');
+    expect(tokenErrorOf({ error: 'unauthorized_client' })).toBe('client-refused');
     expect(tokenErrorOf({ error: 'invalid_request' })).toBe('other');
   });
   it('is null for an answer that is no OAuth error answer', () => {
@@ -237,14 +238,22 @@ describe('refreshVerdict (the refresh answer, as the sign-in store takes it)', (
     expect(refreshVerdict({ status: 200, unreadable: 'not-json' }, NOW)).toBe('unreachable');
     expect(refreshVerdict({ status: 200, unreadable: 'over-cap' }, NOW)).toBe('unreachable');
   });
-  it('a 400 invalid_grant is invalid-grant; another error code in a 4xx is refresh-refused', () => {
+  it('invalid_client and unauthorized_client in a 4xx are client-refused (a 401 invalid_client included); another error code in a 4xx is refresh-refused', () => {
     expect(refreshVerdict({ status: 400, json: { error: 'invalid_grant' } }, NOW)).toBe('invalid-grant');
-    expect(refreshVerdict({ status: 400, json: { error: 'invalid_client' } }, NOW)).toBe('refresh-refused');
-    expect(refreshVerdict({ status: 401, json: { error: 'invalid_client' } }, NOW)).toBe('refresh-refused');
+    expect(refreshVerdict({ status: 400, json: { error: 'invalid_client' } }, NOW)).toBe('client-refused');
+    expect(refreshVerdict({ status: 401, json: { error: 'invalid_client' } }, NOW)).toBe('client-refused');
+    expect(refreshVerdict({ status: 400, json: { error: 'unauthorized_client' } }, NOW)).toBe('client-refused');
+    expect(refreshVerdict({ status: 403, json: { error: 'unauthorized_client' } }, NOW)).toBe('client-refused');
+    expect(refreshVerdict({ status: 400, json: { error: 'invalid_scope' } }, NOW)).toBe('refresh-refused');
+    expect(refreshVerdict({ status: 401, json: { error: 'invalid_request' } }, NOW)).toBe('refresh-refused');
+    // A server error stays unreachable whatever client error it names: only a 4xx refuses the client.
+    expect(refreshVerdict({ status: 500, json: { error: 'invalid_client' } }, NOW)).toBe('unreachable');
   });
-  it('invalid_grant counts only on a 400 (it drops the sign-in): on any other status it is not trusted', () => {
-    expect(refreshVerdict({ status: 401, json: { error: 'invalid_grant' } }, NOW)).toBe('refresh-refused');
-    expect(refreshVerdict({ status: 500, json: { error: 'invalid_grant' } }, NOW)).toBe('unreachable');
+  it('invalid_grant counts at any status but a 200 (the ruling on review 4749 F4: a refused refresh expires the sign-in)', () => {
+    expect(refreshVerdict({ status: 401, json: { error: 'invalid_grant' } }, NOW)).toBe('invalid-grant');
+    expect(refreshVerdict({ status: 403, json: { error: 'invalid_grant' } }, NOW)).toBe('invalid-grant');
+    expect(refreshVerdict({ status: 500, json: { error: 'invalid_grant' } }, NOW)).toBe('invalid-grant');
+    // A 200 is no error answer: one that is no token answer is unreachable, whatever it carries.
     expect(refreshVerdict({ status: 200, json: { error: 'invalid_grant' } }, NOW)).toBe('unreachable');
   });
   it('a server error, a 4xx with no OAuth error answer, or any other status is unreachable', () => {

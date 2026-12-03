@@ -338,10 +338,12 @@ export function tokenAnswerOf(raw: unknown, now: number): TokenAnswer | null {
 }
 
 /** A token endpoint's error answer, read (RFC 6749 §5.2): `invalid_grant` (the code or the refresh token is no longer good) is
- *  its own word, any other error code `other`; null when the answer carries no non-empty string `error`. */
-export function tokenErrorOf(raw: unknown): 'invalid-grant' | 'other' | null {
+ *  its own word; `invalid_client` and `unauthorized_client` (the service no longer takes the registered client) are
+ *  `client-refused`; any other error code `other`; null when the answer carries no non-empty string `error`. */
+export function tokenErrorOf(raw: unknown): 'invalid-grant' | 'client-refused' | 'other' | null {
   if (!isRecord(raw) || typeof raw.error !== 'string' || raw.error === '') return null;
-  return raw.error === 'invalid_grant' ? 'invalid-grant' : 'other';
+  if (raw.error === 'invalid_grant') return 'invalid-grant';
+  return raw.error === 'invalid_client' || raw.error === 'unauthorized_client' ? 'client-refused' : 'other';
 }
 
 /** A remote answer as the HTTP adapter read it: its status and its JSON body, or why the body could not be read (not JSON, or
@@ -349,21 +351,25 @@ export function tokenErrorOf(raw: unknown): 'invalid-grant' | 'other' | null {
 export type ReadAnswer = { status: number; json: unknown } | { status: number; unreadable: 'not-json' | 'over-cap' };
 
 /** A refresh's answer, as the sign-in store's refresher answers it (`oauthStore.ts#RefreshAnswer`) plus one word of its own:
- *  `refresh-refused`, an OAuth error other than `invalid_grant`, which the store's caller treats as unreachable. */
-export type RefreshVerdict = TokenAnswer | 'invalid-grant' | 'refresh-refused' | 'unreachable';
+ *  `refresh-refused`, an OAuth error the service may not repeat (one of neither refused sets below), which the store's caller
+ *  treats as unreachable. */
+export type RefreshVerdict = TokenAnswer | 'invalid-grant' | 'client-refused' | 'refresh-refused' | 'unreachable';
 
-/** The token endpoint's answer to a refresh: a 200 carrying a token answer is the new tokens; a 400 whose OAuth error is
- *  `invalid_grant` is `invalid-grant` (the store then drops the sign-in, so it is trusted on RFC 6749 §5.2's status alone); any
- *  other OAuth error on a 4xx is `refresh-refused`; everything else (a 5xx, an unreadable body, a 200 that is no token answer, an
- *  error answer on another status) is `unreachable`, which keeps the held token while it lives. */
+/** The token endpoint's answer to a refresh (the coordinator's ruling on review 4749 F4: a refused refresh expires the sign-in).
+ *  A 200 carrying a token answer is the new tokens. An error answer whose OAuth error is `invalid_grant`, at ANY status but a
+ *  200, is `invalid-grant` (the store moves the sign-in to `expired` and removes its token slots). One whose error is
+ *  `invalid_client` or `unauthorized_client`, on a 4xx, is `client-refused` (the store does the same and also forgets the
+ *  registered client, so the next sign-in registers again). Any other OAuth error on a 4xx is `refresh-refused`. Everything
+ *  else (no answer, a 5xx with no `invalid_grant`, an unreadable body, a 200 that is no token answer, an error answer on
+ *  another status) is `unreachable`, which keeps the held token while it lives. */
 export function refreshVerdict(answer: ReadAnswer, now: number): RefreshVerdict {
   if (!('json' in answer)) return 'unreachable';
   const { status, json } = answer;
   if (status === 200) return tokenAnswerOf(json, now) ?? 'unreachable';
-  if (status < 400 || status > 499) return 'unreachable';
   const error = tokenErrorOf(json);
-  if (error === null) return 'unreachable';
-  return error === 'invalid-grant' && status === 400 ? 'invalid-grant' : 'refresh-refused';
+  if (error === 'invalid-grant') return 'invalid-grant';
+  if (status < 400 || status > 499 || error === null) return 'unreachable';
+  return error === 'client-refused' ? 'client-refused' : 'refresh-refused';
 }
 
 /** How long before expiry a token is refreshed. */

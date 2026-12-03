@@ -20,9 +20,12 @@ export type OAuthFixtureEndpoint = 'resource-metadata' | 'metadata' | 'register'
  *  (which records any request that reaches it); `stall` never sends headers; `stall-body` sends 200 headers and a first chunk,
  *  then nothing; `oversize` streams a JSON answer past 256 KiB with no length header; `not-json` answers 200 `text/html`;
  *  `malformed` answers 200 JSON missing the field the endpoint must carry; `refuse` answers 400 with an OAuth error other than
- *  `invalid_grant`; `invalid-grant` answers 400 `invalid_grant` (the token endpoint); `deny` makes authorize redirect back with
- *  `error=access_denied`. */
-export type OAuthFixtureMode = 'ok' | 'redirect' | 'stall' | 'stall-body' | 'oversize' | 'not-json' | 'malformed' | 'refuse' | 'invalid-grant' | 'deny';
+ *  `invalid_grant` (`invalid_client` at the token and revocation endpoints); `invalid-grant` answers 400 `invalid_grant` (the
+ *  token endpoint); `deny` makes authorize redirect back with `error=access_denied`. At the token endpoint alone (review 4749
+ *  F4): `refuse-401` answers 401 `invalid_client` (a client the service deleted), and `refuse-other` answers 400
+ *  `invalid_scope`, an error that names neither the grant nor the client. */
+export type OAuthFixtureMode = 'ok' | 'redirect' | 'stall' | 'stall-body' | 'oversize' | 'not-json' | 'malformed' | 'refuse' | 'invalid-grant' | 'deny'
+  | 'refuse-401' | 'refuse-other';
 
 export interface OAuthFixtureSwitches {
   /** Per-endpoint answer modes; an endpoint not named answers `ok`. */
@@ -262,6 +265,8 @@ export async function start(opts: OAuthFixtureOptions = {}): Promise<OAuthFixtur
       if (bent(res, mode)) return;
       if (mode === 'refuse') return json(res, 400, { error: 'invalid_client' });
       if (mode === 'invalid-grant') return json(res, 400, { error: 'invalid_grant' });
+      if (mode === 'refuse-401') return json(res, 401, { error: 'invalid_client' });
+      if (mode === 'refuse-other') return json(res, 400, { error: 'invalid_scope' });
       if (!(req.headers['content-type'] ?? '').startsWith('application/x-www-form-urlencoded')) {
         return json(res, 400, { error: 'invalid_request' });
       }

@@ -304,12 +304,16 @@ describe('refresh', () => {
     expect(keep(await http.refresh(s.meta, s.clientId, s.tokens.refresh!, fx.mcpUrl, NOW))).toBe('invalid-grant');
   });
 
-  it('an invalid_grant answer is invalid-grant; another OAuth error is refresh-refused', async () => {
+  it('invalid_grant is invalid-grant; invalid_client (a 400 or a 401) is client-refused; another OAuth error is refresh-refused', async () => {
     const http = oauthHttp(fetch);
     const s = await signedIn(http);
     fx.set({ modes: { token: 'invalid-grant' } });
     expect(keep(await http.refresh(s.meta, s.clientId, s.tokens.refresh!, fx.mcpUrl, NOW))).toBe('invalid-grant');
     fx.set({ modes: { token: 'refuse' } });
+    expect(keep(await http.refresh(s.meta, s.clientId, s.tokens.refresh!, fx.mcpUrl, NOW))).toBe('client-refused');
+    fx.set({ modes: { token: 'refuse-401' } });
+    expect(keep(await http.refresh(s.meta, s.clientId, s.tokens.refresh!, fx.mcpUrl, NOW))).toBe('client-refused');
+    fx.set({ modes: { token: 'refuse-other' } });
     expect(keep(await http.refresh(s.meta, s.clientId, s.tokens.refresh!, fx.mcpUrl, NOW))).toBe('refresh-refused');
   });
 
