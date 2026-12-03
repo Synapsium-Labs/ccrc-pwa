@@ -15,7 +15,7 @@ import { gateActorOf } from '../src/accounts/audit.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { registerDocCommentsRoutes } from '../src/coord/docCommentsRoutes.js';
 import {
-  acceptComment, notifyFactsOf, notifyInTx, programmeFactsOf, textDigestOf, type DocCommentAccept,
+  acceptComment, eraseDueInTx, markReadInTx, notifyFactsOf, notifyInTx, programmeFactsOf, textDigestOf, type DocCommentAccept,
 } from '../src/coord/docCommentsStore.js';
 import { CoordStore } from '../src/coord/store.js';
 import { mkTmp } from './tmpHelpers.js';
@@ -140,6 +140,39 @@ describe('Notify refuses, with nothing queued', () => {
     expect(unknown.json()).toMatchObject({ ok: false, error: 'not-found' });
     expect((await notify(r, 'x')).json()).toMatchObject({ ok: false, error: 'bad-request' });
     expect(mails(r)).toHaveLength(1);
+  });
+
+  it('an erased comment is not-queued, whether never read, read by the coordinator after the erase, or erased after a hand-over: '
+    + 'no mail, and sentTo, mailId and notifiedAt stay (D-9284, review 4781 F1)', async () => {
+    // Erased the way it is reachable: the programme ended, ninety days passed and the erase ran, then it was reopened.
+    const erase = (r: Rig) => {
+      r.coord.db.prepare("UPDATE programs SET state = 'done', planEndAt = ? WHERE slug = 'programme-a'").run(NOW);
+      expect(eraseDueInTx(r.coord.db, NOW + 91 * 86_400_000)).toEqual({ ok: true, erased: 1 });
+      r.coord.db.exec("UPDATE programs SET state = 'active', planEndAt = NULL WHERE slug = 'programme-a'");
+    };
+    const refusedWithNothingMoved = async (r: Rig) => {
+      const before = { mails: mails(r), sent: sent(r, r.id) };
+      const res = await notify(r, r.id);
+      expect(res.statusCode).toBe(REFUSAL_STATUS['not-queued']);
+      expect(res.json()).toMatchObject({ ok: false, error: 'not-queued' });
+      expect(mails(r)).toEqual(before.mails);
+      expect(sent(r, r.id)).toEqual(before.sent);
+    };
+    const neverRead = await rig();
+    erase(neverRead);
+    handOver(neverRead);
+    await refusedWithNothingMoved(neverRead);
+
+    const readAfter = await rig();
+    erase(readAfter);
+    markReadInTx(readAfter.coord.db, readAfter.id, 'lane-a-one', NOW + 92 * 86_400_000);
+    handOver(readAfter);
+    await refusedWithNothingMoved(readAfter);
+
+    const afterHandOver = await rig();
+    handOver(afterHandOver);
+    erase(afterHandOver);
+    await refusedWithNothingMoved(afterHandOver);
   });
 
   it('a comment Read after the door\'s own check is refused not-queued inside the transaction, with nothing queued (review 4591 F11c)',
