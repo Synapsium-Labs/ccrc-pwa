@@ -152,9 +152,12 @@ is held (claim 8904, run 4783). See open choice 5.
 2. **The docs door's views.** (a) `projects`, `tree`, `file`; (b) also `history` and `range`. **(a)**: a decision needs to
    list and read. Range frames exist for files past the cap, and the door refuses those. A document's history can follow
    in a later piece.
-3. **A branch's uncommitted draft.** (a) committed only; (b) the ref view's drafts too. **(a)**: a draft is not durable,
-   the operator's rule keeps drafts out of every durable link, and a committed pin is what the Docs reader's pinned read
-   already believes.
+3. **RULED (call 3110): committed content only, at the default branch or at a pushed branch the caller names.** The ref
+   goes through the Docs reader's own ref rule: `parseDocsApiQuery('tree', { ref })` parses it, `readTree` resolves it to
+   the newer of the local and the origin branch, and its refusals are the reader's own words. No uncommitted worktree text is
+   ever served: the file view reads a committed pin at the tree's commit through `pinnedReadOver`, and the tree view
+   carries no draft facts. A test holds that a ref the Docs reader refuses is refused here too. Why: a design waiting for a
+   decision lives on a pushed branch, and the Overlord must read what it is asked to rule on.
 4. **The capability word.** (a) `overlord-v1`, as the board's; (b) a new `overlord-readers-v1`, refused locally
    `capability-missing` by the client against an older server, as `overlord-route-v1` is for the request doors. **(b)**:
    a fleet box rolls first, so for a window a newer client meets an older server, and a clean local refusal beats a 404.
