@@ -12,7 +12,8 @@
 // - THE SHAPE CHECK IS STRICT, FIELD BY FIELD, and a failing home makes the whole line `unreadable`: a half-parsed census
 //   would fold a broken home into a smaller fleet. The detail names the account (or the home's position) and the field.
 //   An unknown extra field is tolerated and kept (additive wire); a missing or wrongly typed known field is not, with ONE
-//   exception: `ccrcSkills` is optional (absent from an older ccd, read as none), and present it must be a string list.
+//   exception: `ccrcSkills` is optional (absent from an older ccd, read as none), and present it must be a string list;
+//   `mcpSignIns` (Kit W5) is optional too, and present it must be `{ state, hosts }` (absent reads as `unmeasured`).
 //   The line's `ccrcPackage` (Kit W2) is optional the same way, and present it must be one of its three shapes.
 // - It never throws: a runner that throws or rejects is `unreadable` with its message.
 import { CCD_ARGV, ccdCan, type CcdArgv } from '../ccdargv.js';
@@ -47,6 +48,7 @@ function badPlugin(p: unknown): boolean {
 const badMarketplace = (m: unknown): boolean =>
   !isRec(m) || !isStr(m.name) || !isStr(m.location) || !KIT_SOURCE_KINDS.includes(m.kind as never);
 const badHook = (h: unknown): boolean => !isRec(h) || !isStr(h.event) || !isStr(h.fingerprint);
+const badSignIns = (s: unknown): boolean => !isRec(s) || !PART_STATES.includes(s.state as string) || !isStrList(s.hosts);
 
 /** The name of the first known field of one home that is missing or wrongly typed, or null when the home is sound. */
 function badHomeField(h: Rec): string | null {
@@ -65,6 +67,8 @@ function badHomeField(h: Rec): string | null {
   if (!Array.isArray(h.hooks) || h.hooks.some(badHook)) return 'hooks';
   // Optional (an older ccd omits it, and absent stays absent: the drift reads it as none); present, it is a string list.
   if ('ccrcSkills' in h && !isStrList(h.ccrcSkills)) return 'ccrcSkills';
+  // Optional the same way (Kit W5): present, it is a part state and a host list; absent reads as unmeasured (`mcpSignInsOf`).
+  if ('mcpSignIns' in h && badSignIns(h.mcpSignIns)) return 'mcpSignIns';
   return null;
 }
 
