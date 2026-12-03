@@ -128,12 +128,14 @@ describe('the store: three states per group, default shadow', () => {
     // D-8395), 61 (nodes.reportedSweep, D-8386), 60 (claude_builds, D-8289), 59 (the plan model, D-8181), 58 (practice_cases,
     // Overlord W1a), 57 (testbox_events, D-8166), 56 (lane_arm_settings, D-8274) and 55 (coordinator_calls, D-8126) as well
     // as 54 (100, the replay quiz run's state and counts, goes with continuity_quiz_runs), so the reopen replays
-    // 54 through 153, including the unseeded Docs settings singleton (131, X2 P4.3), the readiness word's two tables (132),
+    // 54 through 154, including the unseeded Docs settings singleton (131, X2 P4.3), the readiness word's two tables (132),
     // the account holds (133), the box frames table (134), the request record's three tables (135), the act rows (136),
     // the label queue's two tables (137), the request ids (138), the frames' shape column (139), the act journal's two (140),
     // the witness checks' operation key (141), the follow-up's six columns (142), the kit store's four tables (143), the
     // kit-launch row (144), the flows' two tables (145), the automatic tickets' three tables and column (146), the flow
-    // settings row and the programme flow pin (147), the section comments' table (148), the flow outcomes table (149), the three kit rows (150), the outcomes' evidence column (151), the kit-gateway row (152) and the sign-in table with the kit-gateway-oauth row (153).
+    // settings row and the programme flow pin (147), the section comments' table (148), the flow outcomes table (149), the three kit rows (150), the outcomes' evidence column (151), the kit-gateway row (152), the sign-in table with the kit-gateway-oauth row (153) and the character names (154; its column goes
+    // with face_settings, dropped below).
+    fresh.exec('DROP TABLE face_names;');
     fresh.exec('DROP TABLE kit_service_sign_ins;');
     fresh.exec('DROP TABLE kit_events; DROP TABLE kit_layers; DROP TABLE kit_sources; DROP TABLE kit_packages;');
     fresh.exec('DROP TABLE doc_comments;');
