@@ -20,6 +20,7 @@
 //   a dead first click when that click is the first read that works .. "reads recover after the event and the first read that works…"
 //   a choice made after the event forgotten with the older ones ..... "a toggle refused after the event, before reads recover…"
 //   a blind write over the other tab's word while reads still throw .. "a write that would take while reads still throw after…"
+//   a write held for an event already followed ...................... "an event heard while reads work clears the mark…"
 //   an event lost with no section mounted ........................... "another tab's event with no section mounted is heard…"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
@@ -326,6 +327,22 @@ describe('useSectionFold', () => {
     expect(readSectionFolded('pr'), 'the other tab\'s word').toBe(true);
     expect(readSectionFolded('session'), 'the choice made after the event').toBe(true);
     reader.unmount();
+  });
+
+  // Wave 225: the hold is for an event heard while reads threw and not yet followed. An event heard while reads work is
+  // followed at once (the choices forgotten), so it clears that mark, and a later toggle while reads throw writes as case
+  // (1) says, rather than being held for an event already followed.
+  it('an event heard while reads work clears the mark of one heard while they threw, so a later write is made, not held', () => {
+    renderHook(() => useSectionFold('tasks')).unmount();
+    const reads = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+    window.dispatchEvent(new StorageEvent('storage', { key: SECTION_FOLDS_KEY }));
+    reads.mockRestore();
+    window.dispatchEvent(new StorageEvent('storage', { key: SECTION_FOLDS_KEY }));
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+    const set = vi.spyOn(Storage.prototype, 'setItem');
+    act(() => { setSectionFolded('session', true); });
+    expect(set, 'the write was made').toHaveBeenCalledTimes(1);
+    expect(readSectionFolded('session'), 'and the toggle folds').toBe(true);
   });
 
   // Wave 225 (review 4746 F9): another tab's event is heard with no section mounted. One listener, installed with the
