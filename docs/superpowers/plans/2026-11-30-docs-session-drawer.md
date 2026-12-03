@@ -737,6 +737,8 @@ on you item 3; if the operator chose the palette, this edit is dropped).
     and leaves the stop and the session unchanged. In the plain view (the head's action), a fragment link moves neither
     the window nor the transcript.
   - **Escape and focus.** Escape's order: the external-link sheet first, then the drawer. Focus returns to the link.
+    A sheet a message of the reader frame opens gives the focus back to that frame when it closes, whichever the browser
+    reports first, the frame's focus or its message (wave 89, D-9277).
   - **Open in browser.** It opens one page whose first address is the drawer's document and place.
   - **The external-link sheet** is laid out over the viewport, not inside the drawer.
   - **Sign-in.** Open, then move focus into the drawer (press Expand, or click into the frame), then lose sign-in; wait
@@ -876,6 +878,17 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   itself as the first row of its body, directly under the bar and above the Docs head, and draws no row at all when there is
   nothing to go back to. Moving it into the bar needs a slot in the shared sheet, which is its owner's to add. The spec now
   says "directly under the drawer's bar" (Waiting on you, item 2; and §6.3's tab order and §7.1 name the row).
+- **D-9277** (wave 89) — the external-link sheet over the drawer sometimes gave the focus back to the drawer's panel, not the
+  reader frame whose link opened it. The shared sheet records its opener as the element active at its open, and a click in
+  the cross-process frame reaches the page as two reports in either order: the frame's focus and its link message. When the
+  message came first the opener was the panel. Measured: a case that fires the frame's link with no focus is red 20 of 20 at
+  390 and at 1280. Fixed in the reader, not the shared sheet: a frame message that opens a sheet at once (the link sheet, the
+  copy sheet) first gives the frame the page's focus, without scrolling, unless it holds it or a sheet is open
+  (`ReaderFrame`'s `askFromFrame`, the bridge's `focusIfAway`). Task note `programs/native-docs-reader/w89-drawer-sheet-focus.md`.
+- **D-9278** (wave 89) — measured, not changed: after the sheet of a link opened with the keyboard is cancelled, the frame
+  holds the page's focus but its own active element is its body, not the link. Chrome takes the frame's focus off the link
+  when the sheet opens (a focusout with no related target inside the frame), before any give-back. Today's behaviour,
+  measured with and without D-9277's change. Putting the link back is the reader library's to do, a follow-up of its own.
 
 One departure from the plan's order is recorded where it happened, with no number, by the coordinator's ruling on the review
 of wave 2: Tasks 2.5 and 2.6 wrote their test files after the code, so those cases have no red of their own, and their mutation
