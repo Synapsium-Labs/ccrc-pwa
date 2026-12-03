@@ -897,6 +897,15 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   provides its bar (Previous, Expand or Collapse, Close) through `DrawerBarContext`, the one way a head learns it is in the drawer,
   and each head form draws Previous first and Expand or Collapse and Close last in its first row; an address the reader refuses
   draws no head, so the drawer draws that row itself (`drawerBarHome`). This closes D-9236's residual: Previous is in the bar.
+- **D-9287** (wave 93) — the drawer drew the head's whole truth line under its row, most of it saying nothing new beside the
+  branch and the commit. In the drawer only, line two draws the served branch, the short commit with its copy, the fresh chip, and
+  whenever true: a draft's or a version's mark (with Back to latest), `committed (view=committed)`, "nothing opened", the via
+  sentence when it says something (a default other than origin/HEAD, and `local` or `origin` when they do not agree), every
+  relation but "local and origin agree", the dangling-HEAD notice, a draft's entry mark and Open in browser at the row's last
+  stage. It leaves out "default branch (origin/HEAD)", "exactly the ref you asked for", `local`/`origin` when they agree, "local
+  and origin agree", a plain "committed", the size and the time a range was read; Page details draws the whole line at its top in
+  the drawer, so each of those is one tap away. The decision is `docsDrawerPolicy.ts`'s `drawerLineTwo`, which the head calls.
+  The branch-fallback notice and "Updated to" stay directly under the head. The Docs page is unchanged.
 - **D-9288** (wave 93) — below 600 px the drawer's line one cannot hold Previous and Expand or Collapse in words beside the page's
   label (measured at 390: the label kept 53 px). There they draw an icon, each with its word as its accessible name and its title;
   at 600 px and wider the words stay. Three glyphs were vendored beside the set by its own script: `undo-2` for Previous (a step

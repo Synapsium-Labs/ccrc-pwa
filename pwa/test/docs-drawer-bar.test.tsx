@@ -1,18 +1,17 @@
 // The session document drawer's bar (native Docs reader wave 93, D-9286, D-9288): Previous, Expand or Collapse and Close, which the
-// head draws in its first row inside the drawer, and the one place that decides where the bar goes when no head is drawn. The
+// head draws in its first row inside the drawer. Where the bar goes when no head is drawn is `docs-drawer-policy.test.ts`'s; the
 // drawer as a whole, every state's one Close and one Expand or Collapse, is `docs-drawer.test.tsx`'s and the browser file's.
 //
 // Mutation table (each break, alone, and the cases that go red):
-//   (a) `drawerBarHome` answers `'head'` for every address ........................... "an address the reader refuses keeps the bar in the drawer"
-//   (b) `BarButton` ignores `compact` (words below 600 too) ........................... "below 600 px Previous and Expand draw icons ..."
-//   (c) Previous takes the head's back glyph (a left chevron) ......................... "Previous's glyph is a step back, never the back chevron"
-//   (d) Expand and Collapse are two buttons (a keyed swap) .............................. "a keyboard that pressed Expand keeps the focus ..."
+//   (a) `BarButton` ignores `compact` (words below 600 too) ........................... "below 600 px Previous and Expand draw icons ..."
+//   (b) Previous takes the head's back glyph (a left chevron) ......................... "Previous's glyph is a step back, never the back chevron"
+//   (c) Expand and Collapse are two buttons (a keyed swap) .............................. "a keyboard that pressed Expand keeps the focus ..."
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useState, type ReactNode } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ICONS } from '../../ui/src/icons/lucide';
-import { DRAWER_WORDS, drawerBarHome } from '../src/docs/docsDrawerWords';
+import { ICONS, type IconNode } from '../../ui/src/icons/lucide';
+import { DRAWER_WORDS } from '../src/docs/docsDrawerWords';
 import { DrawerBarContext, DrawerBarLead, DrawerBarTail, useDrawerBar, type DrawerBar } from '../src/docs/drawerBar';
 
 afterEach(() => { cleanup(); });
@@ -23,19 +22,8 @@ const barOf = (over: Partial<DrawerBar> = {}): DrawerBar => ({
 
 /** The path data an icon draws, to tell one glyph from another. */
 const glyph = (el: Element): string => [...el.querySelectorAll('svg path')].map((p) => p.getAttribute('d')).join('|');
-const glyphOf = (name: keyof typeof ICONS): string => ICONS[name].filter(([t]) => t === 'path').map(([, a]) => a['d']).join('|');
-
-describe('drawerBarHome: where the bar goes', () => {
-  it.each([
-    '/docs/demo/specs/a.md', '/docs/demo/specs/a.md?ref=ws/one', '/docs/demo/specs/', '/docs/demo', '/docs', '/docs/~notes/specs/a.md',
-  ])('%s parses, so the head draws the bar', (address) => {
-    expect(drawerBarHome(address)).toBe('head');
-  });
-
-  it.each(['/elsewhere', '/docs/demo/nowhere/a.md'])('an address the reader refuses keeps the bar in the drawer: %s', (address) => {
-    expect(drawerBarHome(address)).toBe('drawer');
-  });
-});
+const glyphOf = (name: keyof typeof ICONS): string =>
+  (ICONS[name] as readonly IconNode[]).filter(([t]) => t === 'path').map(([, a]) => a['d']).join('|');
 
 describe('the lead and the tail', () => {
   it('at a desk width: Previous, Expand, Close, each by its word, Close last', () => {
