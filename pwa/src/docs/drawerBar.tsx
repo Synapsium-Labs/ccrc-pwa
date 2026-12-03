@@ -38,13 +38,22 @@ export function useDrawerBar(): DrawerBar | null {
   return useContext(DrawerBarContext);
 }
 
-/** A bar control's face: its word at a desk width; below 600 px its icon, with the word as name and title. */
-function BarButton(p: { readonly word: string; readonly icon: IconName; readonly compact: boolean; readonly cls: string; readonly onClick: () => void }): ReactNode {
+/** A bar control's face: its word at a desk width; below 600 px its icon, with the word as name and title. Each face's class
+ *  is a ternary of literal strings, one arm per kind, so the Button line-height scan reads every class this draws. */
+function BarButton(p: { readonly word: string; readonly icon: IconName; readonly compact: boolean; readonly kind: 'previous' | 'stop'; readonly onClick: () => void }): ReactNode {
   if (!p.compact) {
-    return <Button variant="ghost" size="fit" className={`${p.cls} flex-none`} onClick={p.onClick}>{p.word}</Button>;
+    return (
+      <Button variant="ghost" size="fit" className={p.kind === 'previous' ? 'docs-drawer-previous flex-none' : 'docs-drawer-stop flex-none'} onClick={p.onClick}>
+        {p.word}
+      </Button>
+    );
   }
   return (
-    <Button variant="ghost" size="fit" className={`${p.cls} flex-none min-w-tap px-0`} aria-label={p.word} title={p.word} onClick={p.onClick}>
+    <Button
+      variant="ghost" size="fit"
+      className={p.kind === 'previous' ? 'docs-drawer-previous flex-none min-w-tap px-0' : 'docs-drawer-stop flex-none min-w-tap px-0'}
+      aria-label={p.word} title={p.word} onClick={p.onClick}
+    >
       <Icon name={p.icon} size={20} />
     </Button>
   );
@@ -54,7 +63,7 @@ function BarButton(p: { readonly word: string; readonly icon: IconName; readonly
 export function DrawerBarLead(): ReactNode {
   const bar = useDrawerBar();
   if (bar === null || bar.previous === null) return null;
-  return <BarButton word={DRAWER_WORDS.previous} icon="undo-2" compact={bar.compact} cls="docs-drawer-previous" onClick={bar.previous} />;
+  return <BarButton word={DRAWER_WORDS.previous} icon="undo-2" compact={bar.compact} kind="previous" onClick={bar.previous} />;
 }
 
 /** Expand or Collapse, then Close, the row's last controls, drawn only in the drawer. Expand and Collapse are one button whose word
@@ -69,7 +78,7 @@ export function DrawerBarTail(): ReactNode {
         <BarButton
           word={stop.at === 'rest' ? DRAWER_WORDS.expand : DRAWER_WORDS.collapse}
           icon={stop.at === 'rest' ? 'maximize-2' : 'minimize-2'}
-          compact={bar.compact} cls="docs-drawer-stop" onClick={stop.toggle}
+          compact={bar.compact} kind="stop" onClick={stop.toggle}
         />
       )}
       <CloseButton label={DRAWER_WORDS.close} className="docs-drawer-close flex-none" onClick={close} />

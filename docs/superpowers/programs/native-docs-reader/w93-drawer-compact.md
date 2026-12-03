@@ -107,6 +107,14 @@ views measured red on "one Close" before the held part.
 Not red first: the policy module and the three icons were written straight after their tests, without a red run in
 between. The mutation rows above are their proof instead.
 
+## Fix round 1: the bar's button and the line-height scan
+
+The whole run at 2d6569e2ee went red on one case, `button-line-height`'s "the scan is not vacuously empty". That scan reads
+every Button's class from the source, because a text size in a class it cannot read would drop the button's line height
+of 1, and the bar's button built its class from a prop, which the scan cannot read. The bar's button now takes a kind
+(Previous, or Expand and Collapse) and gives each face's class as a ternary of literal strings, so the scan reads every
+arm, and the classes it draws are the same as before.
+
 ## Follow-up, not in this wave
 
 The Docs page outside the drawer is unchanged. Line two's rule would also save a line's worth of words on the page (the
