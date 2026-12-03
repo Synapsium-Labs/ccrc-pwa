@@ -1,0 +1,212 @@
+// The Docs head inside the session drawer, and outside it (native Docs reader wave 93, D-9286, D-9287; spec 2026-11-30 §7.1 as
+// amended). The drawer's states and its one Close are `docs-drawer.test.tsx`'s; line two's decision is `docs-drawer-policy.test.ts`'s.
+// Here: (1) with no drawer every head form draws exactly the DOM it drew before wave 93, pinned by a snapshot file per form that was
+// written against the head before this wave's wiring and never re-written; (2) in the drawer every form draws Previous first and
+// Expand or Collapse and Close last in its first row; (3) in the drawer line two leaves out what says nothing new, and each word it
+// leaves out is read at the top of Page details.
+//
+// Mutation table (each break, alone, and the cases that go red):
+//   (a) `TruthLine` always marks itself line two (`data-line-two`) ..................... every "with no drawer" case whose head has a line
+//   (b) a form's first row drops `DrawerBarLead` (the desk row's) ...................... "in the drawer, at a desk: ... a document"
+//   (c) `TruthLine` ignores `lineTwo` (the whole line in the drawer) ................... "line two leaves out ..." (desk and phone)
+//   (d) the desk Page details draws no truth line in the drawer ......................... "... each at the top of Page details" (desk)
+//   (e) the phone label keeps the served ref in the drawer .............................. "below 600 px: the label names no ref ..."
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
+import { DocsHead } from '../src/docs/DocsHead';
+import { DrawerBarContext, type DrawerBar } from '../src/docs/drawerBar';
+import { DRAWER_WORDS } from '../src/docs/docsDrawerWords';
+import { DOCS_HEAD_TEXT, RELATION_SENTENCE, VIA_SENTENCE } from '../src/docs/docsText';
+import { parseDocsPage, isDocsFolderLocation, type DocsTreeOk } from '../../shared/docs';
+import { createReaderProgress, type ReaderBar } from '../src/docs/readerBar';
+import { pinFor, type DocsVisit, type FileSlot, type RangeOpened } from '../src/docs/useDocsVisit';
+import { NO_RANGE_VISIT, draftOf, entry, fileResponse, holder, pageAt, treeOk, treeResponse } from './docsFixtures';
+
+const NOW = Date.UTC(2026, 10, 30, 12, 0, 0);
+
+beforeEach(() => { vi.useFakeTimers({ now: NOW, toFake: ['Date'] }); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+/** matchMedia at `width`: a min-width or max-width query answered as an engine at that width answers it, under a fine pointer. */
+function atWidth(width: number): void {
+  vi.stubGlobal('matchMedia', (q: string) => {
+    const min = /min-width:\s*([\d.]+)px/.exec(q);
+    const max = /max-width:\s*([\d.]+)px/.exec(q);
+    const matches = q === '(pointer: coarse)' ? false
+      : (min === null || width >= Number(min[1])) && (max === null || width <= Number(max[1])) && (min !== null || max !== null);
+    return {
+      matches, media: q, onchange: null,
+      addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+    };
+  });
+}
+
+function visitOf(tree: DocsTreeOk | null, over: Partial<DocsVisit> = {}): DocsVisit {
+  return {
+    tree: tree === null ? { s: 'loading' } : { s: 'ok', answer: treeResponse(tree), receivedAt: NOW },
+    file: { s: 'none' }, freshness: { s: 'idle' }, updatedTo: null, pendingFragment: null, ...NO_RANGE_VISIT,
+    retryTree: vi.fn(), retryFile: vi.fn(), refreshManual: vi.fn(), fetchFromOrigin: vi.fn(), setFragment: vi.fn(), ...over,
+  } as DocsVisit;
+}
+
+/** A committed leaf whose bytes are read (`ok`), so the truth line has its size. */
+function readLeaf(tree: DocsTreeOk, url: string): FileSlot {
+  const pin = pinFor(tree, pageAt(url));
+  if (pin === null) throw new Error('fixture: nothing opens');
+  return { s: 'ok', pin, answer: { show: fileResponse('# A') } } as unknown as FileSlot;
+}
+
+/** The default view: origin/HEAD resolved, local and origin agree. */
+const PLAIN = treeOk({ entries: [entry('specs', 'a.md')] });
+/** A ref asked for and served from origin, local agreeing: "you asked for main, showing origin's" says nothing new beside the ref. */
+const ASKED = (() => {
+  const t = treeOk({ entries: [entry('specs', 'a.md')] });
+  return { ...t, ref: { ...t.ref, via: 'origin' as const, requested: 'main', relation: 'equal' as const } };
+})();
+/** A stat-pinned draft, read by range: its source stays on line two and its read time moves. */
+const STAT = treeOk({ drafts: holder(), entries: [entry('specs', 'a.md', { draft: draftOf('modified', { fp: null, size: 9, mtimeNs: '1700000000000000000' }) })] });
+const READ_AT = Date.UTC(2026, 10, 30, 11, 58, 0);
+
+const bar = (over: Partial<DrawerBar> = {}): DrawerBar => ({
+  previous: vi.fn(), stop: { at: 'rest', toggle: vi.fn() }, close: vi.fn(), compact: false, ...over,
+});
+const readerBar = (): ReaderBar => ({ title: 'Doc title', command: vi.fn(), progress: createReaderProgress() });
+
+/** The forms of the head, each at the width that draws it. */
+interface Form { readonly name: string; readonly file: string; readonly width: number; readonly node: () => ReactNode }
+const FORMS: readonly Form[] = [
+  { name: 'a document at a desk', file: 'desk-leaf', width: 1280,
+    node: () => <DocsHead page={pageAt('/docs/demo/specs/a.md')} visit={visitOf(PLAIN, { file: readLeaf(PLAIN, '/docs/demo/specs/a.md') })} tree={PLAIN} /> },
+  { name: 'a document asked by ref at a desk', file: 'desk-asked', width: 1280,
+    node: () => <DocsHead page={pageAt('/docs/demo/specs/a.md?ref=main')} visit={visitOf(ASKED, { file: readLeaf(ASKED, '/docs/demo/specs/a.md?ref=main') })} tree={ASKED} /> },
+  { name: 'a listing at a desk', file: 'desk-listing', width: 1280,
+    node: () => <DocsHead page={pageAt('/docs/demo/specs/')} visit={visitOf(PLAIN)} tree={PLAIN} /> },
+  { name: 'a listing below 600 px (the stacked head)', file: 'stacked-listing', width: 390,
+    node: () => <DocsHead page={pageAt('/docs/demo/specs/')} visit={visitOf(PLAIN)} tree={PLAIN} /> },
+  { name: 'a document loading below 600 px (the compact crumbs)', file: 'compact-loading', width: 390,
+    node: () => <DocsHead page={pageAt('/docs/demo/specs/a.md')} visit={visitOf(null)} tree={null} /> },
+  { name: 'a document below 600 px (the compact row)', file: 'phone-row', width: 390,
+    node: () => <DocsHead page={pageAt('/docs/demo/specs/a.md?ref=main')} visit={visitOf(ASKED, { file: readLeaf(ASKED, '/docs/demo/specs/a.md?ref=main') })} tree={ASKED} /> },
+  { name: 'a document below 600 px on the reader\'s one bar', file: 'phone-one-bar', width: 390,
+    node: () => <DocsHead page={pageAt('/docs/demo/specs/a.md?ref=main')} visit={visitOf(ASKED, { file: readLeaf(ASKED, '/docs/demo/specs/a.md?ref=main') })} tree={ASKED} readerBar={readerBar()} /> },
+  { name: 'an outside folder\'s page', file: 'folder', width: 1280,
+    node: () => {
+      const parsed = parseDocsPage('/docs/~notes/specs/a.md', '');
+      if (!parsed.ok || !isDocsFolderLocation(parsed.loc)) throw new Error('fixture: not a folder page');
+      return <DocsHead page={parsed.loc} folderTime="1700000000000000000" />;
+    } },
+];
+
+const head = (): HTMLElement => {
+  const el = document.querySelector<HTMLElement>('header.docs-head');
+  if (el === null) throw new Error('no Docs head');
+  return el;
+};
+
+describe('with no drawer: the head is the one it was before wave 93', () => {
+  for (const f of FORMS) {
+    it(`${f.name}`, async () => {
+      atWidth(f.width);
+      render(f.node());
+      await expect(head().outerHTML).toMatchFileSnapshot(`./__snapshots__/docs-head-page/${f.file}.html`);
+      expect(document.querySelector('.docs-drawer-tail, .docs-drawer-previous, [data-line-two]')).toBeNull();
+    });
+  }
+});
+
+describe('in the drawer: Previous first, Expand and Close last, in the first row of every form', () => {
+  for (const f of FORMS) {
+    for (const compact of [false, true]) {
+      it(`${compact ? 'below 600 px' : 'at a desk'}: ${f.name}`, () => {
+        atWidth(f.width);
+        render(<DrawerBarContext value={bar({ compact })}>{f.node()}</DrawerBarContext>);
+        const row = head().firstElementChild;
+        expect(row?.firstElementChild?.className).toContain('docs-drawer-previous');
+        expect(row?.lastElementChild?.className).toContain('docs-drawer-tail');
+        expect(document.querySelectorAll('.docs-drawer-close')).toHaveLength(1);
+        expect(document.querySelectorAll(`[aria-label="${DRAWER_WORDS.expand}"], .docs-drawer-stop`)).toHaveLength(1);
+      });
+    }
+  }
+});
+
+/** Line two's text, and Page details' first truth line's, once Page details is open. */
+function lines(): { readonly two: HTMLElement; readonly details: () => HTMLElement } {
+  const two = document.querySelector<HTMLElement>('.docs-truth[data-line-two]');
+  if (two === null) throw new Error('no line two');
+  return {
+    two,
+    details: () => {
+      const more = document.querySelector<HTMLElement>('.docs-more');
+      if (more === null) throw new Error('no Page details');
+      fireEvent.click(more);
+      const top = document.querySelector<HTMLElement>('.docs-more-panel:not([hidden]) .docs-truth:not([data-line-two])');
+      if (top === null) throw new Error('no truth line in Page details');
+      return top;
+    },
+  };
+}
+
+describe('in the drawer: line two leaves out what says nothing new; each is at the top of Page details', () => {
+  it('at a desk: the default view moves its via sentence, "committed" and the size', () => {
+    atWidth(1280);
+    render(<DrawerBarContext value={bar()}>{FORMS[0]!.node()}</DrawerBarContext>);
+    const { two, details } = lines();
+    expect(two.querySelector('.docs-truth-ref')).not.toBeNull();
+    expect(two.querySelector('.docs-truth-commit')).not.toBeNull();
+    expect(two.querySelector('.docs-copy')).not.toBeNull();
+    expect(two.querySelector('.docs-fresh')).not.toBeNull();
+    for (const gone of ['.docs-truth-via', '.docs-truth-source', '.docs-truth-size']) expect(two.querySelector(gone), gone).toBeNull();
+    const top = details();
+    expect(top.textContent).toContain(VIA_SENTENCE['default:origin-head']);
+    expect(top.textContent).toContain(DOCS_HEAD_TEXT.sourceCommitted);
+    expect(top.querySelector('.docs-truth-size')).not.toBeNull();
+  });
+
+  it('at a desk: a ref served as asked moves its via sentence and "local and origin agree"', () => {
+    atWidth(1280);
+    render(<DrawerBarContext value={bar()}>{FORMS[1]!.node()}</DrawerBarContext>);
+    const { two, details } = lines();
+    expect(two.querySelector('.docs-truth-via')).toBeNull();
+    expect(two.querySelector('.docs-truth-relation')).toBeNull();
+    const top = details();
+    expect(top.querySelector('.docs-truth-via')).not.toBeNull();
+    expect(top.textContent).toContain(RELATION_SENTENCE.equal);
+  });
+
+  it('at a desk: a draft read by range keeps its source and moves the time it was read', () => {
+    atWidth(1280);
+    // A draft opens only in a ref view (spec 4.3).
+    const page = pageAt('/docs/demo/specs/a.md?ref=main');
+    const pin = pinFor(STAT, page);
+    if (pin === null) throw new Error('fixture: nothing opens');
+    const visit = visitOf(STAT, { file: { s: 'stat-pinned', pin, size: 9 }, rangeOpened: { pin, readAt: READ_AT } as RangeOpened });
+    render(<DrawerBarContext value={bar()}><DocsHead page={page} visit={visit} tree={STAT} /></DrawerBarContext>);
+    const { two, details } = lines();
+    expect(two.querySelector('.docs-truth-source')).not.toBeNull();
+    expect(two.querySelector('.docs-truth-read')).toBeNull();
+    expect(details().querySelector('.docs-truth-read')).not.toBeNull();
+  });
+
+  it('a listing has no Page details, so its line is the whole line', () => {
+    atWidth(1280);
+    render(<DrawerBarContext value={bar()}>{FORMS[2]!.node()}</DrawerBarContext>);
+    expect(document.querySelector('[data-line-two]')).toBeNull();
+    expect(document.querySelector('.docs-truth .docs-truth-via')).not.toBeNull();
+  });
+
+  for (const f of [FORMS[5]!, FORMS[6]!]) {
+    it(`below 600 px: the label names no ref, line two does, and Page details holds the rest (${f.name})`, () => {
+      atWidth(390);
+      render(<DrawerBarContext value={bar({ compact: true })}>{f.node()}</DrawerBarContext>);
+      expect(document.querySelector('.docs-compact-where-ref')).toBeNull();
+      const two = document.querySelector<HTMLElement>('.docs-compact > .docs-truth[data-line-two]');
+      expect(two?.querySelector('.docs-truth-ref')?.textContent).toContain('main');
+      expect(two?.querySelector('.docs-truth-via')).toBeNull();
+      const panel = document.querySelector<HTMLElement>('.docs-more-panel');
+      expect(panel?.querySelector('.docs-truth:not([data-line-two]) .docs-truth-via')).not.toBeNull();
+      expect(panel?.querySelector('.docs-truth:not([data-line-two])')?.textContent).toContain(RELATION_SENTENCE.equal);
+    });
+  }
+});

@@ -905,11 +905,26 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   stage. It leaves out "default branch (origin/HEAD)", "exactly the ref you asked for", `local`/`origin` when they agree, "local
   and origin agree", a plain "committed", the size and the time a range was read; Page details draws the whole line at its top in
   the drawer, so each of those is one tap away. The decision is `docsDrawerPolicy.ts`'s `drawerLineTwo`, which the head calls.
-  The branch-fallback notice and "Updated to" stay directly under the head. The Docs page is unchanged.
+  The branch-fallback notice and "Updated to" stay directly under the head. The Docs page is unchanged. The two lines' budgets
+  (`docsHeadBudgets.ts#DRAWER_FRAME_TOP_MAX`, two new numbers, none moved), the panel's top to the reader frame's top, Previous
+  drawn or not: at a desk the handle (44), line one (44), the 4 px gap, line two at the dense line's 28 and the screen's gap (12)
+  sum to 132, measured 132 at 900 and 1280, budget 136; on a phone line two is a whole tap tall (`--docs-line-h` is the tap floor
+  under a coarse pointer, its copy and refresh being taps) and the compact head's gap is 8, so 44 + 44 + 8 + 44 + 4 sum to 144,
+  measured 144 at 320, 360 and 390, budget 148.
 - **D-9288** (wave 93) — below 600 px the drawer's line one cannot hold Previous and Expand or Collapse in words beside the page's
   label (measured at 390: the label kept 53 px). There they draw an icon, each with its word as its accessible name and its title;
   at 600 px and wider the words stay. Three glyphs were vendored beside the set by its own script: `undo-2` for Previous (a step
   back through the drawer's documents, never the head's back chevron, which goes up a level), `maximize-2` and `minimize-2`.
+  At the narrowest widths (the coordinator's 320 px ruling) two lines cannot hold everything at a whole tap: at 320 with Previous
+  the one bar's title kept 8 px (back, Previous, two tools, Expand and Close are six taps of a 296 px row), and line two needed 311
+  px of 272 (its fresh chip ran past the panel). So, in the drawer only: copy draws its icon below 600 px (`copy`, the fourth glyph
+  vendored), its word as its name and title, and its word is back at 600 and wider; and when the one bar's title or the phone row's
+  label would fall below its floor, the row's own icons (the reader's tools and Reader mode, or Share, Export and Reader mode) move
+  into Page details, last first, drawn at its top in the row's order. Back, the title or label, Page details and the drawer's three
+  never move. The order is `docsDrawerPolicy.ts`'s `drawerFold`; the head measures how many move, as the desk row measures its
+  stages. The floor is a whole tap (`--tap-min`): the budgets file states no floor of its own for a name on a phone form, and the
+  page's own one-bar check holds the title to "the title's tap width at least 44 px". The page's phone head is unchanged. The
+  title's measured widths at 320, 360 and 390 are in the wave's note.
 
 One departure from the plan's order is recorded where it happened, with no number, by the coordinator's ruling on the review
 of wave 2: Tasks 2.5 and 2.6 wrote their test files after the code, so those cases have no red of their own, and their mutation

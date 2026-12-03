@@ -10,9 +10,11 @@
 //   (d) `relation` drawn when local and origin agree ............. "the relation: everything but agree"
 //   (e) `source` drawn for plain committed ........................ "the source: plain committed goes to Page details"
 //   (f) `size` or `read` drawn on line two ......................... "size and read time go to Page details"
+//   (g) `drawerFold` moves the first icons, not the last ......... "the phone's give-way moves the last icons first ..."
+//   (h) `drawerFold` reverses the moved icons ...................... "the phone's give-way moves the last icons first ..."
 import { describe, expect, it } from 'vitest';
 import type { DocsTreeOk } from '../../shared/docs';
-import { drawerBarHome, drawerLineTwo, type DrawerTruthFacts } from '../src/docs/docsDrawerPolicy';
+import { drawerBarHome, drawerFold, drawerLineTwo, type DrawerTruthFacts } from '../src/docs/docsDrawerPolicy';
 
 type Via = DocsTreeOk['ref']['via'];
 type Relation = DocsTreeOk['ref']['relation'];
@@ -63,5 +65,20 @@ describe('drawerLineTwo: what line two draws', () => {
       expect(d.size, source).toBe(false);
       expect(d.read, source).toBe(false);
     }
+  });
+});
+
+describe('drawerFold: the phone\'s give-way in the drawer', () => {
+  const ROW = ['share', 'export', 'reader-mode'] as const;
+  it('the phone\'s give-way moves the last icons first, and Page details keeps the row\'s order', () => {
+    expect(drawerFold(ROW, 0)).toEqual({ kept: ROW, moved: [] });
+    expect(drawerFold(ROW, 1)).toEqual({ kept: ['share', 'export'], moved: ['reader-mode'] });
+    expect(drawerFold(ROW, 2)).toEqual({ kept: ['share'], moved: ['export', 'reader-mode'] });
+    expect(drawerFold(ROW, 3)).toEqual({ kept: [], moved: ROW });
+  });
+  it('a count outside the list is clamped', () => {
+    expect(drawerFold(ROW, 9)).toEqual({ kept: [], moved: ROW });
+    expect(drawerFold(ROW, -1)).toEqual({ kept: ROW, moved: [] });
+    expect(drawerFold([], 2)).toEqual({ kept: [], moved: [] });
   });
 });

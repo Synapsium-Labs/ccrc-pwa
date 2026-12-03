@@ -118,9 +118,9 @@ describe('Icon', () => {
 
   // The session document drawer's bar below 600 px (native Docs reader wave 93, D-9288): Previous as a step back through the
   // drawer's documents (a curved arrow, never the head's back chevron), and Expand and Collapse. Each is vendored, and each draws.
-  it("the Docs drawer's bar icons are vendored", () => {
+  it("the Docs drawer's bar and line-two icons are vendored", () => {
     const GEOMETRIC = new Set(['path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse']);
-    for (const name of ['undo-2', 'maximize-2', 'minimize-2'] as const) {
+    for (const name of ['undo-2', 'maximize-2', 'minimize-2', 'copy'] as const) {
       expect(Object.keys(ICONS), name).toContain(name);
       const { container, unmount } = render(<Icon name={name} size={20} />);
       const svg = container.querySelector('svg');

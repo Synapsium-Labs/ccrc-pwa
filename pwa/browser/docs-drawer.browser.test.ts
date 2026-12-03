@@ -29,9 +29,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Frame, type Locator, type Page } from 'playwright-core';
 import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
 import { DOCS_RESPONSE_HEADERS } from '../../shared/docs';
-import { docsDrawFor, READER_E17_MERMAID } from '../src/docs/reader/policy';
+import { docsDrawFor, oneBarTools, READER_E17_MERMAID } from '../src/docs/reader/policy';
 import { DRAWER_WORDS } from '../src/docs/docsDrawerWords';
-import { DOCS_HEAD_TEXT } from '../src/docs/docsText';
+import { DOCS_HEAD_TEXT, DOCS_TOOL_TEXT } from '../src/docs/docsText';
+import { READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';
 import { COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
 import { backlogFrame, openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer, type OpenedApp } from './app';
 import { DRAWER_FRAME_TOP_MAX, TAP } from './docsHeadBudgets';
@@ -1962,7 +1963,15 @@ interface LineOne {
   readonly parts: readonly { readonly cls: string; readonly top: number; readonly height: number }[];
   readonly names: readonly string[];
   readonly panelRight: number;
-  readonly controls: readonly { readonly name: string; readonly left: number; readonly right: number; readonly top: number; readonly width: number; readonly height: number }[];
+  /** The phone's title or label (the one bar's title, the row's label), its width; `null` at a desk. */
+  readonly titleWidth: number | null;
+  /** The phone row's own icons left on it, and those moved to the top of Page details (D-9288), each by name, in DOM order. */
+  readonly rowIcons: readonly string[];
+  readonly movedIcons: readonly string[];
+  readonly controls: readonly {
+    readonly name: string; readonly text: string; readonly left: number; readonly right: number; readonly top: number;
+    readonly width: number; readonly height: number;
+  }[];
 }
 const lineOne = (page: Page, file: string): Promise<LineOne> => page.evaluate((name) => {
   const p = document.querySelector('[data-sheet-stops]') as HTMLElement;
@@ -1987,16 +1996,25 @@ const lineOne = (page: Page, file: string): Promise<LineOne> => page.evaluate((n
     return r.width > 0 && r.height > 0 && r.bottom - pr.top <= frameTop + 0.5;
   }).map((b) => {
     const r = b.getBoundingClientRect();
-    return { name: b.getAttribute('aria-label') ?? (b.textContent ?? '').trim(), left: r.left, right: r.right, top: r.top - pr.top, width: r.width, height: r.height };
+    const text = (b.textContent ?? '').trim();
+    return { name: b.getAttribute('aria-label') ?? text, text, left: r.left, right: r.right, top: r.top - pr.top, width: r.width, height: r.height };
   });
+  const title = p.querySelector('.docs-compact-bar > .docs-title, .docs-compact-bar > .docs-compact-label');
+  const iconNames = (sel: string): string[] => [...p.querySelectorAll<HTMLElement>(sel)].map((b) => b.getAttribute('aria-label') ?? '');
   return {
     frameTop, rows: tops.length, names, panelRight: pr.right, controls,
     parts: parts.map(({ cls, r }) => ({ cls, top: r.top - pr.top, height: r.height })),
+    titleWidth: title === null ? null : title.getBoundingClientRect().width,
+    rowIcons: iconNames('.docs-compact-bar > .docs-tool, .docs-compact-bar > .docs-share, .docs-compact-bar > .docs-export, .docs-compact-bar > .docs-reader-mode'),
+    movedIcons: iconNames('.docs-moved-icons > button'),
   };
 }, file);
 
+/** The one bar's own tools for a spec, in the bar's order (`oneBarTools`), by name: the icons the drawer's give-way may move. The
+ *  drawer's documents are specs, and the drawer offers no Reader mode, so these are the bar's whole set there. */
+const ONE_BAR_ICONS: readonly string[] = oneBarTools('specs').map((t) => DOCS_TOOL_TEXT[t]);
 const LINE_VIEWS: readonly AppView[] = [
-  { width: 320, skin: REFINED, theme: 'light' }, { width: 390, skin: REFINED, theme: 'light' },
+  { width: 320, skin: REFINED, theme: 'light' }, { width: 360, skin: REFINED, theme: 'light' }, { width: 390, skin: REFINED, theme: 'light' },
   { width: 900, skin: INSTRUMENT, theme: 'light' }, { width: 1280, skin: INSTRUMENT, theme: 'light' },
 ];
 for (const view of LINE_VIEWS) {
@@ -2015,7 +2033,7 @@ for (const view of LINE_VIEWS) {
           const file = withPrevious ? 'other.md' : SPEC;
           const at = `${withPrevious ? 'with' : 'without'} Previous`;
           const m = await lineOne(page, file);
-          console.log(`DRAWER-LINES ${JSON.stringify({ view: named(view), withPrevious, frameTop: m.frameTop, rows: m.rows, parts: m.parts, names: m.names, controls: m.controls.map((c) => `${c.name}@${Math.round(c.left)}+${Math.round(c.width)}/${Math.round(c.top)}`) })}`);
+          console.log(`DRAWER-LINES ${JSON.stringify({ view: named(view), withPrevious, frameTop: m.frameTop, rows: m.rows, parts: m.parts, names: m.names, titleWidth: m.titleWidth, rowIcons: m.rowIcons, movedIcons: m.movedIcons, controls: m.controls.map((c) => `${c.name}@${Math.round(c.left)}+${Math.round(c.width)}/${Math.round(c.top)}`) })}`);
           expect(m.frameTop, `${at}: the frame's top`).toBeLessThanOrEqual(DRAWER_FRAME_TOP_MAX[compact(view) ? 'phone' : 'desk']);
           expect(m.rows, `${at}: rows above the frame`).toBeLessThanOrEqual(2);
           for (const part of m.parts) expect(part.height, `${at}: ${part.cls} is one line, not wrapped`).toBeLessThanOrEqual(TAP + 4);
@@ -2052,9 +2070,53 @@ for (const view of LINE_VIEWS) {
             expect(Math.min(...onLine.map((c) => c.left)), `${at}: Previous is first on line one`).toBe(previous.left);
             if (back !== undefined) expect(previous.right, `${at}: Previous before back`).toBeLessThanOrEqual(back.left + 0.5);
           }
+          // Copy (D-9288, the 320 px ruling): its icon below 600 px, named and titled by its word; its word at 600 and wider.
+          const copy = one(DOCS_HEAD_TEXT.copyCommit);
+          expect(copy, `${at}: one copy on line two`).toHaveLength(1);
+          expect(copy[0]!.text, `${at}: copy's face`).toBe(compact(view) ? '' : DOCS_HEAD_TEXT.copyCommit);
+          if (compact(view)) {
+            // The phone's give-way (D-9288): the row's own icons, those left on it then those moved, are the bar's whole set in its
+            // order; each moved one is at the top of Page details, one tap away.
+            expect([...m.rowIcons, ...m.movedIcons], `${at}: the row's icons, kept then moved, in the row's order`).toEqual(ONE_BAR_ICONS);
+            if (m.movedIcons.length > 0) {
+              const title = page.locator(`${PANEL} .docs-compact-bar > .docs-title`);
+              await title.click();
+              const top = await page.evaluate(() => {
+                const panelEl = document.querySelector('.docs-drawer .docs-more-panel:not([hidden])');
+                const first = panelEl?.firstElementChild;
+                return first?.classList.contains('docs-moved-icons') === true
+                  ? [...first.querySelectorAll('button')].map((b) => ({ name: b.getAttribute('aria-label') ?? '', h: b.getBoundingClientRect().height, w: b.getBoundingClientRect().width }))
+                  : null;
+              });
+              expect(top?.map((b) => b.name), `${at}: the moved icons open Page details, in the row's order`).toEqual(m.movedIcons);
+              for (const b of top ?? []) expect(Math.min(b.h, b.w), `${at}: ${b.name} in Page details is a whole tap`).toBeGreaterThanOrEqual(TAP);
+              await title.click();
+            }
+          }
         }
+        // At 320 Previous takes the title's room: something must have moved, so the case above read Page details.
+        if (view.width === 320) expect((await lineOne(page, 'other.md')).movedIcons.length, 'at 320 with Previous an icon moved').toBeGreaterThan(0);
       });
     }, T);
+
+    if (compact(view)) {
+      it('the Docs page outside the drawer: the phone head is the one main draws (no give-way, copy in its word)', async () => {
+        await withDocsPage(view, async ({ page }) => {
+          const seen = await page.evaluate((readerEnter) => ({
+            moved: document.querySelectorAll('.docs-moved-icons').length,
+            drawer: document.querySelectorAll('.docs-drawer-tail, .docs-drawer-previous, [data-line-two]').length,
+            // The bar's tools only: the page may also offer Reader mode, its last control, which the drawer does not.
+            icons: [...document.querySelectorAll<HTMLElement>('.docs-compact-bar > .docs-tool')].map((b) => b.getAttribute('aria-label') ?? '')
+              .filter((n) => n !== readerEnter),
+            copy: (document.querySelector('.docs-more-panel .docs-copy')?.textContent ?? '').trim(),
+          }), READER_MODE_TEXT.enter);
+          expect(seen.moved, 'no icon moves on the page').toBe(0);
+          expect(seen.drawer, 'nothing of the drawer').toBe(0);
+          expect(seen.icons, 'every tool on the bar').toEqual(ONE_BAR_ICONS);
+          expect(seen.copy, 'copy in its word').toBe(DOCS_HEAD_TEXT.copyCommit);
+        });
+      }, T);
+    }
   });
 }
 

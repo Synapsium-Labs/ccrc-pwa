@@ -18,17 +18,36 @@ line two leaves out is at the top of Page details.
 
 The reader frame's top, measured in Chrome from the drawer panel's top, on the plain reader view of a short document.
 
-| Width | Before | Before, with Previous | After the free part | After |
-|---|---|---|---|---|
-| 1280 | 204 | 256 | 132 | measured when the held part is in |
-| 900 | 204 | 256 | 132 | measured when the held part is in |
-| 390 | 156 | 208 | 92 (line one only) | measured when the held part is in |
-| 320 | not measured | not measured | not measured | measured when the held part is in |
+| Width | Before | Before, with Previous | After | After, with Previous | Budget |
+|---|---|---|---|---|---|
+| 1280 | 204 | 256 | 132 | 132 | 136 |
+| 900 | 204 | 256 | 132 | 132 | 136 |
+| 390 | 156 | 208 | 144 | 144 | 148 |
+| 360 | not measured | not measured | 144 | 144 | 148 |
+| 320 | not measured | not measured | 144 | 144 | 148 |
 
-*"After the free part" is the tree before the head draws the bar: the sheet's bar is gone and the drawer's own row is not
-drawn while the head is there, so this column has no Close in the head yet and is not a shippable state. The budget is
-`DRAWER_FRAME_TOP_MAX`, 136: the handle (44), line one (44), the 4 px gap, line two (28) and the screen's gap (12) are
-132, plus a 4 px margin.*
+*"After" was measured on a scratch tree of this branch merged with wave 91's branch at 18877f144f, with the head's drafted
+wiring applied; it is measured again when the held part is in. The budgets are `DRAWER_FRAME_TOP_MAX`, by form. At a desk the
+handle (44), line one (44), the 4 px gap, line two at the dense line's 28 and the screen's gap (12) are 132, plus a 4 px
+margin. On a phone line two is a whole tap tall (`--docs-line-h` is the tap floor under a coarse pointer: its copy and refresh
+are taps) and the compact head's gap is 8: 44 + 44 + 8 + 44 + 4 is 144, plus the same margin.*
+
+### The phone's title at the narrowest widths
+
+The one bar's title (a control: it opens Page details), its width in the drawer, against its floor of a whole tap (44):
+
+| Width | Without Previous | With Previous | Moved to Page details |
+|---|---|---|---|
+| 390 | 118 | 74 | none |
+| 360 | 88 | 44 | none |
+| 320 | 48 | 48 | Contents, with Previous |
+
+Before the give-way, 320 with Previous left the title 8 px, and line two needed 311 px of 272 (the fresh chip ended at 357 on
+a 320 px window). With copy as its icon below 600 px, line two holds at 320, every control inside the panel.
+
+Two more mutation rows, measured in Chrome at 320 on the scratch tree: Page details drawing one moved icon fewer went red
+("the row's icons, kept then moved, in the row's order"), and a give-way that never moves anything went red on the title's
+width (8, against 44).
 
 Before wave 93, at 1280 and 900: the handle 8 to 52, the sheet's bar 56 to 108, the head's row 116 to 160, the truth line
 164 to 192. At 390: the handle, the sheet's bar 56 to 108, the one bar 108 to 152. Previous added a row of 52 at every
@@ -68,6 +87,16 @@ Each new guard was measured red under the mutant and green after reverting it.
 | `docs-drawer-policy` | `drawerBarHome` always answers `head` | 2 |
 | `docs-drawer-policy` | via and relation always drawn, the size drawn | 7 |
 | `docs-drawer-policy` | via kept only for the defaults, the committed source drawn | 6 |
+| `docs-drawer-policy` | `drawerFold` moves the first icons, not the last | 1 |
+| `docs-drawer-policy` | `drawerFold` reverses the moved icons | 2 |
+| `docs-drawer-bar` | the tail draws a Close with no context | 1 |
+| `docs-head-drawer`, drafted | `TruthLine` always marks itself line two | 12 |
+| `docs-head-drawer`, drafted | the desk row drops the bar's lead | 6 |
+| `docs-head-drawer`, drafted | `TruthLine` ignores `lineTwo` (the whole line in the drawer) | 5 |
+| `docs-head-drawer`, drafted | the desk Page details draws no truth line in the drawer | 3 |
+| `docs-head-drawer`, drafted | the phone label keeps the served ref in the drawer | 1 |
+
+The `docs-head-drawer` rows were measured on the scratch tree with the drafted wiring (30 cases). They are measured again when the held part is in.
 
 The jsdom table of states (`docs-drawer.test.tsx`, "the bar in every state") and the browser group ("the drawer's chrome
 on one or two lines") are red first and stay red until the head draws the bar: 20 of 22 jsdom rows and 4 of 4 browser

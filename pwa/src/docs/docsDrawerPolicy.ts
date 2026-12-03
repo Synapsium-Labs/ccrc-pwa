@@ -1,5 +1,6 @@
-// The session document drawer's pure decisions (native Docs reader wave 93): where the drawer's bar is drawn (D-9286), and what
-// the drawer's line two draws of the Docs head's truth line (D-9287). Ring L1 policy: pure, no React, no DOM; the words are
+// The session document drawer's pure decisions (native Docs reader wave 93): where the drawer's bar is drawn (D-9286), what the
+// drawer's line two draws of the Docs head's truth line (D-9287), and which of a phone row's own icons give way to Page details, in
+// what order (D-9288; how many is measured by the head). Ring L1 policy: pure, no React, no DOM; the words are
 // `docsText.ts`'s and `docsDrawerWords.ts`'s, which the head and the drawer draw, and nothing here spells one.
 import { parseDocsPage, type DocsTreeOk } from '../../../shared/docs';
 
@@ -49,4 +50,13 @@ export function drawerLineTwo(f: DrawerTruthFacts): DrawerLineTwo {
     size: false,
     read: false,
   };
+}
+
+/** The phone's give-way in the drawer (D-9288, the coordinator's 320 px ruling): `icons`, the page's own icons on the phone row or the
+ *  one bar in their row order (Share, Export, Reader mode; or the reader's tools, then Reader mode), with `moved` of them moved into
+ *  Page details, last first. `kept` stays on the row and `moved` keeps the row's order, which is the order Page details draws them in,
+ *  at its top. Back and the drawer's three are never in `icons`, so they never move. `moved` is clamped to the list. */
+export function drawerFold<T>(icons: readonly T[], moved: number): { readonly kept: readonly T[]; readonly moved: readonly T[] } {
+  const cut = icons.length - Math.max(0, Math.min(moved, icons.length));
+  return { kept: icons.slice(0, cut), moved: icons.slice(cut) };
 }

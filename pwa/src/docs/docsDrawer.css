@@ -52,5 +52,10 @@
 .docs-drawer .docs-compact > .docs-truth[data-line-two] .docs-fresh,
 .docs-drawer .docs-compact > .docs-truth[data-line-two] .docs-copy { min-height: var(--docs-line-h); }
 .docs-drawer .docs-compact > .docs-truth[data-line-two] .docs-copy { margin-inline-start: 1ch; }
+/* Below 600 px copy is its icon (D-9288): a whole tap, the icon centred. */
+.docs-drawer .docs-copy:has(> svg) { min-width: var(--tap-min); padding-inline: 0; }
+/* The phone's give-way (D-9288): the icons that left the row, at the top of Page details in the row's order, each a whole tap as it
+   was on the row. */
+.docs-drawer .docs-moved-icons > .docs-action { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap-min); min-height: var(--tap-min); }
 /* An address the reader refuses draws no head, so the bar is a row of the drawer's own (`drawerBarHome`). */
 .docs-drawer > .docs-drawer-bar { display: flex; flex: none; align-items: center; gap: var(--sp-1); padding-inline: var(--sp-2); }

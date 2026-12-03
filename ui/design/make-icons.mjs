@@ -83,6 +83,8 @@ const NAMES = [
   'undo-2',
   'maximize-2',
   'minimize-2',
+  // The drawer's line two below 600 px (D-9288, the coordinator's 320 px ruling): copy commit as its icon.
+  'copy',
 ];
 
 const TAGS = new Set(['path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse']);
