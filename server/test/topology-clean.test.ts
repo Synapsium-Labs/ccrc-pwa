@@ -49,7 +49,7 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync, realpathSync } from '
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { platformDeadline, scaled } from './timeScale.js';
+import { platformDeadline } from './timeScale.js';
 import {
   CANARY, EXEMPTIONS, MODES, PRIVATE_NAMES, entriesOf, entryKey, entryOf, hitsIn, maskText, pairHits,
 } from './private-names.mjs';
@@ -581,10 +581,15 @@ describe('the corpus walks carry an explicit bound', () => {
     expect(source).toMatch(/^const TREE_WALK_TIMEOUT_MS = platformDeadline\(60_000\);$/m);
   });
 
-  it('is at least 60 s, and at least the config would give, whatever the platform or mode', () => {
+  it('is at least 60 s, and at least the config would give, whatever the platform or mode', async () => {
     expect(TREE_WALK_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000);
-    // The config's own default, spelled as `vitest.config.ts` spells it.
-    expect(TREE_WALK_TIMEOUT_MS).toBeGreaterThanOrEqual(scaled(process.platform === 'darwin' ? 90_000 : 20_000));
+    // The config's own default, read from `vitest.config.ts` itself (as time-scale.test.ts reads it), never a copy of its
+    // spelling: a default raised above this bound would make the per-case bound LOWER what these cases get, and so goes red
+    // here (review 4724 F1).
+    const { default: config } = await import('../vitest.config.js');
+    const configured = config.test?.testTimeout;
+    expect(typeof configured, 'vitest.config.ts sets no numeric testTimeout').toBe('number');
+    expect(TREE_WALK_TIMEOUT_MS).toBeGreaterThanOrEqual(configured as number);
   });
 
   it('closes each of the three known corpus-walking cases of the class loop with that bound', () => {

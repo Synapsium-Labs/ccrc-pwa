@@ -10,7 +10,7 @@
 // console routes (`routedHref`, which asks `matchRoute` of the path as the browser resolves it, dot-segments and `%2e` ones too:
 // review 1466 F8),
 // and a repository document path in one of the Docs reader's four sections, which becomes the Docs reader address in the
-// programme's home project (D28), at a branch when the path ends `?ref=<branch>` (overlord wave 304, `docPathHref`). Everything
+// programme's home project (D28), at a branch when a `?ref=<branch>` follows the path (overlord wave 304, `docPathHref`). Everything
 // else stays text: `http:`, `javascript:`, `data:`, `vbscript:`, `mailto:`, a path
 // the console does not route, a protocol-relative `//host`, a path inside another word or address (review 1466 F7), a document
 // path with a `..` step or with no home project to open it in, and an `https` address that links a document outside the Docs
@@ -62,11 +62,15 @@ export function programmeSpecHref(slug: string, goals: readonly unknown[], runs:
 const DOC_REF_QUERY = '?ref=';
 
 /** The Docs reader address of a document path in item text, or null when it stays text. `docs/…/x.md?ref=<branch>` names a
- *  document that lives only on a branch, and opens at that branch when the branch is a bare ref (`sessionBranchRef`, the one
- *  reader of the grammar `?ref=` accepts); any other ref (`refs/…`, `HEAD`, a `..`, an `&` or `#`, none at all) opens the
- *  path at the default branch, never a broken address. The grammar cannot tell a branch from a tag or a sha, nor a local
- *  `origin/…` branch from the remote's: those open at that name, and the Docs reader answers one it cannot find on its own
- *  page. A path with no `?ref=` is read whole, as before. */
+ *  document that lives only on a branch, and opens at that branch when the branch is a bare ref. `sessionBranchRef`, the bare
+ *  grammar that chat and a session's Docs links already share, is the one reader of `?ref=` in item text; it is a subset of
+ *  what the Docs reader's own page address admits, which also takes a qualified ref (`refs/heads/…`, `refs/remotes/…`,
+ *  `refs/tags/…`). Here a qualified ref, and any other ref outside the bare grammar (`HEAD`, a `..`, an `&` or `#`, none at
+ *  all), opens the path at the default branch, never a broken address (review 4747 F1). The bare grammar cannot tell a branch
+ *  from a tag or a sha, nor a local `origin/…` branch from the remote's: those open at that name, and the Docs reader answers
+ *  one it cannot find on its own page. The path ends at the FIRST `?ref=`, wherever it stands, and everything after it is the
+ *  ref, so a second `?ref=` makes the ref fail the grammar and opens the path at the default branch. A path with no `?ref=` is
+ *  read whole, as before. */
 function docPathHref(text: string, homeProject: string | null): string | null {
   const q = text.indexOf(DOC_REF_QUERY);
   if (q === -1) return docHref(text, homeProject);
