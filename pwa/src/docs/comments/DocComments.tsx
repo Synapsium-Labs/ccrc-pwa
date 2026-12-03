@@ -14,7 +14,8 @@
 // history entry at the current address under `docComment`, holding a token minted for that opening, and registers a composer host
 // with the one dispatcher; `historyPlaces.ts#decidePop` decides the pop, and the host only closes. Every history act is
 // `router.ts#openComposerEntry`'s and `stepOffDeadComposerEntry`'s (the entry is a browser entry on every Docs host, so no file
-// under `docs/` touches the History object). A close that is not a pop's (Escape, Close, an accepted send) steps back once off
+// under `docs/` touches the History object). A close that is not a pop's (Escape, or the sheet's Close; an accepted send does not
+// close the composer, it stays open with the receipt and its Close is that close) steps back once off
 // its own entry, if it is still the one shown, and keeps the host until that landing, which the decider consumes. Going away
 // steps nothing (whatever unmounts this root owns that history act). A reload with the composer's entry on top loads the page
 // with no composer: the mount steps off it once (the saved text comes back when Comment is opened). The session drawer mounts this component only while it is open
