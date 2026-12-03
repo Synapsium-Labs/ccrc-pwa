@@ -413,6 +413,25 @@ describe('arming a W1a lane waits for the quiz baseline (W0-28)', () => {
     expect((await post(app, { lane: 'launch-profile', choice: 'shadow' })).statusCode).toBe(200);
   });
 
+  // Wave 311 (switch items), characterization first: each refusal's exact status and body, pinned on main before the door's
+  // answers move into `laneArmAnswer.ts#sendLaneArmRefusal`, which the switch item's act sends through too.
+  it('each refusal answers exactly this status and body', async () => {
+    const { app, coord } = await setup();
+    const gated = await post(app, { lane: 'approval-park', choice: 'live' });
+    expect([gated.statusCode, gated.json()]).toEqual([409, { ok: false, error: 'lane-gated', detail: laneArmGate('approval-park') }]);
+    const confirm = await post(app, { lane: 'roster-card', choice: 'live' });
+    expect([confirm.statusCode, confirm.json()]).toEqual([409, { ok: false, error: 'confirm-required', lane: 'roster-card',
+      confirmKey: 'roster-card:shadow:0', facts: { stored: 'shadow', updatedAt: 0, shadowLog: LANE_ARM_SHADOW_LOGS['roster-card'] } }]);
+    const missing = await post(app, { lane: 'anchor-slot', choice: 'live', confirm: 'anchor-slot:shadow:0' });
+    expect([missing.statusCode, missing.json()]).toEqual([409, { ok: false, error: 'baseline-missing', detail: LANE_ARM_TEXT.baselineMissing }]);
+    coord.db.exec('DROP TABLE lane_arm_settings');
+    const unreadable = await post(app, { lane: 'roster-card', choice: 'shadow' });
+    expect([unreadable.statusCode, unreadable.json()]).toEqual([503, { ok: false, error: 'state-unreadable', detail: expect.stringContaining('lane_arm_settings') }]);
+    const dark = await setup({ auth: false });
+    const unarmed = await post(dark.app, { lane: 'roster-card', choice: 'live', confirm: 'roster-card:shadow:0' });
+    expect([unarmed.statusCode, unarmed.json()]).toEqual([403, { ok: false, error: 'sign-in-unarmed' }]);
+  });
+
   it('the route: roster-card goes live with no baseline', async () => {
     const { app, coord } = await setup();
     expect((await post(app, { lane: 'roster-card', choice: 'live', confirm: 'roster-card:shadow:0' })).statusCode).toBe(200);
