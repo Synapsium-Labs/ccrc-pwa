@@ -249,7 +249,9 @@ describe('Settings › Automation › Shadow lanes (D-8274)', () => {
     fireEvent.click(within(screen.getByRole('group', { name: R.legend })).getByRole('radio', { name: T.live }));
     const sheet = await screen.findByRole('dialog', { name: T.confirmTitle });
     // The card gives a lane no first line of its own, so the gateway's first line is the stock one (a departure the note records).
-    expect(T.confirmLines(R.legend, null, extra)).toHaveLength(3);
+    // Fails if `extra` is dropped from the lines: they hold the sentence, and are one longer than the lines without it.
+    expect(T.confirmLines(R.legend, null, extra)).toContain(extra);
+    expect(T.confirmLines(R.legend, null, extra)).toHaveLength(T.confirmLines(R.legend, null, null).length + 1);
     for (const l of T.confirmLines(R.legend, null, extra)) expect(within(sheet).getByText(l)).toBeInTheDocument();
     expect(within(sheet).getByText(extra)).toBeInTheDocument();
   });

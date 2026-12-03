@@ -2781,7 +2781,7 @@ describe('ccrc doctor: docs', () => {
     expect(v.line, r.stdout)
       .toBe(`WARN docs: ${n} projects under ccd's projects root, ${k} served by Docs, ${u} unreadable`);
     expect(v.next)
-      .toBe(`  remedy: ccd docs-index --all | jq -r '.projects[] | select(.state=="repo-unreadable") | .project'`);
+      .toBe(`  remedy: ovd docs-index --all | jq -r '.projects[] | select(.state=="repo-unreadable") | .project'`);
     expect(r.stdout).not.toMatch(/^FAIL docs: /m);
   });
 
@@ -2856,7 +2856,7 @@ describe('ccrc doctor: docs', () => {
     plantDocsCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_UNREADABLE), []));
     const v = docsVerdict(runDoctor(home).stdout);
     expect(v.line).toBe(`WARN docs: ${n} projects under ccd's projects root, ${k} served by Docs, ${u} unreadable`);
-    expect(v.next).toMatch(/^ {2}remedy: ccd docs-index --all \| jq /);
+    expect(v.next).toMatch(/^ {2}remedy: ovd docs-index --all \| jq /);   // the proved name: the fixture's `ovd` is ours
   });
 
   it.each([

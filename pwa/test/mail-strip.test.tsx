@@ -6,7 +6,7 @@ import type { MailGate, MailSummary } from '../../shared/api';
 import {
   MAIL_GATES, MAIL_GATE_HELD_MS, MAIL_GATE_HELD_COUNT, MAIL_GATE_FRESH_MS,
 } from '../../shared/api';
-import { MailStrip, summarizeMail, heldGate } from '@overlord/ui';
+import { MailMarks, MailStrip, summarizeMail, heldGate } from '@overlord/ui';
 import { ICONS } from '../../ui/src/icons/lucide';
 import { SessionScreen } from '../src/screens/SessionScreen';
 import { applySessionMsg, createSessionStore } from '../src/stores/session';
@@ -599,5 +599,160 @@ describe('the strip names the gate holding a delivery (D-792)', () => {
       expect(heldGate(heldRow({ state: 'acked' }), NOW)).toBeNull();
       expect(heldGate(heldRow({ state: 'rejected' }), NOW)).toBeNull();
     });
+  });
+});
+
+// Desktop polish wave 221 (the coordinator's ruling on the card's mail): the overview card draws the strip with `rowsOnly`,
+// every row open under no head of its own, each titled with its one line. The chat's strip passes nothing and must stay
+// exactly as it was. RED FIRST, both ways:
+//   the chat strip opened by default, or its rows titled ................... "the chat's strip, without rowsOnly, is as it was"
+//   the card's strip with a head, a fold of its own, a row left out ........ "rowsOnly draws every row open, no head, each titled"
+//   the head's marks drifting from the one renderer ......................... "the head's marks are MailMarks"
+//   marks computed over the first rows only ................................. "the marks read every delivery"
+//   the marks starting a second clock beside the host's ..................... "MailMarks given a now starts no timer"
+//   a card mail row with no leading icon, or a chat row given one .............. "rowsOnly rows lead with the mail icon"
+//   the card's mail list a nested scroller, or the chat strip uncapped ......... "rowsOnly drops the strip height cap"
+describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
+  const MAIL = [m({ id: 1, deliveryId: 1, subject: 'first' }), m({ id: 2, deliveryId: 2, at: T0 - 10_000, subject: 'second' })];
+
+  it("the chat's strip, without rowsOnly, is as it was: a head closed by default, no row drawn, no row titled", () => {
+    const { container } = render(<MailStrip mail={MAIL} now={T0} />);
+    const head = container.querySelector('.mail-strip-head')!;
+    expect(head).toHaveAttribute('aria-expanded', 'false');
+    expect(container.querySelector('.mail-strip-row')).toBeNull();
+    expect(container.querySelector('.mail-strip--rows')).toBeNull();
+    fireEvent.click(head);
+    const rows = [...container.querySelectorAll('.mail-strip-row')];
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(r.hasAttribute('title')).toBe(false);
+  });
+
+  it('rowsOnly draws every row open, no head and no fold of its own, each titled with its one line', () => {
+    const { container } = render(<MailStrip mail={MAIL} now={T0} rowsOnly />);
+    expect(container.querySelector('.mail-strip-head')).toBeNull();
+    expect(container.querySelector('[aria-expanded]')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Mail' })).toHaveClass('mail-strip--rows');
+    const rows = [...container.querySelectorAll('.mail-strip-row')];
+    expect(rows.map((r) => r.getAttribute('title'))).toEqual(['coordinator · question · first', 'coordinator · question · second']);
+  });
+
+  // Review 4681 F1: the card's folded Mail heading draws the marks, so there is ONE renderer of them, `MailMarks`, and the
+  // chat strip's head draws it too. What this guards (review 4694 F8): the head's marks drifting from that one renderer.
+  // A faithful second copy in the head would pass it; the guard against a second copy is the single export the card uses.
+  it("the head's marks are MailMarks, the one renderer the card's Mail heading draws too", () => {
+    const mixed = [
+      m({ id: 1, deliveryId: 1, state: 'queued', attempts: 3, lastError: 'draft-present' }),
+      m({
+        id: 2, deliveryId: 2, state: 'delivered', lastGate: 'not-idle', gateCount: MAIL_GATE_HELD_COUNT,
+        gateSince: T0 - MAIL_GATE_HELD_MS - 1_000, gateAt: T0 - 10_000,
+      }),
+    ];
+    const marks = (c: Element): Element[] => [...c.querySelectorAll('.mail-strip-blocked-mark, .mail-strip-held-mark')];
+    const headMarks = marks(render(<MailStrip mail={mixed} now={T0} />).container.querySelector('.mail-strip-head')!);
+    expect(headMarks.map((e) => e.textContent)).toEqual(['blocked', 'held 1']);
+    const head = headMarks.map((e) => e.outerHTML);
+    cleanup();
+    expect(marks(render(<MailMarks mail={mixed} now={T0} />).container).map((e) => e.outerHTML)).toEqual(head);
+  });
+
+  // Review 4694 F8: the marks read EVERY delivery, so a held and a blocked delivery past the fourth row are marked; a
+  // computation over the first OVERVIEW_ROWS would miss both.
+  it('the marks read every delivery: a held and a blocked one past the fourth row are marked', () => {
+    const SIX = [
+      ...Array.from({ length: 4 }, (_, i) => m({ id: 10 + i, deliveryId: 10 + i, subject: `plain ${i}` })),
+      m({
+        id: 14, deliveryId: 14, state: 'delivered', lastGate: 'not-idle', gateCount: MAIL_GATE_HELD_COUNT,
+        gateSince: T0 - MAIL_GATE_HELD_MS - 1_000, gateAt: T0 - 10_000,
+      }),
+      m({ id: 15, deliveryId: 15, state: 'queued', attempts: 3, lastError: 'draft-present' }),
+    ];
+    const { container } = render(<MailMarks mail={SIX} now={T0} />);
+    expect([...container.querySelectorAll('.mail-strip-blocked-mark, .mail-strip-held-mark')].map((e) => e.textContent))
+      .toEqual(['blocked', 'held 1']);
+  });
+
+  // Review 4694 F4: a host that hands the marks its clock (the card's Mail section, the chat strip's head) gets no
+  // second timer from them; without one they keep their own, as the strip does.
+  it('MailMarks given a now starts no timer; without one it keeps its own', () => {
+    const real = window.setInterval;
+    let started = 0;
+    window.setInterval = ((...args: Parameters<typeof window.setInterval>) => { started += 1; return real(...args); }) as typeof window.setInterval;
+    try {
+      const given = render(<MailMarks mail={MAIL} now={T0} />);
+      expect(started, 'given a now').toBe(0);
+      given.unmount();
+      const own = render(<MailMarks mail={MAIL} />);
+      expect(started, 'without one').toBe(1);
+      own.unmount();
+    } finally {
+      window.setInterval = real;
+    }
+  });
+
+  // Review 4681 A3 (spec §2.7, list rows lead with an icon): in the card each mail row leads with the mail icon, hidden
+  // from a screen reader (the section says Mail); the chat strip's rows are as they were.
+  it('rowsOnly rows lead with the mail icon; the chat strip rows draw none', () => {
+    const card = render(<MailStrip mail={MAIL} now={T0} rowsOnly />).container;
+    const rows = [...card.querySelectorAll('.mail-strip-row')];
+    for (const r of rows) {
+      const lead = r.firstElementChild!;
+      expect(lead).toHaveClass('mail-strip-icon');
+      expect(lead).toHaveAttribute('aria-hidden', 'true');
+      expect(lead.querySelector('svg path')!.getAttribute('d')).toBe(ICONS.mail[0]![1].d);
+    }
+    cleanup();
+    const chat = render(<MailStrip mail={MAIL} now={T0} />).container;
+    fireEvent.click(chat.querySelector('.mail-strip-head')!);
+    expect(chat.querySelectorAll('.mail-strip-row')).toHaveLength(2);
+    expect(chat.querySelector('.mail-strip-row .mail-strip-icon')).toBeNull();
+  });
+
+  // Review 4681 A5: in the card the open mail list is not a nested scroller (a keyboard cannot scroll one with no
+  // focusable child in every engine); under rowsOnly the strip drops its height cap and the rows their inner scroll, so
+  // the card scrolls as a whole. The chat strip keeps both, pinned in the same stylesheet.
+  it('rowsOnly drops the strip height cap and the rows inner scroll; the chat strip keeps both', () => {
+    const css = readFileSync(path.join(import.meta.dirname, '../../ui/src/components/mail-strip.css'), 'utf8');
+    const shared = readFileSync(path.join(import.meta.dirname, '../../ui/src/primitives/collapsible-strip.css'), 'utf8');
+    const rule = (src: string, selector: string): string => {
+      const at = src.indexOf(`${selector} {`);
+      expect(at, selector).toBeGreaterThanOrEqual(0);
+      return src.slice(at, src.indexOf('}', at));
+    };
+    expect(rule(css, '.mail-strip.mail-strip--rows')).toMatch(/max-height:\s*none;/);
+    expect(rule(css, '.mail-strip.mail-strip--rows')).toMatch(/overflow:\s*visible;/);
+    // No scroll container, so its least width would be its rows' uncut text: held to the card's width.
+    expect(rule(css, '.mail-strip.mail-strip--rows')).toMatch(/min-width:\s*0;/);
+    expect(rule(css, '.mail-strip--rows .mail-strip-rows')).toMatch(/overflow-y:\s*visible;/);
+    expect(css).toMatch(/max-height:\s*min\(40vh, 320px\);/);
+    expect(rule(shared, '.mail-strip-rows,\n  .task-rows')).toMatch(/overflow-y:\s*auto;/);
+  });
+
+  // Review 4694 F1: in the card the sender is cut with an ellipsis and an artifact path breaks anywhere, so neither runs
+  // past the card (measured in the browser, `overview-card`'s long card). Those are the card's rules only: the chat strip
+  // names neither in its own sheet, so its rows are as they were.
+  it("the card cuts its sender and breaks its artifact paths; the chat strip's sheet does neither", () => {
+    const card = readFileSync(path.join(import.meta.dirname, '../src/inspector/overview.css'), 'utf8');
+    const ui = readFileSync(path.join(import.meta.dirname, '../../ui/src/components/mail-strip.css'), 'utf8');
+    const rule = (src: string, selector: string): string => {
+      const at = src.indexOf(`${selector} {`);
+      expect(at, selector).toBeGreaterThanOrEqual(0);
+      return src.slice(at, src.indexOf('}', at));
+    };
+    const from = rule(card, '.overview .mail-strip--rows .mail-strip-from');
+    expect(from).toMatch(/min-width:\s*0;/);
+    expect(from).toMatch(/overflow:\s*hidden;/);
+    expect(from).toMatch(/text-overflow:\s*ellipsis;/);
+    expect(from).not.toMatch(/flex:\s*none;/);
+    expect(rule(card, '.overview .mail-strip--rows .mail-strip-artifacts')).toMatch(/overflow-wrap:\s*anywhere;/);
+    // Every card rule naming the sender or the artifacts is the card strip's.
+    const selectors = card.split('}').map((b) => {
+      const end = b.lastIndexOf('*/', b.indexOf('{'));
+      return b.slice(end < 0 ? 0 : end + 2, b.indexOf('{')).trim();
+    })
+      .flatMap((s) => s.split(/,(?![^(]*\))/).map((x) => x.trim())).filter((s) => /mail-strip-(from|artifacts)\b/.test(s));
+    expect(selectors.length).toBeGreaterThan(1);
+    for (const s of selectors) expect(s, s).toMatch(/^\.overview \.mail-strip--rows /);
+    expect(ui).not.toMatch(/text-overflow/);
+    expect(ui).not.toMatch(/overflow-wrap:\s*anywhere/);
   });
 });

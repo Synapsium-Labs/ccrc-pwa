@@ -18,7 +18,7 @@
 import {
   GATEWAY_IDENTITY_RE, GATEWAY_SERVICES, GATEWAY_TOOLS, HAND_LAUNCH_ID_RE, type GatewayService, type GatewayTool, type GatewayWord, type LaunchRecord,
 } from '../../../shared/gateway.js';
-import type { KitEntry, KitPin } from '../../../shared/kit.js';
+import { KIT_LANE_WORDS, type KitEntry, type KitPin } from '../../../shared/kit.js';
 import type { AttributionRead, AttributionRefusal } from '../coord/openRun.js';
 import { LINEAR_OPS } from '../linear/ops.js';
 import { budgetAfter, gatewayBudgetTake, type BudgetState, type BudgetVerdict } from './gatewayBudget.js';
@@ -39,9 +39,13 @@ export interface GatewayFacts {
   budget: BudgetVerdict;
 }
 
+/** The words the checks before the lane can answer: every gateway word but the budget's (decided after the lane, in live only) and
+ *  the shadow word itself. The shadow verdict's `would` is one of these or a pass, so the type keeps `gateway-budget` out of it. */
+export type CheckedWord = Exclude<GatewayWord, 'gateway-budget' | 'gateway-shadow'>;
+
 export type GatewayVerdict =
   | { kind: 'pass'; tool: GatewayTool }
-  | { kind: 'shadow'; would: 'pass' | GatewayWord }
+  | { kind: 'shadow'; would: 'pass' | CheckedWord }
   | { kind: 'refused'; word: GatewayWord | AttributionRefusal; retryAfterS?: number };
 
 /** The facts about the launch alone (who, the credential, the record, the kit): what both doors check, the tools door with no
@@ -53,19 +57,28 @@ const names = (entries: readonly KitEntry[], pkg: string): boolean => entries.so
 
 /** The kit check: the word, or null when the kit names the service's package. A fleet launch's kit is its pin (absent: no kit
  *  names it; unmeasured, or no pin handed over at all: not measured); a hand launch's is its record's entries (none: no kit). */
-function kitWord(f: GatewayLaunchFacts, record: LaunchRecord, pkg: string): GatewayWord | null {
+function kitWord(f: GatewayLaunchFacts, record: LaunchRecord, pkg: string): CheckedWord | null {
   if (f.launch.kind === 'hand') return record.entries !== null && names(record.entries, pkg) ? null : 'kit-lacks-service';
   if (f.pin === null || f.pin.kind === 'unmeasured') return 'kit-unmeasured';
   if (f.pin.kind === 'absent') return 'kit-lacks-service';
-  return names(f.pin.value.entries, pkg) ? null : 'kit-lacks-service';
+  return pinComposed(f.pin.value) && names(f.pin.value.entries, pkg) ? null : 'kit-lacks-service';
+}
+
+/** True when the pin's launch composed its entries: mode `live`, and a record that is `ok` or a bare lane word (a fact of the lane,
+ *  which ccd's `_kit_pin_read` reads as `ok` and the spawn re-checks). A shadow pin's entries are a prediction (a shadow launch
+ *  composes nothing), and a refusal record means the launch did not load them; the record is compared WHOLE, so a lane word that
+ *  carries a detail is no lane word, as in ccd. */
+function pinComposed(pin: KitPin): boolean {
+  if (pin.mode !== 'live') return false;
+  return pin.record === 'ok' || (pin.recordDetail === null && (KIT_LANE_WORDS as readonly string[]).includes(pin.record));
 }
 
 /** A hand launch (`ccrc run`) may only read: its write tools are refused before any Linear call (the Linear programme's ruling). */
 const handWrite = (f: GatewayLaunchFacts, tool: GatewayTool): boolean => f.launch.kind === 'hand' && tool.write;
 
 /** Every check before the lane, in order: the first gateway word, the attribution's own word, or the tool when all hold. */
-type Checked = { kind: 'word'; word: GatewayWord } | { kind: 'identity'; word: AttributionRefusal } | { kind: 'tool'; tool: GatewayTool };
-const word = (w: GatewayWord): { kind: 'word'; word: GatewayWord } => ({ kind: 'word', word: w });
+type Checked = { kind: 'word'; word: CheckedWord } | { kind: 'identity'; word: AttributionRefusal } | { kind: 'tool'; tool: GatewayTool };
+const word = (w: CheckedWord): { kind: 'word'; word: CheckedWord } => ({ kind: 'word', word: w });
 
 /** The launch's own checks, in order: the attribution, the credential presented, the record, the digest. The record when all
  *  hold. Both doors ask exactly these, so there is one order. */

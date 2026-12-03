@@ -1,7 +1,9 @@
 // `ccd/ccrc-second-names`, the one decider for the second command names (the rebrand to Overlord, phase 3 PR B; spec
 // 2026-11-29 §5, rules 1 and 4), measured on its own: each verdict arm and each acting arm that the install, uninstall
 // and doctor suites do not reach. Rule 4 is the point of most of them: a file the decider did not place is never
-// replaced, and a name whose old name is not installed is owed nothing, so nothing there is refused or touched.
+// replaced, and a name whose old name is not installed is owed nothing, so nothing there is refused or touched (an
+// unreadable dangling link reads `unmeasured` and is refused instead). The last describe holds the `name` verb (the
+// rebrand's text phase): the name a reader prints for a command, the second one only on `ours`.
 //
 // Fixture HOMEs only. The decider runs under the absolute Bash with doctor's contained PATH (fixture directories only),
 // into which each case links the real `ln`, `rm` and, unless it measures the unread arm, `readlink`.
@@ -178,5 +180,70 @@ describe('ccrc-second-names: the decider\'s arms, one case each (rebrand phase 3
     expect(p.out).not.toContain('REFUSED');
     expect(() => lstatSync(join(b.bin, 'overlord'))).toThrow();
     expect(readlinkSync(join(b.bin, 'ccrc')), 'the old name is never touched').toBe('gone');
+  });
+});
+
+/** `name <old> <bin>`, read only: one line, the name, and nothing else. */
+const nameOf = (b: Box, old: string, bin = b.bin): Ran => {
+  const r = spawnSyncGroup(BASH, [DECIDER, 'name', old, bin], { env: b.env, encoding: 'utf8', timeout: 30_000 });
+  return { code: r.status ?? -1, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+};
+
+describe('ccrc-second-names name: the name a text prints is the second one only where it is proved ours (rebrand phase 3, the text)', () => {
+  it('ours: each second name that is our link to its installed old name is printed', () => {
+    const b = box('ccrc-sn-name-ours-', ['ccrc', 'ccd', 'ccrc-api']);
+    for (const [o, n] of [['ccrc', 'overlord'], ['ccd', 'ovd'], ['ccrc-api', 'overlord-api']] as const) symlinkSync(o, join(b.bin, n));
+    expect(nameOf(b, 'ccrc')).toEqual({ code: 0, out: 'overlord\n' });
+    expect(nameOf(b, 'ccd')).toEqual({ code: 0, out: 'ovd\n' });
+    expect(nameOf(b, 'ccrc-api')).toEqual({ code: 0, out: 'overlord-api\n' });
+  });
+
+  it('foreign: a file, a link to another file, or a dangling link at an owed second name prints the old name, and nothing is touched', () => {
+    const b = box('ccrc-sn-name-foreign-', ['ccrc', 'ccd', 'ccrc-api']);
+    const body = '#!/bin/sh\necho someone else\n';
+    writeFileSync(join(b.bin, 'overlord-api'), body, { mode: 0o755 });
+    writeFileSync(join(b.home, 'other'), body, { mode: 0o755 });
+    symlinkSync(join(b.home, 'other'), join(b.bin, 'overlord'));
+    symlinkSync('/opt/somewhere-else', join(b.bin, 'ovd'));
+    for (const n of ['overlord', 'ovd', 'overlord-api']) expect(verdict(b, n), n).toBe('foreign');
+    expect(nameOf(b, 'ccrc')).toEqual({ code: 0, out: 'ccrc\n' });
+    expect(nameOf(b, 'ccd')).toEqual({ code: 0, out: 'ccd\n' });
+    expect(nameOf(b, 'ccrc-api')).toEqual({ code: 0, out: 'ccrc-api\n' });
+    expect(readFileSync(join(b.bin, 'overlord-api'), 'utf8')).toBe(body);
+    expect(readlinkSync(join(b.bin, 'overlord'))).toBe(join(b.home, 'other'));
+    expect(readlinkSync(join(b.bin, 'ovd'))).toBe('/opt/somewhere-else');
+  });
+
+  it('absent, idle, stale and unmeasured each print the old name, and the read places nothing', () => {
+    const absent = box('ccrc-sn-name-absent-', ['ccrc', 'ccd', 'ccrc-api']);
+    expect(verdict(absent, 'ovd')).toBe('absent');
+    for (const o of ['ccrc', 'ccd', 'ccrc-api']) expect(nameOf(absent, o)).toEqual({ code: 0, out: `${o}\n` });
+    for (const n of ['overlord', 'ovd', 'overlord-api']) expect(existsSync(join(absent.bin, n)), n).toBe(false);
+
+    const idle = box('ccrc-sn-name-idle-', []);
+    expect(verdict(idle, 'ovd')).toBe('idle');
+    expect(nameOf(idle, 'ccd')).toEqual({ code: 0, out: 'ccd\n' });
+
+    const stale = box('ccrc-sn-name-stale-', []);
+    symlinkSync('ccd', join(stale.bin, 'ovd'));
+    expect(verdict(stale, 'ovd')).toBe('stale');
+    expect(nameOf(stale, 'ccd')).toEqual({ code: 0, out: 'ccd\n' });
+    expect(readlinkSync(join(stale.bin, 'ovd')), 'a read removes nothing').toBe('ccd');
+
+    const unread = box('ccrc-sn-name-unread-', ['ccd'], false);
+    symlinkSync('gone', join(unread.bin, 'ovd'));
+    expect(verdict(unread, 'ovd')).toBe('unmeasured');
+    expect(nameOf(unread, 'ccd')).toEqual({ code: 0, out: 'ccd\n' });
+  });
+
+  it('bad usage exits 2 and prints no name: an old name the decider does not pair, an empty bin, a missing argument', () => {
+    const b = box('ccrc-sn-name-usage-', ['ccd']);
+    for (const r of [nameOf(b, 'tmux'), nameOf(b, 'ovd'), nameOf(b, 'ccd', '')]) {
+      expect(r.code).toBe(2);
+      expect(r.out).toMatch(/^usage: ccrc-second-names place\|remove\|check <bin dir>\n {7}ccrc-second-names name <old name> <bin dir>\n$/);
+    }
+    const short = spawnSyncGroup(BASH, [DECIDER, 'name', 'ccd'], { env: b.env, encoding: 'utf8', timeout: 30_000 });
+    expect(short.status).toBe(2);
+    expect(short.stdout).toBe('');
   });
 });

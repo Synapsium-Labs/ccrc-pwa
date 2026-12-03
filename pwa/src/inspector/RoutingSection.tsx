@@ -15,7 +15,8 @@ import { InspectorSection } from './InspectorSection';
 import { useSessionDoor } from './sessionDoor';
 import { useInspectorSession } from './useInspectorSession';
 
-export function RoutingSection(): ReactNode {
+/** `fold`: the overview card's section, folding from its heading (wave H); absent, the suites' open section. */
+export function RoutingSection({ fold = false }: { fold?: boolean } = {}): ReactNode {
   const session = useInspectorSession();
   const roster = useFleetStore((s) => s.roster);
   // Inert, and marked so, until the session screen can run them (console speed C1, review 1464 F4).
@@ -75,7 +76,7 @@ export function RoutingSection(): ReactNode {
     }
   });
   return (
-    <InspectorSection id="routing" title="Routing">
+    <InspectorSection id="routing" title="Routing" fold={fold ? 'routing' : undefined}>
       <p className="insp-routing-row">{nodes}</p>
     </InspectorSection>
   );

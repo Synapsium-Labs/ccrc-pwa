@@ -219,17 +219,25 @@ describe('the layers', () => {
 
   it('the add picker offers store packages not already in the layer, never ccrc, sorted', () => {
     const store = [pkg({ name: 'pkg-c@market-a' }), pkg({ name: 'ccrc' }), pkg({ name: 'pkg-a@market-a' }), pkg({ name: 'pkg-b@market-a' })];
-    expect(addChoicesOf(store, ['pkg-b@market-a'], [trustedA]).map((c) => c.name)).toEqual(['pkg-a@market-a', 'pkg-c@market-a']);
+    expect(addChoicesOf(store, ['pkg-b@market-a'], [trustedA]).map((c) => c.name)).toEqual(['ccrc-linear', 'pkg-a@market-a', 'pkg-c@market-a']);
+  });
+
+  // Task 10: a gateway service's package is built in, so the picker offers it beside the store's, marked, and once.
+  it('the picker offers each gateway service package, labelled "gateway service", unless the layer holds it, and once if the store holds a row of its name', () => {
+    const svc = addChoicesOf([], [], [trustedA]);
+    expect(svc).toEqual([{ name: 'ccrc-linear', label: 'ccrc-linear (gateway service)' }]);
+    expect(addChoicesOf([], ['ccrc-linear'], [trustedA])).toEqual([]);
+    expect(addChoicesOf([pkg({ name: 'ccrc-linear' })], [], [trustedA]).map((c) => c.label)).toEqual(['ccrc-linear (gateway service)']);
   });
 
   // F4: an untrusted package is marked in the picker, and a package that names no marketplace is never offered.
   it('the picker marks a package of an untrusted source and never offers one whose key names no marketplace', () => {
     const store = [pkg({ name: 'pkg-a@market-a' }), pkg({ name: 'pkg-b@market-b', source: 'market-b' }), pkg({ name: 'pkg-q', source: '' }), pkg({ name: 'pkg-u@market-u', source: 'market-u' })];
     const choices = addChoicesOf(store, [], [trustedA, untrustedB, noName]);
-    expect(choices.map((c) => c.name)).toEqual(['pkg-a@market-a', 'pkg-b@market-b', 'pkg-u@market-u']);
-    expect(choices[0]!.label).toBe('pkg-a@market-a');
-    expect(choices[1]!.label).toContain('not trusted');
-    expect(choices[2]!.label, 'a source the store does not list is not trusted').toContain('not trusted');
+    expect(choices.map((c) => c.name)).toEqual(['ccrc-linear', 'pkg-a@market-a', 'pkg-b@market-b', 'pkg-u@market-u']);
+    expect(choices[1]!.label).toBe('pkg-a@market-a');
+    expect(choices[2]!.label).toContain('not trusted');
+    expect(choices[3]!.label, 'a source the store does not list is not trusted').toContain('not trusted');
   });
 
   it('one sentence marks an untrusted package and points at the source\'s Trust control; a nameless source says it cannot be trusted here', () => {

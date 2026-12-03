@@ -4312,7 +4312,8 @@ _reg_purge() {   # id -> rm -f every "$REG/$id.<field>" registry file for id
   # instead of a project directory name. Removed explicitly here, through `hf` and
   # never the glob loop's own variable (a second unlink through that one is a second
   # canonical write on the compaction card's allow-list), so the guard stays one rule.
-  for hf in "$REG/$id.hookstate.json" "$REG/$id.turn.json" "$REG/kit/run/$id.settings.json" "$REG/kit/run/$id.instructions.md"; do rm -f "$hf" || _reg_purge_unremoved "$hf"; done
+  # The launch credential's value, `$REG/kit/cred/<id>`, goes with them (its digest record, `$id.launchcred`, is the glob's).
+  for hf in "$REG/$id.hookstate.json" "$REG/$id.turn.json" "$REG/kit/run/$id.settings.json" "$REG/kit/run/$id.instructions.md" "$REG/kit/cred/$id"; do rm -f -- "$hf" || _reg_purge_unremoved "$hf"; done
   _usage_purge "$id"   # its three sidecar removals are tracked too — see its own header
   _door_purge "$id"   # the door process's directory, $REG/.door/<id>/ (ccd/lib/door.sh): its four named files and the empty directory
   rm -f "$REG/$id.reaping" || _reg_purge_unremoved "$REG/$id.reaping"
@@ -26658,7 +26659,7 @@ _advisor_spawn_compose() {   # id launchflags -> sets ADVISOR_SPAWN_FLAGS; write
 # the pane, and a refusal journals `kit-live-refused <id>: <word>[:<detail>]` and starts no pane: `ccrc-package-absent`,
 # `package-absent:<name>`, `lane-env-unreadable` (read again from the CURRENT wrapper's config directory: a swap moves the lane),
 # `kit-flags-conflict`, `home-instructions-unreadable` and `home-instructions-dropped:workdir-outside-home` (below),
-# `kit-settings-unmergeable` (the merge or the file write failed), then, on a later spawn, `kit-pin-mismatch`
+# `kit-settings-unmergeable` (the merge or the file write failed), `launch-credential-unwritten` (`_kit_cred_mint`), then, on a later spawn, `kit-pin-mismatch`
 # (entries off their digest, or a standing route that is not the pin; a missing route is none) and `kit-pin-unreadable`. A first
 # launch pins either way, with the word as its record, so every later spawn of that pin refuses the same word (K8), except a LANE word
 # (`KIT_LANE_WORDS`: `lane-env-unreadable`, `home-instructions-unreadable`, `kit-settings-unmergeable`, and the bare
@@ -26675,9 +26676,10 @@ _advisor_spawn_compose() {   # id launchflags -> sets ADVISOR_SPAWN_FLAGS; write
 # exists and the workdir is not under HOME. A profile that keeps its own setting sources (the Overlord's) takes neither: it never loads
 # a lane's instructions file today, so its kit launch does not either (review 4574 F1).
 KIT_STORE_DIR="$HOME/.ccrc/kit"
-KIT_RECORD_WORDS="package-absent ccrc-package-absent lane-env-unreadable route-kit-malformed kit-pin-mismatch kit-pin-unreadable kit-pin-missing kit-vocab-unavailable kit-settings-unmergeable kit-flags-conflict home-instructions-dropped home-instructions-unreadable"   # `KIT_LAUNCH_WORDS` (shared/kit.ts), the words a pin's `record` may carry beside `ok`; held equal by kit-pin-compose-parity.test.ts
+KIT_SERVICE_ENTRIES=" ccrc-linear=builtin "   # the gateway services' built-in entries (`GATEWAY_SERVICES`, shared/gateway.ts; held equal by kit-pin-compose-parity.test.ts): ccrc's own, no directory in the store, so no `--plugin-dir` and never `package-absent`; `builtin` in the digest is `ccrc`'s alone
+KIT_RECORD_WORDS="package-absent ccrc-package-absent lane-env-unreadable route-kit-malformed kit-pin-mismatch kit-pin-unreadable kit-pin-missing kit-vocab-unavailable kit-settings-unmergeable kit-flags-conflict home-instructions-dropped home-instructions-unreadable launch-credential-unwritten"   # `KIT_LAUNCH_WORDS` (shared/kit.ts), the words a pin's `record` may carry beside `ok`; held equal by kit-pin-compose-parity.test.ts
 KIT_INSTRUCTIONS_HEADER="Contents of the lane's CLAUDE.md (user's private global instructions for all projects):"   # the label a lane's own instructions file had while the user source was on (Kit W3, M8); the copy's first line
-KIT_LANE_WORDS="lane-env-unreadable home-instructions-dropped home-instructions-unreadable kit-settings-unmergeable"   # `KIT_LANE_WORDS` (shared/kit.ts): facts of the LANE, not of the pin; a live pin recording one is read as ok here, and the spawn re-checks the current lane (Kit W3). A record with a `:detail` is no lane word (review 4574 F6: `home-instructions-dropped:workdir-outside-home` is the box's and the workdir's, the same on every lane), so both readers test the WHOLE record
+KIT_LANE_WORDS="lane-env-unreadable home-instructions-dropped home-instructions-unreadable kit-settings-unmergeable launch-credential-unwritten"   # `KIT_LANE_WORDS` (shared/kit.ts): facts of the LANE (or of the box at that moment: a credential write), not of the pin; a live pin recording one is read as ok here, and the spawn re-checks the current lane (Kit W3). A record with a `:detail` is no lane word (review 4574 F6: `home-instructions-dropped:workdir-outside-home` is the box's and the workdir's, the same on every lane), so both readers test the WHOLE record
 _kit_entries_digest() {   # "name=version,…" -> the sha256 hex `kitDigestOf` computes (JSON of [{name, version, builtin}] in name order, no newline)
   jq -rn --arg l "$1" '[$l | split(",")[] | split("=") | {name: .[0], version: .[1], builtin: (.[0] == "ccrc" and .[1] == "builtin")}] | sort_by(.name) | tojson' 2>/dev/null \
     | tr -d '\n' | _plat_sha256 | cut -d' ' -f1
@@ -26694,6 +26696,26 @@ _kit_refused() {   # id record -> journal one kit-live-refused line (the caller 
 }
 _kit_live_journal() {   # id digest -> one kit-live line, names and counts only (never a value of the lane env)
   echo "$(date '+%F %T') kit-live $1: ${KIT_LIVE_NOTE%%|*} (${2:0:12}); ${KIT_LIVE_NOTE#*|}" >> "$REG/swap.log"
+}
+# THE LAUNCH CREDENTIAL (Kit W4, spec §5): one random value per live launch, so a gateway call names one launch and not a name any
+# session can type. Attribution and an accident guard on one Unix user, not a wall: any process of that user can read another's files.
+# The value (32 bytes of /dev/urandom, base64url, no padding: 43 characters) goes to `$REG/kit/cred/<id>` (directory 0700, file 0600,
+# a temp file in that directory, then renamed), straight from the pipe: it is never a shell variable, an argument, or a journal line.
+# Then its sha256 goes to the record the server re-reads at each call: `$REG/<id>.launchcred` for a fleet launch, and
+# `$REG/kit/run/<id>.launchcred` with the route's `entries=` for a hand run (`kit-run`, which has no registry row). Each launch replaces
+# both whole, so a relaunch stops the old value at once. A failure leaves neither file: the caller refuses `launch-credential-unwritten`.
+# The `mkdir -p` and `mktemp` follow a link standing at `$REG/kit/cred` or `$REG/kit`, as the composer's do (`_kit_live_compose`).
+_kit_cred_mint() {   # id [entries] -> rc 0 iff a fresh value and its digest record both stand; rc 1 leaves neither. Entries: a hand run's
+  local id="$1" dir="$REG/kit/cred" rec="$REG/$1.launchcred" tmp="" dg now
+  [[ -z "${2-}" ]] || rec="$REG/kit/run/$id.launchcred"   # chosen by the caller, never by the id's shape: a project may be named `hand`
+  printf -v now '%(%s)T' -1
+  { (umask 077; mkdir -p "$dir") && chmod 700 "$dir" && tmp=$(umask 077; mktemp "$dir/.$id.XXXXXX") \
+    && head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n' > "$tmp" && LC_ALL=C grep -qxE '[A-Za-z0-9_-]{43}' "$tmp" \
+    && dg=$(_plat_sha256 "$tmp" | cut -d' ' -f1) && [[ "$dg" =~ ^[0-9a-f]{64}$ ]] && mv -f "$tmp" "$dir/$id" && tmp="" \
+    && if [[ -n "${2-}" ]]; then
+         tmp=$(umask 077; mktemp "$REG/kit/run/.$id.XXXXXX") && printf '%s' "v=1 digest=$dg at=$now entries=$2" > "$tmp" && mv -f "$tmp" "$rec"
+       else _reg_set "$id" launchcred "v=1 digest=$dg at=$now"; fi; } 2>/dev/null \
+    || { [[ -z "$tmp" ]] || rm -f -- "$tmp"; rm -f -- "$dir/$id" "$rec" 2>/dev/null; return 1; }
 }
 _kit_pin_read() {   # id -> rc 1: no pin. Else rc 0, and KIT_MODE (shadow|live), KIT_DIGEST, KIT_LIST, KIT_CV; KIT_BAD = why a shadow pin does not hold; KIT_WHY = a live pin's refusal word (a pin too torn to say its mode is `live` here: it refuses)
   local id="$1" pin="" route="" rec role w d vrc=1 prc=1 rok=1
@@ -26758,7 +26780,7 @@ _kit_live_compose() {   # id wrapper launchflags ccrc-version "name=version,…"
   dirs+=("$REG/kit/ccrc/$cv")
   IFS=, read -ra ents <<< "$5"
   for e in "${ents[@]}"; do
-    name="${e%%=*}"; [[ "$name" == ccrc ]] && continue
+    name="${e%%=*}"; [[ "$name" == ccrc || "$KIT_SERVICE_ENTRIES" == *" $e "* ]] && continue
     pkg="$KIT_STORE_DIR/$name/${e#*=}"
     [[ -d "$pkg" ]] || { KIT_WHY="package-absent:$name"; return 1; }
     dirs+=("$pkg")
@@ -26858,8 +26880,10 @@ _kit_spawn_compose() {   # id wrapper launchflags -> KIT_SPAWN_FLAGS; the pin at
       return 0
     fi
     # A live pin decides every spawn: the record its first launch kept, then the package directories and the lane, read again here.
+    rm -f -- "$REG/kit/cred/$id" "$REG/$id.launchcred"   # the last launch's credential ends here, so a spawn refused below leaves none standing
     [[ -z "$KIT_WHY" ]] || { _kit_refused "$id" "$KIT_WHY"; return 1; }
     _kit_live_compose "$id" "$wrapper" "$3" "$KIT_CV" "$KIT_LIST" || { _kit_refused "$id" "$KIT_WHY"; return 1; }
+    _kit_cred_mint "$id" || { _kit_refused "$id" launch-credential-unwritten; return 1; }   # last, so a refused spawn mints nothing
     _kit_live_journal "$id" "$KIT_DIGEST"; return 0
   fi
   _reg_get_to route "$id" kit 2>/dev/null || route=""
@@ -26880,7 +26904,10 @@ _kit_spawn_compose() {   # id wrapper launchflags -> KIT_SPAWN_FLAGS; the pin at
   { IFS= read -r cv < "$REG/kit/ccrc/current"; } 2>/dev/null || cv=""
   [[ "$cv" =~ ^[0-9a-f]{12}$ && -d "$REG/kit/ccrc/$cv" ]] || cv="-"
   if [[ "$mode" == live ]]; then
+    # The credential is minted once the compose passed and before the pin, so a failure is the pin's record like any other word
+    # (a lane word: the next spawn mints again); a pin that cannot be written takes the fresh pair back with it (below).
     _kit_live_compose "$id" "$wrapper" "$3" "$cv" "$list" || rec="$KIT_WHY"
+    [[ "$rec" != ok ]] || _kit_cred_mint "$id" || rec=launch-credential-unwritten
   else
     # SHADOW asks the live arm's own read-only rules (`_kit_live_compose … check`, A2: the one place they live) and records the word
     # a live launch WOULD refuse with; it composes nothing and refuses nothing. Only a launch that passes them has counts to name.
@@ -26889,14 +26916,14 @@ _kit_spawn_compose() {   # id wrapper launchflags -> KIT_SPAWN_FLAGS; the pin at
     if [[ "$rec" == ok ]]; then
       dirs+=("$REG/kit/ccrc/$cv")
       hooks=$(jq -r '.hooks | if type == "object" then length else 0 end' "$REG/kit/ccrc/$cv/ccrc-launch-settings.json" 2>/dev/null) || hooks=0
-      for e in "${ents[@]}"; do name="${e%%=*}"; [[ "$name" == ccrc ]] || dirs+=("$KIT_STORE_DIR/$name/${e#*=}"); done
+      for e in "${ents[@]}"; do name="${e%%=*}"; [[ "$name" == ccrc || "$KIT_SERVICE_ENTRIES" == *" $e "* ]] || dirs+=("$KIT_STORE_DIR/$name/${e#*=}"); done
       cfg=$(_ccrc_cfg_dir "$wrapper" 2>/dev/null) || cfg=""
       [[ ! -e "$cfg/settings.json" && ! -L "$cfg/settings.json" ]] || envkeys=$(jq -r '(.env // {}) | length' "$cfg/settings.json" 2>/dev/null) || envkeys=0
     fi
   fi
   printf -v now '%(%s)T' -1
   _reg_set "$id" kitpin "v=1 mode=$mode role=$role digest=$digest entries=$list ccrc=$cv at=$now record=$rec" \
-    || { [[ "$mode" == live ]] && { _kit_refused "$id" kit-pin-unreadable; return 1; }; echo "$(date '+%F %T') kit-shadow-refused $id: the pin could not be written" >> "$REG/swap.log"; return 0; }
+    || { [[ "$mode" == live ]] && { rm -f -- "$REG/kit/cred/$id" "$REG/$id.launchcred"; _kit_refused "$id" kit-pin-unreadable; return 1; }; echo "$(date '+%F %T') kit-shadow-refused $id: the pin could not be written" >> "$REG/swap.log"; return 0; }
   if [[ "$mode" == live ]]; then
     [[ "$rec" == ok ]] || { _kit_refused "$id" "$rec"; return 1; }
     _kit_live_journal "$id" "$digest"; return 0
@@ -45964,20 +45991,28 @@ cmd_kit_run() {   # --kit <v1:live:plain:…> --wrapper <lane> --workdir <dir>
   # the one write verb of the kit lane that is not server-composed. `ccrc run` asks the server for the route value
   # (`GET /api/kit/route`, `kitHandRouteOf`) and execs this in the person's own terminal. It composes the launch with the live
   # arm's own composer (`_kit_live_compose`, for a hand id `hand-<12 hex>` that has no registry row, the workdir passed in), so
-  # every rule and refusal is the fleet's; writes ONLY under `$REG/kit/run/` (the composer's 0600 files), and then execs the
-  # lane's launcher in the workdir with `--settings <that file> --setting-sources project,local` and one `--plugin-dir` per
-  # package, and no `--dangerously-skip-permissions`: the person answers their own prompts. No home is written (R7), and run
-  # by hand without this verb, Claude Code loads its home as before.
+  # every rule and refusal is the fleet's; writes ONLY under `$REG/kit/run/` (the composer's 0600 files) and `$REG/kit/cred/`
+  # (the launch credential, `_kit_cred_mint`: its value, and `$REG/kit/run/<hid>.launchcred` with the route's entries), and then runs
+  # the lane's launcher in the workdir with `--settings <that file> --setting-sources project,local` and one `--plugin-dir` per
+  # package, `CCRC_LAUNCH_ID=<hid>` in its environment (`ccrc-mcp` reads it), and no `--dangerously-skip-permissions`: the person
+  # answers their own prompts. No home is written (R7), and run by hand without this verb, Claude Code loads its home as before.
+  # THE LAUNCHER IS A CHILD, NOT AN EXEC, so the credential ends with the run: an EXIT trap removes exactly its two files, and the
+  # verb exits with the launcher's own status. The person's terminal behaves as under an exec: the child stays in this process
+  # group (no job control here, so the terminal's foreground group), its stdin is the terminal (an explicit `0<&0`, since an async
+  # command's default stdin is /dev/null), and it gets back the SIGINT and SIGQUIT an async command starts ignoring. It is async
+  # only so a SIGTERM or SIGHUP sent to this process alone reaches it: bash runs a trap only after a FOREGROUND child ends, so
+  # those two are forwarded while `wait` stands; a Ctrl-C reaches the whole group, the launcher with it, and is not forwarded (it
+  # would arrive twice). A SIGKILL of this process leaves the pair standing: the sweep below takes it after 8 days.
   # THE PERSON'S, NEVER A SESSION'S: it refuses inside a Claude Code session (`CLAUDECODE` set), as `ccrc auth` does, and a
   # dispatched child is refused it by its deny file (`CHILD_SCOPE_DENY_CCD_VERBS`, shared/api.ts) and the hook's child arm. A
   # speed bump, not a wall (`env -u CLAUDECODE` runs past it).
   # ITS OWN OLD FILES: a hand id has no registry row, so `_reg_purge` never sees its files. Before writing, it removes the
-  # REGULAR files in that one directory named `hand-<12 hex>.settings.json` or `hand-<12 hex>.instructions.md` (the composer's
-  # copy of a lane's own CLAUDE.md) whose age is at least 8 days (`-mtime +7` counts whole days). The sweep follows no link and
-  # removes none (`find -P -maxdepth 1 -type f`, and it skips a `$REG/kit/run` that is itself a link); the composer's write does
+  # REGULAR files in `$REG/kit/run` named `hand-<12 hex>.settings.json`, `hand-<12 hex>.instructions.md` (the composer's
+  # copy of a lane's own CLAUDE.md) or `hand-<12 hex>.launchcred`, and in `$REG/kit/cred` named `hand-<12 hex>` (a credential a
+  # killed run left), whose age is at least 8 days (`-mtime +7` counts whole days). The sweep follows no link and
+  # removes none (`find -P -maxdepth 1 -type f`, and it skips a directory that is itself a link); the composer's write does
   # not make that promise: its `mkdir -p` follows a link standing at `$REG/kit/run` or `$REG/kit`, which no session may write.
-  # Legitimately a second cleaner beside `_reg_purge`: that one is keyed by a registry row, which a hand run never has. No launch
-  # credential yet (the gateway wave designs its server side).
+  # Legitimately a second cleaner beside `_reg_purge`: that one is keyed by a registry row, which a hand run never has.
   [[ -z "${CLAUDECODE:-}" ]] || die "kit-run-operator-only: a Claude Code session may not start a hand run; nothing was written"
   local kit="" wrapper="" workdir="" cv="" hid="" f list="" run="$REG/kit/run"
   while [[ $# -gt 0 ]]; do
@@ -46000,15 +46035,40 @@ cmd_kit_run() {   # --kit <v1:live:plain:…> --wrapper <lane> --workdir <dir>
   [[ "$cv" =~ ^[0-9a-f]{12}$ ]] || die "kit-run: ccrc-package-absent: no ccrc package is staged on this box; nothing was written"
   hid="hand-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
   [[ "$hid" =~ ^hand-[0-9a-f]{12}$ ]] || die "kit-run: no hand id could be made"
-  if [[ -d "$run" && ! -L "$run" ]]; then
+  local d re
+  for d in "$run" "$REG/kit/cred"; do
+    [[ -d "$d" && ! -L "$d" ]] || continue
+    re='^hand-[0-9a-f]{12}\.(settings\.json|instructions\.md|launchcred)$'; [[ "$d" == "$run" ]] || re='^hand-[0-9a-f]{12}$'
     while IFS= read -r -d '' f; do
-      [[ "${f##*/}" =~ ^hand-[0-9a-f]{12}\.(settings\.json|instructions\.md)$ ]] && rm -f -- "$f"
-    done < <(find -P "$run" -maxdepth 1 -type f -name 'hand-*' -mtime +7 -print0 2>/dev/null)
-  fi
+      [[ "${f##*/}" =~ $re ]] && rm -f -- "$f"
+    done < <(find -P "$d" -maxdepth 1 -type f -name 'hand-*' -mtime +7 -print0 2>/dev/null)
+  done
   _kit_live_compose "$hid" "$wrapper" "" "$cv" "$list" "" "$workdir" || die "kit-run: kit refused: $KIT_WHY; nothing was launched"
+  _kit_cred_mint "$hid" "$list" || die "kit-run: kit refused: launch-credential-unwritten; nothing was launched"
+  # The two literal paths, fixed into the trap now (the trap may run after this function's locals are gone).
+  trap "rm -f -- $(printf '%q %q' "$REG/kit/cred/$hid" "$run/$hid.launchcred")" EXIT
+  # The traps read these two globals, so neither is ever a value from the person's environment (review 4683 B6). A trapped
+  # signal sets KIT_RUN_SIG, which tells the wait loop below that its `wait` was cut short rather than given a status.
+  unset KIT_RUN_PID KIT_RUN_SIG
+  trap 'KIT_RUN_SIG=1; [[ -z "${KIT_RUN_PID-}" ]] || kill -TERM "$KIT_RUN_PID" 2>/dev/null' TERM
+  trap 'KIT_RUN_SIG=1; [[ -z "${KIT_RUN_PID-}" ]] || kill -HUP "$KIT_RUN_PID" 2>/dev/null' HUP
+  trap 'KIT_RUN_SIG=1' INT   # the terminal's Ctrl-C reached the launcher too: wait for it
   cd -- "$workdir" || die "kit-run: cannot enter the workdir"
   # The flags are ccd's own composition, single-quoted for a shell command line as the spawn line splices them.
-  eval "exec \"\$WRAPPER_DIR/\$wrapper\" $KIT_SPAWN_FLAGS"
+  ( trap - INT QUIT; eval "CCRC_LAUNCH_ID=\$hid exec \"\$WRAPPER_DIR/\$wrapper\" $KIT_SPAWN_FLAGS" ) 0<&0 &
+  KIT_RUN_PID=$!
+  # The launcher's own status (review 4677 F4, 4683 B2): a `wait` a trapped signal cut short is followed by another, which
+  # returns the status bash saved for the launcher if it has ended meanwhile; a `wait` that returned with no signal is the
+  # launcher's status and ends the loop. Only a repeat `wait` may meet a launcher already waited for (a signal that came as
+  # it ended), and its 127 then, under `bash --posix` or POSIXLY_CORRECT, keeps the status the first one returned.
+  local rc r again=
+  while :; do
+    KIT_RUN_SIG=; wait "$KIT_RUN_PID" 2>/dev/null; r=$?
+    [[ -n "$again" && "$r" -eq 127 ]] || rc=$r
+    [[ -n "$KIT_RUN_SIG" ]] || break
+    again=1
+  done
+  exit "$rc"
 }
 
 _kit_present() {   # path -> rc 0 there, 1 absent, 2 unmeasured (its parent cannot be searched: absent is not a guess)

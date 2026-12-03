@@ -143,6 +143,9 @@ export const OWNED = [
   // The Helpers section's line 2 (WorkflowStrip's STATE_GROUP): a fact, and the state with its times, as one
   // group that breaks only between its words, selected by `workflow-strip.css`.
   'helper-fact',
+  // The Helpers row's line 2 itself: written as a literal since desktop polish wave 221, where the overview card's rows add
+  // the pwa's visually hidden class to it (`HelperRow`'s `oneLine`); selected by `workflow-strip.css`.
+  'helper-line2',
 ];
 
 /** Tokens the derivation finds that are NOT vocabulary, each with the reason.

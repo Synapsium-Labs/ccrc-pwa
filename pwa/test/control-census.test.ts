@@ -302,9 +302,12 @@ const CONTROLS: Record<string, string> = {
     + 'declares the floor.',
   'inspector/HistorySection.tsx <button> insp-link':
     "TOKEN. The inspector's door to the session's history (W2 Task S8, D-5474): `.insp-link` declares the floor.",
+  'inspector/InspectorSection.tsx <button> insp-fold':
+    "TOKEN. An overview card section heading's one button, which folds and opens the section (desktop polish wave 221, "
+    + 'spec section 2.7): `.overview .insp-fold` declares the floor.',
   'inspector/InspectorSection.tsx <button> insp-link insp-more':
-    "TOKEN. The overview card's fold door, show N more and show fewer (session overview card A1): `.insp-link` declares "
-    + 'the floor.',
+    "TOKEN. The overview card's See all and Show fewer under a list's rows (session overview card A1; wave 221): "
+    + '`.insp-link` declares the floor.',
   'inspector/OverviewDoorsSection.tsx <button> insp-link':
     "TOKEN. The overview card's Docs, History and Browser tools doors (session overview card A3): `.insp-link` declares "
     + 'the floor.',
