@@ -88,8 +88,9 @@ import {
 } from './stallsettings.js';
 import { dispatchAbandonViewOf } from './deadDispatch.js';
 import { isDispatchAbandonChoice } from '../../../shared/dispatch-abandon.js';
-import { decideLaneArmBody, decideLaneArmPost, laneArmChangeLine, laneArmRowViewOf, laneArmViewOf, rosterCardFieldOf } from './laneArm.js';
-import { LANE_ARM_FEED_TITLE, LANE_ARM_TEXT, ROSTER_CARD_LANE, RUNS_ROSTER_CARD_FIELD } from '../../../shared/lane-arm.js';
+import { decideLaneArmBody, decideLaneArmPost, laneArmRowViewOf, laneArmViewOf, rosterCardFieldOf } from './laneArm.js';
+import { sendLaneArmRefusal, writeLaneArm } from './laneArmAnswer.js';
+import { ROSTER_CARD_LANE, RUNS_ROSTER_CARD_FIELD } from '../../../shared/lane-arm.js';
 import { quizBaselineRead, quizCardReads } from '../continuity/quizStore.js';
 import { isRunCloseChoice, isRunCloseGroup, type RunCloseView } from '../../../shared/run-close.js';
 import { RUN_CLOSE_TALLY_MS, closedByGroup, runCloseHeldOf, runCloseViewOf } from './runCloseSwitch.js';
@@ -3252,18 +3253,10 @@ export function registerCoordRoutes(
     const before = laneArmRowViewOf(lane, coord.laneArmSetting(lane));
     const signedIn = deps.cfg.authEnabled && sessionAuth(req).reason === 'session';
     const decided = decideLaneArmPost({ request: parsed.request, row: before, signedIn, baseline: quizBaselineRead(coord.db) });
-    if (decided.kind === 'gated') return refuseRoute(reply, 'lane-gated', { detail: decided.reason });
-    if (decided.kind === 'baseline-missing') return refuseRoute(reply, 'baseline-missing', { detail: LANE_ARM_TEXT.baselineMissing });
-    if (decided.kind === 'sign-in-unarmed') return refuseRoute(reply, 'sign-in-unarmed');
-    if (decided.kind === 'unreadable') return refuseRoute(reply, 'state-unreadable', { detail: decided.detail });
-    if (decided.kind === 'confirm') return reply.code(409).send(decided.body);
-    const after = laneArmRowViewOf(lane, coord.setLaneArm(decided.lane, decided.choice, Date.now()));
+    if (decided.kind !== 'write') return sendLaneArmRefusal(reply, decided);
     const actor = deps.cfg.authEnabled ? deviceActor(sessionAuth(req).device) : 'flag-off';
-    const change = laneArmChangeLine(before, after, actor);
-    if (change !== null && deps.notifyLog) {
-      notice({ kind: 'coord', sessionId: '', title: LANE_ARM_FEED_TITLE.changed, body: change, runId: null },
-        'record-only', { degraded: 'shadow lane switch written, feed archive degraded' });
-    }
+    writeLaneArm(coord, notice, { lane: decided.lane, choice: decided.choice, before, actor, at: Date.now(),
+      degraded: 'shadow lane switch written, feed archive degraded' });
     return reply.code(200).send({ ok: true, ...laneArmViewOf((l) => coord.laneArmSetting(l), quizCardReads(coord.db)) });
   });
 

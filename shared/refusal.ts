@@ -188,6 +188,10 @@ export const LEDGER_ROUTE_REFUSALS = {
   // stands (`pair-changed`, with the standing episode or null), the standing pair is not a goal conflict this build can rule,
   // or the standing row could not be read (`pair-unreadable`: unread is never "no pair", nor "cannot be ruled").
   pairChanged: 'pair-changed', pairNotRulable: 'pair-not-rulable', pairUnreadable: 'pair-unreadable',
+  // Switch items (overlord wave 311): a raise whose Shadow lanes row already reads the target (`lane-already`), a raise for a
+  // row an open switch item already names (`switch-item-open`), and an actor the act's decider does not entrust
+  // (`actor-not-entrusted`; only the account-gated operator today).
+  laneAlready: 'lane-already', switchItemOpen: 'switch-item-open', actorNotEntrusted: 'actor-not-entrusted',
 } as const;
 export type LedgerRouteRefusal = (typeof LEDGER_ROUTE_REFUSALS)[keyof typeof LEDGER_ROUTE_REFUSALS];
 
@@ -822,6 +826,10 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   // it is 409, not the 503 of a read that may work on a retry.
   [LEDGER_ROUTE_REFUSALS.pairChanged]: 409, [LEDGER_ROUTE_REFUSALS.pairNotRulable]: 409,
   [LEDGER_ROUTE_REFUSALS.pairUnreadable]: 409,
+  // Switch items (overlord wave 311): CHOSEN, not measured. 409 for the two raise refusals, as `lane-gated`: the row or the item
+  // is there, in a state this raise does not fit; 403 for an actor the act does not entrust, as `sign-in-unarmed`.
+  [LEDGER_ROUTE_REFUSALS.laneAlready]: 409, [LEDGER_ROUTE_REFUSALS.switchItemOpen]: 409,
+  [LEDGER_ROUTE_REFUSALS.actorNotEntrusted]: 403,
   // The Linear proxy (#1444, spec §6.8): CHOSEN, not measured — new words, the statuses the spec's table gives them. 400
   // for a body or query field the caller can fix; 404 for a team, a workspace or a name no slot or directory holds; 409
   // for a call that names more than one, or names an issue that now lives in another team; 403 for the policy point's

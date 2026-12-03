@@ -7,7 +7,7 @@
 // `laneArmLive`). Every other read (a token this build does not know, a lost row, a read that failed, a gated row) is
 // shadow, so doubt never arms a lane.
 import {
-  LANE_ARM_LANES, LANE_ARM_MARKER, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT, ROSTER_CARD_LANE, isLaneArmChoice, isLaneArmImport, isLaneArmLane,
+  LANE_ARM_CONFIRM_MAX, LANE_ARM_LANES, LANE_ARM_MARKER, LANE_ARM_SHADOW_LOGS, LANE_ARM_TEXT, ROSTER_CARD_LANE, isLaneArmChoice, isLaneArmImport, isLaneArmLane,
   laneArmGate, laneArmLive,
   type LaneArmChoice, type LaneArmConfirmRequired, type LaneArmImport, type LaneArmLane, type LaneArmQuizPending, type LaneArmQuizTick, type LaneArmQuizView,
   type LaneArmRequest, type LaneArmRowView, type LaneArmView,
@@ -87,6 +87,9 @@ export const laneArmShadowLog = (lane: LaneArmLane): string | null => LANE_ARM_S
  *  changes it, so a sheet opened over an older row is asked again with the newer facts. */
 export const laneArmConfirmKey = (row: LaneArmRowView): string => `${row.lane}:${row.stored}:${row.updatedAt ?? 'none'}`;
 
+/** The detail of an unreadable row whose read gave none, written once: the door's refusal and a switch item's raise say it. */
+export const LANE_ARM_UNREADABLE_DETAIL = 'the row could not be read';
+
 /** The POST's body, read: `{lane, choice}` plus an optional string `confirm`, and nothing else. */
 export function decideLaneArmBody(body: unknown):
   { readonly ok: true; readonly request: LaneArmRequest } | { readonly ok: false; readonly detail: string } {
@@ -96,7 +99,7 @@ export function decideLaneArmBody(body: unknown):
   const keys = Object.keys(b);
   if (keys.some((k) => k !== 'lane' && k !== 'choice' && k !== 'confirm')) return refuse;
   if (!isLaneArmLane(b.lane) || !isLaneArmChoice(b.choice)) return refuse;
-  if (b.confirm !== undefined && (typeof b.confirm !== 'string' || b.confirm.length === 0 || b.confirm.length > 200)) return refuse;
+  if (b.confirm !== undefined && (typeof b.confirm !== 'string' || b.confirm.length === 0 || b.confirm.length > LANE_ARM_CONFIRM_MAX)) return refuse;
   return { ok: true, request: { lane: b.lane, choice: b.choice, ...(b.confirm === undefined ? {} : { confirm: b.confirm }) } };
 }
 
@@ -125,7 +128,7 @@ export type LaneArmPostVerdict =
  *  ownership, and refuses every row the baseline does not gate. */
 function laneArmRowRefusal(lane: LaneArmLane, row: LaneArmRowView, live: boolean, baseline: LaneArmBaseline):
   { readonly kind: 'unreadable'; readonly detail: string } | { readonly kind: 'baseline-missing' } | null {
-  if (row.stored === 'unreadable') return { kind: 'unreadable', detail: row.detail ?? 'the row could not be read' };
+  if (row.stored === 'unreadable') return { kind: 'unreadable', detail: row.detail ?? LANE_ARM_UNREADABLE_DETAIL };
   if (live && isW1aArmRow(lane)) {
     if (!baseline.ok) return { kind: 'unreadable', detail: `${LANE_ARM_TEXT.baselineUnreadable}: ${baseline.detail}` };
     if (!baseline.exists) return { kind: 'baseline-missing' };

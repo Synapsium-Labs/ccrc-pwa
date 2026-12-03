@@ -30,6 +30,16 @@ operator's note. The note is optional: when the operator wrote one, it is in the
 `answer`; when they wrote none, the mail says so. If you need a note (who did a step, and when), ask for it in the
 item's steps; a tick that came without it goes back with what is missing.
 
+When the operator's step is to set a Shadow lanes row live or back to shadow, raise a switch item rather than a `do`
+item whose steps send them to Settings: a `do` item with `"laneArm": {"lane": "<row>", "target": "live"}` (or
+`"shadow"`). The operator's one tap on it, Set live or Set to shadow, performs the switch through the Shadow lanes
+door's own checks, and its close mails you the outcome. A tick cannot close it, because a tick never switches the row.
+The operator may decline it instead with Not now: it closes with nothing set, you are mailed, and the row is free for
+another switch item, which you raise only when something has changed.
+The raise is refused when the row already reads the target, when the row is gated for Live, when the row cannot be read,
+and when another open switch item already names the row. Read the raise answer's `action`: `null` means the server did
+not store a switch, and the item is a plain `do` item.
+
 Item text is Markdown, and the console draws it. Every command the operator is to run goes alone in a fenced block,
 one command or one pasteable sequence per block, with nothing in the block that is not to be pasted, such as:
 
