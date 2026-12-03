@@ -106,12 +106,11 @@ describe('the session flows outlive the chrome that opened them', () => {
 
   it('the PR sheet stays open when the header unmounts', () => {
     const r = mount();
-    const cap = document.querySelector<HTMLButtonElement>('.keycap--pr')!;
-    expect(cap).not.toBeNull();
-    fireEvent.click(cap);
+    // The overview card's PR section's door runs `session-pr` (the header has no PR door since desktop polish wave 229).
+    act(() => { window.dispatchEvent(new CustomEvent(DOOR_EVENT, { detail: 'session-pr' })); });
     const sheet = screen.getByRole('dialog', { name: /quiet-basin/ });
     unmountChrome(r);
-    expect(document.querySelector('.keycap--pr'), 'the chrome is gone').toBeNull();
+    expect(screen.queryByRole('button', { name: 'More' }), 'the chrome is gone').toBeNull();
     expect(sheet.isConnected).toBe(true);
     expect(sheet).toHaveAttribute('data-state', 'open');
   });
@@ -234,21 +233,22 @@ describe('the ⋯ menu\'s items are registry commands', () => {
     expect(offered.some((t) => t.includes('Archive this session'))).toBe(false);
   });
 
-  it('a main checkout has no PR: the palette does not offer "Open the pull request" where the header has no PR cap', () => {
+  it('a main checkout has no PR: the palette does not offer "Open the pull request"', () => {
     const store = createSessionStore(ID, { makeSocket: fakeSocket, api: { prompt: vi.fn().mockResolvedValue(undefined) } });
     const fleet = createFleetStore({ makeSocket: fakeSocket });
     act(() => { fleet.setState({ sessions: [{ ...S, workspace: null, branch: 'main' }], conn: 'open' }); });
     render(<><CommandLayer openNewSession={() => {}} /><SessionScreen id={ID} store={store} fleet={fleet} /></>);
-    expect(document.querySelector('.keycap--pr'), 'the header shows no PR cap on a main checkout').toBeNull();
     fireEvent.keyDown(document.body, { key: 'k', metaKey: true });
     const offered = screen.getAllByRole('option').map((o) => o.textContent ?? '');
     expect(offered.some((t) => t.includes('Show history')), 'the control: a session command is offered').toBe(true);
     expect(offered.some((t) => t.includes('Open the pull request'))).toBe(false);
   });
 
-  it('a workspace session offers "Open the pull request" in the palette, as its header shows the PR cap', () => {
+  // The header draws no PR door (desktop polish wave 229); the palette still offers the sheet for a workspace, as the
+  // overview card's PR section does once a PR has a number (`hasPrCap`, the one gate).
+  it('a workspace session offers "Open the pull request" in the palette, and its header draws no PR door', () => {
     mount();
-    expect(document.querySelector('.keycap--pr')).not.toBeNull();
+    expect(document.querySelector('.chat-head .keycap--pr, .chat-head [data-command="session-pr"]')).toBeNull();
     fireEvent.keyDown(document.body, { key: 'k', metaKey: true });
     const offered = screen.getAllByRole('option').map((o) => o.textContent ?? '');
     expect(offered.some((t) => t.includes('Open the pull request'))).toBe(true);

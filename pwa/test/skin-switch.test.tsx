@@ -353,7 +353,8 @@ describe('a skin switch keeps', () => {
 
   it('a switch keeps the PR sheet open', () => {
     openSession(WS);
-    fireEvent.click(document.querySelector<HTMLButtonElement>('.keycap--pr')!);
+    // The overview card's PR section's door runs `session-pr` (the header has no PR door since desktop polish wave 229).
+    act(() => { window.dispatchEvent(new CustomEvent('ccrc:command', { detail: 'session-pr' })); });
     const sheet = screen.getByRole('dialog', { name: /quiet-basin/ });
     toInstrument();
     expect(sheet.isConnected).toBe(true);

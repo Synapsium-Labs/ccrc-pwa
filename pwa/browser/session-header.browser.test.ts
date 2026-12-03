@@ -157,7 +157,7 @@ describe('no chip text is ellipsized, in the header or in the overview card', ()
 
 describe('the doors carry words at the desk and stay glyphs on a phone', () => {
   for (const view of views([900, 1280, 1920])) {
-    it(`Terminal, More and the PR door show their words (${named(view)})`, async () => {
+    it(`Terminal and More show their words, and there is no PR door (${named(view)})`, async () => {
       const { ctx, page, errors } = await openSession(view, WS.id);
       try {
         const m = await page.evaluate(() => {
@@ -165,17 +165,17 @@ describe('the doors carry words at the desk and stay glyphs on a phone', () => {
             const w = document.querySelector<HTMLElement>(`.chat-head ${sel} .keycap-word`);
             return { text: w?.innerText ?? '', width: Math.round(w?.getBoundingClientRect().width ?? 0) };
           };
-          const labels = ['.keycap--term', '.keycap--more', '.keycap--pr'].map((s) => document.querySelector(`.chat-head ${s}`)?.getAttribute('aria-label'));
-          return { term: word('.keycap--term'), more: word('.keycap--more'), pr: word('.keycap--pr'), labels };
+          const labels = ['.keycap--term', '.keycap--more'].map((s) => document.querySelector(`.chat-head ${s}`)?.getAttribute('aria-label'));
+          return { term: word('.keycap--term'), more: word('.keycap--more'), pr: document.querySelectorAll('.chat-head .keycap--pr').length, labels };
         });
         expect(m.term.text, 'Terminal').toBe('Terminal');
         expect(m.more.text, 'More').toBe('More');
-        expect(m.pr.text, 'the PR door').toBe('#123');
-        for (const w of [m.term, m.more, m.pr]) expect(w.width).toBeGreaterThan(0);
+        // The header's PR door is gone (desktop polish wave 229); the card's PR section shows the PR.
+        expect(m.pr, 'no PR door in the header').toBe(0);
+        for (const w of [m.term, m.more]) expect(w.width).toBeGreaterThan(0);
         // The accessible names stay what they were.
         expect(m.labels[0]).toBe('Terminal');
         expect(m.labels[1]).toBe('More');
-        expect(m.labels[2]).toMatch(/^Pull request #123/);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();
@@ -188,7 +188,7 @@ describe('the doors carry words at the desk and stay glyphs on a phone', () => {
       const { ctx, page, errors } = await openSession(view, WS.id);
       try {
         const m = await page.evaluate(() => {
-          const caps = ['.keycap--term', '.keycap--more', '.keycap--pr'].map((s) => document.querySelector<HTMLElement>(`.chat-head ${s}`)!);
+          const caps = ['.keycap--term', '.keycap--more'].map((s) => document.querySelector<HTMLElement>(`.chat-head ${s}`)!);
           return {
             shown: [...document.querySelectorAll<HTMLElement>('.chat-head .keycap-word')].filter((w) => w.getClientRects().length > 0).length,
             sizes: caps.map((c) => [Math.round(c.getBoundingClientRect().width), Math.round(c.getBoundingClientRect().height)]),

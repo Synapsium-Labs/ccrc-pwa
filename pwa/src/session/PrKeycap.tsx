@@ -1,10 +1,6 @@
-// The chat header's pull-request control.
-//
-// It renders for EVERY workspace session, unconditionally — before the first
-// sweep, during a gh outage, and while the agent link is down. Keying its
-// visibility on `pr !== null` would make its absence an affirmative claim
-// ("this session cannot have a PR") rendered identically to "we have not
-// looked", and would hide Retry behind a control that is not on screen.
+// The pull-request cap: the overview card's PR section draws it (`PrSection`), once a PR has a number. The chat header
+// drew it for every workspace session until desktop polish wave 229 removed the header's PR door (the operator,
+// 2026-12-03: nobody opens a PR by hand); the sentences, the glyphs and the legend below are the cap's and the sheet's.
 //
 // A tap does exactly one thing in every state: open the sheet. No state of the
 // cap performs an action, so a misread badge can never cost anything.
@@ -13,7 +9,6 @@ import { Keycap, elapsedShort } from '@overlord/ui';
 import type { PrChecks, PrReason, PrState } from '../../../shared/api';
 import { UNCHECKED_PR } from '../../../shared/api';
 import { UNSUPPORTED_VERB_TEXT } from '../lib/api';
-import { prDoorWord } from './prCap';
 import './chat.css';
 
 /** Integration finding 6: "we have not looked yet" is defined ONCE, in
@@ -265,9 +260,8 @@ export function PrKeycap(
       onClick={onOpen}
     >
       <span className="pr-dot" aria-hidden="true" />
-      {/* Two spans, one shown per width (chat.css): the legend below 900, the door's word from it. */}
+      {/* The legend alone: the header's door, which swapped it for a word from 900, is gone (desktop polish wave 229). */}
       <span className="pr-legend">{prLegend(state)}</span>
-      <span className="keycap-word" aria-hidden="true">{prDoorWord(state)}</span>
       {glyph !== null && <span className="pr-glyph" aria-hidden="true">{glyph}</span>}
     </Keycap>
   );

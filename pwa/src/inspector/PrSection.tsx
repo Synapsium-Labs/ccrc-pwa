@@ -1,9 +1,9 @@
-// The inspector's PR (W2 Task S8, D-5474): the workspace's PR state, through the header's own cap (`PrKeycap`), and its
-// door to `PrSheet`. The door runs `session-pr` (`commandDoor`), which the session screen's `SessionFlows` answers by
-// opening its one PR sheet: the inspector sits outside that host, and owns no sheet of its own. The section renders
-// only when a PR EXISTS, that is when it has a number: a main checkout (`hasPrCap`), a row not read yet and a workspace
-// that has not opened a PR all render nothing, because the header's PR door is the door to make one and a heading
-// over "No PR" would only repeat it (desktop polish T3d, D-6334).
+// The inspector's PR (W2 Task S8, D-5474): the workspace's PR state, through the PR cap (`PrKeycap`), and its door to
+// `PrSheet`. The door runs `session-pr` (`commandDoor`), which the session screen's `SessionFlows` answers by opening its
+// one PR sheet: the inspector sits outside that host, and owns no sheet of its own. The section renders only when a PR
+// EXISTS, that is when it has a number: a main checkout (`hasPrCap`), a row not read yet and a workspace that has not
+// opened a PR all render nothing (desktop polish T3d, D-6334). Since desktop polish wave 229 the header draws no PR door
+// (nobody opens a PR by hand), so this section is where the PR's state shows.
 import type { ReactNode } from 'react';
 import { Icon } from '@ccrc/ui';
 import { PrKeycap } from '../session/PrKeycap';
