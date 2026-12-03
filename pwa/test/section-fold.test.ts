@@ -14,6 +14,8 @@
 //   the same, after another tab's write rather than this page's ..... "another tab's write forgets the page's refused choices too"
 //   a write that takes while reads throw, so the toggle does nothing  "a write that takes while reads throw keeps the page's choice"
 //   another tab's event wiping the choices while reads throw ........ "while reads throw, another tab's event keeps the page's choices"
+//   that event lost, so a refused choice outlives the other tab ..... "a refused write, then reads that throw while another tab…"
+//   the same for a choice kept by a write that took while reads threw "a write that took while reads threw, then another tab's…"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { FOLDABLE_SECTIONS, SECTION_FOLDED_BY_DEFAULT } from '../src/inspector/overviewWords';
@@ -192,5 +194,49 @@ describe('useSectionFold', () => {
     act(() => { window.dispatchEvent(new StorageEvent('storage', { key: null })); });
     expect(result.current[0], 'after another tab cleared storage').toBe(true);
     unmount();
+  });
+
+  // Wave 224 (review 4729 N1): the event heard while reads throw is not lost. The refused flag is cleared at once and the
+  // page's choices are forgotten at the first read that works, so once reads recover the other tab's word reads, and a
+  // later refused write of this page does not lay the older choice back over it.
+  it('a refused write, then reads that throw while another tab writes the key: once reads recover, the other tab\'s word reads', () => {
+    const reader = renderHook(() => useSectionFold('tasks'));
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    act(() => { reader.result.current[1](); });
+    expect(reader.result.current[0], 'the refused choice holds').toBe(true);
+    refuse.mockRestore();
+    const reads = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+    // Another tab opens Tasks while this page cannot read storage.
+    window.localStorage.setItem(SECTION_FOLDS_KEY, '{"tasks":"open"}');
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: SECTION_FOLDS_KEY })); });
+    expect(reader.result.current[0], 'while reads throw, the page\'s choice (C4)').toBe(true);
+    reads.mockRestore();
+    expect(readSectionFolded('tasks'), 'reads recovered: the other tab\'s word, not the page\'s older choice').toBe(false);
+    const again = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    act(() => { setSectionFolded('pr', true); });
+    expect(readSectionFolded('pr'), 'this page\'s new refused choice').toBe(true);
+    expect(readSectionFolded('tasks'), 'after a later refused write, still the other tab\'s word').toBe(false);
+    expect(reader.result.current[0], 'the reader too').toBe(false);
+    again.mockRestore();
+    reader.unmount();
+  });
+
+  it('a write that took while reads threw, then another tab\'s write: once reads recover, a refused write leaves the other tab\'s word', () => {
+    const reader = renderHook(() => useSectionFold('session'));
+    const reads = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+    act(() => { reader.result.current[1](); });
+    expect(reader.result.current[0], 'folded by this page, the write took').toBe(true);
+    // Another tab opens Session while this page cannot read storage.
+    window.localStorage.setItem(SECTION_FOLDS_KEY, '{"session":"open"}');
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: SECTION_FOLDS_KEY })); });
+    expect(reader.result.current[0], 'while reads throw, the page\'s choice (C4)').toBe(true);
+    reads.mockRestore();
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    act(() => { setSectionFolded('pr', true); });
+    expect(readSectionFolded('pr'), 'this page\'s refused choice').toBe(true);
+    expect(readSectionFolded('session'), 'the other tab\'s word, not the choice kept while reads threw').toBe(false);
+    expect(reader.result.current[0], 'the reader too').toBe(false);
+    refuse.mockRestore();
+    reader.unmount();
   });
 });

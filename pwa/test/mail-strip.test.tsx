@@ -782,4 +782,20 @@ describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
     expect(ui).not.toMatch(/text-overflow/);
     expect(ui).not.toMatch(/overflow-wrap:\s*anywhere/);
   });
+
+  // Wave 224 (review 4729 N2, N6): the card's sender is capped at half the row less the icon and the gap, so the kind and
+  // the start of the subject keep line 1. The browser's long card measures the row (run for real only in the merge queue);
+  // this pin holds the cap on a pull request. The chat strip's sender rules carry no cap: its rows are as they were.
+  it("the card caps its sender at half the row less the icon and the gap; the chat strip's sender has no cap", () => {
+    const card = readFileSync(path.join(import.meta.dirname, '../src/inspector/overview.css'), 'utf8');
+    const ui = readFileSync(path.join(import.meta.dirname, '../../ui/src/components/mail-strip.css'), 'utf8');
+    const at = card.indexOf('.overview .mail-strip--rows .mail-strip-from {');
+    expect(at, 'the card\'s sender rule').toBeGreaterThanOrEqual(0);
+    expect(card.slice(at, card.indexOf('}', at))).toMatch(/max-width:\s*calc\(\(100% - var\(--sp-4\) - var\(--sp-2\)\) \/ 2\);/);
+    // Every rule of the chat strip's sheet that names the sender: none carries a max-width.
+    const fromRules = ui.split('}').map((b) => b.slice(b.lastIndexOf('*/', b.indexOf('{')) + 1))
+      .filter((b) => /mail-strip-from\b[^{]*\{/.test(b));
+    expect(fromRules.length, 'not vacuous: the chat strip styles its sender').toBeGreaterThan(0);
+    for (const b of fromRules) expect(b, b.trim()).not.toMatch(/max-width/);
+  });
 });

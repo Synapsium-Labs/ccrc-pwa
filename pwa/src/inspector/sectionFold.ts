@@ -13,11 +13,12 @@
 //
 // THE PAGE'S CHOICES: each toggle is also kept in a module value, as `stripExpanded.ts` keeps its one, and forgotten when a
 // write takes and storage reads back (storage then holds them), or when another tab writes the key. They answer in two
-// cases only. (1) Storage is unreadable: a section reads this page's choice if it made one, else its default, so a private
-// window still folds for the visit, even when its writes take or another tab writes the key. (2) A write was REFUSED (reads still working): storage then
-// holds a stale word, so this page's choices since its last write that took are authoritative over it until another tab
-// writes the key (a `storage` event, which forgets them) or a later write of this page succeeds. Otherwise storage wins, so
-// a fold another tab stored is followed.
+// cases only. (1) Storage is unreadable: a section reads this page's choice if it made one, else its default, so a
+// private window still folds for the visit, even when its writes take or another tab writes the key; an event heard then
+// forgets the choices at the first read that works, so the other tab's word reads once storage can be read again.
+// (2) A write was REFUSED (reads still working): storage then holds a stale word, so this page's choices since its last
+// write that took are authoritative over it until another tab writes the key (a `storage` event, which forgets them) or a
+// later write of this page succeeds. Otherwise storage wins, so a fold another tab stored is followed.
 import { useCallback, useSyncExternalStore } from 'react';
 import { pageStorage, readKey, UNREADABLE, writeKey } from '../lib/storage';
 import {
@@ -31,6 +32,8 @@ export const SECTION_FOLDS_KEY = 'ccrc-overview-folds';
 let pageChoices: Partial<Record<FoldableSection, FoldWord>> = {};
 /** The last write of this page was refused, so storage may hold stale words that `pageChoices` must override. */
 let writeRefused = false;
+/** Another tab wrote the key while storage could not be read, so `pageChoices` are forgotten at the first read that works. */
+let heardWhileUnreadable = false;
 const listeners = new Set<() => void>();
 
 /** What storage holds, read, or `UNREADABLE` when the read threw or there is no store. */
@@ -43,6 +46,11 @@ function stored(): SectionFolds | typeof UNREADABLE {
 function folds(): SectionFolds {
   const s = stored();
   if (s === UNREADABLE) return pageChoices;
+  // The other tab's event heard while reads threw (`heardAnotherTab`): storage can be read now, so its word is followed.
+  if (heardWhileUnreadable) {
+    heardWhileUnreadable = false;
+    pageChoices = {};
+  }
   return writeRefused ? { ...s, ...pageChoices } : s;
 }
 
@@ -65,12 +73,18 @@ export function setSectionFolded(id: FoldableSection, folded: boolean): void {
 }
 
 /** Another tab wrote the key: its word is the newest, so this page's choices since its last write that took are
- *  forgotten with the refused flag, and a later refused write of this page never re-applies them over that word. Not
- *  while storage reads throw (case (1) above): its word cannot be read to follow, and the page's choices are all there is
- *  to read, so forgetting them would snap every section back to its default (wave 223, review 4699 C4). */
+ *  forgotten with the refused flag, and a later refused write of this page never re-applies them over that word. While
+ *  storage reads throw (case (1) above) the flag is still cleared, but the choices are kept until the first read that
+ *  works: the other tab's word cannot be read to follow yet, and forgetting them now would snap every section back to its
+ *  default (wave 223, review 4699 C4). Kept for that read, the event is not lost (wave 224, review 4729 N1). A choice this
+ *  page's write refused after the event, before reads recover, is forgotten with them: storage's word wins then. */
 function heardAnotherTab(): void {
-  if (stored() === UNREADABLE) return;
   writeRefused = false;
+  if (stored() === UNREADABLE) {
+    heardWhileUnreadable = true;
+    return;
+  }
+  heardWhileUnreadable = false;
   pageChoices = {};
 }
 
@@ -102,4 +116,5 @@ export function useSectionFold(id: FoldableSection): readonly [folded: boolean, 
 export function resetSectionFoldsForTests(): void {
   pageChoices = {};
   writeRefused = false;
+  heardWhileUnreadable = false;
 }
