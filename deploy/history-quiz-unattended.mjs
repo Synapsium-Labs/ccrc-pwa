@@ -54,31 +54,44 @@
 // one, so it makes at most one attempt a week, the bound a failed week has, and the latched ticks keep writing `last` with
 // the word. A stop a resume cures (`interrupted`, the limits words) and an internal failure do not latch.
 //
-// One week, one --budget: a week is one directory. A stop that resuming cures (`interrupted` and the limits words) leaves
-// the week `running`, and the next tick resumes the same directory. Any other driver refusal closes the week `failed` with
-// its word, and the next ISO week starts fresh, so a week never spends more than one --budget on its arms and judge and one
-// pilot allowance on its step 0b (run 4431: the driver's PILOT_ALLOWANCE, 1.0M, the operator's ruling of 2026-11-30). Both
-// stops are soft, as batchGate's always was: step 0b can end up to its batch's concurrency in whole runs past 1.0M, and the
-// arms with the judge up to two whole runs past --budget, so a week can end near 6.7M at worst. Recording is retried every
-// tick until it confirms (a resend answers its own row).
+// One attempt, one --budget: an attempt is one directory. A stop that resuming cures (`interrupted` and the limits words)
+// leaves the week `running`, and the next tick resumes the same directory. Any other driver refusal closes the week `failed`
+// with its word, until a changed key reopens it as its next attempt (above) or the next ISO week starts fresh, so an attempt
+// never spends more than one --budget on its arms and judge and one pilot allowance on its step 0b (run 4431: the driver's
+// PILOT_ALLOWANCE, 1.0M, the operator's ruling of 2026-11-30), and a week at most ATTEMPTS_MAX of each. Both stops are soft, as
+// batchGate's always was: step 0b can end up to its batch's concurrency in whole runs past 1.0M, and the arms with the judge
+// up to two whole runs past --budget, so an attempt can end near 6.7M at worst. Recording is retried every tick until it
+// confirms (a resend answers its own row).
 //
-// A week closed on `pilot-failed` (quiz-pilot-checks ruling 5, keyed by stage B's B0): it is piloted again, in its own
-// directory, only when the pilot key measured now differs from the key of every pilot this week has run, and at most
-// PILOTS_MAX pilots in a week. A pilot's key is what can change its outcome, in four parts: the Claude Code build the driver
-// measures (its `--version` line, through the week's own launcher, measureClaudeVersion), the gate's code hash as the gate
-// computes it (codeShas), the same hash over the quiz's pilot files (pilotShasOf) and the skill source's sha (skillSourceOf);
-// the release tag is no longer the key, since every merge cuts a release. The first pilot's key is read from the driver's own
-// release pin in the week's directory, which records it. A pilot entry or pin with no key field at all was written before
-// B0: it is older, counts toward the cap and matches no key. A key field in any other form than all four parts is unmeasured
-// and keeps the week closed (stage B fix round 2, F1). repilotOf decides it, pure; the runner only reopens the week and runs `arms
-// --repilot`, the single-arm module's one door for it. The pilot is counted against its key and saved BEFORE the driver is
-// spawned (fix round 1, F1), so a kill at any later point leaves a row the next tick reads as spent on that key. The
-// permission (`repilot`, naming its key) is for one `arms` act: it is taken off the row and saved before that act's spawn,
-// and given back after it only when the act stopped resumably; at its next use it is passed only while the key measured then
-// is still its own (repilotPermitOf), so a re-pilot is never continued on another key (F2). The driver's own pin still refuses
-// a round under way on another release. The pilot spends on the week's own ledger, so it counts toward the week's one
-// pilot allowance (run 4431), never toward --budget, and a pass carries on as a first pass would. Every other closed week
-// stays closed.
+// A closed week is not dead when the product changes (run 4809, generalising quiz-pilot-checks ruling 5 and stage B's B0):
+// a week of the current ISO week closed on ANY driver word is reopened as a fresh ATTEMPT when the pilot key measured now
+// differs from the key of every attempt this week has run, unless its word is one a code change cannot cure (CLOSED_FOR_GOOD,
+// a table with each word's reason). An attempt is a directory of its own beside the week's first (`weeks/<YYYY-Www>.a<n>`,
+// attemptDirOf), run from its arms on, with its own ledger, so its own --budget and pilot allowance (the coordinator's ruling
+// on run 4809's ask 968, call 3107: the driver's `report` refuses a judge on another release than the arms, a check of the
+// quiz's integrity that stays, and every merge cuts a release, so a week's arms are never finished on a new key in the old
+// directory; amended by call 3133: an attempt closed on `release-moved` opens that week's fresh attempt even when the key is
+// unchanged, since the fresh attempt runs every act on the release installed now, and no key comparison is made for it). Since
+// the one-budget-a-week rule caps spend, a week runs at most ONE fresh attempt beyond its first
+// (ATTEMPTS_MAX); a week whose fresh attempt closed too waits for the next ISO week, and its keys stay capped at PILOTS_MAX. A
+// key is what can change an attempt's outcome, in four parts: the Claude Code build the driver measures (its `--version`
+// line, through the week's own launcher, measureClaudeVersion), the gate's code hash as the gate computes it (codeShas), the
+// same hash over the quiz's pilot files (pilotShasOf) and the skill source's sha (skillSourceOf); the release tag is not the
+// key, since every merge cuts a release. The first attempt's key is read from the driver's own release pin in its directory,
+// which records it; an attempt whose directory holds no pin ran on no key (the driver refused before it pinned), so it counts
+// toward the cap and matches no key. A pilot entry or pin with no key field at all was written before B0: it is older, counts
+// and matches no key. A key field in any other form than all four parts, or a pin that cannot be read, is unmeasured and keeps
+// the week closed (stage B fix round 2, F1). reopenOf decides it, pure; the runner only moves the row to the new directory.
+// The attempt is counted against its key and saved BEFORE the driver is spawned (fix round 1, F1), so a kill at any later
+// point leaves a row the next tick reads as spent on that key. The runner no longer passes `arms --repilot`, which stays the
+// single-arm module's door for a hand run. A past week is never reopened.
+//
+// The start mode (run 4809): the setup's mode is restricted, and a restricted step 0b lists no project skill, since Claude
+// Code's `--restricted` ignores project settings sources and the quiz stages the skill as a project skill. Run 4398's route
+// then probes it under fallback and runs one fallback round. When the newest kept attempt that started under the setup's mode
+// ran its arms under fallback (startModeOf), a new week or attempt starts its step 0b under fallback (`arms --start-mode
+// fallback`), saving the failed restricted round. Its row records `start_mode`, and a fallback start proves nothing about
+// restricted, so once no attempt that started under restricted is kept (KEEP_WEEKS), a week starts under restricted again.
 //
 // State (`ccrc-quiz-unattended-state`, v1) is `{ kind, v, setup, setup_refused, weeks, last }`; doctor reads `last` (the tick's
 // time, week, act, outcome, word, detail and whether it was posted). outcome: `ok` advanced or confirmed, `waiting` a stop resuming cures (or a run
@@ -115,13 +128,34 @@ export const ARM_MODEL = 'claude-opus-5-5';
 export const RESUMABLE_WORDS = Object.freeze(['interrupted', 'limits-threshold', 'limits-stale']);
 /** The newest weeks kept on disk (and in the state file). */
 export const KEEP_WEEKS = 4;
-/** The most pilots one week runs (quiz-pilot-checks ruling 5): the first and at most two more, each on a key none ran on. */
+/** The most pilot keys one week is counted against (quiz-pilot-checks ruling 5): its entries on the row's `pilots`, each a key
+ *  none before it ran on. */
 export const PILOTS_MAX = 3;
-/** The driver's word for a pilot that did not pass: the one word a week is piloted again after. */
+/** The most attempts one week runs, each with its own --budget (run 4809, the coordinator's answer to ask 968, call 3107): its
+ *  first and at most ONE fresh attempt beyond it, since the one-budget-a-week rule exists to cap spend. A week whose fresh
+ *  attempt closed too waits for the next ISO week, whatever its key. */
+export const ATTEMPTS_MAX = 2;
+/** The driver's word for an act refused because the release moved under the week's arms (D1, call 3133: it opens the fresh
+ *  attempt with no key compared). */
+export const RELEASE_MOVED = 'release-moved';
+/** The driver's word for a pilot that did not pass. */
 export const PILOT_FAILED = 'pilot-failed';
-/** Why repilotOf keeps a closed week closed, one word each. */
-export const STAY_CLOSED = Object.freeze(['no-week', 'not-failed', 'not-the-pilot', 'pilots-unreadable', 'pilots-spent', 'failed-key-unmeasured',
-  'key-unmeasured', 'key-unchanged']);
+/** Run 4809: the words a closed week is NEVER reopened after, because no change to ccrc's code can cure them: each names a
+ *  fact outside the code (the calendar, the operator's own switches, the operator's roster) or a setup whose own files changed
+ *  under it, which every attempt of the week shares. A week closed on any other word is reopened on a changed key. */
+export const CLOSED_FOR_GOOD = Object.freeze({
+  'week-ended': 'the week is over: the runner works the current ISO week only',
+  'family-recall-off': 'the operator switched recall off for a frozen family: their marker, not code',
+  'family-unlisted': 'a frozen family is not listed headless-on: the operator\'s marker, which the runner writes once and never edits',
+  'roster-invalid': 'the operator\'s roster cannot be read as one: their file, not code',
+  'quiz-sha-mismatch': 'the setup\'s frozen list no longer hashes to its sha: every attempt of the week runs the same setup',
+  'input-sha-mismatch': 'the setup\'s inputs no longer hash to their shas: every attempt of the week runs the same setup',
+});
+/** Why reopenOf keeps a closed week closed, one word each. */
+export const STAY_CLOSED = Object.freeze(['no-week', 'not-failed', 'word-incurable', 'attempts-unreadable', 'attempts-spent', 'pilots-unreadable',
+  'pilots-spent', 'failed-key-unmeasured', 'key-unmeasured', 'key-unchanged']);
+/** Run 4809: the start mode a week or an attempt passes to `arms` (`--start-mode`), when startModeOf says so. */
+export const START_FALLBACK = 'fallback';
 /** The acts of the once-only setup phase: a non-resumable refusal in one of them latches for its ISO week. */
 export const SETUP_ACTS = Object.freeze(['setup', 'source', 'freeze', 'marker', 'headless']);
 /** The acts, in order, and the `last.act` words (`none` and `done` are not acts the runner spawns). */
@@ -147,6 +181,8 @@ export const EXCLUDED_TELEMETRY = Object.freeze(['openrouter', 'codex']);
 export const STATUS_DETAIL_MAX = 200;
 const POST_TIMEOUT_MS = 30_000;
 const WEEK_KEY_RE = /^[0-9]{4}-W[0-9]{2}$/;
+/** A directory name under `weeks/`: a week's first attempt (its key) or a later one (`<key>.a<n>`, attemptDirOf). */
+const ATTEMPT_DIR_RE = /^([0-9]{4}-W[0-9]{2})(?:\.a[2-9])?$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const DAY_MS = 86_400_000;
 
@@ -238,49 +274,107 @@ export function confirmedLineOf(stdout) {
 /** One pilot entry's key (stage B, B0): an entry that carries a `key` field is read by it, a pilot key (all four parts in form,
  *  nothing else) or `unmeasured` in any other form; one that carries none and names a release was written before B0, so it is
  *  `legacy`: it counts toward the cap and matches no key. Any other entry is `unmeasured`. Fix round 2, F1: a key field in any
- *  other form is never `legacy`, reversing fix round 1's reading of a key lacking a part. Pure.
+ *  other form is never `legacy`, reversing fix round 1's reading of a key lacking a part. Run 4809: an entry for an attempt
+ *  whose directory holds no pin (`pin: 'absent'`, no key field) ran on no key, since the driver pins before it spawns: it is
+ *  `legacy` too. Pure.
  *  @param {Record<string, unknown>} p */
 export function pilotEntryKeyOf(p) {
   if (Object.hasOwn(p, 'key')) return pilotKeyValid(p.key) ? { state: 'key', key: p.key } : { state: 'unmeasured' };
+  if (p.pin === 'absent') return { state: 'legacy' };
   return typeof p.release === 'string' && p.release !== '' ? { state: 'legacy' } : { state: 'unmeasured' };
 }
 
-/** Whether this ISO week's row is piloted again (quiz-pilot-checks ruling 5, keyed by stage B's B0). `week` is the row,
- *  `pilots` the pilots it has run so far, oldest first (each `{release, key}`, the key it was counted against; pilotEntryKeyOf
- *  reads it), `key` the pilot key measured now (`{state: 'value', key}`, or unmeasured). Yes only for a week closed on
- *  `pilot-failed`, with fewer than PILOTS_MAX pilots, every pilot's key measured or older than keys, a key measured now, and
- *  that key none of theirs. Anything unreadable keeps the week closed: an unmeasured value never re-spends. The pilots are
- *  judged before the key now, so a week that cannot be piloted again whatever the key needs no build measured. Pure.
- *  @param {{ week: any, pilots: unknown, key: unknown }} o
- *  @returns {{ repilot: true, pilot: number } | { repilot: false, why: string }} */
-export function repilotOf({ week, pilots, key }) {
-  const no = (why) => ({ repilot: false, why });
+/** Whether this ISO week's closed row is reopened as its next attempt (run 4809, generalising quiz-pilot-checks ruling 5,
+ *  keyed by stage B's B0). `week` is the row, `pilots` the attempts it has run so far, oldest first (each `{release, key}`,
+ *  the key it was counted against; pilotEntryKeyOf reads it), `key` the pilot key measured now (`{state: 'value', key}`, or
+ *  unmeasured). The attempts run so far are the row's own (its first, and one per closed attempt kept on its `attempts`). Yes
+ *  only for a week closed `failed` on a word outside CLOSED_FOR_GOOD, with fewer than ATTEMPTS_MAX attempts run and fewer than
+ *  PILOTS_MAX keys counted, every counted key measured or older than keys, a key measured now, and that key none of theirs.
+ *  Anything unreadable keeps the week closed: an unmeasured value never re-spends. The attempts are judged before the key now,
+ *  so a week that cannot be reopened whatever the key needs no build measured.
+ *  Fix round 1, F1 (review 4824): `ranNothing` is true when the closed attempt's directory holds neither the driver's release
+ *  pin nor its account record, so the driver refused before it spawned anything (the store unreadable, step 0b's card, the
+ *  skill's pin, the pilot files unmeasured). Such an attempt spent nothing and was counted against no key, so it reopens
+ *  without a key comparison (`keyless`), and no key is measured for it; ATTEMPTS_MAX still caps it. So does an attempt closed on
+ *  `release-moved` (D1, call 3133, amending call 3107): the release moved under it, and the fresh attempt runs every act on the
+ *  release installed now, so it may open even on an unchanged key. Pure.
+ *  @param {{ week: any, pilots: unknown, key: unknown, ranNothing?: boolean }} o
+ *  @returns {{ reopen: true, attempt: number, keyless: boolean } | { reopen: false, why: string }} */
+export function reopenOf({ week, pilots, key, ranNothing = false }) {
+  const no = (why) => ({ reopen: false, why });
   if (!plainObject(week)) return no('no-week');
   if (week.state !== 'failed') return no('not-failed');
-  if (week.word !== PILOT_FAILED) return no('not-the-pilot');
+  if (typeof week.word !== 'string' || Object.hasOwn(CLOSED_FOR_GOOD, week.word)) return no('word-incurable');
+  const closed = week.attempts === undefined ? [] : week.attempts;
+  if (!Array.isArray(closed) || !closed.every((a) => plainObject(a))) return no('attempts-unreadable');
+  const run = closed.length + 1;
+  if (run >= ATTEMPTS_MAX) return no('attempts-spent');
   if (!Array.isArray(pilots) || pilots.length === 0 || !pilots.every((p) => plainObject(p))) return no('pilots-unreadable');
   if (pilots.length >= PILOTS_MAX) return no('pilots-spent');
   const keys = pilots.map(pilotEntryKeyOf);
   if (keys.some((k) => k.state === 'unmeasured')) return no('failed-key-unmeasured');
+  // F1: nothing was spawned, so no key to compare; D1 (call 3133): a moved release is cured by the fresh attempt whatever the key
+  if (ranNothing === true || week.word === RELEASE_MOVED) return { reopen: true, attempt: run + 1, keyless: true };
   if (!plainObject(key) || key.state !== 'value' || !pilotKeyValid(key.key)) return no('key-unmeasured');
   if (keys.some((k) => k.state === 'key' && sameKey(k.key, key.key))) return no('key-unchanged');
-  return { repilot: true, pilot: pilots.length + 1 };
+  return { reopen: true, attempt: run + 1, keyless: false };
 }
 
-/** Whether a re-pilot permission is passed to the act about to run (fix round 1, F2, keyed by B0): only while the key
- *  measured now is the one the permission names. Any other answer drops it, and the act runs without `--repilot`. Pure.
- *  @param {unknown} permit  the row's `repilot`, `{ release, key }` or absent  @param {unknown} key  the key measured now */
-export function repilotPermitOf(permit, key) {
-  return plainObject(permit) && pilotKeyValid(permit.key) && plainObject(key) && key.state === 'value' && sameKey(permit.key, key.key);
+/** Run 4809: an attempt's directory name under `weeks/`: the week's key for its first attempt, `<key>.a<n>` for a later one.
+ *  Pure.  @param {string} weekKey  @param {number} n */
+export function attemptDirOf(weekKey, n) {
+  if (!WEEK_KEY_RE.test(weekKey) || !Number.isSafeInteger(n) || n < 1 || n > ATTEMPTS_MAX) throw new TypeError(`attemptDirOf: ${weekKey} ${String(n)}`);
+  return n === 1 ? weekKey : `${weekKey}.a${n}`;
+}
+/** The week a directory name under `weeks/` belongs to (its first attempt's or a later one's), or null for any other name. Pure. */
+export function weekOfDirName(name) {
+  const m = ATTEMPT_DIR_RE.exec(String(name));
+  return m === null ? null : m[1];
 }
 
-/** The week keys to keep (the newest KEEP_WEEKS of the ones named and the current one) and to drop. Pure.
+/** The week keys to keep (the newest KEEP_WEEKS of the ones named and the current one) and to drop. A later attempt's directory
+ *  name counts as its week's key. Pure.
  *  @param {string[]} keys  @param {string} current */
 export function pruneSplitOf(keys, current) {
-  const all = [...new Set([...keys.filter((k) => WEEK_KEY_RE.test(k)), current])].sort().reverse();
+  const all = [...new Set([...keys.map(weekOfDirName).filter((k) => k !== null), current])].sort().reverse();
   const keep = new Set(all.slice(0, KEEP_WEEKS));
   keep.add(current);
   return { keep: [...keep].sort(), drop: all.filter((k) => !keep.has(k)).sort() };
+}
+
+/** Run 4809: the mode a new week or attempt starts its step 0b in. The evidence is the newest kept attempt that started under
+ *  the setup's mode (no `start_mode`) and finished its arms (an `arms_sha256`) under a mode its row records: fallback there
+ *  means restricted failed on the skill alone and the fallback round passed (run 4398's only route to it), so the new one
+ *  starts under START_FALLBACK; anything else, or no such attempt, is null (the setup's mode). An attempt that itself started
+ *  under fallback is passed over: it proves nothing about restricted. `attempts` on a row are its closed earlier attempts,
+ *  oldest first, and the row's own fields are its current one.
+ *  Fix round 1, M1 (review 4824): the evidence is a build's, since another Claude Code build may list the skill under
+ *  restricted again. So the new one starts under START_FALLBACK only when `buildOf` (the evidence attempt's build: its row's
+ *  `build`, recorded when its arms finished, by default) names the build installed now, `buildNow`; an unmeasured build on
+ *  either side starts under the setup's mode. Pure when `buildOf` is.
+ *  @param {{ weeks: Record<string, any> }} state  @param {string | null} buildNow
+ *  @param {(t: Record<string, any>) => unknown} [buildOf]  @returns {string | null} */
+export function startModeOf(state, buildNow, buildOf = (t) => t.build) {
+  const t = startEvidenceOf(state);
+  if (t === null || t.settings_mode !== START_FALLBACK) return null;
+  const build = buildOf(t);
+  return typeof build === 'string' && build !== '' && build === buildNow ? START_FALLBACK : null;
+}
+/** The newest kept attempt that started under the setup's mode and finished its arms under a mode its row records (startModeOf's
+ *  evidence), or null when none does. Pure.  @param {{ weeks: Record<string, any> }} state */
+export function startEvidenceOf(state) {
+  const tries = [];
+  for (const key of Object.keys(state.weeks ?? {}).filter((k) => WEEK_KEY_RE.test(k)).sort().reverse()) {
+    const w = state.weeks[key];
+    if (!plainObject(w)) continue;
+    tries.push(w, ...(Array.isArray(w.attempts) ? [...w.attempts].reverse() : []));
+  }
+  for (const t of tries) {
+    if (!plainObject(t) || (t.start_mode !== undefined && t.start_mode !== null)) continue;
+    if (typeof t.arms_sha256 !== 'string' || !SETTINGS_MODES.includes(t.settings_mode)) continue;
+    return t;
+  }
+  return null;
 }
 
 /** A fresh state, and the shape check of a parsed one. */
@@ -638,13 +732,46 @@ function statusAccountOf(ctx) {
   return s.account ?? null;
 }
 
+/** A week's or an attempt's fields as it starts: its directory, nothing run, and its start mode (run 4809: startModeNow's
+ *  answer, recorded only when it is fallback, so a row with none started under the setup's mode). */
+function freshAttemptOf(out, mode) {
+  return { out, state: 'running', arms_sha256: null, judged_sha256: null, report_sha256: null, run_id: null, baseline: false, word: null,
+    ...(mode === null ? {} : { start_mode: mode }) };
+}
+/** Fix round 1, M1: an attempt's Claude Code build, for startModeOf: its row's `build`, or, for a row from before the field (the
+ *  2026-W49 row), the key its directory's release pin names; null when neither reads. */
+function attemptBuildOf(t) {
+  if (typeof t.build === 'string' && t.build !== '') return t.build;
+  if (typeof t.out !== 'string') return null;
+  const b = pinnedPilotOf(t.out).key?.claude_code;
+  return typeof b === 'string' ? b : null;
+}
+/** Fix round 1, M1: the start mode a new week or attempt takes now. The build installed now is measured only when the evidence
+ *  says fallback: `known` is a build this tick already measured (a reopen's key); otherwise ctx.measureKey measures it through
+ *  the evidence attempt's own account. Evidence for another build, or a build unmeasured, starts under the setup's mode, said
+ *  in the journal. */
+async function startModeNow(ctx, state, known) {
+  const t = startEvidenceOf(state);
+  if (t === null || t.settings_mode !== START_FALLBACK) return null;
+  let now = known;
+  if (typeof now !== 'string') {
+    const k = await ctx.measureKey(ctx, t);
+    now = plainObject(k) && k.state === 'value' && pilotKeyValid(k.key) ? k.key.claude_code : null;
+  }
+  const mode = startModeOf(state, now, attemptBuildOf);
+  if (mode === null) {
+    journalNote(ctx, `step 0b starts under the setup's mode: the fallback start's evidence ran on build ${oneLine(String(attemptBuildOf(t)))}, `
+      + `this node runs ${now === null ? 'an unmeasured build' : oneLine(now)}`);
+  }
+  return mode;
+}
+
 /** arms, judge and report on the week's directory. A word a resume cures leaves the week running; any other word closes it. */
 async function actWeek(ctx, act) {
   let w = ctx.state.weeks[ctx.weekKey];
   if (w === undefined) {
     mkdirSync(path.join(ctx.root, 'weeks'), { recursive: true, mode: 0o700 });
-    w = { out: path.join(ctx.root, 'weeks', ctx.weekKey), state: 'running', arms_sha256: null, judged_sha256: null, report_sha256: null,
-      run_id: null, baseline: false, word: null };
+    w = freshAttemptOf(path.join(ctx.root, 'weeks', attemptDirOf(ctx.weekKey, 1)), await startModeNow(ctx, ctx.state, null));
     ctx.state.weeks[ctx.weekKey] = w;
     ctx.save(null);   // the row stands before the driver runs, so a crash mid-arms resumes this directory
   }
@@ -656,21 +783,19 @@ async function actWeek(ctx, act) {
   const waitOf = (d) => ({ stop: { outcome: 'waiting', word: d.wait, detail: oneLine(d.detail), driver: false } });
   let d = choose();
   if (d.wait !== undefined) return waitOf(d);
-  // F2: the permission is for one act. It leaves the row, durably, before the spawn; it is passed only on its own release.
-  const permit = act === 'arms' ? w.repilot : undefined;
-  if (permit !== undefined) { delete w.repilot; ctx.save(null); }
-  const repilot = permit !== undefined && repilotPermitOf(permit, await pilotKeyNow(ctx, w));
   const p = weekPaths(ctx, w);
   const arms = { 'arms-summary': p.summary, 'arms-summary-sha256': w.arms_sha256 };
+  // run 4809: the row's start mode rides every arms act of its attempt, a resume's included (the driver reads it only while no
+  // restricted step 0b result stands in the directory)
+  const start = w.start_mode === START_FALLBACK ? { 'start-mode': START_FALLBACK } : {};
   let r;
   for (;;) {
     // fix round 2 (review 3549 F2): a stop ends the walk before its next spawn; the week stays running, resumable
     if (ctx.stopping) {
-      if (repilot) w.repilot = permit;
       return { stop: { outcome: 'waiting', word: 'interrupted', detail: 'a stop signal arrived during the week\'s account walk', driver: false } };
     }
     const account = d.account;
-    const flags = act === 'arms' ? { ...baseFlags(ctx, p), account, ...(repilot ? { repilot: true } : {}) }
+    const flags = act === 'arms' ? { ...baseFlags(ctx, p), account, ...start }
       : act === 'judge' ? { ...baseFlags(ctx, p), ...arms, account }
         : { ...baseFlags(ctx, p), ...arms, judged: p.judged, 'judged-sha256': w.judged_sha256 };
     r = await driverStep(ctx, act, flagsOf(flags));
@@ -682,23 +807,26 @@ async function actWeek(ctx, act) {
       || weekAccountOf(w.out, ctx.state.setup.setup_sha256, ctx.state.setup.account).state !== 'none') break;
     refused[account] = r.stop.detail;
     d = choose();
-    if (d.wait !== undefined) {
-      if (repilot) w.repilot = permit;   // nothing spawned: the same pilot's permission stands, checked again at its next use
-      return waitOf(d);
-    }
+    if (d.wait !== undefined) return waitOf(d);
   }
   if (r.stop !== undefined) {
-    if (repilot && r.stop.outcome === 'waiting') w.repilot = permit;   // the same pilot, resumable: its next use is checked again
     if (r.stop.driver && r.stop.outcome === 'refused') {
-      // the week's first pilot is counted when it closes, from the driver's pin; a re-pilot was counted before its spawn (F1)
-      if (act === 'arms' && r.stop.word === PILOT_FAILED && !Object.hasOwn(w, 'pilots')) w.pilots = [{ ...pinnedPilotOf(w.out), at_ms: ctx.now() }];
+      // the week's first attempt is counted when it closes, on any word, from the driver's pin in its directory; a later attempt
+      // was counted before its spawn (F1)
+      if (!Object.hasOwn(w, 'pilots')) w.pilots = [{ ...pinnedPilotOf(w.out), at_ms: ctx.now() }];
       w.state = 'failed';
       w.word = r.stop.word;
     }
     return r;
   }
   w[act === 'arms' ? 'arms_sha256' : act === 'judge' ? 'judged_sha256' : 'report_sha256'] = r.sha;
-  if (act === 'arms') w.settings_mode = summaryModeOf(p.summary, r.sha);   // run 4398: the mode the week's arms ran under
+  if (act === 'arms') {
+    w.settings_mode = summaryModeOf(p.summary, r.sha);   // run 4398: the mode the week's arms ran under
+    // fix round 1, M1: and the build they ran on, as the pin's key names it (the driver re-keys it on a re-probe, M2): the
+    // fallback start's evidence holds for that build only
+    const build = pinnedPilotOf(w.out).key?.claude_code;
+    w.build = typeof build === 'string' ? build : null;
+  }
   return { ok: true };
 }
 
@@ -733,23 +861,28 @@ async function actRecord(ctx) {
   return { ok: true };
 }
 
-/** The week's first pilot as the driver pinned it in the week's directory (its own record of the release and the pilot key
- *  the week's arms, and its pilot, ran on; B0): `{release, key}`, the key null when the pin's is no pilot key; `{release}`
- *  alone for a pin written before B0, which names no key (a legacy pilot); `{release: null, key: null}` when the pin cannot be
- *  read or is not the driver's. */
+/** The attempt as the driver pinned it in its directory (its own record of the release and the pilot key the attempt's
+ *  arms, and its pilot, ran on; B0): `{release, key}`, the key null when the pin's is no pilot key; `{release}` alone for a
+ *  pin written before B0, which names no key (a legacy pilot); `{release: null, pin: 'absent'}` when the directory holds no
+ *  pin (run 4809: the driver refused before it pinned, so the attempt ran on no key); `{release: null, key: null}` when the
+ *  pin cannot be read or is not the driver's. */
 function pinnedPilotOf(out) {
+  let text = null;
+  try { text = readFileSync(path.join(out, RELEASE_PIN_FILE), 'utf8'); } catch (e) {
+    if (e?.code === 'ENOENT') return { release: null, pin: 'absent' };
+  }
   let p = null;
-  try { p = JSON.parse(readFileSync(path.join(out, RELEASE_PIN_FILE), 'utf8')); } catch { p = null; }
+  try { p = text === null ? null : JSON.parse(text); } catch { p = null; }
   if (!(plainObject(p) && p.kind === RELEASE_PIN_KIND && p.v === 1 && typeof p.ccrc_release === 'string' && p.ccrc_release !== '')) return { release: null, key: null };
   if (!Object.hasOwn(p, 'key')) return { release: p.ccrc_release };
   return { release: p.ccrc_release, key: pilotKeyValid(p.key) ? p.key : null };
 }
-/** A week's pilots so far. A row that carries `pilots` is read as it stands, a damaged list included, which repilotOf then
- *  refuses (fix round 1, A2). Only a row with no `pilots` key at all, an older row closed on the pilot word, stands for one
- *  pilot read from the week's pin. */
+/** A week's attempts so far. A row that carries `pilots` is read as it stands, a damaged list included, which reopenOf then
+ *  refuses (fix round 1, A2). Only a row with no `pilots` key at all, an older closed row, stands for one attempt read from
+ *  its directory's pin. */
 function pilotsOf(w) {
   if (Object.hasOwn(w, 'pilots')) return w.pilots;
-  if (w.state === 'failed' && w.word === PILOT_FAILED) return [{ ...pinnedPilotOf(w.out), at_ms: null }];
+  if (w.state === 'failed') return [{ ...pinnedPilotOf(w.out), at_ms: null }];
   return [];
 }
 /** The pilot key measured now for this tick's week (B0), measured at most once a tick: `ctx.measureKey` (the real measure,
@@ -791,35 +924,60 @@ export async function measuredPilotKeyOf({ home, out, account, lang, root = TREE
   const key = pilotKeyOf(v.version, code, pilot, skill.sha256);
   return key === null ? no('key-malformed') : { state: 'value', key };
 }
-/** Ruling 5's act, keyed by B0: when repilotOf says so, this ISO week's row is reopened for `arms --repilot`, the pilot about
- *  to run is counted against the key measured now (and the release, for the record), and the row is saved before anything is
- *  spawned (fix round 1, F1). The key is measured only for a week whose pilots leave it the one question. */
-async function reopenForPilot(ctx) {
+/** The act, keyed by B0 (run 4809, generalising ruling 5): when reopenOf says so, this ISO week's row moves to its next
+ *  attempt's own directory, run from its arms on. The closed attempt's fields are kept on the row's `attempts` (its directory,
+ *  word, arms sha and modes), the attempt about to run is counted against the key measured now (and the release, for the
+ *  record), and the row is saved before anything is spawned (fix round 1, F1). The key is measured only for a week whose
+ *  attempts leave it the one question. Fix round 1 of run 4809, F1: an attempt that ran nothing (attemptRanNothing) reopens
+ *  with no key measured or compared; its pilot entry names the release alone, as an entry with no key. */
+async function reopenWeek(ctx) {
   const w = ctx.state.weeks[ctx.weekKey];
   if (!plainObject(w) || w.state !== 'failed') return;
   const pilots = pilotsOf(w);
-  if (repilotOf({ week: w, pilots, key: null }).why !== 'key-unmeasured') return;
-  const key = await pilotKeyNow(ctx, w);
-  const d = repilotOf({ week: w, pilots, key });
-  if (!d.repilot) {
-    if (d.why === 'key-unmeasured') journalNote(ctx, `week ${ctx.weekKey} not piloted again: the pilot key is unmeasured (${oneLine(key?.why ?? '')})`);
-    return;
+  const ranNothing = attemptRanNothing(ctx, w);
+  let d = reopenOf({ week: w, pilots, key: null, ranNothing });
+  let key = null;
+  if (!d.reopen) {
+    if (d.why !== 'key-unmeasured') return;
+    key = await pilotKeyNow(ctx, w);
+    d = reopenOf({ week: w, pilots, key, ranNothing });
+    if (!d.reopen) {
+      if (d.why === 'key-unmeasured') journalNote(ctx, `week ${ctx.weekKey} not reopened: the pilot key is unmeasured (${oneLine(key?.why ?? '')})`);
+      return;
+    }
   }
   const release = readReleaseStamp(ctx.home);
   const tag = release.state === 'value' ? release.tag : null;
-  w.pilots = [...pilots, { release: tag, key: key.key, at_ms: ctx.now() }];
-  w.state = 'running';
-  w.word = null;
-  w.repilot = { release: tag, key: key.key };
-  journalNote(ctx, `week ${ctx.weekKey} piloted again: pilot ${d.pilot} of ${PILOTS_MAX}, release ${tag}, after ${pilots.map((p) => p.release).join(' ')}; build ${oneLine(key.key.claude_code)}`);
+  const closed = { out: w.out, word: w.word, arms_sha256: w.arms_sha256 ?? null, settings_mode: w.settings_mode ?? null,
+    ...(w.start_mode === undefined ? {} : { start_mode: w.start_mode }), ...(w.build === undefined ? {} : { build: w.build }) };
+  const attempts = [...(Array.isArray(w.attempts) ? w.attempts : []), closed];
+  const dir = attemptDirOf(ctx.weekKey, d.attempt);
+  const out = path.join(ctx.root, 'weeks', dir);
+  const mode = await startModeNow(ctx, { weeks: { ...ctx.state.weeks, [ctx.weekKey]: { ...w, attempts } } }, d.keyless ? null : key.key.claude_code);
+  const next = freshAttemptOf(out, mode);
+  const counted = d.keyless ? { release: tag, at_ms: ctx.now(), out } : { release: tag, key: key.key, at_ms: ctx.now(), out };
+  ctx.state.weeks[ctx.weekKey] = { ...next, attempts, pilots: [...pilots, counted] };
+  const why = !d.keyless ? `build ${oneLine(key.key.claude_code)}`
+    : ranNothing ? 'no key compared: the closed attempt pinned no release and recorded no account, so it spawned nothing'
+      : 'no key compared: the release moved under the closed attempt, and this one runs every act on the release installed now';
+  journalNote(ctx, `week ${ctx.weekKey} reopened: attempt ${d.attempt} of ${ATTEMPTS_MAX} in ${dir}, after ${oneLine(String(w.word))}, release ${tag}; `
+    + `${why}${next.start_mode === undefined ? '' : `; step 0b starts under ${next.start_mode}`}`);
   ctx.save(null);
+}
+/** Fix round 1, F1: whether a closed attempt ran nothing: its directory holds neither the driver's release pin nor its account
+ *  record (weekAccountOf's `none`), which the driver writes before its first spawn, so it refused before anything was spent. */
+function attemptRanNothing(ctx, w) {
+  const s = ctx.state.setup;
+  if (!plainObject(s) || typeof w.out !== 'string') return false;
+  return pinnedPilotOf(w.out).pin === 'absent' && weekAccountOf(w.out, s.setup_sha256, s.account).state === 'none';
 }
 
 const ACT_FN = Object.freeze({ setup: actSetup, source: actSource, freeze: actFreeze, marker: actMarker, headless: actHeadless,
   arms: (c) => actWeek(c, 'arms'), judge: (c) => actWeek(c, 'judge'), report: (c) => actWeek(c, 'report'), record: actRecord });
 
-/** The week directories older than the newest KEEP_WEEKS, removed only when the directory holds the driver module's
- *  marker, by a path built from the literal root and a validated key; the state rows of those weeks go too. Never the setup. */
+/** The week directories older than the newest KEEP_WEEKS, each attempt's (run 4809) with its week's, removed only when the
+ *  directory holds the driver module's marker, by a path built from the literal root and a validated name; the state rows of
+ *  those weeks go too. Never the setup. */
 function prune(ctx) {
   const weeksDir = path.join(ctx.root, 'weeks');
   let names = [];
@@ -827,9 +985,10 @@ function prune(ctx) {
   const { keep, drop } = pruneSplitOf([...names, ...Object.keys(ctx.state.weeks)], ctx.weekKey);
   for (const key of drop) {
     if (!WEEK_KEY_RE.test(key)) continue;
-    const dir = path.join(weeksDir, key);
-    const st = lstatOrNull(dir);
-    if (st !== null) {
+    for (const name of names.filter((n) => weekOfDirName(n) === key)) {
+      const dir = path.join(weeksDir, name);
+      const st = lstatOrNull(dir);
+      if (st === null) continue;
       const mark = lstatOrNull(path.join(dir, OUT_MARKER));
       if (!st.isDirectory() || st.isSymbolicLink() || mark === null || !mark.isFile()) continue;   // not ours: leave it
       rmSync(dir, { recursive: true, force: true });
@@ -949,7 +1108,7 @@ async function run(ctx) {
   for (const [key, w] of Object.entries(ctx.state.weeks)) {
     if (key !== ctx.weekKey && plainObject(w) && w.state === 'running') { w.state = 'failed'; w.word = 'week-ended'; }
   }
-  await reopenForPilot(ctx);
+  await reopenWeek(ctx);
   for (;;) {
     const act = nextActOf(ctx.state, ctx.weekKey);
     const weekAct = ['arms', 'judge', 'report', 'record'].includes(act);
