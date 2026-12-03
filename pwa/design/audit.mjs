@@ -1610,6 +1610,7 @@ export const KEYFRAME_TROUGHS = {
   'characters.css chr-up2 1': 'a character part (`Character`, `role="img"` with an `aria-label`), not text. Reduced motion: animation none, the resting pose',
   'characters.css chr-z1 0': 'a character part (`Character`, `role="img"` with an `aria-label`), not text. Reduced motion: animation none, the resting pose',
   'characters.css chr-z2 0': 'a character part (`Character`, `role="img"` with an `aria-label`), not text. Reduced motion: animation none, the resting pose',
+  'overlord.css name-die-tumble 1': 'the name field\'s die glyph (.name-field-die[data-tumbling] > span), a one-shot rotation inside a button named "Roll a name"; the stops set no opacity. Reduced motion: animation none, the resting glyph',
 };
 
 /** Every @keyframes block, with the lowest opacity any of its stops sets. */

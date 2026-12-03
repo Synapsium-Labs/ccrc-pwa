@@ -5200,6 +5200,28 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 154: user_version 153 -> 154 ──────────────────────────────────────────
+  // The character's name (delegated rulings design 2026-12-02 section 4.4; plan docs/superpowers/plans/2026-12-03-dr-naming.md,
+  // Task 2): `face_names`, one row per named character, keyed by character so a third character is a row, not a column; and
+  // `face_settings.nameCardEndedAt`, the one-time "Meet your Overlord" card's end, NULL until its Save or "Not now". Writers:
+  // `CoordStore.setFaceName` (a clear deletes the row) and `CoordStore.endNameCard` (written once, its first stamp kept), both
+  // behind `POST /api/face`; reader `CoordStore.faceNames`, which drops a row whose character `isCharacter` refuses or whose name
+  // `parseCharacterName` refuses. `character` carries NO CHECK, `face_settings.character`'s reason: a word a newer build writes
+  // must not stop an older build opening the file. A NEW TABLE and ONE NULLABLE COLUMN: an older build opening a file at this
+  // entry's version takes `db.ts` rule 3 and boots, never reads the table, and its `face_settings` read names its own columns.
+  // The slot is POSITIONAL (the coordinator's ruling, 2026-12-03: 155 once #4136's entry lands): whoever lands later merges main
+  // and renumbers this entry, its comment and the counts by position; RE-MEASURE (it must print 153 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE face_names (
+    character TEXT PRIMARY KEY,
+    name      TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    actor     TEXT NOT NULL
+  );
+  ALTER TABLE face_settings ADD COLUMN nameCardEndedAt INTEGER;
+  `,
+
+  // ── 155: user_version 154 -> 155 ──────────────────────────────────────────
   // The Overlord's start consent and the start lane's own row (Overlord spec §3.2.1, C84 to C86; plan
   // `docs/superpowers/plans/2026-12-03-overlord-auto-start-pr1.md`, Task 4). `overlord_consent` is an authority table
   // (`overlordAuthorityJournal.ts#OVERLORD_AUTHORITY_TABLES`): its row carries the last `authority-consent` record's values,
@@ -5209,7 +5231,7 @@ export const MIGRATIONS: readonly string[] = [
   // add their columns by their own entries (D-9296). Neither is seeded: an absent consent row reads `unconfirmed`, an absent
   // autostart row "no boot recorded, nothing held, nothing spent". TWO NEW TABLES: an older build opening a file at this
   // `user_version` takes `db.ts` rule 3 and ignores both (Table 11.5). The slot is POSITIONAL: whoever lands later merges main
-  // and renumbers this entry, its comment and the counts by position; RE-MEASURE (it must print 153 before this entry is counted):
+  // and renumbers this entry, its comment and the counts by position; RE-MEASURE (it must print 154 before this entry is counted):
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
   CREATE TABLE overlord_consent (

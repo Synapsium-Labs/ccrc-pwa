@@ -14,11 +14,17 @@
 //   on the place), and the fold is the device's (`reportsFold.ts`), read once at mount and written on each toggle; a write the
 //   store refuses still holds for the visit. It starts folded, so a phone opens on the chat.
 //
+// - `NameCard` (delegated rulings PR 1): the one-time "Meet your Overlord" card with the name field, until it is saved or
+//   put off; `nameCardShown` (L1) decides whether it draws.
+//
 // Class hooks for the place's one stylesheet: `ov-throne-gear`, `ov-throne-notes`, `ov-throne-note`, `ov-reports`,
 // `ov-reports-toggle` and `ov-reports-body`.
 import { useId, useState, type ReactNode } from 'react';
 import { Button, Door, Icon, TextLink, useNow } from '@overlord/ui';
 import { commandDoor } from '../command/door';
+import { NAME_CARD_WORDS, nameCardShown } from '../fleet/characterWords';
+import { endNameCard, useCharacter, useCharacterNames } from '../lib/character';
+import { NameSave } from './NameField';
 import { inAppClick } from '../fleet/settingsText';
 import { useDesignationState, useLadder, useOverlordStore, useReadiness } from '../stores/overlord';
 import { latchHoldsOf } from './ladderWords';
@@ -45,6 +51,29 @@ export function ThroneGear(): ReactNode {
 
 function SettingsLink({ children }: { readonly children: ReactNode }): ReactNode {
   return <TextLink href={SETTINGS_OVERLORD_PATH} onClick={inAppClick(SETTINGS_OVERLORD_PATH)}>{children}</TextLink>;
+}
+
+/** "Meet your Overlord" (delegated rulings PR 1, design Table 4a): the name field once, for an Overlord started before names
+ *  existed. Save sends the name and the card's end in one request; "Not now" sends the end alone. Both are recorded on the
+ *  server, so the card never returns. Whether it draws is `nameCardShown`'s (L1). */
+export function NameCard(): ReactNode {
+  const names = useCharacterNames();
+  const character = useCharacter();
+  const designated = useDesignationState().kind === 'bound';
+  const [busy, setBusy] = useState(false);
+  if (!nameCardShown(names, character, designated)) return null;
+  return (
+    <section className="ov-throne-note ov-name-card" aria-label={NAME_CARD_WORDS.title} data-throne-name-card>
+      <p className="ov-name-card-title">{NAME_CARD_WORDS.title}</p>
+      <p className="ov-name-card-lead">{NAME_CARD_WORDS.lead}</p>
+      <NameSave character={character} saved="" endCard>
+        <Button variant="ghost" size="fit" data-name-card-not-now disabled={busy}
+          onClick={() => { setBusy(true); void endNameCard().finally(() => setBusy(false)); }}>
+          {NAME_CARD_WORDS.notNow}
+        </Button>
+      </NameSave>
+    </section>
+  );
 }
 
 export function StartNote(): ReactNode {

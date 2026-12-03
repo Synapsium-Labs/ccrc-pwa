@@ -228,3 +228,27 @@
 .ovs-row-name {
   margin: 0; font-weight: var(--weight-medium); overflow-wrap: anywhere; background: var(--bg-surface); color: var(--ink-primary);
 }
+
+/* The character's name field and its die (delegated rulings PR 1, `NameField.tsx`), drawn in the Start form, the one-time card
+   and Settings › Appearance; `NameField.tsx` imports this sheet, so it is styled wherever it draws. */
+.name-field { display: grid; gap: var(--sp-1); min-width: 0; }
+.name-field-label { font-size: var(--fs-meta); font-weight: var(--weight-medium); background: var(--bg-surface); color: var(--ink-primary); }
+.name-field-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.name-field-row > input { flex: 1 1 auto; min-width: 0; }
+.name-field-die { flex: none; min-width: var(--tap-min); min-height: var(--tap-min); font-size: 1.5em; line-height: 1; }
+.name-field-die[data-tumbling] > span { display: inline-block; animation: name-die-tumble 400ms ease-out; }
+@keyframes name-die-tumble {
+  0% { transform: rotate(0deg) scale(1); }
+  50% { transform: rotate(200deg) scale(0.85); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .name-field-die[data-tumbling] > span { animation: none; }
+}
+.name-field-note { margin: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; background: var(--bg-surface); color: var(--ink-secondary); }
+.name-field-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.name-field-start { display: flex; gap: var(--sp-2); align-items: flex-start; min-width: 0; }
+.name-field-start > .name-field { flex: 1 1 auto; }
+.ov-name-card { display: grid; gap: var(--sp-2); }
+.ov-name-card-title { margin: 0; font-weight: var(--weight-medium); background: var(--bg-surface); color: var(--ink-primary); }
+.ov-name-card-lead { margin: 0; background: var(--bg-surface); color: var(--ink-secondary); }

@@ -108,7 +108,8 @@ built is a deviation below.
 
 One entry at the next positional slot (153 on `main` `d8350f510e`; #4090 also holds a positional 153, so whoever lands
 later merges `main` and renumbers by position, re-measuring with
-`git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'`):
+`git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'`). As landed: 155, after
+#4090's 153 and #4161's 154 (main `7a46feff0e`, absorbed by merge on the coordinator's word):
 
 ```sql
 CREATE TABLE overlord_consent (
