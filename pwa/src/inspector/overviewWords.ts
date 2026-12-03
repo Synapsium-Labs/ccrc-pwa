@@ -6,8 +6,10 @@
 // reader of that limit: a section slices by its answer and never by a literal. Only the card folds; the suites'
 // `InspectorSections()` draws the same sections without a count or a fold.
 //
+// THE TASKS WINDOW (wave 231, spec §2.8): folded, the Tasks section follows the work, `taskWindow` its one rule.
+//
 // THE SECTION FOLD (wave H, spec §2.7, D8 to D10): every section but Overview folds from its heading. Which ones start
-// folded is `SECTION_FOLDED_BY_DEFAULT` (Mail, Helpers, Routing and Lane: long or rarely needed), and what this browser
+// folded is `SECTION_FOLDED_BY_DEFAULT` (Worktrees, Mail and Helpers: long or rarely needed), and what this browser
 // remembers of the operator's folds is read by `parseSectionFolds`, which keeps only a known section's `open` or
 // `folded` word, so a stored value that does not parse falls back to these defaults. The store of the fold, its one
 // storage owner, is `sectionFold.ts` (L4).
@@ -43,20 +45,75 @@ export function shownRows(total: number, expanded: boolean, limit: number = OVER
   return { shown: expanded || more === 0 ? all : cap, more };
 }
 
+/** TASKS FOLLOW THE WORK (wave 231, spec §2.8): how many tasks the Tasks section's window shows before the one it follows,
+ *  and after it. With that one, six rows. */
+export const TASK_WINDOW_BEFORE = 3;
+export const TASK_WINDOW_AFTER = 2;
+
+/** A row of the Tasks section's window: a task, by its place in the number order (0-based), or a gap row standing for
+ *  `count` tasks left out there. */
+export type TaskWindowRow = { readonly kind: 'task'; readonly at: number } | { readonly kind: 'gap'; readonly count: number };
+
+export interface TaskWindow {
+  readonly rows: readonly TaskWindowRow[];
+  /** How many tasks the folded window leaves out (0: no See all to offer), open or folded, as `shownRows`' `more`. */
+  readonly more: number;
+  /** The heading's pill: the running task's place over the total ("25 / 50"), or with none running the done count over it. */
+  readonly pill: string;
+}
+
+/** The list in its number order: the order Claude Code wrote it, which the window reads before and after the work in. */
+export function tasksByNumber<T extends { readonly id: string }>(tasks: readonly T[]): T[] {
+  return [...tasks].sort((a, b) => parseInt(a.id, 10) - parseInt(b.id, 10));
+}
+
+/** The Tasks section's rows for `statuses`, a list in its number order (`tasksByNumber`). Folded, the window: the task it
+ *  follows, `TASK_WINDOW_BEFORE` before it and `TASK_WINDOW_AFTER` after it, moved whole inside the list at either end so it
+ *  keeps six rows while the list has six, with a gap row where tasks are left out. The task followed is the running one
+ *  (only when `running`: a stale list's `in_progress` task is open, not running), else the first unfinished one, else the
+ *  last, so a finished list shows its last six. Open (`expanded`), every task and no gap. */
+export function taskWindow(
+  statuses: readonly ('in_progress' | 'pending' | 'completed')[], expanded: boolean, running: boolean,
+): TaskWindow {
+  const n = statuses.length;
+  const done = statuses.filter((s) => s === 'completed').length;
+  const at = running ? statuses.indexOf('in_progress') : -1;
+  const pill = at >= 0 ? `${at + 1} / ${n}` : `${done} / ${n}`;
+  const size = Math.min(n, TASK_WINDOW_BEFORE + 1 + TASK_WINDOW_AFTER);
+  const more = n - size;
+  const all = (): TaskWindowRow[] => statuses.map((_, i) => ({ kind: 'task', at: i }));
+  if (expanded || more === 0) return { rows: all(), more, pill };
+  const unfinished = statuses.findIndex((s) => s !== 'completed');
+  const anchor = at >= 0 ? at : unfinished >= 0 ? unfinished : n - 1;
+  const start = Math.min(Math.max(0, anchor - TASK_WINDOW_BEFORE), n - size);
+  const end = start + size;
+  const rows: TaskWindowRow[] = [];
+  if (start > 0) rows.push({ kind: 'gap', count: start });
+  for (let i = start; i < end; i += 1) rows.push({ kind: 'task', at: i });
+  if (end < n) rows.push({ kind: 'gap', count: n - end });
+  return { rows, more, pill };
+}
+
+/** The gap row's words for a screen reader and its hover: how many tasks it stands for. */
+export function taskGapWords(count: number): string {
+  return `${count} more ${count === 1 ? 'task' : 'tasks'}`;
+}
+
 /** The rows' door while the rows past `OVERVIEW_ROWS` are folded away. */
 export const SEE_ALL_LABEL = 'See all';
 
 /** The rows' door while every row is open. */
 export const FEWER_LABEL = 'Show fewer';
 
-/** Whether each section of the card that folds from its heading starts folded (spec §2.7, D10): Mail, Helpers, Routing and
- *  Lane, which are long or rarely needed; the rest open. The Overview section has no fold, so it is not a key. The keys are
- *  the one list of foldable sections (`FoldableSection`, `FOLDABLE_SECTIONS`). */
+/** Whether each section of the card that folds from its heading starts folded (spec §2.7, D10; §2.8): Worktrees, Mail and
+ *  Helpers, which are long or rarely needed; the rest open. The Overview section has no fold, so it is not a key. The keys are
+ *  the one list of foldable sections (`FoldableSection`, `FOLDABLE_SECTIONS`), in the card's order. Routing and Lane left the
+ *  card in wave 231 (spec §2.8): a fold this browser stored for either is not a key, so `parseSectionFolds` drops it. */
 export const SECTION_FOLDED_BY_DEFAULT = {
   // The Landing section's id is its section's own, `landing-line`: an identifier or string `landing` in pwa/src reads as a
   // second reader of the row's landing fact (`rings/pwa-one-owner.test.ts`).
-  session: false, programme: false, pr: false, 'landing-line': false, tasks: false,
-  mail: true, helpers: true, routing: true, lane: true,
+  session: false, worktrees: true, programme: false, pr: false, 'landing-line': false, tasks: false,
+  mail: true, helpers: true,
 } as const satisfies Readonly<Record<string, boolean>>;
 
 /** A section of the card that folds from its heading. */

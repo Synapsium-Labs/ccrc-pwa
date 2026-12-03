@@ -558,7 +558,7 @@ describe('the strips beside the overview card', () => {
 //   Helpers' finished rows sliced, or counted out ........................... "…Helpers slices its running rows only"
 //   the fold or the count reaching the rail ................................. "…the rail's section at the same rows"
 describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A1)", () => {
-  const SEVEN: TaskItem[] = Array.from({ length: 7 }, (_, i) => task(`t${i}`, `step ${i}`, 'pending'));
+  const SEVEN: TaskItem[] = Array.from({ length: 7 }, (_, i) => task(String(i + 1), `step ${i}`, 'pending'));
   const SEVEN_MAIL: MailSummary[] = Array.from({ length: 7 }, (_, i) => ({
     ...MAIL[0]!, id: 100 + i, deliveryId: 100 + i, at: Date.now() - 1_000 * i, subject: `note ${i}`,
   }));
@@ -574,35 +574,65 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     goTo(`/s/${ID}`);
   });
 
-  it('a section carries its count in the heading a reader hears', () => {
+  it('a section carries its count in the heading a reader hears: Tasks with none running, the done count over the total', () => {
     act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN }));
     render(<TasksSection fold />);
-    expect(screen.getByRole('heading', { level: 2, name: 'Tasks 7' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Tasks 0 / 7' })).toBeInTheDocument();
   });
 
-  it('Tasks with more rows than OVERVIEW_ROWS draws OVERVIEW_ROWS, then See all, which opens them all, and Show fewer', () => {
-    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN }));
+  // TASKS FOLLOW THE WORK (wave 231, spec §2.8). RED FIRST, and what each case catches:
+  //   the card's first four rows kept (the old cut) ............................ "…50 tasks, task 25 running…"
+  //   the window read in the status order, so nothing stands before the running one … "…50 tasks, task 25 running…"
+  //   a gap row missing, or not read with its count ............................... "…50 tasks, task 25 running…"
+  //   the pill still the total ..................................................... "…the pill reads its place"
+  //   See all not opening every task, or opening them in another order ............ "…See all opens all fifty…"
+  const FIFTY: TaskItem[] = Array.from({ length: 50 }, (_, i) => task(
+    String(i + 1), `step ${i + 1}`, i < 24 ? 'completed' : i === 24 ? 'in_progress' : 'pending',
+  ));
+  /** The rows as drawn: a task by its subject, a gap row as `…`. */
+  const rows = (c: HTMLElement): string[] => [...c.querySelectorAll('.insp-tasks > li')].map((li) => (
+    li.classList.contains('insp-task-gap') ? (li.querySelector('[aria-hidden="true"]')?.textContent ?? '?') : li.querySelector('.insp-task-subject')?.textContent ?? '?'
+  ));
+
+  it('50 tasks, task 25 running: 22 to 27, in the list\'s number order, with a gap row each side, each read with its count', () => {
+    // Handed in the status order the strip draws, so a window read in that order would put the running task first.
+    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: [...FIFTY].reverse() }));
     const { container } = render(<TasksSection fold />);
-    expect(subjects(container)).toHaveLength(OVERVIEW_ROWS);
+    expect(rows(container)).toEqual(['…', 'step 22', 'step 23', 'step 24', 'step 25', 'step 26', 'step 27', '…']);
+    const gaps = [...container.querySelectorAll<HTMLElement>('.insp-task-gap')];
+    expect(gaps.map((g) => g.querySelector('.sr-only')?.textContent)).toEqual(['21 more tasks', '23 more tasks']);
+    expect(gaps.map((g) => g.title)).toEqual(['21 more tasks', '23 more tasks']);
+    expect(container.querySelector('.insp-task[data-status="in_progress"] .insp-task-subject')?.textContent).toBe('step 25');
+  });
+
+  it('the pill reads its place: "25 / 50" while task 25 runs', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: FIFTY }));
+    render(<TasksSection fold />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Tasks 25 / 50' })).toBeInTheDocument();
+  });
+
+  it('See all opens all fifty, in the number order, with no gap row, and Show fewer folds back to the window', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: FIFTY }));
+    const { container } = render(<TasksSection fold />);
     const more = screen.getByRole('button', { name: SEE_ALL_LABEL });
     expect(more).toHaveAttribute('aria-expanded', 'false');
     const list = container.querySelector('.insp-tasks')!;
     expect(list.id).not.toBe('');
     expect(more).toHaveAttribute('aria-controls', list.id);
     fireEvent.click(more);
-    expect(subjects(container)).toHaveLength(7);
+    expect(rows(container)).toEqual(FIFTY.map((t) => t.subject));
     const fewer = screen.getByRole('button', { name: FEWER_LABEL });
     expect(fewer).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(fewer);
-    expect(subjects(container)).toHaveLength(OVERVIEW_ROWS);
+    expect(subjects(container)).toHaveLength(6);
   });
 
-  it('at OVERVIEW_ROWS or fewer the card draws every row and no fold', () => {
-    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN.slice(0, OVERVIEW_ROWS) }));
+  it('six or fewer: the card draws every row, no gap and no fold', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN.slice(0, 6) }));
     const { container } = render(<TasksSection fold />);
-    expect(subjects(container)).toHaveLength(OVERVIEW_ROWS);
+    expect(subjects(container)).toHaveLength(6);
     expect(container.querySelector('.insp-more')).toBeNull();
-    expect(screen.getByRole('heading', { level: 2, name: `Tasks ${OVERVIEW_ROWS}` })).toBeInTheDocument();
+    expect(container.querySelector('.insp-task-gap')).toBeNull();
   });
 
   // Wave B, B0 (review 4450 F1, the coordinator's ruling), kept in wave H as the departure `card-mail-unsliced`: the
@@ -775,14 +805,14 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     expect(plain.querySelector('.insp-task-detail')!.classList.contains('sr-only')).toBe(false);
   });
 
-  it('a list of six shows four and See all, which opens six and Show fewer', () => {
-    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN.slice(0, 6) }));
+  it('a list of seven shows six and See all, which opens seven and Show fewer', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN }));
     const { container } = render(<TasksSection fold />);
-    expect(subjects(container)).toHaveLength(4);
-    fireEvent.click(screen.getByRole('button', { name: 'See all' }));
     expect(subjects(container)).toHaveLength(6);
+    fireEvent.click(screen.getByRole('button', { name: 'See all' }));
+    expect(subjects(container)).toHaveLength(7);
     fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
-    expect(subjects(container)).toHaveLength(4);
+    expect(subjects(container)).toHaveLength(6);
   });
 
   it('Helpers rows are one line in the card: line 2 visually hidden but read, the whole row in its title', () => {
