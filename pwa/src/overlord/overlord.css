@@ -52,13 +52,17 @@
 /* The body: the report parts, then the chat, which fills the main area. */
 .ov-throne-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); min-width: 0; }
 .ov-throne-chat { display: grid; min-width: 0; }
-/* The session is the chat (review 4713 D): on the place its composer holds to the foot of the screen, above the phone bar
-   (`--safe-bottom`, shell.css), while the chat reaches below it, so a long thread never pushes it off the first screen. The same
-   rule as the ledgers' sticky foot; the chat's own stylesheet is untouched, and its ground is the chat's page ground. */
-.ov-throne-chat .oc-chat .oc-composer {
-  position: sticky; bottom: var(--safe-bottom, 0px); z-index: 1;
-  background: var(--bg-page);
+/* The session is the chat (reviews 4713 D and 4725 F2): on the place it is sized to end at the foot of the first screen, above the
+   phone bar (`--safe-bottom`, shell.css), so its thread scrolls inside it and its composer sits at its foot, under the newest
+   messages, with nothing drawn over them. `--ov-port-h` and `--ov-chat-top` are the place's measures (`useChatFill`,
+   OverlordPlace.tsx): the visible height of the box that scrolls the place and where the chat starts in it. A chat that starts
+   too low for 12rem keeps 12rem and the page scrolls to it. The chat's own stylesheet is untouched; the thread's own height cap
+   is lifted here, because the chat's height now bounds it. */
+.ov-throne-chat .oc-chat {
+  height: max(12rem, calc(var(--ov-port-h, 100dvh) - var(--ov-chat-top, 0px) - var(--safe-bottom, 0px)));
+  max-height: none;
 }
+.ov-throne-chat .oc-chat .oc-thread { max-height: none; }
 .ov-reports { display: grid; gap: var(--sp-2); min-width: 0; align-content: start; }
 .ov-reports-toggle { justify-self: start; min-height: var(--tap-min); }
 /* The open panel has a height cap and scrolls inside itself (review 4713 D), so opening it never pushes the chat's composer far

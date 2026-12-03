@@ -157,6 +157,8 @@ function fixtureFor(state: BodyState): AppFixture {
 }
 
 const SKINS = [REFINED, INSTRUMENT] as const;
+/** A phone's bottom inset (a home indicator's height), set on the shell for review 4725 F3's case. */
+const INSET_PX = 34;
 const WIDTHS = [320, 360, 390, 768, 899, 1280] as const;
 /** The widths whose shape the brief pins: a panel below the threshold, a rail above it. 899 px follows the place's width. */
 const SHAPE: Readonly<Partial<Record<(typeof WIDTHS)[number], 'panel' | 'rail'>>> = { 320: 'panel', 360: 'panel', 390: 'panel', 768: 'panel', 1280: 'rail' };
@@ -360,8 +362,37 @@ describe.each(SKINS)('the report panel\'s fold in %s', (skin) => {
   }, 60_000);
 });
 
+/** The chat's boxes on the first screen: the composer and its input, the thread and its newest entry, where the first screen
+ *  ends (the phone bar's top below 900 px, else the window's foot), and how far the page and the shell's pane are scrolled. */
+function chatFirst() {
+  const composer = document.querySelector('[data-overlord-place] .oc-composer')!.getBoundingClientRect();
+  const input = document.querySelector('[data-overlord-place] .oc-composer textarea')!.getBoundingClientRect();
+  const thread = document.querySelector<HTMLElement>('[data-overlord-place] .oc-thread')!;
+  const box = thread.getBoundingClientRect();
+  const last = thread.lastElementChild!.getBoundingClientRect();
+  const bar = document.querySelector('.shell-phone-nav');
+  const foot = bar !== null && bar.getClientRects().length > 0 ? bar.getBoundingClientRect().top : window.innerHeight;
+  // The inset the shell resolves (`--safe-bottom`, the bar included), read off a probe on the place.
+  const probe = document.createElement('div');
+  probe.style.height = 'var(--safe-bottom, 0px)';
+  document.querySelector('[data-overlord-place]')!.append(probe);
+  const safeBottom = probe.getBoundingClientRect().height;
+  probe.remove();
+  // The foot of the box that scrolls the place: the shell's detail pane on a desk (a skin may draw a strip under it), the window
+  // on a phone.
+  const pane = document.querySelector('.shell-detail');
+  const paneScrolls = pane !== null && ['auto', 'scroll'].includes(getComputedStyle(pane).overflowY);
+  const portBottom = paneScrolls ? pane.getBoundingClientRect().bottom : window.innerHeight;
+  return {
+    top: composer.top, bottom: composer.bottom, inputBottom: input.bottom, foot, safeBottom, portBottom,
+    scrollY: window.scrollY + (document.querySelector('.shell-detail')?.scrollTop ?? 0),
+    threadScrolls: thread.scrollHeight > thread.clientHeight, threadTop: box.top, threadBottom: box.bottom, lastBottom: last.bottom,
+  };
+}
+
 // Review 4713 D, taken by the coordinator: the session is the chat. Under a long thread, on a device that never chose, the composer
-// is on the first screen at a phone's width and a desk's, with no scroll of the page.
+// is on the first screen at a phone's width and a desk's, with no scroll of the page. Review 4725 F2 and F3: the chat is sized to
+// the first screen, so the thread's foot stops above the composer, and a device's bottom inset is counted once.
 describe.each(SKINS)('the chat comes first in %s', (skin) => {
   for (const width of [390, 1280] as const) {
     it(`at ${width}: a long thread, and the composer is on the first screen without scrolling`, async () => {
@@ -373,21 +404,78 @@ describe.each(SKINS)('the chat comes first in %s', (skin) => {
         await page.waitForSelector('[data-overlord-place] .oc-chat .oc-msg', { timeout: 20_000 });
         await page.waitForSelector('[data-overlord-place] .oc-composer textarea', { timeout: 20_000 });
         await page.evaluate(async () => { await document.fonts.ready; });
-        const m = await page.evaluate(() => {
-          const composer = document.querySelector('[data-overlord-place] .oc-composer')!.getBoundingClientRect();
-          const thread = document.querySelector<HTMLElement>('[data-overlord-place] .oc-thread')!;
-          // The phone bar is fixed over the screen's foot below 900 px: the first screen ends where it starts.
-          const bar = document.querySelector('.shell-phone-nav');
-          const foot = bar !== null && bar.getClientRects().length > 0 ? bar.getBoundingClientRect().top : window.innerHeight;
-          return {
-            top: composer.top, bottom: composer.bottom, foot, scrollY: window.scrollY,
-            threadScrolls: thread.scrollHeight > thread.clientHeight,
-          };
-        });
+        const m = await page.evaluate(chatFirst);
         expect(m.threadScrolls, 'the thread is long enough to fill its scroller').toBe(true);
         expect(m.scrollY, 'the page is not scrolled').toBe(0);
         expect(m.top, 'the composer starts on the first screen').toBeGreaterThanOrEqual(0);
         expect(m.bottom, 'the composer ends on the first screen, above the phone bar').toBeLessThanOrEqual(m.foot + 0.5);
+        // Review 4725 F2: the chat is sized, never drawn over. The thread ends where the composer starts, and its newest message
+        // sits just above the input, on screen.
+        expect(m.threadBottom, 'the thread\'s box ends at or above the composer').toBeLessThanOrEqual(m.top + 0.5);
+        expect(m.lastBottom, 'the newest message ends at or above the composer').toBeLessThanOrEqual(m.top + 0.5);
+        expect(m.lastBottom, 'the newest message is on screen, inside the thread').toBeGreaterThan(m.threadTop);
+        expect(m.top - m.lastBottom, 'the newest message sits just above the input').toBeLessThanOrEqual(48);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+
+    it(`at ${width}: a line that appears above the chat after load keeps the newest message on screen above the composer`, async () => {
+      const fixture = fixtureFor('bound');
+      const opened = await openApp(browser!, { skin, theme: 'light', width }, { ...fixture, api: { ...fixture.api, '/api/overlord/chat': longThread(24) } });
+      const { ctx, page, errors } = opened;
+      try {
+        await page.goto(server!.origin + '/overlord');
+        await page.waitForSelector('[data-overlord-place] .oc-chat .oc-msg', { timeout: 20_000 });
+        await page.evaluate(async () => { await document.fonts.ready; });
+        // A line under the header arrives late (a latch, a stopped Overlord, a banner): the chat starts lower and is shorter. 60 px
+        // leaves the chat above its 12rem floor at a phone's 844 px, so the composer stays on the first screen.
+        await page.evaluate(() => new Promise((r) => {
+          const line = document.createElement('p');
+          line.style.height = '60px';
+          line.style.margin = '0';
+          document.querySelector('[data-throne-slot="notes"]')!.append(line);
+          requestAnimationFrame(() => requestAnimationFrame(r));
+        }));
+        const m = await page.evaluate(chatFirst);
+        expect(m.lastBottom, 'the newest message ends at or above the composer').toBeLessThanOrEqual(m.top + 0.5);
+        expect(m.lastBottom, 'the newest message is on screen, inside the thread').toBeGreaterThan(m.threadTop);
+        expect(m.bottom, 'the composer is still on the first screen').toBeLessThanOrEqual(m.foot + 0.5);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+
+    it(`at ${width}: a bottom inset of ${INSET_PX} px is counted once: the composer ends at its foot, with no band under its input`, async () => {
+      const fixture = fixtureFor('bound');
+      const opened = await openApp(browser!, { skin, theme: 'light', width }, { ...fixture, api: { ...fixture.api, '/api/overlord/chat': longThread(24) } });
+      const { ctx, page, errors } = opened;
+      try {
+        await page.goto(server!.origin + '/overlord');
+        await page.waitForSelector('[data-overlord-place] .oc-composer textarea', { timeout: 20_000 });
+        await page.evaluate(async () => { await document.fonts.ready; });
+        const plain = await page.evaluate(chatFirst);
+        // A device inset from the first paint, as the shell would resolve it (`--safe-bottom`: the inset, plus the phone bar while
+        // it is mounted). The phone bar keeps its place, so the first screen now ends the inset above it.
+        await ctx.addInitScript((css) => {
+          document.addEventListener('DOMContentLoaded', () => {
+            const style = document.createElement('style');
+            style.textContent = css;
+            document.head.append(style);
+          });
+        }, `.app-shell { --safe-bottom: calc(${INSET_PX}px + var(--phone-bar-h, 0px)) !important; }`);
+        await page.reload();
+        await page.waitForSelector('[data-overlord-place] .oc-composer textarea', { timeout: 20_000 });
+        await page.evaluate(async () => { await document.fonts.ready; });
+        const inset = await page.evaluate(chatFirst);
+        expect(inset.safeBottom - plain.safeBottom, 'the inset is applied').toBeCloseTo(INSET_PX, 0);
+        expect(inset.bottom, 'the composer ends at the inset\'s foot').toBeLessThanOrEqual(inset.portBottom - inset.safeBottom + 0.5);
+        expect(inset.bottom, 'and not above it: no band under the chat').toBeGreaterThanOrEqual(inset.portBottom - inset.safeBottom - 1);
+        expect(inset.bottom - inset.inputBottom, 'no band under the input: its gap is the composer\'s own, as without the inset')
+          .toBeCloseTo(plain.bottom - plain.inputBottom, 0);
+        expect(inset.lastBottom, 'the newest message still ends above the composer').toBeLessThanOrEqual(inset.top + 0.5);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();

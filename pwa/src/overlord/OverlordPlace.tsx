@@ -11,7 +11,8 @@
 // - the body (slot `body`): the report parts in Table 4a's order ("Since you were last here" (2), the portfolio strip (4) and the
 //   capacity line (5); parts 3 and 6 join them when W3 and W2 draw them), then the chat (7), which fills the main area. From a
 //   place 52rem wide the parts sit in a rail beside the chat; below it, in a panel above the chat that folds per device
-//   (`ReportsPanel`, `overlord.css`).
+//   (`ReportsPanel`, `overlord.css`). The chat is sized to end at the foot of the first screen (`useChatFill`, below), so its
+//   thread scrolls inside it and its composer sits under the newest messages.
 //
 // Start, Open, Rebind, Restart and the ladder's rungs and Clear are drawn in Settings › The Overlord, never here
 // (`overlord-place.test.tsx`'s census). So the place keeps no step-up: Pause, its one door, asks none, and its ladder doors are
@@ -24,7 +25,7 @@
 // store's existing visibility beat tells the server the place is on display; the chat piece reuses that handle.
 //
 // It decides nothing: every part reads the store or its own read and asks its L1 words module.
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { PageScaffold } from '@overlord/ui';
 import { useDesignationState, useOverlordStore, useReadiness } from '../stores/overlord';
 import { ActHeadLiveLine } from './ActHeadLine';
@@ -47,9 +48,12 @@ export function OverlordPlace(): ReactNode {
   const readiness = useReadiness();
   useOverlordSessionStream(state.kind === 'bound' ? state.sessionId : null);
   const doors = useLadderDoors(null);
+  const placeRef = useRef<HTMLDivElement>(null);
+  const chatRef = useRef<HTMLDivElement>(null);
+  useChatFill(placeRef, chatRef);
   return (
     <PageScaffold title="Throne Room" wide>
-      <div className="ov-place" data-overlord-place>
+      <div className="ov-place" data-overlord-place ref={placeRef}>
         <header className="ov-place-head" data-throne-head data-throne-slot="head">
           <FacePart scale={2} />
           <div className="ov-place-id">
@@ -74,11 +78,50 @@ export function OverlordPlace(): ReactNode {
             <PortfolioStrip />
             <CapacityLine />
           </ReportsPanel>
-          <div className="ov-throne-chat">
+          <div className="ov-throne-chat" ref={chatRef}>
             <ChatPart sessionId={state.kind === 'bound' ? state.sessionId : null} />
           </div>
         </div>
       </div>
     </PageScaffold>
   );
+}
+
+/** The chat fills the first screen (review 4725 F2): its thread scrolls inside it and its composer sits at its foot, above the
+ *  phone bar, so the newest messages are just above the input and nothing is drawn over them. This measures, and decides
+ *  nothing: it publishes where the chat starts inside the box that scrolls it (the shell's detail pane on a desk, the window on a
+ *  phone) as `--ov-chat-top`, and that box's visible height as `--ov-port-h`, on the place; the stylesheet takes the chat's
+ *  height from them, with its floor. It measures again when the place changes size, and on a resize of the window. */
+function useChatFill(place: RefObject<HTMLDivElement | null>, chat: RefObject<HTMLDivElement | null>): void {
+  useLayoutEffect(() => {
+    const host = place.current;
+    const el = chat.current;
+    if (host === null || el === null) return undefined;
+    const measure = (): void => {
+      // Asked each time: the shell's layout, and so which box scrolls, follows the width.
+      const port = scrollingBoxOf(el);
+      const portTop = port === null ? 0 : port.getBoundingClientRect().top + port.clientTop;
+      const scrolled = port === null ? window.scrollY : port.scrollTop;
+      const top = el.getBoundingClientRect().top - portTop + scrolled;
+      host.style.setProperty('--ov-chat-top', `${Math.round(top)}px`);
+      host.style.setProperty('--ov-port-h', `${port === null ? window.innerHeight : port.clientHeight}px`);
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(host);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [place, chat]);
+}
+
+/** The nearest ancestor that scrolls its content, or null for the window. */
+const SCROLLING = new Set(['auto', 'scroll', 'overlay']);
+function scrollingBoxOf(el: Element): HTMLElement | null {
+  for (let e = el.parentElement; e !== null; e = e.parentElement) {
+    if (SCROLLING.has(getComputedStyle(e).overflowY)) return e;
+  }
+  return null;
 }

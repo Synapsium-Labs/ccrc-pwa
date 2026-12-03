@@ -122,6 +122,16 @@ export function OverlordChat({ port, live, subscribe }: OverlordChatProps): Reac
     const el = scroller.current;
     if (el !== null && pinned.current) el.scrollTop = el.scrollHeight;
   }, [rows.length, chat.earlier]);
+  // The same pin when the thread's own box changes size (Overlord wave 299, review 4725 F2): the place sizes the chat to the
+  // first screen, so a line that appears above it, or a turn of the device, makes the thread shorter or taller under a reader
+  // at the foot. A resize moves no scroll position, so `pinned` still says where the reader was.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el === null || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => { if (pinned.current) el.scrollTop = el.scrollHeight; });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   // An older page lands above the reader: keep what they were looking at where it was, not the page's new top.
   const anchor = useRef<{ readonly height: number; readonly top: number } | null>(null);
   useLayoutEffect(() => {
