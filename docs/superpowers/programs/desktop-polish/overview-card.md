@@ -1943,3 +1943,68 @@ Each mutant a single edit on a scratch clone at the wave's code head, each resto
 | The docs guards over this note | `docs-scans` 199 green; the note's commit carries the `Ledger-Edit` trailer, and the pull request's ledger-guard check is the arbiter |
 | Mutants of the wave's guards | 9 of 9 killed (the table above) |
 | The merge probe against `main` at `9578a68786`, before the push | exit 0: no absorb |
+
+## 11. Wave 224: the wave 223 review's carries (desktop polish wave 224)
+
+Wave 223 merged with nothing blocking. Its review left seven minor findings, N1 to N7; the coordinator ruled N6 (the
+card's mail row is one line for any sender) and sent them all back as wave 224. What changed:
+
+- **N1, another tab's event heard while reads throw.** Wave 223's guard (C4) returned before clearing anything, so the
+  event was lost twice over: the refused-write flag stayed set, and the page's kept choices outlived the other tab's word.
+  Once reads recovered, the page's older choice read over that word, and a later refused write laid it back again. The
+  fold store now clears the flag whatever the read answers and remembers that an event was heard; the first read that
+  works forgets the page's choices, so the other tab's word reads. While reads still throw nothing changes, and C4's case
+  stays green. Two new `section-fold` cases recover reads after the event, each red first. In the first, a write was
+  refused before reads threw; in the second, a write took while reads threw. Each then checks the other tab's word, and
+  checks it again after a later refused write. One edge is said in the code: a choice this page's write refused after
+  the event, before reads recover, is forgotten with the older ones, and storage's word wins.
+- **N6, one line for any sender (the coordinator's ruling).** At the whole-row cap a long sender filled line 1, and the
+  kind and the subject dropped to line 2. The card's sheet now caps the sender at half the row less the icon and the gap,
+  `calc((100% - var(--sp-4) - var(--sp-2)) / 2)`, from the spacing scale with no pixel width, so the kind and the start of
+  the subject keep the other half; a short sender is narrower than the cap and unchanged, and the chat strip is untouched.
+  Red first in the browser, both skins, in the column at 1440 and in the float at 1280: for the 39- and 90-character
+  senders the icon's middle stood 22.8 px above the kind's box and 17.8 px above the subject's.
+- **N5, the float measured too.** The long-card row read is now one function, `rowLines`, read by the column case at
+  1440 and the float case at 1280. For each sender it checks that the icon's middle lies inside the sender's, the kind's
+  and the subject's boxes (wave 223's measure, extended).
+- **N2, a pin that runs on a pull request.** A new `mail-strip` text pin checks that the card's sender rule carries the
+  half cap, and that no rule of the chat strip's sheet naming the sender carries a `max-width`. The browser case is still
+  the arbiter of the row as drawn; it runs for real only in the merge queue.
+- **N3, T4's ground.** The ground walk now starts at the mark's parent, and the comment says why: the mark's own
+  background, its `--bg-surface` chip, is what `inked` already reads. A mutant for `color: transparent` on the mark is in
+  the table below.
+- **N4, T5's clip.** The long column case also reads every element from the Mail section's body down to the strip: none
+  may have a `max-height` with an overflow other than visible. A box's bounds ignore a clip, so `stripHolds` could not see
+  a clip above the strip.
+- **N7.** The fold store's header paragraph is reflowed to its width and now names the remembered event.
+- **Carried.** L3-2, the cut sender's full id reachable by hover only (its `title`), stays carried with
+  `mail-marks-title-only`.
+- **Pictures**, both skins at 1440, the long card's Mail section open, under the worker's temp root and never committed:
+  each row is one line, with the 39- and 90-character senders cut beside their icons, then the kind and the start of the
+  subject.
+
+Each mutant a single edit on a scratch clone at the wave's code head, each restored after its run:
+
+| Mutant | Killed by |
+|---|---|
+| N1: the remembered event's forget dropped (the review's surviving mutant: the flag cleared, the choices kept) | `section-fold`: both recovery cases |
+| N1: the event while reads throw not remembered | `section-fold`: both recovery cases |
+| N1: wave 223's guard as it was (nothing cleared, nothing remembered) | `section-fold`: both recovery cases |
+| N1: the refused flag not cleared on the event | survives, an equivalent mutant: every path that refills the page's choices is a write, which sets the flag afresh, and the forget at the first readable read empties them first, so the stale flag lays nothing over storage. Kept, as the brief asks, so the flag never outlives the event that made it stale |
+| N6: the sender cap back at the whole row | `overview-card` in the browser: the long column card and the tall float, both skins (the 39- and 90-character rows' kind and subject off the icon's line); `mail-strip`: the card's cap pin |
+| N2: a `max-width` on the chat strip's sender | `mail-strip`: the chat strip's sender has no cap |
+| N3: `color: transparent` on the parked mark | `overview-card`: the folded heading's mark, both skins (`onGround`) |
+| N4: a `max-height` with `overflow: hidden` on the Mail section's body | `overview-card`: the long column card, both skins ("nothing from the Mail section's body down to the strip clips it"); `stripHolds` stayed green, as the review measured |
+
+**Evidence**, at the wave's code head, each file alone through the supported runner with the local flag:
+
+| What | Result |
+|---|---|
+| The changed suites and every pwa reader of the card, the strip and the fold store, with the storage-key census, design-system and ui-package boundary, hover-states, shape, skin-axis and contrast guards, 41 files | every file green, 1,854 cases |
+| Contrast and review-contrast | 383, 7 green |
+| The pwa type check (src, test and browser) and the ui type check | clean, clean |
+| The server's `growth-check`, `growth-caps` and `single-definition/` | 63 (3 skipped), 12, and 58 files 1,803: green |
+| Alone, browser files on this box's Chromium: `overview-card`, `overview-phone`, `helpers-rail`, `lanes-row`, `session-polish`, `instrument-desk` | every file green: 50, 18, 5, 89, 56, 33 |
+| The docs guards over this note | `docs-scans` 199 green; the note's commit carries the `Ledger-Edit` trailer, and the pull request's ledger-guard check is the arbiter |
+| Mutants of the wave's guards | 7 of 8 killed, 1 equivalent (the table above) |
+| The merge probe against `main` at `eb1fd7e98a`, before the push | exit 0: no absorb |
