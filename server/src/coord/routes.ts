@@ -30,11 +30,9 @@ import { CAPS_FEED_TITLE, capAutomaticNotice, capNowWord, decideCaps } from './c
 import type { CoordCapNow } from '../../../shared/runCap.js';
 import { tx } from './db.js';
 import { LEDGER_ALLOC_MAX } from './ledger.js';
-import { landingViewOf } from './landingLine.js';
-import { landingReadView } from './landingReadView.js';
+import { landingLineRead } from './landingRead.js';
 import { landingCommandOf, parseLandingDoor, parseLandingReadQuery, parseLandingWrite } from './landingWrites.js';
 import { actLandingWrite, type LandingWritePorts } from './landingWritesAct.js';
-import type { LandingLineView } from '../../../shared/landingLine.js';
 import { measureLedgerFloor, type FloorMeasurement } from './ledgerseed.js';
 import { LedgerLog, defaultLedgerLogPath } from './ledgerlog.js';
 import { RUNS_PAGE_LIMIT_MAX, reclaimAttentionRunIds } from './runsPage.js';
@@ -4676,14 +4674,12 @@ export function registerCoordRoutes(
     const query = parseLandingReadQuery(req.query);
     if (!query.ok) return refuseRoute(reply, 'bad-request', { detail: query.detail });
     const { project, pr } = query;
-    const read = deps.coord.readLanding(project);
-    if (!read.ok) { const { ok: _ok, error, ...extra } = read; return refuseRoute(reply, error, extra); }
-    const { entries, recovery } = read.facts;
-    // One view of the hold: the order and the binding are decided from the same value (`landingReadView`), the route's own now.
+    // The landing line's one read (`landingRead.ts#landingLineRead`), which the Overlord's landing reader door calls too; the
+    // route's own now.
     const now = Date.now();
-    const { flags: held, binding } = landingReadView(read.facts, watcher?.currentLandingControl(project, now), now);
-    const view: LandingLineView = { project, ...held, ...landingViewOf(entries, held, recovery, pr, read.facts.stateWords), binding, recovery };
-    return reply.code(200).send({ ok: true, ...view });
+    const read = landingLineRead(deps.coord, watcher?.currentLandingControl(project, now), project, pr, now);
+    if (!read.ok) { const { ok: _ok, error, ...extra } = read; return refuseRoute(reply, error, extra); }
+    return reply.code(200).send({ ok: true, ...read.view });
   });
 
   /** The two attributed landing writes: body parse (L1), measured attribution, then ONE synchronous store call inside
