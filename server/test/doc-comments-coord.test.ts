@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { PROGRAM_SLUG_MAX_CHARS } from '../../shared/api.js';
 import type { DocCommentCoordList, DocCommentRead } from '../../shared/docComments.js';
 import { REFUSAL_STATUS } from '../../shared/refusal.js';
-import { DOC_COMMENT_NOT_YOURS_DETAIL } from '../src/coord/docCommentsPolicy.js';
+import { DOC_COMMENT_GONE_DETAIL, DOC_COMMENT_NOT_YOURS_DETAIL } from '../src/coord/docCommentsPolicy.js';
 import { eraseDueInTx } from '../src/coord/docCommentsStore.js';
 import {
   LABEL, NOW, TEXT, TOKEN, caller, closeCoordRigs, coordRig, seedComment, seededStore, specOf, tokenHeaders, type CoordRig,
@@ -196,6 +196,83 @@ describe('the answer door: one answer, Read stamped if unset', () => {
     expect((await answer(r, id, '   \u0000  ')).json()).toMatchObject({ ok: false, error: 'empty' });
     expect((await answer(r, id, 'x'.repeat(2001))).json()).toMatchObject({ ok: false, error: 'too-long' });
     expect(row(r, id)).toMatchObject({ answer: null, answeredAt: null, readAt: null });
+  });
+});
+
+/** An erased comment that was never answered, made the way review 4591 F8b measured it reachable: the programme ended, ninety
+ *  days passed and the erase ran, then the programme was reopened (still bound to `lane-a-one`). */
+const ERASED_AT = NOW + 91 * 86_400_000;
+function erasedUnanswered(r: CoordRig): number {
+  const id = seedComment(r.coord, 'programme-a', 1);
+  r.coord.db.prepare("UPDATE programs SET state = 'done', planEndAt = ? WHERE slug = 'programme-a'").run(NOW);
+  expect(eraseDueInTx(r.coord.db, ERASED_AT)).toEqual({ ok: true, erased: 1 });
+  r.coord.db.prepare("UPDATE programs SET state = 'active', planEndAt = NULL WHERE slug = 'programme-a'").run();
+  r.world.now = ERASED_AT + 5;
+  return id;
+}
+const mailCount = (r: CoordRig): number => (r.coord.db.prepare('SELECT COUNT(*) AS n FROM mail').get() as { n: number }).n;
+const fullRow = (r: CoordRig, id: number) => r.coord.db.prepare(
+  'SELECT readAt, readBy, answer, answerDigest, answeredAt, answeredBy, text, textDigest, erasedAt FROM doc_comments WHERE id = ?').get(id);
+
+describe('an erased comment that was never answered (review 4591 F8b): no Read stamp, and no answer', () => {
+  it('the read answers what it answers today (the record and an envelope that says erased, no words) and stamps nothing', async () => {
+    const r = await coordRig();
+    const id = erasedUnanswered(r);
+    const before = fullRow(r, id);
+    const res = await read(r, id);
+    expect(res.statusCode, res.body).toBe(200);
+    const body = res.json() as DocCommentRead;
+    expect(body.comment).toMatchObject({ id, state: 'queued', readAt: null, answeredAt: null, erasedAt: ERASED_AT });
+    expect(body.envelope).toMatch(/^erased: /m);
+    expect(body.envelope).toMatch(/^state: queued$/m);
+    expect(body.envelope).not.toContain(TEXT);
+    expect(body.envelope).not.toMatch(/^comment:$/m);
+    expect(fullRow(r, id)).toEqual(before);
+    expect(fullRow(r, id)).toMatchObject({ readAt: null, readBy: null });
+  });
+
+  it('an answer is refused `gone`, with one detail and no words, and nothing moves: no answer, no digest, no Read, no notice, '
+    + 'no mail', async () => {
+    const r = await coordRig();
+    const id = erasedUnanswered(r);
+    const before = fullRow(r, id);
+    const mails = mailCount(r);
+    const res = await answer(r, id, 'Noted, will do.');
+    expect(res.statusCode).toBe(REFUSAL_STATUS.gone);
+    expect(res.json()).toEqual({ ok: false, error: 'gone', detail: DOC_COMMENT_GONE_DETAIL });
+    expect(res.body).not.toContain('Noted, will do.');
+    expect(fullRow(r, id)).toEqual(before);
+    expect(r.notices).toHaveLength(0);
+    expect(mailCount(r)).toBe(mails);
+    // Asked again, the same: a refusal is not a state that a second call turns into a replay.
+    expect((await answer(r, id, 'Noted, will do.')).json()).toMatchObject({ ok: false, error: 'gone' });
+    expect(fullRow(r, id)).toEqual(before);
+    expect(r.notices).toHaveLength(0);
+  });
+
+  it('a caller who does not lead its programme gets comment-not-yours, never `gone`: the refusal comes after ownership', async () => {
+    const r = await coordRig();
+    const id = erasedUnanswered(r);
+    r.coord.db.exec("UPDATE programs SET coordinator = 'lane-a-three', coordinatorUuid = 'u-3' WHERE slug = 'programme-a'");
+    for (const res of [await read(r, id), await answer(r, id, 'Noted.')]) {
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toEqual(NOT_YOURS);
+    }
+    expect(fullRow(r, id)).toMatchObject({ readAt: null, answer: null, answeredAt: null });
+    expect(r.notices).toHaveLength(0);
+  });
+
+  it('an answered comment whose words were erased still replays any answer, writing nothing and raising nothing', async () => {
+    const r = await coordRig();
+    const id = seedComment(r.coord, 'programme-a', 1);
+    expect((await answer(r, id, 'Done.')).statusCode).toBe(200);
+    expect(eraseDueInTx(r.coord.db, ERASED_AT)).toEqual({ ok: true, erased: 1 });
+    const before = fullRow(r, id);
+    const res = await answer(r, id, 'Something else.');
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toEqual({ ok: true, id, programme: 'programme-a', answeredAt: NOW, replay: true });
+    expect(fullRow(r, id)).toEqual(before);
+    expect(r.notices).toHaveLength(1);
   });
 });
 
