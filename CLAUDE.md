@@ -172,7 +172,7 @@ real values: `deploy/reference-fleet.md` (gitignored).
   a reading `-exec` or piped into `xargs cat` (a `find` of its `kit` with a reading `-exec` is refused by the kit package's
   write arm, not by a credential row; piped into `xargs cat` it is open), `egrep -r`, `fgrep -r`, `ack` and `ag`, a glob or
   brace in the grep root, a recursive `grep` of an ancestor above the registry (`~`, `/`), an archive or copy of the whole
-  registry, and a `..` climb; and a hand run (`ccrc run`) is the person's own session, where the session hook finds no
+  registry, and a `..` climb; and a hand run (`ccrc run` or `overlord run`) is the person's own session, where the session hook finds no
   fleet session and refuses nothing and no account deny file is passed, so its credential is guarded by its file mode alone.
   The same three
   layers refuse a write of the roster `~/.ccrc/accounts.json` or its mirror `~/.ccrc/accounts.sh` and a direct run of

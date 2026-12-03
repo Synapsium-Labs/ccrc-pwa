@@ -55,7 +55,7 @@ Kept old names are listed in the census's `DOC_KEEPS`, each with its reason and 
 |---|---|---|---|
 | A box that predates the new names or rolls back below them (`ccrc update`, `rollback`, `version`) | 7 | 0 | |
 | A `ccd` verb as the system runs it (`ccd supervise`, `caps`, `coord-pause`) | 3 | 0 | |
-| `ccrc-api`, the client every skill, timer and gateway calls | 7 | 0 | |
+| `ccrc-api`, the client every skill, timer and gateway calls (8 since #4046's gateway line) | 8 | 0 | |
 | The agent's argv templates | 0 | 3 | |
 | `readme-moves-after-4051`: README is held until #4051 lands | | | 654 |
 
@@ -70,10 +70,16 @@ it alone excuses, and says why. In CLAUDE.md a hit is also excused when its bloc
 other name, and the SAFETY section is red on a command named under one name only, whichever name, unless a keep says
 why. Every document that names a new command carries the old-names sentence exactly once.
 
-Census counts at the tip: 713 old hits read (README 654, CLAUDE.md 55, agent/CLAUDE.md 3, SECURITY.md 1,
-CONTRIBUTING.md 0) and 39 new (CLAUDE.md 34, SECURITY.md 5); 0 red. The keeps excuse README 654, CLAUDE.md 17 and
-agent/CLAUDE.md 3; CLAUDE.md's other 38 old hits are paired with their new name in the same block or stand in the
-old-names sentence, and SECURITY.md's one stands in it.
+Census counts at the tip (main `173d396206` absorbed): 715 old hits read (README 654, CLAUDE.md 57, agent/CLAUDE.md 3,
+SECURITY.md 1, CONTRIBUTING.md 0) and 40 new (CLAUDE.md 35, SECURITY.md 5); 0 red. The keeps excuse README 654,
+CLAUDE.md 18 and agent/CLAUDE.md 3; CLAUDE.md's other 39 old hits are paired with their new name in the same block or
+stand in the old-names sentence, and SECURITY.md's one stands in it.
+
+#4046 landed while this pull request was in its first CI run, and its CLAUDE.md lines made the census red on the
+merged tree: a hand run named `ccrc run` alone in SAFETY's account bullet, and one more `ccrc-api` (the client the
+launch's gateway calls). As #4046's holder had agreed, the second lander fixes the first: the hand run names both
+names (`ccrc run` or `overlord run`, a one-line hunk the file's present holder, run 4711, approved), and the API keep
+counts 8.
 
 Red first: the shipped census over main's CLAUDE.md, SECURITY.md and CONTRIBUTING.md (README is main's either way) fails
 6 of its 9 cases: 40 old commands outside the keeps, three CLAUDE.md keeps miscounted (`ccrc update` excuses 10,
@@ -124,11 +130,14 @@ on the file alone and reverted with `git checkout` (rows not re-measured are mar
 
 ## What ran
 
-On the merged tree (main `96d59aec87` absorbed), each file alone through the fleet test wrapper, two workers: the
+On the merged tree (main `173d396206` absorbed, the hand-run line applied), each file alone through the fleet test
+wrapper, two workers: the
 docs census and the console census; the pins the brief names, `oss-metadata`, `account-deny`, `box-token-census`,
 `collect-switch-prose`, `crossrepo-prose`, `mail-inbox-skills`, `ccrc-doctor-session-path`, `anchors`, `citations`,
 `history-cli`, `history-skill`, `collect-lane-prose` and `pools-prose`; and every one of the 58 files of
-`server/test/single-definition/`. 71 files, all green: 2233 tests passed, 2 skipped. The pwa suite, which renders
+`server/test/single-definition/`. 71 files, all green: 2235 tests passed, 2 skipped (the same 71 were green on main `96d59aec87` too, 2233 passed,
+before #4046 landed). The first push's fast run (tip `55dc5a0e34`) ran both censuses green, and its one red, the
+ledger guard on the console note's edit, is answered above. The pwa suite, which renders
 docs, runs in the merge queue.
 
 ## Departures
@@ -139,11 +148,16 @@ docs, runs in the merge queue.
   applied with `git apply` of the diff its claim holder approved; README's on four scratch copies of the post-#4051
   file, merged with `git merge-file` and reviewed, to be applied when #4051 lands.
 - `claude-md-by-packet`: CLAUDE.md was claimed by #4046's run; the edit went to its holder as a diff and was applied on
-  its yes. Whichever of the two PRs lands second makes #4046's new hand-run line in the account bullet name both names.
+  its yes. Whichever of the two PRs lands second makes #4046's new hand-run line in the account bullet name both names:
+  #4046 landed first, so this one does, by a second one-line packet to the file's present holder (run 4711), applied on
+  its yes.
 - `readme-waits-on-4051`: README is not moved here; one whole-file keep holds it at its exact count (above).
 - `main-absorbed-for-the-carries`: this branch absorbed `origin/main` at `96d59aec87` with `git merge` (merge commit
   `917ba486ac`) because the console note and census it fixes exist only there (the brief's item 4 and the
   coordinator's answer); the merge had no conflict.
+- `main-absorbed-for-4046`: it absorbed `origin/main` again at `173d396206` (merge commit `d8c47f8ae6`, no conflict)
+  once #4046 landed, because the census was red on the merged tree (above); the probe was clean, so this is outside
+  the four absorption triggers, and is the second-lander fix #4046's holder agreed.
 - `console-rows-in-this-note`: the console note's corrected rows are written in this note, not in that note, because
   another wave's note on main is ledger text the coordinator folds on the ledger pull request (the ledger guard refused
   the edit; the coordinator's answer to mail 47587).
