@@ -608,11 +608,14 @@ export function DocsScreen(p: {
       }
     } else if (fb.line === 'unsupported') {
       sentence = DOCS_VIEW_TEXT.fallbackLineUnsupported;
+    } else if (failed !== null && failed.s === 'no-docs-route') {
+      // A server with no where route has just served this page, so the standing "predates Docs" sentence is not true here.
+      sentence = DOCS_VIEW_TEXT.fallbackLineNoRoute;
     } else {
       // The decision says `unmeasured` only for a ask the slot holds as failed: its absence is a defect, never a sentence.
       if (failed === null) throw new Error('the where slot holds no failure for an unmeasured line');
       sentence = fillSentence(DOCS_VIEW_TEXT.fallbackLineUnmeasured, { sentence: failed.s === 'failed' ? failureSentence(failed.body) : slotSentence(failed) });
-      retry = failed.s === 'failed' ? docsRetryPlan(failed.body).kind !== 'none' : failed.s !== 'auth' && failed.s !== 'no-docs-route';
+      retry = failed.s === 'failed' ? docsRetryPlan(failed.body).kind !== 'none' : failed.s !== 'auth';
     }
     body = (
       <>

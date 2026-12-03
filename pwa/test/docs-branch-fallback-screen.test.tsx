@@ -329,13 +329,21 @@ describe('the line under today\'s view', () => {
     await screen.findByText(MISSING);
     await screen.findByText(/stopped at its limit of comparisons/);
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    cleanup();
+    // Fix round 2 F6: the refs cut offers no Retry either.
+    const cut = world({ default: LACKING }, answer({ carriers: [], bounded: true, counts: { ...COUNTS, refs: 5, checked: 4 } }));
+    open(SPEC, cut);
+    await screen.findByText(MISSING);
+    await screen.findByText(/^Docs checked the newest 4 of the repository's 5 branch refs/);
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
-  it('F4: a server with no where route shows the standing "predates Docs" sentence, not the fleet box\'s, and no Retry', async () => {
+  it('F4, F8: a server with no where route says the server is older than this check, not the fleet box\'s line, and no Retry', async () => {
     const w = world({ default: LACKING }, { s: 'no-docs-route' } as never);
     open(SPEC, w);
     await screen.findByText(MISSING);
-    expect(await screen.findByText('Other branches could not be checked: This server predates Docs; update the server box.')).toBeInTheDocument();
+    expect(await screen.findByText('Other branches could not be checked: this server is older than this check; update the server box.')).toBeInTheDocument();
+    expect(screen.queryByText(/predates Docs/)).toBeNull();
     expect(screen.queryByText(/the fleet box's ccd predates this check/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(here()).toBe(SPEC);

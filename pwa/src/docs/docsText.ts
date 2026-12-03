@@ -509,6 +509,7 @@ export const DOCS_VIEW_TEXT = {
   fallbackAlsoOn: 'Also on:',
   fallbackLineUnsupported: "Other branches could not be checked: the fleet box's ccd predates this check; roll out a newer release.",
   fallbackLineUnmeasured: 'Other branches could not be checked: {sentence}',
+  fallbackLineNoRoute: 'Other branches could not be checked: this server is older than this check; update the server box.',
   fallbackLineBounded: 'Other branches could not all be checked: the check stopped at its limit of comparisons.',
   fallbackLineRefsChecked: "Docs checked the newest {checked} of the repository's {refs} branch refs (a branch both here and on origin counts twice).",
   fallbackListCapped: 'Docs lists at most {max} branches.',
