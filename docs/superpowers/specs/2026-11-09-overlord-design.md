@@ -716,12 +716,12 @@ stateDiagram-v2
   Starting --> BackOff: a first or second failed start
   BackOff --> Waiting: after 5 min, then after 30 min
   Starting --> Failed: a third failed start, or the day's ceiling (one push)
-  Failed --> Waiting: the digest changes (not after the day's ceiling), or Try again, with nothing bound
-  Failed --> Recovering: the digest changes (not after the day's ceiling), or Try again, with a body bound
+  Failed --> Waiting: the digest changes (not after either stop), or Try again, with nothing bound
+  Failed --> Recovering: the digest changes (not after either stop), or Try again, with a body bound
   Live --> Recovering: the body measures stopped, asleep, dead or absent (C87)
   Recovering --> Live: restarted, or rebound and checked
   Recovering --> Recovering: a first or second failed start, tried again after 5 min, then 30 min
-  Recovering --> Failed: a third failed start, the day's ceiling, or the seventh death in 24 hours (one push)
+  Recovering --> Failed: a third failed start, the day's ceiling, or a seventh start of the body in 24 hours (one push)
   Waiting --> Off: Retire, or the switch off
   Starting --> Off: Retire, or the switch off, ends the attempt
   BackOff --> Off: Retire, or the switch off
@@ -733,8 +733,9 @@ stateDiagram-v2
 *Figure 14. The start lane. Waiting creates no session and spends nothing; Starting and Recovering do. A body stays
 bound while it recovers, so recovery never passes through Waiting's "nothing bound" check. A failed start is a start
 that fails, or a body that dies before it has stayed live for 2 hours (C86); the third in 24 hours stops the lane until
-Try again or Retire. The lane also restarts a body at most six times in any 24 hours in all, counted or not, and the next
-death stops it the same way. A changed digest never lifts either stop. Off means the lane acts on nothing. After Retire
+Try again or Retire. The lane also starts a body at most six times in any 24 hours, by restart or rebind, including a
+body that lived 2 hours; the seventh is refused and stops the lane the same way. A changed digest never lifts either
+stop. Off means the lane acts on nothing. After Retire
 nothing is bound; after the switch off, a bound body keeps running, and nothing restarts it when it stops.*
 
 - **C83. The server's start lane starts it, and keeps it running.** The start lane is one new arm of the renewal lane
@@ -821,20 +822,45 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
     takes the step-up.
   - **A Retire made on an older build holds after the roll forward.** A roll forward over a rollback reads the consent
     `unconfirmed` until the operator confirms it again, so a Retire made on the older build keeps it down.
-    - How the newer build knows, from what the update record already holds. The update control plane's per-node
-      inventory in `coord.db` stores the server node's measured capability words, re-measured at boot and every
-      minute, by an older build too. The build that carries the start lane advertises a word of its own for it
-      (`overlord-autostart-v1`). At boot, before it measures itself again, the newer build reads its server node's
-      stored row: when the consent's `on` record stands and that row's words lack `overlord-autostart-v1`, an older
-      build ran after the confirm.
-    - The lane then marks that `on` record held in `overlord_autostart`, its own row, so the consent reads
-      `unconfirmed` until a new confirm appends a record with another `opKey`. This catches an older build's Retire
-      with nothing bound too, which writes nothing at all. The intent records cannot: a rollback from the box's own
-      shell or by its watchdog never passes through them.
-    - A first install has no consent record, so nothing is held. An update between two builds that both carry the word
-      holds nothing. A row that cannot be read holds the consent, the safe direction: the operator confirms once more.
-    - Build item 1 carries its red-first test: a stored server row without the word and a consent `on` record, then the
-      newer build reads the consent `unconfirmed` and starts nothing; and with the word, it starts as before.
+    - **The evidence: a boot record no update rewrites.** Every server boot since Overlord W1 inserts one row into
+      `response_boots` in `coord.db` (its epoch, its time and its build's sha; `server/src/coord/responsesStore.ts`).
+      It does so in the composition root's boot step, before anything can push (`server/src/index.ts`).
+      - The table is append-only. No update, rollback or install writes or clears it, unlike the update inventory,
+        which an update clears and re-measures.
+      - Every build that has a Retire door writes it, because the response record's migration comes before the
+        designation's.
+    - **What the start lane records.** At each of its own boots, in the boot step right after this process's row, the
+      lane records that row's epoch in `overlord_autostart` as the last boot it saw.
+    - **The comparison.** At boot, when the consent's `on` record stands and a `response_boots` row lies after the
+      last boot the lane recorded and before this process's own, a build without the start lane ran in between. The
+      lane then marks that `on` record held in `overlord_autostart`, so the consent reads `unconfirmed` until a new
+      confirm appends a record with another `opKey`. This catches an older build's Retire with nothing bound too, which
+      writes nothing at all.
+    - **Every rollback arm ends in that boot.** Each starts the older server's own unit, whose boot step writes its row:
+      - the console's rollback (`POST /api/updates/rollback`, which runs `ccrc rollback` on the node);
+      - `ccrc rollback` from the box's own shell;
+      - the watchdog's `ccrc rollback --from watchdog`;
+      - the gate-failure restore of a failed update (`--from restore`), which starts the previous build again;
+      - a hand push of an older tree by the fallback deploy script, which writes no install record but still starts
+        the server.
+    - **Its build tests (item 1).** The comparison is a pure decider over the rows, so each arm is one red-first case
+      of the boot sequence it leaves:
+      - a foreign boot between two recorded lane boots (the console's, the shell's and the watchdog's rollback, and the
+        deploy script's push) reads `unconfirmed`;
+      - the lane build's boot, a failed gate and a restored older boot, then the lane build again, reads `unconfirmed`;
+      - two consecutive lane boots hold nothing;
+      - a first lane boot with no recorded boot holds nothing.
+      One integration case starts the server twice on one `coord.db`, first as a build without the lane (writing only
+      its boot row), then with it, and expects `unconfirmed` and no start.
+    - **What it holds and what it does not.** A first install has no consent record, so nothing is held. An update
+      between two builds that both carry the start lane holds nothing: each boot is the lane's own and recorded. A row
+      that cannot be read, or this process's own boot row not written (the boot step then logs it), holds the
+      consent, the safe direction.
+    - **Residuals, each bounded.**
+      - A lane build that dies between its boot row and its own record leaves an unrecorded boot, so the next boot
+        holds the consent once: one extra confirm, the safe direction.
+      - An older boot whose own boot-row insert failed leaves no row and is not seen: at most one boot, and only when
+        that boot's first write to `coord.db` failed.
   - **Try again is a request, not a write of the lane's row.** It is a field on the consent's door,
     `POST /api/overlord/auto-start` with `{ "tryAgain": true }`, which the writer module stores on the consent as a
     request flag. It widens nothing, so it takes no step-up. Its gate order is the door's: the account gate (sign-in
@@ -895,8 +921,9 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
     (C84). A step-up lasts five minutes and the baseline may come days later, so nothing is armed at the confirm.
   - **The start lane's own decider.** The baseline rule lives in the lane-arm deciders, not in the writer.
     - The writer, `CoordStore.setLaneArm`, is one upsert that today checks nothing and takes no actor. The rules (the
-      baseline, an unreadable row, sign-in) live in `laneArmRowRefusal`, reached through `decideLaneArmPost` (the
-      Shadow lanes door) and `decideLaneArmCoordLive` (the coordinator's door).
+      baseline, an unreadable row) live in `laneArmRowRefusal`, reached through `decideLaneArmPost` (the Shadow lanes
+      door) and `decideLaneArmCoordLive` (the coordinator's door). Sign-in stays `decideLaneArmPost`'s own check, and
+      the coordinator's door asks none.
     - The start lane asks a third decider beside those two, built on the shared `laneArmRowRefusal` (which that pull
       request exports) and the lane-arm gate. It refuses `baseline-missing` with no baseline, and refuses any lane the
       record did not tick or whose spent mark is set.
@@ -908,10 +935,13 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
     - The decider refuses a lane whose spent mark is set. So a lane anyone sets back to shadow after the lane armed it,
       the operator above all, is never re-armed under that consent: the start waits on row 7, and the line says which
       lane.
+    - When a pass finds a ticked, unspent lane already live, whoever armed it, it sets that lane's spent mark in that
+      pass's transaction and writes no arm.
     - A new confirm appends a record with another `opKey`, so the marks read cleared and its own ticks count again.
       The lane remains `overlord_autostart`'s one writer.
-    - Build item 1 carries the red-first test: arm, set back to shadow, and the next pass does not arm it again; then a
-      new confirm, and it does.
+    - Build item 1 carries two red-first tests: arm, set back to shadow, and the next pass does not arm it again, then
+      a new confirm, and it does; and another actor arms it, it is set back to shadow, and the next pass does not arm
+      it.
     - The coordinator's own lane door can still set a lane live, as today (§3.1).
   - **Unticked.** With the box cleared, the start waits on row 7 until the operator sets the lanes live on the Shadow
     lanes card, as today.
@@ -922,9 +952,9 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
     sandbox check or the deadline). A body that dies at any time before it has stayed live for 2 hours, after going
     live or after a restart that answered ok, counts as a failed start too, so a body that keeps dying is bounded like
     one that never starts. A start that go-live fails because the consent turned off counts nowhere (C83).
-  - **What a death is.** A body the operator stopped counts as dying (the lane restarts it, and a third such stop in 24
-    hours stops the lane, so Retire is what keeps it down), while a swap, a renewal and a `down` within the
-    supervisor's restart bound are not deaths.
+  - **What a death is.** A body the operator stopped counts as dying (a Stop within 2 hours of going live is a failed
+    start, and any later Stop is one of the six starts below, so Stops are no way to keep it down; Retire is), while a
+    swap, a renewal and a `down` within the supervisor's restart bound are not deaths.
   - **The back-off.** After a first failed start the lane tries again after 5 min, and after a second after 30 min.
     After a third on an unchanged digest the lane reads `failed` and stops. Each failed body stays stopped for the
     board, as today (§3.2).
@@ -936,20 +966,20 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
   - **A ceiling on top.** Whatever the digest does, the lane makes at most three failed starts, so defined, in any 24
     hours. At the ceiling the lane stops: it reads `failed`, raises the one push below, and waits for the operator's
     Try again or Retire. A changed digest never lifts the ceiling stop; only Try again, Retire or the switch off does.
-  - **Six restarts a day, in all.** The lane restarts a body at most six times in any 24 hours, counted or not: a body
-    that lived 2 hours and then died is restarted, but it is one of the six. The next death stops the lane the same way:
-    it reads `failed`, raises the one push, and waits for Try again or Retire. A changed digest never lifts this stop
-    either.
-  - **Why it never loops.** Every start the lane makes either is a failed start, and the third in 24 hours stops the
-    lane, or is a restart, and the seventh death in 24 hours stops the lane. So without a tap the lane makes at most
-    three starts that do not last and at most six restarts a day, and each tap buys at most as many again. Nothing is
-    left over.
+  - **Six starts of a body a day, in all.** The lane starts a body at most six times in any 24 hours, by restart or
+    rebind, counted or not: every restart attempt and every rebind counts, a retry after a failed restart included, and
+    so does a start after a body that lived 2 hours. The seventh is refused, and the lane stops the same way: it reads
+    `failed`, raises the one push, and waits for Try again or Retire. A changed digest never lifts this stop either.
+  - **Why it never loops.** Every start of a body the lane makes counts toward the six, and a failed one also toward
+    the three; the seventh start, or the third failed start, in 24 hours stops the lane. So without a tap the lane
+    makes at most six starts of a body a day, at most three of them failed, and each tap buys at most as many again.
+    Nothing is left over.
   - **Try again is the operator's tap.** It is the consent door's request flag (C84). The lane consumes it inside its
-    own hold, records it, and clears the back-off and the count once; the ceiling and the six restarts then count
+    own hold, records it, and clears the back-off and the count once; the ceiling and the six starts then count
     afresh from that tap. It never lifts either for the lane's own retries.
-  - **Where the count lives.** The failed-start times, the restart times, the next try's time, the digest, the last
-    outcome, the cause, the time the probe was last asked, the time the body last went live, the last Try again
-    consumed, the lanes' spent marks (C85) and the held mark after a rollback (C84) sit in one
+  - **Where the count lives.** The failed-start times, the times of the body's starts, the next try's time, the
+    digest, the last outcome, the cause, the time the probe was last asked, the time the body last went live, the last
+    Try again consumed, the lanes' spent marks (C85), and the boots the lane recorded with the held mark (C84) sit in one
     singleton row, `overlord_autostart` in `coord.db`, whose one writer is the start lane. A server restart resumes
     them, and never resets them.
   - **One push.** Going `failed` raises one item under the programme `overlord`, kind `do`, raised by `ccrc`. It pushes
@@ -985,8 +1015,8 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
        boot coherence reads (§7.6).
      - Table 11.5's rollback row: a test that feeds an unknown-kind record to the previous release's reader, pinning
        that every widening refuses `authority-rolled-back` and Retire still takes the body off.
-     - The server's capability word `overlord-autostart-v1`, and the held mark: a red-first test that a stored server
-       inventory row without the word, beside a consent `on` record, makes the consent read `unconfirmed` (C84).
+     - The lane's boot record and the held mark: the comparison against `response_boots`, with its red-first case per
+       rollback arm and its integration case (C84).
      - Retire turns the consent off and appends its `off` record in every state, with a red-first test per state.
      - The identity port's `consent()` method, minting a server actor with the consent reference, and the designation
        writers' acceptance of it for designate and rebind.
@@ -995,7 +1025,8 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
      - A census row: the consent actor is minted only by the consent adapter.
      - Red-first tests that the actor is refused for every other widening, refused `baseline-missing` with no baseline,
        refused for a lane the record did not tick, refused for a spent lane (arm, set back to shadow, not armed again;
-       a new confirm arms it), refused with the consent off, and refused after Retire.
+       a new confirm arms it; and a lane another actor armed, set back to shadow, not armed), refused with the consent
+       off, and refused after Retire.
      - A census that no box-token route and no session-callable route writes the consent or starts the lane.
      - Red-first tests that a session's call, a box-token call and a mail cannot start it.
      - The amended I11 in the invariant monitor.
@@ -1005,8 +1036,8 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
      - `autoStartVerdict` over `createSteps` with the probe as an optional input, with one red-first case per row of
        Table 3.2a: passes, waits with which word, or stays the operator's. The baseline wait, its all-shadow case and
        `probe-due` are among them.
-     - The back-off over the stable digest, the 2-hour rule, the 24-hour ceiling and the six restarts a day that stop the
-       lane (neither lifted by a changed digest), and Try again, and the
+     - The back-off over the stable digest, the 2-hour rule, the 24-hour ceiling and the six starts of a body a day, by
+       restart or rebind, that stop the lane (neither lifted by a changed digest), and Try again, and the
        `overlord_autostart` row.
      - The lane records what it would do and acts on nothing.
   3. **The lane acts.**
@@ -3441,13 +3472,15 @@ what the operator reads there and when, and how the console spends the operator'
       desk a Fleet door too, and the wordmark leads to the Throne Room.
     - **One line under the header.** The line beside the readiness word comes from the start lane's cause (C86) or, while
       an attempt is pending, from the designation:
-      - "Confirm once to start the Overlord", with the one-time prompt (C84);
+      - "Confirm once to start the Overlord", with the one-time prompt (C84), or, after a rollback to a build without
+        the start lane, "Confirm again to start the Overlord";
       - "Starting the Overlord" while the row is pending;
       - "Waiting on `<gate>`", with one plain sentence and a link to the one place that fixes it (C85);
       - "Could not start: `<outcome>`. Next try at `<time>`";
       - "Bringing the Overlord back", while the lane restarts or rebinds a lost body (Recovering), with its count of
         today's restarts;
-      - after the third failed start or at the day's ceiling, "Could not start: `<outcome>`", with Try again.
+      - after the third failed start, at the day's ceiling, or at a seventh start of the body in 24 hours, "Could not
+        start: `<outcome>`", naming which of the three stopped it, with Try again.
     - The line never offers a tap the lane would make itself. The consent is a row of Start, on the Its session card.
     - **Why the Throne Room and not the Fleet.** Answering the Fleet there would hide the one line that says what the
       start waits on. The operator would have to go and look for why the Overlord is missing, which is the difficulty
@@ -8055,8 +8088,8 @@ ledgers' operator doors (`server/src/coord/ledgersRoutes.ts#registerLedgerOperat
 | The consent switch, "Start the Overlord by itself", with the class, the set and the ticked lanes it starts with, and the Try again request flag (C84) | C5, L3 | a settings column in the switchboard (`shared/switches.ts`), `coord.db` | One writer module, called from the consent door, `POST /api/overlord/auto-start`, from Start now and from Retire, which turns it off in its own transaction in every state; the start lane clears the request flag inside its own hold | n/a | the build after W1 (§3.2.1) | yes; the authority journal rules after a restore | Ignores it: no start lane, Start by hand |
 | `authority-consent`, the consent's journal record (`on` widens, `off` narrows; narrowest value `off`), and the consent field of Confirm the restore's record | C5, L3 | the authority journal | The consent's writer module, Retire's `off` included; Confirm the restore for its field | n/a | the same | never: outside the volume, as the journal is (§7.6) | Table 11.5's row |
 | The consent actor: `CallerIdentity`'s `consent()`, a `server` actor carrying the consent record's `opKey`, and its adapter. No new actor kind, so no migration | C8, L2 and L3 | n/a | Minted only by the consent adapter, from the journalled `on` record | n/a | the same | n/a | Reads it as a server actor |
-| `autoStartVerdict`, the back-off, the 2-hour rule, the 24-hour ceiling, the six restarts a day and the inputs digest; the start lane's lane-arm decider on the shared `laneArmRowRefusal` | C3, L1 | code | n/a | n/a | the same | n/a | n/a |
-| `overlord_autostart` (singleton: failed-start times, restart times, next try, inputs digest, last outcome, cause, probe last asked, last went live, last Try again consumed, the lanes' spent marks `lanesSpent` with `lanesSpentFor`, and the held mark after a rollback) | C3, L3 | `coord.db` | The start lane | The renewal lane's start arm, on its sweep | the same | yes | Ignores it |
+| `autoStartVerdict`, the back-off, the 2-hour rule, the 24-hour ceiling, the six starts of a body a day (by restart or rebind; the seventh stops the lane), the boot comparison against `response_boots` and the inputs digest; the start lane's lane-arm decider on the shared `laneArmRowRefusal` | C3, L1 | code | n/a | n/a | the same | n/a | n/a |
+| `overlord_autostart` (singleton: failed-start times, the times of the body's starts, next try, inputs digest, last outcome, cause, probe last asked, last went live, last Try again consumed, the lanes' spent marks `lanesSpent` with `lanesSpentFor`, the last boot epoch the lane recorded, and the held mark after a rollback) | C3, L3 | `coord.db` | The start lane | The renewal lane's start arm, on its sweep | the same | yes | Ignores it |
 | The start lane's cause on every readiness word: `consent-off`, `unconfirmed`, `waiting` with a gate's word, `recovering`, `backing-off`, `failed`, or `unmeasured`; and C23's dead-body push held while the lane recovers | C5, L3 | the readiness rows | The readiness lane, reading `overlord_autostart` | the readiness sweep | the same | yes | Ignores the field: the word with no cause, and C23's push as before |
 
 *Table 11.1f. What the start lane adds (§3.2.1).*
@@ -8320,7 +8353,7 @@ what each older build does (H32).
 | `overlord` as an item actor | Item events | The plan measures how an older reader draws the actor |
 | The `overlordOutcome` list (§6.1): `answered`, `escalated`, `returned`, `withdrawn`, `lapsed`, `staged`, `operator-answered`, `not-ready:<word>`, `server-gap`, `released:<cause>` | A hold's outcome, and a released hold's release reason | The plan measures. A held row with no reach stamp is the case to measure first |
 | Readiness words, act states, request states | Their own new tables | Ignored |
-| `authority-consent`, the consent's journal record, and the consent field of Confirm the restore's record (§3.2.1) | The authority journal | Measured on today's code: an entry of a kind the build does not know is refused by `authorityEntry`, so the journal file reads `malformed` and the guard reads `rolled-back`; every widening refuses `authority-rolled-back`, and a narrowing writes its row only, so Retire, which asks no guard, still takes the body off. It fails closed. The build pull request pins this with a test that feeds an unknown-kind record to the previous release's reader. The consent actor is a `server` actor, so the designation row still reads. A Retire made there holds after the roll forward: the newer build reads the consent `unconfirmed` when its server node's stored inventory row lacks `overlord-autostart-v1` (C84). Confirm the restore on such a build cannot read the new field, refuses like any unreadable record, and is the operator's to repeat after rolling forward. The consent switch's column and `overlord_autostart` are ignored, so an older build starts nothing by itself |
+| `authority-consent`, the consent's journal record, and the consent field of Confirm the restore's record (§3.2.1) | The authority journal | Measured on today's code: an entry of a kind the build does not know is refused by `authorityEntry`, so the journal file reads `malformed` and the guard reads `rolled-back`; every widening refuses `authority-rolled-back`, and a narrowing writes its row only, so Retire, which asks no guard, still takes the body off. It fails closed. The build pull request pins this with a test that feeds an unknown-kind record to the previous release's reader. The consent actor is a `server` actor, so the designation row still reads. A Retire made there holds after the roll forward: the newer build reads the consent `unconfirmed` when a `response_boots` row lies between the last boot the start lane recorded and its own (C84). The fallback deploy script writes no install record, but this detection reads none: an older server it pushes boots and writes its boot row, so it is seen too; the runbook's rollback step still turns the consent off first. Confirm the restore on such a build cannot read the new field, refuses like any unreadable record, and is the operator's to repeat after rolling forward. The consent switch's column and `overlord_autostart` are ignored, so an older build starts nothing by itself |
 | `requestId` on runs | A new column | Ignored |
 | `requestId` on mail | A new column on mail rows | Ignored |
 | `overlord` as a timer setter | `continuity_timers` | An older timer lane reads an `overlord` timer as a session's: `incarnationOf('overlord')` answers `absent`, the listing does not name it, and the lane cancels the role's pending timers `setter-gone`. The cancel is final, so a roll forward does not bring them back. Accepted: the rollback is the operator's act, and the operator's read shows each cancelled timer (the timers plan, question 7) |
@@ -8819,7 +8852,7 @@ the hardening calls that changed a call from its rev 8 form. §13.1 lists every 
 | C83 | Who starts it (the steer of 2026-12-02) | the operator's door at each start; a session; a ccd timer; a server lane | An arm of the renewal lane over one L1 decider, on the operator's consent, through the designate door's own steps and writers, inside the coordination hold. Go-live re-reads the consent and fails the attempt (`consent-off`, counted nowhere) when it is off. No door asks it to start, and its inputs are one stated list, the probe optional | Proposed | H2 |
 | C84 | The consent, and the actor it mints | off by default; on with no confirm; on, confirmed once | One settings row, on by default, effective once the operator confirms it behind the step-up, with the class, the set and the ticked lanes, journalled as `authority-consent`. It mints a `server` actor carrying the record's reference, no new actor kind, which the designation writers accept for designate and rebind and the start lane's own lane-arm decider for a ticked lane not yet spent only, void once the consent is off, after Retire or when a restore loses the record; a roll forward over a rollback reads it `unconfirmed` until confirmed again. This amends I11. Retire always turns it off; Try again is a request flag on its door | Proposed | |
 | C85 | The gates under the lane | arm everything; link out to each; pass, wait or stay the operator's | Each gate of Table 3.2a passes, waits or stays the operator's. Sign-in, the journal, accounts and builds stay the operator's. The replay quiz's baseline is a gate the consent never supplies or skips; the product makes it, and the lane waits for it (one slot when healthy, days on a fresh install), said to the operator. Then the lane sets live the lanes the operator ticked, each effect stated, through its own decider on the shared baseline rule, and never re-arms one (a stored spent mark) | Proposed | |
-| C86 | Failure and back-off | retry forever; never retry; bounded | A failed start includes any body that dies before it has stayed live for 2 hours. Retries after 5 min and 30 min, then `failed` on the third on a stable digest; at most three failed starts and six restarts a day, after which the lane stops until Try again or Retire, never lifted by a changed digest; the count clears after 2 hours live. Try again resets the count once and never lifts the ceiling for the lane's own retries. The state lives in `overlord_autostart`. One item pushes once, and C23's dead-body push is held while the lane recovers. Every readiness word carries the lane's cause | Proposed | |
+| C86 | Failure and back-off | retry forever; never retry; bounded | A failed start includes any body that dies before it has stayed live for 2 hours. Retries after 5 min and 30 min, then `failed` on the third on a stable digest; at most three failed starts a day, and at most six starts of a body in any 24 hours, by restart or rebind, counted or not, the seventh refused; either stop holds until Try again or Retire, never lifted by a changed digest; the count clears after 2 hours live. Try again resets the count once and never lifts the ceiling for the lane's own retries. The state lives in `overlord_autostart`. One item pushes once, and C23's dead-body push is held while the lane recovers. Every readiness word carries the lane's cause | Proposed | |
 | C87 | A lost body | restart only; restart and rebind | The lane restarts a stopped, asleep or dead body and rebinds an absent one, never forced, on C86's back-off. An operator's Stop no longer keeps it down; Retire or the switch off does | Proposed | |
 
 *Table 13a. The author's calls in their final form, and the hardening calls that shaped each one.*
@@ -9220,7 +9253,8 @@ body now states the plan's ruling, in its words. Appendix B's Table B7 lists eac
     - Why it beats a wider change: any other widening under a standing consent would let the server raise authority
       you never confirmed for that act.
   - **The consent's default (C84).** Recommended: on, effective once you confirm it, once, behind the step-up, at
-    sign-in setup or at your first visit to the Throne Room.
+    sign-in setup or at your first visit to the Throne Room. You confirm it again only after a rollback to a build
+    without the start lane, so that a Retire made there holds.
     - Why it beats off by default: you would first have to find the switch, the chore you named.
     - Why it beats on with no confirm: the server would spend accounts on a set no person chose, with no passkey proof
       behind the designation.
@@ -9250,12 +9284,14 @@ body now states the plan's ruling, in its words. Appendix B's Table B7 lists eac
     live one. Your Stop then no longer keeps it down; Retire, or the switch off, does. A body that dies before it has
     stayed live for 2 hours counts as a failed start, and the count clears only after 2 hours live. The third failed
     start in 24 hours stops the lane: one push reaches you, and it waits for your Try again or Retire. On top, the lane
-    restarts a body at most six times in any 24 hours in all, counted or not, and the next death stops it the same
-    way. A changed input never lifts either stop. Try again resets the count once. Your own Stop counts as a death.
+    starts a body at most six times in any 24 hours, by restart or rebind, including a body that lived 2 hours; the
+    seventh is refused and stops the lane the same way. A changed input never lifts either stop. Try again resets the
+    count once. Your own Stop counts as a death: a failed start if the body had been live under 2 hours, otherwise one
+    of the six starts.
     - Why it beats restart only: a lost workspace would leave the Overlord gone until you found Rebind.
     - Why it beats forcing too: stopping a live body is a judgement that stays yours.
     - Why it beats counting only starts that fail outright, or only early deaths: a body that keeps dying after each
-      start would be restarted without end. The six-a-day cap bounds even a body that lasts 2 hours each time.
+      start would be restarted without end. The six starts a day bound even a body that lasts 2 hours each time.
     - Why it beats never retrying: one transient failure would need your Try again.
     - Why it beats retrying forever: a start that cannot work would spend accounts without end.
 - **C77 to C79, R22's rows (§7.1.1).** The programme's coordinator ruled the rows, and you approve them on this
