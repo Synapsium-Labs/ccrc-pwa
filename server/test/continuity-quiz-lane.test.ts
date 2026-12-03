@@ -1,8 +1,10 @@
-// Overlord W1a, the replay quiz piece (plan `w1a-replay-quiz.md` Task 4; spec §3.3.9 C52; W0-28 ruled B): the weekly quiz
-// lane raises one operator item a week asking the operator to run history's replay quiz by hand and record it, and raises
-// nothing while the record path (the single-arm mode and `ccrc quiz-record`, a later plan) is absent (ask 434, slug
-// quiz-item-waits-for-the-record-path). The rules are L1 (`quiz.ts`: `quizItemText`, `quizLaneVerdict`; the week, `time/rules.ts#utcIsoWeek`);
-// the lane (`quizLane.ts`) reads and raises.
+// Overlord W1a, the replay quiz piece (plan `w1a-replay-quiz.md` Task 4; spec §3.3.9 C52; W0-28 ruled B), as run 4809 changed it
+// ("you should be able to run and get replay quiz results without me"): the weekly quiz lane never asks the operator to run the
+// quiz. It raises one item a week only when the unattended run's last tick of the week stopped on a word that physically blocks
+// it (`QUIZ_BLOCKED_WORDS`), the item naming what blocks it, and it settles every open quiz item raised before the newest
+// confirmed run. It raises nothing while the record path is absent (ask 434, slug quiz-item-waits-for-the-record-path). The
+// rules are L1 (`quiz.ts`: `quizBlockedItemText`, `quizItemsToSettle`, `quizLaneVerdict`; the week, `time/rules.ts#utcIsoWeek`);
+// the lane (`quizLane.ts`) reads, settles and raises.
 import { describe, it, expect, vi } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -10,11 +12,13 @@ import { fileURLToPath } from 'node:url';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import {
-  QUIZ_ITEM_PROGRAMME, QUIZ_RECORD_READY, QUIZ_UNATTENDED_GRACE_DAYS, quizItemText, quizLaneVerdict, type QuizLaneFacts,
+  QUIZ_BLOCKED_WORDS, QUIZ_ITEM_PROGRAMME, QUIZ_RECORD_READY, QUIZ_UNATTENDED_GRACE_DAYS, isQuizBlockedWord, isQuizItemTitle,
+  quizBlockedItemText, quizBlockedTitle, quizItemsToSettle, quizLaneVerdict, type QuizBlockedWord, type QuizConfirmedRun, type QuizLaneFacts,
 } from '../src/continuity/quiz.js';
 import { utcIsoWeek } from '../src/time/rules.js';
 import { runQuizLane, type QuizLanePort } from '../src/continuity/quizLane.js';
-import { insertQuizRun, quizLanePortOf, ruleQuizRun } from '../src/continuity/quizStore.js';
+import { insertQuizRun, quizLanePortOf, ruleQuizRun, writeQuizStatus } from '../src/continuity/quizStore.js';
+import type { LaneArmQuizTick } from '../../shared/lane-arm.js';
 import { ITEM_STEPS_MAX, ITEM_TEXT_MAX, ITEM_TITLE_MAX } from '../../shared/ledgers.js';
 import { mkTmp } from './tmpHelpers.js';
 import { Bus } from '../src/bus.js';
@@ -32,11 +36,22 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.resolve(HERE, '../src');
 const MON = Date.UTC(2026, 10, 16, 0, 0, 0);       // Monday 2026-11-16, ISO week 2026-W47 (UTC)
 const DAY = 86_400_000;
+const W47 = '2026-W47';
+const W46 = '2026-W46';
+const BLOCKED_WORDS = Object.keys(QUIZ_BLOCKED_WORDS) as QuizBlockedWord[];
 
+const tickOf = (over: Partial<LaneArmQuizTick> = {}): LaneArmQuizTick => ({
+  week: W47, act: 'tick', outcome: 'waiting', word: 'no-room', detail: 'every account is at 95%', account: null, at: MON + 3 * DAY, ...over,
+});
 const facts = (over: Partial<QuizLaneFacts> = {}): QuizLaneFacts => ({
   recordReady: true, now: MON + 4 * DAY, week: utcIsoWeek(MON + DAY), recordedAts: { ok: true, value: [] }, pendingWaits: { ok: true, value: false },
-  baseline: { ok: true, exists: false }, itemRaised: { ok: true, value: false }, ...over,
+  baseline: { ok: true, exists: false }, itemRaised: { ok: true, value: false }, status: { ok: true, value: tickOf() }, ...over,
 });
+const blockedFacts = (over: Partial<QuizLaneFacts> = {}): QuizLaneFacts => facts(over);
+const raisedItem = (v: ReturnType<typeof quizLaneVerdict>) => {
+  if (v.kind !== 'raise') throw new Error(`expected a raise, got ${JSON.stringify(v)}`);
+  return v.item;
+};
 
 describe('utcIsoWeek: the ISO week, in UTC (slug quiz-week-is-utc)', () => {
   it('names the week and its Monday start', () => {
@@ -57,12 +72,53 @@ describe('quizLaneVerdict (L1)', () => {
     expect(quizLaneVerdict(facts({ recordReady: false }))).toEqual({ kind: 'hold', why: 'record-path-absent' });
   });
 
-  it('with the path present: one item for a week with no run and no item, titled the baseline before one exists', () => {
-    const v = quizLaneVerdict(facts());
-    expect(v).toEqual({ kind: 'raise', item: quizItemText('2026-W47', false) });
-    expect(v.kind === 'raise' && v.item.title).toMatch(/baseline/);
-    const after = quizLaneVerdict(facts({ baseline: { ok: true, exists: true } }));
-    expect(after.kind === 'raise' && after.item.title).not.toMatch(/baseline/);
+  it('a blocked word of this week raises the blocked item, titled by quizBlockedTitle', () => {
+    const v = quizLaneVerdict(blockedFacts());
+    expect(v).toEqual({ kind: 'raise', item: quizBlockedItemText(W47, { word: 'no-room', detail: 'every account is at 95%' }, false, false) });
+    expect(raisedItem(v).title).toBe(quizBlockedTitle(W47));
+    expect(quizBlockedTitle(W47)).toBe('The weekly replay quiz is blocked (2026-W47)');
+  });
+
+  it('each of the four blocked words raises, and the table holds exactly those four', () => {
+    expect(BLOCKED_WORDS.sort()).toEqual(['history-store-absent', 'no-account-admitted', 'no-room', 'store-unreadable']);
+    for (const word of BLOCKED_WORDS) {
+      const v = quizLaneVerdict(facts({ status: { ok: true, value: tickOf({ word }) } }));
+      expect(v.kind, word).toBe('raise');
+      expect(raisedItem(v).why, word).toContain(QUIZ_BLOCKED_WORDS[word]);
+    }
+  });
+
+  it('a word that is not a block holds not-blocked: the runner retries those itself', () => {
+    for (const word of ['pilot-failed', 'budget-exhausted', 'interrupted', 'some-future-word', null]) {
+      expect(quizLaneVerdict(facts({ status: { ok: true, value: tickOf({ word }) } })), String(word)).toEqual({ kind: 'hold', why: 'not-blocked' });
+    }
+    expect(isQuizBlockedWord(null)).toBe(false);
+    expect(isQuizBlockedWord('toString')).toBe(false);   // an inherited property is not a word
+  });
+
+  it('a blocked word on last week\'s tick holds not-blocked', () => {
+    expect(quizLaneVerdict(facts({ status: { ok: true, value: tickOf({ week: W46 }) } }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+    expect(quizLaneVerdict(facts({ status: { ok: true, value: tickOf({ week: null }) } }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+  });
+
+  it('no tick yet holds not-blocked', () => {
+    expect(quizLaneVerdict(facts({ status: { ok: true, value: null } }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+  });
+
+  it('a status read that failed is unmeasured, never folded into not-blocked or a raise', () => {
+    expect(quizLaneVerdict(facts({ status: { ok: false, detail: 'x' } }))).toEqual({ kind: 'hold', why: 'unmeasured' });
+  });
+
+  it('the order of the holds: recorded, then grace, then not-blocked, then raised', () => {
+    const notBlocked = { status: { ok: true, value: null } } as const;
+    const raised = { itemRaised: { ok: true, value: true } } as const;
+    const recorded = { recordedAts: { ok: true, value: [MON + 1] } } as const;
+    const early = { now: MON + QUIZ_UNATTENDED_GRACE_DAYS * DAY - 1 } as const;
+    expect(quizLaneVerdict(facts({ ...recorded, ...early, ...notBlocked, ...raised }))).toEqual({ kind: 'hold', why: 'recorded' });
+    expect(quizLaneVerdict(facts({ ...early, ...notBlocked, ...raised }))).toEqual({ kind: 'hold', why: 'unattended-grace' });
+    expect(quizLaneVerdict(facts({ ...notBlocked, ...raised }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+    expect(quizLaneVerdict(facts({ ...raised }))).toEqual({ kind: 'hold', why: 'raised' });
+    expect(quizLaneVerdict(facts())).toMatchObject({ kind: 'raise' });
   });
 
   it('none when a run was recorded this week; a run recorded last week does not count', () => {
@@ -78,6 +134,7 @@ describe('quizLaneVerdict (L1)', () => {
     expect(quizLaneVerdict(facts({ recordedAts: { ok: false, detail: 'x' } }))).toEqual({ kind: 'hold', why: 'unmeasured' });
     expect(quizLaneVerdict(facts({ baseline: { ok: false, detail: 'x' } }))).toEqual({ kind: 'hold', why: 'unmeasured' });
     expect(quizLaneVerdict(facts({ itemRaised: { ok: false, detail: 'x' } }))).toEqual({ kind: 'hold', why: 'unmeasured' });
+    expect(quizLaneVerdict(facts({ pendingWaits: { ok: false, detail: 'x' } }))).toEqual({ kind: 'hold', why: 'unmeasured' });
   });
 });
 
@@ -91,42 +148,80 @@ describe('the unattended run\'s grace (run 3212)', () => {
     expect(quizLaneVerdict(facts({ now: MON + DAY, recordedAts: { ok: true, value: [MON + 1] } }))).toEqual({ kind: 'hold', why: 'recorded' });
     expect(quizLaneVerdict(facts({ now: MON + DAY, baseline: { ok: false, detail: 'x' } }))).toEqual({ kind: 'hold', why: 'unmeasured' });
   });
-  it('the item says the unattended run runs it, where to read why, and that a hand run is still open', () => {
-    const all = [quizItemText('2026-W47', false).why, ...quizItemText('2026-W47', false).how].join('\n');
-    expect(all).toContain('ccd-quiz-weekly.timer');
-    expect(all).toContain(`confirmed ${QUIZ_UNATTENDED_GRACE_DAYS} days into the week`);
-    expect(all).toMatch(/which shows its last word/);
-    expect(all).toMatch(/headless-on, once, by the unattended run/);
-    expect(all).not.toMatch(/ccrc never runs it/);
+});
+
+describe('the blocked item says what blocks the run, never that the operator should run it', () => {
+  const FORBIDDEN = [/run it by hand/i, /To run it/, /ccrc quiz-record/, /history-quiz-single\.mjs/];
+  for (const word of BLOCKED_WORDS) {
+    for (const [baseline, waits] of [[false, false], [true, false], [false, true], [true, true]] as const) {
+      it(`${word}: fits the item's bounds and asks for no hand run (baseline recorded: ${String(baseline)}, a run waits: ${String(waits)})`, () => {
+        const t = quizBlockedItemText(W47, { word, detail: 'the runner\'s detail' }, baseline, waits);
+        expect(t.title).toBe(quizBlockedTitle(W47));
+        expect(t.title.length).toBeLessThanOrEqual(ITEM_TITLE_MAX);
+        expect(t.why.length).toBeLessThanOrEqual(ITEM_TEXT_MAX);
+        expect(t.how.length).toBeLessThanOrEqual(ITEM_STEPS_MAX);
+        for (const step of t.how) expect(step.length).toBeLessThanOrEqual(ITEM_TEXT_MAX);
+        const all = [t.title, t.why, ...t.how].join('\n');
+        expect(t.why).toContain(QUIZ_BLOCKED_WORDS[word]);               // the reason the word stands for
+        expect(t.why).toContain('(the runner\'s detail)');               // the tick's detail
+        expect(t.why).toContain('ccd-quiz-weekly.timer');
+        expect(t.why).toMatch(/on its own/);
+        for (const re of FORBIDDEN) expect(all).not.toMatch(re);
+        expect(t.how.join('\n')).toMatch(/closes itself once a run is confirmed/);
+        expect(t.how.some((h) => /waiting for your Confirm or Discard/.test(h))).toBe(waits);
+        expect(t.why).toContain(baseline ? 'The baseline is recorded' : 'No baseline is recorded yet');
+      });
+    }
+  }
+
+  it('a tick with no detail leaves no empty parentheses', () => {
+    const t = quizBlockedItemText(W47, { word: 'history-store-absent', detail: null }, false);
+    expect(t.why).toContain(`${QUIZ_BLOCKED_WORDS['history-store-absent']}.`);
+    expect(t.why).not.toContain('()');
   });
 });
 
-describe('the item says what, how and why, and names every condition', () => {
-  for (const [baseline, waits] of [[false, false], [true, false], [false, true], [true, true]] as const) {
-    it(`fits the item's bounds and carries the four conditions (baseline recorded: ${String(baseline)}, a run waits: ${String(waits)})`, () => {
-      const t = quizItemText('2026-W47', baseline, waits);
-      expect(t.title.length).toBeLessThanOrEqual(ITEM_TITLE_MAX);
-      expect(t.title).toContain('2026-W47');
-      expect(t.why.length).toBeLessThanOrEqual(ITEM_TEXT_MAX);
-      expect(t.how.length).toBeLessThanOrEqual(ITEM_STEPS_MAX);
-      for (const step of t.how) expect(step.length).toBeLessThanOrEqual(ITEM_TEXT_MAX);
-      const all = [t.why, ...t.how].join('\n');
-      expect(all).toMatch(/read-only/);                                   // 1: the history store, read-only
-      expect(all).toMatch(/writing form of `ccrc history`/);              // 1
-      expect(all).toMatch(/marker/);                                      // 2: no history marker
-      expect(all).toMatch(/by hand/);                                     // 3: the driver by the operator's hand
-      expect(all).toMatch(/never a W2 result, a PASS or a measured benefit/); // 4
-      expect(all).toMatch(/ccrc quiz-record --report <file> --sha <hex>/);
-      // The record path's real steps (plan `2026-11-17-overlord-quiz-record.md` Task 11): the runbook, the module, the
-      // Confirm on the card, and never inside a W2 window (skip condition 3).
-      expect(all).toContain('quiz-record-runbook.md, in the Overlord programme\'s docs');
-      expect(all).toContain('node --no-warnings ~/ccrc/deploy/history-quiz-single.mjs');
-      expect(all).toMatch(/arms \(it runs step 0b's probes first/);
-      expect(all).toMatch(/find the pending run whose report sha starts as report and ccrc quiz-record printed, and press Confirm/);
-      expect(all).toMatch(/never while a W2 window is open/);
-      expect(all).toMatch(/within 8 days of the arms run/);
-    });
-  }
+describe('isQuizItemTitle: the new title and the two older ones', () => {
+  it('matches the blocked title and both "run this week\'s quiz" titles, and nothing else', () => {
+    expect(isQuizItemTitle(quizBlockedTitle(W47))).toBe(true);
+    expect(isQuizItemTitle(`Run this week's replay quiz (${W47})`)).toBe(true);
+    expect(isQuizItemTitle(`Run this week's replay quiz: the baseline (${W47})`)).toBe(true);
+    expect(isQuizItemTitle('Something else (2026-W47)')).toBe(false);
+    expect(isQuizItemTitle(`${quizBlockedTitle(W47)} extra`)).toBe(false);
+  });
+});
+
+describe('quizItemsToSettle (L1)', () => {
+  const RUN: QuizConfirmedRun = { id: 7, reportSha: 'abcdef0123456789'.repeat(4), baseline: false, at: MON + 2 * DAY };
+  const item = (id: number, over: Partial<{ title: string; raisedBy: string; raisedAt: number }> = {}) =>
+    ({ id, title: quizBlockedTitle(W47), raisedBy: 'ccrc', raisedAt: MON + DAY, ...over });
+  const OLD = `Run this week's replay quiz (${W46})`;
+  const OLD_BASE = `Run this week's replay quiz: the baseline (${W46})`;
+
+  it('no confirmed run settles nothing', () => {
+    expect(quizItemsToSettle([item(1), item(2, { title: OLD })], null)).toEqual([]);
+  });
+
+  it('settles old-title and new-title open ccrc items raised at or before the run', () => {
+    const open = [item(1), item(2, { title: OLD }), item(3, { title: OLD_BASE }), item(4, { raisedAt: RUN.at })];
+    expect(quizItemsToSettle(open, RUN).map((m) => m.id)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('does not settle an item raised after the run, by another actor, or under another title', () => {
+    const open = [item(1, { raisedAt: RUN.at + 1 }), item(2, { raisedBy: 'coordinator' }), item(3, { title: 'Something else' }), item(4)];
+    expect(quizItemsToSettle(open, RUN).map((m) => m.id)).toEqual([4]);
+  });
+
+  it('the note cites the run id and the 12-char sha prefix, and says "is the baseline" only for the baseline', () => {
+    const [plain] = quizItemsToSettle([item(1)], RUN);
+    expect(plain!.note).toContain('run 7');
+    expect(plain!.note).toContain(`report sha ${RUN.reportSha.slice(0, 12)})`);
+    expect(plain!.note).not.toContain(RUN.reportSha.slice(0, 13));
+    expect(plain!.note).not.toContain('is the baseline');
+    const [base] = quizItemsToSettle([item(1)], { ...RUN, baseline: true });
+    expect(base!.note).toContain('run 7');
+    expect(base!.note).toContain('is the baseline');
+  });
 });
 
 const SHA = (c: string): string => c.repeat(64);
@@ -134,6 +229,11 @@ const setup = (recordReady = true) => {
   const home = mkTmp('ccrc-quiz-lane-');
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
   return { coord, port: quizLanePortOf(coord, recordReady) };
+};
+/** Posts the unattended run's tick through the store's one writer. */
+const postTick = (coord: CoordStore, over: Partial<LaneArmQuizTick> = {}): void => {
+  const ok = writeQuizStatus(coord.db, tickOf(over), 'test', MON + 3 * DAY, { mailedKey: null, waitingSince: null, goneMailedKey: null });
+  if (!ok) throw new Error('status write failed');
 };
 /** Records a run (pending), and rules on it unless `rule` is null: a confirmed run is the baseline when it is the first. */
 const recordRun = (coord: CoordStore, at: number, sha = 'a', rule: 'confirm' | 'discard' | null = 'confirm'): void => {
@@ -146,73 +246,173 @@ const recordRun = (coord: CoordStore, at: number, sha = 'a', rule: 'confirm' | '
   if (rule !== null) ruleQuizRun(coord.db, { id: r.id, action: rule, at, by: 'device-a' }, (lane) => coord.laneArmSetting(lane));
 };
 const quizItems = (coord: CoordStore) => coord.itemsFor(QUIZ_ITEM_PROGRAMME, MON + 30 * DAY).open;
+/** Raises an item as an older lane did (or a newer one), under an exact title. */
+const raiseAs = (coord: CoordStore, title: string, at: number, by: 'ccrc' | 'coordinator' = 'ccrc'): number =>
+  coord.raiseItem({ program: QUIZ_ITEM_PROGRAMME, runId: null, raisedBy: by, kind: 'do', title, why: 'w', how: ['h'], options: null,
+    neededBy: 'soon', soonLabel: null, secretSlot: null }, at, by);
+const itemRow = (coord: CoordStore, id: number) => coord.db.prepare('SELECT state, closedAt FROM operator_items WHERE id = ?').get(id) as { state: string; closedAt: number | null };
+const eventsOf = (coord: CoordStore, id: number) =>
+  coord.db.prepare('SELECT act, actor, note, at FROM operator_item_events WHERE itemId = ? ORDER BY id').all(id) as { act: string; actor: string; note: string | null; at: number }[];
 
 describe('the lane over the store', () => {
   it('raises nothing while the record path is absent', () => {
     const { coord, port } = setup(false);
-    expect(runQuizLane(port, MON + 4 * DAY, () => {})).toEqual({ kind: 'hold', why: 'record-path-absent' });
+    postTick(coord);
+    expect(runQuizLane(port, MON + 4 * DAY, () => {})).toEqual({ kind: 'hold', why: 'record-path-absent', settled: [] });
     expect(quizItems(coord)).toEqual([]);
   });
 
-  it('one item a week, none twice, and the next week\'s once more', () => {
+  it('a blocked tick of this week raises one item 3+ days into the week, once', () => {
     const { coord, port } = setup();
-    expect(runQuizLane(port, MON + 4 * DAY, () => {})).toMatchObject({ kind: 'raised' });
-    expect(runQuizLane(port, MON + 5 * DAY, () => {})).toEqual({ kind: 'hold', why: 'raised' });
-    const first = quizItems(coord);
-    expect(first.map((i) => [i.title, i.raisedBy, i.kind, i.neededBy])).toEqual([[quizItemText('2026-W47', false).title, 'ccrc', 'do', 'soon']]);
-    expect(runQuizLane(port, MON + 11 * DAY, () => {})).toMatchObject({ kind: 'raised' });
-    expect(quizItems(coord).map((i) => i.title)).toEqual([quizItemText('2026-W47', false).title, quizItemText('2026-W48', false).title]);
+    postTick(coord);
+    expect(runQuizLane(port, MON + 2 * DAY, () => {})).toEqual({ kind: 'hold', why: 'unattended-grace', settled: [] });
+    expect(quizItems(coord)).toEqual([]);
+    expect(runQuizLane(port, MON + 4 * DAY, () => {})).toMatchObject({ kind: 'raised', title: quizBlockedTitle(W47), settled: [] });
+    expect(runQuizLane(port, MON + 5 * DAY, () => {})).toEqual({ kind: 'hold', why: 'raised', settled: [] });
+    const items = quizItems(coord);
+    expect(items.map((i) => [i.title, i.raisedBy, i.kind, i.neededBy])).toEqual([[quizBlockedTitle(W47), 'ccrc', 'do', 'soon']]);
+    expect(items[0]!.why).toContain('every account is at 95%');
+    expect(items[0]!.why).toContain(QUIZ_BLOCKED_WORDS['no-room']);
+  });
+
+  it('the next week raises once more when its own tick is blocked; last week\'s tick does not carry over', () => {
+    const { coord, port } = setup();
+    postTick(coord);
+    runQuizLane(port, MON + 4 * DAY, () => {});
+    expect(runQuizLane(port, MON + 11 * DAY, () => {})).toEqual({ kind: 'hold', why: 'not-blocked', settled: [] });
+    postTick(coord, { week: '2026-W48', at: MON + 10 * DAY });
+    expect(runQuizLane(port, MON + 11 * DAY, () => {})).toMatchObject({ kind: 'raised', title: quizBlockedTitle('2026-W48') });
+    expect(quizItems(coord).map((i) => i.title)).toEqual([quizBlockedTitle(W47), quizBlockedTitle('2026-W48')]);
+  });
+
+  it('a non-blocked tick, or no tick at all, raises nothing', () => {
+    const { coord, port } = setup();
+    expect(runQuizLane(port, MON + 4 * DAY, () => {})).toEqual({ kind: 'hold', why: 'not-blocked', settled: [] });
+    for (const word of ['pilot-failed', 'budget-exhausted', 'interrupted', null]) {
+      postTick(coord, { word });
+      expect(runQuizLane(port, MON + 4 * DAY, () => {}), String(word)).toEqual({ kind: 'hold', why: 'not-blocked', settled: [] });
+    }
+    expect(quizItems(coord)).toEqual([]);
   });
 
   it('a dismissed or done item of this week is not raised again', () => {
     const { coord, port } = setup();
+    postTick(coord);
     runQuizLane(port, MON + 4 * DAY, () => {});
     coord.db.exec("UPDATE operator_items SET state = 'dismissed'");
-    expect(runQuizLane(port, MON + 5 * DAY, () => {})).toEqual({ kind: 'hold', why: 'raised' });
+    expect(runQuizLane(port, MON + 5 * DAY, () => {})).toEqual({ kind: 'hold', why: 'raised', settled: [] });
   });
 
-  it('none when a run is recorded that week; the title drops "the baseline" once one exists', () => {
+  it('none when a run is recorded that week; the next week\'s blocked tick raises its own item', () => {
     const { coord, port } = setup();
+    postTick(coord);
     recordRun(coord, MON + 3_600_000);
-    expect(runQuizLane(port, MON + 4 * DAY, () => {})).toEqual({ kind: 'hold', why: 'recorded' });
+    expect(runQuizLane(port, MON + 4 * DAY, () => {})).toEqual({ kind: 'hold', why: 'recorded', settled: [] });
+    postTick(coord, { week: '2026-W48', at: MON + 10 * DAY });
     expect(runQuizLane(port, MON + 11 * DAY, () => {})).toMatchObject({ kind: 'raised' });
-    expect(quizItems(coord).map((i) => i.title)).toEqual([quizItemText('2026-W48', true).title]);
+    expect(quizItems(coord).map((i) => i.title)).toEqual([quizBlockedTitle('2026-W48')]);
   });
 
-  // Review 2449 F2 (ruled: raise-time text is enough): the item's text is fixed when it is raised, so it always says what to do
-  // with a run recorded later in the week, and says exactly that one waits when one does at raise time.
-  it('the item always says to Confirm or Discard a run recorded this week, and says one waits when one does', () => {
-    expect(quizItemText('2026-W47', false).how[0]).toMatch(/^If you recorded a run this week, Confirm or Discard it on the Shadow lanes card/);
-    expect(quizItemText('2026-W47', true, false).how[0]).toMatch(/^If you recorded a run this week, Confirm or Discard it/);
-    expect(quizItemText('2026-W47', false, true).how[0]).toMatch(/^A recorded run is waiting for your Confirm or Discard on the Shadow lanes card/);
-    expect(quizItemText('2026-W47', false, true).how.join('\n')).not.toMatch(/If you recorded a run this week/);
-  });
-
-  // Review 2442 F2 replaced review 2121 F2's pin ("a pending run holds its week"): a session holding the box token could post
-  // one pending run a week and keep the reminder silent, so only a confirmed run closes the week now.
+  // Review 2442 F2: a pending run never silences its week; the blocked item says one waits.
   it('a pending run never silences its week: the item is raised and says a run waits; a discarded run counts for nothing', () => {
     const { coord, port } = setup();
+    postTick(coord);
     recordRun(coord, MON + 3_600_000, 'a', null);
     expect(runQuizLane(port, MON + 4 * DAY, () => {})).toMatchObject({ kind: 'raised' });
     const [item] = quizItems(coord);
-    expect(item).toMatchObject({ title: quizItemText('2026-W47', false).title, how: quizItemText('2026-W47', false, true).how });
-    expect(item!.how[0]).toMatch(/^A recorded run is waiting for your Confirm or Discard on the Shadow lanes card/);
+    expect(item!.how.join('\n')).toMatch(/A recorded run is waiting for your Confirm or Discard/);
     expect(port.recordedAts()).toEqual({ ok: true, value: [] });
     const fresh = setup();
+    postTick(fresh.coord);
     recordRun(fresh.coord, MON + 3_600_000, 'a', 'discard');
     expect(runQuizLane(fresh.port, MON + 4 * DAY, () => {})).toMatchObject({ kind: 'raised' });
   });
 
   it('a failed read raises nothing', () => {
     const { coord, port } = setup();
+    postTick(coord);
     coord.db.exec('DROP TABLE continuity_quiz_runs');
-    expect(runQuizLane(port, MON + 4 * DAY, () => {})).toEqual({ kind: 'hold', why: 'unmeasured' });
+    expect(runQuizLane(port, MON + 4 * DAY, () => {})).toEqual({ kind: 'hold', why: 'unmeasured', settled: [] });
     expect(quizItems(coord)).toEqual([]);
   });
 
+  it('a failed status read is unmeasured and names the last tick in the warning', () => {
+    const { coord, port } = setup();
+    coord.db.exec('DROP TABLE continuity_quiz_status');
+    const lines: string[] = [];
+    expect(runQuizLane(port, MON + 4 * DAY, (l) => lines.push(l))).toEqual({ kind: 'hold', why: 'unmeasured', settled: [] });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/last tick:/);
+  });
+
   it('a raise that throws is the lane\'s failure, not a silent hold', () => {
-    const port: QuizLanePort = { ...setup().port, raise: () => { throw new Error('disk full'); } };
+    const s = setup();
+    postTick(s.coord);
+    const port: QuizLanePort = { ...s.port, raise: () => { throw new Error('disk full'); } };
     expect(() => runQuizLane(port, MON + 4 * DAY, () => {})).toThrow(/disk full/);
+  });
+});
+
+describe('the lane settles what a confirmed run made moot (run 4809)', () => {
+  it('a confirmed baseline settles a raised old-title item: done, the event note cites the run, returned in settled; a second pass settles no more', () => {
+    const { coord, port } = setup();
+    const old = raiseAs(coord, `Run this week's replay quiz: the baseline (${W47})`, MON + DAY);
+    expect(quizItems(coord).map((i) => i.id)).toEqual([old]);
+    recordRun(coord, MON + 2 * DAY, 'c');
+    const run = port.latestConfirmed();
+    expect(run).toMatchObject({ ok: true, value: { baseline: true } });
+    const runId = run.ok && run.value !== null ? run.value.id : -1;
+    const r = runQuizLane(port, MON + 4 * DAY, () => {});
+    expect(r).toEqual({ kind: 'hold', why: 'recorded', settled: [old] });
+    expect(itemRow(coord, old)).toMatchObject({ state: 'done', closedAt: MON + 4 * DAY });
+    const ev = eventsOf(coord, old).filter((e) => e.act === 'settle');
+    expect(ev).toHaveLength(1);
+    expect(ev[0]).toMatchObject({ actor: 'ccrc' });
+    expect(ev[0]!.note).toContain(`run ${runId}`);
+    expect(ev[0]!.note).toContain(SHA('c').slice(0, 12));
+    expect(ev[0]!.note).toContain('is the baseline');
+    expect(quizItems(coord)).toEqual([]);
+    expect(runQuizLane(port, MON + 5 * DAY, () => {})).toEqual({ kind: 'hold', why: 'recorded', settled: [] });
+    expect(eventsOf(coord, old).filter((e) => e.act === 'settle')).toHaveLength(1);
+  });
+
+  it('a newer-title item settles too, and one without the baseline words when the run is not the baseline', () => {
+    const { coord, port } = setup();
+    recordRun(coord, MON + DAY, 'a');                       // the baseline
+    const blocked = raiseAs(coord, quizBlockedTitle(W47), MON + 2 * DAY);
+    recordRun(coord, MON + 3 * DAY, 'd');                   // a later run, not the baseline
+    expect(runQuizLane(port, MON + 4 * DAY, () => {}).settled).toEqual([blocked]);
+    const note = eventsOf(coord, blocked).find((e) => e.act === 'settle')!.note!;
+    expect(note).not.toContain('is the baseline');
+    expect(note).toContain(SHA('d').slice(0, 12));
+  });
+
+  it('an item raised after the confirmed run, another actor\'s item and another title stay open', () => {
+    const { coord, port } = setup();
+    recordRun(coord, MON + 2 * DAY);
+    const after = raiseAs(coord, `Run this week's replay quiz (${W47})`, MON + 3 * DAY);
+    const theirs = raiseAs(coord, quizBlockedTitle(W47), MON + DAY, 'coordinator');
+    const other = raiseAs(coord, 'Something else entirely', MON + DAY);
+    expect(runQuizLane(port, MON + 4 * DAY, () => {}).settled).toEqual([]);
+    expect(quizItems(coord).map((i) => i.id).sort()).toEqual([after, theirs, other].sort());
+  });
+
+  it('a pending or discarded run settles nothing', () => {
+    const { coord, port } = setup();
+    const old = raiseAs(coord, `Run this week's replay quiz (${W47})`, MON + DAY);
+    recordRun(coord, MON + 2 * DAY, 'a', null);
+    recordRun(coord, MON + 2 * DAY + 1, 'e', 'discard');
+    expect(port.latestConfirmed()).toEqual({ ok: true, value: null });
+    expect(runQuizLane(port, MON + 4 * DAY, () => {}).settled).toEqual([]);
+    expect(itemRow(coord, old).state).toBe('open');
+  });
+
+  it('a settle pass whose read failed settles nothing and logs once', () => {
+    const { coord, port } = setup();
+    coord.db.exec('DROP TABLE continuity_quiz_runs');
+    const lines: string[] = [];
+    runQuizLane(port, MON + 4 * DAY, (l) => lines.push(l));
+    expect(lines.filter((l) => /settled nothing/.test(l))).toHaveLength(1);
   });
 });
 
@@ -248,24 +448,25 @@ describe('the lane\'s read and its warning (review 2121 F2)', () => {
     recordRun(coord, MON + 3_600_000);
     coord.db.exec("UPDATE continuity_quiz_runs SET claudeBuilds = 'not json'");
     expect(port.recordedAts()).toEqual({ ok: true, value: [MON + 3_600_000] });
-    expect(runQuizLane(port, MON + 4 * DAY, () => {})).toEqual({ kind: 'hold', why: 'recorded' });
+    expect(runQuizLane(port, MON + 4 * DAY, () => {})).toEqual({ kind: 'hold', why: 'recorded', settled: [] });
   });
 
   it('an unmeasured hold warns once, naming the read that failed; no other hold warns', () => {
     const { coord, port } = setup();
+    postTick(coord);
     const lines: string[] = [];
     expect(runQuizLane(port, MON + 4 * DAY, (l) => lines.push(l))).toMatchObject({ kind: 'raised' });
-    expect(runQuizLane(port, MON + 5 * DAY, (l) => lines.push(l))).toEqual({ kind: 'hold', why: 'raised' });
+    expect(runQuizLane(port, MON + 5 * DAY, (l) => lines.push(l))).toEqual({ kind: 'hold', why: 'raised', settled: [] });
     expect(lines).toEqual([]);
     coord.db.exec('DROP TABLE continuity_quiz_runs');
-    expect(runQuizLane(port, MON + 6 * DAY, (l) => lines.push(l))).toEqual({ kind: 'hold', why: 'unmeasured' });
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/^ccrc-server: the quiz lane raised nothing: .*recorded runs.*baseline/);
+    expect(runQuizLane(port, MON + 6 * DAY, (l) => lines.push(l))).toEqual({ kind: 'hold', why: 'unmeasured', settled: [] });
+    expect(lines.filter((l) => /raised nothing/.test(l))).toHaveLength(1);
+    expect(lines.find((l) => /raised nothing/.test(l))).toMatch(/^ccrc-server: the quiz lane raised nothing: .*recorded runs.*baseline/);
     const held = setup(false);
     held.coord.db.exec('DROP TABLE continuity_quiz_runs');
     const quiet: string[] = [];
-    expect(runQuizLane(held.port, MON + 4 * DAY, (l) => quiet.push(l))).toEqual({ kind: 'hold', why: 'record-path-absent' });
-    expect(quiet).toEqual([]);
+    expect(runQuizLane(held.port, MON + 4 * DAY, (l) => quiet.push(l))).toEqual({ kind: 'hold', why: 'record-path-absent', settled: [] });
+    expect(quiet.filter((l) => /raised nothing/.test(l))).toEqual([]);
   });
 });
 
@@ -275,8 +476,9 @@ describe('the wiring (review 2121 F3)', () => {
 
   it('sweepQuiz runs the lane over deps.quiz on the wall clock; with no deps.quiz it does nothing', async () => {
     const { coord, port } = setup();
+    postTick(coord);
     await watcher({ coord, quiz: port }).sweepQuiz();
-    expect(quizItems(coord).map((i) => i.title)).toEqual([quizItemText('2026-W47', false).title]);
+    expect(quizItems(coord).map((i) => i.title)).toEqual([quizBlockedTitle(W47)]);
     await watcher({ coord }).sweepQuiz();
     expect(quizItems(coord)).toHaveLength(1);
   });

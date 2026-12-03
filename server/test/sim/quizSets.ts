@@ -336,23 +336,32 @@ const QUIZ_LANE_SET: MutantSet<Quiz> = {
     { id: 'L3', old: '|| !f.baseline.ok || !f.itemRaised.ok', new: '|| !f.itemRaised.ok' },
     { id: 'L4', old: 'f.recordedAts.value.some((at) => at >= f.week.start)', new: 'f.recordedAts.value.some((at) => at > f.week.start)' },
     { id: 'L5', old: "if (f.itemRaised.value) return { kind: 'hold', why: 'raised' };", new: '' },
-    { id: 'L6', old: 'quizItemText(f.week.key, f.baseline.exists, f.pendingWaits.value)', new: 'quizItemText(f.week.key, true, f.pendingWaits.value)' },
+    { id: 'L6', old: 'f.baseline.exists, f.pendingWaits.value)', new: 'true, f.pendingWaits.value)' },
     { id: 'L7', old: 'f.recordedAts.value.some((at) => at >= f.week.start)', new: 'f.recordedAts.value.length > 0' },
     // Review 2442 F2: the pending read's failure holds, and a waiting run is said in the item.
-    { id: 'L8', old: '|| !f.pendingWaits.ok)', new: ')' },
-    { id: 'L9', old: 'quizItemText(f.week.key, f.baseline.exists, f.pendingWaits.value)', new: 'quizItemText(f.week.key, f.baseline.exists)' },
-    { id: 'L10', old: 'const waiting = pendingWaits', new: 'const waiting = false' },
-    // Review 2449 F2: the item always carries what to do with a run recorded this week.
-    { id: 'L11', old: '  const how = [\n    waiting,', new: '  const how = [\n    ...(pendingWaits ? [waiting] : []),' },
+    { id: 'L8', old: ' || !f.pendingWaits.ok', new: '' },
+    { id: 'L9', old: 'f.baseline.exists, f.pendingWaits.value)', new: 'f.baseline.exists)' },
+    { id: 'L10', old: '...(pendingWaits ? [', new: '...(true ? [' },
+    // Run 4809: the item names what blocks the run, never "run it".
+    { id: 'L11', old: 'QUIZ_BLOCKED_WORDS[tick.word]', new: 'tick.word' },
     // Run 3212: the grace dropped, and measured from the pass's start of day instead of the week's.
     { id: 'L12', old: "if (f.now < f.week.start + QUIZ_UNATTENDED_GRACE_DAYS * QUIZ_DAY_MS) return { kind: 'hold', why: 'unattended-grace' };", new: '' },
     { id: 'L13', old: 'f.now < f.week.start + QUIZ_UNATTENDED_GRACE_DAYS * QUIZ_DAY_MS', new: 'f.now < f.week.start' },
+    // Run 4809: an item is raised only on this week's tick whose word says the runner is physically blocked.
+    { id: 'L14', old: ' || !f.status.ok)', new: ')' },
+    { id: 'L15', old: 'tick.week !== f.week.key || ', new: '' },
+    { id: 'L16', old: ' || !isQuizBlockedWord(tick.word)', new: '' },
+    { id: 'L17', old: 'tick === null || ', new: '' },
   ],
   suite(m): Record<string, SuiteCase> {
+    const tick = (over: Record<string, unknown> = {}): Facts['status'] => ({ ok: true, value: {
+      week: '2026-W47', act: 'arms', outcome: 'waiting', word: 'no-room', detail: 'every lane is at its weekly cap', account: null, at: MON + 4 * DAY, ...over,
+    } as never });
+    const blocked = { word: 'no-room' as const, detail: 'every lane is at its weekly cap' };
     const facts = (over: Partial<Facts> = {}): Facts => ({
       recordReady: true, now: MON + 4 * DAY, week: { key: '2026-W47', start: MON }, recordedAts: { ok: true, value: [] }, pendingWaits: { ok: true, value: false },
       baseline: { ok: true, exists: false },
-      itemRaised: { ok: true, value: false }, ...over,
+      itemRaised: { ok: true, value: false }, status: tick(), ...over,
     });
     return {
       'held while the record path is absent': () => { expect(m.quizLaneVerdict(facts({ recordReady: false }))).toEqual({ kind: 'hold', why: 'record-path-absent' }); },
@@ -361,18 +370,29 @@ const QUIZ_LANE_SET: MutantSet<Quiz> = {
         expect(m.quizLaneVerdict(facts({ baseline: { ok: false, detail: 'x' } }))).toEqual({ kind: 'hold', why: 'unmeasured' });
         expect(m.quizLaneVerdict(facts({ recordedAts: { ok: false, detail: 'x' } }))).toEqual({ kind: 'hold', why: 'unmeasured' });
         expect(m.quizLaneVerdict(facts({ pendingWaits: { ok: false, detail: 'x' } }))).toEqual({ kind: 'hold', why: 'unmeasured' });
+        expect(m.quizLaneVerdict(facts({ status: { ok: false, detail: 'x' } }))).toEqual({ kind: 'hold', why: 'unmeasured' });
       },
       'a run waiting for a ruling is said in the item': () => {
         const v = m.quizLaneVerdict(facts({ pendingWaits: { ok: true, value: true } }));
-        expect(v).toEqual({ kind: 'raise', item: m.quizItemText('2026-W47', false, true) });
-        expect(v.kind === 'raise' && v.item.how[0]).toMatch(/^A recorded run is waiting for your Confirm or Discard on the Shadow lanes card/);
-        expect(m.quizItemText('2026-W47', false, false).how[0]).not.toMatch(/waiting/);
-        expect(m.quizItemText('2026-W47', false, false).how[0]).toMatch(/^If you recorded a run this week, Confirm or Discard it/);
+        expect(v).toEqual({ kind: 'raise', item: m.quizBlockedItemText('2026-W47', blocked, false, true) });
+        expect(v.kind === 'raise' && v.item.how.at(-1)).toMatch(/^A recorded run is waiting for your Confirm or Discard/);
+        expect(m.quizBlockedItemText('2026-W47', blocked, false, false).how.join(' ')).not.toMatch(/waiting for your Confirm/);
       },
       'a run recorded at the week\'s first ms counts': () => { expect(m.quizLaneVerdict(facts({ recordedAts: { ok: true, value: [MON] } }))).toEqual({ kind: 'hold', why: 'recorded' }); },
       'a run of last week does not': () => { expect(m.quizLaneVerdict(facts({ recordedAts: { ok: true, value: [MON - 1] } })).kind).toBe('raise'); },
       'raised once': () => { expect(m.quizLaneVerdict(facts({ itemRaised: { ok: true, value: true } }))).toEqual({ kind: 'hold', why: 'raised' }); },
-      'the baseline title before one exists': () => { expect(m.quizLaneVerdict(facts())).toEqual({ kind: 'raise', item: m.quizItemText('2026-W47', false) }); },
+      'the item before a baseline names what blocks the run': () => {
+        const v = m.quizLaneVerdict(facts());
+        expect(v).toEqual({ kind: 'raise', item: m.quizBlockedItemText('2026-W47', blocked, false) });
+        expect(v.kind === 'raise' && v.item.why).toContain(m.QUIZ_BLOCKED_WORDS['no-room']);
+        expect(v.kind === 'raise' && v.item.title).toBe(m.quizBlockedTitle('2026-W47'));
+      },
+      'only this week\'s tick on a blocked word raises': () => {
+        expect(m.quizLaneVerdict(facts({ status: { ok: true, value: null } }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+        expect(m.quizLaneVerdict(facts({ status: tick({ week: '2026-W46' }) }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+        expect(m.quizLaneVerdict(facts({ status: tick({ word: 'budget-exhausted', outcome: 'refused' }) }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+        expect(m.quizLaneVerdict(facts({ status: tick({ word: null, outcome: 'ok' }) }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+      },
       'held inside the unattended run\'s grace, raised at its end': () => {
         expect(m.quizLaneVerdict(facts({ now: MON + 3 * DAY - 1 }))).toEqual({ kind: 'hold', why: 'unattended-grace' });
         expect(m.quizLaneVerdict(facts({ now: MON + 3 * DAY })).kind).toBe('raise');

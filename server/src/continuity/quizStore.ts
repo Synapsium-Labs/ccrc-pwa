@@ -21,7 +21,7 @@ import { itemRaisedWithTitle } from '../coord/ledgersStore.js';
 import { QUIZ_SHA_PREFIX, isQuizTickOutcome, type LaneArmQuizPending, type LaneArmQuizTick } from '../../../shared/lane-arm.js';
 import {
   QUIZ_ITEM_PROGRAMME, QUIZ_RUN_STATES, QUIZ_WITHDRAW_RULING, W1A_ARM_ROWS, quizRuleVerdict, type QuizArmed, type QuizConfirmKeyFact,
-  type QuizReport, type QuizRuling, type QuizRunExtra, type QuizRunState, type W1aArmRow,
+  type QuizConfirmedRun, type QuizReport, type QuizRuling, type QuizRunExtra, type QuizRunState, type W1aArmRow,
 } from './quiz.js';
 import type { QuizLanePort } from './quizLane.js';
 
@@ -196,6 +196,18 @@ export function quizRecordedAts(db: DatabaseSync): { ok: true; value: number[] }
   }
 }
 
+/** Run 4809: the newest confirmed run (by when it was confirmed: its ruling's time, else its record's), the quiz lane's settle
+ *  read; null when none is, or why the read failed. */
+export function quizLatestConfirmed(db: DatabaseSync): { ok: true; value: QuizConfirmedRun | null } | { ok: false; detail: string } {
+  try {
+    const r = db.prepare("SELECT id, reportSha, baseline, COALESCE(ruledAt, recordedAt) AS at FROM continuity_quiz_runs WHERE state = 'confirmed' "
+      + 'ORDER BY at DESC, id DESC LIMIT 1').get() as { id: number; reportSha: string; baseline: number; at: number } | undefined;
+    return { ok: true, value: r === undefined ? null : { id: r.id, reportSha: r.reportSha, baseline: r.baseline === 1, at: r.at } };
+  } catch (e) {
+    return { ok: false, detail: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 /** Whether any recorded run waits for the operator's ruling: the quiz lane's read, so the week's item says so. */
 export function quizPendingWaits(db: DatabaseSync): { ok: true; value: boolean } | { ok: false; detail: string } {
   try {
@@ -314,19 +326,32 @@ export function quizCardReads(db: DatabaseSync): LaneArmQuizReads {
 }
 
 /** The quiz lane's port (`quizLane.ts#QuizLanePort`) over the store, built once in the composition root. */
-export function quizLanePortOf(coord: Pick<CoordStore, 'db' | 'raiseItem'>, recordReady: boolean): QuizLanePort {
+export function quizLanePortOf(coord: Pick<CoordStore, 'db' | 'raiseItem' | 'itemsFor' | 'moveItem'>, recordReady: boolean): QuizLanePort {
+  const read = <T>(f: () => T): { ok: true; value: T } | { ok: false; detail: string } => {
+    try { return { ok: true, value: f() }; } catch (e) { return { ok: false, detail: e instanceof Error ? e.message : String(e) }; }
+  };
   return {
     recordReady,
     recordedAts: () => quizRecordedAts(coord.db),
     pendingWaits: () => quizPendingWaits(coord.db),
     baseline: () => quizBaselineRead(coord.db),
-    itemRaised: (titles) => {
-      try {
-        return { ok: true, value: titles.some((t) => itemRaisedWithTitle(coord.db, QUIZ_ITEM_PROGRAMME, 'ccrc', t)) };
-      } catch (e) {
-        return { ok: false, detail: e instanceof Error ? e.message : String(e) };
-      }
+    itemRaised: (titles) => read(() => titles.some((t) => itemRaisedWithTitle(coord.db, QUIZ_ITEM_PROGRAMME, 'ccrc', t))),
+    // run 4809: the tick alone, without what the row keeps beside it for the mail rules
+    status: () => {
+      const s = quizStatusRead(coord.db);
+      if (!s.ok) return s;
+      if (s.row === null) return { ok: true, value: null };
+      const { week, act, outcome, word, detail, account, at } = s.row;
+      return { ok: true, value: { week, act, outcome, word, detail, account, at } };
     },
+    latestConfirmed: () => quizLatestConfirmed(coord.db),
+    openItems: (now) => read(() => coord.itemsFor(QUIZ_ITEM_PROGRAMME, now).open
+      .map((i) => ({ id: i.id, title: i.title, raisedBy: i.raisedBy, raisedAt: i.raisedAt }))),
     raise: (input, now) => coord.raiseItem(input, now, 'ccrc'),
+    settle: (id, note, now) => {
+      const r = coord.moveItem(id, 'settle', 'ccrc', { note }, now, { programmeHasOpenRun: false });
+      // an item closed between the read and the move is closed already: only another refusal is a failure
+      if (!r.ok && r.why !== 'not-open') throw new Error(`the quiz lane could not settle item ${id}: ${r.why}`);
+    },
   };
 }

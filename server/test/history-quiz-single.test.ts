@@ -2113,6 +2113,38 @@ describe('run 4398: a pilot that fails on the skill alone under restricted, the 
     }, restore: () => writeFileSync(lim, row) };
   };
 
+  // run 4809: the unattended runner passes `--start-mode fallback` when a kept restricted start ran its arms under fallback, so
+  // the week skips the restricted round that cannot list a project skill
+  it('run 4809, step0bStartOf: fallback only when asked, under the restricted setup, with no restricted result standing', () => {
+    expect(QS.START_MODES).toEqual([FB]);
+    expect(QS.step0bStartOf({ startMode: FB, settingsMode: 'restricted', restricted: 'absent' }), 'CONTROL').toBe(FB);
+    for (const [why, o, want] of [
+      ['not asked', { startMode: undefined, settingsMode: 'restricted', restricted: 'absent' }, 'restricted'],
+      ['a restricted result stands (a resume): it decides as before', { startMode: FB, settingsMode: 'restricted', restricted: 'value' }, 'restricted'],
+      ['a restricted result unreadable: never skipped past', { startMode: FB, settingsMode: 'restricted', restricted: 'unreadable' }, 'restricted'],
+      ['a setup already under fallback', { startMode: FB, settingsMode: FB, restricted: 'absent' }, FB],
+      ['another word', { startMode: 'sideways', settingsMode: 'restricted', restricted: 'absent' }, 'restricted'],
+    ] as Array<[string, R, string]>) expect(QS.step0bStartOf(o), why).toBe(want);
+  });
+
+  it('run 4809: arms --start-mode fallback runs no restricted round: one fallback round, then the week under fallback', async () => {
+    const w = await fbWeek();
+    const r = await run(w.home, w.argv(['--start-mode', FB]), FAKE);
+    expect(r.refusal).toBeNull();
+    expect(existsSync(join(w.out, 'quiz', 'step0b', 'restricted.json')), 'no restricted round ran').toBe(false);
+    expect(resultOf(w, FB)).toMatchObject({ settings_mode: FB, passed: true, failed: [], unmeasured: [] });
+    expect(runs(w.home).filter((x) => x.argv.includes('--restricted')), 'nothing spawned under --restricted').toEqual([]);
+    expect(fbRuns(w.home).length - questionRuns(w.home).length, 'one fallback round (the box run and the probes), no B2 probe').toBe(RESTRICTED_RUNS);
+    expect(json(join(w.out, 'quiz', 'arms-summary.json'))).toMatchObject({ settings_mode: FB });
+  });
+
+  it('run 4809: arms --start-mode with any other word refuses args-invalid before it spawns', async () => {
+    const w = await fbWeek();
+    const r = await run(w.home, w.argv(['--start-mode', 'restricted']), FAKE);
+    expect(r.refusal?.word).toBe('args-invalid');
+    expect(runs(w.home)).toEqual([]);
+  });
+
   it('condition 1, the decider: a restricted result, failed on the skill alone with nothing unmeasured, whose fallback probe listed the skill', () => {
     const base: R = { settings_mode: 'restricted', passed: false, failed: ['skill'], unmeasured: [], skill_fallback: { run: 'x', skill: 'listed' } };
     expect(QP.fallbackRoundDueOf(base), 'CONTROL').toBe(true);
@@ -2552,6 +2584,18 @@ describe('run 4431: step 0b spends from the pilot\'s own allowance, and the arms
     ];
     expect(QS.spendPartsOf(rows)).toEqual({ pilot: 18, judge: 1000, arms: 110_100, total: 111_118 });
     expect(QS.spendPartsOf([])).toEqual({ pilot: 0, judge: 0, arms: 0, total: 0 });
+  });
+
+  // run 4809: 2026-W49's own numbers. The week closed budget-exhausted at the judge because step 0b was charged to --budget; the
+  // split leaves the judge the whole --budget less the arms. Mutation row: spendPartsOf counting step 0b in `arms` reds this.
+  it('2026-W49\'s numbers: charged to --budget the judge had 15,149 left; split, it has 992,980', () => {
+    const W49_BUDGET = 5_000_000;   // the unattended runner's BUDGET
+    const rows = [...W49_STEP0B.map(([name, tokens]) => ({ name, tokens })), { name: 'quiz/arms/q1/treatment.a1', tokens: W49_ARMS }];
+    const parts = QS.spendPartsOf(rows) as R;
+    expect(parts).toEqual({ pilot: 977_831, judge: 0, arms: W49_ARMS, total: 4_984_851 });
+    expect(W49_BUDGET - parts.total, 'the old reading: the whole ledger against --budget').toBe(15_149);
+    expect(W49_BUDGET - (parts.total - parts.pilot), 'the new reading: step 0b apart').toBe(992_980);
+    expect(parts.pilot, 'and step 0b inside its own allowance').toBeLessThan(QS.PILOT_ALLOWANCE as number);
   });
 
   it('W49\'s measured shape reaches the judge: its step 0b rows leave the judge the whole --budget less the arms, and the ledger total is unchanged', async () => {
