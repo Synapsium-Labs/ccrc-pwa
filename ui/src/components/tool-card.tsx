@@ -399,6 +399,61 @@ export function ToolCard({
 /** What the result well shows: the text, or a word for none. */
 const resultText = (result: ToolResultEvent): string => (result.text === '' ? '(no output)' : result.text);
 
+/** One call's clock: whether it is still running (no result, and its turn not over), and its duration, or its live
+ *  elapsed time while it runs. The card's row and its body read the same one. */
+function useCallClock(use: ToolUseEvent, result: ToolResultEvent | undefined, settled: boolean): { running: boolean; dur: string | null } {
+  const running = result === undefined && !settled;
+  const now = useNow(1_000, running);
+  const dur = result === undefined ? (running ? elapsedLabel(use.ts, now) : null) : durationLabel(use.ts, result.ts);
+  return { running, dur };
+}
+
+/** A call's input and result, drawn open: the wells, each with its own truncation cue, and the meta line under them. The
+ *  card draws it under its row once opened; a consumer that is already one disclosure for the call (the app's stretch of
+ *  one call, desktop polish wave 228) draws it in its own body, so the call is never a second disclosure inside the
+ *  first. */
+export function ToolCallBody({
+  use,
+  result,
+  settled = false,
+  renderWell,
+}: {
+  use: ToolUseEvent;
+  result?: ToolResultEvent;
+  settled?: boolean;
+  renderWell?: RenderWell;
+}): ReactNode {
+  const { running, dur } = useCallClock(use, result, settled);
+  return (
+    <div className="tool-body">
+      <p className={`tool-eyebrow ${EYEBROW}`}>input</p>
+      <Well>{renderWell ? renderWell('input', use.input) : use.input}</Well>
+      {/* One cue PER WELL — the input and the result are cut against
+          two different caps (TOOL_INPUT_MAX / TOOL_RESULT_MAX) and a
+          single shared cue would report one number for two cuts. */}
+      <TruncationCue bytes={use.truncatedBytes} />
+      {result !== undefined && (
+        <>
+          <p className={`tool-eyebrow ${EYEBROW}`}>result</p>
+          <Well>{renderWell ? renderWell('result', resultText(result)) : resultText(result)}</Well>
+          <TruncationCue bytes={result.truncatedBytes} />
+        </>
+      )}
+      <p className="tool-meta">
+        {result === undefined ? (
+          <span>{running ? 'running…' : NO_RESULT_WORD}</span>
+        ) : (
+          <>
+            {result.isError && <span className="exit-badge">ERROR</span>}
+            {dur !== null && <span>{dur}</span>}
+            {!result.isError && <span>done</span>}
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
 function GenericToolCard({
   use,
   result,
@@ -412,13 +467,11 @@ function GenericToolCard({
 }): ReactNode {
   const [expanded, setExpanded] = useState(false);
   const reduced = usePrefersReducedMotion();
-  const running = result === undefined && !settled;
-  const now = useNow(1_000, running);
+  const { running, dur } = useCallClock(use, result, settled);
 
   // A settled call with no result: no dot hue (the dot's slot stays, empty), no clock.
   const dot = result === undefined ? (running ? 'tool-dot--run' : '') : result.isError ? 'tool-dot--err' : 'tool-dot--ok';
   const summary = use.input.split('\n', 1)[0] ?? '';
-  const dur = result === undefined ? (running ? elapsedLabel(use.ts, now) : null) : durationLabel(use.ts, result.ts);
 
   return (
     <div className="toolcard">
@@ -447,32 +500,7 @@ function GenericToolCard({
             // 0.24s / [0.2,0,0,1] mirror --dur-base / --curve-swift (tokens.css)
             transition={reduced ? { duration: 0 } : { duration: 0.24, ease: [0.2, 0, 0, 1] }}
           >
-            <div className="tool-body">
-              <p className={`tool-eyebrow ${EYEBROW}`}>input</p>
-              <Well>{renderWell ? renderWell('input', use.input) : use.input}</Well>
-              {/* One cue PER WELL — the input and the result are cut against
-                  two different caps (TOOL_INPUT_MAX / TOOL_RESULT_MAX) and a
-                  single shared cue would report one number for two cuts. */}
-              <TruncationCue bytes={use.truncatedBytes} />
-              {result !== undefined && (
-                <>
-                  <p className={`tool-eyebrow ${EYEBROW}`}>result</p>
-                  <Well>{renderWell ? renderWell('result', resultText(result)) : resultText(result)}</Well>
-                  <TruncationCue bytes={result.truncatedBytes} />
-                </>
-              )}
-              <p className="tool-meta">
-                {result === undefined ? (
-                  <span>{running ? 'running…' : NO_RESULT_WORD}</span>
-                ) : (
-                  <>
-                    {result.isError && <span className="exit-badge">ERROR</span>}
-                    {dur !== null && <span>{dur}</span>}
-                    {!result.isError && <span>done</span>}
-                  </>
-                )}
-              </p>
-            </div>
+            <ToolCallBody use={use} result={result} settled={settled} renderWell={renderWell} />
           </motion.div>
         )}
       </AnimatePresence>

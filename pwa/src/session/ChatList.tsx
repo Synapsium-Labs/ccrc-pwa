@@ -34,7 +34,7 @@ import { renderToolWell } from './ToolWellText';
 import { TAP_SETTLE_MS, footLeft, heightMove, holdShift, prependShift } from './footFollow';
 import { NO_PAGING, isGapMarker, leadOf, liveFromOf, type OlderPaging } from './olderPages';
 import { keepOpenAcross, renamedAcross } from './stretchJoin';
-import { foldToolActivity, rowScope, waitKey, waitOf, type LiveWait, type RowScope, type TranscriptItem } from './toolActivity';
+import { foldToolActivity, rowScope, underCard, waitKey, waitOf, type LiveWait, type RowScope, type TranscriptItem } from './toolActivity';
 import { ToolActivityRow } from './ToolActivityRow';
 import { groupToolRun } from './toolSummary';
 import { TranscriptRowContext, useExpansionMemo, type ExpansionMemo } from './transcriptRow';
@@ -139,18 +139,17 @@ export function ChatItemView(props: Parameters<typeof ChatItemBody>[0]): ReactNo
 }
 
 /** THE LIST THE TRANSCRIPT SHOWS (D-5475, W2 Task S13b; desktop polish wave 168). The set's declarative fields say
- *  how it folds: `toolActivity` folds each stretch of a turn's tool activity into one row (`foldToolActivity`), and
- *  `transcriptGrouping` folds runs of tool entries (`groupToolRun`) — at the top level, or inside each activity row when
- *  both are on. Applied BEFORE the list is handed to Virtuoso, because a fold changes the count, the indices and the
- *  seeded heights, which no per-item row can. Data, not logic: nothing here compares a skin id (D-5469), and outside a
- *  frame (most suites) nothing folds. */
+ *  how it folds: `toolActivity` folds each stretch of a turn's tool activity into one row (`foldToolActivity`), which
+ *  opens into one row per call in every set (desktop polish wave 228); without it, `transcriptGrouping` folds runs of
+ *  tool entries (`groupToolRun`) at the top level. Applied BEFORE the list is handed to Virtuoso, because a fold changes
+ *  the count, the indices and the seeded heights, which no per-item row can. Data, not logic: nothing here compares a
+ *  skin id (D-5469), and outside a frame (most suites) nothing folds. */
 function transcriptOf(
   set: SkinSet | null, items: ChatItem[], wait: LiveWait, busy: boolean, liveFrom = 0,
 ): TranscriptItem[] {
-  const runs = set?.transcriptGrouping ?? 'none';
   // `liveFrom` (wave 175): the items before it are an older page's, display only (`olderPages.ts#liveFromOf`).
-  if (set?.toolActivity === 'stretches') return foldToolActivity(items, { runs, wait, busy, liveFrom });
-  return runs === 'tool-runs' ? groupToolRun(items) : items;
+  if (set?.toolActivity === 'stretches') return foldToolActivity(items, { wait, busy, liveFrom });
+  return set?.transcriptGrouping === 'tool-runs' ? groupToolRun(items) : items;
 }
 
 /** The items a list draws, in this order: the chat items (their keys made unique as they are built), the one divider at a
@@ -401,12 +400,13 @@ export function shapeOf(
     case 'divider': return { bucket: 'divider', lines: 1 };
     // One collapsed line, however many calls it folds (D-5475); open, it is never sampled (`inOpeningForm`).
     case 'tool-group': return { bucket: 'group', lines: 1 };
-    // One collapsed line, and the first entry that wants the reader drawn under it as its own card (desktop polish
-    // wave 168); open, it is never sampled (`inOpeningForm`).
+    // One collapsed line, and the entry the row draws under it as its own card (`underCard`: the first that wants the
+    // reader, desktop polish wave 168; for a stretch of one call only the question asked now, wave 228); open, it is never
+    // sampled (`inOpeningForm`).
     // A live wait's line is one line more.
     case 'tool-activity': {
-      const first = item.attention[0];
-      const card = first === undefined ? 0 : shapeOf(first.entry, m, NO_CHOICE, session).lines;
+      const under = underCard(item);
+      const card = under === null ? 0 : shapeOf(under, m, NO_CHOICE, session).lines;
       const mail = underRow(item.mail, choice).reduce((n, card) => n + shapeOf(card, m, choice, session).lines, 0);
       return { bucket: 'activity', lines: 1 + (item.waiting ? 1 : 0) + card + mail };
     }

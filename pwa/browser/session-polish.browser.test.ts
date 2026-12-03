@@ -162,7 +162,8 @@ async function openSession(view: AppView, id: string = SESSION.id): Promise<Open
   await page.waitForSelector('.chat-head .keycap', { timeout: 20_000 });
   await page.waitForSelector('.chat-item .msg-assist > p', { timeout: 30_000 });
   // Open the tool output: every closed disclosure in the transcript, pass after pass, since each opened one can show the next
-  // (Refined nests three: the activity row, the grouped row, then the tool card's own; Instrument two).
+  // (until desktop polish wave 228 Refined nested three: the activity row, the grouped row, then the tool card's own;
+  // Instrument two. Since then the fixture's one call is one disclosure in both).
   const closedToggles = page.locator('.chat-item [aria-expanded="false"]');
   for (let pass = 0; pass < 4 && await closedToggles.count() > 0; pass += 1) {
     for (const toggle of await closedToggles.all()) await toggle.click({ timeout: 5_000 });
@@ -565,5 +566,142 @@ describe('the pilot holds under the Review Focus', () => {
         `${columnMin} column`, `${columnMin - 1} float`, `${deskMin} float`, `${deskMin - 1} sheet`,
       ]);
     }, 180_000);
+  }
+});
+
+// ---- the conversation (desktop polish wave 228; spec 2026-12-01 §3.1, R2-B) ------------------------------------------
+/** What the transcript's first view measures: the first assistant paragraph's characters on its widest full line (each
+ *  character's own box, grouped by the line it sits on, the last line left out as a short one), its box's width and left
+ *  edge, the assistant turn's column, the wide fixture's code block, and the opened tool output's well. */
+interface Reading {
+  chars: number;
+  lines: number;
+  proseWidth: number;
+  proseLeft: number;
+  column: number;
+  columnLeft: number;
+  code: number;
+  codeScrolls: boolean;
+  well: number;
+  stretch: number;
+  pageOverflowX: boolean;
+}
+async function measureReading(page: Page): Promise<Reading> {
+  return page.evaluate((): Reading => {
+    const p = document.querySelector<HTMLElement>('.chat-item .msg-assist > p')!;
+    const assist = p.closest<HTMLElement>('.msg-assist')!;
+    const text = p.firstChild!;
+    const s = text.textContent ?? '';
+    const range = document.createRange();
+    const perLine = new Map<number, string>();
+    for (let i = 0; i < s.length; i += 1) {
+      range.setStart(text, i);
+      range.setEnd(text, i + 1);
+      const r = range.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      const top = Math.round(r.top);
+      perLine.set(top, (perLine.get(top) ?? '') + s[i]);
+    }
+    // A line's characters are what it shows: the space it breaks at is not one of them.
+    const counts = [...perLine.entries()].sort((a, b) => a[0] - b[0]).map(([, line]) => line.trim().length);
+    const code = document.querySelector<HTMLElement>('.chat-item .msg-assist .code-block')!;
+    const scroller = code.querySelector<HTMLElement>('pre') ?? code;
+    const well = document.querySelector<HTMLElement>('.chat-item .tool-activity .well');
+    const stretch = document.querySelector<HTMLElement>('.chat-item .tool-activity')!;
+    const round = (n: number): number => Math.round(n * 100) / 100;
+    return {
+      chars: Math.max(...counts.slice(0, -1)),
+      lines: counts.length,
+      proseWidth: round(p.getBoundingClientRect().width),
+      proseLeft: round(p.getBoundingClientRect().left),
+      column: round(assist.getBoundingClientRect().width),
+      columnLeft: round(assist.getBoundingClientRect().left),
+      code: round(code.getBoundingClientRect().width),
+      codeScrolls: scroller.scrollWidth > scroller.clientWidth + 1,
+      well: well === null ? Number.NaN : round(well.getBoundingClientRect().width),
+      stretch: round(stretch.getBoundingClientRect().width),
+      pageOverflowX: document.documentElement.scrollWidth > window.innerWidth + 0.5,
+    };
+  });
+}
+
+describe('the conversation reads at a measure, and one call is one row (wave 228)', () => {
+  const reading: Record<string, Reading> = {};
+  afterAll(() => {
+    const shots = shotsDir();
+    if (shots !== null && Object.keys(reading).length > 0) {
+      mkdirSync(shots, { recursive: true });
+      writeFileSync(path.join(shots, 'reading-figures.json'), `${JSON.stringify(reading, null, 2)}\n`);
+    }
+  });
+
+  // A pane wider than the measure: at a desk (1280, 1440) and a tablet's pane (768). The prose holds 72 to 80 characters a
+  // line from the column's left edge; the code block, its 300-column line scrolling inside it, and the opened tool output
+  // take the whole column.
+  for (const view of SKINS.flatMap((skin) => THEMES.flatMap((theme) => [768, 1280, 1440].map((width) => ({ skin, theme, width }))))) {
+    it(`prose at 72 to 80 characters a line, code and tool output at the column (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openSession(view);
+      try {
+        const m = await measureReading(page);
+        reading[`${view.skin}-${view.theme}-${view.width}`] = m;
+        expect(m.lines, 'not vacuous: the paragraph wraps').toBeGreaterThan(3);
+        expect(m.chars, JSON.stringify(m)).toBeGreaterThanOrEqual(72);
+        expect(m.chars, JSON.stringify(m)).toBeLessThanOrEqual(80);
+        expect(m.proseWidth, 'the prose is narrower than its column').toBeLessThan(m.column - 40);
+        expect(Math.abs(m.proseLeft - m.columnLeft), 'the prose starts at the column\'s left edge').toBeLessThanOrEqual(1);
+        expect(Math.abs(m.code - m.column), 'the code block takes the column').toBeLessThanOrEqual(1);
+        expect(m.codeScrolls, 'the wide line scrolls inside its block').toBe(true);
+        expect(m.well, 'the tool output takes the stretch').toBeGreaterThan(m.proseWidth);
+        expect(Math.abs(m.stretch - m.column), 'the stretch takes the column').toBeLessThanOrEqual(1);
+        expect(m.pageOverflowX).toBe(false);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  // A pane narrower than the measure: the prose fills its column, as before.
+  for (const view of SKINS.flatMap((skin) => [320, 390].map((width) => ({ skin, theme: PHOSPHOR, width })))) {
+    it(`prose fills a pane narrower than the measure (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openSession(view);
+      try {
+        const m = await measureReading(page);
+        reading[`${view.skin}-${view.theme}-${view.width}`] = m;
+        expect(m.chars).toBeLessThan(72);
+        expect(Math.abs(m.proseWidth - m.column), JSON.stringify(m)).toBeLessThanOrEqual(1);
+        expect(m.pageOverflowX).toBe(false);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  // The fixture's one call: one row, one disclosure, its output in place once that one is opened.
+  for (const view of SKINS.flatMap((skin) => THEMES.flatMap((theme) => [390, 1280].map((width) => ({ skin, theme, width }))))) {
+    it(`a stretch of one call draws one disclosure row (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openSession(view);
+      try {
+        const stretch = await page.evaluate(() => {
+          const box = document.querySelector<HTMLElement>('.chat-item .tool-activity')!;
+          const row = box.querySelector<HTMLElement>('.tool-activity-row')!;
+          return {
+            toggles: [...box.querySelectorAll<HTMLElement>('[aria-expanded]')].map((t) => `${t.className.split(' ')[0]}=${t.getAttribute('aria-expanded')}`),
+            row: (row.textContent ?? '').replace(/\s+/g, ' ').trim(),
+            rowHeight: row.getBoundingClientRect().height,
+          };
+        });
+        expect(stretch.toggles).toEqual(['tool-activity-row=true']);
+        expect(stretch.row).toContain('Ran npm');
+        expect(stretch.row).not.toContain('Tool activity');
+        // The tap floor holds on the one row.
+        expect(stretch.rowHeight).toBeGreaterThanOrEqual(44);
+        expect(await page.locator('.chat-item .tool-activity').getByText('line 80: checked module-80').count()).toBeGreaterThan(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
   }
 });
