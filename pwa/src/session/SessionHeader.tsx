@@ -9,8 +9,9 @@
 // fine)) it hides and the real Escape key takes over instead — the session
 // screen's `useEscapeInterrupt`, never this header's (W2 Task S2d, D-5466).
 // The ⋯ menu and the PR sheet are `SessionFlows`', opened through
-// `useSessionFlows()`, so a skin switch that replaces this chrome keeps them.
-import { createContext, useContext } from 'react';
+// `useSessionFlows()` and the `session-pr` command (the overview card's PR
+// section is its door), so a skin switch that replaces this chrome keeps them.
+import { createContext, useContext, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { FleetSession, RosterWire, RouteField, SessionStatus } from '../../../shared/api';
 import {
@@ -21,7 +22,6 @@ import { OverviewToggle } from '../inspector/OverviewToggle';
 import { useMediaQuery } from '../lib/useMediaQuery';
 // main's TypedLabel import is dropped, not lost: the component lives in
 // @ccrc/ui now and the line above already carries it.
-import { PrKeycap } from './PrKeycap';
 import { useSessionFlows } from './SessionFlows';
 import './chat.css';
 import { chipTone, metaChipTone } from './chipTones';
@@ -121,38 +121,49 @@ export function HeaderBack({ onBack }: { onBack: () => void }): ReactNode {
  *  the fallback and the row then draws plainly (a TypedLabel mounted afresh never animates), and a main checkout
  *  mounts no TypedLabel, as before the title was the label (desktop polish T3c, D-6333).
  *
+ *  ONE LINE, CUT (desktop polish wave 229, the console visual polish's round 2, row R2-C): the title is one line at every
+ *  width, cut with an ellipsis (`chat.css`, `.chat-title > .chat-title-text`). Its node, `.chat-title-text`, is a box that
+ *  carries the whole title as its `title`, so a pointer reads it on hover; a screen reader reads the heading's text, the
+ *  title once (a `title` on the heading itself would be read again, as its description, where it differs from the heading's
+ *  name: Instrument's heading holds the crumb too). A typed-in title is the label inside that box.
+ *
+ *  THE WHOLE TITLE ON A TAP (review fix round 1): a touch screen has no hover, so that box is a real button. A tap, a click,
+ *  Enter or Space shows the whole title, wrapped (`chat.css`, the `aria-expanded` rules), and the next cuts it to one line
+ *  again; `aria-expanded` says which to a screen reader, and the header grows only while it is open. The state belongs to
+ *  the session it was opened on: the session screen mounts afresh for another session, and a header handed another
+ *  session's crumb and title starts cut too.
+ *
  *  A COORDINATOR'S BADGE SITS HERE (desktop polish C51, D-8834; the coordinator's ruling of 2026-11-20 on the operator's
  *  look at C50): on the title line, right after the name, in both skins. It is the same `RoleBadge` C50 drew in the details
  *  row (the network icon, the accessible name "coordinator", the role title on hover), sized to the name's text (`chat.css`,
- *  `.chat-title-role`) and on its baseline, in the title's own ink.
+ *  `.chat-title-role`) and on its baseline, in the title's own ink. It is the heading's item after the name's box, which
+ *  never shrinks, so however far the name is cut the badge stays on screen right after it; the glue box that kept it on
+ *  the name's last line while the title wrapped (review 2963 F1) is gone with the wrap.
  *
- *  IT IS GLUED TO THE NAME (review 2963 F1). A browser may break a line before an atomic inline such as the badge, and
- *  neither a word joiner nor a no-break space stops it (measured in Chrome, a probe page: 34 of 482 widths left the badge
- *  alone on a line of its own, with either). Only markup does: the name's last character and the badge sit in one
- *  `white-space: nowrap` box (`.chat-title-glue`), so the line can break anywhere it could before, except between that
- *  character and the badge. The last CHARACTER, not the last word, so a single token wider than the column keeps
- *  `overflow-wrap: break-word`'s emergency break inside it and the badge follows its last fragment.
- *
- *  THE COST: a coordinator's title is plain text, never a `TypedLabel`. The label's one text node and its `role="img"` root
- *  cannot hold a box that spans its last character and a sibling, so a rename of a coordinator's name no longer types in; it
+ *  A coordinator's title stays plain text, never a `TypedLabel`, as it has been since C51: a rename of a coordinator's name
  *  changes at once, as a main checkout's title does. */
 export function HeaderTitleText({ view }: { view: SessionHeaderView }): ReactNode {
-  if (view.coordinatorRole) {
-    const chars = Array.from(view.title);
-    const last = chars.pop() ?? '';
-    return (
-      <span className="chat-title-text">
-        {chars.join('')}
-        <span className="chat-title-glue">
-          {last}
-          <RoleBadge {...COORDINATOR_BADGE} className="chat-title-role" />
-        </span>
-      </span>
-    );
-  }
-  return view.renames
-    ? <TypedLabel className="chat-title-text" text={view.title} />
-    : <span className="chat-title-text">{view.title}</span>;
+  // Which session's title is shown whole, by its crumb and title, or null: cut.
+  const [wholeFor, setWholeFor] = useState<string | null>(null);
+  const which = `${view.crumb ?? ''}\u0000${view.title}`;
+  const whole = wholeFor === which;
+  const name = view.renames && !view.coordinatorRole
+    ? <TypedLabel className="chat-title-typed" text={view.title} />
+    : view.title;
+  return (
+    <>
+      <button
+        type="button"
+        className="chat-title-text"
+        title={view.title}
+        aria-expanded={whole}
+        onClick={() => setWholeFor(whole ? null : which)}
+      >
+        {name}
+      </button>
+      {view.coordinatorRole && <RoleBadge {...COORDINATOR_BADGE} className="chat-title-role" />}
+    </>
+  );
 }
 
 /** The crumb's own node, both skins' (Refined adds its class): typed in on the rule the title follows. */
@@ -281,14 +292,12 @@ export function SessionFactChips({ view }: { view: SessionHeaderView }): ReactNo
   );
 }
 
-/** The doors on the header's edge, both skins': the terminal, the PR cap, ⋯ and the overview card's door, as ONE action
- *  family (desktop polish wave 219, the console visual polish's session pilot): a group named "Session actions", drawn as
- *  one quiet unit (`.chat-head-actions`, chat.css) so the doors read apart from the title and the status. Its order, names,
- *  commands and gates are the doors' own. `esc` is the shared header's alone, outside the group. */
-export function HeaderDoors({ view, openMenu }: { view: SessionHeaderView; openMenu: () => void }): ReactNode {
-  // The PR cap runs `session-pr` (D-5469's door rule), which opens `SessionFlows`' PR sheet.
-  const prDoor = commandDoor('session-pr');
-  const pr = headerChip(view,'pr');
+/** The doors on the header's edge, both skins': the terminal, ⋯ and the overview card's door, as ONE action family
+ *  (desktop polish wave 219, the console visual polish's session pilot): a group named "Session actions", drawn as one quiet
+ *  unit (`.chat-head-actions`, chat.css) so the doors read apart from the title and the status. Its order, names, commands
+ *  and gates are the doors' own. `esc` is the shared header's alone, outside the group. No PR door (desktop polish wave 229;
+ *  the operator, 2026-12-03: nobody opens a PR by hand): the overview card's PR section shows the PR and opens its sheet. */
+export function HeaderDoors({ openMenu }: { openMenu: () => void }): ReactNode {
   // The doors carry a visible word from 900 (`.keycap-word`, chat.css), and a `title` at every width; below 900 they
   // stay glyphs at 44px and the More sheet lists each door with its word (`sessionMenu`).
   return (
@@ -297,12 +306,9 @@ export function HeaderDoors({ view, openMenu }: { view: SessionHeaderView; openM
         <span aria-hidden="true">&gt;_</span>
         <span className="keycap-word" aria-hidden="true">Terminal</span>
       </Keycap>
-      {/* The spec's order (session overview card §2.1; review 4558 F7): Terminal, Open PR, More, then the Overview button.
-          `esc` keeps the OUTER edge because it is the interrupt and its position is muscle memory; on a fine pointer esc
-          is absent. */}
-      {pr !== undefined && (
-        <PrKeycap pr={pr.pr} onOpen={prDoor.onClick} data-command={prDoor['data-command']} />
-      )}
+      {/* The spec's order (session overview card §2.1; review 4558 F7): Terminal, More, then the Overview button. `esc`
+          keeps the OUTER edge because it is the interrupt and its position is muscle memory; on a fine pointer esc is
+          absent. */}
       <Keycap className="keycap--more" aria-label="More" title="More" onClick={openMenu}>
         <span aria-hidden="true">⋯</span>
         <span className="keycap-word" aria-hidden="true">More</span>
@@ -328,7 +334,7 @@ export function SessionHeader(props: SessionHeaderProps): ReactNode {
         <HeaderStatusLine view={view} />
       </div>
       {/* The doors, the overview card's door last among them, as one group (`HeaderDoors`). */}
-      <HeaderDoors view={view} openMenu={openMenu} />
+      <HeaderDoors openMenu={openMenu} />
       {/* The cap shows `esc`, so its name leads with it (label in name, D-8383). It stays outside the doors' group, on the
           header's outer edge. */}
       {view.stop.shown && (

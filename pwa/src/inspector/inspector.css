@@ -97,3 +97,8 @@
   text-decoration: underline;
   cursor: pointer;
 }
+/* The PR section's Check or Retry (a PR with no number, desktop polish wave 229): a word shorter than a thumb, so the door
+   keeps the 44 px floor across as well as down. */
+.insp-pr .insp-link {
+  min-width: var(--tap-min);
+}

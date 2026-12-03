@@ -11,7 +11,7 @@ import { Sheet, ToastHost } from '@overlord/ui';
 import { api, ApiError } from '../src/lib/api';
 import { SessionHeaderHost, type HeaderHostProps } from './sessionHost';
 import { SessionScreen, chatPulsing, useKeyboardInsets } from '../src/screens/SessionScreen';
-// W2 Task S2d: the ⋯ menu's items and the PR cap are command doors, run by the one layer `app.tsx` mounts above the
+// W2 Task S2d: the ⋯ menu's items and the header's doors are command doors, run by the one layer `app.tsx` mounts above the
 // screen; a case that drives them through `SessionScreen` mounts it beside, as the app does.
 import { CommandLayer } from '../src/command/CommandLayer';
 import { createFleetStore } from '../src/stores/fleet';
@@ -19,6 +19,14 @@ import { createSessionStore } from '../src/stores/session';
 import { TEST_ROSTER } from './rosterFixture';
 import { sessionFacts } from '../src/fleet/sessionFacts';
 import { labelInName, namesWithoutTheirLabel, shownText } from './labelInName';
+import { PrKeycap } from '../src/session/PrKeycap';
+import { DOOR_EVENT } from '../src/command/door';
+
+/** Run `session-pr` as the overview card's PR section's door does (a door event the one `CommandLayer` runs): the header
+ *  has no PR door since desktop polish wave 229. */
+const runPrDoor = (): void => {
+  act(() => { window.dispatchEvent(new CustomEvent(DOOR_EVENT, { detail: 'session-pr' })); });
+};
 
 afterEach(() => {
   cleanup();
@@ -518,13 +526,13 @@ describe('SessionScreen reap wiring (Task 17)', () => {
       });
     });
     render(<><CommandLayer openNewSession={() => {}} /><SessionScreen id={WS_ID} store={store} fleet={fleet} /></>);
-    fireEvent.click(screen.getByLabelText(/pull request/i));
+    runPrDoor();
     fireEvent.click(await screen.findByRole('button', { name: /clean up/i }));
     expect(await screen.findByText('/w/quiet-basin')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /Remove quiet-basin/ })).toBeInTheDocument();
   });
 
-  it('completing a reap from the chat header hands control back to the fleet', async () => {
+  it('completing a reap from the PR sheet hands control back to the fleet', async () => {
     // `onReaped={() => { setReapOpen(false); navigate('/'); }}` — nothing
     // above exercises the SECOND half of that line. A mutant dropping the
     // `navigate('/')` call would leave every other test in this file green:
@@ -575,7 +583,7 @@ describe('SessionScreen reap wiring (Task 17)', () => {
       });
     });
     render(<><CommandLayer openNewSession={() => {}} /><SessionScreen id={WS_ID} store={store} fleet={fleet} /></>);
-    fireEvent.click(screen.getByLabelText(/pull request/i));
+    runPrDoor();
     fireEvent.click(await screen.findByRole('button', { name: /clean up/i }));
     fireEvent.click(await screen.findByRole('button', { name: /Remove quiet-basin/ }));
     await waitFor(() => expect(location.pathname).toBe('/fleet'));
@@ -721,6 +729,58 @@ describe("the session header's crumb", () => {
     // The crumb is drawn first, the separator between, then the title.
     const kids = [...container.querySelector('.chat-title')!.children].map((n) => n.className.split(' ')[0]);
     expect(kids).toEqual(['chat-crumb', 'chat-crumb-sep', 'chat-title-text']);
+    // Desktop polish wave 229: the title is cut to one line, so its box carries the whole title on hover (`title`); a screen
+    // reader reads the heading's text, the title once, and the heading has no description that would read it again.
+    expect(container.querySelector('.chat-title-text')).toHaveAttribute('title', 'ws/quiet-basin');
+    const names: string[] = [];
+    const descriptions: string[] = [];
+    screen.getByRole('heading', {
+      level: 1,
+      name: (name) => { names.push(name); return true; },
+      description: (d) => { descriptions.push(d); return true; },
+    });
+    expect(names).toHaveLength(1);
+    expect(names[0]!.split('ws/quiet-basin').length - 1, names[0]).toBe(1);
+    expect(descriptions).toEqual(['']);
+  });
+
+  // Desktop polish wave 229, review fix round 1 (F2): on touch there is no hover, so a cut title must be readable whole on
+  // the session screen. The title's box is a real button: a tap, a click, Enter or Space shows the whole title, wrapped, and
+  // again cuts it to one line; it reports which to a screen reader (`aria-expanded`), and keeps the hover title. A new
+  // session starts cut. The browser measures the lines and the header's height (`session-polish`).
+  it('the title is a button that shows the whole title and cuts it again, saying which, the hover title kept', () => {
+    const session = (workspace: string): FleetSession => fleetSession({
+      project: 'project-d', workspace, name: null, branch: `ws/${workspace}` });
+    const { rerender } = render(<SessionHeaderHost {...props({ session: session('quiet-basin') })} />);
+    const h1 = screen.getByRole('heading', { level: 1 });
+    const toggle = within(h1).getByRole('button', { name: 'ws/quiet-basin' });
+    expect(toggle.tagName).toBe('BUTTON');
+    expect(toggle).toHaveAttribute('type', 'button');
+    expect(toggle).toHaveClass('chat-title-text');
+    expect(toggle).toHaveAttribute('title', 'ws/quiet-basin');
+    expect(toggle, 'cut at first').toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle, 'whole after a tap').toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(toggle);
+    expect(toggle, 'cut again after a second').toHaveAttribute('aria-expanded', 'false');
+    // Another session (the same header, given another row) starts cut, whatever the last one showed.
+    fireEvent.click(toggle);
+    rerender(<SessionHeaderHost {...props({ session: session('still-cove') })} />);
+    expect(within(screen.getByRole('heading', { level: 1 })).getByRole('button', { name: 'ws/still-cove' }))
+      .toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('the stylesheet wraps the title only while it is open, and rings its focus inside the clipped heading', async () => {
+    const { readFileSync } = await import('node:fs');
+    const path = await import('node:path');
+    const { ruleIn, declValue, stripComments } = await import('./cssRule');
+    const css = stripComments(readFileSync(path.join(import.meta.dirname, '..', 'src', 'session', 'chat.css'), 'utf8'));
+    expect(declValue(ruleIn(css, '.chat-title'), 'white-space')).toBe('nowrap');
+    expect(declValue(ruleIn(css, ".chat-title:has(> .chat-title-text[aria-expanded='true'])"), 'white-space')).toBe('normal');
+    expect(declValue(ruleIn(css, ".chat-title > .chat-title-text[aria-expanded='true']"), 'overflow-wrap')).toBe('anywhere');
+    // The heading clips (`overflow: hidden`), so a ring drawn outside the button would not show: it is drawn inside.
+    expect(declValue(ruleIn(css, '.chat-title-text:focus-visible'), 'outline-offset')).toBe('-2px');
+    expect(declValue(ruleIn(css, '.chat-title-text'), 'text-align')).toBe('start');
   });
 
   it('distinguishes two workspaces of one project — the whole point', () => {
@@ -749,10 +809,14 @@ describe("the session header's crumb", () => {
     const plain = container.querySelector('.chat-title-text');
     expect(plain).toHaveTextContent('demo');
     expect(plain).not.toHaveAttribute('role');
+    expect(plain?.querySelector('[role]'), 'no TypedLabel inside').toBeNull();
+    expect(plain).toHaveAttribute('title', 'demo');
     unmount();
     const { container: ws } = render(<SessionHeaderHost {...props({ session: fleetSession({
       project: 'project-d', workspace: 'quiet-basin', name: null, branch: 'ws/quiet-basin' }) })} />);
-    expect(ws.querySelector('.chat-title-text')).toHaveAttribute('aria-label', 'ws/quiet-basin');
+    // The typed-in label sits inside the title's box (desktop polish wave 229: the box carries the whole title on hover).
+    expect(ws.querySelector('.chat-title-text [role="img"]')).toHaveAttribute('aria-label', 'ws/quiet-basin');
+    expect(ws.querySelector('.chat-title-text')).toHaveAttribute('title', 'ws/quiet-basin');
   });
 
   it('prefers a chosen name over the branch, as the fleet line does', () => {
@@ -822,8 +886,9 @@ describe('the one-line header (wave D)', () => {
     expect(head.querySelector('.chat-status .status-line')?.textContent).toMatch(/^working · 00:3\d$/);
     expect(head.querySelector('.chat-status [data-marker="limit"]')?.textContent).toContain('limit 97%');
     const doors = [...head.querySelectorAll('.keycap')].map((k) => k.getAttribute('aria-label'));
-    // The spec's order (§2.1's figure; review 4558 F7): Terminal, Open PR, More, then the Overview button, then `esc`.
-    expect(doors).toEqual(['Terminal', expect.stringMatching(/pull request/i), 'More', 'Esc (Stop)']);
+    // The spec's order (§2.1's figure; review 4558 F7): Terminal, More, then the Overview button, then `esc`. No PR door
+    // (desktop polish wave 229, round 2 row R2-C).
+    expect(doors).toEqual(['Terminal', 'More', 'Esc (Stop)']);
     for (const gone of ['.chat-meta', '.chat-facts', '.chat-coord', '.metachip', '.chip', '.keycap--goals', '.chat-details-toggle']) {
       expect(head.querySelector(gone), `${gone} in the header`).toBeNull();
     }
@@ -855,8 +920,8 @@ describe('the header doors are one action family', () => {
     const group = within(head).getByRole('group', { name: 'Session actions' });
     expect(group.classList.contains('chat-head-actions')).toBe(true);
     const doors = within(group).getAllByRole('button');
-    expect(doors.map((d) => d.getAttribute('aria-label'))).toEqual(['Terminal', expect.stringMatching(/pull request/i), 'More']);
-    expect(doors.map((d) => d.getAttribute('data-command'))).toEqual(['open-terminal', 'session-pr', null]);
+    expect(doors.map((d) => d.getAttribute('aria-label'))).toEqual(['Terminal', 'More']);
+    expect(doors.map((d) => d.getAttribute('data-command'))).toEqual(['open-terminal', null]);
     // `esc` is drawn on touch, last of the header and outside the family.
     const esc = within(head).getByRole('button', { name: 'Esc (Stop)' });
     expect(group.contains(esc)).toBe(false);
@@ -864,60 +929,68 @@ describe('the header doors are one action family', () => {
   });
 });
 
-describe('the PR cap in the header', () => {
-  it('renders for a workspace session, whatever its pr value is', () => {
-    render(<SessionHeaderHost {...props({ session: fleetSession({ workspace: 'quiet-basin', pr: null }) })} />);
-    expect(screen.getByLabelText(/pull request/i)).toBeInTheDocument();
+// Desktop polish wave 229 (the console visual polish's round 2, row R2-C; the operator, 2026-12-03: "Open PR button at the
+// top of the overall session - is useless, nobody is going to be opening PRs manually, get rid of that button completely"):
+// the header draws no PR door, at any width and in any PR state, and neither does the ⋯ menu. The overview card's PR
+// section still shows the PR's state and opens its sheet (`PrSection`, through `session-pr`).
+describe('no PR door in the header or the ⋯ menu', () => {
+  const pr = (phase: 'open' | 'none' | 'unknown', number: number | null): FleetSession['pr'] => ({
+    phase, number, url: null, title: null, checks: null, checkNames: null, ahead: 0,
+    reason: phase === 'unknown' ? 'offline' : null, checkedAt: Date.now(), mergedAt: null, retryAt: null,
+  });
+  it.each([
+    ['an open PR', pr('open', 5)],
+    ['no PR yet (none)', pr('none', null)],
+    ['a PR not checked yet (null)', null],
+    ['a PR read that failed (unknown)', pr('unknown', null)],
+  ] as const)('%s: no PR door in the header, at a desk or on a phone, and none in the menu', (_name, state) => {
+    for (const fine of [true, false]) {
+      stubPointer(fine);
+      const { unmount } = render(<SessionHeaderHost {...props({ session: fleetSession({ workspace: 'quiet-basin', pr: state }), status: 'busy' })} />);
+      const head = document.querySelector<HTMLElement>('.chat-head')!;
+      expect(head.querySelector('.keycap--pr'), 'a PR cap in the header').toBeNull();
+      expect(head.querySelector("[data-command='session-pr']"), 'a PR door in the header').toBeNull();
+      expect(within(head).queryByLabelText(/pull request/i)).toBeNull();
+      // The control: the header did draw its doors.
+      expect(within(head).getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
+      fireEvent.click(within(head).getByRole('button', { name: 'More' }));
+      const ids = Array.from(document.querySelectorAll('.menu-item')).map((r) => r.getAttribute('data-command'));
+      expect(ids, 'the menu drew its items').toContain('open-terminal');
+      expect(ids).not.toContain('session-pr');
+      for (const word of ['Open PR', 'Check PR', 'Retry PR', '#5']) expect(screen.queryByText(word)).toBeNull();
+      unmount();
+    }
   });
 
-  it('does NOT render for a project main checkout', () => {
-    render(<SessionHeaderHost {...props({ session: fleetSession({ workspace: null, pr: null }) })} />);
-    expect(screen.queryByLabelText(/pull request/i)).not.toBeInTheDocument();
-  });
-
-  // These two pin the "unconditional" half of the rule directly, beyond what
-  // the pr: null case above already covers: a session whose PR read came back
-  // `unknown` (a gh outage, mid-sweep) and a session whose agent link is down
-  // (status 'dead' — tmux gone) both still get the cap. Gating visibility on
-  // either would hide the retry affordance behind a control that isn't there.
-  it('renders during a gh outage — phase unknown is not phase absent', () => {
-    render(<SessionHeaderHost {...props({ session: fleetSession({
-      workspace: 'quiet-basin',
-      pr: {
-        phase: 'unknown', number: null, url: null, title: null, checks: null, checkNames: null,
-        ahead: 0, reason: 'offline', checkedAt: Date.now(), mergedAt: null, retryAt: null,
-      },
-    }) })} />);
-    // Beyond mere presence: this pins that `session.pr` is what actually
-    // reaches PrKeycap — a header that hardcoded `pr={null}` regardless of
-    // the session would pass every OTHER assertion in this describe block
-    // (every phase's sentence still contains "pull request"), and only a
-    // phase-specific check like this one catches that the wiring is real.
-    expect(screen.getByLabelText(/pull request/i)).toHaveAttribute('data-phase', 'unknown');
-  });
-
-  it('renders while the agent link is down (status dead)', () => {
+  it('a session whose agent link is down (status dead) has no PR door either', () => {
     render(<SessionHeaderHost {...props({
       status: 'dead',
       session: fleetSession({ workspace: 'quiet-basin', status: 'dead', lifecycle: DEAD_LIFECYCLE, pr: null }),
     })} />);
-    expect(screen.getByLabelText(/pull request/i)).toBeInTheDocument();
+    expect(document.querySelector('.chat-head .keycap--pr')).toBeNull();
   });
 
-  it('opens PrSheet (Task 16) when the PR cap is tapped', async () => {
-    // PrSheet fires a one-shot GET on open; stub it so this stays a unit test
-    // rather than reaching a real network.
+  // The PR sheet stays, and the session's flows still open it on `session-pr`: the overview card's PR section is its door
+  // (`PrSection`, which reads the route and the fleet store, `inspector.test.tsx`), and so is the palette's "Open the pull
+  // request", which these cases run, since the header's host draws no route.
+  const openPrSheet = (): void => {
+    fireEvent.keyDown(document.body, { key: 'k', metaKey: true });
+    fireEvent.click(screen.getAllByRole('option').find((o) => (o.textContent ?? '').includes('Open the pull request'))!);
+  };
+
+  it('opens PrSheet (Task 16) on session-pr', async () => {
+    // PrSheet fires a one-shot GET on open; stub it so this stays a unit test rather than reaching a real network.
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true}', { status: 200 })));
     render(<SessionHeaderHost {...props({ session: fleetSession({ workspace: 'quiet-basin', pr: null }) })} />);
     expect(screen.queryByText(/not checked yet/i)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText(/pull request/i));
+    openPrSheet();
     expect(await screen.findByText(/not checked yet/i)).toBeInTheDocument();
   });
 
   it('closes PrSheet (Task 16) via its own scrim, same as any other sheet', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true}', { status: 200 })));
     render(<SessionHeaderHost {...props({ session: fleetSession({ workspace: 'quiet-basin', pr: null }) })} />);
-    fireEvent.click(screen.getByLabelText(/pull request/i));
+    openPrSheet();
     await screen.findByText(/not checked yet/i);
     fireEvent.click(screen.getByTestId('sheet-overlay'));
     await waitFor(() => expect(screen.queryByText(/not checked yet/i)).not.toBeInTheDocument());
@@ -934,24 +1007,19 @@ describe('the PR cap in the header', () => {
       onReapWorkspace,
       session: fleetSession({ workspace: 'quiet-basin', archivedAt: 1, pr: mergedPr }),
     })} />);
-    fireEvent.click(screen.getByLabelText(/pull request/i));
+    openPrSheet();
     fireEvent.click(await screen.findByRole('button', { name: /clean up/i }));
     expect(onReapWorkspace).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByTestId('sheet-overlay')).not.toBeInTheDocument());
   });
 
-  it('sits after Terminal and before the ⋯ cap, as the spec orders the doors, and esc keeps the outer edge', () => {
-    // The session overview card's figure (§2.1): Terminal, Open PR, More, Overview (review 4558 F7; the PR cap stood after
-    // the ⋯ cap until then). esc is the interrupt and its position is muscle memory.
+  it('Terminal comes before the ⋯ cap, as the spec orders the doors, and esc keeps the outer edge', () => {
+    // The session overview card's figure (§2.1): Terminal, More, Overview. esc is the interrupt and its position is muscle
+    // memory.
     stubPointer(false);
     const { container } = render(<SessionHeaderHost {...props({ session: fleetSession({ workspace: 'quiet-basin' }), status: 'busy' })} />);
-    const caps = [...container.querySelectorAll('.chat-head .keycap')].map((n) => n.className);
-    expect(caps.findIndex((c) => c.includes('keycap--term')))
-      .toBeLessThan(caps.findIndex((c) => c.includes('keycap--pr')));
-    expect(caps.findIndex((c) => c.includes('keycap--pr')))
-      .toBeLessThan(caps.findIndex((c) => c.includes('keycap--more')));
-    expect(caps.findIndex((c) => c.includes('keycap--more')))
-      .toBeLessThan(caps.findIndex((c) => c.includes('keycap--esc')));
+    const caps = [...container.querySelectorAll('.chat-head .keycap')].map((n) => n.className.split(' ').find((c) => c.startsWith('keycap--')));
+    expect(caps).toEqual(['keycap--term', 'keycap--more', 'keycap--esc']);
   });
 });
 
@@ -1137,7 +1205,7 @@ describe('the header before the first fleet frame lands', () => {
       const { container, rerender } = render(<SessionHeaderHost {...props({ session: wsRow({ name: null }) })} />);
       rerender(<SessionHeaderHost {...props({ session: wsRow() })} />);
       expect(caret(container), 'the rename types in').not.toBeNull();
-      expect(container.querySelector('.chat-title-text')).toHaveAttribute('aria-label', 'tidy-up');
+      expect(container.querySelector('.chat-title-text [role="img"]')).toHaveAttribute('aria-label', 'tidy-up');
     } finally { vi.useRealTimers(); }
   });
 });
@@ -1631,8 +1699,6 @@ describe('the header doors carry words (desktop polish T3c, D-6333)', () => {
     expect(cap('keycap--term')).toHaveAttribute('title', 'Terminal');
     expect(cap('keycap--more')).toHaveAttribute('aria-label', 'More');
     expect(cap('keycap--more')).toHaveAttribute('title', 'More');
-    expect(cap('keycap--pr').getAttribute('aria-label')).toMatch(/^Pull request #5: open\./);
-    expect(cap('keycap--pr')).toHaveAttribute('title', cap('keycap--pr').getAttribute('aria-label'));
     for (const c of ['keycap--term', 'keycap--more']) {
       // The glyph itself (the door's one span that is not its word) is what must stay hidden (review 1078 F4).
       const glyph = cap(c).querySelector(':scope > span:not(.keycap-word)');
@@ -1640,7 +1706,6 @@ describe('the header doors carry words (desktop polish T3c, D-6333)', () => {
       expect(glyph).toHaveAttribute('aria-hidden', 'true');
       expect(cap(c).querySelector('.keycap-word')?.textContent).toBe(c === 'keycap--term' ? 'Terminal' : 'More');
     }
-    expect(cap('keycap--pr').querySelector('.keycap-word')?.textContent).toBe('#5');
     // The words are display:none below 900 and shown from it: the stylesheet is what draws them.
     const { readFileSync } = await import('node:fs');
     const path = await import('node:path');
@@ -1648,12 +1713,12 @@ describe('the header doors carry words (desktop polish T3c, D-6333)', () => {
     const css = stripComments(readFileSync(path.join(import.meta.dirname, '..', 'src', 'session', 'chat.css'), 'utf8'));
     expect(declValue(ruleIn(css, '.chat-head .keycap-word'), 'display')).toBe('none');
     expect(declValue(ruleIn(atBlock(css, '@media (min-width: 900px)'), '.chat-head .keycap-word'), 'display')).not.toBe('none');
-    // The More sheet lists every door with its word, through the one menu: Terminal and the PR door among them.
+    // The More sheet lists every door with its word, through the one menu: Terminal among them (wave 229: no PR door).
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     const rows = Array.from(document.querySelectorAll('.menu-item'));
     const byCommand = (id: string): Element | undefined => rows.find((r) => r.getAttribute('data-command') === id);
     expect(byCommand('open-terminal')?.querySelector('.menu-label')?.textContent).toBe('Terminal');
-    expect(byCommand('session-pr')?.querySelector('.menu-label')?.textContent).toBe('#5');
+    expect(byCommand('session-pr')).toBeUndefined();
     // And they run: Terminal opens the drawer and closes the sheet (review 1078 F5).
     expect(screen.getByTestId('sheet-overlay')).toBeInTheDocument();
     fireEvent.click(byCommand('open-terminal')!);
@@ -1661,45 +1726,19 @@ describe('the header doors carry words (desktop polish T3c, D-6333)', () => {
     await waitFor(() => expect(screen.queryByTestId('sheet-overlay')).not.toBeInTheDocument());
   });
 
-  // The cap is also drawn by the inspector's PR section, outside `.chat-head` (`PrSection`): there the word span must
-  // stay hidden, or the legend and the word both show ("#5#5"). The hide is the cap's own; only the SHOW is the header's.
-  it("the PR cap's word is hidden wherever the cap is drawn, and shown only in the header from 900", async () => {
+  // Wave 229: the PR cap is drawn by the overview card's PR section alone, outside `.chat-head`, where it shows its legend
+  // (`#5`) and nothing else. The header's word swap for it went with the header's door: the cap carries no word span, and
+  // the sheet keeps no header-only PR rule.
+  it("the card's PR cap draws its legend alone, and the sheet keeps no header-only PR rule", async () => {
+    const { container } = render(<PrKeycap pr={withPr(5).pr} onOpen={() => {}} />);
+    const cap = container.querySelector<HTMLElement>('.keycap--pr')!;
+    expect(cap.querySelector('.pr-legend')?.textContent).toBe('#5');
+    expect(cap.querySelector('.keycap-word')).toBeNull();
     const { readFileSync } = await import('node:fs');
     const path = await import('node:path');
-    const { ruleIn, atBlock, declValue, stripComments } = await import('./cssRule');
+    const { stripComments } = await import('./cssRule');
     const css = stripComments(readFileSync(path.join(import.meta.dirname, '..', 'src', 'session', 'chat.css'), 'utf8'));
-    expect(declValue(ruleIn(css, '.keycap--pr .keycap-word'), 'display')).toBe('none');
-    const desk = atBlock(css, '@media (min-width: 900px)');
-    expect(declValue(ruleIn(desk, '.chat-head .keycap-word'), 'display')).toBe('inline');
-    expect(declValue(ruleIn(desk, '.chat-head .keycap--pr .pr-legend'), 'display')).toBe('none');
-  });
-
-  // A closed PR's non-colour cue is the line through its legend; from 900 the word replaces the legend, so it wears it too.
-  it("a closed PR's word is struck through like its legend", async () => {
-    const { readFileSync } = await import('node:fs');
-    const path = await import('node:path');
-    const { ruleIn, selectorsOf, normSel, declValue, stripComments } = await import('./cssRule');
-    const css = stripComments(readFileSync(path.join(import.meta.dirname, '..', 'src', 'session', 'chat.css'), 'utf8'));
-    const legend = ".keycap--pr[data-phase='closed'] .pr-legend";
-    expect(selectorsOf(css, legend)).toContain(normSel(".keycap--pr[data-phase='closed'] .keycap-word"));
-    expect(declValue(ruleIn(css, legend), 'text-decoration')).toBe('line-through');
-  });
-
-  it('the PR door says what tapping it does when there is no number, and a main checkout has no PR door', () => {
-    stubPointer(false);
-    const word = (s: FleetSession): string | undefined => {
-      const { container, unmount } = render(<SessionHeaderHost {...props({ session: s })} />);
-      const w = container.querySelector('.keycap--pr .keycap-word')?.textContent ?? undefined;
-      unmount();
-      return w;
-    };
-    expect(word(withPr(null, 'none'))).toBe('Open PR');
-    expect(word(fleetSession({ workspace: 'quiet-basin', pr: null }))).toBe('Check PR');
-    expect(word(fleetSession({ workspace: null }))).toBeUndefined();
-    render(<SessionHeaderHost {...props({ session: fleetSession({ workspace: null }) })} />);
-    fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    const ids = Array.from(document.querySelectorAll('.menu-item')).map((r) => r.getAttribute('data-command'));
-    expect(ids).toContain('open-terminal');
-    expect(ids).not.toContain('session-pr');
+    expect(css).not.toMatch(/\.chat-head \.keycap--pr/);
+    expect(css).not.toMatch(/\.keycap--pr[^{,]*\.keycap-word/);
   });
 });

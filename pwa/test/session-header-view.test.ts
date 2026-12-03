@@ -88,7 +88,6 @@ const CHIP_SELECTORS: readonly (readonly [HeaderChipKind, string])[] = [
   ['effort', '[data-command="session-effort"]'],
   ['branch', '.metachip--branch'],
   ['details', '.chat-facts'],
-  ['pr', '.keycap--pr'],
 ];
 
 /** The chip kinds the rendered header shows, in document order. */
@@ -102,19 +101,20 @@ function renderedKinds(root: HTMLElement): HeaderChipKind[] {
   return out;
 }
 
-// Session overview card wave D: the header keeps one line (the status and the PR cap among the view's chips), and the
-// overview card draws the rest from the same view (its Session section, then its Programme section's coordination line), so
-// these cases render the header with the card beside it (`SessionHeaderHost`'s `card`) and hold both to the view.
-const HEADER_KINDS: readonly HeaderChipKind[] = ['status', 'pr'];
+// Session overview card wave D: the header keeps one line (the status among the view's chips; the PR cap left the header
+// and the view in desktop polish wave 229), and the overview card draws the rest from the same view (its Session section,
+// then its Programme section's coordination line), so these cases render the header with the card beside it
+// (`SessionHeaderHost`'s `card`) and hold both to the view.
+const HEADER_KINDS: readonly HeaderChipKind[] = ['status'];
 
 describe('sessionHeaderView (W2 Task S7a, D-5471)', () => {
-  it('the view lists every chip the header and the overview card render: the header the status and the PR cap, the card the rest', () => {
+  it('the view lists every chip the header and the overview card render: the header the status, the card the rest', () => {
     stubPointer(false);
     const p = { ...hostProps(allChips(), 'idle'), card: true };
     const kinds = viewOf(p).chips.map((c) => c.kind);
     // Step 0's measure: the all-chips fixture carries every kind the header can draw beside the status word.
     expect(kinds).toEqual([
-      'coordination', 'status', 'lane', 'restart', 'repo', 'archived', 'model', 'effort', 'branch', 'details', 'pr',
+      'coordination', 'status', 'lane', 'restart', 'repo', 'archived', 'model', 'effort', 'branch', 'details',
     ]);
     // In document order: the header's line, then the card's Session section, then its Programme section.
     const drawn = (): HeaderChipKind[] => [...HEADER_KINDS, ...kinds.filter((k) => k !== 'coordination' && !HEADER_KINDS.includes(k)), 'coordination'];

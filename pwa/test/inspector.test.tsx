@@ -238,7 +238,10 @@ describe('a section with nothing to show renders nothing (desktop polish T3d, D-
     });
     // A workspace row the PR sweep has not read at all carries no PR object (`FleetSession.pr` is nullable).
     const workspaceNullPr = { ...workspaceNoPr, pr: null };
-    for (const row of [workspaceNoPr, workspaceNullPr, mainCheckout]) {
+    // A branch with no commits past its base has no PR yet either: like `none`, it draws nothing (desktop polish wave 229,
+    // review fix round 1: the operator removed "Open PR" on purpose).
+    const workspaceNoCommits = { ...workspaceNoPr, pr: { ...workspaceNoPr.pr!, phase: 'no-commits' as const } };
+    for (const row of [workspaceNoPr, workspaceNullPr, workspaceNoCommits, mainCheckout]) {
       act(() => useFleetStore.setState({ sessions: [row] }));
       const { container, unmount } = render(<InspectorSections />);
       for (const id of ['tasks', 'mail', 'pr']) {
@@ -260,6 +263,68 @@ describe('a section with nothing to show renders nothing (desktop polish T3d, D-
     const { container } = render(<InspectorSections />);
     expect(container.querySelector("[data-section='pr']")).toBeNull();
     expect(container.querySelector("[data-section='history']")).not.toBeNull();
+  });
+
+  // Desktop polish wave 229, review fix round 1 (F3): the header's PR door, which drew every PR state, is gone, so a PR
+  // state with no number that the console has not read yet (`unchecked`) or could not read (`unknown`) is drawn here, as
+  // one row: the sheet's own words (with the reason and the retry time for a failed read) and its action, a door that
+  // opens the PR sheet, where Check now and Retry live. A failed read that kept its last number draws the cap as before.
+  describe('a PR with no number that is not read yet, or could not be read', () => {
+    const noNumber = (pr: Partial<NonNullable<FleetSession['pr']>>): FleetSession => fleetSession({
+      id: BARE, wrapper: 'lane-a', home: 'lane-a', project: 'project-a', workspace: 'calm-ridge', model: 'model-x',
+      effort: 'high',
+      pr: { phase: 'unchecked', number: null, url: null, title: null, checks: null, checkNames: null, ahead: 0,
+        reason: null, checkedAt: null, mergedAt: null, retryAt: null, ...pr } as never,
+    });
+    const prSection = (row: FleetSession): HTMLElement => {
+      stubWidth(1920);
+      goTo(`/s/${BARE}`);
+      act(() => useFleetStore.setState({ sessions: [row] }));
+      const { container } = render(<InspectorSections />);
+      const section = container.querySelector<HTMLElement>("[data-section='pr']");
+      expect(section, 'the PR section is drawn').not.toBeNull();
+      return section!;
+    };
+
+    it('not checked yet: one row, its words and a Check door that opens the PR sheet', () => {
+      const section = prSection(noNumber({ phase: 'unchecked' }));
+      const row = section.querySelector<HTMLElement>('.insp-pr')!;
+      expect(row.querySelector('.keycap--pr'), 'no numberless cap').toBeNull();
+      expect(row.querySelector('.insp-pr-words')?.textContent).toBe('Pull request: not checked yet.');
+      const door = within(row).getByRole('button', { name: 'Check' });
+      expect(door.getAttribute('data-command')).toBe('session-pr');
+      expect(door, 'the door is described by the words').toHaveAccessibleDescription('Pull request: not checked yet.');
+    });
+
+    it('a failed read: one row, its reason and retry time, and a Retry door that opens the PR sheet', () => {
+      const section = prSection(noNumber({ phase: 'unknown', reason: 'rate-limit', retryAt: Date.now() + 12 * 60_000 }));
+      const row = section.querySelector<HTMLElement>('.insp-pr')!;
+      const words = row.querySelector('.insp-pr-words')?.textContent ?? '';
+      expect(words).toContain('GitHub is rate-limiting this token.');
+      expect(words).toMatch(/Retrying in 1[12]m\./);
+      const door = within(row).getByRole('button', { name: 'Retry' });
+      expect(door.getAttribute('data-command')).toBe('session-pr');
+      expect(door).toHaveAccessibleDescription(words);
+    });
+
+    it('a failed read whose reason was not kept still says so, with its Retry door', () => {
+      const section = prSection(noNumber({ phase: 'unknown', reason: null }));
+      expect(section.querySelector('.insp-pr-words')?.textContent).toContain('the reason was not kept');
+      expect(within(section).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    });
+
+    it("the row's door is a 44 px target however short its word", () => {
+      const css = readFileSync(path.join(SRC, 'inspector/inspector.css'), 'utf8');
+      expect(css).toMatch(/\.insp-pr \.insp-link\s*\{[^}]*min-width:\s*var\(--tap-min\);/);
+      expect(css).toMatch(/\.insp-link\s*\{[^}]*min-height:\s*var\(--tap-min\);/);
+    });
+
+    it('a failed read that kept its last number draws the cap, as before, and no Retry row', () => {
+      const section = prSection(noNumber({ phase: 'unknown', reason: 'offline', number: 77 }));
+      expect(section.querySelector('.keycap--pr')?.textContent).toContain('#77');
+      expect(section.querySelector('.insp-pr-words')).toBeNull();
+      expect(within(section).queryByRole('button', { name: 'Retry' })).toBeNull();
+    });
   });
 
   it('History renders alone when nothing else has content', () => {

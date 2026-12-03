@@ -1,16 +1,15 @@
 // The ⋯ menu's items (D-7573, ARCH-05): `sessionMenu`, the one reader of every item's gate, and the entry it returns.
 // Moved out of `SessionFlows.tsx`, which hosts the menu sheet and the command target that asks these entries, so the
 // header's view, an L1 module, reads the menu without loading a component file.
-import { substrateFault, UNCHECKED_PR, type FleetSession } from '../../../shared/api';
+import { substrateFault, type FleetSession } from '../../../shared/api';
 import { substrateFaultText } from '../fleet/substrateWords';
 import { sessionDocsHref } from '../docs/docsLinks';
 import { isPutAway, restoreReachesEnsure } from '../fleet/archivePutAway';
-import { hasPrCap, prDoorWord } from './prCap';
 import { coordinatorRole } from '../fleet/sessionFacts';
 
 /** One item of the ⋯ menu: its command, its words, and whether it is offered enabled. */
 export interface SessionMenuEntry {
-  id: 'open-terminal' | 'session-pr' | 'session-model' | 'session-effort' | 'session-browser' | 'open-history' | 'session-docs'
+  id: 'open-terminal' | 'session-model' | 'session-effort' | 'session-browser' | 'open-history' | 'session-docs'
     | 'session-swap' | 'session-renew' | 'session-archive' | 'session-restore';
   label: string;
   enabled: boolean;
@@ -44,12 +43,12 @@ export function sessionMenu(session: FleetSession | null): SessionMenuEntry[] {
   if (docsLink !== null) {
     entries.push({ id: 'session-docs', label: 'Docs', enabled: true, docs: { href: docsLink.href, branch: docsLink.branch } });
   }
-  // The header's doors, each with its word (desktop polish T3c, D-6333): below 900 the header's doors are glyphs and this
-  // sheet is where a phone reads what each is. They run the same commands the header's doors do (`open-terminal` and
-  // `session-pr`, in `SessionFlows.tsx#SessionFlows`'s `run`), at every width; at the desk they repeat a visible door. The PR door is a
-  // workspace's alone (`hasPrCap`), and its word is the cap's own (`prDoorWord`).
+  // The header's door, with its word (desktop polish T3c, D-6333): below 900 the header's doors are glyphs and this sheet is
+  // where a phone reads what each is. It runs the same command the header's door does (`open-terminal`, in
+  // `SessionFlows.tsx#SessionFlows`'s `run`), at every width; at the desk it repeats a visible door. No PR door, here or in the
+  // header (desktop polish wave 229; the operator, 2026-12-03: nobody opens a PR by hand): the overview card's PR section
+  // shows the PR's state and opens its sheet.
   entries.push({ id: 'open-terminal', label: 'Terminal', enabled: true });
-  if (hasPrCap(session)) entries.push({ id: 'session-pr', label: prDoorWord(session.pr ?? UNCHECKED_PR), enabled: true });
   // Gated like Archive below (branch review): this item opens the SAME SwapSheet as the actions sheet's gated opener,
   // and SwapSheet's confirm fires api.swap with no substrate check of its own — so an ungated door here was a swap
   // reachable with no gate anywhere.

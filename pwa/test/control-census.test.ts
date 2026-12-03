@@ -308,6 +308,9 @@ const CONTROLS: Record<string, string> = {
   'inspector/InspectorSection.tsx <button> insp-link insp-more':
     "TOKEN. The overview card's See all and Show fewer under a list's rows (session overview card A1; wave 221): "
     + '`.insp-link` declares the floor.',
+  'inspector/PrSection.tsx <button> insp-link':
+    "TOKEN. The overview card's Check or Retry for a PR with no number (desktop polish wave 229, review fix round 1): "
+    + '`.insp-link` declares the floor down, and `.insp-pr .insp-link` across, since its word is shorter than a thumb.',
   'inspector/OverviewDoorsSection.tsx <button> insp-link':
     "TOKEN. The overview card's Docs, History and Browser tools doors (session overview card A3): `.insp-link` declares "
     + 'the floor.',
@@ -520,6 +523,11 @@ const CONTROLS: Record<string, string> = {
     + 'session header up to 53px. An overlay stays barred: it would overhang the '
     + 'OTHER chip, and both are live choosers. The citation is REQUIRED because '
     + 'the class is computed: see CITES_A_RULE.',
+  'session/SessionHeader.tsx <button> chat-title-text':
+    'UNDER `--tap-min`, about 19px: the session title\'s one line, `--fs-base` (15px) at `--lh-tight` (1.25), and '
+    + 'the whole width the title takes. Its tap shows a cut title whole on a touch screen, which has no hover (desktop '
+    + 'polish wave 229, review fix round 1). 44 would make the closed header taller, and the ruling lets the header grow '
+    + 'only while the title is open; an overlay is clipped by the heading, which cuts the title (`overflow: hidden`).',
   // ── native Docs reader W5 part 1 (docs/ and the fleet header's door), which landed after this census ────────
   // Every Docs control carries `min-height: var(--tap-min)` in its own docs.css rule (docs.css's TAP FLOOR header;
   // tap-targets.test.tsx pins each rule and its rendered class); the exemption is a link in running text.
@@ -739,11 +747,12 @@ describe('hand-drawn controls', () => {
     // same no-visual-change ruling, plus `.code-block-copy` at 32px, because a 44px bar is a
     // different code block, the PR sheet's `.pr-body-preview` at 40px in its
     // one-line state, and, since main's #152 arrived in the reconcile, the sent
-    // document's name chip `.msg-attach-doc` at 34.5px.
+    // document's name chip `.msg-attach-doc` at 34.5px. EIGHT since desktop polish wave 229's review fix round 1: the
+    // session title's button, its one line's height, because 44 would make the closed header taller.
     expect(
       Object.values(CONTROLS).filter((v) => v.startsWith('UNDER')).length,
       'the UNDER arm still records every control below the floor',
-    ).toBe(7);
+    ).toBe(8);
   });
 
 
