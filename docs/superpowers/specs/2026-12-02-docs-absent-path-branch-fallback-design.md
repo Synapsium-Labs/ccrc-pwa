@@ -216,7 +216,7 @@ of four things:
 |---|---|
 | `ask` | **Case 1:** a path page at the default view (`ref` null, no `at`, not `view=committed`), its tree `ok` and the page missing from it. **Case 2:** a path page at a bare ref, the tree `unresolved-ref` with no `resolved` and no `hint`, and not the configured default. In both, never on a page the address reached by a fallback (below). |
 | `open` | Case 1 with at least one carrier: the best one. Case 2 with `default.carries`: the default view. Case 2 when the default lacks the path and a carrier exists: that carrier, in one redirect. |
-| `line` | No page to open and the lookup did not measure everything: an `unsupported` box, any other failure, or an ok answer with `bounded` true. |
+| `line` | No page to open and the lookup did not measure everything: an `unsupported` box, any other failure, or an ok answer with `bounded` true. Also (wave 90) on the page a fallback landed on in this visit, when its listing loaded and lacks the page: the landing line below. |
 | `none` | Everything else, which is today's view unchanged. That includes case 2 when nothing carries the path, and case 1 when the answer says the default carries it (a listing older than the lookup, which Refresh cures). |
 
 **Where the lookup is never asked** (condition 5). The policy takes only a project's path page:
@@ -248,7 +248,22 @@ bare-ref rule), and a name that fails the rule is shown without a link.
 **One redirect, never two.** A fallback's note records the address it was written for. The policy never asks on an
 address the current note says a fallback reached. So the page a fallback lands on is final, even when its listing
 disagrees with the lookup because the branch moved in between. A ref view that cannot serve the path shows that view's
-own not-found or failure, and nothing asks again. Pinned cases cover:
+own not-found or failure, and nothing asks again.
+
+**The landing line** (amended by wave 90). The note keeps which fallback wrote it, and the decision reads that back on
+the page it landed on. When that page's listing loaded and lacks the page, the not found gets one line, and never a
+second redirect or a second ask:
+- a branch the lookup chose: "This page was found on branch {branch}, but this read of that branch does not have it.
+  The branch may have moved." with Retry;
+- the default view the lookup chose for a gone branch: "This page was found on the default branch, but this read of it
+  does not have it." with Retry;
+- the default view the configured-default fallback reached (that arm never asks the lookup): "Other branches were not
+  checked: the configured default branch {branch} is gone, and this view already fell back to the repository's default
+  branch." with no Retry.
+
+Retry reads the same address's listing again; it asks no lookup and moves nothing, and a second miss shows the same line
+again. Only a landing of this visit says it: a ref view opened by hand, or a reload that lost the note, reads as today's
+plain not found. A landing whose listing failed keeps its own failure view. Pinned cases cover:
 - each of the three `open` arms;
 - a landing page whose listing lacks the path;
 - Back, which passes over the redirect because the redirect replaced the history entry.

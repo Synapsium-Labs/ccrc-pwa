@@ -41,6 +41,8 @@ export interface FallbackInput {
   readonly settings?: DocsSettings;
   /** The current note says a fallback reached this very address: the page it lands on is final. */
   readonly reachedByFallback: boolean;
+  /** W90: the note that fallback wrote, when `reachedByFallback`; absent reads as before (no landing line). */
+  readonly landing?: FallbackNote;
   readonly where: WhereState;
 }
 
@@ -77,6 +79,11 @@ export type FallbackAnswer =
   | { answer: 'line'; line: 'unsupported'; failure: null }
   | { answer: 'line'; line: 'unmeasured'; failure: WhereWord }
   | { answer: 'line'; line: 'bounded'; reason: BoundedReason; failure: null }
+  /** W90: a page a fallback landed on in this visit lacks the page. `landing`: the lookup chose this branch (`branch`), or
+   *  the default view (`branch` null), and a re-read of the same address may find it; `configured-gone`: the configured
+   *  default branch was gone, so no other branch was checked, and nothing more is asked. Never a second redirect. */
+  | { answer: 'line'; line: 'landing'; branch: string | null; failure: null }
+  | { answer: 'line'; line: 'configured-gone'; branch: string; failure: null }
   | { answer: 'none' };
 
 const NONE: FallbackAnswer = { answer: 'none' };
@@ -90,6 +97,24 @@ function branchHref(page: PathPage, name: string): string | null {
 
 type PathPage = DocsPageLocation & { kind: 'path' };
 
+/** The line under a fallback's landing page (W90), or none. Only a listing that loaded and lacks the page says it: a
+ *  landing whose tree failed keeps its own failure view, and a landing whose address is not the one its note names (a
+ *  hand-edited ref) reads as today. */
+function landingLine(page: DocsPageLocation, tree: TreeFacts, landing: FallbackNote | undefined): FallbackAnswer {
+  if (landing === undefined || page.kind !== 'path' || tree.s !== 'ok' || tree.listsPage) return NONE;
+  const ref = page.ref;
+  switch (landing.kind) {
+    case 'not-on-default':
+    case 'gone-to-branch':
+      return ref?.kind === 'bare' && ref.name === landing.branch
+        ? { answer: 'line', line: 'landing', branch: landing.branch, failure: null } : NONE;
+    case 'gone-to-default':
+      return ref === null ? { answer: 'line', line: 'landing', branch: null, failure: null } : NONE;
+    case 'configured-default-gone':
+      return ref === null ? { answer: 'line', line: 'configured-gone', branch: landing.branch, failure: null } : NONE;
+  }
+}
+
 /** The one decision (spec 2.3): `ask` the lookup, `open` a page, show a `line`, or `none` (today's view). */
 export function branchFallback(input: FallbackInput): FallbackAnswer {
   const { page, tree, where } = input;
@@ -98,7 +123,8 @@ export function branchFallback(input: FallbackInput): FallbackAnswer {
   if (configured !== null) {
     return { answer: 'open', href: configured.href, note: { kind: 'configured-default-gone', branch: configured.branch }, others: [], capped: false };
   }
-  if (input.reachedByFallback) return NONE;
+  // The page a fallback lands on is final: it is never asked about again, only told when it lacks the page (W90).
+  if (input.reachedByFallback) return landingLine(page, tree, input.landing);
   if (page.kind !== 'path' || page.dirSlash || page.at !== null || page.view !== 'effective') return NONE;
   // ccd and the server refuse a path that begins with a dash (a file may be named `-x.md`, but it is never looked up): nothing
   // is asked, and the page stays today's not found.
