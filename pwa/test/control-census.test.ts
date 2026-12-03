@@ -320,9 +320,6 @@ const CONTROLS: Record<string, string> = {
   'inspector/OverviewHandle.tsx <button> overview-handle':
     "TOKEN. The overview card's handle on a phone, above the composer and as the open sheet's first row (session overview "
     + 'card C1): a full-width row, `.overview-handle` declares the floor.',
-  'inspector/RoutingSection.tsx <button> (computed)':
-    'SELECTOR .insp-routing-row button. The inspector\'s model and effort chips (W2 Task S8, D-5474): the header\'s '
-    + '`metaChipTone()` doors, which the rail has the room to raise to the floor the header\'s chips are ruled under.',
   'screens/MailScreen.tsx <button> mail-chip': 'TOKEN. Both filter chips.',
   'screens/RunFind.tsx <a> rf-link': 'TOKEN. A search result (the runs rebuild, D-8072): the whole result row is the link, `--tap-min` tall in run-find.css.',
   'screens/StuckBand.tsx <button> run-abandon': 'TOKEN. The abandon door, on a stuck row alone (the runs rebuild, D-8074).',
@@ -524,10 +521,13 @@ const CONTROLS: Record<string, string> = {
     + 'OTHER chip, and both are live choosers. The citation is REQUIRED because '
     + 'the class is computed: see CITES_A_RULE.',
   'session/SessionHeader.tsx <button> chat-title-text':
-    'UNDER `--tap-min`, about 19px: the session title\'s one line, `--fs-base` (15px) at `--lh-tight` (1.25), and '
+    'UNDER `--tap-min`: drawn about 19px, the session title\'s one line, `--fs-base` (15px) at `--lh-tight` (1.25), and '
     + 'the whole width the title takes. Its tap shows a cut title whole on a touch screen, which has no hover (desktop '
-    + 'polish wave 229, review fix round 1). 44 would make the closed header taller, and the ruling lets the header grow '
-    + 'only while the title is open; an overlay is clipped by the heading, which cuts the title (`overflow: hidden`).',
+    + 'polish wave 229, review fix round 1). On a coarse pointer its hit area grows, not the drawn header (desktop polish '
+    + 'wave 231, carry G4): equal padding and negative margin on the heading, which clips the title, and on the button take '
+    + 'it 4px up, the row gap to the doors row, and 12px down, into the header\'s bottom padding, about 35px in all, and '
+    + 'the closed header keeps its height. 44 would make the closed header taller, and the ruling lets the header grow '
+    + 'only while the title is open.',
   // ── native Docs reader W5 part 1 (docs/ and the fleet header's door), which landed after this census ────────
   // Every Docs control carries `min-height: var(--tap-min)` in its own docs.css rule (docs.css's TAP FLOOR header;
   // tap-targets.test.tsx pins each rule and its rendered class); the exemption is a link in running text.
