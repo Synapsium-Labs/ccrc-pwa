@@ -62,6 +62,9 @@ const confirmStep = async (): Promise<void> => {
   fireEvent.click(screen.getByRole('button', { name: 'Confirm with passphrase' }));
 };
 
+/** The store's own ladder counter, kept before any case replaces it. */
+const STORE_LADDER_ISSUED = useOverlordStore.getState().ladderIssued;
+
 beforeEach(() => {
   refresh = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   stepClient = client();
@@ -75,7 +78,8 @@ beforeEach(() => {
   act(() => {
     useFleetStore.setState({ roster: ROSTER, accountsHeard: true, refreshAccounts: vi.fn().mockResolvedValue('ok') });
     // The session and ladder cards (wave 299) read these two: each case starts from no answer, so no case's read leaks into the next.
-    useOverlordStore.setState({ readiness: { state: 'loading' }, ladder: { state: 'loading' } });
+    // `withLadder` also replaces the ladder's sequence pair, so it goes back to the store's own here too (review 4713 m14).
+    useOverlordStore.setState({ readiness: { state: 'loading' }, ladder: { state: 'loading' }, ladderSeq: 0, ladderIssued: STORE_LADDER_ISSUED });
     navigate('/settings/overlord');
   });
 });
