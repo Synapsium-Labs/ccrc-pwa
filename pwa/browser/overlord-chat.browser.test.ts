@@ -87,6 +87,16 @@ function threadWithBuriedReply(): unknown {
     replies: { kind: 'read', value: { more: false } }, older: null,
   };
 }
+/** A thread ending in one reply (101, with a response row) many times taller than a short thread (review 4741 F3's receipt pin). */
+function threadWithTallReply(): unknown {
+  const entries: unknown[] = [message(FIRST_NEWEST, NOW - 3_000_000), message(FIRST_NEWEST + 1, NOW - 2_999_000, { text: LONG }),
+    replyEntry(101, NOW - 2_998_000, { text: Array.from({ length: 16 }, () => LONG).join('\n\n') })];
+  return {
+    v: 1, designation: 'designated', sessionId: SID, term: 1, entries,
+    messages: { kind: 'read', value: { more: false } }, generations: { kind: 'read', value: { count: 1 } }, readiness: { kind: 'read', value: { oldest: null } },
+    replies: { kind: 'read', value: { more: false } }, older: null,
+  };
+}
 const OLDER_MESSAGE = 'an older message, from before the newest page';
 const OLDER_REPLY = 'an older reply of the Overlord, already handled';
 /** The second page, read by the cursor above: both generations' dividers, an older message and an older (handled) reply; nothing older. */
@@ -381,6 +391,37 @@ describe('a reply clipped by the thread\'s own scroller is not seen (review 4725
       const deadline = Date.now() + 20_000;
       while (!receipts().some((b) => b.includes('"id":101')) && Date.now() < deadline) await page.waitForTimeout(250);
       expect(receipts().some((b) => b.includes('"id":101')), 'once in view it is seen').toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+});
+
+// Review 4741 F3: a reply taller than twice its thread, read in a thread shorter than half the window, shows at most the thread's
+// height of itself: under half of the reply, and under half of the window. It is seen when it fills half of the box it is read in,
+// the thread, so it posts its receipt once; the clipped case above still posts none.
+describe('a reply taller than twice a short thread is still seen (review 4741 F3)', () => {
+  // A phone's own height, and a short desk window (720 px), where the thread is under half of the window.
+  it.each([[390, undefined], [1280, 720]] as const)('at %i: it fills the thread, and posts one receipt', async (width, height) => {
+    const { ctx, page, errors, posts } = await open('refined', 'light', width, 4, height, threadWithTallReply());
+    try {
+      const receipts = (): string[] => posts.filter((p) => p.url.endsWith('/api/responses/receipts')).map((p) => p.body);
+      const m = await page.evaluate(() => {
+        const thread = document.querySelector<HTMLElement>('.oc-chat .oc-thread')!;
+        const reply = document.querySelector<HTMLElement>('.oc-chat .oc-reply')!;
+        const t = thread.getBoundingClientRect();
+        const r = reply.getBoundingClientRect();
+        return { thread: t.height, reply: r.height, vh: window.innerHeight, filled: Math.min(t.bottom, r.bottom) - Math.max(t.top, r.top) };
+      });
+      expect(m.reply, 'the reply is more than twice the thread\'s height').toBeGreaterThan(2 * m.thread);
+      expect(m.thread, 'the thread is shorter than half the window').toBeLessThan(m.vh / 2);
+      expect(m.filled, 'the reply fills over half of the thread').toBeGreaterThan(m.thread / 2);
+      const deadline = Date.now() + 20_000;
+      while (!receipts().some((b) => b.includes('"id":101')) && Date.now() < deadline) await page.waitForTimeout(250);
+      await page.waitForTimeout(1_500);
+      const refs = receipts().flatMap((b) => (JSON.parse(b) as { receipts: { ref: { kind: string; id: number } }[] }).receipts);
+      expect(refs.filter((r) => r.ref.id === 101), 'one receipt for the tall reply').toHaveLength(1);
       expect(errors).toEqual([]);
     } finally {
       await ctx.close();

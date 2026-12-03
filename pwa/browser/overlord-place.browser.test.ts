@@ -362,6 +362,13 @@ describe.each(SKINS)('the report panel\'s fold in %s', (skin) => {
   }, 60_000);
 });
 
+/** Two animation frames: a late layout change (the header or a note arriving) is re-measured by the place's observer in the frame
+ *  after it, so a read of the boxes waits for that frame (review 4741 F4: under load, an unsettled read saw the chat at its
+ *  defaults). */
+function twoFrames() {
+  return new Promise<void>((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r())); });
+}
+
 /** The chat's boxes on the first screen: the composer and its input, the thread and its newest entry, where the first screen
  *  ends (the phone bar's top below 900 px, else the window's foot), and how far the page and the shell's pane are scrolled. */
 function chatFirst() {
@@ -404,6 +411,7 @@ describe.each(SKINS)('the chat comes first in %s', (skin) => {
         await page.waitForSelector('[data-overlord-place] .oc-chat .oc-msg', { timeout: 20_000 });
         await page.waitForSelector('[data-overlord-place] .oc-composer textarea', { timeout: 20_000 });
         await page.evaluate(async () => { await document.fonts.ready; });
+        await page.evaluate(twoFrames);
         const m = await page.evaluate(chatFirst);
         expect(m.threadScrolls, 'the thread is long enough to fill its scroller').toBe(true);
         expect(m.scrollY, 'the page is not scrolled').toBe(0);
@@ -456,6 +464,7 @@ describe.each(SKINS)('the chat comes first in %s', (skin) => {
         await page.goto(server!.origin + '/overlord');
         await page.waitForSelector('[data-overlord-place] .oc-composer textarea', { timeout: 20_000 });
         await page.evaluate(async () => { await document.fonts.ready; });
+        await page.evaluate(twoFrames);
         const plain = await page.evaluate(chatFirst);
         // A device inset from the first paint, as the shell would resolve it (`--safe-bottom`: the inset, plus the phone bar while
         // it is mounted). The phone bar keeps its place, so the first screen now ends the inset above it.
@@ -469,6 +478,7 @@ describe.each(SKINS)('the chat comes first in %s', (skin) => {
         await page.reload();
         await page.waitForSelector('[data-overlord-place] .oc-composer textarea', { timeout: 20_000 });
         await page.evaluate(async () => { await document.fonts.ready; });
+        await page.evaluate(twoFrames);
         const inset = await page.evaluate(chatFirst);
         expect(inset.safeBottom - plain.safeBottom, 'the inset is applied').toBeCloseTo(INSET_PX, 0);
         expect(inset.bottom, 'the composer ends at the inset\'s foot').toBeLessThanOrEqual(inset.portBottom - inset.safeBottom + 0.5);
@@ -482,6 +492,36 @@ describe.each(SKINS)('the chat comes first in %s', (skin) => {
       }
     }, 60_000);
   }
+
+  // Review 4741 F1: on a desk the place scrolls inside the shell's detail pane, a grid row under the accounts strip, and the strip
+  // changes height on its own (Show more, telemetry arriving, a banner) while the window and the place do not. The chat is sized
+  // from the pane's height, so the pane is observed too: 60 px more strip, and the composer still ends at the pane's foot.
+  it('at 1280: the pane shrinks after load (the accounts strip grows 60 px) and the composer still ends at its foot', async () => {
+    const fixture = fixtureFor('bound');
+    const opened = await openApp(browser!, { skin, theme: 'light', width: 1280 }, { ...fixture, api: { ...fixture.api, '/api/overlord/chat': longThread(24) } });
+    const { ctx, page, errors } = opened;
+    try {
+      await page.goto(server!.origin + '/overlord');
+      await page.waitForSelector('[data-overlord-place] .oc-composer textarea', { timeout: 20_000 });
+      await page.evaluate(async () => { await document.fonts.ready; });
+      await page.evaluate(twoFrames);
+      const before = await page.evaluate(chatFirst);
+      await page.evaluate(() => {
+        const strip = document.querySelector<HTMLElement>('.shell-accounts')!;
+        strip.style.paddingTop = `${parseFloat(getComputedStyle(strip).paddingTop) + 60}px`;
+      });
+      await page.evaluate(twoFrames);
+      const after = await page.evaluate(chatFirst);
+      expect(after.threadTop - before.threadTop, 'the strip grew: the pane, and the chat in it, start 60 px lower').toBeCloseTo(60, 0);
+      expect(after.bottom, 'the composer ends at the pane\'s foot, not below it').toBeLessThanOrEqual(after.portBottom - after.safeBottom + 0.5);
+      expect(after.bottom, 'and not above it').toBeGreaterThanOrEqual(after.portBottom - after.safeBottom - 1);
+      expect(after.scrollY, 'the pane is not scrolled').toBe(0);
+      expect(after.lastBottom, 'the newest message still ends above the composer').toBeLessThanOrEqual(after.top + 0.5);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
 });
 
 describe.each(SKINS)('the portfolio strip\'s rank control in %s', (skin) => {

@@ -91,24 +91,34 @@ export function OverlordPlace(): ReactNode {
  *  phone bar, so the newest messages are just above the input and nothing is drawn over them. This measures, and decides
  *  nothing: it publishes where the chat starts inside the box that scrolls it (the shell's detail pane on a desk, the window on a
  *  phone) as `--ov-chat-top`, and that box's visible height as `--ov-port-h`, on the place; the stylesheet takes the chat's
- *  height from them, with its floor. It measures again when the place changes size, and on a resize of the window. */
+ *  height from them, with its floor. It measures again when the place changes size, when the box that scrolls it does (on a
+ *  desk the pane is a grid row under the accounts strip, which grows and shrinks on its own, review 4741 F1), and on a resize of
+ *  the window. Observing a box already observed is a no-op, and a measure that changes nothing writes the same values, so the
+ *  observer settles. */
 function useChatFill(place: RefObject<HTMLDivElement | null>, chat: RefObject<HTMLDivElement | null>): void {
   useLayoutEffect(() => {
     const host = place.current;
     const el = chat.current;
     if (host === null || el === null) return undefined;
+    let observer: ResizeObserver | null = null;
+    let watched: HTMLElement | null = null;
     const measure = (): void => {
       // Asked each time: the shell's layout, and so which box scrolls, follows the width.
       const port = scrollingBoxOf(el);
+      if (port !== watched) {
+        if (watched !== null) observer?.unobserve(watched);
+        if (port !== null) observer?.observe(port);
+        watched = port;
+      }
       const portTop = port === null ? 0 : port.getBoundingClientRect().top + port.clientTop;
       const scrolled = port === null ? window.scrollY : port.scrollTop;
       const top = el.getBoundingClientRect().top - portTop + scrolled;
       host.style.setProperty('--ov-chat-top', `${Math.round(top)}px`);
       host.style.setProperty('--ov-port-h', `${port === null ? window.innerHeight : port.clientHeight}px`);
     };
-    measure();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(host);
+    measure();
     window.addEventListener('resize', measure);
     return () => {
       observer?.disconnect();
