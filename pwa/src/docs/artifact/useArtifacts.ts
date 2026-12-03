@@ -20,7 +20,9 @@
 //     read again) and its failure's sentence must not belong to a component that is gone, and the list mounted again must find the
 //     revoke still under way (its buttons disabled, no second request) or the sentence. A tap while that key's revoke is under way is
 //     ignored in the store, in the tap's own tick (the disabled state only lands with the next render). One page's revoke never shows
-//     on another page's list.
+//     on another page's list. A failure's sentence lasts the person's stay on the page (`useArtifactPageStay`, held by the Docs head):
+//     leaving the page forgets it, and a failure that ends after the page was left stores none. The index's list has no stay, and
+//     keeps its sentence until a later revoke or a reload.
 // The doors come from `ArtifactDoorsContext`; its default is `api.docs.artifacts`, and tests provide a fake.
 import { createContext, useCallback, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 import { ARTIFACT_OFF_WHYS, type ArtifactListOk, type ArtifactRow } from '../../../../shared/artifacts';
@@ -136,6 +138,30 @@ async function read(doors: ArtifactDoors): Promise<void> {
   }
 }
 
+/** The person's stays on pages, by list key (`useArtifactPageStay`): how many heads hold each key now, and the keys whose stay ended.
+ *  A key that never had a stay (the index's, or a list mounted with no head) is in neither, and keeps its sentence as before. */
+const stays = new Map<string, number>();
+const left = new Set<string>();
+
+/** Marks the person's stay on the page whose list key is `key` (`null`: not a page with a list). When the stay ends (the page is
+ *  left), a failed Revoke's sentence under the key is forgotten, and a revoke under way that fails after it stores none: the
+ *  sentence does not outlive the stay. A revoke under way stays under way, so coming back still finds no second request possible. */
+export function useArtifactPageStay(key: string | null): void {
+  useEffect(() => {
+    if (key === null) return undefined;
+    stays.set(key, (stays.get(key) ?? 0) + 1);
+    left.delete(key);
+    return () => {
+      const n = (stays.get(key) ?? 1) - 1;
+      if (n > 0) { stays.set(key, n); return; }
+      stays.delete(key);
+      left.add(key);
+      const r = state.revoking[key];
+      if (r !== undefined && r.said !== null) setRevoking(key, { busy: r.busy, said: null });
+    };
+  }, [key]);
+}
+
 /** Sets one key's revoke state; a state with nothing to show (not busy, no sentence) removes the key's entry. */
 function setRevoking(key: string, next: ArtifactRevokeState): void {
   const rest = Object.fromEntries(Object.entries(state.revoking).filter(([k]) => k !== key));
@@ -169,7 +195,8 @@ async function runRevoke(
       done = true;
     } else said = artifactNotRevoked(answer, plain);
   } finally {
-    if (mine === generation) setRevoking(key, { busy: false, said });
+    // A page the person has left keeps no sentence (`useArtifactPageStay`).
+    if (mine === generation) setRevoking(key, { busy: false, said: left.has(key) ? null : said });
   }
   return done && mine === generation;
 }
@@ -181,6 +208,8 @@ export function resetArtifactsForTest(): void {
   readAt = null;
   notedSeq = 0;
   notedAt.clear();
+  stays.clear();
+  left.clear();
   state = IDLE;
   for (const fn of [...listeners]) fn();
 }

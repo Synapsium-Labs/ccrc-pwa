@@ -37,6 +37,7 @@ import { Button, Icon, useNow, type IconName } from '@overlord/ui';
 import { docsLocation } from './docsLinks';
 import { pageHeadKey } from './docsLinkBase';
 import { ArtifactList } from './artifact/ArtifactList';
+import { artifactPageKey, useArtifactPageStay } from './artifact/useArtifacts';
 import { DocCommentsMount } from './comments/DocComments';
 import {
   DESK_DETAILS_TEXT, ROW_FOLD_STAGE, ROW_GITHUB_MOVE_STAGE, ROW_OPEN_MOVE_STAGE, deskDetailsNoteFor, fullHeadFormFor, headLayoutFor, isLeafPage, rowStagesFor,
@@ -1228,6 +1229,9 @@ function ProjectHead(p: {
   const crumbs = docsCrumbs(page);
   const slot = visit.tree;
   const receivedAt = slot?.s === 'ok' ? slot.receivedAt : now;
+  // The person's stay on a leaf, for the artifact store (wave 91 fix round 1): a failed Revoke's sentence is forgotten when they
+  // leave the page. Here, in the head that stays mounted across the desk and compact forms, so a width change is not a leave.
+  useArtifactPageStay(isLeafPage(page) ? artifactPageKey(page.project, page.section, page.path) : null);
   const compactWidth = useMediaQuery(DOCS_COMPACT_QUERY);
   const bar = p.readerBar ?? null;
   const layout = headLayoutFor(compactWidth, page, bar !== null && tree !== null);
