@@ -244,7 +244,7 @@ describe('a send, a refusal and a retry', () => {
     const status = screen.getByRole('status');
     expect(status.textContent).toContain('The document changed since you opened it. Open it again to comment.');
     expect(status.textContent).toContain('Nothing was sent; your text is kept.');
-    const key = draftKey(PIN);
+    const key = draftKey('project-a', PIN);
     const saved = JSON.parse(window.sessionStorage.getItem(key) ?? 'null') as { attempt: { requestId: string }; text: string };
     expect(saved.text).toBe('my words');
     expect(saved.attempt.requestId).toBe((send.mock.calls[0]![0] as { requestId: string }).requestId);
@@ -261,7 +261,7 @@ describe('a send, a refusal and a retry', () => {
     type('my words');
     await act(async () => { fireEvent.click(sendButton()); });
     expect(textArea().value).toBe('my words');
-    expect(window.sessionStorage.getItem(draftKey(PIN))).not.toBeNull();
+    expect(window.sessionStorage.getItem(draftKey('project-a', PIN))).not.toBeNull();
   });
   it.each(['unreachable', 'unreadable'])('tells a %s send as unknown, never as "nothing was sent" (review of SC4.2, F1)', async (word) => {
     send.mockResolvedValueOnce({ ok: false, word });
@@ -515,7 +515,7 @@ describe('a send, a refusal and a retry', () => {
   it('restores a saved draft, its text and its request id, on open', async () => {
     const id = 'AAAAAAAAAAAAAAAAAAAAAA';
     const lines = { line: 5, lineEnd: 5 };
-    window.sessionStorage.setItem(draftKey(PIN), JSON.stringify({ text: 'kept from before', lines, attempt: { requestId: id, text: 'kept from before', lines }, unknown: [] }));
+    window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept from before', lines, attempt: { requestId: id, text: 'kept from before', lines }, unknown: [] }));
     await openComposer('plan');
     expect(textArea().value).toBe('kept from before');
     await act(async () => { fireEvent.click(sendButton()); });
@@ -568,14 +568,14 @@ describe('a send, a refusal and a retry', () => {
       await openComposer('plan');
       type('sent words');
       await act(async () => { fireEvent.click(sendButton()); });
-      expect(window.sessionStorage.getItem(draftKey(PIN))).toBeNull();
+      expect(window.sessionStorage.getItem(draftKey('project-a', PIN))).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Close' }));
       await waitFor(() => expect(screen.queryByText('Comment on this section')).toBeNull());
       fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
       await screen.findByText('Comment on this section');
       await settle();
       expect(textArea().value).toBe('');
-      expect(window.sessionStorage.getItem(draftKey(PIN))).toBeNull();
+      expect(window.sessionStorage.getItem(draftKey('project-a', PIN))).toBeNull();
     });
     it('reuses the request id after an unknown outcome, a close and a reopen (e)', async () => {
       send.mockResolvedValueOnce({ ok: false, word: 'unreachable' });
@@ -591,13 +591,13 @@ describe('a send, a refusal and a retry', () => {
     it('removes the key when the text is emptied with no send behind it (f)', async () => {
       await openComposer('plan');
       type('a few words');
-      expect(window.sessionStorage.getItem(draftKey(PIN))).not.toBeNull();
+      expect(window.sessionStorage.getItem(draftKey('project-a', PIN))).not.toBeNull();
       type('');
-      expect(window.sessionStorage.getItem(draftKey(PIN))).toBeNull();
+      expect(window.sessionStorage.getItem(draftKey('project-a', PIN))).toBeNull();
     });
     it('lets the restored section win over the page\'s place, says so, and goes where the reader then chooses (g)', async () => {
       const lines = { line: 5, lineEnd: 5 };
-      window.sessionStorage.setItem(draftKey(PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [] }));
+      window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [] }));
       await openComposer('intro');
       expect(sectionSelect().value).toBe('5-5');
       expect(textArea().value).toBe('kept words');
@@ -610,7 +610,7 @@ describe('a send, a refusal and a retry', () => {
     });
     it('does not say it when the restored section is the page\'s place', async () => {
       const lines = { line: 5, lineEnd: 5 };
-      window.sessionStorage.setItem(draftKey(PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [] }));
+      window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [] }));
       await openComposer('plan');
       expect(screen.queryByText(COMMENT_TEXT.draftSection)).toBeNull();
     });
@@ -625,6 +625,29 @@ describe('a send, a refusal and a retry', () => {
       expect(send).toHaveBeenCalledTimes(1);
       expect((send.mock.calls[0]![0] as { text: string }).text).toBe('words in a broken store');
       expect(screen.getByRole('status').textContent).toContain('Queued: sent to lane-a.');
+    });
+    it('says the text cannot be kept when the tab\'s store refuses a write, and says nothing while it keeps it (review 4679 M3)', async () => {
+      await openComposer('plan');
+      type('kept words');
+      expect(screen.queryByText(COMMENT_TEXT.unkept)).toBeNull();
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+      type('words the store refuses');
+      expect(screen.getByText(COMMENT_TEXT.unkept)).toBeTruthy();
+      // A write the store refused is not taken for this composer's own: a late answer after a close finds the older value in the
+      // store, which this composer did not just write, and leaves it alone.
+      expect(JSON.parse(window.sessionStorage.getItem(draftKey('project-a', PIN)) ?? 'null')).toMatchObject({ text: 'kept words' });
+    });
+    it('keeps one draft per project: an equal pin in another project opens empty (review 4679 M4)', async () => {
+      await openComposer('plan');
+      type('words in project a');
+      cleanup();
+      render(<div><DocComments project="project-b" pin={PIN} source={'# Intro\n\n## Plan\n'} place="plan" open /></div>);
+      await settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+      await screen.findByText('Comment on this section');
+      await settle();
+      expect(textArea().value).toBe('');
+      expect(window.sessionStorage.getItem(draftKey('project-a', PIN))).not.toBeNull();
     });
   });
   describe('a send still out when the composer closes or the page reloads (review of SC5, F1 with A2)', () => {
@@ -646,7 +669,7 @@ describe('a send, a refusal and a retry', () => {
       await settle();
     };
     const stored = (): { text: string; attempt: { requestId: string; text: string } | null; unknown: { text: string; key: string; requestId?: string }[] } =>
-      JSON.parse(window.sessionStorage.getItem(draftKey(PIN)) ?? 'null') as never;
+      JSON.parse(window.sessionStorage.getItem(draftKey('project-a', PIN)) ?? 'null') as never;
     const ids = (): string[] => send.mock.calls.map((c: unknown[]) => (c[0] as { requestId: string }).requestId);
 
     it('after a close mid-send, an unedited Send reuses the id and says nothing of a second comment (i)', async () => {
@@ -725,7 +748,7 @@ describe('a send, a refusal and a retry', () => {
     });
     it('the draft already holds the attempt and the send when the request leaves (vi)', async () => {
       let seen: string | null = 'unset';
-      send.mockImplementationOnce(() => { seen = window.sessionStorage.getItem(draftKey(PIN)); return Promise.resolve({ ok: true, value: RECEIPT }); });
+      send.mockImplementationOnce(() => { seen = window.sessionStorage.getItem(draftKey('project-a', PIN)); return Promise.resolve({ ok: true, value: RECEIPT }); });
       await openComposer('plan');
       type('same words');
       await act(async () => { fireEvent.click(sendButton()); });
@@ -733,7 +756,8 @@ describe('a send, a refusal and a retry', () => {
       expect(s?.attempt?.requestId).toBe(ids()[0]);
       expect(s?.unknown).toEqual([{ text: 'same words', key: '5-5', requestId: ids()[0] }]);
     });
-    it('a late refusal after words typed during the send and a close keeps those words, and drops the refused send from the record', async () => {
+    it('a late refusal after words typed during the send and a close keeps those words, and keeps the refused send in the record', async () => {
+      // A closed composer's answer never removes an entry (review 4679 F1): another opening may have sent the same id meanwhile.
       const held = hold();
       await openComposer('plan');
       type('first words');
@@ -744,7 +768,29 @@ describe('a send, a refusal and a retry', () => {
       const s = stored();
       expect(s.text).toBe('words typed while it was out');
       expect(s.attempt?.text).toBe('first words');
-      expect(s.unknown).toEqual([]);
+      expect(s.unknown).toEqual([{ text: 'first words', key: '5-5', requestId: ids()[0] }]);
+    });
+    it('a closed composer\'s late refusal never removes the record of the same send made again by a later opening (review 4679 F1)', async () => {
+      // Opening 1 sends W and closes with the request out; opening 2 sends W unchanged (the same id, so the stored draft does not
+      // change) and closes before its answer; then opening 1's request is refused by the server. That refusal says nothing of
+      // opening 2's request, which may have been stored: an edit afterwards still says it may be a second comment.
+      const first = hold();
+      await openComposer('plan');
+      type('same words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      await reopen();
+      hold();
+      await act(async () => { fireEvent.click(sendButton()); });
+      expect(ids()).toHaveLength(2);
+      expect(ids()[1]).toBe(ids()[0]);
+      await close();
+      await first.answer({ ok: false, word: 'unavailable' });
+      expect(stored().unknown).toEqual([{ text: 'same words', key: '5-5', requestId: ids()[0] }]);
+      fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+      await screen.findByText('Comment on this section');
+      await settle();
+      type('same words, edited');
+      expect(screen.getByText(COMMENT_TEXT.maybeSecond)).toBeTruthy();
     });
     it('a late acceptance after a close, with nothing newer written, clears the draft', async () => {
       const held = hold();
@@ -753,14 +799,14 @@ describe('a send, a refusal and a retry', () => {
       await act(async () => { fireEvent.click(sendButton()); });
       await close();
       await held.answer({ ok: true, value: RECEIPT });
-      expect(window.sessionStorage.getItem(draftKey(PIN))).toBeNull();
+      expect(window.sessionStorage.getItem(draftKey('project-a', PIN))).toBeNull();
     });
   });
-  describe('an unknown send keeps its own request id through other sends (review of SC5, fix round 2)', () => {
+  describe('an unknown send keeps its own request id through other sends (review of SC5, fix round 1)', () => {
     const idsSent = (): string[] => send.mock.calls.map((c: unknown[]) => (c[0] as { requestId: string }).requestId);
     const click = async (): Promise<void> => { await act(async () => { fireEvent.click(sendButton()); }); await settle(); };
     const storedUnknown = (): { text: string; key: string; requestId?: string }[] =>
-      (JSON.parse(window.sessionStorage.getItem(draftKey(PIN)) ?? 'null') as { unknown: { text: string; key: string; requestId?: string }[] }).unknown;
+      (JSON.parse(window.sessionStorage.getItem(draftKey('project-a', PIN)) ?? 'null') as { unknown: { text: string; key: string; requestId?: string }[] }).unknown;
 
     it('words sent unknown, then other words refused, then the first words again reuse the first id (1)', async () => {
       send.mockResolvedValueOnce({ ok: false, word: 'unreachable' }).mockResolvedValueOnce({ ok: false, word: 'owner-changed' });
@@ -835,6 +881,28 @@ describe('a send, a refusal and a retry', () => {
       expect(ids[2]).not.toBe(spent);
       expect(ids[3]).not.toBe(spent);
       expect(ids[3]).not.toBe(ids[2]);
+    });
+    it('the record carries the newest id of the same words: after a key-conflict, their next unknown send\'s id is the one reused (review 4679 M8)', async () => {
+      // W unknown (id 0), W refused key-conflict (id 0 spent; the entry keeps no id), W unknown again under a fresh id (id 2),
+      // other words refused, then W once more: the record's entry for W now carries id 2, and that is the id sent.
+      send.mockResolvedValueOnce({ ok: false, word: 'unreachable' })
+        .mockResolvedValueOnce({ ok: false, word: 'key-conflict' })
+        .mockResolvedValueOnce({ ok: false, word: 'unreachable' })
+        .mockResolvedValueOnce({ ok: false, word: 'version-moved' });
+      await openComposer('plan');
+      type('first words');
+      await click();
+      await click();
+      await click();
+      expect(storedUnknown()).toEqual([{ text: 'first words', key: '5-5', requestId: idsSent()[2] }]);
+      type('other words');
+      await click();
+      type('first words');
+      await click();
+      const ids = idsSent();
+      expect(ids).toHaveLength(5);
+      expect(ids[2]).not.toBe(ids[0]);
+      expect(ids[4]).toBe(ids[2]);
     });
     it('a key-conflict on a send leaves the next send of the same words with a fresh id (3)', async () => {
       send.mockResolvedValueOnce({ ok: false, word: 'unreachable' }).mockResolvedValueOnce({ ok: false, word: 'key-conflict' });

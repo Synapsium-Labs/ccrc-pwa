@@ -115,7 +115,7 @@ describe('Back with the composer open', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
     await screen.findByText('Comment on this section');
     expect(textArea().value).toBe('words kept across the reload');
-    expect(window.sessionStorage.getItem(draftKey(PIN))).not.toBeNull();
+    expect(window.sessionStorage.getItem(draftKey('project-a', PIN))).not.toBeNull();
   });
 
   it('(b2) a root that mounts on the entry of a LIVE opening (the composer open in another root) steps off nothing', async () => {

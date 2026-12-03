@@ -49,6 +49,7 @@ export const COMMENT_TEXT = {
   maybeSecond: 'The earlier send may have arrived, so this may be a second comment.',
   checkAgain: 'Check again',
   draftSection: 'Kept from before: this comment goes to the section chosen then. You can change it.',
+  unkept: 'This tab cannot keep your text, so it is lost if the composer closes.',
 } as const;
 
 // ===== The offer (spec §3's table) =====
@@ -167,6 +168,22 @@ export const withoutSpentId = (unknown: readonly SentFor[], spent: string): read
     ? unknown.map((u) => (u.requestId === spent ? { text: u.text, key: u.key } : u))
     : unknown;
 
+/** How a send ended, as the record of unknown sends reads it: accepted, or the word it was refused with (a client word too). */
+export type SendEnd = { readonly ok: true } | { readonly ok: false; readonly word: string };
+
+/** The record of unknown sends a send's answer leaves: null when the send was accepted (the record is cleared), else the record.
+ *  `before` is the record as it was when the send was made and `withSend` the same with the send's own entry (`withUnknown`).
+ *  An unknown outcome keeps the send's entry. A refusal the server answered drops it again, but only for a composer still open:
+ *  a composer that has closed may have been opened again since, and that opening may have sent the same words with the same id
+ *  (`withUnknown` then changes nothing, so the stored draft reads as this composer's own last write), so a known refusal of one
+ *  request says nothing of the other, and a closed composer's answer never removes an entry (review 4679 F1). A `key-conflict`
+ *  spends the id: no entry keeps it (`withoutSpentId`). */
+export function recordAfterAnswer(end: SendEnd, before: readonly SentFor[], withSend: readonly SentFor[], id: string, open: boolean): readonly SentFor[] | null {
+  if (end.ok) return null;
+  const kept = outcomeUnknown(end.word) || !open ? withSend : before;
+  return end.word === 'key-conflict' ? withoutSpentId(kept, id) : kept;
+}
+
 // ===== The action's two states =====
 
 /** The destination read as the action shows it: ready with its recipient, or off with the reason (the action is disabled and says why). */
@@ -206,8 +223,12 @@ export function explicitHeading(fragment: string | null, headings: readonly Rend
 
 // ===== The composer's keys =====
 
-/** The `sessionStorage` key of an unsent draft: the document's version alone (one draft per version, so no lines and no words). */
-export const draftKey = (pin: DocPin): string => `docs-comment-draft:${docListPinKey(pin)}`;
+/** The `sessionStorage` key of an unsent draft: the project and the document's version (one draft per version, so no lines and no
+ *  words). The project is part of it because two project directories can be checkouts of one repository, with equal commits,
+ *  refs, sections and paths: without it they would share a draft, its request id included, which the server, comparing the
+ *  project, would answer `key-conflict` for (review 4679 M4). A draft an older build kept under the key without the project is not
+ *  read: the tab's storage drops it when the tab closes. */
+export const draftKey = (project: string, pin: DocPin): string => `docs-comment-draft:${project}\u0000${docListPinKey(pin)}`;
 
 /** A section's name inside the composer: its lines alone (the composer's pin is fixed for its whole life). */
 export const sectionKey = (line: number, lineEnd: number): string => `${line}-${lineEnd}`;

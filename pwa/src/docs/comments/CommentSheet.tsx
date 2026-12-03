@@ -19,9 +19,11 @@
 // A SEND IS SAVED BEFORE IT LEAVES: the attempt and the send's entry in the unknown record are written before the request goes,
 // so a send whose answer is never seen (a close or a reload while it is out; Back still closes) counts as an unknown outcome:
 // the reopen reuses the id for the same words and warns for edited ones. A late answer for a composer that has closed never
-// overwrites newer words: it touches the stored draft only while that is still exactly what this sheet last wrote. A refusal
-// that arrives after more typing saves the words as they are now (at the close, for a closed sheet), with the attempt
-// describing what was sent.
+// overwrites newer words: it touches the stored draft only while that is still exactly what this sheet last wrote. It never
+// removes an entry from the record of unknown sends either (`recordAfterAnswer`): a later opening may have sent the same words
+// with the same id, and a refusal of this request says nothing of that one. A refusal that arrives after more typing saves the
+// words as they are now (at the close, for a closed sheet), with the attempt describing what was sent. A write the tab's store
+// refuses is not taken as written, and the composer says the text is not kept.
 //
 // EVERY WORD A PERSON OR THE SERVER WROTE is a React text child: no raw HTML, no Markdown component. No log line, URL or key
 // carries the text, a label or an answer.
@@ -36,8 +38,8 @@ import type { RenderedHeading } from '../../lib/renderTree';
 import { fillSentence } from '../docsText';
 import { COMMENT_STACK } from './CommentList';
 import {
-  COMMENT_TEXT, counterLine, draftKey, explicitHeading, headingChoices, maybeSecondComment, mintRequestId, outcomeUnknown, parseSectionKey,
-  pinShort, readDraft, sectionKey, sendRefusalSentence, unknownIdFor, withoutSpentId, withUnknown, type SectionLines, type SentFor,
+  COMMENT_TEXT, counterLine, draftKey, explicitHeading, headingChoices, maybeSecondComment, mintRequestId, parseSectionKey,
+  pinShort, readDraft, recordAfterAnswer, sectionKey, sendRefusalSentence, unknownIdFor, withUnknown, type SectionLines, type SentFor,
 } from './commentWords';
 
 /** The headings job's state, as the composer is told it. */
@@ -72,7 +74,7 @@ export function CommentSheet(p: {
   // The reader's own pick (null: not touched yet, so the page's explicit place stands; '' is "Choose a section").
   // The saved draft is read ONCE, here, when the composer opens, before any write; the pin is the one the composer opened on.
   const [store] = useState(() => {
-    const where = draftKey(p.pin);
+    const where = draftKey(p.project, p.pin);
     return { where, draft: readDraft(readKey(where, tabStorage)) };
   });
   const saved = store.draft;
@@ -110,15 +112,19 @@ export function CommentSheet(p: {
     t === '' && a === null && u.length === 0 ? null : JSON.stringify({
       text: t, lines: parseSectionKey(k), attempt: a === null ? null : { requestId: a.id, text: a.text, lines: a.lines }, unknown: u,
     });
-  // The value this sheet last wrote (null: it removed the key, or wrote nothing yet): an answer after a close compares storage
-  // with it, so words this sheet kept after its Send still count as its own, and only a later composer's are "newer".
+  // The value this sheet last wrote (null: it removed the key, wrote nothing yet, or the store refused its last write): an answer
+  // after a close compares storage with it, so words this sheet kept after its Send still count as its own, and only a later
+  // composer's are "newer". A write the store refused is not recorded as written (review 4679 M3): what the store holds then is
+  // not this sheet's, so a late answer leaves it alone.
   const lastWritten = useRef<string | null>(null);
-  // Writes the draft (removing the key when nothing stands) and answers the string it wrote, null when it removed the key.
-  const save = (t: string, k: string, a: Attempt | null, u: readonly SentFor[]): string | null => {
+  // Whether the store refused a write or a removal: the composer then says the text is not kept (`COMMENT_TEXT.unkept`).
+  const [unkept, setUnkept] = useState(false);
+  // Writes the draft (removing the key when nothing stands).
+  const save = (t: string, k: string, a: Attempt | null, u: readonly SentFor[]): void => {
     const v = draftValue(t, k, a, u);
-    if (v === null) removeKey(store.where, tabStorage); else writeKey(store.where, v, tabStorage);
-    lastWritten.current = v;
-    return v;
+    const done = v === null ? removeKey(store.where, tabStorage) : writeKey(store.where, v, tabStorage);
+    lastWritten.current = done ? v : null;
+    if (!done && alive.current) setUnkept(true);
   };
   // As the text or the section changes (an accepted send has removed the key and writes no more).
   useEffect(() => {
@@ -159,12 +165,12 @@ export function CommentSheet(p: {
     });
     // A key-conflict means the id is spent on other content: the retry, and the kept draft, take a new one, and no unknown
     // record keeps the spent id (it loses it; the entry stays, so the warning rule is as before).
-    const spent = !a.ok && a.word === 'key-conflict';
-    const keepId = spent ? mint() : id;
-    // Only an accepted send clears the record; a refusal the server answered for this send drops only this send's entry.
-    const base = !a.ok && outcomeUnknown(a.word) ? pending : pre;
-    const kept = spent ? withoutSpentId(base, id) : base;
-    if (!alive.current) {
+    const keepId = !a.ok && a.word === 'key-conflict' ? mint() : id;
+    const open = alive.current;
+    // What the record keeps is `recordAfterAnswer`'s: only an accepted send clears it, and a composer that has closed never
+    // removes an entry (another opening may have sent the same id since).
+    const kept = recordAfterAnswer(a.ok ? { ok: true } : { ok: false, word: a.word }, pre, pending, id, open) ?? [];
+    if (!open) {
       // The composer has closed: the answer writes only over what this sheet itself last wrote, never over newer words a later
       // composer on the same version has kept since; a refusal keeps this sheet's words as they were at its close.
       const own = lastWritten.current;
@@ -178,7 +184,7 @@ export function CommentSheet(p: {
     }
     setBusy(false);
     if (a.ok) {
-      removeKey(store.where, tabStorage);
+      if (!removeKey(store.where, tabStorage)) setUnkept(true);
       setSent(a.value);
       setStatus(fillSentence(COMMENT_TEXT.accepted, { a: a.value.sentTo }));
       p.onSent(a.value);
@@ -233,6 +239,7 @@ export function CommentSheet(p: {
           <Button variant="ghost" onClick={p.onDestination}>{COMMENT_TEXT.checkAgain}</Button>
         )}
         {maybeSecond && sent === null && <p className="docs-note">{COMMENT_TEXT.maybeSecond}</p>}
+        {unkept && sent === null && <p className="docs-note">{COMMENT_TEXT.unkept}</p>}
         <p className="docs-note" role="status">{status}</p>
       </div>
     </Sheet>

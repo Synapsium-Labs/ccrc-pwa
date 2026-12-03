@@ -9,7 +9,7 @@ import { DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
 import type { RenderedHeading } from '../src/lib/renderTree';
 import {
   COMMENT_TEXT, commentOffer, counterLine, destinationView, draftKey, explicitHeading, headingChoices, listLabels, mintRequestId,
-  maybeSecondComment, notifyOffered, outcomeUnknown, parseSectionKey, readDraft, sectionKey, refusalSentence, sendRefusalSentence, sentLine, withUnknown,
+  maybeSecondComment, notifyOffered, outcomeUnknown, parseSectionKey, readDraft, recordAfterAnswer, sectionKey, refusalSentence, sendRefusalSentence, sentLine, withUnknown,
 } from '../src/docs/comments/commentWords';
 import {
   UNREACHABLE, destinationQuery, listQuery, readDestination, readList, readNotify, readReceipt,
@@ -130,6 +130,31 @@ describe('refusal sentences', () => {
     // The same send again changes nothing.
     expect(withUnknown(again, { text: 'a', key: 'k', requestId: 'id-two' })).toBe(again);
   });
+  describe('the record a send\'s answer leaves (recordAfterAnswer)', () => {
+    const before = [{ text: 'a', key: 'k', requestId: 'id-a' }];
+    const withSend = withUnknown(before, { text: 'b', key: 'k', requestId: 'id-b' });
+    it('an accepted send clears the record, open or closed', () => {
+      expect(recordAfterAnswer({ ok: true }, before, withSend, 'id-b', true)).toBeNull();
+      expect(recordAfterAnswer({ ok: true }, before, withSend, 'id-b', false)).toBeNull();
+    });
+    it('an unknown outcome keeps the send\'s entry, open or closed', () => {
+      expect(recordAfterAnswer({ ok: false, word: 'unreachable' }, before, withSend, 'id-b', true)).toBe(withSend);
+      expect(recordAfterAnswer({ ok: false, word: 'unreadable' }, before, withSend, 'id-b', false)).toBe(withSend);
+    });
+    it('a refusal the server answered drops the send\'s entry for an open composer', () => {
+      expect(recordAfterAnswer({ ok: false, word: 'version-moved' }, before, withSend, 'id-b', true)).toBe(before);
+    });
+    it('a closed composer\'s refusal never removes an entry: another opening may have sent the same id (review 4679 F1)', () => {
+      expect(recordAfterAnswer({ ok: false, word: 'unavailable' }, before, withSend, 'id-b', false)).toBe(withSend);
+      // Re-sent unchanged by a later opening, the entry was already there before this send: it stays.
+      expect(recordAfterAnswer({ ok: false, word: 'too-many' }, withSend, withSend, 'id-b', false)).toBe(withSend);
+    });
+    it('key-conflict spends the id, open or closed, and keeps the entry without it', () => {
+      const unknownB = recordAfterAnswer({ ok: false, word: 'unreachable' }, before, withSend, 'id-b', true)!;
+      expect(recordAfterAnswer({ ok: false, word: 'key-conflict' }, unknownB, unknownB, 'id-b', true)).toEqual([before[0], { text: 'b', key: 'k' }]);
+      expect(recordAfterAnswer({ ok: false, word: 'key-conflict' }, before, withSend, 'id-b', false)).toEqual([before[0], { text: 'b', key: 'k' }]);
+    });
+  });
 });
 
 describe('headingChoices and explicitHeading', () => {
@@ -161,12 +186,17 @@ describe('request ids, draft keys and drafts', () => {
     expect(id).toMatch(DOC_COMMENT_REQUEST_ID_RE);
     expect(mintRequestId((n) => crypto.getRandomValues(new Uint8Array(n)))).toMatch(/^[A-Za-z0-9_-]{22}$/);
   });
-  it('keys a draft by the document\'s version alone: no lines, no words', () => {
-    const k = draftKey(PIN);
+  it('keys a draft by the project and the document\'s version: no lines, no words', () => {
+    const k = draftKey('project-a', PIN);
     expect(k.startsWith('docs-comment-draft:')).toBe(true);
     expect(k).toContain(COMMIT);
     expect(k).not.toMatch(/:\d+-\d+$/);
-    expect(draftKey({ ...PIN, commit: 'b'.repeat(40) } as DocPin)).not.toBe(k);
+    expect(draftKey('project-a', { ...PIN, commit: 'b'.repeat(40) } as DocPin)).not.toBe(k);
+  });
+  it('keys two checkouts of one repository apart: equal pins in two projects are two drafts (review 4679 M4)', () => {
+    expect(draftKey('project-b', PIN)).not.toBe(draftKey('project-a', PIN));
+    // A project name that ends like another's never meets it: the project and the pin are joined by a character neither holds.
+    expect(draftKey('project-a', PIN)).toContain('project-a\u0000');
   });
   it('names a section by its lines alone, and reads the name back', () => {
     expect(sectionKey(3, 4)).toBe('3-4');
