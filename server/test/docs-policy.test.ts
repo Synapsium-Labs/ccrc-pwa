@@ -804,7 +804,7 @@ describe("docsSendPolicy (section 5.3's onSend hook as an L1 verdict, refinement
 import {
   DOCS_CACHE_BYTES, DOCS_DEFECT_MESSAGE, DOCS_DRAFT_SIZE_ENTRIES, DOCS_FETCH_BUSY_RETRY_MS, DOCS_FETCH_GLOBAL,
   DOCS_FETCH_MAX_WAIT_MS, DOCS_FETCH_QUEUE, DOCS_INDEX_CACHE_MS, DOCS_LISTING_MAP_ENTRIES, DOCS_LISTING_PROVENANCE_MS,
-  DOCS_PRIMARY_NODE, DOCS_READ_BUSY_RETRY_MS, DOCS_REFRESH_SKIPPED, DOCS_REFUSAL_LOG_MS, docsBlobKey,
+  DOCS_PRIMARY_NODE, DOCS_READ_BUSY_RETRY_MS, DOCS_REFRESH_SKIPPED, DOCS_REFUSAL_LOG_MS, DOCS_SECTION_GATED, docsBlobKey,
   docsBodyErrorVerdict, docsBusyBody, docsDraftSizeKey, docsForeignRequestBody, docsIndexCacheable, docsIndexFlightKey,
   docsListingKey, docsLogDue, docsNodeKey, docsProjectKey, docsRefreshAnswer, docsRefreshFetchHalf,
   docsRefreshFlightKey, docsShowFlightKey, docsTreeFlightKey,
@@ -1107,12 +1107,12 @@ describe('W3 T1: the node-first keys (refinement (p), section 3.12, section 6.4,
   const BLOB = 'b'.repeat(40);
 
   it('every key is its kind tag, the node, then its fields, joined by NUL and nothing else', () => {
-    expect(docsIndexFlightKey('n', 0).split(NUL)).toEqual(['index', 'n', '0']);
-    expect(docsIndexFlightKey('n', 4).split(NUL)).toEqual(['index', 'n', '4']);
+    expect(docsIndexFlightKey('n', 0, 'base').split(NUL)).toEqual(['index', 'n', '0', 'base']);
+    expect(docsIndexFlightKey('n', 4, 'v3').split(NUL)).toEqual(['index', 'n', '4', 'v3']);
     expect(docsNodeKey('n').split(NUL)).toEqual(['node', 'n']);
-    expect(docsTreeFlightKey('n', 'demo', null, 0).split(NUL)).toEqual(['tree', 'n', 'demo', '', '0']);
-    expect(docsTreeFlightKey('n', 'demo', LOCAL_A, 3).split(NUL))
-      .toEqual(['tree', 'n', 'demo', docsRefText(LOCAL_A), '3']);
+    expect(docsTreeFlightKey('n', 'demo', null, 0, 'base').split(NUL)).toEqual(['tree', 'n', 'demo', '', '0', 'base']);
+    expect(docsTreeFlightKey('n', 'demo', LOCAL_A, 3, 'v3').split(NUL))
+      .toEqual(['tree', 'n', 'demo', docsRefText(LOCAL_A), '3', 'v3']);
     expect(docsShowFlightKey('n', 'demo', COMMITTED_PIN, 2097152).split(NUL)).toEqual([
       'show', 'n', 'demo', 'committed', T3_COMMIT, COMMITTED_PIN.servedRef, 'specs', 'a.md', '2097152',
     ]);
@@ -1128,9 +1128,9 @@ describe('W3 T1: the node-first keys (refinement (p), section 3.12, section 6.4,
   });
 
   it.each([
-    ['index', (node: string) => docsIndexFlightKey(node, 0)],
+    ['index', (node: string) => docsIndexFlightKey(node, 0, 'base')],
     ['node', (node: string) => docsNodeKey(node)],
-    ['tree', (node: string) => docsTreeFlightKey(node, 'demo', MAIN, 0)],
+    ['tree', (node: string) => docsTreeFlightKey(node, 'demo', MAIN, 0, 'base')],
     ['show', (node: string) => docsShowFlightKey(node, 'demo', COMMITTED_PIN, 2097152)],
     ['refresh', (node: string) => docsRefreshFlightKey(node, 'demo', 'main')],
     ['project', (node: string) => docsProjectKey(node, 'demo')],
@@ -1143,23 +1143,43 @@ describe('W3 T1: the node-first keys (refinement (p), section 3.12, section 6.4,
 
   it('a tree key tells the default view, a bare ref, a local ref and the generation apart', () => {
     const keys = [
-      docsTreeFlightKey(N, 'demo', null, 0),
-      docsTreeFlightKey(N, 'demo', MAIN, 0),
-      docsTreeFlightKey(N, 'demo', BARE_A, 0),
-      docsTreeFlightKey(N, 'demo', LOCAL_A, 0),
-      docsTreeFlightKey(N, 'demo', null, 1),
+      docsTreeFlightKey(N, 'demo', null, 0, 'base'),
+      docsTreeFlightKey(N, 'demo', MAIN, 0, 'base'),
+      docsTreeFlightKey(N, 'demo', BARE_A, 0, 'base'),
+      docsTreeFlightKey(N, 'demo', LOCAL_A, 0, 'base'),
+      docsTreeFlightKey(N, 'demo', null, 1, 'base'),
     ];
     expect(new Set(keys).size).toBe(keys.length);
   });
 
   it('a generation bump alone makes a new tree flight (section 6.4: a refresh never joins an older tree)', () => {
-    expect(docsTreeFlightKey(N, 'demo', MAIN, 0)).not.toBe(docsTreeFlightKey(N, 'demo', MAIN, 1));
+    expect(docsTreeFlightKey(N, 'demo', MAIN, 0, 'base')).not.toBe(docsTreeFlightKey(N, 'demo', MAIN, 1, 'base'));
   });
 
   it('a node generation bump alone makes a new index flight (section 6.5: a GET after a refresh never joins an older index)', () => {
-    expect(docsIndexFlightKey(N, 0)).not.toBe(docsIndexFlightKey(N, 1));
+    expect(docsIndexFlightKey(N, 0, 'base')).not.toBe(docsIndexFlightKey(N, 1, 'base'));
     expect(docsNodeKey(N)).not.toBe(docsProjectKey(N, ''));
-    expect(docsNodeKey(N)).not.toBe(docsIndexFlightKey(N, 0));
+    expect(docsNodeKey(N)).not.toBe(docsIndexFlightKey(N, 0, 'base'));
+  });
+
+  // The sections word (spec 2026-12-03 section 3.2, N13): a read that asked for six sections never joins one that asked
+  // for seven, in any of the three flight keys that carry it.
+  it('the index, tree and folder tree keys each differ for base and v3 with every other field equal', () => {
+    expect(docsIndexFlightKey(N, 2, 'base')).not.toBe(docsIndexFlightKey(N, 2, 'v3'));
+    expect(docsTreeFlightKey(N, 'demo', MAIN, 2, 'base')).not.toBe(docsTreeFlightKey(N, 'demo', MAIN, 2, 'v3'));
+    expect(docsTreeFlightKey(N, 'demo', null, 2, 'base')).not.toBe(docsTreeFlightKey(N, 'demo', null, 2, 'v3'));
+    expect(docsFolderTreeFlightKey(N, 'notes', 2, 'base')).not.toBe(docsFolderTreeFlightKey(N, 'notes', 2, 'v3'));
+    // and equal words give equal keys: the word is the only thing that moved.
+    expect(docsIndexFlightKey(N, 2, 'v3')).toBe(docsIndexFlightKey(N, 2, 'v3'));
+    expect(docsTreeFlightKey(N, 'demo', MAIN, 2, 'v3')).toBe(docsTreeFlightKey(N, 'demo', MAIN, 2, 'v3'));
+    expect(docsFolderTreeFlightKey(N, 'notes', 2, 'v3')).toBe(docsFolderTreeFlightKey(N, 'notes', 2, 'v3'));
+  });
+
+  it('DOCS_SECTION_GATED is exactly the table: the four old sections ungated, two on sections-v2, programs on sections-v3', () => {
+    expect(DOCS_SECTION_GATED).toStrictEqual({
+      specs: null, plans: null, 'product-design': null, conventions: null,
+      vision: 'sections-v2', promise: 'sections-v2', programs: 'sections-v3',
+    });
   });
 
   it('a show key tells a committed pin from a draft pin with the same section and path, and N apart', () => {
@@ -1175,8 +1195,8 @@ describe('W3 T1: the node-first keys (refinement (p), section 3.12, section 6.4,
 
   it('no field can shift into its neighbour: adjacent fields split differently give different keys', () => {
     const pairs: readonly (readonly [string, string])[] = [
-      [docsTreeFlightKey(N, 'ab', { kind: 'bare', name: 'c' }, 0),
-        docsTreeFlightKey(N, 'a', { kind: 'bare', name: 'bc' }, 0)],
+      [docsTreeFlightKey(N, 'ab', { kind: 'bare', name: 'c' }, 0, 'base'),
+        docsTreeFlightKey(N, 'a', { kind: 'bare', name: 'bc' }, 0, 'base')],
       [docsShowFlightKey(N, 'demo', { ...COMMITTED_PIN, path: 'a.md1' }, 2),
         docsShowFlightKey(N, 'demo', { ...COMMITTED_PIN, path: 'a.md' }, 12)],
       [docsRefreshFlightKey(N, 'ab', 'c'), docsRefreshFlightKey(N, 'a', 'bc')],
@@ -2334,7 +2354,8 @@ describe('X2 P2.3: the folder queries, plan and flight keys', () => {
     const ask = { section: 'specs' as const, path: 'a.md', fp: FPR };
     const keys = [
       docsFolderListFlightKey('n', 0), docsFolderListFlightKey('n', 1), docsFolderListFlightKey('m', 0),
-      docsFolderTreeFlightKey('n', 'a', 0), docsFolderTreeFlightKey('n', 'b', 0), docsFolderTreeFlightKey('n', 'a', 1),
+      docsFolderTreeFlightKey('n', 'a', 0, 'base'), docsFolderTreeFlightKey('n', 'b', 0, 'base'),
+      docsFolderTreeFlightKey('n', 'a', 1, 'base'), docsFolderTreeFlightKey('n', 'a', 0, 'v3'),
       docsFolderShowFlightKey('n', 'a', ask, 5, 0), docsFolderShowFlightKey('n', 'a', ask, 6, 0),
       docsFolderShowFlightKey('n', 'a', { ...ask, path: 'b.md' }, 5, 0), docsFolderShowFlightKey('n', 'a', ask, 5, 1),
       docsFolderRangeFlightKey('n', 'a', target({ kind: 'fp', sha: FPR }), null, 0),

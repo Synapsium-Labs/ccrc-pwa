@@ -900,7 +900,7 @@ function expectDocsUntouched(docs: DocsComposition, label: string): void {
   expect(at.caches.listing.commits(), `${label}: listing commits`).toBe(0);
   expect(at.caches.listing.entries(), `${label}: listing entries`).toBe(0);
   expect(at.caches.draftSizes.size(), `${label}: draft sizes`).toBe(0);
-  expect(at.caches.index.get(docs.lanes.primary, at.nowMs()), `${label}: index cache`).toBeUndefined();
+  expect(at.caches.index.get(docs.lanes.primary, 'base', at.nowMs()), `${label}: index cache`).toBeUndefined();
 }
 
 /** What an upgrade that was ACCEPTED saw: its 101 headers, every message before the close, and the close itself. */

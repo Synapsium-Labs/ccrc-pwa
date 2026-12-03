@@ -14,7 +14,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { DOCS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP, DOCS_SECTIONS_CAP } from '../src/ccdargv.js';
+import { DOCS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP, DOCS_SECTIONS_CAP, DOCS_SECTIONS_V3_CAP } from '../src/ccdargv.js';
 import type { CcdResult } from '../src/lifecycle.js';
 import { UNMEASURED } from '../src/exec.js';
 import {
@@ -304,12 +304,134 @@ describe('answers, ccd failures and the gate (section 3.4, section 3.5)', () => 
     const reader = docs.readers.byNode.get(node);
     const fetcher = docs.fetchers.byNode.get(node);
     if (reader === undefined || fetcher === undefined) throw new Error('composeDocs: no primary reader or fetcher');
-    expect(await reader.index({ node })).toStrictEqual(word('caps-unknown'));
+    expect(await reader.index({ node }, 'base')).toStrictEqual(word('caps-unknown'));
     expect(await fetcher.fetch({ node, project: 'demo' }, null)).toStrictEqual(word('caps-unknown'));
     current = { ccdVerbs: ['caps', DOCS_CAP] };
-    expect((await reader.index({ node })).ok).toBe(true);
+    expect((await reader.index({ node }, 'base')).ok).toBe(true);
     await fetcher.fetch({ node, project: 'demo' }, null);
     expect(rec.calls).toEqual([['docs-index', '--all'], ['docs-fetch', '--project', 'demo']]);
+  });
+});
+
+// The sections word (spec 2026-12-03 section 3.2, N13). `composeDocs` reads the fleet state's caps once per listing request
+// (`sectionsAsk`: `v3` iff the measured list carries `docs-sections-v3`) and hands the SAME value to the flight key (or the
+// index cache) and to the reader, so a key and the argv it stands for cannot disagree. A caps change between two requests
+// is two reads: never one joined flight, never one cache hit.
+describe('the sections word: caps with docs-sections-v3 ask v3, caps without it ask base, and the key follows', () => {
+  const WITH_V3 = ['caps', DOCS_CAP, DOCS_SECTIONS_V3_CAP];
+  const WITHOUT_V3 = ['caps', DOCS_CAP, DOCS_SECTIONS_CAP];
+  const answer = (argv: string[]): CcdResult => okRes(line(argv[0] === 'docs-index' ? indexOk() : treeOk()));
+  const projects = (app: FastifyInstance) => app.inject({ url: '/api/docs/projects', headers: PWA_HEADERS });
+  const tree = (app: FastifyInstance, q = '') => app.inject({ url: `/api/docs/demo/tree${q}`, headers: PWA_HEADERS });
+
+  it('with docs-sections-v3 in the caps, the index and tree reads send --sections v3 last', async () => {
+    const rec = scripted(answer);
+    const { app } = await open({ run: rec.run, verbs: WITH_V3 });
+    expect((await projects(app)).statusCode).toBe(200);
+    expect((await tree(app)).statusCode).toBe(200);
+    expect((await tree(app, '?ref=ws%2Fa')).statusCode).toBe(200);
+    expect(rec.calls).toEqual([
+      ['docs-index', '--all', '--sections', 'v3'],
+      ['docs-tree', '--project', 'demo', '--sections', 'v3'],
+      ['docs-tree', '--project', 'demo', '--ref', 'ws/a', '--sections', 'v3'],
+    ]);
+  });
+
+  it('without it (the v2 token alone is not it), the same reads send no --sections', async () => {
+    const rec = scripted(answer);
+    const { app } = await open({ run: rec.run, verbs: WITHOUT_V3 });
+    expect((await projects(app)).statusCode).toBe(200);
+    expect((await tree(app)).statusCode).toBe(200);
+    expect((await tree(app, '?ref=ws%2Fa')).statusCode).toBe(200);
+    expect(rec.calls).toEqual([
+      ['docs-index', '--all'],
+      ['docs-tree', '--project', 'demo'],
+      ['docs-tree', '--project', 'demo', '--ref', 'ws/a'],
+    ]);
+  });
+
+  it('the reader is handed the word the caps measured: v3 with the token, base without', async () => {
+    const seen: string[] = [];
+    const spy: DocsReader = {
+      index: async (_at: unknown, sections: string) => { seen.push(`index:${sections}`); return { ok: true, answer: indexOk() }; },
+      tree: async (_src: unknown, _ref: unknown, sections: string) => { seen.push(`tree:${sections}`); return { ok: true, answer: treeOk() }; },
+    } as unknown as DocsReader;
+    for (const [verbs, word] of [[WITH_V3, 'v3'], [WITHOUT_V3, 'base']] as const) {
+      seen.length = 0;
+      const rec = scripted(answer);
+      const docs = composeDocs({ runCcd: rec.run, fleetState: { ccdVerbs: [...verbs] } });
+      const app = Fastify({ logger: false });
+      apps.push(app);
+      registerDocsReadRoutes(app, { primary: docs.readers.primary, byNode: new Map([[docs.readers.primary, spy]]) }, docs.lanes);
+      expect((await projects(app)).statusCode, word).toBe(200);
+      expect((await tree(app)).statusCode, word).toBe(200);
+      expect(seen, word).toEqual([`index:${word}`, `tree:${word}`]);
+      expect(rec.calls, `${word}: the spy stood in for the reader`).toEqual([]);
+    }
+  });
+
+  it('an index cached under base is not served after the caps gain the word: the next projects GET execs with --sections v3, and that one is cached', async () => {
+    const rec = scripted(answer);
+    const { app, state } = await open({ run: rec.run, verbs: WITHOUT_V3 });
+    expect((await projects(app)).json().cacheAgeMs).toBeNull();
+    expect((await projects(app)).json().cacheAgeMs).not.toBeNull();
+    expect(rec.calls).toEqual([['docs-index', '--all']]);
+    state.ccdVerbs = WITH_V3;
+    expect((await projects(app)).json().cacheAgeMs).toBeNull();
+    expect(rec.calls).toEqual([['docs-index', '--all'], ['docs-index', '--all', '--sections', 'v3']]);
+    expect((await projects(app)).json().cacheAgeMs).not.toBeNull();
+    expect(rec.calls).toHaveLength(2);
+  });
+
+  it('and the reverse: an index cached under v3 is not served once the caps lose the word', async () => {
+    const rec = scripted(answer);
+    const { app, state } = await open({ run: rec.run, verbs: WITH_V3 });
+    await projects(app);
+    state.ccdVerbs = WITHOUT_V3;
+    expect((await projects(app)).json().cacheAgeMs).toBeNull();
+    expect(rec.calls).toEqual([['docs-index', '--all', '--sections', 'v3'], ['docs-index', '--all']]);
+  });
+
+  it('a caps change between two concurrent tree GETs starts two reads, not one joined flight', async () => {
+    const t = blocker<CcdResult>();
+    const rec = scripted(() => t.exec());
+    const { app, state } = await open({ run: rec.run, verbs: WITHOUT_V3 });
+    const first = tree(app);
+    await until(() => t.started() === 1, 'the first tree exec');
+    state.ccdVerbs = WITH_V3;
+    const second = tree(app);
+    await until(() => t.started() === 2, 'a second tree exec, not a join');
+    t.release(0, okRes(line(treeOk())));
+    t.release(1, okRes(line(treeOk())));
+    expect([(await first).statusCode, (await second).statusCode]).toEqual([200, 200]);
+    expect(rec.calls).toEqual([['docs-tree', '--project', 'demo'], ['docs-tree', '--project', 'demo', '--sections', 'v3']]);
+  });
+
+  it('a caps change between two concurrent projects GETs starts two index reads, not one joined flight', async () => {
+    const t = blocker<CcdResult>();
+    const rec = scripted(() => t.exec());
+    const { app, state } = await open({ run: rec.run, verbs: WITHOUT_V3 });
+    const first = projects(app);
+    await until(() => t.started() === 1, 'the first index exec');
+    state.ccdVerbs = WITH_V3;
+    const second = projects(app);
+    await until(() => t.started() === 2, 'a second index exec, not a join');
+    t.release(0, okRes(line(indexOk())));
+    t.release(1, okRes(line(indexOk())));
+    expect([(await first).statusCode, (await second).statusCode]).toEqual([200, 200]);
+    expect(rec.calls).toEqual([['docs-index', '--all'], ['docs-index', '--all', '--sections', 'v3']]);
+  });
+
+  it('control: two concurrent tree GETs under unchanged caps still share one flight', async () => {
+    const t = blocker<CcdResult>();
+    const rec = scripted(() => t.exec());
+    const { app } = await open({ run: rec.run, verbs: WITH_V3 });
+    const two = [tree(app), tree(app)];
+    await until(() => t.started() === 1, 'one tree exec');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    t.release(0, okRes(line(treeOk())));
+    expect((await Promise.all(two)).map((r) => r.statusCode)).toEqual([200, 200]);
+    expect(rec.calls).toHaveLength(1);
   });
 });
 
