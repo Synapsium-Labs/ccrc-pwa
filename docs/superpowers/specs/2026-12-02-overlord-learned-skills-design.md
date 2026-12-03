@@ -1,6 +1,6 @@
 # Lessons and learned skills: what the fleet learns from its measured successes and from you
 
-**Spec** · 2026-12-02 · Status: Draft, fix round 6 (an honest measure) · Owner: the repository owner · Linear: none ·
+**Spec** · 2026-12-02 · Status: Draft, fix round 7 (the ladder's exits and the harm test's power) · Owner: the repository owner · Linear: none ·
 Related:
 `docs/superpowers/specs/2026-11-09-overlord-design.md` (§9, §9.4, §9.7, §10.5),
 `docs/superpowers/specs/2026-12-01-overlord-collaboration-design.md` (§6.3),
@@ -20,7 +20,8 @@ should be asked only about important things. This version is built that way.
 - **Success is defined once and measured by the server**, never reported by a session. A work run succeeds when its
   pull request merged at the head the server verified with its required checks green, with no dequeue, accepted at
   review with at most one fix round, with no stall past the first check, with no revert or follow-up fix of its change
-  within 14 days, and with no correction or decline from you on it (Table 8a). Each fact has one reader in the code,
+  within 14 days, and with no digest correction from you on it (a correction typed as an item answer is not read yet:
+  Later) (Table 8a). Each fact has one reader in the code,
   or is named build work. A fact a coordinator can move, or one whose watcher was off, reads `unmeasured`, never true.
 - **Learning moves on that measure.** A drafted skill or an automatic lesson enters shadow once its checks pass and a
   canary a day later. Each run's arm (served or held out) is drawn at dispatch and stays its arm, whatever the brief had
@@ -28,8 +29,11 @@ should be asked only about important things. This version is built that way.
   item live, harm retires it. A lesson that quotes one of your own repeat corrections goes live on no harm, in its
   project, once the minimum sample is met. Too few runs never counts as no harm.
 - **The test is weak at the fleet's real run counts, and the spec says so plainly.** At a few runs a week, a small
-  effect in a quiet project will usually not reach a verdict, and the item retires by its clock. That is the safe
-  direction: an unproven item stops being served (Table 8g).
+  effect in a quiet project will usually not reach a verdict, and the item retires by its clock. For the gain bar that
+  is the safe direction: an unproven item stops being served (Table 8g). The harm test is weak too: "no harm" means
+  harm was not detected, and one look catches a 15-point harm about one time in twenty-five. So the no-harm bar's
+  safety rests on where the lesson comes from (your own correction, quoted whole, in its project, authorising nothing,
+  one tap to overturn), not on the test.
 - **The Overlord reviews; you overturn.** The Overlord, as the routine decision taker, may hold or retire an automatic
   entry with a reason. It can never advance one, and it never holds or retires a lesson of yours or anything waiting
   for you; there it may only raise an item. You see every move as a digest line with a one-tap overturn, never a queue
@@ -390,11 +394,14 @@ mechanisms carry it out for lessons, and a third keeps them out of drafts.
   sessions that read the lesson keep it, as they keep a quoted mail.
 - **Kept out of drafts.** The drafter's read of a run's history omits every mail body rendered from the private store
   (relay and kickoff quotes), so a procedure cannot pick up your words from a run. Every drafted body, automatic lesson
-  and Update passes §9.4's rule 6 (the `overlord-only` refusal) and rule 7 (the private-name check) before shadow, and
-  the private store answers whether a text contains a run of at least 12 words of any stored message, without returning
-  the message: a hit refuses it (`egress-refused`, rule 7's one word).
-- **Nothing automatic rests on a message.** Every lesson drawn from your messages waits for your publish (Table 8d), so
-  automation never moves a message's words to a session without you.
+  and Update passes §9.4's rule 6 (the `overlord-only` refusal) and rule 7 (the private-name check) before shadow.
+  **Build work** (PR 7) adds a backstop: the private store will answer whether a text contains a run of at least 12
+  words of any stored message, without returning the message, and a hit will refuse it (`egress-refused`, rule 7's one
+  word). It is a backstop, not a wall: it cannot catch a message shorter than 12 words, or a paraphrase. Nor can
+  anything catch a session's own restatement of a line it was served, which stays in a history the drafter reads; that
+  is a residual (section 8.7).
+- **Nothing automatic rests on a message.** Every proposal the Overlord drew from your messages waits for your publish
+  (Table 8d), so automation never moves a message's words to a session without you.
 - **Your controls apply to lessons** (§9.4 rule 11): pausing learning stops drafting, stops the automatic ladder's
   upward moves and stops new marks on messages; excluding a feed or a project stops lessons from it; a wipe retires
   every lesson whose message it removed. A wiped message has nothing to render, so a restored `coord.db` cannot bring
@@ -408,8 +415,8 @@ mechanisms carry it out for lessons, and a third keeps them out of drafts.
 
 An implied lesson can learn the wrong rule from a passing remark ("not now" read as "never"). Four guards:
 
-1. **Two corrections, quoted, not one remark.** An automatic lesson needs the same subject corrected twice in one
-   project, and its text is one of those corrections quoted whole; a single remark never becomes one, and no model
+1. **Two corrections, quoted, not one remark.** A lesson quoting your corrections needs the same subject corrected
+   twice in one project, and its text is one of those corrections quoted whole; a single remark never becomes one, and no model
    rewords your correction into a rule. Anything implied from your messages waits for your publish.
 2. **Measured before it is served to everyone.** In canary it is withheld from a fifth of runs; harm on the success rate
    at a look retires it, and it goes live only once the minimum sample is met.
@@ -456,8 +463,9 @@ they exist, the egress mask (section 7.4) is what keeps a secret out of a draft.
   untrusted data.
 - **What the drafter reads, and what it never sees.** The history door serves the drafter a run's history with three
   things removed: the learned section of every brief, every `learned list` and `learned show` read, and every mail
-  body rendered from the private store. So it never sees which arm a run was in, and never reads your words to the
-  Overlord (section 4.5). Its record then passes the check pass (section 5.3) before shadow.
+  body rendered from the private store. So it is never shown which arm a run was in, and never reads your words to the
+  Overlord as mail (section 4.5). One residual stays: a session's own turn text that restates a line it was served
+  remains in the history (section 8.7). Its record then passes the check pass (section 5.3) before shadow.
 - **The coordinator's retro may point at a run.** A retro item (§9.7's retro, which that design calls clause 24 as a
   working name; on `main` the number 24 is now the Overlord clause, and the retro takes its number at its merge) can
   name a run as a good source; the drafter reads it first. No coordinator or worker drafts a skill: the research says
@@ -472,7 +480,7 @@ they exist, the egress mask (section 7.4) is what keeps a secret out of a draft.
 | Check | Rule | Outcome |
 |---|---|---|
 | A secret | The egress mask would change the text | Refused, `entry-masked`: never stored masked |
-| Your words and private names | §9.4 rules 6 and 7, at every scope, and the private store's 12-word match (section 4.5) | Refused, `egress-refused`, with no detail, as rule 7 answers |
+| Your words and private names | §9.4 rules 6 and 7, at every scope, and, once PR 7 builds it, the private store's 12-word match (section 4.5), a backstop that misses a message under 12 words | Refused, `egress-refused`, with no detail, as rule 7 answers |
 | Against learned skills, high overlap | Word overlap (section 4.2) of 0.85 or more with a live or waiting learned skill | Dropped; the existing skill's sources gain the run |
 | Against learned skills, partial overlap | 0.5 to 0.85 | A new revision of the existing skill (section 5.6) |
 | Against core skills | Word overlap of 0.5 or more with a core clause or reference | Held for you: "may repeat core" |
@@ -500,10 +508,11 @@ wall; section 8.6 names what passes them.
   other on a phone and side by side on a desktop.
 - **Approve carries the digest of what you were shown.** If the candidate changed since you opened it, approve refuses
   `content-changed` and the sheet reloads. An Update whose live skill moved since it was drafted refuses `stale-base`.
-- You can edit before approving, choose the scope (within section 5.2's rule), or dismiss with an optional reason. A
-  reason becomes a source the Overlord reads for inferred lessons about what not to draft.
-- **An item for each important thing.** A held entry, a proposal drawn from your messages, an import sheet, an offer to
-  widen, an offer to promote, a clash with a lesson of yours (section 4.2), a repeat correction of a lesson of yours,
+- You can edit before approving, choose the scope (within section 5.2's rule), or dismiss with an optional reason. The
+  reason, from the closed list of section 10.3 (`practice-contradicts`, `other`), becomes a source the Overlord reads for
+  inferred lessons about what not to draft.
+- **An item for each important thing.** A held entry, a proposal drawn from your messages, your mark on a span or on a
+  cut message (which waits for your publish, section 4.1), an import sheet, an offer to widen, an offer to promote, a clash with a lesson of yours (section 4.2), a repeat correction of a lesson of yours,
   and the Overlord's flag on a lesson of yours each raise one Waiting on you item, in the Overlord's own programme,
   since a fleet or role entry has no other programme to sit under. When the entry lapses, its item closes with it.
 
@@ -520,9 +529,9 @@ stateDiagram-v2
   shadow --> retired: you dismiss a held entry
   shadow --> lapsed: held for you, 30 days untouched
   canary --> live: automatic, a gain at a look
-  canary --> retired: automatic, harm at a look, or no gain by the clock
-  live --> live: automatic, renewed on new runs at the test
-  live --> retired: automatic, harm, or a renewal that fails
+  canary --> retired: automatic, harm at a look, or 90 days in canary with no verdict
+  live --> live: automatic, renewed on new runs, or left un-renewed below the bar
+  live --> retired: automatic, harm, or two of the last three renewals below the bar
   live --> stale: body unread 30 days
   stale --> live: read again
   stale --> archived: 90 days unread
@@ -536,7 +545,8 @@ stateDiagram-v2
 *Figure 4. A learned skill's states. Every edge marked automatic is the practice lane's move on the measure; the
 Overlord may hold an automatic entry at any rung or retire it, and you may overturn any move. `lapsed`, `stale` and
 `archived` are this spec's extension of §9.7's states. A held entry waits in `shadow`, served to no one, so that is
-where it lapses. An overturned retirement restores the state the entry was retired from.*
+where it lapses. An overturned retirement restores the state the entry was retired from; an overturned retirement by
+the canary's clock restarts the 90-day clock and its looks.*
 
 - **Held** is a flag, not a state: a held entry does not move up until the hold is lifted (by you for a Table 8d hold,
   by the Overlord or you for the Overlord's own hold). A hold never stops a move down: harm retires a held entry too,
@@ -743,7 +753,9 @@ carries the same header. Nothing in the section is phrased as coming from the sy
 - **Private names, at every scope.** Learned items name projects, so they live only in `coord.db` (and your words only
   in the private store) and never enter this repository: no fixture, test or document carries one. Every item, of every
   scope, passes the private-name check (§9.4 rule 7) at entry and again at every serving, and only you widen an item to
-  a role or the fleet. A promotion's pull request passes the repository's own scan in CI as well.
+  a role or the fleet. At serving, a hit or a list that reads `unreadable` drops the line and records `egress-refused`,
+  and a list that reads `none` serves (section 10.3). A promotion's pull request passes the repository's own scan in CI
+  as well.
 
 ### 7.5 No authority
 
@@ -769,8 +781,8 @@ true, where it cannot be trusted. The worker's `suite:` line and a reviewer's re
 | S2 | Its pull request merged at the head the server verified | The landed mark written by `decideLandingLand` (`server/src/coord/landingEntry.ts`, its `head` key stored only where it differs from the pin) and read by `server/src/coord/landedLane.ts`; and the run's close record, which records that the run's own pull request merged (`server/src/prstate.ts`, `.prhistory`) | The project's landing line is off, or the landed mark cannot be read |
 | S3 | The required checks on that head all passed | The landing line's checks lane, whose pure deciders fold the head's required set into one verdict (`server/src/coord/landing.ts`, polled from `server/src/watch.ts`) | The landing line is off for the project, or `landing-disabled` stands: the checks lane records nothing then |
 | S4 | No dequeue on its way in | The landing line's dequeue notices (`dequeuedSubject`, `server/src/coord/landing.ts`) | The landing line is off for the project |
-| S5 | Accepted at review with at most one fix round | The review runs that name the work run (`CoordStore.reviewRounds`, `server/src/coord/store.ts`), counting only those that closed `done`: at least one, at most two; and the run's move from `awaiting-review` to `merging` in `run_events` | A coordinator opens the reviews and makes the move, so S5 reads `unmeasured` for an item's test on a run whose coordinator was served that item; the server tells from `practice_exposures`, which records every serving to the coordinator's session. In version 1 no coordinator is served an automatic item (section 7.1) |
-| S6 | No stall rung past the first check | The stall watch's observation rows in `run_events` (`sweepStalls`, its verdict in `server/src/coord/stall.ts`), shadow and live rows alike, counting only the worker arms (`quiet`, `frozen`, `failed`, `dead`); a rung the worker's own reply or timer deferred counts as reached | For a run during any part of which the stall watch was disabled, Off or unjudged. **Build work** (PR 2): the stall watch writes one judged mark per run per sweep, or a skipped mark with its reason, so a stretch with no judged mark reads `unmeasured` |
+| S5 | Accepted at review with at most one fix round | The review runs that name the work run, counting only those that closed `done`: at least one, at most two. **Build work** (PR 2): a reader of reviews closed `done`, beside `CoordStore.reviewRounds` (`server/src/coord/store.ts`), which today counts review runs in any state; and the run's move from `awaiting-review` to `merging` in `run_events` | A coordinator opens the reviews and makes the move, so S5 reads `unmeasured` for an item's test on a run whose coordinator was served that item; the server tells from `practice_exposures`, which records every serving to the coordinator's session. In version 1 no coordinator is served an automatic item (section 7.1) |
+| S6 | No stall rung past the first check | The stall watch's observation rows in `run_events` (`sweepStalls`, its verdict in `server/src/coord/stall.ts`), shadow and live rows alike, counting only the worker arms (`quiet`, `frozen`, `failed`, `dead`); a rung the worker's own reply or timer deferred counts as reached. S6 judges only the stretches a run spends in the active run states (`ACTIVE_RUN_STATES`, `shared/api.ts`); an idle or terminal stretch (`awaiting-review`, `merging`, `closing`, `planned`) is outside the watch by design, is not counted as a stall, and never reads `unmeasured` | For a run during any active stretch of which the stall watch was disabled, Off or unjudged. **Build work** (PR 2): the stall watch writes one judged mark per active run per sweep, or a skipped mark with its reason, so an active stretch with no judged mark reads `unmeasured`. A hold verdict (`absent`, `unmeasured`, `busy`) counts as a judged mark |
 | S7 | No revert or follow-up fix of its change within 14 days of the merge | **Build work** (PR 2, the success recorder): it reads `main`'s merges for 14 days after the run's merge and records a revert of its merge commit (git's revert line naming that commit), or a later run or landing entry that names this run's pull request as the one it fixes, a link the coordinator sets when it opens that run. The landing line's `fixesMain` flag alone names no pull request, so by itself it does not count | The fix link is a coordinator's act, so S7 reads `unmeasured` for an item's test on a run whose coordinator was served that item, as S5 does; and while `main`'s history cannot be read |
 | S8 | No correction or decline from you on it, during the run or within 14 days of the merge | The items raised in the run (`operator_items.runId`, `server/src/coord/ledgersStore.ts`) and your decline on one of them; and your digest corrections (`server/src/coord/digest.ts`, the row's corrected mark) of an ask, approval or call made in the run. **Build work** (PR 2): linking an ask, approval or call to its run where the row carries no run id | An item's run id is a coordinator's to supply, and your decline exists only on the items a coordinator's own end-run request raises, so S8 reads `unmeasured` for an item's test on a run whose coordinator was served that item, as S5 does |
 
@@ -809,7 +821,7 @@ An item's effect is how the runs drawn to be served it did against the runs draw
 | Part | Rule |
 |---|---|
 | The arm of a run | Drawn at the worker's dispatch, per automatic item in scope, before the brief is composed: 80% served, 20% withheld (§9.7's split), recorded in `practice_exposures` with the run's id. **This is the run's arm for the test whatever happens next (intent to treat)**: a brief with no room for the item, or room only for the pointer line, keeps the run in its drawn arm. Whether the item's own line was carried is recorded beside the arm, never instead of it, and neither the brief's length nor the carriage ever decides the arm. A live item keeps the canary's holdout, as §9.7 does |
-| The carry rate | The share of served-arm runs whose brief carried the item's own line. An item whose carry rate is under one half is answered `too-few-carried` and is never tested: what the test would measure is the room, not the item |
+| The carry rate | The share of served-arm runs whose brief carried the item's own line, measured by the exposure recorder at each look over the served-arm runs counted at that look. An item whose carry rate is under one half there is answered `too-few-carried` and is not tested at that look: what the test would measure is the room, not the item. Every clock of Table 8c reads `too-few-carried` as `too-few` |
 | The runs counted | Work runs in the item's scope whose label for this item is `success` or `failure` (section 8.1); `pending` and `unmeasured` are left out until they settle |
 | What acts | The success rate alone: both the gain test and the harm test read it |
 | What is shown, never acted on | The rate of runs with a fix round, the rate of runs with a dequeue, and repeat corrections on the item's subject, counting only corrections whose subject key you set or confirmed. Each is shown on the item's record and never moves it, until it has its own corrected test |
@@ -817,14 +829,14 @@ An item's effect is how the runs drawn to be served it did against the runs draw
 | The minimum sample | At a look, at least 6 counted runs in each arm. A look below it answers `too-few` |
 | A gain | At a look: a one-sided Fisher exact test on the success counts finds the served arm better at p of 0.033 or less, and the served success rate is at least 5 points higher |
 | Harm | At a look: the same test finds the served arm worse at p of 0.033 or less |
-| No harm | At a look that meets the minimum sample, the harm test is quiet. **`too-few` is never quiet**: no item goes live or renews on a sample below the minimum, on the no-harm bar included |
+| No harm | At a look that meets the minimum sample, harm is not found: the harm test does not reach its threshold. It means harm was not detected, not that the item is safe (Table 8g). **`too-few` is never quiet**: no item goes live or renews on a sample below the minimum, on the no-harm bar included |
 | Top-level sessions | In version 1 no automatic item is served to a top-level session (section 7.1), so the measure has no top-level arm |
 
 *Table 8b. The effect test. Every number here is a starting value and part of LS18. How much it can see at the fleet's
 real run counts is in section 8.7, Tables 8f and 8g.*
 
-- **Why the looks are fixed.** A test after every settled run would let a no-effect item go live by chance one time in
-  five or more over a canary; fixed looks with the 0.10 split across them hold it to about 3% at most.
+- **Why the looks are fixed.** A test after every settled run would let a no-effect item go live by chance about one
+  time in ten at 5 runs a week and one in five at 10 or more; fixed looks with the 0.10 split across them hold it to about 3% at most.
 - **Why harm reads the success rate alone.** Four measures each tested at every look would retire a no-effect item by
   mistake far more often; the other three are shown until each has its own corrected test.
 - **The label lags.** A success settles 14 days after its merge, so a canary's first look comes at the earliest about
@@ -842,16 +854,20 @@ you may overturn.
 | shadow to canary | One day after entering shadow, unless held: the Overlord's window to review it | The practice lane |
 | canary to live, gain bar | A gain at a look (Table 8b): learned skills, revisions, inferred lessons and memory-file lessons | The practice lane, one day after the verdict, unless the Overlord holds it |
 | canary to live, no-harm bar | No harm at a look that meets the minimum sample: lessons quoting your repeat corrections only, and in their project only | The practice lane, as above |
-| canary to retired | Harm at a look; for the gain bar, no gain by the third look or by 90 days in canary; for the no-harm bar, still `too-few` at 90 days in canary | The practice lane, at once |
-| live, renewed | 45 days after its last verdict, once at least 30 counted runs have settled since that verdict: one look over those runs alone, with the canary's test and minimum sample. A gain-bar item renews when the served success rate is not below the held-out one and harm is quiet; a no-harm-bar item when harm is quiet. A renewal that is `too-few` waits for the sample | The practice lane |
-| live to retired | Harm at a renewal look; still `too-few` 90 days after its last verdict | The practice lane, at once |
+| canary to retired | Harm at a look; for the gain bar, no gain by the third look; and for either bar, 90 days in canary with no verdict. The 90 days are a clock on the state: a canary that never reaches a look, or reaches only `too-few` or `too-few-carried` looks, retires at 90 days | The practice lane, at once |
+| live, renewed | 45 days after its last verdict, once at least 30 counted runs have settled since that verdict: one look over those runs alone, with the canary's test and minimum sample. A gain-bar item renews when the served success rate is not below the held-out one and harm is not found; a no-harm-bar item when harm is not found. A renewal that is `too-few` (or `too-few-carried`) waits for the sample | The practice lane |
+| live, not renewed | A gain-bar renewal look that has the sample and finds no harm, but reads a served success rate below the held-out rate: the item stays live, un-renewed, and is looked at again at the next renewal, over new runs only | The practice lane |
+| live to retired | Harm at any renewal look; two of its last three renewal looks below the bar; still `too-few` 90 days after its last verdict | The practice lane, at once |
 | an automatic entry, held or retired | Any reason the Overlord gives | The Overlord, through the practice door. Never a lesson of yours, nor an entry waiting for your publish or ruling: on those it may only raise an item |
 | any automatic move undone | One tap on its digest line | You (section 8.5) |
 | to a role or the fleet; to graduated | Never automatic | You (Table 8d) |
 
 *Table 8c. Who makes each move. A move up waits one day for the Overlord's review; a move down is at once. With no
 Overlord designated, the moves still run on the measure, with no review window. A live item in a quiet project that
-cannot gather 30 new runs within 90 days of its last verdict retires: the safe direction again.*
+cannot gather 30 new runs within 90 days of its last verdict retires: the safe direction again. Why two of three for a
+renewal below the bar: retiring on one point-estimate miss would retire a real 15-point gain about one renewal in five;
+two of the last three cuts that to about one in ten, and a no-effect item that slipped through to live (about 3% do)
+still retires within three renewals about half the time, and keeps being looked at after that.*
 
 - **The Overlord only narrows, and only automatic entries.** It reviews each entry entering shadow and each verdict
   before it takes effect, and may hold or retire an automatic entry with a reason, or lift a hold of its own. It cannot
@@ -872,7 +888,7 @@ cannot gather 30 new runs within 90 days of its last verdict retires: the safe d
 | An item that may repeat or contradict a pinned core clause | Contradiction is a judgement of meaning, and core text changes only by pull request | The core-overlap flag (Table 5b) |
 | Promotion to a core skill | It becomes a pull request to this public repository anyway | An offer you take or leave; nothing graduates without the merge |
 | Absorbing our adaptations of plugin skills | They override third-party tools fleet-wide | The import marks them, and they are fleet-scoped |
-| A lesson drawn from your own messages or your instructions file | Your words, your privacy: only you release them to sessions | The source kind (`message:`, an instructions-file line); each raises an item |
+| A lesson drawn from your own messages or your instructions file | Your words, your privacy: only you release them to sessions | The source kind of a proposal the Overlord drew from your messages, or of an imported instructions-file line (`message:`, a file line); each raises an item. Your own mark is LS3's path, not this row |
 | A memory-file lesson that states a permission | It may relax a rule you set, and a session wrote it, not you | The import's permission phrases (section 6) |
 | A lesson of yours: a clash with it, a repeat correction of it, or any hold or retirement | Your rule may have changed, and only you can say so; §9.7 lets only you retire an `operator` entry | The subject key (section 4.2); the metric of an `operator` lesson; the basis field |
 | canary to live in a project the measure cannot read | No run there is labelled, so no effect can be measured | The project's landing line is off (Table 5a) |
@@ -899,12 +915,12 @@ you, never one out of this table. A false hold costs one tap; a missed one is wh
 
 | Guarantee in the first draft | Now | Why it is still safe |
 |---|---|---|
-| Nothing implied is served before you publish it | A lesson quoting one of your two repeat corrections whole is served in canary with no tap, to workers only, in its project | Its words are your own correction, already in `coord.db` and already ruled to a coordinator; no model rewords it; it goes live only on no harm at the minimum sample, never on too few runs; harm retires it; every move is a digest line you can overturn; anything from your messages still waits for you |
+| Nothing implied is served before you publish it | A lesson quoting one of your two repeat corrections whole is served in canary with no tap, to workers only, in its project | Its words are your own correction, already in `coord.db` and already ruled to a coordinator; no model rewords it; it goes live only when no harm is found at the minimum sample, never on too few runs; a large harm may retire it; every move is a digest line you can overturn; anything from your messages still waits for you |
 | Memory files wait for your publish | A memory-file lesson climbs the ladder with no tap | It needs a measured gain like any inferred rule, and one that states a permission is held for you |
 | Your rule is never held out | Still true for every `operator` lesson. A lesson quoting your corrections is held out from a fifth of runs while it is measured | The correction itself already reached the coordinator as a ruling (coordinator clause 11); to serve a rule to everyone at once, mark it |
 | Only you retire a lesson of yours | Unchanged: no automatic move and no Overlord act holds or retires one | Table 8c's Overlord row and Table 8d |
-| No learned skill is served without your approval | A drafted skill is served in canary, and live on a measured gain, with no tap | Only from a run labelled `success`; checks first; a fifth held out; harm retires it; it never names a command or an important topic without you; reviewers and the auditor never see one |
-| Your words to the Overlord stay in the private store | Unchanged, and drafts are kept clean of them | The drafter's history read omits mail bodies rendered from the private store; rules 6 and 7 and the 12-word match refuse what slips through (section 4.5) |
+| No learned skill is served without your approval | A drafted skill is served in canary, and live on a measured gain, with no tap | Only from a run labelled `success`; checks first; a fifth held out; a measured gain to go live; a large harm may retire it; it never names a command or an important topic without you; reviewers and the auditor never see one |
+| Your words to the Overlord stay in the private store | Unchanged, and drafts are kept clean of them | The drafter's history read omits mail bodies rendered from the private store; rules 6 and 7 apply, and the 12-word match (PR 7) is a backstop that misses a message under 12 words and a paraphrase (section 4.5) |
 | Nothing crosses projects without the private-name check | Stronger: every scope is checked, at entry and at every serving, and only you widen | Table 8d's first row; section 7.4 |
 | A learned item authorises nothing | Unchanged | The fixed header; command and topic holds |
 
@@ -912,8 +928,8 @@ you, never one out of this table. A false hold costs one tap; a missed one is wh
 
 **What passes the holds.** A paraphrase that names no command in backticks and uses no word of the topic list moves on
 the measure. Such an item still authorises nothing (section 7.5), is fenced as data below SAFETY and the core skills,
-reaches only workers in its project, and is retired by harm. The Overlord's review is the second look, and your digest
-is the third.
+reaches only workers in its project, and a large harm may retire it. The Overlord's review is a second look, and your
+digest a third if you read it.
 
 ### 8.7 Kept from being gamed
 
@@ -939,7 +955,10 @@ is the third.
   of held-out workers in words that may carry that rule; both arms share it, and a lesson of yours is never under test,
   so this dilutes an automatic item's measured effect toward zero rather than inventing one. A lesson that buys a gain
   by teaching sessions to decide rather than ask (fewer asks, fewer corrections) is possible and not shown; section 11
-  names it. Both are named so the first measurements are read with them in mind.
+  names it. S6 does not see a worker that stalls during a fix round while its run reads `awaiting-review`: that stretch
+  is outside the watch, so it is not counted, neither as a stall nor as no stall. A session's own turn text that
+  restates a line it was served stays in the history the drafter reads (section 5.2). All are named so the first
+  measurements are read with them in mind.
 
 **When runs are few: how much the test can see.** The refuters of the fifth design review computed the floor and the
 old single-look test; this design's own simulation, at the looks of Table 8b, gives the rest.
@@ -952,21 +971,30 @@ old single-look test; this design's own simulation, at the looks of Table 8b, gi
 at about 45 counted runs. For comparison, the refuters found that a single look at 0.10, the earlier draft's rule, let
 a real 15-point gain pass about one time in ten at 30 runs.*
 
-| Counted runs a week | Counted by day 90 | Looks reached | No real effect: goes live by chance | No real effect: retired by chance | Real 15-point gain: goes live | Real 30-point gain: goes live |
-|---|---|---|---|---|---|---|
-| 3 | 32 | 30 | 0.8% | 0.5% | 4% | 15% |
-| 5 | 54 | 30 | 0.8% | 0.9% | 4% | 14% |
-| 10 | 108 | 30, 60, 90 | 2.8% | 3.4% | 22% | 68% |
-| 20 | 217 | 30, 60, 90 | 3.0% | 3.2% | 21% | 68% |
+| Counted runs a week | Counted by day 90 | Looks reached | No real effect: goes live by chance | No real effect: retired by chance | Real 15-point gain: goes live | Real 30-point gain: goes live | Real 15-point harm: caught at the first look | Real 30-point harm: caught at the first look |
+|---|---|---|---|---|---|---|---|---|
+| 3 | 32 | 30 | 0.74% | 0.74% | 3.9% | 14.4% | 3.9% | 14.4% |
+| 5 | 54 | 30 | 0.74% | 0.74% | 3.9% | 14.4% | 3.9% | 14.4% |
+| 10 | 108 | 30, 60, 90 | 3.1% | 3.1% | 21.5% | 67.3% | 3.9% | 14.4% |
+| 20 | 217 | 30, 60, 90 | 3.1% | 3.1% | 21.5% | 67.3% | 3.9% | 14.4% |
 
-*Table 8g. This design's power at the fleet's real run counts: the gain bar, the looks of Table 8b, a 50% success rate
-in the held-out arm, 4,000 simulated canaries per cell. "Counted by day 90" counts the runs whose 14-day window has
-closed by then. Most projects run 3 to 5 waves a week.*
+*Table 8g. This design's power at the fleet's real run counts, for the gain bar at the looks of Table 8b, with a 50%
+success rate in the held-out arm. The values are exact, computed by enumeration over the 80 to 20 per-run draw (the
+sixth design review's recompute), and this design's simulation of 4,000 canaries per cell matches them within its
+noise. "Counted by day 90" assumes every run is counted 14 days after its merge; a failure counts at once, so the real
+counts are a little higher (about 35, 58, 116 and 231). The 3 and 5 rows are the same one-look design, so their values
+are the same. At a carry rate of one half, a real 15-point gain goes live about 9% of the time at three looks, not
+21.5%: intent to treat dilutes the effect by design. Most projects run 3 to 5 waves a week.*
 
 - **What this means, plainly.** At a few runs a week the canary reaches one look, and a small effect will usually not
-  reach a verdict: the item retires by its clock. That is the safe direction, since an unproven item stops being
-  served; you can overturn the retirement or mark the rule yourself. Only a busy project, or a large effect, shows a
-  gain within 90 days.
+  reach a verdict: the item retires by its clock. For the gain bar that is the safe direction, since an unproven item
+  stops being served; you can overturn the retirement or mark the rule yourself. Even a busy project shows a gain
+  within 90 days with good odds only for a large effect.
+- **The harm test is weak too.** At 3 to 5 runs a week, a lesson that lowers success by 15 points passes the no-harm
+  bar 53% of the time, against 57% for a harmless one, and one look catches the harm about 4% of the time. "No harm"
+  means harm was not detected. So the no-harm bar's safety rests on provenance, not on the test: it is open only to a
+  lesson that quotes one of your own corrections whole, in its project, served to workers only, authorising nothing,
+  fenced below SAFETY and the core skills, and one tap from being overturned.
 - **Use is not help.** The read rate (how often a body was read when its index was served) is shown on the list as a
   hint: it says a skill is used, not that it helps.
 
@@ -1102,8 +1130,12 @@ The practice door is §9.7's own and registers where the playbook's build puts i
   says the same. If the effect test cannot read a run's facts, the run is `unmeasured` and left out, never counted as a
   failure or a success.
 - **Answer words**, one L0 list: the label's `success`, `failure`, `pending`, `unmeasured`; the test's `gain`, `harm`,
-  `no-harm`, `too-few`, `too-few-carried`, and `quiet` for a look that meets the minimum sample with neither a gain nor
-  harm.
+  `no-harm`, `too-few`, `too-few-carried`, and `quiet`. A look that meets the minimum sample and finds neither a gain nor
+  harm answers `no-harm` on a no-harm-bar item, where it moves the item, and `quiet` on a gain-bar item, where it moves
+  nothing; in both, harm was not found, not shown absent.
+- **The private-name check at serving.** A hit, or a private-name list that reads `unreadable`, drops the item's line
+  from what is served and records `egress-refused` on the exposure row; a list that reads `none` (no list stored)
+  serves.
 - **Refusal words**, one L0 list, each used above: `lesson-clash`, `entry-masked`, `egress-refused`,
   `content-changed`, `stale-base`, `not-eligible`, and `manual-only` (an automatic move or an Overlord op that would
   move or hold an entry Table 8d keeps for you, a lesson of yours included). Dismissal reasons, one list: §9.7's
@@ -1115,22 +1147,23 @@ What could go wrong once this is built, and what guards each risk.
 
 | Risk | What could happen | What guards it |
 |---|---|---|
-| A wrong lesson from a passing remark | A remark read as a rule steers sessions | One remark never makes a lesson: an automatic one needs two corrections on one subject, quotes one whole, starts in canary at its project, and goes live only on no harm at the minimum sample; your mark is the only way a single text goes live at once; one tap removes |
-| Automation promotes a bad item | A drafted skill that does not help goes live | Only runs labelled `success` are sources; the gain test at fixed looks against the holdout; harm retires, live too; a renewal reads only new runs; the Overlord's hold; your overturn |
+| A wrong lesson from a passing remark | A remark read as a rule steers sessions | One remark never makes a lesson: a lesson quoting your corrections needs two on one subject, quotes one whole, starts in canary at its project, and goes live only when no harm is found at the minimum sample; your mark is the only way a single text goes live at once; one tap removes |
+| Automation promotes a bad item | A drafted skill that does not help goes live | Only runs labelled `success` are sources; the gain test at fixed looks against the holdout; harm found retires it, live too; a renewal reads only new runs, and two of three renewals below the bar retire it; the Overlord's hold; your overturn |
 | A chance gain | A no-effect item goes live | Fixed looks with the 0.10 split hold it to about 3% at most (Table 8g); it does no measured harm; the caps bound its room; renewal re-tests it on new runs only |
-| A weak test | A real gain in a quiet project never shows | Stated, with numbers (Table 8g); the item retires by its clock, the safe direction; you can overturn or mark the rule |
+| A weak test | A real gain in a quiet project never shows | Stated, with numbers (Table 8g); the item retires by its clock, the safe direction for the gain bar; you can overturn or mark the rule |
+| A weak harm test | A lesson that lowers success passes the no-harm bar (53% for a 15-point harm, against 57% for a harmless one) | Stated (Table 8g); the no-harm bar rests on provenance, not the test: only a lesson quoting one of your own corrections whole, in its project, served to workers only, authorising nothing, one tap from overturn; a large harm may retire it |
 | A confounded arm | Brief length decides who is served | The arm is drawn at dispatch and fixed (intent to treat); carriage is recorded beside it; under one half carried, the item is not tested |
 | A coordinator moves a fact | Reviews, fix links or item run ids shift a run's label | S5, S7 and S8 read unmeasured for an item on a run whose coordinator was served it; in version 1 no coordinator is served an automatic item |
-| A blind watch | S6 reads "no stall" while the stall watch was off | S6 reads unmeasured for any stretch without a judged mark |
+| A blind watch | S6 reads "no stall" while the stall watch was off | S6 reads unmeasured for any active stretch without a judged mark; idle and terminal stretches are outside the watch and not counted (Table 8a); a stall during a fix round while the run reads `awaiting-review` is not seen (section 8.7) |
 | Decide rather than ask | A lesson buys a gain by teaching sessions to ask less, so fewer corrections are seen | Named, not shown; S8 still reads your corrections on what reaches you; the record shows the shown-only measures; the Overlord may hold it |
-| A hold misses an important item | A paraphrase passes the command flag and the topic list | No authority, fencing below SAFETY, workers in its project only, harm retires it, the Overlord's review, your digest (section 8.6) |
+| A hold misses an important item | A paraphrase passes the command flag and the topic list | No authority, fencing below SAFETY, workers in its project only, a large harm may retire it, the Overlord's review, your digest (section 8.6) |
 | A coordinator's text taken as yours | A picked option or accepted recommendation becomes a lesson of yours | The mark is offered only on text recorded as typed by your signed-in actor (H29); automatic lessons are never `operator` |
 | Your rule overridden | The Overlord or the measure retires a lesson of yours | Neither can: only you retire an `operator` lesson; the Overlord may only raise an item |
 | Growth | The learned section grows like skill text did | It lives inside the anchor's existing ceiling and the brief's existing cap; whole lines drop |
 | A child keeps a removed lesson | A worker is served a lesson removed for the rest of its wave | Stated as the limit (section 7.1); the removal reaches it at its next dispatch |
 | Nothing reaches top-level sessions | The `anchor-slot` lane stays dark | Nothing does guard it: until you arm that lane, top-level sessions get no learned items (section 7.1). The build split names it as delivery's precondition, and the auto-start amendment (#4073) proposes to arm it at your consent |
-| Your words copied out of the private store | A lesson from a message rides a stored brief as text, or a procedure picks up a quote from a run | A message lesson rides only as a reference, after your publish (section 4.5); the drafter's read omits rendered mail bodies; rules 6 and 7 and the 12-word match refuse the rest |
-| A leak of a private name | A learned item reaches a public repository through a worker | Items live in `coord.db`, your words in the private store; the private-name check at every scope, at entry and at every serving; only you widen; CI's scan on any promotion |
+| Your words copied out of the private store | A lesson from a message rides a stored brief as text, or a procedure picks up a quote from a run | A message lesson rides only as a reference, after your publish (section 4.5); the drafter's read omits rendered mail bodies; rules 6 and 7 apply; the 12-word match (PR 7) is a backstop that misses a message under 12 words and a paraphrase; a session's own restatement of a served line is a residual (section 8.7) |
+| A leak of a private name | A learned item reaches a public repository through a worker | Items live in `coord.db`, your words in the private store; the private-name check at every scope, at entry and at every serving, where a hit or an unreadable list drops the line; only you widen; CI's scan on any promotion |
 | Authority creep | A learned item tells a session to run an operator-only act | The command flag holds it for you, the fixed header, the SAFETY tier above everything |
 | Gaming the measure | Served sessions move the outcomes the test reads | Server-written facts, unmeasured where a coordinator could move them; the arm fixed at dispatch; no items for reviewers or the auditor; the drafter blind to the arms; the Overlord only narrows; residuals named (section 8.7) |
 | A slow or wrong label | S7's 14-day window delays verdicts; an unlinked follow-up fix is missed | `pending` is never read as success; the coordinator's fix link at run open; the miss is named in Table 8a |
@@ -1144,8 +1177,8 @@ After rebrand phase 3 lands, guards first. Each pull request ships in shadow beh
 
 | # | Pull request | What it carries | Needs first |
 |---|---|---|---|
-| 1 | Guards | The L0 lists (kinds, the `start` trigger, the answer words, the bars, hold reasons, refusal words, dismissal reasons); as pure deciders, each with a test that goes red when it is removed: the success label `runSuccess` with its per-item unmeasured rules, the effect test with its fixed looks, split threshold, minimum sample and carry rate, the arm draw (intent to treat), the ladder's move decider (which never moves a Table 8d entry, never acts on `too-few`, and never lets an Overlord op move an entry up or touch a lesson of yours), the command flag over command-shaped spans and the topic word list (each flags, never refuses), the word-overlap decider, and the mark rule (whole, typed, signed in, not cut) | nothing |
-| 2 | Recorders | The tick door records the signed-in actor and whether the answer was typed or an option picked; the digest correction door records the signed-in actor; the success recorder for S7 (`run_followups`, and the fix link a coordinator sets at run open); the run link of an ask, approval or call for S8; the stall watch's judged mark per run per sweep for S6 | nothing |
+| 1 | Guards | The L0 lists (kinds, the `start` trigger, the answer words, the bars, hold reasons, refusal words, dismissal reasons); as pure deciders, each with a test that goes red when it is removed: the success label `runSuccess` with its per-item unmeasured rules, the effect test with its fixed looks, split threshold, minimum sample and carry rate, the arm draw (intent to treat), the ladder's move decider (which never moves a Table 8d entry up, reads `too-few-carried` as `too-few` on every clock, never moves up on `too-few`, keeps a gain-bar renewal below the bar live un-renewed and retires it on two of its last three, and never lets an Overlord op move an entry up or touch a lesson of yours), the command flag over command-shaped spans and the topic word list (each flags, never refuses), the word-overlap decider, and the mark rule (whole, typed, signed in, not cut) | nothing |
+| 2 | Recorders | The tick door records the signed-in actor and whether the answer was typed or an option picked; the digest correction door records the signed-in actor; the success recorder for S7 (`run_followups`, and the fix link a coordinator sets at run open); the run link of an ask, approval or call for S8; the stall watch's judged mark per active run per sweep for S6; a reader of review runs closed `done` for S5 | nothing |
 | 3 | The store and the door | `practice_entries` first created with the three kinds, `practice_exposures`, `practice_events`, the store's one apply step, §9.7's practice door with the Overlord's hold, release and retire ops, and the check pass of Table 5b, which stands in for the replay for `start`-trigger entries (LS12). It advertises this spec's own capability word, `learned-v1`, never `practice-v1`, which stays W4b's word for the playbook's practice entries and their 60-day replay | 1 |
 | 4a | Lessons from answers and corrections | Your mark on a typed answer or a digest correction (on PR 2's recorders), the publish sheet, the Lessons tab; these words are already in `coord.db` and may ride as text | 2, 3 |
 | 4b | Lessons from messages to the Overlord | Your mark on a message to the Overlord, the reference and span storage, the rendered read; the wipe, pause and exclude wiring and the privacy journal's learning events | 4a; the private store's messages (Overlord W1, built); the learning controls and the journal's events (Overlord W4) |
@@ -1219,13 +1252,19 @@ For the build, not this spec:
 - each guard in pull request 1 ships with a test that goes red when the guard is deleted;
 - `runSuccess` is a pure decider with a table test over every combination of true, false and unmeasured facts and the
   14-day window, pinning that unmeasured is never read as failure or success, and that S5, S7 and S8 read unmeasured
-  for an item on a run whose coordinator was served it, and S6 for a stretch with no judged mark;
+  for an item on a run whose coordinator was served it, and S6 for an active stretch with no judged mark, while an idle
+  or terminal stretch is never read as unmeasured and a hold verdict counts as judged;
 - the effect test is pinned against fixed tables with known Fisher values, including the minimum sample, the
   one-sided direction, the fixed looks, the split threshold and the worked example of section 8.5;
 - the arm draw is pinned as intent to treat: a `not-carried` or pointer-only run stays in its drawn arm, and an item
-  under one half carried answers `too-few-carried`;
+  under one half carried at a look, over the served-arm runs counted there, answers `too-few-carried`;
 - the ladder's move decider is table-tested so that no row of Table 8d ever moves up without your actor, nothing goes
-  live or renews on `too-few`, and no Overlord op ever moves an entry up or holds or retires a lesson of yours;
+  live or renews on `too-few` or `too-few-carried`, a canary with no verdict retires at 90 days whatever its looks, a
+  gain-bar renewal below the bar stays live un-renewed and two of the last three retire it, an overturned clock
+  retirement restarts the 90-day clock and its looks, and no Overlord op ever moves an entry up or holds or retires a
+  lesson of yours;
+- the private-name check at serving is table-tested: a hit or an `unreadable` list drops the line and records
+  `egress-refused`, and a `none` list serves;
 - the automatic ladder runs in shadow over recorded runs before its row goes live, and its record of every move it
   would have made is read before arming;
 - a brief, an anchor and a card composed with a lesson from a message to the Overlord carry its reference line and
@@ -1265,6 +1304,12 @@ none - a design spec that ships no behaviour; each build pull request carries it
 - **Look:** one test of an item, at 30, 60 or 90 counted runs, never between.
 - **Gain bar, no-harm bar:** the two tests that move an item from canary to live (Table 8c).
 - **Too few:** a look below the minimum sample; never read as no harm.
+- **Carry rate:** the share of served-arm runs counted at a look whose brief carried the item's own line.
+- **`too-few-carried`:** a look whose carry rate is under one half; it tests nothing, and every clock reads it as too
+  few.
+- **No harm, quiet:** a look with the sample that finds neither a gain nor harm answers `no-harm` for a no-harm-bar item
+  (it moves the item) and `quiet` for a gain-bar item (it moves nothing). Either means harm was not detected, not that
+  there is none.
 - **Hold:** a flag that stops an entry moving up; set by Table 8d or by the Overlord.
 - **Overturn:** your one tap that undoes an automatic move or an Overlord act.
 - **The manual set:** what stays yours, Table 8d.
@@ -1318,7 +1363,8 @@ learning (section 8.5).
   requiring an edit before `operator` would make you change words you already agree with.
 - **LS15, what success is.** A work run succeeds when its pull request merged at the head the server verified, its
   required checks green, with no dequeue, accepted at review with at most one fix round, no stall past the first check,
-  no revert or follow-up fix of its change within 14 days, and no correction or decline from you on it (Table 8a). A
+  no revert or follow-up fix of its change within 14 days, and no digest correction from you on it (a correction typed
+  as an item answer is not read yet: Later) (Table 8a). A
   fact a coordinator can move reads unmeasured for an item on a run whose coordinator was served it, and the stall fact
   reads unmeasured wherever its watch was off. Recommended: yes. Merged alone is the unlabelled experience the research
   warns makes agents worse; the worker's suite line is the worker grading itself; a review's text is written by a
@@ -1336,12 +1382,15 @@ learning (section 8.5).
   and fixed whatever the brief carried; looks at 30, 60 and 90 counted runs only, with the 0.10 split across them
   (0.033 at each); at least 6 runs in each arm; a gain is a one-sided Fisher exact test on the success rate with at
   least 5 points; harm is the same test the other way, on the success rate alone; too few runs is never no harm; lessons
-  quoting your repeat corrections go live on no harm, in their project, after the minimum sample; 90 days in canary;
-  renewal 45 days after the last verdict on new runs only; a one-day window for the Overlord's review of each move up.
-  Recommended: start there, then set the numbers from the shadow period's record. Be clear what it buys (Table 8g): a
-  no-effect item goes live by chance about 1 to 3% of the time, but at 3 to 5 runs a week a real 15-point gain shows
-  only about one time in twenty-five, so most automatic items in a quiet project will retire by their clock. A test at
-  every run would let a no-effect item through one time in five or more; no minimum sample would move items on noise;
+  quoting your repeat corrections go live when no harm is found, in their project, after the minimum sample; 90 days in
+  canary, a clock on the state; renewal 45 days after the last verdict on new runs only, a gain-bar renewal below the
+  bar left live un-renewed and retired on two of its last three; a one-day window for the Overlord's review of each
+  move up. Recommended: start there, then set the numbers from the shadow period's record. Be clear what it buys
+  (Table 8g): a no-effect item goes live by chance about 1 to 3% of the time, but at 3 to 5 runs a week a real 15-point
+  gain shows only about one time in twenty-five, so most automatic items in a quiet project will retire by their clock;
+  and one look catches a 15-point harm only about one time in twenty-five too, so the no-harm bar rests on where the
+  lesson comes from, not on the test. A test at every run would let a no-effect item through about one time in ten at
+  5 runs a week and one in five at 10 or more; no minimum sample would move items on noise;
   a 50 to 50 split would reach verdicts faster but withhold a good item from half the runs; a longer canary would
   serve unproven items longer.
 
@@ -1406,6 +1455,18 @@ Review tab, now in Figure 7 and PR 6, and C12's glossary words):
 - **R-e, small coherence items.** A held entry goes on to canary at your approve while your publish of a proposal from
   your words is live at once; "S1" and "S2" name both §9.2's feeds and two success facts; Where things stand carries a
   fourth part; the glossary lacks canary, shadow, practice lane, landing line and digest line.
+
+**Residuals the sixth design review named, left as they are** (advisory; the build plan weighs each):
+
+- **R-f, what keeps an item under test in a brief.** The carry-rate gate is this design's named trade, and the claim
+  that a room-starved project rarely tests rests on one sampled brief. Nothing yet keeps an item under test in a brief
+  at all: items under test rank after your lessons, and the full form needs 270 bytes. For the build plan: rank items
+  under test ahead of live ones within the section, or say outright that a room-starved project does not test, and
+  report the carry rate in shadow so LS10 can be revisited with data.
+- **R-g, three loose ends.** A lesson quoting your corrections whose audience is mostly a coordinator's conduct: in
+  version 1 it is served to workers only, so say in section 8.7 what that means for it. Section 8.7's residuals do not
+  name a worker's own mail and replies as a way an item can move S6. The Overlord's "raise an item" on a lesson of
+  yours is the parent design's `raise-item` act, not a new practice-door op, and Table 8c should name that act.
 
 ---
 
