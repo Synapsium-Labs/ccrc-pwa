@@ -3961,7 +3961,7 @@ coordinator now**. If the owner or its coordinator changed between the composer'
 the text is kept, and the composer asks again, with Send off until it has the answer. The text is kept in this tab as it is
 typed, with its section, per version of the document. It comes back when the composer is opened again on that version, and its
 section wins over the page's place, which the composer says. On a new commit of the branch it comes back only where its
-section's own source is unchanged, at the section's new lines if they moved; a change inside the section opens it empty. An accepted send clears it; a send the
+section's own source is unchanged and the headings above it are the same, at the section's new lines if they moved; a change inside the section opens it empty. An accepted send clears it; a send the
 server refused keeps it. When no answer came back, or one that could not be read, the composer says it is not known whether the comment was
 sent and keeps the text: sending it unchanged cannot make a second comment, and an edit first is warned that it may; the warning
 holds across a later refusal and across closing and reopening the composer, until a send is accepted, and across a new commit

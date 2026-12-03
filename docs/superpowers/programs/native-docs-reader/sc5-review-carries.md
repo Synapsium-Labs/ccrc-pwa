@@ -12,13 +12,15 @@ over several files says so.
 - A tab whose store refuses a write says so in the composer ("This tab cannot keep your text, so it is lost if the composer
   closes."), and the refused write is not taken as written (M3).
 - Two project directories that are checkouts of one repository keep two drafts (M4).
-- On a new commit, the composer keeps the text where its section's own bytes are unchanged, at the section's new lines if they
-  moved; a send whose outcome was unknown always warns that it may have arrived, and a send on the new commit takes a new id
-  (item 8, D-9281). A draft an older build kept is not read.
+- On a new commit, the composer keeps the text only where its section's own bytes are unchanged and the headings above it are
+  the same, at the section's new lines if they moved; where more than one section reads the same it asks the person to check
+  the section; a send whose outcome was unknown always warns that it may have arrived, and a send on the new commit takes a new
+  id (item 8, D-9281). A draft an older build kept is not read.
 - A Revoke started in the desk's Page details keeps going when the panel closes: opened again, the list shows it under way, or
   the sentence its failure left, and one page's revoke never shows on another page (item 5).
-- An open desk Page details on a document that is still opening, did not open, or is too large says why there is no Print and
-  no Comment, in one sentence that leaves when the document arrives (item 6).
+- An open desk Page details on a document that is still opening, did not open, or is too large to show whole says why there is
+  no Comment, and no Print where none is drawn, in one sentence that leaves when the document arrives; a page that shows the
+  document whole, or a settled page that is not Markdown, says nothing of the kind (item 6, fix rounds 1 and 2).
 - Under a coarse pointer, when the desk row runs out of room, View on GitHub moves into Page details, first in the open panel,
   so the page's name keeps more room; under a mouse nothing changed (item 7, D-9282).
 - The README says what a new commit keeps (two sentences, agreed with the run that held the file).
@@ -92,16 +94,20 @@ How red was measured: for F2 and F4 the code was changed before the new cases fi
 What each case pins:
 - F1: the decider's four answers for a too-large file and a draft read by range, with Print drawn and without; and the open
   panel drawing "This document is too large to show whole here, so Comment is not offered." with the real Print control under
-  it. The case provides the print control to the head itself. It does not drive the screen into publishing one, because the
-  screen publishes a print source only through the reader's blocks job, which needs a reader rig the head tests do not have.
-- F2: in the words file, sequence A (equal bytes under two parents: the path picks), sequence B (the chosen bytes moved under
-  another parent: empty), the tie (two equal sections under one parent, neither at the old lines: the text on the nearest,
-  marked), the old lines winning over a nearer match, and the older stored shape not read. Through `DocComments`: the tie's
-  note in place of the "chosen then" note, and sequence A.
+  it. The case provides the print control to the head itself. (Corrected in fix round 2: the reason given here, that the screen
+  publishes a print source only through the reader's blocks job, was wrong; the plain view's parts publish one, and fix round 2
+  pins that real path.)
+- F2: in the words file, sequence A (a template block under two parts, Part A's edited: Part B's equal block is another
+  section, so the text opens empty), sequence B (the chosen block unchanged but farther from the old lines than an equal block
+  under the other part: the path still picks the chosen one), the tie (two equal sections under one parent, neither at the old
+  lines: the text on the nearest, marked), the old lines winning when another section reads the same, and the older stored
+  shape not read. Through `DocComments`: the tie's note in place of the "chosen then" note, and sequence A. (Sequence A and B
+  are worded as their cases pin them since fix round 2.)
 - F3: a failed headings job leaves the stored draft as it was (the case reads the store after the failure), the box off and
   empty, and "The sections could not be listed."; reopening with a job that succeeds brings the text and its warning back.
 - F4: a lone CR and a CRLF count lines as the headings job does.
-- F5: the row's View on GitHub focused, stage 4 reached with the panel open: the panel's link holds the focus.
+- F5: the panel's View on GitHub focused at stage 4: a probe that ends at stage 4 again leaves the focus on the panel's link, and
+  the stage moving back takes it to the row's link.
 - F6: under a fine pointer a change of GitHub's own row nodes starts the probe; under a coarse one (the control) it does not.
 - F7: at stage 4 on a tree GitHub refuses, the refusal reads in the open panel and nowhere in the row.
 - F8: the SC4 note's mechanism sentence is now exact, and says which case pins what: the Chrome cases pin what the reader sees,
@@ -117,7 +123,41 @@ Left open (each in the plan's Later list):
 - A focused row GitHub link moved at stage 4 while Page details is closed loses the focus: no link is drawn then
   (`x6-f1-fu-desk-github-focus-carry`, otherwise done).
 - A listing page under a coarse pointer tries stage 4 and draws stage 3 (`x6-f1-fu-desk-listing-coarse-stage`).
-- Under a coarse pointer a change of GitHub's own row nodes starts no probe (`x6-f1-fu-desk-github-coarse-probe`).
-- The Docs index's unscoped artifact list holds no page stay (`x6-f1-fu-index-revoke-stay`).
+- Under a coarse pointer a change of GitHub's own row nodes, the may-differ note's included, starts no probe
+  (`x6-f1-fu-desk-github-coarse-probe`).
+- The Docs index's unscoped artifact list held no page stay; fix round 2 gives it one, and that Later id is dropped.
+
+## Fix round 2 (review 4798)
+
+`main` was merged first (`f7bb7f57fc`). The third number issued to this wave stays unused: every ruling amends D-9281,
+D-9282 or D-9262's items 5 and 6.
+
+| Commit | Findings | What it measured |
+|---|---|---|
+| `83a5a6cd0c` | F1, F4, F9 | red first: desk head 5 of 77 (the image, the file with no preview and the PDF on the screen, the decider, the old decider case on the new signature); the large Markdown case passed before the change, and its red is W91-M45. Green: desk head 77, layout row 15, compact head (jsdom) 57. Mutations W91-M42 to W91-M45 |
+| `2e9368c439` | F2, F3 (b), F10, F11, F7 (1) | red first: sheet 1 of 93 (the tie's close and reopen with the select untouched). Green: words 69, sheet 93, composer back 14. Mutations W91-M46 to W91-M49 |
+| `48c085fd2e` | F6 | red first: artifact list 1 of 39. Green: artifact list 39. Mutation W91-M50 |
+
+What each case pins:
+- F1: on the real screen at a desk width, an open Page details says no sentence on an image (its image drawn), on a file with
+  no preview (its Download drawn, nothing more asked for) and on a PDF over the file cap that the page draws whole (read by
+  range, not by the file route); on a Markdown file over the cap, read by range and shown by parts, it says only that Comment
+  is not offered, over the Print those parts publish. The decider's answers for each arm are pinned beside them.
+- F2: the tie, then a close and a reopen on the same version with the select untouched: the check note again, never "chosen
+  then"; a pick of another section and a pick back: no check note; a close and a reopen after the pick: no mark kept.
+  `draftNoteFor`'s answers are pinned in the words file.
+- F3 (b): the old lines win while another section reads the same, and the mark is set. F3 (a) stays a residual (D-9281).
+- F6: a failed Revoke's sentence on the index's list is gone after the index is left and opened again.
+- F9: `githubLeavesRowFor`'s two answers; the mark's arm under a fine pointer is W91-M37's.
+- F11: two paths that differ only in an outer heading are other sections (W91-M49). F7 (1): a section moved unchanged under
+  another parent opens empty; with no path check at all it goes red with sequence A and B and F11's case (words 4 of 69).
+
+What changed in an existing case: the words file's "the old lines win, and needs no check" now expects the mark (F3 (b)); the
+artifact list's "a Revoke that fails while the list is unmounted" now uses a page's list held by the page's stay, since
+unmounting the index's list is leaving the index; planted drafts in the sheet file carry the mark.
+
+Left open: a Markdown file over the cap whose bytes are not UTF-8 is drawn whole as plain text and still says it is too large to
+show whole (D-9262's item 6 amendment); the chosen section edited while an identical one stands moves the text to it unmarked
+(D-9281, F3 (a)).
 </content>
 </invoke>
