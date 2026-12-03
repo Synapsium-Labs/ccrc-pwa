@@ -100,11 +100,13 @@ describe('journalWords: the timeline\'s time, day and gap words (desktop polish 
     expect(dayWord(null, NOW)).toBe('No time recorded');
   });
 
-  it('a gap says it is a gap, with its span when the journal measured one, never silence', () => {
+  it('a gap says it is a gap in the box\'s record, with its span when the journal measured one, never silence', () => {
+    // The journal's gaps are box-wide, so the line says whose record it is (review fix round 1, F1); the span is the
+    // fleet's one size spelling, `humanBytes` (F5).
     const base = { at: NOW, gen: 'g', detail: 'd' } as const;
-    expect(gapLine({ ...base, reason: 'shrank', lostFrom: 4_096, lostTo: 6_656 })).toBe('Gap in the record · 2.5 KB lost');
-    expect(gapLine({ ...base, reason: 'shrank', lostFrom: 0, lostTo: 300 })).toBe('Gap in the record · 300 bytes lost');
-    expect(gapLine({ ...base, reason: 'rotated-away', lostFrom: null, lostTo: null })).toBe('Gap in the record · size unknown');
+    expect(gapLine({ ...base, reason: 'shrank', lostFrom: 4_096, lostTo: 6_656 })).toBe("Gap in the box's record · 3 kB lost");
+    expect(gapLine({ ...base, reason: 'shrank', lostFrom: 0, lostTo: 300 })).toBe("Gap in the box's record · 300 B lost");
+    expect(gapLine({ ...base, reason: 'rotated-away', lostFrom: null, lostTo: null })).toBe("Gap in the box's record · size unknown");
     for (const r of LIFECYCLE_GAP_REASONS) expect(GAP_REASON_WORD[r], `no word for gap reason ${r}`).toBeTruthy();
   });
 

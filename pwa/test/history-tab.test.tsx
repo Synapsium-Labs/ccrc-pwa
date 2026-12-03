@@ -77,16 +77,63 @@ describe('HistoryTab', () => {
     expect(document.querySelector('.htl-corr[data-corr="disagrees"]')!.textContent).toBe('disagrees');
   });
 
+  it('marks a disagreement at rest: the row carries it for the dot, and says it to a screen reader', async () => {
+    // Review fix round 1 (F2): with twenty rows closed, nothing else would say which one disagrees. The mark is drawn
+    // (history-timeline.css) and spoken; no visible word is added at rest.
+    stub({
+      events: [
+        ev({
+          uid: 'x',
+          obs: { cg: 'supervisor', cgraw: '0::/app.slice/claude-session@x.service', pid: 1, ppid: 1, pane: null, paneWhy: null, tty: false, ssh: null },
+          dec: { surface: 'pwa', actor: null, reason: null, crosspool: null },
+        }),
+        ev({ uid: 'y', at: T0 + 1_000 }),
+      ],
+      gaps: [],
+    });
+    tab();
+    await waitFor(() => expect(document.querySelectorAll('.htl-event')).toHaveLength(2));
+    const [disagrees, agrees] = [...document.querySelectorAll('.htl-event')];
+    expect(disagrees!.getAttribute('data-corr')).toBe('disagrees');
+    expect(disagrees!.querySelector('.htl-detail'), 'still closed').toBeNull();
+    const spoken = disagrees!.querySelector('.htl-head .sr-only.htl-said-corr');
+    expect(spoken?.textContent, 'the disagreement is said at rest').toBe('disagrees');
+    expect(agrees!.hasAttribute('data-corr'), 'an agreeing row carries no mark').toBe(false);
+    expect(agrees!.querySelector('.htl-said-corr')).toBeNull();
+  });
+
   it('renders a gap as a stretch of the timeline with its span, not silence (D6)', async () => {
     stub({ events: [ev()], gaps: [gap({ lostFrom: 4_096, lostTo: 6_656 })] });
     tab();
     await waitFor(() => expect(document.querySelector('.htl-gap')).not.toBeNull());
     const hole = document.querySelector('.htl-gap')!;
-    expect(hole.querySelector('.htl-sentence')!.textContent).toBe('Gap in the record · 2.5 KB lost');
+    // The journal's gaps are the box's, not this session's (review fix round 1, F1), and its size is the fleet's one
+    // size spelling (F5).
+    expect(hole.querySelector('.htl-sentence')!.textContent).toBe("Gap in the box's record · 3 kB lost");
     // Its reason and the journal's own line are one tap away, on the same control as an event's.
     open(hole);
     expect(hole.querySelector('.htl-detail')!.textContent).toContain('The journal shrank');
     expect(hole.querySelector('.htl-detail')!.textContent).toContain('generation shrank below its cursor');
+  });
+
+  it('an opened event and an opened gap show the exact time in plain view', async () => {
+    // Review fix round 1 (F3): a touch or keyboard reader has no hover, so the exact time is drawn once a row is open.
+    stub({ events: [ev()], gaps: [gap()] });
+    tab();
+    await waitFor(() => expect(document.querySelector('.htl-gap')).not.toBeNull());
+    const row = document.querySelector('.htl-event')!;
+    const hole = document.querySelector('.htl-gap')!;
+    open(row);
+    open(hole);
+    const when = (el: Element): string | null | undefined => el.querySelector('.htl-detail .htl-when')?.textContent;
+    const stamp = (ms: number): string => {
+      const d = new Date(ms);
+      const pad = (n: number): string => String(n).padStart(2, '0');
+      return `${pad(d.getHours())}:${pad(d.getMinutes())} · ${d.getDate()} ${d.toLocaleString('en', { month: 'short' })} ${d.getFullYear()}`;
+    };
+    expect(when(row)).toBe(stamp(T0));
+    expect(when(hole)).toBe(stamp(T0 + 60_000));
+    expect(row.querySelector('.htl-detail .htl-when')!.closest('.sr-only'), 'drawn, not only spoken').toBeNull();
   });
 
   it('renders an unmodelled act with its preserved token, never a blank cell', async () => {
@@ -157,7 +204,7 @@ describe('the timeline: one sentence per event, grouped by day', () => {
     }));
     expect(days).toEqual([
       { heading: 'Tue 8 Dec', rows: ['Created'] },
-      { heading: 'Yesterday', rows: ['Held', 'Gap in the record · size unknown', 'Released'] },
+      { heading: 'Yesterday', rows: ['Held', "Gap in the box's record · size unknown", 'Released'] },
       { heading: 'Today', rows: ['Started'] },
     ]);
     expect(document.querySelector('.htl-day')!.tagName).toBe('H3');

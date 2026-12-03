@@ -23,6 +23,7 @@ import {
 } from '../../../shared/api';
 import { elapsedShort } from '@overlord/ui';
 import { dayKey } from '../lib/clock';
+import { humanBytes } from '../lib/format';
 
 /** The operator's word for each act. `unknown`'s cell is the no-token
  *  fallback only — `actWord` below prefers the preserved `badact` — but the
@@ -89,8 +90,9 @@ export function agoWord(at: number | null, now: number): string {
   return ago === null ? 'just now' : `${ago} ago`;
 }
 
-/** '14:05 · 12 Aug 2026' — the exact stamp, on hover and to a screen reader beside the short one, and in an opened
- *  event. `null` = the line carried no readable time (never 0, which is a date, not an absence). */
+/** '14:05 · 12 Aug 2026' — the exact stamp: on hover and to a screen reader beside the short one at rest, and in plain
+ *  view in an opened event or gap, for a reader with no hover. `null` = the line carried no readable time (never 0,
+ *  which is a date, not an absence). */
 export function exactWhen(at: number | null): string {
   if (at === null) return 'no time recorded';
   const d = new Date(at);
@@ -119,14 +121,13 @@ export const GAP_REASON_WORD: Record<LifecycleGapReason, string> = {
   unknown: 'The journal could not be placed in order.',
 };
 
-const bytesWord = (n: number): string =>
-  n < 1024 ? `${n} bytes` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1024 * 1024)).toFixed(1)} MB`;
-
-/** A gap's one line: it is a gap, and its span when the journal measured one (`lostFrom`/`lostTo` are byte offsets,
- *  `null` together when the range could not be bounded). A gap is never silence (D6). */
+/** A gap's one line: it is a gap, whose record it is in, and its span when the journal measured one, in the fleet's one
+ *  size spelling (`lostFrom`/`lostTo` are byte offsets, `null` together when the range could not be bounded). The
+ *  journal's gaps are the box's, not one session's: the read filters events by session but answers every gap, which
+ *  carries no session. So the line says the box's record, never this session's. A gap is never silence (D6). */
 export function gapLine(gap: LifecycleGap): string {
-  const span = gap.lostFrom !== null && gap.lostTo !== null ? `${bytesWord(Math.max(0, gap.lostTo - gap.lostFrom))} lost` : 'size unknown';
-  return `Gap in the record · ${span}`;
+  const span = gap.lostFrom !== null && gap.lostTo !== null ? `${humanBytes(Math.max(0, gap.lostTo - gap.lostFrom))} lost` : 'size unknown';
+  return `Gap in the box's record · ${span}`;
 }
 
 /** An opened gap's reason sentence; a reason token this build does not know reads as the unknown one. */

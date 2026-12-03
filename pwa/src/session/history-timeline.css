@@ -7,12 +7,28 @@
    refused in the attention amber, failed in the dead red, an intent as a hollow ring, an unmodelled outcome in the
    tertiary ink. The outcome is in the sentence's words as well, so no outcome is read out of colour alone.
 
-   A row's control is one button, the dot, the sentence and the short time; 44px tall on a phone. An opened event is a
-   raised panel under it, where what was observed and what was declared stand side by side (R3) and a disagreement
+   A row's control is one button, the dot, the sentence and the short time; 44px tall on a phone. A disagreement is
+   marked at rest by a notch in the attention tone at the dot's corner. An opened row is a raised panel under it, its
+   exact time first; in an event, what was observed and what was declared stand side by side (R3) and a disagreement
    wears the attention pair, as the old rows did.
 
+   The timeline scrolls on its own, under the sheet's title, so opening on the newest event never scrolls the title
+   away. Its cap leaves the panel's own furniture (grabber, eyebrow, title, padding) room within the panel's cap, and
+   it reaches a ring's width past its content on every side, as the sheet's body does, so no focus ring is clipped.
+
    GROUNDS: `.htl` repeats the sheet's own ground beside its ink, and the opened panel paints --bg-raised beside its
-   ink, so the contrast audit measures every ink here, the dots' included, through the named-ancestor route. */
+   ink, so the contrast audit measures every ink here, the dots' and the mark's included, through the named-ancestor
+   route. */
+.htl-scroll {
+  max-height: calc(100dvh - var(--sp-12) - var(--safe-top) - 10rem);
+  margin: calc(-1 * var(--sp-1));
+  padding: var(--sp-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@media (min-width: 900px) {
+  .htl-scroll { max-height: calc(100dvh - 2 * var(--sp-8) - 10rem); }
+}
 .htl {
   --htl-dot: 10px;
   list-style: none;
@@ -103,6 +119,21 @@
   color: var(--ink-tertiary);
   background: var(--bg-sheet);
 }
+/* A disagreement at rest: a small notch in the attention tone on the dot's top right corner, drawn by the row's control
+   (the dot sits at its start, centred), filled by a border in `currentColor` as the dots are. The word is said to a
+   screen reader beside the sentence; nothing is added in plain view. */
+.htl .htl-event[data-corr='disagrees'] .htl-head::after {
+  content: '';
+  position: absolute;
+  top: calc(50% - var(--htl-dot) / 2 - 3px);
+  left: calc(var(--htl-dot) - 3px);
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
+  border: 3px solid currentColor;
+  border-radius: 50%;
+  color: var(--status-attention-text);
+}
 
 /* An opened event: a raised panel under its control, indented past the line. */
 .htl .htl-detail {
@@ -117,6 +148,8 @@
   min-width: 0;
 }
 .htl-detail p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+/* The exact time, in plain view for a reader with no hover. */
+.htl-detail .htl-when { color: var(--ink-tertiary); font-variant-numeric: tabular-nums; }
 /* The two identity families, side by side, never merged into a "who" (R3). */
 .htl-detail .htl-who { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-3); }
 .htl-detail .htl-obs, .htl-detail .htl-dec { font-family: var(--family-mono); color: var(--ink-secondary); }

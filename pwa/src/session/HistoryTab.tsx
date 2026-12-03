@@ -8,15 +8,18 @@
 // never merged into a "who" (operator ruling R3 — nothing computes one);
 // journalWords' one door relates them, and a `disagrees` wears its own
 // colour (`data-corr`, history-timeline.css) — a fact the operator sees,
-// never a silently picked winner. Gaps ride in the same answer and render as
-// a dashed stretch of the line with their span, not as silence (D6).
+// never a silently picked winner. A disagreement is marked at rest as well,
+// beside its dot and in words to a screen reader, so a closed row still says
+// it. Gaps ride in the same answer and render as a dashed stretch of the line
+// with their span, not as silence (D6).
 //
 // NO DECISIONS (the pwa wave is L4): every word comes from journalWords/L0,
 // every fact from the wire, and this component's own logic is fetch-on-open,
 // an interleave sort, the day grouping and which events are open. It
 // re-fetches each time it opens — history grows while the sheet is closed,
 // and a stale timeline defeats the point — and it opens scrolled to the
-// newest event.
+// newest event. The timeline scrolls on its own under the sheet's title, so
+// the title stays in view.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { LifecycleGap, LifecycleQueryResult, MirroredLifecycleEvent } from '../../../shared/api';
@@ -30,7 +33,8 @@ import {
 } from './journalWords';
 import './history-timeline.css';
 
-/** The short time an event shows at rest, with the exact one on hover and, in its place, to a screen reader. */
+/** The short time a row shows at rest, with the exact one on hover and, in its place, to a screen reader. An opened
+ *  row draws the exact one in plain view too (`Row`). */
 function When({ at, now }: { at: number | null; now: number }): ReactNode {
   const exact = exactWhen(at);
   return (
@@ -41,24 +45,35 @@ function When({ at, now }: { at: number | null; now: number }): ReactNode {
   );
 }
 
-/** One row of the timeline: its control (dot, sentence, time) and, while open, what it holds. The same control
- *  folds it again; a button, so Enter and Space work as a tap does. */
-function Row({ kind, outcome, sentence, at, now, children }: {
-  kind: 'event' | 'gap'; outcome?: string; sentence: string; at: number | null; now: number; children: ReactNode;
+/** One row of the timeline: its control (dot, sentence, time) and, while open, the exact time in plain view and what
+ *  the row holds. The same control folds it again; a button, so Enter and Space work as a tap does. A disagreeing row
+ *  carries `data-corr` for its mark beside the dot, and says the word to a screen reader at rest. */
+function Row({ kind, outcome, disagrees = false, sentence, at, now, children }: {
+  kind: 'event' | 'gap'; outcome?: string; disagrees?: boolean; sentence: string; at: number | null; now: number;
+  children: ReactNode;
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const detailId = useId();
   return (
-    <li className={kind === 'event' ? 'htl-event' : 'htl-gap'} data-outcome={outcome}>
+    <li
+      className={kind === 'event' ? 'htl-event' : 'htl-gap'} data-outcome={outcome}
+      data-corr={disagrees ? 'disagrees' : undefined}
+    >
       <button
         type="button" className="htl-head" aria-expanded={open} aria-controls={open ? detailId : undefined}
         onClick={() => setOpen((o) => !o)}
       >
         <span className="htl-dot" aria-hidden="true" />
         <span className="htl-sentence">{sentence}</span>
+        {disagrees && <span className="sr-only htl-said-corr">{CORROBORATION_WORD.disagrees}</span>}
         <When at={at} now={now} />
       </button>
-      {open && <div className="htl-detail" id={detailId}>{children}</div>}
+      {open && (
+        <div className="htl-detail" id={detailId}>
+          <p className="htl-when">{exactWhen(at)}</p>
+          {children}
+        </div>
+      )}
     </li>
   );
 }
@@ -66,7 +81,10 @@ function Row({ kind, outcome, sentence, at, now, children }: {
 function EventRow({ ev, now }: { ev: MirroredLifecycleEvent; now: number }): ReactNode {
   const corr = eventCorroboration(ev);
   return (
-    <Row kind="event" outcome={outcomeTone(ev.outcome)} sentence={eventSentence(ev.act, ev.badact, ev.outcome)} at={ev.at} now={now}>
+    <Row
+      kind="event" outcome={outcomeTone(ev.outcome)} disagrees={corr === 'disagrees'}
+      sentence={eventSentence(ev.act, ev.badact, ev.outcome)} at={ev.at} now={now}
+    >
       {/* The two identity families, side by side, never merged (R3). */}
       <div className="htl-who">
         <p className="htl-obs"><span className="htl-label">{W.observed}</span>{observedWords(ev.obs)}</p>
@@ -103,7 +121,7 @@ export function HistoryTab({ id, open, onClose }: {
 }): ReactNode {
   const [result, setResult] = useState<LifecycleQueryResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const newest = useRef<HTMLOListElement | null>(null);
+  const timeline = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -133,10 +151,13 @@ export function HistoryTab({ id, open, onClose }: {
     return () => { live = false; };
   }, [open, id]);
 
-  // Oldest first stays the order, and the sheet opens on the newest: once the rows are drawn, the last day's list is
-  // brought into view. `scrollIntoView` moves only the sheet's scroll, never focus, so the sheet's own focus holds.
+  // Oldest first stays the order, and the sheet opens on the newest: once the rows are drawn, the timeline's own
+  // scroller is taken to its end. Only that scroller moves, never the sheet's body, so the sheet's title above it stays
+  // in view (review fix round 1, F8), and when everything fits nothing scrolls at all. Setting a scroll position moves
+  // no focus, so the sheet's own focus holds.
   useLayoutEffect(() => {
-    if (open && result !== null) newest.current?.lastElementChild?.scrollIntoView?.({ block: 'end' });
+    const el = timeline.current;
+    if (open && result !== null && el !== null) el.scrollTop = el.scrollHeight;
   }, [open, result]);
 
   let bodyNode: ReactNode;
@@ -170,16 +191,16 @@ export function HistoryTab({ id, open, onClose }: {
       else days.push({ key, at: item.at, items: [item] });
     }
     bodyNode = (
-      <ol className="htl htl-days">
-        {days.map((day, i) => (
-          <li key={day.key}>
-            <h3 className="htl-day">{dayWord(day.at, now)}</h3>
-            <ol className="htl-list" ref={i === days.length - 1 ? newest : undefined}>
-              {day.items.map((x) => x.node(now))}
-            </ol>
-          </li>
-        ))}
-      </ol>
+      <div className="htl-scroll" ref={timeline}>
+        <ol className="htl htl-days">
+          {days.map((day) => (
+            <li key={day.key}>
+              <h3 className="htl-day">{dayWord(day.at, now)}</h3>
+              <ol className="htl-list">{day.items.map((x) => x.node(now))}</ol>
+            </li>
+          ))}
+        </ol>
+      </div>
     );
   }
 

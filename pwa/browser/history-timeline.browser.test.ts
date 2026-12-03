@@ -3,9 +3,11 @@
 // header's More menu on a fixture journal of twenty events over three days, with one gap and one disagreement:
 //   * one line runs down the left and every event draws a dot on it, its colour by the event's outcome;
 //   * a gap draws as a DASHED stretch of the line, with its span in words, never silence;
+//   * a disagreement is marked at rest, a notch in the attention tone beside its dot;
 //   * a tap, or Enter, opens an event in place, where what was observed and what was declared stand side by side, a
-//     disagreement in its own colour; the same control folds it again;
-//   * the sheet opens scrolled to the newest event, and nothing scrolls sideways at a phone or a desk;
+//     disagreement in the attention tone, and the exact time in plain view; the same control folds it again;
+//   * the sheet opens scrolled to the newest event with its title still in view, and nothing scrolls sideways at a
+//     phone or a desk;
 //   * on a phone every event's control is at least 44px tall.
 // `CCRC_SHOTS=<a directory>` keeps the pictures for the operator (closed, and with one event opened, at 390 and 1280,
 // both skins, the Phosphor and the light palette) and the characters the sheet draws at rest; that case asserts nothing
@@ -134,6 +136,17 @@ async function openHistory(view: AppView) {
 const sideways = (page: Page): Promise<number> =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+/** The colour a token resolves to inside the timeline, read off a probe, so a check can pin a tone and not only a
+ *  difference (review fix round 1, F4). */
+const tone = (page: Page, token: string): Promise<string> => page.evaluate((t) => {
+  const probe = document.createElement('span');
+  probe.style.color = `var(${t})`;
+  document.querySelector('.htl')!.appendChild(probe);
+  const colour = getComputedStyle(probe).color;
+  probe.remove();
+  return colour;
+}, token);
+
 describe('the History sheet is a vertical timeline (desktop polish wave 230)', () => {
   for (const view of VIEWS) {
     it(`${named(view)}: a line down the left, a dot per event coloured by its outcome, a gap as a dashed stretch`, async () => {
@@ -174,7 +187,16 @@ describe('the History sheet is a vertical timeline (desktop polish wave 230)', (
         });
         expect(gapLine.style, 'the gap is a dashed stretch').toBe('dashed');
         expect(gapLine.height).toBeGreaterThan(16);
-        expect(await gap.textContent()).toMatch(/2\.5 KB/);
+        expect(await gap.locator('.htl-sentence').textContent()).toBe("Gap in the box's record · 3 kB lost");
+        // A disagreement is marked at rest (review fix round 1, F2): the disagreeing row's control draws a notch in the
+        // attention tone beside its dot, and no other row draws one.
+        const attention = await tone(page, '--status-attention-text');
+        const marks = await sheet.locator('.htl-event').evaluateAll((els) => els.map((el) => {
+          const s = getComputedStyle(el.querySelector('.htl-head')!, '::after');
+          return { corr: el.getAttribute('data-corr'), drawn: s.content !== 'none' && parseFloat(s.width) > 0, colour: s.borderTopColor };
+        }));
+        expect(marks.filter((m) => m.drawn).map((m) => m.corr), 'one mark, on the one disagreement').toEqual(['disagrees']);
+        expect(marks.find((m) => m.drawn)!.colour, 'the mark is in the attention tone').toBe(attention);
         // Day headings, oldest first.
         expect(await sheet.locator('.htl-day').count(), 'three days, three headings').toBe(3);
         expect(await sheet.locator('.htl-day').last().textContent()).toBe('Today');
@@ -190,18 +212,27 @@ describe('the History sheet is a vertical timeline (desktop polish wave 230)', (
       }
     });
 
-    it(`${named(view)}: opens scrolled to the newest event`, async () => {
+    it(`${named(view)}: opens scrolled to the newest event, with the sheet's title still in view`, async () => {
       const { ctx, sheet, errors } = await openHistory(view);
       try {
         const seen = await sheet.evaluate((el) => {
-          const last = [...el.querySelectorAll('.htl-event')].pop()!;
-          const scroller = [...el.querySelectorAll('*')].find((n) => n.scrollHeight > n.clientHeight + 1 && getComputedStyle(n).overflowY !== 'visible');
-          const box = (scroller ?? el).getBoundingClientRect();
-          const r = last.getBoundingClientRect();
-          return { inView: r.top >= box.top - 1 && r.bottom <= box.bottom + 1, scrolled: scroller === undefined ? null : scroller.scrollTop };
+          const within = (r: DOMRect, box: DOMRect): boolean => r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+          const last = [...el.querySelectorAll('.htl-event')].pop()!.getBoundingClientRect();
+          const timeline = el.querySelector('.htl-scroll')!;
+          const body = el.querySelector('.sheet-body')!.getBoundingClientRect();
+          const title = [...el.querySelectorAll('h2, [id]')].find((n) => n.textContent === 'What happened here')!.getBoundingClientRect();
+          return {
+            newest: within(last, timeline.getBoundingClientRect()) && within(last, body),
+            title: title.height > 0 && within(title, body),
+            scrolled: timeline.scrollTop,
+            overflows: timeline.scrollHeight > timeline.clientHeight + 1,
+          };
         });
-        expect(seen.inView, 'the newest event is in view when the sheet opens').toBe(true);
-        if (seen.scrolled !== null) expect(seen.scrolled).toBeGreaterThan(0);
+        expect(seen.newest, 'the newest event is in view when the sheet opens').toBe(true);
+        // Review fix round 1 (F8): the timeline scrolls on its own, so bringing the newest in leaves the title in view.
+        expect(seen.title, "the sheet's title is in view when the sheet opens").toBe(true);
+        expect(seen.overflows, 'twenty events overflow the timeline at this size').toBe(true);
+        expect(seen.scrolled).toBeGreaterThan(0);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();
@@ -227,11 +258,17 @@ describe('the History sheet is a vertical timeline (desktop polish wave 230)', (
         expect(await corr.getAttribute('data-corr')).toBe('disagrees');
         const colours = await page.evaluate(() => {
           const d = document.querySelector<HTMLElement>(".htl-corr[data-corr='disagrees']")!;
-          const sentence = d.closest('.htl-event')!.querySelector<HTMLElement>('.htl-sentence')!;
-          return { corr: getComputedStyle(d).color, ink: getComputedStyle(sentence).color, ground: getComputedStyle(d).backgroundColor };
+          return { corr: getComputedStyle(d).color, ground: getComputedStyle(d).backgroundColor };
         });
-        expect(colours.corr, 'the disagreement wears its own colour').not.toBe(colours.ink);
+        // Pinned to the attention tone itself (review fix round 1, F4): a difference from the sentence's ink alone stays
+        // true when the word falls back to the plain tertiary ink.
+        expect(colours.corr, 'the disagreement wears the attention tone').toBe(await tone(page, '--status-attention-text'));
+        expect(colours.corr).not.toBe(await tone(page, '--ink-tertiary'));
         expect(colours.ground).not.toBe('rgba(0, 0, 0, 0)');
+        // The exact time, in plain view once the event is open (F3).
+        const when = swap.locator('.htl-detail .htl-when');
+        expect(await when.isVisible(), 'the exact time is drawn in the opened event').toBe(true);
+        expect(await when.textContent()).toMatch(/^\d\d:\d\d · \d{1,2} [A-Z][a-z]{2} \d{4}$/);
         // Enter on the same control folds it again.
         await head.focus();
         await page.keyboard.press('Enter');

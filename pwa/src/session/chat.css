@@ -2024,8 +2024,6 @@ button.metachip:active {
   background: var(--accent-tint);
 }
 
-
-
 /* The ask's tab strip (decision `ask-tab-strip`, `AskParts.tsx`'s `AskTabs`): one chip per question, then ✔ Submit.
    One row at every width: a phone scrolls the chips sideways INSIDE the strip (`overflow-x: auto`, and
    `overscroll-behavior-x: contain` so a fling never drags the sheet or the page), and each chip is 44px tall, the touch
