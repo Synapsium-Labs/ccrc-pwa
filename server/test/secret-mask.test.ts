@@ -1333,7 +1333,7 @@ describe('the rulings: every egress of session-derived text goes through the mas
     // session text. Only the paths door answers an absolute path, and it answers it to Settings alone.
     '/api/docs-folders': "each outside folder's label and state word: no path, no session text (X2 P2.3)",
     '/api/docs-folders/paths': "each outside folder's label, state word and absolute path on the fleet box, for Settings only: operator data, no session text (X2 P2.3)",
-    '/api/docs-folders/:label/tree': "a listing of an outside folder's six sections (relative paths, sizes, times, fingerprints): no session text (X2 P2.3)",
+    '/api/docs-folders/:label/tree': "a listing of an outside folder's docs sections (relative paths, sizes, times, fingerprints): no session text (X2 P2.3)",
     '/api/docs-folders/:label/file': "one file's text from an outside folder: operator content, not session text (X2 P2.3)",
     '/api/docs-folders/:label/range': "one file from an outside folder in frames, base64: operator content, not session text (X2 P2.3)",
     // The reader lab's door (reader lab plan, RL-a; D-7967): the run read answers its opener counts by the lab's closed

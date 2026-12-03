@@ -866,9 +866,9 @@ export function linkCandidates(text: string): LinkCandidate[] {
   return out;
 }
 
-/** The sections a document server serves under `/docs/<project>/<section>/`: the Docs reader's four, and two more a document
- *  server outside the console lists. A path of that shape names a document, whatever the host. */
-const DOC_SERVER_SECTION = new RegExp(`^/docs/[^/]+/(?:${[...DOC_SECTION_SLUGS, 'vision', 'promise'].join('|')})(?:/|$)`);
+/** The sections a document server serves under `/docs/<project>/<section>/`: the Docs reader's own, `DOC_SECTION_SLUGS`. A
+ *  path of that shape names a document, whatever the host. */
+const DOC_SERVER_SECTION = new RegExp(`^/docs/[^/]+/(?:${DOC_SECTION_SLUGS.join('|')})(?:/|$)`);
 
 /** How many times `linksDocumentOutside` decodes one path segment before it stops trusting it. */
 const DECODE_ROUNDS = 4;
