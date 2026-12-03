@@ -1,11 +1,22 @@
 // The character's name on the Overlord's card (delegated rulings design 2026-12-02 Table 7b row 1; plan
 // `2026-12-03-dr-naming.md` Task 4): carried as one JSON string inside the card's content fence, read only once the operator
-// saved it, with the code points of the apostrophe and the space named. Pure: facts in, sections out.
-import { describe, expect, it } from 'vitest';
+// saved it, with the code points of the apostrophe and the space named. The render is pure: facts in, sections out. The
+// gather's cases at the end run on a migrated store (one template, copied per store, as the facts suite does).
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { copyFileSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
+import type { ChildMark, ChildReclaimGeneration } from '../../shared/api.js';
 import type { CardFacts, Fact } from '../../shared/continuity-card.js';
 import { CHARACTER_NAME_MAX, parseCharacterName } from '../../shared/face.js';
-import { CARD_AUTHORITY_LINE, CARD_CHARACTER_NAME_LINE, characterNameFactOf, renderCard } from '../src/continuity/card.js';
+import type { DesignationRead } from '../../shared/overlord-designation.js';
+import {
+  CARD_AUTHORITY_LINE, CARD_CHARACTER_NAME_LINE, CARD_REGISTRY_UNREAD, characterNameFactOf, renderCard,
+} from '../src/continuity/card.js';
+import { gatherCardFacts, type CardFactsDeps } from '../src/continuity/cardFacts.js';
+import { openCoordDb } from '../src/coord/db.js';
+import { CoordStore } from '../src/coord/store.js';
 import { CARD_TEXT_PREFACE } from '../src/coord/untrusted.js';
+import { mkTmp, removeTmpFixtures, removeTmpFixturesEachTest } from './tmpHelpers.js';
 
 const AT = Date.UTC(2026, 11, 3, 12, 0, 0);
 const read = <T>(value: T): Fact<T> => ({ kind: 'read', value });
@@ -95,5 +106,58 @@ describe('the name on the Overlord\'s card', () => {
       expect(renderCard(role, { ...named('Skarvex the Unrebased'), role: 'plain' }).some((s) => s.key === 'character-name'), role)
         .toBe(false);
     }
+  });
+});
+
+let template = '';
+beforeAll(() => {
+  template = path.join(mkTmp('ccrc-card-name-template-'), 'coord.db');
+  openCoordDb(template).close();
+});
+removeTmpFixturesEachTest();
+afterAll(removeTmpFixtures);
+
+describe('the gather reads the name only once the operator saved it', () => {
+  const NOW = 1_800_000_000_000;
+  const ME = 'lane-a-overlord';
+  const live: DesignationRead = { kind: 'designated', sessionId: ME, term: 5, row: {
+    bound: { sessionId: ME, generation: 'g1' }, pending: null, term: 5, designatedTerm: 5, model: 'opus',
+    accountPools: { pools: [], untagged: true }, pastIds: [], actor: 'op', lastAttempt: null, stopsOwed: [] } };
+  const store = (overlord = true): CoordStore => {
+    const dir = path.join(mkTmp('ccrc-card-name-'), '.ccrc');
+    mkdirSync(dir, { recursive: true });
+    copyFileSync(template, path.join(dir, 'coord.db'));
+    const c = new CoordStore(openCoordDb(path.join(dir, 'coord.db')));
+    if (overlord) c.designationRead = () => live;
+    return c;
+  };
+  const deps = (coord: CoordStore): CardFactsDeps => ({
+    coord, childMark: async (): Promise<ChildMark | typeof CARD_REGISTRY_UNREAD> => ({ kind: 'none' }),
+    incarnation: async (): Promise<ChildReclaimGeneration> => ({ kind: 'value', v: 'inc-a' }), declaredIntent: () => false,
+  });
+  const name = (c: CoordStore, character: 'orb' | 'dark-lord', value: string): void =>
+    c.writeFace({ name: { character, parsed: { kind: 'name', value } } }, 'operator', NOW - 1_000);
+
+  it('nothing saved: the fact reads no name, never a default and never the character\'s label', async () => {
+    const { facts, renderer } = await gatherCardFacts(deps(store()), ME, NOW);
+    expect(renderer).toBe('overlord');
+    expect(facts.characterName).toEqual(read({ name: null }));
+  });
+
+  it('the saved name of the character in force, not the other one\'s', async () => {
+    const c = store();
+    c.writeFace({ character: 'orb' }, 'operator', NOW - 2_000);
+    name(c, 'dark-lord', "Zz'Alpha");
+    expect((await gatherCardFacts(deps(c), ME, NOW)).facts.characterName, 'the orb is in force').toEqual(read({ name: null }));
+    c.writeFace({ character: 'dark-lord' }, 'operator', NOW - 500);
+    expect((await gatherCardFacts(deps(c), ME, NOW)).facts.characterName).toEqual(read({ name: "Zz'Alpha" }));
+  });
+
+  it('another role\'s card carries no name field at all', async () => {
+    const c = store(false);
+    name(c, 'orb', 'Lumirel');
+    const { facts, renderer } = await gatherCardFacts(deps(c), 'lane-b-project-a', NOW);
+    expect(renderer).not.toBe('overlord');
+    expect('characterName' in facts).toBe(false);
   });
 });
