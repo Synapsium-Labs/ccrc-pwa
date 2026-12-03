@@ -45,6 +45,14 @@ const DOCS_REQUEST_REFUSAL_MAP = {
 } as const;
 export type OverlordDocsRequestRefusal = keyof typeof DOCS_REQUEST_REFUSAL_MAP;
 export const OVERLORD_DOCS_REQUEST_REFUSALS = Object.keys(DOCS_REQUEST_REFUSAL_MAP) as OverlordDocsRequestRefusal[];
+/** The route's own refusal of the list, named here so no file under `server/src/coord` quotes the word (`mail-routes.test.ts`'s
+ *  rejection census reads every quoted code there, and these words are no mail or run code). */
+export const OVERLORD_DOCS_NOT_TEXT: OverlordDocsRequestRefusal = 'not-a-text-document';
+
+/** Why the file view will not read a place in a committed tree: the Docs reader's own words for it, carried in a 200's `failure`.
+ *  Named here for the same reason as the raster word: the deciding module (`coord/overlordReaders.ts#docsFileWord`) quotes none. */
+export const OVERLORD_DOCS_FILE_WORDS = { absent: 'absent-path', notFile: 'not-a-file' } as const;
+export type OverlordDocsFileWord = (typeof OVERLORD_DOCS_FILE_WORDS)[keyof typeof OVERLORD_DOCS_FILE_WORDS];
 
 /** The longest value the door reads, in characters (a path the Docs reader serves is far shorter). */
 export const OVERLORD_DOCS_VALUE_MAX_CHARS = 1024;

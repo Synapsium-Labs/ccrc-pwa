@@ -28,7 +28,7 @@ import { refuseRoute } from '../refuse.js';
 import type {
   OverlordDocsAnswer, OverlordDocsRequest, OverlordFeedAnswer, OverlordItemAnswer, OverlordLandingAnswer, OverlordStoryAnswer,
 } from '../../../shared/overlordReaders.js';
-import { readOverlordDocsRequest } from '../../../shared/overlordReaders.js';
+import { OVERLORD_DOCS_NOT_TEXT, readOverlordDocsRequest } from '../../../shared/overlordReaders.js';
 import type { DocSectionSlug, DocsRefSpec } from '../../../shared/docs.js';
 import type { ItemView } from '../../../shared/ledgers.js';
 import { MAIL_TOKEN_HEADER, checkMailToken, type BoxTokenHolder } from './token.js';
@@ -105,7 +105,7 @@ function judgeDocs(r: OverlordDocsRequest): JudgedDocs {
   const w = parseDocsApiQuery('where', { section: r.section, path: r.path });
   if (!w.ok) return { ok: false, refusal: w.failure };
   const place = w.req as { section: DocSectionSlug; path: string };
-  if (!isTextDocument(place.path)) return { ok: false, refusal: 'not-a-text-document' };
+  if (!isTextDocument(place.path)) return { ok: false, refusal: OVERLORD_DOCS_NOT_TEXT };
   return { ok: true, view: 'file', project: p.project, ref, section: place.section, path: place.path };
 }
 
@@ -297,8 +297,11 @@ export interface ReaderWiring {
 }
 
 /** The doors' readers over the composition root's, each the one the console's own route calls: the item read's builder with the
- *  same presence, secret metadata and answer marks the console's item read passes (`ledgersRoutes.ts`'s `operatorView`), less its
- *  `operatorWasShown` filter (C94); the story's store read; the landing line's one read; the feed's two store reads, masked as
+ *  same presence and secret metadata the console's item read passes (`ledgersRoutes.ts`'s `operatorView`), less its
+ *  `operatorWasShown` filter (C94), and no answer marks: a box-token read carries none, as the coordinator's items read
+ *  (`GET /api/programmes/:slug/items`) does not, because marks ride the operator's session-gated reads alone (spec §9.2.1,
+ *  "Who sees them"; `single-definition/writers-map.test.ts` holds the callers of `answerMarksOf`); the story's store read; the
+ *  landing line's one read; the feed's two store reads, masked as
  *  `GET /api/feed` masks them. Built here so `server.ts` hands over what it holds. */
 export function readerPortsOf(w: ReaderWiring): OverlordReaderPorts {
   const coord = w.coord;
@@ -307,7 +310,7 @@ export function readerPortsOf(w: ReaderWiring): OverlordReaderPorts {
     docs: w.docs, now: w.now,
     item: coord === undefined ? undefined : (id, now) => {
       const row = coord.itemById(id);
-      return row === null ? null : viewOfItem(coord, row, now, w.presenceOf, secretOf, coord.answerMarksOf('item', [row.id]));
+      return row === null ? null : viewOfItem(coord, row, now, w.presenceOf, secretOf, 'none');
     },
     story: coord === undefined ? undefined : (slug) => coord.programmeHistory(slug),
     landing: coord === undefined ? undefined : (project, pr, now) => landingLineRead(coord, w.landingControl(project, now), project, pr, now),

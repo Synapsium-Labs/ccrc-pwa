@@ -28,7 +28,7 @@ parser refuses, with the parser's own word, and reads the tree with the parser's
 | Door | Route | Ledger door | Ceiling an hour | Reader reused |
 |---|---|---|---|---|
 | `docs` | `POST /api/overlord/docs` (views `projects`, `tree`, `file`) | `docs` | 120 | the Docs reader's index, tree read and committed show (`OverlordDocsRead`, `overlordReaderPorts.ts`) |
-| `item` | `GET /api/overlord/items/:id` | `item` | 240 | `CoordStore.itemById`, then `viewOfItem` with the console's secret metadata and answer marks, less `operatorWasShown` |
+| `item` | `GET /api/overlord/items/:id` | `item` | 240 | `CoordStore.itemById`, then `viewOfItem` with the console's secret metadata and no answer marks (fix round 1), less `operatorWasShown` |
 | `programme_story` | `GET /api/overlord/programmes/:slug/story` | `programme-story` | 120 | `CoordStore.programmeHistory` |
 | `landing` | `GET /api/overlord/landing?project[&pr]` | `landing` | 120 | `landingLineRead` (`server/src/coord/landingRead.ts`), which `GET /api/landing` now calls too |
 | `feed` | `GET /api/overlord/feed?[program][&limit]` | `feed` | 60 | `CoordStore.feedEvents` or `feedEventsForProgram`, then `masker.maskDeep`, as `GET /api/feed` |
@@ -97,6 +97,38 @@ These are written here and not in the spec. The spec is held by run 4783, and th
 | The docs door-process row marked `reader: false` | `door-tools` | red: at least 6 (the reader-door rows and the readers' census) |
 | The item door serving the stored secret value beside its view | `overlord-reader-doors` | red: 1 (the sentinel found in the answer) |
 | The feed served unmasked | `overlord-reader-doors` | red: 1 |
+| The item door passing the operator's answer marks (`'answer'` in place of `'none'`) | `overlord-reader-doors` | red: 1 (the marks case, its two controls green) |
+
+## Fix round 1 (the pull request's first run was red)
+
+The first full run on the build's tip (`ac774b8371`) was red in eleven server files. Ten were this branch's own, and each
+passes alone after the fix:
+
+| Red file | Why | Fix |
+|---|---|---|
+| `overlord-gate-doors` | its door list lacked the five | the five added, with a comment |
+| `overlord-op-key-no-header` | its rig's server words and expected doors lacked the word and the five | `overlord-readers-v1` and the five, as reads that refuse other callers |
+| `overlord-act-ceiling` (two cases) | the rig's server words lacked the word | the word added |
+| `overlord-rung-cells-characterization` (two cases) | `DOOR_ACTS` and `GATE_AT` lacked the five | the five added, with the board's answers (packet F, run 4783 said yes) |
+| `overlord-gate` | its not-a-start-door list lacked the five | the five added |
+| `overlord-other-lanes-census` | the `POST` docs door had no class | a `NOT_REFUSED` row, `overlord-door` |
+| `rings/fastify-l4` | the new routes file had no allowlist entry | the entry (packet E, run 4796 said yes) |
+| `single-definition/docs-ring` | `server/src/docs/routes.ts` quoted two failure words | the words come from `docs/policy.ts`'s producers (`docsBusyBody`, and the new `docsUnreadBody`) |
+| `mail-routes` | three refusal words were quoted in `server/src/coord` | the words come from constants in `shared/overlordReaders.ts` |
+| `single-definition/writers-map` | the item door was a fifth caller of `answerMarksOf` | see `item-door-carries-no-answer-marks` below |
+
+The eleventh, `ccrc-doctor-core-auth` (shard 6, its Darwin `UID` case), is not touched by this branch and passes here alone.
+It is the coordinator's to re-run.
+
+Two more departures came from this round:
+
+- **`item-door-carries-no-answer-marks`.** The census caught a real leak. Spec §9.2.1 ("Who sees them") says the
+  operator's answer marks ride the operator's session-gated reads only, and a box-token read carries none. The item door now
+  builds its view with no marks, as the coordinator's items read does. A new test records a mark and checks that the answer
+  carries no `answerMarks` key.
+- **`docs-words-from-shared-constants`.** The docs door's file words (`absent-path`, `not-a-file`) and its raster word come
+  from `shared/overlordReaders.ts`. Its failure bodies come from `docs/policy.ts`'s producers. So no new word is quoted in
+  the coordination or docs delivery files.
 
 ## Known slips
 

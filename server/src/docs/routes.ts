@@ -25,7 +25,7 @@ import {
 import { committedPinOf } from '../../../shared/docComments.js';
 import type { AccountGate } from '../accounts/gate.js';
 import type { DocsPinnedRead, DocsPinnedReadWord } from '../coord/docCommentsPorts.js';
-import type { OverlordDocsRead } from '../coord/overlordReaderPorts.js';
+import type { OverlordDocsFailure, OverlordDocsRead } from '../coord/overlordReaderPorts.js';
 import type { ArtifactBytes, ArtifactPrepareAnswer, ArtifactReadAnswer, ArtifactTree } from '../artifacts/ports.js';
 import {
   TREE_FAILURE_REFUSAL, artifactAvailability, artifactTreeDefect, artifactTreeRef, capabilityInput, htmlRefusal, listAnswer,
@@ -47,7 +47,7 @@ import {
 } from './lane.js';
 import {
   ARTIFACT_UNREADABLE, DOCS_PRIMARY_NODE, DOCS_REFRESH_SKIPPED, HISTORY_JOB, LISTING_JOB, artifactFrameLength, artifactJob, artifactListedBlob,
-  artifactRangeFits, artifactRangeTarget, artifactReadWord, artifactShowJob, artifactShowPin, artifactSizeWord, docsAnswerShape, docsBusyBody, docsCacheFill, docsCacheHitAnswer,
+  artifactRangeFits, artifactRangeTarget, artifactReadWord, artifactShowJob, artifactShowPin, artifactSizeWord, docsAnswerShape, docsBusyBody, docsUnreadBody, docsCacheFill, docsCacheHitAnswer,
   docsCacheVerdict, docsFileReply, docsFolderFailureBody, docsFolderFileReply, docsFolderKey, docsFolderLabelRows,
   docsFolderListFlightKey, docsFolderPathRows, docsFolderRangeFlightKey, docsFolderRangePlan, docsFolderShowFlightKey, docsFolderTreeBody,
   docsFolderTreeFlightKey, docsIndexCacheable,
@@ -404,24 +404,27 @@ const PINNED_TEXT = new TextDecoder('utf-8');
  * declared by the door), over the primary node's reader and lanes. No reader of its own: the index is `readPrimaryIndex` (the
  * projects route's flight, cache and belief), the tree is `readTree` (the tree route's flight, lane and belief, and the Docs
  * reader's own ref resolution), and the file is `pinnedReadOver`'s committed whole read. A failure is the reader's own word,
- * unchanged; a lane that did not run the tree answers its own `docs-busy` body, and a requester gone before it ran answers
- * `docs-busy` too. The outside folders' readers are never handed here, so no folder is reachable through it.
+ * unchanged; a lane that did not run the tree answers its own busy body, and a requester gone before it ran answers the read
+ * lane's busy body (`docsBusyBody`). A read it cannot make at all is `docsUnreadBody`'s. This file quotes no failure word (the
+ * docs ring). The outside folders' readers are never handed here, so no folder is reachable through it.
  */
 export function overlordDocsReadOver(readers: DocsNodes<DocsReader>, lanes: DocsNodes<DocsNodeLanes>): OverlordDocsRead {
   const pinned = pinnedReadOver(readers, lanes);
+  const failureOf = (b: DocsFailureBody): OverlordDocsFailure =>
+    ({ ok: false, failure: b.failure, ...(b.detail === undefined ? {} : { detail: b.detail }) });
   return {
     index: async (signal) => {
       const r = await readPrimaryIndex(readers, lanes, signal);
-      return r.ok ? r : { ok: false, failure: 'unknown-failure', detail: 'the Docs index could not be read' };
+      return r.ok ? r : failureOf(docsUnreadBody('the Docs index could not be read'));
     },
     tree: async (project, ref, signal) => {
       const reader = readers.byNode.get(readers.primary);
       const at = lanes.byNode.get(readers.primary);
-      if (reader === undefined || at === undefined) return { ok: false, failure: 'unknown-failure', detail: 'no Docs reader on the primary node' };
+      if (reader === undefined || at === undefined) return failureOf(docsUnreadBody('no Docs reader on the primary node'));
       const run = await readTree(reader, at, { node: readers.primary, project }, ref, signal);
-      if (run.kind === 'busy') return { ok: false, failure: run.body.failure, ...(run.body.detail === undefined ? {} : { detail: run.body.detail }) };
-      if (run.kind === 'abandoned') return { ok: false, failure: 'docs-busy', detail: 'the read was abandoned before it ran' };
-      if (!run.value.ok) return { ok: false, failure: run.value.failure, ...(run.value.detail === undefined ? {} : { detail: run.value.detail }) };
+      if (run.kind === 'busy') return failureOf(run.body);
+      if (run.kind === 'abandoned') return failureOf(docsBusyBody('read'));
+      if (!run.value.ok) return failureOf(run.value);
       return { ok: true, answer: run.value.answer };
     },
     file: async (project, pin, signal) => {

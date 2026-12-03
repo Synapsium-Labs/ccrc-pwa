@@ -27,6 +27,7 @@ import type { DesignationRead } from '../../shared/overlord-designation.js';
 import type { DocsIndexOk, DocsTreeOk, DocsRefSpec } from '../../shared/docs.js';
 import type { LandingEntry } from '../../shared/landingLine.js';
 import type { ItemView } from '../../shared/ledgers.js';
+import { itemMarkable } from '../src/coord/answerMarks.js';
 import type { ReadDoor } from '../../shared/operatorMessages.js';
 import { READ_CEILINGS } from '../../shared/overlordInbox.js';
 import { REFUSAL_STATUS } from '../../shared/refusal.js';
@@ -536,6 +537,25 @@ describe('readerPortsOf over a real CoordStore: never returns text the existing 
     expect(res.statusCode, res.body).toBe(200);
     expect(json(res)).toMatchObject({ ok: true, item: { id: held, title: 'Held item' } });
     expect((await get(r, `/api/overlord/items/${held + 100}?${q(BODY)}`)).statusCode).toBe(REFUSAL_STATUS['unknown-item']);
+  });
+
+  it('item: the operator\'s answer marks never ride the answer, as the coordinator\'s box-token items read carries none (spec §9.2.1)', async () => {
+    const { ccrcDir, dbPath } = home();
+    const db = openCoordDb(dbPath); dbs.push(db);
+    const coord = new CoordStore(db);
+    const id = coord.raiseItem({ program: 'prog-a', runId: null, raisedBy: 'lane-a-coordinator', kind: 'do', title: 'Marked item', why: 'w',
+      how: [], options: null, neededBy: 'soon', soonLabel: null, secretSlot: null }, NOW - 1_000);
+    expect(coord.recordAnswerMark({ kind: 'item', id, mark: 'could-answer', value: true }, 'op-a', NOW - 500).changed).toBe(true);
+    // the controls: the store holds the mark, and the item is one the operator's views would carry it on (shown, open, a box)
+    const held = coord.answerMarksOf('item', [id]);
+    expect(held.ok && held.newest.get(id)?.couldAnswer?.value).toBe(1);
+    expect(itemMarkable(coord.itemById(id)!, NOW, 'could-answer')).toEqual({ markable: true });
+    const r = await rig({ readers: readerPortsOf(wiring(coord, ccrcDir)) });
+    const res = await get(r, `/api/overlord/items/${id}?${q(BODY)}`);
+    expect(res.statusCode, res.body).toBe(200);
+    const item = (json(res) as { item: Record<string, unknown> }).item;
+    expect(item.id).toBe(id);
+    expect(Object.keys(item)).not.toContain('answerMarks');
   });
 
   it('feed: a secret the masker knows is masked in the door\'s answer, whole feed and one programme\'s; the unmasked event holds it', async () => {

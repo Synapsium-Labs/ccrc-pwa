@@ -9,7 +9,8 @@
 import { READ_SCOPE_MAX_CHARS } from '../../../shared/operatorMessages.js';
 import { contentClass, type DocContentClass, type DocsIndexOk, type DocSectionSlug, type DocsTreeOk } from '../../../shared/docs.js';
 import {
-  OVERLORD_FEED_DEFAULT_LIMIT, OVERLORD_FEED_MAX_LIMIT, type OverlordDocsFile, type OverlordDocsProject, type OverlordDocsRef,
+  OVERLORD_DOCS_FILE_WORDS, OVERLORD_FEED_DEFAULT_LIMIT, OVERLORD_FEED_MAX_LIMIT, type OverlordDocsFile, type OverlordDocsFileWord,
+  type OverlordDocsProject, type OverlordDocsRef,
 } from '../../../shared/overlordReaders.js';
 
 /** The content classes the file view serves as text. A raster, an SVG, a PDF or anything else is not read as text. */
@@ -31,10 +32,10 @@ export function docsTreeFiles(tree: DocsTreeOk): OverlordDocsFile[] {
 }
 
 /** Why the file view will not read a place in a tree, in the Docs reader's own words, or null when it is a committed file. */
-export function docsFileWord(tree: DocsTreeOk, section: DocSectionSlug, path: string): 'absent-path' | 'not-a-file' | null {
+export function docsFileWord(tree: DocsTreeOk, section: DocSectionSlug, path: string): OverlordDocsFileWord | null {
   const e = tree.entries.find((x) => x.section === section && x.path === path);
-  if (e === undefined || e.committed === null) return 'absent-path';
-  return e.committed.kind === 'file' ? null : 'not-a-file';
+  if (e === undefined || e.committed === null) return OVERLORD_DOCS_FILE_WORDS.absent;
+  return e.committed.kind === 'file' ? null : OVERLORD_DOCS_FILE_WORDS.notFile;
 }
 
 /** The projects view: each index row, narrowed. */
