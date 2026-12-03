@@ -29,6 +29,8 @@ export const TAP = 44;
 export const HEAD_MAX = 80;
 
 /** The session document drawer (native Docs reader wave 93, D-9286, D-9287): the reader frame's top, from the drawer panel's top,
- *  at every width and with Previous drawn. The handle (44), line one (44), the 4 px gap, line two (28) and the screen's gap (12)
- *  are 132; 136 keeps a 4 px margin. Measured before wave 93: 204 at 1280 and 900 (256 with Previous), 156 at 390 (208). */
-export const DRAWER_FRAME_TOP_MAX = 136;
+ *  with Previous drawn or not. At a desk the handle (44), line one (44), the 4 px gap, line two at the dense line's 28 and the
+ *  screen's gap (12) are 132; 136 keeps a 4 px margin. On a phone line two is a whole tap tall (`--docs-line-h` is the tap floor under
+ *  a coarse pointer: its copy and refresh are taps), and the compact head's gap is 8: 44 + 44 + 8 + 44 + 4 is 144, and 148 keeps the
+ *  same margin. Measured before wave 93: 204 at 1280 and 900 (256 with Previous), 156 at 390 (208). */
+export const DRAWER_FRAME_TOP_MAX: Readonly<{ desk: number; phone: number }> = Object.freeze({ desk: 136, phone: 148 });

@@ -41,5 +41,16 @@
 .docs-drawer > .docs-screen { padding-block-start: 0; }
 .docs-drawer .docs-drawer-tail { display: flex; flex: none; align-items: center; gap: var(--sp-1); margin-inline-start: auto; }
 .docs-drawer .docs-actions + .docs-drawer-tail { margin-inline-start: 0; }
+/* Line two under the phone's row (D-9287): one line at the dense line's height, as the desk's is (docs.css's `.docs-full > .docs-truth`).
+   Its parts keep their whole words; only the served ref gives way, to an ellipsis, and its title holds the whole name. What line two
+   leaves out is at the top of Page details. */
+.docs-drawer .docs-compact > .docs-truth[data-line-two] {
+  display: flex; flex-wrap: nowrap; align-items: center; min-height: var(--docs-line-h); white-space: pre;
+}
+.docs-drawer .docs-compact > .docs-truth[data-line-two] > * { flex: none; }
+.docs-drawer .docs-compact > .docs-truth[data-line-two] > .docs-truth-ref { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.docs-drawer .docs-compact > .docs-truth[data-line-two] .docs-fresh,
+.docs-drawer .docs-compact > .docs-truth[data-line-two] .docs-copy { min-height: var(--docs-line-h); }
+.docs-drawer .docs-compact > .docs-truth[data-line-two] .docs-copy { margin-inline-start: 1ch; }
 /* An address the reader refuses draws no head, so the bar is a row of the drawer's own (`drawerBarHome`). */
 .docs-drawer > .docs-drawer-bar { display: flex; flex: none; align-items: center; gap: var(--sp-1); padding-inline: var(--sp-2); }

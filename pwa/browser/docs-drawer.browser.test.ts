@@ -1444,15 +1444,21 @@ for (const view of MAIN) {
     interface Band {
       readonly head: { readonly top: number; readonly height: number; readonly width: number };
       readonly drawerTop: number;
-      readonly prev: { readonly top: number; readonly bottom: number } | null;
+      readonly prev: { readonly top: number; readonly bottom: number; readonly right: number } | null;
+      /** The head's first row (line one, wave 93) and back's left edge in it. */
+      readonly row: { readonly top: number; readonly bottom: number; readonly backLeft: number };
     }
     const readBand = (page: Page): Promise<Band> => page.evaluate(() => {
       const d = document.querySelector('.docs-drawer')!.getBoundingClientRect();
-      const h = document.querySelector('.docs-drawer .docs-head')!.getBoundingClientRect();
+      const head = document.querySelector('.docs-drawer .docs-head')!;
+      const h = head.getBoundingClientRect();
+      const r = head.firstElementChild!.getBoundingClientRect();
+      const back = head.querySelector('.docs-back')!.getBoundingClientRect();
       const p = document.querySelector('.docs-drawer .docs-drawer-previous')?.getBoundingClientRect();
       return {
         head: { top: h.top, height: h.height, width: h.width }, drawerTop: d.top,
-        prev: p === undefined ? null : { top: p.top, bottom: p.bottom },
+        prev: p === undefined ? null : { top: p.top, bottom: p.bottom, right: p.right },
+        row: { top: r.top, bottom: r.bottom, backLeft: back.left },
       };
     });
     /** The band once three reads 300 ms apart agree: the head draws its one-bar form late on a phone. */
@@ -1479,19 +1485,23 @@ for (const view of MAIN) {
     /** The gap between the drawer's body content's top and the head's: the Docs screen's own padding, and a Previous row's band if one stood. */
     const gap = (b: Band): number => b.head.top - b.drawerTop;
 
-    it('shows after a link followed inside; the Docs head keeps its row, wholly below the Previous row', async () => {
+    // Wave 93 (D-9286; spec 7.1 as amended) moved Previous from a row of its own into the head's first row, before back: the case
+    // that pinned the row above the head now pins it on line one, with the head's top and height as before.
+    it('shows after a link followed inside, on the head\'s first row before back; the head keeps its top and height', async () => {
       await withSession(view, async ({ page }) => {
         await prepare(page);
         await openDrawer(page, refLink(page));
         const first = await settledBand(page);
-        expect(first.prev, 'no Previous row on open').toBeNull();
+        expect(first.prev, 'no Previous on open').toBeNull();
         await follow(page);
         const second = await settledBand(page);
-        expect(second.prev, 'the Previous row is drawn').not.toBeNull();
+        expect(second.prev, 'Previous is drawn').not.toBeNull();
         expect(second.head.width, 'the head\'s width is as before').toBeCloseTo(first.head.width, 0);
         expect(second.head.height, 'the head\'s height is as before (spec 7.1)').toBeCloseTo(first.head.height, 0);
-        expect(second.head.top, 'the head sits wholly below the Previous row').toBeGreaterThanOrEqual(second.prev!.bottom - 0.5);
-        expect(second.prev!.top, 'the row is the body\'s first thing').toBeCloseTo(second.drawerTop, 0);
+        expect(second.head.top, 'the head\'s top is as before').toBeCloseTo(first.head.top, 0);
+        expect(second.prev!.top, 'Previous is on the head\'s first row').toBeGreaterThanOrEqual(second.row.top - 0.5);
+        expect(second.prev!.bottom, 'Previous is on the head\'s first row').toBeLessThanOrEqual(second.row.bottom + 0.5);
+        expect(second.prev!.right, 'Previous comes before back').toBeLessThanOrEqual(second.row.backLeft + 0.5);
       });
     }, T);
 
@@ -1947,6 +1957,9 @@ for (const view of MAIN) {
 interface LineOne {
   readonly frameTop: number;
   readonly rows: number;
+  /** Each part above the frame, its class, its top from the panel's and its height: a row that wraps inside itself is one part,
+   *  so its height, not the count of rows, is what shows it. */
+  readonly parts: readonly { readonly cls: string; readonly top: number; readonly height: number }[];
   readonly names: readonly string[];
   readonly panelRight: number;
   readonly controls: readonly { readonly name: string; readonly left: number; readonly right: number; readonly top: number; readonly width: number; readonly height: number }[];
@@ -1957,10 +1970,10 @@ const lineOne = (page: Page, file: string): Promise<LineOne> => page.evaluate((n
   const frame = p.querySelector('.docs-reader iframe');
   const frameTop = frame === null ? Number.POSITIVE_INFINITY : frame.getBoundingClientRect().top - pr.top;
   const parts = [...p.querySelectorAll('.docs-head > *, .docs-drawer > .docs-drawer-bar')]
-    .map((el) => el.getBoundingClientRect())
-    .filter((r) => r.height > 1 && r.width > 1 && r.bottom - pr.top <= frameTop + 0.5);
+    .map((el) => ({ cls: el.className, r: el.getBoundingClientRect() }))
+    .filter(({ r }) => r.height > 1 && r.width > 1 && r.bottom - pr.top <= frameTop + 0.5);
   const tops: number[] = [];
-  for (const r of parts) if (!tops.some((t) => Math.abs(t - r.top) < 4)) tops.push(r.top);
+  for (const { r } of parts) if (!tops.some((t) => Math.abs(t - r.top) < 4)) tops.push(r.top);
   const names: string[] = [];
   const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
@@ -1976,7 +1989,10 @@ const lineOne = (page: Page, file: string): Promise<LineOne> => page.evaluate((n
     const r = b.getBoundingClientRect();
     return { name: b.getAttribute('aria-label') ?? (b.textContent ?? '').trim(), left: r.left, right: r.right, top: r.top - pr.top, width: r.width, height: r.height };
   });
-  return { frameTop, rows: tops.length, names, panelRight: pr.right, controls };
+  return {
+    frameTop, rows: tops.length, names, panelRight: pr.right, controls,
+    parts: parts.map(({ cls, r }) => ({ cls, top: r.top - pr.top, height: r.height })),
+  };
 }, file);
 
 const LINE_VIEWS: readonly AppView[] = [
@@ -1999,9 +2015,10 @@ for (const view of LINE_VIEWS) {
           const file = withPrevious ? 'other.md' : SPEC;
           const at = `${withPrevious ? 'with' : 'without'} Previous`;
           const m = await lineOne(page, file);
-          console.log(`DRAWER-LINES ${JSON.stringify({ view: named(view), withPrevious, frameTop: m.frameTop, rows: m.rows, names: m.names })}`);
-          expect(m.frameTop, `${at}: the frame's top`).toBeLessThanOrEqual(DRAWER_FRAME_TOP_MAX);
+          console.log(`DRAWER-LINES ${JSON.stringify({ view: named(view), withPrevious, frameTop: m.frameTop, rows: m.rows, parts: m.parts, names: m.names, controls: m.controls.map((c) => `${c.name}@${Math.round(c.left)}+${Math.round(c.width)}/${Math.round(c.top)}`) })}`);
+          expect(m.frameTop, `${at}: the frame's top`).toBeLessThanOrEqual(DRAWER_FRAME_TOP_MAX[compact(view) ? 'phone' : 'desk']);
           expect(m.rows, `${at}: rows above the frame`).toBeLessThanOrEqual(2);
+          for (const part of m.parts) expect(part.height, `${at}: ${part.cls} is one line, not wrapped`).toBeLessThanOrEqual(TAP + 4);
           if (compact(view)) expect(m.names.length, `${at}: the file name at most once`).toBeLessThanOrEqual(1);
           else expect(m.names, `${at}: the file name once, as the last crumb`).toEqual(['docs-crumb-here']);
           const one = (name: string) => m.controls.filter((c) => c.name === name);
@@ -2017,6 +2034,16 @@ for (const view of LINE_VIEWS) {
             expect(c.right, `${at}: ${c.name} inside the panel`).toBeLessThanOrEqual(m.panelRight + 0.5);
             expect(c.height, `${at}: ${c.name}'s height`).toBeGreaterThanOrEqual(TAP);
             expect(c.width, `${at}: ${c.name}'s width`).toBeGreaterThanOrEqual(TAP);
+          }
+          // Nothing else on the two lines gives way below a control either: every control above the frame is inside the panel, and on
+          // a phone, where every one is a tap, none is narrower or shorter than one (the one bar's title is a control: it opens Page
+          // details).
+          for (const c of m.controls) {
+            expect(c.right, `${at}: ${c.name} inside the panel`).toBeLessThanOrEqual(m.panelRight + 0.5);
+            if (compact(view)) {
+              expect(c.width, `${at}: ${c.name}'s width`).toBeGreaterThanOrEqual(TAP);
+              expect(c.height, `${at}: ${c.name}'s height`).toBeGreaterThanOrEqual(TAP);
+            }
           }
           const onLine = m.controls.filter((c) => Math.abs(c.top - close.top) < 2);
           expect(Math.max(...onLine.map((c) => c.right)), `${at}: Close is last on line one`).toBe(close.right);
