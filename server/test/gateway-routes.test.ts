@@ -558,6 +558,23 @@ describe('the record (GatewayShadowRing)', () => {
     expect(v.since).toBe(7);
   });
 
+  it("keeps each service's last failed live catalog fetch apart (catalogFailed, review 4749 F9b): absent until one fails, gone once one succeeds", () => {
+    const ring = new GatewayShadowRing(() => 1);
+    expect(Object.keys(ring.view())).toEqual(['counts', 'last', 'since']);
+    ring.noteCatalog('atlassian', { word: 'service-refused', at: 10 });
+    ring.noteCatalog('atlassian', { word: 'service-unreachable', at: 20 });
+    ring.noteCatalog('svc-b', { word: 'service-refused', at: 30 });
+    expect(ring.view().catalogFailed).toEqual({ atlassian: { word: 'service-unreachable', at: 20 }, 'svc-b': { word: 'service-refused', at: 30 } });
+    ring.noteCatalog('atlassian', null);
+    expect(ring.view().catalogFailed).toEqual({ 'svc-b': { word: 'service-refused', at: 30 } });
+    ring.noteCatalog('svc-b', null);
+    expect(ring.view().catalogFailed).toBeUndefined();
+    // The view is a copy: changing it changes nothing the ring holds.
+    ring.noteCatalog('atlassian', { word: 'service-refused', at: 40 });
+    (ring.view().catalogFailed as Record<string, { word: string }>)['atlassian']!.word = 'changed';
+    expect(ring.view().catalogFailed).toEqual({ atlassian: { word: 'service-refused', at: 40 } });
+  });
+
   it('registering the doors reads no clock: a server is built before every rig hands it one', async () => {
     // CI's fast run on the first push measured it: ten server shards red, every rig with no `deps.time` failing in buildServer
     // at the ring's construction. The clock is read at the first record or view, as every other route reads it at a request.

@@ -363,6 +363,11 @@ describe('the passthrough verdict (Kit W5 Task 7): service, sign-in, tool from t
         .toEqual(linearOnly('service-tools-unmeasured'));
       expect(gatewayToolsVerdict(fleet({ pin: KIT_BOTH }), sha, same, facts({ catalog: { kind: 'unmeasured', detail: 'x' } })))
         .toEqual(linearOnly('service-tools-unmeasured'));
+      // An expired sign-in with no readable catalog is named by the word its call answers (review 4749 F9b).
+      expect(gatewayToolsVerdict(fleet({ pin: KIT_BOTH }), sha, same, facts({ signIn: read('expired'), catalog: { kind: 'absent' } })))
+        .toEqual(linearOnly('service-sign-in-expired'));
+      expect(gatewayToolsVerdict(fleet({ pin: KIT_BOTH }), sha, same, facts({ signIn: read('expired'), catalog: { kind: 'unmeasured', detail: 'x' } })))
+        .toEqual(linearOnly('service-sign-in-expired'));
       // A kit naming only the passthrough service: nothing measured, and the gap named, never a refusal.
       expect(gatewayToolsVerdict(fleet({ pin: read(pin([CCRC, ATL])) }), sha, same, facts({ catalog: { kind: 'absent' } })))
         .toEqual({ kind: 'tools', tools: [], unmeasured: [{ service: 'atlassian', word: 'service-tools-unmeasured' }] });

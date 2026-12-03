@@ -466,6 +466,11 @@ export interface GatewayRecordView {
   counts: Record<'live' | 'shadow', Record<string, number>>;
   last: readonly GatewayRecordRow[];
   since: number;
+  /** The passthrough services' record only (`gatewayOAuth`, review 4749 F9b): per service, the word of its LAST live catalog
+   *  fetch of the tools door when that fetch failed (the word alone, without the `catalog:` prefix the rows carry) and when the
+   *  fetch was asked (epoch ms). A later live fetch that succeeds removes the service. Absent when no service's last live fetch
+   *  failed, and from a server older than this field: absence permits, read as "no failure known". A restart empties it. */
+  catalogFailed?: Readonly<Record<string, { word: string; at: number }>>;
 }
 
 /** The record's outcome for a passthrough tool that answered with its own error (`isError: true`, Kit W5): the gateway passed the

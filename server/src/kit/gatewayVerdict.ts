@@ -190,12 +190,15 @@ export type PassthroughToolsFacts = Readonly<Partial<Record<PassthroughGatewayTo
   { signIn: Measured<'signed-in' | 'expired'>; catalog: Measured<readonly PassthroughGatewayTool[]> }>>>;
 
 /** A named service whose tools could not be measured, and why: the tools door answers it beside the measured tools. */
-export type GatewayToolsUnmeasured = { service: string; word: Extract<GatewayWord, 'service-unmeasured' | 'service-tools-unmeasured'> };
+export type GatewayToolsUnmeasured = {
+  service: string; word: Extract<GatewayWord, 'service-unmeasured' | 'service-tools-unmeasured' | 'service-sign-in-expired'>;
+};
 
 /** The tools door's verdict: the first step's services (`gatewayToolsServices`), each with its tools. Linear's are the table's; a
  *  passthrough service's are its catalog's: none while signed out (a proven "no"), the held catalog while signed in or expired (a
  *  call is then told it expired). A passthrough service whose sign-in cannot be read or whose facts were not handed over
- *  (`service-unmeasured`), or that holds no readable catalog (`service-tools-unmeasured`), offers no tools and is named in
+ *  (`service-unmeasured`), or that holds no readable catalog (`service-tools-unmeasured`, or `service-sign-in-expired` when its
+ *  sign-in has expired, the word its call would answer), offers no tools and is named in
  *  `unmeasured` (absent when empty): never read as "no tools", and never a refusal of the whole list, so one service's gap (its
  *  row in shadow included) never takes another service's measured tools away (the controller's ruling). The whole list is refused
  *  only by the launch's checks and an unmeasured kit, which are every service's. A hand launch is offered no write tool, which it
@@ -217,7 +220,12 @@ export function gatewayToolsVerdict(f: GatewayLaunchFacts, digestOf: (s: string)
     const facts = passthrough[pt.service];
     if (facts === undefined || facts.signIn.kind === 'unmeasured') { unmeasured.push({ service, word: 'service-unmeasured' }); continue; }
     if (facts.signIn.kind === 'absent') continue;
-    if (facts.catalog.kind !== 'read') { unmeasured.push({ service, word: 'service-tools-unmeasured' }); continue; }
+    if (facts.catalog.kind !== 'read') {
+      // An expired sign-in with no readable catalog is named by the word its call would answer (review 4749 F9b), not as tools
+      // unmeasured: what it needs is a sign-in again.
+      unmeasured.push({ service, word: facts.signIn.value === 'expired' ? 'service-sign-in-expired' : 'service-tools-unmeasured' });
+      continue;
+    }
     tools.push(...facts.catalog.value.filter((t) => t.service === pt.service && !handWrite(f, t)));
   }
   return unmeasured.length === 0 ? { kind: 'tools', tools } : { kind: 'tools', tools, unmeasured };

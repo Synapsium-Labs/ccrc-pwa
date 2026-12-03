@@ -284,6 +284,18 @@ describe('through buildServer: a fleet launch whose kit names ccrc-atlassian', (
     expect(text).toContain('atlassian_tool-0');
   });
 
+  it("a failed live catalog fetch's word reaches GET /api/kit's gatewayOAuth as catalogFailed (review 4749 F9b)", async () => {
+    const g = await serverRig({ oauthLive: true });
+    g.mcp.set({ mode: 'forbidden' });
+    // The seeded catalog is old, so the tools door answers it and fetches a new one behind the answer, which the service refuses.
+    expect((await g.tools({ byId: SESSION, byUuid: UUID })).statusCode).toBe(200);
+    await vi.waitFor(async () => {
+      expect((await g.kit())['gatewayOAuth']['catalogFailed']).toEqual({ atlassian: { word: 'service-refused', at: expect.any(Number) } });
+    }, { timeout: 5_000 });
+    // The Linear row's record carries no such field.
+    expect((await g.kit())['gateway']['catalogFailed']).toBeUndefined();
+  });
+
   it("the tools door offers the catalog beside Linear's tools; a hand launch only the read tools; in shadow it never fetches", async () => {
     const g = await serverRig();
     const fleet = json(await g.tools({ byId: SESSION, byUuid: UUID }));
@@ -509,6 +521,8 @@ describe("the doors alone: the tools door and the catalog's freshness", () => {
     // refresh behind the answer has ended.
     await vi.waitFor(() => expect(d.oauthRing.view().counts.live).toEqual({ 'catalog:service-refused': 1 }), { timeout: 5_000 });
     expect(d.oauthRing.view().last.map((r) => [r.service, r.tool, r.lane, r.outcome])).toEqual([['atlassian', '', 'live', 'catalog:service-refused']]);
+    // And the service's last failed word, kept apart for the Kit page's line (review 4749 F9b).
+    expect(d.oauthRing.view().catalogFailed).toEqual({ atlassian: { word: 'service-refused', at: expect.any(Number) } });
   });
 
   it('a refresh that fails with no stored catalog offers no tool of the service and names it in unmeasured', async () => {
@@ -518,6 +532,20 @@ describe("the doors alone: the tools door and the catalog's freshness", () => {
     const res = await d.tools({ byId: SESSION, byUuid: UUID });
     expect(res.statusCode).toBe(200);
     expect(json(res)).toEqual({ ok: true, tools: [], unmeasured: [{ service: 'atlassian', word: 'service-tools-unmeasured' }] });
+  });
+
+  it('an expired sign-in with no stored catalog is named service-sign-in-expired, as its call is answered (review 4749 F9b)', async () => {
+    const d = await directRig();
+    d.mcp.set({ mode: 'forbidden' });
+    await d.signIn();   // signed in, no catalog
+    const held = await d.session.access('atlassian', Date.now());
+    if (!('token' in held)) throw new Error('no token after the sign-in');
+    d.oauth.set({ modes: { token: 'invalid-grant' } });
+    expect(await d.session.access('atlassian', Date.now(), { refused: held.token })).toEqual({ word: 'service-sign-in-expired' });
+    const res = await d.tools({ byId: SESSION, byUuid: UUID });
+    expect(res.statusCode).toBe(200);
+    expect(json(res)).toEqual({ ok: true, tools: [], unmeasured: [{ service: 'atlassian', word: 'service-sign-in-expired' }] });
+    expectWord(await d.call(fleetBody('atlassian_tool-0')), 'service-sign-in-expired');
   });
 
   it("a secret-shaped description the service lists reaches the tools door's answer masked (Review Focus 4, descriptions)", async () => {
