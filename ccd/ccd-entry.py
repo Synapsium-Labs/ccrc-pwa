@@ -262,13 +262,27 @@ def proved_ccrc(body):
     if not body.endswith(BODY_SUFFIX):
         return 'ccrc'
     home = body[:-len(BODY_SUFFIX)]
+    # Its own session, so a bound that cuts it off ends every process it started, not only its bash: nothing it ran
+    # outlives the ask.
     try:
-        proc = subprocess.run(['bash', home + '/ccrc/ccd/ccrc-second-names', 'name', 'ccrc', home + '/.local/bin'],
-                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              env=startup_free_env(), timeout=NAME_TIMEOUT_S, close_fds=True)
+        proc = subprocess.Popen(['bash', home + '/ccrc/ccd/ccrc-second-names', 'name', 'ccrc', home + '/.local/bin'],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                env=startup_free_env(), close_fds=True, start_new_session=True)
     except Exception:
         return 'ccrc'
-    name = proc.stdout[:-1] if proc.stdout.endswith(b'\n') else proc.stdout
+    try:
+        out, _ = proc.communicate(timeout=NAME_TIMEOUT_S)
+    except Exception:
+        try:
+            os.killpg(proc.pid, 9)
+        except Exception:
+            pass
+        try:
+            proc.communicate(timeout=NAME_TIMEOUT_S)
+        except Exception:
+            pass
+        return 'ccrc'
+    name = out[:-1] if out.endswith(b'\n') else out
     if proc.returncode != 0 or not name or any(c not in b'abcdefghijklmnopqrstuvwxyz-' for c in name):
         return 'ccrc'
     return name.decode('ascii')

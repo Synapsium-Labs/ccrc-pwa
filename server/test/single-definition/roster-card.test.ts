@@ -45,8 +45,12 @@ describe('the roster card has one builder (D4, R-5a, D-8201)', () => {
   it('the card\'s text is spelled in exactly one file: its header, its run line and its awaiting-you line', () => {
     expect(holders('open run(s) you claim')).toEqual(['ccd/lib/roster-card.jq']);
     expect(holders('awaiting you: ')).toEqual(['ccd/lib/roster-card.jq']);
-    // Rebrand phase 3 C1.1: the collapse line names the client its caller proved (`$c`), so the pin is its jq spelling.
+    // Rebrand phase 3 C1.1: the collapse line names the client its caller proved (`$c`), so its jq spelling is pinned,
+    // and beside it the sentence's head alone. Before the rebrand the needle carried the literal client name; with the
+    // name now a variable, a second copy could spell it any way (a literal name in bash, TS or mjs, another jq variable),
+    // so the head with no name at all keeps the guard as strong as it was: any copy of the sentence is a second holder.
     expect(holders('more open runs: \\($c) runs list')).toEqual(['ccd/lib/roster-card.jq']);
+    expect(holders('more open runs: ')).toEqual(['ccd/lib/roster-card.jq']);
     expect(holders('ccrc-autonomy: '), 'D-8126: the autonomy line').toEqual(['ccd/lib/roster-card.jq']);
   });
 

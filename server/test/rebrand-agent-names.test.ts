@@ -300,6 +300,15 @@ describe('4. the client names itself by the proved name in its hints', () => {
     if (plant) plant(boxTreeDecider());
     expect(usageHead(c)).toMatch(/^ccrc-api <group>/);
   });
+
+  it('a decider that hangs is cut off at its bound, and ccrc-api stands', () => {
+    const c = installedClient();
+    stand('ccrc-api', 'overlord-api', 'ours');
+    fs.writeFileSync(boxTreeDecider(), 'sleep 30\necho overlord-api\n');
+    const t0 = Date.now();
+    expect(usageHead(c)).toMatch(/^ccrc-api <group>/);
+    expect(Date.now() - t0, 'one ask at a 2 s bound, well under the decider\'s sleep').toBeLessThan(20_000);
+  }, 60_000);
 });
 
 // ── 5. the direct entry's remedies ─────────────────────────────────────────────────────────────────────────────────────
@@ -342,6 +351,14 @@ describe('5. the direct entry names ccrc by the proved name in its two remedies'
     if (plant) plant(boxTreeDecider());
     expect(bodyAbsent()).toContain('re-run ccrc update (or ccrc install)');
   });
+
+  it('a decider that hangs is cut off at its bound, and ccrc stands', () => {
+    stand('ccrc', 'overlord', 'ours');
+    fs.writeFileSync(boxTreeDecider(), 'sleep 30\necho overlord\n');
+    const t0 = Date.now();
+    expect(bodyAbsent()).toContain('re-run ccrc update (or ccrc install)');
+    expect(Date.now() - t0, 'one ask at its 2 s bound, well under the decider\'s sleep').toBeLessThan(20_000);
+  }, 60_000);
 });
 
 // ── 6. ccd's remedies ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -407,4 +424,14 @@ describe('6. ccd names ccd and ccrc by the proved names in its remedies', () => 
     if (plant) plant(path.join(path.dirname(b), 'ccrc-second-names'));
     expect(ccdRun(['ensure', 'nobody'], b).stderr).toBe('ccd: no registry for \'nobody\' (run ccd start first)\n');
   });
+
+  it('a decider that hangs is cut off at its bound, and ccd stands', () => {
+    const b = installedCcd();
+    seedAccountsSh(home);
+    stand('ccd', 'ovd', 'ours');
+    fs.writeFileSync(path.join(path.dirname(b), 'ccrc-second-names'), 'sleep 30\necho ovd\n');
+    const t0 = Date.now();
+    expect(ccdRun(['ensure', 'nobody'], b).stderr).toBe('ccd: no registry for \'nobody\' (run ccd start first)\n');
+    expect(Date.now() - t0, 'two asks at a 2 s bound each, well under the decider\'s sleep').toBeLessThan(20_000);
+  }, 60_000);
 });
