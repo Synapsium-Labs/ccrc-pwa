@@ -18,11 +18,15 @@
 // marks the choices made before it, and the first read that works forgets only those and tells every mounted section, so
 // the other tab's word reads once storage can be read again; a toggle made after the event keeps its key over it. Until
 // reads recover, a toggle after the event is held, not written: a blind write would store the page's older choices over
-// the other tab's word for keys this page did not choose since (wave 225, review 4746 F2).
-// (2) A write was REFUSED (reads still working): storage then holds a stale word, so this page's choices since its last
-// write that took are authoritative over it until another tab writes the key (a `storage` event, which forgets them) or a
-// later write of this page succeeds. Otherwise storage wins, so a fold another tab stored is followed. The event is heard
-// with no section mounted too: one listener, added with the first subscribe and kept (review 4746 F9).
+// the other tab's word for keys this page did not choose since (wave 225, review 4746 F2). A held toggle lives in this
+// page's memory only (`pageChoices`): after reads recover the page draws it, but storage still holds the other tab's
+// word for that key until the next toggle of any section writes the folds in force with it. A reload or a close before
+// that next toggle drops it (wave 226, review 4768 F5, carried by the coordinator's ruling).
+// (2) The page's choices override storage (`writeRefused`): a write was REFUSED (reads still working), or a toggle was
+// held under case (1). Storage then holds a stale word, so this page's choices since its last write that took are
+// authoritative over it until another tab writes the key (a `storage` event, which forgets them) or a later write of this
+// page succeeds. Otherwise storage wins, so a fold another tab stored is followed. The event is heard with no section
+// mounted too: one listener, added with the first subscribe and kept (review 4746 F9).
 import { useCallback, useSyncExternalStore } from 'react';
 import { pageStorage, readKey, UNREADABLE, writeKey } from '../lib/storage';
 import {
@@ -34,7 +38,8 @@ export const SECTION_FOLDS_KEY = 'ccrc-overview-folds';
 
 /** This page's toggles, whether or not storage took them. A reload loses them, and storage keeps its own. */
 let pageChoices: Partial<Record<FoldableSection, FoldWord>> = {};
-/** The last write of this page was refused, so storage may hold stale words that `pageChoices` must override. */
+/** The page's choices override storage: the last write of this page was refused, or a toggle was held (case (1)), so
+ *  storage may hold stale words that `pageChoices` must override. */
 let writeRefused = false;
 /** Another tab wrote the key while storage could not be read: the sections whose page choice pre-dates that event, forgotten
  *  at the first read that works. `null` when no such event waits. A toggle after the event takes its section out. */

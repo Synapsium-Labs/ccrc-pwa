@@ -337,22 +337,34 @@
    the float, reds if a row stops being one line; `mail-strip`'s text pin holds the cap on a pull request.
    It is cut from the MIDDLE (wave 225, review 4746 F5, the coordinator's ruling): `MailStrip` draws the card's sender as
    its head and its end (the last hyphen-separated segment, `CardSender`), the head takes the ellipsis and the end stays
-   whole, so ids sharing a lane and project prefix read differently. `overview-card` reds if a pair stops doing so. */
+   whole, so ids sharing a lane and project prefix read differently. `overview-card` reds if a pair stops doing so. The end
+   is that segment with its hyphen when it is at most 12 characters, else the id's last 12 characters (an id with no
+   hyphen after its first character, or a longer last segment, is cut there instead).
+   The two parts are drawn INLINE (wave 226, review 4768 F1, the coordinator's ruling): the sender a block that clips, the
+   head an inline block that takes the ellipsis, the end an inline block (inline, so measurable) that keeps its width. Two
+   flex items are blocks, and the browser wrote a line break inside the id in the sender's rendered text, a copy and a
+   selection. Inline, nothing shrinks the head by the end's width, so `CardSender` measures the end and publishes it as
+   `--mail-strip-from-end` (0 here, before a measure and for a sender of one part), and the head is capped at the sender
+   less it. `overview-card` reds if a split sender's rendered text or selection stops being the whole id. */
 .overview .mail-strip--rows .mail-strip-from {
-  display: flex;
+  --mail-strip-from-end: 0px;
+  display: block;
   min-width: 0;
   max-width: calc((100% - var(--sp-4) - var(--sp-2)) / 2);
   overflow: hidden;
   white-space: nowrap;
 }
 .overview .mail-strip--rows .mail-strip-from-head {
-  min-width: 0;
+  display: inline-block;
+  vertical-align: top;
+  max-width: calc(100% - var(--mail-strip-from-end));
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .overview .mail-strip--rows .mail-strip-from-end {
-  flex: none;
+  display: inline-block;
+  vertical-align: top;
   white-space: nowrap;
 }
 .overview .mail-strip--rows .mail-strip-kind {

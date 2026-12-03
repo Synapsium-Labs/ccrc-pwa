@@ -22,6 +22,7 @@
 //   a blind write over the other tab's word while reads still throw .. "a write that would take while reads still throw after…"
 //   a write held for an event already followed ...................... "an event heard while reads work clears the mark…"
 //   an event lost with no section mounted ........................... "another tab's event with no section mounted is heard…"
+//   a test reset that keeps the waiting mark (a case's order leaks) .. "the test reset clears the waiting mark, so a write…"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { FOLDABLE_SECTIONS, SECTION_FOLDED_BY_DEFAULT } from '../src/inspector/overviewWords';
@@ -359,5 +360,21 @@ describe('useSectionFold', () => {
     const reader = renderHook(() => useSectionFold('tasks'));
     expect(reader.result.current[0], 'the other tab\'s word, not the older refused choice').toBe(false);
     reader.unmount();
+  });
+
+  // Wave 226 (review 4768 F3): the test reset is every case's only isolation from the mark a case leaves (the case above
+  // that keeps the choices through an event heard while reads throw ends with it set). So the reset clears it: after it, a
+  // toggle while reads throw writes as case (1) says, rather than being held for an event of an earlier case. Without
+  // this case, a reset that kept the mark reds only under a shuffled order.
+  it('the test reset clears the waiting mark, so a write while reads throw is made, not held', () => {
+    renderHook(() => useSectionFold('tasks')).unmount();
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+    act(() => { setSectionFolded('tasks', true); });
+    window.dispatchEvent(new StorageEvent('storage', { key: SECTION_FOLDS_KEY }));
+    resetSectionFoldsForTests();
+    const set = vi.spyOn(Storage.prototype, 'setItem');
+    act(() => { setSectionFolded('session', true); });
+    expect(set, 'the write was made').toHaveBeenCalledTimes(1);
+    expect(readSectionFolded('session'), 'and the toggle folds').toBe(true);
   });
 });
