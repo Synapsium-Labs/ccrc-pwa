@@ -261,7 +261,9 @@ export const passthroughCatalogAwaited = (at: number | null): boolean => at === 
 class MaskedKeyCollision extends Error {}
 
 /** A copy of a JSON value with every string, object KEY and leaf alike, put through `mask`. Keys are defined as own properties
- *  (`Object.fromEntries`), so no key can reach a prototype. */
+ *  (`Object.fromEntries`), so no key can reach a prototype. It does not reuse `walkStrings` (`accounts/shapes.ts`), which masks
+ *  only leaves: this walk masks keys too, and refuses two keys that mask to the same text rather than dropping one (review 4756
+ *  F5, the recorded reason for a second walk). */
 function maskKeysAndLeaves(v: unknown, mask: (text: string) => string): unknown {
   if (typeof v === 'string') return mask(v);
   if (Array.isArray(v)) return v.map((x) => maskKeysAndLeaves(x, mask));
