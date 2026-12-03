@@ -2367,6 +2367,10 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   const identity = attributionIdentity({
     attribute: (id, uuid, field) => attributionVerdict(deps.io, deps.cfg, id, uuid, field),
     incarnation: (id) => incarnationOf({ io: deps.io, registryDir: deps.cfg.registryDir }, id),
+    // The start consent's actor (auto-start PR 1, Task 8): minted only while the consent reads `on` and the guard `coherent`.
+    ...(deps.coord === undefined ? {} : {
+      consent: () => ({ read: deps.coord!.consentRead(), authority: deps.overlordAuthorityGuard?.state() ?? { kind: 'unmeasured', why: 'journal' } as const }),
+    }),
   });
   // The console's actor text for the doors that work dark, through the port's console arm and its ONE mapping (gates B,
   // ladder review F4): the device's actor, `unmeasured`, or `flag-off`. The `??` never fires: the port made the answer.

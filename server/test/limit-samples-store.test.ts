@@ -80,8 +80,10 @@ describe('the migration (the plan\'s F15)', () => {
     // four tables (143), the kit-launch lane-arm row (144), the flows' two tables (145), the automatic tickets' three
     // tables and column (146), the flow settings row and the programme flow pin (147, Flows wave 2), and the section
     // comments' table (148, SC2), then the flow outcomes table (149, Flows wave 3b), the three kit rows (150, Kit W3), and
-    // the flow outcomes' evidence column (151, Flows wave 4a, gone with the table), and the kit-gateway row (152, Kit W4).
-    // The reopen replays all twenty-seven from the version before limit samples.
+    // the flow outcomes' evidence column (151, Flows wave 4a, gone with the table), the kit-gateway row (152, Kit W4), and the
+    // start consent's two tables (153, auto-start PR 1).
+    // The reopen replays all twenty-eight from the version before limit samples.
+    first.exec('DROP TABLE overlord_autostart; DROP TABLE overlord_consent;');
     first.exec("DELETE FROM lane_arm_settings WHERE lane = 'kit-gateway'");
     first.exec("DELETE FROM lane_arm_settings WHERE lane IN ('kit-launch-worker', 'kit-launch-plain', 'kit-launch-overlord')");
     first.exec('DROP TABLE flow_outcomes;');
@@ -111,7 +113,7 @@ describe('the migration (the plan\'s F15)', () => {
       ALTER TABLE programs DROP COLUMN filedInto; ALTER TABLE programs DROP COLUMN placeholder; ALTER TABLE programs DROP COLUMN coordinatorSince;
       ALTER TABLE programs DROP COLUMN coordinatorUuid; ALTER TABLE programs DROP COLUMN coordinator;`);
     const slot = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE limit_samples'));
-    expect(slot).toBe(COORD_SCHEMA_VERSION - 27);
+    expect(slot).toBe(COORD_SCHEMA_VERSION - 28);
     first.exec(`PRAGMA user_version = ${slot}`);
     first.close();
     const db = openCoordDb(file);
