@@ -101,18 +101,18 @@ interface Redirect {
   readonly others?: readonly OtherCarrier[];
   readonly capped?: boolean;
   /** Set only by the branch fallback (W90): its note, which the landing page hands back to the decision. */
-  readonly landing?: FallbackNote;
+  readonly landedBy?: FallbackNote;
 }
 
 /** The redirect note, with the URL it was written for. `arrived`: the reader has been on that URL, so the note is
  *  spent as soon as the URL moves away from it (it does not come back on a later visit to the same URL). `fallback`
  *  (W88): the branch fallback wrote it, so the page it lands on is final (`reachedByFallback`); `others` are the other
- *  carriers the banner links, as text unless an address is held; `landing` (W90) is the fallback's own note, so the page
+ *  carriers the banner links, as text unless an address is held; `landedBy` (W90) is the fallback's own note, so the page
  *  it lands on can say when it lacks the page. */
 interface Note {
   readonly at: string; readonly text: string; readonly arrived: boolean;
   readonly fallback: boolean; readonly others: readonly OtherCarrier[]; readonly capped: boolean;
-  readonly landing: FallbackNote | null;
+  readonly landedBy: FallbackNote | null;
 }
 
 /** The banner's sentence for a fallback's note (the words are `docsText`'s). */
@@ -496,13 +496,13 @@ export function DocsScreen(p: {
   const fb: FallbackAnswer = page === null ? NO_FALLBACK : branchFallback({
     page, tree: treeFactsOf(page, visit.tree), settings: settings?.value ?? (settings === null ? undefined : EMPTY_DOCS_SETTINGS),
     reachedByFallback: note?.fallback === true && note.at === here,
-    landing: note?.fallback === true && note.at === here ? note.landing ?? undefined : undefined, where: whereSlot.state,
+    landedBy: note?.fallback === true && note.at === here ? note.landedBy ?? undefined : undefined, where: whereSlot.state,
   });
   // An unresolved bare name can also resolve as a tag or commit. Wait for settings before choosing between that
   // legacy destination and the Git default for a configured branch that disappeared.
   const resolved = page === null || waitingSettings ? null : docsResolvedRefLocation(page, failure);
   const refRedirect: Redirect | null = fb.answer === 'open'
-    ? { href: fb.href, note: fallbackNoteText(fb.note), others: fb.others, capped: fb.capped, landing: fb.note }
+    ? { href: fb.href, note: fallbackNoteText(fb.note), others: fb.others, capped: fb.capped, landedBy: fb.note }
     : resolved === null ? null : { href: docsPageUrl(resolved), note: null };
   const askWhere = whereSlot.ask;
   useEffect(() => { if (fb.answer === 'ask') askWhere(); }, [fb.answer, here, askWhere]);
@@ -519,7 +519,7 @@ export function DocsScreen(p: {
   // A fallback's note keeps its flag and its carriers through a slash redirect that carries it on (the page it lands on stays final).
   const carriedNote = redirect !== null && redirect === slash && note?.at === here ? note : null;
   const targetFallback = redirect?.others !== undefined
-    ? { others: redirect.others, capped: redirect.capped === true, landing: redirect.landing ?? null }
+    ? { others: redirect.others, capped: redirect.capped === true, landedBy: redirect.landedBy ?? null }
     : carriedNote?.fallback === true ? carriedNote : null;
   const fallbackRef = useRef(targetFallback);
   fallbackRef.current = targetFallback;
@@ -534,7 +534,7 @@ export function DocsScreen(p: {
         const via = fallbackRef.current;
         setNote({
           at: target, text: targetNote, arrived: false, fallback: via !== null, others: via?.others ?? NO_OTHERS,
-          capped: via?.capped ?? false, landing: via?.landing ?? null,
+          capped: via?.capped ?? false, landedBy: via?.landedBy ?? null,
         });
       }
       if (viaOwner) setTrail((t) => ({ from: [...t.from, here], next: target }));
@@ -608,7 +608,7 @@ export function DocsScreen(p: {
     let retry = false;
     // W90: a landing page that lacks the page re-reads the same address on Retry (the tree, never a where ask, never a move).
     let onRetry: () => void = whereSlot.retry;
-    if (fb.line === 'landing') {
+    if (fb.line === 'landed') {
       sentence = fb.branch === null ? DOCS_VIEW_TEXT.fallbackLandingDefault : fillSentence(DOCS_VIEW_TEXT.fallbackLandingBranch, { branch: fb.branch });
       retry = true;
       onRetry = visit.retryTree;

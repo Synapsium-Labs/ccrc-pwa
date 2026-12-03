@@ -369,7 +369,7 @@ Each row is measured red, then restored from a saved copy. The failing count is 
 | W90-M32 | `ccd/ccd` (`verb_where`) | the extra read made when nothing was cut, re-reading every side | `ccd-docs-where` (3 of 72: the one-batch count, the run-out case's control, and the stdin case). The literal mutant (the cut guard replaced by true, the read list unchanged) is equivalent: with nothing cut the list is empty and the batch makes no git call; measured in wave 90 |
 | W90-M33 | `ccd/ccd` (`verb_where`) | the extra read's failure caught and read as "does not carry" (a partial list) | `ccd-docs-where` (1 of 72: the extra read running out answers `git-timeout`); measured red in wave 90 |
 | W90-M34 | `branchFallback.ts` | the landing line removed (a fallback's landing answers none, as before wave 90) | `docs-branch-fallback` (3 of 64); measured red in wave 90 |
-| W90-M35 | `branchFallback.ts` (`landingLine`) | a branch landing not held to the address its note names | `docs-branch-fallback` (1 of 64: a landing note for another address); measured red in wave 90 |
+| W90-M35 | `branchFallback.ts` (`landedLine`) | a branch landing not held to the address its note names | `docs-branch-fallback` (1 of 64: a landing note for another address); measured red in wave 90 |
 | W90-M36 | `DocsScreen.tsx` | the landing line's Retry wired to the lookup's Retry, not to a re-read of the same address | `docs-branch-fallback-screen` (1 of 37); measured red in wave 90 |
 | W90-M37 | `DocsScreen.tsx` | the note keeps no fallback kind, so the landing page cannot say it lacks the page | `docs-branch-fallback-screen` (4 of 37); measured red in wave 90 |
 

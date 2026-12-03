@@ -121,6 +121,11 @@ Run 4745 closed what wave 88's three reviews left, on `main` at `81d825429c`.
 
 W90-M32's literal mutant (the cut guard replaced by true) is equivalent: with nothing cut the read list is empty and no git call is made. The row measures the read made with every side re-read instead.
 
+The whole run on the first push was red on one census of this branch's making: the console's one-owner rule keeps any
+code name or string `landing` in the console's sources to the landing line's own reader, and the new decision field and
+line kind used that word. They are `landedBy` and `landed` now. The local gate had run the closed scope census, not this
+one; the next reader wave's brief should name it.
+
 One implementer slip, reported to the coordinator: a stream editor fixed two numbers in the implementer's own new test cases; the result was read in the diff.
 
 ## Rollout
