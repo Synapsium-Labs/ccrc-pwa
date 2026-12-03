@@ -148,3 +148,31 @@ Evidence, each file alone through the fleet test runner with the local flag (mea
 
 Characters drawn at rest on the fixture: 401 in every view. The pictures before and after this round (390 and 1280 px,
 both skins, both palettes, closed and opened) are kept under the worker's temp root, not committed.
+
+## 6. Review fix round 2
+
+The second review found nothing that blocks. The coordinator ruled that this round takes three small things it
+measured; the rest (F14, F16 to F20) is carried and filed by the coordinator.
+
+| Finding | What changed (measured) |
+|---|---|
+| F12, the sheet's body scrolled 4 px | The timeline's negative margin reached 4 px below it, so the sheet's body overflowed by that much, even when everything fit. The margin is now on the top and the sides only, and the room at the foot is padding inside the timeline's own box. The body's overflow is 0 with the timeline capped (twenty events) and with everything fitting (four events), at 390 and 1280 px in both skins. |
+| F13, the mark against its dot | On a refused row the mark and the dot share the attention tone, and the two merged into one shape. The mark is now a 7 px disc with a 1.5 px ring of the sheet's own ground (a box-shadow, no new token), so it reads as a disc of its own by its edge on every dot. With its ring it starts 6.5 px in, past the line, which ends 6 px in; it ends 16.5 px in, before the sentence. The fixture's refused row now disagrees too, so the pictures show both a done and a refused dot with the mark. The contrast gate still reads ALL PASS, the mark lowest 5.92. |
+| F15, scroll padding | The timeline's `scroll-padding` keeps a row that Tab brings in a ring's width from its edge. |
+
+Red first (measured): twelve browser cases failed on the round's starting head: the body's overflow of 4 in both
+scroll cases, and no ring on the mark. All pass now.
+
+| Mutant | What it breaks | Killed by |
+|---|---|---|
+| M28 | the negative bottom margin back | browser: the sheet's body has nothing to scroll (capped and fitting) |
+| M29 | the mark's ring removed | browser: the mark's ring is drawn in the sheet's ground |
+| M30 | the ring in the attention tone, not the ground | browser: the mark's ring is drawn in the sheet's ground |
+| M31 | the mark 1 px further in, its ring on the line | browser: the mark and its ring stay off the line |
+| M32 | no scroll padding | browser: the timeline keeps a focus ring of room |
+
+Evidence, each file alone through the fleet test runner with the local flag (measured): browser `history-timeline` 16
+passed (17 with the picture case on); `history-tab` 22; `contrast` 384, `hover-states` 42, `shape-census` 7,
+`sheet-ring-room` 2, `focus-ring` 11, `utility-pairs` 26, `role-census` 10, `tap-targets` 112, `css-vars` 3, all
+passed; the contrast gate ALL 13644 PASS, uncovered 184. Characters drawn at rest: 401, unchanged. The pictures before
+this round (this round's fixture on the previous round's stylesheet) and after are kept under the worker's temp root.
