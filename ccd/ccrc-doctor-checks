@@ -179,11 +179,12 @@ _dr_ask_names() { _ccrc_ask_names; DR_CCRC="$NAME_CCRC"; DR_CCD="$NAME_CCD"; }
 # page would; Docs W2 adds that budget and the test that holds the two equal.
 # Overridable for the gh knob's reason above.
 : "${CCRC_DOCTOR_DOCS_TIMEOUT:=20}"
-# The four `ccd caps` words the Docs screen's features need: per-doc history and the vision and promise sections (W5b,
-# rich-docs spec A12), and reads of files above the show caps and of outside folders (native Docs parity X2 P1 and P2,
-# placed by P2.1 Step 0). One literal, held equal to server/src/ccdargv.ts's DOCS_LOG_CAP, DOCS_SECTIONS_CAP,
-# DOCS_RANGE_CAP and DOCS_FOLDERS_CAP by server/test/docs-parity.test.ts.
-CCRC_DOCTOR_DOCS_CAPS='docs-log-v1 docs-sections-v2 docs-range-v1 docs-folders-v1'
+# The five `ccd caps` words the Docs screen's features need: per-doc history and the vision and promise sections (W5b,
+# rich-docs spec A12), reads of files above the show caps and of outside folders (native Docs parity X2 P1 and P2,
+# placed by P2.1 Step 0), and the programmes section (programme documents, spec 2026-12-03). One literal, held equal to
+# server/src/ccdargv.ts's DOCS_LOG_CAP, DOCS_SECTIONS_CAP, DOCS_RANGE_CAP, DOCS_FOLDERS_CAP and DOCS_SECTIONS_V3_CAP by
+# server/test/docs-parity.test.ts.
+CCRC_DOCTOR_DOCS_CAPS='docs-log-v1 docs-sections-v2 docs-range-v1 docs-folders-v1 docs-sections-v3'
 
 # How long `playwright` watches one browser build (D-8047). A loader failure is
 # immediate and a healthy chromium exits inside a second, so this is only the time a

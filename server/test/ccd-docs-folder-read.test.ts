@@ -939,3 +939,70 @@ describe('docs-folder-read: no path leaves ccd (X2 P2.2)', () => {
     expect(listed.stdout).toContain(root);
   });
 });
+
+// W95 Task 1.4 (ccd half), spec 2026-12-03: the folder tree walks the seventh section, `programs`, only when asked
+// `--sections v3`; without the tail it walks the six, as an old server expects.
+describe('docs-folder-read: the programs section is walked only with --sections v3 (W95 1.4)', () => {
+  const SIX = ['specs', 'plans', 'product-design', 'conventions', 'vision', 'promise'];
+  const PROGRAMS = 'docs/superpowers/programs';
+  /** A folder with one spec (the control) and a programme's ledger and task note under programs, registered as alpha. */
+  const programsFolder = (): string => {
+    const root = mkFolder('zqprog', { specs: { 'a.md': 'A\n' } });
+    for (const [rel, body] of [['programme-a.md', '# Programme A\n'], ['programme-a/note.md', '# Note\n']] as const) {
+      fs.mkdirSync(path.dirname(path.join(root, PROGRAMS, rel)), { recursive: true });
+      fs.writeFileSync(path.join(root, PROGRAMS, rel), body);
+    }
+    expect(addFolder('alpha', root)).toMatchObject({ ok: true });
+    return root;
+  };
+
+  it('old server over a new fleet box: no tail lists the six, never an entry of programs', () => {
+    programsFolder();
+    const a = parseOneLine(treeRun('alpha'));
+    expect(a).toMatchObject({ v: 1, verb: 'docs-folder-read', ok: true, label: 'alpha' });
+    expect(entriesOf(a).map((e) => `${e.section}:${e.path}`)).toEqual(['specs:a.md']);
+    for (const e of entriesOf(a)) expect(SIX, `${e.section}:${e.path}`).toContain(e.section);
+    expect(JSON.stringify(a)).not.toContain('programs');
+  });
+
+  it('new over new: --sections v3 walks programs, last, with its ledger and task note', () => {
+    const root = programsFolder();
+    const a = parseOneLine(rd('alpha', 'tree', ['--sections', 'v3']));
+    expect(a).toMatchObject({ v: 1, verb: 'docs-folder-read', ok: true, label: 'alpha', unlisted: { count: 0, byReason: {} } });
+    expect(entriesOf(a).map((e) => `${e.section}:${e.path}`)).toEqual(['specs:a.md', 'programs:programme-a.md', 'programs:programme-a/note.md']);
+    const ledger = entriesOf(a)[1]!;
+    expect(ledger).toEqual({
+      section: 'programs', path: 'programme-a.md', kind: 'file', size: 14,
+      mtimeNs: String(statOf(path.join(root, PROGRAMS, 'programme-a.md')).mtimeNs), fp: sha('# Programme A\n'),
+    });
+  });
+
+  it.each([
+    ['--sections v2', ['--sections', 'v2']],
+    ['a bare trailing --sections', ['--sections']],
+    ['--sections v3 twice', ['--sections', 'v3', '--sections', 'v3']],
+    ['--sections v3 and a value after it', ['--sections', 'v3', 'x']],
+    ['a capitalised value', ['--sections', 'V3']],
+  ])('refuses %s on the tree op: rc 1, an empty stdout, the usage line', (_label, tail) => {
+    programsFolder();
+    const r = rd('alpha', 'tree', tail);
+    expect(r.code, r.stderr).toBe(1);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain('usage: ccd docs-folder-read');
+    // CONTROL: the same folder without the tail is served.
+    expect(tree('alpha')).toMatchObject({ ok: true });
+  });
+
+  it('--sections v3 is the tree op\'s alone: show, prepare and range refuse it', () => {
+    programsFolder();
+    const FP = 'f'.repeat(64);
+    for (const [op, rest] of [
+      ['show', [...showArgs('specs', 'a.md', FP), '--sections', 'v3']],
+      ['prepare', [...prepArgs('specs', 'a.md', `fp:${FP}`), '--sections', 'v3']],
+    ] as const) {
+      const r = rd('alpha', op, rest);
+      expect(r.code, `${op}: ${r.stderr}`).toBe(1);
+      expect(r.stdout, op).toBe('');
+    }
+  });
+});

@@ -9599,6 +9599,7 @@ EOF
   echo orphan-lease-v1   # delegation broker wave 5 PR4: the orphan ladder's lease rung (`_dl_orphan_rung`, ccd/lib/delegation-lease.sh)
   echo docs-v1; echo delegation-events-v1   # delegation broker wave 3: the spool grammar and ccd-made spool directories (`_delegation_spool_dir`); the hook's registration is the doctor's to measure, not this token's
   echo docs-sections-v2   # native Docs reader W5b (rich-docs spec G1): SECTIONS in the Docs helper holds vision and promise; the server names either only behind this word
+  echo docs-sections-v3   # programme documents (spec 2026-12-03 section 3.1): SECTIONS holds programs, a listing names it only asked `--sections v3`, and the server names it only behind this word
   echo docs-where; echo docs-where-v1   # Docs reader W88 (spec 2026-12-02 2.1): which branches carry one docs path; the token says it takes exactly the six-token argv, and the server sends it only behind the token
   echo docs-log; echo docs-log-v1   # native Docs reader W5b (rich-docs spec G4): the verb, and the token that says it takes exactly this argv; the server sends it only behind the token
   echo docs-show-range; echo docs-range-v1   # native Docs parity X2 P1.2 (spec 2026-11-18 section 4.3): one file read by range, a snapshot prepare then frames; the verb, and the token that says it takes exactly these four argv shapes; the server sends it only behind the token
@@ -45826,15 +45827,20 @@ _docs_front() {   # verb -> 0 when python3 >= 3.8, node and the pinned redactor 
   return 1
 }
 
-cmd_docs_index() {   # --all; every project under ccd's projects root, as one JSON line
-  [[ $# -eq 1 && "${1-}" == --all ]] || die "usage: ccd docs-index --all"
+# A listing's optional last pair, `--sections v3` (programme documents, spec 2026-12-03 section 3.1): without it a listing
+# names none of the helper's SECTIONS_V3, so a server that does not know the programmes section is never handed one.
+cmd_docs_index() {   # --all [--sections v3]; every project under ccd's projects root, as one JSON line
+  [[ "${1-}" == --all && ( $# -eq 1 || ( $# -eq 3 && "${2-}" == --sections && "${3-}" == v3 ) ) ]] \
+    || die "usage: ccd docs-index --all [--sections v3]"
   _docs_front docs-index || return 0
   _docs_py docs-index "$PROJECTS_ROOT" "$WORKTREES_ROOT" "$REG" "$@" </dev/null
 }
 
-cmd_docs_tree() {   # --project P [--ref R]; one project's sections at one ref, with its drafts
-  [[ "${1-}" == --project && ( $# -eq 2 || ( $# -eq 4 && "${3-}" == --ref ) ) ]] \
-    || die "usage: ccd docs-tree --project P [--ref R]"
+cmd_docs_tree() {   # --project P [--ref R] [--sections v3]; one project's sections at one ref, with its drafts
+  local n=$#
+  [[ $# -ge 4 && "${*: -2:1}" == --sections && "${*: -1}" == v3 ]] && n=$((n - 2))
+  [[ "${1-}" == --project && ( $n -eq 2 || ( $n -eq 4 && "${3-}" == --ref ) ) ]] \
+    || die "usage: ccd docs-tree --project P [--ref R] [--sections v3]"
   _docs_front docs-tree || return 0
   _docs_py docs-tree "$PROJECTS_ROOT" "$WORKTREES_ROOT" "$REG" "$@" </dev/null
 }
@@ -45945,16 +45951,17 @@ _docs_folder_py() {   # verb tokens... -> the helper's one line, or the front's 
   _docs_py "$verb" "$PROJECTS_ROOT" "$WORKTREES_ROOT" "$REG" "${#cfg[@]}" ${cfg[@]+"${cfg[@]}"} "$@" </dev/null
 }
 
-cmd_docs_folder_read() {   # --label L --op (tree | show --section S --path X --fingerprint F --max-bytes N | prepare --section S --path X --pin PIN | range --section S --path X --pin PIN --snapshot ID --offset O --length LEN)
+cmd_docs_folder_read() {   # --label L --op (tree [--sections v3] | show --section S --path X --fingerprint F --max-bytes N | prepare --section S --path X --pin PIN | range --section S --path X --pin PIN --snapshot ID --offset O --length LEN)
   # One read of a registered outside folder (X2 spec 2026-11-18 section 4.1 "Reading", section 4.3, plan P2.2). Four shapes,
-  # each exact in token count and flag order, and no other: tree 4 tokens, show 12, prepare 10, range 16. A second op, a
+  # each exact in token count and flag order, and no other: tree 4 tokens (6 with `--sections v3`, the listing tail
+  # `cmd_docs_index` names), show 12, prepare 10, range 16. A second op, a
   # repeated flag, a missing value or a number outside its grammar is `die` (rc 1, empty stdout, the server-bug class).
   # THE LABEL IS NOT CHECKED HERE: the helper owns its grammar and refuses bad-label before it resolves anything; this
   # front joins no path and touches no file. The numbers are checked as `cmd_docs_show` and `cmd_docs_show_range` check
   # theirs. The roster's config directories ride in argv exactly as `docs-folder`'s do (`_docs_folder_py`).
   local shape=bad
   if [[ "${1-}" == --label && "${3-}" == --op ]]; then
-    if [[ $# -eq 4 && "${4-}" == tree ]]; then
+    if [[ "${4-}" == tree && ( $# -eq 4 || ( $# -eq 6 && "${5-}" == --sections && "${6-}" == v3 ) ) ]]; then
       shape=ok
     elif [[ $# -eq 12 && "${4-}" == show && "${5-}" == --section && "${7-}" == --path && "${9-}" == --fingerprint \
             && "${11-}" == --max-bytes ]] && _docs_max_bytes_ok "${12}"; then
@@ -45968,7 +45975,7 @@ cmd_docs_folder_read() {   # --label L --op (tree | show --section S --path X --
     fi
   fi
   [[ "$shape" != bad ]] \
-    || die "usage: ccd docs-folder-read --label L --op (tree | show --section S --path X --fingerprint F --max-bytes N | prepare --section S --path X --pin PIN | range --section S --path X --pin PIN --snapshot ID --offset O --length LEN)"
+    || die "usage: ccd docs-folder-read --label L --op (tree [--sections v3] | show --section S --path X --fingerprint F --max-bytes N | prepare --section S --path X --pin PIN | range --section S --path X --pin PIN --snapshot ID --offset O --length LEN)"
   _docs_folder_py docs-folder-read "$@"
 }
 
@@ -46344,7 +46351,8 @@ HELPER_FAILED_DETAIL_MAX_BYTES = 512
 # declares, each compared with its TS twin by docs-parity.test.ts, in both
 # directions. Nothing but those literals and comments goes between the markers.
 # docs-parity: begin
-SECTIONS={'specs':'docs/superpowers/specs','plans':'docs/superpowers/plans','product-design':'docs/product-design','conventions':'docs/conventions','vision':'docs/vision','promise':'docs/promise'}
+SECTIONS={'specs':'docs/superpowers/specs','plans':'docs/superpowers/plans','product-design':'docs/product-design','conventions':'docs/conventions','vision':'docs/vision','promise':'docs/promise','programs':'docs/superpowers/programs'}
+SECTIONS_V3=('programs',)
 PROJECT_RE=r'[A-Za-z0-9_][A-Za-z0-9._-]{0,99}'
 BARE_REF_RE=r'(?!HEAD$)(?!refs/)(?!.*\.\.)(?!.*\.lock(?:/|$))(?!.*\.(?:/|$))[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*'
 REF_MAX_CHARS=200
@@ -46542,8 +46550,8 @@ def valid_rel_path(arg):
 # What every verb receives (the context), and one argument tuple per argv shape. Later sections read
 # these fields by name; the field order is pinned by a unit in ccd-docs-index.test.ts.
 Ctx = namedtuple('Ctx', ['verb', 'root', 'worktrees', 'reg', 't0'])
-IndexArgs = namedtuple('IndexArgs', [])
-TreeArgs = namedtuple('TreeArgs', ['project', 'ref'])
+IndexArgs = namedtuple('IndexArgs', ['v3'])
+TreeArgs = namedtuple('TreeArgs', ['project', 'ref', 'v3'])
 ShowCommittedArgs = namedtuple('ShowCommittedArgs', ['project', 'commit', 'ref', 'section', 'path', 'max_bytes'])
 ShowDraftArgs = namedtuple('ShowDraftArgs', ['project', 'branch', 'head', 'section', 'path', 'fp', 'max_bytes'])
 FetchArgs = namedtuple('FetchArgs', ['project', 'branch'])
@@ -46586,6 +46594,13 @@ def _one_or_two(rest, second):
     return _values(rest, ('--project',)) + [None]
 
 
+def _sections_tail(rest):
+    # A listing's optional last pair, `--sections v3`: (the tokens before it, whether it was there). See listed_sections.
+    if rest[-2:] == ['--sections', 'v3']:
+        return rest[:-2], True
+    return rest, False
+
+
 def read_args(verb, rest):
     """The verb's arguments, validated in argv order; the first refusal wins and raises its bad-* Fail.
 
@@ -46595,17 +46610,19 @@ def read_args(verb, rest):
     section). --max-bytes is the front's grammar: re-asserted, never refused."""
     rest = list(rest)
     if verb == 'docs-index':
-        _contract(rest == ['--all'], 'docs-index takes exactly --all')
-        return IndexArgs()
+        rest, v3 = _sections_tail(rest)
+        _contract(rest == ['--all'], 'docs-index takes exactly --all [--sections v3]')
+        return IndexArgs(v3)
     if verb == 'docs-folder':
         return folder_args(rest)   # the folder section's: the label first, then the path's shape
     if verb == 'docs-folder-read':
         return folder_read_args(rest)   # the folder read section's: the label first, then each value by its own word
     if verb == 'docs-tree':
+        rest, v3 = _sections_tail(rest)
         project, ref = _one_or_two(rest, '--ref')
         _refuse(valid_project(project), 'bad-project')
         _refuse(ref is None or valid_ref(ref), 'bad-ref')
-        return TreeArgs(project, ref)
+        return TreeArgs(project, ref, v3)
     if verb == 'docs-show' and len(rest) > 2 and rest[2] == '--commit':
         project, commit, ref, section, raw_path, max_bytes = _values(rest, SHOW_COMMITTED_FLAGS)
         _contract(valid_max_bytes(max_bytes), '--max-bytes outside its grammar')
@@ -47714,6 +47731,14 @@ LS_KIND_BY_MODE = {'100644': 'file', '100755': 'exec', '120000': 'symlink', '160
 LS_UNLISTED_REASONS = ('invalid-utf8', 'unsafe-char', 'too-long', 'too-deep')
 LS_OID_RE = re.compile(rb'[0-9a-f]{40}|[0-9a-f]{64}')
 LS_SECTION_BYTES = tuple((slug, sec.encode('ascii')) for slug, sec in SECTIONS.items())
+
+
+def listed_sections(v3):
+    """The sections a listing serves (programme documents, spec 2026-12-03 section 3.1), {slug: path} in SECTIONS order:
+    every one when asked `--sections v3`, else SECTIONS less SECTIONS_V3, for a server that does not know them. The one owner
+    of what docs-tree, docs-index and the folder tree list, count and walk for drafts; LS_SECTION_BYTES and
+    TREE_SECTION_ORDER stay SECTIONS', a superset that only matches and orders. A read that names one section takes any."""
+    return dict((slug, sec) for slug, sec in SECTIONS.items() if v3 or slug not in SECTIONS_V3)
 LS_ROWS_OF = {'docs-tree': 'entries', 'docs-index': 'projects', 'docs-folder-read': 'entries'}
 
 
@@ -47785,11 +47810,11 @@ def listing_admit(rel_bytes):
     return None, 'unsafe-char'
 
 
-def list_committed(repo, commit, dl, stdout_cap=GIT_STDOUT_CAP):
-    """The committed half of a tree answer, from ONE ls-tree at `commit`.
+def list_committed(repo, commit, dl, secs, stdout_cap=GIT_STDOUT_CAP):
+    """The committed half of a tree answer, from ONE ls-tree at `commit` of the listed sections `secs`.
 
     Returns (sections, entries, unlisted, blobs):
-    - sections: every one in SECTIONS, in its order, each {slug, path, state, count}.
+    - sections: every one in `secs`, in SECTIONS order, each {slug, path, state, count}.
       state is 'present' (records under it), 'absent' (nothing there at C:
       section 2 (h) 7, an ok answer, never an error) or 'not-a-directory'
       (the section path is itself a record: a symlink, a gitlink or a file).
@@ -47812,7 +47837,7 @@ def list_committed(repo, commit, dl, stdout_cap=GIT_STDOUT_CAP):
     any other non-zero exit is git-failed {step:'ls-tree', rc, stderrHead}.
     """
     argv = ['ls-tree', '-r', '-z', '--long', '--full-tree', '--end-of-options', commit, '--']
-    argv.extend(SECTIONS.values())
+    argv.extend(secs.values())
     s = docs_git(repo.path, argv, call_s=CALL_S['list'], dl=dl, ceiling=ceiling_of(repo.path),
                  soft=True, stdout_cap=stdout_cap)
     if s.timed_out:
@@ -47832,7 +47857,7 @@ def list_committed(repo, commit, dl, stdout_cap=GIT_STDOUT_CAP):
                 under[slug].append((path[len(sb) + 1:], LS_KIND_BY_MODE[mode], oid, size))
                 break
     sections, entries, blobs, by_reason = [], [], {}, {}
-    for slug, sec in SECTIONS.items():
+    for slug, sec in secs.items():
         if slug in is_record:
             state, rows = 'not-a-directory', []
         elif under[slug]:
@@ -48060,11 +48085,11 @@ def index_name(raw):
     return name if valid_project(name) else None
 
 
-def index_sections_on_disk(path):
-    """The sections a non-git directory holds as directories: one lstat each, in
-    SECTIONS order. A section that cannot be lstat'd is not there."""
+def index_sections_on_disk(path, secs):
+    """The listed sections (`secs`) a non-git directory holds as directories: one
+    lstat each, in SECTIONS order. A section that cannot be lstat'd is not there."""
     have = []
-    for slug, sec in SECTIONS.items():
+    for slug, sec in secs.items():
         try:
             st = SYS.lstat(os.path.join(path, sec))
         except OSError:
@@ -48074,8 +48099,8 @@ def index_sections_on_disk(path):
     return have
 
 
-def index_section_counts(repo, commit, dl):
-    """{slug: count or None} for every section at commit, from ONE
+def index_section_counts(repo, commit, dl, secs):
+    """{slug: count or None} for every listed section (`secs`) at commit, from ONE
     ls-tree --name-only, which never lazy-fetches. A count is what docs-tree
     would list there: the names under the section that listing_admit admits,
     so a section whose every name is refused counts 0. None means nothing is
@@ -48091,7 +48116,7 @@ def index_section_counts(repo, commit, dl):
     its project page's newest-first list uses too, in every section); a section
     with no admitted name has no key."""
     argv = ['ls-tree', '-r', '-z', '--name-only', '--full-tree', '--end-of-options', commit, '--']
-    argv.extend(SECTIONS.values())
+    argv.extend(secs.values())
     s = docs_git(repo.path, argv, call_s=CALL_S['index'], dl=dl, ceiling=ceiling_of(repo.path))
     if s.rc != 0:
         raise fail('git-failed', step='ls-tree', rc=s.rc, stderrHead=stderr_head(s.err))
@@ -48107,11 +48132,11 @@ def index_section_counts(repo, commit, dl):
                     names.setdefault(slug, []).append(rel)
                 break
     newest = dict((slug, sorted(names[slug], key=lambda r: r.encode('utf-16-be'), reverse=True)[:DOCS_INDEX_NEWEST_PER_SECTION])
-                  for slug in SECTIONS if slug in names)
-    return dict((slug, counts.get(slug)) for slug in SECTIONS), newest
+                  for slug in secs if slug in names)
+    return dict((slug, counts.get(slug)) for slug in secs), newest
 
 
-def index_failed_row(ctx, row, f):
+def index_failed_row(ctx, row, f, secs):
     """The row for a project whose discovery raised f, or None when the entry
     is not a project at all. Discovery's unknown-project is an entry that is
     not a directory by lstat (a file, a symlink, or one that vanished after
@@ -48122,7 +48147,7 @@ def index_failed_row(ctx, row, f):
     state = f.word if f.word in INDEX_ROW_STATES else 'repo-unreadable'
     row['state'] = state
     if state == 'not-a-git-repo':
-        row['sectionsOnDisk'] = index_sections_on_disk(os.path.join(ctx.root, row['project']))
+        row['sectionsOnDisk'] = index_sections_on_disk(os.path.join(ctx.root, row['project']), secs)
     elif state in ('linked-worktree', 'shared-repo'):
         owner = f.ctx.get('owner')
         row['owner'] = owner
@@ -48135,7 +48160,7 @@ def index_failed_row(ctx, row, f):
     return row
 
 
-def index_row(ctx, name, dl, now):
+def index_row(ctx, name, dl, now, secs):
     """One project's row (DocsIndexOk's projects[]), None (see
     index_failed_row), or INDEX_UNWALKED when the helper deadline ended on this
     project. Only a Fail is caught here; anything else is a defect and still
@@ -48146,7 +48171,7 @@ def index_row(ctx, name, dl, now):
     except Fail as f:
         if index_budget_spent(f, dl):
             return INDEX_UNWALKED
-        return index_failed_row(ctx, row, f)
+        return index_failed_row(ctx, row, f, secs)
     row['repoKey'] = repo.key
     try:
         row['github'] = github_of(origin_url(repo, dl))
@@ -48155,7 +48180,7 @@ def index_row(ctx, name, dl, now):
             row['state'] = 'no-default-branch'
             return row
         branch = ref_side(served)[0]
-        sections, newest = index_section_counts(repo, commit, dl)
+        sections, newest = index_section_counts(repo, commit, dl, secs)
     except Fail as f:
         if index_budget_spent(f, dl):
             return INDEX_UNWALKED
@@ -48184,12 +48209,13 @@ def index_duplicates(rows):
 
 
 def verb_index(ctx, a):
-    """docs-index --all: DocsIndexOk's body; run adds the envelope and sends
+    """docs-index --all [--sections v3]: DocsIndexOk's body; run adds the envelope and sends
     the line through guard_listing. An absent projects root, or one that is
     not a directory, is an empty index, which is what a fresh box has. A root
     that exists but cannot be listed raises, which run answers helper-failed.
     The walk stops when the helper deadline is spent: the projects it did not
     reach are counted in `unwalked` (only when above 0), never listed."""
+    secs = listed_sections(a.v3)
     dl = Deadline(HELPER_DEADLINE_S['docs-index'])
     body = {'unlisted': 0, 'duplicates': [], 'projects': []}
     try:
@@ -48211,7 +48237,7 @@ def verb_index(ctx, a):
         # Once the whole-helper deadline is spent the walk stops: no git call
         # is made, and a project it did not reach is counted, never listed as
         # a row and never labelled repo-unreadable for want of a measurement.
-        row = INDEX_UNWALKED if dl.left() <= 0 else index_row(ctx, name, dl, now)
+        row = INDEX_UNWALKED if dl.left() <= 0 else index_row(ctx, name, dl, now, secs)
         if row is INDEX_UNWALKED:
             unwalked += 1
         elif row is None:
@@ -48949,14 +48975,14 @@ def _draft_deleted(trust):
     return {'state': 'deleted', 'kind': 'absent', 'size': None, 'fp': None, 'trust': trust}
 
 
-def _snapshot_once(repo, trusted, holder, served_commit, blobs, dl, call_s, stdout_cap, budget):
-    """One attempt -> DraftPhase (main None), or None when a bracket disagreed
-    with H, which snapshot retries once."""
+def _snapshot_once(repo, trusted, holder, served_commit, blobs, dl, secs, call_s, stdout_cap, budget):
+    """One attempt over the listed sections `secs` -> DraftPhase (main None), or
+    None when a bracket disagreed with H, which snapshot retries once."""
     w = trusted.path
     bd = holder['branch']
     list_s = CALL_S['list'] if call_s is None else call_s
     ref_s = CALL_S['ref'] if call_s is None else call_s
-    paths = list(SECTIONS.values())
+    paths = list(secs.values())
 
     # 1. Filter neutralisers.
     cfg_sp = _draft_git('filter-config', w, DRAFT_FILTER_ARGS, dl, ref_s)
@@ -49098,7 +49124,7 @@ def _snapshot_once(repo, trusted, holder, served_commit, blobs, dl, call_s, stdo
     return DraftPhase(drafts, rows, unlisted, None)
 
 
-def snapshot(repo, trusted, holder, served_commit, blobs, dl, call_s=None, stdout_cap=GIT_STDOUT_CAP,
+def snapshot(repo, trusted, holder, served_commit, blobs, dl, secs, call_s=None, stdout_cap=GIT_STDOUT_CAP,
              budget=DOCS_DRAFT_HASH_BUDGET):
     """The snapshot of one trusted holder W at record HEAD H -> DraftPhase, main
     None. `holder` is enumerate_drafts_holder's partial
@@ -49116,7 +49142,7 @@ def snapshot(repo, trusted, holder, served_commit, blobs, dl, call_s=None, stdou
     w = trusted.path
     try:
         for _attempt in (1, 2):
-            got = _snapshot_once(repo, trusted, holder, served_commit, blobs, dl, call_s, stdout_cap, budget)
+            got = _snapshot_once(repo, trusted, holder, served_commit, blobs, dl, secs, call_s, stdout_cap, budget)
             if got is not None:
                 return got
         return DraftPhase({'state': 'unsettled', 'branch': bd, 'worktree': w}, {}, {}, None)
@@ -49133,7 +49159,7 @@ def snapshot(repo, trusted, holder, served_commit, blobs, dl, call_s=None, stdou
                            'detail': os_head('spawn', x)}, {}, {}, None)
 
 
-def draft_phase(ctx, repo, bd, ref, blobs, dl, call_s=None, stdout_cap=GIT_STDOUT_CAP,
+def draft_phase(ctx, repo, bd, ref, blobs, dl, secs, call_s=None, stdout_cap=GIT_STDOUT_CAP,
                 budget=DOCS_DRAFT_HASH_BUDGET):
     """docs-tree's whole draft phase for branch `bd` against the served `ref`
     (only ref['commit'], C, is read) -> DraftPhase. `blobs` is
@@ -49153,7 +49179,7 @@ def draft_phase(ctx, repo, bd, ref, blobs, dl, call_s=None, stdout_cap=GIT_STDOU
     if e.trusted is None:
         return DraftPhase(e.facts, {}, {}, e.main)
     try:
-        ph = snapshot(repo, e.trusted, e.facts, ref['commit'], blobs, dl, call_s=call_s,
+        ph = snapshot(repo, e.trusted, e.facts, ref['commit'], blobs, dl, secs, call_s=call_s,
                       stdout_cap=stdout_cap, budget=budget)
     finally:
         SYS.close(e.trusted.fd)
@@ -49304,14 +49330,15 @@ def freshness(ctx, repo, ref, url):
 
 
 def verb_tree(ctx, a):
-    """docs-tree --project P [--ref R]: DocsTreeOk's body; run() adds the
+    """docs-tree --project P [--ref R] [--sections v3]: DocsTreeOk's body; run() adds the
     envelope and sends the line through guard_listing. A failure before the
     listing (unresolved-ref, ref-not-commit, no-default-branch) is the whole
     answer, so it carries no entries; the draft phase never fails the tree."""
+    secs = listed_sections(a.v3)
     dl = Deadline(HELPER_DEADLINE_S['docs-tree'])
     repo = discover(ctx, a.project, dl)
     ref = resolve(repo, a.ref, dl)
-    sections, entries, unlisted, blobs = list_committed(repo, ref['commit'], dl)
+    sections, entries, unlisted, blobs = list_committed(repo, ref['commit'], dl, secs)
     # The committed side's own reads come BEFORE the draft phase, or on a
     # tail it cannot spend, so a phase that runs out of time degrades the
     # drafts and never fails the tree (D-4164): origin_url here, and the
@@ -49323,7 +49350,7 @@ def verb_tree(ctx, a):
         # that will never be listed. drafts and mainCheckout never leave.
         return {'project': a.project, 'sections': sections, 'entries': entries,
                 'mainCheckout': None, 'drafts': None}
-    ph = draft_phase(ctx, repo, ref['name'], ref, blobs, dl.shortened(TREE_TAIL_RESERVE_S))
+    ph = draft_phase(ctx, repo, ref['name'], ref, blobs, dl.shortened(TREE_TAIL_RESERVE_S), secs)
     main_checkout = tree_main_checkout(repo, ph.main, dl)
     return {'project': a.project,
             'repo': {'key': repo.key, 'objectFormat': repo.object_format, 'shallow': repo.shallow},
@@ -51454,7 +51481,7 @@ def verb_folder(ctx, a):
 # snapshots, so a prepare in flight during one commits afterwards; the identity is what stops that snapshot serving a frame
 # once the label names another directory.
 FolderReadArgs = namedtuple('FolderReadArgs', ['op', 'label', 'section', 'path', 'fp', 'max_bytes', 'pin', 'snapshot',
-                                               'offset', 'length', 'cfg_dirs'])
+                                               'offset', 'length', 'cfg_dirs', 'v3'], defaults=(False,))
 # What a leaf is walked from: a directory descriptor and the device a leaf must be on (walk_leaf's `trusted` reads these two).
 FolderRoot = namedtuple('FolderRoot', ['fd', 'dev', 'protected'], defaults=((),))
 FOLDER_READ_FLAGS = {'show': ('--section', '--path', '--fingerprint', '--max-bytes'),
@@ -51471,8 +51498,9 @@ def folder_read_args(rest):
     label, op = toks[1], toks[3]
     _refuse(valid_folder_label(label), 'bad-label')
     if op == 'tree':
-        _contract(len(toks) == 4, 'docs-folder-read: tree takes no other token')
-        return FolderReadArgs('tree', label, None, None, None, None, None, None, None, None, cfg_dirs)
+        rest, v3 = _sections_tail(toks[4:])
+        _contract(rest == [], 'docs-folder-read: tree takes no other token than --sections v3')
+        return FolderReadArgs('tree', label, None, None, None, None, None, None, None, None, cfg_dirs, v3)
     _contract(op in FOLDER_READ_FLAGS, 'docs-folder-read: the op is one of tree, show, prepare, range')
     vals = _values(toks[4:], FOLDER_READ_FLAGS[op])
     section = vals[0]
@@ -51746,12 +51774,12 @@ def folder_walk(w, slug, dfd, prefix):
 
 
 def folder_tree(a, dl, root, st):
-    """--op tree -> {label, entries, unlisted}: the six sections walked below the held descriptor `root.fd`, entries in
-    docs-tree's order (the section's place, then the path's bytes). `unlisted` is {count, byReason} in listing's reason
-    order. The protected set is the one admission measured (`root.protected`). No path of the folder is in it."""
+    """--op tree -> {label, entries, unlisted}: the listed sections (`listed_sections`) walked below the held descriptor
+    `root.fd`, entries in docs-tree's order (the section's place, then the path's bytes). `unlisted` is {count, byReason} in
+    listing's reason order. The protected set is the one admission measured (`root.protected`). No path of the folder is in it."""
     w = FolderWalk(st.st_dev, root.protected, dl)
     w.visited.add(folder_ids(st))
-    for slug in SECTIONS:
+    for slug in listed_sections(a.v3):
         sfd = folder_section_open(w, root.fd, slug)
         if sfd is None:
             continue
