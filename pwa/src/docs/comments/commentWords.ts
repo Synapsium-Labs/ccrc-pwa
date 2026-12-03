@@ -8,6 +8,7 @@
 // WHAT IS NEVER HERE: a label, a comment's text or an answer in a key, a URL or a log line. `draftKey` holds the document's place
 // (its pin less the version) alone; the version, the section's lines, its digest and the text live in the value.
 import { DOC_COMMENT_REQUEST_ID_RE, DOC_COMMENT_TEXT_MAX, type DocCommentListRow } from '../../../../shared/docComments';
+import { sourceLines } from '../../../../shared/docHeadingLines';
 import { docListPinKey, type DocPin } from '../../../../shared/docs';
 import type { DocCommentRefusal } from '../../../../shared/refusal';
 import { stripMultiline } from '../../../../shared/unprintable';
@@ -50,6 +51,7 @@ export const COMMENT_TEXT = {
   maybeSecond: 'The earlier send may have arrived, so this may be a second comment.',
   checkAgain: 'Check again',
   draftSection: 'Kept from before: this comment goes to the section chosen then. You can change it.',
+  draftTwin: 'Kept from before: more than one section of this version reads the same as the one chosen then. Check that this is the section you mean.',
   unkept: 'This tab cannot keep your text, so it is lost if the composer closes.',
 } as const;
 
@@ -253,15 +255,34 @@ export function textDigest(s: string): string {
 
 /** A section's own source text: from its heading's first line up to the line before the next heading of the same or a higher level
  *  (a smaller or equal level number), or to the end of the source. Its subsections are inside it. Null when no listed heading starts
- *  at `line`. Lines are the source split at `\n`, counted from 1 as the headings job counts them. */
+ *  at `line`. Lines are counted from 1 by the one owner the headings job counts them with (`sourceLines`: CRLF, a lone CR and LF
+ *  each end a line), and joined with LF, so a file's line endings alone never tell two sections apart (review 4775 F4). */
 export function sectionSource(source: string, headings: readonly RenderedHeading[], line: number): string | null {
   const at = headings.findIndex((h) => h.line === line);
   if (at < 0) return null;
   const level = headings[at]!.level;
   const next = headings.slice(at + 1).find((h) => h.level <= level);
-  const lines = source.split('\n');
+  const lines = sourceLines(source);
   return lines.slice(line - 1, next === undefined ? lines.length : next.line - 1).join('\n');
 }
+
+/** A section's heading path: the labels of the headings above it (each the nearest earlier heading of a higher level than the one
+ *  below it), the outermost first. Null when no listed heading starts at `line`. Two sections with the same own bytes under other
+ *  headings are other sections (review 4775 F2). */
+export function headingPath(headings: readonly RenderedHeading[], line: number): readonly string[] | null {
+  const at = headings.findIndex((h) => h.line === line);
+  if (at < 0) return null;
+  const path: string[] = [];
+  let level = headings[at]!.level;
+  for (let i = at - 1; i >= 0 && level > 1; i -= 1) {
+    const h = headings[i]!;
+    if (h.level < level) { path.unshift(h.label); level = h.level; }
+  }
+  return path;
+}
+
+const samePath = (a: readonly string[] | null, b: readonly string[]): boolean =>
+  a !== null && a.length === b.length && a.every((s, i) => s === b[i]);
 
 /** The digest of a section's own source text (`sectionSource`), or null when no listed heading starts at `line`. */
 export function sectionDigest(source: string, headings: readonly RenderedHeading[], line: number): string | null {
@@ -270,24 +291,30 @@ export function sectionDigest(source: string, headings: readonly RenderedHeading
 }
 
 /** What a draft typed on another version of the document leaves on this one (D-9281), decided once the headings of this version are
- *  known (`headings`; null: the headings job failed, so no section can be checked):
- *  - the text and the section come back only when a section of this version has the same own bytes as the chosen one had
- *    (`Draft.digest`); the one at the old lines first, else the nearest to them, so a section whose lines shifted is chosen at its
- *    new lines. A change inside the section, a draft with no section chosen, or one with no digest: the text does not come back;
- *  - the attempt never comes back: its request id was for the other version's pin, and is never sent with this one;
- *  - every unknown-outcome send comes back as `earlier`, without its id: the warning says the earlier send may have arrived, and a
+ *  known. A headings job that failed decides nothing, so this is never asked then: the stored draft waits for a job that succeeds
+ *  (review 4775 F3).
+ *  - A section of this version is the one chosen before only when its own source (`Draft.digest`) AND its heading path
+ *    (`Draft.path`, the labels of the headings above it) both match (review 4775 F2). The match at the old lines wins; else exactly
+ *    one match elsewhere takes the text, at its new lines. No match (a change inside the section, or a draft with no section, digest
+ *    or path): the text does not come back. More than one match and none at the old lines: the text comes back on the nearest, and
+ *    `twin` is true, so the composer says more than one section reads the same and asks the person to check the section, never that
+ *    it is the one chosen then.
+ *  - The attempt never comes back: its request id was for the other version's pin, and is never sent with this one.
+ *  - Every unknown-outcome send comes back as `earlier`, without its id: the warning says the earlier send may have arrived, and a
  *    send here takes a new id. */
 export function draftAcrossVersions(
-  saved: Draft, source: string, headings: readonly RenderedHeading[] | null,
-): { readonly text: string; readonly lines: SectionLines | null; readonly unknown: readonly SentFor[] } {
+  saved: Draft, source: string, headings: readonly RenderedHeading[],
+): { readonly text: string; readonly lines: SectionLines | null; readonly twin: boolean; readonly unknown: readonly SentFor[] } {
   const unknown = saved.unknown.map((u): SentFor => ({ text: u.text, key: u.key, earlier: true }));
-  const none = { text: '', lines: null, unknown };
-  if (headings === null || saved.lines === null || saved.digest === null) return none;
+  const none = { text: '', lines: null, twin: false, unknown };
+  if (saved.lines === null || saved.digest === null || saved.path === null) return none;
   const old = saved.lines.line;
-  const same = headings.filter((h) => sectionDigest(source, headings, h.line) === saved.digest);
+  const path = saved.path;
+  const same = headings.filter((h) => sectionDigest(source, headings, h.line) === saved.digest && samePath(headingPath(headings, h.line), path));
   if (same.length === 0) return none;
-  const pick = same.reduce((a, b) => (Math.abs(b.line - old) < Math.abs(a.line - old) ? b : a));
-  return { text: saved.text, lines: { line: pick.line, lineEnd: pick.lineEnd }, unknown };
+  const atOld = same.find((h) => h.line === old);
+  const pick = atOld ?? same.reduce((a, b) => (Math.abs(b.line - old) < Math.abs(a.line - old) ? b : a));
+  return { text: saved.text, lines: { line: pick.line, lineEnd: pick.lineEnd }, twin: atOld === undefined && same.length > 1, unknown };
 }
 
 /** A section's name inside the composer: its lines alone (the composer's pin is fixed for its whole life). */
@@ -309,8 +336,8 @@ export interface DraftAttempt { readonly requestId: string; readonly text: strin
  *  last send's attempt (`attempt`: its request id, so a retry after a reopen reuses it while text and section are unchanged), the
  *  sends of unknown outcome (`unknown`), the version it was typed on (`version`, `draftVersion`; null: unreadable, which reads as
  *  another version) and the digest of the chosen section's own source text on that version (`digest`, `sectionDigest`; null: no
- *  section, or the headings were not known when it was written). On its own version it comes back whole; on another, only as
- *  `draftAcrossVersions` decides. */
+ *  section, or the headings were not known when it was written) and its heading path (`path`, `headingPath`; null as for the
+ *  digest). On its own version it comes back whole; on another, only as `draftAcrossVersions` decides. */
 export interface Draft {
   readonly text: string;
   readonly lines: SectionLines | null;
@@ -318,6 +345,7 @@ export interface Draft {
   readonly unknown: readonly SentFor[];
   readonly version: string | null;
   readonly digest: string | null;
+  readonly path: readonly string[] | null;
 }
 
 const readLines = (v: unknown): SectionLines | null => {
@@ -326,16 +354,18 @@ const readLines = (v: unknown): SectionLines | null => {
   return Number.isInteger(line) && Number.isInteger(lineEnd) ? { line: line as number, lineEnd: lineEnd as number } : null;
 };
 
-/** A saved draft, read leniently: a store that does not hold an object with a text reads as no draft; a malformed `lines`,
- *  `attempt` or `unknown` entry reads as none, field by field. Never throws. */
+/** A saved draft, read leniently: a store that does not hold an object with a text and a heading path (an array of strings, or
+ *  null) reads as no draft, so a value an older build kept, with no heading path, is not read (review 4775 F2); a malformed
+ *  `lines`, `attempt` or `unknown` entry reads as none, field by field. Never throws. */
 export function readDraft(raw: string | null): Draft | null {
   if (raw === null) return null;
   try {
     const v: unknown = JSON.parse(raw);
     if (typeof v !== 'object' || v === null) return null;
-    const { text, lines, attempt, unknown, version, digest } =
-      v as { text?: unknown; lines?: unknown; attempt?: unknown; unknown?: unknown; version?: unknown; digest?: unknown };
+    const { text, lines, attempt, unknown, version, digest, path } =
+      v as { text?: unknown; lines?: unknown; attempt?: unknown; unknown?: unknown; version?: unknown; digest?: unknown; path?: unknown };
     if (typeof text !== 'string') return null;
+    if (path !== null && !(Array.isArray(path) && path.every((s) => typeof s === 'string'))) return null;
     let kept: DraftAttempt | null = null;
     if (typeof attempt === 'object' && attempt !== null) {
       const { requestId, text: t, lines: l } = attempt as { requestId?: unknown; text?: unknown; lines?: unknown };
@@ -358,6 +388,7 @@ export function readDraft(raw: string | null): Draft | null {
     return {
       text, lines: readLines(lines), attempt: kept, unknown: sent,
       version: typeof version === 'string' ? version : null, digest: typeof digest === 'string' ? digest : null,
+      path: path === null ? null : [...(path as string[])],
     };
   } catch {
     return null;

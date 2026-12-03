@@ -515,7 +515,7 @@ describe('a send, a refusal and a retry', () => {
   it('restores a saved draft, its text and its request id, on open', async () => {
     const id = 'AAAAAAAAAAAAAAAAAAAAAA';
     const lines = { line: 5, lineEnd: 5 };
-    window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept from before', lines, attempt: { requestId: id, text: 'kept from before', lines }, unknown: [], version: draftVersion(PIN) }));
+    window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept from before', lines, attempt: { requestId: id, text: 'kept from before', lines }, unknown: [], version: draftVersion(PIN), path: ['Intro'] }));
     await openComposer('plan');
     expect(textArea().value).toBe('kept from before');
     await act(async () => { fireEvent.click(sendButton()); });
@@ -647,7 +647,10 @@ describe('a send, a refusal and a retry', () => {
         expect(calls[1]!.pin).toEqual(MOVED);
         expect(calls[1]!.requestId).not.toBe(calls[0]!.requestId);
       });
-      it("when this version's headings fail, the text does not come back, and the warning of an unknown send stays", async () => {
+      // Review 4775 F3: a failed headings job decided nothing, so the stored draft is neither read, removed nor written over; the
+      // composer goes on waiting (the box empty and off, the sections not listed); the job runs again at the next opening, and a
+      // success there decides.
+      it("when this version's headings fail, nothing is decided: the stored draft survives, and comes back after a later success", async () => {
         headings.mockImplementation(async (src: string) => ({ kind: 'headings', headings: headingsOf(src) }) as never);
         send.mockResolvedValueOnce({ ok: false, word: 'unreachable' });
         const view = render(at(PIN, SRC));
@@ -656,12 +659,58 @@ describe('a send, a refusal and a retry', () => {
         type('my words');
         await act(async () => { fireEvent.click(sendButton()); });
         await close();
+        const kept = window.sessionStorage.getItem(draftKey('project-a', PIN));
+        expect(kept).toContain('my words');
         headings.mockRejectedValueOnce(new Error('job failed'));
         // Another source, so the job runs again (over the same text it is not run twice).
-        await openOn(view, MOVED, SRC.replace('later words', 'later words, edited'));
+        const source = SRC.replace('later words', 'later words, edited');
+        await openOn(view, MOVED, source);
+        expect(screen.getByText(COMMENT_TEXT.noSections)).toBeTruthy();
         expect(textArea().value).toBe('');
-        expect(textArea().disabled).toBe(false);
+        expect(textArea().disabled, 'the box stays off while nothing is decided').toBe(true);
+        expect(sendButton().disabled).toBe(true);
+        expect(window.sessionStorage.getItem(draftKey('project-a', PIN)), 'the stored draft is left as it was').toBe(kept);
+        await close();
+        expect(window.sessionStorage.getItem(draftKey('project-a', PIN))).toBe(kept);
+        // The next opening runs the job again; it succeeds, and decides.
+        await openNow();
+        expect(textArea().value).toBe('my words');
+        expect(sectionSelect().value).toBe('5-5');
         expect(screen.getByText(COMMENT_TEXT.maybeSecond)).toBeTruthy();
+      });
+      // Review 4775 F2: two sections with the same own bytes and the same heading path, neither at the old lines. The text comes back
+      // on the nearest, and the composer asks the person to check the section instead of saying it is the one chosen then.
+      it('more than one section reads the same: the text comes back on the nearest, with a note asking to check the section', async () => {
+        const twin = '# Intro\n\n## Plan\n\n### Risks\n\nNone.\n\n### Risks\n\nNone.\n';
+        headings.mockImplementation(async (src: string) => ({ kind: 'headings', headings: headingsOf(src) }) as never);
+        const view = render(<div onKeyDown={parentKey}><DocComments project="project-a" pin={PIN} source={twin} place={null} open /></div>);
+        await settle();
+        await openNow();
+        fireEvent.change(sectionSelect(), { target: { value: '9-9' } });
+        type('my words');
+        await close();
+        view.rerender(<div onKeyDown={parentKey}><DocComments project="project-a" pin={MOVED} source={`one line more\n${twin}`} place={null} open /></div>);
+        await settle();
+        await openNow();
+        expect(textArea().value).toBe('my words');
+        expect(sectionSelect().value).toBe('10-10');
+        expect(screen.getByText(COMMENT_TEXT.draftTwin)).toBeTruthy();
+        expect(screen.queryByText(COMMENT_TEXT.draftSection), 'never the "chosen then" note').toBeNull();
+      });
+      it('the same bytes under another heading are another section: a changed original opens empty (review 4775 F2, sequence A)', async () => {
+        const parts = '# Doc\n\n## Part A\n\n### Risks\n\nNone.\n\n## Part B\n\n### Risks\n\nNone.\n';
+        headings.mockImplementation(async (src: string) => ({ kind: 'headings', headings: headingsOf(src) }) as never);
+        const view = render(<div onKeyDown={parentKey}><DocComments project="project-a" pin={PIN} source={parts} place={null} open /></div>);
+        await settle();
+        await openNow();
+        fireEvent.change(sectionSelect(), { target: { value: '5-5' } });
+        type('my words');
+        await close();
+        view.rerender(<div onKeyDown={parentKey}><DocComments project="project-a" pin={MOVED} source={parts.replace('None.', 'Some, now.')} place={null} open /></div>);
+        await settle();
+        await openNow();
+        expect(textArea().value).toBe('');
+        expect(sectionSelect().value).toBe('');
       });
       it('back on the first version, the draft written on the second comes back the same way', async () => {
         const view = await typedOnFirst();
@@ -705,7 +754,7 @@ describe('a send, a refusal and a retry', () => {
     });
     it('lets the restored section win over the page\'s place, says so, and goes where the reader then chooses (g)', async () => {
       const lines = { line: 5, lineEnd: 5 };
-      window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [], version: draftVersion(PIN) }));
+      window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [], version: draftVersion(PIN), path: ['Intro'] }));
       await openComposer('intro');
       expect(sectionSelect().value).toBe('5-5');
       expect(textArea().value).toBe('kept words');
@@ -718,7 +767,7 @@ describe('a send, a refusal and a retry', () => {
     });
     it('does not say it when the restored section is the page\'s place', async () => {
       const lines = { line: 5, lineEnd: 5 };
-      window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [], version: draftVersion(PIN) }));
+      window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [], version: draftVersion(PIN), path: ['Intro'] }));
       await openComposer('plan');
       expect(screen.queryByText(COMMENT_TEXT.draftSection)).toBeNull();
     });
@@ -741,9 +790,16 @@ describe('a send, a refusal and a retry', () => {
       vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
       type('words the store refuses');
       expect(screen.getByText(COMMENT_TEXT.unkept)).toBeTruthy();
-      // A write the store refused is not taken for this composer's own: a late answer after a close finds the older value in the
-      // store, which this composer did not just write, and leaves it alone.
-      expect(JSON.parse(window.sessionStorage.getItem(draftKey('project-a', PIN)) ?? 'null')).toMatchObject({ text: 'kept words' });
+    });
+    it('stops saying the text cannot be kept once a later write succeeds (review 4775 F10)', async () => {
+      await openComposer('plan');
+      const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+      type('words the store refuses');
+      expect(screen.getByText(COMMENT_TEXT.unkept)).toBeTruthy();
+      refuse.mockRestore();
+      type('words the store keeps');
+      expect(JSON.parse(window.sessionStorage.getItem(draftKey('project-a', PIN)) ?? 'null')).toMatchObject({ text: 'words the store keeps' });
+      expect(screen.queryByText(COMMENT_TEXT.unkept)).toBeNull();
     });
     it('keeps one draft per project: an equal pin in another project opens empty (review 4679 M4)', async () => {
       await openComposer('plan');

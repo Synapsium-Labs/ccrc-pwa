@@ -8,7 +8,7 @@ import { createApi } from '../src/lib/api';
 import { DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
 import type { RenderedHeading } from '../src/lib/renderTree';
 import {
-  COMMENT_TEXT, commentOffer, counterLine, destinationView, draftAcrossVersions, draftKey, draftVersion, sectionDigest, sectionSource,
+  COMMENT_TEXT, commentOffer, counterLine, destinationView, draftAcrossVersions, draftKey, draftVersion, headingPath, sectionDigest, sectionSource,
   textDigest, withoutSpentId, type Draft, explicitHeading, headingChoices, listLabels, mintRequestId,
   maybeSecondComment, notifyOffered, outcomeUnknown, parseSectionKey, readDraft, recordAfterAnswer, sectionKey, refusalSentence, sendRefusalSentence, sentLine, withUnknown,
 } from '../src/docs/comments/commentWords';
@@ -218,13 +218,26 @@ describe('request ids, draft keys and drafts', () => {
   it('says plainly that a restored section is the one chosen before', () => {
     expect(COMMENT_TEXT.draftSection).toBe('Kept from before: this comment goes to the section chosen then. You can change it.');
   });
+  it('says, when more than one section reads the same, that the person should check the section, never that it is the one chosen then', () => {
+    expect(COMMENT_TEXT.draftTwin).toBe(
+      'Kept from before: more than one section of this version reads the same as the one chosen then. Check that this is the section you mean.');
+    expect(COMMENT_TEXT.draftTwin).not.toContain('goes to the section chosen then');
+  });
   it('reads a saved draft only when it is well formed, field by field', () => {
     const id = mintRequestId((n) => new Uint8Array(n).fill(7));
     const lines = { line: 5, lineEnd: 6 };
     const u = [{ text: 'a', key: '5-6' }];
-    const full = { text: 'hello', lines, attempt: { requestId: id, text: 'hello', lines }, unknown: u, version: 'v-1', digest: '5:0000abcd' };
+    const full = {
+      text: 'hello', lines, attempt: { requestId: id, text: 'hello', lines }, unknown: u, version: 'v-1', digest: '5:0000abcd', path: ['Intro'],
+    };
     expect(readDraft(JSON.stringify(full))).toEqual(full);
-    expect(readDraft(JSON.stringify({ text: 'hello' }))).toEqual({ text: 'hello', lines: null, attempt: null, unknown: [], version: null, digest: null });
+    expect(readDraft(JSON.stringify({ text: 'hello', path: null })))
+      .toEqual({ text: 'hello', lines: null, attempt: null, unknown: [], version: null, digest: null, path: null });
+    // The heading path is part of the shape (review 4775 F2): a value without one, or with a malformed one, is an older or a broken
+    // shape, and is not read at all.
+    expect(readDraft(JSON.stringify({ text: 'hello' })), 'an older shape, with no heading path').toBeNull();
+    expect(readDraft(JSON.stringify({ ...full, path: 'Intro' }))).toBeNull();
+    expect(readDraft(JSON.stringify({ ...full, path: ['Intro', 3] }))).toBeNull();
     expect(readDraft(JSON.stringify({ ...full, version: 3, digest: {} }))).toMatchObject({ version: null, digest: null });
     expect(readDraft(JSON.stringify({ ...full, unknown: [{ text: 'a', key: '5-6', earlier: true }, { text: 'b', key: '5-6', earlier: 'yes' }] }))?.unknown)
       .toEqual([{ text: 'a', key: '5-6', earlier: true }, { text: 'b', key: '5-6' }]);
@@ -248,7 +261,7 @@ describe('request ids, draft keys and drafts', () => {
       { text: 'c', key: '5-6', requestId: 'not an id' },
       { text: 'd', key: '5-6', requestId: 3 },
     ];
-    expect(readDraft(JSON.stringify({ text: 'hello', unknown }))?.unknown).toEqual([
+    expect(readDraft(JSON.stringify({ text: 'hello', unknown, path: null }))?.unknown).toEqual([
       { text: 'a', key: '5-6', requestId: id },
       { text: 'b', key: '5-6' },
       { text: 'c', key: '5-6' },
@@ -277,7 +290,8 @@ describe('a draft across versions of the document (D-9281)', () => {
   const PLAN = { line: 5, lineEnd: 5 };
   const saved = (over: Partial<Draft> = {}): Draft => ({
     text: 'my words', lines: PLAN, attempt: { requestId: 'A'.repeat(22), text: 'my words', lines: PLAN },
-    unknown: [{ text: 'my words', key: '5-5', requestId: 'B'.repeat(22) }], version: 'v-old', digest: sectionDigest(SRC, HS, 5), ...over,
+    unknown: [{ text: 'my words', key: '5-5', requestId: 'B'.repeat(22) }], version: 'v-old', digest: sectionDigest(SRC, HS, 5),
+    path: headingPath(HS, 5), ...over,
   });
 
   it("a section's own source runs from its heading to the next heading of its level or higher, its subsections inside it", () => {
@@ -305,21 +319,76 @@ describe('a draft across versions of the document (D-9281)', () => {
     const hs = [HL(1, 1, 'Intro'), HL(6, 2, 'Plan'), HL(10, 2, 'Later')];
     expect(draftAcrossVersions(saved(), src, hs)).toMatchObject({ text: 'my words', lines: { line: 6, lineEnd: 6 } });
   });
-  it('two sections with the same bytes: the one at the old lines, else the nearest', () => {
+  it("a section's heading path is the labels of the headings above it, the outermost first", () => {
+    expect(headingPath(HS, 5)).toEqual(['Intro']);
+    expect(headingPath(HS, 1)).toEqual([]);
+    const deep = [HL(1, 1, 'Doc'), HL(3, 2, 'Part A'), HL(5, 3, 'Risks'), HL(9, 2, 'Part B'), HL(11, 3, 'Risks')];
+    expect(headingPath(deep, 11), 'a sibling of the same level is not above it').toEqual(['Doc', 'Part B']);
+    expect(headingPath(deep, 4), 'no heading starts there').toBeNull();
+  });
+  it('a section with the same bytes at the old lines wins, and needs no check', () => {
     const twin = '## Plan\n\nplan words\n\n## Plan\n\nplan words\n';
     const hs = [HL(1, 2, 'Plan'), HL(5, 2, 'Plan')];
-    const d = saved({ digest: sectionDigest(twin, hs, 5) });
+    const d = saved({ digest: sectionDigest(twin, hs, 5), path: headingPath(hs, 5) });
     expect(sectionDigest(twin, hs, 1)).toBe(d.digest);
-    expect(draftAcrossVersions(d, twin, hs).lines).toEqual(PLAN);
-    expect(draftAcrossVersions({ ...d, lines: { line: 2, lineEnd: 2 } }, twin, hs).lines).toEqual({ line: 1, lineEnd: 1 });
+    expect(draftAcrossVersions(d, twin, hs)).toMatchObject({ lines: PLAN, twin: false });
   });
-  it('no section, no digest, or no headings: the text does not come back', () => {
+  it('shifted lines with exactly one match elsewhere: the text comes back there, with no check asked', () => {
+    const src = SRC.replace('intro words', 'intro words\nand one line more');
+    const hs = [HL(1, 1, 'Intro'), HL(6, 2, 'Plan'), HL(10, 2, 'Later')];
+    expect(draftAcrossVersions(saved(), src, hs)).toMatchObject({ text: 'my words', twin: false });
+  });
+  // Review 4775 F2, sequence A: a template block under two parts. The words were typed on Part A's; a commit edits Part A's block,
+  // and Part B's, with the same own bytes, is another section: its heading path differs, so the text does not come back on it.
+  it("sequence A: the same bytes under another heading are another section, so a changed original opens empty", () => {
+    const old = '# Doc\n\n## Part A\n\n### Risks\n\nNone.\n\n## Part B\n\n### Risks\n\nNone.\n';
+    const hs = [HL(1, 1, 'Doc'), HL(3, 2, 'Part A'), HL(5, 3, 'Risks'), HL(9, 2, 'Part B'), HL(11, 3, 'Risks')];
+    const d = saved({ lines: { line: 5, lineEnd: 5 }, digest: sectionDigest(old, hs, 5), path: headingPath(hs, 5) });
+    const now = old.replace('None.', 'Some, now.');
+    expect(sectionDigest(now, hs, 11), "Part B's block reads as the old Part A's did").toBe(d.digest);
+    expect(draftAcrossVersions(d, now, hs)).toMatchObject({ text: '', lines: null });
+  });
+  // Sequence B: the original is unchanged but moves farther than its twin under the other part. The heading path picks it.
+  it('sequence B: an unchanged original found farther away than a twin under another heading is still the one chosen', () => {
+    const old = '## Part A\n\n### Risks\n\nNone.\n\n## Part B\n\n### Risks\n\nNone.\n';
+    const hsOld = [HL(1, 2, 'Part A'), HL(3, 3, 'Risks'), HL(7, 2, 'Part B'), HL(9, 3, 'Risks')];
+    const d = saved({ lines: { line: 9, lineEnd: 9 }, digest: sectionDigest(old, hsOld, 9), path: headingPath(hsOld, 9) });
+    const more = Array.from({ length: 10 }, (_, i) => `note ${i}\n`).join('');
+    const now = old.replace('## Part B', `### Notes\n\n${more}\n## Part B`);
+    const hs = [HL(1, 2, 'Part A'), HL(3, 3, 'Risks'), HL(7, 3, 'Notes'), HL(20, 2, 'Part B'), HL(22, 3, 'Risks')];
+    expect(sectionDigest(now, hs, 3), "Part A's block reads as the old Part B's did, and is nearer the old line").toBe(d.digest);
+    expect(draftAcrossVersions(d, now, hs)).toMatchObject({ text: 'my words', lines: { line: 22, lineEnd: 22 }, twin: false });
+  });
+  it('more than one section with the same bytes and heading path, none at the old lines: the nearest, and the person is asked to check', () => {
+    const old = '## Plan\n\n### Risks\n\nNone.\n\n### Risks\n\nNone.\n';
+    const hsOld = [HL(1, 2, 'Plan'), HL(3, 3, 'Risks'), HL(7, 3, 'Risks')];
+    const d = saved({ lines: { line: 7, lineEnd: 7 }, digest: sectionDigest(old, hsOld, 7), path: headingPath(hsOld, 7) });
+    const now = `one line more\n${old}`;
+    const hs = [HL(2, 2, 'Plan'), HL(4, 3, 'Risks'), HL(8, 3, 'Risks')];
+    expect(draftAcrossVersions(d, now, hs)).toMatchObject({ text: 'my words', lines: { line: 8, lineEnd: 8 }, twin: true });
+  });
+  // Review 4775 F4: lines are counted by the one owner the headings job uses (`sourceLines`), so a file that ends its lines with a
+  // lone carriage return or with CRLF has the sections the headings name.
+  it('a file whose lines end in a lone carriage return has its sections apart', () => {
+    const cr = SRC.replace(/\n/g, '\r');
+    expect(sectionSource(cr, HS, 5)).toBe('## Plan\n\nplan words\n');
+    expect(sectionDigest(cr, HS, 9)).not.toBe(sectionDigest(cr, HS, 5));
+    expect(draftAcrossVersions(saved(), cr.replace('plan words', 'plan words, edited'), HS)).toMatchObject({ text: '', lines: null });
+    expect(draftAcrossVersions(saved(), cr.replace('later words', 'later words, edited'), HS)).toMatchObject({ text: 'my words', lines: PLAN });
+  });
+  it('a file whose lines end in CRLF has the same sections as one with LF', () => {
+    const crlf = SRC.replace(/\n/g, '\r\n');
+    expect(sectionSource(crlf, HS, 5)).toBe('## Plan\n\nplan words\n');
+    expect(draftAcrossVersions(saved(), crlf.replace('plan words', 'plan words, edited'), HS)).toMatchObject({ text: '', lines: null });
+    expect(draftAcrossVersions(saved(), crlf, HS)).toMatchObject({ text: 'my words', lines: PLAN });
+  });
+  it('no section, no digest, or no heading path: the text does not come back', () => {
     expect(draftAcrossVersions(saved({ lines: null }), SRC, HS).text).toBe('');
     expect(draftAcrossVersions(saved({ digest: null }), SRC, HS).text).toBe('');
-    expect(draftAcrossVersions(saved(), SRC, null)).toMatchObject({ text: '', lines: null });
+    expect(draftAcrossVersions(saved({ path: null }), SRC, HS).text).toBe('');
   });
   it('every unknown send comes back as an earlier one without its id, whatever happens to the text', () => {
-    for (const d of [draftAcrossVersions(saved(), SRC, HS), draftAcrossVersions(saved(), SRC.replace('plan words', 'x'), HS), draftAcrossVersions(saved(), SRC, null)]) {
+    for (const d of [draftAcrossVersions(saved(), SRC, HS), draftAcrossVersions(saved(), SRC.replace('plan words', 'x'), HS)]) {
       expect(d.unknown).toEqual([{ text: 'my words', key: '5-5', earlier: true }]);
     }
     expect('attempt' in draftAcrossVersions(saved(), SRC, HS), 'the attempt never comes back').toBe(false);
