@@ -329,11 +329,12 @@
 /* The sender is cut with an ellipsis too, and an artifact path breaks anywhere (review 4694 F1): a long sender id or one
    unbroken path segment would otherwise run past the card, and the column or the float would scroll sideways. The full
    sender is in the row's `title`. The chat strip keeps its own rules. The sender is capped at the row less the icon
-   (`Icon`'s 16 px) and the row's gap, so a long one is cut beside its icon rather than wrapped onto a line below it
-   (wave 223, review 4699 L3-1: measured wrapping at 39 characters at 1440). */
+   (`Icon`'s 16 px, written as the spacing scale's `--sp-4` because this sheet writes no pixel width but the card's) and
+   the row's gap, so a long one is cut beside its icon rather than wrapped onto a line below it (wave 223, review 4699
+   L3-1: measured wrapping at 39 characters at 1440; `overview-card`'s long card reds if the cap stops holding). */
 .overview .mail-strip--rows .mail-strip-from {
   min-width: 0;
-  max-width: calc(100% - 16px - var(--sp-2));
+  max-width: calc(100% - var(--sp-4) - var(--sp-2));
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
