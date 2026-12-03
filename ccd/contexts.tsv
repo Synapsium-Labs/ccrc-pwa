@@ -867,8 +867,10 @@ cmd_docs_folder_read	C9
 cmd_kit_homes	C12
 cmd_kit_launches	C12
 cmd_kit_run	C12
+_kit_run_bash_ok	C12
 _kit_present	C12
 _kit_json	C12
+_kit_signins	C12
 _kit_names	C12
 _kit_settings	C12
 _kit_plugin_parts	C12

@@ -170,7 +170,8 @@ real values: `deploy/reference-fleet.md` (gitignored).
   option word after a redirection that follows the destination; for the credential value, after a `cd` into `~/.cc-sessions`
   or its `kit` a `grep -r` or `rg` with no path or of a relative directory and a `find`, a `find` of `~/.cc-sessions` with
   a reading `-exec` or piped into `xargs cat` (a `find` of its `kit` with a reading `-exec` is refused by the kit package's
-  write arm, not by a credential row; piped into `xargs cat` it is open), `egrep -r`, `fgrep -r`, `ack` and `ag`, a glob or
+  write arm, not by a credential row; piped into `xargs cat` it is open; a `find` naming `kit/cred` itself is refused, as any
+  word naming that path is), `egrep -r`, `fgrep -r`, `ack` and `ag`, a glob or
   brace in the grep root, a recursive `grep` of an ancestor above the registry (`~`, `/`), an archive or copy of the whole
   registry, and a `..` climb; and a hand run (`ccrc run` or `overlord run`) is the person's own session, where the session hook finds no
   fleet session and refuses nothing and no account deny file is passed, so its credential is guarded by its file mode alone.

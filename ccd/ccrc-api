@@ -493,6 +493,8 @@ LINEAR_REF_RE='^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz][ABCDEFGHI
 # `shared/gateway.ts#LAUNCH_CREDENTIAL_HEADER`, held equal by `ccrc-mcp.test.ts`.
 HAND_LAUNCH_RE='^hand-[0123456789abcdef]{12}$'
 GATEWAY_NAME_RE='^[abcdefghijklmnopqrstuvwxyz][abcdefghijklmnopqrstuvwxyz0123456789_]{0,63}$'
+# A tool name is `<service>_<remote name>`, the remote name in letters, digits, `_` and `-` (`shared/gateway.ts#passthroughToolName`).
+GATEWAY_TOOL_RE='^[abcdefghijklmnopqrstuvwxyz][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-]{0,63}$'
 LAUNCH_CRED_RE='^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-]{43}$'
 LAUNCH_CREDENTIAL_HEADER='x-ccrc-launch-credential'
 
@@ -929,7 +931,7 @@ parse_gateway() {   # verb, then the verb's arguments
         [[ "$2" =~ $GATEWAY_NAME_RE ]] || refuse 'bad-args' 'gateway call: --service is a service name (lowercase letters, digits and _)'
         service="$2"
       elif [[ "$flag" == '--tool' && -z "$tool" ]]; then
-        [[ "$2" =~ $GATEWAY_NAME_RE ]] || refuse 'bad-args' 'gateway call: --tool is a tool name (lowercase letters, digits and _)'
+        [[ "$2" =~ $GATEWAY_TOOL_RE ]] || refuse 'bad-args' 'gateway call: --tool is a tool name (a lowercase service, then letters, digits, _ and -)'
         tool="$2"
       elif [[ "$flag" == '--json' && -z "$src" ]]; then
         src="$2"

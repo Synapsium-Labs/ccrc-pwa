@@ -1818,3 +1818,42 @@ describe('the kit-w4-gateway-linear scenario (Kit W4, Task 12)', () => {
     expect((fs.statSync(path.join(root, 'fixhome', '.local', 'bin', 'ccrc-api')).mode & 0o111) !== 0).toBe(true);
   }, 120_000);
 });
+
+// Kit W5 Task 12 (plan docs/superpowers/plans/2026-12-02-kit-w5-oauth.md): a passthrough service's tool in a real Claude Code.
+// As wave 13's scenario, with a stub client that lists three passthrough tools (one ordinary, and two whose full Claude Code
+// names are 64 and 65 characters, the limit `CLAUDE_TOOL_NAME_MAX` names) and answers a call with an `mcp` result. The run is
+// made by hand and its facts are in docs/superpowers/programs/kit/w5-oauth-pr-b.md; these rows read the committed file.
+const KIT_W5_PASSTHROUGH = 'kit-w5-passthrough';
+
+describe('the kit-w5-passthrough scenario (Kit W5, Task 12)', () => {
+  it('passes check-scenario, stages the package, offers the probe names at 64 and 65, and its stub answers an mcp result', () => {
+    const f = path.join(RIG, 'scenarios-overlord', `${KIT_W5_PASSTHROUGH}.json`);
+    expect(rigsh(['check-scenario', f]).status).toBe(0);
+    const s = readKit(KIT_W5_PASSTHROUGH);
+    expect(s.scenario).toBe(KIT_W5_PASSTHROUGH);
+    expect(s.mainMarker).toBe('You are (an interactive agent|an agent working with the user|Claude Code)');
+    expect(s.kitCcrc).toBe(true);
+    expect(s.launch.args).toContain('@RIG_KIT_CCRC@');
+    const stub = s.launch.files.find((x: { path: string }) => x.path === 'fixhome/.local/bin/ccrc-api');
+    expect(stub?.exec).toBe(true);
+    expect(stub.text).not.toMatch(/token|credential|secret/i);
+    expect(stub.text).toContain('mcp: { content: [{ type: "text"');
+    const prefix = 'mcp__plugin_ccrc_ccrc__atlassian_';
+    for (const [probe, len] of [['probeAt64', 64], ['probeAt65', 65]] as const) {
+      const m = new RegExp(`"(${probe}x*)"`).exec(stub.text);
+      expect(m, probe).not.toBeNull();
+      expect((prefix + m![1]).length, probe).toBe(len);
+    }
+    // Claude Code defers a plugin's MCP tools (2.1.335): the model loads them with ToolSearch first, then calls one.
+    const p1 = s.entries.find((e: { label: string }) => e.label === 'p1');
+    expect(p1.blocks[0].tool_use.name).toBe('ToolSearch');
+    expect(p1.blocks[0].tool_use.input.query).toContain(`${prefix}getJiraIssue`);
+    const p2 = s.entries.find((e: { label: string }) => e.label === 'p2');
+    expect(p2.match.tool).toBe(`${prefix}getJiraIssue`);
+    expect(p2.blocks[0].tool_use.name).toBe(`${prefix}getJiraIssue`);
+    // Measured on 2.1.335: a result with `structuredContent` reaches the model as that object's JSON, not as its text content.
+    const done = s.entries.find((e: { label: string }) => e.label === 'p1-done');
+    expect(done.match.lastUser).toBe('KIT-W5-STRUCTURED-CANARY');
+    expect(stub.text).toContain(`structuredContent: { key: "AAA-12", status: "${done.match.lastUser}" }`);
+  }, 60_000);
+});

@@ -25,9 +25,10 @@ export type OAuthFixtureEndpoint = 'resource-metadata' | 'metadata' | 'register'
  *  F4): `refuse-401` answers 401 `invalid_client` (a client the service deleted), and `refuse-other` answers 400
  *  `invalid_scope`, an error that names neither the grant nor the client. Also at the token endpoint alone (review 4756 F2):
  *  `rate-limited` answers 429 `{"error":"too_many_requests"}`, and `timeout-408` answers 408
- *  `{"error":"temporarily_unavailable"}`. */
+ *  `{"error":"temporarily_unavailable"}`; `rate-limited-invalid-grant` answers 429 `{"error":"invalid_grant"}` (review 4760: a
+ *  rate limit that names the grant still costs no sign-in). */
 export type OAuthFixtureMode = 'ok' | 'redirect' | 'stall' | 'stall-body' | 'oversize' | 'not-json' | 'malformed' | 'refuse' | 'invalid-grant' | 'deny'
-  | 'refuse-401' | 'refuse-other' | 'rate-limited' | 'timeout-408';
+  | 'refuse-401' | 'refuse-other' | 'rate-limited' | 'timeout-408' | 'rate-limited-invalid-grant';
 
 export interface OAuthFixtureSwitches {
   /** Per-endpoint answer modes; an endpoint not named answers `ok`. */
@@ -270,6 +271,7 @@ export async function start(opts: OAuthFixtureOptions = {}): Promise<OAuthFixtur
       if (mode === 'refuse-401') return json(res, 401, { error: 'invalid_client' });
       if (mode === 'refuse-other') return json(res, 400, { error: 'invalid_scope' });
       if (mode === 'rate-limited') return json(res, 429, { error: 'too_many_requests' });
+      if (mode === 'rate-limited-invalid-grant') return json(res, 429, { error: 'invalid_grant' });
       if (mode === 'timeout-408') return json(res, 408, { error: 'temporarily_unavailable' });
       if (!(req.headers['content-type'] ?? '').startsWith('application/x-www-form-urlencoded')) {
         return json(res, 400, { error: 'invalid_request' });
