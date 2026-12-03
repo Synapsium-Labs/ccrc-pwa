@@ -76,7 +76,7 @@ over several files says so.
 
 ## Fix round 1 (review 4775)
 
-`main` was merged first (`4bbd6c7e63`, at `38b14005d5`; the merge probe exited 0). D-9283 is not used: every ruling amends
+`main` was merged first (`4bbd6c7e63`, at `38b14005d5`; the merge probe exited 0). The third number issued to this wave stays unused: every ruling amends
 D-9281, D-9282 or D-9262's items 5 and 6, and the plan says so in each.
 
 | Commit | Findings | What it measured |
