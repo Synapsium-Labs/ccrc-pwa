@@ -9,7 +9,9 @@ import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DocsScreen } from '../src/screens/DocsScreen';
 import { DocsHead } from '../src/docs/DocsHead';
-import { DESK_DETAILS_TEXT, ROW_GITHUB_MOVE_STAGE, ROW_OPEN_MOVE_STAGE, deskDetailsNoteFor, fullHeadFormFor, headLayoutFor, rowStagesFor } from '../src/docs/docsHeadWords';
+import {
+  DESK_DETAILS_TEXT, ROW_GITHUB_MOVE_STAGE, ROW_OPEN_MOVE_STAGE, deskDetailsNoteFor, fullHeadFormFor, githubLeavesRowFor, headLayoutFor, rowStagesFor,
+} from '../src/docs/docsHeadWords';
 import { PRINT_ROW_TEXT } from '../src/docs/print/printWords';
 import { PrintControlContext, type PrintControl } from '../src/docs/print/usePrint';
 import { DOCS_HEAD_TEXT, GITHUB_REFUSAL_TEXT, fillSentence, shortCommit } from '../src/docs/docsText';
@@ -23,7 +25,8 @@ import { ReaderModeContext, type ReaderModeContextValue } from '../src/docs/useR
 import { READER_MODE_OFF } from '../src/docs/reader/readerMode';
 import { READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';
 import {
-  COMMIT_A, COMMIT_B, NO_RANGE_VISIT, SERVED, draftOf, entry, fakeLoaders, fileResponse, holder, okTree, pageAt, treeOk, treeResponse,
+  COMMIT_A, COMMIT_B, NO_RANGE_VISIT, SERVED, draftOf, entry, fakeLoaders, fileResponse, holder, okTree, pageAt, servingLoader, treeOk,
+  treeResponse,
   type FakeLoaders,
 } from './docsFixtures';
 import { api } from '../src/lib/api';
@@ -244,6 +247,9 @@ describe("the row's stage 4: View on GitHub leaves the row for Page details, und
     expect(ROW_OPEN_MOVE_STAGE).toBe(3);
     expect(ROW_GITHUB_MOVE_STAGE).toBe(4);
     expect(rowStagesFor(false).includes(ROW_GITHUB_MOVE_STAGE), 'a fine pointer never reaches the stage that moves GitHub').toBe(false);
+    // The panel's link and the row's own-move mark read one answer (review 4798 F9).
+    expect(githubLeavesRowFor(false)).toBe(false);
+    expect(githubLeavesRowFor(true)).toBe(true);
     expect(rowStagesFor(true).at(-1), 'a coarse pointer keeps GitHub\'s stage last').toBe(ROW_GITHUB_MOVE_STAGE);
   });
 
@@ -482,13 +488,13 @@ describe('the desk head is one row and one dense line (desk-nav Part B)', () => 
     // Review 4775 F1: a document read by range (too large for the file route, or a draft pinned by its stat) may still be printed,
     // by parts. The sentence then never says Print is not offered.
     it('a document read by range: the sentence names Print only when no print control is drawn', () => {
-      for (const slot of ['too-large', 'stat-pinned']) {
-        expect(deskDetailsNoteFor(slot, false), `${slot}, no Print`).toBe('too-large');
-        expect(deskDetailsNoteFor(slot, true), `${slot}, Print drawn`).toBe('too-large-print');
+      for (const s of ['too-large', 'stat-pinned']) {
+        expect(deskDetailsNoteFor({ s, size: 9_000_000 }, 'markdown', false), `${s}, no Print`).toBe('too-large');
+        expect(deskDetailsNoteFor({ s, size: 9_000_000 }, 'markdown', true), `${s}, Print drawn`).toBe('too-large-print');
       }
-      expect(deskDetailsNoteFor('ok', true)).toBeNull();
-      expect(deskDetailsNoteFor('loading', true)).toBe('opening');
-      expect(deskDetailsNoteFor('unreachable', true)).toBe('failed');
+      expect(deskDetailsNoteFor({ s: 'ok' }, 'markdown', true)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'loading' }, 'markdown', true)).toBe('opening');
+      expect(deskDetailsNoteFor({ s: 'unreachable' }, 'markdown', true)).toBe('failed');
     });
     it('a draft read by range with no print control says the too-large sentence in the open panel', () => {
       atWidth(1280);
@@ -510,6 +516,81 @@ describe('the desk head is one row and one dense line (desk-nav Part B)', () => 
       const sentence = within(panel).getByText(DESK_DETAILS_TEXT['too-large-print']);
       expect(sentence.compareDocumentPosition(print) & Node.DOCUMENT_POSITION_FOLLOWING, 'the sentence, then Print').toBeTruthy();
       expect(within(panel).queryByText(DESK_DETAILS_TEXT['too-large']), 'never "Print … not offered" over a Print').toBeNull();
+    });
+    // Review 4798 F1 (the coordinator's ruling): no sentence says a document is still opening or too large while the page shows it
+    // whole. A settled page that is not Markdown (an image, a file with no preview) owes none, a PDF the page draws whole owes none,
+    // and a Markdown file over the cap, shown by parts, says only that Comment is not offered under the Print its parts publish.
+    describe('on the real screen, the sentence only where the document is not shown whole (review 4798 F1)', () => {
+      const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 255]);
+      const noSentence = (panel: HTMLElement): void => {
+        for (const words of Object.values(DESK_DETAILS_TEXT)) expect(within(panel).queryByText(words), words).toBeNull();
+      };
+      const listed = async (): Promise<void> => {
+        await waitFor(() => expect(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more })).toBeTruthy());
+      };
+      it('an image leaf, its image drawn: the open panel says nothing of opening', async () => {
+        atWidth(1280);
+        const f = fakeLoaders({ tree: okTree(treeOk({ entries: [entry('specs', 'a.md'), entry('specs', 'pic.png')] })) });
+        f.raster.mockResolvedValue({ s: 'ok', value: { bytes: PNG, mime: 'image/png' } });
+        open('/docs/demo/specs/pic.png', f);
+        await listed();
+        await waitFor(() => expect(f.raster).toHaveBeenCalled());
+        await waitFor(() => expect(document.querySelector('.docs-body img, .docs-leaf img, img')).not.toBeNull());
+        noSentence(openPanel());
+      });
+      it('a file with no preview, its Download drawn: the open panel says nothing of opening', async () => {
+        atWidth(1280);
+        const f = fakeLoaders({ tree: okTree(treeOk({ entries: [entry('specs', 'a.md'), entry('specs', 'data.bin')] })) });
+        open('/docs/demo/specs/data.bin', f);
+        await listed();
+        await waitFor(() => expect(screen.getByText(/No preview/)).toBeTruthy());
+        noSentence(openPanel());
+        expect(f.file, 'nothing more is asked for').not.toHaveBeenCalled();
+      });
+      it('a PDF over the file cap that the page draws whole (under the inline ceiling): the open panel says nothing of size', async () => {
+        atWidth(1280);
+        const size = 3_000_000;
+        const big = entry('specs', 'doc.pdf', { committed: { kind: 'file', blob: '1'.repeat(40), size } });
+        const f = fakeLoaders({ tree: okTree(treeOk({ entries: [entry('specs', 'a.md'), big] })) });
+        const pending = new Promise<never>(() => {});
+        const loaders: DocsLoaders = { ...f.loaders, range: { prepare: () => pending, frame: () => pending } };
+        navigate('/docs/demo/specs/doc.pdf');
+        render(<Routed loaders={loaders} />);
+        await listed();
+        noSentence(openPanel());
+        expect(f.file, 'read by range, not by the file route').not.toHaveBeenCalled();
+      });
+      it("a Markdown file over the cap, shown by parts: the sentence names Comment alone, over the Print its parts publish", async () => {
+        atWidth(1280);
+        const text = '# Big\n\n' + 'word '.repeat(440_000) + '\n';
+        const bytes = new TextEncoder().encode(text) as Uint8Array<ArrayBuffer>;
+        const big = entry('specs', 'big.md', { committed: { kind: 'file', blob: '1'.repeat(40), size: bytes.length } });
+        const f = fakeLoaders({ tree: okTree(treeOk({ entries: [entry('specs', 'a.md'), big] })) });
+        const loaders: DocsLoaders = { ...f.loaders, range: servingLoader(bytes).loader };
+        navigate('/docs/demo/specs/big.md');
+        render(<Routed loaders={loaders} />);
+        await listed();
+        const panel = openPanel();
+        const print = await within(panel).findByRole('button', { name: PRINT_ROW_TEXT.print }, { timeout: 15_000 });
+        const sentence = within(panel).getByText(DESK_DETAILS_TEXT['too-large-print']);
+        expect(sentence.compareDocumentPosition(print) & Node.DOCUMENT_POSITION_FOLLOWING, 'the sentence, then Print').toBeTruthy();
+        expect(within(panel).queryByText(DESK_DETAILS_TEXT['too-large'])).toBeNull();
+      }, 30_000);
+    });
+    it('the decider: a too-large or range slot speaks only where the bytes are over the class cap and not drawn whole (review 4798 F1)', () => {
+      // A draft pinned by its stat and within its class cap is shown whole (Markdown, text) or is a settled page that is not
+      // Markdown: no sentence. A PDF up to the inline ceiling is drawn whole: none either.
+      expect(deskDetailsNoteFor({ s: 'stat-pinned', size: 15 }, 'markdown', false)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'stat-pinned', size: 15 }, 'text', true)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'stat-pinned', size: 15 }, 'html', false)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'too-large', size: 3_000_000 }, 'pdf', true)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'too-large', size: 5_000_000 }, 'pdf', false)).toBe('too-large');
+      expect(deskDetailsNoteFor({ s: 'stat-pinned', size: 3_000_000 }, 'markdown', true)).toBe('too-large-print');
+      // A settled slot with no read (an image, a class with no preview, a link or a nested repository entry): nothing to arrive.
+      expect(deskDetailsNoteFor({ s: 'none' }, 'raster', true)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'none' }, 'other', false)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'none' }, 'markdown', false)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'changing' }, 'markdown', false)).toBe('opening');
     });
     it('the sentence leaves when the document arrives, and the focus stays where it was', () => {
       atWidth(1280);

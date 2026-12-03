@@ -40,7 +40,8 @@ import { ArtifactList } from './artifact/ArtifactList';
 import { artifactPageKey, useArtifactPageStay } from './artifact/useArtifacts';
 import { DocCommentsMount } from './comments/DocComments';
 import {
-  DESK_DETAILS_TEXT, ROW_FOLD_STAGE, ROW_GITHUB_MOVE_STAGE, ROW_OPEN_MOVE_STAGE, deskDetailsNoteFor, fullHeadFormFor, headLayoutFor, isLeafPage, rowStagesFor,
+  DESK_DETAILS_TEXT, ROW_FOLD_STAGE, ROW_GITHUB_MOVE_STAGE, ROW_OPEN_MOVE_STAGE, deskDetailsNoteFor, fullHeadFormFor, githubLeavesRowFor, headLayoutFor,
+  isLeafPage, rowStagesFor,
   type FullHeadForm, type RowStage,
 } from './docsHeadWords';
 import {
@@ -699,10 +700,11 @@ function ReaderModeAction(p: { readonly ctx: ReaderModeContextValue; readonly co
  *  `row`: the full head's form (desk-nav Part B): the icon and "GitHub", named "View on GitHub". There the note is a
  *  marker (`≠`) that takes no room from the crumbs (fix round 1, F1): its words are its `title`, a screen reader's
  *  text inside it, and the link's accessible description. Under a coarse pointer, which has no hover to show a
- *  `title`, the row's note draws its words instead (review 1697 F5; Task C16, D-8139). Under a coarse pointer, the only pointer
- *  whose row has the fifth stage, the row's form marks each node it draws `data-stage-move`: View on GitHub leaving or joining the
- *  row is that stage's own move (`useRowStage` ignores it). Under a fine pointer nothing is marked, so a change of GitHub's own
- *  nodes starts a probe as it did before the fifth stage (review 4775 F6). `anchorRef` is the desk's carry (`useFocusCarried`),
+ *  `title`, the row's note draws its words instead (review 1697 F5; Task C16, D-8139). Where the pointer's row has the stage that
+ *  moves GitHub (`githubLeavesRowFor`, the policy's one answer, review 4798 F9: a coarse pointer's), the row's form marks each node
+ *  it draws `data-stage-move`: View on GitHub leaving or joining the row is that stage's own move (`useRowStage` ignores it). Under a
+ *  fine pointer nothing is marked, so a change of GitHub's own nodes starts a probe as it did before the fifth stage (review 4775
+ *  F6). `anchorRef` is the desk's carry (`useFocusCarried`),
  *  on the link in the row and in the desk Page details alike, so the keyboard's place follows the link across the move. */
 function GithubAction(p: {
   readonly tree: DocsTreeOk; readonly target: GithubTarget; readonly showsDraft: boolean; readonly onVersion: boolean;
@@ -712,7 +714,8 @@ function GithubAction(p: {
   const coarse = useMediaQuery(COARSE_POINTER_QUERY);
   const link = githubBlobUrl(p.tree.github, p.tree.ref, p.target);
   const row = p.row === true;
-  const move = row && coarse ? '' : undefined;
+  // The mark takes the policy's own answer (review 4798 F9): only a row whose pointer has GitHub's stage marks its move.
+  const move = row && githubLeavesRowFor(coarse) ? '' : undefined;
   if (!link.ok) {
     // The row may cut the refusal to an ellipsis (fix round 1, F5), so there its title carries the whole sentence.
     const off = fillSentence(DOCS_HEAD_TEXT.githubOff, { reason: GITHUB_REFUSAL_TEXT[link.why] });
@@ -1484,7 +1487,8 @@ function DeskPageDetails(p: {
   const { open } = p.toggle;
   // Until the document is here the panel says why it holds no Print and no Comment (wave 91): one sentence, drawn only while open.
   // A document read by range may still print by parts: the sentence then says only that Comment is not offered (review 4775 F1).
-  const note = deskDetailsNoteFor(p.file.s, printed);
+  // Nothing is said where the page shows the document whole, or on a settled page that is not Markdown (review 4798 F1).
+  const note = deskDetailsNoteFor(p.file, contentClass(page.path), printed);
   // Closed, the panel draws nothing and asks nothing (fix round 2): View on GitHub, Print, the Layout row, the sentence and the artifact
   // list mount only while it is open, so no pin, Tab or request meets them in a closed panel. The comment root stays mounted, hidden:
   // it asks nothing until the panel opens, and it is what steps a reload off a dead composer entry (D-9263) and holds an open composer.
@@ -1527,7 +1531,8 @@ function HeadRowAndLine(p: {
   readonly explicitPlace: string | null;
 }): ReactNode {
   const ref = useRef<HTMLDivElement>(null);
-  const stages = rowStagesFor(useMediaQuery(COARSE_POINTER_QUERY));
+  const coarse = useMediaQuery(COARSE_POINTER_QUERY);
+  const stages = rowStagesFor(coarse);
   const { stage, readerWord } = useRowStage(ref, stages);
   const anchorRef = useFocusCarried();
   // View on GitHub's own carry (review 4775 F5): every probe walks the stages from 0, so the panel's link unmounts and the row's
@@ -1539,7 +1544,7 @@ function HeadRowAndLine(p: {
   const leaf = isLeafPage(p.page) && p.listed !== null ? p.page : null;
   // View on GitHub moves into the panel only where there is a panel (a leaf's) and the pointer's list reaches the stage; the target
   // (`null`: GitHub is not offered here) is `githubInputsFor`'s, the same the row reads.
-  const github = leaf !== null && p.listed !== null && stages.includes(ROW_GITHUB_MOVE_STAGE) && stage >= ROW_GITHUB_MOVE_STAGE
+  const github = leaf !== null && p.listed !== null && githubLeavesRowFor(coarse) && stage >= ROW_GITHUB_MOVE_STAGE
     ? githubInputsFor(p.listed.page, p.listed.tree, p.visit.file) : null;
   const githubIn: MovedGithub | null = github !== null && github.target !== null && p.listed !== null
     ? { tree: p.listed.tree, target: github.target, showsDraft: github.showsDraft, onVersion: github.onVersion, anchorRef: githubRef } : null;

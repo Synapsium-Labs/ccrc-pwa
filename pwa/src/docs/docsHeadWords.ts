@@ -3,7 +3,7 @@
 // order. Pure: each answers from its arguments, and DocsHead.tsx measures and renders. The trial render that finds a
 // row's stage (`useRowStage`) and the two DOM readers it uses (`nameCut`, `rowFits`) stay in DocsHead.tsx, because they
 // read the laid-out page; this module only names the order they try.
-import type { DocsPageLocation } from '../../../shared/docs';
+import { DOCS_CLASS_CAP, pdfVerdict, type DocContentClass, type DocsPageLocation } from '../../../shared/docs';
 
 /** Why a desk Page details holds no Print and no Comment yet (native Docs reader wave 91, review 4676 R2): one sentence each, the
  *  coordinator's words. They live here, not in `docsText.ts`, while another wave holds that file. */
@@ -15,16 +15,32 @@ export const DESK_DETAILS_TEXT = {
 } as const;
 export type DeskDetailsNote = keyof typeof DESK_DETAILS_TEXT;
 
-/** The sentence a desk Page details says for the leaf's file slot (its `s` word, `useDocsVisit.ts#FileSlot`), or null when the
- *  document is here (`ok`). Not yet asked, being read or re-read after its pin moved: `opening`. Read by range, too large for the
- *  file route (`too-large`) or a draft pinned by its stat (`stat-pinned`): Comment is never offered there, and Print may be, since a
- *  Markdown file is shown by parts and publishes a print source (review 4775 F1), so the sentence names Print only when no print
- *  control is drawn (`printDrawn` false: `too-large`; true: `too-large-print`). Every other word is a failure (a docs word or a
- *  client slot): `failed`. */
-export function deskDetailsNoteFor(slot: string, printDrawn: boolean): DeskDetailsNote | null {
-  if (slot === 'ok') return null;
-  if (slot === 'none' || slot === 'loading' || slot === 'changing') return 'opening';
-  if (slot === 'too-large' || slot === 'stat-pinned') return printDrawn ? 'too-large-print' : 'too-large';
+/** What the decider reads of the leaf's file slot (`useDocsVisit.ts#FileSlot`): its `s` word, and the listed size a range slot
+ *  carries. */
+export interface DeskDetailsFile { readonly s: string; readonly size?: number }
+
+/** The sentence a desk Page details says for the leaf's file slot, or null when there is nothing to explain (review 4798 F1, the
+ *  coordinator's ruling: no sentence says a document is still opening or too large while the page shows it whole). The panel is
+ *  drawn only over a listing that is here, so:
+ *  - `ok`, or `none`: null. `none` there is a settled page with no read: an image (its own route), a class with no preview within
+ *    its cap, a link or a nested repository entry. Nothing it could promise is still to arrive.
+ *  - being read, or re-read after its pin moved (`loading`, `changing`): `opening`.
+ *  - read by range, too large for the file route (`too-large`) or a draft pinned by its stat (`stat-pinned`): a sentence only
+ *    where the bytes are over the class cap (`DOCS_CLASS_CAP`) and the page does not draw them whole, which a PDF up to the
+ *    inline ceiling (`pdfVerdict`) it does. A Markdown or text file within the cap is shown whole, and any other class within it is
+ *    a settled page that is not Markdown: none. Comment is never offered there, and Print may be (a Markdown file over the cap is
+ *    shown by parts, which publish a print source, review 4775 F1), so the sentence names Print only when no print control is
+ *    drawn (`printDrawn` false: `too-large`; true: `too-large-print`). It changes when Print arrives on a large Markdown file.
+ *  - every other word is a failure (a docs word or a client slot): `failed`. */
+export function deskDetailsNoteFor(file: DeskDetailsFile, cls: DocContentClass, printDrawn: boolean): DeskDetailsNote | null {
+  if (file.s === 'ok' || file.s === 'none') return null;
+  if (file.s === 'loading' || file.s === 'changing') return 'opening';
+  if (file.s === 'too-large' || file.s === 'stat-pinned') {
+    const size = file.size ?? Number.NaN;
+    const whole = size <= DOCS_CLASS_CAP[cls] || (cls === 'pdf' && pdfVerdict(size) === 'inline');
+    if (whole) return null;
+    return printDrawn ? 'too-large-print' : 'too-large';
+  }
   return 'failed';
 }
 
@@ -88,3 +104,9 @@ export const ROW_OPEN_MOVE_STAGE: RowStage = 3;
 /** The first stage at which View on GitHub is out of the row, drawn in the desk Page details panel while it is open. A coarse
  *  pointer's list alone holds it. */
 export const ROW_GITHUB_MOVE_STAGE: RowStage = 4;
+
+/** Whether the pointer's row has the stage that moves View on GitHub out of it: the one answer the panel's link and the row's
+ *  own-move mark both read (review 4798 F9), so a later change to the lists moves both together. */
+export function githubLeavesRowFor(coarse: boolean): boolean {
+  return rowStagesFor(coarse).includes(ROW_GITHUB_MOVE_STAGE);
+}
