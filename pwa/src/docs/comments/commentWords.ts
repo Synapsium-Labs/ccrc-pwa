@@ -59,21 +59,27 @@ export const COMMENT_TEXT = {
 
 /** What the head knows of the leaf it shows: whether it is a project's page or an outside folder's, its path and size, whether
  *  the body is the library's reader render (the caller maps `ExportBody.kind === 'reader'` to `'reader'`, any other body to
- *  `'other'`, none yet to null), and whether the file opened. */
+ *  `'other'`, none yet to null), whether the file opened, and whether its section takes section comments
+ *  (`docSectionTakesComments` of the opened file's own section, spec 2026-12-03 section 3.2, N16; D-9300). */
 export interface CommentOfferInput {
   readonly place: 'project' | 'folder';
   readonly path: string;
   readonly bytes: number;
   readonly body: 'reader' | 'other' | null;
   readonly fileOk: boolean;
+  readonly sectionTakesComments: boolean;
 }
 
-/** Is the Comment action offered? Only on a project's Markdown file the reader renders whole: not a docs-folder page (an outside
- *  folder has no git version), not a file that did not open, not another type (HTML, PDF, an image), not a text above the render
- *  gate (the reader then reads parts), not "Show as text", the raw view or the plain view. Not offered means no control at all.
- *  A shared snapshot never reaches the head that asks. */
+/** Is the Comment action offered? Only on a project's Markdown file the reader renders whole, in a section that takes section
+ *  comments: not a docs-folder page (an outside folder has no git version), not a programme ledger or task note (N16), not a
+ *  file that did not open, not another type (HTML, PDF, an image), not a text above the render gate (the reader then reads
+ *  parts), not "Show as text", the raw view or the plain view. Not offered means no control at all. A shared snapshot never
+ *  reaches the head that asks. */
 export function commentOffer(d: CommentOfferInput): { readonly offered: boolean } {
-  return { offered: d.place === 'project' && d.fileOk && d.path.endsWith('.md') && d.bytes <= DOCS_RENDER_GATE_BYTES && d.body === 'reader' };
+  return {
+    offered: d.place === 'project' && d.sectionTakesComments && d.fileOk && d.path.endsWith('.md')
+      && d.bytes <= DOCS_RENDER_GATE_BYTES && d.body === 'reader',
+  };
 }
 
 // ===== One sentence for every refusal =====
@@ -89,6 +95,7 @@ export interface RefusalContext { readonly programmes?: readonly string[] }
 /** One sentence per word, typed so a new refusal word is a compile error here. */
 const SENTENCES: Readonly<Record<DocCommentRefusal | GenericWord, string>> = {
   'not-markdown': 'Only a Markdown document takes comments.',
+  'section-no-comments': 'Programme ledgers and task notes do not take comments.',
   'document-unowned': 'No programme owns this document.',
   'owner-ambiguous': 'More than one programme owns this document ({programmes}), so it has no single coordinator.',
   'owner-unmeasured': 'Who owns this document cannot be measured right now.',

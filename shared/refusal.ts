@@ -419,6 +419,9 @@ export const DOC_COMMENT_REFUSALS = {
   // SC3 (spec §7, §10): the coordinator's doors answer one word for a comment that is missing, of another programme, or of one
   // the caller no longer leads; an answer after another one, and a Notify of a comment already Read, are states.
   'comment-not-yours': 404, 'already-answered': 409, 'not-queued': 409,
+  // Programme documents (spec 2026-12-03 section 3.3): a section whose `takesComments` is false (programme ledgers and task
+  // notes) takes no comment, at the destination read and at the send alike.
+  'section-no-comments': 400,
 } as const;
 export type DocCommentRefusal = keyof typeof DOC_COMMENT_REFUSALS;
 /** The box frames read's own words (Desktop polish wave 187, `GET /api/testbox/frames`), each with its one status, spread into

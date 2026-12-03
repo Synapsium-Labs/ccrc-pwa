@@ -76,14 +76,13 @@ and wait for its yes. A silent holder after one reminder is the coordinator's to
 
 ## Deviation numbers
 
-The coordinator issued D-9299, D-9300, D-9301 and D-9302 for build 1. Each one used is defined once, in "Deviations
-found" below, in the commit that needs it; an unused number is never written. Planned uses, each defined only if the
-build needs it:
+The coordinator issued four numbers for build 1. Each one used is defined once, in "Deviations found" below, in the
+commit that needs it; a number not used is never written in tracked text. The uses the go ruled:
 
-| Task | What it would record |
+| Task | What it records |
 |---|---|
 | 1.5 | How the sections word reaches the routes and the readers (the spec names the keys and the argv, not the path between them) |
-| 1.3 | The Comment mount asks the predicate of the opened file's own pin, so `DocsHead.tsx` is not edited (only if ruled) |
+| 1.3 | The Comment mount asks the predicate of the opened file's own pin, so `DocsHead.tsx` is not edited |
 
 ---
 
@@ -335,6 +334,13 @@ the folder tree's exempt row loses "six"), and new `server/test/docs-sections-v3
 - Read and expected to stay green unedited: `docs-grammar`, `ccd-docs-where`, `docs-folders`, `single-definition/docs-l0`,
   `whitelist-subset`, `verb-gate`, `ccd-can-sites`, `docs-folder-routes`, `docs-read-index`. Any that goes red joins the
   list, and the note says why.
+- **Measured at the build's tip: 31 files, 28 suites and three helpers.** Against the plan: `docs-source-w5b` needed no
+  edit; the item-link case went into the new `docs-sections-v3`, because `ledgers-coordinator-routes` was held by
+  another run; and six joined, each for the new sections argument or a pinned list: `docs-grammar` (the section
+  pattern), `docs-headers` (the index cache's key), `whitelist-subset` (the builders' argument, and a case that the
+  `--sections v3` argv is allowed), `ccd-can-sites` and `ran-arm-sites` (the reader's argument), and
+  `single-definition/roster-bash` (the program-ledger guard's exact-line allowlist gains the `DOC_SECTIONS` row; the
+  design's search missed it, reported to the coordinator). The W95 note lists them.
 
 ### Build 1's hand-over
 
@@ -368,8 +374,10 @@ recorded in the W95 note.
 | W95-M17 | `commentWords.ts` (`commentOffer`) | `sectionTakesComments` ignored | `docs-comments-words` |
 | W95-M18 | `DocComments.tsx` (the mount) | `sectionTakesComments: true` passed in place of the predicate's answer | `docs-programs-section` |
 | W95-M19 | `shared/docs.ts` | `programs` takes comments in the table | `docs-shared`, and through the three askers M15 to M18's files |
+| W95-M20 | any shipped source (measured in `server/src/docs/ccdsource.ts`) | a second non-comment line naming the programmes folder, split across two lines as a ledger parser would write it | `single-definition/roster-bash` (the program-ledger guard: its one new allowlist entry is the exact `DOC_SECTIONS` row, and nothing else passes) |
 
-Rows M15 to M18 are ruling 3's: each goes red when one asker stops asking.
+Rows M15 to M18 are ruling 3's: each goes red when one asker stops asking. Row M20 is the coordinator's ruling on the
+guard (2026-12-03): the allowlist gained one exact line and the guard lost nothing.
 
 ---
 
@@ -394,6 +402,16 @@ scanner and its step bound; 2.4 the set decision; 2.5 the facts port, read and w
 2.7 the failure words' rows; 2.8 the census, ring and mask rows.
 
 **Carried items (named, not built here):**
+- **The program-ledger guard's rule is narrowed on purpose (the coordinator's ruling, 2026-12-03, on build 1's report).**
+  The coordination design says a ledger is "for humans and parsed by nothing", and `single-definition/roster-bash`
+  guards it by text. This build's scanner reads a ledger's links to list a programme's documents: a parse the text scan
+  cannot see, because the scanner reaches the file through the section table. The narrowed rule: a ledger is never read
+  for coordination state; the Docs reader may show it and may read its links to build a reading list for a person. This
+  build owes, in its own pull request: (a) the guard's comment rewritten to the narrowed rule, its title kept honest;
+  (b) a new guard that goes red when any file of the coordination context imports the scanner, the set decision or their
+  output, with its mutation row; (c) one dated line in the design's rings section stating the narrowed rule and naming
+  both guards; (d) a short paragraph in its pull request text saying which rule, what changed beside it, and why.
+  The reason, in one line: the list decides nothing, and a wrong ledger misleads the list no more than it misleads a reader.
 - `programmeDocSet`'s input gives `defaultListing` a failed arm, `'unmeasured'`, as `pin` has; and one clause says the
   route sets `onDefault` `yes` from a `default-carries` lookup (review 4834, L1-1).
 - One clause at the route: under `?ref=` with the default listing failed, the route stamps that listing's failure word
@@ -441,4 +459,19 @@ The spec's Later list.
 
 ## Deviations found
 
-None defined yet. Build 1 defines each issued number it uses, in the commit that needs it.
+Build 1 defines each issued number it uses, in the commit that needs it.
+
+- **D-9299** (Task 1.5, ruled in the go, 2026-12-03). The sections word reaches the listing reads through the lanes:
+  `composeDocs` gives each node's lanes `sectionsAsk: () => docsSectionsAsk(source.fleetState)`, and `readTree`,
+  `joinIndex` (with `readIndex` and the projects route) and the outside-folder tree route each read it ONCE per request.
+  That one value keys the flight (or the index cache) and is handed to the reader: `DocsReader.index(at, sections)`,
+  `DocsReader.tree(src, ref, sections)` and `DocsFolderReader.tree(src, sections)` (`server/src/docs/ports.ts`), so a key
+  and the argv it stands for cannot disagree. The read is a read of measured capability words only, through
+  `capSupported`: no default, no memo and no retry. The design named the keys and the argv, not this path between them;
+  its §3.3 rows for `routes.ts` and `ports.ts` say so.
+
+- **D-9300** (Task 1.3, ruled in the go, 2026-12-03). The Comment mount asks `docSectionTakesComments` of the opened
+  file's own pin, `file.pin.section`, inside `DocCommentsMount` (`pwa/src/docs/comments/DocComments.tsx`), and passes
+  the answer to `commentOffer`. The design's §3.3 named `pwa/src/docs/DocsHead.tsx` as the place that hands the
+  section in; it is not edited, because the pin the mount already reads carries the section, so one asker reads one
+  fact where it is held. The design's §3.3 table drops its DocsHead row in the same build.

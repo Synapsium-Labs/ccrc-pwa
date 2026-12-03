@@ -17,7 +17,7 @@
 - **The folder becomes a seventh section (N1).** The ledgers and task notes under `docs/superpowers/programs/` are not
   served today. The original reader design recorded that as a non-goal, and this spec reverses it. The Notes rows must
   open in place, so the folder becomes a seventh section, `programs`, behind a new capability word, `docs-sections-v3`.
-  No new ccd verb is needed for it. By search, it edits 18 source files and about 30 test files in wave 1 (§3.3). Ledgers take no
+  No new ccd verb is needed for it. Build 1 edits 17 source files and 31 test files, 28 suites and three helpers (§3.3; measured at its tip, amended in build 1). Ledgers take no
   section comments in this delivery, and one predicate enforces that (N16).
 - **The two boxes may move in either order (N13).** The fleet box answers the seventh section only to a caller that
   asks for it, with an added argument on its three listing reads, and the server asks only behind the capability word.
@@ -227,7 +227,7 @@ therefore also serve the files.
 
 | Option | What it is | Places it touches | Verdict |
 |---|---|---|---|
-| A. A seventh section | `programs: 'docs/superpowers/programs'` in `DOC_SECTIONS`, its parity copy in ccd, and a new capability word | 18 source files and about 30 test files in wave 1, by search (§3.3). No new verb and no new route to open a file. Every Docs read, the tree view and `resolveDocRef` take it from the table | **Chosen** |
+| A. A seventh section | `programs: 'docs/superpowers/programs'` in `DOC_SECTIONS`, its parity copy in ccd, and a new capability word | 17 source files and 31 test files in wave 1, measured at build 1's tip (§3.3). No new verb and no new route to open a file. Every Docs read, the tree view and `resolveDocRef` take it from the table | **Chosen** |
 | B. Serve the folder only through the new read | A new ccd verb reads the ledger and lists the folder, and the server serves those bytes through the new route | A new verb with its capability, whitelist row and argv builder; a route that serves files beside the existing `file` route; and a page kind for a note that has no section, which reaches about 80 to 130 kind branches (§1.2) | Rejected: a second way to open a document |
 | C. Move ledgers into an existing section | For example under `plans/` | Every ledger, `ledgerPath`, the coordinator and worker skills, the ledger guard and every brief that names a ledger path | Rejected: a migration out of proportion |
 | D. A seventh section left out of listings | Option A plus a flag that keeps `programs` off the index and the project page | Option A, plus a second rule in the index and the project page | Rejected: a hidden section is a second mechanism. A ledger is a document of the repository like a spec |
@@ -290,8 +290,9 @@ therefore also serve the files.
     `section-no-comments`, whose status is 400, as its nearest sibling refusal `not-markdown` has. The other doors need
     no check: they act on comments that exist.
   - The Comment offer's L1 decider, `commentOffer`, takes the predicate's answer for the page's section in its input
-    (`sectionTakesComments`) and offers nothing when it is false. `DocsHead` passes the answer; the mount decides
-    nothing.
+    (`sectionTakesComments`) and offers nothing when it is false. The mount, `DocCommentsMount`, asks the predicate of
+    the opened file's own pin and passes the answer (amended in build 1, D-9300: `DocsHead` is not edited); the mount
+    decides nothing.
   - `commentWords.ts`'s sentence table gains the word's sentence: "Programme ledgers and task notes do not take
     comments."
   - Without the predicate, a ledger would offer Comment; the send would be refused on the default branch only by
@@ -317,7 +318,7 @@ The method: a search of `shared`, `server/src`, `pwa/src` and `ccd` for literal 
 `server/test`, `pwa/test` and `pwa/browser`; then every hit read, and each kept only if wave 1 changes it or it goes red.
 Fix round 3 added the outside-folder tree's flight key, the index cache and the outside-folder file reads' gate.
 
-**Source, 18 files edited by wave 1:**
+**Source, 17 files edited by wave 1** (18 by the design's search; build 1 edits 17, D-9300):
 
 | File | What changes |
 |---|---|
@@ -330,17 +331,18 @@ Fix round 3 added the outside-folder tree's flight key, the index cache and the 
 | `server/src/docs/policy.ts` | `DOCS_SECTION_GATED`, now a word per section; `docsTreeFlightKey`, `docsIndexFlightKey` and `docsFolderTreeFlightKey` gain the sections word |
 | `server/src/docs/ccdsource.ts` | `docsSectionsServed`, by section; the listing reads pass the sections word their caps allow; `readFolder`'s show, prepare and range ask the section's word |
 | `server/src/docs/cache.ts` | The index micro-cache's key takes the sections word beside the node |
-| `server/src/docs/routes.ts` | The three flight-key call sites and the index cache's |
+| `server/src/docs/routes.ts` | The three flight-key call sites and the index cache's; each request reads the sections word once and hands that value to the key and to the reader (D-9299) |
+| `server/src/docs/ports.ts` | The two listing readers and the folder tree reader take the sections word (D-9299); its comment on six |
 | `server/src/coord/docCommentsPolicy.ts` | The destination read and the send ask `docSectionTakesComments` |
 | `pwa/src/docs/docsTree.ts` | `SECTION_LABEL`, `SECTION_LABEL_ONE` and `SECTION_ORDER` derive from the L0 table; its comment on six |
 | `pwa/src/docs/comments/commentWords.ts` | `CommentOfferInput` gains `sectionTakesComments`; `commentOffer` reads it; the new word's sentence |
-| `pwa/src/docs/DocsHead.tsx` | Passes the predicate's answer for the page's section, at both mounts |
-| `pwa/src/docs/comments/DocComments.tsx` | `DocCommentsMount` hands the answer on to `commentOffer` |
+| `pwa/src/docs/comments/DocComments.tsx` | `DocCommentsMount` asks `docSectionTakesComments` of the opened file's own pin and hands the answer to `commentOffer`, at both of `DocsHead`'s mounts, which are not edited (D-9300) |
 | `pwa/src/fleet/settingsText.ts` | The outside-folders sentence: "only the six docs sections of each" becomes "only the docs sections of each" |
-| `server/src/docs/ports.ts`, `pwa/src/docs/FolderPages.tsx` | Comments that say six |
+| `pwa/src/docs/FolderPages.tsx` | Comments that say six |
 
-That is 17 rows over 18 paths. Sixteen files change code or an operator-facing sentence, and two,
-`server/src/docs/ports.ts` and `pwa/src/docs/FolderPages.tsx`, change only a comment.
+That is 17 rows over 17 paths. Sixteen files change code or an operator-facing sentence, and one,
+`pwa/src/docs/FolderPages.tsx`, changes only a comment (amended in build 1: the design counted 18 paths, with
+`DocsHead.tsx` and with `ports.ts` as a comment only; D-9299 and D-9300).
 
 **Tests that go red or must be updated in wave 1:**
 
