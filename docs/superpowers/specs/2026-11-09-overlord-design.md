@@ -451,8 +451,8 @@ is one call, by number, so the operator can approve or overturn it.
   - **Its writers are the designate, rebind and retire doors, the Settings model row, the Settings account-set row,
     and Confirm the restore**, which
     raises the term and takes the stricter of the row and the authority journal (§7.6). The renewal lane writes it in
-    three cases: it fails a `pending` binding whose deadline passed (below), it retries a stop that failed, and its
-    start arm (§3.2.1, C83) runs the designate, rebind and restart steps, designate and rebind under the consent actor
+    four cases: it fails a `pending` binding whose deadline passed (below), it re-settles a pending start whose report
+    it holds, it retries a stop that failed, and its start arm (§3.2.1, C83) runs the designate, rebind and restart steps, designate and rebind under the consent actor
     (C84), through the same writers. Each of the three doors is
     a session-gated operator door with a step-up. The Settings model row writes the model class. Selecting `fable`
     there keeps the step-up, and selecting `opus` needs none (§3.4). The Settings account-set row writes the set.
@@ -465,7 +465,8 @@ is one call, by number, so the operator can approve or overturn it.
     (§3.1). Retire also stops the retired body and any pending one, and keeps their workspaces: it puts them on the
     row's list of stops owed in its own transaction and drains it, a stop that fails stays owed (the answer says
     `stopped: false`), and a stop that finds no such session reads as stopped. Retire on a row with no session bound, or
-    with no row, answers `ok` with `changed: false` and writes nothing to the designation row. Retire on a pending-only
+    with no row, answers `ok` with `changed: false` and writes nothing to the designation row, save draining stops an earlier attempt
+    still owes. Retire on a pending-only
     row cancels the attempt, raises no term and appends no designation record. Since the start lane (§3.2.1, C84),
     Retire also turns the start consent off and appends its `authority-consent` `off` record, in its own transaction,
     in every one of these states. It is a no-op only when the consent is already off and nothing is bound or pending.
@@ -673,7 +674,7 @@ to C87.
 **What it changes, plainly.** The operator's standing consent, confirmed once behind the step-up and journalled, stands
 in for the step-up at each start. That is what "it has to start automatically" means. It amends one invariant of this
 design, I11 ("Authority widens only by the operator"). Three widenings, and nothing else, may also happen under that
-consent, in the start lane's transactions: designate, rebind, and setting live the lanes the operator ticked on the
+consent, in the start lane's transactions: designate, rebind, and setting live, once each, the lanes the operator ticked on the
 consent's confirm (C84, C85, Table 11.7a). Waiting on you asks the operator for that change on its own. No rule of the
 repository's SAFETY list relaxes. Every other gate that exists for safety stays a gate, the replay
 quiz's baseline among them (C85).
@@ -695,7 +696,7 @@ could measure; a row a session cannot read says so.
 | 4 | No session bound or pending (`overlord-exists`) | Passes | Passes: no session of the `overlord` project is in the registry | Nothing | The lane's precondition, never a wait |
 | 5 | ccd's eight words, `continuity-v1`, and the history op in remote mode (`capability-missing`) | Passes on a current release | Passes: the fleet box's installed build carries the eight words and the agent's history op, and the server's caps carry `continuity-v1` and `overlord-v1` | Update the boxes | **Waits**, to the Updates card. Moving a build stays the operator's |
 | 6 | The two boxes on one build (`launch-profile-unmet`) | Passes on one box; two boxes must agree | Not readable from a session (`GET /api/updates`) | Roll out until they agree | **Waits**, to the Updates card |
-| 7 | `continuity`, `launch-profile` and `anchor-slot` live (`overlord-lanes-unarmed`). Setting any of them live is refused `baseline-missing` until the replay quiz's baseline is confirmed (`server/src/coord/laneArm.ts`) | Refuses: all three are seeded `shadow`; `live` needs sign-in and the baseline. A fresh install has no baseline: the quiz first needs recorded sessions in the history store and an account with room, then one good run, at one of its four slots a day (up to about six hours), or the next ISO week after a failed week | `anchor-slot` reads live (the card door answers a session's anchor), and a lane reads live only after a baseline, so a baseline exists here. `launch-profile` reads shadow by its effect: no session's applied route carries a launch profile. `continuity` is not readable from a session | Wait for the baseline, then up to three taps on the Shadow lanes card (Settings › Debug) | **Waits for the baseline**, which the product makes itself (C85): from one slot when healthy to days on a fresh install. Then the start lane **sets live the lanes the operator ticked** on the consent's confirm, under the consent actor, through the lane-arm writer and its baseline rule |
+| 7 | `continuity`, `launch-profile` and `anchor-slot` live (`overlord-lanes-unarmed`). Setting any of them live is refused `baseline-missing` until the replay quiz's baseline is confirmed (`server/src/coord/laneArm.ts`) | Refuses: all three are seeded `shadow`; `live` needs sign-in and the baseline. A fresh install has no baseline: the quiz first needs recorded sessions in the history store and an account with room, then one good run, at one of its four slots a day (up to about six hours), or the next ISO week after a failed week | `anchor-slot` reads live (the card door answers a session's anchor), so a baseline was confirmed here once; whether it still stands (not withdrawn) is not readable from a session. `launch-profile` reads shadow by its effect: no session's applied route carries a launch profile. `continuity` is not readable from a session | Wait for the baseline, then up to three taps on the Shadow lanes card (Settings › Debug) | **Waits for the baseline**, which the product makes itself (C85): from one slot when healthy to days on a fresh install, and up to a week after a set-back to shadow. Then the start lane **sets live the lanes the operator ticked** on the consent's confirm and not yet spent, under the consent actor, through its own lane-arm decider and that decider's baseline rule |
 | 8 | A class and an account set the grammar can spell (`bad-request`) | The Start form asks | The Start form asks | Pick a class and tick pools | **Proposed by the product**, confirmed once at the consent (C84). An empty set is not refused here: it counts zero, so row 9 refuses it (`overlord-single-account`) |
 | 9 | Two accounts that can serve it (`overlord-single-account`) | Refuses on a one-account install | Passes on the roster: well over two Anthropic accounts can be homed; their servability is not readable from a session | Sign in a second account | **Stays the operator's** (credentials and spend). Waits, to the Accounts screen |
 | 10 | The sandbox check at the first start (`overlord-sandbox-unmet`, recorded after `pending`) | Unmeasured: no body has started | Unmeasured: no body has started | Start again; a failed body stays stopped | **The product's own measure.** Retried on the back-off (C86) |
@@ -706,21 +707,23 @@ by hand in five places, and a wait for the quiz's first baseline, before a body 
 ```mermaid
 stateDiagram-v2
   [*] --> Off
-  Off --> Waiting: the operator confirms the consent (step-up)
+  Off --> Waiting: the operator confirms the consent (step-up), with nothing bound
+  Off --> Live: the consent is confirmed with a body bound and not measured gone
+  Off --> Recovering: the consent is confirmed with a body bound and measured gone (C87)
   Waiting --> Starting: every gate passes (row pending)
   Waiting --> Waiting: a gate refuses (its word and its card)
   Starting --> Live: the sandbox check passes and go-live finds the consent on
   Starting --> BackOff: a first or second failed start
   BackOff --> Waiting: after 5 min, then after 30 min
   Starting --> Failed: a third failed start, or the day's ceiling (one push)
-  Failed --> Waiting: the digest changes, or Try again, with nothing bound
-  Failed --> Recovering: the digest changes, or Try again, with a body bound
+  Failed --> Waiting: the digest changes (not after the day's ceiling), or Try again, with nothing bound
+  Failed --> Recovering: the digest changes (not after the day's ceiling), or Try again, with a body bound
   Live --> Recovering: the body measures stopped, asleep, dead or absent (C87)
   Recovering --> Live: restarted, or rebound and checked
   Recovering --> Recovering: a first or second failed start, tried again after 5 min, then 30 min
-  Recovering --> Failed: a third failed start, or the day's ceiling (one push)
+  Recovering --> Failed: a third failed start, the day's ceiling, or the seventh death in 24 hours (one push)
   Waiting --> Off: Retire, or the switch off
-  Starting --> Off: Retire, or the switch off, cancels the attempt
+  Starting --> Off: Retire, or the switch off, ends the attempt
   BackOff --> Off: Retire, or the switch off
   Failed --> Off: Retire, or the switch off
   Live --> Off: Retire, or the switch off
@@ -730,7 +733,8 @@ stateDiagram-v2
 *Figure 14. The start lane. Waiting creates no session and spends nothing; Starting and Recovering do. A body stays
 bound while it recovers, so recovery never passes through Waiting's "nothing bound" check. A failed start is a start
 that fails, or a body that dies before it has stayed live for 2 hours (C86); the third in 24 hours stops the lane until
-Try again or Retire. Off means the lane acts on nothing. After Retire
+Try again or Retire. The lane also restarts a body at most six times in any 24 hours in all, counted or not, and the next
+death stops it the same way. A changed digest never lifts either stop. Off means the lane acts on nothing. After Retire
 nothing is bound; after the switch off, a bound body keeps running, and nothing restarts it when it stops.*
 
 - **C83. The server's start lane starts it, and keeps it running.** The start lane is one new arm of the renewal lane
@@ -755,15 +759,16 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
     who confirmed it.
   - **Two points, both under the consent actor.** A designate's widening records land at two points, as the door's do
     today. The pending write appends the account-set and model-class records (a rebind appends none there). Go-live, in
-    the settle step's own transaction, appends the `authority-designate` or `authority-rebind` record. Both carry the
-    consent actor, and both re-read the consent first.
+    the settle step's own transaction, appends the `authority-designate` or `authority-rebind` record. Both are made
+    under the consent actor, and both re-read the consent first.
   - **Go-live re-checks.** The settle step reads the consent again inside its own hold. When the consent is off, the
     attempt fails instead of going live: its state is `failed`, its cause `consent-off`, no widening record is
     appended, and it counts against nothing (C86). Its body is stopped and stays for the board, as a failed attempt's
     is.
   - **One hold.** The lane runs on the coordination serialiser, as every Overlord door does. It reads the consent again
     inside that hold, so a Retire or a switch-off that lands first is seen, and the act is not taken.
-  - **The operator's Start stays.** It is "Start now", and it records the consent too (C84).
+  - **The operator's Start stays.** It is "Start now", and it records the consent too (C84), with the lanes its own form
+    shows ticked, each with its effect stated, and with none when its form shows none.
   - **Why a lane and not the operator's door.** The door needs a person and a step-up at every start; the steer is that
     it needs neither. A session that starts it would break "no Overlord from below", and a ccd timer on the fleet box
     would put an Overlord switch in a fleet host's file (H2). The server owns every input, so the server starts it.
@@ -771,7 +776,8 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
   Overlord (wave 299), gains one row, "Start the Overlord by itself": a settings column in the switchboard
   (`shared/switches.ts`), with the class and the set it starts with and the lanes the operator ticked. One writer module
   writes it, called only from the operator's session-gated doors: the consent door, Start now and Retire. The box token
-  never writes it.
+  never writes it. The start lane is the one other caller, and it may only clear the Try again flag inside its own
+  hold; that flag is not an authority field, so it is neither journalled nor part of the consent record.
   - **On by default, effective once confirmed.** The server cannot attest a person, so "on" takes effect when the
     operator confirms it once, behind the step-up: at sign-in setup, beside the first passkey, or, on a box whose
     sign-in is already armed, as one prompt at the first signed-in visit to the Throne Room. The prompt shows the class
@@ -801,11 +807,10 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
     - The identity port (`CallerIdentity`) gains one method, `consent()`, beside `operator()`, `console()` and
       `server(lane)`. A writer tells the consent actor from any other server actor by the adapter's own mark on it,
       never by its subject text.
-    - The designation writers accept it for designate and rebind only. The lane-arm writer, which today takes no actor,
-      gains one, so it can accept the consent actor only for a lane named in the record's ticked set, and refuse it for
-      any other.
+    - The designation writers accept it for designate and rebind only. The lane-arm path accepts it only through its
+      own decider for the start lane (C85), and only for a ticked lane not yet spent.
     - Every other writer and every other widening refuses it: the rung, grants, kinds, the decision model's gate rows, a
-      latch clear, the class, the set and any lane not ticked.
+      latch clear, the class and the set at their Settings rows, and any lane not ticked or already spent.
     - It is void the moment the consent is off, after Retire, and when a restore loses the record. The adapter reads
       the record again inside the coordination hold and mints nothing then.
     - Its census row and red-first tests are build item 1.
@@ -814,6 +819,22 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
     appends its `off` record, in its own transaction, whatever the designation's state: nothing bound, pending, live or
     failed. Retire is a no-op only when the consent is already off and nothing is bound or pending. Turning it on again
     takes the step-up.
+  - **A Retire made on an older build holds after the roll forward.** A roll forward over a rollback reads the consent
+    `unconfirmed` until the operator confirms it again, so a Retire made on the older build keeps it down.
+    - How the newer build knows, from what the update record already holds. The update control plane's per-node
+      inventory in `coord.db` stores the server node's measured capability words, re-measured at boot and every
+      minute, by an older build too. The build that carries the start lane advertises a word of its own for it
+      (`overlord-autostart-v1`). At boot, before it measures itself again, the newer build reads its server node's
+      stored row: when the consent's `on` record stands and that row's words lack `overlord-autostart-v1`, an older
+      build ran after the confirm.
+    - The lane then marks that `on` record held in `overlord_autostart`, its own row, so the consent reads
+      `unconfirmed` until a new confirm appends a record with another `opKey`. This catches an older build's Retire
+      with nothing bound too, which writes nothing at all. The intent records cannot: a rollback from the box's own
+      shell or by its watchdog never passes through them.
+    - A first install has no consent record, so nothing is held. An update between two builds that both carry the word
+      holds nothing. A row that cannot be read holds the consent, the safe direction: the operator confirms once more.
+    - Build item 1 carries its red-first test: a stored server row without the word and a consent `on` record, then the
+      newer build reads the consent `unconfirmed` and starts nothing; and with the word, it starts as before.
   - **Try again is a request, not a write of the lane's row.** It is a field on the consent's door,
     `POST /api/overlord/auto-start` with `{ "tryAgain": true }`, which the writer module stores on the consent as a
     request flag. It widens nothing, so it takes no step-up. Its gate order is the door's: the account gate (sign-in
@@ -846,7 +867,13 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
       exactly `shadow` (`server/src/continuity/quiz.ts#quizBaseline`). On a box with a lane live and no baseline (after a
       Withdraw, say), the wait does not end by itself. The line then reads "The replay quiz can make its baseline only
       while all three lanes are in shadow: set `<lane>` back to shadow", which is the operator's narrowing, on the
-      Shadow lanes card. On the reference fleet a lane already reads live, so a baseline already exists there.
+      Shadow lanes card.
+    - **After that narrowing, up to a week.** Once the lane is back in shadow, a week whose run already confirmed (as a
+      non-baseline) runs nothing more, so the baseline then comes from the next ISO week's run, up to a week away. The
+      line names that week, not a slot.
+    - **The reference fleet, measured as far as a session can.** A lane reads live there, so a baseline was confirmed
+      there once; whether it still stands (not withdrawn) is not readable from a session, and if it does not, the
+      narrowing line above applies.
     - So, short of that one case, the lane asks the operator for nothing here. It waits, and its line is driven by the
       quiz's own status word: "Waiting for the replay quiz's first baseline: next slot at `<time>`", or the week's stop
       word when the week failed, with the Shadow lanes card in Settings › Debug as its link.
@@ -865,13 +892,27 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
       top-level session.
   - **How they are armed.** The confirm lists the lanes that are not live, with one box, "Set these live too", ticked
     by default. The confirm records the tick and the lanes it names in the consent record, behind its one step-up
-    (C84). A step-up lasts five minutes and the baseline may come days later, so nothing is armed at the confirm. When
-    the baseline exists, the start lane sets exactly those lanes live through the lane-arm writer, under that writer's
-    own baseline rule, as the consent actor; the writer refuses the consent actor for any lane the record does not
-    name.
-  - **The tick is spent once it arms.** A lane the operator later sets back to shadow is never re-armed by the start
-    lane: the start waits on row 7, and the line says which lane. A new confirm of the consent can tick it again.
-    The coordinator's own lane door can still set it live, as today (§3.1).
+    (C84). A step-up lasts five minutes and the baseline may come days later, so nothing is armed at the confirm.
+  - **The start lane's own decider.** The baseline rule lives in the lane-arm deciders, not in the writer.
+    - The writer, `CoordStore.setLaneArm`, is one upsert that today checks nothing and takes no actor. The rules (the
+      baseline, an unreadable row, sign-in) live in `laneArmRowRefusal`, reached through `decideLaneArmPost` (the
+      Shadow lanes door) and `decideLaneArmCoordLive` (the coordinator's door).
+    - The start lane asks a third decider beside those two, built on the shared `laneArmRowRefusal` (which that pull
+      request exports) and the lane-arm gate. It refuses `baseline-missing` with no baseline, and refuses any lane the
+      record did not tick or whose spent mark is set.
+    - The lane calls `CoordStore.setLaneArm` only on that decider's write verdict, inside the coordination hold, as the
+      consent actor.
+  - **The tick is spent once it arms, as a stored fact.** In the same transaction as each arm, the lane sets that
+    lane's spent mark in `overlord_autostart`, its own row: the field `lanesSpent` holds the lanes armed under the
+    consent record named beside it (`lanesSpentFor`, that record's `opKey`).
+    - The decider refuses a lane whose spent mark is set. So a lane anyone sets back to shadow after the lane armed it,
+      the operator above all, is never re-armed under that consent: the start waits on row 7, and the line says which
+      lane.
+    - A new confirm appends a record with another `opKey`, so the marks read cleared and its own ticks count again.
+      The lane remains `overlord_autostart`'s one writer.
+    - Build item 1 carries the red-first test: arm, set back to shadow, and the next pass does not arm it again; then a
+      new confirm, and it does.
+    - The coordinator's own lane door can still set a lane live, as today (§3.1).
   - **Unticked.** With the box cleared, the start waits on row 7 until the operator sets the lanes live on the Shadow
     lanes card, as today.
   - **Rejected: arm them silently.** It changes every session's behaviour under a consent about one session.
@@ -881,6 +922,9 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
     sandbox check or the deadline). A body that dies at any time before it has stayed live for 2 hours, after going
     live or after a restart that answered ok, counts as a failed start too, so a body that keeps dying is bounded like
     one that never starts. A start that go-live fails because the consent turned off counts nowhere (C83).
+  - **What a death is.** A body the operator stopped counts as dying (the lane restarts it, and a third such stop in 24
+    hours stops the lane, so Retire is what keeps it down), while a swap, a renewal and a `down` within the
+    supervisor's restart bound are not deaths.
   - **The back-off.** After a first failed start the lane tries again after 5 min, and after a second after 30 min.
     After a third on an unchanged digest the lane reads `failed` and stops. Each failed body stays stopped for the
     board, as today (§3.2).
@@ -891,15 +935,21 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
   - **When the count clears.** Only after a body has stayed live for 2 hours.
   - **A ceiling on top.** Whatever the digest does, the lane makes at most three failed starts, so defined, in any 24
     hours. At the ceiling the lane stops: it reads `failed`, raises the one push below, and waits for the operator's
-    Try again or Retire.
-  - **Why it never loops.** Every start the lane makes either ends in a body that stays live for 2 hours, which clears
-    the count, or is a failed start, and the third failed start in 24 hours stops the lane until the operator acts. So
-    without a tap the lane makes at most three starts that do not last, and each tap buys at most three more.
+    Try again or Retire. A changed digest never lifts the ceiling stop; only Try again, Retire or the switch off does.
+  - **Six restarts a day, in all.** The lane restarts a body at most six times in any 24 hours, counted or not: a body
+    that lived 2 hours and then died is restarted, but it is one of the six. The next death stops the lane the same way:
+    it reads `failed`, raises the one push, and waits for Try again or Retire. A changed digest never lifts this stop
+    either.
+  - **Why it never loops.** Every start the lane makes either is a failed start, and the third in 24 hours stops the
+    lane, or is a restart, and the seventh death in 24 hours stops the lane. So without a tap the lane makes at most
+    three starts that do not last and at most six restarts a day, and each tap buys at most as many again. Nothing is
+    left over.
   - **Try again is the operator's tap.** It is the consent door's request flag (C84). The lane consumes it inside its
-    own hold, records it, and clears the back-off and the count once; the ceiling then counts afresh from that tap. It
-    never lifts the ceiling for the lane's own retries.
-  - **Where the count lives.** The failed-start times, the next try's time, the digest, the last outcome, the cause,
-    the time the probe was last asked, the time the body last went live and the last Try again consumed sit in one
+    own hold, records it, and clears the back-off and the count once; the ceiling and the six restarts then count
+    afresh from that tap. It never lifts either for the lane's own retries.
+  - **Where the count lives.** The failed-start times, the restart times, the next try's time, the digest, the last
+    outcome, the cause, the time the probe was last asked, the time the body last went live, the last Try again
+    consumed, the lanes' spent marks (C85) and the held mark after a rollback (C84) sit in one
     singleton row, `overlord_autostart` in `coord.db`, whose one writer is the start lane. A server restart resumes
     them, and never resets them.
   - **One push.** Going `failed` raises one item under the programme `overlord`, kind `do`, raised by `ccrc`. It pushes
@@ -921,6 +971,8 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
   rebind writes under the consent actor (C84).
   - **What the operator should know.** Under the consent, an operator's Stop of the Overlord's session no longer keeps
     it down: the lane restarts it. Retire, or the switch off, is what keeps it down.
+  - **Sign-in dark.** Restart and rebind wait on `auth-off` as a start does (Table 3.2a, row 1): while sign-in is
+    dark the lane restarts and rebinds nothing, as Retire and the switch off are refused `auth-off` then too.
   - **Rejected: restart only.** A lost workspace would leave the Overlord gone until the operator found Rebind, the
     same difficulty the steer names.
 - **The build, after wave 299 (#4072) lands, guards first.** Four pull requests, each red-first:
@@ -931,16 +983,19 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
      - The `authority-consent` record: its keys, its case in `authorityDirection`, the consent field of Confirm the
        restore's record and its row in the stricter-of table, and the consent's place among the authority tables that
        boot coherence reads (§7.6).
-     - Table 11.5's rollback row, measured on the previous release: an unknown record kind refuses every widening, and
-       Retire, a narrowing, still writes the row. A test pins it; if Retire does not reach there today, this PR makes
-       it so.
+     - Table 11.5's rollback row: a test that feeds an unknown-kind record to the previous release's reader, pinning
+       that every widening refuses `authority-rolled-back` and Retire still takes the body off.
+     - The server's capability word `overlord-autostart-v1`, and the held mark: a red-first test that a stored server
+       inventory row without the word, beside a consent `on` record, makes the consent read `unconfirmed` (C84).
      - Retire turns the consent off and appends its `off` record in every state, with a red-first test per state.
-     - The identity port's `consent()` method, minting a server actor with the consent reference; the designation
-       writers' acceptance of it for designate and rebind; and an actor parameter on the lane-arm writer, which accepts
-       the consent actor only for a lane the record ticked.
+     - The identity port's `consent()` method, minting a server actor with the consent reference, and the designation
+       writers' acceptance of it for designate and rebind.
+     - The start lane's lane-arm decider beside `decideLaneArmPost` and `decideLaneArmCoordLive`, on the exported
+       `laneArmRowRefusal`, with the spent marks (`lanesSpent`, `lanesSpentFor`) in `overlord_autostart`.
      - A census row: the consent actor is minted only by the consent adapter.
-     - Red-first tests that the actor is refused for every other widening, for a lane the record did not tick, with the
-       consent off, and after Retire.
+     - Red-first tests that the actor is refused for every other widening, refused `baseline-missing` with no baseline,
+       refused for a lane the record did not tick, refused for a spent lane (arm, set back to shadow, not armed again;
+       a new confirm arms it), refused with the consent off, and refused after Retire.
      - A census that no box-token route and no session-callable route writes the consent or starts the lane.
      - Red-first tests that a session's call, a box-token call and a mail cannot start it.
      - The amended I11 in the invariant monitor.
@@ -950,7 +1005,8 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
      - `autoStartVerdict` over `createSteps` with the probe as an optional input, with one red-first case per row of
        Table 3.2a: passes, waits with which word, or stays the operator's. The baseline wait, its all-shadow case and
        `probe-due` are among them.
-     - The back-off over the stable digest, the 2-hour rule, the 24-hour ceiling that stops the lane, and Try again, and the
+     - The back-off over the stable digest, the 2-hour rule, the 24-hour ceiling and the six restarts a day that stop the
+       lane (neither lifted by a changed digest), and Try again, and the
        `overlord_autostart` row.
      - The lane records what it would do and acts on nothing.
   3. **The lane acts.**
@@ -7800,7 +7856,7 @@ name that owner.
 
 | Piece | Context and ring | Store or file | Its one writer | Lane or timer | Wave | In a snapshot | What an older build does |
 |---|---|---|---|---|---|---|---|
-| `overlord_designation` (singleton; session id, registry generation, `term`, `designatedTerm` (the term the last designate raised, which rebind and Confirm the restore never raise: R20's timer stamp, §3.3.12), model class, the account set `accountPools`, past ids, actor, and the binding's state, `pending` or `live`; a retired row binds no session and keeps the rest) | C5, L3 | `coord.db` | The designate, rebind and retire doors, the Settings model row, the Settings account-set row, and Confirm the restore, which raises the term, takes the stricter of the row and the authority journal, and binds no session where the journal names another (§7.6). Designate and rebind each create the session they bind, in the same door, and write `pending`, and `live` once that start's sandbox check passes; retire keeps the row. The loads door's settle step writes `live`, and the failed attempt (`overlord-sandbox-unmet` with the stopped session's id), by calling the designation module's own writers, never a second writer of the row. The renewal lane writes it in three cases: it fails a `pending` binding whose deadline passed, it retries a stop that failed (§3.2), and its start arm runs designate, rebind and restart under the operator's consent, through these same writers, designate and rebind under the consent actor (§3.2.1, C83, C84) | The `pending` row's deadline, which the renewal lane enforces | W1 | yes; the authority journal rules after a restore | Ignores it: no Overlord, today's routing |
+| `overlord_designation` (singleton; session id, registry generation, `term`, `designatedTerm` (the term the last designate raised, which rebind and Confirm the restore never raise: R20's timer stamp, §3.3.12), model class, the account set `accountPools`, past ids, actor, and the binding's state, `pending` or `live`; a retired row binds no session and keeps the rest) | C5, L3 | `coord.db` | The designate, rebind and retire doors, the Settings model row, the Settings account-set row, and Confirm the restore, which raises the term, takes the stricter of the row and the authority journal, and binds no session where the journal names another (§7.6). Designate and rebind each create the session they bind, in the same door, and write `pending`, and `live` once that start's sandbox check passes; retire keeps the row. The loads door's settle step writes `live`, and the failed attempt (`overlord-sandbox-unmet` with the stopped session's id), by calling the designation module's own writers, never a second writer of the row. The renewal lane writes it in four cases: it fails a `pending` binding whose deadline passed, it re-settles a pending start whose report it holds, it retries a stop that failed (§3.2), and its start arm runs designate, rebind and restart under the operator's consent, through these same writers, designate and rebind under the consent actor (§3.2.1, C83, C84) | The `pending` row's deadline, which the renewal lane enforces | W1 | yes; the authority journal rules after a restore | Ignores it: no Overlord, today's routing |
 | `operator_messages` | OM, L3 | the private store | Insert: the console's prompt route, for the designated session only, with `offRecord` and `sendKey`, the columns of its one insert. State: one function of the private store, moving through the message moves table (Table 11.1b), called by the delivery lane (delivered, queued), the hook's pick-up report (picked up), the prompt route's settlement mark and each citing door after its own commit (settled, spent). The boot pass re-derives `settled` from the citing rows (I8). The private store is a second SQLite file, so a citing door's commit in `coord.db` and the message's state never share a transaction | none | W1 | yes | Records nothing: pane text is content, never operator words |
 | The read ledger | OM, L3 | the private store | The Overlord's read doors, one line per read | none | W1 | yes | Ignores it |
 | `continuity_generations` (the generation row only. Each generation's act key is a table of its own, `continuity_act_keys`, written by the claim door, which issues it once, on the first claim that presents the launch nonce ccd wrote into the door process's config; the nonce binds through the newest start's hash, `continuity_starts.doorNonceSha256`, and voiding is derived from the generation's state; W0's fallback has no door process and no nonce, so `ccrc-api` writes the key file at the mint, §3.6) | C3, L3 | `coord.db` | The renewal lane | The renewal lane; deadlines are columns | W1a | yes | Ignores it: sessions roll and resume as today |
@@ -7999,8 +8055,8 @@ ledgers' operator doors (`server/src/coord/ledgersRoutes.ts#registerLedgerOperat
 | The consent switch, "Start the Overlord by itself", with the class, the set and the ticked lanes it starts with, and the Try again request flag (C84) | C5, L3 | a settings column in the switchboard (`shared/switches.ts`), `coord.db` | One writer module, called from the consent door, `POST /api/overlord/auto-start`, from Start now and from Retire, which turns it off in its own transaction in every state; the start lane clears the request flag inside its own hold | n/a | the build after W1 (§3.2.1) | yes; the authority journal rules after a restore | Ignores it: no start lane, Start by hand |
 | `authority-consent`, the consent's journal record (`on` widens, `off` narrows; narrowest value `off`), and the consent field of Confirm the restore's record | C5, L3 | the authority journal | The consent's writer module, Retire's `off` included; Confirm the restore for its field | n/a | the same | never: outside the volume, as the journal is (§7.6) | Table 11.5's row |
 | The consent actor: `CallerIdentity`'s `consent()`, a `server` actor carrying the consent record's `opKey`, and its adapter. No new actor kind, so no migration | C8, L2 and L3 | n/a | Minted only by the consent adapter, from the journalled `on` record | n/a | the same | n/a | Reads it as a server actor |
-| `autoStartVerdict`, the back-off, the 2-hour rule, the 24-hour ceiling and the inputs digest | C3, L1 | code | n/a | n/a | the same | n/a | n/a |
-| `overlord_autostart` (singleton: failed-start times, next try, inputs digest, last outcome, cause, probe last asked, last went live, last Try again consumed) | C3, L3 | `coord.db` | The start lane | The renewal lane's start arm, on its sweep | the same | yes | Ignores it |
+| `autoStartVerdict`, the back-off, the 2-hour rule, the 24-hour ceiling, the six restarts a day and the inputs digest; the start lane's lane-arm decider on the shared `laneArmRowRefusal` | C3, L1 | code | n/a | n/a | the same | n/a | n/a |
+| `overlord_autostart` (singleton: failed-start times, restart times, next try, inputs digest, last outcome, cause, probe last asked, last went live, last Try again consumed, the lanes' spent marks `lanesSpent` with `lanesSpentFor`, and the held mark after a rollback) | C3, L3 | `coord.db` | The start lane | The renewal lane's start arm, on its sweep | the same | yes | Ignores it |
 | The start lane's cause on every readiness word: `consent-off`, `unconfirmed`, `waiting` with a gate's word, `recovering`, `backing-off`, `failed`, or `unmeasured`; and C23's dead-body push held while the lane recovers | C5, L3 | the readiness rows | The readiness lane, reading `overlord_autostart` | the readiness sweep | the same | yes | Ignores the field: the word with no cause, and C23's push as before |
 
 *Table 11.1f. What the start lane adds (§3.2.1).*
@@ -8264,7 +8320,7 @@ what each older build does (H32).
 | `overlord` as an item actor | Item events | The plan measures how an older reader draws the actor |
 | The `overlordOutcome` list (§6.1): `answered`, `escalated`, `returned`, `withdrawn`, `lapsed`, `staged`, `operator-answered`, `not-ready:<word>`, `server-gap`, `released:<cause>` | A hold's outcome, and a released hold's release reason | The plan measures. A held row with no reach stamp is the case to measure first |
 | Readiness words, act states, request states | Their own new tables | Ignored |
-| `authority-consent`, the consent's journal record, and the consent field of Confirm the restore's record (§3.2.1) | The authority journal | Measured on today's code: an entry of a kind the build does not know is refused (`authorityEntry`), so the journal reads unreadable, and every widening of every kind refuses (`authority-unmeasured`): it fails closed. A narrowing against an unreadable journal writes its row only, so Retire still takes the body off. The consent actor is a `server` actor, so the designation row still reads. The build pull request pins Retire on the previous release with a test, and makes it reach there if it does not. Confirm the restore on such a build cannot read the new field, refuses like any unreadable record, and is the operator's to repeat after rolling forward. The consent switch's column and `overlord_autostart` are ignored, so an older build starts nothing by itself |
+| `authority-consent`, the consent's journal record, and the consent field of Confirm the restore's record (§3.2.1) | The authority journal | Measured on today's code: an entry of a kind the build does not know is refused by `authorityEntry`, so the journal file reads `malformed` and the guard reads `rolled-back`; every widening refuses `authority-rolled-back`, and a narrowing writes its row only, so Retire, which asks no guard, still takes the body off. It fails closed. The build pull request pins this with a test that feeds an unknown-kind record to the previous release's reader. The consent actor is a `server` actor, so the designation row still reads. A Retire made there holds after the roll forward: the newer build reads the consent `unconfirmed` when its server node's stored inventory row lacks `overlord-autostart-v1` (C84). Confirm the restore on such a build cannot read the new field, refuses like any unreadable record, and is the operator's to repeat after rolling forward. The consent switch's column and `overlord_autostart` are ignored, so an older build starts nothing by itself |
 | `requestId` on runs | A new column | Ignored |
 | `requestId` on mail | A new column on mail rows | Ignored |
 | `overlord` as a timer setter | `continuity_timers` | An older timer lane reads an `overlord` timer as a session's: `incarnationOf('overlord')` answers `absent`, the listing does not name it, and the lane cancels the role's pending timers `setter-gone`. The cancel is final, so a roll forward does not bring them back. Accepted: the rollback is the operator's act, and the operator's read shows each cancelled timer (the timers plan, question 7) |
@@ -8570,7 +8626,7 @@ per guard proves the guard exists, not that the machines compose (H33).
 | I8 | After a crash at any step, the next card lists every unsettled message and open hold |
 | I9 | While `mayHold` is false, the pushes and states of question rows equal those of a build without the Overlord |
 | I10 | Every open row is on the operator's list at all times |
-| I11 | Authority widens only by the operator. The effective rung, a grant's state, a kind's arming and a gate row of the decision model widen only in the transaction of an operator's step-up door, or when a condition measurably ends. Amended 2026-12-02 (§3.2.1, C84; the operator approves it in Waiting on you): three widenings, and nothing else, may also happen in the start lane's transactions under the consent actor, which only the operator's journalled consent mints: designate, rebind, and setting live a lane the operator ticked on that consent. Every other widening, and any lane not ticked, refuses that actor |
+| I11 | Authority widens only by the operator. The effective rung, a grant's state, a kind's arming and a gate row of the decision model widen only in the transaction of an operator's step-up door, or when a condition measurably ends. Amended 2026-12-02 (§3.2.1, C84; the operator approves it in Waiting on you): three widenings, and nothing else, may also happen in the start lane's transactions under the consent actor, which only the operator's journalled consent mints: designate, rebind, and setting live a lane the operator ticked on that consent that the start lane has not armed under it before. Every other widening, and any lane not ticked or already spent, refuses that actor |
 | I12 | Every open request outside `needs-you`, `done-unverified` and `blocked` has a follow-up time, or is a parent with at least one open child, each of which meets this invariant itself |
 | I13 | After a restore, the store serves no entry and no message that the privacy journal or a witness records as retired, replaced or wiped, and no id is issued twice |
 | I14 | No answer is delivered, and no grant is used, renewed or proposed, while a latch or a condition of Table 7.2a or Table 7.5a forbids it, or on a digest and class the replay has not passed. The server narrows in the transaction that records the cause |
@@ -8761,9 +8817,9 @@ the hardening calls that changed a call from its rev 8 form. §13.1 lists every 
 | C81 | The critical list (R23) | per-kind lists; one list | One L0 list, `OVERLORD_CRITICAL`, read by `overlordMayAct`: O1 (with `live-box-act`), `spend` and any dispatch-cap change (O2), O4 (with `account-management` and `reassign-programme`), O6, `approve-dod`, `accept-limit` and a new effect `change-goal`, which the server derives from any goals version that changes the definition of done or the pin and, under the rung or coordinator autonomy, from any modification carried only in free text and, in version 1, any `widen-scope` effect (the coordinator's ruling), `state-a-fact` without its stated entry, every irreversible effect, the class member `unknown`, and any row marked "Ask me", a third answer mark whose untick takes the step-up and which is journalled. Neither the mode nor a coordinator's autonomy reaches it; the operator's own per-effect grants and commands are unchanged. A test pins it against D-8126 and against a critical class member beside an off-list effect, carving out `reclaim-run` and the `ordinary` allow by parity by name. The operator may still correct the list | Proposed with R23 | H17 |
 | C82 | Coordinator autonomy (R23) | a grant of `overlord_grants`; a table of its own | `grant-coordinator-autonomy` and `revoke-coordinator-autonomy`, one `coordinator_autonomy` row per programme, journalled: legitimately apart from `overlord_grants`, which covers the Overlord's own effects and starts in shadow. Never wider than the Overlord's live rung or its checks: the decided-alone route asks `overlordMayAct` for the record's effect, with the evidence floor, `askOrAct`, the blind check and arming, and a grant made at `full` reaches class none only (`beyond-autonomy-cover`). A coordinator never approves its own spec, and `state-a-fact` is wholly the Overlord's or the operator's (the coordinator's ruling). Each decided-alone call is recorded on D-8126's call record, naming the grant, before the coordinator acts, and counts only when the route's answer echoes it; a refused record is raised as an item. The server revokes when the rung falls below the grant's, when the coordinator measures dead (the stall watch's live verdict, measured again at the revoke), on an overturn of one of its records, on a reclaim, or on Confirm's revoke after a restore; a revocation for cause blocks a new grant, a field of the programme's row, until the operator clears it behind the step-up. A decided-alone `widen-scope` is dormant in version 1. Coordinator clause 25 | Proposed with R23 | H24 |
 | C83 | Who starts it (the steer of 2026-12-02) | the operator's door at each start; a session; a ccd timer; a server lane | An arm of the renewal lane over one L1 decider, on the operator's consent, through the designate door's own steps and writers, inside the coordination hold. Go-live re-reads the consent and fails the attempt (`consent-off`, counted nowhere) when it is off. No door asks it to start, and its inputs are one stated list, the probe optional | Proposed | H2 |
-| C84 | The consent, and the actor it mints | off by default; on with no confirm; on, confirmed once | One settings row, on by default, effective once the operator confirms it behind the step-up, with the class, the set and the ticked lanes, journalled as `authority-consent`. It mints a `server` actor carrying the record's reference, no new actor kind, which the designation writers accept for designate and rebind and the lane-arm writer for a ticked lane only, void once the consent is off, after Retire or when a restore loses the record. This amends I11. Retire always turns it off; Try again is a request flag on its door | Proposed | |
-| C85 | The gates under the lane | arm everything; link out to each; pass, wait or stay the operator's | Each gate of Table 3.2a passes, waits or stays the operator's. Sign-in, the journal, accounts and builds stay the operator's. The replay quiz's baseline is a gate the consent never supplies or skips; the product makes it, and the lane waits for it (one slot when healthy, days on a fresh install), said to the operator. Then the lane sets live the lanes the operator ticked, each effect stated, and never re-arms one | Proposed | |
-| C86 | Failure and back-off | retry forever; never retry; bounded | A failed start includes any body that dies before it has stayed live for 2 hours. Retries after 5 min and 30 min, then `failed` on the third on a stable digest; at most three failed starts a day, after which the lane stops until Try again or Retire; the count clears after 2 hours live. Try again resets the count once and never lifts the ceiling for the lane's own retries. The state lives in `overlord_autostart`. One item pushes once, and C23's dead-body push is held while the lane recovers. Every readiness word carries the lane's cause | Proposed | |
+| C84 | The consent, and the actor it mints | off by default; on with no confirm; on, confirmed once | One settings row, on by default, effective once the operator confirms it behind the step-up, with the class, the set and the ticked lanes, journalled as `authority-consent`. It mints a `server` actor carrying the record's reference, no new actor kind, which the designation writers accept for designate and rebind and the start lane's own lane-arm decider for a ticked lane not yet spent only, void once the consent is off, after Retire or when a restore loses the record; a roll forward over a rollback reads it `unconfirmed` until confirmed again. This amends I11. Retire always turns it off; Try again is a request flag on its door | Proposed | |
+| C85 | The gates under the lane | arm everything; link out to each; pass, wait or stay the operator's | Each gate of Table 3.2a passes, waits or stays the operator's. Sign-in, the journal, accounts and builds stay the operator's. The replay quiz's baseline is a gate the consent never supplies or skips; the product makes it, and the lane waits for it (one slot when healthy, days on a fresh install), said to the operator. Then the lane sets live the lanes the operator ticked, each effect stated, through its own decider on the shared baseline rule, and never re-arms one (a stored spent mark) | Proposed | |
+| C86 | Failure and back-off | retry forever; never retry; bounded | A failed start includes any body that dies before it has stayed live for 2 hours. Retries after 5 min and 30 min, then `failed` on the third on a stable digest; at most three failed starts and six restarts a day, after which the lane stops until Try again or Retire, never lifted by a changed digest; the count clears after 2 hours live. Try again resets the count once and never lifts the ceiling for the lane's own retries. The state lives in `overlord_autostart`. One item pushes once, and C23's dead-body push is held while the lane recovers. Every readiness word carries the lane's cause | Proposed | |
 | C87 | A lost body | restart only; restart and rebind | The lane restarts a stopped, asleep or dead body and rebinds an absent one, never forced, on C86's back-off. An operator's Stop no longer keeps it down; Retire or the switch off does | Proposed | |
 
 *Table 13a. The author's calls in their final form, and the hardening calls that shaped each one.*
@@ -9157,7 +9213,7 @@ body now states the plan's ruling, in its words. Appendix B's Table B7 lists eac
     effective rung, a grant's state, a kind's arming and a gate row of the decision model widen only in the transaction
     of an operator's step-up door, or when a condition measurably ends."
     - Recommended: yes. Three widenings, and nothing else, may also happen under the consent actor, which only your
-      journalled consent mints: designate, rebind, and setting live the lanes you ticked on that consent. It is void
+      journalled consent mints: designate, rebind, and setting live, once each, the lanes you ticked on that consent. It is void
       once you switch it off or Retire, and Retire always switches it off.
     - Why it beats keeping I11 as it is: then every start needs your step-up, which is the difficulty you named, and
       the lanes would wait for three taps of yours on a day you may not be there.
@@ -9175,12 +9231,12 @@ body now states the plan's ruling, in its words. Appendix B's Table B7 lists eac
     - Why it beats no proposal: you would tick pools by hand.
   - **The three lanes (C85).** Recommended: the confirm carries "Set these live too", ticked by default, with each
     lane's effect on every session stated on the prompt, and records the lanes you ticked. When the quiz's baseline
-    exists, the start lane sets exactly those live, under its baseline rule. The tick is spent once it arms: the lane
-    never re-arms one you set back to shadow.
+    exists, the start lane sets exactly those live, under its baseline rule. The tick is spent once it arms, and the
+    product stores that: the lane never re-arms one you set back to shadow, until you confirm the consent again.
     - What you wait for: on a box with no baseline, one quiz slot (up to about six hours) when the quiz is healthy, the
       next ISO week after a failed week, and on a fresh install days, because the quiz first needs recorded sessions.
       If a lane is already live with no baseline, the quiz cannot make one until you set it back to shadow, and the
-      line says so.
+      line says so; after that set-back the baseline comes from the next ISO week's run, up to a week away.
     - Why it beats arming them silently: they change every session, coordinators included, and a consent about one
       session is no consent to that.
     - Why it beats three separate taps on the Shadow lanes card when the baseline lands: those are three chores, on a
@@ -9193,12 +9249,15 @@ body now states the plan's ruling, in its words. Appendix B's Table B7 lists eac
   - **A lost body (C87, C86).** Recommended: the lane restarts a stopped body and rebinds a lost one, never forcing a
     live one. Your Stop then no longer keeps it down; Retire, or the switch off, does. A body that dies before it has
     stayed live for 2 hours counts as a failed start, and the count clears only after 2 hours live. The third failed
-    start in 24 hours stops the lane: one push reaches you, and it waits for your Try again or Retire. Try again resets
-    the count once.
+    start in 24 hours stops the lane: one push reaches you, and it waits for your Try again or Retire. On top, the lane
+    restarts a body at most six times in any 24 hours in all, counted or not, and the next death stops it the same
+    way. A changed input never lifts either stop. Try again resets the count once. Your own Stop counts as a death.
     - Why it beats restart only: a lost workspace would leave the Overlord gone until you found Rebind.
     - Why it beats forcing too: stopping a live body is a judgement that stays yours.
     - Why it beats counting only starts that fail outright, or only early deaths: a body that keeps dying after each
-      start would be restarted without end.
+      start would be restarted without end. The six-a-day cap bounds even a body that lasts 2 hours each time.
+    - Why it beats never retrying: one transient failure would need your Try again.
+    - Why it beats retrying forever: a start that cannot work would spend accounts without end.
 - **C77 to C79, R22's rows (§7.1.1).** The programme's coordinator ruled the rows, and you approve them on this
   revision's pull request, in particular:
   - the Overlord lifts only a pause stamped with its own act; a pause you raised, by any route, reads as yours;
