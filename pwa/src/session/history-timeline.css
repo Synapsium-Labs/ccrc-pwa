@@ -1,0 +1,137 @@
+/* The session's History sheet as a vertical timeline (desktop polish wave 230; the session overview card design,
+   section 2.8, "History becomes a timeline"). HistoryTab.tsx draws it.
+
+   One line runs down the left: every row draws its own stretch of it (`::before`), solid for an event and dashed for a
+   gap in the journal (D6), so a hole reads as a broken stretch of the same line, never as silence. Every event sits on
+   the line as a dot in its outcome's tone, the existing text tones (no new colour token): done in the busy green,
+   refused in the attention amber, failed in the dead red, an intent as a hollow ring, an unmodelled outcome in the
+   tertiary ink. The outcome is in the sentence's words as well, so no outcome is read out of colour alone.
+
+   A row's control is one button, the dot, the sentence and the short time; 44px tall on a phone. An opened event is a
+   raised panel under it, where what was observed and what was declared stand side by side (R3) and a disagreement
+   wears the attention pair, as the old rows did.
+
+   GROUNDS: `.htl` repeats the sheet's own ground beside its ink, and the opened panel paints --bg-raised beside its
+   ink, so the contrast audit measures every ink here, the dots' included, through the named-ancestor route. */
+.htl {
+  --htl-dot: 10px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--bg-sheet);
+  color: var(--ink-secondary);
+}
+.htl .htl-list { list-style: none; margin: 0; padding: 0; }
+.htl .htl-day {
+  margin: var(--sp-3) 0 var(--sp-1);
+  padding-inline-start: calc(var(--htl-dot) + var(--sp-2));
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  color: var(--ink-tertiary);
+}
+.htl > li:first-child .htl-day { margin-top: 0; }
+
+/* The line: each row's own stretch, centred under the dots. */
+.htl-event, .htl-gap { position: relative; }
+.htl-event::before, .htl-gap::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--htl-dot) / 2 - 1px);
+  border-left: 2px solid var(--edge-strong);
+}
+.htl-gap::before { border-left-style: dashed; }
+
+/* A row's one control. */
+.htl .htl-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) 0;
+  border-radius: var(--r-sm);
+  text-align: start;
+  font-size: var(--fs-ui);
+  color: var(--ink-primary);
+  cursor: pointer;
+}
+.htl .htl-gap .htl-head { min-height: 56px; color: var(--ink-secondary); }
+@media (min-width: 900px) {
+  .htl .htl-head { min-height: 32px; }
+  .htl .htl-gap .htl-head { min-height: 48px; }
+}
+@media (hover: hover) {
+  .htl .htl-head:hover { color: var(--ink-primary); background: var(--bg-hover); }
+}
+.htl .htl-head:active { color: var(--ink-primary); background: var(--bg-pressed); }
+.htl .htl-sentence { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.htl .htl-ago {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-tertiary);
+}
+
+/* The dots, on the line, in the outcome's tone. A border the dot's own width wide fills it, in `currentColor`, so the
+   dot is drawn in the ink the audit measures. */
+.htl .htl-dot {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--htl-dot);
+  height: var(--htl-dot);
+  border: calc(var(--htl-dot) / 2) solid currentColor;
+  border-radius: 50%;
+  color: var(--ink-tertiary);
+}
+.htl .htl-event[data-outcome='done'] .htl-dot { color: var(--status-busy-text); }
+.htl .htl-event[data-outcome='refused'] .htl-dot { color: var(--status-attention-text); }
+.htl .htl-event[data-outcome='failed'] .htl-dot { color: var(--status-dead-text); }
+/* An intent and a gap are rings on the sheet's own ground, so the line does not run through them. */
+.htl .htl-event[data-outcome='intent'] .htl-dot {
+  border-width: 2px;
+  color: var(--ink-secondary);
+  background: var(--bg-sheet);
+}
+.htl .htl-gap .htl-dot {
+  border-width: 2px;
+  border-style: dashed;
+  color: var(--ink-tertiary);
+  background: var(--bg-sheet);
+}
+
+/* An opened event: a raised panel under its control, indented past the line. */
+.htl .htl-detail {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0 0 var(--sp-2) calc(var(--htl-dot) + var(--sp-2));
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-md);
+  background: var(--bg-raised);
+  color: var(--ink-secondary);
+  font-size: var(--fs-meta);
+  min-width: 0;
+}
+.htl-detail p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+/* The two identity families, side by side, never merged into a "who" (R3). */
+.htl-detail .htl-who { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-3); }
+.htl-detail .htl-obs, .htl-detail .htl-dec { font-family: var(--family-mono); color: var(--ink-secondary); }
+.htl-detail .htl-label { display: block; font-family: var(--family-ui); color: var(--ink-tertiary); }
+.htl-detail .htl-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.htl-detail .htl-corr { padding: 0 var(--sp-1); border-radius: var(--r-sm); color: var(--ink-tertiary); }
+/* `disagrees` in its own colour (spec §2) — the attention pair, because a provenance mismatch is a fact for a human to
+   read, not an error state. */
+.htl-detail .htl-corr[data-corr='disagrees'] { color: var(--status-attention-text); background: var(--status-attention-tint); }
+.htl-detail .htl-verb { font-family: var(--family-mono); color: var(--ink-tertiary); }
+.htl-detail .htl-refusal { color: var(--status-dead-text); }
+
+/* Reading, an empty journal, a failed read: one line on the sheet's ground. */
+.htl-status {
+  margin: 0;
+  padding: var(--sp-3) 0;
+  background: var(--bg-sheet);
+  color: var(--ink-secondary);
+}

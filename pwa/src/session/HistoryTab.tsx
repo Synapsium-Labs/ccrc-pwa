@@ -1,84 +1,109 @@
 // HistoryTab — one session's past tense (Build 9 spec §2 pwa): the
 // provenance journal's rows for this session, oldest-first, in a sheet off
-// the header's overflow menu. `obs` and `dec` render SIDE BY SIDE and are
+// the header's overflow menu, drawn as a vertical timeline (desktop polish
+// wave 230; the session overview card design, section 2.8): one line down the
+// left, a dot per event in its outcome's tone, a short relative time and ONE
+// plain sentence, grouped under a day heading. A tap or Enter on an event
+// opens it in place, and there `obs` and `dec` render SIDE BY SIDE and are
 // never merged into a "who" (operator ruling R3 — nothing computes one);
 // journalWords' one door relates them, and a `disagrees` wears its own
-// colour (`data-corr`, chat.css) — a fact the operator sees, never a
-// silently picked winner. Gaps ride in the same answer and render as holes
-// in the timeline, not as silence (D6).
+// colour (`data-corr`, history-timeline.css) — a fact the operator sees,
+// never a silently picked winner. Gaps ride in the same answer and render as
+// a dashed stretch of the line with their span, not as silence (D6).
 //
 // NO DECISIONS (the pwa wave is L4): every word comes from journalWords/L0,
-// every fact from the wire, and this component's own logic is fetch-on-open
-// plus an interleave sort. It re-fetches each time it opens — history grows
-// while the sheet is closed, and a stale timeline defeats the point.
-import { useEffect, useState } from 'react';
+// every fact from the wire, and this component's own logic is fetch-on-open,
+// an interleave sort, the day grouping and which events are open. It
+// re-fetches each time it opens — history grows while the sheet is closed,
+// and a stale timeline defeats the point — and it opens scrolled to the
+// newest event.
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { LifecycleGap, LifecycleQueryResult, MirroredLifecycleEvent } from '../../../shared/api';
 import { lcRefusalWord } from '../../../shared/api'; // @anchor history-refusal-import
 import { Sheet } from '@overlord/ui';
 import { api, apiErrorText } from '../lib/api';
-import { CORROBORATION_WORD, actWord, eventCorroboration, outcomeGlyph, outcomeWord } from './journalWords';
-import './chat.css';
+import { dayKey } from '../lib/clock';
+import {
+  CORROBORATION_WORD, HISTORY_WORDS as W, agoWord, dayWord, declaredWords, eventCorroboration, eventSentence,
+  exactWhen, gapLine, gapReasonWord, observedWords, outcomeTone,
+} from './journalWords';
+import './history-timeline.css';
 
-/** '14:05 · 12 Aug' — an ABSOLUTE stamp: a timeline is read as a record, and
- *  "3d ago" on row after row defeats ordering at a glance. `null` = the line
- *  carried no readable time (never 0, which is a date, not an absence). */
-function when(at: number | null): string {
-  if (at === null) return '—';
-  const d = new Date(at);
-  const pad = (n: number): string => String(n).padStart(2, '0');
-  return `${pad(d.getHours())}:${pad(d.getMinutes())} · ${d.getDate()} ${d.toLocaleString('en', { month: 'short' })}`;
+/** The short time an event shows at rest, with the exact one on hover and, in its place, to a screen reader. */
+function When({ at, now }: { at: number | null; now: number }): ReactNode {
+  const exact = exactWhen(at);
+  return (
+    <time className="htl-ago" dateTime={at === null ? undefined : new Date(at).toISOString()} title={exact}>
+      <span aria-hidden="true">{agoWord(at, now)}</span>
+      <span className="sr-only">{exact}</span>
+    </time>
+  );
 }
 
-function EventRow({ ev }: { ev: MirroredLifecycleEvent }): ReactNode {
+/** One row of the timeline: its control (dot, sentence, time) and, while open, what it holds. The same control
+ *  folds it again; a button, so Enter and Space work as a tap does. */
+function Row({ kind, outcome, sentence, at, now, children }: {
+  kind: 'event' | 'gap'; outcome?: string; sentence: string; at: number | null; now: number; children: ReactNode;
+}): ReactNode {
+  const [open, setOpen] = useState(false);
+  const detailId = useId();
+  return (
+    <li className={kind === 'event' ? 'htl-event' : 'htl-gap'} data-outcome={outcome}>
+      <button
+        type="button" className="htl-head" aria-expanded={open} aria-controls={open ? detailId : undefined}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className="htl-dot" aria-hidden="true" />
+        <span className="htl-sentence">{sentence}</span>
+        <When at={at} now={now} />
+      </button>
+      {open && <div className="htl-detail" id={detailId}>{children}</div>}
+    </li>
+  );
+}
+
+function EventRow({ ev, now }: { ev: MirroredLifecycleEvent; now: number }): ReactNode {
   const corr = eventCorroboration(ev);
   return (
-    <li className="history-row" data-outcome={ev.outcome}>
-      <span className="history-when">{when(ev.at)}</span>
-      <span className="history-act">
-        {actWord(ev.act, ev.badact)}
-        {ev.verb !== null && <span className="history-verb"> · {ev.verb}</span>}
-      </span>
-      <span className="history-outcome">{outcomeGlyph(ev.outcome)} {outcomeWord(ev.outcome)}</span>
-      {/* The two identity families, side by side, never merged (R3). Declared
-          values render VERBATIM — attribution, not authentication, the same
-          rule lifecycleWords applies to the stop stamp's surface. */}
-      <span className="history-obs">
-        {ev.obs === null
-          ? 'observed: nothing'
-          : `observed: ${ev.obs.cg ?? 'unclassified'}${ev.obs.pane !== null ? ` · pane ${ev.obs.pane}` : ''}`}
-      </span>
-      <span className="history-dec">
-        {ev.dec === null
-          ? 'declared: nothing'
-          : `declared: ${ev.dec.surface}${ev.dec.actor !== null ? ` · ${ev.dec.actor}` : ''}${ev.dec.reason !== null ? ` — ${ev.dec.reason}` : ''}`}
-      </span>
-      <span className="history-corr" data-corr={corr}>{CORROBORATION_WORD[corr]}</span>
+    <Row kind="event" outcome={outcomeTone(ev.outcome)} sentence={eventSentence(ev.act, ev.badact, ev.outcome)} at={ev.at} now={now}>
+      {/* The two identity families, side by side, never merged (R3). */}
+      <div className="htl-who">
+        <p className="htl-obs"><span className="htl-label">{W.observed}</span>{observedWords(ev.obs)}</p>
+        <p className="htl-dec"><span className="htl-label">{W.declared}</span>{declaredWords(ev.dec)}</p>
+      </div>
+      <p className="htl-facts">
+        <span className="htl-corr" data-corr={corr}>{CORROBORATION_WORD[corr]}</span>
+        {ev.verb !== null && <code className="htl-verb">{ev.verb}</code>}
+      </p>
       {ev.refusal !== null && (
         // Journal-only tokens get their sentence from LC_REFUSAL_WORD (L0);
         // a token from wsaudit's family has no L0 word here and renders as
         // itself — a maintainer's grep target, still better than silence.
         // @anchor history-refusal-render
-        <span className="history-refusal">{lcRefusalWord(ev.refusal) ?? ev.refusal}</span>
+        <p className="htl-refusal">{lcRefusalWord(ev.refusal) ?? ev.refusal}</p>
       )}
-    </li>
+    </Row>
   );
 }
 
-function GapRow({ gap }: { gap: LifecycleGap }): ReactNode {
+function GapRow({ gap, now }: { gap: LifecycleGap; now: number }): ReactNode {
   return (
-    <li className="history-row history-row--gap">
-      <span className="history-when">{when(gap.at)}</span>
-      <span className="history-gap">a hole in the record — {gap.reason}: {gap.detail}</span>
-    </li>
+    <Row kind="gap" sentence={gapLine(gap)} at={gap.at} now={now}>
+      <p className="htl-gap-why">{gapReasonWord(gap.reason)}</p>
+      <p className="htl-gap-detail">{gap.detail}</p>
+    </Row>
   );
 }
+
+type Item = { at: number | null; node: (now: number) => ReactNode };
 
 export function HistoryTab({ id, open, onClose }: {
   id: string; open: boolean; onClose: () => void;
 }): ReactNode {
   const [result, setResult] = useState<LifecycleQueryResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const newest = useRef<HTMLOListElement | null>(null);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -99,7 +124,7 @@ export function HistoryTab({ id, open, onClose }: {
         // history, and `{events: [], gaps: []}` would tell the reader this
         // session has no journal rows — a claim nothing measured.
         if (!Array.isArray(r?.events) || !Array.isArray(r?.gaps)) {
-          setError('the box answered in a shape this build cannot read');
+          setError(W.badShape);
           return;
         }
         setResult(r);
@@ -108,38 +133,58 @@ export function HistoryTab({ id, open, onClose }: {
     return () => { live = false; };
   }, [open, id]);
 
+  // Oldest first stays the order, and the sheet opens on the newest: once the rows are drawn, the last day's list is
+  // brought into view. `scrollIntoView` moves only the sheet's scroll, never focus, so the sheet's own focus holds.
+  useLayoutEffect(() => {
+    if (open && result !== null) newest.current?.lastElementChild?.scrollIntoView?.({ block: 'end' });
+  }, [open, result]);
+
   let bodyNode: ReactNode;
   if (error !== null) {
     // An unmeasured absence is not an empty history — SessionScreen's own
     // searchComplete rule, applied to the journal.
-    bodyNode = <p className="history-error" role="status">Couldn't read the journal — {error}</p>;
+    bodyNode = <p className="htl-status" role="status">{W.unread} — {error}</p>;
   } else if (result === null) {
-    bodyNode = <p className="history-loading" role="status">Reading the journal…</p>;
+    bodyNode = <p className="htl-status" role="status">{W.reading}</p>;
   } else if (result.events.length === 0 && result.gaps.length === 0) {
-    bodyNode = (
-      <p className="history-empty">
-        No journal rows for this session — nothing recorded yet, or this box's ccd
-        predates the lifecycle journal.
-      </p>
-    );
+    bodyNode = <p className="htl-status">{W.empty}</p>;
   } else {
+    const now = Date.now();
     // Events and gaps interleave on their own timestamps; a row with no
     // readable time sinks to the end rather than pretending to be first.
-    const items: Array<{ at: number; node: ReactNode }> = [
-      ...result.events.map((e, i) => ({
-        at: e.at ?? Number.MAX_SAFE_INTEGER,
-        node: <EventRow key={`e-${e.uid ?? i}`} ev={e} />,
+    const items: Item[] = [
+      ...result.events.map((e, i): Item => ({
+        at: e.at, node: (n) => <EventRow key={`e-${e.uid ?? i}`} ev={e} now={n} />,
       })),
-      ...result.gaps.map((g, i) => ({
-        at: g.at, node: <GapRow key={`g-${i}`} gap={g} />,
+      ...result.gaps.map((g, i): Item => ({
+        at: g.at, node: (n) => <GapRow key={`g-${i}`} gap={g} now={n} />,
       })),
     ];
-    items.sort((a, b) => a.at - b.at);
-    bodyNode = <ol className="history-rows">{items.map((x) => x.node)}</ol>;
+    items.sort((a, b) => (a.at ?? Number.MAX_SAFE_INTEGER) - (b.at ?? Number.MAX_SAFE_INTEGER));
+    // Grouped by the viewer's local day, in the sorted order, so the days run oldest first too.
+    const days: { key: string; at: number | null; items: Item[] }[] = [];
+    for (const item of items) {
+      const key = item.at === null ? 'none' : dayKey(item.at);
+      const last = days[days.length - 1];
+      if (last !== undefined && last.key === key) last.items.push(item);
+      else days.push({ key, at: item.at, items: [item] });
+    }
+    bodyNode = (
+      <ol className="htl htl-days">
+        {days.map((day, i) => (
+          <li key={day.key}>
+            <h3 className="htl-day">{dayWord(day.at, now)}</h3>
+            <ol className="htl-list" ref={i === days.length - 1 ? newest : undefined}>
+              {day.items.map((x) => x.node(now))}
+            </ol>
+          </li>
+        ))}
+      </ol>
+    );
   }
 
   return (
-    <Sheet open={open} onClose={onClose} eyebrow="history" title="What happened here">
+    <Sheet open={open} onClose={onClose} eyebrow={W.eyebrow} title={W.title}>
       {bodyNode}
     </Sheet>
   );

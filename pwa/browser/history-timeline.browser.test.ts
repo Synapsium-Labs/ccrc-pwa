@@ -1,0 +1,276 @@
+// The session's History sheet as a vertical timeline (desktop polish wave 230; the session overview card design, section
+// 2.8, "History becomes a timeline"), in a real Chrome over the production build. The sheet opens from the session
+// header's More menu on a fixture journal of twenty events over three days, with one gap and one disagreement:
+//   * one line runs down the left and every event draws a dot on it, its colour by the event's outcome;
+//   * a gap draws as a DASHED stretch of the line, with its span in words, never silence;
+//   * a tap, or Enter, opens an event in place, where what was observed and what was declared stand side by side, a
+//     disagreement in its own colour; the same control folds it again;
+//   * the sheet opens scrolled to the newest event, and nothing scrolls sideways at a phone or a desk;
+//   * on a phone every event's control is at least 44px tall.
+// `CCRC_SHOTS=<a directory>` keeps the pictures for the operator (closed, and with one event opened, at 390 and 1280,
+// both skins, the Phosphor and the light palette) and the characters the sheet draws at rest; that case asserts nothing
+// a build before the timeline lacks, so the same file takes the "before" pictures on main.
+//
+// Run: `( cd pwa && CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/history-timeline.browser.test.ts )`.
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { chromium, type Browser, type Page } from 'playwright-core';
+import { INSTRUMENT, PHOSPHOR, REFINED } from '@overlord/ui';
+import { resolveChrome } from './harness';
+import { openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer } from './app';
+
+const VIEWS: AppView[] = [REFINED, INSTRUMENT].flatMap((skin) => [390, 1280].map((width) => ({ skin, theme: PHOSPHOR, width })));
+const SHOT_VIEWS: AppView[] = [REFINED, INSTRUMENT].flatMap((skin) => [PHOSPHOR, 'light'].flatMap((theme) =>
+  [390, 1280].map((width) => ({ skin, theme, width }))));
+const named = (v: AppView): string => `${v.skin}, ${v.theme}, ${v.width}px`;
+
+// ---- the fixture: one session, neutral names ----------------------------------------------------------------------
+const NOW_S = Math.floor(Date.now() / 1000);
+const SESSION = {
+  id: 'project-a-one', wrapper: 'lane-a', home: 'lane-a', project: 'project-a', workdir: '/w/project-a/one',
+  workspace: 'one', name: 'one', status: 'idle', statusUpdatedAt: null, limits: null, dialogPending: false,
+  version: null, model: null, effort: null, ultracode: false, branch: 'ws/one', ctxPct: null, paneCols: null,
+  tasks: null, pr: null, archivedAt: null, archivedBytes: null, held: null, hookState: null, askSummary: null,
+  subagents: null, background: null, withCoordinator: null, lastEnd: null, hibernatedAt: null, bucket: 'idle',
+  unmeasured: [], started: true, child: { kind: 'none' },
+};
+
+/** Twenty events over three local days, the newest a few minutes ago: two days ago, yesterday, and today, today's spread
+ *  between this midnight and now so they stay on today whatever the hour. */
+function journal(): { events: unknown[]; gaps: unknown[] } {
+  const now = Date.now();
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const day = 86_400_000;
+  const hour = 3_600_000;
+  const todaySpan = Math.max(60_000, now - midnight - 120_000);
+  const obsPane = { cg: 'pane', cgraw: '0::/app.slice/tmux-spawn-x.scope', pid: 100, ppid: 1, pane: 'cc-project-a-one', paneWhy: null, tty: true, ssh: null };
+  const obsSupervisor = { cg: 'supervisor', cgraw: '0::/app.slice/claude-session@x.service', pid: 1, ppid: 1, pane: null, paneWhy: null, tty: false, ssh: null };
+  const decCli = { surface: 'cli', actor: 'the operator', reason: null, crosspool: null };
+  const decSup = { surface: 'supervisor', actor: null, reason: null, crosspool: null };
+  const rows: [number, string, string, string | null, Record<string, unknown>?][] = [
+    [midnight - 2 * day + 9 * hour, 'create', 'done', 'ws-add'],
+    [midnight - 2 * day + 9 * hour + 60_000, 'claim', 'done', null],
+    [midnight - 2 * day + 9 * hour + 120_000, 'start', 'done', 'start'],
+    [midnight - 2 * day + 9 * hour + 180_000, 'supervise', 'done', 'supervise', { obs: obsSupervisor, dec: decSup }],
+    [midnight - 2 * day + 13 * hour, 'hold', 'done', 'hold'],
+    [midnight - 2 * day + 17 * hour, 'release', 'done', 'release'],
+    [midnight - day + 8 * hour, 'swap', 'intent', 'swap'],
+    // The disagreement: the supervisor passes no flags, so a `pwa` declaration from it does not corroborate.
+    [midnight - day + 8 * hour + 30_000, 'swap', 'done', 'swap', { obs: obsSupervisor, dec: { surface: 'pwa', actor: null, reason: null, crosspool: null } }],
+    [midnight - day + 10 * hour, 'hibernate', 'done', 'hibernate'],
+    [midnight - day + 12 * hour, 'spawn', 'done', 'respawn'],
+    [midnight - day + 15 * hour, 'archive', 'refused', 'ws-archive', { refusal: 'tip-unreadable' }],
+    [midnight - day + 15 * hour + 60_000, 'archive', 'failed', 'ws-archive'],
+    [midnight - day + 20 * hour, 'rename', 'done', 'ws-rename'],
+    [midnight + todaySpan * 0.05, 'ensure', 'done', 'ensure'],
+    [midnight + todaySpan * 0.2, 'route', 'done', null],
+    [midnight + todaySpan * 0.35, 'stop', 'intent', 'stop'],
+    [midnight + todaySpan * 0.5, 'stop', 'done', 'stop'],
+    [midnight + todaySpan * 0.65, 'start', 'done', 'start'],
+    [midnight + todaySpan * 0.8, 'unknown', 'done', null, { badact: 'quarantine' }],
+    [midnight + todaySpan, 'archive', 'done', 'ws-archive', { dec: { surface: 'cli', actor: 'the operator', reason: 'merged:#42', crosspool: null } }],
+  ];
+  const events = rows.map(([at, act, outcome, verb, over], i) => ({
+    uid: `${at}.${100 + i}.1`, at: Math.round(at), act, badact: null, outcome, badoutcome: null, id: SESSION.id, tx: null,
+    verb, refusal: null, detail: null, truncated: false, obs: obsPane, dec: decCli, meas: null, raw: '{}',
+    gen: '1755000000000000000', ingestedAt: Math.round(at) + 500, ...over,
+  }));
+  const gaps = [{
+    at: midnight - day + 3 * hour, gen: '1755000000000000000', reason: 'shrank',
+    detail: 'generation shrank below its cursor; re-read from 0', lostFrom: 4_096, lostTo: 6_656,
+  }];
+  return { events, gaps };
+}
+
+const FIXTURE: AppFixture = {
+  api: {
+    '/api/accounts': {
+      accounts: [{
+        wrapper: 'lane-a', five: 40, seven: 50, ts: NOW_S, fiveResetAt: NOW_S + 7_800, sevenResetAt: NOW_S + 259_800,
+        fiveRolledOver: false, sevenRolledOver: false, disabled: false, authDead: false,
+      }],
+      projected: null,
+      roster: [{ id: 'lane-a', label: 'lane-a', hue: 'cyan', pool: null, homeAble: true, hidden: false }],
+    },
+    '/api/projects': { roots: ['/w'], projects: [{ name: 'project-a', workdir: '/w/project-a' }] },
+    '/api/runs': [], '/api/claims': [],
+    '/api/lifecycle': journal(),
+  },
+  fleetFrames: [{ type: 'fleet', sessions: [SESSION] }],
+};
+
+let dist: string | undefined;
+let server: DistServer | undefined;
+let browser: Browser | undefined;
+
+beforeAll(async () => {
+  const executablePath = resolveChrome(); // throws on a box with no Chrome: red, never skipped
+  dist = sharedDist();
+  server = await serveDist(dist);
+  browser = await chromium.launch({ executablePath, headless: true });
+}, 180_000);
+
+afterAll(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+/** Open the session page, then its History sheet from the header's More menu, and wait for the journal to draw. */
+async function openHistory(view: AppView) {
+  const opened = await openApp(browser!, view, FIXTURE);
+  await opened.page.goto(`${server!.origin}/s/${SESSION.id}`);
+  await opened.page.locator('.chat-strips').waitFor({ state: 'attached', timeout: 20_000 });
+  const read = opened.page.waitForResponse((r) => new URL(r.url()).pathname === '/api/lifecycle', { timeout: 20_000 });
+  await opened.page.getByRole('button', { name: 'More' }).first().click();
+  await opened.page.getByText('History', { exact: true }).first().click();
+  await read;
+  const sheet = opened.page.locator('.sheet-panel').last();
+  await sheet.getByText(/Archived|archived/).last().waitFor({ timeout: 20_000 });
+  await opened.page.waitForTimeout(400); // the sheet's own open motion settles
+  return { ...opened, sheet };
+}
+
+const sideways = (page: Page): Promise<number> =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+describe('the History sheet is a vertical timeline (desktop polish wave 230)', () => {
+  for (const view of VIEWS) {
+    it(`${named(view)}: a line down the left, a dot per event coloured by its outcome, a gap as a dashed stretch`, async () => {
+      const { ctx, page, sheet, errors } = await openHistory(view);
+      try {
+        const events = sheet.locator('.htl-event');
+        expect(await events.count(), 'one row per event').toBe(20);
+        // The line: every event row draws its stretch of it, solid, down the left.
+        const lines = await events.evaluateAll((els) => els.map((el) => {
+          const s = getComputedStyle(el, '::before');
+          return { style: s.borderLeftStyle, width: parseFloat(s.borderLeftWidth), height: parseFloat(s.height) };
+        }));
+        for (const l of lines) {
+          expect(l.style, 'an event row draws a solid stretch of the line').toBe('solid');
+          expect(l.width).toBeGreaterThan(0);
+          expect(l.height).toBeGreaterThan(0);
+        }
+        // The dots: one per event, a round mark drawn in its tone.
+        const dots = await sheet.locator('.htl-event .htl-dot').evaluateAll((els) => els.map((el) => {
+          const r = el.getBoundingClientRect();
+          const s = getComputedStyle(el);
+          return { w: r.width, h: r.height, colour: s.borderTopColor, radius: s.borderTopLeftRadius, outcome: el.closest('[data-outcome]')?.getAttribute('data-outcome') };
+        }));
+        expect(dots).toHaveLength(20);
+        for (const d of dots) {
+          expect(d.w, 'a dot is drawn').toBeGreaterThanOrEqual(8);
+          expect(d.h).toBeGreaterThanOrEqual(8);
+          expect(d.radius).not.toBe('0px');
+        }
+        const colourOf = (o: string): string => dots.find((d) => d.outcome === o)!.colour;
+        expect(new Set(['done', 'refused', 'failed', 'intent'].map(colourOf)).size, 'four outcomes, four tones').toBe(4);
+        // The gap: a dashed stretch of the same line, with its span said.
+        const gap = sheet.locator('.htl-gap');
+        expect(await gap.count()).toBe(1);
+        const gapLine = await gap.evaluate((el) => {
+          const s = getComputedStyle(el, '::before');
+          return { style: s.borderLeftStyle, height: parseFloat(s.height) };
+        });
+        expect(gapLine.style, 'the gap is a dashed stretch').toBe('dashed');
+        expect(gapLine.height).toBeGreaterThan(16);
+        expect(await gap.textContent()).toMatch(/2\.5 KB/);
+        // Day headings, oldest first.
+        expect(await sheet.locator('.htl-day').count(), 'three days, three headings').toBe(3);
+        expect(await sheet.locator('.htl-day').last().textContent()).toBe('Today');
+        expect(await sideways(page), 'the page has no sideways scroll').toBe(0);
+        const inner = await sheet.evaluate((el) => {
+          const scroller = [...el.querySelectorAll('*')].find((n) => n.scrollHeight > n.clientHeight + 1 && getComputedStyle(n).overflowY !== 'visible') ?? el;
+          return scroller.scrollWidth - scroller.clientWidth;
+        });
+        expect(inner, 'the sheet has no sideways scroll').toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    it(`${named(view)}: opens scrolled to the newest event`, async () => {
+      const { ctx, sheet, errors } = await openHistory(view);
+      try {
+        const seen = await sheet.evaluate((el) => {
+          const last = [...el.querySelectorAll('.htl-event')].pop()!;
+          const scroller = [...el.querySelectorAll('*')].find((n) => n.scrollHeight > n.clientHeight + 1 && getComputedStyle(n).overflowY !== 'visible');
+          const box = (scroller ?? el).getBoundingClientRect();
+          const r = last.getBoundingClientRect();
+          return { inView: r.top >= box.top - 1 && r.bottom <= box.bottom + 1, scrolled: scroller === undefined ? null : scroller.scrollTop };
+        });
+        expect(seen.inView, 'the newest event is in view when the sheet opens').toBe(true);
+        if (seen.scrolled !== null) expect(seen.scrolled).toBeGreaterThan(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    it(`${named(view)}: a tap opens an event in place, observed and declared side by side, a disagreement in its own colour; Enter folds it`, async () => {
+      const { ctx, page, sheet, errors } = await openHistory(view);
+      try {
+        const swap = sheet.locator('.htl-event').filter({ has: page.locator('.htl-sentence', { hasText: /^Account swapped$/ }) });
+        expect(await swap.count()).toBe(1);
+        const head = swap.locator('.htl-head');
+        if (view.width < 900) expect((await head.boundingBox())!.height, 'a 44px tap target on a phone').toBeGreaterThanOrEqual(44);
+        await head.click();
+        expect(await head.getAttribute('aria-expanded')).toBe('true');
+        const obs = await swap.locator('.htl-obs').boundingBox();
+        const dec = await swap.locator('.htl-dec').boundingBox();
+        expect(obs, 'observed is drawn').not.toBeNull();
+        expect(dec, 'declared is drawn').not.toBeNull();
+        expect(Math.abs(obs!.y - dec!.y), 'observed and declared on one line').toBeLessThan(4);
+        expect(obs!.x + obs!.width, 'observed left of declared').toBeLessThanOrEqual(dec!.x + 1);
+        const corr = swap.locator('.htl-corr');
+        expect(await corr.getAttribute('data-corr')).toBe('disagrees');
+        const colours = await page.evaluate(() => {
+          const d = document.querySelector<HTMLElement>(".htl-corr[data-corr='disagrees']")!;
+          const sentence = d.closest('.htl-event')!.querySelector<HTMLElement>('.htl-sentence')!;
+          return { corr: getComputedStyle(d).color, ink: getComputedStyle(sentence).color, ground: getComputedStyle(d).backgroundColor };
+        });
+        expect(colours.corr, 'the disagreement wears its own colour').not.toBe(colours.ink);
+        expect(colours.ground).not.toBe('rgba(0, 0, 0, 0)');
+        // Enter on the same control folds it again.
+        await head.focus();
+        await page.keyboard.press('Enter');
+        expect(await head.getAttribute('aria-expanded')).toBe('false');
+        expect(await swap.locator('.htl-detail').count()).toBe(0);
+        expect(await sideways(page), 'the page has no sideways scroll').toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  // The pictures, and the characters drawn at rest: nothing asserted that the build before the timeline lacks.
+  it.skipIf(!process.env.CCRC_SHOTS)('pictures for the operator, closed and with one event opened', async () => {
+    const shots = process.env.CCRC_SHOTS!;
+    const chars: Record<string, number> = {};
+    for (const view of SHOT_VIEWS) {
+      const { ctx, page, sheet } = await openHistory(view);
+      try {
+        const tag = `${view.skin}-${view.theme}-${view.width}`;
+        // The characters DRAWN: the sheet's rendered text, less what only a screen reader hears.
+        chars[tag] = await sheet.evaluate((el) => {
+          const count = (s: string | null | undefined): number => (s ?? '').replace(/\s+/g, '').length;
+          const heard = [...el.querySelectorAll('.sr-only')].reduce((n, s) => n + count(s.textContent), 0);
+          return count((el as HTMLElement).innerText) - heard;
+        });
+        await page.screenshot({ path: path.join(shots, `history-${tag}-closed.png`) });
+        const head = sheet.locator('.htl-head').filter({ hasText: /Account swapped/ });
+        if (await head.count() > 0) {
+          await head.first().click();
+          await page.waitForTimeout(200);
+          await head.first().scrollIntoViewIfNeeded();
+        }
+        await page.screenshot({ path: path.join(shots, `history-${tag}-opened.png`) });
+      } finally {
+        await ctx.close();
+      }
+    }
+    writeFileSync(path.join(shots, 'history-characters.json'), `${JSON.stringify(chars, null, 2)}\n`);
+  }, 240_000);
+}, 60_000);
