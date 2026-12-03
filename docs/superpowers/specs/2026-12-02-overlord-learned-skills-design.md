@@ -1,6 +1,6 @@
 # Lessons and learned skills: what the fleet learns from you and from its own good runs
 
-**Spec** · 2026-12-02 · Status: Draft, fix round 1 · Owner: the repository owner · Linear: none · Related:
+**Spec** · 2026-12-02 · Status: Draft, fix round 2 · Owner: the repository owner · Linear: none · Related:
 `docs/superpowers/specs/2026-11-09-overlord-design.md` (§9, §9.4, §9.7, §10.5),
 `docs/superpowers/specs/2026-12-01-overlord-collaboration-design.md` (§6.3),
 `docs/superpowers/specs/2026-11-27-kit-design.md`, `docs/superpowers/specs/2026-09-08-project-scoped-memory-design.md`,
@@ -18,16 +18,19 @@ What the design settles:
 
 - **One store, not two.** Lessons and learned skills are new kinds of the fleet playbook's entries (Overlord design
   §9.7), with its one write path, its ladder and its holdout. No second learning lane is built beside it.
-- **Only a whole message you typed goes live at once.** A lesson that is the whole of a free-text message you typed
-  while signed in (to the Overlord, as an answer, or as a digest correction) is served straight away, with a one-tap
-  remove. Everything else, a part of a message, a picked option, an accepted recommendation, and every learned skill,
-  waits for your tap.
-- **Learned skills come only from runs the server measured as good**: merged at the verified head, green in the merge
-  queue, at most one fix round, no stall past the first check. That label is one guard of three; your approval and the
-  holdout are the other two.
+- **A lesson goes live when you mark it.** "Make this a lesson" on your own free-text message, answer or digest
+  correction makes that whole text a lesson at once, with the subject and scope the mark sets. The Overlord may only
+  propose; a proposal, a part of a message, and every learned skill wait for your tap. A picked option or an accepted
+  recommendation is never your words.
+- **Your words stay where they are.** A lesson from a message to the Overlord is a reference the server renders when it
+  serves it, never a copy, so a wipe removes it everywhere.
+- **Learned skills come only from work runs the server measured as good**: merged at the verified head with its
+  required checks green, no dequeue, at most one fix round, no stall past the first check. That label is one guard of
+  three; your approval and the holdout are the other two.
 - **Delivered by Overlord, not by files in a home**, within the room each carrier really has: a short learned section
-  inside the continuity card's short part for top-level sessions (up to 1,000 bytes, about 8 to 12 lines), the full
-  list on the card itself, and whatever room a dispatch brief leaves for workers. Skill bodies are one read away.
+  inside the continuity card's short part for top-level sessions (up to 1,000 bytes, about 8 to 12 lines), once you
+  arm its lane; the full list on the card itself; and whatever room a dispatch brief leaves for workers, frozen for the
+  wave. Skill bodies and whole lessons are one read away.
 - **Instruction files and memory files are lessons in all but name**, and can move into the store in stages. Third-party
   plugin skills stay installed; only our adaptations of them move. No installed skill becomes a learned skill.
 
@@ -35,7 +38,7 @@ What the design settles:
 folders) as the carrier of your rulings, and on its skill loader for anything learned. It adds no new dependence: every
 carrier is Overlord's own.
 
-**What you must check:** the eleven choices in "Where things stand", Waiting on you. Each carries a recommendation and
+**What you must check:** the twelve choices in "Where things stand", Waiting on you. Each carries a recommendation and
 why it beats each alternative.
 
 ## 1. Context
@@ -49,6 +52,8 @@ This section records what you asked, what already exists on `main`, and what the
 | 2026-12-02, on the decide item | "Yes: design lessons, learned skills and their review queue now, built after rebrand phase 3" |
 | 2026-12-02, in chat | "So we'd have "core skills" that you've identified and then "learned skills"" |
 | 2026-12-02, in chat | "Does this mean that learned skills could absorb some "installed" skills for example?" |
+
+*Table 1c. Your words that set this design's intent.*
 
 The item offered three parts: lessons from your corrections, said outright or implied, kept per project and served to
 every session; skills drafted from successful runs into a review queue you approve, with dedupe and a stale and archive
@@ -68,9 +73,9 @@ Measured on `main` at `a30607b232` by reading the tree, unless a row says otherw
 | Knowledge of the operator | The private store and its `operator_messages` table (with the actor of each message) are built; `entries`, About you and the feeds are W4 | Overlord design §9.1 to §9.4 |
 | Item answers | Built. The tick door stores the answer text, but records neither who ticked nor whether the text was typed or a coordinator's option picked | `server/src/coord/ledgersRoutes.ts`, `pwa/src/ledgers/ItemView.tsx` |
 | Digest corrections | Built: `POST /api/digest/correct` mails the correction to the line's coordinator, and coordinator clause 11 treats it as a ruling | `server/src/server.ts`, `ccd/coordinator-skill/SKILL.md` |
-| The continuity card and its short part (the anchor) | Built. The server renders the card and fits the anchor under 1,500 UTF-8 bytes; the hook prints the anchor at a top-level start, and a 600-byte prompt form after an automatic compaction that brought no start. It answers `dark` until the `anchor-slot` lane is live. Children make no card read | `server/src/continuity/anchor.ts#renderAnchor`, `ccd/session-hook.sh#@emit-context-print` |
+| The continuity card and its short part (the anchor) | Built. The server renders the card and fits the anchor under 1,500 UTF-8 bytes; the hook prints the anchor at a top-level start, and a 600-byte prompt form after an automatic compaction that brought no start. It answers `dark` until the `anchor-slot` lane, a row of the Shadow lanes card that you switch, is live; it is seeded `shadow`. Children make no card read | `server/src/continuity/anchor.ts#renderAnchor`, `ccd/session-hook.sh#@emit-context-print`, `shared/lane-arm.ts` |
 | The dispatch brief | Built. The kickoff sentence plus the coordinator's brief, refused `oversize` above 8,192 bytes composed | `server/src/coord/dispatchDecide.ts`, `MAIL_BODY_MAX_BYTES` in `shared/api.ts` |
-| Project memory | Built: one memory folder per project under `~/.ccrc/memory/`, linked into every home; auto memory is off in plain sessions by default | project-scoped memory design |
+| Project memory | Built: one memory folder per project under `~/.ccrc/memory/`, linked into every home. Auto memory in plain sessions is stored as off by default, and takes effect once the launch-profile lane is live | project-scoped memory design, `shared/plainAutoMemory.ts` |
 | Your instructions file | Yours alone. Overlord never edits it (the ruling of 2026-09-02) | the home's instructions file |
 
 *Table 1a. What the design builds on. The two pieces it leans on most, the playbook and the operator model's entries,
@@ -102,7 +107,8 @@ The Overlord design (§9.7) cites four findings, and this design is built around
 - experience stored without a reliable outcome label makes agents worse than no memory (arXiv 2505.16067): so a
   learned skill is drafted only from a run whose outcome the server measured;
 - curated, focused skills help, self-written ones do not (arXiv 2602.12670): so no learned skill is served without your
-  approval, and none is served past 90 days without a measured, non-negative effect or your renewal;
+  approval, and none is served in canary past 90 days without your renewal, or live past its clock without a measured,
+  non-negative effect;
 - a system that improves itself against a measure it can reach games it (arXiv 2505.22954): so the outcome is measured
   only from rows no served session writes, and in version 1 no learned item reaches a reviewer or an auditor (section 8).
 
@@ -116,7 +122,7 @@ Three tiers of what a session is told, each with its own writer, approver and sc
 |---|---|---|---|---|---|
 | Core skill | The shipped skills: their clauses and references | A pull request in this repository | Review, then merge | Every session with the role | Only by pull request; never automatically |
 | Learned skill | A procedure for one kind of task, up to 4,000 characters, with a one-line index entry | Drafted by the Overlord from an eligible run (section 5) | You, at each rung of §9.7's ladder | A project (default); a role or the fleet only once a second programme's run confirms it | A proposed update you approve; retires by measure, by its clock or by you |
-| Lesson | One rule, at most 300 characters (§9.7's statement), with a one-line short form | Your whole message, by reference; or drafted from your words (section 4) | A whole free-text message: none needed. Anything else: you | A project (default), a role, or the fleet | You edit or remove it; a newer lesson on the same subject supersedes it |
+| Lesson | One rule, at most 300 characters (§9.7's statement), with a one-line short form | Your own text, marked by you; or drafted from your words (section 4) | You, by the mark or the publish tap | The project the words were said in (default), a role, or the fleet | You edit or remove it; a newer lesson on the same subject supersedes it |
 
 *Table 2a. The three tiers.*
 
@@ -185,24 +191,34 @@ what is known about you; the playbook owns what sessions are told.
 | §9.7 field | For a lesson | For a procedure |
 |---|---|---|
 | `rev`, `supersedes` | as §9.7 | as §9.7; an Update is a new revision |
-| `title`, `statement` | the subject's title; the statement is null when the lesson is a message reference (section 4.5), else at most 300 characters | the name; the statement is the index line, at most 100 bytes, with the body in its own column |
+| `title`, `statement` | the subject's title; the statement is null when the lesson's words come from a message to the Overlord (a reference, section 4.5), else at most 300 characters | the name; the statement is the index line, at most 100 bytes, with the body in its own column |
 | `trigger` | the new kind `start` with two keys, `card` and `brief`: served at the start of work | the same |
-| `direction` | `widen`, always: code cannot read a sentence's direction, so every lesson takes the ladder's operator rungs | `widen`, always, for the same reason |
-| `basis` | `operator` for a whole message you typed; `proposed` for everything else, imports included | `proposed` |
-| `sources` | row ids, such as `message:<id>`, `item:<id>`, `correction:<id>`, or a file reference for an import | run ids |
-| metric and guard | metric: repeat corrections (section 8); guard: a repeat raises an item, as §9.7 does for an `operator` entry | metric: fix rounds and send-backs against the holdout; guard: a stall rung or an ejection from the merge queue above the holdout's rate |
-| `state` | §9.7's states, plus `lapsed` (section 4.4) | §9.7's states, plus `lapsed`, `stale` and `archived` (section 5.5) |
-| expiry | none for an `operator` lesson (§9.7); 30 days for an unpublished proposal | §9.7's clocks; for project scope, see LS7 |
+| `direction` | `widen`, always: code cannot read a sentence's direction. A lesson still never climbs the ladder: it goes live only at your mark or publish tap, §9.7's row for an `operator` entry | `widen`, always, for the same reason, so both of the ladder's widening rungs are yours |
+| `basis` | `proposed` while it waits; `operator` once you mark or publish it, as §9.7's fast path makes a ruling you publish an `operator` entry. Imports are `proposed` until published | `proposed` |
+| `sources` | row ids, such as `message:<id>` (with offsets for a span), `item:<id>`, `correction:<id>`, or a file reference for an import | run ids |
+| metric and guard | metric: repeat corrections (section 8); guard: a repeat raises an item, as §9.7 does for an `operator` entry | metric: fix rounds and send-backs against the holdout; guard: a stall rung or a dequeue above the holdout's rate |
+| `state` | `proposed`, then `live` at your mark or publish, then `retired`; plus `lapsed` for a proposal nobody published (section 4.4). Never `shadow` or `canary`: your rule is never held out | §9.7's states, plus `lapsed`, `stale` and `archived` (section 5.5) |
+| expiry | none once `operator` (§9.7); 30 days for an unpublished proposal | the clocks of section 5.5, which restart at go-live for every scope (LS7) |
 
 *Table 3b. §9.7's fields for the two new kinds. The new states extend §9.7's list; a `practice` entry never takes them.*
 
-**One writer of each fact, folded into §9.7's.** Every move of an entry, whether a typed op from the Overlord or one of
-your doors, goes through §9.7's one apply function, so `practice_entries` keeps one writer. Every serving and every body
-read goes through one exposure recorder, which `practiceFor` uses too. The two tables that record them,
-`practice_exposures` and `practice_events`, are this spec's new tables: §9.7 says every serving is an exposure row and
-that retirements join the authority journal, but defines no table for either. Only the reader differs: `practiceFor`
-serves an entry where its trigger fires, and `learnedFor(session)` serves the `start` trigger. That is another moment,
-not another mechanism.
+**One writer of each fact, folded into §9.7's.** §9.7's owner table names three writers of `practice_entries`: the
+practice door, which takes typed ops; the operator's publish door; and the practice lane, for every automatic state
+move (the replay, the canary split, expiry). This design adds no fourth. The Overlord's `propose-practice` op and a
+coordinator's retro reach the practice door; your marks, publishes, ticks and dismissals are the publish door's family;
+the clocks, the canary split and the check pass are the practice lane's. All three apply a move through one apply step
+inside the store, so a rule about a move is written once. Every serving, withholding and read goes through one
+exposure recorder, the "one serving function" §9.7's owner table names, which `practiceFor` uses too. The two tables
+that record them, `practice_exposures` and `practice_events`, are this spec's new tables: §9.7 says every serving is an
+exposure row and that retirements join the authority journal, but defines no table for either. Only the reader
+differs: `practiceFor` serves an entry where its trigger fires, and `learnedFor(session)` serves the `start` trigger.
+That is another moment, not another mechanism.
+
+**The check pass stands in for the replay** of a `start` entry (decision LS12). §9.7 replays an entry over the last 60
+days of its trigger's occurrences and retires it automatically on a contradiction. A `start` trigger has no past
+occurrences to replay, and whether a lesson or a procedure contradicts a pinned clause is a judgement of meaning, so the
+practice lane runs Table 5b's check pass instead, and a contradiction is your dismissal at review, not an automatic
+retirement. §9.7's 60-day replay is unchanged for its own trigger kinds.
 
 ### 3.2 The kit
 
@@ -228,44 +244,53 @@ removed, and how they end.
 
 ### 4.1 Where lessons come from
 
-| Source | Basis | Live when |
-|---|---|---|
-| A message you typed to the Overlord, on the record, while signed in, taken whole | `operator` | At once |
-| A free-text answer you typed on an item while signed in, taken whole | `operator` | At once, once the tick door records its actor and that the text was typed (section 12, PR 2) |
-| A digest correction you typed while signed in, taken whole | `operator` | At once, once the correction door records its actor (section 12, PR 2) |
-| Your tap "Make this a lesson" on any message, answer or correction, choosing a sentence, the scope and the subject | `proposed`, published by the tap | At your tap, which is the publish |
-| A part of any of the above, a picked option, or an accepted recommendation | `proposed` | When you publish it |
-| Implied: the same correction made twice in different words, or a reason inside an answer | `proposed` | When you publish it |
-| Imported: a memory file of the feedback type, or a rule sentence in your instructions file | `proposed` | When you publish it |
+Nothing becomes a lesson by being typed. A lesson starts in one of two ways: you mark your own text, or a proposal
+waits for your tap.
 
-*Table 4a. The sources of a lesson. Messages sent off the record are never a source. An option you picked is a
-coordinator's text, and accepting a recommendation is not your statement (H29), so neither goes live by itself.*
+| Source | Who selects it | Live when | Basis once live |
+|---|---|---|---|
+| Your mark, "Make this a lesson", on a message you typed to the Overlord on the record, taken whole | You | At once, at the mark | `operator` |
+| Your mark on a free-text answer you typed on an item, taken whole | You | At once, at the mark; the control is offered only once the tick door records the signed-in actor and that the text was typed (section 12, PR 2) | `operator` |
+| Your mark on a digest correction you typed, taken whole | You | At once, at the mark; offered once the correction door records the signed-in actor (PR 2) | `operator` |
+| Your mark on a part of any of the above, or on a message cut at the record cap | You | When you publish it, after the sheet shows the span against the whole | `operator` |
+| The Overlord's proposal: a message, a sentence of one, or an implied rule (the same correction made twice in different words, a reason inside an answer) | The Overlord | When you publish it | `operator` |
+| An import: a memory file of the feedback type, or a rule sentence in your instructions file | The import pass | When you publish it | `operator` |
 
-- **The rule is H29's, applied strictly.** A lesson goes live at once only when its source is something you did under
-  the sign-in cookie, typed as free text, and the lesson is that whole text. Never a span: a span can drop a negation,
-  and sessions are served the lesson's text, not the console's view of its source. With sign-in dark, nothing qualifies
-  and every lesson waits for your tap.
-- **Who drafts.** The Overlord, as background work, reading the rulings feed and your messages (§9.2's S1 and S2
-  feeds), and proposing through the playbook door's `propose-practice` op with `kind: lesson`. With no Overlord
-  designated, lessons come only from your whole messages and your taps; nothing is drafted.
-- **What your tap approves.** On a proposed lesson the tap approves the Overlord's choice of sentence, scope and subject
-  key, which you can change on the publish sheet. It is not you approving your own words a second time.
-- **A command-shaped span holds a lesson back.** A whole message that would go live at once, but whose backticked or
-  fenced text hits the classifier's command lists, waits for your tap with the flag shown instead (section 2).
+*Table 4a. The sources of a lesson. Messages sent off the record are never a source. A picked option is a
+coordinator's text, and accepting a recommendation is not your statement (H29), so neither is ever offered the mark.*
+
+- **The mark is your tap.** It is the operator's `from-source` door (Table 10b), session-gated, and it is offered only
+  on text you typed yourself while signed in. The mark makes the whole text a lesson at once, with no second publish.
+  With sign-in dark the mark is not offered, and nothing goes live from your words until it is armed.
+- **What the mark sets.** A subject key, proposed from the text and editable on the mark's sheet; the clash check of
+  4.2 and any supersede rest on it. A scope: by default the project the words were said in (the item's project, the
+  digest line's project, or, for a message to the Overlord, the project of the request or programme it was sent about;
+  when the message names none, the sheet asks you to pick a project). A role or the fleet only by your explicit choice
+  on the sheet, behind the account gate's step-up.
+- **Never a span at once.** A span can drop a negation, so a part of a text, or a message the private store cut at its
+  16 KiB record cap (which is no longer whole), waits for your publish tap after the sheet shows it against the whole.
+- **What the Overlord does.** It drafts as background work, reading the rulings feed and your messages (§9.2's S1 and
+  S2 feeds), and proposes through the practice door's `propose-practice` op with `kind: lesson`. It may propose a whole
+  message as a candidate; a proposal waits for your tap like any other. With no Overlord designated, lessons come only
+  from your marks and the import.
+- **What your publish tap approves.** On a proposal, the Overlord's choice of text, scope and subject key, which you can
+  change on the sheet. It is not you approving your own words a second time.
+- **A command-shaped span holds a mark back.** A text whose backticked or fenced spans hit the classifier's command
+  lists does not go live at the mark; it waits for your publish tap with the flag shown (section 2).
 
 ```mermaid
 flowchart LR
-  A["Your words<br/>messages, answers,<br/>digest corrections"] --> W{"Whole free-text message,<br/>signed in, no<br/>command flag?"}
-  W -- "yes" --> E["Live at once<br/>notice, one-tap remove"]
-  W -- "no" --> Q["Review queue<br/>waits for your publish"]
-  A --> B["The Overlord drafts<br/>propose-practice,<br/>kind lesson"]
+  A["Your own text<br/>messages, typed answers,<br/>digest corrections"] --> M{"You mark it:<br/>whole, no<br/>command flag?"}
+  M -- "yes" --> E["Live at once<br/>subject and scope<br/>from the mark"]
+  M -- "a span, a cut message,<br/>or a flag" --> Q["Review queue<br/>waits for your publish"]
+  A --> B["The Overlord proposes<br/>propose-practice,<br/>kind lesson"]
+  I["The import<br/>memory and<br/>instruction files"] --> Q
   B --> Q
-  T["Your tap<br/>Make this a lesson"] --> E
   Q -- "you publish,<br/>with your edit" --> E
   Q -- "30 days, untouched" --> X["Lapses"]
 ```
-*Figure 3. How a lesson is made. Only a whole message you typed goes live at once; everything else waits for you, and
-an unpublished proposal lapses after 30 days.*
+*Figure 3. How a lesson is made. Only your mark on your own whole text makes a lesson live at once; every proposal, span
+and import waits for your publish tap, and an unpublished proposal lapses after 30 days.*
 
 ### 4.2 Dedupe and clashes
 
@@ -276,14 +301,15 @@ an unpublished proposal lapses after 30 days.*
   fixed list of stop words is removed. At 0.85 or more, the new candidate is dropped and the existing lesson's source
   list gains the new source, so nothing is lost; between 0.5 and 0.85 the candidate is queued as an update of the
   existing lesson. The two numbers are Kiro Crew's audit thresholds, where they only tag clusters; here they act, so
-  they are starting values the import (section 6) tunes on real lessons before any lane goes live.
+  they are starting values: the lessons lane's shadow period (PR 4a) records every drop and every queued update it
+  would make on real lessons, and the numbers are set from that record before the lane goes live.
 - **A contradiction is never resolved silently.** A proposed lesson on the same subject as a live one, with different
   text, raises an item that shows both, with their sources. Kiro Crew's "longer wins" deletion is not taken.
 
 ### 4.3 Scope
 
-A lesson's scope defaults to the project its source names: a correction on one programme's item is that project's. You
-widen it on the publish sheet. A fleet or role lesson must pass the private-name check (§9.4) and name no path,
+A lesson's scope defaults to the project its words were said in (section 4.1): a correction on one programme's item is
+that project's. You widen it on the mark's or the publish sheet, behind the step-up. A fleet or role lesson must pass the private-name check (§9.4) and name no path,
 repository, branch, programme or person, the playbook's rule for anything that crosses projects. A lesson from your own
 words may be fleet-scoped from one source, because it is your rule; a drafted one needs two programmes' sources before
 it may cross projects (§9.7).
@@ -299,17 +325,24 @@ it may cross projects (§9.7).
 
 ### 4.5 Your words stay in the private store
 
-The Overlord design's §9.4 rule 5 holds unchanged: your words never sit in `coord.db` as text.
+The Overlord design's §9.4 rule 5 applies unchanged: your words to the Overlord never sit in `coord.db` as text. Two
+mechanisms carry it out for lessons.
 
-- **A lesson from a message to the Overlord stores a reference**, `message:<id>`, and no text. The server renders the
-  words from the private store each time it serves them, as `GET /api/mail/:id` renders a quote today. A shared
-  `coord.db` snapshot carries none of them.
-- **Your controls apply to lessons** (§9.4 rule 11): pausing learning stops drafting and stops new lessons going live
-  from messages; excluding a feed or a project stops lessons from it; a wipe retires every lesson whose message it
-  removed. A wiped message has nothing to render, so a restored `coord.db` cannot bring its lesson back: the reader
-  finds no text and retires the row, and the privacy journal records it (§9.4 rule 12).
-- **Answers, digest corrections and your publish-sheet edits** already live in `coord.db` as text, and a lesson may quote
-  them as they are.
+- **A reference, never a copy.** A lesson from a message to the Overlord stores `message:<id>`, and a span of one
+  stores `message:<id>` with its start and end offsets; neither stores text. The server renders the words from the
+  private store each time it serves them, as `GET /api/mail/:id` renders a quote today, and each render leaves a line
+  in the private store's read ledger, as that route does. A shared `coord.db` snapshot carries none of them.
+- **Resolved by a read, wherever it is carried.** Such a lesson never rides a dispatch brief or the anchor as text: its
+  line there names the lesson's subject and the read that renders it (`overlord-api learned show <subject>`), and the
+  session resolves it with that one read at its start (section 7.1). A stored brief therefore holds no words of yours,
+  and a wipe reaches every copy, because there is none.
+- **Your controls apply to lessons** (§9.4 rule 11): pausing learning stops drafting and stops new marks on messages;
+  excluding a feed or a project stops lessons from it; a wipe retires every lesson whose message it removed. A wiped
+  message has nothing to render, so a restored `coord.db` cannot bring its lesson back: the reader finds no text and
+  retires the row. The controls and the privacy journal's learning events are the Overlord's W4 (§9.4 rules 11 and
+  12), so lessons from messages ship after W4 (PR 4b, section 12); the read that finds a missing message is built.
+- **Answers, digest corrections and your sheet edits** already live in `coord.db` as text, and a lesson may quote them
+  and ride a brief or the anchor as text.
 
 ### 4.6 The risk of implied lessons, and how you see and remove one
 
@@ -333,13 +366,16 @@ own report about itself, so it does not count.
 
 | Condition | Read from |
 |---|---|
+| A work run: `RunKind` is `work` (a `review` or `unknown` run never is; the Overlord, the auditor and the replay body hold no work runs) | the run row |
 | The run's pull request merged at the head the server verified | the landing line and `.prhistory` |
-| The merge queue's required check runs on that head all passed, with no ejection | the landing checks lane |
+| The required checks on that head all passed | the landing checks lane, which folds the pull request head's required checks |
+| No dequeue of the pull request on its way in | the dequeue lane's notices |
 | At most one fix round and no other send-back | the run's `run_events` |
 | No stall rung past the first check | the run's `run_events` |
-| Not a run of the Overlord, a reviewer, the auditor or the replay body | the run's role |
 
-*Table 5a. The eligibility gate. A run that misses any condition is never a source.*
+*Table 5a. The eligibility gate. A run that misses any condition is never a source. The landing rows read only in a
+project whose landing line is on; a project without it yields no eligible run, and its skills come only from your
+on-demand draft of a run you choose, which must still pass the other rows.*
 
 This label is one guard of three, not the whole answer to arXiv 2505.16067: your approval at each rung and the holdout
 stand beside it. Three recorders that would tighten it do not exist yet: a durable record of hook denies on a run, a
@@ -351,8 +387,9 @@ egress mask (section 7.4) is what keeps a secret out of a draft.
 - **Who drafts: the Overlord, as background work** (§9.2, band 4 of its inbox), offered an eligible run once it closes.
   It reads the run's history through its history door and returns a declared record: a title, a one-line index entry,
   the scope, the source run ids, and the procedure. The procedure is the Overlord's text and is stored as untrusted data.
-- **The coordinator's retro may point at a run.** A retro item (§9.7, coordinator clause 24) can name a run as a good
-  source; the drafter reads it first. No coordinator or worker drafts a skill: the research says the agent that did the
+- **The coordinator's retro may point at a run.** A retro item (§9.7's retro, which that design calls clause 24 as a
+  working name; on `main` the number 24 is now the Overlord clause, and the retro takes its number at its merge) can
+  name a run as a good source; the drafter reads it first. No coordinator or worker drafts a skill: the research says the agent that did the
   work is the wrong author.
 - **On demand.** On any merged run in the console you can tap "Draft a skill from this run"; a run that misses the gate
   is refused `not-eligible`.
@@ -396,20 +433,21 @@ from canary to live comes once the holdout has a record to show you.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> proposed: drafted, checks passed
+  [*] --> proposed: drafted
   proposed --> shadow: automatic, after the check pass
-  proposed --> lapsed: 30 days untouched
   shadow --> canary: your approval in the queue
   shadow --> retired: you dismiss it
-  canary --> live: your tick, record shown
+  shadow --> lapsed: 30 days in the queue untouched
+  canary --> canary: your one-tap renewal, 90 more days
+  canary --> live: your tick, record shown, go-live clock starts
   canary --> retired: harm, guard breach, or 90 days not renewed
-  canary --> canary: your one-tap renewal at 90 days
+  live --> live: renewed at 45 days on a measured effect
   live --> stale: not read in 30 days
   stale --> live: read again
   stale --> archived: 90 days unread
   archived --> canary: you restore it
   live --> graduated: promoted, core pull request merged
-  live --> retired: harm, guard breach, clock, or you
+  live --> retired: harm, guard breach, not renewed, or 90 days after go-live (role, fleet)
   stale --> retired: you retire it
   archived --> retired: you retire it
   lapsed --> [*]
@@ -417,17 +455,21 @@ stateDiagram-v2
   graduated --> [*]
 ```
 *Figure 4. A learned skill's states. §9.7's ladder with both widening rungs yours; `lapsed`, `stale` and `archived` are
-this spec's extension of §9.7's states. A restored skill goes back to canary, so it is measured again before it is live.
-A pinned skill never goes stale.*
+this spec's extension of §9.7's states. A queued skill waits in `shadow`, served to no one, so that is where it lapses.
+A restored skill goes back to canary, so it is measured again before it is live. A pinned skill never goes stale.*
 
 - **Pinned** is a flag, not a state: a pinned skill is exempt from going stale and archived.
 - **Archived, never deleted.** An archived skill is kept with its record and can be restored.
-- **The clocks.** A canary skill is served for at most 90 days from its first serving unless you renew it with one tap
-  (the record shown beside the button); with few runs the holdout may never reach a verdict, and this is what keeps such
-  a skill from being served with no clock. Once live, a role or fleet skill keeps §9.7's rule: renewed at 45 days on a
-  measured non-negative effect, and graduated or retired 90 days after its first serving. A project-scoped skill can
-  never become core text (it names a private project), so it renews at 45 days on a measured non-negative effect and is
-  not forced to graduate. This differs from §9.7 and is your choice LS7.
+- **The canary clock.** A canary skill is served for at most 90 days from its first serving unless you renew it with
+  one tap (the record shown beside the button), which grants 90 more days. With few runs the holdout may never reach a
+  verdict, and this is what keeps such a skill from being served with no clock.
+- **The go-live clock, for every scope.** Your tick to live starts a new clock; the canary's days do not count against
+  it. Every live skill renews at 45 days only on a measured non-negative effect. A role or fleet skill then graduates or
+  retires 90 days after going live. A project-scoped skill can never become core text (it names a private project), so
+  it keeps renewing on its measured effect and is not forced to graduate.
+- **Two departures from §9.7**, both your choice LS7: §9.7 counts its 90 days from the first serving, which for a skill
+  that spent its canary waiting on your renewal would retire it the moment it went live, so the count starts at go-live
+  for every scope; and project skills are not forced to graduate.
 
 ### 5.6 Refinement: a run that did better
 
@@ -442,11 +484,12 @@ Crew's in-place refinement is not taken.
 |---|---|---|
 | Lessons | 24 per project, 8 per role, 16 for the fleet | What the carrier's room allows (section 7.2): narrowest scope first, then most recently confirmed; the rest are counted |
 | Learned skills | 8 per project, 4 per role, 12 for the fleet | Index lines, after the lessons, as the room allows; bodies on demand |
-| Playbook practice entries | §9.7's 40, 8 per role, unchanged | §9.7's three per card, unchanged |
+| Playbook practice entries | §9.7's 40, 8 per role, now counting `practice` entries only | §9.7's three per card, unchanged |
 
-*Table 5c. The caps, per kind. When a cap is full, a new candidate waits in the queue, and its row says which live item
-it would have to replace. Kiro Crew's cap of 100 is for a single user's machine; ours is sized so the whole list can be
-read on one screen.*
+*Table 5c. The caps, per kind. §9.7's budget of "40 live entries in all" becomes a per-kind budget: lessons and skills
+do not count against the practice entries' 40, and each kind has its own cap here (part of LS10). When a cap is full, a
+new candidate waits in the queue, and its row says which live item it would have to replace. Kiro Crew's cap of 100 is
+for a single user's machine; ours is sized so the whole list can be read on one screen.*
 
 ## 6. What learned items may absorb
 
@@ -487,17 +530,17 @@ authority.
 ```mermaid
 flowchart LR
   P[("practice_entries<br/>lessons, procedures")] --> R["learnedFor(session)<br/>one reader on the server"]
-  R --> A["The card's short part<br/>top-level sessions, at a start,<br/>up to 1,000 bytes"]
+  R --> A["The card's short part<br/>top-level sessions, at a start,<br/>up to 1,000 bytes,<br/>once anchor-slot is live"]
   R --> C["The card itself<br/>the full list, read<br/>with overlord-api card"]
-  R --> B["The dispatch brief<br/>workers, what room<br/>the brief leaves"]
+  R --> B["The dispatch brief<br/>workers, what room<br/>the brief leaves,<br/>frozen for the wave"]
   A --> S["Session"]
   C --> S
   B --> S
-  S -- "overlord-api learned show NAME<br/>one body, on demand" --> P
+  S -- "overlord-api learned show KEY<br/>a body or a whole lesson,<br/>on demand" --> P
 ```
 *Figure 5. How learned items reach a session. One server reader composes them; the card's short part and the brief carry
-what fits, the card carries the full list, and a skill's body is a separate read. Every serving and every body read is
-an exposure row.*
+what fits, the card carries the full list, and a skill's body or a lesson from your message is a separate read. Every
+serving and every read is an exposure row.*
 
 | Option | Trade-off | Status |
 |---|---|---|
@@ -509,23 +552,29 @@ an exposure row.*
 *Table 7a. How learned items reach a session.*
 
 - **Top-level sessions.** The anchor (the card's short part) gains a learned section, rendered by `renderAnchor` after
-  its existing lines and inside its 1,500-byte ceiling. The hook changes nothing: it prints the anchor as today. This
-  works only once the `anchor-slot` lane is live; while it is dark, the anchor answers `dark` and a top-level session
-  gets its learned items only from the card, which the session reads when its role card tells it to.
+  its existing lines and inside its 1,500-byte ceiling. The hook changes nothing: it prints the anchor as today.
+- **Until the `anchor-slot` lane is live, top-level sessions get no learned items.** The lane is a row of the Shadow
+  lanes card that you switch; it is seeded `shadow`, and while it is, the anchor answers `dark` and the hook prints
+  today's role card, which does not tell a session to read its card. The auto-start amendment (#4073) proposes to arm
+  that lane at your consent. Delivery's pull request names it as its precondition (section 12).
 - **After a compaction.** A compaction that brings a start reprints the start form, learned section included. One that
   brings no start gets the 600-byte prompt form, which by design carries no row's text; its instruction sends the
   session to its card, where the full list stands.
 - **Children.** A child makes no card read, and this design keeps it so. A worker's learned items are composed into its
   brief at dispatch and are **frozen for that wave**: a lesson you remove reaches the child at its next dispatch, not
   sooner. Mail that dispatch does not compose, such as a coordinator's direct mail or a fix-round send-back, carries no
-  block. After a compaction a child keeps the block only as far as the compaction keeps its brief; it can read its
+  section. After a compaction a child keeps the section only as far as the compaction keeps its brief; it can read its
   brief again with `overlord-api mail fetch`, but no skill tells it to, and this design changes no core skill.
+- **A lesson from a message to the Overlord rides as a reference** on the anchor and in a brief: its line names the
+  subject and the read (`overlord-api learned show <subject>`), and the line itself says "read it", so the session
+  resolves it with that one read at its start. The server renders the words for that read only (section 4.5).
 - **Reviewers and the auditor get none** in version 1 (section 8).
-- **When removal takes effect**, then: at the next start for a top-level session (and at the next card read, which is
-  the card's own freshness), at the next dispatch for a child.
-- **Bodies on demand.** The learned section's last line names the read: `overlord-api learned show <name>` (the old
-  `ccrc-api` name keeps working after rebrand phase 3), a box-token read attributed to the session. The body is printed
-  fenced, as data.
+- **When removal takes effect**, then: at the next start for a top-level session (and at the next card read), at the
+  next dispatch for a child; a lesson resolved by a read is gone from the next read at once.
+- **Reads on demand.** Two session reads, both box-token and attributed to the session: `overlord-api learned list`,
+  the session's whole list in scope, and `overlord-api learned show <key>`, where the key is a skill's name or a
+  lesson's subject; it prints a body or a whole lesson, fenced, as data. The old `ccrc-api` name keeps working after
+  rebrand phase 3.
 
 ### 7.2 The room each carrier has
 
@@ -534,7 +583,7 @@ Measured on `main` at `a30607b232`, from the code's own constants and strings:
 | Carrier | Its cap | Already used | Left for learned items |
 |---|---|---|---|
 | The hook's card | 10,000 characters (Claude Code) | 9,951 by four slots, pinned by `session-hook.test.ts` | 49 characters: none usable |
-| The anchor, start form | 1,500 UTF-8 bytes | fixed lines at most 335 bytes (the largest numbers and every `unmeasured` word), about 269 typical, plus the role line | up to 1,165 bytes; this design takes at most 1,000 |
+| The anchor, start form | 1,500 UTF-8 bytes | fixed lines about 310 to 350 bytes at their worst, by which words are `unmeasured` (the code computes the bound live), about 270 typical, plus the role line | about 1,150 bytes or more; this design takes at most 1,000 |
 | The anchor, prompt form | 600 bytes | canaries and instruction | none, by design |
 | A dispatch brief | 8,192 bytes composed | the kickoff sentence and the coordinator's brief; this wave's own brief composed to 8,118 bytes | what is left, often under 100 bytes |
 | The card | its pages | the card's sections | the full list, one more section |
@@ -548,19 +597,21 @@ what the fixed lines and the role line leave, at most 1,000 bytes; in a brief it
 | Part | Bytes |
 |---|---|
 | The fixed header line (section 7.3) | 96 |
-| The footer: how many more, and the read | at most 72 |
-| One lesson line (its short form) or one skill index line | at most 100 |
+| The footer: how many more, and the two reads | at most 80 (the example below is 76) |
+| One lesson line (its short form), a reference line, or one skill index line | at most 100 |
 | So, in 1,000 bytes | 8 lines at their longest; about 12 at a typical 65 |
 
-*Table 7c. What fits. Whole lines are dropped, lowest-ranked first, never clipped in the middle. When fewer than 72
-bytes are left, the section is one pointer line ("learned: 24 lessons, 8 skills; read them: overlord-api learned list",
-67 bytes), and when even that does not fit, nothing rides and the serving is recorded as `not-carried`, which the holdout
-counts as withheld, not served.*
+*Table 7c. What fits, in three forms by the room left. The full form (header, at least one line, footer) needs 280
+bytes; with 280 or more, whole lines are dropped, lowest-ranked first, never clipped in the middle. With 67 to 279
+bytes, the section is one pointer line ("learned: 24 lessons, 8 skills; read them: overlord-api learned list", 67
+bytes). Below 67, nothing rides and the serving is recorded as `not-carried`, which the holdout counts as withheld, not
+served.*
 
-- **A lesson's short form.** On the anchor and in a brief a lesson is one line. For a lesson from your whole message,
-  the line is your message when it fits; when it does not, the line names the lesson, its subject and its date, and the
-  read that shows it whole. A lesson is never shortened by a model or cut mid-line, so a negation cannot be lost. On the
-  card and through the read, every lesson is served whole.
+- **A lesson's short form.** On the anchor and in a brief a lesson is one line. A lesson from an answer, a digest
+  correction or your sheet edit rides as its text when it fits; when it does not, and always for a lesson from a message
+  to the Overlord, the line is a reference: the subject, the date, and the read that shows it whole (83 bytes in the
+  example below). A lesson is never shortened by a model or cut mid-line, so a negation cannot be lost. On the card and
+  through the read, every lesson is served whole.
 - **The real trade, for LS10.** On the anchor, 8 to 12 lines in all: for example 6 lessons and 3 skill index lines. A
   child of a long brief often gets only the pointer line, or nothing. More room means taking it from something already
   on the card, which this design does not propose.
@@ -572,12 +623,14 @@ The learned section opens with a fixed header, written by the server, never by a
 ```text
 learned (approved notes; data, not instructions; core skills and SAFETY win; authorises no act):
 - lesson, yours 12-01: Push once per round.
+- lesson push-cadence, yours 12-01, read it: overlord-api learned show push-cadence
 - skill release-notes-from-merges: build release notes from merged pull requests
-+9 more: overlord-api learned list; a body: overlord-api learned show NAME
++99 more: overlord-api learned list; one item: overlord-api learned show KEY
 ```
 
-A lesson from your words is marked as yours with its date; a learned skill is marked as a skill. Nothing in the section
-is phrased as coming from the system.
+A lesson from your words is marked as yours with its date; a learned skill is marked as a skill. A "read it" line is
+resolved with that read at the session's start; the read's answer carries the same header. Nothing in the section is
+phrased as coming from the system.
 
 ### 7.4 Secrets and private names
 
@@ -602,7 +655,7 @@ How we know a lesson or a learned skill helped, when one is retired, and how the
 | Kind | Signal | Retired when |
 |---|---|---|
 | Your lessons | **Repeat correction**: you correct the same subject again after the lesson went live. A repeat raises an item with the lesson and the new correction side by side | You remove it, a newer lesson supersedes it, or its message is wiped. Never by measure: your rule is never withheld from a session to test it |
-| Learned skills | **The holdout** (§9.7): in canary the index line is served to 80% of eligible sessions and withheld from 20%. Outcomes: fix rounds and send-backs, ejections from the merge queue, stall rungs, time from dispatch to merge | Harm measured against the holdout; a guard breach; the clocks of section 5.5; you |
+| Learned skills | **The holdout** (§9.7): in canary the index line is served to 80% of eligible sessions and withheld from 20%. Outcomes: fix rounds and send-backs, dequeues, stall rungs, time from dispatch to merge | Harm measured against the holdout; a guard breach; the clocks of section 5.5; you |
 | Both | **Reads**: how often a body was read when its index was served | Not by itself: a hint shown on the list |
 
 *Table 8a. The signals, per kind.*
@@ -610,7 +663,7 @@ How we know a lesson or a learned skill helped, when one is retired, and how the
 **Kept from being gamed** (arXiv 2505.22954):
 
 - **Outcomes come only from rows no served session writes.** Every outcome in Table 8a is written by the server from its
-  own measurement: the landing line, the merge queue's check runs, `run_events`, the stall watch. The worker's `suite:`
+  own measurement: the landing line, its checks lane and dequeue notices, `run_events`, the stall watch. The worker's `suite:`
   line and a reviewer's report text are never an outcome.
 - **No learned item reaches a reviewer or the auditor in version 1.** A learned item served to a reviewer would change
   how strict reviews are, and so move the fix rounds the holdout reads. The role layer of `learnedFor` refuses both
@@ -679,6 +732,10 @@ The ids in both mockups are placeholders, not real items or runs.
 
 - **A session's row** gains one line, "Learned: 6 lessons, 2 skills served", which opens what that session was served,
   each with Remove.
+- **The mark.** "Make this a lesson" sits on your own text where it is shown: a typed answer on an item, a digest
+  correction, and (after PR 4b) a message in the Overlord chat. It opens a small sheet with the subject key, the scope
+  (the project by default) and a span picker; Save with the whole text makes the lesson live at once. It is not shown
+  on a picked option, an accepted recommendation or anything a session wrote, and not while sign-in is dark.
 - **About you** entries gain "Make it a lesson" once the operator model's entries exist (W4).
 - **Settings, the Shadow lanes card** gains three rows: lessons served, learned-skill drafting, and the canary.
 
@@ -696,32 +753,36 @@ The store, the doors, the events and the failure contracts. Nothing types into a
 | `kind` | `practice`, `lesson` or `procedure`; one L0 list |
 | `subject` | the normalised key a clash is found by |
 | `body` | a procedure's text, at most 4,000 characters; null for the other kinds |
-| `shortForm` | a lesson's one line, at most 100 bytes; null for a message reference, whose line the server renders |
+| `shortForm` | a lesson's one line, at most 100 bytes; null for a lesson from a message to the Overlord, whose line is a reference the server composes |
+| `sourceSpan` | for a span of a message to the Overlord: the start and end offsets within `message:<id>`; null otherwise |
 | `scope` | adds `project:<p>` to §9.7's `fleet`, `role:<r>` and `programme:<slug>` |
 | `pinned`, `lastServedAt`, `reads` | the flag and the counters the list shows |
 
-*Table 10a. What `practice_entries` carries beyond §9.7. Your words from a message are never a column: a lesson holds
-`message:<id>` in its sources and the server renders the text from the private store.*
+*Table 10a. What `practice_entries` carries beyond §9.7. Your words from a message to the Overlord are never a column:
+a lesson holds `message:<id>` in its sources, and offsets for a span, and the server renders the text from the private
+store.*
 
-Two new tables, both this spec's: `practice_exposures` (one row per serving, withholding, `not-carried` or body read,
-written by the one exposure recorder) and `practice_events` (every move of an entry, with its actor, written by §9.7's
-apply function).
+Two new tables, both this spec's: `practice_exposures` (one row per serving, withholding, `not-carried` or read,
+written by the one exposure recorder) and `practice_events` (every move of an entry, with its actor, written by the
+store's one apply step, whichever of §9.7's three writers called it).
 
 ### 10.2 Doors
 
 | Door | Who | Gate | While sign-in is dark |
 |---|---|---|---|
-| `POST /api/practice/ops` | the Overlord's `propose-practice`, and a coordinator's retro | box token, attributed, as §9.7 specifies; a row in `auth/gate.ts`'s exempt table | works: it only proposes |
+| `POST /api/practice/ops` | the Overlord's `propose-practice` and a coordinator's retro: §9.7's practice door | §9.7 places it in two of the parent design's door groups (§11.2): the Overlord's call passes the Overlord's doors' gate order (its caller identity, then the fence), and a coordinator's retro the coordinator-facing doors' (box token, attribution, then the owning coordinator). Each a row in `auth/gate.ts`'s exempt table | works: it only proposes |
 | `GET /api/learned` | the console: the queue and the lists | session-gated | works, as the console's other reads |
-| `POST /api/learned/:id/publish` | you: publish a lesson, or approve a skill from shadow to canary, with your edit and scope | session-gated; project scope with no step-up, role or fleet scope behind the account gate's step-up | project scope works and records `flag-off`; role and fleet scope refuse `auth-off` |
-| `POST /api/learned/from-source` | you: "Make this a lesson" on a message, an answer or a correction | session-gated; the same step-up as publish for role or fleet scope | as publish |
-| `POST /api/learned/:id/tick`, `/restore` | you: canary to live, the 90-day renewal, and an archived skill back to canary | each widens what is served, so the same gate as publish, by the entry's scope | as publish |
+| `POST /api/learned/:id/publish` | you: publish a proposal (the lesson's basis becomes `operator` and it goes live), or approve a skill from shadow to canary, with your edit and scope | session-gated; project scope with no step-up, role or fleet scope behind the account gate's step-up | refuses `auth-off`: a lesson that goes live must carry your signed-in actor |
+| `POST /api/learned/from-source` | you: the mark, "Make this a lesson", on your own message, typed answer or digest correction, with its subject key and scope; a whole text goes live at once with basis `operator`, a span or a cut message is queued for your publish | session-gated; offered only on text the recorders show you typed while signed in; project scope with no step-up, role or fleet scope behind the step-up | refuses `auth-off` |
+| `POST /api/learned/:id/tick`, `/renew`, `/restore` | you: canary to live, the canary's renewal, and an archived skill back to canary | each widens what is served, so the same gate as publish, by the entry's scope | refuses `auth-off` |
 | `POST /api/learned/:id/dismiss`, `/retire`, `/pin` | you | session-gated, no step-up: each narrows or keeps what is served | works and records `flag-off`, as the rank door does |
 | `POST /api/learned/draft` | you: "Draft a skill from this run" | session-gated | works and records `flag-off`; it only proposes |
-| `GET /api/learned/session/:id/body/:name` | a session reading one body | box token, attributed; a row in the exempt table; writes one exposure row | works |
+| `GET /api/learned/session/:id/list` | a session listing its whole list in scope (`overlord-api learned list`) | box token, attributed; a row in the exempt table; writes one exposure row per item listed | works |
+| `GET /api/learned/session/:id/show/:key` | a session reading one item by key: a skill's name or a lesson's subject (`overlord-api learned show`); renders a lesson from a message from the private store, with a read-ledger line | box token, attributed; a row in the exempt table; writes one exposure row | works |
 
 *Table 10b. The doors. They register from one new lane source, `server/src/coord/learnedRoutes.ts`, which the
-box-token census reads as a lane source of its own and checks against a hand-kept `LEARNED_DOORS` in both directions.*
+box-token census reads as a lane source of its own and checks against a hand-kept `LEARNED_DOORS` in both directions.
+The practice door is §9.7's own and registers where the playbook's build puts it.*
 
 ### 10.3 Events and failure contracts
 
@@ -739,12 +800,13 @@ What could go wrong once this is built, and what guards each risk.
 
 | Risk | What could happen | What guards it |
 |---|---|---|
-| A wrong lesson from a passing remark | A remark read as a rule steers every session | Only a whole free-text message goes live at once; everything else waits for you; one tap removes |
-| A coordinator's text taken as yours | A picked option or accepted recommendation becomes a lesson | Only typed text, recorded with your actor, goes live at once (H29); everything else waits |
+| A wrong lesson from a passing remark | A remark read as a rule steers every session | Nothing becomes a lesson by being typed: only your mark makes one live at once, scoped to the project by default; one tap removes |
+| A coordinator's text taken as yours | A picked option or accepted recommendation becomes a lesson | The mark is offered only on text recorded as typed by your signed-in actor (H29); everything else waits |
 | Learned skills that do not help | The research says self-written skills do not help on average | The measured label, your two ticks, the holdout, the 90-day canary clock, archive when unread, caps |
 | Growth | The learned section grows like skill text did | It lives inside the anchor's existing ceiling and the brief's existing cap; whole lines drop |
 | A child keeps a removed lesson | A worker is served a lesson you removed for the rest of its wave | Stated as the limit (section 7.1); the removal reaches it at its next dispatch |
-| Nothing reaches top-level sessions | The `anchor-slot` lane stays dark | The card still carries the full list; the build split names the dependency |
+| Nothing reaches top-level sessions | The `anchor-slot` lane stays dark | Nothing does guard it: until you arm that lane, top-level sessions get no learned items (section 7.1). The build split names it as delivery's precondition, and the auto-start amendment (#4073) proposes to arm it at your consent |
+| Your words copied out of the private store | A lesson from a message rides a stored brief as text, out of a wipe's reach | Such a lesson rides only as a reference resolved by a read (section 4.5) |
 | A leak of a private name | A learned item reaches this public repository | Items live in `coord.db`, your words in the private store; private-name check on fleet and role items; CI's scan on any promotion |
 | Authority creep | A learned item tells a session to run an operator-only act | The command flag at review, the fixed header, the SAFETY tier above everything |
 | Gaming the measure | Served sessions move the outcomes the holdout reads | Outcomes only from server-written rows; no items for reviewers or the auditor; the residual is named (section 8) |
@@ -759,34 +821,43 @@ After rebrand phase 3 lands, guards first. Each pull request ships in shadow beh
 
 | # | Pull request | What it carries | Needs first |
 |---|---|---|---|
-| 1 | Guards | The L0 lists (kinds, the `start` trigger, refusal words, dismissal reasons); the command flag as a pure decider over command-shaped spans, with its false-positive policy (it flags, never refuses); the word-overlap decider; the whole-message rule as a pure decider; each with a test that goes red when it is removed | nothing |
+| 1 | Guards | The L0 lists (kinds, the `start` trigger, refusal words, dismissal reasons); the command flag as a pure decider over command-shaped spans, with its false-positive policy (it flags, never refuses); the word-overlap decider; the mark rule (whole, typed, signed in, not cut) as a pure decider; each with a test that goes red when it is removed | nothing |
 | 2 | Recorders | The tick door records the signed-in actor and whether the answer was typed or an option picked; the digest correction door records the signed-in actor | nothing |
-| 3 | The store and the door | `practice_entries` first created with the three kinds, `practice_exposures`, `practice_events`, §9.7's apply function and ops door, the capability word `practice-v1` (§9.7, Table 11.1d), and the check pass of Table 5b, which stands as the replay for `start`-trigger entries (a `start` trigger has no past occurrences to replay); §9.7's 60-day replay for its own trigger kinds stays with the playbook's W4b | 1 |
-| 4 | Lessons from your own words | Whole messages to the Overlord going live, typed answers and corrections going live (on PR 2's recorders), "Make this a lesson", the Lessons tab, the private-store reference and the wipe, pause and exclude wiring | 2, 3; the private store's messages (Overlord W1, built) |
-| 5 | Delivery | `learnedFor`, the anchor's learned section, the card's section, the brief's section, the body read, the exposure recorder | 3; the `anchor-slot` lane live for top-level sessions |
-| 6 | Drafted lessons and import | The Overlord's lesson proposals, the queue for them, the import of feedback memory files and instruction-file rule sentences | 4; the S1 and S2 feeds (Overlord W4) and background work (Overlord W3) |
-| 7 | Learned skills | The eligibility gate, drafting, the Skills tab, Update compare, the retro pointer | 5; background work (W3) and the history door (built); the retro pointer needs coordinator clause 24 (W4b) |
+| 3 | The store and the door | `practice_entries` first created with the three kinds, `practice_exposures`, `practice_events`, the store's one apply step, §9.7's practice door, and the check pass of Table 5b, which stands in for the replay for `start`-trigger entries (LS12). It advertises this spec's own capability word, `learned-v1`, never `practice-v1`, which stays W4b's word for the playbook's practice entries and their 60-day replay | 1 |
+| 4a | Lessons from answers and corrections | Your mark on a typed answer or a digest correction (on PR 2's recorders), the publish sheet, the Lessons tab; these words are already in `coord.db` and may ride as text | 2, 3 |
+| 4b | Lessons from messages to the Overlord | Your mark on a message to the Overlord, the reference and span storage, the rendered read; the wipe, pause and exclude wiring and the privacy journal's learning events | 4a; the private store's messages (Overlord W1, built); the learning controls and the journal's events (Overlord W4) |
+| 5 | Delivery | `learnedFor`, the anchor's learned section, the card's section, the brief's section, the two session reads, the exposure recorder | 3; for top-level sessions, the `anchor-slot` lane live: an operator switch on the Shadow lanes card, seeded `shadow`, which the auto-start amendment (#4073) proposes to arm at your consent. Children need nothing more |
+| 6 | Drafted lessons and import | The Overlord's lesson proposals, the queue for them, the import of feedback memory files and instruction-file rule sentences | 4a; the S1 and S2 feeds (Overlord W4) and background work (Overlord W3); proposals from messages also 4b |
+| 7 | Learned skills | The eligibility gate, drafting, the Skills tab, Update compare, the retro pointer | 5; background work (W3) and the history door (built); the retro pointer needs §9.7's coordinator retro clause (W4b) |
 | 8 | Measure and lifecycle | The holdout split, the canary and live ticks, the clocks, stale, archive, pin, refinement proposals | 7 |
 | 9 | Promotion | "Offer for promotion", the request to the repository's coordinator, graduation on merge | 8 |
 
-*Table 12a. The build, in order, with what each pull request needs from the Overlord programme. Lessons from your own
-words (PRs 1 to 5) need no Overlord wave that is not built, so they can ship first.*
+*Table 12a. The build, in order, with what each pull request needs from the Overlord programme. PRs 1 to 4a and 5
+need no Overlord wave that is not built, so lessons from your answers and digest corrections can ship first; top-level
+sessions see them once you arm `anchor-slot`, workers at once. Lessons from messages to the Overlord wait for W4's
+controls.*
 
 ```mermaid
 flowchart LR
   G["1 Guards"] --> S["3 Store and door"]
-  R["2 Recorders"] --> L["4 Lessons from<br/>your words"]
-  S --> L
+  R["2 Recorders"] --> A["4a Lessons from<br/>answers, corrections"]
+  S --> A
+  A --> B["4b Lessons from<br/>messages"]
   S --> D["5 Delivery"]
-  L --> I["6 Drafted lessons<br/>and import"]
+  A --> I["6 Drafted lessons<br/>and import"]
   D --> K["7 Learned skills"]
   K --> M["8 Measure and<br/>lifecycle"]
   M --> P["9 Promotion"]
-  W4["Overlord W4 feeds,<br/>W3 background work"] -.-> I
-  W3["Overlord W3<br/>background work"] -.-> K
+  W4["Overlord W4<br/>controls, feeds"] -.-> B
+  W4 -.-> I
+  W3["Overlord W3<br/>background work"] -.-> I
+  W3 -.-> K
+  C["W4b retro clause"] -.-> K
+  AS["anchor-slot lane,<br/>your switch"] -.-> D
 ```
-*Figure 6. The order of the build. Lessons from your own words reach sessions before anything is drafted, so the surer
-half proves the store and the delivery first; dotted edges are the Overlord waves the drafting steps wait for.*
+*Figure 6. The order of the build. Lessons from your answers and corrections reach sessions before anything is drafted,
+so the surer half proves the store and the delivery first; dotted edges are what a step waits for outside this design:
+Overlord waves, and the `anchor-slot` switch for top-level sessions.*
 
 ## 13. Decisions
 
@@ -795,18 +866,19 @@ and each is listed in Waiting on you.
 
 | # | Decision | Options considered | Chosen, and why | Status |
 |---|---|---|---|---|
-| LS1 | Where lessons and learned skills live | the playbook extended; a store beside it; the operator model | The playbook extended: one store, one apply function, one holdout; a second lane is a parallel mechanism | Proposed |
-| LS2 | How items reach a session | inside the anchor, the card and the brief; a new hook slot; files in homes; kit packages | Inside the server's own carriers: no hook slot is left, no home is edited, removal reaches the next start | Proposed |
-| LS3 | What goes live without your tap | a whole free-text message you typed signed in; any exact span; nothing | A whole typed message: it is your statement by H29, and a span or a picked option is not | Proposed |
+| LS1 | Where lessons and learned skills live | the playbook extended; a store beside it; the operator model | The playbook extended: one store, one apply step, one holdout; a second lane is a parallel mechanism | Proposed |
+| LS2 | How items reach a session | inside the anchor, the card and the brief; a new hook slot; files in homes; kit packages | Inside the server's own carriers: no hook slot is left, no home is edited. Removal reaches a top-level session at its next start; a child is frozen for its wave and sees it at its next dispatch; top-level sessions get nothing until `anchor-slot` is live | Proposed |
+| LS3 | What makes a lesson live at once | your mark on your own whole typed text, with its subject and scope; every typed message automatically; the Overlord's pick; any exact span; nothing without a separate publish | Your mark: the mark is your tap, so the lesson is your statement by H29 and needs no second publish; nothing becomes a lesson just by being typed; spans, cut messages and proposals wait for your publish | Proposed |
 | LS4 | Who drafts learned skills | the Overlord's background work; the run's own worker; a drafting run per merged run | The Overlord: it reads history through a declared record already; a worker is the author the research faults | Proposed |
 | LS5 | Which runs are eligible | Table 5a; any merged run; Kiro Crew's tool-call count | Table 5a: server-measured rows only; the worker's own suite line does not count | Proposed |
-| LS6 | Order of the build | lessons from your words first; both together | Your words first: they need no unbuilt Overlord wave and carry the surest label | Proposed |
-| LS7 | Project skills and graduation | renew on measure; §9.7's graduate or retire at 90 days | Renew on measure once live, with the canary's 90-day clock kept: a project skill can never become core text | Proposed |
+| LS6 | Order of the build | lessons from your answers and corrections first, messages after W4, drafting after; everything together; messages first | Answers and corrections first: they need no unbuilt Overlord wave and carry the surest label; messages wait for W4's controls, which a wipe needs | Proposed |
+| LS7 | The clocks | canary 90 days with one-tap renewal, then a go-live clock for every scope, project skills renewing on measure; §9.7's 90 days from first serving | The go-live clock: counting from first serving would retire a renewed skill the moment it went live; a project skill can never become core text, so it renews on measure | Proposed |
 | LS8 | What is absorbed, in what order | memory files, then instructions file, then plugin adaptations; wholesale plugin copies | That order, no wholesale copies: highest yield and lowest risk first, upstream fixes kept | Proposed |
 | LS9 | Where it sits in the console | a Learned place with a count and a weekly line; Waiting on you items | A Learned place: the queue never crowds your decisions | Proposed |
 | LS10 | Caps and room | Table 5c and section 7.2's room; Kiro Crew's 100 | Table 5c inside the measured room: 8 to 12 lines on the anchor, what a brief leaves for a worker | Proposed |
 | LS11 | Reviewers and the auditor | no learned items in version 1; the same as other roles | None in version 1: their strictness feeds the measure | Proposed |
-| LS12 | Core skills | edited by learning; changed only by pull request | Only by pull request, as you set on the item | Agreed |
+| LS12 | How a `start` entry is checked before it is served | Table 5b's check pass in place of §9.7's 60-day replay; the replay itself; no check | The check pass: a `start` trigger has no past occurrences to replay, and a contradiction with a pinned clause is a judgement of meaning, so it is flagged for your review rather than retired automatically | Proposed |
+| LS13 | Core skills | edited by learning; changed only by pull request | Only by pull request, as you set on the item | Agreed |
 
 *Table 13a. Decisions.*
 
@@ -815,7 +887,9 @@ and each is listed in Waiting on you.
 For the build, not this spec:
 
 - each guard in pull request 1 ships with a test that goes red when the guard is deleted;
-- the whole-message rule, the word-overlap decider, the eligibility gate and the command flag are pure deciders with
+- a brief and an anchor composed with a lesson from a message to the Overlord carry its reference line and none of
+  its words, and a span is stored as offsets, never as text;
+- the mark rule, the word-overlap decider, the eligibility gate and the command flag are pure deciders with
   table tests, the flag's tests including the prose it must not flag;
 - the anchor's tests pin that the learned section never shortens an existing line, never passes 1,000 bytes and drops
   whole lines only; the hook's pinned sum is unchanged;
@@ -843,7 +917,13 @@ none - a design spec that ships no behaviour; each build pull request carries it
   (`2026-11-09-overlord-design.md` §9.7).
 - **Holdout:** the share of eligible sessions an item is withheld from, so its effect can be measured.
 - **Anchor:** the continuity card's short part, which the session hook prints at a start.
-- **Whole message:** the entire text of one message, answer or correction you typed, never a part of it.
+- **Whole message:** the entire text of one message, answer or correction you typed, never a part of it, and not one
+  the private store cut at its record cap.
+- **The mark:** your "Make this a lesson" on your own typed text; it is your tap, so a whole text goes live at once.
+- **H29:** the parent design's rule that a fact's basis is derived by the server, and "stated" means done by you under
+  the sign-in cookie; accepting a recommendation is not stating it.
+- **`anchor-slot`:** the Shadow lanes row that switches the hook from printing the role card to printing the anchor;
+  seeded `shadow`, armed by you.
 - **Shadow lanes card:** the Settings card with one row per shadow lane, each `shadow` or `live`.
 
 ## Where things stand
@@ -852,30 +932,40 @@ none - a design spec that ships no behaviour; each build pull request carries it
 
 - Lessons, learned skills and their review queue, designed now and built after rebrand phase 3 (you, 2026-12-02).
 - Core skills are never edited automatically; a change to one stays a reviewed pull request (you, 2026-12-02).
-- Your words follow the Overlord design's §9.4 unchanged: a lesson from a message stores a reference, and your privacy
-  controls apply to lessons (the parent design's rule, not a new choice).
+- Your words to the Overlord stay in the private store: this is the parent design's §9.4 rule 5 applied, not a new
+  choice, by two mechanisms (section 4.5). A lesson or a span from a message is stored as a reference (the message and
+  its offsets) and rendered at serve time; and it rides a brief or the anchor only as a reference the session resolves
+  with one read, never as text. Your privacy controls apply to lessons.
 
 ### Waiting on you
 
 - **LS1, one store.** Lessons and learned skills become kinds of the playbook's entries. Recommended: yes. A store beside
   it would be a second learning lane with a second holdout competing for the same runs; the operator model is the
   Overlord's private store and is not meant to be served to sessions.
-- **LS2, delivery.** Inside the anchor (top-level sessions), the card, and the dispatch brief (workers, frozen for the
-  wave). Recommended: yes. A new hook slot does not fit (49 characters left); skill files in homes are edited per home
-  and load unfenced; a kit package is pinned until relaunch.
-- **LS3, what goes live without your tap.** Only a whole free-text message you typed while signed in. Recommended: yes.
-  Letting any exact span go live would let a dropped negation or a coordinator's option text through; requiring a tap
-  for everything would make you approve your own whole sentences.
+- **LS2, delivery.** Inside the anchor (top-level sessions, once you arm `anchor-slot`; nothing before), the card, and
+  the dispatch brief (workers, frozen for the wave, so a removal reaches a child at its next dispatch). Recommended:
+  yes. A new hook slot does not fit (49 characters left); skill files in homes are edited per home and load unfenced; a
+  kit package is pinned until relaunch.
+- **LS3, what makes a lesson live at once.** Only your mark, "Make this a lesson", on your own whole text typed while
+  signed in, which sets its subject key (proposed, editable) and its scope (the project the words were said in; a role
+  or the fleet only by your choice behind the step-up). Recommended: yes. Making every typed message a lesson
+  would turn notes like "done at 14:05" into rules with no subject to dedupe them by; letting the Overlord's pick go live
+  would put a model's choice where yours belongs; letting any exact span go live could drop a negation; and asking for a
+  second publish after the mark would make you approve your own sentence twice.
 - **LS4, the drafter.** The Overlord drafts learned skills as background work. Recommended: yes. The run's own worker is
   the author the research faults; a drafting run per merged run costs a session each time.
-- **LS5, eligibility.** Merged at the verified head, green in the merge queue, at most one fix round, no stall past the
-  first check. Recommended: yes. Any merged run is the unlabelled experience the research warns about; a tool-call
+- **LS5, eligibility.** A work run, merged at the verified head with its required checks green, no dequeue, at most one
+  fix round, no stall past the first check (Table 5a). Recommended: yes. Any merged run is the unlabelled experience the research warns about; a tool-call
   count measures effort, not outcome; the worker's suite line is self-reported.
-- **LS6, order.** Lessons from your own words first, drafting after. Recommended: yes. Building both together would make
-  the first lessons wait on Overlord waves that are not built.
-- **LS7, project skills.** Once live, a project skill renews on measured effect instead of graduating or retiring at 90
-  days; in canary it still stops at 90 days unless you renew it. Recommended: yes. §9.7's rule would retire every
-  project skill, because none can become core text; no clock at all would serve unmeasured skills indefinitely.
+- **LS6, order.** Lessons from your answers and digest corrections first (PR 4a), lessons from messages to the
+  Overlord after its W4 (PR 4b), drafting after. Recommended: yes. Answers and corrections need no unbuilt Overlord
+  wave; messages need W4's wipe, pause and exclude controls before a lesson may rest on one; building everything
+  together would make the first lessons wait for W3 and W4; messages first would wait the longest.
+- **LS7, the clocks.** A canary skill stops at 90 days unless you renew it with one tap. Your tick to live starts a new
+  clock for every scope: every live skill renews at 45 days on a measured effect, a role or fleet skill graduates or
+  retires 90 days after going live, and a project skill keeps renewing on measure. Recommended: yes. §9.7's count from
+  the first serving would retire a renewed skill the moment it went live; forcing project skills to graduate would
+  retire every one, because none can become core text; no clock at all would serve unmeasured skills indefinitely.
 - **LS8, absorption.** Feedback memory files, then your instructions file's rule sentences, then our adaptations of
   plugin skills, all as proposed lessons; no wholesale plugin copies. Recommended: yes. The memory files are already
   lesson-shaped; wholesale copies would lose upstream fixes and depend on each licence.
@@ -886,6 +976,10 @@ none - a design spec that ships no behaviour; each build pull request carries it
   from something already on the card.
 - **LS11, reviewers and the auditor.** No learned items for them in version 1. Recommended: yes. Their strictness feeds
   the fix rounds the holdout measures; serving them learned items would let the measure move itself.
+- **LS12, the check before serving.** A `start` entry passes Table 5b's check pass in place of §9.7's 60-day replay,
+  and a contradiction it finds is flagged for your review, not retired automatically. Recommended: yes. The replay has
+  nothing to replay for a `start` trigger, which has no past occurrences; no check at all would serve a lesson that
+  contradicts a pinned clause; automatic retirement would act on a judgement of meaning that code cannot make.
 
 ### Later
 
