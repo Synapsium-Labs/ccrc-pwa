@@ -112,8 +112,10 @@ async function openCard(page: Page): Promise<void> {
 }
 
 // Since wave D the header keeps the title, the crumb and the status, and the chips are the overview card's Session section's:
-// the case opens the card and reads the header and the card together, so no chip leaves the rule by moving.
-describe('no chip text is ellipsized, in the header or in the overview card', () => {
+// the case opens the card and reads the header and the card together, so no chip leaves the rule by moving. Since desktop
+// polish wave 229 the session's title is one line, cut with an ellipsis, by design: its box (`.chat-title-text`) is the one
+// text the header cuts, and the case checks it is the only one (review fix round 1, F8).
+describe('no chip text is ellipsized, in the header or in the overview card; the session title alone is cut', () => {
   for (const view of views([360, 390, 899, 900, 1280, 1920])) {
     for (const session of [WS, MAIN]) {
       it(`${named(view)}, ${session.workspace === null ? 'a main checkout' : 'a workspace'}`, async () => {
@@ -123,9 +125,14 @@ describe('no chip text is ellipsized, in the header or in the overview card', ()
           const faults = await page.evaluate(() => {
             const out: string[] = [];
             const texts = document.querySelectorAll<HTMLElement>(
-              '.chat-head .status-line, .chat-head .status-line-lead, .chat-head .status-line-name, .chat-head .chat-title, '
+              '.chat-head .status-line, .chat-head .status-line-lead, .chat-head .status-line-name, '
               + '.chat-head .chat-crumb, #overview .metachip-text, #overview [data-section="session"] .chip',
             );
+            // The title's box is the header's one ellipsis: any other text in the header that clips with one is a fault.
+            const cuts = [...document.querySelectorAll<HTMLElement>('.chat-head *')]
+              .filter((e) => getComputedStyle(e).textOverflow === 'ellipsis' && getComputedStyle(e).overflowX !== 'visible')
+              .map((e) => e.className.toString().split(' ')[0]);
+            if (cuts.join(' ') !== 'chat-title-text') out.push(`the header's ellipses are [${cuts.join(', ')}], not the title's alone`);
             for (const el of texts) {
               const name = `${el.className.toString().split(' ')[0]} "${(el.textContent ?? '').slice(0, 24)}"`;
               const cs = getComputedStyle(el);

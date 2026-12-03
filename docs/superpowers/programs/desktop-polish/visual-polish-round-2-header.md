@@ -22,7 +22,7 @@ it goes completely. And the session's title is one line.
 | The hover title is on the title's box, not the heading | One accessible name, read once. The heading keeps no `title` and no description, which the session-polish case pins. |
 | The status still wraps; the badge can move that wrap | The badge never adds a line of its own. Its width can move the status under the title for a band of 2 to 5 name lengths per view (out of the sweep's 130), where a worker's status with the same name still fits beside it. The sweep allows exactly that case, measured as the status being on its own row, and caps it at 6 names per view. This reading went to the coordinator for a ruling. |
 | The title's cut is registered in the shape census, not reshaped to dodge it | The title's box is the `truncate` idiom as a shrinking flex item (`flex: 0 1 auto`, `min-width: 0`, the clip and the ellipsis), and the shape census (`test/shape-census.test.ts`) clusters it with the other rules of that idiom. The first push did not register it, and the PR's fast run went red there: the new rule seeded a cluster of its own and pulled the workbench tab title out of the plain `truncate` entry. The census asks for such a cluster to be registered with its reason, as "DIFFERENT THINGS". So the plain entry drops the tab title, and the shrinking-flex entry takes the session title and the tab title, with the reason. No declaration of the rule is redundant: its `flex` undoes `.chat-title > *` (`flex: none`) for the title alone. A first idea, to drop that `flex` by narrowing the never-shrink selector, would only have slipped the rule under the census's four-declaration floor, so it was not taken. |
-| The refusal-copy case opens the PR sheet through the command | That case is about the archive-conflict sheet, not the door. The card's PR section is not drawn at a phone's width, so the command is the one route at all four widths. |
+| The refusal-copy case opens the PR sheet through the command | That case is about the archive-conflict sheet, not the door. At a phone's width the card's PR section sits in the overview sheet, closed until it is opened, so the command is the one route the case takes the same way at all four widths. |
 
 ## 3. Red first
 
@@ -39,7 +39,7 @@ below.
 | 1 | The PR entry back in the ⋯ menu | `session-menu-pin.test.ts` | red, 15 failed |
 | 1 | The same | `header.test.tsx`, the no-PR-door describe | red, 4 failed |
 | 2 | A PR door back in the header's doors | `header.test.tsx`, the no-PR-door describe | red, 6 failed |
-| 3 | The `title` attribute dropped from the title's box | `header.test.tsx` | red, 2 failed |
+| 3 | The `title` attribute dropped from the title's box | `header.test.tsx` and `coordinator-badge.test.tsx` | red, 4 failed (2 in each; the review's count) |
 | 4 | `white-space: nowrap` dropped from `.chat-title` | `coordinator-badge.test.tsx` | red, 1 failed |
 | 5 | The badge's `margin-block-start` dropped | `coordinator-badge.test.tsx` | red, 1 failed |
 | 6 | A header-only PR cap rule back in the sheet | `header.test.tsx`, the CSS case | red, 1 failed |
@@ -97,3 +97,41 @@ Each file ran alone through the fleet test runner (`--local`, `--maxWorkers=2`),
   (33), `lanes-row` (89), `overview-card` (50) and `overview-phone` (18): all green.
 
 No colour token, theme seed, font, package, brand primitive or animation changed; `tokens.css` is untouched.
+
+## 7. Review fix round 1
+
+The review found one test that could not fail and two consequences of the design row that the first round did not
+name. The coordinator ruled all three to be fixed in this PR, with four small ones; two were carried (a very long project
+name squeezing the title in Instrument, and the height table as a guard).
+
+| Finding | What changed |
+|---|---|
+| A test that could not fail | The two "stays open when the header unmounts" cases (`session-flows.test.tsx`) read the header's absence through a role query, which an open modal sheet hides from: it answered null with the header still mounted. They now read the mount itself (`.chat-head`), and check it is there before the click. |
+| A cut title on touch | Touch has no hover, so the title's box is now a real button (`HeaderTitleText`). A tap, a click, Enter or Space shows the whole title, wrapped, and the next cuts it to one line again; `aria-expanded` says which, and the hover title stays. The header grows only while the title is open. A new session starts cut: the session screen mounts afresh for another session, and the state is also keyed on the crumb and title. In `chat.css`: text starts at the line's start, the focus ring is drawn inside the button because the heading clips, and the open title wraps and breaks wherever it must. |
+| A PR with no number | The header's door drew every PR state; without it, a state the console has not read yet (`unchecked`) or could not read (`unknown`) showed nowhere. The overview card's PR section now draws those as one row: the sheet's own words (a failed read's reason and retry time among them) and a door named Check or Retry, which opens the PR sheet as the cap does (`prRowAction` in `prCap.ts`, `PrSection.tsx`). No PR yet (`none`, `no-commits`) still draws nothing, and a failed read that kept its number still draws the cap. The door is at least 44 px across as well as down (`inspector.css`). |
+| Small ones | The one-line browser cases now prove the title is cut (its text wider than its box), for a worker's title as well. The session-header case that forbids an ellipsis names the title as the one text cut by design, and checks that its box is the header's only ellipsis. The two sentences that said the card's PR section is not drawn on a phone now say it sits in the closed overview sheet there. The mutant table counts the badge suite's two cases. |
+
+One choice: the title's button is as tall as its line, not 44 px (18.75 px measured, `--fs-base` at `--lh-tight`). A
+44 px button would make the closed header taller, and the ruling lets it grow only while the title is open. It spans the
+title's whole width. The control census (`control-census.test.ts`) asked for both new buttons: the card's Check or Retry
+is registered as TOKEN (`.insp-link` declares the floor), the title's button as UNDER with that measurement, and the
+census's count of UNDER controls goes from 7 to 8.
+
+The browser case reads the title's state only once it has changed (`expect.poll`), because a read in the same tick as a
+key press once found Space not yet applied.
+
+Red first: the new unit cases failed on the first round's source (the PR row 3 of 4, the title's button and its rules 2 of
+2), and the new browser cases failed 4 of 4 at 390 and 1280 in both skins (the title was a plain box). The cut check
+already passed there, and is proved by its mutant below.
+
+| Mutant (scratch clone, each restored) | Guard | Result |
+|---|---|---|
+| The header never unmounts | `session-flows.test.tsx`, both unmount cases | red, 2 failed |
+| The title's box never shrinks (`flex: 0 0 auto`, still four declarations) | the session-polish one-line cases | red, 16 failed |
+| The title's ellipsis becomes `clip` | the session-header no-ellipsis cases | red, 48 failed |
+| `prRowAction` answers nothing | `inspector.test.tsx` | red, 3 failed |
+| `prRowAction` answers Check for no PR yet | `inspector.test.tsx`, the empty sections case | red, 1 failed |
+| The open title kept across sessions | `header.test.tsx` | red, 1 failed |
+
+Pictures of the header with the title closed and open, at 390 and 1280 in both skins, are kept under the worker's temp
+root, never committed; the first round's pictures are the before.
