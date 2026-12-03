@@ -1658,8 +1658,8 @@ function whereCarrierOk(c: unknown): boolean {
 /** The `docs-where` fields the route sends (W88, spec 2026-12-02 section 2.1): the echoed project, section and path
  *  (their grammars; the ADAPTER holds them equal to the ask), `default` null or a qualified served ref, a commit and a
  *  boolean, `carriers` null exactly when `skipped` is `default-carries`, never more than `DOCS_WHERE_MAX_LISTED` rows each
- *  `whereCarrierOk`, five whole counts, and a boolean `bounded`; and, only when present, a whole `counts.unmeasured` and a
- *  boolean `shallow`. */
+ *  `whereCarrierOk`, five whole counts, and a boolean `bounded`; and, only when present, a whole `counts.unmeasured`, which
+ *  when above zero needs `bounded` true, and a boolean `shallow`. */
 function whereShapeOk(w: AnswerRecord): boolean {
   const project = own(w, 'project');
   const section = own(w, 'section');
@@ -1685,9 +1685,12 @@ function whereShapeOk(w: AnswerRecord): boolean {
   // `counts.unmeasured` and `shallow` are additive (W88 fix round 1): an older ccd omits them, a present one must be whole.
   const unmeasured = isRecord(counts) ? own(counts, 'unmeasured') : undefined;
   const shallow = own(w, 'shallow');
+  const bounded = own(w, 'bounded');
+  // An unmeasured check makes the answer bounded (fix round 2 F5): ccd's rule, believed here, so an answer that counts one
+  // and says it is not bounded is refused rather than read as a whole list.
   return isRecord(counts) && ['refs', 'checked', 'unaddressable', 'sides', 'touched'].every((k) => wholeCount(own(counts, k)))
     && (unmeasured === undefined || wholeCount(unmeasured)) && (shallow === undefined || typeof shallow === 'boolean')
-    && typeof own(w, 'bounded') === 'boolean';
+    && typeof bounded === 'boolean' && (unmeasured === undefined || unmeasured === 0 || bounded);
 }
 
 /** The index field W3 reads: `projects`, an array of plain objects. */

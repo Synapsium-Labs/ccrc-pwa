@@ -10,7 +10,7 @@ import { CCD_ARGV, DOCS_CAP, DOCS_SECTIONS_CAP, DOCS_WHERE_CAP, type CcdArgv } f
 import type { CcdResult, CcdRunner } from '../src/lifecycle.js';
 import { ccdDocsReader } from '../src/docs/ccdsource.js';
 import { docsAnswerShape } from '../src/docs/policy.js';
-import { DOCS_WHERE_MAX_LISTED, DOCS_CCD_FAILURES, type DocsWhereCarrier } from '../../shared/docs.js';
+import { DOCS_REF_MAX_CHARS, DOCS_WHERE_MAX_LISTED, DOCS_CCD_FAILURES, type DocsWhereCarrier } from '../../shared/docs.js';
 
 function recorder(answer: CcdResult): { run: CcdRunner; calls: string[][] } {
   const calls: string[][] = [];
@@ -151,7 +151,8 @@ describe('docsAnswerShape for docs-where (B1 L0 shape case)', () => {
   });
   it('F2: counts.unmeasured and shallow are additive: absent passes, a whole count and a boolean pass, anything else is refused', () => {
     const counts = (more: Record<string, unknown>) => ({ refs: 3, checked: 3, unaddressable: 0, sides: 0, touched: 1, ...more });
-    expect(docsAnswerShape('docs-where', okAnswer({ counts: counts({ unmeasured: 2 }), shallow: true }))).toEqual({ ok: true });
+    expect(docsAnswerShape('docs-where', okAnswer({ counts: counts({ unmeasured: 2 }), shallow: true, bounded: true })))
+      .toEqual({ ok: true });
     expect(docsAnswerShape('docs-where', okAnswer({ counts: counts({ unmeasured: 0 }), shallow: false }))).toEqual({ ok: true });
     for (const bad of [-1, 1.5, '1', null, true]) {
       expect(docsAnswerShape('docs-where', okAnswer({ counts: counts({ unmeasured: bad }) })), String(bad)).toMatchObject(MALFORMED);
@@ -172,6 +173,27 @@ describe('docsAnswerShape for docs-where (B1 L0 shape case)', () => {
     expect(ok('origin/branch-a', 'refs/heads/branch-a')).toMatchObject(MALFORMED);
     expect(ok('branch-a', 'refs/remotes/origin/branch-b')).toMatchObject(MALFORMED);
     expect(ok('xorigin/branch-a', 'refs/remotes/origin/branch-a')).toMatchObject(MALFORMED);
+    // Fix round 2 F4: a prefix of exactly seven characters that is not `origin/` never takes the arm, so a guard that
+    // tests no prefix, or `origin` without its slash, is told apart from the real one.
+    expect(ok('originxbranch-a', 'refs/remotes/origin/branch-a')).toMatchObject(MALFORMED);
+    expect(ok('abcdefgbranch-a', 'refs/remotes/origin/branch-a')).toMatchObject(MALFORMED);
+  });
+  it('F3: an origin/<rest> name past the bare grammar\'s length is refused by the name check alone (M5)', () => {
+    const rest = 'b'.repeat(195);   // the served ref's branch part (195) is inside the grammar; the name (202) is not
+    expect(rest.length + 'origin/'.length).toBeGreaterThan(DOCS_REF_MAX_CHARS);
+    expect(docsAnswerShape('docs-where', okAnswer({ carriers: [carrier({ name: `origin/${rest}`, served: `refs/remotes/origin/${rest}` })] })))
+      .toMatchObject(MALFORMED);
+    // CONTROL: the same arm with a rest the name check admits is believed.
+    const short = 'b'.repeat(190);
+    expect(docsAnswerShape('docs-where', okAnswer({ carriers: [carrier({ name: `origin/${short}`, served: `refs/remotes/origin/${short}` })] })))
+      .toEqual({ ok: true });
+  });
+  it('F5: an answer that counts an unmeasured check is bounded; one that says otherwise is refused', () => {
+    const counts = (unmeasured: number) => ({ refs: 3, checked: 3, unaddressable: 0, sides: 1, touched: 1, unmeasured });
+    expect(docsAnswerShape('docs-where', okAnswer({ counts: counts(1), bounded: false }))).toMatchObject(MALFORMED);
+    expect(docsAnswerShape('docs-where', okAnswer({ counts: counts(3), bounded: false }))).toMatchObject(MALFORMED);
+    expect(docsAnswerShape('docs-where', okAnswer({ counts: counts(1), bounded: true }))).toEqual({ ok: true });
+    expect(docsAnswerShape('docs-where', okAnswer({ counts: counts(0), bounded: false }))).toEqual({ ok: true });
   });
 });
 
