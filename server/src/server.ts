@@ -3143,7 +3143,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // token's. `origin` is `CCRC_ORIGIN` as set, never its localhost default: the callback mode refuses `origin-unset` without it.
   registerKitOAuthRoutes(app, {
     gate: accountGate, session: () => kitOAuth,
-    origin: () => (process.env.CCRC_ORIGIN ? deps.cfg.origin : null),
+    origin: () => (deps.cfg.originSet ? deps.cfg.origin : null),
     homes: async () => {
       const c = await readHomeCensus(deps.runCcd, deps.fleetState);
       return c.kind === 'read' ? c.line.homes : null;

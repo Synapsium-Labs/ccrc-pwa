@@ -365,6 +365,12 @@ export interface CcrcConfig {
    */
   origin: string;
   /**
+   * Whether `CCRC_ORIGIN` was set (non-empty), so {@link origin} is the operator's and not its localhost default. The one owner
+   * of that fact (review 4749 F13): the console sign-in's callback mode reads it through the injected config, and refuses
+   * `origin-unset` when it is false, rather than read the environment a second time.
+   */
+  originSet: boolean;
+  /**
    * The artifact tier's config (native Docs HTML artifacts X5, spec §2.3), decided ONCE here by `artifactConfig` from
    * `CCRC_ARTIFACT_ORIGIN`, `CCRC_ARTIFACT_CONTENT_ORIGIN`, `CCRC_ARTIFACT_PORT` and `CCRC_EXPOSE_MODE` beside {@link origin}
    * and {@link port}. ALL OR NOTHING: all three keys present and valid is `on`; anything else is `off` with a word, never a
@@ -581,6 +587,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CcrcConfig {
   const dispatchAbandonMs = dispatchAbandonMsOf(env.CCRC_DISPATCH_ABANDON_MS);
   // Hoisted for the `port`/`origin` reason above: the console origin is read by `origin` and by the artifact decision.
   const consoleOrigin = env.CCRC_ORIGIN || `http://localhost:${port}`;
+  // Read beside the line above, with the same `||` sense: a bare `CCRC_ORIGIN=` line is unset (review 4749 F13).
+  const consoleOriginSet = Boolean(env.CCRC_ORIGIN);
   const artifact = artifactConfig(
     {
       origin: env.CCRC_ARTIFACT_ORIGIN, content: env.CCRC_ARTIFACT_CONTENT_ORIGIN,
@@ -666,6 +674,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CcrcConfig {
     // refuses with an opaque `SecurityError` and no server-side trace.
     rpId: env.CCRC_RP_ID || 'localhost',
     origin: consoleOrigin,
+    originSet: consoleOriginSet,
     artifact,
     passkeysPath: env.CCRC_PASSKEYS_PATH || defaultPasskeysPath(home),
   };
