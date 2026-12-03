@@ -20,7 +20,8 @@
 //     (fix round 1, review 4487 F6; wave C, C0, review 4502 F-A);
 //   - wave H (spec §2.7): at a desk the card is a panel, rounded with an edge, inset by the spacing scale inside the
 //     column's 320 px track (so the chat's box does not move) and from the float's edges;
-//   - wave 223 (review 4699 L3-1): a card mail row's icon and its cut sender stay on one line, at 11, 39 and 90 characters;
+//   - wave 223 (review 4699 L3-1) and wave 224 (review 4729 N6, N5): a card mail row's icon, its cut sender, its kind and
+//     its subject stay on one line, at 11, 39 and 90 characters, in the column at 1440 and in the float at 1280;
 //   - "the Overview button's word sits beside its glyph" at a desk (`chat.css`'s `.chat-head .keycap--overview`), and
 //     "under touch emulation it is at least 44 px".
 //
@@ -70,6 +71,32 @@ const LONG_PATH = `/w/project-a/notes/${'abcdefghij'.repeat(12)}.md`;
 /** Wave 223 (review 4699 L3-1): a sender of 39 characters, about the longest id in use, where the review's lens put the
  *  wrap threshold. */
 const MID_SENDER = 'lane-a-project-a-the-longest-session-id-today'.slice(0, 39);
+/** The card's senders the row-line read names: a short one, about the longest id in use, and one far past it. */
+const ROW_SENDERS = ['coordinator', MID_SENDER, LONG_SENDER];
+/** Wave 224 (review 4729 N6, the coordinator's ruling; spec §2.7, each list row is one line): each named sender's card mail
+ *  row keeps its icon, its sender, its kind and its subject's first box on one line, the sender cut. Wave 223's measure
+ *  (review 4699 L3-1), extended from the sender to the kind and the subject: the icon's middle lies inside each part's box
+ *  (a part wrapped below the icon stands a whole line lower, measured 24 px at 1440). Not their tops within a pixel: the
+ *  icon is centred on the line, so on one line its top stands 1.8 px off the sender's (measured, both skins). Passed whole
+ *  to `page.evaluate`, so it names nothing outside itself; the column and the float both read it (review 4729 N5). */
+const rowLines = (senders: string[]): string[] => {
+  const card = document.getElementById('overview')!;
+  return senders.map((name) => {
+    const from = [...card.querySelectorAll<HTMLElement>('.mail-strip-from')].find((e) => e.textContent === name);
+    const row = from?.closest('.mail-strip-row');
+    const icon = row?.querySelector('.mail-strip-icon');
+    if (from === undefined || row == null || icon == null) return `${name.length}: not drawn`;
+    const i = icon.getBoundingClientRect();
+    const mid = (i.top + i.bottom) / 2;
+    const off = (['from', 'kind', 'subject'] as const).flatMap((part) => {
+      const el = row.querySelector(`.mail-strip-${part}`);
+      if (el === null) return [`${part} not drawn`];
+      const b = el.getBoundingClientRect();
+      return mid >= b.top && mid <= b.bottom ? [] : [`${part}: icon middle ${(mid - b.top).toFixed(1)} px from its top`];
+    });
+    return off.length === 0 ? `${name.length}: one line` : `${name.length}: ${off.join(', ')}`;
+  });
+};
 const tallFrames = (id: string): object[] => [
   backlogFrame(EVENTS),
   { type: 'tasks', tasks: Array.from({ length: 30 }, (_, i) => ({
@@ -349,6 +376,10 @@ describe('the column across visits, the pane and the reader (from the rail file,
         // scroll rather than leaning on the column case's.
         expect(await page.evaluate(() => { const c = document.getElementById('overview')!; return c.scrollWidth - c.clientWidth; }),
           'the float does not scroll sideways').toBe(0);
+        // Wave 224 (review 4729 N5): the float's rows are one line too, measured rather than read off the column's case.
+        expect(await page.evaluate(rowLines, ROW_SENDERS),
+          'each float row\'s icon, sender, kind and subject share a line, a 39- and a 90-character sender too')
+          .toEqual(['11: one line', '39: one line', '90: one line']);
         const o = await measure(page);
         const content = await page.evaluate(() => document.getElementById('overview')!.scrollHeight);
         expect(content, 'not vacuous: the card is taller than the room above the composer')
@@ -508,7 +539,7 @@ describe('the sections fold from their headings (wave H)', () => {
           await page.waitForFunction((n) => document.querySelectorAll(n.sel).length < n.was, { sel: closedFold, was });
         }
         await page.waitForTimeout(200);
-        const m = await page.evaluate(({ sender, senders }) => {
+        const m = await page.evaluate(({ sender }) => {
           const card = document.getElementById('overview')!;
           const grown: string[] = [];
           for (let el: Element | null = card.parentElement; el !== null; el = el.parentElement) {
@@ -542,24 +573,26 @@ describe('the sections fold from their headings (wave H)', () => {
               const s = strip.getBoundingClientRect();
               return s.top <= rows[0]!.getBoundingClientRect().top + 1 && s.bottom >= rows.at(-1)!.getBoundingClientRect().bottom - 1;
             })(),
+            // Wave 224 (review 4729 N4): nor does anything between the Mail section's body and the strip clip it. A box's
+            // bounds ignore a clip, so `stripHolds` cannot see one above the strip: no element from the body down to the
+            // strip has a max-height with an overflow other than visible.
+            clipped: (() => {
+              const body = card.querySelector('.insp-section[data-section="mail"] > .insp-body');
+              if (strip === null || body === null || !body.contains(strip)) return ['no mail body round the strip'];
+              const out: string[] = [];
+              for (let el: Element | null = strip; el !== null; el = el === body ? null : el.parentElement) {
+                const s = getComputedStyle(el);
+                if (s.maxHeight !== 'none' && (s.overflowX !== 'visible' || s.overflowY !== 'visible')) {
+                  out.push(`${el.tagName.toLowerCase()}.${[...el.classList].join('.')} ${s.maxHeight} ${s.overflowY}`);
+                }
+              }
+              return out;
+            })(),
             senderCut: from === undefined ? null : from.scrollWidth > from.clientWidth,
-            // Wave 223 (review 4699 L3-1): each named sender's row keeps its icon and its sender on one line: the icon's
-            // middle lies inside the sender's box (a sender wrapped below its icon stands a whole line lower, measured 24 px
-            // at 1440). Not their tops within a pixel: the icon is centred on the line, so on one line its top stands 1.8 px
-            // off the sender's (measured, both skins).
-            iconLine: senders.map((name) => {
-              const f = [...card.querySelectorAll<HTMLElement>('.mail-strip-from')].find((e) => e.textContent === name);
-              const icon = f?.closest('.mail-strip-row')?.querySelector('.mail-strip-icon');
-              if (f === undefined || icon == null) return `${name.length}: not drawn`;
-              const i = icon.getBoundingClientRect();
-              const s = f.getBoundingClientRect();
-              const mid = (i.top + i.bottom) / 2;
-              return mid >= s.top && mid <= s.bottom
-                ? `${name.length}: one line` : `${name.length}: icon middle ${(mid - s.top).toFixed(1)} px from the sender's top`;
-            }),
             paths: card.querySelectorAll('.mail-strip-artifacts li').length,
           };
-        }, { sender: LONG_SENDER, senders: ['coordinator', MID_SENDER, LONG_SENDER] });
+        }, { sender: LONG_SENDER });
+        const lines = await page.evaluate(rowLines, ROW_SENDERS);
         expect(m.closed, 'every fold opened: nothing is left folded').toBe(0);
         expect(m.hidden, 'not vacuous: hidden descriptions in the card').toBeGreaterThan(4);
         expect(m.content, 'not vacuous: the card is longer than its room').toBeGreaterThan(m.room);
@@ -570,7 +603,8 @@ describe('the sections fold from their headings (wave H)', () => {
         expect(m.stripTall, 'not vacuous: the open mail list is taller than the chat strip\'s cap (320 px)').toBeGreaterThan(320);
         expect(m.scrollers, 'the open mail list has no inner scroller').toEqual([]);
         expect(m.stripHolds, 'the open mail list stands round every row, no inner cap').toBe(true);
-        expect(m.iconLine, 'each row\'s icon and sender share a line, a 39- and a 90-character sender too')
+        expect(m.clipped, 'nothing from the Mail section\'s body down to the strip clips it').toEqual([]);
+        expect(lines, 'each row\'s icon, sender, kind and subject share a line, a 39- and a 90-character sender too')
           .toEqual(['11: one line', '39: one line', '90: one line']);
         expect(m.wide, 'no mail row, sender, path list, nor the strip, runs past the card').toBe(0);
         expect(m.sideways, 'the card does not scroll sideways').toBe(0);
@@ -603,13 +637,14 @@ describe('the sections fold from their headings (wave H)', () => {
           const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
           // Wave 223 (review 4699 T4): the mark's own opacity is not enough, since a container at opacity 0 leaves it at 1
           // and still hit by `elementFromPoint`: every box from the mark up to the root multiplies in. And its ink is
-          // set against the ground it is drawn on, the nearest box with a background, not its own (transparent) one.
+          // set against the ground round it, the nearest box ABOVE the mark with a background (wave 224, review 4729 N3:
+          // the mark's own background, its `--bg-surface` chip, is what `inked` already reads), and is not see-through.
           let opacity = 1;
           for (let el: Element | null = mark; el !== null; el = el.parentElement) {
             opacity *= Number(getComputedStyle(el).opacity);
           }
           let ground = 'rgba(0, 0, 0, 0)';
-          for (let el: Element | null = mark; el !== null; el = el.parentElement) {
+          for (let el: Element | null = mark.parentElement; el !== null; el = el.parentElement) {
             const bg = getComputedStyle(el).backgroundColor;
             if (bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') { ground = bg; break; }
           }
