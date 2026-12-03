@@ -13,12 +13,21 @@
 //     it): each note takes the next number, a read records the last number at its start, and a good read keeps the later notes.
 //   - `sheetFor`: the page key whose launch sheet is open. It lives here and not in the offer, because `MockupView` is keyed by a
 //     draft's fingerprint and remounts, and a remount must not close a sheet the operator is using.
+//   - `revoking`: the revoke under way and the sentence a failed one left, by the key of the list that started it (the list's page,
+//     `artifactPageKey`, or `ARTIFACT_INDEX_KEY` for the unscoped list on the Docs index). The store RUNS the revoke (`revoke`), and
+//     the lists only show it, because the desk's Page details panel mounts its list while the panel is open and unmounts it when it
+//     closes (native Docs reader wave 91, item 5): a revoke started there goes on after the close, so its end (the row's forget, the
+//     read again) and its failure's sentence must not belong to a component that is gone, and the list mounted again must find the
+//     revoke still under way (its buttons disabled, no second request) or the sentence. A tap while that key's revoke is under way is
+//     ignored in the store, in the tap's own tick (the disabled state only lands with the next render). One page's revoke never shows
+//     on another page's list.
 // The doors come from `ArtifactDoorsContext`; its default is `api.docs.artifacts`, and tests provide a fake.
 import { createContext, useCallback, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 import { ARTIFACT_OFF_WHYS, type ArtifactListOk, type ArtifactRow } from '../../../../shared/artifacts';
 import { api } from '../../lib/api';
 import { useAuthLost } from '../../lib/auth';
-import type { ArtifactAvailability, ArtifactDoors, ArtifactKnown } from './tier';
+import { artifactNotRevoked } from './listWords';
+import type { ArtifactAnswer, ArtifactAvailability, ArtifactDoors, ArtifactKnown } from './tier';
 
 export type ArtifactListState =
   | { readonly s: 'idle' }
@@ -26,13 +35,21 @@ export type ArtifactListState =
   | { readonly s: 'ok'; readonly avail: ArtifactAvailability; readonly live: readonly ArtifactRow[]; readonly stale: boolean }
   | { readonly s: 'failed' };
 
+/** One list's revoke: under way (`busy`) and/or the sentence its last failed revoke left. A key with neither has no entry. */
+export interface ArtifactRevokeState { readonly busy: boolean; readonly said: string | null }
+
 export interface ArtifactsState {
   readonly list: ArtifactListState;
   readonly sheetFor: string | null;
   /** The capabilities this console minted and has not seen revoked: a stale list that lacks one still lists it. A good read clears
    *  the ones noted before it started. */
   readonly known: readonly ArtifactKnown[];
+  /** The revoke under way and the failure sentence, by list key (`artifactPageKey`, or `ARTIFACT_INDEX_KEY`). */
+  readonly revoking: Readonly<Record<string, ArtifactRevokeState>>;
 }
+
+/** The key of the unscoped list (the Docs index). A page key always holds U+0000, so no page can share it. */
+export const ARTIFACT_INDEX_KEY = 'index';
 
 /** `api.docs.artifacts`, looked up at call time (never at import), so a suite that replaces `api` still imports this module. */
 const API_DOORS: ArtifactDoors = {
@@ -49,7 +66,7 @@ export const ArtifactDoorsContext = createContext<ArtifactDoors>(API_DOORS);
 /** A page's key: its project, section and path, joined by U+0000. */
 export const artifactPageKey = (project: string, section: string, path: string): string => [project, section, path].join('\u0000');
 
-const IDLE: ArtifactsState = { list: { s: 'idle' }, sheetFor: null, known: [] };
+const IDLE: ArtifactsState = { list: { s: 'idle' }, sheetFor: null, known: [], revoking: {} };
 let state: ArtifactsState = IDLE;
 // Bumped by a reset, so a read that started before it never publishes into the next test's store.
 let generation = 0;
@@ -119,6 +136,44 @@ async function read(doors: ArtifactDoors): Promise<void> {
   }
 }
 
+/** Sets one key's revoke state; a state with nothing to show (not busy, no sentence) removes the key's entry. */
+function setRevoking(key: string, next: ArtifactRevokeState): void {
+  const rest = Object.fromEntries(Object.entries(state.revoking).filter(([k]) => k !== key));
+  publish({ ...state, revoking: next.busy || next.said !== null ? { ...rest, [key]: next } : rest });
+}
+
+/** Runs one revoke door for the list `key`, then reads the list again; a failed answer keeps the rows and stores its sentence under
+ *  the key. A revoke already under way for the key makes this a no-op (`false`), checked before anything awaits, so two taps in one
+ *  tick send one request. It runs to its end whether or not a list is mounted: `ended` (forget what was revoked) and the read
+ *  again happen either way. Answers `true` only when the revoke ended and the list was read again, so a caller still mounted can
+ *  move focus. */
+async function runRevoke(
+  doors: ArtifactDoors, key: string, door: () => Promise<ArtifactAnswer<unknown>>, plain: string, ended: () => void,
+): Promise<boolean> {
+  if (state.revoking[key]?.busy) return false;
+  const mine = generation;
+  setRevoking(key, { busy: true, said: null });
+  let answer: ArtifactAnswer<unknown> | null = null;
+  try {
+    answer = await door();
+  } catch {
+    // A door never rejects for a server answer; a defect says the plain sentence and leaves the rows.
+  }
+  if (mine !== generation) return false;
+  let said: string | null = null;
+  let done = false;
+  try {
+    if (answer !== null && answer.s === 'ok') {
+      ended();
+      await read(doors);
+      done = true;
+    } else said = artifactNotRevoked(answer, plain);
+  } finally {
+    if (mine === generation) setRevoking(key, { busy: false, said });
+  }
+  return done && mine === generation;
+}
+
 /** Puts the store back as a fresh page load has it. For tests. */
 export function resetArtifactsForTest(): void {
   generation += 1;
@@ -145,6 +200,10 @@ export interface UseArtifacts {
   /** Forgets one noted capability (its revoke ended) or every one (Revoke all ended). */
   forgetKnown(id: string): void;
   forgetAllKnown(): void;
+  /** Runs a revoke door for the list `key` (`artifactPageKey`, or `ARTIFACT_INDEX_KEY`): ignored while that key's revoke is under
+   *  way, `ended` on success, then reads again; a failure's sentence is stored under the key (`plain` when the door threw). Answers
+   *  true when it ended and the list was read again. It goes on after the caller unmounts. */
+  revoke(key: string, door: () => Promise<ArtifactAnswer<unknown>>, plain: string, ended: () => void): Promise<boolean>;
 }
 
 export function useArtifacts(): UseArtifacts {
@@ -186,5 +245,9 @@ export function useArtifacts(): UseArtifacts {
     notedAt.clear();
     publish({ ...state, known: [] });
   }, []);
-  return { state: now, refresh, ensureFresh, openSheet, closeSheet, noteMinted, forgetKnown, forgetAllKnown };
+  const revoke = useCallback(
+    (key: string, door: () => Promise<ArtifactAnswer<unknown>>, plain: string, ended: () => void) => runRevoke(doors, key, door, plain, ended),
+    [doors],
+  );
+  return { state: now, refresh, ensureFresh, openSheet, closeSheet, noteMinted, forgetKnown, forgetAllKnown, revoke };
 }

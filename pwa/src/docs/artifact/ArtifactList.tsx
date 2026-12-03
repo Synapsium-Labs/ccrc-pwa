@@ -11,18 +11,25 @@
 // the status line, so a revoke tap never clears it, and the next good read does. A stale list is drawn even with no row in scope
 // (the sentence and Revoke all stay), drops the "in all" count (it would be short), and lists, after the rows, every capability this
 // console minted that the list last read lacks (`artifactUnlisted`), by page and short id with its own Revoke and never its URL.
-// A tap while a revoke is under way is ignored (a ref, set in the tap itself, since the disabled state only lands with the next render). After a revoke that ended, focus
-// moves to the list's heading, which the dropped row's button no longer holds.
-import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+// The revoke under way and a failed revoke's sentence are NOT this component's state: the artifact store runs the revoke and holds
+// both by this list's key (the page's `artifactPageKey`, or one fixed key for the unscoped list), and the list only shows them
+// (Revoke and Revoke all disabled, the sentence in the status line). The reason is the desk: the Docs page's Page details panel
+// mounts this list only while it is open, so a revoke started there must outlive the list. Closed and opened again, the list finds
+// the revoke still under way, with its buttons disabled and no second request possible, or the sentence a failure left; a
+// success while it was closed has already read the list again. A tap while that key's revoke is under way is ignored by the
+// store, in the tap's own tick, since the disabled state only lands with the next render. One page's revoke shows on no other
+// page's list. After a revoke that ended, a list still mounted moves focus to its heading, which the dropped row's button no
+// longer holds.
+import { useContext, useEffect, useId, useRef, type ReactNode } from 'react';
 import { Button, useNow } from '@overlord/ui';
 import type { ArtifactRow } from '../../../../shared/artifacts';
 import { fillSentence } from '../docsText';
 import type { ArtifactAnswer, ArtifactKnown } from './tier';
 import {
-  ARTIFACT_LIST_FRESH_MS, ARTIFACT_LIST_TEXT, artifactNamesProject, artifactNotRevoked, artifactPageName, artifactRevokeLabel,
+  ARTIFACT_LIST_FRESH_MS, ARTIFACT_LIST_TEXT, artifactNamesProject, artifactPageName, artifactRevokeLabel,
   artifactRowsFor, artifactShortId, artifactUnlisted, artifactWhen, type ArtifactListScope,
 } from './listWords';
-import { ArtifactDoorsContext, useArtifacts } from './useArtifacts';
+import { ARTIFACT_INDEX_KEY, ArtifactDoorsContext, artifactPageKey, useArtifacts } from './useArtifacts';
 
 /** How often the relative times are drawn again: a minute is the finest word they hold. */
 const TICK_MS = 60000;
@@ -75,14 +82,11 @@ function UnlistedView(p: {
 }
 
 export function ArtifactList(p: { readonly scope?: ArtifactListScope }): ReactNode {
-  const { state, refresh, ensureFresh, forgetKnown, forgetAllKnown } = useArtifacts();
+  const { state, ensureFresh, forgetKnown, forgetAllKnown, revoke } = useArtifacts();
   const doors = useContext(ArtifactDoorsContext);
   const now = useNow(TICK_MS);
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const underWay = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<string | null>(null);
   useEffect(() => { ensureFresh(ARTIFACT_LIST_FRESH_MS); }, [ensureFresh]);
   if (state.list.s !== 'ok') return null;
   const live = state.list.live;
@@ -92,28 +96,14 @@ export function ArtifactList(p: { readonly scope?: ArtifactListScope }): ReactNo
   // While the list is stale it may lack a link this console minted: those are listed too, until a good read settles them.
   const unlisted = stale ? artifactUnlisted(state.known, live, p.scope) : [];
 
-  /** Runs one revoke door, then reads the list again; a failed answer keeps the rows and says its sentence. */
+  // The revoke under way and its failure sentence are the store's, by this list's key: the list only shows them.
+  const key = p.scope === undefined ? ARTIFACT_INDEX_KEY : artifactPageKey(p.scope.project, p.scope.section, p.scope.path);
+  const busy = state.revoking[key]?.busy ?? false;
+  const said = state.revoking[key]?.said ?? null;
+  /** Asks the store to run one revoke door; when it ended and this list is still mounted, focus moves to the heading (`ref` is
+   *  null once the list has unmounted). */
   const run = async (door: () => Promise<ArtifactAnswer<unknown>>, plain: string, ended: () => void): Promise<void> => {
-    if (underWay.current) return;
-    underWay.current = true;
-    setBusy(true);
-    setSaid(null);
-    let answer: ArtifactAnswer<unknown> | null = null;
-    try {
-      answer = await door();
-    } catch {
-      // A door never rejects for a server answer; a defect says the plain sentence and leaves the rows.
-    }
-    try {
-      if (answer !== null && answer.s === 'ok') {
-        ended();
-        await refresh();
-        heading.current?.focus();
-      } else setSaid(artifactNotRevoked(answer, plain));
-    } finally {
-      underWay.current = false;
-      setBusy(false);
-    }
+    if (await revoke(key, door, plain, ended)) heading.current?.focus();
   };
 
   const named = artifactNamesProject(p.scope);
