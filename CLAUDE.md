@@ -180,8 +180,8 @@ real values: `deploy/reference-fleet.md` (gitignored).
   billing and continuity facts that relax a serviceability gate; it is an accident guard there too. **Switching
   accounts and the auto-swap are never refused** (the operator's ruling of 2026-10-19): `ccd swap-self`, `ccd prefer`,
   `ccd swap` in every form, `POST /api/sessions/:id/swap`, `ccrc account roster`, `printenv <NAME>` and the reads
-  around a move stay open (`server/test/fixtures/account-deny/must-allow.json`). Every verb in this bullet holds under
-  its new name too: the mutating `overlord account` subs and `ovd account-pane` are refused alike, and `ovd swap-self`,
+  around a move stay open (`server/test/fixtures/account-deny/must-allow.json`). Every verb in this bullet that has a new name holds
+  under it too: the mutating `overlord account` subs and `ovd account-pane` are refused alike, and `ovd swap-self`,
   `ovd prefer`, `ovd swap` and `overlord account roster` stay open.
 - **NEVER touch tmux, `~/.cc-sessions`, `~/.cc-limits`, or `claude-session@*.service` directly.** Each unit is a
   long-lived `ccd supervise`; killing/overwriting one out of band breaks the live fleet. ONE scoped exception
@@ -607,7 +607,7 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   and they cannot tell a fixture `HOME` from the live one, so a child's `HOME=<fixture> ./ccd/ccd ws-add` is refused
   too: a worker exercises `ws-add` through the test harness (`makeCcdHarness`), whose calls no hook sees.
 - **No session runs `ccd kit-run` or `ccrc run`, nor `ovd kit-run` or `overlord run`** (Kit W3 PR B): the person's hand run with the plain role's kit, from
-  their own terminal. Both refuse inside a Claude Code session (`CLAUDECODE` set), `overlord run` also without a terminal
+  their own terminal. Each refuses inside a Claude Code session (`CLAUDECODE` set), `ccrc run` and `overlord run` also without a terminal
   and inside a `cc-*` pane (`_ccrc_operator_only`): speed bumps, not walls. A dispatched child is also refused `ccd
   kit-run` by its deny file (`CHILD_SCOPE_DENY_CCD_VERBS`, `shared/api.ts`) and the hook's `CCD_KITRUN_RE`, with the
   same cannot-tell-a-fixture-`HOME` limit as `ws-add`; the tests stub the launcher (`ccd-kit-run.test.ts`).
@@ -779,7 +779,7 @@ ruler, when the single-use key its unattended record was answered and the sha it
 it pending, otherwise), `POST /api/continuity/quiz-status` (each tick's word and trace, which the Shadow lanes card shows and which
 mails the coordinator once per week and stop word) and `POST /api/continuity/quiz-baseline/live` (the programme coordinator's Live
 on a W1a lane once a confirmed baseline exists, attributed and ownership-checked). The record, confirm and status rows of
-`ccrc-api` are the timer's, never a session's: the session hook's quiz arm refuses them, and `ccrc quiz-record` or `overlord quiz-record` (its script too),
+`ccrc-api` (or `overlord-api`) are the timer's, never a session's: the session hook's quiz arm refuses them, and `ccrc quiz-record` or `overlord quiz-record` (its script too),
 on every session, an accident guard as the account arm is (a script file, `bash -c` with an assembled string or another
 interpreter runs past it); `quiz live` stays open. The operator's
 `POST /api/continuity/quiz-runs/:id/withdraw` (a wrong baseline undone, behind the account gate without a step-up, so it refuses

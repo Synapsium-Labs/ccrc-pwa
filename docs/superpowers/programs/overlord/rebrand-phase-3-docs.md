@@ -35,7 +35,8 @@ README was claimed by #4051's run, and #4051 failed its queue run on its own bro
 unknown. The coordinator ruled that this pull request publishes without README (the coordinator's answer to mail 47520): README is
 untouched, the census keeps all of its old command lines as one whole-file keep, `readme-moves-after-4051`, at their
 exact count on main `96d59aec87` (654), and `pools-prose`'s two README literals stay as they are on main. The exact
-count reds any change to README's old command lines until the move lands and drops the keep.
+count reds a change in the number of README's old hits until the move lands and drops the keep; one old command swapped
+for another keeps the number, and stays green (review 4721 F3).
 
 The move is written and reviewed, on a scratch copy of README as #4051 leaves it: every command a person types moved
 (`overlord install`, `doctor`, `expose`, `passwd`, `auth`, `account`, `models`, `codex`, `memory`, `test`, `history`,
@@ -55,7 +56,7 @@ Kept old names are listed in the census's `DOC_KEEPS`, each with its reason and 
 |---|---|---|---|
 | A box that predates the new names or rolls back below them (`ccrc update`, `rollback`, `version`) | 7 | 0 | |
 | A `ccd` verb as the system runs it (`ccd supervise`, `caps`, `coord-pause`) | 3 | 0 | |
-| `ccrc-api`, the client every skill, timer and gateway calls (8 since #4046's gateway line) | 8 | 0 | |
+| `ccrc-api`, the client every skill, timer and gateway calls (8 with #4046's gateway line; 1 since the quiz rows sentence names both clients, review 4721 F1, and its block pairs the other seven) | 1 | 0 | |
 | The agent's argv templates | 0 | 3 | |
 | `readme-moves-after-4051`: README is held until #4051 lands | | | 654 |
 
@@ -70,23 +71,37 @@ it alone excuses, and says why. In CLAUDE.md a hit is also excused when its bloc
 other name, and the SAFETY section is red on a command named under one name only, whichever name, unless a keep says
 why. Every document that names a new command carries the old-names sentence exactly once.
 
-Census counts at the tip (main `173d396206` absorbed): 715 old hits read (README 654, CLAUDE.md 57, agent/CLAUDE.md 3,
-SECURITY.md 1, CONTRIBUTING.md 0) and 40 new (CLAUDE.md 35, SECURITY.md 5); 0 red. The keeps excuse README 654,
-CLAUDE.md 18 and agent/CLAUDE.md 3; CLAUDE.md's other 39 old hits are paired with their new name in the same block or
-stand in the old-names sentence, and SECURITY.md's one stands in it.
+Census counts at the tip (main `173d396206` absorbed, fix round 1 applied): 716 old hits read (README 654, CLAUDE.md
+58, agent/CLAUDE.md 3, SECURITY.md 1, CONTRIBUTING.md 0) and 41 new (CLAUDE.md 36, SECURITY.md 5); 0 red. The keeps
+excuse README 654, CLAUDE.md 11 and agent/CLAUDE.md 3; CLAUDE.md's other 47 old hits are paired with their new name in
+the same block or stand in the old-names sentence, and SECURITY.md's one stands in it.
 
 #4046 landed while this pull request was in its first CI run, and its CLAUDE.md lines made the census red on the
 merged tree: a hand run named `ccrc run` alone in SAFETY's account bullet, and one more `ccrc-api` (the client the
 launch's gateway calls). As #4046's holder had agreed, the second lander fixes the first: the hand run names both
 names (`ccrc run` or `overlord run`, a one-line hunk the file's present holder, run 4711, approved), and the API keep
-counts 8.
+counted 8.
+
+Fix round 1 (review 4721, the coordinator's call 2970) changed three CLAUDE.md sentences, by a third packet the same
+holder approved. The quiz rows sentence names both clients (`ccrc-api` or `overlord-api`), as a prohibition does (F1);
+that pairs seven of the block's eight `ccrc-api` hits, so the API keep counts 1. The hand-run bullet says `ccrc run`
+and `overlord run` each refuse without a terminal (F8). The account bullet's closing sentence says its verbs that have a
+new name hold under it (F9).
 
 Red first: the shipped census over main's CLAUDE.md, SECURITY.md and CONTRIBUTING.md (README is main's either way) fails
 6 of its 9 cases: 40 old commands outside the keeps, three CLAUDE.md keeps miscounted (`ccrc update` excuses 10,
 counted 3), 18 SAFETY commands named under one name only, and CLAUDE.md and SECURITY.md naming no new command.
 
-Known width, measured: a verb the CLI's source does not define is not read, so `ccd roll` (a SAFETY prohibition naming
-both names) is invisible to the census; dropping its old half left the suite green.
+Known width (review 4721 F2, F6 and F7; the test's KNOWN WIDTH paragraph says the same):
+
+- A verb the CLI's source does not define is not read, so the roll verb and the `ccd claude …` switch verbs on the same
+  SAFETY line are invisible to the census; dropping the old half of the roll pair left the suite green (measured).
+- Pairing in CLAUDE.md is per block, and a list item can run to thousands of characters: an old-name-only mention of a
+  command that its block already names under both names stays green and is counted by no keep. Of the 39 paired old
+  hits, 19 have their partner in the same sentence and 20 only elsewhere in the block (the reviewer's measure), so
+  sentence-level pairing would red 20 of today's lines; per-block counts are a follow-up the coordinator carries.
+- Shapes the reader does not read: flags before the verb, a quoted head, the source-path form (`./ccd/ccd ws-add`), an
+  HTML `<code>` element in the Markdown, and a fenced command continued with a backslash.
 
 ### Mutation rows
 
@@ -97,7 +112,8 @@ Measured by hand on the file alone, each reverted with `git checkout`:
 | An old command added to README (`Run \`ccrc doctor\` after.` on its last line) | red: 3 cases; the keep case names `README.md: "readme-moves-after-4051" excuses 655, counted 654` |
 | One SAFETY prohibition with only the new name (the `ws-shed-deps` bullet's `ccd` span dropped, `ovd ws-shed-deps` left) | red: 1 case, the SAFETY case, naming `CLAUDE.md:108: "ovd ws-shed-deps"` |
 | A kept command added in CLAUDE.md (one more `ccd caps` span beside the kept one) | red: 3 cases, the count guard |
-| The `ccd roll` pair's `ccd` half dropped | green: the width above |
+| The roll pair's `ccd` half dropped | green: the width above |
+| CLAUDE.md's SAFETY heading renamed (fix round 1, the assertion that the section is found and holds commands) | red: 1 case, the SAFETY case (`CLAUDE.md has a SAFETY section with commands: expected 0 to be greater than 0`) |
 
 ## Amends the console note, `rebrand-phase-3-console.md` (`rebrand-p3-console-note-carries`)
 
@@ -137,7 +153,8 @@ docs census and the console census; the pins the brief names, `oss-metadata`, `a
 `history-cli`, `history-skill`, `collect-lane-prose` and `pools-prose`; and every one of the 58 files of
 `server/test/single-definition/`. 71 files, all green: 2235 tests passed, 2 skipped (the same 71 were green on main `96d59aec87` too, 2233 passed,
 before #4046 landed). The first push's fast run (tip `55dc5a0e34`) ran both censuses green, and its one red, the
-ledger guard on the console note's edit, is answered above. The pwa suite, which renders
+ledger guard on the console note's edit, is answered above. Fix round 1 (review 4721) ran the docs census and the
+console census alone, as the coordinator ruled: 9 and 18 passed. The pwa suite, which renders
 docs, runs in the merge queue.
 
 ## Departures
@@ -150,7 +167,7 @@ docs, runs in the merge queue.
 - `claude-md-by-packet`: CLAUDE.md was claimed by #4046's run; the edit went to its holder as a diff and was applied on
   its yes. Whichever of the two PRs lands second makes #4046's new hand-run line in the account bullet name both names:
   #4046 landed first, so this one does, by a second one-line packet to the file's present holder (run 4711), applied on
-  its yes.
+  its yes. Fix round 1's three CLAUDE.md hunks went to the same holder as a third packet, applied on its yes.
 - `readme-waits-on-4051`: README is not moved here; one whole-file keep holds it at its exact count (above).
 - `main-absorbed-for-the-carries`: this branch absorbed `origin/main` at `96d59aec87` with `git merge` (merge commit
   `917ba486ac`) because the console note and census it fixes exist only there (the brief's item 4 and the
@@ -161,6 +178,10 @@ docs, runs in the merge queue.
 - `console-rows-in-this-note`: the console note's corrected rows are written in this note, not in that note, because
   another wave's note on main is ledger text the coordinator folds on the ledger pull request (the ledger guard refused
   the edit; the coordinator's answer to mail 47587).
+- `rules-mixed-unsplit`: this pull request changes rules files (CLAUDE.md, SECURITY.md, CONTRIBUTING.md) and their
+  census together, so the review judge labels it rules-mixed. Rules first would split green, but census first is red on
+  main (6 of 9 cases), and it lands unsplit under the programme's standing ruling that the judge never holds a pull
+  request for rules-mixed and a guard lands with its red case (review 4721 F12, the coordinator's call 2970).
 - `keep-system-run-lines`: beyond the coordinator's two exceptions, a line naming what the system or a session skill
   runs keeps the old name, since that is the name that runs; every such line is a counted keep.
 
@@ -171,14 +192,15 @@ docs, runs in the merge queue.
   one shared reader for both.
 - `rebrand-docs-census-one-sentence`: the old-names sentence is a local constant; single-source it with the console's
   `OLD_COMMAND_NAMES`.
-- `rebrand-docs-census-reads-ccd-roll`: the census reads only verbs the source defines, so `ccd roll` in SAFETY is not
-  checked.
+- `rebrand-docs-census-reads-roll-and-claude-verbs`: the census reads only verbs the source defines, so the roll verb
+  and the `ccd claude …` switch verbs in SAFETY are not checked.
+- Per-block, per-command counts of CLAUDE.md's paired hits (review 4721 F2), carried by the coordinator.
 - When the skills, the hook and the agent's argv move to the new names, the `CCD`, `API` and `AGENT` keeps shrink with
   them.
 
 ## Hook refusals
 
-The session hook refused six of this run's shell calls for words in their text, none of them the guarded act; each was
+The session hook refused seven of this run's shell calls for words in their text, none of them the guarded act; each was
 redone once in plain words or with the Write tool:
 
 1. A text search naming the temp sweep's rescue verb.
@@ -187,5 +209,6 @@ redone once in plain words or with the Write tool:
 4. A review script whose skip list named the same verbs.
 5. A text search naming the account pane verb.
 6. A text search for the banner's lines naming the rollout verb (while measuring a console census mutant).
+7. A text search of this note naming the roll verb (fix round 1).
 
 The graphify gate refused one search until a graph query ran.

@@ -12,13 +12,20 @@
 // its new name: a prohibition names both names, so a forbidden act stays forbidden under either. Its SAFETY section
 // holds that both ways: a command named there under one name only is red, whichever name it is, unless a keep says why.
 // README's move waits on #4051, which holds the file: until it lands, one whole-file keep (`readme-moves-after-4051`)
-// excuses README's old command lines at their exact count on main, so any change to them is red until the move.
+// excuses README's old command lines at their exact count on main, so a change in the number of README's old hits is red
+// until the move (one old command swapped for another is not).
 //
 // KNOWN WIDTH. Prose outside code is not read: in these files a command a person types is written as code, and an
 // uncoded `ccrc` is the product's old name. A command assembled across two spans, written with a variable, or with an
-// old name capitalised is not seen. The verb readers are written the way the console census's are
-// (`offered-commands.test.ts`), with the same widths; one shared reader is a follow-up. Whether an `ovd <verb>` or an
-// `overlord-api` line names a command that exists is not checked here (oss-metadata checks every `overlord <verb>`).
+// old name capitalised is not seen, nor these shapes: flags before the verb (`ccd --x ws-add`), a quoted head
+// (`"ccd" ws-add`), the source-path form (`./ccd/ccd ws-add`, which the lookbehind meant for `ccd/ccrc-api` also drops),
+// an HTML `<code>` element in the Markdown, and a fenced command continued onto its next line with a backslash. A verb
+// the source does not define is not a verb: `ccd roll` and the `ccd claude …` switch verbs are not read. Pairing in
+// CLAUDE.md is per block, and a whole list item can be thousands of characters: an old-name-only mention of a command
+// that the same block already names under both names stays green, and is not counted by any keep (per-block counts are
+// a follow-up). The verb readers are written the way the console census's are (`offered-commands.test.ts`), with the
+// same widths; one shared reader is a follow-up. Whether an `ovd <verb>` or an `overlord-api` line names a command that
+// exists is not checked here (oss-metadata checks every `overlord <verb>`).
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -124,11 +131,12 @@ const inOldNamesSentence = (h: DocHit): boolean => {
 };
 
 /** A line of a doc that keeps an old command name, with why and the exact number of hits it excuses in its file, so a
- *  new line carrying a kept command is red even where the keep's words would cover it. A `sentence` keep excuses a hit
- *  its words stand over, and is more than two words; a `literal` keep a hit whose whole span (or fenced line) it is; a
- *  `head` keep a hit whose span is, or begins with, those words, for the commands every line keeps. A `wholeFile` keep,
- *  named by its slug, excuses every old hit of a file whose move waits on another pull request, and is that file's only
- *  keep: its exact count reds any change to the file's old commands until the move lands and the keep goes. */
+ *  new line carrying a kept command is red even where the keep's words would cover it, outside a CLAUDE.md block that
+ *  already pairs the command (a paired hit is no keep's: see KNOWN WIDTH). A `sentence` keep excuses a hit its words
+ *  stand over, and is more than two words; a `literal` keep a hit whose whole span (or fenced line) it is; a `head` keep
+ *  a hit whose span is, or begins with, those words, for the commands every line keeps. A `wholeFile` keep, named by its
+ *  slug, excuses every old hit of a file whose move waits on another pull request, and is that file's only keep: its
+ *  exact count reds a change in the number of the file's old hits until the move lands and the keep goes. */
 interface DocKeep { readonly file: string; readonly sentence?: string; readonly literal?: string; readonly head?: string;
   readonly wholeFile?: string; readonly count: number; readonly why: string }
 /** The four reasons a doc keeps an old command, each the coordinator's rule (call 2844). */
@@ -147,7 +155,7 @@ const DOC_KEEPS: readonly DocKeep[] = [
   { file: 'CLAUDE.md', head: 'ccd supervise', count: 1, why: CCD },
   { file: 'CLAUDE.md', head: 'ccd caps', count: 1, why: CCD },
   { file: 'CLAUDE.md', head: 'ccd coord-pause', count: 1, why: CCD },
-  { file: 'CLAUDE.md', head: 'ccrc-api', count: 8, why: API },
+  { file: 'CLAUDE.md', head: 'ccrc-api', count: 1, why: API },
   { file: 'agent/CLAUDE.md', literal: '$HOME/.local/bin/ccrc update|rollback --to <tag> --detach --from pwa', count: 1, why: AGENT },
   { file: 'agent/CLAUDE.md', literal: '$HOME/.local/bin/ccrc token sync --from agent', count: 1, why: AGENT },
   { file: 'agent/CLAUDE.md', literal: '$HOME/.local/bin/ccrc test --testbox-knobs host', count: 1, why: AGENT },
@@ -272,6 +280,8 @@ describe('the docs name the new commands; an old name stands only where a box ma
   });
 
   it('CLAUDE.md names a prohibited command by both names, and its SAFETY section always does', () => {
+    // The SAFETY section is found, and holds commands, so the case below never passes over zero blocks (review 4721 F4).
+    expect(DOC_HITS.filter((h) => h.file === 'CLAUDE.md' && h.block.safety).length, 'CLAUDE.md has a SAFETY section with commands').toBeGreaterThan(0);
     expect(safetyUnpaired(DOC_HITS).map(show)).toEqual([]);
     const safety = (body: string): DocHit[] => docHitsOf('CLAUDE.md', `## SAFETY — sacred\n${body}\n\n## Next\n`);
     // Both names in one bullet: no hit is red, and the old one needs no keep.
