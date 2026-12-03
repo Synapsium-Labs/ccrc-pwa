@@ -8,8 +8,11 @@
 //   the model and effort doors named by their value alone .................. "…named by their field"
 //   the routing tail's nowrap rule removed from inspector.css ................ "…its rule is nowrap"
 //   "set effort" typed again in routingLine.ts or the header (C12 item 1) ... "…the header chip's, written once"
+//   the rail's strip handed the card section's clock, frozen (wave 223) ...... "the rail's Mail section (no fold) leaves the strip…"
+//   the idle clock's old tick on the render mail arrives in (wave 223) ....... "the first commit after mail arrives reads…"
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { Profiler } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import {
@@ -642,6 +645,52 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
       expect(started, 'open: the rows start none').toBe(1);
     } finally {
       window.setInterval = real;
+    }
+  });
+
+  // Wave 223 (review 4699 T2, the mirror): the rail's section (no fold) hands the strip no clock, so the strip runs its own,
+  // one timer. A section that handed its clock always (`now={now}` whatever `fold` is) would freeze the rail's strip, its own
+  // clock idle and the section's never started: no timer at all, red here.
+  it('the rail\'s Mail section (no fold) leaves the strip its own clock: one timer', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: markedMail({}) }));
+    const real = window.setInterval;
+    let started = 0;
+    window.setInterval = ((...args: Parameters<typeof window.setInterval>) => { started += 1; return real(...args); }) as typeof window.setInterval;
+    try {
+      render(<MailSection />);
+      expect(started, 'the strip\'s own').toBe(1);
+    } finally {
+      window.setInterval = real;
+    }
+  });
+
+  // Wave 223 (review 4699 L3-3): the section's clock is idle while there is no mail, so its last tick can be old when mail
+  // arrives. The first render that draws the mail reads the current time, not that tick: a delivery held as of now is
+  // marked held on the commit that first draws it, never one commit later when the clock's effect catches up.
+  it('the first commit after mail arrives reads the current clock, not the idle clock\'s last tick', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    try {
+      const T0 = Date.UTC(2026, 11, 2, 12, 0, 0);
+      vi.setSystemTime(T0);
+      act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: [] }));
+      const commits: (string | null)[] = [];
+      const onRender = (): void => {
+        commits.push(document.body.querySelector('.mail-strip-held-mark')?.textContent ?? null);
+      };
+      render(<Profiler id="mail" onRender={onRender}><MailSection fold /></Profiler>);
+      // Twenty minutes with no mail: the section's clock is idle, so no tick moves it.
+      const T1 = T0 + 20 * 60_000;
+      vi.setSystemTime(T1);
+      commits.length = 0;
+      act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: markedMail({
+        state: 'delivered', lastGate: 'not-idle', gateCount: MAIL_GATE_HELD_COUNT,
+        gateSince: T1 - MAIL_GATE_HELD_MS - 60_000, gateAt: T1 - 1_000,
+      }) }));
+      expect(commits.length, 'the mail was drawn').toBeGreaterThan(0);
+      expect(commits[0], 'held on the first commit that draws it').toBe('held 1');
+      expect(screen.getByRole('button', { name: 'Mail 2 held 1' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
     }
   });
 

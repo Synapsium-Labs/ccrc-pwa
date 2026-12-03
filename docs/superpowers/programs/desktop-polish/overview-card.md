@@ -1634,7 +1634,7 @@ Routing and Lane, open before, now start folded, which gives some of that height
   Lane, none of them a list cut at four rows. So that view cannot be driven in the sheet; `overview-card` drives it in both
   skins at 1440 and 1100 (section 8).
 - **A fold kept on the next session, in the sheet at 390.** The sheet's case reloads only; the desk's cases at 1440 and
-  1100 also open the next session, through the same store and key (section 9).
+  1100 also open the next session, through the same store and key (section 8).
 
 ## 5. The pictures
 
@@ -1680,8 +1680,8 @@ The browser files run for real only in the merge queue, which is their arbiter.
 - Departure `card-marks-reach-in`: the card colours the marks' classes, which the ui package emits, from its own sheet
   (pills on their own ground, the held mark in the secondary ink where the chat strip's head uses the tertiary). The
   sanctioned shape would be a modifier the ui package defines. Carried, not this wave.
-- Carried: the marks' explanations ride `title` only, so a keyboard or screen-reader user hears the word ("parked",
-  "held 1") and not the sentence, as in the chat strip's head before this wave.
+- Carried as `mail-marks-title-only`: the marks' explanations ride `title` only, so a keyboard or screen-reader user
+  hears the word ("parked", "held 1") and not the sentence, as in the chat strip's head before this wave.
 - No other deviation was found.
 
 ## 8. Fix round 1
@@ -1811,7 +1811,7 @@ smaller items. What changed:
   fold at 390.
 - **Accepted, recorded:** `MailMarks` writes a space before the held mark, so the chat strip's head with a held delivery
   gains one whitespace node it did not have before the first round; its accessible name reads the same words, spaced.
-- **Carried:** the marks' explanations ride `title` only (section 7).
+- **Carried:** the marks' explanations ride `title` only, as `mail-marks-title-only` (section 7).
 
 **Red first.** Each was run and seen failing through the supported runner with the local flag before its fix:
 `section-fold`, "another tab's write forgets the page's refused choices too" and "a write that takes while reads throw
@@ -1866,3 +1866,80 @@ the card's look changes only where a sender is longer than its room, which the f
 | The docs guards over this note | `docs-scans` green; the note's commit carries the `Ledger-Edit` trailer, and the pull request's ledger-guard check is the arbiter |
 | Mutants of the round's new guards | every one killed (the table above) |
 | The merge probe against `main` at `a30607b232` | exit 0: no absorb |
+
+## 10. Wave 223: the last review's carries (desktop polish wave 223)
+
+Wave H merged with nothing blocking. Its last review left two test gaps, three small product items and some coverage, each
+named by its finding there; the coordinator sent them back as wave 223. What changed:
+
+- **T1, the forget after a write that took, with nobody mounted.** Fix round 2 gave the older case a mounted reader, so the
+  other tab's event cleared the page's choices and the forget-after-write line was no longer what the case leaned on: fix
+  round 1's M2 (section 8), that line dropped, survived again. The mounted case stays; a new one has no reader mounted: a write takes, another
+  tab's word is set straight in storage (no event is heard), the next write of another section is refused, and the other
+  tab's word holds.
+- **T2, the chat strip's clock.** The strip given a now starts no timer (fix round 2), but nothing pinned the other half: a
+  strip given none keeps its own. `mail-strip`'s new case gives a strip no now, fake timers and a delivery that crosses the
+  held threshold between ticks: one timer starts, and at the next 30 s tick the head says "held 1". **The mirror**, the
+  card's section handing its clock to the rail's strip too (`now={now}` whatever `fold` is), is pinned by `inspector`'s new
+  "the rail's Mail section (no fold) leaves the strip its own clock: one timer": the section's own clock is idle without
+  `fold`, so that mutant leaves no timer at all.
+- **L3-1, a long sender beside its icon.** The card's sender had no width cap, so a sender wider than the row less the
+  icon wrapped onto a line of its own below the icon. Measured red first in the browser, both skins at 1440: at 39
+  characters (about the longest id in use) as well as at 90, the icon's middle stood 16 px above the sender's box. The
+  card's sheet now caps the sender at the row less the icon's 16 px (written as `--sp-4`: `skin-axis-census` admits no
+  pixel width in the sheet but the card's, and was red once on a `16px`) and the row's gap; the chat strip is unchanged and
+  stays pinned as before. **One departure from the brief's measure:** "their boxes' tops agree within a pixel" does not
+  hold on a row that is right, because the icon is centred on the line, so on one line its top stands 1.8 px from the
+  sender's (measured, both skins, on the `coordinator` rows). The case asserts that the icon's middle lies inside the
+  sender's box instead, for an 11-, a 39- and a 90-character sender, and the card still does not scroll sideways.
+- **C4, another tab while reads throw.** The header's case (1) now holds against another tab too: while storage reads
+  throw, a `storage` event (a write of the key or a clear) no longer forgets the page's choices, since storage's word
+  cannot be read to follow and the choices are all there is.
+- **L3-3, the clock on the render mail arrives in.** Reachable, and measured: the section's clock is idle while there is
+  no mail, so after twenty minutes with none, the first commit that drew a delivery held as of now read the old tick and
+  showed no held mark; the clock's effect marked it one commit later. A profiler in `inspector`'s new case reads that first
+  commit. The section now hands the heading and the rows the later of its tick and this render's time, `ConflictChip`'s
+  rule: one value per render, still one timer.
+- **Coverage.** T3: the 1280 float case reads its own sideways scroll (0). T4: the folded Mail heading's parked mark
+  multiplies the opacity of every box up to the root, and its ink is checked against the ground it is drawn on (the
+  nearest box with a background), not its own transparent one. T5: the open strip stands round every row, top to bottom,
+  so an inner cap that scrolls nothing is caught too. T7: the reads-throw case asserts its write was made and took. T6
+  needs nothing.
+- **The note.** The title-only carry is named by its slug, `mail-marks-title-only`, in sections 7 and 9, and section 4's
+  cross-reference now points at section 8, where the cases are. **L3-2**, the cut sender's full id reachable by hover only
+  (its `title`), stays carried with `mail-marks-title-only`: both are the same "explanation by `title` only" shape.
+- **Pictures:** none. The card's look changes only on a row whose sender is longer than its room, where the sender is now
+  cut beside the icon.
+
+**Red first.** Each run and seen failing through the supported runner with the local flag before its fix: `section-fold`,
+"while reads throw, another tab's event keeps the page's choices, so the visit still folds"; `inspector`, "the first
+commit after mail arrives reads the current clock, not the idle clock's last tick"; and `overview-card` in the browser,
+"a long column card, every fold open, …" in both skins (the 39- and 90-character rows apart from their icons). The new
+cases for T1, T2 and its mirror guard code that was already right, so their proof is a mutant each.
+
+Each mutant a single edit on a scratch clone at the wave's code head, each restored after its run:
+
+| Mutant | Killed by |
+|---|---|
+| T1: the forget after a write that took dropped | `section-fold`: a write that took forgets the page's choices with no reader mounted |
+| C4: another tab's event forgets the page's choices while reads throw | `section-fold`: while reads throw, another tab's event keeps the page's choices |
+| T2: the strip's clock idle when given no now | `mail-strip`: MailStrip given no now keeps its own clock |
+| T2's mirror: the section hands its clock to the strip whatever `fold` is | `inspector`: the rail's Mail section leaves the strip its own clock |
+| L3-3: the section reads its tick alone | `inspector`: the first commit after mail arrives reads the current clock |
+| L3-1: the sender's cap dropped | `overview-card` in the browser: the long column card, both skins (the 39- and 90-character rows apart) |
+| T3: the card's artifact paths do not break | `overview-card`: the tall float, both skins ("the float does not scroll sideways": 658 px) |
+| T4: the heading's marks container at opacity 0 | `overview-card`: the folded heading's mark, both skins ("seen through every container") |
+| T5: the card's strip capped at 400 px, overflow hidden | `overview-card`: the long column card, both skins ("stands round every row") |
+
+**Evidence**, at the wave's code head, each file alone through the supported runner with the local flag:
+
+| What | Result |
+|---|---|
+| The changed suites and every pwa reader of the card's sections, the strip, the clock and the fold store, with the design-system, boundary, hover, shape, skin-axis and contrast guards, 34 files | every file green, 2,088 cases, 2 skipped. `skin-axis-census` was red once, on the cap's first `16px` (above); `plain-words` loads the server's parser and ran once a server install was in place |
+| Contrast and review-contrast | 383, 7 green |
+| The pwa type check (src, test and browser) and the ui type check | clean, clean |
+| The server's `growth-check`, `growth-caps` and `single-definition/` | 63 (3 skipped), 12, and 57 files 1,794: green |
+| Alone, browser files on this box's Chromium: `overview-card`, `overview-phone`, `helpers-rail`, `lanes-row`, `session-polish`, `instrument-desk` | every file green: 50, 18, 5, 89, 56, 33 |
+| The docs guards over this note | `docs-scans` 199 green; the note's commit carries the `Ledger-Edit` trailer, and the pull request's ledger-guard check is the arbiter |
+| Mutants of the wave's guards | 9 of 9 killed (the table above) |
+| The merge probe against `main` at `9578a68786`, before the push | exit 0: no absorb |

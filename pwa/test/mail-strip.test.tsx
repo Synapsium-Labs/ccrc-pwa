@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { act, cleanup, render, screen, fireEvent } from '@testing-library/react';
@@ -610,6 +610,7 @@ describe('the strip names the gate holding a delivery (D-792)', () => {
 //   the head's marks drifting from the one renderer ......................... "the head's marks are MailMarks"
 //   marks computed over the first rows only ................................. "the marks read every delivery"
 //   the marks starting a second clock beside the host's ..................... "MailMarks given a now starts no timer"
+//   the chat strip's clock frozen when it is given no now (wave 223) ........ "MailStrip given no now keeps its own clock"
 //   a card mail row with no leading icon, or a chat row given one .............. "rowsOnly rows lead with the mail icon"
 //   the card's mail list a nested scroller, or the chat strip uncapped ......... "rowsOnly drops the strip height cap"
 describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
@@ -686,6 +687,32 @@ describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
       own.unmount();
     } finally {
       window.setInterval = real;
+    }
+  });
+
+  // Wave 223 (review 4699 T2): the other direction of the same rule. The chat's strip is handed no now, so it keeps its own
+  // clock and its held mark moves: a delivery that crosses the held threshold between two ticks is marked at the next one.
+  // A strip whose clock stood still when given no now (its marks frozen at mount) reds here.
+  it('MailStrip given no now keeps its own clock: one timer, and a delivery crossing the held threshold is marked at the next tick', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const real = window.setInterval;
+    let started = 0;
+    window.setInterval = ((...args: Parameters<typeof window.setInterval>) => { started += 1; return real(...args); }) as typeof window.setInterval;
+    try {
+      vi.setSystemTime(T0);
+      const crossing = m({
+        state: 'delivered', lastGate: 'not-idle', gateCount: MAIL_GATE_HELD_COUNT,
+        gateSince: T0 - MAIL_GATE_HELD_MS + 10_000, gateAt: T0,
+      });
+      const { container } = render(<MailStrip mail={[crossing]} />);
+      expect(started, 'its own timer').toBe(1);
+      const head = container.querySelector('.mail-strip-head')!;
+      expect(head.querySelector('.mail-strip-held-mark'), 'not held yet').toBeNull();
+      act(() => { vi.advanceTimersByTime(30_000); });
+      expect(head.querySelector('.mail-strip-held-mark')?.textContent, 'held at the next tick').toBe('held 1');
+    } finally {
+      window.setInterval = real;
+      vi.useRealTimers();
     }
   });
 

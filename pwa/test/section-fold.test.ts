@@ -9,9 +9,11 @@
 //   a private window that cannot fold ............................. "storage that throws still folds for the visit"
 //   a refused write that storage's stale word then overrides ...... "a refused write: the page's choice holds"
 //   a write after a refused one that drops the refused choice ...... "a write after a refused one stores the folds in force"
-//   a page's old choices re-applied over another tab's newer word .. "a write that took forgets the page's choices"
+//   a page's old choices re-applied over another tab's newer word .. "a write that took forgets the page's choices, so…"
+//   the same with no reader mounted (the forget-after-write line) .. "a write that took forgets the page's choices with no reader…"
 //   the same, after another tab's write rather than this page's ..... "another tab's write forgets the page's refused choices too"
 //   a write that takes while reads throw, so the toggle does nothing  "a write that takes while reads throw keeps the page's choice"
+//   another tab's event wiping the choices while reads throw ........ "while reads throw, another tab's event keeps the page's choices"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { FOLDABLE_SECTIONS, SECTION_FOLDED_BY_DEFAULT } from '../src/inspector/overviewWords';
@@ -125,6 +127,24 @@ describe('useSectionFold', () => {
     reader.unmount();
   });
 
+  // Wave 223 (review 4699 T1): the same rule with NOBODY mounted, so no listener hears the other tab and only the forget
+  // after a write that took keeps the page's old choice off the other tab's word. The case above has a mounted reader,
+  // which forgets on the event; this one is what the forget-after-write line itself protects.
+  it('a write that took forgets the page\'s choices with no reader mounted, so a refused write leaves another tab\'s word', () => {
+    const set = vi.spyOn(Storage.prototype, 'setItem');
+    act(() => { setSectionFolded('tasks', true); });
+    expect(set, 'the write took').toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem(SECTION_FOLDS_KEY)).toBe('{"tasks":"folded"}');
+    set.mockRestore();
+    // Another tab opens Tasks; no section is mounted here, so no event is heard.
+    window.localStorage.setItem(SECTION_FOLDS_KEY, '{"tasks":"open"}');
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    act(() => { setSectionFolded('pr', true); });
+    expect(readSectionFolded('pr'), 'this page\'s refused choice').toBe(true);
+    expect(readSectionFolded('tasks'), 'the other tab\'s word, not the page\'s older choice').toBe(false);
+    refuse.mockRestore();
+  });
+
   it('another tab\'s write forgets the page\'s refused choices too, so a later refused write does not re-apply them over its word', () => {
     const reader = renderHook(() => useSectionFold('tasks'));
     const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
@@ -146,12 +166,31 @@ describe('useSectionFold', () => {
 
   it('a write that takes while reads throw keeps the page\'s choice, so the toggle still folds', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+    const set = vi.spyOn(Storage.prototype, 'setItem');
     const { result, unmount } = renderHook(() => useSectionFold('session'));
     expect(result.current[0], 'the default').toBe(false);
     act(() => { result.current[1](); });
+    // Review 4699 T7: the write took (jsdom's own setItem ran and did not throw), so this is the shape the guard is for.
+    expect(set, 'the write was made').toHaveBeenCalledTimes(1);
+    expect(set.mock.results[0]!.type, 'and it took').toBe('return');
     expect(result.current[0], 'folded, though storage cannot be read back').toBe(true);
     act(() => { result.current[1](); });
     expect(result.current[0], 'open again').toBe(false);
+    unmount();
+  });
+
+  // Wave 223 (review 4699 C4): the header's case (1) holds against another tab too. While reads throw, the page's choices
+  // are all there is to read, so another tab's event (a write of the key, or a clear) must not snap every section back to
+  // its default: storage's word cannot be read to follow it anyway.
+  it('while reads throw, another tab\'s event keeps the page\'s choices, so the visit still folds', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+    const { result, unmount } = renderHook(() => useSectionFold('session'));
+    act(() => { result.current[1](); });
+    expect(result.current[0], 'folded by this page').toBe(true);
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: SECTION_FOLDS_KEY })); });
+    expect(result.current[0], 'after another tab wrote the key').toBe(true);
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: null })); });
+    expect(result.current[0], 'after another tab cleared storage').toBe(true);
     unmount();
   });
 });
