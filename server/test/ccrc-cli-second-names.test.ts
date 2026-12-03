@@ -8,7 +8,7 @@
 //
 // Fixture HOMEs only, with a PATH of system directories and nothing from the real HOME.
 import { describe, expect, it } from 'vitest';
-import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
@@ -81,5 +81,107 @@ describe('the name helper (characterization, as doctor had it on main)', () => {
     expect(proved(b.home, planted(b.home, 'printf "overlord\\n"; exit 3')), 'fails').toBe('ccrc\nccd\nccrc-api\n');
     expect(proved(b.home, planted(b.home, 'printf "OVERLORD\\n"')), 'capitalised').toBe('ccrc\nccd\nccrc-api\n');
     expect(proved(b.home, planted(b.home, 'printf "overlord\\novd\\n"')), 'two lines').toBe('ccrc\nccd\nccrc-api\n');
+  });
+});
+
+/** A tree beside the checkout's: `<t>/ccd/*` link to the checkout's files and `<t>/deploy` to its `deploy/`, except the
+ *  decider, which is `decider` (a script body) or nothing at all. `ccrc` finds its siblings through its own logical
+ *  path, so a run of `<t>/ccd/ccrc` asks this tree's decider. */
+function tree(home: string, decider: string | null): string {
+  const t = join(home, 'tree');
+  mkdirSync(join(t, 'ccd'), { recursive: true });
+  for (const f of readdirSync(join(REPO, 'ccd'))) {
+    if (f !== 'ccrc-second-names') symlinkSync(join(REPO, 'ccd', f), join(t, 'ccd', f));
+  }
+  symlinkSync(join(REPO, 'deploy'), join(t, 'deploy'));
+  if (decider !== null) writeFileSync(join(t, 'ccd', 'ccrc-second-names'), `${decider}\n`, { mode: 0o755 });
+  return join(t, 'ccd', 'ccrc');
+}
+
+interface Run { code: number; out: string }
+/** One `ccrc` run under the fixture HOME; `out` is stdout then stderr. */
+function ccrc(home: string, args: readonly string[], src = CCRC_SRC): Run {
+  const r = spawnSyncGroup(BASH, [src, ...args], { env: env(home), encoding: 'utf8', timeout: 60_000 });
+  return { code: r.status ?? -1, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+}
+
+/** One message per family, each naming ccrc by `n`, and the refusal shape's own prefix, which keeps `ccrc`. */
+const FAMILIES: ReadonlyArray<{ fam: string; args: readonly string[]; says: (n: string) => readonly string[] }> = [
+  { fam: 'account', args: ['account'], says: (n) => [`"detail":"${n} account needs a subcommand. This build implements: `] },
+  { fam: 'models', args: ['models'], says: (n) => [`"detail":"${n} models needs a lane id or a subcommand: ${n} models <id> {`,
+    `or ${n} models {refresh|litellm}`, `\nccrc: ${n} models needs a lane id`] },
+  { fam: 'codex', args: ['codex'], says: (n) => [`ccrc codex: usage: ${n} codex needs a subcommand: ${n} codex {start|stop|status|login|switch} <id>`,
+    `or ${n} codex runtime remove.`] },
+];
+
+/** Every message of `fam` names ccrc by `n`, and the command is never named by the other name (the codex refusal's
+ *  own `ccrc codex:` prefix aside, which names the program that speaks). */
+function namesBy(r: Run, fam: (typeof FAMILIES)[number], n: string): void {
+  expect(r.code, r.out).toBe(2);
+  for (const s of fam.says(n)) expect(r.out, `${fam.fam}: ${s}`).toContain(s);
+  const other = n === 'overlord' ? 'ccrc' : 'overlord';
+  expect(r.out.replaceAll('ccrc codex: ', ''), `${fam.fam}: never "${other} ${fam.fam} "`).not.toContain(`${other} ${fam.fam} `);
+}
+
+describe('the account, models and codex verbs name ccrc by the proved name (C2.4 PR A)', () => {
+  for (const fam of FAMILIES) {
+    it(`${fam.fam}, ours: overlord is our link here, so the message names overlord`, () => {
+      const b = box(`ccrc-cli-sn-${fam.fam}-ours-`);
+      place(b);
+      namesBy(ccrc(b.home, fam.args), fam, 'overlord');
+    });
+
+    it(`${fam.fam}, foreign: a file at overlord that ccrc did not place leaves ccrc`, () => {
+      const b = box(`ccrc-cli-sn-${fam.fam}-foreign-`);
+      place(b);
+      unlinkSync(join(b.bin, 'overlord'));
+      writeFileSync(join(b.bin, 'overlord'), '#!/bin/sh\necho somebody else\n', { mode: 0o755 });
+      namesBy(ccrc(b.home, fam.args), fam, 'ccrc');
+    });
+
+    it(`${fam.fam}, absent: no overlord placed leaves ccrc`, () => {
+      namesBy(ccrc(box(`ccrc-cli-sn-${fam.fam}-absent-`).home, fam.args), fam, 'ccrc');
+    });
+
+    it(`${fam.fam}, unreadable: a tree with no decider, or one that fails, leaves ccrc though overlord is ours`, () => {
+      const b = box(`ccrc-cli-sn-${fam.fam}-nodecider-`);
+      place(b);
+      namesBy(ccrc(b.home, fam.args, tree(b.home, null)), fam, 'ccrc');
+      const c = box(`ccrc-cli-sn-${fam.fam}-fails-`);
+      place(c);
+      namesBy(ccrc(c.home, fam.args, tree(c.home, 'printf "overlord\\n"; exit 3')), fam, 'ccrc');
+    });
+  }
+
+  it('the help names overlord in the models and codex paragraphs where it is ours, and ccrc where it is absent', () => {
+    const b = box('ccrc-cli-sn-usage-ours-');
+    place(b);
+    const ours = ccrc(b.home, ['--help']);
+    expect(ours.code, ours.out).toBe(0);
+    expect(ours.out).toContain('"overlord models <id> show" reports it');
+    expect(ours.out).toContain('"overlord codex start <id>" starts what is not');
+    const absent = ccrc(box('ccrc-cli-sn-usage-absent-').home, ['--help']);
+    expect(absent.out).toContain('"ccrc models <id> show" reports it');
+    expect(absent.out).toContain('"ccrc codex start <id>" starts what is not');
+  });
+
+  it('a run asks the decider once for each name, however many of its messages print one', () => {
+    const b = box('ccrc-cli-sn-once-');
+    const log = join(b.home, 'asked.log');
+    // The decider logs each ask and answers the second name, so a second ask would show in the log.
+    const src = tree(b.home, `printf '%s\\n' "$2" >> ${shq(log)}\ncase "$2" in ccrc) echo overlord ;; ccd) echo ovd ;; *) echo "$2" ;; esac`);
+    // `codex --help` asks in the verb, then prints the help, which asks again.
+    const r = ccrc(b.home, ['codex', '--help'], src);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain('"overlord codex start <id>"');
+    expect(readFileSync(log, 'utf8')).toBe('ccrc\nccd\n');
+  });
+
+  it('sourcing ccrc asks nothing: the names stay the old ones until a verb asks', () => {
+    const b = box('ccrc-cli-sn-source-');
+    place(b);
+    const r = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(CCRC_SRC)}\nprintf '%s %s\\n' "$NAME_CCRC" "$NAME_CCD"\n_ccrc_ask_names\nprintf '%s %s\\n' "$NAME_CCRC" "$NAME_CCD"`],
+      { env: env(b.home), encoding: 'utf8', timeout: 30_000 });
+    expect(r.stdout).toBe('ccrc ccd\noverlord ovd\n');
   });
 });
