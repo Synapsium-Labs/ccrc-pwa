@@ -14,7 +14,8 @@
 //   POST /api/doc-comments/:id/renotify
 //        Notify the coordinator now: one record-only notice to the CURRENT coordinator of a comment still Queued (after a
 //        hand-over, the heir), replacing `sentTo`, `sentToUuid`, `mailId` and `notifiedAt`; a replay with no mail when that
-//        session and uuid had it already; `not-queued` once Read, `not-found` for an unknown id; the destination read's
+//        session and uuid had it already; `not-queued` once Read or once its words were erased (D-9284), `not-found` for an
+//        unknown id; the destination read's
 //        recipient words otherwise, decided by the same `ownerOf` and `recipientOf` over the comment's own programme. (SC3)
 //
 // UNDER THE SIGN-IN COOKIE (spec §8). Every door asks the account gate with `{ cap: null }` and no step-up, so it refuses

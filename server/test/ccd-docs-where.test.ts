@@ -358,6 +358,96 @@ describe('docs-where: the bounds (spec 5)', () => {
     expect(names(w)).toEqual(['ws/4', 'ws/3', 'ws/2', 'ws/1']);
   });
 
+  // W90: when the refs are cut, a name's other side may fall past the cut. The ref view reads every ref of the name, so
+  // the answer reads the sides past the cut too (ONE more cat-file batch, which also reads the ref an origin/<rest> name
+  // with no local side serves), never serving a side it did not look at.
+  /** `n` names X1..Xn, each diverged: the origin side is new and carries x.md (checked), the local side is old and lacks
+   *  it. With the cap at n + 2 the two mains and the n origin sides are checked and every local side is past the cut. */
+  function oldLocalNewOrigin(dir: string, n: number): void {
+    const base = mainOf(dir);
+    for (let i = 1; i <= n; i++) {
+      setRefs(dir, `X${i}`, child(dir, base, [], T0 + i), child(dir, base, [add('x.md')], T0 + 100 + i));
+    }
+  }
+  const countCap = (n: number): string[] => [`H.DOCS_WHERE_MAX_REFS = ${n}`];
+
+  it('refs cut: a name whose old local side lacks the path is not listed from its origin side (the ref view serves local)', () => {
+    const dir = twoProjects();
+    oldLocalNewOrigin(dir, 1);
+    expect(names(where('x.md'))).toEqual([]);   // CONTROL: nothing cut, the same fixture does not list it
+    const w = unitWhere(countCap(3)) as Where;
+    expect(w.counts).toMatchObject({ refs: 4, checked: 3 });
+    expect(w.bounded).toBe(true);
+    expect(names(w)).toEqual([]);
+  });
+
+  it('refs cut: an old local side that is an ancestor of origin\'s is behind, so the origin side is served and listed', () => {
+    const dir = twoProjects();
+    const l = child(dir, mainOf(dir), [], T0 + 1);
+    const o = child(dir, l, [add('x.md')], T0 + 100);
+    setRefs(dir, 'X1', l, o);
+    const w = unitWhere(countCap(3)) as Where;
+    expect(w.bounded).toBe(true);
+    expect(w.carriers).toEqual([{ name: 'X1', served: 'refs/remotes/origin/X1', commit: o, tip: T0 + 100, touched: T0 + 100 }]);
+  });
+
+  it('refs cut: a local branch named origin/foo past the cut serves itself, not origin\'s foo', () => {
+    const dir = twoProjects();
+    const base = mainOf(dir);
+    setRefs(dir, 'foo', null, child(dir, base, [add('x.md')], T0 + 100));
+    git(dir, ['update-ref', 'refs/remotes/origin/origin/foo', child(dir, base, [], T0 + 90)]);
+    git(dir, ['update-ref', 'refs/heads/origin/foo', child(dir, base, [], T0 + 10)]);
+    expect(names(where('x.md'))).toEqual(['foo']);   // CONTROL: nothing cut, the same fixture lists foo only
+    const w = unitWhere(countCap(4)) as Where;
+    expect(w.counts).toMatchObject({ refs: 5, checked: 4 });
+    expect(w.bounded).toBe(true);
+    expect(names(w)).toEqual(['foo']);
+  });
+
+  it('refs cut: a name origin/foo with no local side serves origin\'s foo past the cut, and that read is in the extra batch', () => {
+    const dir = twoProjects();
+    const base = mainOf(dir);
+    const o = child(dir, base, [add('x.md')], T0 + 10);
+    setRefs(dir, 'foo', null, o);
+    git(dir, ['update-ref', 'refs/remotes/origin/origin/foo', child(dir, base, [], T0 + 90)]);
+    expect(names(where('x.md')).sort()).toEqual(['foo', 'origin/foo']);   // CONTROL: nothing cut, both names open
+    const w = unitWhere(countCap(3)) as Where;
+    expect(w.counts).toMatchObject({ refs: 4, checked: 3 });
+    expect(w.bounded).toBe(true);
+    expect(w.carriers).toEqual([{ name: 'origin/foo', served: 'refs/remotes/origin/foo', commit: o, tip: T0 + 10, touched: T0 + 10 }]);
+  });
+
+  it('refs cut: one more cat-file batch, and none when nothing is cut', () => {
+    const dir = twoProjects();
+    oldLocalNewOrigin(dir, 2);
+    const rec = plantGitRecorder(h.home);
+    where('x.md');
+    expect(subs(rec.calls(), 'cat-file')).toHaveLength(1);
+    const rec2 = plantGitRecorder(h.home);
+    expect((unitWhere(countCap(4)) as Where).counts).toMatchObject({ refs: 6, checked: 4 });
+    expect(subs(rec2.calls(), 'cat-file')).toHaveLength(2);   // one batch for both names, not one per name
+  });
+
+  it('refs cut: the extra read runs out like the first: git-timeout at cat-file, no partial list', () => {
+    const dir = twoProjects();
+    oldLocalNewOrigin(dir, 1);
+    const secondRunsOut = [
+      'class SecondRunsOut(H.Sys):',
+      '    n = 0',
+      '    def spawn(self, argv, *a, **k):',
+      "        if 'cat-file' in argv:",
+      '            self.n += 1',
+      '            if self.n == 2:',
+      "                return H.Spawned(rc=-15, out=b'', err=b'', timed_out=True, overflow=False)",
+      '        return H.Sys.spawn(self, argv, *a, **k)',
+      'H.SYS = SecondRunsOut()',
+    ];
+    const w = unitWhere([...countCap(3), ...secondRunsOut]);
+    expect(w).toMatchObject({ ok: false, failure: 'git-timeout', step: 'cat-file' });
+    expect('carriers' in w).toBe(false);
+    expect(unitWhere(secondRunsOut)).toMatchObject({ ok: true });   // CONTROL: nothing cut, no second batch to run out
+  });
+
   /** `n` names whose sides diverge, the local side carrying: each costs one ancestry check. */
   function diverged(dir: string, n: number): void {
     const base = mainOf(dir);
@@ -406,10 +496,13 @@ describe('docs-where: the bounds (spec 5)', () => {
     expect(w.bounded).toBe(false);
   });
 
-  // F2: a name whose two sides differ and whose relation was NOT measured (a shallow repository, a git call that ran out) is
-  // still listed by what the ref view serves (the local side), but the answer says it could not be sure of that side.
-  /** A name whose sides differ: the local side lacks the path, the origin side carries it. The ref view serves the local
-   *  side when the relation cannot be told, so the name is not listed; a measured relation (origin ahead) would serve origin. */
+  // F2: a name whose two sides differ and whose relation was NOT measured (a shallow repository, a git call that ran out)
+  // makes the answer bounded. In a shallow repository the ref view cannot compare either and serves the local side, so the
+  // name is listed by that side; in any other it compares again and may serve either side, so the name is listed only when
+  // both sides carry the path.
+  /** A name whose sides differ: the local side lacks the path, the origin side carries it. A measured relation (origin
+   *  ahead) serves origin, so the name is listed. Unmeasured it is not: a shallow repository serves the local side, which
+   *  lacks it, and in any other not both sides carry it. */
   function originCarriesOnly(dir: string): void {
     const l = child(dir, mainOf(dir), [], T0 + 5);
     setRefs(dir, 'branch-a', l, child(dir, l, [add('x.md')], T0 + 6));
@@ -423,7 +516,7 @@ describe('docs-where: the bounds (spec 5)', () => {
     expect(w).toMatchObject({ bounded: false, shallow: false, counts: { sides: 1, unmeasured: 0 } });
   });
 
-  it('unmeasured: a merge-base that ran out is counted, the answer is bounded, and the local side decides (not listed)', () => {
+  it('unmeasured, not shallow: a merge-base that ran out is counted, the answer is bounded, and the name is not listed (not both sides carry)', () => {
     const dir = twoProjects();
     originCarriesOnly(dir);
     const w = unitWhere(runsOut('merge-base')) as Where;

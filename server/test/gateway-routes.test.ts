@@ -558,6 +558,13 @@ describe('the record (GatewayShadowRing)', () => {
     expect(v.since).toBe(7);
   });
 
+  it("keeps no catalogFailed of its own (review 4749 I1): the sign-in composition owns a service's last failed catalog fetch", () => {
+    const ring = new GatewayShadowRing(() => 1);
+    ring.record({ at: 1, launch: { kind: 'hand', id: HAND }, service: 'atlassian', tool: '', lane: 'live', outcome: 'catalog:service-refused' });
+    expect(Object.keys(ring.view())).toEqual(['counts', 'last', 'since']);
+    expect('noteCatalog' in ring).toBe(false);
+  });
+
   it('registering the doors reads no clock: a server is built before every rig hands it one', async () => {
     // CI's fast run on the first push measured it: ten server shards red, every rig with no `deps.time` failing in buildServer
     // at the ring's construction. The clock is read at the first record or view, as every other route reads it at a request.
@@ -572,6 +579,26 @@ describe('the record (GatewayShadowRing)', () => {
     expect(now).not.toHaveBeenCalled();
     now.mockReturnValue(42);
     expect(ring.view().since).toBe(42);
+  });
+
+  it('Kit W5 Task 7: each Shadow lanes row keeps its own record; a server with no passthrough wiring reads the service as unmeasured, in shadow', async () => {
+    const app = Fastify({ logger: false });
+    const files = new Map<string, MeasuredRead>([[FLEET_PATH, { ok: true, content: recordLine() }], [PIN_PATH, { ok: true, content: pinLine([CCRC, LINEAR]) }]]);
+    const lane = vi.fn((): 'live' | 'shadow' => 'live');
+    const { ring, oauthRing } = registerGatewayRoutes(app, {
+      mailToken: () => PROXY_TOKEN, attribute: async () => ({ ok: true }), io: { readFileMeasured: async (p) => files.get(p) ?? { ok: false, reason: 'absent' } },
+      registryDir: REG, lane, linear: vi.fn(async (): Promise<LinearProxyAnswer> => ({ status: 200, payload: { ok: true }, headers: {} })), now: () => 5,
+    });
+    directs.push(app);
+    expect((await send({ app }, fleetBody('linear_issue', { id: 'AAA-12' }))).statusCode).toBe(200);
+    expect(lane).toHaveBeenCalledTimes(1);
+    const pt = await send({ app }, { ...fleetBody('atlassian_getIssue'), service: 'atlassian' });
+    expectWord(pt, 'gateway-shadow');
+    expect(json(pt)['would']).toBe('service-unmeasured');
+    // The Linear row is never read for a passthrough call.
+    expect(lane).toHaveBeenCalledTimes(1);
+    expect(ring.view().last.map((r) => [r.service, r.outcome])).toEqual([['linear', 'pass']]);
+    expect(oauthRing.view().last.map((r) => [r.service, r.tool, r.lane, r.outcome])).toEqual([['atlassian', '', 'shadow', 'service-unmeasured']]);
   });
 
   it('keeps no caller free text: an unknown service or tool is recorded as empty', async () => {

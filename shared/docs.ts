@@ -898,8 +898,9 @@ export interface DocsWhereCarrier { name: string; served: string; commit: Sha; t
  *  `skipped` is set (the default carries, so none were computed), never an empty list standing for "not computed".
  *  `counts` are refs found, tips checked, names dropped by the bare grammar, ancestry checks made and last-touch reads
  *  made; `bounded` is true when any bound cut something. Two additive fields (an older ccd omits both, and a reader
- *  takes absent as none): `counts.unmeasured`, the two-sided names whose relation could not be told (the local side is
- *  listed then, as the ref view serves it, and `bounded` is true), and `shallow`, that the repository is shallow. */
+ *  takes absent as none): `counts.unmeasured`, the two-sided names whose relation could not be told (`bounded` is then
+ *  true; in a shallow repository the local side is listed, as the ref view serves it there, and in any other the name is
+ *  listed only when both sides carry the path), and `shallow`, that the repository is shallow. */
 export interface DocsWhereOk {
   v: 1; verb: 'docs-where'; ok: true; elapsedMs: number;
   project: string; section: DocSectionSlug; path: string;

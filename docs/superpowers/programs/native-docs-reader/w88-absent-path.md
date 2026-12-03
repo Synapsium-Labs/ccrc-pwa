@@ -94,7 +94,7 @@ The second review found one more place where a listed name might not open, and s
 
 | Item | What it became |
 |---|---|
-| F1 | Outside a shallow repository, a name whose comparison was not measured is listed only when both its sides carry the page, because the ref view compares again and may serve either side. The review's fixture is a case (local carries, origin is a child that removes it, the comparison runs out), with a case where both carry and are still listed (W88-M17, W88-M18) |
+| F1 | Outside a shallow repository, a name whose comparison was not measured is listed only when both its sides carry the page, because the ref view compares again and may serve either side. The review's fixture is a case (local carries, origin is a child that removes it, the comparison runs out: W88-M17), beside a case where both carry and are still listed, which has no row of its own, and the shallow case where only the local side carries and is still listed (W88-M18) |
 | F2 | Not fixed here, by ruling: the spec's refs row states the window past the 4000-ref cut; the coordinator filed the follow-up |
 | F3 | M5 is a real row: a case with a 195-character rest after `origin/` |
 | F4 | Two names whose first seven characters are not `origin/` (`originx`, and seven other letters) pin the arm's prefix test (W88-M20, W88-M21) |
@@ -102,6 +102,49 @@ The second review found one more place where a listed name might not open, and s
 | F6 | The no-Retry case reaches the refs cut too; the plan's table has rows for this wave's reader and server rules (W88-M22 to W88-M30), each saying who measured it |
 | F7 | The spec, the plan, this note, the source adapter's comment and the pull request body follow the tip |
 | F8 | The no-route line has a sentence of its own: "Other branches could not be checked: this server is older than this check; update the server box." The words file was this branch's own claim, so it needed no packet |
+
+## Wave 90: the review carries
+
+Run 4745 closed what wave 88's three reviews left, on `main` at `81d825429c`.
+
+| Item | What it became |
+|---|---|
+| Round 3 F1 | The whole-count check of `counts.unmeasured` is pinned again: the bad values are asked with `bounded` true too, so only that check can refuse them (W88-M28, 1 of 55 red) |
+| Round 3 F2 to F4 | The lookup verb's docstring, the answer type's wire comment and the helper test's block comment and case title say the both-sides rule |
+| Round 3 F5, F6 | This note's citations and commits table |
+| Round 3 D1 | The spec scopes "every listed name opens" to a measured comparison and records the ref view's own run-out as an accepted window; the landed line below is its remedy |
+| D1's remedy | The page a fallback landed on in this visit, whose listing lacks the page, says the page was found on that branch (or the default branch) and offers Retry, which reads the same address again. No second ask, no second redirect (W90-M34 to W90-M37) |
+| Round 1 R1 | A words change and one decision arm, no new helper answer: the configured-default landing says the configured branch is gone and no other branch was checked, with no Retry |
+| Round 2 F2 | Past the 4000-ref cut a name with a checked side takes its other side from every ref, and one more `cat-file` batch, inside the same deadline and failing as the first, reads whether it carries; nothing more is read when the refs were not cut (W90-M31 to W90-M33). A name with no checked side is still not examined |
+
+`ccd/ccd` grows by +8 code lines against the merge base (24635 to 24643, all in the Docs helper's heredoc: +1 docstring line, +7 for the extra read), under the per-PR limit, so no waiver. No deviation number was used; the two issued for this wave are written nowhere.
+
+W90-M32's literal mutant (the cut guard replaced by true) is equivalent: with nothing cut the read list is empty and no git call is made. The row measures the read made with every side re-read instead.
+
+The whole run on the first push was red on one census of this branch's making: the console's one-owner rule keeps any
+code name or string `landing` in the console's sources to the landing line's own reader, and the new decision field and
+line kind used that word. They are `landedBy` and `landed` now. The local gate had run the closed scope census, not this
+one; the next reader wave's brief should name it.
+
+One implementer slip, reported to the coordinator: a stream editor fixed two numbers in the implementer's own new test cases; the result was read in the diff.
+
+### Wave 90 review, fix round 2
+
+The review found the behaviour right on every attack, and one missing proof and five wording faults. No source
+behaviour changed in this round.
+
+| Finding | What it became |
+|---|---|
+| 1 (important) | The extra read's second arm, the ref an `origin/<rest>` name with no local branch serves, had no case: deleting it left every case green. A fixture with that name's remote ref newer and lacking the path, origin's `<rest>` older and carrying it, and the cut at 3 now pins it (W90-M38, 1 of 73 red) |
+| 2 | The lookup's block comment in the Docs helper and the spec's figure say two `cat-file` batches when the refs are cut; the comment was reworded in its own five lines, with the holder's yes to the exact packet |
+| 3 | The configured-default arm's default-view check is pinned: that note's kind on a ref view reads as today (W90-M39, 1 of 65 red) |
+| 4 | The new line is "the landed line" in prose too, since "the landing line" names something else in this repository |
+| 5 | The comment over the line block in the Docs screen names the landed and configured-default lines |
+| 6 | The spec's step 1 says where the extra batch runs (after the default-carries return, so never when the default carries) and that it reads the `origin/<rest>` targets too; the refs row says it reads the past-cut sides of every candidate, not only of the names listed |
+
+`ccd/ccd` still grows by +8 code lines against the merge base `81d825429c` (24635 to 24643): this round replaced four
+comment lines of the heredoc with four, and the file's lines go from 52245 to 52253, +8 as before. No waiver, and no
+deviation number used.
 
 ## Rollout
 
@@ -137,4 +180,9 @@ The fix reaches people only when the fleet box, and then the server box, run the
 | `b94e368244` | review round 2, F3 to F5: the shape check believes ccd's bounded rule; its name and prefix checks pinned |
 | `f6db031859` | review round 2, F6 and F8: the no-route line, and no Retry on the refs cut |
 | `f6e9a126cd` | review round 2, F1: an unmeasured comparison lists a name only when both sides carry |
-| (head) | review round 2, F2 and F7: the documents and the waiver follow the tip |
+| `21082b73cb` | review round 2, F2 and F7: the documents and the waiver follow the tip |
+| `a2175d5a5b` | main merged for round 2 |
+| `a98d662607` | main merged again for round 2, after wave 87 landed |
+| `e85aa137b3` | the head: the ccd growth waiver at 207, measured |
+
+The wave merged as `81d825429c`.

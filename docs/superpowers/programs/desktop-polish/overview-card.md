@@ -2008,3 +2008,185 @@ Each mutant a single edit on a scratch clone at the wave's code head, each resto
 | The docs guards over this note | `docs-scans` 199 green; the note's commit carries the `Ledger-Edit` trailer, and the pull request's ledger-guard check is the arbiter |
 | Mutants of the wave's guards | 7 of 8 killed, 1 equivalent (the table above) |
 | The merge probe against `main` at `eb1fd7e98a`, before the push | exit 0: no absorb |
+
+## 12. Wave 225: the wave 224 review's carries (desktop polish wave 225)
+
+Wave 224 merged with nothing blocking. Its review (review 4746) left nine minor findings, F1 to F9; the coordinator ruled
+F1 and F5 to be fixed and sent them all back as wave 225. What changed:
+
+- **F1, the forget at recovery and the first click.** The first read that works after another tab's event (heard while
+  reads threw) forgets the page's older choice inside a read, and nothing told the sections already drawn: a mounted
+  section kept drawing the older choice, and its toggle read the fresh value and wrote its opposite, which was what it
+  already drew, so the first click did nothing. **Both fixes, not one of them.** The forget now schedules one notify, a
+  microtask after the read (never synchronously inside a snapshot read), so every drawn section redraws the other tab's
+  word. And the toggle flips the value its section DREW. The notify alone cannot cure the click: when nothing reads
+  between the recovery and the click, the click itself is the first read that works, so the forget runs inside it and
+  a toggle that reads afresh still writes what is drawn. The flip alone cannot cure the drawing: a section that is not
+  clicked keeps the older choice until something else redraws it. Two `section-fold` cases, red first: one reads after
+  the recovery and checks the mounted reader draws the other tab's word, then one click folds it; one clicks with no
+  read in between and checks the click changes what is drawn.
+- **F2, forget only what pre-dates the event.** The store now remembers at the event which sections had a page choice
+  then, and the first read that works forgets only those. A toggle made after the event keeps its key, and a section
+  chosen before the event and again after it counts as chosen after. The twin: while reads still throw and such an event
+  waits, a toggle is **held, not written**. The folds in force are then only this page's, and storage's word cannot be
+  read to merge with, so a write would store the page's older choices over the other tab's word for keys this page did
+  not choose since. The held choice reads over storage once reads recover, and the next write that can read storage
+  stores it. Both shapes are named in the header's case (1). Two cases, red first, one for each shape.
+- **F9, the event heard with nothing mounted.** The `storage` listener was added per subscriber, so with no section
+  mounted the event was lost, and the next mount laid an older refused choice over the newer word. It is now one listener,
+  added with the first subscribe and kept for the page's life (the test reset keeps it too, as a page does). One case,
+  red first: a reader mounted and unmounted, a refused toggle, the other tab's event with nothing mounted, then a mount
+  draws the other tab's word.
+- **A case the mutants asked for.** Dropping the line that clears the waiting mark on an event heard while reads WORK
+  survived the first run, and it is not equivalent: it holds a later write for an event the page has already followed.
+  A new case kills it: an event heard while reads throw, then one heard while they work, then a toggle while reads throw
+  makes its write.
+- **F5, the cut sender keeps the end that tells ids apart (the coordinator's ruling).** In the card only, a sender is
+  drawn as its head and its end, the id split once: the end is the last hyphen-separated segment with its hyphen when that
+  segment is at most 12 characters, else the id's last 12 characters; the head takes the card's ellipsis and the end stays
+  whole (`flex: none`). The ruling said about 10; 12 keeps the fleet's longest role word, `coordinator` (11), whole. So
+  `lane-a-project-a-…-coordinator` and `…-reviewer` read differently at the half cap: in the pictures the column draws
+  `lane… -coordinator` and `lane-a-… -reviewer`. The half cap and the one-line row are kept. A short sender looks as it
+  did, and an id with no such end is one part. The text a screen reader reads is the two parts' text, the whole id once,
+  with nothing hidden or labelled beside it; the row's `title` still names it whole. The chat strip's sender is one text,
+  as it was. Red first in the browser, both skins, the column at 1440 and the float at 1280: the pair answered
+  `54: no end kept` and `51: no end kept`. A `mail-strip` case pins the parts, the id once and the chat strip's one text.
+- **F4, `rowLines` reads widths too.** Each row's subject must draw at least 3em, and a sender of 11 characters or fewer
+  must be uncut (no part of it scrolls wider than it stands). The review's mutant, the cap at a sixth of the row, now reds
+  the browser case (`11: a short sender cut`), not only the text pin.
+- **F3, the clip read walks to the card.** It goes from the strip up to the card (the card excluded, which scrolls as a
+  whole) and measures a clip directly: an overflow other than visible with a scroll height more than a pixel above the
+  client height. The review's mutant, a clip on the Mail section element, now reds it.
+- **F6, the chat strip's pin.** It drops every comment before splitting selectors on commas, as the card's pin splits
+  them, and refuses `max-inline-size`, `width` and `flex-basis` beside `max-width` on any rule naming the chat strip's
+  sender.
+- **F7, T4's ink and chip.** The folded heading's parked mark is read against its own chip (`inkOnChip`: the chip and the
+  ink opaque, at alpha above 0.5, and different) and the chip against the ground round it (`chipOnGround`). The
+  failure message names the three colours. In the refined skin they are `rgb(242, 184, 75)` on `rgb(20, 23, 21)` on
+  `rgb(11, 13, 12)`.
+- **F8, the review's two surviving mutants, in the table below as equivalent**, with the review's reasons. Both name
+  wave 224's flag, which this wave replaced with the waiting mark; the same two lines in the new code are in the table too.
+- **Carried.** L3-2 (`mail-marks-title-only`): a cut sender's full id is reachable by hover only (its `title`) and by a
+  screen reader (its text). Since this wave the cut is in the middle: the head is cut and the end that tells ids apart
+  shows, so what is hidden is the shared prefix.
+- **Pictures**, under the worker's temp root and never committed: the long card with every fold open in the column at
+  1440, refined and instrument, and the tall float at 1280, both skins, each with its Mail section alone. Each row is one
+  line; the pair reads by its end, the 39- and 90-character senders keep `-id` and `-today`, and the 11-character rows are
+  unchanged.
+
+Each mutant a single edit on a scratch clone at the wave's code head, each run alone and restored, the clone clean after:
+
+| Mutant | Killed by |
+|---|---|
+| F1: the forget's notify dropped | `section-fold`: "reads recover after the event: a mounted reader is told…" (the reader drew `true`) |
+| F1: the toggle reads the store afresh instead of the value drawn | `section-fold`: "…the first read that works is the click itself…" (the click left `true`) |
+| F2: the forget takes every page choice, not only those before the event | `section-fold`: both F2 cases |
+| F2: the write after the event not held while reads throw | `section-fold`: the twin (storage ended `{ tasks: 'folded', session: 'folded' }`) |
+| F2: a section chosen again after the event not taken out of the mark | `section-fold`: the first F2 case ("a choice made again after the event") |
+| F9: the listener removed with the last subscriber | `section-fold`: the F9 case (the mount drew the older refused choice) |
+| The mark not cleared by an event heard while reads work | `section-fold`: "an event heard while reads work clears the mark…" (no write made) |
+| The test reset does not clear the mark | killed since wave 226: `section-fold`: "the test reset clears the waiting mark…" (no write made). Wave 225 recorded it as equivalent, and its reason was wrong (review 4768 F3): it is equivalent for production only, which never calls the reset, and the reset is every case's only isolation from the mark a case leaves set, so under a shuffled order (seed 2) it already failed a case. See section 13 |
+| Review 4746's first survivor: the flag not cleared in the event's readable branch (wave 224's code) | equivalent, the review's reason: the event's notify makes React read the snapshot at once, which cleared the flag itself |
+| Review 4746's second survivor: the flag's clear dropped from the reset (wave 224's code) | equivalent, the review's reason: test isolation only |
+| F5: the card draws its sender as one text | `mail-strip`: "rowsOnly draws a sender as its head and its end…"; `overview-card` in the browser, red first above |
+| F5: the end shrinks and clips like the head | `overview-card`: the column and the float, both skins (`54: end cut`, `51: end cut`) |
+| F4: the cap at a sixth of the row (the review's) | `overview-card`: the column and the float, both skins (`11: a short sender cut`) |
+| F3: `max-height: 120px; overflow: hidden` on the Mail section element (the review's) | `overview-card`: the long column card, both skins ("nothing from the strip up to the card clips it") |
+| F6: `max-inline-size` on the chat strip's sender | `mail-strip`: the chat strip's sender has no cap |
+| F6: `width` on the chat strip's sender | `mail-strip`: the same |
+| F6: `flex-basis` on a comma list naming the chat strip's sender, a comment between its selectors | `mail-strip`: the same (the old pin's cut at the last comment dropped that sender selector) |
+| F7: the parked mark's chip see-through | `overview-card`: the folded heading's mark, both skins (`inkOnChip`) |
+| F7: the parked mark's ink at alpha 0.3 | `overview-card`: the same |
+
+**Evidence**, at the wave's code head, each file alone through the supported runner with the local flag:
+
+| What | Result |
+|---|---|
+| The changed suites and every pwa reader of the card, the strip and the fold store, with the storage-key census, design-system and ui-package boundary, ui-package names, hover-states, shape, skin-axis and contrast guards, 34 files | every file green, 1,399 cases (2 skipped) |
+| Contrast and review-contrast | 383, 7 green |
+| The pwa type check (src, test and browser) and the ui type check | clean, clean |
+| Alone, browser files on this box's Chromium: `overview-card`, `overview-phone`, `helpers-rail`, `lanes-row`, `session-polish`, `instrument-desk` | every file green: 50, 18, 5, 89, 56, 33 |
+| The server's `growth-check`, `growth-caps`, `single-definition/` and `deviation-refs`, after one fetch of `main` | 63 (3 skipped), 12, 58 files 1,803, and 35: green |
+| The docs guards over this note | `docs-scans` 199 and `docs-truth` 113 green; the note's commit carries the `Ledger-Edit` trailer, and the pull request's ledger-guard check is the arbiter |
+| Mutants of the wave's guards | 16 of 17 killed at wave 225, and the 17th killed by wave 226's case (it was recorded here as equivalent, wrongly); with the review's 2 survivors recorded as equivalent (the table above) |
+| The merge probe against `main` at `a634f462b8`, before the push | exit 0: no absorb |
+
+## 13. Wave 226: the wave 225 review's carries (desktop polish wave 226)
+
+Wave 225 merged with nothing blocking. Its review (review 4768) left six findings, F1 to F6, every one minor or a nit;
+the coordinator ruled F1 to be fixed and F5 to be carried with a header sentence, and sent them all back as wave 226.
+This is the chain's last wave: the card's later minor findings go to a ticket, not another wave. What changed:
+
+- **F1, a cut sender reads as one whole id (the coordinator's ruling: fix it).** Wave 225 drew the card's sender as two
+  flex items, its head and its end. The browser makes a flex item a block, so the sender's rendered text, a copy and a
+  selection of it had a line break inside the id (`lane-a-project-a-the-shared-session-prefix` then `-coordinator`), and
+  a triple-click selected the end only. Section 12 said the text a screen reader reads is the whole id once: that held
+  for the text content and for "no duplicated name", not for the rendered text, a copy or a selection. Now the sender is a
+  block that clips, its head an inline block that takes the ellipsis and its end an inline block, so nothing between the
+  two parts is a block. Inline, nothing shrinks the head by the width the end takes, so that width has to be known. A
+  reserve in `ch` was measured and is too wide: at 13 px semibold Geist, `-coordinator` draws 79 px where 12ch is 108 px,
+  which at the 1440 column's half cap (118 px) would leave the head about 10 px and a gap of about 29 px before the end.
+  A smaller unit per character is too narrow for wide letters (`-mmmmmmmmmmm` draws 137 px). So `CardSender` measures the
+  end's computed width (not its box, which the card's opening transform would scale) when it draws, and again whenever
+  the end's size changes (its font loading), and publishes it on the sender as `--mail-strip-from-end`; the card's sheet
+  declares it `0px` (before a measure, and for a sender of one part) and caps the head at the sender less it. Red first
+  in the browser, both skins, the column at 1440 and the float at 1280: all four cases answered, for every split sender,
+  an `innerText` and a selection with a line break inside the id (`54: innerText "…-prefix\n-coordinator"`). The half
+  cap, the one-line row, the kept end, the short sender shown once and the pair's ends whole and different still hold
+  (the same cases). One new fixture row, `lane-a-reviewer` (15 characters), has an end and fits the half cap: its head is
+  drawn uncut beside its end, so a measure that cut more than it must reds (the mutants below). The code comment and the
+  `mail-strip` case's name now say what each measures: the text content in jsdom, the rendered text and the selection in
+  the browser (`overview-card`'s `senderText`).
+- **F5, the held toggle (the coordinator's ruling: carry, with the header sentence).** `sectionFold.ts`'s header now says
+  that a toggle held while reads throw and another tab's event waits lives in this page's memory only, until the next
+  toggle of any section writes it with the folds in force, and that a reload or a close before that drops it; and that
+  the refused flag (`writeRefused`) now means "the page's choices override storage": a refused write, or a held toggle.
+  No behaviour change.
+- **F2, the chat strip's no-width-cap pin reads innermost rules.** It takes every innermost block of the comment-stripped
+  sheet, each selector the text since the brace before it, so a sender cap inside `@media`, `@supports`, `@container` or
+  a nested block, or first inside the `@layer` wrapper, is read with its own selector, not the at-rule's. It refuses
+  `inline-size` and the `flex` shorthand too.
+- **F4, T4's `alpha`.** It takes an alpha only from the fourth value of `rgba(` or the value after a `/`; an opaque
+  `rgb()` reads 1, never its blue channel. The comment says so. Checked with the helper alone on `rgb(242, 184, 75)` and
+  `rgb(255, 255, 0)` (1, 1), `rgba(0, 0, 0, 0)` (0), `rgba(20, 23, 21, 0.3)` (0.3) and `color(srgb 1 0 0 / 0.5)` (0.5).
+- **F3, the test reset's mutant: the case, not the rewording.** A `section-fold` case leaves the waiting mark set (an
+  event heard while reads throw), calls the test reset and expects a write while reads throw. A reset that kept the mark
+  now reds in file order, not only under a shuffled one; section 12's row and tally say it is killed.
+- **F6, the end's bound.** A `mail-strip` case with a 12-character last segment (kept whole with its hyphen) and a
+  13-character one (the id's last 12), an id longer than 12 with no hyphen (split by the last-12 rule) and one of 12 with
+  none (one part). The component's comment says an id longer than 12 with no hyphen is split by that rule, and the
+  stylesheet's comment names it too.
+- **Carried.** L3-2 (`mail-marks-title-only`): a cut sender's full id is reachable by hover only (its `title`), by a
+  screen reader (its text), and now by a copy or a selection of the sender too. No screen reader was run; the review
+  noted that an accessibility snapshot may still put a space between two inline parts.
+- **Pictures**, under the worker's temp root and never committed: the long card with its Mail section open in the column
+  at 1440, refined and instrument, and the tall float at 1280, both skins, each with its Mail section alone.
+
+Each mutant a single edit on a scratch clone at the wave's code head, each run alone and restored, the clone clean after:
+
+| Mutant | Killed by |
+|---|---|
+| F1: the sender drawn as flex again (`display: flex`) | `overview-card`: the column and the float, both skins (`senderText`: a line break inside each split id, rendered and selected) |
+| F1: the head not capped by the end (`max-width: 100%`) | `overview-card`: the column and the float, both skins (`54: end cut`, `51: end cut`) |
+| F1: the end's width never published (`CardSender`'s measure a no-op) | `overview-card`: the same (`54: end cut`, `51: end cut`) |
+| F1: the head capped a pixel short of the measure | `overview-card`: the column and the float, both skins (`11: a short sender cut`) |
+| F2: a sender cap inside `@media` in the chat strip's sheet | `mail-strip`: the chat strip's sender has no cap |
+| F2: a sender cap as the first rule inside the `@layer` wrapper | `mail-strip`: the same |
+| F2: `inline-size` on the chat strip's sender | `mail-strip`: the same |
+| F2: `flex: 0 0 10em` on the chat strip's sender | `mail-strip`: the same |
+| F3: the test reset does not clear the mark | `section-fold`: "the test reset clears the waiting mark…" (no write made), in file order |
+| F6: the end's bound `<=` made `<` | `mail-strip`: "rowsOnly keeps a 12-character last segment whole…" |
+
+**Evidence**, at the wave's code head, each file alone through the supported runner with the local flag:
+
+| What | Result |
+|---|---|
+| The changed suites and every pwa reader of the card, the strip and the fold store, with the storage-key census, design-system and ui-package boundary, ui-package names, hover-states, shape, control, tap-target, custom-property, skin-axis and contrast guards, 25 files | every file green, 1,037 cases |
+| Contrast and review-contrast | 383, 7 green |
+| `section-fold` under a shuffled order, seed 2 | 22 green |
+| The pwa type check (src, test and browser) and the ui type check | clean, clean |
+| Alone, browser files on this box's Chromium: `overview-card`, `overview-phone`, `helpers-rail`, `lanes-row`, `session-polish`, `instrument-desk` | every file green: 50, 18, 5, 89, 56, 33 |
+| The server's `growth-check`, `growth-caps`, `single-definition/` and `deviation-refs`, after one fetch of `main` | 63 (3 skipped), 12 and 35 green; `single-definition/` 56 of 58 files green, its two tree scanners (`advance-switches`, `docs-ring`) timing out at the 20 s bound under a load of about 20 and green alone with a 90 s bound (53 and 84); the wave changes no server file |
+| The docs guards over this note | `docs-scans` 199 and `docs-truth` 113 green; the note's commit carries the `Ledger-Edit` trailer, and the pull request's ledger-guard check is the arbiter |
+| Mutants of the wave's guards | 10 of 10 killed (the table above) |
+| The merge probe against `main` at `2d3b20f98c`, before the push | exit 0: no absorb |

@@ -2,8 +2,9 @@
 
 What wave 87 built, what each commit measured, and what it leaves. The plan is
 `docs/superpowers/plans/2026-11-30-docs-section-comments.md` (Wave SC5); the deviations it defines are D-9262 to D-9266.
-Every count below is one file run alone through the fleet test wrapper, jsdom unless it says Chrome (the box's Chrome over
-the production build).
+Every count below comes from files run one at a time through the fleet test wrapper, jsdom unless it says Chrome (the box's
+Chrome over the production build). A count that names one file is that file's; a count over several files (in the fix-round
+table, "133 of 133", "264 of 264" and "193 of 193") is their sum, and the row names the files.
 
 ## What a reader can now do
 
@@ -115,7 +116,7 @@ head. Main was merged once first (`c1b4245263`), and each fix below was red firs
 
 | What the queue found | What it was | What it became |
 |---|---|---|
-| The reader layouts file, 16 cases: "a Layout control is drawn in the desk head", at 1280 by 800 and 1920 by 1080 in all five layouts, and the four default-only cases | The closed desk panel was `hidden` but kept its children in the page, so the pin found its Layout row | A closed panel mounts only the comment root. Print, the Layout row and the artifact list mount when it opens. Red first: 14 of 15 selected cases failed; green after |
+| The reader layouts file, 14 cases: "a Layout control is drawn in the desk head", at 1280 by 800 and 1920 by 1080 in all five layouts, and the four default-only cases | The closed desk panel was `hidden` but kept its children in the page, so the pin found its Layout row | A closed panel mounts only the comment root. Print, the Layout row and the artifact list mount when it opens. Red first: 14 of 15 selected cases failed; green after |
 | The reader frame and reader history files: a console "Failed to load resource: 404" in 2 and 7 cases | The closed panel's artifact list read its list at mount. Those fixture servers answer every `/api/docs/` path as a file read, so the list path, with no `?path=`, got 404 | The same fix: nothing asks while the panel is closed, so a page load makes the three requests it made before. Red first: 9 failed with 11 console 404s; green after. The fixture servers and the console check are unchanged |
 | The reader frame file, 2 focus cases (a Docs tab, desk-born, 900 by 800, instrument and refined, seven directories): the first Tab stop after Back is not the first crumb | Measured: the stop was `…`, the crumbs' own fold button. The row's order is back, crumbs, actions, with Page details last. At 900 in a Docs tab with seven directories the row now reaches its folded stage, because the new control takes its room. It folds at ready, when the Reader mode action is drawn, which is after the pin's setup had looked for the fold. With the row's Page details removed, all 4 cases pass | With the coordinator's word, the pin's setup alone changed: once the reader is ready and Back still holds the focus, it unfolds the crumbs if the settled row folded them and comes back to Back by keyboard. The assertion is unchanged. Red first: 2 of 4 failed; green after, 12 of 12 desk-born cases. Mutation: Page details placed before the crumbs, 12 of 12 red |
 

@@ -5169,6 +5169,34 @@ export const MIGRATIONS: readonly string[] = [
   `
   INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-gateway', 'shadow', 0);
   `,
+
+  // ── 153: user_version 152 -> 153 ──────────────────────────────────────────
+  // Kit W5, OAuth passthrough (plan docs/superpowers/plans/2026-12-02-kit-w5-oauth.md, Task 3): one row per remote OAuth
+  // service the operator signs in to from the console, holding the facts that are not secret (the registered client's id,
+  // the redirect it was registered for, the issuer, the state, the times, the tool catalog). Every secret string (the access
+  // and refresh tokens, a client secret) lives in the server's own secret slots, never here. Writer:
+  // `server/src/kit/oauthStore.ts` alone, which names its columns. And the Shadow lanes card's `kit-gateway-oauth` row, seeded
+  // `shadow` on 152's precedent, `INSERT OR IGNORE`. A NEW TABLE and ONE ROW: an older build opening a file at this entry's
+  // version takes `db.ts` rule 3 and boots, never reads the table, and reads the row as a lane it does not know. The slot is
+  // POSITIONAL (the coordinator's ruling, 2026-12-03): whoever lands later merges main and renumbers this entry, its comment
+  // and the counts by position; RE-MEASURE (it must print 152 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE kit_service_sign_ins (
+    service      TEXT PRIMARY KEY,
+    client_id    TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    issuer       TEXT NOT NULL,
+    state        TEXT NOT NULL CHECK (state IN ('registered', 'signed-in', 'expired')),
+    signed_in_at INTEGER,
+    expires_at   INTEGER,
+    catalog_json TEXT,
+    catalog_at   INTEGER,
+    dropped      INTEGER NOT NULL DEFAULT 0,
+    updated_at   INTEGER NOT NULL
+  );
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-gateway-oauth', 'shadow', 0);
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

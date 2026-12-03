@@ -10,17 +10,56 @@
 // it, and the deciders, the reads and the doors all declare their shapes here, once.
 
 import { KIT_ROUTE_MAX_BYTES, parseKitEntries, type KitEntry } from './kit.js';
+import { KIT_GATEWAY_OAUTH_LANE } from './lane-arm.js';
 import type { KitGatewayRefusal } from './refusal.js';
 
 // ─── Services ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** A service the gateway answers for. One today; wave 14 adds the OAuth services. */
-export type GatewayService = 'linear';
+/** A service the gateway answers for: Linear, through the server's own proxy, and (Kit W5) Atlassian, a remote OAuth MCP service
+ *  the gateway passes a call through to. */
+export type GatewayService = 'linear' | 'atlassian';
+
+/** The Shadow lanes row that arms the passthrough services' live answers (Kit W5): one lane for every OAuth service. Declared once,
+ *  in `lane-arm.ts` beside the other rows, and re-exported here for the gateway's readers. */
+export { KIT_GATEWAY_OAUTH_LANE };
+
+/** How the gateway reaches a service: a `proxy` is the server's own proxy (the key stays on the server); a `passthrough` is a
+ *  remote OAuth MCP service, reached at `mcpUrl` with the console's sign-in, its authorisation server `issuer` on the same origin. */
+export type GatewayServiceRow =
+  | { kind: 'proxy'; package: 'ccrc-linear' }
+  | { kind: 'passthrough'; package: 'ccrc-atlassian'; mcpUrl: 'https://mcp.atlassian.com/v1/mcp'; issuer: 'https://mcp.atlassian.com'; lane: typeof KIT_GATEWAY_OAUTH_LANE };
+
+/** A passthrough service's row: the sign-in's deciders (`server/src/kit/oauthPolicy.ts`) and doors read its issuer and MCP URL. */
+export type PassthroughRow = Extract<GatewayServiceRow, { kind: 'passthrough' }>;
 
 /** Each service and the package a kit names to reach it (open choice 4): a built-in service package, version `builtin`, that a
  *  role or project layer names like any package and that rides the pin. The kit check reads the pin's entries for this name. */
-export const GATEWAY_SERVICES: Readonly<Record<GatewayService, { package: string }>> = {
-  linear: { package: 'ccrc-linear' },
+export const GATEWAY_SERVICES: Readonly<Record<GatewayService, GatewayServiceRow>> = {
+  linear: { kind: 'proxy', package: 'ccrc-linear' },
+  atlassian: {
+    kind: 'passthrough', package: 'ccrc-atlassian', mcpUrl: 'https://mcp.atlassian.com/v1/mcp',
+    issuer: 'https://mcp.atlassian.com', lane: KIT_GATEWAY_OAUTH_LANE,
+  },
+};
+
+/** The guard over the table (wire totality): a string is a gateway service when the table holds it as its own key. */
+export const isGatewayService = (v: unknown): v is GatewayService => typeof v === 'string' && Object.hasOwn(GATEWAY_SERVICES, v);
+
+/** A service's passthrough row (Kit W5), or null when the name is no gateway service or the service is reached another way
+ *  (Linear's proxy). The gateway's one reader of "is this a passthrough service", so the verdict, both doors and the record
+ *  agree. A passthrough row's service is the one its tools carry (`PassthroughGatewayTool['service']`). */
+export function passthroughRowOf(service: string): { service: PassthroughGatewayTool['service']; row: PassthroughRow } | null {
+  if (!isGatewayService(service)) return null;
+  const row = GATEWAY_SERVICES[service];
+  return row.kind === 'passthrough' ? { service: service as PassthroughGatewayTool['service'], row } : null;
+}
+
+/** The remote MCP services the console can sign in to (Kit W5), keyed by the name a session's own MCP list shows: the host each
+ *  is reached at, and the gateway service that answers for it, or null when no adapter exists yet (a host the Kit page lists as
+ *  signed in or not, and nothing more). */
+export const KIT_REMOTE_SERVICES: Readonly<Record<string, { host: string; adapter: GatewayService | null }>> = {
+  atlassian: { host: 'mcp.atlassian.com', adapter: 'atlassian' },
+  figma: { host: 'mcp.figma.com', adapter: null },
 };
 
 /** The service packages' names, derived from the table: what a layer may name beside the store's packages. */
@@ -40,13 +79,41 @@ export type GatewayLinearVerb =
   | 'workspaces' | 'teams' | 'issue' | 'search' | 'comments' | 'statuses' | 'projects' | 'labels' | 'users'
   | 'create' | 'update' | 'comment' | 'link';
 
-/** One tool the gateway offers: `linear_<verb>`, the proxy verb it calls, whether it writes, and its input as a JSON schema. */
-export interface GatewayTool {
-  service: GatewayService;
+/** One Linear tool the gateway offers: `linear_<verb>`, the proxy verb it calls, whether it writes, and its input as a JSON schema. */
+export interface LinearGatewayTool {
+  service: 'linear';
   name: string;
   verb: GatewayLinearVerb;
   write: boolean;
   inputSchema: object;
+}
+
+/** One tool of a passthrough service (Kit W5): `<service>_<remoteName>`, the name the remote service knows it by, whether it
+ *  writes (read from the remote's own annotation, never assumed), its description and input as the remote offered them. */
+export interface PassthroughGatewayTool {
+  service: 'atlassian';
+  name: string;
+  remoteName: string;
+  write: boolean;
+  description: string;
+  inputSchema: object;
+}
+
+/** One tool the gateway offers. A Linear tool carries a `verb`; a passthrough tool carries a `remoteName`. */
+export type GatewayTool = LinearGatewayTool | PassthroughGatewayTool;
+
+/** The longest tool name Claude Code accepts, counted over the full name it forms for an MCP tool (the prefix below, then the name). */
+export const CLAUDE_TOOL_NAME_MAX = 64;
+/** The prefix Claude Code puts before every tool the ccrc plugin's one MCP server offers. */
+export const CCRC_MCP_TOOL_PREFIX = 'mcp__plugin_ccrc_ccrc__';
+const REMOTE_TOOL_NAME_RE = /^[A-Za-z0-9_-]+$/;
+
+/** The name the gateway offers a remote tool under: `<service>_<remoteName>`, or null when the remote name is outside the
+ *  grammar Claude Code takes (letters, digits, `_` and `-`) or the full name, with the plugin prefix, would pass 64 characters. */
+export function passthroughToolName(service: PassthroughGatewayTool['service'], remoteName: string): string | null {
+  if (!REMOTE_TOOL_NAME_RE.test(remoteName)) return null;
+  const name = `${service}_${remoteName}`;
+  return CCRC_MCP_TOOL_PREFIX.length + name.length > CLAUDE_TOOL_NAME_MAX ? null : name;
 }
 
 // The input fields, as the proxy reads them: `id` is the path's issue reference; `workspace`, `team`, `limit` and `after` are
@@ -116,7 +183,7 @@ export const isGatewayLinearVerb = (v: unknown): v is GatewayLinearVerb =>
   typeof v === 'string' && Object.prototype.hasOwnProperty.call(GATEWAY_LINEAR_VERBS, v);
 
 /** The runtime list, derived from the table: one tool per verb, named `linear_<verb>`. */
-export const GATEWAY_TOOLS: readonly GatewayTool[] = (Object.keys(GATEWAY_LINEAR_VERBS) as GatewayLinearVerb[]).map((verb) => ({
+export const GATEWAY_TOOLS: readonly LinearGatewayTool[] = (Object.keys(GATEWAY_LINEAR_VERBS) as GatewayLinearVerb[]).map((verb) => ({
   service: 'linear', name: `linear_${verb}`, verb, write: GATEWAY_LINEAR_VERBS[verb].write, inputSchema: GATEWAY_LINEAR_VERBS[verb].inputSchema,
 }));
 

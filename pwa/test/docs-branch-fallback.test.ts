@@ -95,6 +95,51 @@ describe('ask: where the lookup is asked', () => {
   });
 });
 
+describe('W90: the page a fallback landed on lacks the page', () => {
+  const MISSING: TreeFacts = { s: 'ok', listsPage: false };
+  const LISTED: TreeFacts = { s: 'ok', listsPage: true };
+  const atBranch = `${SPEC}?ref=ws/a`;
+  it('a branch the lookup chose: a landed line naming it, never an ask or a move', () => {
+    for (const by of [{ kind: 'not-on-default', branch: 'ws/a' }, { kind: 'gone-to-branch', gone: 'ws/old', branch: 'ws/a' }] as const) {
+      const out = branchFallback(base({ url: atBranch, tree: MISSING, reachedByFallback: true, landedBy: by }));
+      expect(out, by.kind).toEqual({ answer: 'line', line: 'landed', branch: 'ws/a', failure: null });
+    }
+  });
+  it('the default view the lookup chose (a gone branch whose page is on the default): a landed line with no branch', () => {
+    const out = branchFallback(base({ tree: MISSING, reachedByFallback: true, landedBy: { kind: 'gone-to-default', gone: 'ws/old' } }));
+    expect(out).toEqual({ answer: 'line', line: 'landed', branch: null, failure: null });
+  });
+  it('R1: the configured default was gone and the Git default lacks the page: its own line, no other branch checked', () => {
+    const out = branchFallback(base({ tree: MISSING, reachedByFallback: true, landedBy: { kind: 'configured-default-gone', branch: 'branch-a' } }));
+    expect(out).toEqual({ answer: 'line', line: 'configured-gone', branch: 'branch-a', failure: null });
+  });
+  it('R1: a configured-default note on a ref view reads as today (that fallback lands on the default view only)', () => {
+    const by = { kind: 'configured-default-gone', branch: 'branch-a' } as const;
+    for (const url of [atBranch, `${SPEC}?ref=branch-a`]) {
+      expect(branchFallback(base({ url, tree: MISSING, reachedByFallback: true, landedBy: by })).answer, url).toBe('none');
+    }
+  });
+  it('a landing whose listing has the page, or is loading, or failed, says nothing', () => {
+    const by = { kind: 'not-on-default', branch: 'ws/a' } as const;
+    for (const tree of [LISTED, { s: 'loading' } as TreeFacts, GONE]) {
+      expect(branchFallback(base({ url: atBranch, tree, reachedByFallback: true, landedBy: by })).answer, tree.s).toBe('none');
+    }
+  });
+  it('a landing note for another address reads as today (a hand-edited ref after the move)', () => {
+    const out = branchFallback(base({ url: `${SPEC}?ref=ws/b`, tree: MISSING, reachedByFallback: true, landedBy: { kind: 'not-on-default', branch: 'ws/a' } }));
+    expect(out.answer).toBe('none');
+    // A default-view note never speaks on a ref view, nor a branch note on the default view.
+    expect(branchFallback(base({ url: atBranch, tree: MISSING, reachedByFallback: true, landedBy: { kind: 'gone-to-default', gone: 'ws/old' } })).answer).toBe('none');
+    expect(branchFallback(base({ tree: MISSING, reachedByFallback: true, landedBy: { kind: 'not-on-default', branch: 'ws/a' } })).answer).toBe('none');
+  });
+  it('no landed line without the note: a ref view opened by hand, or a reload that lost the note, is today\'s view', () => {
+    // A ref view whose listing lacks the page, with no fallback note: today's plain not found.
+    expect(branchFallback(base({ url: atBranch, tree: MISSING })).answer).toBe('none');
+    // reachedByFallback with no landedBy (an older note) reads as before.
+    expect(branchFallback(base({ url: atBranch, tree: MISSING, reachedByFallback: true })).answer).toBe('none');
+  });
+});
+
 describe('open', () => {
   it('case 1: the best carrier, with the others listed in order', () => {
     const out = branchFallback(base({ where: okWhere({ carriers: [carrier('ws/b'), carrier('ws/a')] }) }));

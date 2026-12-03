@@ -811,9 +811,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[148] (flow_outcomes, flows wave 3b),
     // and MIGRATIONS[149] (the three kit rows, kit-launch-worker, -plain and -overlord, seeded shadow, Kit W3),
     // and MIGRATIONS[150] (flow_outcomes.evidence, flows wave 4a),
-    // and MIGRATIONS[151] (the kit-gateway row, seeded shadow, Kit W4).
-    expect(COORD_SCHEMA_VERSION).toBe(152);
-    expect(MIGRATIONS.length).toBe(152);
+    // and MIGRATIONS[151] (the kit-gateway row, seeded shadow, Kit W4),
+    // and MIGRATIONS[152] (kit_service_sign_ins and the kit-gateway-oauth row, seeded shadow, Kit W5).
+    expect(COORD_SCHEMA_VERSION).toBe(153);
+    expect(MIGRATIONS.length).toBe(153);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -1007,8 +1008,9 @@ describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-1
     // and MIGRATIONS[148] (flows wave 3b),
     // and MIGRATIONS[149] (the three kit rows, Kit W3),
     // and MIGRATIONS[150] (flows wave 4a),
-    // and MIGRATIONS[151] (the kit-gateway row, Kit W4); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(152);
+    // and MIGRATIONS[151] (the kit-gateway row, Kit W4),
+    // and MIGRATIONS[152] (the sign-in table and the kit-gateway-oauth row, Kit W5); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(153);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();
@@ -2795,6 +2797,7 @@ describe('coord.db: continuity_generations and continuity_cursor, the generation
         { lane: 'cap-counts-working', choice: 'shadow', updatedAt: 0 },
         { lane: 'continuity', choice: 'shadow', updatedAt: 0 }, { lane: 'invariants', choice: 'shadow', updatedAt: 0 },
         { lane: 'kit-gateway', choice: 'shadow', updatedAt: 0 },
+        { lane: 'kit-gateway-oauth', choice: 'shadow', updatedAt: 0 },
         { lane: 'kit-launch', choice: 'shadow', updatedAt: 0 }, { lane: 'kit-launch-overlord', choice: 'shadow', updatedAt: 0 },
         { lane: 'kit-launch-plain', choice: 'shadow', updatedAt: 0 }, { lane: 'kit-launch-worker', choice: 'shadow', updatedAt: 0 },
         { lane: 'launch-profile', choice: 'shadow', updatedAt: 0 },

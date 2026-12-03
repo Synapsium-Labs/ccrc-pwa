@@ -2,11 +2,13 @@
 // Ring L1: pure, no IO, no component, no store, no `lib/api.ts`; it imports `shared/` and L1 modules only (type imports aside).
 // Everything a person reads in the Comment action, its composer and the list of this console's comments is here: the offer
 // table (`commentOffer`), the destination's two states, one sentence for every refusal word, the section choices, the unsent
-// draft's key, the composer's key (`mintRequestId`) and the list rows' lines. The components draw what this file decides.
+// draft's key and what a draft keeps across versions (`draftAcrossVersions`), the composer's key (`mintRequestId`) and the list
+// rows' lines. The components draw what this file decides.
 //
-// WHAT IS NEVER HERE: a label, a comment's text or an answer in a key, a URL or a log line. `draftKey` holds the document's version
-// (its pin) alone; the section's lines and the text live in the value.
+// WHAT IS NEVER HERE: a label, a comment's text or an answer in a key, a URL or a log line. `draftKey` holds the document's place
+// (its pin less the version) alone; the version, the section's lines, its digest and the text live in the value.
 import { DOC_COMMENT_REQUEST_ID_RE, DOC_COMMENT_TEXT_MAX, type DocCommentListRow } from '../../../../shared/docComments';
+import { sourceLines } from '../../../../shared/docHeadingLines';
 import { docListPinKey, type DocPin } from '../../../../shared/docs';
 import type { DocCommentRefusal } from '../../../../shared/refusal';
 import { stripMultiline } from '../../../../shared/unprintable';
@@ -49,6 +51,8 @@ export const COMMENT_TEXT = {
   maybeSecond: 'The earlier send may have arrived, so this may be a second comment.',
   checkAgain: 'Check again',
   draftSection: 'Kept from before: this comment goes to the section chosen then. You can change it.',
+  draftTwin: 'Kept from before: more than one section of this version reads the same as the one chosen then. Check that this is the section you mean.',
+  unkept: 'This tab cannot keep your text, so it is lost if the composer closes.',
 } as const;
 
 // ===== The offer (spec §3's table) =====
@@ -136,17 +140,20 @@ export const sendRefusalSentence = (word: string, ctx: RefusalContext = {}): str
   refusalSentence(word, ctx) + (outcomeUnknown(word) ? COMMENT_TEXT.outcomeUnknown : COMMENT_TEXT.nothingSent);
 
 /** What a send was made for: its text and its section (`sectionKey`), and the request id it was sent with (`requestId`; absent in a
- *  record an older build saved, and after the server answered `key-conflict` for the id: then the send takes a new one). */
-export interface SentFor { readonly text: string; readonly key: string; readonly requestId?: string }
+ *  record an older build saved, after the server answered `key-conflict` for the id, and for a send made on another version of
+ *  the document: then the send takes a new one). `earlier`: the send was made on another version of the document (D-9281), so
+ *  its section's lines may name another place and the warning shows whatever the text and the section now are. */
+export interface SentFor { readonly text: string; readonly key: string; readonly requestId?: string; readonly earlier?: true }
 
 /** Does the composer say the next send may be a second comment? After a send whose outcome was unknown, while the text or the
  *  section now differs from what ANY such send (`unknown`: all of them since the last accepted send) was made for (`current`;
  *  null: no section chosen), because an edit takes a new request id and an earlier send may have arrived. Each unknown send keeps
  *  the id it was sent with: a send of the same text and section as one of them (the last attempt's, or any unknown record's)
  *  reuses that id, so the server replays it and makes no second comment of that send; the warning shows only while another
- *  unknown send differs. */
+ *  unknown send differs. A send made on another version of the document (`earlier`) always warns: its id is not sent again, so
+ *  no send on this version can be the server's replay of it (D-9281). */
 export const maybeSecondComment = (unknown: readonly SentFor[], current: SentFor | null): boolean =>
-  unknown.some((u) => current === null || current.text !== u.text || current.key !== u.key);
+  unknown.some((u) => u.earlier === true || current === null || current.text !== u.text || current.key !== u.key);
 
 /** The record of unknown-outcome sends with one more. An entry of the same text and section is not added twice: it carries the
  *  newest id (the one the latest send of those words used), and the record is returned as it was when nothing changes. */
@@ -164,8 +171,24 @@ export const unknownIdFor = (unknown: readonly SentFor[], text: string, key: str
 /** The record without a spent id: an id the server answered `key-conflict` for is on other content, so no entry keeps it. */
 export const withoutSpentId = (unknown: readonly SentFor[], spent: string): readonly SentFor[] =>
   unknown.some((u) => u.requestId === spent)
-    ? unknown.map((u) => (u.requestId === spent ? { text: u.text, key: u.key } : u))
+    ? unknown.map((u) => (u.requestId === spent ? { text: u.text, key: u.key, ...(u.earlier === true ? { earlier: true as const } : {}) } : u))
     : unknown;
+
+/** How a send ended, as the record of unknown sends reads it: accepted, or the word it was refused with (a client word too). */
+export type SendEnd = { readonly ok: true } | { readonly ok: false; readonly word: string };
+
+/** The record of unknown sends a send's answer leaves: null when the send was accepted (the record is cleared), else the record.
+ *  `before` is the record as it was when the send was made and `withSend` the same with the send's own entry (`withUnknown`).
+ *  An unknown outcome keeps the send's entry. A refusal the server answered drops it again, but only for a composer still open:
+ *  a composer that has closed may have been opened again since, and that opening may have sent the same words with the same id
+ *  (`withUnknown` then changes nothing, so the stored draft reads as this composer's own last write), so a known refusal of one
+ *  request says nothing of the other, and a closed composer's answer never removes an entry (review 4679 F1). A `key-conflict`
+ *  spends the id: no entry keeps it (`withoutSpentId`). */
+export function recordAfterAnswer(end: SendEnd, before: readonly SentFor[], withSend: readonly SentFor[], id: string, open: boolean): readonly SentFor[] | null {
+  if (end.ok) return null;
+  const kept = outcomeUnknown(end.word) || !open ? withSend : before;
+  return end.word === 'key-conflict' ? withoutSpentId(kept, id) : kept;
+}
 
 // ===== The action's two states =====
 
@@ -206,8 +229,108 @@ export function explicitHeading(fragment: string | null, headings: readonly Rend
 
 // ===== The composer's keys =====
 
-/** The `sessionStorage` key of an unsent draft: the document's version alone (one draft per version, so no lines and no words). */
-export const draftKey = (pin: DocPin): string => `docs-comment-draft:${docListPinKey(pin)}`;
+/** The `sessionStorage` key of an unsent draft: the project and the document's place, its pin less the version (a committed pin's
+ *  served ref, section and path; a draft pin's branch, section and path), so no commit, no lines and no words (D-9281). The version
+ *  the draft was typed on is in the value (`Draft.version`): a draft read on another version keeps its text only where its section's
+ *  own bytes are unchanged (`draftAcrossVersions`). The project is part of the key because two project directories can be checkouts
+ *  of one repository, with equal refs, sections and paths: without it they would share a draft, its request id included, which the
+ *  server, comparing the project, would answer `key-conflict` for (review 4679 M4). A draft an older build kept under an older key
+ *  (one that named the commit) is not read: the tab's storage drops it when the tab closes. */
+export const draftKey = (project: string, pin: DocPin): string =>
+  `docs-comment-draft:${[project, ...(pin.kind === 'committed' ? ['committed', pin.servedRef] : ['draft', pin.branch]), pin.section, pin.path].join('\u0000')}`;
+
+/** The version a draft was typed on: the pin's whole key (`docListPinKey`, its commit or its draft bytes included). */
+export const draftVersion = (pin: DocPin): string => docListPinKey(pin);
+
+/** A digest of a string, for telling equal text from changed text: FNV-1a over its UTF-16 code units (32 bits, hex) and its length.
+ *  Not a secret and not a hash of record; a collision would only keep a draft over a section that changed. */
+export function textDigest(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i += 1) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `${s.length}:${h.toString(16).padStart(8, '0')}`;
+}
+
+/** A section's own source text: from its heading's first line up to the line before the next heading of the same or a higher level
+ *  (a smaller or equal level number), or to the end of the source. Its subsections are inside it. Null when no listed heading starts
+ *  at `line`. Lines are counted from 1 by the one owner the headings job counts them with (`sourceLines`: CRLF, a lone CR and LF
+ *  each end a line), and joined with LF, so a file's line endings alone never tell two sections apart (review 4775 F4). */
+export function sectionSource(source: string, headings: readonly RenderedHeading[], line: number): string | null {
+  const at = headings.findIndex((h) => h.line === line);
+  if (at < 0) return null;
+  const level = headings[at]!.level;
+  const next = headings.slice(at + 1).find((h) => h.level <= level);
+  const lines = sourceLines(source);
+  return lines.slice(line - 1, next === undefined ? lines.length : next.line - 1).join('\n');
+}
+
+/** A section's heading path: the labels of the headings above it (each the nearest earlier heading of a higher level than the one
+ *  below it), the outermost first. Null when no listed heading starts at `line`. Two sections with the same own bytes under other
+ *  headings are other sections (review 4775 F2). */
+export function headingPath(headings: readonly RenderedHeading[], line: number): readonly string[] | null {
+  const at = headings.findIndex((h) => h.line === line);
+  if (at < 0) return null;
+  const path: string[] = [];
+  let level = headings[at]!.level;
+  for (let i = at - 1; i >= 0 && level > 1; i -= 1) {
+    const h = headings[i]!;
+    if (h.level < level) { path.unshift(h.label); level = h.level; }
+  }
+  return path;
+}
+
+const samePath = (a: readonly string[] | null, b: readonly string[]): boolean =>
+  a !== null && a.length === b.length && a.every((s, i) => s === b[i]);
+
+/** The digest of a section's own source text (`sectionSource`), or null when no listed heading starts at `line`. */
+export function sectionDigest(source: string, headings: readonly RenderedHeading[], line: number): string | null {
+  const own = sectionSource(source, headings, line);
+  return own === null ? null : textDigest(own);
+}
+
+/** What a draft typed on another version of the document leaves on this one (D-9281), decided once the headings of this version are
+ *  known. A headings job that failed decides nothing, so this is never asked then: the stored draft waits for a job that succeeds
+ *  (review 4775 F3).
+ *  - A section of this version is the one chosen before only when its own source (`Draft.digest`) AND its heading path
+ *    (`Draft.path`, the labels of the headings above it) both match (review 4775 F2). The match at the old lines wins; else exactly
+ *    one match elsewhere takes the text, at its new lines. No match (a change inside the section, or a draft with no section, digest
+ *    or path): the text does not come back. More than one match left and none at the old lines: the text comes back on the nearest.
+ *    Whenever more than one section matches, the old lines' included, `twin` is true (review 4798 F3), so the composer says more
+ *    than one section reads the same and asks the person to check the section, never that it is the one chosen then.
+ *  - The attempt never comes back: its request id was for the other version's pin, and is never sent with this one.
+ *  - Every unknown-outcome send comes back as `earlier`, without its id: the warning says the earlier send may have arrived, and a
+ *    send here takes a new id. */
+export function draftAcrossVersions(
+  saved: Draft, source: string, headings: readonly RenderedHeading[],
+): { readonly text: string; readonly lines: SectionLines | null; readonly twin: boolean; readonly unknown: readonly SentFor[] } {
+  const unknown = saved.unknown.map((u): SentFor => ({ text: u.text, key: u.key, earlier: true }));
+  const none = { text: '', lines: null, twin: false, unknown };
+  if (saved.lines === null || saved.digest === null || saved.path === null) return none;
+  const old = saved.lines.line;
+  const path = saved.path;
+  const same = headings.filter((h) => sectionDigest(source, headings, h.line) === saved.digest && samePath(headingPath(headings, h.line), path));
+  if (same.length === 0) return none;
+  const atOld = same.find((h) => h.line === old);
+  const pick = atOld ?? same.reduce((a, b) => (Math.abs(b.line - old) < Math.abs(a.line - old) ? b : a));
+  return { text: saved.text, lines: { line: pick.line, lineEnd: pick.lineEnd }, twin: same.length > 1, unknown };
+}
+
+/** Which note the composer says over a kept draft's section (review 4798 F2, F10): the one choice, made here, and the component only
+ *  draws it. None unless the kept section still stands (the select names it and the headings are ready). Then `twin` when more than
+ *  one section of this version read the same as the one chosen before and the person has not picked a section since (the mark is
+ *  kept with the stored draft until a pick), so the composer asks them to check it and never says it is the one chosen then; else
+ *  `chosen-then` when it is not the page's own section; else none. */
+export type DraftNote = 'twin' | 'chosen-then';
+export function draftNoteFor(o: {
+  readonly savedKey: string | null; readonly key: string; readonly ready: boolean; readonly twin: boolean;
+  readonly explicitKey: string | null;
+}): DraftNote | null {
+  if (o.savedKey === null || o.key !== o.savedKey || !o.ready) return null;
+  if (o.twin) return 'twin';
+  return o.explicitKey !== o.savedKey ? 'chosen-then' : null;
+}
 
 /** A section's name inside the composer: its lines alone (the composer's pin is fixed for its whole life). */
 export const sectionKey = (line: number, lineEnd: number): string => `${line}-${lineEnd}`;
@@ -224,14 +347,23 @@ export function parseSectionKey(key: string): SectionLines | null {
 /** The last send's request id with what it was sent for: its text and the section's lines. */
 export interface DraftAttempt { readonly requestId: string; readonly text: string; readonly lines: SectionLines }
 
-/** A saved draft, one per version of the document: the text as typed (`text`), the section chosen (`lines`, null: none yet), the
- *  last send's attempt (`attempt`: its request id, so a retry after a reopen reuses it while text and section are unchanged) and
- *  the sends of unknown outcome (`unknown`). */
+/** A saved draft, one per document place (`draftKey`): the text as typed (`text`), the section chosen (`lines`, null: none yet), the
+ *  last send's attempt (`attempt`: its request id, so a retry after a reopen reuses it while text and section are unchanged), the
+ *  sends of unknown outcome (`unknown`), the version it was typed on (`version`, `draftVersion`; null: unreadable, which reads as
+ *  another version) and the digest of the chosen section's own source text on that version (`digest`, `sectionDigest`; null: no
+ *  section, or the headings were not known when it was written) and its heading path (`path`, `headingPath`; null as for the
+ *  digest), and whether more than one section read the same as the chosen one when it came across a commit and the person has not
+ *  picked a section since (`twin`, review 4798 F2). On its own version it comes back whole; on another, only as
+ *  `draftAcrossVersions` decides. */
 export interface Draft {
   readonly text: string;
   readonly lines: SectionLines | null;
   readonly attempt: DraftAttempt | null;
   readonly unknown: readonly SentFor[];
+  readonly version: string | null;
+  readonly digest: string | null;
+  readonly path: readonly string[] | null;
+  readonly twin: boolean;
 }
 
 const readLines = (v: unknown): SectionLines | null => {
@@ -240,15 +372,21 @@ const readLines = (v: unknown): SectionLines | null => {
   return Number.isInteger(line) && Number.isInteger(lineEnd) ? { line: line as number, lineEnd: lineEnd as number } : null;
 };
 
-/** A saved draft, read leniently: a store that does not hold an object with a text reads as no draft; a malformed `lines`,
- *  `attempt` or `unknown` entry reads as none, field by field. Never throws. */
+/** A saved draft, read leniently: a store that does not hold an object with a text, a heading path (an array of strings, or null)
+ *  and a several-match mark (a boolean) reads as no draft, so a value an older build kept, with no heading path or no mark, is not
+ *  read (review 4775 F2, review 4798 F2); a malformed `lines`, `attempt` or `unknown` entry reads as none, field by field. Never
+ *  throws. */
 export function readDraft(raw: string | null): Draft | null {
   if (raw === null) return null;
   try {
     const v: unknown = JSON.parse(raw);
     if (typeof v !== 'object' || v === null) return null;
-    const { text, lines, attempt, unknown } = v as { text?: unknown; lines?: unknown; attempt?: unknown; unknown?: unknown };
-    if (typeof text !== 'string') return null;
+    const { text, lines, attempt, unknown, version, digest, path, twin } = v as {
+      text?: unknown; lines?: unknown; attempt?: unknown; unknown?: unknown; version?: unknown; digest?: unknown; path?: unknown;
+      twin?: unknown;
+    };
+    if (typeof text !== 'string' || typeof twin !== 'boolean') return null;
+    if (path !== null && !(Array.isArray(path) && path.every((s) => typeof s === 'string'))) return null;
     let kept: DraftAttempt | null = null;
     if (typeof attempt === 'object' && attempt !== null) {
       const { requestId, text: t, lines: l } = attempt as { requestId?: unknown; text?: unknown; lines?: unknown };
@@ -261,13 +399,18 @@ export function readDraft(raw: string | null): Draft | null {
     if (Array.isArray(unknown)) {
       for (const e of unknown as unknown[]) {
         if (typeof e !== 'object' || e === null) continue;
-        const { text: t, key: k, requestId } = e as { text?: unknown; key?: unknown; requestId?: unknown };
+        const { text: t, key: k, requestId, earlier } = e as { text?: unknown; key?: unknown; requestId?: unknown; earlier?: unknown };
         if (typeof t !== 'string' || typeof k !== 'string') continue;
         // The id is read only when it passes the grammar the attempt's does; an entry without one, or with a bad one, has none.
-        sent.push(typeof requestId === 'string' && DOC_COMMENT_REQUEST_ID_RE.test(requestId) ? { text: t, key: k, requestId } : { text: t, key: k });
+        const id = typeof requestId === 'string' && DOC_COMMENT_REQUEST_ID_RE.test(requestId) ? { requestId } : {};
+        sent.push({ text: t, key: k, ...id, ...(earlier === true ? { earlier: true as const } : {}) });
       }
     }
-    return { text, lines: readLines(lines), attempt: kept, unknown: sent };
+    return {
+      text, lines: readLines(lines), attempt: kept, unknown: sent,
+      version: typeof version === 'string' ? version : null, digest: typeof digest === 'string' ? digest : null,
+      path: path === null ? null : [...(path as string[])], twin,
+    };
   } catch {
     return null;
   }

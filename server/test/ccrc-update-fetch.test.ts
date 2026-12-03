@@ -1183,6 +1183,11 @@ describe('ccrc update: provenance (design §5; the verifier is the INSTALLED one
     const m = /^CCRC_RELEASE_REPO="([^"]+)"$/m.exec(readFileSync(join(REPO, 'ccd', 'ccrc'), 'utf8'));
     return m![1]!;
   })();
+  const ALSO_REPO = ((): string => {
+    const m = /^CCRC_RELEASE_ALSO_REPO="([^"]+)"$/m.exec(readFileSync(join(REPO, 'ccd', 'ccrc'), 'utf8'));
+    expect(m, 'ccd/ccrc does not spell CCRC_RELEASE_ALSO_REPO').not.toBeNull();
+    return m![1]!;
+  })();
   const verifyArgv = (home: string): string[] => (existsSync(join(home, 'verify-argv'))
     ? readFileSync(join(home, 'verify-argv'), 'utf8').split('\n').filter((l) => l !== '') : []);
 
@@ -1211,6 +1216,11 @@ describe('ccrc update: provenance (design §5; the verifier is the INSTALLED one
     expect(flag('--tag')).toBe('v2.0.0');
     expect(flag('--owner')).toBe(OWNER);
     expect(flag('--repo')).toBe(REPO_NAME);
+    // Overlord wave 308: the repository's other name rides beside the source,
+    // under the same owner, so a release signed under either name verifies.
+    expect(flag('--also-owner')).toBe(OWNER);
+    expect(flag('--also-repo')).toBe(ALSO_REPO);
+    expect(ALSO_REPO).not.toBe(REPO_NAME);
     expect(r.stdout).toMatch(/^update: verified ccrc-v2\.0\.0\.tar\.gz \(transport checksum, provenance, then the per-file MANIFEST\)$/m);
     expect(readFileSync(join(home, 'staged-ccrc-env'), 'utf8')).toBe('1\n');
   });
@@ -2175,6 +2185,13 @@ describe('ccrc update: source pins', () => {
       .toBe(pick(inst, 'install.sh', 'CCRC_RELEASE_OWNER'));
     expect(pick(ccrc, 'ccd/ccrc', 'CCRC_RELEASE_REPO'))
       .toBe(pick(inst, 'install.sh', 'CCRC_RELEASE_REPO'));
+    // Overlord wave 308: the repository's other name is the same kind of
+    // fact, spelled in both files and held equal, so the post-rename flip
+    // swaps the two lines in both at once.
+    expect(pick(ccrc, 'ccd/ccrc', 'CCRC_RELEASE_ALSO_REPO'))
+      .toBe(pick(inst, 'install.sh', 'CCRC_RELEASE_ALSO_REPO'));
+    expect(pick(ccrc, 'ccd/ccrc', 'CCRC_RELEASE_ALSO_REPO'))
+      .not.toBe(pick(ccrc, 'ccd/ccrc', 'CCRC_RELEASE_REPO'));
   });
 
   // ── The bash floor — three spellings, held to one value (same idiom) ────

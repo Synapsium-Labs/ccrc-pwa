@@ -71,8 +71,18 @@ const LONG_PATH = `/w/project-a/notes/${'abcdefghij'.repeat(12)}.md`;
 /** Wave 223 (review 4699 L3-1): a sender of 39 characters, about the longest id in use, where the review's lens put the
  *  wrap threshold. */
 const MID_SENDER = 'lane-a-project-a-the-longest-session-id-today'.slice(0, 39);
-/** The card's senders the row-line read names: a short one, about the longest id in use, and one far past it. */
-const ROW_SENDERS = ['coordinator', MID_SENDER, LONG_SENDER];
+/** Wave 225 (review 4746 F5, the coordinator's ruling): two senders sharing a long lane and project prefix, which differ
+ *  only at their end. The card cuts a sender from the middle, so each keeps its end whole and the two read differently. */
+const PAIR_A = 'lane-a-project-a-the-shared-session-prefix-coordinator';
+const PAIR_B = 'lane-a-project-a-the-shared-session-prefix-reviewer';
+/** Wave 226 (review 4768 F1): a sender with an end that fits the half cap whole, so its head is drawn uncut beside it. */
+const SHORT_PAIRED = 'lane-a-reviewer';
+/** The card's senders the row-line read names: a short one, about the longest id in use, one far past it, and the pair. */
+const ROW_SENDERS = ['coordinator', MID_SENDER, LONG_SENDER, PAIR_A, PAIR_B];
+/** The card's senders drawn as a head and an end, cut or not, whose text the sender-text read names. */
+const SPLIT_SENDERS = [MID_SENDER, LONG_SENDER, PAIR_A, PAIR_B, SHORT_PAIRED];
+const SPLIT_TEXT = SPLIT_SENDERS.map((s) => `${s.length}: one id`);
+const ROW_LINES = ROW_SENDERS.map((s) => `${s.length}: one line`);
 /** Wave 224 (review 4729 N6, the coordinator's ruling; spec §2.7, each list row is one line): each named sender's card mail
  *  row keeps its icon, its sender, its kind and its subject's first box on one line, the sender cut. Wave 223's measure
  *  (review 4699 L3-1), extended from the sender to the kind and the subject: the icon's middle lies inside each part's box
@@ -94,7 +104,60 @@ const rowLines = (senders: string[]): string[] => {
       const b = el.getBoundingClientRect();
       return mid >= b.top && mid <= b.bottom ? [] : [`${part}: icon middle ${(mid - b.top).toFixed(1)} px from its top`];
     });
+    // Wave 225 (review 4746 F4): one line is not enough. The subject shares line 1 at any width, down to none, so the start
+    // of it must show (at least 3em drawn); and a short sender, narrower than the cap, is never cut, so a cap that shrank
+    // below it reds here too, not only in `mail-strip`'s text pin.
+    const subject = row.querySelector<HTMLElement>('.mail-strip-subject');
+    if (subject !== null) {
+      const em = parseFloat(getComputedStyle(subject).fontSize);
+      if (subject.clientWidth < 3 * em) off.push(`subject: ${subject.clientWidth} px drawn, under 3em`);
+    }
+    if (name.length <= 11 && [from, ...from.querySelectorAll<HTMLElement>('*')].some((e) => e.scrollWidth > e.clientWidth)) {
+      off.push('a short sender cut');
+    }
     return off.length === 0 ? `${name.length}: one line` : `${name.length}: ${off.join(', ')}`;
+  });
+};
+/** Wave 225 (review 4746 F5, the coordinator's ruling): the card cuts a sender from the middle. For each named sender, what
+ *  its end shows: `…` when its head is cut, then the end's text when the end is drawn whole inside the sender's box; so two
+ *  ids that share a long prefix read differently. Passed whole to `page.evaluate`, as `rowLines` is. */
+const senderEnds = (senders: string[]): string[] => {
+  const card = document.getElementById('overview')!;
+  return senders.map((name) => {
+    const from = [...card.querySelectorAll<HTMLElement>('.mail-strip-from')].find((e) => e.textContent === name);
+    if (from === undefined) return `${name.length}: not drawn`;
+    const end = from.querySelector<HTMLElement>('.mail-strip-from-end');
+    const head = from.querySelector<HTMLElement>('.mail-strip-from-head');
+    if (end === null || head === null) return `${name.length}: no end kept`;
+    const f = from.getBoundingClientRect();
+    const e = end.getBoundingClientRect();
+    const whole = e.width > 0 && end.scrollWidth <= end.clientWidth && e.left >= f.left - 0.5 && e.right <= f.right + 0.5;
+    if (!whole) return `${name.length}: end cut`;
+    return `${head.scrollWidth > head.clientWidth ? '…' : ''}${end.textContent ?? ''}`;
+  });
+};
+/** Wave 226 (review 4768 F1, the coordinator's ruling): a sender cut from the middle still reads as one whole id in its
+ *  rendered text and in a selection of it. Its head and its end are drawn inline (the head an inline block that takes the
+ *  ellipsis), never as two flex items, which the browser makes blocks and so writes a line break between. For each named
+ *  sender: its `innerText`, and the text of a selection of its contents, each the whole id with no break inside it.
+ *  Passed whole to `page.evaluate`, as `rowLines` is. */
+const senderText = (senders: string[]): string[] => {
+  const card = document.getElementById('overview')!;
+  return senders.map((name) => {
+    const from = [...card.querySelectorAll<HTMLElement>('.mail-strip-from')].find((e) => e.textContent === name);
+    if (from === undefined) return `${name.length}: not drawn`;
+    const range = document.createRange();
+    range.selectNodeContents(from);
+    const selection = getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const selected = selection.toString();
+    selection.removeAllRanges();
+    const off = [
+      ...(from.innerText === name ? [] : [`innerText ${JSON.stringify(from.innerText)}`]),
+      ...(selected === name ? [] : [`selection ${JSON.stringify(selected)}`]),
+    ];
+    return off.length === 0 ? `${name.length}: one id` : `${name.length}: ${off.join(', ')}`;
   });
 };
 const tallFrames = (id: string): object[] => [
@@ -108,7 +171,9 @@ const tallFrames = (id: string): object[] => [
   // with one unbroken segment of 120 (fix round 2, review 4694 F1: each made the card scroll sideways).
   { type: 'mail', mail: Array.from({ length: 12 }, (_, i) => ({
     id: i + 1, deliveryId: i + 1, at: NOW * 1000 - 30_000 - i * 60_000,
-    fromId: i === 4 ? LONG_SENDER : i === 7 ? MID_SENDER : 'coordinator', toId: id,
+    fromId: i === 4 ? LONG_SENDER : i === 7 ? MID_SENDER : i === 9 ? PAIR_A : i === 10 ? PAIR_B : i === 11 ? SHORT_PAIRED
+      : 'coordinator',
+    toId: id,
     runId: 3, kind: 'question', subject: `question ${i + 1} for the worker, a subject long enough to be cut in the card`,
     artifacts: i === 5 ? [LONG_PATH] : [],
     state: i === 1 ? 'queued' : 'delivered', attempts: i === 1 ? 7 : 0, lastError: i === 1 ? 'draft-present' : null,
@@ -379,7 +444,15 @@ describe('the column across visits, the pane and the reader (from the rail file,
         // Wave 224 (review 4729 N5): the float's rows are one line too, measured rather than read off the column's case.
         expect(await page.evaluate(rowLines, ROW_SENDERS),
           'each float row\'s icon, sender, kind and subject share a line, a 39- and a 90-character sender too')
-          .toEqual(['11: one line', '39: one line', '90: one line']);
+          .toEqual(ROW_LINES);
+        // Wave 225 (review 4746 F5): two senders sharing a long prefix keep their ends whole, so they read differently.
+        expect(await page.evaluate(senderEnds, [PAIR_A, PAIR_B]), 'the pair\'s heads cut, their ends whole and different')
+          .toEqual(['…-coordinator', '…-reviewer']);
+        // Wave 226 (review 4768 F1): each sender drawn as a head and an end reads as the whole id, rendered and selected,
+        // and a short one's head is not cut beside its end.
+        expect(await page.evaluate(senderText, SPLIT_SENDERS), 'each split sender\'s rendered text and selection are the whole id')
+          .toEqual(SPLIT_TEXT);
+        expect(await page.evaluate(senderEnds, [SHORT_PAIRED]), 'a short sender\'s head uncut, its end whole').toEqual(['-reviewer']);
         const o = await measure(page);
         const content = await page.evaluate(() => document.getElementById('overview')!.scrollHeight);
         expect(content, 'not vacuous: the card is taller than the room above the composer')
@@ -573,26 +646,30 @@ describe('the sections fold from their headings (wave H)', () => {
               const s = strip.getBoundingClientRect();
               return s.top <= rows[0]!.getBoundingClientRect().top + 1 && s.bottom >= rows.at(-1)!.getBoundingClientRect().bottom - 1;
             })(),
-            // Wave 224 (review 4729 N4): nor does anything between the Mail section's body and the strip clip it. A box's
-            // bounds ignore a clip, so `stripHolds` cannot see one above the strip: no element from the body down to the
-            // strip has a max-height with an overflow other than visible.
+            // Wave 224 (review 4729 N4): nor does anything between the strip and the card clip it. A box's bounds ignore a
+            // clip, so `stripHolds` cannot see one above the strip. Wave 225 (review 4746 F3): the walk goes from the strip
+            // up to the card (the card excluded, which scrolls as a whole) and measures a clip itself, whatever made it (a
+            // max-height, a fixed height, a section element's own cap): an overflow other than visible with more to show
+            // than the box stands.
             clipped: (() => {
-              const body = card.querySelector('.insp-section[data-section="mail"] > .insp-body');
-              if (strip === null || body === null || !body.contains(strip)) return ['no mail body round the strip'];
+              if (strip === null || !card.contains(strip)) return ['no mail strip in the card'];
               const out: string[] = [];
-              for (let el: Element | null = strip; el !== null; el = el === body ? null : el.parentElement) {
+              for (let el: Element | null = strip; el !== null && el !== card; el = el.parentElement) {
                 const s = getComputedStyle(el);
-                if (s.maxHeight !== 'none' && (s.overflowX !== 'visible' || s.overflowY !== 'visible')) {
-                  out.push(`${el.tagName.toLowerCase()}.${[...el.classList].join('.')} ${s.maxHeight} ${s.overflowY}`);
+                if ((s.overflowX !== 'visible' || s.overflowY !== 'visible') && el.scrollHeight > el.clientHeight + 1) {
+                  out.push(`${el.tagName.toLowerCase()}.${[...el.classList].join('.')} ${el.scrollHeight}/${el.clientHeight} ${s.overflowY}`);
                 }
               }
               return out;
             })(),
-            senderCut: from === undefined ? null : from.scrollWidth > from.clientWidth,
+            // Cut from the middle since wave 225: its head takes the ellipsis, so any part of it may be the one cut.
+            senderCut: from === undefined ? null : [from, ...from.querySelectorAll<HTMLElement>('*')].some((e) => e.scrollWidth > e.clientWidth),
             paths: card.querySelectorAll('.mail-strip-artifacts li').length,
           };
         }, { sender: LONG_SENDER });
         const lines = await page.evaluate(rowLines, ROW_SENDERS);
+        const ends = await page.evaluate(senderEnds, [PAIR_A, PAIR_B, SHORT_PAIRED]);
+        const text = await page.evaluate(senderText, SPLIT_SENDERS);
         expect(m.closed, 'every fold opened: nothing is left folded').toBe(0);
         expect(m.hidden, 'not vacuous: hidden descriptions in the card').toBeGreaterThan(4);
         expect(m.content, 'not vacuous: the card is longer than its room').toBeGreaterThan(m.room);
@@ -603,9 +680,13 @@ describe('the sections fold from their headings (wave H)', () => {
         expect(m.stripTall, 'not vacuous: the open mail list is taller than the chat strip\'s cap (320 px)').toBeGreaterThan(320);
         expect(m.scrollers, 'the open mail list has no inner scroller').toEqual([]);
         expect(m.stripHolds, 'the open mail list stands round every row, no inner cap').toBe(true);
-        expect(m.clipped, 'nothing from the Mail section\'s body down to the strip clips it').toEqual([]);
+        expect(m.clipped, 'nothing from the strip up to the card clips it').toEqual([]);
         expect(lines, 'each row\'s icon, sender, kind and subject share a line, a 39- and a 90-character sender too')
-          .toEqual(['11: one line', '39: one line', '90: one line']);
+          .toEqual(ROW_LINES);
+        expect(ends, 'the pair\'s heads cut, their ends whole and different (wave 225, review 4746 F5); a short sender\'s head uncut')
+          .toEqual(['…-coordinator', '…-reviewer', '-reviewer']);
+        expect(text, 'each split sender\'s rendered text and selection are the whole id (wave 226, review 4768 F1)')
+          .toEqual(SPLIT_TEXT);
         expect(m.wide, 'no mail row, sender, path list, nor the strip, runs past the card').toBe(0);
         expect(m.sideways, 'the card does not scroll sideways').toBe(0);
         expect(errors).toEqual([]);
@@ -648,6 +729,14 @@ describe('the sections fold from their headings (wave H)', () => {
             const bg = getComputedStyle(el).backgroundColor;
             if (bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') { ground = bg; break; }
           }
+          // Wave 225 (review 4746 F7): the mark is drawn on its own chip, so its ink is read against the chip, and the chip
+          // against the ground round it. A colour's alpha (wave 226, review 4768 F4): the fourth value of `rgba(…)`, or the
+          // value after a `/` (`color(… / a)`), else 1, so an opaque `rgb(r, g, b)` reads 1 and never its blue channel.
+          const alpha = (c: string): number => {
+            const m = /^rgba\((?:[^,()]*,){3}\s*([\d.]+)\s*\)$/.exec(c) ?? /\/\s*([\d.]+)\s*\)$/.exec(c);
+            return m === null ? 1 : Number(m[1]);
+          };
+          const chip = s.backgroundColor;
           return {
             expanded: b.getAttribute('aria-expanded'), text: mark.textContent, drawn: box.width > 4 && box.height > 4,
             shown: s.display !== 'none' && s.visibility === 'visible' && Number(s.opacity) > 0.5,
@@ -655,7 +744,9 @@ describe('the sections fold from their headings (wave H)', () => {
             inside: box.left >= head.left - 1 && box.right <= head.right + 1 && box.top >= head.top - 1 && box.bottom <= head.bottom + 1,
             onTop: hit !== null && (hit === mark || mark.contains(hit)),
             inked: s.color !== s.backgroundColor,
-            onGround: ground !== 'rgba(0, 0, 0, 0)' && s.color !== ground && !/rgba\([^)]*, 0\)$/.test(s.color),
+            inkOnChip: alpha(chip) > 0.5 && alpha(s.color) > 0.5 && s.color !== chip,
+            chipOnGround: alpha(ground) > 0.5 && chip !== ground,
+            colours: `${s.color} on ${chip} on ${ground}`,
           };
         });
         expect(r, 'the folded heading draws a parked mark').not.toBeNull();
@@ -663,7 +754,8 @@ describe('the sections fold from their headings (wave H)', () => {
         expect(r!.text).toBe('parked');
         expect(await page.locator('#overview').getByRole('button', { name: 'Mail 12 parked', exact: true }).count(), 'beside the count, in the name').toBe(1);
         expect(r, 'drawn, shown, inside the heading, on top, inked').toMatchObject({ drawn: true, shown: true, inside: true, onTop: true, inked: true });
-        expect(r, 'seen through every container, and its ink is not its ground').toMatchObject({ seen: true, onGround: true });
+        expect(r, `seen through every container, its ink on its chip, its chip on the ground (${r!.colours})`)
+          .toMatchObject({ seen: true, inkOnChip: true, chipOnGround: true });
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();

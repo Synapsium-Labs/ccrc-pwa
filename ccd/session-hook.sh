@@ -102,6 +102,36 @@ _hook_timeout() {
   done
   return 127
 }
+# THE COMMAND NAMES THIS FILE'S TEXT PRINTS (the rebrand to Overlord, phase 3, C1.1; spec 2026-11-29 §5): a reason or a
+# card that tells a session to run `ccrc`, `ccd` or the client names its second name (`overlord`, `ovd`, `overlord-api`)
+# only where the box's one decider proves that name ours (`ccrc-second-names name <old> <bin>`, verdict `ours`), and the
+# old name on every other verdict, with no decider, or when it fails, hangs or answers anything but one plain name. This
+# file never judges a name itself. `_hook_names` asks at most once a run, in the caller's own shell (never inside `$( )`,
+# so what it sets stands), and only on a path that prints a name, never on every call; the decider is the tree's file
+# beside this one, else the box tree's (`~/ccrc/ccd`). The commands this file runs, its deny labels' vocabulary and the
+# markers a program matches keep the old names; a label reaches the text through `_hook_named`.
+HN_CCRC=ccrc HN_CCD=ccd HN_API=ccrc-api HN_ASKED=""
+_hook_proved_name() {   # <decider> <old> -> the decider's answer for <old>, or <old> when it gives none
+  local n
+  n=$(_hook_timeout 2 "$BASH" "$1" name "$2" "$HOME/.local/bin" 2>/dev/null) || n=""
+  case "$n" in ''|*[!a-z-]*) printf '%s' "$2" ;; *) printf '%s' "$n" ;; esac
+}
+_hook_names() {   # -> HN_CCRC, HN_CCD and HN_API, asked once a run; the old names stand when the decider gives none
+  [[ -z "$HN_ASKED" ]] || return 0
+  HN_ASKED=1
+  local sn="${BASH_SOURCE[0]%/*}/ccrc-second-names"
+  [[ -f "$sn" ]] || sn="$HOME/ccrc/ccd/ccrc-second-names"
+  [[ -f "$sn" ]] || return 0
+  HN_CCRC=$(_hook_proved_name "$sn" ccrc) HN_CCD=$(_hook_proved_name "$sn" ccd) HN_API=$(_hook_proved_name "$sn" ccrc-api)
+}
+_hook_named() {   # <label> -> the label with its leading command word (`ccd `, `ccrc `, `ccrc-api `) named as `_hook_names` proved
+  case "$1" in
+    'ccd '*) printf '%s' "$HN_CCD ${1#ccd }" ;;
+    'ccrc '*) printf '%s' "$HN_CCRC ${1#ccrc }" ;;
+    'ccrc-api '*) printf '%s' "$HN_API ${1#ccrc-api }" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
 # THE NETWORK BUDGET (Overlord W1a, the anchor piece; fix round 1, F5): every server read this file makes in one invocation
 # (the anchor, the roster card, the start report's send and resends, the owed anchor) asks here first, in the caller's own
 # shell (never inside `$( )`, so what it sets stands). ONE deadline, HOOK_NET_BUDGET_MS after the first read asked, which
@@ -775,7 +805,8 @@ _hook_ccrc_card() {
   local n="other supervised rows name" s=""
   [ "$CT_N" -eq 1 ] && n="other supervised row names"
   [ "$CT_U" -eq 0 ] || s="at least "
-  CARD_CCRC="ccrc: $s$CT_N $n project \`$CT_PROJ\`; \`~/.local/bin/ccrc-api peers list --of $id\` names them and returns the five peer rules."
+  _hook_names
+  CARD_CCRC="ccrc: $s$CT_N $n project \`$CT_PROJ\`; \`~/.local/bin/$HN_API peers list --of $id\` names them and returns the five peer rules."
   return 0
 }
 
@@ -998,8 +1029,9 @@ _hook_hold_card() {
   local rc h wd="" subj="this workspace"
   _ct_read "$REG/$id.hold"; rc=$?
   [ "$rc" -eq 1 ] && return 0                      # absent — nothing to say
+  _hook_names
   if [ "$rc" -eq 2 ]; then                         # unreadable — doubt reads as HELD
-    CARD_HOLD="ccrc-program: this workspace is held and the hold's reason could not be read — \`~/.cc-sessions/$id.hold\` exists but is not a readable file. Every other reader on this box treats that as HELD. If a program wave is running here, \`~/.local/bin/ccrc-api runs list\` is the only thing that can say so."
+    CARD_HOLD="ccrc-program: this workspace is held and the hold's reason could not be read — \`~/.cc-sessions/$id.hold\` exists but is not a readable file. Every other reader on this box treats that as HELD. If a program wave is running here, \`~/.local/bin/$HN_API runs list\` is the only thing that can say so."
     return 0
   fi
   h="$CT_V"
@@ -1023,7 +1055,7 @@ _hook_hold_card() {
   # and hands over the one authority that can answer the rest, exactly as the
   # unreadable arm does.
   if [ -z "$h" ]; then
-    CARD_HOLD="ccrc-program: this workspace is held and the hold names no program — \`~/.cc-sessions/$id.hold\` is present, readable, and carries no reason. \`ccd ws-hold\` refuses to write one that way, so a \`touch\` or a hand-edit did. Every other reader on this box treats a present \`.hold\` as HELD. If a program wave is running here, \`~/.local/bin/ccrc-api runs list\` is the only thing that can say so."
+    CARD_HOLD="ccrc-program: this workspace is held and the hold names no program — \`~/.cc-sessions/$id.hold\` is present, readable, and carries no reason. \`$HN_CCD ws-hold\` refuses to write one that way, so a \`touch\` or a hand-edit did. Every other reader on this box treats a present \`.hold\` as HELD. If a program wave is running here, \`~/.local/bin/$HN_API runs list\` is the only thing that can say so."
     return 0
   fi
   (( ${#h} <= CCRC_HOLD_MAX )) || return 0
@@ -1102,10 +1134,10 @@ _hook_hold_card() {
   # exist yet, and `ledger-template.md` still instructs a hand hold.
   case "$h" in
     *" run:"*) ;;
-    *) CARD_HOLD="ccrc-program: $subj is claimed — \`~/.cc-sessions/$id.hold\` reads \`$h\`, which names a program and a wave — what the \`ccrc-worker\` skill is for. It names NO run: a close claimed this workspace for a next wave, or a human wrote it by hand — no dispatch placed it. Run \`~/.local/bin/ccrc-api runs list\` before acting on it; whether any run is open, and whether a brief was sent, are answered there and never by this file."
+    *) CARD_HOLD="ccrc-program: $subj is claimed — \`~/.cc-sessions/$id.hold\` reads \`$h\`, which names a program and a wave — what the \`ccrc-worker\` skill is for. It names NO run: a close claimed this workspace for a next wave, or a human wrote it by hand — no dispatch placed it. Run \`~/.local/bin/$HN_API runs list\` before acting on it; whether any run is open, and whether a brief was sent, are answered there and never by this file."
        return 0 ;;
   esac
-  CARD_HOLD="ccrc-program: $subj is claimed — \`~/.cc-sessions/$id.hold\` reads \`$h\`, which names a program and a wave — what the \`ccrc-worker\` skill is for. Run that skill. Any brief sent to you is listed by \`~/.local/bin/ccrc-api mail list --to $id\`, and one you already acked is not listed again — the plan it named is the durable record. The hold can outlive the run that wrote it: whether that run is still open, and whether any brief was sent, are answered only by \`~/.local/bin/ccrc-api runs list\`, never by this file."
+  CARD_HOLD="ccrc-program: $subj is claimed — \`~/.cc-sessions/$id.hold\` reads \`$h\`, which names a program and a wave — what the \`ccrc-worker\` skill is for. Run that skill. Any brief sent to you is listed by \`~/.local/bin/$HN_API mail list --to $id\`, and one you already acked is not listed again — the plan it named is the durable record. The hold can outlive the run that wrote it: whether that run is still open, and whether any brief was sent, are answered only by \`~/.local/bin/$HN_API runs list\`, never by this file."
   return 0
 }
 
@@ -3314,8 +3346,9 @@ _hook_roster_card() {   # <event word> -> sets CARD_ROSTER (armed) or appends th
   _hook_roster_eligible || return 0
   _hook_net_bound 4000 || return 0   # the invocation's one network budget (fix round 1, F5)
   body=$(_hook_timeout "$NET_B" "$HOME/.local/bin/ccrc-api" runs list 2>/dev/null) || { (( $? == 124 )) && HOOK_NET_HUNG=1; return 0; }
-  card=$(jq -L "$ROSTER_CARD_LIB" -r --arg me "$id" --argjson now "$(_hook_epoch_ms)" \
-    --argjson max $(( ROSTER_CARD_MAX_CHARS - 64 )) 'include "roster-card"; roster_card($me; $now; $max)' <<<"$body" 2>/dev/null) || return 0
+  _hook_names
+  card=$(jq -L "$ROSTER_CARD_LIB" -r --arg me "$id" --argjson now "$(_hook_epoch_ms)" --arg api "$HN_API" \
+    --argjson max $(( ROSTER_CARD_MAX_CHARS - 64 )) 'include "roster-card"; roster_card($me; $now; $max; $api)' <<<"$body" 2>/dev/null) || return 0
   [ -n "$card" ] || return 0
   if jq -e '.rosterCard == "live"' <<<"$body" >/dev/null 2>&1; then
     CARD_ROSTER="$card"
@@ -4430,8 +4463,10 @@ _hook_mail_hold() {   # PreToolUse or Stop -> pre_json (A's deny or E's nudge) a
     [[ -f "$d/$id" && ! -L "$d/$id" ]] && { IFS= read -r -d '' -n 4096 seen < "$d/$id"; } 2>/dev/null
     if [[ -f "$ROSTER_CARD_LIB/mail-hold.jq" ]]; then
       [[ -e "$REG/mailhold-notice-live" ]] && a=notice; [[ -e "$REG/mailhold-refuse-live" ]] && a+=,refuse
+      [[ -z "$a" ]] || _hook_names   # an armed arm may print a name; an unarmed one only logs
       { IFS=$'\x1f' read -r -d '' o t l s; } < <(jq -L "$ROSTER_CARD_LIB" -j --arg strip "$strip" --arg ran "$ran" --arg cap "$MERGE_PARSE_CAP" --arg thread "${tmsub:+sub}" \
-        --arg pairs "$p" --arg state "$st" --arg armed "$a" --arg sid "$id" --arg now "$now" --arg seen "$seen" --arg ack "$k" 'include "mail-hold"; mail_hold($ARGS.named)' <<<"$payload" 2>/dev/null) 2>/dev/null
+        --arg pairs "$p" --arg state "$st" --arg armed "$a" --arg sid "$id" --arg now "$now" --arg seen "$seen" --arg ack "$k" \
+        --arg api "$HN_API" --arg ccd "$HN_CCD" 'include "mail-hold"; mail_hold($ARGS.named)' <<<"$payload" 2>/dev/null) 2>/dev/null
     elif [[ "${seen%%$'\n'*}" != "$p" || $'\n'"$seen" != *$'\n'module-missing$'\n'* ]]; then   # the hook's one key: the module cannot decide it
       [[ -n "$seen" && "${seen%%$'\n'*}" == "$p" ]] || seen="$p"$'\n'   # a seen text, even for no pairs, opens with its pairs line
       s="${seen}module-missing"$'\n' l="$now"$'\t'"$id"$'\t-\tmodule-missing\t'"$dl"$'\t-\n'
@@ -4790,7 +4825,9 @@ if [[ "$event" == PreToolUse && -z "$pre_json" && "${tool:-}" == Bash ]] \
     lreason+=" (3) the coordinator's fix-round mail names this PR ejected from the landing line with a base sha, or next to land in a strict-protection repository."
     lreason+=" (4) the coordinator's mail whose subject begins \`conflict-sync:\` names this PR and a base sha for a conflict it measured, and your own probe of that commit agrees: absorb exactly that commit, once per mail, before this round's wave-done only."
     lreason+=' Otherwise leave main alone: a clean branch lands as it is, and every needless sync restarts CI.'
-    lreason+=' When you do absorb: `git merge` only — never a rebase, a force-push or the Update branch of GitHub (its button, `gh pr` verb or API) — and on a conflict in a `# ccrc:generated` stamp line, take either side of that line only, resolve the rest of the file as source, then run `~/.local/bin/ccrc restamp <file>` (`ccd/ccd` carries no committed stamp, so it never has one).'
+    _hook_names
+    lreason+=' When you do absorb: `git merge` only — never a rebase, a force-push or the Update branch of GitHub (its button, `gh pr` verb or API) — and on a conflict in a `# ccrc:generated` stamp line, take either side of that line only, resolve the rest of the file as source, then run '
+    lreason+="\`~/.local/bin/$HN_CCRC restamp <file>\` (\`ccd/ccd\` carries no committed stamp, so it never has one)."
     pre_json=$(_hook_nudge_json "$lreason") || pre_json=""
   fi
 fi
@@ -5413,6 +5450,7 @@ if [[ "$event" == PreToolUse && "${tool:-}" == Bash \
   if [[ -n "$madmin" || -n "$mapi" ]]; then mbypass=1; fi
   if [[ -n "$mmerge" || -n "$mbypass" ]]; then
     mwhy="" mreason=""
+    _hook_names
     if [[ -n "$mmerge" ]]; then
       if _ct_read "$REG/$id.hold" && (( ${#CT_V} <= CCRC_HOLD_MAX )) && [[ "$CT_V" =~ $CCRC_HOLD_WAVE_RE ]]; then
         mwhy="this workspace's hold reads \`$CT_V\` — a programme wave's session"
@@ -5422,7 +5460,7 @@ if [[ "$event" == PreToolUse && "${tool:-}" == Bash \
     fi
     if [[ -n "$mwhy" && -n "$mover" ]]; then
       mreason="ccrc: this command is $mover bytes, over the merge deny's $MERGE_PARSE_CAP-byte parse cap, and its raw text reads as a \`gh … pr … merge\` command, so the deny cannot read whether it runs one; $mwhy, and a wave's session never merges (landing-order R5: the coordinator merges, workers never do)."
-      mreason+=" Split it into commands of at most $MERGE_PARSE_CAP bytes, or rephrase it so its text does not read as a \`gh … pr … merge\` command (prose that names gh, pr and merge in that order reads as one, a mail or PR body that quotes it included): write a long mail body to a file with the Write tool and send it with \`ccrc-api mail send --json <file>\`, which keeps the command short, or a long PR body to a file for \`gh pr create --body-file <file>\`. A landing is the operator's, from their own shell."
+      mreason+=" Split it into commands of at most $MERGE_PARSE_CAP bytes, or rephrase it so its text does not read as a \`gh … pr … merge\` command (prose that names gh, pr and merge in that order reads as one, a mail or PR body that quotes it included): write a long mail body to a file with the Write tool and send it with \`$HN_API mail send --json <file>\`, which keeps the command short, or a long PR body to a file for \`gh pr create --body-file <file>\`. A landing is the operator's, from their own shell."
     elif [[ -n "$mwhy" ]]; then
       mreason="ccrc: $mwhy, and a wave's session never merges (landing-order R5: the coordinator merges, workers never do)."
       mreason+=" Report wave-done to your coordinator; it lands the PR."
@@ -5447,13 +5485,13 @@ if [[ "$event" == PreToolUse && "${tool:-}" == Bash \
         if [[ -n "$madmin" ]]; then mread="a \`gh … pr … merge\` command that names \`--admin\`"; fi
         if [[ -n "$mapi" ]]; then mread+="${mread:+ and }a \`gh … api\` command that names a merge mutation or \`/merge\`"; fi
         mreason="ccrc: \`--admin\` and \`gh api\` merges are refused in every session, and this command is $mover bytes, over the deny's $MERGE_PARSE_CAP-byte parse cap, and its raw text holds $mread: the hook cannot tell prose from a command over the cap, so it refuses the text."
-        mreason+=" Split it into commands of at most $MERGE_PARSE_CAP bytes, or write the text with the Write tool and pass it as a file (\`--body-file <file>\` for \`gh pr create\`, \`ccrc-api mail send --json <file>\` for a mail), which keeps the command short."
+        mreason+=" Split it into commands of at most $MERGE_PARSE_CAP bytes, or write the text with the Write tool and pass it as a file (\`--body-file <file>\` for \`gh pr create\`, \`$HN_API mail send --json <file>\` for a mail), which keeps the command short."
         mreason+=" A landing is \`gh pr merge <n> --match-head-commit <sha>\`, which enqueues the PR; a bypass is R9's door, the operator's own shell or GitHub's UI."
-        mreason+=" In a repository where the fleet's GitHub identity is an admin and no merge queue applies, a coordinator lands a PR stopped only by \`approval-missing\` through \`ccd pr-admin-merge --repo <owner/repo> --pr <n> --head <sha>\`, which checks every condition itself and journals the merge (D-8124)."
+        mreason+=" In a repository where the fleet's GitHub identity is an admin and no merge queue applies, a coordinator lands a PR stopped only by \`approval-missing\` through \`$HN_CCD pr-admin-merge --repo <owner/repo> --pr <n> --head <sha>\`, which checks every condition itself and journals the merge (D-8124)."
       elif [[ -z "$mallow" ]]; then
         mreason="ccrc: \`--admin\` and \`gh api\` merges are refused in every session: the merge queue is how a PR lands, and a bypass of it is not a session's to take (landing-order spec §5.2)."
         mreason+=" Land a PR with \`gh pr merge <n> --match-head-commit <sha>\`, which enqueues it, and read whether it merged with \`gh pr view <n> --json state,mergedAt\`. A bypass is R9's door: the operator's own shell or GitHub's UI."
-        mreason+=" In a repository where the fleet's GitHub identity is an admin and no merge queue applies, a coordinator lands a PR stopped only by \`approval-missing\` through \`ccd pr-admin-merge --repo <owner/repo> --pr <n> --head <sha>\`, which checks every condition itself and journals the merge (D-8124)."
+        mreason+=" In a repository where the fleet's GitHub identity is an admin and no merge queue applies, a coordinator lands a PR stopped only by \`approval-missing\` through \`$HN_CCD pr-admin-merge --repo <owner/repo> --pr <n> --head <sha>\`, which checks every condition itself and journals the merge (D-8124)."
         if [[ -n "$mapi" ]]; then
           mreason+=" A \`gh api\` call is refused when its command names a merge mutation (\`mergePullRequest\`, \`enqueuePullRequest\`, \`enablePullRequestAutoMerge\`, \`mergeBranch\`) or a merge path (\`repos/<o>/<r>/pulls/<n>/merge\`, \`repos/<o>/<r>/merges\`), by any method, a GET included: the hook cannot tell a read of the merge path from a write, so \`gh pr view <n> --json state,mergedAt\` is how a session asks whether a PR merged."
           mreason+=" Note that the whole command is read, quoted text included, once it holds a \`gh api\` or merge command, so a real \`gh api\` call and an unrelated mention of a mutation word or merge path in one command is refused too: run them as separate commands, name an output file another way, or pass a body with \`-F body=@<file>\`."
@@ -5468,13 +5506,15 @@ if [[ "$event" == PreToolUse && "${tool:-}" == Bash \
   fi
   # THE CHILD'S WORKSPACE DENY (D-8978), asked after the merge questions and only when they set no deny.
   if [[ -n "$wchild" && -n "$mcmd" && "$pre_json" != *'"permissionDecision":"deny"'* && "$mcmd" =~ $CCD_WSADD_RE ]]; then
-    wreason="ccrc: this workspace carries the child marker — a dispatched child — and a child never creates a workspace (\`ccd ws-add\`): one it makes belongs to no run, so the console lists it as \"Not in a programme\" and your coordinator never sees it (D-8978)."
+    _hook_names
+    wreason="ccrc: this workspace carries the child marker — a dispatched child — and a child never creates a workspace (\`$HN_CCD ws-add\`): one it makes belongs to no run, so the console lists it as \"Not in a programme\" and your coordinator never sees it (D-8978)."
     wreason+=" If your task needs another worktree or a second session, ask your coordinator; for scratch files use \`\$TMPDIR\`."
     pre_json=$(_hook_deny_json "$wreason") || pre_json=""
   fi
   # THE CHILD'S HAND-RUN DENY (Kit W3 PR B), on the same terms as the workspace deny above.
   if [[ -n "$wchild" && -n "$mcmd" && "$pre_json" != *'"permissionDecision":"deny"'* && "$mcmd" =~ $CCD_KITRUN_RE ]]; then
-    pre_json=$(_hook_deny_json "ccrc: this workspace carries the child marker — a dispatched child — and \`ccd kit-run\` is the person's own hand run with the plain kit (\`ccrc run\`), never a session's. Ask your coordinator if your task needs another session.") || pre_json=""
+    _hook_names
+    pre_json=$(_hook_deny_json "ccrc: this workspace carries the child marker — a dispatched child — and \`$HN_CCD kit-run\` is the person's own hand run with the plain kit (\`$HN_CCRC run\`), never a session's. Ask your coordinator if your task needs another session.") || pre_json=""
   fi
   # THE WORKER READY DENY (D-8998), asked last and only when nothing above set a deny.
   if [[ -n "$wready" && -n "$mcmd" && "$pre_json" != *'"permissionDecision":"deny"'* ]]; then
@@ -6305,17 +6345,22 @@ if [[ -n "$apf" ]]; then
       areason=""
       case "$afw" in
         verb$'\t'*)
-          areason="ccrc: this call runs \`${afw#*$'\t'}\`, which a dispatched child never runs in any form (CLAUDE.md's SAFETY section; spec 2026-10-17 §6.6). It is the operator's act, and a top-level session's only after asking the operator."
+          _hook_names
+          areason="ccrc: this call runs \`$(_hook_named "${afw#*$'\t'}")\`, which a dispatched child never runs in any form (CLAUDE.md's SAFETY section; spec 2026-10-17 §6.6). It is the operator's act, and a top-level session's only after asking the operator."
           areason+=" Report what you need to your coordinator instead." ;;
         surface$'\t'*)
-          areason="ccrc: this call reaches the approval surface (\`ccrc-api approvals\`, \`/api/approvals\`, a signing key or the verifier), which a dispatched child never calls, reads or writes: your coordinator rules on your permission prompts, and the operator on the rest."
+          _hook_names
+          areason="ccrc: this call reaches the approval surface (\`$HN_API approvals\`, \`/api/approvals\`, a signing key or the verifier), which a dispatched child never calls, reads or writes: your coordinator rules on your permission prompts, and the operator on the rest."
           areason+=" Carry on with your task; a prompt you raise reaches them by itself." ;;
         account$'\t'*)
-          areason="ccrc: this call is ${afw#*$'\t'}: an account-management act no fleet session runs, in any form (CLAUDE.md's SAFETY section; spec 2026-10-18 §3.1; D-6202). Adding, signing in, checking, enabling, disabling or removing a fleet account, and reading its secrets, are the operator's, from the PWA's Accounts screen or their own shell. Switching accounts is never refused: \`ccd swap-self <lane>\`, \`ccd prefer\` and \`ccd swap\` stay open." ;;
+          _hook_names
+          areason="ccrc: this call is $(_hook_named "${afw#*$'\t'}"): an account-management act no fleet session runs, in any form (CLAUDE.md's SAFETY section; spec 2026-10-18 §3.1; D-6202). Adding, signing in, checking, enabling, disabling or removing a fleet account, and reading its secrets, are the operator's, from the PWA's Accounts screen or their own shell. Switching accounts is never refused: \`$HN_CCD swap-self <lane>\`, \`$HN_CCD prefer\` and \`$HN_CCD swap\` stay open." ;;
         quiz$'\t'*)
-          areason="ccrc: this call runs \`${afw#*$'\t'}\`: the replay quiz's record, confirmation and status are the weekly timer's acts (\`ccd-quiz-weekly.timer\`), never a session's, in any form (the operator's ruling of 2026-11-22; review 3232 F1). A session reads the quiz on the Shadow lanes card; the Overlord coordinator's Live (\`ccrc-api quiz live\`) stays open. Text that only names it is refused too; reword it or write it through a file (\`git commit -F <file>\`)." ;;
+          _hook_names
+          areason="ccrc: this call runs \`$(_hook_named "${afw#*$'\t'}")\`: the replay quiz's record, confirmation and status are the weekly timer's acts (\`ccd-quiz-weekly.timer\`), never a session's, in any form (the operator's ruling of 2026-11-22; review 3232 F1). A session reads the quiz on the Shadow lanes card; the Overlord coordinator's Live (\`$HN_API quiz live\`) stays open. Text that only names it is refused too; reword it or write it through a file (\`git commit -F <file>\`)." ;;
         gateway$'\t'*)
-          areason="ccrc: this call runs \`ccrc-api gateway\`: the credential gateway's rows are called only by ccrc's own tool server, which sends this launch's credential (Kit W4). A session uses a gateway service through that server's tools (\`mcp__plugin_ccrc_ccrc__…\`), never through its shell. An accident guard, as the launch credential itself is. Text that only names it is refused too; reword it or write it through a file (\`git commit -F <file>\`)." ;;
+          _hook_names
+          areason="ccrc: this call runs \`$HN_API gateway\`: the credential gateway's rows are called only by ccrc's own tool server, which sends this launch's credential (Kit W4). A session uses a gateway service through that server's tools (\`mcp__plugin_ccrc_ccrc__…\`), never through its shell. An accident guard, as the launch credential itself is. Text that only names it is refused too; reword it or write it through a file (\`git commit -F <file>\`)." ;;
         prune$'\t'*)
           areason="ccrc: this call runs \`git worktree prune\`, which deletes git's records of every gone worktree of the repository at once, and ccd's cleanup reads those records: one prune holds the cleanup of every lane on this box (the cleanup un-wedge spec, section 5)."
           areason+=" To remove one stale record, use \`git -C <main> worktree remove <path>\`; a dry run (\`-n\`) is allowed."
@@ -6382,10 +6427,11 @@ if [[ "$event" == PreToolUse && "$pre_json" != *'"permissionDecision":"deny"'* &
     tverdict=""
     [[ -z "$tcmd" ]] || tverdict=$(${hooktmo:+"$hooktmo" 5} ccrc test --classify-shell -- "$tcmd" 2>/dev/null) || tverdict=""
     treason=""
+    [[ "$tverdict" == wrapped || "$tverdict" == heavy ]] && _hook_names
     if [[ "$tverdict" == wrapped ]]; then
-      treason="ccrc: run tests and typechecks through \`ccrc test -- <command>\` (for example \`ccrc test -- npx vitest run --maxWorkers=2 test/foo.test.ts\`), never under a systemd-run of your own: \`ccrc test\` puts the run in the fleet's test slice, whose caps keep sessions ahead of tests, and queues heavy runs (tsc, typecheck, full or wide vitest, browser and mutation tests) fleet-wide (D-7298)."
+      treason="ccrc: run tests and typechecks through \`$HN_CCRC test -- <command>\` (for example \`$HN_CCRC test -- npx vitest run --maxWorkers=2 test/foo.test.ts\`), never under a systemd-run of your own: \`$HN_CCRC test\` puts the run in the fleet's test slice, whose caps keep sessions ahead of tests, and queues heavy runs (tsc, typecheck, full or wide vitest, browser and mutation tests) fleet-wide (D-7298)."
     elif [[ "$tverdict" == heavy && "$tfleet" == 1 ]]; then
-      treason="ccrc: this command starts a heavy test or typecheck outside \`ccrc test\`, so it would run in this session's own scope, past the fleet's test slice and its queue. Run it as \`ccrc test -- <command>\` (for example \`ccrc test -- npx tsc --noEmit -p test/tsconfig.tests.json\`): heavy runs (tsc, typecheck, full or wide vitest, browser and mutation tests) queue fleet-wide inside the slice, whose caps keep sessions ahead of tests (D-7298)."
+      treason="ccrc: this command starts a heavy test or typecheck outside \`$HN_CCRC test\`, so it would run in this session's own scope, past the fleet's test slice and its queue. Run it as \`$HN_CCRC test -- <command>\` (for example \`$HN_CCRC test -- npx tsc --noEmit -p test/tsconfig.tests.json\`): heavy runs (tsc, typecheck, full or wide vitest, browser and mutation tests) queue fleet-wide inside the slice, whose caps keep sessions ahead of tests (D-7298)."
     fi
     if [[ -n "$treason" ]] && tjson=$(_hook_deny_json "$treason"); then pre_json=$tjson; fi
   fi

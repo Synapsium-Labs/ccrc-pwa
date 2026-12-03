@@ -1844,6 +1844,30 @@ CCRC_HERE="${BASH_SOURCE[0]}"
 [[ "$CCRC_HERE" == */* ]] || CCRC_HERE="./$CCRC_HERE"
 CCRC_HERE="$(cd "${CCRC_HERE%/*}" && pwd)"
 
+# ── THE NAMES A MESSAGE PRINTS FOR ccrc AND ccd ───────────────────────────
+# The rebrand to Overlord, phase 3, the text (spec 2026-11-29 §5). A message names `overlord` or `ovd` only where the
+# second names' one decider proves that name in this box's bin directory is our link to our file (`ccrc-second-names
+# name`, verdict `ours`), and the old name everywhere else: a foreign file at a second name runs someone else's program,
+# and an absent one runs nothing, while the old names are on every box. `ours` proves the file in the bin directory,
+# not which file a reader's PATH runs first (a known residual, doctor-name-path-precedence). The ask proves a name for
+# this box only, so a line the reader runs on another machine, or on a box that may predate the names or roll back
+# below them, keeps the literal old name. A verb asks once per run, through `_ccrc_ask_names`, before its first
+# message; sourcing this file asks nothing, and a tree with no decider or a decider that does not answer leaves the
+# old names. Nothing here judges a name itself. Doctor's table and the CLI's verbs call this one copy.
+_ccrc_proved_name() {   # <old> -> the decider's answer for <old>, or <old> when it gives none
+  local n
+  n="$("$BASH" "$CCRC_HERE/ccrc-second-names" name "$1" "$HOME/.local/bin" 2>/dev/null)" || n=""
+  case "$n" in ''|*[!a-z-]*) printf '%s' "$1" ;; *) printf '%s' "$n" ;; esac
+}
+NAME_CCRC=ccrc NAME_CCD=ccd NAMES_ASKED=0   # the old names until a verb asks
+_ccrc_ask_names() {   # once per run: a second call keeps the first answer
+  [ "$NAMES_ASKED" = 1 ] && return 0
+  NAME_CCRC="$(_ccrc_proved_name ccrc)"
+  # shellcheck disable=SC2034  # NAME_CCD is this ask's output too; doctor's table reads it (`_dr_ask_names`)
+  NAME_CCD="$(_ccrc_proved_name ccd)"
+  NAMES_ASKED=1
+}
+
 # ── THE TWO FILES THIS BOX KEEPS ITS OWN FACTS IN ─────────────────────────
 # Spelled once each, because `version`, `status` and `doctor` all read them and
 # three copies of a path is how two of them end up reading a file the third
@@ -2233,8 +2257,20 @@ BOX_MIGRATION_FILE="$HOME/.ccrc/migrating-to"
 # a comment would be the promise). `CCRC_RELEASE_BASE_URL` overrides the
 # derived `…/releases` prefix — the same test seam and mirror escape hatch
 # install.sh documents. Stage 5 de-brands the pair in both files at once.
+#
+# THE REPOSITORY'S OTHER NAME (overlord wave 308, the rename made safe): the
+# repository is to be renamed within the same owner, and a rename changes the
+# identity a release workflow signs under, so `_upd_fetch` passes the
+# verifier this name as well (`--also-owner`/`--also-repo`) and a release
+# signed under either name verifies. The download keeps the current name
+# (GitHub redirects it after the rename). The post-rename flip swaps the two:
+# the release source becomes the new name and this line the old one, so an
+# older release still verifies. One variable, not a second owner: the owner is
+# spelled once (the single-definition pin on the org). install.sh spells the
+# same line, held equal by the same source pin.
 CCRC_RELEASE_OWNER="Synapsium-Labs"
 CCRC_RELEASE_REPO="ccrc-pwa"
+CCRC_RELEASE_ALSO_REPO="overlord"
 
 # How long a call to this box's server (`GET /api/fleet/health`; the update gate's `GET /health`) may take.
 # Overridable for the reason `deploy/verify-service.sh:56-62` makes its
@@ -2571,6 +2607,7 @@ MODELS_CLASSES="haiku sonnet opus fable"
 MODELS_SUBAGENT_CLASSES="haiku sonnet"
 
 usage() {
+  _ccrc_ask_names   # the models and codex paragraphs name the proved command; a verb that asked first keeps its answer
   cat <<EOF
 usage: $PROG {doctor|status|adopt|wrappers|account|memory|models|codex|install|update|rollback|versions|channel|rollout|uninstall|backup|coordination-snapshot|settings|logs|passwd|auth|expose|token|restamp|version|watchdog|history|test|testbox-admin|quiz-record|run}
 
@@ -2619,7 +2656,7 @@ already running).
             are enumerated from the filesystem, never the roster.
   models    the model-class registry: which concrete model each of the four
             classes (haiku, sonnet, opus, fable) means on a lane, and which
-            class subagents run as. "ccrc models <id> show" reports it,
+            class subagents run as. "$NAME_CCRC models <id> show" reports it,
             "init" seeds it, and set-class/set-subagent/set-effort/discovery
             change it — each re-writing that lane's own settings.json.
             set-window/clear-window record or drop a measured context
@@ -2629,9 +2666,9 @@ already running).
             hold/release/revert <class> keep a class where it is, let it
             move again, or put back the model it had before its last
             automatic advance and hold it there.
-            "ccrc models refresh <id>|--all" probes the provider catalogues
+            "$NAME_CCRC models refresh <id>|--all" probes the provider catalogues
             those classes are classified against
-            . "ccrc models litellm <id>" regenerates the Codex lane's
+            . "$NAME_CCRC models litellm <id>" regenerates the Codex lane's
             LiteLLM model list from that catalogue — one entry per visible
             model and no reasoning keys, because effort has exactly one
             owner — and restarts the proxy only if it is holding the
@@ -2639,7 +2676,7 @@ already running).
   codex     run a Codex lane's tiers - in litellm mode its LiteLLM gateway
             and the shim Claude Code talks to, in direct mode its bridge
             alone - as transient user services, or under nohup on a box
-            with no user manager. "ccrc codex start <id>" starts what is not
+            with no user manager. "$NAME_CCRC codex start <id>" starts what is not
             running, adopts what already answers as this lane or is still
             starting, refuses a port or unit it cannot identify, and waits
             until the mode's tiers answer; "stop <id>" stops only what it
@@ -8500,7 +8537,7 @@ _acct_candidates() {
   # not tell which file to go and fix.
   local sh="$HOME/.ccrc/accounts.sh"
   [ -f "$sh" ] \
-    || _acct_refuse 1 projection-absent "$sh does not exist, so this box cannot say which launchers are already DECLARED — run 'ccrc install' to generate it from ~/.ccrc/accounts.json. Nothing was written."
+    || _acct_refuse 1 projection-absent "$sh does not exist, so this box cannot say which launchers are already DECLARED — run '$NAME_CCRC install' to generate it from ~/.ccrc/accounts.json. Nothing was written."
   # SOURCED IN A SUBSHELL — `_inst_dirs`' rule (:6615-6626): the projection
   # declares `_ccrc_cfg_dir`, `_ccrc_label`, `_ccrc_hue` in the SAME `_ccrc_*`
   # namespace as `_ccrc_die`, and sourcing it here would let a generator change
@@ -8650,7 +8687,7 @@ _acct_read_credential() {   # <spelling> — sets ACCT_CREDENTIAL, or refuses
   [ "$spelling" = '-' ] \
     || _acct_refuse 2 credential-not-stdin "the --credential flag takes exactly one spelling, \"-\", which reads the secret from stdin. A value given here would sit in this process's argv, which is world-readable on this box for as long as the process lives. Nothing was written."
   [ -t 0 ] \
-    && _acct_refuse 2 credential-needs-a-pipe "the --credential - flag reads the secret from a PIPE, and stdin here is a terminal. This verb does not prompt: it is driven by the server, and a prompt would have no echo discipline and no interrupt handling. Pipe the secret in, or use 'ccrc passwd' for the one secret this box does prompt for. Nothing was written."
+    && _acct_refuse 2 credential-needs-a-pipe "the --credential - flag reads the secret from a PIPE, and stdin here is a terminal. This verb does not prompt: it is driven by the server, and a prompt would have no echo discipline and no interrupt handling. Pipe the secret in, or use '$NAME_CCRC passwd' for the one secret this box does prompt for. Nothing was written."
   # THE BYTES ARE CHECKED BEFORE ANY CONSUMER SEES THEM (spec §3.3, `key-charset`; accounts plan Task A16). The
   # whole of stdin is read, not its first line, so a value carrying a newline cannot pass as its first line. One
   # trailing LF is a pipe's (`echo`, `printf '%s\n'`) and is dropped; any other C0 byte, DEL, a NUL (the `-d ''`
@@ -8822,7 +8859,7 @@ _acct_write_secret() {   # <id> <provider> <envvar> — the 0600 file, then forg
   ) || ! chmod 600 "$tmp" || ! mv -f "$tmp" "$dest"; then
     rm -f "$tmp"
     ACCT_CREDENTIAL=""
-    _acct_refuse 1 secret-write "writing $dest failed — nothing was installed. Check that $ACCT_SECRETS_DIR exists and is writable by the user this box runs as; a retry overwrites the DESTINATION file, and this path has already removed its own temp. A temp left by a run that was KILLED between the create and the mv (.$id-$tag.env.tmp.<pid> in that same directory, 0600 and holding a live credential) is removed by the next 'ccrc account add', 'credential' or 'remove' on this lane, under its lock (D-5755 (4))."
+    _acct_refuse 1 secret-write "writing $dest failed — nothing was installed. Check that $ACCT_SECRETS_DIR exists and is writable by the user this box runs as; a retry overwrites the DESTINATION file, and this path has already removed its own temp. A temp left by a run that was KILLED between the create and the mv (.$id-$tag.env.tmp.<pid> in that same directory, 0600 and holding a live credential) is removed by the next '$NAME_CCRC account add', 'credential' or 'remove' on this lane, under its lock (D-5755 (4))."
   fi
   # UNSET THE MOMENT THE FILE HAS IT — `cmd_passwd`'s `unset p1 p2` (:3123) — AND
   # RECORD THE PATH, never the value (D-2051: `_acct_add`'s `add-entry` refusal
@@ -8869,7 +8906,7 @@ _acct_add_parse() {
         v="$2"; shift ;;
       --id=*|--provider=*|--label=*|--hue=*|--suffix=*|--base-url=*|--models=*|--method=*|--credential=*|--placement=*)
         v="${1#*=}" ;;
-      *) _acct_refuse 2 unknown-argument "ccrc account add has no argument \"$1\"" ;;
+      *) _acct_refuse 2 unknown-argument "$NAME_CCRC account add has no argument \"$1\"" ;;
     esac
     # A FLAG GIVEN AN EMPTY VALUE IS NOT A FLAG NOBODY GAVE (D-2148). D-2144
     # read this defect as `declare`'s and said `add` "refuses the same input
@@ -8984,9 +9021,9 @@ _acct_add_parse() {
 # narrow blast radius §5 asked for.
 _acct_converge() {
   ( _inst_accounts_sh ) >&2 \
-    || _acct_refuse 1 accounts-sh "regenerating \$HOME/.ccrc/accounts.sh from the roster failed — read the lines above; the generator's own remedy is among them. The roster entry WAS written and nothing rolls back: run 'ccrc install' once the cause is fixed."
+    || _acct_refuse 1 accounts-sh "regenerating \$HOME/.ccrc/accounts.sh from the roster failed — read the lines above; the generator's own remedy is among them. The roster entry WAS written and nothing rolls back: run '$NAME_CCRC install' once the cause is fixed."
   ( cmd_wrappers ) >&2 \
-    || _acct_refuse 1 wrapper-converge "the wrapper converge refused — read the lines above; each refusal carries its own remedy. The roster entry WAS written and nothing rolls back: run 'ccrc wrappers' once the cause is fixed."
+    || _acct_refuse 1 wrapper-converge "the wrapper converge refused — read the lines above; each refusal carries its own remedy. The roster entry WAS written and nothing rolls back: run '$NAME_CCRC wrappers' once the cause is fixed."
 }
 
 # ── WHICH settings.json ENV KEYS ARE CCRC'S ───────────────────────────────
@@ -9168,7 +9205,7 @@ _acct_provision() {   # <cfgdir> <base-url> <models-json> -> appends to ACCT_PRO
   # returned 0 above); the credential file by MEASUREMENT, `ACCT_SECRET_WRITTEN` being
   # set only by the `mv` that landed it — so a login lane, which writes none, claims
   # none.
-  stands="The roster entry was written and nothing rolls back${ACCT_SECRET_WRITTEN:+, and so was the 0600 credential file $ACCT_SECRET_WRITTEN that it names}, so 'ccrc account add' refuses this id as a duplicate now: fix the cause and run 'ccrc install', which converges this home."
+  stands="The roster entry was written and nothing rolls back${ACCT_SECRET_WRITTEN:+, and so was the 0600 credential file $ACCT_SECRET_WRITTEN that it names}, so '$NAME_CCRC account add' refuses this id as a duplicate now: fix the cause and run '$NAME_CCRC install', which converges this home."
 
   mkdir -p "$dir" \
     || _acct_refuse 1 provision-failed "cannot create the config directory $dir — the session hooks would have nowhere to be installed, and this lane's transcripts nowhere to live. $stands"
@@ -9198,7 +9235,7 @@ _acct_provision() {   # <cfgdir> <base-url> <models-json> -> appends to ACCT_PRO
            install-worker-skill.sh install-reviewer-skill.sh install-graphify-skill.sh install-history-skill.sh \
            install-linear-skill.sh; do
     [ -x "$HOME/.cc-sessions/$n" ] \
-      || _acct_refuse 1 provision-failed "the installer $HOME/.cc-sessions/$n is missing or not executable, so this lane's home cannot be converged — and 'ccrc install' is what places it there. $stands"
+      || _acct_refuse 1 provision-failed "the installer $HOME/.cc-sessions/$n is missing or not executable, so this lane's home cannot be converged — and '$NAME_CCRC install' is what places it there. $stands"
     bash "$HOME/.cc-sessions/$n" --homes "$dir" \
       || _acct_refuse 1 provision-failed "the installer $n refused for $dir — read its lines above; it converges one home at a time and never rewrites a settings.json it could not validate, so nothing was left half-written. $stands"
     # PURE PARAMETER EXPANSION, no `sed`: this function makes no PATH lookup of its own,
@@ -9372,7 +9409,7 @@ _acct_codex_pick() {   # <id> -> ACCT_CODEX_ARGS, or refuses
   [[ "$base" =~ ^[0-9]{4,5}$ ]] \
     || _acct_refuse 2 bad-port-base "CCRC_ACCOUNT_CODEX_PORT_BASE must be a TCP port of four or five digits. Nothing was written."
   held="$(jq -r '[.accounts[]? | .exec? | objects | (.proxyPort?, .litellmPort?) | numbers] | map(tostring) | join(" ")' "$(_acct_roster_path)" 2>/dev/null)" \
-    || _acct_refuse 1 roster-invalid "\$HOME/.ccrc/accounts.json could not be read for the ports its lanes hold, so no free pair can be told. 'ccrc wrappers' prints the validator's sentence. Nothing was written."
+    || _acct_refuse 1 roster-invalid "\$HOME/.ccrc/accounts.json could not be read for the ports its lanes hold, so no free pair can be told. '$NAME_CCRC wrappers' prints the validator's sentence. Nothing was written."
   for (( p = 10#$base; p < 10#$base + ACCT_CODEX_PORT_SPAN && p <= 65535 && ${#free[@]} < 2; p++ )); do
     [[ " $held " != *" $p "* ]] || continue
     rc=0; _codex_port_listening "$p" || rc=$?
@@ -9496,10 +9533,10 @@ _acct_add() {
     _acct_write_secret "$ACCT_ID" "$ACCT_PROVIDER" "$envvar"
   elif [ "$ACCT_PROVIDER" = openai ]; then
     [ -z "$ACCT_CRED_SPELLING" ] \
-      || _acct_refuse 2 credential-not-managed "a ChatGPT lane's credential is its sign-in, so there is no file for --credential to fill. Run 'ccrc account auth-start --id $ACCT_ID --method openai-login' after this. Nothing was written."
+      || _acct_refuse 2 credential-not-managed "a ChatGPT lane's credential is its sign-in, so there is no file for --credential to fill. Run '$NAME_CCRC account auth-start --id $ACCT_ID --method openai-login' after this. Nothing was written."
   else
     [ -z "$ACCT_CRED_SPELLING" ] \
-      || _acct_refuse 2 credential-not-managed "provider \"$ACCT_PROVIDER\" with method \"${planmethod:-login}\" keeps its credential in the config directory Claude Code writes, so there is no file for --credential to fill. Run 'ccrc account auth-start --id $ACCT_ID --method login' after this. Nothing was written."
+      || _acct_refuse 2 credential-not-managed "provider \"$ACCT_PROVIDER\" with method \"${planmethod:-login}\" keeps its credential in the config directory Claude Code writes, so there is no file for --credential to fill. Run '$NAME_CCRC account auth-start --id $ACCT_ID --method login' after this. Nothing was written."
   fi
 
   # ── 2. THE SWITCH, OFF ──────────────────────────────────────────────────
@@ -9574,7 +9611,7 @@ _acct_add() {
     ( cmd_models "$ACCT_ID" init codex ) >&2 \
       || _acct_refuse 1 codex-models "'ccrc models $ACCT_ID init codex' refused: read the lines above. The lane's roster entry, launcher, config directory and off marker stand, and nothing rolls back: run it again once the cause is fixed."
     # `_inst_codex_usage` is the one converger of these timers, and it runs on every install and update.
-    ACCT_OPERATOR_STEPS+=("ccrc-codex-usage@$ACCT_ID.timer: the next 'ccrc install' or 'ccrc update' enables it. Until then this lane's weekly window is not measured.")
+    ACCT_OPERATOR_STEPS+=("ccrc-codex-usage@$ACCT_ID.timer: the next '$NAME_CCRC install' or '$NAME_CCRC update' enables it. Until then this lane's weekly window is not measured.")
   fi
 
   # ── 7. THE ANSWER ───────────────────────────────────────────────────────
@@ -9607,7 +9644,7 @@ _acct_add() {
   local body="" rc3=0
   body="$(_acct_node added "${ans[@]}")" || rc3=$?
   [ -n "$body" ] \
-    || _acct_no_answer "$rc3" added "This lane is fully written and nothing rolls back: the roster entry, \$HOME/.ccrc/accounts.sh, the wrapper, the config directory ${HOME}/${ACCT_SUFFIX}${ACCT_SECRET_WRITTEN:+, the 0600 credential file $ACCT_SECRET_WRITTEN} and the $_SVC_REG/$ACCT_ID-disabled marker that keeps it switched off all stand. Only this report failed: run 'ccrc account roster' to read the entry back."
+    || _acct_no_answer "$rc3" added "This lane is fully written and nothing rolls back: the roster entry, \$HOME/.ccrc/accounts.sh, the wrapper, the config directory ${HOME}/${ACCT_SUFFIX}${ACCT_SECRET_WRITTEN:+, the 0600 credential file $ACCT_SECRET_WRITTEN} and the $_SVC_REG/$ACCT_ID-disabled marker that keeps it switched off all stand. Only this report failed: run '$NAME_CCRC account roster' to read the entry back."
   printf '%s\n' "$body"
   [ "$rc3" -eq 0 ] || exit "$rc3"
 }
@@ -9758,14 +9795,14 @@ _acct_roster_ids() {   # [<what-still-stands>] -> fills ACCT_ROSTER_IDS
   local stands="${1:-Nothing was written.}" sh="$HOME/.ccrc/accounts.sh" listed a
   ACCT_ROSTER_IDS=()
   [ -f "$sh" ] \
-    || _acct_refuse 1 projection-absent "$sh does not exist, so this box cannot say which accounts are already declared — run 'ccrc install' to generate it from \$HOME/.ccrc/accounts.json. $stands"
+    || _acct_refuse 1 projection-absent "$sh does not exist, so this box cannot say which accounts are already declared — run '$NAME_CCRC install' to generate it from \$HOME/.ccrc/accounts.json. $stands"
   listed="$(
     # Source stdout is not the id channel (D-2472); only this loop may print.
     # shellcheck source=/dev/null
     . "$sh" >/dev/null || exit 1
     declare -p CCRC_ACCOUNTS 2>/dev/null | grep -q '^declare -a ' || exit 1
     for a in ${CCRC_ACCOUNTS[@]+"${CCRC_ACCOUNTS[@]}"}; do printf '%s\n' "$a"; done
-  )" || _acct_refuse 1 projection-invalid "$sh could not be sourced as an account projection, so this box cannot say which accounts are already declared. Regenerate it with 'ccrc install'. $stands"
+  )" || _acct_refuse 1 projection-invalid "$sh could not be sourced as an account projection, so this box cannot say which accounts are already declared. Regenerate it with '$NAME_CCRC install'. $stands"
   while IFS= read -r a; do [ -n "$a" ] && ACCT_ROSTER_IDS+=("$a"); done <<<"$listed"
 }
 
@@ -9791,7 +9828,7 @@ _acct_one_id() {   # <verb> [--id X | --id=X] -> ACCT_ONE_ID
         [ "$seen" -eq 0 ] \
           || _acct_refuse 2 duplicate-argument "the singular flag --id was given more than once. Nothing was written."
         seen=1; v="${1#*=}" ;;
-      *) _acct_refuse 2 unknown-argument "ccrc account $verb has no argument \"$1\" - it takes only --id" ;;
+      *) _acct_refuse 2 unknown-argument "$NAME_CCRC account $verb has no argument \"$1\" - it takes only --id" ;;
     esac
     [ -n "$v" ] \
       || _acct_refuse 2 missing-value "the flag --id was given an empty value. Give it an account id. Nothing was written."
@@ -9806,7 +9843,7 @@ _acct_known_or_refuse() {   # <id> — refuses unless the generated projection n
   for other in ${ACCT_ROSTER_IDS[@]+"${ACCT_ROSTER_IDS[@]}"}; do
     [ "$other" = "$id" ] && return 0
   done
-  _acct_refuse 1 unknown-id "no account \"$id\" in \$HOME/.ccrc/accounts.json - 'ccrc account roster' lists what is there. Nothing was written."
+  _acct_refuse 1 unknown-id "no account \"$id\" in \$HOME/.ccrc/accounts.json - '$NAME_CCRC account roster' lists what is there. Nothing was written."
 }
 
 # This is intentionally GLOBAL: it protects the fleet-wide floor of home-able,
@@ -9818,7 +9855,7 @@ _acct_placeable() {   # [<id to exclude>] -> fills global placeable lanes
   local skip="${1:-}" sh="$HOME/.ccrc/accounts.sh" listed="" a=""
   ACCT_PLACEABLE=()
   [ -f "$sh" ] \
-    || _acct_refuse 1 projection-absent "$sh does not exist, so this box cannot say where a session could be placed - run 'ccrc install' to regenerate it from \$HOME/.ccrc/accounts.json. Nothing was written."
+    || _acct_refuse 1 projection-absent "$sh does not exist, so this box cannot say where a session could be placed - run '$NAME_CCRC install' to regenerate it from \$HOME/.ccrc/accounts.json. Nothing was written."
   listed="$(
     # Source stdout is not the id channel (D-2472); only this loop may print.
     # `source` success alone does not prove this register exists or is an array
@@ -9827,7 +9864,7 @@ _acct_placeable() {   # [<id to exclude>] -> fills global placeable lanes
     . "$sh" >/dev/null || exit 1
     declare -p CCRC_HOME_ABLE 2>/dev/null | grep -q '^declare -a ' || exit 1
     for a in ${CCRC_HOME_ABLE[@]+"${CCRC_HOME_ABLE[@]}"}; do printf '%s\n' "$a"; done
-  )" || _acct_refuse 1 projection-invalid "$sh could not be sourced as an account projection with a CCRC_HOME_ABLE array, so this box cannot say where a session could be placed. Regenerate it with 'ccrc install'. Nothing was written."
+  )" || _acct_refuse 1 projection-invalid "$sh could not be sourced as an account projection with a CCRC_HOME_ABLE array, so this box cannot say where a session could be placed. Regenerate it with '$NAME_CCRC install'. Nothing was written."
   while IFS= read -r a; do
     [ -n "$a" ] || continue
     [ "$a" = "$skip" ] && continue
@@ -9934,7 +9971,7 @@ _acct_lane_state() {   # <id> [--mode m] [--check-verdict v --check-at t]
 _acct_backup_exclude() {   # <dir>
   [ "$CCD_OS" = darwin ] || return 0
   if ! command -v tmutil >/dev/null 2>&1 || ! tmutil addexclusion "$1" >/dev/null 2>&1; then
-    printf '%s\n' "$PROG: account: could not exclude $1 from Time Machine backups; 'ccrc doctor' reports it" >&2
+    printf '%s\n' "$PROG: account: could not exclude $1 from Time Machine backups; '$NAME_CCRC doctor' reports it" >&2
   fi
   return 0
 }
@@ -10064,7 +10101,7 @@ _acct_set() {
       --continuity=*) _acct_refuse 2 bad-value "the flag --continuity takes on or off. Nothing was written." ;;
       --org=?*) org="${1#*=}" ;;   # the organization label, or none; its shape is the op's to refuse (account organization A3)
       --org) [ -n "${2:-}" ] || _acct_refuse 2 missing-value "the flag --org takes a label or none. Nothing was written."; org="$2"; shift ;;
-      *) _acct_refuse 2 unknown-argument "ccrc account set has no argument \"$1\" - it takes --id, --stated -, --placement overflow|full, --fable-billing included|credits, --continuity on|off, --org <label>|none and --method setup-token|login|openai-login --attempt <attemptId>" ;;
+      *) _acct_refuse 2 unknown-argument "$NAME_CCRC account set has no argument \"$1\" - it takes --id, --stated -, --placement overflow|full, --fable-billing included|credits, --continuity on|off, --org <label>|none and --method setup-token|login|openai-login --attempt <attemptId>" ;;
     esac
     shift
   done
@@ -10078,7 +10115,7 @@ _acct_set() {
     return 0
   fi
   [ "$stated" -eq 1 ] || [ -n "$placement$billing$continuity$org" ] \
-    || _acct_refuse 2 missing-value "ccrc account set needs --stated -, --placement overflow|full, --fable-billing included|credits, --continuity on|off or --org <label>|none. Nothing was written."
+    || _acct_refuse 2 missing-value "$NAME_CCRC account set needs --stated -, --placement overflow|full, --fable-billing included|credits, --continuity on|off or --org <label>|none. Nothing was written."
   # The label's shape is refused before the stated account or the placement is written (PR A's review, F2): the op owns
   # the gate, so the verb asks it, read-only, and holds no copy of the id shapes.
   [ -z "$org" ] || _acct_write_op "Nothing was written." org-check --org "$org"
@@ -10087,7 +10124,7 @@ _acct_set() {
   _acct_lane "$id"
   if [ "$stated" -eq 1 ]; then
     { [ -n "$ACCT_SECRETS" ] || [ "$ACCT_PROVIDER" != anthropic ]; } \
-      || _acct_refuse 1 not-a-token-lane "lane $id is a sign-in lane, whose account is read off the provider by 'ccrc account check', so a stated one would only contradict it. Nothing was written."
+      || _acct_refuse 1 not-a-token-lane "lane $id is a sign-in lane, whose account is read off the provider by '$NAME_CCRC account check', so a stated one would only contradict it. Nothing was written."
     local LC_ALL=C bad=$'[\x01-\x1f\x7f]'
     IFS= read -r -d '' -n 8194 v && v="$v"$'\x01'
     v="${v%$'\n'}"
@@ -10183,7 +10220,7 @@ _acct_disable() {   # [--id X]
 # sentence would be false for one of them.
 _acct_projection() {   # <what-still-stands>
   ( _inst_accounts_sh >/dev/null ) \
-    || _acct_refuse 1 projection-failed "\$HOME/.ccrc/accounts.sh could not be regenerated from the roster, so ccd does not know about this change yet — read the gen-accounts: line above, then run: ccrc install. $1"
+    || _acct_refuse 1 projection-failed "\$HOME/.ccrc/accounts.sh could not be regenerated from the roster, so ccd does not know about this change yet — read the gen-accounts: line above, then run: $NAME_CCRC install. $1"
 }
 
 # ── declare — adopt a launcher ccrc did not write, and never writes ───────
@@ -10259,7 +10296,7 @@ _acct_declarable() {   # <id> — refuses, or returns 0 with ACCT_ALIAS_OF empty
   { [ -L "$f" ] && [ ! -e "$f" ]; } \
     && _acct_refuse 1 launcher-dangling "the path $f is a symlink and its target does not exist, so there is no launcher to declare and nothing can be put at that path while the link is there — 'ln -s' would fail with EEXIST. Read it with: ls -ld $f — then repoint it at the real launcher, or remove it. Nothing was written."
   [ -e "$f" ] \
-    || _acct_refuse 1 launcher-absent "there is no $f on this box, so there is no launcher to declare — put the launcher there first, or use 'ccrc account add' to have ccrc write one. Nothing was written."
+    || _acct_refuse 1 launcher-absent "there is no $f on this box, so there is no launcher to declare — put the launcher there first, or use '$NAME_CCRC account add' to have ccrc write one. Nothing was written."
   [ -f "$f" ] \
     || _acct_refuse 1 launcher-not-a-file "the path $f exists and is not a regular file, and ccd execs it directly — look at what is there: ls -ld $f. Nothing was written."
   [ -s "$f" ] \
@@ -10323,7 +10360,7 @@ _acct_declare() {
         v="$2"; shift ;;
       --id=*|--provider=*|--base-url=*|--label=*|--hue=*|--suffix=*)
         v="${1#*=}" ;;
-      *) _acct_refuse 2 unknown-argument "ccrc account declare has no argument \"$1\"" ;;
+      *) _acct_refuse 2 unknown-argument "$NAME_CCRC account declare has no argument \"$1\"" ;;
     esac
     # A FLAG GIVEN AN EMPTY VALUE IS NOT A FLAG NOBODY GAVE (D-2144). The three
     # optional flags reach node through `${x:+…}`, which drops an empty value
@@ -10374,7 +10411,7 @@ _acct_declare() {
   _acct_roster_ids
   for other in ${ACCT_ROSTER_IDS[@]+"${ACCT_ROSTER_IDS[@]}"}; do
     [ "$other" = "$id" ] \
-      && _acct_refuse 1 duplicate-id "the id $id is already an account in \$HOME/.ccrc/accounts.json — 'ccrc account roster' lists what is there. Nothing was written."
+      && _acct_refuse 1 duplicate-id "the id $id is already an account in \$HOME/.ccrc/accounts.json — '$NAME_CCRC account roster' lists what is there. Nothing was written."
   done
 
   # ── 0. THE PRE-PASS ─────────────────────────────────────────────────────
@@ -10446,7 +10483,7 @@ _acct_declare() {
   # (D-2130): by this line the entry, the projection and the marker all stand, so
   # a shared "Nothing was written." would state the opposite of what happened.
   _acct_lane_state "$id" --mode fresh
-  _acct_read_op "This lane is fully declared and nothing rolls back: the roster entry for \"$id\", \$HOME/.ccrc/accounts.sh and the $_SVC_REG/$id-disabled marker that keeps it switched off all stand, and the launcher was never touched. Only this report failed: run 'ccrc account roster' to read the entry back." \
+  _acct_read_op "This lane is fully declared and nothing rolls back: the roster entry for \"$id\", \$HOME/.ccrc/accounts.sh and the $_SVC_REG/$id-disabled marker that keeps it switched off all stand, and the launcher was never touched. Only this report failed: run '$NAME_CCRC account roster' to read the entry back." \
     declared --file "$(_acct_roster_path)" --id "$id" --disabled true
   printf '%s\n' "$ACCT_OUT"
 }
@@ -10557,18 +10594,18 @@ _acct_cfg_dir() {   # <id> <what-still-stands> -> ACCT_CFG_DIR
   [ "$id" != "$ACCT_REMOVAL_FACT_ID" ] || expected="$ACCT_EXPECTED_SUFFIX"
   ACCT_CFG_DIR=""
   [ -f "$sh" ] \
-    || _acct_refuse 1 projection-absent "$sh does not exist, so this box cannot name account $id's config directory - run 'ccrc install' to regenerate it. $stands"
+    || _acct_refuse 1 projection-absent "$sh does not exist, so this box cannot name account $id's config directory - run '$NAME_CCRC install' to regenerate it. $stands"
   ACCT_CFG_DIR="$(
     # Source chatter is not a path. Only the generated lookup may answer.
     # shellcheck source=/dev/null
     . "$sh" >/dev/null || exit 1
     declare -F _ccrc_cfg_dir >/dev/null || exit 1
     _ccrc_cfg_dir "$id"
-  )" || _acct_refuse 1 projection-invalid "$sh could not be sourced as an account projection with _ccrc_cfg_dir, so this box cannot name account $id's config directory. Regenerate it with 'ccrc install'. $stands"
+  )" || _acct_refuse 1 projection-invalid "$sh could not be sourced as an account projection with _ccrc_cfg_dir, so this box cannot name account $id's config directory. Regenerate it with '$NAME_CCRC install'. $stands"
   [[ "$ACCT_CFG_DIR" =~ [[:cntrl:]] ]] \
-    && _acct_refuse 1 projection-invalid "$sh returned a control character while naming account $id's config directory, so no path from it is safe to use. Regenerate it with 'ccrc install'. $stands"
+    && _acct_refuse 1 projection-invalid "$sh returned a control character while naming account $id's config directory, so no path from it is safe to use. Regenerate it with '$NAME_CCRC install'. $stands"
   [ -z "$expected" ] || [ "$ACCT_CFG_DIR" = "$HOME/$expected" ] \
-    || _acct_refuse 1 projection-stale "$sh maps account $id to $ACCT_CFG_DIR, while the current JSON roster maps it to \$HOME/$expected. Regenerate the projection with 'ccrc install' before removing anything. $stands"
+    || _acct_refuse 1 projection-stale "$sh maps account $id to $ACCT_CFG_DIR, while the current JSON roster maps it to \$HOME/$expected. Regenerate the projection with '$NAME_CCRC install' before removing anything. $stands"
 }
 
 ACCT_UPSTREAM_ID=""
@@ -10585,11 +10622,11 @@ _acct_upstream_id() {   # <what-still-stands> -> ACCT_UPSTREAM_ID
     printf '%s' "$CCRC_UPSTREAM"
   )"; local rc=$?
   [ "$rc" -ne 3 ] \
-    || _acct_refuse 1 projection-absent "$sh does not exist, so this box cannot say which account is upstream - run 'ccrc install' to regenerate it. $stands"
+    || _acct_refuse 1 projection-absent "$sh does not exist, so this box cannot say which account is upstream - run '$NAME_CCRC install' to regenerate it. $stands"
   [ "$rc" -eq 0 ] && [[ "$ACCT_UPSTREAM_ID" =~ ^[a-z][a-z0-9-]{0,31}$ ]] \
-    || _acct_refuse 1 projection-invalid "$sh does not carry a usable scalar CCRC_UPSTREAM, so there is nowhere safe to rehome registry rows. Regenerate it with 'ccrc install'. $stands"
+    || _acct_refuse 1 projection-invalid "$sh does not carry a usable scalar CCRC_UPSTREAM, so there is nowhere safe to rehome registry rows. Regenerate it with '$NAME_CCRC install'. $stands"
   [ -z "$ACCT_EXPECTED_UPSTREAM" ] || [ "$ACCT_UPSTREAM_ID" = "$ACCT_EXPECTED_UPSTREAM" ] \
-    || _acct_refuse 1 projection-stale "$sh names $ACCT_UPSTREAM_ID as upstream, while the current JSON roster names $ACCT_EXPECTED_UPSTREAM. Regenerate the projection with 'ccrc install' before rehoming anything. $stands"
+    || _acct_refuse 1 projection-stale "$sh names $ACCT_UPSTREAM_ID as upstream, while the current JSON roster names $ACCT_EXPECTED_UPSTREAM. Regenerate the projection with '$NAME_CCRC install' before rehoming anything. $stands"
 }
 
 # ── which panes have not seen a rotated token yet ─────────────────────────
@@ -10837,7 +10874,7 @@ _acct_remove_home_preflight() {   # <id> <what-still-stands> -> ACCT_REMOVE_CFG
   _acct_cfg_dir "$id" "$stands"
   cfg="$ACCT_CFG_DIR"
   [ -n "$cfg" ] \
-    || _acct_refuse 1 home-unnameable "\$HOME/.ccrc/accounts.sh does not name a config directory for account $id, so its hooks and skills cannot be swept. Regenerate the projection with 'ccrc install' and retry. $stands"
+    || _acct_refuse 1 home-unnameable "\$HOME/.ccrc/accounts.sh does not name a config directory for account $id, so its hooks and skills cannot be swept. Regenerate the projection with '$NAME_CCRC install' and retry. $stands"
   ACCT_REMOVE_CFG="$cfg"
   [ -d "$cfg/skills" ] || return 0
   real="$(realpath "$cfg/skills" 2>/dev/null)" \
@@ -10871,7 +10908,7 @@ _acct_credential() {
           || _acct_refuse 2 missing-value "the flag $1 takes a value and nothing followed it on the command line. Nothing was written."
         v="$2"; shift ;;
       --id=*|--credential=*) v="${1#*=}" ;;
-      *) _acct_refuse 2 unknown-argument "ccrc account credential has no argument \"$1\"" ;;
+      *) _acct_refuse 2 unknown-argument "$NAME_CCRC account credential has no argument \"$1\"" ;;
     esac
     # A FLAG GIVEN AN EMPTY VALUE IS NOT A FLAG NOBODY GAVE (D-2148, D-2154) —
     # the loop `add` and `declare` both carry, at this verb's address and NOT
@@ -10939,7 +10976,7 @@ _acct_credential() {
   # `exec.authDir` names where it lives precisely so that ccrc can pass the path
   # without ever opening it.
   [ "$ACCT_KIND" != codex ] \
-    || _acct_refuse 1 codex-lane "account $id is a codex lane: its credential is the ChatGPT OAuth directory exec.authDir names, which a browser device flow writes and ccrc only ever passes the path of. This verb will not put a file on disk for it. Sign the lane in again with 'ccrc codex login $id', which runs the lane's own runtime over that directory. Nothing was written."
+    || _acct_refuse 1 codex-lane "account $id is a codex lane: its credential is the ChatGPT OAuth directory exec.authDir names, which a browser device flow writes and ccrc only ever passes the path of. This verb will not put a file on disk for it. Sign the lane in again with '$NAME_CCRC codex login $id', which runs the lane's own runtime over that directory. Nothing was written."
 
   # TOKEN LANES ONLY, and `not-managed` names the difference rather than hiding
   # it. A login lane's credential is Claude Code's own `.credentials.json`
@@ -10970,7 +11007,7 @@ _acct_credential() {
   # never see. A refusal that names a branch it cannot reach is the comment
   # shaped like a mechanism this wave has twelve examples of.
   [ -n "$ACCT_SECRETS" ] \
-    || _acct_refuse 1 not-managed "account $id declares no secretsFile, so there is no credential file for ccrc to replace - this is a login lane, whose credential is the .credentials.json Claude Code writes inside its own config directory, and it re-auths with: ccrc account auth-start --id $id --method login. Nothing was written."
+    || _acct_refuse 1 not-managed "account $id declares no secretsFile, so there is no credential file for ccrc to replace - this is a login lane, whose credential is the .credentials.json Claude Code writes inside its own config directory, and it re-auths with: $NAME_CCRC account auth-start --id $id --method login. Nothing was written."
   [ -n "$ACCT_SECRET_ENV" ] \
     || _acct_refuse 1 not-managed "account $id's provider keeps its credential outside ccrc, so there is no env file for this verb to write, whatever exec.secretsFile says. Nothing was written."
 
@@ -11192,7 +11229,7 @@ _acct_remove() {
       # `--delete-codex-auth` is the agent's spelling of that default (`shared/account-argv.ts`).
       --keep-codex-auth) keep_codex=1; shift; continue ;;
       --delete-codex-auth) delete_codex=1; shift; continue ;;
-      *) _acct_refuse 2 unknown-argument "ccrc account remove has no argument \"$1\" - it takes --id and optional --mode remove|discard, --dry-run, --rehome-sleeping, --keep-credential, --keep-codex-auth and --delete-codex-auth" ;;
+      *) _acct_refuse 2 unknown-argument "$NAME_CCRC account remove has no argument \"$1\" - it takes --id and optional --mode remove|discard, --dry-run, --rehome-sleeping, --keep-credential, --keep-codex-auth and --delete-codex-auth" ;;
     esac
     [ -n "$v" ] \
       || _acct_refuse 2 missing-value "the flag --id was given an empty value. Give it an account id. Nothing was written."
@@ -11246,7 +11283,7 @@ _acct_remove() {
   # header says why it waits and why a refusal here is retryable. A run that
   # waited takes the census again: ccd's placements never wait on our lock.
   stands="The roster entry and all account artifacts still stand; no registry field was rehomed, no codex tier was stopped and no home was swept."
-  _acct_remove_usage "$id" "$stands"; [ -z "$ACCT_USAGE_REMOVED" ] || { removed+=("$ACCT_USAGE_REMOVED"); usage_note=" ccrc's usage timer for $id was disabled; 'ccrc install' enables it again for a lane that is still codex."; }; [ -z "$ACCT_USAGE_STEP" ] || operator_steps+=("$ACCT_USAGE_STEP"); [ -z "$ACCT_USAGE_WAIT_STEP" ] || operator_steps+=("$ACCT_USAGE_WAIT_STEP")
+  _acct_remove_usage "$id" "$stands"; [ -z "$ACCT_USAGE_REMOVED" ] || { removed+=("$ACCT_USAGE_REMOVED"); usage_note=" ccrc's usage timer for $id was disabled; '$NAME_CCRC install' enables it again for a lane that is still codex."; }; [ -z "$ACCT_USAGE_STEP" ] || operator_steps+=("$ACCT_USAGE_STEP"); [ -z "$ACCT_USAGE_WAIT_STEP" ] || operator_steps+=("$ACCT_USAGE_WAIT_STEP")
   if [ -n "$ACCT_USAGE_WAITED" ]; then
     stands="Nothing was written."; [ -z "$ACCT_USAGE_REMOVED" ] || stands="Nothing else was written.$usage_note"
     _acct_remove_census "$id" "$stands" "${ACCT_USAGE_REMOVED:+$stands}"
@@ -11320,7 +11357,7 @@ _acct_remove() {
       { [ -e "$f" ] || [ -L "$f" ]; } && lane_before+=("$f")
     done
     _codex_lock "$id" >&2 \
-      || _acct_refuse 1 codex-reap-failed "codex lane $id's lock could not be taken, so its tiers cannot be stopped without racing a start - the lane library's reason is on stderr. The roster, projection, launcher, registry rows and every account artifact still stand.$usage_note Retry the removal once 'ccrc codex status $id' shows no start in progress."
+      || _acct_refuse 1 codex-reap-failed "codex lane $id's lock could not be taken, so its tiers cannot be stopped without racing a start - the lane library's reason is on stderr. The roster, projection, launcher, registry rows and every account artifact still stand.$usage_note Retry the removal once '$NAME_CCRC codex status $id' shows no start in progress."
     # THE AUTH LIBRARY'S LOCK, after the lane lock and around the stop only
     # (codex-bridge Stage 1, Task 9; D-6378, D-6384): a refresh in flight
     # finishes its write before the tier that runs it is stopped, and no
@@ -11382,7 +11419,7 @@ _acct_remove() {
     # reap after the drop removes the very `.lock` this lock sits on.
     _codex_unlock
     [ "${#lane_left[@]}" -eq 0 ] \
-      || _acct_refuse 1 codex-reap-failed "codex lane $id's ${lane_left[*]} tier(s) still run as this lane's after the stop, could not be asked, or read as a live unit whose identity is unproven - the lane library's reason is on stderr. The roster, projection, launcher, registry rows and every other account artifact still stand; a tier that did stop starts again with the lane's next session.$usage_note Stop the lane with 'ccrc codex stop $id', then retry the removal in a few seconds."
+      || _acct_refuse 1 codex-reap-failed "codex lane $id's ${lane_left[*]} tier(s) still run as this lane's after the stop, could not be asked, or read as a live unit whose identity is unproven - the lane library's reason is on stderr. The roster, projection, launcher, registry rows and every other account artifact still stand; a tier that did stop starts again with the lane's next session.$usage_note Stop the lane with '$NAME_CCRC codex stop $id', then retry the removal in a few seconds."
   fi
 
   for item in ${ACCT_ROW_FIELDS[@]+"${ACCT_ROW_FIELDS[@]}"}; do
@@ -11577,7 +11614,7 @@ _acct_remove() {
     modelfiles=1
   done
   if [ -n "$modelfiles" ]; then
-    operator_steps+=("This lane's files under \$HOME/.ccrc/models/ were kept, and they are reaped by their own verb rather than by hand: ccrc models $id rm")
+    operator_steps+=("This lane's files under \$HOME/.ccrc/models/ were kept, and they are reaped by their own verb rather than by hand: $NAME_CCRC models $id rm")
   fi
 
   # THE LANE STATE GOES WITH THE LANE (accounts plan Task A11; D-5755): a
@@ -11607,7 +11644,7 @@ _acct_remove() {
   for f in ${kept[@]+"${kept[@]}"}; do args+=(--kept "$f"); done
   for f in ${removed[@]+"${removed[@]}"}; do args+=(--removed "$f"); done
   for f in ${operator_steps[@]+"${operator_steps[@]}"}; do args+=(--operator-step "$f"); done
-  _acct_read_op "Removal completed on disk: the roster and projection no longer name $id, proven-owned artifacts are gone, and every path reported as kept remains. Only the final JSON report failed; 'ccrc account roster' reads the surviving roster." \
+  _acct_read_op "Removal completed on disk: the roster and projection no longer name $id, proven-owned artifacts are gone, and every path reported as kept remains. Only the final JSON report failed; '$NAME_CCRC account roster' reads the surviving roster." \
     removed "${args[@]}"
   printf '%s\n' "$ACCT_OUT"
 }
@@ -11853,7 +11890,7 @@ _acct_probe_deadline() {   # -> ACCT_DEADLINE, or refuses at 2
 _acct_auth_why() {   # <rc> <id> <question> <what-the-verdict-beside-it-is> -> one note
   local rc="$1" id="$2" asked="$3" verdict="$4"
   if [ "$rc" -eq 127 ]; then
-    printf '%s' "$asked was never asked: there is no launcher at $WRAPPER_BIN_DIR/$id to run, so nothing about account $id was measured. Run 'ccrc wrappers' to write the missing launcher. $verdict"
+    printf '%s' "$asked was never asked: there is no launcher at $WRAPPER_BIN_DIR/$id to run, so nothing about account $id was measured. Run '$NAME_CCRC wrappers' to write the missing launcher. $verdict"
   elif [ "$rc" -eq 126 ]; then
     printf '%s' "$asked was never asked: $WRAPPER_BIN_DIR/$id exists but could not be executed, so nothing about account $id was measured. Check its mode bits and that its interpreter line names a shell this box has. $verdict"
   elif [ "$rc" -eq 125 ]; then
@@ -12402,7 +12439,7 @@ _acct_or_suggest() {   # <id> -> ACCT_MODELS, and the catalogue under ACCT_OR_SC
 # settings already carry the map, so a refusal here costs the lane only its registry, and says how to make it.
 _acct_or_registry() {   # <id>
   local id="$1" rc=0 dir="$HOME/.ccrc/models"
-  local stands="The lane is written and nothing rolls back, and its settings carry the suggested models: only its class registry is missing. Run 'ccrc models $id init openrouter --suggested'."
+  local stands="The lane is written and nothing rolls back, and its settings carry the suggested models: only its class registry is missing. Run '$NAME_CCRC models $id init openrouter --suggested'."
   mkdir -p "$dir" && _plat_mv_notdir "$ACCT_OR_SCRATCH/catalogue.json" "$dir/$id.json" \
     || _acct_refuse 1 models-registry "The lane's catalogue could not be moved into $dir. $stands"
   # A SUBSHELL, for `_models_refuse`'s `exit`: its refusal must end this step, not the verb with no answer.
@@ -12421,7 +12458,7 @@ _acct_check() {
           || _acct_refuse 2 missing-value "the flag $1 takes a value and nothing followed it on the command line. Nothing was written."
         v="$2"; shift ;;
       --id=*) v="${1#*=}" ;;
-      *) _acct_refuse 2 unknown-argument "ccrc account check has no argument \"$1\"" ;;
+      *) _acct_refuse 2 unknown-argument "$NAME_CCRC account check has no argument \"$1\"" ;;
     esac
     # A FLAG GIVEN AN EMPTY VALUE IS NOT A FLAG NOBODY GAVE (D-2144, D-2148) —
     # the loop `add`, `declare` and `credential` all carry, at this verb's
@@ -12572,8 +12609,8 @@ _acct_auth_flags() {   # <verb> <takes --method: 0|1> [args…] -> ACCT_AUTH_ID,
     case "$flag" in
       -h|--help) usage; exit 0 ;;
       --id|--attempt) : ;;
-      --method) [ "$takes" -eq 1 ] || _acct_refuse 2 unknown-argument "ccrc account $verb has no argument \"$1\" - it takes $takes_line" ;;
-      *) _acct_refuse 2 unknown-argument "ccrc account $verb has no argument \"$1\" - it takes $takes_line" ;;
+      --method) [ "$takes" -eq 1 ] || _acct_refuse 2 unknown-argument "$NAME_CCRC account $verb has no argument \"$1\" - it takes $takes_line" ;;
+      *) _acct_refuse 2 unknown-argument "$NAME_CCRC account $verb has no argument \"$1\" - it takes $takes_line" ;;
     esac
     if [ "$1" = "$flag" ]; then
       [ $# -ge 2 ] \
@@ -12593,9 +12630,9 @@ _acct_auth_flags() {   # <verb> <takes --method: 0|1> [args…] -> ACCT_AUTH_ID,
   done
   _acct_id_or_refuse "$ACCT_AUTH_ID"
   [ "$takes" -eq 0 ] || [ -n "$ACCT_AUTH_METHOD" ] \
-    || _acct_refuse 2 missing-value "ccrc account $verb needs --method login|setup-token|openai-login. Nothing was written."
+    || _acct_refuse 2 missing-value "$NAME_CCRC account $verb needs --method login|setup-token|openai-login. Nothing was written."
   [ -n "$ACCT_AUTH_ATTEMPT" ] \
-    || _acct_refuse 2 missing-value "ccrc account $verb needs --attempt <attemptId>, the 32 hex characters the server generated for this sign-in. Nothing was written."
+    || _acct_refuse 2 missing-value "$NAME_CCRC account $verb needs --attempt <attemptId>, the 32 hex characters the server generated for this sign-in. Nothing was written."
   [[ "$ACCT_AUTH_ATTEMPT" =~ ^[0-9a-f]{32}$ ]] \
     || _acct_refuse 2 bad-attempt "the flag --attempt takes 32 lowercase hex characters, the id the server generated for this sign-in. Nothing was written."
 }
@@ -12658,7 +12695,7 @@ _acct_auth_start() {
   [ "$live" = idle ] \
     || _acct_refuse 1 auth-in-progress "a sign-in for lane $id is already running; cancel it first, or wait for it to end. Nothing was started."
   [ -x "$bin" ] \
-    || _acct_refuse 1 helper-absent "$bin is not installed, so there is no sign-in helper to start. Run 'ccrc install' (or 'ccrc update') to place it. Nothing was started."
+    || _acct_refuse 1 helper-absent "$bin is not installed, so there is no sign-in helper to start. Run '$NAME_CCRC install' (or '$NAME_CCRC update') to place it. Nothing was started."
   command -v systemd-run >/dev/null 2>&1 \
     || _acct_refuse_reason 1 auth-unsupported-here no-systemd-run "systemd-run is not on this box, so the sign-in cannot run detached from this verb. Nothing was started."
   # THE USER BUS, then the manager asked over it (D-3483's one probe): without `XDG_RUNTIME_DIR` and
@@ -12781,9 +12818,9 @@ _acct_auth_cancel() {
 # the status file names that attempt. Each arm probes the new credential first and changes nothing until it passes.
 _acct_method_converge() {   # <what-still-stands> — accounts.sh and the wrappers, after the roster changed
   ( _inst_accounts_sh ) >&2 \
-    || _acct_refuse 1 accounts-sh "regenerating \$HOME/.ccrc/accounts.sh from the roster failed - read the lines above. $1 Run 'ccrc install' once the cause is fixed."
+    || _acct_refuse 1 accounts-sh "regenerating \$HOME/.ccrc/accounts.sh from the roster failed - read the lines above. $1 Run '$NAME_CCRC install' once the cause is fixed."
   ( cmd_wrappers ) >&2 \
-    || _acct_refuse 1 wrapper-converge "the wrapper converge refused - read the lines above. $1 Run 'ccrc wrappers' once the cause is fixed."
+    || _acct_refuse 1 wrapper-converge "the wrapper converge refused - read the lines above. $1 Run '$NAME_CCRC wrappers' once the cause is fixed."
 }
 
 _acct_install_minted() {   # <id> <scratch dir> <what-still-stands>
@@ -12882,9 +12919,9 @@ _acct_install_codex() {   # <id> <what-still-stands>
   # system python3 for a direct lane, which needs no runtime (Stage 4, Task 6),
   # the runtime's for any other.
   py="$(_codex_probe_python "$id" "Nothing was sent to the provider.")" \
-    || _acct_refuse 1 codex-check-unrun "the new sign-in could not be checked on this box: this lane's check runs under the system python3, and none it can use was found (the reason is on stderr), which says nothing of the sign-in, so it was not installed. 'ccrc doctor' names what is missing. $stands"
+    || _acct_refuse 1 codex-check-unrun "the new sign-in could not be checked on this box: this lane's check runs under the system python3, and none it can use was found (the reason is on stderr), which says nothing of the sign-in, so it was not installed. '$NAME_CCRC doctor' names what is missing. $stands"
   [ -n "$py" ] \
-    || _acct_refuse 1 codex-runtime-absent "this box has no Codex runtime, so the new sign-in could not be checked: nothing was sent to the provider and it was not installed. 'ccrc install' builds the runtime; sign in again after it. $stands"
+    || _acct_refuse 1 codex-runtime-absent "this box has no Codex runtime, so the new sign-in could not be checked: nothing was sent to the provider and it was not installed. '$NAME_CCRC install' builds the runtime; sign in again after it. $stands"
   ( CHATGPT_TOKEN_DIR="$src"; CCRC_MODELS_AUTH_LIB="$(_codex_auth_lib)"; CCRC_CODEX_PYTHON="$py"
     export CHATGPT_TOKEN_DIR CCRC_MODELS_AUTH_LIB CCRC_CODEX_PYTHON
     exec "$CCRC_HERE/ccrc-models-probe" "$id" codex --check --out "$src/catalogue.json" ) >&2 || rc=$?
@@ -12893,14 +12930,14 @@ _acct_install_codex() {   # <id> <what-still-stands>
     3) _acct_refuse 1 no-credential "the sign-in in $src is absent, expired, barred or unreadable (the reason is on stderr), so nothing was sent to the provider and it was not installed. $stands" ;;
     4) _acct_refuse 1 token-unverified "the provider did not accept or did not answer a request with the new sign-in, so it was not installed. $stands" ;;
     5) _acct_refuse 1 codex-answer-unreadable "the provider answered a request with the new sign-in, but not with a model list this box can read, so the sign-in is not known good and was not installed. $stands" ;;
-    *) _acct_refuse 1 codex-check-unrun "the new sign-in could not be checked on this box (exit $rc; the reason is on stderr), which says nothing of the sign-in, so it was not installed. 'ccrc doctor' names what is missing. $stands" ;;
+    *) _acct_refuse 1 codex-check-unrun "the new sign-in could not be checked on this box (exit $rc; the reason is on stderr), which says nothing of the sign-in, so it was not installed. '$NAME_CCRC doctor' names what is missing. $stands" ;;
   esac
   rc=0
   _codex_auth install --from "$src" --auth-dir "$HOME/$CX_AUTH" --lane "$id" >/dev/null || rc=$?
   case "$rc" in
     0) : ;;
     4) _acct_refuse 1 no-credential "the sign-in in $src passed the request, but the auth library would not install it: it is expired, barred or not private to this user. $stands" ;;
-    5) _acct_refuse 1 lane-credential-refused "the sign-in passed the request, but the lane's own file in \$HOME/$CX_AUTH reads as one the auth library will not write over (its line is on stderr). 'ccrc doctor' names it. $stands" ;;
+    5) _acct_refuse 1 lane-credential-refused "the sign-in passed the request, but the lane's own file in \$HOME/$CX_AUTH reads as one the auth library will not write over (its line is on stderr). '$NAME_CCRC doctor' names it. $stands" ;;
     *) _acct_refuse 1 credential-write "the auth library could not install the sign-in into \$HOME/$CX_AUTH (exit $rc; its line is on stderr). $stands" ;;
   esac
   rm -rf -- "${src:?}"
@@ -12966,6 +13003,7 @@ _acct_credential_sign_out() {   # <id>
 }
 
 cmd_account() {
+  _ccrc_ask_names   # the proved command names, once, before the first message (rebrand phase 3, the text)
   local sub="${1:-}"
   [ $# -gt 0 ] && shift
   # BEFORE the dependency probes, so `-h` answers on a box that has neither.
@@ -12984,17 +13022,17 @@ cmd_account() {
   # with node already proven present two lines up, so a missing jq is an
   # ordinary box-said-no and goes through `_acct_refuse` like any other.
   command -v node >/dev/null 2>&1 \
-    || _ccrc_die "node is required by 'ccrc account' — it runs ${CCRC_HERE%/*}/deploy/account-op.mjs, the only thing on this box that writes this verb's JSON — but is not on PATH. Install Node (this repo's floor is in server/package.json's \"engines\") or put it on PATH, then re-run. Nothing on this box was written or changed, and this is the one refusal this verb cannot phrase as JSON — there is no node left to run the file that would write it."
+    || _ccrc_die "node is required by '$NAME_CCRC account' — it runs ${CCRC_HERE%/*}/deploy/account-op.mjs, the only thing on this box that writes this verb's JSON — but is not on PATH. Install Node (this repo's floor is in server/package.json's \"engines\") or put it on PATH, then re-run. Nothing on this box was written or changed, and this is the one refusal this verb cannot phrase as JSON — there is no node left to run the file that would write it."
   command -v jq >/dev/null 2>&1 \
-    || _acct_refuse 1 jq-missing "jq is required by 'ccrc account' — it merges each account's settings.json the way $HOME/.cc-sessions/install-session-hooks.sh merges hooks, validating before and after every swap — but is not on PATH. Install jq, then re-run. Nothing on this box was written or changed."
+    || _acct_refuse 1 jq-missing "jq is required by '$NAME_CCRC account' — it merges each account's settings.json the way $HOME/.cc-sessions/install-session-hooks.sh merges hooks, validating before and after every swap — but is not on PATH. Install jq, then re-run. Nothing on this box was written or changed."
 
   if [ -z "$sub" ]; then
-    _acct_refuse 2 missing-subcommand "ccrc account needs a subcommand. This build implements: ${ACCT_SUBS:-nothing yet — this commit is the dispatch skeleton}"
+    _acct_refuse 2 missing-subcommand "$NAME_CCRC account needs a subcommand. This build implements: ${ACCT_SUBS:-nothing yet — this commit is the dispatch skeleton}"
   fi
   local known=0 s
   for s in $ACCT_SUBS; do [ "$s" = "$sub" ] && known=1; done
   [ "$known" -eq 1 ] \
-    || _acct_refuse 2 unknown-subcommand "ccrc account has no subcommand \"$sub\". This build implements: ${ACCT_SUBS:-nothing yet — this commit is the dispatch skeleton}"
+    || _acct_refuse 2 unknown-subcommand "$NAME_CCRC account has no subcommand \"$sub\". This build implements: ${ACCT_SUBS:-nothing yet — this commit is the dispatch skeleton}"
 
   # A KILLED VERB REMOVES ITS OWN TEMPS (accounts plan Task A11; spec §3.9).
   # `_acct_on_term` states the rule; every stager registers with
@@ -13013,12 +13051,12 @@ cmd_account() {
       return 0
       ;;
     roster)
-      [ $# -eq 0 ] || _acct_refuse 2 unknown-argument "ccrc account roster takes no arguments, and got \"$1\""
+      [ $# -eq 0 ] || _acct_refuse 2 unknown-argument "$NAME_CCRC account roster takes no arguments, and got \"$1\""
       _acct_answer roster --file "$(_acct_roster_path)" || exit $?
       return 0
       ;;
     candidates)
-      [ $# -eq 0 ] || _acct_refuse 2 unknown-argument "ccrc account candidates takes no arguments, and got \"$1\""
+      [ $# -eq 0 ] || _acct_refuse 2 unknown-argument "$NAME_CCRC account candidates takes no arguments, and got \"$1\""
       # `|| exit $?`, THE SAME AS `roster` ABOVE (review round 1). It
       # propagates nothing today — every failure path inside `_acct_candidates`
       # `exit`s — and that is exactly the point: two arms of one dispatcher must
@@ -13087,7 +13125,7 @@ cmd_account() {
       _acct_auth_cancel "$@"
       return 0
       ;;
-    *) _acct_refuse 1 internal-no-arm "ccrc account lists \"$sub\" as implemented and has no arm for it — this is a bug in ccrc, not a fact about your box, and nothing was written" ;;
+    *) _acct_refuse 1 internal-no-arm "$NAME_CCRC account lists \"$sub\" as implemented and has no arm for it — this is a bug in ccrc, not a fact about your box, and nothing was written" ;;
   esac
 }
 
@@ -13150,9 +13188,9 @@ _models_deps() {
   # JSON emitter, so its absence is the ONE refusal this verb cannot phrase as
   # JSON. jq is checked second, with node already proven present.
   command -v node >/dev/null 2>&1 \
-    || _ccrc_die "node is required by 'ccrc models' — it runs ${CCRC_HERE%/*}/deploy/models-op.mjs, the only thing on this box that writes this verb's JSON — but is not on PATH. Install Node (this repo's floor is in server/package.json's \"engines\") or put it on PATH, then re-run. Nothing on this box was written or changed, and this is the one refusal this verb cannot phrase as JSON."
+    || _ccrc_die "node is required by '$NAME_CCRC models' — it runs ${CCRC_HERE%/*}/deploy/models-op.mjs, the only thing on this box that writes this verb's JSON — but is not on PATH. Install Node (this repo's floor is in server/package.json's \"engines\") or put it on PATH, then re-run. Nothing on this box was written or changed, and this is the one refusal this verb cannot phrase as JSON."
   command -v jq >/dev/null 2>&1 \
-    || _ccrc_die "jq is required by 'ccrc models' — it renders this verb's answers and reads its own JSON back — but is not on PATH. Install jq, then re-run. Nothing was written."
+    || _ccrc_die "jq is required by '$NAME_CCRC models' — it renders this verb's answers and reads its own JSON back — but is not on PATH. Install jq, then re-run. Nothing was written."
 }
 
 # `$HOME/.ccrc/accounts.json`, spelled the way every other reader in this file
@@ -13174,7 +13212,7 @@ _models_summary() {   # <json body> — the human sentences, on STDERR
        (if .anthropic then
           "  the four classes are Claude Code'"'"'s own defaults on this lane; there is nothing to classify."
         else
-          "  no class registry yet — every class is unavailable. Run: ccrc models \(.id) init <codex|openrouter|compatible>"
+          "  no class registry yet — every class is unavailable. Run: \($ccrc) models \(.id) init <codex|openrouter|compatible>"
         end)
      else
        ("  probe: \(.registry.probe)"),
@@ -13189,7 +13227,7 @@ _models_summary() {   # <json body> — the human sentences, on STDERR
           "  the env block cannot be materialised: \(.renderRefusal)"
         else empty end)
      end),
-    (if .catalogue == null then "  catalogue: never probed — run: ccrc models refresh \(.id)"
+    (if .catalogue == null then "  catalogue: never probed — run: \($ccrc) models refresh \(.id)"
      else "  catalogue: \(.catalogue.count) models\(if .catalogue.stale then " (STALE)" else "" end)" end),
     (if .contextWindow == null then empty
      elif .contextWindow.rule == "measured" then
@@ -13218,9 +13256,9 @@ _models_summary() {   # <json body> — the human sentences, on STDERR
     (if (.derived.available | length) == 0 and (.anthropic | not) then
        "  no class is available, so ccd will place nothing here" else empty end),
     (if (.settingsDrift | length) > 0 then
-       "  this lane'"'"'s settings.json has drifted from the registry on: \(.settingsDrift | join(", ")) — re-materialise by running any models mutation, e.g. ccrc models \(.id) set-subagent \(.registry.subagent)"
+       "  this lane'"'"'s settings.json has drifted from the registry on: \(.settingsDrift | join(", ")) — re-materialise by running any models mutation, e.g. \($ccrc) models \(.id) set-subagent \(.registry.subagent)"
      else empty end)
-  ' --argjson reg "$(printf '%s' "$1" | jq -c '.registry // {classes:{}}')" >&2
+  ' --arg ccrc "$NAME_CCRC" --argjson reg "$(printf '%s' "$1" | jq -c '.registry // {classes:{}}')" >&2
 }
 
 # A class typo is a USAGE error and is answered here, at exit 2, before node is
@@ -13232,7 +13270,7 @@ _models_class_ok() {   # <class>
   local c
   for c in $MODELS_CLASSES; do [ "$c" = "$1" ] && return 0; done
   [ "$1" != "subagent" ] \
-    || _models_refuse unknown-class 2 "\"subagent\" is not a class: the four are ${MODELS_CLASSES// /, }. It is a FIELD naming which class subagents run as — ${MODELS_SUBAGENT_CLASSES// / or }; run 'ccrc models <id> set-subagent <${MODELS_SUBAGENT_CLASSES// /|}>' to change it."
+    || _models_refuse unknown-class 2 "\"subagent\" is not a class: the four are ${MODELS_CLASSES// /, }. It is a FIELD naming which class subagents run as — ${MODELS_SUBAGENT_CLASSES// / or }; run '$NAME_CCRC models <id> set-subagent <${MODELS_SUBAGENT_CLASSES// /|}>' to change it."
   _models_refuse unknown-class 2 "\"$1\" is not a class: the four are ${MODELS_CLASSES// /, }."
 }
 
@@ -13374,7 +13412,7 @@ _models_probe_codex_env() {   # <accountId> -> 0; _codex_row's rc for a codex ro
     1) unset CCRC_CODEX_PYTHON CCRC_MODELS_AUTH_LIB
        return 0 ;;
     3) unset CCRC_CODEX_PYTHON CCRC_MODELS_AUTH_LIB
-       _codex_say roster-absent "\$HOME/.ccrc/accounts.json does not exist, so whether lane $1 is exec.kind \"codex\" cannot be told, and its probe does not run: a lane nobody read is never probed. Run 'ccrc install' — it seeds one and never overwrites an existing one."
+       _codex_say roster-absent "\$HOME/.ccrc/accounts.json does not exist, so whether lane $1 is exec.kind \"codex\" cannot be told, and its probe does not run: a lane nobody read is never probed. Run '$NAME_CCRC install' — it seeds one and never overwrites an existing one."
        return "$MODELS_CODEX_UNTOLD_RC" ;;
     *) unset CCRC_CODEX_PYTHON CCRC_MODELS_AUTH_LIB
        return "$MODELS_CODEX_UNTOLD_RC" ;;
@@ -13436,7 +13474,7 @@ _models_lane_sub() {   # <accountId> <subcommand> [args…]
     show)
       local as_json=0
       case "${1:-}" in --json) as_json=1; shift ;; esac
-      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "ccrc models $id show takes only --json, and got \"$1\""
+      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "$NAME_CCRC models $id show takes only --json, and got \"$1\""
       # THE BODY IS PRINTED FIRST AND UNCONDITIONALLY, so the "exactly one JSON
       # object on stdout" contract holds on a refusal as much as on an answer.
       # The summary is only attempted for a successful body, because there is
@@ -13450,14 +13488,14 @@ _models_lane_sub() {   # <accountId> <subcommand> [args…]
       ;;
     init)
       local probe="${1:-}"
-      [ -n "$probe" ] || _models_refuse missing-argument 2 "ccrc models $id init needs a probe kind: one of ${MODELS_PROBES// /, }"
+      [ -n "$probe" ] || _models_refuse missing-argument 2 "$NAME_CCRC models $id init needs a probe kind: one of ${MODELS_PROBES// /, }"
       shift
       local base="" suggested=""
       case "${1:-}" in
         --base-url) [ $# -ge 2 ] || _models_refuse missing-argument 2 "--base-url needs a value"; base="$2"; shift 2 ;;
         --suggested) suggested=1; shift ;;
       esac
-      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "ccrc models $id init takes a probe kind and an optional --base-url or --suggested, and got \"$1\""
+      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "$NAME_CCRC models $id init takes a probe kind and an optional --base-url or --suggested, and got \"$1\""
       # A TYPO IS A USAGE ERROR AND IS ANSWERED HERE, at exit 2, before node is
       # asked to interpret it as a fact about the box. The two near-misses get
       # their own sentences, because each is a real name for something else and
@@ -13479,9 +13517,9 @@ _models_lane_sub() {   # <accountId> <subcommand> [args…]
     set-class)
       local cls="${1:-}" model="${2:-}"
       [ -n "$cls" ] && [ -n "$model" ] \
-        || _models_refuse missing-argument 2 "ccrc models $id set-class needs a class and a model: ccrc models $id set-class <${MODELS_CLASSES// /|}> <modelId|none>"
+        || _models_refuse missing-argument 2 "$NAME_CCRC models $id set-class needs a class and a model: $NAME_CCRC models $id set-class <${MODELS_CLASSES// /|}> <modelId|none>"
       shift 2
-      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "ccrc models $id set-class takes a class and a model, and got \"$1\""
+      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "$NAME_CCRC models $id set-class takes a class and a model, and got \"$1\""
       _models_class_ok "$cls"
       # The answer is captured and printed whole, so an automatic advance this verb's writer settled first (D-6067) is
       # reported once, whether or not the verb then succeeded: see `_models_hand_settled`.
@@ -13494,9 +13532,9 @@ _models_lane_sub() {   # <accountId> <subcommand> [args…]
     set-subagent)
       local cls="${1:-}"
       [ -n "$cls" ] \
-        || _models_refuse missing-argument 2 "ccrc models $id set-subagent needs a class: ccrc models $id set-subagent <${MODELS_SUBAGENT_CLASSES// /|}>"
+        || _models_refuse missing-argument 2 "$NAME_CCRC models $id set-subagent needs a class: $NAME_CCRC models $id set-subagent <${MODELS_SUBAGENT_CLASSES// /|}>"
       shift
-      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "ccrc models $id set-subagent takes one class, and got \"$1\""
+      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "$NAME_CCRC models $id set-subagent takes one class, and got \"$1\""
       _models_class_ok "$cls"
       _models_answer_locked "$id" set-subagent --file "$file" --id "$id" --class "$cls" || exit $?
       return 0
@@ -13504,9 +13542,9 @@ _models_lane_sub() {   # <accountId> <subcommand> [args…]
     set-effort)
       local cls="${1:-}" level="${2:-}"
       [ -n "$cls" ] && [ -n "$level" ] \
-        || _models_refuse missing-argument 2 "ccrc models $id set-effort needs a class and a level: ccrc models $id set-effort <${MODELS_CLASSES// /|}> <level|default>"
+        || _models_refuse missing-argument 2 "$NAME_CCRC models $id set-effort needs a class and a level: $NAME_CCRC models $id set-effort <${MODELS_CLASSES// /|}> <level|default>"
       shift 2
-      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "ccrc models $id set-effort takes a class and a level, and got \"$1\""
+      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "$NAME_CCRC models $id set-effort takes a class and a level, and got \"$1\""
       _models_class_ok "$cls"
       _models_answer_locked "$id" set-effort --file "$file" --id "$id" --class "$cls" --level "$level" || exit $?
       return 0
@@ -13518,18 +13556,18 @@ _models_lane_sub() {   # <accountId> <subcommand> [args…]
       # bounds); this arm checks only that both words are there.
       local model="${1:-}" tokens="${2:-}"
       [ -n "$model" ] && [ -n "$tokens" ] \
-        || _models_refuse missing-argument 2 "ccrc models $id set-window needs a model and a token count: ccrc models $id set-window <modelId> <tokens>"
+        || _models_refuse missing-argument 2 "$NAME_CCRC models $id set-window needs a model and a token count: $NAME_CCRC models $id set-window <modelId> <tokens>"
       shift 2
-      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "ccrc models $id set-window takes a model and a token count, and got \"$1\""
+      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "$NAME_CCRC models $id set-window takes a model and a token count, and got \"$1\""
       _models_answer_locked "$id" set-window --file "$file" --id "$id" --model "$model" --tokens "$tokens" || exit $?
       return 0
       ;;
     clear-window)
       local model="${1:-}"
       [ -n "$model" ] \
-        || _models_refuse missing-argument 2 "ccrc models $id clear-window needs a model: ccrc models $id clear-window <modelId>"
+        || _models_refuse missing-argument 2 "$NAME_CCRC models $id clear-window needs a model: $NAME_CCRC models $id clear-window <modelId>"
       shift
-      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "ccrc models $id clear-window takes one model, and got \"$1\""
+      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "$NAME_CCRC models $id clear-window takes one model, and got \"$1\""
       _models_answer_locked "$id" clear-window --file "$file" --id "$id" --model "$model" || exit $?
       return 0
       ;;
@@ -13538,9 +13576,9 @@ _models_lane_sub() {   # <accountId> <subcommand> [args…]
       # is down. A class typo is a usage error, answered here at exit 2 before node is asked.
       local cls="${1:-}"
       [ -n "$cls" ] \
-        || _models_refuse missing-argument 2 "ccrc models $id $sub needs a class: ccrc models $id $sub <${MODELS_CLASSES// /|}>"
+        || _models_refuse missing-argument 2 "$NAME_CCRC models $id $sub needs a class: $NAME_CCRC models $id $sub <${MODELS_CLASSES// /|}>"
       shift
-      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "ccrc models $id $sub takes one class, and got \"$1\""
+      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "$NAME_CCRC models $id $sub takes one class, and got \"$1\""
       _models_class_ok "$cls"
       ans="$(_models_answer_locked "$id" "$sub" --file "$file" --id "$id" --class "$cls")"; hrc=$?
       [ -z "$ans" ] || printf '%s\n' "$ans"
@@ -13551,19 +13589,19 @@ _models_lane_sub() {   # <accountId> <subcommand> [args…]
     discovery)
       local action="${1:-}"
       [ -n "$action" ] \
-        || _models_refuse missing-argument 2 "ccrc models $id discovery needs an action: add <modelId>, rm <modelId>, or catalogue"
+        || _models_refuse missing-argument 2 "$NAME_CCRC models $id discovery needs an action: add <modelId>, rm <modelId>, or catalogue"
       shift
       case "$action" in
         catalogue)
-          [ $# -eq 0 ] || _models_refuse unknown-argument 2 "ccrc models $id discovery catalogue takes no model id, and got \"$1\" — it means the WHOLE advertised set"
+          [ $# -eq 0 ] || _models_refuse unknown-argument 2 "$NAME_CCRC models $id discovery catalogue takes no model id, and got \"$1\" — it means the WHOLE advertised set"
           _models_answer_locked "$id" discovery --file "$file" --id "$id" --action catalogue || exit $?
           ;;
         add|rm)
           local model="${1:-}"
           [ -n "$model" ] \
-            || _models_refuse missing-argument 2 "ccrc models $id discovery $action needs a model id"
+            || _models_refuse missing-argument 2 "$NAME_CCRC models $id discovery $action needs a model id"
           shift
-          [ $# -eq 0 ] || _models_refuse unknown-argument 2 "ccrc models $id discovery $action takes one model id, and got \"$1\""
+          [ $# -eq 0 ] || _models_refuse unknown-argument 2 "$NAME_CCRC models $id discovery $action takes one model id, and got \"$1\""
           # THE OWNERSHIP CHECK IS OPENROUTER'S, IS ADD'S ALONE, AND HAPPENS
           # BEFORE THE WRITE. The lane's probe kind is read from its own
           # registry rather than assumed, so a Codex or `compatible` lane never
@@ -13596,7 +13634,7 @@ _models_lane_sub() {   # <accountId> <subcommand> [args…]
             _models_answer_locked "$id" discovery --file "$file" --id "$id" --action "$action" --model "$model" || exit $?
           fi
           ;;
-        *) _models_refuse unknown-action 2 "ccrc models $id discovery has no action \"$action\": it takes add <modelId>, rm <modelId>, or catalogue" ;;
+        *) _models_refuse unknown-action 2 "$NAME_CCRC models $id discovery has no action \"$action\": it takes add <modelId>, rm <modelId>, or catalogue" ;;
       esac
       return 0
       ;;
@@ -13605,11 +13643,11 @@ _models_lane_sub() {   # <accountId> <subcommand> [args…]
       # and no class or endpoints gate above it — it delegates straight to the
       # node op and answers with its own JSON, on an ORPHAN id exactly as much
       # as on one the roster has a row for.
-      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "ccrc models $id rm takes no arguments, and got \"$1\""
+      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "$NAME_CCRC models $id rm takes no arguments, and got \"$1\""
       _models_answer_locked "$id" rm --file "$file" --id "$id" || exit $?
       return 0
       ;;
-    *) _models_refuse internal-no-arm 1 "ccrc models lists \"$sub\" as implemented and has no arm for it — this is a bug in ccrc, not a fact about your box, and nothing was written" ;;
+    *) _models_refuse internal-no-arm 1 "$NAME_CCRC models lists \"$sub\" as implemented and has no arm for it — this is a bug in ccrc, not a fact about your box, and nothing was written" ;;
   esac
 }
 
@@ -13745,7 +13783,7 @@ _models_litellm_lane() {   # <codex accountId> -> prints exactly one JSON object
   ( umask 077; mkdir -p "${out%/*}" ) 2>/dev/null || :
   (
     _codex_lock "$id" >/dev/null \
-      || _models_refuse lock-failed 1 "lane $id's lock could not be taken: another ccrc command holds it (a start, a stop, an install or another render), or its lock file could not be opened. Re-run once that command has finished — 'ccrc codex status $id' shows the lane. Nothing was written."
+      || _models_refuse lock-failed 1 "lane $id's lock could not be taken: another ccrc command holds it (a start, a stop, an install or another render), or its lock file could not be opened. Re-run once that command has finished — '$NAME_CCRC codex status $id' shows the lane. Nothing was written."
     _models_litellm_lane_held "$id"
   )
 }
@@ -13905,9 +13943,9 @@ _models_litellm_lane_held() {   # <codex accountId> -> prints exactly one JSON o
            rm -f -- "$stoperr"
          fi
          [ "$wrc" -eq 0 ] \
-           || _models_refuse restart-failed 1 "lane $1's LiteLLM tier is running (or still starting) on the PREVIOUS config and could not be stopped.${wsay:+ $wsay} Run 'ccrc codex stop $1', then re-run this command — until then this lane serves the old model list. Nothing was written."
+           || _models_refuse restart-failed 1 "lane $1's LiteLLM tier is running (or still starting) on the PREVIOUS config and could not be stopped.${wsay:+ $wsay} Run '$NAME_CCRC codex stop $1', then re-run this command — until then this lane serves the old model list. Nothing was written."
          if [ "$w" = foreign ]; then
-           _models_refuse tier-foreign 1 "lane $1's LiteLLM tier is not provably this lane's; ccrc left it running.${wsay:+ $wsay} Run 'ccrc codex status $1' to see what holds it, then re-run this command. Nothing was written."
+           _models_refuse tier-foreign 1 "lane $1's LiteLLM tier is not provably this lane's; ccrc left it running.${wsay:+ $wsay} Run '$NAME_CCRC codex status $1' to see what holds it, then re-run this command. Nothing was written."
          fi
          # CLASS FIX (review round 2, N1/N3/N4): `_codex_stop_tier` answers
          # `foreign` only when it stopped nothing; after a REAL stop it
@@ -13933,13 +13971,13 @@ _models_litellm_lane_held() {   # <codex accountId> -> prints exactly one JSON o
          rrc="$CX_VERDICT_RC"; recheck="$CX_VERDICT_SAID"
          ans="answered $rrc"; [ "$CX_VERDICT_MARKED" -eq 1 ] || ans="ended without an answer"
          if [ "$rrc" -eq 2 ]; then
-           _models_refuse tier-foreign 1 "lane $1's LiteLLM tier was stopped for this rendering, and a re-check right before the restart it is owed found its port or unit held by something ccrc cannot prove is this lane's${recheck:+ ($recheck)}; that tier is DOWN. Run 'ccrc codex status $1' to see what holds it, then 'ccrc codex start $1' to bring it back. Nothing was written."
+           _models_refuse tier-foreign 1 "lane $1's LiteLLM tier was stopped for this rendering, and a re-check right before the restart it is owed found its port or unit held by something ccrc cannot prove is this lane's${recheck:+ ($recheck)}; that tier is DOWN. Run '$NAME_CCRC codex status $1' to see what holds it, then '$NAME_CCRC codex start $1' to bring it back. Nothing was written."
          elif [ "$rrc" -ne 1 ]; then
-           _models_refuse tier-unmeasured 1 "whether lane $1's LiteLLM tier's port is free right before the restart it is owed could not be measured (the lane library $ans${recheck:+: $recheck}), so it was not started again; that tier is DOWN. Run 'ccrc codex start $1' to bring it back. Nothing was written."
+           _models_refuse tier-unmeasured 1 "whether lane $1's LiteLLM tier's port is free right before the restart it is owed could not be measured (the lane library $ans${recheck:+: $recheck}), so it was not started again; that tier is DOWN. Run '$NAME_CCRC codex start $1' to bring it back. Nothing was written."
          fi ;;
     1|not-asked) : ;;
     2) [ -n "$said" ] && said=": $said" || said='.'
-       _models_refuse tier-foreign 1 "lane $1's LiteLLM tier is not provably this lane's$said ccrc cannot tell whether it is serving the previous rendering, and it never stops what it cannot identify, so it was left running. Run 'ccrc codex status $1' to see what holds it, then re-run this command. Nothing was written." ;;
+       _models_refuse tier-foreign 1 "lane $1's LiteLLM tier is not provably this lane's$said ccrc cannot tell whether it is serving the previous rendering, and it never stops what it cannot identify, so it was left running. Run '$NAME_CCRC codex status $1' to see what holds it, then re-run this command. Nothing was written." ;;
     *) _models_refuse tier-unmeasured 1 "ccrc could not ask whether lane $1's LiteLLM tier is running (the lane library $ans${said:+: $said}), so whatever holds it was left running and nothing was stopped — ccrc never stops what it cannot identify. Fix what that names, then re-run this command. Nothing was written." ;;
   esac
   # PHASE 2 — the write.
@@ -13954,7 +13992,7 @@ _models_litellm_lane_held() {   # <codex accountId> -> prints exactly one JSON o
       else
         why="$(printf '%s' "$body" | jq -r '.detail // "no reason given"' 2>/dev/null)"
         rline="${rerr##*$'\n'}"
-        _models_refuse start-failed 1 "the new model list could not be written ($why), and lane $1's LiteLLM tier — stopped to take it — did not start again on the previous one, so this lane has no LiteLLM tier until it does. Run 'ccrc codex start $1' (every session launched on this lane runs it too).${rline:+ $rline}"
+        _models_refuse start-failed 1 "the new model list could not be written ($why), and lane $1's LiteLLM tier — stopped to take it — did not start again on the previous one, so this lane has no LiteLLM tier until it does. Run '$NAME_CCRC codex start $1' (every session launched on this lane runs it too).${rline:+ $rline}"
       fi
     fi
     printf '%s\n' "$body"
@@ -13966,7 +14004,7 @@ _models_litellm_lane_held() {   # <codex accountId> -> prints exactly one JSON o
     local serr sline
     if ! serr="$( ( _codex_start_tier "$1" litellm ) 2>&1 >/dev/null )"; then
       sline="${serr##*$'\n'}"
-      _models_refuse start-failed 1 "the new model list WAS written to $out, but lane $1's LiteLLM tier — stopped to take it — did not start again, so this lane has no LiteLLM tier until it does. Run 'ccrc codex start $1' (every session launched on this lane runs it too).${sline:+ $sline}"
+      _models_refuse start-failed 1 "the new model list WAS written to $out, but lane $1's LiteLLM tier — stopped to take it — did not start again, so this lane has no LiteLLM tier until it does. Run '$NAME_CCRC codex start $1' (every session launched on this lane runs it too).${sline:+ $sline}"
     fi
     restarted=true
     echo "$PROG: restarted lane $1's LiteLLM tier — it was holding the previous rendering, and it now reads $out." >&2
@@ -14013,19 +14051,19 @@ _models_litellm() {   # <accountId> -> prints exactly one JSON object: the codex
        jq -e --arg id "$1" 'any((.accounts // [])[] | objects; .id == $id)' "$(_models_roster_path)" >/dev/null 2>&1 || member=$?
        case "$member" in
          0) _models_refuse not-codex-kind 1 "account $1 is not exec.kind \"codex\", so ccrc renders no LiteLLM config for it (an external lane's box-global config was retired by Plan 4). If it is a Codex lane, its roster row needs exec.kind \"codex\". Nothing was rendered, stopped or written." ;;
-         1) _models_refuse no-such-account 1 "\$HOME/.ccrc/accounts.json has no account \"$1\", so there is no lane to render a LiteLLM config for. 'ccrc status' lists the ids this box has. Nothing was rendered, stopped or written." ;;
+         1) _models_refuse no-such-account 1 "\$HOME/.ccrc/accounts.json has no account \"$1\", so there is no lane to render a LiteLLM config for. '$NAME_CCRC status' lists the ids this box has. Nothing was rendered, stopped or written." ;;
        esac
        # Any other answer: the roster `_codex_lanes` just read could not be read
        # again, so it cannot say after all. Refused below as `roster-invalid`.
        # shellcheck disable=SC2100  # a hyphenated word assigned as a string, not arithmetic (D-8198)
        MODELS_CODEX_UNTOLD=roster-invalid; MODELS_CODEX_UNTOLD_RC="$member" ;;
-    3) _models_refuse roster-absent 1 "\$HOME/.ccrc/accounts.json does not exist, so no lane's LiteLLM config can be rendered. Run 'ccrc install' — it seeds one and never overwrites an existing one." ;;
+    3) _models_refuse roster-absent 1 "\$HOME/.ccrc/accounts.json does not exist, so no lane's LiteLLM config can be rendered. Run '$NAME_CCRC install' — it seeds one and never overwrites an existing one." ;;
   esac
   # 2, the roster cannot say (and the membership read's own failure, above).
   if [ "$MODELS_CODEX_UNTOLD" = missing-dependency ]; then
     _models_refuse missing-dependency 1 "jq is not on PATH (the lane library's ccrc codex: missing-dependency line says so), so whether lane $1 is exec.kind \"codex\" cannot be told, and no LiteLLM config was rendered. Install jq, then re-run this command. Nothing was written and nothing was stopped."
   fi
-  _models_refuse roster-invalid 1 "\$HOME/.ccrc/accounts.json could not be read as a roster (the lane library answered rc $MODELS_CODEX_UNTOLD_RC; its ccrc codex: roster-invalid line says why), so whether lane $1 is exec.kind \"codex\" cannot be told, and no LiteLLM config was rendered. Fix the roster ('ccrc wrappers' prints the validator's sentence), then re-run this command. Nothing was written and nothing was stopped."
+  _models_refuse roster-invalid 1 "\$HOME/.ccrc/accounts.json could not be read as a roster (the lane library answered rc $MODELS_CODEX_UNTOLD_RC; its ccrc codex: roster-invalid line says why), so whether lane $1 is exec.kind \"codex\" cannot be told, and no LiteLLM config was rendered. Fix the roster ('$NAME_CCRC wrappers' prints the validator's sentence), then re-run this command. Nothing was written and nothing was stopped."
 }
 
 # `ccrc codex start`'s config step (design contract `start`:
@@ -14053,7 +14091,7 @@ _codex_litellm_ensure() {   # <codex id> -> 0 iff ~/.ccrc/codex/<id>/litellm.yam
   [ "$rc" -eq 0 ] && [ -f "$path" ] && return 0
   detail="$(printf '%s\n' "$body" | tail -n1 | jq -r '.detail // empty' 2>/dev/null)"
   [ -n "$detail" ] || detail="the render answered rc $rc and wrote nothing"
-  _codex_say litellm-unrendered "lane $1 has no LiteLLM config at $path, and rendering one was refused: $detail — run 'ccrc models litellm $1' to see the whole answer"
+  _codex_say litellm-unrendered "lane $1 has no LiteLLM config at $path, and rendering one was refused: $detail — run '$NAME_CCRC models litellm $1' to see the whole answer"
   return 1
 }
 
@@ -14763,9 +14801,9 @@ _models_box_sub() {   # <subcommand> [args…]
     refresh)
       local target="${1:-}"
       [ -n "$target" ] \
-        || _models_refuse missing-argument 2 "ccrc models refresh needs a lane id or --all: ccrc models refresh <id> | --all"
+        || _models_refuse missing-argument 2 "$NAME_CCRC models refresh needs a lane id or --all: $NAME_CCRC models refresh <id> | --all"
       shift
-      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "ccrc models refresh takes one lane id or --all, and got \"$1\""
+      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "$NAME_CCRC models refresh takes one lane id or --all, and got \"$1\""
 
       # THE LANE LIST COMES FROM THE ONE OP THAT KNOWS WHICH LANES HAVE A
       # REGISTRY AT ALL. An anthropic lane has none by design, and a lane
@@ -14809,7 +14847,7 @@ _models_box_sub() {   # <subcommand> [args…]
         wanted="$(printf '%s' "$lanes" | jq -c --arg id "$target" 'map(select(.id == $id))')"
         anth="$(printf '%s' "$anth" | jq -c --arg id "$target" 'map(select(.id == $id))')"
         [ "$(printf '%s' "$wanted" | jq 'length')" -eq 1 ] || [ "$(printf '%s' "$anth" | jq 'length')" -eq 1 ] \
-          || _models_refuse no-such-lane 1 "\"$target\" is not a lane with a class registry, or an Anthropic lane, on this box. For a lane with no registry run 'ccrc models $target init <${MODELS_PROBES// /|}>' first; 'ccrc status' lists the ids this box has. Nothing was written."
+          || _models_refuse no-such-lane 1 "\"$target\" is not a lane with a class registry, or an Anthropic lane, on this box. For a lane with no registry run '$NAME_CCRC models $target init <${MODELS_PROBES// /|}>' first; '$NAME_CCRC status' lists the ids this box has. Nothing was written."
         # A lane WITH a registry that does not parse or validate is a
         # DIFFERENT fact from "no registry at all" (Fix round 1, Finding 2,
         # ruling): named directly, with the same error code the general op
@@ -15019,13 +15057,13 @@ _models_box_sub() {   # <subcommand> [args…]
       ;;
     litellm)
       local id="${1:-}"
-      [ -n "$id" ] || _models_refuse missing-argument 2 "ccrc models litellm needs a lane id: ccrc models litellm <id>"
+      [ -n "$id" ] || _models_refuse missing-argument 2 "$NAME_CCRC models litellm needs a lane id: $NAME_CCRC models litellm <id>"
       shift
-      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "ccrc models litellm takes one lane id, and got \"$1\""
+      [ $# -eq 0 ] || _models_refuse unknown-argument 2 "$NAME_CCRC models litellm takes one lane id, and got \"$1\""
       _models_litellm "$id" || exit $?
       return 0
       ;;
-    *) _models_refuse internal-no-arm 1 "ccrc models lists \"$sub\" as implemented and has no arm for it — this is a bug in ccrc, not a fact about your box, and nothing was written" ;;
+    *) _models_refuse internal-no-arm 1 "$NAME_CCRC models lists \"$sub\" as implemented and has no arm for it — this is a bug in ccrc, not a fact about your box, and nothing was written" ;;
   esac
 }
 
@@ -15155,7 +15193,7 @@ _codex_mode_interpreter() {   # <litellm|direct> [<how the refusal ends>]
   if [ "$1" = litellm ]; then
     py="$("$(_codex_runtime_cli)" python 2>/dev/null)" || py=''
     if [ -z "$py" ] || [ ! -x "$py" ]; then
-      _codex_say runtime-absent "no LiteLLM runtime is current on this box ('ccgpt-runtime python' answered none). Build one with 'ccgpt-runtime build' (or 'ccrc update', which builds it), then re-run. $tail"
+      _codex_say runtime-absent "no LiteLLM runtime is current on this box ('ccgpt-runtime python' answered none). Build one with 'ccgpt-runtime build' (or '$NAME_CCRC update', which builds it), then re-run. $tail"
       return 1
     fi
     return 0
@@ -15200,7 +15238,7 @@ _codex_auth() {   # <verb> <args…> -> the library's own output and rc; rc 3 + 
   local lib
   lib="$(_codex_auth_lib)"
   if ! { [ -f "$lib" ] && [ -r "$lib" ]; }; then
-    _codex_say auth-library-absent "$lib is not a readable file, so ccrc cannot read or sign in a Codex lane's credential. Run 'ccrc update', which places it, then re-run."
+    _codex_say auth-library-absent "$lib is not a readable file, so ccrc cannot read or sign in a Codex lane's credential. Run '$NAME_CCRC update', which places it, then re-run."
     return 3
   fi
   if ! command -v python3 >/dev/null 2>&1; then
@@ -15232,7 +15270,7 @@ _codex_auth_status() {   # <id> -> rc 0 (CX_AUTH_* set); rc 3 auth-library-absen
     *$'\n'*|*' '*' '*|'') vals='' ;;
   esac
   if [ -z "$vals" ]; then
-    _codex_say auth-status-unreadable "the auth library answered no status ccrc can read for $id (it exited $rc), so whether $id is signed in cannot be told. Run 'ccrc update', which places the library again, then re-run."
+    _codex_say auth-status-unreadable "the auth library answered no status ccrc can read for $id (it exited $rc), so whether $id is signed in cannot be told. Run '$NAME_CCRC update', which places the library again, then re-run."
     return 1
   fi
   CX_AUTH_JSON="$out"
@@ -15332,7 +15370,7 @@ _codex_lanes() {
     [ -z "$out" ] || printf '%s\n' "$out"
     return 0
   fi
-  _codex_say roster-invalid "\$HOME/.ccrc/accounts.json could not be read as a roster, so its codex lanes are unknown — 'ccrc wrappers' prints the validator's own sentence for it."
+  _codex_say roster-invalid "\$HOME/.ccrc/accounts.json could not be read as a roster, so its codex lanes are unknown — '$NAME_CCRC wrappers' prints the validator's own sentence for it."
   return 1
 }
 
@@ -15369,20 +15407,20 @@ _codex_row() {   # <id>
               ($x.litellmPort // "" | tostring)
           end ), "END"' "$(_models_roster_path)" 2>/dev/null)
   if [ "${#f[@]}" -lt 2 ] || [ "${f[${#f[@]}-1]}" != END ]; then
-    _codex_say roster-invalid "\$HOME/.ccrc/accounts.json could not be read as a roster, so account '$id' cannot be looked up — 'ccrc wrappers' prints the validator's own sentence for it."
+    _codex_say roster-invalid "\$HOME/.ccrc/accounts.json could not be read as a roster, so account '$id' cannot be looked up — '$NAME_CCRC wrappers' prints the validator's own sentence for it."
     return 1
   fi
   case "${f[0]}" in
     absent)
-      _codex_say not-rostered "account '$id' is not in \$HOME/.ccrc/accounts.json. Add it as an exec.kind \"codex\" lane (with its two ports and authDir), then run 'ccrc wrappers'."
+      _codex_say not-rostered "account '$id' is not in \$HOME/.ccrc/accounts.json. Add it as an exec.kind \"codex\" lane (with its two ports and authDir), then run '$NAME_CCRC wrappers'."
       return 1 ;;
-    row) [ "${#f[@]}" -eq 7 ] || { _codex_say roster-invalid "account '$id''s roster row could not be read field by field — 'ccrc wrappers' prints the validator's own sentence for it."; return 1; } ;;
+    row) [ "${#f[@]}" -eq 7 ] || { _codex_say roster-invalid "account '$id''s roster row could not be read field by field — '$NAME_CCRC wrappers' prints the validator's own sentence for it."; return 1; } ;;
     *)
-      _codex_say roster-invalid "\$HOME/.ccrc/accounts.json names account '$id' more than once — 'ccrc wrappers' prints the validator's own sentence for it."
+      _codex_say roster-invalid "\$HOME/.ccrc/accounts.json names account '$id' more than once — '$NAME_CCRC wrappers' prints the validator's own sentence for it."
       return 1 ;;
   esac
   if [ "${f[1]}" != codex ]; then
-    _codex_say not-codex "account '$id' is exec.kind \"${f[1]}\", not \"codex\". Only a codex lane's tiers run under 'ccrc codex'; an \"external\" lane's launcher and tiers belong to somebody else."
+    _codex_say not-codex "account '$id' is exec.kind \"${f[1]}\", not \"codex\". Only a codex lane's tiers run under '$NAME_CCRC codex'; an \"external\" lane's launcher and tiers belong to somebody else."
     return 1
   fi
   local cfg="${f[2]}" auth="${f[3]}" pp="${f[4]}" lp="${f[5]}" bad=''
@@ -15401,7 +15439,7 @@ _codex_row() {   # <id>
   { _codex_port_ok "$pp" && _codex_port_ok "$lp" && [ "$pp" != "$lp" ]; } \
     || bad="${bad:+$bad, }exec.proxyPort/exec.litellmPort"
   if [ -n "$bad" ]; then
-    _codex_say roster-invalid "account '$id''s codex row does not validate ($bad) — 'ccrc wrappers' prints the validator's own sentence for it."
+    _codex_say roster-invalid "account '$id''s codex row does not validate ($bad) — '$NAME_CCRC wrappers' prints the validator's own sentence for it."
     return 1
   fi
   CX_ID="$id"; CX_KIND=codex; CX_CFG="$cfg"; CX_AUTH="$auth"; CX_PROXY="$pp"; CX_LITELLM="$lp"
@@ -15481,7 +15519,7 @@ _codex_lane_word() {   # <id> <key> <refusal code> <words, space-separated>
     printf '%s\n' "$v"
     return 0
   fi
-  _codex_say "$code" "$lane names no $key this ccrc knows (${words// / or }), so the lane's tiers cannot be chosen. 'ccrc doctor --fix' re-renders it from the roster."
+  _codex_say "$code" "$lane names no $key this ccrc knows (${words// / or }), so the lane's tiers cannot be chosen. '$NAME_CCRC doctor --fix' re-renders it from the roster."
   return 1
 }
 # The two word lists below are a third spelling of shared/roster.ts's
@@ -15558,7 +15596,7 @@ _codex_lane_json_render() {   # (CX_ID set by `_codex_row` in this shell)
     return 1
   fi
   if printf '%s' "$ans" | jq -e '.wrote == null' >/dev/null 2>&1; then
-    _codex_say no-registry "account '$CX_ID' has no class registry, and lane.json is rendered from it. Run 'ccrc models $CX_ID init codex', then retry. Nothing was written."
+    _codex_say no-registry "account '$CX_ID' has no class registry, and lane.json is rendered from it. Run '$NAME_CCRC models $CX_ID init codex', then retry. Nothing was written."
     return 1
   fi
   if printf '%s' "$ans" | jq -e '.wrote.lane == null' >/dev/null 2>&1; then
@@ -15973,7 +16011,7 @@ _codex_tier_measure() {   # <id> <tier>
   # tier-unmeasured sentence never points at itself (fix wave): the
   # pointer is left off when the caller is status (CX_TIER_ASKER, a
   # `local` of `_codex_cmd_status`'s, read here by bash's dynamic scope).
-  local ptr=" 'ccrc codex status $id' reports the lane."
+  local ptr=" '$NAME_CCRC codex status $id' reports the lane."
   [ "${CX_TIER_ASKER:-}" = status ] && ptr=''
   case "$lrc" in
     0)
@@ -16363,9 +16401,9 @@ _codex_deps() {   # <sub> -> rc 0; rc 1 + one missing-dependency line naming eac
   [ -z "$miss" ] && return 0
   case "$miss" in *' and '*) verb=are ;; esac
   if [ "$tools" = jq ]; then
-    need="'ccrc codex login' needs jq, which reads the lane's roster row."
+    need="'$NAME_CCRC codex login' needs jq, which reads the lane's roster row."
   else
-    need="'ccrc codex' needs both: jq reads every lane's roster row and lane.json, and node runs ${CCRC_HERE%/*}/deploy/models-op.mjs, lane.json's one writer."
+    need="'$NAME_CCRC codex' needs both: jq reads every lane's roster row and lane.json, and node runs ${CCRC_HERE%/*}/deploy/models-op.mjs, lane.json's one writer."
   fi
   _codex_say missing-dependency "$miss $verb not on PATH, and $need Install what is missing, or put it on PATH, then re-run. Nothing was read, started or stopped."
   return 1
@@ -16437,7 +16475,7 @@ _codex_lock() {   # <id> -> rc 0 held (CX_LOCK_FD set) or no flock (CX_LOCK_FD e
   bound=$(( $(_codex_ready_secs) + 30 ))
   if ! flock -w "$bound" "$fd"; then
     exec {fd}>&-   # never held and never published, so this is no release
-    _codex_say tier-not-ready "another 'ccrc codex' start or stop has held lane $id's lock ($d/.lock) for ${bound}s without finishing. 'ccrc codex status $id' shows the lane; re-run once that has ended. Nothing was started or stopped."
+    _codex_say tier-not-ready "another 'ccrc codex' start or stop has held lane $id's lock ($d/.lock) for ${bound}s without finishing. '$NAME_CCRC codex status $id' shows the lane; re-run once that has ended. Nothing was started or stopped."
     return 1
   fi
   CX_LOCK_FD="$fd"; CX_LOCK_ID="$id"
@@ -16508,7 +16546,7 @@ _codex_auth_hold() {   # <id> -> rc 0 held (CX_AUTH_LOCK_FD set) or nothing to h
     wait="$(printf '%s\n' "$out" | jq -er '.lockWaitS | select(type == "number" and . > 0)' 2>/dev/null)" || wait=''
   fi
   if [ -z "$lock" ] || [ -z "$wait" ]; then
-    _codex_say auth-status-unreadable "the auth library answered no lock path and bound ccrc can read for $id (it exited $rc), so $id's credential writes cannot be held off. Run 'ccrc update', which places the library again, then re-run."
+    _codex_say auth-status-unreadable "the auth library answered no lock path and bound ccrc can read for $id (it exited $rc), so $id's credential writes cannot be held off. Run '$NAME_CCRC update', which places the library again, then re-run."
     return 1
   fi
   if [ -L "$lock" ] || { [ -e "$lock" ] && [ ! -f "$lock" ]; }; then
@@ -16619,7 +16657,7 @@ _codex_foreign_what() {   # <id> <tier>
       # shellcheck disable=SC2100  # a hyphenated word assigned as a string, not arithmetic (D-8198)
       CX_FOREIGN_CODE=retired-tier-running
       CX_FOREIGN_WHAT="port $port ($id's $tier tier) answers as $id's $(_codex_tier_is_other_mode --mate "$tier"), the tier of the lane's other mode, so $id's $tier tier is not what holds it"
-      CX_FOREIGN_FIX="'ccrc codex stop $id' stops every tier of the lane, in either mode; then start it again."
+      CX_FOREIGN_FIX="'$NAME_CCRC codex stop $id' stops every tier of the lane, in either mode; then start it again."
       return 0 ;;
     listener-unresponsive)
       CX_FOREIGN_WHAT="port $port ($id's $tier tier) is held by a listener that is not this lane's: it completes no connection inside the probe bound" ;;
@@ -16634,7 +16672,7 @@ _codex_foreign_what() {   # <id> <tier>
 # start pre-check and `_codex_start_tier` both say it, and only the pre-check
 # adds its tail.
 _codex_shim_absent() {   # <id> [<tail>]
-  _codex_say shim-absent "the lane shim $(_codex_shim_file) is missing or unreadable, so $1's shim tier has nothing to run. 'ccrc update' places it; re-run after.${2:+ $2}"
+  _codex_say shim-absent "the lane shim $(_codex_shim_file) is missing or unreadable, so $1's shim tier has nothing to run. '$NAME_CCRC update' places it; re-run after.${2:+ $2}"
 }
 
 # `_codex_start_tier <id> <tier>` — start ONE tier through the platform layer's
@@ -16687,7 +16725,7 @@ _codex_start_tier() {   # <id> <tier> -> rc 0 + "systemd <unit>" | "nohup <pid>"
   fi
   d="$(_codex_lane_dir "$id")"
   if ! unit="$(_codex_unit "$id" "$tier")"; then
-    _codex_say lane-unwritable "$d/lane.json names no usable $tier unit, so there is no name to run $id's $tier tier under. 'ccrc codex start $id' re-renders it; if it still names none, run 'ccrc models $id init codex'."
+    _codex_say lane-unwritable "$d/lane.json names no usable $tier unit, so there is no name to run $id's $tier tier under. '$NAME_CCRC codex start $id' re-renders it; if it still names none, run '$NAME_CCRC models $id init codex'."
     return 1
   fi
   _codex_bus_defaults
@@ -16709,7 +16747,7 @@ _codex_start_tier() {   # <id> <tier> -> rc 0 + "systemd <unit>" | "nohup <pid>"
     _codex_bridge_prepare "$id" "$d" || return 1
   else
     if ! "$(_codex_runtime_cli)" python >/dev/null 2>&1; then
-      _codex_say runtime-absent "no LiteLLM runtime is current on this box, so $id's $tier tier has no interpreter to start from. Build one with 'ccgpt-runtime build' (or 'ccrc update', which builds it), then re-run."
+      _codex_say runtime-absent "no LiteLLM runtime is current on this box, so $id's $tier tier has no interpreter to start from. Build one with 'ccgpt-runtime build' (or '$NAME_CCRC update', which builds it), then re-run."
       return 1
     fi
     # The litellm tier reads and refreshes its credential through the auth
@@ -16717,7 +16755,7 @@ _codex_start_tier() {   # <id> <tier> -> rc 0 + "systemd <unit>" | "nohup <pid>"
     # missing one is named here, before that call, and never read as a runtime
     # with no readable stamp. The shim tier does not load it.
     if [ "$tier" = litellm ] && ! { [ -f "$(_codex_auth_lib)" ] && [ -r "$(_codex_auth_lib)" ]; }; then
-      _codex_say auth-library-absent "$(_codex_auth_lib) is not a readable file, so $id's litellm tier would have no auth library to read and refresh its credential through, and would answer every request 401. Run 'ccrc update', which places it, then re-run. Nothing was started."
+      _codex_say auth-library-absent "$(_codex_auth_lib) is not a readable file, so $id's litellm tier would have no auth library to read and refresh its credential through, and would answer every request 401. Run '$NAME_CCRC update', which places it, then re-run. Nothing was started."
       return 1
     fi
     if ! rec="$(_codex_started_json "$tier")"; then
@@ -16759,7 +16797,7 @@ _codex_start_tier() {   # <id> <tier> -> rc 0 + "systemd <unit>" | "nohup <pid>"
     _svc_run_supervised "$unit" "$log" "$envf" "${pairs[@]}" -- "${argv[@]}" )"; rc=$?
   ans="${ans##*$'\n'}"
   if [ "$rc" -ne 0 ]; then
-    _codex_say tier-not-ready "$id's $tier tier could not be started: the platform helper answered rc $rc (its reason is the line above). Read $log; 'ccrc codex status $id' shows what is running."
+    _codex_say tier-not-ready "$id's $tier tier could not be started: the platform helper answered rc $rc (its reason is the line above). Read $log; '$NAME_CCRC codex status $id' shows what is running."
     return 1
   fi
   case "$ans" in
@@ -16801,16 +16839,16 @@ _codex_bridge_prepare() {   # <id> <lane dir>
   fi
   lib="$(_codex_auth_lib)"
   if ! { [ -f "$lib" ] && [ -r "$lib" ]; }; then
-    _codex_say auth-library-absent "$lib is not a readable file, so $id's bridge would have no auth library to read and refresh its credential through, and would answer every request 401. Run 'ccrc update', which places it, then re-run. Nothing was started."
+    _codex_say auth-library-absent "$lib is not a readable file, so $id's bridge would have no auth library to read and refresh its credential through, and would answer every request 401. Run '$NAME_CCRC update', which places it, then re-run. Nothing was started."
     return 1
   fi
   bdir="$(_codex_bridge_dir)"
   if ! { [ -f "$bdir/__init__.py" ] && [ -r "$bdir/__init__.py" ]; }; then
-    _codex_say bridge-absent "the bridge package $bdir is missing or unreadable, so $id's bridge tier has nothing to run. 'ccrc update' places it; re-run after. Nothing was started."
+    _codex_say bridge-absent "the bridge package $bdir is missing or unreadable, so $id's bridge tier has nothing to run. '$NAME_CCRC update' places it; re-run after. Nothing was started."
     return 1
   fi
   if ! rec="$(_codex_started_json bridge)"; then
-    _codex_say bridge-absent "what $id's bridge tier would run cannot be recorded: the placed shim or the bridge package $bdir cannot be hashed. 'ccrc update' places both; re-run after. Nothing was started."
+    _codex_say bridge-absent "what $id's bridge tier would run cannot be recorded: the placed shim or the bridge package $bdir cannot be hashed. '$NAME_CCRC update' places both; re-run after. Nothing was started."
     return 1
   fi
   # The box's stamp names the version, else `dev` (the contract's default).
@@ -16900,7 +16938,7 @@ _codex_stop_tier() {   # <id> <tier> -> rc 0 + "stopped" | "not running" | "fore
         did=stopped ;;
     esac
   elif [ "$q" -eq 3 ]; then
-    _codex_say stop-failed "$id's $tier tier could not be measured, so nothing was stopped and it cannot be called down. 'ccrc codex status $id' shows what answers."
+    _codex_say stop-failed "$id's $tier tier could not be measured, so nothing was stopped and it cannot be called down. '$NAME_CCRC codex status $id' shows what answers."
     return 1
   fi
   _codex_tier_ours "$id" "$tier"; q=$?
@@ -16908,13 +16946,13 @@ _codex_stop_tier() {   # <id> <tier> -> rc 0 + "stopped" | "not running" | "fore
     if [ -z "$CX_TIER_VIA" ]; then
       _codex_say stop-failed "$id's $tier tier answers as this lane, but neither a unit nor a pidfile of this lane's holds it, so there is no verified handle to stop it by: it was started outside ccrc and must be stopped by hand."
     else
-      _codex_say stop-failed "$id's $tier tier is still running after the stop ($CX_TIER_VIA${CX_TIER_PID:+, pid $CX_TIER_PID}). 'ccrc codex status $id' shows it; re-run the stop, or stop it by hand."
+      _codex_say stop-failed "$id's $tier tier is still running after the stop ($CX_TIER_VIA${CX_TIER_PID:+, pid $CX_TIER_PID}). '$NAME_CCRC codex status $id' shows it; re-run the stop, or stop it by hand."
     fi
     return 1
   fi
   case "$q" in
     3)
-      _codex_say stop-failed "$id's $tier tier could not be measured after the stop, so it cannot be called down. 'ccrc codex status $id' shows what answers."
+      _codex_say stop-failed "$id's $tier tier could not be measured after the stop, so it cannot be called down. '$NAME_CCRC codex status $id' shows what answers."
       return 1 ;;
     2)
       # The other mode's tier on a lane whose own mode tier holds the shared
@@ -17009,22 +17047,22 @@ _codex_cmd_start() {   # <id>
   _codex_auth_status "$id" || exit 1
   case "$CX_AUTH_CRED" in
     absent|incomplete)
-      _codex_say not-logged-in "$id is not signed in: the auth library reads its credential in ~/$CX_AUTH as $CX_AUTH_CRED. Sign the lane in with 'ccrc codex login $id', then re-run. Nothing was started."
+      _codex_say not-logged-in "$id is not signed in: the auth library reads its credential in ~/$CX_AUTH as $CX_AUTH_CRED. Sign the lane in with '$NAME_CCRC codex login $id', then re-run. Nothing was started."
       exit 1 ;;
     unreadable|foreign-family)
-      _codex_say credential-unusable "the auth library reads $id's credential in ~/$CX_AUTH as $CX_AUTH_CRED, and ccrc never starts a lane on, or writes over, a credential it cannot use. Run 'ccrc doctor', which names the file and what to do with it, then re-run. Nothing was started."
+      _codex_say credential-unusable "the auth library reads $id's credential in ~/$CX_AUTH as $CX_AUTH_CRED, and ccrc never starts a lane on, or writes over, a credential it cannot use. Run '$NAME_CCRC doctor', which names the file and what to do with it, then re-run. Nothing was started."
       exit 1 ;;
     present) ;;
     *)
-      _codex_say auth-status-unreadable "the auth library reads $id's credential as \"$CX_AUTH_CRED\", a word this ccrc does not know. Run 'ccrc update', which places a library and a ccrc that agree, then re-run. Nothing was started."
+      _codex_say auth-status-unreadable "the auth library reads $id's credential as \"$CX_AUTH_CRED\", a word this ccrc does not know. Run '$NAME_CCRC update', which places a library and a ccrc that agree, then re-run. Nothing was started."
       exit 1 ;;
   esac
   case "$CX_AUTH_STATE" in
     needs-signin)
-      _codex_say needs-signin "the token endpoint refused $id's refresh token (the auth library's status reads needs-signin), so its tier could serve no request. Sign the lane in again with 'ccrc codex login $id', then re-run. Nothing was started."
+      _codex_say needs-signin "the token endpoint refused $id's refresh token (the auth library's status reads needs-signin), so its tier could serve no request. Sign the lane in again with '$NAME_CCRC codex login $id', then re-run. Nothing was started."
       exit 1 ;;
     config-error)
-      _codex_say credential-unusable "the token endpoint refused the client this ccrc signs $id in with (the auth library's status reads config-error). Run 'ccrc update' first, then 'ccrc codex login $id' if the lane is still refused, then re-run. Nothing was started."
+      _codex_say credential-unusable "the token endpoint refused the client this ccrc signs $id in with (the auth library's status reads config-error). Run '$NAME_CCRC update' first, then '$NAME_CCRC codex login $id' if the lane is still refused, then re-run. Nothing was started."
       exit 1 ;;
   esac
   _codex_lock "$id" || exit 1
@@ -17045,7 +17083,7 @@ _codex_cmd_start() {   # <id>
   if [ "$mode" = direct ]; then
     up="$(_codex_lane_upstream "$id")" || exit 1
     if [ "$up" != backend ]; then
-      _codex_say upstream-unsupported "$id is a direct lane whose upstream is \"$up\", and the $up route arrives in Stage 3: this ccrc runs a direct lane on the backend route only. Set the lane's upstream back to \"backend\" (or remove it) in ~/.ccrc/accounts.json, then run 'ccrc doctor --fix' (it re-renders lane.json from the roster), then re-run. Nothing was started."
+      _codex_say upstream-unsupported "$id is a direct lane whose upstream is \"$up\", and the $up route arrives in Stage 3: this ccrc runs a direct lane on the backend route only. Set the lane's upstream back to \"backend\" (or remove it) in ~/.ccrc/accounts.json, then run '$NAME_CCRC doctor --fix' (it re-renders lane.json from the roster), then re-run. Nothing was started."
       exit 1
     fi
   fi
@@ -17075,12 +17113,12 @@ _codex_cmd_start() {   # <id>
   fi
   for tier in $mine; do
     if ! _codex_unit "$id" "$tier" >/dev/null; then
-      _codex_say lane-unwritable "$d/lane.json names no usable $tier unit, so there is no name to run $id's $tier tier under. Run 'ccrc models $id init codex', then re-run. Nothing was started."
+      _codex_say lane-unwritable "$d/lane.json names no usable $tier unit, so there is no name to run $id's $tier tier under. Run '$NAME_CCRC models $id init codex', then re-run. Nothing was started."
       exit 1
     fi
     if ! _codex_started_json "$tier" >/dev/null; then
       if [ "$tier" = bridge ]; then
-        _codex_say bridge-absent "what $id's bridge tier would run cannot be recorded: the placed shim or the bridge package $(_codex_bridge_dir) cannot be hashed. 'ccrc update' places both; re-run after. Nothing was started."
+        _codex_say bridge-absent "what $id's bridge tier would run cannot be recorded: the placed shim or the bridge package $(_codex_bridge_dir) cannot be hashed. '$NAME_CCRC update' places both; re-run after. Nothing was started."
       else
         _codex_say runtime-absent "what $id's $tier tier would run cannot be recorded: the current runtime generation carries no readable stamp (.ccrc-runtime.json), or the tier's code file cannot be hashed. Rebuild the runtime with 'ccgpt-runtime build --force', then re-run. Nothing was started."
       fi
@@ -17140,7 +17178,7 @@ _codex_cmd_start() {   # <id>
     done
   fi
   if [ -n "$retired" ]; then
-    _codex_say retired-tier-running "$id runs in $mode mode, and its $retired tier (the other mode's) is running${rpid:+ (pid $rpid)}: two refreshers on one credential is what ccrc never starts. ccrc neither adopts nor stops it here. 'ccrc codex stop $id' stops every tier of the lane, in either mode; then re-run. Nothing was started."
+    _codex_say retired-tier-running "$id runs in $mode mode, and its $retired tier (the other mode's) is running${rpid:+ (pid $rpid)}: two refreshers on one credential is what ccrc never starts. ccrc neither adopts nor stops it here. '$NAME_CCRC codex stop $id' stops every tier of the lane, in either mode; then re-run. Nothing was started."
     exit 1
   fi
   # A KEY THAT CHANGED UNDER A RUNNING LITELLM (ruling R21; Task 4's hazard
@@ -17166,7 +17204,7 @@ _codex_cmd_start() {   # <id>
   if [ "$rekey" -eq 1 ] && [ "${tq[$kt]}" -ne 1 ]; then
     w="$(_codex_stop_tier "$id" "$kt")" || exit 1
     if [ "$w" = foreign ]; then
-      _codex_say tier-foreign "$id's $kt tier was this lane's when this start measured it, and is not provably this lane's now, so it was not restarted for the new gateway key; ccrc left it running. 'ccrc codex status $id' shows what answers. Nothing was started."
+      _codex_say tier-foreign "$id's $kt tier was this lane's when this start measured it, and is not provably this lane's now, so it was not restarted for the new gateway key; ccrc left it running. '$NAME_CCRC codex status $id' shows what answers. Nothing was started."
       exit 1
     fi
     # CLASS FIX (review round 2, N0 — the same shape as Task 10's and Task
@@ -17182,10 +17220,10 @@ _codex_cmd_start() {   # <id>
       1) ;;
       2)
         _codex_foreign_what "$id" "$kt"
-        _codex_say "$CX_FOREIGN_CODE" "$CX_FOREIGN_WHAT. It took the port after $id's $kt tier was stopped for the new gateway key, so that tier is now DOWN. $CX_FOREIGN_FIX Bring it back once that clears: ccrc codex start $id."
+        _codex_say "$CX_FOREIGN_CODE" "$CX_FOREIGN_WHAT. It took the port after $id's $kt tier was stopped for the new gateway key, so that tier is now DOWN. $CX_FOREIGN_FIX Bring it back once that clears: $NAME_CCRC codex start $id."
         exit 1 ;;
       *)
-        _codex_say tier-unmeasured "whether $id's $kt tier's port is free right before the restart could not be measured (the lane library answered $q), so it was not started again for the new gateway key; $id's $kt tier is now DOWN. Bring it back with: ccrc codex start $id."
+        _codex_say tier-unmeasured "whether $id's $kt tier's port is free right before the restart could not be measured (the lane library answered $q), so it was not started again for the new gateway key; $id's $kt tier is now DOWN. Bring it back with: $NAME_CCRC codex start $id."
         exit 1 ;;
     esac
     tq[$kt]=1
@@ -17218,7 +17256,7 @@ _codex_cmd_start() {   # <id>
     done
     [ -z "$waitfor" ] && break
     if [ $(( SECONDS - t0 )) -ge "$limit" ]; then
-      _codex_say tier-not-ready "$id's $waitfor tier did not answer as this lane within ${limit}s. Read $HOME/.ccrc/logs/codex/$id/$waitfor.log. What was started was left under its unit or pid: 'ccrc codex status $id' reports it, and 'ccrc codex stop $id' stops it."
+      _codex_say tier-not-ready "$id's $waitfor tier did not answer as this lane within ${limit}s. Read $HOME/.ccrc/logs/codex/$id/$waitfor.log. What was started was left under its unit or pid: '$NAME_CCRC codex status $id' reports it, and '$NAME_CCRC codex stop $id' stops it."
       exit 1
     fi
     sleep 1
@@ -17347,7 +17385,7 @@ _codex_cmd_switch() {   # <id> <litellm|direct>
   if [ "$to" = direct ]; then
     up="$(_codex_lane_upstream "$id")" || exit 1
     if [ "$up" != backend ]; then
-      _codex_say upstream-unsupported "$id's upstream is \"$up\", and the $up route arrives in Stage 3: this ccrc runs a direct lane on the backend route only. Set the lane's upstream back to \"backend\" (or remove it) in ~/.ccrc/accounts.json, then run 'ccrc doctor --fix' (it re-renders lane.json from the roster), then re-run. Nothing was stopped, and the roster was not written."
+      _codex_say upstream-unsupported "$id's upstream is \"$up\", and the $up route arrives in Stage 3: this ccrc runs a direct lane on the backend route only. Set the lane's upstream back to \"backend\" (or remove it) in ~/.ccrc/accounts.json, then run '$NAME_CCRC doctor --fix' (it re-renders lane.json from the roster), then re-run. Nothing was stopped, and the roster was not written."
       exit 1
     fi
   fi
@@ -17361,15 +17399,15 @@ _codex_cmd_switch() {   # <id> <litellm|direct>
     done
     if [ -n "$all" ]; then
       if ! node "$CCRC_HERE/../deploy/account-op.mjs" codex-mode --file "$(_models_roster_path)" --id "$id" --bridge "$to" >/dev/null; then
-        _codex_say switch-stopped "$id runs its $to tiers ($said), but its mode could not be recorded again in ~/.ccrc/accounts.json (said above). Nothing was stopped. Fix what is named above, then re-run 'ccrc codex switch $id $to'."
+        _codex_say switch-stopped "$id runs its $to tiers ($said), but its mode could not be recorded again in ~/.ccrc/accounts.json (said above). Nothing was stopped. Fix what is named above, then re-run '$NAME_CCRC codex switch $id $to'."
         exit 1
       fi
       if ! _codex_lane_json_render; then
-        _codex_say switch-stopped "$id runs its $to tiers ($said) and the roster records that mode, but lane.json could not be rendered (said above). Nothing was stopped. Fix what is named above, then re-run 'ccrc codex switch $id $to'."
+        _codex_say switch-stopped "$id runs its $to tiers ($said) and the roster records that mode, but lane.json could not be rendered (said above). Nothing was stopped. Fix what is named above, then re-run '$NAME_CCRC codex switch $id $to'."
         exit 1
       fi
       if ! w="$(_codex_lane_mode "$id")" || [ "$w" != "$to" ]; then
-        _codex_say switch-stopped "$id runs its $to tiers ($said) and the roster records that mode, but $(_codex_lane_dir "$id")/lane.json reads ${w:-no mode} after it was rendered. Nothing was stopped. 'ccrc doctor' names what renders it; re-run 'ccrc codex switch $id $to'."
+        _codex_say switch-stopped "$id runs its $to tiers ($said) and the roster records that mode, but $(_codex_lane_dir "$id")/lane.json reads ${w:-no mode} after it was rendered. Nothing was stopped. '$NAME_CCRC doctor' names what renders it; re-run '$NAME_CCRC codex switch $id $to'."
         exit 1
       fi
       printf '%s codex: %s: already %s (%s)\n' "$PROG" "$id" "$to" "$said"
@@ -17390,12 +17428,12 @@ _codex_cmd_switch() {   # <id> <litellm|direct>
   for t in $rev; do
     if ! w="$(_codex_stop_tier "$id" "$t")"; then
       [ -n "$down" ] && down=" It is DOWN: this switch stopped its $down, and nothing restarts it."
-      _codex_say switch-stopped "the switch of $id to $to stopped because its $t tier would not stop (said above). Nothing was written: $id is still a $from lane.$down 'ccrc codex status $id' shows what runs; once its $t tier is stopped, re-run 'ccrc codex switch $id $to', or bring the lane back as it was with 'ccrc codex start $id'."
+      _codex_say switch-stopped "the switch of $id to $to stopped because its $t tier would not stop (said above). Nothing was written: $id is still a $from lane.$down '$NAME_CCRC codex status $id' shows what runs; once its $t tier is stopped, re-run '$NAME_CCRC codex switch $id $to', or bring the lane back as it was with '$NAME_CCRC codex start $id'."
       exit 1
     fi
     if [ "$w" = foreign ]; then
       [ -n "$down" ] && down=" It is DOWN: this switch stopped its $down, and nothing restarts it."
-      _codex_say tier-foreign "the switch of $id to $to stopped at its $t tier, which something that is not this lane's holds (named above), and ccrc never stops what it cannot identify. Nothing was written: $id is still a $from lane.$down 'ccrc codex status $id' shows what answers; once that clears, re-run 'ccrc codex switch $id $to', or bring the lane back as it was with 'ccrc codex start $id'."
+      _codex_say tier-foreign "the switch of $id to $to stopped at its $t tier, which something that is not this lane's holds (named above), and ccrc never stops what it cannot identify. Nothing was written: $id is still a $from lane.$down '$NAME_CCRC codex status $id' shows what answers; once that clears, re-run '$NAME_CCRC codex switch $id $to', or bring the lane back as it was with '$NAME_CCRC codex start $id'."
       exit 1
     fi
     stopped="${stopped:+$stopped, }$t $w"
@@ -17411,7 +17449,7 @@ _codex_cmd_switch() {   # <id> <litellm|direct>
       # start names it (`_codex_foreign_what`), with its remedy, never as a
       # tier of this lane that `ccrc codex stop` would stop (review M3).
       _codex_foreign_what "$id" "$t"
-      _codex_say tier-foreign "the switch of $id to $to stopped at its $t tier: $CX_FOREIGN_WHAT. Nothing was written: $id is still a $from lane.$down $CX_FOREIGN_FIX Once that clears, re-run 'ccrc codex switch $id $to'."
+      _codex_say tier-foreign "the switch of $id to $to stopped at its $t tier: $CX_FOREIGN_WHAT. Nothing was written: $id is still a $from lane.$down $CX_FOREIGN_FIX Once that clears, re-run '$NAME_CCRC codex switch $id $to'."
       exit 1
     fi
     case "$q" in
@@ -17419,22 +17457,22 @@ _codex_cmd_switch() {   # <id> <litellm|direct>
       4) state="starting${CX_TIER_PID:+, pid $CX_TIER_PID}" ;;
       *) state="it could not be measured" ;;
     esac
-    _codex_say switch-stopped "the switch of $id to $to stopped: its $t tier still reads as this lane's ($state) after the stop of the outgoing tiers, and starting the $to tiers beside it would put two refreshers on one credential. Nothing was written: $id is still a $from lane.$down 'ccrc codex stop $id' stops every tier of the lane, in either mode; then re-run 'ccrc codex switch $id $to'."
+    _codex_say switch-stopped "the switch of $id to $to stopped: its $t tier still reads as this lane's ($state) after the stop of the outgoing tiers, and starting the $to tiers beside it would put two refreshers on one credential. Nothing was written: $id is still a $from lane.$down '$NAME_CCRC codex stop $id' stops every tier of the lane, in either mode; then re-run '$NAME_CCRC codex switch $id $to'."
     exit 1
   done
   # 4. RECORD, RENDER, READ BACK. From here a failure leaves the lane down.
   # Every tier was measured down at step 3, so the lane is DOWN whatever this
   # switch stopped; `$down` names what it did stop (review M3).
   if ! node "$CCRC_HERE/../deploy/account-op.mjs" codex-mode --file "$(_models_roster_path)" --id "$id" --bridge "$to" >/dev/null; then
-    _codex_say lane-down "$id is DOWN: ${down:+the switch to $to stopped its $down, and }the mode $to could not be recorded in ~/.ccrc/accounts.json (said above), so nothing was written. Nothing was started. Bring it back with: ccrc codex switch $id $from"
+    _codex_say lane-down "$id is DOWN: ${down:+the switch to $to stopped its $down, and }the mode $to could not be recorded in ~/.ccrc/accounts.json (said above), so nothing was written. Nothing was started. Bring it back with: $NAME_CCRC codex switch $id $from"
     exit 1
   fi
   if ! _codex_lane_json_render; then
-    _codex_say lane-down "$id is DOWN: the switch to $to recorded the mode, but lane.json could not be rendered (said above). Nothing was started. Fix what is named above and re-run 'ccrc codex switch $id $to', or go back with: ccrc codex switch $id $from"
+    _codex_say lane-down "$id is DOWN: the switch to $to recorded the mode, but lane.json could not be rendered (said above). Nothing was started. Fix what is named above and re-run '$NAME_CCRC codex switch $id $to', or go back with: $NAME_CCRC codex switch $id $from"
     exit 1
   fi
   if ! w="$(_codex_lane_mode "$id")" || [ "$w" != "$to" ]; then
-    _codex_say lane-down "$id is DOWN: the switch to $to recorded the mode, but $(_codex_lane_dir "$id")/lane.json reads ${w:-no mode} after it was rendered. Nothing was started. 'ccrc doctor' names what renders it; re-run 'ccrc codex switch $id $to', or go back with: ccrc codex switch $id $from"
+    _codex_say lane-down "$id is DOWN: the switch to $to recorded the mode, but $(_codex_lane_dir "$id")/lane.json reads ${w:-no mode} after it was rendered. Nothing was started. '$NAME_CCRC doctor' names what renders it; re-run '$NAME_CCRC codex switch $id $to', or go back with: $NAME_CCRC codex switch $id $from"
     exit 1
   fi
   # The roster is written: its writers' lock is released before any tier is
@@ -17446,7 +17484,7 @@ _codex_cmd_switch() {   # <id> <litellm|direct>
     # 6. NAMED, never restarted behind the operator's back. The start can fail
     # after it started a tier (its readiness wait), so the lane is called not
     # serving rather than down, and the status verb says what runs (review M3).
-    _codex_say lane-down "$id is not serving: the switch to $to recorded the mode and rendered lane.json, but the start of its $to tiers failed (exit $rc, said above). Nothing this switch stopped was restarted, and whatever the start left is as it says: 'ccrc codex status $id' shows what runs. Fix what the start names and run 'ccrc codex start $id', or go back with: ccrc codex switch $id $from"
+    _codex_say lane-down "$id is not serving: the switch to $to recorded the mode and rendered lane.json, but the start of its $to tiers failed (exit $rc, said above). Nothing this switch stopped was restarted, and whatever the start left is as it says: '$NAME_CCRC codex status $id' shows what runs. Fix what the start names and run '$NAME_CCRC codex start $id', or go back with: $NAME_CCRC codex switch $id $from"
     exit "$rc"
   fi
   printf '%s codex: %s: switched from %s to %s (%s)\n' "$PROG" "$id" "$from" "$to" "$stopped"
@@ -17580,7 +17618,7 @@ _codex_cmd_status() {   # <id> <1 = --json>
         # between two restarts reads so) says so and suggests a retry,
         # never "foreign"; every other 2 is foreign, named.
         if [ -n "$pid" ]; then
-          printf '%s\n' "$PROG codex: $id: $tier FOREIGN — this lane's $tier process is running ($via, pid $pid) but does not hold port $port: another process does. 'ccrc codex stop $id' stops this lane's process and leaves the other running"
+          printf '%s\n' "$PROG codex: $id: $tier FOREIGN — this lane's $tier process is running ($via, pid $pid) but does not hold port $port: another process does. '$NAME_CCRC codex stop $id' stops this lane's process and leaves the other running"
         elif [ "$why" = unit-unproven ]; then
           printf '%s\n' "$PROG codex: $id: $tier UNPROVEN — $said"
         else
@@ -17655,7 +17693,7 @@ _codex_cmd_status() {   # <id> <1 = --json>
 # Any other failure ends in scratch, so it says nothing of the lane's own
 # sign-in.
 _codex_login() {   # <id> (one, parsed by cmd_codex) [--scratch] — rc 0 iff the auth library's sign-in exited 0
-  local id="$1" dir res rc word over='' re='^ccgpt-auth: ([a-z][a-z-]*): ' left="$1 is not logged in. Retry with: ccrc codex login $1"
+  local id="$1" dir res rc word over='' re='^ccgpt-auth: ([a-z][a-z-]*): ' left="$1 is not logged in. Retry with: $NAME_CCRC codex login $1"
   _codex_row "$id" || return $?
   dir="$HOME/$CX_AUTH"
   if [ "${2:-}" = --scratch ]; then dir="$(_codex_scratch_dir "$id")"; over="$HOME/$CX_AUTH"; left="nothing reached $id's folder, which is as it was"; fi
@@ -17674,7 +17712,7 @@ _codex_login() {   # <id> (one, parsed by cmd_codex) [--scratch] — rc 0 iff th
   case "$rc" in
     0) printf '%s codex: %s: logged in\n' "$PROG" "$id"; return 0 ;;
     3) return 1 ;;   # `_codex_auth` has said auth-library-absent
-    5) _codex_say lane-credential-refused "$id's own file in ~/$CX_AUTH cannot be signed in over (the auth library's line above says why), so no code was asked for and the lane is as it was. Run 'ccrc doctor', then sign in again."; return 5 ;;
+    5) _codex_say lane-credential-refused "$id's own file in ~/$CX_AUTH cannot be signed in over (the auth library's line above says why), so no code was asked for and the lane is as it was. Run '$NAME_CCRC doctor', then sign in again."; return 5 ;;
     6) _codex_say credential-write "$id's folder ~/$CX_AUTH cannot be reached (the auth library's line above says why), so no sign-in could land there: no code was asked for and the lane is as it was."; return 6 ;;
   esac
   _codex_say login-failed "the auth library's sign-in for $id failed${word:+ ($word)} and exited $rc (its own line is above), so $left"
@@ -17707,11 +17745,11 @@ _codex_cmd_runtime_remove() {
   local wrc=0 lanes id t ids='' moves='' none="Nothing was removed."
   _codex_roster_lock "this removal" "this removal acts on every lane's mode in the roster" "$none" || exit 1
   _codex_runtime_wanted || wrc=$?
-  for id in $CX_RUNTIME_LANES; do ids="${ids:+$ids, }$id"; moves="${moves:+$moves; }ccrc codex switch $id direct"; done
+  for id in $CX_RUNTIME_LANES; do ids="${ids:+$ids, }$id"; moves="${moves:+$moves; }$NAME_CCRC codex switch $id direct"; done
   case "$wrc" in
     0) _codex_say lane-needs-runtime "$ids runs in litellm mode, which runs on the LiteLLM runtime. Move each such lane to the bridge first ($moves), then re-run. $none"; exit 1 ;;
     1) ;;
-    *) _codex_say modes-unreadable "which mode each codex lane runs in could not be read from ~/.ccrc/accounts.json ('ccrc doctor' names what is wrong with it), so whether a lane still needs the LiteLLM runtime cannot be told. $none"; exit 1 ;;
+    *) _codex_say modes-unreadable "which mode each codex lane runs in could not be read from ~/.ccrc/accounts.json ('$NAME_CCRC doctor' names what is wrong with it), so whether a lane still needs the LiteLLM runtime cannot be told. $none"; exit 1 ;;
   esac
   lanes="$(_codex_lanes)" || exit 1
   for id in $lanes; do
@@ -17719,7 +17757,7 @@ _codex_cmd_runtime_remove() {
     for t in litellm shim; do
       _codex_tier_ours "$id" "$t"
       case "$?" in
-        0|4) _codex_say tier-running "$id's $t tier still runs${CX_TIER_PID:+ (pid $CX_TIER_PID)}, and it runs on the LiteLLM runtime though the roster records $id as a direct lane. Stop the lane ('ccrc codex stop $id'), start it again as the roster records it ('ccrc codex start $id'), then re-run. $none"; exit 1 ;;
+        0|4) _codex_say tier-running "$id's $t tier still runs${CX_TIER_PID:+ (pid $CX_TIER_PID)}, and it runs on the LiteLLM runtime though the roster records $id as a direct lane. Stop the lane ('$NAME_CCRC codex stop $id'), start it again as the roster records it ('$NAME_CCRC codex start $id'), then re-run. $none"; exit 1 ;;
         3) _codex_say tier-unmeasured "whether $id's $t tier runs could not be measured (said above), so whether anything still runs on the LiteLLM runtime cannot be told. $none"; exit 1 ;;
       esac
     done
@@ -17746,25 +17784,26 @@ _codex_cmd_runtime_remove() {
 # its body, Task 8's `_codex_login`, takes the one parsed id and re-checks no
 # arity.
 cmd_codex() {
+  _ccrc_ask_names   # the proved command names, once, before the first message (rebrand phase 3, the text)
   case "${1:-}" in
     -h|--help) usage; exit 0 ;;
   esac
   local sub="${1:-}" id json=0 mode='' scratch=''
   case "$sub" in
     start|stop|status|login|switch|runtime) shift ;;
-    '') _codex_say usage "ccrc codex needs a subcommand: ccrc codex {start|stop|status|login|switch} <id> (status also takes --json; a switch names the mode to move the lane to: ccrc codex switch <id> litellm|direct), or ccrc codex runtime remove."; exit 2 ;;
-    *)  _codex_say usage "ccrc codex has no subcommand \"$sub\" in this build; it implements start, stop, status, login and switch, and runtime remove."; exit 2 ;;
+    '') _codex_say usage "$NAME_CCRC codex needs a subcommand: $NAME_CCRC codex {start|stop|status|login|switch} <id> (status also takes --json; a switch names the mode to move the lane to: $NAME_CCRC codex switch <id> litellm|direct), or $NAME_CCRC codex runtime remove."; exit 2 ;;
+    *)  _codex_say usage "$NAME_CCRC codex has no subcommand \"$sub\" in this build; it implements start, stop, status, login and switch, and runtime remove."; exit 2 ;;
   esac
   # `runtime` is the one subcommand about the BOX, not a lane (Stage 4, Task 9):
   # its one form is `ccrc codex runtime remove`, and `remove` stands where a
   # lane id stands for the others, so the gates below name the command whole.
   if [ "$sub" = runtime ] && { [ "${1:-}" != remove ] || [ $# -ne 1 ]; }; then
-    _codex_say usage "ccrc codex runtime has one form: ccrc codex runtime remove (it removes the LiteLLM runtime from a box whose codex lanes all run in direct mode)$([ $# -gt 0 ] && printf ', and got "%s"' "$*")."
+    _codex_say usage "$NAME_CCRC codex runtime has one form: $NAME_CCRC codex runtime remove (it removes the LiteLLM runtime from a box whose codex lanes all run in direct mode)$([ $# -gt 0 ] && printf ', and got "%s"' "$*")."
     exit 2
   fi
   id="${1:-}"
   case "$id" in
-    ''|-*) _codex_say usage "ccrc codex $sub needs a lane id: ccrc codex $sub <id>$([ "$sub" = switch ] && printf ' litellm|direct'). 'ccrc status' lists this box's accounts."; exit 2 ;;
+    ''|-*) _codex_say usage "$NAME_CCRC codex $sub needs a lane id: $NAME_CCRC codex $sub <id>$([ "$sub" = switch ] && printf ' litellm|direct'). '$NAME_CCRC status' lists this box's accounts."; exit 2 ;;
   esac
   shift
   if [ "$sub" = status ] && [ "${1:-}" = --json ]; then json=1; shift; fi
@@ -17775,16 +17814,16 @@ cmd_codex() {
   if [ "$sub" = switch ]; then
     mode="${1:-}"
     if ! _codex_mode_tiers "$mode" >/dev/null; then
-      _codex_say usage "ccrc codex switch needs the mode to move the lane to: ccrc codex switch <id> litellm|direct$([ -n "$mode" ] && printf ', and got "%s"' "$mode")."
+      _codex_say usage "$NAME_CCRC codex switch needs the mode to move the lane to: $NAME_CCRC codex switch <id> litellm|direct$([ -n "$mode" ] && printf ', and got "%s"' "$mode")."
       exit 2
     fi
     shift
   fi
   if [ $# -gt 0 ]; then
     if [ "$sub" = switch ]; then
-      _codex_say usage "ccrc codex switch takes one lane id and one mode (ccrc codex switch <id> litellm|direct), and got \"$1\"."
+      _codex_say usage "$NAME_CCRC codex switch takes one lane id and one mode ($NAME_CCRC codex switch <id> litellm|direct), and got \"$1\"."
     else
-      _codex_say usage "ccrc codex $sub takes one lane id$([ "$sub" = status ] && printf ' and an optional --json'), and got \"$1\"."
+      _codex_say usage "$NAME_CCRC codex $sub takes one lane id$([ "$sub" = status ] && printf ' and an optional --json'), and got \"$1\"."
     fi
     exit 2
   fi
@@ -17806,6 +17845,7 @@ cmd_codex() {
 }
 
 cmd_models() {
+  _ccrc_ask_names   # the proved command names, once, before the first message (rebrand phase 3, the text)
   case "${1:-}" in
     -h|--help) usage; exit 0 ;;
   esac
@@ -17827,7 +17867,7 @@ cmd_models() {
     || _ccrc_die "the wrapper shape contract failed to load: $shape"
   local first="${1:-}"
   [ -n "$first" ] \
-    || _models_refuse missing-argument 2 "ccrc models needs a lane id or a subcommand: ccrc models <id> {${MODELS_SUBS// /|}}, or ccrc models {${MODELS_RESERVED// /|}}"
+    || _models_refuse missing-argument 2 "$NAME_CCRC models needs a lane id or a subcommand: $NAME_CCRC models <id> {${MODELS_SUBS// /|}}, or $NAME_CCRC models {${MODELS_RESERVED// /|}}"
   shift
 
   # THE RESERVED WORDS DECIDE THE GRAMMAR (deviation B-4). An account whose id
@@ -17838,12 +17878,12 @@ cmd_models() {
   for w in $MODELS_RESERVED; do
     if [ "$w" = "$first" ]; then
       if jq -e --arg id "$w" '.accounts // [] | any(.id == $id)' "$(_models_roster_path)" >/dev/null 2>&1; then
-        _models_refuse reserved-account-id 2 "this box has an account named \"$w\", and \"$w\" is also a subcommand of 'ccrc models' — so 'ccrc models $w …' cannot mean both; rename that account in $(_models_roster_path) (it is yours; nothing else on this box depends on the name), or address it through the PWA. Nothing was written."
+        _models_refuse reserved-account-id 2 "this box has an account named \"$w\", and \"$w\" is also a subcommand of '$NAME_CCRC models' — so '$NAME_CCRC models $w …' cannot mean both; rename that account in $(_models_roster_path) (it is yours; nothing else on this box depends on the name), or address it through the PWA. Nothing was written."
       fi
       local known=0 s
       for s in $MODELS_BOX_SUBS; do [ "$s" = "$w" ] && known=1; done
       [ "$known" -eq 1 ] \
-        || _models_refuse unknown-subcommand 2 "ccrc models has no subcommand \"$w\" in this build. It implements: ${MODELS_BOX_SUBS:-(none yet)}"
+        || _models_refuse unknown-subcommand 2 "$NAME_CCRC models has no subcommand \"$w\" in this build. It implements: ${MODELS_BOX_SUBS:-(none yet)}"
       # NOT `return 0`: `_models_box_sub`'s `refresh` arm can return 1 on a
       # mixed run (some lanes failed) without calling `_models_refuse`'s own
       # `exit` — a bare `return 0` here would swallow that and report success
@@ -17855,15 +17895,15 @@ cmd_models() {
 
   _models_id_ok "$first"
   case $? in
-    2) _models_refuse bad-account-id 2 "\"$first\" is not an account id: a lowercase letter followed by up to 31 of letters, digits and \"-\". Run 'ccrc status' to see this box's accounts." ;;
+    2) _models_refuse bad-account-id 2 "\"$first\" is not an account id: a lowercase letter followed by up to 31 of letters, digits and \"-\". Run '$NAME_CCRC status' to see this box's accounts." ;;
   esac
   local sub="${1:-}"
-  [ -n "$sub" ] || _models_refuse missing-subcommand 2 "ccrc models $first needs a subcommand. This build implements: $MODELS_SUBS"
+  [ -n "$sub" ] || _models_refuse missing-subcommand 2 "$NAME_CCRC models $first needs a subcommand. This build implements: $MODELS_SUBS"
   shift
   local known=0 s
   for s in $MODELS_SUBS; do [ "$s" = "$sub" ] && known=1; done
   [ "$known" -eq 1 ] \
-    || _models_refuse unknown-subcommand 2 "ccrc models has no subcommand \"$sub\". This build implements: $MODELS_SUBS"
+    || _models_refuse unknown-subcommand 2 "$NAME_CCRC models has no subcommand \"$sub\". This build implements: $MODELS_SUBS"
   _models_lane_sub "$first" "$sub" "$@"
 }
 
@@ -25782,7 +25822,8 @@ _upd_fetch() {
     local verr=""
     { verr="$(node --no-warnings "$verifier" \
         --blob "$UPD_STAGE/$UPD_TARNAME" --bundle "$bundle" --tag "$UPD_VERSION" \
-        --owner "$CCRC_RELEASE_OWNER" --repo "$CCRC_RELEASE_REPO" 2>&1 1>&3 3>&-)" \
+        --owner "$CCRC_RELEASE_OWNER" --repo "$CCRC_RELEASE_REPO" \
+        --also-owner "$CCRC_RELEASE_OWNER" --also-repo "$CCRC_RELEASE_ALSO_REPO" 2>&1 1>&3 3>&-)" \
       || vrc=$?; } 3>&1
     [ -z "$verr" ] || printf '%s\n' "$(_upd_redact "$verr")" >&2
     # D-3142 (Task 12 review, Important): `deploy/verify-provenance.mjs`
@@ -30598,12 +30639,12 @@ _acct_remove_usage() {   # <id> <what-still-stands>
       else
         timer="ccrc's usage timer $u is not enabled, so no new poll starts."
         if [ -n "$ACCT_USAGE_REMOVED" ]; then
-          still="$still Except ccrc's usage timer $u: this run disabled it, so it does not stand; 'ccrc install' enables it again for a lane that is still codex."
+          still="$still Except ccrc's usage timer $u: this run disabled it, so it does not stand; '$NAME_CCRC install' enables it again for a lane that is still codex."
         else
-          still="$still Except ccrc's usage timer $u: it is not enabled, and this run did not disable it, so it does not stand; 'ccrc install' enables it again for a lane that is still codex."
+          still="$still Except ccrc's usage timer $u: it is not enabled, and this run did not disable it, so it does not stand; '$NAME_CCRC install' enables it again for a lane that is still codex."
         fi
       fi
-      _acct_refuse 1 usage-refresh-in-flight "ccrc's usage poll $s for $1 still reads $state after ${limit}s (CCRC_ACCT_USAGE_WAIT_S), so this removal stopped before the roster drop and before \$HOME/.cc-limits/$1.json: ccrc never stops a poll, and a row removed under a running poll is written again. $timer $still Retry 'ccrc account remove --id $1' once 'systemctl --user is-active $s' reads inactive: every step this run took is safe to repeat."
+      _acct_refuse 1 usage-refresh-in-flight "ccrc's usage poll $s for $1 still reads $state after ${limit}s (CCRC_ACCT_USAGE_WAIT_S), so this removal stopped before the roster drop and before \$HOME/.cc-limits/$1.json: ccrc never stops a poll, and a row removed under a running poll is written again. $timer $still Retry '$NAME_CCRC account remove --id $1' once 'systemctl --user is-active $s' reads inactive: every step this run took is safe to repeat."
     fi
     sleep 1
   done

@@ -720,9 +720,11 @@ describe("ccrc-codex — refusals: exit 1, one named line, Claude Code never exe
     const jq = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).stdout.trim();
     expect(path.isAbsolute(jq), `no jq to link: ${JSON.stringify(jq)}`).toBe(true);
     symlinkSync(jq, path.join(jqOnly, 'jq'));
+    // The function is cut out of ccd/ccrc rather than sourced, so this shell sets the command names its messages print
+    // (the old ones, as a run that never asked has them; rebrand phase 3, C2.4).
     const ask = (sub: string): { status: number | null; err: string } => {
       const r = spawnSync('bash', ['-c', [
-        'set -u', `CCRC_HERE=${JSON.stringify(path.join(REPO, 'ccd'))}`,
+        'set -u', `CCRC_HERE=${JSON.stringify(path.join(REPO, 'ccd'))}`, 'NAME_CCRC=ccrc NAME_CCD=ccd',
         "_codex_say() { printf '%s: %s\\n' \"$1\" \"$2\" >&2; }", m![0], `PATH=${JSON.stringify(jqOnly)}`,
         `_codex_deps ${sub}`,
       ].join('\n')], { encoding: 'utf8', env: { HOME: home, PATH: process.env['PATH'] ?? '/usr/bin:/bin' } });
