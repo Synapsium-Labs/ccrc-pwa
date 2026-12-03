@@ -21,6 +21,7 @@ it goes completely. And the session's title is one line.
 | The crumb is never cut; only the title is | The brief keeps the crumb unchanged, and the session-header browser file's rule forbids an ellipsis on the crumb. A first try that let the crumb shrink first was red there. |
 | The hover title is on the title's box, not the heading | One accessible name, read once. The heading keeps no `title` and no description, which the session-polish case pins. |
 | The status still wraps; the badge can move that wrap | The badge never adds a line of its own. Its width can move the status under the title for a band of 2 to 5 name lengths per view (out of the sweep's 130), where a worker's status with the same name still fits beside it. The sweep allows exactly that case, measured as the status being on its own row, and caps it at 6 names per view. This reading went to the coordinator for a ruling. |
+| The title's cut is registered in the shape census, not reshaped to dodge it | The title's box is the `truncate` idiom as a shrinking flex item (`flex: 0 1 auto`, `min-width: 0`, the clip and the ellipsis), and the shape census (`test/shape-census.test.ts`) clusters it with the other rules of that idiom. The first push did not register it, and the PR's fast run went red there: the new rule seeded a cluster of its own and pulled the workbench tab title out of the plain `truncate` entry. The census asks for such a cluster to be registered with its reason, as "DIFFERENT THINGS". So the plain entry drops the tab title, and the shrinking-flex entry takes the session title and the tab title, with the reason. No declaration of the rule is redundant: its `flex` undoes `.chat-title > *` (`flex: none`) for the title alone. A first idea, to drop that `flex` by narrowing the never-shrink selector, would only have slipped the rule under the census's four-declaration floor, so it was not taken. |
 | The refusal-copy case opens the PR sheet through the command | That case is about the archive-conflict sheet, not the door. The card's PR section is not drawn at a phone's width, so the command is the one route at all four widths. |
 
 ## 3. Red first
@@ -45,6 +46,7 @@ below.
 | 7 | `white-space: nowrap` dropped from `.chat-title` | the session-polish browser file, the one-line cases | red, 16 failed |
 | 8 | The badge's `margin-block-start` dropped | the role-fact browser file, the name-length sweep | red, 10 failed |
 | 9 | A PR door back in the header's doors | the session-polish browser file, the no-PR-door cases | red, 12 failed |
+| 10 | The shape census without the two updated entries (the first push) | `shape-census.test.ts` | red, 2 failed (the PR's fast run, and again locally) |
 
 ## 5. The header's height, before and after
 
@@ -84,6 +86,11 @@ Each file ran alone through the fleet test runner (`--local`, `--maxWorkers=2`),
   green.
 - The guards: `w7-storage-keys`, `design-system-boundary`, `ui-package-boundary`, `hover-states`, `skin-axis-census`,
   `contrast` (383 passed) and `review-contrast`: all green.
+- The stylesheet's other scanners, after the fast run's red: `shape-census`, `css-vars`, `focus-ring`, `layer-order`,
+  `markup-census`, `control-census`, `role-census`, `utility-pairs`, `hook-class-collision`, `ink-tiers`, `chat-width`,
+  `chat-colour`, `motion-reduced`, `shell-css`, `prose`, `base-defaults`, `dead-banner-grounds`, `folded-card-floor`,
+  `theme-bridge`, `skin-boundary` and `skin-identity`: all green (`markup-census` timed out once at its 5 s case limit
+  in the sequence and passed, 11 of 11, when run again alone).
 - The pwa and ui type checks: clean.
 - The server's `growth-check`, `growth-caps` and `single-definition` (59 files): all green.
 - The browser files: `session-polish` (86), `role-fact` (66), `session-header` (88), `refusal-copy` (16), `instrument-desk`
