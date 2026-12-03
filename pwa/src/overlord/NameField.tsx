@@ -69,10 +69,15 @@ export function NameField({ character, value, onValue, disabled = false, childre
       </p>
       {/* The parser's refusal, where every name is typed (K1): the Start form and the field with its own Save draw the same
           sentence. It never holds Start. */}
-      {refused && <p className="name-field-note" role="alert" data-name-refused>{NAME_FIELD_WORDS.refused}</p>}
+      {refused && <NameRefused />}
       {children}
     </div>
   );
+}
+
+/** The one refusal sentence of a name, the parser's and the door's alike (the markup census holds one writer of a leaf). */
+function NameRefused(): ReactNode {
+  return <p className="name-field-note" role="alert" data-name-refused>{NAME_FIELD_WORDS.refused}</p>;
 }
 
 /** The field with its own Save, for a name that is saved as it stands (Settings, the one-time card). `endCard` ends the card
@@ -113,9 +118,7 @@ export function NameSave({ character, saved, endCard = false, onSaved, children 
       </div>
       {outcome === 'saved' && <p className="name-field-note" role="status">{NAME_FIELD_WORDS.saved}</p>}
       {/* The door's own refusal; the parser's is the field's (above), and Save is off while it stands. */}
-      {outcome === 'refused' && parsed.kind !== 'refused' && (
-        <p className="name-field-note" role="alert" data-name-refused>{NAME_FIELD_WORDS.refused}</p>
-      )}
+      {outcome === 'refused' && parsed.kind !== 'refused' && <NameRefused />}
       {outcome === 'failed' && <p className="name-field-note" role="alert">{NAME_FIELD_WORDS.failed}</p>}
     </NameField>
   );

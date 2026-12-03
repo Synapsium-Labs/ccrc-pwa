@@ -134,6 +134,8 @@ The first fast run at `6859914905` was red in three places, each a whole-tree gu
 - **K2, no change.** A card straight after an unnamed Start is the spec's design: Table 4a ends the card on a saved name or
   "Not now", and nothing else, so the card is a second chance to name the character.
 - **The migration** stays at 154 this round; whichever of this PR and #4136 lands second renumbers.
+- **The round's first fast run** at `835fcde76e` was red in one place, the markup census (`markup-census`): the refusal
+  sentence was written twice, under the field and under its Save. It is now one component, `NameRefused`, that both draw.
 
 ## Known left
 
