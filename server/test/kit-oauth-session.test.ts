@@ -170,6 +170,33 @@ describe('refresherFor (the store refresher over oauthHttp.refresh)', () => {
     expect(lines).toEqual(['ccrc-server: kit oauth: atlassian refused the refresh; the sign-in is expired']);
   });
 
+  it.each([
+    ['rate-limited', 'a 429 {"error":"too_many_requests"}'],
+    ['timeout-408', 'a 408 {"error":"temporarily_unavailable"}'],
+  ] as const)('a refresh answered %s (%s) is unreachable and costs no sign-in (review 4756 F2)', async (mode) => {
+    await signIn();
+    const held = await session.access('atlassian', Date.now());
+    if (!('token' in held)) throw new Error('no token after the sign-in');
+    const clientBefore = store.client('atlassian');
+    oauth.set({ modes: { token: mode } });
+    lines.length = 0;
+    expect(await session.refresherFor('atlassian')(refreshTokens().at(-1)!)).toBe('unreachable');
+    // The service refused the held token, so the store refreshes, and the service answers not now: unreachable, nothing expired.
+    expect(await session.access('atlassian', Date.now(), { refused: held.token })).toEqual({ word: 'service-unreachable' });
+    expect(lines).toEqual([]);
+    expect(session.view('atlassian').state).toBe('signed-in');
+    expect(store.client('atlassian')).toEqual(clientBefore);
+    expect(store.refreshToken('atlassian').state).toBe('value');
+    // The held access token still lives, so an ask that names no refused token is answered with it, asking the service nothing.
+    const tokenCalls = oauth.requests.filter((q) => q.path === '/token').length;
+    expect(await session.access('atlassian', Date.now())).toEqual({ token: held.token });
+    expect(oauth.requests.filter((q) => q.path === '/token').length).toBe(tokenCalls);
+    // Once the service answers again, the refresh goes through.
+    oauth.set({ modes: { token: 'ok' } });
+    const again = await session.access('atlassian', Date.now(), { refused: held.token });
+    expect('token' in again && again.token !== held.token).toBe(true);
+  });
+
   it('a refresh the service refuses with another OAuth error on a 4xx expires the sign-in and keeps the client (review 4749 m2)', async () => {
     oauth.set({ clientSecret: true });
     await signIn();

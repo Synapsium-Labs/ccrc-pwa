@@ -337,13 +337,20 @@ export function tokenAnswerOf(raw: unknown, now: number): TokenAnswer | null {
   return { access, refresh: refresh === undefined ? null : refresh, expiresAt };
 }
 
+/** The token endpoint's own error codes (RFC 6749 §5.2) that refuse the request itself, neither the grant nor the client
+ *  (review 4756 F2): a refresh refused with one of them expires the sign-in and keeps the client. */
+const REQUEST_REFUSED_ERRORS: readonly string[] = ['invalid_request', 'invalid_scope', 'unsupported_grant_type'];
+
 /** A token endpoint's error answer, read (RFC 6749 §5.2): `invalid_grant` (the code or the refresh token is no longer good) is
  *  its own word; `invalid_client` and `unauthorized_client` (the service no longer takes the registered client) are
- *  `client-refused`; any other error code `other`; null when the answer carries no non-empty string `error`. */
-export function tokenErrorOf(raw: unknown): 'invalid-grant' | 'client-refused' | 'other' | null {
+ *  `client-refused`; `invalid_request`, `invalid_scope` and `unsupported_grant_type` are `request-refused`; any other error
+ *  string (one §5.2 does not define, such as a rate limit's) is `other`; null when the answer carries no non-empty string
+ *  `error`. */
+export function tokenErrorOf(raw: unknown): 'invalid-grant' | 'client-refused' | 'request-refused' | 'other' | null {
   if (!isRecord(raw) || typeof raw.error !== 'string' || raw.error === '') return null;
   if (raw.error === 'invalid_grant') return 'invalid-grant';
-  return raw.error === 'invalid_client' || raw.error === 'unauthorized_client' ? 'client-refused' : 'other';
+  if (raw.error === 'invalid_client' || raw.error === 'unauthorized_client') return 'client-refused';
+  return REQUEST_REFUSED_ERRORS.includes(raw.error) ? 'request-refused' : 'other';
 }
 
 /** A remote answer as the HTTP adapter read it: its status and its JSON body, or why the body could not be read (not JSON, or
@@ -354,23 +361,30 @@ export type ReadAnswer = { status: number; json: unknown } | { status: number; u
  *  words. */
 export type RefreshVerdict = TokenAnswer | 'invalid-grant' | 'client-refused' | 'refresh-refused' | 'unreachable';
 
-/** The token endpoint's answer to a refresh (the coordinator's rulings on review 4749 F4 and m2: a refused refresh expires the
- *  sign-in; only a network failure or a 5xx stays unreachable). A 200 carrying a token answer is the new tokens. An error answer
- *  whose OAuth error is `invalid_grant`, at ANY status but a 200, is `invalid-grant` (the store moves the sign-in to `expired`
- *  and removes its token slots). One whose error is `invalid_client` or `unauthorized_client`, on a 4xx, is `client-refused`
- *  (the store does the same and also forgets the registered client, so the next sign-in registers again). Any other OAuth error
- *  on a 4xx (`invalid_request`, `invalid_scope`, ...) is `refresh-refused` (the store expires the sign-in as for
- *  `invalid-grant` and keeps the client). Everything else (no answer, a 5xx with no `invalid_grant`, an unreadable body, a 200
- *  that is no token answer, a 4xx that carries no OAuth error, an error answer on another status) is `unreachable`, which keeps
- *  the held token while it lives. */
+/** The 4xx statuses that say "not now" rather than "no": a request timeout and a rate limit. A refresh answered with one never
+ *  expires the sign-in, whatever client or request error its body names (review 4756 F2: a brief rate limit never costs a
+ *  sign-in). */
+const TRANSIENT_4XX: readonly number[] = [408, 429];
+
+/** The token endpoint's answer to a refresh (the coordinator's rulings on review 4749 F4 and m2, and review 4756 F2: a refresh
+ *  the service refuses expires the sign-in; anything that is not such a refusal stays unreachable). A 200 carrying a token
+ *  answer is the new tokens. An error answer whose OAuth error is `invalid_grant`, at ANY status but a 200, is `invalid-grant`
+ *  (the store moves the sign-in to `expired` and removes its token slots). On a 4xx other than 408 and 429: `invalid_client` or
+ *  `unauthorized_client` is `client-refused` (the store does the same and also forgets the registered client, so the next
+ *  sign-in registers again), and the other §5.2 codes, `invalid_request`, `invalid_scope` and `unsupported_grant_type`, are
+ *  `refresh-refused` (the store expires the sign-in as for `invalid-grant` and keeps the client). Everything else is
+ *  `unreachable`, which keeps the held token while it lives and expires nothing: no answer, a 5xx with no `invalid_grant`, a
+ *  408 or a 429, an error string §5.2 does not define, a 4xx that carries no OAuth error, an unreadable body, a 200 that is no
+ *  token answer, an error answer on another status. */
 export function refreshVerdict(answer: ReadAnswer, now: number): RefreshVerdict {
   if (!('json' in answer)) return 'unreachable';
   const { status, json } = answer;
   if (status === 200) return tokenAnswerOf(json, now) ?? 'unreachable';
   const error = tokenErrorOf(json);
   if (error === 'invalid-grant') return 'invalid-grant';
-  if (status < 400 || status > 499 || error === null) return 'unreachable';
-  return error === 'client-refused' ? 'client-refused' : 'refresh-refused';
+  if (status < 400 || status > 499 || TRANSIENT_4XX.includes(status)) return 'unreachable';
+  if (error === 'client-refused') return 'client-refused';
+  return error === 'request-refused' ? 'refresh-refused' : 'unreachable';
 }
 
 /** How long before expiry a token is refreshed. */

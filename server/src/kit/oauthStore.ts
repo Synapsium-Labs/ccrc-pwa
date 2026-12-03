@@ -56,8 +56,8 @@ export class OAuthServiceUnknown extends Error {
 }
 
 /** What the refresher a caller passes to `accessFor` answers: new tokens, the service's `invalid_grant`, its refusal of the
- *  registered client (`invalid_client` or `unauthorized_client`), any other OAuth error it refused the refresh with
- *  (`refresh-refused`, review 4749 m2), or no answer. */
+ *  registered client (`invalid_client` or `unauthorized_client`), its refusal of the request with another RFC 6749 §5.2 code
+ *  (`refresh-refused`, review 4749 m2 and review 4756 F2), or no answer (`unreachable`, a rate limit included). */
 export type RefreshAnswer = TokenAnswer | 'invalid-grant' | 'client-refused' | 'refresh-refused' | 'unreachable';
 
 /** The `client_id` a row keeps once the service refused its registered client (`client-refused`): the column is NOT NULL, and
