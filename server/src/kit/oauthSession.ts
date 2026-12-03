@@ -21,7 +21,10 @@
 //   Sign in meanwhile answers `oauth-busy`, so nothing registers twice. A press after the flow is stored starts anew and
 //   replaces that flow, as before.
 // - THE LIVE CATALOG FETCHES (final review I2 and T7-4): the one the tools door has running per service, which a second ask
-//   joins, and when the last one failed: none is started within `CATALOG_RETRY_AFTER_MS` of a failure (`catalogFetchHeld`).
+//   joins; none is started within `CATALOG_RETRY_AFTER_MS` of a failed fetch (`catalogFetchHeld`).
+// - THE LAST FAILED CATALOG FETCH per service (review 4749 F9b, I1), its word and when it ended: set by every catalog fetch that
+//   fails (live, Check again, the one after a sign-in), cleared by every one that succeeds and by a sign-out. The one record of
+//   the fact: the retry hold reads it, and the Kit page reads it through `catalogFailed()`.
 // - THE TOKEN EACH SERVICE'S MCP SESSION WAS MADE WITH, as its sha256 alone (final review M4): when the access token changes (a
 //   refresh after a 401 or when due, a new sign-in), the MCP client's kept session for the service is dropped before the act, and
 //   a sign-out drops it too, so a session made under one sign-in is never sent with another's token.
@@ -124,8 +127,12 @@ export interface OAuthSession {
    *  catalog pass, and stored. A second 401 answers `service-sign-in-expired`. Within the one answer budget. */
   fetchCatalog(service: PassthroughService, now: number): Promise<CatalogAnswer>;
   /** The tools door's catalog fetch in live (final review I2, T7-4): `fetchCatalog`, at most one running per service (a second
-   *  ask joins it), and none started within `CATALOG_RETRY_AFTER_MS` of a failed one, measured on this composition's clock. */
+   *  ask joins it), and none started within `CATALOG_RETRY_AFTER_MS` of a failed one (any fetch's, as `catalogFailed` keeps it),
+   *  measured on this composition's clock. */
   liveCatalog(service: PassthroughService, now: number): LiveCatalogFetch;
+  /** Each service whose last catalog fetch failed (any fetch: the live one, Check again, the one after a sign-in): its word and
+   *  when it ended. A service is absent once a fetch succeeds or it is signed out. A copy: changing it changes nothing here. */
+  catalogFailed(): Record<string, { word: string; at: number }>;
   /** One tool call to the service through the held access (Kit W5 Task 7, the gateway's passthrough), with the same one retry as
    *  `fetchCatalog`: after a 401, the store is asked once more with the refused token named, and the call is made once more; a
    *  second 401 answers `service-sign-in-expired`. A failure's detail is the adapter's, which can carry the remote's own text:
@@ -150,7 +157,10 @@ export function oauthSession(deps: OAuthSessionDeps): OAuthSession {
   /** The services whose sign-in is starting: from `begin`'s first check until its flow is stored (review 4749 F5, F14). */
   const starting = new Set<PassthroughService>();
   const catalogFetches = new Map<PassthroughService, Promise<CatalogAnswer>>();
-  const catalogFailedAt = new Map<PassthroughService, number>();
+  /** THE ONE RECORD of each service's last failed catalog fetch (review 4749 F9b, I1): its word and when it ended, set by every
+   *  `fetchCatalog` that fails (the tools door's live fetch, Check again, the fetch after a sign-in) and cleared by every one that
+   *  succeeds and by a sign-out. The live fetch's retry hold reads its time; the Kit page reads it through `catalogFailed()`. */
+  const catalogFailed = new Map<PassthroughService, { word: string; at: number }>();
   /** The sha256 (hex) of the access token each service's MCP session was made with: never the token itself. */
   const sessionToken = new Map<PassthroughService, string>();
   const budgetMs = deps.answerBudgetMs ?? PASSTHROUGH_ANSWER_BUDGET_MS;
@@ -241,7 +251,21 @@ export function oauthSession(deps: OAuthSessionDeps): OAuthSession {
     }
   };
 
+  /** Every catalog fetch: the fetch, its outcome kept in `catalogFailed` (a throw is kept as `service-unreachable`, then thrown on). */
   const fetchCatalog = async (service: PassthroughService, now: number): Promise<CatalogAnswer> => {
+    let answer: CatalogAnswer;
+    try {
+      answer = await fetchCatalogOnce(service, now);
+    } catch (e) {
+      catalogFailed.set(service, { word: 'service-unreachable', at: deps.now() });
+      throw e;
+    }
+    if (answer.ok) catalogFailed.delete(service);
+    else catalogFailed.set(service, { word: answer.word, at: deps.now() });
+    return answer;
+  };
+
+  const fetchCatalogOnce = async (service: PassthroughService, now: number): Promise<CatalogAnswer> => {
     const row = rowOf(service);
     const listed = await withAccess(service, now, (token, signal) => mcp.listTools(row, token, signal));
     if (!listed.ok) return refuse(listed.word, listed.detail);
@@ -256,15 +280,14 @@ export function oauthSession(deps: OAuthSessionDeps): OAuthSession {
   const liveCatalog = (service: PassthroughService, now: number): LiveCatalogFetch => {
     const running = catalogFetches.get(service);
     if (running !== undefined) return { kind: 'joined', done: running };
-    if (catalogFetchHeld(catalogFailedAt.get(service) ?? null, deps.now())) return { kind: 'held' };
+    if (catalogFetchHeld(catalogFailed.get(service)?.at ?? null, deps.now())) return { kind: 'held' };
+    // `fetchCatalog` keeps the outcome in `catalogFailed`, a throw included.
     const done = fetchCatalog(service, now)
       .catch((): CatalogAnswer => {
         console.warn(`ccrc-server: kit oauth: a catalog fetch for ${service} failed with a throw`);
         return refuse('service-unreachable');
       })
       .then((answer) => {
-        if (answer.ok) catalogFailedAt.delete(service);
-        else catalogFailedAt.set(service, deps.now());
         catalogFetches.delete(service);
         return answer;
       });
@@ -381,6 +404,7 @@ export function oauthSession(deps: OAuthSessionDeps): OAuthSession {
     access,
     fetchCatalog,
     liveCatalog,
+    catalogFailed: () => Object.fromEntries([...catalogFailed].map(([s, f]) => [s, { ...f }])),
     callTool: (service, remoteName, args, now) => {
       const row = rowOf(service);
       return withAccess(service, now, (token, signal) => mcp.callTool(row, token, remoteName, args, signal));
@@ -454,7 +478,7 @@ export function oauthSession(deps: OAuthSessionDeps): OAuthSession {
         // The MCP session made under this sign-in goes with it (M4), and so does a held-back live catalog fetch.
         mcp.forget(rowOf(service));
         sessionToken.delete(service);
-        catalogFailedAt.delete(service);
+        catalogFailed.delete(service);
         return { ok: true, signedOut: out === 'signed-out', revoked };
       } finally {
         inFlight.delete(service);

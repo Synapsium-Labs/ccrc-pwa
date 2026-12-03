@@ -558,21 +558,11 @@ describe('the record (GatewayShadowRing)', () => {
     expect(v.since).toBe(7);
   });
 
-  it("keeps each service's last failed live catalog fetch apart (catalogFailed, review 4749 F9b): absent until one fails, gone once one succeeds", () => {
+  it("keeps no catalogFailed of its own (review 4749 I1): the sign-in composition owns a service's last failed catalog fetch", () => {
     const ring = new GatewayShadowRing(() => 1);
+    ring.record({ at: 1, launch: { kind: 'hand', id: HAND }, service: 'atlassian', tool: '', lane: 'live', outcome: 'catalog:service-refused' });
     expect(Object.keys(ring.view())).toEqual(['counts', 'last', 'since']);
-    ring.noteCatalog('atlassian', { word: 'service-refused', at: 10 });
-    ring.noteCatalog('atlassian', { word: 'service-unreachable', at: 20 });
-    ring.noteCatalog('svc-b', { word: 'service-refused', at: 30 });
-    expect(ring.view().catalogFailed).toEqual({ atlassian: { word: 'service-unreachable', at: 20 }, 'svc-b': { word: 'service-refused', at: 30 } });
-    ring.noteCatalog('atlassian', null);
-    expect(ring.view().catalogFailed).toEqual({ 'svc-b': { word: 'service-refused', at: 30 } });
-    ring.noteCatalog('svc-b', null);
-    expect(ring.view().catalogFailed).toBeUndefined();
-    // The view is a copy: changing it changes nothing the ring holds.
-    ring.noteCatalog('atlassian', { word: 'service-refused', at: 40 });
-    (ring.view().catalogFailed as Record<string, { word: string }>)['atlassian']!.word = 'changed';
-    expect(ring.view().catalogFailed).toEqual({ atlassian: { word: 'service-refused', at: 40 } });
+    expect('noteCatalog' in ring).toBe(false);
   });
 
   it('registering the doors reads no clock: a server is built before every rig hands it one', async () => {

@@ -24,7 +24,7 @@ import { kitDigestOf } from '../src/kit/decideKit.js';
 import { registerGatewayRoutes, type GatewayShadowRing } from '../src/kit/gatewayRoutes.js';
 import { mcpRemote } from '../src/kit/mcpRemote.js';
 import { oauthHttp } from '../src/kit/oauthHttp.js';
-import { PASTE_REDIRECT_URI, catalogOf } from '../src/kit/oauthPolicy.js';
+import { CATALOG_RETRY_AFTER_MS, PASTE_REDIRECT_URI, catalogOf } from '../src/kit/oauthPolicy.js';
 import { oauthSession, type OAuthSession } from '../src/kit/oauthSession.js';
 import { OAuthStore, passthroughRowsOf } from '../src/kit/oauthStore.js';
 import { start as startOAuth, type OAuthFixture } from './fixtures/oauthFixtureServer.js';
@@ -355,6 +355,8 @@ interface DirectRig {
   refused: Set<string>;
   lane: { value: 'live' | 'shadow' };
   offset: { value: number };
+  /** Moves the composition's own clock (its tokens and its live fetch's retry hold), apart from the doors' `offset`. */
+  sessionOffset: { value: number };
   db: ReturnType<typeof openCoordDb>;
   call: (body: Record<string, unknown>) => Promise<LightMyRequestResponse>;
   tools: (body: Record<string, unknown>) => Promise<LightMyRequestResponse>;
@@ -378,11 +380,12 @@ async function directRig(o: {
   closers.push(async () => db.close());
   const rows = { atlassian: { mcpUrl: mcp.mcpUrl, issuer: oauth.issuer } };
   const offset = { value: 0 };
+  const sessionOffset = { value: 0 };
   const session = oauthSession({
     store: new OAuthStore({ ccrcDir, db, register: () => 'masked', rows }),
     http: oauthHttp(fetch, 3_000), mcp: mcpRemote(fetch, o.mcpDeadlineMs ?? 3_000), rows,
     random: (n) => new Uint8Array(randomBytes(n)), sha256: (s) => new Uint8Array(createHash('sha256').update(s).digest()),
-    now: () => Date.now(), ...(o.budgetMs === undefined ? {} : { answerBudgetMs: o.budgetMs }),
+    now: () => Date.now() + sessionOffset.value, ...(o.budgetMs === undefined ? {} : { answerBudgetMs: o.budgetMs }),
   });
   const files = new Map<string, MeasuredRead>([
     [FLEET_PATH, { ok: true, content: recordLine() }], [PIN_PATH, { ok: true, content: pinLine(o.kit ?? [CCRC, ATL]) }],
@@ -405,7 +408,7 @@ async function directRig(o: {
     return res;
   };
   return {
-    app, session, oauth, mcp, oauthRing, refused, lane, offset, db,
+    app, session, oauth, mcp, oauthRing, refused, lane, offset, sessionOffset, db,
     call: inject('/api/gateway/call'),
     tools: inject('/api/gateway/tools'),
     async signIn() {
@@ -550,8 +553,9 @@ describe("the doors alone: the tools door and the catalog's freshness", () => {
     // refresh behind the answer has ended.
     await vi.waitFor(() => expect(d.oauthRing.view().counts.live).toEqual({ 'catalog:service-refused': 1 }), { timeout: 5_000 });
     expect(d.oauthRing.view().last.map((r) => [r.service, r.tool, r.lane, r.outcome])).toEqual([['atlassian', '', 'live', 'catalog:service-refused']]);
-    // And the service's last failed word, kept apart for the Kit page's line (review 4749 F9b).
-    expect(d.oauthRing.view().catalogFailed).toEqual({ atlassian: { word: 'service-refused', at: expect.any(Number) } });
+    // And the service's last failed word, for the Kit page's line, kept by the composition alone (review 4749 F9b, I1).
+    expect(d.session.catalogFailed()).toEqual({ atlassian: { word: 'service-refused', at: expect.any(Number) } });
+    expect(d.oauthRing.view()).not.toHaveProperty('catalogFailed');
   });
 
   it('a refresh that fails with no stored catalog offers no tool of the service and names it in unmeasured', async () => {
@@ -668,6 +672,8 @@ describe('final review I2: a passthrough answer fits inside the session client\'
     const d = await directRig({ kit: BOTH, budgetMs: BUDGET, mcpDeadlineMs: 60_000 });
     d.mcp.set({ mode: 'forbidden' });
     await d.signIn();   // signed in; the sign-in's own catalog fetch failed, so none is held
+    // That failure holds the live fetch (review 4749 I1: one record of the last failed fetch): the composition's clock moves past it.
+    d.sessionOffset.value = CATALOG_RETRY_AFTER_MS;
     d.mcp.set({ mode: 'stall-sse' });
     const { value: res, ms } = await timed(() => d.tools({ byId: SESSION, byUuid: UUID }));
     expect(res.statusCode, res.body).toBe(200);
@@ -682,6 +688,8 @@ describe('final review I2: a passthrough answer fits inside the session client\'
     const d = await directRig({ kit: BOTH, budgetMs: BUDGET, mcpDeadlineMs: 60_000 });
     d.mcp.set({ mode: 'forbidden' });
     await d.signIn();
+    // The sign-in's own failed fetch holds the live fetch too (review 4749 I1): past it, the first tools request fetches.
+    d.sessionOffset.value = CATALOG_RETRY_AFTER_MS;
     d.mcp.set({ mode: 'stall-sse' });
     await d.tools({ byId: SESSION, byUuid: UUID });
     const asked = d.mcp.requests.length;

@@ -138,8 +138,6 @@ export class GatewayShadowRing {
   private readonly rows: GatewayRecordRow[] = [];
   private readonly counts = { live: new Map<string, number>(), shadow: new Map<string, number>() };
   private began: number | null = null;
-  /** Per service, the failed word of its last live catalog fetch and when it was asked (`noteCatalog`). */
-  private readonly catalogFailed = new Map<string, { word: string; at: number }>();
   /** `clock` is read once, at the first record or view, never when the ring is made: a server is built before every rig hands it
    *  a clock, and registration reads none (as every other route's clock). */
   constructor(private readonly clock: () => number, private readonly size: number = GATEWAY_RECORD_SIZE) {}
@@ -157,18 +155,11 @@ export class GatewayShadowRing {
     lane.set(row.outcome, (lane.get(row.outcome) ?? 0) + 1);
   }
 
-  /** The last live catalog fetch of a service ended (review 4749 F9b): its word and when it was asked when it failed, or null
-   *  when it succeeded, which forgets an earlier failure. Only the passthrough ring is told. */
-  noteCatalog(service: string, failed: { word: string; at: number } | null): void {
-    if (failed === null) this.catalogFailed.delete(service);
-    else this.catalogFailed.set(service, { ...failed });
-  }
-
+  /** The record's view. `catalogFailed` is not the ring's: the sign-in composition owns it (`OAuthSession.catalogFailed`), and
+   *  the Kit doors' wiring adds it to the passthrough ring's view (`server.ts`). */
   view(): GatewayRecordView {
     const counts = { live: Object.fromEntries(this.counts.live), shadow: Object.fromEntries(this.counts.shadow) };
-    const base = { counts, last: this.rows.map((r) => ({ ...r, launch: { ...r.launch } })), since: this.since() };
-    if (this.catalogFailed.size === 0) return base;
-    return { ...base, catalogFailed: Object.fromEntries([...this.catalogFailed].map(([s, f]) => [s, { ...f }])) };
+    return { counts, last: this.rows.map((r) => ({ ...r, launch: { ...r.launch } })), since: this.since() };
   }
 }
 
@@ -309,12 +300,10 @@ export function registerGatewayRoutes(app: FastifyInstance, deps: GatewayDeps): 
       }
       if (fetch.kind === 'held') return got;
       // Kept under its own word (`catalog:<word>`), so a fetch's failure never counts as a call's outcome; recorded by the
-      // request that started the fetch alone, when it ends, whether or not this answer waited for it.
-      // The service's last failed word is also kept apart (`catalogFailed` of the record's view, review 4749 F9b), so the Kit page's
-      // line can say it beside the sign-in, and a fetch that succeeds forgets it.
+      // request that started the fetch alone, when it ends, whether or not this answer waited for it. The service's last failed
+      // word is the composition's to keep (`OAuthSession.catalogFailed`, review 4749 F9b and I1), not this record's.
       const ended = fetch.kind === 'joined' ? fetch.done : fetch.done.then((a) => {
         if (!a.ok) oauthRing.record({ at: now, launch, service: pt.service, tool: '', lane, outcome: `${CATALOG_OUTCOME_PREFIX}${a.word}` });
-        oauthRing.noteCatalog(pt.service, a.ok ? null : { word: a.word, at: now });
         return a;
       });
       // A held catalog is answered as it stands, and the fetch goes on behind the answer.

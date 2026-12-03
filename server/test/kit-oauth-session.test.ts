@@ -655,3 +655,45 @@ describe('I2: one budget per passthrough answer, and the live catalog fetch', ()
     expect(mcp.requests.length).toBeGreaterThan(asked);
   });
 });
+
+describe("catalogFailed: the one record of a service's last failed catalog fetch (review 4749 F9b, I1)", () => {
+  it('a failed live fetch sets it; a Check again that succeeds clears it, and the live hold with it', async () => {
+    let clock = Date.now();
+    const s = build(undefined, { now: () => clock });
+    await signIn(s);
+    expect(s.catalogFailed()).toEqual({});
+    mcp.set({ mode: 'forbidden' });
+    const a = s.liveCatalog('atlassian', clock);
+    if (a.kind === 'held') throw new Error('unexpected held');
+    expect(await a.done).toMatchObject({ ok: false, word: 'service-refused' });
+    expect(s.catalogFailed()).toEqual({ atlassian: { word: 'service-refused', at: clock } });
+    // A copy: changing it changes nothing the composition holds.
+    s.catalogFailed()['atlassian']!.word = 'changed';
+    expect(s.catalogFailed()).toEqual({ atlassian: { word: 'service-refused', at: clock } });
+    clock += 1;
+    mcp.set({ mode: 'ok' });
+    expect(await s.check('atlassian')).toEqual({ ok: true, tools: 3, dropped: 0 });
+    expect(s.catalogFailed()).toEqual({});
+    // The live fetch is no longer held: the failure it waited out is gone.
+    expect(s.liveCatalog('atlassian', clock).kind).toBe('started');
+  });
+
+  it('a failed Check again sets it, a failed fetch after a sign-in sets it, and a sign-out clears it', async () => {
+    let clock = Date.now();
+    const s = build(undefined, { now: () => clock });
+    mcp.set({ mode: 'forbidden' });
+    await signIn(s);   // the sign-in's own fetch fails
+    expect(s.catalogFailed()).toEqual({ atlassian: { word: 'service-refused', at: clock } });
+    // The one record holds the live fetch too, whichever fetch failed.
+    expect(s.liveCatalog('atlassian', clock).kind).toBe('held');
+    clock += 5;
+    expect(await s.check('atlassian')).toMatchObject({ ok: false, word: 'service-refused' });
+    expect(s.catalogFailed()).toEqual({ atlassian: { word: 'service-refused', at: clock } });
+    expect((await s.signOut('atlassian')).ok).toBe(true);
+    expect(s.catalogFailed()).toEqual({});
+    // And a sign-in whose own fetch succeeds leaves none.
+    mcp.set({ mode: 'ok' });
+    await signIn(s);
+    expect(s.catalogFailed()).toEqual({});
+  });
+});

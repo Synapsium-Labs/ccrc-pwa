@@ -82,8 +82,9 @@ export interface KitRouteDeps {
   /** The credential gateway's in-memory record (Kit W4; `gatewayRoutes.ts#GatewayShadowRing.view`), answered as `gateway`. */
   readonly gateway: () => GatewayRecordView;
   /** The passthrough services' record (Kit W5; `gatewayRoutes.ts`'s `oauthRing.view`), the `kit-gateway-oauth` row's line beside
-   *  `kit-gateway`'s, answered as `gatewayOAuth`. `server.ts` wires it to the gateway doors' `oauthRing`; a rig that wires none
-   *  gets an answer with no `gatewayOAuth` field (absent, never an empty record). */
+   *  `kit-gateway`'s, answered as `gatewayOAuth`. `server.ts` wires it to the gateway doors' `oauthRing`, with the sign-in
+   *  composition's `catalogFailed` beside it when a service's last catalog fetch failed; a rig that wires none gets an answer with
+   *  no `gatewayOAuth` field (absent, never an empty record). */
   readonly gatewayOAuth?: () => GatewayRecordView;
   /** The box token `GET /api/kit/route` checks (`checkMailToken`); null when this server was given none (`unconfigured`). */
   readonly mailToken: () => string | BoxTokenHolder | null;

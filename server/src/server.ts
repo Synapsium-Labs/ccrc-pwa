@@ -3137,7 +3137,14 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // The hand run's kit read (Kit W3 PR B, `GET /api/kit/route`) checks the box token.
   registerKitRoutes(app, { gate: accountGate, db: () => deps.coord?.db, runCcd: deps.runCcd, fleetState: () => deps.fleetState,
     fleet: () => watcher?.currentFleetListing()?.sessions ?? null, kitPins: () => watcher?.currentKitPins() ?? null,
-    profileRoles: () => watcher?.lastProfileRoles() ?? null, now: () => deps.time.clock.wall(), gateway: () => gateway.ring.view(), gatewayOAuth: () => gateway.oauthRing.view(),
+    profileRoles: () => watcher?.lastProfileRoles() ?? null, now: () => deps.time.clock.wall(), gateway: () => gateway.ring.view(),
+    // The passthrough record, with each service's last failed catalog fetch beside it from the composition that owns that fact
+    // (review 4749 I1), only when one has failed.
+    gatewayOAuth: () => {
+      const view = gateway.oauthRing.view();
+      const catalogFailed = kitOAuth?.catalogFailed() ?? {};
+      return Object.keys(catalogFailed).length === 0 ? view : { ...view, catalogFailed };
+    },
     mailToken: () => deps.mailToken ?? null });
   // The console sign-in doors (Kit W5, Task 6): every one behind the account gate (the sign-in with a step-up), none the box
   // token's. `origin` is `CCRC_ORIGIN` as set, never its localhost default: the callback mode refuses `origin-unset` without it.
