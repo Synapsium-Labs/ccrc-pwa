@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 import { setStripExpanded } from '../src/fleet/stripExpanded';
+import { resetSectionFoldsForTests, SECTION_FOLDS_KEY } from '../src/inspector/sectionFold';
 import { clearEveryLru } from '../src/lib/highlightCache';
 import { clearScreenCache } from '../src/lib/screenCache';
 import { memoryStorage } from '../src/lib/storage';
@@ -92,12 +93,20 @@ import { useFleetStore } from '../src/stores/fleet';
 // that mounted the console ran as the console, and alone as a Docs tab, the reader alone. Cleared here, after every case,
 // so no case inherits another case's mark. It does not reach a file's own `beforeAll`: a file that mounts `<App/>` there
 // leaves its mark for that file's first case (three files do today, none at a Docs address).
+//
+// (7) THE OVERVIEW CARD'S SECTION FOLDS ARE FORGOTTEN AFTER EVERY TEST (desktop polish wave 221).
+//
+// `sectionFold.ts` keeps the operator's folds as `stripExpanded.ts` keeps its one: in `localStorage`
+// (`ccrc-overview-folds`) and in a module value for the page. Either would leak a fold into the next test, which reads
+// the defaults. `resetSectionFoldsForTests()` clears the module value and the `removeItem` clears the key.
 afterEach(async () => {
   useFleetStore.getState().disconnect();
   cleanup();
   setStripExpanded(false);
+  resetSectionFoldsForTests();
   try {
     window.localStorage.removeItem('ccrc-accounts-strip');
+    window.localStorage.removeItem(SECTION_FOLDS_KEY);
   } catch {
     /* a file on the node environment has no window, and a test may have made storage throw: nothing to clear then */
   }

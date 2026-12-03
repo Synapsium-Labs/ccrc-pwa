@@ -129,6 +129,12 @@ describe.each(SKINS)('the whole session panel in %s (H3)', (skin) => {
           if (await page.locator('.session-pane[data-overview="float"]').count() > 0) {
             await page.locator('.chat-head [data-command="toggle-overview"]').click();
           }
+          // At a desk the card's Helpers section starts folded (desktop polish wave 221): it opens from its heading.
+          if (width >= 900) {
+            const cardFold = page.locator('#overview [data-section="helpers"] .insp-fold[aria-expanded="false"]');
+            await cardFold.waitFor({ timeout: 20_000 });
+            await cardFold.click();
+          }
           await page.waitForFunction(() => document.querySelector('[data-helper-row]') !== null || document.querySelector('.helpers-strip') !== null, null, { timeout: 20_000 });
           // Wave D: the details row (the worktrees) lives in the card's Session section at every width, so there is no details
           // door to click. Below a desk the card is a modal sheet: the strips' doors are opened first, then the foot handle's tap.
@@ -171,7 +177,9 @@ describe.each(SKINS)('the whole session panel in %s (H3)', (skin) => {
               }),
               coarse: matchMedia('(pointer: coarse)').matches,
               helpersHead: box('.chat-strips .helpers-strip > * > button[aria-expanded]') || box('.chat-strips .helpers-strip button[aria-expanded]'),
-              line2Overflow: [...document.querySelectorAll('.helper-line2')].filter((l) => l.scrollWidth > l.clientWidth + 1).length,
+              // A drawn line 2 only: the overview card's (desktop polish wave 221) is visually hidden (`sr-only`), read and not
+              // drawn, its row one line with the whole text in its title.
+              line2Overflow: [...document.querySelectorAll('.helper-line2:not(.sr-only)')].filter((l) => l.scrollWidth > l.clientWidth + 1).length,
               // HF2 (review 3123 F5 and F7): with every door open the composer still lies inside the session's pane and the
               // window: the strips give way before it does. The key-hint row this once measured beside the composer went in
               // desktop polish wave 205, so the composer's own box, whose foot is now its field's, is the whole subject.
