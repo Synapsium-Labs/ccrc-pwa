@@ -3045,15 +3045,6 @@ what the operator reads there and when, and how the console spends the operator'
     Fleet.
   - **The place states its own health.** The Overlord place opens even when the readiness word (§6.4) is not `ready`.
     It then shows the word, since when, and where questions go meanwhile.
-  - **While it starts (amended 2026-12-02, §3.2.1).** With the consent on and no session bound, `homePlace` answers the
-    Throne Room too, so the operator sees why there is no Overlord yet; a designation that cannot be read still goes to
-    the Fleet, and with the consent off and nothing bound the home is the Fleet. The Throne Room's header, beside its
-    readiness word, carries one line from the start lane's cause (C86), and the controls stay where wave 299 puts
-    them: the consent is a row of Start, in the session card of Settings › The Overlord. The line reads "Confirm once to
-    start the Overlord" with the one-time prompt (C84);
-    "Starting the Overlord" while the row is pending; "Waiting on `<gate>`" with one plain sentence and a link to the one
-    card that fixes it (C85); "Could not start: `<outcome>`. Next try at `<time>`", or after the third failure "Could
-    not start: `<outcome>`" with Try again. The line never offers a tap the lane would make itself.
   - **The Fleet keeps its own path.** Today `/` is the Fleet's route. The Fleet moves to a path of its own, so its
     links and push addresses keep working. The Fleet is `/fleet` and the place is `/overlord` (the home plan, question 2).
   - **Every go-fleet door navigates to the Fleet's path, never to `/`.** Today the wordmark, the page backs and the
@@ -3078,16 +3069,19 @@ what the operator reads there and when, and how the console spends the operator'
 **The home is the Overlord's session, and its controls live in Settings › The Overlord** (amended 2026-12-02, the
 operator: "Overlord settings screen and the actual overlord session must be two separate screens surely?"). The place,
 which the console names the Throne Room, is where the operator talks to the Overlord, so the chat is its main area. A
-slim header carries the Overlord's face and name, the readiness word with its since, Pause, and a door to Settings ›
-The Overlord; a latch that holds the rung shows on that header's line with a link to its card. The report parts sit in
-a rail beside the chat once the place is wide enough to give the chat a reading measure beside them, and below that in
-a panel above the chat, which each device remembers folded or open. Start, Open, Rebind, Restart and the autonomy
+slim header carries the Overlord's face and name, a state word that agrees with the readiness word (a stopped Overlord
+never reads as running), the readiness word with its since, Pause, and a door to Settings › The Overlord. Under the
+header, each latch that holds the rung, and an Overlord that has stopped, take one line each with a link to Settings ›
+The Overlord. The report parts sit in a rail beside the chat once the place is wide enough to give the chat a reading
+measure beside them, and below that in a panel above the chat that starts folded, so a phone opens on the chat and its
+composer; each device remembers the fold, and the open panel scrolls inside a height cap. Start, Open, Rebind, Restart and the autonomy
 ladder (raising and lowering the rung, and clearing a latch) are cards of Settings › The Overlord, under that section's
 one step-up, with their doors and refusals unchanged. Pause stays on the place, so the brake is in reach wherever the
 operator talks to the Overlord. While no Overlord is designated, or a first start failed, the place says so in one
 sentence and links to where Start lives; it never draws Start itself.
 
-The home, the Overlord place, is read in three regions: the header, the rail or panel, then the chat. Each part is
+The home, the Overlord place, is read from the top: the header, the lines under it, then the report parts (a panel
+above the chat, or a rail beside it) and the chat. Each part is
 composed by the server from rows, and each is defined once, where the table says. A part from a later wave is not
 drawn.
 
