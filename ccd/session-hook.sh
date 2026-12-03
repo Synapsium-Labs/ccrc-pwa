@@ -4826,7 +4826,8 @@ if [[ "$event" == PreToolUse && -z "$pre_json" && "${tool:-}" == Bash ]] \
     lreason+=" (4) the coordinator's mail whose subject begins \`conflict-sync:\` names this PR and a base sha for a conflict it measured, and your own probe of that commit agrees: absorb exactly that commit, once per mail, before this round's wave-done only."
     lreason+=' Otherwise leave main alone: a clean branch lands as it is, and every needless sync restarts CI.'
     _hook_names
-    lreason+=' When you do absorb: `git merge` only — never a rebase, a force-push or the Update branch of GitHub (its button, `gh pr` verb or API) — and on a conflict in a `# ccrc:generated` stamp line, take either side of that line only, resolve the rest of the file as source, then run `~/.local/bin/'"$HN_CCRC"' restamp <file>` (`ccd/ccd` carries no committed stamp, so it never has one).'
+    lreason+=' When you do absorb: `git merge` only — never a rebase, a force-push or the Update branch of GitHub (its button, `gh pr` verb or API) — and on a conflict in a `# ccrc:generated` stamp line, take either side of that line only, resolve the rest of the file as source, then run '
+    lreason+="\`~/.local/bin/$HN_CCRC restamp <file>\` (\`ccd/ccd\` carries no committed stamp, so it never has one)."
     pre_json=$(_hook_nudge_json "$lreason") || pre_json=""
   fi
 fi

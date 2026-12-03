@@ -8,18 +8,20 @@
  *   2. the mail hold's texts (`ccd/lib/mail-hold.jq`), which take the names from the hook as arguments;
  *   3. the roster card (`ccd/lib/roster-card.jq`), which takes the client's name the same way;
  *   4. the client's hints (`ccd/ccrc-api`), through its usage text;
- *   5. the direct entry's two remedies (`ccd/ccd-entry.py`), rendered into a fixture install.
+ *   5. the direct entry's two remedies (`ccd/ccd-entry.py`), rendered into a fixture install;
+ *   6. ccd's remedies (`ccd/ccd`), from the tree and from a body outside it.
  * Each describe holds the five verdicts (ours, foreign, absent, stale, unmeasured) or the decider's failures, so deleting a
  * renderer's fallback is red here (the mutation rows are in `docs/superpowers/programs/overlord/rebrand-phase-3-agent.md`).
  *
- * FIXTURE HOMEs ONLY: every hook, client and launcher runs with `HOME` set to a temp directory; nothing runs `ccd` or `ccrc`.
+ * FIXTURE HOMEs ONLY: every hook, client, launcher and ccd runs with `HOME` set to a temp directory (ccd with systemd and
+ * tmux poisoned, through `ghContainedEnv`); nothing runs against the live `HOME`.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mkTmp } from './tmpHelpers.js';
-import { installDirectEntry } from './ccdWsHelpers.js';
+import { CCD, ghContainedEnv, installDirectEntry, seedAccountsSh } from './ccdWsHelpers.js';
 
 const CCD_DIR = path.resolve(__dirname, '../../ccd');
 const HOOK = path.join(CCD_DIR, 'session-hook.sh');
@@ -336,5 +338,60 @@ describe('5. the direct entry names ccrc by the proved name in its two remedies'
     stand('ccrc', 'overlord', 'ours');
     if (plant) plant(boxTreeDecider());
     expect(bodyAbsent()).toContain('re-run ccrc update (or ccrc install)');
+  });
+});
+
+// ── 6. ccd's remedies ──────────────────────────────────────────────────────────────────────────────────────────────────
+/** ccd from `body` (the tree's by default) in the fixture HOME, systemd and tmux poisoned: its exit and stderr. */
+function ccdRun(args: string[], body: string = CCD): { status: number | null; stderr: string } {
+  const r = spawnSync('bash', [body, ...args], {
+    encoding: 'utf8', timeout: 60_000,
+    env: ghContainedEnv(home, { ...process.env, HOME: home, PATH: PATH() }, { systemd: true, tmux: true }),
+  });
+  return { status: r.status, stderr: r.stderr };
+}
+/** ccd copied outside any tree with its `lib/`, as the installers place its body: no decider beside it. */
+function installedCcd(): string {
+  const d = path.join(home, 'libexec');
+  fs.mkdirSync(d, { recursive: true });
+  fs.cpSync(LIB, path.join(d, 'lib'), { recursive: true });
+  const b = path.join(d, 'ccd');
+  fs.copyFileSync(CCD, b);
+  return b;
+}
+
+describe('6. ccd names ccd and ccrc by the proved names in its remedies', () => {
+  it.each(VERDICTS)('%s: the absent roster\'s remedy names ccrc', (v) => {
+    stand('ccrc', 'overlord', v);
+    expect(verdict('overlord')).toBe(v);
+    const r = ccdRun(['ensure', 'nobody']);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain('no account roster at');
+    expect(r.stderr).toContain(`\`${v === 'ours' ? 'overlord' : 'ccrc'} install\``);
+  });
+
+  it.each(VERDICTS)('%s: a verb\'s remedy names ccd', (v) => {
+    seedAccountsSh(home);
+    stand('ccd', 'ovd', v);
+    expect(verdict('ovd')).toBe(v);
+    const r = ccdRun(['ensure', 'nobody']);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toBe(`ccd: no registry for 'nobody' (run ${v === 'ours' ? 'ovd' : 'ccd'} start first)\n`);
+  });
+
+  it('a body outside a tree asks the box tree\'s decider', () => {
+    const b = installedCcd();
+    seedAccountsSh(home);
+    stand('ccd', 'ovd', 'ours');
+    fs.copyFileSync(DECIDER, boxTreeDecider());
+    expect(ccdRun(['ensure', 'nobody'], b).stderr).toContain('(run ovd start first)');
+  });
+
+  it.each(BROKEN)('%s leaves ccd though ovd is ours', (_name, plant) => {
+    const b = installedCcd();
+    seedAccountsSh(home);
+    stand('ccd', 'ovd', 'ours');
+    if (plant) plant(boxTreeDecider());
+    expect(ccdRun(['ensure', 'nobody'], b).stderr).toBe('ccd: no registry for \'nobody\' (run ccd start first)\n');
   });
 });
