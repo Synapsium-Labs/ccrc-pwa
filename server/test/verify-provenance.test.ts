@@ -346,6 +346,24 @@ describe('verify-provenance.mjs: the repository\'s second name (sigstore, real b
     }
   });
 
+  it('each identity is matched whole and literally: a name whose dot stands where the signer has another character refuses', () => {
+    // @sigstore/verify reads a STRING identity as an unanchored regular
+    // expression (`signerIdentity.match(policyIdentity)`), so a bare URI
+    // there matched as a substring, every dot matching any character: a
+    // signer on a branch `main2`, or a repository whose name differs where
+    // this one has a dot, passed. The verifier now passes each URI anchored
+    // and escaped. Measured on the real bundle: the release source's name
+    // with every `-` written as `.` (a legal repository name) is another
+    // repository and must refuse.
+    expect(REPO_NAME, 'non-vacuity: the source name has a dash to swap').toMatch(/-/);
+    const dotted = REPO_NAME.replaceAll('-', '.');
+    for (const args of [mainArgs({ repo: dotted }), withAlso(ALSO_REPO, dotted)]) {
+      const r = verify(args);
+      expect(r.code, r.stdout).toBe(1);
+      expect(r.stdout).toBe('');
+    }
+  });
+
   it('another workflow refuses whichever name is second: a deployment workflow\'s real bundle under its own repository', () => {
     const r = verify(['--bundle', join(FIX, 'third-workflow.sigstore.jsonl'), '--blob-sha256', thirdMeta.sha256, '--tag', 'v9.9.9',
       '--owner', thirdMeta.owner, '--repo', thirdMeta.repo, '--also-owner', OWNER, '--also-repo', ALSO_REPO]);

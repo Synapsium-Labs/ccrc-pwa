@@ -143,12 +143,23 @@ if (opt.alsoOwner !== undefined && `${opt.alsoOwner}/${opt.alsoRepo}` !== repos[
 const reposNamed = repos.join(' or ');
 // EXACTLY these two per name. release-main.yml signs at refs/heads/main on
 // every auto-patch; release.yml signs at the tag it was pushed with. Each is
-// a plain string: the sigstore library would also take a RegExp here, and a
-// pattern is the one thing this set must never hold.
+// one exact URI, never a pattern.
 const identities = repos.flatMap((repo) => [
   { repo, san: `https://github.com/${repo}/.github/workflows/release-main.yml@refs/heads/main` },
   { repo, san: `https://github.com/${repo}/.github/workflows/release.yml@refs/tags/${opt.tag}` },
 ]);
+
+/** The one exact URI as the sigstore library must be given it (overlord wave
+ *  308). @sigstore/verify reads a STRING identity as a regular expression and
+ *  tests it unanchored (`signerIdentity.match(policyIdentity)`), so a bare URI
+ *  matched as a substring with every dot matching any character: a signer on
+ *  a branch named `main2`, or a repository whose name differs where this one
+ *  has a dot, passed. Every character outside letters, digits and `_-` is
+ *  escaped and the whole is anchored, so the only signer that matches is the
+ *  one this URI spells. The gh arm's `--cert-identity` is already exact. */
+function exactly(uri) {
+  return new RegExp(`^${uri.replace(/[^A-Za-z0-9_-]/g, (c) => `\\${c}`)}$`);
+}
 
 /** One JSON object (a release asset) or JSON lines (what `gh attestation
  *  download` writes). Every bundle in the file is tried. */
@@ -268,7 +279,7 @@ try {
         const v = new Verifier(toTrustMaterial(root), { ctlogThreshold: 1, tlogThreshold: 1 });
         for (const { san } of identities) {
           try {
-            v.verify(entity, { subjectAlternativeName: san, extensions: { issuer: ISSUER } });
+            v.verify(entity, { subjectAlternativeName: exactly(san), extensions: { issuer: ISSUER } });
             verified = { json, san };
             break;
           } catch (e) { last = e; }
