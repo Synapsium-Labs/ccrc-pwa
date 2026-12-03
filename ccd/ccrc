@@ -1844,6 +1844,27 @@ CCRC_HERE="${BASH_SOURCE[0]}"
 [[ "$CCRC_HERE" == */* ]] || CCRC_HERE="./$CCRC_HERE"
 CCRC_HERE="$(cd "${CCRC_HERE%/*}" && pwd)"
 
+# ── THE NAMES A MESSAGE PRINTS FOR ccrc AND ccd ───────────────────────────
+# The rebrand to Overlord, phase 3, the text (spec 2026-11-29 §5). A message names `overlord` or `ovd` only where the
+# second names' one decider proves that name in this box's bin directory is our link to our file (`ccrc-second-names
+# name`, verdict `ours`), and the old name everywhere else: a foreign file at a second name runs someone else's program,
+# and an absent one runs nothing, while the old names are on every box. `ours` proves the file in the bin directory,
+# not which file a reader's PATH runs first (a known residual, doctor-name-path-precedence). The ask proves a name for
+# this box only, so a line the reader runs on another machine, or on a box that may predate the names or roll back
+# below them, keeps the literal old name. A verb asks once per run, through `_ccrc_ask_names`, before its first
+# message; sourcing this file asks nothing, and a tree with no decider or a decider that does not answer leaves the
+# old names. Nothing here judges a name itself. Doctor's table and the CLI's verbs call this one copy.
+_ccrc_proved_name() {   # <old> -> the decider's answer for <old>, or <old> when it gives none
+  local n
+  n="$("$BASH" "$CCRC_HERE/ccrc-second-names" name "$1" "$HOME/.local/bin" 2>/dev/null)" || n=""
+  case "$n" in ''|*[!a-z-]*) printf '%s' "$1" ;; *) printf '%s' "$n" ;; esac
+}
+NAME_CCRC=ccrc NAME_CCD=ccd NAMES_ASKED=0   # the old names until a verb asks
+_ccrc_ask_names() {   # once per run: a second call keeps the first answer
+  [ "$NAMES_ASKED" = 1 ] && return 0
+  NAME_CCRC="$(_ccrc_proved_name ccrc)"; NAME_CCD="$(_ccrc_proved_name ccd)"; NAMES_ASKED=1
+}
+
 # ── THE TWO FILES THIS BOX KEEPS ITS OWN FACTS IN ─────────────────────────
 # Spelled once each, because `version`, `status` and `doctor` all read them and
 # three copies of a path is how two of them end up reading a file the third

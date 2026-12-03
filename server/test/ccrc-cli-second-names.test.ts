@@ -12,7 +12,7 @@ import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
-import { BASH, CCRC_SRC, CHECKS_SRC, REPO, shq } from './ccrc-doctorFixture.js';
+import { BASH, CCRC_SRC, REPO, shq } from './ccrc-doctorFixture.js';
 
 removeTmpFixturesEachTest();
 
@@ -43,8 +43,8 @@ function planted(home: string, body: string): string {
 
 /** The helper's answer for each old name, one per line, with `$CCRC_HERE` at `here` (the checkout's `ccd/` by default). */
 function proved(home: string, here = join(REPO, 'ccd')): string {
-  const r = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(CCRC_SRC)}\nCCRC_HERE=${shq(here)}\n. ${shq(CHECKS_SRC)}\n`
-    + `for o in ccrc ccd ccrc-api; do _dr_proved_name "$o"; printf '\\n'; done`],
+  const r = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(CCRC_SRC)}\nCCRC_HERE=${shq(here)}\n`
+    + `for o in ccrc ccd ccrc-api; do _ccrc_proved_name "$o"; printf '\\n'; done`],
   { env: env(home), encoding: 'utf8', timeout: 30_000 });
   expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
   return r.stdout ?? '';
