@@ -17,7 +17,7 @@
 - **The folder becomes a seventh section (N1).** The ledgers and task notes under `docs/superpowers/programs/` are not
   served today. The original reader design recorded that as a non-goal, and this spec reverses it. The Notes rows must
   open in place, so the folder becomes a seventh section, `programs`, behind a new capability word, `docs-sections-v3`.
-  No new ccd verb is needed for it. By search, it edits 17 source files and about 28 test files across waves 1 and 2 (§3.3). Ledgers take no
+  No new ccd verb is needed for it. By search, it edits 18 source files and about 30 test files across waves 1 and 2 (§3.3). Ledgers take no
   section comments in this delivery, and one predicate enforces that (N16).
 - **The two boxes may move in either order (N13).** The fleet box answers the seventh section only to a caller that
   asks for it, with an added argument on its three listing reads, and the server asks only behind the capability word.
@@ -51,7 +51,7 @@ so.
 | Sourced | The section table | `shared/docs.ts#DOC_SECTIONS` | Six sections, slug to folder, in display order. `DOC_SECTION_SLUGS`, `DOCS_SECTION_RE_BODY`, `isDocsSection` and `resolveDocRef`'s loop derive from it. |
 | Sourced | The console's section words | `pwa/src/docs/docsTree.ts#SECTION_LABEL`, `#SECTION_ORDER`, `SECTION_LABEL_ONE` | Three hand tables keyed by section: the label (`specs`, `plans`, `design`, `conventions`, `vision`, `promise`), the noun of one, and the listing order (`specs` and `plans` newest first, the others alphabetical). |
 | Sourced | The fleet's parity copy | `ccd/ccd`, the Docs helper's `SECTIONS` line | One line, compared with the table by `server/test/docs-parity.test.ts`. `LS_SECTION_BYTES` and `TREE_SECTION_ORDER` derive from it. |
-| Sourced | A later section's gate | `server/src/ccdargv.ts#DOCS_SECTIONS_CAP` (`docs-sections-v2`), `server/src/docs/policy.ts#DOCS_SECTION_GATED`, `server/src/docs/ccdsource.ts#readDocs` | `vision` and `promise` came with one word. The server names either section to ccd only on a box that lists the word; on any other box the answer is `unsupported`. The gate holds a boolean per section, not a word per section. It covers show, log, where and range. The three listing reads name no section, so they are not gated. |
+| Sourced | A later section's gate | `server/src/ccdargv.ts#DOCS_SECTIONS_CAP` (`docs-sections-v2`), `server/src/docs/policy.ts#DOCS_SECTION_GATED`, `server/src/docs/ccdsource.ts#readDocs` | `vision` and `promise` came with one word. The server names either section to ccd only on a box that lists the word; on any other box the answer is `unsupported`. The gate holds a boolean per section, not a word per section. It covers show, log, where and range. The three listing reads name no section, so they are not gated. The outside-folder file reads (show, prepare and range, through `readFolder`) ask only for `docs-folders-v1`, so they are not gated either. |
 | Sourced | An old server and an unknown section | `server/src/docs/policy.ts#entryOk`, `#treeShapeOk`, `#folderEntryOk` | A listing entry whose section fails `isDocsSection` is refused, and one refused entry makes the whole listing a malformed answer. The outside-folder listing does the same. The index check accepts any row object, and the console counts only the sections it knows. This is why wave 5b rolled server first (its plan, ruling A23). |
 | Sourced | The agent's grants | `agent/src/whitelist.ts#REQUIRED_VERB_FLAG`, `#isExecAllowed` | A ccd grant is a verb and its one required flag (`docs-tree --project`, `docs-index --all`, `docs-folder-read --label`). Tokens after that prefix are not constrained by the agent; ccd checks its own argument surface. |
 | Sourced | The listing argv | `server/src/ccdargv.ts`, `CCD_ARGV.docsTree`, `docsIndex`, `docsFolderRead` | `docs-tree --project P [--ref R]`, `docs-index --all`, `docs-folder-read --label L --op tree`. ccd's `docs-index` takes exactly `--all` today. |
@@ -142,7 +142,9 @@ and are not reopened. Readings this spec adds are marked.
   branch has it, the row stays, switched off, and says why in words. The ledger is read from the default branch. A
   ledger that is not merged yet is listed from its own branch only if the reader's existing ref rule gives one.
   Otherwise the programme has no list yet. *Ruled in fix round 1:* under `?ref=` the ledger is read at that view, a
-  deliberate widening (§5.1).
+  deliberate widening (§5.1). *Ruled in fix round 3:* the mark and the opening are two facts. Every entry carries
+  `onDefault`, one of `yes`, `no` or `unmeasured` (the default branch's listing could not be read, never folded into
+  either), and a row whose `onDefault` is `no` is marked in any view, a row the ref view lists included (§5.2, §6.1).
 - **The owner.** The Docs context on the server. The card asks for the key documents and the count, and the list shows
   them all.
 
@@ -188,7 +190,7 @@ sequenceDiagram
   end
   alt the view lists the ledger
     S->>T: show the ledger, by entryView's pin
-    S->>Y: the ledger's lines, scanned; references and listings
+    S->>Y: the ledger's lines, scanned, references and listings
     opt no Key documents heading
       S->>F: facts for s: the pin, if home is null or this project
     end
@@ -224,7 +226,7 @@ therefore also serve the files.
 
 | Option | What it is | Places it touches | Verdict |
 |---|---|---|---|
-| A. A seventh section | `programs: 'docs/superpowers/programs'` in `DOC_SECTIONS`, its parity copy in ccd, and a new capability word | 17 source files and about 28 test files across waves 1 and 2, by search (§3.3). No new verb and no new route to open a file. Every Docs read, the tree view and `resolveDocRef` take it from the table | **Chosen** |
+| A. A seventh section | `programs: 'docs/superpowers/programs'` in `DOC_SECTIONS`, its parity copy in ccd, and a new capability word | 18 source files and about 30 test files across waves 1 and 2, by search (§3.3). No new verb and no new route to open a file. Every Docs read, the tree view and `resolveDocRef` take it from the table | **Chosen** |
 | B. Serve the folder only through the new read | A new ccd verb reads the ledger and lists the folder, and the server serves those bytes through the new route | A new verb with its capability, whitelist row and argv builder; a route that serves files beside the existing `file` route; and a page kind for a note that has no section, which reaches about 80 to 130 kind branches (§1.2) | Rejected: a second way to open a document |
 | C. Move ledgers into an existing section | For example under `plans/` | Every ledger, `ledgerPath`, the coordinator and worker skills, the ledger guard and every brief that names a ledger path | Rejected: a migration out of proportion |
 | D. A seventh section left out of listings | Option A plus a flag that keeps `programs` off the index and the project page | Option A, plus a second rule in the index and the project page | Rejected: a hidden section is a second mechanism. A ledger is a document of the repository like a spec |
@@ -256,6 +258,8 @@ therefore also serve the files.
   - `DOCS_SECTION_GATED` becomes a table of the word each section needs: `null` for the first four, `docs-sections-v2`
     for `vision` and `promise`, and `docs-sections-v3` for `programs`.
   - `docsSectionsServed` asks for the word of the section it is given, rather than one fixed word.
+  - The outside-folder file reads (show, prepare and range, `readFolder`) ask the same gate as the project reads, so a
+    box without the word answers `unsupported` for a `programs` file in a folder, never a `bad-section` refusal.
   - Doctor's list of Docs capability words, `CCRC_DOCTOR_DOCS_CAPS` in `ccd/ccrc-doctor-checks`, gains the word, so a
     fleet box without it is reported. `server/test/docs-parity.test.ts` holds that list equal to the server's constants.
 - **The seventh section only to a caller that asks (N13).** The wire rule is additive, and absence permits. ccd's three
@@ -266,16 +270,18 @@ therefore also serve the files.
 
   Without the argument, a new ccd lists, counts and walks exactly today's six sections. With it, it adds `programs`.
   The server adds the argument only when `capSupported` finds `docs-sections-v3`, so it never sends it to an older
-  ccd, which would refuse it as a usage error. The reads that name a section (show, log, where, range) need no
-  argument: the server names `programs` only behind the same word.
+  ccd, which would refuse it as a usage error. The reads that name a section (show, log, where, range, and the
+  outside-folder show, prepare and range) need no argument: the server names `programs` only behind the same word.
   - *Measured:* the agent's grants are prefixes (`docs-tree --project`, `docs-index --all`, `docs-folder-read
     --label`), and the added tokens sit after them, so the agent admits them with no change, and no new verb is
     needed. `server/test/whitelist-subset.test.ts` stays green for the same reason.
-  - The index takes the argument too: an older server's index check accepts an extra key, but an older console counts
-    the index's sections when it decides whether a project has docs, so a seventh count would list a project whose
-    tree then shows nothing.
-  - The listing's and the index's flight keys and caches gain the sections word, so an answer read before the word was
-    measured is never served as the seven-section one.
+  - The index takes the argument too, for the new console over an old server over a new fleet box: that server never
+    sends the argument, so the new fleet box counts six and the new console lists no project for a seventh section its
+    server cannot open. (An older console counts only its own six sections on a ready row, so a seventh count alone
+    would not mislead it.)
+  - The project tree's, the outside-folder tree's and the index's flight keys, and the index micro-cache's key
+    (`server/src/docs/cache.ts`), gain the sections word, so an answer read before the word was measured is never
+    served as the seven-section one.
 - **Section comments (N16).** Ledgers and task notes take no section comments in this delivery. A mechanism enforces
   it, not a sentence: one L0 predicate, `docSectionTakesComments(section)`, reads the table's last column.
   - The destination read (`parseDestinationQuery`) asks it of the parsed section. The send (`parseSendBody`) asks it
@@ -306,10 +312,11 @@ therefore also serve the files.
 The method: a search of `shared`, `server/src`, `pwa/src` and `ccd` for literal tables keyed by `DocSectionSlug`
 (`Record<DocSectionSlug`), for objects that name `'product-design'` and `promise` together, for the capability word
 `docs-sections-v2`, for "six" within a few words of "section", and for the callers of the functions wave 1 changes
-(`commentOffer`, the three listing builders and the two flight keys); then the same over `server/test`, `pwa/test` and
-`pwa/browser`; then every hit read, and each kept only if wave 1 changes it or it goes red.
+(`commentOffer`, the three listing builders, the three listing flight keys and the index cache); then the same over
+`server/test`, `pwa/test` and `pwa/browser`; then every hit read, and each kept only if wave 1 changes it or it goes red.
+Fix round 3 added the outside-folder tree's flight key, the index cache and the outside-folder file reads' gate.
 
-**Source, 17 files edited by wave 1:**
+**Source, 18 files edited by wave 1:**
 
 | File | What changes |
 |---|---|
@@ -319,9 +326,10 @@ The method: a search of `shared`, `server/src`, `pwa/src` and `ccd` for literal 
 | `ccd/ccd` | The helper's `SECTIONS` line; `--sections v3` on `docs-tree`, `docs-index` and `docs-folder-read --op tree`; the `ccd caps` echo of `docs-sections-v3`; two comments of the outside-folder read that say six |
 | `ccd/ccrc-doctor-checks` | `CCRC_DOCTOR_DOCS_CAPS` gains `docs-sections-v3` |
 | `server/src/ccdargv.ts` | The new word's constant, beside `DOCS_SECTIONS_CAP`; the three listing builders take the sections word |
-| `server/src/docs/policy.ts` | `DOCS_SECTION_GATED`, now a word per section; `docsTreeFlightKey` and `docsIndexFlightKey` gain the sections word |
-| `server/src/docs/ccdsource.ts` | `docsSectionsServed`, by section; the listing reads pass the sections word their caps allow |
-| `server/src/docs/routes.ts` | The two flight-key call sites |
+| `server/src/docs/policy.ts` | `DOCS_SECTION_GATED`, now a word per section; `docsTreeFlightKey`, `docsIndexFlightKey` and `docsFolderTreeFlightKey` gain the sections word |
+| `server/src/docs/ccdsource.ts` | `docsSectionsServed`, by section; the listing reads pass the sections word their caps allow; `readFolder`'s show, prepare and range ask the section's word |
+| `server/src/docs/cache.ts` | The index micro-cache's key takes the sections word beside the node |
+| `server/src/docs/routes.ts` | The three flight-key call sites and the index cache's |
 | `server/src/coord/docCommentsPolicy.ts` | The destination read and the send ask `docSectionTakesComments` |
 | `pwa/src/docs/docsTree.ts` | `SECTION_LABEL`, `SECTION_LABEL_ONE` and `SECTION_ORDER` derive from the L0 table; its comment on six |
 | `pwa/src/docs/comments/commentWords.ts` | `CommentOfferInput` gains `sectionTakesComments`; `commentOffer` reads it; the new word's sentence |
@@ -330,7 +338,7 @@ The method: a search of `shared`, `server/src`, `pwa/src` and `ccd` for literal 
 | `pwa/src/fleet/settingsText.ts` | The outside-folders sentence: "only the six docs sections of each" becomes "only the docs sections of each" |
 | `server/src/docs/ports.ts`, `pwa/src/docs/FolderPages.tsx` | Comments that say six |
 
-That is 16 rows over 17 paths. Fifteen files change code or an operator-facing sentence, and two,
+That is 17 rows over 18 paths. Sixteen files change code or an operator-facing sentence, and two,
 `server/src/docs/ports.ts` and `pwa/src/docs/FolderPages.tsx`, change only a comment.
 
 **Tests that go red or must be updated in wave 1:**
@@ -348,8 +356,12 @@ That is 16 rows over 17 paths. Fifteen files change code or an operator-facing s
 | `server/test/docsIndexFixtures.ts` | The capability words and the six-key counts its fixtures carry |
 | `server/test/docs-source-w5b.test.ts` | The gate for the sections that came with a word |
 | `server/test/ccrc-doctor-caps-reader.test.ts` and `server/test/ccrc-doctor-exposure.test.ts` | Doctor's Docs capability words |
-| `server/test/secret-mask.test.ts` | The outside-folder listing's description, "six sections" |
+| `server/test/secret-mask.test.ts` | The exempt row of `/api/docs-folders/:label/tree`, whose reason says "a listing of an outside folder's six sections" |
 | The argv builders' tests | The three listing builders, with and without the sections word |
+| `server/test/docs-policy.test.ts` | The flight keys' exact fields; the sections word joins the tree, index and outside-folder tree keys |
+| `server/test/docs-cache.test.ts` | `docsTreeFlightKey` called with four arguments, and the index cache's key |
+| `server/test/consolidationCensus.ts` | Its rows that pin the text of the three listing calls in `ccdsource.ts`, which now pass the sections word |
+| The outside-folder read's tests | New cases: a `programs` file in a folder answers `unsupported` on a box without the word, for show, prepare and range |
 | `pwa/test/docs-tree.test.ts` | Each label table's keys equal to `DOC_SECTION_SLUGS` |
 | `pwa/test/docs-screen.test.tsx` | The project page's six row names |
 | `pwa/test/docs-sections.test.tsx` | "counts six" |
@@ -357,8 +369,9 @@ That is 16 rows over 17 paths. Fifteen files change code or an operator-facing s
 | The comment doors' tests | New cases: a `programs` path refused `section-no-comments` at the destination read and the send |
 | `shared/ledgers.ts`'s item-link tests | A new case: a code-host link to a ledger is refused `outside-doc-link` |
 
-Read and left alone, because they stay true: `server/test/ccd-docs-where.test.ts`, `server/test/docs-policy.test.ts`
-and `pwa/test/docs-folders.test.tsx` name "a section outside the six" in a case title only;
+Read and left alone, because they stay true: `server/test/ccd-docs-where.test.ts` and `pwa/test/docs-folders.test.tsx`
+name "a section outside the six" in a case title only (`server/test/docs-policy.test.ts` does too, but it moves in wave
+1 for its flight keys, above);
 `server/test/single-definition/docs-l0.test.ts` holds a six-joined copy as a control sample; and
 `server/test/whitelist-subset.test.ts` admits the added tokens after the granted prefixes.
 
@@ -371,9 +384,13 @@ and `pwa/test/docs-folders.test.tsx` name "a section outside the six" in a case 
 | `pwa/test/docs-failures.test.tsx` | A sentence row per word |
 | `server/test/box-token-census.test.ts` | `DOCS_DOORS` gains the route, and its describe, "twenty-one session-gated doors", becomes twenty-two |
 | `server/test/auth-gate.test.ts` | The Docs route count, 21, becomes 22, and `ROUTES.length`, 389, becomes 390, with its note |
-| `server/test/single-definition/docs-ring.test.ts` and `server/test/rings/ring.ts` | `DOCS_RING_ROLES` gains `ledgerScan.ts` and `programmeSet.ts`, both L1, in both copies, which `server/test/outward-edges.test.ts` holds equal |
+| `server/test/single-definition/docs-ring.test.ts` and `server/test/rings/ring.ts` | `DOCS_RING_ROLES` gains `ledgerScan.ts` and `programmeSet.ts`, both L1, in both copies, which `server/test/rings/outward-edges.test.ts` holds equal |
+| `server/test/secret-mask.test.ts` | An exempt row for `/api/docs/:project/programme`, by the Docs reads' own reason: "repository content (a ledger's paths and link text, which the file read already serves, and the pinned spec's path after the path gate), not session text" |
 
-`server/src/auth/gate.ts` carries no count of the Docs routes (a search for `twenty-one` and `21` found none).
+`server/src/auth/gate.ts` carries no count of the Docs routes (a search for `twenty-one` and `21` found none). Wave 2
+also edits two source tables that are closed over `DocsFailure`, so each new word needs a row: the status table,
+`DOCS_FAILURE_HTTP` in `server/src/docs/policy.ts`, and the failure sentences, `DOCS_FAILURE_SENTENCE` in
+`pwa/src/docs/docsText.ts`, which takes the base sentence of §5.3.
 
 **Rules pages and older specs.** No page that the repository's rules hang on says six: neither `CLAUDE.md`,
 `README.md` nor any skill. Three older specs state the reversed rule, and each carries one dated amendment line in this
@@ -417,9 +434,12 @@ never fires for a missing one, so the address stays as it is.
   list (D-9236), and on the page Back does the same.
 - **Bookmarks and sharing.** The address names the list. The head's Open in browser carries it, and with it any `?ref=`.
 - **`?ref=<branch>`.** The list reads the ledger at that view (§5.1). Each row is still marked against the default
-  branch.
+  branch, by its `onDefault` word, which the default branch's listing decides (§5.2): a row the view lists and the
+  default branch lacks opens at the `?ref=` and is marked "not on the default branch".
 - **Its name.** The drawer's bar and the page's head show "Programme" and the name built from the slug
-  (`shared/api.ts#programmeNameFromSlug`). The breadcrumbs are `docsCrumbs`' as today: Docs, the project, "programmes",
+  (`shared/api.ts#programmeNameFromSlug`). The bar's name is `drawerTitle`'s (`pwa/src/docs/docsDrawerWords.ts`), which
+  decides from the address alone today; wave 3 hands it `programmePageOf`'s answer, so a folder with notes and no
+  ledger keeps its directory name. The breadcrumbs are `docsCrumbs`' as today: Docs, the project, "programmes",
   then the slug as written.
 
 ### 4.3 What the read answers, first match from the top
@@ -429,15 +449,15 @@ construction, over a row that names another home.
 
 | # | Case | The read answers | The person sees |
 |---|---|---|---|
-| 1 | A project the reader does not serve | The listing's own failure (`unknown-project` and its family) | Today's failure view, with its words |
+| 1 | A project the reader does not serve, or the view's listing fails | The listing's own failure (`unknown-project` and its family). A failed default listing under `?ref=` is not this row: it makes `onDefault` `unmeasured` (§5.2) | Today's failure view, with its words |
 | 2 | The view lists the ledger and it opens by a show pin | A list | The list. When the facts were asked and the server has no row, the head says "This server has no record of this programme." |
 | 3 | The view lists the ledger and it opens only by a stat pin | `programme-unmeasured`, why `stat-pin` | "This branch's ledger is a draft Docs could not fingerprint, so it cannot be read for a list. Open the ledger itself." with a link to it |
 | 4 | The view lists the ledger and it opens nothing | `no-ledger`, why `opens-none`. No lookup, no redirect | "This branch lists the ledger, but it cannot be opened here ({reason})." |
 | 5 | Under `?ref=`, the view lacks the ledger and the default branch's listing has it | `no-ledger`, why `default-has`. No lookup, no redirect | "The default branch has this programme's ledger; this branch does not." with a link to the default view |
-| 6 | The ledger's own lookup names a branch, even if it was cut | `no-ledger`, why `branch`, with the branch | One redirect, replacing the history entry, to the same address at `?ref=<branch>`. The redirect note says the list is shown from that branch (wave 88's note). Never a redirect to the ref already in view, and the page it lands on is final: it never redirects again |
+| 6 | The ledger's own lookup names a branch, even if it was cut. Of several, the first with an address wins, as wave 88 picks | `no-ledger`, why `branch`, with the branch | One redirect, replacing the history entry, to the same address at `?ref=<branch>`. The redirect note says the list is shown from that branch (wave 88's note). When the branch is the ref already in view (its listing is older than the lookup), no redirect: "This branch has the ledger now. Refresh to list it." with Refresh. The page a redirect lands on is final: it never redirects again |
 | 7 | The lookup answers that the default branch carries the ledger (`default-carries`) | `no-ledger`, why `default-carries` | "The default branch has this ledger now. Refresh to list it." with Refresh |
 | 8 | The lookup could not be measured (it failed, ran out, was cut and found nothing, or the box lacks `docs-where-v1`) | `programme-unmeasured`, with the lookup's word | "Could not check whether this programme has a ledger on another branch." with Retry |
-| 9 | Measured, uncut, none; the facts name a home in another project | `programme-elsewhere`, with that project | One redirect, replacing the entry, to the home project's address. The `?ref=` is dropped: a branch belongs to one project |
+| 9 | Measured, uncut, none; the facts name a home in another project | `programme-elsewhere`, with that project | One redirect, replacing the entry, to the home project's address. The `?ref=` is dropped: a branch belongs to one project. A page reached by a redirect answers this row without redirecting again: "This programme lives in {project}." with a link to its address |
 | 10 | Measured, uncut, none; a row whose home is null or this project | `no-ledger`, why `none` | "{Name} has no ledger on the default branch yet, and no branch has one." |
 | 11 | Measured, uncut, none; no row, or no coordination store configured | `no-such-programme` | "No programme by this name in {project}." with a link to the project's programmes section |
 | 12 | Measured, uncut, none; the store failed to read | `programme-unmeasured`, why `facts` | "Could not check whether this programme lives in another project." with Retry |
@@ -459,6 +479,9 @@ convention and the scanner, writes the set rule as a pure decision, and places e
   header check and the response headers apply to it.
 - **Census.** It joins `DOCS_DOORS` in `server/test/box-token-census.test.ts`, whose docs doors become twenty-two, and
   the Docs count in `server/test/auth-gate.test.ts`, which becomes 22 (`ROUTES.length` 390). It is not a box-token lane.
+- **Mask.** It is exempt from the session-text mask, by the Docs reads' own reason: its answer is repository content (a
+  ledger's paths and link text, which the file read already serves, and the pinned spec's path after the path gate),
+  not session text. Its row joins `server/test/secret-mask.test.ts` in wave 2.
 - **Capability.** The read asks `capSupported` for `docs-sections-v3` before any read. A box without the word answers
   `unsupported`. A box whose caps were never measured answers `caps-unknown`.
 - **Parse (L1).** `parseDocsApiQuery('programme', …)` admits exactly `slug` and `ref`. Any other key is the existing
@@ -495,7 +518,8 @@ convention and the scanner, writes the set rule as a pure decision, and places e
     ledger makes at most two listings and the ledger's own lookup.
   - A believed answer fills a micro-cache beside the where cache: `DOCS_PROGRAMME_CACHE_MS = 30000`, at most
     `DOCS_PROGRAMME_CACHE_ENTRIES = 64`. A Refresh, which bumps the generation, retires it.
-  - A failure is never cached, and neither is an answer with a lookup or a facts read that was not measured.
+  - A failure is never cached, and neither is an answer with a lookup, a facts read or a default listing that was not
+    measured.
 
 ### 5.2 The answer
 
@@ -505,7 +529,7 @@ The wire types are L0, in `shared/docs.ts`, and the URL is built once, by `docsA
 |---|---|
 | `project`, `slug` | The ask, echoed |
 | `facts` | What the facts port said, one of five words: `not-asked` (the key heading made the pin unneeded), `recorded`, `unrecorded`, `unreadable`, `unavailable` (the server has no coordination store) |
-| `ledger` | `{ path, served, commit, draft, onDefault }`: the ledger's path in `programs`, the ref and commit it was read at, whether the text was a draft, and whether the default branch has it |
+| `ledger` | `{ path, served, commit, draft, onDefault }`: the ledger's path in `programs`, the ref and commit it was read at, whether the text was a draft, and whether the default branch has it, as the entries' `onDefault` word below (`yes`, `no` or `unmeasured`) |
 | `keyFrom` | `'heading'` when the `Key documents` heading was found; `'fallback'` when not, and the pin and the plans gave key entries; `'none'` when the fallback found nothing; `'unmeasured'` when the fallback needed the pin and the facts could not be read. With `'unmeasured'` no row is marked key, and the list says the key documents could not be read; it is never an empty key list |
 | `pin` | `'not-needed'` (the key heading was found), `'used'`, `'none'` (no pinned spec, no row, no store, or a row whose home is another project), `'refused'` (the pin failed the path gate), or `'unmeasured'` (the facts could not be read) |
 | `groups` | In the table's group rank. Each is `{ group, entries }`, and an empty group is left out |
@@ -514,7 +538,7 @@ The wire types are L0, in `shared/docs.ts`, and the URL is built once, by `docsA
 | `bounded` | `{ references, entries, lookups }`: whether the scan stopped at its reference cap (then `count` is "at least"), whether entries were cut, and how many absent entries were left unchecked |
 | `dropped` | Counts by word of the references the path gate refused, such as `{ 'bad-path': 1 }` |
 
-Each entry is `{ section, path, title, titleFrom, key, keyRank, where }`:
+Each entry is `{ section, path, title, titleFrom, key, keyRank, where, onDefault }`:
 
 | Field | Meaning |
 |---|---|
@@ -522,6 +546,13 @@ Each entry is `{ section, path, title, titleFrom, key, keyRank, where }`:
 | `title`, `titleFrom` | The row's words. `titleFrom` is `'link'` when they are a link's text, and `'file'` when the reader draws the file-name title (then `title` is null and the reader calls `docTitle`, so the server never restates it) |
 | `key`, `keyRank` | Whether it is a key document, and its place among them (the heading's order, or the fallback's: spec, then plan). `null` when not key |
 | `where` | What opens it, as one of seven words (below) |
+| `onDefault` | What marks it: `yes` when the default branch's listing has it or its lookup answers `default-carries`, `no` when that listing lacks it and no lookup answered `default-carries`, `unmeasured` when, under `?ref=`, that listing could not be read. The `where` word says what opens the row; `onDefault` says the mark (§6.1) |
+
+The default branch's listing reaches the answer only through `onDefault`, the ledger's and each entry's, and through
+the `where` word `default`. In the default view it is the view's own listing, so `onDefault` is never `unmeasured`
+there. Under `?ref=` it is the second listing. When that listing fails, the read is not refused: every `onDefault` is
+`unmeasured`, an entry the view does not list is `where` `unmeasured` with the listing's word, and a ledger the view
+does not list goes to its own lookup, whose `default-carries` reads the default branch afresh (§4.3 row 7).
 
 `where` is exactly one of these: the first that holds, in this order.
 
@@ -530,10 +561,10 @@ Each entry is `{ section, path, title, titleFrom, key, keyRank, where }`:
 | 1 | `list-ref` | Under `?ref=`, `entryView` lists it in the view | Opens at the same `?ref=` |
 | 2 | `default` | The default branch's listing has it | Opens the default address |
 | 3 | `unchecked` | Neither listing has it, and it is past the bound of 8 lookups | Opens the default address. Wave 88's fallback decides at open |
-| 4 | `branch`, with the branch | The lookup names a branch that has it, even if the lookup was cut: a find wins over a cut | Opens at `?ref=<branch>`, and is marked with the branch |
+| 4 | `branch`, with the branch | The lookup names a branch that has it, even if the lookup was cut: a find wins over a cut. Of several, the first with an address, as wave 88 picks | Opens at `?ref=<branch>`, and is marked with the branch. When that branch is the ref in view (the view's listing is older than the lookup), it is marked "on this branch now; Refresh to list it" |
 | 5 | `default-carries` | The lookup answers that a fresh read of the default branch has it | Opens the default address, marked "on the default branch; Refresh to list it" |
 | 6 | `nowhere` | The lookup measured every branch, uncut, and none has it | Switched off, with the reason |
-| 7 | `unmeasured`, with the failure word | The lookup failed, ran out, or was cut with no find | Opens the default address, marked "could not be checked" |
+| 7 | `unmeasured`, with the failure word | The lookup failed, ran out, or was cut with no find; or, under `?ref=`, the default branch's listing could not be read, and then no lookup is made | Opens the default address, marked "could not be checked" |
 
 A listed entry that opens nothing, such as a symlink, is `list-ref` or `default`, and the reader's own refusal answers
 when it is opened.
@@ -543,14 +574,18 @@ when it is opened.
 The read adds six words to `DOCS_FAILURES`, all server words. Every other failure is a word that exists today, passed
 through as it came. The parse uses the existing `bad-query` and `bad-ref`.
 
-| Word | Status | When | Retry |
-|---|---|---|---|
-| `bad-programme` | 400 | The slug fails `isProgramSlug`, is the template's name, or starts with `-` | `none` |
-| `no-such-programme` | 404 | §4.3 row 11 | `manual` |
-| `no-ledger` | 404 | §4.3 rows 4, 5, 6, 7 and 10. Its context gives `why` (`opens-none`, `default-has`, `branch` with the branch, `default-carries`, `none`), and every arm but `opens-none` and `default-has` rests on a measured lookup | `manual` |
-| `programme-elsewhere` | 409 | §4.3 row 9. Its context names the project | `none` |
-| `ledger-too-large` | 413 | The ledger's listed size is over `DOCS_PROGRAMME_LEDGER_MAX_BYTES`, decided from the listing before any show | `none` |
-| `programme-unmeasured` | 503 | §4.3 rows 3, 8 and 12. Its context gives `why` (`stat-pin`, the lookup's word, or `facts`) | `auto` |
+| Word | Status | When | Retry | Base sentence |
+|---|---|---|---|---|
+| `bad-programme` | 400 | The slug fails `isProgramSlug`, is the template's name, or starts with `-` | `none` | "This is not the name of a programme Docs can list." |
+| `no-such-programme` | 404 | §4.3 row 11 | `manual` | "No programme by this name in {project}." |
+| `no-ledger` | 404 | §4.3 rows 4, 5, 6, 7 and 10. Its context gives `why` (`opens-none`, `default-has`, `branch` with the branch, `default-carries`, `none`), and every arm but `opens-none` and `default-has` rests on a measured lookup | `manual` | "This programme has no ledger Docs can read here." |
+| `programme-elsewhere` | 409 | §4.3 row 9. Its context names the project | `none` | "This programme lives in {project}." |
+| `ledger-too-large` | 413 | The ledger's listed size is over `DOCS_PROGRAMME_LEDGER_MAX_BYTES`, decided from the listing before any show | `none` | "This programme's ledger is larger than Docs reads for a list ({size}). Open the ledger itself." |
+| `programme-unmeasured` | 503 | §4.3 rows 3, 8 and 12. Its context gives `why` (`stat-pin`, the lookup's word, or `facts`) | `auto` | "Could not check this programme's documents." |
+
+Each word has one base sentence, its row of `DOCS_FAILURE_SENTENCE`; a sentence that names a field the answer omits
+falls back as today's do (`DOCS_FAILURE_FALLBACK_SENTENCE`). The `why` arms take the words of §4.3's rows, in the
+list's own table in `pwa/src/docs/programmeList.ts`, and a `why` the reader does not know reads the base sentence.
 
 - **Unreadable** answers keep today's words: `caps-unknown`, `unsupported`, `docs-busy`, `git-failed`, `git-timeout`,
   and the listing's and the show's own words.
@@ -569,8 +604,8 @@ through as it came. The parse uses the existing `bad-query` and `bad-ref`.
 
 No Markdown library goes on the server (N5). The server package has none today, the console's parser is superlinear on
 hostile input (the first review measured `*a_` repeated to 64 KiB at 14.2 s), and an L1 file under `server/src/docs`
-may import only from `../shared/`. Instead, a bounded scanner that ccrc owns reads the ledger. It is pure and imports
-nothing.
+may import only from the shared kernel (`../../../shared/`). Instead, a bounded scanner that ccrc owns reads the ledger.
+It is pure and imports nothing.
 
 **The existing owners, and why neither serves.**
 - `shared/ledgers.ts#linkCandidates` finds bare absolute addresses in an item's plain text. It knows no code span, no
@@ -584,17 +619,17 @@ nothing.
 - `resolveDocRef` stays the one resolver.
 
 **The grammar, as the ledger convention.** The scanner reads lines, in order, and holds one state: in a fence, in a
-comment, or neither. This table is the convention a ledger writer can rely on.
+comment, in indented code, or none of them. This table is the convention a ledger writer can rely on.
 
 | Construct | What the scanner does |
 |---|---|
 | A fence opener, read only when in neither state: a line indented at most three spaces that starts with three or more backticks or three or more tildes. It may carry an info string after the run (for a backtick fence, one with no backtick in it) | Enters the fence. Nothing inside counts, and inside a fence a `<!--` means nothing |
 | A fence closer: a line indented at most three spaces of the same character, at least as long as the opener's run, followed only by spaces | Leaves the fence |
-| A comment opener, `<!--`, read only when in neither state and only outside a code span on its line | Enters the comment at that place. The text before it on the line is read; the rest of the line is not |
-| A comment closer, `-->`, read only in the comment | Leaves the comment. The text after it on the line is read. Inside a comment a fence line means nothing |
+| A comment opener, `<!--`, read only when in neither state and only outside a code span on its line | Enters the comment at that place. The text before it on the line is read; the rest of the line is read as comment, so a `-->` later on the same line ends the comment there |
+| A comment closer, `-->`, read only in the comment, on the opener's own line or a later one | Leaves the comment. The text after it on the line is read. Inside a comment a fence line means nothing, and a backtick means nothing, so a `-->` between two backticks still ends the comment |
 | An indented code line: indented four spaces or a tab, after a blank line, when the last line before the blank was not a list item or its continuation | Nothing in it counts, nor in the lines that follow it while they stay indented or blank |
 | A code span: a run of exactly one backtick, closed by the next run of exactly one backtick on the same line | Spans are found first on each line. A span counts if its whole text passes the span test below. The link pass does not read inside a span |
-| An inline link: `[`, text with no `[` or `]` in it, `](`, a target with no space and no `)`, then `)`, all on one line, the `[` not after `!` and not inside a span | Counts. The link opens at the last `[` before its `](` with no `]` between, so of `[a [b](t1)](t2)` only `[b](t1)` counts, as in the reader. A span lying wholly inside a link's text belongs to that link and does not count on its own. The text has its backticks and emphasis marks dropped |
+| An inline link: `[`, text with no `[` or `]` in it, `](`, a target with no space and no `)`, then `)`, all on one line, the `[` not after `!` and not inside a span | Counts. The link opens at the last `[` before its `](` with no `]` between, so of `[a [b](t1)](t2)` only `[b](t1)` counts, as in the reader. The target's end is found by one forward walk to the next space or `)`, and the pass resumes after it, so a link inside a link's target does not count: of `[a](x[b](y)` only the outer one is read. A span lying wholly inside a link's text belongs to that link and does not count on its own. The text has its backticks and emphasis marks dropped |
 | A level-one or level-two heading at the top level: `#` or `##`, indented at most three spaces, not after `>` or a list marker | `## Key documents`, compared after inline markup and closing `#` marks are stripped and the text trimmed, opens the key section; the first one wins. The key section ends at the next such heading of level one or two |
 | A list item in the key section: a line starting `-`, `*`, `+` or a number with `.` or `)`, and its indented continuation lines | Its references are key entries, in order. Other lines in the key section are ignored |
 
@@ -634,13 +669,19 @@ or `{ form: 'span', text }` and answers a `{ section, path, text }` or nothing.
   programmes folder; a leading `-` in a name; a span inside a fenced block, inside an HTML comment and inside an
   indented block; a span inside a link's text; the same path twice, as a link and as a span, which collapse to one entry
   with the first link's text; a fence opener with an info string; a nested link and a bracket inside link text; a fence
-  line inside a comment and a `<!--` inside a fence; link syntax inside a span; and a `<!--` mid-line and inside a span.
+  line inside a comment and a `<!--` inside a fence; link syntax inside a span; a `<!--` mid-line and inside a span; a
+  one-line comment, `<!-- id:a -->`, followed by the `Key documents` heading and a span under it, which both count; a
+  backtick pair across a closer, `` <!-- `a --> b` ``; and a link inside a link's target.
 
-**The bound (A6).** A step is one read of one character by one pass. The passes over a line are the line split, the
-state check (fence and comment), the three next-tables built from the end (next `]`, next `(`, next space), the
-backtick runs, the link pass, which jumps forward through those tables and never steps back, the span test with its
-segment encoding, and the link-text clean-up. Each reads a character at most once, so the stated bound for all the
-passes together is at most 9 steps per character plus 2 per line. The tests pin the step count against that bound on
+**The bound (A6).** A step is one read of one character by one pass. The line split is the route's (`sourceLines`),
+outside the scanner's counter. Every read the scanner makes is a pass: the state check (fence, comment and indented
+code, with the indented-code read of a line's start), the heading read, the list-item read, the three next-tables
+built from the end (next `]`, next `(`, next space), the backtick runs, the link pass, which jumps forward through
+those tables and finds a target's end by one forward walk, never stepping back, the span test with its segment
+encoding, the link-text clean-up and the title collapse. Each reads a character at most once, and the heading,
+list-item, span, clean-up and collapse reads touch only the characters of their own construct, so the stated bound for
+all the passes together is at most 9 steps per character plus 2 per line. The tests pin the step count against that
+bound on
 each input below, and pin linearity too: each hostile input's count at 2 MiB is at most 2.1 times its count at 1 MiB.
 
 | Input | Size | Steps per character (a prototype of the first four passes) | Time (recorded, not pinned) |
@@ -651,13 +692,15 @@ each input below, and pin linearity too: each hostile input's count at 2 MiB is 
 | One line of `[` | 2 MiB | at most 4.0 | 11 ms |
 | One line of `` `a `` | 2 MiB | at most 4.0 | 119 ms |
 | The largest real ledger | 832,888 characters | at most 4.0 | 36 ms |
+| Every pass at once: a `##` heading whose one long link text holds spans and emphasis, so the heading, link, span, clean-up and collapse reads all run | 2 MiB | 8.997, every pass counted (the third review's scratch scanner); at most 7.0 on each input above with every pass counted | not recorded |
 
-The times are a prototype's in plain Node, recorded in the task note. The scan also stops at
+The times are a prototype's in plain Node, recorded in the task note. The last row sits just under the bound, so the
+build pins it, and a scanner that needs more is a plan question, not a quiet raise. The scan also stops at
 `DOCS_PROGRAMME_MAX_LINKS` references (§5.6), and the answer says so.
 
 **The set, as a pure decision.** The rule of §1.3 is one function, `programmeDocSet`, in a new L1 module,
-`server/src/docs/programmeSet.ts`, which imports only `../shared/`. It takes everything as values, the scanner's
-references included:
+`server/src/docs/programmeSet.ts`, which imports only the shared kernel (`../../../shared/`). It takes everything as
+values, the scanner's references included:
 
 ```
 programmeDocSet({
@@ -727,9 +770,9 @@ owner, in C5.
 | `PROGRAMME_TEMPLATE_SLUG` | `shared/ledgers.ts`, beside `isProgramSlug` | L0 | Shared kernel |
 | The query parse and the cache key | `server/src/docs/policy.ts` | L1 | C9 |
 | The scanner, `ledgerScan` | `server/src/docs/ledgerScan.ts` (new; imports nothing) | L1 | C9 |
-| `programmeDocSet` and `ledgerReference` | `server/src/docs/programmeSet.ts` (new; imports only `../shared/`) | L1 | C9 |
+| `programmeDocSet` and `ledgerReference` | `server/src/docs/programmeSet.ts` (new; imports only `../../../shared/`) | L1 | C9 |
 | `DocsProgrammeFacts`, declared by its consumer | `server/src/docs/ports.ts` | L2 | C9 |
-| The facts read: one `SELECT homeProject, specPath FROM programs WHERE slug = ?` that keeps "no row" apart from "a row with no home" | `server/src/coord/ledgersStore.ts`, beside `goalsFor` | L3 | C5 |
+| The facts read: one `SELECT homeProject, specPath FROM programs WHERE slug = ?` that keeps "no row" apart from "a row with no home" | `server/src/coord/ledgersStore.ts`, beside `goalsFor`; a `CoordStore` method of its own delegates to it, as `CoordStore#goalsFor` does | L3 | C5 |
 | Wiring the facts function into the Docs plugin | `server/src/server.ts`, through `composeDocs`, beside the Docs settings functions | L4 | K |
 | The route: parse, gate, cache, flight, the split, the scan, the decision and the lookups | `server/src/docs/routes.ts` | L4 | C9 |
 | The client method | `pwa/src/lib/api.ts` | L3 | K |
@@ -746,7 +789,9 @@ route. It answers one of four things:
 - `{ state: 'unrecorded' }`;
 - `{ state: 'unreadable' }`;
 - `{ state: 'unavailable' }`, when `server.ts` builds the Docs plugin with no coordination store. This is the port's
-  default, as `DOCS_SETTINGS_UNAVAILABLE` is the settings port's. It decides as `unrecorded` does (§4.3 row 11, and no
+  default, as `DOCS_SETTINGS_UNAVAILABLE` is the settings port's. Since `ports.ts` exports no value, the default is a
+  constant in `shared/docs.ts`, as that one is in `shared/docsTracker.ts`, and `routes.ts` falls back to it. It
+  decides as `unrecorded` does (§4.3 row 11, and no
   pin), and the answer's `facts` word keeps it apart.
 
 The pin is applied only when the row's home is null or the asked project, so a slug recorded for another project never
@@ -797,10 +842,13 @@ drawn by the tree view's rows, so there is one row renderer.
   `title`) carry the path.
 - **The key mark** is a badge with the word "Key", never a colour alone. Key rows lead their group. A ledger or a task
   note is never key (N15).
-- **A row not on the default branch** carries a badge "on {branch}" and opens at that branch's `?ref=`. An `unchecked`
-  row carries "not on the default branch" and opens the default address, where wave 88's fallback takes over. A
-  `default-carries` row carries "on the default branch; Refresh to list it". An `unmeasured` row carries "not on the
-  default branch; other branches could not be checked".
+- **A row whose `onDefault` is `no`** carries the badge "not on the default branch" in any view, a `list-ref` row
+  included, and still opens as its `where` word says. Beside it, a `branch` row carries "on {branch}" and opens at that
+  branch's `?ref=`; an `unchecked` row opens the default address, where wave 88's fallback takes over; an `unmeasured`
+  row adds "other branches could not be checked". A switched-off row's note says the same in its own words. A
+  `default-carries` row (`onDefault` `yes`) carries "on the default branch; Refresh to list it".
+- **When `onDefault` is `unmeasured`**, the row carries no such mark, and the list says once, under the count: "The
+  default branch could not be read, so rows are not compared with it."
 - **A switched-off row** (`nowhere`) is `docs-row docs-row-off` with its note: "Not on any branch of this repository."
   It is not a link and takes no focus. Screen readers read its note.
 - **The count** heads the list: "{count} documents · {k} key", with "Showing {listed} of {count}" when cut, and "at
@@ -813,7 +861,7 @@ Desk, 1280 px, on the Docs page
 ┌───────────────────────────────────────────────────────────────────────────────┐
 │ ‹ project-a › programmes › programme-a      default · 1a2b3c4 · fetched 2 min │
 │ Programme a                                                                   │
-│ 23 documents · 2 key                                                          │
+│ 24 documents · 2 key                                                          │
 │                                                                               │
 │ Specs 6                                                                       │
 │   Docs programme documents          2026-12-03   Key                          │
@@ -821,6 +869,7 @@ Desk, 1280 px, on the Docs page
 │   Old idea                          2026-11-02   not on the default branch    │
 │ Plans 4                                                                       │
 │   Docs programme documents          2026-12-04   Key   on ws/a                │
+│                                                  not on the default branch    │
 │ Notes 13                                                                      │
 │   Programme a (the ledger)                                                    │
 │   w94 programme documents design                                              │
@@ -829,7 +878,8 @@ Desk, 1280 px, on the Docs page
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
 *Sketch 1. At a desk the list sits in the reader's text column, under the head. The breadcrumbs are `docsCrumbs`' own;
-the head names the programme. A row's marks follow its date on the same line. The ledger leads Notes but is not key.*
+the head names the programme. A row's marks follow its date, and wrap under it when they are long. The plan on `ws/a`
+is not on the default branch, so it carries both marks. The ledger leads Notes but is not key.*
 
 ```text
 900 px, in the drawer                      Phone, 390 px, in the drawer (at rest)
@@ -837,14 +887,15 @@ the head names the programme. A row's marks follow its date on the same line. Th
 │ Programme a      Expand    Close ✕   │   │ ░ session (dimmed)       │
 │ ‹ Previous                           │   ├━━━━━━━━ handle ━━━━━━━━━━┤
 │ ‹ programmes › programme-a · 1a2b3c4 │   │ Programme a  Expand  ✕   │
-│ 23 documents · 2 key                 │   │ ‹ … › programme-a        │
-│ Specs 6                              │   │ 23 documents · 2 key     │
+│ 24 documents · 2 key                 │   │ ‹ … › programme-a        │
+│ Specs 6                              │   │ 24 documents · 2 key     │
 │   Docs programme documents  Key      │   │ Specs 6                  │
 │   2026-12-03                         │   │   Docs programme         │
 │   Docs absent path branch …          │   │   documents              │
 │ Plans 4                              │   │   2026-12-03 · Key       │
 │   Docs programme documents  Key      │   │ Plans 4                  │
 │   2026-12-04 · on ws/a               │   │   …                      │
+│   not on the default branch          │   │                          │
 └──────────────────────────────────────┘   └──────────────────────────┘
 ```
 *Sketch 2. Narrower, the date and the marks wrap under the title, as a tree row already wraps. In the drawer, Previous
@@ -897,7 +948,8 @@ This section is the card's interface only. The card itself belongs to the deskto
 ## 8. Security and privacy
 
 A ledger is text a session wrote, on any branch. The read treats it as data and acts only on what the scan, the
-resolver, the path gate and the listing prove.
+resolver, the path gate and the listing prove. Once committed or listed, it is repository content, which the file read
+already serves, so the answer is exempt from the session-text mask as every Docs read is (§5.1).
 
 | The read never | Wall |
 |---|---|
@@ -933,9 +985,9 @@ the reader's. The card's own work is the desktop polish programme's, after wave 
 
 | Wave | What lands | What it proves |
 |---|---|---|
-| 1. The seventh section | The `DOC_SECTIONS` row and the table of section words; `--sections v3` on the three listing reads, their builders and flight keys; `docSectionTakesComments` and its three askers; `DOCS_SECTION_GATED` by word; ccd's parity line, `docs-sections-v3` and doctor's list; the Settings sentence; every file and test of §3.3 | The four box pairings, each by a test: an old server over a new fleet box (a new ccd without the argument lists, counts and walks exactly the six, so every entry passes the old server's section check); a new server over an old fleet box (no `docs-sections-v3`, so the builders add no argument and `programs` answers `unsupported`); new over new (the argument is sent, and a ledger and a task note open on the Docs page); old over old (today's tests, unchanged). The parity test is green. A `programs` path is refused `section-no-comments` (400) at the destination read and the send, and `commentOffer` offers nothing on a ledger page, with a mutation-table row that goes red when any of the three stops asking. An operator item with a code-host link to a ledger is refused `outside-doc-link`, by a test, as one line of this row |
-| 2. The read | L0 types, caps and the six words; `docsLookupPlace`, with the where route's parser calling it; `docTitle` moved to L0 and `isListedDocument`; `PROGRAMME_TEMPLATE_SLUG`; the scanner; `programmeDocSet`; the facts port, its read and its wiring; the route, its census rows, flight and cache; `no-programme-route`; both copies of `DOCS_RING_ROLES` | Every rule of §1.3 is pinned as a case of the pure decision, with the span table of §5.4. The scanner's step bound is pinned on the five hostile inputs and the largest real ledger, and its ratio at two sizes. Every row of §4.3 is pinned in order, each failure word apart, and each `where` word in its order, a find over a cut included. A leading `-` in a slug, an entry and a pin answers a word and never throws. Both views are pinned through `entryView`, a deleted, a stat-pinned and an unopenable draft ledger included, and no answer redirects to the ref in view. The lookup bound is pinned. The build's worker measures the no-row count of §1.2 through the server's own read and records it |
-| 3. The list | `programmePageOf` with the listing, `ProgrammeListView`, the words, the bar's name, the drawer's focus record | Jsdom cases for each `where` word, each row of §4.3 and each state of §6.3, a folder with notes and no ledger, and the template's name. A browser run at 1280, 900 and 390 px in the drawer and on the page: open a row, then Previous back to the list with focus on that row, in the drawer |
+| 1. The seventh section | The `DOC_SECTIONS` row and the table of section words; `--sections v3` on the three listing reads, their builders and flight keys, and the index cache's key; `docSectionTakesComments` and its three askers; `DOCS_SECTION_GATED` by word, asked by the project reads and the outside-folder file reads; ccd's parity line, `docs-sections-v3` and doctor's list; the Settings sentence; every file and test of §3.3 | The four box pairings, each by a test: an old server over a new fleet box (a new ccd without the argument lists, counts and walks exactly the six, so every entry passes the old server's section check); a new server over an old fleet box (no `docs-sections-v3`, so the builders add no argument and `programs` answers `unsupported`), and the same over an old fleet box with outside folders, where a folder's `programs` file answers `unsupported` for show, prepare and range, never `bad-section`; new over new (the argument is sent, and a ledger and a task note open on the Docs page); old over old (today's tests, unchanged). The parity test is green. A `programs` path is refused `section-no-comments` (400) at the destination read and the send, and `commentOffer` offers nothing on a ledger page, with a mutation-table row that goes red when any of the three stops asking. An operator item with a code-host link to a ledger is refused `outside-doc-link`, by a test, as one line of this row |
+| 2. The read | L0 types, caps and the six words; `docsLookupPlace`, with the where route's parser calling it; `docTitle` moved to L0 and `isListedDocument`; `PROGRAMME_TEMPLATE_SLUG`; the scanner; `programmeDocSet`; the facts port, its read and its wiring; the route, its census rows, its mask-exempt row, flight and cache; the six words' rows in `DOCS_FAILURE_HTTP` (`server/src/docs/policy.ts`) and `DOCS_FAILURE_SENTENCE` (`pwa/src/docs/docsText.ts`), with §4.3's arms in `programmeList.ts`; `no-programme-route`; both copies of `DOCS_RING_ROLES` | Every rule of §1.3 is pinned as a case of the pure decision, with the span table of §5.4. The scanner's step bound is pinned on every input of §5.4's table, the every-pass row included, and its ratio at two sizes. Every row of §4.3 is pinned in order, each failure word apart, and each `where` word in its order, a find over a cut included, and each `onDefault` word, a failed default listing under `?ref=` included. A leading `-` in a slug, an entry and a pin answers a word and never throws. Both views are pinned through `entryView`, a deleted, a stat-pinned and an unopenable draft ledger included, and no answer redirects to the ref in view. The lookup bound is pinned. The build's worker measures the no-row count of §1.2 through the server's own read and records it |
+| 3. The list | `programmePageOf` with the listing, `ProgrammeListView`, the words, the bar's name, the drawer's focus record | Jsdom cases for each `where` word and each `onDefault` mark (a `list-ref` row not on the default branch included), each row of §4.3 and each state of §6.3, a folder with notes and no ledger, and the template's name. A browser run at 1280, 900 and 390 px in the drawer and on the page: open a row, then Previous back to the list with focus on that row, in the drawer |
 | 4. The hand-over | `programmeKeyDocs`, and a note for the desktop polish coordinator with the interface of §7 and the operator's instruction-file line | The helper's cases. The card's own wave proves the card |
 
 **No box order is needed (N13).** An older server refuses a listing that names a section it does not know (§1.1), and
@@ -946,8 +998,11 @@ with `--sections v3`, and a new server asks only behind `docs-sections-v3`.
 - *New server, old fleet box:* the old ccd does not list the word, so the server sends no argument, lists six, and
   answers `unsupported` for `programs`.
 - *A rollback of either box* reaches one of those two pairings. The server reads the fleet box's capability words from
-  the agent's handshake, which a fleet rollback's restart re-measures. Until it does, a listing sent with the argument
-  to an older ccd is refused as a usage error and answers a failure word, never a wrong listing.
+  the agent's handshake, which a fleet rollback's restart re-measures, and it also re-reads them about once a minute
+  (its caps lane). Until it does, a listing sent with the argument to an older ccd is refused as a usage error and
+  answers a failure word, never a wrong listing. So the window is about a minute of failed listings, after a rollback
+  the operator chose, and no fallback is wanted: a retry without the argument would hide a real ccd fault and add a
+  second writer of the capability words.
 
 Nothing on the wire changes number, and `FLEET_PROTO` does not move.
 
@@ -965,7 +1020,7 @@ set rule itself was agreed before it (§1.3) and is not in this table.
 
 | # | Decision | Options considered | Proposed, and why | Status |
 |---|---|---|---|---|
-| N1 | Serving the programmes folder | A seventh section; the read only; move ledgers; a hidden section | A seventh section: rows must open in place, and it adds no verb and no second way to open a document | Proposed |
+| N1 | Serving the programmes folder | A seventh section; the read only; move ledgers; a hidden section | A seventh section: rows must open in place, and it adds no verb and no second way to open a document | Agreed |
 | N2 | The list's address | The folder page; a new page kind; a query key | The folder page, valid once `programs` is a section (N1) | Agreed |
 | N3 | Where the set is decided | A server read over existing reads; a new ccd verb; the browser | The server, in L1: one owner for the card and the list | Proposed |
 | N4 | How Docs learns the pinned spec | A consumer port wired over CoordStore; an import; the ledger alone | The port, asked only when needed, with four states; the pin applied only for a home that is null or this project | Agreed |
@@ -1012,6 +1067,10 @@ none - design of a reading surface of the native Docs reader programme; it ships
   gate in L0 (N18); the table of section words with today's words and an order column (N17); the listing decides the
   page, and the template is not a programme (N23); `entryView` for the ref view (N19); the read's first-match order
   (N22); the grammar's precise rules and their pinned cases; `commentOffer` as the offer's one decider (N16).
+- Fix round 3 rulings (2026-12-03): every entry carries `onDefault` (`yes`, `no`, `unmeasured`) apart from its `where`
+  word, and a `no` row is marked in any view (§1.3, §4.2, §5.2, §6.1); the outside-folder file reads gated by the word;
+  the folder tree's flight key and the index cache take the sections word; the read exempt from the mask by the Docs
+  reads' reason; a base sentence per new word; row 6's ref-in-view arm; a comment closer on the opener's line.
 
 **Waiting on you**
 - Nothing.

@@ -24,7 +24,7 @@ older specs. No source file, plan or ledger was changed. Every count below was m
   - Under `?ref=` the ledger is read at that view, drafts included: a deliberate widening.
   - The files decide; the programme row only enriches. One path gate for every path.
   - Focus on Previous is new behaviour, built in the drawer; on the page, the heading.
-  - One L0 table of section words: the tree says "Programmes", the list says "Notes".
+  - One L0 table of section words: the tree says "programmes", the list says "Notes".
   - The card's helper returns every key entry with its group, and takes no count.
 - **Ruled in fix round 2 (coordinator, 2026-12-03, on review run 4820):**
   - **No box order, by the wire rule.** ccd's three listing reads (`docs-tree`, `docs-index`, `docs-folder-read --op
@@ -39,6 +39,10 @@ older specs. No source file, plan or ledger was changed. Every count below was m
   - Under `?ref=`, `entryView` decides presence and the ledger's pin; never a redirect to the ref in view.
   - The read asks in first-match order: the view, the default listing, the lookup, the facts last.
   - `commentOffer` is the Comment offer's one decider; `section-no-comments` is 400, as `not-markdown`.
+- **Ruled in fix round 3 (coordinator, 2026-12-03, on review run 4825):**
+  - Every entry carries `onDefault` (`yes`, `no`, `unmeasured`) apart from `where`; a `no` row is marked in any view.
+  - Outside-folder file reads gated by the word; folder tree key and index cache take it (18 source files, about 30 tests).
+  - The read is mask-exempt; one base sentence per new word; row 6's ref-in-view arm; the scanner's closer and pass list.
 - **A recorded non-goal is reversed:** the original reader design said programme ledgers are not addressable. The
   original design, the parity spec and the absent-path fallback spec each carry a dated amendment line.
 - **For the operator:** their own instruction file outside this repository says the reader renders six sections. It
@@ -87,9 +91,10 @@ built from the end) was run in plain Node on this box. It counted its own steps.
 | The largest real ledger | 832,888 characters | at most 4.0 | 36 ms |
 
 The review measured the console's CommonMark library on the same shapes: `*a_` to 64 KiB took 14.2 s, and 256 KiB did
-not finish in 60 s. The prototype counted four passes. The design's bound covers all nine passes (the split, the state
-check, three tables, backtick runs, links, the span test with its encoding, the link-text clean-up): at most 9 steps per
-character plus 2 per line, pinned by step count and by a ratio of at most 2.1 between 2 MiB and 1 MiB. The review ran
+not finish in 60 s. The prototype counted four passes. The design's bound covers every pass the scanner makes (the state
+check with the indented-code read, the heading and list-item reads, three tables, backtick runs, links, the span test
+with its encoding, the link-text clean-up and the title collapse; the line split is the route's): at most 9 steps per
+character plus 2 per line, which the third review's every-pass input reached at 8.997, pinned by step count and by a ratio of at most 2.1 between 2 MiB and 1 MiB. The review ran
 the grammar against the first draft's Markdown library over all 40 files: 329 references and 219 distinct per ledger
 under both, none lost and none extra.
 
@@ -101,17 +106,17 @@ the same over the test folders; every hit read.
 
 | Kind | Where |
 |---|---|
-| Source, 17 files | `shared/docs.ts`, `shared/refusal.ts`, `shared/ledgers.ts`, `ccd/ccd`, `ccd/ccrc-doctor-checks`, `server/src/ccdargv.ts`, `server/src/docs/policy.ts`, `server/src/docs/ccdsource.ts`, `server/src/docs/routes.ts`, `server/src/coord/docCommentsPolicy.ts`, `pwa/src/docs/docsTree.ts`, `pwa/src/docs/comments/commentWords.ts`, `pwa/src/docs/DocsHead.tsx`, `pwa/src/docs/comments/DocComments.tsx`, `pwa/src/fleet/settingsText.ts`, and comments only in `server/src/docs/ports.ts` and `pwa/src/docs/FolderPages.tsx`. The search added the callers of `commentOffer`, the three listing builders and the two flight keys |
+| Source, 18 files | `shared/docs.ts`, `shared/refusal.ts`, `shared/ledgers.ts`, `ccd/ccd`, `ccd/ccrc-doctor-checks`, `server/src/ccdargv.ts`, `server/src/docs/policy.ts`, `server/src/docs/ccdsource.ts`, `server/src/docs/cache.ts`, `server/src/docs/routes.ts`, `server/src/coord/docCommentsPolicy.ts`, `pwa/src/docs/docsTree.ts`, `pwa/src/docs/comments/commentWords.ts`, `pwa/src/docs/DocsHead.tsx`, `pwa/src/docs/comments/DocComments.tsx`, `pwa/src/fleet/settingsText.ts`, and comments only in `server/src/docs/ports.ts` and `pwa/src/docs/FolderPages.tsx`. The search added the callers of `commentOffer`, the three listing builders, the three listing flight keys and the index cache |
 | Derived, no edit | `DOC_SECTION_SLUGS`, `DOCS_SECTION_RE_BODY`, `isDocsSection`, `resolveDocRef`, the helper's `LS_SECTION_BYTES` and `TREE_SECTION_ORDER` |
-| Tests, wave 1 | `docs-shared`, `docs-grammar`, `docs-parity`, `ccd-archive` with `ccdCapTokens.ts`, `ccd-docs-tree`, `ccd-docs-folder-read`, `ccd-docs-index` with `docsIndexFixtures.ts`, `docs-source-w5b`, `ccrc-doctor-caps-reader`, `ccrc-doctor-exposure`, `secret-mask`, `capsupported`, the argv builders' tests, pwa `docs-tree`, `docs-screen`, `docs-sections`, `docs-comments-words`, and new cases in the comment doors' and the item-link tests |
-| Tests, wave 2 | the failure-word pins (`docs-shared` "71 distinct words, 53 ccd and 18 server" to 77, 53 and 24; `docs-policy`; pwa `docs-failures`), `box-token-census` (twenty-one to twenty-two Docs doors), `auth-gate` (21 to 22, and `ROUTES.length` 389 to 390), and both copies of `DOCS_RING_ROLES` (`single-definition/docs-ring`, `rings/ring.ts`) |
-| Read, left alone | `ccd-docs-where`, `docs-policy` and pwa `docs-folders` (a case title only), `single-definition/docs-l0` (a control sample) |
+| Tests, wave 1 | `docs-shared`, `docs-grammar`, `docs-parity`, `ccd-archive` with `ccdCapTokens.ts`, `ccd-docs-tree`, `ccd-docs-folder-read`, `ccd-docs-index` with `docsIndexFixtures.ts`, `docs-source-w5b`, `ccrc-doctor-caps-reader`, `ccrc-doctor-exposure`, `secret-mask`, `capsupported`, `docs-policy` and `docs-cache` (the flight keys), `consolidationCensus.ts` (the three listing calls), the argv builders' tests, pwa `docs-tree`, `docs-screen`, `docs-sections`, `docs-comments-words`, and new cases in the comment doors' and the item-link tests |
+| Tests, wave 2 | the failure-word pins (`docs-shared` "71 distinct words, 53 ccd and 18 server" to 77, 53 and 24; `docs-policy`; pwa `docs-failures`), `box-token-census` (twenty-one to twenty-two Docs doors), `auth-gate` (21 to 22, and `ROUTES.length` 389 to 390), both copies of `DOCS_RING_ROLES` (`single-definition/docs-ring`, `rings/ring.ts`, held equal by `rings/outward-edges`), and `secret-mask`'s exempt row for the read |
+| Read, left alone | `ccd-docs-where` and pwa `docs-folders` (a case title only), `single-definition/docs-l0` (a control sample) |
 | Rules pages | None of `CLAUDE.md`, `README.md` or the skills says six |
 
 ### Counts per option
 
 | Option | Touches | Method |
 |---|---|---|
-| A seventh section | 17 source files and about 28 test files across waves 1 and 2; no new verb or route to open a file | The search above |
+| A seventh section | 18 source files and about 30 test files across waves 1 and 2; no new verb or route to open a file | The search above |
 | The read only | A new verb with its word, whitelist row and argv; a second file route; a page kind for a note with no section | Read |
 | A new page kind for the address | About 80 to 130 kind branches in 17 to 21 files | `.kind === '<kind>'` or `case '<kind>':` for the four page kinds over `pwa/src` and `shared/docs.ts`: 81 in 17 files; the review's wider match 89 in 17; a crude match of every kind comparison up to 128 in 21 |
