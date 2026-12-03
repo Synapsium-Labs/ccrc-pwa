@@ -6,12 +6,24 @@
 // and the COMMITTED files only (a draft, an untracked file and the checkout's own path are never carried, ruled by call 3110:
 // committed content only); the projects view keeps each index row's name, state, origin, default branch and section counts.
 // Nothing is added that the reader did not answer.
+//
+// WHAT A VIEW MARKS (review 4837 F1). Every free-text field a session, the operator or a document wrote is handed out as the
+// board's `UntrustedText`, through the board's own constructor (`overlordBoard.ts#untrusted`): one mark, never a second. The
+// markers below are the only place the doors turn a reader's view into their answer's.
 import { READ_SCOPE_MAX_CHARS } from '../../../shared/operatorMessages.js';
 import { contentClass, type DocContentClass, type DocsIndexOk, type DocSectionSlug, type DocsTreeOk } from '../../../shared/docs.js';
+import type { NotifyEvent } from '../../../shared/api.js';
+import type { ItemView } from '../../../shared/ledgers.js';
+import type { LandingEntry, LandingLineView, LandingOrder, LandingRecoverySubject } from '../../../shared/landingLine.js';
+import type { ProgrammeHistoryEntry } from '../../../shared/programmeLifecycle.js';
+import type { UntrustedText } from '../../../shared/overlordBoard.js';
 import {
-  OVERLORD_DOCS_FILE_WORDS, OVERLORD_FEED_DEFAULT_LIMIT, OVERLORD_FEED_MAX_LIMIT, type OverlordDocsFile, type OverlordDocsFileWord,
-  type OverlordDocsProject, type OverlordDocsRef,
+  OVERLORD_DOCS_FILE_WORDS, OVERLORD_DOCS_TEXT_MAX_JSON_BYTES, OVERLORD_FEED_DEFAULT_LIMIT, OVERLORD_FEED_MAX_LIMIT,
+  type OverlordDocsFile, type OverlordDocsFileWord, type OverlordDocsProject, type OverlordDocsRef, type OverlordFeedEvent,
+  type OverlordItemView, type OverlordLandingEntry, type OverlordLandingOrder, type OverlordLandingView, type OverlordRecoverySubject,
+  type OverlordStoryLine,
 } from '../../../shared/overlordReaders.js';
+import { untrusted } from './overlordBoard.js';
 
 /** The content classes the file view serves as text. A raster, an SVG, a PDF or anything else is not read as text. */
 const TEXT_CLASS: Readonly<Record<DocContentClass, boolean>> = {
@@ -76,3 +88,63 @@ export function feedQueryOf(q: unknown):
   const program = typeof p === 'string' && p.trim() !== '' ? p.trim() : null;
   return { ok: true, limit, program };
 }
+
+// ── the marks (review 4837 F1) ──────────────────────────────────────────────────────────────────────────────────────
+
+const UTF8 = new TextEncoder();
+/** Whether a file view's text, escaped as the answer's JSON string, fits below the door process's buffer (review 4837 A1). */
+export const docsTextFits = (text: string): boolean => UTF8.encode(JSON.stringify(text)).length <= OVERLORD_DOCS_TEXT_MAX_JSON_BYTES;
+
+/** A document's text, marked. */
+export const markedDocText = (text: string): UntrustedText => untrusted('document-text', text);
+
+const itemText = (t: string): UntrustedText => untrusted('item-text', t);
+const itemTextOrNull = (t: string | null): UntrustedText | null => (t === null ? null : itemText(t));
+/** The item door's view: the console's item view with its title, why, steps, options, recommendation, answer, note and history
+ *  notes marked; every other field as the console's view holds it. */
+export function markedItem(v: ItemView): OverlordItemView {
+  return {
+    ...v,
+    title: untrusted('item-title', v.title), why: itemText(v.why), how: v.how.map(itemText),
+    options: v.options === null ? null : v.options.map(itemText), recommendedWhy: itemTextOrNull(v.recommendedWhy),
+    answer: itemTextOrNull(v.answer), note: itemTextOrNull(v.note),
+    history: v.history.map((h) => ({ ...h, note: itemTextOrNull(h.note) })),
+  };
+}
+
+/** The story door's lines: each actor a session name, a programme line's why and detail story text (the detail, any JSON the
+ *  store held, as its JSON text; none stays null). */
+export function markedStory(lines: readonly ProgrammeHistoryEntry[]): OverlordStoryLine[] {
+  return lines.map((l): OverlordStoryLine => (l.source === 'run'
+    ? { ...l, actor: untrusted('session-name', l.actor) }
+    : { ...l, actor: untrusted('session-name', l.actor), why: untrusted('story-text', l.why),
+        detail: l.detail === null || l.detail === undefined ? null : untrusted('story-text', JSON.stringify(l.detail)) }));
+}
+
+const markedEntry = (e: LandingEntry): OverlordLandingEntry => ({ ...e, setBy: untrusted('session-name', e.setBy) });
+function markedOrder(o: LandingOrder): OverlordLandingOrder {
+  return o.paused
+    ? { ...o, order: o.order.map(markedEntry) }
+    : { ...o, order: o.order.map(markedEntry), head: o.head === null ? null : markedEntry(o.head) };
+}
+function markedSubject(s: LandingRecoverySubject): OverlordRecoverySubject {
+  return {
+    ...s,
+    creation: s.creation.kind === 'recorded'
+      ? { ...s.creation, claim: { ...s.creation.claim, setBy: untrusted('session-name', s.creation.claim.setBy) } } : s.creation,
+    authority: s.authority.kind === 'set'
+      ? { kind: 'set', value: { ...s.authority.value, setBy: untrusted('session-name', s.authority.value.setBy) } } : s.authority,
+  };
+}
+/** The landing door's view: the one read's view with every setter marked (its entries', its order's and its recovery's). */
+export function markedLanding(v: LandingLineView): OverlordLandingView {
+  const { recovery, ...rest } = v;
+  return {
+    ...rest, entries: v.entries.map(markedEntry), order: markedOrder(v.order),
+    ...(recovery === undefined ? {} : { recovery: { ...recovery, subjects: recovery.subjects.map(markedSubject) } }),
+  };
+}
+
+/** The feed door's events: each title and body marked. */
+export const markedFeed = (events: readonly NotifyEvent[]): OverlordFeedEvent[] =>
+  events.map((e) => ({ ...e, title: untrusted('feed-text', e.title), body: untrusted('feed-text', e.body) }));

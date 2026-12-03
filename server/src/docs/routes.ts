@@ -428,6 +428,9 @@ export function overlordDocsReadOver(readers: DocsNodes<DocsReader>, lanes: Docs
       return { ok: true, answer: run.value.answer };
     },
     file: async (project, pin, signal) => {
+      // The port takes a committed pin only. A draft pin handed in all the same is never read: the pinned read would answer a
+      // draft whose bytes equal its head, and this door serves committed content only (review 4837 F2).
+      if ((pin as DocPin).kind !== 'committed') return { ok: false, failure: 'draft-uncommitted' };
       const r = await pinned.read(project, pin, signal);
       return r.ok ? { ok: true, text: r.text } : { ok: false, failure: r.word };
     },

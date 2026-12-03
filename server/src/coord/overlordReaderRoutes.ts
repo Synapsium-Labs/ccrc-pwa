@@ -19,16 +19,21 @@
 // attributed served read. The one-item and story reads serve a forger more than the console's own reads would (held items; any
 // programme's story): that residual is accepted in Table 3.8a's "Identity abuse" row, bounded by the ledger and the ceilings.
 //
-// WHAT EACH WITHHOLDS, AS ITS READER DOES. Documents: committed content only, at the default branch or a named pushed branch by
-// the Docs reader's own ref rule (ruled by call 3110), never a draft, never an outside folder, nothing past the reader's cap, and
-// text documents only. An item: a secret item's metadata, never a value (`viewOfItem`'s own). The feed: masked as `GET /api/feed`
-// masks it. Every answer is masked again by the one answer hook (the `GET`s are in `MASKED_GET_ROUTES`; the `POST` is a write).
+// WHAT EACH WITHHOLDS, AS ITS READER DOES. Documents: committed content only, at the default branch or a named branch, the newer
+// of the local and the origin branch by the Docs reader's own ref rule (ruled by call 3110; review 4837 A2), never a draft, never
+// an outside folder, nothing past the reader's cap or past what the door process's buffer holds once escaped (A1), and text
+// documents only. An item: a secret item's metadata (whether it is set and when, and a masked tail), never a value
+// (`viewOfItem`'s own). The feed: masked as `GET /api/feed` masks it. Every answer is masked again by the one answer hook (the
+// `GET`s are in `MASKED_GET_ROUTES`; the `POST` is a write).
+//
+// WHAT EACH MARKS (spec C94; review 4837 F1). Every text a session, the operator or a document wrote reaches the main thread as
+// the board's `UntrustedText`, through the markers of `overlordReaders.ts`, never a bare string.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { refuseRoute } from '../refuse.js';
 import type {
   OverlordDocsAnswer, OverlordDocsRequest, OverlordFeedAnswer, OverlordItemAnswer, OverlordLandingAnswer, OverlordStoryAnswer,
 } from '../../../shared/overlordReaders.js';
-import { OVERLORD_DOCS_NOT_TEXT, readOverlordDocsRequest } from '../../../shared/overlordReaders.js';
+import { OVERLORD_DOCS_NOT_TEXT, OVERLORD_DOCS_TOO_LARGE, readOverlordDocsRequest } from '../../../shared/overlordReaders.js';
 import type { DocSectionSlug, DocsRefSpec } from '../../../shared/docs.js';
 import type { ItemView } from '../../../shared/ledgers.js';
 import { MAIL_TOKEN_HEADER, checkMailToken, type BoxTokenHolder } from './token.js';
@@ -37,7 +42,8 @@ import { TOKEN_DETAIL, callerOf, overlordRow } from './overlordInboxRoutes.js';
 import type { ReadComposed, runOverlordRead } from './overlordRead.js';
 import type { OverlordDocsRead } from './overlordReaderPorts.js';
 import {
-  boundedScope, docsFileWord, docsProjectsOf, docsRefOf, docsScope, docsTreeFiles, feedQueryOf, isTextDocument,
+  boundedScope, docsFileWord, docsProjectsOf, docsRefOf, docsScope, docsTextFits, docsTreeFiles, feedQueryOf, isTextDocument,
+  markedDocText, markedFeed, markedItem, markedLanding, markedStory,
 } from './overlordReaders.js';
 import { parseDocsApiQuery, parseDocsProjectParam } from '../docs/policy.js';
 import { landingLineRead, type LandingLineRead } from './landingRead.js';
@@ -170,8 +176,11 @@ export function registerOverlordReaderRoutes(app: FastifyInstance, deps: Overlor
         const file = await docs.file(judged.project, { kind: 'committed', commit: ref.commit, servedRef: ref.served,
           section: judged.section, path: judged.path }, ac.signal);
         if (!file.ok) return failed(file.failure);
+        // A document under the reader's cap whose escaped text would still overflow the door process's buffer is too large
+        // here, with no text (review 4837 A1).
+        if (!docsTextFits(file.text)) return failed(OVERLORD_DOCS_TOO_LARGE);
         const body: OverlordDocsAnswer = { ok: true, view: 'file', at, project: judged.project, ref, section: judged.section,
-          path: judged.path, text: file.text };
+          path: judged.path, text: markedDocText(file.text) };
         return { kind: 'rows', body, scope, count: 1 };
       },
     });
@@ -199,7 +208,7 @@ export function registerOverlordReaderRoutes(app: FastifyInstance, deps: Overlor
         const at = r.now();
         const view = item(id, at);
         if (view === null) return { kind: 'refuse', word: 'unknown-item', detail: `no item ${id}`, scope, outcome: 'unknown-item' };
-        const body: OverlordItemAnswer = { ok: true, at, item: view };
+        const body: OverlordItemAnswer = { ok: true, at, item: markedItem(view) };
         return { kind: 'rows', body, scope, count: 1 };
       },
     });
@@ -224,7 +233,7 @@ export function registerOverlordReaderRoutes(app: FastifyInstance, deps: Overlor
       compose: (): ReadComposed => {
         const history = story(slug);
         if (history === null) return { kind: 'refuse', word: 'unknown-programme', detail: `no programme ${slug}`, scope, outcome: 'unknown-programme' };
-        const body: OverlordStoryAnswer = { ok: true, at: r.now(), slug, history };
+        const body: OverlordStoryAnswer = { ok: true, at: r.now(), slug, history: markedStory(history) };
         return { kind: 'rows', body, scope, count: history.length };
       },
     });
@@ -252,7 +261,7 @@ export function registerOverlordReaderRoutes(app: FastifyInstance, deps: Overlor
         const read = landing(q.project, q.pr, at);
         // The landing read's own refusal word and remedy, as `GET /api/landing` answers them (its status is the word's own).
         if (!read.ok) return { kind: 'refuse', word: read.error, extra: { recovery: read.recovery }, scope, outcome: read.error };
-        const body: OverlordLandingAnswer = { ok: true, at, ...read.view };
+        const body: OverlordLandingAnswer = { ok: true, at, ...markedLanding(read.view) };
         return { kind: 'rows', body, scope, count: read.view.entries.length };
       },
     });
@@ -277,7 +286,7 @@ export function registerOverlordReaderRoutes(app: FastifyInstance, deps: Overlor
       door: 'feed', pass: g, row: overlordRow('feed'), unfenced: true,
       compose: (): ReadComposed => {
         const events = feed(q.program, q.limit);
-        const body: OverlordFeedAnswer = { ok: true, at: r.now(), program: q.program, events };
+        const body: OverlordFeedAnswer = { ok: true, at: r.now(), program: q.program, events: markedFeed(events) };
         return { kind: 'rows', body, scope, count: events.length };
       },
     });

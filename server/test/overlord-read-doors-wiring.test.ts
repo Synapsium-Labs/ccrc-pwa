@@ -43,6 +43,12 @@ import { ID_GATE_TOKEN, recorder, seedRow } from './idGateFixture.js';
 import { testDeps } from './helpers.js';
 import { confirm, designateLive, restoreRigHooks, rig, rung, type Rig } from './overlordRestoreRig.js';
 import { mkTmp } from './tmpHelpers.js';
+import type { Runner } from '../src/exec.js';
+import type { FleetWatcher } from '../src/watch.js';
+import type { FleetState } from '../src/fleetstate.js';
+import { DOCS_CAP } from '../src/ccdargv.js';
+import { indexOk, line, PWA_HEADERS } from './docsRouteHelpers.js';
+import { controlRead, landingStoreOver } from './landingFixture.js';
 
 // The server reads `SERVER_CAPS` per call through one imported binding. This mock hands it ONE array this file edits (the real
 // words, copied), so a case can add `overlord-v1` and remove it again.
@@ -95,6 +101,8 @@ afterEach(async () => {
 
 interface World {
   app: FastifyInstance; r: Rig; coord: CoordStore; home: string; projectsRoot: string;
+  /** The deps the server was built over: a case may set `fleetState` on it, which the Docs plugin reads per call. */
+  deps: Deps;
   /** Rows of the private store's read ledger, in order. */
   ledger: () => { door: string; caller: string; scope: string; count: number; outcome: string }[];
   /** How many times the server listed the projects root. */
@@ -124,11 +132,11 @@ function liveGeneration(coord: CoordStore): GenRow {
 }
 
 /** The real server over a fixture HOME with the Overlord designated and every gate fact standing, unless `withCoord` is false. */
-async function world(o: { withCoord?: boolean; masker?: SecretMasker } = {}): Promise<World> {
+async function world(o: { withCoord?: boolean; masker?: SecretMasker; run?: Runner; watcher?: FleetWatcher } = {}): Promise<World> {
   const home = mkTmp('ccrc-read-doors-home-');
   mkdirSync(path.join(home, '.cc-sessions'), { recursive: true });
   for (const id of [BODY, OTHER]) seedRow(home, id, { uuid: uuidOf(id), project: 'project-a', generation: INC });
-  const base = testDeps(home, recorder().run);
+  const base = testDeps(home, o.run ?? recorder().run);
   const projectsRoot = base.cfg.projectsRoot;
   mkdirSync(path.join(projectsRoot, 'project-a'), { recursive: true });
   let walkCount = 0;
@@ -137,7 +145,8 @@ async function world(o: { withCoord?: boolean; masker?: SecretMasker } = {}): Pr
   opened.push(storeDb);
   const operatorModel = new OperatorModelStore(storeDb, issuer());
   const r = rig();
-  const coord = new CoordStore(r.db);
+  // With the landing journal production composes, boot-replayed as `index.ts` does, so the landing door reads an open fence.
+  const coord = landingStoreOver(r.db, r.dbPath);
   let over: Partial<Deps> = {};
   if (o.withCoord !== false) {
     designateLive(r, BODY, INC);
@@ -149,12 +158,13 @@ async function world(o: { withCoord?: boolean; masker?: SecretMasker } = {}): Pr
     expect(rung(r, 'off', 'chat')).toMatchObject({ ok: true });
     over = { coord, overlordAuthority: r.journal, overlordAuthorityGuard: r.guard, overlordRestore: r.state, ladderInputs: LIFTED };
   }
-  const server = await buildServer({ ...base, io, time: fakeTime({ wallMs: NOW }).ports, mailToken: ID_GATE_TOKEN, operatorModel,
-    ...(o.masker === undefined ? {} : { masker: o.masker }), ...over });
+  const deps: Deps = { ...base, io, time: fakeTime({ wallMs: NOW }).ports, mailToken: ID_GATE_TOKEN, operatorModel,
+    ...(o.masker === undefined ? {} : { masker: o.masker }), ...over };
+  const server = await buildServer(deps, undefined, o.watcher);
   app = server;
   await server.ready();
   return {
-    app: server, r, coord, home, projectsRoot, walks: () => walkCount,
+    app: server, r, coord, home, projectsRoot, deps, walks: () => walkCount,
     ledger: () => storeDb.prepare('SELECT door, caller, scope, count, outcome FROM read_ledger ORDER BY id').all() as never,
   };
 }
@@ -221,6 +231,106 @@ describe('GET /api/overlord/sequence, through the real server', () => {
     expect(res.statusCode, res.body).toBe(REFUSAL_STATUS.unavailable);
     expect(res.json()).toMatchObject({ ok: false, error: 'unavailable', step: '1' });
     expect(w.ledger()).toEqual([]);
+  });
+});
+
+// ── the reader doors (W2r PR 1, C94; review 4837 F2): each door's answer, its marks taken off, is the console's own read of the
+// same thing through the same server, so a reader that `server.ts` wired to another handle, control or masker reds its case.
+// The gate is the real one; the reader doors' word, `overlord-readers-v1`, is in the real `SERVER_CAPS`.
+/** An answer with every `{ trust: 'untrusted', text }` replaced by its text: what the console's reader answered. */
+const unmarked = (v: unknown): unknown => {
+  if (Array.isArray(v)) return v.map(unmarked);
+  if (typeof v !== 'object' || v === null) return v;
+  const o = v as Record<string, unknown>;
+  if (o['trust'] === 'untrusted' && typeof o['text'] === 'string') return o['text'];
+  return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, unmarked(x)]));
+};
+const reader = (w: World, url: string, who = BODY): Promise<LightMyRequestResponse> =>
+  w.app.inject({ method: 'GET', url: `${url}${url.includes('?') ? '&' : '?'}${q(who)}`, headers: H });
+const READY_FLEET: FleetState = { connected: true, downSince: null, ccdVerbs: ['caps', DOCS_CAP], rosterFp: null, build: null };
+
+describe('the reader doors, through the real server: each reads what the console\'s own read reads', () => {
+  it('docs: the projects view reads the Docs plugin\'s own lanes and index cache, so a read after the console\'s execs nothing', async () => {
+    const execs: string[][] = [];
+    const inner = recorder().run;
+    const run: Runner = async (cmd, args) => {
+      if (args.includes('docs-index')) {
+        execs.push([...args]);
+        return { ran: true, code: 0, stdout: line(indexOk({ projects: [{ project: 'project-a', state: 'ready', github: { state: 'none' } }] })), stderr: '' };
+      }
+      return inner(cmd, args);
+    };
+    const w = await world({ run });
+    w.deps.fleetState = READY_FLEET;
+    const console = await w.app.inject({ method: 'GET', url: '/api/docs/projects', headers: PWA_HEADERS });
+    expect(console.statusCode, console.body).toBe(200);
+    expect(execs).toHaveLength(1);
+    const res = await w.app.inject({ method: 'POST', url: '/api/overlord/docs', headers: H, payload: { byId: BODY, byUuid: uuidOf(BODY), view: 'projects' } });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ ok: true, view: 'projects', projects: [{ project: 'project-a', state: 'ready' }] });
+    expect(execs, 'the door read the plugin\'s cached index, not one of its own').toHaveLength(1);
+    expect(w.ledger()).toEqual([{ door: 'docs', caller: 'overlord', scope: 'projects', count: 1, outcome: 'rows' }]);
+  });
+
+  it('item: the door\'s item, its marks taken off, is the console\'s GET /api/items/:id item less the operator\'s answer marks', async () => {
+    const w = await world();
+    const id = w.coord.raiseItem({ program: 'prog-a', runId: null, raisedBy: OTHER, kind: 'decide', title: 'Pick a name', why: 'w',
+      how: ['one', 'two'], options: ['a', 'b'], neededBy: 'soon', soonLabel: null, secretSlot: null, recommended: 0,
+      recommendedWhy: 'a is shorter' }, 1_700_000_000_000);   // before both clocks: the console's route reads the wall clock
+    const console = await w.app.inject({ method: 'GET', url: `/api/items/${id}` });
+    expect(console.statusCode, console.body).toBe(200);
+    const res = await reader(w, `/api/overlord/items/${id}`);
+    expect(res.statusCode, res.body).toBe(200);
+    const { answerMarks: _marks, ...want } = (console.json() as { item: Record<string, unknown> }).item;
+    expect(unmarked((res.json() as { item: unknown }).item)).toEqual(want);
+    expect((res.json() as { item: { title: unknown } }).item.title).toEqual({ trust: 'untrusted', source: 'item-title', text: 'Pick a name' });
+  });
+
+  it('programme story: the door\'s story, its marks taken off, is the console\'s GET /api/programmes/:slug/history story', async () => {
+    const w = await world();
+    const run = w.coord.openRun({ program: 'prog-a', title: 'Programme A', project: 'project-a', wave: 1, waveOf: 2, claimedBy: OTHER });
+    if (!('id' in run)) throw new Error(`openRun refused: ${JSON.stringify(run)}`);
+    const console = await w.app.inject({ method: 'GET', url: '/api/programmes/prog-a/history' });
+    expect(console.statusCode, console.body).toBe(200);
+    const want = (console.json() as { history: unknown[] }).history;
+    expect(want.length).toBeGreaterThan(0);
+    const res = await reader(w, '/api/overlord/programmes/prog-a/story');
+    expect(res.statusCode, res.body).toBe(200);
+    const got = (unmarked((res.json() as { history: unknown }).history) as Record<string, unknown>[])
+      .map((l) => (typeof l['detail'] === 'string' ? { ...l, detail: JSON.parse(l['detail']) as unknown } : l));
+    expect(got).toEqual(want);
+  });
+
+  it('landing: the door reads the watcher\'s control snapshot, as GET /api/landing does: a proven marker absence binds inert in both', async () => {
+    let snapshot = controlRead({ lander: { ok: false, reason: 'absent' } });
+    const watcher = { stop: () => undefined, serverCapsSettled: async () => {},
+      currentLandingControl: (project: string) => (project === 'project-a' ? snapshot : undefined) } as unknown as FleetWatcher;
+    const w = await world({ watcher });
+    const console = await w.app.inject({ method: 'GET', url: '/api/landing?project=project-a', headers: H });
+    expect(console.statusCode, console.body).toBe(200);
+    const res = await reader(w, '/api/overlord/landing?project=project-a');
+    expect(res.statusCode, res.body).toBe(200);
+    const { at: _at, ...got } = res.json() as Record<string, unknown>;
+    expect(unmarked(got)).toEqual(console.json());
+    expect(got['binding']).toEqual({ mode: 'inert' });
+    // CONTROL: with no snapshot the binding is held, never inert, so the inert above is the planted control's
+    snapshot = undefined as never;
+    expect((await reader(w, '/api/overlord/landing?project=project-a')).json()).toMatchObject({ binding: { mode: 'held', reason: 'opt-in-unknown' } });
+  });
+
+  it('feed: the door\'s events, their marks taken off, are GET /api/feed\'s, masked by the server\'s own masker', async () => {
+    const masker = { maskDeep: (value: unknown) => JSON.parse(JSON.stringify(value).replaceAll('prog-secret', '[masked]')) } as SecretMasker;
+    const w = await world({ masker });
+    w.coord.recordFeedEvent('epoch-a', { seq: 1, at: NOW, kind: 'done', sessionId: OTHER, title: 'finished prog-secret', body: 'b', runId: null });
+    w.coord.recordFeedEvent('epoch-a', { seq: 2, at: NOW, kind: 'done', sessionId: OTHER, title: 'second', body: 'prog-secret body', runId: null });
+    const console = await w.app.inject({ method: 'GET', url: '/api/feed?limit=50' });
+    expect(console.statusCode, console.body).toBe(200);
+    const res = await reader(w, '/api/overlord/feed');
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.body).not.toContain('prog-secret');
+    expect(unmarked((res.json() as { events: unknown }).events)).toEqual((console.json() as { events: unknown }).events);
+    expect((res.json() as { events: { title: unknown }[] }).events.map((e) => e.title))
+      .toEqual([{ trust: 'untrusted', source: 'feed-text', text: 'finished [masked]' }, { trust: 'untrusted', source: 'feed-text', text: 'second' }]);
   });
 });
 

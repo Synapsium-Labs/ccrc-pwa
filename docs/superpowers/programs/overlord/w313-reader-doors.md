@@ -15,7 +15,8 @@ port and the door process's table, with a read-ledger line and an hourly ceiling
 Choice 3 changed. The documents door serves **committed content only**, at the project's default branch or at a pushed branch
 the caller names. Choices 1, 2 and 4 to 6 were taken as recommended. On the ref:
 
-- it goes through the Docs reader's own ref rule (`parseDocsApiQuery('tree', { ref })`), and `readTree` resolves it;
+- it goes through the Docs reader's own ref rule (`parseDocsApiQuery('tree', { ref })`), and `readTree` resolves it to the
+  newer of the local and the origin branch, so committed content is served whether or not it was pushed (review 4837 A2);
 - the file view reads a committed pin at the tree's commit and served ref (`pinnedShow`, through `overlordDocsReadOver` in
   `server/src/docs/routes.ts`), so no uncommitted or draft text is ever served;
 - the tree view lists committed `file` entries only.
@@ -81,7 +82,7 @@ These are written here and not in the spec. The spec is held by run 4783, and th
   - the client's route rows 117 to 122.
 
   Run 4783's branch moves `ROUTES` 389 to 390 and the HTTP half 386 to 387. Whichever lands second takes both: `ROUTES` 395,
-  the HTTP half 392, exempt 137, both history comments kept (its answer to packet B).
+  the HTTP half 392, exempt 137, gated 255, header 392, both history comments kept (its answer to packet B).
 
 ## Mutation rows (each made on a scratch copy, run alone, then reverted)
 
@@ -97,7 +98,7 @@ These are written here and not in the spec. The spec is held by run 4783, and th
 | The docs door-process row marked `reader: false` | `door-tools` | red: at least 6 (the reader-door rows and the readers' census) |
 | The item door serving the stored secret value beside its view | `overlord-reader-doors` | red: 1 (the sentinel found in the answer) |
 | The feed served unmasked | `overlord-reader-doors` | red: 1 |
-| The item door passing the operator's answer marks (`'answer'` in place of `'none'`) | `overlord-reader-doors` | red: 1 (the marks case, its two controls green) |
+| The item door's view built with the real answer-marks read (`answerMarksOf` over the store, in place of `'none'`) | `overlord-reader-doors` | red: 1 (the marks case, its two controls green) |
 
 ## Fix round 1 (the pull request's first run was red)
 
@@ -130,9 +131,85 @@ Two more departures came from this round:
   from `shared/overlordReaders.ts`. Its failure bodies come from `docs/policy.ts`'s producers. So no new word is quoted in
   the coordination or docs delivery files.
 
+## Fix round 2 (review 4837, call 3151)
+
+The review ruled six findings into this round. L2-1 is not in it.
+
+- **F1, `reader-doors-mark-untrusted`.** Every free-text field a session or a document wrote now reaches the main thread
+  with the board's own mark, `{ trust: 'untrusted', source, text }`, built by the board's one constructor (`untrusted`, now
+  exported from `server/src/coord/overlordBoard.ts`). No second mark was written. The marked fields are:
+  - the document text;
+  - the item's title, why, steps, options, recommendation reason, answer, note and each history note;
+  - each story line's actor, why and detail (the detail as its JSON text);
+  - the landing setter, in the entries, the order and the head, and the recovery's claim and authority values;
+  - each feed event's title and body.
+
+  Four source words join `BOARD_TEXT_SOURCE_MAP` in `shared/overlordBoard.ts`: `document-text`, `item-text`, `story-text`
+  and `feed-text` (packet G, run 4783 said yes). The markers are L1 functions in `server/src/coord/overlordReaders.ts`,
+  and the routes call them when they compose. The ports still answer the console's own views. A sentinel case per door
+  walks the answer and finds every planted string inside a mark.
+- **F2, `docs-adapter-draft-guard`.** A new suite, `overlord-docs-reader-adapter.test.ts`, runs the Docs plugin's adapter
+  over a stub reader and the node's real lanes. It pins these mappings:
+  - a committed pin passes through;
+  - a draft pin is never answered;
+  - too-large answers its own word, and a moved version answers `version-moved`, each with no text;
+  - a lane that did not run, or a requester gone before it ran, answers `docs-busy`;
+  - an index failure, and a node with no reader, answer `unknown-failure`.
+
+  The adapter itself gained one guard. `pinnedReadOver` answers a draft pin whose bytes equal its head, so the adapter now
+  refuses any pin that is not committed (`draft-uncommitted`) before it reads. The wiring suite gained one case per door,
+  through the real `buildServer`. Each answer, with its marks taken off, equals the console's own read of the same thing:
+  - docs: the projects view, after the console's read, runs no second index command, because the cache is shared;
+  - the item, against `GET /api/items/:id` less its answer marks;
+  - the story, against `GET /api/programmes/:slug/history`;
+  - landing, against `GET /api/landing`, with a watcher control that binds inert, where a missing control binds held;
+  - the feed, against `GET /api/feed`, masked by the server's masker.
+
+  The world now builds its store with the landing journal production composes, boot-replayed (`landingStoreOver`).
+- **A1, `docs-text-escaped-cap`.** The door process's client buffer is 4 MiB, now the exported `CLIENT_MAX_BUFFER_BYTES` of
+  `ccd/door-process.mjs`. The Docs reader's cap is 2 MiB of raw bytes, and JSON escaping can grow a control character
+  sixfold. So the file view now answers `too-large`, with no text, when the UTF-8 size of the JSON-escaped text passes
+  `OVERLORD_DOCS_TEXT_MAX_JSON_BYTES` (3 MiB). One test serves 1 MiB of control characters, under the reader's cap, and gets
+  `too-large` and a ledger line counting 0. Another shows that quotes and newlines past the cap are refused, while plain text
+  of the same length is served. A third pins the constants' order: the reader's cap, then the door's cap, then the buffer.
+- **A2, `docs-ref-is-the-readers-rule`.** "Pushed branch" was not the Docs reader's rule. Every text now says the door serves
+  committed content at the default branch or a named branch, read from the newer of the local and the origin copy of it.
+  That covers the plan's go text (below), the door process's tool description, the shared view words, `starting.md` and the
+  spec's capability row (packet G).
+- **A3.** `server/src/coord/landingRead.ts` names its context C5, and the pure policy list in `coord-policy-rings.test.ts`
+  gains `landingRead.ts` and `overlordReaders.ts`.
+- **L1-3.** The item door's three texts (the door process, `starting.md` and the spec row) say a secret slot answers whether
+  it is set and when, never the value.
+
+**Departure `reader-doors-six-sections-only`.** Table 3.9d's documents row reads "specs, plans, programme ledgers, the
+README, at `main` or a branch", and it names five Docs reader reads: projects, tree, file, range and history. The door serves
+what the Docs reader serves: the six sections (specs, plans, product design, conventions, vision, promise), through
+projects, tree and file only. A programme ledger under `docs/superpowers/programs/` and the README are outside the six
+sections, so the door cannot read them, and there is no range read or history read.
+
+**Spec delta for the coordinator to fold in.** In Table 3.9d's documents row:
+- "Read" becomes "Documents in the Docs reader's six sections, at the default branch or a named branch, committed content
+  only".
+- "The server's reader it would mirror" becomes "The Docs reader's projects, tree and file reads".
+- Then add a line saying that programme ledgers, the README, range and history wait until the Docs reader serves them.
+
+Mutation rows for this round (made in place, run alone, then reverted with the file tools; `git diff` showed none left):
+
+| Mutant | Suite | Result |
+|---|---|---|
+| The feed door serving its events unmarked | `overlord-reader-doors` | red: 1 (the feed marks case) |
+| The item's answer left unmarked inside `markedItem` | `overlord-reader-doors` | red: 1 (the item marks case) |
+| The A1 cap never refusing | `overlord-reader-doors` | red: 2 (the control-character and quotes cases) |
+| The adapter's draft guard never refusing | `overlord-docs-reader-adapter` | red: 1 (the draft pin case) |
+| `server.ts` handing the landing door no control (`() => undefined`) | `overlord-read-doors-wiring` | red: 1 (the landing case) |
+| `server.ts` handing the docs door a second Docs composition | `overlord-read-doors-wiring` | red: 1 (two index commands, not one) |
+
 ## Known slips
 
 - A `sed -i` edit of `server/src/coord/overlordReaderRoutes.ts`, before the briefed rule was re-read. Every later edit went
   through the file tools.
 - Packets A and A2 were copied to the programme coordinator for visibility. That was my own choice, not a brief or a tool.
   Packets now go to the holder alone.
+- Packet G was sent although its private-name scan had not cleared it. The scan's one hit was the absolute path of the
+  artifact, not the body, and the body was clean. Every later send scans the body alone and runs only when that scan
+  passes.

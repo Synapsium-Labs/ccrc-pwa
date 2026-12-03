@@ -152,7 +152,9 @@ is held (claim 8904, run 4783). See open choice 5.
 2. **The docs door's views.** (a) `projects`, `tree`, `file`; (b) also `history` and `range`. **(a)**: a decision needs to
    list and read. Range frames exist for files past the cap, and the door refuses those. A document's history can follow
    in a later piece.
-3. **RULED (call 3110): committed content only, at the default branch or at a pushed branch the caller names.** The ref
+3. **RULED (call 3110): committed content only, at the default branch or at a pushed branch the caller names.** "Pushed"
+   is not the reader's rule and no text of this PR says it (review 4837 A2): the door serves committed content from the
+   newer of the local and the origin branch, so a branch committed on the box and not yet pushed is read too. The ref
    goes through the Docs reader's own ref rule: `parseDocsApiQuery('tree', { ref })` parses it, `readTree` resolves it to
    the newer of the local and the origin branch, and its refusals are the reader's own words. No uncommitted worktree text is
    ever served: the file view reads a committed pin at the tree's commit through `pinnedReadOver`, and the tree view

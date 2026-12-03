@@ -7,18 +7,24 @@
 // URL, as the history door's search words do, ruled R7); this file is its request's ONE shape reader. The grammar of each
 // value (the project, the ref, the section and the path) is the Docs reader's own and is judged by its parsers on the server,
 // never by a second grammar here.
+//
+// TEXT A SESSION OR A DOCUMENT WROTE IS MARKED (spec C94: the main thread sees it only through the untrusted renderer; review
+// 4837 F1). Every free-text field of every answer is the board's own `UntrustedText` (`shared/overlordBoard.ts`), never a bare
+// string: a document's text, an item's title, why, steps, options, recommendation, answer, note and history notes, a story
+// line's actor, why and detail, the landing line's setters, and a feed event's title and body. Ids, words and numbers stay plain.
 import type { DocSectionSlug, DocsGithub } from './docs.js';
 import type { ItemView } from './ledgers.js';
-import type { LandingLineView } from './landingLine.js';
+import type { LandingEntry, LandingLineView, LandingOrder, LandingRecovery, LandingRecoverySubject } from './landingLine.js';
 import type { NotifyEvent } from './api.js';
 import type { ProgrammeHistoryEntry } from './programmeLifecycle.js';
+import type { UntrustedText } from './overlordBoard.js';
 
 // ── documents ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const DOCS_VIEW_MAP = {
   projects: 'the projects the Docs reader lists, each with its default branch and section counts',
-  tree: "one project's committed documents at its default branch or a named pushed branch",
-  file: 'one committed text document at its default branch or a named pushed branch',
+  tree: "one project's committed documents at its default branch or a named branch (the newer of the local and the origin branch)",
+  file: 'one committed text document at its default branch or a named branch (the newer of the local and the origin branch)',
 } as const;
 export type OverlordDocsView = keyof typeof DOCS_VIEW_MAP;
 export const OVERLORD_DOCS_VIEWS = Object.keys(DOCS_VIEW_MAP) as OverlordDocsView[];
@@ -53,6 +59,16 @@ export const OVERLORD_DOCS_NOT_TEXT: OverlordDocsRequestRefusal = 'not-a-text-do
  *  Named here for the same reason as the raster word: the deciding module (`coord/overlordReaders.ts#docsFileWord`) quotes none. */
 export const OVERLORD_DOCS_FILE_WORDS = { absent: 'absent-path', notFile: 'not-a-file' } as const;
 export type OverlordDocsFileWord = (typeof OVERLORD_DOCS_FILE_WORDS)[keyof typeof OVERLORD_DOCS_FILE_WORDS];
+/** The committed read's own word for a document past what the door serves (`DocsPinnedReadWord`'s `too-large`), named here for
+ *  the same reason (review 4837 A1). */
+export const OVERLORD_DOCS_TOO_LARGE = 'too-large' as const;
+
+/** The most a file view's text may take once escaped as a JSON string, in UTF-8 bytes (review 4837 A1). The Docs reader's
+ *  2 MiB cap bounds the bytes it reads, but escaping can multiply them (a quote or newline two bytes, a control character
+ *  six), and the door process reads the client's answer into a 4 MiB buffer (`ccd/door-process.mjs#CLIENT_MAX_BUFFER_BYTES`),
+ *  so a document whose escaped text is past this answers `too-large` with no text. 3 MiB leaves the rest of the answer, its
+ *  mark and the masker's markers room below the buffer; `overlord-reader-doors.test.ts` holds the two numbers apart. */
+export const OVERLORD_DOCS_TEXT_MAX_JSON_BYTES = 3 * 1024 * 1024;
 
 /** The longest value the door reads, in characters (a path the Docs reader serves is far shorter). */
 export const OVERLORD_DOCS_VALUE_MAX_CHARS = 1024;
@@ -111,21 +127,62 @@ export type OverlordDocsAnswer =
   | { readonly ok: true; readonly view: 'tree'; readonly at: number; readonly project: string; readonly ref: OverlordDocsRef;
       readonly files: readonly OverlordDocsFile[] }
   | { readonly ok: true; readonly view: 'file'; readonly at: number; readonly project: string; readonly ref: OverlordDocsRef;
-      readonly section: DocSectionSlug; readonly path: string; readonly text: string }
+      readonly section: DocSectionSlug; readonly path: string; readonly text: UntrustedText }
   /** The Docs reader refused or could not read: its own word, never rebuilt (a tree read's failure word, or the committed
    *  read's own four). It is a 200 that hands no document text, and its ledger line is not a served line. */
   | { readonly ok: false; readonly view: OverlordDocsView; readonly failure: string; readonly detail?: string };
 
 // ── one item, a programme's story, the landing line, the feed ─────────────────────────────────────────────────────
 
-/** `GET /api/overlord/items/:id`'s 200: the item as the console's own read builds it (`viewOfItem`), held items included. */
-export interface OverlordItemAnswer { readonly ok: true; readonly at: number; readonly item: ItemView }
+type ItemHistoryLine = ItemView['history'][number];
+/** An item as the item door serves it: the console's view (`viewOfItem`) with each text its coordinator or the operator wrote
+ *  marked. */
+export type OverlordItemView = Omit<ItemView, 'title' | 'why' | 'how' | 'options' | 'recommendedWhy' | 'answer' | 'note' | 'history'> & {
+  readonly title: UntrustedText; readonly why: UntrustedText; readonly how: readonly UntrustedText[];
+  readonly options: readonly UntrustedText[] | null; readonly recommendedWhy: UntrustedText | null;
+  readonly answer: UntrustedText | null; readonly note: UntrustedText | null;
+  readonly history: readonly (Omit<ItemHistoryLine, 'note'> & { readonly note: UntrustedText | null })[];
+};
+/** `GET /api/overlord/items/:id`'s 200: the item as the console's own read builds it, held items included, its text marked. */
+export interface OverlordItemAnswer { readonly ok: true; readonly at: number; readonly item: OverlordItemView }
+
+type StoryProgrammeLine = Extract<ProgrammeHistoryEntry, { source: 'programme' }>;
+type StoryRunLine = Extract<ProgrammeHistoryEntry, { source: 'run' }>;
+/** One story line as the story door serves it: its actor, why and detail marked (the detail, any JSON, as its JSON text). */
+export type OverlordStoryLine =
+  | (Omit<StoryProgrammeLine, 'actor' | 'why' | 'detail'> & { readonly actor: UntrustedText; readonly why: UntrustedText; readonly detail: UntrustedText | null })
+  | (Omit<StoryRunLine, 'actor'> & { readonly actor: UntrustedText });
 /** `GET /api/overlord/programmes/:slug/story`'s 200: the programme's story, oldest first (`CoordStore.programmeHistory`). */
-export interface OverlordStoryAnswer { readonly ok: true; readonly at: number; readonly slug: string; readonly history: readonly ProgrammeHistoryEntry[] }
-/** `GET /api/overlord/landing`'s 200: the landing line's one read (`landingLineRead`), as `GET /api/landing` answers it. */
-export type OverlordLandingAnswer = { readonly ok: true; readonly at: number } & LandingLineView;
-/** `GET /api/overlord/feed`'s 200: the newest events, oldest first, masked as `GET /api/feed` masks them. */
-export interface OverlordFeedAnswer { readonly ok: true; readonly at: number; readonly program: string | null; readonly events: readonly NotifyEvent[] }
+export interface OverlordStoryAnswer { readonly ok: true; readonly at: number; readonly slug: string; readonly history: readonly OverlordStoryLine[] }
+
+/** A landing entry with its setter marked. */
+export type OverlordLandingEntry = Omit<LandingEntry, 'setBy'> & { readonly setBy: UntrustedText };
+type PausedOrder = Extract<LandingOrder, { paused: true }>;
+type FlowingOrder = Extract<LandingOrder, { paused: false }>;
+export type OverlordLandingOrder =
+  | (Omit<FlowingOrder, 'order' | 'head'> & { readonly order: readonly OverlordLandingEntry[]; readonly head: OverlordLandingEntry | null })
+  | (Omit<PausedOrder, 'order'> & { readonly order: readonly OverlordLandingEntry[] });
+type RecoveryCreation = LandingRecoverySubject['creation'];
+type RecoveryAuthority = LandingRecoverySubject['authority'];
+/** A recovery subject with the setters of its recorded claim and its authority marked. */
+export type OverlordRecoverySubject = Omit<LandingRecoverySubject, 'creation' | 'authority'> & {
+  readonly creation: Exclude<RecoveryCreation, { kind: 'recorded' }>
+    | (Omit<Extract<RecoveryCreation, { kind: 'recorded' }>, 'claim'> & { readonly claim: Omit<Extract<RecoveryCreation, { kind: 'recorded' }>['claim'], 'setBy'> & { readonly setBy: UntrustedText } });
+  readonly authority: Exclude<RecoveryAuthority, { kind: 'set' }>
+    | { readonly kind: 'set'; readonly value: Omit<Extract<RecoveryAuthority, { kind: 'set' }>['value'], 'setBy'> & { readonly setBy: UntrustedText } };
+};
+/** The landing line as the landing door serves it: the one read's view (`landingLineRead`), every setter marked. */
+export type OverlordLandingView = Omit<LandingLineView, 'entries' | 'order' | 'recovery'> & {
+  readonly entries: readonly OverlordLandingEntry[]; readonly order: OverlordLandingOrder;
+  readonly recovery?: Omit<LandingRecovery, 'subjects'> & { readonly subjects: readonly OverlordRecoverySubject[] };
+};
+/** `GET /api/overlord/landing`'s 200: the landing line's one read, as `GET /api/landing` answers it, its setters marked. */
+export type OverlordLandingAnswer = { readonly ok: true; readonly at: number } & OverlordLandingView;
+
+/** A feed event with its title and body marked. */
+export type OverlordFeedEvent = Omit<NotifyEvent, 'title' | 'body'> & { readonly title: UntrustedText; readonly body: UntrustedText };
+/** `GET /api/overlord/feed`'s 200: the newest events, oldest first, masked as `GET /api/feed` masks them, their text marked. */
+export interface OverlordFeedAnswer { readonly ok: true; readonly at: number; readonly program: string | null; readonly events: readonly OverlordFeedEvent[] }
 
 /** The feed door's page: `limit` absent reads this many; past the most it reads the most. */
 export const OVERLORD_FEED_DEFAULT_LIMIT = 50;

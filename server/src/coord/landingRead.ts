@@ -1,5 +1,5 @@
 // The landing line's ONE read (Overlord W2r PR 1, plan 2026-12-03-overlord-reader-doors.md, Task T0, open choice 6). Ring L3,
-// context C4. `GET /api/landing` (the console's and `ccrc-api landing show`'s read) and the Overlord's landing reader door
+// context C5 (the context map gives `coord/**` to C5; review 4837 A3). `GET /api/landing` (the console's and `ccrc-api landing show`'s read) and the Overlord's landing reader door
 // (`overlordReaderRoutes.ts`) both call it, so one view of the line has one composition. The composition moved here unchanged
 // from the route: the store's read, then `landingReadView` (L1) over the watcher's control snapshot and the caller's `nowMs`,
 // then `landingViewOf` (L1). It decides nothing of its own and writes nothing; a store that cannot be read answers its own
