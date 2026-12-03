@@ -170,6 +170,21 @@ describe('each state in words', () => {
     expect(document.querySelector('[data-kit-gateway-oauth]')).toBeNull();
   });
 
+  it('a lane answer with no list of lanes draws the page and keeps the fallback line (landing fix of #4090: the page threw)', async () => {
+    servicesSpy.mockResolvedValue(services([svc({ homes: { n: 1, m: 2, unmeasured: 0 } })]));
+    laneSpy.mockResolvedValue({} as never);
+    const errors: unknown[] = [];
+    const onError = (e: ErrorEvent): void => { errors.push(e.error); };
+    window.addEventListener('error', onError);
+    try {
+      render(<KitScreen stepUpDeps={{ client: client() }} />);
+      await settle();
+    } finally { window.removeEventListener('error', onError); }
+    expect(errors).toEqual([]);
+    expect(document.querySelectorAll('[data-kit-service]')).toHaveLength(1);
+    expect(document.querySelector('[data-kit-service-homes]')).not.toBeNull();
+  });
+
   it('a read with no view says so in words and draws no row', async () => {
     servicesSpy.mockResolvedValue({ kind: 'refused', word: 'auth-off' });
     laneSpy.mockResolvedValue({ lanes: [] });

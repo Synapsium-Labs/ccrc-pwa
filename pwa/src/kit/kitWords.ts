@@ -12,6 +12,7 @@
 // order, the picker's choices and the sentences.
 import { FLEET_ROLE_NAMES } from '../../../shared/fleetRoles';
 import { GATEWAY_SERVICE_PACKAGES, isGatewayServicePackage } from '../../../shared/gateway';
+import { KIT_GATEWAY_OAUTH_LANE } from '../../../shared/lane-arm';
 import {
   CATALOG_OUTCOME_PREFIX, CCRC_PACKAGE_STATES, KIT_CCRC_PACKAGE, KIT_LAUNCH_WORDS, TOOL_ERROR_OUTCOME, KIT_REFUSALS, KIT_SOURCE_KINDS, reviveKitLaunchView, reviveKitPinView, roleLayersHeldOf, type DriftCcrcPackage, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEntry, type KitLayer,
   type KitLaunchView, type KitLaunchWord, type KitPackage, type KitPackageParts, type KitPinCheck, type KitPinView, type KitRefusal, type KitSeedAnswer, type KitSource, type KitSourceKind,
@@ -893,3 +894,19 @@ export function servicesAnswerOf(body: unknown): KitServicesAnswer | null {
 }
 
 export const readKitServices = (status: number, body: unknown): KitRead<KitServicesAnswer> => readKit(status, body, servicesAnswerOf);
+
+/** Where the OAuth services' gateway lane stands, as the Services part reads it: `live` or `shadow` from the lane's row, `absent`
+ *  when the answer lists lanes but none is this one, `unread` when the read failed or its answer is not a list of lanes (an older or
+ *  shape-wrong answer, landing fix of #4090: the page threw on one), `pending` until it answers. Only `live` hides the fallback
+ *  line, so nothing is hidden on a guess. */
+export type OauthLane = 'pending' | 'live' | 'shadow' | 'absent' | 'unread';
+
+/** The lane-arm answer (`GET /api/coord/lane-arm`, read unchecked) as an {@link OauthLane}. Never throws on any input. */
+export function oauthLaneOf(body: unknown): Exclude<OauthLane, 'pending'> {
+  const lanes = isRecord(body) ? body['lanes'] : undefined;
+  if (!Array.isArray(lanes)) return 'unread';
+  const row: unknown = lanes.find((l: unknown) => isRecord(l) && l['lane'] === KIT_GATEWAY_OAUTH_LANE);
+  if (row === undefined) return 'absent';
+  const live = isRecord(row) ? row['live'] : undefined;
+  return live === true ? 'live' : live === false ? 'shadow' : 'unread';
+}

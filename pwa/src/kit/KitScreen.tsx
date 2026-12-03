@@ -19,7 +19,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, PageScaffold, Section, Select } from '@ccrc/ui';
 import type { DriftRow, KitPackage, KitServicesAnswer, KitSource, SeedPlan, SeedExpectation, SignInService } from '../../../shared/kit';
-import { KIT_GATEWAY_OAUTH_LANE } from '../../../shared/lane-arm';
 import { ConfirmItsYou } from '../accounts/ConfirmItsYou';
 import { useStepUp, type StepUpDeps } from '../accounts/useStepUp';
 import { api } from '../lib/api';
@@ -30,7 +29,7 @@ import {
   sourceNameWords,
   kitRefusalText, layerNoticesOf, layerRowsOf, layerSavedWords, partsLine, roleRowWords, seedAppliedWords, seedCountsLine, seedEmptyMajorityWords,
   seedLeftOutLines, seedPartOf, seedRoleLayersHeldLine, sortDriftRows, sourceSavedWords, trustNoticeOf, unmeasuredWords, type KitRead, type LayerRow,
-  KIT_PART_NAMES, gatewayLineOf, gatewayOAuthLineOf, gatewayCatalogFailedLines,
+  KIT_PART_NAMES, gatewayLineOf, gatewayOAuthLineOf, gatewayCatalogFailedLines, oauthLaneOf, type OauthLane,
   SERVICE_WORDS as SW, authorizeUrlOf, checkWords, pasteFinishWords, serviceHomesLine, serviceStateLine, signInNoticeOf, signInRefusalOf, signOutWords, takeSignInParam,
 } from './kitWords';
 import { SECRET_INPUT } from '../lib/secretInput';
@@ -306,17 +305,13 @@ function SeedPart({ ctx, plan, expect, held, reading, reread }: {
 
 // ── Services (Kit W5): the console's sign-in to a remote OAuth service ──
 
-/** Where the OAuth services' gateway lane stands, read once on open: its row's Live or Shadow, `absent` when the answer holds no row
- *  for it, `unread` when the read failed, `pending` until it answers. Only `live` hides the fallback line, so nothing is hidden on a guess. */
-type OauthLane = 'pending' | 'live' | 'shadow' | 'absent' | 'unread';
+/** Where the OAuth services' gateway lane stands, read once on open (`kitWords.ts#oauthLaneOf` reads the answer, whatever its shape). */
 function useOauthLane(): OauthLane {
   const [lane, setLane] = useState<OauthLane>('pending');
   useEffect(() => {
     let mounted = true;
-    api.laneArm().then((v) => {
-      if (!mounted) return;
-      const row = v.lanes.find((l) => l.lane === KIT_GATEWAY_OAUTH_LANE);
-      setLane(row === undefined ? 'absent' : row.live ? 'live' : 'shadow');
+    api.laneArm().then((v: unknown) => {
+      if (mounted) setLane(oauthLaneOf(v));
     }, () => { if (mounted) setLane('unread'); });
     return () => { mounted = false; };
   }, []);

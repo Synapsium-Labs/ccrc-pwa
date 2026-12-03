@@ -12,7 +12,7 @@ import {
   trustNoticeOf, unmeasuredWords, heldRolesOf, sourceNameWords, pinLineOf, KIT_LAUNCH_WORD_TEXT, KIT_PIN_CHECK_TEXT,
   ccrcPackageLineOf, launchLineOf, gatewayLineOf, gatewayOAuthLineOf, gatewayCatalogFailedLines,
   SIGN_IN_REFUSAL_WORDS, authorizeUrlOf, checkWords, pasteFinishWords, readKitServices, serviceHomesLine, serviceStateLine, servicesAnswerOf, signInNoticeOf,
-  signInRefusalOf, signInRefusalText, signOutWords, takeSignInParam,
+  signInRefusalOf, signInRefusalText, signOutWords, takeSignInParam, oauthLaneOf,
 } from '../src/kit/kitWords';
 import { CCRC_PACKAGE_STATES, KIT_LAUNCH_WORDS, type KitPin, type KitPinView } from '../../shared/kit';
 
@@ -704,5 +704,26 @@ describe('the services part (Kit W5): every sign-in word has a sentence, and the
     expect(readKitServices(404, null)).toEqual({ kind: 'absent' });
     expect(readKitServices(403, { error: 'auth-off' })).toEqual({ kind: 'refused', word: 'auth-off' });
     expect(kitReadWords('services', readKitServices(403, { error: 'auth-off' }))).toContain('service sign-ins');
+  });
+});
+
+describe('oauthLaneOf (landing fix of #4090: the Kit page threw on a lane answer with no list)', () => {
+  const row = (live: unknown, lane: unknown = 'kit-gateway-oauth') => ({ lane, stored: 'shadow', live, detail: null, updatedAt: 0, imported: null, marker: null });
+  it('reads Live and Shadow from the OAuth lane\'s own row', () => {
+    expect(oauthLaneOf({ lanes: [row(false, 'kit-gateway'), row(true)] })).toBe('live');
+    expect(oauthLaneOf({ lanes: [row(true, 'kit-gateway'), row(false)] })).toBe('shadow');
+  });
+  it('a list with no row for the lane is absent', () => {
+    expect(oauthLaneOf({ lanes: [] })).toBe('absent');
+    expect(oauthLaneOf({ lanes: [row(true, 'kit-gateway'), null, 5, 'x'] })).toBe('absent');
+  });
+  it('an answer that is not a list of lanes is unread, and never throws', () => {
+    for (const body of [{}, null, undefined, 'x', 7, [], { lanes: null }, { lanes: {} }, { lanes: 'kit-gateway-oauth' }]) {
+      expect(oauthLaneOf(body)).toBe('unread');
+    }
+  });
+  it('a row whose live is not a boolean is unread, never taken for Live', () => {
+    expect(oauthLaneOf({ lanes: [row('true')] })).toBe('unread');
+    expect(oauthLaneOf({ lanes: [row(undefined)] })).toBe('unread');
   });
 });
