@@ -255,7 +255,7 @@ describe('refreshVerdict (the refresh answer, as the sign-in store takes it)', (
     // A server error stays unreachable whatever client error it names: only a 4xx refuses the client.
     expect(refreshVerdict({ status: 500, json: { error: 'invalid_client' } }, NOW)).toBe('unreachable');
   });
-  it('invalid_grant counts at any status but a 200 (the ruling on review 4749 F4: a refused refresh expires the sign-in)', () => {
+  it('invalid_grant counts at any status but a 200, a 408 and a 429 (the ruling on review 4749 F4: a refused refresh expires the sign-in)', () => {
     expect(refreshVerdict({ status: 401, json: { error: 'invalid_grant' } }, NOW)).toBe('invalid-grant');
     expect(refreshVerdict({ status: 403, json: { error: 'invalid_grant' } }, NOW)).toBe('invalid-grant');
     expect(refreshVerdict({ status: 500, json: { error: 'invalid_grant' } }, NOW)).toBe('invalid-grant');
@@ -276,6 +276,8 @@ describe('refreshVerdict (the refresh answer, as the sign-in store takes it)', (
     expect(refreshVerdict({ status: 429, json: { error: 'invalid_request' } }, NOW)).toBe('unreachable');
     expect(refreshVerdict({ status: 429, json: { error: 'invalid_client' } }, NOW)).toBe('unreachable');
     expect(refreshVerdict({ status: 408, json: { error: 'invalid_scope' } }, NOW)).toBe('unreachable');
+    expect(refreshVerdict({ status: 429, json: { error: 'invalid_grant' } }, NOW)).toBe('unreachable');
+    expect(refreshVerdict({ status: 408, json: { error: 'invalid_grant' } }, NOW)).toBe('unreachable');
     // An error string outside §5.2 on any other 4xx.
     for (const error of ['server_error', 'temporarily_unavailable', 'too_many_requests', 'access_denied']) {
       expect(refreshVerdict({ status: 400, json: { error } }, NOW)).toBe('unreachable');

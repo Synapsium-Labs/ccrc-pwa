@@ -368,7 +368,7 @@ const TRANSIENT_4XX: readonly number[] = [408, 429];
 
 /** The token endpoint's answer to a refresh (the coordinator's rulings on review 4749 F4 and m2, and review 4756 F2: a refresh
  *  the service refuses expires the sign-in; anything that is not such a refusal stays unreachable). A 200 carrying a token
- *  answer is the new tokens. An error answer whose OAuth error is `invalid_grant`, at ANY status but a 200, is `invalid-grant`
+ *  answer is the new tokens. An error answer whose OAuth error is `invalid_grant`, at any status but a 200, a 408 and a 429, is `invalid-grant`
  *  (the store moves the sign-in to `expired` and removes its token slots). On a 4xx other than 408 and 429: `invalid_client` or
  *  `unauthorized_client` is `client-refused` (the store does the same and also forgets the registered client, so the next
  *  sign-in registers again), and the other §5.2 codes, `invalid_request`, `invalid_scope` and `unsupported_grant_type`, are
@@ -380,9 +380,11 @@ export function refreshVerdict(answer: ReadAnswer, now: number): RefreshVerdict 
   if (!('json' in answer)) return 'unreachable';
   const { status, json } = answer;
   if (status === 200) return tokenAnswerOf(json, now) ?? 'unreachable';
+  // A 408 or a 429 is read first: a brief rate limit or timeout never costs a sign-in, `invalid_grant` in its body included.
+  if (TRANSIENT_4XX.includes(status)) return 'unreachable';
   const error = tokenErrorOf(json);
   if (error === 'invalid-grant') return 'invalid-grant';
-  if (status < 400 || status > 499 || TRANSIENT_4XX.includes(status)) return 'unreachable';
+  if (status < 400 || status > 499) return 'unreachable';
   if (error === 'client-refused') return 'client-refused';
   return error === 'request-refused' ? 'refresh-refused' : 'unreachable';
 }
