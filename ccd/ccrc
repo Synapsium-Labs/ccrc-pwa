@@ -1862,7 +1862,10 @@ _ccrc_proved_name() {   # <old> -> the decider's answer for <old>, or <old> when
 NAME_CCRC=ccrc NAME_CCD=ccd NAMES_ASKED=0   # the old names until a verb asks
 _ccrc_ask_names() {   # once per run: a second call keeps the first answer
   [ "$NAMES_ASKED" = 1 ] && return 0
-  NAME_CCRC="$(_ccrc_proved_name ccrc)"; NAME_CCD="$(_ccrc_proved_name ccd)"; NAMES_ASKED=1
+  NAME_CCRC="$(_ccrc_proved_name ccrc)"
+  # shellcheck disable=SC2034  # NAME_CCD is this ask's output too; doctor's table reads it (`_dr_ask_names`)
+  NAME_CCD="$(_ccrc_proved_name ccd)"
+  NAMES_ASKED=1
 }
 
 # ── THE TWO FILES THIS BOX KEEPS ITS OWN FACTS IN ─────────────────────────
