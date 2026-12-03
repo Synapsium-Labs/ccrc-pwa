@@ -95,6 +95,16 @@ describe('linkRuns: https, console paths and document paths in item text are lin
     expect(links(linkRuns(long, HOME))[0]?.href).toBe('/docs/project-a/specs/a.md');
   });
 
+  // Review 4747 F2: the path ends at the FIRST `?ref=`, so a second one is part of the ref, which then fails the grammar. Split
+  // at the last one instead and the path would carry `?ref=ws/a`, a different (and broken) address.
+  it('two ?ref= in one candidate: the path ends at the first, and the ref after it falls back to the default branch', () => {
+    const t = 'docs/superpowers/specs/a.md?ref=ws/a?ref=ws/b';
+    expect(links(linkRuns(`see ${t} now`, HOME))).toEqual([
+      { kind: 'link', text: t, href: '/docs/project-a/specs/a.md', external: false },
+    ]);
+    expect(joined(linkRuns(`see ${t} now`, HOME))).toBe(`see ${t} now`);
+  });
+
   it('a ref never opens a path the plain form would not: no home project, outside the sections, a .. step', () => {
     expect(links(linkRuns('docs/superpowers/specs/a.md?ref=ws/topic', null))).toEqual([]);
     expect(links(linkRuns('docs/wiki/a.md?ref=ws/topic docs/superpowers/specs/../x.md?ref=ws/topic', HOME))).toEqual([]);

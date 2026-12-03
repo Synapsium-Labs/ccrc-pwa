@@ -156,6 +156,10 @@ describe('docsAnswerShape for docs-where (B1 L0 shape case)', () => {
     expect(docsAnswerShape('docs-where', okAnswer({ counts: counts({ unmeasured: 0 }), shallow: false }))).toEqual({ ok: true });
     for (const bad of [-1, 1.5, '1', null, true]) {
       expect(docsAnswerShape('docs-where', okAnswer({ counts: counts({ unmeasured: bad }) })), String(bad)).toMatchObject(MALFORMED);
+      // With `bounded` true the F5 rule (an unmeasured count on an answer that is not bounded) cannot refuse it, so the
+      // whole-count check alone must (W88-M28).
+      expect(docsAnswerShape('docs-where', okAnswer({ counts: counts({ unmeasured: bad }), bounded: true })), `${String(bad)}, bounded`)
+        .toMatchObject(MALFORMED);
     }
     for (const bad of [0, 1, 'true', null]) {
       expect(docsAnswerShape('docs-where', okAnswer({ shallow: bad })), String(bad)).toMatchObject(MALFORMED);

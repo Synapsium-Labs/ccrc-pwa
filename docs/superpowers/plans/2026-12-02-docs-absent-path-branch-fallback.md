@@ -362,9 +362,20 @@ Each row is measured red, then restored from a saved copy. The failing count is 
 | W88-M25 | `branchFallback.ts` (`boundedReason`) | shallow and unmeasured swapped in the reason order | `docs-branch-fallback` (the precedence case); measured red by the second review |
 | W88-M26 | `DocsScreen.tsx` | Retry offered on a bounded reason other than an unmeasured comparison | `docs-branch-fallback-screen`; measured red by the second review |
 | W88-M27 | `policy.ts` (`docsWhereCacheable`) | an answer with an unmeasured comparison kept in the micro-cache | `docs-routes-where`; measured red by the second review |
-| W88-M28 | `policy.ts` (`whereShapeOk`) | `counts.unmeasured` not held to a whole count | `docs-source-where`; measured red by the second review |
+| W88-M28 | `policy.ts` (`whereShapeOk`) | `counts.unmeasured` not held to a whole count (the whole-count check replaced by true) | `docs-source-where` (1: the bad counts asked again with `bounded` true, where the rule that an unmeasured count is bounded cannot refuse them); measured red by the second review, then green at review round 3's tip, because round 2 F5's rule refused the bad counts on its own; measured red again in wave 90, 1 of 55 |
 | W88-M29 | `policy.ts` (`whereShapeOk`) | `shallow` not held to a boolean | `docs-source-where`; measured red by the second review |
 | W88-M30 | `DocsScreen.tsx` | the missing where route shown with the standing "predates" sentence (the line before review fix round 2) | `docs-branch-fallback-screen` (1); measured red in this round |
+| W90-M31 | `ccd/ccd` (`verb_where`) | past a cut, a name's sides taken from the checked refs only, with no extra read (the rule before wave 90) | `ccd-docs-where` (4 of 72: an old local side that lacks the path, a local `origin/foo` past the cut, the one-batch count, the extra read running out); measured red in wave 90 |
+| W90-M32 | `ccd/ccd` (`verb_where`) | the extra read made when nothing was cut, re-reading every side | `ccd-docs-where` (3 of 72: the one-batch count, the run-out case's control, and the stdin case). The literal mutant (the cut guard replaced by true, the read list unchanged) is equivalent: with nothing cut the list is empty and the batch makes no git call; measured in wave 90 |
+| W90-M33 | `ccd/ccd` (`verb_where`) | the extra read's failure caught and read as "does not carry" (a partial list) | `ccd-docs-where` (1 of 72: the extra read running out answers `git-timeout`); measured red in wave 90 |
+| W90-M34 | `branchFallback.ts` | the landed line removed (a fallback's landing answers none, as before wave 90) | `docs-branch-fallback` (3 of 64); measured red in wave 90 |
+| W90-M35 | `branchFallback.ts` (`landedLine`) | a branch landing not held to the address its note names | `docs-branch-fallback` (1 of 64: a landing note for another address); measured red in wave 90 |
+| W90-M36 | `DocsScreen.tsx` | the landed line's Retry wired to the lookup's Retry, not to a re-read of the same address | `docs-branch-fallback-screen` (1 of 37); measured red in wave 90 |
+| W90-M37 | `DocsScreen.tsx` | the note keeps no fallback kind, so the landing page cannot say it lacks the page | `docs-branch-fallback-screen` (4 of 37); measured red in wave 90 |
+| W90-M38 | `ccd/ccd` (`verb_where`) | the extra read's second arm deleted: it reads a candidate's other sides but not the ref an `origin/<rest>` name with no local branch serves | `ccd-docs-where` (1 of 73: a name `origin/foo` whose newer remote ref lacks the path while origin's `foo`, older and past a cut of 3, carries it; with the arm gone the helper fails); measured red in wave 90's review fix round 2 |
+| W90-M39 | `branchFallback.ts` (`landedLine`) | the configured-default arm's default-view check replaced by true | `docs-branch-fallback` (1 of 65: that note's kind on a ref view reads as today); measured red in wave 90's review fix round 2 |
+
+The counts in W90-M31 to W90-M37 were measured before fix round 2 added one case to each of those two files.
 
 ## Later
 

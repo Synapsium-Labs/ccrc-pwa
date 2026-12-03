@@ -87,7 +87,7 @@ flowchart TD
   W --> G{"Server: box lists<br/>docs-where-v1?"}
   G -- "no" --> U["unsupported"]
   G -- "yes" --> F["Flight, lane, 30 s cache"]
-  F --> X["ccd docs-where: one for-each-ref,<br/>one cat-file batch,<br/>at most 8 log -1 reads"]
+  F --> X["ccd docs-where: one for-each-ref,<br/>one cat-file batch (two when the refs are cut),<br/>at most 8 log -1 reads"]
   X --> P{"Reader policy"}
   U --> P
   P -- "case 1: a branch carries it" --> O1["Replace the address with ?ref=best<br/>banner: not on the default branch yet,<br/>shown from best; also on: others"]
@@ -109,7 +109,10 @@ and the helper passes that path as a value, never as a pathspec. It writes nothi
 
 1. **Refs.** One `for-each-ref --sort=-committerdate` over `refs/heads/*` and `refs/remotes/origin/*`. `origin/HEAD` and
    any ref that does not peel to a commit are left out, and so is any name outside the bare-ref grammar (`valid_bare_ref`;
-   counted as `unaddressable`). The newest `DOCS_WHERE_MAX_REFS` tips are checked.
+   counted as `unaddressable`). The newest `DOCS_WHERE_MAX_REFS` tips are checked. When that cuts the refs, a name
+   with a checked side still takes its other side from every ref. One more batch reads those sides, and, for a name
+   `origin/<rest>` with no local branch of that whole name, origin's branch `<rest>`, which the ref view serves for it.
+   That batch runs after step 4 and before step 5, so never when the default carries the path (§5).
 2. **The default branch first.** The verb resolves the default view with `resolve_default`, the same chain as a ref-less
    `docs-tree`. When no default resolves, `default` is null and the verb does not fail.
 3. **Carriers.** One `cat-file --batch-check='%(objectmode) %(objecttype)'` reads `<commit>:<section dir>/<path>` for
@@ -133,7 +136,8 @@ and the helper passes that path as a value, never as a pathspec. It writes nothi
    sides carry the path: either side it serves then opens. A name `origin/<rest>` with no local branch of that whole name is
    served as the ref view serves it: origin's branch `<rest>`, when that peels to a commit. A name whose served side does
    not carry the path is dropped. So every listed name, opened as `?ref=<name>`, serves a commit that has the path and
-   that the ref view opens, and an empty list after an unmeasured check reads as unmeasured, never as absent.
+   that the ref view opens, as long as the ref view's own comparison measures what the lookup's did; the one exception is
+   recorded under §5's refs row. An empty list after an unmeasured check reads as unmeasured, never as absent.
 6. **Last touch.** For the newest `DOCS_WHERE_MAX_TOUCH` listed rows by tip, one `log -1 --format=%ct <commit>` of the
    path. The verb runs it with git's literal pathspecs (`--literal-pathspecs`, so `*` or `:(` match only themselves),
    after `--`. A row left unread has `touched: null`. When the helper's deadline is spent during this step, the
@@ -215,7 +219,7 @@ of four things:
 |---|---|
 | `ask` | **Case 1:** a path page at the default view (`ref` null, no `at`, not `view=committed`), its tree `ok` and the page missing from it. **Case 2:** a path page at a bare ref, the tree `unresolved-ref` with no `resolved` and no `hint`, and not the configured default. In both, never on a page the address reached by a fallback (below). |
 | `open` | Case 1 with at least one carrier: the best one. Case 2 with `default.carries`: the default view. Case 2 when the default lacks the path and a carrier exists: that carrier, in one redirect. |
-| `line` | No page to open and the lookup did not measure everything: an `unsupported` box, any other failure, or an ok answer with `bounded` true. |
+| `line` | No page to open and the lookup did not measure everything: an `unsupported` box, any other failure, or an ok answer with `bounded` true. Also (wave 90) on the page a fallback landed on in this visit, when its listing loaded and lacks the page: the landed line below. |
 | `none` | Everything else, which is today's view unchanged. That includes case 2 when nothing carries the path, and case 1 when the answer says the default carries it (a listing older than the lookup, which Refresh cures). |
 
 **Where the lookup is never asked** (condition 5). The policy takes only a project's path page:
@@ -247,7 +251,22 @@ bare-ref rule), and a name that fails the rule is shown without a link.
 **One redirect, never two.** A fallback's note records the address it was written for. The policy never asks on an
 address the current note says a fallback reached. So the page a fallback lands on is final, even when its listing
 disagrees with the lookup because the branch moved in between. A ref view that cannot serve the path shows that view's
-own not-found or failure, and nothing asks again. Pinned cases cover:
+own not-found or failure, and nothing asks again.
+
+**The landed line** (amended by wave 90). The note keeps which fallback wrote it, and the decision reads that back on
+the page it landed on. When that page's listing loaded and lacks the page, the not found gets one line, and never a
+second redirect or a second ask:
+- a branch the lookup chose: "This page was found on branch {branch}, but this read of that branch does not have it.
+  The branch may have moved." with Retry;
+- the default view the lookup chose for a gone branch: "This page was found on the default branch, but this read of it
+  does not have it." with Retry;
+- the default view the configured-default fallback reached (that arm never asks the lookup): "Other branches were not
+  checked: the configured default branch {branch} is gone, and this view already fell back to the repository's default
+  branch." with no Retry. That fallback lands only on the default view, so its note on a ref view says nothing.
+
+Retry reads the same address's listing again; it asks no lookup and moves nothing, and a second miss shows the same line
+again. Only a landing of this visit says it: a ref view opened by hand, or a reload that lost the note, reads as today's
+plain not found. A landing whose listing failed keeps its own failure view. Pinned cases cover:
 - each of the three `open` arms;
 - a landing page whose listing lacks the path;
 - Back, which passes over the redirect because the redirect replaced the history entry.
@@ -278,7 +297,7 @@ banner.
 
 | Bound | Value | What the person sees at the bound |
 |---|---|---|
-| Refs checked (`DOCS_WHERE_MAX_REFS`) | 4,000, newest tips first (this repository: 1,422) | Not found, plus "Docs checked the newest {checked} of the repository's {refs} branch refs (a branch both here and on origin counts twice)." The numbers count refs, so a branch with a local and an origin copy is two of them. A known window, not closed in this wave: when the refs are cut, a name's two sides are built from the checked refs only, while the ref view reads every ref, so a listed name can open the side that was not checked; it needs more than 4,000 branch refs in one project, and a follow-up reads a listed name's sides exactly when the read was cut |
+| Refs checked (`DOCS_WHERE_MAX_REFS`) | 4,000, newest tips first (this repository: 1,422) | Not found, plus "Docs checked the newest {checked} of the repository's {refs} branch refs (a branch both here and on origin counts twice)." The numbers count refs, so a branch with a local and an origin copy is two of them. When the refs are cut, a name with a checked side takes both its sides from every ref, as the ref view does, and one more `cat-file` batch, inside the same deadline and failing as the first does, reads whether the sides past the cut carry the path: those of every candidate, not only of the names it lists, and for a name `origin/<rest>` with no local branch, origin's branch `<rest>`, which the ref view serves; so a listed name opens there too (closed by wave 90; before it, a name's sides came from the checked refs only). Still not checked past the cut: a name with no checked side, which is never listed. A second accepted window, for any number of refs (amended by wave 90): the lookup measures a name as behind and lists origin's side, then the ref view's own comparison runs out under its own bound and serves the local side, which lacks the page. It needs two comparisons of one pair to disagree across a 2 s bound. The landed line then says the lookup named that branch and offers Retry, which reads the same ref view again (§2.3) |
 | The probe, worst case measured | A path 768 of the 1,422 tips carry: 35 ms (a path one tip carries: 40 ms) | Nothing |
 | Default carries (step 4) | Carriers not computed: `carriers: null`, `skipped: 'default-carries'` | Case 2 opens the default view. Case 1 shows today's view, whose Refresh re-lists |
 | Ancestry checks (`DOCS_WHERE_MAX_SIDES`) | 16, in tip order, only for two-sided names whose sides differ. Here 39 names have two sides and 9 differ: 220 ms for all 9 | Past 16: the answer is `bounded`. Rows already held still open; with none held, the line |

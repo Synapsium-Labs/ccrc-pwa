@@ -334,13 +334,26 @@
    line 1: the row stays one line for any sender (spec §2.7; wave 223, review 4699 L3-1: measured wrapping at 39
    characters at 1440; wave 224, review 4729 N6: a sender at the whole-row cap still pushed the kind and the subject to a
    second line). A short sender is narrower than the cap and unchanged. `overview-card`'s long card, in the column and
-   the float, reds if a row stops being one line; `mail-strip`'s text pin holds the cap on a pull request. */
+   the float, reds if a row stops being one line; `mail-strip`'s text pin holds the cap on a pull request.
+   It is cut from the MIDDLE (wave 225, review 4746 F5, the coordinator's ruling): `MailStrip` draws the card's sender as
+   its head and its end (the last hyphen-separated segment, `CardSender`), the head takes the ellipsis and the end stays
+   whole, so ids sharing a lane and project prefix read differently. `overview-card` reds if a pair stops doing so. */
 .overview .mail-strip--rows .mail-strip-from {
+  display: flex;
   min-width: 0;
   max-width: calc((100% - var(--sp-4) - var(--sp-2)) / 2);
   overflow: hidden;
   white-space: nowrap;
+}
+.overview .mail-strip--rows .mail-strip-from-head {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
+}
+.overview .mail-strip--rows .mail-strip-from-end {
+  flex: none;
+  white-space: nowrap;
 }
 .overview .mail-strip--rows .mail-strip-kind {
   flex: none;

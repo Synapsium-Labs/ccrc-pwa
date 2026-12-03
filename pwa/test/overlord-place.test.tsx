@@ -455,6 +455,57 @@ describe('the report parts beside the chat', () => {
   });
 });
 
+// Review 4748 F4: the chat's fill observes the box that scrolls the place (the shell's detail pane on a desk, the window on a
+// phone), and the width decides which box that is. jsdom lays nothing out, so the pane is a wrapper whose overflow the case
+// sets, a window resize stands in for the width crossing the breakpoint, and a recording ResizeObserver says what is watched.
+// The browser file measures the fill itself.
+describe('the chat fill follows the box that scrolls the place', () => {
+  class RecordingObserver {
+    static live: RecordingObserver[] = [];
+    readonly watched = new Set<Element>();
+    readonly log: string[] = [];
+    constructor(_cb: ResizeObserverCallback) { RecordingObserver.live.push(this); }
+    observe(el: Element): void { this.watched.add(el); this.log.push(`observe ${el.getAttribute('data-box') ?? el.className}`); }
+    unobserve(el: Element): void { this.watched.delete(el); this.log.push(`unobserve ${el.getAttribute('data-box') ?? el.className}`); }
+    disconnect(): void { this.watched.clear(); this.log.push('disconnect'); }
+  }
+  beforeEach(() => { RecordingObserver.live = []; vi.stubGlobal('ResizeObserver', RecordingObserver); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('watches the pane while it scrolls, lets it go when the window scrolls instead, and takes it back', () => {
+    const pane = document.body.appendChild(document.createElement('div'));
+    pane.setAttribute('data-box', 'pane');
+    pane.style.overflowY = 'auto'; // a desk: the shell's detail pane scrolls the place
+    act(() => useOverlordStore.setState({
+      caps: { state: 'answered', value: ['overlord-v1'], at: AT },
+      designation: DESIGNATIONS.bound!, ladder: LADDERS.answered!, readiness: { state: 'answered', at: AT, value: READY },
+    }));
+    const { unmount } = render(<OverlordPlace />, { container: pane });
+    // The chat keeps an observer of its own (its pin); the fill's is the one that watches the place.
+    const observer = RecordingObserver.live.find((o) => o.watched.has(place()));
+    expect(observer, 'an observer watches the place itself').toBeDefined();
+    expect(observer!.watched.has(pane), 'the pane that scrolls it').toBe(true);
+    // The pane's height in jsdom is 0; the window's is its innerHeight, so the published height says which box was measured.
+    expect(place().style.getPropertyValue('--ov-port-h')).toBe('0px');
+
+    pane.style.overflowY = 'visible'; // a phone: the pane no longer scrolls, the window does
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    expect(observer!.watched.has(pane), 'the pane is let go').toBe(false);
+    expect(observer!.watched.has(place()), 'the place is still watched').toBe(true);
+    expect(place().style.getPropertyValue('--ov-port-h')).toBe(`${window.innerHeight}px`);
+
+    pane.style.overflowY = 'auto'; // back to a desk
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    expect(observer!.watched.has(pane), 'the pane is watched again').toBe(true);
+    expect(place().style.getPropertyValue('--ov-port-h')).toBe('0px');
+    expect(observer!.log.filter((l) => l.endsWith(' pane'))).toEqual(['observe pane', 'unobserve pane', 'observe pane']);
+
+    unmount();
+    expect(observer!.log.at(-1), 'unmounting lets everything go').toBe('disconnect');
+    pane.remove();
+  });
+});
+
 describe('reportsFold: the one reader and writer of the panel\'s per-device fold', () => {
   it('the key\'s form is pinned (review 4713 m6): a rename would lose every device\'s choice', () => {
     expect(REPORTS_FOLD_KEY).toBe('ccrc:overlord-reports:v1');
