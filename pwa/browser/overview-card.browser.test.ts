@@ -75,8 +75,13 @@ const MID_SENDER = 'lane-a-project-a-the-longest-session-id-today'.slice(0, 39);
  *  only at their end. The card cuts a sender from the middle, so each keeps its end whole and the two read differently. */
 const PAIR_A = 'lane-a-project-a-the-shared-session-prefix-coordinator';
 const PAIR_B = 'lane-a-project-a-the-shared-session-prefix-reviewer';
+/** Wave 226 (review 4768 F1): a sender with an end that fits the half cap whole, so its head is drawn uncut beside it. */
+const SHORT_PAIRED = 'lane-a-reviewer';
 /** The card's senders the row-line read names: a short one, about the longest id in use, one far past it, and the pair. */
 const ROW_SENDERS = ['coordinator', MID_SENDER, LONG_SENDER, PAIR_A, PAIR_B];
+/** The card's senders drawn as a head and an end, cut or not, whose text the sender-text read names. */
+const SPLIT_SENDERS = [MID_SENDER, LONG_SENDER, PAIR_A, PAIR_B, SHORT_PAIRED];
+const SPLIT_TEXT = SPLIT_SENDERS.map((s) => `${s.length}: one id`);
 const ROW_LINES = ROW_SENDERS.map((s) => `${s.length}: one line`);
 /** Wave 224 (review 4729 N6, the coordinator's ruling; spec §2.7, each list row is one line): each named sender's card mail
  *  row keeps its icon, its sender, its kind and its subject's first box on one line, the sender cut. Wave 223's measure
@@ -131,6 +136,30 @@ const senderEnds = (senders: string[]): string[] => {
     return `${head.scrollWidth > head.clientWidth ? '…' : ''}${end.textContent ?? ''}`;
   });
 };
+/** Wave 226 (review 4768 F1, the coordinator's ruling): a sender cut from the middle still reads as one whole id in its
+ *  rendered text and in a selection of it. Its head and its end are drawn inline (the head an inline block that takes the
+ *  ellipsis), never as two flex items, which the browser makes blocks and so writes a line break between. For each named
+ *  sender: its `innerText`, and the text of a selection of its contents, each the whole id with no break inside it.
+ *  Passed whole to `page.evaluate`, as `rowLines` is. */
+const senderText = (senders: string[]): string[] => {
+  const card = document.getElementById('overview')!;
+  return senders.map((name) => {
+    const from = [...card.querySelectorAll<HTMLElement>('.mail-strip-from')].find((e) => e.textContent === name);
+    if (from === undefined) return `${name.length}: not drawn`;
+    const range = document.createRange();
+    range.selectNodeContents(from);
+    const selection = getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const selected = selection.toString();
+    selection.removeAllRanges();
+    const off = [
+      ...(from.innerText === name ? [] : [`innerText ${JSON.stringify(from.innerText)}`]),
+      ...(selected === name ? [] : [`selection ${JSON.stringify(selected)}`]),
+    ];
+    return off.length === 0 ? `${name.length}: one id` : `${name.length}: ${off.join(', ')}`;
+  });
+};
 const tallFrames = (id: string): object[] => [
   backlogFrame(EVENTS),
   { type: 'tasks', tasks: Array.from({ length: 30 }, (_, i) => ({
@@ -142,7 +171,9 @@ const tallFrames = (id: string): object[] => [
   // with one unbroken segment of 120 (fix round 2, review 4694 F1: each made the card scroll sideways).
   { type: 'mail', mail: Array.from({ length: 12 }, (_, i) => ({
     id: i + 1, deliveryId: i + 1, at: NOW * 1000 - 30_000 - i * 60_000,
-    fromId: i === 4 ? LONG_SENDER : i === 7 ? MID_SENDER : i === 9 ? PAIR_A : i === 10 ? PAIR_B : 'coordinator', toId: id,
+    fromId: i === 4 ? LONG_SENDER : i === 7 ? MID_SENDER : i === 9 ? PAIR_A : i === 10 ? PAIR_B : i === 11 ? SHORT_PAIRED
+      : 'coordinator',
+    toId: id,
     runId: 3, kind: 'question', subject: `question ${i + 1} for the worker, a subject long enough to be cut in the card`,
     artifacts: i === 5 ? [LONG_PATH] : [],
     state: i === 1 ? 'queued' : 'delivered', attempts: i === 1 ? 7 : 0, lastError: i === 1 ? 'draft-present' : null,
@@ -417,6 +448,11 @@ describe('the column across visits, the pane and the reader (from the rail file,
         // Wave 225 (review 4746 F5): two senders sharing a long prefix keep their ends whole, so they read differently.
         expect(await page.evaluate(senderEnds, [PAIR_A, PAIR_B]), 'the pair\'s heads cut, their ends whole and different')
           .toEqual(['…-coordinator', '…-reviewer']);
+        // Wave 226 (review 4768 F1): each sender drawn as a head and an end reads as the whole id, rendered and selected,
+        // and a short one's head is not cut beside its end.
+        expect(await page.evaluate(senderText, SPLIT_SENDERS), 'each split sender\'s rendered text and selection are the whole id')
+          .toEqual(SPLIT_TEXT);
+        expect(await page.evaluate(senderEnds, [SHORT_PAIRED]), 'a short sender\'s head uncut, its end whole').toEqual(['-reviewer']);
         const o = await measure(page);
         const content = await page.evaluate(() => document.getElementById('overview')!.scrollHeight);
         expect(content, 'not vacuous: the card is taller than the room above the composer')
@@ -632,7 +668,8 @@ describe('the sections fold from their headings (wave H)', () => {
           };
         }, { sender: LONG_SENDER });
         const lines = await page.evaluate(rowLines, ROW_SENDERS);
-        const ends = await page.evaluate(senderEnds, [PAIR_A, PAIR_B]);
+        const ends = await page.evaluate(senderEnds, [PAIR_A, PAIR_B, SHORT_PAIRED]);
+        const text = await page.evaluate(senderText, SPLIT_SENDERS);
         expect(m.closed, 'every fold opened: nothing is left folded').toBe(0);
         expect(m.hidden, 'not vacuous: hidden descriptions in the card').toBeGreaterThan(4);
         expect(m.content, 'not vacuous: the card is longer than its room').toBeGreaterThan(m.room);
@@ -646,8 +683,10 @@ describe('the sections fold from their headings (wave H)', () => {
         expect(m.clipped, 'nothing from the strip up to the card clips it').toEqual([]);
         expect(lines, 'each row\'s icon, sender, kind and subject share a line, a 39- and a 90-character sender too')
           .toEqual(ROW_LINES);
-        expect(ends, 'the pair\'s heads cut, their ends whole and different (wave 225, review 4746 F5)')
-          .toEqual(['…-coordinator', '…-reviewer']);
+        expect(ends, 'the pair\'s heads cut, their ends whole and different (wave 225, review 4746 F5); a short sender\'s head uncut')
+          .toEqual(['…-coordinator', '…-reviewer', '-reviewer']);
+        expect(text, 'each split sender\'s rendered text and selection are the whole id (wave 226, review 4768 F1)')
+          .toEqual(SPLIT_TEXT);
         expect(m.wide, 'no mail row, sender, path list, nor the strip, runs past the card').toBe(0);
         expect(m.sideways, 'the card does not scroll sideways').toBe(0);
         expect(errors).toEqual([]);
@@ -691,9 +730,10 @@ describe('the sections fold from their headings (wave H)', () => {
             if (bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') { ground = bg; break; }
           }
           // Wave 225 (review 4746 F7): the mark is drawn on its own chip, so its ink is read against the chip, and the chip
-          // against the ground round it. A colour's alpha: 1 unless it is written with one (`rgba(…, a)`, `color(… / a)`).
+          // against the ground round it. A colour's alpha (wave 226, review 4768 F4): the fourth value of `rgba(…)`, or the
+          // value after a `/` (`color(… / a)`), else 1, so an opaque `rgb(r, g, b)` reads 1 and never its blue channel.
           const alpha = (c: string): number => {
-            const m = /[,/]\s*([\d.]+)\s*\)$/.exec(c);
+            const m = /^rgba\((?:[^,()]*,){3}\s*([\d.]+)\s*\)$/.exec(c) ?? /\/\s*([\d.]+)\s*\)$/.exec(c);
             return m === null ? 1 : Number(m[1]);
           };
           const chip = s.backgroundColor;

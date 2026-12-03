@@ -737,9 +737,11 @@ describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
 
   // Wave 225 (review 4746 F5, the coordinator's ruling): the card cuts a sender from the middle. Its sender is drawn as a
   // head (which the card's sheet cuts) and an end (the last hyphen-separated segment, at most 12 characters, else the last
-  // 12, kept whole), the id split once, so the text a screen reader reads is the whole id, once, and the row's title still
-  // names it whole. A short id with no such end is one part. The chat strip's sender is one text, as it was.
-  it('rowsOnly draws a sender as its head and its end, the id once; the chat strip draws one text', () => {
+  // 12, kept whole), the id split once, so the sender's text content is the whole id, once, and the row's title still
+  // names it whole. A short id with no such end is one part. The chat strip's sender is one text, as it was. What jsdom
+  // can read is the text content only: that the sender's rendered text and a selection of it are the whole id too, with
+  // no line break inside it (wave 226, review 4768 F1), is measured in the browser, `overview-card`'s `senderText`.
+  it('rowsOnly draws a sender as its head and its end, its text content the id once; the chat strip draws one text', () => {
     const ids = [
       'lane-a-project-a-the-shared-session-prefix-coordinator', 'lane-a-project-a-the-shared-session-prefix-reviewer',
       'coordinator', 'lane-a-project-a-a-segment-far-longer-than-twelve', 'lane-a-project-a-asegmentfarlongerthantwelve',
@@ -766,6 +768,23 @@ describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
     const senders = [...chat.querySelectorAll('.mail-strip-from')];
     expect(senders.map((f) => f.textContent)).toEqual(ids);
     for (const f of senders) expect(f.children, 'the chat strip\'s sender is one text').toHaveLength(0);
+  });
+
+  // Wave 226 (review 4768 F6): the end's bound is inclusive, so a last segment of exactly 12 characters is kept whole with
+  // its hyphen and one of 13 falls back to the id's last 12; an id longer than 12 with no hyphen is split by that fallback
+  // too, and one of 12 or fewer with no hyphen is one part.
+  it('rowsOnly keeps a 12-character last segment whole and cuts a 13-character one, or an id with no hyphen, at the last 12', () => {
+    const ids = ['lane-a-abcdefghijkl', 'lane-a-abcdefghijklm', 'abcdefghijklmn', 'abcdefghijkl'];
+    const mail = ids.map((fromId, i) => m({ id: i + 1, deliveryId: i + 1, at: T0 - i * 1_000, fromId, subject: `s${i}` }));
+    const card = render(<MailStrip mail={mail} now={T0} rowsOnly />).container;
+    const parts = [...card.querySelectorAll('.mail-strip-from')].map((f) => [...f.children].map((c) => `${c.className}:${c.textContent}`));
+    expect(parts).toEqual([
+      ['mail-strip-from-head:lane-a', 'mail-strip-from-end:-abcdefghijkl'],
+      ['mail-strip-from-head:lane-a-a', 'mail-strip-from-end:bcdefghijklm'],
+      ['mail-strip-from-head:ab', 'mail-strip-from-end:cdefghijklmn'],
+      ['mail-strip-from-head:abcdefghijkl'],
+    ]);
+    expect([...card.querySelectorAll('.mail-strip-from')].map((f) => f.textContent)).toEqual(ids);
   });
 
   // Review 4681 A5: in the card the open mail list is not a nested scroller (a keyboard cannot scroll one with no
@@ -803,11 +822,16 @@ describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
     expect(from).toMatch(/min-width:\s*0;/);
     expect(from).toMatch(/overflow:\s*hidden;/);
     expect(from).not.toMatch(/flex:\s*none;/);
-    // Cut from the middle since wave 225 (review 4746 F5): the head takes the ellipsis, the end is kept whole.
+    // Cut from the middle since wave 225 (review 4746 F5): the head takes the ellipsis, the end is kept whole. Since wave
+    // 226 (review 4768 F1) both are inline in a block, never flex items (blocks, which break the id's rendered text): the
+    // head an inline block capped at the sender less the end's measured width, the end an inline block.
+    expect(from).toMatch(/display:\s*block;/);
+    expect(from).toMatch(/--mail-strip-from-end:\s*0px;/);
     const head = rule(card, '.overview .mail-strip--rows .mail-strip-from-head');
-    expect(head).toMatch(/min-width:\s*0;/);
+    expect(head).toMatch(/display:\s*inline-block;/);
+    expect(head).toMatch(/max-width:\s*calc\(100% - var\(--mail-strip-from-end\)\);/);
     expect(head).toMatch(/text-overflow:\s*ellipsis;/);
-    expect(rule(card, '.overview .mail-strip--rows .mail-strip-from-end')).toMatch(/flex:\s*none;/);
+    expect(rule(card, '.overview .mail-strip--rows .mail-strip-from-end')).toMatch(/display:\s*inline-block;/);
     expect(rule(card, '.overview .mail-strip--rows .mail-strip-artifacts')).toMatch(/overflow-wrap:\s*anywhere;/);
     // Every card rule naming the sender or the artifacts is the card strip's.
     const selectors = card.split('}').map((b) => {
@@ -832,18 +856,19 @@ describe("the overview card's strip (rowsOnly) and the chat's strip", () => {
     expect(card.slice(at, card.indexOf('}', at))).toMatch(/max-width:\s*calc\(\(100% - var\(--sp-4\) - var\(--sp-2\)\) \/ 2\);/);
     // Every rule of the chat strip's sheet with a selector that names the sender: none carries a cap on its width. Wave
     // 225 (review 4746 F6): selectors split on commas as the pin above does (a comment inside a comma list no longer
-    // hides one), and a cap spelled `max-inline-size`, `width` or `flex-basis` is refused as `max-width` is.
-    const fromRules = ui.split('}').flatMap((b) => {
-      const open = b.indexOf('{');
-      if (open < 0) return [];
-      // Every comment dropped, not only the text before the last one: a comment between two selectors of one list would
-      // otherwise cut the ones before it.
-      const selectors = b.slice(0, open).replace(/\/\*[\s\S]*?\*\//g, '').split(/,(?![^(]*\))/).map((x) => x.trim());
-      return selectors.some((s) => /mail-strip-from\b/.test(s)) ? [{ selectors, body: b.slice(open + 1) }] : [];
+    // hides one), and a cap spelled `max-inline-size`, `width` or `flex-basis` is refused as `max-width` is. Wave 226
+    // (review 4768 F2): the rules are the INNERMOST blocks of the comment-stripped sheet, each selector the text since the
+    // brace before it, so a rule inside `@media`, `@supports`, `@container`, a nested block, or first inside the sheet's
+    // `@layer` wrapper is read with its own selector, not the at-rule's; and `inline-size` and the `flex` shorthand (which
+    // sets a basis) are refused too.
+    const fromRules = [...ui.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*)\{([^{}]*)\}/g)].flatMap((r) => {
+      const selectors = r[1]!.split(/,(?![^(]*\))/).map((x) => x.trim());
+      return selectors.some((s) => /mail-strip-from\b/.test(s)) ? [{ selectors, body: r[2]! }] : [];
     });
     expect(fromRules.length, 'not vacuous: the chat strip styles its sender').toBeGreaterThan(0);
     for (const r of fromRules) {
-      expect(r.body, r.selectors.join(', ')).not.toMatch(/(?<![\w-])(?:max-width|max-inline-size|width|flex-basis)\s*:/);
+      expect(r.body, r.selectors.join(', '))
+        .not.toMatch(/(?<![\w-])(?:max-width|max-inline-size|width|inline-size|flex-basis|flex)\s*:/);
     }
   });
 });
