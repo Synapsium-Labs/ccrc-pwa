@@ -986,8 +986,10 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   `shared/docHeadingLines.ts`, which imports only `shared/unprintable.ts`; `docComments.ts` re-exports it, so every other
   caller is unchanged.
 - **D-9249** (SC4, fix round 1, review 4647 F3b) — Back does not close the composer first. The composer is a sheet over the
-  page or over the session drawer, and it takes no history entry of its own, so the browser's Back leaves the page, or closes
-  the drawer, and the composer goes with it: text the server never refused is lost (a refused send's text is kept in the tab,
+  page or over the session drawer, and it takes no history entry of its own. A Back that leaves the page or closes the drawer
+  takes the composer with it; a Back over one of the reader's own places on the page (a jump, a figure overlay, reader mode)
+  moved only the place and left the composer open (review 4659 F3, wave 91). A composer taken that way loses the text the server
+  never refused (a refused send's text is kept in the tab,
   and comes back when the composer opens again on that section). A stated limit, not built in SC4. Escape and the sheet's own
   close still close the composer alone, leaving the drawer and Page details open (`pwa/browser/docs-comments.browser.test.ts`).
   Repaid in SC5 (wave 87): Back closes the composer first (D-9263), and the text is kept while it is typed (D-9264).
