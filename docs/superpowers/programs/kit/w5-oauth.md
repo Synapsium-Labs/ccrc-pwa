@@ -193,3 +193,30 @@ Slips, one line each:
 - **F3, F4, F6:** known limits, listed under Carried findings for the follow-up `kit-passthrough-mask-residuals`.
 - **F5:** the outbound input walk (`maskKeysAndLeaves`) does not reuse `walkStrings` because it masks keys as well as values,
   and it refuses a key collision rather than dropping one; its comment says so.
+
+## Landing fix (the merge queue's browser suite)
+
+The merge queue dequeued the PR: in `pwa/browser/kit-screen.browser.test.ts` the Kit page threw "Cannot read properties of
+undefined (reading 'find')" in ten cases, five at each width. The cause was the Services part's read of the Shadow lanes (it
+asks whether the OAuth services' row is Live, to hide the fallback line). That read is unchecked JSON, and the page called
+`.find` on its `lanes` without asking whether it was a list. The browser harness answers any read a test does not stub with
+`{}`, so the page threw on it. A real server can answer the same shape (an older or a shape-wrong answer), so this is a product
+fix, not only a test fix.
+
+- **The fix:** one pure reader, `kitWords.ts#oauthLaneOf`, turns the lane answer of any shape into Live, Shadow, absent or
+  unread, and never throws. Unread keeps the fallback line, so nothing is hidden on a guess. The screen's hook calls it. The
+  page's other new reads already pass through checking readers: the services read, the gateway lines in the Kit read, and every
+  door's answer (`authorizeUrlOf`, `pasteFinishWords`, `checkWords`, `signOutWords`). So the lane read was the only unchecked
+  access this PR added to the Kit screen.
+- **The browser test:** it now stubs the two reads the page makes since this wave, `GET /api/kit/services` (one signed-out
+  service) and `GET /api/coord/lane-arm` (the OAuth row in Shadow), as it stubs the other three. It adds two cases at each
+  width: a refused services read says so in words while the page draws the rest and throws nothing, and a lane answer with no
+  list of lanes draws the services, keeps the fallback line and throws nothing. Measured: with the reader's list check
+  removed, both widths of the lane case fail with the queue's exact error; restored, all 14 cases pass.
+- **Why the jsdom tests missed it:** `pwa/test/kit-screen.test.tsx` mocks the three older reads and not the lane read, so in
+  jsdom the lane read's fetch fails and the hook takes its `unread` arm: no answer ever reaches `.find`. `kit-services.test.tsx`
+  mocks the lane read, but only with well-formed answers. It now has a case answering `{}`, and `kit-words.test.ts` pins
+  `oauthLaneOf` over every shape. A pull request's fast run skips the browser suite, so only the merge queue saw the throw.
+- **Run before the push, through `ccrc test`:** the browser file with CI's browser config (14 passed; it ran locally, as the
+  slice's fallback, over the production build its global setup makes), the pwa `kit-screen`, `kit-services`, `kit-words`,
+  `shadow-lanes-section` and `secret-input` files (227 passed), and the pwa typecheck, which covers `browser/` (clean).
