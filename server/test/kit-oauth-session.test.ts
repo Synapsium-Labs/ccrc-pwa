@@ -173,7 +173,7 @@ describe('refresherFor (the store refresher over oauthHttp.refresh)', () => {
   it.each([
     ['rate-limited', 'a 429 {"error":"too_many_requests"}'],
     ['timeout-408', 'a 408 {"error":"temporarily_unavailable"}'],
-  ] as const)('a refresh answered %s (%s) is unreachable and costs no sign-in (review 4756 F2)', async (mode) => {
+  ] as const)('a refresh answered %s (%s) is unreachable and costs no sign-in (review 4756 F2)', async (mode, _answer) => {
     await signIn();
     const held = await session.access('atlassian', Date.now());
     if (!('token' in held)) throw new Error('no token after the sign-in');
