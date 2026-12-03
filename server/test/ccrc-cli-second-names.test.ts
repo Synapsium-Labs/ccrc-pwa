@@ -269,11 +269,197 @@ describe('the account, models and codex verbs name ccrc by the proved name (C2.4
     expect(absent.out).not.toContain('overlord');
   });
 
+  it('models show: the settings-drift hint names the proved command too (review 4770 F4)', () => {
+    // `_models_summary` fed one body whose settings have drifted, after the verb's ask, so the third `\($ccrc)` hint is
+    // pinned beside the init and refresh hints the case above pins.
+    const body = JSON.stringify({ id: 'gpt', anthropic: false, registry: { probe: 'never', subagent: 'sonnet', classes: {} },
+      windows: { state: 'absent' }, advance: null, derived: { unclassified: [], retired: [], available: ['a'] },
+      settingsDrift: ['ANTHROPIC_MODEL'] });
+    const drift = (home: string): string => {
+      const r = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(CCRC_SRC)}\n_ccrc_ask_names\n_models_summary ${shq(body)}`],
+        { env: env(home), encoding: 'utf8', timeout: 30_000 });
+      expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+      return r.stderr ?? '';
+    };
+    const b = box('ccrc-cli-sn-models-drift-ours-');
+    place(b);
+    expect(drift(b.home)).toContain('has drifted from the registry on: ANTHROPIC_MODEL — re-materialise by running any models mutation, e.g. overlord models gpt set-subagent sonnet');
+    expect(drift(box('ccrc-cli-sn-models-drift-absent-').home)).toContain('e.g. ccrc models gpt set-subagent sonnet');
+  });
+
   it('sourcing ccrc asks nothing: the names stay the old ones until a verb asks', () => {
     const b = box('ccrc-cli-sn-source-');
     place(b);
     const r = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(CCRC_SRC)}\nprintf '%s %s\\n' "$NAME_CCRC" "$NAME_CCD"\n_ccrc_ask_names\nprintf '%s %s\\n' "$NAME_CCRC" "$NAME_CCD"`],
       { env: env(b.home), encoding: 'utf8', timeout: 30_000 });
     expect(r.stdout).toBe('ccrc ccd\noverlord ovd\n');
+  });
+});
+
+// ── C2.4 PR B: the update, rollback, rollout, versions, channel, install and uninstall verbs, and deploy.sh ──────────
+// The same rule: a message names the second name only where the decider proves it ours, the old name on every other
+// verdict or no answer. A run that moves this box DOWN (rollback, `update --downgrade`, and update's `--from` rollback,
+// restore and watchdog runs) asks nothing and keeps the old names, because its lines are about a build that may predate
+// the second names.
+
+/** A PATH that holds every program of the system directories and the fixture's node and jq, except `tool`: one directory
+ *  of links, so the absence is exactly one program and the rest of the run finds what it needs. */
+function without(home: string, tool: string): string {
+  const d = join(home, `no-${tool}`);
+  mkdirSync(d, { recursive: true });
+  for (const [name, real] of TOOLS) if (name !== tool) symlinkSync(real, join(d, name));
+  for (const sys of SYS_PATH.split(':')) {
+    for (const f of readdirSync(sys)) {
+      if (f !== tool && !existsSync(join(d, f))) symlinkSync(join(sys, f), join(d, f));
+    }
+  }
+  return d;
+}
+/** One `ccrc` run under the fixture HOME with `tool` off the PATH. */
+function ccrcWithout(home: string, tool: string, args: readonly string[], src = CCRC_SRC): Run {
+  const r = spawnSyncGroup(BASH, [src, ...args], { env: { HOME: home, PATH: without(home, tool), LC_ALL: 'C' }, encoding: 'utf8', timeout: 60_000 });
+  return { code: r.status ?? -1, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+}
+
+/** One message per verb, reached on a bare fixture HOME, each naming ccrc by `n`. */
+const VERBS: ReadonlyArray<{ verb: string; run: (home: string, src?: string) => Run; code: number; says: (n: string) => string }> = [
+  { verb: 'install', run: (h, s) => ccrcWithout(h, 'node', ['install'], s), code: 1, says: (n) => `node is required by '${n} install'` },
+  { verb: 'update', run: (h, s) => ccrcWithout(h, 'curl', ['update', '--check'], s), code: 1, says: (n) => `curl is required by '${n} update --check' but is not on PATH` },
+  { verb: 'rollout', run: (h, s) => ccrcWithout(h, 'ssh', ['rollout'], s), code: 2, says: (n) => `rollout: ssh is required by '${n} rollout' but is not on PATH` },
+  { verb: 'uninstall', run: (h, s) => ccrcWithout(h, 'node', ['uninstall'], s), code: 1, says: (n) => `node is required by '${n} uninstall' but is not on PATH` },
+  { verb: 'channel', run: (h, s) => ccrc(h, ['channel'], s), code: 1, says: (n) => `no control plane on this box — '${n} update' follows stable` },
+  { verb: 'versions', run: (h, s) => { mkdirSync(join(h, 'ccrc'), { recursive: true }); return ccrc(h, ['versions'], s); }, code: 0,
+    says: (n) => `versions: $HOME/ccrc is a directory — not versioned yet; the next ${n} install or update migrates it` },
+];
+
+describe('the update, rollout, versions, channel, install and uninstall verbs name ccrc by the proved name (C2.4 PR B)', () => {
+  for (const v of VERBS) {
+    it(`${v.verb}: ours names overlord; foreign, absent and no answer name ccrc`, () => {
+      const ours = box(`ccrc-cli-sn-b-${v.verb}-ours-`);
+      place(ours);
+      const o = v.run(ours.home);
+      expect(o.code, o.out).toBe(v.code);
+      expect(o.out, 'ours').toContain(v.says('overlord'));
+      expect(o.out, 'ours').not.toContain(v.says('ccrc'));
+
+      const foreign = box(`ccrc-cli-sn-b-${v.verb}-foreign-`);
+      place(foreign);
+      unlinkSync(join(foreign.bin, 'overlord'));
+      writeFileSync(join(foreign.bin, 'overlord'), '#!/bin/sh\necho somebody else\n', { mode: 0o755 });
+      expect(v.run(foreign.home).out, 'foreign').toContain(v.says('ccrc'));
+
+      const absent = v.run(box(`ccrc-cli-sn-b-${v.verb}-absent-`).home);
+      expect(absent.out, 'absent').toContain(v.says('ccrc'));
+      expect(absent.out, 'absent').not.toContain(v.says('overlord'));   // the message, not the whole output: a checkout path may hold the word
+
+      for (const [shape, body] of [['nodecider', null], ['fails', 'printf "overlord\\n"; exit 3']] as const) {
+        const b = box(`ccrc-cli-sn-b-${v.verb}-${shape}-`);
+        place(b);
+        const r = v.run(b.home, tree(b.home, body));
+        expect(r.out, shape).toContain(v.says('ccrc'));
+        expect(r.out, shape).not.toContain(v.says('overlord'));
+      }
+    });
+  }
+
+  it('install: both next-step hints carry the ccd name through $NAME_CCD (which the verb\'s ask sets to ovd where it is ours)', () => {
+    // The two lines print only at the end of a whole install, which no fixture here runs, so the source is read: both
+    // copies name ccd through the variable the sourcing case above proves, and neither keeps the literal.
+    const src = readFileSync(CCRC_SRC, 'utf8');
+    expect(src.split('echo "install: next: add your first session with: $NAME_CCD menu   (and read $BOX_ENV_FILE)"').length - 1).toBe(2);
+    expect(src).not.toContain('add your first session with: ccd menu');
+  });
+
+  /** A tree whose decider logs every ask, answering the second names, so a run that asks shows it in `asked.log`. */
+  function logged(home: string): { src: string; asked: () => string } {
+    const log = join(home, 'asked.log');
+    const src = tree(home, `printf '%s\\n' "$2" >> ${shq(log)}\ncase "$2" in ccrc) echo overlord ;; ccd) echo ovd ;; *) echo "$2" ;; esac`);
+    return { src, asked: () => (existsSync(log) ? readFileSync(log, 'utf8') : '') };
+  }
+
+  it('rollback asks nothing: its refusal names ccrc, though overlord is ours', () => {
+    const b = box('ccrc-cli-sn-b-rollback-');
+    place(b);
+    const t = logged(b.home);
+    const r = ccrc(b.home, ['rollback'], t.src);
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain('rollback: nothing to roll back to');
+    expect(r.out).toContain('name one: ccrc rollback --to vX.Y.Z');
+    expect(r.out).not.toContain('overlord rollback');
+    expect(t.asked(), 'a rollback asked the decider').toBe('');
+  });
+
+  it('update asks once on a run that moves this box up, and never on one that moves it down', () => {
+    // Each run stops at an exclusivity refusal after the ask's place in `cmd_update`, before anything is measured.
+    const asks = (args: readonly string[]): string => {
+      const b = box('ccrc-cli-sn-b-update-ask-');
+      const t = logged(b.home);
+      const r = ccrc(b.home, args, t.src);
+      expect(r.code, r.out).toBe(2);
+      expect(r.out).toContain('are exclusive');
+      return t.asked();
+    };
+    expect(asks(['update', '--check', '--force']), 'an update up').toBe('ccrc\nccd\n');
+    expect(asks(['update', '--check', '--downgrade']), '--downgrade').toBe('');
+    for (const from of ['rollback', 'restore', 'watchdog']) expect(asks(['update', '--check', '--from', from]), `--from ${from}`).toBe('');
+    expect(asks(['update', '--check', '--from', 'cli']), '--from cli').toBe('ccrc\nccd\n');
+  });
+});
+
+describe('deploy.sh names ccrc and ccd on the box by the box\'s proved names (C2.4 PR B)', () => {
+  const deploySh = readFileSync(join(REPO, 'deploy', 'deploy.sh'), 'utf8');
+  const asker = /^DN_CCRC=ccrc DN_CCD=ccd DN_ASKED=0\ndeploy_ask_names\(\) \{[\s\S]*?\n\}\n/m.exec(deploySh)?.[0];
+  const graphify = deploySh.split('\n').find((l) => l.includes('graphify: no pin on box'))?.trim();
+
+  /** A fixture HOME standing in for the box: `ssh` is a stub that runs the remote command there and logs each call, and
+   *  `~/ccrc` is `tree` (the checkout, a tree whose ccrc lacks the helper, or nothing). Prints what deploy_ask_names
+   *  set, after two asks, then the graphify hint line on a box with no pin. */
+  function deploy(home: string, tree: 'checkout' | 'old' | 'none' | 'shouting', sshFails = false): { names: string; hint: string; calls: number } {
+    const stub = join(home, 'ssh-stub');
+    const calls = join(home, 'ssh-calls');
+    writeFileSync(stub, `#!${BASH}\necho x >> ${shq(calls)}\n${sshFails ? 'exit 255\n' : ''}shift\nexec ${shq(BASH)} -c "$1"\n`, { mode: 0o755 });
+    if (tree === 'checkout') symlinkSync(REPO, join(home, 'ccrc'));
+    if (tree === 'old' || tree === 'shouting') {
+      mkdirSync(join(home, 'ccrc', 'ccd'), { recursive: true });
+      writeFileSync(join(home, 'ccrc', 'ccd', 'ccrc'), tree === 'old' ? 'PROG=ccrc\n'
+        : '_ccrc_ask_names() { NAME_CCRC=OVERLORD NAME_CCD=ovd; }\n');
+    }
+    const script = [asker, `SSH=(${shq(stub)}); BOX=box-a`, 'deploy_ask_names', 'deploy_ask_names',
+      'printf "%s %s\\n" "$DN_CCRC" "$DN_CCD"', graphify].join('\n');
+    const r = spawnSyncGroup(BASH, ['-c', script], { env: env(home), encoding: 'utf8', timeout: 60_000 });
+    const lines = (r.stdout ?? '').split('\n');
+    return { names: lines[0] ?? '', hint: lines.slice(1).join('\n'), calls: existsSync(calls) ? readFileSync(calls, 'utf8').split('\n').filter(Boolean).length : 0 };
+  }
+
+  it('the asker and the hint are where this suite reads them', () => {
+    expect(asker, 'deploy.sh has no deploy_ask_names').toBeTruthy();
+    expect(graphify, 'deploy.sh has no graphify hint').toBeTruthy();
+  });
+
+  it('ours: the box\'s decider proves both names, so the hint names overlord; asked once over two calls', () => {
+    const b = box('deploy-sn-ours-');
+    place(b);
+    const d = deploy(b.home, 'checkout');
+    expect(d.names).toBe('overlord ovd');
+    expect(d.hint).toContain('graphify: no pin on box — run overlord install once; skill deferred');
+    // Two ssh calls in all: the one ask, then the hint's own.
+    expect(d.calls).toBe(2);
+  });
+
+  it('absent: no second name placed on the box leaves ccrc', () => {
+    const d = deploy(box('deploy-sn-absent-').home, 'checkout');
+    expect(d.names).toBe('ccrc ccd');
+    expect(d.hint).toContain('graphify: no pin on box — run ccrc install once; skill deferred');
+  });
+
+  it('no answer: no tree on the box, a tree older than the helper, an answer that is not plain words, or a failing ssh leaves ccrc though the names are ours', () => {
+    for (const [shape, tree, fails] of [['no tree', 'none', false], ['old tree', 'old', false], ['shouting', 'shouting', false],
+      ['ssh fails', 'checkout', true]] as const) {
+      const b = box(`deploy-sn-${tree}-${fails ? 'fail' : 'ok'}-`);
+      place(b);
+      const d = deploy(b.home, tree, fails);
+      expect(d.names, shape).toBe('ccrc ccd');
+      if (!fails) expect(d.hint, shape).toContain('run ccrc install once');
+    }
   });
 });

@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mkTmp } from './tmpHelpers.js';
-import { CCD, CCD_LIB, CCD_LIB_PIN_PLACEHOLDER, CCD_TRAIN_LIB, CCD_LEASE_LIB, CCD_POOLSET_LIB, CCD_LONGLIVED_LIB, CCD_DOOR_LIB, CCD_ALIASES_LIB, CCD_REDACT, CCD_REDACT_CLI, CCD_DOOR_PROG, canonicalPython3, ghContainedEnv, installedCcdBody } from './ccdWsHelpers.js';
+import { CCD, CCD_LIB, CCD_LIB_PIN_PLACEHOLDER, CCD_TRAIN_LIB, CCD_LEASE_LIB, CCD_POOLSET_LIB, CCD_LONGLIVED_LIB, CCD_DOOR_LIB, CCD_ALIASES_LIB, CCD_REDACT, CCD_REDACT_CLI, CCD_DOOR_PROG, canonicalPython3, ghContainedEnv, installedCcdBody, seedAccountsSh } from './ccdWsHelpers.js';
 import { itLinux } from './platformFixtures.js';
 import { verifyMarker } from '../../shared/mark.mjs';
 
@@ -1598,6 +1598,83 @@ describe('the door program, door-process.mjs: published beside the body at 644, 
     plantTree();
     fs.mkdirSync(path.dirname(doorProg()), { recursive: true });
     const left = path.join(path.dirname(doorProg()), '.ccd.ccrc-stage.4242.1');
+    fs.writeFileSync(left, 'left by a killed run\n');
+    const r = helper(['install', tree(), home]);
+    expect(r.code, r.stderr).toBe(0);
+    expect(fs.existsSync(left), 'the slot file was swept').toBe(false);
+    assertNoLeftovers();
+  }, 60_000);
+});
+
+describe('the name decider, ccrc-second-names: published beside the body at 644 when the tree carries it, never pinned, optional (rebrand phase 3, install-decider-beside-body)', () => {
+  const decider = (): string => path.join(home, '.local', 'libexec', 'ccrc', 'ccrc-second-names');
+  const treeDecider = (): string => path.join(tree(), 'ccd', 'ccrc-second-names');
+  const plantWithDecider = (): void => { plantTree(); fs.copyFileSync(path.join(REPO, 'ccd', 'ccrc-second-names'), treeDecider()); };
+  /** `ccd ensure nobody` through the installed launcher, with the box's ovd placed as our link: its remedy names ccd. */
+  const remedy = (): string => {
+    seedAccountsSh(home);
+    const placed = ran(spawnSync('bash', [path.join(REPO, 'ccd', 'ccrc-second-names'), 'place', path.join(home, '.local', 'bin')], { encoding: 'utf8', env: env() }));
+    expect(placed.code, placed.stderr).toBe(0);
+    expect(fs.lstatSync(path.join(home, '.local', 'bin', 'ovd')).isSymbolicLink(), 'ovd is placed').toBe(true);
+    return ran(spawnSync(entry(), ['ensure', 'nobody'], { encoding: 'utf8', env: ghContainedEnv(home, env(), { systemd: true, tmux: true }) })).stderr;
+  };
+
+  it('a tree carrying it: published at 644 beside the body, the tree\'s bytes, not on PATH, before the body, and no pin names it', () => {
+    plantWithDecider();
+    const r = helper(['install', tree(), home]);
+    expect(r.code, r.stderr).toBe(0);
+    expect(fs.lstatSync(decider()).isFile(), 'a regular file, not a link').toBe(true);
+    expect(fs.statSync(decider()).mode & 0o777).toBe(0o644);
+    expect(fs.readFileSync(decider()).equals(fs.readFileSync(treeDecider())), 'the tree\'s bytes').toBe(true);
+    expect(fs.existsSync(path.join(home, '.local', 'bin', 'ccrc-second-names')), 'not a launcher').toBe(false);
+    const said = r.stdout.split('\n').filter((l) => / published at /.test(l));
+    const at = (n: string): number => said.findIndex((l) => l.includes(n));
+    expect(at('ccrc-second-names'), r.stdout).toBeGreaterThan(-1);
+    expect(at('body published'), 'before the body').toBeGreaterThan(at('ccrc-second-names'));
+    expect(fs.readFileSync(body(), 'utf8'), 'the body pins it nowhere').not.toContain(sha(decider()));
+    assertPair();
+    assertNoLeftovers();
+  }, 60_000);
+
+  it('the installed body asks it: with ovd our link, the remedy names ovd', () => {
+    plantWithDecider();
+    expect(helper(['install', tree(), home]).code).toBe(0);
+    expect(remedy()).toContain('(run ovd start first)');
+  }, 60_000);
+
+  it('a tree without it places none, and the installed body keeps the old name though ovd is ours', () => {
+    plantTree();
+    const r = helper(['install', tree(), home]);
+    expect(r.code, r.stderr).toBe(0);
+    expect(fs.existsSync(decider())).toBe(false);
+    expect(r.stdout).not.toContain('ccrc-second-names');
+    expect(remedy()).toContain('(run ccd start first)');
+  }, 60_000);
+
+  it('a converged re-run moves nothing; changed in the tree it is republished without re-pinning the body; a tree that drops it leaves the one standing', () => {
+    plantWithDecider();
+    expect(helper(['install', tree(), home]).code).toBe(0);
+    const before = [ident(decider()), ident(body()), ident(entry())];
+    const again = helper(['install', tree(), home]);
+    expect(again.code, again.stderr).toBe(0);
+    expect(again.stdout).toContain('converged');
+    expect([ident(decider()), ident(body()), ident(entry())]).toEqual(before);
+    fs.appendFileSync(treeDecider(), '# an edit in the tree\n');
+    const pinned = fs.readFileSync(body());
+    const edited = helper(['install', tree(), home]);
+    expect(edited.code, edited.stderr).toBe(0);
+    expect(fs.readFileSync(decider()).equals(fs.readFileSync(treeDecider()))).toBe(true);
+    expect(fs.readFileSync(body()).equals(pinned), 'the body is not re-pinned for it').toBe(true);
+    fs.rmSync(treeDecider());
+    const dropped = helper(['install', tree(), home]);
+    expect(dropped.code, dropped.stderr).toBe(0);
+    expect(fs.readFileSync(decider(), 'utf8')).toContain('# an edit in the tree');
+  }, 60_000);
+
+  it('a decider staging file a killed run left beside the body is swept by the next run (slot .2)', () => {
+    plantWithDecider();
+    fs.mkdirSync(path.dirname(decider()), { recursive: true });
+    const left = path.join(path.dirname(decider()), '.ccd.ccrc-stage.4242.2');
     fs.writeFileSync(left, 'left by a killed run\n');
     const r = helper(['install', tree(), home]);
     expect(r.code, r.stderr).toBe(0);

@@ -2719,7 +2719,7 @@ already running).
             below the floor reads below-floor. Every release since W1 ships a
             provenance bundle; the installed tree's verifier checks it before
             extraction. --allow-unsigned admits a release with NO bundle (never
-            one that fails), and the box records the install as unsigned (ccrc
+            one that fails), and the box records the install as unsigned ($NAME_CCRC
             version says so). Every run that moves this box reports each phase
             to ~/.ccrc/update.json, which the console reads; [--from <who>]
             names who started it
@@ -2751,8 +2751,8 @@ already running).
             [--channel stable|dev]'s desired-stable/desired-dev; a box no
             control plane manages follows stable and says so, and a
             projection that is unreadable, stale or malformed is refused
-            with its remedy ('ccrc channel' prints it).
-            Per box; across a fleet, 'ccrc rollout' runs it in order
+            with its remedy ('$NAME_CCRC channel' prints it).
+            Per box; across a fleet, '$NAME_CCRC rollout' runs it in order
   rollback  return this box to an earlier published release: the build
             before its last update (~/.ccrc/previous) by default, or
             [--to vX.Y.Z]. The tag must be published — its SHA256SUMS is
@@ -2780,7 +2780,7 @@ already running).
             health gate passed, and that one never removes an incomplete tree
   channel   print this box's update channel as the control plane projects
             it (~/.ccrc/update-intent): one line (state, channel, desired,
-            desired-stable, desired-dev, auto), then what 'ccrc update'
+            desired-stable, desired-dev, auto), then what '$NAME_CCRC update'
             with no --to would do. Exit 0 while a projection is in force, 1
             otherwise (no control plane, or one that is unreadable, stale
             or malformed: the sentence names the remedy). Read-only: the
@@ -17969,6 +17969,7 @@ _inst_step() {   # <fn>
 }
 
 cmd_install() {
+  _ccrc_ask_names   # the proved command names, once, before the first message (rebrand phase 3, the text)
   # `cmd_wrappers`' loop (:1144-1152), minus the three flags it has and this
   # verb does not have yet. `-h`/`--help` prints usage at exit 0 rather than
   # being the usage error it is for `cmd_version`: this is a verb that CHANGES
@@ -18022,7 +18023,7 @@ cmd_install() {
   # may legitimately not have node yet. (Round-1 review, Important 1; measured
   # on a PATH holding every coreutil and no node.)
   command -v node >/dev/null 2>&1 \
-    || _ccrc_die "node is required by 'ccrc install' — it runs ${CCRC_HERE%/*}/deploy/gen-accounts.mjs to write \$HOME/.ccrc/accounts.sh — but is not on PATH. Install Node (this repo's floor is in server/package.json's \"engines\") or put it on PATH, then re-run. Nothing on this box was written or changed."
+    || _ccrc_die "node is required by '$NAME_CCRC install' — it runs ${CCRC_HERE%/*}/deploy/gen-accounts.mjs to write \$HOME/.ccrc/accounts.sh — but is not on PATH. Install Node (this repo's floor is in server/package.json's \"engines\") or put it on PATH, then re-run. Nothing on this box was written or changed."
 
   # THE SECOND BY-NAME PROBE, for the same reason and at the same point (fix
   # round 1, Minor 2). `_inst_enable` is step 10 of 14, and on a box with no
@@ -18056,7 +18057,7 @@ cmd_install() {
   # port copies.
   if [ "$CCD_OS" = darwin ]; then
     command -v launchctl >/dev/null 2>&1 \
-      || _ccrc_die "launchctl is required by 'ccrc install' — every ccrc service and every ccd session is a launchd user agent, and this box has no launchctl on PATH. Nothing on this box was written or changed."
+      || _ccrc_die "launchctl is required by '$NAME_CCRC install' — every ccrc service and every ccd session is a launchd user agent, and this box has no launchctl on PATH. Nothing on this box was written or changed."
     # THE ONE macOS DEPENDENCY THAT REALLY IS MISSING ON A FRESH BOX, and the
     # reason it is checked HERE rather than left to fail somewhere in ccd:
     # macOS ships bash 3.2.57 (2007, GPLv2), and `ccd` needs 4.4+ — it uses
@@ -18094,10 +18095,10 @@ cmd_install() {
     # stubs pass exactly it and the flip's program to the real interpreter
     # (`DARWIN_PYTHON3_PROGRAMS`, server/test/platformFixtures.ts).
     python3 -c 'import os' >/dev/null 2>&1 \
-      || _ccrc_die "python3 is required by 'ccrc install' on macOS — the \$HOME/ccrc flip is one rename(2) through os.replace, and macOS's mv cannot replace a symlink to a directory in one step; no python3 on PATH runs (/usr/bin/python3 is only a stub until the Xcode Command Line Tools are installed). Install them: xcode-select --install. Nothing on this box was written or changed."
+      || _ccrc_die "python3 is required by '$NAME_CCRC install' on macOS — the \$HOME/ccrc flip is one rename(2) through os.replace, and macOS's mv cannot replace a symlink to a directory in one step; no python3 on PATH runs (/usr/bin/python3 is only a stub until the Xcode Command Line Tools are installed). Install them: xcode-select --install. Nothing on this box was written or changed."
   else
     command -v systemctl >/dev/null 2>&1 \
-    || _ccrc_die "systemctl is required by 'ccrc install' — every ccrc service and every ccd session is a systemd --user unit, and this box has no systemctl on PATH. Install/enable systemd, or do not run a fleet on this box. Nothing on this box was written or changed."
+    || _ccrc_die "systemctl is required by '$NAME_CCRC install' — every ccrc service and every ccd session is a systemd --user unit, and this box has no systemctl on PATH. Install/enable systemd, or do not run a fleet on this box. Nothing on this box was written or changed."
   fi
 
   # THE DIRECT ENTRY'S INTERPRETER (D-3696), proved BEFORE anything moves.
@@ -18163,7 +18164,7 @@ cmd_install() {
   # up, and the SERVER box's ccrc.env is where the pairing happens.
   if [ "$INST_ROLE" = fleet ]; then
     echo "install: agent: fleet role — ccrc-agent.service serves this box; set CCRC_AGENT_URL and CCRC_AGENT_TOKEN in the SERVER box's ccrc.env (CCRC_FLEET=remote) to reach it"
-    echo "install: next: add your first session with: ccd menu   (and read $BOX_ENV_FILE)"
+    echo "install: next: add your first session with: $NAME_CCD menu   (and read $BOX_ENV_FILE)"
     _inst_doctor_tail
     return
   fi
@@ -18175,7 +18176,7 @@ cmd_install() {
   [ -n "$host" ] || host=127.0.0.1
   [ -n "$port" ] || port=7788
   echo "install: PWA: http://$host:$port/ (CCRC_HOST/CCRC_PORT in $BOX_ENV_FILE change this)"
-  echo "install: next: add your first session with: ccd menu   (and read $BOX_ENV_FILE)"
+  echo "install: next: add your first session with: $NAME_CCD menu   (and read $BOX_ENV_FILE)"
   # ── THE ONE LINE ABOUT THE GATE, AND WHY THIS RUN DID NOT SET IT ───────
   # `install` writes NO passphrase, and that is the seed-once doctrine applied
   # to a credential rather than an omission: a passphrase this run invented
@@ -18225,22 +18226,22 @@ cmd_install() {
   _box_auth_path >/dev/null || grc=$?
   gsec="$BPF_PATH"
   if [ "$grc" -eq 4 ]; then
-    echo "install: gate: $BPF_WHY, so which passphrase file the server reads was not measured — ccrc doctor's auth check says what to do"
+    echo "install: gate: $BPF_WHY, so which passphrase file the server reads was not measured — $NAME_CCRC doctor's auth check says what to do"
   elif [ "$grc" -eq 3 ]; then
-    echo "install: gate: CCRC_AUTH_SECRET_PATH in $BPF_SRC is RELATIVE ($gsec), so install cannot say whether this box has a PWA passphrase — make it absolute (or remove the line); ccrc doctor's auth check says the rest"
+    echo "install: gate: CCRC_AUTH_SECRET_PATH in $BPF_SRC is RELATIVE ($gsec), so install cannot say whether this box has a PWA passphrase — make it absolute (or remove the line); $NAME_CCRC doctor's auth check says the rest"
   elif [ -e "$gsec" ]; then
     _box_unit_env CCRC_AUTH || urc=$?
     if [ "$urc" -eq 3 ]; then
-      echo "install: gate: a PWA passphrase file is at $gsec, and $BUE_WHY, so whether CCRC_AUTH is on was not measured — ccrc doctor's auth check says what to do"
+      echo "install: gate: a PWA passphrase file is at $gsec, and $BUE_WHY, so whether CCRC_AUTH is on was not measured — $NAME_CCRC doctor's auth check says what to do"
     elif [ "$urc" -ne 0 ]; then
-      echo "install: gate: a PWA passphrase file is at $gsec, and $CCRC_EXPOSURE_FILE is there and cannot be read, so whether CCRC_AUTH is on was not measured — ccrc doctor's auth check says what to do"
+      echo "install: gate: a PWA passphrase file is at $gsec, and $CCRC_EXPOSURE_FILE is there and cannot be read, so whether CCRC_AUTH is on was not measured — $NAME_CCRC doctor's auth check says what to do"
     elif [ "$BUE_VAL" = on ]; then
-      echo "install: gate: CCRC_AUTH=on in $BUE_SRC, and a PWA passphrase file is at $gsec (arming also needs CCRC_RP_ID and CCRC_ORIGIN beside the flag; ccrc doctor's auth check measures whether the file is usable)"
+      echo "install: gate: CCRC_AUTH=on in $BUE_SRC, and a PWA passphrase file is at $gsec (arming also needs CCRC_RP_ID and CCRC_ORIGIN beside the flag; $NAME_CCRC doctor's auth check measures whether the file is usable)"
     else
       # Wave 181: a bare `ccrc expose` exits 2 (missing subcommand), so the remedy names the arms, as `_exp_status` does.
-      local gate_how="set CCRC_AUTH=on together with CCRC_RP_ID and CCRC_ORIGIN in $BOX_ENV_FILE (or run ccrc expose duckdns, or ccrc expose byo)"
-      [ "$fits" -eq 0 ] || gate_how="ccrc auth on (it writes the sign-in lines and restarts the server itself)"
-      [ "$BUE_SRC" != "$CCRC_EXPOSURE_FILE" ] || gate_how="set CCRC_AUTH=on in $CCRC_EXPOSURE_FILE, which overrides $BOX_ENV_FILE (ccrc expose writes it with CCRC_RP_ID and CCRC_ORIGIN)"
+      local gate_how="set CCRC_AUTH=on together with CCRC_RP_ID and CCRC_ORIGIN in $BOX_ENV_FILE (or run $NAME_CCRC expose duckdns, or $NAME_CCRC expose byo)"
+      [ "$fits" -eq 0 ] || gate_how="$NAME_CCRC auth on (it writes the sign-in lines and restarts the server itself)"
+      [ "$BUE_SRC" != "$CCRC_EXPOSURE_FILE" ] || gate_how="set CCRC_AUTH=on in $CCRC_EXPOSURE_FILE, which overrides $BOX_ENV_FILE ($NAME_CCRC expose writes it with CCRC_RP_ID and CCRC_ORIGIN)"
       if [ "$fits" -eq 1 ] && [ "$BUE_SRC" != "$CCRC_EXPOSURE_FILE" ]; then
         echo "install: gate: a PWA passphrase file is at $gsec, but the gate is OFF. To arm it: $gate_how"
       else
@@ -18250,17 +18251,17 @@ cmd_install() {
   else
     _box_unit_env CCRC_AUTH || urc=$?
     if [ "$urc" -eq 0 ] && [ "$BUE_VAL" = on ]; then
-      echo "install: gate: CCRC_AUTH=on in $BUE_SRC and this box has NO PWA passphrase — the gate is failing SHUT: every route answers 401 until: ccrc passwd"
+      echo "install: gate: CCRC_AUTH=on in $BUE_SRC and this box has NO PWA passphrase — the gate is failing SHUT: every route answers 401 until: $NAME_CCRC passwd"
     elif [ "$urc" -eq 3 ]; then
-      echo "install: gate: this box has NO PWA passphrase, and $BUE_WHY, so whether CCRC_AUTH is on was not measured — ccrc doctor's auth check says what to do"
+      echo "install: gate: this box has NO PWA passphrase, and $BUE_WHY, so whether CCRC_AUTH is on was not measured — $NAME_CCRC doctor's auth check says what to do"
     elif [ "$urc" -eq 2 ]; then
-      echo "install: gate: this box has NO PWA passphrase, and $CCRC_EXPOSURE_FILE is there and cannot be read, so whether CCRC_AUTH is on (and the gate failing shut) was not measured — ccrc doctor's auth check says what to do"
+      echo "install: gate: this box has NO PWA passphrase, and $CCRC_EXPOSURE_FILE is there and cannot be read, so whether CCRC_AUTH is on (and the gate failing shut) was not measured — $NAME_CCRC doctor's auth check says what to do"
     elif [ "$BUE_SRC" = "$CCRC_EXPOSURE_FILE" ]; then
-      echo "install: gate: this box has NO PWA passphrase — install never writes one. To arm the gate: ccrc passwd, then set CCRC_AUTH=on in $CCRC_EXPOSURE_FILE, which overrides $BOX_ENV_FILE (ccrc expose writes it with CCRC_RP_ID and CCRC_ORIGIN), then: $(_svc_restart_hint ccrc.service)"
+      echo "install: gate: this box has NO PWA passphrase — install never writes one. To arm the gate: $NAME_CCRC passwd, then set CCRC_AUTH=on in $CCRC_EXPOSURE_FILE, which overrides $BOX_ENV_FILE ($NAME_CCRC expose writes it with CCRC_RP_ID and CCRC_ORIGIN), then: $(_svc_restart_hint ccrc.service)"
     elif [ "$fits" -eq 1 ]; then
-      echo "install: gate: this box has NO PWA passphrase — install never writes one. To arm the gate: ccrc passwd, then ccrc auth on (it writes the sign-in lines and restarts the server itself)"
+      echo "install: gate: this box has NO PWA passphrase — install never writes one. To arm the gate: $NAME_CCRC passwd, then $NAME_CCRC auth on (it writes the sign-in lines and restarts the server itself)"
     else
-      echo "install: gate: this box has NO PWA passphrase — install never writes one. To arm the gate: ccrc passwd, then set CCRC_AUTH=on together with CCRC_RP_ID and CCRC_ORIGIN in $BOX_ENV_FILE, then: $(_svc_restart_hint ccrc.service)"
+      echo "install: gate: this box has NO PWA passphrase — install never writes one. To arm the gate: $NAME_CCRC passwd, then set CCRC_AUTH=on together with CCRC_RP_ID and CCRC_ORIGIN in $BOX_ENV_FILE, then: $(_svc_restart_hint ccrc.service)"
     fi
   fi
   _inst_doctor_tail
@@ -18404,7 +18405,7 @@ _inst_agent_env() {
     return 0
   fi
   [ -t 0 ] \
-    || _ccrc_die "stdin is not a terminal, and --role fleet will not read the agent token from a pipe or a file. Under \`curl … | bash\` stdin is the INSTALLER SCRIPT, so a read here would take a line of shell as this fleet's bearer token. Run 'ccrc install --role fleet' from a terminal. Nothing was written to \$HOME/.ccrc/agent.env."
+    || _ccrc_die "stdin is not a terminal, and --role fleet will not read the agent token from a pipe or a file. Under \`curl … | bash\` stdin is the INSTALLER SCRIPT, so a read here would take a line of shell as this fleet's bearer token. Run '$NAME_CCRC install --role fleet' from a terminal. Nothing was written to \$HOME/.ccrc/agent.env."
   local url="" token=""
   printf '%s\n' "$PROG: configuring this box as a FLEET host — two values land in \$HOME/.ccrc/agent.env (0600); the token is not echoed; Ctrl-C aborts" >&2
   if ! IFS= read -rp "Server WS URL (where this fleet's ccrc server runs, e.g. ws://203.0.113.7:7788 or https://mybox.example.com): " url; then
@@ -19241,7 +19242,7 @@ _inst_migrate() {   # <name>
       rm -f -- "$BOX_MIGRATION_FILE" 2>/dev/null
       _ccrc_die "\$HOME/ccrc could not be linked to \$HOME/ccrc-versions/$name, so it was moved back — nothing moved; \$HOME/ccrc is still the directory it was, and $name is complete at \$HOME/ccrc-versions/$name"
     fi
-    _ccrc_die "\$HOME/ccrc was moved to \$HOME/ccrc.migrating but the link could not be placed — the next 'ccrc install' completes it from ~/.ccrc/migrating-to; until then run ccrc by its path: bash \$HOME/ccrc-versions/$name/ccd/ccrc install"
+    _ccrc_die "\$HOME/ccrc was moved to \$HOME/ccrc.migrating but the link could not be placed — the next '$NAME_CCRC install' completes it from ~/.ccrc/migrating-to; until then run ccrc by its path: bash \$HOME/ccrc-versions/$name/ccd/ccrc install"
   fi
   echo "install: tree: \$HOME/ccrc -> \$HOME/ccrc-versions/$name (the pre-versioned tree is kept at \$HOME/ccrc.migrating until a health gate passes)"
 }
@@ -19785,8 +19786,8 @@ _inst_ccd_pair() {   # <tree> — render, self-test and publish ccd's launcher/b
   case "$rc" in
     0) return 0 ;;
     1) _ccrc_die "ccd's direct-entry pair was not installed (the line above says why) — neither \$HOME/.local/bin/ccd nor \$HOME/.local/libexec/ccrc/ccd moved" ;;
-    2) _ccrc_die "ccd's pair install stopped after a half moved and before it reported a verified pair — the line above names what moved and the state it left; unless it says the pair stands as staged, ccd starts on this box may refuse, or run an unverified launcher, until a re-run converges it: re-run 'ccrc update' (or 'ccrc install')" ;;
-    *) _ccrc_die "ccd's direct-entry pair install ended with an unexpected status ($rc), so what moved is unmeasured: re-run 'ccrc update' (or 'ccrc install') to converge the pair" ;;
+    2) _ccrc_die "ccd's pair install stopped after a half moved and before it reported a verified pair — the line above names what moved and the state it left; unless it says the pair stands as staged, ccd starts on this box may refuse, or run an unverified launcher, until a re-run converges it: re-run '$NAME_CCRC update' (or '$NAME_CCRC install')" ;;
+    *) _ccrc_die "ccd's direct-entry pair install ended with an unexpected status ($rc), so what moved is unmeasured: re-run '$NAME_CCRC update' (or '$NAME_CCRC install') to converge the pair" ;;
   esac
 }
 
@@ -20169,7 +20170,7 @@ _inst_stamp_unname() {   # [krc] — `_ver_kept`'s answer for the target, when t
   rm -f -- "$dest" \
     || _ccrc_die "cannot remove the box's stamp $dest, which this run cannot vouch for as the version it moved \$HOME/ccrc to — it would be recorded as this install's"
   BOX_BUILD=()
-  echo "install: stamp: removed the box's stamp ($what) — ccrc version will say unstamped"
+  echo "install: stamp: removed the box's stamp ($what) — $NAME_CCRC version will say unstamped"
   return 1
 }
 
@@ -20233,9 +20234,9 @@ _inst_stamp_shipped() {
 _inst_stamp_left() {   # <the box's stamp file>
   local f="$1"
   if [ -e "$f" ] || [ -L "$f" ]; then
-    echo "the box's existing stamp (~/.ccrc/build.json) stays — ccrc version reports what it says"
+    echo "the box's existing stamp (~/.ccrc/build.json) stays — $NAME_CCRC version reports what it says"
   else
-    echo "ccrc version will say unstamped"
+    echo "$NAME_CCRC version will say unstamped"
   fi
 }
 
@@ -20611,7 +20612,7 @@ _inst_linger_darwin() {
   # The fact still has to reach them, so it is said here and carried by
   # `ccrc doctor`'s own `linger` check as a standing WARN — the right home for
   # a permanent property of the platform, as opposed to an event in this run.
-  echo "install: linger: not a macOS concept — a LaunchAgent runs in your login session, so this box's server and its sessions stop at logout and start again at login. For an always-on box keep it logged in, and turn off sleep (System Settings > Lock Screen). 'ccrc doctor' reports this too."
+  echo "install: linger: not a macOS concept — a LaunchAgent runs in your login session, so this box's server and its sessions stop at logout and start again at login. For an always-on box keep it logged in, and turn off sleep (System Settings > Lock Screen). '$NAME_CCRC doctor' reports this too."
   return 0
 }
 
@@ -20837,12 +20838,12 @@ _inst_codex_runtime() {
   # probes node and systemctl by name, not jq, and the roster has already
   # been validated through node by `_inst_accounts_sh`.
   if [ "$lrc" -eq 2 ]; then
-    echo "install: codex runtime: NOT BUILT — jq is not on PATH (the ccrc codex: missing-dependency line above says so), so this step cannot read which roster lanes are codex lanes. This install continues. Install jq, then re-run: ccrc install"
+    echo "install: codex runtime: NOT BUILT — jq is not on PATH (the ccrc codex: missing-dependency line above says so), so this step cannot read which roster lanes are codex lanes. This install continues. Install jq, then re-run: $NAME_CCRC install"
     INST_DEGRADED+=(codex-runtime)
     return 0
   fi
   if [ "$lrc" -ne 0 ]; then
-    echo "install: codex runtime: NOT BUILT — \$HOME/.ccrc/accounts.json could not be read as a roster (the ccrc codex: roster-invalid line above says why), so this step cannot tell whether any codex lane needs a runtime. This install continues. Fix the roster (ccrc wrappers prints the validator's sentence), then re-run: ccrc install"
+    echo "install: codex runtime: NOT BUILT — \$HOME/.ccrc/accounts.json could not be read as a roster (the ccrc codex: roster-invalid line above says why), so this step cannot tell whether any codex lane needs a runtime. This install continues. Fix the roster ($NAME_CCRC wrappers prints the validator's sentence), then re-run: $NAME_CCRC install"
     INST_DEGRADED+=(codex-runtime)
     return 0
   fi
@@ -20861,7 +20862,7 @@ _inst_codex_runtime() {
     return 0
   fi
   if [ ! -x "$rt" ]; then
-    echo "install: codex runtime: NOT BUILT — $rt is not on this box, so $n codex lane(s) have no runtime to start from; re-run ccrc install from a complete tree"
+    echo "install: codex runtime: NOT BUILT — $rt is not on this box, so $n codex lane(s) have no runtime to start from; re-run $NAME_CCRC install from a complete tree"
     INST_DEGRADED+=(codex-runtime)
     return 0
   fi
@@ -21014,18 +21015,18 @@ _inst_codex_usage() {
     return 0
   fi
   if [ "$lrc" -eq 2 ]; then
-    echo "install: codex-usage: NOT CONVERGED — jq is not on PATH (the ccrc codex: missing-dependency line above says so), so which roster lanes are codex lanes cannot be told, and no usage timer was enabled or disabled. This install continues. Install jq, then re-run: ccrc install"
+    echo "install: codex-usage: NOT CONVERGED — jq is not on PATH (the ccrc codex: missing-dependency line above says so), so which roster lanes are codex lanes cannot be told, and no usage timer was enabled or disabled. This install continues. Install jq, then re-run: $NAME_CCRC install"
     INST_DEGRADED+=(codex-usage)
     return 0
   fi
   if [ "$lrc" -ne 0 ]; then
-    echo "install: codex-usage: NOT CONVERGED — \$HOME/.ccrc/accounts.json could not be read as a roster (the ccrc codex: roster-invalid line above says why), so no usage timer was enabled or disabled. This install continues. Fix the roster (ccrc wrappers prints the validator's sentence), then re-run: ccrc install"
+    echo "install: codex-usage: NOT CONVERGED — \$HOME/.ccrc/accounts.json could not be read as a roster (the ccrc codex: roster-invalid line above says why), so no usage timer was enabled or disabled. This install continues. Fix the roster ($NAME_CCRC wrappers prints the validator's sentence), then re-run: $NAME_CCRC install"
     INST_DEGRADED+=(codex-usage)
     return 0
   fi
   have="$(_codex_usage_enabled_ids)" || hrc=$?
   if [ "$hrc" -ne 0 ]; then
-    echo "install: codex-usage: NOT CONVERGED — the wrapper shape contract could not be read (the ccrc codex: line above says so), so ccrc's own usage timers cannot be told from anything else, and none was enabled or disabled. This install continues. Re-run: ccrc install"
+    echo "install: codex-usage: NOT CONVERGED — the wrapper shape contract could not be read (the ccrc codex: line above says so), so ccrc's own usage timers cannot be told from anything else, and none was enabled or disabled. This install continues. Re-run: $NAME_CCRC install"
     INST_DEGRADED+=(codex-usage)
     return 0
   fi
@@ -21057,7 +21058,7 @@ _inst_codex_usage() {
           took=" ccrc's own $u is enabled too, and this run could not disable it, so both publishers are armed."
         fi
       fi
-      echo "install: codex-usage: NOT ENABLED for $id — another repository's $f is enabled on this box, and two publishers would race this lane's ~/.cc-limits row.$took ccrc never disables another tool's unit: once this lane's cutover retires it, run: systemctl --user disable --now $f — then re-run: ccrc install"
+      echo "install: codex-usage: NOT ENABLED for $id — another repository's $f is enabled on this box, and two publishers would race this lane's ~/.cc-limits row.$took ccrc never disables another tool's unit: once this lane's cutover retires it, run: systemctl --user disable --now $f — then re-run: $NAME_CCRC install"
       continue
     fi
     before="${#INST_DEGRADED[@]}"
@@ -21079,7 +21080,7 @@ _inst_codex_usage() {
     echo "install: codex-usage: enabled for ${enabled[*]:-no lane}; withheld from ${withheld[*]:-no lane}; withdrawn from ${withdrawn[*]:-no lane}"
   fi
   if [ "${#stuck[@]}" -gt 0 ]; then
-    echo "install: codex-usage: NOT CONVERGED — ccrc's own usage timer is still enabled for ${stuck[*]}, which this run had to withdraw and systemd would not disable (the could-not-disable line above names each, with its command). This install continues. Run those commands, then re-run: ccrc install"
+    echo "install: codex-usage: NOT CONVERGED — ccrc's own usage timer is still enabled for ${stuck[*]}, which this run had to withdraw and systemd would not disable (the could-not-disable line above names each, with its command). This install continues. Run those commands, then re-run: $NAME_CCRC install"
   fi
 }
 
@@ -21298,12 +21299,12 @@ _inst_codex_lanes() {
   local -a ids=()
   lanes="$(_codex_lanes)" || lrc=$?
   if [ "$lrc" -eq 2 ]; then
-    echo "install: codex lanes: NOT measured — jq is not on PATH (the ccrc codex: missing-dependency line above says so), so no codex lane's lane.json was checked; install jq, then re-run: ccrc install" >&2
+    echo "install: codex lanes: NOT measured — jq is not on PATH (the ccrc codex: missing-dependency line above says so), so no codex lane's lane.json was checked; install jq, then re-run: $NAME_CCRC install" >&2
     INST_DEGRADED+=(codex-lanes)
     return 0
   fi
   if [ "$lrc" -ne 0 ]; then
-    echo "install: codex lanes: NOT measured — \$HOME/.ccrc/accounts.json could not be read as a roster (the ccrc codex: roster-invalid line above says why), so no codex lane's lane.json was checked; fix the roster, then re-run: ccrc install" >&2
+    echo "install: codex lanes: NOT measured — \$HOME/.ccrc/accounts.json could not be read as a roster (the ccrc codex: roster-invalid line above says why), so no codex lane's lane.json was checked; fix the roster, then re-run: $NAME_CCRC install" >&2
     INST_DEGRADED+=(codex-lanes)
     return 0
   fi
@@ -21326,7 +21327,7 @@ _inst_codex_lanes() {
           echo "install: codex lanes: $id: lane.json re-rendered from the roster"
           rendered=$((rendered + 1))
         else
-          echo "install: codex lanes: $id: lane.json NOT re-rendered (the ccrc codex: line above says why); its tiers keep running as they are, and 'ccrc doctor --fix' renders it once that clears" >&2
+          echo "install: codex lanes: $id: lane.json NOT re-rendered (the ccrc codex: line above says why); its tiers keep running as they are, and '$NAME_CCRC doctor --fix' renders it once that clears" >&2
           failed=$((failed + 1))
         fi ;;
     esac
@@ -21419,12 +21420,12 @@ _inst_codex_tiers() {
   # rc 2 is a missing jq, never a bad roster (review C2; the runtime step's
   # own comment says why).
   if [ "$lrc" -eq 2 ]; then
-    echo "install: codex tiers: NOT measured — jq is not on PATH (the ccrc codex: missing-dependency line above says so), so no codex lane's tiers were checked or restarted; install jq, then re-run: ccrc install" >&2
+    echo "install: codex tiers: NOT measured — jq is not on PATH (the ccrc codex: missing-dependency line above says so), so no codex lane's tiers were checked or restarted; install jq, then re-run: $NAME_CCRC install" >&2
     INST_DEGRADED+=(codex-tiers)
     return 0
   fi
   if [ "$lrc" -ne 0 ]; then
-    echo "install: codex tiers: NOT measured — \$HOME/.ccrc/accounts.json could not be read as a roster (the ccrc codex: roster-invalid line above says why), so no codex lane's tiers were checked or restarted; fix the roster, then re-run: ccrc install" >&2
+    echo "install: codex tiers: NOT measured — \$HOME/.ccrc/accounts.json could not be read as a roster (the ccrc codex: roster-invalid line above says why), so no codex lane's tiers were checked or restarted; fix the roster, then re-run: $NAME_CCRC install" >&2
     INST_DEGRADED+=(codex-tiers)
     return 0
   fi
@@ -21448,7 +21449,7 @@ _inst_codex_tiers() {
     # once, the same reason the build's own R33 line is.
     echo "install: codex tiers: $id: waiting up to $((ready + 30))s for its lane lock"
     if ! _codex_lock "$id"; then
-      echo "install: codex tiers: $id: NOT measured — its lane lock could not be taken (the line above says why), so neither of its tiers was checked or restarted; re-run ccrc install once it is free (read: ccrc codex status $id)" >&2
+      echo "install: codex tiers: $id: NOT measured — its lane lock could not be taken (the line above says why), so neither of its tiers was checked or restarted; re-run $NAME_CCRC install once it is free (read: $NAME_CCRC codex status $id)" >&2
       # The COUNT alone reads the mode here, without the lock: it chooses
       # nothing this step does, only how many tiers this line stands for.
       mine="$CODEX_TIERS"; mode="$(_codex_lane_mode "$id" 2>/dev/null)" && mine="$(_codex_mode_tiers "$mode")"
@@ -21474,7 +21475,7 @@ _inst_codex_tiers() {
       mine="$CODEX_TIERS"
     else
       _codex_lane_mode "$id" >/dev/null
-      echo "install: codex tiers: $id: NOT measured — its lane.json names no mode this ccrc can read (the ccrc codex: lane-mode-unreadable line above says why), so none of its tiers was checked or restarted; 'ccrc doctor --fix' re-renders it, then re-run: ccrc install" >&2
+      echo "install: codex tiers: $id: NOT measured — its lane.json names no mode this ccrc can read (the ccrc codex: lane-mode-unreadable line above says why), so none of its tiers was checked or restarted; '$NAME_CCRC doctor --fix' re-renders it, then re-run: $NAME_CCRC install" >&2
       for tier in $CODEX_TIERS; do failed=$((failed + 1)); done
       _codex_unlock
       continue
@@ -21493,16 +21494,16 @@ _inst_codex_tiers() {
           # only UNPROVEN says so, with its retry, never "not this lane".
           _codex_foreign_what "$id" "$tier"
           if [ "${CX_TIER_WHY:-}" = listener-other-process ]; then
-            echo "install: codex tiers: $id $tier: left alone — $CX_FOREIGN_WHAT; another process owns its port, so restarting this proven lane process could not rebind it; stop this lane's process with: ccrc codex stop $id (read: ccrc codex status $id)"
+            echo "install: codex tiers: $id $tier: left alone — $CX_FOREIGN_WHAT; another process owns its port, so restarting this proven lane process could not rebind it; stop this lane's process with: $NAME_CCRC codex stop $id (read: $NAME_CCRC codex status $id)"
           else
-            echo "install: codex tiers: $id $tier: left alone — $CX_FOREIGN_WHAT, and this step never stops what it cannot prove it started. $CX_FOREIGN_FIX (read: ccrc codex status $id)"
+            echo "install: codex tiers: $id $tier: left alone — $CX_FOREIGN_WHAT, and this step never stops what it cannot prove it started. $CX_FOREIGN_FIX (read: $NAME_CCRC codex status $id)"
           fi
           kept=$((kept + 1)); continue ;;
         4)
-          echo "install: codex tiers: $id $tier: left alone — it is this lane's own tier and still starting (its port does not answer yet), and this step never restarts a tier mid-start; if it runs code this install replaced, restart it once it answers: ccrc codex stop $id, then ccrc codex start $id"
+          echo "install: codex tiers: $id $tier: left alone — it is this lane's own tier and still starting (its port does not answer yet), and this step never restarts a tier mid-start; if it runs code this install replaced, restart it once it answers: $NAME_CCRC codex stop $id, then $NAME_CCRC codex start $id"
           kept=$((kept + 1)); continue ;;
         *)
-          echo "install: codex tiers: $id $tier: left alone — whether it is this lane's could not be measured, and this step never stops what it cannot prove it started (read: ccrc codex status $id)"
+          echo "install: codex tiers: $id $tier: left alone — whether it is this lane's could not be measured, and this step never stops what it cannot prove it started (read: $NAME_CCRC codex status $id)"
           kept=$((kept + 1)); continue ;;
       esac
       _codex_tier_stale "$id" "$tier"; stale=$?
@@ -21520,7 +21521,7 @@ _inst_codex_tiers() {
       # but only while its record names the generation that resolves now.
       if [ "$tier" = litellm ] && [[ " ${INST_DEGRADED[*]-} " == *" codex-runtime "* ]] \
         && [ "$(jq -r .generation "$(_codex_lane_dir "$id")/$tier.started" 2>/dev/null)" = "${py%/bin/python}" ]; then
-        echo "install: codex tiers: $id litellm: left alone — it runs code this install replaced, but this run's codex runtime build did not pass (the codex runtime: NOT BUILT line above), so it keeps its running code until a build passes; then re-run: ccrc install"
+        echo "install: codex tiers: $id litellm: left alone — it runs code this install replaced, but this run's codex runtime build did not pass (the codex runtime: NOT BUILT line above), so it keeps its running code until a build passes; then re-run: $NAME_CCRC install"
         kept=$((kept + 1)); continue
       fi
       # The runtime this step measured at its start (`py`, above, read ONCE
@@ -21534,7 +21535,7 @@ _inst_codex_tiers() {
       # A bridge runs no LiteLLM runtime (it starts on the system python3), so
       # this guard is the runtime tiers' only.
       if [ "$tier" != bridge ] && [ -z "$py" ]; then
-        echo "install: codex tiers: $id $tier: NOT restarted — it runs code this install replaced, but no codex runtime resolves (ccgpt-runtime python answers nothing), and a tier this step could not start again is never stopped; it stays up on the old code until: ccgpt-runtime build, then ccrc codex stop $id and ccrc codex start $id" >&2
+        echo "install: codex tiers: $id $tier: NOT restarted — it runs code this install replaced, but no codex runtime resolves (ccgpt-runtime python answers nothing), and a tier this step could not start again is never stopped; it stays up on the old code until: ccgpt-runtime build, then $NAME_CCRC codex stop $id and $NAME_CCRC codex start $id" >&2
         failed=$((failed + 1)); continue
       fi
       # The stop's own STDOUT WORD is captured, never only its rc (ruling
@@ -21542,11 +21543,11 @@ _inst_codex_tiers() {
       # "foreign", and only the word tells them apart.
       stopword="$(_codex_stop_tier "$id" "$tier")"; rc=$?
       if [ "$stopword" = foreign ]; then
-        echo "install: codex tiers: $id $tier: NOT restarted — the stop found it no longer provably this lane's, so it was left running rather than forced; this step never starts over a tier it cannot prove it stopped (read: ccrc codex status $id)" >&2
+        echo "install: codex tiers: $id $tier: NOT restarted — the stop found it no longer provably this lane's, so it was left running rather than forced; this step never starts over a tier it cannot prove it stopped (read: $NAME_CCRC codex status $id)" >&2
         failed=$((failed + 1)); continue
       fi
       if [ "$rc" -ne 0 ]; then
-        echo "install: codex tiers: $id $tier: restart FAILED — it could not be stopped, so it is still running the code this install replaced (read: ccrc codex status $id)" >&2
+        echo "install: codex tiers: $id $tier: restart FAILED — it could not be stopped, so it is still running the code this install replaced (read: $NAME_CCRC codex status $id)" >&2
         failed=$((failed + 1)); continue
       fi
       # CLASS FIX (review round 2, N3/N4 — the same shape at every
@@ -21568,10 +21569,10 @@ _inst_codex_tiers() {
         1) ;;
         2)
           _codex_foreign_what "$id" "$tier"
-          echo "install: codex tiers: $id $tier: NOT restarted — the stop said \"$stopword\", but a re-measurement right before the start found $CX_FOREIGN_WHAT; this tier is DOWN (it was stopped, and this step never starts over a port it cannot prove is free). $CX_FOREIGN_FIX Bring it back once that clears: ccrc codex start $id" >&2
+          echo "install: codex tiers: $id $tier: NOT restarted — the stop said \"$stopword\", but a re-measurement right before the start found $CX_FOREIGN_WHAT; this tier is DOWN (it was stopped, and this step never starts over a port it cannot prove is free). $CX_FOREIGN_FIX Bring it back once that clears: $NAME_CCRC codex start $id" >&2
           failed=$((failed + 1)); continue ;;
         *)
-          echo "install: codex tiers: $id $tier: NOT restarted — the stop said \"$stopword\", but a re-measurement right before the start could not tell whether the port is free (answered $ours), so this step never starts over what it cannot prove is free; this tier is DOWN. Bring it back with: ccrc codex start $id" >&2
+          echo "install: codex tiers: $id $tier: NOT restarted — the stop said \"$stopword\", but a re-measurement right before the start could not tell whether the port is free (answered $ours), so this step never starts over what it cannot prove is free; this tier is DOWN. Bring it back with: $NAME_CCRC codex start $id" >&2
           failed=$((failed + 1)); continue ;;
       esac
       # BELT-AND-BRACES, not the binding guard: `install.sh` is run as
@@ -21581,7 +21582,7 @@ _inst_codex_tiers() {
       # arm's spawn, and `systemd-run` without `--pty`/`--pipe` never
       # forwards this shell's stdin either way.
       if ! _codex_start_tier "$id" "$tier" </dev/null >/dev/null; then
-        echo "install: codex tiers: $id $tier: restart FAILED — it was stopped and would not start again, so this tier is DOWN; bring it back with: ccrc codex start $id" >&2
+        echo "install: codex tiers: $id $tier: restart FAILED — it was stopped and would not start again, so this tier is DOWN; bring it back with: $NAME_CCRC codex start $id" >&2
         failed=$((failed + 1)); continue
       fi
       # R33's reason again: the readiness wait below can take up to
@@ -21595,7 +21596,7 @@ _inst_codex_tiers() {
         sleep 1
       done
       if [ "$back" -ne 0 ]; then
-        echo "install: codex tiers: $id $tier: restart FAILED — it was started again and did not answer as this lane within ${ready}s, so this tier is DOWN; read: ccrc codex status $id, then: ccrc codex start $id" >&2
+        echo "install: codex tiers: $id $tier: restart FAILED — it was started again and did not answer as this lane within ${ready}s, so this tier is DOWN; read: $NAME_CCRC codex status $id, then: $NAME_CCRC codex start $id" >&2
         failed=$((failed + 1)); continue
       fi
       echo "install: codex tiers: $id $tier: restarted — it was running code this install replaced"
@@ -22485,7 +22486,7 @@ _inst_installed() {
   local rc=0 tmp dest="$BOX_INSTALLED_FILE"
   _box_build_fields || rc=$?
   if [ "$rc" -ne 0 ]; then
-    echo "install: installed: not recorded — this box has no readable build stamp (ccrc version explains), so 'ccrc update' will never treat it as already installed"
+    echo "install: installed: not recorded — this box has no readable build stamp ($NAME_CCRC version explains), so '$NAME_CCRC update' will never treat it as already installed"
     return 0
   fi
   tmp="$dest.tmp.$$"
@@ -22554,7 +22555,7 @@ _inst_installed() {
     fi
   } > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$dest" \
     || { rm -f "$tmp"; _ccrc_die "writing $dest failed"; }
-  echo "install: installed: ${BOX_BUILD[0]} (the spine completed under this stamp; ccrc update --check reads it${verified:+; provenance verified})"
+  echo "install: installed: ${BOX_BUILD[0]} (the spine completed under this stamp; $NAME_CCRC update --check reads it${verified:+; provenance verified})"
   _inst_floor
   # W6 Task 2: the version this spine completed keeps the stamp and record
   # a flip back restores (never dies; silent unless ~/ccrc is a version link).
@@ -22567,7 +22568,7 @@ _inst_installed() {
   # from a doctor FAIL (Task 14, M1). A failed removal is one WARN: the next
   # `ccrc update` clears the marker before its own staged install.
   rm -f -- "$BOX_INSTALL_STEP_FILE" \
-    || echo "install: installed: WARN: could not remove ~/.ccrc/install-step — the next ccrc update clears it before its own staged install"
+    || echo "install: installed: WARN: could not remove ~/.ccrc/install-step — the next $NAME_CCRC update clears it before its own staged install"
 }
 
 # ── _inst_floor — `_inst_installed`'s second half, split out (W4 Task 4) ───
@@ -22704,6 +22705,10 @@ cmd_update() {
     esac
     shift
   done
+  # The proved command names, once, before the first message (rebrand phase 3, the text) — except on a run that moves
+  # this box DOWN (`--downgrade`, and the rollback, restore and watchdog runs, which pass it or are the restore's child):
+  # every line it prints is about a build that may predate the names, so it keeps the old ones, as `cmd_rollback` does.
+  if [ "$downgrade" -eq 0 ]; then case "$from" in rollback|restore|watchdog) ;; *) _ccrc_ask_names ;; esac; fi
   # D-8390 (R50 b): a `--detach` parent reads its settings from ccrc.env alone, the one source its detached child has.
   [ "$detach" -eq 0 ] || KNOB_FILE_ONLY=1
   if [ -n "$to" ] && [[ ! "$to" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -22827,7 +22832,7 @@ cmd_update() {
   fi
 
   if [ "$check" -eq 1 ]; then
-    command -v curl >/dev/null 2>&1 || _ccrc_die "curl is required by 'ccrc update --check' but is not on PATH"
+    command -v curl >/dev/null 2>&1 || _ccrc_die "curl is required by '$NAME_CCRC update --check' but is not on PATH"
     local sha="none" box="unversioned" state="unversioned" label="latest" rec="" rc=0
     # The target is what `update` would install (design §9): --to, the
     # projection's desired, or latest/download — ONE decision, `_upd_target`,
@@ -22894,9 +22899,9 @@ cmd_update() {
       else
         UPD_VERSION="$box"
         if [ -n "$UPD_TARGET_PROJECTION" ]; then
-          again="'ccrc update --to $box' will reinstall (with no --to, update refuses: its control plane projection is $UPD_TARGET_PROJECTION)"
+          again="'$NAME_CCRC update --to $box' will reinstall (with no --to, update refuses: its control plane projection is $UPD_TARGET_PROJECTION)"
         else
-          again="'ccrc update --to $box' will reinstall (with no --to, update refuses: the control plane names no target)"
+          again="'$NAME_CCRC update --to $box' will reinstall (with no --to, update refuses: the control plane names no target)"
         fi
       fi
     else
@@ -22940,7 +22945,7 @@ cmd_update() {
     # grammar `caps=`/`floor=` already use.
     echo "check: box=$box sha=$sha target=$UPD_VERSION caps=$chk_caps floor=$chk_floor needs=$chk_needs projection=$chk_projection state=$state"
     case "$chk_floor" in
-      unreadable|malformed) echo "this box's floor (~/.ccrc/floor) is $chk_floor — 'ccrc update' refuses until it is fixed by hand" ;;
+      unreadable|malformed) echo "this box's floor (~/.ccrc/floor) is $chk_floor — '$NAME_CCRC update' refuses until it is fixed by hand" ;;
     esac
     [ -z "$UPD_TARGET_LINE" ] || printf '%s\n' "$UPD_TARGET_LINE"
     # W6 Task 3: a crashed one-time migration is SAID here, never repaired —
@@ -22951,7 +22956,7 @@ cmd_update() {
       || echo "this box's migration crashed (\$HOME/ccrc is absent beside \$HOME/ccrc.migrating) — $(_ver_crashed_remedy)"
     case "$state" in
       current)    echo "this box: $box ($sha) · $label: $UPD_VERSION — current"; return 0 ;;
-      incomplete) echo "this box: $box ($sha) · $label: $UPD_VERSION — same version, but the install never completed (ccrc version explains); $again"; return 1 ;;
+      incomplete) echo "this box: $box ($sha) · $label: $UPD_VERSION — same version, but the install never completed ($NAME_CCRC version explains); $again"; return 1 ;;
       behind)     echo "this box: $box ($sha) · $label: $UPD_VERSION — behind"; return 1 ;;
       below-floor) echo "this box: $box ($sha) · $label: $UPD_VERSION — below this box's floor $chk_floor; update refuses it without --downgrade"; return 1 ;;
       *)          echo "this box: unversioned ($sha) · $label: $UPD_VERSION — a release install would be the first on this box"; return 1 ;;
@@ -23033,7 +23038,7 @@ cmd_update() {
   # jq-less box on the install path reads.
   for t in curl tar gzip node awk jq; do
     command -v "$t" >/dev/null 2>&1 \
-      || _ccrc_die "$t is required by 'ccrc update' but is not on PATH — nothing on this box was changed"
+      || _ccrc_die "$t is required by '$NAME_CCRC update' but is not on PATH — nothing on this box was changed"
   done
 
   # The OLD identity, read before anything changes — the report's "from"
@@ -23293,7 +23298,7 @@ cmd_update() {
         done_detail="the floor write died inside _inst_installed — the box moved; its floor was not raised"
         echo "update: the staged install placed its completed-install record, then died inside _inst_installed (writing ~/.ccrc/floor — read its line above); this box IS on $UPD_VERSION and its floor was not raised"
       else
-        echo "update: the staged install completed (the record is written) but its trailing doctor exited $inst_rc — this box IS on $UPD_VERSION; the FAIL lines above are the box's health, not the update's, and 'ccrc doctor' re-reads them"
+        echo "update: the staged install completed (the record is written) but its trailing doctor exited $inst_rc — this box IS on $UPD_VERSION; the FAIL lines above are the box's health, not the update's, and '$NAME_CCRC doctor' re-reads them"
       fi
     else
       # THE SPINE DIED BEFORE ITS RECORD (design §11). `install-step` names the
@@ -23719,6 +23724,8 @@ _rollback_killed_flip_state() {   # <to> <role> -> 0 holds, 1 not applicable, 2 
 # way.
 # shellcheck disable=SC2128,SC2178  # kept is a local string here; the arrays named kept are other functions' locals (shellcheck does not scope names by function)
 cmd_rollback() {
+  # Asks no names (rebrand phase 3, the text): a rollback moves this box to a build that may predate them, so every
+  # line it, its in-process update and its sweep print keeps the old names. Its `--help` is `usage`'s, which asks.
   UPD_REDACT_ACTIVE=1   # fix round 1 X1: every die from here on redacts
   local to="" detach=0 from="cli" via="--to" w ok=0 prc=0 erc=0 below=""
   local -a extra=()
@@ -24882,7 +24889,7 @@ _upd_fleet_warn() {
   addr="${addr_out%%$'\n'*}"
   _box_health "$addr" || return 0
   if [ "${BOX_HEALTH[2]}" = skewed ]; then
-    echo "update: WARN: /api/fleet/health at $addr says the two boxes' builds are SKEWED — the update order is fleet box first, then this server box. This run proceeds; update the fleet box too, then re-check with: ccrc status"
+    echo "update: WARN: /api/fleet/health at $addr says the two boxes' builds are SKEWED — the update order is fleet box first, then this server box. This run proceeds; update the fleet box too, then re-check with: $NAME_CCRC status"
   fi
   return 0
 }
@@ -25137,9 +25144,9 @@ _upd_lock_holder() {
 # the same finding as a lock somebody holds, so the two stay two functions.
 _upd_flock_die() {
   if [ "$CCD_OS" = darwin ]; then
-    _ccrc_die "flock is required by 'ccrc update' — it serialises updates and refuses rather than racing — and macOS does not ship it. Install it: brew install flock. Nothing on this box was changed"
+    _ccrc_die "flock is required by '$NAME_CCRC update' — it serialises updates and refuses rather than racing — and macOS does not ship it. Install it: brew install flock. Nothing on this box was changed"
   fi
-  _ccrc_die "flock (util-linux) is required by 'ccrc update' — it serialises updates and refuses rather than racing; nothing on this box was changed"
+  _ccrc_die "flock (util-linux) is required by '$NAME_CCRC update' — it serialises updates and refuses rather than racing; nothing on this box was changed"
 }
 # Review fix round 1, I1: CONTENTION never reports, even when a caller
 # already opened its own reporting window before calling `_upd_lock` (a
@@ -25520,7 +25527,7 @@ _upd_target() {
         # "this box against itself" (batch A rereview N4), never "this box's
         # own version" — an UNVERSIONED box reaches this exact line too
         # (above), and has no version to report.
-        UPD_TARGET_LINE="update: $(_upd_intent_say); --check compares this box against itself instead of a target it cannot resolve — 'ccrc update' itself still refuses"
+        UPD_TARGET_LINE="update: $(_upd_intent_say); --check compares this box against itself instead of a target it cannot resolve — '$NAME_CCRC update' itself still refuses"
       else
         _ccrc_die "update: $(_upd_intent_say)"
       fi ;;
@@ -25539,6 +25546,7 @@ _upd_target() {
 # decision 15 forbids that token any intent write — so every argument is
 # refused and the channel is set from the console.
 cmd_channel() {
+  _ccrc_ask_names   # the proved command names, once, before the first message (rebrand phase 3, the text)
   UPD_REDACT_ACTIVE=1   # fix round 1 X1: every die from here on redacts
   case "${1-}" in -h|--help) usage; exit 0 ;; esac
   if [ $# -gt 0 ]; then
@@ -25555,16 +25563,16 @@ cmd_channel() {
   echo "channel: state=$UPD_INTENT_STATE channel=$c desired=$d desired-stable=$ds desired-dev=$dd auto=$a"
   case "$UPD_INTENT_STATE" in
     ok)
-      echo "this box follows channel $c: the control plane resolves $d (stable $ds, dev $dd; auto $a) — 'ccrc update' with no --to installs $d; the channel is set from the console"
+      echo "this box follows channel $c: the control plane resolves $d (stable $ds, dev $dd; auto $a) — '$NAME_CCRC update' with no --to installs $d; the channel is set from the console"
       return 0 ;;
     none)
       echo "this box follows channel $c: the control plane resolves no target for it (desired none) — its reason is on the console's update screen (GET /api/updates, resolveDetail)"
       return 0 ;;
     not-configured)
       if [ "$UPD_INTENT_WHY" = macos ]; then
-        echo "no control plane on this box (macOS: not centrally managed) — 'ccrc update' follows stable"
+        echo "no control plane on this box (macOS: not centrally managed) — '$NAME_CCRC update' follows stable"
       else
-        echo "no control plane on this box — 'ccrc update' follows stable"
+        echo "no control plane on this box — '$NAME_CCRC update' follows stable"
       fi
       return 1 ;;
     *)
@@ -26721,6 +26729,7 @@ _upd_backup_set() {
   _upd_backup_copy "$HOME/.local/libexec/ccrc/lib/long-lived.sh" ccd-lib-long-lived.sh   # its fifth library (the Overlord's ccd arms): restored before the body that pins it
   _upd_backup_copy "$HOME/.local/libexec/ccrc/lib/door.sh" ccd-lib-door.sh   # its sixth library (the Overlord's door process): restored before the body that pins it
   _upd_backup_copy "$HOME/.local/libexec/ccrc/lib/model-aliases.sh" ccd-lib-model-aliases.sh   # its seventh library (the model-class Anthropic arm): restored before the body that pins it
+  _upd_backup_copy "$HOME/.local/libexec/ccrc/ccrc-second-names" ccd-second-names   # the name decider beside the body (not pinned): restored with it, before it
   _upd_backup_copy "$HOME/.local/libexec/ccrc/ccd" ccd-body
   _upd_backup_copy "$HOME/.local/bin/ccd"          ccd
   _upd_backup_copy "$HOME/.cc-sessions/session-hook.sh" session-hook.sh
@@ -27903,7 +27912,7 @@ _upd_sweep() {
         # `ccd start` takes the BARE session id — both decorations stripped,
         # or the remedy hands the operator an id ccd does not recognise.
         sid="${u#claude-session@}"; sid="${sid%.service}"
-        echo "update: sweep REFUSED — $(_svc_plist "$u") carries no AbandonProcessGroup, and the sweep needs it: without that key launchd kills the job's whole process group on restart, and whenever the tmux server placement falls back to a bare create every session on this box is a child of ONE tmux server — so a restart would take the lot. Re-enable that session to rewrite its job file: ccd start $sid" >&2
+        echo "update: sweep REFUSED — $(_svc_plist "$u") carries no AbandonProcessGroup, and the sweep needs it: without that key launchd kills the job's whole process group on restart, and whenever the tmux server placement falls back to a bare create every session on this box is a child of ONE tmux server — so a restart would take the lot. Re-enable that session to rewrite its job file: $NAME_CCD start $sid" >&2
         missing=1
       fi
     done
@@ -27914,7 +27923,7 @@ _upd_sweep() {
       # not do), and a stdout-only capture of a macOS run must not read as a
       # clean update. The remedy tail names the per-session fix the same way
       # the Linux line names its try-restart.
-      echo "update: DEGRADED: the supervisor sweep did not run — every live claude-session@ supervisor keeps executing the PREVIOUS ccd until restarted. Fix the job files above (ccd start <id> rewrites each), then restart per session: launchctl kickstart -k $(_svc_domain)/<label>"
+      echo "update: DEGRADED: the supervisor sweep did not run — every live claude-session@ supervisor keeps executing the PREVIOUS ccd until restarted. Fix the job files above ($NAME_CCD start <id> rewrites each), then restart per session: launchctl kickstart -k $(_svc_domain)/<label>"
       UPD_SWEEP_WORD="refused: job-file"   # R10k, D-5315
       return 0
     fi
@@ -27930,7 +27939,7 @@ _upd_sweep() {
     for u in $(_svc_list_sessions); do
       if [ "$(_svc_is_active "$u")" = failed ]; then
         sid="${u#claude-session@}"; sid="${sid%.service}"
-        echo "update: warning: $u is FAILED (start-limit stamp) — the sweep skipped it and did not verify it. On the box: ccd start $sid (it clears the stamp and re-bootstraps the job)" >&2
+        echo "update: warning: $u is FAILED (start-limit stamp) — the sweep skipped it and did not verify it. On the box: $NAME_CCD start $sid (it clears the stamp and re-bootstraps the job)" >&2
         down+=("$u")
         continue
       fi
@@ -28057,7 +28066,7 @@ _upd_sweep() {
       for u in $(systemctl --user list-units "claude-session@*" --state=failed --plain --no-legend | awk '{print $1}'); do
         fin=0; for fb in ${before[@]+"${before[@]}"}; do [ "$fb" = "$u" ] && { fin=1; break; }; done
         [ "$fin" -eq 0 ] || continue
-        echo "update: warning: $u is FAILED — try-restart skipped it and this sweep did not verify it. On the box: systemctl --user reset-failed $u, then ccd start the session" >&2
+        echo "update: warning: $u is FAILED — try-restart skipped it and this sweep did not verify it. On the box: systemctl --user reset-failed $u, then $NAME_CCD start the session" >&2
         failed+=("$u")
       done
     fi
@@ -28537,6 +28546,7 @@ _rollout_channel() {
 # touched when box one fails; and the result is RE-MEASURED (`ccrc version`
 # on each box, `/health` on the server), never read off update's stdout.
 cmd_rollout() {
+  _ccrc_ask_names   # the proved command names on THIS machine; every line about a box it moves keeps the old names
   UPD_REDACT_ACTIVE=1   # fix round 1 X1: every die from here on redacts
   local to="" server_first=0 check=0 force=0 downgrade=0 allow_unsigned=0 channel="" chan_given=0 chan_none="" below="" nob=""
   while [ $# -gt 0 ]; do
@@ -28586,7 +28596,7 @@ cmd_rollout() {
   local t
   for t in ssh curl jq; do
     command -v "$t" >/dev/null 2>&1 \
-      || { echo "$PROG: rollout: $t is required by 'ccrc rollout' but is not on PATH — nothing was touched" >&2; exit 2; }
+      || { echo "$PROG: rollout: $t is required by '$NAME_CCRC rollout' but is not on PATH — nothing was touched" >&2; exit 2; }
   done
 
   # Step 0 — coordinates.
@@ -30176,6 +30186,7 @@ _ver_gc() {
 # removal failed; 2 usage.
 # shellcheck disable=SC2128,SC2178  # keep is a local string here; the arrays named keep are other functions' locals (shellcheck does not scope names by function)
 cmd_versions() {
+  _ccrc_ask_names   # the proved command names, once, before the first message (rebrand phase 3, the text)
   local prune=0 keep="" grc=0 lrc=0 prc=0 n mark cpl line
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -30216,7 +30227,7 @@ cmd_versions() {
       if [ "$VER_LAYOUT" = migrated ]; then
         echo "versions: \$HOME/ccrc.migrating (the pre-versioned tree) is kept until a health gate passes"
       fi ;;
-    directory) echo "versions: \$HOME/ccrc is a directory — not versioned yet; the next ccrc install or update migrates it" ;;
+    directory) echo "versions: \$HOME/ccrc is a directory — not versioned yet; the next $NAME_CCRC install or update migrates it" ;;
     absent)    echo "versions: no \$HOME/ccrc on this box" ;;
     crashed)   echo "versions: a migration crashed — \$HOME/ccrc is absent beside \$HOME/ccrc.migrating; $(_ver_crashed_remedy)" ;;
     *)         echo "versions: \$HOME/ccrc is $VER_WHY — not touching it" ;;
@@ -30267,7 +30278,7 @@ cmd_versions() {
     printf '  %s %s  %s  %s\n' "$mark" "$n" "$cpl" "${VER_VERDICT[$n]}"
   done
   [ "$keep_ok" -eq 1 ] || keep="(could not be used)"
-  echo "versions: ${#VER_NAMES[@]} kept tree(s) under \$HOME/ccrc-versions; CCRC_VERSIONS_KEEP=$keep plus the protected set (pointed-at, previous, the projection's desired tags, running units) — 'ccrc versions --prune' removes the prunable ones"
+  echo "versions: ${#VER_NAMES[@]} kept tree(s) under \$HOME/ccrc-versions; CCRC_VERSIONS_KEEP=$keep plus the protected set (pointed-at, previous, the projection's desired tags, running units) — '$NAME_CCRC versions --prune' removes the prunable ones"
   return "$grc"
 }
 
@@ -30368,6 +30379,7 @@ cmd_logs() {
 # exactly as `--purge-memory` is) asks for them. `_uninst_purge` builds the one
 # kept list both flags shape, and the summary below reads what it left.
 cmd_uninstall() {
+  _ccrc_ask_names   # the proved command names, once, before the first message (rebrand phase 3, the text)
   local force=0 purge=0 purge_memory=0 purge_history=0
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -30397,7 +30409,7 @@ cmd_uninstall() {
   local t
   for t in node jq; do
     command -v "$t" >/dev/null 2>&1 \
-      || _ccrc_die "$t is required by 'ccrc uninstall' but is not on PATH — nothing on this box was removed"
+      || _ccrc_die "$t is required by '$NAME_CCRC uninstall' but is not on PATH — nothing on this box was removed"
   done
 
   # ── THE LIVE-SESSION GATE, FIRST ────────────────────────────────────────
@@ -30408,7 +30420,7 @@ cmd_uninstall() {
   sessions="$(_box_sessions)"
   count="${sessions%% *}"
   if [ "$count" != 0 ] && [ "$force" -eq 0 ]; then
-    _ccrc_die "this box holds $count live ccd session(s) ($sessions) — uninstalling under them orphans every supervisor. Stop them first (ccd list, then ccd stop each), or run: ccrc uninstall --force"
+    _ccrc_die "this box holds $count live ccd session(s) ($sessions) — uninstalling under them orphans every supervisor. Stop them first ($NAME_CCD list, then $NAME_CCD stop each), or run: $NAME_CCRC uninstall --force"
   fi
 
   # ── THE UPDATE LOCK, SECOND (D-3453) ─────
@@ -30433,8 +30445,8 @@ cmd_uninstall() {
     _upd_lock_probe || lrc=$?
     case "$lrc" in
       0|2) : ;;
-      1) _ccrc_die "an update holds ~/.ccrc/update.lock ($(_upd_lock_holder)) — uninstalling under it would remove the version it is placing or flipping to. Wait for it to finish, or run: ccrc uninstall --force — nothing on this box was removed" ;;
-      *) _ccrc_die "~/.ccrc/update.lock could not be measured (probe rc $lrc) — refusing to uninstall past a lock this box cannot see. Run ccrc uninstall --force to proceed anyway — nothing on this box was removed" ;;
+      1) _ccrc_die "an update holds ~/.ccrc/update.lock ($(_upd_lock_holder)) — uninstalling under it would remove the version it is placing or flipping to. Wait for it to finish, or run: $NAME_CCRC uninstall --force — nothing on this box was removed" ;;
+      *) _ccrc_die "~/.ccrc/update.lock could not be measured (probe rc $lrc) — refusing to uninstall past a lock this box cannot see. Run $NAME_CCRC uninstall --force to proceed anyway — nothing on this box was removed" ;;
     esac
   fi
 
@@ -31254,8 +31266,10 @@ _uninst_tree_bins() {
   # THE SECOND NAMES FIRST (rebrand phase 3 PR B): the links `_inst_bins` placed, and only those. The decider is the
   # one beside the running ccrc (`$CCRC_HERE`), and it runs before the tree goes. A file it did not place is left and
   # named. When an older build's own uninstall runs instead (a box rolled back below this build), it never asks the
-  # decider: its links are left reaching nothing and read `stale`. The next install of this build puts the old names
-  # back first, so they read `ours` and are re-used; the next uninstall of this build removes them.
+  # decider: its links are left reaching nothing and read `stale`. The next install of this build first puts back the
+  # old names its role installs, so each such link reaches its file again, reads `ours` and is re-used, and a link whose
+  # old name stays gone (`overlord-api` on a server-role box) is removed by `place`; the next uninstall of this build
+  # removes them.
   [ -f "$CCRC_HERE/ccrc-second-names" ] \
     || _ccrc_die "the second command names in \$HOME/.local/bin were not removed: $CCRC_HERE/ccrc-second-names, which decides them, is missing from this tree"
   "$CCRC_HERE/ccrc-second-names" remove "$HOME/.local/bin" \
@@ -31401,11 +31415,12 @@ _uninst_tree_bins() {
   # keeps under ~/.local/libexec is not ccrc's to remove.
   rm -f -- "$HOME/.local/libexec/ccrc/ccd" "$HOME/.local/libexec/ccrc/lib/disk-retention.sh" "$HOME/.local/libexec/ccrc/lib/train-proof.sh" "$HOME/.local/libexec/ccrc/lib/delegation-lease.sh" \
     "$HOME/.local/libexec/ccrc/lib/pool-set.sh" "$HOME/.local/libexec/ccrc/lib/long-lived.sh" "$HOME/.local/libexec/ccrc/lib/door.sh" "$HOME/.local/libexec/ccrc/lib/model-aliases.sh" "$HOME/.local/libexec/ccrc/shared/redact.mjs" "$HOME/.local/libexec/ccrc/shared/redact-cli.mjs" "$HOME/.local/libexec/ccrc/door-process.mjs" \
+    "$HOME/.local/libexec/ccrc/ccrc-second-names" \
     || _ccrc_die "removing ccd's body and library from \$HOME/.local/libexec/ccrc failed"
   rmdir -- "$HOME/.local/libexec/ccrc/shared" 2>/dev/null || :
   rmdir -- "$HOME/.local/libexec/ccrc/lib" 2>/dev/null || :
   rmdir -- "$HOME/.local/libexec/ccrc" 2>/dev/null || :
-  echo "uninstall: tree: ~/ccrc removed; ccd, ccd-cap-scopes, ccd-graph-sweep, ccd-account-health, ccd-telemetry-keepalive, ccd-account-auth, ccd-usage-sweep, ccd-usage-sweep.py, ccd-tmp-sweep, ccd-scope-sweep, ccd-land-probe, ccd-testbox-times, ccd-carry-dedupe-sweep, ccd-tool-adj, ccd-history-sweep, ccd-pool-sync, ccd-update-sync, ccgpt-auth.py, ccgpt-proxy.py, ccgpt-usage.py, ccgpt-runtime, ccrc-codex, ccrc-api and the ccrc launcher removed from \$HOME/.local/bin, and ccd's body from \$HOME/.local/libexec/ccrc; its libraries and redactor (lib/disk-retention.sh, lib/train-proof.sh, lib/delegation-lease.sh, lib/pool-set.sh, lib/long-lived.sh, lib/door.sh, lib/model-aliases.sh, shared/redact.mjs, shared/redact-cli.mjs, door-process.mjs) with it; the completed-install record and the node's update state (~/.ccrc/previous, install-step, update.json, update.lock, update-intent) removed$vsaid$msaid$nsaid"
+  echo "uninstall: tree: ~/ccrc removed; ccd, ccd-cap-scopes, ccd-graph-sweep, ccd-account-health, ccd-telemetry-keepalive, ccd-account-auth, ccd-usage-sweep, ccd-usage-sweep.py, ccd-tmp-sweep, ccd-scope-sweep, ccd-land-probe, ccd-testbox-times, ccd-carry-dedupe-sweep, ccd-tool-adj, ccd-history-sweep, ccd-pool-sync, ccd-update-sync, ccgpt-auth.py, ccgpt-proxy.py, ccgpt-usage.py, ccgpt-runtime, ccrc-codex, ccrc-api and the ccrc launcher removed from \$HOME/.local/bin, and ccd's body from \$HOME/.local/libexec/ccrc; its libraries and redactor (lib/disk-retention.sh, lib/train-proof.sh, lib/delegation-lease.sh, lib/pool-set.sh, lib/long-lived.sh, lib/door.sh, lib/model-aliases.sh, shared/redact.mjs, shared/redact-cli.mjs, door-process.mjs, ccrc-second-names) with it; the completed-install record and the node's update state (~/.ccrc/previous, install-step, update.json, update.lock, update-intent) removed$vsaid$msaid$nsaid"
   echo "uninstall: tree: the box token's node records (~/.ccrc/box-token-generation, token-sync.json) removed; its value and state files stay with ~/.ccrc/mail.token, and ~/.cc-secrets/ccrc-mail.token is not touched"
   # ── the one entry that is not ccrc's own binary ─────────────────────────
   # `_inst_graphify_engine` converges `$HOME/.local/bin/graphify` onto the
