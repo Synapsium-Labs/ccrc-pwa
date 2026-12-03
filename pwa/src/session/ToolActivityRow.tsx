@@ -9,9 +9,12 @@
 // set's own row part (`renderRow`), so every tool card is unchanged inside it; no run group stands between (wave 228).
 //
 // A STRETCH OF ONE CALL IS ONE ROW (desktop polish wave 228, spec 2026-12-01 §3.1 R2-B). Its row names the call ("Ran
-// npm"), and opened it draws the call's input and result in place (`ToolCallBody`), not the call's card, whose own row
-// would be a second disclosure inside the first; an ask's card has no disclosure, so it is drawn as itself. A stretch of
-// several calls opens into one row per call. Either way one call is never more than one tap from its output.
+// npm"), and opened it draws the call IN PLACE (`RowScope.inPlace`, `ToolCard`'s `inPlace`): the call's card with no row
+// of its own and its body open, so there is no second disclosure inside the first. That holds for an ask too: one that
+// came back without an answer (declined, timed out, interrupted) draws its outcome open, with no row of its own. The card
+// is drawn on the same path and key as in a stretch of several calls, and starts open, so when a second member joins the
+// stretch the output the reader was reading stays open on the same nodes, its focus with it. A stretch of several calls
+// opens into one row per call. Either way one call is never more than one tap from its output.
 //
 // The words are `activityWords`' (L1); the decision of what is in the stretch is `foldToolActivity`'s, and of what is
 // drawn under the closed row `underCard`'s. This component only draws them. The open state is the list's
@@ -19,14 +22,10 @@
 // call arriving in a closed stretch leaves it closed.
 import { useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
-import { FOCUS_RING, ToolCallBody, askCardLines } from '@overlord/ui';
-import type { ChatItem } from './chatItems';
+import { FOCUS_RING } from '@overlord/ui';
 import { underKey, underRow } from './mailRows';
-import { activityWords, oneCall, underCard, waitControlWord, waitWord, type ToolActivityItem } from './toolActivity';
-import { renderToolWell } from './ToolWellText';
+import { activityWords, underCard, waitControlWord, waitWord, type ToolActivityItem } from './toolActivity';
 import { useTranscriptRow } from './transcriptRow';
-
-type ToolItem = Extract<ChatItem, { kind: 'tool' }>;
 
 /** A separator the eye reads and the screen reader skips. The spaces around it are what keep the row's spoken name
  *  word by word (a flex row draws no whitespace between its items, so they cost no width). */
@@ -42,7 +41,6 @@ export function ToolActivityRow({ item }: { item: ToolActivityItem }): ReactNode
   const words = activityWords(item, choice, open);
   const first = item.attention[0];
   const card = underCard(item);
-  const one = oneCall(item);
   const under = open ? [] : underRow(item.mail, choice);
   // A card drawn under the closed row stays there for the view (`underRow`): recorded once it is drawn.
   const drawn = under.map((m) => m.key).join('\u0000');
@@ -128,23 +126,10 @@ export function ToolActivityRow({ item }: { item: ToolActivityItem }): ReactNode
       ))}
       {open && (
         <div id={bodyId} className="tool-activity-body">
-          {one
-            ? <div><OneCall entry={item.entries[0]!} past={item.past} /></div>
-            : item.inner.map((row) => <div key={row.key}>{renderRow(row)}</div>)}
+          {/* One row per member; a stretch of one call's one row draws it in place (the row's scope says so). */}
+          {item.inner.map((row) => <div key={row.key}>{renderRow(row)}</div>)}
         </div>
       )}
-    </div>
-  );
-}
-
-/** The opened body of a stretch of one call: the call's input and result, in place, on the card's own ground. An ask is
- *  drawn as its card, which has no disclosure of its own and carries the Answer control the row's scope gives it. */
-function OneCall({ entry, past }: { entry: ToolItem; past: boolean }): ReactNode {
-  const { renderItem } = useTranscriptRow();
-  if (askCardLines(entry.use, entry.result) !== null) return renderItem(entry);
-  return (
-    <div className="toolcard tool-activity-call">
-      <ToolCallBody use={entry.use} result={entry.result} settled={past} renderWell={renderToolWell(entry.use)} />
     </div>
   );
 }

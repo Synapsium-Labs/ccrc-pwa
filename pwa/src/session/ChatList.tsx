@@ -67,6 +67,7 @@ function ChatItemBody({
   onAnswer,
   day,
   settled,
+  inPlace,
   expansion,
 }: {
   item: ChatItem;
@@ -77,6 +78,8 @@ function ChatItemBody({
   askPending?: boolean;
   /** A tool call's turn is over (`RowScope.past`): one with no result is drawn as having none, never as running. */
   settled?: boolean;
+  /** The one call of a stretch of one call (`RowScope.inPlace`): its card is drawn with no row of its own, open. */
+  inPlace?: boolean;
   /** D-6326: an inline ask surface is mounted below the transcript (the desk), so a live ask card points at it. It also holds a
    *  failed bubble's Retry (R89, passed to `PendingBubble` as `sendHeld`): Retry is a send, deferred while the card is up. */
   askBelow?: boolean;
@@ -98,7 +101,7 @@ function ChatItemBody({
     case 'tool':
       return (
         <ToolCard
-          use={item.use} result={item.result} settled={settled} renderWell={renderToolWell(item.use)}
+          use={item.use} result={item.result} settled={settled} inPlace={inPlace} renderWell={renderToolWell(item.use)}
           askPending={askPending} askBelow={askBelow} answerLabel={answerLabel} onAnswer={onAnswer}
         />
       );
@@ -200,7 +203,7 @@ const LIST_PARTS = { Header: OlderHeader };
 
 /** What one transcript row is drawn from: the set, the row, the list's expansion memo, and every prop a plain item's
  *  body reads. */
-type RowViewProps = Omit<Parameters<typeof ChatItemBody>[0], 'item' | 'settled'> & {
+type RowViewProps = Omit<Parameters<typeof ChatItemBody>[0], 'item' | 'settled' | 'inPlace'> & {
   set: SkinSet | null;
   item: TranscriptItem;
   expansion: ExpansionMemo;
@@ -223,11 +226,13 @@ function TranscriptRowView({
   ...rest
 }: RowViewProps): ReactNode {
   // Inside a tool-activity row, its scope rules its cards (review 3478 F1, F4): the live wait's pending state reaches the
-  // one call the fold singled out and no other, and a past stretch's calls are settled. Outside one, as before.
+  // one call the fold singled out and no other, and a past stretch's calls are settled. Outside one, as before. A
+  // stretch of one call draws that call in place (wave 228): its card, row-less and open, on the same path and key as
+  // once a second member joins it, so the output the reader was reading, and the focus in it, stay.
   const inner = item.kind === 'tool-activity' ? rowScope(item) : scope;
   const renderItem = (it: ChatItem): ReactNode => (
     <ChatItemView
-      {...rest} item={it} settled={inner?.past === true} expansion={expansion}
+      {...rest} item={it} settled={inner?.past === true} inPlace={inner?.inPlace === it.key} expansion={expansion}
       askPending={inner === undefined ? rest.askPending : rest.askPending === true && it.key === inner.asked}
     />
   );

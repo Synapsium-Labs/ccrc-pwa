@@ -560,7 +560,73 @@ describe.each(SETS)('%s draws one collapsed row per stretch', (_name, set) => {
     const body = container.querySelector<HTMLElement>('.tool-activity-body')!;
     expect(body.querySelector('.tool-ask-q')?.textContent, 'the ask card is not drawn').toBe('Which colour reads best?');
     expect(body.querySelector('.tool-ask-a')?.textContent).toBe('Ink');
-    expect(body.querySelector('.tool-activity-call'), 'the ask was drawn as a call\'s raw input and result').toBeNull();
+    expect(body.querySelector('.toolcard--in-place'), 'the ask was drawn as a call\'s raw input and result').toBeNull();
+  });
+
+  it('a declined question alone in its stretch draws its outcome in place: no second disclosure inside the row (F5)', () => {
+    const t = transcript();
+    t.user('Ask me.');
+    t.call('AskUserQuestion', { questions: [{ question: 'Ship it now?', header: 'Pick', options: [{ label: 'Ink' }] }] }, true);
+    t.say('Not shipped.');
+    const { container } = render(list(set, t.events));
+    fireEvent.click(rowsOf(container)[0]!);
+    const body = container.querySelector<HTMLElement>('.tool-activity-body')!;
+    expect(body.querySelector('[aria-expanded]'), 'a second disclosure inside the row').toBeNull();
+    expect(body.textContent).toContain('no answer');
+    expect(body.querySelector('.tool-ask-well')?.textContent, 'the outcome is not drawn in place').toBe('ok');
+  });
+
+  it('an opened stretch of one call that gains a second call keeps the output the reader was reading, and its focus (F3)', () => {
+    const t = transcript();
+    t.user('Run it.');
+    t.call('Bash', { command: 'npm run check' });
+    const { container, rerender } = render(list(set, [...t.events], { busy: true }));
+    fireEvent.click(rowsOf(container)[0]!);
+    const wells = container.querySelectorAll<HTMLElement>('.tool-activity-body .well');
+    const output = wells[wells.length - 1]!;
+    expect(output.textContent).toBe('ok');
+    act(() => output.focus());
+    t.call('Read', { file_path: '/repo/a.ts' });
+    rerender(list(set, [...t.events], { busy: true }));
+    expect(rowsOf(container)[0]!.getAttribute('aria-expanded')).toBe('true');
+    const first = container.querySelector<HTMLElement>('.tool-activity-body .toolcard')!;
+    expect(first.querySelector('.tool-row')?.getAttribute('aria-expanded'), 'the first call\'s card opened closed').toBe('true');
+    expect(output.isConnected, 'the output the reader was reading was drawn again from scratch').toBe(true);
+    expect(document.activeElement, 'the focus in the output was lost').toBe(output);
+  });
+
+  it('a stretch of one call draws its output through the well renderer: colour, never escape bytes (F4)', () => {
+    const t = transcript();
+    t.user('Run it.');
+    const u = t.live('Bash', { command: 'npm test' });
+    t.events.push({ kind: 'tool_result', ts: TS, toolId: u.toolId, text: '\x1b[31mred\x1b[0m and \x1b[32mgreen\x1b[0m', isError: false });
+    t.say('Done.');
+    const { container } = render(list(set, t.events));
+    fireEvent.click(rowsOf(container)[0]!);
+    const wells = container.querySelectorAll<HTMLElement>('.tool-activity-body .well');
+    const output = wells[wells.length - 1]!;
+    expect(output.querySelector('.ansi-red')?.textContent).toBe('red');
+    expect(output.querySelector('.ansi-green')?.textContent).toBe('green');
+    expect(output.textContent).not.toContain('\x1b');
+  });
+
+  it('an opened earlier stretch of two calls draws its call with no result as settled, never running (F2)', () => {
+    const t = transcript();
+    t.user('Run it.');
+    t.call('Read', { file_path: '/repo/a.ts' });
+    t.live('Bash', { command: 'sleep 100' });
+    t.user('Do this instead.');
+    t.live('Bash', { command: 'npm test' });
+    const { container } = render(list(set, t.events, { busy: true }));
+    fireEvent.click(rowsOf(container)[0]!);
+    const past = container.querySelectorAll<HTMLElement>('.tool-activity')[0]!;
+    const card = [...past.querySelectorAll<HTMLElement>('.toolcard')].find((c) => (c.textContent ?? '').includes('sleep 100'))!;
+    expect(card, 'the resultless call is not drawn as a card').toBeDefined();
+    expect(card.querySelector('.tool-dot--run'), 'a breathing dot on a call whose turn is over').toBeNull();
+    expect(card.querySelector('.tool-dur'), 'a clock on a call whose turn is over').toBeNull();
+    fireEvent.click(card.querySelector('.tool-row')!);
+    expect(card.textContent).toContain(NO_RESULT_WORD);
+    expect(card.textContent).not.toContain('running…');
   });
 
   it('keeps a row open while it is scrolled out of reach and back', () => {
@@ -775,14 +841,14 @@ describe.each(SETS)('%s draws one live control, open or closed (review 3478 F1-F
     openAll(container);
     // Each stretch is one call, so each opens into that call's input and result in place (wave 228).
     const [past, now] = [...container.querySelectorAll<HTMLElement>('.tool-activity')];
-    const body = past!.querySelector<HTMLElement>('.tool-activity-call')!;
+    const body = past!.querySelector<HTMLElement>('.toolcard--in-place')!;
     expect(body, 'the earlier turn\'s call is not drawn').not.toBeNull();
     expect(past!.querySelector('.tool-activity-row')!.textContent).not.toContain('running');
     expect(body.textContent).not.toContain('running');
     expect(body.textContent).toContain(NO_RESULT_WORD);
     // The current turn's call still runs.
     expect(now!.querySelector('.tool-activity-row')!.textContent).toContain('running');
-    expect(now!.querySelector('.tool-activity-call')!.textContent).toContain('running…');
+    expect(now!.querySelector('.toolcard--in-place')!.textContent).toContain('running…');
   });
 });
 

@@ -154,25 +154,34 @@ const NO_ANSWER = 'no answer';
  *  alone runs past 1 kB of it — so it goes behind a tap in the same capped,
  *  scrolling well the generic card used, and it never wears --accent-tint,
  *  which is the token for "this is what was chosen". */
-function AskOutcome({ result }: { result: ToolResultEvent }): ReactNode {
-  const [expanded, setExpanded] = useState(false);
+function AskOutcome({ result, inPlace = false }: { result: ToolResultEvent; inPlace?: boolean }): ReactNode {
+  // In place (the card is its stretch's one call, opened by the stretch's own row): the outcome is drawn open with no
+  // row of its own, so there is no second disclosure; it starts open, so it stays open once a second call joins.
+  const [expanded, setExpanded] = useState(inPlace);
   const reduced = usePrefersReducedMotion();
   return (
     <div className="tool-ask-out">
-      <button
-        type="button"
-        className={`tool-ask-outrow ${FOCUS_RING}`}
-        aria-expanded={expanded}
-        onClick={() => setExpanded((e) => !e)}
-      >
-        <span className={`tool-ask-outlabel ${EYEBROW}`}>{NO_ANSWER}</span>
-        {result.isError && <span className="exit-badge">ERROR</span>}
-        <span className="tool-chev" aria-hidden="true">
-          ▸
-        </span>
-      </button>
+      {inPlace ? (
+        <p className="tool-ask-outrow tool-ask-outrow--in-place">
+          <span className={`tool-ask-outlabel ${EYEBROW}`}>{NO_ANSWER}</span>
+          {result.isError && <span className="exit-badge">ERROR</span>}
+        </p>
+      ) : (
+        <button
+          type="button"
+          className={`tool-ask-outrow ${FOCUS_RING}`}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((e) => !e)}
+        >
+          <span className={`tool-ask-outlabel ${EYEBROW}`}>{NO_ANSWER}</span>
+          {result.isError && <span className="exit-badge">ERROR</span>}
+          <span className="tool-chev" aria-hidden="true">
+            ▸
+          </span>
+        </button>
+      )}
       <AnimatePresence initial={false}>
-        {expanded && (
+        {(expanded || inPlace) && (
           <motion.div
             className="tool-body-wrap"
             initial={{ height: 0 }}
@@ -265,9 +274,12 @@ function AskCard({
   askBelow = false,
   answerLabel = 'Answer',
   onAnswer,
+  inPlace = false,
 }: {
   questions: string[];
   result?: ToolResultEvent;
+  /** The card is its stretch's one call, drawn in place: an outcome is drawn open, with no row of its own. */
+  inPlace?: boolean;
   /** The session is holding a live `ask` OR `dialog` — spec §2.3's second
    *  derivation source. Both shapes are hosted by the same sheet, so both
    *  make this card answerable. */
@@ -331,7 +343,7 @@ function AskCard({
           )}
         </p>
       )}
-      {result !== undefined && answers === null && <AskOutcome result={result} />}
+      {result !== undefined && answers === null && <AskOutcome result={result} inPlace={inPlace} />}
     </div>
   );
 }
@@ -373,6 +385,7 @@ export function ToolCard({
   answerLabel,
   onAnswer,
   renderWell,
+  inPlace = false,
 }: {
   use: ToolUseEvent;
   result?: ToolResultEvent;
@@ -386,14 +399,21 @@ export function ToolCard({
   askBelow?: boolean;
   answerLabel?: string;
   onAnswer?: () => void;
+  /** The card is drawn IN PLACE: its host's own disclosure already opened it (a transcript's stretch of one call), so
+   *  it draws no row of its own and its body is open, with no second disclosure. It starts open, so once the host
+   *  draws it as an ordinary card again (`inPlace` false) the reader's output stays open, on the same nodes. */
+  inPlace?: boolean;
 }): ReactNode {
   const questions = askOf(use);
   if (questions !== null) {
     return (
-      <AskCard questions={questions} result={result} askPending={askPending} askBelow={askBelow} answerLabel={answerLabel} onAnswer={onAnswer} />
+      <AskCard
+        questions={questions} result={result} askPending={askPending} askBelow={askBelow} answerLabel={answerLabel}
+        onAnswer={onAnswer} inPlace={inPlace}
+      />
     );
   }
-  return <GenericToolCard use={use} result={result} settled={settled} renderWell={renderWell} />;
+  return <GenericToolCard use={use} result={result} settled={settled} renderWell={renderWell} inPlace={inPlace} />;
 }
 
 /** What the result well shows: the text, or a word for none. */
@@ -409,10 +429,8 @@ function useCallClock(use: ToolUseEvent, result: ToolResultEvent | undefined, se
 }
 
 /** A call's input and result, drawn open: the wells, each with its own truncation cue, and the meta line under them. The
- *  card draws it under its row once opened; a consumer that is already one disclosure for the call (the app's stretch of
- *  one call, desktop polish wave 228) draws it in its own body, so the call is never a second disclosure inside the
- *  first. */
-export function ToolCallBody({
+ *  card draws it under its row once opened, or with no row at all when it is drawn in place (`ToolCard`'s `inPlace`). */
+function ToolCallBody({
   use,
   result,
   settled = false,
@@ -459,13 +477,16 @@ function GenericToolCard({
   result,
   settled,
   renderWell,
+  inPlace,
 }: {
   use: ToolUseEvent;
   result?: ToolResultEvent;
   settled: boolean;
   renderWell?: RenderWell;
+  inPlace: boolean;
 }): ReactNode {
-  const [expanded, setExpanded] = useState(false);
+  // In place it starts open, so it stays open (on the same nodes) once its host draws its row again.
+  const [expanded, setExpanded] = useState(inPlace);
   const reduced = usePrefersReducedMotion();
   const { running, dur } = useCallClock(use, result, settled);
 
@@ -474,24 +495,26 @@ function GenericToolCard({
   const summary = use.input.split('\n', 1)[0] ?? '';
 
   return (
-    <div className="toolcard">
-      <button
-        type="button"
-        className={`tool-row ${FOCUS_RING}`}
-        aria-expanded={expanded}
-        onClick={() => setExpanded((e) => !e)}
-      >
-        <span className={`tool-dot ${dot}`} aria-hidden="true" />
-        {result?.isError && <span className="tool-fail">{TOOL_FAILED_WORD}</span>}
-        <span className="tool-name">{use.name}</span>
-        <span className="tool-sum">{summary}</span>
-        {dur !== null && <span className="tool-dur">{dur}</span>}
-        <span className="tool-chev" aria-hidden="true">
-          ▸
-        </span>
-      </button>
+    <div className={inPlace ? 'toolcard toolcard--in-place' : 'toolcard'}>
+      {!inPlace && (
+        <button
+          type="button"
+          className={`tool-row ${FOCUS_RING}`}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((e) => !e)}
+        >
+          <span className={`tool-dot ${dot}`} aria-hidden="true" />
+          {result?.isError && <span className="tool-fail">{TOOL_FAILED_WORD}</span>}
+          <span className="tool-name">{use.name}</span>
+          <span className="tool-sum">{summary}</span>
+          {dur !== null && <span className="tool-dur">{dur}</span>}
+          <span className="tool-chev" aria-hidden="true">
+            ▸
+          </span>
+        </button>
+      )}
       <AnimatePresence initial={false}>
-        {expanded && (
+        {(expanded || inPlace) && (
           <motion.div
             className="tool-body-wrap"
             initial={{ height: 0 }}

@@ -122,7 +122,7 @@ describe('an opened tool stretch holds the reading column (D-5475; one row per c
           return {
             cards: document.querySelectorAll('.tool-activity-body .toolcard').length,
             // The stretch of one call: its input well, in place, holding the long command.
-            oneCallWells: document.querySelectorAll('.tool-activity-call .well').length,
+            oneCallWells: document.querySelectorAll('.toolcard--in-place .well').length,
             over,
             scrollerSide: scroller ? scroller.scrollWidth - scroller.clientWidth : -1,
             pageSide: document.documentElement.scrollWidth - document.documentElement.clientWidth,

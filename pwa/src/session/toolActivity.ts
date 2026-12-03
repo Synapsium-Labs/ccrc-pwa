@@ -239,14 +239,22 @@ export interface RowScope {
   /** The key of the entry the fold singled out as the question asked now, or null. */
   readonly asked: string | null;
   readonly past: boolean;
+  /** The key of the one call a stretch of one call draws in place (its card with no row of its own, open), or null
+   *  (desktop polish wave 228). */
+  readonly inPlace: string | null;
 }
 
 export function rowScope(item: ToolActivityItem): RowScope {
-  return { asked: item.attention.find((a) => a.kind === 'question')?.entry.key ?? null, past: item.past };
+  return {
+    asked: item.attention.find((a) => a.kind === 'question')?.entry.key ?? null,
+    past: item.past,
+    inPlace: oneCall(item) ? item.entries[0]!.key : null,
+  };
 }
 
 /** A stretch of ONE call and nothing else (no fetched card): the call's own row (desktop polish wave 228). Its words name
- *  the call, and opened it draws the call's input and result in place, never the call's card as a second disclosure. */
+ *  the call, and opened it draws the call in place: its card with no row of its own, open, so no second disclosure. The
+ *  card is the same one the stretch draws once a second member joins it, so what the reader was reading stays, open. */
 export function oneCall(item: ToolActivityItem): boolean {
   return item.entries.length === 1 && item.mail.length === 0;
 }

@@ -101,7 +101,6 @@ export { OlderEdge, OlderGap, OLDER_WORDS, OLDER_GAP_WORDS, type OlderEdgeState 
 export { MailMarks, MailStrip, summarizeMail, heldGate } from './components/mail-strip';
 export {
   ToolCard,
-  ToolCallBody,
   NO_RESULT_WORD,
   askCardLines,
   askQuestions,
