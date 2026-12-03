@@ -110,7 +110,7 @@ const indexOf = (): DocsIndexOk => ({
 /** An item view whole, as `viewOfItem` builds one, each free text `t(field)` (plain by default; a marked test plants a sentinel). */
 const itemOf = (id: number, t: (f: string) => string = (f) => (f === 'title' ? 'Decide the naming' : f)): ItemView => ({
   id, program: 'prog-a', runId: null, kind: 'decide', title: t('title'), why: t('why'), how: [t('how-1'), t('how-2')],
-  options: [t('option-1'), t('option-2')], recommended: 0, recommendedWhy: t('recommended-why'), neededBy: 'soon', soonLabel: null,
+  options: [t('option-1'), t('option-2')], recommended: 0, recommendedWhy: t('recommended-why'), neededBy: 'soon', soonLabel: t('soon-label'),
   state: 'open', stale: false, raisedAt: NOW, tickedAt: null, closedAt: null, answer: t('answer'), note: t('note'), secretSlot: null,
   secretSet: null, history: [{ at: NOW, act: 'raise', note: t('history-note'), actor: 'coordinator' }, { at: NOW + 1, act: 'tick', note: null }],
 }) as ItemView;
@@ -421,9 +421,22 @@ describe('every free text each door serves is marked untrusted, with the board\'
   it('item: the title, why, each step, each option, the recommendation, the answer, the note and each history note', async () => {
     expect(await marked({ item: (id) => itemOf(id, planted) }, (r) => get(r, `/api/overlord/items/7?${q(BODY)}`))).toEqual({ bare: [], marked: [
       '$.item.title item-title', '$.item.why item-text', '$.item.how[0] item-text', '$.item.how[1] item-text',
-      '$.item.options[0] item-text', '$.item.options[1] item-text', '$.item.recommendedWhy item-text', '$.item.answer item-text',
-      '$.item.note item-text', '$.item.history[0].note item-text',
+      '$.item.options[0] item-text', '$.item.options[1] item-text', '$.item.recommendedWhy item-text', '$.item.soonLabel item-text',
+      '$.item.answer item-text', '$.item.note item-text', '$.item.history[0].note item-text',
     ] });
+  });
+
+  it('CONTROL, deny by default: the planted item carries a sentinel in every string field but the plain words, so a free-text field the item view gains and the door leaves bare reds the case above', () => {
+    // The plain words: the programme slug, the closed vocabularies, and the slot name the raise holds to a lower-case slug.
+    const PLAIN = new Set(['program', 'kind', 'neededBy', 'state', 'secretSlot', 'act', 'actor']);
+    const bare: string[] = [];
+    const walk = (v: unknown, at: string, key: string): void => {
+      if (typeof v === 'string') { if (!v.includes(MARK) && !PLAIN.has(key)) bare.push(at); return; }
+      if (Array.isArray(v)) { v.forEach((x, i) => walk(x, `${at}[${i}]`, key)); return; }
+      if (typeof v === 'object' && v !== null) for (const [k, x] of Object.entries(v)) walk(x, `${at}.${k}`, k);
+    };
+    walk(itemOf(7, planted), '$', '');
+    expect(bare).toEqual([]);
   });
 
   it('programme story: each line\'s actor, a programme line\'s why and its detail (as its JSON text)', async () => {

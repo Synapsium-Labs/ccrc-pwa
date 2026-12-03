@@ -137,9 +137,9 @@ export type OverlordDocsAnswer =
 type ItemHistoryLine = ItemView['history'][number];
 /** An item as the item door serves it: the console's view (`viewOfItem`) with each text its coordinator or the operator wrote
  *  marked. */
-export type OverlordItemView = Omit<ItemView, 'title' | 'why' | 'how' | 'options' | 'recommendedWhy' | 'answer' | 'note' | 'history'> & {
+export type OverlordItemView = Omit<ItemView, 'title' | 'why' | 'how' | 'options' | 'recommendedWhy' | 'soonLabel' | 'answer' | 'note' | 'history'> & {
   readonly title: UntrustedText; readonly why: UntrustedText; readonly how: readonly UntrustedText[];
-  readonly options: readonly UntrustedText[] | null; readonly recommendedWhy: UntrustedText | null;
+  readonly options: readonly UntrustedText[] | null; readonly recommendedWhy: UntrustedText | null; readonly soonLabel: UntrustedText | null;
   readonly answer: UntrustedText | null; readonly note: UntrustedText | null;
   readonly history: readonly (Omit<ItemHistoryLine, 'note'> & { readonly note: UntrustedText | null })[];
 };

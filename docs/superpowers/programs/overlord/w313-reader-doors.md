@@ -139,7 +139,7 @@ The review ruled six findings into this round. L2-1 is not in it.
   with the board's own mark, `{ trust: 'untrusted', source, text }`, built by the board's one constructor (`untrusted`, now
   exported from `server/src/coord/overlordBoard.ts`). No second mark was written. The marked fields are:
   - the document text;
-  - the item's title, why, steps, options, recommendation reason, answer, note and each history note;
+  - the item's title, why, steps, options, recommendation reason, soon label, answer, note and each history note;
   - each story line's actor, why and detail (the detail as its JSON text);
   - the landing setter, in the entries, the order and the head, and the recovery's claim and authority values;
   - each feed event's title and body.
@@ -148,6 +148,13 @@ The review ruled six findings into this round. L2-1 is not in it.
   and `feed-text` (packet G, run 4783 said yes). The markers are L1 functions in `server/src/coord/overlordReaders.ts`,
   and the routes call them when they compose. The ports still answer the console's own views. A sentinel case per door
   walks the answer and finds every planted string inside a mark.
+
+  The soon label was added after the round's first commit. An automated review of that commit found it still bare: the
+  coordinator writes it at the raise, up to its length cap. A control case now holds the item fixture deny-by-default: every
+  string field carries the sentinel except the plain words (the programme slug, the closed vocabularies, and the slot name,
+  which the raise holds to a lower-case slug). So a free-text field the item view gains, and the door leaves bare, reds the
+  marks case. The `item-text` source description in `shared/overlordBoard.ts` does not name the soon label. That file is
+  run 4783's, and packet G's yes covered four rows only, so the wording is left for the ledger pull request.
 - **F2, `docs-adapter-draft-guard`.** A new suite, `overlord-docs-reader-adapter.test.ts`, runs the Docs plugin's adapter
   over a stub reader and the node's real lanes. It pins these mappings:
   - a committed pin passes through;
@@ -199,6 +206,7 @@ Mutation rows for this round (made in place, run alone, then reverted with the f
 |---|---|---|
 | The feed door serving its events unmarked | `overlord-reader-doors` | red: 1 (the feed marks case) |
 | The item's answer left unmarked inside `markedItem` | `overlord-reader-doors` | red: 1 (the item marks case) |
+| The item's soon label left unmarked, and the fixture's soon label planted bare | `overlord-reader-doors` | red: 2 (the item marks case and the deny-by-default control) |
 | The A1 cap never refusing | `overlord-reader-doors` | red: 2 (the control-character and quotes cases) |
 | The adapter's draft guard never refusing | `overlord-docs-reader-adapter` | red: 1 (the draft pin case) |
 | `server.ts` handing the landing door no control (`() => undefined`) | `overlord-read-doors-wiring` | red: 1 (the landing case) |
