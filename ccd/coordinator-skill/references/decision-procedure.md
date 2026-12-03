@@ -34,6 +34,8 @@ When the operator's step is to set a Shadow lanes row live or back to shadow, ra
 item whose steps send them to Settings: a `do` item with `"laneArm": {"lane": "<row>", "target": "live"}` (or
 `"shadow"`). The operator's one tap on it, Set live or Set to shadow, performs the switch through the Shadow lanes
 door's own checks, and its close mails you the outcome. A tick cannot close it, because a tick never switches the row.
+The operator may decline it instead with Not now: it closes with nothing set, you are mailed, and the row is free for
+another switch item, which you raise only when something has changed.
 The raise is refused when the row already reads the target, when the row is gated for Live, when the row cannot be read,
 and when another open switch item already names the row. Read the raise answer's `action`: `null` means the server did
 not store a switch, and the item is a plain `do` item.

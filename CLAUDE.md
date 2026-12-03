@@ -724,7 +724,8 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   confirms the end behind the step-up and the decline keeps the programme open, working while sign-in is dark and recording
   `flag-off`, and the dismiss refuses it; a refused close's act that also ends the programme takes the step-up; on a switch item, overlord wave 311, the act sets
   the Shadow lanes row the item names through that door's own decision and answers its refusals alike, behind the account
-  gate with no step-up, so it refuses while sign-in is dark, and only the act closes it: a tick is refused), `POST /api/calls/:id/seen` (D-8126: the operator's Seen on a big call a coordinator made in their name), `PUT /api/items/:id/secret` (plan PL6), and
+  gate with no step-up, so it refuses while sign-in is dark; the decline ("Not now") closes it and sets nothing, working while
+  sign-in is dark as the Keep does, and a tick never closes it), `POST /api/calls/:id/seen` (D-8126: the operator's Seen on a big call a coordinator made in their name), `PUT /api/items/:id/secret` (plan PL6), and
   `GET /api/programmes/:slug/secrets` and `DELETE /api/programmes/:slug/secrets/:slot` (the PL6 follow-up), `GET /api/portfolio`
   and `POST /api/portfolio/rank` (Overlord W1: the operator's portfolio read and the rank door, which works while sign-in is dark
   and records `flag-off` then; Overlord W2 overlaps B: the read also answers the standing programme pairs and their firing rate),
