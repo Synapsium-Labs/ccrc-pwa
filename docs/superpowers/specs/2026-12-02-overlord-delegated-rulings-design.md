@@ -1220,7 +1220,7 @@ none - a design spec that ships no behaviour; the build pull requests of section
 
 - The three asks, in your words of 2026-12-02 (section 1.1).
 - Your approval of 2026-12-03 on item 879, *"as written, with all ten recommendations"*, and its steer that the die
-  rolls names the Overlord writes, without end, with the checked lists as the fallback (section 4.2, call 3095).
+  rolls names the Overlord writes, without end, with the checked lists as the fallback (section 4.2, call 3098).
 - Out of scope: building any of it, changing the could-handle mark's meaning, and the rebrand's command names.
 - The programme coordinator's rulings on review 4686 (2026-12-02).
   - Only a stated class is covered, never `unknown`.
