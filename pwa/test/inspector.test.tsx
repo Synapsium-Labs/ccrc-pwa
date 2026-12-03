@@ -5,8 +5,7 @@
 //   the column keeps the task strip at 1600 ............................... "…one instance per width"
 //   `useInspectorSession` reads the id from a prop the frame never passes .. "…nothing off a session route"
 //   the section ignores `tasksTouchedAt` (D-5372 lost at >=1600) ............ "…a stale plan is a plan left open"
-//   the model and effort doors named by their value alone .................. "…named by their field"
-//   the routing tail's nowrap rule removed from inspector.css ................ "…its rule is nowrap"
+//   the screen not handing the routing line's words to the Session chips .... "…hands the routing line's words…"
 //   "set effort" typed again in routingLine.ts or the header (C12 item 1) ... "…the header chip's, written once"
 //   the rail's strip handed the card section's clock, frozen (wave 223) ...... "the rail's Mail section (no fold) leaves the strip…"
 //   the idle clock's old tick on the render mail arrives in (wave 223) ....... "the first commit after mail arrives reads…"
@@ -19,14 +18,13 @@ import {
   MAIL_GATE_HELD_COUNT, MAIL_GATE_HELD_MS, TASKS_STALE_MS, type AccountUsage, type FleetSession, type MailSummary, type TaskItem,
 } from '../../shared/api';
 import {
-  HelpersSection, HistorySection, InspectorSections, LaneSection, MailSection, PrSection, RoutingSection, TasksSection,
+  HelpersSection, HistorySection, InspectorSections, MailSection, PrSection, TasksSection,
 } from '../src/inspector/InspectorSections';
+import { LaneMeter } from '../src/inspector/LaneMeter';
 import { FEWER_LABEL, OVERVIEW_ROWS, SEE_ALL_LABEL } from '../src/inspector/overviewWords';
 import { setSectionFolded } from '../src/inspector/sectionFold';
 import { navigate } from '../src/lib/router';
 import { clearScreenCache, laneModelsKey, put } from '../src/lib/screenCache';
-import { routeView } from '../src/session/routeView';
-import { routingLine } from '../src/session/routingLine';
 import { SessionScreen } from '../src/screens/SessionScreen';
 import { SkinSetProvider } from '../src/skins/frame';
 import { INSTRUMENT_SET } from '../src/skins/instrument/parts';
@@ -114,21 +112,16 @@ describe('the inspector sections', () => {
     // From the fleet row.
     expect(section('pr').textContent).toContain('#123');
     expect(section('pr').querySelector("[data-command='session-pr']")).not.toBeNull();
-    expect(within(section('routing')).getByText('model-x')).toBeInTheDocument();
-    expect(within(section('routing')).getByText('high')).toBeInTheDocument();
-    expect(section('routing').querySelector("[data-command='session-model']")).not.toBeNull();
-    expect(section('routing').querySelector("[data-command='session-effort']")).not.toBeNull();
-    // The lane: one meter, the binding (7d) window, its name in mono.
-    expect(section('lane').querySelectorAll('.meter')).toHaveLength(1);
-    expect(section('lane').querySelector('.insp-lane-name')?.textContent).toBe('Lane A');
-    expect(section('lane').textContent).toContain('64%');
+    // Routing and Lane are no sections since wave 231 (spec §2.8): the card's Session section holds them.
+    expect(container.querySelector("[data-section='routing']")).toBeNull();
+    expect(container.querySelector("[data-section='lane']")).toBeNull();
     expect(section('history').querySelector("[data-command='open-history']")).not.toBeNull();
     unmount();
 
     // Off a session route, every section renders nothing; a route with a param of its own is not a session either.
     for (const p of ['/runs', '/settings/nope']) {
       goTo(p);
-      for (const S of [TasksSection, MailSection, PrSection, RoutingSection, LaneSection, HistorySection]) {
+      for (const S of [TasksSection, MailSection, PrSection, LaneMeter, HistorySection]) {
         const r = render(<S />);
         expect(r.container.innerHTML, `${p} ${S.name}`).toBe('');
         r.unmount();
@@ -188,33 +181,6 @@ describe('the inspector sections', () => {
     r.unmount();
   });
 
-  it('the model and effort doors are named by their field, not by their value alone', () => {
-    stubWidth(1920);
-    goTo(`/s/${ID}`);
-    render(<RoutingSection />);
-    expect(screen.getByRole('button', { name: 'Model: model-x, change' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Effort: high, change' })).toBeInTheDocument();
-  });
-
-  it("an unread or inert door keeps its old name, and shows a word its name says", () => {
-    stubWidth(1920);
-    goTo(`/s/${ID}`);
-    const named = (name: string): void => {
-      const door = screen.getByRole('button', { name });
-      expect(name, door.textContent ?? '').toContain(door.textContent ?? '\u0000');
-    };
-    act(() => useFleetStore.setState({ sessions: [{ ...ROW, model: null, effort: null }] }));
-    let r = render(<RoutingSection />);
-    named('Model: not read yet, change');
-    named('Effort: set effort, change');
-    r.unmount();
-    act(() => useFleetStore.setState({
-      sessions: [{ ...ROW, route: { fields: { effort: 'max' }, degraded: null, inert: ['effort'], unreadable: [] } }],
-    }));
-    r = render(<RoutingSection />);
-    named('Effort: set by the lane, change');
-    r.unmount();
-  });
 });
 
 /** A session id the `seed()` never fills: its store holds no tasks and no mail. */
@@ -336,72 +302,87 @@ describe('a section with nothing to show renders nothing (desktop polish T3d, D-
     expect(sectionIds(r.container)).toEqual(['history']);
     r.unmount();
 
-    // A main checkout with a row: what runs is content, so Routing joins History and nothing else does.
+    // A main checkout with a row: what runs is the card's Session section's since wave 231, so History stays alone.
     act(() => useFleetStore.setState({
       sessions: [fleetSession({ id: BARE, wrapper: 'lane-a', home: 'lane-a', project: 'project-a', model: 'model-x', effort: 'high' })],
       usage: [],
     }));
     r = render(<InspectorSections />);
-    expect(sectionIds(r.container)).toEqual(['routing', 'history']);
+    expect(sectionIds(r.container)).toEqual(['history']);
     r.unmount();
   });
 
-  it('the lane section renders only with a reading', () => {
+  // The Lane section's case, kept for its meter (wave 231: the Session section draws `LaneMeter` under the lane chip).
+  it('the lane meter draws only with a reading', () => {
     stubWidth(1920);
     goTo(`/s/${ID}`);
     // The last shape has a reading for this lane but no figure in either window, so no window binds (`bindingWindow`).
     const unmeasured = [{ ...USAGE, five: null, seven: null }];
     for (const usage of [null, [{ ...USAGE, wrapper: 'lane-b' }], [], unmeasured] as (AccountUsage[] | null)[]) {
       act(() => useFleetStore.setState({ usage }));
-      const r = render(<LaneSection />);
-      expect(r.container.querySelector("[data-section='lane']"), JSON.stringify(usage)).toBeNull();
-      expect(r.container.textContent).not.toMatch(/not read yet|No usage/i);
+      const r = render(<LaneMeter />);
+      expect(r.container.innerHTML, JSON.stringify(usage)).toBe('');
       r.unmount();
     }
-    // A session whose row is not read yet has no lane to name.
+    act(() => useFleetStore.setState({ usage: [USAGE] }));
+    let r = render(<LaneMeter />);
+    // One meter, the binding (7d) window.
+    expect(r.container.querySelectorAll('.meter')).toHaveLength(1);
+    expect(r.container.textContent).toContain('64%');
+    r.unmount();
+    // A session whose row is not read yet has no lane to read.
     act(() => useFleetStore.setState({ sessions: [], usage: [USAGE] }));
-    const r = render(<LaneSection />);
+    r = render(<LaneMeter />);
     expect(r.container.innerHTML).toBe('');
     r.unmount();
   });
 
-  it('the routing section is one line that says what runs', () => {
-    stubWidth(1920);
-    goTo(`/s/${ID}`);
-    const routed = (live: string, fields: NonNullable<FleetSession['route']>['fields']): FleetSession => ({
-      ...ROW, model: live, route: { fields, degraded: null, inert: [], unreadable: [] },
+  // Wave 231 (spec §2.8): the Routing section is gone; the session screen hands the routing line's `chipMarks` to the
+  // header's view, so the card's Session chips say what the section said. RED FIRST: the screen not passing them on, or the
+  // roster row not reaching the line (a managed Codex lane names its class by its own list, D-8686), reds here.
+  const sessionChips = (): HTMLElement => {
+    const store = createSessionStore(ID, {
+      makeSocket: () => ({ onopen: null, onmessage: null, onclose: null, onerror: null, close() {} }) as unknown as WebSocket,
+      api: { prompt: async () => {} },
     });
-    const line = (): HTMLElement => {
-      const { container } = render(<RoutingSection />);
-      const el = container.querySelector<HTMLElement>('.insp-routing-row');
-      expect(el).not.toBeNull();
-      return el!;
-    };
+    // jsdom lays nothing out: the session pane's mount read is stood in for, wide enough for the card's column.
+    const pane = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('session-pane') ? 1400 : 0;
+    });
+    const r = render(<SkinSetProvider set={REFINED_SET}><SessionScreen id={ID} store={store} /></SkinSetProvider>);
+    pane.mockRestore();
+    const section = r.container.querySelector<HTMLElement>("[data-section='session']");
+    expect(section, 'the card\'s Session section').not.toBeNull();
+    return section!;
+  };
 
-    let el = line();
-    expect(el.textContent).toBe('Runs model-x on Lane A · effort high');
-    expect(el.querySelector("[data-command='session-model']")).not.toBeNull();
-    expect(el.querySelector("[data-command='session-effort']")).not.toBeNull();
-    cleanup();
-
+  it("the session screen hands the routing line's words to the Session chips: an ask, only where it can be measured", () => {
+    stubWidth(1440);
+    goTo(`/s/${ID}`);
     // A class asked for, and the roster entry carries no provider: not measurable, so nothing is asked or queued.
-    act(() => useFleetStore.setState({ sessions: [routed('Sonnet 5', { class: 'opus' })] }));
-    el = line();
-    expect(el.textContent).not.toMatch(/asked|queued/);
+    act(() => useFleetStore.setState({
+      sessions: [{ ...ROW, model: 'Sonnet 5', route: { fields: { class: 'opus' }, degraded: null, inert: [], unreadable: [] } }],
+    }));
+    let s = sessionChips();
+    expect(s.querySelector("[data-command='session-model'] .route-queued")).toBeNull();
     cleanup();
-
-    // The same ask on a lane known to be Anthropic's: asked, in the header's pending style.
+    // The same ask on a lane known to be Anthropic's: asked, on the model chip's pending mark.
     act(() => useFleetStore.setState({
       roster: [{ id: 'lane-a', label: 'Lane A', hue: 'acct-1', homeAble: true, provider: 'anthropic' } as never],
     }));
-    el = line();
-    expect(el.textContent).toMatch(/ · asked Opus class$/);
-    // The pill holds the asked words only: the separator is plain text beside it, so the pill never wraps it.
-    expect(el.querySelector('.route-queued')?.textContent).toBe('asked Opus class');
+    s = sessionChips();
+    expect(s.querySelector("[data-command='session-model'] .route-queued")?.textContent).toBe('asked Opus class');
+    cleanup();
+    // An inert effort: the effort chip's mark says the lane sets it.
+    act(() => useFleetStore.setState({
+      sessions: [{ ...ROW, route: { fields: { effort: 'max' }, degraded: null, inert: ['effort'], unreadable: [] } }],
+    }));
+    s = sessionChips();
+    expect(s.querySelector("[data-command='session-effort'] .route-queued")?.textContent).toBe('set by the lane');
   });
 
-  it('the routing section passes the roster row on: a managed Codex lane asks its class by its own list (D-8686)', () => {
-    stubWidth(1920);
+  it('the session screen passes the roster row on: a managed Codex lane asks its class by its own list (D-8686)', () => {
+    stubWidth(1440);
     goTo(`/s/${ID}`);
     // `lane-b` is a neutral second Codex lane; the lane's read is seeded where `useLaneModels` finds it at once.
     put(laneModelsKey('lane-b'), {
@@ -424,74 +405,8 @@ describe('a section with nothing to show renders nothing (desktop polish T3d, D-
         telemetry: 'codex',
       } as never],
     }));
-    const { container } = render(<RoutingSection />);
-    expect(container.querySelector('.route-queued')?.textContent).toBe('asked Gamma 6.1');
-  });
-
-  it('the routing line reads exactly the sentence, whichever parts it carries', () => {
-    stubWidth(1920);
-    goTo(`/s/${ID}`);
-    act(() => useFleetStore.setState({
-      roster: [{ id: 'lane-a', label: 'Lane A', hue: 'acct-1', homeAble: true, provider: 'anthropic' } as never],
-    }));
-    const route = (over: Partial<NonNullable<FleetSession['route']>>): FleetSession['route'] =>
-      ({ fields: {}, degraded: null, inert: [], unreadable: [], ...over });
-    const cases: [string, Partial<FleetSession>, string][] = [
-      ['an asked class', { model: 'Sonnet 5', route: route({ fields: { class: 'opus' } }) }, ' · asked Opus class'],
-      ['an asked effort', { route: route({ fields: { effort: 'max' } }) }, ' · asked effort max'],
-      ['an inert class', { route: route({ fields: { class: 'opus' }, inert: ['class'] }) }, ' · model set by the lane'],
-      ['an unreadable field', { route: route({ unreadable: ['effort'] }) }, ' · routing could not be read'],
-      ['no model yet', { model: null }, 'Runs a model not read yet on Lane A'],
-      ['no effort yet', { effort: null }, ' · set effort'],
-      ['ultracode', { effort: 'xhigh', ultracode: true }, ' · effort ultracode'],
-      ['an inert effort', { route: route({ fields: { effort: 'max' }, inert: ['effort'] }) }, ' · effort set by the lane'],
-    ];
-    for (const [name, over, expected] of cases) {
-      const row: FleetSession = { ...ROW, ...over };
-      act(() => useFleetStore.setState({ sessions: [row] }));
-      const { container, unmount } = render(<RoutingSection />);
-      const el = container.querySelector<HTMLElement>('.insp-routing-row')!;
-      const sentence = routingLine(row, routeView(row, row.wrapper, undefined, 'anthropic', null), 'Lane A', null).sentence;
-      // The shape really carries its part, and the component prints the sentence and nothing else.
-      expect(sentence, name).toContain(expected);
-      expect(el.textContent, name).toBe(sentence);
-      // The separator travels with what follows it, so a narrow rail never ends a line on a lone "·": the effort door,
-      // each ask and each note sit in a tail that opens on " · ", and no "·" stands outside a tail.
-      const pieces = el.querySelectorAll("[data-command='session-effort'], .route-queued, .insp-note");
-      expect(pieces.length, name).toBeGreaterThan(0);
-      for (const piece of pieces) {
-        const tail = piece.parentElement;
-        expect(tail?.classList.contains('insp-routing-tail'), `${name}: ${piece.textContent}`).toBe(true);
-        expect(tail?.textContent?.startsWith(' · '), `${name}: ${tail?.textContent}`).toBe(true);
-      }
-      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-      for (let t = walker.nextNode(); t !== null; t = walker.nextNode()) {
-        if (!t.textContent?.includes('·')) continue;
-        expect(t.parentElement?.classList.contains('insp-routing-tail'), `${name}: lone '${t.textContent}'`).toBe(true);
-      }
-      // Two tails in a row would hold no break between them, so each tail opens on a break opportunity.
-      for (const tail of el.querySelectorAll('.insp-routing-tail')) {
-        expect(tail.previousSibling?.nodeName, `${name}: ${tail.textContent}`).toBe('WBR');
-      }
-      unmount();
-    }
-
-    // An inert effort on an ultracode pane draws a plain door, not the accent one around 'set by the lane'.
-    const inertUltra: FleetSession = {
-      ...ROW, effort: 'xhigh', ultracode: true, route: route({ fields: { effort: 'max' }, inert: ['effort'] }),
-    };
-    act(() => useFleetStore.setState({ sessions: [inertUltra] }));
-    const r = render(<RoutingSection />);
-    const door = r.container.querySelector<HTMLElement>("[data-command='session-effort']")!;
-    expect(door.textContent).toBe('set by the lane');
-    expect(door.className).not.toContain('ultra');
-    r.unmount();
-  });
-
-  // The markup keeps each "·" with what follows; the stylesheet is what makes that tail unbreakable.
-  it('a routing tail never breaks inside itself: its rule is nowrap', () => {
-    const css = readFileSync(path.join(SRC, 'inspector/inspector.css'), 'utf8');
-    expect(css).toMatch(/\.insp-routing-tail\s*\{[^}]*white-space:\s*nowrap;/);
+    const s = sessionChips();
+    expect(s.querySelector("[data-command='session-model'] .route-queued")?.textContent).toBe('asked Gamma 6.1');
   });
 
   it("the effort door's word before the pane reports one is the header chip's, written once", () => {

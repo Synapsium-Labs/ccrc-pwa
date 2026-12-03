@@ -13,12 +13,6 @@
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
-.insp-lane-name {
-  margin: 0;
-  font-size: var(--fs-meta);
-  font-family: var(--family-mono);
-  overflow-wrap: anywhere;
-}
 .insp-tasks {
   display: grid;
   gap: var(--sp-2);
@@ -43,39 +37,6 @@
 .insp-task-detail,
 .insp-note {
   font-size: var(--fs-meta);
-}
-/* The routing line (T3d): one wrapping line whose model and effort words are the two chooser doors. It stays INLINE
-   flow, not a flex row: the line's spaces are real text between the pieces, which a flex container would collapse
-   (each text run becomes an item) and a copy of the line would come out broken across lines. */
-.insp-routing-row {
-  margin: 0;
-  min-width: 0;
-  font-size: var(--fs-meta);
-}
-/* The doors reach the tap floor here: the rail has the room the header's chip row does not. They are inline chips
-   (`.metachip` is inline-flex), set on the line's middle. */
-.insp-routing-row button {
-  min-height: var(--tap-min);
-  min-width: var(--tap-min);
-  border-radius: var(--r-md);
-  vertical-align: middle;
-}
-/* The pending pill is the header's, set on an inline span: it never breaks across two lines as two half-pills. */
-.insp-routing-row .route-queued {
-  white-space: nowrap;
-}
-/* A separator, the words after it and the door, ask or note they lead to stay on one line: the line may break at
-   the <wbr> before the " · ", never after it. */
-.insp-routing-tail {
-  white-space: nowrap;
-}
-/* The whole value, wrapped: the header's row shows the full model id, so the rail (a superset) never cuts it. */
-.insp-routing-row .metachip-text {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-overflow: clip;
-  line-height: 1.3;
-  text-align: start;
 }
 .insp-tasks-head {
   margin: 0 0 var(--sp-2);

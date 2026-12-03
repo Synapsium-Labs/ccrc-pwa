@@ -1,5 +1,8 @@
-// The inspector's ONE routing line: it says what runs, and asks only what it can measure (desktop polish T3d,
-// D-6334). "Runs <model> on <lane> · effort <x>", then "· asked <class>" or "· asked effort <x>" only for a field the
+// The ONE routing line: it says what runs, and asks only what it can measure (desktop polish T3d, D-6334). The inspector's
+// Routing section drew it until desktop polish wave 231 (spec 2026-11-29 §2.8) removed that section; the session screen
+// still reads it for `chipMarks`, the words the session's model and effort chips' pending marks say: each field's ask, else
+// the lane setting it, else its read failing, in this line's own words. The line: "Runs <model> on <lane> · effort <x>",
+// then "· asked <class>" or "· asked effort <x>" only for a field the
 // routing record asks for and the pane has not read back yet. An effort not read yet says the header chip's word
 // (`UNREAD_EFFORT`, "set effort"), taken from the header so it is written once; the header draws that chip only while
 // it has meta to show, so with nothing read the rail says it and the header does not. A model not read yet says the
@@ -26,7 +29,7 @@ import { CLASSES, type LaneModelsRead, type ModelClass } from '../../../shared/m
 import { classWord, laneClassLabel } from '../lib/models';
 import type { MetaChipTone } from './chipTones';
 import type { RouteView } from './routeView';
-import { UNREAD_EFFORT } from './sessionHeaderView';
+import { UNREAD_EFFORT, type ChipMarks } from './sessionHeaderView';
 
 /** Every word the line says, apart from the live values it is made around. */
 const WORDS: Readonly<Record<'runs' | 'on' | 'effort' | 'sep' | 'asked' | 'askedEffort' | 'unreadable'
@@ -75,6 +78,11 @@ export interface RoutingLine {
   readonly askedEffort: string | null;
   /** Either field's read failed this pass (`view.classUnreadable || view.effortUnreadable`). */
   readonly unreadable: boolean;
+  /** What the session's model and effort chips' pending marks say (wave 231, spec §2.8: the Routing section that drew this
+   *  line left the overview card), by field, in this line's words: the field's ask ("asked <class>", "asked effort <x>"),
+   *  else the lane setting it ("model set by the lane", "set by the lane"), else its read failing ("routing could not be
+   *  read"); null for a field with none. So every word the line said beyond the chips' values has a chip to say it. */
+  readonly chipMarks: ChipMarks;
   /** The line in reading order; `sentence` is the join of their text. */
   readonly parts: readonly RoutingPart[];
   /** The whole line as one sentence, for a reader and for tests. */
@@ -107,9 +115,17 @@ export function routingLine(
     ...(effortUnread ? [] : [{ kind: 'text', text: WORDS.effort } as const]),
     { kind: 'effort', text: effort, tone: !view.effortInert && row.ultracode ? 'ultra' : 'plain' },
   ];
-  if (askedClass !== null) parts.push(sep, { kind: 'asked', text: `${WORDS.asked}${askedClass}` });
-  if (askedEffort !== null) parts.push(sep, { kind: 'asked', text: `${WORDS.askedEffort}${askedEffort}` });
+  const askedModel = askedClass === null ? null : `${WORDS.asked}${askedClass}`;
+  const askedEffortWords = askedEffort === null ? null : `${WORDS.askedEffort}${askedEffort}`;
+  if (askedModel !== null) parts.push(sep, { kind: 'asked', text: askedModel });
+  if (askedEffortWords !== null) parts.push(sep, { kind: 'asked', text: askedEffortWords });
   if (view.classInert) parts.push(sep, { kind: 'note', text: WORDS.inertModel });
   if (unreadable) parts.push(sep, { kind: 'note', text: WORDS.unreadable });
-  return { model, lane, effort, askedClass, askedEffort, unreadable, parts, sentence: parts.map((p) => p.text).join('') };
+  const chipMarks: ChipMarks = {
+    model: askedModel ?? (view.classInert ? WORDS.inertModel : view.classUnreadable ? WORDS.unreadable : null),
+    effort: askedEffortWords ?? (view.effortInert ? WORDS.inertEffort : view.effortUnreadable ? WORDS.unreadable : null),
+  };
+  return {
+    model, lane, effort, askedClass, askedEffort, unreadable, chipMarks, parts, sentence: parts.map((p) => p.text).join(''),
+  };
 }

@@ -255,11 +255,22 @@
 .overview .insp-more {
   justify-self: start;
 }
+/* The Session section (wave 231): the chips' row, the lane's meter under it, then the details, one under the other. */
 .overview .insp-session-facts {
+  display: grid;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.overview .insp-session-chips {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-2);
   align-items: center;
+  min-width: 0;
+}
+/* The chips' pending mark never breaks across two lines as two half-pills (it says the ask's words since wave 231). */
+.overview .insp-session-chips .route-queued {
+  white-space: nowrap;
 }
 
 /* THE ROWS (wave H, task H3, spec §2.7). The Overview section's doors are a vertical list of rows, each an icon and its

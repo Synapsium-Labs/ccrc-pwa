@@ -51,7 +51,20 @@ export interface SessionHeaderViewInput {
   /** The session's programme, its slug (`sessionProgramme`, read off its fleet row and the runs) and its title
    *  (`programmeTitle`), or `null`/absent: in none. */
   programme?: { readonly slug: string; readonly title: string } | null;
+  /** What the routing record says of each field beyond its value, in words (`routingLine`'s `chipMarks`, wave 231): the
+   *  model and effort chips' pending marks say them. Absent: nothing to say. */
+  marks?: ChipMarks;
 }
+
+/** The words the model and effort chips' pending marks say for the routing record (wave 231, spec §2.8: the Routing section
+ *  that said them is gone): what is asked and not read back yet, else a field the lane sets, else a field that could not
+ *  be read; null for a field with none of these. */
+export interface ChipMarks {
+  readonly model: string | null;
+  readonly effort: string | null;
+}
+
+const NO_MARKS: ChipMarks = { model: null, effort: null };
 
 /** The status strip's four tints (chat.css's `status-line--*`). */
 export type StatusVariant = 'attention' | 'idle' | 'busy' | 'dead';
@@ -74,8 +87,10 @@ export type HeaderChip =
    *  so the extraction moves no pixel); `text` is them joined. */
   | { kind: 'archived'; text: string; parts: readonly string[] }
   /** `text: null` is a queued `class` write before the pane has a model string: the bare `queued` badge alone. */
-  | { kind: 'model'; text: string | null; queued: boolean }
-  | { kind: 'effort'; text: string; ultra: boolean; queued: boolean }
+  /** `mark` (wave 231, spec §2.8): the routing record's words for the field (`ChipMarks`: "asked Opus", "set by the lane",
+   *  "routing could not be read"), which the chip's pending mark says in place of `queued`; null when it has none. */
+  | { kind: 'model'; text: string | null; queued: boolean; mark: string | null }
+  | { kind: 'effort'; text: string; ultra: boolean; queued: boolean; mark: string | null }
   | { kind: 'branch'; text: string }
   /** D-5545: every other fact (the context fact among them), `SessionDetails`. The header's PR cap chip went with the
    *  header's PR door (desktop polish wave 229): the overview card's PR section reads the row itself (`PrSection`). */
@@ -245,7 +260,7 @@ export function deepLinkFallback(
 
 export function sessionHeaderView({
   session, status, statusUpdatedAt, queuedField = null, fallback, roster = [], repo = null, coordination = null,
-  facts = null, now, finePointer, programme = null,
+  facts = null, now, finePointer, programme = null, marks = NO_MARKS,
 }: SessionHeaderViewInput): SessionHeaderView {
   // Live stream status wins; the fleet snapshot fills in before it connects (`liveStatus`, the screen's one derivation).
   const st: SessionStatus | null = liveStatus(status, session);
@@ -333,8 +348,14 @@ export function sessionHeaderView({
   if (hasMeta) {
     // The model chip is gated on a model string; a queued `class` write on a freshly spawned session (no model on the
     // pane yet) still shows its `queued` badge, alone, in the chip's place.
-    if (model !== null || queuedField === 'class') chips.push({ kind: 'model', text: model, queued: queuedField === 'class' });
-    chips.push({ kind: 'effort', text: ultracode ? 'ultracode' : (effort ?? UNREAD_EFFORT), ultra: ultracode, queued: queuedField === 'effort' });
+    // A marked class with no model on the pane yet keeps its mark too, as a queued one does.
+    if (model !== null || queuedField === 'class' || marks.model !== null) {
+      chips.push({ kind: 'model', text: model, queued: queuedField === 'class', mark: marks.model });
+    }
+    chips.push({
+      kind: 'effort', text: ultracode ? 'ultracode' : (effort ?? UNREAD_EFFORT), ultra: ultracode, queued: queuedField === 'effort',
+      mark: marks.effort,
+    });
     if (branch !== null && !branchDuplicatesTitle) chips.push({ kind: 'branch', text: branch });
   }
   if (facts !== null) chips.push({ kind: 'details', facts, coordination });

@@ -37,6 +37,7 @@ import { ReapSheet } from '../session/ReapSheet';
 import { useQueuedRoute } from '../session/useQueuedRoute';
 import { ensureSession, useEnsure } from '../session/useEnsure';
 import { routeView } from '../session/routeView';
+import { routingLine } from '../session/routingLine';
 import { substrateFaultTitle } from '../fleet/substrateWords';
 import { SessionChromeInputs, SessionHeader, type SessionHeaderProps } from '../session/SessionHeader';
 import { useFrameSet } from '../skins/frame';
@@ -414,6 +415,10 @@ export function SessionScreen({
   // D-8686: the roster row decides which option lists the two pickers show (`modelListProvider`).
   const entry = entryFor(roster, wrapper);
   const route = routeView(live, wrapper, entry, accountProvider(roster, wrapper), laneModels);
+  // Wave 231 (spec §2.8): what the record says of the model and effort beyond their values (an ask not read back yet, a field
+  // the lane sets, a read that failed), in the routing line's words, which the Session chips' pending marks say (the card's
+  // Routing section, which drew the line, is gone).
+  const marks = live === null ? undefined : routingLine(live, route, accountLabel(roster, wrapper), laneModels).chipMarks;
   const { classIntended, effortIntended, classInert, effortInert,
           classUnreadable, effortUnreadable } = route;
   // Exclusively one source or the other, never both: with `route` present the
@@ -636,6 +641,7 @@ export function SessionScreen({
     // named by the programme's title (review 1537 A10).
     programme: programmeSlug === null ? null : { slug: programmeSlug, title: programmeTitle(programmeSlug, fleetRuns) },
     fallback: deepLinkFallback(id, roster, projects, { title: project, wrapper }),
+    ...(marks === undefined ? {} : { marks }),
   };
 
   return (
