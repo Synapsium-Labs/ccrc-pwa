@@ -63,7 +63,8 @@ describe('the maps and their derived lists', () => {
     expect(PROBE_ROUND_KINDS.filter((k) => vocab.PROBE_ROUND_NUDGE[k] === 'none')).toEqual(['compaction']);
   });
   it('READ_CEILINGS has a row for exactly READ_DOORS, sequence, the chat\'s two, the open door\'s citation read and the mail fetch\'s quote read included, each a positive integer', () => {
-    expect([...READ_DOORS].sort()).toEqual(['board', 'chat', 'chat-history', 'history', 'inbox', 'mail-quote', 'messages', 'open-request', 'sequence']);
+    expect([...READ_DOORS].sort()).toEqual(['board', 'chat', 'chat-history', 'docs', 'feed', 'history', 'inbox', 'item', 'landing',
+      'mail-quote', 'messages', 'open-request', 'programme-story', 'sequence']);
     expect(Object.keys(vocab.READ_CEILINGS).sort()).toEqual([...READ_DOORS].sort());
     for (const door of READ_DOORS) {
       const n = vocab.READ_CEILINGS[door].perHour;
@@ -72,6 +73,8 @@ describe('the maps and their derived lists', () => {
     expect(Object.fromEntries(READ_DOORS.map((d) => [d, vocab.READ_CEILINGS[d].perHour]))).toEqual({
       inbox: 240, messages: 120, board: 120, history: 60, sequence: 120, chat: 720, 'chat-history': 240, 'open-request': 240,
       'mail-quote': 240,
+      // The reader doors (W2r PR 1, ruled by call 3110).
+      docs: 120, item: 240, 'programme-story': 120, landing: 120, feed: 60,
     });
   });
   it('the constants hold their plan values', () => {

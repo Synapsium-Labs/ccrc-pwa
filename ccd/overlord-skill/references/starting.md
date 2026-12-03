@@ -57,6 +57,11 @@ W1a with no word, and they answer while a generation finishes starting, so they 
 | `board` | The fleet's programmes, requests and holds | `overlord-v1` |
 | `history` | Reads the history store through its read-only op | `overlord-v1` |
 | `sequence` | One cursor over your sequence, which names a gap | `overlord-v1` |
+| `docs` | Committed documents as the Docs reader serves them: the projects, one project's documents, one text document, at the default branch or a pushed branch you name | `overlord-readers-v1` |
+| `item` | One item by its id, whatever its state; a secret slot only says whether it is set | `overlord-readers-v1` |
+| `programme story` | A programme's story, oldest first | `overlord-readers-v1` |
+| `landing` | One project's landing line, as the console shows it | `overlord-readers-v1` |
+| `feed` | The newest feed events, masked, for every programme or one | `overlord-readers-v1` |
 | `relay`, `close-request`, `drop-request`, `nudge-owner` | Moves a request to its owner, closes or drops it, nudges the owner | `overlord-route-v1` |
 | `link team` | Links a project to one of its current Linear team candidates, as a call made in the operator's name | `overlord-v1` |
 

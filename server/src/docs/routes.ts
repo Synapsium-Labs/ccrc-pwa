@@ -25,6 +25,7 @@ import {
 import { committedPinOf } from '../../../shared/docComments.js';
 import type { AccountGate } from '../accounts/gate.js';
 import type { DocsPinnedRead, DocsPinnedReadWord } from '../coord/docCommentsPorts.js';
+import type { OverlordDocsRead } from '../coord/overlordReaderPorts.js';
 import type { ArtifactBytes, ArtifactPrepareAnswer, ArtifactReadAnswer, ArtifactTree } from '../artifacts/ports.js';
 import {
   TREE_FAILURE_REFUSAL, artifactAvailability, artifactTreeDefect, artifactTreeRef, capabilityInput, htmlRefusal, listAnswer,
@@ -397,6 +398,38 @@ export function pinnedReadOver(readers: DocsNodes<DocsReader>, lanes: DocsNodes<
 /** The pinned read's text decoder: UTF-8, an invalid sequence read as U+FFFD (the line check and the label see what the
  *  reader's render would). */
 const PINNED_TEXT = new TextDecoder('utf-8');
+
+/**
+ * The Overlord's documents reader door's reads (Overlord W2r PR 1, C94; the port is `coord/overlordReaderPorts.ts#OverlordDocsRead`,
+ * declared by the door), over the primary node's reader and lanes. No reader of its own: the index is `readPrimaryIndex` (the
+ * projects route's flight, cache and belief), the tree is `readTree` (the tree route's flight, lane and belief, and the Docs
+ * reader's own ref resolution), and the file is `pinnedReadOver`'s committed whole read. A failure is the reader's own word,
+ * unchanged; a lane that did not run the tree answers its own `docs-busy` body, and a requester gone before it ran answers
+ * `docs-busy` too. The outside folders' readers are never handed here, so no folder is reachable through it.
+ */
+export function overlordDocsReadOver(readers: DocsNodes<DocsReader>, lanes: DocsNodes<DocsNodeLanes>): OverlordDocsRead {
+  const pinned = pinnedReadOver(readers, lanes);
+  return {
+    index: async (signal) => {
+      const r = await readPrimaryIndex(readers, lanes, signal);
+      return r.ok ? r : { ok: false, failure: 'unknown-failure', detail: 'the Docs index could not be read' };
+    },
+    tree: async (project, ref, signal) => {
+      const reader = readers.byNode.get(readers.primary);
+      const at = lanes.byNode.get(readers.primary);
+      if (reader === undefined || at === undefined) return { ok: false, failure: 'unknown-failure', detail: 'no Docs reader on the primary node' };
+      const run = await readTree(reader, at, { node: readers.primary, project }, ref, signal);
+      if (run.kind === 'busy') return { ok: false, failure: run.body.failure, ...(run.body.detail === undefined ? {} : { detail: run.body.detail }) };
+      if (run.kind === 'abandoned') return { ok: false, failure: 'docs-busy', detail: 'the read was abandoned before it ran' };
+      if (!run.value.ok) return { ok: false, failure: run.value.failure, ...(run.value.detail === undefined ? {} : { detail: run.value.detail }) };
+      return { ok: true, answer: run.value.answer };
+    },
+    file: async (project, pin, signal) => {
+      const r = await pinned.read(project, pin, signal);
+      return r.ok ? { ok: true, text: r.text } : { ok: false, failure: r.word };
+    },
+  };
+}
 
 /** A believed tree's 200 body: the tree as ccd answered it, and L1's `refreshDue` over it. */
 function treeResponse(tree: DocsTreeOk): DocsTreeResponse {

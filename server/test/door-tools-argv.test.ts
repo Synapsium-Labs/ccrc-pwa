@@ -295,8 +295,30 @@ describe('every DOOR_TOOLS row, through the real ccrc-api, reaches its route', (
     expect(q(arrived('overlord.board').url)).toEqual(PAIR);
   });
 
+  it('the reader doors (C94): each reaches its route with the pane\'s pair, the documents request in the body with the pair last', async () => {
+    expect((await door('docs', { view: 'file', project: 'project-a', section: 'specs', path: 'a.md' })).status).toBe(0);
+    const d = arrived('overlord.docs');
+    expect(Object.entries(JSON.parse(d.body) as Record<string, string>)).toEqual([['view', 'file'], ['project', 'project-a'], ['section', 'specs'], ['path', 'a.md'], ['byId', ID], ['byUuid', UUID]]);
+    seen = [];
+    expect((await door('item', { id: 7 })).status).toBe(0);
+    const it7 = arrived('overlord.item', '7');
+    expect([q(it7.url), it7.body]).toEqual([PAIR, '']);
+    seen = [];
+    expect((await door('programme_story', { slug: 'prog-a' })).status).toBe(0);
+    expect(q(arrived('overlord.story', 'prog-a').url)).toEqual(PAIR);
+    seen = [];
+    expect((await door('landing', { project: 'project-a', pr: 12 })).status).toBe(0);
+    expect(q(arrived('overlord.landing').url)).toEqual({ project: 'project-a', pr: '12', ...PAIR });
+    seen = [];
+    expect((await door('feed', { program: 'prog-a', limit: 20 })).status).toBe(0);
+    expect(q(arrived('overlord.feed').url)).toEqual({ program: 'prog-a', limit: '20', ...PAIR });
+    seen = [];
+    expect((await door('read', { door: 'landing', args: { project: 'project-a' } })).status).toBe(0);
+    expect(q(arrived('overlord.landing').url)).toEqual({ project: 'project-a', ...PAIR });
+  });
+
   it('covers every row of the table', () => {
-    const covered = ['card', 'probe', 'probe_answer', 'note_add', 'note_close', 'note_list', 'note_handover', 'timer_set', 'timer_list', 'timer_cancel', 'inbox', 'messages', 'acknowledge', 'sequence', 'board', 'history', 'link_team', 'read'];
+    const covered = ['card', 'probe', 'probe_answer', 'note_add', 'note_close', 'note_list', 'note_handover', 'timer_set', 'timer_list', 'timer_cancel', 'inbox', 'messages', 'acknowledge', 'sequence', 'board', 'history', 'docs', 'item', 'programme_story', 'landing', 'feed', 'link_team', 'read'];
     expect(ROWS.map((r) => r.name)).toEqual(covered);
   });
 });
@@ -310,7 +332,8 @@ describe('every tool\'s class and fence follow the Overlord door table', () => {
   const doorsOf = (verb: string) => {
     const { method, tmpl } = route(verb);
     const p = tmpl.replace('{id}', ':id');
-    return Object.values(OVERLORD_DOORS).filter((d) => d.group === 'overlord' && d.method === method && d.path === p);
+    // A door's path parameter is named for its value (the story's `:slug`); the client's template names every one `{id}`.
+    return Object.values(OVERLORD_DOORS).filter((d) => d.group === 'overlord' && d.method === method && d.path.replace(/:[A-Za-z]+/g, ':id') === p);
   };
 
   it('a tool whose route is an Overlord door carries the row\'s verb class and its write as fenced', () => {

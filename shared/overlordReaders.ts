@@ -1,0 +1,124 @@
+// The Overlord's reader doors, the wire (Overlord W2r PR 1, plan `docs/superpowers/plans/2026-12-03-overlord-reader-doors.md`;
+// spec 2026-11-09 §3.9 C94, Table 3.9d). L0, context C5: types and pure shape checks only, imported by the server's doors, the
+// door process's table holds the same names by test.
+//
+// Five unfenced views over readers the console already reads, each through the read tool: documents, one item, a programme's
+// story, the landing line and the feed. Only the documents door takes a body (a `POST`, so a path rides the body, never a
+// URL, as the history door's search words do, ruled R7); this file is its request's ONE shape reader. The grammar of each
+// value (the project, the ref, the section and the path) is the Docs reader's own and is judged by its parsers on the server,
+// never by a second grammar here.
+import type { DocSectionSlug, DocsGithub } from './docs.js';
+import type { ItemView } from './ledgers.js';
+import type { LandingLineView } from './landingLine.js';
+import type { NotifyEvent } from './api.js';
+import type { ProgrammeHistoryEntry } from './programmeLifecycle.js';
+
+// ── documents ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const DOCS_VIEW_MAP = {
+  projects: 'the projects the Docs reader lists, each with its default branch and section counts',
+  tree: "one project's committed documents at its default branch or a named pushed branch",
+  file: 'one committed text document at its default branch or a named pushed branch',
+} as const;
+export type OverlordDocsView = keyof typeof DOCS_VIEW_MAP;
+export const OVERLORD_DOCS_VIEWS = Object.keys(DOCS_VIEW_MAP) as OverlordDocsView[];
+
+/** Each view's keys, beyond `view` itself. A key outside its view's row is refused, so a request cannot name an outside
+ *  folder's label, a draft's fingerprint or anything else the door does not read. */
+const DOCS_VIEW_KEYS: Readonly<Record<OverlordDocsView, readonly string[]>> = {
+  projects: [], tree: ['project', 'ref'], file: ['project', 'ref', 'section', 'path'],
+};
+/** The keys each view requires (`ref` is optional: absent, the project's default branch, as the Docs reader's default view). */
+const DOCS_VIEW_REQUIRED: Readonly<Record<OverlordDocsView, readonly string[]>> = {
+  projects: [], tree: ['project'], file: ['project', 'section', 'path'],
+};
+
+/** The docs door's `bad-request` refusals. The shape reader below answers all but the last; `not-a-text-document` is the route's,
+ *  answered once the Docs reader's own grammar has parsed the place (`overlordReaderRoutes.ts`, `isTextDocument`). */
+const DOCS_REQUEST_REFUSAL_MAP = {
+  'not-object': 'the request is not a JSON object',
+  'bad-view': 'view is not one of projects, tree or file',
+  'unknown-key': 'the request names a key its view does not read',
+  'missing-key': 'the request lacks a key its view needs',
+  'not-text': 'a value is not a string, or is longer than the door reads',
+  'not-a-text-document': 'the file view serves text documents only: Markdown, HTML source and plain text',
+} as const;
+export type OverlordDocsRequestRefusal = keyof typeof DOCS_REQUEST_REFUSAL_MAP;
+export const OVERLORD_DOCS_REQUEST_REFUSALS = Object.keys(DOCS_REQUEST_REFUSAL_MAP) as OverlordDocsRequestRefusal[];
+
+/** The longest value the door reads, in characters (a path the Docs reader serves is far shorter). */
+export const OVERLORD_DOCS_VALUE_MAX_CHARS = 1024;
+
+/** A documents request as its shape reader typed it. The values are still unjudged: the server hands each to the Docs reader's
+ *  own parser before anything is read. */
+export type OverlordDocsRequest =
+  | { readonly view: 'projects' }
+  | { readonly view: 'tree'; readonly project: string; readonly ref: string | null }
+  | { readonly view: 'file'; readonly project: string; readonly ref: string | null; readonly section: string; readonly path: string };
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const has = (o: Record<string, unknown>, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+
+/** THE ONE SHAPE READER of a documents request (a wire boundary: validated, never trusted), less the caller's pair, which the
+ *  route takes off first. It answers the typed request or the word it refused with. */
+export function readOverlordDocsRequest(raw: unknown):
+  { readonly ok: true; readonly request: OverlordDocsRequest } | { readonly ok: false; readonly refusal: OverlordDocsRequestRefusal } {
+  const no = (refusal: OverlordDocsRequestRefusal) => ({ ok: false, refusal }) as const;
+  if (!isObj(raw)) return no('not-object');
+  const view = raw['view'];
+  if (typeof view !== 'string' || !has(DOCS_VIEW_MAP, view)) return no('bad-view');
+  const v = view as OverlordDocsView;
+  const allowed = DOCS_VIEW_KEYS[v];
+  for (const k of Object.keys(raw)) if (k !== 'view' && !allowed.includes(k)) return no('unknown-key');
+  for (const k of DOCS_VIEW_REQUIRED[v]) if (!has(raw, k)) return no('missing-key');
+  for (const k of allowed) {
+    if (!has(raw, k)) continue;
+    const x = raw[k];
+    if (typeof x !== 'string' || x.length === 0 || x.length > OVERLORD_DOCS_VALUE_MAX_CHARS) return no('not-text');
+  }
+  const ref = typeof raw['ref'] === 'string' ? raw['ref'] : null;
+  if (v === 'projects') return { ok: true, request: { view: 'projects' } };
+  if (v === 'tree') return { ok: true, request: { view: 'tree', project: raw['project'] as string, ref } };
+  return { ok: true, request: { view: 'file', project: raw['project'] as string, ref, section: raw['section'] as string, path: raw['path'] as string } };
+}
+
+/** The ref a view was read at, as the Docs reader's tree answered it: the name asked for (null: the default branch), the
+ *  branch it resolved to, the full ref it served, which side of the local and origin pair it read, and the commit. */
+export interface OverlordDocsRef {
+  readonly requested: string | null; readonly name: string; readonly served: string; readonly side: 'local' | 'origin'; readonly commit: string;
+}
+
+/** One project row of the projects view: the Docs reader's own index row, less what a decision has no use for. */
+export interface OverlordDocsProject {
+  readonly project: string; readonly state: string; readonly github: DocsGithub;
+  readonly default: { readonly name: string; readonly commit: string } | null;
+  readonly sections: Readonly<Partial<Record<DocSectionSlug, number | null>>> | null;
+}
+
+/** One committed document of the tree view. A draft, an untracked file and the checkout's own path are never carried. */
+export interface OverlordDocsFile { readonly section: DocSectionSlug; readonly path: string; readonly size: number | null }
+
+export type OverlordDocsAnswer =
+  | { readonly ok: true; readonly view: 'projects'; readonly at: number; readonly projects: readonly OverlordDocsProject[] }
+  | { readonly ok: true; readonly view: 'tree'; readonly at: number; readonly project: string; readonly ref: OverlordDocsRef;
+      readonly files: readonly OverlordDocsFile[] }
+  | { readonly ok: true; readonly view: 'file'; readonly at: number; readonly project: string; readonly ref: OverlordDocsRef;
+      readonly section: DocSectionSlug; readonly path: string; readonly text: string }
+  /** The Docs reader refused or could not read: its own word, never rebuilt (a tree read's failure word, or the committed
+   *  read's own four). It is a 200 that hands no document text, and its ledger line is not a served line. */
+  | { readonly ok: false; readonly view: OverlordDocsView; readonly failure: string; readonly detail?: string };
+
+// ── one item, a programme's story, the landing line, the feed ─────────────────────────────────────────────────────
+
+/** `GET /api/overlord/items/:id`'s 200: the item as the console's own read builds it (`viewOfItem`), held items included. */
+export interface OverlordItemAnswer { readonly ok: true; readonly at: number; readonly item: ItemView }
+/** `GET /api/overlord/programmes/:slug/story`'s 200: the programme's story, oldest first (`CoordStore.programmeHistory`). */
+export interface OverlordStoryAnswer { readonly ok: true; readonly at: number; readonly slug: string; readonly history: readonly ProgrammeHistoryEntry[] }
+/** `GET /api/overlord/landing`'s 200: the landing line's one read (`landingLineRead`), as `GET /api/landing` answers it. */
+export type OverlordLandingAnswer = { readonly ok: true; readonly at: number } & LandingLineView;
+/** `GET /api/overlord/feed`'s 200: the newest events, oldest first, masked as `GET /api/feed` masks them. */
+export interface OverlordFeedAnswer { readonly ok: true; readonly at: number; readonly program: string | null; readonly events: readonly NotifyEvent[] }
+
+/** The feed door's page: `limit` absent reads this many; past the most it reads the most. */
+export const OVERLORD_FEED_DEFAULT_LIMIT = 50;
+export const OVERLORD_FEED_MAX_LIMIT = 200;
