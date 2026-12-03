@@ -127,6 +127,7 @@ Carried, no change here:
 - F7: the stopped line says "Restart it in Settings" while the anchor slot is lowered, where the Restart door refuses; `restartable` ignores the anchor by design, the door owns that refusal and Settings shows it.
 - F8: the stopped push without Restart opens `/`, which reaches the Throne Room only while the designation read succeeds, and its stopped line then sends the operator on to Settings: two hops.
 - The decider's own dead whys (`third-restart`, `restart-bound`, `asleep` in `server/src/coord/overlordReadiness.ts`) are literals, not typed against `ReadinessDeadWhy`, so a new why there reads as a cause on the console until it gets a row.
+- Review 4741 S1: the stopped push without Restart says "It is restarting repeatedly" for any cause it carries, picked by `restartable` alone, so a `restart-bound` row, and the other whys while an attempt is pending, get those words; a neutral body would move the payload pins in the readiness lane and notice suites.
 
 ### Mutation rows, fix round 2
 
@@ -146,3 +147,23 @@ Carried, no change here:
 | A seen check by the reply's box against the window alone (a poll that ignores clipping) | The clipped-reply case at both widths |
 
 The first six were applied with `sed` and put back from a copy (byte-identical, checked), not with the file tools; the rest with the file tools.
+
+## Fix round 3 (review 4741, ruled by the coordinator)
+
+| Item | What changed |
+|---|---|
+| F1 | The chat's fill observes the box that scrolls the place as well as the place. On a desk that box is the shell's detail pane, a grid row under the accounts strip, and the strip grows and shrinks on its own (Show more, telemetry arriving, a banner) while the window and the place keep their size, so the chat kept a stale height and its composer ended below the pane's foot (measured 59.5 px below it). The observer follows the box as the width changes which box scrolls; a measure that changes nothing writes the same values, so it settles. A real-Chrome case at 1280 px in both skins grows the strip 60 px after load |
+| F2 | A pending record past its deadline still stands until the deadline sweep clears it, and Rebind refuses on any pending record, overdue or not. So while one stands the stopped line never says "restarting repeatedly: Rebind it": a third restart reads as a cause then, "Restart it" when Restart would act (it treats an overdue attempt as over) and "See what can be done" when it would not. A body down past its restart bound keeps its line |
+| F3 | A reply is seen when half of it is visible, or when it fills half of the box it is read in: the viewport, or the thread that scrolls it when that is shorter. Since round 2 sized the thread to the first screen, a reply taller than twice a short thread could fill neither, and was never reported opened. The intersection is still clipped by the thread, so a reply the thread clips still reads nothing. Without a laid-out thread (jsdom) the viewport alone is the box, as before. Claimed for this run: `pwa/src/overlord/ChatReply.tsx` |
+| F4 | The long-thread and inset cases wait two animation frames before reading the boxes, as the late-line case does, so they read the chat after the place's observer has re-measured it; each run alone five times, green, at a load average near 19 |
+| S1 | Carried, one line beside F8 |
+
+### Mutation rows, fix round 3 (each applied and put back with the file tools)
+
+| Mutation | Red |
+|---|---|
+| The scrolling box is not observed | The strip-grows case, at 1280 px in both skins (the composer 59.5 px below the pane's foot) |
+| A third restart says Rebind while an overdue pending record stands | The two overdue third-restart cases (restartable and not) |
+| The tall reply's box is the viewport alone | The tall-reply case at 390 and 1280 px |
+
+The two-frame settle has no mutation row: it removes a race that only a loaded box shows, so its evidence is the five clean runs of each case alone.
