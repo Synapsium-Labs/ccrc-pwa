@@ -148,6 +148,18 @@ describe('the chat\'s rules: the reading edge (wave 228, after D-8059)', () => {
     expect(rules(CHAT).filter((r) => r.prelude === want), 'the chat prose rule is written once').toHaveLength(1);
   });
 
+  it('a paragraph holding an image keeps the column, as code does: it reads max-width: none, after the prose rule', () => {
+    // Fix round 1, A1: a markdown image is drawn inside a paragraph (`markdown.tsx`'s `ImageLink`), which the prose rule
+    // would cap at the reading edge. This rule outranks it (one more element in its selector) and comes after it.
+    const want = norm('.chat-item .msg-assist > p:has(> .msg-img-link, > .msg-img)');
+    const top = topLevel(CHAT);
+    const at = top.findIndex((r) => r.prelude === want);
+    expect(at, 'the image exemption is a top-level rule').toBeGreaterThanOrEqual(0);
+    expect(declValue(top[at]!.body, 'max-width')).toBe('none');
+    const prose = top.findIndex((r) => r.prelude === norm(`.chat-item .msg-assist > :is(${proseMeasureList().join(', ')})`));
+    expect(at, 'the exemption comes after the prose rule').toBeGreaterThan(prose);
+  });
+
   it('the chat measure is resolved once, on .msg-assist, as a registered length whose source is the reading edge', () => {
     // Fix round 1, F3: `ch` resolves in each element's own font, so a heading capped in `ch` ran past the paragraphs.
     // A registered <length> computes to px where it is set, on `.msg-assist`, and its children inherit that one length.

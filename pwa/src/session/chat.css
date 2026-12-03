@@ -2170,6 +2170,9 @@ button.metachip:active {
 .chat-item .msg-assist > :is(p, ul, ol, blockquote, h1, h2, h3, h4, hr, .callout) {
   max-width: var(--chat-prose-cap);
 }
+/* An image keeps the column, as a code block does (fix round 1): the renderer draws it inside a paragraph
+   (`markdown.tsx`'s `ImageLink`), which the rule above would cap at the reading edge. */
+.chat-item .msg-assist > p:has(> .msg-img-link, > .msg-img) { max-width: none; }
 @media (min-width: 900px) {
   .chat-item,
   .chat-strips,
@@ -2448,10 +2451,6 @@ button.metachip:active {
 }
 /* The opened stretch sits one step in from its row, so its rows read as the row's contents. */
 .tool-activity-body { padding-left: var(--sp-3); }
-/* A stretch of one call, opened (desktop polish wave 228): the call's wells on the card's own ground, with no card row
-   above them, so the body's own top rule, which parts it from that row in a card, would be a second line under the card's
-   edge. */
-.tool-activity-call > .tool-body { border-top: none; }
 .tool-activity-wait {
   display: flex;
   flex-wrap: wrap;

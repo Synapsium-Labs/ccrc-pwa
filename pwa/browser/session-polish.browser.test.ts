@@ -584,6 +584,8 @@ interface Reading {
   codeScrolls: boolean;
   well: number;
   stretch: number;
+  /** A markdown image's paragraph, as the renderer draws one (a paragraph holding the image's link). */
+  image: number;
   pageOverflowX: boolean;
 }
 async function measureReading(page: Page): Promise<Reading> {
@@ -609,6 +611,21 @@ async function measureReading(page: Page): Promise<Reading> {
     const well = document.querySelector<HTMLElement>('.chat-item .tool-activity .well');
     const stretch = document.querySelector<HTMLElement>('.chat-item .tool-activity')!;
     const round = (n: number): number => Math.round(n * 100) / 100;
+    // A markdown image as the renderer draws one, a paragraph holding its link (`markdown.tsx`'s `ImageLink`), placed in
+    // the reply for the read and taken out again: wider than any pane, so its paragraph's width is the cap it meets.
+    const figure = document.createElement('p');
+    const link = document.createElement('a');
+    link.className = 'msg-img-link';
+    const img = document.createElement('img');
+    img.className = 'msg-img';
+    img.width = 2400;
+    img.height = 8;
+    img.alt = '';
+    link.append(img);
+    figure.append(link);
+    assist.append(figure);
+    const image = round(figure.getBoundingClientRect().width);
+    figure.remove();
     return {
       chars: Math.max(...counts.slice(0, -1)),
       lines: counts.length,
@@ -620,6 +637,7 @@ async function measureReading(page: Page): Promise<Reading> {
       codeScrolls: scroller.scrollWidth > scroller.clientWidth + 1,
       well: well === null ? Number.NaN : round(well.getBoundingClientRect().width),
       stretch: round(stretch.getBoundingClientRect().width),
+      image,
       pageOverflowX: document.documentElement.scrollWidth > window.innerWidth + 0.5,
     };
   });
@@ -653,6 +671,7 @@ describe('the conversation reads at a measure, and one call is one row (wave 228
         expect(m.codeScrolls, 'the wide line scrolls inside its block').toBe(true);
         expect(m.well, 'the tool output takes the stretch').toBeGreaterThan(m.proseWidth);
         expect(Math.abs(m.stretch - m.column), 'the stretch takes the column').toBeLessThanOrEqual(1);
+        expect(Math.abs(m.image - m.column), 'an image keeps the column, as code does').toBeLessThanOrEqual(1);
         expect(m.pageOverflowX).toBe(false);
         expect(errors).toEqual([]);
       } finally {
