@@ -1348,11 +1348,10 @@ describe('the fleet head holds one row, and the class chooser is not on it', () 
       .not.toContain('@layer');
 
     const override = ruleFor('.fleet-runs-line .fleet-runs-row');
-    // It yields, but never past its longest word: the line wraps instead (desktop polish wave 227, the ruling that the
-    // runs words are never cut; with `min-width: 0` "Runs · —" took a 36px box at 320 with its first word past the
-    // box, measured). `sidebar-polish.browser.test.ts` measures it.
+    // It yields, but never past its longest word (desktop polish wave 227, the ruling that the runs words are never
+    // cut; with `min-width: 0` "Runs · —" took a 28px box at 320 with its first word past the box, measured on the
+    // base). `sidebar-polish.browser.test.ts` measures the line.
     expect(declValue(override, 'flex')).toBe('1 1 0');
-    expect(declValue(ruleFor('.fleet-runs-line'), 'flex-wrap')).toBe('wrap');
     expect(declValue(override, 'min-width')).toBe('min-content');
     expect(declValue(override, 'width')).toBe('auto');
   });

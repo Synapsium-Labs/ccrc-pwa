@@ -104,7 +104,6 @@
  * position. `fleet-css.test.ts` pins both. */
 .fleet-runs-line {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
 }
@@ -113,17 +112,17 @@
    layer — it no longer depends on being the compound selector, though it stays
    one because the two-class form also survives any future re-ordering.
    THE DOOR NEVER SHRINKS PAST ITS LONGEST WORD, AT ANY WIDTH (desktop polish wave 227, the coordinator's ruling that the
-   runs words are never cut). It still yields what the line needs, so its words may take two lines, but where even its
-   longest word cannot fit, the line wraps and New project takes the next line at its end. With `min-width: 0` the door
-   shrank to whatever was left: at 320 that was 36px in Refined, "Runs · —" on three lines with its first word 1px past
-   the box (measured on the base). Instrument's phone, whose door kept its words, keeps its lines (measured). The desk
-   keeps its own rule, a door never narrower than all its words (wave 182, below). */
+   runs words are never cut). It still yields what the line needs, so its words may take two lines. With `min-width: 0`
+   the door shrank to whatever was left: at 320 that was 28px, "Runs · —" on three lines with its first word 9px past
+   the box in Refined and 6px in Instrument (measured on the base). The phone's line still does not wrap (its height
+   budget is pinned): below 360 New project is its "+" (the block below), so the door's longest word, the chooser and
+   the "+" measure about 209 of the 288px line at 320, and a busy phone's about 309 of 358 at 390. The desk wraps the
+   line and keeps the door never narrower than all its words (wave 182, its desk block). */
 .fleet-runs-line .fleet-runs-row {
   flex: 1 1 0;
   min-width: min-content;
   width: auto;
 }
-.fleet-runs-line .fleet-new-project { margin-inline-start: auto; }
 /* On the narrowest phone New project on the runs line is its "+" (desktop polish wave 227, `NewProjectDoor.tsx`): the
    door's longest word, the chooser and New project with its words measured about 295 px of the 288 px line at 320. Its
    name and title still say New project, and it keeps the 44 px target. */
@@ -4022,9 +4021,12 @@ button.proj-card-pool::before {
 @media (min-width: 900px) {
   /* AT A DESK THE RUNS LINE WRAPS RATHER THAN CRUSH (desktop polish wave 182). Measured before that wave, the line was
      287 and 313 wide at 1280 and 1440 and the door's words were squeezed onto three and four lines in a 27 px box. At a
-     desk the door is never narrower than all its words; the wrap and New project's place at the end of a second line now
-     hold at every width, beside `.fleet-runs-line` above (wave 227). */
+     desk the door is never narrower than its words, the line wraps rather than crush it, and New project takes a second
+     line at its end. The phone keeps its one line (its height budget is pinned; the door's floor and the narrow "+" are
+     what keep its words whole there, beside `.fleet-runs-line` above, wave 227). */
+  .fleet-runs-line { flex-wrap: wrap; row-gap: var(--sp-2); }
   .fleet-runs-line .fleet-runs-row { flex: 1 0 auto; }
+  .fleet-runs-line .fleet-new-project { margin-inline-start: auto; }
   /* The count opens the runs line at a desk (desktop polish wave 227, `deskTop` in FleetScreen.tsx), so the column's top
      is two lines. The door's own 8px inset already spaces its words from the count and from New project (its "+" icon there), so
      the boxes sit --sp-1 apart: a busy fleet's count and door ("5 sessions · 1 waiting", "Runs · 2 active", measured 158

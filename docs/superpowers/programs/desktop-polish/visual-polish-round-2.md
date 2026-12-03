@@ -40,10 +40,13 @@ that, where the phone opens it. Both skins, every palette.
 5. **The Runs door's words are never cut, at any width** (the same ruling). On the phone the door used to shrink to
    whatever its line left: at 320 that was 28 px, "Runs · —" on three lines with its first word 9 px past the box in
    Refined and 6 px in Instrument (measured on the base). Now it never shrinks past its longest word
-   (`min-width: min-content`), and the runs line wraps where even that cannot fit.
+   (`min-width: min-content`).
    - At 320 the door's longest word, the chooser and New project with its words need about 295 px of the 288 px line.
      So below 360 px New project on the runs line is its "+" too, still named and titled "New project", with a 44 px
-     target. That holds both skins' phone tops at their lines (Instrument's at three).
+     target: about 209 px. A busy phone's line at 390 measures about 309 of 358.
+   - The phone's line still does not wrap, as on the base (its height budget is pinned), so both skins' phone tops keep
+     their lines. A wrap on the phone was tried and dropped: it gave Instrument's phone a fourth line, and it made the
+     line's rule the same five declarations as a registered shape (`shape-census`), with no case left that needed it.
    - From 390 up the phone keeps the words.
 
 ## 2. Decisions taken in the wave
@@ -113,7 +116,7 @@ All were killed.
 | The chooser back to main's `<select>` | `ClassChooser.tsx` | the browser file, all 20 cases |
 | The desk runs line's `column-gap` rule dropped | `fleet.css` | `console-spacing.browser.test.ts`, Refined busy at 1280: "the count and the door share one line" |
 | The Runs door's floor back to `min-width: 0` | `fleet.css` | `fleet-css.test.ts`: "expected '0' to be 'min-content'" (no browser view crushes the door now that New project is its "+" at 320, so the pin is a declaration check) |
-| New project's words not hidden below 360 | `fleet.css` | the browser file, both skins and palettes at 320: "New project's visible words below 360", and Instrument's "the column's top takes 4 lines" |
+| New project's words not hidden below 360 | `fleet.css` | the browser file, both skins and palettes at 320: "New project's visible words below 360: expected 'New project' to be ''" |
 | The narrow "+" loses its 44 px target | `fleet.css` | the browser file, the same four views: "New project's tap target below 360: expected 42 …" |
 
 ## 5. Readers updated
@@ -123,7 +126,7 @@ These are the suites that read what changed. Each changed claim is said in the f
 - `fleet-class-chooser.test.tsx`: the cases press the trigger and a radio, and the one-component pins read the
   trigger's name and the set's legend.
 - `add-workspace-door.test.tsx` picks a class the same way.
-- `fleet-css.test.ts` reads the trigger's classes, and the Runs door's new floor and the runs line's wrap.
+- `fleet-css.test.ts` reads the trigger's classes and the Runs door's new floor.
 - `instrument-list.test.tsx`, `instrument-shell.test.tsx` and `refined-shell.test.tsx` find the chooser on the bucket
   counts' line and the count on the runs line.
 - `older-server-render.test.tsx` strips the new attributes and the trigger from today's render, and reads New project's
@@ -161,6 +164,8 @@ Each was run alone through the fleet test slice on this branch's tree, measured.
   - `instrument-desk` 33/33 on the final tree.
   - `session-polish` 56/56, `lanes-row` 89/89, `overview-card` 50/50 and `overview-phone` 18/18, run before the last
     change: the Runs door's floor and New project's narrow "+", which none of them reads.
+- The pull request's first fast run was red in one file, `shape-census` (2 cases): the phone wrap, since dropped (§1.5),
+  had made the runs line's rule a registered shape. The file is 7/7 on the final tree.
 - The whole pwa suite once, before the readers were updated: 6 red in 5 files, every one a reader named in §5 or the
   route walk above. All are green since, each alone.
 
