@@ -1637,9 +1637,10 @@ function wholeCount(v: unknown): boolean {
   return typeof v === 'number' && Number.isInteger(v) && v >= 0;
 }
 
-/** One `docs-where` carrier (W88): `name` is bare-grammar, `served` is that name under one of the two qualified
- *  prefixes (so `?ref=<name>` opens the commit it names), `commit` a sha, and `tip` and `touched` whole seconds, the
- *  second `null` when its read was not made. */
+/** One `docs-where` carrier (W88): `name` is bare-grammar, `served` is one of the ref view's three arms for that name (the
+ *  name under either qualified prefix, or, for `origin/<rest>`, the origin branch of the rest), so `?ref=<name>` opens
+ *  the commit it names; `commit` a sha, and `tip` and `touched` whole seconds, the second `null` when its read was not
+ *  made. */
 function whereCarrierOk(c: unknown): boolean {
   if (!isRecord(c)) return false;
   const name = own(c, 'name');

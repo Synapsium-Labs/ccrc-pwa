@@ -446,7 +446,8 @@ export function ccdDocsReader(deps: CcdDocsDeps): DocsReader {
           ? { ok: true, answer } : fail('malformed-answer', { why: 'pin' });
       }),
     // W88: the answer must echo the ask (project, section, path), as the log arm's pin check; `docsAnswerShape` holds the
-    // rest (names to the bare grammar, `served` to its two refs, the cap, the counts), here and where the route believes it.
+    // rest (names to the bare grammar, `served` to one of the ref view's three arms for the name, the cap, the counts, and
+    // an unmeasured count only on a bounded answer), here and where the route believes it.
     where: async (src, section, path): Promise<DocsWhereRead> => settle(
       await readDocs(deps, { verb: 'docs-where', project: src.project, section, path }), 'docs-where', LISTING_JOB, (line) => {
         const shape = docsAnswerShape('docs-where', line);

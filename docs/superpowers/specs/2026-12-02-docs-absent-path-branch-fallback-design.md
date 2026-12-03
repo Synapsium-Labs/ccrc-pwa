@@ -127,8 +127,10 @@ and the helper passes that path as a value, never as a pathspec. It writes nothi
    `relation_of` rule. Candidates are taken in tip order until `DOCS_WHERE_MAX_LISTED` rows hold. Each two-sided name
    whose sides differ costs one ancestry check, and at most `DOCS_WHERE_MAX_SIDES` are made; past that, `bounded` is
    true. When an ancestry check is not measured (a shallow repository, the check's soft bound passed, a git failure, or
-   the helper's deadline spent), the row keeps the side the ref view would serve then, the local one, and the answer is
-   `bounded` true, counted in `counts.unmeasured`. A name `origin/<rest>` with no local branch of that whole name is
+   the helper's deadline spent), the answer is `bounded` true, counted in `counts.unmeasured`. In a shallow repository
+   the ref view cannot compare either and serves the local side, so the row keeps that side. In any other repository the
+   ref view compares again under its own deadline and may serve origin's side, so the name is listed only when both
+   sides carry the path: either side it serves then opens. A name `origin/<rest>` with no local branch of that whole name is
    served as the ref view serves it: origin's branch `<rest>`, when that peels to a commit. A name whose served side does
    not carry the path is dropped. So every listed name, opened as `?ref=<name>`, serves a commit that has the path and
    that the ref view opens, and an empty list after an unmeasured check reads as unmeasured, never as absent.
@@ -198,8 +200,10 @@ that shape, and the agent's tests pin that a bare verb or a wrong flag is refuse
   which bump it, retire every cached answer of the project at once. A failure is never cached, and neither is an answer
   with an ancestry check not measured (`counts.unmeasured` above zero), so the line's Retry asks ccd again.
 - **Believe in L3.** `ccdsource.ts` holds the line to the ask it echoes, each name to the bare grammar (again, on the
-  server), each `served` to the name's own two refs, and each commit to the sha grammar. Anything else is the adapter's
-  `schema` failure, never a partial answer.
+  server), each `served` to one of the ref view's three arms for the name (its local branch, its origin branch, or, for
+  `origin/<rest>` with no local branch of that whole name, the origin branch of the rest), each commit to the sha
+  grammar, and an answer that counts an unmeasured comparison to `bounded`. Anything else is the adapter's `schema`
+  failure, never a partial answer.
 
 ### 2.3 The reader's decision and act
 
@@ -274,11 +278,11 @@ banner.
 
 | Bound | Value | What the person sees at the bound |
 |---|---|---|
-| Refs checked (`DOCS_WHERE_MAX_REFS`) | 4,000, newest tips first (this repository: 1,422) | Not found, plus "Docs checked the newest {checked} of the repository's {refs} branch refs (a branch both here and on origin counts twice)." The numbers count refs, so a branch with a local and an origin copy is two of them |
+| Refs checked (`DOCS_WHERE_MAX_REFS`) | 4,000, newest tips first (this repository: 1,422) | Not found, plus "Docs checked the newest {checked} of the repository's {refs} branch refs (a branch both here and on origin counts twice)." The numbers count refs, so a branch with a local and an origin copy is two of them. A known window, not closed in this wave: when the refs are cut, a name's two sides are built from the checked refs only, while the ref view reads every ref, so a listed name can open the side that was not checked; it needs more than 4,000 branch refs in one project, and a follow-up reads a listed name's sides exactly when the read was cut |
 | The probe, worst case measured | A path 768 of the 1,422 tips carry: 35 ms (a path one tip carries: 40 ms) | Nothing |
 | Default carries (step 4) | Carriers not computed: `carriers: null`, `skipped: 'default-carries'` | Case 2 opens the default view. Case 1 shows today's view, whose Refresh re-lists |
 | Ancestry checks (`DOCS_WHERE_MAX_SIDES`) | 16, in tip order, only for two-sided names whose sides differ. Here 39 names have two sides and 9 differ: 220 ms for all 9 | Past 16: the answer is `bounded`. Rows already held still open; with none held, the line |
-| Ancestry not measured (`counts.unmeasured`, `shallow`) | A shallow repository, the check's 2 s soft bound, a git failure, or the spent deadline | The answer is `bounded`. Rows already held still open; with none held, the line says why. Shallow: "Other branches could not all be checked: the repository's history is shallow, so Docs cannot compare a branch's two copies, and trying again will not help." with no Retry. Otherwise: "Other branches could not all be checked: comparing a branch's two copies did not finish in time." with Retry |
+| Ancestry not measured (`counts.unmeasured`, `shallow`) | A shallow repository, the check's 2 s soft bound, a git failure, or the spent deadline | The answer is `bounded`. Shallow: the name keeps its local side, as the ref view serves it there. Otherwise: the name is listed only when both sides carry the path. Rows already held still open; with none held, the line says why. Shallow: "Other branches could not all be checked: the repository's history is shallow, so Docs cannot compare a branch's two copies, and trying again will not help." with no Retry. Otherwise: "Other branches could not all be checked: comparing a branch's two copies did not finish in time." with Retry |
 | Last-touch reads (`DOCS_WHERE_MAX_TOUCH`) | 8 | Nothing changes; the order uses tip time past the 8th |
 | Carriers listed (`DOCS_WHERE_MAX_LISTED`) | 12 | "Also on:" lists the other 11, then "Docs lists at most 12 branches." The lookup stops at 12 and never counts the rest, so no number can be told (D-9270) |
 | Helper deadline (`HELPER_DEADLINE_S['docs-where']`) | 8 s; a single git call 5 s | During steps 1 to 3: `git-timeout`, then the unmeasured line with Retry. During step 5: an ancestry check not made is unmeasured, and the answer is `bounded` (the row below). During step 6: the order falls back to tip time |
@@ -311,9 +315,10 @@ exec whitelist gets a `docs-where` row. The server sends the verb only behind th
 token answers `unsupported` before any exec. A box whose caps were never measured answers `caps-unknown`. The reader
 shows today's not-found page or failure view plus one line. That line follows the reader's standing sentence for an
 unsupported box, which names no product: "Other branches could not be checked: the fleet box's ccd predates this
-check; roll out a newer release." A server that has no `where` route is a different case, with a different remedy: its
-line is "Other branches could not be checked:" followed by the reader's standing sentence for a server that is behind,
-never the fleet box's. Any other failure's line is "Other branches could not be checked:" followed by that failure
+check; roll out a newer release." A server that has no `where` route is a different case, with a different remedy. It has
+just served the page, so the standing "predates" sentence would not be true there; its line has a sentence of its
+own, which names no product: "Other branches could not be checked: this server is older than this check; update the
+server box." It is never the fleet box's line, and it offers no Retry. Any other failure's line is "Other branches could not be checked:" followed by that failure
 word's standing sentence.
 
 **The fix reaches people only when the fleet box, and then the server box, run the release that holds it.** The pull

@@ -22,16 +22,17 @@ merged when this branch was handed off; the merge probe against that `main` answ
 
 | Bound | Value | Past it |
 |---|---|---|
-| Refs read | 4000 newest by commit date | "Docs checked the newest {checked} of {refs} branches." |
+| Refs read | 4000 newest by commit date | "Docs checked the newest {checked} of the repository's {refs} branch refs (a branch both here and on origin counts twice)." Known window: past the cut a name's two sides come from the checked refs only, so a listed name can open its unchecked side; it needs more than 4000 branch refs in one project, and the coordinator filed the follow-up |
 | Ancestry checks | 16 | a later name that needs a check is not listed (names that need none still are), and the answer is bounded; the bounded line shows only when no carrier is openable |
-| Ancestry not measured | a shallow repository, the 2 s soft bound, a git failure, the spent deadline | the local copy is listed as the ref view serves it, the answer is bounded and not cached, and the line says shallow (no retry helps) or not finished (Retry) |
+| Ancestry not measured | a shallow repository, the 2 s soft bound, a git failure, the spent deadline | shallow: the local copy is listed as the ref view serves it there; otherwise the name is listed only when both copies carry the page. The answer is bounded and not cached, and the line says shallow (no retry helps) or not finished (Retry) |
 | Carriers listed | 12 | "Docs lists at most 12 branches." (D-9270) |
 | Last-touch reads | 8 | the rest sort after them by tip date, and the answer is bounded |
 | Helper deadline | 8 s (call 5 s; server runner 20 s) | `timeout`, with Retry |
 
 ## Deviations
 
-- **D-9269**: the `ccd/ccd` growth waiver (+195 net code lines), with why `docs-where` is legitimately different from `docs-tree`.
+- **D-9269**: the `ccd/ccd` growth waiver (+205 net code lines: +195 at the build, +203 after review fix round 1, +205 after
+  round 2), with why `docs-where` is legitimately different from `docs-tree`.
 - **D-9270**: "and {n} more" cannot be told, because the lookup never counts past twelve, so the banner states the cap instead.
 - The other two numbers of the issued block were not used and are written nowhere.
 
@@ -40,9 +41,11 @@ merged when this branch was handed off; the merge probe against that `main` answ
 - **Two implementer slips, both reported to the coordinator at the time:** a Python rewrite of a `ccd/ccd` batch, and a
   stream editor on two imports and a census row. Neither shipped anything the file tools would not have; both were
   re-checked by diff.
-- **W88-M5 is an equivalent mutation.** Deleting the carrier name's own grammar check turns nothing red, because the served side's
-  qualified grammar and its prefix equality imply it. Deleting the check together with that equality turns 5 of 51 red, so the
-  boundary is pinned. Recorded in the plan's mutation table.
+- **W88-M5 is a real row.** At the build it was measured as an equivalent mutation (0 red; with the prefix equality too, 5 of 51
+  red), because the served side's qualified grammar and its equality implied the name's check. Round 1 re-argued that and was
+  wrong: the `origin/<rest>` arm admits a name the qualified grammar does not imply. With a rest of 194 to 200 characters only the
+  name check refuses the name. Round 2 added that case (a rest of 195 characters), and M5 now measures red, 1 of 150 across the
+  four where files.
 - **The landing-address guard is gone** (review fix round 1, F3). It recorded a fallback's landing address before the move, against
   a render where the note had not been drawn yet. No case could be made red without it: with it removed, the screen and Docs screen
   cases stayed green (174 tests), and a probe that threw whenever only the guard could have answered fired in none of them,
@@ -71,14 +74,33 @@ The first review found two places where ccd and the server were each green alone
 
 | Item | What it became |
 |---|---|
-| F1 | The server accepts the ref view's `origin/<rest>` arm; a new case runs ccd's own answer for every arm of a name's resolution through the server's shape check (W88-M15); M5 re-argued and still equivalent |
+| F1 | The server accepts the ref view's `origin/<rest>` arm; a new case runs ccd's own answer for every arm of a name's resolution through the server's shape check (W88-M15); M5 re-argued (that argument was wrong: see round 2's F3) |
 | F2 | An unmeasured ancestry check marks the answer bounded, with two additive fields (`counts.unmeasured`, `shallow`); the reader says shallow or not finished; such an answer is not cached, so Retry asks again (W88-M16) |
 | F3 | The landing-address guard deleted: no case reaches it |
-| F4 | A server with no where route is its own word, shown with the reader's standing sentence for a server that is behind |
+| F4 | A server with no where route is its own word, with no Retry (its line has had a sentence of its own since round 2's F8) |
 | F5 | A path beginning with a dash asks nothing: one decision case |
 | F6 | The refs line says what it counts: refs, a branch with a local and an origin copy counting twice |
 | F7 | Four corrections in the spec and the plan |
 | R1 | Accepted as built; the coordinator files the follow-up |
+
+The full run on that round's first push found the ccd growth past its waiver (+203 against 195), and the waiver was restated
+with its reason. It also found two cases of the Docs drawer's browser file red; they passed three times alone on the merged
+tree, and the second review called them a known race of that file, not this branch's.
+
+## Review fix round 2
+
+The second review found one more place where a listed name might not open, and six small items.
+
+| Item | What it became |
+|---|---|
+| F1 | Outside a shallow repository, a name whose comparison was not measured is listed only when both its sides carry the page, because the ref view compares again and may serve either side. The review's fixture is a case (local carries, origin is a child that removes it, the comparison runs out), with a case where both carry and are still listed (W88-M17, W88-M18) |
+| F2 | Not fixed here, by ruling: the spec's refs row states the window past the 4000-ref cut; the coordinator filed the follow-up |
+| F3 | M5 is a real row: a case with a 195-character rest after `origin/` |
+| F4 | Two names whose first seven characters are not `origin/` (`originx`, and seven other letters) pin the arm's prefix test (W88-M20, W88-M21) |
+| F5 | The server's shape check refuses an answer that counts an unmeasured comparison and says it is not bounded (W88-M19) |
+| F6 | The no-Retry case reaches the refs cut too; the plan's table has rows for this wave's reader and server rules (W88-M22 to W88-M30), each saying who measured it |
+| F7 | The spec, the plan, this note, the source adapter's comment and the pull request body follow the tip |
+| F8 | The no-route line has a sentence of its own: "Other branches could not be checked: this server is older than this check; update the server box." The words file was this branch's own claim, so it needed no packet |
 
 ## Rollout
 
@@ -105,4 +127,13 @@ The fix reaches people only when the fleet box, and then the server box, run the
 | `c5ab830b83` | the docs verb census pins `docs-where`; the plan's number table; this note |
 | `947009c378` | fix round 1: the reader's words leave the broker's; the browser file serves the shared build |
 | `9bb98ef6a1` | fix round 1: the closed scope census admits the decision's read of `carriers` |
-| (head) | the spec's Promise-change block; this note brought up to date |
+| `94b14d671c` | the spec's Promise-change block; this note brought up to date |
+| `51e99eec9c` | review round 1, F1 and F2: ccd and the server agree on every arm; an unmeasured comparison is never read as absent |
+| `c09e9a2d5c` | review round 1, F2 to F6: the reader names why a lookup was cut short, and keeps an older server apart |
+| `f1c6cb7283` | review round 1, F7: the design, plan and note |
+| `9106972b21` | main merged once for round 1 |
+| `e2cc56ef93` | review round 1: the ccd growth waiver restated |
+| `b94e368244` | review round 2, F3 to F5: the shape check believes ccd's bounded rule; its name and prefix checks pinned |
+| `f6db031859` | review round 2, F6 and F8: the no-route line, and no Retry on the refs cut |
+| `f6e9a126cd` | review round 2, F1: an unmeasured comparison lists a name only when both sides carry |
+| (head) | review round 2, F2 and F7: the documents and the waiver follow the tip |

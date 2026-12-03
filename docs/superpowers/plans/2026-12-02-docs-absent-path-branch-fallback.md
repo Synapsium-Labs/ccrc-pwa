@@ -339,7 +339,7 @@ Each row is measured red, then restored from a saved copy. The failing count is 
 | W88-M2 | `ccd/ccd` | an unaddressable name not dropped | `ccd-docs-where` |
 | W88-M3 | `ccd/ccd` | the path passed as a pathspec, not a literal | `ccd-docs-where` |
 | W88-M4 | `ccdsource.ts` | the `ccdCan` gate skipped for `docs-where` | `docs-source-where` |
-| W88-M5 | `policy.ts` (`whereShapeOk`, the answer's one shape check, which the adapter and B4's route both use) | a carrier's name not held to the bare grammar | `docs-source-where`: measured an equivalent mutation (0 red). The name's own check is implied by the two beside it: `served` must pass the qualified grammar, whose remainder is a bare name, and must equal a branch prefix plus the name. Re-argued after review fix round 1, which added the `origin/<rest>` arm: there `served` is origin's prefix plus `<rest>`, a bare name by the qualified grammar, and the name is `origin/` plus that bare name, which the bare grammar admits, so the check is still implied. Measured again: the name check alone 0 red across the four where files (809 tests); with the served equalities 6 of 52 red, so the boundary is pinned |
+| W88-M5 | `policy.ts` (`whereShapeOk`, the answer's one shape check, which the adapter and B4's route both use) | a carrier's name not held to the bare grammar | `docs-source-where` (1). A real row since review fix round 2: the `origin/<rest>` arm admits a name the qualified grammar does not imply. With a rest of 194 to 200 characters, `served` passes the qualified grammar and the equality, and only the name check refuses the 201-to-207-character name. The case uses a rest of 195 characters; measured red, 1 of 150 across the four where files |
 | W88-M6 | `policy.ts#docsWhereFlightKey` | the generation left out of the key | `docs-routes-where` |
 | W88-M7 | `branchFallback.ts` | a bounded answer with no carrier read as absent | `docs-branch-fallback` |
 | W88-M8 | `branchFallback.ts` | a failure folded into `none` | `docs-branch-fallback` |
@@ -351,6 +351,20 @@ Each row is measured red, then restored from a saved copy. The failing count is 
 | W88-M14 | `branchFallback.ts` | an ask on an address a fallback reached | `docs-branch-fallback` |
 | W88-M15 | `policy.ts` (`whereCarrierOk`) | the `origin/<rest>` arm refused, as before review fix round 1 | `docs-source-where` (1) and `ccd-docs-where-shape` (1), which runs ccd's own answer for every arm of a name's resolution through the server's shape check |
 | W88-M16 | `ccd/ccd` (`verb_where`) | an unmeasured ancestry check not marking the answer `bounded` | `ccd-docs-where` (3: a timed-out check, and a shallow clone where only origin's copy carries and where only the local copy carries) |
+| W88-M17 | `ccd/ccd` (`verb_where`) | outside a shallow repository, an unmeasured name listed by its local side when origin's side lacks the path (the rule before review fix round 2) | `ccd-docs-where` (1: local carries, origin is a child that removes it, the comparison runs out); measured red in this round |
+| W88-M18 | `ccd/ccd` (`verb_where`) | the both-sides rule applied in a shallow repository too | `ccd-docs-where` (1: a shallow clone where only the local copy carries); measured red in this round |
+| W88-M19 | `policy.ts` (`whereShapeOk`) | an answer with `counts.unmeasured` above zero and `bounded` false believed | `docs-source-where` (1); measured red in this round |
+| W88-M20 | `policy.ts` (`whereCarrierOk`) | the `origin/<rest>` arm taken with no prefix test | `docs-source-where` (1: `abcdefg` before the rest); measured red in this round |
+| W88-M21 | `policy.ts` (`whereCarrierOk`) | the `origin/<rest>` arm taken on `origin` without its slash | `docs-source-where` (1: `originx` before the rest); measured red in this round |
+| W88-M22 | `branchFallback.ts` | the dash guard removed (a path beginning with a dash looked up) | `docs-branch-fallback`; measured red by the second review in the case written for it |
+| W88-M23 | `branchFallback.ts`, `failures.ts` | the missing where route folded into another word | `docs-where-word`; measured red by the second review |
+| W88-M24 | `branchFallback.ts` (`boundedReason`) | refs and shallow swapped in the reason order | `docs-branch-fallback` (the precedence case); measured red by the second review |
+| W88-M25 | `branchFallback.ts` (`boundedReason`) | shallow and unmeasured swapped in the reason order | `docs-branch-fallback` (the precedence case); measured red by the second review |
+| W88-M26 | `DocsScreen.tsx` | Retry offered on a bounded reason other than an unmeasured comparison | `docs-branch-fallback-screen`; measured red by the second review |
+| W88-M27 | `policy.ts` (`docsWhereCacheable`) | an answer with an unmeasured comparison kept in the micro-cache | `docs-routes-where`; measured red by the second review |
+| W88-M28 | `policy.ts` (`whereShapeOk`) | `counts.unmeasured` not held to a whole count | `docs-source-where`; measured red by the second review |
+| W88-M29 | `policy.ts` (`whereShapeOk`) | `shallow` not held to a boolean | `docs-source-where`; measured red by the second review |
+| W88-M30 | `DocsScreen.tsx` | the missing where route shown with the standing "predates" sentence (the line before review fix round 2) | `docs-branch-fallback-screen` (1); measured red in this round |
 
 ## Later
 
@@ -371,6 +385,8 @@ The design step defined none. The build defines each issued number it uses, in t
   eight code lines to `verb_where` (an unmeasured ancestry check counted in `counts.unmeasured`, the answer marked
   `bounded`, and `shallow` reported), so an empty list after an unmeasured check is never read as absent. The verb was
   read for a second copy of the same logic to remove instead, and none was found; no guard was trimmed for room.
+  Restated again after review fix round 2 at +205: its F1 added two code lines, so that outside a shallow repository a
+  name whose comparison was not measured is listed only when both its sides carry the path.
 - **D-9270** — The spec's "Also on:" overflow said "and {n} more" past 12 carriers. The lookup stops at
   `DOCS_WHERE_MAX_LISTED` and never counts the carriers it did not list, so no number can be told. When the answer lists
   exactly 12, the banner says "Docs lists at most 12 branches." instead, and never when fewer are listed. Spec §5
