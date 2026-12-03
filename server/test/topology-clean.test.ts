@@ -49,6 +49,7 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync, realpathSync } from '
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { platformDeadline, scaled } from './timeScale.js';
 import {
   CANARY, EXEMPTIONS, MODES, PRIVATE_NAMES, entriesOf, entryKey, entryOf, hitsIn, maskText, pairHits,
 } from './private-names.mjs';
@@ -474,8 +475,14 @@ function scoresOn(cls: ForbiddenClass, token: string): number {
  *  the hashed class hashes every line of every tracked file and measured 16.7 s
  *  alone, 21 to 24.4 s on the busy CI shards, against the suite's default 20 s,
  *  and the tree only grows. A per-case argument, never a config or file-wide
- *  change, so it moves nothing else; the pin below keeps it explicit. */
-const TREE_WALK_TIMEOUT_MS = 60_000;
+ *  change; the pin below keeps it explicit. A numeric per-case argument
+ *  REPLACES the config's `testTimeout` (`vitest.config.ts`: `scaled(20_000)`,
+ *  `scaled(90_000)` on macOS), so a bare literal would LOWER the bound where
+ *  the config gives more. It is built with `platformDeadline` (D-8277, D-8398;
+ *  `timeScale.ts`) instead: 60 s on Linux, and longer, never shorter, on macOS
+ *  and in a traced run, so on every platform and mode it is at least what the
+ *  config would give and at least 60 s. */
+const TREE_WALK_TIMEOUT_MS = platformDeadline(60_000);
 
 /** The tree row's corpus and the branch row's, per class (see `match`). */
 const treeCorpusOf = (cls: ForbiddenClass): CorpusFile[] => (cls.match ? CORPUS_WITH_SELF : CORPUS);
@@ -568,15 +575,23 @@ describe('the corpus walks carry an explicit bound', () => {
   // violation listed). A comment is a request; this text check is the mechanism.
   const source = readFileSync(path.join(root, SELF), 'utf8');
 
-  it('names one 60 s bound, as a per-case argument and not a config', () => {
-    expect(source).toMatch(/^const TREE_WALK_TIMEOUT_MS = 60_000;$/m);
+  it('builds the one 60 s bound with the scaled platform helper, never a bare literal', () => {
+    // A bare number would replace the config's testTimeout and lower it on
+    // macOS (90 s) and in a traced run, which the helper never does.
+    expect(source).toMatch(/^const TREE_WALK_TIMEOUT_MS = platformDeadline\(60_000\);$/m);
   });
 
-  it('closes each of the three corpus-walking cases with that bound', () => {
+  it('is at least 60 s, and at least the config would give, whatever the platform or mode', () => {
+    expect(TREE_WALK_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000);
+    // The config's own default, spelled as `vitest.config.ts` spells it.
+    expect(TREE_WALK_TIMEOUT_MS).toBeGreaterThanOrEqual(scaled(process.platform === 'darwin' ? 90_000 : 20_000));
+  });
+
+  it('closes each of the three known corpus-walking cases of the class loop with that bound', () => {
     const bounded = source.match(
       /violationsOf\(cls, (?:treeCorpusOf\(cls\)|branchCorpusOf\(cls\)|PATH_CORPUS)\)\)\.toEqual\(\[\]\);\n\s*\}, TREE_WALK_TIMEOUT_MS\);/g,
     ) ?? [];
-    expect(bounded.length, 'a corpus-walking case lost its explicit bound and would run under the 20 s default')
+    expect(bounded.length, 'expected the three known corpus-walking cases of the class loop to close with TREE_WALK_TIMEOUT_MS')
       .toBe(3);
   });
 });
