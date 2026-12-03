@@ -18,8 +18,12 @@
 //
 // THE ANSWERS. `tools/list` maps each gateway tool to `{name, description, inputSchema}`; a refusal, or any answer that is not a
 // tool list, lists no tools, so a launch whose kit does not name a service sees none of its tools (and a call of one is still
-// sent, so the gateway's own word answers it). `tools/call` answers the
-// gateway's JSON as one text block; a refusal (`ok: false`) is a tool error whose text is the refusal word only, never its
+// sent, so the gateway's own word answers it). A passthrough tool keeps its `description` and `inputSchema`. `tools/call`
+// answers a passthrough service's answer (`{ok: true, mcp: {content, isError, structuredContent?}}`, Kit W5) as that MCP result,
+// `{content, isError}` plus `structuredContent` when present: content items of type `text`, `image`, `resource` or
+// `resource_link` pass unchanged, any other item (and any non-object item) is dropped, and an `mcp` whose `content` is no array
+// or whose `isError` is no boolean is an `unreadable-answer`. Any other ok answer (Linear's) is the gateway's JSON as one text
+// block, exactly as before; a refusal (`ok: false`) is a tool error whose text is the refusal word only, never its
 // detail. A word outside ccrc's word grammar, a transport failure or an unreadable answer is a tool error with a word of this
 // file's own (`refused`, `transport`, `unreadable-answer`, `client-missing`, `answer-too-large`). Nothing is written to stderr.
 //
@@ -41,8 +45,11 @@ export const MAX_ANSWER_BYTES = 8 * 1024 * 1024;
 export const MAX_LINE_BYTES = 8 * 1024 * 1024;
 /** ccrc's refusal word grammar: what a tool error may carry. */
 const WORD_RE = /^[a-z][a-z0-9-]{0,63}$/;
-/** A tool or service name as the gateway offers it, and as the client's `GATEWAY_NAME_RE` takes it. */
+/** A service name as the gateway offers it (lowercase), and as the client's `GATEWAY_NAME_RE` takes it. */
 const NAME_RE = /^[a-z][a-z0-9_]{0,63}$/;
+/** A tool name: `<service>_<remote name>`, the remote name in letters, digits, `_` and `-` (`shared/gateway.ts#passthroughToolName`),
+ *  as the client's `GATEWAY_TOOL_RE` takes it. The bound is a sane one; Claude Code's own limit is not enforced here. */
+const TOOL_RE = /^[a-z][A-Za-z0-9_-]{0,63}$/;
 /** The client's `transport` exit: no response arrived. */
 const EXIT_TRANSPORT = 3;
 
@@ -102,7 +109,20 @@ function answerOf(r) {
   return { ok: true, value: v, text: r.stdout.trim() };
 }
 
-/** The gateway: its client, the children's environment, and the service of each tool the last list named. */
+/** The content item types a passthrough result may carry on to the model; any other item is dropped. */
+const MCP_CONTENT_TYPES = ['text', 'image', 'resource', 'resource_link'];
+
+/** A passthrough answer's `mcp` member as an MCP tool result: `{content, isError}` plus `structuredContent` when present, or null
+ *  when it is unreadable. Content items of an unknown `type`, and items that are no plain object, are dropped (an empty list
+ *  stays an answer). The stricter reading: `content` that is no array, or an `isError` that is no boolean, is unreadable (the
+ *  gateway always sends both), never defaulted. */
+function mcpResultOf(mcp) {
+  if (!isPlain(mcp) || !Array.isArray(mcp.content) || typeof mcp.isError !== 'boolean') return null;
+  const content = mcp.content.filter((i) => isPlain(i) && MCP_CONTENT_TYPES.includes(i.type));
+  return { content, isError: mcp.isError, ...(mcp.structuredContent === undefined ? {} : { structuredContent: mcp.structuredContent }) };
+}
+
+/** The gateway: its client,the children's environment, and the service of each tool the last list named. */
 export function createGateway(opts = {}) {
   const env = opts.env ?? { ...process.env };
   const api = opts.api !== undefined ? opts.api : clientPath(env);
@@ -119,7 +139,7 @@ export function createGateway(opts = {}) {
     const out = [];
     services.clear();
     for (const t of a.value.tools) {
-      if (!isPlain(t) || typeof t.name !== 'string' || !NAME_RE.test(t.name) || typeof t.service !== 'string' || !NAME_RE.test(t.service)) continue;
+      if (!isPlain(t) || typeof t.name !== 'string' || !TOOL_RE.test(t.name) || typeof t.service !== 'string' || !NAME_RE.test(t.service)) continue;
       services.set(t.name, t.service);
       out.push({
         name: t.name,
@@ -135,14 +155,19 @@ export function createGateway(opts = {}) {
    *  a tool the list did not offer is still asked, so the gateway's own word (`kit-lacks-service`, `hand-write-refused`,
    *  `launch-credential-missing`, `unknown-tool`, …) is what the model reads, never a guess of this file's. */
   async function call(name, args) {
-    if (typeof name !== 'string' || !NAME_RE.test(name)) return { isError: true, text: 'unknown-tool' };
+    if (typeof name !== 'string' || !TOOL_RE.test(name)) return { isError: true, text: 'unknown-tool' };
     if (args !== undefined && args !== null && !isPlain(args)) return { isError: true, text: 'bad-request' };
     const service = services.get(name) ?? name.split('_')[0];
     if (!NAME_RE.test(service)) return { isError: true, text: 'unknown-tool' };
     const r = await run(['gateway', 'call', '--service', service, '--tool', name, '--json', '-'], JSON.stringify(args ?? {}));
     if (r.missing) return { isError: true, text: 'client-missing' };
     const a = answerOf(r);
-    return a.ok ? { isError: false, text: a.text } : { isError: true, text: a.word };
+    if (!a.ok) return { isError: true, text: a.word };
+    if (a.value.mcp !== undefined) {
+      const result = mcpResultOf(a.value.mcp);
+      return result === null ? { isError: true, text: 'unreadable-answer' } : { isError: result.isError, result };
+    }
+    return { isError: false, text: a.text };
   }
 
   return { list, call };
@@ -187,7 +212,7 @@ export function serve(gateway, input, output) {
     } else if (method === 'tools/call') {
       const p = isPlain(m.params) ? m.params : {};
       track(gateway.call(p.name, p.arguments).then(
-        (r) => send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: r.text }], isError: r.isError } }),
+        (r) => send({ jsonrpc: '2.0', id, result: r.result ?? { content: [{ type: 'text', text: r.text }], isError: r.isError } }),
         () => send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'internal' }], isError: true } }),
       ));
     } else {

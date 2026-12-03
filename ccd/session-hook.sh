@@ -5703,7 +5703,8 @@ fi
 # not covered, review 4677 F8: after that `cd`, a `grep -r` or `rg` with no path or of a relative directory such as `kit`,
 # and a `find`; a `find` of `~/.cc-sessions` itself with any reading `-exec` (`cat`, `head`) or piped into `xargs cat`, which
 # recurses into `kit/cred` (review 4683 B1: this row reads no `find`; for a `find` of `~/.cc-sessions/kit` a reading
-# `-exec` is refused by the kit package's write arm, as a find naming the package, not here, and a pipe into `xargs cat` is open);
+# `-exec` is refused by the kit package's write arm, as a find naming the package, not here, and a pipe into `xargs cat` is open;
+# a `find` naming `kit/cred` itself is refused here, as any word naming that path is, review 4690 W4);
 # `egrep -r`, `fgrep -r`, `ack` and `ag`; a glob or brace in the grep root (`ki?`, `{kit,run}`); a recursive `grep` of an
 # ancestor above the registry (`~`, `/`); an archive or copy of the whole registry; and a `..` climb into it), a write under
 # `~/.cc-sessions/.auth` or `.accounts`, a write of the roster `~/.ccrc/accounts.json` or its mirror `accounts.sh`
@@ -5811,10 +5812,11 @@ fi
 # removes: any `$`, any newline; `PANC`'s form) is asked of the command as written before `norm` is computed. The saving
 # exists only while the anchor fails: a command that holds the four letters in order, or names the quiz, costs what it
 # cost without the gate. `session-hook-gate-equivalence.test.ts` holds the equivalence and the cost.
-# THE GATEWAY ROW ON EVERY SESSION (Kit W4, Task 11). `gwmatch` answers the category `gateway`, in `deny` and `account` modes
-# only, as `qzmatch` does and behind the same kind of literal gate (`GWANC`): the box client (the quiz row's program forms)
+# THE GATEWAY ROW ON EVERY FLEET SESSION (Kit W4, Task 11). `gwmatch` answers the category `gateway`, in `deny` and `account`
+# modes only, as `qzmatch` does and behind the same kind of literal gate (`GWANC`): the box client (the quiz row's program forms)
 # followed by `gateway`, any verb. Those rows are ccrc's own tool server's (`ccrc-mcp`), which sends the launch's credential;
-# a session's shell never runs them. The prefilter reads `gateway` followed by a blank, a stripped `t` or `n`, or a
+# a fleet session's shell never runs them. A hand run (`ccrc run`) is the person's own session: this hook finds no fleet
+# session there and refuses nothing, so the row does not reach it. The prefilter reads `gateway` followed by a blank, a stripped `t` or `n`, or a
 # backslash. An accident guard, as the launch credential is: `bash -c` with an assembled string or a script file runs past it.
 # THE PRUNE ROW ON EVERY SESSION (cleanup un-wedge, Task R3; spec 2026-11-04 §5, D9 to D11). A repository-wide
 # `git worktree prune` deletes git's record of every gone worktree of the repository at once, and ccd's cleanup reads
