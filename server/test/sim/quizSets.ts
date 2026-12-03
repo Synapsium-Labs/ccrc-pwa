@@ -353,9 +353,10 @@ const QUIZ_LANE_SET: MutantSet<Quiz> = {
     { id: 'L16', old: ' || !isQuizBlockedWord(tick.word)', new: '' },
     { id: 'L17', old: 'tick === null || ', new: '' },
     // Run 4809 F2: a setup act's tick (no week) counts for this week only inside it, and only for a setup act.
-    { id: 'L18', old: ' && f.week.start <= tick.at && tick.at < f.week.start + 7 * QUIZ_DAY_MS', new: '' },
-    { id: 'L19', old: 'f.week.start <= tick.at', new: 'f.week.start < tick.at' },
-    { id: 'L20', old: 'tick.at < f.week.start + 7 * QUIZ_DAY_MS', new: 'tick.at <= f.week.start + 7 * QUIZ_DAY_MS' },
+    // The week is the tick's own UTC ISO week (no seven-day literal: token-shared counts those); L19 and L20 shift it by one ms either way.
+    { id: 'L18', old: '\n    && utcIsoWeek(tick.at).key === f.week.key;', new: ';' },
+    { id: 'L19', old: 'utcIsoWeek(tick.at).key === f.week.key', new: 'utcIsoWeek(tick.at - 1).key === f.week.key' },
+    { id: 'L20', old: 'utcIsoWeek(tick.at).key === f.week.key', new: 'utcIsoWeek(tick.at + 1).key === f.week.key' },
     { id: 'L21', old: '(QUIZ_SETUP_ACTS as readonly string[]).includes(tick.act)', new: 'true' },
     { id: 'L22', old: 'tick !== null && tick.week === null && ', new: 'tick !== null && ' },
     { id: 'L23', old: 'setup: latched }', new: 'setup: false }' },

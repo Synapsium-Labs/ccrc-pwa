@@ -621,7 +621,7 @@ export function quizLaneVerdict(f: QuizLaneFacts): QuizLaneVerdict {
   // The runner's setup acts post a tick with no week of its own: such a tick counts for this week when it was posted inside it.
   // A refused one is latched for the rest of that ISO week (the runner's setup_refused); a waiting one (no-room) is retried.
   const setupTick = tick !== null && tick.week === null && (QUIZ_SETUP_ACTS as readonly string[]).includes(tick.act)
-    && f.week.start <= tick.at && tick.at < f.week.start + 7 * QUIZ_DAY_MS;
+    && utcIsoWeek(tick.at).key === f.week.key;
   if (tick === null || (tick.week !== f.week.key && !setupTick) || !isQuizBlockedWord(tick.word)) return { kind: 'hold', why: 'not-blocked' };
   if (f.itemRaised.value) return { kind: 'hold', why: 'raised' };
   const latched = setupTick && tick.outcome === 'refused';
