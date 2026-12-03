@@ -26,8 +26,8 @@ The reader frame's top, measured in Chrome from the drawer panel's top, on the p
 | 360 | not measured | not measured | 144 | 144 | 148 |
 | 320 | not measured | not measured | 144 | 144 | 148 |
 
-*"After" was measured on a scratch tree of this branch merged with wave 91's branch at 18877f144f, with the head's drafted
-wiring applied; it is measured again when the held part is in. The budgets are `DRAWER_FRAME_TOP_MAX`, by form. At a desk the
+*"After" was measured in Chrome on this branch, with wave 91 merged from `main` and the head wired, and the title widths
+below in the same run; a scratch tree of this branch measured the same figures before, on each of wave 91's tips. The budgets are `DRAWER_FRAME_TOP_MAX`, by form. At a desk the
 handle (44), line one (44), the 4 px gap, line two at the dense line's 28 and the screen's gap (12) are 132, plus a 4 px
 margin. On a phone line two is a whole tap tall (`--docs-line-h` is the tap floor under a coarse pointer: its copy and refresh
 are taps) and the compact head's gap is 8: 44 + 44 + 8 + 44 + 4 is 144, plus the same margin.*
@@ -90,13 +90,15 @@ Each new guard was measured red under the mutant and green after reverting it.
 | `docs-drawer-policy` | `drawerFold` moves the first icons, not the last | 1 |
 | `docs-drawer-policy` | `drawerFold` reverses the moved icons | 2 |
 | `docs-drawer-bar` | the tail draws a Close with no context | 1 |
-| `docs-head-drawer`, drafted | `TruthLine` always marks itself line two | 12 |
-| `docs-head-drawer`, drafted | the desk row drops the bar's lead | 6 |
-| `docs-head-drawer`, drafted | `TruthLine` ignores `lineTwo` (the whole line in the drawer) | 5 |
-| `docs-head-drawer`, drafted | the desk Page details draws no truth line in the drawer | 3 |
-| `docs-head-drawer`, drafted | the phone label keeps the served ref in the drawer | 1 |
+| `docs-head-drawer` | `TruthLine` always marks itself line two | 12 |
+| `docs-head-drawer` | the desk row drops the bar's lead | 6 |
+| `docs-head-drawer` | `TruthLine` ignores `lineTwo` (the whole line in the drawer) | 5 |
+| `docs-head-drawer` | the desk Page details draws no truth line in the drawer | 3 |
+| `docs-head-drawer` | the phone label keeps the served ref in the drawer | 1 |
 
-The `docs-head-drawer` rows were measured on the scratch tree with the drafted wiring (30 cases). They are measured again when the held part is in.
+The `docs-head-drawer` rows (30 cases) were measured first on a scratch tree with the head's wiring drafted, then again on
+this branch with the wiring in, after wave 91 merged: the same counts. Its eight no-drawer snapshots were written from
+main's head with wave 91 in, before the head's edit, and the wired head draws each of them unchanged (condition 4).
 
 The jsdom table of states (`docs-drawer.test.tsx`, "the bar in every state") and the browser group ("the drawer's chrome
 on one or two lines") are red first and stay red until the head draws the bar: 20 of 22 jsdom rows and 4 of 4 browser
