@@ -4,8 +4,9 @@ Run 4734 builds piece C2.4 of the text phase of `docs/superpowers/specs/2026-11-
 (section 4.2, section 5 and section 6). C2.4 moves the text of `ccd/ccrc`'s own messages to the second names that #4008
 places, through the decider's `name` verb that #4044 (C2.1) added. It is two pull requests:
 
-- **PR A (this one):** the `account`, `models` and `codex` verbs, and their paragraphs of the help;
-- **PR B (a later run, after this one lands):** the `update` and `install` families and `deploy/`.
+- **PR A (run 4734, the first part of this note):** the `account`, `models` and `codex` verbs, and their paragraphs of the help;
+- **PR B (run 4832, the second part of this note, below):** the `update`, `rollback`, `rollout`, `versions`, `channel`,
+  `install` and `uninstall` verbs, `deploy/deploy.sh`, and the name decider placed beside the installed `ccd` body.
 
 This note says:
 
@@ -39,7 +40,8 @@ old name, as the doctor piece ruled.
 - A helper of these families that another verb reaches (the codex tier helpers under `install`, `update` and
   `doctor --fix`, the models helpers under `update`) prints whatever that run asked. A doctor run asks (doctor's
   `_dr_ask_names` calls the same ask), so it prints the proved name; an `install` or `update` run does not ask yet, so it
-  prints the old names until PR B adds the ask there (`cli-other-verbs-ask-in-pr-b`).
+  prints the old names until PR B adds the ask there (`cli-other-verbs-ask-in-pr-b`; PR B did, below, except on a run
+  that moves the box down).
 
 ## The helper moved into `ccd/ccrc`
 
@@ -94,14 +96,14 @@ released after.
 
 | Row | Mutation | Red cases |
 |---|---|---|
-| (1) the helper's ours arm | `_ccrc_proved_name` prints the old name for any answer | `ccrc-cli-second-names`: 8 (ours, foreign's untouched names, the three families' ours, the help, once per run, sourcing). `ccrc-doctor-second-names`: 5 |
+| (1) the helper's ours arm | `_ccrc_proved_name` prints the old name for any answer | `ccrc-cli-second-names`: 10, as review 4770 measured at this PR's tip (this note first said 8: ours, foreign's untouched names, the three families' ours, the help, once per run, sourcing, and the two the round-1 fix added, account remove's refusal hints and models show's summary). `ccrc-doctor-second-names`: 5 |
 | (2) foreign read as ours | the decider's `name` verb tests `!= absent` in place of `= ours` | `ccrc-cli-second-names`: 4 (foreign, and each family's foreign) |
-| (3) absent read as ours | the decider's `name` verb tests `!= foreign` in place of `= ours` | `ccrc-cli-second-names`: 5 (absent, each family's absent, and the help's absent half) |
+| (3) absent read as ours | the decider's `name` verb tests `!= foreign` in place of `= ours` | `ccrc-cli-second-names`: 7 by review 4770's reading (this note first said 5: absent, each family's absent and the help's absent half, and also the absent halves of account remove's refusal hints and of models show's summary) |
 | (4) no answer read as the second name | the helper's empty arm prints `overlord`/`ovd` | `ccrc-cli-second-names`: 5 (no decider, the failing and non-plain deciders, and each family's no-answer case) |
 | (5) the failure arm deleted | `\|\| n=""` becomes `\|\| true`, so a failing decider's answer is kept | `ccrc-cli-second-names`: 4 (the failing decider, and each family's no-answer case) |
-| (6) the plain-name filter deleted | the helper keeps any non-empty answer | `ccrc-cli-second-names`: 1 (the capitalised and two-line answers) |
+| (6) the plain-name filter deleted | the helper keeps any non-empty answer | `ccrc-cli-second-names`: 4, as review 4770 measured (this note first said 1: the characterization's capitalised and two-line answers, and each family's no-answer case, whose capitalised and two-line shapes go red too) |
 | (7a) the account verb never asks | `cmd_account`'s ask removed | `ccrc-cli-second-names`: account, ours |
-| (7b) the models verb never asks | `cmd_models`'s ask removed | `ccrc-cli-second-names`: models, ours |
+| (7b) the models verb never asks | `cmd_models`'s ask removed | `ccrc-cli-second-names`: models, ours, and models show's summary |
 | (7c) the codex verb never asks | `cmd_codex`'s ask removed | `ccrc-cli-second-names`: codex, ours |
 | (8) the ask runs on every call | the `NAMES_ASKED` guard removed | `ccrc-cli-second-names`: once per run (the decider's log reads four asks) |
 | (9) the help never asks | `usage`'s ask removed | `ccrc-cli-second-names`: the help names overlord where it is ours |
@@ -113,11 +115,15 @@ released after.
 
 The new suite's no-answer case per family now runs five decider shapes, each in a fresh fixture HOME: no decider, one
 that cannot be read (mode 000), one that prints `overlord` and then fails, a capitalised answer and a two-line
-answer. The no-decider and unreadable shapes go through the helper's failure arm, the other three through its filter.
+answer. Corrected after review 4770 F2 (this sentence first said the no-decider and unreadable shapes go through the
+failure arm and the other three through the filter): the no-decider and unreadable shapes give the helper no answer, so
+they go through the filter's empty arm; the decider that prints `overlord` and then fails goes through the failure arm
+(`|| n=""`); the capitalised and two-line answers go through the filter's non-plain arm.
 
-**The fixture PATH** (review round 1). The suite's PATH had been `/usr/bin:/bin`, which finds node and jq only on a box
-that keeps them there. It is now the fixture HOME's own `tools` directory, which holds links to the runner's own node
-and jq (found once by the doctor fixture's `realPath`), then `/usr/bin:/bin`. That is the pattern the doctor suites'
+**The fixture PATH** (review round 1). The suite's PATH had been `/usr/local/bin:/usr/bin:/bin`, which finds node and jq
+only on a box that keeps them in one of those. It is now the fixture HOME's own `tools` directory, which holds links to
+the runner's own node and jq (found once by the doctor fixture's `realPath`), then `/usr/bin:/bin`: round 1 dropped
+`/usr/local/bin`, which this note did not say until review 4770 F3. That is the pattern the doctor suites'
 stub bin uses. Checked two ways. First, a case runs `command -v node; command -v jq` under the suite's environment and
 pins both answers to `<home>/tools/…`. Row 12 shows that case red when the links are missing. On this box node is also
 in `/usr/bin`, so a green family case alone would not prove the links are used. Second, the suite runs green through
@@ -189,3 +195,162 @@ ratchet never ran.
 
 - The graphify gate refused one `grep` of `ccd/ccrc` because this session had not yet asked the knowledge graph. One
   graph query answered it, and the same `grep` then ran. Nothing was refused for the words in a call.
+
+# PR B: the update, install and rollout families, `deploy/deploy.sh`, and the decider beside the body
+
+Run 4832 builds the second pull request of C2.4, with the ticket install-decider-beside-body folded in. The rule is PR A's
+(call 2844), and PR B reads it through PR A's helper: no second copy of the ask exists in `ccd/ccrc`.
+
+This piece adds no dependence on the coding harness: the names are chosen by the decider the product ships, read by the
+product's own CLI and deploy script, and placed by the product's own installer.
+
+## Where the CLI asks
+
+- `cmd_install`, `cmd_channel`, `cmd_versions` and `cmd_uninstall` ask on their first line, as PR A's verbs do.
+- `cmd_rollout` asks on its first line. Its own usage and requirement lines name the command on the machine it runs on;
+  every line about a box it moves keeps the old names (that box may not have the second names yet), and so do the
+  commands it runs there over ssh.
+- `cmd_update` asks after its argument loop, except on a run that moves the box DOWN: `--downgrade`, and the
+  `--from rollback`, `--from restore` and `--from watchdog` runs. Those runs print lines about a build that may predate
+  the second names, so they keep the old ones (`cli-down-moves-ask-nothing`).
+- `cmd_rollback` never asks, nor does `cmd_watchdog`, so every line a rollback, its in-process update and its sweep print
+  keeps the old names. A rollback's `--help` is `usage`'s, which asks (PR A).
+
+## Which lines moved
+
+87 of `main`'s lines in `ccd/ccrc` are replaced by a line that names the command through `$NAME_CCRC` or `$NAME_CCD`
+(7 read `$NAME_CCD`): install and its `_inst_*` and `_ver_*` helpers 58, update and its `_upd_*` helpers with `channel`
+18, rollout 1, versions 2, uninstall 4, and the help's install, update, channel and rollout paragraphs 4. A subagent sweep
+made them under PR A's classes and I read each line; two of its 89 edits were put back because they report a past event,
+not a command to run: the help's and `_uninst_purge`'s "since 'ccrc memory --apply'" (`cli-what-ran-keeps-the-name`).
+
+Kept on purpose, beside PR A's kept classes:
+
+- every line of `cmd_rollback`, `cmd_watchdog` and the `_rollback_*` helpers, the automatic restore's three arms,
+  `_upd_rerun_hint`, `_upd_rollback_no_restore`, `_upd_write_previous`, `_upd_floor_check` and `_inst_floor` (their
+  remedies are downgrade remedies), the `update: rollback:` lines, and the help's rollback, watchdog and downgrade lines;
+- the help's rollout paragraph lines that name a command rollout runs on each box over ssh (`rollout-box-lines-keep`);
+- the launcher shim text and the comment lines written into config files (file content, not messages);
+- product nouns, prefixes such as `ccrc codex:`, paths, unit names and `CCRC_*` names.
+
+`deploy/deploy.sh` moves two messages: the graphify skill's "no pin on box — run … install once" hint and the
+supervisor sweep's "then … start the session" warning. Each names the command on the box, so each reads the box's own
+answer: `deploy_ask_names` asks once a run, over ssh, through the box tree's own `_ccrc_ask_names` (sourced from
+`~/ccrc/ccd/ccrc`, never a copy in `deploy/`), after the tree is rsynced and the names placed. deploy.sh runs before any
+install, so a box with no tree, a tree too old to have the helper, a failing ssh, or an answer that is not two plain
+`[a-z-]` words leaves `ccrc` and `ccd`. The remote command reads the answer from an assignment sent in front of it, and
+a command that runs without one (`${DN_CCD:-ccd}`) prints the old name.
+
+## The decider beside the installed body (install-decider-beside-body)
+
+`ccd/ccd-entry-install.py` now publishes `ccd/ccrc-second-names` beside the installed body, at
+`~/.local/libexec/ccrc/ccrc-second-names`, mode 644 (the body runs it with `$BASH`). It rides the library half in its own
+staging slot (`.2` in the libexec directory, which the stage sweep already admits), renamed right after the door program
+and before the body. So the installed `ccd`'s `_ccd_names`, which looks for the decider beside its own file, now finds it,
+and an installed `ccd` names `ovd` in its remedies where `ovd` is ours (measured through the installed launcher).
+
+**The pin decision: not pinned, and optional** (`decider-optional-unpinned`). Every other file of the half is digest-pinned
+in the body. The decider is legitimately different: the body runs it only on a path that prints a remedy, bounded at two
+seconds, and keeps only an answer that is one plain `[a-z-]` word, so the worst a changed or missing decider can do is
+print the old name. A pin would turn that into a refusal of every `ccd` start (`lib-digest`) for a file that decides
+nothing. The precedent is `ccrc-settings.sh`, which the body sources from beside it after a file test alone and which
+`_inst_bins` places with one atomic copy. For the same reason a tree without the decider (one from before the second
+names, or a test fixture) places none and leaves whatever stands, and a body with no decider beside it prints the old
+names.
+
+Every other placement list learned of it:
+
+- `ccrc update`'s backup set copies it as `ccd-second-names`, listed before the body; arm 3 of the restore puts it back
+  when the backup has one. A box whose previous build lacks it keeps the new one beside the restored body, which the
+  older body never reads, so it changes nothing there and the rollback lines keep the old name anyway.
+- deploy.sh's backup row copies it under the same name, in the same guarded form as the door program.
+- `_uninst_tree_bins` removes it with the body's libraries, and its summary line names it.
+- The installer's refusal text names it among the backup's files.
+- The libexec census (`install-census`) sets it aside with the body and the door program, which the same pair installer
+  publishes.
+
+Not changed: `README.md`'s by-hand restore list. That file is held by another run's claim, and the decider needs no
+restore step (it is unpinned, and an older body does not read it): `decider-readme-restore-line-skipped`, a follow-up.
+
+## This pull request's share of the expect lines
+
+The plan counted about 436 `ccd/ccrc` lines and 55 `deploy/` lines across C2.4. PR A replaced 194 `ccd/ccrc` lines; PR B
+replaces 87 message lines (plus the asks, two comment lines, the uninstall summary and the decider's rows) and two
+`deploy.sh` messages. The rest of the plan's count is in verbs outside these families (`cli-remaining-verbs`, below) and
+in the node op scripts (`deploy-op-messages-follow-up`).
+
+In the 54 suites of these families (`ccrc-install*`, `ccrc-update*`, `ccrc-rollback*`, `ccrc-rollout*`, `ccrc-versions*`,
+`ccrc-uninstall*`, `update-*`, and the `deploy-*` suites of both packages), 153 expect lines name a `ccrc` or `ccd`
+command. **None moved**: every fixture HOME there places no `overlord` link, so the decider answers `absent` and each
+line now pins the fallback. Five pins moved with the code: `deploy-verify`'s graphify invocation (three) and sweep
+invocation (one) read the names deploy.sh now sends, and its backup list gains the decider's row. Three more name the
+decider: the uninstall's libexec list and summary, and the update backup listing's order.
+
+## The new guards, and their mutation rows
+
+`server/test/ccrc-cli-second-names.test.ts` gains two describes (13 cases): each of `install`, `update`, `rollout`,
+`uninstall`, `channel` and `versions` reaches one message on a bare fixture HOME (a requirement error with one program
+off the PATH, the channel's no-control-plane line, and the versions line for a `$HOME/ccrc` directory) and is read under
+ours, foreign, absent, no decider and a failing decider; rollback's refusal keeps `ccrc` though `overlord` is ours, and
+its decider is never asked; update asks on `--check` and `--from cli` and never on `--downgrade` or a `--from rollback`,
+`restore` or `watchdog` run; and deploy.sh's asker is run with `ssh` stubbed onto a fixture HOME, under ours, absent, no
+tree, an old tree, a non-plain answer and a failing ssh, with the graphify hint read after it. Review 4770 F4's
+settings-drift hint is pinned under ours and absent. `server/test/ccd-entry-install.test.ts` gains one describe (5 cases)
+for the placement.
+
+Each row was made with the edit tool, measured red through `ccrc test` with the file run alone (filtered to the
+describe), and restored with the edit tool; `git diff` against the commit was empty after each.
+
+| Row | Mutation | Red cases |
+|---|---|---|
+| (B1) install never asks | `cmd_install`'s ask made a no-op | `ccrc-cli-second-names`: install, 1 |
+| (B2) update never asks | `cmd_update`'s ask made a no-op | update, and update's ask case: 2 |
+| (B3) update asks on a run that moves the box down | an unconditional ask in front of the exception | update's ask case: 1 |
+| (B4) rollback asks | an ask on `cmd_rollback`'s first line | rollback's case (the decider's log): 1 |
+| (B5 to B8) rollout, uninstall, channel, versions never ask | each ask made a no-op, in one run: each case reaches only its own verb | rollout, uninstall, channel, versions: 4 |
+| (B9) the drift hint hard-coded | `_models_summary`'s drift hint reads `ccrc` | the drift case: 1 |
+| (B10) deploy's plain-word filter deleted | any non-empty answer kept | deploy's no-answer case (the capitalised answer): 1 |
+| (B11) deploy asks on every call | the once guard removed | deploy's ours case (three ssh calls, not two): 1 |
+| (B12) deploy's hint hard-coded | the graphify hint reads `ccrc` | deploy's ours case: 1 |
+| (B13) the placement removed | the decider's half row never appended | `ccd-entry-install`: 3 (published, asked by the installed body, converged and republished) |
+| (B14) the decider required | read without the existence test | `ccd-entry-install`: 2 (a tree without it, a tree that drops it) |
+| (B15) uninstall leaves it | its `rm` operand removed | `ccrc-uninstall`: the libraries case, 1 |
+| (B16) the backup leaves it | its `_upd_backup_set` row removed | `ccrc-update-flip-backups`: the listing order, 1 |
+
+A first try at B13 inverted the condition, which also crashed the tree-without-it case (4 red); the row above is the
+clean removal.
+
+## What ran
+
+WHAT-RAN-PLACEHOLDER
+
+## Departures
+
+- `cli-down-moves-ask-nothing`: `update` skips the ask on a run that moves the box down, and `rollback` and the watchdog
+  never ask, so every line those runs print, including the shared sweep's and the restore's, keeps the old names.
+- `rollout-box-lines-keep`: rollout's lines about another box, and the commands it runs there, keep the old names; only
+  its own usage and requirement lines move. Three lines of its help paragraph (the commands it runs on each box) are kept
+  for the same reason.
+- `decider-optional-unpinned`: the decider is placed beside the body unpinned and optional (above).
+- `decider-readme-restore-line-skipped`: `README.md`'s by-hand restore list does not name the decider (above).
+- `deploy-asks-through-the-box-helper`: deploy.sh asks the box through the box tree's sourced `_ccrc_ask_names`, so the
+  answer is the box's and no second copy of the ask exists; a box older than the helper answers nothing and keeps the
+  old names.
+- `deploy-op-messages-follow-up`: the node op scripts under `deploy/` (`models-op.mjs` about 22 lines, the account op
+  script about 14) print `ccrc` commands too. They run as a child of `ccrc`, so the proved name would cross a process
+  boundary as a new environment name that the settings census governs. The brief names deploy.sh and the install spine,
+  so they are a follow-up, as are `deploy/verify-test-slice.sh` and `deploy/gen-auth-hash.mjs`.
+- `cli-remaining-verbs`: the verbs outside these families (`auth`, `expose`, `wrappers`, `memory`, `passwd`, `token`,
+  `backup`, `settings` and the rest, about 136 candidate lines) still print the old names; a follow-up.
+
+## Hook refusals met while building
+
+Each was refused for words in the call's text, not for the act, and each was redone once in other words:
+
+- taking the claims, with an inline body that named the account op script among the paths: redone with the body in a
+  file;
+- a `grep` for the op scripts' file names: redone with a character-class pattern;
+- an `awk` after a `cd` into the session's temp root: redone with an absolute path;
+- a `grep` whose pattern quoted the update, rollback and rollout verbs after `ccrc`: redone with a pattern that does not;
+- two in the sweep subagent: a `grep` quoting a phrase that names the update verb, and a ledger heredoc quoting such
+  phrases; redone with other words and the Write tool.

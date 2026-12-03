@@ -370,6 +370,7 @@ deploy_ask_names() {   # once a run: a second call keeps the first answer
   [ "$DN_ASKED" = 1 ] && return 0
   DN_ASKED=1
   local out re='^[a-z-]+ [a-z-]+$'
+  # shellcheck disable=SC2016  # the single-quoted text is the box's: $HOME, $1 and the names expand there, not here
   out="$("${SSH[@]}" "$BOX" 'f="$HOME/ccrc/ccd/ccrc"; [ -f "$f" ] || exit 0; bash -c '"'"'. "$1" >/dev/null 2>&1 || exit 0; _ccrc_ask_names && printf "%s %s\n" "$NAME_CCRC" "$NAME_CCD"'"'"' names "$f"' 2>/dev/null)" || out=""
   [[ "$out" =~ $re ]] || return 0
   DN_CCRC="${out%% *}" DN_CCD="${out#* }"
@@ -1070,6 +1071,7 @@ cd ~/ccrc/agent && npm ci && npm run build \
   # file is harmless; only RUNNING it without its precondition is not.
   install_atomic ccd/install-graphify-skill.sh .cc-sessions/install-graphify-skill.sh 755
   deploy_ask_names   # the tree is rsynced and the names placed by now; the hint below and the sweep's read the answer
+  # shellcheck disable=SC2016  # $DN_CCRC in the single-quoted half expands on the box, from the assignment sent before it
   "${SSH[@]}" "$BOX" "DN_CCRC=$DN_CCRC; "'[ -f ~/.ccrc/graphify.pin ] && bash ~/.cc-sessions/install-graphify-skill.sh || echo "graphify: no pin on box — run $DN_CCRC install once; skill deferred"'
   # `systemctl restart` returns success the moment systemd FORKS, so without a
   # post-restart check an agent that throws during ESM evaluation — which
