@@ -333,7 +333,7 @@ export const SETTINGS_CARDS = {
     },
     character: {
       scope: SETTINGS_SCOPE.you, title: 'Character',
-      purpose: 'The face the console wears. Your choice follows you to every device.',
+      purpose: 'The face the console wears, and the name it speaks under. Your choices follow you to every device.',
     },
   },
   notifications: {

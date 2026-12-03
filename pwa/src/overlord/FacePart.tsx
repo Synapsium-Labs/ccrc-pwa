@@ -14,10 +14,13 @@ import { ART, Character } from '@overlord/ui';
 import type { Mood } from '../../../shared/face';
 import { MOOD_PLAY_MS } from '../face/FaceMark';
 import { useMood } from '../face/useMood';
-import { useCharacter } from '../lib/character';
+import { isolatedName } from '../fleet/characterWords';
+import { useCharacter, useSavedName } from '../lib/character';
 
 export function FacePart({ scale = 4 }: { readonly scale?: 2 | 4 }): ReactNode {
   const character = useCharacter();
+  // The character's accessible name leads with its saved name (delegated rulings PR 1, Table 4f), when one is saved.
+  const savedName = useSavedName();
   const { mood, cause } = useMood();
   // The play window of the mood now shown, as `FaceMark` keeps it: a change of mood to ANY mood opens a new window in the
   // render that shows it (state set during render, so no frame of stillness between), and a window is shut by its own timer.
@@ -33,7 +36,7 @@ export function FacePart({ scale = 4 }: { readonly scale?: 2 | 4 }): ReactNode {
       mood={mood}
       scale={scale}
       play={win.mood !== mood || !win.done}
-      label={`${ART[character][mood].label}: ${cause}`}
+      label={`${savedName === null ? '' : `${isolatedName(savedName)}, `}${ART[character][mood].label}: ${cause}`}
       className="ov-face"
     />
   );

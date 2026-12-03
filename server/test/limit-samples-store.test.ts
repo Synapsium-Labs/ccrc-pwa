@@ -81,8 +81,10 @@ describe('the migration (the plan\'s F15)', () => {
     // tables and column (146), the flow settings row and the programme flow pin (147, Flows wave 2), and the section
     // comments' table (148, SC2), then the flow outcomes table (149, Flows wave 3b), the three kit rows (150, Kit W3), and
     // the flow outcomes' evidence column (151, Flows wave 4a, gone with the table), the kit-gateway row (152, Kit W4), and
-    // the sign-in table and the kit-gateway-oauth row (153, Kit W5).
-    // The reopen replays all twenty-eight from the version before limit samples.
+    // the sign-in table and the kit-gateway-oauth row (153, Kit W5), and the character names' table and the name card's
+    // column (154, delegated rulings PR 1).
+    // The reopen replays all twenty-nine from the version before limit samples.
+    first.exec('DROP TABLE face_names; ALTER TABLE face_settings DROP COLUMN nameCardEndedAt;');
     first.exec("DROP TABLE kit_service_sign_ins; DELETE FROM lane_arm_settings WHERE lane = 'kit-gateway-oauth'");
     first.exec("DELETE FROM lane_arm_settings WHERE lane = 'kit-gateway'");
     first.exec("DELETE FROM lane_arm_settings WHERE lane IN ('kit-launch-worker', 'kit-launch-plain', 'kit-launch-overlord')");
@@ -113,7 +115,7 @@ describe('the migration (the plan\'s F15)', () => {
       ALTER TABLE programs DROP COLUMN filedInto; ALTER TABLE programs DROP COLUMN placeholder; ALTER TABLE programs DROP COLUMN coordinatorSince;
       ALTER TABLE programs DROP COLUMN coordinatorUuid; ALTER TABLE programs DROP COLUMN coordinator;`);
     const slot = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE limit_samples'));
-    expect(slot).toBe(COORD_SCHEMA_VERSION - 28);
+    expect(slot).toBe(COORD_SCHEMA_VERSION - 29);
     first.exec(`PRAGMA user_version = ${slot}`);
     first.close();
     const db = openCoordDb(file);

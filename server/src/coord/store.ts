@@ -207,7 +207,10 @@ import { incarnationOfMark, type RunLastMovesRead } from './runWire.js';
 import { reviveDec, reviveMeas, reviveObs, type JournalRow } from './journalparse.js';
 import { BRIEF_NOTICE_DETAIL, BRIEF_RETRY_DETAIL, WAVE_BRIEF_SUBJECT, briefTakenStartDetail, type BriefTakenHow, type UnlandedBrief } from './briefwatch.js';
 import { MAIL_REPLAY_CEILING_ERROR } from './delivery.js';
-import { DEFAULT_CHARACTER, isCharacter, type Character } from '../../../shared/face.js';
+import {
+  DEFAULT_CHARACTER, isCharacter, parseCharacterName, type Character, type FaceNames, type ParsedCharacterName,
+} from '../../../shared/face.js';
+import type { FaceChange } from '../face/faceBody.js';
 import { LIFECYCLE_PARK_ERRORS, REVIVABLE_PARK_ERRORS, REVIVE_SKIPPED_SENDERS, REVIVE_SKIPPED_SUBJECT_HEADS } from './mailRevive.js';
 import {
   DEAD_COORDINATOR_BREAKER_HELD_HEAD, DEAD_COORDINATOR_JOURNAL_ACTS, deadCoordinatorBreakerHeldDetail,
@@ -6756,6 +6759,52 @@ export class CoordStore {
   setFaceCharacter(c: Character, at: number): void {
     this.db.prepare('INSERT INTO face_settings (id, character, updatedAt) VALUES (1, ?, ?) ' +
       'ON CONFLICT(id) DO UPDATE SET character = excluded.character, updatedAt = excluded.updatedAt').run(c, at);
+  }
+
+  // ── the character's name (delegated rulings design 2026-12-02 section 4.4; plan `2026-12-03-dr-naming.md` Task 2) ──
+
+  /** The saved names and the one-time card's end. `names` holds one key per named character: a row whose character
+   *  `isCharacter` refuses (a newer build's) or whose name `parseCharacterName` no longer accepts reads as never named.
+   *  `nameCardEnded` is true once the card's Save or "Not now" was recorded, whatever happened to the name since. */
+  faceNames(): { names: FaceNames; nameCardEnded: boolean } {
+    const names: FaceNames = {};
+    const rows = this.db.prepare('SELECT character, name FROM face_names').all() as { character: unknown; name: unknown }[];
+    for (const r of rows) {
+      const parsed = parseCharacterName(r.name);
+      if (isCharacter(r.character) && parsed.kind === 'name') names[r.character] = parsed.value;
+    }
+    const s = this.db.prepare('SELECT nameCardEndedAt FROM face_settings WHERE id = 1').get() as
+      { nameCardEndedAt: unknown } | undefined;
+    return { names, nameCardEnded: s !== undefined && s.nameCardEndedAt !== null };
+  }
+
+  /** The one writer of `face_names`; it validates nothing: the face door's decider has parsed the value. A `clear` deletes
+   *  the row, so a cleared name reads as never named. Called inside `writeFace`'s transaction. */
+  setFaceName(c: Character, parsed: ParsedCharacterName & { kind: 'name' | 'clear' }, actor: string, at: number): void {
+    if (parsed.kind === 'clear') {
+      this.db.prepare('DELETE FROM face_names WHERE character = ?').run(c);
+      return;
+    }
+    this.db.prepare('INSERT INTO face_names (character, name, updatedAt, actor) VALUES (?, ?, ?, ?) ' +
+      'ON CONFLICT(character) DO UPDATE SET name = excluded.name, updatedAt = excluded.updatedAt, actor = excluded.actor')
+      .run(c, parsed.value, at, actor);
+  }
+
+  /** The one writer of `face_settings.nameCardEndedAt`: the first stamp stands (`COALESCE`), so the card never returns. A
+   *  lost row is put back with the default's seed word and `updatedAt` 0, which reads as never chosen. */
+  endNameCard(at: number): void {
+    this.db.prepare("INSERT INTO face_settings (id, character, updatedAt, nameCardEndedAt) VALUES (1, 'orb', 0, ?) " +
+      'ON CONFLICT(id) DO UPDATE SET nameCardEndedAt = COALESCE(face_settings.nameCardEndedAt, excluded.nameCardEndedAt)').run(at);
+  }
+
+  /** One `POST /api/face`, decided by `face/faceBody.ts#decideFacePost`, written in one transaction: the character, the
+   *  name and the card's end, each only when the decision carries it. */
+  writeFace(change: FaceChange, actor: string, at: number): void {
+    tx(this.db, () => {
+      if (change.character !== undefined) this.setFaceCharacter(change.character, at);
+      if (change.name !== undefined) this.setFaceName(change.name.character, change.name.parsed, actor, at);
+      if (change.nameCard === 'ended') this.endNameCard(at);
+    });
   }
 
   // ── the trusted set of Claude Code builds (D-8289) ─────────────────────────

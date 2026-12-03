@@ -14,6 +14,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { Button } from '@overlord/ui';
 import { api } from '../lib/api';
+import { isolatedName } from '../fleet/characterWords';
+import { useSavedName } from '../lib/character';
 import { onPageHidden, onPageVisible } from '../lib/pageClock';
 import { HANDLED_WORDS } from '../responses/responseWords';
 import {
@@ -150,9 +152,11 @@ function ReplyHandled({ response }: { response: ReplyEntry['response'] }): React
 export function ChatReply({ entry }: { entry: ReplyEntry }): ReactNode {
   const { row, response } = entry;
   const ref = useRef<HTMLDivElement>(null);
+  // The reply names its speaker as the operator named the character (delegated rulings PR 1), or as today.
+  const savedName = useSavedName();
   useReplySeen(row.id, ref, replyReceiptWatched(response));
   return (
-    <div className="oc-reply" role="group" aria-label={`Overlord reply ${row.id}`} ref={ref}>
+    <div className="oc-reply" role="group" aria-label={savedName === null ? `Overlord reply ${row.id}` : `${isolatedName(savedName)} reply ${row.id}`} ref={ref}>
       <p className="oc-reply-text">{row.text}</p>
       {(row.cut || row.offRecord) && (
         <p className="oc-reply-marks">
