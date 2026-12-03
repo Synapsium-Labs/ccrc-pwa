@@ -146,3 +146,10 @@ imports no production code at all and re-derives the same program from the files
 it is a constraint on what may be stored rather than a button. Its rebuilt rows carry no claimant at
 all, and the one-coordinator guard skips rows with none, so a reconstructed program is claimable again
 by whichever session opens its next wave.
+
+## 7. Comments waiting on a programme you take over
+
+Nothing is mailed when a programme is handed over, so the operator's comments on its documents do not
+find you by themselves. When you take a programme over, read `references/doc-comments.md` and run
+`comments list <programme>` with the client: it names the comments still waiting, which you read and
+answer as that page says.

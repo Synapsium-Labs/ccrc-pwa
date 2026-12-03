@@ -37,7 +37,7 @@ const LINE_END = new RegExp(['\r\n', '\r', '\n', LS, PS].join('|'));
 const norm = (s: string): string => s.split(LINE_END).join('\n');
 
 /** The characters a printed repository path may hold (review 4606 F1), written here on its own so the test is an oracle
- *  independent of the renderer: Unicode letters and digits, `.`, `_`, `-` and `/`. */
+ *  independent of the renderer: Unicode letters and numbers, `.`, `_`, `-` and `/`. */
 const SAFE_PATH = /^[\p{L}\p{N}._/-]+$/u;
 
 /** The header's repository path line for a section and a path, as the renderer must write it. */
@@ -174,7 +174,7 @@ describe('the repository path line (review 4591 F1): the path `git show` takes, 
 });
 
 describe('isCommandSafeDocPath: the only paths the head prints (review 4606 F1, deny by default)', () => {
-  it('admits letters and digits of any script, `.`, `_`, `-` and `/`', () => {
+  it('admits letters and numbers of any script, `.`, `_`, `-` and `/`', () => {
     for (const p of ['x.md', 'dir/sub/x-y_z.md', '2026-11-30-x-design.md', 'é/ü.md', 'ÄÖ9.md', '-x.md']) {
       expect(isCommandSafeDocPath(p), p).toBe(true);
     }
@@ -258,5 +258,14 @@ describe('the data note points at the handling rules (review 4591 F3)', () => {
   it('names the coordinator skill\'s reference page, and that page ships', () => {
     expect(DOC_COMMENT_DATA_NOTE).toContain('the coordinator skill\'s references/doc-comments.md');
     expect(existsSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'doc-comments.md'))).toBe(true);
+  });
+
+  it('the hand-over runbook sends a coordinator who takes a programme over to that page and its list (review 4644 R2)', () => {
+    // Nothing is mailed at a hand-over (spec §7), so the heir learns of waiting comments only from its own reading: the
+    // resume runbook is the page a coordinator who takes a programme over reads, and it must point at the page and the verb.
+    const flat = (s: string): string => s.replace(/\s+/g, ' ');
+    const resume = flat(readFileSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'resume.md'), 'utf8'));
+    expect(resume).toContain('When you take a programme over, read `references/doc-comments.md` and run `comments list <programme>`');
+    expect(resume).toContain('Nothing is mailed when a programme is handed over');
   });
 });
