@@ -26,6 +26,7 @@ import {
 import { LANE_ARM_CONFIRM_EXTRA, LANE_ARM_TEXT, type LaneArmConfirmRequired } from '../../../shared/lane-arm';
 import { ApiError, api } from '../lib/api';
 import { isRecord } from '../lib/wire';
+import { LEDGER_REFUSAL_TEXT, SWITCH_ITEM_DECLINE_UNANSWERED, SWITCH_ITEM_GATE_TEXT, refusalText } from '../lib/refusalWords';
 import { laneArmWriteRefusal } from '../fleet/useLaneArmView';
 import { AbandonSheet, abandonChildOf } from '../fleet/AbandonSheet';
 import { KeepRunSheet, type KeepRunTarget } from '../fleet/KeepRunSheet';
@@ -42,7 +43,7 @@ import { runPath, sessionPath } from '../lib/routes';
 import './ledgers.css';
 
 /** The controls' words, once. */
-export const ITEM_ACT_WORDS = { abandon: 'Abandon run', keep: 'Keep the run', lift: 'Lift cap', release: 'Release workspace' } as const;
+export const ITEM_ACT_WORDS = { abandon: 'Abandon run', keep: 'Keep the run', lift: 'Lift cap', release: 'Release workspace', notNow: 'Not now' } as const;
 
 /** The words of each door of a refused-close item (spec §12.2, A19). */
 export const ITEM_DOOR_WORDS: Readonly<Record<ItemDoor, string>> = {
@@ -219,15 +220,19 @@ export function ReleaseReviewControls({ item, acts, enabled = true }: { item: It
   );
 }
 
-/** What a switch item's tap answered, read: the server's confirm (Live's 409, with its facts and key), a refusal the server
- *  sent (any 4xx with a code: nothing was written), or an answer that proves nothing about the write, which may have stored it
- *  and so is never called a refusal. */
+/** What a switch item's tap answered, read: the server's confirm (Live's 409, with its facts and key), the account gate's
+ *  refusal in the operator's words (`SWITCH_ITEM_GATE_TEXT`, never its code), a refusal the server sent (any 4xx with a code:
+ *  nothing was written), or an answer that proves nothing about the write, which may have stored it and so is never called a
+ *  refusal. */
 export type SwitchItemRefusal =
   | { kind: 'confirm'; confirm: LaneArmConfirmRequired }
+  | { kind: 'gate'; text: string }
   | { kind: 'refused'; detail: string }
   | { kind: 'unconfirmed'; detail: string | null };
 
 export function switchItemRefusal(err: unknown): SwitchItemRefusal {
+  const gate = refusalText(err, SWITCH_ITEM_GATE_TEXT);
+  if (gate !== null) return { kind: 'gate', text: gate };
   const lane = laneArmWriteRefusal(err);
   if (lane.kind !== 'unconfirmed') return lane.kind === 'confirm' ? lane : { kind: 'refused', detail: lane.detail };
   // The act's own refusals (the account gate's, the item's state, the actor's): a 4xx with a code is the server's answer.
@@ -238,10 +243,22 @@ export function switchItemRefusal(err: unknown): SwitchItemRefusal {
   return lane;
 }
 
-/** A switch item's one control (overlord wave 311), or nothing for any other item: the tap named by its target and the row, and
- *  the row's own words for what it does, never the coordinator's text. `call` is injectable for tests. */
-export function SwitchItemControls({ item, enabled = true, onActed, call = api.switchItem }: {
+/** What a refused or unanswered "Not now" says: the ledger doors' sentence for its code, else the server's own detail (a 4xx:
+ *  nothing changed), else that the server did not answer, which leaves the item open or closed. */
+export function switchItemDeclineSaid(err: unknown): string {
+  const known = refusalText(err, LEDGER_REFUSAL_TEXT);
+  if (known !== null) return known;
+  if (err instanceof ApiError && err.status >= 400 && err.status < 500 && isRecord(err.body)
+    && typeof err.body.detail === 'string' && err.body.detail.trim() !== '') return err.body.detail.trim();
+  return SWITCH_ITEM_DECLINE_UNANSWERED;
+}
+
+/** A switch item's controls (overlord wave 311), or nothing for any other item: the tap named by its target and the row, the
+ *  row's own words for what it does, never the coordinator's text, and "Not now", the decline door, which closes the item and
+ *  flips nothing (review 4828 A). `call` and `decline` are injectable for tests. */
+export function SwitchItemControls({ item, enabled = true, onActed, call = api.switchItem, decline = api.declineItem }: {
   item: ItemView; enabled?: boolean; onActed?: () => void; call?: (itemId: number, confirm?: string) => Promise<unknown>;
+  decline?: (itemId: number) => Promise<unknown>;
 }): ReactNode {
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<LaneArmConfirmRequired | null>(null);
@@ -259,16 +276,27 @@ export function SwitchItemControls({ item, enabled = true, onActed, call = api.s
         (err: unknown) => {
           const r = switchItemRefusal(err);
           if (r.kind === 'confirm') { setPending(r.confirm); return; }
-          setSaid(r.kind === 'refused' ? `${LANE_ARM_TEXT.refused} (${r.detail})`
+          setSaid(r.kind === 'gate' ? r.text : r.kind === 'refused' ? `${LANE_ARM_TEXT.refused} (${r.detail})`
             : r.detail === null ? LANE_ARM_TEXT.unanswered : `${LANE_ARM_TEXT.unanswered} (${r.detail})`);
         },
       )
+      .finally(() => { setBusy(false); });
+  };
+  const notNow = (): void => {
+    if (busy) return;
+    setBusy(true);
+    setSaid(null);
+    void decline(item.id)
+      .then(() => { onActed?.(); }, (err: unknown) => { setSaid(switchItemDeclineSaid(err)); })
       .finally(() => { setBusy(false); });
   };
   return (
     <div className="wl-acts" role="group" aria-label={words.legend} data-item-acts={item.id} data-switch={action.lane}>
       <Button variant="primary" size="fit" disabled={!enabled || busy || pending !== null} onClick={() => send()}>
         {`${LANE_ARM_ITEM_TAP[action.target]}: ${words.legend}`}
+      </Button>
+      <Button variant="ghost" size="fit" disabled={!enabled || busy || pending !== null} data-decline={item.id} onClick={notNow}>
+        {ITEM_ACT_WORDS.notNow}
       </Button>
       <p className="wl-switch-note">{action.target === 'live' ? words.liveNote : words.shadowNote}</p>
       {said !== null && <p className="wl-switch-said" role="status">{said}</p>}

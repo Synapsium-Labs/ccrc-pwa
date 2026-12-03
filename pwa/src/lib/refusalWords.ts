@@ -719,6 +719,18 @@ export const LEDGER_REFUSAL_TEXT: Readonly<Record<
   'actor-not-entrusted': 'Only the operator, signed in to this console, can switch a Shadow lanes row from an item, so nothing was changed.',
 };
 
+/** The account gate's three refusals of a switch item's tap (`POST /api/items/:id/act`, overlord wave 311, review 4828 C), in
+ *  the operator's words: the gate sends these codes with no detail, so the card reads this table first and never shows a code.
+ *  Each refusal changed nothing. */
+export const SWITCH_ITEM_GATE_TEXT: Readonly<Record<'auth-off' | 'unauthenticated' | 'insecure-origin', string>> = {
+  'auth-off': 'Sign-in is off on this console, and a Shadow lanes row is switched from an item only by a signed-in operator. Nothing was changed.',
+  'unauthenticated': 'Your sign-in has lapsed, so nothing was changed. Sign in again, then tap it again.',
+  'insecure-origin': 'This console is not served over HTTPS, and a Shadow lanes row is switched from an item only over HTTPS. Nothing was changed.',
+};
+
+/** What a switch item's "Not now" says when the server did not answer: the item may or may not have closed. */
+export const SWITCH_ITEM_DECLINE_UNANSWERED = 'The server did not answer, so the item may or may not have closed. The list will update.';
+
 /**
  * The interrupt route's refusals (`InterruptRefusal`, each a 409 with zero keys pressed), in the one sentence the
  * session screen has always toasted for all three: from the operator's chair they are the same fact, nothing is
