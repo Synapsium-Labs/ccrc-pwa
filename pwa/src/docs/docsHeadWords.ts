@@ -57,13 +57,30 @@ export function fullHeadFormFor(compactWidth: boolean): FullHeadForm {
 /** How far the desk row has given way (desk-nav Part B, fix round 2, D-8101): 0, every crumb and the action words; 1,
  *  every crumb and the actions as icons; 2, the actions as icons and the middle crumbs folded behind `…`; 3 (native Docs
  *  reader wave 73, fix round 2), as 2, and Open in browser leaves the row for the end of the truth line, in its words, so the
- *  page's name keeps the room it had before that action was drawn. Past 3, docs.css gives way: the page's name shortens to its
- *  floor, and only then do the actions wrap onto a second line. */
-export type RowStage = 0 | 1 | 2 | 3;
+ *  page's name keeps the room it had before that action was drawn; 4 (wave 91, item 7), as 3, and View on GitHub leaves the row
+ *  too, for the desk Page details panel, drawn there while the panel is open. Stage 4 is a coarse pointer's alone: its icons are a
+ *  whole tap wide, so the row runs out of room sooner, and a mouse never reaches it. Past the last stage of the pointer's list,
+ *  docs.css gives way: the page's name shortens to its floor, and only then do the actions wrap onto a second line. */
+export type RowStage = 0 | 1 | 2 | 3 | 4;
 
-/** The stages in the order the row tries them: the first that fits is the row's, and the last is kept whatever it
+/** The stages a fine pointer (a mouse) tries in order: the first that fits is the row's, and the last is kept whatever it
  *  measures. */
 export const ROW_STAGES: readonly RowStage[] = [0, 1, 2, 3];
 
+/** The stages a coarse pointer tries: a fine pointer's, then the stage where View on GitHub moves into Page details. */
+export const COARSE_ROW_STAGES: readonly RowStage[] = [0, 1, 2, 3, 4];
+
+/** The stages the row tries for the pointer: the one list `useRowStage` walks, and the one its "last stage" is read from. */
+export function rowStagesFor(coarse: boolean): readonly RowStage[] {
+  return coarse ? COARSE_ROW_STAGES : ROW_STAGES;
+}
+
 /** The first stage at which the middle crumbs are folded, and GitHub's refusal may shorten (`data-fold`). */
 export const ROW_FOLD_STAGE: RowStage = 2;
+
+/** The first stage at which Open in browser is out of the row, drawn at the end of the truth line (it stays moved at every later one). */
+export const ROW_OPEN_MOVE_STAGE: RowStage = 3;
+
+/** The first stage at which View on GitHub is out of the row, drawn in the desk Page details panel while it is open. A coarse
+ *  pointer's list alone holds it. */
+export const ROW_GITHUB_MOVE_STAGE: RowStage = 4;

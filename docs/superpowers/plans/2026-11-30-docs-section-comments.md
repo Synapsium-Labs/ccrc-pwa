@@ -145,6 +145,7 @@ is defined. The expected rows are:
 | SC3 | 2 | a read door that records Read; the second envelope renderer, with document text below its separator |
 | SC4 | 2 | the new control against the census and tap budgets; the lazy headings job (SC1.1 recorded no numbering correction) |
 | SC5 | 5 of the 6 issued (D-9262 to D-9266; the sixth is unused) | the desk row's Page details and the four standing rules it moves (with the Docs tab's words at 1280); the composer's history entry and the pop rule that closes it; the draft kept while typing, per version; the destination's re-ask; and what the desk entry costs at the row's last stage |
+| Wave 91 (review carries) | 2 of the 3 issued (D-9281 and D-9282; the third is unused) | the draft across a commit move; the coarse pointer's fifth row stage. Items 5 and 6 amend D-9262, and review 4679's M4 amends D-9264, with no number of their own |
 
 ---
 
@@ -885,6 +886,11 @@ filter has one home, and its mutant is aimed at that file (review 4481's A5). SC
 | W91-M17 | `commentWords.ts#draftAcrossVersions` | unknown sends keep their ids and are not earlier (D-9281) | `docs-comments-words` (1), `docs-comments-sheet` (1) |
 | W91-M18 | `CommentSheet.tsx` | the draft written while another version's draft waits (D-9281) | `docs-comments-sheet` (1 of 90) |
 | W91-M19 | `commentWords.ts#maybeSecondComment` | an earlier send does not warn (D-9281) | `docs-comments-words` (1), `docs-comments-sheet` (1) |
+| W91-M20 | `docsHeadWords.ts#rowStagesFor` | a fine pointer gets the fifth stage too (D-9282) | `docs-desk-head` (3 of 64); Chrome, `docs-compact-head`'s mouse cases (6 of 8 selected) |
+| W91-M21 | `DocsHead.tsx#DeskPageDetails` | View on GitHub drawn in a closed panel (D-9282) | `docs-desk-head` (2 of 64) |
+| W91-M22 | `DocsHead.tsx#ActionsRow` | View on GitHub left in the row at stage 4, so drawn twice (D-9282) | `docs-desk-head` (3 of 64) |
+| W91-M23 | `DocsHead.tsx#HeadRowAndLine` | View on GitHub not drawn in the panel at stage 4 (D-9282) | `docs-desk-head` (2 of 64) |
+| W91-M24 | `DocsHead.tsx#useRowStage` | the probe watches GitHub's own move (D-9282) | `docs-desk-head` (1 of 64); Chrome, the page loops and the case times out (1 of 1) |
 
 ## Later
 
@@ -893,12 +899,12 @@ filter has one home, and its mutant is aimed at that file (review 4481's A5). SC
   tap rows did not change.
 - **`x6-f1-fu-draft-across-commit-move`.** Done in wave 91 (D-9281): the text comes back on a new commit where its section's own
   bytes are unchanged, and the unknown-outcome record always comes back, as a warning, with no old id sent again.
-- **`x6-f1-fu-desk-page-details-empty-panel`.** On a desk leaf whose file failed, is loading or is too large, Page details
-  opens a panel with nothing in it, and the next Tab goes to the truth line. Draw the entry only where the panel holds
-  something, or say why it is empty.
-- **`x6-f1-fu-desk-last-stage-name-room`.** At the desk row's last stage the Page details icon's width comes off a cut name
-  (D-9266). Give the name its room back there under a coarse pointer, for example by moving one of the row's actions into Page
-  details at that stage. Filed by the coordinator; not wave 87's.
+- **`x6-f1-fu-desk-page-details-empty-panel`.** Done in wave 91 (D-9262's item 6 amendment): the open panel says why it holds no
+  Print and no Comment while the document is not here.
+- **`x6-f1-fu-desk-last-stage-name-room`.** Done in wave 91 (D-9282): under a coarse pointer a fifth stage moves View on GitHub
+  into Page details, and the coarse seam is below 900 again.
+- **`x6-f1-fu-desk-github-focus-carry`.** (Wave 91, D-9282's residual.) A View on GitHub link holding the keyboard's focus when
+  the coarse row's fifth stage moves it into Page details loses the focus; Open in browser's move carries it.
 - The spec's Later list.
 
 ## Deviations found
@@ -1008,6 +1014,21 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   Docs tab at 900 with seven directories the row now reaches its folded stage (the middle crumbs behind `…`) once the reader is
   ready, for the same reason (fix round 2). No number in
   `pwa/browser/docsHeadBudgets.ts` moved, and the control census needed no new key (the one button keeps one source site).
+  Amended in wave 91 (the coordinator's rulings on items 5 and 6), the closed-panel rule kept whole:
+  - Item 5, where a revoke lives while the list is unmounted: the artifact store (`useArtifacts.ts`, its `revoking` state) runs
+    every Revoke and Revoke all and holds, by the list's page key (`artifactPageKey`, or one fixed key for the unscoped list on
+    the Docs index), the revoke under way and the sentence a failed one left; the list only shows them and has no record of its
+    own. A revoke started in the desk panel goes on after the panel closes: its end (the row forgotten, the list read again) and
+    its failure's sentence belong to the store, so the list mounted again finds it still under way, with Revoke and Revoke all
+    off and no second request possible, or finds the sentence; one that succeeded while closed has already read the list, so the
+    row is gone. One page's revoke shows nothing on another page's list, so leaving the document leaves no sentence for the
+    next. A closed panel still mounts no list and starts no request of its own; the screen's request-count pins are unchanged.
+  - Item 6, why an open panel holds no Print and no Comment: while the leaf's file is not here, the open panel says one sentence
+    (`docsHeadWords.ts#deskDetailsNoteFor` decides it from the file slot, `DESK_DETAILS_TEXT` holds the words): still opening
+    ("Still opening. Print and Comment appear when the document is here."), did not open ("This document did not open, so there
+    is nothing to print or comment on.") or too large ("This document is too large to show here, so Print and Comment are not
+    offered."). The entry stays; the sentence is drawn only while the panel is open and leaves when the document arrives, with no
+    focus move. The words live in the head's policy module while another wave holds `docsText.ts`; no width trims them.
 - **D-9266** (SC5.2, the coordinator's ruling for this wave) — what the desk entry costs at the row's last stage. Ruling 1 (the
   name keeps its room; a stage boundary moves instead) holds at every stage but the last, where no boundary is left to move. There
   the entry's width comes off the name wherever the name is cut (the icon's own width under a mouse, a whole tap under a coarse
@@ -1015,7 +1036,8 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   at its floor) therefore moves by the entry's width: in the instrument skin under a coarse pointer the wrap seam moves from below
   900 px to between 900 and 920 px. The monotonic-name sweep for that skin and pointer starts its comparison at 920, and a row pins
   what 900 now draws (the actions on a second line and the whole name), so the seam is held from both sides. The refined skin and
-  the mouse rows did not move. Later: `x6-f1-fu-desk-last-stage-name-room`.
+  the mouse rows did not move. Later: `x6-f1-fu-desk-last-stage-name-room`, done in wave 91 by D-9282, which takes the seam
+  back below 900 and retires the comparison from 920 and the pin at 900.
 - **D-9263** (SC5.3) — the composer's history entry and the pop rule that closes it. Each opening (a tap on Comment, never a
   render or a moved pin) writes one entry at the current address through the drawer's own writer (`router.ts#pushHereWith`),
   under `docComment` with a token minted for that opening; it carries no place, and in the drawer it keeps the drawer's token.
@@ -1073,6 +1095,25 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   When a re-ask under an open composer fails (unreachable, or an answer with no destination), the composer offers **Check
   again**, which asks once more. It is the design system's `Button`, as Send and Close are, which neither the control census nor
   the tap budgets classify, so neither moved.
+- **D-9282** (native Docs reader wave 91, item 7; the coordinator's ruling; amends D-9266) — a fifth stage of the desk row, under a
+  coarse pointer only. `docsHeadWords.ts` names the lists (`rowStagesFor`: a fine pointer's stages stay 0 to 3, `ROW_STAGES`; a
+  coarse pointer's are 0 to 4, `COARSE_ROW_STAGES`) and the stages at which Open in browser (`ROW_OPEN_MOVE_STAGE`, 3) and View
+  on GitHub (`ROW_GITHUB_MOVE_STAGE`, 4) leave the row; `DocsHead.tsx#useRowStage` walks the pointer's list and keeps its last
+  stage. At stage 4 View on GitHub leaves a leaf's row for the desk Page details panel, first in it, drawn while the panel is open
+  by the same component and in the same words the compact panel uses (`GithubAction`, "View on GitHub", or its refusal sentence),
+  so it is one tap from Page details and the next Tab after it; a closed panel still holds only the comment root. Its row nodes
+  are marked as a stage's own move, so the probe does not start again on them (without that, the page loops: measured). With
+  item 6, a failed leaf's panel at stage 4 holds the link and the sentence. Measured in Chrome (a draft, a coarse pointer, 800
+  high): in the instrument skin 900 now draws one line with the name at 104.9 px (before: two lines and the whole name, 265.2),
+  and 920 at 124.9 (before: 64.9); in the refined skin 900 draws 124.9 (before: 64.9). So the seam is below 900 again: the
+  coarse sweep compares from 900 in both skins, and D-9266's comparison from 920 and its pin at 900 are gone. GitHub is out of the
+  row from 900 to 1120 px (instrument) and to 1100 (refined) and back at 1140 and 1120; a mouse keeps it in the row at every width
+  measured (600, 768, 900 to 1480). Stage 4 is reached at touch widths below 900 too, so three standing cases were brought to what
+  Chrome draws: at 600 the action words give way first (two words, GitHub in the open panel), the full head at 600 (GitHub not in
+  the row), and GitHub's refusal sweep (under a coarse pointer the refusal moves into the panel with the link, and only there).
+  No number in `pwa/browser/docsHeadBudgets.ts` moved, and the control census and the tap budgets are unchanged (13 and 112).
+  Residual: a GitHub link holding the keyboard's focus when the row moves it to stage 4 loses the focus (Open in browser's move
+  carries it; this one does not); a listing page under a coarse pointer tries stage 4 and draws it as stage 3, having no panel.
 - **D-9281** (native Docs reader wave 91, item 8; the coordinator's ruling; amends D-9264) — the draft across a commit move. The
   key is the project and the document's place, the pin less its version (`commentWords.ts#draftKey`: a committed pin's served ref,
   section and path; a draft pin's branch, section and path), so a new commit on the branch reads the same key. The value records

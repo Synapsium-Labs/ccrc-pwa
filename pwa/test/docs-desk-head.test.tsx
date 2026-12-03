@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DocsScreen } from '../src/screens/DocsScreen';
 import { DocsHead } from '../src/docs/DocsHead';
-import { DESK_DETAILS_TEXT, fullHeadFormFor, headLayoutFor } from '../src/docs/docsHeadWords';
+import { DESK_DETAILS_TEXT, ROW_GITHUB_MOVE_STAGE, ROW_OPEN_MOVE_STAGE, fullHeadFormFor, headLayoutFor, rowStagesFor } from '../src/docs/docsHeadWords';
 import { DOCS_HEAD_TEXT, fillSentence, shortCommit } from '../src/docs/docsText';
 import { NEW_TAB_WORDS } from '../src/lib/docTab';
 import type { DocsLoaders } from '../src/docs/failures';
@@ -84,6 +84,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
   history.replaceState(null, '', '/');
 });
+
+/** The leaf `a.md` at its committed pin, and a visit over it with the file slot `file` (a head drawn on its own, with no screen). */
+const PIN_A = { kind: 'committed', commit: COMMIT_A, servedRef: SERVED, section: 'specs', path: 'a.md' } as const;
+const visitWith = (file: DocsVisit['file']): DocsVisit => ({
+  tree: { s: 'ok', answer: treeResponse(treeOk()), receivedAt: Date.now() },
+  file, freshness: { s: 'idle' }, updatedTo: null, pendingFragment: null,
+  ...NO_RANGE_VISIT, retryTree: vi.fn(), retryFile: vi.fn(), refreshManual: vi.fn(), fetchFromOrigin: vi.fn(), setFragment: vi.fn(),
+});
+const headWith = (file: DocsVisit['file']): ReactNode => (
+  <DocsHead page={pageAt('/docs/demo/specs/a.md')} visit={visitWith(file)} tree={treeOk()} exportBody={null} />
+);
 
 // The row's stage probe (`useRowStage`, review 1704 F7 and F9; Task C16, D-8139). jsdom lays nothing out, so a probe
 // is counted by its one read of the crumbs' box (`rowFits` reads it once and, finding no box, keeps stage 0), and the
@@ -182,6 +193,121 @@ describe("the row's stage probe (review 1704 F7, F9)", () => {
   });
 });
 
+// Stage 4 (native Docs reader wave 91, item 7): under a coarse pointer alone, View on GitHub leaves the row for the desk Page details
+// panel. jsdom lays nothing out, so the row is crowded by stand-ins: the crumbs have a box, and the page's name reads cut for as long as
+// View on GitHub is in the row (so a row fits once it has left), which is what the probe reads (`rowFits`).
+describe("the row's stage 4: View on GitHub leaves the row for Page details, under a coarse pointer alone (native Docs reader wave 91, item 7)", () => {
+  type Resized = (entries: { readonly contentRect: { readonly width: number } }[]) => void;
+  let resized: Resized | null = null;
+  class FakeResizeObserver {
+    constructor(cb: Resized) { resized = cb; }
+    observe(): void {}
+    disconnect(): void {}
+  }
+  const rect = (w: number, h: number): DOMRect => ({ left: 0, top: 0, right: w, bottom: h, width: w, height: h, x: 0, y: 0, toJSON: () => ({}) });
+  const GITHUB_IN_ROW = `a[aria-label="${DOCS_HEAD_TEXT.github}"]`;
+  /** Crowds the row. `crowded.now` false: the name is whole at once. `reads()`: reads of the crumbs' box, one per `rowFits`. A runaway probe
+   *  ends as a row that is not laid out (after 60 reads), so a loop a case guards against fails its count and never hangs. */
+  function crowdRow(): { readonly crowded: { now: boolean }; readonly reads: () => number } {
+    let reads = 0;
+    const crowded = { now: true };
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (!this.classList.contains('docs-crumbs')) return rect(0, 0);
+      reads += 1;
+      return reads > 60 ? rect(0, 0) : rect(500, 40);
+    });
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+      return crowded.now && this.classList.contains('docs-crumb-here') && this.closest('.docs-head-bar')?.querySelector(GITHUB_IN_ROW) != null ? 100 : 0;
+    });
+    return { crowded, reads: () => reads };
+  }
+  const probe = (width: number): void => { act(() => { resized!([{ contentRect: { width } }]); }); };
+  const githubLinks = (): HTMLElement[] => within(head()).queryAllByRole('link', { name: DOCS_HEAD_TEXT.github, hidden: true });
+  const OK = { s: 'ok', pin: PIN_A, answer: fileResponse('# A\n'), receivedAt: Date.now() } as DocsVisit['file'];
+  const FAILED = { s: 'failed', pin: PIN_A, body: { failure: 'not-found' } } as unknown as DocsVisit['file'];
+  const panelOf = (): HTMLElement => head().querySelector<HTMLElement>(':scope > .docs-more-panel')!;
+  const openPanel = (): HTMLElement => {
+    fireEvent.click(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more }));
+    return panelOf();
+  };
+
+  it('the stages are the order the row tries, by pointer: a fine pointer has four, a coarse pointer a fifth, where GitHub moves', () => {
+    expect(rowStagesFor(false)).toEqual([0, 1, 2, 3]);
+    expect(rowStagesFor(true)).toEqual([0, 1, 2, 3, 4]);
+    expect(ROW_OPEN_MOVE_STAGE).toBe(3);
+    expect(ROW_GITHUB_MOVE_STAGE).toBe(4);
+    expect(rowStagesFor(false).includes(ROW_GITHUB_MOVE_STAGE), 'a fine pointer never reaches the stage that moves GitHub').toBe(false);
+    expect(rowStagesFor(true).at(-1), 'a coarse pointer keeps GitHub\'s stage last').toBe(ROW_GITHUB_MOVE_STAGE);
+  });
+
+  it('under a coarse pointer a crowded row moves GitHub into Page details: out of the row, drawn nowhere while the panel is closed, and first in the open panel', () => {
+    atWidth(1280, { coarse: true });
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const layout = crowdRow();
+    render(headWith(OK));
+    const row0 = row();
+    expect(within(row0).getAllByRole('link', { name: DOCS_HEAD_TEXT.github }), 'CONTROL: before the probe, GitHub is in the row').toHaveLength(1);
+    probe(800);
+    expect(within(row0).queryAllByRole('link', { name: DOCS_HEAD_TEXT.github }), 'stage 4: not in the row').toHaveLength(0);
+    expect(row0.querySelector(':scope > .docs-actions')?.lastElementChild, 'Page details stays the row\'s last').toBe(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more }));
+    expect(githubLinks(), 'closed: nowhere in the head').toHaveLength(0);
+    expect([...panelOf().children].filter((c) => !c.classList.contains('docs-comments')).map((c) => c.outerHTML.slice(0, 80)), 'closed: the panel holds the comment root and nothing else').toEqual([]);
+    const panel = openPanel();
+    const links = githubLinks();
+    expect(links, 'open: one link').toHaveLength(1);
+    expect(panel.contains(links[0]!), 'in the panel').toBe(true);
+    expect(links[0]!.textContent, "the compact panel's words, from the one source").toBe(DOCS_HEAD_TEXT.github);
+    expect(links[0]!.classList.contains('docs-action')).toBe(true);
+    expect(panel.firstElementChild?.contains(links[0]!), 'first in the panel, before Print and Layout').toBe(true);
+    // A wider row again: stage 0, GitHub back in the row and gone from the panel.
+    layout.crowded.now = false;
+    probe(1400);
+    expect(within(row0).getAllByRole('link', { name: DOCS_HEAD_TEXT.github }), 'wide again: in the row').toHaveLength(1);
+    expect(githubLinks(), 'wide again: one link in the head').toHaveLength(1);
+  });
+
+  it('a failed leaf\'s open panel at stage 4 holds the GitHub link first and then the sentence that says why there is no Print or Comment (item 6)', () => {
+    atWidth(1280, { coarse: true });
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    crowdRow();
+    render(headWith(FAILED));
+    probe(800);
+    const panel = openPanel();
+    const link = githubLinks()[0]!;
+    const sentence = within(panel).getByText(DESK_DETAILS_TEXT.failed);
+    expect(panel.contains(link)).toBe(true);
+    expect(link.compareDocumentPosition(sentence) & Node.DOCUMENT_POSITION_FOLLOWING, 'GitHub, then the sentence').toBeTruthy();
+    expect(githubLinks(), 'one link').toHaveLength(1);
+  });
+
+  it('under a fine pointer the same crowded row keeps GitHub in the row at its last stage, and Page details holds none', () => {
+    atWidth(1280);
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    crowdRow();
+    render(headWith(OK));
+    probe(800);
+    expect(within(row()).getAllByRole('link', { name: DOCS_HEAD_TEXT.github }), 'in the row').toHaveLength(1);
+    const panel = openPanel();
+    expect(panel.querySelector('a[target="_blank"]'), 'none in the open panel').toBeNull();
+    expect(githubLinks(), 'one link in the head').toHaveLength(1);
+  });
+
+  it("GitHub leaving and joining the row is the stage's own move: the probe is not started again by it (no loop)", async () => {
+    atWidth(1280, { coarse: true });
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const layout = crowdRow();
+    render(headWith(OK));
+    probe(800);
+    await new Promise((r) => setTimeout(r, 0));
+    const settled = layout.reads();
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(layout.reads(), 'no read after the probe settled').toBe(settled);
+    expect(settled, 'one probe: a read for each stage it left').toBeLessThanOrEqual(8);
+    expect(githubLinks(), 'GitHub is at stage 4 still').toHaveLength(0);
+  });
+});
+
 describe('which head a desk page draws (desk-nav Part B)', () => {
   it('a leaf without reader commands keeps its width-based head; adoption widens headLayoutFor to three arguments', () => {
     const leaf = pageAt('/docs/demo/specs/a.md');
@@ -260,15 +386,6 @@ describe('the desk head is one row and one dense line (desk-nav Part B)', () => 
   });
 
   describe('a desk Page details with nothing to hold yet says why (native Docs reader wave 91, review 4676 R2)', () => {
-    const PIN_A = { kind: 'committed', commit: COMMIT_A, servedRef: SERVED, section: 'specs', path: 'a.md' } as const;
-    const visitWith = (file: DocsVisit['file']): DocsVisit => ({
-      tree: { s: 'ok', answer: treeResponse(treeOk()), receivedAt: Date.now() },
-      file, freshness: { s: 'idle' }, updatedTo: null, pendingFragment: null,
-      ...NO_RANGE_VISIT, retryTree: vi.fn(), retryFile: vi.fn(), refreshManual: vi.fn(), fetchFromOrigin: vi.fn(), setFragment: vi.fn(),
-    });
-    const headWith = (file: DocsVisit['file']): ReactNode => (
-      <DocsHead page={pageAt('/docs/demo/specs/a.md')} visit={visitWith(file)} tree={treeOk()} exportBody={null} />
-    );
     const openPanel = (): HTMLElement => {
       fireEvent.click(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more }));
       return head().querySelector<HTMLElement>(':scope > .docs-more-panel')!;
