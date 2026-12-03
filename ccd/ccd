@@ -49928,8 +49928,18 @@ def verb_where(ctx, a):
         return body
     # One candidate per bare name; the two sides of a name are one, in tip order by the newer side.
     by_name = collections.OrderedDict()
-    for bare, side, name, commit, tip in checked:
-        by_name.setdefault(bare, {})[side] = (name, commit, tip)
+    cand = set(t[0] for t in checked)
+    for bare, side, name, commit, tip in found:
+        if bare in cand:
+            by_name.setdefault(bare, {})[side] = (name, commit, tip)
+    if bounded:
+        # Cut refs: ONE more batch reads the other sides of a candidate and its origin/<rest> arm targets.
+        want = collections.OrderedDict((t[2], t[3]) for t in found if t[0] in cand and t[2] not in carries)
+        for b, ss in by_name.items():
+            tg = REF_ORIGIN + b[len('origin/'):]
+            if b.startswith('origin/') and 'local' not in ss and tg in found_ref and tg not in carries:
+                want[tg] = found_ref[tg][0]
+        carries.update(zip(want, where_carries(repo, list(want.values()), spec_path, dl)))
     held = []
     cands = list(by_name.items())
     for i, (bare, sides) in enumerate(cands):
@@ -49942,9 +49952,6 @@ def verb_where(ctx, a):
         if target is not None and target in found_ref:
             # resolve_bare's origin/ arm: with no local branch of the name, `origin/<rest>` serves
             # refs/remotes/origin/<rest> when that peels to a commit, never refs/remotes/origin/origin/<rest>.
-            if target not in carries:
-                bounded = True   # found, but past the checked tips: its carry answer was never read
-                continue
             served = (target, found_ref[target][0], found_ref[target][1])
         elif len(sides) == 1:
             served = list(sides.values())[0]

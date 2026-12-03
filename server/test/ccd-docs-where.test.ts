@@ -358,6 +358,82 @@ describe('docs-where: the bounds (spec 5)', () => {
     expect(names(w)).toEqual(['ws/4', 'ws/3', 'ws/2', 'ws/1']);
   });
 
+  // W90: when the refs are cut, a name's other side may fall past the cut. The ref view reads every ref of the name, so
+  // the answer reads the sides past the cut too (ONE more cat-file batch), never serving a side it did not look at.
+  /** `n` names X1..Xn, each diverged: the origin side is new and carries x.md (checked), the local side is old and lacks
+   *  it. With the cap at n + 2 the two mains and the n origin sides are checked and every local side is past the cut. */
+  function oldLocalNewOrigin(dir: string, n: number): void {
+    const base = mainOf(dir);
+    for (let i = 1; i <= n; i++) {
+      setRefs(dir, `X${i}`, child(dir, base, [], T0 + i), child(dir, base, [add('x.md')], T0 + 100 + i));
+    }
+  }
+  const countCap = (n: number): string[] => [`H.DOCS_WHERE_MAX_REFS = ${n}`];
+
+  it('refs cut: a name whose old local side lacks the path is not listed from its origin side (the ref view serves local)', () => {
+    const dir = twoProjects();
+    oldLocalNewOrigin(dir, 1);
+    expect(names(where('x.md'))).toEqual([]);   // CONTROL: nothing cut, the same fixture does not list it
+    const w = unitWhere(countCap(3)) as Where;
+    expect(w.counts).toMatchObject({ refs: 4, checked: 3 });
+    expect(w.bounded).toBe(true);
+    expect(names(w)).toEqual([]);
+  });
+
+  it('refs cut: an old local side that is an ancestor of origin\'s is behind, so the origin side is served and listed', () => {
+    const dir = twoProjects();
+    const l = child(dir, mainOf(dir), [], T0 + 1);
+    const o = child(dir, l, [add('x.md')], T0 + 100);
+    setRefs(dir, 'X1', l, o);
+    const w = unitWhere(countCap(3)) as Where;
+    expect(w.bounded).toBe(true);
+    expect(w.carriers).toEqual([{ name: 'X1', served: 'refs/remotes/origin/X1', commit: o, tip: T0 + 100, touched: T0 + 100 }]);
+  });
+
+  it('refs cut: a local branch named origin/foo past the cut serves itself, not origin\'s foo', () => {
+    const dir = twoProjects();
+    const base = mainOf(dir);
+    setRefs(dir, 'foo', null, child(dir, base, [add('x.md')], T0 + 100));
+    git(dir, ['update-ref', 'refs/remotes/origin/origin/foo', child(dir, base, [], T0 + 90)]);
+    git(dir, ['update-ref', 'refs/heads/origin/foo', child(dir, base, [], T0 + 10)]);
+    expect(names(where('x.md'))).toEqual(['foo']);   // CONTROL: nothing cut, the same fixture lists foo only
+    const w = unitWhere(countCap(4)) as Where;
+    expect(w.counts).toMatchObject({ refs: 5, checked: 4 });
+    expect(w.bounded).toBe(true);
+    expect(names(w)).toEqual(['foo']);
+  });
+
+  it('refs cut: one more cat-file batch, and none when nothing is cut', () => {
+    const dir = twoProjects();
+    oldLocalNewOrigin(dir, 2);
+    const rec = plantGitRecorder(h.home);
+    where('x.md');
+    expect(subs(rec.calls(), 'cat-file')).toHaveLength(1);
+    const rec2 = plantGitRecorder(h.home);
+    expect((unitWhere(countCap(4)) as Where).counts).toMatchObject({ refs: 6, checked: 4 });
+    expect(subs(rec2.calls(), 'cat-file')).toHaveLength(2);   // one batch for both names, not one per name
+  });
+
+  it('refs cut: the extra read runs out like the first: git-timeout at cat-file, no partial list', () => {
+    const dir = twoProjects();
+    oldLocalNewOrigin(dir, 1);
+    const secondRunsOut = [
+      'class SecondRunsOut(H.Sys):',
+      '    n = 0',
+      '    def spawn(self, argv, *a, **k):',
+      "        if 'cat-file' in argv:",
+      '            self.n += 1',
+      '            if self.n == 2:',
+      "                return H.Spawned(rc=-15, out=b'', err=b'', timed_out=True, overflow=False)",
+      '        return H.Sys.spawn(self, argv, *a, **k)',
+      'H.SYS = SecondRunsOut()',
+    ];
+    const w = unitWhere([...countCap(3), ...secondRunsOut]);
+    expect(w).toMatchObject({ ok: false, failure: 'git-timeout', step: 'cat-file' });
+    expect('carriers' in w).toBe(false);
+    expect(unitWhere(secondRunsOut)).toMatchObject({ ok: true });   // CONTROL: nothing cut, no second batch to run out
+  });
+
   /** `n` names whose sides diverge, the local side carrying: each costs one ancestry check. */
   function diverged(dir: string, n: number): void {
     const base = mainOf(dir);

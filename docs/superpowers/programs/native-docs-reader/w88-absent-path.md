@@ -103,6 +103,26 @@ The second review found one more place where a listed name might not open, and s
 | F7 | The spec, the plan, this note, the source adapter's comment and the pull request body follow the tip |
 | F8 | The no-route line has a sentence of its own: "Other branches could not be checked: this server is older than this check; update the server box." The words file was this branch's own claim, so it needed no packet |
 
+## Wave 90: the review carries
+
+Run 4745 closed what wave 88's three reviews left, on `main` at `81d825429c`.
+
+| Item | What it became |
+|---|---|
+| Round 3 F1 | The whole-count check of `counts.unmeasured` is pinned again: the bad values are asked with `bounded` true too, so only that check can refuse them (W88-M28, 1 of 55 red) |
+| Round 3 F2 to F4 | The lookup verb's docstring, the answer type's wire comment and the helper test's block comment and case title say the both-sides rule |
+| Round 3 F5, F6 | This note's citations and commits table |
+| Round 3 D1 | The spec scopes "every listed name opens" to a measured comparison and records the ref view's own run-out as an accepted window; the landing line below is its remedy |
+| D1's remedy | The page a fallback landed on in this visit, whose listing lacks the page, says the page was found on that branch (or the default branch) and offers Retry, which reads the same address again. No second ask, no second redirect (W90-M34 to W90-M37) |
+| Round 1 R1 | A words change and one decision arm, no new helper answer: the configured-default landing says the configured branch is gone and no other branch was checked, with no Retry |
+| Round 2 F2 | Past the 4000-ref cut a name with a checked side takes its other side from every ref, and one more `cat-file` batch, inside the same deadline and failing as the first, reads whether it carries; nothing more is read when the refs were not cut (W90-M31 to W90-M33). A name with no checked side is still not examined |
+
+`ccd/ccd` grows by +8 code lines against the merge base (24635 to 24643, all in the Docs helper's heredoc: +1 docstring line, +7 for the extra read), under the per-PR limit, so no waiver. No deviation number was used; the two issued for this wave are written nowhere.
+
+W90-M32's literal mutant (the cut guard replaced by true) is equivalent: with nothing cut the read list is empty and no git call is made. The row measures the read made with every side re-read instead.
+
+One implementer slip, reported to the coordinator: a stream editor fixed two numbers in the implementer's own new test cases; the result was read in the diff.
+
 ## Rollout
 
 The fix reaches people only when the fleet box, and then the server box, run the release that holds it.
