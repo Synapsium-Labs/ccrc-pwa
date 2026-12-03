@@ -33,7 +33,8 @@ import {
 import type { PoolSet } from '../../../shared/poolset.js';
 import { readActorColumns, type ActorWire } from '../../../shared/overlord-identity.js';
 import type { RecordedActor } from '../auth/callerIdentity.js';
-import { isAccountGateOperator } from '../auth/attributionIdentity.js';
+import { consentRefOf, isAccountGateOperator, isConsentActor } from '../auth/attributionIdentity.js';
+import { consentRead } from './overlordConsentStore.js';
 
 /** What a writer needs of the journal: the one synchronous append (declared here by its consumer, so a test passes a fake). */
 export type AuthorityAppender = Pick<OverlordAuthorityJournal, 'appendInTx'>;
@@ -49,6 +50,22 @@ export interface ActorRefused { readonly ok: false; readonly reason: 'actor' }
  *  `account-gate` and strength `operator`: neither a forged object, a session actor nor a console-only actor may write. */
 const actorRefused = (a: unknown): boolean => !isAccountGateOperator(a);
 const ACTOR_REFUSED: ActorRefused = { ok: false, reason: 'actor' };
+
+const sortedOnce = (p: readonly string[]): string[] => [...new Set(p)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+const samePools = (a: PoolSet, b: PoolSet): boolean =>
+  a.untagged === b.untagged && JSON.stringify(sortedOnce(a.pools)) === JSON.stringify(sortedOnce(b.pools));
+
+/** The start consent's actor (Overlord spec §3.2.1, C83; plan auto-start PR 1 Task 10), which designate and rebind alone accept
+ *  beside the operator's. It stands only while the consent reads `on` under the very record it was minted from, read again
+ *  HERE, in the writer's own transaction (D-9293): an actor minted before an `off`, a Retire, a held mark or a new confirm is
+ *  void. A designate under it carries the record's class and set exactly, so the consent never widens past what was confirmed.
+ *  Every other writer keeps `actorRefused`, which refuses it (it is a `server` actor, never the account gate's). */
+function consentActorStands(db: DatabaseSync, a: unknown, values?: { model: OverlordModelClass; accountPools: PoolSet }): boolean {
+  if (!isConsentActor(a)) return false;
+  const read = consentRead(db);
+  if (read.word !== 'on' || read.values.opKey !== consentRefOf(a)) return false;
+  return values === undefined || (values.model === read.values.model && samePools(values.accountPools, read.values.accountPools));
+}
 /** The actor's four values, in the column order every writer spells: subject, kind, issuer, strength. */
 const actorCols = (a: ActorWire): [string, string, string, string] => [a.subject, a.kind, a.issuer, a.strength];
 
@@ -193,8 +210,9 @@ export type DesignateResult = { ok: true; changed: true } | { ok: false; reason:
 // and its head row stay committed with no designation row, because `tx` commits on a normal return. That is reachable only when the
 // guard is already damaged (`journal-append` or `diverged`, each calling `writerFailed`); a throw would be worse, the record being a file.
 export function designatePending(db: DatabaseSync, journal: AuthorityAppender, i: DesignateInput): DesignateResult {
-  if (actorRefused(i.actor)) return ACTOR_REFUSED;
+  if (actorRefused(i.actor) && !isConsentActor(i.actor)) return ACTOR_REFUSED;
   return txWithAuthorityStamp(db, journal, (add): DesignateResult => {
+    if (isConsentActor(i.actor) && !consentActorStands(db, i.actor, i)) return ACTOR_REFUSED;
     const h = held(db);
     if ('ok' in h) return h;
     const row = h.row;
@@ -252,8 +270,9 @@ export type RebindResult =
  *  two racing rebinds are safe (question 9). The class and the set are the row's (`rebind-keeps-the-class-and-set`), and it
  *  appends nothing: the rebind record is `goLive`'s (X2). */
 export function rebindPending(db: DatabaseSync, i: RebindInput): RebindResult {
-  if (actorRefused(i.actor)) return ACTOR_REFUSED;
+  if (actorRefused(i.actor) && !isConsentActor(i.actor)) return ACTOR_REFUSED;
   return tx(db, (): RebindResult => {
+    if (isConsentActor(i.actor) && !consentActorStands(db, i.actor)) return ACTOR_REFUSED;
     const h = held(db);
     if ('ok' in h) return h;
     if (h.row === null || h.row.bound === null) return { ok: false, reason: 'not-found' };
