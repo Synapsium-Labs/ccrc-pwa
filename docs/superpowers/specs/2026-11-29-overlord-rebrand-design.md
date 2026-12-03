@@ -251,7 +251,7 @@ flowchart TD
   V -- "not yet right" --> P1
   V -- "right" --> P2["Phase 2: README, docs, the ui package"]
   P2 --> P3["Phase 3: new command names beside the old,<br/>guards first"]
-  P3 --> R["Rename made safe: every box's verifier<br/>and catalogue know both names"]
+  P2 --> R["Rename made safe: every box's verifier<br/>and catalogue know both names"]
   R --> Q{"On stable and on every box,<br/>and the operator says rename"}
   Q -- "yes" --> P5["Phase 5: the repository rename,<br/>then the flip"]
   Q -- "not yet" --> W["Wait; nothing breaks"]
@@ -290,7 +290,7 @@ redirect, so after a rename it would stop seeing releases.
 |---|---|---|---|
 | 1. Rename made safe (before phase 5) | The verifier accepts the same two exact identities for each of the two names, four in all, never a pattern; `ccd/ccrc` passes the other name beside the release source, and `install.sh` spells the same line; the catalogue asks the other name when the first answers a redirect | This wave (rebrand-rename-ready) | Review, and red-first tests for both names, a third repository, another workflow and a wildcard |
 | 2. Everywhere | The step 1 build is promoted to stable and moved onto every box. The test box's installed tools tree counts as a box: its sync verifies with the verifier of the tree it has installed | The operator's usual promotion and the fleet move | Every box reports the step 1 build, measured: the console's per-node inventory (`GET /api/updates`) shows each node's measured stamp at or above the step 1 tag, or `ccrc version` on each box says so; the test box's tools tree has synced once at or above that tag (its own release line); and no box's `ccrc.env` sets `CCRC_RELEASE_OWNER` and `CCRC_RELEASE_REPO` to the old name (it names one repository and carries no other name, and the server reads it only at start: drop it on the server box and restart the server, or drop it before the step 2 move, whose install restarts the server) |
-| 3. The rename (phase 5) | `Synapsium-Labs/ccrc-pwa` becomes `Synapsium-Labs/overlord` | The operator | No box's default rollback crosses the floor, checked before the operator's word is asked: a box whose last move was step 2's has a pre-step-1 previous build, so it first takes one more update (any release at or above the step 1 tag), or it is rolled back only with `--to` a kept build at or above that tag. Then the operator's word |
+| 3. The rename (phase 5) | `Synapsium-Labs/ccrc-pwa` becomes `Synapsium-Labs/overlord` | The operator | Every node's previous build is at or above the step 1 tag, read before the operator's word is asked. In `GET /api/updates`, each node row passes when `previousRead` is `absent` (a bare rollback refuses, so there is nothing to cross), or when `previousRead` is `measured` and `previousVersion` is at or above the step 1 tag or equals the node's running tag, `current.version` (a bare rollback to the running tag does nothing). A row whose `previousRead` is `unmeasured`, or `measured` with a `previousVersion` below the step 1 tag, fails. The console's Roll back target for the node shows the same value. Without the console, the same read is line 1 of the box's `~/.ccrc/previous` against the tag `ccrc version` prints. A node that fails takes one update to a release newer than the one it runs, then is read again: an update to the tag it already runs, or a `--force` reinstall of it, keeps the previous build and so passes nothing. Then the operator's word |
 | 4. The flip (phase 5) | The release source becomes the new name, and the old name becomes the other name, still accepted, so an older release fetched on a rollback still verifies | The ticket rebrand-rename-flip | Review |
 | 5. Phase 4 | The units and folders move, as section 6 says | Phase 4's wave | As section 6 |
 
@@ -303,7 +303,10 @@ with what a rename does to each, is in `docs/superpowers/programs/overlord/rebra
 After step 3, never roll a box below the step 1 build; one that is stops updating until it is flipped forward to a
 kept newer tree or reinstalled. Both default rollbacks cross that floor for a box whose last move was step 2's: a bare
 `ccrc rollback` and the console's Roll back with no target each go to the box's previous build, which is from before
-step 1. The step 3 gate closes that window before the rename.
+step 1. A rollback with `--to` does not move that previous-build record: a later bare `ccrc rollback`, and the console's
+Roll back with no target, still go to the same pre-step-1 build, so the default rollback stays below the step 1 build
+until a later update to a newer release moves the record. The step 3 gate closes that window before the rename: it
+is closed once every node reads as the gate says.
 
 ## 7. Visual acceptance
 
@@ -387,7 +390,7 @@ This section lists what could go wrong and what each phase does about it.
 ### Waiting on you
 
 - **The go for the repository rename.** Asked once, when the rename-made-safe build is on stable and on every box
-  and no box's default rollback crosses the floor (section 6.1, steps 2 and 3).
+  and every node's previous build is at or above the step 1 tag, as section 6.1 step 3 reads it.
 - **The light theme's eye.** In the light theme the bare character's eye inverts: a dark eye with a pale pupil. It
   was found on the Orb, and the dark lord is checked in phase 1. The coordinator proposes a white eye in both
   themes, as the icon tile has; you judge it on the phase 1 build.

@@ -29,10 +29,21 @@ After the operator renames the repository, the flip swaps the two lines in both 
 so a box that rolls back to, or freshly fetches, a release cut before the rename still verifies it. The same edit
 also points the catalogue at the new name first. The old name covers a rollback by fetch only: after the rename,
 never roll a box below the step 1 build; one that is stops updating until it is flipped forward to a kept newer tree
-or reinstalled (design section 6.1). Both default rollbacks cross that floor for a box whose last move was step 2's,
-a bare `ccrc rollback` and the console's Roll back with no target, because that box's previous build is from before
-step 1. So before the rename (the step 3 gate) such a box takes one more update, any release at or above step 1, or
-is rolled back only with `--to` a kept build at or above step 1 (review 4803 F1). The flip should also carry these:
+or reinstalled (design section 6.1). Both default rollbacks cross that floor for a box whose previous build is from
+before step 1, a bare `ccrc rollback` and the console's Roll back with no target; a box whose last move was step 2's
+is one. A rollback with `--to` does not move that record, so it does not close the window. The step 3 gate is a read
+of every node's previous build (review 4803 F1, made exact in wave 314 from review 4814 F1):
+- Read: `GET /api/updates`, each node row's `previousRead` and `previousVersion`, and the node's running tag,
+  `current.version`. Without the console: line 1 of the box's `~/.ccrc/previous` against the tag `ccrc version`
+  prints.
+- A row passes when `previousRead` is `absent`, or when it is `measured` and `previousVersion` is at or above the
+  step 1 tag or equals the running tag. It fails when `previousRead` is `unmeasured`, or `measured` below the step 1
+  tag.
+- A failing node takes one update to a release newer than the one it runs, and is read again. An update to the tag
+  it already runs, or a `--force` reinstall of it, keeps the previous build (`_upd_write_previous`: a same-tag run is
+  not a new baseline), so it fixes nothing.
+
+The flip should also carry these:
 
 - The README's operator instructions name the old repository. `gh release list -R` and `gh release download --repo`
   keep working through the redirect. `gh attestation verify … --repo Synapsium-Labs/ccrc-pwa` does not verify a
@@ -104,7 +115,7 @@ project name and the product word. "Context" means the name is resolved at run t
 
 Red first. With the after-flip arguments (the new name first and the old name second), main's verifier answers usage
 (exit 2), and this branch's verifier verifies the real bundle. The exactness case fails on main's matching, as
-described above. The catalogue cases were 6 red of 13 before the poller change (the file then held 13 cases; it holds 18 now).
+described above. The catalogue cases were 6 red of 13 before the poller change (the file then held 13 cases; it holds 20 now, the last two added in wave 314).
 
 | Row | Mutant | Result |
 |---|---|---|
@@ -124,8 +135,10 @@ described above. The catalogue cases were 6 red of 13 before the poller change (
 | C4 | Any request of a poll may be retried, not only the first | Killed: the both-names-moved budget check |
 | C5 | Fix round 1: the switch committed on any redirect (this wave's first form) | Killed: 2 red, the stray-redirect case and the later-request case |
 | C6 | Only a 200 commits the switch, not a 304 (rebuilt in fix round 2: poll 1 gets a 200 carrying an etag, so the 304 answers a conditional request) | Killed: the conditional 304 case |
-| C8 | Fix round 2 (review 4803 F2): any 304 commits, even one to a request that carried no etag (fix round 1's form) | Killed: the unsolicited 304 case |
 | C7 | Fix round 1: only the retry itself may commit the switch (the ruling's literal form) | Killed: 2 red, the cases whose new name has a listing and no stable release |
+| C8 | Fix round 2 (review 4803 F2): any 304 commits, even one to a request that carried no etag (fix round 1's form) | Killed: the unsolicited 304 case |
+| C9 | Wave 314 (review 4814 F2): the commit condition reads the listing's etag, not the sent request's (`etag !== null` for `etagIn !== null`) | Killed: 1 red, case (i), where the retry carries the `/latest` etag and the listing has none |
+| C10 | Wave 314 (review 4814 F2): the commit condition reads the `/latest` etag (`latestEtag !== null` for `etagIn !== null`) | Killed: 1 red, case (ii), where the listing's unsolicited 304 meets a `/latest` etag that is still held |
 
 Each mutant was a single in-place edit of the file, followed by the suite run and the edit undone. The coordinator
 skill's mutation helper drives Python modules only. The tree was measured clean after each.
