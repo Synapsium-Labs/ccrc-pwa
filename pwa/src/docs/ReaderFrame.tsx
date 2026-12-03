@@ -285,9 +285,9 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
   /** The frame theme the frame was last given: the mount's seed, then each `setPrefs`. */
   const seededPrefs = useRef<ReaderThemePref['theme'] | null>(null);
   /** The latest props, for the callbacks the frame holds for its whole life. */
-  const live = useRef({ props: p, link, assets, prefs, stamp, barSlot, readerMode, partCtx, explicit, docsHost });
+  const live = useRef({ props: p, link, assets, prefs, stamp, barSlot, readerMode, partCtx, explicit, docsHost, ask });
   useEffect(() => {
-    live.current = { props: p, link, assets, prefs, stamp, barSlot, readerMode, partCtx, explicit, docsHost };
+    live.current = { props: p, link, assets, prefs, stamp, barSlot, readerMode, partCtx, explicit, docsHost, ask };
   });
   const followedStamp = useRef<string | null>(null);
 
@@ -455,6 +455,16 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
       dispatch(budgetMs === undefined ? { e: 'plain', why } : { e: 'plain', why, budgetMs });
     };
 
+    /** A sheet a message of this frame opens at once (the link sheet, the copy sheet; wave 89, D-9277). The frame took the focus at
+     *  the person's mousedown in its own process, and the page may hear of it only after the message: the sheet's opener, the element
+     *  active at its open (`Sheet`'s one rule), would then be what held the page's focus before, and a Cancel would leave the focus
+     *  there, not in the frame. So the frame is given the page's focus first, then the sheet opens, in this one task, and the opener
+     *  reads the frame in either order. Not while a sheet is open: the sheet on top holds the focus, and a focus moved under its live
+     *  trap is pulled back at once. The copy-failed sheet opens later, after the clipboard refused, and is not this. */
+    const askFromFrame = (next: Ask): void => {
+      if (live.current.ask === null) mount?.focusIfAway?.();
+      setAsk(next);
+    };
     const onLink = (l: ReaderLink): void => {
       const cur = live.current;
       const r = routeReaderLink(cur.link, l, location.hostname);
@@ -517,7 +527,7 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
           }
           break;
         case 'sheet':
-          setAsk({ kind: 'link', ask: { url: r.url, host: r.host, foreign: r.foreign } });
+          askFromFrame({ kind: 'link', ask: { url: r.url, host: r.host, foreign: r.foreign } });
           break;
         case 'inert':
           break;
@@ -526,7 +536,7 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
     const onCopy = (t: string, hidden: readonly ReaderHiddenChar[]): void => {
       const d = copyDecision(t, hidden);
       if (d.kind === 'sheet') {
-        setAsk({ kind: 'copy', ask: { text: d.text, hidden: d.hidden, failed: false } });
+        askFromFrame({ kind: 'copy', ask: { text: d.text, hidden: d.hidden, failed: false } });
         return;
       }
       copyText(d.text).catch(() => setAsk({ kind: 'copy-failed', ask: { text: d.text } }));

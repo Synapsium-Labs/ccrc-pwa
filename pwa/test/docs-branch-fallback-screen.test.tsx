@@ -225,6 +225,87 @@ describe('one redirect, never two', () => {
   });
 });
 
+describe('W90: the page a fallback landed on in this visit lacks the page', () => {
+  const MISSING = fillSentence(DOCS_VIEW_TEXT.missing, { short: shortCommit(COMMIT_A) });
+  const ON_BRANCH = fillSentence(DOCS_VIEW_TEXT.fallbackLandingBranch, { branch: 'ws/a' });
+  const treeAsks = (w: World, name: string | null): number =>
+    w.tree.mock.calls.filter(([, ref]) => (name === null ? ref === null : ref?.kind === 'bare' && ref.name === name)).length;
+
+  it('a branch the lookup chose says so, and Retry reads the same address again: no ask, no move, the line again on a second miss', async () => {
+    const w = world({ default: LACKING, 'ws/a': LACKING }, answer({ carriers: [carrier('ws/a')] }));
+    open(SPEC, w);
+    await waitFor(() => expect(here()).toBe(`${SPEC}?ref=ws/a`));
+    await screen.findByText(MISSING);
+    expect(await screen.findByText(ON_BRANCH)).toBeInTheDocument();
+    const before = treeAsks(w, 'ws/a');
+    const length = history.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(treeAsks(w, 'ws/a')).toBe(before + 1));
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    // The same line and Retry after a second miss: nothing counts attempts.
+    expect(screen.getByText(ON_BRANCH)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(w.where).toHaveBeenCalledTimes(1);
+    expect(here()).toBe(`${SPEC}?ref=ws/a`);
+    expect(history.length).toBe(length);
+    // A third read that finds the page shows it, and the line goes.
+    w.tree.mockImplementation(async (_p, ref) => (ref?.kind === 'bare' && ref.name === 'ws/a' ? HAVING : LACKING) as never);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText(ON_BRANCH)).toBeNull());
+    expect(w.where).toHaveBeenCalledTimes(1);
+    expect(here()).toBe(`${SPEC}?ref=ws/a`);
+  });
+
+  it('the default view the lookup chose for a gone branch says the page was found on the default branch', async () => {
+    const w = world({ default: LACKING },
+      answer({ default: { served: 'refs/remotes/origin/main', commit: SHA, carries: true }, carriers: null, skipped: 'default-carries' }));
+    open(`${SPEC}?ref=branch-a`, w);
+    await waitFor(() => expect(here()).toBe(SPEC));
+    await screen.findByText(MISSING);
+    expect(await screen.findByText(DOCS_VIEW_TEXT.fallbackLandingDefault)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(w.where).toHaveBeenCalledTimes(1);
+  });
+
+  it('R1: the configured default is gone and the Git default lacks the page: the reason, no Retry, nothing asked', async () => {
+    const configured = vi.fn(async (): Promise<DocsAnswer<DocsSettingsResponse>> =>
+      ({ s: 'ok', value: { ok: true, settings: { rules: [], defaultBranches: { 'project-a': 'branch-a' } } } }));
+    const w = world({ default: LACKING }, answer({ carriers: [carrier('ws/a')] }));
+    open(`${SPEC}?ref=branch-a`, w, configured);
+    await waitFor(() => expect(here()).toBe(SPEC));
+    await screen.findByText(MISSING);
+    expect(await screen.findByText(fillSentence(DOCS_VIEW_TEXT.fallbackLandingConfiguredGone, { branch: 'branch-a' }))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(w.where).not.toHaveBeenCalled();
+    expect(here()).toBe(SPEC);
+  });
+
+  it('a ref view opened by hand whose listing lacks the page is today\'s plain not found', async () => {
+    const w = world({ default: LACKING, 'ws/a': LACKING }, answer({ carriers: [carrier('ws/a')] }));
+    open(`${SPEC}?ref=ws/a`, w);
+    await screen.findByText(MISSING);
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(screen.queryByText(ON_BRANCH)).toBeNull();
+    expect(document.querySelector('.docs-fallback-line')).toBeNull();
+    expect(w.where).not.toHaveBeenCalled();
+  });
+
+  it('a reload of the landing address, which loses the note, is today\'s plain not found', async () => {
+    const w = world({ default: LACKING, 'ws/a': LACKING }, answer({ carriers: [carrier('ws/a')] }));
+    open(SPEC, w);
+    await waitFor(() => expect(here()).toBe(`${SPEC}?ref=ws/a`));
+    expect(await screen.findByText(ON_BRANCH)).toBeInTheDocument();
+    cleanup();   // the reload: the same address, a new screen with no note
+    render(<Routed loaders={w.all} />);
+    await screen.findByText(MISSING);
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(screen.queryByText(ON_BRANCH)).toBeNull();
+    expect(document.querySelector('.docs-fallback-line')).toBeNull();
+    expect(w.where).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('the lookup is asked in no other state', () => {
   it.each([
     ['the listing has the page', SPEC, { default: HAVING }],

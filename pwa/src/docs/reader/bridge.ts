@@ -228,6 +228,12 @@ export interface ReaderMount {
   /** Focuses the live frame's iframe (an already focused one is blurred first, so the focus lands anew). Does nothing after
    *  `destroy`. Absent: this mount has no frame. */
   focus?(): void;
+  /** Gives the page's focus to the live frame's iframe unless the iframe already holds it, without scrolling (wave 89, D-9277).
+   *  For a sheet a message of this frame opens: the frame took the focus at the person's mousedown in its own process, and the
+   *  page may hear of that only after the message, so the sheet's opener (the element active at its open) would be whatever
+   *  held the page's focus before. An iframe that holds it is left alone, so the frame's own active element (a link reached
+   *  with the keyboard) never moves. Does nothing after `destroy`. Absent: this mount has no frame. */
+  focusIfAway?(): void;
 }
 
 /** The position token for "the top of the document". The library's host refuses an empty id, and its reader restores a
@@ -642,6 +648,12 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
       if (iframe === null) return;
       if (el.ownerDocument.activeElement === iframe) iframe.blur();
       iframe.focus();
+    },
+    focusIfAway() {
+      if (destroyed) return;
+      const iframe = el.querySelector('iframe');
+      if (iframe === null || el.ownerDocument.activeElement === iframe) return;
+      iframe.focus({ preventScroll: true });
     },
     closeOverlay() {
       // Before `ready` the frame is a fresh one with no overlay open, so there is nothing to close: the close is dropped,
