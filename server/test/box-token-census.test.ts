@@ -61,7 +61,7 @@ import { DOCS_PAGE_PREFIX } from '../../shared/docs.js';
 import { ccdSource } from './ccdWsHelpers.js';
 import { HELPER_ROUTES } from './boxTokenHelperRoutes.js';
 import {
-  REPO, read, COORD_SRC, SERVER_SRC, UPDATE_SRC, TOKEN_SRC, LEDGER_SRC, LINEAR_PROXY_SRC, LINKING_SRC, CALLS_SRC, REMAINING_SRC, REQUEST_SRC, FLOW_OUTCOME_SRC, GATEWAY_SRC, PLAN_SRC, CONTINUITY_SRC, GATE_PATTERNS, registrationsIn, lanesIn, handlerBody, UNGATED_DOORS, SESSION_ONLY_DOORS,
+  REPO, read, COORD_SRC, SERVER_SRC, UPDATE_SRC, TOKEN_SRC, LEDGER_SRC, LINEAR_PROXY_SRC, LINKING_SRC, CALLS_SRC, REMAINING_SRC, REQUEST_SRC, FLOW_OUTCOME_SRC, GATEWAY_SRC, KIT_OAUTH_SRC, PLAN_SRC, CONTINUITY_SRC, GATE_PATTERNS, registrationsIn, lanesIn, handlerBody, UNGATED_DOORS, SESSION_ONLY_DOORS,
 } from './routeRegistrations.js';
 
 /** The Overlord's designation doors' file (Overlord W1 designation A): three session-gated routes and no box-token lane, so no lane source. */
@@ -1991,8 +1991,11 @@ describe('the kit surface: six session-only doors and one box-token read (Kit W1
   it("CLAUDE.md's box-token bullet names every Kit door by method and path", () => {
     const bullet = passage('CLAUDE.md, the box-token bullet', CLAUDE_MD,
       '- **Box token gates every coordination WRITE**', '\n- **');
+    // The console sign-in doors (Kit W5) share the `/api/kit` prefix and are named in the same bullet: their own describe
+    // below holds `KIT_OAUTH_DOORS` to `kit/oauthRoutes.ts`, so the union here is of two sets each checked against its file.
+    const oauthDoors = registrationsIn(KIT_OAUTH_SRC).map((r) => r.key);
     expect(bullet.match(/`(?:GET|POST|PUT|PATCH|DELETE) \/api\/kit(?:[\/][^`]+)?`/g)?.sort())
-      .toEqual(REGISTERED.map((key) => `\`${key}\``).sort());
+      .toEqual([...REGISTERED, ...oauthDoors].map((key) => `\`${key}\``).sort());
   });
   /** The other kit file that consults the box token by design: the credential gateway's two doors (Kit W4), box-token lanes
    *  counted in `GATEWAY_LANES` above, not operator Kit doors. It may hold those two lanes and nothing else. */
@@ -2032,6 +2035,56 @@ describe('the kit surface: six session-only doors and one box-token read (Kit W1
       expect(SESSION_ONLY_ALL, `${door} was counted as a coordination write`).not.toContain(door);
       expect(ALL_LANES.map(pathOf), `${door} was counted as a box-token lane`).not.toContain(door);
     }
+  });
+});
+
+// ── the console sign-in doors (Kit W5, Task 6) ──────────────────────────────────────────────────────────────────────────
+//
+// `server/src/kit/oauthRoutes.ts` registers six doors: the operator's sign-in to a remote OAuth MCP service, from the Kit page.
+// Every one asks the account gate (the sign-in with a step-up), none consults the box token and none is EXEMPT: the callback is
+// a top-level navigation that carries the console's cookie. None changes coordination state a coordinator reads, so the census
+// is the kit surface's: the file registers exactly `KIT_OAUTH_DOORS`, in both directions; it holds no box-token lane; a planted
+// call is SEEN; none is EXEMPT; and the doors join neither `SESSION_ONLY_ALL` nor `ALL_LANES`. CLAUDE.md's box-token bullet
+// names them beside the kit doors (the kit surface's bullet case above reads both files).
+describe('the console sign-in doors: six session-only doors, no box token (Kit W5)', () => {
+  const KIT_OAUTH_DOORS = ['GET /api/kit/services', 'POST /api/kit/services/:service/sign-in', 'GET /api/kit/oauth/callback',
+    'POST /api/kit/services/:service/sign-in/code', 'POST /api/kit/services/:service/check', 'POST /api/kit/services/:service/sign-out'];
+  const REGISTERED = registrationsIn(KIT_OAUTH_SRC).map((r) => r.key);
+  const pathOf = (k: string): string => k.slice(k.indexOf(' ') + 1);
+  const CHECK_LINE = "app.post('/api/kit/services/:service/check', async (req, reply) => {";
+
+  it('kit/oauthRoutes.ts registers exactly KIT_OAUTH_DOORS, once each, in both directions', () => {
+    expect(REGISTERED.length, 'the sign-in scan collapsed — this describe is over nothing').toBe(KIT_OAUTH_DOORS.length);
+    expect(new Set(REGISTERED).size, 'a sign-in route is registered twice').toBe(REGISTERED.length);
+    expect([...REGISTERED].sort(), 'kit/oauthRoutes.ts and KIT_OAUTH_DOORS disagree — a route was added or removed on one side only')
+      .toEqual([...KIT_OAUTH_DOORS].sort());
+  });
+
+  it('no door consults the box token, and none is EXEMPT (gate.ts, read as text)', () => {
+    for (const re of GATE_PATTERNS) expect(re.test(KIT_OAUTH_SRC), `kit/oauthRoutes.ts consults the box token (${re.source})`).toBe(false);
+    expect(lanesIn(KIT_OAUTH_SRC)).toEqual([]);
+    for (const k of KIT_OAUTH_DOORS) expect(GATE_SRC, `${k} became EXEMPT`).not.toContain(`  ['${k}',`);
+  });
+
+  it('a box-token call planted after the check registration is SEEN — the lane source is live', () => {
+    expect(KIT_OAUTH_SRC, 'the check registration line moved — re-point this control at it').toContain(CHECK_LINE);
+    expect(lanesIn(KIT_OAUTH_SRC.replace(CHECK_LINE, `${CHECK_LINE}\n    requireMailToken(req, reply);`)), 'a planted lane went unseen by the lane slicer')
+      .toEqual(['POST /api/kit/services/:service/check']);
+  });
+
+  it('KIT_OAUTH_DOORS joins neither the session-only coordination writes nor the box-token lanes', () => {
+    for (const door of KIT_OAUTH_DOORS.map(pathOf)) {
+      expect(SESSION_ONLY_ALL, `${door} was counted as a coordination write`).not.toContain(door);
+      expect(ALL_LANES.map(pathOf), `${door} was counted as a box-token lane`).not.toContain(door);
+    }
+  });
+
+  it("CLAUDE.md's box-token bullet names every sign-in door by method and path, and the file and the census by name", () => {
+    const bullet = passage('CLAUDE.md, the box-token bullet', CLAUDE_MD,
+      '- **Box token gates every coordination WRITE**', '\n- **');
+    for (const k of KIT_OAUTH_DOORS) expect(bullet, k).toContain(`\`${k}\``);
+    expect(bullet).toContain('`server/src/kit/oauthRoutes.ts`');
+    expect(bullet).toContain('`KIT_OAUTH_DOORS`');
   });
 });
 
