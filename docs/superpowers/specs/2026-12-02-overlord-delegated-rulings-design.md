@@ -1,6 +1,6 @@
 # Delegated rulings: "Let the Overlord rule", "Rule them all!" and naming your character
 
-**Spec** · 2026-12-02 · Status: Draft, fix round 6, amended 2026-12-03 by your steer on item 842, *"Sorry, the Overlord should be able to do this for me"*, which adds switch items (section 2.10) · Owner: the operator · Linear: none · Related: [the Overlord design](2026-11-09-overlord-design.md), the collaboration design (#4002, not yet on main), [the rebrand](2026-11-29-overlord-rebrand-design.md)
+**Spec** · 2026-12-02 · Status: Approved by you on 2026-12-03 on item 879, *"as written, with all ten recommendations"*, with your steer that the die rolls names the Overlord writes (section 4.2); fix round 6; amended 2026-12-03 by your steer on item 842, *"Sorry, the Overlord should be able to do this for me"*, which adds switch items (section 2.10) · Owner: the operator · Linear: none · Related: [the Overlord design](2026-11-09-overlord-design.md), the collaboration design (#4002, not yet on main), [the rebrand](2026-11-29-overlord-rebrand-design.md)
 
 ## In short
 
@@ -52,11 +52,15 @@ items, facts you have told it and switch items. It never covers goals, specs, sc
 - **A stated class at all.** Items carry no class yet. Until #4002's class column lands, with this spec's PR 2 on top,
   every item's control stays off, showing the reason "no stated class".
 
-**Naming** goes in the Overlord's Start form on the Throne Room, on a one-time card there, and in Settings.
+**Naming** goes in the Overlord's Start form on the Throne Room, on a one-time card there, and in Settings. Its die
+rolls names the Overlord itself writes, as many as you like, each checked by the server before you see it, with the
+checked lists as the fallback.
 
-**What to check:** the ten questions in "Waiting on you", each with a recommendation and why it beats the alternatives.
+**What to check:** nothing more. You approved the ten questions in "Waiting on you" on 2026-12-03, each as
+recommended, on item 879.
 
-**Dependence.** This design adds no new dependence on the coding harness. One existing dependence is reused. A ruling on
+**Dependence.** This design adds no new dependence on the coding harness. The name roll asks the Overlord's own model,
+which the product already runs. One existing dependence is reused. A ruling on
 a session's question is pressed into that session's dialog by the existing question door, as a coordinator's answer is
 today, so it depends on Claude Code's dialog layout exactly as that door already does.
 
@@ -747,23 +751,41 @@ the console has nothing else to set up yet. Settings alone would hide the name f
  ┌──────────────────────────────────────┐  ┌─────┐
  │ Skarvex the Unrebased                │  │  ⚄  │  Roll a name
  └──────────────────────────────────────┘  └─────┘
-  Rolled for the Dark Lord. Type over it to choose your own.
+  Written for the Dark Lord by the Overlord, not checked against the web.
+  Type over it to choose your own.
 ```
 
-- **A die button** labelled "Roll a name" for screen readers. Each roll picks a name and a title from the current
-  character's lists, never the name already in the field. It tumbles for 300 ms, and not at all with reduced motion.
+**The die rolls names the Overlord writes, as many as you like** (your steer of 2026-12-03 on item 879: *"One thing, I
+don't understand why we have to limit to 30 names, and not an infinite possibility that is LLM-generated?!"*). The
+checked lists of section 4.3 stay as the fallback.
+- **A die button** labelled "Roll a name" for screen readers. Each roll asks the Overlord body for a name and a title in
+  the current character's voice and theme, never the name already in the field. It tumbles while it waits, and not at
+  all with reduced motion.
+- **No new dependence.** The roll uses the Overlord's own model, which the product already runs. It is a request to the
+  Overlord body, answered through the body's existing door process, never a new tool, and kept to a short answer.
+- **The server checks every rolled name before the field shows it** (section 6.1's name roll door):
+  - **its shape:** the parser's edges (`parseCharacterName`) and the 40-character limit on the joined name;
+  - **the private-name check, at every scope**, your uploaded private-name list included;
+  - **the join grammar** below: a title must start with "the", "of" or "who", or take the comma join.
+  A name that fails is dropped and the die asks again, up to three times (author's call), then falls back to the list.
+- **The lists are the fallback.** The die rolls from them where no Overlord body runs yet (the Start form, before the
+  first start), while the body is down or not `ready`, and whenever a model roll fails its checks, times out (10
+  seconds, author's call) or meets its ceiling. The sentence under the field then says "Rolled from the Dark Lord's list".
 - **The field is plain text.** Edit the roll or type your own. Empty means no name, and the console uses the character's
-  label ("The Dark Lord").
-- **The roll is pure.** One L1 function, `rollName(character, current, random)`, where `random` is a plain function
-  returning a number in [0, 1). The console passes `Math.random`, and tests pass a seeded one.
+  label ("The Dark Lord"). The sentence under the field says a rolled name is written by the Overlord and is not checked
+  against the web.
+- **The fallback roll is pure.** One L1 function, `rollName(character, current, random)`, where `random` is a plain
+  function returning a number in [0, 1). The console passes `Math.random`, and tests pass a seeded one.
 - **The join.** A title starting "the" or "of" follows a space ("Skarvex the Unrebased", "Gloamrick of the Long
   Ledger"). A title starting "who" follows a comma ("Lumirel, who counts the waves"). Any other title follows a comma
   ("Obsidrel, Keeper of the Landing Line").
 
 ### 4.3 The names
 
-Each character has its own list (**Q9**). **Q10** asks you to approve the lists. Every name and every title was composed
-for this spec and checked with web searches on 2026-12-02, each searched on its own, quoted.
+Each character has its own list (**Q9**), and you approved the lists (**Q10**, 2026-12-03). They are now the die's
+fallback (section 4.2). Every name and every title was composed for this spec and checked with web searches on
+2026-12-02, each searched on its own, quoted. A name the Overlord writes is not searched: once the research lane (#4130)
+is live, it may be (Later).
 
 **The rule.** A candidate was dropped if it matched, or came within one letter of, any of these:
 - a character, place, brand, company or real person;
@@ -955,6 +977,8 @@ failure contract. Every operator door is session-gated, and nothing new types in
 | `POST /api/digest/correct` | the operator | as today | Gains the `overlord-act` kind (design §10.3) | as today, and `cannot-undo` from `overturnableNow`; for a switch ruling always `cannot-undo`, pointing to the Shadow lanes door |
 | `POST /api/coord/lane-arm` | the operator | as today | Overturns a switch ruling, as your own write with its confirm for a live: a write while the row still holds the state the ruling set records the overturn as a miss in the cell's record (PR 12) | as today |
 | `POST /api/face` | the operator | as today | Gains `name` and `nameCard` | `bad-request` with `name` |
+| `POST /api/face/roll` | the operator | session-gated, no step-up, as the face door | Roll a name: `{character, current}`. Asks the Overlord body and waits up to 10 seconds; answers `{name, source: 'overlord'}`, or `{name, source: 'list', why}` from `rollName` | none to the console: every failure is a list roll with its `why` (`no-body`, `not-ready:<word>`, `timed-out`, `roll-ceiling`, `failed-checks`) |
+| `POST /api/overlord/name-rolls/:id/answer` (the name roll door) | the Overlord | box token, the Overlord gate, the fence | Answer one roll with `{name, title}`. The server checks the shape, the private-name check at every scope and the join, and the console's waiting roll takes the first that passes | `bad-shape`, `private-name`, `bad-join`, `roll-ended`, `roll-ceiling` |
 
 *Table 6a. Doors.*
 
@@ -1009,6 +1033,12 @@ supported", never as a refusal of the row.
   item's history, the goals version id, the entrustment id, its revision or askKey, its mode and its deadline.
   Coordinator text is fenced as content (design §3.8).
 - **One wake mail**, coalesced by `overlordInboxWake.ts`. The mail lane delivers it when the session is idle.
+- **A name roll** is an inbox row of its own kind, `name-roll`, in the `operator` band, since you asked for it. Its
+  packet is the character, its theme in one line, the name in the field (never to repeat) and the roll's deadline, and
+  nothing a person typed. The Overlord answers through the name roll door with a short name and title. The door keeps
+  its own ceiling of 20 rolls an hour (author's call), past which it refuses `roll-ceiling` and the die rolls from the
+  list. A roll decides nothing and grants nothing, so it counts toward no act-ceiling group and can never raise the
+  act-ceiling latch.
 - **One skill clause** (the `ccrc-overlord` skill, pinned verbatim by its test): "An entrusted item is the operator's
   request for your ruling: pick one of its own options with your best judgement and state how sure you are, or hand it
   back with one reason word from the list; never write your own answer, and never leave it to the deadline." PR 12
@@ -1060,7 +1090,8 @@ This section names the risks and the order of the build, with the guards first.
 | The Overlord goes down mid-batch | Table 3c: members come back at once, with the reason |
 | A ruling on an ask presses the wrong key | The existing question door's press, which coordinators already use, and its checks |
 | The name carries an instruction into the Overlord's card | A 40-character field, quoted as data, read by nothing that decides |
-| A rolled name is someone else's | The checks of section 4.3, and the field is editable |
+| A rolled name is someone else's | The fallback lists passed the checks of section 4.3. A name the Overlord writes is not searched on the web, and the die's sentence says so; the field is editable, and a web check is Later (#4130) |
+| A rolled name carries a private name | The server's private-name check at every scope runs on every rolled name before the field shows it, with a mutation row that reds the suite if it is dropped |
 
 *Table 7a. Risks.*
 
@@ -1080,7 +1111,7 @@ Three dependences outside this build:
 
 ```mermaid
 flowchart LR
-  N["PR 1<br/>Naming"]
+  N["PR 1<br/>Naming"] --> NR["PR 13<br/>Name roll"]
   C["PR 2<br/>Stated none and effect"] --> V["PR 3<br/>Vocabulary and the cell"]
   V --> S["PR 4<br/>Store, journal, operator doors, lane"]
   S --> O["PR 5<br/>Overlord doors, inbox, mail"]
@@ -1095,9 +1126,9 @@ flowchart LR
   L["W3: the overturn latch row"] -.-> B
   K["Wave 311: the switch item act"] -.-> X
 ```
-*Figure 2. The order. PR 1 stands alone. PR 2 to PR 10 are one line. PR 11 waits on Q5. PR 12 follows PR 8. Dotted
-edges are the Overlord programme's pieces this build waits on: the first ruling needs W2's rung word, PR 10 needs W3's
-overturn latch, and PR 12 needs wave 311's switch item.*
+*Figure 2. The order. PR 1 stands apart from the line, and PR 13 follows it. PR 2 to PR 10 are one line. PR 11 waits
+on Q5. PR 12 follows PR 8. Dotted edges are the Overlord programme's pieces this build waits on: the first ruling needs
+W2's rung word, PR 10 needs W3's overturn latch, and PR 12 needs wave 311's switch item.*
 
 | PR | What | Its guards |
 |---|---|---|
@@ -1113,8 +1144,9 @@ overturn latch, and PR 12 needs wave 311's switch item.*
 | 10. Rule them all! | `entrust_batches`, its two doors, the header button, the sheet, progress, Stop, the summary card, the push. Waits on W3's overturn latch row | never O3 or `unknown`; the left-out list; the bound; Stop leaves staged members their Veto; the two doors in `ENTRUST_DOORS` |
 | 11. Ask for another way | the `another-way` mode through the relay door, `no-other-way`; only if Q5 is yes | never a suggestion to loosen a rule |
 | 12. Switch items | after wave 311: the `set-lane` effect and its `lane` ceiling group, `ENTRUST_LANE_PLACES` (Table 2j), the entrusted actor on the act decider for exactly the item's row and state, with its sign-in input, the state and, for a live, the confirm key at the tap, the cell's comparison at the commit, the `act` move's `overlord` row in the transition table, "do it" on the answer door, `not-the-named-switch`, `switch-refused:<verdict>`, the switch control, and its batch membership with the warning's switch words once PR 10 is in, the skill sentence, `overturnableNow` for `set-lane` with the overturn through the Shadow lanes door counted as a miss | a reserved row refused at the tap and in the cell; another row or state refused; live always staged and shadow never; each decider refusal returned with its reason; sign-in switched off inside the window refuses the staged live `switch-refused:sign-in-unarmed`; a shadow whose row state changed since the tap, and a live whose confirm key changed, each come back `row-moved`; the `act` move refuses `overlord` on any other item and on a switch item without an open entrustment; the correction door answers a switch ruling `cannot-undo`; `overturnableNow` true while the row holds the ruling's state and false once anyone changed it, and the overturn counted as a miss; every lane placed once |
+| 13. Name roll | after PR 1: the name roll door on the Overlord's side (`POST /api/overlord/name-rolls/:id/answer`), its row in `overlordDoors.ts` and the EXEMPT table, the `name-roll` inbox kind in the `operator` band, `POST /api/face/roll`, the server's checks, the bounded re-ask and the fallback to `rollName`, the door's ceiling of 20 rolls an hour, the die's sentence | a name failing the shape, the private-name check or the join refused and never shown; three failures fall back to the list; no body, not `ready`, a timeout and the ceiling each fall back with their `why`; the ceiling never counts toward an act-ceiling group; the packet carries nothing a person typed; the two doors in the census; a mutation row: the private-name check dropped turns the suite red |
 
-*Table 7b. Twelve pull requests. No shadow stage (author's call): every act is your own tap, and Pause, the latches,
+*Table 7b. Thirteen pull requests. No shadow stage (author's call): every act is your own tap, and Pause, the latches,
 Take back and Veto stop it. If PR 7's pieces cannot be built, the warning drops its overturn sentence until they are.
 PR 10 ships only once W3's overturn latch row exists.*
 
@@ -1150,6 +1182,10 @@ removed, measured with the mutation tool.
 - **The console.** Each state of Table 5a in both skins, light and dark, at 375, 768 and 1280 px. The browser suite
   runs in the merge queue.
 - **The names.** The parser's edges, the join rule, `rollName` never repeating, and the lists' sizes.
+- **The name roll.** Every rolled name passes the shape, the private-name check at every scope and the join before the
+  field shows it; a failing name is dropped and asked again at most three times, then the list rolls; each fallback
+  reason; the ceiling. Its mutation row: with the private-name check removed, a planted private name reaches the field
+  and the suite goes red.
 
 ## 9. Promise delta
 
@@ -1168,6 +1204,7 @@ none - a design spec that ships no behaviour; the build pull requests of section
 - **Option pick:** the only answer a ruling can be: one of the item's own options, or a stated entry for a fact. A
   switch item's ruling is its one act instead.
 - **Switch item:** an item that asks you to set one Shadow lanes row live or back to shadow, done by the item's Act.
+- **Name roll:** one press of the die, answered by a name the Overlord writes and the server checks, or from the list.
 - **Cover:** what makes a class member something the Overlord may act on: a grant, a command, an operator request, a
   stated entry, the autonomy rung, or now an entrustment.
 - **Never list:** O1, O2, O4, O6, `unknown` and irreversible effects. No tap, grant or rung covers them.
@@ -1182,6 +1219,8 @@ none - a design spec that ships no behaviour; the build pull requests of section
 ### Agreed
 
 - The three asks, in your words of 2026-12-02 (section 1.1).
+- Your approval of 2026-12-03 on item 879, *"as written, with all ten recommendations"*, and its steer that the die
+  rolls names the Overlord writes, without end, with the checked lists as the fallback (section 4.2, call 3095).
 - Out of scope: building any of it, changing the could-handle mark's meaning, and the rebrand's command names.
 - The programme coordinator's rulings on review 4686 (2026-12-02).
   - Only a stated class is covered, never `unknown`.
@@ -1218,6 +1257,9 @@ none - a design spec that ships no behaviour; the build pull requests of section
   - A switch ruling is overturned through the Shadow lanes door, never the correction door.
 
 ### Waiting on you
+
+You answered all ten on 2026-12-03, on item 879: *"as written, with all ten recommendations"*. Each question below keeps
+its recommendation as the record, and Q9 and Q10 carry your steer on the names.
 
 - **Q1. May a coordinator state class `none`?** Recommended: **yes**.
   - **What a yes amends.** Two passages of #4002. Its §4.3: *"`asks release` gains a `class` field, O1 to O8, stored on
@@ -1271,7 +1313,13 @@ none - a design spec that ships no behaviour; the build pull requests of section
 - **Q8. Where naming lives** (Table 4a). Recommended: **the Start form, a one-time Throne Room card and Settings**.
 - **Q9. A list per character.** Recommended: **yes**. A dark lord's name on the Orb reads wrong, and one shared list
   would fit neither character.
+  - **Your answer (2026-12-03, item 879):** yes, with all ten, and the steer below: the die rolls names the Overlord
+    writes in each character's own voice, with each character's list as its fallback.
 - **Q10. The names** (section 4.3). Recommended: **approve the lists as checked**.
+  - **Your answer (2026-12-03, item 879):** approved, with the steer *"One thing, I don't understand why we have to
+    limit to 30 names, and not an infinite possibility that is LLM-generated?!"* So the die now rolls names the
+    Overlord writes, as many as you like, checked by the server before you see them, and the lists below are the
+    fallback (section 4.2).
   - **How they were checked.** Each candidate name and all 30 candidate titles were searched on the web on 2026-12-02,
     quoted and alone. Titles were also searched with words such as "title", "epithet" and "character". The rule of
     section 4.3 dropped any match or caution. The last review then dropped "the Lucent" (a company's name) and
@@ -1279,7 +1327,9 @@ none - a design spec that ships no behaviour; the build pull requests of section
     each searched quoted and alone, with no match and nothing within one letter; "Gravenmoor", one letter off a
     published village, was dropped on the way. So 17 names and 20 titles remain, of 31 titles searched in all: the 30 first
     candidates and the one replacement.
-  - **Approve against a syllable generator.** A generator would roll names nobody has checked.
+  - **History: approve against a syllable generator.** Before your steer this line said a generator would roll names
+    nobody has checked. Your steer chose names the Overlord writes instead, checked by the server for shape, private
+    names and the join, and not against the web.
 
 The author's calls, which you may overrule:
 - the cell skips `askOrAct` but keeps the evidence floor (2.3);
@@ -1300,6 +1350,8 @@ The author's calls, which you may overrule:
 - The operator model learning from entrustments as a source of its own (the Overlord programme's wave W4).
 - `decisionRank` ordering the batch, once it exists (the Overlord programme's wave W3).
 - A name list for any third character, as more rows.
+- Once the research lane (#4130) is live, a name the Overlord rolls may be checked for collisions on the web before it
+  is shown. Not built here.
 - For the build plan: a member held back by the ceiling at its batch's three-hour bound returns `ceiling-reached`, not
   `timed-out`, stated in Table 2g with a fake-clock test row (PR 4).
 - For the build plan: after the split install, show "A ruling still waiting its ten minutes keeps its Veto" only with
