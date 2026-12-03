@@ -1258,7 +1258,8 @@ describe('the fleet head holds one row, and the class chooser is not on it', () 
     //
     // The compound selector that fixed it was a cascade trick holding a layout
     // decision together. There is no cascade in the answer any more: the
-    // chooser is `<Select>` (@ccrc/ui), its width is a UTILITY, and `cn` is
+    // chooser was `<Select>` (@ccrc/ui; a popover's trigger since desktop polish
+    // wave 227, and `Select` keeps this mechanism for its other callers), its width is a UTILITY, and `cn` is
     // tailwind-merge — so the caller's `w-auto` does not out-rank `w-full`, it
     // REMOVES it before the class string reaches the DOM. No selector, no
     // specificity, no source order, and no way to lose a tie.
@@ -1347,8 +1348,12 @@ describe('the fleet head holds one row, and the class chooser is not on it', () 
       .not.toContain('@layer');
 
     const override = ruleFor('.fleet-runs-line .fleet-runs-row');
+    // It yields, but never past its longest word: the line wraps instead (desktop polish wave 227, the ruling that the
+    // runs words are never cut; with `min-width: 0` "Runs · —" took a 36px box at 320 with its first word past the
+    // box, measured). `sidebar-polish.browser.test.ts` measures it.
     expect(declValue(override, 'flex')).toBe('1 1 0');
-    expect(declValue(override, 'min-width')).toBe('0');
+    expect(declValue(ruleFor('.fleet-runs-line'), 'flex-wrap')).toBe('wrap');
+    expect(declValue(override, 'min-width')).toBe('min-content');
     expect(declValue(override, 'width')).toBe('auto');
   });
 
@@ -1379,8 +1384,11 @@ describe('the fleet head holds one row, and the class chooser is not on it', () 
     expect(row, 'the chooser left the runs line').toContain('<ClassChooser />');
     const chooser = readFileSync(
       path.join(import.meta.dirname, '..', 'src', 'fleet', 'ClassChooser.tsx'), 'utf8');
+    // Changed claim (desktop polish wave 227): the chooser is a popover's trigger, a quiet `Button` of `size="fit"`, whose
+    // `w-auto` is the size's; the trigger keeps the cap and the refusal to grow.
     expect(chooser, 'the component lost the measured width utilities')
-      .toContain("cn('w-auto flex-none max-w-full', className)");
+      .toContain("'class-chooser flex-none max-w-full gap-1'");
+    expect(chooser, 'the trigger is no longer sized to its word').toMatch(/variant="quiet"\s+size="fit"/);
     expect(row, 'HotFilesStrip was pulled inside the runs line — it renders nothing when idle')
       .not.toContain('<HotFilesStrip');
   });

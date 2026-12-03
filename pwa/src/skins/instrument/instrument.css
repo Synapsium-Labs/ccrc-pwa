@@ -50,8 +50,9 @@
   }
   /* Under the head row the first line is the scaffold's --sp-2 down, in both modes (wave 182, ruling 4): the first group or
      the lag line in Status mode (the table's --sp-1 gap plus this margin; the lag line drops its own pad above), and the
-     chooser's line in Project mode, which pads itself to the same --sp-2. Pressing the switch moves nothing under the row. */
-  .ins-frame .shell-nav .ins-head-row + :not(.ins-chooser-line) { margin-block-start: calc(var(--sp-2) - var(--sp-1)); }
+     bucket counts' line in Project mode, the class chooser at its start (desktop polish wave 227; it had a line of its own,
+     which padded itself to the same --sp-2). Pressing the switch moves nothing under the row. */
+  .ins-frame .shell-nav .ins-head-row + * { margin-block-start: calc(var(--sp-2) - var(--sp-1)); }
   .ins-frame .shell-nav .ins-head-row + .ins-lag { padding-block-start: 0; }
   .ins-frame .shell-status {
     grid-column: 1 / -1;
@@ -280,15 +281,6 @@
   padding-block: calc(var(--sp-3) - var(--sp-1));
   min-width: 0;
 }
-/* Project mode's class chooser on a line of its own under the head row (wave 182, ruling A): the head block's `--sp-2`
-   above it and below it (the table's `--sp-1` gap plus this pad), to the lag line or the first group alike, so the lag
-   line drops its own pad when it follows. */
-.ins-chooser-line {
-  display: flex;
-  padding-block: calc(var(--sp-2) - var(--sp-1));
-  min-width: 0;
-}
-.ins-chooser-line + .ins-lag { padding-block-start: 0; }
 .ins-toggle,
 .ins-tabs {
   display: flex;

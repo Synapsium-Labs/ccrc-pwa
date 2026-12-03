@@ -34,7 +34,7 @@ import { programmeWaveTail, type ChildRunContext } from './runWords';
 import { GraphChip, LastSpawnChip } from './chips';
 import type { SpawnChip } from './spawnWords';
 import {
-  COORDINATOR_BADGE, PROGRAMME_BUDGET, cardFacts, headerMetaCells, heldWords, shortenByToken, type Fact, type MarkerKey,
+  COORDINATOR_BADGE, PROGRAMME_BUDGET, cardFacts, cardStatusLine, headerMetaCells, heldWords, shortenByToken, type Fact, type MarkerKey,
   type SessionFactSet,
 } from './sessionFacts';
 import { buildText } from './buildWords';
@@ -169,9 +169,14 @@ export function SessionMeta({
     // TWO lines, never one squeezed line: the state word and its one marker, then the context fact on a line
     // of its own. Measured at 360: the text column is 226px, ~34 characters — `working · terminal-drawer… ·
     // wave 3 of 5 · coordinator gone` cut three cells to an ellipsis on one line, and fits on two.
+    // The first of them, the STATUS LINE, is one line at every width (desktop polish wave 227, spec 2026-12-01 §3.1
+    // R2-A): main let its marker wrap, and at a desk "3h" was drawn under and over the words beside it. fleet.css cuts it
+    // by an ellipsis instead, the state word first and the marker last; its whole text (`cardStatusLine`) is its `title`
+    // here and the row button's description (`SessionLine`).
+    const statusLine = cardStatusLine(glance, f.spawn?.word ?? null);
     return (
       <>
-        <span className="sess-meta">
+        <span className="sess-meta" title={statusLine}>
           <span className={`sess-state sess-state--${f.stateTone}`} title={glance.status.title}>{glance.status.text}</span>
           <CardMarker marker={glance.marker} spawn={f.spawn} />
         </span>

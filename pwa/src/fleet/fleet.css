@@ -104,17 +104,32 @@
  * position. `fleet-css.test.ts` pins both. */
 .fleet-runs-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
 }
 /* Inside the line, the row yields rather than claiming it. `<BareRow>` brings
    `w-full` as a UTILITY and this sheet is unlayered, so this override wins by
    layer — it no longer depends on being the compound selector, though it stays
-   one because the two-class form also survives any future re-ordering. */
+   one because the two-class form also survives any future re-ordering.
+   THE DOOR NEVER SHRINKS PAST ITS LONGEST WORD, AT ANY WIDTH (desktop polish wave 227, the coordinator's ruling that the
+   runs words are never cut). It still yields what the line needs, so its words may take two lines, but where even its
+   longest word cannot fit, the line wraps and New project takes the next line at its end. With `min-width: 0` the door
+   shrank to whatever was left: at 320 that was 36px in Refined, "Runs · —" on three lines with its first word 1px past
+   the box (measured on the base). Instrument's phone, whose door kept its words, keeps its lines (measured). The desk
+   keeps its own rule, a door never narrower than all its words (wave 182, below). */
 .fleet-runs-line .fleet-runs-row {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: min-content;
   width: auto;
+}
+.fleet-runs-line .fleet-new-project { margin-inline-start: auto; }
+/* On the narrowest phone New project on the runs line is its "+" (desktop polish wave 227, `NewProjectDoor.tsx`): the
+   door's longest word, the chooser and New project with its words measured about 295 px of the 288 px line at 320. Its
+   name and title still say New project, and it keeps the 44 px target. */
+@media (max-width: 359.98px) {
+  .fleet-runs-line .fleet-new-project-words { display: none; }
+  .fleet-runs-line .fleet-new-project { min-inline-size: var(--tap-min); }
 }
 /* Notification toggle — a quiet bell; lit when push is on.
  *
@@ -3942,6 +3957,29 @@ button.proj-card-pool::before {
   text-overflow: clip;
 }
 .sess-meta > .sess-marker { font-family: var(--family-mono); }
+/* Desktop polish wave 227 (spec 2026-12-01 §3.1, R2-A): THE STATUS LINE IS ONE LINE, the one exception to D-5545's wrap.
+   Its marker wrapped under the rule above, and at a desk the second line ("3h") was drawn under and over the words beside
+   it. The card's first line (the state word and its one marker) now never wraps: where it is too long for its column it is
+   cut by an ellipsis, and the state word gives way first, so the attention words (stalled, the context alarm) are the last
+   cut and keep their ink. The marker does not shrink at all (a shrink weight, however small, left it a fraction of a pixel
+   short of its words, and the ellipsis then took "3h"); it is cut only once it alone is wider than the line, which its
+   `max-width` holds it to. The line's own `max-width` holds it inside the row where a skin sets it not to shrink
+   (Instrument's floated state line). The whole line is the line's `title` and the row button's description
+   (`cardStatusLine`, SessionMeta.tsx). Layout only: no colour, so the contrast census is unchanged. */
+.sess-body > .sess-meta:not(.sess-meta--context) {
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.sess-body > .sess-meta:not(.sess-meta--context) > * {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sess-body > .sess-meta:not(.sess-meta--context) > .sess-state { flex-shrink: 1; }
 .sess-meta .sess-pw { display: inline; }
 .sess-meta .sess-pw-prog { white-space: normal; overflow: visible; text-overflow: clip; }
 
@@ -3982,16 +4020,17 @@ button.proj-card-pool::before {
    hyphens and spaces) wrap inside the box rather than run out of it sideways with no `…`. Below 900px nothing
    changes. */
 @media (min-width: 900px) {
-  /* AT A DESK THE RUNS LINE WRAPS RATHER THAN CRUSH (desktop polish wave 182). Refined's desk runs line carries the Runs
-     door and New project (the chooser has a line of its own under it, ruling A). Measured before that move, the line was
-     287 and 313 wide at 1280 and 1440 and the door's words were squeezed onto three and four lines in a 27 px box; now
-     the two fit on one line at every desk width measured (the list column is 320 wide from 900 to about 1333), so these
-     rules act at none of them, only when the door's words outgrow the line (larger text): the door is never narrower than
-     its words, and New project takes a second line at its end. No case pins them. The phone keeps its one line (its height
-     budget is pinned). In this block, the sheet's first desk block, beside the other desk rules. */
-  .fleet-runs-line { flex-wrap: wrap; row-gap: var(--sp-2); }
+  /* AT A DESK THE RUNS LINE WRAPS RATHER THAN CRUSH (desktop polish wave 182). Measured before that wave, the line was
+     287 and 313 wide at 1280 and 1440 and the door's words were squeezed onto three and four lines in a 27 px box. At a
+     desk the door is never narrower than all its words; the wrap and New project's place at the end of a second line now
+     hold at every width, beside `.fleet-runs-line` above (wave 227). */
   .fleet-runs-line .fleet-runs-row { flex: 1 0 auto; }
-  .fleet-runs-line .fleet-new-project { margin-inline-start: auto; }
+  /* The count opens the runs line at a desk (desktop polish wave 227, `deskTop` in FleetScreen.tsx), so the column's top
+     is two lines. The door's own 8px inset already spaces its words from the count and from New project (its "+" icon there), so
+     the boxes sit --sp-1 apart: a busy fleet's count and door ("5 sessions · 1 waiting", "Runs · 2 active", measured 158
+     and 125px at 1280) take 287 of the column's 287px at --sp-1 and wrap the door at --sp-2. Where they fill the line, New
+     project wraps under them, inside the column and clear of both. */
+  .fleet-runs-line:has(> .fleet-count) { column-gap: var(--sp-1); }
   /* THE ACCOUNTS HEAD BLOCK ON ONE EDGE (desktop polish wave 182; the first review of wave 180's F10). The Add account
      door's reason keeps its start padding, the room its tap mark draws in (the bar, and the outline under forced colours),
      but hangs that room into the page's gutter, so its words start on the edge of every other body line rather than

@@ -545,6 +545,15 @@ export function cardFacts(f: SessionFactSet): CardFacts {
   };
 }
 
+/** The card's status line as one string (desktop polish wave 227; spec 2026-12-01 §3.1, R2-A): the state word and its one
+ *  marker, each as the card draws it, joined by the middot fleet.css draws between the cells. The line stays on one line and
+ *  is cut by an ellipsis where its column is too narrow, so this is its whole text: the line's `title` and the row button's
+ *  description. A failed spawn's marker is the spawn chip, whose word is `spawnWord` (null draws no chip). */
+export function cardStatusLine(c: CardFacts, spawnWord: string | null): string {
+  const marker = c.marker === null ? null : c.marker.key === 'spawn' ? spawnWord : (c.marker.short ?? c.marker.text);
+  return marker === null ? c.status.text : `${c.status.text} · ${marker}`;
+}
+
 /** One cell of the header's meta row (`SessionMeta`, header mode): which fact it draws, and for a marker or a cleanup fact,
  *  which one. */
 export type HeaderMetaCell =
