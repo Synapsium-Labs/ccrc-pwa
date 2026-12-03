@@ -147,7 +147,7 @@ const DOC_KEEPS: readonly DocKeep[] = [
   { file: 'CLAUDE.md', head: 'ccd supervise', count: 1, why: CCD },
   { file: 'CLAUDE.md', head: 'ccd caps', count: 1, why: CCD },
   { file: 'CLAUDE.md', head: 'ccd coord-pause', count: 1, why: CCD },
-  { file: 'CLAUDE.md', head: 'ccrc-api', count: 7, why: API },
+  { file: 'CLAUDE.md', head: 'ccrc-api', count: 8, why: API },
   { file: 'agent/CLAUDE.md', literal: '$HOME/.local/bin/ccrc update|rollback --to <tag> --detach --from pwa', count: 1, why: AGENT },
   { file: 'agent/CLAUDE.md', literal: '$HOME/.local/bin/ccrc token sync --from agent', count: 1, why: AGENT },
   { file: 'agent/CLAUDE.md', literal: '$HOME/.local/bin/ccrc test --testbox-knobs host', count: 1, why: AGENT },
