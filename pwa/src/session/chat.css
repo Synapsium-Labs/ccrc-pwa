@@ -86,6 +86,19 @@
 .chat-title-text:focus-visible { outline-offset: -2px; }
 .chat-title:has(> .chat-title-text[aria-expanded='true']) { white-space: normal; }
 .chat-title > .chat-title-text[aria-expanded='true'] { overflow-wrap: anywhere; }
+/* THE TITLE'S HIT AREA ON A TOUCH SCREEN (desktop polish wave 231, carry G4 of the header wave's review): the button is one
+   line of `--fs-base` at `--lh-tight`, about 18.75 px, under the 44 px tap rule. Its hit area grows, not the drawn header:
+   equal padding and negative margin on the heading, the box that clips the title, and on the button, so neither box moves
+   anything around it and the button fills the heading's padding box. Up by the 4 px row gap to the doors row (Instrument
+   below 900 px; nothing is lost where there is more room above), down into the header's 12 px bottom padding. The heading
+   and the button keep their baselines: the padding and the margin cancel above the text. */
+@media (pointer: coarse) {
+  .chat-title,
+  .chat-title > .chat-title-text {
+    padding-block: var(--sp-1) var(--sp-3);
+    margin-block: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-3));
+  }
+}
 /* The crumb is the project, drawn before the session's title (desktop polish
    T3c, D-6333) and secondary to it: same line, lighter ink. Since desktop polish
    wave 219 (the console visual polish's session pilot) it is metadata in size
