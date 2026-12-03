@@ -14,7 +14,7 @@
 // THE PAGE'S CHOICES: each toggle is also kept in a module value, as `stripExpanded.ts` keeps its one, and forgotten when a
 // write takes and storage reads back (storage then holds them), or when another tab writes the key. They answer in two
 // cases only. (1) Storage is unreadable: a section reads this page's choice if it made one, else its default, so a private
-// window still folds for the visit, even when its writes take. (2) A write was REFUSED (reads still working): storage then
+// window still folds for the visit, even when its writes take or another tab writes the key. (2) A write was REFUSED (reads still working): storage then
 // holds a stale word, so this page's choices since its last write that took are authoritative over it until another tab
 // writes the key (a `storage` event, which forgets them) or a later write of this page succeeds. Otherwise storage wins, so
 // a fold another tab stored is followed.
@@ -65,8 +65,11 @@ export function setSectionFolded(id: FoldableSection, folded: boolean): void {
 }
 
 /** Another tab wrote the key: its word is the newest, so this page's choices since its last write that took are
- *  forgotten with the refused flag, and a later refused write of this page never re-applies them over that word. */
+ *  forgotten with the refused flag, and a later refused write of this page never re-applies them over that word. Not
+ *  while storage reads throw (case (1) above): its word cannot be read to follow, and the page's choices are all there is
+ *  to read, so forgetting them would snap every section back to its default (wave 223, review 4699 C4). */
 function heardAnotherTab(): void {
+  if (stored() === UNREADABLE) return;
   writeRefused = false;
   pageChoices = {};
 }
