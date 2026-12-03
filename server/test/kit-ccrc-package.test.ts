@@ -14,6 +14,7 @@ import { launchRowOf } from '../src/continuity/launchProfile.js';
 
 const ROOT = path.resolve(__dirname, '../..');
 const DEF_FILE = path.join(ROOT, 'ccd/lib/kit-ccrc.json');
+const MCP_FILE = path.join(ROOT, 'ccd/kit/ccrc-mcp.mjs');
 const CCRC_TEXT = fs.readFileSync(path.join(ROOT, 'ccd/ccrc'), 'utf8');
 const DOCTOR_TEXT = fs.readFileSync(path.join(ROOT, 'ccd/ccrc-doctor-checks'), 'utf8');
 
@@ -73,6 +74,8 @@ function rig(): Rig {
   const tree = path.join(home, 'boxtree');
   fs.mkdirSync(path.join(tree, 'ccd/lib'), { recursive: true });
   fs.copyFileSync(DEF_FILE, path.join(tree, 'ccd/lib/kit-ccrc.json'));
+  fs.mkdirSync(path.join(tree, 'ccd/kit'), { recursive: true });
+  fs.copyFileSync(MCP_FILE, path.join(tree, 'ccd/kit/ccrc-mcp.mjs'));
   const reg = path.join(home, '.cc-sessions');
   for (const t of SIX) {
     fs.mkdirSync(path.join(reg, t, 'sub'), { recursive: true });
@@ -206,6 +209,42 @@ describe('_inst_kit_ccrc: the ccrc package staged in a fixture HOME', () => {
     expect(res.code).toBe(1);
     expect(res.stderr).toContain('kit-ccrc.json');
     expect(fs.existsSync(path.join(r.reg, 'kit'))).toBe(false);
+  });
+
+  // Kit W4, Task 11: the package carries the credential gateway's tool server and the `.mcp.json` that names it `ccrc`, and both
+  // are hashed content, so the version moves when either does.
+  it('stages bin/ccrc-mcp.mjs byte for byte and a .mcp.json naming the server ccrc at the plugin root', () => {
+    const r = rig();
+    expect(run(r).code).toBe(0);
+    const vdir = path.join(pkgRoot(r), currentOf(r).trim());
+    expect(fs.readFileSync(path.join(vdir, 'bin', 'ccrc-mcp.mjs'), 'utf8')).toBe(fs.readFileSync(MCP_FILE, 'utf8'));
+    const mcp = JSON.parse(fs.readFileSync(path.join(vdir, '.mcp.json'), 'utf8')) as { mcpServers: Record<string, { command: string; args: string[] }> };
+    expect(Object.keys(mcp.mcpServers)).toEqual(['ccrc']);
+    expect(mcp.mcpServers['ccrc']!.command).toBe('node');
+    expect(mcp.mcpServers['ccrc']!.args).toEqual(['${CLAUDE_PLUGIN_ROOT}/bin/ccrc-mcp.mjs']);
+  });
+
+  it('a change to the tool server makes a new version and keeps the old one whole', () => {
+    const r = rig();
+    expect(run(r).code).toBe(0);
+    const v = currentOf(r).trim();
+    const oldBytes = hashTree(path.join(pkgRoot(r), v));
+    fs.appendFileSync(path.join(r.tree, 'ccd/kit/ccrc-mcp.mjs'), '// changed\n');
+    expect(run(r).code).toBe(0);
+    const v2 = currentOf(r).trim();
+    expect(v2).not.toBe(v);
+    expect(hashTree(path.join(pkgRoot(r), v))).toEqual(oldBytes);
+    expect(fs.readFileSync(path.join(pkgRoot(r), v2, 'bin', 'ccrc-mcp.mjs'), 'utf8')).toMatch(/\/\/ changed\n$/);
+  });
+
+  it('a tree without the tool server dies naming it, makes no version directory and leaves no stage', () => {
+    const r = rig();
+    fs.rmSync(path.join(r.tree, 'ccd/kit/ccrc-mcp.mjs'));
+    const res = run(r);
+    expect(res.code).toBe(1);
+    expect(res.stderr).toContain('ccd/kit/ccrc-mcp.mjs');
+    expect(fs.readdirSync(pkgRoot(r)).filter((n) => /^[0-9a-f]{12}$/.test(n))).toEqual([]);
+    expect(strays(r)).toEqual([]);
   });
 
   it('INST_ROLE=server writes nothing', () => {

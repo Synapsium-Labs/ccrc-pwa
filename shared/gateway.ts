@@ -23,6 +23,14 @@ export const GATEWAY_SERVICES: Readonly<Record<GatewayService, { package: string
   linear: { package: 'ccrc-linear' },
 };
 
+/** The service packages' names, derived from the table: what a layer may name beside the store's packages. */
+export const GATEWAY_SERVICE_PACKAGES: readonly string[] = (Object.keys(GATEWAY_SERVICES) as GatewayService[]).map((s) => GATEWAY_SERVICES[s].package);
+/** True when a name is a gateway service's package. The kit carries it as an ordinary entry at version `builtin` with `builtin:
+ *  false` (that flag is the `ccrc` package's alone, and the kit digest hashes it on both sides); ccd composes no plugin directory for it. */
+export const isGatewayServicePackage = (name: string): boolean => GATEWAY_SERVICE_PACKAGES.includes(name);
+/** The version a service package's entry carries. */
+export const GATEWAY_SERVICE_VERSION = 'builtin';
+
 // ─── Tools ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** The Linear verbs, as the gateway names them. L0 imports no server code, so the gateway declares the thirteen names itself;

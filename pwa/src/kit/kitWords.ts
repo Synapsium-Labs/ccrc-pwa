@@ -11,6 +11,7 @@
 // layer or the preview's expectation and the door answers. What is here is reading: the three answers whole or not at all, the rows'
 // order, the picker's choices and the sentences.
 import { FLEET_ROLE_NAMES } from '../../../shared/fleetRoles';
+import { GATEWAY_SERVICE_PACKAGES, isGatewayServicePackage } from '../../../shared/gateway';
 import {
   CCRC_PACKAGE_STATES, KIT_CCRC_PACKAGE, KIT_LAUNCH_WORDS, KIT_REFUSALS, KIT_SOURCE_KINDS, reviveKitLaunchView, reviveKitPinView, roleLayersHeldOf, type DriftCcrcPackage, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEntry, type KitLayer,
   type KitLaunchView, type KitLaunchWord, type KitPackage, type KitPackageParts, type KitPinCheck, type KitPinView, type KitRefusal, type KitSeedAnswer, type KitSource, type KitSourceKind,
@@ -57,6 +58,7 @@ export const KIT_WORDS = {
   untrustedSource: (source: string) => `Its source, ${source}, is not trusted yet: press Trust on that source below, or a session given this package is refused its kit.`,
   noMarketplace: 'It names no marketplace, so its source cannot be trusted from this screen, and a session given this package is refused its kit.',
   notTrustedMark: 'source not trusted',
+  gatewayServiceMark: 'gateway service',
   addChoose: 'Add a package…',
   add: 'Add',
   remove: 'Remove',
@@ -238,6 +240,7 @@ export const KIT_LAUNCH_WORD_TEXT: Readonly<Record<KitLaunchWord, string>> = {
   'kit-flags-conflict': 'its launch profile already sets where settings and plugins load from',
   'home-instructions-dropped': 'its home\'s own instructions file would not be read, so it was not started',
   'home-instructions-unreadable': 'its account\'s own instructions file could not be read whole, so it was not started',
+  'launch-credential-unwritten': 'the fleet box could not write its launch credential, so it was not started; the next start tries again',
 };
 
 /** The server's re-measure of a pin against the route it was minted from, in words; `holds` says nothing more. */
@@ -330,12 +333,17 @@ export function layerNoticesOf(names: readonly string[], store: readonly KitPack
 }
 
 /** The picker's choices: store packages not already in the layer, never the built-in `ccrc` and never a package that names no
- *  marketplace (its source can never be trusted from this screen), sorted. A package of an untrusted source is offered, marked. */
+ *  marketplace (its source can never be trusted from this screen), plus the gateway's service packages (built in, held by no store,
+ *  labelled "gateway service"), sorted. A package of an untrusted source is offered, marked. */
 export function addChoicesOf(store: readonly KitPackage[], inLayer: readonly string[], sources: readonly KitSource[]): { name: string; label: string }[] {
   const held = new Set(inLayer);
-  return store.filter((p) => p.name !== KIT_CCRC_PACKAGE && !held.has(p.name) && trustOf(p, sources) !== 'no-marketplace')
-    .map((p) => ({ name: p.name, label: trustOf(p, sources) === 'trusted' ? p.name : `${p.name} (${KIT_WORDS.notTrustedMark})` }))
-    .sort((a, b) => compare(a.name, b.name));
+  const services = GATEWAY_SERVICE_PACKAGES.filter((n) => !held.has(n)).map((n) => ({ name: n, label: `${n} (${KIT_WORDS.gatewayServiceMark})` }));
+  return [
+    // A service package is built in: the server reads its name before the store's, so a store row of the same name is not offered twice.
+    ...store.filter((p) => p.name !== KIT_CCRC_PACKAGE && !isGatewayServicePackage(p.name) && !held.has(p.name) && trustOf(p, sources) !== 'no-marketplace')
+      .map((p) => ({ name: p.name, label: trustOf(p, sources) === 'trusted' ? p.name : `${p.name} (${KIT_WORDS.notTrustedMark})` })),
+    ...services,
+  ].sort((a, b) => compare(a.name, b.name));
 }
 
 /** The roles whose stored layers the seed would not run over (A4). The preview's `roleLayersHeld` when it is in hand; else, while the

@@ -172,14 +172,23 @@ describe('the managed account deny file (D-6202)', () => {
     expect(anyRule('Read', { file_path: '~/.cc-sessions/.doorstep' })).toBeUndefined();
   });
 
+  it('the list refuses a Read of a launch\'s gateway credential, and never a read of the kit directory\'s other files (Kit W4, Task 9)', () => {
+    expect(ACCOUNT_SECRET_PATHS).toContain('~/.cc-sessions/kit/cred/**');
+    expect(anyRule('Read', { file_path: '~/.cc-sessions/kit/cred/0123-launch' })).toBe('Read(~/.cc-sessions/kit/cred/**)');
+    for (const f of ['~/.cc-sessions/kit/ccrc/current', '~/.cc-sessions/kit/run/s-1.settings.json', '~/.cc-sessions/kit/credits.md', '~/.cc-sessions/s-1.launchcred']) {
+      expect(anyRule('Read', { file_path: f }), f).toBeUndefined();
+    }
+  });
+
   it('the list refuses a write of the ccrc package, a session\'s kit route file and its pin, and never a read of them (Kit W2 PR B, Task 4)', () => {
     // the package store (`~/.ccrc/kit`) is the fourth: a live launch passes its packages to Claude Code as plugin directories (review 4464, A3)
-    for (const rule of ['~/.cc-sessions/kit/**', '~/.cc-sessions/*.kit', '~/.cc-sessions/*.kitpin', '~/.ccrc/kit/**']) {
+    // a launch's credential digest record (`<id>.launchcred`, Kit W4) is written as a pin is, by ccd alone
+    for (const rule of ['~/.cc-sessions/kit/**', '~/.cc-sessions/*.kit', '~/.cc-sessions/*.kitpin', '~/.cc-sessions/*.launchcred', '~/.ccrc/kit/**']) {
       expect(ACCOUNT_WRITE_DIRS, rule).toContain(rule);
       expect(ACCOUNT_DENY_RULES, rule).toContain(`Edit(${rule})`);
       expect(ACCOUNT_DENY_RULES, rule).not.toContain(`Read(${rule})`);
     }
-    for (const f of ['~/.cc-sessions/kit/ccrc/x', '~/.cc-sessions/s-1.kit', '~/.cc-sessions/s-1.kitpin', '~/.ccrc/kit/pkg-a/v1/x']) {
+    for (const f of ['~/.cc-sessions/kit/ccrc/x', '~/.cc-sessions/s-1.kit', '~/.cc-sessions/s-1.kitpin', '~/.cc-sessions/s-1.launchcred', '~/.ccrc/kit/pkg-a/v1/x']) {
       for (const tool of ['Edit', 'Write', 'MultiEdit']) expect(anyRule(tool, { file_path: f }), `${tool} ${f}`).toMatch(/^Edit\(~\/\.(?:cc-sessions|ccrc\/kit)\//);
       expect(anyRule('Read', { file_path: f }), `Read ${f}`).toBeUndefined();
     }
