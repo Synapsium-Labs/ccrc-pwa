@@ -17,10 +17,11 @@ import { ConfirmItsYou } from '../accounts/ConfirmItsYou';
 import { useStepUp, type StepUpDeps } from '../accounts/useStepUp';
 import { saveBytes } from '../docs/objectUrls';
 import { api } from '../lib/api';
+import { refusalText } from '../lib/refusalWords';
 import { ApiError } from '../lib/apiError';
 import { navigate } from '../lib/router';
 import { FlowDiagram } from './FlowDiagram';
-import { FLOW_SUPERSEDED_NOTE, flowGateText, flowStepNote } from './flowWords';
+import { FLOW_PUBLISH_REREAD_TEXT, flowGateText, flowStepNote } from './flowWords';
 import './flows.css';
 import {
   EDITABLE_KINDS, KIND_WORD, addOutcome, addStepAfter, flowFileName, moveBlock, outlineOrder, protocolNote, removeOutcome,
@@ -228,9 +229,10 @@ function FlowEditor(p: { readonly id: number; readonly stepUpDeps: StepUpDeps })
       if (outcome === 'step-up') setNote(flowStepNote('Publish'));
       else { setNote(`Published as version ${version}.`); refresh('Published'); }
     } catch (e) {
-      if (e instanceof ApiError && e.message === 'superseded') {
+      const reread = refusalText(e, FLOW_PUBLISH_REREAD_TEXT);
+      if (reread !== null) {
         // The stored draft is not the one on screen: say so and read it again, so what is published next is what is shown.
-        setNote(FLOW_SUPERSEDED_NOTE);
+        setNote(reread);
         setBusy(false);
         load();
         return;

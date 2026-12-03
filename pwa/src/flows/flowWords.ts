@@ -27,6 +27,10 @@ export const flowStepNote = (act: string): string => `Nothing changed yet. Confi
 export const FLOW_SUPERSEDED_NOTE =
   'Not published: the draft changed since this page read it. It has been read again; check it, then publish.';
 
+/** The publish refusals the editor answers by reading the draft again, keyed by code for `refusalText` (ARCH-13b: never a
+ *  literal comparison of the code). */
+export const FLOW_PUBLISH_REREAD_TEXT: Readonly<Record<'superseded', string>> = { superseded: FLOW_SUPERSEDED_NOTE };
+
 /** A movable step's accessible name: the step's own text (its kind, whether it is ccrc's locked one, its title and its role),
  *  then how to move it. The button's name replaces its children's text, so everything the step shows is said here. */
 export function stepButtonName(b: Pick<FlowBlock, 'kind' | 'title' | 'role'>): string {
