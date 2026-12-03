@@ -1096,4 +1096,6 @@ The design wave defined none. Each build wave defines the numbers issued for it.
   - The box decided empty with nothing else standing removes the key; a draft written on the new version is that version's, and
     going back to the old version applies the same rule the other way.
   Pinned in `docs-comments-words.test.ts` ("a draft across versions of the document") and `docs-comments-sheet.test.tsx` (case
-  (c), seven cases through `DocComments`). A draft under the older key, the one that named the commit, is not read.
+  (c), seven cases through `DocComments`). A draft under the older key, the one that named the commit, is not read. Documents
+  the amendment touches: D-9264 above, SC5.4's interface lines, and two sentences of the README's section-comments paragraph
+  (what a new commit keeps, and the warning across it), changed with the consent of the run that held the README.
