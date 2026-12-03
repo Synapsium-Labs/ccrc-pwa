@@ -362,7 +362,7 @@ Each row is measured red, then restored from a saved copy. The failing count is 
 | W88-M25 | `branchFallback.ts` (`boundedReason`) | shallow and unmeasured swapped in the reason order | `docs-branch-fallback` (the precedence case); measured red by the second review |
 | W88-M26 | `DocsScreen.tsx` | Retry offered on a bounded reason other than an unmeasured comparison | `docs-branch-fallback-screen`; measured red by the second review |
 | W88-M27 | `policy.ts` (`docsWhereCacheable`) | an answer with an unmeasured comparison kept in the micro-cache | `docs-routes-where`; measured red by the second review |
-| W88-M28 | `policy.ts` (`whereShapeOk`) | `counts.unmeasured` not held to a whole count | `docs-source-where`; measured red by the second review |
+| W88-M28 | `policy.ts` (`whereShapeOk`) | `counts.unmeasured` not held to a whole count (the whole-count check replaced by true) | `docs-source-where` (1: the bad counts asked again with `bounded` true, where the rule that an unmeasured count is bounded cannot refuse them); measured red by the second review, then green at review round 3's tip, because round 2 F5's rule refused the bad counts on its own; measured red again in wave 90, 1 of 55 |
 | W88-M29 | `policy.ts` (`whereShapeOk`) | `shallow` not held to a boolean | `docs-source-where`; measured red by the second review |
 | W88-M30 | `DocsScreen.tsx` | the missing where route shown with the standing "predates" sentence (the line before review fix round 2) | `docs-branch-fallback-screen` (1); measured red in this round |
 

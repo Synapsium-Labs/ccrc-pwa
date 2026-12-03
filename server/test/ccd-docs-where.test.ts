@@ -406,10 +406,13 @@ describe('docs-where: the bounds (spec 5)', () => {
     expect(w.bounded).toBe(false);
   });
 
-  // F2: a name whose two sides differ and whose relation was NOT measured (a shallow repository, a git call that ran out) is
-  // still listed by what the ref view serves (the local side), but the answer says it could not be sure of that side.
-  /** A name whose sides differ: the local side lacks the path, the origin side carries it. The ref view serves the local
-   *  side when the relation cannot be told, so the name is not listed; a measured relation (origin ahead) would serve origin. */
+  // F2: a name whose two sides differ and whose relation was NOT measured (a shallow repository, a git call that ran out)
+  // makes the answer bounded. In a shallow repository the ref view cannot compare either and serves the local side, so the
+  // name is listed by that side; in any other it compares again and may serve either side, so the name is listed only when
+  // both sides carry the path.
+  /** A name whose sides differ: the local side lacks the path, the origin side carries it. A measured relation (origin
+   *  ahead) serves origin, so the name is listed. Unmeasured it is not: a shallow repository serves the local side, which
+   *  lacks it, and in any other not both sides carry it. */
   function originCarriesOnly(dir: string): void {
     const l = child(dir, mainOf(dir), [], T0 + 5);
     setRefs(dir, 'branch-a', l, child(dir, l, [add('x.md')], T0 + 6));
@@ -423,7 +426,7 @@ describe('docs-where: the bounds (spec 5)', () => {
     expect(w).toMatchObject({ bounded: false, shallow: false, counts: { sides: 1, unmeasured: 0 } });
   });
 
-  it('unmeasured: a merge-base that ran out is counted, the answer is bounded, and the local side decides (not listed)', () => {
+  it('unmeasured, not shallow: a merge-base that ran out is counted, the answer is bounded, and the name is not listed (not both sides carry)', () => {
     const dir = twoProjects();
     originCarriesOnly(dir);
     const w = unitWhere(runsOut('merge-base')) as Where;

@@ -49897,8 +49897,9 @@ def verb_where(ctx, a):
     commit-peeling refs the bare grammar admits (so `checked < refs` is exactly the ref bound), and `unaddressable` the
     ones it drops, beside it. A last-touch read that fails without running out is a null `touched` and `bounded`, as one
     that runs out is: the carrier is still listed, only its order is the tip's. `counts.unmeasured` counts the two-sided
-    names whose relation could not be told (a shallow repository, a bound that ran out): the local side is listed then,
-    as the ref view serves it, and the answer is `bounded`; `shallow` says which of those reasons stood."""
+    names whose relation could not be told (a shallow repository, a bound that ran out), and the answer is `bounded`. In a
+    shallow repository the local side is listed, as the ref view serves it there; in any other, the name is listed only
+    when both sides carry the path, since the ref view compares again. `shallow` says which of those reasons stood."""
     dl = Deadline(HELPER_DEADLINE_S[ctx.verb])
     repo = discover(ctx, a.project, dl)
     spec_path = SECTIONS[a.section] + '/' + a.path

@@ -133,7 +133,8 @@ and the helper passes that path as a value, never as a pathspec. It writes nothi
    sides carry the path: either side it serves then opens. A name `origin/<rest>` with no local branch of that whole name is
    served as the ref view serves it: origin's branch `<rest>`, when that peels to a commit. A name whose served side does
    not carry the path is dropped. So every listed name, opened as `?ref=<name>`, serves a commit that has the path and
-   that the ref view opens, and an empty list after an unmeasured check reads as unmeasured, never as absent.
+   that the ref view opens, as long as the ref view's own comparison measures what the lookup's did; the one exception is
+   recorded under §5's refs row. An empty list after an unmeasured check reads as unmeasured, never as absent.
 6. **Last touch.** For the newest `DOCS_WHERE_MAX_TOUCH` listed rows by tip, one `log -1 --format=%ct <commit>` of the
    path. The verb runs it with git's literal pathspecs (`--literal-pathspecs`, so `*` or `:(` match only themselves),
    after `--`. A row left unread has `touched: null`. When the helper's deadline is spent during this step, the
@@ -278,7 +279,7 @@ banner.
 
 | Bound | Value | What the person sees at the bound |
 |---|---|---|
-| Refs checked (`DOCS_WHERE_MAX_REFS`) | 4,000, newest tips first (this repository: 1,422) | Not found, plus "Docs checked the newest {checked} of the repository's {refs} branch refs (a branch both here and on origin counts twice)." The numbers count refs, so a branch with a local and an origin copy is two of them. A known window, not closed in this wave: when the refs are cut, a name's two sides are built from the checked refs only, while the ref view reads every ref, so a listed name can open the side that was not checked; it needs more than 4,000 branch refs in one project, and a follow-up reads a listed name's sides exactly when the read was cut |
+| Refs checked (`DOCS_WHERE_MAX_REFS`) | 4,000, newest tips first (this repository: 1,422) | Not found, plus "Docs checked the newest {checked} of the repository's {refs} branch refs (a branch both here and on origin counts twice)." The numbers count refs, so a branch with a local and an origin copy is two of them. A known window, not closed in this wave: when the refs are cut, a name's two sides are built from the checked refs only, while the ref view reads every ref, so a listed name can open the side that was not checked; it needs more than 4,000 branch refs in one project, and a follow-up reads a listed name's sides exactly when the read was cut. A second accepted window, for any number of refs (amended by wave 90): the lookup measures a name as behind and lists origin's side, then the ref view's own comparison runs out under its own bound and serves the local side, which lacks the page. It needs two comparisons of one pair to disagree across a 2 s bound. The landing then says the lookup named that branch and offers Retry, which reads the same ref view again (§2.3) |
 | The probe, worst case measured | A path 768 of the 1,422 tips carry: 35 ms (a path one tip carries: 40 ms) | Nothing |
 | Default carries (step 4) | Carriers not computed: `carriers: null`, `skipped: 'default-carries'` | Case 2 opens the default view. Case 1 shows today's view, whose Refresh re-lists |
 | Ancestry checks (`DOCS_WHERE_MAX_SIDES`) | 16, in tip order, only for two-sided names whose sides differ. Here 39 names have two sides and 9 differ: 220 ms for all 9 | Past 16: the answer is `bounded`. Rows already held still open; with none held, the line |

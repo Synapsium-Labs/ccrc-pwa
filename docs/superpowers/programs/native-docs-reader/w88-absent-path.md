@@ -94,7 +94,7 @@ The second review found one more place where a listed name might not open, and s
 
 | Item | What it became |
 |---|---|
-| F1 | Outside a shallow repository, a name whose comparison was not measured is listed only when both its sides carry the page, because the ref view compares again and may serve either side. The review's fixture is a case (local carries, origin is a child that removes it, the comparison runs out), with a case where both carry and are still listed (W88-M17, W88-M18) |
+| F1 | Outside a shallow repository, a name whose comparison was not measured is listed only when both its sides carry the page, because the ref view compares again and may serve either side. The review's fixture is a case (local carries, origin is a child that removes it, the comparison runs out: W88-M17), beside a case where both carry and are still listed, which has no row of its own, and the shallow case where only the local side carries and is still listed (W88-M18) |
 | F2 | Not fixed here, by ruling: the spec's refs row states the window past the 4000-ref cut; the coordinator filed the follow-up |
 | F3 | M5 is a real row: a case with a 195-character rest after `origin/` |
 | F4 | Two names whose first seven characters are not `origin/` (`originx`, and seven other letters) pin the arm's prefix test (W88-M20, W88-M21) |
@@ -137,4 +137,9 @@ The fix reaches people only when the fleet box, and then the server box, run the
 | `b94e368244` | review round 2, F3 to F5: the shape check believes ccd's bounded rule; its name and prefix checks pinned |
 | `f6db031859` | review round 2, F6 and F8: the no-route line, and no Retry on the refs cut |
 | `f6e9a126cd` | review round 2, F1: an unmeasured comparison lists a name only when both sides carry |
-| (head) | review round 2, F2 and F7: the documents and the waiver follow the tip |
+| `21082b73cb` | review round 2, F2 and F7: the documents and the waiver follow the tip |
+| `a2175d5a5b` | main merged for round 2 |
+| `a98d662607` | main merged again for round 2, after wave 87 landed |
+| `e85aa137b3` | the head: the ccd growth waiver at 207, measured |
+
+The wave merged as `81d825429c`.
