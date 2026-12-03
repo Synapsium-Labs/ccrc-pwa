@@ -270,6 +270,7 @@ scanned for an at-sign between word characters: three files match (`ccd/ccd`, `c
 | F10 | §5's Met drops the hand check of the fleet box's secret slots; §4 names the follow-up `kit-oauth-slot-locality` |
 | F11 | The plan's Task 11 says what the loop does: the last cut-short 128+n, from 127 (§2a) |
 | F12 | A typo in `ccrc-mcp.mjs`'s comment |
+| Fast run | F12 changed the staged `ccrc` package, so its 12-hex version, and on CI the new version sorted after the `current` file. `delegation-rig-w0`'s kit-w4 case took the first non-dot entry of the package root in sorted order as the version directory, so it picked `current` and found no `bin/ccrc-mcp.mjs`. The fix is run 4796's (overlord wave 311, peer packet 48539), carried byte-identical so it merges with theirs either way: the case reads the version directory from the `current` file the install spine writes |
 
 **Mutants,** each made with the file tools, run, and undone byte-exact:
 - F2: the review's mutant 3 (`^https?://(?:[^/@]*@)?…`) turns `ccd-kit-homes` red, 1 of 171. Each half alone reds the
