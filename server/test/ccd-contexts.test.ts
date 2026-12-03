@@ -184,7 +184,9 @@ describe('ccd cross-context references: the ratchet (D-6054)', () => {
       '_plat_mv_notdir', '_plat_ln_swap', '_plat_ctime', '_plat_mtime', '_plat_size', '_plat_btime', '_plat_devino',
       '_plat_bytes', '_plat_epoch_ms', '_plat_workdirid_pane', '_plat_cp_replace', '_plat_mktemp', '_plat_mktemp_d', '_plat_mode',
       '_plat_date_to_epoch', '_plat_sha256', '_plat_sha256_check', '_plat_uuid', '_plat_ppid', '_plat_cgroup',
-      '_plat_timeout', '_plat_timeout_capability', '_plat_timeout_strict', 'die', '_json_str', '_fmt_eta', '_now_s_to',
+      // `_ccd_proved_name` and `_ccd_names` (rebrand phase 3 C1.1): the command names a remedy prints, asked by every
+      // context's remedy beside its `die`, so they are kernel helpers as `die` is.
+      '_plat_timeout', '_plat_timeout_capability', '_plat_timeout_strict', 'die', '_ccd_proved_name', '_ccd_names', '_json_str', '_fmt_eta', '_now_s_to',
       '_now_s', '_file_read_to',
     ]);
   });

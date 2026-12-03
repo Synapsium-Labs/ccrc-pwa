@@ -9,7 +9,7 @@
  *   3. the roster card (`ccd/lib/roster-card.jq`), which takes the client's name the same way;
  *   4. the client's hints (`ccd/ccrc-api`), through its usage text;
  *   5. the direct entry's two remedies (`ccd/ccd-entry.py`), rendered into a fixture install;
- *   6. ccd's remedies (`ccd/ccd`), from the tree and from a body outside it.
+ *   6. ccd's remedies (`ccd/ccd`), from the tree and from a body outside it, which asks only a decider beside it.
  * Each describe holds the five verdicts (ours, foreign, absent, stale, unmeasured) or the decider's failures, so deleting a
  * renderer's fallback is red here (the mutation rows are in `docs/superpowers/programs/overlord/rebrand-phase-3-agent.md`).
  *
@@ -21,6 +21,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mkTmp } from './tmpHelpers.js';
+import { spawnSyncGroup } from './spawnGroup.js';
 import { CCD, ghContainedEnv, installDirectEntry, seedAccountsSh } from './ccdWsHelpers.js';
 
 const CCD_DIR = path.resolve(__dirname, '../../ccd');
@@ -89,7 +90,7 @@ function childDeny(hook: string, command: string): string {
   fs.writeFileSync(path.join(reg, `${CHILD}.generation`), GENERATION);
   fs.writeFileSync(path.join(reg, `${CHILD}.child`), '7');
   const payload = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: '/srv/work/project-a' });
-  const r = spawnSync('bash', [hook], {
+  const r = spawnSyncGroup('bash', [hook], {
     input: payload, encoding: 'utf8', timeout: 60_000,
     env: { ...process.env, HOME: home, PATH: PATH(), TMUX_PANE: `%${CHILD}`, CLAUDE_CODE_SESSION_ID: 'uuid-1', CLAUDE_PID: '4242',
       CCRC_SESSION_GENERATION: GENERATION },
@@ -198,7 +199,7 @@ describe('2. the mail hold prints the names the hook passes, and the old names f
     fs.writeFileSync(path.join(reg, `${id}.mailhold`), `${Math.floor(Date.now() / 1000) + 300}:coordinator.42`);
     const fire = (): string => {
       const payload = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: home, session_id: 'uuid-1' });
-      const r = spawnSync('bash', [HOOK], { input: payload, encoding: 'utf8', timeout: 60_000,
+      const r = spawnSyncGroup('bash', [HOOK], { input: payload, encoding: 'utf8', timeout: 60_000,
         env: { ...process.env, HOME: home, PATH: PATH(), TMUX_PANE: `%${id}`, CLAUDE_CODE_SESSION_ID: 'uuid-1', CLAUDE_PID: '4242', CCRC_SESSION_GENERATION: GENERATION } });
       expect(r.status).toBe(0);
       return String((JSON.parse(r.stdout.trim()) as { hookSpecificOutput: { additionalContext?: string } }).hookSpecificOutput.additionalContext ?? '');
@@ -250,7 +251,7 @@ describe('3. the roster card names the client its caller proved', () => {
       const sid = '00000000-0000-4000-8000-000000000001';
       const payload = JSON.stringify({ session_id: sid, transcript_path: path.join(home, 'cfg', `${sid}.jsonl`), cwd: home,
         hook_event_name: 'SessionStart', source: 'compact', prompt_id: 'p1' });
-      const r = spawnSync('bash', [HOOK], { input: payload, encoding: 'utf8', timeout: 60_000,
+      const r = spawnSyncGroup('bash', [HOOK], { input: payload, encoding: 'utf8', timeout: 60_000,
         env: { ...process.env, HOME: home, PATH: PATH(), TMUX_PANE: `%${ME}`, CLAUDE_CODE_SESSION_ID: sid, CLAUDE_PID: '4242', CCRC_SESSION_GENERATION: GENERATION } });
       expect(r.status).toBe(0);
       const line = r.stdout.split('\n').find((l) => l.length > 0) ?? '{}';
@@ -267,7 +268,7 @@ describe('3. the roster card names the client its caller proved', () => {
 // ── 4. the client's hints ──────────────────────────────────────────────────────────────────────────────────────────────
 /** The client's usage text, its first line: `<name> <group> <verb> …`. */
 function usageHead(client: string): string {
-  const r = spawnSync('bash', [client, '--help'], { encoding: 'utf8', timeout: 60_000, env: { ...process.env, HOME: home, PATH: PATH() } });
+  const r = spawnSyncGroup('bash', [client, '--help'], { encoding: 'utf8', timeout: 60_000, env: { ...process.env, HOME: home, PATH: PATH() } });
   expect(r.status).toBe(0);
   return r.stderr.split('\n')[0] ?? '';
 }
@@ -302,11 +303,13 @@ describe('4. the client names itself by the proved name in its hints', () => {
 });
 
 // ── 5. the direct entry's remedies ─────────────────────────────────────────────────────────────────────────────────────
+/** The launcher's env: the fixture HOME, with systemd and tmux poisoned like ccd's own (its body is ccd's script). */
+const entryEnv = (): NodeJS.ProcessEnv => ghContainedEnv(home, { ...process.env, HOME: home, PATH: PATH() }, { systemd: true, tmux: true });
 /** A fixture install of the launcher pair whose body is then removed: the launcher's `body-absent` refusal. */
 function bodyAbsent(): string {
   const de = installDirectEntry(home, { body: '#!/usr/bin/env bash\nexit 0\n' });
   fs.rmSync(de.body);
-  const r = spawnSync(de.entry, ['version'], { encoding: 'utf8', timeout: 60_000, env: { ...process.env, HOME: home, PATH: PATH() } });
+  const r = spawnSyncGroup(de.entry, ['version'], { encoding: 'utf8', timeout: 60_000, env: entryEnv() });
   expect(r.status, 'the launcher refuses with its own status').toBe(125);
   return r.stderr;
 }
@@ -314,7 +317,7 @@ function bodyAbsent(): string {
 function bodyChanged(): string {
   const de = installDirectEntry(home, { body: '#!/usr/bin/env bash\nexit 0\n' });
   fs.writeFileSync(de.body, '#!/usr/bin/env bash\nexit 1\n');
-  const r = spawnSync(de.entry, ['version'], { encoding: 'utf8', timeout: 60_000, env: { ...process.env, HOME: home, PATH: PATH() } });
+  const r = spawnSyncGroup(de.entry, ['version'], { encoding: 'utf8', timeout: 60_000, env: entryEnv() });
   expect(r.status).toBe(125);
   return r.stderr;
 }
@@ -344,7 +347,7 @@ describe('5. the direct entry names ccrc by the proved name in its two remedies'
 // ── 6. ccd's remedies ──────────────────────────────────────────────────────────────────────────────────────────────────
 /** ccd from `body` (the tree's by default) in the fixture HOME, systemd and tmux poisoned: its exit and stderr. */
 function ccdRun(args: string[], body: string = CCD): { status: number | null; stderr: string } {
-  const r = spawnSync('bash', [body, ...args], {
+  const r = spawnSyncGroup('bash', [body, ...args], {
     encoding: 'utf8', timeout: 60_000,
     env: ghContainedEnv(home, { ...process.env, HOME: home, PATH: PATH() }, { systemd: true, tmux: true }),
   });
@@ -379,19 +382,29 @@ describe('6. ccd names ccd and ccrc by the proved names in its remedies', () => 
     expect(r.stderr).toBe(`ccd: no registry for 'nobody' (run ${v === 'ours' ? 'ovd' : 'ccd'} start first)\n`);
   });
 
-  it('a body outside a tree asks the box tree\'s decider', () => {
+  // ccd names the box tree on no line of code (the versioned tree's audit, row 7), so it asks the decider beside its own
+  // file and no other: an installed body with none beside it keeps the old names, though the box tree holds one.
+  it('a body outside a tree asks the decider beside it', () => {
+    const b = installedCcd();
+    seedAccountsSh(home);
+    stand('ccd', 'ovd', 'ours');
+    fs.copyFileSync(DECIDER, path.join(path.dirname(b), 'ccrc-second-names'));
+    expect(ccdRun(['ensure', 'nobody'], b).stderr).toContain('(run ovd start first)');
+  });
+
+  it('a body outside a tree never asks the box tree\'s decider: the old name, though ovd is ours there', () => {
     const b = installedCcd();
     seedAccountsSh(home);
     stand('ccd', 'ovd', 'ours');
     fs.copyFileSync(DECIDER, boxTreeDecider());
-    expect(ccdRun(['ensure', 'nobody'], b).stderr).toContain('(run ovd start first)');
+    expect(ccdRun(['ensure', 'nobody'], b).stderr).toBe('ccd: no registry for \'nobody\' (run ccd start first)\n');
   });
 
   it.each(BROKEN)('%s leaves ccd though ovd is ours', (_name, plant) => {
     const b = installedCcd();
     seedAccountsSh(home);
     stand('ccd', 'ovd', 'ours');
-    if (plant) plant(boxTreeDecider());
+    if (plant) plant(path.join(path.dirname(b), 'ccrc-second-names'));
     expect(ccdRun(['ensure', 'nobody'], b).stderr).toBe('ccd: no registry for \'nobody\' (run ccd start first)\n');
   });
 });

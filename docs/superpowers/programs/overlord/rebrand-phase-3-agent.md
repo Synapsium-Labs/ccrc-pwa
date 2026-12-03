@@ -18,11 +18,11 @@ through the product's own helper.
 | The jq builders (`ccd/lib/mail-hold.jq`, `ccd/lib/roster-card.jq`) | take the names as arguments from the hook (`$a.api`, `$a.ccd`; `roster_card`'s fourth argument `$api`) | never: they do not run the decider | an argument that is not a string of `[a-z-]` |
 | The client (`ccd/ccrc-api`) | `api_name` sets `API_NAME` | once a run, only on a hint path (usage, the inbox's show-only and acked lines, the card's and probe's next step), bounded by `timeout` or `gtimeout` 2 | as the hook's, and with neither timeout binary on the box |
 | The direct entry (`ccd/ccd-entry.py`) | `proved_ccrc` | once, only on its two refusals (body absent, body digest), with a 2 s subprocess bound and a start-up-free environment | an exception, a non-zero exit, an answer that is not one plain name |
-| `ccd/ccd` | `_ccd_names` sets `CN_CCD`, `CN_CCRC` | once a run, only on a remedy path, bounded by `_plat_timeout 2` | as the hook's |
+| `ccd/ccd` | `_ccd_names` sets `CN_CCD`, `CN_CCRC` | once a run, only on a remedy path, bounded by `_plat_timeout 2` | as the hook's, and with no decider beside the running file |
 
-The decider is looked up beside the running file first (the tree), then at the box tree's `~/ccrc/ccd`. An installed
-copy that has neither (the hook in `~/.cc-sessions`, the client in `~/.local/bin` on a box with no tree) prints the old
-names.
+The hook, the client and the entry look for the decider beside the running file first (the tree), then at the box
+tree's `~/ccrc/ccd`. An installed copy that has neither (the hook in `~/.cc-sessions`, the client in `~/.local/bin` on a
+box with no tree) prints the old names. ccd looks beside its own file only (see `ccd-decider-beside-body-only`).
 
 ## Departures, by slug
 
@@ -37,7 +37,16 @@ names.
   name, as `ccd:` does.
 - **parsed-lines-old**: the `ccd:` prefix, `usage: ccd …`, `ccd-refusal:` and every line the server parses keep the old
   name; so do sentences that name ccd as the program acting ("ccd will not …"), the commands each file runs, the
-  history steer marker and "ccrc mail" as a noun.
+  history steer marker and "ccrc mail" as a noun. The logs keep it too: ccd's two `route-unmeasured` lines in
+  `swap.log` read as on main (the tick-diet guard pins the first, which a frozen legacy body reaches).
+- **ccd-decider-beside-body-only**: ccd asks only a decider beside its own file, found the way `_ccd_lib_load` finds the
+  library, never the box tree's: the versioned tree's audit (row 7) pins that `ccd/ccd` names the tree on no line of
+  code, and handing it the path through the environment would let an environment variable name a script it runs, which
+  the direct entry refuses by design. So ccd run from a tree names the proved command, and the installed body
+  (`~/.local/libexec/ccrc/ccd`), which has no decider beside it, keeps the old names until an installer places the
+  decider there. That is a change to `ccd/ccrc`'s install spine, outside this piece: a follow-up.
+- **kernel-rows**: `_ccd_proved_name` and `_ccd_names` are `K` rows of `ccd/contexts.tsv`, beside `die`, because every
+  context's remedy calls them; the K-row pin in `ccd-contexts` names them.
 
 ## ccd/ccd
 
@@ -49,7 +58,8 @@ Each remedy that tells a reader to run ccd or ccrc names `$CN_CCD` or `$CN_CCRC`
 only, so a run that prints no remedy never asks the decider. `_ccd_names` sits after `die()` and before the first remedy
 that needs it, and uses `_plat_timeout`, defined earlier in the file. Three pins in `ccd-route-argv` quote two of those
 lines verbatim (the route argv copy's set refusal and its unreadable-vocabulary line, and `cmd_route`'s twin of the
-second). They now quote the new text. Shellcheck reads the file as it reads main's: no new finding.
+second). They now quote the new text. Shellcheck of this file was not measured here: a run needs about 5 GiB, and the
+session's runs were stopped at its memory cap, so CI's shellcheck is the arbiter for it.
 
 The hook and the client went the same way. This run's claim on them reached its hard expiry after the edits were
 committed, and another run then claimed both. Its session measured the two diffs against its own edits (comments in
@@ -59,7 +69,9 @@ the roster card's collapse line quotes its jq spelling now, `\($c) runs list`.
 ## Mutation rows
 
 Each row was measured on `rebrand-agent-names` in a detached checkout of the branch tip, one mutation at a time, then
-restored to the tip. Green at the tip: 64 of 64.
+restored to the tip. Green at the tip: 64 of 64, and 65 of 65 after the fix round (ccd's box-tree row became two:
+the decider beside the body is asked, the box tree's is not). Row 6 was measured again after the fix round, with the
+broken deciders planted beside the body: the same two cases red.
 
 | Row | Mutation | Result |
 |---|---|---|
@@ -80,7 +92,7 @@ every run is the wrapper's local fallback.
 - The approval guard (1021) and `session-hook-approval-deny` (348), green on the final tree: deny parity unchanged.
 - `mail-hold-module` (313) and the other mail-hold suites; the client's card (12) and probe (12) suites;
   `rebrand-command-names` (17); `wsaudit`; `ownership`; `growth-check`; the direct entry's install and second-name
-  suites; and the new `rebrand-agent-names` (64), green.
+  suites; and the new `rebrand-agent-names` (64; 65 after the fix round below), green.
 - The ccd suites whose text or paths these hints touch, green: swap-refuse, crosspool, route-argv, route-fields,
   route-verb, session-verbs-dash-id, held-by, launch-profile, pool-a3-characterization, review-335-pins, helpers-pin,
   harness-integrity, roster-preamble, lifecycle-purge, actor-flags, workdirid-spawn, rows-rung-entry, hibernate,
@@ -91,8 +103,27 @@ every run is the wrapper's local fallback.
   because the local fallback has no agent packages installed; CI's typecheck is the arbiter there.
 - `ccrc-api-inbox`: 27 of 28. Its "stdout closed" case fails the same way with main's client in place of this branch's,
   so it is the box, not this change.
-- Shellcheck of the hook, the client and ccd: no finding that main does not have.
+- Shellcheck of the hook and the client: no finding that main does not have. Of ccd: unmeasured here (see above).
 
-Two hook refusals came up on the way, both on the text of a read-only call rather than its act: a probe whose command
-named a destructive workspace verb, and a search whose pattern named the garbage-collection verb's prune flag. Each
-was redone once in plain form (a variable verb against a fixture home, and a pattern file) and passed.
+The pull request's first fast run then measured seven guards red that read the tree as text and were not in the list
+above. All were this change's, none a flake, and each is fixed in the second push:
+
+- `ccrc-versioned-audit` row 7: ccd named the box tree in its decider fallback (`ccd-decider-beside-body-only`).
+- `ccd-tick-diet-equivalence-static` E0c: a frozen legacy body reaches `_route_unmeasured_note`, whose `swap.log` line
+  had changed; that line and its twin in `_profile_spawn_compose` read as on main again (logs keep the old name).
+- `ccd-contexts` (two cases): the two helpers had no rows; they are `K` rows now, and the K-row pin names them
+  (`kernel-rows`).
+- `ccd-worktree-identity-wordings`: it pins one remedy's source spelling; the pin now has the source form beside the
+  rendered one it already compared.
+- `raw-spawn-census` and `spawn-group-pin`: the new suite's timed spawns go through `spawnSyncGroup`, and the direct
+  entry runs with a contained env.
+
+Each of these, the new suite and the tick-diet and audit guards ran green on the fixed tree before the second push. The
+fix round's `ccd/ccd` and `ccd/contexts.tsv` hunks went to the holder of those files' claims first, and were committed
+on its yes.
+
+Three hook refusals came up on the way, each on the text of a call rather than its act. A probe whose command named a
+destructive workspace verb, and a search whose pattern named the garbage-collection verb's prune flag, were each redone
+once in plain form (a variable verb against a fixture home, and a pattern file) and passed. A copy of a roster mirror
+into a throwaway home, to seed a hand-run of the tick-diet walk, was refused as a roster write; it was not redone, and
+the guard suite itself, whose harness seeds its own fixture roster, ran instead.
