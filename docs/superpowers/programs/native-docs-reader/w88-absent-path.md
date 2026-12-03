@@ -31,8 +31,9 @@ merged when this branch was handed off; the merge probe against that `main` answ
 
 ## Deviations
 
-- **D-9269**: the `ccd/ccd` growth waiver (+205 net code lines: +195 at the build, +203 after review fix round 1, +205 after
-  round 2), with why `docs-where` is legitimately different from `docs-tree`.
+- **D-9269**: the `ccd/ccd` growth waiver (+207 net code lines: +195 at the build, +203 after review fix round 1, +207 after
+  round 2, whose comment lines count because the Docs helper sits in a heredoc), with why `docs-where` is legitimately
+  different from `docs-tree`.
 - **D-9270**: "and {n} more" cannot be told, because the lookup never counts past twelve, so the banner states the cap instead.
 - The other two numbers of the issued block were not used and are written nowhere.
 

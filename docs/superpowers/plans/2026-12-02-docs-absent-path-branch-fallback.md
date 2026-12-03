@@ -385,8 +385,9 @@ The design step defined none. The build defines each issued number it uses, in t
   eight code lines to `verb_where` (an unmeasured ancestry check counted in `counts.unmeasured`, the answer marked
   `bounded`, and `shallow` reported), so an empty list after an unmeasured check is never read as absent. The verb was
   read for a second copy of the same logic to remove instead, and none was found; no guard was trimmed for room.
-  Restated again after review fix round 2 at +205: its F1 added two code lines, so that outside a shallow repository a
-  name whose comparison was not measured is listed only when both its sides carry the path.
+  Restated again after review fix round 2 at +207: its F1 added two code lines, so that outside a shallow repository a
+  name whose comparison was not measured is listed only when both its sides carry the path, and two lines of the comment
+  that states that rule, which the guard counts because the Docs helper sits in a heredoc.
 - **D-9270** — The spec's "Also on:" overflow said "and {n} more" past 12 carriers. The lookup stops at
   `DOCS_WHERE_MAX_LISTED` and never counts the carriers it did not list, so no number can be told. When the answer lists
   exactly 12, the banner says "Docs lists at most 12 branches." instead, and never when fewer are listed. Spec §5
