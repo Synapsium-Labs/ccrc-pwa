@@ -875,8 +875,9 @@ describe('fix rounds 1 and 2: a resumed arms probes step 0b again on a build it 
     const b = await run(w.home, w.argv(), tripWhen(w.home, () => turnRuns(w.home) > atB));
     expect(b.refusal?.word, 'build B: stopped after its round\'s turn-bound run').toBe('limits-threshold');
     expect(turnRuns(w.home), 'B\'s turn-bound run finished').toBe(2);
-    // fix round 1, M2: the key moved before B's round spawned, so a stop mid-round counts the attempt against B
-    expect(json(join(w.out, QS.RELEASE_PIN_FILE as string)).key.claude_code).toBe('2.9.2 (Claude Code)');
+    // fix round 2, F1 (call 3181), an intended change (was, fix round 1, M2: the key moved to B before B's round spawned): B's
+    // round reached no verdict, so the pin keeps A's key, and a week closed here would reopen on B
+    expect(json(join(w.out, QS.RELEASE_PIN_FILE as string)).key.claude_code).toBe('2.9.1 (Claude Code)');
     expect(shaOfFile(join(w.out, 'quiz', 'step0b', `${w.mode}.json`)), 'no result was written for B').toBe(aSha);
     limitsAt(w.home, 10);
     writeFileSync(join(w.home, STUB_VERSION), '2.9.3 (Claude Code)\n');
@@ -911,6 +912,27 @@ describe('fix rounds 1 and 2: a resumed arms probes step 0b again on a build it 
     expect(readFileSync(pinPath).equals(pin), 'fix round 1, M2: no re-probe, so the pin keeps its key').toBe(true);
   });
 
+  // fix round 2, F1 (call 3181): the case review 4841 traced. A's pilot spent the allowance, and the arms stopped resumably; on
+  // B the re-probe's first preflight is refused on the attempt's own pilot ledger, before any verdict, so the pin keeps A's key
+  // and the runner's next tick opens `.a2` on B (history-quiz-unattended, "a week closed on its own pilot allowance").
+  // Mutation row: the re-key moved back before the round spawns reds this.
+  it('a resumed arms on a new build whose pilot allowance is spent refuses pilot-allowance-exhausted, and the pin keeps the old build\'s key', async () => {
+    const w = await stoppedAfterStep0b();
+    const pinPath = join(w.out, QS.RELEASE_PIN_FILE as string);
+    const pinA = readFileSync(pinPath);
+    const spent = (D.spendLinesOf(w.out) as R[]).filter((l) => (l.name as string).startsWith('quiz/step0b/')).reduce((a, l) => a + (l.tokens as number), 0);
+    const ledger = join(w.out, 'spend.jsonl');
+    writeFileSync(ledger, `${readFileSync(ledger, 'utf8')}${L.canonicalJson({ name: 'quiz/step0b/restricted.planted.r0/planted', tokens: (QS.PILOT_ALLOWANCE as number) - spent, ts_ms: Date.now() }) as string}\n`, { mode: 0o600 });
+    writeFileSync(join(w.home, STUB_VERSION), '2.9.2 (Claude Code)\n');
+    const before = runs(w.home).length;
+    const r = await run(w.home, w.argv(), FAKE);
+    expect(r.refusal?.word).toBe('pilot-allowance-exhausted');
+    expect(r.stderr, 'B was due a re-probe').toMatch(/this node runs 2\.9\.2 \(Claude Code\): probing again/);
+    expect(runs(w.home).length, 'nothing spawned on B').toBe(before);
+    expect(readFileSync(pinPath).equals(pinA), 'no verdict on B, so the pin keeps A\'s key').toBe(true);
+    expect(json(pinPath).key.claude_code).toBe('2.9.1 (Claude Code)');
+  });
+
   it('a re-probe that fails refuses pilot-failed, records the failure, and leaves the summary as it was', async () => {
     const w = await stoppedAfterStep0b();
     const sumPath = join(w.out, 'quiz', 'arms-summary.json');
@@ -921,6 +943,8 @@ describe('fix rounds 1 and 2: a resumed arms probes step 0b again on a build it 
     const r = await run(w.home, w.argv(), FAKE);
     expect(r.refusal?.word).toBe('pilot-failed');
     expect(resultOf(w)).toMatchObject({ passed: false });
+    // fix round 2, F1: a failed verdict is B's verdict, so the pin moves to B beside the result
+    expect(json(join(w.out, QS.RELEASE_PIN_FILE as string)).key.claude_code).toBe('2.9.2 (Claude Code)');
     expect(shaOfFile(sumPath), 'no summary after a failed probe').toBe(sum);
     expect(questionRuns(w.home), 'no question ran').toEqual([]);
     expect((await run(w.home, w.argv(), FAKE)).refusal?.word, 'and the week stays failed').toBe('pilot-failed');

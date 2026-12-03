@@ -1563,6 +1563,24 @@ describe('the runner acts on reopenOf: a closed week runs its fresh attempt in a
     expect((b.state() as R).weeks[WEEK]).toMatchObject({ state: 'confirmed', attempts: [{ word: 'out-refused' }] });
   });
 
+  // fix round 2, F1 (call 3181): the driver writes a re-probe's new key only at its verdict, so an arms refused on its own pilot
+  // allowance before B's verdict leaves the pin on A ("pilot-allowance-exhausted keeps the old key", history-quiz-single); this
+  // is the runner's half: the next tick measures B against that pin and opens `.a2` on B with a fresh allowance
+  it('a week closed on its own pilot allowance, its pin still on the old build, opens the fresh attempt on the new build', async () => {
+    const b = mkBox();
+    b.plan({ arms: [REFUSE('pilot-allowance-exhausted', 'spent 1000000 of 1000000 on step 0b')] });
+    setRelease(b, 'v1.0.1');
+    pin(b, 'v1.0.1');
+    await b.tick();
+    expect((b.state() as R).weeks[WEEK]).toMatchObject({ state: 'failed', word: 'pilot-allowance-exhausted', pilots: [{ release: 'v1.0.1', key: KEY(BUILD('v1.0.1')) }] });
+    setRelease(b, 'v1.0.2');
+    await b.tick({ now: NOW + HOUR });
+    expect(outs(b), 'a fresh attempt in its own directory, so its own pilot allowance').toEqual([first(b), a2(b)]);
+    const w = (b.state() as R).weeks[WEEK];
+    expect(w).toMatchObject({ state: 'confirmed', out: a2(b), attempts: [{ word: 'pilot-allowance-exhausted' }] });
+    expect(w.pilots[1].key, 'decided on the new build\'s key').toEqual(KEY(BUILD('v1.0.2')));
+  });
+
   it('a week closed on a word no code change cures stays closed on a newer key, and measures none', async () => {
     const b = mkBox();
     b.plan({ arms: [REFUSE('roster-invalid')] });
@@ -2407,5 +2425,27 @@ describe('reachability: each word of the lane\'s blocked list is posted by a run
   }
   it('the lane\'s setup acts are the runner\'s own', () => {
     expect([...QUIZ_SETUP_ACTS]).toEqual([...(U.SETUP_ACTS as string[])]);
+  });
+
+  // fix round 2, F2 (call 3181): the tick the lane meets after its grace days, not the first refusal. The store stays unreadable:
+  // the first attempt ran nothing, the keyless fresh attempt refuses again, and the next tick posts the closed week's done tick.
+  // The item raised from that tick promises no retry.
+  it('store-unreadable past the keyless reopen: the closed week\'s done tick raises an item that promises no retry', async () => {
+    const b = mkBox();
+    const refuse = { ...REFUSE('store-unreadable'), noRecord: true };
+    b.plan({ arms: [refuse, refuse] });
+    const real = { deps: { pilotKey: undefined } };
+    await b.tick(real);
+    await b.tick({ now: NOW + 6 * 3600_000, ...real });
+    expect((b.state() as R).weeks[WEEK]).toMatchObject({ state: 'failed', word: 'store-unreadable', out: join(b.root, 'weeks', `${WEEK}.a2`) });
+    await b.tick({ now: NOW + 12 * 3600_000, ...real });
+    expect(b.calls('driver').filter((c) => c.argv[0] === 'arms').length, 'no third attempt').toBe(2);
+    const { tick, verdict } = laneOn(b);
+    expect(tick).toMatchObject({ week: WEEK, act: 'done', outcome: 'refused', word: 'store-unreadable' });
+    expect(verdict.kind, JSON.stringify(verdict)).toBe('raise');
+    const why = verdict.item.why as string;
+    expect(why).toMatch(/The run opens at most one fresh attempt a week on its own/);
+    expect(why).toMatch(/Once that is spent, this week stays closed\. The next week starts by itself once the store reads again/);
+    expect(why).not.toMatch(/tries once more|resumes by itself|retries every six hours/);
   });
 });

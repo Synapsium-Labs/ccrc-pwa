@@ -270,26 +270,36 @@ describe('the blocked item says what blocks the run, never that the operator sho
   it('no-room says it retries on its own, a started week stays on its account, an unstarted week may start on another; no imperative to switch a lane on', () => {
     const t = quizBlockedItemText(W47, { word: 'no-room', detail: null, setup: false }, false);
     expect(t.why).toMatch(/retries every six hours on its own/);
-    expect(t.why).toMatch(/already started stays on its own account and resumes when that account has room/);
-    expect(t.why).toMatch(/has not started yet starts on any account the quiz may use that has room/);
+    expect(t.why).toMatch(/already started stays on its own account and resumes when that account has room it can measure/);
+    expect(t.why).toMatch(/has not started yet starts on any account the quiz may use that has room and admits it/);
     const how = t.how.join('\n');
     expect(how).not.toContain('To clear it sooner, switch on');
-    expect(how).toMatch(/account the week runs on has room/);
+    expect(how).toMatch(/account the week runs on has room again, on a fresh limits reading/);
     expect(how).toMatch(/not started yet can also start on another account the quiz may use \(an upstream or generated lane, not hidden, switched on\)/);
   });
 
-  it('no-account-admitted retries every six hours on its own and resumes once one roster account is eligible', () => {
+  // fix round 2, F3 (call 3181): each reason is true on every path the runner posts it on, so the reasons are pinned as text
+  it('the no-room and no-account-admitted reasons name every path that posts them', () => {
+    expect(QUIZ_BLOCKED_WORDS['no-room']).toBe('the account this week\'s run needs has no weekly room it can measure; before a week '
+      + 'starts, none of the accounts the quiz may use has, or each one with room refused it');
+    expect(QUIZ_BLOCKED_WORDS['no-account-admitted']).toBe('the roster cannot be read, or no roster account is eligible for the quiz '
+      + '(an upstream or generated lane, not hidden, switched on) and admits it');
+  });
+
+  it('no-account-admitted retries every six hours on its own and goes on once the roster reads and an account is eligible and admits the run', () => {
     const t = quizBlockedItemText(W47, { word: 'no-account-admitted', detail: null, setup: false }, false);
-    expect(t.why).toMatch(/retries every six hours on its own and resumes once one roster account is eligible/);
+    expect(t.why).toMatch(/retries every six hours on its own and goes on once the roster reads and one account on it is eligible and admits the run/);
+    expect(t.how.join('\n')).toMatch(/clears when the roster reads and one account on it is eligible/);
   });
 
   for (const word of ['store-unreadable', 'history-store-absent'] as const) {
-    // ask 973 with F1: both paths named, the one fresh attempt only for an attempt that ran nothing; never that this week resumes
-    it(`${word}: names both paths (a first attempt that ran nothing tries once more; else closed until a new build or release), the next week starts by itself; never that this week resumes`, () => {
+    // fix round 2, F2 (call 3181): no retry promised; at most one fresh attempt, and a spent week stays closed
+    it(`${word}: at most one fresh attempt a week, a spent week stays closed, the next week starts by itself; no retry or resume promised`, () => {
       const t = quizBlockedItemText(W47, { word, detail: null, setup: false }, false);
-      expect(t.why).toMatch(/If this week's first attempt stopped on this before it ran anything, the run tries once more on its own; /);
-      expect(t.why).toMatch(/otherwise this week stays closed unless a new build or release changes what it runs/);
+      expect(t.why).toMatch(/The run opens at most one fresh attempt a week on its own: after an attempt that stopped before it ran anything, or when a new build or release changes what it runs\. /);
+      expect(t.why).toMatch(/Once that is spent, this week stays closed\. /);
       expect(t.why).toMatch(/next week starts by itself once the store reads again/);
+      expect(t.why).not.toMatch(/tries once more/);
       expect(t.why).not.toMatch(/resumes by itself/);
       expect(t.why).not.toMatch(/retries every six hours/);
     });

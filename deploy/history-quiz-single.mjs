@@ -266,7 +266,9 @@ function singleStatesOf(ctx, questions) {
 
 /** The one-arm summary (re-spelled from armsSummaryOf, which writes both arms). Its answer counts are over the answered
  *  questions only, as the driver's. `startMode` is the mode the week's step 0b started in (run 4809, fix round 1, M1): the
- *  setup's mode, or fallback when --start-mode moved the start; the runner reads it as its fallback-start evidence. Pure.
+ *  setup's mode, or fallback when --start-mode moved the start. It is the record of the outcome, carried into the report; the
+ *  unattended runner does not read it (fix round 2, A2): its fallback-start evidence is its own row's start_mode, written when it
+ *  starts the arms, and from this summary it reads only settings_mode. Pure.
  *  @param {{ setupSha256: string, frozenSha256: string, storeId: string, settingsMode: string, startMode: string, budget: number, spend: number,
  *    batches: number, stop: object | null, stamps: Iterable<string>, startedMs: number, finishedMs: number, versions: string[],
  *    release: string, steer: string, agents: string, step0b: { rel: string, sha256: string },
@@ -767,13 +769,12 @@ function weekModeOnDiskOf(out, setupSha256, setupMode) {
 async function step0bInModeOf(c, firstRound) {
   const rel = step0bRel(c.settingsMode);
   const have = step0bResultOf(c.out, rel, c.setupSha256);
-  let round = firstRound;
   if (have.state === 'value') {
     const r = have.value;
     if (r.passed !== true && c.repilot === true) {
       // `arms --repilot` (quiz-pilot-checks ruling 5): the failed result was kept beside it by repilotPrepare and the release
       // pin moved; the pilot runs again as the next round, and its result replaces this one.
-      round = roundOf(r) + 1;
+      const round = roundOf(r) + 1;
       process.stderr.write(`${PREFIX}: step 0b failed here in round ${roundOf(r)}: --repilot probes it again as round ${round}\n`);
       return step0bRound(c, rel, round);
     }
@@ -785,16 +786,17 @@ async function step0bInModeOf(c, firstRound) {
       return { rel, sha256: shaOfPlain(c.out, rel), versions, settings: weekSettingsOf(r, rel) };
     }
     process.stderr.write(`${PREFIX}: step 0b probed ${[...new Set(versions)].join(', ')}, this node runs ${c.expected.claude_code_version}: probing again\n`);
-    rekeyArmsPin(c.out, c.setupSha256, c.key);   // fix round 1, M2: before the round spawns, so a stop mid-round keeps the new key
-    round = roundOf(r) + 1;
+    // fix round 2, F1: the new build's key is written at the round's verdict (step0bRound), never before its first spawn
+    return step0bRound(c, rel, roundOf(r) + 1, { rekey: true });
   }
-  return step0bRound(c, rel, round);
+  return step0bRound(c, rel, firstRound);
 }
 
-/** Run 4809, fix round 1, M2: a resumed arms that probes step 0b again on another Claude Code build rewrites the release pin's
- *  key to the key measured now, its release and round kept, so an attempt that then fails is counted against the build it
- *  failed on (the unattended runner reads the pin's key as the attempt's). A pin that already holds this key is left as it
- *  stands; no pin, or no key given, writes nothing. */
+/** Run 4809, fix round 1, M2, moved by fix round 2, F1: a resumed arms that probes step 0b again on another Claude Code build
+ *  rewrites the release pin's key to the key measured now, its release and round kept, once that re-probe reaches a verdict, so
+ *  an attempt that then fails is counted against the build it failed on (the unattended runner reads the pin's key as the
+ *  attempt's). A refusal before the verdict (a stop, a spent pilot allowance) keeps the old key, so the next tick reopens the
+ *  week on the new build. A pin that already holds this key is left as it stands; no pin, or no key given, writes nothing. */
 function rekeyArmsPin(out, setupSha256, key) {
   if (!pilotKeyValid(key)) return;
   const pin = armsPinOf(out, setupSha256);
@@ -890,7 +892,7 @@ function moveFallbackAside(out, setupSha256, pilotRound) {
  *  its working folder (B1); a run that left something passes persistence only on its proof (B4); and when the skill alone
  *  fails under restricted, one probe under the fallback mode records whether the skill is listed there (B2), the verdict
  *  staying restricted's. */
-async function step0bRound(c, rel, round) {
+async function step0bRound(c, rel, round, { rekey = false } = {}) {
   const { launch, out, model, settingsMode, lang, gate, claim, q, home } = c;
   // The driver's runBatch reuses a finished run of the same name rather than spawning it again, and a run's record names
   // no build: so every round, round 0 included, runs under its build and its round. A fallback round's runs carry their pilot
@@ -962,6 +964,8 @@ async function step0bRound(c, rel, round) {
   };
   ensurePlainDir(out, `${SECTION}/step0b`);
   writePlain(out, rel, `${canonicalJson(output)}\n`);
+  // fix round 2, F1: a re-probe's verdict, passed or failed, is this build's, so the pin's key moves to it here, beside the result
+  if (rekey) rekeyArmsPin(out, c.setupSha256, c.key);
   if (!verdict.passed) refuse('pilot-failed', step0bFailureDetail(settingsMode, checks, verdict));
   return { rel, sha256: shaOfPlain(out, rel), versions: batches.map((b) => b.claude_code_version), settings };
 }

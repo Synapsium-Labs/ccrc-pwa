@@ -472,9 +472,15 @@ export const QUIZ_UNATTENDED_GRACE_DAYS = 3;
  *  blocks it, in the operator's words. Every other stop is the runner's to cure (it retries every six hours, and a closed week
  *  is reopened on a changed key), so the lane raises an item for these alone, and the item says what blocks the run, never
  *  that the operator should run it. */
+// Fix round 2, F3 (call 3181): each reason is true on every runner path that posts its word. `no-room`: a started week's own
+// account has no room it can measure (over the threshold, or a stale reading), or, before a week starts, no account the quiz
+// may use has room, or each one with room refused it. `no-account-admitted`: the roster cannot be read, names no eligible
+// account, or each eligible account with room refused the setup.
 export const QUIZ_BLOCKED_WORDS = {
-  'no-room': 'no account the quiz may use has weekly room left',
-  'no-account-admitted': 'no roster account is eligible for the quiz: each is hidden, switched off, or not an upstream or generated lane',
+  'no-room': 'the account this week\'s run needs has no weekly room it can measure; before a week starts, none of the accounts '
+    + 'the quiz may use has, or each one with room refused it',
+  'no-account-admitted': 'the roster cannot be read, or no roster account is eligible for the quiz (an upstream or generated lane, '
+    + 'not hidden, switched on) and admits it',
   'history-store-absent': 'the history store is absent on the fleet box',
   'store-unreadable': 'the history store on the fleet box cannot be read',
 } as const;
@@ -495,12 +501,13 @@ export const quizBlockedTitle = (weekKey: string): string => `The weekly replay 
 const QUIZ_ITEM_TITLE_RES = [/^The weekly replay quiz is blocked \(\d{4}-W\d{2}\)$/, /^Run this week's replay quiz(?:: the baseline)? \(\d{4}-W\d{2}\)$/] as const;
 export const isQuizItemTitle = (title: string): boolean => QUIZ_ITEM_TITLE_RES.some((re) => re.test(title));
 
-/** The store words on a week's own tick (ask 973 with F1, run 4809 fix round 1): the runner opens one fresh attempt by itself
- *  only for an attempt that stopped before it spawned anything, and at most once a week; any other closed attempt waits for a new
- *  build or release. Both paths are named, so the sentence is true whichever this tick took. */
-const QUIZ_STORE_NEXT = 'If this week\'s first attempt stopped on this before it ran anything, the run tries once more on its own; '
-  + 'otherwise this week stays closed unless a new build or release changes what it runs. The next week starts by itself once the '
-  + 'store reads again';
+/** The store words on a week's own tick (ask 973 with F1, run 4809 fix round 1; fix round 2, F2, call 3181). The lane raises
+ *  only after the grace days, and by then a store that stayed unreadable has usually spent the week's one fresh attempt (the
+ *  runner decides `attempts-spent` first), so the sentence promises no retry: it says what the runner may do at most, and that
+ *  a spent week stays closed. True whether this tick is the first refusal or the closed week's done tick. */
+const QUIZ_STORE_NEXT = 'The run opens at most one fresh attempt a week on its own: after an attempt that stopped before it ran '
+  + 'anything, or when a new build or release changes what it runs. Once that is spent, this week stays closed. The next week '
+  + 'starts by itself once the store reads again';
 /** What the item says of what happens next, true for the path the tick took. A refused setup tick (no week of its own: the
  *  runner's setup acts) is latched for the rest of its ISO week, so that week is closed and only the next one starts by itself.
  *  Any other tick, a waiting setup tick included, is retried: `no-room` and `no-account-admitted` every six hours (a week already
@@ -508,8 +515,10 @@ const QUIZ_STORE_NEXT = 'If this week\'s first attempt stopped on this before it
  *  word names both of its paths (QUIZ_STORE_NEXT), never promising that this week resumes. */
 const QUIZ_BLOCKED_NEXT: Record<QuizBlockedWord, string> = {
   'no-room': 'It retries every six hours on its own. A week whose run has already started stays on its own account and resumes when '
-    + 'that account has room; a week that has not started yet starts on any account the quiz may use that has room',
-  'no-account-admitted': 'It retries every six hours on its own and resumes once one roster account is eligible',
+    + 'that account has room it can measure; a week that has not started yet starts on any account the quiz may use that has room '
+    + 'and admits it',
+  'no-account-admitted': 'It retries every six hours on its own and goes on once the roster reads and one account on it is eligible '
+    + 'and admits the run',
   'history-store-absent': QUIZ_STORE_NEXT,
   'store-unreadable': QUIZ_STORE_NEXT,
 };
@@ -528,10 +537,10 @@ export function quizBlockedItemText(weekKey: string, tick: { readonly word: Quiz
       ? 'The baseline is recorded; this week\'s run is one more point beside it.'
       : 'No baseline is recorded yet, and no W1a lane can go live until one is.');
   const clears: Record<QuizBlockedWord, string> = {
-    'no-room': 'It clears when the account the week runs on has room again; a week that has not started yet can also start on another '
-      + 'account the quiz may use (an upstream or generated lane, not hidden, switched on).',
-    'no-account-admitted': 'It clears when one roster account is eligible: an upstream or generated lane, not hidden, with its lane '
-      + 'switched on.',
+    'no-room': 'It clears when the account the week runs on has room again, on a fresh limits reading; a week that has not started '
+      + 'yet can also start on another account the quiz may use (an upstream or generated lane, not hidden, switched on).',
+    'no-account-admitted': 'It clears when the roster reads and one account on it is eligible (an upstream or generated lane, not '
+      + 'hidden, with its lane switched on) and admits the run.',
     'history-store-absent': 'It clears when the history store is back; doctor\'s history line on the fleet box says what it found.',
     'store-unreadable': 'It clears when the history store reads again; doctor\'s history line on the fleet box says why it does not.',
   };

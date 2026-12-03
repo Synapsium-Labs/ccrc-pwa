@@ -2,8 +2,8 @@
 
 Run 4809 (overlord wave 312) makes the weekly unattended replay quiz finish on its own, with no chore handed to the operator. It is
 one pull request. It touches the unattended runner (`deploy/history-quiz-unattended.mjs`), the single-arm driver
-(`deploy/history-quiz-single.mjs`), the server's quiz lane (`server/src/continuity/quiz.ts`, `quizLane.ts`, `quizStore.ts`) and one
-lifecycle row (`shared/lifecycle.ts`). No gate-code file moved: `deploy/history-gate.mjs`, `deploy/measure-history.py`,
+(`deploy/history-quiz-single.mjs`), the server's quiz lane (`server/src/continuity/quiz.ts`, `quizLane.ts`, `quizStore.ts`), one
+lifecycle row (`shared/lifecycle.ts`) and doctor's quiz line (`ccd/ccrc-doctor-checks`). No gate-code file moved: `deploy/history-gate.mjs`, `deploy/measure-history.py`,
 `deploy/history-replay.mjs` and `ccd/history/lib.mjs` are untouched. No deviation number was allocated, so each departure below has a
 slug, and the coordinator mints its number when it folds this note into the ledger.
 
@@ -31,7 +31,7 @@ Two causes, one behind the other:
 
 | Piece | Where | What it does |
 |---|---|---|
-| `reopenOf` (was `repilotOf`) | runner | A week closed `failed` on any driver word is reopened when the pilot key measured now differs from every key the week was counted against, unless the word is in `CLOSED_FOR_GOOD` |
+| `reopenOf` (was `repilotOf`) | runner | A week closed `failed` on any driver word not in `CLOSED_FOR_GOOD`, with fewer than `ATTEMPTS_MAX` attempts, is reopened as a fresh attempt: with no key compared when its attempt ran nothing (fix round 1, F1) or closed on `release-moved` (D1), and otherwise when the pilot key measured now differs from every key the week was counted against |
 | `CLOSED_FOR_GOOD` | runner | The words no code change cures, each with its reason: `week-ended`, `family-recall-off`, `family-unlisted`, `roster-invalid`, `quiz-sha-mismatch`, `input-sha-mismatch` |
 | Fresh attempts | runner | A reopen runs in a directory of its own, `weeks/<YYYY-Www>.a2` (`attemptDirOf`), from its arms on, with its own ledger, `--budget` and pilot allowance. The closed attempt is kept on the row's `attempts`. `prune` removes a week's attempt directories with it |
 | `ATTEMPTS_MAX` = 2 | runner | One fresh full-budget attempt beyond the first per week (ask 968, call 3107). `PILOTS_MAX` = 3 still caps the keys counted |
@@ -53,6 +53,19 @@ Two causes, one behind the other:
 | M7 | Doctor's stopped-timer line says the coordinator is told |
 | D1 (amends call 3107) | An attempt closed on `release-moved` opens the week's one fresh attempt even on an unchanged key, with no key compared, since the fresh attempt runs every act on the release installed now. `ATTEMPTS_MAX` still caps it. Its own commit moves the two pins that held the old behaviour |
 
+## Fix round 2 (review 4841, call 3181)
+
+| Finding | What changed |
+|---|---|
+| F1 | M2's re-key moved to the re-probe's verdict: `step0bRound` writes the new build's key beside its result, passed or failed, before `pilot-failed` is thrown or the pass returns. A refusal before the verdict (a stop, a spent pilot allowance) keeps the old key, so the next tick reopens the week on the new build. `pilot-allowance-exhausted` stays keyed. The mid-round re-key assertion moved as an intended change; a driver case pins the spent allowance on a new build (the pin keeps the old key), and a runner case pins the next tick opening `.a2` on the new build |
+| F2 | The store words promise no retry: at most one fresh attempt a week, after an attempt that ran nothing or on a new build or release; once that is spent, this week stays closed, and the next week starts by itself once the store reads again. A runner case ticks past the keyless reopen with the store still unreadable and pins the item the lane raises from the closed week's done tick |
+| F3 | The `no-room` reason names every path that posts it (a started week's own account with no room it can measure; before a week starts, no account with room, or each one with room refused it), and so does `no-account-admitted` (the roster unreadable, or no account eligible and admitting the run). Both reasons are pinned as text |
+| F4 | The departure `quiz-report-start-mode` is rewritten (below): every report carries the field, and a server left older past the week's end loses that week. No server-first landing (ruled) |
+| F5 | The W49 proof paragraph says when both boxes must run this release |
+| A1 | The mutation rows were measured again at this round's tip, and D1 has a row of its own |
+| A2 | The driver's summary comment says what the runner reads: its own row's `start_mode`, and only `settings_mode` from the summary |
+| A3 | The file list names `ccd/ccrc-doctor-checks`; the `reopenOf` row reads as the amended rule |
+
 ## Departures
 
 - **quiz-fresh-attempt-dir.** The brief asked for a reopen on a changed key. A reopen in the same directory cannot finish a week once
@@ -65,8 +78,11 @@ Two causes, one behind the other:
   `pin: 'absent'`: it counts toward the caps and matches no key. Since fix round 1's F1, when it recorded no account either, it
   reopens once with no key compared at all. It ran nothing, so the fresh attempt spends nothing it already spent.
 - **quiz-report-start-mode.** M1 adds a report field, `start_mode`, so the record door's field list grows by one optional field.
-  A server older than this release refuses a report that carries it (the field is not on its list); the runner retries the record
-  on its next tick, and the fleet's usual order (fleet box first) leaves that window as short as the server's own rollout.
+  Every report this release's driver writes carries it. A server older than this release refuses every such report (the field
+  is not on its list) until the server node moves to this release. Meanwhile the runner keeps the week running and retries only
+  the record step on each tick, spending nothing more. A server still older when the week ends loses that week: the next week's
+  first tick closes it `week-ended`. The landing is not moved server-first (call 3181). The console's Apply moves the fleet node
+  first and then the server node, and the coordinator raises one operator item to move both nodes in the same sitting.
 - **quiz-not-blocked-before-raised.** `quizLaneVerdict` answers `not-blocked` before `raised`, so a week whose item was raised and whose
   tick is no longer blocked logs `not-blocked`.
 
@@ -101,5 +117,6 @@ No session may run the quiz, the unattended runner or a writing form of `ccrc hi
 keys counted, one attempt) reopens on the first tick after the fleet box runs this release, and only while its ISO week lasts: a
 tick on 2026-12-06 (UTC) is still in W49, and from 2026-12-07 `week-ended` closes it for good. Both quiz files are pilot files, so this release moves the key. It
 reopens as `weeks/2026-W49.a2` with a full budget. It starts under `--start-mode fallback` only if the fleet box still runs the
-Claude Code build W49's pin names; on a newer build it starts under restricted and the journal says why. The coordinator reads
-that tick.
+Claude Code build W49's pin names; on a newer build it starts under restricted and the journal says why. Both boxes must run
+this release early enough that the reopened attempt starts at or before the 18:17 UTC tick on 2026-12-06 and its record lands;
+a record still refused at the first 2026-W50 tick closes the week for good. The coordinator reads that tick.
