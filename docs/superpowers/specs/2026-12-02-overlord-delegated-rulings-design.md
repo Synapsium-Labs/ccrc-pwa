@@ -53,10 +53,11 @@ items, facts you have told it and switch items. It never covers goals, specs, sc
   every item's control stays off, showing the reason "no stated class".
 
 **Naming** goes in the Overlord's Start form on the Throne Room, on a one-time card there, and in Settings. Its die
-rolls at once from a fresh supply of names the Overlord writes ahead of time, in each character's voice, together with
-the checked lists. The server checks each written name for length, letters and your private names before it enters the
-supply, but not against the web, so a written name could belong to someone else. While the supply is empty, as in the
-Start form before the Overlord has ever run, the die rolls from the lists and says so.
+rolls at once from a pool of names the Overlord writes ahead of time, in each character's voice: 20 to 29 wait at a
+time, and at most 10 more a character an hour. Each roll takes a pool name while the pool has one, and a name from the
+checked lists only when it is empty. The server checks each written name for length, letters and your private names
+before it enters the pool, but not against the web, so a written name could belong to someone else. While the pool is
+empty, as in the Start form before the Overlord has ever run, the die rolls from the lists and says so.
 
 **What to check:** nothing more except the author's calls at the end of "Waiting on you". You approved the ten
 questions there on 2026-12-03, each as recommended, on item 879.
@@ -568,9 +569,14 @@ until wave 311 and this build's PR 12 land.*
   the door's one body reader admits it, and a write without it is today's write. `POST /api/digest/correct` answers
   `cannot-undo` for a switch ruling and points there. PR 12 extends `overturnableNow` to `set-lane`: true while the row
   still holds the state the ruling set, and false once anyone has changed it since.
-  - **Only a write that carries `overturns`** naming that entrustment, while `overturnableNow` holds, is an overturn,
-    and records a miss in the cell's record, through the record's one writer. Any other later change on the card,
-    yours or anyone's, counts as nothing: it is neither an overturn nor a miss, and it ends Overturn for that ruling.
+  - **What is an overturn.** A write carrying `overturns` is an overturn only when all four hold: its `lane` is the
+    ruling's row, its `choice` is the state the row held before the ruling, `overturnableNow` holds, and the
+    entrustment names an open switch ruling with no overturn recorded yet. The read, the check and the miss are one
+    synchronous step. Only such a write records a miss in the cell's record, through the record's one writer.
+  - **Any other write carrying `overturns`** is refused `not-an-overturn` and writes nothing. `overturns` changes none
+    of `decideLaneArmPost`'s refusals: each still stands for a write that carries it.
+  - **A write without `overturns`**, any later change on the card, yours or anyone's, counts as nothing: it is neither
+    an overturn nor a miss, and it ends Overturn for that ruling.
   - **What it undoes.** Overturn sets the row back for what starts after it; sessions pinned, put to sleep or
     dispatched while the row was live stay as they are.
 
@@ -760,45 +766,54 @@ the console has nothing else to set up yet. Settings alone would hide the name f
  ┌──────────────────────────────────────┐  ┌─────┐
  │ Skarvex the Unrebased                │  │  ⚄  │  Roll a name
  └──────────────────────────────────────┘  └─────┘
-  Rolled from the Dark Lord's list. Names come from the list until
-  the Overlord has written some. Type over it to choose your own.
+  Rolled from the Dark Lord's list. Names come from the list
+  until the Overlord writes more.
 ```
 
-*The Start form before the Overlord has ever run: its supply is empty, so the die rolls from the list.*
+*The Start form before the Overlord has ever run: its pool is empty, so the die rolls from the list.*
 
-**The die rolls from a supply of names the Overlord writes** (your steer of 2026-12-03 on item 879: *"One thing, I
+**The die rolls from a pool of names the Overlord writes** (your steer of 2026-12-03 on item 879: *"One thing, I
 don't understand why we have to limit to 30 names, and not an infinite possibility that is LLM-generated?!"*). The
 die never waits on the Overlord: the Overlord keeps a **pool** of names topped up ahead of time, and the die rolls from
-it at once. That pool is how a fresh supply written by the Overlord meets your steer without the die ever waiting.
-- **A die button** labelled "Roll a name" for screen readers. Each roll draws at once, in the console, from the
-  character's unused pool names together with its checked list (section 4.3), never the name already in the field. It
-  tumbles for a moment, and not at all with reduced motion.
-- **A name the die shows is used.** The console marks a pool name used as it shows it, so the pool never repeats a
-  name. A list name can come round again, as today.
+it at once. The pool is how names written by the Overlord meet your steer without the die ever waiting.
+- **A die button** labelled "Roll a name" for screen readers. **Pool first:** each roll takes an unused pool name while
+  the character's pool has one, and a name from its checked list (section 4.3) only when the pool is empty, never the
+  name already in the field. It tumbles for a moment, and not at all with reduced motion.
+- **A name the die shows is used.** The console marks a pool name used as it shows it, so that row is never shown
+  again. A list name can come round again, as today. Whether a later batch may write a name the pool has held or a list
+  name is PR 13's duplicate check (section 7.2).
 - **Topping up.** When a character's unused pool falls below 20 names (the floor, author's call), the server puts one
   unhurried inbox row before the Overlord asking for a batch: up to 10 names with titles (author's call) in that
-  character's voice (section 6.3). The Overlord answers through one door, the name pool door (section 6.1), at most one
-  batch an hour (author's call).
+  character's voice (section 6.3). The Overlord answers through the name pool door (section 6.1), at most one batch an
+  hour (author's call). So 20 to 29 names wait unused at a time, and the pool grows by at most 10 a character an hour.
 - **No new dependence.** The Overlord's own model, which the product already runs, writes the names, through the body's
-  existing door process and one new tool row on it (section 6.1).
-- **The server checks every written name on arrival**, before it enters the pool:
-  - **its shape:** the parser's edges (`parseCharacterName`, section 4.4) and the 40-character limit on the joined name;
-  - **the private-name check, at every scope:** the built-in private names and your uploaded private-name list;
+  existing door process and two new tool rows on it (section 6.1).
+- **The server checks every written name on arrival**, at the name pool door, before it enters the pool:
+  - **its shape:** the face door's parser (`parseCharacterName`, section 4.4), then the pool door's narrower rule: after
+    NFKC, a name or a title holds Latin letters (A to Z, either case), spaces, hyphens and apostrophes only, and the
+    joined name adds only the comma of the comma join; and the 40-character limit on the joined name;
+  - **the private-name check:** the built-in private names and, once you have uploaded one, your private-name list,
+    read twice: as the joined name, and again with its spaces, apostrophes and commas made hyphens and with them
+    removed, so "Zz Alpha" and "Zz'Alpha" are hits wherever "Zz-Alpha" is;
   - **the join grammar** below.
-  A name that fails is dropped and counted, never stored. **It fails closed:** when the private-name list is none or
-  unreadable, or the check throws, the whole batch is not stored, its why is recorded, and the die rolls from the list.
+  A name that fails is dropped and counted, never stored. The Latin-letters rule closes the lookalike-letter route
+  only; the second reading closes the separators.
+- **Which list, and failing closed.** With no list ever uploaded, only the built-in private names are checked, as every
+  other private-name check does. An unreadable list or a throwing check stores no name: that batch still closes its
+  ask and spends the hour, and its reason is recorded.
 - **Empty pool, the list.** With no unused pool names the die rolls from the list. That covers the Start form before the
-  Overlord has ever run, and any time the Overlord is off, paused or has not yet written a batch.
+  Overlord has ever run, and any time the pool has run dry: before the Overlord has written a batch, while it is off,
+  or once its names are spent and the next batch has not come.
 - **The field is plain text.** Edit the roll or type your own. Empty means no name, and the console uses the character's
   label ("The Dark Lord").
 - **The sentence under the field** says where the name in it came from:
   - after a pool name: "Written for the Dark Lord by the Overlord, not checked against the web";
   - after a list name: "Rolled from the Dark Lord's list", and while the pool is empty, "Names come from the list until
-    the Overlord has written some";
+    the Overlord writes more";
   - before any roll, for a saved name, and once you type: "Type a name, or roll one".
 - **The roll is pure.** One L1 function, `rollName(character, pool, current, random)`, where `pool` is the unused pool
-  names and `random` is a plain function returning a number in [0, 1). The console passes `Math.random`, and tests pass
-  a seeded one.
+  names: it draws from `pool` while `pool` holds a name other than `current`, and from the list otherwise. `random` is a
+  plain function returning a number in [0, 1). The console passes `Math.random`, and tests pass a seeded one.
 - **The join.** A title starting "the" or "of" follows a space ("Skarvex the Unrebased", "Gloamrick of the Long
   Ledger"). A title starting "who" follows a comma ("Lumirel, who counts the waves"). Any other title follows a comma
   ("Obsidrel, Keeper of the Landing Line").
@@ -806,7 +821,7 @@ it at once. That pool is how a fresh supply written by the Overlord meets your s
 ### 4.3 The names
 
 Each character has its own list (**Q9**), and you approved the lists (**Q10**, 2026-12-03). The die now rolls from
-them together with the Overlord's pool, and from them alone while the pool is empty (section 4.2). Every name and every
+them while the Overlord's pool is empty, and takes a pool name while it has one (section 4.2). Every name and every
 title was composed for this spec and checked with web searches on 2026-12-02, each searched on its own, quoted. A name
 the Overlord writes is not searched: once the research lane (#4130) is live, it may be (Later).
 
@@ -879,11 +894,11 @@ Line", 38 characters.*
   beside `{character}`. `GET /api/face` answers `names` (a map with one key per named character, a missing key meaning
   never named) and `nameCardEnded` (a boolean). Both are additive, and the console shows the name field only when `GET`
   answers `names`. The gate is today's: session-gated, no box token, no step-up. A name grants nothing.
-- **Checked once, in L0.** `shared/face.ts#parseCharacterName` (new): NFKC first, then trimmed, then 1 to 40
-  characters. A name or a title holds Latin letters (A to Z, either case), spaces, hyphens and apostrophes only, and the
-  joined name adds only the comma of the comma join. That closes the lookalike gap: a name spelled with a letter of
-  another script that looks Latin is refused, so it can never split a private name past the check. An empty value
-  clears it. The parser's edges in PR 1 pin each of these.
+- **Checked once, in L0.** `shared/face.ts#parseCharacterName` (new): NFKC, then trimmed, then 1 to 40 characters of
+  letters of any script, digits, spaces, apostrophes, hyphens, commas and full stops, as you approved. An empty value
+  clears it. The parser's edges in PR 1 pin each of these. A name you type keeps this rule. A name the Overlord writes
+  is held to more at the name pool door: Latin letters only (section 4.2), so a lookalike letter of another script
+  cannot carry a private name past the check.
 
 | Reader | What it does with the name |
 |---|---|
@@ -1001,10 +1016,11 @@ failure contract. Every operator door is session-gated, and nothing new types in
 | `POST /api/overlord/items/:id/answer` and `/escalate` (design E2) | the Overlord | box token, the Overlord gate, the fence | The entrusted arm only. W3 adds the held arm. For a switch item it takes "do it" in place of an option | the cell's words, `revision-stale`, `entrustment-ended`, `not-an-option`, `not-the-named-switch`, `switch-refused:<verdict>`, `bad-reason` |
 | `POST /api/overlord/questions/:id/answer` and `/escalate` (design E2) | the Overlord | as above | As above, for an `asks` row, through the existing press | as above |
 | `POST /api/digest/correct` | the operator | as today | Gains the `overlord-act` kind (design §10.3) | as today, and `cannot-undo` from `overturnableNow`; for a switch ruling always `cannot-undo`, pointing to the Shadow lanes door |
-| `POST /api/coord/lane-arm` | the operator | as today | Gains one optional body field, `overturns: <entrustment id>` (additive; absence permits; the door's one body reader admits it). Only a write carrying it, while `overturnableNow` holds, is an overturn of that switch ruling, recorded as a miss in the cell's record; any other write counts as nothing (PR 12) | as today |
+| `POST /api/coord/lane-arm` | the operator | as today | Gains one optional body field, `overturns: <entrustment id>` (additive; absence permits; the door's one body reader admits it). A write carrying it is an overturn only when its lane is the ruling's row, its choice is the state before the ruling, `overturnableNow` holds and the entrustment names an open switch ruling (section 2.10); it is recorded as a miss in the cell's record. A write without it counts as nothing (PR 12) | as today, and `not-an-overturn` for any other write carrying `overturns`, which writes nothing |
 | `POST /api/face` | the operator | as today | Gains `name`, `nameCard` and `poolUsed` (a pool name's id, marked used as the die shows it) | `bad-request` with `name`; `unknown-pool-name` |
 | `GET /api/face` | the operator | as today | Gains `pool`: each character's unused pool names with their ids, and whether its pool is empty. Absent from an older server, which the die reads as an empty pool | as today |
-| `POST /api/overlord/name-pool` (the name pool door) | the Overlord | box token, the Overlord gate, the fence | Answer the open batch ask with `{askId, character, names: [{name, title}]}`, at most 10. The server checks each on arrival (section 4.2), stores those that pass and answers `{stored, dropped}`: counts only, never which check failed. An unreadable private-name list or a throwing check stores nothing and answers `stored: 0` with its why recorded on the server | `not-asked` (no open ask, or another), `too-many`, `pool-ceiling` (one batch an hour) |
+| `GET /api/overlord/name-pool/:askId` (the name pool read) | the Overlord | box token, the Overlord gate, the fence | Serve one open ask's content, fenced: the character, its theme line (an L0 constant), the most it may send (10) and every name the character's pool has held, used or not | `not-asked` |
+| `POST /api/overlord/name-pool` (the name pool door) | the Overlord | box token, the Overlord gate, the fence | Answer the open batch ask with `{askId, character, names: [{name, title}]}`, at most 10. The server checks each on arrival (section 4.2), stores those that pass and answers `{stored, dropped}`: counts only, never which check failed. With no list ever uploaded the built-in names alone are checked. An unreadable private-name list or a throwing check stores nothing and answers `stored: 0`; that batch still closes its ask and spends the hour, and its reason is recorded on the server | `not-asked` (no open ask, or another), `too-many`, `pool-ceiling` (one batch an hour) |
 
 *Table 6a. Doors.*
 
@@ -1012,15 +1028,22 @@ failure contract. Every operator door is session-gated, and nothing new types in
 - **The five new operator doors** form a hand-kept `ENTRUST_DOORS` in the box-token census, checked against their
   source file in both directions. `ENTRUST_DOORS` joins `SESSION_ONLY_ALL`, so the session-only count reds if a door is
   added or removed without it. CLAUDE.md's box-token bullet names the five.
-- **The five Overlord doors** (the item answer and escalate, the question answer and escalate, and the name pool door)
-  each get a row in `overlordDoors.ts`, a row in `auth/gate.ts`'s EXEMPT table, a census lane and a sentence in that
-  bullet. The name pool door joins the census set of the Overlord's box-token doors.
-- **The name pool door's row** in `overlordDoors.ts`: `others` refused, `unmeasuredDesignation` refused, a fenced write,
-  word `overlord-v1`, act `null`. With no act kind it works at every rung but `off`, counts toward no act-ceiling group
-  and can never raise the act-ceiling latch. While the Overlord is Paused no batch is asked, and the die rolls from the
-  pool and the list. It adds one row to the door process's `DOOR_TOOLS`, `name_pool` (class `operate`, fenced), and its
-  `ccrc-api overlord name-pool` verb.
-- **The face door stays the face door.** Its two new fields ride `face/routes.ts`, session-gated as today, and add no
+- **The six Overlord doors** (the item answer and escalate, the question answer and escalate, the name pool read and
+  the name pool door) each get a row in `overlordDoors.ts`, a row in `auth/gate.ts`'s EXEMPT table, a census lane and a
+  sentence in that bullet.
+- **The name pool door's row** in `overlordDoors.ts`: `write: true`, `word: 'overlord-v1'`, `others: 'refuse'`,
+  `ladderClass: 'other'`, `verbClass: 'operate'`, `act: null`, `unmeasuredDesignation: 'refuse'`, fenced. With no act
+  kind it counts toward no act-ceiling group and can never raise the act-ceiling latch, and with `ladderClass: 'other'`
+  it works at every rung but `off`, where it refuses. It is the second legitimate `act: null` row beside the timer
+  doors (a batch of names decides nothing), so PR 13 amends main's pin that only the timer rows are null: the comment
+  on the `act` cell in `overlordDoors.ts` and the act catalogue test, with a test of this row.
+- **The name pool read's row:** a fenced `view`, act `read`, `others` refused, `unmeasuredDesignation` refused, word
+  `overlord-v1`, as the Overlord's other reads.
+- **Only `off` stops the asks.** No batch is asked while your rung is `off`, where the door refuses too. Pause lowers
+  the rung to `chat`, which the pool does not read, and stored names keep serving the die.
+- **Two tool rows.** The door process's `DOOR_TOOLS` gains `name_pool_read` (class `view`) and `name_pool` (class
+  `operate`, fenced), each with its `ccrc-api overlord` verb.
+- **The face door stays the face door.** Its new fields ride `face/routes.ts`, session-gated as today, and add no
   door to any census set.
 - **When each lands.** Each pull request that adds a door extends the census in the same pull request (Table 7b).
 
@@ -1067,14 +1090,17 @@ supported", never as a refusal of the row.
 - **An inbox row of a new kind, `entrust`**, in the `deadline` band. Its packet is the item or ask as you see it: title,
   why, how, options, the coordinator's recommendation and why, the needed-by level, the stated class and effect, the
   item's history, the goals version id, the entrustment id, its revision or askKey, its mode and its deadline.
-  Coordinator text is fenced as content (design §3.8).
+  Coordinator text is fenced as content (design §3.8). That packet has the gap the name pool ask closes below: main's
+  inbox carries ids, never words, and every kind names the door that serves its content. PR 5 carries it: the `entrust`
+  row carries the entrustment's id only, and a fenced read door serves the packet.
 - **One wake mail**, coalesced by `overlordInboxWake.ts`. The mail lane delivers it when the session is idle.
 - **A name pool ask** is an inbox row of its own kind, `name-pool`, in the `background` band (author's call): it is
   unhurried and has no deadline. The server puts one when a character's unused pool falls below the floor of 20, unless
-  an ask for it is open, the hour's batch is spent, or the Overlord is Paused. Its packet is the ask's id, the
-  character, its theme in one fixed line, the most it may send (10) and the names already in that character's pool, so
-  it writes new ones. It carries no typed text and nothing from the field. The Overlord answers through the name pool
-  door with the batch. A batch decides nothing and grants nothing. The `background` band is a W3 piece of the Overlord
+  an ask for it is open, the hour's batch is spent, or your rung is `off`. The row carries the ask's id only, as main's
+  inbox carries ids, never words, and its kind names the name pool read as the door that serves its content: the
+  character, the theme line (an L0 constant), the most it may send (10) and every name the pool has held, so it writes
+  new ones. Nothing typed and nothing from the field reaches it. The Overlord answers through the name pool door with
+  the batch. A batch decides nothing and grants nothing. The `background` band is a W3 piece of the Overlord
   programme; PR 13 serves it if W3 has not, as PR 5 serves the `deadline` band.
 - **One skill clause** (the `ccrc-overlord` skill, pinned verbatim by its test): "An entrusted item is the operator's
   request for your ruling: pick one of its own options with your best judgement and state how sure you are, or hand it
@@ -1126,9 +1152,9 @@ This section names the risks and the order of the build, with the guards first.
 | A ruling reaches a goal change | C81's derivation in the cell and at the commit, and the `goals modify` arm's conditions |
 | The Overlord goes down mid-batch | Table 3c: members come back at once, with the reason |
 | A ruling on an ask presses the wrong key | The existing question door's press, which coordinators already use, and its checks |
-| The name carries an instruction into the Overlord's card | A 40-character field of Latin letters, spaces, hyphens and apostrophes, quoted as data, read by nothing that decides |
+| The name carries an instruction into the Overlord's card | A 40-character field, saved by you, carried on the card as data inside the content fence and never as an instruction (PR 1 states the encoding) |
 | A rolled name is someone else's | The lists passed the checks of section 4.3. A name the Overlord writes is not searched on the web, and the die's sentence says so; the field is editable, and a web check is Later (#4130) |
-| A written name carries a private name | The server's private-name check, the built-in names and your list, runs on every written name before it enters the pool, after NFKC and the Latin-letters rule, so a lookalike spelling cannot split a name past it. It fails closed: an unreadable list or a throwing check stores no batch. A mutation row reds the suite if the check is dropped |
+| A written name carries a private name | The server's private-name check, the built-in names and, once you have uploaded one, your list, runs on every written name before it enters the pool, after NFKC and the Latin-letters rule, which closes the lookalike-letter route. It reads the joined name and again with its spaces, apostrophes and commas made hyphens and removed, which closes the separators. An unreadable list or a throwing check stores no name. A mutation row reds the suite if the check is dropped |
 
 *Table 7a. Risks.*
 
@@ -1169,19 +1195,19 @@ W2's rung word, PR 10 needs W3's overturn latch, and PR 12 needs wave 311's swit
 
 | PR | What | Its guards |
 |---|---|---|
-| 1. Naming | `face_names`, the card's end, the widened face door, `parseCharacterName` (NFKC, the Latin-letters rule), the lists and `rollName`, the Start form field, the Throne Room card, Settings, the speaker labels, the name on the Overlord's card | the parser's edges, a lookalike letter refused, `rollName` never repeating, the card never returning |
+| 1. Naming | `face_names`, the card's end, the widened face door, `parseCharacterName` (NFKC, then the approved rule: letters of any script, digits, spaces, apostrophes, hyphens, commas and full stops), the lists and `rollName`, the Start form field, the Throne Room card, Settings, the speaker labels, the name on the Overlord's card, carried JSON-encoded inside the content fence and read only after you saved it, with the code points of "apostrophe" and "space" named (review 4812's C14) | the parser's edges, `rollName` never repeating, the card never returning, a name holding an apostrophe never closing its quoting |
 | 2. Stated none and effect | on #4002's class column: the value `none` (if Q1 is yes), `operator_items.effect` read by the raise door, the `pick-option` effect row. Clause 24 already asks for the effect; the server now reads it. The coordinator skill's text gains the O7 line of section 2.2, pinned verbatim by the coordinator skill's test | a raise with no class reads `unknown`; a stated `none` without `pick-option` is refused; one writer each |
 | 3. Vocabulary and the cell | `shared/entrust.ts` (states, transitions, return reasons, `ENTRUST_EXEMPT_CAUSES`, the entrustable predicate), the catalogue edits of Table 2d, the cell in `overlordMayAct` and its isolation step on the `entrusted` path | red-first: an off-model generation at an operator rung of `full`, and at `autonomous` once W3 adds that rung; an unknown-cause latch; the audit latch's ten-point drop; each cause of Table 2e; a read-by condition refused only when its reader is on `ENTRUST_REFUSING_READERS`, with a synthetic cause table (D7); the isolation word, `server-not-isolated` or `unmeasured`, never `entrust-refused:shared-user`, and Q4's staging on both installs; every ruling it would stage refused `staging-absent`; `rule-entrusted`'s row (`answer: true`, the effect's least strength, ceiling `answer`) and the four decider edits, with the evidence floor and the skipped `askOrAct` holding together; C81's derivation; D1 from the transition table; the D4 and D7 property tests |
 | 4. Store, journal, operator doors, lane | the two tables in the authority journal, `POST /api/entrustments` and withdraw, the lane row, `entrustRetention` | D2, D3, D5, D6; each row of Table 3c; the journal refusals; `ENTRUST_DOORS` in the census and in `SESSION_ONLY_ALL`; the lane holds a member while the act's group or its carried effect's group is at its programme or all-programme ceiling, with an `answer` case and a `fact` case, and one held back returns `ceiling-reached`, so no batch raises the act-ceiling latch; a read-by condition on the cell's list stops the lane handing |
-| 5. Overlord doors, inbox, mail | the item answer and escalate doors, the `entrust` inbox kind and the `deadline` band, the ruling mail, `overlord-answer` with `tickedAt`, the actor, the `newestTickMail` and continuity arms, the act row's `entrustmentId`, the skill clause, `overlord-entrust-v1` | the census, the EXEMPT rows, the skill pin, an acked ruling never stale, an answer that is not an option refused |
+| 5. Overlord doors, inbox, mail | the item answer and escalate doors, the `entrust` inbox kind carrying the entrustment's id only, with a fenced read door that serves its packet (section 6.3), and the `deadline` band, the ruling mail, `overlord-answer` with `tickedAt`, the actor, the `newestTickMail` and continuity arms, the act row's `entrustmentId`, the skill clause, `overlord-entrust-v1` | the census, the EXEMPT rows, the skill pin, an acked ruling never stale, an answer that is not an option refused |
 | 6. Staging and veto | the `staged` state, before the split install for every ruling and after it for O3; the observed veto clock, Veto, Answer now, the commit re-check with C81; `goals modify`'s entrusted arm | a staged act voided by each cause the design lists; the arm's six conditions; class-none and O5 acts never a reference; the veto door in `ENTRUST_DOORS` |
 | 7. Overturn pieces | the `overlord-act` correction kind and `overturnableNow` for answers. A switch ruling's overturn is PR 12's, through the Shadow lanes door, and the correction door answers it `cannot-undo`. If the Overlord programme's wave W2 lands them first, this PR is dropped | an overturn mails the coordinator once |
 | 8. Console: one tap | the row control, the item page control, every state of Table 5a, "Ruled for you". Its control shows "The Overlord may not rule until you raise its rung" until W2's `overlord-route-v1` and `overlord-answer-v1` ship | the states in both skins at each width |
 | 9. Session questions | the question answer and escalate doors, the control on `asks` rows after the split install, `asks.releaseEffect` and the release body's effect. The ask's class stays #4002's column, with #4002's writer | never an O3 ask; never before the split install; bound to the `askKey`; released without class and effect comes back `no-stated-class`; the two doors in the census and EXEMPT |
 | 10. Rule them all! | `entrust_batches`, its two doors, the header button, the sheet, progress, Stop, the summary card, the push. Waits on W3's overturn latch row | never O3 or `unknown`; the left-out list; the bound; Stop leaves staged members their Veto; the two doors in `ENTRUST_DOORS` |
 | 11. Ask for another way | the `another-way` mode through the relay door, `no-other-way`, as Q5 chose | never a suggestion to loosen a rule |
-| 12. Switch items | after wave 311: the `set-lane` effect and its `lane` ceiling group, `ENTRUST_LANE_PLACES` (Table 2j), the entrusted actor on the act decider for exactly the item's row and state, with its sign-in input, the state and, for a live, the confirm key at the tap, the cell's comparison at the commit, the `act` move's `overlord` row in the transition table, "do it" on the answer door, `not-the-named-switch`, `switch-refused:<verdict>`, the switch control, and its batch membership with the warning's switch words once PR 10 is in, the skill sentence, `overturnableNow` for `set-lane`, the Shadow lanes door's optional `overturns` field in its one body reader, and the console's Overturn sending it | a reserved row refused at the tap and in the cell; another row or state refused; live always staged and shadow never; each decider refusal returned with its reason; sign-in switched off inside the window refuses the staged live `switch-refused:sign-in-unarmed`; a shadow whose row state changed since the tap, and a live whose confirm key changed, each come back `row-moved`, and a shadow whose row went to another state and back commits; the `act` move refuses `overlord` on any other item and on a switch item without an open entrustment; the correction door answers a switch ruling `cannot-undo`; `overturnableNow` true while the row holds the ruling's state and false once anyone changed it; a write carrying `overturns` counted as a miss, a plain card write counted as nothing, and a write without the field still today's write; every lane placed once |
-| 13. Name pool | after PR 1: `face_name_pool` and the batch ask's record with their one writer, the name pool door (`POST /api/overlord/name-pool`) with its row in `overlordDoors.ts` (act `null`), its EXEMPT row and its census lane, the `name_pool` row in `DOOR_TOOLS` and its `ccrc-api` verb, the `name-pool` inbox kind and the `background` band if W3 has not served it, the floor of 20, the batch of 10 and one batch an hour, the server's checks on arrival, the face door's `pool` and `poolUsed`, `rollName` over the pool and the list, the die's three sentences, and the door's words added to `shared/refusal.ts` | a name failing the shape, the Latin-letters rule, the private-name check or the join is dropped, counted and never stored; an unreadable or absent private-name list and a throwing check each store no batch, record the why, and the die rolls from the list; an answer with no open ask refused `not-asked`, an eleventh name `too-many`, a second batch in the hour `pool-ceiling`; no ask while Paused, at the floor or with one open; the door refused at rung `off` and by any other session; a pool name shown is marked used and never shown again; an empty pool rolls from the list with its sentence; the packet carries no typed text; a mutation row: the private-name check dropped turns the suite red |
+| 12. Switch items | after wave 311: the `set-lane` effect and its `lane` ceiling group, `ENTRUST_LANE_PLACES` (Table 2j), the entrusted actor on the act decider for exactly the item's row and state, with its sign-in input, the state and, for a live, the confirm key at the tap, the cell's comparison at the commit, the `act` move's `overlord` row in the transition table, "do it" on the answer door, `not-the-named-switch`, `switch-refused:<verdict>`, the switch control, and its batch membership with the warning's switch words once PR 10 is in, the skill sentence, `overturnableNow` for `set-lane`, the Shadow lanes door's optional `overturns` field in its one body reader (and in `LaneArmRequest` and the console's `setLaneArm`), the four-part overturn check in one synchronous step, `not-an-overturn`, and the console's Overturn sending it | a reserved row refused at the tap and in the cell; another row or state refused; live always staged and shadow never; each decider refusal returned with its reason; sign-in switched off inside the window refuses the staged live `switch-refused:sign-in-unarmed`; a shadow whose row state changed since the tap, and a live whose confirm key changed, each come back `row-moved`, and a shadow whose row went to another state and back commits; the `act` move refuses `overlord` on any other item and on a switch item without an open entrustment; the correction door answers a switch ruling `cannot-undo`; `overturnableNow` true while the row holds the ruling's state and false once anyone changed it; a write carrying `overturns` counted as a miss only when its lane is the ruling's row, its choice the state before the ruling, `overturnableNow` holds and no overturn is recorded yet; one carrying it to another lane, to the state the row already holds, a second time, or after `overturnableNow` turned false refused `not-an-overturn` with nothing written; every `decideLaneArmPost` refusal still standing with the field; a plain card write counted as nothing, and a write without the field still today's write; every lane placed once |
+| 13. Name pool | after PR 1: `face_name_pool` and the batch ask's record with their one writer, and their coord.db migration step; the name pool door (`POST /api/overlord/name-pool`) and the name pool read (`GET /api/overlord/name-pool/:askId`), each with its row in `overlordDoors.ts`, its EXEMPT row and its census lane (six Overlord doors); the pool door's `act: null` row and the amended only-timers-are-null pin (the `act` cell's comment and the act catalogue test); the `name_pool_read` and `name_pool` rows in `DOOR_TOOLS` and their `ccrc-api` verbs; the `name-pool` inbox kind carrying the ask's id only, its theme line an L0 constant, and the `background` band if W3 has not served it; the floor of 20, the batch of 10 and one batch an hour; the server's checks on arrival with the Latin-letters rule and the second reading; the face door's `pool` and `poolUsed`; `rollName`, pool first; the die's three sentences; the door's words added to `shared/refusal.ts`. Carried from review 4812: a duplicate check on arrival, a name the pool has held, used or not, or on the character's list dropped and counted (C10); an open ask ending unanswered after a bound, and the hour's scope stated, per character or in all (C11); a body naming another character than its ask's refused `not-asked`, and the batch stored and its ask closed in one transaction (C12); the private-name list's generation stored with each name, and only names checked under the current one served (C13); the full list of what a box-token Overlord door touches on main: a routes file of its own read as a census lane source, the `ccrc-api` route row, the client's identity arm, a case in the `overlord-v1` word gate and a row in the starting document's door table (C15) | a name failing the shape, the Latin-letters rule, the private-name check or the join is dropped, counted and never stored; "Zz Alpha" and "Zz'Alpha" each a hit where "Zz-Alpha" is; with no list ever uploaded the built-in names alone checked and the batch stored; an unreadable list and a throwing check each store no name, close the ask, spend the hour and record the reason; an answer with no open ask refused `not-asked`, an eleventh name `too-many`, a second batch in the hour `pool-ceiling`; no ask at rung `off`, at the floor or with one open, and asks at `chat` after Pause; the door refused at rung `off` and by any other session; the inbox row carrying the ask's id only, and the read serving its content; a repeat dropped; a pool name shown is marked used and never shown again; a roll takes a pool name while the pool has one and a list name only when it is empty; an empty pool rolls from the list with its sentence; a typed name of another script still accepted by the face door; a mutation row: the private-name check dropped turns the suite red |
 
 *Table 7b. Thirteen pull requests. No shadow stage (author's call): every act is your own tap, and Pause, the latches,
 Take back and Veto stop it. If PR 7's pieces cannot be built, the warning drops its overturn sentence until they are.
@@ -1215,17 +1241,20 @@ removed, measured with the mutation tool.
   refuses a staged live; the cell compares the row's state for a shadow and its confirm key for a live, a changed state
   or key comes back `row-moved`, and a shadow whose row went to another state and back commits; the `act` move refuses
   `overlord` on any other item and without an open entrustment; an overturn goes through the Shadow lanes door with
-  `overturns`, the correction door answers `cannot-undo`, only a write carrying `overturns` counts as a miss, and a
-  plain card write counts as nothing.
+  `overturns`, the correction door answers `cannot-undo`, a write carrying `overturns` counts as a miss only on the
+  ruling's row, back to its state before the ruling, while `overturnableNow` holds and once, any other write carrying
+  it is refused `not-an-overturn`, the door's own refusals stand with it, and a plain card write counts as nothing.
 - **The console.** Each state of Table 5a in both skins, light and dark, at 375, 768 and 1280 px. The browser suite
   runs in the merge queue.
-- **The names.** The parser's edges, NFKC and the Latin-letters rule with a lookalike letter refused, the join rule,
-  `rollName` never repeating, and the lists' sizes.
-- **The name pool.** Every written name passes the shape, the private-name check and the join before it is stored; a
-  failing name is dropped and counted; an unreadable list or a throwing check stores no batch and the die rolls from the
-  list; the floor, the batch size and the hour's ceiling; no ask while Paused; a shown name is used once; an empty pool
-  rolls from the list. Its mutation row: with the private-name check removed, a planted private name enters the pool
-  and the suite goes red.
+- **The names.** The parser's edges, a typed name of any script accepted, the join rule, `rollName` never repeating,
+  and the lists' sizes.
+- **The name pool.** Every written name passes the shape, the Latin-letters rule with a lookalike letter refused, the
+  private-name check in both readings ("Zz Alpha" and "Zz'Alpha" hits) and the join before it is stored; a failing name
+  or a repeat is dropped and counted; with no list ever uploaded the built-in names alone are checked; an unreadable
+  list or a throwing check stores no name and still closes the ask and spends the hour; the floor, the batch size and
+  the hour's ceiling; no ask at rung `off`, and asks after Pause; the inbox row carries the ask's id only; a shown name
+  is used once; pool first, and an empty pool rolls from the list. Its mutation row: with the private-name check
+  removed, a planted private name enters the pool and the suite goes red.
 
 ## 9. Promise delta
 
@@ -1244,8 +1273,8 @@ none - a design spec that ships no behaviour; the build pull requests of section
 - **Option pick:** the only answer a ruling can be: one of the item's own options, or a stated entry for a fact. A
   switch item's ruling is its one act instead.
 - **Switch item:** an item that asks you to set one Shadow lanes row live or back to shadow, done by the item's Act.
-- **Name pool:** the supply of names the Overlord writes ahead of time and the server checks on arrival; the die rolls
-  from it together with the list, and from the list alone while it is empty.
+- **Name pool:** the names the Overlord writes ahead of time and the server checks on arrival; the die takes a pool
+  name while the pool has one, and rolls from the list while it is empty.
 - **Cover:** what makes a class member something the Overlord may act on: a grant, a command, an operator request, a
   stated entry, the autonomy rung, or now an entrustment.
 - **Never list:** O1, O2, O4, O6, `unknown` and irreversible effects. No tap, grant or rung covers them.
@@ -1261,7 +1290,8 @@ none - a design spec that ships no behaviour; the build pull requests of section
 
 - The three asks, in your words of 2026-12-02 (section 1.1).
 - Your approval of 2026-12-03 on item 879, *"as written, with all ten recommendations"*, and its steer that the die
-  rolls names the Overlord writes, a fresh supply, together with the checked lists (section 4.2, call 3098).
+  rolls names the Overlord writes, from a pool it keeps topped up, with the checked lists while the pool is empty
+  (section 4.2, call 3098).
 - Out of scope: building any of it, changing the could-handle mark's meaning, and the rebrand's command names.
 - The programme coordinator's rulings on review 4686 (2026-12-02).
   - Only a stated class is covered, never `unknown`.
@@ -1305,6 +1335,18 @@ none - a design spec that ships no behaviour; the build pull requests of section
   - An overturn of a switch ruling is a Shadow lanes write that carries `overturns: <entrustment id>`; no other write
     counts.
   - A shadow compares the row's state only.
+- The programme coordinator's rulings on review 4812 (2026-12-03, call 3113), which sharpen four of those above.
+  - Pool first: each roll takes an unused pool name while the pool has one, and a list name only when it is empty.
+  - With no list ever uploaded only the built-in private names are checked. An unreadable list or a throwing check
+    stores no name; that batch still closes its ask and spends the hour, and its reason is recorded.
+  - Only `off` stops the asks, and the door refuses there. Pause lowers the rung to `chat`, which the pool does not
+    read.
+  - `act: null` stays: the pool door is the second legitimate null row beside the timers, and PR 13 amends main's pin.
+  - The inbox row carries the ask's id only, and a fenced read door serves its content: six Overlord doors.
+  - An overturn is a write to the ruling's row, back to its state before the ruling, while `overturnableNow` holds, on
+    an open switch ruling; any other write carrying `overturns` is refused `not-an-overturn`.
+  - A written name is checked as the joined name and again with its separators made hyphens and removed.
+  - The Latin-letters rule binds names the Overlord writes, at the pool door; a name you type keeps the approved rule.
 
 ### Waiting on you
 
@@ -1365,15 +1407,16 @@ its recommendation as the record, and Q9 and Q10 carry your steer on the names.
 - **Q9. A list per character.** Recommended: **yes**. A dark lord's name on the Orb reads wrong, and one shared list
   would fit neither character.
   - **Your answer (2026-12-03, item 879):** yes, with all ten, and the steer below: the die rolls names the Overlord
-    writes in each character's own voice, rolled together with each character's list, and from the list alone while
-    the Overlord has written none.
+    writes in each character's own voice, and rolls from that character's list only while its pool is empty.
 - **Q10. The names** (section 4.3). Recommended: **approve the lists as checked**.
   - **Your answer (2026-12-03, item 879):** approved, with the steer *"One thing, I don't understand why we have to
-    limit to 30 names, and not an infinite possibility that is LLM-generated?!"* So the die now rolls from a fresh
-    supply of names the Overlord writes, together with the lists below, and from the lists alone while that supply is
-    empty (section 4.2). The server checks each written name for length, letters and your private names, but not
-    against the web, so a written name could belong to someone else. The pool is how "an infinite possibility that is
-    LLM-generated" is met without the die ever waiting: the Overlord tops it up ahead of time, a batch at a time.
+    limit to 30 names, and not an infinite possibility that is LLM-generated?!"* So the die now takes a name from a
+    pool the Overlord writes while the pool has one, and rolls from the lists below only while it is empty (section
+    4.2). The server checks each written name for length, letters and your private names, but not against the web, so
+    a written name could belong to someone else. The pool is how "an infinite possibility that is LLM-generated" is met
+    without the die ever waiting: the Overlord tops it up ahead of time, a batch at a time. So the pool never ends, but
+    it grows by at most 10 names a character an hour: 20 to 29 wait unused at any time, each name the die shows is
+    spent, and once they are spent the die rolls from the lists until the next batch.
   - **How they were checked.** Each candidate name and all 30 candidate titles were searched on the web on 2026-12-02,
     quoted and alone. Titles were also searched with words such as "title", "epithet" and "character". The rule of
     section 4.3 dropped any match or caution. The last review then dropped "the Lucent" (a company's name) and
@@ -1397,7 +1440,10 @@ The author's calls, which you may overrule:
 - a switch set back to shadow acts at once before the split install too, the one exception to Q4's staging (2.10);
 - the name pool's numbers, which came after your approval: a floor of 20 unused names a character, a batch of up to
   10, and one batch an hour (4.2);
-- the name pool ask in the `background` band, unhurried and with no deadline (6.3).
+- the name pool ask in the `background` band, unhurried and with no deadline (6.3);
+- ruled by the programme coordinator after your approval, and yours to overrule: pool first, the die showing a list
+  name only while the pool is empty (4.2); and the Latin-letters rule for names the Overlord writes, while a name you
+  type keeps the rule you approved (4.4).
 
 ### Later
 
