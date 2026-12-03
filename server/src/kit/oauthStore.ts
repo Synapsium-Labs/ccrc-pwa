@@ -56,8 +56,9 @@ export class OAuthServiceUnknown extends Error {
 }
 
 /** What the refresher a caller passes to `accessFor` answers: new tokens, the service's `invalid_grant`, its refusal of the
- *  registered client (`invalid_client` or `unauthorized_client`), or no answer. */
-export type RefreshAnswer = TokenAnswer | 'invalid-grant' | 'client-refused' | 'unreachable';
+ *  registered client (`invalid_client` or `unauthorized_client`), any other OAuth error it refused the refresh with
+ *  (`refresh-refused`, review 4749 m2), or no answer. */
+export type RefreshAnswer = TokenAnswer | 'invalid-grant' | 'client-refused' | 'refresh-refused' | 'unreachable';
 
 /** The `client_id` a row keeps once the service refused its registered client (`client-refused`): the column is NOT NULL, and
  *  no service issues an empty id (`registrationAnswerOf` refuses one), so the empty string can mean only "forgotten". `client`
@@ -416,7 +417,8 @@ export class OAuthStore {
    * The access token for one call to the service, refreshed on demand on the service's chain (open choice 12). It refreshes when
    * the token has under a minute left (`tokenRefreshDue`), or when `o.refused` names the token the service just refused (a 401):
    * then a caller whose refused token was already replaced by another caller's refresh gets the new one without a refresh.
-   * - `invalid-grant` moves the row to `expired` and removes both token slots (nothing it cannot use is kept);
+   * - `invalid-grant` and `refresh-refused` move the row to `expired` and remove both token slots (nothing it cannot use is
+   *   kept); the client stays registered;
    * - `client-refused` does the same and also forgets the registered client and its secret's slot (the next sign-in registers);
    * - `unreachable` (or a refresher that throws) answers the held token while it still lives and was not refused, else
    *   `service-unreachable`; the row stands;
@@ -454,7 +456,7 @@ export class OAuthStore {
     let answer: RefreshAnswer;
     try { answer = await refresh(held.value); } catch { answer = 'unreachable'; }
     if (answer === 'unreachable') return stillLives ? { token: access.value } : word('service-unreachable');
-    if (answer === 'invalid-grant') return this.expire(service, now);
+    if (answer === 'invalid-grant' || answer === 'refresh-refused') return this.expire(service, now);
     if (answer === 'client-refused') return this.expire(service, now, { forgetClient: true });
     try {
       if (answer.refresh !== null) await this.writeSlot(slots.refresh, answer.refresh, origin, now);

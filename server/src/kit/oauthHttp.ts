@@ -47,8 +47,7 @@ export interface OAuthHttp {
   /** `now` is the caller's clock (the composition's injected one), from which the tokens' `expiresAt` is measured: the adapter
    *  reads no clock of its own, so the expiry is measured on the clock that later judges it (final review M7). */
   exchange(meta: OAuthMeta, clientId: string, code: string, verifier: string, redirectUri: string, resource: string, now: number): Promise<ExchangeAnswer>;
-  /** The refresh, answered as the sign-in store's refresher takes it, plus `refresh-refused` (see `refreshVerdict`). `now` as for
-   *  `exchange`. */
+  /** The refresh, answered as the sign-in store's refresher takes it (see `refreshVerdict`). `now` as for `exchange`. */
   refresh(meta: OAuthMeta, clientId: string, refreshToken: string, resource: string, now: number): Promise<RefreshVerdict>;
   revoke(meta: OAuthMeta, clientId: string, token: string): Promise<RevokeAnswer>;
 }

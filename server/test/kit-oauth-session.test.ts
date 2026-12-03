@@ -2,9 +2,10 @@
 // The catalog pass is pure: a remote tool's name through `passthroughToolName` (one that cannot be made is dropped and counted,
 // and so is a second tool under a name already taken), `write` unless the remote marks it `readOnlyHint: true`, and the
 // description masked by the egress profile and cut at 2048 UTF-8 bytes, never inside a character. The refresher runs against the
-// loopback OAuth fixture: a refresh the service refuses with an error naming neither the grant nor the client (`refresh-refused`)
-// reaches the store as `unreachable`, with one console line that names the service and nothing the service said; `invalid_grant`,
-// `client-refused` (review 4749 F4, which expires the sign-in and forgets the client) and new tokens pass through as they are. No
+// loopback OAuth fixture: a refresh the service refuses with an error naming neither the grant nor the client (`refresh-refused`,
+// review 4749 m2, which expires the sign-in and keeps the client) reaches the store as it is, with one console line that names the
+// service and nothing the service said; `invalid_grant`, `client-refused` (review 4749 F4, which expires the sign-in and forgets
+// the client) and new tokens pass through as they are. No
 // fixture value reaches a console line in any case of this file.
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
@@ -160,13 +161,41 @@ describe('refresherFor (the store refresher over oauthHttp.refresh)', () => {
     expect(form.get('client_id')).toBe(clientId);
   });
 
-  it("maps refresh-refused (an error naming neither the grant nor the client) to 'unreachable' for the store, with one console line naming the service and nothing else", async () => {
+  it("passes refresh-refused (an error naming neither the grant nor the client) through, with one console line naming the service and nothing else", async () => {
     await signIn();
     oauth.set({ modes: { token: 'refuse-other' } });
     lines.length = 0;
     const answer = await session.refresherFor('atlassian')(refreshTokens().at(-1)!);
-    expect(answer).toBe('unreachable');
-    expect(lines).toEqual(['ccrc-server: kit oauth: atlassian refresh refused by the service']);
+    expect(answer).toBe('refresh-refused');
+    expect(lines).toEqual(['ccrc-server: kit oauth: atlassian refused the refresh; the sign-in is expired']);
+  });
+
+  it('a refresh the service refuses with another OAuth error on a 4xx expires the sign-in and keeps the client (review 4749 m2)', async () => {
+    oauth.set({ clientSecret: true });
+    await signIn();
+    const held = await session.access('atlassian', Date.now());
+    if (!('token' in held)) throw new Error('no token after the sign-in');
+    const clientBefore = store.client('atlassian');
+    expect(clientBefore.kind).toBe('read');
+    oauth.set({ modes: { token: 'refuse-other' } });
+    lines.length = 0;
+    expect(await session.access('atlassian', Date.now(), { refused: held.token })).toEqual({ word: 'service-sign-in-expired' });
+    expect(lines).toEqual(['ccrc-server: kit oauth: atlassian refused the refresh; the sign-in is expired']);
+    expect(session.view('atlassian').state).toBe('expired');
+    expect(store.refreshToken('atlassian')).toEqual({ state: 'absent' });
+    // The client stays registered, its secret with it.
+    expect(store.client('atlassian')).toEqual({ ...clientBefore, state: 'expired' });
+    expect(store.clientSecret('atlassian').state).toBe('value');
+    // Every later ask is refused by the row, asking the service nothing.
+    const tokenCalls = oauth.requests.filter((q) => q.path === '/token').length;
+    expect(await session.access('atlassian', Date.now())).toEqual({ word: 'service-sign-in-expired' });
+    expect(oauth.requests.filter((q) => q.path === '/token').length).toBe(tokenCalls);
+    // Sign in again under the same client: no new registration.
+    oauth.set({ modes: { token: 'ok' } });
+    const before = oauth.requests.filter((q) => q.path === '/register').length;
+    await signIn();
+    expect(oauth.requests.filter((q) => q.path === '/register').length).toBe(before);
+    expect(session.view('atlassian').state).toBe('signed-in');
   });
 
   it("passes the service's invalid_grant through as 'invalid-grant', with no console line", async () => {

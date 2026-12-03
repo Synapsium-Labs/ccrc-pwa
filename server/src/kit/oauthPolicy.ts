@@ -350,18 +350,19 @@ export function tokenErrorOf(raw: unknown): 'invalid-grant' | 'client-refused' |
  *  past the answer cap). */
 export type ReadAnswer = { status: number; json: unknown } | { status: number; unreadable: 'not-json' | 'over-cap' };
 
-/** A refresh's answer, as the sign-in store's refresher answers it (`oauthStore.ts#RefreshAnswer`) plus one word of its own:
- *  `refresh-refused`, an OAuth error the service may not repeat (one of neither refused sets below), which the store's caller
- *  treats as unreachable. */
+/** A refresh's answer, as the sign-in store's refresher answers it (`oauthStore.ts#RefreshAnswer`): new tokens, or one of four
+ *  words. */
 export type RefreshVerdict = TokenAnswer | 'invalid-grant' | 'client-refused' | 'refresh-refused' | 'unreachable';
 
-/** The token endpoint's answer to a refresh (the coordinator's ruling on review 4749 F4: a refused refresh expires the sign-in).
- *  A 200 carrying a token answer is the new tokens. An error answer whose OAuth error is `invalid_grant`, at ANY status but a
- *  200, is `invalid-grant` (the store moves the sign-in to `expired` and removes its token slots). One whose error is
- *  `invalid_client` or `unauthorized_client`, on a 4xx, is `client-refused` (the store does the same and also forgets the
- *  registered client, so the next sign-in registers again). Any other OAuth error on a 4xx is `refresh-refused`. Everything
- *  else (no answer, a 5xx with no `invalid_grant`, an unreadable body, a 200 that is no token answer, an error answer on
- *  another status) is `unreachable`, which keeps the held token while it lives. */
+/** The token endpoint's answer to a refresh (the coordinator's rulings on review 4749 F4 and m2: a refused refresh expires the
+ *  sign-in; only a network failure or a 5xx stays unreachable). A 200 carrying a token answer is the new tokens. An error answer
+ *  whose OAuth error is `invalid_grant`, at ANY status but a 200, is `invalid-grant` (the store moves the sign-in to `expired`
+ *  and removes its token slots). One whose error is `invalid_client` or `unauthorized_client`, on a 4xx, is `client-refused`
+ *  (the store does the same and also forgets the registered client, so the next sign-in registers again). Any other OAuth error
+ *  on a 4xx (`invalid_request`, `invalid_scope`, ...) is `refresh-refused` (the store expires the sign-in as for
+ *  `invalid-grant` and keeps the client). Everything else (no answer, a 5xx with no `invalid_grant`, an unreadable body, a 200
+ *  that is no token answer, a 4xx that carries no OAuth error, an error answer on another status) is `unreachable`, which keeps
+ *  the held token while it lives. */
 export function refreshVerdict(answer: ReadAnswer, now: number): RefreshVerdict {
   if (!('json' in answer)) return 'unreachable';
   const { status, json } = answer;

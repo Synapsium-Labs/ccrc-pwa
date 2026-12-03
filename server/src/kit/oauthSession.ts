@@ -194,9 +194,8 @@ export function oauthSession(deps: OAuthSessionDeps): OAuthSession {
     if (!m.ok) return 'unreachable';
     const v = await http.refresh(m.meta, client.clientId, refreshToken, rowOf(service).mcpUrl, deps.now());
     if (v === 'refresh-refused') {
-      // The store keeps the held token while it lives (`unreachable`); this line keeps the distinction from being lost silently.
-      console.warn(`ccrc-server: kit oauth: ${service} refresh refused by the service`);
-      return 'unreachable';
+      // The store expires the sign-in and keeps the client (review 4749 m2): the console then offers "sign in again".
+      console.warn(`ccrc-server: kit oauth: ${service} refused the refresh; the sign-in is expired`);
     }
     if (v === 'client-refused') {
       // The store expires the sign-in and forgets the client (review 4749 F4): the console then offers "sign in again".
