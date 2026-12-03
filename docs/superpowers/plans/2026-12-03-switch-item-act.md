@@ -59,13 +59,14 @@ task note and a mail to the coordinator, never an invented number.
   (`isLaneArmLane`), and `target` one of `live` and `shadow`; anything else is 400 `bad-request` with the field named.
   The server then writes the action (`RaiseItemInput.action`), so "the server alone writes the action" still holds: the
   coordinator names a row and a target, never an action object.
-- `actionAdmits`: a `lane-arm` item admits tick, confirm and return like any do item (open choice 1). Dismiss stays as
+- `actionAdmits` is not changed: a `lane-arm` item refuses tick, confirm and return like every action item (choice 1,
+  ruled by call 3091). The tick route's refusal names the tap ("use Set live" or "use Set to shadow"). Dismiss stays as
   every action item has it.
 - `parseItemActBody`: on a `lane-arm` item the body is absent, or `{confirm}` with a string of 1 to 200 characters (the
   lane door's own bound), and nothing else.
 - Wire: additive. An older server ignores `laneArm` (its `parseRaise` reads named fields only), so the raise answer
   gains `action` (the stored action, or null) and the coordinator skill's paragraph says to check it (open choice 4).
-  An older console sees an action it does not know, draws no tap, and still offers Tick, because choice 1 admits it.
+  The console is served by the same server, so a stale console only meets the tick's refusal, which names the tap.
 
 ### 2.2 The decider (L1, new `server/src/coord/switchItem.ts`, C5)
 
@@ -171,19 +172,20 @@ performs it; the raise is refused when the row already reads the target or is ga
 | `server/src/coord/ledgersRoutes.ts` | L4 | C5 | `parseRaise`'s field, the raise refusals, the act's `lane-arm` arm, a `laneArmFeed` dep |
 | `server/src/server.ts` | K | K | wires `laneArmFeed` into `registerLedgerOperatorRoutes` |
 | `pwa/src/ledgers/ItemActs.tsx` | L4 | C5 | `SwitchItemControls`, the words |
-| `pwa/src/lib/api.ts` | L3 | K | none expected: `actItem(itemId, opts, body)` already takes an `ItemActBody`, which gains `confirm` in `shared/ledgers.ts` |
+| `pwa/src/lib/api.ts` | L3 | K | `switchItem(itemId, confirm?)`, a typed client beside `releaseReviewItem` (the act's answer here is `{ok, switched, item}`, not a close answer) |
+| `pwa/src/lib/refusalWords.ts` | L1 | K | three sentences in `LEDGER_REFUSAL_TEXT` for the three new refusal words; `item-view.test.tsx` holds that table's keys to the routes' codes |
+| `server/src/coord/ledgersStore.ts` | L3 | C5 | `openLaneArmItems(db)`, beside `openReleaseReviewItems`, for the one-open-per-row check (`store.ts` is claimed, so the route calls it on `coord.db`) |
 | `ccd/coordinator-skill/references/decision-procedure.md` | doc | — | one paragraph |
 | `CLAUDE.md` | doc | — | the act door's sentence names the switch item's arm (account gate, no step-up, refuses dark) |
 
 No new door, so `LEDGER_OPERATOR_DOORS`, `SESSION_ONLY` and the EXEMPT table do not change. `laneArm.ts` itself is not
 edited (it is claimed; see section 5).
 
-## 3. Open choices (each needs the coordinator's yes; my recommendation first)
+## 3. Choices, as ruled (go at 6906615d9f, call 3091)
 
-1. **Tick on a switch item: admitted (recommended)** — `actionAdmits` lets a `lane-arm` item take tick, confirm and
-   return like any do item. The brief says Tick stays as it is; today an action item refuses tick, so without this row
-   the item would lose it. It also keeps an older console working (it draws no tap but still offers Tick). Alternative:
-   no tick, the tap and Dismiss only.
+1. **Tick on a switch item: REFUSED (ruled, call 3091; I had recommended admitting it).** Item 842 was ticked three times
+   and nothing switched, which is the bug this wave fixes, so a tick must never close a switch item without the switch.
+   The refusal's detail names the tap. A test pins it, and a mutation row in which a tick closes the item goes red.
 2. **One open switch item per row: refused (recommended)** — a second raise for a row with an open switch item answers
    409 `switch-item-open` naming it. Two programmes asking the same switch would otherwise give the operator two taps
    for one act. Alternative: allow it; the second tap closes as `already`.
@@ -195,6 +197,8 @@ edited (it is claimed; see section 5).
    a tick's answer does, so it needs no poll. Alternative: no mail, the coordinator reads the item.
 6. **Account gate without a step-up (recommended)** — the lane door asks no step-up; its Live asks the confirm key,
    which the arm keeps. Alternative: `stepUp: true`, stricter than the door it mirrors.
+
+Choices 2 to 6 were ruled yes as recommended. If the lane door ever gains a step-up, the shared decision carries it.
 
 ## 4. Tasks
 
@@ -211,8 +215,9 @@ edited (it is claimed; see section 5).
 
 **Files:** `shared/ledgers.ts`, `shared/refusal.ts`; tests in `server/test/ledgers-policy.test.ts`.
 
-- [ ] Red: `parseItemAction` reads a `lane-arm` action and refuses an unknown lane; `actionAdmits` admits tick, confirm
-  and return on it; `parseItemActBody` takes `{confirm}` on it and refuses other keys.
+- [ ] Red: `parseItemAction` reads a `lane-arm` action and refuses an unknown lane; `actionAdmits` refuses tick, confirm
+  and return on it (call 3091); `parseItemActBody` takes `{confirm}` on it and refuses other keys. These cases live in a
+  new `server/test/switch-item-vocab.test.ts`, because `ledgers-policy.test.ts` is claimed by another run.
 - [ ] Green: the member, its guards, the three readers, the refusal codes with their statuses.
 
 ### Task 3: The decider (L1)
@@ -267,8 +272,9 @@ or a new `pwa/test/switch-item-controls.test.tsx`.
 ### Task 8: Mutation rows and the publish
 
 - [ ] With `mutation-run.py`: M1 the account gate call dropped from the arm, red (dark and box-token cases); M2 the
-  actor check dropped from the decider, red (the three non-operator actors); M3 the arm's lane refusal sent as a 200,
-  red (the parity cases).
+  actor check dropped from the decider, red (the non-operator actors); M3 the arm's lane refusal sent as a 200, red (the
+  parity cases); M4 a tick that closes a switch item (the tick route's switch-item refusal dropped and `actionAdmits`
+  admitting tick on it), red (call 3091).
 - [ ] Suites, each file alone, at most two workers, through `ccrc test`: `item-act`, `ledgers-operator-routes`,
   `ledgers-coordinator-routes`, `ledgers-policy`, `lane-arm-route`, `lane-arm-parity`, `box-token-census`,
   `switch-item`, the pwa Waiting suites and the new pwa file, and `tsc` for server and pwa. Browser files run only in
