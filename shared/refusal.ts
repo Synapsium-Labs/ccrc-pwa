@@ -188,6 +188,10 @@ export const LEDGER_ROUTE_REFUSALS = {
   // stands (`pair-changed`, with the standing episode or null), the standing pair is not a goal conflict this build can rule,
   // or the standing row could not be read (`pair-unreadable`: unread is never "no pair", nor "cannot be ruled").
   pairChanged: 'pair-changed', pairNotRulable: 'pair-not-rulable', pairUnreadable: 'pair-unreadable',
+  // Switch items (overlord wave 311): a raise whose Shadow lanes row already reads the target (`lane-already`), a raise for a
+  // row an open switch item already names (`switch-item-open`), and an actor the act's decider does not entrust
+  // (`actor-not-entrusted`; only the account-gated operator today).
+  laneAlready: 'lane-already', switchItemOpen: 'switch-item-open', actorNotEntrusted: 'actor-not-entrusted',
 } as const;
 export type LedgerRouteRefusal = (typeof LEDGER_ROUTE_REFUSALS)[keyof typeof LEDGER_ROUTE_REFUSALS];
 
@@ -514,7 +518,9 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
   // The kit doors' words (Kit W1 A8): declared once, `KIT_DOOR_REFUSALS` below, each with its status.
   | KitDoorRefusal
   // The credential gateway's words (Kit W4): declared once, `KIT_GATEWAY_REFUSALS` below, each with its status.
-  | KitGatewayRefusal;
+  | KitGatewayRefusal
+  // The console's OAuth sign-in words (Kit W5): declared once, `KIT_OAUTH_REFUSALS` below, each with its status.
+  | KitOauthRefusal;
 
 /** The kit doors' (`server/src/kit/routes.ts`, Kit W1 A8) own words, each with its one status, declared once here and spread
  *  into `REFUSAL_STATUS` (`DECISION_MODEL_REFUSALS`' idiom). CHOSEN, not measured, new words. 400 for a body or a path the
@@ -546,8 +552,26 @@ export const KIT_GATEWAY_REFUSALS = {
   'launch-credential-unmeasured': 503, 'kit-unmeasured': 503,
   'gateway-budget': 429,
   'gateway-shadow': 409,
+  // A passthrough service (Kit W5): 409 for the sign-in's state (signed out, expired: the operator signs in again), 503 for what
+  // this server could not measure, 502 for the remote service's own failure, each its own word because each has its own remedy.
+  'service-signed-out': 409, 'service-sign-in-expired': 409, 'service-unmeasured': 503,
+  'service-unreachable': 502, 'service-refused': 502, 'service-answer-too-large': 502, 'service-tools-unmeasured': 503,
 } as const;
 export type KitGatewayRefusal = keyof typeof KIT_GATEWAY_REFUSALS;
+
+/** The console's OAuth sign-in doors' own words (Kit W5), each with its one status, declared once here and spread into
+ *  `REFUSAL_STATUS` (`KIT_GATEWAY_REFUSALS`' idiom). CHOSEN, not measured, new words. 409 for a state of the world (no origin
+ *  set, the service offers no registration, the operator denied, a sign-in already running); 502 for a remote answer that was
+ *  refused; 400 for a callback state the server cannot use, and 403 for one that is another session's; 404 for a service the
+ *  kit does not know. */
+export const KIT_OAUTH_REFUSALS = {
+  'origin-unset': 409,
+  'oauth-metadata-refused': 502, 'oauth-registration-unoffered': 409, 'oauth-registration-refused': 502,
+  'oauth-state-unknown': 400, 'oauth-state-expired': 400, 'oauth-state-used': 400, 'oauth-state-foreign': 403,
+  'oauth-denied': 409, 'oauth-exchange-refused': 502, 'oauth-busy': 409,
+  'kit-service-unknown': 404,
+} as const;
+export type KitOauthRefusal = keyof typeof KIT_OAUTH_REFUSALS;
 
 /** The landing family's statuses, declared once (wave 5f, shared contract §5): every infrastructure word is 503, a
  *  missing thing 404, a refused graph or identity 409, an unreadable dependency 503. Spread into `REFUSAL_STATUS` and
@@ -787,6 +811,8 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   ...KIT_DOOR_REFUSALS,
   // The credential gateway (Kit W4): CHOSEN, not measured, each status declared once in `KIT_GATEWAY_REFUSALS`.
   ...KIT_GATEWAY_REFUSALS,
+  // The console's OAuth sign-in (Kit W5): CHOSEN, not measured, each status declared once in `KIT_OAUTH_REFUSALS`.
+  ...KIT_OAUTH_REFUSALS,
   // D-8126: CHOSEN, not measured. 400 for both: the coordinator sent a list of the wrong shape, or a change with nothing
   // to stand on; either is theirs to fix, as `bad-in-short`.
   [LEDGER_ROUTE_REFUSALS.badDoneWhen]: 400, [LEDGER_ROUTE_REFUSALS.doneWhenNeedsRuling]: 400,
@@ -800,6 +826,10 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   // it is 409, not the 503 of a read that may work on a retry.
   [LEDGER_ROUTE_REFUSALS.pairChanged]: 409, [LEDGER_ROUTE_REFUSALS.pairNotRulable]: 409,
   [LEDGER_ROUTE_REFUSALS.pairUnreadable]: 409,
+  // Switch items (overlord wave 311): CHOSEN, not measured. 409 for the two raise refusals, as `lane-gated`: the row or the item
+  // is there, in a state this raise does not fit; 403 for an actor the act does not entrust, as `sign-in-unarmed`.
+  [LEDGER_ROUTE_REFUSALS.laneAlready]: 409, [LEDGER_ROUTE_REFUSALS.switchItemOpen]: 409,
+  [LEDGER_ROUTE_REFUSALS.actorNotEntrusted]: 403,
   // The Linear proxy (#1444, spec §6.8): CHOSEN, not measured — new words, the statuses the spec's table gives them. 400
   // for a body or query field the caller can fix; 404 for a team, a workspace or a name no slot or directory holds; 409
   // for a call that names more than one, or names an issue that now lives in another team; 403 for the policy point's

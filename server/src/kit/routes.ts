@@ -81,6 +81,11 @@ export interface KitRouteDeps {
   readonly now: () => number;
   /** The credential gateway's in-memory record (Kit W4; `gatewayRoutes.ts#GatewayShadowRing.view`), answered as `gateway`. */
   readonly gateway: () => GatewayRecordView;
+  /** The passthrough services' record (Kit W5; `gatewayRoutes.ts`'s `oauthRing.view`), the `kit-gateway-oauth` row's line beside
+   *  `kit-gateway`'s, answered as `gatewayOAuth`. `server.ts` wires it to the gateway doors' `oauthRing`, with the sign-in
+   *  composition's `catalogFailed` beside it when a service's last catalog fetch failed; a rig that wires none gets an answer with
+   *  no `gatewayOAuth` field (absent, never an empty record). */
+  readonly gatewayOAuth?: () => GatewayRecordView;
   /** The box token `GET /api/kit/route` checks (`checkMailToken`); null when this server was given none (`unconfigured`). */
   readonly mailToken: () => string | BoxTokenHolder | null;
 }
@@ -131,6 +136,7 @@ export function registerKitRoutes(app: FastifyInstance, deps: KitRouteDeps): voi
     const answer = {
       ok: true, seeded: seededOf(view), seededAt: view.seededAt,
       packages: [...view.packages.values()], sources: [...view.sources.values()], layers: view.layers, gateway: deps.gateway(),
+      ...(deps.gatewayOAuth === undefined ? {} : { gatewayOAuth: deps.gatewayOAuth() }),
     } satisfies KitStoreAnswer;
     return { ...answer, events: kitEvents(db, KIT_EVENTS_SHOWN) };
   });

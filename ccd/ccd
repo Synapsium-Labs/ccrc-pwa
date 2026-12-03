@@ -1813,6 +1813,31 @@ fi
 
 die() { echo "ccd: $*" >&2; exit 1; }
 
+# THE COMMAND NAMES A HINT PRINTS (the rebrand to Overlord, phase 3, C1.1; spec 2026-11-29 §5): a remedy that tells the
+# reader to run `ccd` or `ccrc` names its second name (`ovd`, `overlord`) only where the box's one decider proves it ours
+# (`ccrc-second-names name <old> <bin>`, verdict `ours`), and the old name on every other verdict, with no decider, or when
+# it fails, outlasts its bound or answers anything but one plain name. ccd never judges a name itself. `_ccd_names` asks at
+# most once a run, in the caller's own shell, and only on a path that prints a remedy. The decider is the file beside this
+# one only, as `_ccd_lib_load` finds the library: ccd names the box tree on no line of code (the versioned tree's audit,
+# row 7), so an installed body with no decider beside it prints the old names. The `ccd:` prefix, `usage: ccd …`, the
+# logs and every line the server parses keep the old name, and so does a sentence that names ccd as the program that
+# acts ("ccd will not …").
+CN_CCD=ccd CN_CCRC=ccrc CN_ASKED=""
+_ccd_proved_name() {   # <decider> <old> -> the decider's answer for <old>, or <old> when it gives none
+  local n
+  n=$(_plat_timeout 2 "$BASH" "$1" name "$2" "$HOME/.local/bin" 2>/dev/null) || n=""
+  case "$n" in ''|*[!a-z-]*) printf '%s' "$2" ;; *) printf '%s' "$n" ;; esac
+}
+_ccd_names() {   # -> CN_CCD and CN_CCRC, asked once a run; the old names stand when the decider gives none
+  [[ -z "$CN_ASKED" ]] || return 0
+  CN_ASKED=1
+  local self="${BASH_SOURCE[0]}" dir=.
+  [[ "$self" == */* ]] && dir="${self%/*}"
+  local sn="$dir/ccrc-second-names"
+  [[ -f "$sn" ]] || return 0
+  CN_CCD=$(_ccd_proved_name "$sn" ccd) CN_CCRC=$(_ccd_proved_name "$sn" ccrc)
+}
+
 # ── the account roster ──────────────────────────────────────────────────
 # Generated from ~/.ccrc/accounts.json by deploy/deploy.sh and by every
 # `ccrc install` run. Derived from HOME with NO env override, exactly as REG,
@@ -1872,7 +1897,7 @@ _roster_fp_to() {   # var -> var = the bytes of accounts.sh; rc 1 when there are
   [[ -n "$__rf_v" ]] && printf -v "$1" '%s' "$__rf_v"
 }
 [[ -e "$CCRC_ACCOUNTS_SH" ]] \
-  || die "no account roster at $CCRC_ACCOUNTS_SH — generate it from ~/.ccrc/accounts.json (deploy/deploy.sh, or \`ccrc install\`)"
+  || { _ccd_names; die "no account roster at $CCRC_ACCOUNTS_SH — generate it from ~/.ccrc/accounts.json (deploy/deploy.sh, or \`$CN_CCRC install\`)"; }
 # D-2377: `-e` and `-r` are not enough on their own — neither is false for a
 # FIFO or a character device, and `source` below opens BY NAME: `open(2)`
 # blocks FOREVER on a FIFO with no writer. This is not one verb's exposure —
@@ -1901,7 +1926,7 @@ _roster_fp_to() {   # var -> var = the bytes of accounts.sh; rc 1 when there are
 # `_check_routing`, which this wave edited. Pre-existing in both, and NOT
 # fixed here — disclosed so this paragraph is not read as having closed it.
 [[ -f "$CCRC_ACCOUNTS_SH" ]] \
-  || die "account roster $CCRC_ACCOUNTS_SH exists but is not a regular file — something else (a FIFO, a device node, a UNIX socket, or a directory) is sitting at that path; remove it, then regenerate: ccrc install. Regenerating it will not help until the path is clear."
+  || { _ccd_names; die "account roster $CCRC_ACCOUNTS_SH exists but is not a regular file — something else (a FIFO, a device node, a UNIX socket, or a directory) is sitting at that path; remove it, then regenerate: $CN_CCRC install. Regenerating it will not help until the path is clear."; }
 [[ -r "$CCRC_ACCOUNTS_SH" ]] \
   || die "account roster $CCRC_ACCOUNTS_SH exists but is not readable by $(id -un) — fix its permissions (it must be readable by the user ccd runs as; the deploy installs it 644). Regenerating it will not help."
 # The first `source` this file has ever carried, so there is no in-file
@@ -2484,8 +2509,8 @@ _account_still_rostered() {   # <wrapper> <what-still-stands>
   _wrapper_rostered_now "$w" || rc=$?
   case "$rc" in
     0) return 0 ;;
-    1) die "account '$w' is no longer in the roster — it was there when this ccd started, so a 'ccrc account remove' landed while this command was running. Read the roster with 'ccrc account roster', pick an account that is still in it, then retry. $stands" ;;
-    *) die "could not re-read $CCRC_ACCOUNTS_SH, so this command cannot prove account '$w' still exists — regenerate it: ccrc install. $stands" ;;
+    1) _ccd_names; die "account '$w' is no longer in the roster — it was there when this ccd started, so a 'ccrc account remove' landed while this command was running. Read the roster with '$CN_CCRC account roster', pick an account that is still in it, then retry. $stands" ;;
+    *) _ccd_names; die "could not re-read $CCRC_ACCOUNTS_SH, so this command cannot prove account '$w' still exists — regenerate it: $CN_CCRC install. $stands" ;;
   esac
 }
 # The placement half of the same question, and the general form of every rule
@@ -7869,7 +7894,7 @@ cmd_ws_add() {   # [--no-rc] [--child <runId>] [--base <commit>] [--surface <wor
   free=$(_ws_disk_free_gb "$WORKTREES_ROOT") \
     || die "could not read free space for $WORKTREES_ROOT"
   (( free >= CCD_DISK_FLOOR_GB )) \
-    || die "only ${free}G free on $WORKTREES_ROOT, floor is ${CCD_DISK_FLOOR_GB}G — reclaim space first: ccd ws-gc (archived workspaces are listed there and removed only on confirmation; pinned commits: ccd ws-attic --session <id>)"
+    || { _ccd_names; die "only ${free}G free on $WORKTREES_ROOT, floor is ${CCD_DISK_FLOOR_GB}G — reclaim space first: $CN_CCD ws-gc (archived workspaces are listed there and removed only on confirmation; pinned commits: $CN_CCD ws-attic --session <id>)"; }
 
   # Same reasoning as the disk floor above: _ws_least_loaded is a pure read
   # (no _account_ok candidate means no side effect), so picking the account
@@ -7950,7 +7975,8 @@ cmd_ws_add() {   # [--no-rc] [--child <runId>] [--base <commit>] [--surface <wor
     # edge, and this sentence sent the operator to tag an account that is
     # already tagged. The declared step is kept (it is still the edit that
     # starts the chain) with the step that ends it said after it.
-    die "no account available for placement${ppn:+ in pool $ppn} —${why}; enable one (rm $REG/<w>-disabled)${ppn:+, tag an account into pool $ppn in ~/.ccrc/accounts.json and redeploy the agent lane, then let the projection ($REG/pool-epoch) carry the same edge — that is what decides — or untag the project (ccd project-pool --project $project --clear)} and retry — nothing was touched"
+    _ccd_names
+    die "no account available for placement${ppn:+ in pool $ppn} —${why}; enable one (rm $REG/<w>-disabled)${ppn:+, tag an account into pool $ppn in ~/.ccrc/accounts.json and redeploy the agent lane, then let the projection ($REG/pool-epoch) carry the same edge — that is what decides — or untag the project ($CN_CCD project-pool --project $project --clear)} and retry — nothing was touched"
   fi
 
   # PER PROJECT, and it spans slug selection through the last registry write —
@@ -8174,15 +8200,15 @@ cmd_ws_add() {   # [--no-rc] [--child <runId>] [--base <commit>] [--surface <wor
     if [[ "$fresh_deg" == *$'\n'* ]]; then fresh_why="${fresh_deg#*$'\n'}"; fresh_deg="${fresh_deg%%$'\n'*}"; fi
   fi
   (( fresh_rc != 9 )) \
-    || die "$CCRC_ACCOUNTS_SH could not be re-read as an account projection, so this workspace cannot be placed on an account this box can still prove exists — regenerate it: ccrc install. The worktree $wt and the branch $branch EXIST and no registry row names them; adopt them once it is fixed with: ccd start <wrapper> $project $wt"
+    || { _ccd_names; die "$CCRC_ACCOUNTS_SH could not be re-read as an account projection, so this workspace cannot be placed on an account this box can still prove exists — regenerate it: $CN_CCRC install. The worktree $wt and the branch $branch EXIST and no registry row names them; adopt them once it is fixed with: $CN_CCD start <wrapper> $project $wt"; }
   # NAMES WHAT IS ALREADY ON DISK. Unlike the pre-flight refusal, this one
   # cannot leave the box as it found it: the worktree and the branch exist.
   # THE NAMED LANE'S OWN SENTENCE: the generic one below talks about "every lane this box knew", which is not what
   # happened to a lane the operator picked. Same EXISTS clause, same adoption remedy; no other account is offered.
   (( lc_gw )) && [[ -z "$fresh" ]] \
-    && die "--wrapper refused — ${fresh_why:-$lc_wrapper:no-longer-qualifies}; the account was named, so ccd will not place this workspace on another. The worktree $wt and the branch $branch EXIST and no registry row names them: fix the account or choose another, then adopt them with: ccd start <wrapper> $project $wt"
+    && { _ccd_names; die "--wrapper refused — ${fresh_why:-$lc_wrapper:no-longer-qualifies}; the account was named, so ccd will not place this workspace on another. The worktree $wt and the branch $branch EXIST and no registry row names them: fix the account or choose another, then adopt them with: $CN_CCD start <wrapper> $project $wt"; }
   [[ -n "$fresh" ]] \
-    || die "no account is available for placement any more${cls:+ for class $cls} — every lane this box knew at startup is now disabled, missing or gone from the roster${cls:+, or none of them still measures able to serve $cls and nor does the rung below it}. The worktree $wt and the branch $branch EXIST and no registry row names them: enable an account (rm $REG/<w>-disabled)${cls:+ or re-run without --route class=$cls}, then adopt them with: ccd start <wrapper> $project $wt"
+    || { _ccd_names; die "no account is available for placement any more${cls:+ for class $cls} — every lane this box knew at startup is now disabled, missing or gone from the roster${cls:+, or none of them still measures able to serve $cls and nor does the rung below it}. The worktree $wt and the branch $branch EXIST and no registry row names them: enable an account (rm $REG/<w>-disabled)${cls:+ or re-run without --route class=$cls}, then adopt them with: $CN_CCD start <wrapper> $project $wt"; }
   hw="$fresh"
   _reg_set "$id" wrapper "$hw";   _reg_set "$id" project "$project"
   _reg_set "$id" workdir "$wt";   _reg_set "$id" uuid "$uuid"; ( CDPATH= builtin cd -- "$wt" >/dev/null 2>&1 && eval "$(_plat_workdirid_pane "$REG" "$id" "$wt"):" ) || :
@@ -8573,8 +8599,9 @@ cmd_ws_rm() {   # id — tear a workspace down. Refuses anything it might destro
     else
       _hold_reason='<unreadable — treat as held>'
     fi
+    _ccd_names
     _lc_refuse destroy "$id" held \
-      "held: $_hold_reason — release first: ccd ws-release --session $id" verb ws-rm dec.reason "$reason"
+      "held: $_hold_reason — release first: $CN_CCD ws-release --session $id" verb ws-rm dec.reason "$reason"
   fi
   local main="$PROJECTS_ROOT/$project"
 
@@ -8798,8 +8825,9 @@ cmd_ws_rm() {   # id — tear a workspace down. Refuses anything it might destro
     # can run. The remedy spec §3.4 traces for THIS verb is the PATH and
     # nothing else: `ws-rm`'s re-run skips the dirty/foreign gates once
     # `[[ -d "$workdir" ]]` is false, so it has no second precondition to meet.
+    _ccd_names
     _lc_fail destroy "$id" "$lctx" purge-mechanism-absent \
-      "the workspace was torn down, but the registry row could not be purged: the compaction lock's MECHANISM is absent on this box — flock, mktemp or link could not be resolved on the PATH ccd ran with, so the lock was never consulted and the lock file may not even exist — while $REG/$id.generation is present, so the purge refused rather than race a hook that may hold it. $REG/$id.* and $REG/$id.generation still stand; waiting changes nothing — re-run \`ccd ws-rm $id\` from a PATH that resolves flock, mktemp and link" \
+      "the workspace was torn down, but the registry row could not be purged: the compaction lock's MECHANISM is absent on this box — flock, mktemp or link could not be resolved on the PATH ccd ran with, so the lock was never consulted and the lock file may not even exist — while $REG/$id.generation is present, so the purge refused rather than race a hook that may hold it. $REG/$id.* and $REG/$id.generation still stand; waiting changes nothing — re-run \`$CN_CCD ws-rm $id\` from a PATH that resolves flock, mktemp and link" \
       verb ws-rm dec.reason "$reason"
     echo "ccd: $id: torn down, registry NOT purged — the compaction lock mechanism is absent; see the lifecycle journal" >&2
     return 1
@@ -9043,8 +9071,9 @@ cmd_ws_rename() {   # ccd ws-rename --session <id> --branch <name> — rename a
     else
       _hold_reason='<unreadable — treat as held>'
     fi
+    _ccd_names
     printf '{"refused":"held","detail":%s,"paths":[]}\n' \
-      "$(_json_str "$_hold_reason — release first: ccd ws-release --session $id")"
+      "$(_json_str "$_hold_reason — release first: $CN_CCD ws-release --session $id")"
     return 0
   fi
 
@@ -10152,7 +10181,7 @@ cmd_account_pane() {   # ccd account-pane --id <id> [--method setup-token|openai
   # live name exits non-zero with `duplicate session`, which the `||` below
   # turns into a refusal rather than a second helper.
   ! tmux -L "$sock" -f /dev/null has-session -t "$(_tmux_at "$pane")" 2>/dev/null \
-    || die "auth-in-progress: $pane is already running (ccd account-pane --id $id --cancel to stop it)"
+    || { _ccd_names; die "auth-in-progress: $pane is already running ($CN_CCD account-pane --id $id --cancel to stop it)"; }
   # NOT `_tmux_new_session`, which places the SHARED server in its capped scope:
   # this server is the lane's own and ends with its one pane. `CCRC_AUTH_IN_PANE`
   # tells the helper it is the pane's copy, so it leaves the server to end with
@@ -10238,7 +10267,7 @@ cmd_route() {   # ccd route --session <id> --set <field>=<value> [--set ...] [--
     _route_valid "$f" "$v"; rc=$?
     case "$rc" in
       0) ;;
-      2) [[ "$f" == profile ]] && die "route: this box's launch profiles ($LAUNCH_PROFILES_JSON) cannot be read — re-run ccrc install"; die "route: this box's roster projection carries no subagent class list — re-run ccrc install" ;;
+      2) _ccd_names; [[ "$f" == profile ]] && die "route: this box's launch profiles ($LAUNCH_PROFILES_JSON) cannot be read — re-run $CN_CCRC install"; die "route: this box's roster projection carries no subagent class list — re-run $CN_CCRC install" ;;
       *) die "bad value for $f ($(_route_bytes "$v") bytes) — not in its vocabulary" ;;
     esac
     _route_fable_shell "$f" "$v" && die "fable-operator-only: a Claude Code session may not select class fable"
@@ -11019,7 +11048,7 @@ cmd_ws_archive() {   # ccd ws-archive --session <id> — fold a merged workspace
   # status read failed, worktreeBytes 0 from _ws_gc_bytes's '-' fallback,
   # ignoredDigest = sha256("") — and the output still said "nothing deleted".
   [[ -d "$workdir" ]] \
-    || die "worktree is gone: $workdir — cannot describe it for the archive record; see: ccd ws-attic --session $id"
+    || { _ccd_names; die "worktree is gone: $workdir — cannot describe it for the archive record; see: $CN_CCD ws-attic --session $id"; }
 
   local st
   st=$(_ws_status "$id") || die "status-unknown"
@@ -11681,8 +11710,8 @@ cmd_ws_restore() {   # ccd ws-restore --session <id> — undo an archive entirel
 
   [[ -f "$REG/$id.archived" ]]   || _lc_refuse restore "$id" not-archived "not archived: $id"; ! _ws_expire_breadcrumb_why "$id" >/dev/null || _lc_refuse restore "$id" in-progress "$(_ws_expire_breadcrumb_why "$id")"
   local workdir; workdir=$(_reg_get "$id" workdir)
-  [[ -d "$workdir" ]] || _lc_refuse restore "$id" worktree-missing \
-    "worktree is gone: $workdir — see: ccd ws-attic --session $id"
+  [[ -d "$workdir" ]] || { _ccd_names; _lc_refuse restore "$id" worktree-missing \
+    "worktree is gone: $workdir — see: $CN_CCD ws-attic --session $id"; }
   # ── R4-2 · SUPERSEDE, DO NOT ERASE ──────────────────────────────────────
   # INLINE AND INSIDE THE FLOCK REGION (opened by the `flock -n` above, closed by `exec {lfd}>&-` below), so
   # the values recorded are the ones being erased: a concurrent `ws-reap` holds
@@ -11966,7 +11995,8 @@ _pr_bind_facts() {   # id main [rows-head-branch] -> 0, the binding's shell-side
   # unmeasured, so this function is already saying "I did not measure that", and
   # the four pinned cases of that shape keep their behaviour untouched.
   if (( registered == 0 )) && [[ -n "$wthead" && -n "$tip" && "$wthead" != "$branch" ]]; then
-    echo "pr-state: the registry says $branch, git's worktree record for $workdir says $wthead — PR state not measured for $id (reconcile with: ccd ws-rename --session $id --branch $wthead)" >&2
+    _ccd_names
+    echo "pr-state: the registry says $branch, git's worktree record for $workdir says $wthead — PR state not measured for $id (reconcile with: $CN_CCD ws-rename --session $id --branch $wthead)" >&2
     # shellcheck disable=SC2100  # a hyphenated word assigned as a string, not arithmetic (D-8198)
     BIND_REFUSAL=branch-drift
     return 1
@@ -16408,8 +16438,9 @@ cmd_ws_reap() {   # ccd ws-reap --expect <token> --session <id>
     else
       _hold_reason='<unreadable — treat as held>'
     fi
+    _ccd_names
     printf '{"refused":"held","detail":%s,"paths":[]}\n' \
-      "$(_json_str "$_hold_reason — release first: ccd ws-release --session $id")"
+      "$(_json_str "$_hold_reason — release first: $CN_CCD ws-release --session $id")"
     return 0
   fi
 
@@ -17950,7 +17981,7 @@ _ws_gc_reclaimable() {   # path -> 0 when the ignored set is readable and holds 
   done < <(printf '%s\0' "${REAP_IGNORED[@]}" | sort -z -t$'\t' -k1,1nr -k2,2nr)
   (( n > shown )) && _gc_row contents "  … and $(( n - shown )) more"
   (( REAP_SENSITIVE_FILTERED == 0 )) \
-    || _gc_row contents "($REAP_SENSITIVE_FILTERED secret-shaped match(es) filtered as vendored/template — see ccd ws-audit)"
+    || { _ccd_names; _gc_row contents "($REAP_SENSITIVE_FILTERED secret-shaped match(es) filtered as vendored/template — see $CN_CCD ws-audit)"; }
   return 0
 }
 
@@ -18265,7 +18296,7 @@ cmd_ws_gc() {   # [--prune | --fast]
   # its own checks, never by the size column, but refusing the pair keeps
   # that true by construction: the flag cannot change what a prune removes.
   (( ! (prune && GC_FAST) )) \
-    || die "ws-gc --fast is read-only and never combines with --prune; run ccd ws-gc --prune on its own"
+    || { _ccd_names; die "ws-gc --fast is read-only and never combines with --prune; run $CN_CCD ws-gc --prune on its own"; }
 
   local rows; rows=$(_ws_gc_scan)
   [[ -n "$rows" ]] || { echo "nothing to report — no worktrees found under $PROJECTS_ROOT"; return 0; }
@@ -18306,7 +18337,8 @@ cmd_ws_gc() {   # [--prune | --fast]
   local total='-' tf terr trc
   if (( GC_FAST )); then
     echo
-    echo "no total across $n worktree$( (( n == 1 )) || echo s ) — --fast skips sizing. Archived rows show the size their archive manifest recorded; every other size is unmeasured. Run ccd ws-gc without --fast for the figures."
+    _ccd_names
+    echo "no total across $n worktree$( (( n == 1 )) || echo s ) — --fast skips sizing. Archived rows show the size their archive manifest recorded; every other size is unmeasured. Run $CN_CCD ws-gc without --fast for the figures."
     return 0
   fi
   if (( ${#paths[@]} > 0 )); then
@@ -19706,7 +19738,8 @@ _limit_rescue_knob_to() {   # var KEY default -> var = the box setting KEY (envi
               else echo "ccd: warn: $2 must be $(_lr_says "$2") — read as $3" >&2; printf '%s' "$3"; fi
             else echo "ccd: warn: $KNOB_WHY — $2 read as $3" >&2; printf '%s' "$3"; fi ); then v="$out"
   else
-    echo "ccd: warn: the settings reader (ccrc-settings.sh) is missing or broken — $2 read as $3; 'ccrc update --force' places it" >&2
+    _ccd_names
+    echo "ccd: warn: the settings reader (ccrc-settings.sh) is missing or broken — $2 read as $3; '$CN_CCRC update --force' places it" >&2
     v="$3"
   fi
   _CCD_LR_KNOB[$2]="$v"
@@ -22577,7 +22610,7 @@ _route_argv_check() {   # k=v... -> 0 all valid | dies naming the field and the 
     # place their account BEFORE they write the record, so a set on their `--route` would mint a session outside the set it
     # was handed. Only `ccd route --session` writes one, and it is `cmd_route`'s to accept, so this refusal is argv-only.
     # `mailhold` is refused here too (mid-turn mail spec §3.3): the projection lane is its one writer, never a mint.
-    [[ "$f" == poolset || "$f" == acctorder || "$f" == mailhold || "$f" == advisor ]] && die "'$f' is written only by ccd route --session; nothing was touched"
+    [[ "$f" == poolset || "$f" == acctorder || "$f" == mailhold || "$f" == advisor ]] && { _ccd_names; die "'$f' is written only by $CN_CCD route --session; nothing was touched"; }
     # `kit` (Kit W2, D-9193) is MINT-ONLY: only a call that creates the row names it (`ROUTE_ARGV_MINT=ws-add`, set by `ws-add`'s one
     # call above, and since Kit W3 by `start` and `enable` when `_kit_mint_ctx` says the call creates its row), so a
     # `start` or `enable` on a standing row cannot rewrite a kit after its mint; and never from a Claude Code session's shell
@@ -22603,7 +22636,7 @@ _route_argv_check() {   # k=v... -> 0 all valid | dies naming the field and the 
     _route_valid "$f" "$v"; rc=$?
     case "$rc" in
       0) ;;
-      2) [[ "$f" == profile || "$f" == kit ]] && die "route: this box's launch profiles ($LAUNCH_PROFILES_JSON) cannot be read — re-run ccrc install"; die "route: this box's roster projection carries no subagent class list — re-run ccrc install" ;;
+      2) _ccd_names; [[ "$f" == profile || "$f" == kit ]] && die "route: this box's launch profiles ($LAUNCH_PROFILES_JSON) cannot be read — re-run $CN_CCRC install"; die "route: this box's roster projection carries no subagent class list — re-run $CN_CCRC install" ;;
       *) die "bad value for $f ($(_route_bytes "$v") bytes) — not in its vocabulary; nothing was touched" ;;
     esac
     _route_fable_shell "$f" "$v" && die "fable-operator-only: a Claude Code session may not select class fable"
@@ -26385,7 +26418,8 @@ _browser_spawn_compose() {   # id launchflags -> sets BROWSER_SPAWN_FLAGS; write
   BROWSER_SPAWN_FLAGS="$flags"
   want=$(_route_get "$id" browser)
   if ! _browser_mcp_box; then
-    echo "ccd: warn: $id: the settings reader (ccrc-settings.sh) is missing or broken — spawning with the browser MCP servers its account enables; 'ccrc update --force' places it" >&2
+    _ccd_names
+    echo "ccd: warn: $id: the settings reader (ccrc-settings.sh) is missing or broken — spawning with the browser MCP servers its account enables; '$CN_CCRC update --force' places it" >&2
     _reg_set "$id" browsermcp on || true
     return 0
   fi
@@ -26676,7 +26710,7 @@ _advisor_spawn_compose() {   # id launchflags -> sets ADVISOR_SPAWN_FLAGS; write
 # exists and the workdir is not under HOME. A profile that keeps its own setting sources (the Overlord's) takes neither: it never loads
 # a lane's instructions file today, so its kit launch does not either (review 4574 F1).
 KIT_STORE_DIR="$HOME/.ccrc/kit"
-KIT_SERVICE_ENTRIES=" ccrc-linear=builtin "   # the gateway services' built-in entries (`GATEWAY_SERVICES`, shared/gateway.ts; held equal by kit-pin-compose-parity.test.ts): ccrc's own, no directory in the store, so no `--plugin-dir` and never `package-absent`; `builtin` in the digest is `ccrc`'s alone
+KIT_SERVICE_ENTRIES=" ccrc-linear=builtin ccrc-atlassian=builtin "   # the gateway services' built-in entries (`GATEWAY_SERVICES`, shared/gateway.ts; held equal by kit-pin-compose-parity.test.ts): ccrc's own, no directory in the store, so no `--plugin-dir` and never `package-absent`; `builtin` in the digest is `ccrc`'s alone
 KIT_RECORD_WORDS="package-absent ccrc-package-absent lane-env-unreadable route-kit-malformed kit-pin-mismatch kit-pin-unreadable kit-pin-missing kit-vocab-unavailable kit-settings-unmergeable kit-flags-conflict home-instructions-dropped home-instructions-unreadable launch-credential-unwritten"   # `KIT_LAUNCH_WORDS` (shared/kit.ts), the words a pin's `record` may carry beside `ok`; held equal by kit-pin-compose-parity.test.ts
 KIT_INSTRUCTIONS_HEADER="Contents of the lane's CLAUDE.md (user's private global instructions for all projects):"   # the label a lane's own instructions file had while the user source was on (Kit W3, M8); the copy's first line
 KIT_LANE_WORDS="lane-env-unreadable home-instructions-dropped home-instructions-unreadable kit-settings-unmergeable launch-credential-unwritten"   # `KIT_LANE_WORDS` (shared/kit.ts): facts of the LANE (or of the box at that moment: a credential write), not of the pin; a live pin recording one is read as ok here, and the spawn re-checks the current lane (Kit W3). A record with a `:detail` is no lane word (review 4574 F6: `home-instructions-dropped:workdir-outside-home` is the box's and the workdir's, the same on every lane), so both readers test the WHOLE record
@@ -28451,7 +28485,7 @@ cmd_start() {   # <id>  |  <wrapper> <project> [workdir]
     # cmd_forget and cmd_ws_hold check theirs.
     [[ "$id" =~ ^[A-Za-z0-9._-]+$ ]] || die "bad session id"
     [[ -f "$REG/$id.uuid" ]] \
-      || die "no registry for '$id' — a new session needs its account and project: ccd start <wrapper> <project> [workdir]"
+      || { _ccd_names; die "no registry for '$id' — a new session needs its account and project: $CN_CCD start <wrapper> <project> [workdir]"; }
   fi
 
   # THE REGISTRY WINS OVER THE ARGUMENT, FOR THE ACCOUNT ONLY (spec §3.4).
@@ -28465,7 +28499,7 @@ cmd_start() {   # <id>  |  <wrapper> <project> [workdir]
   local regw; regw=$(_reg_get "$id" wrapper)
   if [[ -n "$regw" ]]; then
     [[ -z "$wrapper" || "$wrapper" == "$regw" ]] \
-      || echo "ccd: warn: $id lives on $regw, not $wrapper — starting it on $regw (to move it: ccd swap $id $wrapper)" >&2
+      || { _ccd_names; echo "ccd: warn: $id lives on $regw, not $wrapper — starting it on $regw (to move it: $CN_CCD swap $id $wrapper)" >&2; }
     wrapper="$regw"
   fi
   [[ -n "$wrapper" ]] || die "no wrapper recorded for '$id' and none given"
@@ -28575,7 +28609,7 @@ cmd_start() {   # <id>  |  <wrapper> <project> [workdir]
     [[ "$prc" -eq 2 ]] \
       && die "$(_pool_undecidable_why "$pside" "$pstate" "$project" "$wrapper" "$(_pool_set_sid "$pps" "$id")"); nothing was touched"
     [[ "$prc" -eq 1 && -z "$cross" ]] \
-      && die "pool-mismatch: $(_pool_mismatch_why "$wrapper" "$pstate" "$project" "$pps") — to cross on purpose: ccd start --cross-pool $wrapper $project"
+      && { _ccd_names; die "pool-mismatch: $(_pool_mismatch_why "$wrapper" "$pstate" "$project" "$pps") — to cross on purpose: $CN_CCD start --cross-pool $wrapper $project"; }
   elif _pool_side_is_set "$pps"; then
     (( prc == 0 )) || _pool_set_start_warn "$id" "$wrapper" "$prc" "$pside" "$pstate" "$project" "$pps" >&2
   elif [[ "$prjrc" -eq 2 ]] && ! _pool_untaggable; then
@@ -28631,7 +28665,7 @@ cmd_start() {   # <id>  |  <wrapper> <project> [workdir]
     echo "already running: $id (find on claude.ai by name: $id)"; return 0
   fi
   # The launch profile (sandbox A2): a start its spawn would refuse (the digest, the workspace) refuses here, before it writes anything.
-  _profile_launch_ok "$id" || { _profile_refused "$id" "start: $PROFILE_DIGEST_WHY (the operator clears a stale digest: ccd route --session $id --set profiledigest=)"; return 1; }
+  _profile_launch_ok "$id" || { _ccd_names; _profile_refused "$id" "start: $PROFILE_DIGEST_WHY (the operator clears a stale digest: $CN_CCD route --session $id --set profiledigest=)"; return 1; }
   _kit_launch_ok "$id" "$wrapper" || { _kit_refused "$id" "$KIT_WHY"; return 1; }   # a live pin whose kit cannot launch here is not started (read only, as the profile's)
   # The kit is written only by the call that made the row (Kit W3): `_kit_mint_ctx` answered from `$REG/<id>.uuid`, and a `.uuid`
   # another call made since refuses HERE, before this verb writes any field or generation, reading the same file (review 4574 F7).
@@ -28820,7 +28854,7 @@ cmd_ensure() {   # id — idempotent; used by systemd. arg is the id directly.
   # a `local`, exactly like CCD_IN_UNIT below). Do not give this verb another
   # argument without asking what a hostile string does once it lands.
   local id="${1:?usage: ccd ensure <id>}"
-  [[ -f "$REG/$id.uuid" ]] || die "no registry for '$id' (run ccd start first)"
+  [[ -f "$REG/$id.uuid" ]] || { _ccd_names; die "no registry for '$id' (run $CN_CCD start first)"; }
   _ws_expire_refuse_return "$id" ensure   # a return during an expiry refuses, before anything is journaled (EXPIRE region)
   if _alive "$id"; then
     # A LIVE PANE IS NOT NECESSARILY A SUPERVISED ONE, and this early return used
@@ -29232,7 +29266,8 @@ _roster_reread_check() {   # [id] -> re-reads accounts.sh into this shell iff it
     declare -F _ccrc_cfg_dir _ccrc_label _ccrc_hue >/dev/null 2>&1 || exit 1
   ); then
     _CCD_ROSTER_REFUSED="x$fp"
-    echo "ccd: warn: ${who}account roster $CCRC_ACCOUNTS_SH changed and is refused: it must be a readable regular file that sources cleanly to a non-empty CCRC_ACCOUNTS, a CCRC_HOME_ABLE and _ccrc_cfg_dir/_ccrc_label/_ccrc_hue — keeping the roster this supervisor holds (${CCRC_ACCOUNTS[*]}); regenerate it: ccrc install" >&2
+    _ccd_names
+    echo "ccd: warn: ${who}account roster $CCRC_ACCOUNTS_SH changed and is refused: it must be a readable regular file that sources cleanly to a non-empty CCRC_ACCOUNTS, a CCRC_HOME_ABLE and _ccrc_cfg_dir/_ccrc_label/_ccrc_hue — keeping the roster this supervisor holds (${CCRC_ACCOUNTS[*]}); regenerate it: $CN_CCRC install" >&2
     return 0
   fi
   unset -v "${_CCD_ROSTER_VARS[@]}"; unset -f "${_CCD_ROSTER_FNS[@]}"
@@ -29283,7 +29318,8 @@ cmd_supervise() {   # systemd ExecStart: ensure then block until the session die
       if [ "$_sl_oldest" -gt 0 ] && [ $(( _sl_now - _sl_oldest )) -le "$SUPERVISE_START_LIMIT_S" ]; then
         printf '%s' "$_sl_now" > "$REG/$id.svcfailed" 2>/dev/null
         rm -f -- "$_sl_file" 2>/dev/null
-        echo "ccd: $id: start limit reached ($SUPERVISE_START_LIMIT_BURST starts in ${SUPERVISE_START_LIMIT_S}s) — giving up, this session is FAILED. Revive it with: ccd start $id" >&2
+        _ccd_names
+        echo "ccd: $id: start limit reached ($SUPERVISE_START_LIMIT_BURST starts in ${SUPERVISE_START_LIMIT_S}s) — giving up, this session is FAILED. Revive it with: $CN_CCD start $id" >&2
         _svc_launchctl bootout "$(_svc_domain)/$(_svc_label "claude-session@$id")" 2>/dev/null
         return 1
       fi
@@ -30413,7 +30449,7 @@ cmd_carry_dedupe() {   # [--apply] [--uuid U] [--min-age-hours H] [--identical-o
   command -v python3 >/dev/null 2>&1 || die "carry-dedupe needs python3"
   local a f id u w lib="${BASH_SOURCE[0]%/*}/lib/carry-dedupe.py"
   [[ -f "$lib" ]] || lib="$HOME/.cc-sessions/lib/carry-dedupe.py"
-  [[ -f "$lib" ]] || die "carry-dedupe: its program is not installed ($lib) — re-run ccrc install"
+  [[ -f "$lib" ]] || { _ccd_names; die "carry-dedupe: its program is not installed ($lib) — re-run $CN_CCRC install"; }
   {
     for a in "${CCRC_ACCOUNTS[@]}"; do printf 'A\t%s\t%s\n' "$a" "$(_cfg_dir "$a")"; done
     for f in "$REG"/*.uuid; do
@@ -30769,7 +30805,8 @@ _swap_refuse() {   # id cur target reason restart(0|1) — a swap that cannot ca
   if [[ -n "$hint" ]]; then
     echo "ccd: refusing to swap $id: $reason — it stays on $cur. $hint" >&2
   else
-    echo "ccd: refusing to swap $id: $reason — it stays on $cur. If there is genuinely nothing to carry: ccd swap --force $id $target" >&2
+    _ccd_names
+    echo "ccd: refusing to swap $id: $reason — it stays on $cur. If there is genuinely nothing to carry: $CN_CCD swap --force $id $target" >&2
   fi
   return 1
 }
@@ -32337,7 +32374,7 @@ cmd_swap() {   # [--force] [--cross-pool] [--interrupt] id target-wrapper — mo
   _ws_expire_refuse_return "$id" swap   # a return during an expiry refuses, before anything is journaled (EXPIRE region)
   # A HIBERNATED ROW IS NOT SWAPPED (D-5242): it has no pane to move, and a swap
   # would respawn it on another account behind the wake paths' budget.
-  [[ -e "$REG/$id.hibernated" ]] && die "hibernated: $id is asleep — wake it first (ccd ensure); nothing was touched"
+  [[ -e "$REG/$id.hibernated" ]] && { _ccd_names; die "hibernated: $id is asleep — wake it first ($CN_CCD ensure); nothing was touched"; }
   local cur; cur=$(_reg_get "$id" wrapper)
   [[ "$target" != "$cur" ]] || die "'$id' is already on $cur"
   [[ -x "$WRAPPER_DIR/$target" ]] || die "wrapper missing: $WRAPPER_DIR/$target"
@@ -32430,7 +32467,8 @@ cmd_swap() {   # [--force] [--cross-pool] [--interrupt] id target-wrapper — mo
       # P-8, not a stale supervisor.
       [[ "${CCD_SWAP_AUTO:-}" == 1 ]] && _strand_mark "$id" "$cur" "$project" \
         "$target refused as a cross-pool crossing nobody asked for — likely a supervisor still running a pre-deploy ccd; the remedy is the claude-session@* unit sweep"
-      die "pool-mismatch: $(_pool_mismatch_why "$target" "$pstate" "$project" "$pps") — to cross on purpose: ccd swap --cross-pool $id $target"
+      _ccd_names
+      die "pool-mismatch: $(_pool_mismatch_why "$target" "$pstate" "$project" "$pps") — to cross on purpose: $CN_CCD swap --cross-pool $id $target"
     fi
   fi
   # ── THE MANUAL GATE (D-5240) ─────────────────────────────────────────────
@@ -32460,8 +32498,9 @@ cmd_swap() {   # [--force] [--cross-pool] [--interrupt] id target-wrapper — mo
         return 1
       fi
       [[ "$wrefuse" == session-busy ]] \
-        && die "session-busy: $id is working — a swap restarts it and loses the turn in progress and its background tasks; nothing was touched. To swap anyway: ccd swap --interrupt $id $target"
-      die "status-unknown: the status of $id could not be read, so a swap could lose a turn nobody measured; nothing was touched. --interrupt does not cover this — stop it first (ccd stop $id), then swap"
+        && { _ccd_names; die "session-busy: $id is working — a swap restarts it and loses the turn in progress and its background tasks; nothing was touched. To swap anyway: $CN_CCD swap --interrupt $id $target"; }
+      _ccd_names
+      die "status-unknown: the status of $id could not be read, so a swap could lose a turn nobody measured; nothing was touched. --interrupt does not cover this — stop it first ($CN_CCD stop $id), then swap"
     fi
   fi
   # Invoked from inside the session being swapped (Claude's own Bash tool)? The swap kills
@@ -32488,7 +32527,8 @@ cmd_swap() {   # [--force] [--cross-pool] [--interrupt] id target-wrapper — mo
     # a failure that has nothing to do with carrying it.
     if ! _svc_run_detached bash -c "sleep 2; CCD_SWAP_DETACHED=1 exec '$HOME/.local/bin/ccd' swap ${force:+--force} ${cross:+--cross-pool} ${interrupt:+--interrupt} '$id' '$target' >>'$REG/swap.log' 2>&1"; then
       echo "$(date '+%F %T') detach FAILED for $id: $cur -> $target (systemd-run)" >> "$REG/swap.log"
-      echo "ccd: could not detach the swap of $id ($cur -> $target): systemd-run failed. Nothing was moved and this session is untouched — retry from OUTSIDE the session: ccd swap ${force:+--force }${cross:+--cross-pool }${interrupt:+--interrupt }$id $target" >&2
+      _ccd_names
+      echo "ccd: could not detach the swap of $id ($cur -> $target): systemd-run failed. Nothing was moved and this session is untouched — retry from OUTSIDE the session: $CN_CCD swap ${force:+--force }${cross:+--cross-pool }${interrupt:+--interrupt }$id $target" >&2
       return 1
     fi
     echo "detached: $id will restart under $target in a few seconds (this session dies with the swap — that's expected)"
@@ -32841,7 +32881,7 @@ cmd_prefer() {   # [--cross-pool] id wrapper — set a session's HOME account (a
   [[ "$prc" -eq 2 ]] \
     && die "$(_pool_undecidable_why "$pside" "$pstate" "$project" "$w" "$(_pool_set_sid "$pps" "$id")"); nothing was touched"
   [[ "$prc" -eq 1 && -z "$cross" ]] \
-    && die "pool-mismatch: $(_pool_mismatch_why "$w" "$pstate" "$project" "$pps") — to cross on purpose: ccd prefer --cross-pool $id $w"
+    && { _ccd_names; die "pool-mismatch: $(_pool_mismatch_why "$w" "$pstate" "$project" "$pps") — to cross on purpose: $CN_CCD prefer --cross-pool $id $w"; }
   old=$(_home_for "$id")
   _reg_set "$id" home "$w"
   # AN EXPLICIT HOME SUPERSEDES A PIN (D-3099). The pin exists because `swap`
@@ -34048,7 +34088,8 @@ cmd_hibernate() {   # [--roll] [--surface <word>] [--actor <text>] [--reason <te
       # exit 5 a pane may still run the new conversation, and the registry must keep naming it (plan review 1896 m-B6).
       (( lc_fresh )) && { rm -f -- "$REG/$id.fresh"; [[ "$lc_pick" == "$lc_cur" ]] || { _reg_set "$id" wrapper "$lc_cur" && lc_w=", account back to $lc_cur" || lc_w=", account $lc_pick not put back"; }; [[ -z "$lc_u1" ]] || _reg_set "$id" uuid "$lc_u1" || true; }
       echo "$(date '+%F %T') hibernate $id: roll wake failed (rc $wrc), back to sleep$lc_w" >> "$REG/swap.log"
-      echo "ccd: roll-wake-failed — $id was hibernated and its wake exited $wrc; it was put back to sleep (hibernated, unit stopped), and mail, an open screen or ccd ensure wakes it" >&2
+      _ccd_names
+      echo "ccd: roll-wake-failed — $id was hibernated and its wake exited $wrc; it was put back to sleep (hibernated, unit stopped), and mail, an open screen or $CN_CCD ensure wakes it" >&2
       exit 4
     fi
     # NOT RESTORED: the marker could not be written again, or the unit could not be stopped again, so the row is not
@@ -34058,7 +34099,8 @@ cmd_hibernate() {   # [--roll] [--surface <word>] [--actor <text>] [--reason <te
     # The account follows the uuid (plan Task 7): a uuid still reading the old one gets the old `wrapper` back, one attempt.
     (( lc_fresh )) && [[ "$lc_pick" != "$lc_cur" ]] && _reg_get_to lc_rcpt "$id" uuid && [[ "$lc_rcpt" == "$lc_u1" ]] && { _reg_set "$id" wrapper "$lc_cur" && lc_w=", account back to $lc_cur"; }
     echo "$(date '+%F %T') hibernate $id: roll wake failed (rc $wrc), NOT restored: $lc_unrestored$lc_w" 2>/dev/null >> "$REG/swap.log" || true
-    echo "ccd: roll-wake-unrestored — $id was hibernated and its wake exited $wrc, and $lc_unrestored: $id may be neither running nor hibernated; check it (ccd ensure $id)" >&2
+    _ccd_names
+    echo "ccd: roll-wake-unrestored — $id was hibernated and its wake exited $wrc, and $lc_unrestored: $id may be neither running nor hibernated; check it ($CN_CCD ensure $id)" >&2
     exit 5
   fi
   (( lc_fresh )) && { _fresh_pick_settle "$id" "$lc_cur" "$lc_pick" "$lc_u2" "$FRESH_PICK_STEP"; _fresh_crossing_end "$id"; }   # proven: the receipt was read above (Overlord W1, C46, C56)
@@ -34123,8 +34165,8 @@ cmd_forget() {   # <id> — remove a DEAD non-workspace session's registry entry
   (( ws_rc != 2 )) || _lc_refuse forget "$id" workspace-unreadable \
     "$id: its workspace field could not be read, so ccrc cannot tell whether it is a workspace. Nothing was removed." dec.reason "$reason"
   [[ -z "$ws" ]] \
-    || _lc_refuse forget "$id" is-a-workspace \
-         "$id is a workspace — its removal is audited and confirmed: use the workspace sheet (ws-audit/ws-reap), or ccd ws-rm" dec.reason "$reason"
+    || { _ccd_names; _lc_refuse forget "$id" is-a-workspace \
+         "$id is a workspace — its removal is audited and confirmed: use the workspace sheet (ws-audit/ws-reap), or $CN_CCD ws-rm" dec.reason "$reason"; }
   # A hold is a program's declaration that it is mid-flight here. Same rung,
   # same polarity as ws-rm: `-e` not `-f`, present-but-unreadable refuses.
   if [[ -e "$REG/$id.hold" ]]; then
@@ -34137,15 +34179,16 @@ cmd_forget() {   # <id> — remove a DEAD non-workspace session's registry entry
     else
       _hold_reason='<unreadable — treat as held>'
     fi
+    _ccd_names
     _lc_refuse forget "$id" held \
-      "held: $_hold_reason — release first: ccd ws-release --session $id" dec.reason "$reason"
+      "held: $_hold_reason — release first: $CN_CCD ws-release --session $id" dec.reason "$reason"
   fi
   # A HIBERNATED ROW IS ASLEEP, NOT DEAD (D-5242): mail, a dispatch or an open
   # screen wakes it, so forgetting it would drop a session somebody can still
   # reach. `-e`: a marker that cannot be read still refuses. Its own journal
   # token (`hibernated-forget-refusal-token` (D-5423)).
-  [[ -e "$REG/$id.hibernated" ]] && _lc_refuse forget "$id" hibernated \
-    "hibernated: wake it (ccd ensure) or stop it (ccd stop) first — nothing was removed" dec.reason "$reason"
+  [[ -e "$REG/$id.hibernated" ]] && { _ccd_names; _lc_refuse forget "$id" hibernated \
+    "hibernated: wake it ($CN_CCD ensure) or stop it ($CN_CCD stop) first — nothing was removed" dec.reason "$reason"; }
   # Deadness is a precondition, not an effect: forget is for a row whose
   # session is already gone. Stopping a live one is `ccd stop`'s job, and
   # collapsing the two into one verb turns a cleanup into a kill.
@@ -34155,7 +34198,7 @@ cmd_forget() {   # <id> — remove a DEAD non-workspace session's registry entry
   # above warns about, by a route it did not consider. Same polarity as the
   # hold check: what cannot be read refuses (D-308).
   case "$(_session_verdict "$id")" in
-    live)    _lc_refuse forget "$id" session-live "$id is still running — stop it first: ccd stop $id" dec.reason "$reason" ;;
+    live)    _ccd_names; _lc_refuse forget "$id" session-live "$id is still running — stop it first: $CN_CCD stop $id" dec.reason "$reason" ;;
     unknown) _lc_refuse forget "$id" session-verdict-unknown "$id: cannot tell whether it is still running — the tmux server did not answer. Nothing was removed. Check with: tmux ls" dec.reason "$reason" ;;
   esac
   # The unit outlives the tmux session: enabled + dead is exactly the state
@@ -34188,8 +34231,9 @@ cmd_forget() {   # <id> — remove a DEAD non-workspace session's registry entry
     # `forget`'s own liveness precondition is `_session_verdict`, whose
     # `unknown` arm is an `_lc_refuse` that EMITS THEN DIES, so a re-run from a
     # flock-capable PATH still refuses unless a tmux server is answering.
+    _ccd_names
     _lc_fail forget "$id" "$lctx" purge-mechanism-absent \
-      "the session was unsupervised and its pane killed, but the registry row could not be purged: the compaction lock's MECHANISM is absent on this box — flock, mktemp or link could not be resolved on the PATH ccd ran with, so the lock was never consulted and the lock file may not even exist — while $REG/$id.generation is present, so the purge refused rather than race a hook that may hold it. $REG/$id.* and $REG/$id.generation still stand; waiting changes nothing — re-run \`ccd forget $id\` from a PATH that resolves flock, mktemp and link, and only while a tmux server is answering, because forget refuses outright on an unknown session verdict" \
+      "the session was unsupervised and its pane killed, but the registry row could not be purged: the compaction lock's MECHANISM is absent on this box — flock, mktemp or link could not be resolved on the PATH ccd ran with, so the lock was never consulted and the lock file may not even exist — while $REG/$id.generation is present, so the purge refused rather than race a hook that may hold it. $REG/$id.* and $REG/$id.generation still stand; waiting changes nothing — re-run \`$CN_CCD forget $id\` from a PATH that resolves flock, mktemp and link, and only while a tmux server is answering, because forget refuses outright on an unknown session verdict" \
       verb forget dec.reason "$reason"
     echo "ccd: $id: unsupervised and killed, registry NOT purged — the compaction lock mechanism is absent; see the lifecycle journal" >&2
     return 1
@@ -34505,7 +34549,7 @@ cmd_menu() {   # interactive picker → attach. The universal entry point for an
   shopt -s nullglob
   local files=("$REG"/*.uuid) ids=() f id i alive
   for f in "${files[@]}"; do ids+=("$(basename "$f" .uuid)"); done
-  if [[ ${#ids[@]} -eq 0 ]]; then echo "no sessions yet — create one with: ccd start <wrapper> <project>"; return 1; fi
+  if [[ ${#ids[@]} -eq 0 ]]; then _ccd_names; echo "no sessions yet — create one with: $CN_CCD start <wrapper> <project>"; return 1; fi
   echo "── ccd sessions ──"
   for i in "${!ids[@]}"; do
     id="${ids[$i]}"; alive="dead"; _alive "$id" && alive="live"
@@ -35728,7 +35772,7 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
     || _WS_SHARED_WHY="registry row(s) $unmine cannot be placed against this child: $id's own workdir $minewhy"
   [[ -z "$unread" ]] || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }could not read $unread"
   [[ -z "$unplaced" ]] \
-    || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unplaced name no plain absolute workdir, or one that resolves to a path opening with //, so ccd cannot place them against this child — stop and restart each (ccd start <id> stores a plain absolute workdir), restore a link whose target opens with // to its original target, or stop that session and purge its row; never replace a link to clear this"
+    || { _ccd_names; _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unplaced name no plain absolute workdir, or one that resolves to a path opening with //, so ccd cannot place them against this child — stop and restart each ($CN_CCD start <id> stores a plain absolute workdir), restore a link whose target opens with // to its original target, or stop that session and purge its row; never replace a link to clear this"; }
   [[ -z "$unproc" ]] \
     || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unproc name a workdir under /proc, or one reached through a link into /proc, which names whatever the reading process's own cwd or descriptors are, so ccd cannot place them against this child — stop each and start it again from a plain path, or purge its row"
   [[ -z "$unleaf" ]] \
@@ -35740,9 +35784,9 @@ _ws_reclaim_workdir_shared() {   # id workdir -> rc 0 with _WS_SHARED_ROWS = the
   [[ -z "$unmount" ]] \
     || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }a mount stands at or under $id's tree, or one of its file system's roots lies at or under it ($unmount), or the mount table could not place it, so ccd cannot prove which tree a removal would take — unmount it, or retry once it is gone"
   [[ -z "$unpend" ]] \
-    || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unpend began a spawn that never recorded where its pane entered (its entry identity is pending), so ccd cannot place them against this child — stop and start that session (ccd stop <id>, then ccd start <id>), or purge its row once its session has ended"
+    || { _ccd_names; _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unpend began a spawn that never recorded where its pane entered (its entry identity is pending), so ccd cannot place them against this child — stop and start that session ($CN_CCD stop <id>, then $CN_CCD start <id>), or purge its row once its session has ended"; }
   [[ -z "$unfield" ]] \
-    || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unfield have an entry-identity field that is not a regular file or cannot be read, so ccd cannot place them against this child — remove what stands at that field, then stop and start that session (ccd stop <id>, then ccd start <id>)"
+    || { _ccd_names; _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unfield have an entry-identity field that is not a regular file or cannot be read, so ccd cannot place them against this child — remove what stands at that field, then stop and start that session ($CN_CCD stop <id>, then $CN_CCD start <id>)"; }
   [[ -z "$unrec" ]] \
     || _WS_SHARED_WHY+="${_WS_SHARED_WHY:+; and }registry row(s) $unrec entered a directory other than the one their workdir names now, and where they entered can no longer be placed, so ccd cannot place them against this child — stop each session and start it again, or purge the row once its session has ended"
   [[ -z "$_WS_SHARED_WHY" ]] || return 2
@@ -49811,10 +49855,10 @@ def verb_log(ctx, a):
     return {'commit': a.commit, 'section': a.section, 'path': a.path, 'entries': entries, 'truncated': truncated}
 
 # docs-where (Docs reader W88, spec 2026-12-02 2.1): which branches of one project carry one docs path. It reuses the ref
-# resolution above (resolve_default, relation_of, valid_bare_ref, usable_commit) and writes no rule of its own for the
-# default view, the bare grammar or the served side. ONE for-each-ref lists every tip, ONE cat-file batch (the path on
-# stdin, never an argv) says which tips carry the path, and at most DOCS_WHERE_MAX_TOUCH `log -1` reads, under literal
-# pathspecs, date the last touch. Its git calls are each held to CALL_S['where'] (5 s) inside the verb's 8 s deadline.
+# resolution above (resolve_default, relation_of, valid_bare_ref, usable_commit) and adds no rule for the default view,
+# the bare grammar or the served side. ONE for-each-ref lists every tip, ONE cat-file batch (two when the refs are cut;
+# the path on stdin, not argv) says which tips carry the path, and at most DOCS_WHERE_MAX_TOUCH `log -1` reads, under
+# literal pathspecs, date the last touch. Each git call gets CALL_S['where'] (5 s) inside the verb's 8 s deadline.
 WHERE_FER_FORMAT = FER_FORMAT + '%00%(committerdate:unix)%00%(*committerdate:unix)'
 WHERE_MODE_RE = re.compile(r'(100644|100755) blob')
 
@@ -49897,8 +49941,9 @@ def verb_where(ctx, a):
     commit-peeling refs the bare grammar admits (so `checked < refs` is exactly the ref bound), and `unaddressable` the
     ones it drops, beside it. A last-touch read that fails without running out is a null `touched` and `bounded`, as one
     that runs out is: the carrier is still listed, only its order is the tip's. `counts.unmeasured` counts the two-sided
-    names whose relation could not be told (a shallow repository, a bound that ran out): the local side is listed then,
-    as the ref view serves it, and the answer is `bounded`; `shallow` says which of those reasons stood."""
+    names whose relation could not be told (a shallow repository, a bound that ran out), and the answer is `bounded`. In a
+    shallow repository the local side is listed, as the ref view serves it there; in any other, the name is listed only
+    when both sides carry the path, since the ref view compares again. `shallow` says which of those reasons stood."""
     dl = Deadline(HELPER_DEADLINE_S[ctx.verb])
     repo = discover(ctx, a.project, dl)
     spec_path = SECTIONS[a.section] + '/' + a.path
@@ -49927,8 +49972,18 @@ def verb_where(ctx, a):
         return body
     # One candidate per bare name; the two sides of a name are one, in tip order by the newer side.
     by_name = collections.OrderedDict()
-    for bare, side, name, commit, tip in checked:
-        by_name.setdefault(bare, {})[side] = (name, commit, tip)
+    cand = set(t[0] for t in checked)
+    for bare, side, name, commit, tip in found:
+        if bare in cand:
+            by_name.setdefault(bare, {})[side] = (name, commit, tip)
+    if bounded:
+        # Cut refs: ONE more batch reads the other sides of a candidate and its origin/<rest> arm targets.
+        want = collections.OrderedDict((t[2], t[3]) for t in found if t[0] in cand and t[2] not in carries)
+        for b, ss in by_name.items():
+            tg = REF_ORIGIN + b[len('origin/'):]
+            if b.startswith('origin/') and 'local' not in ss and tg in found_ref and tg not in carries:
+                want[tg] = found_ref[tg][0]
+        carries.update(zip(want, where_carries(repo, list(want.values()), spec_path, dl)))
     held = []
     cands = list(by_name.items())
     for i, (bare, sides) in enumerate(cands):
@@ -49941,9 +49996,6 @@ def verb_where(ctx, a):
         if target is not None and target in found_ref:
             # resolve_bare's origin/ arm: with no local branch of the name, `origin/<rest>` serves
             # refs/remotes/origin/<rest> when that peels to a commit, never refs/remotes/origin/origin/<rest>.
-            if target not in carries:
-                bounded = True   # found, but past the checked tips: its carry answer was never read
-                continue
             served = (target, found_ref[target][0], found_ref[target][1])
         elif len(sides) == 1:
             served = list(sides.values())[0]
@@ -52094,7 +52146,8 @@ _ccd_lib_load() {   # -> 0 with ccd/lib/disk-retention.sh's, ccd/lib/train-proof
   local -a __ccd_lib_files=("$dir/lib/disk-retention.sh" "$dir/lib/train-proof.sh" "$dir/lib/delegation-lease.sh" "$dir/lib/pool-set.sh" "$dir/lib/long-lived.sh" "$dir/lib/door.sh" "$dir/lib/model-aliases.sh") __ccd_lib_pins=("$__CCD_LIB_SHA256" "$__CCD_LIB_TRAIN_SHA256" "$__CCD_LIB_LEASE_SHA256" "$__CCD_LIB_POOLSET_SHA256" "$__CCD_LIB_LONGLIVED_SHA256" "$__CCD_LIB_DOOR_SHA256" "$__CCD_LIB_ALIASES_SHA256") __ccd_lib_srcs=()
   for f in "${__ccd_lib_files[@]}"; do
     if [[ -L "$f" || ! -f "$f" || ! -r "$f" ]]; then
-      printf 'ccd: refused (lib-missing): %s is not a readable regular file — ccd and its library install together (re-run: ccrc update); nothing was run\n' "$f" >&2
+      _ccd_names
+      printf 'ccd: refused (lib-missing): %s is not a readable regular file — ccd and its library install together (re-run: %s update); nothing was run\n' "$f" "$CN_CCRC" >&2
       return 1
     fi
     src=$(<"$f") || { printf 'ccd: refused (lib-unreadable): %s could not be read; nothing was run\n' "$f" >&2; return 1; }
@@ -52116,7 +52169,8 @@ _ccd_lib_load() {   # -> 0 with ccd/lib/disk-retention.sh's, ccd/lib/train-proof
   fi
   for __ccd_i in "${!__ccd_lib_files[@]}"; do
     [[ "${__ccd_lib_pins[$__ccd_i]}" == stamp-at-install ]] || continue
-    printf 'ccd: refused (lib-digest): this ccd is stamped as installed but its library pin was never rendered, so %s cannot be checked — a broken install (re-run: ccrc update); nothing was run\n' "${__ccd_lib_files[$__ccd_i]}" >&2
+    _ccd_names
+    printf 'ccd: refused (lib-digest): this ccd is stamped as installed but its library pin was never rendered, so %s cannot be checked — a broken install (re-run: %s update); nothing was run\n' "${__ccd_lib_files[$__ccd_i]}" "$CN_CCRC" >&2
     return 1
   done
   # THE HASHING TOOL FAILS CLOSED. The one `_plat_sha256` selects is used when it is on PATH; when it is not (a stripped PATH, as
@@ -52154,7 +52208,8 @@ _ccd_lib_load() {   # -> 0 with ccd/lib/disk-retention.sh's, ccd/lib/train-proof
       return 1
     fi
     if [[ "${sum%% *}" != "${__ccd_lib_pins[$__ccd_i]}" ]]; then
-      printf 'ccd: refused (lib-digest): %s is not the library this ccd pins (%s) — a half-published install or an edited file (re-run: ccrc update); nothing was run\n' "$f" "${__ccd_lib_pins[$__ccd_i]}" >&2
+      _ccd_names
+      printf 'ccd: refused (lib-digest): %s is not the library this ccd pins (%s) — a half-published install or an edited file (re-run: %s update); nothing was run\n' "$f" "${__ccd_lib_pins[$__ccd_i]}" "$CN_CCRC" >&2
       return 1
     fi
   done

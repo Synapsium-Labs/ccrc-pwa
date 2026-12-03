@@ -336,7 +336,9 @@ export function defaultBranchOf(index: { readonly ok: true; readonly answer: Doc
 
 // ===== SC3: the coordinator's side (spec §7, §10; plan SC3.1 to SC3.4) =====
 //   * `parseCommentId`, `parseCoordCaller`  a door's id and the caller's pair, before any read;
-//   * `answerVerdict`   the answer's one rule: the first answer is stored, the same answer replays, another is refused;
+//   * `answerVerdict`   the answer's one rule: the first answer is stored, the same answer replays, another is refused, and an
+//                       erased comment never answered is `gone` (D-9284);
+//   * `readStampDue`    the read's Read stamp: once, and never on a comment whose words were erased (D-9284);
 //   * `renotifyVerdict` Notify's: an unknown id, a comment already Read or answered, a replay to the same incarnation;
 //   * `coordRowOf`, `recordOf`  what the coordinator is shown, with no words and no label outside the envelope.
 
@@ -374,13 +376,26 @@ export interface DocCommentAnswerFacts {
   readonly erasedAt: number | null;
 }
 
-/** Spec §7's answer rule. An unanswered comment takes the answer. An answered one replays the same answer (by its digest) and
- *  refuses another (`already-answered`). An answered comment whose words were erased has no digest left to compare, so any
- *  answer replays: the first answer stands, nothing is written and nothing is raised (the send's erased-key rule, §6). */
-export function answerVerdict(row: DocCommentAnswerFacts, digest: string): 'answer' | 'replay' | 'already-answered' {
-  if (row.answeredAt === null) return 'answer';
+/** Spec §7's answer rule. An unanswered comment takes the answer, unless its words were erased: then nobody can read what it
+ *  would answer, so it is refused `gone` (review 4591 F8b, D-9284), and nothing is written or raised. An answered one replays
+ *  the same answer (by its digest) and refuses another (`already-answered`). An answered comment whose words were erased has no
+ *  digest left to compare, so any answer replays: the first answer stands, nothing is written and nothing is raised (the send's
+ *  erased-key rule, §6). Asked only after the caller's ownership of the comment's programme passed, so `gone` never tells a
+ *  caller who does not lead it that the comment exists. */
+export function answerVerdict(row: DocCommentAnswerFacts, digest: string): 'answer' | 'gone' | 'replay' | 'already-answered' {
+  if (row.answeredAt === null) return row.erasedAt === null ? 'answer' : 'gone';
   if (row.erasedAt !== null || row.answerDigest === digest) return 'replay';
   return 'already-answered';
+}
+
+/** The one detail of `gone` on the answer door (D-9284): server words, no word of the comment or the answer. */
+export const DOC_COMMENT_GONE_DETAIL = 'its words were erased before it was answered, so it takes no answer; nothing was stored';
+
+/** Spec §7's Read stamp: the read door records Read only while unset and only while the comment still holds its words (review
+ *  4591 F8b, D-9284). An erased comment's envelope carries no words, so reading it is not the leading coordinator receiving
+ *  them, and its times stay as they are. */
+export function readStampDue(row: { readonly readAt: number | null; readonly erasedAt: number | null }): boolean {
+  return row.readAt === null && row.erasedAt === null;
 }
 
 /** The facts Notify reads off a stored comment (null: no such comment). */
@@ -389,16 +404,19 @@ export interface DocCommentNotifyFacts {
   readonly program: string;
   readonly readAt: number | null;
   readonly answeredAt: number | null;
+  readonly erasedAt: number | null;
   readonly sentTo: string;
   readonly sentToUuid: string;
   readonly notifiedAt: number;
 }
 
 /** Notify's first question, asked before the slow reads: an unknown id is `not-found`; a comment already Read (or answered,
- *  which stamps Read) is `not-queued`. */
-export function queuedVerdict(row: Pick<DocCommentNotifyFacts, 'readAt' | 'answeredAt'> | null): 'not-found' | 'not-queued' | 'queued' {
+ *  which stamps Read) is `not-queued`, and so is one whose words were erased (D-9284, review 4781 F1): a read of it stamps
+ *  nothing, so without this Notify would stay open and queue a notice for words nobody can read. */
+export function queuedVerdict(row: Pick<DocCommentNotifyFacts, 'readAt' | 'answeredAt' | 'erasedAt'> | null):
+  'not-found' | 'not-queued' | 'queued' {
   if (row === null) return 'not-found';
-  return row.readAt !== null || row.answeredAt !== null ? 'not-queued' : 'queued';
+  return row.readAt !== null || row.answeredAt !== null || row.erasedAt !== null ? 'not-queued' : 'queued';
 }
 
 /** Spec §7's Notify rule, asked again inside its transaction: `queuedVerdict`, then a comment whose notice already went to this

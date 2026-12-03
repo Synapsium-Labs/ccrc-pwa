@@ -83,7 +83,8 @@ export function pushHereWith(key: string, value: string): void {
 
 /** One opening of the comment composer's entry (SC5.3): what its root does with it after the push. */
 export interface ComposerEntry {
-  /** A close that is not a pop's (Escape, Close, an accepted send): with this opening's entry still the one shown, ONE step
+  /** A close that is not a pop's (Escape, or the sheet's Close, which after an accepted send is its only close: an accepted send
+   *  leaves the composer open with its receipt): with this opening's entry still the one shown, ONE step
    *  back, keeping the host until that landing (the decider consumes it); else the host is given up and nothing steps. */
   finish(): void;
   /** The root going away: the host is given up and nothing steps (whatever unmounts the root owns that history act). */

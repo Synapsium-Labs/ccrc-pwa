@@ -16,6 +16,7 @@ import { tx } from './tx.js'; // D-5896: the primitive, not the db adapter
 import type { GoalsVersion, GoalsView, ItemAct, ItemActor, WrittenSource } from '../../../shared/ledgers.js';
 import { ABANDON_REFUSED_PREFIX, ABANDON_REQUESTED_PREFIX } from '../../../shared/ledgers.js';
 import * as ledgers from './ledgersStore.js';
+import { quizBaselineRead, type QuizBaselineRead } from '../continuity/quizStore.js';
 import * as calls from './coordCallsStore.js';
 import { answerActsIn } from './overlordActsStore.js';
 import * as advisor from './advisorStore.js';
@@ -12092,6 +12093,10 @@ export class CoordStore {
   openCloseRefusedItems(): ItemRow[] { return ledgers.openCloseRefusedItems(this.db); }
   /** D-8293: the release-review items that still wait, held or not (`ledgersStore.ts`). */
   openReleaseReviewItems(): ItemRow[] { return ledgers.openReleaseReviewItems(this.db); }
+  /** Overlord wave 311: the switch items that still wait, held or not (`ledgersStore.ts`), for the raise's one-open-per-row check. */
+  openLaneArmItems(): ItemRow[] { return ledgers.openLaneArmItems(this.db); }
+  /** Overlord wave 311: the replay quiz's confirmed baseline, the read the Shadow lanes door and a switch item's act both decide on. */
+  quizBaseline(): QuizBaselineRead { return quizBaselineRead(this.db); }
   /** D-8293: whether a release-review item was ever raised for this review run. */
   releaseReviewItemRaised(reviewRunId: number): boolean { return ledgers.releaseReviewItemRaised(this.db, reviewRunId); }
   /** D-8293: whether the operator released this review run's report (`ledgersStore.ts`, the one read of the fact). */

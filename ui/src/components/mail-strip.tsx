@@ -18,7 +18,7 @@
 // assumed: PR I shipped no `body` and no `rejectCode` on the wire (see
 // stores/session.ts's own `mail` frame comment) — every row here is
 // necessarily sender/kind/subject/artifacts only.
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { CollapsibleStrip } from '../primitives/collapsible-strip';
 import type { MailGate, MailSummary } from '../../../shared/api';
 import {
@@ -273,6 +273,60 @@ type StatusArm = 'abandoned' | 'parked' | 'blocked' | 'held' | null;
  *  server omits the field, and absence means "nothing to say about a park". */
 const isParked = (item: MailSummary): boolean => item.state === 'queued' && item.parkedAt != null;
 
+/** The longest end of a sender id the card keeps whole: the last hyphen-separated segment when it is at most this long
+ *  (the fleet's longest role word, `coordinator`, is 11), else the id's last this-many characters. */
+const SENDER_END_MAX = 12;
+
+/** The overview card's sender, cut from the middle (desktop polish wave 225, review 4746 F5, the coordinator's ruling): ids
+ *  sharing a lane and project prefix differ at their END, so the head takes the card's ellipsis and the end stays whole,
+ *  and `lane-a-project-a-coordinator` and `lane-a-project-a-reviewer` read differently at the card's half cap. The two
+ *  parts are the id split once: the sender's text content is the whole id, once, and since wave 226 (review 4768 F1) so
+ *  are its rendered text and a selection of it, because both parts are drawn inline (`CardSender`). An id is one part
+ *  when it ends with a hyphen, or when it is 12 characters or fewer with no hyphen after its first character
+ *  (`coordinator`). An id longer than 12 characters with no such end (no hyphen after its first character, or a last
+ *  segment over 12) is split by the last-12 rule instead: `abcdefghijklmn` is drawn as `ab` and `cdefghijklmn`. */
+function senderParts(id: string): readonly [head: string, end: string] {
+  const hyphen = id.lastIndexOf('-');
+  const at = hyphen > 0 && id.length - hyphen - 1 <= SENDER_END_MAX ? hyphen : id.length - SENDER_END_MAX;
+  return at > 0 && at < id.length - 1 ? [id.slice(0, at), id.slice(at)] : [id, ''];
+}
+
+/** The card's sender (`rowsOnly`): its head, cut by the card's sheet, and its end, kept whole. Both are drawn inline (wave
+ *  226, review 4768 F1, the coordinator's ruling): two flex items are made blocks by the browser, which then writes a
+ *  line break inside the id in its rendered text, a copy and a selection. Inline, nothing gives the head the room the end
+ *  leaves, so the end's drawn width is measured here and published on the sender as `--mail-strip-from-end`, and the
+ *  card's sheet caps the head at the sender less it. Re-measured when the end's size changes (its font loading, a skin's
+ *  type). The computed width, not the box: a transform on the card (its opening) must not scale it. */
+function CardSender({ id }: { id: string }): ReactNode {
+  const [head, end] = senderParts(id);
+  const fromRef = useRef<HTMLSpanElement>(null);
+  const endRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const from = fromRef.current;
+    const tail = endRef.current;
+    if (from === null) return undefined;
+    if (tail === null) {
+      from.style.removeProperty('--mail-strip-from-end');
+      return undefined;
+    }
+    const publish = (): void => {
+      const width = getComputedStyle(tail).width;
+      if (width.endsWith('px')) from.style.setProperty('--mail-strip-from-end', width);
+    };
+    publish();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(publish);
+    ro.observe(tail);
+    return () => ro.disconnect();
+  }, [end]);
+  return (
+    <span className="mail-strip-from" ref={fromRef}>
+      <span className="mail-strip-from-head">{head}</span>
+      {end !== '' && <span className="mail-strip-from-end" ref={endRef}>{end}</span>}
+    </span>
+  );
+}
+
 function statusArm(item: MailSummary, held: { gate: string; forMs: number } | null): StatusArm {
   if (item.state === 'rejected') return 'abandoned';
   // Before `held` and `blocked`: a park is the more specific fact, and its line
@@ -341,7 +395,8 @@ export function MailStrip({ mail, now: nowProp, rowsOnly = false }: {
   now?: number;
   /** The overview card's strip (desktop polish wave 221): every row drawn, open, with no head of its own, because the
    *  card's section heading is the one fold over mail, and it draws `MailMarks` (review 4681 F1); each row leads with the
-   *  mail icon (A3) and carries its one-line text as its `title`, for a row the card cuts with an ellipsis; no height
+   *  mail icon (A3) and carries its one-line text as its `title`, for a row the card cuts with an ellipsis (its sender
+   *  from the middle, `CardSender`: the end that tells two ids apart stays whole, wave 225); no height
    *  cap and no inner scroll, so the card scrolls as a whole (A5, `mail-strip.css`). No row is left out, so every row's
    *  own status line says which delivery a mark means. Absent (the chat's strip), the strip is exactly as it was: a head,
    *  closed by default, its marks over every delivery, no row icon, no row titles, its height capped. */
@@ -367,7 +422,7 @@ export function MailStrip({ mail, now: nowProp, rowsOnly = false }: {
       title={rowsOnly ? `${item.fromId} · ${item.kind} · ${item.subject}` : undefined}
     >
       {rowsOnly && <span className="mail-strip-icon" aria-hidden="true"><Icon name="mail" /></span>}
-      <span className="mail-strip-from">{item.fromId}</span>
+      {rowsOnly ? <CardSender id={item.fromId} /> : <span className="mail-strip-from">{item.fromId}</span>}
       <span className="mail-strip-kind">{item.kind}</span>
       <span className="mail-strip-subject">{item.subject}</span>
       {/* ONE status line per row, and `statusArm` — not this JSX — is

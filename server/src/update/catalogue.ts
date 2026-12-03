@@ -42,7 +42,10 @@ import { isIngestibleReleaseTag } from './resolve.js';
  * `CATALOGUE_MAX_REQUESTS_PER_POLL` (3) requests: the latest-release probe,
  * the listing, and — only on a poll where `/latest` has moved away from K and
  * the check has not yet resolved — one further tag fetch, rare and bounded to
- * one extra request per poll, never a loop within one poll. The watcher's
+ * one extra request per poll, never a loop within one poll. Overlord wave 308:
+ * after a repository rename the poll's first request can be sent twice, once
+ * under the old name (answered with a redirect) and once under the other
+ * name; such a poll sends no tag fetch, so it too stays at three. The watcher's
  * steady-state 30-minute cadence therefore spends at most 6 requests an
  * hour, well under the 60/hour budget. Fix round 2 (R1, D-3218; corrected
  * C3): `POST /api/updates/refresh` (`routes.ts`) gates `lastRequestAt()` at
@@ -559,7 +562,9 @@ export function createCataloguePoller(deps: CatalogueDeps): CataloguePoller {
    *  call, so a request that is SENT is what stamps the clock — never a
    *  side effect of some other site's success. Fixing the class here (one
    *  helper, three call sites) rather than at each site's own assignment is
-   *  what keeps them from drifting apart again.
+   *  what keeps them from drifting apart again. Since wave 308 all three
+   *  reach it through `askGitHub`, which stamps once per request it sends,
+   *  a retry under the repository's other name included.
    *
    *  Fix round 3 (B3, D-3218 amended, review 146): `now` alone used to BE the
    *  stamp — every one of the three sites shared the SAME poll-start value,
@@ -582,6 +587,79 @@ export function createCataloguePoller(deps: CatalogueDeps): CataloguePoller {
   const stampRequest = (now: number): void => {
     requestedAt = now + Math.max(0, Math.floor(elapsedMs() - pollStartElapsed));
   };
+
+  /** Overlord wave 308 (the rename made safe; ruling B, call 3066): the name
+   *  this poller asks the API under. It starts as the release source's `repo`
+   *  and moves to the source's other name (`alsoRepo`) only once the other
+   *  name has answered a request 200 (or 304 to a conditional one), in a poll whose first request was
+   *  answered with a redirect under this one, which is what GitHub answers for
+   *  a renamed repository's old name (review 4790 F3: a stray 3xx in front of
+   *  a name that is not yet the repository's must not pin every later poll to
+   *  a 404). It never moves to a third name: only the two the installed tree
+   *  spells. `null` until the first poll that has a source. */
+  let askedRepo: string | null = null;
+  /** The name THIS poll asks: `askedRepo` at the poll's start, the other name
+   *  after a redirect on its first request. Reset at the top of `pollOnce`. */
+  let pollRepo: string | null = null;
+  /** This poll's sent requests, and whether one was a retry under the other
+   *  name; reset at the top of `pollOnce`. */
+  let sentThisPoll = 0;
+  let retriedThisPoll = false;
+
+  /** Every catalogue request goes through here: one `stampRequest` and one
+   *  `fetchOne` per request SENT, under this poll's name. A redirect is still
+   *  never followed (fix round 1 F9); it is read as "this name may have moved": when the
+   *  redirect answered the poll's FIRST request, that one request is sent again
+   *  under the other name, and the poll's later requests ask the other name
+   *  too. The other name becomes the one every later poll asks only when one
+   *  of those answers is 200, or 304 to a request that carried an etag (review
+   *  4790 F3; review 4803 F2: an unsolicited 304, which GitHub never sends and
+   *  every caller reads as a failure, proves nothing); otherwise the next poll
+   *  asks the name it asked before. The whole poll, not only the retry, may
+   *  commit it: the retried request is `/releases/latest`, which answers 404
+   *  for a repository holding no stable release, and its listing still
+   *  answers 200. Only the first request is retried: every request of a poll
+   *  asks one name, so a moved name shows on the first, and retrying no other
+   *  keeps the poll inside `CATALOGUE_MAX_REQUESTS_PER_POLL` (the moved-away
+   *  check, the one request that could follow, waits for the next poll when
+   *  this one retried; `measureWithdrawn`). A redirect on a later request is
+   *  returned as it came, with a line saying so (review 4790 F8). Any other answer, a 404,
+   *  a 403, a 500 or no egress, is returned as it came and asks nothing more. */
+  async function askGitHub(
+    now: number, source: { owner: string; repo: string; alsoRepo?: string }, suffix: string, etagIn: string | null,
+  ): Promise<RawAnswer | null> {
+    const names = source.alsoRepo === undefined ? [source.repo] : [source.repo, source.alsoRepo];
+    if (askedRepo === null || !names.includes(askedRepo)) askedRepo = source.repo;
+    if (pollRepo === null || !names.includes(pollRepo)) pollRepo = askedRepo;
+    const urlOf = (repo: string): string =>
+      `${validatedBase}/repos/${encodeURIComponent(source.owner)}/${encodeURIComponent(repo)}${suffix}`;
+    const send = async (repo: string): Promise<RawAnswer | null> => {
+      stampRequest(now);
+      sentThisPoll += 1;
+      const a = await fetchOne(urlOf(repo), etagIn, timeoutMs);
+      const status = a !== null && typeof a === 'object' ? a.status : null;
+      if (repo !== askedRepo && (status === 200 || (status === 304 && etagIn !== null))) {
+        console.warn(`ccrc-server: update catalogue: the release repository answered ${status} as ${repo}; `
+          + `asking it as ${repo} from now on, not ${askedRepo}`);
+        askedRepo = repo;
+      }
+      return a;
+    };
+    const asked = pollRepo;
+    const answer = await send(asked);
+    const other = names.find((n) => n !== asked);
+    if (answer !== 'redirect' || other === undefined) return answer;
+    if (sentThisPoll !== 1) {
+      console.warn(`ccrc-server: update catalogue: the release repository's name ${asked} answered a later request `
+        + `of this poll with a redirect; the next poll asks ${askedRepo} first`);
+      return answer;
+    }
+    console.warn(`ccrc-server: update catalogue: the release repository's name ${asked} answered with a redirect; `
+      + `this poll asks ${other}, and later polls only once ${other} answers 200 or 304`);
+    retriedThisPoll = true;
+    pollRepo = other;
+    return send(other);
+  }
 
   const snapshot = (): CatalogueState => ({ lastOkAt, lastError: lastError === null ? null : { ...lastError } });
   /** Every error arm: `lastOkAt` is untouched (§18 "errors never move lastOkAt"). */
@@ -676,22 +754,19 @@ export function createCataloguePoller(deps: CatalogueDeps): CataloguePoller {
    *  repository that is not answering must never be read as proof that one
    *  specific release is gone. */
   async function pollListing(
-    now: number, source: { owner: string; repo: string },
+    now: number, source: { owner: string; repo: string; alsoRepo?: string },
   ): Promise<{
     state: CatalogueState; freshOk: boolean; facts: ReadonlyMap<string, ListingFact> | null;
     coverage: ListingCoverage | null;
   }> {
     // B2: built from `validatedBase` — the SAME trimmed/normalised base the
-    // gate accepted — never `deps.apiUrl` raw.
-    const url = `${validatedBase}/repos/${encodeURIComponent(source.owner)}/${encodeURIComponent(source.repo)}`
-      + `/releases?per_page=${RELEASES_PER_PAGE}`;
+    // gate accepted — never `deps.apiUrl` raw (`askGitHub` builds the URL).
     const sentEtag = etag;
-    stampRequest(now);
     const notFresh = (state: CatalogueState): {
       state: CatalogueState; freshOk: boolean; facts: ReadonlyMap<string, ListingFact> | null;
       coverage: ListingCoverage | null;
     } => ({ state, freshOk: false, facts: null, coverage: null });
-    const answer = await fetchOne(url, sentEtag, timeoutMs);
+    const answer = await askGitHub(now, source, `/releases?per_page=${RELEASES_PER_PAGE}`, sentEtag);
     if (answer === null) return notFresh(failed(now, 'no-egress'));
     if (answer === 'over-cap') return notFresh(failed(now, 'malformed'));   // D-3209
     if (answer === 'redirect') return notFresh(failed(now, 'redirect'));   // F9
@@ -784,12 +859,10 @@ export function createCataloguePoller(deps: CatalogueDeps): CataloguePoller {
    * read as proof that one specific release is gone.
    */
   async function pollLatest(
-    now: number, source: { owner: string; repo: string },
+    now: number, source: { owner: string; repo: string; alsoRepo?: string },
   ): Promise<PendingWithdrawal | null> {
-    const url = `${validatedBase}/repos/${encodeURIComponent(source.owner)}/${encodeURIComponent(source.repo)}/releases/latest`;
     const sentEtag = latestEtag;
-    stampRequest(now);
-    const answer = await fetchOne(url, sentEtag, timeoutMs);
+    const answer = await askGitHub(now, source, '/releases/latest', sentEtag);
     if (answer === null) { warnLatest('no-egress'); return null; }
     if (answer === 'over-cap') { warnLatest('over-cap'); return null; }
     if (answer === 'redirect') { warnLatest('redirect'); return null; }
@@ -1028,12 +1101,14 @@ export function createCataloguePoller(deps: CatalogueDeps): CataloguePoller {
    * on the next poll.
    */
   async function measureWithdrawn(
-    now: number, source: { owner: string; repo: string }, k: string, t: string | null, tEtag: string | null,
+    now: number, source: { owner: string; repo: string; alsoRepo?: string }, k: string, t: string | null, tEtag: string | null,
   ): Promise<PendingWithdrawal | null> {
-    const url = `${validatedBase}/repos/${encodeURIComponent(source.owner)}/${encodeURIComponent(source.repo)}`
-      + `/releases/tags/${encodeURIComponent(k)}`;
-    stampRequest(now);
-    const answer = await fetchOne(url, null, timeoutMs);
+    // Wave 308: a poll that spent a request asking the repository under its
+    // other name sends no moved-away check: it would be the fourth. The check
+    // stays pending, unmeasured, exactly as after any other failure of it, and
+    // the next poll makes it.
+    if (retriedThisPoll) { warnWithdrawn('deferred to the next poll: this poll asked the repository under its other name'); return null; }
+    const answer = await askGitHub(now, source, `/releases/tags/${encodeURIComponent(k)}`, null);
     if (answer === null) { warnWithdrawn('no-egress'); return null; }
     if (answer === 'over-cap') { warnWithdrawn('over-cap'); return null; }
     if (answer === 'redirect') { warnWithdrawn('redirect'); return null; }
@@ -1092,6 +1167,9 @@ export function createCataloguePoller(deps: CatalogueDeps): CataloguePoller {
     // start, so every `stampRequest` call this poll measures its own
     // request's send time against the SAME baseline.
     pollStartElapsed = elapsedMs();
+    sentThisPoll = 0;          // wave 308: `askGitHub`'s per-poll count
+    retriedThisPoll = false;
+    pollRepo = null;           // review 4790 F3: each poll starts on `askedRepo`
     // D-3209: an unusable base is exactly as unusable as a missing release
     // source — same reason, no request, `requestedAt` untouched.
     if (baseProblem !== null || validatedBase === null) return failed(now, 'no-release-source');

@@ -53,17 +53,39 @@
   row-gap: var(--sp-1);
 }
 .chat-title-wrap > .chat-title { min-width: 0; }
+/* ONE LINE, CUT (desktop polish wave 229, the console visual polish's round 2, row R2-C): the session's title is one line at
+   every width, in both skins, cut with an ellipsis; the whole title is its `title` on hover (`HeaderTitleText`) and its text
+   to a screen reader, once. The heading is a row of its parts: Instrument's crumb and separator before the title, the title,
+   and a coordinator's badge after it. Only the title gives way: the crumb is drawn whole as before (D-5545, below), and the
+   separator and the badge never shrink, so a coordinator's badge stays on screen right after the cut name. Where the line
+   is too narrow for the title and the status, the status wraps under the title (`.chat-title-wrap`), as before. */
 .chat-title {
+  display: flex;
+  align-items: baseline;
   font: var(--weight-medium) var(--fs-base) / var(--lh-tight) var(--family-mono);
   color: var(--ink-primary);
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
   /* Shared element of the line→chat view transition — pairs with the tapped
      session line's label (stamped in SessionLine, .sess-open) across the
      navigation. */
   view-transition-name: session-title;
 }
+.chat-title > * { flex: none; }
+.chat-title > .chat-title-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* THE WHOLE TITLE ON A TAP (desktop polish wave 229, review fix round 1): a touch screen has no hover, so the title's box is
+   a button (`HeaderTitleText`) that shows the whole title and cuts it again. Open (`aria-expanded`), the heading wraps and
+   the title breaks wherever it must, so the header grows only while it is open. The button's text starts at the line's
+   start, as the plain box's did, and the heading clips (`overflow: hidden`), so its focus ring is drawn inside it. */
+.chat-title-text { text-align: start; cursor: pointer; }
+.chat-title-text:focus-visible { outline-offset: -2px; }
+.chat-title:has(> .chat-title-text[aria-expanded='true']) { white-space: normal; }
+.chat-title > .chat-title-text[aria-expanded='true'] { overflow-wrap: anywhere; }
 /* The crumb is the project, drawn before the session's title (desktop polish
    T3c, D-6333) and secondary to it: same line, lighter ink. Since desktop polish
    wave 219 (the console visual polish's session pilot) it is metadata in size
@@ -96,9 +118,9 @@
   overflow-wrap: anywhere;
 }
 .chat-coord-part { display: inline-block; max-width: 100%; }
-/* D-5545: THE HEADER IS THE FULL SET. The title wraps instead of ellipsising, so
-   the whole name is readable at 360 — it breaks at the crumb's own separators
-   and, only for a single token wider than the column, inside it. The
+/* D-5545: THE HEADER IS THE FULL SET. The title wrapped instead of ellipsising
+   until desktop polish wave 229, which cuts it to one line (above); Refined's
+   crumb, on a line of its own above the title, still wraps here. The
    coordination row is clause boxes in a wrapping flex row with a gap and NO
    separator glyph, so a wrapped line never starts with, or holds, a lone `·`
    (#633's leftover). The details row (`SessionDetails`, in the overview card's
@@ -106,7 +128,6 @@
    full, its cells wrapping at spaces; the fleet row's middots are dropped here
    for the same reason the coordination row has none. Layout only — no colour
    declaration. */
-.chat-title { white-space: normal; overflow-wrap: break-word; text-overflow: clip; }
 .chat-crumb { overflow: visible; text-overflow: clip; }
 .chat-coord { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); row-gap: 2px; }
 @media (pointer: fine) {
@@ -129,12 +150,13 @@
    session's name (`HeaderTitleText`), in both skins. It is an inline box in the title's own line, so it shares the name's line
    box and adds no line to the header, and its glyph is `1em` of the title's own font size, the size of the name's text. It
    paints no colour and sets no size of its own: the line's ink is the title's (the primary) and its text size is the title's.
-   `vertical-align: -0.125em` is the icon rule: the glyph's bottom edge sits a little under the baseline, as the vendored icons
-   are drawn, so it reads as resting on the line. The gap is the crumb separator's. */
-/* The name's last character and the badge are one unbreakable box (`HeaderTitleText`, review 2963 F1), so the badge never sits
-   alone on a line; every other break in the name stays where it was. */
-.chat-title-glue { white-space: nowrap; }
-.chat-title-role { vertical-align: -0.125em; margin-inline-start: var(--sp-1); }
+   The glyph's bottom edge sits a little under the baseline (0.125em), as the vendored icons are drawn, so it reads as resting
+   on the line: in the title's flex row the item sits on the baseline, `top` moves its paint down 0.125em, and the same 0.125em
+   off its layout box's top keeps a 1em glyph inside the text's own line box, so the line is no taller than a worker's.
+   The gap is the crumb separator's. Since desktop polish wave 229 the title is one line, cut, and the badge is the row's item
+   right after the name, which never shrinks (`.chat-title > *`), so a cut name keeps its badge on screen; the glue box review
+   2963 F1 needed while the name wrapped is gone. */
+.chat-title-role { position: relative; top: 0.125em; margin-block-start: -0.125em; margin-inline-start: var(--sp-1); }
 .chat-title-role svg { width: 1em; height: 1em; }
 /* D-8782 (review 2864 F6): the session's worktrees, a full-width flex item of .chat-facts, whose automatic minimum would be
    its min-content width. Its rows' words are white-space: nowrap (.proj-work-parts), so without min-width: 0 one long row
@@ -422,7 +444,8 @@ button.metachip:active {
   cursor: default;
 }
 
-/* The PR cap. It must NOT be the one sub-44px control in the header, so the
+/* The PR cap, the overview card's PR section's (`PrSection`; the header drew one
+   until desktop polish wave 229). It must NOT be a sub-44px control, so the
    min-width stays at the tap floor and only the inline padding tightens. */
 .keycap--pr { min-width: var(--tap-min); padding-inline: 6px; gap: 3px; }
 .keycap--pr .pr-legend { font: var(--weight-medium) var(--fs-2xs) / 1 var(--family-mono); }
@@ -439,19 +462,15 @@ button.metachip:active {
 .keycap--pr[data-phase='draft'] .pr-dot { background: none; }
 .keycap--pr[data-phase='merged'] .pr-dot { color: var(--pr-merged); }
 .keycap--pr[data-phase='closed'] { color: var(--pr-dim); }
-.keycap--pr[data-phase='closed'] .pr-legend,
-.keycap--pr[data-phase='closed'] .keycap-word { text-decoration: line-through; }
+.keycap--pr[data-phase='closed'] .pr-legend { text-decoration: line-through; }
 .keycap--pr[data-phase='unknown'] .pr-dot { background: none; border-style: dashed; color: var(--pr-dim); }
 .keycap--pr[data-checks='pass'] .pr-dot { color: var(--status-busy); }
 .keycap--pr[data-checks='fail'] .pr-dot { color: var(--status-dead); }
 .keycap--pr[data-checks='pending'] .pr-dot { color: var(--status-attention); }
 
-/* The doors carry words from 900 (desktop polish T3c, D-6333): "Terminal", "More" and the PR door's word (`#123`, or
-   what a tap does) beside the glyph. Below 900 they stay glyphs at the 44px floor, each with a `title`, and the More
-   sheet lists every door with its word. The PR cap swaps two spans: the legend below 900, the door's word from it. */
-/* The hide is the word's own, not the header's: the inspector draws the same PR cap outside `.chat-head`
-   (`PrSection`), and there the legend alone shows. Only the show below is the header's. */
-.keycap--pr .keycap-word,
+/* The doors carry words from 900 (desktop polish T3c, D-6333): "Terminal" and "More" beside the glyph. Below 900 they stay
+   glyphs at the 44px floor, each with a `title`, and the More sheet lists every door with its word. The header has no PR
+   door since desktop polish wave 229; the card's PR cap shows its legend alone. */
 .chat-head .keycap-word { display: none; }
 @media (min-width: 900px) {
   /* The header's sides are the screen's one edge, `--chat-inset` (desktop polish wave 182): its title starts on the
@@ -465,13 +484,11 @@ button.metachip:active {
   }
   .chat-head .keycap--term,
   .chat-head .keycap--more,
-  .chat-head .keycap--overview,
-  .chat-head .keycap--pr {
+  .chat-head .keycap--overview {
     grid-auto-flow: column;
     gap: var(--sp-1);
     padding-inline: var(--sp-2);
   }
-  .chat-head .keycap--pr .pr-legend { display: none; }
   /* The Overview button (session overview card, wave B) shows its glyph alone below 1280 and its word beside it from 1280,
      as the Goals door does (`.chat-coord-goals-word`): with its word at a narrower desk it cost Instrument's shared header
      a row (measured at a 900 window: 188 to 241 px). Its name, `title` and `aria-expanded` are the same either way. */

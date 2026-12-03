@@ -722,7 +722,10 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   Abandon run and Keep the run on an end-request item: body-less, the act running the abandon arm inside the coordination hold as
   the operator and closing its item, the decline mailing the asker; on a programme end proposal, programme lifecycle W2, the act
   confirms the end behind the step-up and the decline keeps the programme open, working while sign-in is dark and recording
-  `flag-off`, and the dismiss refuses it; a refused close's act that also ends the programme takes the step-up), `POST /api/calls/:id/seen` (D-8126: the operator's Seen on a big call a coordinator made in their name), `PUT /api/items/:id/secret` (plan PL6), and
+  `flag-off`, and the dismiss refuses it; a refused close's act that also ends the programme takes the step-up; on a switch item, overlord wave 311, the act sets
+  the Shadow lanes row the item names through that door's own decision and answers its refusals alike, behind the account
+  gate with no step-up, so it refuses while sign-in is dark; the decline ("Not now") closes it and sets nothing, working while
+  sign-in is dark as the Keep does, and a tick never closes it), `POST /api/calls/:id/seen` (D-8126: the operator's Seen on a big call a coordinator made in their name), `PUT /api/items/:id/secret` (plan PL6), and
   `GET /api/programmes/:slug/secrets` and `DELETE /api/programmes/:slug/secrets/:slot` (the PL6 follow-up), `GET /api/portfolio`
   and `POST /api/portfolio/rank` (Overlord W1: the operator's portfolio read and the rank door, which works while sign-in is dark
   and records `flag-off` then; Overlord W2 overlaps B: the read also answers the standing programme pairs and their firing rate),
@@ -796,6 +799,13 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   shell on the fleet box through `ccrc-api`, so it checks the box token in its own `onRequest` and sits in `auth/gate.ts`'s
   EXEMPT table; it writes nothing. All seven register from `server/src/kit/routes.ts`, which the census checks against
   `KIT_DOOR_KEYS` in both directions, outside the coordination-write counts.
+  The console sign-in doors for remote OAuth MCP services (Kit W5), `GET /api/kit/services`,
+  `POST /api/kit/services/:service/sign-in`, `GET /api/kit/oauth/callback`, `POST /api/kit/services/:service/sign-in/code`,
+  `POST /api/kit/services/:service/check` and `POST /api/kit/services/:service/sign-out`, are session-gated when armed and
+  consult no box token. Each asks the account gate, the sign-in with a step-up and the others without one, so every door
+  refuses `auth-off` while sign-in is dark; the callback's flow must be the same console session's, and it answers a 303 to
+  the Kit page with a word, never its query, a refusal of its account gate included (`signin=auth-off`). None is EXEMPT. They register from `server/src/kit/oauthRoutes.ts`, which the
+  census checks against a hand-kept `KIT_OAUTH_DOORS` in both directions, outside the coordination-write counts.
   The credential gateway's two doors (Kit W4), `POST /api/gateway/tools` and `POST /api/gateway/call`, are box-token
   machine lanes: a launch's MCP gateway calls them through `ccrc-api` with the box token and its launch credential, each
   checks the token in its own `onRequest` before any body is read, and both sit in `auth/gate.ts`'s EXEMPT table. A
@@ -813,7 +823,7 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   while sign-in is dark. All nine register from
   `server/src/flows/routes.ts`, which the census checks against `FLOW_DOORS` in both directions, outside the
   coordination-write counts.
-  Comments on a document section (native Docs reader SC1 to SC3, spec 2026-11-30 §7, §8, §10) have two sets of doors.
+  Comments on a document section (native Docs reader SC1 to SC3, spec 2026-11-30 §6 to §10) have two sets of doors.
   The coordinator's three, `GET /api/programmes/:slug/doc-comments`, `POST /api/doc-comments/:id/read` and
   `POST /api/doc-comments/:id/answer`, are box-token lanes: each checks the box token first, then the caller's `byId` and
   `byUuid` against the registry, then `claimsProgramme` on the comment's programme, and a comment that is missing, another

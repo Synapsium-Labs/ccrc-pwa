@@ -35,10 +35,37 @@
 //
 // THE CREDENTIAL. Its value is hashed (sha256) and compared to the record's digest by `timingSafeEqual`, and then dropped: it is
 // never in a refusal detail, a log line, the ring or the journal (`gateway-routes.test.ts` holds that across every outcome).
+//
+// A PASSTHROUGH SERVICE (Kit W5, Task 7: a remote OAuth MCP service the console signed in to, Atlassian first). Its facts are the
+// one sign-in composition's (`oauthSession.ts`, handed in as `passthrough.session`; none on a server without a coordination
+// store, which reads as unmeasured): the sign-in from the store's view and the stored catalog, read at each call. Its live or
+// shadow is its row's own Shadow lanes row (`kit-gateway-oauth`), never `kit-gateway`, and a row that cannot be read is shadow.
+// - The tools door offers each named service's catalog (a hand launch only its read tools); in live a catalog older than 10
+//   minutes is due (`passthroughCatalogDue`), and the door asks the composition's live fetch (`liveCatalog`, final review I2):
+//   a held catalog is answered at once and refreshed behind the answer, never awaited; with none held the door waits for the
+//   fetch, which the composition's one answer budget bounds. At most one fetch runs per service, none is started within a minute
+//   of a failed one, and a failure is kept in the record as `catalog:<word>` by the door that started it. In shadow it never
+//   fetches. A service whose sign-in or catalog cannot be read (or that holds no catalog) never takes the other services' tools
+//   away: the measured tools are answered, and the service is named in an additive `unmeasured: [{ service, word }]`, absent
+//   when empty (the controller's ruling; a call to it gets its own word). The named services are measured side by side, so
+//   the door's answer waits for one budget at most.
+// - A live pass masks every key and string leaf of the input with the server's one answer masker, the answer hook's
+//   (`passthrough.mask`: registered values and shapes), and then the egress profile (`gatewayPassthroughInput` owns the
+//   composition), and makes the composition's one call
+//   (`callTool`), which owns the one retry after a refused token (`oauthSession.ts#withAccess`, shared with the catalog fetch):
+//   a second 401 is `service-sign-in-expired`. The answer is `{ ok: true, mcp: { content, isError, structuredContent? } }`, a
+//   POST's, so the one answer hook masks it as it masks Linear's; a failure's detail is masked by the egress profile before it is
+//   answered (`passthroughRefusal`).
+// - Its record is the passthrough row's own ring (`oauthRing`), kept apart from Linear's so a flip of one row never mixes into
+//   the other's counts. A row keeps the outcome word (`pass`, `tool-error` for a tool's own error, a refusal word, or a failed
+//   catalog fetch's `catalog:<word>`), the service and the tool (only one its catalog holds): never the input, the content or a
+//   detail.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { GATEWAY_SERVICES, GATEWAY_TOOLS, LAUNCH_CREDENTIAL_HEADER } from '../../../shared/gateway.js';
-import type { GatewayRecordRow, GatewayRecordView } from '../../../shared/kit.js';
+import {
+  GATEWAY_SERVICES, GATEWAY_TOOLS, LAUNCH_CREDENTIAL_HEADER, passthroughRowOf, type GatewayWord, type PassthroughGatewayTool, type PassthroughRow,
+} from '../../../shared/gateway.js';
+import { CATALOG_OUTCOME_PREFIX, TOOL_ERROR_OUTCOME, type GatewayRecordRow, type GatewayRecordView } from '../../../shared/kit.js';
 import type { AttributionRead } from '../coord/openRun.js';
 import { MAIL_TOKEN_HEADER, checkMailToken, type BoxTokenHolder } from '../coord/token.js';
 import type { FleetIO } from '../io.js';
@@ -47,9 +74,12 @@ import { refuseRateLimited, refuseRoute } from '../refuse.js';
 import { emptyBudgetState, type BudgetState } from './gatewayBudget.js';
 import { readLaunchRecord, readPinFresh } from './gatewayReads.js';
 import {
-  gatewayAnswerOutcome, gatewayCallBodyOf, gatewayCallVerdict, gatewayCallerOf, gatewayLinearParts, gatewayToolsVerdict,
-  type GatewayCaller, type GatewayLaunchFacts,
+  gatewayAnswerOutcome, gatewayCallBodyOf, gatewayCallVerdict, gatewayCallerOf, gatewayLinearParts, gatewayPassthroughInput,
+  gatewayToolsServices, gatewayToolsVerdict, passthroughCatalogAwaited, passthroughCatalogDue, passthroughRefusal, passthroughSignInOf,
+  type GatewayCaller, type GatewayLaunchFacts, type Measured, type PassthroughToolsFacts,
 } from './gatewayVerdict.js';
+import type { LiveCatalogFetch, OAuthSession } from './oauthSession.js';
+import type { RemoteMcpResult } from './mcpRemote.js';
 
 /** The doors' route keys, as the token check counts a retired token against them. */
 export const GATEWAY_DOOR_ROUTES = { tools: 'POST /api/gateway/tools', call: 'POST /api/gateway/call' } as const;
@@ -73,7 +103,34 @@ export interface GatewayDeps {
   linear: (ask: LinearProxyAsk) => Promise<LinearProxyAnswer>;
   /** The clock the budget and the record read (epoch milliseconds). */
   now: () => number;
+  /** The passthrough services (Kit W5): the one sign-in composition (`server.ts`'s `kitOAuth`), or undefined when the server has
+   *  none (every passthrough call then reads its sign-in and catalog as unmeasured), and a passthrough row's own Shadow lanes row,
+   *  read at each call: live only on its exact `live`. Absent: every passthrough service is unmeasured, in shadow. `mask` is the
+   *  server's one egress masker (`SecretMasker.maskText`: the operator's registered values and the credential shapes), the one the
+   *  answer hook masks with; a live call's input goes through it and then the egress profile, keys and leaves, before it leaves
+   *  the server (review 4749 F3; `gatewayVerdict.ts#gatewayPassthroughInput` composes the two). */
+  passthrough?: {
+    session: () => GatewayPassthroughPort | undefined; lane: (lane: PassthroughRow['lane']) => 'live' | 'shadow'; mask: (text: string) => string;
+  };
 }
+
+/** What the doors use of the sign-in composition, declared here by its consumer: whether it serves a service, the store's view
+ *  and catalog, the live catalog fetch and the tool call (each through the held access, with the composition's one retry after a
+ *  refused token, within its one answer budget). The failure contract is the composition's: `view` and `catalog` answer
+ *  unmeasured rather than throw; `liveCatalog`'s `done` never rejects and answers a word; `callTool` answers a word and, where the
+ *  adapter gave one, a detail (which can carry remote text). A throw from a read or from asking for a fetch is read as
+ *  unmeasured (the stored catalog stands); a throw from a call is answered `internal`. */
+export type GatewayPassthroughPort = Pick<OAuthSession, 'has' | 'view' | 'catalog' | 'liveCatalog' | 'callTool'>;
+type PtService = PassthroughGatewayTool['service'];
+/** A passthrough service's facts as the doors read them now: the verdict's two, and when the stored catalog was fetched. */
+type PtFacts = { signIn: Measured<'signed-in' | 'expired'>; catalog: Measured<readonly PassthroughGatewayTool[]>; at: number | null };
+const NO_SESSION: PtFacts = {
+  signIn: { kind: 'unmeasured', detail: 'this server holds no sign-in composition' },
+  catalog: { kind: 'unmeasured', detail: 'this server holds no sign-in composition' }, at: null,
+};
+const READ_THREW: PtFacts = {
+  signIn: { kind: 'unmeasured', detail: 'the sign-in read failed' }, catalog: { kind: 'unmeasured', detail: 'the sign-in read failed' }, at: null,
+};
 
 /** The gateway's in-memory record (open choice 6): the newest verdicts and each lane's count of each outcome since it began. The
  *  lanes are counted apart (review 4650 m2), so a flip never mixes shadow's would-pass with live's passed. */
@@ -98,6 +155,8 @@ export class GatewayShadowRing {
     lane.set(row.outcome, (lane.get(row.outcome) ?? 0) + 1);
   }
 
+  /** The record's view. `catalogFailed` is not the ring's: the sign-in composition owns it (`OAuthSession.catalogFailed`), and
+   *  the Kit doors' wiring adds it to the passthrough ring's view (`server.ts`). */
   view(): GatewayRecordView {
     const counts = { live: Object.fromEntries(this.counts.live), shadow: Object.fromEntries(this.counts.shadow) };
     return { counts, last: this.rows.map((r) => ({ ...r, launch: { ...r.launch } })), since: this.since() };
@@ -128,16 +187,57 @@ const presentedOf = (req: FastifyRequest): string | null => {
   return typeof v === 'string' && v !== '' ? v : null;
 };
 
-/** A name the record may keep: only one the gateway offers, never the caller's free text. */
-const offered = (service: string, tool: string): { service: string; tool: string } => ({
+/** A name the record may keep: only one the gateway offers (a passthrough tool only when the service's catalog holds it), never
+ *  the caller's free text. */
+const offered = (service: string, tool: string, catalog?: Measured<readonly PassthroughGatewayTool[]>): { service: string; tool: string } => ({
   service: Object.hasOwn(GATEWAY_SERVICES, service) ? service : '',
-  tool: GATEWAY_TOOLS.some((t) => t.service === service && t.name === tool) ? tool : '',
+  tool: GATEWAY_TOOLS.some((t) => t.service === service && t.name === tool)
+    || (catalog?.kind === 'read' && catalog.value.some((t) => t.service === service && t.name === tool)) ? tool : '',
 });
 
-export function registerGatewayRoutes(app: FastifyInstance, deps: GatewayDeps): { ring: GatewayShadowRing } {
-  // One budget state and one record per server, held here between calls.
+export function registerGatewayRoutes(app: FastifyInstance, deps: GatewayDeps): { ring: GatewayShadowRing; oauthRing: GatewayShadowRing } {
+  // One budget state and one record per Shadow lanes row per server, held here between calls: `ring` is `kit-gateway`'s (Linear,
+  // and a call naming no service the gateway offers), `oauthRing` is `kit-gateway-oauth`'s (the passthrough services).
   let budget: BudgetState = emptyBudgetState();
   const ring = new GatewayShadowRing(deps.now);
+  const oauthRing = new GatewayShadowRing(deps.now);
+
+  /** A passthrough row's lane, read now: live only on its row's exact `live`; no wiring is shadow. */
+  const passthroughLane = (row: PassthroughRow): 'live' | 'shadow' => (deps.passthrough?.lane(row.lane) === 'live' ? 'live' : 'shadow');
+  /** The composition when it serves the service, else undefined. */
+  const portFor = (service: PtService): GatewayPassthroughPort | undefined => {
+    const port = deps.passthrough?.session();
+    return port !== undefined && port.has(service) ? port : undefined;
+  };
+  /** A passthrough service's facts, each read now from the store: every distinction the reads made is kept. Both doors read them
+   *  here, so a read that throws is answered the same at each: unmeasured, with one console line that names no value. */
+  const passthroughFacts = (port: GatewayPassthroughPort | undefined, service: PtService): PtFacts => {
+    if (port === undefined) return NO_SESSION;
+    try {
+      const c = port.catalog(service);
+      return {
+        signIn: passthroughSignInOf(port.view(service)),
+        catalog: c.kind === 'read' ? { kind: 'read', value: c.tools } : c.kind === 'absent' ? { kind: 'absent' } : { kind: 'unmeasured', detail: c.detail },
+        at: c.kind === 'read' ? c.at : null,
+      };
+    } catch {
+      console.warn(`ccrc-server: gateway: the ${service} sign-in read failed with a throw`);
+      return READ_THREW;
+    }
+  };
+
+  /** One live passthrough call: the input masked (keys and leaves, by the server's one answer masker and then the egress
+   *  profile), then the composition's one
+   *  call (which owns the one retry after a refused token). A word on failure, its detail masked. */
+  const passThrough = async (port: GatewayPassthroughPort, tool: PassthroughGatewayTool, input: Record<string, unknown>, now: number,
+    mask: (text: string) => string):
+    Promise<{ ok: true; result: RemoteMcpResult } | { ok: false; word: GatewayWord | 'bad-request'; detail?: string }> => {
+    const masked = gatewayPassthroughInput(input, mask);
+    if (!masked.ok) return { ok: false, word: 'bad-request', detail: 'input' };
+    const called = await port.callTool(tool.service, tool.remoteName, masked.input, now);
+    if (called.ok) return called;
+    return { ok: false, ...passthroughRefusal(called.word, called.detail) };
+  };
 
   /** Each door's options: the outer limiter, Fastify's body refusals in ccrc's words, and the token check on `onRequest`. The
    *  verdict is computed in the registration itself, which names its route, so the census reads each door as a box-token lane. */
@@ -180,9 +280,51 @@ export function registerGatewayRoutes(app: FastifyInstance, deps: GatewayDeps): 
     const who = gatewayCallerOf(req.body);
     if (!who.ok) return refuseRoute(reply, 'bad-request', { detail: who.field });
     const f = await launchFacts(who.caller, presentedOf(req));
-    const v = gatewayToolsVerdict(f, digestOf, same);
+    const named = gatewayToolsServices(f, digestOf, same);
+    if (named.kind === 'refused') return refuseRoute(reply, named.word, identityDetail(f));
+    const now = deps.now();
+    const launch = { kind: who.caller.kind, id: who.caller.id };
+    /** One named passthrough service's facts, read now; in live a due catalog is fetched through the composition's live fetch,
+     *  awaited only when none is held (and then within the composition's one budget). */
+    const factsOf = async (pt: { service: PtService; row: PassthroughRow }): Promise<PtFacts> => {
+      const port = portFor(pt.service);
+      const got = passthroughFacts(port, pt.service);
+      const lane = passthroughLane(pt.row);
+      if (port === undefined || !passthroughCatalogDue(lane, got.signIn, got.at, now)) return got;
+      let fetch: LiveCatalogFetch;
+      try {
+        fetch = port.liveCatalog(pt.service, now);
+      } catch {
+        console.warn('ccrc-server: gateway: a catalog fetch failed with a throw');
+        return got;
+      }
+      if (fetch.kind === 'held') return got;
+      // Kept under its own word (`catalog:<word>`), so a fetch's failure never counts as a call's outcome; recorded by the
+      // request that started the fetch alone, when it ends, whether or not this answer waited for it. The service's last failed
+      // word is the composition's to keep (`OAuthSession.catalogFailed`, review 4749 F9b and I1), not this record's.
+      const ended = fetch.kind === 'joined' ? fetch.done : fetch.done.then((a) => {
+        if (!a.ok) oauthRing.record({ at: now, launch, service: pt.service, tool: '', lane, outcome: `${CATALOG_OUTCOME_PREFIX}${a.word}` });
+        return a;
+      });
+      // A held catalog is answered as it stands, and the fetch goes on behind the answer.
+      if (!passthroughCatalogAwaited(got.at)) { void ended.catch(() => undefined); return got; }
+      try {
+        await ended;
+      } catch {
+        console.warn('ccrc-server: gateway: a catalog fetch failed with a throw');
+      }
+      // The stored catalog, read again: the new one, or none after a fetch that failed.
+      return passthroughFacts(port, pt.service);
+    };
+    const pts = named.services.map(passthroughRowOf).filter((pt): pt is NonNullable<typeof pt> => pt !== null);
+    const measured = await Promise.all(pts.map(factsOf));
+    const facts: { -readonly [S in PtService]?: { signIn: PtFacts['signIn']; catalog: PtFacts['catalog'] } } = {};
+    for (const [i, pt] of pts.entries()) facts[pt.service] = { signIn: measured[i]!.signIn, catalog: measured[i]!.catalog };
+    const v = gatewayToolsVerdict(f, digestOf, same, facts satisfies PassthroughToolsFacts);
     if (v.kind === 'refused') return refuseRoute(reply, v.word, identityDetail(f));
-    return { ok: true, tools: v.tools };
+    // A passthrough service whose facts could not be read is named beside the measured tools, never in place of them (the
+    // controller's ruling): absent when every named service was measured.
+    return { ok: true, tools: v.tools, ...(v.unmeasured === undefined ? {} : { unmeasured: v.unmeasured }) };
   });
 
   app.post('/api/gateway/call', opts((req) => checkMailToken(deps.mailToken(), req.headers[MAIL_TOKEN_HEADER], GATEWAY_DOOR_ROUTES.call)), async (req, reply) => {
@@ -191,12 +333,20 @@ export function registerGatewayRoutes(app: FastifyInstance, deps: GatewayDeps): 
     if (!parsed.ok) return refuseRoute(reply, 'bad-request', { detail: parsed.field });
     const { caller, service, tool, input } = parsed.call;
     const launch = await launchFacts(caller, presentedOf(req));
-    const lane = deps.lane();
+    // A passthrough service reads its own row's lane and its sign-in facts; Linear (and a service the gateway does not offer)
+    // reads `kit-gateway` and nothing more, as before.
+    const pt = passthroughRowOf(service);
+    const port = pt === null ? undefined : portFor(pt.service);
+    const ptFacts: PtFacts | null = pt === null ? null : passthroughFacts(port, pt.service);
+    const lane = pt === null ? deps.lane() : passthroughLane(pt.row);
     const now = deps.now();
-    const decided = gatewayCallVerdict({ ...launch, service, tool, lane }, budget, now, digestOf, same);
+    const facts = ptFacts === null ? {} : { signIn: ptFacts.signIn, catalog: ptFacts.catalog };
+    const decided = gatewayCallVerdict({ ...launch, service, tool, lane, ...facts }, budget, now, digestOf, same);
     budget = decided.budget;
     const v = decided.verdict;
-    const record = (outcome: string): void => ring.record({ at: now, launch: { kind: caller.kind, id: caller.id }, ...offered(service, tool), lane, outcome });
+    const into = pt === null ? ring : oauthRing;
+    const record = (outcome: string): void =>
+      into.record({ at: now, launch: { kind: caller.kind, id: caller.id }, ...offered(service, tool, ptFacts?.catalog), lane, outcome });
 
     if (v.kind === 'shadow') { record(v.would); return refuseRoute(reply, 'gateway-shadow', { would: v.would }); }
     if (v.kind === 'refused') {
@@ -205,10 +355,33 @@ export function registerGatewayRoutes(app: FastifyInstance, deps: GatewayDeps): 
       return refuseRoute(reply, v.word, identityDetail(launch));
     }
     // A pass is recorded by what the service answered, never before it (review 4650 m1): `pass` only on its ok, else its own word.
-    const parts = gatewayLinearParts(v.tool.verb, input);
+    const passed = v.tool;
+    if (passed.service !== 'linear') {
+      // A port exists only through `deps.passthrough`, so its masker is there whenever a port is.
+      const mask = deps.passthrough?.mask;
+      if (port === undefined || mask === undefined) { record('service-unmeasured'); return refuseRoute(reply, 'service-unmeasured'); }
+      let out: Awaited<ReturnType<typeof passThrough>>;
+      try {
+        out = await passThrough(port, passed, input, now, mask);
+      } catch {
+        record('internal');
+        console.warn('ccrc-server: gateway: a passthrough call failed with a throw');
+        return refuseRoute(reply, 'internal');
+      }
+      if (!out.ok) {
+        record(out.word);
+        return refuseRoute(reply, out.word, out.detail === undefined ? {} : { detail: out.detail });
+      }
+      const { content, isError, structuredContent } = out.result;
+      // The service answered: `pass`, or `tool-error` when the tool reported its own error (a record word, not a refusal: the
+      // caller's answer is the same either way, with the tool's error in `mcp.isError`).
+      record(isError ? TOOL_ERROR_OUTCOME : 'pass');
+      return { ok: true, mcp: { content, isError, ...(structuredContent === undefined ? {} : { structuredContent }) } };
+    }
+    const parts = gatewayLinearParts(passed.verb, input);
     let answer: LinearProxyAnswer;
     try {
-      answer = await deps.linear({ verb: v.tool.verb, who: { id: caller.id, uuid: caller.kind === 'fleet' ? caller.uuid : null }, ...parts });
+      answer = await deps.linear({ verb: passed.verb, who: { id: caller.id, uuid: caller.kind === 'fleet' ? caller.uuid : null }, ...parts });
     } catch {
       record('internal');
       console.warn('ccrc-server: gateway: the Linear proxy entry failed on a call that passed the gateway');
@@ -219,5 +392,5 @@ export function registerGatewayRoutes(app: FastifyInstance, deps: GatewayDeps): 
     return reply.code(answer.status).send(answer.payload);
   });
 
-  return { ring };
+  return { ring, oauthRing };
 }

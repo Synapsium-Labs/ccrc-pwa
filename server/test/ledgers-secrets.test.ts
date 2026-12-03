@@ -23,6 +23,7 @@ import { buildServer, type Deps } from '../src/server.js';
 import { Bus } from '../src/bus.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
+import { noticeSink } from '../src/notice.js';
 import { hashLine, type ScryptParams } from '../src/auth/secret.js';
 import { SecretMasker, fingerprintGeneration, fingerprintOf, fingerprintRow, type FingerprintAnswer } from '../src/accounts/mask.js';
 import { loadConfig, reloadRoster } from '../src/config.js';
@@ -1302,6 +1303,7 @@ describe('the slot\'s chain has a deadline (review 1391 A-3)', () => {
       registerSecret: () => 'unregistered', retireSecret: () => {}, slotWaitMs: 100,
       withAbandon: (async () => { throw new Error('no abandon hold in this rig'); }) as never, sendClose: ((reply: unknown) => reply) as never,
       authEnabled: false, sessionAuth: () => ({ pass: true }) as never, mailToken: () => null, liveAsk: () => ({ kind: 'unmeasured' }),
+      notice: noticeSink({ coord }),
     });
     const file = operatorSecretPath(ccrcDir, 'prog-a', 'api-key');
     let open!: () => void;

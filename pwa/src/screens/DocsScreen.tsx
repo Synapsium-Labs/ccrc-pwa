@@ -100,15 +100,19 @@ interface Redirect {
   /** Set only by the branch fallback (W88): the other carriers its banner lists. */
   readonly others?: readonly OtherCarrier[];
   readonly capped?: boolean;
+  /** Set only by the branch fallback (W90): its note, which the landing page hands back to the decision. */
+  readonly landedBy?: FallbackNote;
 }
 
 /** The redirect note, with the URL it was written for. `arrived`: the reader has been on that URL, so the note is
  *  spent as soon as the URL moves away from it (it does not come back on a later visit to the same URL). `fallback`
  *  (W88): the branch fallback wrote it, so the page it lands on is final (`reachedByFallback`); `others` are the other
- *  carriers the banner links, as text unless an address is held. */
+ *  carriers the banner links, as text unless an address is held; `landedBy` (W90) is the fallback's own note, so the page
+ *  it lands on can say when it lacks the page. */
 interface Note {
   readonly at: string; readonly text: string; readonly arrived: boolean;
   readonly fallback: boolean; readonly others: readonly OtherCarrier[]; readonly capped: boolean;
+  readonly landedBy: FallbackNote | null;
 }
 
 /** The banner's sentence for a fallback's note (the words are `docsText`'s). */
@@ -491,13 +495,14 @@ export function DocsScreen(p: {
   // `undefined` settings mean only "not read yet": a read that failed or answered nothing usable is the Git defaults, as everywhere else here.
   const fb: FallbackAnswer = page === null ? NO_FALLBACK : branchFallback({
     page, tree: treeFactsOf(page, visit.tree), settings: settings?.value ?? (settings === null ? undefined : EMPTY_DOCS_SETTINGS),
-    reachedByFallback: note?.fallback === true && note.at === here, where: whereSlot.state,
+    reachedByFallback: note?.fallback === true && note.at === here,
+    landedBy: note?.fallback === true && note.at === here ? note.landedBy ?? undefined : undefined, where: whereSlot.state,
   });
   // An unresolved bare name can also resolve as a tag or commit. Wait for settings before choosing between that
   // legacy destination and the Git default for a configured branch that disappeared.
   const resolved = page === null || waitingSettings ? null : docsResolvedRefLocation(page, failure);
   const refRedirect: Redirect | null = fb.answer === 'open'
-    ? { href: fb.href, note: fallbackNoteText(fb.note), others: fb.others, capped: fb.capped }
+    ? { href: fb.href, note: fallbackNoteText(fb.note), others: fb.others, capped: fb.capped, landedBy: fb.note }
     : resolved === null ? null : { href: docsPageUrl(resolved), note: null };
   const askWhere = whereSlot.ask;
   useEffect(() => { if (fb.answer === 'ask') askWhere(); }, [fb.answer, here, askWhere]);
@@ -514,7 +519,8 @@ export function DocsScreen(p: {
   // A fallback's note keeps its flag and its carriers through a slash redirect that carries it on (the page it lands on stays final).
   const carriedNote = redirect !== null && redirect === slash && note?.at === here ? note : null;
   const targetFallback = redirect?.others !== undefined
-    ? { others: redirect.others, capped: redirect.capped === true } : carriedNote?.fallback === true ? carriedNote : null;
+    ? { others: redirect.others, capped: redirect.capped === true, landedBy: redirect.landedBy ?? null }
+    : carriedNote?.fallback === true ? carriedNote : null;
   const fallbackRef = useRef(targetFallback);
   fallbackRef.current = targetFallback;
   const fallbackKey = targetFallback === null ? '' : JSON.stringify([targetFallback.others, targetFallback.capped]);
@@ -526,7 +532,10 @@ export function DocsScreen(p: {
       if (!live || host.here() !== here) return;
       if (targetNote !== null) {
         const via = fallbackRef.current;
-        setNote({ at: target, text: targetNote, arrived: false, fallback: via !== null, others: via?.others ?? NO_OTHERS, capped: via?.capped ?? false });
+        setNote({
+          at: target, text: targetNote, arrived: false, fallback: via !== null, others: via?.others ?? NO_OTHERS,
+          capped: via?.capped ?? false, landedBy: via?.landedBy ?? null,
+        });
       }
       if (viaOwner) setTrail((t) => ({ from: [...t.from, here], next: target }));
       // The router never reads the fragment. A new project, ref or pin changes the key the visit holds it under,
@@ -592,12 +601,21 @@ export function DocsScreen(p: {
       );
     }
   }
-  // The line under today's not-found body or failure view (W88): the lookup could not say whether another branch has the page.
+  // The line under today's not-found body or failure view (W88): the lookup could not say whether another branch has the
+  // page, or (W90) the page a fallback landed on in this visit lacks it: the landed line, or the configured-default line.
   if (fb.answer === 'line' && page !== null && page.kind !== 'index' && !viaRef) {
     const failed = whereSlot.failed;
     let sentence: string;
     let retry = false;
-    if (fb.line === 'bounded') {
+    // W90: a landing page that lacks the page re-reads the same address on Retry (the tree, never a where ask, never a move).
+    let onRetry: () => void = whereSlot.retry;
+    if (fb.line === 'landed') {
+      sentence = fb.branch === null ? DOCS_VIEW_TEXT.fallbackLandingDefault : fillSentence(DOCS_VIEW_TEXT.fallbackLandingBranch, { branch: fb.branch });
+      retry = true;
+      onRetry = visit.retryTree;
+    } else if (fb.line === 'configured-gone') {
+      sentence = fillSentence(DOCS_VIEW_TEXT.fallbackLandingConfiguredGone, { branch: fb.branch });
+    } else if (fb.line === 'bounded') {
       const reason = fb.reason;
       switch (reason.kind) {
         case 'refs': sentence = fillSentence(DOCS_VIEW_TEXT.fallbackLineRefsChecked, { checked: reason.checked, refs: reason.refs }); break;
@@ -621,7 +639,7 @@ export function DocsScreen(p: {
       <>
         {body}
         <p className="docs-note docs-fallback-line">{sentence}</p>
-        {retry && <Button variant="ghost" className="docs-fail-action" onClick={whereSlot.retry}>Retry</Button>}
+        {retry && <Button variant="ghost" className="docs-fail-action" onClick={onRetry}>Retry</Button>}
       </>
     );
   }

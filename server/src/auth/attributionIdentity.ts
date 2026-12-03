@@ -1,4 +1,4 @@
-import type { ActorWire } from '../../../shared/overlord-identity.js';
+import { ACCOUNT_GATE_ISSUER, type ActorWire } from '../../../shared/overlord-identity.js';
 import { isGateActor, type AccountActor } from '../accounts/audit.js';
 import type { AttributionRead } from '../coord/openRun.js';
 import type { IncarnationRead } from '../continuity/timerLane.js';
@@ -31,7 +31,7 @@ export const isRecordedActor = (a: unknown): a is RecordedActor =>
 
 /** An operator admitted by the account gate, with adapter provenance intact. */
 export const isAccountGateOperator = (a: unknown): a is RecordedActor =>
-  isRecordedActor(a) && a.kind === 'operator' && a.issuer === 'account-gate' && a.strength === 'operator';
+  isRecordedActor(a) && a.kind === 'operator' && a.issuer === ACCOUNT_GATE_ISSUER && a.strength === 'operator';
 
 const mint = (actor: ActorWire): RecordedActor => {
   const frozen = Object.freeze({ ...actor }) as RecordedActor;
@@ -79,7 +79,7 @@ export function attributionIdentity(deps: AttributionIdentityDeps): CallerIdenti
     incarnation: (sessionId) => deps.incarnation(sessionId),
     operator(actor: AccountActor): RecordedActor {
       if (!isGateActor(actor)) throw new Error('callerIdentity.operator: not an actor the account gate minted');
-      return mint({ kind: 'operator', subject: String(actor), issuer: 'account-gate', strength: 'operator' });
+      return mint({ kind: 'operator', subject: String(actor), issuer: ACCOUNT_GATE_ISSUER, strength: 'operator' });
     },
     server: serverActorOf,
     console(armed, device): ConsoleCaller {

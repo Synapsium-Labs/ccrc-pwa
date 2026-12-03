@@ -1810,7 +1810,9 @@ describe('the kit-w4-gateway-linear scenario (Kit W4, Task 12)', () => {
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).not.toContain('@RIG_');
     const pkgRoot = path.join(root, 'fixhome', '.cc-sessions', 'kit', 'ccrc');
-    const dir = path.join(pkgRoot, fs.readdirSync(pkgRoot).filter((n) => !n.startsWith('.')).sort()[0]);
+    // The version directory the install spine's `current` file names: the first non-dot entry in sorted order is the
+    // `current` file itself whenever the 12-hex version sorts after it (one starting d, e or f).
+    const dir = path.join(pkgRoot, fs.readFileSync(path.join(pkgRoot, 'current'), 'utf8').trim());
     expect(fs.existsSync(path.join(dir, 'bin', 'ccrc-mcp.mjs'))).toBe(true);
     expect(JSON.parse(fs.readFileSync(path.join(dir, '.mcp.json'), 'utf8')).mcpServers.ccrc.args[0]).toContain('bin/ccrc-mcp.mjs');
     expect((fs.statSync(path.join(root, 'fixhome', '.local', 'bin', 'ccrc-api')).mode & 0o111) !== 0).toBe(true);
