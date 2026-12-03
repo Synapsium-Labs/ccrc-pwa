@@ -156,7 +156,10 @@ export function BodyPart({ stepUp }: { readonly stepUp: StepUp }): ReactNode {
             <div className="name-field-start" data-overlord-start-name>
               <Character character={character} mood="neutral" scale={1} play={false} />
               <NameField character={character} value={name} onValue={setName} disabled={busy !== null}>
-                <TextLink href={APPEARANCE_PATH} onClick={inAppClick(APPEARANCE_PATH)}>{NAME_FIELD_WORDS.changeCharacter}</TextLink>
+                <p className="name-field-note">
+                  {NAME_FIELD_WORDS.changeLead}{' '}
+                  <TextLink href={APPEARANCE_PATH} onClick={inAppClick(APPEARANCE_PATH)}>{NAME_FIELD_WORDS.changeCharacter}</TextLink>
+                </p>
               </NameField>
             </div>
           )}

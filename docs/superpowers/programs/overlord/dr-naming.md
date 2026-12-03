@@ -89,7 +89,9 @@ The first fast run at `6859914905` was red in three places, each a whole-tree gu
   `KEYFRAME_TROUGHS`. It now has one (`pwa/design/audit.mjs`): a rotation of the die's glyph, no opacity stop, and animation
   none under reduced motion.
 - **The control census** (`control-census`): the Start form's "Change character" was a hand-drawn `<a>`. It is the design
-  system's `TextLink` with `inAppClick`, as the Throne Room's settings links are.
+  system's `TextLink` with `inAppClick`, as the Throne Room's settings links are. The second run then held it to the
+  tap-target rule that a `TextLink` alone in its element is a control (`tap-targets`), so it now ends a sentence ("The name
+  goes with the face beside it."), the in-a-sentence exemption the rule names.
 - **The offered-commands scan** (`single-definition/offered-commands`): its exemption names the literal `Overlord reply ` in
   `ChatReply.tsx`. The unnamed label keeps that literal, and a saved name gets its own template.
 

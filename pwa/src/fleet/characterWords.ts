@@ -28,6 +28,8 @@ export const NAME_FIELD_WORDS = {
   saved: 'Saved',
   refused: 'That name was not saved: use letters, digits, spaces, apostrophes, hyphens, commas and full stops, up to 40.',
   failed: 'The name could not be saved. Try again.',
+  /** The Start form's line before "Change character": the link stays inside a sentence (WCAG 2.5.8's exemption). */
+  changeLead: 'The name goes with the face beside it.',
   changeCharacter: 'Change character',
 } as const;
 
