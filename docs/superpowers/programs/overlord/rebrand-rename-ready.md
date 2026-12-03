@@ -36,9 +36,10 @@ of every node's previous build (review 4803 F1, made exact in wave 314 from revi
 - Read: `GET /api/updates`, each node row's `previousRead` and `previousVersion`, and the node's running tag,
   `current.version`. Without the console: line 1 of the box's `~/.ccrc/previous` against the tag `ccrc version`
   prints.
-- A row passes when `previousRead` is `absent`, or when it is `measured` and `previousVersion` is at or above the
-  step 1 tag or equals the running tag. It fails when `previousRead` is `unmeasured`, or `measured` below the step 1
-  tag.
+- A row passes when the running tag is at or above the step 1 tag, and `previousRead` is `absent`, or `measured` with
+  `previousVersion` at or above the step 1 tag or equal to the running tag. It fails when `previousRead` is
+  `unmeasured`, or `measured` below the step 1 tag. A line 1 of `untagged` reads as `absent` (a bare rollback refuses
+  it), as does a missing or garbled file; a file that cannot be read fails.
 - A failing node takes one update to a release newer than the one it runs, and is read again. An update to the tag
   it already runs, or a `--force` reinstall of it, keeps the previous build (`_upd_write_previous`: a same-tag run is
   not a new baseline), so it fixes nothing.
@@ -115,7 +116,7 @@ project name and the product word. "Context" means the name is resolved at run t
 
 Red first. With the after-flip arguments (the new name first and the old name second), main's verifier answers usage
 (exit 2), and this branch's verifier verifies the real bundle. The exactness case fails on main's matching, as
-described above. The catalogue cases were 6 red of 13 before the poller change (the file then held 13 cases; it holds 20 now, the last two added in wave 314).
+described above. The catalogue cases were 6 red of 13 before the poller change (the file then held 13 cases; it holds 22 now, the last four added in wave 314).
 
 | Row | Mutant | Result |
 |---|---|---|
@@ -139,6 +140,10 @@ described above. The catalogue cases were 6 red of 13 before the poller change (
 | C8 | Fix round 2 (review 4803 F2): any 304 commits, even one to a request that carried no etag (fix round 1's form) | Killed: the unsolicited 304 case |
 | C9 | Wave 314 (review 4814 F2): the commit condition reads the listing's etag, not the sent request's (`etag !== null` for `etagIn !== null`) | Killed: 1 red, case (i), where the retry carries the `/latest` etag and the listing has none |
 | C10 | Wave 314 (review 4814 F2): the commit condition reads the `/latest` etag (`latestEtag !== null` for `etagIn !== null`) | Killed: 1 red, case (ii), where the listing's unsolicited 304 meets a `/latest` etag that is still held |
+| C11 | Wave 314 fix round 1 (review 4830 F1): a 304 commits only when both etags are held (`etagIn !== null && latestEtag !== null`) | Killed: 1 red, case (iii), where the listing alone holds an etag and its 304 must commit |
+| C12 | Fix round 1: the conjunctive form of an equality test, a 304 commits only when the request's etag is the `/latest` one (`etagIn !== null && etagIn === latestEtag`) | Killed: 1 red, case (iii), the same case |
+| C13 | Fix round 1: only the retry may commit on a 304 (`etagIn !== null && sentThisPoll === 2`) | Killed: 1 red, case (iii), where the listing's 304, the poll's third request, must commit |
+| C14 | Fix round 1: the OR form, a 304 commits when the request or the listing holds an etag (`etagIn !== null \|\| etag !== null`) | Killed: 1 red, case (iii)'s variant where the listing answers 500 and the retry's unsolicited 304 stands alone |
 
 Each mutant was a single in-place edit of the file, followed by the suite run and the edit undone. The coordinator
 skill's mutation helper drives Python modules only. The tree was measured clean after each.

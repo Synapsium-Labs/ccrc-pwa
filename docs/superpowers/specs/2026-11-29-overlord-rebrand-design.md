@@ -253,13 +253,15 @@ flowchart TD
   P2 --> P3["Phase 3: new command names beside the old,<br/>guards first"]
   P2 --> R["Rename made safe: every box's verifier<br/>and catalogue know both names"]
   R --> Q{"On stable and on every box,<br/>and the operator says rename"}
+  P3 -.-> Q
   Q -- "yes" --> P5["Phase 5: the repository rename,<br/>then the flip"]
   Q -- "not yet" --> W["Wait; nothing breaks"]
   P5 --> P4["Phase 4: units and the settings folder move,<br/>old paths left as links"]
 ```
 *Figure 4. The rollout, as amended on 2026-12-03. Phase 1 loops until the operator accepts what they see; the
 repository rename now comes before phase 4, and happens only on the operator's word. The rename made safe does not
-wait for phase 3.*
+wait for phase 3. The dotted edge from phase 3 is not a precondition of the rename: it marks that phase 4, after the
+rename, starts only once phase 3 has been on stable for a release (section 6).*
 
 | Phase | What it builds | What a running box gains at its merge | Gate |
 |---|---|---|---|
@@ -290,7 +292,7 @@ redirect, so after a rename it would stop seeing releases.
 |---|---|---|---|
 | 1. Rename made safe (before phase 5) | The verifier accepts the same two exact identities for each of the two names, four in all, never a pattern; `ccd/ccrc` passes the other name beside the release source, and `install.sh` spells the same line; the catalogue asks the other name when the first answers a redirect | This wave (rebrand-rename-ready) | Review, and red-first tests for both names, a third repository, another workflow and a wildcard |
 | 2. Everywhere | The step 1 build is promoted to stable and moved onto every box. The test box's installed tools tree counts as a box: its sync verifies with the verifier of the tree it has installed | The operator's usual promotion and the fleet move | Every box reports the step 1 build, measured: the console's per-node inventory (`GET /api/updates`) shows each node's measured stamp at or above the step 1 tag, or `ccrc version` on each box says so; the test box's tools tree has synced once at or above that tag (its own release line); and no box's `ccrc.env` sets `CCRC_RELEASE_OWNER` and `CCRC_RELEASE_REPO` to the old name (it names one repository and carries no other name, and the server reads it only at start: drop it on the server box and restart the server, or drop it before the step 2 move, whose install restarts the server) |
-| 3. The rename (phase 5) | `Synapsium-Labs/ccrc-pwa` becomes `Synapsium-Labs/overlord` | The operator | Every node's previous build is at or above the step 1 tag, read before the operator's word is asked. In `GET /api/updates`, each node row passes when `previousRead` is `absent` (a bare rollback refuses, so there is nothing to cross), or when `previousRead` is `measured` and `previousVersion` is at or above the step 1 tag or equals the node's running tag, `current.version` (a bare rollback to the running tag does nothing). A row whose `previousRead` is `unmeasured`, or `measured` with a `previousVersion` below the step 1 tag, fails. The console's Roll back target for the node shows the same value. Without the console, the same read is line 1 of the box's `~/.ccrc/previous` against the tag `ccrc version` prints. A node that fails takes one update to a release newer than the one it runs, then is read again: an update to the tag it already runs, or a `--force` reinstall of it, keeps the previous build and so passes nothing. Then the operator's word |
+| 3. The rename (phase 5) | `Synapsium-Labs/ccrc-pwa` becomes `Synapsium-Labs/overlord` | The operator | Every node's previous build is at or above the step 1 tag, read before the operator's word is asked. In `GET /api/updates`, each node row passes when its running tag, `current.version`, is at or above the step 1 tag, and `previousRead` is `absent` (a bare rollback refuses, so there is nothing to cross), or `previousRead` is `measured` and `previousVersion` is at or above the step 1 tag or equals the running tag (a bare rollback to the running tag does nothing). A row whose `previousRead` is `unmeasured`, or `measured` with a `previousVersion` below the step 1 tag, fails. The console shows that value as the node's Roll back target when it is below the running tag. Without the console, the same read is line 1 of the box's `~/.ccrc/previous` against the tag `ccrc version` prints. A line 1 of `untagged` reads as `absent` (a bare rollback refuses it), as does a missing or garbled file; a file that cannot be read fails. A node that fails takes one update to a release newer than the one it runs, then is read again: an update to the tag it already runs, or a `--force` reinstall of it, keeps the previous build and so passes nothing. Then the operator's word |
 | 4. The flip (phase 5) | The release source becomes the new name, and the old name becomes the other name, still accepted, so an older release fetched on a rollback still verifies | The ticket rebrand-rename-flip | Review |
 | 5. Phase 4 | The units and folders move, as section 6 says | Phase 4's wave | As section 6 |
 
