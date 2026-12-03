@@ -17,6 +17,7 @@ import type { KitEntry } from '../../shared/kit.js';
 import { KIT_GATEWAY_LANE, KIT_GATEWAY_OAUTH_LANE } from '../../shared/lane-arm.js';
 import { REFUSAL_STATUS } from '../../shared/refusal.js';
 import { openCoordDb } from '../src/coord/db.js';
+import { redactShapedCount } from '../src/coord/redact.js';
 import { CoordStore } from '../src/coord/store.js';
 import { SHAPE_ONLY_MASKER, SecretMasker } from '../src/accounts/mask.js';
 import type { MeasuredRead } from '../src/io.js';
@@ -245,7 +246,14 @@ describe('through buildServer: a fleet launch whose kit names ccrc-atlassian', (
   });
 
   it("a value the operator registered with the masker, as an input key and as an input value, reaches the service masked (review 4749 F3)", async () => {
-    const SECRET = 'Wx4'.repeat(12);
+    // 31 characters that no shape and no egress-profile rule knows (no run of 32 or more), so only the server's registered-values
+    // masker can mask it: this case goes red if the passthrough's masker is not the server's (review 4756 F1, measured).
+    const SECRET = 'fixture-registered-value-Wq3Er5';
+    expect(SECRET.length).toBe(31);
+    for (const text of [SECRET, `as a value: ${SECRET}`]) {
+      expect(SHAPE_ONLY_MASKER.maskText(text)).toBe(text);
+      expect(redactShapedCount('egress', text).text).toBe(text);
+    }
     const mdb = openCoordDb(path.join(mkTmp('ccrc-gateway-pt-mask-'), '.ccrc', 'coord.db'));
     closers.push(async () => mdb.close());
     const masker = new SecretMasker({ db: mdb, token: () => PROXY_TOKEN, log: () => {} });
@@ -259,6 +267,7 @@ describe('through buildServer: a fleet launch whose kit names ccrc-atlassian', (
     expect(sent).not.toContain(SECRET);
     const args = (JSON.parse(sent) as { params: { arguments: Record<string, string> } }).params.arguments;
     expect(Object.values(args)).toContain('as a key');
+    expect(Object.keys(args)).not.toContain(SECRET);
     expect(args['note']).toMatch(/^as a value: /);
     expect(args['note']).not.toBe(`as a value: ${SECRET}`);
   });
