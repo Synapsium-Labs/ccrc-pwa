@@ -136,13 +136,16 @@ ratchet never ran.
   at `main` and at the tip): `ccd/ccrc` 146 and 146, `ccd/ccrc-doctor-checks` 69 and 69. The first tip read 147: the
   ask's `NAME_CCD` assignment reads as unused inside `ccd/ccrc` (doctor's table reads it), so that assignment is on its
   own line under an SC2034 directive. `bash -n` is clean on both.
+- **Growth**, code lines without comments or blanks, `main` to tip: `ccd/ccrc` 15453 to 15469 (+16, against the
+  listed file's limit of 40) and the doctor table 7691 to 7686 (−5). growth-check 63 (3 skipped) green at the tip.
 
 ## Departures
 
 - `cli-names-shared-helper-in-ccrc`: the brief allowed reuse of doctor's helper if `ccd/ccrc` could reach it, else a
   move to one shared place. It could not (the doctor table is sourced only by `cmd_doctor`), so the helper and the ask
   moved into `ccd/ccrc`, and doctor's `_dr_ask_names` derives its two words from the shared ask. Doctor keeps its
-  `DR_CCRC`/`DR_CCD` names, so the move touched 5 lines of the doctor table and none of its ~260 readers.
+  `DR_CCRC`/`DR_CCD` names, so the move removed the helper's five lines from the doctor table, rewrote its ask and one
+  comment line, and touched none of its ~260 readers.
 - `cli-usage-asks`: `usage` asks too, so the help's `models` and `codex` paragraphs can name the proved command. The
   help is shared with PR B's families; PR B's paragraphs ride the same ask.
 - `cli-what-ran-keeps-the-name`: as in C2.1, a line that reports what another process or an internal call ran keeps the
