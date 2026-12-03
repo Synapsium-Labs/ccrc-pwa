@@ -134,8 +134,18 @@ The design builds on these facts. Each was read in the code on `main`, unless th
 This section is what the reader sees; the rest of the spec makes each line true.
 
 The action lives in the console, not in the rendered frame, because the frame may open no new channel to the host. Its
-one control is in the reader's **Page details**, as Print is; the head's action row, its tests and its budgets do not
-change.
+one control is in the reader's **Page details**, beside Print. SC4 put it there for the phone's heads (the compact row's
+panel and the one bar's). SC5 (native Docs reader wave 87) gives the desk row a Page details entry of its own: one icon,
+the row's last control at every width, never folded, opening a panel right under the row with Print, Layout, Comment and the
+document's artifacts (the row's links and the truth line are not repeated there). So a reader opened at 600 px or wider (the
+Docs page, a Docs tab and the session drawer) has Comment and Print too. The desk row's tests pin the entry, and the head's
+budgets do not move; at the row's last stage the icon's width comes off a name that is already cut, never below its floor.
+While the composer is open the browser's Back closes it and nothing else: the composer adds one history entry at the
+page's address, and a pop off it closes the composer, whatever place entry or drawer entry lies under it; the next Back does
+what it did before. The text is kept in the tab while it is typed, a section picked or not, and comes back when the composer
+opens again on the same version of the document, with its section, which wins over the page's place (the composer says so
+and the reader can change it); an accepted send clears it. When the composer asks the destination again and that ask fails,
+it offers **Check again**, so Send is never left off with no way on.
 Before the composer opens, the console asks the destination read (§5):
 - With no owner, the action says why and opens nothing.
 - Otherwise, the composer starts on the explicit place's heading, when there is one.

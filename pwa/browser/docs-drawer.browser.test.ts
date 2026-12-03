@@ -493,6 +493,25 @@ for (const view of [...MAIN, ...CROSS]) {
       });
     }, T);
 
+    // SC5.2: at a desk width the drawer's reader draws the desk head, whose row ends in Page details; opening it shows Comment.
+    if (!compact(view)) {
+      it('the drawer\'s head has Page details at a desk width, and opening it shows Comment', async () => {
+        await withSession(view, async ({ page }) => {
+          await prepare(page);
+          await openDrawer(page, refLink(page));
+          const more = page.locator(`${PANEL} .docs-head.docs-full .docs-head-bar .docs-actions > .docs-more`);
+          await more.waitFor({ state: 'visible', timeout: 60_000 });
+          expect(await more.getAttribute('aria-label'), 'named Page details').toBe('Page details');
+          expect(await more.getAttribute('aria-expanded')).toBe('false');
+          await more.click();
+          expect(await more.getAttribute('aria-expanded')).toBe('true');
+          const comment = page.locator(`${PANEL} .docs-head .docs-more-panel`).getByRole('button', { name: /^Comment/ });
+          await comment.waitFor({ state: 'visible', timeout: 30_000 });
+          expect(await comment.count(), 'Comment is offered once').toBe(1);
+        });
+      }, T);
+    }
+
     it('a written root-relative link opens it at its explicit ref and fragment', async () => {
       await withSession(view, async ({ page }) => {
         const before = await prepare(page);

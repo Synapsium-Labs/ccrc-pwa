@@ -159,6 +159,10 @@ function closure(read: (file: string) => string = (f) => readFileSync(f, 'utf8')
   return { files: [...seen].map((f) => path.relative(PWA, f).split(path.sep).join('/')).sort(), refused };
 }
 
+/** A specifier naming the section line check, written with or without its extension (review 4659 A3: an importer written
+ *  `…/docHeadingLines.js` must count as one). */
+const HEADING_LINES_SPEC = /(^|\/)docHeadingLines(\.[cm]?[jt]sx?)?$/;
+
 describe('the parse worker closure', () => {
   const { files, refused } = closure();
 
@@ -187,8 +191,17 @@ describe('the parse worker closure', () => {
     const CHECK = '../shared/docHeadingLines.ts';
     expect(scanModule(readFileSync(path.join(PWA, CHECK), 'utf8'), CHECK)).toEqual({ specs: ['./unprintable.js'], unprovable: [] });
     const importers = files.filter((f) => f.startsWith('src/') && scanModule(readFileSync(path.join(PWA, f), 'utf8'), f)
-      .specs.some((s) => /(^|\/)docHeadingLines$/.test(s)));
+      .specs.some((s) => HEADING_LINES_SPEC.test(s)));
     expect(importers).toEqual([PARSER_HOME]);
+  });
+
+  it('the line check\'s importer match takes a specifier with or without its extension (review 4659 A3)', () => {
+    for (const s of ['../shared/docHeadingLines', '../../shared/docHeadingLines.js', './docHeadingLines.ts', 'docHeadingLines.mjs']) {
+      expect(HEADING_LINES_SPEC.test(s), s).toBe(true);
+    }
+    for (const s of ['../shared/docHeadingLinesX', '../shared/myDocHeadingLines.js', '../shared/docHeadingLines.json']) {
+      expect(HEADING_LINES_SPEC.test(s), s).toBe(false);
+    }
   });
 });
 
@@ -198,11 +211,30 @@ describe('the parse worker closure', () => {
 // the words module, over the edges that load a module at run time (a whole `import type` loads nothing: `docs/failures.ts`
 // names the adapter's error type that way), so it is red on any runtime path back to the adapter, direct or not.
 describe('the comment words module never reaches the fetch adapter (section comments, review 4647 F7)', () => {
+  const WORDS = '../docs/comments/commentWords.ts';
+  /** What the walk from the words module cannot follow, named one by one (review 4659 A3): a bare package outside the worker's
+   *  allowed set, or a relative name the walk cannot map to a `.ts` file. Each stops the walk there, so an entry nobody named
+   *  could hide a runtime path back to the adapter; a new one fails the case below until it is read and named here. The two
+   *  named are `shared/*.mjs` modules, which import no `pwa/` file (the shared `.mjs` carve-out allows `node:` modules only). */
+  const WORDS_REFUSED_NAMED: readonly string[] = ['../shared/api.ts: ./injected-prompts.mjs', '../shared/docs.ts: ./redact.mjs'];
+
   it('commentWords.ts\'s runtime import closure does not hold lib/api.ts', () => {
-    const { files } = closure(undefined, ['../docs/comments/commentWords.ts'], ALLOWED_PACKAGES, true);
+    const { files, refused } = closure(undefined, [WORDS], ALLOWED_PACKAGES, true);
     expect(files, 'the walk did not start at the words module, so this case would prove nothing').toContain('src/docs/comments/commentWords.ts');
     expect(files).toContain('src/lib/base64url.ts');
     expect(files.filter((f) => f === 'src/lib/api.ts')).toEqual([]);
+    expect([...refused].sort(), 'the walk stopped at an import nobody named, which could hide a path to lib/api.ts').toEqual(WORDS_REFUSED_NAMED);
+  });
+
+  it('a relative import the walk cannot map, planted in the words module, is refused, so the case above goes red', () => {
+    const words = path.join(LIB, WORDS);
+    const planted = (file: string): string => {
+      const real = readFileSync(file, 'utf8');
+      return file === words ? `${real}\nimport { plantedHop } from './plantedHop.mjs';\nexport const plantedUse = plantedHop;\n` : real;
+    };
+    const { refused } = closure(planted, [WORDS], ALLOWED_PACKAGES, true);
+    expect(refused).toContain("src/docs/comments/commentWords.ts: ./plantedHop.mjs");
+    expect([...refused].sort()).not.toEqual(WORDS_REFUSED_NAMED);
   });
 });
 

@@ -56,6 +56,23 @@ describe('pushHereWith', () => {
     off();
   });
 
+  it('under the composer\'s key it keeps the drawer\'s token and drops the number and the place (SC5.3)', () => {
+    history.replaceState({ [IDX_KEY]: 5, [PLACE_KEY]: { seq: 1, kind: 'overlay', idx: 5 }, docsDrawer: 'd1' }, '', '/s/abc');
+    const pops = vi.fn();
+    const off = onPop(pops);
+    const before = history.length;
+    pushHereWith('docComment', 'c1');
+    expect(history.length).toBe(before + 1);
+    const state = history.state as Record<string, unknown>;
+    expect(state.docComment).toBe('c1');
+    expect(state.docsDrawer).toBe('d1');
+    expect(PLACE_KEY in state).toBe(false);
+    expect(state[IDX_KEY] as number).toBeGreaterThan(5);
+    expect(at()).toBe('/s/abc');
+    expect(pops).toHaveBeenCalledTimes(1);
+    off();
+  });
+
   it('starts no view transition', () => {
     const vt = vi.fn((update: () => void) => { update(); return { finished: Promise.resolve() }; });
     Object.defineProperty(document, 'startViewTransition', { value: vt, configurable: true, writable: true });

@@ -27,6 +27,8 @@
 //
 //   shown is the open drawer's token -> 'back'  (a close: one `history.back()`) / 'replace' (a leave)
 //   anything else                    -> 'none'  (a close: no history call)      / 'push'    (a leave)
+import { entryToken } from '../lib/historyPlaces';
+
 /** The key of a history entry's state that holds the drawer entry's token. */
 export const DRAWER_ENTRY_KEY = 'docsDrawer';
 
@@ -36,9 +38,7 @@ export type DrawerEntryAnswer = 'stay' | 'close' | 'step-off' | 'nothing';
 /** The drawer token a history state carries: the string under `DRAWER_ENTRY_KEY` of an object state (an array is no
  *  object here, as the dispatcher and the push read it), and null for anything else, an empty string included. */
 export function drawerTokenOf(state: unknown): string | null {
-  if (typeof state !== 'object' || state === null || Array.isArray(state)) return null;
-  const v = (state as Record<string, unknown>)[DRAWER_ENTRY_KEY];
-  return typeof v === 'string' && v !== '' ? v : null;
+  return entryToken(state, DRAWER_ENTRY_KEY);
 }
 
 /** What the entry now shown means to the screen (spec 6.4's table). The address is never an input. */
