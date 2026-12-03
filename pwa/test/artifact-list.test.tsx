@@ -274,22 +274,24 @@ describe('list: a revoke under way outlives the list, and belongs to its page', 
     for (const b of revokeButtons()) expect(b).toBeEnabled();
   });
 
+  // A page's list, unmounted while the person stays on the page (the panel closed; the head holds the stay). Since review 4798 F6 the
+  // index's list holds its own stay, so unmounting it is leaving the index, and this case is a page's.
   it('a Revoke that fails while the list is unmounted: the list mounted again says the failure in its status line', async () => {
     const f = held([A, B]);
-    const first = render(within_(f.doors, <ArtifactList />));
+    const first = render(within_(f.doors, <><Stay at={KEY_A} /><ArtifactList scope={SCOPE_A} /></>));
     await screen.findAllByRole('listitem');
-    fireEvent.click(screen.getByRole('button', { name: 'Revoke specs/m.html in demo (aaaaaaaa)' }));
+    fireEvent.click(revokeA());
     await waitFor(() => expect(f.revoke).toHaveBeenCalledTimes(1));
-    first.unmount();
+    first.rerender(within_(f.doors, <Stay at={KEY_A} />));
     f.release({ s: 'unreachable' });
     await settle();
-    render(within_(f.doors, <ArtifactList />));
+    first.rerender(within_(f.doors, <><Stay at={KEY_A} /><ArtifactList scope={SCOPE_A} /></>));
     await screen.findAllByRole('listitem');
     expect(screen.getByRole('status')).toHaveTextContent(DOCS_SLOT_SENTENCE.unreachable);
-    expect(rowsShown()).toHaveLength(2);
+    expect(rowsShown()).toHaveLength(1);
     for (const b of revokeButtons()) expect(b).toBeEnabled();
     // A new Revoke on the page clears the sentence as it starts.
-    fireEvent.click(screen.getByRole('button', { name: 'Revoke specs/m.html in demo (aaaaaaaa)' }));
+    fireEvent.click(revokeA());
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe(''));
   });
 
@@ -338,6 +340,25 @@ describe('list: a revoke under way outlives the list, and belongs to its page', 
     await screen.findAllByRole('listitem');
     expect(screen.getByRole('status').textContent).toBe('');
     expect(revokeA()).toBeEnabled();
+  });
+
+  // Review 4798 F6 (the coordinator's ruling): the index's list is mounted for the whole stay on the Docs index, so it holds that
+  // stay itself. Leaving the index forgets its failed Revoke's sentence, as leaving a page does.
+  it("the index's list holds its stay: a failed Revoke's sentence is forgotten when the person leaves the index", async () => {
+    const f = held([A, B]);
+    const revokeOnIndex = (): HTMLElement => screen.getByRole('button', { name: 'Revoke specs/m.html in demo (aaaaaaaa)' });
+    const index = render(within_(f.doors, <ArtifactList />));
+    await screen.findAllByRole('listitem');
+    fireEvent.click(revokeOnIndex());
+    await waitFor(() => expect(f.revoke).toHaveBeenCalledTimes(1));
+    f.release({ s: 'unreachable' });
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(DOCS_SLOT_SENTENCE.unreachable));
+    // The index left (its list unmounted), then the index again.
+    index.rerender(within_(f.doors, <></>));
+    index.rerender(within_(f.doors, <ArtifactList />));
+    await screen.findAllByRole('listitem');
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(revokeOnIndex()).toBeEnabled();
   });
 
   it('a Revoke still under way when the page is left, and failing after: coming back says no sentence', async () => {

@@ -29,7 +29,7 @@ import {
   ARTIFACT_LIST_FRESH_MS, ARTIFACT_LIST_TEXT, artifactNamesProject, artifactPageName, artifactRevokeLabel,
   artifactRowsFor, artifactShortId, artifactUnlisted, artifactWhen, type ArtifactListScope,
 } from './listWords';
-import { ARTIFACT_INDEX_KEY, ArtifactDoorsContext, artifactPageKey, useArtifacts } from './useArtifacts';
+import { ARTIFACT_INDEX_KEY, ArtifactDoorsContext, artifactPageKey, useArtifactPageStay, useArtifacts } from './useArtifacts';
 
 /** How often the relative times are drawn again: a minute is the finest word they hold. */
 const TICK_MS = 60000;
@@ -83,6 +83,10 @@ function UnlistedView(p: {
 
 export function ArtifactList(p: { readonly scope?: ArtifactListScope }): ReactNode {
   const { state, ensureFresh, forgetKnown, forgetAllKnown, revoke } = useArtifacts();
+  // The index's list is mounted for the whole stay on the Docs index, so it holds that stay itself: leaving the index forgets its
+  // failed Revoke's sentence (review 4798 F6). A page's list does not: the Docs head holds the page's stay, and the panel's list
+  // comes and goes with the panel inside it.
+  useArtifactPageStay(p.scope === undefined ? ARTIFACT_INDEX_KEY : null);
   const doors = useContext(ArtifactDoorsContext);
   const now = useNow(TICK_MS);
   const headingId = useId();

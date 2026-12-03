@@ -21,8 +21,8 @@
 //     revoke still under way (its buttons disabled, no second request) or the sentence. A tap while that key's revoke is under way is
 //     ignored in the store, in the tap's own tick (the disabled state only lands with the next render). One page's revoke never shows
 //     on another page's list. A failure's sentence lasts the person's stay on the page (`useArtifactPageStay`, held by the Docs head):
-//     leaving the page forgets it, and a failure that ends after the page was left stores none. The index's list has no stay, and
-//     keeps its sentence until a later revoke or a reload.
+//     leaving the page forgets it, and a failure that ends after the page was left stores none. The index's list holds the Docs
+//     index's stay itself (review 4798 F6), so leaving the index forgets its sentence the same way.
 // The doors come from `ArtifactDoorsContext`; its default is `api.docs.artifacts`, and tests provide a fake.
 import { createContext, useCallback, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 import { ARTIFACT_OFF_WHYS, type ArtifactListOk, type ArtifactRow } from '../../../../shared/artifacts';
