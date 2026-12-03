@@ -5,7 +5,7 @@ import {
   type CollectToken, type DelegationCarrierState, type DelegationLeaseReleaseReason, type DelegationLeaseSourceKind,
   type OrphanToken, type RouteFields, type StopSurface,
 } from '../../shared/api.js';
-import type { DocSectionSlug } from '../../shared/docs.js';
+import { isDocsProject, isDocsRelPath, isDocsSection, type DocSectionSlug } from '../../shared/docs.js';
 import { LINEAR_TEAM_KEY_SHAPE } from '../../shared/linear.js';
 import type { DepsShedClass } from './depsShed.js';
 
@@ -1046,6 +1046,18 @@ export const CCD_ARGV = {
   docsLog: (project: string, commit: string, section: DocSectionSlug, path: string) =>
              argv(['docs-log', '--project', project, '--commit', commit, '--section', section, '--path', path]),
 
+  /** Which branches carry one docs path (W88, spec 2026-12-02 section 2.1): exactly verb plus six tokens, under its own
+   *  grant `['docs-where','--project']`, behind `DOCS_WHERE_CAP`. The ONLY way the server makes this argv. It takes
+   *  values L1 admitted and REFUSES (throws) any other, so it cannot emit a seventh token, a flag in a value's place,
+   *  or a value ccd would read as an option: the L0 project, section and path grammars, and, for the path alone, no
+   *  leading dash (the shared grammar admits one, since a file may be named `-x.md`; this verb never looks it up). */
+  docsWhere: (project: string, section: DocSectionSlug, path: string) => {
+    if (!isDocsProject(project) || !isDocsSection(section) || !isDocsRelPath(path) || path.startsWith('-')) {
+      throw new RangeError('docs-where: a value outside the grammar the verb takes');
+    }
+    return argv(['docs-where', '--project', project, '--section', section, '--path', path]);
+  },
+
   /** One file read by range (X2 spec 2026-11-18 section 4.3, plan P1.2), under its own grant
    *  `['docs-show-range','--project']`, behind `DOCS_RANGE_CAP`. ONE builder for its four argv shapes, the way
    *  `docsShowCommitted` and `docsShowDraft` split by the pin's source: `where` is `{commit}` for a committed doc or
@@ -1438,6 +1450,11 @@ export const DOCS_SECTIONS_CAP = 'docs-sections-v2';
  *  Read through `ccdCan`'s `docsLog` row (refuses on no evidence), inside the docs gate's tri-state. */
 export const DOCS_LOG_CAP = 'docs-log-v1';
 
+/** The `ccd caps` token that says this box's ccd has `docs-where` at exactly the argv `docsWhere` builds (W88, spec
+ *  2026-12-02 section 2.1). Spelled ONCE in `server/src`; ccd's `echo docs-where-v1` and `ccdCapTokens.ts` are the other
+ *  two spellings. Read through `ccdCan`'s `docsWhere` row (refuses on no evidence), inside the docs gate's tri-state. */
+export const DOCS_WHERE_CAP = 'docs-where-v1';
+
 /** The `ccd caps` token that says this box's ccd has `docs-show-range` at exactly the argv `docsShowRange` builds
  *  (X2 spec 2026-11-18 section 4.3, P1.2). Spelled ONCE in `server/src`; ccd's `echo docs-range-v1` and
  *  `ccdCapTokens.ts` are the other two spellings. Read through `ccdCan`'s `docsShowRange` row (refuses on no evidence),
@@ -1725,6 +1742,7 @@ export const CCD_CAN = {
   docsShowDraft: capRow(DOCS_CAP),
   docsFetch: capRow(DOCS_CAP),
   docsLog: capRow(DOCS_LOG_CAP),
+  docsWhere: capRow(DOCS_WHERE_CAP),
   docsShowRange: capRow(DOCS_RANGE_CAP),
   docsFolderList: capRow(DOCS_FOLDERS_CAP), docsFolderAdd: capRow(DOCS_FOLDERS_CAP), docsFolderRemove: capRow(DOCS_FOLDERS_CAP),
   docsFolderRead: capRow(DOCS_FOLDERS_CAP),
