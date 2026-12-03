@@ -36,6 +36,9 @@ A W1 implementer reads §2, then §6.1 and §7.1, which set the final argv, the 
 
 - **The rest of `docs/`.** Only the four sections are addressable.
 - **Programme ledgers** (`docs/superpowers/programs/`). That directory is not a section and has no page.
+  (amended 2026-12-03, native Docs reader wave 94: reversed. `programs` becomes a seventh section behind
+  `docs-sections-v3`, and a programme's folder page lists its documents; this non-goal and the "Reserved" line of §3.1
+  no longer hold once that ships. See `docs/superpowers/specs/2026-12-03-docs-programme-documents-design.md`.)
 - **Links from mail artifacts.** They stay text (§4.13).
 - **More than one fleet node.** This build has one agent link. The seam for more is reserved and not built: the `/docs/@<node>` page segment and node-keyed internals (§3.12).
 - **Editing docs.** The reader writes nothing in any working tree, index or local ref.
