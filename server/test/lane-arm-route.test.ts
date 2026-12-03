@@ -32,14 +32,14 @@ afterEach(async () => {
 
 const SIGNED_IN: GateDecision = { allow: true, verdict: 'ok', reason: 'session', device: null };
 
-const setup = async (o: { coord?: boolean; auth?: boolean; session?: GateDecision } = {}) => {
+const setup = async (o: { coord?: boolean; auth?: boolean; session?: GateDecision; feedLog?: boolean } = {}) => {
   const home = mkTmp('ccrc-lane-arm-route-');
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
   const notifyLog = new NotifyLog(path.join(home, '.ccrc', 'notify.json'));
   await notifyLog.load();
   const base = testDeps(home);
   const deps: Deps = {
-    ...base, notifyLog, cfg: { ...base.cfg, authEnabled: o.auth ?? true },
+    ...base, ...(o.feedLog === false ? {} : { notifyLog }), cfg: { ...base.cfg, authEnabled: o.auth ?? true },
     ...(o.coord === false ? {} : { coord }),
   };
   const session = o.session ?? SIGNED_IN;
@@ -181,6 +181,15 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
     expect(res.json().facts).toMatchObject({ updatedAt: 77 });
     expect(res.json().confirmKey).not.toBe(key);
     expect(coord.laneArmSetting('roster-card')).toMatchObject({ choice: 'shadow' });
+  });
+
+  it('with no feed log the change is still written, and no feed row is recorded (wave 311 characterization)', async () => {
+    const { app, coord } = await setup({ feedLog: false });
+    const key = (await post(app, { lane: 'roster-card', choice: 'live' })).json().confirmKey as string;
+    const res = await post(app, { lane: 'roster-card', choice: 'live', confirm: key });
+    expect(res.statusCode).toBe(200);
+    expect(rosterRow(res.json())).toMatchObject({ stored: 'live', live: true });
+    expect(coord.feedEvents(50).filter((e) => e.title === LANE_ARM_FEED_TITLE.changed)).toEqual([]);
   });
 
   it('Shadow needs no confirm, and each change is one record-only feed row naming the actor', async () => {
