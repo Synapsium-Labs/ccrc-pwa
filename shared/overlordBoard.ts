@@ -13,6 +13,7 @@ import type { DispatchAbandonChoice } from './dispatch-abandon.js';
 import type { RunCloseChoice } from './run-close.js';
 import type { PlainAutoMemoryChoice } from './plainAutoMemory.js';
 import type { AdvisorChoice } from './coordinatorAdvisor.js';
+import type { ConsentReadWord } from './overlord-consent.js';
 import type { ItemKind, ItemState, NeededBy } from './ledgers.js';
 import type { ProgrammeLifecycle, CoordinatorLine } from './programmeLifecycle.js';
 import type { Measure, ServiceClass } from './portfolio.js';
@@ -154,10 +155,11 @@ export interface BoardLatch {
 /** A live condition, as the ladder read answers it: its cause, its reading and its effect (closed words each). */
 export interface BoardCondition { readonly cause: string; readonly reading: ConditionReading; readonly effect: LadderEffect }
 
-/** A word a settings row of the switchboard can hold, as that row's own predicate reads it (board B3). */
+/** A word a settings row of the switchboard can hold, as that row's own predicate reads it (board B3). The start consent's row
+ *  (auto-start PR 1) reads `on`, `off` or `unconfirmed`; its unmeasured read is the row's `read-failed`, never a word. */
 export type BoardSettingWord =
   | StallLevelChoice | CollectLaneChoice | ClaudeRollTargets | DispatchAbandonChoice | RunCloseChoice | PlainAutoMemoryChoice
-  | AdvisorChoice | Rung;
+  | AdvisorChoice | Rung | Exclude<ConsentReadWord, 'unmeasured'>;
 /** What a settings row's store read found. */
 const BOARD_SETTING_STORED_MAP = {
   row: 'a row stands',

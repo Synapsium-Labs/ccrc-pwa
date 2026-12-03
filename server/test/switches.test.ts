@@ -128,6 +128,7 @@ describe('the switchboard: SWITCHES rows and readSwitches (D-5855)', () => {
       'plain-auto-memory': 'plain_memory_settings.choice',
       'coordinator-advisor': 'advisor_settings.choice',
       'overlord-rung': 'overlord_ladder.operatorRung',
+      'overlord-auto-start': 'overlord_consent.state',
     });
   });
 
@@ -159,6 +160,7 @@ describe('the switchboard: SWITCHES rows and readSwitches (D-5855)', () => {
       'plain-auto-memory': 'POST /api/coord/plain-auto-memory',
       'coordinator-advisor': 'POST /api/coord/coordinator-advisor',
       'overlord-rung': 'POST /api/overlord/rung and POST /api/overlord/pause; Confirm the restore writes its stricter value',
+      'overlord-auto-start': 'POST /api/overlord/auto-start; Retire; Confirm the restore',
     });
   });
 
@@ -211,9 +213,9 @@ describe('the switchboard: SWITCHES rows and readSwitches (D-5855)', () => {
     expect(readSwitches(null)[TESTBOX_REMOTE_LIVE_MARKER]).toBe('unmeasurable');
   });
 
-  it('the table has 50 rows: 37 markers, 10 settings and 3 ~/.ccrc files (30 at the test box contract\'s base; roll-idle-targets the third setting, dispatch-abandon-choice the fourth; pane-scope-stop-live, D-7902; the sweep\'s two switches, D-7994; delegation-adopt, delegation PR7; runs-expire-never-started, D-8077; the two run-close choices, D-8077; runs-expire-coordinator-gone and its choice, D-8078; stall-watch-disabled, D-8339; autocompact-disabled and the three ~/.ccrc off switches, D-8382; plain-auto-memory the eighth setting, Overlord W1a; overlord-rung the ninth, Overlord W1 ladder; coordinator-advisor the tenth, D-8967)', () => {
+  it('the table has 51 rows: 37 markers, 11 settings and 3 ~/.ccrc files (30 at the test box contract\'s base; roll-idle-targets the third setting, dispatch-abandon-choice the fourth; pane-scope-stop-live, D-7902; the sweep\'s two switches, D-7994; delegation-adopt, delegation PR7; runs-expire-never-started, D-8077; the two run-close choices, D-8077; runs-expire-coordinator-gone and its choice, D-8078; stall-watch-disabled, D-8339; autocompact-disabled and the three ~/.ccrc off switches, D-8382; plain-auto-memory the eighth setting, Overlord W1a; overlord-rung the ninth, Overlord W1 ladder; coordinator-advisor the tenth, D-8967; overlord-auto-start the eleventh, auto-start PR 1)', () => {
     const fileRows = rows.filter(([, r]) => 'ccrcFile' in r.storage);
-    expect([rows.length, markerRows.length, settingRows.length, fileRows.length]).toEqual([50, 37, 10, 3]);
+    expect([rows.length, markerRows.length, settingRows.length, fileRows.length]).toEqual([51, 37, 11, 3]);
   });
 
   it('D-8339: stall-watch-disabled is C5\'s, hand-only, absent means the watch runs, and the stall lane reads the same constant', () => {
