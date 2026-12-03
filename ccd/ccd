@@ -11709,8 +11709,8 @@ cmd_ws_restore() {   # ccd ws-restore --session <id> — undo an archive entirel
 
   [[ -f "$REG/$id.archived" ]]   || _lc_refuse restore "$id" not-archived "not archived: $id"; ! _ws_expire_breadcrumb_why "$id" >/dev/null || _lc_refuse restore "$id" in-progress "$(_ws_expire_breadcrumb_why "$id")"
   local workdir; workdir=$(_reg_get "$id" workdir)
-  [[ -d "$workdir" ]] || _lc_refuse restore "$id" worktree-missing \
-    "worktree is gone: $workdir — see: ccd ws-attic --session $id"
+  [[ -d "$workdir" ]] || { _ccd_names; _lc_refuse restore "$id" worktree-missing \
+    "worktree is gone: $workdir — see: $CN_CCD ws-attic --session $id"; }
   # ── R4-2 · SUPERSEDE, DO NOT ERASE ──────────────────────────────────────
   # INLINE AND INSIDE THE FLOCK REGION (opened by the `flock -n` above, closed by `exec {lfd}>&-` below), so
   # the values recorded are the ones being erased: a concurrent `ws-reap` holds
@@ -17980,7 +17980,7 @@ _ws_gc_reclaimable() {   # path -> 0 when the ignored set is readable and holds 
   done < <(printf '%s\0' "${REAP_IGNORED[@]}" | sort -z -t$'\t' -k1,1nr -k2,2nr)
   (( n > shown )) && _gc_row contents "  … and $(( n - shown )) more"
   (( REAP_SENSITIVE_FILTERED == 0 )) \
-    || _gc_row contents "($REAP_SENSITIVE_FILTERED secret-shaped match(es) filtered as vendored/template — see ccd ws-audit)"
+    || { _ccd_names; _gc_row contents "($REAP_SENSITIVE_FILTERED secret-shaped match(es) filtered as vendored/template — see $CN_CCD ws-audit)"; }
   return 0
 }
 

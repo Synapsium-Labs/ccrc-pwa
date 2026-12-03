@@ -1651,8 +1651,10 @@ describe('ws-restore', () => {
     const wt = workspace('demo', 'quiet-basin');
     h.sh(`${ARCH} cmd_ws_archive --session demo-quiet-basin`);
     fs.rmSync(wt, { recursive: true, force: true });
+    // Rebrand phase 3 C1.1: the remedy names ccd by the box's proved name (`ovd` where the decider answers ours, else
+    // `ccd`, which this fixture box renders), so the pin accepts either rendering of the one command.
     expect(shFail(`${ARCH} cmd_ws_restore --session demo-quiet-basin`).stderr)
-      .toMatch(/ccd ws-attic --session demo-quiet-basin/);
+      .toMatch(/see: (?:ccd|ovd) ws-attic --session demo-quiet-basin/);
   });
 });
 
