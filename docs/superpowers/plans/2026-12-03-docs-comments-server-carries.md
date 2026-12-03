@@ -44,6 +44,9 @@ Each mutant was made alone with the file tools, the named test file run through 
 | M8 | the page's listing command drops `-c core.quotePath=false` | doc-comments-envelope | red: 2 failed |
 | M9 | the page's read command loses the quotes around `<id>` | doc-comments-envelope | red: 2 failed |
 | M10 | `resume.md` §7 no longer names `references/doc-comments.md` | doc-comments-envelope | red: 1 failed (the hand-over pointer) |
+| M11 | `queuedVerdict` drops `\|\| row.erasedAt !== null` (fix round 1) | doc-comments-renotify | red: 1 failed (the erased Notify case) |
+| M12 | the page's fetch command reads `git fetch` (fix round 1) | doc-comments-envelope | red: 3 failed (the table, the typed read, the fetch) |
+| M13 | the page's hand-over sentence reads "Nothing is mailed" again (fix round 1) | doc-comments-envelope | red: 1 failed (the page and runbook sentence) |
 
 ## Deviations found
 
@@ -56,10 +59,13 @@ Each mutant was made alone with the file tools, the named test file run through 
   still answered `comment-not-yours`, with its one detail. The refusal is the existing generic word `gone` (404) with one
   detail of server words, not a new comments word: a new `DOC_COMMENT_REFUSALS` row would need a console sentence no reader can
   reach (the door is the coordinator's). Nothing moves on the refusal: no answer or digest, no Read, no notice, no mail. The
-  read answers what it answered before: the record and an envelope that says erased, with no words. The answered-and-erased
-  replay is unchanged. Residual: the commenter's own list keeps the state word it had (Queued, or Read if a read stamped it
-  before this wave), beside "Its words were erased.", for a comment that can no longer be answered; Notify is already hidden
-  for an erased row, so the reader is offered no act on it.
+  read answers the same envelope as on `main` (it says erased, with no words), and the record now stays Queued with no Read
+  time. The answered-and-erased replay is unchanged. Notify answers `not-queued` for an erased comment (fix round 1, review
+  4781 F1): `queuedVerdict`, which the door and the transaction both ask, reads `erasedAt`, so with no Read stamp to close it
+  the door still queues no notice for words nobody can read. Residual: the commenter's own list keeps the state word it had
+  (Queued, or Read if a read stamped it before this wave), beside "Its words were erased.", for a comment that can no longer be
+  answered; the console already hides Notify for an erased row and the door now refuses it, so the reader is offered no act on
+  it.
 - **D-9285** (wave 92) — the fallback read is a page change only, and the head names no section. Review 4621's first
   observation found that when the envelope's `path:` line prints `(not a document path)` the page gave a coordinator no way to
   read the document. Measured first: the pin's commit is always a full hex id (40 or 64, parsed with the Docs pin grammar at the
@@ -68,7 +74,9 @@ Each mutant was made alone with the file tools, the named test file run through 
   writes from the checked slug. By the coordinator's ruling the head gains no line: the page's table maps that word, compared
   by eye only, to a directory typed from the page, and a word that is not exactly one of the six means listing each of the six.
   The two commands carry only the commit id, a directory from the table and a blob id read off the listing's row:
-  `git -c core.quotePath=false ls-tree -r '<version>' -- '<directory>'`, then `git cat-file -p '<id>'`.
+  `git -c core.quotePath=false ls-tree -r '<version>' -- '<directory>'`, then `git cat-file -p '<id>'`. They run in the
+  checkout of the repository the `project:` line names, and when it lacks the commit, after `git fetch origin` and nothing
+  else (fix round 1, review 4781 F4; a case types the fetch on a checkout that lacks the commit).
   `server/test/doc-comments-envelope.test.ts` types both from the page's own text on a fixture whose section holds a space, a
   single and a double quote, `$(`, a backtick and an emoji in names, plus a link and a nested repository entry: every
   document's bytes come back and nothing else runs or is created.

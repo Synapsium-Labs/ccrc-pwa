@@ -149,7 +149,7 @@ by whichever session opens its next wave.
 
 ## 7. Comments waiting on a programme you take over
 
-Nothing is mailed when a programme is handed over, so the operator's comments on its documents do not
-find you by themselves. When you take a programme over, read `references/doc-comments.md` and run
+No notice of its comments is mailed when a programme is handed over, so the operator's comments on its
+documents do not find you by themselves. When you take a programme over, read `references/doc-comments.md` and run
 `comments list <programme>` with the client: it names the comments still waiting, which you read and
 answer as that page says.

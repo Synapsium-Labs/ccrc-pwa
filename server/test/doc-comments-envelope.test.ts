@@ -256,14 +256,17 @@ describe('the page\'s command, typed literally on a fixture repository (review 4
 
 /** The page's fallback read (review 4621's first observation; wave 92): its section table and its two commands, read from the
  *  page's own text in the exact shape a coordinator types, so a changed command or table reds here. */
-function pageFallback(): { table: Map<string, string>; list: string; read: string } {
+function pageFallback(): { table: Map<string, string>; list: string; read: string; fetch: string } {
   const page = readFileSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'doc-comments.md'), 'utf8');
   const table = new Map<string, string>();
   for (const m of page.matchAll(/^\| `([a-z-]+)` \| `([a-z/-]+)` \|$/gm)) table.set(m[1]!, m[2]!);
   const list = /`(git -c core\.quotePath=false ls-tree -r '<version>' -- '<directory>')`/.exec(page);
   const read = /`(git cat-file -p '<id>')`/.exec(page);
-  if (list === null || read === null) throw new Error('the page no longer writes the fallback commands this case types');
-  return { table, list: list[1]!, read: read[1]! };
+  const fetch = /`(git fetch origin)`/.exec(page);
+  if (list === null || read === null || fetch === null) {
+    throw new Error('the page no longer writes the fallback commands this case types');
+  }
+  return { table, list: list[1]!, read: read[1]!, fetch: fetch[1]! };
 }
 
 const HEX_ID = /^[0-9a-f]{40}$/;
@@ -349,6 +352,53 @@ describe('the page\'s fallback read, typed literally on a fixture repository wit
     expect(readdirSync(dir).sort()).toEqual(entriesBefore);
     for (const marker of ['INJECTED', 'TICKED']) expect(existsSync(path.join(dir, marker)), marker).toBe(false);
   });
+
+  it('a checkout that does not hold the commit: the page\'s fetch, then the same two commands, read the document '
+    + '(review 4781 F4)', () => {
+    const { table, list, read: readTemplate, fetch } = pageFallback();
+    expect(fetch).toBe('git fetch origin');
+    const root = mkTmp('ccrc-doc-comments-fetch-');
+    const upstream = path.join(root, 'upstream');
+    const checkout = path.join(root, 'checkout');
+    mkdirSync(upstream);
+    mkdirSync(checkout);
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: root, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'lane-a',
+      GIT_AUTHOR_EMAIL: 'lane-a@example.invalid', GIT_COMMITTER_NAME: 'lane-a', GIT_COMMITTER_EMAIL: 'lane-a@example.invalid' };
+    const git = (cwd: string, ...args: string[]): string => {
+      const r = spawnSync('git', args, { cwd, env, encoding: 'utf8' });
+      if (r.status !== 0) throw new Error(`fixture: git ${args.join(' ')}: ${r.stderr}`);
+      return r.stdout;
+    };
+    const section = 'docs/superpowers/specs';
+    const name = 'x$(touch INJECTED).md';
+    const body = '# fetched\n\nbody of the fetched document\n';
+    git(upstream, 'init', '-q');
+    mkdirSync(path.join(upstream, section), { recursive: true });
+    writeFileSync(path.join(upstream, section, name), body);
+    git(upstream, 'add', '-A');
+    git(upstream, 'commit', '-q', '-m', 'fixture');
+    const head = git(upstream, 'rev-parse', 'HEAD').trim();
+    git(checkout, 'init', '-q');
+    git(checkout, 'remote', 'add', 'origin', upstream);
+    const entriesBefore = readdirSync(checkout).sort();
+
+    const envelope = renderDocCommentEnvelope({ ...base, commit: head, section: 'specs', path: name });
+    const version = readBack(envelope).header[3]!.slice('version: '.length);
+    expect(version).toMatch(HEX_ID);
+    const listCmd = list.replace('<version>', version).replace('<directory>', table.get('specs')!);
+    const typed = (cmd: string) => spawnSync('bash', ['-c', cmd], { cwd: checkout, env, encoding: 'utf8' });
+    expect(typed(listCmd).status, 'the checkout does not hold the commit yet').not.toBe(0);
+    expect(typed(fetch).status).toBe(0);
+    const listed = typed(listCmd);
+    expect(listed.status, listed.stderr).toBe(0);
+    const row = /^100644 blob ([0-9a-f]{40})\t(.*)$/.exec(listed.stdout.trim());
+    expect(row?.[2]).toBe(`${section}/${name}`);
+    const shown = typed(readTemplate.replace('<id>', row![1]!));
+    expect(shown.status, shown.stderr).toBe(0);
+    expect(shown.stdout).toBe(body);
+    expect(readdirSync(checkout).sort()).toEqual(entriesBefore);
+    expect(existsSync(path.join(checkout, 'INJECTED'))).toBe(false);
+  });
 });
 
 describe('the data note points at the handling rules (review 4591 F3)', () => {
@@ -363,6 +413,12 @@ describe('the data note points at the handling rules (review 4591 F3)', () => {
     const flat = (s: string): string => s.replace(/\s+/g, ' ');
     const resume = flat(readFileSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'resume.md'), 'utf8'));
     expect(resume).toContain('When you take a programme over, read `references/doc-comments.md` and run `comments list <programme>`');
-    expect(resume).toContain('Nothing is mailed when a programme is handed over');
+    expect(resume).toContain('No notice of its comments is mailed when a programme is handed over');
+  });
+
+  it('the page and the runbook say the same sentence of the hand-over (review 4781 R2)', () => {
+    const flat = (s: string): string => s.replace(/\s+/g, ' ');
+    const page = flat(readFileSync(path.join(REPO, 'ccd', 'coordinator-skill', 'references', 'doc-comments.md'), 'utf8'));
+    expect(page).toContain('No notice of its comments is mailed when a programme is handed over');
   });
 });
