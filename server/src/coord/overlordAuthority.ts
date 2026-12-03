@@ -21,6 +21,7 @@ import {
   DECISION_CEILING_MAX, DECISION_CEILING_MIN, isDecisionRowId, isDecisionRowMode, type DecisionRowId, type DecisionRowSide,
 } from '../../../shared/decisionModel.js';
 import { decisionRowDirection, isDecisionGate } from './decisionLines.js';
+import { isConsentLaneList, isConsentState, type ConsentLane, type ConsentState } from '../../../shared/overlord-consent.js';
 import {
   chainedExactKeys, isRecord,
   type ChainedJournalErrorCode, type ChainedJournalFormat, type ChainedJournalRecord, type JournalWhere,
@@ -48,6 +49,13 @@ const TOKEN_RE = /^[\x21-\x7e]{1,128}$/;
 export interface OverlordAccountSet { pools: readonly string[]; untagged: boolean }
 export interface OverlordLatchPair { cause: string; cap: OverlordRungWord }
 export type OverlordConfirmBinding = { kind: 'kept'; sessionId: string; generation: string } | { kind: 'cleared' };
+/** The start consent as Confirm the restore records it: always `off` (D-9291: the operator confirms again after any Confirm,
+ *  because the lanes' spent marks roll back with `coord.db`). */
+export type OverlordConfirmConsent = { state: 'off' };
+/** The start consent as the fold reads it: the last `authority-consent` record's values when it is `on`, or `off`. */
+export type OverlordConsentFold =
+  | { state: 'on'; opKey: string; modelClass: OverlordAuthorityModelClass; accountSet: OverlordAccountSet; lanes: readonly ConsentLane[] }
+  | { state: 'off' };
 
 // ── The entries ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -63,11 +71,20 @@ export type OverlordAuthorityEntry =
   // A decision-model row's arming, ceiling or hold (Overlord W2, decision model B; plan question 5): one kind, spend counted as
   // widening, which way read by `decisionLines.ts#decisionRowDirection` from the entry alone.
   | { kind: 'authority-decision-row'; opKey: string; row: DecisionRowId; gate: boolean; from: DecisionRowSide; to: DecisionRowSide }
+  // The start consent's confirm, switch-off and Retire (spec §3.2.1, C84): `on` widens and `off` narrows. Every record carries
+  // the class, the set and the lanes ticked under "Set these live too"; an `off` record carries the row's as they stood.
+  | {
+    kind: 'authority-consent'; opKey: string; state: ConsentState; modelClass: OverlordAuthorityModelClass;
+    accountSet: OverlordAccountSet; lanes: readonly ConsentLane[];
+  }
   | {
     kind: 'authority-restore-confirmed'; opKey: string; term: number; epochAtConfirm: number;
     privacySequenceAtConfirm: number | null; restoreGeneration: number; newChain: boolean;
     binding: OverlordConfirmBinding; operatorRung: OverlordRungWord; latches: readonly OverlordLatchPair[];
     accountSet: OverlordAccountSet; modelClass: OverlordAuthorityModelClass;
+    /** Optional on read (D-9290): a Confirm record written before the start consent has none, and folds the consent `off`. This
+     *  build always writes it. */
+    consent?: OverlordConfirmConsent;
   };
 export type OverlordAuthorityKind = OverlordAuthorityEntry['kind'];
 /** Every entry but the Confirm record: what `appendInTx` takes and `authorityDirection` reads. */
@@ -89,17 +106,22 @@ const KEYS: { readonly [K in OverlordAuthorityKind]: readonly string[] } = {
   'authority-account-set': keysOf<EntryOf<'authority-account-set'>>({ kind: true, opKey: true, from: true, to: true }),
   'authority-model-class': keysOf<EntryOf<'authority-model-class'>>({ kind: true, opKey: true, from: true, to: true }),
   'authority-decision-row': keysOf<EntryOf<'authority-decision-row'>>({ kind: true, opKey: true, row: true, gate: true, from: true, to: true }),
+  'authority-consent': keysOf<EntryOf<'authority-consent'>>({
+    kind: true, opKey: true, state: true, modelClass: true, accountSet: true, lanes: true,
+  }),
   'authority-restore-confirmed': keysOf<EntryOf<'authority-restore-confirmed'>>({
     kind: true, opKey: true, term: true, epochAtConfirm: true, privacySequenceAtConfirm: true, restoreGeneration: true,
-    newChain: true, binding: true, operatorRung: true, latches: true, accountSet: true, modelClass: true,
+    newChain: true, binding: true, operatorRung: true, latches: true, accountSet: true, modelClass: true, consent: true,
   }),
 };
+/** The keys a Confirm record written before the start consent carries (D-9290): every key but `consent`. */
+const CONFIRM_KEYS_BEFORE_CONSENT = KEYS['authority-restore-confirmed'].filter((k) => k !== 'consent');
 
 /** Every entry kind, as a TOTAL table over the union. */
 export const OVERLORD_AUTHORITY_KINDS: Readonly<Record<OverlordAuthorityKind, true>> = {
   'authority-designate': true, 'authority-rebind': true, 'authority-retire': true, 'authority-rung': true,
   'authority-latch-raise': true, 'authority-latch-clear': true, 'authority-account-set': true, 'authority-model-class': true,
-  'authority-decision-row': true, 'authority-restore-confirmed': true,
+  'authority-decision-row': true, 'authority-consent': true, 'authority-restore-confirmed': true,
 };
 
 const ACCOUNT_SET_KEYS = keysOf<OverlordAccountSet>({ pools: true, untagged: true });
@@ -108,6 +130,7 @@ const KEPT_KEYS = keysOf<Extract<OverlordConfirmBinding, { kind: 'kept' }>>({ ki
 const CLEARED_KEYS = keysOf<Extract<OverlordConfirmBinding, { kind: 'cleared' }>>({ kind: true });
 const SIDE_KEYS = keysOf<DecisionRowSide>({ mode: true, ceiling: true, armedLine: true, held: true });
 const LINE_KEYS = keysOf<NonNullable<DecisionRowSide['armedLine']>>({ id: true, line: true });
+const CONFIRM_CONSENT_KEYS = keysOf<OverlordConfirmConsent>({ state: true });
 
 // ── The refusal classes and the format ───────────────────────────────────────────────────────────────────────────────
 
@@ -217,6 +240,14 @@ function binding(v: unknown): OverlordConfirmBinding {
   return { kind: 'kept', sessionId: token(v['sessionId'], 'binding.sessionId'), generation: token(v['generation'], 'binding.generation') };
 }
 
+/** A Confirm record's consent: exactly `{ state: 'off' }` (D-9291). */
+function confirmConsent(v: unknown): OverlordConfirmConsent {
+  if (!isRecord(v)) return refuse('bad-field', 'consent is not an object');
+  exactKeys(v, CONFIRM_CONSENT_KEYS, 'consent');
+  if (v['state'] !== 'off') return refuse('bad-field', 'consent.state is not off');
+  return { state: 'off' };
+}
+
 /** One entry rebuilt field by field, or an `OverlordAuthorityError`. A kind of another journal is refused naming the kind. */
 export function authorityEntry(raw: unknown): OverlordAuthorityEntry {
   if (!isRecord(raw)) return refuse('bad-field', 'the entry is not an object');
@@ -225,7 +256,9 @@ export function authorityEntry(raw: unknown): OverlordAuthorityEntry {
     return refuse('bad-field', `the entry kind ${JSON.stringify(k)} is not an Overlord authority kind`);
   }
   const kind = k as OverlordAuthorityKind;
-  exactKeys(raw, KEYS[kind], `an ${kind} entry`);
+  // A Confirm record written before the start consent has no `consent` key (D-9290): it is read against the keys it had then.
+  const keys = kind === 'authority-restore-confirmed' && !Object.hasOwn(raw, 'consent') ? CONFIRM_KEYS_BEFORE_CONSENT : KEYS[kind];
+  exactKeys(raw, keys, `an ${kind} entry`);
   const opKey = token(raw['opKey'], 'opKey');
   switch (kind) {
     case 'authority-designate':
@@ -256,15 +289,26 @@ export function authorityEntry(raw: unknown): OverlordAuthorityEntry {
       if (gate !== isDecisionGate(row)) return refuse('bad-field', `gate is not ${row}'s direction in the catalogue`);
       return { kind, opKey, row, gate, from: decisionSide(raw['from'], 'from'), to: decisionSide(raw['to'], 'to') };
     }
+    case 'authority-consent': {
+      const state = raw['state'];
+      if (!isConsentState(state)) return refuse('bad-field', 'state is not on or off');
+      const lanes = raw['lanes'];
+      if (!isConsentLaneList(lanes)) return refuse('bad-field', 'lanes is not a sorted list of the start\'s lanes, none twice');
+      return {
+        kind, opKey, state, modelClass: modelClass(raw['modelClass'], 'modelClass'), accountSet: accountSet(raw['accountSet'], 'accountSet'),
+        lanes: [...lanes],
+      };
+    }
     case 'authority-restore-confirmed': {
       const p = raw['privacySequenceAtConfirm'];
-      return {
+      const entry: EntryOf<'authority-restore-confirmed'> = {
         kind, opKey, term: positiveInt(raw['term'], 'term'), epochAtConfirm: countInt(raw['epochAtConfirm'], 'epochAtConfirm'),
         privacySequenceAtConfirm: p === null ? null : countInt(p, 'privacySequenceAtConfirm'),
         restoreGeneration: positiveInt(raw['restoreGeneration'], 'restoreGeneration'), newChain: bool(raw['newChain'], 'newChain'),
         binding: binding(raw['binding']), operatorRung: rung(raw['operatorRung'], 'operatorRung'), latches: latches(raw['latches']),
         accountSet: accountSet(raw['accountSet'], 'accountSet'), modelClass: modelClass(raw['modelClass'], 'modelClass'),
       };
+      return Object.hasOwn(raw, 'consent') ? { ...entry, consent: confirmConsent(raw['consent']) } : entry;
     }
   }
 }
@@ -288,6 +332,7 @@ export function authorityDirection(entry: OverlordAuthorityMove): 'narrows' | 'w
     case 'authority-account-set': return within(entry.to, entry.from) ? 'narrows' : 'widens';
     case 'authority-model-class': return entry.to === 'fable' ? 'widens' : 'narrows';
     case 'authority-decision-row': return decisionRowDirection(entry.gate, entry.from, entry.to);
+    case 'authority-consent': return entry.state === 'on' ? 'widens' : 'narrows';
   }
 }
 
@@ -350,6 +395,9 @@ export interface AuthorityView {
   /** Each decision-model row's side, as its last record left it (Overlord W2, decision model B): the fold `restoreStricter`
    *  will read (plan question 12). A row no record named is absent. */
   decisionRows: ReadonlyMap<DecisionRowId, DecisionRowSide>;
+  /** The start consent as its last record left it (spec §3.2.1, C84), or `null` when no record named it. A Confirm sets it
+   *  `off`, whether or not the record carries the field (D-9290, D-9291). */
+  consent: OverlordConsentFold | null;
   lastConfirm: { sequence: number; epochAtConfirm: number; privacySequenceAtConfirm: number | null; restoreGeneration: number } | null;
 }
 
@@ -360,7 +408,8 @@ export interface AuthorityView {
  *  `decision-rows-restore-after-c`). */
 export function authorityFold(records: readonly ChainedJournalRecord<OverlordAuthorityEntry>[]): AuthorityView {
   const v: AuthorityView = {
-    designation: null, operatorRung: null, latches: new Map(), accountSet: null, modelClass: null, decisionRows: new Map(), lastConfirm: null,
+    designation: null, operatorRung: null, latches: new Map(), accountSet: null, modelClass: null, decisionRows: new Map(), consent: null,
+    lastConfirm: null,
   };
   const latchMap = new Map<string, OverlordRungWord>();
   const rowMap = new Map<DecisionRowId, DecisionRowSide>();
@@ -379,6 +428,11 @@ export function authorityFold(records: readonly ChainedJournalRecord<OverlordAut
       case 'authority-account-set': v.accountSet = e.to; break;
       case 'authority-model-class': v.modelClass = e.to; break;
       case 'authority-decision-row': rowMap.set(e.row, e.to); break;
+      case 'authority-consent':
+        v.consent = e.state === 'on'
+          ? { state: 'on', opKey: e.opKey, modelClass: e.modelClass, accountSet: e.accountSet, lanes: e.lanes }
+          : { state: 'off' };
+        break;
       case 'authority-restore-confirmed':
         v.designation = e.binding.kind === 'kept'
           ? { term: e.term, sessionId: e.binding.sessionId, generation: e.binding.generation }
@@ -388,6 +442,7 @@ export function authorityFold(records: readonly ChainedJournalRecord<OverlordAut
         for (const l of e.latches) latchMap.set(l.cause, l.cap);
         v.accountSet = e.accountSet;
         v.modelClass = e.modelClass;
+        v.consent = { state: 'off' }; // with or without the field (D-9290): a Confirm always leaves the consent off (D-9291)
         v.lastConfirm = {
           sequence: r.sequence, epochAtConfirm: e.epochAtConfirm, privacySequenceAtConfirm: e.privacySequenceAtConfirm,
           restoreGeneration: e.restoreGeneration,
