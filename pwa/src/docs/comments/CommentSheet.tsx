@@ -7,9 +7,21 @@
 // until a section is chosen and the text passes the text rule (`admitNoteText`); the box holds the raw text, which the server
 // runs the rule on again.
 //
-// A REFUSED SEND KEEPS THE TEXT: in the box, and in the tab's storage under `draftKey` (the value holds the text and the request
-// id; the key holds the pin and the lines only). An accepted send removes the key. The request id is minted once per comment and
-// reused on a retry while the text and the section are what the last attempt sent; an edit of either mints a new one.
+// THE TEXT IS KEPT WHILE IT IS TYPED: in the tab's storage under `draftKey` (one key per version of the document; the value holds
+// the text, the section, the last send's attempt and the record of unknown-outcome sends, each with the request id it was sent
+// with). It is read ONCE, when the composer opens (state initialisers, before any write), and written as the text or the section
+// changes, before each send's request leaves and after its answer.
+// Emptied text with no attempt and no unknown record removes the key; an accepted send removes it. The saved section wins over
+// the page's place, and the composer says so. The request id is minted once per comment and reused on a retry (also after a
+// reopen) while the text and the section are what the last attempt sent, and for an unknown send's own words and section the id
+// that send was sent with is reused too, even after other sends in between; an edit to words and a section no send was made for
+// mints a new one. An id the server answers `key-conflict` for is spent: no unknown record keeps it.
+// A SEND IS SAVED BEFORE IT LEAVES: the attempt and the send's entry in the unknown record are written before the request goes,
+// so a send whose answer is never seen (a close or a reload while it is out; Back still closes) counts as an unknown outcome:
+// the reopen reuses the id for the same words and warns for edited ones. A late answer for a composer that has closed never
+// overwrites newer words: it touches the stored draft only while that is still exactly what this sheet last wrote. A refusal
+// that arrives after more typing saves the words as they are now (at the close, for a closed sheet), with the attempt
+// describing what was sent.
 //
 // EVERY WORD A PERSON OR THE SERVER WROTE is a React text child: no raw HTML, no Markdown component. No log line, URL or key
 // carries the text, a label or an answer.
@@ -24,8 +36,8 @@ import type { RenderedHeading } from '../../lib/renderTree';
 import { fillSentence } from '../docsText';
 import { COMMENT_STACK } from './CommentList';
 import {
-  COMMENT_TEXT, counterLine, draftKey, explicitHeading, headingChoices, maybeSecondComment, mintRequestId, outcomeUnknown, pinShort, readDraft,
-  sendRefusalSentence, type SentFor,
+  COMMENT_TEXT, counterLine, draftKey, explicitHeading, headingChoices, maybeSecondComment, mintRequestId, outcomeUnknown, parseSectionKey,
+  pinShort, readDraft, sectionKey, sendRefusalSentence, unknownIdFor, withoutSpentId, withUnknown, type SectionLines, type SentFor,
 } from './commentWords';
 
 /** The headings job's state, as the composer is told it. */
@@ -36,8 +48,8 @@ export type HeadingsState =
 
 const NO_HEADINGS: readonly RenderedHeading[] = [];
 
-/** The request id of the last attempt, with what it was sent for (`key`: the draft key, so the pin and the lines). */
-interface Attempt { readonly id: string; readonly text: string; readonly key: string }
+/** The request id of the last attempt, with what it was sent for (its text and the section's lines). */
+interface Attempt { readonly id: string; readonly text: string; readonly lines: SectionLines }
 
 const mint = (): string => mintRequestId((n) => crypto.getRandomValues(new Uint8Array(n)));
 
@@ -58,65 +70,125 @@ export function CommentSheet(p: {
   const list = p.headings.s === 'ready' ? p.headings.headings : NO_HEADINGS;
   const choices = useMemo(() => headingChoices(list), [list]);
   // The reader's own pick (null: not touched yet, so the page's explicit place stands; '' is "Choose a section").
-  const [picked, setPicked] = useState<string | null>(null);
+  // The saved draft is read ONCE, here, when the composer opens, before any write; the pin is the one the composer opened on.
+  const [store] = useState(() => {
+    const where = draftKey(p.pin);
+    return { where, draft: readDraft(readKey(where, tabStorage)) };
+  });
+  const saved = store.draft;
+  const savedKey = saved?.lines == null ? null : sectionKey(saved.lines.line, saved.lines.lineEnd);
+  // The reader's own pick, or the saved draft's section (it wins over the page's place); null: neither, so the place stands.
+  const [picked, setPicked] = useState<string | null>(savedKey);
   // The page's place is read ONCE, when the composer opens (this component mounts at the open): a Back or Forward under typed text
   // never moves the select. The explicit heading is taken from that place as soon as the headings are ready.
   const [openPlace] = useState(p.place);
   const explicit = explicitHeading(openPlace, list);
-  const key = picked ?? (explicit === null ? '' : `${explicit.line}-${explicit.lineEnd}`);
-  const heading = list.find((h) => `${h.line}-${h.lineEnd}` === key) ?? null;
-  const [text, setText] = useState('');
+  const key = picked ?? (explicit === null ? '' : sectionKey(explicit.line, explicit.lineEnd));
+  const heading = list.find((h) => sectionKey(h.line, h.lineEnd) === key) ?? null;
+  const [text, setText] = useState(saved?.text ?? '');
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<DocCommentReceipt | null>(null);
-  const attempt = useRef<Attempt | null>(null);
+  const attempt = useRef<Attempt | null>(saved?.attempt == null ? null : { id: saved.attempt.requestId, text: saved.attempt.text, lines: saved.attempt.lines });
   // What the last send was made for, when its outcome is unknown (no answer, or one that could not be read).
-  const [unknown, setUnknown] = useState<SentFor | null>(null);
+  // Every such send since the last accepted one: a refusal of a later send does not clear them, and they are saved with the draft.
+  const [unknown, setUnknown] = useState<readonly SentFor[]>(saved?.unknown ?? []);
   const selectId = useId();
 
-  // Opening on a section, or moving to one, with an empty box: a draft saved for it comes back, text and request id.
+  // The words and the section as they are NOW (read by a send's answer, which may come after more typing), and whether this
+  // sheet is still mounted (an answer after a close touches no state).
+  const latest = useRef({ text, key });
+  latest.current = { text, key };
+  const alive = useRef(true);
   useEffect(() => {
-    if (heading === null || text !== '') return;
-    const where = draftKey(p.pin, heading.line, heading.lineEnd);
-    const draft = readDraft(readKey(where, tabStorage));
-    if (draft === null) return;
-    attempt.current = { id: draft.requestId, text: draft.text, key: where };
-    setText(draft.text);
-    // `text` is read, not a trigger: a draft restores into an empty box only when the section changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, heading?.line, heading?.lineEnd]);
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
 
-  const maybeSecond = maybeSecondComment(unknown, heading === null ? null : { text, key: draftKey(p.pin, heading.line, heading.lineEnd) });
+  /** The draft's stored value: null when nothing stands (no text, no attempt, no unknown send), else the whole value. */
+  const draftValue = (t: string, k: string, a: Attempt | null, u: readonly SentFor[]): string | null =>
+    t === '' && a === null && u.length === 0 ? null : JSON.stringify({
+      text: t, lines: parseSectionKey(k), attempt: a === null ? null : { requestId: a.id, text: a.text, lines: a.lines }, unknown: u,
+    });
+  // The value this sheet last wrote (null: it removed the key, or wrote nothing yet): an answer after a close compares storage
+  // with it, so words this sheet kept after its Send still count as its own, and only a later composer's are "newer".
+  const lastWritten = useRef<string | null>(null);
+  // Writes the draft (removing the key when nothing stands) and answers the string it wrote, null when it removed the key.
+  const save = (t: string, k: string, a: Attempt | null, u: readonly SentFor[]): string | null => {
+    const v = draftValue(t, k, a, u);
+    if (v === null) removeKey(store.where, tabStorage); else writeKey(store.where, v, tabStorage);
+    lastWritten.current = v;
+    return v;
+  };
+  // As the text or the section changes (an accepted send has removed the key and writes no more).
+  useEffect(() => {
+    if (sent === null) save(text, key, attempt.current, unknown);
+    // `save` only closes over the fixed key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, key, unknown, sent]);
+
+  const maybeSecond = maybeSecondComment(unknown, heading === null ? null : { text, key });
+  // The restored section is said while it still stands and is not the page's own.
+  const restoredNote = savedKey !== null && key === savedKey && p.headings.s === 'ready' && (explicit === null || sectionKey(explicit.line, explicit.lineEnd) !== savedKey);
   const canSend = heading !== null && !busy && sent === null && p.off == null && p.asking !== true && admitNoteText(text, DOC_COMMENT_TEXT_MAX).ok;
 
   const send = async (): Promise<void> => {
     if (heading === null || !canSend) return;
-    // The attempt is keyed by pin and lines: the server's replay key holds the pin, so a pin that moved under an open composer
-    // takes a new id, as an edited text or another section does.
-    const where = draftKey(p.pin, heading.line, heading.lineEnd);
+    // The attempt is keyed by the pin the composer opened on and the lines. The composer sends that pin, so a pin that moves under
+    // it changes nothing it sends; an edited text or another section takes a new id.
+    const where = sectionKey(heading.line, heading.lineEnd);
+    const lines = { line: heading.line, lineEnd: heading.lineEnd };
     const prior = attempt.current;
-    const id = prior !== null && prior.text === text && prior.key === where ? prior.id : mint();
-    attempt.current = { id, text, key: where };
+    // The id: the last attempt's when it was sent for these words and this section; else the id an unknown send of exactly these
+    // words and this section was sent with (the server replays it and makes no second comment); else a new one.
+    const id = prior !== null && prior.text === text && sectionKey(prior.lines.line, prior.lines.lineEnd) === where
+      ? prior.id : unknownIdFor(unknown, text, where) ?? mint();
+    const sentText = text;
+    attempt.current = { id, text: sentText, lines };
+    // The attempt and its send are in the saved draft BEFORE the request leaves: a send whose answer is never seen (a close, a
+    // reload) is an unknown outcome, so a reopen reuses the id for the same words and warns for edited ones.
+    const pre = unknown;
+    const pending = withUnknown(pre, { text: sentText, key: where, requestId: id });
+    setUnknown(pending);
+    save(sentText, where, attempt.current, pending);
     setBusy(true);
     setStatus(null);
     const a = await api.sendDocComment({
       requestId: id, project: p.project, pin: p.pin, section: { line: heading.line, lineEnd: heading.lineEnd, level: heading.level },
-      expect: { programme: p.to.programme, coordinator: p.to.coordinator }, text,
+      expect: { programme: p.to.programme, coordinator: p.to.coordinator }, text: sentText,
     });
+    // A key-conflict means the id is spent on other content: the retry, and the kept draft, take a new one, and no unknown
+    // record keeps the spent id (it loses it; the entry stays, so the warning rule is as before).
+    const spent = !a.ok && a.word === 'key-conflict';
+    const keepId = spent ? mint() : id;
+    // Only an accepted send clears the record; a refusal the server answered for this send drops only this send's entry.
+    const base = !a.ok && outcomeUnknown(a.word) ? pending : pre;
+    const kept = spent ? withoutSpentId(base, id) : base;
+    if (!alive.current) {
+      // The composer has closed: the answer writes only over what this sheet itself last wrote, never over newer words a later
+      // composer on the same version has kept since; a refusal keeps this sheet's words as they were at its close.
+      const own = lastWritten.current;
+      if (own !== null && readKey(store.where, tabStorage) === own) {
+        if (a.ok) removeKey(store.where, tabStorage);
+        else save(latest.current.text, latest.current.key, { id: keepId, text: sentText, lines }, kept);
+      }
+      if (a.ok) p.onSent(a.value);
+      else if (a.word === 'owner-changed') p.onDestination?.();
+      return;
+    }
     setBusy(false);
     if (a.ok) {
-      removeKey(where, tabStorage);
+      removeKey(store.where, tabStorage);
       setSent(a.value);
       setStatus(fillSentence(COMMENT_TEXT.accepted, { a: a.value.sentTo }));
       p.onSent(a.value);
       return;
     }
     setStatus(sendRefusalSentence(a.word, a.programmes === undefined ? {} : { programmes: a.programmes }));
-    setUnknown(outcomeUnknown(a.word) ? { text, key: where } : null);
-    // A key-conflict means the id is spent on other content: the retry, and the kept draft, take a new one.
-    const keep = a.word === 'key-conflict' ? mint() : id;
-    attempt.current = { id: keep, text, key: where };
-    writeKey(where, JSON.stringify({ requestId: keep, text }), tabStorage);
+    setUnknown(kept);
+    // The attempt describes the request that was sent; the draft keeps the words as they are now.
+    attempt.current = { id: keepId, text: sentText, lines };
+    save(latest.current.text, latest.current.key, attempt.current, kept);
     if (a.word === 'owner-changed') p.onDestination?.();
   };
 
@@ -140,6 +212,7 @@ export function CommentSheet(p: {
           <option value="">{COMMENT_TEXT.chooseSection}</option>
           {choices.map((c) => <option key={c.key} value={c.key}>{c.text}</option>)}
         </Select>
+        {restoredNote && <p className="docs-note">{COMMENT_TEXT.draftSection}</p>}
         {p.headings.s === 'failed' && <span className="docs-row-note">{COMMENT_TEXT.noSections}</span>}
         <span className="docs-row-note">{fillSentence(COMMENT_TEXT.readAt, { short: pinShort(p.pin) })}</span>
         {p.off == null && (
@@ -156,6 +229,9 @@ export function CommentSheet(p: {
         />
         <span className="docs-row-note">{counterLine(text)}</span>
         {p.off != null && sent === null && <p className="docs-note">{p.off}</p>}
+        {p.off != null && p.asking !== true && sent === null && p.onDestination !== undefined && (
+          <Button variant="ghost" onClick={p.onDestination}>{COMMENT_TEXT.checkAgain}</Button>
+        )}
         {maybeSecond && sent === null && <p className="docs-note">{COMMENT_TEXT.maybeSecond}</p>}
         <p className="docs-note" role="status">{status}</p>
       </div>

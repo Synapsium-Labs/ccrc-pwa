@@ -228,7 +228,8 @@ in its `SHARED_FILES`). The plan's SC4 file scope now names every file this wave
 - **F3a** (`1151b5db72`): the page's place is read once, when the composer opens; a place that names a heading still loading
   settles on it when the headings arrive, and a Back or Forward after the open does not move the select. Red 3.
 - **F3b**: not built. D-9249 records it in the plan: Back does not close the composer first, so it leaves the page or closes
-  the drawer, and the composer and any text no send refused go with it.
+  the drawer, and the composer and any text no send refused go with it. Repaid in wave 87 (SC5.3 and SC5.4, D-9263 and D-9264
+  in the plan): Back closes the composer first, and the text is kept in the tab while it is typed.
 - **A1** (`9480128e57`): the `too-large` sentence names the document (over what the comment door reads) and suggests no
   shortening. Red 1.
 - **A2** (`7510438aee`): `counterLine` replaces `charsLeft` (one definition): "{n} left" up to the limit, then how many are over

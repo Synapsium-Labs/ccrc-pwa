@@ -1367,7 +1367,13 @@ describe('Print: .docs-print on .docs-action (docs X2 P6.1)', () => {
   it('is the class the rendered control carries, in Page details; the desk row and the compact row\'s icons have none', async () => {
     openDocs('/docs/demo/specs/a.md', markdownLeaf('# A\n'));
     await screen.findByRole('button', { name: DOCS_HEAD_TEXT.export });
-    expect(screen.queryByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true })).toBeNull();
+    // SC5.2: the desk's Page details panel has it once open (a closed panel mounts none, fix round 2); its row has none.
+    expect(screen.queryByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true }), 'a closed desk panel holds Print').toBeNull();
+    fireEvent.click(document.querySelector<HTMLButtonElement>('.docs-head-bar .docs-more')!);
+    const onDesk = await screen.findByRole('button', { name: PRINT_ROW_TEXT.print, hidden: true });
+    expect(onDesk).toHaveClass('docs-action', 'docs-print');
+    expect(onDesk.closest('.docs-more-panel')).not.toBeNull();
+    expect(onDesk.closest('.docs-head-bar')).toBeNull();
     cleanup();
     vi.stubGlobal('matchMedia', (q: string) => ({
       matches: q === DOCS_COMPACT_QUERY, media: q, onchange: null,
@@ -1378,6 +1384,32 @@ describe('Print: .docs-print on .docs-action (docs X2 P6.1)', () => {
     expect(inPanel).toHaveClass('docs-action', 'docs-print');
     expect(inPanel.closest('.docs-more-panel')).not.toBeNull();
     expect(inPanel.closest('.docs-compact-bar')).toBeNull();
+  });
+});
+
+// — the desk row's Page details (SC5.2): the compact row's `.docs-more` on the row, sized as the row's other icon actions are: its
+// tap-tall floor is `.docs-more`'s own (min-height); its width is the icon's under a mouse (`.docs-full .docs-more`: no min-width,
+// the row's 4 px padding) and a whole tap under a coarse pointer, as `.docs-full .docs-action` is. —
+describe('the desk row: Page details (.docs-more) is as tall as a tap, and as wide under a coarse pointer (SC5.2)', () => {
+  afterEach(() => {
+    history.replaceState(null, '', '/');
+    vi.unstubAllGlobals();
+  });
+
+  it('the floor is the compact button\'s own, and the desk rule trades its width floor for the icon under a mouse and the tap under a coarse pointer', () => {
+    expect(floorIn(docsCss, '.docs-more')).toBe('var(--tap-min)');
+    expect(declValue(ruleIn(docsCss, '.docs-full .docs-more'), 'min-width')).toBe('0');
+    expect(declValue(ruleIn(docsCss, '.docs-full .docs-more'), 'min-height')).toBeNull();
+    expect(docsCss).toMatch(/@media \(pointer: coarse\) \{\s*\.docs-full \.docs-more \{ min-width: var\(--tap-min\); \}\s*\}/);
+  });
+
+  it('the rendered control is the one .docs-more, the last child of the row\'s actions', async () => {
+    openDocs('/docs/demo/specs/a.md', markdownLeaf('# A\n'));
+    const more = await screen.findByRole('button', { name: DOCS_HEAD_TEXT.more });
+    expect(more).toHaveClass('docs-more');
+    expect(more.closest('.docs-head-bar')).not.toBeNull();
+    expect(more.parentElement?.lastElementChild).toBe(more);
+    expect(document.querySelectorAll('.docs-more')).toHaveLength(1);
   });
 });
 

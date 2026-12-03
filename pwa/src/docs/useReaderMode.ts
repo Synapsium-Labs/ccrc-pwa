@@ -115,8 +115,8 @@ export interface ReaderModeContextValue {
    *  (`readerModeLayoutNote`, X2 P5.1); `null` has one meaning: nothing to say (reader mode is offered in this layout, or no frame
    *  stands). */
   readonly layoutNote: string | null;
-  /** The same note in the desk's words (D-9180): the desk head has no Layout control, so its note is a line under the head's row and
-   *  names the palette command. The one rule is `layoutNote`'s (`readerModeLayoutNote`, `place: 'desk'`); drawn only while
+  /** The same note in the desk's words (D-9180): the desk head's row has no Layout control (its Page details panel has the Layout
+   *  row since D-9262), so its note is a line under the head's row and names the palette command. The one rule is `layoutNote`'s (`readerModeLayoutNote`, `place: 'desk'`); drawn only while
    *  `layoutRowDrawn`. */
   readonly layoutDeskNote: string | null;
   /** Whether the Layout row is drawn, at its one spot, Page details (`readerLayoutRowDrawn`, X2 P5.1; D-9180 took the desk's row

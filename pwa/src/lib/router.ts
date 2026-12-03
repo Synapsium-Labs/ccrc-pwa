@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { prefersReducedMotion } from '@overlord/ui';
-import { IDX_KEY, PLACE_KEY, replacedState } from './historyPlaces';
-import { onPop } from './popstate';
+import { COMPOSER_ENTRY_KEY, IDX_KEY, PLACE_KEY, composerTokenOf, readEntry, replacedState } from './historyPlaces';
+import { onPop, setComposerHost } from './popstate';
 import { reloadOnMove } from './swupdate';
 
 /** document.startViewTransition, where the platform has it. */
@@ -64,9 +64,11 @@ export function navigate(href: string, opts?: { replace?: boolean; from?: string
  *  `navigate` dispatches, so the one dispatcher numbers the entry as it numbers any routed push. No view transition and
  *  no `reloadOnMove`: the address does not change.
  *
- *  Its one caller is the session screen's drawer (the token it passes is minted for one opening; `session/drawerEntry.ts`
- *  reads it back). The entry carries no `docsPlace`, so the decider (`historyPlaces.ts#decidePop`) answers every pop onto
- *  or off it as the router's, and the subscribers run. A `pushState` the browser refuses throws: the caller decides. */
+ *  It has two writers, each under its own key and each passing a token minted for one opening: the session screen's drawer
+ *  (`docsDrawer`; `session/drawerEntry.ts` reads it back) and the comment composer (`docComment`, SC5.3;
+ *  `historyPlaces.ts#composerTokenOf` reads it back, and the composer opened in the drawer keeps the drawer's token). The
+ *  entry carries no `docsPlace`, so the decider (`historyPlaces.ts#decidePop`) answers a pop onto or off a drawer entry as
+ *  the router's, and the subscribers run; the composer's entry is the decider's own (its rules C1 and C2). A `pushState` the browser refuses throws: the caller decides. */
 export function pushHereWith(key: string, value: string): void {
   const state: unknown = history.state;
   const kept: Record<string, unknown> =
@@ -77,6 +79,83 @@ export function pushHereWith(key: string, value: string): void {
   flushSync(() => {
     dispatchEvent(new PopStateEvent('popstate'));
   });
+}
+
+/** One opening of the comment composer's entry (SC5.3): what its root does with it after the push. */
+export interface ComposerEntry {
+  /** A close that is not a pop's (Escape, Close, an accepted send): with this opening's entry still the one shown, ONE step
+   *  back, keeping the host until that landing (the decider consumes it); else the host is given up and nothing steps. */
+  finish(): void;
+  /** The root going away: the host is given up and nothing steps (whatever unmounts the root owns that history act). */
+  release(): void;
+}
+
+/** A token for one opening: unique across page loads. */
+function mintEntryToken(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** The tokens of composer openings whose host is not yet given up. */
+const liveComposers = new Set<string>();
+/** The composer token of the entry last stepped off at a mount, so a remount while that step is on its way steps once. */
+let steppedOffComposer: string | null = null;
+
+/** The comment composer's history entry (SC5.3), written here beside the drawer's because it is a browser entry on every Docs
+ *  host (the drawer's own entry is one too): so no file under `docs/` touches the History object (`docs-host-boundary.test.ts`).
+ *  One call per opening: it mints the opening's token, pushes the entry (`pushHereWith` under `COMPOSER_ENTRY_KEY`), reads the
+ *  entry now shown (never the push call's return: it can throw after writing the entry), and, when it carries the token and both
+ *  numbers are known, registers the composer host with the one dispatcher (`popstate.ts#setComposerHost`): its entry's number
+ *  and the number it was opened over. The decider (`historyPlaces.ts#decidePop`) decides every pop; `close` only closes. A push
+ *  the browser refuses opens the composer with no entry, and Back then does what it did before. */
+export function openComposerEntry(close: () => void): ComposerEntry {
+  const token = mintEntryToken();
+  const over = readEntry(history.state).idx;
+  try {
+    pushHereWith(COMPOSER_ENTRY_KEY, token);
+  } catch (e) {
+    console.warn('ccrc: the comment composer could not add its history entry', e);
+  }
+  const pushed = composerTokenOf(history.state) === token;
+  let closing = false;
+  let released = !pushed;
+  let off: () => void = () => undefined;
+  const release = (): void => {
+    if (released) return;
+    released = true;
+    liveComposers.delete(token);
+    off();
+  };
+  if (pushed) {
+    liveComposers.add(token);
+    const idx = readEntry(history.state).idx;
+    if (idx !== null && over !== null) {
+      const mine = { token, idx, over };
+      // A pop's close, or the landing of this opening's own step back: the host is given up either way.
+      off = setComposerHost({ entry: () => mine, close: () => { release(); close(); } });
+    }
+  }
+  return {
+    finish: () => {
+      if (released || closing) return;
+      if (composerTokenOf(history.state) === token) {
+        closing = true;
+        history.back();
+      } else {
+        release();
+      }
+    },
+    release,
+  };
+}
+
+/** A root that shows the composer mounts on an entry carrying a composer token with no opening of it live (a reload with the
+ *  entry on top, or a head swapped across the compact width under an open composer): one step back off it, once for that
+ *  entry. */
+export function stepOffDeadComposerEntry(): void {
+  const t = composerTokenOf(history.state);
+  if (t === null || liveComposers.has(t) || steppedOffComposer === t) return;
+  steppedOffComposer = t;
+  history.back();
 }
 
 /** Where the app is. `path` is `location.pathname`; `search` is

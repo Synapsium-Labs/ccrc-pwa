@@ -1612,8 +1612,9 @@ describe('the docs surface: twenty-one session-gated doors, no box token, no /do
 // behind the account gate, NOT EXEMPT, and consults no box token, so the census is the docs surface's: every registration
 // the file holds is a door in `DOC_COMMENT_READER_DOORS`, in both directions, and the file is no lane source. Like the docs
 // doors it joins neither `SESSION_ONLY_ALL` nor `ALL_LANES`, so no number word moves; the send (SC2) and Notify (SC3) write
-// `coord.db` with no box token, and the sentence that names the reader's doors in CLAUDE.md's box-token bullet lands in a pull
-// request of its own after SC3. The coordinator's doors (SC3) live in another file, as lanes (`DOC_COMMENT_COORD_LANES`).
+// `coord.db` with no box token, and CLAUDE.md's box-token bullet names the reader's doors and the coordinator's by verb and
+// path, which the last case below pins in both directions. The coordinator's doors (SC3) live in another file, as lanes
+// (`DOC_COMMENT_COORD_LANES`).
 describe('comments on a document section: the reader doors are session-gated, no box token (spec 2026-11-30 §10)', () => {
   const READER_SRC = read('server/src/coord/docCommentsRoutes.ts');
   /** Hand-kept for the NAMES only: the case below derives the same set from the file and compares in both directions. */
@@ -1637,6 +1638,19 @@ describe('comments on a document section: the reader doors are session-gated, no
       expect(SESSION_ONLY_ALL, `${door} was counted as a coordination write`).not.toContain(door);
       expect(ALL_LANES.map(pathOf), `${door} was counted as a box-token lane`).not.toContain(door);
     }
+  });
+
+  it("CLAUDE.md's box-token bullet names every comment door by its backticked verb and path, in both directions", () => {
+    // The update doors' pin, over the comment doors: the reader's four and the coordinator's three, found in the bullet by
+    // their path (every route of the two files has `doc-comments` in it), and compared with what the two files register.
+    const bullet = passage('CLAUDE.md, the box-token bullet', CLAUDE_MD,
+      '- **Box token gates every coordination WRITE**', '\n- **').replace(/\s+/g, ' ');
+    const named = bullet.match(/`(?:GET|POST|PUT|PATCH|DELETE) [^` ]*\/doc-comments[^` ]*`/g) ?? [];
+    expect([...new Set(named)].sort(), 'the bullet names a comment door that no file registers, or leaves one out')
+      .toEqual([...DOC_COMMENT_READER_DOORS, ...DOC_COMMENT_COORD_LANES].map((k) => `\`${k}\``).sort());
+    // The rule that protects people: a comment's words reach a coordinator only inside the read door's fenced envelope.
+    expect(bullet, 'the bullet lost the sentence that keeps a comment\'s words out of logs, the feed, notices and pushes')
+      .toContain("A comment's words reach a coordinator only inside the fenced envelope of the read door, and never a log line, a feed row, a notice or a push.");
   });
 
   it('a box-token call planted in the destination read is SEEN — the scan is live', () => {
