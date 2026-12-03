@@ -3058,7 +3058,7 @@ holds private data and can change state, so it must never take untrusted text ra
 | A shared server user | The isolation word: the ladder is capped at `advise`, and grants, commands and learning are refused (§7.4) | A one-box install only advises until it is split (§7.4) |
 | Injected web text through a research record | The web is read by a body with nothing private and no door that acts, in a fresh conversation for each question. Its record is a declared shape the server checks. Each quoted span is checked against a page the server fetched, and text is marked and checked for instructions (§3.9, C92) | A planted page can make a false finding look sourced. The Overlord then weighs it inside its own authority, with the source hosts and `corroborated` beside it |
 | A research body steered at the fleet | It has no shell, file tool, reader door or fetch of its own. The server fetches for it, in a child process with no store handle, behind an address rule checked at every hop, with no credential, and refuses while sign-in is dark (C93) | A page the fleet published in public is public. The rule is as good as its ranges and the operator's blocklist. On a box where sessions share a user, keys typed into the body's pane can steer a genuine body, as they can any session (§7.4) |
-| Data out through a research body | Its start context holds no fleet name, its question is checked, and every URL it fetches passes the same four checks over its whole length before anything is resolved (C89, C93) | A paraphrase in a path still passes. The provider's search sees the body's queries unchecked by the server, and they hold only what the body read |
+| Data out through a research body | Its start context holds no fleet name, its question is checked, and every URL it fetches passes the same four checks over its whole length before anything is resolved (C89, C93) | A paraphrase in a path still passes. The provider's search and the third-party backend behind it see the body's queries unchecked by the server, and they can hold anything in its context: its question's public words, what it read, and, on a box where sessions share a user, that user's name in its working directory |
 
 *Table 3.8a. The threats and what holds each. The 2025 agentic threat lists name the first six, and the last three are
 R24's (§3.9). The last column is the residual risk the operator accepts by approving this spec.*
@@ -3154,9 +3154,11 @@ through the server's check, and the Overlord reads only typed fields and sources
   - **Its start context holds no fleet name.** Its card renderer is the null card, a sixth `CardRenderer` value
     (`shared/continuity-card.ts`). That alone silences only the card door: at the base the session hook's start arm
     prints the graph, hold, role and ccrc cards (the roster card too on a compact, resume or clear) and the anchor for
-    every session that is neither a child nor held, testing no role. So the session hook gains a researcher arm that
-    prints none of those cards and no anchor for the `researcher` role, at a start or a prompt; with the null card,
-    nothing reaches its context, no card, no handover and no anchor. A fresh start carries nothing over.
+    every session that is neither a child nor held, testing no role, and on every prompt of a session with a door it
+    prints the door's delta line, keyed on the door's nonce alone. So the session hook gains a researcher arm, keyed on
+    the launch profile's role word, that prints none of those cards, no anchor and no door delta line for the
+    `researcher` role, at a start, on a prompt, at a roster wake or for an owed anchor; with the null card, nothing
+    reaches its context, no card, no handover, no delta and no anchor. A fresh start carries nothing over.
     The sandbox check gains a property for the role, `start-context`, held only when the start's context holds no
     fleet name (`fleetNameHits`, C91). What the harness itself puts in its environment block, the working directory,
     names the box's user on a box where sessions share one; `fleetNameHits` refuses that name in every URL the body
@@ -3196,10 +3198,12 @@ through the server's check, and the Overlord reads only typed fields and sources
     sweep already keys (a change the history programme owns, so its coordinator is asked first), and the history door
     refuses that project as a target; the board and the Overlord's session reads, keyed on the role through `roleOf`,
     render a research body as state only, with no title, pane line or one-liner. A test pins each: a history search
-    never returns a researcher's node, and the board's researcher rows carry no text. Live waits on them: the
-    `overlord-research` Shadow lanes row is `lane-gated` until the history skip and the history door's refusal are on
-    `main`, as well as while sign-in is dark (C95). What is left: the transcripts sit on the fleet host under the harness's own retention, readable
-    there by the box's user, as every session's are (§9.4 rule 2).
+    never returns a researcher's node, and the board's researcher rows carry no text. Live waits on them: PR 3 ships
+    the `overlord-research` Shadow lanes row with a static gate text on the history skip and the history door's
+    refusal of the research project, its Live refuses `lane-gated` while the gate text stands, and PR 6 removes the
+    text before the operator sets the row live; a dark sign-in is its own refusal, `sign-in-unarmed` (C95). What is
+    left: the transcripts sit on the fleet host under the harness's own retention, readable there by the box's user,
+    as every session's are (§9.4 rule 2).
   - **Why not a reader subagent with web tools.** That was the brief's first shape, and four facts measured against
     the tree rule it out:
     - A subagent runs in the Overlord's own body. Its fetches leave from the Overlord's host, and the sandbox check's
@@ -3224,8 +3228,10 @@ through the server's check, and the Overlord reads only typed fields and sources
     span against the page it served (C92).
   - **Search is the harness's, for now.** A search needs an index of the web, and the product owns none. The harness's
     web search runs at the model provider: the body sends only its query text, and the provider returns results. It
-    fetches nothing from the body's host, so it cannot reach a private address. The body holds nothing private beyond
-    its question, which was checked before it left (C91). The guards-first pull request measures that the search
+    fetches nothing from the body's host, so it cannot reach a private address. The body's queries go to the model
+    provider's search and to the search backend behind it, a third party, unchecked by the server, and they can hold
+    anything in its context: its question's public words, which were checked before they reached it (C91), what it
+    read, and, on a box where sessions share a user, that user's name in its working directory. The guards-first pull request measures that the search
     fetches nothing from the body's host, as W0 measured the Overlord's launch, and the design does not rest on it
     until then.
   - **Where it swaps.** The search tool is one line of the `researcher` row's launch profile. A harness without a web
@@ -3294,7 +3300,8 @@ through the server's check, and the Overlord reads only typed fields and sources
     operator's words or a precedent's authority, and no feed of the operator model learns from it (§9.2). A brief to
     the operator may cite a record by id, and the console shows the cited fields with their sources, inert.
   - **When it is ready.** A settled question joins the inbox's band 3 by id (§6.8), so the Overlord reads it when it
-    next takes work, and a sleeping Overlord is woken only as band 3 wakes it.
+    next takes work, and a sleeping Overlord is woken only as band 3 wakes it. No build serves band 3 yet: whichever of
+    W2 and this wave lands first adds it to the served bands (§14).
 - **C93. Bounds, forbidden targets and the ledger** (C93, H10).
   - **The whole URL is a way out, so it is checked as a question is.** Before anything is resolved, every URL a body
     asks for, and every seed, passes the question's four checks over all of it: each host label, the path, the query
@@ -3318,7 +3325,7 @@ through the server's check, and the Overlord reads only typed fields and sources
     `isLiteralHost`, `isPrivateAddress` and their parsers (`server/src/coord/decisionModel.ts`), which the decision
     model's HTTP client asks whether a local endpoint is private. `fetchTargetVerdict` asks the same classifier the
     opposite question, whether every address is global, so the classifier gains the classes it lacks today
-    (link-local, the shared range, multicast, the special-purpose ranges and the embedded IPv4 forms) and no second
+    (IPv4 link-local, the shared range, multicast, the special-purpose ranges and the embedded IPv4 forms) and no second
     parser is written. The two verdicts are legitimately different by their opposite safety direction, which the
     pull request records.
   - **The traps, a named subset.** Of the suffixes `PUBLIC_SUFFIX_TRAPS` lists, the rule refuses the tailnet, dynamic
@@ -3406,9 +3413,11 @@ the box token opens to a coordinator through `ccrc-api` is still closed to it un
     question with each verdict, and answers `research-shadow` with the question id: no body starts and nothing is
     fetched or sent. So the operator reads what the Overlord would have asked, and what the checks would have refused,
     before anything leaves. Live runs the lane. Live is refused while sign-in is dark, as the collector's Live is, and
-    shadow is its one-tap off. The row also carries a gate, as the continuity row does: the Shadow lanes door refuses
-    its Live `lane-gated` until the history skip and the history door's refusal of the research project are on `main`
-    (C89), and Table 11.6's `lane-gated` row names this lane with the pull request that adds the gate.
+    shadow is its one-tap off. The row also carries a gate, as the approval-park row does: PR 3 ships it with a static
+    gate text on the history skip and the history door's refusal of the research project, the Shadow lanes door
+    refuses its Live `lane-gated` while the gate text stands, and PR 6 removes the text before the operator sets the
+    row live (C89). A dark sign-in is its own refusal, `sign-in-unarmed`. Table 11.6's `lane-gated` row names this
+    lane with the pull request that adds the gate. A question asked in shadow spends nothing of the budget.
   - **The research log.** The Overlord place lists every question: its words, each check's verdict, each URL fetched
     with its status, the record with its sources, the elapsed time and the fetch and search counts. A session-gated
     read serves it. Every page
@@ -8859,12 +8868,12 @@ this revision's pull request, and Table 3.9e gives each choice with why it beats
 |---|---|---|---|---|---|
 | C88 | How the Overlord informs itself | down the chain only; web tools of its own; three ways with one line | Three ways: it reads ccrc's own documents and rows directly, asks the public web through the research lane, and hands down whatever runs, needs a credential or reads private data beside the web. It joins a public fact with private data in its own context. Table 3.9b draws the line with examples | Proposed with R24 | H9, H10 |
 | C89 | Where web text is read | a reader subagent with web tools; a body outside the Overlord's; the server calling a provider's API | A body outside the Overlord's: a session of the new `researcher` role (one literal, `RESEARCHER_SURFACE`), with one built-in tool (web search) and three doors bound to its question by a key claimed once per start, no private data, no fleet name in its start context (a null card and a session hook arm that prints no card or anchor for the role) and no door that acts, the sandbox check at every start, a fresh conversation for each question in one of two slots in the `overlord-research` project, on the Overlord's account set and `sonnet`. Its transcript is closed to the Overlord: history never takes in the project, and the board shows a body as state only. A subagent would fetch from the Overlord's host, send its question where the server cannot check it, and trust a prompt for the record's shape. The provider's API is a paid key, named as `ResearchHost`'s second adapter | Proposed with R24 | H1, H4, H9 |
-| C90 | Search and fetch | both the harness's; both the product's; search the harness's and fetch the product's | Search through the harness's provider-side search, which fetches nothing from the body's host, a line of the role's profile that another harness or a search API can fill; fetch through the server's own fetcher, behind the address rule, so the wall is code the product owns and every quoted span can be checked against the page it served | Proposed with R24 | H2, H9 |
+| C90 | Search and fetch | both the harness's; both the product's; search the harness's and fetch the product's | Search through the harness's provider-side search, which fetches nothing from the body's host, a line of the role's profile that another harness or a search API can fill; its queries go unchecked to the provider and the backend behind it, and can hold anything in the body's context, on a shared-user box that user's name among it; fetch through the server's own fetcher, behind the address rule, so the wall is code the product owns and every quoted span can be checked against the page it served | Proposed with R24 | H2, H9 |
 | C91 | What leaves in a question | free prose; typed, capped fields through server checks | `ask` of 600 characters, at most 8 declared fields and 5 seeds; the egress mask, the `overlord-only` check, `privateNameHits` and `fleetNameHits` (projects, programmes, sessions, accounts, hosts, the console's origin, the box's user, remotes and branches) in the server, one word `egress-refused`. A fenced door: no act row, verb class `operate`, every rung from `chat` | Proposed with R24 | H9, H31 |
 | C92 | What comes back | the body's summary; a declared record the server checks | A record of the declared fields, at most three sources each, a band; `researchRecordVerdict` refuses a record outside the shape or a value outside its grammar; a field is `verified` only when an exact span of a page the fetcher served for that question holds the value's literal, `sourced` at most for `yes-no` and `text`, and `corroborated` across two ICANN registrable domains; text and spans pass the instruction check; the Overlord sees source hosts, never paths. Content, never authority, and no feed of the operator model | Proposed with R24 | H9 |
 | C93 | Bounds and forbidden targets | a deny list on the harness's fetch; an address rule in the server | Every URL passes the question's four checks over its whole length, and credential-shaped query parameters refuse, before anything resolves. `fetchTargetVerdict` at every hop: global unicast addresses only, names never literals, the fleet's and the server's own names and addresses (its measured public ones included, failing closed), the tailnet, dynamic DNS and tunnel suffixes, the operator's blocklist and private names refused; no credential or cookie ever; refused while sign-in is dark; the bytes parsed in a child process with no store handle and capped after decoding; the budget of Table 3.9c; a ledger line for each ask and read | Proposed with R24 | H10 |
 | C94 | The reads it lacks | wait for the research lane; reader doors now | Reader doors over the existing readers for documents, one item, a programme's story, the landing line and the feed, each behind the identity port, ledgered and ceilinged, with no second reader written. They add no outside text, so they ship first | Proposed with R24 | H9, H10 |
-| C95 | How it starts, and how the operator sees it | live at once; shadow first | A Shadow lanes row, `overlord-research`: shadow runs every check and records the would-be question with no egress; Live is refused while sign-in is dark, and `lane-gated` until the history skip of the research project is on `main`. The research log in the Overlord place shows every question, verdict, URL and record. M39 counts it | Proposed with R24 | H25, H36 |
+| C95 | How it starts, and how the operator sees it | live at once; shadow first | A Shadow lanes row, `overlord-research`: shadow runs every check and records the would-be question with no egress; PR 3 ships it with a static gate text on the history skip and the history door's refusal of the research project, Live refuses `lane-gated` while the gate text stands, and PR 6 removes it before the operator sets the row live; a dark sign-in is its own refusal, `sign-in-unarmed`. The research log in the Overlord place shows every question, verdict, URL and record. M39 counts it | Proposed with R24 | H25, H36 |
 
 *Table 13b. The author's calls that carry R24.*
 
@@ -9037,8 +9046,8 @@ prerequisites gate W1, where the Overlord itself begins. Nothing in any wave is 
 - **R24's pull requests, guards first** (§3.9). The wave, W2r, needs W1's door process, fence, private store and
   read ledger. It shares three of W2's pieces: the hashed private-name list, which is on `main` already; the count
   and throttle of `egress-refused`, which W2's relay door also uses, so whichever lands first builds it and the other
-  joins it; and band 3 of the inbox, whose served entries today are only probes and the operator's, so PR 6 adds the
-  settled question's entry. The `overlord-only` check refuses nothing until W4's entries exist; the other three
+  joins it; and band 3 of the inbox, `moves`, which no build serves yet: whichever of W2 and W2r lands first adds
+  `moves` to the served bands, and PR 6 adds the settled question's kind. The `overlord-only` check refuses nothing until W4's entries exist; the other three
   checks hold from the start. Each pull request carries the tests that go red without its guard, and the lane stays
   dark until the last one.
   1. **The reader doors** (C94): documents, one item, a programme's story, the landing line and the feed, each an
@@ -9046,21 +9055,25 @@ prerequisites gate W1, where the Overlord itself begins. Nothing in any wave is 
      ceiling. Independent of the rest, so it may land first.
   2. **The guards, with no egress** (C91 to C93): `fetchTargetVerdict`, `fleetNameHits` with its common-word list,
      `researchQuestionVerdict` and `researchRecordVerdict` as pure L1 deciders with mutation floors, the address
-     classifier's new classes (first pinning in the decision model's address cases that link-local, the shared range
-     and multicast stay not private, so its answers do not move), the named subset of the suffix traps, the pinned
+     classifier's new classes (first pinning in the decision model's address cases that IPv4 link-local
+     (169.254/16), the shared range (100.64/10) and multicast (IPv4 and IPv6) stay not private, beside the existing
+     pin that IPv6 link-local (fe80::/10) is private, so its answers do not move), the named subset of the suffix traps, the pinned
      public suffix list, and the refusal words, each joining Table 11.6 with its code, with the research ask door added
      to the `egress-refused` row. The `researcher` row of `FLEET_ROLES`, with `RESEARCHER_SURFACE`, its null card, its
      constitution and the sandbox check's property list for it, `start-context` among them. The session hook's
-     researcher arm, with a red-first test per card: each of the graph, hold, role, ccrc and roster cards and the
-     anchor, printed for a researcher, fails its test. The `roleOf` arm that reads the role from the research lane's
+     researcher arm, keyed on the launch profile's role word, with a red-first test at each print site, not per card:
+     the start, the prompt (the door's delta line), the roster wake and the owed anchor, each failing while it prints
+     anything for a researcher. The `roleOf` arm that reads the role from the research lane's
      row, tested before the child mark. The transcript closure: the history
      store's skip of the `overlord-research` project (asked of the history programme's coordinator first), the history
      door's refusal of it, and the board's state-only rows, each with its test. A measurement, as W0's, that the
      harness's web search fetches nothing from the body's host, that the role's profile offers no other built-in tool,
      and that a denied web fetch stays denied.
   3. **The rows and the switch** (C93, C95): `research_questions`, `research_pages` and `research_records` in the
-     private store, `RESEARCH_MOVES`, retention and wipe, and the Shadow lanes row, shadow only, with its `lane-gated`
-     gate on the history skip and a test that its Live refuses while the skip is absent. The ask door in
+     private store, `RESEARCH_MOVES`, retention and wipe, and the Shadow lanes row, shadow only, with a static gate
+     text on the history skip and the history door's refusal of the research project, and a test that its Live
+     refuses `lane-gated` while the gate text stands. PR 6 removes the gate text, before the operator sets the row
+     live; a dark sign-in is its own refusal, `sign-in-unarmed`. The ask door in
      shadow: every check runs, and nothing leaves.
   4. **The fetcher** (C90, C93): the `PageFetcher` port and the server's adapter in its own child process, checked at
      every hop, with the tests that refuse each address class, a redirect into one, a second resolve, a URL whose path
@@ -9071,10 +9084,10 @@ prerequisites gate W1, where the Overlord itself begins. Nothing in any wave is 
      `INJECTED_PROMPTS`, the deadline's stop, the record's check, every body door's `question-closed` once its question
      settles, and `ResearchHost`'s count of web search entries in a settled body's transcript for M39.
   6. **The Overlord's doors and the log** (C88, C95): `research_ask`, `research_read` and `research_list` in the door
-     process's table, the ask door's place in the operation-key dedupe, the inbox's band 3 entry for a settled
-     question, the research log in the Overlord place, M39,
-     the budget's Settings row, the capability word `overlord-research-v1`, and the Overlord skill's research case in
-     its clause 9. Then the operator sets the row live.
+     process's table, the ask door's place in the operation-key dedupe, the settled question's kind in the inbox's
+     band 3 (and `moves` in the served bands, if W2 has not added it first), the research log in the Overlord place,
+     M39, the budget's Settings row, the capability word `overlord-research-v1`, the Overlord skill's research case in
+     its clause 9, and the removal of the row's gate text. Then the operator sets the row live.
 
 ## 15. Non-goals and anti-goals
 
@@ -9358,8 +9371,9 @@ body now states the plan's ruling, in its words. Appendix B's Table B7 lists eac
   - **What leaves the fleet.** A short question in fields, checked by the server before it leaves: no project,
     programme, session or account name, nothing on your private-name list, no secret. You see every question on the
     research log, and a paraphrase can still pass, as at every other door. One thing leaves unchecked by the server:
-    the research body's own search queries, which hold only its question's public words and what it read, and which
-    go to the model provider's search and to the search backend behind it, a third party.
+    the research body's own search queries, which can hold anything in its context (its question's public words, what
+    it read, and, on a box where sessions share a user, that user's name in its working directory), and which go to
+    the model provider's search and to the search backend behind it, a third party.
   - **How it starts.** In shadow, where it records what it would ask and sends nothing, until you set it live on the
     Shadow lanes card, under a daily budget of 20 questions, 10 minutes and 12 pages each, on the Overlord's own
     accounts. You lower the budget with a tap and raise it behind the step-up.
