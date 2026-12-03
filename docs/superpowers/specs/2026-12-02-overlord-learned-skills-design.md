@@ -1,6 +1,6 @@
 # Lessons and learned skills: what the fleet learns from its measured successes and from you
 
-**Spec** · 2026-12-02 · Status: Draft, fix round 7 (the ladder's exits and the harm test's power) · Owner: the repository owner · Linear: none ·
+**Spec** · 2026-12-02 · Status: Approved 2026-12-03 (item 902: "Approve as written, with all five recommendations") · Owner: the repository owner · Linear: none ·
 Related:
 `docs/superpowers/specs/2026-11-09-overlord-design.md` (§9, §9.4, §9.7, §10.5),
 `docs/superpowers/specs/2026-12-01-overlord-collaboration-design.md` (§6.3),
@@ -20,7 +20,7 @@ should be asked only about important things. This version is built that way.
 - **Success is defined once and measured by the server**, never reported by a session. A work run succeeds when its
   pull request merged at the head the server verified with its required checks green, with no dequeue, accepted at
   review with at most one fix round, with no stall past the first check, with no revert or follow-up fix of its change
-  within 14 days, and with no digest correction from you on it (a correction typed as an item answer is not read yet:
+  within 14 days, and with no decline or digest correction from you on it (a correction typed as an item answer is not read yet:
   Later) (Table 8a). Each fact has one reader in the code,
   or is named build work. A fact a coordinator can move, or one whose watcher was off, reads `unmeasured`, never true.
 - **Learning moves on that measure.** A drafted skill or an automatic lesson enters shadow once its checks pass and a
@@ -42,7 +42,7 @@ should be asked only about important things. This version is built that way.
   touches SAFETY, security, credentials, accounts, spend or a programme's goals, or may repeat a pinned core clause;
   promotion to a core skill; absorbing our adaptations of plugin skills; and a lesson drawn from your own messages or
   instructions file, which raises an item. A typical week needs **no tap** for routine learning.
-- **Your fast path, still a question (LS3).** "Make this a lesson" on your own whole typed text would make it a lesson
+- **Your fast path (LS3).** "Make this a lesson" on your own whole typed text makes it a lesson
   at once, served to every session in its scope and never held out.
 - **One store, not two.** Lessons and learned skills are new kinds of the fleet playbook's entries (Overlord design
   §9.7), with its one write path, its ladder and its holdout. No second learning lane is built beside it.
@@ -61,9 +61,9 @@ should be asked only about important things. This version is built that way.
 folders) as the carrier of your rulings, and on its skill loader for anything learned. It adds no new dependence: every
 carrier is Overlord's own.
 
-**What you must check:** five questions in "Where things stand", Waiting on you: your mark (LS3), the basis of your
-publish (LS13), the success definition (LS15), the table of what stays manual (LS17), and the automation thresholds
-(LS18). Each carries a recommendation and why it beats the alternatives.
+**What you decided:** on 2026-12-03 you approved this design on item 902, "Approve as written, with all five
+recommendations": your mark (LS3), the basis of your publish (LS13), the success definition (LS15), the table of what
+stays manual (LS17), and the automation thresholds (LS18) are Agreed, as recommended.
 
 ## 1. Context
 
@@ -204,7 +204,7 @@ work rather than at a refusal or stall, and a learned skill has a body longer th
 
 | Option | What it means | Trade-off | Status |
 |---|---|---|---|
-| A. Extend the playbook | `practice_entries` gains a `kind` (`practice`, `lesson`, `procedure`) and the columns of Table 10a; §9.7's ladder, budget and holdout apply, with one new trigger kind and the departures of section 5.5 | The playbook's store and door are built earlier than W4b planned, so their first build carries these kinds | Proposed |
+| A. Extend the playbook | `practice_entries` gains a `kind` (`practice`, `lesson`, `procedure`) and the columns of Table 10a; §9.7's ladder, budget and holdout apply, with one new trigger kind and the departures of section 5.5 | The playbook's store and door are built earlier than W4b planned, so their first build carries these kinds | Agreed |
 | B. A learned store beside it | New tables, a new door and a new review lane | A second mechanism for the same job, which the architecture rules forbid without a reason; two holdouts would compete for the same runs | Rejected |
 | C. Lessons in the operator model only | Lessons are the Overlord's `entries` (§9.1) | The operator model is private by design and read only by the Overlord; serving it to every session is what §9.1 refuses ("A stored profile kept in view raises agreement sycophancy") | Rejected |
 
@@ -290,7 +290,7 @@ the same thing twice and the measure takes it from there; or a proposal drawn fr
 *Table 4a. The sources of a lesson. Messages sent off the record are never a source. A picked option is a
 coordinator's text, and accepting a recommendation is not your statement (H29), so neither is ever offered the mark.*
 
-- **The mark is your fast path, not the only way in** (LS3, asked again in Waiting on you). It is the operator's
+- **The mark is your fast path, not the only way in** (LS3, Agreed). It is the operator's
   `from-source` door (Table 10b), session-gated, and it is offered only on text you typed yourself while signed in. The
   mark makes the whole text a lesson at once, with no second publish, served to every session in its scope and never
   held out. With sign-in dark the mark is not offered.
@@ -546,7 +546,8 @@ stateDiagram-v2
 Overlord may hold an automatic entry at any rung or retire it, and you may overturn any move. `lapsed`, `stale` and
 `archived` are this spec's extension of §9.7's states. A held entry waits in `shadow`, served to no one, so that is
 where it lapses. An overturned retirement restores the state the entry was retired from; an overturned retirement by
-the canary's clock restarts the 90-day clock and its looks.*
+a clock restarts that clock and its looks: the canary's 90 days in canary, or a live item's 90 days after its last
+verdict while still `too-few`.*
 
 - **Held** is a flag, not a state: a held entry does not move up until the hold is lifted (by you for a Table 8d hold,
   by the Overlord or you for the Overlord's own hold). A hold never stops a move down: harm retires a held entry too,
@@ -647,7 +648,7 @@ serving, withholding and read is an exposure row.*
 
 | Option | Trade-off | Status |
 |---|---|---|
-| Served by the server, inside the anchor, the card and the brief | No file in any home; no new hook slot; works on every lane; limited by the room each carrier has (section 7.2) and by the `anchor-slot` lane | Proposed |
+| Served by the server, inside the anchor, the card and the brief | No file in any home; no new hook slot; works on every lane; limited by the room each carrier has (section 7.2) and by the `anchor-slot` lane | Agreed |
 | A new slot in the hook's card | The hook's slots already sum to 9,951 characters under Claude Code's 10,000-character cap on hook context, pinned by a test; 49 characters are left | Rejected |
 | Written into homes as skill files | Writes into Claude Code's home layout, which the kit stops doing; frozen per home; loads as instructions, unfenced | Rejected |
 | A kit package in the project layer | Section 3.2 | Rejected |
@@ -1221,27 +1222,27 @@ step waits for outside this design: Overlord waves, and the `anchor-slot` switch
 
 ## 13. Decisions
 
-Each row is this design's call, with the alternative it beats. Five rows are Proposed: they are the questions in
-Waiting on you. Rows marked Judgement are the design's own call, listed so you can change any of them; LS16 and LS14
-are your rulings. LS5, LS7, LS8 and LS9 of the earlier drafts are folded into LS15 to LS18; LS3 and LS13 are asked
-again.
+Each row is this design's call, with the alternative it beats. Rows marked Judgement are the design's own call, listed
+so you can change any of them; LS16 and LS14 are your rulings, and LS3, LS13, LS15, LS17 and LS18 are Agreed by your
+approval of 2026-12-03 on item 902, each as recommended. LS5, LS7, LS8 and LS9 of the earlier drafts are folded into
+LS15 to LS18.
 
 | # | Decision | Options considered | Chosen, and why | Status |
 |---|---|---|---|---|
 | LS1 | Where lessons and learned skills live | the playbook extended; a store beside it; the operator model | The playbook extended: one store, one apply step, one holdout; a second lane is a parallel mechanism | Judgement |
 | LS2 | How items reach a session | inside the anchor, the card and the brief; a new hook slot; files in homes; kit packages | Inside the server's own carriers: no hook slot is left, no home is edited. Automatic items reach workers only in version 1; top-level sessions get nothing until `anchor-slot` is live | Judgement |
-| LS3 | What makes a lesson live at once | your mark on your own whole typed text; every typed message; the Overlord's pick; any exact span; nothing without a separate publish | Your mark: it is your tap, so the lesson is your statement by H29 and needs no second publish | Proposed |
+| LS3 | What makes a lesson live at once | your mark on your own whole typed text; every typed message; the Overlord's pick; any exact span; nothing without a separate publish | Your mark: it is your tap, so the lesson is your statement by H29 and needs no second publish | Agreed |
 | LS4 | Who drafts learned skills and finds automatic lessons | the Overlord's background work; the run's own worker; a drafting run per merged run | The Overlord: it reads history through a declared record already; a worker is the author the research faults | Judgement |
 | LS6 | Order of the build | your marks first, the measure next, automatic items after; everything together | Marks first: they need no unbuilt Overlord wave; the measure before anything moves on it | Judgement |
 | LS10 | Caps and room | Table 5c and section 7.2's room; Kiro Crew's 100 | Table 5c inside the measured room: 8 to 12 lines on the anchor, what a brief leaves for a worker | Judgement |
 | LS11 | Reviewers and the auditor | no learned items in version 1; the same as other roles | None in version 1: their strictness feeds the measure | Judgement |
 | LS12 | How a `start` entry is checked before it is served | Table 5b's check pass in place of §9.7's 60-day replay; the replay itself; no check | The check pass: a contradiction with a pinned clause is a judgement of meaning, so a flag holds it for you rather than retiring it automatically | Judgement |
-| LS13 | The basis of your publish of a proposal drawn from your words | `operator`; `operator` only for your own edit; `proposed` for ever | `operator`: you saw the text and could edit it; it widens §9.7's fast path, a departure in 5.5 | Proposed |
+| LS13 | The basis of your publish of a proposal drawn from your words | `operator`; `operator` only for your own edit; `proposed` for ever | `operator`: you saw the text and could edit it; it widens §9.7's fast path, a departure in 5.5 | Agreed |
 | LS14 | Core skills | edited by learning; changed only by pull request | Only by pull request, as you set on the item | Agreed |
-| LS15 | What success is | Table 8a's eight facts; merged alone; the worker's suite line; adding the review's text | Table 8a: server-measured facts, unmeasured where a coordinator could move them, a 14-day window | Proposed |
+| LS15 | What success is | Table 8a's eight facts; merged alone; the worker's suite line; adding the review's text | Table 8a: server-measured facts, unmeasured where a coordinator could move them, a 14-day window | Agreed |
 | LS16 | Who moves an entry up the ladder | the measure, the Overlord holding or retiring, you overturning; you at every rung | The measure, as you directed on 2026-12-03 | Agreed |
-| LS17 | What stays manual | Table 8d; everything; nothing; the Overlord deciding what is important | Table 8d: the few things where a mistake is wide, irreversible, costly or your words | Proposed |
-| LS18 | The automation thresholds | Table 8b and 8c's numbers; a test at every run; no minimum sample; a 50 to 50 split | Fixed looks at 30, 60, 90 runs, 0.10 split, 6 per arm, success rate only, too-few never quiet | Proposed |
+| LS17 | What stays manual | Table 8d; everything; nothing; the Overlord deciding what is important | Table 8d: the few things where a mistake is wide, irreversible, costly or your words | Agreed |
+| LS18 | The automation thresholds | Table 8b and 8c's numbers; a test at every run; no minimum sample; a 50 to 50 split | Fixed looks at 30, 60, 90 runs, 0.10 split, 6 per arm, success rate only, too-few never quiet | Agreed |
 
 *Table 13a. Decisions.*
 
@@ -1261,7 +1262,7 @@ For the build, not this spec:
 - the ladder's move decider is table-tested so that no row of Table 8d ever moves up without your actor, nothing goes
   live or renews on `too-few` or `too-few-carried`, a canary with no verdict retires at 90 days whatever its looks, a
   gain-bar renewal below the bar stays live un-renewed and two of the last three retire it, an overturned clock
-  retirement restarts the 90-day clock and its looks, and no Overlord op ever moves an entry up or holds or retires a
+  retirement, from canary or from live, restarts that 90-day clock and its looks, and no Overlord op ever moves an entry up or holds or retires a
   lesson of yours;
 - the private-name check at serving is table-tested: a hit or an `unreadable` list drops the line and records
   `egress-refused`, and a `none` list serves;
@@ -1331,6 +1332,8 @@ none - a design spec that ships no behaviour; each build pull request carries it
 
 ### Agreed
 
+- This design, approved as written (you, 2026-12-03, item 902): "Approve as written, with all five recommendations".
+  The five questions it asked, LS3, LS13, LS15, LS17 and LS18, are Agreed as recommended, each with your answer below.
 - Lessons, learned skills and their review, designed now and built after rebrand phase 3 (you, 2026-12-02).
 - Core skills are never edited automatically; a change to one stays a reviewed pull request (you, 2026-12-02).
 - Learning runs by itself on measured success, and you are asked only about important things (you, 2026-12-03): LS16.
@@ -1341,16 +1344,10 @@ none - a design spec that ships no behaviour; each build pull request carries it
   message, so the server renders and serves the lesson nowhere again; its retired row keeps only ids, offsets, its
   subject key and its title. The transcripts and history of the sessions that read the lesson keep it, as they keep a
   quoted mail. Your privacy controls apply to lessons.
-
-### Waiting on you
-
-Five questions. Everything else moves on the measure, and a typical week then needs no tap from you for routine
-learning (section 8.5).
-
 - **LS3, what makes a lesson live at once.** Only your mark, "Make this a lesson", on your own whole text typed while
   signed in, which sets its subject key (proposed, editable) and its scope (the project the words were said in; a role
   or the fleet only by your choice behind the step-up). It is served to every session in its scope and never held out.
-  Recommended: yes. Making every typed message a lesson would turn notes like "done at 14:05" into rules with no
+  Your answer (2026-12-03, item 902): yes, as recommended. Why it was recommended: making every typed message a lesson would turn notes like "done at 14:05" into rules with no
   subject to dedupe them by; letting the Overlord's pick go live would put a model's choice where yours belongs;
   letting any exact span go live could drop a negation; and asking for a second publish after the mark would make you
   approve your own sentence twice.
@@ -1358,15 +1355,17 @@ learning (section 8.5).
   rule sentence of your instructions file), unedited or edited, sets basis `operator`, like your mark: it never
   expires, is never held out, and only you retire it. A bulk publish sets `operator` only on the texts its sheet shows
   whole. This widens §9.7's fast path, which covers only a ruling you stated; the publish sheet showing the text,
-  editable, is what stands for your seeing it. Recommended: yes. Keeping such a lesson `proposed` would put a rule you
+  editable, is what stands for your seeing it. Your answer (2026-12-03, item 902): yes, as recommended. Why it was
+  recommended: keeping such a lesson `proposed` would put a rule you
   approved on the measure, withheld from a fifth of runs and retired by a clock a quiet project cannot beat (Table 8g);
   requiring an edit before `operator` would make you change words you already agree with.
 - **LS15, what success is.** A work run succeeds when its pull request merged at the head the server verified, its
   required checks green, with no dequeue, accepted at review with at most one fix round, no stall past the first check,
-  no revert or follow-up fix of its change within 14 days, and no digest correction from you on it (a correction typed
-  as an item answer is not read yet: Later) (Table 8a). A
+  no revert or follow-up fix of its change within 14 days, and no decline or digest correction from you on it (a
+  correction typed as an item answer is not read yet: Later) (Table 8a). A
   fact a coordinator can move reads unmeasured for an item on a run whose coordinator was served it, and the stall fact
-  reads unmeasured wherever its watch was off. Recommended: yes. Merged alone is the unlabelled experience the research
+  reads unmeasured wherever its watch was off. Your answer (2026-12-03, item 902): yes, as recommended. Why it was
+  recommended: merged alone is the unlabelled experience the research
   warns makes agents worse; the worker's suite line is the worker grading itself; a review's text is written by a
   session the measure would then reward; a window of 7 days misses most reverts, and 30 days would hold every verdict
   back a month.
@@ -1374,7 +1373,8 @@ learning (section 8.5).
   SAFETY, security, credentials, accounts, spend or a programme's goals; one that may repeat or contradict a pinned
   core clause; promotion to core; our adaptations of plugin skills; a lesson drawn from your own messages or your
   instructions file, which raises an item; a memory-file lesson that states a permission; anything touching a lesson
-  of yours; and canary to live where the measure cannot read. Recommended: yes. Everything manual is what you rejected:
+  of yours; and canary to live where the measure cannot read. Your answer (2026-12-03, item 902): yes, as recommended.
+  Why it was recommended: everything manual is what you rejected:
   too many taps to keep up with. Nothing manual would let one wrong item reach every project, or tell sessions to spend
   or act on SAFETY, with no one asked. Letting the Overlord decide what is important would put a model's judgement
   exactly where yours matters most; it may add to your list, never take from it.
@@ -1385,7 +1385,8 @@ learning (section 8.5).
   quoting your repeat corrections go live when no harm is found, in their project, after the minimum sample; 90 days in
   canary, a clock on the state; renewal 45 days after the last verdict on new runs only, a gain-bar renewal below the
   bar left live un-renewed and retired on two of its last three; a one-day window for the Overlord's review of each
-  move up. Recommended: start there, then set the numbers from the shadow period's record. Be clear what it buys
+  move up. Your answer (2026-12-03, item 902): as recommended, start there, then set the numbers from the shadow
+  period's record. Be clear what it buys
   (Table 8g): a no-effect item goes live by chance about 1 to 3% of the time, but at 3 to 5 runs a week a real 15-point
   gain shows only about one time in twenty-five, so most automatic items in a quiet project will retire by their clock;
   and one look catches a 15-point harm only about one time in twenty-five too, so the no-harm bar rests on where the
@@ -1393,6 +1394,11 @@ learning (section 8.5).
   5 runs a week and one in five at 10 or more; no minimum sample would move items on noise;
   a 50 to 50 split would reach verdicts faster but withhold a good item from half the runs; a longer canary would
   serve unproven items longer.
+
+### Waiting on you
+
+Nothing. Everything else moves on the measure, and a typical week needs no tap from you for routine learning
+(section 8.5).
 
 ### Later
 
