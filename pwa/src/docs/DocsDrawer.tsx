@@ -123,6 +123,7 @@ function Opening(p: {
     previous: dh.canGoBack ? () => { dh.goBack(); setArrival((n) => n + 1); } : null,
     stop: restAllowed ? { at: restShown, toggle: () => { setStop(restShown === 'rest' ? 'expanded' : 'rest'); } } : null,
     close: p.onClose,
+    compact,
   };
   return (
     <>
@@ -148,14 +149,14 @@ function Opening(p: {
           }}
         >
           <div className="docs-drawer" data-docs-drawer="">
-            {drawerBarHome(address) === 'drawer' && (
-              // An address the reader refuses draws no head, so the bar is a row of the drawer's own (`drawerBarHome`).
-              <div className="docs-drawer-bar">
-                <DrawerBarLead bar={bar} compact={compact} />
-                <DrawerBarTail bar={bar} compact={compact} />
-              </div>
-            )}
             <DrawerBarContext value={bar}>
+              {drawerBarHome(address) === 'drawer' && (
+                // An address the reader refuses draws no head, so the bar is a row of the drawer's own (`drawerBarHome`).
+                <div className="docs-drawer-bar">
+                  <DrawerBarLead />
+                  <DrawerBarTail />
+                </div>
+              )}
               <DocsHostContext value={dh.host}>
                 <DocsScreen surface="drawer" path={dh.address.path} search={dh.address.search} arrival={arrival} {...p.testSeam} />
               </DocsHostContext>

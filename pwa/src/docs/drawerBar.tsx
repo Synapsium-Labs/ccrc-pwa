@@ -7,8 +7,9 @@
 // value draws the lead and the tail and keys the drawer's line two on it; a head that reads `null` (the Docs page) draws what it
 // always drew. The screen's own `surface` prop stays the screen's (its reader mode, its outside door): no decision reads both.
 //
-// Below 600 px (`compact`, the head's own width class, which the caller passes: `DOCS_COMPACT_QUERY` is spelled once, in
-// DocsHead.tsx) Previous and Expand or Collapse draw an icon, each with its word as its accessible name and its title (D-9288), so
+// The lead and the tail read the context themselves and draw nothing without one, so a head form draws them unconditionally and
+// the Docs page's DOM is what it was. Below 600 px (`compact`, the head's own width class, which the drawer measures with
+// `DOCS_COMPACT_QUERY`, spelled once, in DocsHead.tsx, and hands over in the value) Previous and Expand or Collapse draw an icon, each with its word as its accessible name and its title (D-9288), so
 // the row keeps room for the page's label. Previous's glyph is a step back through the drawer's documents, never the head's
 // back chevron, which goes up a level. Close is the design system's close at every width. None of the three ever folds.
 //
@@ -25,6 +26,8 @@ export interface DrawerBar {
   readonly stop: { readonly at: 'rest' | 'expanded'; readonly toggle: () => void } | null;
   /** Closes the drawer. */
   readonly close: () => void;
+  /** Below the Docs compact width: Previous and Expand or Collapse draw icons. */
+  readonly compact: boolean;
 }
 
 /** `null`, the default, has one meaning: this head is not in the drawer. */
@@ -47,24 +50,26 @@ function BarButton(p: { readonly word: string; readonly icon: IconName; readonly
   );
 }
 
-/** Previous, the row's first control, drawn only while there is a document to go back to. */
-export function DrawerBarLead(p: { readonly bar: DrawerBar; readonly compact: boolean }): ReactNode {
-  const { previous } = p.bar;
-  if (previous === null) return null;
-  return <BarButton word={DRAWER_WORDS.previous} icon="undo-2" compact={p.compact} cls="docs-drawer-previous" onClick={previous} />;
+/** Previous, the row's first control, drawn only in the drawer and while there is a document to go back to. */
+export function DrawerBarLead(): ReactNode {
+  const bar = useDrawerBar();
+  if (bar === null || bar.previous === null) return null;
+  return <BarButton word={DRAWER_WORDS.previous} icon="undo-2" compact={bar.compact} cls="docs-drawer-previous" onClick={bar.previous} />;
 }
 
-/** Expand or Collapse, then Close, the row's last controls. Expand and Collapse are one button whose word changes, so a keyboard
- *  that pressed it keeps the focus on it. */
-export function DrawerBarTail(p: { readonly bar: DrawerBar; readonly compact: boolean }): ReactNode {
-  const { stop, close } = p.bar;
+/** Expand or Collapse, then Close, the row's last controls, drawn only in the drawer. Expand and Collapse are one button whose word
+ *  changes, so a keyboard that pressed it keeps the focus on it. */
+export function DrawerBarTail(): ReactNode {
+  const bar = useDrawerBar();
+  if (bar === null) return null;
+  const { stop, close } = bar;
   return (
     <span className="docs-drawer-tail">
       {stop !== null && (
         <BarButton
           word={stop.at === 'rest' ? DRAWER_WORDS.expand : DRAWER_WORDS.collapse}
           icon={stop.at === 'rest' ? 'maximize-2' : 'minimize-2'}
-          compact={p.compact} cls="docs-drawer-stop" onClick={stop.toggle}
+          compact={bar.compact} cls="docs-drawer-stop" onClick={stop.toggle}
         />
       )}
       <CloseButton label={DRAWER_WORDS.close} className="docs-drawer-close flex-none" onClick={close} />
