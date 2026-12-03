@@ -17,7 +17,7 @@
 - **The folder becomes a seventh section (N1).** The ledgers and task notes under `docs/superpowers/programs/` are not
   served today. The original reader design recorded that as a non-goal, and this spec reverses it. The Notes rows must
   open in place, so the folder becomes a seventh section, `programs`, behind a new capability word, `docs-sections-v3`.
-  No new ccd verb is needed for it. By search, it edits 18 source files and about 30 test files across waves 1 and 2 (§3.3). Ledgers take no
+  No new ccd verb is needed for it. By search, it edits 18 source files and about 30 test files in wave 1 (§3.3). Ledgers take no
   section comments in this delivery, and one predicate enforces that (N16).
 - **The two boxes may move in either order (N13).** The fleet box answers the seventh section only to a caller that
   asks for it, with an added argument on its three listing reads, and the server asks only behind the capability word.
@@ -227,7 +227,7 @@ therefore also serve the files.
 
 | Option | What it is | Places it touches | Verdict |
 |---|---|---|---|
-| A. A seventh section | `programs: 'docs/superpowers/programs'` in `DOC_SECTIONS`, its parity copy in ccd, and a new capability word | 18 source files and about 30 test files across waves 1 and 2, by search (§3.3). No new verb and no new route to open a file. Every Docs read, the tree view and `resolveDocRef` take it from the table | **Chosen** |
+| A. A seventh section | `programs: 'docs/superpowers/programs'` in `DOC_SECTIONS`, its parity copy in ccd, and a new capability word | 18 source files and about 30 test files in wave 1, by search (§3.3). No new verb and no new route to open a file. Every Docs read, the tree view and `resolveDocRef` take it from the table | **Chosen** |
 | B. Serve the folder only through the new read | A new ccd verb reads the ledger and lists the folder, and the server serves those bytes through the new route | A new verb with its capability, whitelist row and argv builder; a route that serves files beside the existing `file` route; and a page kind for a note that has no section, which reaches about 80 to 130 kind branches (§1.2) | Rejected: a second way to open a document |
 | C. Move ledgers into an existing section | For example under `plans/` | Every ledger, `ledgerPath`, the coordinator and worker skills, the ledger guard and every brief that names a ledger path | Rejected: a migration out of proportion |
 | D. A seventh section left out of listings | Option A plus a flag that keeps `programs` off the index and the project page | Option A, plus a second rule in the index and the project page | Rejected: a hidden section is a second mechanism. A ledger is a document of the repository like a spec |
@@ -458,8 +458,8 @@ construction, over a row that names another home.
 | 3 | The view lists the ledger and it opens only by a stat pin | `programme-unmeasured`, why `stat-pin` | "This branch's ledger is a draft Docs could not fingerprint, so it cannot be read for a list. Open the ledger itself." with a link to it |
 | 4 | The view lists the ledger and it opens nothing | `no-ledger`, why `opens-none`. No lookup, no redirect | "This branch lists the ledger, but it cannot be opened here ({reason})." |
 | 5 | Under `?ref=`, the view lacks the ledger and the default branch's listing has it | `no-ledger`, why `default-has`. No lookup, no redirect | "The default branch has this programme's ledger; this branch does not." with a link to the default view |
-| 6 | The ledger's own lookup names a branch, even if it was cut. Of several, the first with an address wins, as wave 88 picks | `no-ledger`, why `branch`, with the branch | One redirect, replacing the history entry, to the same address at `?ref=<branch>`. The redirect note says the list is shown from that branch (wave 88's note). When the branch is the ref already in view (its listing is older than the lookup), no redirect: "This branch has the ledger now. Refresh to list it." with Refresh. The page a redirect lands on is final: it never redirects again |
-| 7 | The lookup answers that the default branch carries the ledger (`default-carries`) | `no-ledger`, why `default-carries` | "The default branch has this ledger now. Refresh to list it." with Refresh |
+| 6 | The ledger's own lookup names a branch, even if it was cut. Of several, the first with an address wins, as wave 88 picks | `no-ledger`, why `branch`, with the branch | One redirect, replacing the history entry, to the same address at `?ref=<branch>`. The redirect note says the list is shown from that branch (wave 88's note). When the branch is the ref already in view (its listing is older than the lookup), no redirect: "This branch has the ledger now. Refresh to list it." with Refresh. A page reached by a redirect answers this row without redirecting again: "{branch} has this programme's ledger." with a link to the same address at that branch |
+| 7 | The lookup answers that the default branch carries the ledger (`default-carries`) | `no-ledger`, why `default-carries` | In the default view: "The default branch has this ledger now. Refresh to list it." with Refresh. Under a branch view: row 5's sentence, "The default branch has this programme's ledger; this branch does not.", with a link to the default view and no Refresh |
 | 8 | The lookup could not be measured (it failed, ran out, was cut and found nothing, or the box lacks `docs-where-v1`) | `programme-unmeasured`, with the lookup's word | "Could not check whether this programme has a ledger on another branch." with Retry |
 | 9 | Measured, uncut, none; the facts name a home in another project | `programme-elsewhere`, with that project | One redirect, replacing the entry, to the home project's address. The `?ref=` is dropped: a branch belongs to one project. A page reached by a redirect answers this row without redirecting again: "This programme lives in {project}." with a link to its address |
 | 10 | Measured, uncut, none; a row whose home is null or this project | `no-ledger`, why `none` | "{Name} has no ledger on the default branch yet, and no branch has one." |
@@ -566,7 +566,7 @@ does not list goes to its own lookup, whose `default-carries` reads the default 
 | 2 | `default` | The default branch's listing has it | Opens the default address |
 | 3 | `unchecked` | Neither listing has it, and it is past the bound of 8 lookups | Opens the default address. Wave 88's fallback decides at open |
 | 4 | `branch`, with the branch | The lookup names a branch that has it, even if the lookup was cut: a find wins over a cut. Of several, the first with an address, as wave 88 picks | Opens at `?ref=<branch>`, and is marked with the branch. When that branch is the ref in view (the view's listing is older than the lookup), it is marked "on this branch now; Refresh to list it" |
-| 5 | `default-carries` | The lookup answers that a fresh read of the default branch has it | Opens the default address, marked "on the default branch; Refresh to list it" |
+| 5 | `default-carries` | The lookup answers that a fresh read of the default branch has it | Opens the default address, marked "on the default branch; Refresh to list it" in the default view, and "on the default branch" alone under a branch view |
 | 6 | `nowhere` | The lookup measured every branch, uncut, and none has it | Switched off, with the reason |
 | 7 | `unmeasured`, with the failure word | The lookup failed, ran out, or was cut with no find; or, under `?ref=`, the default branch's listing could not be read, and then no lookup is made | Opens the default address, marked "could not be checked" |
 
@@ -688,7 +688,7 @@ all the passes together is at most 9 steps per character plus 2 per line. The te
 bound on
 each input below, and pin linearity too: each hostile input's count at 2 MiB is at most 2.1 times its count at 1 MiB.
 
-| Input | Size | Steps per character (a prototype of the first four passes) | Time (recorded, not pinned) |
+| Input | Size | Steps per character (a prototype of the state check, the next-tables, the backtick runs and the link pass) | Time (recorded, not pinned) |
 |---|---|---|---|
 | `*a_` repeated | 2 MiB | at most 4.0 | 20 ms |
 | `[a](` repeated | 2 MiB | at most 4.0 | 33 ms |
@@ -712,7 +712,7 @@ programmeDocSet({
   slug,
   references,                 // the scanner's output, which the route memoises by blob in the default view
   viewListing,                // entries of the view, with the drafts facts entryView needs
-  defaultListing,             // the default branch's committed entries (the same array in the default view)
+  defaultListing,             // the default branch's committed entries (the same array in the default view), or 'unmeasured' under a branch view when it could not be read
   pin: { specPath } | 'not-needed-yet' | 'unmeasured' | 'none',
 }) -> { entries, groups, count, keyFrom, pinNeeded, absent, dropped, bounded }
 ```
@@ -781,7 +781,7 @@ owner, in C5.
 | Wiring the facts function into the Docs plugin | `server/src/server.ts`, through `composeDocs`, beside the Docs settings functions | L4 | K |
 | The route: parse, gate, cache, flight, the split, the scan, the decision and the lookups | `server/src/docs/routes.ts` | L4 | C9 |
 | The client method | `pwa/src/lib/api.ts` | L3 | K |
-| `programmePageOf`, the rows' words, `no-programme-route` | `pwa/src/docs/programmeList.ts` (new) | L1 | C9 |
+| `programmePageOf`, the rows' words, `no-programme-route` | `pwa/src/docs/programmeList.ts` (new; wave 2 creates it with the sentences of §4.3's arms and `no-programme-route`, and wave 3 adds `programmePageOf` and the rows' words) | L1 | C9 |
 | The list view | `pwa/src/docs/ProgrammeListView.tsx` (new), mounted by `DocsScreen` | L4 | C9 |
 
 The two new server files each take an L1 role in both copies of `DOCS_RING_ROLES`
@@ -850,8 +850,10 @@ drawn by the tree view's rows, so there is one row renderer.
 - **A row whose `onDefault` is `no`** carries the badge "not on the default branch" in any view, a `list-ref` row
   included, and still opens as its `where` word says. Beside it, a `branch` row carries "on {branch}" and opens at that
   branch's `?ref=`; an `unchecked` row opens the default address, where wave 88's fallback takes over; an `unmeasured`
-  row adds "other branches could not be checked". A switched-off row's note says the same in its own words. A
-  `default-carries` row (`onDefault` `yes`) carries "on the default branch; Refresh to list it".
+  row adds "other branches could not be checked". A switched-off row's note says the same in its own words. A `branch`
+  row whose branch is the ref in view carries "on this branch now; Refresh to list it" in place of "on {branch}", as
+  `where` word 4 says. A `default-carries` row (`onDefault` `yes`) carries "on the default branch; Refresh to list it"
+  in the default view, and "on the default branch" alone under a branch view.
 - **When `onDefault` is `unmeasured`**, the row carries no such mark, and the list says once, under the count: "The
   default branch could not be read, so rows are not compared with it."
 - **A switched-off row** (`nowhere`) is `docs-row docs-row-off` with its note: "Not on any branch of this repository."
@@ -991,8 +993,8 @@ the reader's. The card's own work is the desktop polish programme's, after wave 
 | Wave | What lands | What it proves |
 |---|---|---|
 | 1. The seventh section | The `DOC_SECTIONS` row and the table of section words; `--sections v3` on the three listing reads, their builders and flight keys, and the index cache's key; `docSectionTakesComments` and its three askers; `DOCS_SECTION_GATED` by word, asked by the project reads and the outside-folder file reads; ccd's parity line, `docs-sections-v3` and doctor's list; the Settings sentence; every file and test of §3.3; the three older specs' dated amendment lines (§3.3) and this design's task note, `docs/superpowers/programs/native-docs-reader/w94-programme-documents-design.md` | The four box pairings, each by a test: an old server over a new fleet box (a new ccd without the argument lists, counts and walks exactly the six, so every entry passes the old server's section check); a new server over an old fleet box (no `docs-sections-v3`, so the builders add no argument and `programs` answers `unsupported`), and the same over an old fleet box with outside folders, where a folder's `programs` file answers `unsupported` for show, prepare and range, never `bad-section`; new over new (the argument is sent, and a ledger and a task note open on the Docs page); old over old (today's tests, unchanged). The parity test is green. A `programs` path is refused `section-no-comments` (400) at the destination read and the send, and `commentOffer` offers nothing on a ledger page, with a mutation-table row that goes red when any of the three stops asking. An operator item with a code-host link to a ledger is refused `outside-doc-link`, by a test, as one line of this row |
-| 2. The read | L0 types, caps and the six words; `docsLookupPlace`, with the where route's parser calling it; `docTitle` moved to L0 and `isListedDocument`; `PROGRAMME_TEMPLATE_SLUG`; the scanner; `programmeDocSet`; the facts port, its read and its wiring; the route, its census rows, its mask-exempt row, flight and cache; the six words' rows in `DOCS_FAILURE_HTTP` (`server/src/docs/policy.ts`) and `DOCS_FAILURE_SENTENCE` (`pwa/src/docs/docsText.ts`), with §4.3's arms in `programmeList.ts`; `no-programme-route`; both copies of `DOCS_RING_ROLES` | Every rule of §1.3 is pinned as a case of the pure decision, with the span table of §5.4. The scanner's step bound is pinned on every input of §5.4's table, the every-pass row included, and its ratio at two sizes. Every row of §4.3 is pinned in order, each failure word apart, and each `where` word in its order, a find over a cut included, and each `onDefault` word, a failed default listing under `?ref=` included. A leading `-` in a slug, an entry and a pin answers a word and never throws. Both views are pinned through `entryView`, a deleted, a stat-pinned and an unopenable draft ledger included, and no answer redirects to the ref in view. The lookup bound is pinned. The build's worker measures the no-row count of §1.2 through the server's own read and records it |
-| 3. The list | `programmePageOf` with the listing, `ProgrammeListView`, the words, the bar's name, the drawer's focus record | Jsdom cases for each `where` word and each `onDefault` mark (a `list-ref` row not on the default branch included), each row of §4.3 and each state of §6.3, a folder with notes and no ledger, and the template's name. A browser run at 1280, 900 and 390 px in the drawer and on the page: open a row, then Previous back to the list with focus on that row, in the drawer |
+| 2. The read | L0 types, caps and the six words; `docsLookupPlace`, with the where route's parser calling it; `docTitle` moved to L0 and `isListedDocument`; `PROGRAMME_TEMPLATE_SLUG`; the scanner; `programmeDocSet`; the facts port, its read and its wiring; the route, its census rows, its mask-exempt row, flight and cache; the six words' rows in `DOCS_FAILURE_HTTP` (`server/src/docs/policy.ts`) and `DOCS_FAILURE_SENTENCE` (`pwa/src/docs/docsText.ts`), with §4.3's arms in `programmeList.ts`, which this wave creates with those sentences and `no-programme-route`; both copies of `DOCS_RING_ROLES` | Every rule of §1.3 is pinned as a case of the pure decision, with the span table of §5.4. The scanner's step bound is pinned on every input of §5.4's table, the every-pass row included, and its ratio at two sizes. Every row of §4.3 is pinned in order, each failure word apart, and each `where` word in its order, a find over a cut included, and each `onDefault` word, a failed default listing under `?ref=` included. A leading `-` in a slug, an entry and a pin answers a word and never throws. Both views are pinned through `entryView`, a deleted, a stat-pinned and an unopenable draft ledger included, and no answer redirects to the ref in view. The lookup bound is pinned. The build's worker measures the no-row count of §1.2 through the server's own read and records it |
+| 3. The list | `programmePageOf` with the listing and the rows' words, added to wave 2's `programmeList.ts`; `ProgrammeListView`, the words, the bar's name, the drawer's focus record | Jsdom cases for each `where` word and each `onDefault` mark (a `list-ref` row not on the default branch included), each row of §4.3 and each state of §6.3, a folder with notes and no ledger, and the template's name. A browser run at 1280, 900 and 390 px in the drawer and on the page: open a row, then Previous back to the list with focus on that row, in the drawer |
 | 4. The hand-over | `programmeKeyDocs`, and a note for the desktop polish coordinator with the interface of §7 and the operator's instruction-file line | The helper's cases. The card's own wave proves the card |
 
 **No box order is needed (N13).** An older server refuses a listing that names a section it does not know (§1.1), and
