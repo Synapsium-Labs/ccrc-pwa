@@ -272,10 +272,20 @@ cat > "$HOME/seen-stdin"
 ${tail}
 `, { mode: 0o755 });
 };
-const KIT_RUN_ARGS = (): string[] => [CCD, 'kit-run', '--kit', PLAIN, '--wrapper', 'claude-a', '--workdir', WORK()];
-const kitRun = (input = '', extraEnv: Record<string, string> = {}): { code: number; stderr: string } => {
-  const r = spawnSyncGroup('bash', KIT_RUN_ARGS(), {
-    env: { ...ghContainedEnv(h.home, h.env(), { systemd: true, tmux: true, net: true }), ...extraEnv }, cwd: h.home, encoding: 'utf8', timeout: 60_000, input,
+/** The three ways bash may run kit-run's wait loop: its default mode, `bash --posix`, and POSIXLY_CORRECT in the environment
+ *  (review 4683 B2: POSIX mode forgets a status once a `wait` gave it out). */
+interface BashMode { name: string; flags: string[]; env: Record<string, string> }
+const MODES: BashMode[] = [
+  { name: 'default', flags: [], env: {} },
+  { name: '--posix', flags: ['--posix'], env: {} },
+  { name: 'POSIXLY_CORRECT', flags: [], env: { POSIXLY_CORRECT: '1' } },
+];
+const DEFAULT_MODE = MODES[0]!;
+const KIT_RUN_ARGS = (m: BashMode = DEFAULT_MODE): string[] => [...m.flags, CCD, 'kit-run', '--kit', PLAIN, '--wrapper', 'claude-a', '--workdir', WORK()];
+const kitRunEnv = (m: BashMode = DEFAULT_MODE): NodeJS.ProcessEnv => ({ ...ghContainedEnv(h.home, h.env(), { systemd: true, tmux: true, net: true }), ...m.env });
+const kitRun = (input = '', extraEnv: Record<string, string> = {}, m: BashMode = DEFAULT_MODE): { code: number; stderr: string } => {
+  const r = spawnSyncGroup('bash', KIT_RUN_ARGS(m), {
+    env: { ...kitRunEnv(m), ...extraEnv }, cwd: h.home, encoding: 'utf8', timeout: 60_000, input,
   });
   return { code: r.status ?? -1, stderr: r.stderr ?? '' };
 };
@@ -310,9 +320,12 @@ describe('a hand run (ccd kit-run) mints its own credential, and it ends with th
     expect(/digest=([0-9a-f]{64})/.exec(seen('record'))![1] === sha(value), 'digest matches').toBe(true);
   });
 
-  it('the launcher\'s exit status is kit-run\'s own (7 gives 7), and the pair still goes', () => {
+  it.each(MODES)('the launcher\'s exit status is kit-run\'s own (7 gives 7, 127 gives 127), and the pair still goes ($name)', (m) => {
     launcher('exit 7');
-    expect(kitRun().code).toBe(7);
+    expect(kitRun('', {}, m).code).toBe(7);
+    expect(handPairs()).toEqual([]);
+    launcher('exit 127');
+    expect(kitRun('', {}, m).code).toBe(127);
     expect(handPairs()).toEqual([]);
   });
 
@@ -333,12 +346,12 @@ describe('a hand run (ccd kit-run) mints its own credential, and it ends with th
     expect(mask & 0b110n, 'SIGINT and SIGQUIT are not ignored, as an exec would leave them').toBe(0n);
   });
 
-  it('a SIGTERM sent to the kit-run process alone reaches the launcher; the status is the launcher\'s; the pair goes', async () => {
+  it.each(MODES)('a SIGTERM sent to the kit-run process alone reaches the launcher; the status is the launcher\'s; the pair goes ($name)', async (m) => {
     launcher(`trap 'echo term > "$HOME/got-term"; exit 0' TERM
 echo $PPID > "$HOME/kit-run-pid"
 while :; do sleep 0.1; done`);
-    const child = spawn('bash', KIT_RUN_ARGS(), {
-      env: ghContainedEnv(h.home, h.env(), { systemd: true, tmux: true, net: true }), cwd: h.home, stdio: ['ignore', 'ignore', 'pipe'], detached: true,
+    const child = spawn('bash', KIT_RUN_ARGS(m), {
+      env: { ...ghContainedEnv(h.home, h.env(), { systemd: true, tmux: true, net: true }), ...m.env }, cwd: h.home, stdio: ['ignore', 'ignore', 'pipe'], detached: true,
     });
     const done = new Promise<number | null>((res) => child.on('exit', (code) => res(code)));
     try {
@@ -355,9 +368,9 @@ while :; do sleep 0.1; done`);
 
   /** Starts kit-run in a process group of its own (as a terminal's foreground job), waits until the launcher has written
    *  kit-run's pid, and hands back the child and its exit. */
-  const startKitRun = async (): Promise<{ child: ReturnType<typeof spawn>; done: Promise<number | null> }> => {
-    const child = spawn('bash', KIT_RUN_ARGS(), {
-      env: ghContainedEnv(h.home, h.env(), { systemd: true, tmux: true, net: true }), cwd: h.home, stdio: ['ignore', 'ignore', 'pipe'], detached: true,
+  const startKitRun = async (m: BashMode = DEFAULT_MODE): Promise<{ child: ReturnType<typeof spawn>; done: Promise<number | null> }> => {
+    const child = spawn('bash', KIT_RUN_ARGS(m), {
+      env: { ...ghContainedEnv(h.home, h.env(), { systemd: true, tmux: true, net: true }), ...m.env }, cwd: h.home, stdio: ['ignore', 'ignore', 'pipe'], detached: true,
     });
     const done = new Promise<number | null>((res) => child.on('exit', (code) => res(code)));
     const pidFile = dir('kit-run-pid');
@@ -370,12 +383,12 @@ while :; do sleep 0.1; done`);
     return fs.existsSync(f);
   };
 
-  it('review 4677 F1: a Ctrl-C (SIGINT to the whole foreground group) leaves kit-run and the launcher running, and the pair standing', async () => {
+  it.each(MODES)('review 4677 F1: a Ctrl-C (SIGINT to the whole foreground group) leaves kit-run and the launcher running, and the pair standing ($name)', async (m) => {
     launcher(`trap 'echo int > "$HOME/got-int"' INT
 echo $PPID > "$HOME/kit-run-pid"
 while [ ! -e "$HOME/release" ]; do sleep 0.1; done
 exit 5`);
-    const { child, done } = await startKitRun();
+    const { child, done } = await startKitRun(m);
     try {
       process.kill(-child.pid!, 'SIGINT');   // the group, as the terminal sends it
       expect(await waitFor(dir('got-int')), 'the launcher saw the SIGINT').toBe(true);
@@ -391,11 +404,11 @@ exit 5`);
     } finally { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } }
   }, 40_000);
 
-  it('review 4677 F4: a launcher that exits 0 at once on the forwarded SIGTERM gives kit-run status 0, never 143', async () => {
+  it.each(MODES)('review 4677 F4: a launcher that exits 0 at once on the forwarded SIGTERM gives kit-run status 0, never 143 ($name)', async (m) => {
     launcher(`trap 'exit 0' TERM
 echo $PPID > "$HOME/kit-run-pid"
 while :; do :; done`);
-    const { child, done } = await startKitRun();
+    const { child, done } = await startKitRun(m);
     try {
       process.kill(child.pid!, 'SIGTERM');   // kit-run alone; it forwards the signal
       const code = await Promise.race([done, new Promise<'hung'>((r) => setTimeout(() => r('hung'), 20_000))]);
@@ -412,18 +425,19 @@ while :; do :; done`);
     expect(handPairs()).toEqual([]);
   });
 
-  it('review 4683: a SIGHUP sent to kit-run alone reaches the launcher; the pair stands while it lives; the status is its own', async () => {
+  it.each(MODES)('review 4683: a SIGHUP sent to kit-run alone reaches the launcher; the pair stands while it lives; the status is its own ($name)', async (m) => {
     launcher(`trap 'echo hup > "$HOME/got-hup"' HUP
 echo $PPID > "$HOME/kit-run-pid"
 while [ ! -e "$HOME/release" ]; do sleep 0.1; done
 exit 6`);
-    const { child, done } = await startKitRun();
+    const { child, done } = await startKitRun(m);
     try {
       process.kill(child.pid!, 'SIGHUP');   // the process alone, never its group
       expect(await waitFor(dir('got-hup')), 'the launcher saw the SIGHUP').toBe(true);
       await new Promise((r) => setTimeout(r, 300));
       expect(child.exitCode, 'kit-run is still running after the SIGHUP').toBeNull();
       expect(child.signalCode, 'kit-run was not ended by the SIGHUP').toBeNull();
+      expect(() => process.kill(child.pid!, 0), 'kit-run\'s process still exists (review 4690 W3)').not.toThrow();
       expect(handPairs().length, 'the value and the record still stand while the launcher runs').toBe(2);
       fs.writeFileSync(dir('release'), '');
       const code = await Promise.race([done, new Promise<'hung'>((r) => setTimeout(() => r('hung'), 20_000))]);
@@ -431,6 +445,100 @@ exit 6`);
       expect(handPairs(), 'the pair goes when the launcher ends').toEqual([]);
     } finally { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } }
   }, 40_000);
+
+  it.each(MODES)('review 4690 A2: a launcher that exits 127 after an earlier forwarded SIGTERM gives 127, never the signal\'s 143 ($name)', async (m) => {
+    launcher(`trap 'echo term > "$HOME/got-term"' TERM
+echo $PPID > "$HOME/kit-run-pid"
+while [ ! -e "$HOME/release" ]; do sleep 0.1; done
+exit 127`);
+    const { child, done } = await startKitRun(m);
+    try {
+      process.kill(child.pid!, 'SIGTERM');   // kit-run alone; it forwards the signal, which the launcher survives
+      expect(await waitFor(dir('got-term')), 'the launcher saw the SIGTERM').toBe(true);
+      fs.writeFileSync(dir('release'), '');
+      const code = await Promise.race([done, new Promise<'hung'>((r) => setTimeout(() => r('hung'), 20_000))]);
+      expect(code, 'the status is the launcher\'s own 127').toBe(127);
+      expect(handPairs()).toEqual([]);
+    } finally { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } }
+  }, 40_000);
+
+  // Review 4690 A1: two trapped signals that come together. A trapped signal that arrives just after a `wait` returned leaves
+  // bash's wait-interrupt flag set, and the NEXT `wait` returns 128+n at once while the launcher still runs; a loop that took
+  // that as the launcher's status ended kit-run early, its pair removed under a live launcher. Each run here sends kit-run
+  // alone two signals back to back (two `process.kill` calls) while a launcher that ignores both sleeps a second and exits 4.
+  // The window is a few tens of microseconds wide and moves with the box: measured on bash 5.3.9 against the loop before the
+  // fix, two calls with no gap at all met it in 0 to 1 run of 25, a busy-wait of 10 to 30 µs between them in 2 to 19 of 25 on
+  // one box, and 30 to 50 µs on another. So the runs cycle through gaps of 0, 15, 30, 50 and 75 µs. Every run must find
+  // kit-run alive with its pair standing just after the signals, then exit 4 with the pair gone.
+  const TWO_SIGNAL_RUNS = 25;
+  const TWO_SIGNAL_GAPS_US = [0, 15, 30, 50, 75];
+  const TWO_SIGNAL_BATCH = TWO_SIGNAL_GAPS_US.length;
+  const twoSignalsOnce = async (m: BashMode, s1: NodeJS.Signals, s2: NodeJS.Signals, gapUs: number): Promise<string> => {
+    const child = spawn('bash', KIT_RUN_ARGS(m), {
+      env: { ...ghContainedEnv(h.home, h.env(), { systemd: true, tmux: true, net: true }), ...m.env }, cwd: h.home, stdio: ['ignore', 'ignore', 'ignore'], detached: true,
+    });
+    const done = new Promise<number | null>((res) => child.on('exit', (code) => res(code)));
+    try {
+      // The launcher names its run by kit-run's pid (its parent), so runs in one fixture HOME never read each other's file.
+      const idFile = dir('pids', String(child.pid));
+      for (let i = 0; i < 1500 && !fs.existsSync(idFile); i++) await new Promise((r) => setTimeout(r, 20));
+      if (!fs.existsSync(idFile)) return 'the launcher never started';
+      const hid = fs.readFileSync(idFile, 'utf8').trim();
+      const pairOf = (): number => [credFile(hid), path.join(runDir(), `${hid}.launchcred`)].filter((f) => fs.existsSync(f)).length;
+      process.kill(child.pid!, s1);
+      const t0 = process.hrtime.bigint();
+      while (process.hrtime.bigint() - t0 < BigInt(gapUs * 1000)) { /* the gap, as a busy-wait: a timer is far coarser */ }
+      process.kill(child.pid!, s2);
+      await new Promise((r) => setTimeout(r, 150));
+      const alive = child.exitCode === null && child.signalCode === null;
+      const standing = pairOf();
+      const code = await Promise.race([done, new Promise<'hung'>((r) => setTimeout(() => r('hung'), 20_000))]);
+      return `gap=${gapUs}us alive=${alive} pair=${standing} code=${code} after=${pairOf()}`;
+    } finally { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } }
+  };
+  const TWO_SIGNAL_CASES = MODES.flatMap((m) => ([['SIGTERM', 'SIGHUP'], ['SIGTERM', 'SIGTERM']] as const).map(([s1, s2]) => ({ m, s1, s2, name: `${s1} then ${s2}, ${m.name}` })));
+  it.each(TWO_SIGNAL_CASES)(`review 4690 A1: two signals back to back to kit-run alone, ${TWO_SIGNAL_RUNS} runs: the status is the launcher's own 4 and the pair stands until it ends ($name)`, async ({ m, s1, s2 }) => {
+    launcher(`trap '' TERM HUP
+mkdir -p "$HOME/pids"; printf '%s' "$CCRC_LAUNCH_ID" > "$HOME/pids/$PPID.tmp"; mv "$HOME/pids/$PPID.tmp" "$HOME/pids/$PPID"
+sleep 1
+exit 4`);
+    const results: string[] = [];
+    for (let i = 0; i < TWO_SIGNAL_RUNS; i += TWO_SIGNAL_BATCH) {
+      results.push(...await Promise.all(TWO_SIGNAL_GAPS_US.slice(0, TWO_SIGNAL_RUNS - i).map((g) => twoSignalsOnce(m, s1, s2, g))));
+    }
+    const want = 'alive=true pair=2 code=4 after=0';
+    expect(results.length).toBe(TWO_SIGNAL_RUNS);
+    expect(results.filter((r) => !r.endsWith(` ${want}`)), `of ${TWO_SIGNAL_RUNS} runs, these were not "${want}"`).toEqual([]);
+  }, 180_000);
+
+  it('_kit_run_bash_ok answers 0 for bash 5.1 or later and 1 below (kit-run\'s `wait -p` floor)', () => {
+    const rc = (maj: number, min: number): string => h.sh(`_kit_run_bash_ok ${maj} ${min}; printf %s $?`);
+    expect([[4, 4], [5, 0]].map(([a, b]) => rc(a!, b!)), 'below 5.1').toEqual(['1', '1']);
+    expect([[5, 1], [5, 3], [6, 0]].map(([a, b]) => rc(a!, b!)), '5.1 or later').toEqual(['0', '0', '0']);
+  });
+
+  it('below the floor kit-run refuses kit-run-bash-too-old before it writes anything (the real verb, its version check stubbed to fail)', () => {
+    // BASH_VERSINFO is read-only, so the honest stand-in for an old bash is the real cmd_kit_run, sourced, with only its
+    // version check answering 1. A sweepable old record planted beforehand must survive: the refusal comes before the sweep.
+    launcher();
+    fs.mkdirSync(runDir(), { recursive: true });
+    const old = path.join(runDir(), 'hand-000000000001.launchcred');
+    fs.writeFileSync(old, 'x');
+    const t = new Date(Date.now() - 30 * 86_400_000);
+    fs.utimesSync(old, t, t);
+    const before = fs.readdirSync(runDir());
+    const args = KIT_RUN_ARGS().slice(2).map((a) => `'${a}'`).join(' ');
+    const r = spawnSyncGroup('bash', ['-c', 'a_src=$A_SRC a_snip=$A_SNIP; unset A_SRC A_SNIP; source "$a_src"; eval "$a_snip"'], {
+      env: ghContainedEnv(h.home, { ...h.env(), A_SRC: CCD, A_SNIP: `_kit_run_bash_ok() { return 1; }; cmd_kit_run ${args}` }, { systemd: true, tmux: true, net: true }),
+      cwd: h.home, encoding: 'utf8', timeout: 60_000,
+    });
+    expect(r.status, r.stderr).not.toBe(0);
+    expect(r.stderr).toContain('kit-run-bash-too-old');
+    expect(r.stderr).toMatch(/bash 5\.1 or later/);
+    expect(fs.readdirSync(runDir()), 'nothing written or swept under kit/run').toEqual(before);
+    expect(fs.existsSync(credDir()), 'no kit/cred').toBe(false);
+    expect(fs.existsSync(dir('seen-id')), 'no launcher ran').toBe(false);
+  });
 
   it('a refused hand run (a package not in the store) writes no credential', () => {
     launcher();

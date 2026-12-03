@@ -26676,6 +26676,7 @@ _advisor_spawn_compose() {   # id launchflags -> sets ADVISOR_SPAWN_FLAGS; write
 # exists and the workdir is not under HOME. A profile that keeps its own setting sources (the Overlord's) takes neither: it never loads
 # a lane's instructions file today, so its kit launch does not either (review 4574 F1).
 KIT_STORE_DIR="$HOME/.ccrc/kit"
+KIT_REMOTE_HOSTS=" mcp.atlassian.com mcp.figma.com "   # the remote OAuth MCP services' hosts (`KIT_REMOTE_SERVICES`, shared/gateway.ts; held equal by kit-remote-hosts-parity.test.ts): the only hosts `kit-homes`' `mcpSignIns` ever names (`_kit_signins`), so a home's other MCP hosts never leave it
 KIT_SERVICE_ENTRIES=" ccrc-linear=builtin ccrc-atlassian=builtin "   # the gateway services' built-in entries (`GATEWAY_SERVICES`, shared/gateway.ts; held equal by kit-pin-compose-parity.test.ts): ccrc's own, no directory in the store, so no `--plugin-dir` and never `package-absent`; `builtin` in the digest is `ccrc`'s alone
 KIT_RECORD_WORDS="package-absent ccrc-package-absent lane-env-unreadable route-kit-malformed kit-pin-mismatch kit-pin-unreadable kit-pin-missing kit-vocab-unavailable kit-settings-unmergeable kit-flags-conflict home-instructions-dropped home-instructions-unreadable launch-credential-unwritten"   # `KIT_LAUNCH_WORDS` (shared/kit.ts), the words a pin's `record` may carry beside `ok`; held equal by kit-pin-compose-parity.test.ts
 KIT_INSTRUCTIONS_HEADER="Contents of the lane's CLAUDE.md (user's private global instructions for all projects):"   # the label a lane's own instructions file had while the user source was on (Kit W3, M8); the copy's first line
@@ -45936,6 +45937,8 @@ cmd_kit_homes() {   # --all
   # event and the first 12 hex of the sha256 of its command string; ccd does not decide whose it is (the server compares).
   # `ccrcSkills` lists which of a home's skills are ccrc's own: those the installed ccrc package names (Kit W2, names only),
   # and `ccrcPackage` says what that package is (`_kit_ccrc_package`), once for the whole census.
+  # `mcpSignIns` (Kit W5) lists the remote MCP services a home is signed in to, as hosts on ccd's own list (`KIT_REMOTE_HOSTS`)
+  # only: `_kit_signins` is the one read here that opens a login file, and no token, other host or URL path leaves it.
   # Walks the roster as `_docs_folder_py` does. A part that is not there is `absent`, one that cannot be read `unreadable`,
   # one that read but is not the expected shape `malformed`; none stops another part or another home.
   [[ $# -eq 1 && "${1-}" == --all ]] || die "usage: ccd kit-homes --all"
@@ -46003,6 +46006,8 @@ cmd_kit_run() {   # --kit <v1:live:plain:…> --wrapper <lane> --workdir <dir>
   # only so a SIGTERM or SIGHUP sent to this process alone reaches it: bash runs a trap only after a FOREGROUND child ends, so
   # those two are forwarded while `wait` stands; a Ctrl-C reaches the whole group, the launcher with it, and is not forwarded (it
   # would arrive twice). A SIGKILL of this process leaves the pair standing: the sweep below takes it after 8 days.
+  # IT NEEDS BASH 5.1 OR LATER, for `wait -p` (the wait loop below); the box floor elsewhere is older, but a hand run is this
+  # verb's only caller, so below 5.1 it refuses `kit-run-bash-too-old` before it writes anything (`_kit_run_bash_ok`).
   # THE PERSON'S, NEVER A SESSION'S: it refuses inside a Claude Code session (`CLAUDECODE` set), as `ccrc auth` does, and a
   # dispatched child is refused it by its deny file (`CHILD_SCOPE_DENY_CCD_VERBS`, shared/api.ts) and the hook's child arm. A
   # speed bump, not a wall (`env -u CLAUDECODE` runs past it).
@@ -46014,6 +46019,8 @@ cmd_kit_run() {   # --kit <v1:live:plain:…> --wrapper <lane> --workdir <dir>
   # not make that promise: its `mkdir -p` follows a link standing at `$REG/kit/run` or `$REG/kit`, which no session may write.
   # Legitimately a second cleaner beside `_reg_purge`: that one is keyed by a registry row, which a hand run never has.
   [[ -z "${CLAUDECODE:-}" ]] || die "kit-run-operator-only: a Claude Code session may not start a hand run; nothing was written"
+  _kit_run_bash_ok "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}" \
+    || die "kit-run-bash-too-old: a hand run needs bash 5.1 or later (this is bash ${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}); run it under bash 5.1 or later (first on PATH); nothing was written"
   local kit="" wrapper="" workdir="" cv="" hid="" f list="" run="$REG/kit/run"
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -46047,28 +46054,39 @@ cmd_kit_run() {   # --kit <v1:live:plain:…> --wrapper <lane> --workdir <dir>
   _kit_cred_mint "$hid" "$list" || die "kit-run: kit refused: launch-credential-unwritten; nothing was launched"
   # The two literal paths, fixed into the trap now (the trap may run after this function's locals are gone).
   trap "rm -f -- $(printf '%q %q' "$REG/kit/cred/$hid" "$run/$hid.launchcred")" EXIT
-  # The traps read these two globals, so neither is ever a value from the person's environment (review 4683 B6). A trapped
-  # signal sets KIT_RUN_SIG, which tells the wait loop below that its `wait` was cut short rather than given a status.
-  unset KIT_RUN_PID KIT_RUN_SIG
-  trap 'KIT_RUN_SIG=1; [[ -z "${KIT_RUN_PID-}" ]] || kill -TERM "$KIT_RUN_PID" 2>/dev/null' TERM
-  trap 'KIT_RUN_SIG=1; [[ -z "${KIT_RUN_PID-}" ]] || kill -HUP "$KIT_RUN_PID" 2>/dev/null' HUP
-  trap 'KIT_RUN_SIG=1' INT   # the terminal's Ctrl-C reached the launcher too: wait for it
+  # The traps read KIT_RUN_PID and the wait loop reads KIT_RUN_DONE, so neither is ever a value from the person's
+  # environment (review 4683 B6): both are cleared before the traps are set.
+  unset KIT_RUN_PID KIT_RUN_DONE
+  trap '[[ -z "${KIT_RUN_PID-}" ]] || kill -TERM "$KIT_RUN_PID" 2>/dev/null' TERM
+  trap '[[ -z "${KIT_RUN_PID-}" ]] || kill -HUP "$KIT_RUN_PID" 2>/dev/null' HUP
+  trap ':' INT   # the terminal's Ctrl-C reached the launcher too: wait for it
   cd -- "$workdir" || die "kit-run: cannot enter the workdir"
   # The flags are ccd's own composition, single-quoted for a shell command line as the spawn line splices them.
   ( trap - INT QUIT; eval "CCRC_LAUNCH_ID=\$hid exec \"\$WRAPPER_DIR/\$wrapper\" $KIT_SPAWN_FLAGS" ) 0<&0 &
   KIT_RUN_PID=$!
-  # The launcher's own status (review 4677 F4, 4683 B2): a `wait` a trapped signal cut short is followed by another, which
-  # returns the status bash saved for the launcher if it has ended meanwhile; a `wait` that returned with no signal is the
-  # launcher's status and ends the loop. Only a repeat `wait` may meet a launcher already waited for (a signal that came as
-  # it ended), and its 127 then, under `bash --posix` or POSIXLY_CORRECT, keeps the status the first one returned.
-  local rc r again=
+  # The launcher's own status (review 4677 F4, 4683 B2, 4690 A1 to A3). `wait -p` names the job whose status it returns, so
+  # bash itself says whether a return is a status: KIT_RUN_DONE set is the launcher's status, which ends the loop, whatever its
+  # value (127 included); unset, the `wait` returned with no status (a trapped signal cut it short, 128+n, or bash's
+  # wait-interrupt flag, left set by a signal that came just after an earlier `wait` returned, made it return at once while
+  # the launcher still runs), and the loop waits again. A status bash saved for a launcher that ended meanwhile is returned by
+  # that next `wait`, with KIT_RUN_DONE set, in every mode. Unset with 127 is bash saying it holds no status for the launcher
+  # any more: a set KIT_RUN_DONE has always ended the loop first, so this is only a status bash dropped itself, which was
+  # measured under `bash --posix` and POSIXLY_CORRECT when a signal came within about 10 ms of the launcher's exit
+  # (3 and 4 runs of 200; none of 200 in the default mode). The loop then ends with the last cut-short 128+n, the nearest
+  # status it has, never a spin. The traps set no flag for the loop to read.
+  local rc=127 r
   while :; do
-    KIT_RUN_SIG=; wait "$KIT_RUN_PID" 2>/dev/null; r=$?
-    [[ -n "$again" && "$r" -eq 127 ]] || rc=$r
-    [[ -n "$KIT_RUN_SIG" ]] || break
-    again=1
+    unset KIT_RUN_DONE; wait -p KIT_RUN_DONE "$KIT_RUN_PID" 2>/dev/null; r=$?
+    [[ -z "${KIT_RUN_DONE-}" ]] || { rc=$r; break; }
+    [[ "$r" -ne 127 ]] || break
+    rc=$r
   done
   exit "$rc"
+}
+
+_kit_run_bash_ok() {   # major minor -> rc 0 for bash 5.1 or later (kit-run's `wait -p`), 1 below
+  [[ "${1-}" =~ ^[0-9]+$ && "${2-}" =~ ^[0-9]+$ ]] || return 1
+  (( 10#$1 > 5 || ( 10#$1 == 5 && 10#$2 >= 1 ) ))
 }
 
 _kit_present() {   # path -> rc 0 there, 1 absent, 2 unmeasured (its parent cannot be searched: absent is not a guess)
@@ -46077,14 +46095,36 @@ _kit_present() {   # path -> rc 0 there, 1 absent, 2 unmeasured (its parent cann
   return 1
 }
 
-_kit_json() {   # file default-json jq-program -> _KIT_ST (read|absent|unreadable|malformed) and _KIT_V (the program's one value, else the default)
+_kit_json() {   # file default-json jq-program [jq-option...] -> _KIT_ST (read|absent|unreadable|malformed) and _KIT_V (the program's one value, else the default)
   local f="$1"; _KIT_V="$2"
   _kit_present "$f"
   case $? in 1) _KIT_ST=absent; return 0 ;; 2) _KIT_ST=unreadable; return 0 ;; esac
   if [[ ! -f "$f" ]] || ! { : < "$f"; } 2>/dev/null; then _KIT_ST=unreadable; return 0; fi
   local out
-  # A file holds exactly ONE JSON document: none, or two (`{} {}`), is `malformed`, never two lines in the value.
-  if out=$(jq -cs 'if length == 1 then .[0] | ('"$3"') else error("one document") end' < "$f" 2>/dev/null) && [[ -n "$out" ]]; then _KIT_ST="read"; _KIT_V="$out"; else _KIT_ST=malformed; fi
+  # A file holds exactly ONE JSON document: none, or two (`{} {}`), is `malformed`, never two lines in the value. Any argument
+  # after the program is a jq option given before it (`--arg name value`: ccd's own constants, never the file's text).
+  if out=$(jq -cs "${@:4}" 'if length == 1 then .[0] | ('"$3"') else error("one document") end' < "$f" 2>/dev/null) && [[ -n "$out" ]]; then _KIT_ST="read"; _KIT_V="$out"; else _KIT_ST=malformed; fi
+}
+
+_kit_signins() {   # config-dir -> _KIT_ST and _KIT_V = the sorted hosts on `KIT_REMOTE_HOSTS` the home is signed in to (Kit W5 Task 9)
+  # THE ONE ccd READ THAT OPENS A LOGIN FILE: the home's `.credentials.json`, which Claude Code keeps inside the config directory
+  # (the default home's too, `$HOME/.claude/.credentials.json`; a Claude Code that keeps its login in a system keychain leaves no
+  # file, and the part reads `absent`). One jq program reads it and selects HOSTS and nothing else: an `mcpOAuth` entry counts only
+  # with a non-empty string `accessToken`, its `serverUrl` only as an `https://` URL whose authority is a bare host (an optional
+  # port; no userinfo), and the host only when it is on ccd's own remote-service list, matched whole inside the same program, so
+  # a host not on it never reaches bash. No token, refresh token, client id or secret, no other host and no URL path leaves the
+  # program, and jq's stderr is discarded (`_kit_json`), so a parse error cannot echo the file's text either. A file that is not
+  # one JSON object, an `mcpOAuth` that is not an object, or an entry that is not an object is `malformed` (an absent or null
+  # `mcpOAuth` is no sign-in, read). The list is held equal to `KIT_REMOTE_SERVICES`' hosts (shared/gateway.ts) by
+  # kit-remote-hosts-parity.test.ts. The regex is written with a numbered group: a named one would put a `>` in the body.
+  # shellcheck disable=SC2016  # the jq program is single-quoted on purpose: its $names are jq's
+  _kit_json "$1/.credentials.json" '[]' '
+    if type == "object" then [ (.mcpOAuth // {}) | (if type == "object" then .[] else error("shape") end)
+      | (if type == "object" then . else error("shape") end)
+      | select((.accessToken | type) == "string" and .accessToken != "")
+      | .serverUrl | strings | match("^https://([A-Za-z0-9.-]+)(?::[0-9]+)?(?:/|$)").captures[0].string
+      | select(. as $h | $hosts | split(" ") | any(.[]; . == $h)) ] | unique
+    else error("shape") end' --arg hosts "$KIT_REMOTE_HOSTS"
 }
 
 _kit_names() {   # dir dirs|mds -> _KIT_ST and _KIT_V (the sorted names of its sub-directories, or the stems of its `*.md` files)
@@ -46204,7 +46244,8 @@ _kit_marketplaces() {   # known_marketplaces.json -> _KIT_ST and _KIT_V = [{name
 _kit_home_unread() {   # account detail -> the object of a home that could not be read, every part `unreadable`
   jq -nc --arg acct "$1" --arg detail "$2" '{account: $acct, state: "unreadable", detail: $detail,
     parts: {settings: "unreadable", settingsLocal: "unreadable", installedPlugins: "unreadable", marketplaces: "unreadable", skills: "unreadable", agents: "unreadable", userConfig: "unreadable"},
-    enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], ccrcSkills: [], agents: [], mcpServers: [], hooks: []}'
+    enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], ccrcSkills: [], agents: [], mcpServers: [], hooks: [],
+    mcpSignIns: {state: "unreadable", hosts: []}}'
 }
 
 _kit_ccrc_package() {   # -> _KIT_PKG: the installed ccrc package (Kit W2), {state: "read", version, skills} | {state: "absent"} | {state: "unreadable"}
@@ -46226,7 +46267,7 @@ _kit_ccrc_skills() {   # skills-json package-json -> the JSON list of a home's s
 }
 
 _kit_home() {   # account config-dir -> one home object (a JSON line)
-  local acct="$1" dir="$2" detail="" uc sS sL sP sM sK sA sU vS vL vP vM vK vA vU
+  local acct="$1" dir="$2" detail="" uc sS sL sP sM sK sA sU sO vS vL vP vM vK vA vU vO
   if [[ -z "$dir" ]]; then detail="config-dir-unset"
   elif [[ -d "$dir" && -r "$dir" && -x "$dir" ]]; then :
   elif [[ -e "$dir" || -L "$dir" ]]; then detail="config-dir-unreadable"
@@ -46242,11 +46283,13 @@ _kit_home() {   # account config-dir -> one home object (a JSON line)
   # The default home, `$HOME/.claude` (no config-dir override), keeps that file at `$HOME/.claude.json`, beside it.
   uc="$dir/.claude.json"; [[ "${dir%/}" == "$HOME/.claude" ]] && uc="$HOME/.claude.json"
   _kit_json "$uc" '[]' 'if type == "object" then (if has("mcpServers") then .mcpServers else {} end) | if type == "object" then keys else error("shape") end else error("shape") end'; sU="$_KIT_ST"; vU="$_KIT_V"
-  jq -nc --arg acct "$acct" --arg sS "$sS" --arg sL "$sL" --arg sP "$sP" --arg sM "$sM" --arg sK "$sK" --arg sA "$sA" --arg sU "$sU" \
-    --argjson S "$vS" --argjson L "$vL" --argjson P "$vP" --argjson M "$vM" --argjson K "$vK" --argjson A "$vA" --argjson U "$vU" --argjson C "$(_kit_ccrc_skills "$vK" "$_KIT_PKG")" \
+  _kit_signins "$dir"; sO="$_KIT_ST"; vO="$_KIT_V"
+  jq -nc --arg acct "$acct" --arg sS "$sS" --arg sL "$sL" --arg sP "$sP" --arg sM "$sM" --arg sK "$sK" --arg sA "$sA" --arg sU "$sU" --arg sO "$sO" \
+    --argjson S "$vS" --argjson L "$vL" --argjson P "$vP" --argjson M "$vM" --argjson K "$vK" --argjson A "$vA" --argjson U "$vU" --argjson O "$vO" --argjson C "$(_kit_ccrc_skills "$vK" "$_KIT_PKG")" \
     '{account: $acct, state: "read", detail: null,
       parts: {settings: $sS, settingsLocal: $sL, installedPlugins: $sP, marketplaces: $sM, skills: $sK, agents: $sA, userConfig: $sU},
-      enabledPlugins: ($S.enabled + $L.enabled), installedPlugins: $P, marketplaces: $M, skills: $K, ccrcSkills: $C, agents: $A, mcpServers: $U, hooks: ($S.hooks + $L.hooks)}'
+      enabledPlugins: ($S.enabled + $L.enabled), installedPlugins: $P, marketplaces: $M, skills: $K, ccrcSkills: $C, agents: $A, mcpServers: $U, hooks: ($S.hooks + $L.hooks),
+      mcpSignIns: {state: $sO, hosts: $O}}'
 }
 
 _docs_py() {   # verb projects_root worktrees_root reg [verb argv...]; the Docs helper (spec 2026-10-01 §2)

@@ -388,6 +388,93 @@ describe('each refusal word is the tool error\'s whole text', () => {
   });
 });
 
+// ─── Kit W5, Task 10: a passthrough service's MCP result passes through; Linear's answer stays one text block ────────
+
+/** A stub client at `CCRC_API_BIN`: `gateway tools` prints `tools.json` and `gateway call …` prints `call.json`, both from a
+ *  fixture directory. It holds no credential and reaches nothing: it stands for the client's answer to the tool server. */
+function stubClient(answers: { tools?: unknown; call?: unknown }): Record<string, string> {
+  const dir = mkTmp('ccrc-mcp-stub-');
+  if (answers.tools !== undefined) fs.writeFileSync(path.join(dir, 'tools.json'), JSON.stringify(answers.tools));
+  if (answers.call !== undefined) fs.writeFileSync(path.join(dir, 'call.json'), `${JSON.stringify(answers.call)}\n`);
+  const bin = path.join(dir, 'stub-client');
+  fs.writeFileSync(bin, `#!/bin/sh\ncase "$2" in\n  tools) cat "${dir}/tools.json" ;;\n  call) cat "${dir}/call.json" ;;\nesac\n`, { mode: 0o755 });
+  return { CCRC_API_BIN: bin };
+}
+const rawCall = async (s: Mcp, name: string): Promise<Record<string, any>> =>
+  (await s.ask('tools/call', { name, arguments: {} }))['result'] as Record<string, any>;
+
+describe('a passthrough answer (Kit W5 Task 10)', () => {
+  const PT_TOOL = { service: 'atlassian', name: 'atlassian_getIssue', remoteName: 'getIssue', write: false, description: 'Read one issue.', inputSchema: { type: 'object', properties: { key: { type: 'string' } } } };
+  const items = [
+    { type: 'text', text: 'hello' },
+    { type: 'image', data: 'QUJD', mimeType: 'image/png' },
+    { type: 'resource', resource: { uri: 'file:///fixture', text: 'body' } },
+    { type: 'resource_link', uri: 'https://example.invalid/x', name: 'x' },
+  ];
+
+  it('text, image, resource and resource_link items and structuredContent reach the client unchanged', async () => {
+    const g = await rig();
+    const mcpAnswer = { content: items, isError: false, structuredContent: { key: 'AAA-1', n: 2 } };
+    const s = mcp(g, stubClient({ call: { ok: true, mcp: mcpAnswer } }));
+    expect(await rawCall(s, 'atlassian_getIssue')).toEqual(mcpAnswer);
+  });
+
+  it('an unknown content type and a non-object item are dropped, the rest kept in order; no structuredContent adds none', async () => {
+    const g = await rig();
+    const dirty = [items[0], { type: 'audio-x', data: 'zz' }, 'loose text', null, [1], items[1], { nope: true }, items[3]];
+    const s = mcp(g, stubClient({ call: { ok: true, mcp: { content: dirty, isError: false } } }));
+    expect(await rawCall(s, 'atlassian_getIssue')).toEqual({ content: [items[0], items[1], items[3]], isError: false });
+  });
+
+  it('isError true passes through as a tool error with its content; an empty list is still an answer', async () => {
+    const g = await rig();
+    const s = mcp(g, stubClient({ call: { ok: true, mcp: { content: [{ type: 'text', text: 'remote said no' }], isError: true } } }));
+    expect(await rawCall(s, 'atlassian_getIssue')).toEqual({ content: [{ type: 'text', text: 'remote said no' }], isError: true });
+    const e = mcp(g, stubClient({ call: { ok: true, mcp: { content: [{ type: 'audio-x' }], isError: false } } }));
+    expect(await rawCall(e, 'atlassian_getIssue')).toEqual({ content: [], isError: false });
+  });
+
+  it('an mcp member whose isError is no boolean, or whose content is no list, is an unreadable answer', async () => {
+    const g = await rig();
+    for (const mcpBad of [{ content: [], isError: 'no' }, { content: [] }, { content: 'x', isError: false }, 'x']) {
+      const s = mcp(g, stubClient({ call: { ok: true, mcp: mcpBad } }));
+      expect(await rawCall(s, 'atlassian_getIssue')).toEqual({ content: [{ type: 'text', text: 'unreadable-answer' }], isError: true });
+    }
+  });
+
+  it('a Linear-shaped ok answer is still one text block of the gateway\'s JSON, byte for byte', async () => {
+    const g = await rig();
+    const answer = { ok: true, issue: { identifier: 'AAA-1', title: 'A fixture title' } };
+    const s = mcp(g, stubClient({ call: answer }));
+    await rawCall(s, 'linear_issue');
+    expect(s.out.at(-1)).toBe(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: JSON.stringify(answer) }], isError: false } }));
+  });
+
+  it('a refusal is still its word alone', async () => {
+    const g = await rig();
+    const s = mcp(g, stubClient({ call: { ok: false, error: 'service-sign-in-expired', detail: 'secret detail' } }));
+    expect(await rawCall(s, 'atlassian_getIssue')).toEqual({ content: [{ type: 'text', text: 'service-sign-in-expired' }], isError: true });
+  });
+
+  it.each(['atlassian_getJiraIssue', 'atlassian_get-page', 'atlassian_get_Page-2'])('%s is listed and callable: the call reaches the client with --service atlassian and the whole name as --tool', async (name) => {
+    const g = await rig();
+    const stub = stubClient({ tools: { ok: true, tools: [{ ...PT_TOOL, name }] }, call: { ok: true, mcp: { content: [{ type: 'text', text: 'x' }], isError: false } } });
+    const logged = path.join(path.dirname(stub['CCRC_API_BIN']!), 'argv.log');
+    fs.writeFileSync(stub['CCRC_API_BIN']!, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${logged}"\n${fs.readFileSync(stub['CCRC_API_BIN']!, 'utf8').split('\n').slice(1).join('\n')}`, { mode: 0o755 });
+    const s = mcp(g, stub);
+    expect(await toolNames(s)).toEqual([name]);
+    expect(await rawCall(s, name)).toEqual({ content: [{ type: 'text', text: 'x' }], isError: false });
+    expect(fs.readFileSync(logged, 'utf8').trim().split('\n').at(-1)).toBe(`gateway call --service atlassian --tool ${name} --json -`);
+  });
+
+  it('the tool list keeps a passthrough tool\'s description and inputSchema', async () => {
+    const g = await rig();
+    const s = mcp(g, stubClient({ tools: { ok: true, tools: [PT_TOOL] } }));
+    const tools = ((await s.ask('tools/list'))['result'] as { tools: unknown[] }).tools;
+    expect(tools).toEqual([{ name: 'atlassian_getIssue', description: 'Read one issue.', inputSchema: PT_TOOL.inputSchema }]);
+  });
+});
+
 // ─── Task 12's key scan: the fleet side holds no copy of the Linear key ───────────────────────────────────────────
 //
 // The fixture HOME stands for both boxes: the server's Linear slot store (`~/.ccrc/linear/`, the one place the key may be)

@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { makeCcdHarness, seedAccountsSh, ccdSource, ghContainedEnv, type CcdHarness } from './ccdWsHelpers.js';
 import { parseOneLine, runCcdDocs } from './ccdDocsHelpers.js';
 import { OWN_HOOK_FINGERPRINT } from '../src/kit/driftOf.js';
@@ -118,6 +119,7 @@ describe('ccd kit-homes: the census of a full home', () => {
       ],
       skills: ['loose-skill'], ccrcSkills: [], agents: ['loose-agent'], mcpServers: ['mcp-user'],
       hooks: [{ event: 'SessionStart', fingerprint: OWN_HOOK_FINGERPRINT }, { event: 'Stop', fingerprint: foreignFp }],
+      mcpSignIns: { state: 'absent', hosts: [] },
     });
   });
 
@@ -201,6 +203,7 @@ describe('ccd kit-homes: the census of a full home', () => {
     expect(a).toEqual({
       account: 'acct-a', state: 'read', detail: null, parts: Object.fromEntries(CENSUS_PARTS.map((p) => [p, 'absent'])),
       enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], ccrcSkills: [], agents: [], mcpServers: [], hooks: [],
+      mcpSignIns: { state: 'absent', hosts: [] },
     });
   });
 });
@@ -290,6 +293,7 @@ describe('ccd kit-homes: one part\'s failure never stops the others', () => {
     expect(homeOf(line, 'acct-b')).toEqual({
       account: 'acct-b', state: 'unreadable', detail: 'census-failed', parts: Object.fromEntries(CENSUS_PARTS.map((p) => [p, 'unreadable'])),
       enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], ccrcSkills: [], agents: [], mcpServers: [], hooks: [],
+      mcpSignIns: { state: 'unreadable', hosts: [] },
     });
     expect(homeOf(line, 'acct-a').state).toBe('read');
   }, 60_000);
@@ -390,6 +394,7 @@ describe('ccd kit-homes: one part\'s failure never stops the others', () => {
     expect(c).toEqual({
       account: 'acct-c', state: 'unreadable', detail: 'config-dir-missing', parts: Object.fromEntries(CENSUS_PARTS.map((p) => [p, 'unreadable'])),
       enabledPlugins: {}, installedPlugins: [], marketplaces: [], skills: [], ccrcSkills: [], agents: [], mcpServers: [], hooks: [],
+      mcpSignIns: { state: 'unreadable', hosts: [] },
     });
     expect(homeOf(census().line, 'acct-a').state).toBe('read');
   });
@@ -786,6 +791,133 @@ describe('ccd kit-homes: what never leaves ccd', () => {
   });
 });
 
+// Kit W5 Task 9 (open choice 9, ruled): `mcpSignIns`, the one part read from a login file. Only the hosts on ccd's own
+// remote-service list (`KIT_REMOTE_HOSTS`) whose entry holds a non-empty access token come out: never a token, a refresh token,
+// a client secret, another host or a URL path. Every value planted here is made by the test, so a scan of the whole output for
+// it cannot pass by accident.
+describe('ccd kit-homes: mcpSignIns, the hosts a home is signed in to', () => {
+  const fresh = (tag: string): string => `fixture-${tag}-${randomBytes(12).toString('hex')}`;
+  const CRED = '.credentials.json';
+  /** One `mcpOAuth` entry as Claude Code writes it, with values made fresh for this test. */
+  const entry = (serverUrl: string, accessToken: string): Record<string, unknown> => ({
+    serverName: 'svc-a', serverUrl, accessToken, refreshToken: fresh('refresh'), expiresAt: 1796000000000,
+    clientId: fresh('client-id'), clientSecret: fresh('client-secret'),
+  });
+  const signInsOf = (acct = 'acct-a'): unknown => homeOf(census().line, acct).mcpSignIns;
+
+  it('an Atlassian entry with a token is read with its host; an empty token, a missing token and a non-string token are not signed in', () => {
+    put('acct-a', CRED, { mcpOAuth: { 'atlassian|k1': entry('https://mcp.atlassian.com/v1/sse', fresh('access')) } });
+    put('acct-b', CRED, { mcpOAuth: {
+      'atlassian|k2': entry('https://mcp.atlassian.com/v1/sse', ''),
+      'figma|k3': { serverUrl: 'https://mcp.figma.com/mcp' },
+      'figma|k4': { serverUrl: 'https://mcp.figma.com/mcp', accessToken: 42 },
+    } });
+    const { line } = census();
+    expect(homeOf(line, 'acct-a').mcpSignIns).toEqual({ state: 'read', hosts: ['mcp.atlassian.com'] });
+    expect(homeOf(line, 'acct-b').mcpSignIns).toEqual({ state: 'read', hosts: [] });
+    // acct-c has no config directory at all: the home is unreadable, and so is its sign-in part.
+    expect(homeOf(line, 'acct-c').mcpSignIns).toEqual({ state: 'unreadable', hosts: [] });
+  });
+
+  it('no file is absent; a file with no mcpOAuth, or a null one, is read with no hosts', () => {
+    fs.mkdirSync(dirOf('acct-a'), { recursive: true });
+    put('acct-b', CRED, { claudeAiOauth: { accessToken: fresh('access'), refreshToken: fresh('refresh') } });
+    const { line } = census();
+    expect(homeOf(line, 'acct-a').mcpSignIns).toEqual({ state: 'absent', hosts: [] });
+    expect(homeOf(line, 'acct-b').mcpSignIns).toEqual({ state: 'read', hosts: [] });
+    put('acct-b', CRED, { mcpOAuth: null });
+    expect(signInsOf('acct-b')).toEqual({ state: 'read', hosts: [] });
+  });
+
+  it.each([
+    ['not JSON', '{'],
+    ['an array', '[]'],
+    ['a string', '"x"'],
+    ['a null document', 'null'],
+    ['two documents', '{} {}'],
+    ['an empty file', ''],
+    ['mcpOAuth a string', JSON.stringify({ mcpOAuth: 'x' })],
+    ['mcpOAuth an array', JSON.stringify({ mcpOAuth: [] })],
+    ['an entry that is a string', JSON.stringify({ mcpOAuth: { 'atlassian|k1': 'x' } })],
+    ['an entry that is null', JSON.stringify({ mcpOAuth: { 'atlassian|k1': null } })],
+  ])('a file that is %s is malformed, with no hosts', (_name, text) => {
+    put('acct-a', CRED, text);
+    expect(signInsOf()).toEqual({ state: 'malformed', hosts: [] });
+  });
+
+  it('a file that cannot be read is unreadable, and the home\'s other parts still read', () => {
+    const f = put('acct-a', CRED, { mcpOAuth: { 'atlassian|k1': entry('https://mcp.atlassian.com/v1/sse', fresh('access')) } });
+    put('acct-a', 'agents/agent-a.md', '# a\n');
+    fs.chmodSync(f, 0o000);
+    cleanups.push(() => { fs.chmodSync(f, 0o600); });
+    const a = homeOf(census().line, 'acct-a');
+    expect(a.mcpSignIns).toEqual({ state: 'unreadable', hosts: [] });
+    expect(a.agents).toEqual(['agent-a']);
+  });
+
+  it('a port and a path still give the host; http, userinfo, a look-alike host and a host off the list give nothing', () => {
+    put('acct-a', CRED, { mcpOAuth: {
+      a: entry('https://mcp.atlassian.com:443/v1/mcp', fresh('access')),
+      b: entry('https://mcp.figma.com', fresh('access')),
+      c: entry('http://mcp.atlassian.com/v1/sse', fresh('access')),
+      d: entry('https://mcp.atlassian.com.example.test/v1/sse', fresh('access')),
+      // Userinfo before the host; the `@` is spliced in so the line holds no email-shaped text (topology-clean).
+      e: entry(`https://user${'@'}mcp.atlassian.com/v1/sse`, fresh('access')),
+      f: entry('https://sub.mcp.figma.com/mcp', fresh('access')),
+    } });
+    expect(signInsOf()).toEqual({ state: 'read', hosts: ['mcp.atlassian.com', 'mcp.figma.com'] });
+  });
+
+  it('a host not on ccd\'s list never leaves the home: neither it nor its token is anywhere in stdout or stderr', () => {
+    const offToken = fresh('access-off-list');
+    put('acct-a', CRED, { mcpOAuth: {
+      'atlassian|k1': entry('https://mcp.atlassian.com/v1/sse', fresh('access')),
+      'private|k2': entry('https://private-host.example.test/mcp/path-segment', offToken),
+    } });
+    const { run, line } = census();
+    // The scan first, so a leak is what fails here, not the shape assertion after it.
+    for (const needle of ['private-host', 'example.test', 'path-segment', offToken, '/v1/sse']) {
+      expect(run.stdout, needle).not.toContain(needle);
+      expect(run.stderr, needle).not.toContain(needle);
+    }
+    expect(homeOf(line, 'acct-a').mcpSignIns).toEqual({ state: 'read', hosts: ['mcp.atlassian.com'] });
+  });
+
+  it('no token, refresh token, client id or client secret is anywhere in stdout or stderr, and the file is untouched', () => {
+    const planted = {
+      claudeAiOauth: { accessToken: fresh('access'), refreshToken: fresh('refresh'), expiresAt: 1796000000000, scopes: ['user:inference'] },
+      mcpOAuth: {
+        'atlassian|k1': entry('https://mcp.atlassian.com/v1/sse', fresh('access')),
+        'figma|k2': entry('https://mcp.figma.com/mcp', fresh('access')),
+        'private|k3': entry('https://private-host.example.test/mcp', fresh('access')),
+      },
+    };
+    const f = put('acct-a', CRED, planted);
+    const secrets: string[] = [];
+    const collect = (v: unknown): void => {
+      if (typeof v === 'string' && v.startsWith('fixture-')) secrets.push(v);
+      else if (v !== null && typeof v === 'object') for (const x of Object.values(v)) collect(x);
+    };
+    collect(planted);
+    expect(secrets.length).toBe(14);
+    const bytes = fs.readFileSync(f);
+    const before = fs.statSync(f);
+    const { run, line } = census();
+    // The scan first, so a leak is what fails here, not the shape assertion after it.
+    for (const s of [...secrets, 'fixture-']) {
+      expect(run.stdout, s).not.toContain(s);
+      expect(run.stderr, s).not.toContain(s);
+    }
+    expect(homeOf(line, 'acct-a').mcpSignIns).toEqual({ state: 'read', hosts: ['mcp.atlassian.com', 'mcp.figma.com'] });
+    const after = fs.statSync(f);
+    expect(fs.readFileSync(f).equals(bytes)).toBe(true);
+    expect(after.size).toBe(before.size);
+    expect(after.mtimeMs).toBe(before.mtimeMs);
+    expect(after.ctimeMs).toBe(before.ctimeMs);
+    expect(after.mode).toBe(before.mode);
+  });
+});
+
 describe('ccd kit-homes: the verb is read-only and takes exactly --all', () => {
   const snapshot = (dir: string): string[] => {
     const out: string[] = [];
@@ -840,7 +972,7 @@ describe('ccd kit-homes: the verb is read-only and takes exactly --all', () => {
 
 // The body scan: the verb and its helpers, cut out of ccd/ccd as `ccd-limit-no-keys.test.ts` cuts bodies, hold no write and
 // never name the secret directory. A function renamed or removed fails its "found" row, so the scan cannot go vacuous.
-const GUARDED = ['cmd_kit_homes', '_kit_present', '_kit_json', '_kit_names', '_kit_settings', '_kit_plugin_parts', '_kit_plugins', '_kit_marketplaces', '_kit_home_unread', '_kit_ccrc_skills', '_kit_home'];
+const GUARDED = ['cmd_kit_homes', '_kit_present', '_kit_json', '_kit_names', '_kit_settings', '_kit_plugin_parts', '_kit_plugins', '_kit_marketplaces', '_kit_home_unread', '_kit_ccrc_skills', '_kit_signins', '_kit_home'];
 function body(src: string, name: string): string | null {
   const open = src.indexOf(`\n${name}() {`);
   if (open < 0) return null;
