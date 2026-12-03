@@ -13,12 +13,12 @@
 import { FLEET_ROLE_NAMES } from '../../../shared/fleetRoles';
 import { GATEWAY_SERVICE_PACKAGES, isGatewayServicePackage } from '../../../shared/gateway';
 import {
-  CCRC_PACKAGE_STATES, KIT_CCRC_PACKAGE, KIT_LAUNCH_WORDS, KIT_REFUSALS, KIT_SOURCE_KINDS, reviveKitLaunchView, reviveKitPinView, roleLayersHeldOf, type DriftCcrcPackage, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEntry, type KitLayer,
+  CATALOG_OUTCOME_PREFIX, CCRC_PACKAGE_STATES, KIT_CCRC_PACKAGE, KIT_LAUNCH_WORDS, TOOL_ERROR_OUTCOME, KIT_REFUSALS, KIT_SOURCE_KINDS, reviveKitLaunchView, reviveKitPinView, roleLayersHeldOf, type DriftCcrcPackage, type DriftRow, type DriftUnmeasured, type KitDriftAnswer, type KitEntry, type KitLayer,
   type KitLaunchView, type KitLaunchWord, type KitPackage, type KitPackageParts, type KitPinCheck, type KitPinView, type KitRefusal, type KitSeedAnswer, type KitSource, type KitSourceKind,
-  type GatewayRecordRow, type GatewayRecordView, type KitStoreAnswer, type SeedExpectation, type SeedPlan,
+  type GatewayRecordRow, type GatewayRecordView, type KitStoreAnswer, type SeedExpectation, type SeedPlan, type KitServicesAnswer, type SignInService,
 } from '../../../shared/kit';
 import { resetClock } from '../lib/clock';
-import type { KitDoorRefusal } from '../../../shared/refusal';
+import type { KitDoorRefusal, KitOauthRefusal } from '../../../shared/refusal';
 import { ApiError } from '../lib/apiError';
 import { isCount, isOneOf, isRecord } from '../lib/wire';
 
@@ -444,24 +444,50 @@ export function seedCountsLine(plan: SeedPlan): string {
 
 const GATEWAY_REFUSALS_SHOWN = 3;
 
-/** The Kit page's one gateway line from the record `GET /api/kit` answers, or null when the server has none (an older server):
- *  the lane is the newest row's, and every figure is that lane's alone (review 4650 m2), so a flip never mixes shadow's would-pass
- *  with live's passed: N the sum of its counts, M its `pass` count; the refusals are the distinct non-pass outcomes of its newest
- *  rows, most frequent first (ties in order of first sight), at most three, left out when there are none. `since` is when the
- *  record began (its first call or first read). `now` makes the time line identical in every time zone. */
-export function gatewayLineOf(gateway: GatewayRecordView | undefined, now: Date = new Date()): string | null {
-  if (gateway === undefined) return null;
+/** What an outcome of the record is, as the line counts it: a failed catalog fetch of the tools door (`catalog:<word>`, no call),
+ *  a call the service answered (`pass`, and for a passthrough service `tool-error`: the tool's own error is an answer), or a
+ *  refusal. Linear's record never holds the first two kinds' passthrough words, so its line reads as it always has. */
+const outcomeKind = (outcome: string): 'catalog' | 'answered' | 'refused' =>
+  (outcome.startsWith(CATALOG_OUTCOME_PREFIX) ? 'catalog' : outcome === 'pass' || outcome === TOOL_ERROR_OUTCOME ? 'answered' : 'refused');
+
+/** One record's line under its own name. The lane is the newest row's, and every figure is that lane's alone (review 4650 m2), so
+ *  a flip never mixes shadow's would-pass with live's passed: N the sum of its call counts (a failed catalog fetch is no call), M
+ *  its answered count; the refusals are the distinct refused outcomes of its newest rows, most frequent first (ties in order of
+ *  first sight), at most three, left out when there are none; failed catalog fetches are counted apart, left out when none.
+ *  `since` is when the record began (its first call or first read). `now` makes the time line identical in every time zone. */
+function recordLineOf(name: string, answered: { live: string; shadow: string }, gateway: GatewayRecordView, now: Date): string {
   const newest = gateway.last[0];
   const counts = newest === undefined ? {} : gateway.counts[newest.lane];
-  const calls = Object.values(counts).reduce((a, b) => a + b, 0);
-  if (calls === 0 || newest === undefined) return 'Gateway: no call recorded yet (a restart empties the record)';
-  const passed = Object.hasOwn(counts, 'pass') ? counts['pass']! : 0;
+  let calls = 0;
+  let passed = 0;
+  let fetches = 0;
+  for (const [outcome, n] of Object.entries(counts)) {
+    const kind = outcomeKind(outcome);
+    if (kind === 'catalog') { fetches += n; continue; }
+    calls += n;
+    if (kind === 'answered') passed += n;
+  }
+  if (newest === undefined || calls + fetches === 0) return `${name}: no call recorded yet (a restart empties the record)`;
   const tally = new Map<string, number>();
-  for (const r of gateway.last) if (r.lane === newest.lane && r.outcome !== 'pass') tally.set(r.outcome, (tally.get(r.outcome) ?? 0) + 1);
+  for (const r of gateway.last) if (r.lane === newest.lane && outcomeKind(r.outcome) === 'refused') tally.set(r.outcome, (tally.get(r.outcome) ?? 0) + 1);
   const refusals = [...tally].sort((a, b) => b[1] - a[1]).slice(0, GATEWAY_REFUSALS_SHOWN).map(([w, n]) => `${w} ×${n}`);
   const since = resetClock(gateway.since / 1000, now);
-  const head = `Gateway (${newest.lane}): ${calls} ${calls === 1 ? 'call' : 'calls'}${since === null ? '' : ` since ${since}`}, ${passed} ${newest.lane === 'live' ? 'passed' : 'would pass'}`;
-  return refusals.length === 0 ? head : `${head}; last refusals: ${refusals.join(', ')}`;
+  const head = `${name} (${newest.lane}): ${calls} ${calls === 1 ? 'call' : 'calls'}${since === null ? '' : ` since ${since}`}, ${passed} ${answered[newest.lane]}`;
+  const withRefusals = refusals.length === 0 ? head : `${head}; last refusals: ${refusals.join(', ')}`;
+  return fetches === 0 ? withRefusals : `${withRefusals}; ${fetches} tool-list ${fetches === 1 ? 'fetch' : 'fetches'} failed`;
+}
+
+/** The Kit page's gateway line for Linear (the `kit-gateway` row's record), from the record `GET /api/kit` answers as `gateway`,
+ *  or null when the server has none (an older server). */
+export function gatewayLineOf(gateway: GatewayRecordView | undefined, now: Date = new Date()): string | null {
+  return gateway === undefined ? null : recordLineOf('Gateway', { live: 'passed', shadow: 'would pass' }, gateway, now);
+}
+
+/** The Kit page's second gateway line (final review I1): the OAuth services' record (the `kit-gateway-oauth` row's, answered as
+ *  `gatewayOAuth`), the shadow record its Live confirm points at; null when the server has none. A tool's own error
+ *  (`tool-error`) counts as answered, and a failed catalog fetch is no call and is counted apart. */
+export function gatewayOAuthLineOf(gateway: GatewayRecordView | undefined, now: Date = new Date()): string | null {
+  return gateway === undefined ? null : recordLineOf('Gateway, Kit OAuth services', { live: 'answered', shadow: 'would pass' }, gateway, now);
 }
 
 const GATEWAY_LANES: readonly GatewayRecordRow['lane'][] = ['live', 'shadow'];
@@ -530,7 +556,12 @@ export function kitAnswerOf(body: unknown): KitStoreAnswer | null {
   const seededAt = body['seededAt'];
   if (packages === null || sources === null || layers === null || !(seededAt === null || typeof seededAt === 'number')) return null;
   const gateway = body['gateway'] === undefined ? null : gatewayOf(body['gateway']);
-  return { ok: true, seeded: body['seeded'], seededAt, packages, sources, layers, ...(gateway === null ? {} : { gateway }) };
+  // Kit W5 (final review I1): the OAuth services' record, read by the same reader, apart from Linear's.
+  const gatewayOAuth = body['gatewayOAuth'] === undefined ? null : gatewayOf(body['gatewayOAuth']);
+  return {
+    ok: true, seeded: body['seeded'], seededAt, packages, sources, layers,
+    ...(gateway === null ? {} : { gateway }), ...(gatewayOAuth === null ? {} : { gatewayOAuth }),
+  };
 }
 
 const DRIFT_STATES: readonly DriftRow['state'][] = ['same', 'differs', 'unmeasured'];
@@ -632,7 +663,7 @@ export const readKitDrift = (status: number, body: unknown): KitRead<KitDriftAns
 export const readKitSeed = (status: number, body: unknown): KitRead<KitSeedAnswer> => readKit(status, body, seedAnswerOf);
 
 /** The three parts a read can fail for, by the name the sentence uses. */
-export const KIT_PART_NAMES = { store: 'kit store', drift: 'drift', seed: 'seed preview' } as const;
+export const KIT_PART_NAMES = { store: 'kit store', drift: 'drift', seed: 'seed preview', services: 'service sign-ins' } as const;
 
 /** Why a read has no view, in words naming the part that failed; null for a read that has one. A refusal reads through
  *  `doorWordText`, so no raw word and no status is drawn. */
@@ -646,3 +677,192 @@ export function kitReadWords(part: keyof typeof KIT_PART_NAMES, read: KitRead<un
     case 'no-answer': return KIT_WORDS.noAnswerPart(name);
   }
 }
+
+// ─── The services part: the console's sign-in to a remote OAuth service (Kit W5) ───────────────────────────────────────
+
+/** The words of the Services part, under the gateway line. Every figure and state is the server's reading; nothing here decides. */
+export const SERVICE_WORDS = {
+  title: 'Services',
+  signIn: 'Sign in',
+  signInPasted: 'Use a pasted address',
+  checkAgain: 'Check again',
+  signOut: 'Sign out',
+  finishPaste: 'Finish sign-in',
+  pasteLabel: 'The address the browser shows after you approve',
+  pasteHelp: 'Approve the sign-in on the service\'s page. The browser then lands on a page that does not load: copy that page\'s address and paste it here.',
+  pasteEmpty: 'Paste the address first.',
+  noAdapter: 'The gateway has no sign-in for this service yet.',
+  unreadableRow: 'The server sent a service this console cannot read.',
+  signInGoing: 'Opening the service\'s sign-in page…',
+  signInOpened: 'Open the service\'s sign-in page below and approve the sign-in there. Then paste the address it ends on.',
+  openSignIn: 'Open the service\'s sign-in page',
+  signInNoAddress: 'The server did not send a sign-in address. Try again.',
+  signedInNow: 'Signed in.',
+  signedOutNow: 'Signed out.',
+  nothingToSignOut: 'There was no sign-in to remove.',
+  revokeNotConfirmed: 'The service was not confirmed to have revoked the token. Remove ccrc\'s access on the service\'s own page too.',
+  toolListUnread: (why: string) => `Signed in, but the tool list could not be fetched: ${why}`,
+  checked: (tools: number, dropped: number) => `Checked: ${toolsWords(tools)}${dropped > 0 ? `, ${dropped} left out` : ''}.`,
+  droppedLine: (n: number) => `${n} ${n === 1 ? 'tool is' : 'tools are'} left out of the gateway's list.`,
+  notice: { ok: 'Signed in.', unknown: 'Sign-in did not finish.' },
+} as const;
+
+const toolsWords = (n: number): string => `${n} ${n === 1 ? 'tool' : 'tools'}`;
+const dayMonth = (ms: number): string => { const d = new Date(ms); return `${d.getDate()} ${d.toLocaleString('en', { month: 'short' })}`; };
+
+/** The words the sign-in doors and the return notice add to the kit doors' own: the gateway's answers about a service and the
+ *  sign-in's. Keyed by the OAuth vocabulary (`KIT_OAUTH_REFUSALS`), so a word added there without a sentence is a compile error. */
+type SignInExtraWord = 'service-unmeasured' | 'service-unreachable' | 'service-refused' | 'service-answer-too-large' | 'service-tools-unmeasured'
+  | 'service-signed-out' | 'service-sign-in-expired';
+export const SIGN_IN_REFUSAL_WORDS: Readonly<Record<KitOauthRefusal | SignInExtraWord, string>> = {
+  'origin-unset': "This console's public address is not set on the server, so the automatic return cannot work. Use a pasted address instead.",
+  'oauth-metadata-refused': "The service's sign-in details could not be fetched, or were refused. Try again later.",
+  'oauth-registration-unoffered': 'The service does not let this console register itself as a client, so it cannot be signed in to from here.',
+  'oauth-registration-refused': "The service refused ccrc's registration. Try again later.",
+  'oauth-state-unknown': 'That sign-in is not one this server started, or it has already finished. Start it again.',
+  'oauth-state-expired': 'That sign-in took too long and expired. Start it again.',
+  'oauth-state-used': 'That sign-in was already used. Start it again.',
+  'oauth-state-foreign': 'That sign-in was started from another console session. Start it again here.',
+  'oauth-denied': "The sign-in was denied on the service's page. Start it again if that was a mistake.",
+  'oauth-exchange-refused': 'The service refused to exchange the sign-in for access. Start it again.',
+  'oauth-busy': 'A sign-in, check or sign-out for this service is already running. Wait, then try again.',
+  'kit-service-unknown': 'This server does not know that service.',
+  'service-unmeasured': "The server could not read this service's stored sign-in, so nothing was changed.",
+  'service-unreachable': 'The service could not be reached. Try again.',
+  'service-refused': 'The service refused the request.',
+  'service-answer-too-large': "The service's answer was too large to use.",
+  'service-tools-unmeasured': "The service's tool list could not be read.",
+  'service-signed-out': 'You are not signed in to this service. Sign in first.',
+  'service-sign-in-expired': 'Your sign-in to this service has expired. Sign in again.',
+};
+
+/** A sign-in word in words: its own sentence, else the kit doors' and the gate's, else the generic one. The raw word is never drawn. */
+export function signInRefusalText(word: string | null): string {
+  const own: Readonly<Record<string, string>> = SIGN_IN_REFUSAL_WORDS;
+  return word !== null && Object.hasOwn(own, word) ? own[word]! : doorWordText(word);
+}
+
+/** A sign-in door's refusal in words. */
+export function signInRefusalOf(err: unknown): string {
+  return signInRefusalText(err instanceof ApiError ? bodyWordOf(err.body) : null);
+}
+
+/** The words the callback's account gate sends back when it refuses (final review M8: `oauthRoutes.ts#callbackGate`, the gate asked
+ *  with no cap and no step-up), each a sentence about the service's sign-in that could not finish, not the kit doors' one. */
+export const CALLBACK_GATE_WORDS: Readonly<Record<'auth-off' | 'unauthenticated' | 'insecure-origin', string>> = {
+  'auth-off': "Sign-in to this console is off, so the service's sign-in could not finish here. Start it again once the console's sign-in is on.",
+  'unauthenticated': "Your console session had ended when the service sent you back, so its sign-in could not finish. Sign in to the console, then start it again.",
+  'insecure-origin': "This console is not on a secure address, so the service's sign-in could not finish here.",
+};
+
+/** The return notice for the `signin` word the callback sent back: `signed-in`, a word of the sign-in vocabulary, a refusal of the
+ *  callback's account gate, or the generic line for anything else (including a value no server of ours sends). The raw value is
+ *  never drawn. */
+export function signInNoticeOf(word: string): { readonly tone: 'ok' | 'warn'; readonly text: string } {
+  if (word === 'signed-in') return { tone: 'ok', text: SERVICE_WORDS.notice.ok };
+  const own: Readonly<Record<string, string>> = SIGN_IN_REFUSAL_WORDS;
+  if (Object.hasOwn(own, word)) return { tone: 'warn', text: own[word]! };
+  const gate: Readonly<Record<string, string>> = CALLBACK_GATE_WORDS;
+  if (Object.hasOwn(gate, word)) return { tone: 'warn', text: gate[word]! };
+  // The callback also answers `store-unavailable`; the kit doors' sentence covers it.
+  const door: Readonly<Record<string, string>> = DOOR_REFUSAL_WORDS;
+  if (word === 'store-unavailable' && Object.hasOwn(door, word)) return { tone: 'warn', text: door[word]! };
+  return { tone: 'warn', text: SERVICE_WORDS.notice.unknown };
+}
+
+/** The `signin` parameter of a query string, taken once: its value and the query without it, or null when there is none. */
+export function takeSignInParam(search: string): { readonly word: string; readonly rest: string } | null {
+  const params = new URLSearchParams(search);
+  if (!params.has('signin')) return null;
+  const word = params.get('signin') ?? '';
+  params.delete('signin');
+  const rest = params.toString();
+  return { word, rest: rest === '' ? '' : `?${rest}` };
+}
+
+/** One service's state in words: "Signed in on 2 Dec, 18 tools", "Sign-in expired", "Not signed in", "Not measured: <why>". */
+export function serviceStateLine(s: SignInService): string {
+  switch (s.state) {
+    case 'signed-in': {
+      const on = s.signedInAt === null ? 'Signed in' : `Signed in on ${dayMonth(s.signedInAt)}`;
+      return s.tools === null ? `${on}, tools not measured` : `${on}, ${toolsWords(s.tools)}`;
+    }
+    case 'expired': return 'Sign-in expired';
+    case 'signed-out': return 'Not signed in';
+    case 'unmeasured': return `Not measured: ${s.detail === undefined || s.detail === '' ? 'no reason was given' : s.detail}`;
+  }
+}
+
+/** The fallback line: how many homes hold their own sign-in to the host. Shown for a service with no adapter and for one whose
+ *  gateway lane is not live, since the home's own sign-in is then what a session uses. Null when no home census was read. */
+export function serviceHomesLine(homes: SignInService['homes']): string | null {
+  if (homes === null) return null;
+  if (homes.m === 0) return 'No home was read';
+  if (homes.unmeasured >= homes.m) return 'Not measured on any home';
+  const base = `Signed in on ${homes.n} of ${homes.m} ${homes.m === 1 ? 'home' : 'homes'}`;
+  return homes.unmeasured > 0 ? `${base}, ${homes.unmeasured} not measured` : base;
+}
+
+/** The authorization address a sign-in answered, or null for an answer with none or one that is no web address. */
+export function authorizeUrlOf(answer: unknown): string | null {
+  if (!isRecord(answer) || typeof answer['authorizeUrl'] !== 'string') return null;
+  try {
+    const u = new URL(answer['authorizeUrl']);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null;
+  } catch { return null; }
+}
+
+const isRevoked = (v: unknown): boolean => v === 'revoked' || v === 'skipped';
+
+/** The words of a sign-out answer. */
+export function signOutWords(body: unknown): readonly string[] {
+  if (!isRecord(body) || body['ok'] !== true) return [];
+  if (body['signedOut'] === false) return [SERVICE_WORDS.nothingToSignOut];
+  const r = body['revoked'];
+  const confirmed = isRecord(r) && isRevoked(r['refresh']) && isRevoked(r['access']);
+  return confirmed ? [SERVICE_WORDS.signedOutNow] : [SERVICE_WORDS.signedOutNow, SERVICE_WORDS.revokeNotConfirmed];
+}
+
+/** The words of a Check again answer. */
+export function checkWords(body: unknown): readonly string[] {
+  if (!isRecord(body) || body['ok'] !== true || !isCount(body['tools'])) return [];
+  return [SERVICE_WORDS.checked(body['tools'], isCount(body['dropped']) ? body['dropped'] : 0)];
+}
+
+/** The words of the paste door's answer: signed in, and the tool list's own state when it could not be fetched. */
+export function pasteFinishWords(body: unknown): readonly string[] {
+  if (!isRecord(body) || body['ok'] !== true) return [];
+  const c = body['catalog'];
+  if (isRecord(c) && c['ok'] === false) return [SERVICE_WORDS.toolListUnread(signInRefusalText(typeof c['word'] === 'string' ? c['word'] : null))];
+  return [SERVICE_WORDS.signedInNow];
+}
+
+function serviceOf(v: unknown): SignInService | null {
+  if (!isRecord(v) || !isStr(v['service']) || !isStr(v['host']) || !(v['adapter'] === null || isStr(v['adapter']))) return null;
+  if (!isOneOf(['signed-in', 'expired', 'signed-out', 'unmeasured'] as const, v['state'])) return null;
+  const at = (x: unknown): number | null | undefined => (x === null ? null : isCount(x) ? x : undefined);
+  const signedInAt = at(v['signedInAt']);
+  // Read by destructuring, not by a quoted key: the archived-work document's `expiresAt` has one reader (`archivedExpiry.ts`, a guard in
+  // `switches-history.test.ts`), and this is the sign-in answer's own field, a different fact.
+  const { expiresAt: rawExpiresAt } = v;
+  const expiresAt = at(rawExpiresAt);
+  const tools = at(v['tools']);
+  if (signedInAt === undefined || expiresAt === undefined || tools === undefined || !isCount(v['dropped'])) return null;
+  const h = v['homes'];
+  let homes: SignInService['homes'];
+  if (h === null) homes = null;
+  else if (isRecord(h) && isCount(h['n']) && isCount(h['m']) && isCount(h['unmeasured'])) homes = { n: h['n'], m: h['m'], unmeasured: h['unmeasured'] };
+  else return null;
+  const out: SignInService = { service: v['service'], host: v['host'], adapter: v['adapter'], state: v['state'], signedInAt, expiresAt, tools, dropped: v['dropped'], homes };
+  if (isStr(v['detail'])) out.detail = v['detail'].slice(0, 300);
+  return out;
+}
+
+/** `GET /api/kit/services`, or null for an answer this console cannot read (whole or not at all). */
+export function servicesAnswerOf(body: unknown): KitServicesAnswer | null {
+  if (!isRecord(body) || body['v'] !== 1) return null;
+  const services = listOf(body['services'], serviceOf);
+  return services === null ? null : { v: 1, services };
+}
+
+export const readKitServices = (status: number, body: unknown): KitRead<KitServicesAnswer> => readKit(status, body, servicesAnswerOf);

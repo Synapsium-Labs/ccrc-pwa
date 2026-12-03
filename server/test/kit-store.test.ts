@@ -321,14 +321,16 @@ describe('kitEvents', () => {
 
 describe('the one writer of the kit tables', () => {
   const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src');
-  const WRITE = /(INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+kit_/i;
+  // `kit_service_sign_ins` (migration 153, Kit W5) has its own one writer, `kit/oauthStore.ts`, held by the census below.
+  const WRITE = /(INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+kit_(?!service_sign_ins\b)/i;
+  const SIGN_IN_WRITE = /(INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+kit_service_sign_ins\b/i;
   const tsFiles = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
     const p = path.join(dir, n);
     return statSync(p).isDirectory() ? tsFiles(p) : p.endsWith('.ts') ? [p] : [];
   });
   /** Every file naming a write to a kit table, by path under `server/src`. */
-  const holders = (read: (f: string) => string): string[] =>
-    tsFiles(srcRoot).filter((f) => WRITE.test(read(f))).map((f) => path.relative(srcRoot, f).split(path.sep).join('/')).sort();
+  const holders = (read: (f: string) => string, re: RegExp = WRITE): string[] =>
+    tsFiles(srcRoot).filter((f) => re.test(read(f))).map((f) => path.relative(srcRoot, f).split(path.sep).join('/')).sort();
 
   it('holds every INSERT INTO, UPDATE and DELETE FROM of a kit_ table in kit/kitStore.ts', () => {
     expect(holders((f) => readFileSync(f, 'utf8'))).toEqual(['kit/kitStore.ts']);
@@ -337,5 +339,18 @@ describe('the one writer of the kit tables', () => {
   it('is proven live: a planted write in another file is found', () => {
     const planted = (f: string): string => (f.endsWith('kit/decideKit.ts') ? 'db.exec("delete from kit_packages")' : readFileSync(f, 'utf8'));
     expect(holders(planted)).toEqual(['kit/decideKit.ts', 'kit/kitStore.ts']);
+  });
+
+  it('holds every write of kit_service_sign_ins in kit/oauthStore.ts (Kit W5), and that table only escapes the census above', () => {
+    expect(holders((f) => readFileSync(f, 'utf8'), SIGN_IN_WRITE)).toEqual(['kit/oauthStore.ts']);
+    // CONTROL: the exclusion is that one table's name, not a prefix of it: a write to another `kit_service_…` table is still kitStore's census's.
+    expect(WRITE.test('INSERT INTO kit_service_sign_ins (service) VALUES (?)')).toBe(false);
+    expect(WRITE.test('INSERT INTO kit_service_sign_ins_old (service) VALUES (?)')).toBe(true);
+  });
+
+  it('is proven live for kit_service_sign_ins: a planted write in another file is found', () => {
+    const planted = (f: string): string =>
+      (f.endsWith('kit/decideKit.ts') ? 'db.exec("delete from kit_service_sign_ins")' : readFileSync(f, 'utf8'));
+    expect(holders(planted, SIGN_IN_WRITE)).toEqual(['kit/decideKit.ts', 'kit/oauthStore.ts']);
   });
 });

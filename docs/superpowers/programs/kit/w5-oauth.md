@@ -1,0 +1,128 @@
+# Kit wave 14: OAuth sign-in to a remote service, PR A (the server box and the console)
+
+**Task note** · 2026-12-03 · Run 4711 · Plan: `docs/superpowers/plans/2026-12-02-kit-w5-oauth.md` (Tasks 1 to 8) · Spec:
+`docs/superpowers/specs/2026-11-27-kit-design.md` (§5, §9, §10) · Earlier note: `docs/superpowers/programs/kit/w4-gateway-pr-b.md`
+
+## In short
+
+The operator can sign in once, in the console, to a remote service that speaks OAuth over MCP (Atlassian first), and a session
+whose kit names that service's package can then call its tools through ccrc's gateway. The server keeps the tokens in its own
+slots; no session and no fleet box ever holds one. Every switch stays Shadow: the **Kit OAuth services** row on the Shadow
+lanes card records what a call would answer and calls no remote service until the operator sets it Live. This PR is the server
+box and the console. The fleet box's half (the hand run's wait fix and the homes line it reads) is PR B, and the arm waits for it.
+
+## 1. What PR A adds
+
+**The sign-in.** One composition drives the whole flow: discover the service's sign-in details, register ccrc as a client when
+the stored client's return address differs, build the authorization address with a PKCE challenge and the MCP address as its
+resource, take the return, exchange the code, store the tokens, and fetch the tool catalog once. Two modes share it: the callback
+mode, where Atlassian returns the browser to the console, and the paste mode, where the return goes to an address nothing listens
+on and the operator pastes what the browser shows. A new client is recorded only after its exchange; a flow is used once and bound
+to the console session that began it.
+
+**The store and migration 153.** The tokens live in the server box's own secret slots, never in `coord.db` and never in the
+census. `coord.db` carries one row per service with its state, when it began and ends, the registered client's id and return
+address, and the tool catalog itself: each tool's names, its masked and cut description and its input schema. A description is
+the service's own text, so it is masked and cut at 2 KiB before it is kept, and a tool the pass cannot keep is dropped and
+counted.
+
+**The gateway passthrough.** A session's call to a service the operator signed in to is checked as every gateway call is
+(box token, who it is, launch credential, whether its kit names the service, the budget) and then passed to the service with the
+stored access token, refreshed on demand. While the `kit-gateway-oauth` row is Shadow the gateway records what it would answer
+and calls nothing. A signed-out or expired service answers its own word, so the operator knows to sign in again. Each answer
+through the service, a tool call or a tool list, has one budget of 25 seconds (the session's own client gives up at 30), over the
+token's refresh, the call and its one retry; past it the answer is that the service could not be reached. In Live the tools door
+answers a tool list it already holds at once and refreshes an old one behind the answer; with none held it waits within the same
+budget, and a service it still cannot list is named apart while the other services' tools are answered. After a failed list
+fetch, the tools door makes no new one for that service for a minute (Check again and a sign-in still fetch). A kept MCP session is dropped when the token changes and at sign-out.
+ccd's `KIT_SERVICE_ENTRIES` line moved into this PR, so a layer may already name `ccrc-atlassian` once it lands, and every
+passthrough call still stays recording only while the row is Shadow.
+
+**The Kit page's gateway lines.** Linear's line stays as it was. A second line, "Gateway, Kit OAuth services", shows the
+`kit-gateway-oauth` row's own record: its calls in the newest lane, how many the service answered (a tool's own error counts as
+answered) or would pass in Shadow, the last refusals, and apart from the calls, how many tool-list fetches failed.
+
+**The console's Services part.** Under the gateway lines on the Kit page, one row per remote service from `GET /api/kit/services`.
+Each row says where the sign-in stands: "Signed in on 2 Dec, 18 tools", "Sign-in expired", "Not signed in" or "Not measured:
+why". **Sign in** goes through the card door and the section's one step-up, then the browser goes to the service. **Use a
+pasted address** starts a paste sign-in: the row shows a link to the service's page and a field for the address the browser ends
+on; the address is posted once, cleared from the field before the post and kept nowhere else, and never logged or shown. **Check
+again** fetches the catalog again, and **Sign out** revokes the held tokens (best effort, and the row says when the service was not
+confirmed to have revoked them) and removes the row. A service with no adapter yet (Figma) shows its state and the fallback line
+only. The fallback line, "Signed in on N of M homes" with ", K not measured" when any home was not read, or "Not measured on any
+home", is shown for a service with no adapter and for one whose lane is not Live, since a home's own sign-in is then what a
+session uses. The callback's return word (`?signin=`) is read once, shown as a notice through the words table (an unknown word
+reads "Sign-in did not finish."), and taken out of the address. A callback the Kit doors' account check refuses (sign-in off, for
+one) comes back the same way, with a sentence of its own. With sign-in on, a browser whose console session has expired is still
+answered by the server-wide sign-in check before the callback runs (see Carried findings).
+
+**The Shadow lanes row.** `kit-gateway-oauth` is listed after the gateway row with its Shadow and Live notes and a Live confirm
+line that says the session then acts as the operator on the service.
+
+## 2. How the operator arms it
+
+The arm waits for PR B: it carries the hand run's wait fix that step 4 uses, and the homes line.
+
+1. Settings, Shadow lanes: leave **Kit OAuth services** on Shadow for now.
+2. Kit page, Services: **Sign in** to Atlassian, confirm it's you, and approve ccrc on Atlassian's page (any Atlassian Cloud
+   site, a free one will do). If Atlassian refuses the return address, start again with **Use a pasted address** and paste the
+   address the browser shows.
+3. The Services row reads "Signed in … N tools". Add **ccrc-atlassian (gateway service)** to the plain role's layer.
+4. Set **Kit OAuth services** to **Live**. On the fleet box run `ccrc run` and ask Claude to read one Jira issue.
+5. Met when Claude's answer carries the issue, the Kit page's "Gateway, Kit OAuth services" line shows that call answered in
+   live, and, on a two-box install, the fleet box holds no `~/.ccrc/operator-secrets/` (the tokens live only in the server box's).
+   To undo: Shadow, remove the package from the layer, Sign out.
+
+## 3. What to know before arming
+
+- The sign-in and the catalog fetch reach Atlassian even in Shadow. They are the operator's acts; Shadow stops only sessions'
+  calls.
+- A remote tool's description is the service's own text and reaches the model, masked and cut at 2 KiB, but nothing reads its
+  meaning. A model that reads a tool list is reading what the service chose to say.
+- The Shadow setting is the off switch, and it works while sign-in is dark: setting the row back to Shadow stops the next call.
+- On a two-box install, step 5's check holds: the fleet box has no operator-secrets directory, because the tokens live only on
+  the server box. On a single-box install the one box is both, so the directory is there for other reasons and the check does
+  not apply.
+- A hand run (`ccrc run`, step 4) is offered only the tools the service marks read-only (`readOnlyHint: true`). If Atlassian
+  marks none, step 4 shows no Jira tool at all. The Services row's tool count includes the write tools a hand run never sees.
+- A tool call that ran out of the 25-second budget may still have completed at the service: the session was told the service
+  could not be reached, and a write it asked for may have happened anyway. The gateway never retries such a call itself.
+- Figma follows later. It needs its MCP catalog allowlist (an outside approval) and gives the Starter plan 6 calls a month.
+
+## 4. Verification
+
+The Services part is tested in `pwa/test/kit-services.test.tsx` (each state's words, the step-up and the navigation, every
+refusal word's own sentence, the return notice for `signed-in`, a refusal and an unknown word, the paste field's single post and
+empty after it, the fallback line's forms, Check again and Sign out, and the second gateway line). The words are held in
+`pwa/test/kit-words.test.ts` and the Shadow row in `pwa/test/shadow-lanes-section.test.tsx`. On the server, the answer budget,
+the tools door's background refresh and its one-minute wait are held in `server/test/kit-oauth-session.test.ts` and
+`server/test/gateway-passthrough.test.ts`, the dropped MCP session in `server/test/kit-mcp-remote.test.ts`, the sign-out's read
+of the tokens behind a racing refresh in `server/test/kit-oauth-store.test.ts`, and the refused callback's way back to the Kit
+page in `server/test/kit-oauth-routes.test.ts`.
+
+## Deviations
+
+None.
+
+## Carried findings
+
+- A tool's input schema is kept as the service sent it: the catalog pass does not cut or mask it (answers are masked on the way
+  out).
+- `CCRC_ORIGIN` has a second reader in `server.ts`; a config field saying whether the origin was set is the follow-up.
+- A sign-out's `revoked: skipped` covers three cases: no such token held, no client registered, and an access token that was
+  spent.
+- The RFC 9728 `resource` field is not checked against the MCP address (Atlassian serves no RFC 9728 metadata today).
+- The refresh and the revocation answer words without details.
+- A second 401 on Check again answers `service-sign-in-expired` but leaves the row reading signed in.
+- A Live service that holds no tool list is fetched again only after the one-minute wait that follows a failed fetch.
+- A malformed input spends a budget unit, as Linear's does.
+- Saving a new client and saving its tokens are two writes: a failed token write after a new client loses the old sign-in.
+- The sign-in answer's `expiresAt` is read by destructuring beside the archived-work document's one quoted reader (a different
+  fact).
+- `shared/kit.ts` gained the `gatewayOAuth` field.
+- The paste mode opens the service in a new tab.
+- Figma waits for its MCP catalog approval.
+- With sign-in on, a callback that arrives after the console session expired gets the server-wide sign-in check's refusal (a
+  JSON answer) before the callback runs; turning it into a return to the Kit page means changing that check.
+- A sign-out sends its revocations while it holds the service's token chain, so a slow revocation endpoint delays other uses of
+  that service until it answers or times out.

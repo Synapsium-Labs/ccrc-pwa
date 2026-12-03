@@ -22,7 +22,7 @@ import type { RotateAnswer } from '../../../shared/box-token';
 import type { RosterFactsChange } from '../../../shared/rosterFacts';
 import type { DecisionHostKind, DecisionRowId, DecisionRowSide } from '../../../shared/decisionModel';
 import type { KitLayerScope, SeedExpectation } from '../../../shared/kit';
-import { KIT_NO_ANSWER, readKitDrift, readKitSeed, readKitStore } from '../kit/kitWords';
+import { KIT_NO_ANSWER, readKitDrift, readKitSeed, readKitServices, readKitStore } from '../kit/kitWords';
 import type { NameListUpload } from '../../../shared/privateNames';
 import type { ResolveRead } from '../fleet/workspaceNameWords';
 import type { PaneScopeStopState } from '../fleet/paneScopeStopWords';
@@ -444,6 +444,18 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
       (await request(`/api/kit/layers/${encodeURIComponent(scope)}/${encodeURIComponent(key)}`, { ...jsonInit({ packages }), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
     setKitSourceTrust: async (name: string, trusted: boolean) =>
       (await request(`/api/kit/sources/${encodeURIComponent(name)}`, { ...jsonInit({ trusted }), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,
+    /** The Kit place's services doors (Kit W5; `server/src/kit/oauthRoutes.ts`): one read, answered as the other kit reads (a refusal
+     *  is an answer, read by word, so a network failure, a refusal and a view stay three cases); four writes, each answering
+     *  `unknown` (a 2xx whose body is not JSON is `'unreadable'`) and rejecting with its `ApiError` on a refusal, which
+     *  `kit/kitWords.ts`' `signInRefusalOf` reads. Only the sign-in takes the step-up. The paste door's body is the pasted address,
+     *  which carries the code: it is sent once, and nothing here keeps, logs or echoes it. */
+    kitServices: () => readAnswer('/api/kit/services', undefined, readKitServices, KIT_NO_ANSWER),
+    kitSignIn: (service: string, mode: 'callback' | 'paste') =>
+      postJsonOr<unknown>(`/api/kit/services/${encodeURIComponent(service)}/sign-in`, 'unreadable', { mode }),
+    kitSignInCode: (service: string, url: string) =>
+      postJsonOr<unknown>(`/api/kit/services/${encodeURIComponent(service)}/sign-in/code`, 'unreadable', { url }),
+    kitServiceCheck: (service: string) => postJsonOr<unknown>(`/api/kit/services/${encodeURIComponent(service)}/check`, 'unreadable'),
+    kitServiceSignOut: (service: string) => postJsonOr<unknown>(`/api/kit/services/${encodeURIComponent(service)}/sign-out`, 'unreadable'),
     privateNameList: () => getJsonOrAbsent<unknown>('/api/overlord/private-names'),
     uploadPrivateNames: async (body: NameListUpload) =>
       (await request('/api/overlord/private-names', { ...jsonInit(body), method: 'PUT' })).json().catch(() => 'unreadable') as Promise<unknown>,

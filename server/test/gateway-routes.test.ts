@@ -574,6 +574,26 @@ describe('the record (GatewayShadowRing)', () => {
     expect(ring.view().since).toBe(42);
   });
 
+  it('Kit W5 Task 7: each Shadow lanes row keeps its own record; a server with no passthrough wiring reads the service as unmeasured, in shadow', async () => {
+    const app = Fastify({ logger: false });
+    const files = new Map<string, MeasuredRead>([[FLEET_PATH, { ok: true, content: recordLine() }], [PIN_PATH, { ok: true, content: pinLine([CCRC, LINEAR]) }]]);
+    const lane = vi.fn((): 'live' | 'shadow' => 'live');
+    const { ring, oauthRing } = registerGatewayRoutes(app, {
+      mailToken: () => PROXY_TOKEN, attribute: async () => ({ ok: true }), io: { readFileMeasured: async (p) => files.get(p) ?? { ok: false, reason: 'absent' } },
+      registryDir: REG, lane, linear: vi.fn(async (): Promise<LinearProxyAnswer> => ({ status: 200, payload: { ok: true }, headers: {} })), now: () => 5,
+    });
+    directs.push(app);
+    expect((await send({ app }, fleetBody('linear_issue', { id: 'AAA-12' }))).statusCode).toBe(200);
+    expect(lane).toHaveBeenCalledTimes(1);
+    const pt = await send({ app }, { ...fleetBody('atlassian_getIssue'), service: 'atlassian' });
+    expectWord(pt, 'gateway-shadow');
+    expect(json(pt)['would']).toBe('service-unmeasured');
+    // The Linear row is never read for a passthrough call.
+    expect(lane).toHaveBeenCalledTimes(1);
+    expect(ring.view().last.map((r) => [r.service, r.outcome])).toEqual([['linear', 'pass']]);
+    expect(oauthRing.view().last.map((r) => [r.service, r.tool, r.lane, r.outcome])).toEqual([['atlassian', '', 'shadow', 'service-unmeasured']]);
+  });
+
   it('keeps no caller free text: an unknown service or tool is recorded as empty', async () => {
     const d = await direct();
     await send(d, { ...handBody('linear_issue'), service: 'free-text-service' });

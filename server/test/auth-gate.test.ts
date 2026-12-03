@@ -110,7 +110,8 @@ function scanRoutes(file: string): ScannedRoute[] {
     .map((m) => ({ method: m[1]!.toUpperCase(), routePath: m[2]!, file }));
 }
 
-/** FORTY-TWO files register routes since the credential gateway (`server/src/kit/gatewayRoutes.ts`, Kit W4: two box-token
+/** FORTY-THREE files register routes since the console sign-in doors (`server/src/kit/oauthRoutes.ts`, Kit W5: six session-gated
+ *  routes behind the account gate, NOT EXEMPT, registered from `server.ts`); FORTY-TWO since the credential gateway (`server/src/kit/gatewayRoutes.ts`, Kit W4: two box-token
  *  routes IN EXEMPT, registered from `server.ts`); FORTY-ONE since the Flows outcome door (`server/src/flows/outcomeRoute.ts`: one box-token lane);
  *  FORTY since SC1's document-section comments read (`server/src/coord/docCommentsRoutes.ts`); THIRTY-NINE since the
  *  Flows operator doors (`server/src/flows/routes.ts`); THIRTY-EIGHT since Kit (`server/src/kit/routes.ts`: six session-gated
@@ -183,6 +184,8 @@ const ROUTES: ScannedRoute[] = [
   ...scanRoutes('kit/routes.ts'),
   // The credential gateway (Kit W4): two box-token lanes IN EXEMPT, registered from `server.ts`.
   ...scanRoutes('kit/gatewayRoutes.ts'),
+  // The console sign-in doors (Kit W5): six routes behind the account gate, NOT EXEMPT, registered from `server.ts`.
+  ...scanRoutes('kit/oauthRoutes.ts'),
 ];
 
 /** The three websocket upgrades — the same registrations, told apart by their
@@ -949,7 +952,14 @@ describe('the scanner is looking at something', () => {
     expect(scanRoutes('flows/outcomeRoute.ts').length).toBe(1);
     expect(scanRoutes('coord/docCommentsRoutes.ts').length).toBe(4);
     expect(scanRoutes('coord/docCommentsCoordRoutes.ts').length).toBe(3);
-    expect(ROUTES.length).toBe(382);
+    // 388 with the console sign-in doors (Kit W5): `GET /api/kit/services`, `POST /api/kit/services/:service/sign-in`,
+    // `GET /api/kit/oauth/callback`, `POST /api/kit/services/:service/sign-in/code`, `POST /api/kit/services/:service/check`
+    // and `POST /api/kit/services/:service/sign-out` in `kit/oauthRoutes.ts`, a routes file of its own: session-gated and NOT
+    // EXEMPT, behind the account gate, no box token (five in FLAG_AWARE: the callback answers its 303 dark too, final review
+    // M8). The HTTP half 379 -> 385, the gated count
+    // 247 -> 253 (385 - 132), the exempt-HTTP count stays 132.
+    expect(scanRoutes('kit/oauthRoutes.ts').length).toBe(6);
+    expect(ROUTES.length).toBe(388);
     expect(scanRoutes('laneModelsRoutes.ts').length).toBe(1);
     expect(scanRoutes('coord/delegationBackfillRoutes.ts').length).toBe(2);
     expect(scanRoutes('coord/approvalCensusRoutes.ts').length).toBe(1);
@@ -1150,7 +1160,7 @@ describe('the scanner is COMPLETE — measured against Fastify\'s own route tabl
     const w = await openApp(); app = w.app;
     const real = realRouteTable(app);
     expect([...real].filter((r) => r.startsWith('UNPARSED'))).toEqual([]);
-    // 382 scanned + the static wildcard when the bundle is built.
+    // 388 scanned + the static wildcard when the bundle is built.
     // (59 stood here across several waves; the account-pools merge is where
     // it was finally re-measured, not where it went stale.)
     expect(real.size).toBe(ROUTES.length + (HAS_PWA ? 1 : 0));
@@ -1948,9 +1958,17 @@ describe('with CCRC_AUTH off — the shipped default', () => {
     // Notify the coordinator now (spec 2026-11-30 §7, SC3): the same account gate, so dark it answers `auth-off` (501) before
     // any read or write: BY DESIGN.
     'POST /api/doc-comments/:id/renotify',
+    // The console sign-in doors (Kit W5): each takes the account gate with `cap: null`, so dark each answers `auth-off` (501)
+    // before it reads a body or the store. Armed with a session, the sign-in asks the step-up (403) and the rest reach their
+    // handler, which with no coordination store answers `store-unavailable` (503): BY DESIGN. Not the callback (final review
+    // M8): it answers its gate's refusal as it answers everything, a 303 to the Kit page with the word, so dark (`auth-off`) and
+    // signed in (`store-unavailable` here) it answers the same 303, and the sweep holds it to that like any gated route.
+    'GET /api/kit/services', 'POST /api/kit/services/:service/sign-in',
+    'POST /api/kit/services/:service/sign-in/code', 'POST /api/kit/services/:service/check',
+    'POST /api/kit/services/:service/sign-out',
   ]);
 
-  it('FLAG_AWARE is exactly those forty-nine — joining it is how a route leaves the sweep', () => {
+  it('FLAG_AWARE is exactly those fifty-four — joining it is how a route leaves the sweep', () => {
     // Review F2. The set is self-checking in ONE direction (a member is held to an
     // exact 501 dark) and nothing pinned its size, so a future route — Task 8's
     // passkey endpoints plausibly 501 when the gate is dark — could join it and
@@ -1974,6 +1992,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
       'GET /api/auth/passkeys',
       'GET /api/doc-comments',
       'GET /api/doc-comments/destination',
+      'GET /api/kit/services',
       'GET /api/labels',
       'GET /api/overlord/chat',
       'GET /api/overlord/chat/earlier',
@@ -1996,6 +2015,10 @@ describe('with CCRC_AUTH off — the shipped default', () => {
       'POST /api/decision-model/rows/:id/off',
       'POST /api/doc-comments',
       'POST /api/doc-comments/:id/renotify',
+      'POST /api/kit/services/:service/check',
+      'POST /api/kit/services/:service/sign-in',
+      'POST /api/kit/services/:service/sign-in/code',
+      'POST /api/kit/services/:service/sign-out',
       'POST /api/labels/:id',
       'POST /api/linear/workspaces',
       'POST /api/linear/workspaces/:id/check',
@@ -2022,7 +2045,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
   });
 
   it('the gate changes the status of EXACTLY the gated routes, and of nothing else', async () => {
-    // THE PROPERTY, in one loop over all 379 HTTP routes, with THREE probes each:
+    // THE PROPERTY, in one loop over all 385 HTTP routes, with THREE probes each:
     // dark, armed-anonymous, and armed-with-a-live-session. Comparing dark
     // against AUTHENTICATED is what makes this a real status assertion for the
     // gated routes too (review R1) — the earlier version asserted only
@@ -2086,7 +2109,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
           }
 
           // 3. Armed WITH a live session: identical to dark, for every route that
-          //    is not itself flag-aware — the assertion that covers all 379 HTTP routes, not the 132 exempt.
+          //    is not itself flag-aware — the assertion that covers all 385 HTTP routes, not the 132 exempt.
           //    (Both counts are derived and checked against this very sentence at the
           //    bottom of this file. They read fifty-five and fifteen for several builds
           //    after the tree had grown past both — D-1223.)

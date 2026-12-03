@@ -139,6 +139,57 @@ export interface CensusHome {
   agents: readonly string[];
   mcpServers: readonly string[];
   hooks: readonly CensusHook[];
+  /** The remote MCP hosts this home holds a sign-in for (Kit W5): hosts only, never a token. Optional: an older ccd does not
+   *  send it, and absent reads as `unmeasured` (`mcpSignInsOf`), never as "none signed in". */
+  mcpSignIns?: { state: CensusPartState; hosts: readonly string[] };
+}
+
+/** One home's sign-in part as a reader sees it: the part's own state, or `unmeasured` when the home carries none (an older ccd). */
+export interface McpSignInsRead {
+  state: CensusPartState | 'unmeasured';
+  hosts: readonly string[];
+}
+/** The one reader of a home's `mcpSignIns`: absent is `unmeasured` with no hosts, present is as it stands. */
+export function mcpSignInsOf(home: Pick<CensusHome, 'mcpSignIns'>): McpSignInsRead {
+  return home.mcpSignIns === undefined ? { state: 'unmeasured', hosts: [] } : { state: home.mcpSignIns.state, hosts: home.mcpSignIns.hosts };
+}
+
+/** The Kit page's fallback line for one remote host (Kit W5, `SignInService.homes`): of the `m` homes the census read, `n` whose
+ *  part was read and names the host, and `unmeasured` whose part was not read (absent from an older ccd, unreadable, malformed
+ *  or absent on disk), so an unread home is never counted as "not signed in". */
+export function signInHomesOf(homes: readonly Pick<CensusHome, 'mcpSignIns'>[], host: string): { n: number; m: number; unmeasured: number } {
+  let n = 0;
+  let unmeasured = 0;
+  for (const h of homes) {
+    const part = mcpSignInsOf(h);
+    if (part.state !== 'read') unmeasured++;
+    else if (part.hosts.includes(host)) n++;
+  }
+  return { n, m: homes.length, unmeasured };
+}
+
+// ─── The console sign-in view (Kit W5; `GET /api/kit/services`) ────────────────────────────────────────────────────
+
+/** One remote service's sign-in, as the Kit page reads it: where it stands, when it began and ends, how many tools the gateway
+ *  offers for it (null when not measured) and how many it dropped, and how many homes hold their own sign-in to its host
+ *  (`n` of `m` homes read, `unmeasured` not read at all; null when no home census was read). */
+export interface SignInService {
+  service: string;
+  host: string;
+  adapter: string | null;
+  state: 'signed-in' | 'expired' | 'signed-out' | 'unmeasured';
+  detail?: string;
+  signedInAt: number | null;
+  expiresAt: number | null;
+  tools: number | null;
+  dropped: number;
+  homes: { n: number; m: number; unmeasured: number } | null;
+}
+
+/** The answer of `GET /api/kit/services`. */
+export interface KitServicesAnswer {
+  v: 1;
+  services: SignInService[];
 }
 
 /** The ccrc package the fleet box's install spine staged (Kit W2, K7): its content version and the skills it holds, or why
@@ -385,6 +436,11 @@ export interface KitStoreAnswer {
   /** The credential gateway's shadow record (Kit W4, open choice 6). Absent from a server older than the gateway, which the
    *  console reads as "no record", never as an empty one. */
   gateway?: GatewayRecordView;
+  /** The passthrough services' record (Kit W5): the `kit-gateway-oauth` row's line, kept apart from `gateway` (the `kit-gateway`
+   *  row's) so a flip of one row never mixes into the other's counts. Absent from a server older than Kit W5. Its outcomes are a
+   *  call's (`pass`, `tool-error` when the tool answered its own error, or the refusal word) and, with an empty `tool`, a failed
+   *  catalog fetch's, kept as `catalog:<word>` so it never counts as a call's outcome. */
+  gatewayOAuth?: GatewayRecordView;
 }
 
 /** One verdict of the credential gateway, as its in-memory record keeps it (Kit W4): when, which launch, the service and tool the
@@ -403,12 +459,22 @@ export interface GatewayRecordRow {
 
 /** The gateway's record as `GET /api/kit` answers it: each lane's count of each outcome, kept apart so a flip never mixes shadow's
  *  would-pass with live's passed (review 4650 m2), since the record began (`since`: its first call or its first read, not the
- *  server's start), and the newest verdicts of both lanes, newest first. A restart empties it. */
+ *  server's start), and the newest verdicts of both lanes, newest first. A restart empties it. In the passthrough services'
+ *  record (`gatewayOAuth`, Kit W5) an outcome starting `catalog:` is a failed catalog fetch of the tools door, not a call, and
+ *  `tool-error` is a call the service answered with the tool's own error. */
 export interface GatewayRecordView {
   counts: Record<'live' | 'shadow', Record<string, number>>;
   last: readonly GatewayRecordRow[];
   since: number;
 }
+
+/** The record's outcome for a passthrough tool that answered with its own error (`isError: true`, Kit W5): the gateway passed the
+ *  call and the service answered, but the tool did not do what was asked. A record word, never a refusal: the Kit page counts it
+ *  as answered. Written by the gateway's call door, read by the Kit page's line. */
+export const TOOL_ERROR_OUTCOME = 'tool-error';
+/** The prefix the record puts before a failed catalog fetch's word (the tools door, in live), so the counts never mix a fetch's
+ *  failure with a call's outcome: `catalog:service-refused`. The Kit page leaves these out of its call count. */
+export const CATALOG_OUTCOME_PREFIX = 'catalog:';
 
 /** `GET /api/kit/drift`: every live session against the kit it would get, and the drift's own count of homes. */
 export interface KitDriftAnswer {

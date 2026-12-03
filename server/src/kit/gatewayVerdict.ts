@@ -15,11 +15,23 @@
 // Beside it (Task 5), the doors' other decisions, pure too: the call's verdict with the budget kept only on a pass
 // (`gatewayCallVerdict`), the tools door's verdict over the same launch checks (`gatewayToolsVerdict`), who a body says it is
 // (`gatewayCallerOf`, `gatewayCallBodyOf`) and a tool's input as the Linear proxy's route reads its request (`gatewayLinearParts`).
+//
+// A PASSTHROUGH SERVICE (Kit W5, Task 7: a remote OAuth MCP service the console signed in to, Atlassian first) has its own order:
+// the service; the sign-in (`service-signed-out`, `service-sign-in-expired`, `service-unmeasured`); the tool, from the service's
+// stored catalog (`unknown-tool`, or `service-tools-unmeasured` when no catalog is held or it cannot be read); then the launch's
+// checks, the kit and hand-write exactly as for Linear; then the lane (the service row's own, which the door reads); last the
+// budget. Linear's order is unchanged: a Linear call reads no sign-in and no catalog. Beside it, the passthrough's pure helpers:
+// the sign-in fact from the store's view (`passthroughSignInOf`), whether the tools door refreshes a catalog
+// (`passthroughCatalogDue`), the input with every string leaf masked (`gatewayPassthroughInput`), and a remote failure as the
+// caller is answered (`passthroughRefusal`).
 import {
-  GATEWAY_IDENTITY_RE, GATEWAY_SERVICES, GATEWAY_TOOLS, HAND_LAUNCH_ID_RE, type GatewayService, type GatewayTool, type GatewayWord, type LaunchRecord,
+  GATEWAY_IDENTITY_RE, GATEWAY_SERVICES, GATEWAY_TOOLS, HAND_LAUNCH_ID_RE, isGatewayService as isService, passthroughRowOf,
+  type GatewayLinearVerb, type GatewayService, type GatewayTool, type GatewayWord, type LaunchRecord, type PassthroughGatewayTool,
 } from '../../../shared/gateway.js';
-import { KIT_LANE_WORDS, type KitEntry, type KitPin } from '../../../shared/kit.js';
+import { KIT_LANE_WORDS, type KitEntry, type KitPin, type SignInService } from '../../../shared/kit.js';
+import { walkStrings } from '../accounts/shapes.js';
 import type { AttributionRead, AttributionRefusal } from '../coord/openRun.js';
+import { redactShapedCount } from '../coord/redact.js';
 import { LINEAR_OPS } from '../linear/ops.js';
 import { budgetAfter, gatewayBudgetTake, type BudgetState, type BudgetVerdict } from './gatewayBudget.js';
 
@@ -37,6 +49,12 @@ export interface GatewayFacts {
   pin: Measured<KitPin> | null;
   lane: 'live' | 'shadow';
   budget: BudgetVerdict;
+  /** A passthrough service's sign-in (Kit W5): signed in or expired, signed out (`absent`), or why it could not be read. Linear
+   *  reads none. For a passthrough service, a fact not handed over reads as unmeasured, never as signed in. */
+  signIn?: Measured<'signed-in' | 'expired'>;
+  /** A passthrough service's stored catalog (Kit W5), the tools the gateway offers for it. Linear reads none. For a passthrough
+   *  service, a catalog not held, not readable or not handed over is `service-tools-unmeasured`, never an empty list. */
+  catalog?: Measured<readonly PassthroughGatewayTool[]>;
 }
 
 /** The words the checks before the lane can answer: every gateway word but the budget's (decided after the lane, in live only) and
@@ -52,7 +70,6 @@ export type GatewayVerdict =
  *  service and no tool. */
 export type GatewayLaunchFacts = Pick<GatewayFacts, 'launch' | 'presented' | 'record' | 'pin'>;
 
-const isService = (s: string): s is GatewayService => Object.hasOwn(GATEWAY_SERVICES, s);
 const names = (entries: readonly KitEntry[], pkg: string): boolean => entries.some((e) => e.name === pkg);
 
 /** The kit check: the word, or null when the kit names the service's package. A fleet launch's kit is its pin (absent: no kit
@@ -94,10 +111,31 @@ function launchChecked(f: GatewayLaunchFacts, digestOf: (s: string) => string, s
   return { kind: 'record', record: f.record.value };
 }
 
+/** A passthrough service's sign-in as a word, or null when it is signed in. Not handed over reads as unmeasured. */
+function signInWord(signIn: Measured<'signed-in' | 'expired'> | undefined): CheckedWord | null {
+  if (signIn === undefined || signIn.kind === 'unmeasured') return 'service-unmeasured';
+  if (signIn.kind === 'absent') return 'service-signed-out';
+  return signIn.value === 'expired' ? 'service-sign-in-expired' : null;
+}
+
+/** The tool a call names: Linear's from the gateway's table; a passthrough service's from its catalog, after its sign-in. */
+function toolChecked(f: GatewayFacts, service: GatewayService): { kind: 'word'; word: CheckedWord } | { kind: 'tool'; tool: GatewayTool } {
+  if (GATEWAY_SERVICES[service].kind === 'passthrough') {
+    const s = signInWord(f.signIn);
+    if (s !== null) return word(s);
+    if (f.catalog === undefined || f.catalog.kind !== 'read') return word('service-tools-unmeasured');
+    const tool = f.catalog.value.find((t) => t.service === service && t.name === f.tool);
+    return tool === undefined ? word('unknown-tool') : { kind: 'tool', tool };
+  }
+  const tool = GATEWAY_TOOLS.find((t) => t.service === service && t.name === f.tool);
+  return tool === undefined ? word('unknown-tool') : { kind: 'tool', tool };
+}
+
 function checked(f: GatewayFacts, digestOf: (s: string) => string, same: (a: string, b: string) => boolean): Checked {
   if (!isService(f.service)) return word('unknown-service');
-  const tool = GATEWAY_TOOLS.find((t) => t.service === f.service && t.name === f.tool);
-  if (tool === undefined) return word('unknown-tool');
+  const t = toolChecked(f, f.service);
+  if (t.kind === 'word') return t;
+  const tool = t.tool;
   const l = launchChecked(f, digestOf, same);
   if (l.kind !== 'record') return l;
   const kit = kitWord(f, l.record, GATEWAY_SERVICES[f.service].package);
@@ -126,21 +164,103 @@ export function gatewayCallVerdict(f: Omit<GatewayFacts, 'budget'>, state: Budge
   return { verdict, budget: budgetAfter(verdict, state, take.next) };
 }
 
-/** The tools door's verdict: the launch's own checks (`launchChecked`, the call's order with the service and tool steps skipped),
- *  then, for each service, its tools when the launch's kit names it. A kit that does not name a service drops that service's
- *  tools; a kit that could not be measured refuses (never read as "no tools"). A hand launch is offered no write tool, which it
- *  could only be refused (`hand-write-refused`). The lane does not change the list: a call in shadow is still a call to record. */
-export function gatewayToolsVerdict(f: GatewayLaunchFacts, digestOf: (s: string) => string, same: (a: string, b: string) => boolean):
-  { kind: 'tools'; tools: GatewayTool[] } | { kind: 'refused'; word: GatewayWord | AttributionRefusal } {
+/** The tools door's first step: the launch's own checks (`launchChecked`, the call's order with the service and tool steps
+ *  skipped), then the services the launch's kit names, in the table's order. A kit that does not name a service leaves it out; a
+ *  kit that could not be measured refuses (never read as "no tools"). The door asks a passthrough service's facts (and, in live,
+ *  refreshes its catalog) only for a service named here, so a launch that fails its checks makes no call to any service. */
+export function gatewayToolsServices(f: GatewayLaunchFacts, digestOf: (s: string) => string, same: (a: string, b: string) => boolean):
+  { kind: 'services'; services: GatewayService[] } | { kind: 'refused'; word: GatewayWord | AttributionRefusal } {
   const l = launchChecked(f, digestOf, same);
   if (l.kind !== 'record') return { kind: 'refused', word: l.word };
-  const tools: GatewayTool[] = [];
+  const services: GatewayService[] = [];
   for (const service of Object.keys(GATEWAY_SERVICES) as GatewayService[]) {
     const kit = kitWord(f, l.record, GATEWAY_SERVICES[service].package);
     if (kit === 'kit-unmeasured') return { kind: 'refused', word: kit };
-    if (kit === null) tools.push(...GATEWAY_TOOLS.filter((t) => t.service === service && !handWrite(f, t)));
+    if (kit === null) services.push(service);
   }
-  return { kind: 'tools', tools };
+  return { kind: 'services', services };
+}
+
+/** A passthrough service's facts as the tools door hands them over: its sign-in and its stored catalog. */
+export type PassthroughToolsFacts = Readonly<Partial<Record<PassthroughGatewayTool['service'],
+  { signIn: Measured<'signed-in' | 'expired'>; catalog: Measured<readonly PassthroughGatewayTool[]> }>>>;
+
+/** A named service whose tools could not be measured, and why: the tools door answers it beside the measured tools. */
+export type GatewayToolsUnmeasured = { service: string; word: Extract<GatewayWord, 'service-unmeasured' | 'service-tools-unmeasured'> };
+
+/** The tools door's verdict: the first step's services (`gatewayToolsServices`), each with its tools. Linear's are the table's; a
+ *  passthrough service's are its catalog's: none while signed out (a proven "no"), the held catalog while signed in or expired (a
+ *  call is then told it expired). A passthrough service whose sign-in cannot be read or whose facts were not handed over
+ *  (`service-unmeasured`), or that holds no readable catalog (`service-tools-unmeasured`), offers no tools and is named in
+ *  `unmeasured` (absent when empty): never read as "no tools", and never a refusal of the whole list, so one service's gap (its
+ *  row in shadow included) never takes another service's measured tools away (the controller's ruling). The whole list is refused
+ *  only by the launch's checks and an unmeasured kit, which are every service's. A hand launch is offered no write tool, which it
+ *  could only be refused (`hand-write-refused`; an unmarked passthrough tool is a write). The lane does not change the list: a
+ *  call in shadow is still a call to record. */
+export function gatewayToolsVerdict(f: GatewayLaunchFacts, digestOf: (s: string) => string, same: (a: string, b: string) => boolean,
+  passthrough: PassthroughToolsFacts = {}):
+  { kind: 'tools'; tools: GatewayTool[]; unmeasured?: GatewayToolsUnmeasured[] } | { kind: 'refused'; word: GatewayWord | AttributionRefusal } {
+  const named = gatewayToolsServices(f, digestOf, same);
+  if (named.kind === 'refused') return named;
+  const tools: GatewayTool[] = [];
+  const unmeasured: GatewayToolsUnmeasured[] = [];
+  for (const service of named.services) {
+    const pt = passthroughRowOf(service);
+    if (pt === null) {
+      tools.push(...GATEWAY_TOOLS.filter((t) => t.service === service && !handWrite(f, t)));
+      continue;
+    }
+    const facts = passthrough[pt.service];
+    if (facts === undefined || facts.signIn.kind === 'unmeasured') { unmeasured.push({ service, word: 'service-unmeasured' }); continue; }
+    if (facts.signIn.kind === 'absent') continue;
+    if (facts.catalog.kind !== 'read') { unmeasured.push({ service, word: 'service-tools-unmeasured' }); continue; }
+    tools.push(...facts.catalog.value.filter((t) => t.service === pt.service && !handWrite(f, t)));
+  }
+  return unmeasured.length === 0 ? { kind: 'tools', tools } : { kind: 'tools', tools, unmeasured };
+}
+
+// ─── A passthrough service's pure helpers (Kit W5, Task 7) ─────────────────────────────────────────────────────────
+
+/** The sign-in fact from the store's view (`OAuthStore.view`): signed in and expired are read, signed out is absent, and an
+ *  unmeasured view keeps its detail. */
+export function passthroughSignInOf(view: Pick<SignInService, 'state' | 'detail'>): Measured<'signed-in' | 'expired'> {
+  if (view.state === 'signed-in' || view.state === 'expired') return { kind: 'read', value: view.state };
+  if (view.state === 'signed-out') return { kind: 'absent' };
+  return { kind: 'unmeasured', detail: view.detail ?? 'the sign-in could not be read' };
+}
+
+/** How old a passthrough service's catalog may be before the tools door, in live, fetches it again (open choice 6). */
+export const PASSTHROUGH_CATALOG_MAX_AGE_MS = 10 * 60_000;
+
+/** Whether the tools door fetches a passthrough service's catalog before it answers: in live only (in shadow no session's request
+ *  reaches the service), for a sign-in that is signed in (a fetch for any other could only be refused), when the stored catalog is
+ *  older than `PASSTHROUGH_CATALOG_MAX_AGE_MS` or none is held (`at` null: absent or unreadable). */
+export function passthroughCatalogDue(lane: 'live' | 'shadow', signIn: Measured<'signed-in' | 'expired'>, at: number | null, now: number): boolean {
+  if (lane !== 'live' || signIn.kind !== 'read' || signIn.value !== 'signed-in') return false;
+  return at === null || now - at > PASSTHROUGH_CATALOG_MAX_AGE_MS;
+}
+
+/** Whether the tools door waits for a due catalog fetch before it answers (final review I2): only when no catalog is held (`at`
+ *  null), and then within the composition's one answer budget; a held catalog is answered as it stands and refreshed behind the
+ *  answer, so a slow service never delays the session's tool list. */
+export const passthroughCatalogAwaited = (at: number | null): boolean => at === null;
+
+/** A passthrough call's input as it reaches the remote service: every string leaf, at any depth, masked by the egress profile
+ *  (`redactShapedCount('egress', …)`), keys untouched, through the masker's own walk (`accounts/shapes.ts#walkStrings`, a copy:
+ *  the input is not changed). An input nested too deep to walk is refused (`ok: false`) and never sent. */
+export function gatewayPassthroughInput(input: Record<string, unknown>): { ok: true; input: Record<string, unknown> } | { ok: false } {
+  try {
+    return { ok: true, input: walkStrings(input, (s) => redactShapedCount('egress', s).text) as Record<string, unknown> };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/** A passthrough call's failure as the caller is answered: the composition's word (its one retry already turned a second refused
+ *  token into `service-sign-in-expired`), and its detail, when it gave one, masked by the egress profile, since a detail can carry
+ *  the remote's own text. */
+export function passthroughRefusal(word: CheckedWord, detail: string | undefined): { word: CheckedWord; detail?: string } {
+  return detail === undefined ? { word } : { word, detail: redactShapedCount('egress', detail).text };
 }
 
 // ─── The call's input, as the Linear proxy reads a request ────────────────────────────────────────────────────────
@@ -179,7 +299,7 @@ export function gatewayCallBodyOf(body: unknown): { ok: true; call: GatewayCallB
  *  keys (`LINEAR_OPS[verb].query`) ride the query as the strings a URL carries (a number is written as one), and every other
  *  field is the body, which a verb with no body is handed only when a field is left over, so the proxy's one validator refuses it.
  *  Nothing is checked here: the bounds and grammars are the validator's (`validateLinearCall`), which refuses a field out of them. */
-export function gatewayLinearParts(verb: GatewayTool['verb'], input: Record<string, unknown>):
+export function gatewayLinearParts(verb: GatewayLinearVerb, input: Record<string, unknown>):
   { params: Record<string, string>; query: Record<string, unknown>; body: unknown } {
   const row = LINEAR_OPS[verb];
   const params: [string, string][] = [];

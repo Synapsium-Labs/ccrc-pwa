@@ -2,15 +2,17 @@
 // added to a list without its label is red here, and no raw wire or refusal word can reach the screen.
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { FLEET_ROLE_NAMES } from '../../shared/fleetRoles';
-import { KIT_REFUSALS, KIT_SOURCE_KINDS, type DriftRow, type KitPackage, type KitLayer, type KitSource, type KitStoreAnswer, type KitSeedAnswer } from '../../shared/kit';
-import { KIT_DOOR_REFUSALS, type KitDoorRefusal } from '../../shared/refusal';
+import { KIT_REFUSALS, KIT_SOURCE_KINDS, type DriftRow, type KitPackage, type KitLayer, type KitSource, type KitStoreAnswer, type KitSeedAnswer, type SignInService } from '../../shared/kit';
+import { KIT_DOOR_REFUSALS, KIT_GATEWAY_REFUSALS, KIT_OAUTH_REFUSALS, REFUSAL_STATUS, type KitDoorRefusal } from '../../shared/refusal';
 import { ApiError } from '../src/lib/apiError';
 import {
   DOOR_REFUSAL_WORDS, DRIFT_STATE_LABEL, DRIFT_UNMEASURED_WORDS, KIT_WORDS as W, SOURCE_KIND_LABEL, addChoicesOf, driftAnswerOf, driftLabelOf, driftRoleWords, driftSummary,
   hookWarningOf, homeOnlyLinesOf, kitAnswerOf, KIT_PART_NAMES, kitReadWords, kitRefusalText, layerNoticesOf, layerRowsOf, layerSavedWords, partsLine, readKitDrift,
   readKitSeed, readKitStore, doorWordText, roleRowWords, seedAnswerOf, seedEmptyMajorityWords, seedLeftOutLines, seedPartOf, seedRoleLayersHeldLine, sortDriftRows,
   trustNoticeOf, unmeasuredWords, heldRolesOf, sourceNameWords, pinLineOf, KIT_LAUNCH_WORD_TEXT, KIT_PIN_CHECK_TEXT,
-  ccrcPackageLineOf, launchLineOf, gatewayLineOf,
+  ccrcPackageLineOf, launchLineOf, gatewayLineOf, gatewayOAuthLineOf,
+  SIGN_IN_REFUSAL_WORDS, authorizeUrlOf, checkWords, pasteFinishWords, readKitServices, serviceHomesLine, serviceStateLine, servicesAnswerOf, signInNoticeOf,
+  signInRefusalOf, signInRefusalText, signOutWords, takeSignInParam,
 } from '../src/kit/kitWords';
 import { CCRC_PACKAGE_STATES, KIT_LAUNCH_WORDS, type KitPin, type KitPinView } from '../../shared/kit';
 
@@ -219,25 +221,26 @@ describe('the layers', () => {
 
   it('the add picker offers store packages not already in the layer, never ccrc, sorted', () => {
     const store = [pkg({ name: 'pkg-c@market-a' }), pkg({ name: 'ccrc' }), pkg({ name: 'pkg-a@market-a' }), pkg({ name: 'pkg-b@market-a' })];
-    expect(addChoicesOf(store, ['pkg-b@market-a'], [trustedA]).map((c) => c.name)).toEqual(['ccrc-linear', 'pkg-a@market-a', 'pkg-c@market-a']);
+    expect(addChoicesOf(store, ['pkg-b@market-a'], [trustedA]).map((c) => c.name)).toEqual(['ccrc-atlassian', 'ccrc-linear', 'pkg-a@market-a', 'pkg-c@market-a']);
   });
 
   // Task 10: a gateway service's package is built in, so the picker offers it beside the store's, marked, and once.
   it('the picker offers each gateway service package, labelled "gateway service", unless the layer holds it, and once if the store holds a row of its name', () => {
     const svc = addChoicesOf([], [], [trustedA]);
-    expect(svc).toEqual([{ name: 'ccrc-linear', label: 'ccrc-linear (gateway service)' }]);
-    expect(addChoicesOf([], ['ccrc-linear'], [trustedA])).toEqual([]);
-    expect(addChoicesOf([pkg({ name: 'ccrc-linear' })], [], [trustedA]).map((c) => c.label)).toEqual(['ccrc-linear (gateway service)']);
+    expect(svc).toEqual([{ name: 'ccrc-atlassian', label: 'ccrc-atlassian (gateway service)' }, { name: 'ccrc-linear', label: 'ccrc-linear (gateway service)' }]);
+    expect(addChoicesOf([], ['ccrc-linear'], [trustedA])).toEqual([{ name: 'ccrc-atlassian', label: 'ccrc-atlassian (gateway service)' }]);
+    expect(addChoicesOf([], ['ccrc-linear', 'ccrc-atlassian'], [trustedA])).toEqual([]);
+    expect(addChoicesOf([pkg({ name: 'ccrc-linear' })], [], [trustedA]).map((c) => c.label)).toEqual(['ccrc-atlassian (gateway service)', 'ccrc-linear (gateway service)']);
   });
 
   // F4: an untrusted package is marked in the picker, and a package that names no marketplace is never offered.
   it('the picker marks a package of an untrusted source and never offers one whose key names no marketplace', () => {
     const store = [pkg({ name: 'pkg-a@market-a' }), pkg({ name: 'pkg-b@market-b', source: 'market-b' }), pkg({ name: 'pkg-q', source: '' }), pkg({ name: 'pkg-u@market-u', source: 'market-u' })];
     const choices = addChoicesOf(store, [], [trustedA, untrustedB, noName]);
-    expect(choices.map((c) => c.name)).toEqual(['ccrc-linear', 'pkg-a@market-a', 'pkg-b@market-b', 'pkg-u@market-u']);
-    expect(choices[1]!.label).toBe('pkg-a@market-a');
-    expect(choices[2]!.label).toContain('not trusted');
-    expect(choices[3]!.label, 'a source the store does not list is not trusted').toContain('not trusted');
+    expect(choices.map((c) => c.name)).toEqual(['ccrc-atlassian', 'ccrc-linear', 'pkg-a@market-a', 'pkg-b@market-b', 'pkg-u@market-u']);
+    expect(choices[2]!.label).toBe('pkg-a@market-a');
+    expect(choices[3]!.label).toContain('not trusted');
+    expect(choices[4]!.label, 'a source the store does not list is not trusted').toContain('not trusted');
   });
 
   it('one sentence marks an untrusted package and points at the source\'s Trust control; a nameless source says it cannot be trusted here', () => {
@@ -480,5 +483,191 @@ describe('the gateway record line (Kit W4)', () => {
     // Counts not kept per lane are not this record's shape: no line rather than a mixed one.
     expect(kitAnswerOf({ ...body, gateway: { ...g, counts: { pass: 1 } } })?.gateway).toBeUndefined();
     expect(kitAnswerOf(body)?.gateway).toBeUndefined();
+  });
+
+  it("kitAnswerOf reads the OAuth services' record (gatewayOAuth) through the same reader, apart from Linear's (final review I1)", () => {
+    const body = { ok: true, seeded: true, seededAt: null, packages: [], sources: [], layers: [] };
+    const g = { counts: { live: {}, shadow: { pass: 1 } }, last: [r('pass')], since: 5 };
+    const o = { counts: { live: { 'tool-error': 1 }, shadow: {} }, last: [r('tool-error', 'live')], since: 6 };
+    expect(kitAnswerOf({ ...body, gateway: g, gatewayOAuth: o })).toMatchObject({ gateway: g, gatewayOAuth: o });
+    expect(kitAnswerOf({ ...body, gateway: g, gatewayOAuth: { counts: 'x' } })?.gatewayOAuth).toBeUndefined();
+    expect(kitAnswerOf({ ...body, gateway: g })?.gatewayOAuth).toBeUndefined();
+  });
+});
+
+describe("the OAuth services' gateway line (Kit W5, final review I1)", () => {
+  const NOW = new Date(2026, 11, 2, 12, 0, 0);
+  const SINCE = new Date(2026, 11, 2, 9, 5, 0).getTime();
+  const r = (outcome: string, lane: 'live' | 'shadow' = 'shadow', tool = 'atlassian_tool-a') =>
+    ({ at: 1, launch: { kind: 'fleet' as const, id: 'launch-a' }, service: 'atlassian', tool, lane, outcome });
+
+  it('absent record draws nothing; an empty one says so under its own name', () => {
+    expect(gatewayOAuthLineOf(undefined, NOW)).toBeNull();
+    expect(gatewayOAuthLineOf({ counts: { live: {}, shadow: {} }, last: [], since: SINCE }, NOW))
+      .toBe('Gateway, Kit OAuth services: no call recorded yet (a restart empties the record)');
+  });
+
+  it('shadow: names the lane, counts would-pass, lists the refusals', () => {
+    const last = [r('pass'), r('service-signed-out'), r('pass')];
+    expect(gatewayOAuthLineOf({ counts: { live: {}, shadow: { pass: 2, 'service-signed-out': 1 } }, last, since: SINCE }, NOW))
+      .toBe('Gateway, Kit OAuth services (shadow): 3 calls since 09:05, 2 would pass; last refusals: service-signed-out ×1');
+  });
+
+  it("live: a tool's own error counts as answered, never as a refusal; a failed catalog fetch is no call and is shown apart", () => {
+    const last = [r('catalog:service-unreachable', 'live', ''), r('tool-error', 'live'), r('pass', 'live'), r('service-refused', 'live'), r('catalog:service-refused', 'live', '')];
+    const counts = { live: { pass: 1, 'tool-error': 1, 'service-refused': 1, 'catalog:service-unreachable': 1, 'catalog:service-refused': 1 }, shadow: {} };
+    expect(gatewayOAuthLineOf({ counts, last, since: SINCE }, NOW))
+      .toBe('Gateway, Kit OAuth services (live): 3 calls since 09:05, 2 answered; last refusals: service-refused ×1; 2 tool-list fetches failed');
+  });
+
+  it('only failed catalog fetches: no call yet, and the fetches still shown', () => {
+    const last = [r('catalog:service-refused', 'live', '')];
+    expect(gatewayOAuthLineOf({ counts: { live: { 'catalog:service-refused': 1 }, shadow: {} }, last, since: SINCE }, NOW))
+      .toBe('Gateway, Kit OAuth services (live): 0 calls since 09:05, 0 answered; 1 tool-list fetch failed');
+  });
+
+  it("Linear's line is unchanged by the OAuth outcome words it never records", () => {
+    const last = [{ ...r('pass'), service: 'linear' }];
+    expect(gatewayLineOf({ counts: { live: {}, shadow: { pass: 1 } }, last, since: SINCE }, NOW)).toBe('Gateway (shadow): 1 call since 09:05, 1 would pass');
+  });
+});
+
+describe('the services part (Kit W5): every sign-in word has a sentence, and the readers are whole-or-nothing', () => {
+  const svcWire = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+    service: 'svc-a', host: 'host-a.example.org', adapter: 'svc-a', state: 'signed-out', signedInAt: null, expiresAt: null, tools: null, dropped: 0, homes: null, ...over,
+  });
+
+  it('each word of KIT_OAUTH_REFUSALS has its own sentence that is not the word, and the sentences are all distinct', () => {
+    const words = Object.keys(KIT_OAUTH_REFUSALS);
+    for (const w of words) {
+      expect(Object.hasOwn(SIGN_IN_REFUSAL_WORDS, w), w).toBe(true);
+      expect(signInRefusalText(w), w).not.toContain(w);
+      expect(signInNoticeOf(w).tone, w).toBe('warn');
+      expect(signInNoticeOf(w).text, w).toBe(signInRefusalText(w));
+    }
+    const all = Object.values(SIGN_IN_REFUSAL_WORDS);
+    expect(new Set(all).size).toBe(all.length);
+    expect(Object.keys(SIGN_IN_REFUSAL_WORDS).sort()).toEqual([...words, 'service-unmeasured', 'service-unreachable', 'service-refused', 'service-answer-too-large', 'service-tools-unmeasured', 'service-signed-out', 'service-sign-in-expired'].sort());
+  });
+
+  // The hole behind review finding 1: a word a door can answer but the table lacks reads as the generic line, and the test above
+  // only sees the table's own keys. This list is every word the six sign-in doors (`server/src/kit/oauthRoutes.ts`, through
+  // `oauthSession.ts`) can answer; each must be a real route refusal and have a sentence of its own.
+  it('every refusal word the six sign-in doors can answer has its own sentence, never the generic one', () => {
+    const fromSession = ['service-unmeasured', 'service-unreachable', 'service-refused', 'service-answer-too-large', 'service-tools-unmeasured', 'service-signed-out', 'service-sign-in-expired'] as const;
+    const fromGateAndRoutes = ['auth-off', 'unauthenticated', 'insecure-origin', 'step-up-required', 'step-up-locked', 'bad-request', 'store-unavailable'] as const;
+    const doors = [...Object.keys(KIT_OAUTH_REFUSALS), ...fromSession, ...fromGateAndRoutes];
+    for (const w of fromSession) expect(Object.hasOwn(KIT_GATEWAY_REFUSALS, w), `${w} is a gateway word`).toBe(true);
+    for (const w of doors) {
+      expect(Object.hasOwn(REFUSAL_STATUS, w), `${w} is a route refusal`).toBe(true);
+      const text = signInRefusalText(w);
+      expect(text, w).not.toBe(W.refusedGeneric);
+      expect(text, w).not.toContain(w);
+    }
+    expect(new Set(doors.map(signInRefusalText)).size, 'no two doors words share a sentence').toBe(doors.length);
+    expect(signInRefusalText('service-sign-in-expired')).toContain('Sign in again');
+    expect(signInRefusalText('service-signed-out')).toContain('Sign in');
+  });
+
+  it('a gate word reads as the kit doors\' sentence, a word nobody knows as the generic one, and an ApiError through its body', () => {
+    expect(signInRefusalText('step-up-required')).toBe(DOOR_REFUSAL_WORDS['step-up-required']);
+    expect(signInRefusalText('nonsense-word')).toBe(W.refusedGeneric);
+    expect(signInRefusalText('constructor')).toBe(W.refusedGeneric);
+    expect(signInRefusalText(null)).toBe(W.refusedGeneric);
+    expect(signInRefusalOf(new ApiError(409, { error: 'oauth-busy' }))).toBe(SIGN_IN_REFUSAL_WORDS['oauth-busy']);
+    expect(signInRefusalOf(new Error('x'))).toBe(W.refusedGeneric);
+  });
+
+  it('the return notice: signed-in is ok, a known word is its sentence, store-unavailable the kit doors\' one, anything else the generic line', () => {
+    expect(signInNoticeOf('signed-in')).toEqual({ tone: 'ok', text: 'Signed in.' });
+    expect(signInNoticeOf('store-unavailable')).toEqual({ tone: 'warn', text: DOOR_REFUSAL_WORDS['store-unavailable'] });
+    for (const w of ['', 'x', '<b>', 'toString', '__proto__', 'oauth-denied ']) expect(signInNoticeOf(w), w).toEqual({ tone: 'warn', text: 'Sign-in did not finish.' });
+  });
+
+  it("the return notice has a sentence of its own for each word the callback's refused account gate sends back (final review M8)", () => {
+    // `server/src/kit/oauthRoutes.ts#callbackGate`: the gate asked with `cap: null` and no step-up refuses with these three.
+    const gateWords = ['auth-off', 'unauthenticated', 'insecure-origin'] as const;
+    const texts = gateWords.map((w) => signInNoticeOf(w));
+    for (const [i, w] of gateWords.entries()) {
+      expect(Object.hasOwn(REFUSAL_STATUS, w), `${w} is a route refusal`).toBe(true);
+      expect(texts[i]!.tone, w).toBe('warn');
+      expect(texts[i]!.text, w).not.toBe('Sign-in did not finish.');
+      expect(texts[i]!.text, w).not.toContain(w);
+      // A sentence about the service's sign-in, not the kit doors' "the kit cannot be changed".
+      expect(texts[i]!.text, w).not.toBe(DOOR_REFUSAL_WORDS[w]);
+    }
+    expect(new Set(texts.map((t) => t.text)).size).toBe(gateWords.length);
+    // `internal` (a refusal with no readable word) reads as the generic line.
+    expect(signInNoticeOf('internal')).toEqual({ tone: 'warn', text: 'Sign-in did not finish.' });
+  });
+
+  it('takeSignInParam takes the word once and returns the rest of the query', () => {
+    expect(takeSignInParam('')).toBeNull();
+    expect(takeSignInParam('?a=1')).toBeNull();
+    expect(takeSignInParam('?signin=signed-in')).toEqual({ word: 'signed-in', rest: '' });
+    expect(takeSignInParam('?a=1&signin=oauth-denied&b=2')).toEqual({ word: 'oauth-denied', rest: '?a=1&b=2' });
+    expect(takeSignInParam('?signin=')).toEqual({ word: '', rest: '' });
+    expect(takeSignInParam('?signin=a&signin=b')).toEqual({ word: 'a', rest: '' });
+  });
+
+  it('the state line: the four words, the plural, and tools not read', () => {
+    const at = new Date(2026, 11, 2, 18).getTime();
+    const s = (over: Partial<SignInService>): SignInService => ({ ...(svcWire() as unknown as SignInService), ...over });
+    expect(serviceStateLine(s({ state: 'signed-in', signedInAt: at, tools: 18 }))).toBe('Signed in on 2 Dec, 18 tools');
+    expect(serviceStateLine(s({ state: 'signed-in', signedInAt: at, tools: 1 }))).toBe('Signed in on 2 Dec, 1 tool');
+    expect(serviceStateLine(s({ state: 'signed-in', signedInAt: at, tools: 0 }))).toBe('Signed in on 2 Dec, 0 tools');
+    expect(serviceStateLine(s({ state: 'signed-in', signedInAt: at, tools: null }))).toBe('Signed in on 2 Dec, tools not measured');
+    expect(serviceStateLine(s({ state: 'signed-in', signedInAt: null, tools: 2 }))).toBe('Signed in, 2 tools');
+    expect(serviceStateLine(s({ state: 'expired' }))).toBe('Sign-in expired');
+    expect(serviceStateLine(s({ state: 'signed-out' }))).toBe('Not signed in');
+    expect(serviceStateLine(s({ state: 'unmeasured', detail: 'why not' }))).toBe('Not measured: why not');
+    expect(serviceStateLine(s({ state: 'unmeasured' }))).toBe('Not measured: no reason was given');
+  });
+
+  it('the homes line: its three forms, the singular, and nothing when no census was read', () => {
+    expect(serviceHomesLine({ n: 2, m: 5, unmeasured: 0 })).toBe('Signed in on 2 of 5 homes');
+    expect(serviceHomesLine({ n: 2, m: 5, unmeasured: 2 })).toBe('Signed in on 2 of 5 homes, 2 not measured');
+    expect(serviceHomesLine({ n: 0, m: 5, unmeasured: 5 })).toBe('Not measured on any home');
+    expect(serviceHomesLine({ n: 1, m: 1, unmeasured: 0 })).toBe('Signed in on 1 of 1 home');
+    expect(serviceHomesLine({ n: 0, m: 0, unmeasured: 0 })).toBe('No home was read');
+    expect(serviceHomesLine(null)).toBeNull();
+  });
+
+  it('authorizeUrlOf accepts a web address only', () => {
+    expect(authorizeUrlOf({ ok: true, authorizeUrl: 'https://auth.example.org/a?b=1' })).toBe('https://auth.example.org/a?b=1');
+    expect(authorizeUrlOf({ ok: true, authorizeUrl: 'javascript:alert(1)' })).toBeNull();
+    expect(authorizeUrlOf({ ok: true, authorizeUrl: 'not a url' })).toBeNull();
+    expect(authorizeUrlOf({ ok: true })).toBeNull();
+    expect(authorizeUrlOf('unreadable')).toBeNull();
+    expect(authorizeUrlOf(null)).toBeNull();
+  });
+
+  it('the answer words: sign-out says whether the revoke is confirmed, check says the count, paste says signed in or why the list is missing', () => {
+    expect(signOutWords({ ok: true, signedOut: true, revoked: { refresh: 'revoked', access: 'skipped' } })).toEqual(['Signed out.']);
+    expect(signOutWords({ ok: true, signedOut: true, revoked: { refresh: 'failed', access: 'revoked' } })).toHaveLength(2);
+    expect(signOutWords({ ok: true, signedOut: true, revoked: { refresh: 'unoffered', access: 'revoked' } })).toHaveLength(2);
+    expect(signOutWords({ ok: true, signedOut: false, revoked: { refresh: 'skipped', access: 'skipped' } })).toEqual(['There was no sign-in to remove.']);
+    expect(signOutWords('unreadable')).toEqual([]);
+    expect(checkWords({ ok: true, tools: 7, dropped: 0 })).toEqual(['Checked: 7 tools.']);
+    expect(checkWords({ ok: true, tools: 1, dropped: 2 })).toEqual(['Checked: 1 tool, 2 left out.']);
+    expect(checkWords({ ok: true })).toEqual([]);
+    expect(pasteFinishWords({ ok: true, state: 'signed-in', catalog: { ok: true, tools: 1, dropped: 0 } })).toEqual(['Signed in.']);
+    expect(pasteFinishWords({ ok: true, state: 'signed-in', catalog: { ok: false, word: 'service-refused' } })[0]).toContain(SIGN_IN_REFUSAL_WORDS['service-refused']);
+    expect(pasteFinishWords('unreadable')).toEqual([]);
+  });
+
+  it('servicesAnswerOf reads the whole answer or none of it; readKitServices keeps a refusal, an absence and an unreadable answer apart', () => {
+    const good = { v: 1, services: [svcWire({ state: 'signed-in', signedInAt: 5, tools: 3, homes: { n: 1, m: 2, unmeasured: 0 }, detail: 'x' }), svcWire({ service: 'svc-b', adapter: null })] };
+    expect(servicesAnswerOf(good)?.services.map((x) => x.service)).toEqual(['svc-a', 'svc-b']);
+    expect(servicesAnswerOf(good)?.services[0]!.homes).toEqual({ n: 1, m: 2, unmeasured: 0 });
+    for (const bad of [null, {}, { v: 2, services: [] }, { v: 1, services: [svcWire({ state: 'maybe' })] }, { v: 1, services: [svcWire({ tools: -1 })] },
+      { v: 1, services: [svcWire({ homes: { n: 1 } })] }, { v: 1, services: [svcWire({ adapter: 5 })] }, { v: 1, services: [svcWire({ dropped: 'x' })] }, { v: 1, services: [svcWire(), 'x'] }]) {
+      expect(servicesAnswerOf(bad), JSON.stringify(bad)).toBeNull();
+    }
+    expect(readKitServices(200, good).kind).toBe('view');
+    expect(readKitServices(200, { v: 1 })).toEqual({ kind: 'unreadable' });
+    expect(readKitServices(404, null)).toEqual({ kind: 'absent' });
+    expect(readKitServices(403, { error: 'auth-off' })).toEqual({ kind: 'refused', word: 'auth-off' });
+    expect(kitReadWords('services', readKitServices(403, { error: 'auth-off' }))).toContain('service sign-ins');
   });
 });
