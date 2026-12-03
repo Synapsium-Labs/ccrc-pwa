@@ -37,7 +37,9 @@ it into the programme ledger. No D-number is defined here.
 | A bad ref falls back to the default branch | same file, "a ref outside the bare grammar leaves the path linked at the default branch" | The grammar skipped: the ref taken as a bare name whatever it is | killed |
 | A bad ref falls back, never text | same test | A bad ref drawn as text: `ref === null ? null : …` | killed |
 | A plain path is unchanged | the existing document path tests of the same file | A path with no `?ref=` returns no link | killed (three tests) |
-| The routes take `path?ref` and refuse the Docs reader and code host addresses | `server/test/ledgers-coordinator-routes.test.ts`, the new raise case and the extended return case | See the wave-done mail for the route rows | see mail |
+| The raise route takes `path?ref` | `server/test/ledgers-coordinator-routes.test.ts`, "the raise route takes a repository path with ?ref=<branch>" | The raise check also refuses any field holding `?ref=` | killed |
+| The raise route still refuses the Docs reader and code host addresses | the same case | The raise check refuses nothing | killed |
+| The return route takes `path?ref` and refuses a code host's file view | "return with a note that links an artifact page or an outside document server" | The return check also refuses a note holding `?ref=` | killed |
 
 `shared/ledgers.ts`, where `outsideDocLink` lives, was held by another wave's claim, so the route's mutation rows were run
 on the raise and return checks in `server/src/coord/ledgersRoutes.ts` and reverted. Nothing in either file is changed by
