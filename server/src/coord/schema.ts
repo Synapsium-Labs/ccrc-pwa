@@ -5197,6 +5197,28 @@ export const MIGRATIONS: readonly string[] = [
   );
   INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('kit-gateway-oauth', 'shadow', 0);
   `,
+
+  // ── 154: user_version 153 -> 154 ──────────────────────────────────────────
+  // The character's name (delegated rulings design 2026-12-02 section 4.4; plan docs/superpowers/plans/2026-12-03-dr-naming.md,
+  // Task 2): `face_names`, one row per named character, keyed by character so a third character is a row, not a column; and
+  // `face_settings.nameCardEndedAt`, the one-time "Meet your Overlord" card's end, NULL until its Save or "Not now". Writers:
+  // `CoordStore.setFaceName` (a clear deletes the row) and `CoordStore.endNameCard` (written once, its first stamp kept), both
+  // behind `POST /api/face`; reader `CoordStore.faceNames`, which drops a row whose character `isCharacter` refuses or whose name
+  // `parseCharacterName` refuses. `character` carries NO CHECK, `face_settings.character`'s reason: a word a newer build writes
+  // must not stop an older build opening the file. A NEW TABLE and ONE NULLABLE COLUMN: an older build opening a file at this
+  // entry's version takes `db.ts` rule 3 and boots, never reads the table, and its `face_settings` read names its own columns.
+  // The slot is POSITIONAL (the coordinator's ruling, 2026-12-03: 155 once #4136's entry lands): whoever lands later merges main
+  // and renumbers this entry, its comment and the counts by position; RE-MEASURE (it must print 153 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE face_names (
+    character TEXT PRIMARY KEY,
+    name      TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    actor     TEXT NOT NULL
+  );
+  ALTER TABLE face_settings ADD COLUMN nameCardEndedAt INTEGER;
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a
