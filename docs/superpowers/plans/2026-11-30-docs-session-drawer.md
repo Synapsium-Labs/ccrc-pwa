@@ -889,6 +889,18 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   holds the page's focus but its own active element is its body, not the link. Chrome takes the frame's focus off the link
   when the sheet opens (a focusout with no related target inside the frame), before any give-back. Today's behaviour,
   measured with and without D-9277's change. Putting the link back is the reader library's to do, a follow-up of its own.
+- **D-9286** (wave 93) — the drawer's chrome took four rows above the document (the handle, the sheet's bar with the file name,
+  Expand and Close, the Docs head's row ending in the same name, the truth line) and a fifth for Previous: the frame stood 204 px
+  below the panel's top at 1280 and 900 (256 with Previous) and 156 px at 390 (208). The sheet's `stops` arm takes an additive
+  `bar: 'caller'`: it draws no visible bar, keeps the title as the dialog's name (visually hidden) and drops the padding around the
+  handle, whose 44 px hit area and third of the width stay; a stops sheet without the option is unchanged (pinned). The drawer
+  provides its bar (Previous, Expand or Collapse, Close) through `DrawerBarContext`, the one way a head learns it is in the drawer,
+  and each head form draws Previous first and Expand or Collapse and Close last in its first row; an address the reader refuses
+  draws no head, so the drawer draws that row itself (`drawerBarHome`). This closes D-9236's residual: Previous is in the bar.
+- **D-9288** (wave 93) — below 600 px the drawer's line one cannot hold Previous and Expand or Collapse in words beside the page's
+  label (measured at 390: the label kept 53 px). There they draw an icon, each with its word as its accessible name and its title;
+  at 600 px and wider the words stay. Three glyphs were vendored beside the set by its own script: `undo-2` for Previous (a step
+  back through the drawer's documents, never the head's back chevron, which goes up a level), `maximize-2` and `minimize-2`.
 
 One departure from the plan's order is recorded where it happened, with no number, by the coordinator's ruling on the review
 of wave 2: Tasks 2.5 and 2.6 wrote their test files after the code, so those cases have no red of their own, and their mutation

@@ -15,12 +15,26 @@ export const DRAWER_WORDS = {
   fallbackTitle: 'Docs',
 } as const;
 
+/** Where the drawer's bar (Previous, Expand or Collapse, Close; `drawerBar.tsx`) is drawn at `address` (native Docs reader wave 93,
+ *  D-9286): `'head'`, in the first row of the head the screen draws, which it draws for every address that parses (a project's
+ *  page, and an outside folder's, whose page draws its own head); `'drawer'`, in a row of the drawer's own above the screen, for an
+ *  address the reader refuses, where the screen draws no head. One of the two, never both and never neither, so the drawer has one
+ *  Close in every state. */
+export function drawerBarHome(address: string): 'head' | 'drawer' {
+  return parseAddress(address).ok ? 'head' : 'drawer';
+}
+
+/** `address` (its path and search) through the screen's own parser. */
+function parseAddress(address: string): ReturnType<typeof parseDocsPage> {
+  const cut = address.indexOf('?');
+  return cut < 0 ? parseDocsPage(address, '') : parseDocsPage(address.slice(0, cut), address.slice(cut));
+}
+
 /** The name of the page the drawer shows at `address` (its path and search, no fragment): a document's file name as the page
  *  names it (the last segment of its path; a directory reads its own name), a listing's section, a project's name, an outside
  *  folder's label; the index, and an address the reader would refuse, read "Docs". */
 export function drawerTitle(address: string): string {
-  const cut = address.indexOf('?');
-  const parsed = cut < 0 ? parseDocsPage(address, '') : parseDocsPage(address.slice(0, cut), address.slice(cut));
+  const parsed = parseAddress(address);
   if (!parsed.ok) return DRAWER_WORDS.fallbackTitle;
   const loc = parsed.loc;
   switch (loc.kind) {

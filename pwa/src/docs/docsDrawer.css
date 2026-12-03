@@ -34,5 +34,12 @@
 .docs-drawer .docs-leaf:has(.docs-reader) > .doc-formatting { flex: none; }
 .docs-drawer .docs-screen:has(.docs-reader) > .docs-reading > .docs-leaf > .docs-in-parts { flex: 1 1 auto; min-block-size: 0; }
 .docs-drawer .docs-reader { position: relative; flex: 1 1 0; inline-size: 100%; min-block-size: 20rem; overscroll-behavior: contain; }
-/* Previous (plan Task 3.3): the body's first row, under the Sheet's bar and above the Docs head; it keeps its height. */
-.docs-drawer > .docs-drawer-previous { display: flex; flex: none; padding-block-end: var(--sp-2); }
+/* The drawer's bar (native Docs reader wave 93, D-9286): the Sheet draws none (`bar: 'caller'`), so the head's first row is line
+   one, directly under the handle; the screen's own top padding goes, and its sides and its gaps stay. Previous is the row's first
+   control and Expand or Collapse and Close its last (`drawerBar.tsx`): the tail takes the row's free space before it, unless the
+   page's actions already took it (they are pushed to the end by docs.css's own row rules). */
+.docs-drawer > .docs-screen { padding-block-start: 0; }
+.docs-drawer .docs-drawer-tail { display: flex; flex: none; align-items: center; gap: var(--sp-1); margin-inline-start: auto; }
+.docs-drawer .docs-actions + .docs-drawer-tail { margin-inline-start: 0; }
+/* An address the reader refuses draws no head, so the bar is a row of the drawer's own (`drawerBarHome`). */
+.docs-drawer > .docs-drawer-bar { display: flex; flex: none; align-items: center; gap: var(--sp-1); padding-inline: var(--sp-2); }

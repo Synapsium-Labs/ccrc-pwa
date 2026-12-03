@@ -12,11 +12,14 @@
 // Ring L4 delivery: a component that composes the Sheet, the adapter and the screen; the words are `docsDrawerWords.ts`'s, the list of
 // addresses is `docsDrawerHistory.ts`'s, and the sizing is `docsDrawer.css`'s.
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { Button, Sheet, SHEET_REST_SHARE } from '@overlord/ui';
+import { Sheet, SHEET_REST_SHARE } from '@overlord/ui';
 import { DocsScreen } from '../screens/DocsScreen';
 import { keyboardInsetNow, useKeyboardInset } from '../lib/keyboard';
+import { useMediaQuery } from '../lib/useMediaQuery';
+import { DOCS_COMPACT_QUERY } from './DocsHead';
 import { DocsHostContext } from './docsHost';
-import { DRAWER_WORDS, drawerTitle } from './docsDrawerWords';
+import { DRAWER_WORDS, drawerBarHome, drawerTitle } from './docsDrawerWords';
+import { DrawerBarContext, DrawerBarLead, DrawerBarTail, type DrawerBar } from './drawerBar';
 import { splitHref, useDrawerDocsHost } from './drawerDocsHost';
 import './docsDrawer.css';
 
@@ -108,6 +111,18 @@ function Opening(p: {
   const [arrival, setArrival] = useState(0);
 
   const address = dh.address.path + dh.address.search;
+  const compact = useMediaQuery(DOCS_COMPACT_QUERY);
+  // THE DRAWER'S BAR (native Docs reader wave 93, D-9286): Previous, Expand or Collapse and Close, which the head draws in its
+  // first row (`drawerBar.tsx`). PREVIOUS (spec 2026-11-30, Waiting on you item 2; D-9236, whose residual this closes): one step
+  // back through the documents opened in this drawer, in memory, never the browser's history, offered only when there is one.
+  // When it leaves with the focus on it, the dialog's own focus scope moves the focus to the panel (measured), so it stays in the
+  // drawer.
+  const restShown = restAllowed ? stop : 'expanded';
+  const bar: DrawerBar = {
+    previous: dh.canGoBack ? () => { dh.goBack(); setArrival((n) => n + 1); } : null,
+    stop: restAllowed ? { at: restShown, toggle: () => { setStop(restShown === 'rest' ? 'expanded' : 'rest'); } } : null,
+    close: p.onClose,
+  };
   return (
     <>
       {!p.suspended && (
@@ -122,30 +137,28 @@ function Opening(p: {
             dh.closeFigure();
           }}
           stops={{
-            stop: restAllowed ? stop : 'expanded',
+            stop: restShown,
             onStop: setStop,
             restAllowed,
             labels: { expand: DRAWER_WORDS.expand, collapse: DRAWER_WORDS.collapse, close: DRAWER_WORDS.close },
             returnFocus,
             keyboardInset: inset,
+            bar: 'caller',
           }}
         >
           <div className="docs-drawer" data-docs-drawer="">
-            {dh.canGoBack && (
-              // PREVIOUS (spec 2026-11-30, Waiting on you item 2, the build's default; plan Task 3.3): one step back through
-              // the documents opened in this drawer, in memory, never the browser's history. Drawn as the body's first row,
-              // under the Sheet's bar (which takes no control of the caller's) and above the Docs head, whose row keeps its
-              // room (spec 7.1). Offered only when there is a document to go back to. When it leaves with the focus on it,
-              // the dialog's own focus scope moves the focus to the panel (measured), so it stays in the drawer.
-              <div className="docs-drawer-previous">
-                <Button variant="ghost" size="fit" onClick={() => { dh.goBack(); setArrival((n) => n + 1); }}>
-                  {DRAWER_WORDS.previous}
-                </Button>
+            {drawerBarHome(address) === 'drawer' && (
+              // An address the reader refuses draws no head, so the bar is a row of the drawer's own (`drawerBarHome`).
+              <div className="docs-drawer-bar">
+                <DrawerBarLead bar={bar} compact={compact} />
+                <DrawerBarTail bar={bar} compact={compact} />
               </div>
             )}
-            <DocsHostContext value={dh.host}>
-              <DocsScreen surface="drawer" path={dh.address.path} search={dh.address.search} arrival={arrival} {...p.testSeam} />
-            </DocsHostContext>
+            <DrawerBarContext value={bar}>
+              <DocsHostContext value={dh.host}>
+                <DocsScreen surface="drawer" path={dh.address.path} search={dh.address.search} arrival={arrival} {...p.testSeam} />
+              </DocsHostContext>
+            </DrawerBarContext>
           </div>
         </Sheet>
       )}

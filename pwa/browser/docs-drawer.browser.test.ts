@@ -1932,6 +1932,57 @@ for (const view of MAIN) {
   });
 }
 
+// ---- the chrome above the document (wave 93) -------------------------------------------------------------------------------
+interface ChromePart { readonly part: string; readonly top: number; readonly height: number; readonly text: string }
+/** Every drawn part between the panel's top and the reader frame's top, in document order, each at its offset from the panel's
+ *  top, and the frame's own offset: what the drawer draws above the document. */
+const chromeAbove = (page: Page): Promise<{ readonly parts: readonly ChromePart[]; readonly frameTop: number; readonly width: number }> => page.evaluate(() => {
+  const p = document.querySelector('[data-sheet-stops]') as HTMLElement;
+  const top = p.getBoundingClientRect().top;
+  const frame = p.querySelector('.docs-reader iframe');
+  const parts: { part: string; top: number; height: number; text: string }[] = [];
+  const put = (part: string, el: Element | null): void => {
+    if (el === null) return;
+    const r = el.getBoundingClientRect();
+    if (r.height === 0) return;
+    parts.push({ part, top: Math.round((r.top - top) * 10) / 10, height: Math.round(r.height * 10) / 10, text: (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160) });
+  };
+  put('handle', p.querySelector('.sheet-stops-handle'));
+  put('sheet-bar', p.querySelector('.sheet-stops-bar'));
+  put('previous', p.querySelector('.docs-drawer-previous'));
+  const head = p.querySelector('.docs-head');
+  put(`head(${head?.className ?? 'none'})`, head);
+  for (const c of head === null ? [] : [...head.children]) put(`  ${c.tagName.toLowerCase()}.${(typeof c.className === 'string' ? c.className : '').split(' ').join('.')}`, c);
+  for (const c of [...(p.querySelector('.docs-screen')?.children ?? [])].filter((c) => !c.classList.contains('docs-head'))) {
+    if (frame !== null && c.contains(frame)) break;
+    put(`screen>${c.className}`, c);
+  }
+  for (const b of [...p.querySelectorAll('.sheet-stops-bar button, .docs-drawer-previous button, .sheet-stops-handle')]) {
+    const r = b.getBoundingClientRect();
+    parts.push({ part: `  control ${b.getAttribute('aria-label') ?? b.textContent ?? b.className}`, top: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10, text: 'top=width' });
+  }
+  const body = p.querySelector('.sheet-body')?.getBoundingClientRect();
+  parts.push({ part: '  body inner width', top: Math.round((body?.width ?? -1) * 10) / 10, height: 0, text: '' });
+  return { parts, frameTop: frame === null ? -1 : Math.round((frame.getBoundingClientRect().top - top) * 10) / 10, width: Math.round(p.getBoundingClientRect().width) };
+});
+
+for (const view of [MAIN[0], { width: 900, skin: INSTRUMENT, theme: 'light' }, MAIN[1]] as readonly AppView[]) {
+  describe(`the chrome above the document, ${named(view)}`, () => {
+    it('reports every row the drawer draws above the document, without and with Previous', async () => {
+      await withSession(view, async ({ page }) => {
+        await prepare(page);
+        await openDrawer(page, refLink(page));
+        console.log(`DRAWER-CHROME ${JSON.stringify({ view: named(view), previous: false, ...(await chromeAbove(page)) })}`);
+        await clickInFrame(page, 'the other doc');
+        await drawerReady(page);
+        await page.locator(`${PANEL} .docs-drawer-previous`).waitFor({ timeout: 30_000 });
+        await page.waitForTimeout(SETTLE_MS);
+        console.log(`DRAWER-CHROME ${JSON.stringify({ view: named(view), previous: true, ...(await chromeAbove(page)) })}`);
+      });
+    }, T);
+  });
+}
+
 // ---- the sign-in cover ----------------------------------------------------------------------------------------------------
 /** Loses sign-in: from now every read answers 401 `no-session`; a read is triggered, and the drawer's dialog is awaited gone. */
 async function loseSignIn(rig: Rig): Promise<void> {

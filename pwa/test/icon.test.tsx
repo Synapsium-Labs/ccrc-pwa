@@ -116,6 +116,21 @@ describe('Icon', () => {
     }
   });
 
+  // The session document drawer's bar below 600 px (native Docs reader wave 93, D-9288): Previous as a step back through the
+  // drawer's documents (a curved arrow, never the head's back chevron), and Expand and Collapse. Each is vendored, and each draws.
+  it("the Docs drawer's bar icons are vendored", () => {
+    const GEOMETRIC = new Set(['path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse']);
+    for (const name of ['undo-2', 'maximize-2', 'minimize-2'] as const) {
+      expect(Object.keys(ICONS), name).toContain(name);
+      const { container, unmount } = render(<Icon name={name} size={20} />);
+      const svg = container.querySelector('svg');
+      expect(svg, name).not.toBeNull();
+      const drawn = [...svg!.children].filter((c) => GEOMETRIC.has(c.tagName.toLowerCase()));
+      expect(drawn.length, `${name} draws at least one geometric child`).toBeGreaterThan(0);
+      unmount();
+    }
+  });
+
   // The overview card's rows (desktop polish wave 221, spec §2.7): the History and Browser tools doors and the PR row each
   // lead with an icon for their kind. Each is vendored, and each draws.
   it("the overview card's row icons are vendored", () => {
