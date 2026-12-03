@@ -591,7 +591,7 @@ export function createCataloguePoller(deps: CatalogueDeps): CataloguePoller {
   /** Overlord wave 308 (the rename made safe; ruling B, call 3066): the name
    *  this poller asks the API under. It starts as the release source's `repo`
    *  and moves to the source's other name (`alsoRepo`) only once the other
-   *  name has answered a request 200 or 304, in a poll whose first request was
+   *  name has answered a request 200 (or 304 to a conditional one), in a poll whose first request was
    *  answered with a redirect under this one, which is what GitHub answers for
    *  a renamed repository's old name (review 4790 F3: a stray 3xx in front of
    *  a name that is not yet the repository's must not pin every later poll to
@@ -608,11 +608,13 @@ export function createCataloguePoller(deps: CatalogueDeps): CataloguePoller {
 
   /** Every catalogue request goes through here: one `stampRequest` and one
    *  `fetchOne` per request SENT, under this poll's name. A redirect is still
-   *  never followed (F9); it is read as "this name may have moved": when the
+   *  never followed (fix round 1 F9); it is read as "this name may have moved": when the
    *  redirect answered the poll's FIRST request, that one request is sent again
    *  under the other name, and the poll's later requests ask the other name
    *  too. The other name becomes the one every later poll asks only when one
-   *  of those answers is 200 or 304 (review 4790 F3); otherwise the next poll
+   *  of those answers is 200, or 304 to a request that carried an etag (review
+   *  4790 F3; review 4803 F2: an unsolicited 304, which GitHub never sends and
+   *  every caller reads as a failure, proves nothing); otherwise the next poll
    *  asks the name it asked before. The whole poll, not only the retry, may
    *  commit it: the retried request is `/releases/latest`, which answers 404
    *  for a repository holding no stable release, and its listing still
@@ -621,7 +623,7 @@ export function createCataloguePoller(deps: CatalogueDeps): CataloguePoller {
    *  keeps the poll inside `CATALOGUE_MAX_REQUESTS_PER_POLL` (the moved-away
    *  check, the one request that could follow, waits for the next poll when
    *  this one retried; `measureWithdrawn`). A redirect on a later request is
-   *  returned as it came, with a line saying so (F8). Any other answer, a 404,
+   *  returned as it came, with a line saying so (review 4790 F8). Any other answer, a 404,
    *  a 403, a 500 or no egress, is returned as it came and asks nothing more. */
   async function askGitHub(
     now: number, source: { owner: string; repo: string; alsoRepo?: string }, suffix: string, etagIn: string | null,
@@ -636,7 +638,7 @@ export function createCataloguePoller(deps: CatalogueDeps): CataloguePoller {
       sentThisPoll += 1;
       const a = await fetchOne(urlOf(repo), etagIn, timeoutMs);
       const status = a !== null && typeof a === 'object' ? a.status : null;
-      if (repo !== askedRepo && (status === 200 || status === 304)) {
+      if (repo !== askedRepo && (status === 200 || (status === 304 && etagIn !== null))) {
         console.warn(`ccrc-server: update catalogue: the release repository answered ${status} as ${repo}; `
           + `asking it as ${repo} from now on, not ${askedRepo}`);
         askedRepo = repo;

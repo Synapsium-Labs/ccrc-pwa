@@ -388,6 +388,10 @@ describe('verify-provenance.mjs: the repository\'s second name (sigstore, real b
     expect(re.test(`x${san}`), 'a prefix').toBe(false);
     expect(re.test(`https://evil.example/?${san}`), 'a prefixed URI').toBe(false);
     expect(re.test(san.replace('release-main.yml', 'release-main0yml')), 'a dot matched as any character').toBe(false);
+    // Review 4803 F6: an `m` flag would anchor at each line, so a probe
+    // spanning two lines refuses only while the anchors bind the whole string.
+    expect(re.test(`x\n${san}`), 'a line before').toBe(false);
+    expect(re.test(`${san}\nx`), 'a line after').toBe(false);
     // The sigstore arm asks the library with this pattern and nothing else.
     const calls = lines.filter((l) => l.includes('subjectAlternativeName:'));
     expect(calls, 'one sigstore policy').toHaveLength(1);

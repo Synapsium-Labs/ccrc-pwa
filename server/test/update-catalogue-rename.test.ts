@@ -2,7 +2,7 @@
 // rename made safe; the coordinator's ruling B, call 3066).
 //
 // After a rename GitHub answers the old name's API paths with a 301. The
-// poller never follows a redirect (F9 holds): it asks the repository's OTHER
+// poller never follows a redirect (fix round 1 F9 holds): it asks the repository's OTHER
 // name directly, the one the installed tree spells beside the release source
 // (`CCRC_RELEASE_ALSO_REPO`, read into `alsoRepo` by `parseReleaseSource`).
 // What is pinned here:
@@ -92,6 +92,8 @@ describe('the catalogue poller across a rename (wave 308, ruling B)', () => {
   let base: string;
   /** Every request the fixture saw, in order. */
   let seen: string[];
+  /** Each request's `if-none-match`, in the same order as `seen`. */
+  let conditional: (string | undefined)[];
   /** Answers by URL path; a name that `moved` answers every path with a 301. */
   let moved: Set<string>;
   let latest: Map<string, Answer>;
@@ -102,6 +104,7 @@ describe('the catalogue poller across a rename (wave 308, ruling B)', () => {
 
   beforeEach(async () => {
     seen = [];
+    conditional = [];
     moved = new Set();
     latest = new Map();
     listing = new Map();
@@ -110,6 +113,8 @@ describe('the catalogue poller across a rename (wave 308, ruling B)', () => {
     server = createServer((req: IncomingMessage, res: ServerResponse) => {
       const url = req.url ?? '';
       seen.push(url);
+      const inm = req.headers['if-none-match'];
+      conditional.push(Array.isArray(inm) ? inm.join(',') : inm);
       const m = /^\/repos\/([^/]+)\/([^/]+)\/(.*)$/.exec(url);
       const name = m?.[2] ?? '';
       const send = (a: Answer): void => {
@@ -286,7 +291,32 @@ describe('the catalogue poller across a rename (wave 308, ruling B)', () => {
     expect(s.newestUnyankedStable()).toBe('v0.0.1');
   });
 
-  it('a 304 under the other name commits the switch as a 200 does: the next poll asks the other name first', async () => {
+  // Review 4803 F2: a 304 commits only when it answers a conditional request,
+  // one that carried the etag a 200 under the source gave the poll before.
+  it('a 304 to a conditional request under the other name commits the switch as a 200 does', async () => {
+    const { port } = store();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ETAG = '"etag-before-the-rename"';
+    latest.set(OLD, { status: 200, body: rel('v0.0.1', '2026-09-01T00:00:00Z'), headers: { etag: ETAG } });
+    listing.set(OLD, { status: 200, body: [rel('v0.0.1', '2026-09-01T00:00:00Z')], headers: { etag: ETAG } });
+    const p = poller(port, BOTH);
+    expect(await p.poll(1000)).toEqual({ lastOkAt: 1000, lastError: null });
+    // The rename: the source redirects, and the new name answers the same
+    // conditional request 304 (nothing changed but the name).
+    seen = [];
+    conditional = [];
+    moved.add(OLD);
+    override.set(NEW, { status: 304 });
+    await p.poll(2000);
+    expect(names().slice(0, 2)).toEqual([OLD, NEW]);
+    expect(conditional[1], 'non-vacuity: the retry carried the etag').toBe(ETAG);
+    seen = [];
+    await p.poll(3000);
+    expect(names()[0]).toBe(NEW);
+    expect(names()).not.toContain(OLD);
+  });
+
+  it('an unsolicited 304 under the other name (no etag was sent) commits nothing: the next poll asks the source', async () => {
     const { port } = store();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     moved.add(OLD);
@@ -294,12 +324,14 @@ describe('the catalogue poller across a rename (wave 308, ruling B)', () => {
     const p = poller(port, BOTH);
     await p.poll(1000);
     expect(names().slice(0, 2)).toEqual([OLD, NEW]);
+    expect(conditional.every((e) => e === undefined), 'non-vacuity: nothing was conditional').toBe(true);
     seen = [];
+    moved.delete(OLD);
     override.delete(NEW);
-    listed(NEW);
+    listed(OLD);
     await p.poll(2000);
-    expect(names()[0]).toBe(NEW);
-    expect(names()).not.toContain(OLD);
+    expect(names()[0]).toBe(OLD);
+    expect(names()).not.toContain(NEW);
   });
 
   // Review 4790 F8: a redirect on a later request of a poll is not retried
