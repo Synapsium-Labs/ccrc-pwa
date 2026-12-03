@@ -429,8 +429,23 @@ This section says how the Docs head behaves at the drawer's widths and what the 
 
 ### 7.1 The head's row
 
-The head decides its layout as it does on the page: the compact head below the Docs compact width (`pwa/src/docs/DocsHead.tsx#DOCS_COMPACT_QUERY`, a media query on the window), and at a desk the row's stages (`useRowStage`, `pwa/src/docs/docsHeadWords.ts#ROW_STAGES`), which measure the row itself. The drawer spans the window's width at every size, so the window query and the row's own width agree with the page's and nothing in the head is told it is in a drawer.
-The drawer's own bar sits above the Docs head and takes no room from its row. Previous, when it is shown, is a row of its own between them (D-9236), and takes none either.
+*Amended by wave 93 (D-9286, D-9287, D-9288): the drawer's chrome on one or two lines. Where Figures 1 and 2's bar row and §6.3's tab order differ from this section, this section holds.*
+
+The head decides its layout as it does on the page: the compact head below the Docs compact width (`pwa/src/docs/DocsHead.tsx#DOCS_COMPACT_QUERY`, a media query on the window), and at a desk the row's stages (`useRowStage`, `pwa/src/docs/docsHeadWords.ts#ROW_STAGES`), which measure the row itself. The drawer spans the window's width at every size, so the window query and the row's own width agree with the page's.
+
+The drawer has no bar of its own above the head. The Sheet's `stops` arm takes `bar: 'caller'`: it draws no visible bar, keeps the document's name as the dialog's name for assistive technology only, and drops the padding around the handle, whose 44 px hit area and third of the width stay. The head's first row is the drawer's **line one**, and its last crumb is the one place the file name is drawn:
+
+| Width | Line one | Line two |
+|---|---|---|
+| 600 px and wider | Previous (when there is one), back, the crumbs, the page's actions, Page details, Expand or Collapse, Close | the branch, the short commit with its copy, the fresh chip, and the marks below |
+| Below 600 px | Previous as an icon, back, the label, the page's icons, Page details, Expand or Collapse as an icon, Close | the same as at a desk |
+
+*Table 7.1. The drawer's two lines. Below 600 px Previous (a step back through the drawer's documents, a curved arrow unlike back's chevron) and Expand or Collapse draw an icon, each with its word as its name and title; the label drops the served ref, which line two names.*
+
+- **The bar's three.** The drawer provides them through a context (`pwa/src/docs/drawerBar.tsx`), which is the one way a head learns it is in the drawer; the Docs page provides none and draws what it always drew. Every head form draws Previous first and Close last in its first row. An address the reader refuses draws no head, so the drawer draws that row itself (`pwa/src/docs/docsDrawerPolicy.ts#drawerBarHome`). There is one Close and one Expand or Collapse in every state, and the three never fold: when the row is short its existing stages give way (the action words, then the middle crumbs, then Open in browser).
+- **Line two** (`pwa/src/docs/docsDrawerPolicy.ts#drawerLineTwo`) always draws the served branch, the short commit with its copy and the fresh chip, and whenever true: a draft's or a version's mark, a committed view the page asked for, the via sentence when it says something (a default other than origin/HEAD, local or origin when they disagree), every relation but agreement, the dangling-HEAD notice, a draft's entry mark and Open in browser at the row's last stage. It leaves out what says nothing new beside them (the default branch at origin/HEAD, exactly the ref asked for, local and origin agreeing, a plain committed source) and the details (the size, the time a range was read). In the drawer, Page details draws the whole truth line at its top, so each of those is one tap away. The branch-fallback notice and "Updated to" stay directly under the head.
+- **Heights.** The reader frame's top, from the panel's top, was 204 px at 1280 and 900 (256 with Previous) and 156 px at 390 (208); it is at most 136 px at every width, Previous drawn or not (`pwa/browser/docsHeadBudgets.ts#DRAWER_FRAME_TOP_MAX`).
+- **Tab order.** Line one from Previous to Close, then line two, then the document. Expand and Collapse are one button whose word changes, so a keyboard that pressed it keeps the focus.
 
 ### 7.2 Open in browser
 
