@@ -9,6 +9,18 @@
 // built from owner/repo/tag. Nothing wider: an identity of `<owner>/<repo>`
 // alone would accept an attestation minted by any workflow on any branch.
 //
+// THE REPOSITORY'S SECOND NAME (overlord wave 308, the rename made safe):
+// `--also-owner` and `--also-repo`, given together, name one more repository,
+// and the set becomes the same two URIs for each name, four in all, each
+// still an exact string, never a pattern. A repository rename changes the
+// identity a release workflow signs under (its `job_workflow_ref` names the
+// repository as it is called when the job runs), so a box whose verifier knew
+// one name would refuse every release cut after the rename. The updater
+// passes both names, the release source and its other name, so a box keeps
+// updating across the rename, and after the flip it still verifies an older
+// release signed under the old name. The verified line names the identity
+// that matched, so it says which name signed.
+//
 // RUN FROM THE INSTALLED TREE (decision 12): `ccrc update` resolves this
 // file beside its own ccrc (`$CCRC_HERE/../deploy/`), never out of the
 // tarball it is verifying. Its dependencies are the server package's
@@ -71,7 +83,7 @@ const TAG = /^v[0-9]+\.[0-9]+\.[0-9]+$/;
 const NAME = /^[A-Za-z0-9_.-]+$/;
 
 function usage(code) {
-  process.stderr.write('usage: node verify-provenance.mjs --bundle <file> (--blob <file> | --blob-sha256 <hex>) --tag vX.Y.Z --owner <owner> --repo <repo> [--backend sigstore|gh] [--trusted-root <file>]\n');
+  process.stderr.write('usage: node verify-provenance.mjs --bundle <file> (--blob <file> | --blob-sha256 <hex>) --tag vX.Y.Z --owner <owner> --repo <repo> [--also-owner <owner> --also-repo <repo>] [--backend sigstore|gh] [--trusted-root <file>]\n');
   process.exit(code);
 }
 // D-6842: `why` can carry bytes a release host chose (node's JSON.parse error
@@ -101,6 +113,8 @@ for (let i = 0; i < argv.length; i += 1) {
     case '--tag': opt.tag = take(); break;
     case '--owner': opt.owner = take(); break;
     case '--repo': opt.repo = take(); break;
+    case '--also-owner': opt.alsoOwner = take(); break;
+    case '--also-repo': opt.alsoRepo = take(); break;
     case '--backend': opt.backend = take(); break;
     case '--trusted-root': opt.root = take(); break;
     case '-h': case '--help': usage(0); break;
@@ -112,18 +126,29 @@ if ((opt.blob ? 1 : 0) + (opt.digest ? 1 : 0) !== 1) usage(2);
 if (!TAG.test(opt.tag)) usage(2);
 if (opt.digest !== undefined && !/^[0-9a-f]{64}$/.test(opt.digest)) usage(2);
 if (!NAME.test(opt.owner) || !NAME.test(opt.repo)) usage(2);
+// The second name is a pair or nothing: half of one is a usage error, never
+// a name read from the first.
+if ((opt.alsoOwner === undefined) !== (opt.alsoRepo === undefined)) usage(2);
+if (opt.alsoOwner !== undefined && (!NAME.test(opt.alsoOwner) || !NAME.test(opt.alsoRepo))) usage(2);
 const backend = opt.backend ?? DEFAULT_BACKEND;
 if (backend !== 'sigstore' && backend !== 'gh') usage(2);
 if (backend === 'gh' && !opt.blob) usage(2);
 
 const rootPath = opt.root ?? process.env.CCRC_SIGSTORE_TRUSTED_ROOT ?? DEFAULT_ROOT;
 const expectSubject = `ccrc-${opt.tag}.tar.gz`;
-// EXACTLY these two. release-main.yml signs at refs/heads/main on every
-// auto-patch; release.yml signs at the tag it was pushed with.
-const identities = [
-  `https://github.com/${opt.owner}/${opt.repo}/.github/workflows/release-main.yml@refs/heads/main`,
-  `https://github.com/${opt.owner}/${opt.repo}/.github/workflows/release.yml@refs/tags/${opt.tag}`,
-];
+// The repository names, the first one first: the release source, then its
+// other name when one is given and differs.
+const repos = [`${opt.owner}/${opt.repo}`];
+if (opt.alsoOwner !== undefined && `${opt.alsoOwner}/${opt.alsoRepo}` !== repos[0]) repos.push(`${opt.alsoOwner}/${opt.alsoRepo}`);
+const reposNamed = repos.join(' or ');
+// EXACTLY these two per name. release-main.yml signs at refs/heads/main on
+// every auto-patch; release.yml signs at the tag it was pushed with. Each is
+// a plain string: the sigstore library would also take a RegExp here, and a
+// pattern is the one thing this set must never hold.
+const identities = repos.flatMap((repo) => [
+  { repo, san: `https://github.com/${repo}/.github/workflows/release-main.yml@refs/heads/main` },
+  { repo, san: `https://github.com/${repo}/.github/workflows/release.yml@refs/tags/${opt.tag}` },
+]);
 
 /** One JSON object (a release asset) or JSON lines (what `gh attestation
  *  download` writes). Every bundle in the file is tried. */
@@ -241,7 +266,7 @@ try {
         // applies; the intent was "do not require a TSA timestamp", not
         // "skip the chain/validity checks".
         const v = new Verifier(toTrustMaterial(root), { ctlogThreshold: 1, tlogThreshold: 1 });
-        for (const san of identities) {
+        for (const { san } of identities) {
           try {
             v.verify(entity, { subjectAlternativeName: san, extensions: { issuer: ISSUER } });
             verified = { json, san };
@@ -253,7 +278,7 @@ try {
       if (verified) break;
     }
     if (!verified) {
-      refuse(`no bundle verified against the trusted root for either release workflow of ${opt.owner}/${opt.repo} (last reason: ${last?.message ?? 'none'})`);
+      refuse(`no bundle verified against the trusted root for either release workflow of ${reposNamed} (last reason: ${last?.message ?? 'none'})`);
     }
     subjectCheck(statementOf(verified.json), digest);
     process.stdout.write(`verified ${expectSubject} sha256:${digest} as ${verified.san} (sigstore)\n`);
@@ -270,8 +295,11 @@ try {
   let acceptedSan = null;
   let acceptedStatements = null;
   let lastErr = '';
-  for (const san of identities) {
-    const r = spawnSync('gh', ['attestation', 'verify', opt.blob, '--bundle', opt.bundle, '--repo', `${opt.owner}/${opt.repo}`,
+  // `--repo` is the identity's own repository: gh checks it against the
+  // certificate's source repository, so a release signed under one name is
+  // asked about under that name, never under the other.
+  for (const { repo, san } of identities) {
+    const r = spawnSync('gh', ['attestation', 'verify', opt.blob, '--bundle', opt.bundle, '--repo', repo,
       '--cert-identity', san, '--cert-oidc-issuer', ISSUER, '--custom-trusted-root', rootPath, '--deny-self-hosted-runners', '--format', 'json'],
     { encoding: 'utf8' });
     if (r.error) refuse(`gh could not be run (${r.error.message}) - the gh backend needs gh >= 2.49 on PATH`);
@@ -279,7 +307,7 @@ try {
     lastErr = `${r.stderr ?? ''}${r.stdout ?? ''}`.trim().split('\n').pop() ?? '';
   }
   if (acceptedSan === null) {
-    refuse(`gh attestation verify refused for either release workflow of ${opt.owner}/${opt.repo} (last: ${lastErr})`);
+    refuse(`gh attestation verify refused for either release workflow of ${reposNamed} (last: ${lastErr})`);
   }
   const failures = acceptedStatements.map((st) => subjectFailure(st, digest));
   if (!failures.includes(null)) {
