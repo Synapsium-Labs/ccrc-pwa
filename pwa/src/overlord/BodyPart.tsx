@@ -21,8 +21,9 @@
 // The class names below are the place's one stylesheet's: `overlord-body` (the part), `overlord-body-form` (Start's inputs, one
 // column), `overlord-body-actions` (the control row, wrapping), `overlord-body-note` (a status line), `overlord-body-refusal`.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Button, Character, useNow, RadioFieldset } from '@overlord/ui';
+import { Button, Character, TextLink, useNow, RadioFieldset } from '@overlord/ui';
 import { NAME_FIELD_WORDS } from '../fleet/characterWords';
+import { inAppClick } from '../fleet/settingsText';
 import { saveCharacterName, useCharacter, useCharacterNames } from '../lib/character';
 import { NameField } from './NameField';
 import type { OverlordModelClass } from '../../../shared/overlord-designation';
@@ -41,6 +42,9 @@ import {
 } from './placeWords';
 
 type Door = 'start' | 'rebind' | 'restart';
+
+/** Where "Change character" beside the Start form's name field goes: Settings › Appearance › Character. */
+const APPEARANCE_PATH = '/settings/appearance';
 
 export function BodyPart({ stepUp }: { readonly stepUp: StepUp }): ReactNode {
   const state = useDesignationState();
@@ -152,8 +156,7 @@ export function BodyPart({ stepUp }: { readonly stepUp: StepUp }): ReactNode {
             <div className="name-field-start" data-overlord-start-name>
               <Character character={character} mood="neutral" scale={1} play={false} />
               <NameField character={character} value={name} onValue={setName} disabled={busy !== null}>
-                <a href="/settings/appearance" className="name-field-link"
-                  onClick={(ev) => { ev.preventDefault(); navigate('/settings/appearance'); }}>{NAME_FIELD_WORDS.changeCharacter}</a>
+                <TextLink href={APPEARANCE_PATH} onClick={inAppClick(APPEARANCE_PATH)}>{NAME_FIELD_WORDS.changeCharacter}</TextLink>
               </NameField>
             </div>
           )}

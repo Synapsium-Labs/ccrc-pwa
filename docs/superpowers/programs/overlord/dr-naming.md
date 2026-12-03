@@ -81,6 +81,18 @@ checked clean before the next row.
 | M6 | The card's `JSON.stringify` replaced by the bare name | `server/test/card-character-name.test.ts` | killed (3 red) |
 | M7 | The gather's saved-only read replaced by a default name | `server/test/card-character-name.test.ts` | killed (2 red) |
 
+## The first CI run
+
+The first fast run at `6859914905` was red in three places, each a whole-tree guard the build did not run locally:
+
+- **The stylesheet auditor** (`contrast`, `audit-refusals`, `ink-tiers`): the die's `name-die-tumble` keyframe had no row in
+  `KEYFRAME_TROUGHS`. It now has one (`pwa/design/audit.mjs`): a rotation of the die's glyph, no opacity stop, and animation
+  none under reduced motion.
+- **The control census** (`control-census`): the Start form's "Change character" was a hand-drawn `<a>`. It is the design
+  system's `TextLink` with `inAppClick`, as the Throne Room's settings links are.
+- **The offered-commands scan** (`single-definition/offered-commands`): its exemption names the literal `Overlord reply ` in
+  `ChatReply.tsx`. The unnamed label keeps that literal, and a saved name gets its own template.
+
 ## Known left
 
 - The pool is empty, so the die rolls from the character's list only; the pool, its sentences and the server's duplicate
