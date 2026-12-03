@@ -50,7 +50,7 @@ went red.
 - `kit.md`'s carried constraint ("Before the Flows engine acts live (wave 15), the Flows writes ask the account gate and
   Publish takes a step-up") is met by this PR. It is the coordinator's to strike, on its ledger PR.
 - D-9305 (the default's step-up) and D-9306 (Publish carries the draft it publishes, the coordinator's ruling on a
-  security review of the first push) are defined in the plan's "Deviations found". D-9307 and D-9308 are unused.
+  security review of the first push) are defined in the plan's "Deviations found". The rest of the issued block is unused.
 - **A count word will conflict.** #4136 (overlord wave 310) moves the same `FLAG_AWARE` test title from fifty-four to
   fifty-five, and this PR moves it to fifty-nine. Its holder measured the three-way merge: that title is the only conflict.
   Whichever PR lands second resolves it to **sixty** (54, plus that PR's one door, plus these five) and keeps both sets of
