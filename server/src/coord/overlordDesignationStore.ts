@@ -58,13 +58,20 @@ const samePools = (a: PoolSet, b: PoolSet): boolean =>
 /** The start consent's actor (Overlord spec §3.2.1, C83; plan auto-start PR 1 Task 10), which designate and rebind alone accept
  *  beside the operator's. It stands only while the consent reads `on` under the very record it was minted from, read again
  *  HERE, in the writer's own transaction (D-9293): an actor minted before an `off`, a Retire, a held mark or a new confirm is
- *  void. A designate under it carries the record's class and set exactly, so the consent never widens past what was confirmed.
+ *  void. A designate under it carries exactly the values C83 names (review 4831 F1, the coordinator's ruling): the confirmed
+ *  record's class and set on a row never designated (no row, or one no designate ever made live: `designatedTerm` 0), and
+ *  otherwise the row's own class and set, which the operator set. No third value is admitted, so the consent never widens past
+ *  what the operator chose. `row` is the row read in the same transaction.
  *  Every other writer keeps `actorRefused`, which refuses it (it is a `server` actor, never the account gate's). */
-function consentActorStands(db: DatabaseSync, a: unknown, values?: { model: OverlordModelClass; accountPools: PoolSet }): boolean {
+function consentActorStands(db: DatabaseSync, a: unknown,
+  designate?: { values: { model: OverlordModelClass; accountPools: PoolSet }; row: DesignationView | null }): boolean {
   if (!isConsentActor(a)) return false;
   const read = consentRead(db);
   if (read.word !== 'on' || read.values.opKey !== consentRefOf(a)) return false;
-  return values === undefined || (values.model === read.values.model && samePools(values.accountPools, read.values.accountPools));
+  if (designate === undefined) return true;
+  const { values, row } = designate;
+  const admitted = row === null || row.designatedTerm === 0 ? read.values : row;
+  return values.model === admitted.model && samePools(values.accountPools, admitted.accountPools);
 }
 /** The actor's four values, in the column order every writer spells: subject, kind, issuer, strength. */
 const actorCols = (a: ActorWire): [string, string, string, string] => [a.subject, a.kind, a.issuer, a.strength];
@@ -212,10 +219,11 @@ export type DesignateResult = { ok: true; changed: true } | { ok: false; reason:
 export function designatePending(db: DatabaseSync, journal: AuthorityAppender, i: DesignateInput): DesignateResult {
   if (actorRefused(i.actor) && !isConsentActor(i.actor)) return ACTOR_REFUSED;
   return txWithAuthorityStamp(db, journal, (add): DesignateResult => {
-    if (isConsentActor(i.actor) && !consentActorStands(db, i.actor, i)) return ACTOR_REFUSED;
+    if (isConsentActor(i.actor) && !consentActorStands(db, i.actor)) return ACTOR_REFUSED;
     const h = held(db);
     if ('ok' in h) return h;
     const row = h.row;
+    if (isConsentActor(i.actor) && !consentActorStands(db, i.actor, { values: i, row })) return ACTOR_REFUSED;
     if (row !== null && (row.bound !== null || row.pending !== null)) return { ok: false, reason: 'exists' };
     const lines = [designationLine(i.sessionId, 'pending', i.actor, i.at)];
     checkLines(lines);

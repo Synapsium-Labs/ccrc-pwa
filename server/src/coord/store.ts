@@ -6921,8 +6921,10 @@ export class CoordStore {
     }
   }
 
-  /** A row's one choice writer, called only by `POST /api/coord/lane-arm`: an upsert of the lane's row, in one statement,
-   *  then the read back. The route has validated `lane` and `choice`. The import columns are left as they are. */
+  /** A row's one choice writer: an upsert of the lane's row, in one statement, then the read back. Its callers are
+   *  `POST /api/coord/lane-arm`, the replay quiz's Live door, and the start lane's arm under the consent
+   *  (`armLaneUnderConsent`, through `overlordAutoStartStore.ts#armLaneUnderConsentInTx`); each has validated `lane` and
+   *  `choice`. The import columns are left as they are. */
   setLaneArm(lane: LaneArmLane, choice: LaneArmChoice, at: number): LaneArmRead {
     this.db.prepare(
       'INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES (?, ?, ?) '

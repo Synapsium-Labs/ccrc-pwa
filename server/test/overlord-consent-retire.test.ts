@@ -112,4 +112,19 @@ describe('the other consent states (Task 7)', () => {
     expect(res.json()).toMatchObject({ ok: true, changed: true, consent: { refused: 'journal-append' } });
     expect(r.coord.designationRead()).toMatchObject({ kind: 'not-designated' });
   });
+
+  // Review 4831 F2: the journal not coherent (a narrowing answered row-only) on a box with no consent row. The consent write
+  // writes nothing, as the keep arm does, so the answer carries no consent field and no row appears.
+  it('a row-only consent write with no consent row writes nothing: the answer is the keep arm\'s', async () => {
+    const r = await rig();
+    STATES['live']!(r);
+    const real = r.journal.appendInTx.bind(r.journal);
+    r.journal.appendInTx = (db, entry) => (entry.kind === 'authority-consent'
+      ? { ok: true, kind: 'row-only', state: { kind: 'unmeasured', why: 'journal' } } : real(db, entry));
+    const res = await retire(r);
+    expect(res.json()).toMatchObject({ ok: true, changed: true });
+    expect(res.json()).not.toHaveProperty('consent');
+    expect(consentRow(r)).toBeUndefined();
+    expect(r.coord.designationRead()).toMatchObject({ kind: 'not-designated' });
+  });
 });

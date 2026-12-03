@@ -107,12 +107,23 @@ describe('setConsent (Task 5)', () => {
     expect(rowOf(db)).toBeUndefined();
   });
 
-  it('a row-only append (an off the journal could not take) writes the row, journalled false', () => {
+  it('a row-only append (an off the journal could not take) over a row writes the row, journalled false', () => {
+    const { db } = openDb();
+    const f = fake(db);
+    setConsent(db, f, { write: ON, actor: OPERATOR, at: NOW });
+    f.answer = () => ({ ok: true, kind: 'row-only', state: { kind: 'unmeasured', why: 'journal' } });
+    expect(setConsent(db, f, { write: OFF, actor: OPERATOR, at: NOW + 1 })).toEqual({ ok: true, changed: true, journalled: false });
+    expect(rowOf(db)).toMatchObject({ state: 'off' });
+  });
+
+  // Review 4831 F2: with no row, a row-only off would leave an authority row with no record and no head behind it, which the next
+  // boot reads as rolled back (`missing`). It writes nothing instead, the same as Retire's keep arm.
+  it('a row-only append with no row writes nothing: changed false, no row', () => {
     const { db } = openDb();
     const f = fake(db);
     f.answer = () => ({ ok: true, kind: 'row-only', state: { kind: 'unmeasured', why: 'journal' } });
-    expect(setConsent(db, f, { write: OFF, actor: OPERATOR, at: NOW })).toEqual({ ok: true, changed: true, journalled: false });
-    expect(rowOf(db)).toMatchObject({ state: 'off' });
+    expect(setConsent(db, f, { write: OFF, actor: OPERATOR, at: NOW })).toEqual({ ok: true, changed: false });
+    expect(rowOf(db)).toBeUndefined();
   });
 
   it('a new record clears the Try again flag', () => {
@@ -159,19 +170,38 @@ describe('setConsent over a real journal and guard (the fence)', () => {
     expect(journal.measure(db)).toMatchObject({ kind: 'coherent' });
   });
 
-  it('not coherent: on refuses and writes nothing; off lands row-only', () => {
+  it('not coherent: on refuses and writes nothing; off over a row lands row-only', () => {
+    for (const fail of ['rolled-back', 'unmeasured'] as const) {
+      const { dir, db } = openDb();
+      const { journal, guard } = realJournal(dir, db);
+      expect(setConsent(db, journal, { write: ON, actor: OPERATOR, at: NOW }), fail).toEqual({ ok: true, changed: true, journalled: true });
+      if (fail === 'rolled-back') guard.witnessRefused('witness-epoch');
+      else guard.witnessUnmeasured('journal');
+      expect(guard.state().kind, fail).not.toBe('coherent');
+      const before = rowOf(db);
+      const r = setConsent(db, journal, { write: { ...ON, values: { ...VALUES, opKey: 'op-consent-2' } }, actor: OPERATOR, at: NOW + 1 });
+      expect(r, fail).toMatchObject({ ok: false });
+      expect(['authority-rolled-back', 'authority-unmeasured'], fail).toContain((r as { authority: string }).authority);
+      expect(rowOf(db), fail).toEqual(before);
+      expect(setConsent(db, journal, { write: OFF, actor: OPERATOR, at: NOW + 2 }), fail).toEqual({ ok: true, changed: true, journalled: false });
+      expect(rowOf(db), fail).toMatchObject({ state: 'off' });
+    }
+  });
+
+  // Review 4831 F2: Retire's off on a box with no consent row while the guard is not coherent. Before the fix the row was
+  // upserted with no record behind it, and the next measure read the authority tables as rolled back.
+  it('not coherent, no row: off writes nothing, and the guard still reads coherent afterwards', () => {
     for (const fail of ['rolled-back', 'unmeasured'] as const) {
       const { dir, db } = openDb();
       const { journal, guard } = realJournal(dir, db);
       if (fail === 'rolled-back') guard.witnessRefused('witness-epoch');
       else guard.witnessUnmeasured('journal');
       expect(guard.state().kind, fail).not.toBe('coherent');
-      const r = setConsent(db, journal, { write: ON, actor: OPERATOR, at: NOW });
-      expect(r, fail).toMatchObject({ ok: false });
-      expect(['authority-rolled-back', 'authority-unmeasured'], fail).toContain((r as { authority: string }).authority);
+      expect(setConsent(db, journal, { write: OFF, actor: OPERATOR, at: NOW }), fail).toEqual({ ok: true, changed: false });
       expect(rowOf(db), fail).toBeUndefined();
-      expect(setConsent(db, journal, { write: OFF, actor: OPERATOR, at: NOW }), fail).toEqual({ ok: true, changed: true, journalled: false });
-      expect(rowOf(db), fail).toMatchObject({ state: 'off' });
+      expect(journal.measure(db), fail).toMatchObject({ kind: 'coherent' });
+      const next = realJournal(dir, db);
+      expect(next.guard.state(), fail).toEqual({ kind: 'coherent' });
     }
   });
 });

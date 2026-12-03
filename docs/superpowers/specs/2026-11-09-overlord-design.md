@@ -2166,7 +2166,9 @@ operator names the account pools it may draw from. Other sessions keep using eve
 - **C45. It runs the Fable class, because the operator selected it (C45, H16).**
   - **The operator's choice, on the designation.** The designation row holds `model`, a class: `fable` or `opus`. Only
     the operator's session-gated doors write it (designate, rebind and a Settings row), or the start lane under the
-    consent actor, with the class the operator confirmed on the consent (§3.2.1). This keeps the D-6790 rule whole.
+    consent actor (§3.2.1). The start lane's designate takes the class C83 names and no other: the one the operator
+    confirmed on the consent while no designate has ever gone live, and the row's own class, which the operator set,
+    after that. This keeps the D-6790 rule whole.
     Fable runs only when the operator selects it, and every box-token write that names `fable` is refused with
     today's `409 fable-operator-only`. The Overlord cannot pick its own model, and no other session can borrow the
     choice.
@@ -2317,8 +2319,10 @@ operator names the account pools it may draw from. Other sessions keep using eve
   - **The set, and its one writer.** The set is a field of the designation row, `accountPools`. It holds a list of
     pool names, in the operator's order, and one yes or no, `untagged`, for accounts in no pool.
     - Only the operator's session-gated doors write it, as they write the class (C45): designate and rebind, which
-      take it with the class, and its Settings row; or the start lane under the consent actor, with the set the
-      operator confirmed on the consent (§3.2.1). Each write is journalled with the designation's other fields. No
+      take it with the class, and its Settings row; or the start lane under the consent actor (§3.2.1). The start
+      lane's designate takes the set C83 names and no other: the one the operator confirmed on the consent while no
+      designate has ever gone live, and the row's own set, which the operator set, after that. Each write is
+      journalled with the designation's other fields. No
       box-token write names it, and the Overlord never writes it: it never tags, untags or edits an account or a pool
       (§8.1).
     - **Widening the set needs the step-up; narrowing needs none.** Adding a pool, or turning `untagged` on, widens

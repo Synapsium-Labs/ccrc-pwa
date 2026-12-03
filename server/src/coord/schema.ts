@@ -2545,8 +2545,9 @@ export const MIGRATIONS: readonly string[] = [
   // D-8274 (worktree economy spec 2026-10-28 R-6): `lane_arm_settings`, Settings › Automation › Shadow lanes. ONE ROW PER
   // LANE, keyed by its `LaneArmLane` name, seeded `shadow` at updatedAt 0 (the seed is what "never written" means to the
   // marker import). `choice` carries NO CHECK, `collect_lane_settings.choice`'s reason: a token a newer build writes reads
-  // here as `unknown`, which arms nothing. Its writers are all in `CoordStore`: `setLaneArm`, called only by
-  // `POST /api/coord/lane-arm`, writes `choice` and `updatedAt`; `importLaneArmMarker`, called only by the watcher's
+  // here as `unknown`, which arms nothing. Its writers are all in `CoordStore`: `setLaneArm`, called by
+  // `POST /api/coord/lane-arm`, by the replay quiz's Live door and by the start lane's arm under the consent
+  // (`CoordStore.armLaneUnderConsent`), writes `choice` and `updatedAt`; `importLaneArmMarker`, called only by the watcher's
   // one-time import, writes `importedAt` and `imported` (and `choice` once, for a never-written row whose marker stood).
   // Its readers go through `CoordStore.laneArmSetting`. A later lane joins with a migration that inserts its seed row.
   //

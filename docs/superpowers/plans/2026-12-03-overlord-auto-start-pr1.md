@@ -281,6 +281,11 @@ to record and the `opKey` to hold, or none.
   `retire`, `setModelClass`, `setAccountSet` and `applyDesignationRestoreInTx` refuse it.
 - [ ] Red, build, green. Mutation rows: the in-transaction re-read removed (the "after Retire" case reds); the
   acceptance widened to `setModelClass`.
+- [ ] Fix round 1 (review 4831 F1, departure `consent-designate-follows-c83`): a designate under the consent actor is
+  admitted at exactly C83's values, the consent's class and set on a row never designated (no row, or `designatedTerm` 0)
+  and the row's own class and set otherwise; no third value. Cases: a designated row whose class and set differ from the
+  consent is admitted at the row's values, refused at the consent's, and refused at any third value; a row whose designate
+  never went live takes the consent's values.
 
 ### Task 11: The start lane's lane-arm decider and the spent marks
 
@@ -390,7 +395,8 @@ Each file alone, at most two workers: every suite above, plus `box-token-census`
 ## Not in this wave
 
 `autoStartVerdict`, the back-off, the digest, the ceilings, Try again's consumption and the rest of `overlord_autostart`
-(PR 2); the lane acting, go-live's re-check, the readiness cause and the keep-awake SAFETY bullet (PR 3); the console's
+(PR 2); the lane acting, go-live's re-check, the readiness cause and the keep-awake SAFETY bullet (PR 3), and PR 3 also
+emits the record-only feed row for a lane armed under the consent, as the lane-arm route does (review 4831 A2); the console's
 consent row, the one-time confirm, Start now's consent and the Throne Room's line (PR 4); the consent on the designation
 read's answer (PR 4, with its reader).
 
@@ -423,3 +429,14 @@ The ledger allocator issued D-9289 to D-9298 to this plan (run 4783). Each is de
   names only I11.
 - **D-9298** (auto-start-i11-row-only): "the amended I11 in the invariant monitor" amends I11's row (its text, tables and
   `waitsOn`); I11 has no predicate on `main`, and stays `tables-absent` until one is built with the actor columns it reads.
+
+### Departures recorded in fix round 1 (review 4831), by slug
+
+- **consent-designate-follows-c83** (the coordinator's ruling on F1: follow C83): a designate under the consent actor is
+  admitted with exactly the values C83 names, the confirmed consent's class and set on a row never designated (no row, or
+  one whose `designatedTerm` is 0, so no designate ever went live) and the row's own class and set otherwise, which the
+  operator set. No other value is admitted. The build of the first round admitted only the consent's values on every row.
+  The spec's C45 and C46 sentences now say the same, one sentence each.
+- **consent-off-row-only-no-row-writes-nothing** (review 4831 F2): when Retire's (or the door's) `off` lands `row-only`
+  because the guard is not coherent, and no consent row exists, `setConsent` writes nothing and answers `changed: false`,
+  the same as Retire's keep arm, so no authority row stands with no record behind it.

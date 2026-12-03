@@ -2,7 +2,7 @@
 // `docs/superpowers/plans/2026-12-03-overlord-auto-start-pr1.md` Task 14). Four censuses over `server/src`, each with a CONTROL
 // that plants a violation and sees it:
 //   (a) the consent actor is minted only by the consent adapter (`auth/attributionIdentity.ts`): its mark and its lane's subject
-//       are spelled nowhere else, and no file under `server/src` calls the identity port's `consent()` yet (auto-start PR 4 adds
+//       are spelled nowhere else, and no file under `server/src` calls the identity port's `consent()` yet (auto-start PR 3 adds
 //       the one caller, the start lane's actor, and this census names it then);
 //   (b) the consent's writers (`setConsent`, `requestTryAgain`, `applyConsentRestoreInTx`) and the start lane's
 //       (`recordLaneBoot`, `armLaneUnderConsent…`) are called only from their own store, the `CoordStore` facade that wraps
@@ -45,7 +45,7 @@ describe('(a) the consent actor is minted only by the consent adapter', () => {
     expect(holders).toEqual([ADAPTER]);
   });
 
-  it('no file under server/src calls the identity port\'s consent() (PR 4 adds the start lane\'s one call)', () => {
+  it('no file under server/src calls the identity port\'s consent() (PR 3 adds the start lane\'s one call)', () => {
     expect(SERVER_SRC.filter((f) => identityConsentCalls(parsedFile(f)) > 0)).toEqual([]);
   });
 

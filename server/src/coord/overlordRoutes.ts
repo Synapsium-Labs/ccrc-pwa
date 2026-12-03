@@ -699,12 +699,13 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
     return deps.serial(async () => {
       // Retire always turns the start consent off (§3.2.1, C84; auto-start PR 1 Task 7), in a transaction of its own BEFORE the
       // designation's retire, whatever the designation's state; over a consent already off it writes nothing. `off` narrows, so
-      // it lands row-only while the journal is not coherent; a refusal of it still lets the retire go on, named in the answer.
+      // it lands row-only while the journal is not coherent, and with no consent row it then writes nothing and reads `kept`
+      // (review 4831 F2); a refusal of it still lets the retire go on, named in the answer.
       const consentWrite = retireConsentVerdict(coord.consentRead(), opKeyOf('consent'));
       let consent: 'kept' | 'off' | { refused: string } = 'kept';
       if (consentWrite.act === 'write') {
         const c = coord.setConsent(deps.journal, { write: consentWrite, actor, at: deps.clock.wall() });
-        consent = c.ok ? 'off' : { refused: 'authority' in c ? c.authority : c.reason };
+        consent = c.ok ? (c.changed ? 'off' : 'kept') : { refused: 'authority' in c ? c.authority : c.reason };
         if (!c.ok) console.warn(`ccrc-server: Retire could not turn the start consent off: ${'authority' in c ? `${c.authority}: ${c.detail}` : c.reason}`);
       }
       const answered = await retireDesignation();
@@ -752,6 +753,7 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
       }
       const r = coord.setConsent(deps.journal, { write: v, actor, at: deps.clock.wall() });
       if (!r.ok) return writerRefusal(reply, r);
+      if (!r.changed) return { ok: true, changed: false, state: v.state };
       return { ok: true, changed: true, state: v.state, journalled: r.journalled };
     });
   });

@@ -11,7 +11,7 @@ import { copyFileSync, mkdirSync } from 'node:fs';
 import { openCoordDb } from '../src/coord/db.js';
 import { tx } from '../src/coord/tx.js';
 import {
-  applyDesignationRestoreInTx, designatePending, goLive, rebindPending, retire, setAccountSet, setModelClass, type AuthorityAppender,
+  applyDesignationRestoreInTx, designatePending, failPending, goLive, rebindPending, retire, setAccountSet, setModelClass, type AuthorityAppender,
 } from '../src/coord/overlordDesignationStore.js';
 import type { AuthorityAppend } from '../src/coord/overlordAuthorityJournal.js';
 import { consentRead, setConsent } from '../src/coord/overlordConsentStore.js';
@@ -91,13 +91,65 @@ describe('designate and rebind accept a standing consent actor (Task 10)', () =>
     expect(rowOf(db)).toMatchObject({ sessionId: A, pendingId: B, pendingKind: 'rebind', pendingActor: 'ccrc server: overlord-start', pendingActorKind: 'server' });
   });
 
-  it('designate under it carries the record\'s class and set exactly: a wider class or set is refused', () => {
+  it('designate under it, on a row never designated, carries the record\'s class and set exactly: a wider class or set is refused', () => {
     const { db, actor } = setup();
     expect(des(db, actor, { model: 'fable' })).toEqual({ ok: false, reason: 'actor' });
     expect(des(db, actor, { accountPools: { pools: ['pool-a', 'pool-b'], untagged: false } })).toEqual({ ok: false, reason: 'actor' });
     expect(des(db, actor, { accountPools: { pools: ['pool-a'], untagged: true } })).toEqual({ ok: false, reason: 'actor' });
     expect(rowOf(db)).toBeUndefined();
     expect(des(db, actor, { accountPools: { pools: ['pool-a', 'pool-a'], untagged: false } })).toEqual({ ok: true, changed: true });
+  });
+});
+
+// Fix round 1 of review 4831 (F1, the coordinator's ruling: follow C83). Under the consent actor a designate is admitted with
+// exactly the values C83 names: the confirmed consent's class and set on a row never designated (no row, or a row no designate
+// ever made live), and otherwise the row's current class and set, which the operator set. No third value is admitted.
+describe('designate under the consent actor follows C83: the row\'s class and set once a designate went live', () => {
+  const ROW_SET = { pools: ['pool-b'], untagged: false };
+  /** A row the operator designated at `fable` and `pool-b` (unlike the consent's `opus` and `pool-a`), made live, then retired. */
+  const designatedRow = (s: ReturnType<typeof setup>): void => {
+    expect(des(s.db, s.operator, { model: 'fable', accountPools: ROW_SET })).toEqual({ ok: true, changed: true });
+    expect(goLive(s.db, journal, A, GEN, NOW + 1)).toMatchObject({ ok: true, changed: true });
+    expect(retire(s.db, journal, { actor: s.operator, at: NOW + 2, opKey: 'op-retire' })).toMatchObject({ ok: true, changed: true });
+  };
+
+  it('a designated row whose class and set differ from the consent is admitted at the row\'s values', () => {
+    const s = setup();
+    designatedRow(s);
+    expect(des(s.db, s.actor, { sessionId: B, model: 'fable', accountPools: ROW_SET })).toEqual({ ok: true, changed: true });
+    expect(rowOf(s.db)).toMatchObject({ pendingId: B, model: 'fable', accountPools: JSON.stringify(ROW_SET), pendingActorKind: 'server' });
+  });
+
+  it('the same row is refused at the consent\'s values, writing nothing', () => {
+    const s = setup();
+    designatedRow(s);
+    const before = rowOf(s.db);
+    expect(des(s.db, s.actor, { sessionId: B, model: 'opus', accountPools: SET })).toEqual({ ok: false, reason: 'actor' });
+    expect(des(s.db, s.actor, { sessionId: B, model: 'opus', accountPools: ROW_SET })).toEqual({ ok: false, reason: 'actor' });
+    expect(des(s.db, s.actor, { sessionId: B, model: 'fable', accountPools: SET })).toEqual({ ok: false, reason: 'actor' });
+    expect(rowOf(s.db)).toEqual(before);
+  });
+
+  it('any third value is refused, writing nothing', () => {
+    const s = setup();
+    designatedRow(s);
+    const before = rowOf(s.db);
+    for (const accountPools of [{ pools: ['pool-c'], untagged: false }, { pools: ['pool-b'], untagged: true },
+      { pools: ['pool-a', 'pool-b'], untagged: false }, { pools: [], untagged: false }]) {
+      expect(des(s.db, s.actor, { sessionId: B, model: 'fable', accountPools }), JSON.stringify(accountPools)).toEqual({ ok: false, reason: 'actor' });
+    }
+    expect(rowOf(s.db)).toEqual(before);
+  });
+
+  it('a row whose designate never went live is never designated: the consent\'s values, not the row\'s', () => {
+    const s = setup();
+    expect(des(s.db, s.operator, { model: 'fable', accountPools: ROW_SET })).toEqual({ ok: true, changed: true });
+    expect(failPending(s.db, A, 'create-failed', NOW + 1, false)).toMatchObject({ ok: true, changed: true });
+    expect(rowOf(s.db)).toMatchObject({ designatedTerm: 0, model: 'fable' });
+    const before = rowOf(s.db);
+    expect(des(s.db, s.actor, { sessionId: B, model: 'fable', accountPools: ROW_SET })).toEqual({ ok: false, reason: 'actor' });
+    expect(rowOf(s.db)).toEqual(before);
+    expect(des(s.db, s.actor, { sessionId: B, model: 'opus', accountPools: SET })).toEqual({ ok: true, changed: true });
   });
 });
 

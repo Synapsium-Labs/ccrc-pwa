@@ -81,6 +81,7 @@ export function consentRead(db: DatabaseSync): ConsentRead {
 
 export type ConsentSetResult =
   | { readonly ok: true; readonly changed: true; readonly journalled: boolean }
+  | { readonly ok: true; readonly changed: false }
   | AuthorityRefused | ActorRefused;
 
 /** Upsert of the row from one record's values; a new record clears the Try again flag. Called only after the record. */
@@ -96,7 +97,10 @@ function writeRow(db: DatabaseSync, state: 'on' | 'off', v: ConsentValues, actor
 }
 
 /** The consent door's and Retire's writer, in a transaction of its own: the `authority-consent` record first, then the row.
- *  `on` widens, so it is refused while the journal is not coherent; `off` narrows, so it lands `row-only` then. */
+ *  `on` widens, so it is refused while the journal is not coherent; `off` narrows, so it lands `row-only` then, over a row that
+ *  stands. With no row a `row-only` writes nothing and answers `changed: false` (review 4831 F2), the same as Retire's keep arm:
+ *  an authority row with no record and no head behind it would read as rolled back (`missing`) at the next boot, fencing every
+ *  widening door until Confirm the restore. */
 export function setConsent(db: DatabaseSync, journal: AuthorityAppender, i: { write: ConsentWrite; actor: RecordedActor; at: number }): ConsentSetResult {
   if (!isAccountGateOperator(i.actor)) return ACTOR_REFUSED;
   const { state, values } = i.write;
@@ -106,6 +110,7 @@ export function setConsent(db: DatabaseSync, journal: AuthorityAppender, i: { wr
       accountSet: { pools: values.accountPools.pools, untagged: values.accountPools.untagged }, lanes: values.lanes,
     });
     if (!a.ok) return { ok: false, authority: a.error, detail: a.detail };
+    if (a.kind === 'row-only' && db.prepare('SELECT 1 FROM overlord_consent WHERE id = 1').get() === undefined) return { ok: true, changed: false };
     writeRow(db, state, values, i.actor, i.at);
     return { ok: true, changed: true, journalled: a.kind === 'appended' };
   });
