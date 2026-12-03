@@ -273,6 +273,10 @@ export function laneArmLive(stored: string, gate: string | null): boolean {
 /** The feed row's title when a row changes, and when the import sets a row Live. */
 export const LANE_ARM_FEED_TITLE = { changed: 'shadow lane changed', imported: 'shadow lane marker imported' } as const;
 
+/** The longest confirm key a body may carry, one bound for both bodies that carry one: the Shadow lanes door's
+ *  (`laneArm.ts#decideLaneArmBody`) and a switch item's act (`ledgers.ts#parseItemActBody`). */
+export const LANE_ARM_CONFIRM_MAX = 200;
+
 /** The card's words. One sentence each; nothing in the PWA retypes one. */
 export const LANE_ARM_TEXT = {
   title: 'Shadow lanes',

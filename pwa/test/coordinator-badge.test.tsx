@@ -109,15 +109,15 @@ describe('the coordinator badge (note 2)', () => {
       expect(badge, 'the title line draws the badge').not.toBeNull();
       expect(badge!.getAttribute('title')).toBe(COORDINATOR_ROLE_TITLE);
       expect(badge!.querySelector('svg')).not.toBeNull();
-      // The badge is glued to the name's last character (review 2963 F1): one `nowrap` box, the character then the badge.
+      // Desktop polish wave 229: the title is one line, cut, so the badge is the heading's item right after the name's box
+      // (which carries the whole name on hover), never inside it, and stays on screen however far the name is cut. The glue
+      // box review 2963 F1 needed while the name wrapped is gone.
       const name = title.querySelector('.chat-title-text')!;
-      const glue = badge!.parentElement!;
-      expect(glue.classList.contains('chat-title-glue'), 'the badge is in the glue box').toBe(true);
-      expect(glue.parentElement, 'the glue box ends the name').toBe(name);
-      expect(glue.lastElementChild).toBe(badge);
-      expect(glue.firstChild?.nodeType, 'the glue box begins with the name\'s last character').toBe(Node.TEXT_NODE);
-      expect(Array.from(glue.firstChild!.textContent ?? '')).toHaveLength(1);
+      expect(badge!.parentElement, 'the badge is an item of the title line').toBe(title);
+      expect(name.nextElementSibling, 'right after the name').toBe(badge);
+      expect(title.querySelector('.chat-title-glue'), 'no glue box').toBeNull();
       expect(name.textContent, 'the name reads whole, the badge adding no text').toBe(session.project);
+      expect(name.getAttribute('title'), 'the whole name on hover').toBe(session.project);
       expect(head.querySelectorAll('[role="img"][aria-label="coordinator"]').length, 'one badge in the whole header').toBe(1);
       expect(head.querySelector('.chat-facts [role="img"][aria-label="coordinator"]'), 'the details row no longer carries it').toBeNull();
       expect(head.querySelector('.chat-fact-role'), 'no role detail is drawn').toBeNull();
@@ -189,13 +189,24 @@ describe('the badge stylesheet rules (note 2; the contrast gates measure the pai
 
   it('the title-line badge is the name\'s text size, 1em, on its baseline, in the line\'s own ink; the old detail\'s rules are gone (C51)', () => {
     const chat = read('session', 'chat.css');
-    expect(values(chat, '.chat-title-glue', 'white-space'), 'the last character and the badge cannot break apart').toEqual(['nowrap']);
+    // Desktop polish wave 229: the title line is one flex row that never wraps, and its items never shrink but the crumb and
+    // the name, so the badge keeps its whole box after a cut name; the glue box is gone.
+    expect(values(chat, '.chat-title-glue', 'white-space'), 'no glue box').toEqual([]);
+    expect(values(chat, '.chat-title', 'white-space')).toEqual(['nowrap']);
+    expect(values(chat, '.chat-title > *', 'flex')).toEqual(['none']);
     expect(values(chat, '.chat-title-role svg', 'width')).toEqual(['1em']);
     expect(values(chat, '.chat-title-role svg', 'height')).toEqual(['1em']);
     // No font-size and no colour of its own: the glyph follows the title's text, and the line's ink is the title's.
     expect(values(chat, '.chat-title-role', 'font-size')).toEqual([]);
     expect(values(chat, '.chat-title-role', 'color')).toEqual([]);
-    expect(values(chat, '.chat-title-role', 'vertical-align'), 'it shares the name\'s line box, below the baseline by the icon rule').toEqual(['-0.125em']);
+    // On the title row's baseline, its paint moved below it by the icon rule (wave 229: `vertical-align` does nothing in a flex
+    // row, so a relative `top` moves the paint and not the line).
+    expect(values(chat, '.chat-title-role', 'vertical-align')).toEqual([]);
+    expect(values(chat, '.chat-title-role', 'position')).toEqual(['relative']);
+    expect(values(chat, '.chat-title-role', 'top'), 'below the baseline by the icon rule').toEqual(['0.125em']);
+    // The same 0.125em off the layout box's top, so the 1em glyph adds no height to the text's line (the role-fact browser sweep).
+    expect(values(chat, '.chat-title-role', 'margin-block-start')).toEqual(['-0.125em']);
+    expect(values(chat, '.chat-title', 'align-items'), 'its items on the baseline').toEqual(['baseline']);
     // What only the old placement used (C50's role detail and its line) is removed, whole.
     for (const sel of ['.chat-fact-role', '.chat-fact-role [role="img"]', '.chat-fact-role svg']) {
       for (const prop of ['display', 'align-items', 'min-height', 'font-size', 'width', 'height']) {

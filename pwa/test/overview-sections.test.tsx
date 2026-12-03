@@ -185,7 +185,7 @@ describe('the Session section (A3)', () => {
     const detailsOnly = render(<SessionSection view={detailsAlone} />);
     expect(detailsOnly.container.querySelector('[data-section="session"] .chat-facts')).not.toBeNull();
     detailsOnly.unmount();
-    const none: SessionHeaderView = { ...view, chips: view.chips.filter((c) => c.kind === 'status' || c.kind === 'pr') };
+    const none: SessionHeaderView = { ...view, chips: view.chips.filter((c) => c.kind === 'status') };
     expect(sessionSectionShows(none)).toBe(false);
     const { container } = render(<SessionSection view={none} />);
     expect(container.innerHTML).toBe('');

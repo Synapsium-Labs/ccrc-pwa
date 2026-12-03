@@ -63,6 +63,8 @@ _svc_have_user_manager	C2
 _svc_run_supervised	C2
 _launchd_class	C2
 die	K
+_ccd_proved_name	K
+_ccd_names	K
 _roster_fp_to	C1
 _rc_enabled	C2
 _lane_enabled	C1
@@ -865,8 +867,10 @@ cmd_docs_folder_read	C9
 cmd_kit_homes	C12
 cmd_kit_launches	C12
 cmd_kit_run	C12
+_kit_run_bash_ok	C12
 _kit_present	C12
 _kit_json	C12
+_kit_signins	C12
 _kit_names	C12
 _kit_settings	C12
 _kit_plugin_parts	C12

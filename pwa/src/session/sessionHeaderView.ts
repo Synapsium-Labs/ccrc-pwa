@@ -12,7 +12,7 @@
 import { advisorLineOf, type AdvisorLine } from '../fleet/advisorWords';
 import {
   backgroundWork, backgroundWords, isArchivedRow, sessionWithCoordinator, withCoordinatorWords,
-  type FleetSession, type PrState, type RosterWire, type RouteField, type SessionBucket, type SessionStatus,
+  type FleetSession, type RosterWire, type RouteField, type SessionBucket, type SessionStatus,
 } from '../../../shared/api';
 import { restartWords, type RestartWords } from '../lib/restart';
 import { programmeIsOpenable, programmePath } from '../lib/routes';
@@ -25,7 +25,6 @@ import {
 } from '../fleet/sessionFacts';
 import type { Coordination } from '../fleet/fleetTree';
 import type { Fact, SessionFactSet } from '../fleet/sessionFacts';
-import { hasPrCap } from './prCap';
 import { liveStatus } from './liveStatus';
 import { sessionMenu, type SessionMenuEntry } from './sessionMenu';
 
@@ -78,10 +77,9 @@ export type HeaderChip =
   | { kind: 'model'; text: string | null; queued: boolean }
   | { kind: 'effort'; text: string; ultra: boolean; queued: boolean }
   | { kind: 'branch'; text: string }
-  /** D-5545: every other fact (the context fact among them), `SessionDetails`. */
-  | { kind: 'details'; facts: SessionFactSet; coordination: Coordination | null }
-  /** A workspace's PR cap (`hasPrCap`); `pr: null` is a PR not checked yet. */
-  | { kind: 'pr'; pr: PrState | null };
+  /** D-5545: every other fact (the context fact among them), `SessionDetails`. The header's PR cap chip went with the
+   *  header's PR door (desktop polish wave 229): the overview card's PR section reads the row itself (`PrSection`). */
+  | { kind: 'details'; facts: SessionFactSet; coordination: Coordination | null };
 
 export type HeaderChipKind = HeaderChip['kind'];
 
@@ -340,7 +338,6 @@ export function sessionHeaderView({
     if (branch !== null && !branchDuplicatesTitle) chips.push({ kind: 'branch', text: branch });
   }
   if (facts !== null) chips.push({ kind: 'details', facts, coordination });
-  if (hasPrCap(session)) chips.push({ kind: 'pr', pr: session.pr });
 
   const goals = programme !== null && programmeIsOpenable(programme.slug)
     ? { href: programmePath(programme.slug), label: `Goals: ${programme.title}` }

@@ -20,6 +20,7 @@ export const FASTIFY_L4_ALLOWLIST: EntrySet = {
   'server/src/accounts/routes.ts': { reason: "the accounts context's HTTP routes: Check and the kill switch (D-7732), and the write routes (D-7739)", since: '2026-11-01' },
   'server/src/coord/routes.ts': { reason: "the coordination context's HTTP routes", since: '2026-10-20' },
   'server/src/coord/ledgersRoutes.ts': { reason: "the programme ledgers' coordinator HTTP routes (PL3)", since: '2026-11-01' },
+  'server/src/coord/laneArmAnswer.ts': { reason: "the Shadow lanes door's refusal answers on a reply, sent alike by that door and a switch item's act (overlord wave 311)", since: '2026-12-03' },
   'server/src/coord/reviewRoundsRoute.ts': { reason: "the coordinator's review-cap lift door (D-8125)", since: '2026-11-09' },
   'server/src/coord/planRoutes.ts': { reason: "the plan verbs' HTTP routes (Linear hierarchy, D-8181): put, show, met, ticket-add, ticket-move, epic-drop and close", since: '2026-11-10' },
   'server/src/coord/hierarchyRoutes.ts': { reason: "the per-project hierarchy settings' HTTP routes (Linear hierarchy, D-8181): a project's settings, the owner for all, and the read", since: '2026-11-10' },

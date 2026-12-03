@@ -115,6 +115,28 @@ unset CCRC_OP_KEY
 # this file's — but it is why nothing here assumes its own directory is on PATH.
 
 SELF="ccrc-api"
+
+# THE CLIENT'S NAME IN ITS HINTS (the rebrand to Overlord, phase 3, C1.1; spec 2026-11-29 §5): a hint that tells the
+# reader to run this client again names `overlord-api` only where the box's one decider proves it ours
+# (`ccrc-second-names name ccrc-api <bin>`, verdict `ours`), and `ccrc-api` on every other verdict, with no decider, with
+# no `timeout` or `gtimeout` to bound it, or when it fails, hangs or answers anything but one plain name. This file never
+# judges the name itself. `api_name` asks at most once a run, in the caller's own shell, and only on a path that prints a
+# hint; the decider is the tree's file beside this one, else the box tree's (`~/ccrc/ccd`). `SELF`, the prefix of this
+# client's own refusals, names the program and keeps the old name.
+API_NAME=""
+api_name() {   # -> API_NAME, the proved name of this client, asked once a run
+  [[ -z "$API_NAME" ]] || return 0
+  local sn="${BASH_SOURCE[0]%/*}/ccrc-second-names" n="" t
+  [[ -f "$sn" ]] || sn="$HOME/ccrc/ccd/ccrc-second-names"
+  if [[ -f "$sn" ]]; then
+    for t in timeout gtimeout; do
+      command -v "$t" >/dev/null 2>&1 || continue
+      n=$("$t" 2 "$BASH" "$sn" name ccrc-api "$HOME/.local/bin" 2>/dev/null) || n=""
+      break
+    done
+  fi
+  case "$n" in ''|*[!a-z-]*) API_NAME="$SELF" ;; *) API_NAME="$n" ;; esac
+}
 AGENT_ENV="$HOME/.ccrc/agent.env"
 TOKEN_FILE="$HOME/.cc-secrets/ccrc-mail.token"
 REG="$HOME/.cc-sessions"
@@ -471,6 +493,8 @@ LINEAR_REF_RE='^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz][ABCDEFGHI
 # `shared/gateway.ts#LAUNCH_CREDENTIAL_HEADER`, held equal by `ccrc-mcp.test.ts`.
 HAND_LAUNCH_RE='^hand-[0123456789abcdef]{12}$'
 GATEWAY_NAME_RE='^[abcdefghijklmnopqrstuvwxyz][abcdefghijklmnopqrstuvwxyz0123456789_]{0,63}$'
+# A tool name is `<service>_<remote name>`, the remote name in letters, digits, `_` and `-` (`shared/gateway.ts#passthroughToolName`).
+GATEWAY_TOOL_RE='^[abcdefghijklmnopqrstuvwxyz][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-]{0,63}$'
 LAUNCH_CRED_RE='^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-]{43}$'
 LAUNCH_CREDENTIAL_HEADER='x-ccrc-launch-credential'
 
@@ -549,8 +573,9 @@ refuse() {  # code, detail
 }
 
 usage() {
+  api_name
   {
-    printf '%s <group> <verb> [<id>] [--json <file|->] [--<key> <value>]\n\n' "$SELF"
+    printf '%s <group> <verb> [<id>] [--json <file|->] [--<key> <value>]\n\n' "$API_NAME"
     printf 'stdout is the body and one newline. CCRC_API_STATUS=line keeps the `http <code>` line on stderr,\n'
     printf 'which a later release stops writing by default.\n\n'
     printf 'Closed table — no URL, host or path is an argument.\n\n'
@@ -906,7 +931,7 @@ parse_gateway() {   # verb, then the verb's arguments
         [[ "$2" =~ $GATEWAY_NAME_RE ]] || refuse 'bad-args' 'gateway call: --service is a service name (lowercase letters, digits and _)'
         service="$2"
       elif [[ "$flag" == '--tool' && -z "$tool" ]]; then
-        [[ "$2" =~ $GATEWAY_NAME_RE ]] || refuse 'bad-args' 'gateway call: --tool is a tool name (lowercase letters, digits and _)'
+        [[ "$2" =~ $GATEWAY_TOOL_RE ]] || refuse 'bad-args' 'gateway call: --tool is a tool name (a lowercase service, then letters, digits, _ and -)'
         tool="$2"
       elif [[ "$flag" == '--json' && -z "$src" ]]; then
         src="$2"
@@ -1036,7 +1061,10 @@ print_body() {
   return 0
 }
 
-INBOX_BARE='inbox: stdout is a pipe or /dev/null, so nothing was acked; run ~/.local/bin/ccrc-api mail inbox bare (no pipe, no redirect, no head or tail)'
+inbox_bare() {   # the show-only line, built when it prints, after `api_name` asked
+  api_name
+  printf 'inbox: stdout is a pipe or /dev/null, so nothing was acked; run ~/.local/bin/%s mail inbox bare (no pipe, no redirect, no head or tail)\n' "$API_NAME"
+}
 INBOX_LINE=''
 INBOX_DONE=0
 
@@ -1098,12 +1126,12 @@ cmd_inbox() {   # url of the read
   [[ /dev/stdout -ef /dev/null || -p /dev/stdout ]] && show_only=1
 
   if ! send_request GET "$1" ''; then TOKEN=""; transport_exit; fi
-  (( show_only )) && printf '%s\n' "$INBOX_BARE"
+  (( show_only )) && inbox_bare
   if [[ "$REQ_CODE" != '200' ]]; then
     TOKEN=""
     print_body
     printf 'inbox: the server did not serve the inbox (http %s); if it predates mail inbox, read with mail list, fetch and ack\n' "$REQ_CODE"
-    (( show_only )) && printf '%s\n' "$INBOX_BARE"
+    (( show_only )) && inbox_bare
     exit 0
   fi
 
@@ -1127,7 +1155,7 @@ cmd_inbox() {   # url of the read
     TOKEN=""
     print_body
     printf 'inbox: the answer is not an inbox; nothing was acked\n'
-    (( show_only )) && printf '%s\n' "$INBOX_BARE"
+    (( show_only )) && inbox_bare
     exit 0
   fi
 
@@ -1151,18 +1179,18 @@ cmd_inbox() {   # url of the read
 
   if (( printed < n )); then
     # The loop stopped on a failed write: stdout cannot be trusted with the footer, so the acked list goes to stderr.
-    [[ -z "$acked" ]] || printf '%s: inbox: acked deliveries%s; read them again with ~/.local/bin/ccrc-api mail fetch <delivery>\n' "$SELF" "$acked" >&2
+    [[ -z "$acked" ]] || { api_name; printf '%s: inbox: acked deliveries%s; read them again with ~/.local/bin/%s mail fetch <delivery>\n' "$SELF" "$acked" "$API_NAME" >&2; }
     exit 0
   fi
   if (( n == 0 )); then
     printf 'inbox: no unacked mail\n'
   else
     printf 'inbox: %s printed, %s acked\n' "$printed" "$nacked"
-    [[ -z "$acked" ]] || printf 'inbox: acked deliveries%s; if any of their text did not reach you, read it again with ~/.local/bin/ccrc-api mail fetch <delivery>\n' "$acked"
+    [[ -z "$acked" ]] || { api_name; printf 'inbox: acked deliveries%s; if any of their text did not reach you, read it again with ~/.local/bin/%s mail fetch <delivery>\n' "$acked" "$API_NAME"; }
   fi
   (( remaining == 0 )) || printf 'inbox: %s more unacked; run mail inbox again\n' "$remaining"
   (( abandoned == 0 )) || printf 'inbox: %s abandoned deliveries are not shown; mail list --to %s lists them\n' "$abandoned" "$DERIVED_ID"
-  (( show_only == 0 )) || printf '%s\n' "$INBOX_BARE"
+  (( show_only == 0 )) || inbox_bare
   exit 0
 }
 
@@ -1198,7 +1226,7 @@ arm_req_out() {
 # next-step line phrased as a call of the card door (`with page N and hash H`, `with no page`), never a shell command: the
 # Overlord has no shell. `--anchor --form delta` is the door process's per-prompt delta (C38): one line, cached for the hook.
 cmd_card() {
-  local page=1 hash='' flag anchor='' form='' door='' again='ccrc-api card'
+  local page=1 hash='' flag anchor='' form='' door='' again=''
   while (( $# > 0 )); do
     flag="$1"
     if [[ "$flag" == '--anchor' ]]; then anchor=1; shift; continue; fi
@@ -1239,6 +1267,7 @@ cmd_card() {
     [[ "$REQ_CODE" == 200 ]] && jq -e --arg f "${form:-start}" '.part == "anchor" and .form == $f' "$REQ_OUT" >/dev/null 2>&1 || exit 3
     print_body; exit 0
   fi
+  [[ -n "$door" ]] || { api_name; again="$API_NAME card"; }   # every path below prints a page or a next step
   if [[ "$REQ_CODE" == '409' ]] && [[ "$(jq -r '.error // empty' "$REQ_OUT" 2>/dev/null)" == 'card-changed' ]]; then
     printf 'card: the card changed since page 1 was read; read it again from page 1: %s\n' "$again"
     exit 0
@@ -1263,7 +1292,7 @@ cmd_card() {
   elif (( p < n )) && [[ -n "$door" ]]; then
     printf 'card: page %s of %s, hash %s; next: call the card door with page %s and hash %s\n' "$p" "$n" "$h" "$(( p + 1 ))" "$h"
   elif (( p < n )); then
-    printf 'card: page %s of %s, hash %s; next: ccrc-api card --page %s --hash %s\n' "$p" "$n" "$h" "$(( p + 1 ))" "$h"
+    printf 'card: page %s of %s, hash %s; next: %s --page %s --hash %s\n' "$p" "$n" "$h" "$again" "$(( p + 1 ))" "$h"
   else
     printf 'card: page %s of %s, hash %s; the read is NOT recorded: the server did not see every page of this card served to this conversation (a restart forgets a half-read card); read it again from page 1: %s\n' "$p" "$n" "$h" "$again"
   fi
@@ -1325,9 +1354,11 @@ cmd_probe() {
   elif [[ -n "$door" ]]; then
     printf 'probe: page %s of %s, round %s; answer every question in one call: call the probe_answer door\n' "$p" "$n" "$r"
   elif (( p < n )); then
-    printf 'probe: page %s of %s, round %s; next: ccrc-api probe --page %s\n' "$p" "$n" "$r" "$(( p + 1 ))"
+    api_name
+    printf 'probe: page %s of %s, round %s; next: %s probe --page %s\n' "$p" "$n" "$r" "$API_NAME" "$(( p + 1 ))"
   else
-    printf 'probe: page %s of %s, round %s; answer every question in one call: ccrc-api probe answer --json -\n' "$p" "$n" "$r"
+    api_name
+    printf 'probe: page %s of %s, round %s; answer every question in one call: %s probe answer --json -\n' "$p" "$n" "$r" "$API_NAME"
   fi
   exit 0
 }

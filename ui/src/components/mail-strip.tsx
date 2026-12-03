@@ -18,7 +18,7 @@
 // assumed: PR I shipped no `body` and no `rejectCode` on the wire (see
 // stores/session.ts's own `mail` frame comment) — every row here is
 // necessarily sender/kind/subject/artifacts only.
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { CollapsibleStrip } from '../primitives/collapsible-strip';
 import type { MailGate, MailSummary } from '../../../shared/api';
 import {
@@ -280,21 +280,49 @@ const SENDER_END_MAX = 12;
 /** The overview card's sender, cut from the middle (desktop polish wave 225, review 4746 F5, the coordinator's ruling): ids
  *  sharing a lane and project prefix differ at their END, so the head takes the card's ellipsis and the end stays whole,
  *  and `lane-a-project-a-coordinator` and `lane-a-project-a-reviewer` read differently at the card's half cap. The two
- *  parts are the id split once, so the text a screen reader reads is the whole id, once. An id with no such end (no
- *  hyphen, or nothing before it) is one part, as before. */
+ *  parts are the id split once: the sender's text content is the whole id, once, and since wave 226 (review 4768 F1) so
+ *  are its rendered text and a selection of it, because both parts are drawn inline (`CardSender`). An id is one part
+ *  when it ends with a hyphen, or when it is 12 characters or fewer with no hyphen after its first character
+ *  (`coordinator`). An id longer than 12 characters with no such end (no hyphen after its first character, or a last
+ *  segment over 12) is split by the last-12 rule instead: `abcdefghijklmn` is drawn as `ab` and `cdefghijklmn`. */
 function senderParts(id: string): readonly [head: string, end: string] {
   const hyphen = id.lastIndexOf('-');
   const at = hyphen > 0 && id.length - hyphen - 1 <= SENDER_END_MAX ? hyphen : id.length - SENDER_END_MAX;
   return at > 0 && at < id.length - 1 ? [id.slice(0, at), id.slice(at)] : [id, ''];
 }
 
-/** The card's sender (`rowsOnly`): its head, cut by the card's sheet, and its end, kept whole. */
+/** The card's sender (`rowsOnly`): its head, cut by the card's sheet, and its end, kept whole. Both are drawn inline (wave
+ *  226, review 4768 F1, the coordinator's ruling): two flex items are made blocks by the browser, which then writes a
+ *  line break inside the id in its rendered text, a copy and a selection. Inline, nothing gives the head the room the end
+ *  leaves, so the end's drawn width is measured here and published on the sender as `--mail-strip-from-end`, and the
+ *  card's sheet caps the head at the sender less it. Re-measured when the end's size changes (its font loading, a skin's
+ *  type). The computed width, not the box: a transform on the card (its opening) must not scale it. */
 function CardSender({ id }: { id: string }): ReactNode {
   const [head, end] = senderParts(id);
+  const fromRef = useRef<HTMLSpanElement>(null);
+  const endRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const from = fromRef.current;
+    const tail = endRef.current;
+    if (from === null) return undefined;
+    if (tail === null) {
+      from.style.removeProperty('--mail-strip-from-end');
+      return undefined;
+    }
+    const publish = (): void => {
+      const width = getComputedStyle(tail).width;
+      if (width.endsWith('px')) from.style.setProperty('--mail-strip-from-end', width);
+    };
+    publish();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(publish);
+    ro.observe(tail);
+    return () => ro.disconnect();
+  }, [end]);
   return (
-    <span className="mail-strip-from">
+    <span className="mail-strip-from" ref={fromRef}>
       <span className="mail-strip-from-head">{head}</span>
-      {end !== '' && <span className="mail-strip-from-end">{end}</span>}
+      {end !== '' && <span className="mail-strip-from-end" ref={endRef}>{end}</span>}
     </span>
   );
 }
