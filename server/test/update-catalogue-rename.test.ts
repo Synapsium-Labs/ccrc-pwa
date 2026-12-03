@@ -1,0 +1,257 @@
+// The release catalogue across a repository rename (overlord wave 308, the
+// rename made safe; the coordinator's ruling B, call 3066).
+//
+// After a rename GitHub answers the old name's API paths with a 301. The
+// poller never follows a redirect (F9 holds): it asks the repository's OTHER
+// name directly, the one the installed tree spells beside the release source
+// (`CCRC_RELEASE_ALSO_REPO`, read into `alsoRepo` by `parseReleaseSource`).
+// What is pinned here:
+//   - a 301 on the source's name is answered by the other name's listing, in
+//     the same poll, and the poll reads fresh;
+//   - from then on the poller asks the other name first, so no later poll
+//     pays for the redirect again;
+//   - any other status is not retried, and with no other name a 301 is the
+//     same `redirect` failure as before;
+//   - a third name is never asked, and a redirect's Location is never fetched;
+//   - the poll that switches stays inside `CATALOGUE_MAX_REQUESTS_PER_POLL`:
+//     its rare moved-away check waits for the next poll.
+// A REAL loopback server stands in for GitHub, as in update-catalogue.test.ts;
+// owner and names are invented (no TS root may spell the real org).
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openCoordDb } from '../src/coord/db.js';
+import { CoordStore } from '../src/coord/store.js';
+import type { ReleaseSourceRead } from '../src/config.js';
+import { parseReleaseSource } from '../src/config.js';
+import {
+  CATALOGUE_MAX_REQUESTS_PER_POLL, RELEASES_PER_PAGE, createCataloguePoller,
+  type CatalogueStore, type CataloguePoller,
+} from '../src/update/catalogue.js';
+import { mkTmp } from './tmpHelpers.js';
+
+const SHA = '0123456789abcdef0123456789abcdef01234567';
+const OWNER = 'fixture-owner';
+const OLD = 'old-name';
+const NEW = 'new-name';
+
+function rel(tag: string, publishedAt: string): Record<string, unknown> {
+  const dl = (name: string) => ({ name, browser_download_url: `https://example.invalid/releases/download/${tag}/${name}` });
+  return {
+    tag_name: tag, name: tag, draft: false, prerelease: false, published_at: publishedAt,
+    target_commitish: SHA, body: `notes for ${tag}`,
+    assets: [dl(`ccrc-${tag}.tar.gz`), dl('SHA256SUMS'), dl(`ccrc-${tag}.tar.gz.sigstore.json`)],
+  };
+}
+
+describe('parseReleaseSource: the repository\'s other name (wave 308)', () => {
+  const tree = (extra: string): string =>
+    `CCRC_RELEASE_OWNER="${OWNER}"\nCCRC_RELEASE_REPO="${OLD}"\n${extra}base="https://github.com/$CCRC_RELEASE_OWNER/$CCRC_RELEASE_REPO/releases"\n`;
+
+  it('absent: no other name, and the pair reads as before', () => {
+    expect(parseReleaseSource(tree(''))).toEqual({ owner: OWNER, repo: OLD });
+  });
+  it('once and a plain name: it is the other name', () => {
+    expect(parseReleaseSource(tree(`CCRC_RELEASE_ALSO_REPO="${NEW}"\n`))).toEqual({ owner: OWNER, repo: OLD, alsoRepo: NEW });
+  });
+  it('the same as the source: no other name', () => {
+    expect(parseReleaseSource(tree(`CCRC_RELEASE_ALSO_REPO="${OLD}"\n`))).toEqual({ owner: OWNER, repo: OLD });
+  });
+  it('twice, malformed or indented: the tree is malformed, never a name picked from it', () => {
+    expect(parseReleaseSource(tree(`CCRC_RELEASE_ALSO_REPO="${NEW}"\nCCRC_RELEASE_ALSO_REPO="third"\n`))).toBeNull();
+    expect(parseReleaseSource(tree('CCRC_RELEASE_ALSO_REPO="../x"\n'))).toBeNull();
+    expect(parseReleaseSource(tree(`  CCRC_RELEASE_ALSO_REPO="${NEW}"\n`))).toEqual({ owner: OWNER, repo: OLD });
+  });
+  it('the shipped tree spells one, and it differs from the source', () => {
+    const shipped = parseReleaseSource(
+      readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'ccd', 'ccrc'), 'utf8'));
+    expect(shipped).not.toBeNull();
+    expect(shipped!.alsoRepo).toBeDefined();
+    expect(shipped!.alsoRepo).not.toBe(shipped!.repo);
+  });
+});
+
+describe('the catalogue poller across a rename (wave 308, ruling B)', () => {
+  type Answer = { status: number; body?: unknown; headers?: Record<string, string> };
+  let server: Server;
+  let base: string;
+  /** Every request the fixture saw, in order. */
+  let seen: string[];
+  /** Answers by URL path; a name that `moved` answers every path with a 301. */
+  let moved: Set<string>;
+  let latest: Map<string, Answer>;
+  let listing: Map<string, Answer>;
+  let tags: Map<string, Answer>;
+  /** What a non-redirect name answers for anything else (a 403, a 500 ...). */
+  let override: Map<string, Answer>;
+
+  beforeEach(async () => {
+    seen = [];
+    moved = new Set();
+    latest = new Map();
+    listing = new Map();
+    tags = new Map();
+    override = new Map();
+    server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      const url = req.url ?? '';
+      seen.push(url);
+      const m = /^\/repos\/([^/]+)\/([^/]+)\/(.*)$/.exec(url);
+      const name = m?.[2] ?? '';
+      const send = (a: Answer): void => {
+        res.writeHead(a.status, { 'content-type': 'application/json', ...(a.headers ?? {}) });
+        res.end(a.body === undefined ? '' : JSON.stringify(a.body));
+      };
+      if (moved.has(name)) { send({ status: 301, headers: { location: `${base}/repositories/4242/${m?.[3] ?? ''}` } }); return; }
+      const o = override.get(name);
+      if (o !== undefined) { send(o); return; }
+      const rest = m?.[3] ?? '';
+      if (rest === 'releases/latest') { send(latest.get(name) ?? { status: 404 }); return; }
+      if (rest.startsWith('releases/tags/')) { send(tags.get(name) ?? { status: 500 }); return; }
+      if (rest.startsWith('releases?')) { send(listing.get(name) ?? { status: 500 }); return; }
+      send({ status: 404 });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+
+  afterEach(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((r) => { server.close(() => r()); });
+    vi.restoreAllMocks();
+  });
+
+  function store(): { store: CoordStore; port: CatalogueStore } {
+    const s = new CoordStore(openCoordDb(path.join(mkTmp('update-catalogue-rename-'), 'coord.db')));
+    return {
+      store: s,
+      port: {
+        applyReleaseListing: (l, now, coverage, keepTags = [], withdrawTag = null) => s.applyReleaseListing(l, now, coverage, keepTags, withdrawTag),
+        newestUnyankedStable: () => s.newestUnyankedStable(),
+      },
+    };
+  }
+  function poller(port: CatalogueStore, source: ReleaseSourceRead): CataloguePoller {
+    return createCataloguePoller({ source, apiUrl: base, store: port, elapsedMs: () => 0 });
+  }
+  const BOTH: ReleaseSourceRead = { ok: true, owner: OWNER, repo: OLD, alsoRepo: NEW, from: 'tree' };
+  const names = (): string[] => seen.map((u) => /^\/repos\/[^/]+\/([^/]+)\//.exec(u)?.[1] ?? u);
+  const listed = (name: string, tag = 'v0.0.1'): void => {
+    listing.set(name, { status: 200, body: [rel(tag, '2026-09-01T00:00:00Z')] });
+  };
+
+  it('control: before the rename the source answers and the other name is never asked', async () => {
+    const { port } = store();
+    listed(OLD);
+    expect(await poller(port, BOTH).poll(1000)).toEqual({ lastOkAt: 1000, lastError: null });
+    expect(names()).toEqual([OLD, OLD]);
+  });
+
+  it('a 301 on the source is answered by the other name\'s listing in the same poll, and the poll reads fresh', async () => {
+    const { store: s, port } = store();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    moved.add(OLD);
+    listed(NEW, 'v0.0.7');
+    expect(await poller(port, BOTH).poll(1000)).toEqual({ lastOkAt: 1000, lastError: null });
+    expect(names()).toEqual([OLD, NEW, NEW]);
+    expect(seen[1]).toBe(`/repos/${OWNER}/${NEW}/releases/latest`);
+    expect(seen[2]).toBe(`/repos/${OWNER}/${NEW}/releases?per_page=${RELEASES_PER_PAGE}`);
+    expect(s.releases().map((r) => r.tag)).toEqual(['v0.0.7']);
+  });
+
+  it('from then on the other name is asked first: a later poll never pays for the redirect again', async () => {
+    const { port } = store();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    moved.add(OLD);
+    listed(NEW);
+    const p = poller(port, BOTH);
+    await p.poll(1000);
+    seen = [];
+    expect(await p.poll(2000)).toEqual({ lastOkAt: 2000, lastError: null });
+    // Its latest probe and listing (and the ordinary moved-away check, since
+    // the listed stable release is not what /latest answers here), every one
+    // under the new name.
+    expect(names().slice(0, 1)).toEqual([NEW]);
+    expect(names().length).toBeGreaterThanOrEqual(2);
+    expect(names().every((n) => n === NEW), names().join(' ')).toBe(true);
+  });
+
+  it('any other status is not retried: a 403, a 404 on the listing and a 500 are answered by the source alone', async () => {
+    for (const status of [403, 404, 500]) {
+      seen = [];
+      const { port } = store();
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      override.set(OLD, { status });
+      listed(NEW);
+      const state = await poller(port, BOTH).poll(1000);
+      expect(state.lastOkAt, `status ${status}`).toBeNull();
+      expect(names(), `status ${status}`).toEqual([OLD, OLD]);
+      override.clear();
+    }
+  });
+
+  it('with no other name, a 301 is the redirect failure it always was, and nothing else is asked', async () => {
+    const { port } = store();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    moved.add(OLD);
+    listed(NEW);
+    const one: ReleaseSourceRead = { ok: true, owner: OWNER, repo: OLD, from: 'tree' };
+    const state = await poller(port, one).poll(1000);
+    expect(state.lastError).toEqual({ at: 1000, reason: 'redirect' });
+    expect(names()).toEqual([OLD, OLD]);
+  });
+
+  it('a third name is never asked, and a redirect\'s Location is never fetched, even when both names have moved', async () => {
+    const { port } = store();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    moved.add(OLD);
+    moved.add(NEW);
+    const p = poller(port, BOTH);
+    for (let i = 0; i < 3; i += 1) {
+      const before = seen.length;
+      const state = await p.poll(1000 + i);
+      expect(state.lastError?.reason).toBe('redirect');
+      // Only a poll's first request is ever sent again: never a loop.
+      expect(seen.length - before, seen.slice(before).join('\n')).toBeLessThanOrEqual(CATALOGUE_MAX_REQUESTS_PER_POLL);
+    }
+    expect(seen.every((u) => u.startsWith(`/repos/${OWNER}/${OLD}/`) || u.startsWith(`/repos/${OWNER}/${NEW}/`)), seen.join('\n')).toBe(true);
+    expect(seen.some((u) => u.startsWith('/repositories/'))).toBe(false);
+  });
+
+  it('the poll that switches names stays inside the per-poll budget: its moved-away check waits for the next poll', async () => {
+    const { store: s, port } = store();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // Before the rename: a stable K the latest probe confirms.
+    latest.set(OLD, { status: 200, body: rel('v0.0.1', '2026-09-01T00:00:00Z') });
+    listed(OLD);
+    const p = poller(port, BOTH);
+    expect(await p.poll(1000)).toEqual({ lastOkAt: 1000, lastError: null });
+    expect(s.newestUnyankedStable()).toBe('v0.0.1');
+    // The rename, and K withdrawn on the new name: /latest answers 404, which
+    // would send the moved-away check, a third request beside the retry.
+    seen = [];
+    moved.add(OLD);
+    listed(NEW);
+    tags.set(NEW, { status: 404 });
+    await p.poll(2000);
+    expect(seen.length).toBeLessThanOrEqual(CATALOGUE_MAX_REQUESTS_PER_POLL);
+    expect(names()).toEqual([OLD, NEW, NEW]);
+    expect(seen.some((u) => u.includes('/releases/tags/'))).toBe(false);
+    // The next poll asks the new name only, and makes the deferred check.
+    seen = [];
+    await p.poll(3000);
+    expect(seen.length).toBeLessThanOrEqual(CATALOGUE_MAX_REQUESTS_PER_POLL);
+    expect(names().every((n) => n === NEW)).toBe(true);
+    expect(seen.some((u) => u === `/repos/${OWNER}/${NEW}/releases/tags/v0.0.1`)).toBe(true);
+  });
+
+  it('after the flip (the new name is the source, the old one the other name) nothing redirects and the old name is never asked', async () => {
+    const { port } = store();
+    listed(NEW);
+    const flipped: ReleaseSourceRead = { ok: true, owner: OWNER, repo: NEW, alsoRepo: OLD, from: 'tree' };
+    expect(await poller(port, flipped).poll(1000)).toEqual({ lastOkAt: 1000, lastError: null });
+    expect(names()).toEqual([NEW, NEW]);
+  });
+});
