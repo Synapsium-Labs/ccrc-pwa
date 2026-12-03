@@ -299,6 +299,25 @@ describe('an Overlord that has stopped: one line under the header, with a link t
     expect(place().querySelector('[data-throne-stopped="restart"]')).not.toBeNull();
   });
 
+  // Review 4741 F2: Rebind refuses on any standing pending record, overdue or not, so a third restart with one past its deadline
+  // never advises Rebind; the line reads as a cause, by Restart's own verdict.
+  it.each([
+    [true, 'restart', 'It has stopped: Restart it in Settings › The Overlord.'],
+    [false, 'stopped', 'It has stopped: See what can be done in Settings › The Overlord.'],
+  ] as const)('a third restart with a pending record past its deadline (restartable %s) never says Rebind', (restartable, kind, text) => {
+    showWith(rebindingIn(-1_000), readinessOf({ word: 'dead', why: 'third-restart', restartable }));
+    const lines = place().querySelectorAll<HTMLElement>('[data-throne-stopped]');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.dataset.throneStopped).toBe(kind);
+    expect(lines[0]!.textContent).toBe(text);
+    expect(lines[0]!.textContent).not.toMatch(/Rebind|repeatedly/);
+  });
+
+  it('a body down past its restart bound with a pending record past its deadline still says it is being restarted', () => {
+    showWith(rebindingIn(-1_000), DEAD_PAST_BOUND);
+    expect(place().querySelector('[data-throne-stopped="bound"]')).not.toBeNull();
+  });
+
   it('the pending line names a start, and an attempt this build does not know', () => {
     expect(pendingStoppedWords('designate').lead).toBe('It has stopped, and a start is under way:');
     expect(pendingStoppedWords('reseat' as PendingKind).lead).toBe('It has stopped, and an attempt is under way:');

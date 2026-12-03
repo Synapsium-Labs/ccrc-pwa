@@ -198,6 +198,9 @@ export function placeWordOf(designation: ReadState<DesignationView | null>, read
  *  - by the row's `why` (`DEAD_WHY_LINE`): `repeated` for a third restart in the hour (Rebind), `bound` for a body still down
  *    past its restart bound (its supervisor is restarting it, so Restart refuses); any other cause, or a why this build does not
  *    know, is `restart` when Restart would act (`restartableOf`) and `stopped` when it would not.
+ *  - a pending record past its deadline still stands until the deadline sweep clears it, and Rebind refuses on any pending record
+ *    with no deadline check (review 4741 F2), so while one stands `repeated` is never said: a third restart reads as a cause
+ *    then (`restart` or `stopped`, which Restart's own verdict decides, since Restart treats an overdue attempt as over).
  *  Every line points at Settings › The Overlord, where those controls and their refusals live. */
 export type StoppedKind = 'restart' | 'repeated' | 'bound' | 'stopped';
 export type StoppedNote =
@@ -223,7 +226,7 @@ export function stoppedNoteOf(d: DesignationState, readiness: ReadState<Readines
   if (pending !== null && now < pending.deadlineAt) return { kind: 'pending', attempt: pending.kind };
   const why = readiness.value.why;
   const line = why !== null && isDeadWhy(why) ? DEAD_WHY_LINE[why] : 'cause';
-  if (line !== 'cause') return { kind: line };
+  if (line === 'bound' || (line === 'repeated' && pending === null)) return { kind: line };
   return { kind: restartableOf(readiness) ? 'restart' : 'stopped' };
 }
 
