@@ -6,18 +6,21 @@
 // CHARACTERIZATION FIRST: the first describe pins the name helper's inputs and outputs as doctor's `_dr_proved_name`
 // had them on `main`, before the helper moved into `ccd/ccrc` so that doctor and the CLI call one copy.
 //
-// Fixture HOMEs only, with a PATH of system directories and nothing from the real HOME.
+// Fixture HOMEs only. The PATH is the fixture's own `tools` directory, holding links to the runner's node and jq (the
+// account and models verbs probe for both before the messages these cases read), then the two system directories:
+// nothing from the real HOME, and no reliance on where a runner image keeps node.
 import { describe, expect, it } from 'vitest';
-import { mkdirSync, readFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSyncGroup } from './spawnGroup.js';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
-import { BASH, CCRC_SRC, REPO, shq } from './ccrc-doctorFixture.js';
+import { BASH, CCRC_SRC, REPO, realPath, shq } from './ccrc-doctorFixture.js';
 
 removeTmpFixturesEachTest();
 
 const DECIDER = join(REPO, 'ccd', 'ccrc-second-names');
-const SYS_PATH = '/usr/local/bin:/usr/bin:/bin';
+const SYS_PATH = '/usr/bin:/bin';
+const TOOLS = ['node', 'jq'].map((t) => [t, realPath(t)] as const);
 
 /** A fixture HOME whose `.local/bin` holds the named first names, each a small script. */
 function box(prefix: string, olds: readonly string[] = ['ccrc', 'ccd', 'ccrc-api']): { home: string; bin: string } {
@@ -27,7 +30,16 @@ function box(prefix: string, olds: readonly string[] = ['ccrc', 'ccd', 'ccrc-api
   for (const o of olds) writeFileSync(join(bin, o), `#!/bin/sh\necho ${o}\n`, { mode: 0o755 });
   return { home, bin };
 }
-const env = (home: string): NodeJS.ProcessEnv => ({ HOME: home, PATH: SYS_PATH, LC_ALL: 'C' });
+/** `<home>/tools`, made once per HOME: a link to the runner's own node and jq. */
+function tools(home: string): string {
+  const t = join(home, 'tools');
+  if (!existsSync(t)) {
+    mkdirSync(t);
+    for (const [name, real] of TOOLS) symlinkSync(real, join(t, name));
+  }
+  return t;
+}
+const env = (home: string): NodeJS.ProcessEnv => ({ HOME: home, PATH: `${tools(home)}:${SYS_PATH}`, LC_ALL: 'C' });
 /** The decider's `place`, so every second name is our link. */
 function place(b: { home: string; bin: string }): void {
   const r = spawnSyncGroup(BASH, [DECIDER, 'place', b.bin], { env: env(b.home), encoding: 'utf8', timeout: 30_000 });
@@ -49,6 +61,14 @@ function proved(home: string, here = join(REPO, 'ccd')): string {
   expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
   return r.stdout ?? '';
 }
+
+describe('the fixture PATH', () => {
+  it('finds node and jq in the fixture HOME\'s own tools directory, ahead of the system directories', () => {
+    const b = box('ccrc-cli-sn-path-');
+    const r = spawnSyncGroup(BASH, ['-c', 'command -v node; command -v jq'], { env: env(b.home), encoding: 'utf8', timeout: 30_000 });
+    expect(r.stdout).toBe(`${join(b.home, 'tools', 'node')}\n${join(b.home, 'tools', 'jq')}\n`);
+  });
+});
 
 describe('the name helper (characterization, as doctor had it on main)', () => {
   it('ours: every second name placed as our link names the second name', () => {
@@ -143,13 +163,23 @@ describe('the account, models and codex verbs name ccrc by the proved name (C2.4
       namesBy(ccrc(box(`ccrc-cli-sn-${fam.fam}-absent-`).home, fam.args), fam, 'ccrc');
     });
 
-    it(`${fam.fam}, unreadable: a tree with no decider, or one that fails, leaves ccrc though overlord is ours`, () => {
-      const b = box(`ccrc-cli-sn-${fam.fam}-nodecider-`);
-      place(b);
-      namesBy(ccrc(b.home, fam.args, tree(b.home, null)), fam, 'ccrc');
-      const c = box(`ccrc-cli-sn-${fam.fam}-fails-`);
-      place(c);
-      namesBy(ccrc(c.home, fam.args, tree(c.home, 'printf "overlord\\n"; exit 3')), fam, 'ccrc');
+    it(`${fam.fam}, no answer: a tree with no decider, an unreadable one, one that fails, or one that answers what is not one plain name leaves ccrc though overlord is ours`, () => {
+      const shapes: ReadonlyArray<[string, string | null, number?]> = [
+        ['nodecider', null],
+        ['unreadable', 'printf "overlord\\n"', 0o000],
+        ['fails', 'printf "overlord\\n"; exit 3'],
+        ['capitalised', 'printf "OVERLORD\\n"'],
+        ['twolines', 'printf "overlord\\novd\\n"'],
+      ];
+      for (const [shape, body, mode] of shapes) {
+        const b = box(`ccrc-cli-sn-${fam.fam}-${shape}-`);
+        place(b);
+        const src = tree(b.home, body);
+        if (mode !== undefined) chmodSync(join(b.home, 'tree', 'ccd', 'ccrc-second-names'), mode);
+        const r = ccrc(b.home, fam.args, src);
+        expect(r.out, shape).not.toContain(`overlord ${fam.fam} `);
+        namesBy(r, fam, 'ccrc');
+      }
     });
   }
 
@@ -175,6 +205,68 @@ describe('the account, models and codex verbs name ccrc by the proved name (C2.4
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain('"overlord codex start <id>"');
     expect(readFileSync(log, 'utf8')).toBe('ccrc\nccd\n');
+  });
+
+  /** `account remove`'s refusal when a usage poll outlives its wait (`_acct_remove_usage`), reached by sourcing `ccrc`
+   *  with the unit layer stubbed: the timer either this run disabled (`enabled` 1) or one that was never enabled (0). */
+  function removeRefusal(home: string, enabled: 0 | 1): string {
+    const units = join(home, 'units');
+    mkdirSync(units, { recursive: true });
+    writeFileSync(join(units, 'ccrc-codex-usage@.service'), '');
+    const body = [
+      'set -uo pipefail', `. ${shq(CCRC_SRC)}`, '_ccrc_ask_names',
+      `BOX_UNIT_DIR=${shq(units)}; CCD_OS=linux; ENABLED=${enabled}; n=0`,
+      `_codex_usage_timer() { printf 'ccrc-codex-usage@%s.timer' "$1"; }`,
+      `_codex_usage_wants() { printf '%s' "$HOME/wants"; }`,
+      '_codex_bus_defaults() { :; }', 'systemctl() { return 0; }', 'sleep() { :; }',
+      '_svc_is_active() { printf active; }', '_acct_usage_wait_secs() { printf 0; }',
+      `_acct_refuse() { printf '%s\\n' "$3"; exit "$1"; }`,
+      '_codex_usage_enabled() { n=$((n+1)); [ "$ENABLED" = 1 ] && [ "$n" -eq 1 ]; }',
+      '_acct_remove_usage ext-a "The roster entry still stands."',
+    ].join('\n');
+    const r = spawnSyncGroup(BASH, ['-c', body], { env: env(home), encoding: 'utf8', timeout: 30_000 });
+    expect(r.status, `${r.stdout}${r.stderr}`).toBe(1);
+    return r.stdout ?? '';
+  }
+
+  it('account remove: a poll that outlives its wait names the proved command in its install and retry hints', () => {
+    for (const enabled of [1, 0] as const) {
+      const b = box(`ccrc-cli-sn-remove-ours-${enabled}-`);
+      place(b);
+      const ours = removeRefusal(b.home, enabled);
+      expect(ours, `ours ${enabled}`).toContain(enabled ? 'this run disabled it' : 'this run did not disable it');
+      expect(ours, `ours ${enabled}`).toContain(`'overlord install' enables it again for a lane that is still codex.`);
+      expect(ours, `ours ${enabled}`).toContain(`Retry 'overlord account remove --id ext-a' once`);
+      expect(ours, `ours ${enabled}`).not.toContain(`'ccrc install'`);
+      expect(ours, `ours ${enabled}`).not.toContain(`'ccrc account remove`);
+      const absent = removeRefusal(box(`ccrc-cli-sn-remove-absent-${enabled}-`).home, enabled);
+      expect(absent, `absent ${enabled}`).toContain(`'ccrc install' enables it again for a lane that is still codex.`);
+      expect(absent, `absent ${enabled}`).toContain(`Retry 'ccrc account remove --id ext-a' once`);
+      expect(absent, `absent ${enabled}`).not.toContain('overlord');
+    }
+  });
+
+  it('models show: the summary on stderr names the proved command in its init and refresh hints', () => {
+    const roster = JSON.stringify({ version: 1, accounts: [{ id: 'claude', label: 'claude', configDirSuffix: '.claude',
+      exec: { kind: 'upstream' }, homeAble: true, hue: 'cyan', telemetry: 'anthropic' }, { id: 'gpt', label: 'gpt', configDirSuffix: '.claude-gpt',
+      exec: { kind: 'external' }, homeAble: false, hue: 'magenta', telemetry: 'none' }] });
+    const show = (home: string): Run => {
+      mkdirSync(join(home, '.ccrc'), { recursive: true });
+      writeFileSync(join(home, '.ccrc', 'accounts.json'), roster);
+      return ccrc(home, ['models', 'gpt', 'show']);
+    };
+    const b = box('ccrc-cli-sn-models-show-ours-');
+    place(b);
+    const ours = show(b.home);
+    expect(ours.code, ours.out).toBe(0);
+    expect(ours.out).toContain('Run: overlord models gpt init <codex|openrouter|compatible>');
+    expect(ours.out).toContain('catalogue: never probed — run: overlord models refresh gpt');
+    expect(ours.out).not.toContain('ccrc models');
+    const absent = show(box('ccrc-cli-sn-models-show-absent-').home);
+    expect(absent.code, absent.out).toBe(0);
+    expect(absent.out).toContain('Run: ccrc models gpt init <codex|openrouter|compatible>');
+    expect(absent.out).toContain('catalogue: never probed — run: ccrc models refresh gpt');
+    expect(absent.out).not.toContain('overlord');
   });
 
   it('sourcing ccrc asks nothing: the names stay the old ones until a verb asks', () => {

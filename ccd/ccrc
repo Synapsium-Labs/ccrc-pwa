@@ -16941,7 +16941,7 @@ _codex_stop_tier() {   # <id> <tier> -> rc 0 + "stopped" | "not running" | "fore
   case "$q" in
     3)
       _codex_say stop-failed "$id's $tier tier could not be measured after the stop, so it cannot be called down. '$NAME_CCRC codex status $id' shows what answers."
-  return 1 ;;
+      return 1 ;;
     2)
       # The other mode's tier on a lane whose own mode tier holds the shared
       # port or unit (codex-bridge Stage 2): not running, and nothing foreign.
@@ -17388,11 +17388,11 @@ _codex_cmd_switch() {   # <id> <litellm|direct>
     if [ -n "$all" ]; then
       if ! node "$CCRC_HERE/../deploy/account-op.mjs" codex-mode --file "$(_models_roster_path)" --id "$id" --bridge "$to" >/dev/null; then
         _codex_say switch-stopped "$id runs its $to tiers ($said), but its mode could not be recorded again in ~/.ccrc/accounts.json (said above). Nothing was stopped. Fix what is named above, then re-run '$NAME_CCRC codex switch $id $to'."
-exit 1
+        exit 1
       fi
       if ! _codex_lane_json_render; then
         _codex_say switch-stopped "$id runs its $to tiers ($said) and the roster records that mode, but lane.json could not be rendered (said above). Nothing was stopped. Fix what is named above, then re-run '$NAME_CCRC codex switch $id $to'."
-exit 1
+        exit 1
       fi
       if ! w="$(_codex_lane_mode "$id")" || [ "$w" != "$to" ]; then
         _codex_say switch-stopped "$id runs its $to tiers ($said) and the roster records that mode, but $(_codex_lane_dir "$id")/lane.json reads ${w:-no mode} after it was rendered. Nothing was stopped. '$NAME_CCRC doctor' names what renders it; re-run '$NAME_CCRC codex switch $id $to'."
@@ -30626,12 +30626,12 @@ _acct_remove_usage() {   # <id> <what-still-stands>
       else
         timer="ccrc's usage timer $u is not enabled, so no new poll starts."
         if [ -n "$ACCT_USAGE_REMOVED" ]; then
-          still="$still Except ccrc's usage timer $u: this run disabled it, so it does not stand; 'ccrc install' enables it again for a lane that is still codex."
+          still="$still Except ccrc's usage timer $u: this run disabled it, so it does not stand; '$NAME_CCRC install' enables it again for a lane that is still codex."
         else
-          still="$still Except ccrc's usage timer $u: it is not enabled, and this run did not disable it, so it does not stand; 'ccrc install' enables it again for a lane that is still codex."
+          still="$still Except ccrc's usage timer $u: it is not enabled, and this run did not disable it, so it does not stand; '$NAME_CCRC install' enables it again for a lane that is still codex."
         fi
       fi
-      _acct_refuse 1 usage-refresh-in-flight "ccrc's usage poll $s for $1 still reads $state after ${limit}s (CCRC_ACCT_USAGE_WAIT_S), so this removal stopped before the roster drop and before \$HOME/.cc-limits/$1.json: ccrc never stops a poll, and a row removed under a running poll is written again. $timer $still Retry 'ccrc account remove --id $1' once 'systemctl --user is-active $s' reads inactive: every step this run took is safe to repeat."
+      _acct_refuse 1 usage-refresh-in-flight "ccrc's usage poll $s for $1 still reads $state after ${limit}s (CCRC_ACCT_USAGE_WAIT_S), so this removal stopped before the roster drop and before \$HOME/.cc-limits/$1.json: ccrc never stops a poll, and a row removed under a running poll is written again. $timer $still Retry '$NAME_CCRC account remove --id $1' once 'systemctl --user is-active $s' reads inactive: every step this run took is safe to repeat."
     fi
     sleep 1
   done
