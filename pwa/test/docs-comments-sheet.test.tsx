@@ -515,7 +515,7 @@ describe('a send, a refusal and a retry', () => {
   it('restores a saved draft, its text and its request id, on open', async () => {
     const id = 'AAAAAAAAAAAAAAAAAAAAAA';
     const lines = { line: 5, lineEnd: 5 };
-    window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept from before', lines, attempt: { requestId: id, text: 'kept from before', lines }, unknown: [], version: draftVersion(PIN), path: ['Intro'] }));
+    window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept from before', lines, attempt: { requestId: id, text: 'kept from before', lines }, unknown: [], version: draftVersion(PIN), path: ['Intro'], twin: false }));
     await openComposer('plan');
     expect(textArea().value).toBe('kept from before');
     await act(async () => { fireEvent.click(sendButton()); });
@@ -696,6 +696,25 @@ describe('a send, a refusal and a retry', () => {
         expect(sectionSelect().value).toBe('10-10');
         expect(screen.getByText(COMMENT_TEXT.draftTwin)).toBeTruthy();
         expect(screen.queryByText(COMMENT_TEXT.draftSection), 'never the "chosen then" note').toBeNull();
+        // Review 4798 F2: the mark is kept with the stored draft until the person picks a section, so a close and a reopen on this
+        // version, the select untouched, still asks them to check, and never says "chosen then".
+        await close();
+        await openNow();
+        expect(textArea().value).toBe('my words');
+        expect(sectionSelect().value).toBe('10-10');
+        expect(screen.getByText(COMMENT_TEXT.draftTwin), 'reopened, the select untouched: still the check note').toBeTruthy();
+        expect(screen.queryByText(COMMENT_TEXT.draftSection), 'reopened: never the "chosen then" note').toBeNull();
+        // Picking a section clears the mark: the note leaves, and the next reopen reads no mark.
+        fireEvent.change(sectionSelect(), { target: { value: '6-6' } });
+        expect(screen.queryByText(COMMENT_TEXT.draftTwin)).toBeNull();
+        // Picked back: the section is the person's own choice now, so the check note does not return.
+        fireEvent.change(sectionSelect(), { target: { value: '10-10' } });
+        expect(screen.queryByText(COMMENT_TEXT.draftTwin), 'picked back: the mark is gone').toBeNull();
+        fireEvent.change(sectionSelect(), { target: { value: '6-6' } });
+        await close();
+        await openNow();
+        expect(sectionSelect().value).toBe('6-6');
+        expect(screen.queryByText(COMMENT_TEXT.draftTwin), 'picked: no mark is kept').toBeNull();
       });
       it('the same bytes under another heading are another section: a changed original opens empty (review 4775 F2, sequence A)', async () => {
         const parts = '# Doc\n\n## Part A\n\n### Risks\n\nNone.\n\n## Part B\n\n### Risks\n\nNone.\n';
@@ -754,7 +773,7 @@ describe('a send, a refusal and a retry', () => {
     });
     it('lets the restored section win over the page\'s place, says so, and goes where the reader then chooses (g)', async () => {
       const lines = { line: 5, lineEnd: 5 };
-      window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [], version: draftVersion(PIN), path: ['Intro'] }));
+      window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [], version: draftVersion(PIN), path: ['Intro'], twin: false }));
       await openComposer('intro');
       expect(sectionSelect().value).toBe('5-5');
       expect(textArea().value).toBe('kept words');
@@ -767,7 +786,7 @@ describe('a send, a refusal and a retry', () => {
     });
     it('does not say it when the restored section is the page\'s place', async () => {
       const lines = { line: 5, lineEnd: 5 };
-      window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [], version: draftVersion(PIN), path: ['Intro'] }));
+      window.sessionStorage.setItem(draftKey('project-a', PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [], version: draftVersion(PIN), path: ['Intro'], twin: false }));
       await openComposer('plan');
       expect(screen.queryByText(COMMENT_TEXT.draftSection)).toBeNull();
     });

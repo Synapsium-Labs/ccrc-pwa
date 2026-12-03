@@ -44,7 +44,7 @@ import type { RenderedHeading } from '../../lib/renderTree';
 import { fillSentence } from '../docsText';
 import { COMMENT_STACK } from './CommentList';
 import {
-  COMMENT_TEXT, counterLine, draftAcrossVersions, draftKey, draftVersion, explicitHeading, headingChoices, headingPath, maybeSecondComment,
+  COMMENT_TEXT, counterLine, draftAcrossVersions, draftKey, draftNoteFor, draftVersion, explicitHeading, headingChoices, headingPath, maybeSecondComment,
   mintRequestId, parseSectionKey, pinShort, readDraft, recordAfterAnswer, sectionDigest, sectionKey, sendRefusalSentence, unknownIdFor,
   withUnknown, type SectionLines, type SentFor,
 } from './commentWords';
@@ -93,9 +93,10 @@ export function CommentSheet(p: {
   // Whether a draft of another version waits for this version's headings: the box is empty and off, and nothing is written.
   const [waiting, setWaiting] = useState(store.other);
   // The section the kept draft names (null: none), its digest and heading path when they are known without the headings, and
-  // whether more than one section of this version matched it (`twin`: the composer asks the person to check the section).
+  // whether more than one section of this version matched it (`twin`: the composer asks the person to check the section). The mark
+  // is kept with the stored draft until the person picks a section, so a reopen on this version reads it back (review 4798 F2).
   const [restored, setRestored] = useState<{ key: string; digest: string | null; path: readonly string[] | null; twin: boolean } | null>(() =>
-    saved?.lines == null ? null : { key: sectionKey(saved.lines.line, saved.lines.lineEnd), digest: saved.digest, path: saved.path, twin: false });
+    saved?.lines == null ? null : { key: sectionKey(saved.lines.line, saved.lines.lineEnd), digest: saved.digest, path: saved.path, twin: saved.twin });
   const savedKey = restored?.key ?? null;
   // The reader's own pick, or the saved draft's section (it wins over the page's place); null: neither, so the place stands.
   const [picked, setPicked] = useState<string | null>(savedKey);
@@ -136,11 +137,11 @@ export function CommentSheet(p: {
     return restored !== null && restored.key === k ? { digest: restored.digest, path: restored.path } : { digest: null, path: null };
   };
   /** The draft's stored value: null when nothing stands (no text, no attempt, no unknown send), else the whole value, with the
-   *  version it is typed on and its section's digest and heading path. */
+   *  version it is typed on, its section's digest and heading path, and the several-match mark while `k` is still the kept section. */
   const draftValue = (t: string, k: string, a: Attempt | null, u: readonly SentFor[]): string | null =>
     t === '' && a === null && u.length === 0 ? null : JSON.stringify({
       text: t, lines: parseSectionKey(k), attempt: a === null ? null : { requestId: a.id, text: a.text, lines: a.lines }, unknown: u,
-      version: store.version, ...identityOf(k),
+      version: store.version, ...identityOf(k), twin: restored !== null && restored.key === k && restored.twin,
     });
   // The value this sheet last wrote (null: it removed the key, wrote nothing yet, or the store refused its last write): an answer
   // after a close compares storage with it, so words this sheet kept after its Send still count as its own, and only a later
@@ -182,11 +183,11 @@ export function CommentSheet(p: {
   }, [text, key, unknown, sent, waiting, p.headings]);
 
   const maybeSecond = maybeSecondComment(unknown, heading === null ? null : { text, key });
-  // The restored section is said while it still stands and is not the page's own. When more than one section of this version
-  // matched the one chosen before, the composer asks the person to check it instead, and never says it is the one chosen then.
-  const restoredStands = savedKey !== null && key === savedKey && p.headings.s === 'ready';
-  const twinNote = restoredStands && restored?.twin === true;
-  const restoredNote = restoredStands && !twinNote && (explicit === null || sectionKey(explicit.line, explicit.lineEnd) !== savedKey);
+  // Which note stands over the kept section is `draftNoteFor`'s choice (review 4798 F2, F10): drawn here, decided there.
+  const draftNote = draftNoteFor({
+    savedKey, key, ready: p.headings.s === 'ready', twin: restored?.twin === true,
+    explicitKey: explicit === null ? null : sectionKey(explicit.line, explicit.lineEnd),
+  });
   const canSend = heading !== null && !busy && !waiting && sent === null && p.off == null && p.asking !== true && admitNoteText(text, DOC_COMMENT_TEXT_MAX).ok;
 
   const send = async (): Promise<void> => {
@@ -264,13 +265,17 @@ export function CommentSheet(p: {
         <label className="docs-row-name" htmlFor={selectId}>{COMMENT_TEXT.section}</label>
         <Select
           id={selectId} value={key} disabled={p.headings.s !== 'ready' || sent !== null || waiting}
-          onChange={(e) => setPicked(e.target.value)}
+          onChange={(e) => {
+            // The person's own pick ends the several-match mark: the section is theirs now (review 4798 F2).
+            setPicked(e.target.value);
+            setRestored((r) => (r === null || !r.twin ? r : { ...r, twin: false }));
+          }}
         >
           <option value="">{COMMENT_TEXT.chooseSection}</option>
           {choices.map((c) => <option key={c.key} value={c.key}>{c.text}</option>)}
         </Select>
-        {restoredNote && <p className="docs-note">{COMMENT_TEXT.draftSection}</p>}
-        {twinNote && <p className="docs-note">{COMMENT_TEXT.draftTwin}</p>}
+        {draftNote === 'chosen-then' && <p className="docs-note">{COMMENT_TEXT.draftSection}</p>}
+        {draftNote === 'twin' && <p className="docs-note">{COMMENT_TEXT.draftTwin}</p>}
         {p.headings.s === 'failed' && <span className="docs-row-note">{COMMENT_TEXT.noSections}</span>}
         <span className="docs-row-note">{fillSentence(COMMENT_TEXT.readAt, { short: pinShort(p.pin) })}</span>
         {p.off == null && (

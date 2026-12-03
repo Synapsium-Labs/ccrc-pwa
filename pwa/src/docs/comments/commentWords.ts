@@ -296,9 +296,9 @@ export function sectionDigest(source: string, headings: readonly RenderedHeading
  *  - A section of this version is the one chosen before only when its own source (`Draft.digest`) AND its heading path
  *    (`Draft.path`, the labels of the headings above it) both match (review 4775 F2). The match at the old lines wins; else exactly
  *    one match elsewhere takes the text, at its new lines. No match (a change inside the section, or a draft with no section, digest
- *    or path): the text does not come back. More than one match and none at the old lines: the text comes back on the nearest, and
- *    `twin` is true, so the composer says more than one section reads the same and asks the person to check the section, never that
- *    it is the one chosen then.
+ *    or path): the text does not come back. More than one match left and none at the old lines: the text comes back on the nearest.
+ *    Whenever more than one section matches, the old lines' included, `twin` is true (review 4798 F3), so the composer says more
+ *    than one section reads the same and asks the person to check the section, never that it is the one chosen then.
  *  - The attempt never comes back: its request id was for the other version's pin, and is never sent with this one.
  *  - Every unknown-outcome send comes back as `earlier`, without its id: the warning says the earlier send may have arrived, and a
  *    send here takes a new id. */
@@ -314,7 +314,22 @@ export function draftAcrossVersions(
   if (same.length === 0) return none;
   const atOld = same.find((h) => h.line === old);
   const pick = atOld ?? same.reduce((a, b) => (Math.abs(b.line - old) < Math.abs(a.line - old) ? b : a));
-  return { text: saved.text, lines: { line: pick.line, lineEnd: pick.lineEnd }, twin: atOld === undefined && same.length > 1, unknown };
+  return { text: saved.text, lines: { line: pick.line, lineEnd: pick.lineEnd }, twin: same.length > 1, unknown };
+}
+
+/** Which note the composer says over a kept draft's section (review 4798 F2, F10): the one choice, made here, and the component only
+ *  draws it. None unless the kept section still stands (the select names it and the headings are ready). Then `twin` when more than
+ *  one section of this version read the same as the one chosen before and the person has not picked a section since (the mark is
+ *  kept with the stored draft until a pick), so the composer asks them to check it and never says it is the one chosen then; else
+ *  `chosen-then` when it is not the page's own section; else none. */
+export type DraftNote = 'twin' | 'chosen-then';
+export function draftNoteFor(o: {
+  readonly savedKey: string | null; readonly key: string; readonly ready: boolean; readonly twin: boolean;
+  readonly explicitKey: string | null;
+}): DraftNote | null {
+  if (o.savedKey === null || o.key !== o.savedKey || !o.ready) return null;
+  if (o.twin) return 'twin';
+  return o.explicitKey !== o.savedKey ? 'chosen-then' : null;
 }
 
 /** A section's name inside the composer: its lines alone (the composer's pin is fixed for its whole life). */
@@ -337,7 +352,9 @@ export interface DraftAttempt { readonly requestId: string; readonly text: strin
  *  sends of unknown outcome (`unknown`), the version it was typed on (`version`, `draftVersion`; null: unreadable, which reads as
  *  another version) and the digest of the chosen section's own source text on that version (`digest`, `sectionDigest`; null: no
  *  section, or the headings were not known when it was written) and its heading path (`path`, `headingPath`; null as for the
- *  digest). On its own version it comes back whole; on another, only as `draftAcrossVersions` decides. */
+ *  digest), and whether more than one section read the same as the chosen one when it came across a commit and the person has not
+ *  picked a section since (`twin`, review 4798 F2). On its own version it comes back whole; on another, only as
+ *  `draftAcrossVersions` decides. */
 export interface Draft {
   readonly text: string;
   readonly lines: SectionLines | null;
@@ -346,6 +363,7 @@ export interface Draft {
   readonly version: string | null;
   readonly digest: string | null;
   readonly path: readonly string[] | null;
+  readonly twin: boolean;
 }
 
 const readLines = (v: unknown): SectionLines | null => {
@@ -354,17 +372,20 @@ const readLines = (v: unknown): SectionLines | null => {
   return Number.isInteger(line) && Number.isInteger(lineEnd) ? { line: line as number, lineEnd: lineEnd as number } : null;
 };
 
-/** A saved draft, read leniently: a store that does not hold an object with a text and a heading path (an array of strings, or
- *  null) reads as no draft, so a value an older build kept, with no heading path, is not read (review 4775 F2); a malformed
- *  `lines`, `attempt` or `unknown` entry reads as none, field by field. Never throws. */
+/** A saved draft, read leniently: a store that does not hold an object with a text, a heading path (an array of strings, or null)
+ *  and a several-match mark (a boolean) reads as no draft, so a value an older build kept, with no heading path or no mark, is not
+ *  read (review 4775 F2, review 4798 F2); a malformed `lines`, `attempt` or `unknown` entry reads as none, field by field. Never
+ *  throws. */
 export function readDraft(raw: string | null): Draft | null {
   if (raw === null) return null;
   try {
     const v: unknown = JSON.parse(raw);
     if (typeof v !== 'object' || v === null) return null;
-    const { text, lines, attempt, unknown, version, digest, path } =
-      v as { text?: unknown; lines?: unknown; attempt?: unknown; unknown?: unknown; version?: unknown; digest?: unknown; path?: unknown };
-    if (typeof text !== 'string') return null;
+    const { text, lines, attempt, unknown, version, digest, path, twin } = v as {
+      text?: unknown; lines?: unknown; attempt?: unknown; unknown?: unknown; version?: unknown; digest?: unknown; path?: unknown;
+      twin?: unknown;
+    };
+    if (typeof text !== 'string' || typeof twin !== 'boolean') return null;
     if (path !== null && !(Array.isArray(path) && path.every((s) => typeof s === 'string'))) return null;
     let kept: DraftAttempt | null = null;
     if (typeof attempt === 'object' && attempt !== null) {
@@ -388,7 +409,7 @@ export function readDraft(raw: string | null): Draft | null {
     return {
       text, lines: readLines(lines), attempt: kept, unknown: sent,
       version: typeof version === 'string' ? version : null, digest: typeof digest === 'string' ? digest : null,
-      path: path === null ? null : [...(path as string[])],
+      path: path === null ? null : [...(path as string[])], twin,
     };
   } catch {
     return null;

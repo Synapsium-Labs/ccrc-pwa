@@ -8,7 +8,8 @@ import { createApi } from '../src/lib/api';
 import { DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
 import type { RenderedHeading } from '../src/lib/renderTree';
 import {
-  COMMENT_TEXT, commentOffer, counterLine, destinationView, draftAcrossVersions, draftKey, draftVersion, headingPath, sectionDigest, sectionSource,
+  COMMENT_TEXT, commentOffer, counterLine, destinationView, draftAcrossVersions, draftKey, draftNoteFor, draftVersion, headingPath, sectionDigest,
+  sectionSource,
   textDigest, withoutSpentId, type Draft, explicitHeading, headingChoices, listLabels, mintRequestId,
   maybeSecondComment, notifyOffered, outcomeUnknown, parseSectionKey, readDraft, recordAfterAnswer, sectionKey, refusalSentence, sendRefusalSentence, sentLine, withUnknown,
 } from '../src/docs/comments/commentWords';
@@ -229,13 +230,17 @@ describe('request ids, draft keys and drafts', () => {
     const u = [{ text: 'a', key: '5-6' }];
     const full = {
       text: 'hello', lines, attempt: { requestId: id, text: 'hello', lines }, unknown: u, version: 'v-1', digest: '5:0000abcd', path: ['Intro'],
+      twin: true,
     };
     expect(readDraft(JSON.stringify(full))).toEqual(full);
-    expect(readDraft(JSON.stringify({ text: 'hello', path: null })))
-      .toEqual({ text: 'hello', lines: null, attempt: null, unknown: [], version: null, digest: null, path: null });
+    expect(readDraft(JSON.stringify({ text: 'hello', path: null, twin: false })))
+      .toEqual({ text: 'hello', lines: null, attempt: null, unknown: [], version: null, digest: null, path: null, twin: false });
     // The heading path is part of the shape (review 4775 F2): a value without one, or with a malformed one, is an older or a broken
     // shape, and is not read at all.
-    expect(readDraft(JSON.stringify({ text: 'hello' })), 'an older shape, with no heading path').toBeNull();
+    expect(readDraft(JSON.stringify({ text: 'hello', twin: false })), 'an older shape, with no heading path').toBeNull();
+    // So is the several-match mark (review 4798 F2): a value without it, or with one that is not a boolean, is not read.
+    expect(readDraft(JSON.stringify({ text: 'hello', path: null })), 'an older shape, with no mark').toBeNull();
+    expect(readDraft(JSON.stringify({ ...full, twin: 'yes' }))).toBeNull();
     expect(readDraft(JSON.stringify({ ...full, path: 'Intro' }))).toBeNull();
     expect(readDraft(JSON.stringify({ ...full, path: ['Intro', 3] }))).toBeNull();
     expect(readDraft(JSON.stringify({ ...full, version: 3, digest: {} }))).toMatchObject({ version: null, digest: null });
@@ -261,7 +266,7 @@ describe('request ids, draft keys and drafts', () => {
       { text: 'c', key: '5-6', requestId: 'not an id' },
       { text: 'd', key: '5-6', requestId: 3 },
     ];
-    expect(readDraft(JSON.stringify({ text: 'hello', unknown, path: null }))?.unknown).toEqual([
+    expect(readDraft(JSON.stringify({ text: 'hello', unknown, path: null, twin: false }))?.unknown).toEqual([
       { text: 'a', key: '5-6', requestId: id },
       { text: 'b', key: '5-6' },
       { text: 'c', key: '5-6' },
@@ -291,7 +296,7 @@ describe('a draft across versions of the document (D-9281)', () => {
   const saved = (over: Partial<Draft> = {}): Draft => ({
     text: 'my words', lines: PLAN, attempt: { requestId: 'A'.repeat(22), text: 'my words', lines: PLAN },
     unknown: [{ text: 'my words', key: '5-5', requestId: 'B'.repeat(22) }], version: 'v-old', digest: sectionDigest(SRC, HS, 5),
-    path: headingPath(HS, 5), ...over,
+    path: headingPath(HS, 5), twin: false, ...over,
   });
 
   it("a section's own source runs from its heading to the next heading of its level or higher, its subsections inside it", () => {
@@ -326,12 +331,47 @@ describe('a draft across versions of the document (D-9281)', () => {
     expect(headingPath(deep, 11), 'a sibling of the same level is not above it').toEqual(['Doc', 'Part B']);
     expect(headingPath(deep, 4), 'no heading starts there').toBeNull();
   });
-  it('a section with the same bytes at the old lines wins, and needs no check', () => {
+  // Review 4798 F3 (b): the old lines win, and since another section reads the same, the person is still asked to check: the mark
+  // is set whenever more than one section matches.
+  it('a section with the same bytes at the old lines wins, and the person is asked to check while another reads the same', () => {
     const twin = '## Plan\n\nplan words\n\n## Plan\n\nplan words\n';
     const hs = [HL(1, 2, 'Plan'), HL(5, 2, 'Plan')];
     const d = saved({ digest: sectionDigest(twin, hs, 5), path: headingPath(hs, 5) });
     expect(sectionDigest(twin, hs, 1)).toBe(d.digest);
-    expect(draftAcrossVersions(d, twin, hs)).toMatchObject({ lines: PLAN, twin: false });
+    expect(draftAcrossVersions(d, twin, hs)).toMatchObject({ lines: PLAN, twin: true });
+  });
+  // Review 4798 F11: the path is compared whole, so two sections with equal bytes whose paths differ only in an outer heading are
+  // other sections.
+  it('the same bytes under paths that differ only in an outer heading are other sections', () => {
+    const old = '# v1\n\n## Risks\n\n### Mitigations\n\nNone.\n\n# v2\n\n## Risks\n\n### Mitigations\n\nNone.\n';
+    const hs = [HL(1, 1, 'v1'), HL(3, 2, 'Risks'), HL(5, 3, 'Mitigations'), HL(9, 1, 'v2'), HL(11, 2, 'Risks'), HL(13, 3, 'Mitigations')];
+    expect(headingPath(hs, 5)).toEqual(['v1', 'Risks']);
+    expect(headingPath(hs, 13)).toEqual(['v2', 'Risks']);
+    const d = saved({ lines: { line: 5, lineEnd: 5 }, digest: sectionDigest(old, hs, 5), path: headingPath(hs, 5) });
+    const now = old.replace('None.', 'Some, now.');
+    expect(sectionDigest(now, hs, 13), "v2's block reads as v1's did").toBe(d.digest);
+    expect(draftAcrossVersions(d, now, hs)).toMatchObject({ text: '', lines: null });
+  });
+  // Review 4798 F7 (1): a section moved unchanged under another parent is another section, so the text does not come back.
+  it('a section moved unchanged under another parent opens empty', () => {
+    const old = '## Part A\n\n### Risks\n\nNone.\n\n## Part B\n\nother words\n';
+    const hsOld = [HL(1, 2, 'Part A'), HL(3, 3, 'Risks'), HL(7, 2, 'Part B')];
+    const d = saved({ lines: { line: 3, lineEnd: 3 }, digest: sectionDigest(old, hsOld, 3), path: headingPath(hsOld, 3) });
+    const now = '## Part A\n\nfirst words\n\n## Part B\n\nother words\n\n### Risks\n\nNone.\n';
+    const hs = [HL(1, 2, 'Part A'), HL(5, 2, 'Part B'), HL(9, 3, 'Risks')];
+    expect(sectionDigest(now, hs, 9), 'the moved section reads as it did').toBe(d.digest);
+    expect(draftAcrossVersions(d, now, hs)).toMatchObject({ text: '', lines: null });
+  });
+  // Review 4798 F2 with F10: which note stands over a kept section is one pure choice.
+  it('the note over a kept section: check when several read the same and no pick since; chosen then when not the page own; else none', () => {
+    const base = { savedKey: '5-5', key: '5-5', ready: true, twin: false, explicitKey: null };
+    expect(draftNoteFor(base)).toBe('chosen-then');
+    expect(draftNoteFor({ ...base, twin: true })).toBe('twin');
+    expect(draftNoteFor({ ...base, twin: true, explicitKey: '5-5' }), 'the check note even on the page own section').toBe('twin');
+    expect(draftNoteFor({ ...base, explicitKey: '5-5' }), "the page's own section needs no note").toBeNull();
+    expect(draftNoteFor({ ...base, key: '9-9', twin: true }), 'another section picked').toBeNull();
+    expect(draftNoteFor({ ...base, ready: false, twin: true }), 'headings not ready').toBeNull();
+    expect(draftNoteFor({ ...base, savedKey: null, key: '' })).toBeNull();
   });
   it('shifted lines with exactly one match elsewhere: the text comes back there, with no check asked', () => {
     const src = SRC.replace('intro words', 'intro words\nand one line more');
