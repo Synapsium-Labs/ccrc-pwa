@@ -1,0 +1,121 @@
+// The start consent's deciders (Overlord spec §3.2.1, C83 to C85; plan `docs/superpowers/plans/2026-12-03-overlord-auto-start-pr1.md`
+// Tasks 5 to 7). Ring L1, context C5: what the consent reads as, what its door does with a body, and what Retire does to it, from
+// facts the store gathered. No fs, no clock, no randomness; the writer module (`overlordConsentStore.ts`) and the doors act.
+//
+// THE READ. A row that is absent reads `unconfirmed` (`never`); `off` reads `off`; `on` reads `on` unless the start lane holds its
+// record (`overlord_autostart.heldOpKey` equal to the row's `opKey`, set at a boot after a build without the lane), when it reads
+// `unconfirmed` (`held`) until the operator confirms again. A row or held mark that cannot be read reads `unmeasured`, never folded
+// into a wait or into `off`.
+import type { PoolSet } from '../../../shared/poolset.js';
+import { parseAccountPools, parseOverlordModel, type OverlordModelClass } from '../../../shared/overlord-designation.js';
+import { isConsentLaneList, type ConsentDoorBody, type ConsentLane, type ConsentState } from '../../../shared/overlord-consent.js';
+import { authorityEntry, canonicalAuthorityMove } from './overlordAuthority.js';
+
+/** One confirmed record's values, as the row carries them: the account set in the operator's order (the record's is sorted). */
+export interface ConsentValues {
+  readonly opKey: string;
+  readonly model: OverlordModelClass;
+  readonly accountPools: PoolSet;
+  readonly lanes: readonly ConsentLane[];
+}
+
+/** `overlord_consent` as the store read it. */
+export type ConsentRowSeen =
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'row'; readonly state: ConsentState; readonly values: ConsentValues; readonly tryAgainAt: number | null }
+  | { readonly kind: 'unreadable'; readonly detail: string };
+
+/** `overlord_autostart` as the store read it. `lanesSpent` counts only for the record named by `lanesSpentFor`. */
+export type AutoStartRowSeen =
+  | { readonly kind: 'absent' }
+  | {
+    readonly kind: 'row'; readonly lastBootEpoch: number | null; readonly heldOpKey: string | null;
+    readonly lanesSpent: readonly ConsentLane[]; readonly lanesSpentFor: string | null;
+  }
+  | { readonly kind: 'unreadable'; readonly detail: string };
+
+/** What the consent reads as. */
+export type ConsentRead =
+  | { readonly word: 'on'; readonly values: ConsentValues; readonly tryAgainAt: number | null }
+  | { readonly word: 'off'; readonly values: ConsentValues }
+  | { readonly word: 'unconfirmed'; readonly why: 'never' }
+  | { readonly word: 'unconfirmed'; readonly why: 'held'; readonly values: ConsentValues }
+  | { readonly word: 'unmeasured'; readonly detail: string };
+
+/** The consent's read, from its row and the lane's row. */
+export function consentReadOf(row: ConsentRowSeen, autostart: AutoStartRowSeen): ConsentRead {
+  if (row.kind === 'unreadable') return { word: 'unmeasured', detail: row.detail };
+  if (row.kind === 'absent') return { word: 'unconfirmed', why: 'never' };
+  if (row.state === 'off') return { word: 'off', values: row.values };
+  if (autostart.kind === 'unreadable') return { word: 'unmeasured', detail: autostart.detail };
+  if (autostart.kind === 'row' && autostart.heldOpKey === row.values.opKey) return { word: 'unconfirmed', why: 'held', values: row.values };
+  return { word: 'on', values: row.values, tryAgainAt: row.tryAgainAt };
+}
+
+/** The values an `off` record carries: the row's last values when it has them, else the narrowest (a fresh box's no). */
+const NARROWEST_VALUES = { model: 'opus', accountPools: { pools: [], untagged: false }, lanes: [] } as const;
+function offValues(read: ConsentRead, opKey: string): ConsentValues {
+  const was = read.word === 'on' || read.word === 'off' || (read.word === 'unconfirmed' && read.why === 'held') ? read.values : NARROWEST_VALUES;
+  return { opKey, model: was.model, accountPools: was.accountPools, lanes: was.lanes };
+}
+
+/** A write of the consent: the record first, then the row. */
+export interface ConsentWrite { readonly act: 'write'; readonly state: ConsentState; readonly values: ConsentValues }
+/** Why the consent door refuses. `unavailable` is an unmeasured read. */
+export type ConsentDoorRefusal = 'consent-off' | 'consent-unconfirmed' | 'unavailable';
+
+/** The consent door's verdict, on the serialiser, over the read made there. `opKey` is the fresh key this act would record. */
+export type ConsentDoorVerdict =
+  | ConsentWrite
+  | { readonly act: 'unchanged' }
+  | { readonly act: 'try-again' }
+  | { readonly act: 'refuse'; readonly word: ConsentDoorRefusal; readonly detail: string };
+
+export function consentDoorVerdict(body: ConsentDoorBody, read: ConsentRead, opKey: string): ConsentDoorVerdict {
+  if ('tryAgain' in body) {
+    if (read.word === 'on') return { act: 'try-again' };
+    if (read.word === 'off') return { act: 'refuse', word: 'consent-off', detail: 'the start consent is off' };
+    if (read.word === 'unconfirmed') {
+      return { act: 'refuse', word: 'consent-unconfirmed', detail: `the start consent is not confirmed (${read.why})` };
+    }
+    return { act: 'refuse', word: 'unavailable', detail: `the start consent could not be read: ${read.detail}` };
+  }
+  if (body.state === 'on') {
+    // A confirm is always a new record with a new key, so a held mark or a spent mark of an earlier confirm no longer matches.
+    return { act: 'write', state: 'on', values: { opKey, model: body.model, accountPools: body.accountPools, lanes: body.lanes } };
+  }
+  if (read.word === 'off') return { act: 'unchanged' };
+  return { act: 'write', state: 'off', values: offValues(read, opKey) };
+}
+
+/** Retire turns the consent off in every state but `off` (C83): the operator's no is recorded even over a consent that was never
+ *  confirmed, and a read that failed is written off too, the safe direction. */
+export function retireConsentVerdict(read: ConsentRead, opKey: string): ConsentWrite | { readonly act: 'keep' } {
+  return read.word === 'off' ? { act: 'keep' } : { act: 'write', state: 'off', values: offValues(read, opKey) };
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const keysAre = (o: Record<string, unknown>, keys: readonly string[]): boolean => {
+  const k = Object.keys(o);
+  return k.length === keys.length && keys.every((x) => k.includes(x));
+};
+
+/** The consent door's body, exactly one of its three shapes and nothing else (open choice 4): `{state: 'on', model, accountPools,
+ *  lanes}`, `{state: 'off'}` or `{tryAgain: true}`. `lanes` is a sorted subset of the start's lanes, none twice; the account set
+ *  must be one the authority grammar can spell, checked by the grammar itself. Anything else is `null` (400 `bad-request`). */
+export function parseConsentBody(v: unknown): ConsentDoorBody | null {
+  if (!isRecord(v)) return null;
+  if (keysAre(v, ['tryAgain'])) return v['tryAgain'] === true ? { tryAgain: true } : null;
+  if (keysAre(v, ['state'])) return v['state'] === 'off' ? { state: 'off' } : null;
+  if (!keysAre(v, ['state', 'model', 'accountPools', 'lanes']) || v['state'] !== 'on') return null;
+  const model = parseOverlordModel(v['model']);
+  const accountPools = parseAccountPools(v['accountPools']);
+  const lanes = v['lanes'];
+  if (model === null || accountPools === null || !isConsentLaneList(lanes)) return null;
+  try {
+    authorityEntry(canonicalAuthorityMove({ kind: 'authority-consent', opKey: 'probe', state: 'on', modelClass: model, accountSet: accountPools, lanes }));
+  } catch {
+    return null;
+  }
+  return { state: 'on', model, accountPools, lanes: [...lanes] };
+}

@@ -341,11 +341,13 @@ export function authorityDirection(entry: OverlordAuthorityMove): 'narrows' | 'w
  *  narrowing is never refused for order alone. Anything else, or a list that is not all strings, is returned as it came, for
  *  the grammar to judge. */
 export function canonicalAuthorityMove(raw: unknown): unknown {
-  if (!isRecord(raw) || raw['kind'] !== 'authority-account-set') return raw;
   const sortedPools = (v: unknown): unknown => {
     if (!isRecord(v) || !Array.isArray(v['pools']) || !v['pools'].every((p) => typeof p === 'string')) return v;
     return { ...v, pools: [...new Set(v['pools'] as string[])].sort() };
   };
+  // The start consent's record carries the account set its row keeps in the operator's order, so it is sorted here too.
+  if (isRecord(raw) && raw['kind'] === 'authority-consent') return { ...raw, accountSet: sortedPools(raw['accountSet']) };
+  if (!isRecord(raw) || raw['kind'] !== 'authority-account-set') return raw;
   return { ...raw, from: sortedPools(raw['from']), to: sortedPools(raw['to']) };
 }
 
