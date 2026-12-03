@@ -319,6 +319,27 @@ describe('document links go only to the Docs reader (plan PL10, spec D28)', () =
     expect(r.coord.itemById(id)).toMatchObject({ state: 'open' });
   });
 
+  // Overlord wave 304 (item-doc-link-ref): a document that lives only on a branch is named by its repository path and
+  // `?ref=<branch>`, which the console opens in the Docs reader at that branch. The route takes that form in every field it
+  // reads, and still refuses the same document's address in the Docs reader on any host, or on a code host.
+  it('the raise route takes a repository path with ?ref=<branch>, and still refuses that document by a Docs reader or code host address', async () => {
+    const r = await rig();
+    const id = await raise(r, {
+      title: 'Approve docs/superpowers/specs/2026-12-02-x-design.md?ref=ws/topic',
+      why: 'The spec lives only on its branch: docs/superpowers/specs/2026-12-02-x-design.md?ref=ws/topic.',
+      how: ['Read docs/superpowers/specs/2026-12-02-x-design.md?ref=ws/topic', 'Then docs/superpowers/plans/a.md?ref=origin/ws/topic'],
+    });
+    expect(r.coord.itemById(id)).toMatchObject({ state: 'open' });
+    for (const why of [
+      'Read https://console.example/docs/project-a/specs/2026-12-02-x-design.md?ref=ws/topic first.',
+      'Read https://github.com/org-a/repo-a/blob/ws/topic/docs/superpowers/specs/2026-12-02-x-design.md first.',
+    ]) {
+      const res = await post(r, '/api/programmes/prog-a/items', { ...as('lane-a'), ...RAISE, why });
+      expect(res.statusCode, why).toBe(400);
+      expect(res.json()).toMatchObject({ ok: false, error: 'outside-doc-link' });
+    }
+  });
+
   it('a literal percent sign is an ordinary link, and four encodings deep is judged by its last spelling (review 1481 F1)', async () => {
     const r = await rig();
     const id = await raise(r, {
@@ -487,7 +508,12 @@ describe('the item routes act on the caller\'s own programme\'s items (plan PL3)
       expect(res.json()).toMatchObject({ ok: false, error: 'outside-doc-link' });
     }
     expect(stateOf(r, id)).toBe('checking');
-    const ok = await post(r, `/api/items/${id}/return`, { ...as(), note: 'Read docs/superpowers/specs/a-design.md again.' });
+    const onBranch = await post(r, `/api/items/${id}/return`, { ...as(), note: 'Read https://github.com/org-a/repo-a/blob/ws/topic/docs/superpowers/specs/a-design.md' });
+    expect(onBranch.statusCode).toBe(400);
+    expect(onBranch.json()).toMatchObject({ ok: false, error: 'outside-doc-link' });
+    expect(stateOf(r, id)).toBe('checking');
+    // Overlord wave 304: a document on a branch is its repository path and `?ref=<branch>`, which the return note takes.
+    const ok = await post(r, `/api/items/${id}/return`, { ...as(), note: 'Read docs/superpowers/specs/a-design.md?ref=ws/topic again.' });
     expect(ok.statusCode).toBe(200);
     expect(stateOf(r, id)).toBe('open');
   });
