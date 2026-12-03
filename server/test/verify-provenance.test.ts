@@ -364,6 +364,36 @@ describe('verify-provenance.mjs: the repository\'s second name (sigstore, real b
     }
   });
 
+  // Review 4790 F4: the dot case above pins the ESCAPING half of the match
+  // only; dropping the anchors left every case green. A real bundle whose
+  // identity extends the release workflow's (a `main2` branch, a prefix) cannot
+  // be signed for a fixture, so this reads `exactly` out of the verifier's own
+  // source, in the D-3145 style below, and runs it: the function that ships,
+  // not a copy. The sigstore call is pinned to pass every identity through it.
+  it('the identity pattern is anchored at both ends: a longer ref, a suffix and a prefix refuse, the exact URI matches', () => {
+    const src = readFileSync(VERIFIER, 'utf8');
+    const lines = src.split('\n');
+    const start = lines.findIndex((l) => l === 'function exactly(uri) {');
+    expect(start, 'exactly one `exactly` definition').toBeGreaterThan(-1);
+    expect(lines.filter((l) => l.startsWith('function exactly(')), 'defined once').toHaveLength(1);
+    const end = lines.findIndex((l, i) => i > start && l === '}');
+    const body = lines.slice(start + 1, end).join('\n');
+    const exactly = new Function('uri', body) as (uri: string) => RegExp;
+    const san = `https://github.com/${OWNER}/${ALSO_REPO}/.github/workflows/release-main.yml@refs/heads/main`;
+    const re = exactly(san);
+    expect(re).toBeInstanceOf(RegExp);
+    expect(re.test(san), 'the exact identity').toBe(true);
+    expect(re.test(`${san}2`), 'a branch main2').toBe(false);
+    expect(re.test(`${san}/x`), 'a suffix').toBe(false);
+    expect(re.test(`x${san}`), 'a prefix').toBe(false);
+    expect(re.test(`https://evil.example/?${san}`), 'a prefixed URI').toBe(false);
+    expect(re.test(san.replace('release-main.yml', 'release-main0yml')), 'a dot matched as any character').toBe(false);
+    // The sigstore arm asks the library with this pattern and nothing else.
+    const calls = lines.filter((l) => l.includes('subjectAlternativeName:'));
+    expect(calls, 'one sigstore policy').toHaveLength(1);
+    expect(calls[0]).toMatch(/subjectAlternativeName:\s*exactly\(san\)/);
+  });
+
   it('another workflow refuses whichever name is second: a deployment workflow\'s real bundle under its own repository', () => {
     const r = verify(['--bundle', join(FIX, 'third-workflow.sigstore.jsonl'), '--blob-sha256', thirdMeta.sha256, '--tag', 'v9.9.9',
       '--owner', thirdMeta.owner, '--repo', thirdMeta.repo, '--also-owner', OWNER, '--also-repo', ALSO_REPO]);

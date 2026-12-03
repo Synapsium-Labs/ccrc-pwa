@@ -20,13 +20,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import type { ReleaseSourceRead } from '../src/config.js';
-import { parseReleaseSource } from '../src/config.js';
+import { parseReleaseSource, readReleaseSource } from '../src/config.js';
 import {
   CATALOGUE_MAX_REQUESTS_PER_POLL, RELEASES_PER_PAGE, createCataloguePoller,
   type CatalogueStore, type CataloguePoller,
@@ -60,7 +60,7 @@ describe('parseReleaseSource: the repository\'s other name (wave 308)', () => {
   it('the same as the source: no other name', () => {
     expect(parseReleaseSource(tree(`CCRC_RELEASE_ALSO_REPO="${OLD}"\n`))).toEqual({ owner: OWNER, repo: OLD });
   });
-  it('twice, malformed or indented: the tree is malformed, never a name picked from it', () => {
+  it('twice or malformed: the tree is malformed, never a name picked from it; indented: not a definition, ignored', () => {
     expect(parseReleaseSource(tree(`CCRC_RELEASE_ALSO_REPO="${NEW}"\nCCRC_RELEASE_ALSO_REPO="third"\n`))).toBeNull();
     expect(parseReleaseSource(tree('CCRC_RELEASE_ALSO_REPO="../x"\n'))).toBeNull();
     expect(parseReleaseSource(tree(`  CCRC_RELEASE_ALSO_REPO="${NEW}"\n`))).toEqual({ owner: OWNER, repo: OLD });
@@ -71,6 +71,18 @@ describe('parseReleaseSource: the repository\'s other name (wave 308)', () => {
     expect(shipped).not.toBeNull();
     expect(shipped!.alsoRepo).toBeDefined();
     expect(shipped!.alsoRepo).not.toBe(shipped!.repo);
+  });
+  // Review 4790 F6: the server reads the installed tree through
+  // `readReleaseSource`, so the other name must survive that read, not only
+  // `parseReleaseSource`; and the env override names one repository only.
+  it('readReleaseSource carries the other name from an installed tree, and none from the env override', () => {
+    const p = path.join(mkTmp('release-source-also-'), 'ccrc');
+    writeFileSync(p, tree(`CCRC_RELEASE_ALSO_REPO="${NEW}"\n`));
+    expect(readReleaseSource({}, p)).toEqual({ ok: true, owner: OWNER, repo: OLD, alsoRepo: NEW, from: 'tree' });
+    const env = { CCRC_RELEASE_OWNER: 'fork-owner', CCRC_RELEASE_REPO: 'fork-repo' };
+    const viaEnv = readReleaseSource(env, p);
+    expect(viaEnv).toEqual({ ok: true, owner: 'fork-owner', repo: 'fork-repo', from: 'env' });
+    expect(viaEnv.ok && 'alsoRepo' in viaEnv).toBe(false);
   });
 });
 
@@ -245,6 +257,69 @@ describe('the catalogue poller across a rename (wave 308, ruling B)', () => {
     expect(seen.length).toBeLessThanOrEqual(CATALOGUE_MAX_REQUESTS_PER_POLL);
     expect(names().every((n) => n === NEW)).toBe(true);
     expect(seen.some((u) => u === `/repos/${OWNER}/${NEW}/releases/tags/v0.0.1`)).toBe(true);
+  });
+
+  // Review 4790 F3: before the rename the other name is not the repository's
+  // (no such repository, a 404). One stray 3xx on the source, from a mirror or
+  // a proxy, must cost that one poll and no more: the next poll asks the
+  // source again, reads fresh, and the stable release it knew is not withdrawn.
+  it('a stray redirect whose other name answers 404 switches nothing: the next poll asks the source again and K stands', async () => {
+    const { store: s, port } = store();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    latest.set(OLD, { status: 200, body: rel('v0.0.1', '2026-09-01T00:00:00Z') });
+    listed(OLD);
+    const p = poller(port, BOTH);
+    expect(await p.poll(1000)).toEqual({ lastOkAt: 1000, lastError: null });
+    // One poll behind a stray 3xx; the other name does not exist yet.
+    seen = [];
+    moved.add(OLD);
+    override.set(NEW, { status: 404 });
+    await p.poll(2000);
+    expect(names()).toEqual([OLD, NEW, NEW]);
+    expect(warn.mock.calls.flat().join('\n')).toMatch(/later polls only once new-name answers 200 or 304/);
+    expect(warn.mock.calls.flat().join('\n')).not.toMatch(/from now on/);
+    // The 3xx is gone: the source answers again, and is asked first.
+    seen = [];
+    moved.delete(OLD);
+    expect(await p.poll(3000)).toEqual({ lastOkAt: 3000, lastError: null });
+    expect(names().every((n) => n === OLD), names().join(' ')).toBe(true);
+    expect(s.newestUnyankedStable()).toBe('v0.0.1');
+  });
+
+  it('a 304 under the other name commits the switch as a 200 does: the next poll asks the other name first', async () => {
+    const { port } = store();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    moved.add(OLD);
+    override.set(NEW, { status: 304 });
+    const p = poller(port, BOTH);
+    await p.poll(1000);
+    expect(names().slice(0, 2)).toEqual([OLD, NEW]);
+    seen = [];
+    override.delete(NEW);
+    listed(NEW);
+    await p.poll(2000);
+    expect(names()[0]).toBe(NEW);
+    expect(names()).not.toContain(OLD);
+  });
+
+  // Review 4790 F8: a redirect on a later request of a poll is not retried
+  // (the budget), switches nothing (F3), and says so in a line.
+  it('a redirect on a later request of a poll is reported and switches nothing', async () => {
+    const { port } = store();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    latest.set(OLD, { status: 200, body: rel('v0.0.1', '2026-09-01T00:00:00Z') });
+    listing.set(OLD, { status: 301, headers: { location: 'http://127.0.0.1:1/elsewhere' } });
+    listed(NEW);
+    const p = poller(port, BOTH);
+    const state = await p.poll(1000);
+    expect(state.lastError?.reason).toBe('redirect');
+    expect(names()).toEqual([OLD, OLD]);
+    expect(warn.mock.calls.flat().join('\n')).toMatch(/old-name answered a later request of this poll with a redirect/);
+    seen = [];
+    listed(OLD);
+    await p.poll(2000);
+    expect(names()[0]).toBe(OLD);
+    expect(names()).not.toContain(NEW);
   });
 
   it('after the flip (the new name is the source, the old one the other name) nothing redirects and the old name is never asked', async () => {

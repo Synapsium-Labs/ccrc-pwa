@@ -590,49 +590,73 @@ export function createCataloguePoller(deps: CatalogueDeps): CataloguePoller {
 
   /** Overlord wave 308 (the rename made safe; ruling B, call 3066): the name
    *  this poller asks the API under. It starts as the release source's `repo`
-   *  and moves to the source's other name (`alsoRepo`) the first time a
-   *  request under it is answered with a redirect, which is what GitHub
-   *  answers for a renamed repository's old name. It never moves to a third
-   *  name: only the two the installed tree spells. `null` until the first
-   *  poll that has a source. */
+   *  and moves to the source's other name (`alsoRepo`) only once the other
+   *  name has answered a request 200 or 304, in a poll whose first request was
+   *  answered with a redirect under this one, which is what GitHub answers for
+   *  a renamed repository's old name (review 4790 F3: a stray 3xx in front of
+   *  a name that is not yet the repository's must not pin every later poll to
+   *  a 404). It never moves to a third name: only the two the installed tree
+   *  spells. `null` until the first poll that has a source. */
   let askedRepo: string | null = null;
+  /** The name THIS poll asks: `askedRepo` at the poll's start, the other name
+   *  after a redirect on its first request. Reset at the top of `pollOnce`. */
+  let pollRepo: string | null = null;
   /** This poll's sent requests, and whether one was a retry under the other
    *  name; reset at the top of `pollOnce`. */
   let sentThisPoll = 0;
   let retriedThisPoll = false;
 
   /** Every catalogue request goes through here: one `stampRequest` and one
-   *  `fetchOne` per request SENT, under `askedRepo`. A redirect is still never
-   *  followed (F9); it is read as "this name moved": the other name becomes
-   *  the one asked, by this poll's later requests and every later poll, and
-   *  when the redirect answered the poll's FIRST request, that one request is
-   *  sent again under the other name. Only the first: every request of a poll
-   *  asks the same name, so a moved name shows on the first, and retrying no
-   *  other keeps the poll inside `CATALOGUE_MAX_REQUESTS_PER_POLL` (the
-   *  moved-away check, the one request that could follow, waits for the next
-   *  poll when this one retried; `measureWithdrawn`). Any other answer, a 404,
+   *  `fetchOne` per request SENT, under this poll's name. A redirect is still
+   *  never followed (F9); it is read as "this name may have moved": when the
+   *  redirect answered the poll's FIRST request, that one request is sent again
+   *  under the other name, and the poll's later requests ask the other name
+   *  too. The other name becomes the one every later poll asks only when one
+   *  of those answers is 200 or 304 (review 4790 F3); otherwise the next poll
+   *  asks the name it asked before. The whole poll, not only the retry, may
+   *  commit it: the retried request is `/releases/latest`, which answers 404
+   *  for a repository holding no stable release, and its listing still
+   *  answers 200. Only the first request is retried: every request of a poll
+   *  asks one name, so a moved name shows on the first, and retrying no other
+   *  keeps the poll inside `CATALOGUE_MAX_REQUESTS_PER_POLL` (the moved-away
+   *  check, the one request that could follow, waits for the next poll when
+   *  this one retried; `measureWithdrawn`). A redirect on a later request is
+   *  returned as it came, with a line saying so (F8). Any other answer, a 404,
    *  a 403, a 500 or no egress, is returned as it came and asks nothing more. */
   async function askGitHub(
     now: number, source: { owner: string; repo: string; alsoRepo?: string }, suffix: string, etagIn: string | null,
   ): Promise<RawAnswer | null> {
     const names = source.alsoRepo === undefined ? [source.repo] : [source.repo, source.alsoRepo];
     if (askedRepo === null || !names.includes(askedRepo)) askedRepo = source.repo;
+    if (pollRepo === null || !names.includes(pollRepo)) pollRepo = askedRepo;
     const urlOf = (repo: string): string =>
       `${validatedBase}/repos/${encodeURIComponent(source.owner)}/${encodeURIComponent(repo)}${suffix}`;
-    const asked = askedRepo;
-    stampRequest(now);
-    sentThisPoll += 1;
-    const answer = await fetchOne(urlOf(asked), etagIn, timeoutMs);
+    const send = async (repo: string): Promise<RawAnswer | null> => {
+      stampRequest(now);
+      sentThisPoll += 1;
+      const a = await fetchOne(urlOf(repo), etagIn, timeoutMs);
+      const status = a !== null && typeof a === 'object' ? a.status : null;
+      if (repo !== askedRepo && (status === 200 || status === 304)) {
+        console.warn(`ccrc-server: update catalogue: the release repository answered ${status} as ${repo}; `
+          + `asking it as ${repo} from now on, not ${askedRepo}`);
+        askedRepo = repo;
+      }
+      return a;
+    };
+    const asked = pollRepo;
+    const answer = await send(asked);
     const other = names.find((n) => n !== asked);
     if (answer !== 'redirect' || other === undefined) return answer;
-    askedRepo = other;
-    if (sentThisPoll !== 1) return answer;
+    if (sentThisPoll !== 1) {
+      console.warn(`ccrc-server: update catalogue: the release repository's name ${asked} answered a later request `
+        + `of this poll with a redirect; the next poll asks ${askedRepo} first`);
+      return answer;
+    }
     console.warn(`ccrc-server: update catalogue: the release repository's name ${asked} answered with a redirect; `
-      + `asking it as ${other} from now on`);
+      + `this poll asks ${other}, and later polls only once ${other} answers 200 or 304`);
     retriedThisPoll = true;
-    stampRequest(now);
-    sentThisPoll += 1;
-    return fetchOne(urlOf(other), etagIn, timeoutMs);
+    pollRepo = other;
+    return send(other);
   }
 
   const snapshot = (): CatalogueState => ({ lastOkAt, lastError: lastError === null ? null : { ...lastError } });
@@ -1143,6 +1167,7 @@ export function createCataloguePoller(deps: CatalogueDeps): CataloguePoller {
     pollStartElapsed = elapsedMs();
     sentThisPoll = 0;          // wave 308: `askGitHub`'s per-poll count
     retriedThisPoll = false;
+    pollRepo = null;           // review 4790 F3: each poll starts on `askedRepo`
     // D-3209: an unusable base is exactly as unusable as a missing release
     // source — same reason, no request, `requestedAt` untouched.
     if (baseProblem !== null || validatedBase === null) return failed(now, 'no-release-source');

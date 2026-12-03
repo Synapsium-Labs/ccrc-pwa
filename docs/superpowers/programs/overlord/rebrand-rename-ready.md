@@ -19,7 +19,7 @@ fold into the ledger.
 | `ccd/ccrc` | One new line beside the release source, `CCRC_RELEASE_ALSO_REPO="overlord"`. `_upd_fetch` passes `--also-owner "$CCRC_RELEASE_OWNER" --also-repo "$CCRC_RELEASE_ALSO_REPO"`. The release URL keeps the current name, and GitHub redirects it after the rename. The holder of `ccd/ccrc` (run 4734) said yes to these two hunks. |
 | `install.sh` | The same line, held equal to `ccd/ccrc`'s by the source pin. This bootstrap runs no verifier, so nothing there reads it. It is spelled there so the flip is the same edit in both files. |
 | `server/src/config.ts` | `parseReleaseSource` reads the optional `CCRC_RELEASE_ALSO_REPO` line from the installed tree, so the server reads the same source the box uses, once. An absent line means no other name. One valid line gives `alsoRepo`, which is left out when it equals the source. A second line, or a malformed one, makes the tree malformed, as for the pair. The environment override names one repository and carries no other name. The holder of `config.ts` (run 4711) said yes to this block. |
-| The release catalogue (`server/src/update/catalogue.ts`) | Every request goes through one helper, `askGitHub`. A redirect switches the name asked to the other name, for the rest of the poll and every later poll. When the redirect answered the poll's first request, that one request is sent again under the other name. Redirects are still never followed (F9). No third name is ever asked. Any other status is not retried. A poll that retried skips its rare moved-away tag check, which waits for the next poll, so the poll stays inside `CATALOGUE_MAX_REQUESTS_PER_POLL` (3). The coordinator's ruling B (call 3066). |
+| The release catalogue (`server/src/update/catalogue.ts`) | Every request goes through one helper, `askGitHub`. When a redirect answers the poll's first request, that one request is sent again under the other name, and the rest of the poll asks the other name too. Every later poll asks the other name only once it has answered a request 200 or 304; otherwise the next poll asks the name it asked before (review 4790 F3, fix round 1). A redirect on a later request of a poll is not retried, switches nothing, and is logged (F8). Redirects are still never followed (F9). No third name is ever asked. Any other status is not retried. A poll that retried skips its rare moved-away tag check, which waits for the next poll, so the poll stays inside `CATALOGUE_MAX_REQUESTS_PER_POLL` (3). The coordinator's ruling B (call 3066). |
 | The design | `docs/superpowers/specs/2026-11-29-overlord-rebrand-design.md`: the repository row in section 4.1, the rollout figure and table in section 6, a new section 6.1, and the Agreed and Waiting boxes. |
 
 ## The flip (ticket rebrand-rename-flip, not built here)
@@ -27,7 +27,9 @@ fold into the ledger.
 After the operator renames the repository, the flip swaps the two lines in both `ccd/ccrc` and `install.sh`.
 `CCRC_RELEASE_REPO` becomes `overlord`, and `CCRC_RELEASE_ALSO_REPO` becomes `ccrc-pwa`. The old name stays accepted,
 so a box that rolls back to, or freshly fetches, a release cut before the rename still verifies it. The same edit
-also points the catalogue at the new name first. The flip should also carry these:
+also points the catalogue at the new name first. The old name covers a rollback by fetch only: after the rename,
+never roll a box below the step 1 build; one that is stops updating until it is flipped forward to a kept newer tree
+or reinstalled (design section 6.1). The flip should also carry these:
 
 - The README's operator instructions name the old repository. `gh release list -R` and `gh release download --repo`
   keep working through the redirect. `gh attestation verify … --repo Synapsium-Labs/ccrc-pwa` does not verify a
@@ -50,8 +52,8 @@ project name and the product word. "Context" means the name is resolved at run t
 | `ccd/ccrc` and `install.sh`: the release URL | `https://github.com/$CCRC_RELEASE_OWNER/$CCRC_RELEASE_REPO/releases`, fetched by `curl -L` | Redirect | No need, until the flip |
 | `deploy/verify-provenance.mjs`, called from `ccd/ccrc` | Accepted exactly two identities built from one name | Breaks: refuses every release cut after the rename | Yes |
 | `server/src/update/catalogue.ts`, through `server/src/config.ts`'s `readReleaseSource` | Polls `repos/<owner>/<repo>/releases...` with redirects refused | Breaks: the console's catalogue reads `redirect` and stops seeing releases | Yes (ruling B) |
-| `deploy/testbox/bin/tools-sync`, `box-update` | Source `ccd/ccrc` and call its fetch and verify path | Follow `ccd/ccrc` | Covered by the `ccd/ccrc` change |
-| `deploy/ccrc.env.example` | Commented `CCRC_RELEASE_OWNER` and `CCRC_RELEASE_REPO` | Text only. A box that sets the override to the old name has a single-name source, so its catalogue reads `redirect` after the rename. | No. Listed for the flip: such a box should drop or update the override. |
+| `deploy/testbox/bin/tools-sync`, `box-update` | Source the INSTALLED tree's `ccd/ccrc` and call its fetch and verify path with that tree's verifier | Follow `ccd/ccrc` once that tree has synced at or above this wave's build; a tools tree left older refuses a release cut after the rename | Covered by the `ccd/ccrc` change, once that tree has synced; the step 2 gate counts it as a box (design section 6.1). Its argv pin, `agent/test/testbox-tools.test.ts`, was missed by this census and fixed in the wave's first fix |
+| `deploy/ccrc.env.example` | Commented `CCRC_RELEASE_OWNER` and `CCRC_RELEASE_REPO` | Text only. A box that sets the override to the old name has a single-name source, so its catalogue reads `redirect` from the rename on. | No. The step 2 gate (design section 6.1): drop such an override before the rename. |
 | `shared/release-notes.ts`, `shared/docs.ts`, `pwa/src/lib/chatRefs.ts`, `server/src/coord/fleetTicketPolicy.ts`, `server/src/linear/planSync.ts` | Build `https://github.com/<slug>/...` links | Text only: the links redirect | No need |
 | `pwa/src/lib/chatRefs.ts`, `chatRepoEvidence.ts` (`repoKey`) | Compare a repository named in a chat with the project's measured slug | Degrades until the checkouts' remotes move: a pull request mark naming the new slug can show as text, not a link | No. Clears with the remotes. |
 | `ccd/ccd` `_gh_repo_slug`, and the REST reads built from it (`repos/$slug/...`, rules, protection, compare, check runs) | Slug from each checkout's `origin` URL | Redirect for REST | No need |
@@ -85,6 +87,13 @@ project name and the product word. "Context" means the name is resolved at run t
 - **`rename-ready-install-sh-mirror`**: `install.sh` spells the other name but does not use it, because the bootstrap
   trusts the transport checksum and runs no verifier. It carries a lint directive saying so. Shellcheck of
   `install.sh` alone reports the same 22 lines before and after this change.
+- **`rename-ready-commit-on-poll`** (fix round 1, review 4790 F3): the ruling said to commit the switch only when the
+  retry answers 200 or 304. The retried request is a poll's first, `/releases/latest`, which answers 404 for a
+  repository that holds no stable release while its listing answers 200. So the switch is tentative for the rest of
+  the poll that retried, and it is committed for later polls when any answer under the other name in that poll is 200
+  or 304. A stray 3xx in front of a name that does not exist yet still costs that one poll and no more. The residual:
+  a repository of that name under the same owner that answers 200 would be committed to. Only the owner organisation
+  can create one, which is the risk row the design now carries (ticket rename-repo-id-pin).
 
 ## Tests and mutation rows
 
@@ -98,25 +107,30 @@ described above. The catalogue cases were 6 red of 13 before the poller change.
 | V2 | A wildcard identity in the sigstore arm (`new RegExp('^https://github.com/<owner>/')`) | Killed: 6 red, the third-repository case among them |
 | V3 | A wildcard identity in the gh arm (`--cert-identity-regex '^https://github.com/<owner>/'`; the gh stub now models the flag) | Killed: 5 red, the third repository admitted |
 | V4 | The gh arm asks every identity under the first name's `--repo` | Killed: 1 red |
-| V5 | The anchoring dropped (main's matching) | Red first: the exactness case |
+| V5 | The escaping dropped (main's matching, unescaped) | Red first: the dot case. Corrected in fix round 1: that case kills the escaping half only; the review's mutant with only the anchors dropped left every case green (review 4790 F4) |
+| V6 | Both anchors dropped (fix round 1) | Killed: the anchored-pattern case, which runs the verifier's own `exactly` read from its source |
+| V7 | Only the end anchor dropped (fix round 1) | Killed: the same case (a branch `main2`, a suffix) |
 | F1 | `ccd/ccrc` stops passing `--also-owner` and `--also-repo` | Killed: the provenance argv case |
 | F2 | `install.sh` spells a different other name | Killed: the source pin |
 | C1 | The catalogue never retries under the other name | Killed: 2 red |
 | C2 | The catalogue retries any answer, not only a redirect | Killed: 5 red |
 | C3 | A poll that retried still sends the moved-away check | Killed: the budget case |
 | C4 | Any request of a poll may be retried, not only the first | Killed: the both-names-moved budget check |
+| C5 | Fix round 1: the switch committed on any redirect (this wave's first form) | Killed: 2 red, the stray-redirect case and the later-request case |
+| C6 | Fix round 1: only a 200 commits the switch, not a 304 | Killed: the 304 case |
+| C7 | Fix round 1: only the retry itself may commit the switch (the ruling's literal form) | Killed: 2 red, the cases whose new name has a listing and no stable release |
 
 Each mutant was a single in-place edit of the file, followed by the suite run and the edit undone. The coordinator
 skill's mutation helper drives Python modules only. The tree was measured clean after each.
 
 ## Follow-ups proposed (not built)
 
-- **Pin the repository's numeric id.** An automated security review suggested checking the certificate's source
-  repository id and owner id extensions (the Fulcio certificate's source repository identifier and source repository
-  owner identifier) against the repository's numeric
-  ids, which survive a rename. With that check, trusting a name before it exists would not matter. Today a name under
-  the owner can only be created by a member of the owning organisation, which is the trust the release workflow on
-  `main` already needs. `@sigstore/verify` exposes a `certificateOIDs` policy that could carry the check. This is a
-  hardening for its own ticket, not part of the rename.
+- **Pin the repository's numeric id** (ticket rename-repo-id-pin, filed by the coordinator; it does not gate the
+  rename). An automated security review suggested checking the certificate's source repository id and owner id
+  extensions (the Fulcio certificate's source repository identifier and source repository owner identifier) against
+  the repository's numeric ids, which survive a rename. With that check, trusting a name before it exists would not
+  matter. Until it lands, the second name lowers the bar from landing code on a protected `main` to the right to
+  create a repository in the owning organisation. `@sigstore/verify` 4.1.2's certificate policy takes `extensions`
+  (its policy module checks them in `verifyOIDs`); whether that reaches these identifiers is the ticket's to measure.
 - **The flip** (rebrand-rename-flip), with the README attestation line and the measurement of ccd's GraphQL reads
   under the old name (above).
