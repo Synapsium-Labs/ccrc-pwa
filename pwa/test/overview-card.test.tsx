@@ -226,7 +226,8 @@ describe('the column (B3)', () => {
       expect(card()!.getAttribute('aria-label')).toBe('Overview');
       expect(card()!.closest('main')).not.toBeNull();
       expect(document.querySelector('main aside')).toBeNull();
-      expect(within(card()!).getByRole('heading', { level: 2, name: 'Tasks 1' })).toBeInTheDocument();
+      // The pill reads the running task's place over the total (wave 231): the one task runs.
+      expect(within(card()!).getByRole('heading', { level: 2, name: 'Tasks 1 / 1' })).toBeInTheDocument();
       expect(button()!.getAttribute('aria-expanded')).toBe('true');
 
       expect(press('i'), 'the key was taken').toBe(false);

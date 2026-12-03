@@ -1,5 +1,5 @@
 // The overview card's body (session overview card, plan wave A, task A4; spec 2026-11-29 §2.3): every section in the
-// spec's order, Overview doors, Session, Programme, PR, the Landing slot (filled in wave E), Tasks, Mail, Helpers. Routing
+// spec's order, Overview doors, Session, Worktrees (wave 231, §2.8), Programme, PR, the Landing slot (filled in wave E), Tasks, Mail, Helpers. Routing
 // and Lane left the card in desktop polish wave 231 (spec §2.8): the model and effort are the Session chips, their asks the
 // chips' pending marks, and the lane's meter is drawn in Session. History is a door of the Overview section only (the
 // coordinator's ruling 5 of 2026-11-30), so the card has no
@@ -19,6 +19,7 @@ import { PrSection } from './PrSection';
 import { ProgrammeSection } from './ProgrammeSection';
 import { SessionSection } from './SessionSection';
 import { TasksSection } from './TasksSection';
+import { WorktreesSection } from './WorktreesSection';
 import './inspector.css';
 
 export function OverviewSections({ view, landingSlot = null, strips = true }: {
@@ -33,6 +34,7 @@ export function OverviewSections({ view, landingSlot = null, strips = true }: {
     <>
       <OverviewDoorsSection view={view} />
       <SessionSection view={view} />
+      <WorktreesSection view={view} />
       <ProgrammeSection view={view} />
       <PrSection fold />
       {landingSlot}

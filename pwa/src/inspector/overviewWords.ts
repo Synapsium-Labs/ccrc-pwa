@@ -45,6 +45,14 @@ export function shownRows(total: number, expanded: boolean, limit: number = OVER
   return { shown: expanded || more === 0 ? all : cap, more };
 }
 
+/** A worktree row's short name (wave 231, spec §2.8): the last part of its path, a trailing slash ignored. The row draws it cut
+ *  with an ellipsis and says the full path on hover and in its accessible name. A path of slashes alone is said as it is. */
+export function worktreeShortName(path: string): string {
+  const trimmed = path.replace(/\/+$/, '');
+  if (trimmed === '') return path;
+  return trimmed.slice(trimmed.lastIndexOf('/') + 1);
+}
+
 /** TASKS FOLLOW THE WORK (wave 231, spec §2.8): how many tasks the Tasks section's window shows before the one it follows,
  *  and after it. With that one, six rows. */
 export const TASK_WINDOW_BEFORE = 3;

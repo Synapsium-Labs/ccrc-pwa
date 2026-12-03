@@ -164,13 +164,14 @@ export function detailRows(facts: SessionFactSet, coordination: Coordination | n
   };
 }
 
-/** Whether the session's details row has anything to show: one of its own facts (`detailRows`), a cell of its meta row
- *  (`headerMetaHasCells`), or a worktree. When it has none the header draws no row and no Details door: a door that opens
- *  nothing goes, and the line the row would stand on is not drawn (desktop polish C51, review 2963 F3 to F6). It reaches a
- *  worker's header as well as a coordinator's. */
+/** Whether the session's details row has anything to show: one of its own facts (`detailRows`) or a cell of its meta row
+ *  (`headerMetaHasCells`). When it has none the header draws no row and no Details door: a door that opens nothing goes, and
+ *  the line the row would stand on is not drawn (desktop polish C51, review 2963 F3 to F6). It reaches a worker's header as
+ *  well as a coordinator's. A worktree is no longer one of its facts: the card's Worktrees section lists them (desktop polish
+ *  wave 231, spec 2026-11-29 §2.8). */
 export function detailsHaveFacts(facts: SessionFactSet, coordination: Coordination | null): boolean {
   const rows = detailRows(facts, coordination);
-  return Object.values(rows).some((v) => v !== null) || headerMetaHasCells(facts) || facts.worktrees.length > 0;
+  return Object.values(rows).some((v) => v !== null) || headerMetaHasCells(facts);
 }
 
 /** The coordination line's clauses, each `null` when it has none: whose code it works on, its programme's run (a coordinator's

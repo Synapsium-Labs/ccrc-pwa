@@ -273,6 +273,62 @@
   white-space: nowrap;
 }
 
+/* THE WORKTREES SECTION (wave 231, spec §2.8): one row per worktree, like a list row: its icon, its short name cut with an
+   ellipsis (the full path is the row's `title` and accessible name), and its controls at the row's end, drawn small. Under
+   a coarse pointer each control keeps the tap floor, so a thumb reaches it; the row grows to hold it. A refusal sentence
+   the controls leave wraps under the row's words, the whole row's width. */
+.overview .sess-worktrees {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.overview .sess-worktree {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  min-width: 0;
+  padding: var(--sp-1) 0;
+  font-size: var(--fs-meta);
+  color: var(--ink-secondary);
+}
+.overview .sess-worktree-icon {
+  flex: none;
+  color: var(--ink-tertiary);
+}
+.overview .sess-worktree-name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-primary);
+}
+.overview .sess-worktree .proj-work-controls {
+  flex: none;
+  max-width: 100%;
+}
+.overview .sess-worktree .proj-work-controls button {
+  min-height: 0;
+  padding: var(--sp-1) var(--sp-2);
+}
+.overview .sess-worktree .proj-work-controls [role='alert']:empty,
+.overview .sess-worktree .proj-work-controls [role='status']:empty {
+  display: none;
+}
+.overview .sess-worktrees-presence {
+  margin: 0;
+  font-size: var(--fs-meta);
+  color: var(--ink-tertiary);
+}
+@media (pointer: coarse) {
+  .overview .sess-worktree .proj-work-controls button {
+    min-height: var(--tap-min);
+  }
+}
+
 /* THE ROWS (wave H, task H3, spec §2.7). The Overview section's doors are a vertical list of rows, each an icon and its
    label, the height of a list row and no underline; a row that opens something takes a rounded highlight under the
    pointer and on keyboard focus, which reaches a little past the text on each side so the icons line up with the
