@@ -16,6 +16,10 @@
 // - THE SERVICES IN FLIGHT: a service is in flight while its exchange and the catalog fetch that follows run, and while its
 //   sign-out revokes and removes; then a new sign-in, a finish, a Check again and a sign-out of that service answer
 //   `oauth-busy`, and only then.
+// - THE SERVICES STARTING (review 4749 F5, F14): one sign-in per service starts at a time. A service is starting from a
+//   sign-in's first check until its pending flow is stored (its discovery and any registration between); a second press of
+//   Sign in meanwhile answers `oauth-busy`, so nothing registers twice. A press after the flow is stored starts anew and
+//   replaces that flow, as before.
 // - THE LIVE CATALOG FETCHES (final review I2 and T7-4): the one the tools door has running per service, which a second ask
 //   joins, and when the last one failed: none is started within `CATALOG_RETRY_AFTER_MS` of a failure (`catalogFetchHeld`).
 // - THE TOKEN EACH SERVICE'S MCP SESSION WAS MADE WITH, as its sha256 alone (final review M4): when the access token changes (a
@@ -143,6 +147,8 @@ export function oauthSession(deps: OAuthSessionDeps): OAuthSession {
   const metas = new Map<PassthroughService, OAuthMeta>();
   const flows = new Map<string, HeldFlow>();
   const inFlight = new Set<PassthroughService>();
+  /** The services whose sign-in is starting: from `begin`'s first check until its flow is stored (review 4749 F5, F14). */
+  const starting = new Set<PassthroughService>();
   const catalogFetches = new Map<PassthroughService, Promise<CatalogAnswer>>();
   const catalogFailedAt = new Map<PassthroughService, number>();
   /** The sha256 (hex) of the access token each service's MCP session was made with: never the token itself. */
@@ -310,6 +316,40 @@ export function oauthSession(deps: OAuthSessionDeps): OAuthSession {
     }
   };
 
+  /** A sign-in's start, run while the service is starting (`begin` holds it): discovers, registers when the stored client's
+   *  redirect differs, keeps the pending flow, and answers the authorization URL. */
+  const beginStarted = async (service: PassthroughService, mode: PendingFlow['mode'], consoleSession: string, redirectUri: string):
+    Promise<{ ok: true; authorizeUrl: string } | OAuthSessionRefusal> => {
+    const m = await metaFor(service, true);
+    if (!m.ok) return m;
+    const held = store.client(service);
+    if (held.kind === 'unreadable') return refuse('service-unmeasured', held.detail);
+    // The stored client serves this redirect; else a pending flow of this service already registered one for it (a later press
+    // of Sign in, once this one's flow is stored); else a new registration, held on the flow until its exchange succeeds and
+    // never stored here.
+    let clientId: string;
+    let registered: HeldFlow['registered'] = null;
+    if (held.kind === 'read' && held.redirectUri === redirectUri) {
+      clientId = held.clientId;
+    } else {
+      registered = [...flows.values()].find((f) => f.service === service && f.redirectUri === redirectUri && f.registered !== null)?.registered ?? null;
+      if (registered === null) {
+        const reg = await http.register(m.meta, registrationBody(redirectUri));
+        if (!reg.ok) return refuse(reg.word, reg.detail);
+        registered = { clientId: reg.clientId, clientSecret: reg.clientSecret };
+      }
+      clientId = registered.clientId;
+    }
+    // A finish or a sign-out that began while this sign-in registered: checked again, as the doors see it.
+    if (inFlight.has(service)) return refuse('oauth-busy');
+    const { verifier, challenge } = pkcePair(deps.random(VERIFIER_OCTETS), deps.sha256);
+    const state = hex(deps.random(STATE_OCTETS));
+    dropFlowsOf(service);
+    flows.set(state, { service, state, verifier, consoleSession, mode, redirectUri, at: deps.now(), used: false, registered });
+    while (flows.size > MAX_PENDING_FLOWS) flows.delete(flows.keys().next().value!);
+    return { ok: true, authorizeUrl: authorizeUrl(m.meta, clientId, redirectUri, challenge, state, rowOf(service).mcpUrl) };
+  };
+
   return {
     mcp,
     has,
@@ -333,34 +373,15 @@ export function oauthSession(deps: OAuthSessionDeps): OAuthSession {
         if (origin === null) return refuse('origin-unset');
         redirectUri = callbackRedirectUri(origin);
       }
-      if (inFlight.has(service)) return refuse('oauth-busy');
-      const m = await metaFor(service, true);
-      if (!m.ok) return m;
-      const held = store.client(service);
-      if (held.kind === 'unreadable') return refuse('service-unmeasured', held.detail);
-      // The stored client serves this redirect; else a pending flow of this service already registered one for it (a second
-      // press of Sign in); else a new registration, held on the flow until its exchange succeeds and never stored here.
-      let clientId: string;
-      let registered: HeldFlow['registered'] = null;
-      if (held.kind === 'read' && held.redirectUri === redirectUri) {
-        clientId = held.clientId;
-      } else {
-        registered = [...flows.values()].find((f) => f.service === service && f.redirectUri === redirectUri && f.registered !== null)?.registered ?? null;
-        if (registered === null) {
-          const reg = await http.register(m.meta, registrationBody(redirectUri));
-          if (!reg.ok) return refuse(reg.word, reg.detail);
-          registered = { clientId: reg.clientId, clientSecret: reg.clientSecret };
-        }
-        clientId = registered.clientId;
+      if (inFlight.has(service) || starting.has(service)) return refuse('oauth-busy');
+      // Starting from here, before the first await, until the flow is stored (review 4749 F5, F14): a second press meanwhile
+      // answers `oauth-busy`, so nothing registers twice and no press drops the flow another press is still making.
+      starting.add(service);
+      try {
+        return await beginStarted(service, mode, consoleSession, redirectUri);
+      } finally {
+        starting.delete(service);
       }
-      // A finish or a sign-out that began while this sign-in registered: checked again, as the doors see it.
-      if (inFlight.has(service)) return refuse('oauth-busy');
-      const { verifier, challenge } = pkcePair(deps.random(VERIFIER_OCTETS), deps.sha256);
-      const state = hex(deps.random(STATE_OCTETS));
-      dropFlowsOf(service);
-      flows.set(state, { service, state, verifier, consoleSession, mode, redirectUri, at: deps.now(), used: false, registered });
-      while (flows.size > MAX_PENDING_FLOWS) flows.delete(flows.keys().next().value!);
-      return { ok: true, authorizeUrl: authorizeUrl(m.meta, clientId, redirectUri, challenge, state, rowOf(service).mcpUrl) };
     },
 
     async finishCallback(q, consoleSession) {

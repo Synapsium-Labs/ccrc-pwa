@@ -348,6 +348,36 @@ describe('one act of a service at a time (Review Minor 2, Minor 3): the exchange
   });
 });
 
+describe('one sign-in per service at a time (review 4749 F5, F14)', () => {
+  it('two simultaneous presses: one flow, one registration at the service, and the second press answers oauth-busy', async () => {
+    const [a, b] = await Promise.all([session.begin('atlassian', 'paste', SID, null), session.begin('atlassian', 'paste', SID, null)]);
+    expect(a.ok).toBe(true);
+    expect(b).toEqual(BUSY);
+    expect(registrations()).toBe(1);
+    if (!a.ok) return;
+    // The one flow finishes: nothing dropped it.
+    const done = await session.finishPaste('atlassian', (await authorizeAt(a.authorizeUrl)).href, SID);
+    expect(done).toEqual({ ok: true, catalog: { ok: true, tools: 3, dropped: 0 } });
+  });
+
+  it('a press after the first flow is stored starts anew and replaces it, reusing its registration', async () => {
+    const first = await session.begin('atlassian', 'paste', SID, null);
+    const second = await session.begin('atlassian', 'paste', SID, null);
+    if (!first.ok || !second.ok) throw new Error('a sequential press was refused');
+    expect(registrations()).toBe(1);
+    expect(await session.finishPaste('atlassian', (await authorizeAt(first.authorizeUrl)).href, SID)).toEqual({ ok: false, word: 'oauth-state-unknown' });
+    expect(await session.finishPaste('atlassian', (await authorizeAt(second.authorizeUrl)).href, SID))
+      .toEqual({ ok: true, catalog: { ok: true, tools: 3, dropped: 0 } });
+  });
+
+  it('a press refused at its discovery leaves the service free: the next press starts', async () => {
+    oauth.set({ modes: { metadata: 'not-json' } });
+    expect((await session.begin('atlassian', 'paste', SID, null)).ok).toBe(false);
+    oauth.set({ modes: { metadata: 'ok' } });
+    expect((await session.begin('atlassian', 'paste', SID, null)).ok).toBe(true);
+  });
+});
+
 describe('the pending flows cap (Review Minor 3)', () => {
   it(`holds at most ${MAX_PENDING_FLOWS} flows across services: a ninth begin drops the oldest, whose state then reads unknown`, async () => {
     const names = Array.from({ length: MAX_PENDING_FLOWS + 1 }, (_, i) => `svc${i}`) as unknown as PassthroughService[];
