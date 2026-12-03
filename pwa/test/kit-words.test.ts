@@ -529,14 +529,22 @@ describe("the OAuth services' gateway line (Kit W5, final review I1)", () => {
   describe('the failed tool-list fetch lines (review 4749 F9b)', () => {
     const rec = (catalogFailed?: Record<string, { word: string; at: number }>) =>
       ({ counts: { live: {}, shadow: {} }, last: [], since: SINCE, ...(catalogFailed === undefined ? {} : { catalogFailed }) });
-    const sv = (service: string, state: 'signed-in' | 'expired' | 'signed-out' | 'unmeasured') =>
-      ({ service, host: 'host-a.example.org', adapter: service, state, signedInAt: null, expiresAt: null, tools: null, dropped: 0, homes: null });
+    const sv = (service: string, state: 'signed-in' | 'expired' | 'signed-out' | 'unmeasured', adapter: string | null = service) =>
+      ({ service, host: 'host-a.example.org', adapter, state, signedInAt: null, expiresAt: null, tools: null, dropped: 0, homes: null });
     const AT = new Date(2026, 11, 2, 10, 30, 0).getTime();
 
     it('names a signed-in service, the word and the time; says nothing for any other state', () => {
       const g = rec({ 'svc-a': { word: 'service-unreachable', at: AT }, 'svc-b': { word: 'service-refused', at: AT }, 'svc-c': { word: 'service-refused', at: AT } });
       expect(gatewayCatalogFailedLines(g, [sv('svc-a', 'signed-in'), sv('svc-b', 'signed-out'), sv('svc-c', 'expired')], NOW))
         .toEqual(['svc-a: the last tool-list fetch failed (service-unreachable) at 10:30']);
+    });
+
+    it("looks a row up by its adapter, the gateway service the record keys by, never by its service key (review 4749 m3)", () => {
+      const g = rec({ 'adapter-a': { word: 'service-refused', at: AT }, 'svc-b': { word: 'service-refused', at: AT } });
+      // svc-a's adapter is adapter-a: named. svc-b's adapter is adapter-b, so the entry under its service key is not its own; a row
+      // with no adapter has no entry.
+      expect(gatewayCatalogFailedLines(g, [sv('svc-a', 'signed-in', 'adapter-a'), sv('svc-b', 'signed-in', 'adapter-b'), sv('svc-c', 'signed-in', null)], NOW))
+        .toEqual(['svc-a: the last tool-list fetch failed (service-refused) at 10:30']);
     });
 
     it('absence permits: no field, no record or no services read gives no line', () => {

@@ -490,19 +490,21 @@ export function gatewayOAuthLineOf(gateway: GatewayRecordView | undefined, now: 
   return gateway === undefined ? null : recordLineOf('Gateway, Kit OAuth services', { live: 'answered', shadow: 'would pass' }, gateway, now);
 }
 
-/** The lines under the second gateway line (review 4749 F9b): one per service whose last live tool-list fetch failed, naming the
- *  service, the refusal word (shown as the record shows its refusals, the word itself) and when. Only a service the Services part
- *  reads as signed in is named: the server keeps the word through a sign-out, and a signed-out or expired service's failure is
- *  not news. Empty when the record holds none, or from a server older than the field. */
+/** The lines under the second gateway line (review 4749 F9b): one per service whose last tool-list fetch failed, naming the
+ *  service, the refusal word (shown as the record shows its refusals, the word itself) and when. The record keys a failure by the
+ *  gateway service, which is a Services row's `adapter`, not its `service` key (review 4749 m3); a row with no adapter has none.
+ *  Only a row the Services part reads as signed in is named: an expired or signed-out service's failure is not news. Empty when
+ *  the record holds none, or from a server older than the field. */
 export function gatewayCatalogFailedLines(
   gateway: GatewayRecordView | undefined, services: readonly SignInService[] | null, now: Date = new Date(),
 ): readonly string[] {
   const failed = gateway?.catalogFailed;
   if (failed === undefined || services === null) return [];
-  return services.filter((s) => s.state === 'signed-in' && Object.hasOwn(failed, s.service)).map((s) => {
-    const f = failed[s.service]!;
+  return services.flatMap((s) => {
+    if (s.state !== 'signed-in' || s.adapter === null || !Object.hasOwn(failed, s.adapter)) return [];
+    const f = failed[s.adapter]!;
     const at = resetClock(f.at / 1000, now);
-    return `${s.service}: the last tool-list fetch failed (${f.word})${at === null ? '' : ` at ${at}`}`;
+    return [`${s.service}: the last tool-list fetch failed (${f.word})${at === null ? '' : ` at ${at}`}`];
   });
 }
 
