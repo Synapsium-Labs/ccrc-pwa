@@ -243,11 +243,15 @@ in its `SHARED_FILES`). The plan's SC4 file scope now names every file this wave
   the box, polled while the sheet slides in: an unpolled read was red once, during the slide) with the focus inside it; Escape
   closes the composer and leaves the drawer and Page details open. It pins behaviour the reviewer measured, so it was not red
   first. A mutant that drops `DocComments`' Escape stop survives this case and reds the jsdom sheet case that pins the stop (1
-  failed of 50). Why it survives (corrected in wave 91, review 4659 R5): the Escape does reach the head's handler, but the
-  sheet's own Escape dismissal runs at the document's capture phase, so the composer is gone before the key bubbles, and in the
-  one-bar form the head's handler ignores an Escape whose target is outside the panel. The compact row's form, where the head
-  acts on an Escape from anywhere in the panel, is pinned through the real head in Chrome by wave 87's SC5.0e case ("the compact
-  row: Escape closes the composer and leaves Page details open", `pwa/browser/docs-comments.browser.test.ts`). The file: 7 passed, twice in a row.
+  failed of 50). Why it survives (corrected in wave 91, review 4659 R5, and made exact in its fix round, review 4775 F8): the
+  sheet's own Escape dismissal is a listener on the document in the capture phase, so it acts on a real key press before any
+  handler in the page. Read from the code, not measured: it closes the composer, and the composer is unmounted before React hands
+  the key to the head's handlers, so no head handler acts on it and the stop is never reached. In the one-bar form the head's
+  handler would ignore that Escape anyway, since its target is outside the panel. So the Chrome cases pin what the reader sees,
+  not the stop: this case in the one-bar form, and wave 87's SC5.0e case ("the compact row: Escape closes the composer and leaves
+  Page details open", `pwa/browser/docs-comments.browser.test.ts`) in the compact row's form, where the head acts on an Escape
+  from anywhere in the panel. Only the jsdom sheet case pins the stop: there the key is dispatched with the composer still
+  mounted, so the head's handler sees it. The file: 7 passed, twice in a row.
 - **Words**: F4 and A5 the README (`2a483d9975`); F6 and A4 the census entry and the tap header (`a1465e5ce0`; census 13,
   tap 110); A6 the plan's SC1-M1, SC1-M2 and D-9219 cites and the heading-lines test header (`4cdb15c5c7`); A7 section 2
   (`branchOfPin` moved from `docCommentsPolicy.ts`); F5 section 3's table, re-measured; A8 the plan's SC4 scope.

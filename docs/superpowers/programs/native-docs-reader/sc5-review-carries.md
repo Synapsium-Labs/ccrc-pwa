@@ -71,6 +71,53 @@ over several files says so.
   open panel), the full head at 600 (GitHub not in the row), and GitHub's refusal sweep (a missing row sentence is accepted under
   a coarse pointer only, with Open in browser on the truth line).
 - Left open: a GitHub link holding the keyboard's focus loses it when stage 4 moves it (Later
-  `x6-f1-fu-desk-github-focus-carry`); a listing page under a coarse pointer tries stage 4 and draws it as stage 3.
+  `x6-f1-fu-desk-github-focus-carry`); a listing page under a coarse pointer tries stage 4 and draws it as stage 3. Fix round 1
+  carries the first (below).
+
+## Fix round 1 (review 4775)
+
+`main` was merged first (`4bbd6c7e63`, at `38b14005d5`; the merge probe exited 0). D-9283 is not used: every ruling amends
+D-9281, D-9282 or D-9262's items 5 and 6, and the plan says so in each.
+
+| Commit | Findings | What it measured |
+|---|---|---|
+| `e7f02a26fe` | F2, F3, F4, F9, F10 | green: words 66, sheet 93, composer back 14. Mutations W91-M25 to W91-M32 |
+| `759be9b4b9` | F1, F5, F6, F7, the closed-panel children advisory | green: desk head 72, layout row 15, compact head (jsdom) 57. Mutations W91-M33 to W91-M38 |
+| `c0e05314ae` | the failed Revoke's sentence (advisory on item 5) | green: artifact list 38, screen 142, artifact sheet 57. Mutations W91-M39 to W91-M41 |
+| `1419ce0a5e` | the Chrome advisories | Chrome: the whole compact-head file 166 passed, 1 skipped. With `COARSE_ROW_STAGES` cut to four stages both coarse sweep cases go red (restored) |
+
+How red was measured: for F2 and F4 the code was changed before the new cases first ran, so their red is the mutation rows
+(W91-M25 to W91-M27, W91-M29 and W91-M31), not a run against the old code. Every other new guard's red is its own row too.
+
+What each case pins:
+- F1: the decider's four answers for a too-large file and a draft read by range, with Print drawn and without; and the open
+  panel drawing "This document is too large to show whole here, so Comment is not offered." with the real Print control under
+  it. The case provides the print control to the head itself. It does not drive the screen into publishing one, because the
+  screen publishes a print source only through the reader's blocks job, which needs a reader rig the head tests do not have.
+- F2: in the words file, sequence A (equal bytes under two parents: the path picks), sequence B (the chosen bytes moved under
+  another parent: empty), the tie (two equal sections under one parent, neither at the old lines: the text on the nearest,
+  marked), the old lines winning over a nearer match, and the older stored shape not read. Through `DocComments`: the tie's
+  note in place of the "chosen then" note, and sequence A.
+- F3: a failed headings job leaves the stored draft as it was (the case reads the store after the failure), the box off and
+  empty, and "The sections could not be listed."; reopening with a job that succeeds brings the text and its warning back.
+- F4: a lone CR and a CRLF count lines as the headings job does.
+- F5: the row's View on GitHub focused, stage 4 reached with the panel open: the panel's link holds the focus.
+- F6: under a fine pointer a change of GitHub's own row nodes starts the probe; under a coarse one (the control) it does not.
+- F7: at stage 4 on a tree GitHub refuses, the refusal reads in the open panel and nowhere in the row.
+- F8: the SC4 note's mechanism sentence is now exact, and says which case pins what: the Chrome cases pin what the reader sees,
+  and only the jsdom sheet case pins the stop. The comments browser file's comment says what its case pins, with no "must".
+- F9: row W91-M2 now says the "recorded as written" arm has no guard; the always-true last assertion and its comment are gone.
+- F10: after a refused write, the next write that succeeds removes "This tab cannot keep your text, …".
+- Advisories: the coarse sweep asserts 900's one line with the name at or above its floor, and GitHub out of the row exactly up
+  to 1120 (instrument) or 1100 (refined); the mouse case at 900 shows the panel open before it counts; the desk-head case's
+  title matches its body; the closed panel's children are checked; a failed revoke's sentence is forgotten when the person
+  leaves the page (the head holds the page's stay), and a revoke that fails after they left stores none.
+
+Left open (each in the plan's Later list):
+- A focused row GitHub link moved at stage 4 while Page details is closed loses the focus: no link is drawn then
+  (`x6-f1-fu-desk-github-focus-carry`, otherwise done).
+- A listing page under a coarse pointer tries stage 4 and draws stage 3 (`x6-f1-fu-desk-listing-coarse-stage`).
+- Under a coarse pointer a change of GitHub's own row nodes starts no probe (`x6-f1-fu-desk-github-coarse-probe`).
+- The Docs index's unscoped artifact list holds no page stay (`x6-f1-fu-index-revoke-stay`).
 </content>
 </invoke>

@@ -185,8 +185,10 @@ describe('SC4.4: a section comment from the page reader, in a real Chrome', () =
 
   // SC5.0e (review 4659): the compact row's form, through the real head. A reader opened at a desk width keeps its frame's own
   // bar, so narrowing it below 600 px draws the compact row over a ready reader, whose Page details button opens the panel that
-  // holds Comment. There an Escape that bubbles to the head would close Page details (`PhoneHead`'s handler acts on an Escape
-  // from anywhere in the panel), so the composer's Escape must stop at the comments component.
+  // holds Comment. There an Escape that reached the head would close Page details (`PhoneHead`'s handler acts on an Escape from
+  // anywhere in the panel), and the comments component stops the composer's Escape before it. In this real head the sheet's own
+  // dismissal (a capture-phase listener on the document) closes the composer first, so this case pins what the reader sees, the
+  // composer closed and Page details open, and not that stop, which the jsdom sheet case pins (wave 91 fix round 1, review 4775 F8).
   it('the compact row: Escape closes the composer and leaves Page details open', async () => {
     const d = doors();
     const app = await openApp(browser, { width: 1280, skin: SKINS[0]!.id, theme: 'light', tab: 'console' }, { api: {}, fleetFrames: [] });
