@@ -128,6 +128,15 @@ page in `server/test/kit-oauth-routes.test.ts`.
   JSON answer) before the callback runs; turning it into a return to the Kit page means changing that check.
 - A sign-out sends its revocations while it holds the service's token chain, so a slow revocation endpoint delays other uses of
   that service until it answers or times out.
+- Known limits from review run 4756, left for the follow-up `kit-passthrough-mask-residuals`:
+  - A remote's error message is masked by the shapes and cut at 200 bytes before the operator's registered values are
+    applied, so a registered value shorter than any shape that straddles the cut can show its first characters. The catalog's
+    descriptions have the same order.
+  - The answer hook masks string values only: the keys of a remote's answer, and of a stored tool's input schema, reach the
+    session as the service wrote them (outbound keys are masked).
+  - Check again and the fetch after a sign-in do not join a tool-list fetch already running, so two fetches of one service
+    can overlap and the failure record keeps whichever ends last: at worst a stale "last tool-list fetch failed" line, and up
+    to a minute of serving the stored tool list. The hold always lifts.
 
 ## Fix round 1 (review run 4749)
 
@@ -169,3 +178,18 @@ Slips, one line each:
 - A subagent removed its own scratch file through a `$TMPDIR` path rather than a literal one.
 - A subagent ran one `sed -i` on a test file that rewrote an import line to itself (no content change; the edit was then
   made with the file tools).
+
+## Fix round 2 (review run 4756)
+
+- **F1:** the server-level test of the passthrough uses a registered value that no shape and no egress rule catches, as an
+  input key and as an input value, and both reach the service masked. With the server's passthrough masker wired to pass text
+  through unchanged, that test goes red; the wiring was restored.
+- **F2:** a refused refresh expires the sign-in only for the token endpoint's own error codes (RFC 6749 §5.2): `invalid_grant`,
+  `invalid_client` and `unauthorized_client` as in round 1 (the two client errors also forget the client), and
+  `invalid_request`, `invalid_scope` and `unsupported_grant_type`, which keep the client. Anything else, a 429, a 408, another
+  error string, a bare 4xx, a 5xx or a network failure, answers that the service could not be reached and expires nothing, so
+  a brief rate limit never costs a sign-in. A 408 or a 429 is read first, so it expires nothing whatever error its body
+  names, `invalid_grant` included. This narrows round 1's F4 line.
+- **F3, F4, F6:** known limits, listed under Carried findings for the follow-up `kit-passthrough-mask-residuals`.
+- **F5:** the outbound input walk (`maskKeysAndLeaves`) does not reuse `walkStrings` because it masks keys as well as values,
+  and it refuses a key collision rather than dropping one; its comment says so.
