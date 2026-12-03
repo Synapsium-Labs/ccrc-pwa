@@ -3,6 +3,8 @@ import { isGateActor, type AccountActor } from '../accounts/audit.js';
 import type { AttributionRead } from '../coord/openRun.js';
 import type { IncarnationRead } from '../continuity/timerLane.js';
 import { deviceActor } from '../ccdargv.js';
+import type { ConsentRead } from '../coord/overlordConsent.js';
+import type { AuthorityState } from '../coord/overlordAuthorityCoherence.js';
 import type { CallerIdentity, ConsoleCaller, RecordedActor, SessionCaller, SessionRefusal } from './callerIdentity.js';
 
 /**
@@ -19,9 +21,15 @@ import type { CallerIdentity, ConsoleCaller, RecordedActor, SessionCaller, Sessi
 export interface AttributionIdentityDeps {
   readonly attribute: (id: string, uuid: string, field: 'byUuid' | 'fromUuid') => Promise<AttributionRead>;
   readonly incarnation: (id: string) => Promise<IncarnationRead>;
+  /** The start consent's read and the authority guard's state, read fresh on each `consent()` call (auto-start PR 1). Absent:
+   *  `consent()` answers null. */
+  readonly consent?: () => { readonly read: ConsentRead; readonly authority: AuthorityState };
 }
 
 const MINTED = new WeakSet<object>();
+/** THE CONSENT MARK (auto-start PR 1, Task 8): every consent actor this module minted, with the `opKey` of the confirmed
+ *  record it stands for. Only `consent()` adds to it; a writer asks `isConsentActor` and `consentRefOf`, never the subject. */
+const CONSENT_MINTED = new WeakMap<object, string>();
 /** Every console answer this module made (slug console-results-are-minted): a hand-built `{ kind: 'dark' }` is not one. */
 const CONSOLE_MINTED = new WeakSet<object>();
 
@@ -44,6 +52,18 @@ const mint = (actor: ActorWire): RecordedActor => {
  *  brake takes it; it is not the account gate's operator, so a widening (`ladderActor(…, 'widen')`) refuses it. */
 export const serverActorOf = (lane: string): RecordedActor =>
   mint({ kind: 'server', subject: `ccrc server: ${lane}`, issuer: 'server', strength: 'attributed' });
+
+/** The lane the consent actor's subject names: the same text `serverActorOf(CONSENT_LANE)` would record, so a row reads the same
+ *  either way, and only the mark tells them apart. */
+export const CONSENT_LANE = 'overlord-start';
+
+/** True only for an actor `consent()` minted: a server actor of the same subject, a literal or a copy is not one. */
+export const isConsentActor = (a: unknown): a is RecordedActor =>
+  typeof a === 'object' && a !== null && CONSENT_MINTED.has(a);
+
+/** The `opKey` of the confirmed record a consent actor stands for, or null for every other value. */
+export const consentRefOf = (a: unknown): string | null =>
+  typeof a === 'object' && a !== null ? CONSENT_MINTED.get(a) ?? null : null;
 
 const consoleOf = (c: ConsoleCaller): ConsoleCaller => {
   const frozen = Object.freeze({ ...c });
@@ -82,6 +102,15 @@ export function attributionIdentity(deps: AttributionIdentityDeps): CallerIdenti
       return mint({ kind: 'operator', subject: String(actor), issuer: 'account-gate', strength: 'operator' });
     },
     server: serverActorOf,
+    consent(): RecordedActor | null {
+      if (deps.consent === undefined) return null;
+      let facts: ReturnType<NonNullable<AttributionIdentityDeps['consent']>>;
+      try { facts = deps.consent(); } catch { return null; }
+      if (facts.read.word !== 'on' || facts.authority.kind !== 'coherent') return null;
+      const actor = serverActorOf(CONSENT_LANE);
+      CONSENT_MINTED.set(actor, facts.read.values.opKey);
+      return actor;
+    },
     console(armed, device): ConsoleCaller {
       if (!armed) return consoleOf({ kind: 'dark' });
       if (device === null) return consoleOf({ kind: 'device-unmeasured' });
