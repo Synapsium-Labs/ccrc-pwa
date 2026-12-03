@@ -78,6 +78,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* THE WHOLE TITLE ON A TAP (desktop polish wave 229, review fix round 1): a touch screen has no hover, so the title's box is
+   a button (`HeaderTitleText`) that shows the whole title and cuts it again. Open (`aria-expanded`), the heading wraps and
+   the title breaks wherever it must, so the header grows only while it is open. The button's text starts at the line's
+   start, as the plain box's did, and the heading clips (`overflow: hidden`), so its focus ring is drawn inside it. */
+.chat-title-text { text-align: start; cursor: pointer; }
+.chat-title-text:focus-visible { outline-offset: -2px; }
+.chat-title:has(> .chat-title-text[aria-expanded='true']) { white-space: normal; }
+.chat-title > .chat-title-text[aria-expanded='true'] { overflow-wrap: anywhere; }
 /* The crumb is the project, drawn before the session's title (desktop polish
    T3c, D-6333) and secondary to it: same line, lighter ink. Since desktop polish
    wave 219 (the console visual polish's session pilot) it is metadata in size

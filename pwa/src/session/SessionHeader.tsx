@@ -11,7 +11,7 @@
 // The ⋯ menu and the PR sheet are `SessionFlows`', opened through
 // `useSessionFlows()` and the `session-pr` command (the overview card's PR
 // section is its door), so a skin switch that replaces this chrome keeps them.
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { FleetSession, RosterWire, RouteField, SessionStatus } from '../../../shared/api';
 import {
@@ -122,10 +122,16 @@ export function HeaderBack({ onBack }: { onBack: () => void }): ReactNode {
  *  mounts no TypedLabel, as before the title was the label (desktop polish T3c, D-6333).
  *
  *  ONE LINE, CUT (desktop polish wave 229, the console visual polish's round 2, row R2-C): the title is one line at every
- *  width, cut with an ellipsis (`chat.css`, `.chat-title > .chat-title-text`). Its node, `.chat-title-text`, is a plain box
- *  that carries the whole title as its `title`, so a pointer reads it on hover; a screen reader reads the heading's text,
- *  the title once (a `title` on the heading itself would be read again, as its description, where it differs from the
- *  heading's name: Instrument's heading holds the crumb too). A typed-in title is the label inside that box.
+ *  width, cut with an ellipsis (`chat.css`, `.chat-title > .chat-title-text`). Its node, `.chat-title-text`, is a box that
+ *  carries the whole title as its `title`, so a pointer reads it on hover; a screen reader reads the heading's text, the
+ *  title once (a `title` on the heading itself would be read again, as its description, where it differs from the heading's
+ *  name: Instrument's heading holds the crumb too). A typed-in title is the label inside that box.
+ *
+ *  THE WHOLE TITLE ON A TAP (review fix round 1): a touch screen has no hover, so that box is a real button. A tap, a click,
+ *  Enter or Space shows the whole title, wrapped (`chat.css`, the `aria-expanded` rules), and the next cuts it to one line
+ *  again; `aria-expanded` says which to a screen reader, and the header grows only while it is open. The state belongs to
+ *  the session it was opened on: the session screen mounts afresh for another session, and a header handed another
+ *  session's crumb and title starts cut too.
  *
  *  A COORDINATOR'S BADGE SITS HERE (desktop polish C51, D-8834; the coordinator's ruling of 2026-11-20 on the operator's
  *  look at C50): on the title line, right after the name, in both skins. It is the same `RoleBadge` C50 drew in the details
@@ -137,12 +143,24 @@ export function HeaderBack({ onBack }: { onBack: () => void }): ReactNode {
  *  A coordinator's title stays plain text, never a `TypedLabel`, as it has been since C51: a rename of a coordinator's name
  *  changes at once, as a main checkout's title does. */
 export function HeaderTitleText({ view }: { view: SessionHeaderView }): ReactNode {
+  // Which session's title is shown whole, by its crumb and title, or null: cut.
+  const [wholeFor, setWholeFor] = useState<string | null>(null);
+  const which = `${view.crumb ?? ''}\u0000${view.title}`;
+  const whole = wholeFor === which;
   const name = view.renames && !view.coordinatorRole
     ? <TypedLabel className="chat-title-typed" text={view.title} />
     : view.title;
   return (
     <>
-      <span className="chat-title-text" title={view.title}>{name}</span>
+      <button
+        type="button"
+        className="chat-title-text"
+        title={view.title}
+        aria-expanded={whole}
+        onClick={() => setWholeFor(whole ? null : which)}
+      >
+        {name}
+      </button>
       {view.coordinatorRole && <RoleBadge {...COORDINATOR_BADGE} className="chat-title-role" />}
     </>
   );

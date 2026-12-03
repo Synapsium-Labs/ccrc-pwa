@@ -615,10 +615,13 @@ describe('round 2, the session header: one line of title, and no PR door', () =>
             lines: new Set(tops).size, boxes: tops.length, height: h1.getBoundingClientRect().height,
             lineHeight: parseFloat(getComputedStyle(h1).lineHeight),
             style: `${cs.whiteSpace} ${cs.overflowX} ${cs.textOverflow}`, hover: text.getAttribute('title'),
+            // Cut, not merely styled to be: the text is wider than the box that shows it (review fix round 1, F5).
+            scroll: text.scrollWidth, client: text.clientWidth,
           };
         });
         expect(m.boxes, 'the title drew its text').toBeGreaterThan(0);
         expect(m.lines, 'the title draws on one line').toBe(1);
+        expect(m.scroll, `the title is cut: its text ${m.scroll} px, its box ${m.client} px`).toBeGreaterThan(m.client);
         expect(m.height, `the heading is one line high (${m.lineHeight} px a line)`).toBeLessThan(m.lineHeight * 1.5);
         expect(m.style, 'cut with an ellipsis where it does not fit').toBe('nowrap hidden ellipsis');
         expect(m.hover, 'the whole title on hover').toBe(TITLE);
@@ -670,6 +673,88 @@ describe('round 2, the session header: one line of title, and no PR door', () =>
         expect(await door.textContent()).toContain('#123');
         await door.click();
         await page.waitForSelector('.pr-sheet', { timeout: 10_000 });
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  // Review fix round 1 (F2): a touch screen has no hover, so a cut title is read whole by a tap on it. The title's box is a
+  // real button: a tap (a click at a desk), Enter or Space shows the whole title, wrapped, and the next cuts it to one line
+  // again, with `aria-expanded` saying which. The header is taller only while the title is open, and back to its height
+  // after; the page never scrolls sideways. Another session starts cut. With `CCRC_SHOTS` it keeps a picture of the header
+  // closed and open (`polish-title-<skin>-<theme>-<width>-closed.png`, `-open.png`).
+  for (const view of SKINS.flatMap((skin) => [390, 1280].map((width) => ({ skin, theme: PHOSPHOR, width })))) {
+    it(`a tap on the cut title shows it whole, the next cuts it, and another session starts cut (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openHeader(view, SESSION.id);
+      const shots = process.env['CCRC_SHOTS'];
+      try {
+        const read = () => page.evaluate(() => {
+          const head = document.querySelector<HTMLElement>('.chat-head')!;
+          const text = head.querySelector<HTMLElement>('.chat-title-text')!;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const tops = [...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top));
+          const doc = document.documentElement;
+          return {
+            tag: text.tagName, expanded: text.getAttribute('aria-expanded'), lines: new Set(tops).size,
+            scroll: text.scrollWidth, client: text.clientWidth, head: head.getBoundingClientRect().height,
+            sideways: doc.scrollWidth > doc.clientWidth,
+          };
+        });
+        const title = page.locator('.chat-head .chat-title-text');
+        // Each act waits for the state it asks for before the case reads the page: React commits the toggle after the event.
+        const expanded = (to: 'true' | 'false', what: string): Promise<void> =>
+          expect.poll(() => title.getAttribute('aria-expanded'), { message: what, timeout: 5_000 }).toBe(to);
+        const press = async (to: 'true' | 'false', what: string): Promise<void> => {
+          if (view.width < 900) await title.tap(); else await title.click();
+          await expanded(to, what);
+        };
+        const closed = await read();
+        expect(closed.tag, 'the title is a real button').toBe('BUTTON');
+        expect(closed.expanded).toBe('false');
+        expect(closed.lines, 'cut: one line').toBe(1);
+        expect(closed.scroll, 'cut: the text is wider than its box').toBeGreaterThan(closed.client);
+        if (shots !== undefined) {
+          mkdirSync(shots, { recursive: true });
+          await page.locator('.chat-head').screenshot({ path: path.join(shots, `polish-title-${view.skin}-${view.theme}-${view.width}-closed.png`) });
+        }
+
+        await press('true', 'a tap opens it');
+        const open = await read();
+        expect(open.lines, 'open: the whole title, wrapped').toBeGreaterThan(1);
+        expect(open.scroll, 'open: nothing of it is cut').toBeLessThanOrEqual(open.client);
+        expect(open.head, 'the header grows while the title is open').toBeGreaterThan(closed.head);
+        expect(open.sideways, 'no sideways scroll').toBe(false);
+        if (shots !== undefined) {
+          await page.locator('.chat-head').screenshot({ path: path.join(shots, `polish-title-${view.skin}-${view.theme}-${view.width}-open.png`) });
+        }
+
+        await press('false', 'the next tap cuts it');
+        const again = await read();
+        expect(again.lines).toBe(1);
+        expect(again.head, 'and the header is its closed height again').toBeCloseTo(closed.head, 1);
+
+        // The keyboard: Enter opens it, Space cuts it again.
+        await title.focus();
+        await page.keyboard.press('Enter');
+        await expanded('true', 'Enter opens it');
+        await page.keyboard.press(' ');
+        await expanded('false', 'Space cuts it');
+
+        // Open, then another session, then back: each starts cut.
+        await press('true', 'a tap opens it again');
+        const go = (id: string): Promise<void> => page.evaluate((to) => {
+          history.pushState(null, '', `/s/${to}`);
+          dispatchEvent(new PopStateEvent('popstate'));
+        }, id);
+        await go(NONE_PR.id);
+        await page.waitForFunction(() => document.querySelector('.chat-head .chat-title-text')?.getAttribute('title') === 'ws-c');
+        expect(await title.getAttribute('aria-expanded'), 'another session starts cut').toBe('false');
+        await go(SESSION.id);
+        await page.waitForFunction((t) => document.querySelector('.chat-head .chat-title-text')?.getAttribute('title') === t, TITLE);
+        expect(await title.getAttribute('aria-expanded'), 'and so does the first, back again').toBe('false');
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();

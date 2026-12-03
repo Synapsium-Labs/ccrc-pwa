@@ -744,6 +744,45 @@ describe("the session header's crumb", () => {
     expect(descriptions).toEqual(['']);
   });
 
+  // Desktop polish wave 229, review fix round 1 (F2): on touch there is no hover, so a cut title must be readable whole on
+  // the session screen. The title's box is a real button: a tap, a click, Enter or Space shows the whole title, wrapped, and
+  // again cuts it to one line; it reports which to a screen reader (`aria-expanded`), and keeps the hover title. A new
+  // session starts cut. The browser measures the lines and the header's height (`session-polish`).
+  it('the title is a button that shows the whole title and cuts it again, saying which, the hover title kept', () => {
+    const session = (workspace: string): FleetSession => fleetSession({
+      project: 'project-d', workspace, name: null, branch: `ws/${workspace}` });
+    const { rerender } = render(<SessionHeaderHost {...props({ session: session('quiet-basin') })} />);
+    const h1 = screen.getByRole('heading', { level: 1 });
+    const toggle = within(h1).getByRole('button', { name: 'ws/quiet-basin' });
+    expect(toggle.tagName).toBe('BUTTON');
+    expect(toggle).toHaveAttribute('type', 'button');
+    expect(toggle).toHaveClass('chat-title-text');
+    expect(toggle).toHaveAttribute('title', 'ws/quiet-basin');
+    expect(toggle, 'cut at first').toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle, 'whole after a tap').toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(toggle);
+    expect(toggle, 'cut again after a second').toHaveAttribute('aria-expanded', 'false');
+    // Another session (the same header, given another row) starts cut, whatever the last one showed.
+    fireEvent.click(toggle);
+    rerender(<SessionHeaderHost {...props({ session: session('still-cove') })} />);
+    expect(within(screen.getByRole('heading', { level: 1 })).getByRole('button', { name: 'ws/still-cove' }))
+      .toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('the stylesheet wraps the title only while it is open, and rings its focus inside the clipped heading', async () => {
+    const { readFileSync } = await import('node:fs');
+    const path = await import('node:path');
+    const { ruleIn, declValue, stripComments } = await import('./cssRule');
+    const css = stripComments(readFileSync(path.join(import.meta.dirname, '..', 'src', 'session', 'chat.css'), 'utf8'));
+    expect(declValue(ruleIn(css, '.chat-title'), 'white-space')).toBe('nowrap');
+    expect(declValue(ruleIn(css, ".chat-title:has(> .chat-title-text[aria-expanded='true'])"), 'white-space')).toBe('normal');
+    expect(declValue(ruleIn(css, ".chat-title > .chat-title-text[aria-expanded='true']"), 'overflow-wrap')).toBe('anywhere');
+    // The heading clips (`overflow: hidden`), so a ring drawn outside the button would not show: it is drawn inside.
+    expect(declValue(ruleIn(css, '.chat-title-text:focus-visible'), 'outline-offset')).toBe('-2px');
+    expect(declValue(ruleIn(css, '.chat-title-text'), 'text-align')).toBe('start');
+  });
+
   it('distinguishes two workspaces of one project — the whole point', () => {
     const { container, unmount } = render(<SessionHeaderHost {...props({ session: fleetSession({
       id: 'a', project: 'demo', workspace: 'quiet-basin', branch: 'ws/quiet-basin' }) })} />);
