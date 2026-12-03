@@ -130,15 +130,16 @@ export const READINESS_SERVED_WHY = { boot: 'boot', stale: 'stale' } as const;
  *  `how`. */
 export interface ReadinessItemText { readonly title: string; readonly why: string; readonly how: readonly string[] }
 
-/** The dead push (Task 4): the title and `url` are fixed (home A turns `/` into the Overlord place once it lands), and the body
- *  depends on whether the Restart control is offered. */
+/** The dead push (Task 4): the title is fixed, and the body and `url` depend on whether the Restart control is offered. Since
+ *  Overlord wave 299 Restart is a control of Settings › The Overlord, not of the Throne Room, so the push that offers it names
+ *  that screen and opens it; the one that does not opens the home (`/`, the Throne Room), whose readiness line says why. */
 export const READINESS_PUSH_TEXT = {
   title: 'The Overlord has stopped',
   body: {
-    withRestart: 'Questions go to you as usual. Restart it from the Throne Room.',
+    withRestart: 'Questions go to you as usual. Restart it in Settings › The Overlord.',
     withoutRestart: 'Questions go to you as usual. It is restarting repeatedly: open the Throne Room.',
   },
-  url: '/',
+  url: { withRestart: '/settings/overlord', withoutRestart: '/' },
 } as const;
 
 const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
