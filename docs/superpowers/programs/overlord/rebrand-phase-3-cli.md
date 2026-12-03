@@ -55,8 +55,11 @@ table. The doctor suites ran green unchanged across the move.
 
 ## Which lines moved, and which kept the old name
 
-193 lines of `ccd/ccrc` changed, by a subagent sweep that I reviewed line by line; two of its edits were put back
-(below). The sweep had the same classes as C2.1's doctor sweep:
+194 of `main`'s lines in `ccd/ccrc` are replaced. 193 are messages that now name the command by the proved name: 190
+read `$NAME_CCRC`, and `_models_summary`'s three jq hints read `\($ccrc)`. The 194th is that jq program's argument line
+(below). A subagent sweep made them and I reviewed each line; two of its edits were put back (below), and review round
+1 found three it had missed, `_acct_remove_usage`'s install and retry hints in `account remove`'s
+`usage-refresh-in-flight` refusal, now moved and counted here. The sweep had the same classes as C2.1's doctor sweep:
 
 | Moved to `$NAME_CCRC` | Kept `ccrc` or `ccd` |
 |---|---|
@@ -80,7 +83,8 @@ The plan counted about 780 expect lines across C2.4. In the 28 family suites (`c
 `ccrc-codex*`, `models-op*`, `lane-models-op` and `single-definition/models-op`), 231 expect lines name `ccrc`. **None
 moved.** Every fixture HOME in those suites places no `overlord` link, so the decider answers `absent` there and every
 message keeps `ccrc`: those 231 lines now pin the fallback. The new suite pins the `ours` arm and each fallback, one
-message per family under each.
+message per family under each, plus `account remove`'s refusal hints and the `models show` summary under the `ours`
+and `absent` arms.
 
 ## The new guards, and their mutation rows
 
@@ -93,14 +97,31 @@ released after.
 | (1) the helper's ours arm | `_ccrc_proved_name` prints the old name for any answer | `ccrc-cli-second-names`: 8 (ours, foreign's untouched names, the three families' ours, the help, once per run, sourcing). `ccrc-doctor-second-names`: 5 |
 | (2) foreign read as ours | the decider's `name` verb tests `!= absent` in place of `= ours` | `ccrc-cli-second-names`: 4 (foreign, and each family's foreign) |
 | (3) absent read as ours | the decider's `name` verb tests `!= foreign` in place of `= ours` | `ccrc-cli-second-names`: 5 (absent, each family's absent, and the help's absent half) |
-| (4) no answer read as the second name | the helper's empty arm prints `overlord`/`ovd` | `ccrc-cli-second-names`: 5 (no decider, the failing and non-plain deciders, and each family's unreadable case) |
-| (5) the failure arm deleted | `\|\| n=""` becomes `\|\| true`, so a failing decider's answer is kept | `ccrc-cli-second-names`: 4 (the failing decider, and each family's unreadable case) |
+| (4) no answer read as the second name | the helper's empty arm prints `overlord`/`ovd` | `ccrc-cli-second-names`: 5 (no decider, the failing and non-plain deciders, and each family's no-answer case) |
+| (5) the failure arm deleted | `\|\| n=""` becomes `\|\| true`, so a failing decider's answer is kept | `ccrc-cli-second-names`: 4 (the failing decider, and each family's no-answer case) |
 | (6) the plain-name filter deleted | the helper keeps any non-empty answer | `ccrc-cli-second-names`: 1 (the capitalised and two-line answers) |
 | (7a) the account verb never asks | `cmd_account`'s ask removed | `ccrc-cli-second-names`: account, ours |
 | (7b) the models verb never asks | `cmd_models`'s ask removed | `ccrc-cli-second-names`: models, ours |
 | (7c) the codex verb never asks | `cmd_codex`'s ask removed | `ccrc-cli-second-names`: codex, ours |
 | (8) the ask runs on every call | the `NAMES_ASKED` guard removed | `ccrc-cli-second-names`: once per run (the decider's log reads four asks) |
 | (9) the help never asks | `usage`'s ask removed | `ccrc-cli-second-names`: the help names overlord where it is ours |
+| (10a) review round 1: the disabled-timer install hint keeps `ccrc` | `_acct_remove_usage`'s "this run disabled it" clause reads `'ccrc install'` | `ccrc-cli-second-names`: account remove's refusal hints |
+| (10b) the not-enabled install hint keeps `ccrc` | its "this run did not disable it" clause reads `'ccrc install'` | `ccrc-cli-second-names`: account remove's refusal hints |
+| (10c) the retry hint keeps `ccrc` | the refusal's `Retry 'ccrc account remove --id $1'` | `ccrc-cli-second-names`: account remove's refusal hints |
+| (11) the summary's name hard-coded | `_models_summary`'s `--arg ccrc "$NAME_CCRC"` becomes `--arg ccrc ccrc` (the reviewer's mutant) | `ccrc-cli-second-names`: models show's summary. `ccrc-models` stays green (210), as the reviewer measured: its fixtures pin the fallback only |
+| (12) the fixture PATH loses its tools | the test's `tools()` makes the directory with no links | `ccrc-cli-second-names`: the fixture PATH case |
+
+The new suite's no-answer case per family now runs five decider shapes, each in a fresh fixture HOME: no decider, one
+that cannot be read (mode 000), one that prints `overlord` and then fails, a capitalised answer and a two-line
+answer. The no-decider and unreadable shapes go through the helper's failure arm, the other three through its filter.
+
+**The fixture PATH** (review round 1). The suite's PATH had been `/usr/bin:/bin`, which finds node and jq only on a box
+that keeps them there. It is now the fixture HOME's own `tools` directory, which holds links to the runner's own node
+and jq (found once by the doctor fixture's `realPath`), then `/usr/bin:/bin`. That is the pattern the doctor suites'
+stub bin uses. Checked two ways. First, a case runs `command -v node; command -v jq` under the suite's environment and
+pins both answers to `<home>/tools/…`. Row 12 shows that case red when the links are missing. On this box node is also
+in `/usr/bin`, so a green family case alone would not prove the links are used. Second, the suite runs green through
+`ccrc test`, whose slice is not the session's shell.
 
 ## What ran
 
@@ -138,6 +159,12 @@ ratchet never ran.
   own line under an SC2034 directive. `bash -n` is clean on both.
 - **Growth**, code lines without comments or blanks, `main` to tip: `ccd/ccrc` 15453 to 15469 (+16, against the
   listed file's limit of 40) and the doctor table 7691 to 7686 (−5). growth-check 63 (3 skipped) green at the tip.
+- **Review round 1's fix**, each file alone: ccrc-cli-second-names 23, ccrc-models 210, ccrc-account 375 (its
+  `usage-refresh-in-flight` cases pin the absent arm's `'ccrc install'` and retry hints, unchanged),
+  ccrc-account-remove-v2 13 and ccrc-doctor-second-names 22, all green. Rows 10 to 12 above were measured red and
+  restored. Shellcheck on `ccd/ccrc` still reads 146, and `bash -n` is clean. The round also put back three lines the
+  sweep had changed in their leading spaces only (a `return 1 ;;` in `_codex_stop_tier` and two `exit 1` in
+  `_codex_cmd_switch`), so the diff from `main` has no whitespace-only line.
 
 ## Departures
 
