@@ -7,7 +7,7 @@
 
 The operator can sign in once, in the console, to a remote service that speaks OAuth over MCP (Atlassian first), and a session
 whose kit names that service's package can then call its tools through ccrc's gateway. The server keeps the tokens in its own
-slots; no session and no fleet box ever holds one. Every switch stays Shadow: the **Kit OAuth services** row on the Shadow
+slots; no session and no fleet box ever holds one. Every switch stays Shadow: the **Kit gateway, OAuth services** row on the Shadow
 lanes card records what a call would answer and calls no remote service until the operator sets it Live. This PR is the server
 box and the console. The fleet box's half (the hand run's wait fix and the homes line it reads) is PR B, and the arm waits for it.
 
@@ -63,12 +63,12 @@ line that says the session then acts as the operator on the service.
 
 The arm waits for PR B: it carries the hand run's wait fix that step 4 uses, and the homes line.
 
-1. Settings, Shadow lanes: leave **Kit OAuth services** on Shadow for now.
+1. Settings, Shadow lanes: leave **Kit gateway, OAuth services** on Shadow for now.
 2. Kit page, Services: **Sign in** to Atlassian, confirm it's you, and approve ccrc on Atlassian's page (any Atlassian Cloud
    site, a free one will do). If Atlassian refuses the return address, start again with **Use a pasted address** and paste the
    address the browser shows.
 3. The Services row reads "Signed in … N tools". Add **ccrc-atlassian (gateway service)** to the plain role's layer.
-4. Set **Kit OAuth services** to **Live**. On the fleet box run `ccrc run` and ask Claude to read one Jira issue.
+4. Set **Kit gateway, OAuth services** to **Live**. On the fleet box run `ccrc run` and ask Claude to read one Jira issue.
 5. Met when Claude's answer carries the issue, the Kit page's "Gateway, Kit OAuth services" line shows that call answered in
    live, and, on a two-box install, the fleet box holds no `~/.ccrc/operator-secrets/` (the tokens live only in the server box's).
    To undo: Shadow, remove the package from the layer, Sign out.
@@ -102,13 +102,15 @@ page in `server/test/kit-oauth-routes.test.ts`.
 
 ## Deviations
 
-None.
+- **D-9273:** ccd's `KIT_SERVICE_ENTRIES` line for `ccrc-atlassian` ships in this PR, not in PR B, because
+  `kit-pin-compose-parity` holds ccd's list equal to `GATEWAY_SERVICES`. So a kit can name the package once this PR lands,
+  and this PR's remaining lock is the `kit-gateway-oauth` Shadow row, seeded Shadow by migration 153: in Shadow no request
+  reaches the service. The plan's "Deviations found" defines it.
 
 ## Carried findings
 
 - A tool's input schema is kept as the service sent it: the catalog pass does not cut or mask it (answers are masked on the way
   out).
-- `CCRC_ORIGIN` has a second reader in `server.ts`; a config field saying whether the origin was set is the follow-up.
 - A sign-out's `revoked: skipped` covers three cases: no such token held, no client registered, and an access token that was
   spent.
 - The RFC 9728 `resource` field is not checked against the MCP address (Atlassian serves no RFC 9728 metadata today).

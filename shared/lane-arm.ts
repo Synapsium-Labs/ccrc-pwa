@@ -128,7 +128,8 @@ export const LANE_ARM_CONFIRM_EXTRA: Readonly<Partial<Record<LaneArmLane, string
     + 'attribution and an accident guard on one Unix user, not a wall: a process of that user can read another\'s files.',
   [KIT_GATEWAY_OAUTH_LANE]: 'Its shadow record is the Kit page\'s gateway line for the Kit OAuth services; read it first if you have not. Live passes a '
     + 'session\'s call to the remote service with your sign-in to it, so the session acts as you there: what it reads and '
-    + 'writes is yours. Sign in on the Kit page first; a service you are not signed in to answers that it is signed out.',
+    + 'writes is yours. In Live, a session\'s tools request may fetch the service\'s tool list with your sign-in. Sign in on '
+    + 'the Kit page first; a service you are not signed in to answers that it is signed out.',
 };
 
 /** The field of the `GET /api/runs` reply that carries the roster card's switch to the session hook (R-6's "Readers"):
@@ -416,7 +417,8 @@ export const LANE_ARM_TEXT = {
         + 'checks every call, and the verdict is recorded on the Kit page; the gateway calls no remote service and answers '
         + 'that it is in shadow.',
       liveNote: 'A call that passes every check is passed through to the remote service with your sign-in, which the server '
-        + 'holds and no session sees. Setting this back to Shadow stops the next call.',
+        + 'holds and no session sees. In Live, a session\'s tools request may fetch the service\'s tool list with your sign-in. '
+        + 'Setting this back to Shadow stops the next call.',
       gate: null,
     },
   },
