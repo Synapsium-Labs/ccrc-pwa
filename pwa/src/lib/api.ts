@@ -37,13 +37,13 @@ import { TOKEN_ROTATE_PATH } from '../../../shared/box-token';
 import { READER_LAB_RUNS_PATH, readerLabClosePath, readerLabProbePath, readerLabRunPath } from '../../../shared/readerLab';
 import {
   DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, contentClass, docsApi, type DocsFileResponse, type DocsProjectsResponse,
-  type DocsHistoryResponse, type DocsRefreshResponse, type DocsTreeResponse, type DocPin,
+  type DocsHistoryResponse, type DocsRefreshResponse, type DocsTreeResponse, type DocPin, type DocsWhereResponse,
 } from '../../../shared/docs';
 import type { DocCommentSendAsk } from '../../../shared/docComments';
 import { UNREACHABLE, destinationQuery, listQuery, readDestination, readList, readNotify, readReceipt } from '../docs/comments/commentWire';
 import {
   declaredRaster, docsAnswerFromError, readDocsEnvelope, readDocsRaster, type DocsAnswer, type DocsLoaders,
-  type DocsHistoryLoader,
+  type DocsHistoryLoader, type DocsWhereLoader,
 } from '../docs/failures';
 import type {
   DocsFolderAddResponse, DocsFolderFileResponse, DocsFolderRemoveResponse, DocsFolderTreeResponse, DocsFoldersLabelsResponse,
@@ -317,7 +317,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
     /**
      * THE FOUR PASSKEY CEREMONIES (Task 8). Wire shapes only — the WebAuthn
      * ceremony itself lives in `lib/passkey.ts`, which is the one module that
-     * touches `navigator.credentials` and the one place base64url is spoken.
+     * touches `navigator.credentials`; base64url is spoken in `lib/base64url.ts`.
      *
      * The REGISTER pair requires a live session (the server gates it: enrolling
      * a key is something only someone already signed in may do). The ASSERT pair
@@ -1417,7 +1417,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
      * never rejects for a server answer (`docs/failures.ts`): it rejects only when the caller's signal aborts, or for
      * a defect. `file` and `raster` refuse each other's paths by throwing `wrong-representation` before any request.
      */
-    docs: ((): DocsLoaders & DocsHistoryLoader & { readonly range: RangeLoader; readonly folders: DocsFolderLoaders; readonly artifacts: ArtifactDoors; readonly settings: {
+    docs: ((): DocsLoaders & DocsHistoryLoader & DocsWhereLoader & { readonly range: RangeLoader; readonly folders: DocsFolderLoaders; readonly artifacts: ArtifactDoors; readonly settings: {
       read(signal?: AbortSignal): Promise<DocsAnswer<DocsSettingsResponse>>;
       write(settings: DocsSettings): Promise<DocsAnswer<DocsSettingsResponse>>;
     } } => {
@@ -1528,6 +1528,9 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
           body: JSON.stringify({ ref: body.ref, reason: body.reason }),
         }),
         history: (project, ask) => read<DocsHistoryResponse>(docsApi.history(project, ask), ['log'], { headers: marker }),
+        // W88: which branches carry one doc path, beside `history` (`DocsWhereLoader`).
+        where: (project, section, path) =>
+          read<DocsWhereResponse>(docsApi.where(project, section, path), ['where'], { headers: marker }),
         // X2 P1.3: the range read's loader (`docs/range/readRange.ts`'s `RangeLoader`), beside `DocsLoaders` and not in it,
         // as `history` is: each call resolves the answer's inner value (`prepared`, `frame`), with the same union.
         range: {

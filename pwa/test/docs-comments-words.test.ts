@@ -9,7 +9,7 @@ import { DOCS_RENDER_GATE_BYTES } from '../src/lib/markdownLimits';
 import type { RenderedHeading } from '../src/lib/renderTree';
 import {
   COMMENT_TEXT, commentOffer, counterLine, destinationView, draftKey, explicitHeading, headingChoices, listLabels, mintRequestId,
-  maybeSecondComment, notifyOffered, outcomeUnknown, readDraft, refusalSentence, sendRefusalSentence, sentLine,
+  maybeSecondComment, notifyOffered, outcomeUnknown, parseSectionKey, readDraft, sectionKey, refusalSentence, sendRefusalSentence, sentLine, withUnknown,
 } from '../src/docs/comments/commentWords';
 import {
   UNREACHABLE, destinationQuery, listQuery, readDestination, readList, readNotify, readReceipt,
@@ -107,13 +107,28 @@ describe('refusal sentences', () => {
     }
   });
   it('says an edit after an unknown outcome may be a second comment, only while the edit stands', () => {
-    const sent = { text: 'a', key: 'k' };
+    const sent = [{ text: 'a', key: 'k' }];
     expect(COMMENT_TEXT.maybeSecond).toBe('The earlier send may have arrived, so this may be a second comment.');
-    expect(maybeSecondComment(null, { text: 'b', key: 'k' })).toBe(false);
+    expect(COMMENT_TEXT.checkAgain).toBe('Check again');
+    expect(maybeSecondComment([], { text: 'b', key: 'k' })).toBe(false);
     expect(maybeSecondComment(sent, { text: 'a', key: 'k' })).toBe(false);
     expect(maybeSecondComment(sent, { text: 'b', key: 'k' })).toBe(true);
     expect(maybeSecondComment(sent, { text: 'a', key: 'k2' })).toBe(true);
     expect(maybeSecondComment(sent, null)).toBe(true);
+    // Two unknown sends: the current content equals one and differs from the other, so a send may still be a second comment.
+    const two = withUnknown(withUnknown(sent, { text: 'b', key: 'k' }), { text: 'b', key: 'k' });
+    expect(two).toHaveLength(2);
+    expect(maybeSecondComment(two, { text: 'b', key: 'k' })).toBe(true);
+  });
+  it('keeps one entry for identical text and section, carrying the newest request id', () => {
+    const first = withUnknown([], { text: 'a', key: 'k', requestId: 'id-one' });
+    expect(first).toEqual([{ text: 'a', key: 'k', requestId: 'id-one' }]);
+    const again = withUnknown(first, { text: 'a', key: 'k', requestId: 'id-two' });
+    expect(again).toEqual([{ text: 'a', key: 'k', requestId: 'id-two' }]);
+    // Another section or other words is another entry.
+    expect(withUnknown(again, { text: 'a', key: 'k2', requestId: 'id-three' })).toHaveLength(2);
+    // The same send again changes nothing.
+    expect(withUnknown(again, { text: 'a', key: 'k', requestId: 'id-two' })).toBe(again);
   });
 });
 
@@ -146,20 +161,56 @@ describe('request ids, draft keys and drafts', () => {
     expect(id).toMatch(DOC_COMMENT_REQUEST_ID_RE);
     expect(mintRequestId((n) => crypto.getRandomValues(new Uint8Array(n)))).toMatch(/^[A-Za-z0-9_-]{22}$/);
   });
-  it('keys a draft by the pin and the lines, and holds no label or text', () => {
-    const k = draftKey(PIN, 3, 4);
+  it('keys a draft by the document\'s version alone: no lines, no words', () => {
+    const k = draftKey(PIN);
     expect(k.startsWith('docs-comment-draft:')).toBe(true);
-    expect(k.endsWith(':3-4')).toBe(true);
     expect(k).toContain(COMMIT);
-    expect(draftKey(PIN, 3, 3)).not.toBe(k);
+    expect(k).not.toMatch(/:\d+-\d+$/);
+    expect(draftKey({ ...PIN, commit: 'b'.repeat(40) } as DocPin)).not.toBe(k);
   });
-  it('reads a saved draft only when it is well formed', () => {
+  it('names a section by its lines alone, and reads the name back', () => {
+    expect(sectionKey(3, 4)).toBe('3-4');
+    expect(sectionKey(3, 3)).not.toBe(sectionKey(3, 4));
+    expect(parseSectionKey('3-4')).toEqual({ line: 3, lineEnd: 4 });
+    expect(parseSectionKey('')).toBeNull();
+    expect(parseSectionKey('x-4')).toBeNull();
+  });
+  it('says plainly that a restored section is the one chosen before', () => {
+    expect(COMMENT_TEXT.draftSection).toBe('Kept from before: this comment goes to the section chosen then. You can change it.');
+  });
+  it('reads a saved draft only when it is well formed, field by field', () => {
     const id = mintRequestId((n) => new Uint8Array(n).fill(7));
-    expect(readDraft(JSON.stringify({ requestId: id, text: 'hello' }))).toEqual({ requestId: id, text: 'hello' });
+    const lines = { line: 5, lineEnd: 6 };
+    const u = [{ text: 'a', key: '5-6' }];
+    const full = { text: 'hello', lines, attempt: { requestId: id, text: 'hello', lines }, unknown: u };
+    expect(readDraft(JSON.stringify(full))).toEqual(full);
+    expect(readDraft(JSON.stringify({ text: 'hello' }))).toEqual({ text: 'hello', lines: null, attempt: null, unknown: [] });
+    expect(readDraft(JSON.stringify({ ...full, lines: 'x' }))?.lines).toBeNull();
+    expect(readDraft(JSON.stringify({ ...full, lines: { line: 'a', lineEnd: 1 } }))?.lines).toBeNull();
+    expect(readDraft(JSON.stringify({ ...full, attempt: { requestId: 'x', text: 'hello', lines } }))?.attempt).toBeNull();
+    expect(readDraft(JSON.stringify({ ...full, attempt: { requestId: id, text: 3, lines } }))?.attempt).toBeNull();
+    expect(readDraft(JSON.stringify({ ...full, attempt: { requestId: id, text: 'hello', lines: null } }))?.attempt).toBeNull();
+    expect(readDraft(JSON.stringify({ ...full, unknown: 'x' }))?.unknown).toEqual([]);
+    expect(readDraft(JSON.stringify({ ...full, unknown: [null, 3, { text: 1, key: 'k' }, { text: 'a', key: '5-6' }] }))?.unknown).toEqual(u);
     expect(readDraft(null)).toBeNull();
     expect(readDraft('not json')).toBeNull();
-    expect(readDraft(JSON.stringify({ requestId: 'x', text: 'hello' }))).toBeNull();
-    expect(readDraft(JSON.stringify({ requestId: id, text: 3 }))).toBeNull();
+    expect(readDraft('3')).toBeNull();
+    expect(readDraft(JSON.stringify({ text: 3 }))).toBeNull();
+  });
+  it('reads an unknown send\'s own request id when it passes the grammar, and an entry without one or with a bad one as before', () => {
+    const id = mintRequestId((n) => new Uint8Array(n).fill(9));
+    const unknown = [
+      { text: 'a', key: '5-6', requestId: id },
+      { text: 'b', key: '5-6' },
+      { text: 'c', key: '5-6', requestId: 'not an id' },
+      { text: 'd', key: '5-6', requestId: 3 },
+    ];
+    expect(readDraft(JSON.stringify({ text: 'hello', unknown }))?.unknown).toEqual([
+      { text: 'a', key: '5-6', requestId: id },
+      { text: 'b', key: '5-6' },
+      { text: 'c', key: '5-6' },
+      { text: 'd', key: '5-6' },
+    ]);
   });
   it('counts the characters left by the text rule, in code points', () => {
     expect(counterLine('')).toBe(`${DOC_COMMENT_TEXT_MAX} left`);

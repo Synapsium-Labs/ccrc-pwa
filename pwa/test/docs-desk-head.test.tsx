@@ -14,13 +14,15 @@ import { DOCS_HEAD_TEXT, fillSentence, shortCommit } from '../src/docs/docsText'
 import { NEW_TAB_WORDS } from '../src/lib/docTab';
 import type { DocsLoaders } from '../src/docs/failures';
 import { parseMarkdown } from '../src/lib/markdownParse';
-import type { MarkdownParser } from '../src/lib/markdownRunner';
+import { docsRunner, type MarkdownParser } from '../src/lib/markdownRunner';
 import { navigate, useLocation } from '../src/lib/router';
 import type { DocsVisit } from '../src/docs/useDocsVisit';
 import { ReaderModeContext, type ReaderModeContextValue } from '../src/docs/useReaderMode';
 import { READER_MODE_OFF } from '../src/docs/reader/readerMode';
 import { READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';
-import { COMMIT_B, NO_RANGE_VISIT, draftOf, entry, fakeLoaders, holder, okTree, pageAt, treeOk, treeResponse, type FakeLoaders } from './docsFixtures';
+import { COMMIT_A, COMMIT_B, NO_RANGE_VISIT, SERVED, draftOf, entry, fakeLoaders, fileResponse, holder, okTree, pageAt, treeOk, treeResponse, type FakeLoaders } from './docsFixtures';
+import { api } from '../src/lib/api';
+import { COMMENT_TEXT } from '../src/docs/comments/commentWords';
 import { labelInName, shownText } from './labelInName';
 
 /** matchMedia at `width`: a min-width or max-width query answered as an engine at that width answers it. */
@@ -210,12 +212,135 @@ describe('the desk head is one row and one dense line (desk-nav Part B)', () => 
     expect(head().querySelectorAll('.docs-actions'), 'one actions group, in the row').toHaveLength(1);
   });
 
-  it("the truth line is the row's next sibling", async () => {
+  it("Page details' panel is the row's next sibling and the truth line follows it (SC5.2)", async () => {
     atWidth(1280);
     open('/docs/demo/specs/a.md', fakeLoaders());
     await screen.findByRole('button', { name: DOCS_HEAD_TEXT.share });
-    expect(row().nextElementSibling).toHaveClass('docs-truth');
+    expect(row().nextElementSibling).toHaveClass('docs-more-panel');
+    expect(row().nextElementSibling?.nextElementSibling).toHaveClass('docs-truth');
     expect(head().querySelector(':scope > .docs-truth'), 'the truth line is the head\'s own child').not.toBeNull();
+  });
+
+  it("a leaf's Page details (SC5.2): the row's last icon, its panel hidden until pressed, closed by Escape with focus back, and by a page change", async () => {
+    atWidth(1280);
+    const f = fakeLoaders({ tree: okTree(treeOk({ entries: [entry('specs', 'a.md'), entry('specs', 'b.md')] })) });
+    open('/docs/demo/specs/a.md', f);
+    const button = await screen.findByRole('button', { name: DOCS_HEAD_TEXT.more });
+    expect(button).toHaveClass('docs-more');
+    expect(button.parentElement).toBe(row().querySelector(':scope > .docs-actions'));
+    expect(row().querySelector(':scope > .docs-actions')?.lastElementChild, 'the last child of the actions').toBe(button);
+    expect(button.textContent, 'an icon only').toBe('');
+    expect(button.querySelector('.docs-more-dot'), 'no freshness dot on the desk').toBeNull();
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    const panel = head().querySelector<HTMLElement>(':scope > .docs-more-panel')!;
+    expect(button).toHaveAttribute('aria-controls', panel.id);
+    expect(panel).toHaveAttribute('hidden');
+    expect(panel).toHaveAttribute('role', 'region');
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(panel).not.toHaveAttribute('hidden');
+    // Escape inside the panel closes it and returns focus to the button.
+    const inside = document.createElement('button');
+    panel.appendChild(inside);
+    inside.focus();
+    fireEvent.keyDown(inside, { key: 'Escape' });
+    expect(panel).toHaveAttribute('hidden');
+    expect(document.activeElement).toBe(button);
+    inside.remove();
+    // Escape on the button closes it too.
+    fireEvent.click(button);
+    fireEvent.keyDown(button, { key: 'Escape' });
+    expect(panel).toHaveAttribute('hidden');
+    // A page change closes it.
+    fireEvent.click(button);
+    expect(panel).not.toHaveAttribute('hidden');
+    act(() => { navigate('/docs/demo/specs/b.md'); });
+    await waitFor(() => expect(head().querySelector(':scope > .docs-more-panel')).toHaveAttribute('hidden'));
+    expect(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it("Comment's mount is inside the desk panel and asks who receives it only once the panel is open (SC5.2)", async () => {
+    atWidth(1280);
+    const dest = vi.spyOn(api, 'docCommentDestination').mockResolvedValue({ ok: true, value: { programme: 'programme-a', coordinator: 'lane-a' } } as never);
+    vi.spyOn(api, 'docComments').mockResolvedValue({ ok: true, value: { ok: true, comments: [], more: false } });
+    const tree = treeOk();
+    const answer = fileResponse('# A\n');
+    const visit: DocsVisit = {
+      tree: { s: 'ok', answer: treeResponse(tree), receivedAt: Date.now() },
+      file: { s: 'ok', pin: { kind: 'committed', commit: COMMIT_A, servedRef: SERVED, section: 'specs', path: 'a.md' }, answer, receivedAt: Date.now() },
+      freshness: { s: 'idle' }, updatedTo: null, pendingFragment: null,
+      ...NO_RANGE_VISIT, retryTree: vi.fn(), retryFile: vi.fn(), refreshManual: vi.fn(), fetchFromOrigin: vi.fn(), setFragment: vi.fn(),
+    };
+    render(<DocsHead page={pageAt('/docs/demo/specs/a.md')} visit={visit} tree={tree} exportBody={{ kind: 'reader' }} />);
+    const panel = head().querySelector<HTMLElement>(':scope > .docs-more-panel')!;
+    const comment = within(panel).getByRole('button', { name: new RegExp(COMMENT_TEXT.action), hidden: true });
+    expect(comment.closest('.docs-more-panel')).toBe(panel);
+    expect(dest).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more })); });
+    expect(dest).toHaveBeenCalledTimes(1);
+  });
+
+  it("another page does not show the last page's comments: the desk's comment root is keyed by the page (review finding A1)", async () => {
+    atWidth(1280);
+    const rowA = {
+      id: 1, project: 'demo', pin: { kind: 'committed', commit: COMMIT_A, servedRef: SERVED, section: 'specs', path: 'a.md' }, line: 1, lineEnd: 1,
+      level: 2, label: 'Intro', programme: 'programme-a', state: 'queued', at: 1, readAt: null, answeredAt: null, erasedAt: null,
+      text: 'first page words', answer: null, sentTo: 'lane-a', coordinator: 'lane-a', programmeEnded: false,
+    };
+    vi.spyOn(api, 'docCommentDestination').mockResolvedValue({ ok: true, value: { programme: 'programme-a', coordinator: 'lane-a' } } as never);
+    const list = vi.spyOn(api, 'docComments').mockResolvedValueOnce({ ok: true, value: { ok: true, comments: [rowA], more: false } } as never);
+    const tree = treeOk({ entries: [entry('specs', 'a.md'), entry('specs', 'b.md')] });
+    const visitOn = (path: string): DocsVisit => ({
+      tree: { s: 'ok', answer: treeResponse(tree), receivedAt: Date.now() },
+      file: { s: 'ok', pin: { kind: 'committed', commit: COMMIT_A, servedRef: SERVED, section: 'specs', path }, answer: fileResponse('# T\n'), receivedAt: Date.now() },
+      freshness: { s: 'idle' }, updatedTo: null, pendingFragment: null,
+      ...NO_RANGE_VISIT, retryTree: vi.fn(), retryFile: vi.fn(), refreshManual: vi.fn(), fetchFromOrigin: vi.fn(), setFragment: vi.fn(),
+    });
+    const headOn = (path: string): ReactNode => (
+      <DocsHead page={pageAt(`/docs/demo/specs/${path}`)} visit={visitOn(path)} tree={tree} exportBody={{ kind: 'reader' }} />
+    );
+    const view = render(headOn('a.md'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more })); });
+    expect(await screen.findByText('first page words')).toBeTruthy();
+    // The other page's list never answers (a read that fails keeps the old rows the same way); its panel is opened again.
+    list.mockReturnValue(new Promise(() => {}));
+    view.rerender(headOn('b.md'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more })); });
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('first page words'), "the first page's comment row is gone").toBeNull();
+    expect(screen.queryAllByRole('button', { name: 'Notify the coordinator now' }), "and so is its Notify").toHaveLength(0);
+  });
+
+  it("the explicit place reaches the desk composer: its section starts on the heading the page's fragment names (review finding A4)", async () => {
+    atWidth(1280);
+    vi.spyOn(api, 'docCommentDestination').mockResolvedValue({ ok: true, value: { programme: 'programme-a', coordinator: 'lane-a' } } as never);
+    vi.spyOn(api, 'docComments').mockResolvedValue({ ok: true, value: { ok: true, comments: [], more: false } });
+    const heading = (line: number, label: string, id: string): { id: string; level: number; line: number; lineEnd: number; label: string } => ({ id, level: 2, line, lineEnd: line, label });
+    vi.spyOn(docsRunner, 'render').mockResolvedValue({ kind: 'headings', headings: [heading(1, 'Intro', 'intro'), heading(5, 'Plan', 'plan')] } as never);
+    const tree = treeOk();
+    const visit: DocsVisit = {
+      tree: { s: 'ok', answer: treeResponse(tree), receivedAt: Date.now() },
+      file: { s: 'ok', pin: { kind: 'committed', commit: COMMIT_A, servedRef: SERVED, section: 'specs', path: 'a.md' }, answer: fileResponse('# Intro\n\n## Plan\n'), receivedAt: Date.now() },
+      freshness: { s: 'idle' }, updatedTo: null, pendingFragment: null,
+      ...NO_RANGE_VISIT, retryTree: vi.fn(), retryFile: vi.fn(), refreshManual: vi.fn(), fetchFromOrigin: vi.fn(), setFragment: vi.fn(),
+    };
+    render(<DocsHead page={pageAt('/docs/demo/specs/a.md')} visit={visit} tree={tree} exportBody={{ kind: 'reader' }} explicitPlace="plan" />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more })); });
+    await screen.findByRole('button', { name: 'Comment' });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Comment' })); });
+    await screen.findByText('Comment on this section');
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const select = screen.getByLabelText('Section') as HTMLSelectElement;
+    expect(select.value, "the select starts on the explicit place's heading, not on Choose a section").toBe('5-5');
+    expect(select.selectedOptions[0]?.textContent).toBe('Plan');
+  });
+
+  it("a directory's row has no Page details (SC5.2)", async () => {
+    atWidth(1280);
+    open('/docs/demo/specs/d/', fakeLoaders({ tree: okTree(treeOk({ entries: [entry('specs', 'd/x.md')] })) }));
+    await screen.findByRole('button', { name: DOCS_HEAD_TEXT.copyCommit });
+    expect(head().querySelector('.docs-more')).toBeNull();
+    expect(head().querySelector('.docs-more-panel')).toBeNull();
   });
 
   it('the plain-view note and "Updated to" follow it, as before', () => {
@@ -228,7 +353,7 @@ describe('the desk head is one row and one dense line (desk-nav Part B)', () => 
     };
     render(<DocsHead page={pageAt('/docs/demo/specs/a.md')} visit={visit} tree={tree} plainView />);
     const kids = [...head().children].map((c) => c.className);
-    expect(kids).toEqual(['docs-head-bar', 'docs-truth', 'docs-note', 'docs-updated']);
+    expect(kids).toEqual(['docs-head-bar', 'docs-more-panel', 'docs-truth', 'docs-note', 'docs-updated']);
     expect(head().querySelector('.docs-note')?.textContent).toBe(DOCS_HEAD_TEXT.exportPlainShown);
     expect(head().querySelector('.docs-updated')?.textContent)
       .toBe(fillSentence(DOCS_HEAD_TEXT.updatedTo, { short: shortCommit(COMMIT_B) }));
@@ -738,6 +863,7 @@ describe('the desk head draws Reader mode (X6 XR1.5)', () => {
       .map((c) => c.getAttribute('aria-label') ?? '');
     expect(names()).toEqual([
       DOCS_HEAD_TEXT.github, DOCS_HEAD_TEXT.share, DOCS_HEAD_TEXT.export, DOCS_HEAD_TEXT.openCommitted, DOCS_HEAD_TEXT.openInBrowser + NEW_TAB_WORDS,
+      DOCS_HEAD_TEXT.more,
     ]);
     for (const c of row().querySelectorAll<HTMLElement>(':scope > .docs-actions > a, :scope > .docs-actions > button')) {
       const name = c.getAttribute('aria-label') ?? '';
@@ -759,9 +885,9 @@ describe('the desk head draws Reader mode (X6 XR1.5)', () => {
     const glyphs = (): string[] => [...row().querySelectorAll<HTMLElement>(':scope > .docs-actions > a, :scope > .docs-actions > button')]
       .map((c) => c.querySelector('svg')?.innerHTML ?? '');
     const drawn = glyphs();
-    // GitHub, Share, Export, Open committed version and Open in browser: five glyphs, each drawn (an empty one would pass the
-    // no-twice check below by being alone).
-    expect(drawn).toHaveLength(5);
+    // GitHub, Share, Export, Open committed version, Open in browser and Page details: six glyphs, each drawn (an empty one would
+    // pass the no-twice check below by being alone).
+    expect(drawn).toHaveLength(6);
     expect(drawn.filter((g) => g === ''), 'every action draws a glyph').toEqual([]);
     cleanup();
     drawHead(readerCtx({ offered: true }));
@@ -787,7 +913,7 @@ describe('the desk head draws Reader mode (X6 XR1.5)', () => {
     const glyph = link.querySelector('svg')!.innerHTML;
     const others = [...row().querySelectorAll<HTMLElement>(':scope > .docs-actions > a, :scope > .docs-actions > button')]
       .filter((c) => c !== link).map((c) => c.querySelector('svg')?.innerHTML ?? '');
-    expect(others).toHaveLength(4);
+    expect(others).toHaveLength(5);
     expect(others).not.toContain(glyph);
   });
 

@@ -79,6 +79,7 @@ const ID_BUILDERS = {
   // refusal is the guard for every caller.
   poolAnswer: 'no-id',
   docsIndex: 'no-id', docsTree: 'no-id', docsShowCommitted: 'no-id', docsShowDraft: 'no-id', docsFetch: 'no-id', docsLog: 'no-id',
+  docsWhere: 'no-id',
   docsShowRange: 'no-id',
   // X2 P2: the outside-folder builders take a folder label (the server checks `DOCS_FOLDER_LABEL_RE` before any exec, and ccd
   // checks it again) and a path or a pin, never a registry id.

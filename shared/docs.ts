@@ -90,6 +90,14 @@ export const DOCS_LOG_SUBJECT_MAX_CHARS = 200;
 export const DOCS_LOG_AUTHOR_MAX_CHARS = 100;
 /** ccd's final docs-log guard, in framed bytes; over it the answer is `too-many-entries {count, bytes}`. */
 export const DOCS_LOG_MAX_WIRE_BYTES = 131072;
+/** ccd: the most ref tips one docs-where answer checks, newest first (W88). Past it the answer is `bounded`. */
+export const DOCS_WHERE_MAX_REFS = 4000;
+/** ccd: the most ancestry checks one docs-where answer makes, one per two-sided name whose sides differ. Past it the answer is `bounded`. */
+export const DOCS_WHERE_MAX_SIDES = 16;
+/** ccd: the most last-touch reads one docs-where answer makes, for the newest listed carriers. */
+export const DOCS_WHERE_MAX_TOUCH = 8;
+/** ccd: the most carriers one docs-where answer lists. */
+export const DOCS_WHERE_MAX_LISTED = 12;
 /** refreshDue: the age at which a last attempt that ended `ok` or `remote-branch-absent` is due again. */
 export const DOCS_STALE_MS = 600000;
 /** refreshDue: the age at which any other last attempt is due again. */
@@ -132,6 +140,9 @@ export const DOCS_BARE_REF_RE_BODY = String.raw`(?!HEAD$)(?!refs/)(?!.*\.\.)(?!.
 export const DOCS_REF_MAX_CHARS = 200;
 /** The two prefixes a qualified ref may carry. Only `origin` is ever consulted. */
 export const DOCS_QUALIFIED_PREFIX_RE_BODY = '(?:refs/heads/|refs/remotes/origin/)';
+/** The start of a bare name that the ref view reads as "the origin branch of the rest" when no local branch has that
+ *  whole name (the helper's `resolve_bare` origin/ arm): `origin/<rest>` serves `refs/remotes/origin/<rest>`. */
+export const DOCS_ORIGIN_NAME_PREFIX = 'origin/';
 /** A qualified ref: a prefix, then a bare name. Derived by concatenation, as the helper derives its copy. */
 export const DOCS_QUALIFIED_REF_RE_BODY = DOCS_QUALIFIED_PREFIX_RE_BODY + DOCS_BARE_REF_RE_BODY;
 /** A full commit or HEAD id, sha1 or sha256. The helper also requires the repo's own object-format length. */
@@ -599,12 +610,12 @@ export function redactDocsText(s: string): string {
 // Additive only: no FLEET_PROTO bump. Every ccd answer is one JSON line: `{v:1, verb, ok, elapsedMs, ...}`.
 
 export type DocsVerb = 'docs-index' | 'docs-tree' | 'docs-show' | 'docs-fetch' | 'docs-log' | 'docs-show-range'
-  | 'docs-folder' | 'docs-folder-read';
+  | 'docs-folder' | 'docs-folder-read' | 'docs-where';
 
 /** D-6048 (ARCH-12): the runtime list, derived from the type (`SESSION_ROLE_MAP`'s idiom). */
 const DOCS_VERB_MAP: Record<DocsVerb, true> = {
   'docs-index': true, 'docs-tree': true, 'docs-show': true, 'docs-fetch': true, 'docs-log': true, 'docs-show-range': true,
-  'docs-folder': true, 'docs-folder-read': true,
+  'docs-folder': true, 'docs-folder-read': true, 'docs-where': true,
 };
 export const DOCS_VERBS: readonly DocsVerb[] = Object.keys(DOCS_VERB_MAP) as DocsVerb[];
 
@@ -877,6 +888,29 @@ export interface DocsLogOk {
   commit: Sha; section: DocSectionSlug; path: string; entries: DocsLogEntry[]; truncated: boolean;
 }
 
+/** One branch name that carries the asked path (W88). `served` is the full refname `?ref=<name>` serves; `commit` is that
+ *  side's tip; `tip` and `touched` are Unix seconds (committer dates): `tip` of that commit, `touched` of the newest
+ *  commit at or below it that touched the path, or null when that read was not made. */
+export interface DocsWhereCarrier { name: string; served: string; commit: Sha; tip: number; touched: number | null }
+
+/** `docs-where`'s answer: which branches carry one path (spec 2026-12-02 section 2.1). `default` is the default view's
+ *  served ref and whether it carries the path, or null when no default branch resolves. `carriers` is null exactly when
+ *  `skipped` is set (the default carries, so none were computed), never an empty list standing for "not computed".
+ *  `counts` are refs found, tips checked, names dropped by the bare grammar, ancestry checks made and last-touch reads
+ *  made; `bounded` is true when any bound cut something. Two additive fields (an older ccd omits both, and a reader
+ *  takes absent as none): `counts.unmeasured`, the two-sided names whose relation could not be told (the local side is
+ *  listed then, as the ref view serves it, and `bounded` is true), and `shallow`, that the repository is shallow. */
+export interface DocsWhereOk {
+  v: 1; verb: 'docs-where'; ok: true; elapsedMs: number;
+  project: string; section: DocSectionSlug; path: string;
+  default: { served: string; commit: Sha; carries: boolean } | null;
+  carriers: DocsWhereCarrier[] | null;
+  skipped: 'default-carries' | null;
+  counts: { refs: number; checked: number; unaddressable: number; sides: number; touched: number; unmeasured?: number };
+  bounded: boolean;
+  shallow?: boolean;
+}
+
 /** A ccd failure line: the envelope plus the word, a redacted `detail` of at most 2 KiB, and that word's context.
  *  `retryAfterMs` rides `fetch-too-soon`. */
 export type DocsCcdFailure = {
@@ -1035,6 +1069,9 @@ export type DocsRefreshFetch =
   | { state: 'skipped'; why: 'local-ref' };
 export interface DocsRefreshResponse { ok: true; fetch: DocsRefreshFetch; tree: DocsTreeResponse | DocsFailureBody }
 export interface DocsHistoryResponse { ok: true; log: DocsLogOk }
+/** The where route's 200 (W88, spec 2026-12-02 section 2.2): ccd's `docs-where` answer, believed, and its age in the
+ *  server's micro-cache (null: ccd answered this very request). */
+export interface DocsWhereResponse { ok: true; where: DocsWhereOk; cacheAgeMs: number | null }
 /** The range route's two 200s (X2 P1, spec 4.3): a prepare's snapshot, and one frame of it. Each carries exactly the
  *  fields of ccd's answer that the PWA reads, never ccd's envelope. */
 export interface DocsRangePrepareResponse { ok: true; prepared: DocsRangePrepared }
@@ -1822,6 +1859,9 @@ export const docsApi = {
   /** One doc's history (rich-docs spec G4): commit, section, path, in ccd's argv order. */
   history: (project: string, ask: DocsLogAsk): string => apiProjectPath(project) + '/history'
     + apiQuery([['commit', ask.commit], ['section', ask.section], ['path', ask.path]]),
+  /** Which branches carry one doc path (W88, spec 2026-12-02 section 2.2): section and path only, never a ref. */
+  where: (project: string, section: DocSectionSlug, path: string): string => apiProjectPath(project) + '/where'
+    + apiQuery([['section', section], ['path', path]]),
   /** One range read's prepare (X2 P1, spec 4.3): the leaf's place as ccd takes it (a committed doc's `commit`, a draft's
    *  `branch` and `head`; neither the file route's `servedRef` nor `fp`, which ccd never reads, the range pin being the
    *  pin), then section, path and the range pin's wire form, then `prepare=1`. */

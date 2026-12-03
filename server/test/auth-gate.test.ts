@@ -440,7 +440,8 @@ describe('the scanner is looking at something', () => {
     // 20 with the artifact tier's five console doors (X5 A2.3): `GET` and `POST /api/docs/artifacts` (the list read and the mint),
     // `GET /api/docs/artifacts/scope`, `POST /api/docs/artifacts/:id/revoke` and `POST /api/docs/artifacts/revoke-all`, the same
     // class on the same request-marker check; the scope read and the mint also take the account gate.
-    expect(scanRoutes('docs/routes.ts').length, 'auth-gate: docs/routes.ts registers 20').toBe(20);
+    // 21 since the where read (W88 B4): `GET /api/docs/:project/where`, the same class as the history route.
+    expect(scanRoutes('docs/routes.ts').length, 'auth-gate: docs/routes.ts registers 21').toBe(21);
     // 1 in `linear/routes.ts` (named workspaces S4, design 2026-10-20 §4.2): `GET /api/linear/resolve`, the
     // ticket-title preview read. Session-gated and NOT EXEMPT, no box token, `Cache-Control: no-store`.
     // 5 since S4b (design §5.1): the connection's `GET`, `PUT`, `POST …/check` and `DELETE /api/linear/connection`, all
@@ -948,18 +949,20 @@ describe('the scanner is looking at something', () => {
     // 382 with the credential gateway (Kit W4): `POST /api/gateway/tools` and `POST /api/gateway/call` in
     // `kit/gatewayRoutes.ts`, a routes file of its own: box-token lanes IN EXEMPT. The HTTP half 377 -> 379, the gated count
     // stays 247 (379 - 132), the exempt-HTTP count 130 -> 132.
+    // 383 with the where read (W88 B4), `GET /api/docs/:project/where` in `docs/routes.ts`, session-gated and NOT EXEMPT, no box
+    // token: the HTTP half 379 -> 380, the gated count 247 -> 248 (380 - 132), the exempt-HTTP count stays 132.
     expect(scanRoutes('kit/gatewayRoutes.ts').length).toBe(2);
     expect(scanRoutes('flows/outcomeRoute.ts').length).toBe(1);
     expect(scanRoutes('coord/docCommentsRoutes.ts').length).toBe(4);
     expect(scanRoutes('coord/docCommentsCoordRoutes.ts').length).toBe(3);
-    // 388 with the console sign-in doors (Kit W5): `GET /api/kit/services`, `POST /api/kit/services/:service/sign-in`,
+    // 389 with the console sign-in doors (Kit W5): `GET /api/kit/services`, `POST /api/kit/services/:service/sign-in`,
     // `GET /api/kit/oauth/callback`, `POST /api/kit/services/:service/sign-in/code`, `POST /api/kit/services/:service/check`
     // and `POST /api/kit/services/:service/sign-out` in `kit/oauthRoutes.ts`, a routes file of its own: session-gated and NOT
     // EXEMPT, behind the account gate, no box token (five in FLAG_AWARE: the callback answers its 303 dark too, final review
-    // M8). The HTTP half 379 -> 385, the gated count
-    // 247 -> 253 (385 - 132), the exempt-HTTP count stays 132.
+    // M8). The HTTP half 380 -> 386, the gated count
+    // 248 -> 254 (386 - 132), the exempt-HTTP count stays 132.
     expect(scanRoutes('kit/oauthRoutes.ts').length).toBe(6);
-    expect(ROUTES.length).toBe(388);
+    expect(ROUTES.length).toBe(389);
     expect(scanRoutes('laneModelsRoutes.ts').length).toBe(1);
     expect(scanRoutes('coord/delegationBackfillRoutes.ts').length).toBe(2);
     expect(scanRoutes('coord/approvalCensusRoutes.ts').length).toBe(1);
@@ -1018,6 +1021,7 @@ describe('the scanner is looking at something', () => {
       'GET /api/docs/projects', 'GET /api/docs/:project/tree', 'GET /api/docs/:project/file',
       'POST /api/docs/:project/refresh',
       'GET /api/docs/:project/history',
+      'GET /api/docs/:project/where',
       'GET /api/docs/:project/range',
       'GET /api/docs/settings', 'PUT /api/docs/settings',
       // The sixth file's one (named workspaces S4): a scanner that stopped reading `linear/routes.ts` would lose it.
@@ -1160,7 +1164,7 @@ describe('the scanner is COMPLETE — measured against Fastify\'s own route tabl
     const w = await openApp(); app = w.app;
     const real = realRouteTable(app);
     expect([...real].filter((r) => r.startsWith('UNPARSED'))).toEqual([]);
-    // 388 scanned + the static wildcard when the bundle is built.
+    // 389 scanned + the static wildcard when the bundle is built.
     // (59 stood here across several waves; the account-pools merge is where
     // it was finally re-measured, not where it went stale.)
     expect(real.size).toBe(ROUTES.length + (HAS_PWA ? 1 : 0));
@@ -2045,7 +2049,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
   });
 
   it('the gate changes the status of EXACTLY the gated routes, and of nothing else', async () => {
-    // THE PROPERTY, in one loop over all 385 HTTP routes, with THREE probes each:
+    // THE PROPERTY, in one loop over all 386 HTTP routes, with THREE probes each:
     // dark, armed-anonymous, and armed-with-a-live-session. Comparing dark
     // against AUTHENTICATED is what makes this a real status assertion for the
     // gated routes too (review R1) — the earlier version asserted only
@@ -2109,7 +2113,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
           }
 
           // 3. Armed WITH a live session: identical to dark, for every route that
-          //    is not itself flag-aware — the assertion that covers all 385 HTTP routes, not the 132 exempt.
+          //    is not itself flag-aware — the assertion that covers all 386 HTTP routes, not the 132 exempt.
           //    (Both counts are derived and checked against this very sentence at the
           //    bottom of this file. They read fifty-five and fifteen for several builds
           //    after the tree had grown past both — D-1223.)

@@ -13,7 +13,7 @@ import {
   DOCS_LOG_AUTHOR_MAX_CHARS, DOCS_LOG_MAX_ENTRIES,
   DOCS_LOG_MAX_WIRE_BYTES, DOCS_LOG_SUBJECT_MAX_CHARS, DOCS_MAX_LISTING_WIRE_BYTES, DOCS_PIN_KEYS,
   DOCS_QUALIFIED_PREFIX_RE_BODY, DOCS_RANGE_FRAME_BYTES, DOCS_RANGE_MAX_BYTES, DOCS_RASTER_EXT, DOCS_RASTER_TYPES,
-  DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE,
+  DOCS_ORIGIN_NAME_PREFIX, DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, DOCS_WHERE_MAX_LISTED,
   DOCS_RESPONSE_HEADERS, DOCS_RETRY_FLOOR_MS, DOCS_STALE_MS, contentClass, docsRangePinText, docsRefText, isDocsBareRef, isDocsCommit,
   isDocsFingerprint, isDocsMtimeNs, isDocsProject, isDocsQualifiedRef, isDocsRangeSnapshot, isDocsRelPath, isDocsSection,
   parseDocsRangeCount, parseDocsRangePinText, parseDocsRef, redactDocsText, sniffRaster,
@@ -21,7 +21,7 @@ import {
   type DocsFetchOk, type DocsFileResponse, type DocsFolderFileResponse, type DocsFolderLabelRow, type DocsFolderListRow,
   type DocsFolderShowOk, type DocsFolderTreeOk, type DocsLogAsk, type DocsRangePin, type DocsRefreshFetch,
   type DocsRefreshResponse, type DocsRefSpec,
-  type DocsShowOk, type DocsTreeOk, type DocsTreeResponse, type DocsVerb, type RasterMime, type RasterType,
+  type DocsShowOk, type DocsTreeOk, type DocsTreeResponse, type DocsVerb, type DocsWhereOk, type RasterMime, type RasterType,
 } from '../../../shared/docs.js';
 
 // ===== HTTP status and Retry-After (section 2 (i), section 3.7) =====
@@ -221,8 +221,8 @@ export function refreshDue(tree: DocsTreeOk): boolean {
 /** The five project GET routes, the outside-folder reads and the folder Remove DELETE (X2 P2.3), whose query
  *  `parseDocsApiQuery` reads (Remove's takes no key, like the listings'). The refresh POST's body is
  *  `parseDocsRefreshBody`'s and the folder Add's `parseDocsFolderAddBody`'s. */
-export type DocsApiRoute = 'projects' | 'tree' | 'file' | 'history' | 'range' | 'folder-list' | 'folder-tree' | 'folder-file'
-  | 'folder-range' | 'folder-remove';
+export type DocsApiRoute = 'projects' | 'tree' | 'file' | 'history' | 'where' | 'range' | 'folder-list' | 'folder-tree'
+  | 'folder-file' | 'folder-range' | 'folder-remove';
 
 /** Where a range read's leaf is: a committed doc at its commit, or a draft at its branch and head, as ccd's
  *  `docs-show-range` takes it. The file route's `servedRef` and `fp` are not here: ccd never reads them, and the range pin
@@ -255,6 +255,7 @@ export type DocsApiRequest =
   | { route: 'tree'; ref: DocsRefSpec | null }
   | { route: 'file'; pin: DocFilePin }
   | { route: 'history'; ask: DocsLogAsk }
+  | { route: 'where'; section: DocSectionSlug; path: string }
   | { route: 'range'; query: DocsRangeQuery }
   | { route: 'folder-list' }
   | { route: 'folder-remove' }
@@ -274,6 +275,8 @@ const API_KEYS: Readonly<Record<DocsApiRoute, readonly string[]>> = {
   tree: ['ref'],
   file: [...DOCS_PIN_KEYS, 'section', 'path'],
   history: [PIN_COMMIT, 'section', 'path'],
+  // W88: which branches carry one path. No `ref`, `at` or pin: the lookup is of the whole project, never of one view.
+  where: ['section', 'path'],
   range: [PIN_COMMIT, PIN_BRANCH, PIN_HEAD, 'section', 'path', 'pin', 'prepare', 'snapshot', 'offset', 'length'],
   // A folder has no commit, branch or head: its reads name the leaf by section and path alone, and pin it by `fp` or `pin`.
   'folder-list': [],
@@ -498,6 +501,14 @@ export function parseDocsApiQuery(route: DocsApiRoute, query: Readonly<Record<st
     if (!isText(commit) || !isDocsCommit(commit)) return refused('bad-commit');
     const place = parsePinPlace(query);
     return place.ok ? { ok: true, req: { route, ask: { commit, section: place.section, path: place.path } } } : place;
+  }
+  if (route === 'where') {
+    // W88 (spec 2026-12-02 section 2.2): both keys, then each value in ccd's argv order (section, path). The path also
+    // never starts with `-` (the argv boundary: ccd refuses it too, and no flag-shaped value reaches the verb).
+    if (!Object.hasOwn(query, 'section') || !Object.hasOwn(query, 'path')) return badQuery('pin-shape');
+    const place = parsePinPlace(query);
+    if (!place.ok) return place;
+    return place.path.startsWith('-') ? refused('bad-path') : { ok: true, req: { route, section: place.section, path: place.path } };
   }
   if (route === 'range') {
     const range = parseRangeQuery(query);
@@ -1206,6 +1217,10 @@ export const DOCS_LISTING_MAP_ENTRIES = 50000;
 export const DOCS_LISTING_PROVENANCE_MS = DOCS_STALE_MS;
 /** The per-node index micro-cache's lifetime (section 6.5); any refresh drops it. */
 export const DOCS_INDEX_CACHE_MS = 30000;
+/** The where micro-cache's lifetime and size (W88, spec 2026-12-02 section 2.2 and section 5): a believed answer is
+ *  served for 30 s, at most 256 answers are held, least recently used out first. A Refresh retires them by generation. */
+export const DOCS_WHERE_CACHE_MS = 30000;
+export const DOCS_WHERE_CACHE_ENTRIES = 256;
 /** The most entries the draft `fp -> size` map holds (section 6.5, section 3.12). */
 export const DOCS_DRAFT_SIZE_ENTRIES = 10000;
 /** The shortest gap between two log lines for the same refusal reason (section 3.8: "at most once a minute"). */
@@ -1334,6 +1349,7 @@ const KEY_TREE = 'tree';
 const KEY_SHOW = 'show';
 const KEY_REFRESH = 'refresh';
 const KEY_LOG = 'log';
+const KEY_WHERE = 'where';
 const KEY_RANGE = 'range';
 const KEY_PROJECT = 'project';
 const KEY_BLOB = 'blob';
@@ -1380,6 +1396,20 @@ export function docsRefreshFlightKey(node: string, project: string, branch: stri
  *  joiner, so no generation is needed. */
 export function docsLogFlightKey(node: string, project: string, ask: DocsLogAsk): string {
   return docsKey(KEY_LOG, [node, project, ask.commit, ask.section, ask.path]);
+}
+
+/** A where flight (W88): the ask's section and path, and the project's generation. Which branches carry a path changes
+ *  when a Refresh or a Fetch from origin moves a ref, so the generation is part of the key: an ask after a bump never joins
+ *  a flight begun before it, and the micro-cache (keyed by this same text) retires every answer of the project at once. */
+export function docsWhereFlightKey(node: string, project: string, section: DocSectionSlug, path: string, gen: number): string {
+  return docsKey(KEY_WHERE, [node, project, section, path, String(gen)]);
+}
+
+/** Whether a believed where answer fills the micro-cache. One that left a name's two copies uncompared (`counts.unmeasured`,
+ *  a bound that ran out or a shallow repository) is not kept: the reader's Retry on its line must ask ccd again, and a held
+ *  copy of the same answer would hand it the same line for 30 s. An older ccd omits the count, which reads as none. */
+export function docsWhereCacheable(answer: DocsWhereOk): boolean {
+  return (answer.counts.unmeasured ?? 0) === 0;
 }
 
 /** A range flight (X2 P1): the leaf's place, section, path and range pin, then the step: `prepare`, or the snapshot,
@@ -1602,6 +1632,68 @@ function logShapeOk(l: AnswerRecord): boolean {
     && typeof own(l, 'truncated') === 'boolean';
 }
 
+/** A non-negative integer count, as `docs-where`'s `counts` hold. */
+function wholeCount(v: unknown): boolean {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0;
+}
+
+/** One `docs-where` carrier (W88): `name` is bare-grammar, `served` is one of the ref view's three arms for that name (the
+ *  name under either qualified prefix, or, for `origin/<rest>`, the origin branch of the rest), so `?ref=<name>` opens
+ *  the commit it names; `commit` a sha, and `tip` and `touched` whole seconds, the second `null` when its read was not
+ *  made. */
+function whereCarrierOk(c: unknown): boolean {
+  if (!isRecord(c)) return false;
+  const name = own(c, 'name');
+  const served = own(c, 'served');
+  const commit = own(c, 'commit');
+  const touched = own(c, 'touched');
+  if (!isText(name) || !isDocsBareRef(name) || !isText(served) || !isDocsQualifiedRef(served)) return false;
+  // The ref view's own three arms for a bare name: the local branch, the origin branch, and, for `origin/<rest>` with no
+  // local branch of that whole name, the origin branch of the rest (the helper's `resolve_bare` origin/ arm).
+  const rest = name.startsWith(DOCS_ORIGIN_NAME_PREFIX) ? name.slice(DOCS_ORIGIN_NAME_PREFIX.length) : null;
+  if (served !== LOCAL_REF_PREFIX + name && served !== ORIGIN_REF_PREFIX + name
+    && (rest === null || served !== ORIGIN_REF_PREFIX + rest)) return false;
+  return isText(commit) && isDocsCommit(commit) && wholeCount(own(c, 'tip')) && (touched === null || wholeCount(touched));
+}
+
+/** The `docs-where` fields the route sends (W88, spec 2026-12-02 section 2.1): the echoed project, section and path
+ *  (their grammars; the ADAPTER holds them equal to the ask), `default` null or a qualified served ref, a commit and a
+ *  boolean, `carriers` null exactly when `skipped` is `default-carries`, never more than `DOCS_WHERE_MAX_LISTED` rows each
+ *  `whereCarrierOk`, five whole counts, and a boolean `bounded`; and, only when present, a whole `counts.unmeasured`, which
+ *  when above zero needs `bounded` true, and a boolean `shallow`. */
+function whereShapeOk(w: AnswerRecord): boolean {
+  const project = own(w, 'project');
+  const section = own(w, 'section');
+  const path = own(w, 'path');
+  if (!isText(project) || !isDocsProject(project) || !isText(section) || !isDocsSection(section)
+    || !isText(path) || !isDocsRelPath(path)) return false;
+  const def = own(w, 'default');
+  if (def !== null) {
+    if (!isRecord(def)) return false;
+    const served = own(def, 'served');
+    const commit = own(def, 'commit');
+    if (!isText(served) || !isDocsQualifiedRef(served) || !isText(commit) || !isDocsCommit(commit)
+      || typeof own(def, 'carries') !== 'boolean') return false;
+  }
+  const carriers = own(w, 'carriers');
+  const skipped = own(w, 'skipped');
+  if (skipped === 'default-carries') {
+    if (carriers !== null) return false;
+  } else if (skipped === null) {
+    if (!Array.isArray(carriers) || carriers.length > DOCS_WHERE_MAX_LISTED || !carriers.every(whereCarrierOk)) return false;
+  } else return false;
+  const counts = own(w, 'counts');
+  // `counts.unmeasured` and `shallow` are additive (W88 fix round 1): an older ccd omits them, a present one must be whole.
+  const unmeasured = isRecord(counts) ? own(counts, 'unmeasured') : undefined;
+  const shallow = own(w, 'shallow');
+  const bounded = own(w, 'bounded');
+  // An unmeasured check makes the answer bounded (fix round 2 F5): ccd's rule, believed here, so an answer that counts one
+  // and says it is not bounded is refused rather than read as a whole list.
+  return isRecord(counts) && ['refs', 'checked', 'unaddressable', 'sides', 'touched'].every((k) => wholeCount(own(counts, k)))
+    && (unmeasured === undefined || wholeCount(unmeasured)) && (shallow === undefined || typeof shallow === 'boolean')
+    && typeof bounded === 'boolean' && (unmeasured === undefined || unmeasured === 0 || bounded);
+}
+
 /** The index field W3 reads: `projects`, an array of plain objects. */
 function indexShapeOk(i: AnswerRecord): boolean {
   const projects = own(i, 'projects');
@@ -1621,6 +1713,7 @@ function indexShapeOk(i: AnswerRecord): boolean {
  *    `draft` slot (`null`, or a fingerprint or `null` and a byte count or `null`);
  * 4. `docs-index`: `projects` is an array of plain objects;
  * 5. `docs-log`: `logShapeOk`.
+ * 6. `docs-where`: `whereShapeOk`.
  * `docs-show` (check 8 ran in the adapter) and `docs-fetch` stop after 2. Takes `unknown`: this is the check that
  * makes the answer's static type true.
  */
@@ -1630,6 +1723,7 @@ export function docsAnswerShape(verb: DocsVerb, answer: unknown): { ok: true } |
   if (verb === 'docs-tree' && !treeShapeOk(answer)) return schemaFault();
   if (verb === 'docs-index' && !indexShapeOk(answer)) return schemaFault();
   if (verb === 'docs-log' && !logShapeOk(answer)) return schemaFault();
+  if (verb === 'docs-where' && !whereShapeOk(answer)) return schemaFault();
   return { ok: true };
 }
 

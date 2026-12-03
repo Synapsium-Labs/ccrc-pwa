@@ -18,7 +18,7 @@ export function SessionSection({ view }: { view: SessionHeaderView }): ReactNode
   if (!sessionSectionShows(view)) return null;
   const details = headerChip(view, 'details');
   return (
-    <InspectorSection id="session" title="Session">
+    <InspectorSection id="session" title="Session" fold="session">
       <div className="insp-session-facts">
         <SessionFactChips view={view} />
         {details !== undefined && <SessionDetails facts={details.facts} coordination={details.coordination} />}

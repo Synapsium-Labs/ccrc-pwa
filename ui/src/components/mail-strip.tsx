@@ -283,22 +283,134 @@ function statusArm(item: MailSummary, held: { gate: string; forMs: number } | nu
   return isBlocked(item) ? 'blocked' : null;
 }
 
+/** THE MARKS over EVERY delivery: `parked` (or, with none parked, `blocked`) and `held N`. ONE renderer, drawn in the
+ *  head of this strip and beside the Mail count of the overview card, folded or open (desktop polish wave 221, review 4681 F1), so
+ *  the two can never say different things. A word each, with its title; the host styles them. Nothing when there is
+ *  nothing to mark. `now` as `MailStrip`'s: a host that draws the marks and the rows passes the one clock it hands the
+ *  rows (review 4694 F4), and given one the marks start no timer of their own. */
+export function MailMarks({ mail, now: nowProp }: { mail: readonly MailSummary[]; now?: number }): ReactNode {
+  const tick = useNow(30_000, nowProp === undefined);
+  const now = nowProp ?? tick;
+  const parked = mail.some(isParked);
+  const heldCount = mail.filter((item) => statusArm(item, heldGate(item, now)) === 'held').length;
+  return (
+    <>
+      {/* THE STRIP OPENS CLOSED, and the card's Mail starts folded, so a flag that only exists in the expanded rows is
+          invisible in the state the operator is actually in. */}
+      {parked && (
+        <span className="mail-strip-blocked-mark mail-strip-parked-mark" title="A message is parked — this session's input box would not take it. It lands when the box is submitted or cleared.">
+          parked
+        </span>
+      )}
+      {!parked && mail.some(isBlocked) && (
+        <span className="mail-strip-blocked-mark" title="A message can't be delivered — this session's input box has unsent text.">
+          blocked
+        </span>
+      )}
+      {/* Same argument as the blocked mark directly above, for the same
+          reason: the strip OPENS CLOSED, so a gate named only in an
+          expanded row is invisible in the state the operator is in. It is a
+          COUNT and not a reason — the reason is per-row and there may be
+          more than one, and picking one to promote would be the console
+          choosing which of two true things to say. The space before it keeps
+          two marks two words in an accessible name. */}
+      {heldCount > 0 && (
+        <>
+          {' '}
+          <span
+            className="mail-strip-held-mark"
+            title={heldCount === 1
+              ? 'One gate has been holding a message for a while. Open the strip for which, and how long.'
+              : `${heldCount} messages are each being held at a gate. Open the strip for which, and how long.`}
+          >
+            held {heldCount}
+          </span>
+        </>
+      )}
+    </>
+  );
+}
+
 /** `now` is injectable for the same reason `heldGate` takes it rather than
  *  reading the clock: three thresholds compared against `Date.now()` are not
  *  testable at a fixed epoch otherwise. The hook is called UNCONDITIONALLY and
  *  overridden after — a hook behind a `??` would be a hook behind a condition,
  *  which React forbids and which no test would catch until the prop was used. */
-export function MailStrip({ mail, now: nowProp }: { mail: MailSummary[]; now?: number }): ReactNode {
+export function MailStrip({ mail, now: nowProp, rowsOnly = false }: {
+  mail: MailSummary[];
+  now?: number;
+  /** The overview card's strip (desktop polish wave 221): every row drawn, open, with no head of its own, because the
+   *  card's section heading is the one fold over mail, and it draws `MailMarks` (review 4681 F1); each row leads with the
+   *  mail icon (A3) and carries its one-line text as its `title`, for a row the card cuts with an ellipsis; no height
+   *  cap and no inner scroll, so the card scrolls as a whole (A5, `mail-strip.css`). No row is left out, so every row's
+   *  own status line says which delivery a mark means. Absent (the chat's strip), the strip is exactly as it was: a head,
+   *  closed by default, its marks over every delivery, no row icon, no row titles, its height capped. */
+  rowsOnly?: boolean;
+}): ReactNode {
   // 30s, matching FleetHostBanner: the coarsest span `elapsedWords` prints is
   // a minute, so a faster tick would re-render without ever changing a word.
-  const tick = useNow(30_000);
+  // Given a `now` (the card's Mail section hands its one clock to the rows and
+  // the heading's marks, review 4694 F4), the strip starts no timer of its own.
+  const tick = useNow(30_000, nowProp === undefined);
   const now = nowProp ?? tick;
   if (mail.length === 0) return null;
 
   const newest = [...mail].sort((a, b) => b.at - a.at)[0]!;
   const held = mail.map((item) => heldGate(item, now));
   const arm = mail.map((item, i) => statusArm(item, held[i]!));
-  const heldCount = arm.filter((a) => a === 'held').length;
+
+  const rows = mail.map((item, i) => (
+    <li
+      key={item.id}
+      className="mail-strip-row"
+      data-state={item.state}
+      title={rowsOnly ? `${item.fromId} · ${item.kind} · ${item.subject}` : undefined}
+    >
+      {rowsOnly && <span className="mail-strip-icon" aria-hidden="true"><Icon name="mail" /></span>}
+      <span className="mail-strip-from">{item.fromId}</span>
+      <span className="mail-strip-kind">{item.kind}</span>
+      <span className="mail-strip-subject">{item.subject}</span>
+      {/* ONE status line per row, and `statusArm` — not this JSX — is
+          where the precedence lives, so the head's count and the row's
+          line cannot drift apart. Reading the arm here rather than
+          re-deciding it is the whole point. A rejected delivery is
+          terminal and says so; a queued-but-blocked one is still being
+          retried and says how much room is left. Rendering both would
+          state two different fates for one message. */}
+      {arm[i] === 'abandoned' ? (
+        <span className="mail-strip-abandoned" title="The delivery lane gave up retrying this before it was acked.">
+          undeliverable — act on it directly
+        </span>
+      ) : arm[i] === 'parked' ? (
+        <span className="mail-strip-blocked mail-strip-parked" title="Parked, not lost: the lane retries it and delivers it the moment this session's input box changes. It is rejected only after 24 h parked.">
+          parked — this session's input box would not take it; it lands when the box is submitted or cleared
+        </span>
+      ) : arm[i] === 'blocked' ? (
+        <span className="mail-strip-blocked" title="The lane is still retrying. Clear this session's input box and it will land.">
+          {blockedLine(item)}
+        </span>
+      ) : arm[i] === 'held' ? (
+        <span className="mail-strip-held" title="Nothing has failed. The delivery lane keeps re-offering this message and one gate keeps declining it.">
+          {heldLine(held[i]!)}
+        </span>
+      ) : null}
+      {/* Artifacts are PATHS, never payloads (spec §1) — so they render
+          as paths, in the machine's voice, and nothing here fetches one. */}
+      {item.artifacts.length > 0 && (
+        <ul className="mail-strip-artifacts">
+          {item.artifacts.map((p) => <li key={p}>{p}</li>)}
+        </ul>
+      )}
+    </li>
+  ));
+
+  if (rowsOnly) {
+    return (
+      <section className="mail-strip mail-strip--open mail-strip--rows" aria-label="Mail">
+        <ol className="mail-strip-rows">{rows}</ol>
+      </section>
+    );
+  }
 
   return (
     <CollapsibleStrip
@@ -309,77 +421,9 @@ export function MailStrip({ mail, now: nowProp }: { mail: MailSummary[]; now?: n
       headline={newest.subject}
       count={mail.length}
       summary={summarizeMail(mail)}
-      marks={
-        <>
-          {/* THE STRIP OPENS CLOSED, so a flag that only exists in the expanded
-              rows is invisible in the state the operator is actually in. */}
-          {mail.some(isParked) && (
-            <span className="mail-strip-blocked-mark mail-strip-parked-mark" title="A message is parked — this session's input box would not take it. It lands when the box is submitted or cleared.">
-              parked
-            </span>
-          )}
-          {!mail.some(isParked) && mail.some(isBlocked) && (
-            <span className="mail-strip-blocked-mark" title="A message can't be delivered — this session's input box has unsent text.">
-              blocked
-            </span>
-          )}
-          {/* Same argument as the blocked mark directly above, for the same
-              reason: the strip OPENS CLOSED, so a gate named only in an
-              expanded row is invisible in the state the operator is in. It is a
-              COUNT and not a reason — the reason is per-row and there may be
-              more than one, and picking one to promote would be the console
-              choosing which of two true things to say. */}
-          {heldCount > 0 && (
-            <span
-              className="mail-strip-held-mark"
-              title={heldCount === 1
-                ? 'One gate has been holding a message for a while. Open the strip for which, and how long.'
-                : `${heldCount} messages are each being held at a gate. Open the strip for which, and how long.`}
-            >
-              held {heldCount}
-            </span>
-          )}
-        </>
-      }
+      marks={<MailMarks mail={mail} now={now} />}
     >
-      {mail.map((item, i) => (
-        <li key={item.id} className="mail-strip-row" data-state={item.state}>
-          <span className="mail-strip-from">{item.fromId}</span>
-          <span className="mail-strip-kind">{item.kind}</span>
-          <span className="mail-strip-subject">{item.subject}</span>
-          {/* ONE status line per row, and `statusArm` — not this JSX — is
-              where the precedence lives, so the head's count and the row's
-              line cannot drift apart. Reading the arm here rather than
-              re-deciding it is the whole point. A rejected delivery is
-              terminal and says so; a queued-but-blocked one is still being
-              retried and says how much room is left. Rendering both would
-              state two different fates for one message. */}
-          {arm[i] === 'abandoned' ? (
-            <span className="mail-strip-abandoned" title="The delivery lane gave up retrying this before it was acked.">
-              undeliverable — act on it directly
-            </span>
-          ) : arm[i] === 'parked' ? (
-            <span className="mail-strip-blocked mail-strip-parked" title="Parked, not lost: the lane retries it and delivers it the moment this session's input box changes. It is rejected only after 24 h parked.">
-              parked — this session's input box would not take it; it lands when the box is submitted or cleared
-            </span>
-          ) : arm[i] === 'blocked' ? (
-            <span className="mail-strip-blocked" title="The lane is still retrying. Clear this session's input box and it will land.">
-              {blockedLine(item)}
-            </span>
-          ) : arm[i] === 'held' ? (
-            <span className="mail-strip-held" title="Nothing has failed. The delivery lane keeps re-offering this message and one gate keeps declining it.">
-              {heldLine(held[i]!)}
-            </span>
-          ) : null}
-          {/* Artifacts are PATHS, never payloads (spec §1) — so they render
-              as paths, in the machine's voice, and nothing here fetches one. */}
-          {item.artifacts.length > 0 && (
-            <ul className="mail-strip-artifacts">
-              {item.artifacts.map((p) => <li key={p}>{p}</li>)}
-            </ul>
-          )}
-        </li>
-      ))}
+      {rows}
     </CollapsibleStrip>
   );
 }

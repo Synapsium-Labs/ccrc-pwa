@@ -1222,7 +1222,9 @@ describe('8. the closed scope census', () => {
       ['disposition', /disposition/i, ['pwa/src/fleet/delegationWords.ts']],
       // Delegation wave 5 PR10, fix round 1 (F5, D-8097): the door word `carrier-behind`, a key of the words module's refusal
       // table; no string the module makes public says it.
-      ['carrier', /\bcarrier\w*/i, ['pwa/src/fleet/AccountPoolSheet.tsx', 'pwa/src/fleet/delegationWords.ts']],
+      // Docs reader wave 88 (D-9269's verb): `branchFallback.ts` reads the docs-where answer's `carriers` field, the branches that
+      // carry a document's path. It is no part of the delegation broker; the screen names none of it.
+      ['carrier', /\bcarrier\w*/i, ['pwa/src/fleet/AccountPoolSheet.tsx', 'pwa/src/fleet/delegationWords.ts', 'pwa/src/docs/branchFallback.ts']],
       // `heldByRowsWords.ts` joined it with cleanup un-wedge R2 (D-8000): its one reader reads R2's `coord.cleanupHeldBy` wire
       // field, the cleanup lanes' held-by answer. It is no part of the delegation broker.
       ['cleanup', /\bcleanup[A-Z]\w*/, ['pwa/src/fleet/SessionMeta.tsx', 'pwa/src/fleet/heldByRowsWords.ts']],

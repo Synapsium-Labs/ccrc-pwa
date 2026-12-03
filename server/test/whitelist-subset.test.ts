@@ -429,7 +429,7 @@ describe('layer 3 — the list never drifts wider than the code', () => {
   it('docs verbs are grantable ONLY with their flag, one grant each, and both docs-show builders cross it', () => {
     const GRANTS: readonly (readonly [verb: string, flag: string])[] = [
       ['docs-index', '--all'], ['docs-tree', '--project'], ['docs-show', '--project'], ['docs-fetch', '--project'],
-      ['docs-log', '--project'], ['docs-show-range', '--project'],
+      ['docs-log', '--project'], ['docs-where', '--project'], ['docs-show-range', '--project'],
     ];
     for (const [verb, flag] of GRANTS) {
       expect(EXEC_WHITELIST.ccd.filter((p) => p[0] === verb), `exactly one ${verb} grant, on ${flag}`)
@@ -453,6 +453,8 @@ describe('layer 3 — the list never drifts wider than the code', () => {
     // The history verb's 8-token argv, as the builder writes it.
     expect(isExecAllowed('ccd', [...CCD_ARGV.docsLog('demo', 'a'.repeat(40), 'specs', 'a.md')])).toBe(true);
     expect(isExecAllowed('ccd', ['docs-log', '--all'])).toBe(false);
+    expect(isExecAllowed('ccd', [...CCD_ARGV.docsWhere('demo', 'specs', 'a.md')])).toBe(true);
+    expect(isExecAllowed('ccd', ['docs-where', '--all'])).toBe(false);
     // The range verb's one grant reaches all four argv shapes its one builder writes (X2 P1.2).
     expect(isExecAllowed('ccd', ['docs-show-range', '--all'])).toBe(false);
     for (const argv of RANGE_SHAPES) expect(isExecAllowed('ccd', [...argv]), argv.join(' ')).toBe(true);
@@ -731,6 +733,8 @@ describe('layer 2c — exact argv, not just prefix compliance (mutation-sweep fi
                     '--section', 'plans', '--path', 'b.md', '--fingerprint', 'c'.repeat(64), '--max-bytes', '2097152'],
     docsFetch: ['docs-fetch', '--project', 'demo'],
     docsLog: ['docs-log', '--project', 'demo', '--commit', 'a'.repeat(40), '--section', 'specs', '--path', 'a.md'],
+    // W88: the branch lookup, six tokens after the verb, one grant on `--project`.
+    docsWhere: ['docs-where', '--project', 'demo', '--section', 'specs', '--path', 'a.md'],
     // X2 P1.2: the committed prepare, 11 tokens after the verb; the other three shapes are pinned below.
     docsShowRange: ['docs-show-range', '--project', 'demo', '--commit', 'a'.repeat(40), '--section', 'specs', '--path', 'a.md',
                     '--pin', `blob:${'d'.repeat(40)}`, '--prepare'],

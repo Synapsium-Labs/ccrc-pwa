@@ -454,8 +454,11 @@ describe('the column (B3)', () => {
     expect(strips(), 'phone').toEqual({ task: 1, mail: 1 });
     expect(card(), 'no card on a phone until the handle opens its sheet').toBeNull();
     cleanup();
-    // At a column the card holds them, once: the strips are nowhere else.
+    // At a column the card holds them, once: the strips are nowhere else. Mail starts folded (wave H, D10): its heading
+    // holds the count, and opening it draws the strip.
     open(1920, 1400);
+    expect(document.querySelectorAll('.mail-strip'), 'folded: not drawn at all').toHaveLength(0);
+    fireEvent.click(within(card()!).getByRole('button', { name: 'Mail 1' }));
     expect(within(card()!).getByText('rebase before you start?')).toBeInTheDocument();
     expect(document.querySelectorAll('.mail-strip')).toHaveLength(1);
   });
@@ -576,7 +579,7 @@ describe('the command and the button (B2)', () => {
 describe('Refined places no inspector (B3, F2)', () => {
   it("Refined's frame draws no inspector at 1920: no aside, no data-inspector, the card in the main landmark", () => {
     open(1920, 1400);
-    expect(document.querySelector('.ref-inspector')).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'Inspector' })).toBeNull();
     expect(document.querySelector('.app-shell')!.hasAttribute('data-inspector')).toBe(false);
     expect(document.querySelector('aside')).toBeNull();
     expect(document.querySelector('main#content #overview')).not.toBeNull();
@@ -810,5 +813,102 @@ describe('the sheet (C2)', () => {
     act(() => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
     expect(sheet()).toBeNull();
     expect(document.activeElement, 'the handle, never the body').toBe(foot());
+  });
+});
+
+// Wave H (spec §2.7): what the card's CSS says, pinned as written, because jsdom applies no hover, no media query and no
+// layout. RED FIRST, and what each case catches:
+//   a chevron always shown with a mouse, or hidden on a touch screen ........ "the chevron shows on hover and focus…"
+//   a chevron hidden by display (the heading moves when it appears) ........ the same case
+//   a section that opens or folds with an animation ......................... "no section folds with an animation"
+describe("the card's CSS (wave H)", () => {
+  const css = readFileSync(path.join(import.meta.dirname, '..', 'src/inspector/overview.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  /** Each rule's selector list (whitespace folded) and body, in order; a rule inside an at-rule carries its prelude. */
+  const rules = (): { at: string; sel: string; body: string }[] => {
+    const out: { at: string; sel: string; body: string }[] = [];
+    const walk = (text: string, at: string): void => {
+      let i = 0;
+      while (i < text.length) {
+        const open = text.indexOf('{', i);
+        if (open === -1) return;
+        const head = text.slice(i, open).trim().replace(/\s+/g, ' ');
+        let depth = 1;
+        let j = open + 1;
+        while (j < text.length && depth > 0) {
+          if (text[j] === '{') depth += 1;
+          else if (text[j] === '}') depth -= 1;
+          j += 1;
+        }
+        const body = text.slice(open + 1, j - 1);
+        if (head.startsWith('@')) walk(body, head);
+        else out.push({ at, sel: head, body: body.replace(/\s+/g, ' ').trim() });
+        i = j;
+      }
+    };
+    walk(css, '');
+    return out;
+  };
+  const visibilityOf = (sel: string, at = ''): string | undefined => rules()
+    .filter((r) => r.at === at && r.sel.split(',').map((s) => s.trim()).includes(sel))
+    .map((r) => /visibility:\s*([a-z]+)/.exec(r.body)?.[1])
+    .find((v) => v !== undefined);
+
+  it('the chevron shows on hover and focus with a fine pointer, and always with a coarse one; hidden by visibility', () => {
+    expect(visibilityOf('.overview .insp-fold .insp-fold-chevron'), 'hidden at rest').toBe('hidden');
+    expect(visibilityOf('.overview .insp-fold:hover .insp-fold-chevron', '@media (hover: hover)'), 'on hover').toBe('visible');
+    expect(visibilityOf('.overview .insp-fold:focus-visible .insp-fold-chevron'), 'on keyboard focus').toBe('visible');
+    expect(visibilityOf('.overview .insp-fold .insp-fold-chevron', '@media (hover: none), (pointer: coarse)'), 'touch').toBe('visible');
+    // Never `display: none`: the heading would move when the chevron appears.
+    for (const r of rules().filter((x) => x.sel.includes('insp-fold-chevron'))) expect(r.body, r.sel).not.toMatch(/display:\s*none/);
+  });
+
+  it('no section folds or opens with an animation', () => {
+    expect(css).not.toMatch(/\b(transition|animation)\b/);
+  });
+
+  // Tasks H3 and H4. RED FIRST, and what each case catches:
+  //   a list row that wraps instead of one line cut with an ellipsis ......... "a list row is one line…"
+  //   a door row with no highlight under the pointer or on keyboard focus .... "a door row takes a rounded highlight…"
+  //   one line after the doors only, or none between the sections ............ "a hairline between every section…"
+  //   a card at a desk with square corners, no edge, or no inset ............. "at a desk the card is a panel…"
+  const bodyOf = (sel: string, at = ''): string => rules()
+    .filter((r) => r.at === at && r.sel.split(',').map((s) => s.trim()).includes(sel))
+    .map((r) => r.body).join(' ');
+  const oneLine = (body: string): boolean => /white-space:\s*nowrap/.test(body) && /text-overflow:\s*ellipsis/.test(body)
+    && /overflow:\s*hidden/.test(body);
+
+  it('a list row is one line cut with an ellipsis: a door label, a task subject, a mail subject, a helper label', () => {
+    for (const sel of ['.overview .insp-row-label', '.overview .insp-task-subject', '.overview .mail-strip--rows .mail-strip-subject',
+      '.overview .helpers-strip .helper-what']) {
+      expect(oneLine(bodyOf(sel)), sel).toBe(true);
+    }
+  });
+
+  it('a door row takes a rounded highlight under the pointer and on keyboard focus, its ink beside its ground', () => {
+    for (const [sel, at] of [['.overview .insp-doors .insp-link:not(:disabled):hover', '@media (hover: hover)'],
+      ['.overview .insp-doors .insp-link:focus-visible', '']] as const) {
+      expect(bodyOf(sel, at), sel).toMatch(/background:\s*var\(--bg-hover\)/);
+      expect(bodyOf(sel, at), sel).toMatch(/color:\s*var\(--ink-primary\)/);
+    }
+    expect(bodyOf('.overview .insp-doors .insp-link')).toMatch(/border-radius:\s*var\(--r-md\)/);
+    expect(bodyOf('.overview .insp-doors .insp-link')).toMatch(/text-decoration:\s*none/);
+  });
+
+  it('a hairline between every section, and no other line after the doors', () => {
+    expect(bodyOf('.overview .insp-section + .insp-section')).toMatch(/border-top:\s*1px solid var\(--edge-subtle\)/);
+    expect(rules().filter((r) => /data-section=.overview.\]/.test(r.sel) && /border/.test(r.body))).toEqual([]);
+  });
+
+  it('at a desk the card is a panel: rounded, a subtle edge, inset by the spacing scale, as a column and as a float', () => {
+    for (const sel of ['.overview--column', '.overview--float']) {
+      const body = bodyOf(sel);
+      expect(body, sel).toMatch(/border:\s*1px solid var\(--edge-subtle\)/);
+      expect(body, sel).toMatch(/border-radius:\s*var\(--r-lg\)/);
+    }
+    expect(bodyOf('.overview--column')).toMatch(/margin:\s*var\(--sp-3\)/);
+    // Inset inside the column's 320 px track, so the chat's box beside it does not move.
+    expect(bodyOf('.overview--column')).toMatch(/width:\s*calc\(320px - 2 \* var\(--sp-3\)\)/);
+    expect(bodyOf('.overview--float')).toMatch(/right:\s*var\(--sp-3\)/);
+    expect(bodyOf('.overview--float')).toMatch(/top:\s*calc\(var\(--session-head-h\) \+ var\(--sp-3\)\)/);
   });
 });

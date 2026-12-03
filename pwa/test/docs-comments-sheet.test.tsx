@@ -12,7 +12,7 @@ import type { ReactNode } from 'react';
 import { DocComments, DocCommentsMount } from '../src/docs/comments/DocComments';
 import type { FileSlot } from '../src/docs/useDocsVisit';
 import { UNREACHABLE } from '../src/docs/comments/commentWire';
-import { draftKey } from '../src/docs/comments/commentWords';
+import { COMMENT_TEXT, draftKey } from '../src/docs/comments/commentWords';
 
 const COMMIT = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 const PIN: DocPin = { kind: 'committed', commit: COMMIT, servedRef: 'refs/heads/main', section: 'specs', path: 'a.md' };
@@ -244,10 +244,10 @@ describe('a send, a refusal and a retry', () => {
     const status = screen.getByRole('status');
     expect(status.textContent).toContain('The document changed since you opened it. Open it again to comment.');
     expect(status.textContent).toContain('Nothing was sent; your text is kept.');
-    const key = draftKey(PIN, 5, 5);
-    const saved = JSON.parse(window.sessionStorage.getItem(key) ?? 'null') as { requestId: string; text: string };
+    const key = draftKey(PIN);
+    const saved = JSON.parse(window.sessionStorage.getItem(key) ?? 'null') as { attempt: { requestId: string }; text: string };
     expect(saved.text).toBe('my words');
-    expect(saved.requestId).toBe((send.mock.calls[0]![0] as { requestId: string }).requestId);
+    expect(saved.attempt.requestId).toBe((send.mock.calls[0]![0] as { requestId: string }).requestId);
     expect(window.sessionStorage.length).toBe(1);
     await act(async () => { fireEvent.click(sendButton()); });
     expect(window.sessionStorage.getItem(key)).toBeNull();
@@ -261,7 +261,7 @@ describe('a send, a refusal and a retry', () => {
     type('my words');
     await act(async () => { fireEvent.click(sendButton()); });
     expect(textArea().value).toBe('my words');
-    expect(window.sessionStorage.getItem(draftKey(PIN, 5, 5))).not.toBeNull();
+    expect(window.sessionStorage.getItem(draftKey(PIN))).not.toBeNull();
   });
   it.each(['unreachable', 'unreadable'])('tells a %s send as unknown, never as "nothing was sent" (review of SC4.2, F1)', async (word) => {
     send.mockResolvedValueOnce({ ok: false, word });
@@ -318,6 +318,33 @@ describe('a send, a refusal and a retry', () => {
     type('same words, edited');
     expect(screen.queryByText(/may be a second comment/)).toBeNull();
   });
+  it('keeps the warning after a later edited send the server refused (F1)', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'unreachable' }).mockResolvedValueOnce({ ok: false, word: 'too-many' });
+    await openComposer('plan');
+    type('same words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    type('same words, edited');
+    expect(screen.getByText(COMMENT_TEXT.maybeSecond)).toBeTruthy();
+    await act(async () => { fireEvent.click(sendButton()); });
+    expect(screen.getByRole('status').textContent ?? '').toContain('Nothing was sent');
+    type('same words, edited again');
+    expect(screen.getByText(COMMENT_TEXT.maybeSecond)).toBeTruthy();
+  });
+  it('keeps the warning when the composer is closed and opened again on the section (F2)', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'unreachable' });
+    await openComposer('plan');
+    type('same words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    fireEvent.keyDown(textArea(), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByText('Comment on this section')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    await screen.findByText('Comment on this section');
+    await settle();
+    expect(textArea().value).toBe('same words');
+    expect(screen.queryByText(COMMENT_TEXT.maybeSecond)).toBeNull();
+    type('same words, edited');
+    expect(screen.getByText(COMMENT_TEXT.maybeSecond)).toBeTruthy();
+  });
   it('asks the destination again on owner-changed', async () => {
     send.mockResolvedValueOnce({ ok: false, word: 'owner-changed' });
     await openComposer('plan');
@@ -369,6 +396,61 @@ describe('a send, a refusal and a retry', () => {
     expect(calls).toHaveLength(2);
     expect(calls[1]!.pin).toEqual(PIN);
     expect(calls[1]!.requestId).toBe(calls[0]!.requestId);
+  });
+  it('offers Check again when the destination asked again fails, and Send comes back when it answers (SC5.0d)', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'owner-changed' });
+    await openComposer('plan');
+    dest.mockResolvedValueOnce(UNREACHABLE);
+    type('my words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    await settle();
+    expect(sendButton().disabled).toBe(true);
+    const again = within(screen.getByRole('dialog')).getByRole('button', { name: 'Check again' });
+    dest.mockResolvedValueOnce(DEST);
+    await act(async () => { fireEvent.click(again); });
+    await settle();
+    expect(sendButton().disabled).toBe(false);
+    expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Check again' })).toBeNull();
+    expect(textArea().value).toBe('my words');
+  });
+  it('shows no Check again while the destination is ready, or while it is being asked (SC5.0d)', async () => {
+    send.mockResolvedValueOnce({ ok: false, word: 'owner-changed' });
+    await openComposer('plan');
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
+    dest.mockReturnValueOnce(new Promise(() => {}));
+    type('my words');
+    await act(async () => { fireEvent.click(sendButton()); });
+    await settle();
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
+  });
+  it('does not ask again, nor turn Send off, for a pin that moved only in its commit (SC5.0d)', async () => {
+    const view = mount('plan');
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    await screen.findByText('Comment on this section');
+    await settle();
+    type('my words');
+    const asked = dest.mock.calls.length;
+    const moved: DocPin = { ...PIN, commit: 'b'.repeat(40) } as DocPin;
+    view.rerender(<div onKeyDown={parentKey}><DocComments project="project-a" pin={moved} source={'# Intro\n\n## Plan\n'} place="plan" open /></div>);
+    await settle();
+    expect(dest.mock.calls.length).toBe(asked);
+    expect(sendButton().disabled).toBe(false);
+  });
+  it('keeps the composer asking while the destination of a moved pin is asked (SC5.0c)', async () => {
+    const view = mount('plan');
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    await screen.findByText('Comment on this section');
+    await settle();
+    type('my words');
+    expect(sendButton().disabled).toBe(false);
+    dest.mockReturnValueOnce(new Promise(() => {}));
+    const other: DocPin = { ...PIN, servedRef: 'refs/heads/other' } as DocPin;
+    view.rerender(<div onKeyDown={parentKey}><DocComments project="project-a" pin={other} source={'# Intro\n\n## Plan\n'} place="plan" open /></div>);
+    await settle();
+    expect(sendButton().disabled).toBe(true);
+    expect(within(screen.getByRole('dialog')).getByText('Checking who receives comments…')).toBeTruthy();
   });
   it('turns Send off with the reason when the destination asked again after owner-changed has none (review of SC4.2, M2)', async () => {
     send.mockResolvedValueOnce({ ok: false, word: 'owner-changed' });
@@ -432,11 +514,340 @@ describe('a send, a refusal and a retry', () => {
   });
   it('restores a saved draft, its text and its request id, on open', async () => {
     const id = 'AAAAAAAAAAAAAAAAAAAAAA';
-    window.sessionStorage.setItem(draftKey(PIN, 5, 5), JSON.stringify({ requestId: id, text: 'kept from before' }));
+    const lines = { line: 5, lineEnd: 5 };
+    window.sessionStorage.setItem(draftKey(PIN), JSON.stringify({ text: 'kept from before', lines, attempt: { requestId: id, text: 'kept from before', lines }, unknown: [] }));
     await openComposer('plan');
     expect(textArea().value).toBe('kept from before');
     await act(async () => { fireEvent.click(sendButton()); });
     expect((send.mock.calls[0]![0] as { requestId: string }).requestId).toBe(id);
+  });
+  describe('the text is kept while it is typed (SC5.4)', () => {
+    const reopen = async (): Promise<void> => {
+      fireEvent.keyDown(textArea(), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByText('Comment on this section')).toBeNull());
+      fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+      await screen.findByText('Comment on this section');
+      await settle();
+    };
+    it('keeps text typed with no section, and Send stays off until one is picked (a)', async () => {
+      await openComposer();
+      type('words with no section');
+      await reopen();
+      expect(textArea().value).toBe('words with no section');
+      expect(sectionSelect().value).toBe('');
+      expect(sendButton().disabled).toBe(true);
+      fireEvent.change(sectionSelect(), { target: { value: '5-5' } });
+      expect(sendButton().disabled).toBe(false);
+    });
+    it('keeps the text and the section across a close and reopen (b)', async () => {
+      await openComposer('plan');
+      fireEvent.change(sectionSelect(), { target: { value: '1-1' } });
+      type('on the intro');
+      await reopen();
+      expect(textArea().value).toBe('on the intro');
+      expect(sectionSelect().value).toBe('1-1');
+    });
+    it('opens empty on another version of the document (c)', async () => {
+      const view = mount('plan');
+      await settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+      await screen.findByText('Comment on this section');
+      await settle();
+      type('for the first version');
+      fireEvent.keyDown(textArea(), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByText('Comment on this section')).toBeNull());
+      const moved: DocPin = { ...PIN, commit: 'b'.repeat(40) } as DocPin;
+      view.rerender(<div onKeyDown={parentKey}><DocComments project="project-a" pin={moved} source={'# Intro\n\n## Plan\n'} place="plan" open /></div>);
+      await settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+      await screen.findByText('Comment on this section');
+      await settle();
+      expect(textArea().value).toBe('');
+    });
+    it('opens empty after an accepted send, and the key is gone (d)', async () => {
+      await openComposer('plan');
+      type('sent words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      expect(window.sessionStorage.getItem(draftKey(PIN))).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(screen.queryByText('Comment on this section')).toBeNull());
+      fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+      await screen.findByText('Comment on this section');
+      await settle();
+      expect(textArea().value).toBe('');
+      expect(window.sessionStorage.getItem(draftKey(PIN))).toBeNull();
+    });
+    it('reuses the request id after an unknown outcome, a close and a reopen (e)', async () => {
+      send.mockResolvedValueOnce({ ok: false, word: 'unreachable' });
+      await openComposer('plan');
+      type('same words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      await reopen();
+      await act(async () => { fireEvent.click(sendButton()); });
+      const ids = send.mock.calls.map((c: unknown[]) => (c[0] as { requestId: string }).requestId);
+      expect(ids).toHaveLength(2);
+      expect(ids[1]).toBe(ids[0]);
+    });
+    it('removes the key when the text is emptied with no send behind it (f)', async () => {
+      await openComposer('plan');
+      type('a few words');
+      expect(window.sessionStorage.getItem(draftKey(PIN))).not.toBeNull();
+      type('');
+      expect(window.sessionStorage.getItem(draftKey(PIN))).toBeNull();
+    });
+    it('lets the restored section win over the page\'s place, says so, and goes where the reader then chooses (g)', async () => {
+      const lines = { line: 5, lineEnd: 5 };
+      window.sessionStorage.setItem(draftKey(PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [] }));
+      await openComposer('intro');
+      expect(sectionSelect().value).toBe('5-5');
+      expect(textArea().value).toBe('kept words');
+      expect(screen.getByText(COMMENT_TEXT.draftSection)).toBeTruthy();
+      fireEvent.change(sectionSelect(), { target: { value: '1-1' } });
+      expect(screen.queryByText(COMMENT_TEXT.draftSection)).toBeNull();
+      expect(textArea().value).toBe('kept words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      expect((send.mock.calls[0]![0] as { section: { line: number } }).section.line).toBe(1);
+    });
+    it('does not say it when the restored section is the page\'s place', async () => {
+      const lines = { line: 5, lineEnd: 5 };
+      window.sessionStorage.setItem(draftKey(PIN), JSON.stringify({ text: 'kept words', lines, attempt: null, unknown: [] }));
+      await openComposer('plan');
+      expect(screen.queryByText(COMMENT_TEXT.draftSection)).toBeNull();
+    });
+    it('types and sends with a store that throws on every call (h)', async () => {
+      const boom = (): never => { throw new Error('denied'); };
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(boom);
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(boom);
+      vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(boom);
+      await openComposer('plan');
+      type('words in a broken store');
+      await act(async () => { fireEvent.click(sendButton()); });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect((send.mock.calls[0]![0] as { text: string }).text).toBe('words in a broken store');
+      expect(screen.getByRole('status').textContent).toContain('Queued: sent to lane-a.');
+    });
+  });
+  describe('a send still out when the composer closes or the page reloads (review of SC5, F1 with A2)', () => {
+    type Answer = { ok: true; value: DocCommentReceipt } | { ok: false; word: string };
+    /** Makes the next send wait for the answer this hands back. */
+    const hold = (): { answer: (a: Answer) => Promise<void> } => {
+      let resolve: (a: Answer) => void = () => {};
+      send.mockImplementationOnce(() => new Promise<Answer>((r) => { resolve = r; }));
+      return { answer: async (a) => { await act(async () => { resolve(a); await new Promise((r) => setTimeout(r, 0)); }); } };
+    };
+    const close = async (): Promise<void> => {
+      fireEvent.keyDown(textArea(), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByText('Comment on this section')).toBeNull());
+    };
+    const reopen = async (): Promise<void> => {
+      await close();
+      fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+      await screen.findByText('Comment on this section');
+      await settle();
+    };
+    const stored = (): { text: string; attempt: { requestId: string; text: string } | null; unknown: { text: string; key: string; requestId?: string }[] } =>
+      JSON.parse(window.sessionStorage.getItem(draftKey(PIN)) ?? 'null') as never;
+    const ids = (): string[] => send.mock.calls.map((c: unknown[]) => (c[0] as { requestId: string }).requestId);
+
+    it('after a close mid-send, an unedited Send reuses the id and says nothing of a second comment (i)', async () => {
+      hold();
+      await openComposer('plan');
+      type('same words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      await reopen();
+      expect(textArea().value).toBe('same words');
+      expect(screen.queryByText(COMMENT_TEXT.maybeSecond)).toBeNull();
+      expect(sendButton().disabled).toBe(false);
+      await act(async () => { fireEvent.click(sendButton()); });
+      expect(ids()).toHaveLength(2);
+      expect(ids()[1]).toBe(ids()[0]);
+    });
+    it('after a close mid-send, an edited text says it may be a second comment (ii)', async () => {
+      hold();
+      await openComposer('plan');
+      type('same words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      await reopen();
+      expect(screen.queryByText(COMMENT_TEXT.maybeSecond)).toBeNull();
+      type('same words, edited');
+      expect(screen.getByText(COMMENT_TEXT.maybeSecond)).toBeTruthy();
+    });
+    it('after a reload mid-send, the stored draft holds the attempt and the unknown send, and a fresh page reuses the id (iii)', async () => {
+      hold();
+      await openComposer('plan');
+      type('same words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      cleanup();
+      const s = stored();
+      expect(s.attempt?.requestId).toBe(ids()[0]);
+      expect(s.attempt?.text).toBe('same words');
+      expect(s.unknown).toEqual([{ text: 'same words', key: '5-5', requestId: ids()[0] }]);
+      await openComposer('plan');
+      expect(screen.queryByText(COMMENT_TEXT.maybeSecond)).toBeNull();
+      await act(async () => { fireEvent.click(sendButton()); });
+      expect(ids()[1]).toBe(ids()[0]);
+    });
+    it('a refusal that arrives after an edit saves the words as they are now (iv)', async () => {
+      const held = hold();
+      await openComposer('plan');
+      type('first words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      type('edited words');
+      await held.answer({ ok: false, word: 'version-moved' });
+      expect(textArea().value).toBe('edited words');
+      const s = stored();
+      expect(s.text).toBe('edited words');
+      expect(s.attempt?.requestId).toBe(ids()[0]);
+      expect(s.attempt?.text).toBe('first words');
+      expect(s.unknown).toEqual([]);
+    });
+    it('a late acceptance after a close never removes the words a newer composer has typed (v)', async () => {
+      const held = hold();
+      await openComposer('plan');
+      type('old words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      await reopen();
+      type('newer words');
+      await held.answer({ ok: true, value: RECEIPT });
+      expect(stored().text).toBe('newer words');
+      expect(textArea().value).toBe('newer words');
+    });
+    it('a late refusal after a close never overwrites the words a newer composer has typed (v)', async () => {
+      const held = hold();
+      await openComposer('plan');
+      type('old words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      await reopen();
+      type('newer words');
+      await held.answer({ ok: false, word: 'version-moved' });
+      expect(stored().text).toBe('newer words');
+      expect(textArea().value).toBe('newer words');
+    });
+    it('the draft already holds the attempt and the send when the request leaves (vi)', async () => {
+      let seen: string | null = 'unset';
+      send.mockImplementationOnce(() => { seen = window.sessionStorage.getItem(draftKey(PIN)); return Promise.resolve({ ok: true, value: RECEIPT }); });
+      await openComposer('plan');
+      type('same words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      const s = JSON.parse(seen ?? 'null') as { attempt: { requestId: string } | null; unknown: unknown[] } | null;
+      expect(s?.attempt?.requestId).toBe(ids()[0]);
+      expect(s?.unknown).toEqual([{ text: 'same words', key: '5-5', requestId: ids()[0] }]);
+    });
+    it('a late refusal after words typed during the send and a close keeps those words, and drops the refused send from the record', async () => {
+      const held = hold();
+      await openComposer('plan');
+      type('first words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      type('words typed while it was out');
+      await close();
+      await held.answer({ ok: false, word: 'version-moved' });
+      const s = stored();
+      expect(s.text).toBe('words typed while it was out');
+      expect(s.attempt?.text).toBe('first words');
+      expect(s.unknown).toEqual([]);
+    });
+    it('a late acceptance after a close, with nothing newer written, clears the draft', async () => {
+      const held = hold();
+      await openComposer('plan');
+      type('old words');
+      await act(async () => { fireEvent.click(sendButton()); });
+      await close();
+      await held.answer({ ok: true, value: RECEIPT });
+      expect(window.sessionStorage.getItem(draftKey(PIN))).toBeNull();
+    });
+  });
+  describe('an unknown send keeps its own request id through other sends (review of SC5, fix round 2)', () => {
+    const idsSent = (): string[] => send.mock.calls.map((c: unknown[]) => (c[0] as { requestId: string }).requestId);
+    const click = async (): Promise<void> => { await act(async () => { fireEvent.click(sendButton()); }); await settle(); };
+    const storedUnknown = (): { text: string; key: string; requestId?: string }[] =>
+      (JSON.parse(window.sessionStorage.getItem(draftKey(PIN)) ?? 'null') as { unknown: { text: string; key: string; requestId?: string }[] }).unknown;
+
+    it('words sent unknown, then other words refused, then the first words again reuse the first id (1)', async () => {
+      send.mockResolvedValueOnce({ ok: false, word: 'unreachable' }).mockResolvedValueOnce({ ok: false, word: 'owner-changed' });
+      await openComposer('plan');
+      type('first words');
+      await click();
+      type('second words');
+      await click();
+      type('first words');
+      await click();
+      const ids = idsSent();
+      expect(ids).toHaveLength(3);
+      expect(ids[1]).not.toBe(ids[0]);
+      expect(ids[2]).toBe(ids[0]);
+    });
+    it('the stored record carries each unknown send\'s id, and a reload reuses it (1)', async () => {
+      send.mockResolvedValueOnce({ ok: false, word: 'unreachable' }).mockResolvedValueOnce({ ok: false, word: 'version-moved' });
+      await openComposer('plan');
+      type('first words');
+      await click();
+      type('second words');
+      await click();
+      expect(storedUnknown()).toEqual([{ text: 'first words', key: '5-5', requestId: idsSent()[0] }]);
+      cleanup();
+      await openComposer('plan');
+      type('first words');
+      await click();
+      expect(idsSent()[2]).toBe(idsSent()[0]);
+    });
+    it('words that match no record take a new id, and the warning shows before they are sent (2)', async () => {
+      send.mockResolvedValueOnce({ ok: false, word: 'unreachable' }).mockResolvedValueOnce({ ok: false, word: 'owner-changed' });
+      await openComposer('plan');
+      type('first words');
+      await click();
+      type('second words');
+      await click();
+      type('third words');
+      expect(screen.getByText(COMMENT_TEXT.maybeSecond)).toBeTruthy();
+      await click();
+      const ids = idsSent();
+      expect(ids).toHaveLength(3);
+      expect(ids[2]).not.toBe(ids[0]);
+      expect(ids[2]).not.toBe(ids[1]);
+    });
+    it('the same words on another section take a new id (1)', async () => {
+      send.mockResolvedValueOnce({ ok: false, word: 'unreachable' });
+      await openComposer('plan');
+      type('first words');
+      await click();
+      fireEvent.change(sectionSelect(), { target: { value: '1-1' } });
+      await click();
+      const ids = idsSent();
+      expect(ids[1]).not.toBe(ids[0]);
+    });
+    it('an id the server answered key-conflict for is spent: no record keeps it, and the same words never reuse it (3)', async () => {
+      send.mockResolvedValueOnce({ ok: false, word: 'unreachable' })
+        .mockResolvedValueOnce({ ok: false, word: 'key-conflict' })
+        .mockResolvedValueOnce({ ok: false, word: 'version-moved' });
+      await openComposer('plan');
+      type('first words');
+      await click();
+      await click();
+      const spent = idsSent()[0]!;
+      expect(idsSent()[1]).toBe(spent);
+      expect(storedUnknown().map((u) => u.requestId)).not.toContain(spent);
+      type('second words');
+      await click();
+      type('first words');
+      await click();
+      const ids = idsSent();
+      expect(ids).toHaveLength(4);
+      expect(ids[2]).not.toBe(spent);
+      expect(ids[3]).not.toBe(spent);
+      expect(ids[3]).not.toBe(ids[2]);
+    });
+    it('a key-conflict on a send leaves the next send of the same words with a fresh id (3)', async () => {
+      send.mockResolvedValueOnce({ ok: false, word: 'unreachable' }).mockResolvedValueOnce({ ok: false, word: 'key-conflict' });
+      await openComposer('plan');
+      type('first words');
+      await click();
+      await click();
+      await click();
+      const ids = idsSent();
+      expect(ids).toHaveLength(3);
+      expect(ids[1]).toBe(ids[0]);
+      expect(ids[2]).not.toBe(ids[0]);
+    });
   });
   it('calls onSent through a re-read of the list after an accept', async () => {
     await openComposer('plan');
@@ -477,9 +888,11 @@ describe('a re-listing that moves the pin never drops an open composer (F2)', ()
     fireEvent.change(sectionSelect(), { target: { value: '5-5' } });
     type('my words');
     await act(async () => { fireEvent.click(sendButton()); });
+    const asked = dest.mock.calls.length;
     view.rerender(tree(slotAt(MOVED)));
     await settle();
-    expect(dest).toHaveBeenLastCalledWith('project-a', MOVED);
+    // A pin that moved only in its commit has the same destination query, so it is not asked again (SC5.0d).
+    expect(dest.mock.calls.length).toBe(asked);
     expect(screen.getByText('Comment on this section')).toBeTruthy();
     expect(textArea().value).toBe('my words');
     expect(sectionSelect().value).toBe('5-5');

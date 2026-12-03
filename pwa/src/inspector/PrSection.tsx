@@ -5,13 +5,15 @@
 // that has not opened a PR all render nothing, because the header's PR door is the door to make one and a heading
 // over "No PR" would only repeat it (desktop polish T3d, D-6334).
 import type { ReactNode } from 'react';
+import { Icon } from '@ccrc/ui';
 import { PrKeycap } from '../session/PrKeycap';
 import { hasPrCap } from '../session/prCap';
 import { InspectorSection } from './InspectorSection';
 import { useSessionDoor } from './sessionDoor';
 import { useInspectorSession } from './useInspectorSession';
 
-export function PrSection(): ReactNode {
+/** `fold`: the overview card's section, folding from its heading (wave H); absent, the suites' open section. */
+export function PrSection({ fold = false }: { fold?: boolean } = {}): ReactNode {
   const session = useInspectorSession();
   // Inert, and marked so, until the session screen can run it (console speed C1, review 1464 F4).
   const door = useSessionDoor('session-pr');
@@ -23,8 +25,10 @@ export function PrSection(): ReactNode {
   const number = pr?.number ?? null;
   if (!hasPrCap(row) || pr === null || number === null) return null;
   return (
-    <InspectorSection id="pr" title="PR">
+    <InspectorSection id="pr" title="PR" fold={fold ? 'pr' : undefined}>
       <div className="insp-pr">
+        {/* The card's row (wave H, spec §2.7): an icon for its kind, then the header's own cap, unchanged. */}
+        {fold && <Icon name="git-pull-request" />}
         <PrKeycap pr={pr} onOpen={door.onClick} data-command={door['data-command']} notYet={door.title} />
       </div>
     </InspectorSection>

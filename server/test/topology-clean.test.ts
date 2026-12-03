@@ -49,6 +49,7 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync, realpathSync } from '
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { platformDeadline, scaled } from './timeScale.js';
 import {
   CANARY, EXEMPTIONS, MODES, PRIVATE_NAMES, entriesOf, entryKey, entryOf, hitsIn, maskText, pairHits,
 } from './private-names.mjs';
@@ -469,6 +470,20 @@ function scoresOn(cls: ForbiddenClass, token: string): number {
     .filter((m) => !cls.allowed?.(m[0])).length;
 }
 
+/** The per-case bound of every case that walks a whole corpus. The corpus is
+ *  read ONCE per file (module scope above), so what a case spends is the scan:
+ *  the hashed class hashes every line of every tracked file and measured 16.7 s
+ *  alone, 21 to 24.4 s on the busy CI shards, against the suite's default 20 s,
+ *  and the tree only grows. A per-case argument, never a config or file-wide
+ *  change; the pin below keeps it explicit. A numeric per-case argument
+ *  REPLACES the config's `testTimeout` (`vitest.config.ts`: `scaled(20_000)`,
+ *  `scaled(90_000)` on macOS), so a bare literal would LOWER the bound where
+ *  the config gives more. It is built with `platformDeadline` (D-8277, D-8398;
+ *  `timeScale.ts`) instead: 60 s on Linux, and longer, never shorter, on macOS
+ *  and in a traced run, so on every platform and mode it is at least what the
+ *  config would give and at least 60 s. */
+const TREE_WALK_TIMEOUT_MS = platformDeadline(60_000);
+
 /** The tree row's corpus and the branch row's, per class (see `match`). */
 const treeCorpusOf = (cls: ForbiddenClass): CorpusFile[] => (cls.match ? CORPUS_WITH_SELF : CORPUS);
 const branchCorpusOf = (cls: ForbiddenClass): CorpusFile[] => (cls.match ? NET_ADDED_CORPUS : HISTORY_CORPUS);
@@ -551,6 +566,33 @@ describe('the corpus this walks', () => {
     const paths = PATH_CORPUS.map((c) => c.file);
     expect(paths).toContain(SELF);
     expect(paths.length).toBeGreaterThanOrEqual(CORPUS.length);
+  });
+});
+
+describe('the corpus walks carry an explicit bound', () => {
+  // Without a per-case argument vitest applies its 20 s default, and the hashed
+  // class's tree scan sits at that edge (21 to 24.4 s on busy CI shards, no
+  // violation listed). A comment is a request; this text check is the mechanism.
+  const source = readFileSync(path.join(root, SELF), 'utf8');
+
+  it('builds the one 60 s bound with the scaled platform helper, never a bare literal', () => {
+    // A bare number would replace the config's testTimeout and lower it on
+    // macOS (90 s) and in a traced run, which the helper never does.
+    expect(source).toMatch(/^const TREE_WALK_TIMEOUT_MS = platformDeadline\(60_000\);$/m);
+  });
+
+  it('is at least 60 s, and at least the config would give, whatever the platform or mode', () => {
+    expect(TREE_WALK_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000);
+    // The config's own default, spelled as `vitest.config.ts` spells it.
+    expect(TREE_WALK_TIMEOUT_MS).toBeGreaterThanOrEqual(scaled(process.platform === 'darwin' ? 90_000 : 20_000));
+  });
+
+  it('closes each of the three known corpus-walking cases of the class loop with that bound', () => {
+    const bounded = source.match(
+      /violationsOf\(cls, (?:treeCorpusOf\(cls\)|branchCorpusOf\(cls\)|PATH_CORPUS)\)\)\.toEqual\(\[\]\);\n\s*\}, TREE_WALK_TIMEOUT_MS\);/g,
+    ) ?? [];
+    expect(bounded.length, 'expected the three known corpus-walking cases of the class loop to close with TREE_WALK_TIMEOUT_MS')
+      .toBe(3);
   });
 });
 
@@ -655,7 +697,7 @@ for (const cls of FORBIDDEN) {
 
     it('nothing in the tree speaks it', () => {
       expect(violationsOf(cls, treeCorpusOf(cls))).toEqual([]);
-    });
+    }, TREE_WALK_TIMEOUT_MS);
 
     it('and nothing this branch ADDS speaks it (every blob of the range; a hashed class: its net added lines)', () => {
       // D-208: the rows above pass over a branch whose MIDDLE commits are
@@ -664,14 +706,14 @@ for (const cls of FORBIDDEN) {
       // The hashed class reads the branch's NET added lines instead
       // (`netAddedCorpus` says why).
       expect(violationsOf(cls, branchCorpusOf(cls))).toEqual([]);
-    });
+    }, TREE_WALK_TIMEOUT_MS);
 
     it('and no tracked path is NAMED after it', () => {
       // D-207: the pseudo-line rides the same violationsOf machinery as the
       // content scan, so the liveness rows above cover this walk too — a
       // neutered violationsOf reds them before it could quietly green this.
       expect(violationsOf(cls, PATH_CORPUS)).toEqual([]);
-    });
+    }, TREE_WALK_TIMEOUT_MS);
   });
 }
 

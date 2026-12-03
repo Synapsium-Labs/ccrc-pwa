@@ -73,6 +73,11 @@ const NAMES = [
   'book-open',
   // The Docs head's Open in browser (native Docs reader wave 73): the document in a browser tab of its own.
   'external-link',
+  // The overview card's rows (desktop polish wave 221): the History and Browser tools doors and the PR row; the Docs door
+  // takes `file-text`.
+  'history',
+  'app-window',
+  'git-pull-request',
 ];
 
 const TAGS = new Set(['path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse']);

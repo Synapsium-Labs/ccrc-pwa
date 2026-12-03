@@ -16,7 +16,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type {
   DocPin, DocsFailureBody, DocsFolderAddResponse, DocsIndexOk, DocsFolderRemoveResponse, DocsFolderTreeResponse, DocsFoldersLabelsResponse,
   DocsFoldersPathsResponse, DocsHistoryResponse, DocsProjectsResponse, DocsRangeFrameResponse,
-  DocsRangePrepareResponse, DocsRefreshFetch, DocsRefSpec, DocsTreeOk, DocsTreeResponse,
+  DocsRangePrepareResponse, DocsRefreshFetch, DocsRefSpec, DocsTreeOk, DocsTreeResponse, DocsWhereResponse,
 } from '../../../shared/docs.js';
 import {
   DOCS_SETTINGS_UNAVAILABLE, docsSettingsFromStored, docsSettingsMaskRefusal, docsSettingsUnreadableBody, parseDocsSettingsPut,
@@ -52,7 +52,7 @@ import {
   docsFolderTreeFlightKey, docsIndexCacheable,
   docsIndexFlightKey, docsKnownSize, docsLogDue, docsLogFlightKey, docsNodeKey,
   docsProjectKey, docsRangeAnswerShape, docsRangeFlightKey, docsRangePlan, docsRefreshAnswer, docsRefreshFetchHalf, docsRefreshFlightKey, docsShowBound, docsShowFlightKey,
-  docsShowPlan, docsStoredShow, docsTreeEcho, docsTreeFlightKey, fetchBranchFor, folderGateRefusal, folderReadGate,
+  docsShowPlan, docsStoredShow, docsTreeEcho, docsTreeFlightKey, docsWhereCacheable, docsWhereFlightKey, fetchBranchFor, folderGateRefusal, folderReadGate,
   folderRemoveGate, parseDocsApiQuery, parseDocsFolderAddBody, parseDocsFolderLabel, parseDocsProjectParam,
   parseDocsRefreshBody, pinnedReadWordOf, pinnedRefWordOf, refreshDue, type DocsApiRequest, type DocsFileReply, type DocsFolderFileReply, type DocsJob,
   type DocsListedFile, type DocsRangeFrameAsk, type DocsRefreshHalf, type DocsRefreshRequest, type DocsSignIn,
@@ -170,6 +170,7 @@ type DocsParams = Readonly<{ project?: unknown }>;
 type TreeRequest = Extract<DocsApiRequest, { route: 'tree' }>;
 type FileRequest = Extract<DocsApiRequest, { route: 'file' }>;
 type HistoryRequest = Extract<DocsApiRequest, { route: 'history' }>;
+type WhereRequest = Extract<DocsApiRequest, { route: 'where' }>;
 type RangeRequest = Extract<DocsApiRequest, { route: 'range' }>;
 
 /** An ok index the adapter passed, believed only after `docsAnswerShape`; a believed index fills the node's
@@ -472,6 +473,36 @@ export function registerDocsReadRoutes(app: FastifyInstance, readers: DocsNodes<
     if (!run.value.ok) return sendDocsFailure(reply, run.value);
     const body: DocsHistoryResponse = { ok: true, log: run.value.answer };
     return reply.send(body);
+  });
+
+  // W88 (spec 2026-12-02 section 2.2): which branches carry one path. The parse refuses before any read; a micro-cache hit
+  // (keyed with the project's generation, so a Refresh retires it) answers with no read; otherwise one flight per key books a
+  // listing-sized job on the read lane. The adapter has already believed the answer (`docsAnswerShape` and the echo), so the
+  // route does not check it again, and only an ok answer fills the cache: a failure goes out as it came and is never kept, and
+  // neither is an answer that left a comparison unmeasured (`docsWhereCacheable`).
+  app.get('/api/docs/:project/where', { exposeHeadRoute: false }, async (req, reply) => {
+    const p = parseDocsProjectParam((req.params as DocsParams).project);
+    if (!p.ok) return sendDocsFailure(reply, p);
+    const q = parseDocsApiQuery('where', req.query as DocsQuery);
+    if (!q.ok) return sendDocsFailure(reply, q);
+    const { section, path } = q.req as WhereRequest;
+    const src: DocsSourceId = { node, project: p.project };
+    const gen = at.gens.current(docsProjectKey(node, src.project));
+    const key = docsWhereFlightKey(node, src.project, section, path, gen);
+    const hit = at.caches.where.get(key, at.nowMs());
+    if (hit !== undefined) {
+      const cached: DocsWhereResponse = { ok: true, where: hit.answer, cacheAgeMs: hit.ageMs };
+      return reply.send(cached);
+    }
+    const run = await at.flights.join(key, clientGone(reply), (flight) => at.read.run(LISTING_JOB, flight, async () => {
+      const got = await reader.where(src, section, path);
+      if (got.ok && docsWhereCacheable(got.answer)) at.caches.where.set(key, got.answer, at.nowMs());
+      return got;
+    }));
+    if (run.kind !== 'ran') return notRan(reply, run);
+    if (!run.value.ok) return sendDocsFailure(reply, run.value);
+    const fresh: DocsWhereResponse = { ok: true, where: run.value.answer, cacheAgeMs: null };
+    return reply.send(fresh);
   });
 
   // X2 P1 (spec 4.3): one file read in frames. The query parser and `docsRangePlan` refuse before any exec; a prepare and a

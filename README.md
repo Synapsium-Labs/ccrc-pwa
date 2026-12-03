@@ -3955,16 +3955,24 @@ never as Markdown. A document no programme owns says so, and Comment stays off.
 A sent comment is listed under **Comments from this console** in the same panel, as Queued, then Read when the coordinator
 reads it, then Answered with the answer beside it. A Queued comment of a programme that has not ended offers **Notify the
 coordinator now**. If the owner or its coordinator changed between the composer's question and the send, nothing is sent,
-the text is kept, and the composer asks again, with Send off until it has the answer. A send the server refused keeps the text
-in the box and in this tab, so it comes back when the composer is opened again on that section; text closed without a send is
-not kept. When no answer came back, or one that could not be read, the composer says it is not known whether the comment was
-sent and keeps the text: sending it unchanged cannot make a second comment, and an edit first is warned that it may. The
-composer stays open, with its text and section, while the document is listed again. Back does not close the composer first: it
-leaves the page or closes the drawer, and text no send refused goes with it. The coordinator reads and
+the text is kept, and the composer asks again, with Send off until it has the answer. The text is kept in this tab as it is
+typed, with its section, per version of the document. It comes back when the composer is opened again on that version, and its
+section wins over the page's place, which the composer says. Another version opens empty: a new commit on the branch is
+another version, even when the document did not change. An accepted send clears it; a send the
+server refused keeps it. When no answer came back, or one that could not be read, the composer says it is not known whether the comment was
+sent and keeps the text: sending it unchanged cannot make a second comment, and an edit first is warned that it may; the warning
+holds across a later refusal and across closing and reopening the composer, until a send is accepted, on that version of the
+document. A send counts as one whose answer is not known from the moment it leaves, so closing the composer or reloading the
+page while it is out, then opening it again, gives the same choice: unchanged reuses that send, edited is warned. The
+composer stays open, with its text and section, while the document is listed again. With the composer open, the browser's Back
+closes the composer and nothing else, on the page and in the drawer; the next Back does what it did before. After a reload the
+composer is closed and one Back leaves the page as before; the text comes back when Comment is opened. If the composer asks
+who receives comments again and that fails, it offers **Check again**. The coordinator reads and
 answers through `ccrc-api comments …`; a comment's words reach the coordinator only inside a fenced envelope.
 
-A reader opened at 600 px or wider draws the desk head, which has no Page details, so it has no Comment. A reader opened on a
-phone and then widened keeps its one bar and its Comment.
+At every width the reader has Page details. On the desk it is the last icon of the head's row, and it opens a panel under the
+row with Print, Layout, Comment and the document's artifacts. A reader opened on a phone and then widened keeps its one bar and
+its Comment.
 
 ## Attention, notifications and answering
 

@@ -307,14 +307,17 @@ describe('metadata quieter than identity; one reading edge; overview labels', ()
       }
     });
 
-    it(`draws one divider after the doors section (${named(view)})`, async () => {
+    // Wave 221 (session overview card wave H, spec §2.7) replaced wave 219's one divider after the doors with a hairline
+    // between every section: each section after the first draws one above itself.
+    it(`draws a hairline between every section, none above the doors section (${named(view)})`, async () => {
       const { ctx, page, errors } = await openSession(view);
       try {
         await openCard(page);
         const edges = await sectionEdges(page);
         expect(edges[0]?.section, 'the doors section comes first').toBe('overview');
+        expect(edges.length, 'not vacuous: several sections').toBeGreaterThan(2);
         const ruled = edges.filter((e) => e.top > 0);
-        expect(ruled.map((e) => e.section)).toEqual([edges[1]!.section]);
+        expect(ruled.map((e) => e.section)).toEqual(edges.slice(1).map((e) => e.section));
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();
@@ -505,12 +508,13 @@ describe('the pilot holds under the Review Focus', () => {
     });
   }
 
-  // (5) The card's one divider in every placement: the column (1440), the float (1100) and the phone's sheet (390, from the
+  // (5) The card's hairlines in every placement (wave 221: one above every section but the first, where wave 219 drew one
+  // after the doors only): the column (1440), the float (1100) and the phone's sheet (390, from the
   // handle), and at each placement boundary and one pixel short of it, the boundaries the decider's own constants give
   // (the desk query's width, and the window whose session pane is `OVERVIEW_COLUMN_MIN` wide).
   const deskMin = Number(/(\d+)px/.exec(DESK_QUERY)![1]);
   for (const skin of SKINS) {
-    it(`(5) one divider in every placement and at each boundary (${skin})`, async () => {
+    it(`(5) a hairline between every section in every placement and at each boundary (${skin})`, async () => {
       // The window that gives the column boundary: the first whole window whose pane is `OVERVIEW_COLUMN_MIN` wide. A skin's
       // left side need not be a fixed width (Refined's is not), so the estimate from one window is measured again at the
       // window it names until it holds.
@@ -545,7 +549,9 @@ describe('the pilot holds under the Review Focus', () => {
             const ground = getComputedStyle(card).backgroundColor;
             return [...card.querySelectorAll<HTMLElement>('.insp-heading')].filter((h) => getComputedStyle(h).backgroundColor !== ground).length;
           });
-          const one = edges[0]?.section === 'overview' && ruled.length === 1 && ruled[0] === edges[1]?.section && patches === 0;
+          const every = edges.slice(1).map((e) => e.section);
+          const one = edges[0]?.section === 'overview' && edges.length > 2 && JSON.stringify(ruled) === JSON.stringify(every)
+            && patches === 0;
           drawn.push(`${width} ${placement}: ${one ? 'one' : JSON.stringify({ first: edges[0]?.section, ruled, patches })}`);
           expect(errors).toEqual([]);
         } finally {

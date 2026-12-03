@@ -44,7 +44,7 @@ socket prints `ccrc-test: per-run temp dir refused (<code>)` and falls back to l
 
 Node floor is `>=22.16.0`, identical across all three engines, and pinned by a test. Below
 22.13 the server fails to boot (it imports `node:sqlite` unconditionally); below 22.16 that
-`node:sqlite` has no FTS5, which ccrc history needs. If that test goes red, raise the floor; never lower it.
+`node:sqlite` has no FTS5, which history search needs. If that test goes red, raise the floor; never lower it.
 
 ## How changes are expected to look
 

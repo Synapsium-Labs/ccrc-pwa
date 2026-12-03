@@ -9,10 +9,10 @@
 // or a show may fill is L1's `docsCacheVerdict` and `docsCacheFill`, applied by the routes. What stays here is
 // bookkeeping: insertion-ordered `Map`s used as LRUs (a read or a write moves its key to the end; eviction takes the
 // first key), the charges, the counts, and the comparisons of a running total or an age against an L1 bound.
-import type { DocSectionSlug, DocsIndexOk, DocsTreeOk } from '../../../shared/docs.js';
+import type { DocSectionSlug, DocsIndexOk, DocsTreeOk, DocsWhereOk } from '../../../shared/docs.js';
 import {
-  DOCS_CACHE_BYTES, DOCS_DRAFT_SIZE_ENTRIES, DOCS_INDEX_CACHE_MS, DOCS_LISTING_MAP_ENTRIES, docsBlobKey,
-  docsDraftSizeKey, docsListingKey, type DocsListedFile, type DocsStoredShow,
+  DOCS_CACHE_BYTES, DOCS_DRAFT_SIZE_ENTRIES, DOCS_INDEX_CACHE_MS, DOCS_LISTING_MAP_ENTRIES, DOCS_WHERE_CACHE_ENTRIES,
+  DOCS_WHERE_CACHE_MS, docsBlobKey, docsDraftSizeKey, docsListingKey, type DocsListedFile, type DocsStoredShow,
 } from './policy.js';
 
 /** One cached committed show: the verified content (`docsStoredShow`'s projection, never the raw adapter answer) and
@@ -64,12 +64,24 @@ export interface DocsIndexCache {
   drop(node: string): void;
 }
 
+/** The where micro-cache (W88, spec 2026-12-02 section 2.2), keyed by `docsWhereFlightKey`, which carries the node and the
+ *  project's generation: a Refresh or a Fetch from origin bumps the generation, so no older answer is ever read again.
+ *  `get` answers `undefined` for one meaning: nothing usable (absent, or not within `0 <= age < DOCS_WHERE_CACHE_MS`; an
+ *  expired entry is dropped); a hit moves its entry to the newest and carries its age for `cacheAgeMs`. Only a believed
+ *  ok answer is ever `set`: a failure never reaches this cache. */
+export interface DocsWhereCache {
+  get(key: string, nowMs: number): { answer: DocsWhereOk; ageMs: number } | undefined;
+  set(key: string, answer: DocsWhereOk, nowMs: number): void;
+  size(): number;
+}
+
 /** One composition's caches (Task 6's `DocsNodeLanes.caches`). */
 export interface DocsCaches {
   blobs: DocsBlobCache;
   listing: DocsListingMap;
   draftSizes: DocsDraftSizes;
   index: DocsIndexCache;
+  where: DocsWhereCache;
 }
 
 /** A blob entry and the charge it was admitted with, so a replacement or an eviction gives back exactly that. */
@@ -260,6 +272,30 @@ function docsIndexCache(): DocsIndexCache {
   };
 }
 
+/** The where micro-cache: insertion-ordered `Map` as an LRU (a hit or a write moves its key to the end; past
+ *  `DOCS_WHERE_CACHE_ENTRIES` the first key goes). A hit needs `0 <= age < DOCS_WHERE_CACHE_MS`, as the index cache's. */
+function docsWhereCache(): DocsWhereCache {
+  const held = new Map<string, { answer: DocsWhereOk; atMs: number }>();
+
+  return {
+    get(key, nowMs) {
+      const e = held.get(key);
+      if (e === undefined) return undefined;
+      const ageMs = nowMs - e.atMs;
+      held.delete(key);
+      if (!(ageMs >= 0 && ageMs < DOCS_WHERE_CACHE_MS)) return undefined;
+      held.set(key, e);
+      return { answer: e.answer, ageMs };
+    },
+    set(key, answer, nowMs) {
+      held.delete(key);
+      held.set(key, { answer, atMs: nowMs });
+      while (held.size > DOCS_WHERE_CACHE_ENTRIES) held.delete(held.keys().next().value as string);
+    },
+    size: () => held.size,
+  };
+}
+
 /** A fresh set of caches for one composition (refinement (i)): nothing here lives at module scope. */
 export function docsCaches(): DocsCaches {
   return {
@@ -267,5 +303,6 @@ export function docsCaches(): DocsCaches {
     listing: docsListingMap(),
     draftSizes: docsDraftSizes(),
     index: docsIndexCache(),
+    where: docsWhereCache(),
   };
 }

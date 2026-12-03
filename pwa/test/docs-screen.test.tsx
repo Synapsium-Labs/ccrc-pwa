@@ -947,7 +947,10 @@ describe('one mount is one visit', () => {
     navigate('/docs/demo/specs/a.md');
     const { rerender, container } = render(<DocsScreen path="/docs/demo/specs/a.md" search="" parser={parser} />);
     await waitFor(() => expect(container.querySelector('article img')?.getAttribute('src')).toMatch(/^blob:/));
+    // Three: the tree, the file and the image. The desk's Page details panel is closed, and a closed panel mounts no artifact list,
+    // so it asks nothing (fix round 2: the merge queue's console checks met that read's 404 at mount).
     expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(fetchSpy.mock.calls.filter(([u]) => /artifact/i.test(String(u))).length).toBe(0);
     rerender(<DocsScreen path="/docs/demo/specs/a.md" search="" parser={parser} />);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(fetchSpy).toHaveBeenCalledTimes(3);

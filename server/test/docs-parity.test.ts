@@ -295,11 +295,11 @@ describe('the helper source: one write, python 3.8, ASCII, and its section marke
     expect(() => helperSourceT6(['x', pyCloseT6, 'a', pyOpenT6].join('\n'))).toThrow(/no program/);
   });
 
-  it('importing the helper runs nothing, and VERBS names exactly the eight verbs', () => {
-    // X2 P2.1 and P2.2 add the folder registry's verb and the folder read.
+  it('importing the helper runs nothing, and VERBS names exactly the nine verbs', () => {
+    // X2 P2.1 and P2.2 add the folder registry's verb and the folder read; W88 adds docs-where.
     expect(unitJsonT6<string[]>(h.home, 'out(sorted(H.VERBS))'))
       .toEqual(['docs-fetch', 'docs-folder', 'docs-folder-read', 'docs-index', 'docs-log', 'docs-show', 'docs-show-range',
-        'docs-tree']);
+        'docs-tree', 'docs-where']);
   });
 });
 
@@ -343,6 +343,11 @@ describe('the helper parity block equals shared/docs.ts, by value and in both di
     ['DOCS_LOG_SUBJECT_MAX_CHARS', parityL0.DOCS_LOG_SUBJECT_MAX_CHARS],
     ['DOCS_LOG_AUTHOR_MAX_CHARS', parityL0.DOCS_LOG_AUTHOR_MAX_CHARS],
     ['DOCS_LOG_MAX_WIRE_BYTES', parityL0.DOCS_LOG_MAX_WIRE_BYTES],
+    // W88: docs-where's four bounds.
+    ['DOCS_WHERE_MAX_REFS', parityL0.DOCS_WHERE_MAX_REFS],
+    ['DOCS_WHERE_MAX_SIDES', parityL0.DOCS_WHERE_MAX_SIDES],
+    ['DOCS_WHERE_MAX_TOUCH', parityL0.DOCS_WHERE_MAX_TOUCH],
+    ['DOCS_WHERE_MAX_LISTED', parityL0.DOCS_WHERE_MAX_LISTED],
     // X2 P1.2: the range verb's frame, ceiling and prepare budget, and the stat pin's modified-time grammar.
     ['DOCS_RANGE_FRAME_BYTES', parityL0.DOCS_RANGE_FRAME_BYTES],
     ['DOCS_RANGE_MAX_BYTES', parityL0.DOCS_RANGE_MAX_BYTES],
@@ -361,7 +366,8 @@ describe('the helper parity block equals shared/docs.ts, by value and in both di
     'DOCS_MAX_ANSWER_BYTES', 'DOCS_MAX_LISTING_WIRE_BYTES', 'DOCS_MAX_ENTRIES', 'DOCS_DRAFT_HASH_BUDGET',
     'DOCS_MAX_DRAFTS', 'DOCS_FETCH_MIN_INTERVAL_MS', 'DOCS_LOG_MAX_ENTRIES', 'DOCS_LOG_SUBJECT_MAX_CHARS',
     'DOCS_LOG_AUTHOR_MAX_CHARS', 'DOCS_LOG_MAX_WIRE_BYTES', 'DOCS_RANGE_FRAME_BYTES', 'DOCS_RANGE_MAX_BYTES',
-    'DOCS_RANGE_PREPARE_BUDGET_MS', 'DOCS_INDEX_NEWEST_PER_SECTION'];
+    'DOCS_RANGE_PREPARE_BUDGET_MS', 'DOCS_INDEX_NEWEST_PER_SECTION', 'DOCS_WHERE_MAX_REFS', 'DOCS_WHERE_MAX_SIDES',
+    'DOCS_WHERE_MAX_TOUCH', 'DOCS_WHERE_MAX_LISTED'];
   /** Read per case, never at collection: a missing marker reds these cases, not the whole file. */
   const src = (): string => helperSourceForParity();
   const home = harnessForParity('ccd-docs-parity-').home;

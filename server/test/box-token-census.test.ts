@@ -1470,24 +1470,25 @@ describe('the draft review read surface', () => {
 
 // ── the docs surface (the native Docs reader's W3, design 2026-10-01 §3.13) ───
 //
-// `server/src/docs/routes.ts` is the FIFTH file that registers routes. Its twenty are session-gated, NOT EXEMPT and
+// `server/src/docs/routes.ts` is the FIFTH file that registers routes. Its twenty-one are session-gated, NOT EXEMPT and
 // consult no box token at all (§3.4: "No box token is used"), so the census here is the update surface's, minus the
 // one lane: every registration it reads is a door in `DOCS_DOORS`, in both directions, and no docs file consults the
 // token. EVERY file under `server/src/docs/` is read, not `routes.ts` alone: a box-token call in the plugin's own
-// hooks would gate all twenty routes as surely as one in a handler. `DOCS_DOORS` joins neither `SESSION_ONLY_ALL` nor
+// hooks would gate all twenty-one routes as surely as one in a handler. `DOCS_DOORS` joins neither `SESSION_ONLY_ALL` nor
 // `ALL_LANES`: a docs read or refresh is not a coordination write, so CLAUDE.md's box-token bullet owes it no
 // sentence and no number word moves. And the page grammar's prefix is never a SERVER route (§3.13's new scan): a
 // `/docs/...` URL is the PWA's page, answered by the SPA shell, under every file in `server/src`.
-describe('the docs surface: twenty session-gated doors, no box token, no /docs route (spec 2026-10-01 §3.13)', () => {
+describe('the docs surface: twenty-one session-gated doors, no box token, no /docs route (spec 2026-10-01 §3.13)', () => {
   const DOCS_SRC = read('server/src/docs/routes.ts');
   /** Every source file of the docs surface, by listing the directory, so a file added there is read without an edit
    *  here. */
   const DOCS_FILES = readdirSync(path.join(REPO, 'server', 'src', 'docs'))
     .filter((f) => f.endsWith('.ts')).sort().map((f) => `server/src/docs/${f}`);
-  /** The twenty doors, by path (§3.4; the history door, rich-docs spec G4; the range door, X2 P1; the outside folders' seven, X2 P2; the settings pair, X2 P4.3; the artifact tier's five, X5 A2.3). Hand-kept for the NAMES only: the cases below derive the same set from the file
+  /** The twenty-one doors, by path (§3.4; the history door, rich-docs spec G4; the where door, W88 B4; the range door, X2 P1; the outside folders' seven, X2 P2; the settings pair, X2 P4.3; the artifact tier's five, X5 A2.3). Hand-kept for the NAMES only: the cases below derive the same set from the file
    *  and compare in both directions, so a route there cannot join or leave without this literal moving. */
   const DOCS_DOORS = ['/api/docs/projects', '/api/docs/:project/tree', '/api/docs/:project/file',
     '/api/docs/:project/history',
+    '/api/docs/:project/where',
     '/api/docs/:project/range',
     '/api/docs/:project/refresh',
     // The outside folders (X2 P2.3, spec 2026-11-18 §7): the labels read and Add share a path (GET and POST), the
@@ -1611,8 +1612,9 @@ describe('the docs surface: twenty session-gated doors, no box token, no /docs r
 // behind the account gate, NOT EXEMPT, and consults no box token, so the census is the docs surface's: every registration
 // the file holds is a door in `DOC_COMMENT_READER_DOORS`, in both directions, and the file is no lane source. Like the docs
 // doors it joins neither `SESSION_ONLY_ALL` nor `ALL_LANES`, so no number word moves; the send (SC2) and Notify (SC3) write
-// `coord.db` with no box token, and the sentence that names the reader's doors in CLAUDE.md's box-token bullet lands in a pull
-// request of its own after SC3. The coordinator's doors (SC3) live in another file, as lanes (`DOC_COMMENT_COORD_LANES`).
+// `coord.db` with no box token, and CLAUDE.md's box-token bullet names the reader's doors and the coordinator's by verb and
+// path, which the last case below pins in both directions. The coordinator's doors (SC3) live in another file, as lanes
+// (`DOC_COMMENT_COORD_LANES`).
 describe('comments on a document section: the reader doors are session-gated, no box token (spec 2026-11-30 §10)', () => {
   const READER_SRC = read('server/src/coord/docCommentsRoutes.ts');
   /** Hand-kept for the NAMES only: the case below derives the same set from the file and compares in both directions. */
@@ -1636,6 +1638,19 @@ describe('comments on a document section: the reader doors are session-gated, no
       expect(SESSION_ONLY_ALL, `${door} was counted as a coordination write`).not.toContain(door);
       expect(ALL_LANES.map(pathOf), `${door} was counted as a box-token lane`).not.toContain(door);
     }
+  });
+
+  it("CLAUDE.md's box-token bullet names every comment door by its backticked verb and path, in both directions", () => {
+    // The update doors' pin, over the comment doors: the reader's four and the coordinator's three, found in the bullet by
+    // their path (every route of the two files has `doc-comments` in it), and compared with what the two files register.
+    const bullet = passage('CLAUDE.md, the box-token bullet', CLAUDE_MD,
+      '- **Box token gates every coordination WRITE**', '\n- **').replace(/\s+/g, ' ');
+    const named = bullet.match(/`(?:GET|POST|PUT|PATCH|DELETE) [^` ]*\/doc-comments[^` ]*`/g) ?? [];
+    expect([...new Set(named)].sort(), 'the bullet names a comment door that no file registers, or leaves one out')
+      .toEqual([...DOC_COMMENT_READER_DOORS, ...DOC_COMMENT_COORD_LANES].map((k) => `\`${k}\``).sort());
+    // The rule that protects people: a comment's words reach a coordinator only inside the read door's fenced envelope.
+    expect(bullet, 'the bullet lost the sentence that keeps a comment\'s words out of logs, the feed, notices and pushes')
+      .toContain("A comment's words reach a coordinator only inside the fenced envelope of the read door, and never a log line, a feed row, a notice or a push.");
   });
 
   it('a box-token call planted in the destination read is SEEN — the scan is live', () => {

@@ -8,15 +8,21 @@
 //   the model and effort doors named by their value alone .................. "…named by their field"
 //   the routing tail's nowrap rule removed from inspector.css ................ "…its rule is nowrap"
 //   "set effort" typed again in routingLine.ts or the header (C12 item 1) ... "…the header chip's, written once"
+//   the rail's strip handed the card section's clock, frozen (wave 223) ...... "the rail's Mail section (no fold) leaves the strip…"
+//   the idle clock's old tick on the render mail arrives in (wave 223) ....... "the first commit after mail arrives reads…"
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { Profiler } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { TASKS_STALE_MS, type AccountUsage, type FleetSession, type MailSummary, type TaskItem } from '../../shared/api';
+import {
+  MAIL_GATE_HELD_COUNT, MAIL_GATE_HELD_MS, TASKS_STALE_MS, type AccountUsage, type FleetSession, type MailSummary, type TaskItem,
+} from '../../shared/api';
 import {
   HelpersSection, HistorySection, InspectorSections, LaneSection, MailSection, PrSection, RoutingSection, TasksSection,
 } from '../src/inspector/InspectorSections';
-import { OVERVIEW_ROWS } from '../src/inspector/overviewWords';
+import { FEWER_LABEL, OVERVIEW_ROWS, SEE_ALL_LABEL } from '../src/inspector/overviewWords';
+import { setSectionFolded } from '../src/inspector/sectionFold';
 import { navigate } from '../src/lib/router';
 import { clearScreenCache, laneModelsKey, put } from '../src/lib/screenCache';
 import { routeView } from '../src/session/routeView';
@@ -482,8 +488,8 @@ describe('the strips beside the overview card', () => {
 // Session overview card, plan wave A, task A1 (the coordinator's ruling of 2026-11-30: the count and the fold are the
 // card's, opt-in by `fold`; a section given no `fold` draws as the rail drew it, which wave F deleted).
 //   a count not in the heading, or not heard with it ....................... "…its count in the heading a reader hears"
-//   the fold sliced by a literal, or its door not wired to the list ......... "…draws OVERVIEW_ROWS, then show N more"
-//   MailStrip handed every delivery under a fold ............................ "…Mail is sliced the same way"
+//   the fold sliced by a literal, or its door not wired to the list ......... "…draws OVERVIEW_ROWS, then See all…"
+//   a Mail row cut, or a row's full text not in its title (wave 221) ........ "Mail hands the strip every delivery…"
 //   Helpers' finished rows sliced, or counted out ........................... "…Helpers slices its running rows only"
 //   the fold or the count reaching the rail ................................. "…the rail's section at the same rows"
 describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A1)", () => {
@@ -509,18 +515,18 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     expect(screen.getByRole('heading', { level: 2, name: 'Tasks 7' })).toBeInTheDocument();
   });
 
-  it('Tasks with more rows than OVERVIEW_ROWS draws OVERVIEW_ROWS, then show N more, which opens them all and folds back', () => {
+  it('Tasks with more rows than OVERVIEW_ROWS draws OVERVIEW_ROWS, then See all, which opens them all, and Show fewer', () => {
     act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN }));
     const { container } = render(<TasksSection fold />);
     expect(subjects(container)).toHaveLength(OVERVIEW_ROWS);
-    const more = screen.getByRole('button', { name: `show ${7 - OVERVIEW_ROWS} more` });
+    const more = screen.getByRole('button', { name: SEE_ALL_LABEL });
     expect(more).toHaveAttribute('aria-expanded', 'false');
     const list = container.querySelector('.insp-tasks')!;
     expect(list.id).not.toBe('');
     expect(more).toHaveAttribute('aria-controls', list.id);
     fireEvent.click(more);
     expect(subjects(container)).toHaveLength(7);
-    const fewer = screen.getByRole('button', { name: 'show fewer' });
+    const fewer = screen.getByRole('button', { name: FEWER_LABEL });
     expect(fewer).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(fewer);
     expect(subjects(container)).toHaveLength(OVERVIEW_ROWS);
@@ -534,25 +540,197 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     expect(screen.getByRole('heading', { level: 2, name: `Tasks ${OVERVIEW_ROWS}` })).toBeInTheDocument();
   });
 
-  // Wave B, B0 (review 4450 F1, the coordinator's ruling): the strip is its own fold, closed by default, and it says its
-  // count, its newest headline and its parked, blocked and held marks over EVERY delivery. The section hands it the whole
-  // list and folds nothing, so the heading's count is the strip's and a parked delivery past the fifth is still marked.
-  it("Mail hands MailStrip every delivery and folds nothing: the strip's own fold, count and marks cover them all", () => {
+  // Wave B, B0 (review 4450 F1, the coordinator's ruling), kept in wave H as the departure `card-mail-unsliced`: the
+  // section hands the strip EVERY delivery and cuts no row, so no status mark is read over a slice. In the card the
+  // heading is the one fold over mail, so the strip draws every row open with no head of its own (`rowsOnly`), each row
+  // titled with its one line, and a parked delivery past the fourth says so on its own row.
+  it('Mail hands the strip every delivery and cuts no row: every row drawn, each titled, a parked one past the fourth marked', () => {
     const EIGHT: MailSummary[] = Array.from({ length: 8 }, (_, i) => ({
       ...MAIL[0]!, id: 200 + i, deliveryId: 200 + i, at: Date.now() - 1_000 * i, subject: `note ${i}`,
       ...(i === 6 ? { state: 'queued', parkedAt: Date.now() - 60_000 } : {}),
     }) as MailSummary);
     act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: EIGHT }));
+    setSectionFolded('mail', false);
     const { container } = render(<MailSection fold />);
-    expect(screen.getByRole('heading', { level: 2, name: 'Mail 8' })).toBeInTheDocument();
-    // The strip is closed: no row is drawn, and its head counts all eight.
-    expect(container.querySelector('.mail-strip-row')).toBeNull();
-    expect(container.querySelector('.mail-strip-count')?.textContent).toBe('8');
-    // The parked delivery is the seventh, past OVERVIEW_ROWS, and the closed strip still marks it.
-    expect(OVERVIEW_ROWS).toBeLessThan(7);
-    expect(container.querySelector('.mail-strip-parked-mark')).not.toBeNull();
-    // The section offers no fold of its own over the strip's.
+    expect(screen.getByRole('heading', { level: 2, name: 'Mail 8 parked' })).toBeInTheDocument();
+    // Every row drawn, open: no head, no fold of the strip's own, no See all.
+    const rows = [...container.querySelectorAll('.mail-strip-row')];
+    expect(rows).toHaveLength(8);
+    expect(container.querySelector('.mail-strip-head')).toBeNull();
     expect(container.querySelector('.insp-more')).toBeNull();
+    // Each row carries its one line as its title, and its text in the DOM.
+    expect(rows[0]).toHaveAttribute('title', 'coordinator · question · note 0');
+    expect(rows[0]!.querySelector('.mail-strip-subject')?.textContent).toBe('note 0');
+    // The parked delivery is the seventh, past OVERVIEW_ROWS, and its own row says so.
+    expect(OVERVIEW_ROWS).toBeLessThan(7);
+    expect(rows[6]!.querySelector('.mail-strip-parked')).not.toBeNull();
+  });
+
+  // Review 4681 F1, the coordinator's ruling on wave 221: Mail starts folded and a folded section draws its heading line
+  // only, so a parked, blocked or held delivery would be invisible there. The heading draws the strip's own marks over
+  // every delivery (`MailMarks`, the one renderer the chat strip's head draws too) beside the count, folded and open
+  // alike, and the heading's accessible name carries them.
+  const markedMail = (over: Partial<MailSummary>): MailSummary[] => [
+    { ...MAIL[0]!, id: 300, deliveryId: 300 },
+    { ...MAIL[0]!, id: 301, deliveryId: 301, subject: 'the marked one', ...over },
+  ];
+  it.each([
+    ['parked', { state: 'queued', attempts: 7, lastError: 'draft-present', parkedAt: Date.now() - 60_000 }, 'parked'],
+    ['blocked', { state: 'queued', attempts: 3, lastError: 'draft-present' }, 'blocked'],
+    ['held', {
+      state: 'delivered', lastGate: 'not-idle', gateCount: MAIL_GATE_HELD_COUNT,
+      gateSince: Date.now() - MAIL_GATE_HELD_MS - 60_000, gateAt: Date.now() - 1_000,
+    }, 'held 1'],
+  ] as const)('with Mail folded by default, a %s delivery shows its mark in the heading, folded and open', (_, over, mark) => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: markedMail(over as Partial<MailSummary>) }));
+    const { container } = render(<MailSection fold />);
+    const fold = screen.getByRole('button', { name: `Mail 2 ${mark}` });
+    expect(fold, 'folded by default').toHaveAttribute('aria-expanded', 'false');
+    expect(container.querySelector('.mail-strip-row'), 'folded: no row drawn').toBeNull();
+    expect(screen.getByRole('heading', { level: 2, name: `Mail 2 ${mark}` })).toBeInTheDocument();
+    fireEvent.click(fold);
+    expect(screen.getByRole('button', { name: `Mail 2 ${mark}` })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('with nothing to mark, the Mail heading is its name and count only', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: markedMail({}) }));
+    render(<MailSection fold />);
+    expect(screen.getByRole('button', { name: 'Mail 2' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  // Review 4694 F4: the heading's marks and the rows under it read ONE clock. The heading mounts folded and the rows only
+  // when Mail opens, so two clocks would start at two times; near the held threshold the heading could say "held 1" over
+  // rows that say no such thing, or the other way round.
+  it('the heading\'s marks and the open rows read one clock, near the held threshold', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    try {
+      const T0 = Date.UTC(2026, 11, 2, 12, 0, 0);
+      vi.setSystemTime(T0);
+      act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: markedMail({
+        state: 'delivered', lastGate: 'not-idle', gateCount: MAIL_GATE_HELD_COUNT,
+        gateSince: T0 - MAIL_GATE_HELD_MS + 10_000, gateAt: T0,
+      }) }));
+      // Mail folded: the heading's marks are drawn now, the rows are not; nothing is held yet.
+      const { container } = render(<MailSection fold />);
+      expect(screen.getByRole('button', { name: 'Mail 2' })).toHaveAttribute('aria-expanded', 'false');
+      // Twenty seconds on (past the threshold, before the next 30 s tick) the operator opens Mail.
+      vi.setSystemTime(T0 + 20_000);
+      fireEvent.click(screen.getByRole('button', { name: /^Mail 2/ }));
+      const fold = screen.getByRole('button', { name: /^Mail 2/ });
+      expect(fold).toHaveAttribute('aria-expanded', 'true');
+      const heldInHeading = (fold.textContent ?? '').includes('held');
+      const heldInRows = container.querySelector('.mail-strip-row .mail-strip-held') !== null;
+      expect(heldInRows, 'the rows say what the heading says').toBe(heldInHeading);
+      // At the next tick (the fake clock keeps a timer's remaining 30 s across the system time set above) both say held.
+      act(() => { vi.advanceTimersByTime(30_000); });
+      expect(screen.getByRole('button', { name: 'Mail 2 held 1' })).toHaveAttribute('aria-expanded', 'true');
+      expect(container.querySelector('.mail-strip-row .mail-strip-held')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // The same ruling, counted: the card's Mail section, folded and open, runs ONE clock, its own; the heading's marks and the
+  // strip's rows each start none of their own, so neither can drift from the other.
+  it('the card\'s Mail section starts one timer, folded and open', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: markedMail({}) }));
+    const real = window.setInterval;
+    let started = 0;
+    window.setInterval = ((...args: Parameters<typeof window.setInterval>) => { started += 1; return real(...args); }) as typeof window.setInterval;
+    try {
+      render(<MailSection fold />);
+      expect(started, 'folded').toBe(1);
+      fireEvent.click(screen.getByRole('button', { name: /^Mail 2/ }));
+      expect(screen.getByRole('button', { name: /^Mail 2/ })).toHaveAttribute('aria-expanded', 'true');
+      expect(started, 'open: the rows start none').toBe(1);
+    } finally {
+      window.setInterval = real;
+    }
+  });
+
+  // Wave 223 (review 4699 T2, the mirror): the rail's section (no fold) hands the strip no clock, so the strip runs its own,
+  // one timer. A section that handed its clock always (`now={now}` whatever `fold` is) would freeze the rail's strip, its own
+  // clock idle and the section's never started: no timer at all, red here.
+  it('the rail\'s Mail section (no fold) leaves the strip its own clock: one timer', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: markedMail({}) }));
+    const real = window.setInterval;
+    let started = 0;
+    window.setInterval = ((...args: Parameters<typeof window.setInterval>) => { started += 1; return real(...args); }) as typeof window.setInterval;
+    try {
+      render(<MailSection />);
+      expect(started, 'the strip\'s own').toBe(1);
+    } finally {
+      window.setInterval = real;
+    }
+  });
+
+  // Wave 223 (review 4699 L3-3): the section's clock is idle while there is no mail, so its last tick can be old when mail
+  // arrives. The first render that draws the mail reads the current time, not that tick: a delivery held as of now is
+  // marked held on the commit that first draws it, never one commit later when the clock's effect catches up.
+  it('the first commit after mail arrives reads the current clock, not the idle clock\'s last tick', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    try {
+      const T0 = Date.UTC(2026, 11, 2, 12, 0, 0);
+      vi.setSystemTime(T0);
+      act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: [] }));
+      const commits: (string | null)[] = [];
+      const onRender = (): void => {
+        commits.push(document.body.querySelector('.mail-strip-held-mark')?.textContent ?? null);
+      };
+      render(<Profiler id="mail" onRender={onRender}><MailSection fold /></Profiler>);
+      // Twenty minutes with no mail: the section's clock is idle, so no tick moves it.
+      const T1 = T0 + 20 * 60_000;
+      vi.setSystemTime(T1);
+      commits.length = 0;
+      act(() => getSessionStore(ID).getState().apply({ type: 'mail', mail: markedMail({
+        state: 'delivered', lastGate: 'not-idle', gateCount: MAIL_GATE_HELD_COUNT,
+        gateSince: T1 - MAIL_GATE_HELD_MS - 60_000, gateAt: T1 - 1_000,
+      }) }));
+      expect(commits.length, 'the mail was drawn').toBeGreaterThan(0);
+      expect(commits[0], 'held on the first commit that draws it').toBe('held 1');
+      expect(screen.getByRole('button', { name: 'Mail 2 held 1' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('Tasks rows are one line in the card: the description visually hidden but read, both in the row\'s title', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: PLAN }));
+    const { container, unmount } = render(<TasksSection fold />);
+    const row = container.querySelector<HTMLElement>('.insp-task[data-status="completed"]')!;
+    expect(row).toHaveAttribute('title', 'write the spec · why write the spec');
+    const detail = row.querySelector('.insp-task-detail')!;
+    expect(detail.textContent).toBe('why write the spec');
+    expect(detail.classList.contains('sr-only')).toBe(true);
+    unmount();
+    // Without `fold` (the suites' section) every row is as it was: the description shown, no title.
+    const open = render(<TasksSection />).container;
+    const plain = open.querySelector<HTMLElement>('.insp-task[data-status="completed"]')!;
+    expect(plain.hasAttribute('title')).toBe(false);
+    expect(plain.querySelector('.insp-task-detail')!.classList.contains('sr-only')).toBe(false);
+  });
+
+  it('a list of six shows four and See all, which opens six and Show fewer', () => {
+    act(() => getSessionStore(ID).getState().apply({ type: 'tasks', tasks: SEVEN.slice(0, 6) }));
+    const { container } = render(<TasksSection fold />);
+    expect(subjects(container)).toHaveLength(4);
+    fireEvent.click(screen.getByRole('button', { name: 'See all' }));
+    expect(subjects(container)).toHaveLength(6);
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+    expect(subjects(container)).toHaveLength(4);
+  });
+
+  it('Helpers rows are one line in the card: line 2 visually hidden but read, the whole row in its title', () => {
+    act(() => getSessionStore(ID).getState().apply({
+      type: 'workflows', workflows: [], agents: [helper('run-0', 'running')],
+    } as never));
+    setSectionFolded('helpers', false);
+    const { container } = render(<HelpersSection fold />);
+    const row = container.querySelector<HTMLElement>('.helper-row')!;
+    const line2 = row.querySelector('.helper-line2')!;
+    expect(line2.classList.contains('sr-only')).toBe(true);
+    expect(line2.textContent).toContain('subagent · general-purpose');
+    expect(row.getAttribute('title')).toMatch(/^Measure run-0 · subagent · general-purpose · Sonnet · high/);
   });
 
   it('Helpers counts every row and slices its running rows only', () => {
@@ -560,13 +738,14 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     act(() => getSessionStore(ID).getState().apply({
       type: 'workflows', workflows: [], agents: [...running, helper('finished-0', 'done')],
     } as never));
+    setSectionFolded('helpers', false);
     const { container } = render(<HelpersSection fold />);
     expect(screen.getByRole('heading', { level: 2, name: 'Helpers 8' })).toBeInTheDocument();
     const mainRows = (): number => container.querySelectorAll('.helpers-main > li').length;
     expect(mainRows()).toBe(OVERVIEW_ROWS);
     // The finished fold is the panel's own, and stays.
     expect(container.querySelector('.helpers-fold')).not.toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: `show ${7 - OVERVIEW_ROWS} more` }));
+    fireEvent.click(screen.getByRole('button', { name: SEE_ALL_LABEL }));
     expect(mainRows()).toBe(7);
   });
 
@@ -581,11 +760,12 @@ describe("the overview card's sections: a count and a fold past OVERVIEW_ROWS (A
     act(() => getSessionStore(ID).getState().apply({
       type: 'workflows', workflows: Array.from({ length: 7 }, (_, i) => flow(`w${i}`)), agents: [],
     } as never));
+    setSectionFolded('helpers', false);
     const { container } = render(<HelpersSection fold />);
     const head = (): string => container.querySelector('.helpers-panel-head')?.textContent ?? '';
     expect(head()).toContain('7 running');
     expect(head()).toContain(`tokens not known for ${OVERVIEW_ROWS} workflows`);
-    fireEvent.click(screen.getByRole('button', { name: `show ${7 - OVERVIEW_ROWS} more` }));
+    fireEvent.click(screen.getByRole('button', { name: SEE_ALL_LABEL }));
     expect(head()).toContain('7 running');
     expect(head()).toContain('tokens not known for 7 workflows');
   });

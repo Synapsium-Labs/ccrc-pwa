@@ -13,9 +13,9 @@ import { createElement, Fragment, type ReactNode } from 'react';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import {
   EMPTY_RECORD, IDX_KEY, PLACES_MAX, PLACES_RECORD_KEY, PLACE_KEY, SKIPS_MAX, afterPop, beginVisit, closedByFrame, decidePop,
-  endVisit, jumpEntryUrl, jumpNamed, markReplace, parseRecord, pushPlace, readEntry, replacedState, seedPage, visitEnds, visitKey, type PopDecision, type Place, type PopTab, type TabRecord,
+  COMPOSER_ENTRY_KEY, composerTokenOf, entryToken, endVisit, jumpEntryUrl, jumpNamed, markReplace, parseRecord, pushPlace, readEntry, replacedState, seedPage, visitEnds, visitKey, type PopDecision, type Place, type PopTab, type TabRecord,
 } from '../src/lib/historyPlaces';
-import { onPop, readPlaces, resetPopstateForTests, setPlaceHost, writePlaces } from '../src/lib/popstate';
+import { onPop, readPlaces, resetPopstateForTests, setComposerHost, setPlaceHost, writePlaces } from '../src/lib/popstate';
 import { navigate, useLocation, type Loc } from '../src/lib/router';
 import { useReaderOnly } from '../src/docs/readerHistory';
 import { noteActivated, reloadOnMove, resetReloadGateForTests, startReloadGate, type ReloadActs } from '../src/lib/swupdate';
@@ -618,6 +618,150 @@ describe('decidePop: the table', () => {
     const jump: Place = { seq: 1, kind: 'jump', idx: 2, id: 'j1' };
     expect(decidePop(entry(0), { ...base, places: [jump], lastIdx: 2 })).toEqual({ kind: 'goto', id: 'j1', toTop: true });
     expect(decidePop(entry(2, here('v', 1, 'jump')), { ...base, places: [jump], lastIdx: 0 })).toEqual({ kind: 'goto', id: 'j1' });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The composer's entry (SC5.3): Back with the comment composer open closes it and nothing else.
+
+/** An entry of the tab that carries a composer token (and, optionally, the drawer's token too). */
+const cEntry = (idx: number, token = 'c1', extra: object = {}): object => ({ [IDX_KEY]: idx, [COMPOSER_ENTRY_KEY]: token, ...extra });
+const CLOSE_NOTHING_ELSE: PopDecision = { kind: 'close-composer', then: null };
+/** A composer on entry 3, opened over entry 2. */
+const OPEN_C = { token: 'c1', idx: 3, over: 2 } as const;
+
+const COMPOSER_TABLE: Row[] = [
+  { name: 'a: a composer over the base entry: Back to it closes the composer and nothing else', popped: entry(2),
+    tab: { places: [], lastIdx: 3, composer: OPEN_C }, want: CLOSE_NOTHING_ELSE },
+  { name: 'a: a composer over a jump\'s place entry: Back to it closes the composer, no goto, no consume', popped: entry(2, here('v', 2, 'jump')),
+    tab: { lastIdx: 3, composer: OPEN_C }, want: CLOSE_NOTHING_ELSE },
+  { name: 'a: a composer over the drawer\'s entry (both tokens): Back to it closes the composer only', popped: { [IDX_KEY]: 2, docsDrawer: 'd1' },
+    tab: { places: [], lastIdx: 3, composer: OPEN_C }, want: CLOSE_NOTHING_ELSE },
+  { name: 'a: a long Back two below: the composer closes, then what the pop is with no composer (a jump undone)', popped: entry(1),
+    tab: { places: [{ seq: 1, kind: 'jump', idx: 2, id: 'j2', from: 'f2' }], lastIdx: 3, composer: OPEN_C },
+    want: { kind: 'close-composer', then: { kind: 'goto', id: 'j2', from: 'f2' } } },
+  { name: 'a: a long Back two below with no place left: the composer closes, then the router\'s', popped: entry(1),
+    tab: { places: [], lastIdx: 3, composer: OPEN_C }, want: { kind: 'close-composer', then: ROUTER } },
+  { name: 'a: the composer\'s rule is no rule when it is the entry last shown (rule 2 first)', popped: cEntry(3), tab: { lastIdx: 3, composer: OPEN_C }, want: ROUTER },
+  { name: 'a: an unnumbered landing is the router\'s (rule 1 first)', popped: null, tab: { lastIdx: 3, composer: OPEN_C }, want: ROUTER },
+  { name: 'a: no composer open: the same landing is X2\'s own (a jump undone)', popped: entry(1),
+    tab: { places: [{ seq: 1, kind: 'jump', idx: 2, id: 'j2', from: 'f2' }], lastIdx: 3, composer: null }, want: { kind: 'goto', id: 'j2', from: 'f2' } },
+  { name: 'a: a composer whose push wrote no entry (absent) changes nothing', popped: entry(2), tab: { places: [], lastIdx: 3 }, want: ROUTER },
+  { name: 'b: Forward onto a dead composer entry with an entry above it: skip forward', popped: cEntry(4), tab: { places: [], lastIdx: 2, top: 5 }, want: { kind: 'skip', dir: 'forward' } },
+  { name: 'b: Forward onto a dead composer entry with the top unknown: skip forward', popped: cEntry(4), tab: { places: [], lastIdx: 2, top: null }, want: { kind: 'skip', dir: 'forward' } },
+  { name: 'b: Forward onto a dead composer entry at the top of history: step off, skip back', popped: cEntry(4), tab: { places: [], lastIdx: 2, top: 4 }, want: { kind: 'skip', dir: 'back' } },
+  { name: 'b: Back onto a dead composer entry: skip back', popped: cEntry(3), tab: { places: [], lastIdx: 5, top: 5 }, want: { kind: 'skip', dir: 'back' } },
+  { name: 'b: a composer entry of another token than the open composer\'s is dead too', popped: cEntry(4, 'old'), tab: { places: [], lastIdx: 2, top: 9, composer: OPEN_C }, want: { kind: 'skip', dir: 'forward' } },
+  { name: 'b: the skip bound: SKIPS_MAX in a row routes', popped: cEntry(3), tab: { places: [], lastIdx: 5, skips: SKIPS_MAX, skipDir: 'back' }, want: ROUTER },
+  { name: 'b: a composer entry with the open composer\'s token at a Forward is not dead: the usual decision', popped: cEntry(3), tab: { places: [], lastIdx: 2, top: 3, composer: OPEN_C }, want: ROUTER },
+];
+
+describe('decidePop: the composer\'s rules', () => {
+  it.each(COMPOSER_TABLE)('$name', ({ popped, tab, want }) => {
+    expect(decidePop(popped, { ...base, ...tab })).toEqual(want);
+  });
+
+  it('a reader place under the composer is still crossed by a long Back: the composer closes, then the exit', () => {
+    const readerPlace: Place = { seq: 1, kind: 'reader', idx: 2 };
+    const d = decidePop(entry(0), { ...base, places: [readerPlace], lastIdx: 3, baseIdx: 1, composer: OPEN_C }, true);
+    expect(d).toEqual({ kind: 'close-composer', then: { kind: 'exit-reader', closeOverlay: false, route: true } });
+  });
+
+  it('the key and the readers of a composer token', () => {
+    expect(COMPOSER_ENTRY_KEY).toBe('docComment');
+    expect(composerTokenOf({ docComment: 't' })).toBe('t');
+    expect(composerTokenOf({ docComment: '' })).toBeNull();
+    expect(composerTokenOf(null)).toBeNull();
+    expect(composerTokenOf(['t'])).toBeNull();
+    expect(entryToken({ a: 'x', docComment: 'y' }, 'a')).toBe('x');
+    expect(entryToken({ a: 3 }, 'a')).toBeNull();
+  });
+
+  it('afterPop records a close-composer as its then decision, or as a consume when it has none', () => {
+    const r0 = rec({ lastIdx: 3, next: 9, skips: 3, skipDir: 'back', pendingSeq: 1, exitPending: true });
+    const none = afterPop(r0, entry(2), CLOSE_NOTHING_ELSE);
+    expect(none.rec).toMatchObject({ lastIdx: 2, skips: 0, skipDir: null, pendingSeq: null, next: 9, exitPending: true });
+    expect(none.stamp).toBeNull();
+    const skip = afterPop(r0, entry(2), { kind: 'close-composer', then: { kind: 'skip', dir: 'back' } });
+    expect(skip.rec).toMatchObject({ lastIdx: 2, skips: 4, skipDir: 'back', pendingSeq: 1 });
+    const exit = afterPop(r0, entry(0), { kind: 'close-composer', then: { kind: 'exit-reader', closeOverlay: false, route: false } });
+    expect(exit.rec).toMatchObject({ lastIdx: 0, exitPending: false, skips: 0 });
+    const routed = afterPop(rec({ lastIdx: 3, next: 4 }), null, { kind: 'close-composer', then: ROUTER });
+    expect(routed).toEqual({ rec: rec({ lastIdx: 4, next: 5, top: 4 }), stamp: 4 });
+  });
+});
+
+describe('popstate: the composer host', () => {
+  const composerHost = (entryNow: { token: string; idx: number; over: number } | null = OPEN_C): { entry: () => typeof entryNow; close: ReturnType<typeof vi.fn<() => void>> } =>
+    ({ entry: () => entryNow, close: vi.fn<() => void>() });
+
+  it('a Back to the entry the composer opened over closes the composer and runs no subscriber', () => {
+    const host = composerHost();
+    setComposerHost(host);
+    const m = mountEverything();
+    const before = renders(m);
+    writePlaces(rec({ visit: 'now', doc: '/docs/a', lastIdx: 3, next: 5 }));
+    at(entry(2), '/docs/a');
+    firePop();
+    expect(host.close).toHaveBeenCalledTimes(1);
+    expect(m.ran, 'no subscriber ran').not.toHaveBeenCalled();
+    expect(renders(m)).toEqual(before);
+    expect(readPlaces().lastIdx, 'the landing is the entry last shown').toBe(2);
+  });
+
+  it('a long Back that also leaves a place closes the composer, then undoes the place on the place host', () => {
+    const composer = composerHost();
+    const places = { closeOverlay: vi.fn(), goto: vi.fn(), gotoTop: vi.fn() };
+    setComposerHost(composer);
+    setPlaceHost(places);
+    const m = mountEverything();
+    writePlaces(rec({ visit: 'now', doc: '/docs/a', places: [{ seq: 1, kind: 'jump', idx: 2, id: 'j2', from: 'f2' }], seq: 1, lastIdx: 3, next: 5 }));
+    at(entry(1), '/docs/a');
+    firePop();
+    expect(composer.close).toHaveBeenCalledTimes(1);
+    expect(places.goto).toHaveBeenCalledWith('j2', 'f2');
+    expect(m.ran).not.toHaveBeenCalled();
+  });
+
+  it('a long Back that is the router\'s closes the composer, then runs the subscribers', () => {
+    const host = composerHost();
+    setComposerHost(host);
+    const m = mountEverything();
+    writePlaces(rec({ visit: 'now', doc: '/docs/a', lastIdx: 3, next: 5 }));
+    at(entry(1), '/docs/a');
+    firePop();
+    expect(host.close).toHaveBeenCalledTimes(1);
+    expect(m.ran).toHaveBeenCalledTimes(1);
+  });
+
+  it('a host that throws from entry() reads as no composer, and a throwing close() changes nothing else', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    setComposerHost({ entry: () => { throw new Error('x'); }, close: vi.fn() });
+    const m = mountEverything();
+    writePlaces(rec({ visit: 'now', doc: '/docs/a', lastIdx: 3, next: 5 }));
+    at(entry(2), '/docs/a');
+    firePop();
+    expect(m.ran, 'the ordinary decision: the router\'s').toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalled();
+    setComposerHost({ entry: () => OPEN_C, close: () => { throw new Error('y'); } });
+    writePlaces(rec({ visit: 'now', doc: '/docs/a', lastIdx: 3, next: 5 }));
+    at(entry(2), '/docs/a');
+    expect(() => firePop()).not.toThrow();
+  });
+
+  it('a host\'s unregister clears only its own host, idempotently', () => {
+    const a = composerHost();
+    const b = composerHost();
+    const offA = setComposerHost(a);
+    setComposerHost(b);
+    onPop(() => undefined);
+    offA();
+    offA();
+    writePlaces(rec({ visit: 'now', doc: '/docs/a', lastIdx: 3, next: 5 }));
+    at(entry(2), '/docs/a');
+    firePop();
+    expect(b.close).toHaveBeenCalledTimes(1);
+    expect(a.close).not.toHaveBeenCalled();
   });
 });
 

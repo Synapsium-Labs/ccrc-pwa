@@ -187,6 +187,8 @@ const CCD_VERB_TIMEOUT_MS: Record<string, number> = {
   'docs-fetch': 60_000,
   // docs-log (rich-docs spec G4, W5b): helper deadline 10 s, so 10 + 2 + the redactor's 0.9 + 5 = 17.9 s < 20 s.
   'docs-log': 20_000,
+  // docs-where (W88): helper deadline 8 s, so 8 + 2 + the redactor's 0.9 + 5 = 15.9 s < 20 s.
+  'docs-where': 20_000,
   // docs-show-range (X2 P1.2, P1.3): a `HELPER_DEADLINE_S` row of 20 s, and one Deadline over the whole verb (its git
   // calls, its lock waits and its copy), so a prepare that runs it out gives its place back within
   // `RANGE_ABORT_LOCK_WAIT_S` (1 s). The sequential worst case is 20 + the 2 s grace + 1 s + the redactor's 0.9 + 5 =

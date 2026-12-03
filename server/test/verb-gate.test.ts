@@ -109,7 +109,7 @@ const UNGATED_BY_DECISION: ReadonlySet<string> = new Set([
  * ask's place is pinned in `collect-lane-scans.test.ts`.
  */
 const CAP_GATED_VERBS: ReadonlySet<string> = new Set([
-  'route', 'ws-reclaim', 'reclaim-pause', 'ws-expire', 'ws-collect', 'docs-index', 'docs-tree', 'docs-show', 'docs-fetch', 'docs-log',
+  'route', 'ws-reclaim', 'reclaim-pause', 'ws-expire', 'ws-collect', 'docs-index', 'docs-tree', 'docs-show', 'docs-fetch', 'docs-log', 'docs-where',
   // X2 P1.2: the range verb, read through `ccdCan`'s `docsShowRange` row (`DOCS_RANGE_CAP`); the docs range route is its call site.
   'docs-show-range',
   // X2 P2.1 and P2.2: the outside-folder verbs, read through `ccdCan`'s `docsFolder*` rows (`DOCS_FOLDERS_CAP`); P2.3's folder doors are their call sites.
@@ -161,6 +161,8 @@ const PROBE_ARGS: Partial<Record<string, readonly unknown[]>> = {
   prTemplate: ['x', 'KEY'],
   // Overlord W1a (fresh start): `hibernate`'s fourth argument is a mode word (`sleep`, `roll` or `fresh`), not a flag, so the default probe `'x'` names no mode.
   hibernate: ['x', null, null, 'sleep'],
+  // W88: `docsWhere` refuses a value outside the grammar (a section outside the set), so the default probe `'x'` would throw at load.
+  docsWhere: ['x', 'specs', 'a.md'],
   // X2 P1.2: `docsShowRange`'s second parameter is the place (`{commit}` or `{branch, head}`) and its last the step, not strings.
   docsShowRange: ['x', { commit: 'x' }, 'specs', 'a.md', 'x', 'prepare'],
   // X2 P2.2: `docsFolderRead`'s second parameter is the read (`{op: ...}`), not a string.
@@ -505,7 +507,7 @@ describe('every ccd call site in server/src answers the version-skew question', 
     // `project-add` (add-project spec 2026-11-04 §4) joins for `project-pool`'s reason: its one site is
     // `planProjectAdd` (`projectAdd.ts`), gated by `ccdCan`'s `verbRow`, and naming it reds a vanished site or a lost gate.
 const NEW_GENERATION = ['pr-state', 'pr-open', 'ws-archive', 'ws-restore', 'ws-audit', 'ws-reap', 'project-pool',
-  'ws-reclaim', 'docs-index', 'docs-tree', 'docs-show', 'docs-fetch', 'docs-log', 'docs-show-range', 'ws-collect', 'project-add'];
+  'ws-reclaim', 'docs-index', 'docs-tree', 'docs-show', 'docs-fetch', 'docs-log', 'docs-where', 'docs-show-range', 'ws-collect', 'project-add'];
     for (const verb of NEW_GENERATION) {
       const sites = ALL_SITES.filter((s) => s.verb === verb);
       expect(sites.length, `${verb} has no call site at all`).toBeGreaterThan(0);

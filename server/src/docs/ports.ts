@@ -12,9 +12,9 @@
 // The failure arm is the whole `DocsFailureBody`, not a narrower per-operation union (refinement (d)): ccd's per-verb
 // word set is not a checked contract, so a narrower static type would claim what the adapter cannot measure.
 import type {
-  DocFilePin, DocPin, DocsFailureBody, DocsFetchOk, DocsFolderAddOk, DocsFolderFrameOk, DocsFolderListOk, DocsFolderPreparedOk,
+  DocFilePin, DocPin, DocSectionSlug, DocsFailureBody, DocsFetchOk, DocsFolderAddOk, DocsFolderFrameOk, DocsFolderListOk, DocsFolderPreparedOk,
   DocsFolderRemoveOk, DocsFolderShowOk, DocsFolderTreeOk, DocsIndexOk, DocsLogAsk, DocsLogOk, DocsRangeFrameOk,
-  DocsRangePreparedOk, DocsRefSpec, DocsShowOk, DocsTreeOk,
+  DocsRangePreparedOk, DocsRefSpec, DocsShowOk, DocsTreeOk, DocsWhereOk,
 } from '../../../shared/docs.js';
 import type { DocsFolderFileAsk, DocsFolderRangeTarget, DocsJob, DocsRangeFrameAsk, DocsRangeTarget } from './policy.js';
 
@@ -52,6 +52,9 @@ export type DocsFetchRun = { ok: true; answer: DocsFetchOk } | DocsFailureBody;
 
 /** `docs-log`'s answer, carried verbatim once it echoes the ask, or the failure (rich-docs spec G4). */
 export type DocsLogRead = { ok: true; answer: DocsLogOk } | DocsFailureBody;
+
+/** `docs-where`'s answer, carried verbatim once it echoes the ask and holds the shape, or the failure (W88). */
+export type DocsWhereRead = { ok: true; answer: DocsWhereOk } | DocsFailureBody;
 
 /** `docs-show-range --prepare`'s ok line (the snapshot's id, size and digest), carried verbatim, or the failure. */
 export type DocsRangePrepareRead = { ok: true; answer: DocsRangePreparedOk } | DocsFailureBody;
@@ -148,6 +151,10 @@ export interface DocsReader {
   show(src: DocsSourceId, pin: DocFilePin, ask: DocsShowAsk): Promise<DocsShowRead>;
   /** One doc's history from `ask.commit` back (rich-docs spec G4); `ask` is what L1's history parser admitted. */
   log(src: DocsSourceId, ask: DocsLogAsk): Promise<DocsLogRead>;
+  /** Which branches carry `section/path` (W88, spec 2026-12-02 section 2.1). Its failure contract is `log`'s: a failure
+   *  body carries the word as it came (ccd's, or the adapter's own gate and link words), and an ok answer is carried
+   *  only once it echoes the ask and holds the L1 shape. `section` and `path` are what L1 admitted. */
+  where(src: DocsSourceId, section: DocSectionSlug, path: string): Promise<DocsWhereRead>;
   /** One file in frames (X2 spec 4.3), for a file above what `show` carries. */
   range: DocsRangeRead;
 }
