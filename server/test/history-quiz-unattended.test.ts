@@ -840,7 +840,9 @@ describe('stops, failed weeks and resuming', () => {
       expect(subs(b).filter((s) => s === 'judge').length).toBe(2);
     });
   }
-  it('release-moved closes the week failed: no second arms that week, and the next week starts fresh', async () => {
+  // D1 (call 3133, amending call 3107), an intended change: release-moved opens the week's one fresh attempt with no key
+  // compared, the key unchanged included (was: no second arms that week)
+  it('release-moved closes the first attempt; the next tick opens the one fresh attempt with no key compared, and the next week starts fresh', async () => {
     const b = mkBox();
     b.plan({ [`arms@${WEEK}`]: [REFUSE('release-moved', 'arms and judge ran on different releases')] });
     const r1 = await b.tick();
@@ -848,18 +850,19 @@ describe('stops, failed weeks and resuming', () => {
     let st = b.state() as R;
     expect(st.weeks[WEEK]).toMatchObject({ state: 'failed', word: 'release-moved', arms_sha256: null });
     expect(st.last).toMatchObject({ week: WEEK, act: 'arms', outcome: 'refused', word: 'release-moved' });
-    const n = b.calls().length;
     const r2 = await b.tick({ now: NOW + 6 * 3600_000 });
     expect(r2.code).toBe(0);
-    expect(b.calls().length).toBe(n);
     st = b.state() as R;
-    expect(st.last).toMatchObject({ week: WEEK, act: 'done', outcome: 'refused', word: 'release-moved' });
-    // the next week: a fresh directory, and the failed week stays in the state file
+    const a2 = join(b.root, 'weeks', `${WEEK}.a2`);
+    expect(st.weeks[WEEK]).toMatchObject({ state: 'confirmed', out: a2, attempts: [{ word: 'release-moved' }] });
+    expect(Object.hasOwn(st.weeks[WEEK].pilots[1] as R, 'key'), 'no key measured or compared').toBe(false);
+    expect(readFileSync(join(b.root, 'journal.log'), 'utf8')).toMatch(/after release-moved, release \S+; no key compared: the release moved under the closed attempt/);
+    // the next week: a fresh directory, and the week before stays in the state file
     await b.tick({ now: NEXT_NOW });
     st = b.state() as R;
     expect(st.weeks[NEXT_WEEK]).toMatchObject({ state: 'confirmed', out: join(b.root, 'weeks', NEXT_WEEK) });
-    expect(st.weeks[WEEK].state).toBe('failed');
-    expect(b.calls('driver').filter((c) => c.argv[0] === 'arms').map((c) => c.argv[2])).toEqual([join(b.root, 'weeks', WEEK), join(b.root, 'weeks', NEXT_WEEK)]);
+    expect(st.weeks[WEEK].state).toBe('confirmed');
+    expect(b.calls('driver').filter((c) => c.argv[0] === 'arms').map((c) => c.argv[2])).toEqual([join(b.root, 'weeks', WEEK), a2, join(b.root, 'weeks', NEXT_WEEK)]);
   });
   for (const word of ['pilot-failed', 'out-refused', 'budget-exhausted', 'input-invalid', 'family-unlisted']) {
     it(`${word} closes the week failed (one week, one --budget)`, async () => {
@@ -1432,6 +1435,15 @@ describe('reopenOf: the pure decision, as a table (keyed by stage B\'s B0; run 4
     expect(U.reopenOf({ week: { state: 'failed', word: 'family-unlisted' }, pilots: none, key: null, ranNothing: true })).toEqual({ reopen: false, why: 'word-incurable' });
     expect(U.reopenOf({ week: failed, pilots: [{ release: null }], key: null, ranNothing: true })).toEqual({ reopen: false, why: 'failed-key-unmeasured' });
   });
+  // D1 (call 3133, amending call 3107): release-moved opens the one fresh attempt with no key compared; the cap still holds
+  it('release-moved reopens keyless, the same key included; a second attempt closed on it stays closed', () => {
+    const moved = { state: 'failed', word: 'release-moved' };
+    expect(U.RELEASE_MOVED).toBe('release-moved');
+    expect(U.reopenOf({ week: moved, pilots: [at('b1')], key: k('b1') })).toEqual({ reopen: true, attempt: 2, keyless: true });
+    expect(U.reopenOf({ week: moved, pilots: [at('b1')], key: null }), 'no key needed').toEqual({ reopen: true, attempt: 2, keyless: true });
+    expect(U.reopenOf({ week: failed, pilots: [at('b1')], key: k('b1') }), 'CONTROL: another word on the same key').toEqual({ reopen: false, why: 'key-unchanged' });
+    expect(U.reopenOf({ week: second(moved), pilots: [at('b1'), at('b2')], key: null })).toEqual({ reopen: false, why: 'attempts-spent' });
+  });
   it('attemptDirOf: the first attempt is the week\'s own directory, the second `<week>.a2`, and nothing past the cap; weekOfDirName reads both', () => {
     expect(U.attemptDirOf('2026-W49', 1)).toBe('2026-W49');
     expect(U.attemptDirOf('2026-W49', 2)).toBe('2026-W49.a2');
@@ -1676,8 +1688,10 @@ describe('the runner acts on reopenOf: a closed week runs its fresh attempt in a
     expect((b.state() as R).weeks[WEEK]).toMatchObject({ state: 'confirmed', pilots: [{ release: 'v1.0.1' }, { release: 'v1.0.2' }] });
   });
 
-  // the report's release-moved check stays as it is (ask 968's ruling): an attempt is never finished across a release
-  it('a fresh attempt the driver refuses release-moved closes on that word, and a later key does not reopen it this week', async () => {
+  // the report's release-moved check stays as it is (ask 968's ruling): an attempt is never finished across a release. D1 (call
+  // 3133) lets release-moved open the fresh attempt with no key compared; the attempts cap still holds, so a fresh attempt
+  // refused release-moved is the week's last
+  it('a fresh attempt the driver refuses release-moved closes on that word, and neither D1 nor a later key reopens it this week', async () => {
     const b = await failedOn('v1.0.1', [REFUSE('interrupted'), REFUSE('release-moved')]);
     setRelease(b, 'v1.0.2');
     await b.tick({ now: NOW + HOUR });

@@ -51,6 +51,7 @@ Two causes, one behind the other:
 | M3 | A confirmed run settles only items of its own ISO week (the week it was recorded in) or earlier |
 | M6 | A blocked item of a week that has ended is settled with a note saying the week ended, with or without a confirmed run |
 | M7 | Doctor's stopped-timer line says the coordinator is told |
+| D1 (amends call 3107) | An attempt closed on `release-moved` opens the week's one fresh attempt even on an unchanged key, with no key compared, since the fresh attempt runs every act on the release installed now. `ATTEMPTS_MAX` still caps it. Its own commit moves the two pins that held the old behaviour |
 
 ## Departures
 

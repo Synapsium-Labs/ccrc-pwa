@@ -70,7 +70,9 @@
 // attemptDirOf), run from its arms on, with its own ledger, so its own --budget and pilot allowance (the coordinator's ruling
 // on run 4809's ask 968, call 3107: the driver's `report` refuses a judge on another release than the arms, a check of the
 // quiz's integrity that stays, and every merge cuts a release, so a week's arms are never finished on a new key in the old
-// directory). Since the one-budget-a-week rule caps spend, a week runs at most ONE fresh attempt beyond its first
+// directory; amended by call 3133: an attempt closed on `release-moved` opens that week's fresh attempt even when the key is
+// unchanged, since the fresh attempt runs every act on the release installed now, and no key comparison is made for it). Since
+// the one-budget-a-week rule caps spend, a week runs at most ONE fresh attempt beyond its first
 // (ATTEMPTS_MAX); a week whose fresh attempt closed too waits for the next ISO week, and its keys stay capped at PILOTS_MAX. A
 // key is what can change an attempt's outcome, in four parts: the Claude Code build the driver measures (its `--version`
 // line, through the week's own launcher, measureClaudeVersion), the gate's code hash as the gate computes it (codeShas), the
@@ -133,6 +135,9 @@ export const PILOTS_MAX = 3;
  *  first and at most ONE fresh attempt beyond it, since the one-budget-a-week rule exists to cap spend. A week whose fresh
  *  attempt closed too waits for the next ISO week, whatever its key. */
 export const ATTEMPTS_MAX = 2;
+/** The driver's word for an act refused because the release moved under the week's arms (D1, call 3133: it opens the fresh
+ *  attempt with no key compared). */
+export const RELEASE_MOVED = 'release-moved';
 /** The driver's word for a pilot that did not pass. */
 export const PILOT_FAILED = 'pilot-failed';
 /** Run 4809: the words a closed week is NEVER reopened after, because no change to ccrc's code can cure them: each names a
@@ -290,7 +295,9 @@ export function pilotEntryKeyOf(p) {
  *  Fix round 1, F1 (review 4824): `ranNothing` is true when the closed attempt's directory holds neither the driver's release
  *  pin nor its account record, so the driver refused before it spawned anything (the store unreadable, step 0b's card, the
  *  skill's pin, the pilot files unmeasured). Such an attempt spent nothing and was counted against no key, so it reopens
- *  without a key comparison (`keyless`), and no key is measured for it; ATTEMPTS_MAX still caps it. Pure.
+ *  without a key comparison (`keyless`), and no key is measured for it; ATTEMPTS_MAX still caps it. So does an attempt closed on
+ *  `release-moved` (D1, call 3133, amending call 3107): the release moved under it, and the fresh attempt runs every act on the
+ *  release installed now, so it may open even on an unchanged key. Pure.
  *  @param {{ week: any, pilots: unknown, key: unknown, ranNothing?: boolean }} o
  *  @returns {{ reopen: true, attempt: number, keyless: boolean } | { reopen: false, why: string }} */
 export function reopenOf({ week, pilots, key, ranNothing = false }) {
@@ -306,7 +313,8 @@ export function reopenOf({ week, pilots, key, ranNothing = false }) {
   if (pilots.length >= PILOTS_MAX) return no('pilots-spent');
   const keys = pilots.map(pilotEntryKeyOf);
   if (keys.some((k) => k.state === 'unmeasured')) return no('failed-key-unmeasured');
-  if (ranNothing === true) return { reopen: true, attempt: run + 1, keyless: true };   // F1: nothing was spawned, so no key to compare
+  // F1: nothing was spawned, so no key to compare; D1 (call 3133): a moved release is cured by the fresh attempt whatever the key
+  if (ranNothing === true || week.word === RELEASE_MOVED) return { reopen: true, attempt: run + 1, keyless: true };
   if (!plainObject(key) || key.state !== 'value' || !pilotKeyValid(key.key)) return no('key-unmeasured');
   if (keys.some((k) => k.state === 'key' && sameKey(k.key, key.key))) return no('key-unchanged');
   return { reopen: true, attempt: run + 1, keyless: false };
@@ -949,8 +957,9 @@ async function reopenWeek(ctx) {
   const next = freshAttemptOf(out, mode);
   const counted = d.keyless ? { release: tag, at_ms: ctx.now(), out } : { release: tag, key: key.key, at_ms: ctx.now(), out };
   ctx.state.weeks[ctx.weekKey] = { ...next, attempts, pilots: [...pilots, counted] };
-  const why = d.keyless ? 'no key compared: the closed attempt pinned no release and recorded no account, so it spawned nothing'
-    : `build ${oneLine(key.key.claude_code)}`;
+  const why = !d.keyless ? `build ${oneLine(key.key.claude_code)}`
+    : ranNothing ? 'no key compared: the closed attempt pinned no release and recorded no account, so it spawned nothing'
+      : 'no key compared: the release moved under the closed attempt, and this one runs every act on the release installed now';
   journalNote(ctx, `week ${ctx.weekKey} reopened: attempt ${d.attempt} of ${ATTEMPTS_MAX} in ${dir}, after ${oneLine(String(w.word))}, release ${tag}; `
     + `${why}${next.start_mode === undefined ? '' : `; step 0b starts under ${next.start_mode}`}`);
   ctx.save(null);
