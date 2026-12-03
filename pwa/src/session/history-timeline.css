@@ -50,7 +50,7 @@
   align-items: center;
   gap: var(--sp-2);
   width: 100%;
-  min-height: 44px;
+  min-height: var(--tap-min);
   padding: var(--sp-1) var(--sp-1) var(--sp-1) 0;
   border-radius: var(--r-sm);
   text-align: start;
@@ -58,8 +58,9 @@
   color: var(--ink-primary);
   cursor: pointer;
 }
-.htl .htl-gap .htl-head { min-height: 56px; color: var(--ink-secondary); }
-@media (min-width: 900px) {
+.htl .htl-gap .htl-head { min-height: calc(var(--tap-min) + var(--sp-3)); color: var(--ink-secondary); }
+/* A desk with a mouse reads the rows denser; a touch screen at any width keeps the tap floor. */
+@media (min-width: 900px) and (pointer: fine) {
   .htl .htl-head { min-height: 32px; }
   .htl .htl-gap .htl-head { min-height: 48px; }
 }
