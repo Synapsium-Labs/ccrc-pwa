@@ -155,9 +155,13 @@ describe('its stylesheet (wave 231)', () => {
     expect(at, `a rule for ${sel}`).toBeGreaterThanOrEqual(0);
     return css.slice(at, css.indexOf('}', at));
   };
-  it('cuts the short name with an ellipsis, on one line, inside the row', () => {
+  it('cuts the short name with an ellipsis, on one line, inside the row, never below eight characters', () => {
     const r = rule('.overview .sess-worktree-name');
-    for (const d of ['overflow: hidden', 'text-overflow: ellipsis', 'white-space: nowrap', 'min-width: 0']) expect(r).toContain(d);
+    for (const d of ['overflow: hidden', 'text-overflow: ellipsis', 'white-space: nowrap', 'min-width: min(8ch, 100%)']) {
+      expect(r).toContain(d);
+    }
+    // The controls stay at the row's end when they drop under the name.
+    expect(rule('.overview .sess-worktree .proj-work-controls')).toContain('margin-inline-start: auto');
   });
   it('keeps a phone\'s small controls at the tap floor by their hit area', () => {
     const coarse = css.slice(css.indexOf('@media (pointer: coarse)'));

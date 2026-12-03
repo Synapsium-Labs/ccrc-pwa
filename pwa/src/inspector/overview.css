@@ -298,9 +298,12 @@
   flex: none;
   color: var(--ink-tertiary);
 }
+/* The short name takes the line's free room and is cut, but never below eight characters: where the controls leave it less,
+   they drop under it, still at the row's end (measured in a real Chrome: in the 320 px column the three controls of a raw
+   worktree squeezed the name to 2 px). */
 .overview .sess-worktree-name {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: min(8ch, 100%);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -309,6 +312,7 @@
 .overview .sess-worktree .proj-work-controls {
   flex: none;
   max-width: 100%;
+  margin-inline-start: auto;
 }
 .overview .sess-worktree .proj-work-controls button {
   min-height: 0;
