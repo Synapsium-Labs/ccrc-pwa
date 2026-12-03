@@ -467,7 +467,7 @@ export function readinessPushOf(rowId: number, withRestart: boolean): ReadinessP
   return {
     title: READINESS_PUSH_TEXT.title,
     body: withRestart ? READINESS_PUSH_TEXT.body.withRestart : READINESS_PUSH_TEXT.body.withoutRestart,
-    tag: 'overlord-readiness', url: READINESS_PUSH_TEXT.url,
+    tag: 'overlord-readiness', url: withRestart ? READINESS_PUSH_TEXT.url.withRestart : READINESS_PUSH_TEXT.url.withoutRestart,
     actions: withRestart ? [{ action: 'overlord-restart', title: 'Restart' }] : [],
     dedupeKey: `overlord-dead:${rowId}`,
   };

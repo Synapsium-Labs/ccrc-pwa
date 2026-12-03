@@ -4,6 +4,7 @@
 // classification of every generation outcome, the causes a stranded item can name, and the wire the read door serves. It
 // imports only other `shared/` files, and nothing from `node:*`, because the PWA bundles it. Every union below is the key
 // set of a const map with a runtime list beside it, so a new member is a compile error, never a silent wire change.
+import type { DeadCause } from './api.js';
 import type { GenerationOutcome } from './continuity.js';
 
 /** Table 6.4a, in its order: the decider's rows are these, first match (Review Focus 1). A new word is a new row here, and an
@@ -120,6 +121,12 @@ export interface ReadinessWire {
   readonly strandCause: StrandCause | null;
 }
 
+/** The `why` a `dead` row carries (Table 6.4a row 4, the decider `overlordReadiness`): a third restart in the hour, a body down
+ *  past its restart bound, an asleep body, or the dead cause of a gone one. The console reads it through a full table
+ *  (`pwa/src/overlord/placeWords.ts#DEAD_WHY_LINE`), so a why added here is a compile error there until it has a row; the wire's
+ *  `why` stays a string, so a why this build does not know is read as a cause with no row of its own. */
+export type ReadinessDeadWhy = 'third-restart' | 'restart-bound' | 'asleep' | DeadCause;
+
 /** The two words a served `unmeasured` carries when this process cannot vouch for the stored word (F2). */
 export const READINESS_SERVED_WHY = { boot: 'boot', stale: 'stale' } as const;
 
@@ -130,15 +137,16 @@ export const READINESS_SERVED_WHY = { boot: 'boot', stale: 'stale' } as const;
  *  `how`. */
 export interface ReadinessItemText { readonly title: string; readonly why: string; readonly how: readonly string[] }
 
-/** The dead push (Task 4): the title and `url` are fixed (home A turns `/` into the Overlord place once it lands), and the body
- *  depends on whether the Restart control is offered. */
+/** The dead push (Task 4): the title is fixed, and the body and `url` depend on whether the Restart control is offered. Since
+ *  Overlord wave 299 Restart is a control of Settings › The Overlord, not of the Throne Room, so the push that offers it names
+ *  that screen and opens it; the one that does not opens the home (`/`, the Throne Room), whose readiness line says why. */
 export const READINESS_PUSH_TEXT = {
   title: 'The Overlord has stopped',
   body: {
-    withRestart: 'Questions go to you as usual. Restart it from the Throne Room.',
+    withRestart: 'Questions go to you as usual. Restart it in Settings › The Overlord.',
     withoutRestart: 'Questions go to you as usual. It is restarting repeatedly: open the Throne Room.',
   },
-  url: '/',
+  url: { withRestart: '/settings/overlord', withoutRestart: '/' },
 } as const;
 
 const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);

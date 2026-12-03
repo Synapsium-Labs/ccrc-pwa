@@ -7,7 +7,8 @@
 // place and the bar never say two things about one face. The play window below is `FaceMark`'s mechanism, restated here because
 // it lives inside that component (a hook shared by both is the follow-up).
 //
-// CLASS NAME for the place's one stylesheet: `ov-face` (the face's box: 128 px square, centred or beside the heading).
+// CLASS NAME for the place's one stylesheet: `ov-face` (the face's box, centred or beside the heading). `scale` is the art's
+// (32 px a cell): 4, 128 px, by default; the Throne Room's slim header draws it at 2, 64 px (Overlord wave 299).
 import { useEffect, useState, type ReactNode } from 'react';
 import { ART, Character } from '@overlord/ui';
 import type { Mood } from '../../../shared/face';
@@ -15,7 +16,7 @@ import { MOOD_PLAY_MS } from '../face/FaceMark';
 import { useMood } from '../face/useMood';
 import { useCharacter } from '../lib/character';
 
-export function FacePart(): ReactNode {
+export function FacePart({ scale = 4 }: { readonly scale?: 2 | 4 }): ReactNode {
   const character = useCharacter();
   const { mood, cause } = useMood();
   // The play window of the mood now shown, as `FaceMark` keeps it: a change of mood to ANY mood opens a new window in the
@@ -30,7 +31,7 @@ export function FacePart(): ReactNode {
     <Character
       character={character}
       mood={mood}
-      scale={4}
+      scale={scale}
       play={win.mood !== mood || !win.done}
       label={`${ART[character][mood].label}: ${cause}`}
       className="ov-face"

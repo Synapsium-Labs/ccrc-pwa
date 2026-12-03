@@ -1,5 +1,7 @@
-// The Overlord place's body part: Start, Open, Rebind and Restart (Overlord W1 home B, Task 5; spec 2026-11-09 §3.1, §3.2;
-// plan `w1-home.md` Task 5). Ring L4, context C5: it decides nothing. Which controls a state draws is `bodyControlsOf` (L1,
+// The Overlord's body part: Start, Open, Rebind and Restart (Overlord W1 home B, Task 5; spec 2026-11-09 §3.1, §3.2; plan
+// `w1-home.md` Task 5). Ring L4, context C5: it decides nothing. Since Overlord wave 299 it is drawn in Settings › The Overlord's
+// session card (`SessionCard`), whose `stepUp` is the section's one, shown in that card; the Throne Room draws none of it, and
+// "the place" below is the host that draws it. Which controls a state draws is `bodyControlsOf` (L1,
 // `placeWords.ts`); the state is `useDesignationState()`'s, so an unread designation draws no control, and Restart is drawn from
 // the readiness read's `restartable`, never from its word (F2).
 //

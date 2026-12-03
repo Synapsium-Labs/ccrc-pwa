@@ -1,23 +1,91 @@
-/* The Overlord's place (Overlord W1 home B; spec 2026-11-09 §4, Table 4a): one column, read from the top, laid out for a
-   360 px phone first. Every colour is a token of tokens.css, never a literal, and no generated palette is edited.
+/* The Throne Room, the Overlord's place (Overlord W1 home B; spec 2026-11-09 §4, Table 4a; Overlord wave 299): the session, read
+   from the top, laid out for a 360 px phone first. A slim header (the face, the name, the readiness word with Pause, the gear),
+   the notes and banners, then the body: the report parts and the chat. Every colour is a token of tokens.css, never a literal,
+   and no generated palette is edited.
 
-   GROUNDS. The place's root paints the page's own ground and ink, each card paints the surface, and every rule that sets an
-   ink states the ground it is drawn on beside it, so the contrast audit measures every pair in every palette through this
-   stylesheet and nothing here enters the uncovered census. A status label carries its meaning in WORDS (the readiness word,
-   "unmeasured"), so no state is read out of colour alone.
+   GROUNDS. The place's root paints the page's own ground and ink, the header and each card paint the surface, and every rule
+   that sets an ink states the ground it is drawn on beside it, so the contrast audit measures every pair in every palette
+   through this stylesheet and nothing here enters the uncovered census. A status label carries its meaning in WORDS (the
+   readiness word, "unmeasured"), so no state is read out of colour alone.
 
    WIDTHS. Every grid and flex row lets its text tracks shrink (`min-width: 0`) and wraps its words anywhere, so 320 px
-   holds with no horizontal scroll; every control keeps the tap minimum. */
+   holds with no horizontal scroll; every control keeps the tap minimum.
+
+   THE RAIL OR THE PANEL. The place is a container (`ov-place`), so the shape follows the width the shell leaves it, not the
+   window's: from 52rem the report parts sit in a 17rem rail beside the chat, and below it in a panel above the chat that starts
+   folded, so a phone opens on the chat and its composer, and that the device may open (`ReportsPanel`). 52rem is the chat's 34rem (a reading measure of about seventy characters at the body size)
+   plus the rail's 17rem (the portfolio strip's name, rank controls and facts on one row each) and the gap between them; a
+   1280 px desk leaves the place about 54rem beside the fleet column, so a desk draws the rail and a phone or a 768 px tablet
+   the panel. */
 
 .ov-place {
-  display: grid; gap: var(--sp-3); padding: var(--sp-2); min-width: 0; max-width: 56rem;
+  /* The place's two measures (`useChatFill`, OverlordPlace.tsx, sets them inline): the visible height of the box that scrolls
+     the place, and where the chat starts in it. Declared here with their values before the first measure. */
+  --ov-port-h: 100dvh;
+  --ov-chat-top: 0px;
+  container: ov-place / inline-size;
+  display: grid; gap: var(--sp-3); padding: var(--sp-2); min-width: 0;
   background: var(--bg-page); color: var(--ink-primary);
 }
-.ov-place-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.ov-place-head {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); min-width: 0;
+  padding: var(--sp-2) var(--sp-3); border: 1px solid var(--edge-subtle); border-radius: var(--r-md);
+  background: var(--bg-surface); color: var(--ink-primary);
+}
+.ov-place-id { display: grid; gap: 2px; flex: 1 1 9rem; min-width: 0; }
+.ov-place-name {
+  margin: 0; font-weight: var(--weight-medium); overflow-wrap: anywhere; background: var(--bg-surface); color: var(--ink-primary);
+}
 .ov-place-word {
-  margin: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; background: var(--bg-page); color: var(--ink-secondary);
+  margin: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; background: var(--bg-surface); color: var(--ink-secondary);
 }
 .ov-face { flex: none; display: inline-flex; align-items: center; justify-content: center; }
+/* The readiness part sits in the header as one of its rows: the header is its card. */
+.ov-place-head .ovl-readiness { flex: 1 1 18rem; padding: 0; border: 0; border-radius: 0; }
+.ov-throne-gear { flex: none; }
+
+/* The notes (a latch that holds the rung, where Start lives) and the banners: lines on the page's ground, drawn only when one is. */
+.ov-throne-notes,
+.ov-throne-banners { display: grid; gap: var(--sp-2); min-width: 0; }
+.ov-throne-notes:empty,
+.ov-throne-banners:empty { display: none; }
+.ov-throne-note {
+  margin: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; background: var(--bg-page); color: var(--ink-secondary);
+}
+
+/* The body: the report parts, then the chat, which fills the main area. */
+.ov-throne-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); min-width: 0; }
+.ov-throne-chat { display: grid; min-width: 0; }
+/* The session is the chat (reviews 4713 D and 4725 F2): on the place it is sized to end at the foot of the first screen, above the
+   phone bar (`--safe-bottom`, shell.css), so its thread scrolls inside it and its composer sits at its foot, under the newest
+   messages, with nothing drawn over them. `--ov-port-h` and `--ov-chat-top` are the place's measures (`useChatFill`,
+   OverlordPlace.tsx): the visible height of the box that scrolls the place and where the chat starts in it. A chat that starts
+   too low for 12rem keeps 12rem and the page scrolls to it. The chat's own stylesheet is untouched; the thread's own height cap
+   is lifted here, because the chat's height now bounds it. */
+.ov-throne-chat .oc-chat {
+  height: max(12rem, calc(var(--ov-port-h) - var(--ov-chat-top) - var(--safe-bottom, 0px)));
+  max-height: none;
+}
+.ov-throne-chat .oc-chat .oc-thread { max-height: none; }
+.ov-reports { display: grid; gap: var(--sp-2); min-width: 0; align-content: start; }
+.ov-reports-toggle { justify-self: start; min-height: var(--tap-min); }
+/* The open panel has a height cap and scrolls inside itself (review 4713 D), so opening it never pushes the chat's composer far
+   below the first screen; the rail beside the chat has none. */
+.ov-reports-body {
+  display: grid; gap: var(--sp-3); min-width: 0;
+  max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain;
+}
+.ov-reports[data-open='false'] .ov-reports-body { display: none; }
+
+@container ov-place (min-width: 52rem) {
+  .ov-throne-body { grid-template-columns: minmax(0, 1fr) 17rem; align-items: start; }
+  .ov-throne-chat { grid-column: 1; grid-row: 1; }
+  .ov-reports { grid-column: 2; grid-row: 1; }
+  /* The rail is always open: the device's fold is the panel's alone. */
+  .ov-reports-toggle { display: none; }
+  .ov-reports[data-open='false'] .ov-reports-body { display: grid; }
+  .ov-reports-body { max-height: none; overflow-y: visible; }
+}
 
 /* The parts: a card each, on the surface ground, with its own ink. */
 .ovl-readiness,
@@ -82,7 +150,7 @@
   font-size: var(--fs-meta); overflow-wrap: anywhere;
 }
 
-/* ── the ladder, beside Pause ───────────────────────────────────────────────────────────────────────────────── */
+/* ── the ladder (Settings › The Overlord's ladder card since wave 299) ──────────────────────────────────────── */
 .ovl-rungs { display: flex; flex-wrap: wrap; gap: var(--sp-2); min-width: 0; }
 .ovl-rung-cell { display: grid; gap: var(--sp-1); min-width: 0; }
 .ovl-rung { min-height: var(--tap-min); }
@@ -95,7 +163,7 @@
 }
 .ovl-ladder-row-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-left: auto; }
 
-/* ── the Overlord's session: Start, Open, Rebind and Restart ────────────────────────────────────────────────── */
+/* ── the Overlord's session: Start, Open, Rebind and Restart (Settings › The Overlord's session card since wave 299) ── */
 .overlord-body-form { display: grid; gap: var(--sp-2); min-width: 0; width: 100%; }
 /* Start's account set: each box sits inside its own label, the hit area, which carries the tap floor. */
 .ov-account-set { display: grid; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -139,6 +207,9 @@
 /* ── Settings › Overlord (home C): its cards are `Section`s, which paint the surface; these rules lay out what sits inside them,
    and every rule that sets an ink states the surface beside it. The account set reuses Start's `ov-account-*` rules above. ── */
 .ovs-section { display: grid; gap: var(--sp-3); min-width: 0; }
+/* The body part and the ladder part (wave 299) sit inside their cards, which paint the surface: no second card around them. */
+.ovs-section .overlord-body,
+.ovs-section .ovl-ladder { padding: 0; border: 0; border-radius: 0; }
 .ovs-note,
 .ovs-said { margin: 0; padding: 0; list-style: none; font-size: var(--fs-meta); overflow-wrap: anywhere; background: var(--bg-surface); color: var(--ink-secondary); }
 .ovs-refusal { margin: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; background: var(--bg-surface); color: var(--status-dead-text); }

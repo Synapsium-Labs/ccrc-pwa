@@ -1,6 +1,7 @@
-// Settings › Overlord's cards (Overlord W1 home C, Task 8; plan `w1-home.md` Task 8): the Overlord (Retire), the model class, the
-// account set, the renewal backstop and the response retention. Ring L4, context K (a settings screen): every card reads the
-// store or its own read and asks `overlordSettingsWords.ts` (L1) what to say; it decides nothing.
+// Settings › Overlord's cards (Overlord W1 home C, Task 8; plan `w1-home.md` Task 8): the Overlord (Retire), its session and the
+// autonomy ladder (Overlord wave 299: Start, Open, Rebind, Restart, the rungs and a latch's Clear, moved here from the Throne
+// Room), the model class, the account set, the renewal backstop and the response retention. Ring L4, context K (a settings
+// screen): every card reads the store or its own read and asks `overlordSettingsWords.ts` (L1) what to say; it decides nothing.
 //
 // EVERY DOOR IS SENT, NEVER JUDGED (the brief's ruling 1). A card runs its act once through the section's one step-up
 // (`stepUp.runAct`): a door that asks for the step answers `step-up-required`, the section's one `ConfirmItsYou` is drawn in that
@@ -17,6 +18,9 @@ import { poolOptions } from '../../lib/pools';
 import { navigate } from '../../lib/router';
 import { placePath } from '../../lib/routes';
 import { AccountSetFieldset } from '../../overlord/AccountSetFieldset';
+import { BodyPart } from '../../overlord/BodyPart';
+import { LadderPart } from '../../overlord/LadderPart';
+import { useLadderDoors } from '../../overlord/useLadderDoors';
 import {
   BACKSTOP_HOURS, OVERLORD_SETTINGS_WORDS as W, accountSetAnswerWords, backstopOf, backstopWords, bindingWordOf, editedSetOf,
   hourLabel, modelAnswerWords, retentionChoicesOf, retentionOf, retentionWords, retireAnswerOf, retireOffered, retireWords,
@@ -137,19 +141,12 @@ export function DesignationCard({ ctx }: { readonly ctx: SectionCtx }): ReactNod
   return (
     <Section level={3} scope={CARDS.designation.scope} title={CARDS.designation.title} purpose={CARDS.designation.purpose} data-settings-card="designation">
       <GateLine gate={g} card="designation" />
-      {g.kind === 'none' && (
-        <div className="ovs-actions">
-          <Button variant="primary" size="fit" data-settings-control="start-on-place" onClick={goPlace}>{W.startOnPlace}</Button>
-        </div>
-      )}
       {g.kind === 'row' && (
         <>
           <p className="ovs-note" data-settings-binding>{bindingWordOf(g.row)}</p>
           {g.row.stopsOwed.length > 0 && <p className="ovs-note" data-settings-owed>{W.owedStops(g.row.stopsOwed)}</p>}
           <div className="ovs-actions">
-            <Button variant="ghost" size="fit" data-settings-control="open-place" onClick={goPlace}>
-              {g.row.bound !== null ? W.rebindOnPlace : W.openPlace}
-            </Button>
+            <Button variant="ghost" size="fit" data-settings-control="open-place" onClick={goPlace}>{W.openPlace}</Button>
             {retireOffered(g.row) && (
               <Button
                 variant="danger-ghost" size="fit" data-settings-control="retire" disabled={door.busy}
@@ -163,6 +160,47 @@ export function DesignationCard({ ctx }: { readonly ctx: SectionCtx }): ReactNod
       )}
       {ctx.confirmFor('designation')}
       <DoorLines said={door.said} refusal={door.refusal} card="designation" />
+    </Section>
+  );
+}
+
+// ── Its session and the autonomy ladder (Overlord wave 299) ──
+//
+// The body part (Start, Open, Rebind, Restart and "Rebind anyway") and the ladder part (the rungs and a latch's Clear) are drawn
+// here as they were drawn in the Throne Room: the same components, the same doors, refusal sentences and step-up rule. Each
+// runs its stepped acts through the section's one step-up as its own card's (`useCardStepUp`), so the step is drawn in the card
+// that asked for it, exactly as a `useCardDoor` card's is.
+
+/** The section's one step-up, as `card`'s own: an act refused `step-up-required` shows the step in this card, and an act that
+ *  lands puts it away, as `useCardDoor` does for the cards it runs. Nothing is retried here, as the hook retries nothing. */
+export function useCardStepUp(ctx: SectionCtx, card: string): StepUp {
+  const { stepUp, ask } = ctx;
+  return useMemo(() => ({
+    ...stepUp,
+    runAct: async (act: () => Promise<unknown>) => {
+      const outcome = await stepUp.runAct(act);
+      ask(outcome === 'step-up' ? card : null);
+      return outcome;
+    },
+  }), [stepUp, ask, card]);
+}
+
+export function SessionCard({ ctx }: { readonly ctx: SectionCtx }): ReactNode {
+  const stepUp = useCardStepUp(ctx, 'session');
+  return (
+    <Section level={3} scope={CARDS.session.scope} title={CARDS.session.title} purpose={CARDS.session.purpose} data-settings-card="session">
+      <BodyPart stepUp={stepUp} />
+      {ctx.confirmFor('session')}
+    </Section>
+  );
+}
+
+export function LadderCard({ ctx }: { readonly ctx: SectionCtx }): ReactNode {
+  const doors = useLadderDoors(useCardStepUp(ctx, 'ladder'));
+  return (
+    <Section level={3} scope={CARDS.ladder.scope} title={CARDS.ladder.title} purpose={CARDS.ladder.purpose} data-settings-card="ladder">
+      <LadderPart doors={doors} />
+      {ctx.confirmFor('ladder')}
     </Section>
   );
 }

@@ -85,9 +85,16 @@ function useReplySeen(id: number, ref: RefObject<HTMLElement | null>, watched: b
     let inView = false;
     let dwell: ReturnType<typeof setTimeout> | null = null;
     const stop = (): void => { if (dwell !== null) clearTimeout(dwell); dwell = null; };
+    // The box the reply is read in: the viewport, or the thread that scrolls it when that is shorter (review 4741 F3). The
+    // intersection is already clipped by the thread, so a reply wholly outside it still reads 0; but a reply taller than twice a
+    // short thread could never fill half the viewport through it, and so was never reported opened.
+    const thread = el.closest<HTMLElement>('.oc-thread');
     const io = new IntersectionObserver((entries) => {
       for (const e of entries) {
-        inView = replySeenEnough({ ratio: e.intersectionRatio, visibleHeight: e.intersectionRect.height, rootHeight: e.rootBounds?.height ?? window.innerHeight });
+        const viewport = e.rootBounds?.height ?? window.innerHeight;
+        const shown = thread?.clientHeight ?? 0; // 0: no thread, or not laid out (no box to read in): the viewport alone
+        const rootHeight = shown > 0 ? Math.min(viewport, shown) : viewport;
+        inView = replySeenEnough({ ratio: e.intersectionRatio, visibleHeight: e.intersectionRect.height, rootHeight });
         if (inView) start(); else stop();
       }
     }, { threshold: [...REPLY_SEEN_STEPS] });

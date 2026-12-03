@@ -3066,20 +3066,39 @@ what the operator reads there and when, and how the console spends the operator'
     browser suite sees, so W1 runs that suite in full. Below eight doors of 44 px, the last places drop from the
     bar, from the end of the list, and stay reachable through Search (the home plan, question 13).
 
-The home, the Overlord place, is one column, read from the top. Each part is composed by the server from rows, and
-each is defined once, where the table says. A part from a later wave is not drawn.
+**The home is the Overlord's session, and its controls live in Settings › The Overlord** (amended 2026-12-02, the
+operator: "Overlord settings screen and the actual overlord session must be two separate screens surely?"). The place,
+which the console names the Throne Room, is where the operator talks to the Overlord, so the chat is its main area. A
+slim header carries the Overlord's face and name, a state word that agrees with the readiness word (a stopped Overlord
+never reads as running), the readiness word with its since, Pause, and a door to Settings › The Overlord. Under the
+header, each latch that holds the rung, and an Overlord that has stopped, take one line each with a link to Settings ›
+The Overlord; a stopped Overlord's line says what is true for its cause (Restart when the door would act, Rebind after a
+third restart in the hour, a start or rebind under way while one is pending). The chat is sized to the first screen: its
+thread scrolls inside it and its composer sits at its foot, under the newest messages. The report parts sit in a rail beside the chat once the place is wide enough to give the chat a reading
+measure beside them, and below that in a panel above the chat that starts folded, so a phone opens on the chat and its
+composer; each device remembers the fold, and the open panel scrolls inside a height cap. Start, Open, Rebind, Restart and the autonomy
+ladder (raising and lowering the rung, and clearing a latch) are cards of Settings › The Overlord, under that section's
+one step-up, with their doors and refusals unchanged. Pause stays on the place, so the brake is in reach wherever the
+operator talks to the Overlord. While no Overlord is designated, or a first start failed, the place says so in one
+sentence and links to where Start lives; it never draws Start itself.
 
-| Order | Part | What it shows | Defined in | Wave |
-|---|---|---|---|---|
-| 1 | The readiness word | The word, since when, and where questions go meanwhile. The Pause control. The Overlord's own spend | §6.4, §7.5, §5.6, below | W1 (the word and Pause), W2 (its spend) |
-| 2 | "Since you were last here" | At most seven lines, in a fixed order, when the operator returns | §4.1 | W1 (what today's rows can say: items waiting, runs closed, programmes stalled), W3 (the Overlord's lines) |
-| 3 | The decision queue | What needs the operator, ranked, each row with its brief and the reason for its place | §6.6 | W3 |
-| 4 | The portfolio strip | Each programme's rank, health word and 85% date | §5.6 | W1 (rank), W2 (health and dates) |
-| 5 | The capacity line | Each pool's runway | §5.6 | W1 |
-| 6 | Requests | Each request, grouped by what the operator must do next (Table 4b), with its owner, its owner's last report in one line, its age and its spend | below, §5 | W2 |
-| 7 | Chat | The conversation with the Overlord, across its generations | below | W1 |
+The home, the Overlord place, is read from the top: the header, the lines under it, then the report parts (a panel
+above the chat, or a rail beside it) and the chat. Each part is
+composed by the server from rows, and each is defined once, where the table says. A part from a later wave is not
+drawn.
 
-*Table 4a. The home, in order.*
+| Order | Part | What it shows | Where it sits | Defined in | Wave |
+|---|---|---|---|---|---|
+| 1 | The readiness word | The word, since when, and where questions go meanwhile. The Pause control. The Overlord's own spend | The header | §6.4, §7.5, §5.6, below | W1 (the word and Pause), W2 (its spend) |
+| 2 | "Since you were last here" | At most seven lines, in a fixed order, when the operator returns | The rail or panel | §4.1 | W1 (what today's rows can say: items waiting, runs closed, programmes stalled), W3 (the Overlord's lines) |
+| 3 | The decision queue | What needs the operator, ranked, each row with its brief and the reason for its place | The rail or panel | §6.6 | W3 |
+| 4 | The portfolio strip | Each programme's rank, health word and 85% date | The rail or panel | §5.6 | W1 (rank), W2 (health and dates) |
+| 5 | The capacity line | Each pool's runway | The rail or panel | §5.6 | W1 |
+| 6 | Requests | Each request, grouped by what the operator must do next (Table 4b), with its owner, its owner's last report in one line, its age and its spend | The rail or panel | below, §5 | W2 |
+| 7 | Chat | The conversation with the Overlord, across its generations | The main area | below | W1 |
+
+*Table 4a. The home, in order. Start, Open, Rebind, Restart and the ladder are not parts of it: they are cards of
+Settings › The Overlord (amended 2026-12-02).*
 
 - **Requests are grouped by what the operator must do next.** Code derives each request's group from its state and
   its linked runs' states (W2), by Table 4b, and the first match wins. The groups are shown in that order. A request
@@ -4272,7 +4291,8 @@ from a ready Overlord, and a breaker stops the tier when holds keep lapsing.
   but `ready` takes no new hold. The row is minted with the release reason `not-ready:<word>` and reaches the operator
   at once. What happens to holds already standing is the retention table's (Table 6.7c) (C23, H20).
   - **A dead Overlord** also raises one operator push with a **Restart the Overlord** control: the same session id
-    started again by the resume path (`references/resume.md`). Replacing a lost session is a rebind (§3.1). The push's `url` is always the Overlord place. The Restart
+    started again by the resume path (`references/resume.md`). Replacing a lost session is a rebind (§3.1). The push's `url` opens the screen its words name: Settings › The Overlord
+    (`/settings/overlord`) when it carries Restart, since wave 299 moved Restart there, and the Overlord place otherwise. The Restart
     action (`overlord-restart`, titled "Restart") is carried only when the Restart door would act, which is designation's
     `restartVerdict(binding, body).ok`, except while the anchor slot is lowered (the door then refuses
     `overlord-lanes-unarmed`, which readiness does not ask): an asleep body is restartable, a `restarting` one is not, and neither is a third

@@ -45,7 +45,8 @@ export const SETTINGS_INDEX_TEXT = {
       + 'came back, and clearing what dead sessions leave behind.',
     security: 'Who can open this console, and the key the fleet box uses to call this server.',
     integrations: 'Linear keys and project linking, GitHub, and the folders, item links and default branches used by Docs.',
-    overlord: 'The Overlord: retire it, its model class and accounts, when it renews, and the facts it reads about each account.',
+    overlord: 'The Overlord: start, rebind, restart or retire it, how far it acts alone, its model class and accounts, when it '
+      + 'renews, and the facts it reads about each account.',
     // Polish wave 214: the Debug section's purpose line, the design note's (§2.3) words.
     debug: 'Measurements, test lanes and raw readings for developing ccrc. Nothing here is needed to run the fleet.',
   } satisfies Record<SettingsSectionId, string>,
@@ -483,7 +484,16 @@ export const SETTINGS_CARDS = {
   overlord: {
     designation: {
       scope: SETTINGS_SCOPE.fleet, title: 'The Overlord',
-      purpose: 'Which session is The Overlord, and Retire. Start, Open and Rebind are in the Throne Room.',
+      purpose: 'Which session is The Overlord, the way to its Throne Room, and Retire.',
+    },
+    // Overlord wave 299: the controls that left the Throne Room, each card under the section's one step-up.
+    session: {
+      scope: SETTINGS_SCOPE.fleet, title: 'Its session',
+      purpose: 'Start The Overlord, open its session, rebind it to a new session, or restart it.',
+    },
+    ladder: {
+      scope: SETTINGS_SCOPE.fleet, title: 'Autonomy ladder',
+      purpose: 'How far The Overlord may act without you, and the latches that hold it lower. Pause stays in the Throne Room.',
     },
     model: {
       scope: SETTINGS_SCOPE.fleet, title: 'Model class',
