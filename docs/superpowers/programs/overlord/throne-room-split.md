@@ -100,3 +100,49 @@ Two further edits the round needed:
 | The push with Restart opens `/` again | Two cases in the readiness notices suite, one in the readiness lane suite, one in the notice suite |
 | The composer is not sticky | The composer case, at 390 and 1280 px in both skins (4) |
 | The open panel has no cap | The fold case in both skins (2) |
+
+## Fix round 2 (review 4725, ruled by the coordinator)
+
+| Item | What changed |
+|---|---|
+| F1 | The stopped line is decided by the readiness row's `why` through a table (`DEAD_WHY_LINE`, a full record over `ReadinessDeadWhy`, a new type in `shared/overlord-readiness.ts`: the decider's three own words and the dead causes), never by `restartable` alone. First match: a start or rebind pending inside its deadline says "It has stopped, and a rebind is under way: Follow it in Settings › The Overlord." (both doors refuse then); a third restart in the hour says "restarting repeatedly: Rebind it"; a body down past its restart bound says "It has been down past its restart bound, and is still being restarted: Follow it"; any other cause, or a why this build does not know, says "Restart it" when Restart would act and "See what can be done" when it would not. The pending line reads the clock with the body part's tick (30 s) while an attempt is pending |
+| F2 | The chat is sized, not overlaid. `OverlordPlace` measures where the chat starts inside the box that scrolls the place (the shell's detail pane on a desk, the window on a phone) and that box's visible height, and publishes both as custom properties; the stylesheet sets the chat's height from them, less `--safe-bottom`, with a 12rem floor, and lifts the thread's own 70dvh cap. The thread scrolls inside the chat and the composer sits at its foot, under the newest messages. The sticky composer is gone |
+| F2, the pin | `OverlordChat.tsx` keeps a thread read at its foot at its foot when the thread's box changes size (a `ResizeObserver` beside its existing pin, same `pinned` flag). Without it a line that appears above the chat after load shortened the thread under the reader and clipped the newest message; measured red in all four real-Chrome runs before the change |
+| F2, the receipt observer | Not rerooted: the observer is viewport-rooted, and an intersection is clipped by every scrolling ancestor, so a reply the thread clips is not seen. Pinned by a real-Chrome case: a reply inside the window's bounds but wholly outside the thread's box posts no receipt in 2.5 s, and posts one once scrolled into view |
+| F3 | Measured: with a 34 px bottom inset set on the shell from the first paint, the composer ends at the inset's foot (the bar's top less the inset, or the desk pane's foot less it), and the gap under its input is the same as without the inset. No band shows, so the stylesheet needed nothing for it |
+| F4 | Stale rows for the word and the line |
+| F5 | The design's sentence on the push's url says it opens Settings › The Overlord when it carries Restart, the place otherwise |
+| F6 | `BOUND_READINESS_WORDS` is a full record over the readiness words (`null` keeps the designation's word), so a new word fails to compile |
+
+Departures this round:
+
+| Slug | What and why |
+|---|---|
+| `chat-pin-on-resize` | `pwa/src/overlord/OverlordChat.tsx` is outside the round's named scope (the place's files). It owns the thread's pin, so the pin's resize arm goes there rather than into the place (one owner of where the thread is scrolled). Claimed for this run |
+| `desk-pane-foot` | On a desk the place scrolls inside the shell's detail pane, whose foot one skin draws above the window's foot (a strip under it), so the fill measures the box that scrolls the place, not the window |
+| `chat-floor-12rem` | When the lines above the chat leave it less than 12rem on the first screen, the chat keeps 12rem and the page scrolls to the composer |
+
+Carried, no change here:
+
+- F7: the stopped line says "Restart it in Settings" while the anchor slot is lowered, where the Restart door refuses; `restartable` ignores the anchor by design, the door owns that refusal and Settings shows it.
+- F8: the stopped push without Restart opens `/`, which reaches the Throne Room only while the designation read succeeds, and its stopped line then sends the operator on to Settings: two hops.
+- The decider's own dead whys (`third-restart`, `restart-bound`, `asleep` in `server/src/coord/overlordReadiness.ts`) are literals, not typed against `ReadinessDeadWhy`, so a new why there reads as a cause on the console until it gets a row.
+
+### Mutation rows, fix round 2
+
+| Mutation | Red |
+|---|---|
+| `third-restart` reads as a cause | Its line case and the stale line case |
+| `restart-bound` reads as a cause | Its line case |
+| No pending branch | The three pending cases |
+| The pending deadline ignored | The overdue case |
+| `placeWordOf` drops its stale branch | The stale word case |
+| `stoppedNoteOf` drops its stale branch | The stale line case |
+| A readiness word without a row in `BOUND_READINESS_WORDS` | The type check, its running case and the full-record case |
+| A dead why without a row in `DEAD_WHY_LINE` | The type check |
+| The fill publishes nothing | Every chat-first case, 12 of 12 |
+| The chat's height ignores `--safe-bottom` | The composer and late-line cases at 390 px, and the inset case at both widths (8 of 12) |
+| The chat's resize pin does nothing | The late-line case at both widths, in both skins |
+| A seen check by the reply's box against the window alone (a poll that ignores clipping) | The clipped-reply case at both widths |
+
+The first six were applied with `sed` and put back from a copy (byte-identical, checked), not with the file tools; the rest with the file tools.

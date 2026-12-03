@@ -3072,7 +3072,9 @@ which the console names the Throne Room, is where the operator talks to the Over
 slim header carries the Overlord's face and name, a state word that agrees with the readiness word (a stopped Overlord
 never reads as running), the readiness word with its since, Pause, and a door to Settings › The Overlord. Under the
 header, each latch that holds the rung, and an Overlord that has stopped, take one line each with a link to Settings ›
-The Overlord. The report parts sit in a rail beside the chat once the place is wide enough to give the chat a reading
+The Overlord; a stopped Overlord's line says what is true for its cause (Restart when the door would act, Rebind after a
+third restart in the hour, a start or rebind under way while one is pending). The chat is sized to the first screen: its
+thread scrolls inside it and its composer sits at its foot, under the newest messages. The report parts sit in a rail beside the chat once the place is wide enough to give the chat a reading
 measure beside them, and below that in a panel above the chat that starts folded, so a phone opens on the chat and its
 composer; each device remembers the fold, and the open panel scrolls inside a height cap. Start, Open, Rebind, Restart and the autonomy
 ladder (raising and lowering the rung, and clearing a latch) are cards of Settings › The Overlord, under that section's
@@ -4289,7 +4291,8 @@ from a ready Overlord, and a breaker stops the tier when holds keep lapsing.
   but `ready` takes no new hold. The row is minted with the release reason `not-ready:<word>` and reaches the operator
   at once. What happens to holds already standing is the retention table's (Table 6.7c) (C23, H20).
   - **A dead Overlord** also raises one operator push with a **Restart the Overlord** control: the same session id
-    started again by the resume path (`references/resume.md`). Replacing a lost session is a rebind (§3.1). The push's `url` is always the Overlord place. The Restart
+    started again by the resume path (`references/resume.md`). Replacing a lost session is a rebind (§3.1). The push's `url` opens the screen its words name: Settings › The Overlord
+    (`/settings/overlord`) when it carries Restart, since wave 299 moved Restart there, and the Overlord place otherwise. The Restart
     action (`overlord-restart`, titled "Restart") is carried only when the Restart door would act, which is designation's
     `restartVerdict(binding, body).ok`, except while the anchor slot is lowered (the door then refuses
     `overlord-lanes-unarmed`, which readiness does not ask): an asleep body is restartable, a `restarting` one is not, and neither is a third
