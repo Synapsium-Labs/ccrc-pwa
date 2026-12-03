@@ -8,16 +8,18 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
-import type { DesignationView } from '../../shared/overlord-designation';
+import type { DesignationView, PendingKind } from '../../shared/overlord-designation';
 import type { LadderWire } from '../../shared/overlord-ladder';
-import type { ReadinessWire } from '../../shared/overlord-readiness';
+import { READINESS_WORDS, type ReadinessWire } from '../../shared/overlord-readiness';
 import { DOOR_EVENT } from '../src/command/door';
 import { api } from '../src/lib/api';
 import { memoryStorage } from '../src/lib/storage';
 import { OverlordPlace } from '../src/overlord/OverlordPlace';
 import { DESIGNATION_WORDS } from '../src/overlord/homePlace';
 import { causeWords } from '../src/overlord/ladderWords';
-import { ATTEMPT_OUTCOME_TEXT, BOUND_READINESS_WORDS, THRONE_WORDS } from '../src/overlord/placeWords';
+import {
+  ATTEMPT_OUTCOME_TEXT, BOUND_READINESS_WORDS, DEAD_WHY_LINE, STOPPED_LINE_WORDS, THRONE_WORDS, pendingStoppedWords,
+} from '../src/overlord/placeWords';
 import type { ReadState } from '../src/overlord/readState';
 import { REPORTS_FOLD_KEY, readReportsOpen, rememberReportsOpen } from '../src/overlord/reportsFold';
 import { refreshOverlord, useOverlordStore } from '../src/stores/overlord';
@@ -173,7 +175,23 @@ describe('the header', () => {
 // and the place says where its restart lives.
 const readinessOf = (over: Partial<ReadinessWire>): ReadState<ReadinessWire> => ({ state: 'answered', at: AT, value: { ...READY, ...over } });
 const DEAD_RESTARTABLE = readinessOf({ word: 'dead', why: 'asleep', restartable: true });
-const DEAD_REPEATEDLY = readinessOf({ word: 'dead', why: 'restart-bound', restartable: false });
+// Review 4725 F1: "repeatedly" is a third restart in the hour; a body down past its bound is one restart that ran long.
+const DEAD_REPEATEDLY = readinessOf({ word: 'dead', why: 'third-restart', restartable: false });
+const DEAD_PAST_BOUND = readinessOf({ word: 'dead', why: 'restart-bound', restartable: false });
+/** The same answer, kept beside a failed refresh: the place reads it as it reads an answer (review 4725 F4). */
+const staleOf = (r: ReadState<ReadinessWire>): ReadState<ReadinessWire> =>
+  (r.state === 'answered' ? { state: 'stale', at: r.at, value: r.value, error: 'HTTP 503' } : r);
+/** A bound Overlord with a rebind pending on its slot, its deadline `inMs` from now (the line reads the real clock). */
+const rebindingIn = (inMs: number): ReadState<DesignationView | null> => ({
+  state: 'answered', at: AT,
+  value: { ...ROW, pending: { sessionId: 'lane-a-overlord-2', kind: 'rebind', deadlineAt: Date.now() + inMs, since: AT, actor: 'operator', generation: null } } as DesignationView,
+});
+function showWith(designation: ReadState<DesignationView | null>, readiness: ReadState<ReadinessWire>): void {
+  act(() => useOverlordStore.setState({
+    caps: { state: 'answered', value: ['overlord-v1'], at: AT }, designation, ladder: LADDERS.answered!, readiness,
+  }));
+  render(<OverlordPlace />);
+}
 
 describe('the state word agrees with the readiness word', () => {
   it.each([
@@ -189,11 +207,21 @@ describe('the state word agrees with the readiness word', () => {
     expect(head().querySelector('[data-designation-word]')?.textContent).toBe(said);
   });
 
-  it.each(['ready', 'unproved', 'degraded', 'wedged', 'deaf', 'dialog-open', 'unmeasured'] as const)(
+  it.each(['ready', 'unproved', 'degraded', 'wedged', 'deaf', 'dialog-open', 'saturated', 'unmeasured'] as const)(
     'bound, the readiness word %s: it is running', (word) => {
+      expect(BOUND_READINESS_WORDS[word], 'its row keeps the designation\'s word').toBeNull();
       show('bound', 'answered', readinessOf({ word }));
       expect(head().querySelector('[data-designation-word]')?.textContent).toBe(DESIGNATION_WORDS.bound);
     });
+
+  it('every readiness word has a row (review 4725 F6: a full record, so a new word is never a silent "running")', () => {
+    expect(Object.keys(BOUND_READINESS_WORDS).sort()).toEqual([...READINESS_WORDS].sort());
+  });
+
+  it('a stale readiness read (an answer kept beside a failed refresh) still decides the word (review 4725 F4)', () => {
+    show('bound', 'answered', staleOf(readinessOf({ word: 'dead', why: 'asleep', restartable: true })));
+    expect(head().querySelector('[data-designation-word]')?.textContent).toBe('The Overlord has stopped.');
+  });
 
   it.each([
     ['loading', { state: 'loading' }],
@@ -215,21 +243,70 @@ describe('an Overlord that has stopped: one line under the header, with a link t
     show('bound', 'answered', DEAD_RESTARTABLE);
     const line = place().querySelector<HTMLElement>('[data-throne-stopped="restart"]')!;
     expect(line, 'the line is drawn').not.toBeNull();
-    expect(line.textContent).toBe(`${THRONE_WORDS.stoppedLead} ${THRONE_WORDS.restartLink}.`);
+    expect(line.textContent).toBe(`${STOPPED_LINE_WORDS.restart.lead} ${STOPPED_LINE_WORDS.restart.link}.`);
     expect(line.textContent).toBe('It has stopped: Restart it in Settings › The Overlord.');
-    const link = within(line).getByRole('link', { name: THRONE_WORDS.restartLink });
+    const link = within(line).getByRole('link', { name: STOPPED_LINE_WORDS.restart.link });
     expect(link.getAttribute('href')).toBe('/settings/overlord');
     fireEvent.click(link);
     expect(location.pathname).toBe('/settings/overlord');
     expect(line.closest('[data-throne-slot]')?.getAttribute('data-throne-slot'), 'under the header, with the latch lines').toBe('notes');
   });
 
-  it('dead and restarting repeatedly (Restart not offered): the line names Rebind instead', () => {
-    show('bound', 'answered', DEAD_REPEATEDLY);
-    const line = place().querySelector<HTMLElement>('[data-throne-stopped="rebind"]')!;
-    expect(line.textContent).toBe(`${THRONE_WORDS.repeatedLead} ${THRONE_WORDS.rebindLink}.`);
-    expect(within(line).getByRole('link', { name: THRONE_WORDS.rebindLink }).getAttribute('href')).toBe('/settings/overlord');
-    expect(place().querySelector('[data-throne-stopped="restart"]')).toBeNull();
+  // Review 4725 F1: the line is decided by the readiness `why`, through a table, never by `restartable` alone.
+  it.each([
+    ['a third restart in the hour', DEAD_REPEATEDLY, 'repeated', 'It has stopped, restarting repeatedly: Rebind it in Settings › The Overlord.'],
+    ['down past its restart bound (its supervisor still restarting it)', DEAD_PAST_BOUND, 'bound',
+      'It has been down past its restart bound, and is still being restarted: Follow it in Settings › The Overlord.'],
+    ['a cause Restart would not act on', readinessOf({ word: 'dead', why: 'stopped', restartable: false }), 'stopped',
+      'It has stopped: See what can be done in Settings › The Overlord.'],
+    ['a why this build does not know, restartable', readinessOf({ word: 'dead', why: 'some-new-why', restartable: true }), 'restart',
+      'It has stopped: Restart it in Settings › The Overlord.'],
+    ['a why this build does not know, not restartable', readinessOf({ word: 'dead', why: 'some-new-why', restartable: false }), 'stopped',
+      'It has stopped: See what can be done in Settings › The Overlord.'],
+    ['no why', readinessOf({ word: 'dead', why: null, restartable: true }), 'restart', 'It has stopped: Restart it in Settings › The Overlord.'],
+  ] as const)('dead, %s: its own words', (_, readiness, kind, said) => {
+    show('bound', 'answered', readiness);
+    const line = place().querySelector<HTMLElement>(`[data-throne-stopped="${kind}"]`)!;
+    expect(line, `the ${kind} line`).not.toBeNull();
+    expect(line.textContent).toBe(said);
+    expect(within(line).getByRole('link').getAttribute('href')).toBe('/settings/overlord');
+    expect(place().querySelectorAll('[data-throne-stopped]')).toHaveLength(1);
+  });
+
+  it('only a third restart says "repeatedly", and only it advises Rebind', () => {
+    for (const [why, kind] of Object.entries(DEAD_WHY_LINE)) {
+      cleanup();
+      show('bound', 'answered', readinessOf({ word: 'dead', why, restartable: false }));
+      const text = place().querySelector('[data-throne-stopped]')?.textContent ?? '';
+      expect(text.includes('repeatedly'), why).toBe(kind === 'repeated');
+      expect(text.includes('Rebind'), why).toBe(kind === 'repeated');
+    }
+  });
+
+  it.each([
+    ['a third restart', DEAD_REPEATEDLY], ['restartable', DEAD_RESTARTABLE], ['past its bound', DEAD_PAST_BOUND],
+  ] as const)('dead (%s) while a rebind is pending inside its deadline: it says one is under way and advises neither', (_, readiness) => {
+    showWith(rebindingIn(600_000), readiness);
+    const line = place().querySelector<HTMLElement>('[data-throne-stopped="pending"]')!;
+    expect(line, 'the pending line').not.toBeNull();
+    expect(line.textContent).toBe('It has stopped, and a rebind is under way: Follow it in Settings › The Overlord.');
+    expect(line.textContent).not.toMatch(/Rebind it|Restart it/);
+  });
+
+  it('a pending attempt past its deadline is over: the line goes back to the cause', () => {
+    showWith(rebindingIn(-1_000), DEAD_RESTARTABLE);
+    expect(place().querySelector('[data-throne-stopped="pending"]')).toBeNull();
+    expect(place().querySelector('[data-throne-stopped="restart"]')).not.toBeNull();
+  });
+
+  it('the pending line names a start, and an attempt this build does not know', () => {
+    expect(pendingStoppedWords('designate').lead).toBe('It has stopped, and a start is under way:');
+    expect(pendingStoppedWords('reseat' as PendingKind).lead).toBe('It has stopped, and an attempt is under way:');
+  });
+
+  it('a stale readiness read still draws the line (review 4725 F4)', () => {
+    show('bound', 'answered', staleOf(DEAD_REPEATEDLY));
+    expect(place().querySelector('[data-throne-stopped="repeated"]')).not.toBeNull();
   });
 
   it('its line comes before the latch lines', () => {

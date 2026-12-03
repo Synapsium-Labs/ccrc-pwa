@@ -15,7 +15,7 @@ import {
   ATTEMPT_OUTCOME_MAP, OVERLORD_MODEL_CLASSES,
   type AttemptOutcome, type DesignationView, type OverlordModelClass, type PendingKind,
 } from '../../../shared/overlord-designation';
-import type { ReadinessWire, ReadinessWord } from '../../../shared/overlord-readiness';
+import type { ReadinessDeadWhy, ReadinessWire, ReadinessWord } from '../../../shared/overlord-readiness';
 import type { PoolSet } from '../../../shared/poolset';
 import { designationStateOf, designationWordOf, type DesignationState } from './homePlace';
 import type { ReadState } from './readState';
@@ -158,27 +158,28 @@ export const THRONE_WORDS = {
   latchLink: 'Clear it in Settings',
   /** The report panel's toggle. */
   reports: 'Reports',
-  /** Before the link, when a bound Overlord has stopped and Restart would act. */
-  stoppedLead: 'It has stopped:',
-  /** The stopped line's link to Settings › The Overlord, where Restart lives. */
-  restartLink: 'Restart it in Settings › The Overlord',
-  /** Before the link, when it has stopped restarting repeatedly, so Restart is not offered. */
-  repeatedLead: 'It has stopped, restarting repeatedly:',
-  /** That line's link, where Rebind lives. */
-  rebindLink: 'Rebind it in Settings › The Overlord',
 } as const;
 
 /** The state word a BOUND Overlord takes from its readiness word (review 4713 C, taken in wave 299's fix round): a bound
  *  designation alone says "running", which is false beside a stopped readiness word, so each readiness word that is not running
- *  says what it is. A readiness word with no row here (ready, unproved, degraded, a dialog, wedged, deaf, saturated, and an
- *  `unmeasured` word, which cannot vouch either way) keeps the designation's own word. */
-export const BOUND_READINESS_WORDS: Readonly<Partial<Record<ReadinessWord, string>>> = {
+ *  says what it is. `null` keeps the designation's own word: ready, unproved, degraded, a dialog, wedged, deaf, saturated, and an
+ *  `unmeasured` word, which cannot vouch either way. A full record (review 4725 F6), so a new readiness word is a compile error
+ *  here, never a silent "running". */
+export const BOUND_READINESS_WORDS: Readonly<Record<ReadinessWord, string | null>> = {
+  absent: 'No session is bound to The Overlord.',
+  off: 'The Overlord is off.',
+  unmeasured: null,
   dead: 'The Overlord has stopped.',
-  stranded: 'The Overlord cannot run.',
   restarting: 'The Overlord is restarting.',
   renewing: 'The Overlord is renewing.',
-  off: 'The Overlord is off.',
-  absent: 'No session is bound to The Overlord.',
+  degraded: null,
+  stranded: 'The Overlord cannot run.',
+  'dialog-open': null,
+  wedged: null,
+  deaf: null,
+  saturated: null,
+  unproved: null,
+  ready: null,
 };
 
 /** The header's state word: the designation's (`designationWordOf`), unless the Overlord is bound and an answered (or stale)
@@ -187,19 +188,57 @@ export function placeWordOf(designation: ReadState<DesignationView | null>, read
   const own = designationWordOf(designation);
   if (designation.state === 'loading' || designationStateOf(designation).kind !== 'bound') return own;
   if (readiness.state !== 'answered' && readiness.state !== 'stale') return own;
-  return BOUND_READINESS_WORDS[readiness.value.word] ?? own;
+  return Object.hasOwn(BOUND_READINESS_WORDS, readiness.value.word) ? BOUND_READINESS_WORDS[readiness.value.word] ?? own : own;
 }
 
-/** What the place says of a stopped Overlord (review 4713 C): nothing unless it is bound and its readiness reads `dead`; then
- *  `restart` when Restart would act (`restartableOf`), else `rebind` (it stopped restarting repeatedly, and Restart is not
- *  offered). Both point at Settings › The Overlord, where those controls live. */
-export type StoppedNote = { readonly kind: 'restart' | 'rebind' } | null;
+/** What the place says of a stopped Overlord (review 4713 C; its words by cause since review 4725 F1). Nothing unless it is bound
+ *  and its readiness reads `dead`. Then, first match:
+ *  - `pending`: a start or a rebind is pending inside its deadline, so Restart and Rebind both refuse
+ *    (`overlord-attempt-pending`): the line says one is under way, and advises neither;
+ *  - by the row's `why` (`DEAD_WHY_LINE`): `repeated` for a third restart in the hour (Rebind), `bound` for a body still down
+ *    past its restart bound (its supervisor is restarting it, so Restart refuses); any other cause, or a why this build does not
+ *    know, is `restart` when Restart would act (`restartableOf`) and `stopped` when it would not.
+ *  Every line points at Settings › The Overlord, where those controls and their refusals live. */
+export type StoppedKind = 'restart' | 'repeated' | 'bound' | 'stopped';
+export type StoppedNote =
+  | { readonly kind: StoppedKind } | { readonly kind: 'pending'; readonly attempt: PendingKind } | null;
 /** The readiness words that mean stopped, read through a table (never a literal compared to the word: the refusal ratchet). */
 const STOPPED_WORDS: Readonly<Partial<Record<ReadinessWord, true>>> = { dead: true };
-export function stoppedNoteOf(d: DesignationState, readiness: ReadState<ReadinessWire>): StoppedNote {
+/** A dead row's line by its `why`: `cause` defers to `restartable`. A full record over the why words (review 4725 F1), so a new
+ *  why is a compile error here until it has a row. */
+export const DEAD_WHY_LINE: Readonly<Record<ReadinessDeadWhy, 'repeated' | 'bound' | 'cause'>> = {
+  'third-restart': 'repeated',
+  'restart-bound': 'bound',
+  asleep: 'cause',
+  absent: 'cause',
+  stopped: 'cause',
+  orphan: 'cause',
+  'never-started': 'cause',
+};
+const isDeadWhy = (why: string): why is ReadinessDeadWhy => Object.hasOwn(DEAD_WHY_LINE, why);
+export function stoppedNoteOf(d: DesignationState, readiness: ReadState<ReadinessWire>, pending: PendingFacts | null,
+  now: number): StoppedNote {
   if (d.kind !== 'bound') return null;
   if ((readiness.state !== 'answered' && readiness.state !== 'stale') || STOPPED_WORDS[readiness.value.word] !== true) return null;
-  return { kind: restartableOf(readiness) ? 'restart' : 'rebind' };
+  if (pending !== null && now < pending.deadlineAt) return { kind: 'pending', attempt: pending.kind };
+  const why = readiness.value.why;
+  const line = why !== null && isDeadWhy(why) ? DEAD_WHY_LINE[why] : 'cause';
+  if (line !== 'cause') return { kind: line };
+  return { kind: restartableOf(readiness) ? 'restart' : 'stopped' };
+}
+
+/** The stopped line's words: the lead before the link and the link to Settings › The Overlord. */
+export const STOPPED_LINE_WORDS: Readonly<Record<StoppedKind, { readonly lead: string; readonly link: string }>> = {
+  restart: { lead: 'It has stopped:', link: 'Restart it in Settings › The Overlord' },
+  repeated: { lead: 'It has stopped, restarting repeatedly:', link: 'Rebind it in Settings › The Overlord' },
+  bound: { lead: 'It has been down past its restart bound, and is still being restarted:', link: 'Follow it in Settings › The Overlord' },
+  stopped: { lead: 'It has stopped:', link: 'See what can be done in Settings › The Overlord' },
+};
+const PENDING_UNDER_WAY: Readonly<Record<PendingKind, string>> = { designate: 'a start', rebind: 'a rebind' };
+/** The pending line's lead: the attempt under way (a kind this build does not know is "an attempt"), and its link. */
+export function pendingStoppedWords(attempt: PendingKind): { readonly lead: string; readonly link: string } {
+  const what = Object.hasOwn(PENDING_UNDER_WAY, attempt) ? PENDING_UNDER_WAY[attempt] : 'an attempt';
+  return { lead: `It has stopped, and ${what} is under way:`, link: 'Follow it in Settings › The Overlord' };
 }
 
 /** What the place says of Start in a state: nothing while an Overlord is bound or starting, or while the read is unanswered (the

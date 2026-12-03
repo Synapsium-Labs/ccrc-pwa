@@ -5,8 +5,9 @@
 //   the registry's `go-settings-overlord` command (`commandDoor`), never a handler of its own, so it and the palette agree.
 // - `StartNote`: with no Overlord designated, or after a failed first start, one sentence with a link to that screen. It never
 //   draws Start.
-// - `StoppedNote` (review 4713 C): a bound Overlord whose readiness reads dead, in one line under the header with a link to where
-//   its Restart lives, or its Rebind when it stopped restarting repeatedly. It comes before the latch lines.
+// - `StoppedNote` (review 4713 C, by cause since review 4725 F1): a bound Overlord whose readiness reads dead, in one line under
+//   the header with a link to Settings › The Overlord, in words true for its cause (`stoppedNoteOf`): Restart when it would act,
+//   Rebind after a third restart in the hour, a start or rebind under way while one is pending. It comes before the latch lines.
 // - `LatchHolds`: each latch that holds the rung, in one line under the header, with a link to the ladder card in Settings. The
 //   link opens the section (a `#` fragment is outside the router's contract), where the ladder card is the third card.
 // - `ReportsPanel`: the report parts in one region with a toggle. Its rail or panel shape is the stylesheet's (a container query
@@ -16,16 +17,20 @@
 // Class hooks for the place's one stylesheet: `ov-throne-gear`, `ov-throne-notes`, `ov-throne-note`, `ov-reports`,
 // `ov-reports-toggle` and `ov-reports-body`.
 import { useId, useState, type ReactNode } from 'react';
-import { Button, Door, Icon, TextLink } from '@overlord/ui';
+import { Button, Door, Icon, TextLink, useNow } from '@overlord/ui';
 import { commandDoor } from '../command/door';
 import { inAppClick } from '../fleet/settingsText';
-import { useDesignationState, useLadder, useReadiness } from '../stores/overlord';
+import { useDesignationState, useLadder, useOverlordStore, useReadiness } from '../stores/overlord';
 import { latchHoldsOf } from './ladderWords';
-import { THRONE_WORDS, startNoteOf, stoppedNoteOf } from './placeWords';
+import {
+  STOPPED_LINE_WORDS, THRONE_WORDS, pendingOf, pendingStoppedWords, startNoteOf, stoppedNoteOf,
+} from './placeWords';
 import { readReportsOpen, rememberReportsOpen } from './reportsFold';
 
 /** Where the moved controls live: Settings › The Overlord. */
 const SETTINGS_OVERLORD_PATH = '/settings/overlord';
+/** How often the stopped line re-reads the clock while an attempt is pending (the body part's own tick). */
+const PENDING_TICK_MS = 30_000;
 
 export function ThroneGear(): ReactNode {
   return (
@@ -54,13 +59,16 @@ export function StartNote(): ReactNode {
 }
 
 export function StoppedNote(): ReactNode {
-  const note = stoppedNoteOf(useDesignationState(), useReadiness());
+  const pending = pendingOf(useOverlordStore((s) => s.designation));
+  // The clock ticks only while an attempt is pending, so the line leaves "under way" once its deadline passes.
+  const now = useNow(PENDING_TICK_MS, pending !== null);
+  const note = stoppedNoteOf(useDesignationState(), useReadiness(), pending, now);
   if (note === null) return null;
-  const restart = note.kind === 'restart';
+  const words = note.kind === 'pending' ? pendingStoppedWords(note.attempt) : STOPPED_LINE_WORDS[note.kind];
   return (
     <p className="ov-throne-note" role="status" data-throne-stopped={note.kind}>
-      {`${restart ? THRONE_WORDS.stoppedLead : THRONE_WORDS.repeatedLead} `}
-      <SettingsLink>{restart ? THRONE_WORDS.restartLink : THRONE_WORDS.rebindLink}</SettingsLink>.
+      {`${words.lead} `}
+      <SettingsLink>{words.link}</SettingsLink>.
     </p>
   );
 }
