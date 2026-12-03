@@ -1,7 +1,7 @@
 // The characters' display copy (the Overlord face plan, Task 7; L1: words only). The Settings cards and the Switch
 // character command both read `CHARACTER_CHOICES`, so a name is written once. The character's NAME (delegated rulings PR 1)
 // is read through `speakerName` only, so every place the character speaks names it the same way.
-import { CHARACTERS, type Character, type FaceNames } from '../../../shared/face';
+import { CHARACTER_NAME_MAX, CHARACTERS, parseCharacterName, type Character, type FaceNames } from '../../../shared/face';
 
 export const CHARACTER_LABEL: Record<Character, string> = { orb: 'The Orb', 'dark-lord': 'The Dark Lord' };
 
@@ -14,6 +14,38 @@ export const CHARACTER_CHOICES: readonly { id: Character; label: string }[] =
  *  names it (departure `unnamed-keeps-todays-words`). Controls, warnings, refusals, docs and ids never read it. */
 export function speakerName(character: Character, names: FaceNames, unnamed: string): string {
   return names[character] ?? unnamed;
+}
+
+/** FIRST STRONG ISOLATE U+2068 and POP DIRECTIONAL ISOLATE U+2069 (review 4849 F9): a saved name inside a sentence a string
+ *  carries (an accessible name, a placeholder, the `ready` sentence) is isolated, so a right-to-left name ending in a full stop
+ *  draws its stop on its own side. A heading isolates with `<bdi>` instead. */
+const FIRST_STRONG_ISOLATE = String.fromCodePoint(0x2068);
+const POP_DIRECTIONAL_ISOLATE = String.fromCodePoint(0x2069);
+export function isolatedName(name: string): string {
+  return `${FIRST_STRONG_ISOLATE}${name}${POP_DIRECTIONAL_ISOLATE}`;
+}
+
+/** The name a Start saves (choice C6; review 4849 F2 and K1): only once Start answered `done`, only on a server that keeps
+ *  names, and only a draft the parser takes as a name. A draft it refuses never holds Start: Start starts and saves no name,
+ *  and an empty draft saves none, so the one-time card stays to ask again (Table 4a's two enders). */
+export function startNameToSave(outcome: 'done' | 'step-up' | 'refused', supported: boolean, draft: string): string | null {
+  if (outcome !== 'done' || !supported) return null;
+  const parsed = parseCharacterName(draft);
+  return parsed.kind === 'name' ? parsed.value : null;
+}
+
+/** The name field's text, capped at the parser's limit in code points (K1), so an astral letter counts once, as the parser
+ *  counts it. The parser still decides after NFKC. */
+export function capNameInput(raw: string): string {
+  const points = [...raw];
+  return points.length <= CHARACTER_NAME_MAX ? raw : points.slice(0, CHARACTER_NAME_MAX).join('');
+}
+
+/** What the die excludes (review 4849 F3): the name the draft parses to, so a draft with a trailing space or an NFKC
+ *  variant of a listed name is never rolled again; the raw draft when it does not parse as a name. */
+export function dieCurrent(draft: string): string {
+  const parsed = parseCharacterName(draft);
+  return parsed.kind === 'name' ? parsed.value : draft;
 }
 
 /** The name field's words (design section 4.2). The pool's two sentences are PR 13's. */

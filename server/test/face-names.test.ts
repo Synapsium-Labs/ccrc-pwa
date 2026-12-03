@@ -67,6 +67,34 @@ describe('parseCharacterName: NFKC, then letters of any script, digits and five 
     }
   });
 
+  // Review 4849 F1, ruled: a code point that draws nothing is refused in the parser, so no label shows a name the card
+  // reads differently. Each class the review's probes named, inside a name and on its own.
+  const INVISIBLE: ReadonlyArray<readonly [string, readonly number[]]> = [
+    ['variation selectors', [0xfe00, 0xfe0f]],
+    ['supplementary variation selectors', [0xe0100, 0xe01ef]],
+    ['the combining grapheme joiner', [0x34f]],
+    ['the Mongolian free variation selectors', [0x180b, 0x180c, 0x180d, 0x180f]],
+    ['the Khmer inherent vowels', [0x17b4, 0x17b5]],
+    ['the Hangul fillers', [0x115f, 0x1160, 0x3164, 0xffa0]],
+  ];
+  it.each(INVISIBLE)('refuses %s, inside a name and alone, with the character word', (_, points) => {
+    for (const p of points) {
+      expect(parseCharacterName(`Orb${cp(p)}`), p.toString(16)).toEqual(refused('character'));
+      expect(parseCharacterName(`O${cp(p)}rb`), p.toString(16)).toEqual(refused('character'));
+      expect(parseCharacterName(cp(p, p, p)), p.toString(16)).toEqual(refused('character'));
+    }
+  });
+
+  it('refuses a short name carrying a long hidden payload of variation selectors', () => {
+    expect(parseCharacterName(`Orb${cp(0xfe01).repeat(29)}`)).toEqual(refused('character'));
+  });
+
+  it('still accepts the visible letters of the scripts those fillers belong to', () => {
+    for (const v of [cp(0xd55c, 0xae00), cp(0x1100, 0x1161), cp(0x1781, 0x17d2, 0x1798, 0x17c2, 0x179a), cp(0x182e, 0x1823, 0x1829, 0x182d, 0x1823)]) {
+      expect(parseCharacterName(v).kind, JSON.stringify(v)).toBe('name');
+    }
+  });
+
   it('counts code points after NFKC: 40 is a name, 41 is too long', () => {
     expect(CHARACTER_NAME_MAX).toBe(40);
     expect(parseCharacterName('a'.repeat(39))).toEqual(name('a'.repeat(39)));

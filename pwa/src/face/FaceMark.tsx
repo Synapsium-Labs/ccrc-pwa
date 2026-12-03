@@ -5,6 +5,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ART, Character } from '@overlord/ui';
 import type { Mood } from '../../../shared/face';
+import { isolatedName } from '../fleet/characterWords';
 import { useCharacter, useSavedName } from '../lib/character';
 import { useMood } from './useMood';
 
@@ -30,7 +31,7 @@ export function FaceMark(): ReactNode {
       mood={mood}
       scale={1}
       play={win.mood !== mood || !win.done}
-      label={`${savedName === null ? '' : `${savedName}, `}${ART[character][mood].label}: ${cause}`}
+      label={`${savedName === null ? '' : `${isolatedName(savedName)}, `}${ART[character][mood].label}: ${cause}`}
       className="face-mark"
     />
   );

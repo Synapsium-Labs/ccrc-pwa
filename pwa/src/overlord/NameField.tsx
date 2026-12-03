@@ -13,9 +13,9 @@
 // under `prefers-reduced-motion`.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Button, TextInput } from '@overlord/ui';
-import { CHARACTER_NAME_MAX, parseCharacterName, type Character } from '../../../shared/face';
+import { parseCharacterName, type Character } from '../../../shared/face';
 import { rollName } from '../../../shared/faceNames';
-import { NAME_FIELD_WORDS } from '../fleet/characterWords';
+import { NAME_FIELD_WORDS, capNameInput, dieCurrent } from '../fleet/characterWords';
 import { saveCharacterName, type NameSaveOutcome } from '../lib/character';
 import './overlord.css';
 
@@ -38,8 +38,9 @@ export function NameField({ character, value, onValue, disabled = false, childre
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current !== null) clearTimeout(timer.current); }, []);
 
+  const refused = parseCharacterName(value).kind === 'refused' && value.trim() !== '';
   const roll = (): void => {
-    onValue(rollName(character, [], value, Math.random).name);
+    onValue(rollName(character, [], dieCurrent(value), Math.random).name);
     setRolled(true);
     setTumbling(true);
     if (timer.current !== null) clearTimeout(timer.current);
@@ -51,8 +52,8 @@ export function NameField({ character, value, onValue, disabled = false, childre
       <label htmlFor={id} className="name-field-label">{NAME_FIELD_WORDS.label}</label>
       <div className="name-field-row">
         <TextInput
-          id={id} value={value} maxLength={CHARACTER_NAME_MAX * 2} disabled={disabled} autoComplete="off" spellCheck={false}
-          onChange={(ev) => { onValue(ev.target.value); setRolled(false); }}
+          id={id} value={value} disabled={disabled} autoComplete="off" spellCheck={false} aria-invalid={refused || undefined}
+          onChange={(ev) => { onValue(capNameInput(ev.target.value)); setRolled(false); }}
         />
         <Button
           variant="ghost" size="fit" className="name-field-die" aria-label={NAME_FIELD_WORDS.die} title={NAME_FIELD_WORDS.die}
@@ -61,9 +62,14 @@ export function NameField({ character, value, onValue, disabled = false, childre
           <span aria-hidden="true">{'⚄'}</span>
         </Button>
       </div>
-      <p className="name-field-note" data-name-source={rolled ? 'list' : 'typed'}>
+      {/* A live region (F8): after a roll the focus stays on the die, so the sentence is announced politely. It is never
+          unmounted, only its text changes. */}
+      <p className="name-field-note" data-name-source={rolled ? 'list' : 'typed'} aria-live="polite">
         {rolled ? NAME_FIELD_WORDS.rolledFrom(character) : NAME_FIELD_WORDS.typeOrRoll}
       </p>
+      {/* The parser's refusal, where every name is typed (K1): the Start form and the field with its own Save draw the same
+          sentence. It never holds Start. */}
+      {refused && <p className="name-field-note" role="alert" data-name-refused>{NAME_FIELD_WORDS.refused}</p>}
       {children}
     </div>
   );
@@ -106,7 +112,8 @@ export function NameSave({ character, saved, endCard = false, onSaved, children 
         {children}
       </div>
       {outcome === 'saved' && <p className="name-field-note" role="status">{NAME_FIELD_WORDS.saved}</p>}
-      {(outcome === 'refused' || (parsed.kind === 'refused' && value.trim() !== '')) && (
+      {/* The door's own refusal; the parser's is the field's (above), and Save is off while it stands. */}
+      {outcome === 'refused' && parsed.kind !== 'refused' && (
         <p className="name-field-note" role="alert" data-name-refused>{NAME_FIELD_WORDS.refused}</p>
       )}
       {outcome === 'failed' && <p className="name-field-note" role="alert">{NAME_FIELD_WORDS.failed}</p>}

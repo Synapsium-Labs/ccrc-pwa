@@ -11,6 +11,7 @@
 import {
   STRAND_CAUSE_MAP, isReadinessWord, isStrandCause, type ReadinessWire, type ReadinessWord,
 } from '../../../shared/overlord-readiness';
+import { isolatedName } from '../fleet/characterWords';
 import { isPlaceableInstant } from '../lib/format';
 import type { ReadState } from './readState';
 
@@ -97,8 +98,8 @@ export interface ReadinessLines {
 }
 
 /** The `ready` sentence with the character's saved name (delegated rulings PR 1, choice C4): "Skarvex is ready". Every other
- *  word is a state or a warning, which keeps "The Overlord" (design Table 4f). */
-export const readyWithName = (name: string): string => `${name} is ready`;
+ *  word is a state or a warning, which keeps "The Overlord" (design Table 4f). The name is isolated (review 4849 F9). */
+export const readyWithName = (name: string): string => `${isolatedName(name)} is ready`;
 
 /** `name` is the character's saved name, or null when none is saved (the sentence then reads as today). */
 export function readinessLines(w: ReadinessWire, now: number, name: string | null = null): ReadinessLines {

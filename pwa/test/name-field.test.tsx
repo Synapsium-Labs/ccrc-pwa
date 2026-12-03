@@ -3,10 +3,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
-import type { Character } from '../../shared/face';
+import { CHARACTER_NAME_MAX, type Character } from '../../shared/face';
 import { listNames } from '../../shared/faceNames';
 import type { DesignationView } from '../../shared/overlord-designation';
-import { NAME_CARD_WORDS, NAME_FIELD_WORDS, nameCardShown, speakerName } from '../src/fleet/characterWords';
+import {
+  NAME_CARD_WORDS, NAME_FIELD_WORDS, capNameInput, dieCurrent, isolatedName, nameCardShown, speakerName, startNameToSave,
+} from '../src/fleet/characterWords';
+import { readyWithName } from '../src/overlord/readinessWords';
 import { initCharacter, resetCharacterForTests } from '../src/lib/character';
 import { NameField, NameSave } from '../src/overlord/NameField';
 import { NameCard } from '../src/overlord/ThroneParts';
@@ -78,6 +81,64 @@ describe('the name field', () => {
   it('the rolled-from sentence names the character in running text', () => {
     expect(NAME_FIELD_WORDS.rolledFrom('orb')).toBe("Rolled from the Orb's list");
     expect(NAME_FIELD_WORDS.rolledFrom('dark-lord')).toBe("Rolled from the Dark Lord's list");
+  });
+
+  // Review 4849 F3: the name in the field is what the parser keeps, so a draft with a space after a listed name is that name,
+  // and the die never answers it.
+  it('a draft that parses is passed to the die as its parsed value, so a trailing space never rolls the same name', () => {
+    const first = listNames('orb')[0]!;
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      render(<Host character="orb" start={`${first} `} />);
+      fireEvent.click(die());
+      expect(field().value).not.toBe(first);
+      expect(field().value).toBe(listNames('orb')[1]);
+    } finally { random.mockRestore(); }
+    expect(dieCurrent(` ${first} `)).toBe(first);
+    expect(dieCurrent('Lu<mirel>'), 'a draft the parser refuses goes as typed').toBe('Lu<mirel>');
+  });
+
+  // Review 4849 F8: the sentence that changes on a roll is announced politely.
+  it('the sentence under the field is a polite live region', () => {
+    render(<Host character="orb" />);
+    expect(note().getAttribute('aria-live')).toBe('polite');
+  });
+
+  // Review 4849 K1: the field itself shows the parser's refusal, in the same sentence and role as the Save's, and takes no
+  // more than the parser's limit.
+  it('a draft the parser refuses shows the refusal under the field; an empty one does not', () => {
+    render(<Host character="orb" />);
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.change(field(), { target: { value: 'Lu<mirel>' } });
+    expect(screen.getByRole('alert').textContent).toBe(NAME_FIELD_WORDS.refused);
+    expect(field().getAttribute('aria-invalid')).toBe('true');
+    fireEvent.change(field(), { target: { value: '   ' } });
+    expect(screen.queryByRole('alert'), 'blank is a clear, not a refusal').toBeNull();
+    fireEvent.change(field(), { target: { value: 'Iolenne' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(field().hasAttribute('aria-invalid')).toBe(false);
+  });
+
+  it('the field takes at most the parser\'s limit, counted in code points', () => {
+    render(<Host character="orb" />);
+    fireEvent.change(field(), { target: { value: 'b'.repeat(CHARACTER_NAME_MAX + 5) } });
+    expect(field().value).toBe('b'.repeat(CHARACTER_NAME_MAX));
+    const wide = String.fromCodePoint(0x1d4d0);
+    expect(capNameInput(wide.repeat(CHARACTER_NAME_MAX + 1))).toBe(wide.repeat(CHARACTER_NAME_MAX));
+    expect(capNameInput('Iolenne')).toBe('Iolenne');
+  });
+});
+
+// Review 4849 F2: the Start form saves a name only on a Start that answered done, on a server that keeps names, and only a
+// name the parser keeps.
+describe('what the Start form saves', () => {
+  it('only a parsed name, only after done, only where names are kept', () => {
+    expect(startNameToSave('done', true, ' Skarvex ')).toBe('Skarvex');
+    expect(startNameToSave('refused', true, 'Skarvex'), 'a refused Start').toBeNull();
+    expect(startNameToSave('step-up', true, 'Skarvex'), 'a Start that stopped at the step-up').toBeNull();
+    expect(startNameToSave('done', false, 'Skarvex'), 'an older server').toBeNull();
+    expect(startNameToSave('done', true, ''), 'an empty draft').toBeNull();
+    expect(startNameToSave('done', true, 'Bob!'), 'a draft the parser refuses').toBeNull();
   });
 });
 
@@ -192,5 +253,14 @@ describe('the speaker name', () => {
   it('is the saved name, else today\'s words', () => {
     expect(speakerName('orb', { orb: 'Lumirel' }, 'The Overlord')).toBe('Lumirel');
     expect(speakerName('orb', { 'dark-lord': 'Skarvex' }, 'The Overlord')).toBe('The Overlord');
+  });
+
+  // Review 4849 F9: a name inside a string label is isolated from the words around it, so a right-to-left name never
+  // reorders them.
+  it('is isolated inside a string label, between a first strong isolate and its pop', () => {
+    const fsi = String.fromCodePoint(0x2068);
+    const pdi = String.fromCodePoint(0x2069);
+    expect(isolatedName('Lumirel')).toBe(`${fsi}Lumirel${pdi}`);
+    expect(readyWithName('Lumirel')).toBe(`${fsi}Lumirel${pdi} is ready`);
   });
 });

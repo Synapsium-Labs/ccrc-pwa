@@ -143,6 +143,16 @@ describe('the character name: the widened face door (delegated rulings PR 1, pla
     await app.close();
   });
 
+  it('a body with all three fields writes all three: the character, its name and the card end (review 4849 F5)', async () => {
+    const { app } = await open();
+    const res = await post(app, { character: 'orb', name: { character: 'orb', value: 'Lumirel the Unclouded' }, nameCard: 'ended' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ character: 'orb', names: { orb: 'Lumirel the Unclouded' }, nameCardEnded: true });
+    expect((await app.inject({ method: 'GET', url: '/api/face' })).json())
+      .toMatchObject({ character: 'orb', names: { orb: 'Lumirel the Unclouded' }, nameCardEnded: true });
+    await app.close();
+  });
+
   it('"Not now" ends the card alone', async () => {
     const { app } = await open();
     expect((await post(app, { nameCard: 'ended' })).json()).toMatchObject({ names: {}, nameCardEnded: true });

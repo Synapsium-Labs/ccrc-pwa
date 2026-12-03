@@ -37,6 +37,7 @@ import {
   SHOW_OLDER_WORDS, TOGGLE_HELD_WORDS, ccrcLineWords, mergeLive, messageLinkWords, replyIdsOf, threadTroubleWords, type ChatRow,
 } from './chatWords';
 import { genKey, useOverlordChat, type EarlierState, type OverlordChatPort } from './useOverlordChat';
+import { isolatedName } from '../fleet/characterWords';
 import { useSavedName } from '../lib/character';
 import './overlordChat.css';
 
@@ -105,7 +106,9 @@ function Row({ row, sessionId }: { row: ChatRow; sessionId: string }): ReactNode
 export function OverlordChat({ port, live, subscribe }: OverlordChatProps): ReactNode {
   const chat = useOverlordChat(port);
   // The chat names its speaker as the operator named the character (delegated rulings PR 1, choice C5), or as today.
-  const speaker = useSavedName() ?? 'The Overlord';
+  // A saved name is isolated inside the two sentences (review 4849 F9).
+  const savedName = useSavedName();
+  const speaker = savedName === null ? 'The Overlord' : isolatedName(savedName);
   const [offRecord, setOffRecord] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);

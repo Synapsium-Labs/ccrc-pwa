@@ -22,7 +22,7 @@
 // column), `overlord-body-actions` (the control row, wrapping), `overlord-body-note` (a status line), `overlord-body-refusal`.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, Character, TextLink, useNow, RadioFieldset } from '@overlord/ui';
-import { NAME_FIELD_WORDS } from '../fleet/characterWords';
+import { NAME_FIELD_WORDS, startNameToSave } from '../fleet/characterWords';
 import { inAppClick } from '../fleet/settingsText';
 import { saveCharacterName, useCharacter, useCharacterNames } from '../lib/character';
 import { NameField } from './NameField';
@@ -70,7 +70,11 @@ export function BodyPart({ stepUp }: { readonly stepUp: StepUp }): ReactNode {
   // Start succeeds, so a cancelled or refused Start saves nothing. Drawn only on a server that keeps names.
   const character = useCharacter();
   const names = useCharacterNames();
-  const [name, setName] = useState(() => names.names[character] ?? '');
+  const savedName = names.names[character] ?? '';
+  const [name, setName] = useState(savedName);
+  // A switch of character (the command palette's, while the form is open) or a name saved elsewhere replaces the draft, as
+  // `NameSave` does (review 4849 F7), so a Start never writes one character's draft over another's saved name.
+  useEffect(() => { setName(savedName); }, [character, savedName]);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -121,7 +125,8 @@ export function BodyPart({ stepUp }: { readonly stepUp: StepUp }): ReactNode {
       said.warnings = (answer.warnings ?? []).map(designateWarningText);
     });
     if (outcome === 'done' && mounted.current) setWarnings(said.warnings);
-    if (outcome === 'done' && names.supported && name.trim() !== '') void saveCharacterName(character, name, true);
+    const toSave = startNameToSave(outcome, names.supported, name);
+    if (toSave !== null) void saveCharacterName(character, toSave, true);
     return outcome;
   });
   // A forced rebind names the binding its offer was made for (slug `forced-rebind-names-the-session-it-stops`): the door compares

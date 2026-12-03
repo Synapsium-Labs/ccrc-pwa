@@ -14,6 +14,7 @@ import { ART, Character } from '@overlord/ui';
 import type { Mood } from '../../../shared/face';
 import { MOOD_PLAY_MS } from '../face/FaceMark';
 import { useMood } from '../face/useMood';
+import { isolatedName } from '../fleet/characterWords';
 import { useCharacter, useSavedName } from '../lib/character';
 
 export function FacePart({ scale = 4 }: { readonly scale?: 2 | 4 }): ReactNode {
@@ -35,7 +36,7 @@ export function FacePart({ scale = 4 }: { readonly scale?: 2 | 4 }): ReactNode {
       mood={mood}
       scale={scale}
       play={win.mood !== mood || !win.done}
-      label={`${savedName === null ? '' : `${savedName}, `}${ART[character][mood].label}: ${cause}`}
+      label={`${savedName === null ? '' : `${isolatedName(savedName)}, `}${ART[character][mood].label}: ${cause}`}
       className="ov-face"
     />
   );

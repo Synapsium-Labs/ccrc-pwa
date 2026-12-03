@@ -48,15 +48,22 @@ const APOSTROPHE = String.fromCodePoint(0x27);
  *  HYPHEN-MINUS U+002D, COMMA U+002C and FULL STOP U+002E. Nothing else: no quotation mark, backslash, backtick, control or
  *  format character, so a name never needs escaping inside a JSON string. */
 const NAME_CODE_POINTS = /^[\p{L}\p{M}\p{Nd} ',.\-]+$/u;
+/** Code points that draw nothing, refused even where `NAME_CODE_POINTS` would take them (review 4849 F1, ruled: refuse in the
+ *  parser, never escape on the card). `\p{M}` and `\p{L}` hold some: the variation selectors U+FE00..FE0F and
+ *  U+E0100..E01EF, the combining grapheme joiner U+034F, the Mongolian free variation selectors U+180B..180F, the Khmer
+ *  inherent vowels U+17B4 and U+17B5, and the Hangul fillers U+115F, U+1160, U+3164 and U+FFA0. Unicode lists every one as
+ *  a default-ignorable code point, so a name could hide text from every label that draws it and still carry it to the card. */
+const INVISIBLE_CODE_POINTS = /\p{Default_Ignorable_Code_Point}/u;
 
 /** The one check of a name a person types (§4.4): NFKC, then U+2019 folded to U+0027, then trimmed; empty clears; then at
- *  most `CHARACTER_NAME_MAX` code points of `NAME_CODE_POINTS`. The face door and the console both call it, so a name is
- *  checked by one rule wherever it is entered. */
+ *  most `CHARACTER_NAME_MAX` code points of `NAME_CODE_POINTS`, none of them default-ignorable. The face door and the console
+ *  both call it, so a name is checked by one rule wherever it is entered. */
 export function parseCharacterName(raw: unknown): ParsedCharacterName {
   if (typeof raw !== 'string') return { kind: 'refused', why: 'not-text' };
   const value = raw.normalize('NFKC').replaceAll(TYPOGRAPHIC_APOSTROPHE, APOSTROPHE).trim();
   if (value === '') return { kind: 'clear' };
   if ([...value].length > CHARACTER_NAME_MAX) return { kind: 'refused', why: 'too-long' };
   if (!NAME_CODE_POINTS.test(value)) return { kind: 'refused', why: 'character' };
+  if (INVISIBLE_CODE_POINTS.test(value)) return { kind: 'refused', why: 'character' };
   return { kind: 'name', value };
 }

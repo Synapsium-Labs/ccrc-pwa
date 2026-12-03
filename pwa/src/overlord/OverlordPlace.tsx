@@ -62,7 +62,7 @@ export function OverlordPlace(): ReactNode {
         <header className="ov-place-head" data-throne-head data-throne-slot="head">
           <FacePart scale={2} />
           <div className="ov-place-id">
-            <p className="ov-place-name" data-overlord-name>{speakerName(character, names.names, THRONE_WORDS.name)}</p>
+            <p className="ov-place-name" data-overlord-name><bdi>{speakerName(character, names.names, THRONE_WORDS.name)}</bdi></p>
             <p className="ov-place-word" data-designation-word>{placeWordOf(designation, readiness)}</p>
           </div>
           <ReadinessPart doors={doors} />
