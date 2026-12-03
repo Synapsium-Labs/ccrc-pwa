@@ -1008,6 +1008,11 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
      *  session only. It abandons nothing: the item closes done and the child reclaim sweep takes the workspace on its next passes. */
     releaseReviewItem: (itemId: number) =>
       postJson<{ readonly ok: true; readonly released: true; readonly item: ItemView }>(`/api/items/${itemId}/act`),
+    /** `POST /api/items/:id/act` on a switch item (overlord wave 311): set the Shadow lanes row the item names. Body-less, or
+     *  `{confirm}` with the key Live's 409 `confirm-required` answered; session only. `switched` is false when the row already
+     *  read the target and the item closed with nothing written. */
+    switchItem: (itemId: number, confirm?: string) =>
+      postJson<{ readonly ok: true; readonly switched: boolean; readonly item: ItemView }>(`/api/items/${itemId}/act`, confirm === undefined ? undefined : { confirm }),
     /** `POST /api/runs/:id/reclaim` — point a program's runs at a LIVING
      *  coordinator after the one they name has died. The wedge it opens is the
      *  one two readers create between them by answering the lowest-id

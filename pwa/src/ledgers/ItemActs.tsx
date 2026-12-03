@@ -10,16 +10,23 @@
 //   * A release-review item (`ItemAction` verb `release-review`, D-8293): a review child kept past its ceiling. "Release
 //     workspace", which opens `ReleaseReviewSheet` whose confirm calls `/act`. It needs no run among the runs heard.
 //   * A run whose review cap waits: "Lift cap", which opens the unchanged `LiftCapSheet`.
+//   * A switch item (`ItemAction` verb `lane-arm`, overlord wave 311): "Set live" or "Set to shadow" with the Shadow lanes row's
+//     name, and the row's own words for what it does. The tap calls `/act`; Live's 409 `confirm-required` opens the same
+//     confirm the Shadow lanes card opens, with its words, and Go live re-sends with the server's key. Shadow is one tap.
 // The sheets are mounted ONCE by whichever screen draws the controls (`useItemActs`), on `RunsScreen`'s idiom, and the controls
 // only tell it which target to open. A saved copy of the list draws the controls disabled (`enabled`), like every other act.
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, cn } from '@ccrc/ui';
+import { Button, QuickConfirm, cn } from '@ccrc/ui';
 import type { FleetSession, RunSummary } from '../../../shared/api';
 import {
-  isCloseRefusedAction, isEndRunAction, isLinearItemAction, isReleaseReviewAction, type CloseRefusedAction, type LinearActionVerb, type ItemDoor, type ItemView,
-  type LinearItemAction, type ReleaseReviewAction,
+  LANE_ARM_ITEM_TAP, isCloseRefusedAction, isEndRunAction, isLaneArmItemAction, isLinearItemAction, isReleaseReviewAction, type CloseRefusedAction,
+  type LaneArmItemAction, type LinearActionVerb, type ItemDoor, type ItemView, type LinearItemAction, type ReleaseReviewAction,
 } from '../../../shared/ledgers';
+import { LANE_ARM_CONFIRM_EXTRA, LANE_ARM_TEXT, type LaneArmConfirmRequired } from '../../../shared/lane-arm';
+import { ApiError, api } from '../lib/api';
+import { isRecord } from '../lib/wire';
+import { laneArmWriteRefusal } from '../fleet/useLaneArmView';
 import { AbandonSheet, abandonChildOf } from '../fleet/AbandonSheet';
 import { KeepRunSheet, type KeepRunTarget } from '../fleet/KeepRunSheet';
 import { LiftCapSheet } from '../fleet/LiftCapSheet';
@@ -88,6 +95,12 @@ export const releaseReviewOf = (item: ItemView): ReleaseReviewAction | null => {
   return isReleaseReviewAction(action) && item.state === 'open' ? action : null;
 };
 
+/** The switch action an open item carries, or `null` (overlord wave 311). */
+export const switchItemOf = (item: ItemView): LaneArmItemAction | null => {
+  const action = item.action ?? null;
+  return isLaneArmItemAction(action) && item.state === 'open' ? action : null;
+};
+
 /** Where an item's controls are drawn: a row of the Waiting list, or the item's own page. */
 export type ControlsPlace = 'row' | 'item';
 /** The hierarchy actions whose controls are light enough for a row (Hand and Keep, Check again, the shared-key item's settings link).
@@ -104,7 +117,8 @@ export const linearOf = (item: ItemView, place: ControlsPlace = 'item'): LinearI
 /** Does this item carry controls of its own (an end request, a refused close, a review child to release, or a light hierarchy act)? The row then
  *  lays them beside itself. */
 export const carriesControls = (item: ItemView, runs: readonly RunSummary[] | null): boolean =>
-  endRunOf(item, runs) !== null || closeRefusedOf(item) !== null || releaseReviewOf(item) !== null || linearOf(item, 'row') !== null;
+  endRunOf(item, runs) !== null || closeRefusedOf(item) !== null || releaseReviewOf(item) !== null || linearOf(item, 'row') !== null
+  || switchItemOf(item) !== null;
 
 /** The sheets and the targets that open them. Render `sheets` once, anywhere under the screen. `sessions` (the fleet
  *  rows heard, or `null`) lets the abandon sheet say whether the run's workspace is a child's. `onActed` is told when an
@@ -205,8 +219,78 @@ export function ReleaseReviewControls({ item, acts, enabled = true }: { item: It
   );
 }
 
+/** What a switch item's tap answered, read: the server's confirm (Live's 409, with its facts and key), a refusal the server
+ *  sent (any 4xx with a code: nothing was written), or an answer that proves nothing about the write, which may have stored it
+ *  and so is never called a refusal. */
+export type SwitchItemRefusal =
+  | { kind: 'confirm'; confirm: LaneArmConfirmRequired }
+  | { kind: 'refused'; detail: string }
+  | { kind: 'unconfirmed'; detail: string | null };
+
+export function switchItemRefusal(err: unknown): SwitchItemRefusal {
+  const lane = laneArmWriteRefusal(err);
+  if (lane.kind !== 'unconfirmed') return lane.kind === 'confirm' ? lane : { kind: 'refused', detail: lane.detail };
+  // The act's own refusals (the account gate's, the item's state, the actor's): a 4xx with a code is the server's answer.
+  if (err instanceof ApiError && err.status >= 400 && err.status < 500 && isRecord(err.body) && typeof err.body.error === 'string') {
+    const detail = typeof err.body.detail === 'string' && err.body.detail.trim() !== '' ? err.body.detail.trim() : err.body.error;
+    return { kind: 'refused', detail };
+  }
+  return lane;
+}
+
+/** A switch item's one control (overlord wave 311), or nothing for any other item: the tap named by its target and the row, and
+ *  the row's own words for what it does, never the coordinator's text. `call` is injectable for tests. */
+export function SwitchItemControls({ item, enabled = true, onActed, call = api.switchItem }: {
+  item: ItemView; enabled?: boolean; onActed?: () => void; call?: (itemId: number, confirm?: string) => Promise<unknown>;
+}): ReactNode {
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<LaneArmConfirmRequired | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const action = switchItemOf(item);
+  if (action === null) return null;
+  const words = LANE_ARM_TEXT.rows[action.lane];
+  const send = (confirm?: string): void => {
+    if (busy) return;
+    setBusy(true);
+    setSaid(null);
+    void call(item.id, confirm)
+      .then(
+        () => { onActed?.(); },
+        (err: unknown) => {
+          const r = switchItemRefusal(err);
+          if (r.kind === 'confirm') { setPending(r.confirm); return; }
+          setSaid(r.kind === 'refused' ? `${LANE_ARM_TEXT.refused} (${r.detail})`
+            : r.detail === null ? LANE_ARM_TEXT.unanswered : `${LANE_ARM_TEXT.unanswered} (${r.detail})`);
+        },
+      )
+      .finally(() => { setBusy(false); });
+  };
+  return (
+    <div className="wl-acts" role="group" aria-label={words.legend} data-item-acts={item.id} data-switch={action.lane}>
+      <Button variant="primary" size="fit" disabled={!enabled || busy || pending !== null} onClick={() => send()}>
+        {`${LANE_ARM_ITEM_TAP[action.target]}: ${words.legend}`}
+      </Button>
+      <p className="wl-switch-note">{action.target === 'live' ? words.liveNote : words.shadowNote}</p>
+      {said !== null && <p className="wl-switch-said" role="status">{said}</p>}
+      <QuickConfirm
+        open={pending !== null}
+        title={LANE_ARM_TEXT.confirmTitle}
+        consequence={pending === null ? [] : LANE_ARM_TEXT.confirmLines(words.legend, pending.facts.shadowLog, LANE_ARM_CONFIRM_EXTRA[pending.lane] ?? null)}
+        confirmLabel={LANE_ARM_TEXT.confirmLabel}
+        onConfirm={() => {
+          const p = pending;
+          if (p === null) return;
+          setPending(null);
+          send(p.confirmKey);
+        }}
+        onClose={() => setPending(null)}
+      />
+    </div>
+  );
+}
+
 /** Whatever controls an item carries at `place`: an end request's two, a refused close's doors, a review child's Release, a hierarchy
- *  item's acts (on a row only Hand, Keep and Check again; the item page draws all five items'), or nothing. */
+ *  item's acts (on a row only Hand, Keep and Check again; the item page draws all five items'), a switch item's tap, or nothing. */
 export function ItemControls({ place = 'item', ...props }: {
   item: ItemView; runs: readonly RunSummary[] | null; acts: ItemActs; enabled?: boolean; onActed?: () => void; place?: ControlsPlace;
 }): ReactNode {
@@ -216,6 +300,7 @@ export function ItemControls({ place = 'item', ...props }: {
       <EndRunControls {...props} />
       <CloseRefusedControls {...props} />
       <ReleaseReviewControls {...props} />
+      <SwitchItemControls item={props.item} enabled={props.enabled ?? true} {...(props.onActed === undefined ? {} : { onActed: props.onActed })} />
     </>
   );
 }
