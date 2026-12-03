@@ -33,6 +33,7 @@ import {
   KIT_PART_NAMES, gatewayLineOf, gatewayOAuthLineOf,
   SERVICE_WORDS as SW, authorizeUrlOf, checkWords, pasteFinishWords, serviceHomesLine, serviceStateLine, signInNoticeOf, signInRefusalOf, signOutWords, takeSignInParam,
 } from './kitWords';
+import { SECRET_INPUT } from '../lib/secretInput';
 import './kit.css';
 
 const NO_STEP_UP_DEPS: StepUpDeps = {};
@@ -397,8 +398,8 @@ function ServiceItem({ ctx, svc, lane, reading, reread }: {
           <p className="kit-note">{SW.pasteHelp}</p>
           <label className="kit-note" htmlFor={`kit-paste-${svc.service}`}>{SW.pasteLabel}</label>
           <input
-            id={`kit-paste-${svc.service}`} ref={field} className="kit-paste-field" type="password" autoComplete="off" autoCorrect="off" autoCapitalize="off"
-            spellCheck={false} disabled={off}
+            id={`kit-paste-${svc.service}`} ref={field} className="kit-paste-field" type="password" {...SECRET_INPUT}
+            disabled={off}
           />
           {emptyPaste && <p className="kit-warning" role="status">{SW.pasteEmpty}</p>}
           <div className="kit-actions"><Button variant="primary" size="fit" disabled={off} onClick={finish}>{SW.finishPaste}</Button></div>

@@ -338,7 +338,7 @@ describe('callbackVerdict', () => {
   const VERIFIER = 'fixture-verifier-7f3a91c0';
   const CODE = 'fixture-code-b42e88d1';
   const flow = (over: Partial<PendingFlow> = {}): PendingFlow => ({
-    service: 'atlassian', state: 'state-a', verifier: VERIFIER, sessionId: 'session-a', mode: 'callback',
+    service: 'atlassian', state: 'state-a', verifier: VERIFIER, consoleSession: 'session-a', mode: 'callback',
     redirectUri: callbackRedirectUri('https://console.example'), at: T0, used: false, ...over,
   });
   const flows = (...fs: PendingFlow[]): ReadonlyMap<string, PendingFlow> => new Map(fs.map((f) => [f.state, f]));
@@ -484,7 +484,7 @@ describe('pastedCallback', () => {
   it('its answer feeds callbackVerdict as the query, at the paste door', () => {
     const p = pastedCallback(`${PASTE_REDIRECT_URI}?code=${CODE}&state=state-a`);
     expect(p).not.toBeNull();
-    const f: PendingFlow = { service: 'atlassian', state: 'state-a', verifier: 'v', sessionId: 's', mode: 'paste',
+    const f: PendingFlow = { service: 'atlassian', state: 'state-a', verifier: 'v', consoleSession: 's', mode: 'paste',
       redirectUri: PASTE_REDIRECT_URI, at: 0, used: false };
     expect(callbackVerdict(new Map([['state-a', f]]), { mode: 'paste', service: 'atlassian' }, p!, 's', 0).ok).toBe(true);
   });

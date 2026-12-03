@@ -234,7 +234,7 @@ export interface PendingFlow {
   service: GatewayService;
   state: string;
   verifier: string;
-  sessionId: string;
+  consoleSession: string;
   mode: 'callback' | 'paste';
   redirectUri: string;
   /** When it was begun, in ms. */
@@ -270,13 +270,13 @@ export interface CallbackDoor {
  *  expired); then, the flow being this session's, a provider error (`access_denied` is `oauth-denied`, any other
  *  `oauth-exchange-refused`); last, no code. On a pass the flow and the code go back to the caller, which marks the flow used
  *  before it exchanges: this function decides and mutates nothing. */
-export function callbackVerdict(flows: ReadonlyMap<string, PendingFlow>, door: CallbackDoor, q: CallbackQuery, sessionId: string, now: number): CallbackVerdict {
+export function callbackVerdict(flows: ReadonlyMap<string, PendingFlow>, door: CallbackDoor, q: CallbackQuery, consoleSession: string, now: number): CallbackVerdict {
   const refuse = (word: CallbackWord): CallbackVerdict => ({ ok: false, word });
   const flow = q.state === undefined || q.state === '' ? undefined : flows.get(q.state);
   if (flow === undefined) return refuse('oauth-state-unknown');
   if (flow.mode !== door.mode || flow.service !== door.service) return refuse('oauth-state-unknown');
   if (flow.used) return refuse('oauth-state-used');
-  if (flow.sessionId !== sessionId) return refuse('oauth-state-foreign');
+  if (flow.consoleSession !== consoleSession) return refuse('oauth-state-foreign');
   if (!(now - flow.at <= FLOW_LIFE_MS)) return refuse('oauth-state-expired');
   if (q.error !== undefined && q.error !== '') return refuse(q.error === 'access_denied' ? 'oauth-denied' : 'oauth-exchange-refused');
   if (q.code === undefined || q.code === '') return refuse('oauth-exchange-refused');

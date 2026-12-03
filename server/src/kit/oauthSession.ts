@@ -106,12 +106,12 @@ export interface OAuthSession {
   catalog(service: PassthroughService): OAuthCatalogRead;
   /** A sign-in's start: discovers, registers when the stored client's redirect differs, keeps the pending flow, and answers the
    *  authorization URL. `origin` is `CCRC_ORIGIN`, or null when unset (the callback mode then refuses `origin-unset`). */
-  begin(service: PassthroughService, mode: PendingFlow['mode'], sessionId: string, origin: string | null):
+  begin(service: PassthroughService, mode: PendingFlow['mode'], consoleSession: string, origin: string | null):
     Promise<{ ok: true; authorizeUrl: string } | OAuthSessionRefusal>;
   /** The callback door's finish: the flow by its state, of the callback mode, of this console session. */
-  finishCallback(q: CallbackQuery, sessionId: string): Promise<{ ok: true; catalog: CatalogAnswer } | OAuthSessionRefusal>;
+  finishCallback(q: CallbackQuery, consoleSession: string): Promise<{ ok: true; catalog: CatalogAnswer } | OAuthSessionRefusal>;
   /** The paste door's finish: the pasted address, on the paste redirect, for a paste flow of this service and session. */
-  finishPaste(service: PassthroughService, pasted: string, sessionId: string): Promise<{ ok: true; catalog: CatalogAnswer } | OAuthSessionRefusal>;
+  finishPaste(service: PassthroughService, pasted: string, consoleSession: string): Promise<{ ok: true; catalog: CatalogAnswer } | OAuthSessionRefusal>;
   /** The store's refresher over `oauthHttp.refresh`, with the held client id and the row's MCP URL as the resource. */
   refresherFor(service: PassthroughService): (refreshToken: string) => Promise<RefreshAnswer>;
   /** The access token for one call to the service, refreshed on demand (`OAuthStore.accessFor` with `refresherFor`). */
@@ -320,7 +320,7 @@ export function oauthSession(deps: OAuthSessionDeps): OAuthSession {
     },
     check: (service) => (inFlight.has(service) ? Promise.resolve(refuse('oauth-busy')) : fetchCatalog(service, deps.now())),
 
-    async begin(service, mode, sessionId, origin) {
+    async begin(service, mode, consoleSession, origin) {
       let redirectUri = PASTE_REDIRECT_URI;
       if (mode === 'callback') {
         if (origin === null) return refuse('origin-unset');
@@ -351,23 +351,23 @@ export function oauthSession(deps: OAuthSessionDeps): OAuthSession {
       const { verifier, challenge } = pkcePair(deps.random(VERIFIER_OCTETS), deps.sha256);
       const state = hex(deps.random(STATE_OCTETS));
       dropFlowsOf(service);
-      flows.set(state, { service, state, verifier, sessionId, mode, redirectUri, at: deps.now(), used: false, registered });
+      flows.set(state, { service, state, verifier, consoleSession, mode, redirectUri, at: deps.now(), used: false, registered });
       while (flows.size > MAX_PENDING_FLOWS) flows.delete(flows.keys().next().value!);
       return { ok: true, authorizeUrl: authorizeUrl(m.meta, clientId, redirectUri, challenge, state, rowOf(service).mcpUrl) };
     },
 
-    async finishCallback(q, sessionId) {
+    async finishCallback(q, consoleSession) {
       // The callback door serves every service: the flow its state names says which, and the mode must be the callback's.
       const service = q.state === undefined ? '' : flows.get(q.state)?.service ?? '';
-      const v = callbackVerdict(flows, { mode: 'callback', service }, q, sessionId, deps.now());
+      const v = callbackVerdict(flows, { mode: 'callback', service }, q, consoleSession, deps.now());
       if (!v.ok) return refuse(v.word);
       return exchange(v.flow, v.code);
     },
 
-    async finishPaste(service, pasted, sessionId) {
+    async finishPaste(service, pasted, consoleSession) {
       const q = pastedCallback(pasted);
       if (q === null) return refuse('bad-request', "the pasted address is not the sign-in's loopback address with its query");
-      const v = callbackVerdict(flows, { mode: 'paste', service }, q, sessionId, deps.now());
+      const v = callbackVerdict(flows, { mode: 'paste', service }, q, consoleSession, deps.now());
       if (!v.ok) return refuse(v.word);
       return exchange(v.flow, v.code);
     },
