@@ -2392,7 +2392,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     passthrough: {
       session: () => kitOAuth,
       lane: (lane) => (deps.coord !== undefined && laneArmRowViewOf(lane, deps.coord.laneArmSetting(lane), laneArmGate(lane)).live ? 'live' : 'shadow'),
-      // A live call's input, keys and leaves, goes out masked by the one masker the answer hook masks with (review 4749 F3).
+      // A live call's input, keys and leaves, goes out masked by the one masker the answer hook masks with, and then by the
+      // egress profile (review 4749 F3; the verdict's `gatewayPassthroughInput` composes the two).
       mask: (text) => (deps.masker ?? SHAPE_ONLY_MASKER).maskText(text),
     },
   });

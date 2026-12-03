@@ -439,6 +439,21 @@ describe('the passthrough verdict (Kit W5 Task 7): service, sign-in, tool from t
     expect(out.input['[MASKED]']).toBe('a key the operator registered');
   });
 
+  it('the egress profile runs after the masker handed in, on keys and leaves: a masker that masks nothing still leaves no header value or userinfo (the ruling on F3)', () => {
+    const url = new URL('https://host.example.invalid/x');
+    url.username = 'fixtureuser';
+    url.password = 'fixturePw9';
+    const seen: string[] = [];
+    const out = gatewayPassthroughInput({ h: 'Authorization: Bearer fixtureHdrTok7', [url.href]: 'v' }, (t) => { seen.push(t); return t; });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    const text = JSON.stringify(out.input);
+    expect(text).not.toContain('fixtureHdrTok7');
+    expect(text).not.toContain('fixturePw9');
+    // The masker handed in saw the raw text first: the composition is that masker, then the egress profile.
+    expect(seen).toContain('Authorization: Bearer fixtureHdrTok7');
+  });
+
   it('a key named __proto__ stays an own key of the copy, and two keys that mask to the same text are refused', () => {
     const out = gatewayPassthroughInput(JSON.parse('{"__proto__": {"x": 1}}') as Record<string, unknown>, (t) => t);
     expect(out.ok).toBe(true);

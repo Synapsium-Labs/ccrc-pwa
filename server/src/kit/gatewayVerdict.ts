@@ -25,8 +25,8 @@
 // checks, the kit and hand-write exactly as for Linear; then the lane (the service row's own, which the door reads); last the
 // budget. Linear's order is unchanged: a Linear call reads no sign-in and no catalog. Beside it, the passthrough's pure helpers:
 // the sign-in fact from the store's view (`passthroughSignInOf`), whether the tools door refreshes a catalog
-// (`passthroughCatalogDue`), the input with every key and string leaf masked by the masker the door hands in
-// (`gatewayPassthroughInput`), and a remote failure as the caller is answered (`passthroughRefusal`).
+// (`passthroughCatalogDue`), the input with every key and string leaf masked by the masker the door hands in and then by the
+// egress profile (`gatewayPassthroughInput`), and a remote failure as the caller is answered (`passthroughRefusal`).
 import {
   GATEWAY_IDENTITY_RE, GATEWAY_SERVICES, GATEWAY_TOOLS, HAND_LAUNCH_ID_RE, isGatewayService as isService, passthroughRowOf,
   type GatewayLinearVerb, type GatewayService, type GatewayTool, type GatewayWord, type LaunchRecord, type PassthroughGatewayTool,
@@ -273,15 +273,19 @@ function maskKeysAndLeaves(v: unknown, mask: (text: string) => string): unknown 
   return v;
 }
 
-/** A passthrough call's input as it reaches the remote service (review 4749 F3): every string at any depth, each object KEY as
- *  well as each leaf, masked by `mask`, the server's one egress masker (`SecretMasker.maskText`, the operator's registered
- *  values and the credential shapes alike, which the one answer hook also masks with), handed in by the door. A copy: the input
- *  is not changed. An input nested too deep to walk, or one with two keys of an object that mask to the same text, is refused
- *  (`ok: false`) and never sent. */
+/** A passthrough call's input as it reaches the remote service (review 4749 F3 and the controller's ruling on it): every string
+ *  at any depth, each object KEY as well as each leaf, masked by BOTH, composed, in this order: first `mask`, the server's one
+ *  answer masker handed in by the door (`SecretMasker.maskText`: the operator's registered values and the credential shapes),
+ *  then the egress profile of the one rule table (`redactShapedCount('egress', …)`, `shared/redact.mjs`: header values, Bearer,
+ *  URL userinfo, PEM private-key blocks, known-prefix tokens, assignments and flags), which masks more than the answer masker's
+ *  shapes. This function is the one owner of that composition; it adds no masker. A copy: the input is not changed. An input
+ *  nested too deep to walk, or one with two keys of an object that mask to the same text, is refused (`ok: false`) and never
+ *  sent. */
 export function gatewayPassthroughInput(input: Record<string, unknown>, mask: (text: string) => string):
   { ok: true; input: Record<string, unknown> } | { ok: false } {
+  const both = (text: string): string => redactShapedCount('egress', mask(text)).text;
   try {
-    return { ok: true, input: maskKeysAndLeaves(input, mask) as Record<string, unknown> };
+    return { ok: true, input: maskKeysAndLeaves(input, both) as Record<string, unknown> };
   } catch {
     return { ok: false };
   }

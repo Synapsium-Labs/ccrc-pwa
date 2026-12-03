@@ -49,8 +49,9 @@
 //   away: the measured tools are answered, and the service is named in an additive `unmeasured: [{ service, word }]`, absent
 //   when empty (the controller's ruling; a call to it gets its own word). The named services are measured side by side, so
 //   the door's answer waits for one budget at most.
-// - A live pass masks every key and string leaf of the input with the server's one egress masker, the answer hook's
-//   (`gatewayPassthroughInput` over `passthrough.mask`: registered values and shapes alike), and makes the composition's one call
+// - A live pass masks every key and string leaf of the input with the server's one answer masker, the answer hook's
+//   (`passthrough.mask`: registered values and shapes), and then the egress profile (`gatewayPassthroughInput` owns the
+//   composition), and makes the composition's one call
 //   (`callTool`), which owns the one retry after a refused token (`oauthSession.ts#withAccess`, shared with the catalog fetch):
 //   a second 401 is `service-sign-in-expired`. The answer is `{ ok: true, mcp: { content, isError, structuredContent? } }`, a
 //   POST's, so the one answer hook masks it as it masks Linear's; a failure's detail is masked by the egress profile before it is
@@ -106,7 +107,8 @@ export interface GatewayDeps {
    *  none (every passthrough call then reads its sign-in and catalog as unmeasured), and a passthrough row's own Shadow lanes row,
    *  read at each call: live only on its exact `live`. Absent: every passthrough service is unmeasured, in shadow. `mask` is the
    *  server's one egress masker (`SecretMasker.maskText`: the operator's registered values and the credential shapes), the one the
-   *  answer hook masks with; a live call's input goes through it, keys and leaves, before it leaves the server (review 4749 F3). */
+   *  answer hook masks with; a live call's input goes through it and then the egress profile, keys and leaves, before it leaves
+   *  the server (review 4749 F3; `gatewayVerdict.ts#gatewayPassthroughInput` composes the two). */
   passthrough?: {
     session: () => GatewayPassthroughPort | undefined; lane: (lane: PassthroughRow['lane']) => 'live' | 'shadow'; mask: (text: string) => string;
   };
@@ -233,7 +235,8 @@ export function registerGatewayRoutes(app: FastifyInstance, deps: GatewayDeps): 
     }
   };
 
-  /** One live passthrough call: the input masked (keys and leaves, by the server's one egress masker), then the composition's one
+  /** One live passthrough call: the input masked (keys and leaves, by the server's one answer masker and then the egress
+   *  profile), then the composition's one
    *  call (which owns the one retry after a refused token). A word on failure, its detail masked. */
   const passThrough = async (port: GatewayPassthroughPort, tool: PassthroughGatewayTool, input: Record<string, unknown>, now: number,
     mask: (text: string) => string):

@@ -263,6 +263,35 @@ describe('through buildServer: a fleet launch whose kit names ccrc-atlassian', (
     expect(args['note']).not.toBe(`as a value: ${SECRET}`);
   });
 
+  it('the egress profile runs after the answer masker: a header value, URL userinfo, a PEM private-key block and a known-prefix token reach the service masked, as keys and as values (the ruling on F3)', async () => {
+    // Every planted value is built from parts and kept short, so no run of it is a shape the answer masker alone would know:
+    // only the egress profile masks it.
+    const HDR = 'fixtureHdrTok7';
+    const PW = 'fixturePw9';
+    const PEM_BODY = 'fixturePemBody';
+    const PREFIXED = ['lin', 'api', 'fixtureKt3'].join('_');
+    const url = new URL('https://host.example.invalid/path');
+    url.username = 'fixtureuser';
+    url.password = PW;
+    const dashes = '-'.repeat(5);
+    const pemLine = (edge: string): string => `${dashes}${[edge, 'PRIVATE', 'KEY'].join(' ')}${dashes}`;
+    const pem = `${pemLine('BEGIN')}\n${PEM_BODY}\n${pemLine('END')}`;
+    const g = await serverRig({ oauthLive: true });
+    secrets = ((prev) => () => [...prev(), HDR, PW, PEM_BODY, PREFIXED])(secrets);
+    const input = {
+      header: `Authorization: Bearer ${HDR}`, link: url.href, key: pem, token: `use ${PREFIXED} here`,
+      [`see ${url.href}`]: 'a key with userinfo', [`a ${PREFIXED} key`]: 'a key with a prefixed token',
+    };
+    const res = await g.call(fleetBody('atlassian_tool-0', input));
+    expect(res.statusCode, res.body).toBe(200);
+    const sent = callsOf(g.mcp, 'tools/call')[0]!.body;
+    expect([HDR, PW, PEM_BODY, PREFIXED].filter((planted) => sent.includes(planted))).toEqual([]);
+    const args = (JSON.parse(sent) as { params: { arguments: Record<string, string> } }).params.arguments;
+    expect(Object.values(args)).toEqual(expect.arrayContaining(['a key with userinfo', 'a key with a prefixed token']));
+    expect(args['header']).toMatch(/^Authorization: /);
+    expect(args['token']).toMatch(/^use .* here$/);
+  });
+
   it('a token-shaped string in the input reaches the service masked; keys that hold none go as they are', async () => {
     const g = await serverRig({ oauthLive: true });
     const res = await g.call(fleetBody('atlassian_tool-0', { text: `see ${SHAPED_IN}`, nested: { list: [SHAPED_IN] } }));
