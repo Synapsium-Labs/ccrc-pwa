@@ -2392,6 +2392,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     passthrough: {
       session: () => kitOAuth,
       lane: (lane) => (deps.coord !== undefined && laneArmRowViewOf(lane, deps.coord.laneArmSetting(lane), laneArmGate(lane)).live ? 'live' : 'shadow'),
+      // A live call's input, keys and leaves, goes out masked by the one masker the answer hook masks with (review 4749 F3).
+      mask: (text) => (deps.masker ?? SHAPE_ONLY_MASKER).maskText(text),
     },
   });
   // The caller identity port (Overlord W1 gates A, §3.6 H2): its one adapter, over the readers the continuity routes take.

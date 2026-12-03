@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { GATEWAY_SERVICES, GATEWAY_TOOLS, type GatewayWord, type LaunchRecord, type PassthroughGatewayTool } from '../../shared/gateway.js';
 import { KIT_LANE_WORDS, type KitEntry, type KitPin } from '../../shared/kit.js';
+import { SHAPE_ONLY_MASKER } from '../src/accounts/mask.js';
 import { emptyBudgetState } from '../src/kit/gatewayBudget.js';
 import {
   PASSTHROUGH_CATALOG_MAX_AGE_MS, gatewayAnswerOutcome, gatewayCallBodyOf, gatewayCallVerdict, gatewayCallerOf, gatewayLinearParts,
@@ -407,27 +408,43 @@ describe('the passthrough verdict (Kit W5 Task 7): service, sign-in, tool from t
     expect(passthroughCatalogAwaited(1_764_633_600_000)).toBe(false);
   });
 
-  it('the input reaches the service with every string leaf masked by the egress profile, at any depth, keys untouched', () => {
+  it('the input reaches the service with every key and string leaf masked by the masker handed in, at any depth (review 4749 F3)', () => {
     const shaped = `sk-${'A1b2C3d4E5f6G7h8'.repeat(3)}`;
-    const input = { jql: `project = A and text ~ ${shaped}`, n: 3, flag: true, none: null, deep: { list: ['plain', shaped, { [shaped]: shaped }] } };
+    // A value the operator registered: no shape knows it, only the masker handed in does.
+    const registered = 'fixture-registered-value-Wq3Er5';
+    const mask = (t: string): string => SHAPE_ONLY_MASKER.maskText(t).split(registered).join('[MASKED]');
+    const input = {
+      jql: `project = A and text ~ ${shaped}`, n: 3, flag: true, none: null, deep: { list: ['plain', shaped, { [shaped]: registered }] },
+      [registered]: 'a key the operator registered',
+    };
     const before = JSON.stringify(input);
-    const out = gatewayPassthroughInput(input);
+    const out = gatewayPassthroughInput(input, mask);
     expect(JSON.stringify(input)).toBe(before);
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     const text = JSON.stringify(out.input);
-    expect(text.split(shaped).length - 1).toBe(1);   // the one key, never a value
+    expect(text).not.toContain(shaped);
+    expect(text).not.toContain(registered);
     expect(out.input['n']).toBe(3);
     expect(out.input['flag']).toBe(true);
     expect(out.input['none']).toBeNull();
     expect((out.input['jql'] as string).startsWith('project = A and text ~ ')).toBe(true);
-    expect(Object.keys(((out.input['deep'] as { list: unknown[] }).list[2]) as object)).toEqual([shaped]);
+    const inner = (out.input['deep'] as { list: unknown[] }).list[2] as Record<string, unknown>;
+    expect(Object.values(inner)).toEqual(['[MASKED]']);
+    expect(out.input['[MASKED]']).toBe('a key the operator registered');
+  });
+
+  it('a key named __proto__ stays an own key of the copy, and two keys that mask to the same text are refused', () => {
+    const out = gatewayPassthroughInput(JSON.parse('{"__proto__": {"x": 1}}') as Record<string, unknown>, (t) => t);
+    expect(out.ok).toBe(true);
+    if (out.ok) expect(Object.hasOwn(out.input, '__proto__')).toBe(true);
+    expect(gatewayPassthroughInput({ a: 1, b: 2 }, () => 'same')).toEqual({ ok: false });
   });
 
   it('an input nested too deep to walk is refused, never sent', () => {
     let deep: unknown = 'x';
     for (let i = 0; i < 200_000; i += 1) deep = [deep];
-    expect(gatewayPassthroughInput({ deep })).toEqual({ ok: false });
+    expect(gatewayPassthroughInput({ deep }, (t) => t)).toEqual({ ok: false });
   });
 
   it("a remote failure as the caller is answered: the composition's word, and its detail (when it gave one) masked", () => {

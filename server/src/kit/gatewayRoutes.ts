@@ -49,7 +49,8 @@
 //   away: the measured tools are answered, and the service is named in an additive `unmeasured: [{ service, word }]`, absent
 //   when empty (the controller's ruling; a call to it gets its own word). The named services are measured side by side, so
 //   the door's answer waits for one budget at most.
-// - A live pass masks every string leaf of the input (`gatewayPassthroughInput`) and makes the composition's one call
+// - A live pass masks every key and string leaf of the input with the server's one egress masker, the answer hook's
+//   (`gatewayPassthroughInput` over `passthrough.mask`: registered values and shapes alike), and makes the composition's one call
 //   (`callTool`), which owns the one retry after a refused token (`oauthSession.ts#withAccess`, shared with the catalog fetch):
 //   a second 401 is `service-sign-in-expired`. The answer is `{ ok: true, mcp: { content, isError, structuredContent? } }`, a
 //   POST's, so the one answer hook masks it as it masks Linear's; a failure's detail is masked by the egress profile before it is
@@ -103,8 +104,12 @@ export interface GatewayDeps {
   now: () => number;
   /** The passthrough services (Kit W5): the one sign-in composition (`server.ts`'s `kitOAuth`), or undefined when the server has
    *  none (every passthrough call then reads its sign-in and catalog as unmeasured), and a passthrough row's own Shadow lanes row,
-   *  read at each call: live only on its exact `live`. Absent: every passthrough service is unmeasured, in shadow. */
-  passthrough?: { session: () => GatewayPassthroughPort | undefined; lane: (lane: PassthroughRow['lane']) => 'live' | 'shadow' };
+   *  read at each call: live only on its exact `live`. Absent: every passthrough service is unmeasured, in shadow. `mask` is the
+   *  server's one egress masker (`SecretMasker.maskText`: the operator's registered values and the credential shapes), the one the
+   *  answer hook masks with; a live call's input goes through it, keys and leaves, before it leaves the server (review 4749 F3). */
+  passthrough?: {
+    session: () => GatewayPassthroughPort | undefined; lane: (lane: PassthroughRow['lane']) => 'live' | 'shadow'; mask: (text: string) => string;
+  };
 }
 
 /** What the doors use of the sign-in composition, declared here by its consumer: whether it serves a service, the store's view
@@ -217,11 +222,12 @@ export function registerGatewayRoutes(app: FastifyInstance, deps: GatewayDeps): 
     }
   };
 
-  /** One live passthrough call: the input masked, then the composition's one call (which owns the one retry after a refused
-   *  token). A word on failure, its detail masked. */
-  const passThrough = async (port: GatewayPassthroughPort, tool: PassthroughGatewayTool, input: Record<string, unknown>, now: number):
+  /** One live passthrough call: the input masked (keys and leaves, by the server's one egress masker), then the composition's one
+   *  call (which owns the one retry after a refused token). A word on failure, its detail masked. */
+  const passThrough = async (port: GatewayPassthroughPort, tool: PassthroughGatewayTool, input: Record<string, unknown>, now: number,
+    mask: (text: string) => string):
     Promise<{ ok: true; result: RemoteMcpResult } | { ok: false; word: GatewayWord | 'bad-request'; detail?: string }> => {
-    const masked = gatewayPassthroughInput(input);
+    const masked = gatewayPassthroughInput(input, mask);
     if (!masked.ok) return { ok: false, word: 'bad-request', detail: 'input' };
     const called = await port.callTool(tool.service, tool.remoteName, masked.input, now);
     if (called.ok) return called;
@@ -345,10 +351,12 @@ export function registerGatewayRoutes(app: FastifyInstance, deps: GatewayDeps): 
     // A pass is recorded by what the service answered, never before it (review 4650 m1): `pass` only on its ok, else its own word.
     const passed = v.tool;
     if (passed.service !== 'linear') {
-      if (port === undefined) { record('service-unmeasured'); return refuseRoute(reply, 'service-unmeasured'); }
+      // A port exists only through `deps.passthrough`, so its masker is there whenever a port is.
+      const mask = deps.passthrough?.mask;
+      if (port === undefined || mask === undefined) { record('service-unmeasured'); return refuseRoute(reply, 'service-unmeasured'); }
       let out: Awaited<ReturnType<typeof passThrough>>;
       try {
-        out = await passThrough(port, passed, input, now);
+        out = await passThrough(port, passed, input, now, mask);
       } catch {
         record('internal');
         console.warn('ccrc-server: gateway: a passthrough call failed with a throw');

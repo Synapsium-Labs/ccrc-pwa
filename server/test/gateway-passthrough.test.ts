@@ -18,7 +18,7 @@ import { KIT_GATEWAY_LANE, KIT_GATEWAY_OAUTH_LANE } from '../../shared/lane-arm.
 import { REFUSAL_STATUS } from '../../shared/refusal.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
-import { SHAPE_ONLY_MASKER } from '../src/accounts/mask.js';
+import { SHAPE_ONLY_MASKER, SecretMasker } from '../src/accounts/mask.js';
 import type { MeasuredRead } from '../src/io.js';
 import { kitDigestOf } from '../src/kit/decideKit.js';
 import { registerGatewayRoutes, type GatewayShadowRing } from '../src/kit/gatewayRoutes.js';
@@ -109,7 +109,7 @@ interface ServerRig {
   pin: (entries: readonly KitEntry[]) => void;
 }
 
-async function serverRig(o: { oauthLive?: boolean; linearLive?: boolean } = {}): Promise<ServerRig> {
+async function serverRig(o: { oauthLive?: boolean; linearLive?: boolean; masker?: SecretMasker } = {}): Promise<ServerRig> {
   const token = `fixture-access-${randomUUID()}`;
   secrets = () => [token];
   const mcp = await startMcp({ acceptToken: (t) => t === token, readOnlyTools: ['tool-1'] });
@@ -130,7 +130,7 @@ async function serverRig(o: { oauthLive?: boolean; linearLive?: boolean } = {}):
   closers.push(async () => coord.db.close());
   if (o.oauthLive === true) coord.setLaneArm(KIT_GATEWAY_OAUTH_LANE, 'live', 1);
   if (o.linearLive === true) coord.setLaneArm(KIT_GATEWAY_LANE, 'live', 1);
-  const r = await proxyRig({ over: { coord } });
+  const r = await proxyRig({ over: { coord, ...(o.masker === undefined ? {} : { masker: o.masker }) } });
   closers.unshift(() => r.close());
   // The sign-in, seeded into the store the server reads (its own coord.db and slots): a client, a token with no expiry, a catalog.
   const store = new OAuthStore({ ccrcDir: r.ccrcDir, db: coord.db, register: () => 'masked', rows: passthroughRowsOf(GATEWAY_SERVICES) });
@@ -244,7 +244,26 @@ describe('through buildServer: a fleet launch whose kit names ccrc-atlassian', (
     expect((await g.kit())['gatewayOAuth']['counts']).toEqual({ live: { 'tool-error': 1 }, shadow: {} });
   });
 
-  it('a token-shaped string in the input reaches the service masked, keys untouched', async () => {
+  it("a value the operator registered with the masker, as an input key and as an input value, reaches the service masked (review 4749 F3)", async () => {
+    const SECRET = 'Wx4'.repeat(12);
+    const mdb = openCoordDb(path.join(mkTmp('ccrc-gateway-pt-mask-'), '.ccrc', 'coord.db'));
+    closers.push(async () => mdb.close());
+    const masker = new SecretMasker({ db: mdb, token: () => PROXY_TOKEN, log: () => {} });
+    expect(masker.ingestSecret('lane-a', SECRET)).toBe('masked');
+    const g = await serverRig({ oauthLive: true, masker });
+    // Every answer and console line is scanned for it too (the rig set this case's list).
+    secrets = ((prev) => () => [...prev(), SECRET])(secrets);
+    const res = await g.call(fleetBody('atlassian_tool-0', { [SECRET]: 'as a key', note: `as a value: ${SECRET}` }));
+    expect(res.statusCode, res.body).toBe(200);
+    const sent = callsOf(g.mcp, 'tools/call')[0]!.body;
+    expect(sent).not.toContain(SECRET);
+    const args = (JSON.parse(sent) as { params: { arguments: Record<string, string> } }).params.arguments;
+    expect(Object.values(args)).toContain('as a key');
+    expect(args['note']).toMatch(/^as a value: /);
+    expect(args['note']).not.toBe(`as a value: ${SECRET}`);
+  });
+
+  it('a token-shaped string in the input reaches the service masked; keys that hold none go as they are', async () => {
     const g = await serverRig({ oauthLive: true });
     const res = await g.call(fleetBody('atlassian_tool-0', { text: `see ${SHAPED_IN}`, nested: { list: [SHAPED_IN] } }));
     expect(res.statusCode).toBe(200);
@@ -335,7 +354,7 @@ async function directRig(o: {
     attribute: async (id, uuid) => (uuid === `u-${id}` ? { ok: true } : { ok: false, error: 'stale-uuid', detail: 'stale' }),
     io: { readFileMeasured: async (p) => files.get(p) ?? { ok: false, reason: 'absent' } },
     registryDir: REG, lane: () => 'shadow', linear: vi.fn(), now: () => Date.now() + offset.value,
-    passthrough: { session: () => (o.session === 'none' ? undefined : session), lane: () => lane.value },
+    passthrough: { session: () => (o.session === 'none' ? undefined : session), lane: () => lane.value, mask: (t) => SHAPE_ONLY_MASKER.maskText(t) },
   });
   await app.ready();
   closers.unshift(() => app.close());

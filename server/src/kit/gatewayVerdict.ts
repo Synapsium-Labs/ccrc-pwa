@@ -22,14 +22,13 @@
 // checks, the kit and hand-write exactly as for Linear; then the lane (the service row's own, which the door reads); last the
 // budget. Linear's order is unchanged: a Linear call reads no sign-in and no catalog. Beside it, the passthrough's pure helpers:
 // the sign-in fact from the store's view (`passthroughSignInOf`), whether the tools door refreshes a catalog
-// (`passthroughCatalogDue`), the input with every string leaf masked (`gatewayPassthroughInput`), and a remote failure as the
-// caller is answered (`passthroughRefusal`).
+// (`passthroughCatalogDue`), the input with every key and string leaf masked by the masker the door hands in
+// (`gatewayPassthroughInput`), and a remote failure as the caller is answered (`passthroughRefusal`).
 import {
   GATEWAY_IDENTITY_RE, GATEWAY_SERVICES, GATEWAY_TOOLS, HAND_LAUNCH_ID_RE, isGatewayService as isService, passthroughRowOf,
   type GatewayLinearVerb, type GatewayService, type GatewayTool, type GatewayWord, type LaunchRecord, type PassthroughGatewayTool,
 } from '../../../shared/gateway.js';
 import { KIT_LANE_WORDS, type KitEntry, type KitPin, type SignInService } from '../../../shared/kit.js';
-import { walkStrings } from '../accounts/shapes.js';
 import type { AttributionRead, AttributionRefusal } from '../coord/openRun.js';
 import { redactShapedCount } from '../coord/redact.js';
 import { LINEAR_OPS } from '../linear/ops.js';
@@ -245,12 +244,31 @@ export function passthroughCatalogDue(lane: 'live' | 'shadow', signIn: Measured<
  *  answer, so a slow service never delays the session's tool list. */
 export const passthroughCatalogAwaited = (at: number | null): boolean => at === null;
 
-/** A passthrough call's input as it reaches the remote service: every string leaf, at any depth, masked by the egress profile
- *  (`redactShapedCount('egress', …)`), keys untouched, through the masker's own walk (`accounts/shapes.ts#walkStrings`, a copy:
- *  the input is not changed). An input nested too deep to walk is refused (`ok: false`) and never sent. */
-export function gatewayPassthroughInput(input: Record<string, unknown>): { ok: true; input: Record<string, unknown> } | { ok: false } {
+/** Two keys of one object that mask to the same text: the input is refused rather than one of them silently dropped. */
+class MaskedKeyCollision extends Error {}
+
+/** A copy of a JSON value with every string, object KEY and leaf alike, put through `mask`. Keys are defined as own properties
+ *  (`Object.fromEntries`), so no key can reach a prototype. */
+function maskKeysAndLeaves(v: unknown, mask: (text: string) => string): unknown {
+  if (typeof v === 'string') return mask(v);
+  if (Array.isArray(v)) return v.map((x) => maskKeysAndLeaves(x, mask));
+  if (v !== null && typeof v === 'object') {
+    const entries = Object.entries(v).map(([k, x]): [string, unknown] => [mask(k), maskKeysAndLeaves(x, mask)]);
+    if (new Set(entries.map(([k]) => k)).size !== entries.length) throw new MaskedKeyCollision();
+    return Object.fromEntries(entries);
+  }
+  return v;
+}
+
+/** A passthrough call's input as it reaches the remote service (review 4749 F3): every string at any depth, each object KEY as
+ *  well as each leaf, masked by `mask`, the server's one egress masker (`SecretMasker.maskText`, the operator's registered
+ *  values and the credential shapes alike, which the one answer hook also masks with), handed in by the door. A copy: the input
+ *  is not changed. An input nested too deep to walk, or one with two keys of an object that mask to the same text, is refused
+ *  (`ok: false`) and never sent. */
+export function gatewayPassthroughInput(input: Record<string, unknown>, mask: (text: string) => string):
+  { ok: true; input: Record<string, unknown> } | { ok: false } {
   try {
-    return { ok: true, input: walkStrings(input, (s) => redactShapedCount('egress', s).text) as Record<string, unknown> };
+    return { ok: true, input: maskKeysAndLeaves(input, mask) as Record<string, unknown> };
   } catch {
     return { ok: false };
   }
