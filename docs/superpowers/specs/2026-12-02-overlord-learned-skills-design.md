@@ -1,6 +1,6 @@
 # Lessons and learned skills: what the fleet learns from you and from its own good runs
 
-**Spec** · 2026-12-02 · Status: Draft, fix round 2 · Owner: the repository owner · Linear: none · Related:
+**Spec** · 2026-12-02 · Status: Draft, fix round 4 · Owner: the repository owner · Linear: none · Related:
 `docs/superpowers/specs/2026-11-09-overlord-design.md` (§9, §9.4, §9.7, §10.5),
 `docs/superpowers/specs/2026-12-01-overlord-collaboration-design.md` (§6.3),
 `docs/superpowers/specs/2026-11-27-kit-design.md`, `docs/superpowers/specs/2026-09-08-project-scoped-memory-design.md`,
@@ -23,14 +23,14 @@ What the design settles:
   propose; a proposal, a part of a message, and every learned skill wait for your tap. A picked option or an accepted
   recommendation is never your words.
 - **Your words stay where they are.** A lesson from a message to the Overlord is a reference the server renders when it
-  serves it, never a copy in any store the server keeps, the card's included. A wipe removes everything the server
-  stores and serves; the transcripts and history of the sessions that read the lesson keep it, as they keep a quoted
-  mail.
+  serves it, never a copy in any store the server keeps, the card's included. A wipe removes the message, so the server
+  renders and serves the lesson nowhere again; its retired row keeps only ids, offsets, its subject key and its title.
+  The transcripts and history of the sessions that read the lesson keep it, as they keep a quoted mail.
 - **Learned skills come only from work runs the server measured as good**: merged at the verified head with its
   required checks green, no dequeue, at most one fix round, no stall past the first check. That label is one guard of
   three; your approval and the holdout are the other two. The one exception: in a project without the landing line, a
-  skill comes only from your on-demand draft of a merged run you choose, which must meet every row but the three
-  landing rows.
+  skill comes only from your on-demand draft of a merged run you choose, which must meet every row but the two landing
+  rows (merged at the verified head, required checks green).
 - **Delivered by Overlord, not by files in a home**, within the room each carrier really has: a short learned section
   inside the continuity card's short part for top-level sessions (up to 1,000 bytes, about 8 to 12 lines), once you
   arm its lane, which the lane switch allows only after the replay quiz's baseline exists; the full list on the card itself; and whatever room a dispatch brief leaves for workers, frozen for the
@@ -198,7 +198,7 @@ what is known about you; the playbook owns what sessions are told.
 | `title`, `statement` | the subject's title; the statement is null when the lesson's words come from a message to the Overlord (a reference, section 4.5), else at most 300 characters | the name; the statement is the index line, at most 100 bytes, with the body in its own column |
 | `trigger` | the new kind `start` with two keys, `card` and `brief`: served at the start of work | the same |
 | `direction` | `widen`, always: code cannot read a sentence's direction. A lesson still never climbs the ladder: it goes live only at your mark or publish tap, §9.7's row for an `operator` entry | `widen`, always, for the same reason, so both of the ladder's widening rungs are yours |
-| `basis` | `proposed` while it waits; `operator` once you mark or publish it. Publishing an unedited Overlord-worded rule or an imported memory file also sets `operator`: this widens §9.7's fast path, which covers only a ruling you stated (a departure, section 5.5, and your choice LS13); the publish sheet showing the text, editable, is what stands for your seeing it | `proposed` |
+| `basis` | `proposed` while it waits; `operator` once you mark or publish it. Publishing an unedited Overlord-worded rule or an import (a memory file a session wrote, or a rule sentence of your instructions file) also sets `operator`: this widens §9.7's fast path, which covers only a ruling you stated (a departure, section 5.5, and your choice LS13); the publish sheet showing the text, editable, is what stands for your seeing it | `proposed` |
 | `sources` | row ids, such as `message:<id>` (with offsets for a span), `item:<id>`, `correction:<id>`, or a file reference for an import | run ids |
 | metric and guard | metric: repeat corrections (section 8); guard: a repeat raises an item, as §9.7 does for an `operator` entry | metric: fix rounds and send-backs against the holdout; guard: a stall rung or a dequeue above the holdout's rate |
 | `state` | `proposed`, then `live` at your mark or publish, then `retired`; plus `lapsed` for a proposal nobody published (section 4.4). Never `shadow` or `canary`: your rule is never held out | §9.7's states, plus `lapsed`, `stale` and `archived` (section 5.5) |
@@ -339,8 +339,9 @@ mechanisms carry it out for lessons.
   text: its line there names the lesson's subject and the read that renders it (`overlord-api learned show <subject>`),
   and the session resolves it with that one read at its start (section 7.1). On the card it is the same reference line,
   so its words never enter the card's stored facts or the card's snapshot in `coord.db`. A stored brief or snapshot
-  therefore holds no words of yours. A wipe removes everything the server stores and serves; the transcripts and
-  history of the sessions that read the lesson keep it, as they keep a quoted mail.
+  therefore holds no words of yours. A wipe removes the message, so the server renders and serves the lesson nowhere
+  again; its retired row keeps only ids, offsets, its subject key and its title. The transcripts and history of the
+  sessions that read the lesson keep it, as they keep a quoted mail.
 - **Your controls apply to lessons** (§9.4 rule 11): pausing learning stops drafting and stops new marks on messages;
   excluding a feed or a project stops lessons from it; a wipe retires every lesson whose message it removed. A wiped
   message has nothing to render, so a restored `coord.db` cannot bring its lesson back: the reader finds no text and
@@ -380,7 +381,8 @@ own report about itself, so it does not count.
 
 *Table 5a. The eligibility gate. A run that misses any condition is never a source. The landing rows read only in a
 project whose landing line is on; a project without it yields no eligible run, and its skills come only from your
-on-demand draft of a merged run you choose, which must meet every row but the three landing rows (section 5.2).*
+on-demand draft of a merged run you choose, which must meet every row but the two landing rows (merged at the
+verified head, required checks green; section 5.2).*
 
 This label is one guard of three, not the whole answer to arXiv 2505.16067: your approval at each rung and the holdout
 stand beside it. Three recorders that would tighten it do not exist yet: a durable record of hook denies on a run, a
@@ -398,8 +400,8 @@ egress mask (section 7.4) is what keeps a secret out of a draft.
   work is the wrong author.
 - **On demand.** On any merged run in the console you can tap "Draft a skill from this run"; a run that misses the gate
   is refused `not-eligible`. In a project without the landing line this is the only source of skills, and the run must
-  meet every row of Table 5a but the three landing rows (merged at the verified head, required checks green, no
-  dequeue); it must still be merged by `.prhistory`.
+  meet every row of Table 5a but the two landing rows (merged at the verified head, required checks green); it must
+  still be merged by `.prhistory`.
 - **Scope starts at the project.** A skill drafted from one run is project-scoped, whatever the drafter proposes. It may
   widen to a role or the fleet only when a run of a second programme confirms it (the drafter cites both, and §9.7's
   cross-project rule then applies in full).
@@ -881,7 +883,7 @@ and each is listed in Waiting on you.
 | LS2 | How items reach a session | inside the anchor, the card and the brief; a new hook slot; files in homes; kit packages | Inside the server's own carriers: no hook slot is left, no home is edited. Removal reaches a top-level session at its next start; a child is frozen for its wave and sees it at its next dispatch; top-level sessions get nothing until `anchor-slot` is live | Proposed |
 | LS3 | What makes a lesson live at once | your mark on your own whole typed text, with its subject and scope; every typed message automatically; the Overlord's pick; any exact span; nothing without a separate publish | Your mark: the mark is your tap, so the lesson is your statement by H29 and needs no second publish; nothing becomes a lesson just by being typed; spans, cut messages and proposals wait for your publish | Proposed |
 | LS4 | Who drafts learned skills | the Overlord's background work; the run's own worker; a drafting run per merged run | The Overlord: it reads history through a declared record already; a worker is the author the research faults | Proposed |
-| LS5 | Which runs are eligible | Table 5a; any merged run; Kiro Crew's tool-call count | Table 5a: server-measured rows only; the worker's own suite line does not count. In a project without the landing line, only your on-demand draft of a merged run you choose, meeting every row but the three landing rows | Proposed |
+| LS5 | Which runs are eligible | Table 5a; any merged run; Kiro Crew's tool-call count | Table 5a: server-measured rows only; the worker's own suite line does not count. In a project without the landing line, only your on-demand draft of a merged run you choose, meeting every row but the two landing rows (merged at the verified head, required checks green) | Proposed |
 | LS6 | Order of the build | lessons from your answers and corrections first, messages after W4, drafting after; everything together; messages first | Answers and corrections first: they need no unbuilt Overlord wave and carry the surest label; messages wait for W4's controls, which a wipe needs | Proposed |
 | LS7 | The clocks | canary 90 days with one-tap renewal, then a go-live clock for every scope, project skills renewing on measure; §9.7's 90 days from first serving | The go-live clock: counting from first serving would retire a renewed skill the moment it went live; a project skill can never become core text, so it renews on measure | Proposed |
 | LS8 | What is absorbed, in what order | memory files, then instructions file, then plugin adaptations; wholesale plugin copies | That order, no wholesale copies: highest yield and lowest risk first, upstream fixes kept | Proposed |
@@ -947,9 +949,10 @@ none - a design spec that ships no behaviour; each build pull request carries it
 - Your words to the Overlord stay in the private store: this is the parent design's §9.4 rule 5 applied, not a new
   choice, by two mechanisms (section 4.5). A lesson or a span from a message is stored as a reference (the message and
   its offsets) and rendered at serve time; and it rides a brief, the anchor or the card only as a reference the session
-  resolves with one read, never as text, so no stored brief or card snapshot holds its words. A wipe removes everything
-  the server stores and serves; the transcripts and history of the sessions that read the lesson keep it, as they keep
-  a quoted mail. Your privacy controls apply to lessons.
+  resolves with one read, never as text, so no stored brief or card snapshot holds its words. A wipe removes the
+  message, so the server renders and serves the lesson nowhere again; its retired row keeps only ids, offsets, its
+  subject key and its title. The transcripts and history of the sessions that read the lesson keep it, as they keep a
+  quoted mail. Your privacy controls apply to lessons.
 
 ### Waiting on you
 
@@ -970,10 +973,10 @@ none - a design spec that ships no behaviour; each build pull request carries it
   the author the research faults; a drafting run per merged run costs a session each time.
 - **LS5, eligibility.** A work run, merged at the verified head with its required checks green, no dequeue, at most one
   fix round, no stall past the first check (Table 5a). In a project without the landing line, a skill comes only from
-  your on-demand draft of a merged run you choose, which must meet every row but the three landing rows (merged at the
-  verified head, required checks green, no dequeue). Recommended: yes. Any merged run is the unlabelled experience the
-  research warns about, and the exception is not that: it is one run you picked, still a work run with at most one fix
-  round and no stall, and still behind your approval and the holdout; a tool-call count measures effort, not outcome;
+  your on-demand draft of a merged run you choose, which must meet every row but the two landing rows (merged at the
+  verified head, required checks green). Recommended: yes. Any merged run is the unlabelled experience the research
+  warns about, and the exception is not that: it is one run you picked, still a work run with no dequeue, at most one
+  fix round and no stall, and still behind your approval and the holdout; a tool-call count measures effort, not outcome;
   the worker's suite line is self-reported.
 - **LS6, order.** Lessons from your answers and digest corrections first (PR 4a), lessons from messages to the
   Overlord after its W4 (PR 4b), drafting after. Recommended: yes. Answers and corrections need no unbuilt Overlord
@@ -1000,11 +1003,12 @@ none - a design spec that ships no behaviour; each build pull request carries it
 - **LS12, the check before serving.** A `start` entry passes Table 5b's check pass in place of §9.7's 60-day replay,
   and a contradiction it finds is flagged for your review, not retired automatically. Recommended: yes. The replay itself
   retires an entry automatically on a contradiction, which for a lesson or a procedure is a judgement of meaning that
-  code cannot make; no check at all would serve a queued item that contradicts a pinned clause.
-- **LS13, the basis of a published proposal.** Publishing an unedited Overlord-worded rule or an imported memory file
-  sets basis `operator`, like your own words: it never expires and is never held out. This widens §9.7's fast path,
-  which covers only a ruling you stated; the publish sheet showing the text, editable, is what stands for your seeing
-  it. Recommended: yes. Keeping such a lesson `proposed` for ever would put your approved rule on the playbook's clocks
+  code cannot make; no check at all would leave your review without the flags that point at a possible contradiction.
+- **LS13, the basis of a published proposal.** Publishing an unedited Overlord-worded rule or an import (a memory file
+  a session wrote, or a rule sentence of your instructions file) sets basis `operator`, like your own words: it never
+  expires and is never held out. This widens §9.7's fast path, which covers only a ruling you stated; the publish sheet
+  showing the text, editable, is what stands for your seeing it, and a bulk publish sets `operator` only on the texts
+  its sheet shows whole. Recommended: yes. Keeping such a lesson `proposed` for ever would put your approved rule on the playbook's clocks
   and holdout, withheld from a fifth of sessions to test it; requiring an edit before `operator` would make you change
   words you already agree with.
 
@@ -1021,7 +1025,8 @@ none - a design spec that ships no behaviour; each build pull request carries it
 
 ### Carried to the build plan
 
-Points from the third design review that the build plan takes up, by their review ids, so nothing is lost:
+Points from the third and fourth design reviews that the build plan takes up, by their review ids, so nothing is lost
+(C5, C10 and C12's count of departures were fixed in the text):
 
 - **C1:** the overlap rules of 4.2 apply to proposals, imports and drafts; a whole mark on a live same-subject lesson
   offers supersede and is never dropped or queued by overlap (a negation must survive), with a PR 1 test.
@@ -1029,7 +1034,8 @@ Points from the third design review that the build plan takes up, by their revie
   non-qualifying source or a missing scope, with refusal words in 10.3's list and a red-when-removed test.
 - **C3:** a picked option with a typed note is recorded as picked; the note alone may be marked only as a span.
 - **C4:** every feed line, item, event and exposure about a message lesson holds the entry id and subject and renders
-  the words at read time; where an implied rule is stored; the test of section 14 extended to them.
+  the words at read time; an implied rule drawn from your messages is stored where a wipe deletes it; the test of
+  section 14 extended to them.
 - **C6:** PR 5's delivery row is named, and workers see learned items once that row is live.
 - **C7:** a whole text over 300 characters is not offered the live-at-once mark and goes to the span queue.
 - **C8:** the effect of a dark `anchor-slot` lane on the Overlord's own card read, stated.
@@ -1040,6 +1046,19 @@ Points from the third design review that the build plan takes up, by their revie
 - **C12:** Table 1c's number ahead of 1a and 1b; "reference", `learned-v1`, "check pass" and "span" in the glossary;
   the "lessons lane" of 4.2 as a row of section 9's Shadow lanes card; `shortForm` for an answer lesson over 100 bytes
   is a reference.
+- **C-a:** Table 12a's row 5 adds "(arming is refused until the replay quiz's baseline exists, section 7.1)".
+- **C-b:** an on-demand draft "must still be merged, as its close recorded", and Table 5a's merge row names the close
+  record beside the landing line.
+- **C-c:** 5.5 reads "Four departures from §9.7's clocks and basis; LS12's check pass and LS10's per-kind budget are
+  decided with their own decisions".
+- **C-d:** the glossary's `anchor-slot` reads "armed by you, or by the quiz programme's coordinator once the baseline
+  is confirmed".
+- **C-e:** the C7 line reads "waits in the review queue, where you cut or edit it before publishing", for answers and
+  digest corrections (a message lesson's statement is null).
+- **C-f:** the C11 line names the 23-byte prefix as the lesson line's, and says whether the 100-byte cap covers the
+  rendered line or `shortForm` alone.
+- **C-g:** Table 12a's caption reads "workers once PR 5's row is live".
+- **C-h:** one sentence in 5.5 on whether a `stale` skill is still served.
 
 ---
 
