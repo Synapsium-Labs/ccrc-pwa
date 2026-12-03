@@ -1,0 +1,230 @@
+// The start consent's row and its one writer module (Overlord spec §3.2.1, C83 and C84; plan
+// `docs/superpowers/plans/2026-12-03-overlord-auto-start-pr1.md` Task 5), over a coord db opened through the real migrations.
+// A fake appender pins each write's record and its order against the row; a real journal and guard pin the fence.
+import { describe, it, expect, afterEach, afterAll, beforeAll } from 'vitest';
+import type { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
+import { copyFileSync, mkdirSync } from 'node:fs';
+import { openCoordDb } from '../src/coord/db.js';
+import type { AuthorityAppender } from '../src/coord/overlordDesignationStore.js';
+import { OverlordAuthorityJournal, overlordAuthorityFileAt, type AuthorityAppend } from '../src/coord/overlordAuthorityJournal.js';
+import { OverlordAuthorityGuard } from '../src/coord/overlordAuthorityGuard.js';
+import type { OverlordAuthorityMove } from '../src/coord/overlordAuthority.js';
+import { applyConsentRestoreInTx, consentRead, consentRowRead, requestTryAgain, setConsent } from '../src/coord/overlordConsentStore.js';
+import type { ConsentValues, ConsentWrite } from '../src/coord/overlordConsent.js';
+import { tx } from '../src/coord/tx.js';
+import { attributionIdentity, serverActorOf } from '../src/auth/attributionIdentity.js';
+import type { RecordedActor } from '../src/auth/callerIdentity.js';
+import { gateActorOf } from '../src/accounts/audit.js';
+import { fakeTime } from './fakeTime.js';
+import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
+
+const NOW = 1_800_000_000_000;
+const VALUES: ConsentValues = { opKey: 'op-consent-1', model: 'opus', accountPools: { pools: ['pool-a'], untagged: false }, lanes: ['anchor-slot'] };
+const ON: ConsentWrite = { act: 'write', state: 'on', values: VALUES };
+const OFF: ConsentWrite = { act: 'write', state: 'off', values: { ...VALUES, opKey: 'op-consent-off' } };
+
+const identity = (read = { word: 'on', values: VALUES, tryAgainAt: null } as const) => attributionIdentity({
+  attribute: async () => ({ ok: true }), incarnation: async () => ({ kind: 'unmeasured', reason: 'absent' }),
+  consent: () => ({ read, authority: { kind: 'coherent' } }),
+});
+/** The operator's actor as the consent door takes it: the account gate's actor minted through the identity port. */
+const OPERATOR = identity().operator(gateActorOf('operator-a', '0123456789abcdef'));
+
+let template = '';
+const opened: DatabaseSync[] = [];
+beforeAll(() => {
+  template = path.join(mkTmp('ccrc-consent-template-'), 'coord.db');
+  openCoordDb(template).close();
+});
+afterEach(() => { for (const d of opened.splice(0)) { try { d.close(); } catch { /* already closed */ } } });
+afterAll(() => removeTmpFixtures());
+
+const openDb = (): { dir: string; db: DatabaseSync } => {
+  const dir = path.join(mkTmp('ccrc-consent-'), '.ccrc');
+  mkdirSync(dir, { recursive: true });
+  copyFileSync(template, path.join(dir, 'coord.db'));
+  const db = openCoordDb(path.join(dir, 'coord.db'));
+  opened.push(db);
+  return { dir, db };
+};
+
+interface Seen { entry: OverlordAuthorityMove; rowAtAppend: Record<string, unknown> | undefined; inTx: boolean }
+interface Fake extends AuthorityAppender { seen: Seen[]; answer: () => AuthorityAppend }
+const APPENDED = { ok: true, kind: 'appended', record: {} } as unknown as AuthorityAppend;
+function fake(db: DatabaseSync): Fake {
+  const f: Fake = {
+    seen: [], answer: () => APPENDED,
+    appendInTx(_db, entry) {
+      f.seen.push({ entry, inTx: db.isTransaction, rowAtAppend: db.prepare('SELECT * FROM overlord_consent').get() as Record<string, unknown> | undefined });
+      return f.answer();
+    },
+  };
+  return f;
+}
+const rowOf = (db: DatabaseSync): Record<string, unknown> | undefined =>
+  db.prepare('SELECT * FROM overlord_consent').get() as Record<string, unknown> | undefined;
+
+/** A real journal and guard over `dir`, told `verdict` at boot. */
+function realJournal(dir: string, db: DatabaseSync) {
+  let journal!: OverlordAuthorityJournal;
+  const guard = new OverlordAuthorityGuard({ healTornTail: () => journal.healTornTail(db), measure: () => journal.measure(db) });
+  journal = new OverlordAuthorityJournal(overlordAuthorityFileAt(dir), { clock: fakeTime({ wallMs: NOW }).ports.clock }, guard);
+  guard.bootVerdict(journal.measure(db));
+  return { journal, guard };
+}
+
+describe('setConsent (Task 5)', () => {
+  it('appends the authority-consent record first, inside the transaction, then writes the row', () => {
+    const { db } = openDb();
+    const f = fake(db);
+    expect(setConsent(db, f, { write: ON, actor: OPERATOR, at: NOW })).toEqual({ ok: true, changed: true, journalled: true });
+    expect(f.seen).toHaveLength(1);
+    expect(f.seen[0]!.inTx).toBe(true);
+    expect(f.seen[0]!.rowAtAppend).toBeUndefined();
+    expect(f.seen[0]!.entry).toEqual({
+      kind: 'authority-consent', opKey: 'op-consent-1', state: 'on', modelClass: 'opus',
+      accountSet: { pools: ['pool-a'], untagged: false }, lanes: ['anchor-slot'],
+    });
+    expect(rowOf(db)).toMatchObject({ state: 'on', opKey: 'op-consent-1', model: 'opus', tryAgainAt: null, actorKind: OPERATOR.kind });
+    expect(consentRead(db)).toEqual({ word: 'on', values: VALUES, tryAgainAt: null });
+  });
+
+  it('the record of a second write is appended before the row moves (the row still reads the first record at the append)', () => {
+    const { db } = openDb();
+    const f = fake(db);
+    setConsent(db, f, { write: ON, actor: OPERATOR, at: NOW });
+    setConsent(db, f, { write: OFF, actor: OPERATOR, at: NOW + 1 });
+    expect(f.seen[1]!.rowAtAppend).toMatchObject({ state: 'on', opKey: 'op-consent-1' });
+    expect(consentRead(db)).toMatchObject({ word: 'off', values: { opKey: 'op-consent-off' } });
+  });
+
+  it('a refused append writes nothing', () => {
+    const { db } = openDb();
+    const f = fake(db);
+    f.answer = () => ({ ok: false, error: 'authority-rolled-back', detail: 'refused for the test' });
+    expect(setConsent(db, f, { write: ON, actor: OPERATOR, at: NOW })).toEqual({ ok: false, authority: 'authority-rolled-back', detail: 'refused for the test' });
+    expect(rowOf(db)).toBeUndefined();
+  });
+
+  it('a row-only append (an off the journal could not take) writes the row, journalled false', () => {
+    const { db } = openDb();
+    const f = fake(db);
+    f.answer = () => ({ ok: true, kind: 'row-only', state: { kind: 'unmeasured', why: 'journal' } });
+    expect(setConsent(db, f, { write: OFF, actor: OPERATOR, at: NOW })).toEqual({ ok: true, changed: true, journalled: false });
+    expect(rowOf(db)).toMatchObject({ state: 'off' });
+  });
+
+  it('a new record clears the Try again flag', () => {
+    const { db } = openDb();
+    const f = fake(db);
+    setConsent(db, f, { write: ON, actor: OPERATOR, at: NOW });
+    expect(requestTryAgain(db, { actor: OPERATOR, at: NOW + 5 })).toEqual({ ok: true });
+    expect(consentRead(db)).toMatchObject({ word: 'on', tryAgainAt: NOW + 5 });
+    setConsent(db, f, { write: { ...ON, values: { ...VALUES, opKey: 'op-consent-2' } }, actor: OPERATOR, at: NOW + 6 });
+    expect(consentRead(db)).toMatchObject({ word: 'on', tryAgainAt: null, values: { opKey: 'op-consent-2' } });
+  });
+
+  it('takes only the account gate\'s operator: a console actor, a session actor, a server actor and the consent actor are refused', async () => {
+    const { db } = openDb();
+    const id = identity();
+    const c = id.console(true, 'device-a');
+    const s = await id.session('lane-a-demo', '11111111-2222-3333-4444-555555555555', 'byUuid');
+    const others: RecordedActor[] = [];
+    if (c.kind === 'signed-in') others.push(c.actor);
+    if (s.ok) others.push(s.actor);
+    others.push(serverActorOf('x'));
+    const consentActor = id.consent();
+    expect(consentActor).not.toBeNull();
+    others.push(consentActor!);
+    expect(others).toHaveLength(4);
+    for (const actor of others) {
+      const f = fake(db);
+      expect(setConsent(db, f, { write: ON, actor, at: NOW })).toEqual({ ok: false, reason: 'actor' });
+      expect(f.seen).toEqual([]);
+      expect(requestTryAgain(db, { actor, at: NOW })).toEqual({ ok: false, reason: 'actor' });
+      expect(() => tx(db, () => applyConsentRestoreInTx(db, actor, 'op-confirm', NOW))).toThrow(/account-gate operator/);
+    }
+    expect(rowOf(db)).toBeUndefined();
+  });
+});
+
+describe('setConsent over a real journal and guard (the fence)', () => {
+  it('coherent: on appends one line and writes the row', () => {
+    const { dir, db } = openDb();
+    const { journal, guard } = realJournal(dir, db);
+    expect(guard.state()).toEqual({ kind: 'coherent' });
+    expect(setConsent(db, journal, { write: ON, actor: OPERATOR, at: NOW })).toEqual({ ok: true, changed: true, journalled: true });
+    expect(guard.state()).toEqual({ kind: 'coherent' });
+    expect(journal.measure(db)).toMatchObject({ kind: 'coherent' });
+  });
+
+  it('not coherent: on refuses and writes nothing; off lands row-only', () => {
+    for (const fail of ['rolled-back', 'unmeasured'] as const) {
+      const { dir, db } = openDb();
+      const { journal, guard } = realJournal(dir, db);
+      if (fail === 'rolled-back') guard.witnessRefused('witness-epoch');
+      else guard.witnessUnmeasured('journal');
+      expect(guard.state().kind, fail).not.toBe('coherent');
+      const r = setConsent(db, journal, { write: ON, actor: OPERATOR, at: NOW });
+      expect(r, fail).toMatchObject({ ok: false });
+      expect(['authority-rolled-back', 'authority-unmeasured'], fail).toContain((r as { authority: string }).authority);
+      expect(rowOf(db), fail).toBeUndefined();
+      expect(setConsent(db, journal, { write: OFF, actor: OPERATOR, at: NOW }), fail).toEqual({ ok: true, changed: true, journalled: false });
+      expect(rowOf(db), fail).toMatchObject({ state: 'off' });
+    }
+  });
+});
+
+describe('requestTryAgain (Task 5, D-9289)', () => {
+  it('sets only the flag over on, and appends nothing', () => {
+    const { db } = openDb();
+    const f = fake(db);
+    setConsent(db, f, { write: ON, actor: OPERATOR, at: NOW });
+    const before = rowOf(db)!;
+    expect(requestTryAgain(db, { actor: OPERATOR, at: NOW + 9 })).toEqual({ ok: true });
+    expect(f.seen).toHaveLength(1);
+    expect(rowOf(db)).toEqual({ ...before, tryAgainAt: NOW + 9, updatedAt: NOW + 9 });
+  });
+
+  it('refuses consent-off over off, and consent-unconfirmed with no row and over a held record', () => {
+    const { db } = openDb();
+    const f = fake(db);
+    expect(requestTryAgain(db, { actor: OPERATOR, at: NOW })).toMatchObject({ ok: false, reason: 'consent-unconfirmed' });
+    expect(rowOf(db)).toBeUndefined();
+    setConsent(db, f, { write: ON, actor: OPERATOR, at: NOW });
+    db.prepare("INSERT INTO overlord_autostart (id, lastBootEpoch, heldOpKey, lanesSpent, lanesSpentFor, updatedAt) VALUES (1, 3, 'op-consent-1', '[]', NULL, 1)").run();
+    expect(consentRead(db)).toMatchObject({ word: 'unconfirmed', why: 'held' });
+    expect(requestTryAgain(db, { actor: OPERATOR, at: NOW })).toMatchObject({ ok: false, reason: 'consent-unconfirmed' });
+    expect(rowOf(db)).toMatchObject({ tryAgainAt: null });
+    setConsent(db, f, { write: OFF, actor: OPERATOR, at: NOW });
+    expect(requestTryAgain(db, { actor: OPERATOR, at: NOW })).toMatchObject({ ok: false, reason: 'consent-off' });
+    expect(rowOf(db)).toMatchObject({ tryAgainAt: null });
+  });
+
+  it('refuses unavailable over a row it cannot read', () => {
+    const { db } = openDb();
+    setConsent(db, fake(db), { write: ON, actor: OPERATOR, at: NOW });
+    db.exec("UPDATE overlord_consent SET lanes = 'not json'");
+    expect(requestTryAgain(db, { actor: OPERATOR, at: NOW })).toMatchObject({ ok: false, reason: 'unavailable' });
+  });
+});
+
+describe('applyConsentRestoreInTx (Task 16, D-9295)', () => {
+  it('writes the row off under the Confirm record\'s key, keeping the last values, and appends nothing', () => {
+    const { db } = openDb();
+    const f = fake(db);
+    setConsent(db, f, { write: ON, actor: OPERATOR, at: NOW });
+    tx(db, () => applyConsentRestoreInTx(db, OPERATOR, 'op-confirm', NOW + 1));
+    expect(f.seen).toHaveLength(1);
+    expect(consentRowRead(db)).toEqual({ kind: 'row', state: 'off', values: { ...VALUES, opKey: 'op-confirm' }, tryAgainAt: null });
+  });
+
+  it('with no row, writes off with the narrowest values', () => {
+    const { db } = openDb();
+    tx(db, () => applyConsentRestoreInTx(db, OPERATOR, 'op-confirm', NOW));
+    expect(consentRowRead(db)).toEqual({
+      kind: 'row', state: 'off', values: { opKey: 'op-confirm', model: 'opus', accountPools: { pools: [], untagged: false }, lanes: [] }, tryAgainAt: null,
+    });
+  });
+});
