@@ -156,7 +156,7 @@ describe('its stylesheet (wave 231)', () => {
     return css.slice(at, css.indexOf('}', at));
   };
   it('cuts the short name with an ellipsis, on one line, inside the row, never below eight characters', () => {
-    const r = rule('.overview .sess-worktree-name');
+    const r = rule('.overview .sess-worktree .sess-worktree-name');
     for (const d of ['overflow: hidden', 'text-overflow: ellipsis', 'white-space: nowrap', 'min-width: min(8ch, 100%)']) {
       expect(r).toContain(d);
     }

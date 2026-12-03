@@ -293,15 +293,22 @@
   padding: var(--sp-1) 0;
   font-size: var(--fs-meta);
   color: var(--ink-secondary);
+  background: var(--bg-page);
 }
-.overview .sess-worktree-icon {
+/* The inks are declared beside each ground the card stands on, as its section labels' are: the page's at a desk (column and
+   float), the sheet's on a phone; the icon and the name are measured on their row. */
+.overview--sheet .sess-worktree {
+  color: var(--ink-secondary);
+  background: var(--bg-sheet);
+}
+.overview .sess-worktree .sess-worktree-icon {
   flex: none;
   color: var(--ink-tertiary);
 }
 /* The short name takes the line's free room and is cut, but never below eight characters: where the controls leave it less,
    they drop under it, still at the row's end (measured in a real Chrome: in the 320 px column the three controls of a raw
    worktree squeezed the name to 2 px). */
-.overview .sess-worktree-name {
+.overview .sess-worktree .sess-worktree-name {
   flex: 1 1 0;
   min-width: min(8ch, 100%);
   overflow: hidden;
@@ -326,6 +333,11 @@
   margin: 0;
   font-size: var(--fs-meta);
   color: var(--ink-tertiary);
+  background: var(--bg-page);
+}
+.overview--sheet .sess-worktrees-presence {
+  color: var(--ink-tertiary);
+  background: var(--bg-sheet);
 }
 @media (pointer: coarse) {
   .overview .sess-worktree .proj-work-controls button {
