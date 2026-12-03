@@ -601,7 +601,8 @@ export function DocsScreen(p: {
       );
     }
   }
-  // The line under today's not-found body or failure view (W88): the lookup could not say whether another branch has the page.
+  // The line under today's not-found body or failure view (W88): the lookup could not say whether another branch has the
+  // page, or (W90) the page a fallback landed on in this visit lacks it: the landed line, or the configured-default line.
   if (fb.answer === 'line' && page !== null && page.kind !== 'index' && !viaRef) {
     const failed = whereSlot.failed;
     let sentence: string;

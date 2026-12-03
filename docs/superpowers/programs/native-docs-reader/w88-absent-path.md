@@ -112,7 +112,7 @@ Run 4745 closed what wave 88's three reviews left, on `main` at `81d825429c`.
 | Round 3 F1 | The whole-count check of `counts.unmeasured` is pinned again: the bad values are asked with `bounded` true too, so only that check can refuse them (W88-M28, 1 of 55 red) |
 | Round 3 F2 to F4 | The lookup verb's docstring, the answer type's wire comment and the helper test's block comment and case title say the both-sides rule |
 | Round 3 F5, F6 | This note's citations and commits table |
-| Round 3 D1 | The spec scopes "every listed name opens" to a measured comparison and records the ref view's own run-out as an accepted window; the landing line below is its remedy |
+| Round 3 D1 | The spec scopes "every listed name opens" to a measured comparison and records the ref view's own run-out as an accepted window; the landed line below is its remedy |
 | D1's remedy | The page a fallback landed on in this visit, whose listing lacks the page, says the page was found on that branch (or the default branch) and offers Retry, which reads the same address again. No second ask, no second redirect (W90-M34 to W90-M37) |
 | Round 1 R1 | A words change and one decision arm, no new helper answer: the configured-default landing says the configured branch is gone and no other branch was checked, with no Retry |
 | Round 2 F2 | Past the 4000-ref cut a name with a checked side takes its other side from every ref, and one more `cat-file` batch, inside the same deadline and failing as the first, reads whether it carries; nothing more is read when the refs were not cut (W90-M31 to W90-M33). A name with no checked side is still not examined |
@@ -127,6 +127,24 @@ line kind used that word. They are `landedBy` and `landed` now. The local gate h
 one; the next reader wave's brief should name it.
 
 One implementer slip, reported to the coordinator: a stream editor fixed two numbers in the implementer's own new test cases; the result was read in the diff.
+
+### Wave 90 review, fix round 2
+
+The review found the behaviour right on every attack, and one missing proof and five wording faults. No source
+behaviour changed in this round.
+
+| Finding | What it became |
+|---|---|
+| 1 (important) | The extra read's second arm, the ref an `origin/<rest>` name with no local branch serves, had no case: deleting it left every case green. A fixture with that name's remote ref newer and lacking the path, origin's `<rest>` older and carrying it, and the cut at 3 now pins it (W90-M38, 1 of 73 red) |
+| 2 | The lookup's block comment in the Docs helper and the spec's figure say two `cat-file` batches when the refs are cut; the comment was reworded in its own five lines, with the holder's yes to the exact packet |
+| 3 | The configured-default arm's default-view check is pinned: that note's kind on a ref view reads as today (W90-M39, 1 of 65 red) |
+| 4 | The new line is "the landed line" in prose too, since "the landing line" names something else in this repository |
+| 5 | The comment over the line block in the Docs screen names the landed and configured-default lines |
+| 6 | The spec's step 1 says where the extra batch runs (after the default-carries return, so never when the default carries) and that it reads the `origin/<rest>` targets too; the refs row says it reads the past-cut sides of every candidate, not only of the names listed |
+
+`ccd/ccd` still grows by +8 code lines against the merge base `81d825429c` (24635 to 24643): this round replaced four
+comment lines of the heredoc with four, and the file's lines go from 52245 to 52253, +8 as before. No waiver, and no
+deviation number used.
 
 ## Rollout
 

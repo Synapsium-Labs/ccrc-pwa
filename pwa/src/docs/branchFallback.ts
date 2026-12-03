@@ -41,7 +41,7 @@ export interface FallbackInput {
   readonly settings?: DocsSettings;
   /** The current note says a fallback reached this very address: the page it lands on is final. */
   readonly reachedByFallback: boolean;
-  /** W90: the note that fallback wrote, when `reachedByFallback`; absent reads as before (no landing line). */
+  /** W90: the note that fallback wrote, when `reachedByFallback`; absent reads as before (no landed line). */
   readonly landedBy?: FallbackNote;
   readonly where: WhereState;
 }

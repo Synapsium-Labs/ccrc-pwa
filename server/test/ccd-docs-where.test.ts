@@ -359,7 +359,8 @@ describe('docs-where: the bounds (spec 5)', () => {
   });
 
   // W90: when the refs are cut, a name's other side may fall past the cut. The ref view reads every ref of the name, so
-  // the answer reads the sides past the cut too (ONE more cat-file batch), never serving a side it did not look at.
+  // the answer reads the sides past the cut too (ONE more cat-file batch, which also reads the ref an origin/<rest> name
+  // with no local side serves), never serving a side it did not look at.
   /** `n` names X1..Xn, each diverged: the origin side is new and carries x.md (checked), the local side is old and lacks
    *  it. With the cap at n + 2 the two mains and the n origin sides are checked and every local side is past the cut. */
   function oldLocalNewOrigin(dir: string, n: number): void {
@@ -401,6 +402,19 @@ describe('docs-where: the bounds (spec 5)', () => {
     expect(w.counts).toMatchObject({ refs: 5, checked: 4 });
     expect(w.bounded).toBe(true);
     expect(names(w)).toEqual(['foo']);
+  });
+
+  it('refs cut: a name origin/foo with no local side serves origin\'s foo past the cut, and that read is in the extra batch', () => {
+    const dir = twoProjects();
+    const base = mainOf(dir);
+    const o = child(dir, base, [add('x.md')], T0 + 10);
+    setRefs(dir, 'foo', null, o);
+    git(dir, ['update-ref', 'refs/remotes/origin/origin/foo', child(dir, base, [], T0 + 90)]);
+    expect(names(where('x.md')).sort()).toEqual(['foo', 'origin/foo']);   // CONTROL: nothing cut, both names open
+    const w = unitWhere(countCap(3)) as Where;
+    expect(w.counts).toMatchObject({ refs: 4, checked: 3 });
+    expect(w.bounded).toBe(true);
+    expect(w.carriers).toEqual([{ name: 'origin/foo', served: 'refs/remotes/origin/foo', commit: o, tip: T0 + 10, touched: T0 + 10 }]);
   });
 
   it('refs cut: one more cat-file batch, and none when nothing is cut', () => {

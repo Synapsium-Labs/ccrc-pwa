@@ -49811,10 +49811,10 @@ def verb_log(ctx, a):
     return {'commit': a.commit, 'section': a.section, 'path': a.path, 'entries': entries, 'truncated': truncated}
 
 # docs-where (Docs reader W88, spec 2026-12-02 2.1): which branches of one project carry one docs path. It reuses the ref
-# resolution above (resolve_default, relation_of, valid_bare_ref, usable_commit) and writes no rule of its own for the
-# default view, the bare grammar or the served side. ONE for-each-ref lists every tip, ONE cat-file batch (the path on
-# stdin, never an argv) says which tips carry the path, and at most DOCS_WHERE_MAX_TOUCH `log -1` reads, under literal
-# pathspecs, date the last touch. Its git calls are each held to CALL_S['where'] (5 s) inside the verb's 8 s deadline.
+# resolution above (resolve_default, relation_of, valid_bare_ref, usable_commit) and adds no rule for the default view,
+# the bare grammar or the served side. ONE for-each-ref lists every tip, ONE cat-file batch (two when the refs are cut;
+# the path on stdin, not argv) says which tips carry the path, and at most DOCS_WHERE_MAX_TOUCH `log -1` reads, under
+# literal pathspecs, date the last touch. Each git call gets CALL_S['where'] (5 s) inside the verb's 8 s deadline.
 WHERE_FER_FORMAT = FER_FORMAT + '%00%(committerdate:unix)%00%(*committerdate:unix)'
 WHERE_MODE_RE = re.compile(r'(100644|100755) blob')
 
