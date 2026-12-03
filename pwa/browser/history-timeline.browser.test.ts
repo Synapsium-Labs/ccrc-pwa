@@ -3,11 +3,12 @@
 // header's More menu on a fixture journal of twenty events over three days, with one gap and one disagreement:
 //   * one line runs down the left and every event draws a dot on it, its colour by the event's outcome;
 //   * a gap draws as a DASHED stretch of the line, with its span in words, never silence;
-//   * a disagreement is marked at rest, a notch in the attention tone beside its dot;
+//   * a disagreement is marked at rest, a small disc in the attention tone on its dot's corner, ringed in the sheet's
+//     ground and clear of the line, on a done dot and on a refused dot of its own tone;
 //   * a tap, or Enter, opens an event in place, where what was observed and what was declared stand side by side, a
 //     disagreement in the attention tone, and the exact time in plain view; the same control folds it again;
-//   * the sheet opens scrolled to the newest event with its title still in view, and nothing scrolls sideways at a
-//     phone or a desk;
+//   * the sheet opens scrolled to the newest event with its title still in view; only the timeline scrolls, never the
+//     sheet's body, and with everything fitting nothing scrolls; nothing scrolls sideways at a phone or a desk;
 //   * on a phone every event's control is at least 44px tall.
 // `CCRC_SHOTS=<a directory>` keeps the pictures for the operator (closed, and with one event opened, at 390 and 1280,
 // both skins, the Phosphor and the light palette) and the characters the sheet draws at rest; that case asserts nothing
@@ -62,7 +63,8 @@ function journal(): { events: unknown[]; gaps: unknown[] } {
     [midnight - day + 8 * hour + 30_000, 'swap', 'done', 'swap', { obs: obsSupervisor, dec: { surface: 'pwa', actor: null, reason: null, crosspool: null } }],
     [midnight - day + 10 * hour, 'hibernate', 'done', 'hibernate'],
     [midnight - day + 12 * hour, 'spawn', 'done', 'respawn'],
-    [midnight - day + 15 * hour, 'archive', 'refused', 'ws-archive', { refusal: 'tip-unreadable' }],
+    // A second disagreement, on a refused row, whose dot is the mark's own tone: the mark's ring keeps it apart.
+    [midnight - day + 15 * hour, 'archive', 'refused', 'ws-archive', { refusal: 'tip-unreadable', obs: obsSupervisor, dec: { surface: 'pwa', actor: null, reason: null, crosspool: null } }],
     [midnight - day + 15 * hour + 60_000, 'archive', 'failed', 'ws-archive'],
     [midnight - day + 20 * hour, 'rename', 'done', 'ws-rename'],
     [midnight + todaySpan * 0.05, 'ensure', 'done', 'ensure'],
@@ -102,6 +104,12 @@ const FIXTURE: AppFixture = {
   fleetFrames: [{ type: 'fleet', sessions: [SESSION] }],
 };
 
+/** The same session with a journal of four events today, which fits the sheet whole. */
+const SHORT: AppFixture = {
+  ...FIXTURE,
+  api: { ...FIXTURE.api, '/api/lifecycle': { events: (journal().events as unknown[]).slice(-4), gaps: [] } },
+};
+
 let dist: string | undefined;
 let server: DistServer | undefined;
 let browser: Browser | undefined;
@@ -119,8 +127,8 @@ afterAll(async () => {
 });
 
 /** Open the session page, then its History sheet from the header's More menu, and wait for the journal to draw. */
-async function openHistory(view: AppView) {
-  const opened = await openApp(browser!, view, FIXTURE);
+async function openHistory(view: AppView, fixture: AppFixture = FIXTURE) {
+  const opened = await openApp(browser!, view, fixture);
   await opened.page.goto(`${server!.origin}/s/${SESSION.id}`);
   await opened.page.locator('.chat-strips').waitFor({ state: 'attached', timeout: 20_000 });
   const read = opened.page.waitForResponse((r) => new URL(r.url()).pathname === '/api/lifecycle', { timeout: 20_000 });
@@ -191,12 +199,33 @@ describe('the History sheet is a vertical timeline (desktop polish wave 230)', (
         // A disagreement is marked at rest (review fix round 1, F2): the disagreeing row's control draws a notch in the
         // attention tone beside its dot, and no other row draws one.
         const attention = await tone(page, '--status-attention-text');
+        const ground = await tone(page, '--bg-sheet');
         const marks = await sheet.locator('.htl-event').evaluateAll((els) => els.map((el) => {
-          const s = getComputedStyle(el.querySelector('.htl-head')!, '::after');
-          return { corr: el.getAttribute('data-corr'), drawn: s.content !== 'none' && parseFloat(s.width) > 0, colour: s.borderTopColor };
+          const head = el.querySelector('.htl-head')!;
+          const s = getComputedStyle(head, '::after');
+          const line = getComputedStyle(el, '::before');
+          // The mark's ring: the box-shadow's colour and its spread, the last length it names.
+          const ring = /^(rgba?\([^)]*\))\s.*?(-?[\d.]+)px$/.exec(s.boxShadow);
+          const markLeft = head.getBoundingClientRect().left + parseFloat(s.left) - (ring === null ? 0 : parseFloat(ring[2]!));
+          const lineRight = el.getBoundingClientRect().left + parseFloat(line.left) + parseFloat(line.borderLeftWidth);
+          return {
+            corr: el.getAttribute('data-corr'), outcome: el.getAttribute('data-outcome'),
+            drawn: s.content !== 'none' && parseFloat(s.width) > 0, colour: s.borderTopColor,
+            ringColour: ring?.[1] ?? null, ringSpread: ring === null ? 0 : parseFloat(ring[2]!), clearsLine: markLeft >= lineRight,
+          };
         }));
-        expect(marks.filter((m) => m.drawn).map((m) => m.corr), 'one mark, on the one disagreement').toEqual(['disagrees']);
-        expect(marks.find((m) => m.drawn)!.colour, 'the mark is in the attention tone').toBe(attention);
+        const drawn = marks.filter((m) => m.drawn);
+        expect(drawn.map((m) => [m.corr, m.outcome]), 'a mark on each disagreement, a done row and a refused one').toEqual([
+          ['disagrees', 'done'], ['disagrees', 'refused'],
+        ]);
+        for (const m of drawn) {
+          expect(m.colour, 'the mark is in the attention tone').toBe(attention);
+          // Review fix round 2 (F13): a ring of the sheet's own ground keeps the mark apart from its dot, even a dot of
+          // the mark's own tone, and the mark with its ring stays off the line.
+          expect(m.ringColour, "the mark's ring is drawn in the sheet's ground").toBe(ground);
+          expect(m.ringSpread, "the mark's ring is drawn").toBeGreaterThanOrEqual(1);
+          expect(m.clearsLine, 'the mark and its ring stay off the line').toBe(true);
+        }
         // Day headings, oldest first.
         expect(await sheet.locator('.htl-day').count(), 'three days, three headings').toBe(3);
         expect(await sheet.locator('.htl-day').last().textContent()).toBe('Today');
@@ -221,11 +250,14 @@ describe('the History sheet is a vertical timeline (desktop polish wave 230)', (
           const timeline = el.querySelector('.htl-scroll')!;
           const body = el.querySelector('.sheet-body')!.getBoundingClientRect();
           const title = [...el.querySelectorAll('h2, [id]')].find((n) => n.textContent === 'What happened here')!.getBoundingClientRect();
+          const sheetBody = el.querySelector('.sheet-body')!;
           return {
             newest: within(last, timeline.getBoundingClientRect()) && within(last, body),
             title: title.height > 0 && within(title, body),
             scrolled: timeline.scrollTop,
             overflows: timeline.scrollHeight > timeline.clientHeight + 1,
+            bodyOverflow: sheetBody.scrollHeight - sheetBody.clientHeight,
+            scrollPadding: parseFloat(getComputedStyle(timeline).scrollPaddingTop) || 0,
           };
         });
         expect(seen.newest, 'the newest event is in view when the sheet opens').toBe(true);
@@ -233,6 +265,29 @@ describe('the History sheet is a vertical timeline (desktop polish wave 230)', (
         expect(seen.title, "the sheet's title is in view when the sheet opens").toBe(true);
         expect(seen.overflows, 'twenty events overflow the timeline at this size').toBe(true);
         expect(seen.scrolled).toBeGreaterThan(0);
+        // Review fix round 2 (F12, F15): only the timeline scrolls, the sheet's body never does, and a row brought in
+        // by Tab keeps its focus ring's room from the scroller's edge.
+        expect(seen.bodyOverflow, "the sheet's body has nothing to scroll").toBe(0);
+        expect(seen.scrollPadding, 'the timeline keeps a focus ring of room when it scrolls a row in').toBeGreaterThanOrEqual(3);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    it(`${named(view)}: with everything fitting, nothing scrolls, the title in view`, async () => {
+      const { ctx, sheet, errors } = await openHistory(view, SHORT);
+      try {
+        expect(await sheet.locator('.htl-event').count()).toBe(4);
+        const seen = await sheet.evaluate((el) => {
+          const body = el.querySelector('.sheet-body')!;
+          const timeline = el.querySelector('.htl-scroll')!;
+          return {
+            body: body.scrollHeight - body.clientHeight, timeline: timeline.scrollHeight - timeline.clientHeight,
+            scrolled: timeline.scrollTop + body.scrollTop,
+          };
+        });
+        expect(seen, 'neither the sheet nor the timeline has anything to scroll').toEqual({ body: 0, timeline: 0, scrolled: 0 });
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();

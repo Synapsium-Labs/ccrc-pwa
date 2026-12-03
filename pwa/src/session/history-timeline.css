@@ -13,18 +13,22 @@
    wears the attention pair, as the old rows did.
 
    The timeline scrolls on its own, under the sheet's title, so opening on the newest event never scrolls the title
-   away. Its cap leaves the panel's own furniture (grabber, eyebrow, title, padding) room within the panel's cap, and
-   it reaches a ring's width past its content on every side, as the sheet's body does, so no focus ring is clipped.
+   away, and the sheet's body never scrolls at all. Its cap leaves the panel's own furniture (grabber, eyebrow, title,
+   padding) room within the panel's cap. It reaches a ring's width past its content at the top and the sides, as the
+   sheet's body does, and keeps the same room at its foot as padding inside its own box: a negative margin there would
+   overflow the body by that much. Its scroll padding keeps a row that Tab brings in a ring's width from its edge, so no
+   focus ring is clipped.
 
    GROUNDS: `.htl` repeats the sheet's own ground beside its ink, and the opened panel paints --bg-raised beside its
    ink, so the contrast audit measures every ink here, the dots' and the mark's included, through the named-ancestor
    route. */
 .htl-scroll {
   max-height: calc(100dvh - var(--sp-12) - var(--safe-top) - 10rem);
-  margin: calc(-1 * var(--sp-1));
+  margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-1)) 0;
   padding: var(--sp-1);
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding: var(--sp-1);
 }
 @media (min-width: 900px) {
   .htl-scroll { max-height: calc(100dvh - 2 * var(--sp-8) - 10rem); }
@@ -119,19 +123,22 @@
   color: var(--ink-tertiary);
   background: var(--bg-sheet);
 }
-/* A disagreement at rest: a small notch in the attention tone on the dot's top right corner, drawn by the row's control
-   (the dot sits at its start, centred), filled by a border in `currentColor` as the dots are. The word is said to a
+/* A disagreement at rest: a small disc in the attention tone on the dot's top right corner, drawn by the row's control
+   (the dot sits at its start, centred), filled by a border in `currentColor` as the dots are. A ring of the sheet's own
+   ground keeps it apart from its dot by its edge as well as its tone, so it reads as a disc of its own on every dot, a
+   refused dot of its own tone included; with its ring it stays off the line, which ends 6px in. The word is said to a
    screen reader beside the sentence; nothing is added in plain view. */
 .htl .htl-event[data-corr='disagrees'] .htl-head::after {
   content: '';
   position: absolute;
-  top: calc(50% - var(--htl-dot) / 2 - 3px);
-  left: calc(var(--htl-dot) - 3px);
+  top: calc(50% - var(--htl-dot) / 2 - 4px);
+  left: calc(var(--htl-dot) - 2px);
   box-sizing: border-box;
-  width: 6px;
-  height: 6px;
-  border: 3px solid currentColor;
+  width: 7px;
+  height: 7px;
+  border: 3.5px solid currentColor;
   border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--bg-sheet);
   color: var(--status-attention-text);
 }
 
