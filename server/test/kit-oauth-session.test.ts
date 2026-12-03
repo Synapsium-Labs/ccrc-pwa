@@ -370,12 +370,14 @@ describe('tokens dropped without being kept are revoked, best effort (review 474
     expect(session.view('atlassian').state).toBe('signed-in');
   });
 
-  it.each([
-    ['saveTokens answers unmeasured', { saveTokens: async () => 'unmeasured' as const }, 'service-unmeasured'],
-    ['saveTokens answers busy', { saveTokens: async () => 'busy' as const }, 'oauth-busy'],
-    ['saveClient answers unmeasured', { saveClient: async () => 'unmeasured' as const }, 'service-unmeasured'],
-    ['saveClient answers busy', { saveClient: async () => 'busy' as const }, 'oauth-busy'],
-  ] as const)('an exchange whose tokens could not be kept (%s) revokes them and answers its word', async (_label, over, word) => {
+  type StoreOver = Partial<Pick<OAuthStore, 'saveClient' | 'saveTokens'>>;
+  const cases: [string, StoreOver, string][] = [
+    ['saveTokens answers unmeasured', { saveTokens: async (): Promise<'unmeasured'> => 'unmeasured' }, 'service-unmeasured'],
+    ['saveTokens answers busy', { saveTokens: async (): Promise<'busy'> => 'busy' }, 'oauth-busy'],
+    ['saveClient answers unmeasured', { saveClient: async (): Promise<'unmeasured'> => 'unmeasured' }, 'service-unmeasured'],
+    ['saveClient answers busy', { saveClient: async (): Promise<'busy'> => 'busy' }, 'oauth-busy'],
+  ];
+  it.each(cases)('an exchange whose tokens could not be kept (%s) revokes them and answers its word', async (_label, over, word) => {
     const s = build(undefined, { store: storeWith(over) });
     const begun = await s.begin('atlassian', 'paste', SID, null);
     if (!begun.ok) throw new Error(begun.word);
@@ -391,7 +393,7 @@ describe('tokens dropped without being kept are revoked, best effort (review 474
 
   it('a revocation that fails changes no answer and writes no line', async () => {
     oauth.set({ modes: { revoke: 'refuse' } });
-    const s = build(undefined, { store: storeWith({ saveTokens: async () => 'unmeasured' as const }) });
+    const s = build(undefined, { store: storeWith({ saveTokens: async (): Promise<'unmeasured'> => 'unmeasured' }) });
     const begun = await s.begin('atlassian', 'paste', SID, null);
     if (!begun.ok) throw new Error(begun.word);
     lines.length = 0;
