@@ -1642,6 +1642,17 @@ const frameTakesFocus = (frame: Frame, name: string): Promise<string> => frame.e
 const drawerFrameActive = (page: Page): Promise<boolean> =>
   page.evaluate(() => document.activeElement?.matches('.docs-drawer .docs-reader iframe') ?? false);
 
+/** The frame's link named `name` is activated with no mousedown and no focus (an element's own `click()`), so the frame's
+ *  link message reaches the page while the page's focus is where it was: the late order, forced. Answers whether the frame's
+ *  document read as focused when it sent the click. */
+const frameClicksUnfocused = (frame: Frame, name: string): Promise<boolean> => frame.evaluate((n) => {
+  const a = [...document.querySelectorAll<HTMLElement>('a')].find((x) => x.textContent === n);
+  if (!a) throw new Error(`the link ${n} is not in the frame`);
+  const had = document.hasFocus();
+  a.click();
+  return had;
+}, name);
+
 for (const view of MAIN) {
   describe(`a frame that takes the focus while a sheet is open, ${named(view)}`, () => {
     it('the external-link sheet over the drawer takes the focus back from the reader frame, and the drawer under it does not', async () => {
@@ -1664,6 +1675,41 @@ for (const view of MAIN) {
         expect(await drawerCount(page), 'the drawer stays').toBe(1);
         // The sheet recorded the drawer's own reader frame as its opener (the frame held the focus when the link opened it).
         await expect.poll(() => drawerFrameActive(page), { timeout: 10_000, message: 'the focus is back on the drawer\'s reader frame, the sheet\'s opener' }).toBe(true);
+      });
+    }, T);
+
+    it('the sheet a frame\'s link opened before the page heard the frame took the focus gives the focus back to that frame', async () => {
+      await withSession(view, async ({ page }) => {
+        await prepare(page);
+        await openDrawer(page, refLink(page));
+        const frame = await frameOf(page);
+        await page.evaluate(FOCUS_TRACE('page'));
+        await frame.evaluate(FOCUS_TRACE('frame'));
+        // The link appears once the frame has drawn its document.
+        await frame.getByRole('link', { name: 'outside', exact: true }).first().waitFor({ timeout: 60_000 });
+        expect(await drawerFrameActive(page), 'before: the page\'s focus is outside the frame').toBe(false);
+        const opened = await page.evaluate(() => {
+          const a = document.activeElement;
+          return a ? a.tagName.toLowerCase() + (typeof a.className === 'string' && a.className ? '.' + a.className.split(' ')[0] : '') : 'null';
+        });
+        expect(await frameClicksUnfocused(frame, 'outside'), 'the frame did not hold the focus when its link fired').toBe(false);
+        const sheet = page.getByRole('dialog', { name: 'Open this link?' });
+        await sheet.waitFor({ timeout: 15_000 });
+        await expectSheetHoldsFocus(page, sheet, frame);
+        // Then the frame's notice: the frame takes the focus, as the browser's late report of the mousedown delivers it.
+        expect(await frameTakesFocus(frame, 'outside'), 'the frame took the focus').toBe('a');
+        await expectSheetHoldsFocus(page, sheet, frame);
+        await page.keyboard.press('Escape');
+        await expect.poll(() => sheet.count(), { timeout: 10_000, message: 'the sheet closed' }).toBe(0);
+        expect(await drawerCount(page), 'the drawer stays').toBe(1);
+        const at = await page.evaluate(() => {
+          const a = document.activeElement;
+          return a ? a.tagName.toLowerCase() + (typeof a.className === 'string' && a.className ? '.' + a.className.split(' ')[0] : '') : 'null';
+        });
+        await expect.poll(() => drawerFrameActive(page), {
+          timeout: 10_000,
+          message: `the focus is back on the reader frame whose link opened the sheet (active at the link: ${opened}; after the close: ${at})`,
+        }).toBe(true);
       });
     }, T);
 
