@@ -93,18 +93,34 @@ Measured by hand on the file alone, each reverted with `git checkout`:
 | A kept command added in CLAUDE.md (one more `ccd caps` span beside the kept one) | red: 3 cases, the count guard |
 | The `ccd roll` pair's `ccd` half dropped | green: the width above |
 
-## The console note's carries (`rebrand-p3-console-note-carries`)
+## Amends the console note, `rebrand-phase-3-console.md` (`rebrand-p3-console-note-carries`)
 
-#4036 merged before this push, so its four review points (review 4675) are fixed here, in
-`docs/superpowers/programs/overlord/rebrand-phase-3-console.md` and `server/test/single-definition/offered-commands.test.ts`:
+#4036 merged before this push, so review 4675's four points on its note and census are carried here. The census
+changes are in `server/test/single-definition/offered-commands.test.ts`. The console note itself is ledger text that
+the coordinator folds on the ledger pull request, so its corrected rows are written here, and they amend that note's
+mutation table:
 
-1. The two rows fix round 2 made false are re-measured and corrected: the `boxTokenWords.ts` keep mutant is red in 4
-   cases, and the new banner line in 2 cases, each an array diff (`excuses 3, counted 2`).
-2. The miscount row names its mutant: the comparison made to pass always (1 red case); the ternary removed is a row of
+1. The two rows fix round 2 made false are re-measured and corrected (below): the `boxTokenWords.ts` keep mutant is
+   red in 4 cases, not 3, and the new banner line in 2 cases, each an array diff, not 1 case with `expected 3 to be 2`.
+2. The miscount row names its mutant: the comparison made to pass always (1 red case). The ternary removed is a row of
    its own (2 red cases).
-3. The new-line case derives the miscount it expects from the keep's count (`banner.count + 1`).
-4. The literal arm has a negative probe a match on the start of the text would excuse (`<code>ccrc rollout --to
-   v1</code>` in the banner's file); that mutant is red in 1 case, its row added.
+3. The new-line case derives the miscount it expects from the keep's count (`banner.count + 1`), never a written number.
+4. The literal arm has a negative probe that a match on the start of the text would excuse (`<code>ccrc rollout --to
+   v1</code>` in the banner's file). That mutant is red in 1 case, a row added.
+
+The console note's mutation rows as they should read, re-measured on main `96d59aec87` with this branch's census, each
+on the file alone and reverted with `git checkout` (rows not re-measured are marked as the console note had them):
+
+| Mutant | Result |
+|---|---|
+| `ccrc doctor` put back in `scopeSweepWords.ts`, `ccd ensure` put back in `SessionActionsSheet.tsx` (as the console note had it) | red: 1 case, both lines named |
+| the `boxTokenWords.ts` entry's `sentence` in `OLD_NAME_KEEPS` changed so it no longer matches (`on` to `at`) | red: 4 cases (the probe case, the census, the stale keep, and the new-line case, whose count guard then names the stale keep too) |
+| a new unrelated line `<code>ccrc rollout</code>` in `FleetHostBanner.tsx` | red: 2 cases, each an array diff naming the banner keep's count: the keep case (`excuses 3, counted 2`) and the new-line case, whose probe makes it 4 |
+| a new unrelated sentence naming `ccrc rollback --to` in `refusalWords.ts` (as the console note had it) | red: 1 case, the census, naming the line |
+| `miscounted`'s comparison made to pass always (`n === k.count` read as `true`) | red: 1 case, the new-line case, which runs the guard over the tree plus its probe |
+| `miscounted`'s ternary removed, so the guard names every keep | red: 2 cases, the keep case and the new-line case |
+| the literal arm of `keeps` changed to a substring match | red: 1 case, its negative probes (the kept rollout command inside a longer sentence in the banner's file) |
+| the literal arm of `keeps` changed to a match on the start of the text | red: 1 case, the probe `<code>ccrc rollout --to v1</code>` in the banner's file |
 
 ## What ran
 
@@ -128,6 +144,9 @@ docs, runs in the merge queue.
 - `main-absorbed-for-the-carries`: this branch absorbed `origin/main` at `96d59aec87` with `git merge` (merge commit
   `917ba486ac`) because the console note and census it fixes exist only there (the brief's item 4 and the
   coordinator's answer); the merge had no conflict.
+- `console-rows-in-this-note`: the console note's corrected rows are written in this note, not in that note, because
+  another wave's note on main is ledger text the coordinator folds on the ledger pull request (the ledger guard refused
+  the edit; the coordinator's answer to mail 47587).
 - `keep-system-run-lines`: beyond the coordinator's two exceptions, a line naming what the system or a session skill
   runs keeps the old name, since that is the name that runs; every such line is a counted keep.
 
