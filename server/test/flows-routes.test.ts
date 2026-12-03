@@ -1,25 +1,42 @@
-// Flows wave 1 (spec 2026-11-19 §7, §8): the store and the operator's doors, end to end through `buildServer`. Fixture
-// homes only.
+// Flows wave 1 (spec 2026-11-19 §7, §8): the store and the operator's doors, over a real coord.db. Fixture homes only.
+// Since Kit wave 15 PR A every write asks the account gate, so the doors are registered here on their own with a gate
+// that always passes: what the gate refuses is `flows-doors-account-gate.test.ts`'s. The session gate's case alone goes
+// through `buildServer`.
 import { describe, it, expect, afterEach } from 'vitest';
 import path from 'node:path';
-import type { FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { gateActorOf } from '../src/accounts/audit.js';
+import type { AccountGate } from '../src/accounts/gate.js';
 import { buildServer, type Deps } from '../src/server.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
+import { registerFlowsRoutes } from '../src/flows/routes.js';
 import { skeletonFlowDoc, validateFlow, type FlowAnswer, type FlowBlock, type FlowDoc, type FlowProgrammeRow, type FlowsListAnswer } from '../../shared/flows.js';
 import { testDeps } from './helpers.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
 afterEach(removeTmpFixtures);
 
-const open = async (authEnabled = false): Promise<{ app: FastifyInstance; coord: CoordStore }> => {
+/** A gate that passes every ask, as a signed-in operator who has stepped up. */
+const PASS: AccountGate = () => ({ pass: true, actor: gateActorOf('Fixture browser', 'abcdef0123456789'), sessionIdHash: 'h' });
+
+const open = async (): Promise<{ app: FastifyInstance; coord: CoordStore }> => {
+  const coord = new CoordStore(openCoordDb(path.join(mkTmp('ccrc-flows-'), '.ccrc', 'coord.db')));
+  const app = Fastify({ logger: false });
+  registerFlowsRoutes(app, { coord, gate: PASS });
+  await app.ready();
+  return { app, coord };
+};
+
+/** The whole server, sign-in armed: for the session gate's case. */
+const openArmed = async (): Promise<{ app: FastifyInstance }> => {
   const home = mkTmp('ccrc-flows-');
   const base = testDeps(home);
   const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
-  const deps: Deps = { ...base, cfg: { ...base.cfg, authEnabled }, coord };
+  const deps: Deps = { ...base, cfg: { ...base.cfg, authEnabled: true }, coord };
   const app = await buildServer(deps);
   await app.ready();
-  return { app, coord };
+  return { app };
 };
 
 const create = async (app: FastifyInstance, payload: object): Promise<number> => {
@@ -318,7 +335,7 @@ describe('the Flows doors', () => {
   });
 
   it('is session-gated when the gate is armed', async () => {
-    const { app } = await open(true);
+    const { app } = await openArmed();
     for (const [method, url] of [['GET', '/api/flows'], ['POST', '/api/flows'], ['PUT', '/api/flows/1/draft'], ['PUT', '/api/flows/default'], ['GET', '/api/flows/1/programmes']] as const) {
       expect((await app.inject({ method, url, payload: method === 'GET' ? undefined : {} })).statusCode).toBe(401);
     }

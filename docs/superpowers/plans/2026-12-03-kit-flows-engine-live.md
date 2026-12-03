@@ -193,7 +193,8 @@ shows the `auth-off` word on the refused act, from `refusalWords.ts`.
 
 **Censuses:** `box-token-census.test.ts`'s Flows block and CLAUDE.md's Flows sentence change together ("They ask no account
 gate yet, so the five writes also work while sign-in is dark" becomes what this table says). `FLOW_DOORS` keeps its nine
-doors; none joins EXEMPT, `SESSION_ONLY` or the box-token lanes; the route counts in `auth-gate.test.ts` do not move.
+doors; none joins EXEMPT, `SESSION_ONLY` or the box-token lanes; the route counts in `auth-gate.test.ts` do not move. The
+five writes join that file's `FLAG_AWARE` set (dark they answer `auth-off`, signed in something else), as Kit's writes did.
 
 ### Decision 6. One migration, by position
 
@@ -256,9 +257,13 @@ then again with the step-up only when the body names a flow, as the Kit layer wr
 - delete of a pinned flow still answers `flow-pinned` behind the gate;
 - the four reads answer dark with no session (red when a read gains the gate).
 
-**A2. PWA.** `FlowsScreen.tsx` routes its writes through the card door with one `ConfirmItsYou`, as `KitScreen.tsx` does.
-`pwa/src/lib/api.ts`'s Flows calls keep their shapes. Tests: a write refused `step-up-required` shows the confirm and
-retries once; `auth-off` shows its word. Browser on for this task (it changes the Flows page).
+**A2. PWA.** `FlowsScreen.tsx`'s editor holds one `useStepUp` and one `ConfirmItsYou`, as `KitScreen.tsx` does: Publish and
+"Use for new programmes" run through `runAct`, and the operator presses the act again after the step (`useStepUp` never
+re-sends an act, so the editor does not either; the Settings cards' card door, with its section context, is not borrowed for
+one page). `pwa/src/lib/api.ts`'s Flows calls keep their shapes. The gate's refusals read through `flowGateText`
+(`flowWords.ts`), and a refused new flow keeps the list on screen instead of reading as a failed list read. Tests: a write
+refused `step-up-required` shows the step and sends nothing more until pressed again; `auth-off` shows its words. Browser on
+for this task (it changes the Flows page): one real-Chrome case of the step at phone and desk widths.
 
 **A3. Censuses and words.** `box-token-census.test.ts`'s Flows block, CLAUDE.md's Flows sentence, and the doc lines in
 `routes.ts`. `kit.md`'s carried constraint is the coordinator's to strike, on its ledger PR; this PR's task note says so.
