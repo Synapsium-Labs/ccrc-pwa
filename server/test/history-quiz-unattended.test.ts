@@ -17,6 +17,7 @@ import * as qsMod from '../../deploy/history-quiz-single.mjs';
 import * as drvMod from '../../deploy/history-replay.mjs';
 import * as qpMod from '../../deploy/history-quiz-pilot.mjs';
 import { utcIsoWeek } from '../src/time/rules.js';
+import { QUIZ_BLOCKED_WORDS, QUIZ_SETUP_ACTS, quizLaneVerdict } from '../src/continuity/quiz.js';
 import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import { IS_DARWIN } from './platformFixtures.js';
 
@@ -330,7 +331,7 @@ describe('a first run from nothing to confirmed', () => {
       marker_sha256: shaMarker, headless: 'written' });
     // run 4398 adds settings_mode, null here: the fake's arms summary is no file whose bytes the printed sha names
     expect(st.weeks).toEqual({ [WEEK]: { out: W, state: 'confirmed', arms_sha256: shaArms, judged_sha256: shaJudged, report_sha256: shaReport,
-      run_id: 7, baseline: false, word: null, settings_mode: null } });
+      run_id: 7, baseline: false, word: null, settings_mode: null, build: null } });   // run 4809 fix round 1, M1: no pin here, so no build
     expect(st.last).toEqual({ at_ms: NOW, week: WEEK, act: 'done', outcome: 'ok', word: null, detail: null, posted: true });
     // the headless marker: the exact bytes, 0600
     const h = join(b.history, 'headless-on');
@@ -1345,9 +1346,9 @@ describe('reopenOf: the pure decision, as a table (keyed by stage B\'s B0; run 4
   /** A week whose one fresh attempt has run and closed too (its first is kept on `attempts`). */
   const second = (w: R): R => ({ ...w, attempts: [{ out: '/fixture/weeks/2026-W49', word: 'pilot-failed', arms_sha256: null, settings_mode: null }] });
   const rows: Array<[string, R, unknown, unknown, R]> = [
-    ['a new build after one failed attempt: the second, in its own directory', failed, [at('b1')], k('b2'), { reopen: true, attempt: 2 }],
+    ['a new build after one failed attempt: the second, in its own directory', failed, [at('b1')], k('b2'), { reopen: true, attempt: 2, keyless: false }],
     // the measured 2026-W49 row: two keys from the old same-directory re-pilot, one attempt run, closed budget-exhausted
-    ['two keys counted in one attempt (2026-W49), a third key: the second attempt', { state: 'failed', word: 'budget-exhausted' }, [at('b1'), at('b2')], k('b3'), { reopen: true, attempt: 2 }],
+    ['two keys counted in one attempt (2026-W49), a third key: the second attempt', { state: 'failed', word: 'budget-exhausted' }, [at('b1'), at('b2')], k('b3'), { reopen: true, attempt: 2, keyless: false }],
     ['three keys counted: no fourth', failed, [at('b1'), at('b2'), at('b3')], k('b4'), { reopen: false, why: 'pilots-spent' }],
     // ask 968, call 3107: one fresh full budget beyond the first, then the next ISO week
     ['the fresh attempt closed too, a new key: no third budget this week', second(failed), [at('b1'), at('b2')], k('b3'), { reopen: false, why: 'attempts-spent' }],
@@ -1356,10 +1357,10 @@ describe('reopenOf: the pure decision, as a table (keyed by stage B\'s B0; run 4
     ['a kept attempt that is no object', { ...failed, attempts: ['x'] }, [at('b1')], k('b2'), { reopen: false, why: 'attempts-unreadable' }],
     ['the same key: no second pilot on it', failed, [at('b1')], k('b1'), { reopen: false, why: 'key-unchanged' }],
     ['back to an earlier failed key', failed, [at('b1'), at('b2')], k('b1'), { reopen: false, why: 'key-unchanged' }],
-    ['the same build, the gate\'s code changed: a new key', failed, [at('b1')], k('b1', OTHER_CODE), { reopen: true, attempt: 2 }],
+    ['the same build, the gate\'s code changed: a new key', failed, [at('b1')], k('b1', OTHER_CODE), { reopen: true, attempt: 2, keyless: false }],
     // fix round 1, F1: each new part of the key, changed alone, is a new key
-    ['the same build and gate code, a pilot file changed: a new key', failed, [at('b1')], k('b1', FIX_CODE, { ...FIX_PILOT, 'ccd/history/sweep.mjs': 'f'.repeat(64) }), { reopen: true, attempt: 2 }],
-    ['the same build, gate code and pilot files, the skill changed: a new key', failed, [at('b1')], k('b1', FIX_CODE, FIX_PILOT, '8'.repeat(64)), { reopen: true, attempt: 2 }],
+    ['the same build and gate code, a pilot file changed: a new key', failed, [at('b1')], k('b1', FIX_CODE, { ...FIX_PILOT, 'ccd/history/sweep.mjs': 'f'.repeat(64) }), { reopen: true, attempt: 2, keyless: false }],
+    ['the same build, gate code and pilot files, the skill changed: a new key', failed, [at('b1')], k('b1', FIX_CODE, FIX_PILOT, '8'.repeat(64)), { reopen: true, attempt: 2, keyless: false }],
     // fix round 2, F1 (reversing fix round 1's reading): only an entry with no key field is older; a key field in any other form
     // than all four parts is unmeasured, and the week stays closed
     ['an entry whose key has two of the parts is unmeasured, never older', failed, [{ release: 'v1', key: { claude_code: 'b1', code_shas: FIX_CODE } }], k('b2'), { reopen: false, why: 'failed-key-unmeasured' }],
@@ -1371,7 +1372,7 @@ describe('reopenOf: the pure decision, as a table (keyed by stage B\'s B0; run 4
     ['an entry whose key is no object is unmeasured', failed, [{ release: 'v1', key: 'b1' }], k('b2'), { reopen: false, why: 'failed-key-unmeasured' }],
     ['three entries, two with a key in another form: the cap answers before any key is read', failed, [{ release: 'v1', key: { claude_code: 'b1' } }, { release: 'v1', key: {} }, at('b3')], k('b4'), { reopen: false, why: 'pilots-spent' }],
     ['another release on the same key is the same key (B0: the release is no longer the key)', failed, [{ release: 'v1.0.1', key: KEY('b1') }], k('b1'), { reopen: false, why: 'key-unchanged' }],
-    ['an entry written before B0 (a release, no key) counts and matches no key', failed, [{ release: 'v1.0.1' }], k('b1'), { reopen: true, attempt: 2 }],
+    ['an entry written before B0 (a release, no key) counts and matches no key', failed, [{ release: 'v1.0.1' }], k('b1'), { reopen: true, attempt: 2, keyless: false }],
     ['two entries written before B0 and a keyed one: the cap counts them all', failed, [{ release: 'v1.0.1' }, { release: 'v1.0.2' }, at('b1')], k('b2'), { reopen: false, why: 'pilots-spent' }],
     ['an older entry whose release could not be read is unmeasured', failed, [{ release: null }], k('b2'), { reopen: false, why: 'failed-key-unmeasured' }],
     ['an entry whose key could not be read', failed, [{ release: 'v1', key: null }], k('b2'), { reopen: false, why: 'failed-key-unmeasured' }],
@@ -1382,15 +1383,15 @@ describe('reopenOf: the pure decision, as a table (keyed by stage B\'s B0; run 4
     ['a running week', { state: 'running', word: null }, [at('b1')], k('b2'), { reopen: false, why: 'not-failed' }],
     ['a confirmed week', { state: 'confirmed', word: null }, [at('b1')], k('b2'), { reopen: false, why: 'not-failed' }],
     // run 4809: a week closed on ANY curable word is reopened on a new key, the measured W49 word among them
-    ['closed on another word: a new key reopens it', { state: 'failed', word: 'out-refused' }, [at('b1')], k('b2'), { reopen: true, attempt: 2 }],
-    ['closed budget-exhausted (2026-W49): a new key reopens it', { state: 'failed', word: 'budget-exhausted' }, [at('b1')], k('b2'), { reopen: true, attempt: 2 }],
+    ['closed on another word: a new key reopens it', { state: 'failed', word: 'out-refused' }, [at('b1')], k('b2'), { reopen: true, attempt: 2, keyless: false }],
+    ['closed budget-exhausted (2026-W49): a new key reopens it', { state: 'failed', word: 'budget-exhausted' }, [at('b1')], k('b2'), { reopen: true, attempt: 2, keyless: false }],
     ['closed budget-exhausted on the same key: closed', { state: 'failed', word: 'budget-exhausted' }, [at('b1')], k('b1'), { reopen: false, why: 'key-unchanged' }],
-    ['closed on the pilot allowance: a new key reopens it', { state: 'failed', word: 'pilot-allowance-exhausted' }, [at('b1')], k('b2'), { reopen: true, attempt: 2 }],
-    ['closed on a word no list knows: a new key reopens it', { state: 'failed', word: 'some-future-word' }, [at('b1')], k('b2'), { reopen: true, attempt: 2 }],
+    ['closed on the pilot allowance: a new key reopens it', { state: 'failed', word: 'pilot-allowance-exhausted' }, [at('b1')], k('b2'), { reopen: true, attempt: 2, keyless: false }],
+    ['closed on a word no list knows: a new key reopens it', { state: 'failed', word: 'some-future-word' }, [at('b1')], k('b2'), { reopen: true, attempt: 2, keyless: false }],
     ...Object.keys(U.CLOSED_FOR_GOOD as Record<string, string>).map((word): [string, R, unknown, unknown, R] =>
       [`closed ${word}: no change to the code cures it, so it stays closed`, { state: 'failed', word }, [at('b1')], k('b2'), { reopen: false, why: 'word-incurable' }]),
     ['closed with no word at all: closed', { state: 'failed', word: null }, [at('b1')], k('b2'), { reopen: false, why: 'word-incurable' }],
-    ['an attempt whose directory held no pin counts and matches no key', failed, [{ release: null, pin: 'absent' }], k('b1'), { reopen: true, attempt: 2 }],
+    ['an attempt whose directory held no pin counts and matches no key', failed, [{ release: null, pin: 'absent' }], k('b1'), { reopen: true, attempt: 2, keyless: false }],
     ['no failed pilot recorded', failed, [], k('b2'), { reopen: false, why: 'pilots-unreadable' }],
     ['pilots not a list', failed, at('b1'), k('b2'), { reopen: false, why: 'pilots-unreadable' }],
     ['a pilot entry that is no object', failed, ['b1'], k('b2'), { reopen: false, why: 'pilots-unreadable' }],
@@ -1418,6 +1419,18 @@ describe('reopenOf: the pure decision, as a table (keyed by stage B\'s B0; run 4
     expect(U.reopenOf({ week: failed, pilots: [at('b1'), at('b2'), at('b3')], key: null })).toEqual({ reopen: false, why: 'pilots-spent' });
     expect(U.reopenOf({ week: failed, pilots: [{ release: null }], key: null })).toEqual({ reopen: false, why: 'failed-key-unmeasured' });
     expect(U.reopenOf({ week: failed, pilots: [at('b1')], key: null }), 'CONTROL: only then is the key the question').toEqual({ reopen: false, why: 'key-unmeasured' });
+  });
+  // fix round 1, F1 (review 4824): an attempt that ran nothing reopens with no key compared; the caps still hold it
+  it('an attempt that ran nothing reopens keyless: no key needed, the same key no bar; the attempts cap and the incurable words still close it', () => {
+    const none = [{ release: null, pin: 'absent' }];
+    for (const word of ['store-unreadable', 'quiz-unanswerable', 'skill-source-unmeasured', 'code-unmeasured']) {
+      expect(U.reopenOf({ week: { state: 'failed', word }, pilots: none, key: null, ranNothing: true }), word).toEqual({ reopen: true, attempt: 2, keyless: true });
+    }
+    expect(U.reopenOf({ week: failed, pilots: [at('b1')], key: k('b1'), ranNothing: true }), 'the key unchanged is no bar').toEqual({ reopen: true, attempt: 2, keyless: true });
+    expect(U.reopenOf({ week: failed, pilots: none, key: null }), 'CONTROL: without it, the key is the question').toEqual({ reopen: false, why: 'key-unmeasured' });
+    expect(U.reopenOf({ week: second(failed), pilots: none, key: null, ranNothing: true })).toEqual({ reopen: false, why: 'attempts-spent' });
+    expect(U.reopenOf({ week: { state: 'failed', word: 'family-unlisted' }, pilots: none, key: null, ranNothing: true })).toEqual({ reopen: false, why: 'word-incurable' });
+    expect(U.reopenOf({ week: failed, pilots: [{ release: null }], key: null, ranNothing: true })).toEqual({ reopen: false, why: 'failed-key-unmeasured' });
   });
   it('attemptDirOf: the first attempt is the week\'s own directory, the second `<week>.a2`, and nothing past the cap; weekOfDirName reads both', () => {
     expect(U.attemptDirOf('2026-W49', 1)).toBe('2026-W49');
@@ -1862,21 +1875,60 @@ describe('the runner acts on reopenOf: a closed week runs its fresh attempt in a
     await b.tick({ now: NOW + HOUR });
     expect((b.state() as R).weeks[WEEK]).toMatchObject({ state: 'failed', word: 'budget-exhausted', settings_mode: 'fallback' });
     expect(armsCalls(b)[0]!.argv, 'the first attempt started under the setup\'s mode').not.toContain('--start-mode');
-    setRelease(b, 'v1.0.2');
+    // fix round 1, M1: the arms' build is recorded on the row, read from the pin's key
+    expect((b.state() as R).weeks[WEEK].build).toBe(BUILD('v1.0.1'));
+    // this wave landing: a release whose quiz files differ (both are pilot files, so the key moves) on the same build
+    setReleaseOnly(b, 'v1.0.2');
+    writeFileSync(join(b.home, 'fixture-pilot'), JSON.stringify({ ...FIX_PILOT, 'deploy/history-quiz-single.mjs': '7'.repeat(64) }));
     for (let i = 2; i < 8 && (b.state() as R).weeks[WEEK].state !== 'confirmed'; i += 1) await b.tick({ now: NOW + i * HOUR });
     const w = (b.state() as R).weeks[WEEK];
     expect(w).toMatchObject({ state: 'confirmed', out: a2(b), start_mode: 'fallback',
-      attempts: [{ out: first(b), word: 'budget-exhausted', settings_mode: 'fallback' }] });
+      attempts: [{ out: first(b), word: 'budget-exhausted', settings_mode: 'fallback', build: BUILD('v1.0.1') }] });
     const arms2 = armsCalls(b)[1]!.argv as string[];
     expect(arms2[arms2.indexOf('--start-mode') + 1], 'the fresh attempt passes the start mode').toBe('fallback');
     expect(arms2[arms2.indexOf('--out') + 1]).toBe(a2(b));
-    expect(readFileSync(join(b.root, 'journal.log'), 'utf8')).toMatch(/reopened: attempt 2 of 2 in \S+\.a2, after budget-exhausted, release v1\.0\.2; build v1\.0\.2 \(Claude Code\); step 0b starts under fallback/);
+    expect(readFileSync(join(b.root, 'journal.log'), 'utf8')).toMatch(/reopened: attempt 2 of 2 in \S+\.a2, after budget-exhausted, release v1\.0\.2; build v1\.0\.1 \(Claude Code\); step 0b starts under fallback/);
+  });
+
+  // fix round 1, M1 (review 4824): the evidence is the build's it ran on, so a new build starts under the setup's mode again
+  it('M1: the same W49 row reopened on a new build starts under the setup\'s mode, and the journal says why', async () => {
+    const b = mkBox();
+    setRelease(b, 'v1.0.1');
+    pin(b, 'v1.0.1');
+    b.plan({ arms: [armsUnder(first(b), 'fallback'), armsUnder(a2(b), 'restricted')], judge: [REFUSE('budget-exhausted', 'fixture: the W49 ledger')] });
+    await b.tick();
+    await b.tick({ now: NOW + HOUR });
+    setRelease(b, 'v1.0.2');   // a new release that brings a new build
+    for (let i = 2; i < 8 && (b.state() as R).weeks[WEEK].state !== 'confirmed'; i += 1) await b.tick({ now: NOW + i * HOUR });
+    const w = (b.state() as R).weeks[WEEK];
+    expect(w).toMatchObject({ state: 'confirmed', out: a2(b) });
+    expect(w.start_mode, 'no start mode recorded: the setup\'s').toBeUndefined();
+    expect(armsCalls(b)[1]!.argv, 'nothing passed').not.toContain('--start-mode');
+    expect(readFileSync(join(b.root, 'journal.log'), 'utf8')).toMatch(/step 0b starts under the setup's mode: the fallback start's evidence ran on build v1\.0\.1 \(Claude Code\), this node runs v1\.0\.2 \(Claude Code\)/);
+  });
+  it('M1: a row from before the build field (the W49 row) reads its build from its directory\'s pin; with no readable pin it is no evidence', async () => {
+    for (const [withPin, want] of [[true, 'fallback'], [false, undefined]] as Array<[boolean, string | undefined]>) {
+      const b = mkBox();
+      setRelease(b, 'v1.0.1');
+      if (withPin) pin(b, 'v1.0.1');
+      b.plan({ arms: [armsUnder(first(b), 'fallback'), {}], judge: [REFUSE('budget-exhausted', 'fixture: the W49 ledger')] });
+      await b.tick();
+      await b.tick({ now: NOW + HOUR });
+      const st = b.state() as R;
+      delete st.weeks[WEEK].build;   // as the row an older runner saved
+      writeFileSync(join(b.root, 'unattended.json'), JSON.stringify(st));
+      setReleaseOnly(b, 'v1.0.2');
+      writeFileSync(join(b.home, 'fixture-pilot'), JSON.stringify({ ...FIX_PILOT, 'deploy/history-quiz-single.mjs': '7'.repeat(64) }));
+      for (let i = 2; i < 8 && (b.state() as R).weeks[WEEK].state !== 'confirmed'; i += 1) await b.tick({ now: NOW + i * HOUR });
+      expect((b.state() as R).weeks[WEEK].start_mode, String(withPin)).toBe(want);
+    }
   });
 
   it('a new week after a week whose restricted start ran its arms under fallback starts under fallback; after a restricted one it does not', async () => {
     for (const [mode, want] of [['fallback', 'fallback'], ['restricted', null]] as Array<[string, string | null]>) {
       const b = mkBox();
       setRelease(b, 'v1.0.1');
+      pin(b, 'v1.0.1');   // fix round 1, M1: the build the evidence ran on, which the next week's build equals
       b.plan({ arms: [armsUnder(first(b), mode), {}] });
       for (let i = 0; i < 6 && (b.state() as R | null)?.weeks?.[WEEK]?.state !== 'confirmed'; i += 1) await b.tick({ now: NOW + i * HOUR });
       expect((b.state() as R).weeks[WEEK], mode).toMatchObject({ state: 'confirmed', settings_mode: mode });
@@ -1891,7 +1943,7 @@ describe('the runner acts on reopenOf: a closed week runs its fresh attempt in a
 });
 
 describe('startModeOf: the pure start mode, as a table (run 4809)', () => {
-  const done = (mode: unknown, extra: R = {}): R => ({ state: 'confirmed', arms_sha256: 'a'.repeat(64), settings_mode: mode, ...extra });
+  const done = (mode: unknown, extra: R = {}): R => ({ state: 'confirmed', arms_sha256: 'a'.repeat(64), settings_mode: mode, build: 'B', ...extra });
   const rows: Array<[string, R, string | null]> = [
     ['no weeks', {}, null],
     ['a restricted start whose arms ran under fallback', { '2026-W48': done('fallback') }, 'fallback'],
@@ -1905,7 +1957,18 @@ describe('startModeOf: the pure start mode, as a table (run 4809)', () => {
     ['a key that is no week is ignored', { 'junk': done('fallback') }, null],
     ['a row that is no object is ignored', { '2026-W48': 'x' }, null],
   ];
-  for (const [name, weeks, want] of rows) it(name, () => { expect(U.startModeOf({ weeks })).toBe(want); });
+  for (const [name, weeks, want] of rows) it(name, () => { expect(U.startModeOf({ weeks }, 'B')).toBe(want); });
+  // fix round 1, M1 (review 4824): the evidence holds for the build it ran on only
+  it('the evidence counts only on its own build: another build now, a build unmeasured on either side, starts under the setup\'s mode', () => {
+    const weeks = { '2026-W48': done('fallback') };
+    expect(U.startModeOf({ weeks }, 'B'), 'CONTROL').toBe('fallback');
+    expect(U.startModeOf({ weeks }, 'B2'), 'another build now').toBeNull();
+    expect(U.startModeOf({ weeks }, null), 'the build now unmeasured').toBeNull();
+    expect(U.startModeOf({ weeks: { '2026-W48': done('fallback', { build: null }) } }, 'B'), 'the evidence\'s build unrecorded').toBeNull();
+    expect(U.startModeOf({ weeks: { '2026-W48': done('fallback', { build: '' }) } }, ''), 'an empty build is no build').toBeNull();
+    expect(U.startModeOf({ weeks: { '2026-W48': done('fallback', { build: undefined }) } }, 'B', (t: R) => (t.out === undefined ? 'B' : null)), 'a reader given (the runner\'s reads the pin)').toBe('fallback');
+    expect(U.startEvidenceOf({ weeks }), 'the evidence is the attempt itself').toBe(weeks['2026-W48']);
+  });
   it('the start word is the driver\'s own', () => {
     expect(U.START_FALLBACK).toBe('fallback');
     expect(QS.START_MODES).toEqual(['fallback']);
@@ -1975,6 +2038,37 @@ describe('measuredPilotKeyOf: the pilot key as the driver measures it (stage B, 
     expect(b.calls('driver').filter((c) => c.argv[0] === 'arms').length).toBe(1);
     expect(readFileSync(join(b.root, 'journal.log'), 'utf8')).toMatch(/not reopened: the pilot key is unmeasured \(account roster-invalid\)/);
   });
+
+  // Fix round 1, F1 (review 4824): an attempt the driver refused before its first spawn holds neither its pin nor its account
+  // record, so the real measure above can never read a key for it (the week's account is `none`). It gets its one fresh attempt
+  // with no key compared, and no key is measured. The case above is the CONTROL: a pin and a record stand, so the key decides.
+  // Mutation row: drop reopenOf's keyless branch, and every case here stays closed.
+  for (const [name, word, mkdir] of [
+    ['an empty week folder, the store unreadable', 'store-unreadable', true],
+    ['the store unreadable, no folder', 'store-unreadable', false],
+    ['step 0b\'s card', 'quiz-unanswerable', false],
+    ['the skill\'s pin', 'skill-source-unmeasured', false],
+    ['the pilot files unmeasured', 'code-unmeasured', false],
+  ] as Array<[string, string, boolean]>) {
+    it(`F1: refused before any spawn (${name}): the next tick opens the one fresh attempt through the real measure, no key compared`, async () => {
+      const b = mkBox();
+      b.plan({ arms: [{ ...REFUSE(word), noRecord: true, mkdir }, {}] });
+      const real = { deps: { pilotKey: undefined } };
+      await b.tick(real);
+      expect((b.state() as R).weeks[WEEK]).toMatchObject({ state: 'failed', word, pilots: [{ release: null, pin: 'absent' }] });
+      expect(existsSync(join(b.root, 'weeks', WEEK, 'quiz')), 'fixture: neither the pin nor the record stands').toBe(false);
+      for (let i = 1; i < 6 && (b.state() as R).weeks[WEEK].state !== 'confirmed'; i += 1) await b.tick({ now: NOW + i * 3600_000, ...real });
+      const arms = b.calls('driver').filter((c) => c.argv[0] === 'arms');
+      expect(arms.map((c) => c.argv[c.argv.indexOf('--out') + 1]), 'the second arms ran on the fresh attempt').toEqual([join(b.root, 'weeks', WEEK), join(b.root, 'weeks', `${WEEK}.a2`)]);
+      const w = (b.state() as R).weeks[WEEK];
+      expect(w).toMatchObject({ state: 'confirmed', attempts: [{ word }] });
+      expect(w.pilots).toHaveLength(2);
+      expect(Object.hasOwn(w.pilots[1] as R, 'key'), 'no key was measured for it').toBe(false);
+      const journal = readFileSync(join(b.root, 'journal.log'), 'utf8');
+      expect(journal).toMatch(new RegExp(`reopened: attempt 2 of 2 in \\S+\\.a2, after ${word}, release \\S+; no key compared`));
+      expect(journal).not.toMatch(/pilot key is unmeasured/);
+    });
+  }
 });
 
 // ── run 3538: the week's account (the coordinator's rulings 2, 3 and 5 of 2026-11-23) ───────────────────────────────────
@@ -2255,5 +2349,49 @@ describe('run 4398: a week the driver ran under fallback shows the mode in the w
       await b.tick();
       expect((b.state() as R).weeks[WEEK].settings_mode, text).toBeNull();
     }
+  });
+});
+
+// ── run 4809, fix round 1, F2 (review 4824): every word the lane raises on is one a real runner path posts ───────────────
+describe('reachability: each word of the lane\'s blocked list is posted by a runner path, and the lane raises on that tick', () => {
+  /** The lane's verdict over the tick this runner posted last, read as the server stores it, late in that tick's own ISO week
+   *  (past the unattended run's grace), with nothing recorded and no item raised yet. */
+  const laneOn = (b: Box): R => {
+    const p = JSON.parse(b.calls('client').at(-1)!.stdin as string) as R;
+    const tick = { week: p.week, act: p.act, outcome: p.outcome, word: p.word, detail: p.detail, account: p.account, at: p.at };
+    const week = utcIsoWeek(p.at as number);
+    return { tick, verdict: quizLaneVerdict({
+      recordReady: true, now: week.start + 7 * DAY - 1, week: { key: week.key, start: week.start }, recordedAts: { ok: true, value: [] },
+      pendingWaits: { ok: true, value: false }, baseline: { ok: true, exists: false }, itemRaised: { ok: true, value: false },
+      status: { ok: true, value: tick as never },
+    }) as R };
+  };
+  const paths: Record<keyof typeof QUIZ_BLOCKED_WORDS, { box: () => Box; plan?: R; setup: boolean }> = {
+    // the setup act finds no account with room: it waits, unlatched, and posts its tick with no week
+    'no-room': { box: () => mkBox({ limits: { 'acct-a': null, 'acct-b': null, 'acct-c': null } }), setup: true },
+    // the roster names no eligible account: the setup act refuses, latched for the week, and posts no week
+    'no-account-admitted': { box: () => mkBox({ accounts: [] }), setup: true },
+    // the history store is not there: the headless act refuses, latched, and posts no week
+    'history-store-absent': { box: () => mkBox({ history: false }), setup: true },
+    // the driver cannot open the store at the week's arms, before its --out: the week's own tick
+    'store-unreadable': { box: () => mkBox(), plan: { arms: [{ ...REFUSE('store-unreadable'), noRecord: true }] }, setup: false },
+  };
+  it('the paths cover the lane\'s list exactly', () => {
+    expect(Object.keys(paths).sort()).toEqual(Object.keys(QUIZ_BLOCKED_WORDS).sort());
+  });
+  for (const [word, p] of Object.entries(paths)) {
+    it(`${word}: the runner posts it, and the lane raises the week's item`, async () => {
+      const b = p.box();
+      if (p.plan !== undefined) b.plan(p.plan);
+      await b.tick();
+      const { tick, verdict } = laneOn(b);
+      expect(tick.word, JSON.stringify(tick)).toBe(word);
+      expect(tick.week === null, 'a setup act\'s tick has no week').toBe(p.setup);
+      if (p.setup) expect(QUIZ_SETUP_ACTS as readonly string[]).toContain(tick.act);
+      expect(verdict.kind, JSON.stringify(verdict)).toBe('raise');
+    });
+  }
+  it('the lane\'s setup acts are the runner\'s own', () => {
+    expect([...QUIZ_SETUP_ACTS]).toEqual([...(U.SETUP_ACTS as string[])]);
   });
 });

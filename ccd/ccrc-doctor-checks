@@ -1068,7 +1068,7 @@ _check_services() {
           # landing order wave 3b: the conflict radar, silent when stopped - its files age in place, and a coordinator sends sync and order mail without a measured conflict.
           ccd-land-probe.timer) why="no open PR is measured for a conflict with the base or with another PR, and the base's required checks go unread" ;;
           # Overlord W1a: the weekly replay quiz, silent when stopped - `_check_quiz-weekly` reads what its runner recorded, but a record that stops changing is that check's starved arm after two of the timer's periods with no run in flight (run 3508).
-          ccd-quiz-weekly.timer) why="the weekly replay quiz is not run, recorded or confirmed, so no W1a lane can get its baseline and the weekly item is raised for the operator" ;;
+          ccd-quiz-weekly.timer) why="the weekly replay quiz is not run, recorded or confirmed, so no W1a lane can get its baseline, and the coordinator is told" ;;
           # W4a Task 9: the server box's update watchdog. Silent when stopped —
           # it acts only on the day a self-update dies mid-install, and on that
           # day nothing else is left on the box to measure the update.

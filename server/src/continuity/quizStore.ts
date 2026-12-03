@@ -200,9 +200,9 @@ export function quizRecordedAts(db: DatabaseSync): { ok: true; value: number[] }
  *  read; null when none is, or why the read failed. */
 export function quizLatestConfirmed(db: DatabaseSync): { ok: true; value: QuizConfirmedRun | null } | { ok: false; detail: string } {
   try {
-    const r = db.prepare("SELECT id, reportSha, baseline, COALESCE(ruledAt, recordedAt) AS at FROM continuity_quiz_runs WHERE state = 'confirmed' "
-      + 'ORDER BY at DESC, id DESC LIMIT 1').get() as { id: number; reportSha: string; baseline: number; at: number } | undefined;
-    return { ok: true, value: r === undefined ? null : { id: r.id, reportSha: r.reportSha, baseline: r.baseline === 1, at: r.at } };
+    const r = db.prepare("SELECT id, reportSha, baseline, recordedAt, COALESCE(ruledAt, recordedAt) AS at FROM continuity_quiz_runs WHERE state = 'confirmed' "
+      + 'ORDER BY at DESC, id DESC LIMIT 1').get() as { id: number; reportSha: string; baseline: number; recordedAt: number; at: number } | undefined;
+    return { ok: true, value: r === undefined ? null : { id: r.id, reportSha: r.reportSha, baseline: r.baseline === 1, at: r.at, recordedAt: r.recordedAt } };
   } catch (e) {
     return { ok: false, detail: e instanceof Error ? e.message : String(e) };
   }

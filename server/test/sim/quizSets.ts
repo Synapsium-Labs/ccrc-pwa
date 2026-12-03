@@ -349,15 +349,36 @@ const QUIZ_LANE_SET: MutantSet<Quiz> = {
     { id: 'L13', old: 'f.now < f.week.start + QUIZ_UNATTENDED_GRACE_DAYS * QUIZ_DAY_MS', new: 'f.now < f.week.start' },
     // Run 4809: an item is raised only on this week's tick whose word says the runner is physically blocked.
     { id: 'L14', old: ' || !f.status.ok)', new: ')' },
-    { id: 'L15', old: 'tick.week !== f.week.key || ', new: '' },
+    { id: 'L15', old: '(tick.week !== f.week.key && !setupTick) || ', new: '' },
     { id: 'L16', old: ' || !isQuizBlockedWord(tick.word)', new: '' },
     { id: 'L17', old: 'tick === null || ', new: '' },
+    // Run 4809 F2: a setup act's tick (no week) counts for this week only inside it, and only for a setup act.
+    { id: 'L18', old: ' && f.week.start <= tick.at && tick.at < f.week.start + 7 * QUIZ_DAY_MS', new: '' },
+    { id: 'L19', old: 'f.week.start <= tick.at', new: 'f.week.start < tick.at' },
+    { id: 'L20', old: 'tick.at < f.week.start + 7 * QUIZ_DAY_MS', new: 'tick.at <= f.week.start + 7 * QUIZ_DAY_MS' },
+    { id: 'L21', old: '(QUIZ_SETUP_ACTS as readonly string[]).includes(tick.act)', new: 'true' },
+    { id: 'L22', old: 'tick !== null && tick.week === null && ', new: 'tick !== null && ' },
+    { id: 'L23', old: 'setup: latched }', new: 'setup: false }' },
+    // ask 973: only a refused setup tick is latched for its week; a waiting one is retried, so its item keeps the retry words
+    { id: 'L24', old: "setupTick && tick.outcome === 'refused'", new: 'setupTick' },
+    // Run 4809 M3 and M6: a run settles its own week's items and earlier, never a later week's; a blocked item ends with its week.
+    { id: 'S1', old: 'itemWeek !== null && itemWeek <= runWeek', new: 'itemWeek !== null' },
+    { id: 'S2', old: 'utcIsoWeek(latest.recordedAt).key', new: 'utcIsoWeek(latest.at).key' },
+    { id: 'S3', old: 'itemWeek < nowWeekKey', new: 'itemWeek <= nowWeekKey' },
+    { id: 'S4', old: 'QUIZ_BLOCKED_TITLE_RE.test(i.title) && ', new: '' },
+    { id: 'S5', old: 'i.raisedAt <= latest.at && ', new: '' },
+    { id: 'S6', old: "i.raisedBy !== 'ccrc' || ", new: '' },
   ],
   suite(m): Record<string, SuiteCase> {
     const tick = (over: Record<string, unknown> = {}): Facts['status'] => ({ ok: true, value: {
       week: '2026-W47', act: 'arms', outcome: 'waiting', word: 'no-room', detail: 'every lane is at its weekly cap', account: null, at: MON + 4 * DAY, ...over,
     } as never });
-    const blocked = { word: 'no-room' as const, detail: 'every lane is at its weekly cap' };
+    const blocked = { word: 'no-room' as const, detail: 'every lane is at its weekly cap', setup: false };
+    const setupTick = (over: Record<string, unknown> = {}): Facts['status'] => tick({ week: null, act: 'headless', outcome: 'refused', word: 'history-store-absent', ...over });
+    type Open = Parameters<Quiz['quizItemsToSettle']>[0][number];
+    const item = (id: number, over: Partial<Open> = {}): Open => ({ id, title: m.quizBlockedTitle('2026-W47'), raisedBy: 'ccrc', raisedAt: MON + DAY, ...over });
+    const run = { id: 7, reportSha: 'ab'.repeat(32), baseline: false, at: MON + 2 * DAY, recordedAt: MON + 2 * DAY };
+    const ids = (moves: readonly { id: number }[]) => moves.map((x) => x.id);
     const facts = (over: Partial<Facts> = {}): Facts => ({
       recordReady: true, now: MON + 4 * DAY, week: { key: '2026-W47', start: MON }, recordedAts: { ok: true, value: [] }, pendingWaits: { ok: true, value: false },
       baseline: { ok: true, exists: false },
@@ -396,6 +417,48 @@ const QUIZ_LANE_SET: MutantSet<Quiz> = {
       'held inside the unattended run\'s grace, raised at its end': () => {
         expect(m.quizLaneVerdict(facts({ now: MON + 3 * DAY - 1 }))).toEqual({ kind: 'hold', why: 'unattended-grace' });
         expect(m.quizLaneVerdict(facts({ now: MON + 3 * DAY })).kind).toBe('raise');
+      },
+      'a setup act\'s week-null tick inside this week raises, as a closed week': () => {
+        const v = m.quizLaneVerdict(facts({ status: setupTick() }));
+        expect(v).toEqual({ kind: 'raise', item: m.quizBlockedItemText('2026-W47', { word: 'history-store-absent', detail: 'every lane is at its weekly cap', setup: true }, false) });
+        expect(v.kind === 'raise' && v.item.why).toMatch(/this week is closed/);
+        for (const act of m.QUIZ_SETUP_ACTS) expect(m.quizLaneVerdict(facts({ status: setupTick({ act }) })).kind, act).toBe('raise');
+      },
+      'a waiting setup tick (no-room at setup) raises with the retry words, not as a closed week': () => {
+        const v = m.quizLaneVerdict(facts({ status: setupTick({ act: 'setup', outcome: 'waiting', word: 'no-room' }) }));
+        expect(v).toEqual({ kind: 'raise', item: m.quizBlockedItemText('2026-W47', blocked, false) });
+      },
+      'a week-keyed tick is not a setup tick': () => {
+        const v = m.quizLaneVerdict(facts({ status: tick({ act: 'setup' }) }));
+        expect(v).toEqual({ kind: 'raise', item: m.quizBlockedItemText('2026-W47', blocked, false) });
+      },
+      'a setup tick counts from the week\'s first ms to its last': () => {
+        expect(m.quizLaneVerdict(facts({ status: setupTick({ at: MON }) })).kind).toBe('raise');
+        expect(m.quizLaneVerdict(facts({ status: setupTick({ at: MON - 1 }) }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+        expect(m.quizLaneVerdict(facts({ status: setupTick({ at: MON + 7 * DAY - 1 }) })).kind).toBe('raise');
+        expect(m.quizLaneVerdict(facts({ status: setupTick({ at: MON + 7 * DAY }) }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+      },
+      'a week-null tick of another act holds, and so does a setup act\'s tick keyed to another week': () => {
+        expect(m.quizLaneVerdict(facts({ status: setupTick({ act: 'arms' }) }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+        expect(m.quizLaneVerdict(facts({ status: setupTick({ week: '2026-W46' }) }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+      },
+      'a run settles the items of its own week and earlier, never a later week\'s, whenever it was ruled': () => {
+        const late = { ...run, at: MON + 9 * DAY };      // recorded in W47, ruled in W48
+        const open = [item(1), item(2, { title: m.quizBlockedTitle('2026-W48'), raisedAt: MON + 8 * DAY }), item(3, { title: m.quizBlockedTitle('2026-W46'), raisedAt: MON })];
+        expect(ids(m.quizItemsToSettle(open, late, '2026-W48'))).toEqual([1, 3]);
+        expect(m.quizItemsToSettle([item(1)], run, '2026-W47')[0]!.note).toContain('run 7');
+      },
+      'a settle needs the item raised at or before the run, and by ccrc': () => {
+        expect(ids(m.quizItemsToSettle([item(1, { raisedAt: MON + 2 * DAY + 1 })], run, '2026-W47'))).toEqual([]);
+        expect(ids(m.quizItemsToSettle([item(1, { raisedBy: 'coordinator' })], run, '2026-W47'))).toEqual([]);
+        expect(ids(m.quizItemsToSettle([item(1, { raisedBy: 'coordinator', title: m.quizBlockedTitle('2026-W46') })], null, '2026-W47'))).toEqual([]);
+      },
+      'a blocked item ends with its week, run or no run; this week\'s and the older titles stay': () => {
+        const open = [item(1, { title: m.quizBlockedTitle('2026-W46') }), item(2), item(3, { title: 'Run this week\'s replay quiz (2026-W46)' })];
+        const moves = m.quizItemsToSettle(open, null, '2026-W47');
+        expect(ids(moves)).toEqual([1]);
+        expect(moves[0]!.note).toMatch(/week ended/);
+        expect(ids(m.quizItemsToSettle(open, null, '2026-W46'))).toEqual([]);
       },
     };
   },

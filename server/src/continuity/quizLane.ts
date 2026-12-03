@@ -7,7 +7,8 @@
 // weekly timer runs it (`deploy/history-quiz-unattended.mjs`, run 3212), never this lane. Since run 4809 the lane's effects
 // are two, both through the ledger's existing server moves (actor `ccrc`): it raises one operator item a week, and only when
 // the unattended run's last tick of the week says it is physically blocked (`QUIZ_BLOCKED_WORDS`), the item naming what
-// blocks it; and it settles every open quiz item raised before the newest confirmed run, citing that run. It runs no
+// blocks it; and it settles the open quiz items a confirmed run made moot (citing that run) and every blocked item of a week
+// that has ended, with or without a confirmed run. It runs no
 // process, reads no history file, writes no marker and records no run: `continuity-quiz-lane.test.ts` pins its imports.
 // While the record path is absent (`QUIZ_RECORD_READY`, ask 434) it raises nothing.
 import type { RaiseItemInput } from '../coord/ledgersStore.js';
@@ -75,18 +76,18 @@ export function runQuizLane(port: QuizLanePort, now: number, log: (line: string)
   return { kind: 'raised', id, title, settled };
 }
 
-/** Run 4809: settles every open quiz item raised before the newest confirmed run (`quizItemsToSettle`), citing that run, so the
- *  first confirmed baseline closes the "run the quiz" items standing. A read that failed settles nothing and logs once. */
+/** Run 4809: settles every open quiz item a confirmed run made moot (`quizItemsToSettle`), citing that run, so the first
+ *  confirmed baseline closes the "run the quiz" items standing, and every blocked item of a week that has ended, with or without
+ *  a confirmed run. A read that failed settles nothing and logs once. */
 function settleQuizItems(port: QuizLanePort, now: number, log: (line: string) => void): readonly number[] {
   const latest = port.latestConfirmed();
-  if (latest.ok && latest.value === null) return [];
   const open = port.openItems(now);
   if (!latest.ok || !open.ok) {
     const failed = ([['newest confirmed run', latest], ['open items', open]] as const).flatMap(([what, r]) => (r.ok ? [] : [`${what}: ${r.detail}`]));
     log(`ccrc-server: the quiz lane settled nothing: a read failed (${failed.join('; ')})`);
     return [];
   }
-  const moves = quizItemsToSettle(open.value, latest.value);
+  const moves = quizItemsToSettle(open.value, latest.value, utcIsoWeek(now).key);
   for (const m of moves) port.settle(m.id, m.note, now);
   return moves.map((m) => m.id);
 }

@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
 import {
-  QUIZ_BLOCKED_WORDS, QUIZ_ITEM_PROGRAMME, QUIZ_RECORD_READY, QUIZ_UNATTENDED_GRACE_DAYS, isQuizBlockedWord, isQuizItemTitle,
+  QUIZ_BLOCKED_WORDS, QUIZ_ITEM_PROGRAMME, QUIZ_RECORD_READY, QUIZ_SETUP_ACTS, QUIZ_UNATTENDED_GRACE_DAYS, isQuizBlockedWord, isQuizItemTitle,
   quizBlockedItemText, quizBlockedTitle, quizItemsToSettle, quizLaneVerdict, type QuizBlockedWord, type QuizConfirmedRun, type QuizLaneFacts,
 } from '../src/continuity/quiz.js';
 import { utcIsoWeek } from '../src/time/rules.js';
@@ -42,6 +42,10 @@ const BLOCKED_WORDS = Object.keys(QUIZ_BLOCKED_WORDS) as QuizBlockedWord[];
 
 const tickOf = (over: Partial<LaneArmQuizTick> = {}): LaneArmQuizTick => ({
   week: W47, act: 'tick', outcome: 'waiting', word: 'no-room', detail: 'every account is at 95%', account: null, at: MON + 3 * DAY, ...over,
+});
+/** A tick as the runner writes a latched setup refusal: no week of its own, a setup act, `refused`, this week's time. */
+const setupTickOf = (over: Partial<LaneArmQuizTick> = {}): LaneArmQuizTick => tickOf({
+  week: null, act: 'headless', outcome: 'refused', word: 'history-store-absent', detail: 'no history store', at: MON + 3 * DAY, ...over,
 });
 const facts = (over: Partial<QuizLaneFacts> = {}): QuizLaneFacts => ({
   recordReady: true, now: MON + 4 * DAY, week: utcIsoWeek(MON + DAY), recordedAts: { ok: true, value: [] }, pendingWaits: { ok: true, value: false },
@@ -74,7 +78,7 @@ describe('quizLaneVerdict (L1)', () => {
 
   it('a blocked word of this week raises the blocked item, titled by quizBlockedTitle', () => {
     const v = quizLaneVerdict(blockedFacts());
-    expect(v).toEqual({ kind: 'raise', item: quizBlockedItemText(W47, { word: 'no-room', detail: 'every account is at 95%' }, false, false) });
+    expect(v).toEqual({ kind: 'raise', item: quizBlockedItemText(W47, { word: 'no-room', detail: 'every account is at 95%', setup: false }, false, false) });
     expect(raisedItem(v).title).toBe(quizBlockedTitle(W47));
     expect(quizBlockedTitle(W47)).toBe('The weekly replay quiz is blocked (2026-W47)');
   });
@@ -99,6 +103,60 @@ describe('quizLaneVerdict (L1)', () => {
   it('a blocked word on last week\'s tick holds not-blocked', () => {
     expect(quizLaneVerdict(facts({ status: { ok: true, value: tickOf({ week: W46 }) } }))).toEqual({ kind: 'hold', why: 'not-blocked' });
     expect(quizLaneVerdict(facts({ status: { ok: true, value: tickOf({ week: null }) } }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+  });
+
+  // F2: the runner's setup acts post a tick with no week, and latch history-store-absent (headless) and a setup-time
+  // no-account-admitted (setup) for the rest of that ISO week; they must be reachable.
+  it('a latched headless refusal (history-store-absent, no week) of this week raises, saying this week is closed', () => {
+    const v = quizLaneVerdict(facts({ status: { ok: true, value: setupTickOf() } }));
+    const item = raisedItem(v);
+    expect(item).toEqual(quizBlockedItemText(W47, { word: 'history-store-absent', detail: 'no history store', setup: true }, false, false));
+    expect(item.why).toContain(QUIZ_BLOCKED_WORDS['history-store-absent']);
+    expect(item.why).toMatch(/this week is closed/);
+  });
+
+  it('a setup-time no-account-admitted refusal (act setup, no week) of this week raises, saying this week is closed', () => {
+    const v = quizLaneVerdict(facts({ status: { ok: true, value: setupTickOf({ act: 'setup', word: 'no-account-admitted', detail: null }) } }));
+    expect(raisedItem(v).why).toMatch(/this week is closed/);
+    expect(raisedItem(v).why).toContain(QUIZ_BLOCKED_WORDS['no-account-admitted']);
+  });
+
+  // the runner latches a setup act's refusal only (setup_refused); a waiting one (no-room before the setup has an account) is
+  // retried every tick, so its item never says the week is closed
+  it('a waiting setup tick (no-room at setup, no week) raises with the retry words, never that this week is closed', () => {
+    const v = quizLaneVerdict(facts({ status: { ok: true, value: setupTickOf({ act: 'setup', outcome: 'waiting', word: 'no-room', detail: null }) } }));
+    const item = raisedItem(v);
+    expect(item).toEqual(quizBlockedItemText(W47, { word: 'no-room', detail: null, setup: false }, false, false));
+    expect(item.why).toMatch(/retries every six hours on its own/);
+    expect(item.why).not.toMatch(/this week is closed/);
+  });
+
+  it('QUIZ_SETUP_ACTS is the runner\'s five setup acts, frozen; each one raises', () => {
+    expect([...QUIZ_SETUP_ACTS]).toEqual(['setup', 'source', 'freeze', 'marker', 'headless']);
+    expect(Object.isFrozen(QUIZ_SETUP_ACTS)).toBe(true);
+    for (const act of QUIZ_SETUP_ACTS) {
+      expect(quizLaneVerdict(facts({ status: { ok: true, value: setupTickOf({ act }) } })).kind, act).toBe('raise');
+    }
+  });
+
+  it('a setup tick counts only inside this week: its first ms counts, the ms before and the next week\'s first do not', () => {
+    const at = (t: number) => quizLaneVerdict(facts({ status: { ok: true, value: setupTickOf({ at: t }) } }));
+    expect(at(MON).kind).toBe('raise');
+    expect(at(MON - 1)).toEqual({ kind: 'hold', why: 'not-blocked' });
+    expect(at(MON + 7 * DAY - 1).kind).toBe('raise');
+    expect(at(MON + 7 * DAY)).toEqual({ kind: 'hold', why: 'not-blocked' });
+  });
+
+  it('a setup tick from last week, a week-null tick of another act, and a week-keyed tick of another week hold not-blocked', () => {
+    expect(quizLaneVerdict(facts({ status: { ok: true, value: setupTickOf({ at: MON - 3 * DAY }) } }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+    expect(quizLaneVerdict(facts({ status: { ok: true, value: setupTickOf({ act: 'arms' }) } }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+    expect(quizLaneVerdict(facts({ status: { ok: true, value: setupTickOf({ week: W46 }) } }))).toEqual({ kind: 'hold', why: 'not-blocked' });
+  });
+
+  it('a week-keyed tick of this week is not a setup tick, whatever its act', () => {
+    const item = raisedItem(quizLaneVerdict(facts({ status: { ok: true, value: tickOf({ act: 'setup' }) } })));
+    expect(item.why).not.toMatch(/this week is closed/);
+    expect(item).toEqual(quizBlockedItemText(W47, { word: 'no-room', detail: 'every account is at 95%', setup: false }, false, false));
   });
 
   it('no tick yet holds not-blocked', () => {
@@ -155,7 +213,7 @@ describe('the blocked item says what blocks the run, never that the operator sho
   for (const word of BLOCKED_WORDS) {
     for (const [baseline, waits] of [[false, false], [true, false], [false, true], [true, true]] as const) {
       it(`${word}: fits the item's bounds and asks for no hand run (baseline recorded: ${String(baseline)}, a run waits: ${String(waits)})`, () => {
-        const t = quizBlockedItemText(W47, { word, detail: 'the runner\'s detail' }, baseline, waits);
+        const t = quizBlockedItemText(W47, { word, detail: 'the runner\'s detail', setup: false }, baseline, waits);
         expect(t.title).toBe(quizBlockedTitle(W47));
         expect(t.title.length).toBeLessThanOrEqual(ITEM_TITLE_MAX);
         expect(t.why.length).toBeLessThanOrEqual(ITEM_TEXT_MAX);
@@ -175,10 +233,67 @@ describe('the blocked item says what blocks the run, never that the operator sho
   }
 
   it('a tick with no detail leaves no empty parentheses', () => {
-    const t = quizBlockedItemText(W47, { word: 'history-store-absent', detail: null }, false);
+    const t = quizBlockedItemText(W47, { word: 'history-store-absent', detail: null, setup: false }, false);
     expect(t.why).toContain(`${QUIZ_BLOCKED_WORDS['history-store-absent']}.`);
     expect(t.why).not.toContain('()');
+    const s = quizBlockedItemText(W47, { word: 'history-store-absent', detail: null, setup: true }, false);
+    expect(s.why).toContain(`${QUIZ_BLOCKED_WORDS['history-store-absent']}.`);
+    expect(s.why).not.toContain('()');
   });
+
+  // F2 wording: a setup tick closes the week; nothing then retries or resumes it.
+  for (const word of BLOCKED_WORDS) {
+    for (const [baseline, waits] of [[false, false], [true, true]] as const) {
+      it(`${word}, a setup tick: this week is closed, the next starts by itself; no retry or resume promised (baseline ${String(baseline)}, waits ${String(waits)})`, () => {
+        const t = quizBlockedItemText(W47, { word, detail: 'the runner\'s detail', setup: true }, baseline, waits);
+        expect(t.title).toBe(quizBlockedTitle(W47));
+        expect(t.why.length).toBeLessThanOrEqual(ITEM_TEXT_MAX);
+        expect(t.how.length).toBeLessThanOrEqual(ITEM_STEPS_MAX);
+        for (const step of t.how) expect(step.length).toBeLessThanOrEqual(ITEM_TEXT_MAX);
+        const all = [t.title, t.why, ...t.how].join('\n');
+        for (const re of FORBIDDEN) expect(all).not.toMatch(re);
+        expect(t.why).toContain(QUIZ_BLOCKED_WORDS[word]);
+        expect(t.why).toContain('(the runner\'s detail)');
+        expect(t.why).toContain('ccd-quiz-weekly.timer');
+        expect(t.why).toMatch(/setup stopped on this for the rest of this ISO week/);
+        expect(t.why).toMatch(/this week is closed/);
+        expect(t.why).toMatch(/next week starts by itself once this clears/);
+        expect(t.why).toMatch(/nothing else waits on you/);
+        expect(t.why).not.toMatch(/retries every six hours/);
+        expect(t.why).not.toMatch(/resumes by itself/);
+        expect(t.how.join('\n')).toMatch(/closes itself once a run is confirmed or the week ends/);
+        expect(t.why).toContain(baseline ? 'The baseline is recorded' : 'No baseline is recorded yet');
+      });
+    }
+  }
+
+  it('no-room says it retries on its own, a started week stays on its account, an unstarted week may start on another; no imperative to switch a lane on', () => {
+    const t = quizBlockedItemText(W47, { word: 'no-room', detail: null, setup: false }, false);
+    expect(t.why).toMatch(/retries every six hours on its own/);
+    expect(t.why).toMatch(/already started stays on its own account and resumes when that account has room/);
+    expect(t.why).toMatch(/has not started yet starts on any account the quiz may use that has room/);
+    const how = t.how.join('\n');
+    expect(how).not.toContain('To clear it sooner, switch on');
+    expect(how).toMatch(/account the week runs on has room/);
+    expect(how).toMatch(/not started yet can also start on another account the quiz may use \(an upstream or generated lane, not hidden, switched on\)/);
+  });
+
+  it('no-account-admitted retries every six hours on its own and resumes once one roster account is eligible', () => {
+    const t = quizBlockedItemText(W47, { word: 'no-account-admitted', detail: null, setup: false }, false);
+    expect(t.why).toMatch(/retries every six hours on its own and resumes once one roster account is eligible/);
+  });
+
+  for (const word of ['store-unreadable', 'history-store-absent'] as const) {
+    // ask 973 with F1: both paths named, the one fresh attempt only for an attempt that ran nothing; never that this week resumes
+    it(`${word}: names both paths (a first attempt that ran nothing tries once more; else closed until a new build or release), the next week starts by itself; never that this week resumes`, () => {
+      const t = quizBlockedItemText(W47, { word, detail: null, setup: false }, false);
+      expect(t.why).toMatch(/If this week's first attempt stopped on this before it ran anything, the run tries once more on its own; /);
+      expect(t.why).toMatch(/otherwise this week stays closed unless a new build or release changes what it runs/);
+      expect(t.why).toMatch(/next week starts by itself once the store reads again/);
+      expect(t.why).not.toMatch(/resumes by itself/);
+      expect(t.why).not.toMatch(/retries every six hours/);
+    });
+  }
 });
 
 describe('isQuizItemTitle: the new title and the two older ones', () => {
@@ -192,35 +307,63 @@ describe('isQuizItemTitle: the new title and the two older ones', () => {
 });
 
 describe('quizItemsToSettle (L1)', () => {
-  const RUN: QuizConfirmedRun = { id: 7, reportSha: 'abcdef0123456789'.repeat(4), baseline: false, at: MON + 2 * DAY };
+  const RUN: QuizConfirmedRun = { id: 7, reportSha: 'abcdef0123456789'.repeat(4), baseline: false, at: MON + 2 * DAY, recordedAt: MON + 2 * DAY };
   const item = (id: number, over: Partial<{ title: string; raisedBy: string; raisedAt: number }> = {}) =>
     ({ id, title: quizBlockedTitle(W47), raisedBy: 'ccrc', raisedAt: MON + DAY, ...over });
   const OLD = `Run this week's replay quiz (${W46})`;
   const OLD_BASE = `Run this week's replay quiz: the baseline (${W46})`;
+  const W48 = '2026-W48';
 
-  it('no confirmed run settles nothing', () => {
-    expect(quizItemsToSettle([item(1), item(2, { title: OLD })], null)).toEqual([]);
+  it('no confirmed run settles no item of this week', () => {
+    expect(quizItemsToSettle([item(1), item(2, { title: OLD })], null, W47)).toEqual([]);
   });
 
   it('settles old-title and new-title open ccrc items raised at or before the run', () => {
     const open = [item(1), item(2, { title: OLD }), item(3, { title: OLD_BASE }), item(4, { raisedAt: RUN.at })];
-    expect(quizItemsToSettle(open, RUN).map((m) => m.id)).toEqual([1, 2, 3, 4]);
+    expect(quizItemsToSettle(open, RUN, W47).map((m) => m.id)).toEqual([1, 2, 3, 4]);
   });
 
   it('does not settle an item raised after the run, by another actor, or under another title', () => {
     const open = [item(1, { raisedAt: RUN.at + 1 }), item(2, { raisedBy: 'coordinator' }), item(3, { title: 'Something else' }), item(4)];
-    expect(quizItemsToSettle(open, RUN).map((m) => m.id)).toEqual([4]);
+    expect(quizItemsToSettle(open, RUN, W47).map((m) => m.id)).toEqual([4]);
   });
 
   it('the note cites the run id and the 12-char sha prefix, and says "is the baseline" only for the baseline', () => {
-    const [plain] = quizItemsToSettle([item(1)], RUN);
+    const [plain] = quizItemsToSettle([item(1)], RUN, W47);
     expect(plain!.note).toContain('run 7');
     expect(plain!.note).toContain(`report sha ${RUN.reportSha.slice(0, 12)})`);
     expect(plain!.note).not.toContain(RUN.reportSha.slice(0, 13));
     expect(plain!.note).not.toContain('is the baseline');
-    const [base] = quizItemsToSettle([item(1)], { ...RUN, baseline: true });
+    const [base] = quizItemsToSettle([item(1)], { ...RUN, baseline: true }, W47);
     expect(base!.note).toContain('run 7');
     expect(base!.note).toContain('is the baseline');
+  });
+
+  // M3: a run settles an item of its own week or an earlier one, never a later week's, even one raised before the run was ruled.
+  it('M3: a run recorded in week N settles an item of week N, not an item of week N+1 raised before the run was ruled', () => {
+    const run: QuizConfirmedRun = { ...RUN, recordedAt: MON + 2 * DAY, at: MON + 9 * DAY };   // ruled a week after it was recorded
+    const open = [item(1), item(2, { title: quizBlockedTitle(W48), raisedAt: MON + 8 * DAY }), item(3, { title: `Run this week's replay quiz (${W48})`, raisedAt: MON + 8 * DAY })];
+    expect(quizItemsToSettle(open, run, W48).map((m) => m.id)).toEqual([1]);
+  });
+
+  // M6: a blocked item belongs to its week; it closes when the week ends, whether or not a run was confirmed.
+  it('M6: last week\'s blocked item settles with the week-ended note when no run is confirmed; this week\'s stays; an old-title item is not settled by it', () => {
+    const open = [item(1, { title: quizBlockedTitle(W46) }), item(2), item(3, { title: OLD }), item(4, { title: quizBlockedTitle(W46), raisedBy: 'coordinator' })];
+    const moves = quizItemsToSettle(open, null, W47);
+    expect(moves.map((m) => m.id)).toEqual([1]);
+    expect(moves[0]!.note).toContain(W46);
+    expect(moves[0]!.note).toMatch(/week ended/);
+    expect(moves[0]!.note).toMatch(/block belonged to it/);
+    expect(moves[0]!.note).toMatch(/next week's run starts by itself/);
+  });
+
+  it('M6: with a confirmed run too, each item settles once and the confirmed-run note wins', () => {
+    const open = [item(1, { title: quizBlockedTitle(W46), raisedAt: MON - 3 * DAY }), item(2, { title: quizBlockedTitle(W46), raisedAt: MON + 3 * DAY })];
+    const moves = quizItemsToSettle(open, RUN, W47);
+    expect(moves.map((m) => m.id)).toEqual([1, 2]);
+    expect(moves[0]!.note).toContain('run 7');
+    expect(moves[1]!.note).toMatch(/week ended/);       // raised after the run (a week-W46 item is not the run's to close): the week-ended note
+    expect(moves[1]!.note).not.toContain('run 7');
   });
 });
 
@@ -236,14 +379,15 @@ const postTick = (coord: CoordStore, over: Partial<LaneArmQuizTick> = {}): void 
   if (!ok) throw new Error('status write failed');
 };
 /** Records a run (pending), and rules on it unless `rule` is null: a confirmed run is the baseline when it is the first. */
-const recordRun = (coord: CoordStore, at: number, sha = 'a', rule: 'confirm' | 'discard' | null = 'confirm'): void => {
+const recordRun = (coord: CoordStore, at: number, sha = 'a', rule: 'confirm' | 'discard' | null = 'confirm', ruledAt = at): number => {
   const r = insertQuizRun(coord.db, { recordedBy: 'operator', recordedAt: at, report: {
     measuredAt: at, reportSha: SHA(sha), questionsSha: SHA('b'), questions: 40, families: 6, score: 0.7, lo: 0.6, hi: 0.8,
     judgeModel: 'judge-a', ccrcRelease: 'v1', claudeBuilds: ['2.1.0'], steerArmed: 'no', agentsOnArmed: 'no',
   }, extra: { answered: 40, correct: 28, runFailed: 0, absent: 0, arm: 'treatment', settingsMode: 'restricted', pilot: 'skipped-by-ruling', ci: 95, method: 'percentile', bootstrapB: 10000,
       inputs: { setup_sha256: '1'.repeat(64), frozen_sha256: '2'.repeat(64), arms_summary_sha256: '3'.repeat(64), judged_sha256: '4'.repeat(64) } } });
   if (!r.ok) throw new Error('insert failed');
-  if (rule !== null) ruleQuizRun(coord.db, { id: r.id, action: rule, at, by: 'device-a' }, (lane) => coord.laneArmSetting(lane));
+  if (rule !== null) ruleQuizRun(coord.db, { id: r.id, action: rule, at: ruledAt, by: 'device-a' }, (lane) => coord.laneArmSetting(lane));
+  return r.id;
 };
 const quizItems = (coord: CoordStore) => coord.itemsFor(QUIZ_ITEM_PROGRAMME, MON + 30 * DAY).open;
 /** Raises an item as an older lane did (or a newer one), under an exact title. */
@@ -275,14 +419,32 @@ describe('the lane over the store', () => {
     expect(items[0]!.why).toContain(QUIZ_BLOCKED_WORDS['no-room']);
   });
 
+  it('a latched setup refusal (no week, act headless or setup) of this week raises through the store, closed-this-week wording', () => {
+    for (const over of [{}, { act: 'setup', word: 'no-account-admitted', detail: null }] as Partial<LaneArmQuizTick>[]) {
+      const { coord, port } = setup();
+      postTick(coord, setupTickOf(over));
+      expect(port.status()).toMatchObject({ ok: true, value: { week: null, outcome: 'refused' } });
+      expect(runQuizLane(port, MON + 4 * DAY, () => {})).toMatchObject({ kind: 'raised', title: quizBlockedTitle(W47) });
+      expect(quizItems(coord)[0]!.why).toMatch(/this week is closed/);
+    }
+  });
+
+  it('a setup refusal of last week does not raise this week', () => {
+    const { coord, port } = setup();
+    postTick(coord, setupTickOf({ at: MON - 2 * DAY }));
+    expect(runQuizLane(port, MON + 4 * DAY, () => {})).toEqual({ kind: 'hold', why: 'not-blocked', settled: [] });
+  });
+
   it('the next week raises once more when its own tick is blocked; last week\'s tick does not carry over', () => {
     const { coord, port } = setup();
     postTick(coord);
     runQuizLane(port, MON + 4 * DAY, () => {});
-    expect(runQuizLane(port, MON + 11 * DAY, () => {})).toEqual({ kind: 'hold', why: 'not-blocked', settled: [] });
+    // the week turned: last week's blocked item closes (M6), and its tick does not carry over
+    const [first] = quizItems(coord);
+    expect(runQuizLane(port, MON + 11 * DAY, () => {})).toEqual({ kind: 'hold', why: 'not-blocked', settled: [first!.id] });
     postTick(coord, { week: '2026-W48', at: MON + 10 * DAY });
-    expect(runQuizLane(port, MON + 11 * DAY, () => {})).toMatchObject({ kind: 'raised', title: quizBlockedTitle('2026-W48') });
-    expect(quizItems(coord).map((i) => i.title)).toEqual([quizBlockedTitle(W47), quizBlockedTitle('2026-W48')]);
+    expect(runQuizLane(port, MON + 11 * DAY, () => {})).toMatchObject({ kind: 'raised', title: quizBlockedTitle('2026-W48'), settled: [] });
+    expect(quizItems(coord).map((i) => i.title)).toEqual([quizBlockedTitle('2026-W48')]);
   });
 
   it('a non-blocked tick, or no tick at all, raises nothing', () => {
@@ -405,6 +567,33 @@ describe('the lane settles what a confirmed run made moot (run 4809)', () => {
     expect(port.latestConfirmed()).toEqual({ ok: true, value: null });
     expect(runQuizLane(port, MON + 4 * DAY, () => {}).settled).toEqual([]);
     expect(itemRow(coord, old).state).toBe('open');
+  });
+
+  it('M3 over the store: a run recorded in week N, ruled in week N+1, settles week N\'s item and leaves week N+1\'s open', () => {
+    const { coord, port } = setup();
+    const w47 = raiseAs(coord, quizBlockedTitle(W47), MON + DAY);
+    const w48 = raiseAs(coord, quizBlockedTitle('2026-W48'), MON + 7 * DAY + 3_600_000);
+    const id = recordRun(coord, MON + 2 * DAY, 'f', 'confirm', MON + 8 * DAY);
+    expect(port.latestConfirmed()).toMatchObject({ ok: true, value: { id, at: MON + 8 * DAY, recordedAt: MON + 2 * DAY } });
+    expect(runQuizLane(port, MON + 9 * DAY, () => {}).settled).toEqual([w47]);
+    expect(itemRow(coord, w48).state).toBe('open');
+    expect(eventsOf(coord, w47).find((e) => e.act === 'settle')!.note).toContain(`run ${id}`);
+  });
+
+  it('M6 over the store: with no confirmed run, last week\'s blocked item is settled (week ended), this week\'s and an old-title one stay', () => {
+    const { coord, port } = setup();
+    const last = raiseAs(coord, quizBlockedTitle(W46), MON - 3 * DAY);
+    const old = raiseAs(coord, `Run this week's replay quiz (${W46})`, MON - 3 * DAY);
+    const now = raiseAs(coord, quizBlockedTitle(W47), MON + DAY);
+    expect(runQuizLane(port, MON + 2 * DAY, () => {}).settled).toEqual([last]);
+    expect(itemRow(coord, last)).toMatchObject({ state: 'done', closedAt: MON + 2 * DAY });
+    const ev = eventsOf(coord, last).filter((e) => e.act === 'settle');
+    expect(ev).toHaveLength(1);
+    expect(ev[0]).toMatchObject({ actor: 'ccrc' });
+    expect(ev[0]!.note).toMatch(/week ended/);
+    expect(itemRow(coord, old).state).toBe('open');
+    expect(itemRow(coord, now).state).toBe('open');
+    expect(runQuizLane(port, MON + 3 * DAY, () => {}).settled).toEqual([]);   // once
   });
 
   it('a settle pass whose read failed settles nothing and logs once', () => {

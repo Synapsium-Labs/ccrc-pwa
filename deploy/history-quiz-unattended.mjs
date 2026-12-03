@@ -286,10 +286,14 @@ export function pilotEntryKeyOf(p) {
  *  only for a week closed `failed` on a word outside CLOSED_FOR_GOOD, with fewer than ATTEMPTS_MAX attempts run and fewer than
  *  PILOTS_MAX keys counted, every counted key measured or older than keys, a key measured now, and that key none of theirs.
  *  Anything unreadable keeps the week closed: an unmeasured value never re-spends. The attempts are judged before the key now,
- *  so a week that cannot be reopened whatever the key needs no build measured. Pure.
- *  @param {{ week: any, pilots: unknown, key: unknown }} o
- *  @returns {{ reopen: true, attempt: number } | { reopen: false, why: string }} */
-export function reopenOf({ week, pilots, key }) {
+ *  so a week that cannot be reopened whatever the key needs no build measured.
+ *  Fix round 1, F1 (review 4824): `ranNothing` is true when the closed attempt's directory holds neither the driver's release
+ *  pin nor its account record, so the driver refused before it spawned anything (the store unreadable, step 0b's card, the
+ *  skill's pin, the pilot files unmeasured). Such an attempt spent nothing and was counted against no key, so it reopens
+ *  without a key comparison (`keyless`), and no key is measured for it; ATTEMPTS_MAX still caps it. Pure.
+ *  @param {{ week: any, pilots: unknown, key: unknown, ranNothing?: boolean }} o
+ *  @returns {{ reopen: true, attempt: number, keyless: boolean } | { reopen: false, why: string }} */
+export function reopenOf({ week, pilots, key, ranNothing = false }) {
   const no = (why) => ({ reopen: false, why });
   if (!plainObject(week)) return no('no-week');
   if (week.state !== 'failed') return no('not-failed');
@@ -302,9 +306,10 @@ export function reopenOf({ week, pilots, key }) {
   if (pilots.length >= PILOTS_MAX) return no('pilots-spent');
   const keys = pilots.map(pilotEntryKeyOf);
   if (keys.some((k) => k.state === 'unmeasured')) return no('failed-key-unmeasured');
+  if (ranNothing === true) return { reopen: true, attempt: run + 1, keyless: true };   // F1: nothing was spawned, so no key to compare
   if (!plainObject(key) || key.state !== 'value' || !pilotKeyValid(key.key)) return no('key-unmeasured');
   if (keys.some((k) => k.state === 'key' && sameKey(k.key, key.key))) return no('key-unchanged');
-  return { reopen: true, attempt: run + 1 };
+  return { reopen: true, attempt: run + 1, keyless: false };
 }
 
 /** Run 4809: an attempt's directory name under `weeks/`: the week's key for its first attempt, `<key>.a<n>` for a later one.
@@ -334,9 +339,22 @@ export function pruneSplitOf(keys, current) {
  *  means restricted failed on the skill alone and the fallback round passed (run 4398's only route to it), so the new one
  *  starts under START_FALLBACK; anything else, or no such attempt, is null (the setup's mode). An attempt that itself started
  *  under fallback is passed over: it proves nothing about restricted. `attempts` on a row are its closed earlier attempts,
- *  oldest first, and the row's own fields are its current one. Pure.
- *  @param {{ weeks: Record<string, any> }} state  @returns {string | null} */
-export function startModeOf(state) {
+ *  oldest first, and the row's own fields are its current one.
+ *  Fix round 1, M1 (review 4824): the evidence is a build's, since another Claude Code build may list the skill under
+ *  restricted again. So the new one starts under START_FALLBACK only when `buildOf` (the evidence attempt's build: its row's
+ *  `build`, recorded when its arms finished, by default) names the build installed now, `buildNow`; an unmeasured build on
+ *  either side starts under the setup's mode. Pure when `buildOf` is.
+ *  @param {{ weeks: Record<string, any> }} state  @param {string | null} buildNow
+ *  @param {(t: Record<string, any>) => unknown} [buildOf]  @returns {string | null} */
+export function startModeOf(state, buildNow, buildOf = (t) => t.build) {
+  const t = startEvidenceOf(state);
+  if (t === null || t.settings_mode !== START_FALLBACK) return null;
+  const build = buildOf(t);
+  return typeof build === 'string' && build !== '' && build === buildNow ? START_FALLBACK : null;
+}
+/** The newest kept attempt that started under the setup's mode and finished its arms under a mode its row records (startModeOf's
+ *  evidence), or null when none does. Pure.  @param {{ weeks: Record<string, any> }} state */
+export function startEvidenceOf(state) {
   const tries = [];
   for (const key of Object.keys(state.weeks ?? {}).filter((k) => WEEK_KEY_RE.test(k)).sort().reverse()) {
     const w = state.weeks[key];
@@ -346,7 +364,7 @@ export function startModeOf(state) {
   for (const t of tries) {
     if (!plainObject(t) || (t.start_mode !== undefined && t.start_mode !== null)) continue;
     if (typeof t.arms_sha256 !== 'string' || !SETTINGS_MODES.includes(t.settings_mode)) continue;
-    return t.settings_mode === START_FALLBACK ? START_FALLBACK : null;
+    return t;
   }
   return null;
 }
@@ -706,12 +724,38 @@ function statusAccountOf(ctx) {
   return s.account ?? null;
 }
 
-/** A week's or an attempt's fields as it starts: its directory, nothing run, and its start mode (run 4809: startModeOf's
+/** A week's or an attempt's fields as it starts: its directory, nothing run, and its start mode (run 4809: startModeNow's
  *  answer, recorded only when it is fallback, so a row with none started under the setup's mode). */
-function freshAttemptOf(ctx, out) {
-  const mode = startModeOf(ctx.state);
+function freshAttemptOf(out, mode) {
   return { out, state: 'running', arms_sha256: null, judged_sha256: null, report_sha256: null, run_id: null, baseline: false, word: null,
     ...(mode === null ? {} : { start_mode: mode }) };
+}
+/** Fix round 1, M1: an attempt's Claude Code build, for startModeOf: its row's `build`, or, for a row from before the field (the
+ *  2026-W49 row), the key its directory's release pin names; null when neither reads. */
+function attemptBuildOf(t) {
+  if (typeof t.build === 'string' && t.build !== '') return t.build;
+  if (typeof t.out !== 'string') return null;
+  const b = pinnedPilotOf(t.out).key?.claude_code;
+  return typeof b === 'string' ? b : null;
+}
+/** Fix round 1, M1: the start mode a new week or attempt takes now. The build installed now is measured only when the evidence
+ *  says fallback: `known` is a build this tick already measured (a reopen's key); otherwise ctx.measureKey measures it through
+ *  the evidence attempt's own account. Evidence for another build, or a build unmeasured, starts under the setup's mode, said
+ *  in the journal. */
+async function startModeNow(ctx, state, known) {
+  const t = startEvidenceOf(state);
+  if (t === null || t.settings_mode !== START_FALLBACK) return null;
+  let now = known;
+  if (typeof now !== 'string') {
+    const k = await ctx.measureKey(ctx, t);
+    now = plainObject(k) && k.state === 'value' && pilotKeyValid(k.key) ? k.key.claude_code : null;
+  }
+  const mode = startModeOf(state, now, attemptBuildOf);
+  if (mode === null) {
+    journalNote(ctx, `step 0b starts under the setup's mode: the fallback start's evidence ran on build ${oneLine(String(attemptBuildOf(t)))}, `
+      + `this node runs ${now === null ? 'an unmeasured build' : oneLine(now)}`);
+  }
+  return mode;
 }
 
 /** arms, judge and report on the week's directory. A word a resume cures leaves the week running; any other word closes it. */
@@ -719,7 +763,7 @@ async function actWeek(ctx, act) {
   let w = ctx.state.weeks[ctx.weekKey];
   if (w === undefined) {
     mkdirSync(path.join(ctx.root, 'weeks'), { recursive: true, mode: 0o700 });
-    w = freshAttemptOf(ctx, path.join(ctx.root, 'weeks', attemptDirOf(ctx.weekKey, 1)));
+    w = freshAttemptOf(path.join(ctx.root, 'weeks', attemptDirOf(ctx.weekKey, 1)), await startModeNow(ctx, ctx.state, null));
     ctx.state.weeks[ctx.weekKey] = w;
     ctx.save(null);   // the row stands before the driver runs, so a crash mid-arms resumes this directory
   }
@@ -768,7 +812,13 @@ async function actWeek(ctx, act) {
     return r;
   }
   w[act === 'arms' ? 'arms_sha256' : act === 'judge' ? 'judged_sha256' : 'report_sha256'] = r.sha;
-  if (act === 'arms') w.settings_mode = summaryModeOf(p.summary, r.sha);   // run 4398: the mode the week's arms ran under
+  if (act === 'arms') {
+    w.settings_mode = summaryModeOf(p.summary, r.sha);   // run 4398: the mode the week's arms ran under
+    // fix round 1, M1: and the build they ran on, as the pin's key names it (the driver re-keys it on a re-probe, M2): the
+    // fallback start's evidence holds for that build only
+    const build = pinnedPilotOf(w.out).key?.claude_code;
+    w.build = typeof build === 'string' ? build : null;
+  }
   return { ok: true };
 }
 
@@ -870,30 +920,47 @@ export async function measuredPilotKeyOf({ home, out, account, lang, root = TREE
  *  attempt's own directory, run from its arms on. The closed attempt's fields are kept on the row's `attempts` (its directory,
  *  word, arms sha and modes), the attempt about to run is counted against the key measured now (and the release, for the
  *  record), and the row is saved before anything is spawned (fix round 1, F1). The key is measured only for a week whose
- *  attempts leave it the one question. */
+ *  attempts leave it the one question. Fix round 1 of run 4809, F1: an attempt that ran nothing (attemptRanNothing) reopens
+ *  with no key measured or compared; its pilot entry names the release alone, as an entry with no key. */
 async function reopenWeek(ctx) {
   const w = ctx.state.weeks[ctx.weekKey];
   if (!plainObject(w) || w.state !== 'failed') return;
   const pilots = pilotsOf(w);
-  if (reopenOf({ week: w, pilots, key: null }).why !== 'key-unmeasured') return;
-  const key = await pilotKeyNow(ctx, w);
-  const d = reopenOf({ week: w, pilots, key });
+  const ranNothing = attemptRanNothing(ctx, w);
+  let d = reopenOf({ week: w, pilots, key: null, ranNothing });
+  let key = null;
   if (!d.reopen) {
-    if (d.why === 'key-unmeasured') journalNote(ctx, `week ${ctx.weekKey} not reopened: the pilot key is unmeasured (${oneLine(key?.why ?? '')})`);
-    return;
+    if (d.why !== 'key-unmeasured') return;
+    key = await pilotKeyNow(ctx, w);
+    d = reopenOf({ week: w, pilots, key, ranNothing });
+    if (!d.reopen) {
+      if (d.why === 'key-unmeasured') journalNote(ctx, `week ${ctx.weekKey} not reopened: the pilot key is unmeasured (${oneLine(key?.why ?? '')})`);
+      return;
+    }
   }
   const release = readReleaseStamp(ctx.home);
   const tag = release.state === 'value' ? release.tag : null;
   const closed = { out: w.out, word: w.word, arms_sha256: w.arms_sha256 ?? null, settings_mode: w.settings_mode ?? null,
-    ...(w.start_mode === undefined ? {} : { start_mode: w.start_mode }) };
+    ...(w.start_mode === undefined ? {} : { start_mode: w.start_mode }), ...(w.build === undefined ? {} : { build: w.build }) };
   const attempts = [...(Array.isArray(w.attempts) ? w.attempts : []), closed];
   const dir = attemptDirOf(ctx.weekKey, d.attempt);
   const out = path.join(ctx.root, 'weeks', dir);
-  const next = freshAttemptOf({ state: { weeks: { ...ctx.state.weeks, [ctx.weekKey]: { ...w, attempts } } } }, out);
-  ctx.state.weeks[ctx.weekKey] = { ...next, attempts, pilots: [...pilots, { release: tag, key: key.key, at_ms: ctx.now(), out }] };
+  const mode = await startModeNow(ctx, { weeks: { ...ctx.state.weeks, [ctx.weekKey]: { ...w, attempts } } }, d.keyless ? null : key.key.claude_code);
+  const next = freshAttemptOf(out, mode);
+  const counted = d.keyless ? { release: tag, at_ms: ctx.now(), out } : { release: tag, key: key.key, at_ms: ctx.now(), out };
+  ctx.state.weeks[ctx.weekKey] = { ...next, attempts, pilots: [...pilots, counted] };
+  const why = d.keyless ? 'no key compared: the closed attempt pinned no release and recorded no account, so it spawned nothing'
+    : `build ${oneLine(key.key.claude_code)}`;
   journalNote(ctx, `week ${ctx.weekKey} reopened: attempt ${d.attempt} of ${ATTEMPTS_MAX} in ${dir}, after ${oneLine(String(w.word))}, release ${tag}; `
-    + `build ${oneLine(key.key.claude_code)}${next.start_mode === undefined ? '' : `; step 0b starts under ${next.start_mode}`}`);
+    + `${why}${next.start_mode === undefined ? '' : `; step 0b starts under ${next.start_mode}`}`);
   ctx.save(null);
+}
+/** Fix round 1, F1: whether a closed attempt ran nothing: its directory holds neither the driver's release pin nor its account
+ *  record (weekAccountOf's `none`), which the driver writes before its first spawn, so it refused before anything was spent. */
+function attemptRanNothing(ctx, w) {
+  const s = ctx.state.setup;
+  if (!plainObject(s) || typeof w.out !== 'string') return false;
+  return pinnedPilotOf(w.out).pin === 'absent' && weekAccountOf(w.out, s.setup_sha256, s.account).state === 'none';
 }
 
 const ACT_FN = Object.freeze({ setup: actSetup, source: actSource, freeze: actFreeze, marker: actMarker, headless: actHeadless,

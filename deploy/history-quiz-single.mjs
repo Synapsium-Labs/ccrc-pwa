@@ -162,7 +162,7 @@ export const INTERVAL_LABEL = 'quiz-single-ci';
 /** No key of these names appears at any depth of the report, and its text holds no `PASS` (term 3). */
 export const REPORT_FORBIDDEN_KEYS = Object.freeze(['verdict', 'gate', 'criteria', 'lift', 'delta', 'pass']);
 /** The report's fields, one by one (term 5; plan §4). */
-export const REPORT_FIELDS = Object.freeze(['kind', 'v', 'measured_ms', 'arm', 'pilot', 'settings_mode', 'frozen_sha256', 'n_questions',
+export const REPORT_FIELDS = Object.freeze(['kind', 'v', 'measured_ms', 'arm', 'pilot', 'settings_mode', 'start_mode', 'frozen_sha256', 'n_questions',
   'n_families', 'counts', 'share', 'interval', 'judge_model', 'ccrc_release', 'claude_code_versions', 'steer_armed', 'agents_on_armed', 'inputs']);
 /** The armed words (plan §4): steering over the frozen families, and agents-on over the node. */
 export const STEER_WORDS = Object.freeze(['yes', 'no', 'partial', 'unmeasured']);
@@ -265,8 +265,9 @@ function singleStatesOf(ctx, questions) {
 }
 
 /** The one-arm summary (re-spelled from armsSummaryOf, which writes both arms). Its answer counts are over the answered
- *  questions only, as the driver's. Pure.
- *  @param {{ setupSha256: string, frozenSha256: string, storeId: string, settingsMode: string, budget: number, spend: number,
+ *  questions only, as the driver's. `startMode` is the mode the week's step 0b started in (run 4809, fix round 1, M1): the
+ *  setup's mode, or fallback when --start-mode moved the start; the runner reads it as its fallback-start evidence. Pure.
+ *  @param {{ setupSha256: string, frozenSha256: string, storeId: string, settingsMode: string, startMode: string, budget: number, spend: number,
  *    batches: number, stop: object | null, stamps: Iterable<string>, startedMs: number, finishedMs: number, versions: string[],
  *    release: string, steer: string, agents: string, step0b: { rel: string, sha256: string },
  *    questions: Array<{ qid: string, state: string, answer: { answer_field: { state: string }, correct: boolean } | null }> }} o */
@@ -274,7 +275,7 @@ export function singleSummaryOf(o) {
   const { counts, answers } = summaryTallyOf(o.questions);
   return {
     kind: SUMMARY_KIND, v: 1, setup_sha256: o.setupSha256, frozen_sha256: o.frozenSha256, store_id: o.storeId, arm: TREATMENT_ARM,
-    settings_mode: o.settingsMode, budget: o.budget, spend: o.spend, batches: o.batches, stop: o.stop, stamps: [...o.stamps].sort(),
+    settings_mode: o.settingsMode, start_mode: o.startMode, budget: o.budget, spend: o.spend, batches: o.batches, stop: o.stop, stamps: [...o.stamps].sort(),
     started_ms: o.startedMs, finished_ms: o.finishedMs, claude_code_versions: [...new Set(o.versions)].sort(), ccrc_release: o.release,
     steer_armed: o.steer, agents_on_armed: o.agents, step0b: o.step0b,
     counts, answers, questions: o.questions.map((q) => ({ qid: q.qid, state: q.state })),
@@ -336,7 +337,10 @@ export function singleReportOf(o) {
   const ci = clusterBootstrap({ clusters: [...clusters.values()], B: BOOTSTRAP.B, rng: intervalStreamOf(o.setup.seed), mode: 'share' });
   const report = {
     kind: REPORT_KIND, v: 1, measured_ms: o.summary.finished_ms, arm: TREATMENT_ARM, pilot: PILOT_SKIPPED,
-    settings_mode: o.summary.settings_mode, frozen_sha256: o.frozenSha256, n_questions: entries.length, n_families: familiesOf(entries).length,
+    settings_mode: o.summary.settings_mode,
+    // run 4809, fix round 1, M1: the mode step 0b started in, as the summary records it; a summary from before it carries none
+    ...(SETTINGS_MODES.includes(o.summary.start_mode) ? { start_mode: o.summary.start_mode } : {}),
+    frozen_sha256: o.frozenSha256, n_questions: entries.length, n_families: familiesOf(entries).length,
     counts, share: { num: counts.correct, den: counts.answered },
     interval: { lower: { num: ci.lower.num, den: ci.lower.den }, upper: { num: ci.upper.num, den: ci.upper.den }, ci: BOOTSTRAP.ci, method: BOOTSTRAP.method, B: BOOTSTRAP.B },
     judge_model: o.setup.judge_model, ccrc_release: o.summary.ccrc_release,
@@ -707,17 +711,17 @@ async function step0bOf(c) {
     // run 4809: the runner's evidence says restricted lists no project skill, so the pilot starts under fallback; its runs are
     // named as pilot 0's, apart from every restricted round's fallback probe and fallback round
     process.stderr.write(`${PREFIX}: step 0b starts under fallback (--start-mode): no restricted result stands here\n`);
-    return { ...await step0bInModeOf({ ...c, settingsMode: 'fallback', repilot: false, pilot: 0 }, 0), mode: 'fallback' };
+    return { ...await step0bInModeOf({ ...c, settingsMode: 'fallback', repilot: false, pilot: 0 }, 0), mode: 'fallback', start: 'fallback' };
   }
   try {
-    return { ...await step0bInModeOf(c, 0), mode: c.settingsMode };
+    return { ...await step0bInModeOf(c, 0), mode: c.settingsMode, start: c.settingsMode };
   } catch (e) {
     // Run 4398 (Q26 acted on): only the pilot word, and only over a restricted result fallbackRoundDueOf takes (condition 1).
     // One round, never a loop: a refusal of the fallback round, the pilot word included, is its own (condition 2).
     const fb = fallbackRoundOf(c, e);
     if (fb === null) throw e;
     process.stderr.write(`${PREFIX}: step 0b failed under restricted on the skill alone, which the fallback probe listed: one round under fallback (Q26)\n`);
-    return { ...await step0bInModeOf({ ...c, settingsMode: 'fallback', repilot: false, pilot: fb.pilot }, fb.round), mode: 'fallback' };
+    return { ...await step0bInModeOf({ ...c, settingsMode: 'fallback', repilot: false, pilot: fb.pilot }, fb.round), mode: 'fallback', start: c.settingsMode };
   }
 }
 
@@ -781,9 +785,21 @@ async function step0bInModeOf(c, firstRound) {
       return { rel, sha256: shaOfPlain(c.out, rel), versions, settings: weekSettingsOf(r, rel) };
     }
     process.stderr.write(`${PREFIX}: step 0b probed ${[...new Set(versions)].join(', ')}, this node runs ${c.expected.claude_code_version}: probing again\n`);
+    rekeyArmsPin(c.out, c.setupSha256, c.key);   // fix round 1, M2: before the round spawns, so a stop mid-round keeps the new key
     round = roundOf(r) + 1;
   }
   return step0bRound(c, rel, round);
+}
+
+/** Run 4809, fix round 1, M2: a resumed arms that probes step 0b again on another Claude Code build rewrites the release pin's
+ *  key to the key measured now, its release and round kept, so an attempt that then fails is counted against the build it
+ *  failed on (the unattended runner reads the pin's key as the attempt's). A pin that already holds this key is left as it
+ *  stands; no pin, or no key given, writes nothing. */
+function rekeyArmsPin(out, setupSha256, key) {
+  if (!pilotKeyValid(key)) return;
+  const pin = armsPinOf(out, setupSha256);
+  if (pin.state !== 'value' || sameKey(pin.value.key, key)) return;
+  writePlain(out, RELEASE_PIN_FILE, releasePinText(setupSha256, pin.value.ccrc_release, pin.round, key));
 }
 
 /** A step 0b result's round, 0 when it records none. Pure. */
@@ -1005,7 +1021,7 @@ function writeSummary(ctx, run, states, stop) {
   });
   const manifests = readArmManifests(ctx.out, SECTION);
   const summary = singleSummaryOf({ setupSha256: run.setupSha256, frozenSha256: run.frozenSha256, storeId: ctx.storeId, settingsMode: ctx.settingsMode,
-    budget: run.budget, spend: spentSoFar(ctx.out), batches: armBatchCount(ctx), stop, stamps: ctx.stamps, startedMs: run.startedMs, finishedMs: Date.now(),
+    startMode: run.step0b.start, budget: run.budget, spend: spentSoFar(ctx.out), batches: armBatchCount(ctx), stop, stamps: ctx.stamps, startedMs: run.startedMs, finishedMs: Date.now(),
     versions: [...run.step0b.versions, ...manifests.map((m) => m.claude_code_version)], release: ctx.expected.release_stamp,
     steer: run.armed.steer, agents: run.armed.agents, step0b: { rel: run.step0b.rel, sha256: run.step0b.sha256 }, questions });
   writePlain(ctx.out, SUMMARY_FILE, `${canonicalJson(summary)}\n`);
@@ -1075,11 +1091,11 @@ export async function armsCommand(flags, env, deps = { recheck: recheckBatch, pa
       settleAnswers(ctx, open);
       const step0b = await step0bOf({ setupSha256: setup.sha256, storeId, out, home, launch, gate: pilotGate, claim, expected, model: s.arm_model,
         settingsMode: s.settings_mode, lang: env.LANG, limits: s.limits, q: questions[0], cardCtx, transcript, timeoutMs: deps.timeoutMs,
-        reprobe: open.some((st) => st.next.length > 0), repilot, skill, startMode: flags['start-mode'] });
+        reprobe: open.some((st) => st.next.length > 0), repilot, skill, startMode: flags['start-mode'], key });
       ctx.settingsMode = step0b.mode;   // run 4398: the week's arms run under the mode its step 0b passed in
       ctx.stage = skill;   // stage B, B1: every treatment-arm run finds the skill staged in its working folder
       if (step0b.settings !== undefined) ctx.settings = step0b.settings;   // B3: the week runs under its pilot's plugins-off map
-      const run = { setupSha256: setup.sha256, frozenSha256: fz.sha256, budget: s.budget, startedMs, armed, step0b: { rel: step0b.rel, sha256: step0b.sha256, versions: step0b.versions } };
+      const run = { setupSha256: setup.sha256, frozenSha256: fz.sha256, budget: s.budget, startedMs, armed, step0b: { rel: step0b.rel, sha256: step0b.sha256, versions: step0b.versions, start: step0b.start } };
       let states;
       try {
         for (;;) {
