@@ -663,7 +663,11 @@ generated value is never hand-edited, and the contrast gate rules on the result 
   ceiling counts every attributed served line; its handler is in `server/src/coord/overlordSequenceRoutes.ts`, a lane source of its own for the
   census). So does the Overlord's board, `GET /api/overlord/board` (Overlord W1 PR B2: one composed read of the fleet, ids, counts and
   marked one-liners, its row not fenced, so its read ceiling counts every attributed served line; its handler is in
-  `server/src/coord/overlordBoardRoutes.ts`, a lane source of its own for the census). The dual-credential reads, including `GET /api/feed`,
+  `server/src/coord/overlordBoardRoutes.ts`, a lane source of its own for the census). So do the Overlord's reader doors,
+  `POST /api/overlord/docs`, `GET /api/overlord/items/:id`, `GET /api/overlord/programmes/:slug/story`, `GET /api/overlord/landing`
+  and `GET /api/overlord/feed` (Overlord W2r PR 1, C94: views over readers the console already reads, committed documents only,
+  their rows not fenced, so each door's read ceiling counts every attributed served line; their handlers are in
+  `server/src/coord/overlordReaderRoutes.ts`, a lane source of its own for the census). The dual-credential reads, including `GET /api/feed`,
   the programme goals read `GET /api/programmes/:slug/goals` (D-8126: a coordinator reads the pin, its definition of done and
   the open items cookieless through `ccrc-api`, the console with a session), the landing line's read `GET /api/landing`
   (landing order wave 5j, D-9048: a coordinator reads it cookieless through `ccrc-api landing show`, the console with a session),
