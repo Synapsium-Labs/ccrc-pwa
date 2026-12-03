@@ -296,20 +296,27 @@ describe('the catalogue poller across a rename (wave 308, ruling B)', () => {
   it('a 304 to a conditional request under the other name commits the switch as a 200 does', async () => {
     const { port } = store();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const ETAG = '"etag-before-the-rename"';
+    // Review 4840 A1: the two endpoints hold DIFFERENT etags, so a commit
+    // condition that compares the request's etag with the listing's, or reads
+    // the listing's in place of `/latest`'s, is told apart from the real one.
+    const ETAG = '"latest-etag-before-the-rename"';
+    const LISTING_ETAG = '"listing-etag-before-the-rename"';
     latest.set(OLD, { status: 200, body: rel('v0.0.1', '2026-09-01T00:00:00Z'), headers: { etag: ETAG } });
-    listing.set(OLD, { status: 200, body: [rel('v0.0.1', '2026-09-01T00:00:00Z')], headers: { etag: ETAG } });
+    listing.set(OLD, { status: 200, body: [rel('v0.0.1', '2026-09-01T00:00:00Z')], headers: { etag: LISTING_ETAG } });
     const p = poller(port, BOTH);
     expect(await p.poll(1000)).toEqual({ lastOkAt: 1000, lastError: null });
     // The rename: the source redirects, and the new name answers the same
-    // conditional request 304 (nothing changed but the name).
+    // conditional request 304 (nothing changed but the name). Its listing
+    // answers a 500, so only the retry's 304 can commit the switch.
     seen = [];
     conditional = [];
     moved.add(OLD);
-    override.set(NEW, { status: 304 });
+    latest.set(NEW, { status: 304 });
+    listing.set(NEW, { status: 500 });
     await p.poll(2000);
     expect(names().slice(0, 2)).toEqual([OLD, NEW]);
-    expect(conditional[1], 'non-vacuity: the retry carried the etag').toBe(ETAG);
+    expect(conditional[1], 'non-vacuity: the retry carried the /latest etag').toBe(ETAG);
+    expect(conditional[2], 'non-vacuity: the listing carried its own, a different one').toBe(LISTING_ETAG);
     seen = [];
     await p.poll(3000);
     expect(names()[0]).toBe(NEW);
@@ -320,7 +327,10 @@ describe('the catalogue poller across a rename (wave 308, ruling B)', () => {
     const { port } = store();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     moved.add(OLD);
-    override.set(NEW, { status: 304 });
+    // Review 4840 F1: the unsolicited 304 carries an etag header, as a real
+    // 304 repeats the ETag, so a commit condition that also read the ANSWER's
+    // etag would commit here (the request carried none).
+    override.set(NEW, { status: 304, headers: { etag: '"unsolicited"' } });
     const p = poller(port, BOTH);
     await p.poll(1000);
     expect(names().slice(0, 2)).toEqual([OLD, NEW]);
@@ -395,11 +405,12 @@ describe('the catalogue poller across a rename (wave 308, ruling B)', () => {
   });
 
   // Review 4830 F1: the mirror state. The LISTING holds an etag and `/latest`
-  // none (a repository with no stable release: `/latest` answers 404 and has
-  // no etag, the listing is conditional), so the retry is unconditional and
-  // the listing's request is the conditional one. A 304 commits only to the
-  // request that carried the etag, so here the listing's 304 is the one that
-  // commits, and the retry's unsolicited 304 alone commits nothing.
+  // none, so the retry is unconditional and the listing's request is the
+  // conditional one. The helper below builds that state with a `/latest` that
+  // answers 200 with no etag header (which leaves no `/latest` etag held) and
+  // a listing that answers 200 with one. A 304 commits only to the request
+  // that carried the etag, so here the listing's 304 is the one that commits,
+  // and the retry's unsolicited 304 alone commits nothing.
   describe('the listing alone holds an etag (review 4830 F1)', () => {
     const ETAG = '"listing-etag-before-the-rename"';
     /** Poll 1 under the source: the listing carries an etag, `/latest` none. */
