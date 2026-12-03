@@ -4,7 +4,8 @@
 // re-initialized once and not twice. The bearer travels only in `Authorization`, and every answer and console line is scanned
 // for it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mcpRemote, MCP_ANSWER_CAP_BYTES, MCP_PROTOCOL_VERSION } from '../src/kit/mcpRemote.js';
+import { REDACTED } from '../src/coord/redact.js';
+import { mcpRemote, MCP_ANSWER_CAP_BYTES, MCP_PROTOCOL_VERSION, MCP_RPC_MESSAGE_MAX_BYTES } from '../src/kit/mcpRemote.js';
 import { start, type McpFixture } from './fixtures/mcpFixtureServer.js';
 
 let fx: McpFixture;
@@ -82,6 +83,21 @@ describe('listTools', () => {
     const a = keep(await mcpRemote(fetch).listTools(row(), fx.token));
     expect(a).toMatchObject({ ok: false, word: 'service-refused' });
     if (!a.ok) expect(a.detail).toContain('-32602');
+  });
+
+  it("masks the remote's message before it cuts it, so a token straddling the cut leaves no raw prefix (review 4749 F2)", async () => {
+    // An opaque token (no known prefix): the egress profile knows it only as a run of 32 or more such characters.
+    const shaped = 'Kq3Vw8Zr2Lm5Tn7Bx4Hc9Dp6'.repeat(2);
+    // The token begins 20 characters before the 200-byte cut: a cut first would keep 20 characters of it raw, a run too short
+    // for any later masker to know.
+    fx.set({ mode: 'rpc-error', rpcErrorMessage: `${'x '.repeat(90)}${shaped} and more text after it` });
+    const a = keep(await mcpRemote(fetch).listTools(row(), fx.token));
+    expect(a).toMatchObject({ ok: false, word: 'service-refused' });
+    if (a.ok) return;
+    expect(a.detail).not.toContain(shaped);
+    for (let n = 16; n <= shaped.length; n++) expect(a.detail, `a ${n}-character prefix survived`).not.toContain(shaped.slice(0, n));
+    expect(a.detail).toContain(REDACTED);
+    expect(a.detail.length).toBeLessThanOrEqual('tools/list: JSON-RPC error -32602: '.length + MCP_RPC_MESSAGE_MAX_BYTES);
   });
 });
 

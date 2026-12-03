@@ -17,6 +17,7 @@
 // - THE CALLER'S SIGNAL: a call takes an optional signal of its caller's (the composition's one answer budget, final review I2),
 //   which ends it as its own deadline does, whichever comes first.
 import type { KitGatewayRefusal } from '../../../shared/refusal.js';
+import { capUtf8, redactShapedCount } from '../coord/redact.js';
 
 export const MCP_PROTOCOL_VERSION = '2025-06-18';
 export const MCP_ANSWER_CAP_BYTES = 1024 * 1024;
@@ -53,10 +54,16 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const fail = (word: McpRemoteWord, detail: string): McpRemoteFailure => ({ ok: false, word, detail });
 const tooLarge = (step: string): McpRemoteFailure => fail('service-answer-too-large', `${step}: the answer is over ${MCP_ANSWER_CAP_BYTES / 1024 / 1024} MiB`);
 
-/** A JSON-RPC error reply as a failure: its code and at most 200 characters of its message. */
+/** The most of a remote JSON-RPC error message a failure's detail carries, in UTF-8 bytes. */
+export const MCP_RPC_MESSAGE_MAX_BYTES = 200;
+
+/** A JSON-RPC error reply as a failure: its code and its message, masked by the egress profile and THEN cut at
+ *  `MCP_RPC_MESSAGE_MAX_BYTES`, never inside a character (as the catalog pass treats a description, `oauthPolicy.ts#catalogOf`):
+ *  a cut first could leave a raw prefix of a token-shaped string too short for any later masker to know. */
 function rpcError(step: string, e: unknown): McpRemoteFailure {
   const code = isObject(e) && typeof e.code === 'number' ? e.code : 'unknown';
-  const message = isObject(e) && typeof e.message === 'string' ? e.message.slice(0, 200) : '';
+  const message = isObject(e) && typeof e.message === 'string'
+    ? capUtf8(redactShapedCount('egress', e.message).text, MCP_RPC_MESSAGE_MAX_BYTES) : '';
   return fail('service-refused', `${step}: JSON-RPC error ${code}${message === '' ? '' : `: ${message}`}`);
 }
 
