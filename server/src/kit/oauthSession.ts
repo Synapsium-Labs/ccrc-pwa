@@ -272,6 +272,20 @@ export function oauthSession(deps: OAuthSessionDeps): OAuthSession {
     return { kind: 'started', done };
   };
 
+  /** Best-effort revocation of tokens ccrc drops without keeping (review 4749 F7): the tokens a client change drops, and the tokens
+   *  an exchange obtained but could not store. Started and never awaited: no answer waits on it or reads its outcome, a failure
+   *  or a throw is swallowed, and nothing is logged, so no value reaches a line. Each value goes to the revocation endpoint and
+   *  nowhere else, sent with the client it was issued to. */
+  const revokeDropped = (service: PassthroughService, clientId: string, tokens: readonly (string | null)[]): void => {
+    const held = tokens.filter((t): t is string => t !== null && t !== '');
+    if (held.length === 0) return;
+    void (async () => {
+      const m = await metaFor(service, false);
+      if (!m.ok) return;
+      for (const token of held) await http.revoke(m.meta, clientId, token).catch(() => 'failed' as const);
+    })().catch(() => undefined);
+  };
+
   /** The exchange both doors share: the flow is marked used before the code is sent; a flow's own new registration is recorded
    *  only after the exchange succeeded, then the tokens are stored and the catalog fetched once. The service is in flight
    *  throughout. */
@@ -300,13 +314,19 @@ export function oauthSession(deps: OAuthSessionDeps): OAuthSession {
       if (!m.ok) return m;
       const x = await http.exchange(m.meta, clientId, code, flow.verifier, flow.redirectUri, rowOf(service).mcpUrl, deps.now());
       if (!x.ok) return refuse(x.word, x.detail);
+      // Tokens just obtained and not kept are revoked, best effort, never awaited (F7): the grant does not stay live at the service.
+      const unkept = (): void => revokeDropped(service, clientId, [x.tokens.refresh, x.tokens.access]);
       if (registered !== null) {
-        // Only now does the new client replace the stored one (which drops the stored tokens): the new tokens follow at once.
-        const kept = await store.saveClient(service, registered.clientId, flow.redirectUri, registered.clientSecret, deps.now());
-        if (kept === 'busy') return refuse('oauth-busy');
-        if (kept === 'unmeasured') return refuse('service-unmeasured', 'the registered client could not be stored');
+        // Only now does the new client replace the stored one (which drops the stored tokens, revoked best effort with the client
+        // they were issued to): the new tokens follow at once.
+        const kept = await store.saveClient(service, registered.clientId, flow.redirectUri, registered.clientSecret, deps.now(), {
+          dropped: (old) => revokeDropped(service, old.clientId, old.tokens),
+        });
+        if (kept === 'busy') { unkept(); return refuse('oauth-busy'); }
+        if (kept === 'unmeasured') { unkept(); return refuse('service-unmeasured', 'the registered client could not be stored'); }
       }
       const saved = await store.saveTokens(service, x.tokens, deps.now());
+      if (saved !== 'saved') unkept();
       if (saved === 'busy') return refuse('oauth-busy');
       if (saved === 'no-client') return refuse('oauth-exchange-refused', 'the registered client was removed during the exchange');
       if (saved === 'unmeasured') return refuse('service-unmeasured', 'the tokens could not be stored');

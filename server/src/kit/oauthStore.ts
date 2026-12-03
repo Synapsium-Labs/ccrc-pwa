@@ -17,7 +17,8 @@
 // - MEASURED. A missing row, or one with no token yet, is `service-signed-out`; an expired one `service-sign-in-expired`; a row
 //   or slot that cannot be read, or a signed-in row whose slot is gone or bound elsewhere, `service-unmeasured`. An unmeasured
 //   read never passes and never reads as signed out.
-// - NEVER ANSWER, LOG OR THROW A VALUE. Values go to the refresher the caller passed and back to the caller of `accessFor`, and
+// - NEVER ANSWER, LOG OR THROW A VALUE. Values go to the refresher the caller passed, back to the caller of `accessFor`, and to
+//   the revocation callbacks a caller hands `signOut` and `saveClient` (the tokens a sign-out or a client change drops), and
 //   nowhere else; `view`, `client` and `catalog` answer facts only, and nothing here writes a console line.
 import type { DatabaseSync } from 'node:sqlite';
 import { tx } from '../coord/tx.js';
@@ -287,9 +288,12 @@ export class OAuthStore {
    * A client whose id or redirect differs from the stored one drops the stored tokens (slots first, then the row back to
    * `registered`): they were issued to the other client, so they are never paired with this one. The same client again keeps
    * the sign-in. `unmeasured` when the row or a slot could not be read or written.
+   * With `o.dropped` (review 4749 F7), the tokens a client change drops are read on the chain before their slots are removed and
+   * handed to it with the old client's id, for the caller's best-effort revocation: values for that alone, never answered. It is
+   * called and not awaited, and a throw from it is swallowed, so a revocation never changes this answer.
    */
-  saveClient(service: GatewayService, clientId: string, redirectUri: string, clientSecret: string | null, now: number):
-    Promise<'saved' | 'busy' | 'unmeasured'> {
+  saveClient(service: GatewayService, clientId: string, redirectUri: string, clientSecret: string | null, now: number,
+    o: { dropped?: (held: { clientId: string; tokens: string[] }) => void } = {}): Promise<'saved' | 'busy' | 'unmeasured'> {
     const { origin, issuer } = this.rowFor(service);
     const slots = oauthSlotsOf(service);
     return this.chain(service, async () => {
@@ -305,6 +309,13 @@ export class OAuthStore {
           return 'saved' as const;
         }
         if (r.row.clientId !== clientId || r.row.redirectUri !== redirectUri) {
+          if (o.dropped !== undefined && r.row.clientId !== FORGOTTEN_CLIENT_ID) {
+            const tokens = [slots.refresh, slots.access].map((s) => this.readBound(s, origin))
+              .flatMap((b) => (b.state === 'value' ? [b.value] : []));
+            if (tokens.length > 0) {
+              try { o.dropped({ clientId: r.row.clientId, tokens }); } catch { /* best effort: the revocation is the caller's */ }
+            }
+          }
           await removeServerSecret(this.ccrcDir, slots.access);
           await removeServerSecret(this.ccrcDir, slots.refresh);
           tx(this.db, () => this.db.prepare(

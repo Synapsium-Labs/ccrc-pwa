@@ -348,6 +348,60 @@ describe('one act of a service at a time (Review Minor 2, Minor 3): the exchange
   });
 });
 
+describe('tokens dropped without being kept are revoked, best effort (review 4749 F7)', () => {
+  const revocations = (): URLSearchParams[] => oauth.requests.filter((q) => q.path === '/revoke').map((q) => new URLSearchParams(q.body));
+  const minted = (kind: 'access' | 'refresh'): string[] => oauth.secrets().filter((s) => s.startsWith(`fixture-${kind}-`));
+  /** The case's store with one method answering as `over` says, every other method the real store's. */
+  const storeWith = (over: Partial<Pick<OAuthStore, 'saveClient' | 'saveTokens'>>): OAuthStore => Object.assign(Object.create(store) as OAuthStore, over);
+
+  it("a client change drops the old client's tokens and revokes them with the old client's id", async () => {
+    await signIn();
+    const old = store.client('atlassian');
+    if (old.kind !== 'read') throw new Error('no client after the sign-in');
+    const [access] = minted('access');
+    const [refresh] = minted('refresh');
+    const begun = await session.begin('atlassian', 'callback', SID, CONSOLE);
+    if (!begun.ok) throw new Error(begun.word);
+    expect(await session.finishCallback(queryOf(await authorizeAt(begun.authorizeUrl)), SID)).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(revocations()).toHaveLength(2), { timeout: 5_000 });
+    expect(revocations().map((f) => [f.get('token'), f.get('client_id')])).toEqual([[refresh, old.clientId], [access, old.clientId]]);
+    expect(oauth.accessLive(access!)).toBe(false);
+    // The new sign-in stands.
+    expect(session.view('atlassian').state).toBe('signed-in');
+  });
+
+  it.each([
+    ['saveTokens answers unmeasured', { saveTokens: async () => 'unmeasured' as const }, 'service-unmeasured'],
+    ['saveTokens answers busy', { saveTokens: async () => 'busy' as const }, 'oauth-busy'],
+    ['saveClient answers unmeasured', { saveClient: async () => 'unmeasured' as const }, 'service-unmeasured'],
+    ['saveClient answers busy', { saveClient: async () => 'busy' as const }, 'oauth-busy'],
+  ] as const)('an exchange whose tokens could not be kept (%s) revokes them and answers its word', async (_label, over, word) => {
+    const s = build(undefined, { store: storeWith(over) });
+    const begun = await s.begin('atlassian', 'paste', SID, null);
+    if (!begun.ok) throw new Error(begun.word);
+    lines.length = 0;
+    expect(await s.finishPaste('atlassian', (await authorizeAt(begun.authorizeUrl)).href, SID)).toMatchObject({ ok: false, word });
+    const [access] = minted('access');
+    const [refresh] = minted('refresh');
+    await vi.waitFor(() => expect(revocations()).toHaveLength(2), { timeout: 5_000 });
+    expect(revocations().map((f) => f.get('token'))).toEqual([refresh, access]);
+    expect(oauth.accessLive(access!)).toBe(false);
+    expect(lines).toEqual([]);
+  });
+
+  it('a revocation that fails changes no answer and writes no line', async () => {
+    oauth.set({ modes: { revoke: 'refuse' } });
+    const s = build(undefined, { store: storeWith({ saveTokens: async () => 'unmeasured' as const }) });
+    const begun = await s.begin('atlassian', 'paste', SID, null);
+    if (!begun.ok) throw new Error(begun.word);
+    lines.length = 0;
+    expect(await s.finishPaste('atlassian', (await authorizeAt(begun.authorizeUrl)).href, SID))
+      .toEqual({ ok: false, word: 'service-unmeasured', detail: 'the tokens could not be stored' });
+    await vi.waitFor(() => expect(revocations()).toHaveLength(2), { timeout: 5_000 });
+    expect(lines).toEqual([]);
+  });
+});
+
 describe('one sign-in per service at a time (review 4749 F5, F14)', () => {
   it('two simultaneous presses: one flow, one registration at the service, and the second press answers oauth-busy', async () => {
     const [a, b] = await Promise.all([session.begin('atlassian', 'paste', SID, null), session.begin('atlassian', 'paste', SID, null)]);
