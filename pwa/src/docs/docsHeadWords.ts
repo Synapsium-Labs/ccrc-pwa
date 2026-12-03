@@ -5,6 +5,25 @@
 // read the laid-out page; this module only names the order they try.
 import type { DocsPageLocation } from '../../../shared/docs';
 
+/** Why a desk Page details holds no Print and no Comment yet (native Docs reader wave 91, review 4676 R2): one sentence each, the
+ *  coordinator's words. They live here, not in `docsText.ts`, while another wave holds that file. */
+export const DESK_DETAILS_TEXT = {
+  opening: 'Still opening. Print and Comment appear when the document is here.',
+  failed: 'This document did not open, so there is nothing to print or comment on.',
+  'too-large': 'This document is too large to show here, so Print and Comment are not offered.',
+} as const;
+export type DeskDetailsNote = keyof typeof DESK_DETAILS_TEXT;
+
+/** The sentence a desk Page details says for the leaf's file slot (its `s` word, `useDocsVisit.ts#FileSlot`), or null when the
+ *  document is here: `ok`, and `stat-pinned` (a draft read by range, which the leaf shows). Not yet asked, being read or re-read
+ *  after its pin moved: `opening`. Too large for the file route: `too-large`. Every other word is a failure (a docs word or a
+ *  client slot): `failed`. */
+export function deskDetailsNoteFor(slot: string): DeskDetailsNote | null {
+  if (slot === 'ok' || slot === 'stat-pinned') return null;
+  if (slot === 'none' || slot === 'loading' || slot === 'changing') return 'opening';
+  return slot === 'too-large' ? 'too-large' : 'failed';
+}
+
 /** Which header a page draws. */
 export type HeadLayout = 'full' | 'compact' | 'one-bar';
 

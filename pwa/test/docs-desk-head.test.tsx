@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DocsScreen } from '../src/screens/DocsScreen';
 import { DocsHead } from '../src/docs/DocsHead';
-import { fullHeadFormFor, headLayoutFor } from '../src/docs/docsHeadWords';
+import { DESK_DETAILS_TEXT, fullHeadFormFor, headLayoutFor } from '../src/docs/docsHeadWords';
 import { DOCS_HEAD_TEXT, fillSentence, shortCommit } from '../src/docs/docsText';
 import { NEW_TAB_WORDS } from '../src/lib/docTab';
 import type { DocsLoaders } from '../src/docs/failures';
@@ -257,6 +257,60 @@ describe('the desk head is one row and one dense line (desk-nav Part B)', () => 
     act(() => { navigate('/docs/demo/specs/b.md'); });
     await waitFor(() => expect(head().querySelector(':scope > .docs-more-panel')).toHaveAttribute('hidden'));
     expect(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  describe('a desk Page details with nothing to hold yet says why (native Docs reader wave 91, review 4676 R2)', () => {
+    const PIN_A = { kind: 'committed', commit: COMMIT_A, servedRef: SERVED, section: 'specs', path: 'a.md' } as const;
+    const visitWith = (file: DocsVisit['file']): DocsVisit => ({
+      tree: { s: 'ok', answer: treeResponse(treeOk()), receivedAt: Date.now() },
+      file, freshness: { s: 'idle' }, updatedTo: null, pendingFragment: null,
+      ...NO_RANGE_VISIT, retryTree: vi.fn(), retryFile: vi.fn(), refreshManual: vi.fn(), fetchFromOrigin: vi.fn(), setFragment: vi.fn(),
+    });
+    const headWith = (file: DocsVisit['file']): ReactNode => (
+      <DocsHead page={pageAt('/docs/demo/specs/a.md')} visit={visitWith(file)} tree={treeOk()} exportBody={null} />
+    );
+    const openPanel = (): HTMLElement => {
+      fireEvent.click(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more }));
+      return head().querySelector<HTMLElement>(':scope > .docs-more-panel')!;
+    };
+    it.each([
+      ['still loading', { s: 'loading', pin: PIN_A } as DocsVisit['file'], DESK_DETAILS_TEXT.opening],
+      ['failed', { s: 'failed', pin: PIN_A, body: { failure: 'not-found' } } as unknown as DocsVisit['file'], DESK_DETAILS_TEXT.failed],
+      ['unreachable', { s: 'unreachable', pin: PIN_A } as DocsVisit['file'], DESK_DETAILS_TEXT.failed],
+      ['too large', { s: 'too-large', pin: PIN_A, size: 9_000_000, cap: 2_097_152 } as DocsVisit['file'], DESK_DETAILS_TEXT['too-large']],
+    ])('%s: the open panel says one sentence, and the closed panel holds nothing but the comment root', (_name, file, words) => {
+      atWidth(1280);
+      render(headWith(file));
+      const panel = head().querySelector<HTMLElement>(':scope > .docs-more-panel')!;
+      expect(within(panel).queryByText(words), 'closed: the sentence is not mounted').toBeNull();
+      openPanel();
+      expect(within(panel).getByText(words)).toBeTruthy();
+    });
+    it('the words, one plain sentence each', () => {
+      expect(DESK_DETAILS_TEXT).toEqual({
+        opening: 'Still opening. Print and Comment appear when the document is here.',
+        failed: 'This document did not open, so there is nothing to print or comment on.',
+        'too-large': 'This document is too large to show here, so Print and Comment are not offered.',
+      });
+    });
+    it('the sentence leaves when the document arrives, and the focus stays where it was', () => {
+      atWidth(1280);
+      const view = render(headWith({ s: 'loading', pin: PIN_A }));
+      const panel = openPanel();
+      expect(within(panel).getByText(DESK_DETAILS_TEXT.opening)).toBeTruthy();
+      const button = screen.getByRole('button', { name: DOCS_HEAD_TEXT.more });
+      button.focus();
+      view.rerender(headWith({ s: 'ok', pin: PIN_A, answer: fileResponse('# A\n'), receivedAt: Date.now() }));
+      expect(within(panel).queryByText(DESK_DETAILS_TEXT.opening)).toBeNull();
+      expect(document.activeElement).toBe(button);
+      expect(panel).not.toHaveAttribute('hidden');
+    });
+    it('a document that opened says nothing of the kind', () => {
+      atWidth(1280);
+      render(headWith({ s: 'ok', pin: PIN_A, answer: fileResponse('# A\n'), receivedAt: Date.now() }));
+      const panel = openPanel();
+      for (const words of Object.values(DESK_DETAILS_TEXT)) expect(within(panel).queryByText(words)).toBeNull();
+    });
   });
 
   it("Comment's mount is inside the desk panel and asks who receives it only once the panel is open (SC5.2)", async () => {

@@ -38,7 +38,7 @@ import { docsLocation } from './docsLinks';
 import { pageHeadKey } from './docsLinkBase';
 import { ArtifactList } from './artifact/ArtifactList';
 import { DocCommentsMount } from './comments/DocComments';
-import { ROW_FOLD_STAGE, ROW_STAGES, fullHeadFormFor, headLayoutFor, isLeafPage, type FullHeadForm, type RowStage } from './docsHeadWords';
+import { DESK_DETAILS_TEXT, ROW_FOLD_STAGE, ROW_STAGES, deskDetailsNoteFor, fullHeadFormFor, headLayoutFor, isLeafPage, type FullHeadForm, type RowStage } from './docsHeadWords';
 import {
   DOCS_FOLDER_TEXT, DOCS_HEAD_TEXT, DOCS_TOOL_TEXT, ENTRY_BADGE_TEXT, EXPORT_WAIT_TEXT, GITHUB_REFUSAL_TEXT, VIA_SENTENCE,
   failureSentence, fillSentence, kib, relationSentence, servedRefText, shortCommit, slotSentence, worktreeLabel,
@@ -1437,11 +1437,14 @@ function DeskPageDetails(p: {
   const printed = useContext(PrintControlContext) !== null;
   const framed = useContext(ReaderModeContext)?.layoutRowDrawn === true;
   const { open } = p.toggle;
-  // Closed, the panel draws nothing and asks nothing (fix round 2): Print, the Layout row and the artifact list mount only while it
-  // is open, so no pin, Tab or request meets them in a closed panel. The comment root stays mounted, hidden: it asks nothing until
-  // the panel opens, and it is what steps a reload off a dead composer entry (D-9263) and holds an open composer.
+  // Until the document is here the panel says why it holds no Print and no Comment (wave 91): one sentence, drawn only while open.
+  const note = deskDetailsNoteFor(p.file.s);
+  // Closed, the panel draws nothing and asks nothing (fix round 2): Print, the Layout row, the sentence and the artifact list mount
+  // only while it is open, so no pin, Tab or request meets them in a closed panel. The comment root stays mounted, hidden: it asks
+  // nothing until the panel opens, and it is what steps a reload off a dead composer entry (D-9263) and holds an open composer.
   return (
     <PageDetailsPanel toggle={p.toggle}>
+      {open && note !== null && <p className="docs-note docs-details-note">{DESK_DETAILS_TEXT[note]}</p>}
       {open && (printed || framed) && (
         <div className="docs-details-actions">
           <PrintAction />
