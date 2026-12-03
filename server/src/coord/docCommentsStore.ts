@@ -277,7 +277,8 @@ export interface DocCommentAnswerAsk {
 
 export type DocCommentAnswerOutcome =
   | { readonly kind: 'answered' | 'replay'; readonly programme: string; readonly answeredAt: number }
-  | { readonly kind: 'already-answered' | 'gone' };
+  | { readonly kind: 'already-answered' }
+  | { readonly kind: 'gone' };
 
 /** Spec §7's answer, in one transaction: re-read the row, ask `answerVerdict` (L1), and on a first answer store it with its
  *  digest, `answeredAt`, `answeredBy`, and Read if unset. A replay and a refusal (`already-answered`, or `gone` for an erased
@@ -290,7 +291,8 @@ export function answerInTx(db: DatabaseSync, a: DocCommentAnswerAsk): DocComment
     if (r === undefined) throw new Error(`doc comments: comment ${a.id} vanished inside the answer`);
     const digest = textDigestOf(a.text);
     const verdict = answerVerdict(r, digest);
-    if (verdict === 'already-answered' || verdict === 'gone') return { kind: verdict };
+    if (verdict === 'already-answered') return { kind: 'already-answered' };
+    if (verdict === 'gone') return { kind: 'gone' };
     if (verdict === 'replay') return { kind: 'replay', programme: r.program, answeredAt: r.answeredAt! };
     db.prepare(`UPDATE doc_comments SET answer = ?, answerDigest = ?, answeredAt = ?, answeredBy = ?,
       readAt = COALESCE(readAt, ?), readBy = COALESCE(readBy, ?) WHERE id = ?`).run(a.text, digest, a.now, a.by, a.now, a.by, a.id);
