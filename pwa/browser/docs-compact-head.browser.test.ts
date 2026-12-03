@@ -1427,11 +1427,16 @@ describe('the desk head (desk-nav Part B)', () => {
         for (const [w, n] of githubs) expect(n, `View on GitHub is in the row at ${w}, under a mouse`).toBe(1);
       } else {
         expect(githubs[0], 'at 900 View on GitHub has left the row').toEqual([900, 0]);
+        // The seam at 900 (review 4775, advisory): one line, and the name at least its floor, a whole tap.
+        expect(seen[0]![2].endsWith('1'), `at 900 the actions share the crumbs' line (${seen[0]![2]})`).toBe(true);
+        expect(seen[0]![1], "at 900 the page's name keeps its floor").toBeGreaterThanOrEqual(TAP);
         for (const [i, [w, n]] of githubs.entries()) {
-          expect([0, 1], `View on GitHub in the row at ${w}: 0 or 1`).toContain(n);
           if (n === 0) expect(opens[i]![2], `with View on GitHub out of the row at ${w}, Open in browser is on the truth line`).toBe('truth');
         }
-        expect(githubs.at(-1), 'at 1480 it is in the row').toEqual([1480, 1]);
+        // The boundaries D-9282 states, measured: out of the row up to 1120 px in the instrument skin and 1100 in the refined one,
+        // and in the row from the next step on, so it leaves the row once and comes back once.
+        const lastOut = skin === INSTRUMENT ? 1120 : 1100;
+        for (const [w, n] of githubs) expect(n, `View on GitHub in the row at ${w} (out up to ${lastOut})`).toBe(w <= lastOut ? 0 : 1);
       }
       // Open in browser (wave 73, fix round 2): one anchor at every width, in the row or, at the row's last stage, at the end of the
       // truth line; never two, never none.
@@ -1503,7 +1508,11 @@ describe('the desk head (desk-nav Part B)', () => {
     const app = await openRow({ width: 900, height: 800, skin, pointer: 'fine' }, DRAFT_DEEP, 'main');
     try {
       expect((await rowState(app.page)).github, 'in the row').toBe(1);
-      await app.page.locator('.docs-full > .docs-head-bar .docs-actions > .docs-more').click();
+      const more = app.page.locator('.docs-full > .docs-head-bar .docs-actions > .docs-more');
+      await more.click();
+      // The panel is shown open before its links are counted, so a count of none is a count of an open panel.
+      expect(await more.getAttribute('aria-expanded'), 'Page details is open').toBe('true');
+      expect(await app.page.locator('.docs-more-panel').isVisible(), 'its panel is shown').toBe(true);
       expect(await app.page.locator('.docs-more-panel').getByRole('link', { name: DOCS_HEAD_TEXT.github }).count(), 'none in the open panel').toBe(0);
       expect(await app.page.getByRole('link', { name: DOCS_HEAD_TEXT.github }).count(), 'one link on the page').toBe(1);
     } finally {
