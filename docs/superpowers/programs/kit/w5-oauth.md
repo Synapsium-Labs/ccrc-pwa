@@ -128,3 +128,44 @@ page in `server/test/kit-oauth-routes.test.ts`.
   JSON answer) before the callback runs; turning it into a return to the Kit page means changing that check.
 - A sign-out sends its revocations while it holds the service's token chain, so a slow revocation endpoint delays other uses of
   that service until it answers or times out.
+
+## Fix round 1 (review run 4749)
+
+Main merged first (its one new route recounted: 389 routes, 386 HTTP, 254 gated). Then each finding, as ruled:
+
+- **F1:** D-9273 (above), defined in the plan; open choice 11 amended; Task 9 names `kit-pin-compose-parity`.
+- **F2:** a remote JSON-RPC error message is masked, then cut at 200 bytes, so no prefix of a token past the cut survives.
+- **F3:** a passthrough call's input is masked in its keys as well as its values, by the answer hook's masker (registered values
+  and shapes) and then the egress profile, composed in one function (`gatewayPassthroughInput`); no masker was added. Two keys
+  that mask to the same text refuse the input as a bad request. The egress step was added after an automated security review
+  found the answer masker alone missed header values, URL user-info and prefixed tokens.
+- **F4:** a refused refresh expires the sign-in: `invalid_grant` at any status but a 200, and any OAuth error on a 4xx, move
+  the row to expired and remove its slots; `invalid_client` and `unauthorized_client` also forget the registered client, so the
+  next sign-in registers again. Only a network failure or a 5xx stays "the service could not be reached". Saving tokens
+  refuses a forgotten client as it refuses a missing one.
+- **F5, F14:** one sign-in per service starts at a time: a second press while one is starting answers `oauth-busy`, and the
+  service registers once. A press after the first flow is stored still replaces it.
+- **F6:** left as it is (deliberate and documented).
+- **F7:** tokens ccrc drops without keeping are revoked, best effort and never awaited into an answer: on a client change, and
+  when the store answers busy or unmeasured after an exchange.
+- **F8:** one bad tool entry (an empty name, or an input schema that is not an object) is skipped and counted with the dropped
+  tools; it no longer refuses the whole list.
+- **F9:** the verdict's comments say its real order. At the tools door an expired sign-in with no tool list is listed as expired
+  (`service-sign-in-expired`), as the call door answers. The last tool-list fetch's failure has one owner, the sign-in
+  composition, which sets it on a failed fetch and clears it on a successful one and on a sign-out; the Kit page shows it under
+  the second gateway line for a signed-in service. The one-minute hold on the tools door's live fetch reads the same record,
+  so a failed Check again or a failed fetch after a sign-in also holds it, and a successful one lifts it.
+- **F10:** the arm steps name the row **Kit gateway, OAuth services**, as the card shows it; the Live confirm and the row's Live
+  note say a session's tools request may fetch the service's tool list with your sign-in.
+- **F11:** the plan's step text says `consoleSession`.
+- **F12:** the Kit doors' comment says how `gatewayOAuth` is wired.
+- **F13:** the server's configuration says whether the console origin was set, and the sign-in wiring reads it from there; its
+  carried finding is gone.
+- **Item 14:** with `flow.used = true;` deleted, the routes test of a replayed callback goes red, so no test was added.
+
+Slips, one line each:
+- A subagent appended CSS to `pwa/src/kit/kit.css` with a shell heredoc (the content was checked).
+- A subagent renamed `sessionId` to `consoleSession` with `sed` (the diff was checked).
+- A subagent removed its own scratch file through a `$TMPDIR` path rather than a literal one.
+- A subagent ran one `sed -i` on a test file that rewrote an import line to itself (no content change; the edit was then
+  made with the file tools).
