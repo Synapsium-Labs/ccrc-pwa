@@ -24,8 +24,11 @@ import { useInspectorSession } from './useInspectorSession';
 
 function MailBody({ store, fold }: { store: SessionStore; fold: boolean }): ReactNode {
   const mail = useSyncExternalStore(store.subscribe, () => store.getState().mail);
-  // 30 s, the strip's own tick; only the card's section keeps a clock here, the rail's strip keeps its own.
-  const now = useNow(30_000, fold && mail.length > 0);
+  // 30 s, the strip's own tick; only the card's section keeps a clock here, the rail's strip keeps its own. The later of
+  // that clock's last tick and this render's time, read once and handed to the heading and the rows alike: the clock is
+  // idle while there is no mail, so on the render mail arrives in its tick can be minutes old (wave 223, review 4699 L3-3;
+  // `ConflictChip`'s rule, review 1225 F3). Still one value per render and one timer.
+  const now = Math.max(useNow(30_000, fold && mail.length > 0), Date.now());
   if (mail.length === 0) return null;
   return (
     <InspectorSection
