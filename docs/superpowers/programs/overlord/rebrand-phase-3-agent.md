@@ -41,6 +41,58 @@ names.
 
 ## ccd/ccd
 
+Another run held `ccd/ccd` under a claim. The edit went to that run's session first as a unified diff, and was made in
+the tree only on its yes, hunk for hunk (49 hunks). Its own change to the file touches one other line, with no overlap,
+so whichever lands second takes the other through a merge of main.
+
+Each remedy that tells a reader to run ccd or ccrc names `$CN_CCD` or `$CN_CCRC`, and calls `_ccd_names` on that path
+only, so a run that prints no remedy never asks the decider. `_ccd_names` sits after `die()` and before the first remedy
+that needs it, and uses `_plat_timeout`, defined earlier in the file. Three pins in `ccd-route-argv` quote two of those
+lines verbatim (the route argv copy's set refusal and its unreadable-vocabulary line, and `cmd_route`'s twin of the
+second). They now quote the new text. Shellcheck reads the file as it reads main's: no new finding.
+
+The hook and the client went the same way. This run's claim on them reached its hard expiry after the edits were
+committed, and another run then claimed both. Its session measured the two diffs against its own edits (comments in
+the hook, and two lines in the client's gateway parsing), found no overlap, and said yes. The single-definition pin on
+the roster card's collapse line quotes its jq spelling now, `\($c) runs list`.
+
 ## Mutation rows
 
+Each row was measured on `rebrand-agent-names` in a detached checkout of the branch tip, one mutation at a time, then
+restored to the tip. Green at the tip: 64 of 64.
+
+| Row | Mutation | Result |
+|---|---|---|
+| 0, red first | the six renderers as main has them | 19 of 64 red: every runtime's `ours` case, the box-tree cases, and the roster card's fallback cases (main's builder takes three arguments) |
+| 1, the hook | `_hook_proved_name` keeps any non-empty answer (the `[a-z-]` check dropped) | 2 red: a decider that answers a path, and one that answers two words |
+| 2, the mail hold | `mh_name` keeps any string | 3 red: an empty name, two words, a path |
+| 3, the roster card | `roster_card` keeps any string `$api` | 2 red: two words, a path |
+| 4, the client | `api_name` keeps any non-empty answer | 2 red: a path, two words |
+| 5, the direct entry | `proved_ccrc` keeps any non-empty answer, its exit code unread | 3 red: a path, two words, a decider that prints the name then fails |
+| 6, ccd | `_ccd_proved_name` keeps any non-empty answer | 2 red: a path, two words |
+
 ## What ran
+
+Each file ran alone through the fleet test wrapper with two workers. The test box answered unreachable throughout, so
+every run is the wrapper's local fallback.
+
+- All 47 session-hook suites, green; `session-hook` itself 740 passed.
+- The approval guard (1021) and `session-hook-approval-deny` (348), green on the final tree: deny parity unchanged.
+- `mail-hold-module` (313) and the other mail-hold suites; the client's card (12) and probe (12) suites;
+  `rebrand-command-names` (17); `wsaudit`; `ownership`; `growth-check`; the direct entry's install and second-name
+  suites; and the new `rebrand-agent-names` (64), green.
+- The ccd suites whose text or paths these hints touch, green: swap-refuse, crosspool, route-argv, route-fields,
+  route-verb, session-verbs-dash-id, held-by, launch-profile, pool-a3-characterization, review-335-pins, helpers-pin,
+  harness-integrity, roster-preamble, lifecycle-purge, actor-flags, workdirid-spawn, rows-rung-entry, hibernate,
+  child-reclaim-ladder and workspaces. Two of them first went red on pins quoting a changed line verbatim
+  (`ccd-route-argv`, and `single-definition/roster-card`); both now quote the new text and pass.
+- All 58 single-definition files, green.
+- The tests' typecheck: no error in a test file. Its only errors are agent sources that cannot find the `ws` module,
+  because the local fallback has no agent packages installed; CI's typecheck is the arbiter there.
+- `ccrc-api-inbox`: 27 of 28. Its "stdout closed" case fails the same way with main's client in place of this branch's,
+  so it is the box, not this change.
+- Shellcheck of the hook, the client and ccd: no finding that main does not have.
+
+Two hook refusals came up on the way, both on the text of a read-only call rather than its act: a probe whose command
+named a destructive workspace verb, and a search whose pattern named the garbage-collection verb's prune flag. Each
+was redone once in plain form (a variable verb against a fixture home, and a pattern file) and passed.

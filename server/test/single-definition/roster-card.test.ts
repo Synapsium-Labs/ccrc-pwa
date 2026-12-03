@@ -45,7 +45,8 @@ describe('the roster card has one builder (D4, R-5a, D-8201)', () => {
   it('the card\'s text is spelled in exactly one file: its header, its run line and its awaiting-you line', () => {
     expect(holders('open run(s) you claim')).toEqual(['ccd/lib/roster-card.jq']);
     expect(holders('awaiting you: ')).toEqual(['ccd/lib/roster-card.jq']);
-    expect(holders('more open runs: ccrc-api runs list')).toEqual(['ccd/lib/roster-card.jq']);
+    // Rebrand phase 3 C1.1: the collapse line names the client its caller proved (`$c`), so the pin is its jq spelling.
+    expect(holders('more open runs: \\($c) runs list')).toEqual(['ccd/lib/roster-card.jq']);
     expect(holders('ccrc-autonomy: '), 'D-8126: the autonomy line').toEqual(['ccd/lib/roster-card.jq']);
   });
 
