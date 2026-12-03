@@ -10,8 +10,9 @@
 //
 // TEXT A SESSION OR A DOCUMENT WROTE IS MARKED (spec C94: the main thread sees it only through the untrusted renderer; review
 // 4837 F1). Every free-text field of every answer is the board's own `UntrustedText` (`shared/overlordBoard.ts`), never a bare
-// string: a document's text, an item's title, why, steps, options, recommendation, answer, note and history notes, a story
-// line's actor, why and detail, the landing line's setters, and a feed event's title and body. Ids, words and numbers stay plain.
+// string: a document's text and each path in a tree, an item's title, why, steps, options, recommendation, soon label, answer,
+// note and history notes, a story line's actor, why and detail, the landing line's setters, and a feed event's title and body.
+// Ids, words and numbers stay plain, and so do branch names, whose grammar admits no sentence (review 4855 F1).
 import type { DocSectionSlug, DocsGithub } from './docs.js';
 import type { ItemView } from './ledgers.js';
 import type { LandingEntry, LandingLineView, LandingOrder, LandingRecovery, LandingRecoverySubject } from './landingLine.js';
@@ -63,12 +64,13 @@ export type OverlordDocsFileWord = (typeof OVERLORD_DOCS_FILE_WORDS)[keyof typeo
  *  the same reason (review 4837 A1). */
 export const OVERLORD_DOCS_TOO_LARGE = 'too-large' as const;
 
-/** The most a file view's text may take once escaped as a JSON string, in UTF-8 bytes (review 4837 A1). The Docs reader's
- *  2 MiB cap bounds the bytes it reads, but escaping can multiply them (a quote or newline two bytes, a control character
- *  six), and the door process reads the client's answer into a 4 MiB buffer (`ccd/door-process.mjs#CLIENT_MAX_BUFFER_BYTES`),
- *  so a document whose escaped text is past this answers `too-large` with no text. 3 MiB leaves the rest of the answer, its
- *  mark and the masker's markers room below the buffer; `overlord-reader-doors.test.ts` holds the two numbers apart. */
-export const OVERLORD_DOCS_TEXT_MAX_JSON_BYTES = 3 * 1024 * 1024;
+/** The most a file view's whole answer may take as it is written, in UTF-8 bytes: serialized as JSON and masked by the answer
+ *  hook's masker (review 4837 A1, review 4855 F4). The Docs reader's 2 MiB cap bounds the bytes it reads, but escaping can
+ *  multiply them (a quote or newline two bytes, a control character six) and masking can lengthen them (a short secret-shaped
+ *  value becomes a longer marker), and the door process reads the client's answer into a 4 MiB buffer
+ *  (`ccd/door-process.mjs#CLIENT_MAX_BUFFER_BYTES`). So a file answer past this answers `too-large` with no text. 3 MiB leaves the
+ *  client's own envelope room below the buffer; `overlord-reader-doors.test.ts` holds the numbers apart. */
+export const OVERLORD_DOCS_ANSWER_MAX_BYTES = 3 * 1024 * 1024;
 
 /** The longest value the door reads, in characters (a path the Docs reader serves is far shorter). */
 export const OVERLORD_DOCS_VALUE_MAX_CHARS = 1024;
@@ -119,8 +121,9 @@ export interface OverlordDocsProject {
   readonly sections: Readonly<Partial<Record<DocSectionSlug, number | null>>> | null;
 }
 
-/** One committed document of the tree view. A draft, an untracked file and the checkout's own path are never carried. */
-export interface OverlordDocsFile { readonly section: DocSectionSlug; readonly path: string; readonly size: number | null }
+/** One committed document of the tree view. A draft, an untracked file and the checkout's own path are never carried. Its path
+ *  is marked (`document-path`, review 4855 F1): the file view takes the mark's text as its `path`. */
+export interface OverlordDocsFile { readonly section: DocSectionSlug; readonly path: UntrustedText; readonly size: number | null }
 
 export type OverlordDocsAnswer =
   | { readonly ok: true; readonly view: 'projects'; readonly at: number; readonly projects: readonly OverlordDocsProject[] }

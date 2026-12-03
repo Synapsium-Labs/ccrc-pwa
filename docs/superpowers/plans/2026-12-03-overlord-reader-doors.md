@@ -75,7 +75,7 @@ door table and five client verbs, and it changes no hook, launch flag or Claude 
 | `shared/overlordReaders.ts` (new) | L0, C5 | the docs door's request reader (`readOverlordDocsRequest`) and answer types of the five, as `shared/overlordHistory.ts` holds the history request |
 | `server/src/coord/overlordReaderPorts.ts` (new) | L2, C5 | `OverlordDocsRead`, declared by the consumer, with its failure contract: a docs failure body passed through unchanged |
 | `server/src/docs/routes.ts` | L4, C11 docs | `overlordDocsReadOver(readers, lanes)` beside `pinnedReadOver`: a tree read and a committed show on the primary node's read lane, never cached, never a draft |
-| `server/src/coord/landingRead.ts` (new), or a function in `landingReadView.ts` | L3, C4 | `landingLineRead(coord, control, project, pr, now)`, the composition moved out of `GET /api/landing` (characterization first) |
+| `server/src/coord/landingRead.ts` (new), or a function in `landingReadView.ts` | L3, C5 | `landingLineRead(coord, control, project, pr, now)`, the composition moved out of `GET /api/landing` (characterization first) |
 | `server/src/coord/overlordReaderRoutes.ts` (new) | L4, C5 | the five doors |
 | `server/src/coord/overlordDoors.ts` | L1, C5 | five rows, `READERS` file constant |
 | `server/src/coord/routes.ts` | L4, C4 | `GET /api/landing` calls `landingLineRead`; nothing else moves |
@@ -153,7 +153,8 @@ is held (claim 8904, run 4783). See open choice 5.
    list and read. Range frames exist for files past the cap, and the door refuses those. A document's history can follow
    in a later piece.
 3. **RULED (call 3110): committed content only, at the default branch or at a pushed branch the caller names.** "Pushed"
-   is not the reader's rule and no text of this PR says it (review 4837 A2): the door serves committed content from the
+   is not the reader's rule, and no text of this PR gives it as the rule; it survives only where the ruling is quoted or its
+   reason given (review 4837 A2, review 4855 F8). The door serves committed content from the
    newer of the local and the origin branch, so a branch committed on the box and not yet pushed is read too. The ref
    goes through the Docs reader's own ref rule: `parseDocsApiQuery('tree', { ref })` parses it, `readTree` resolves it to
    the newer of the local and the origin branch, and its refusals are the reader's own words. No uncommitted worktree text is

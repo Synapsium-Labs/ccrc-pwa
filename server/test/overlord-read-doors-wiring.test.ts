@@ -49,6 +49,7 @@ import type { FleetState } from '../src/fleetstate.js';
 import { DOCS_CAP } from '../src/ccdargv.js';
 import { indexOk, line, PWA_HEADERS } from './docsRouteHelpers.js';
 import { controlRead, landingStoreOver } from './landingFixture.js';
+import { writeOperatorSecret } from '../src/coord/ledgersSecrets.js';
 
 // The server reads `SERVER_CAPS` per call through one imported binding. This mock hands it ONE array this file edits (the real
 // words, copied), so a case can add `overlord-v1` and remove it again.
@@ -284,6 +285,37 @@ describe('the reader doors, through the real server: each reads what the console
     const { answerMarks: _marks, ...want } = (console.json() as { item: Record<string, unknown> }).item;
     expect(unmarked((res.json() as { item: unknown }).item)).toEqual(want);
     expect((res.json() as { item: { title: unknown } }).item.title).toEqual({ trust: 'untrusted', source: 'item-title', text: 'Pick a name' });
+  });
+
+  it('item, the readers the composition hands in (review 4855 F3): a checking item runs the presence reader, a secret item reads its slot from the server\'s own ccrc dir; each equals the console\'s read', async () => {
+    // The console's item route reads the wall clock; pin it to the world's, so a tick a minute old is recent on both sides and
+    // the item's staleness turns on the coordinator's presence alone.
+    vi.spyOn(Date, 'now').mockReturnValue(NOW);
+    const watcher = { stop: () => undefined, serverCapsSettled: async () => {}, currentLandingControl: () => undefined,
+      currentFleet: () => [{ id: BODY, presence: 'alive' }, { id: OTHER, presence: 'dead' }],
+      currentRegistryIds: () => new Set([BODY, OTHER]) } as unknown as FleetWatcher;
+    const w = await world({ watcher });
+    const run = w.coord.openRun({ program: 'prog-a', title: 'Programme A', project: 'project-a', wave: 1, waveOf: 2, claimedBy: OTHER });
+    if (!('id' in run)) throw new Error(`openRun refused: ${JSON.stringify(run)}`);
+    const checking = w.coord.raiseItem({ program: 'prog-a', runId: run.id, raisedBy: OTHER, kind: 'do', title: 'Rotate the key', why: 'w',
+      how: ['one'], options: null, neededBy: 'soon', soonLabel: null, secretSlot: null }, NOW - 120_000);
+    const ticked = w.coord.moveItem(checking, 'tick', 'operator', {}, NOW - 60_000, { programmeHasOpenRun: true });
+    expect(ticked, JSON.stringify(ticked)).toMatchObject({ ok: true });
+    const secret = w.coord.raiseItem({ program: 'prog-a', runId: run.id, raisedBy: OTHER, kind: 'secret', title: 'Give the key', why: 'w',
+      how: [], options: null, neededBy: 'soon', soonLabel: null, secretSlot: 'slot-a' }, NOW - 120_000);
+    await writeOperatorSecret(w.deps.cfg.ccrcDir, 'prog-a', 'slot-a', 'fixture-value-0123456789abcdef', NOW - 500, () => 'masked', secret);
+    for (const id of [checking, secret]) {
+      const console = await w.app.inject({ method: 'GET', url: `/api/items/${id}` });
+      expect(console.statusCode, console.body).toBe(200);
+      const { answerMarks: _marks, ...want } = (console.json() as { item: Record<string, unknown> }).item;
+      const res = await reader(w, `/api/overlord/items/${id}`);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(unmarked((res.json() as { item: unknown }).item), `item ${id}`).toEqual(want);
+    }
+    // what each reader measured: the dead coordinator makes the checking item stale, and the slot's own metadata is read
+    expect(((await reader(w, `/api/overlord/items/${checking}`)).json() as { item: unknown }).item).toMatchObject({ state: 'checking', stale: true });
+    expect(((await reader(w, `/api/overlord/items/${secret}`)).json() as { item: unknown }).item)
+      .toMatchObject({ kind: 'secret', secretSet: { at: NOW - 500, masked: true } });
   });
 
   it('programme story: the door\'s story, its marks taken off, is the console\'s GET /api/programmes/:slug/history story', async () => {

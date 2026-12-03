@@ -82,7 +82,9 @@ These are written here and not in the spec. The spec is held by run 4783, and th
   - the client's route rows 117 to 122.
 
   Run 4783's branch moves `ROUTES` 389 to 390 and the HTTP half 386 to 387. Whichever lands second takes both: `ROUTES` 395,
-  the HTTP half 392, exempt 137, gated 255, header 392, both history comments kept (its answer to packet B).
+  the HTTP half 392, exempt 137, gated 255, header 392, both history comments kept (its answer to packet B). These are the
+  figures after both land; at this branch's tip alone they are 394, 391, 137 and 254 (measured by review 4855). The same
+  merge moves one more number: the "394 scanned" comment and pin in `server/test/auth-gate.test.ts` become 395.
 
 ## Mutation rows (each made on a scratch copy, run alone, then reverted)
 
@@ -150,22 +152,23 @@ The review ruled six findings into this round. L2-1 is not in it.
   walks the answer and finds every planted string inside a mark.
 
   The soon label was added after the round's first commit. An automated review of that commit found it still bare: the
-  coordinator writes it at the raise, up to its length cap. A control case now holds the item fixture deny-by-default: every
-  string field carries the sentinel except the plain words (the programme slug, the closed vocabularies, and the slot name,
-  which the raise holds to a lower-case slug). So a free-text field the item view gains, and the door leaves bare, reds the
-  marks case. The `item-text` source description in `shared/overlordBoard.ts` does not name the soon label. That file is
-  run 4783's, and packet G's yes covered four rows only, so the wording is left for the ledger pull request.
+  coordinator writes it at the raise, up to its length cap. Round 2 also added a control on the item fixture and said it
+  would red a free-text field the item view gained. That was not true: the fixture was a cast, so a new field compiled
+  without being added, and every case walked a fixture that lacked it (review 4855 F2). Round 3 replaces the control (below).
+  The `item-text` source description now names the soon label (packet H, round 3).
 - **F2, `docs-adapter-draft-guard`.** A new suite, `overlord-docs-reader-adapter.test.ts`, runs the Docs plugin's adapter
   over a stub reader and the node's real lanes. It pins these mappings:
   - a committed pin passes through;
   - a draft pin is never answered;
   - too-large answers its own word, and a moved version answers `version-moved`, each with no text;
-  - a lane that did not run, or a requester gone before it ran, answers `docs-busy`;
-  - an index failure, and a node with no reader, answer `unknown-failure`.
+  - on the tree read, a lane that did not run, or a requester gone before it ran, answers `docs-busy`;
+  - on the index read, a lane that did not run, an index failure and a node with no reader all answer `unknown-failure`
+    (review 4855 F7; the index read's fold is review 4837's L2-1, filed as a follow-up).
 
   The adapter itself gained one guard. `pinnedReadOver` answers a draft pin whose bytes equal its head, so the adapter now
   refuses any pin that is not committed (`draft-uncommitted`) before it reads. The wiring suite gained one case per door,
-  through the real `buildServer`. Each answer, with its marks taken off, equals the console's own read of the same thing:
+  through the real `buildServer`. Four of the five answers, with their marks taken off, equal the console's own read of the
+  same thing; the docs case checks the shared index cache and a partial match:
   - docs: the projects view, after the console's read, runs no second index command, because the cache is shared;
   - the item, against `GET /api/items/:id` less its answer marks;
   - the story, against `GET /api/programmes/:slug/history`;
@@ -176,15 +179,17 @@ The review ruled six findings into this round. L2-1 is not in it.
 - **A1, `docs-text-escaped-cap`.** The door process's client buffer is 4 MiB, now the exported `CLIENT_MAX_BUFFER_BYTES` of
   `ccd/door-process.mjs`. The Docs reader's cap is 2 MiB of raw bytes, and JSON escaping can grow a control character
   sixfold. So the file view now answers `too-large`, with no text, when the UTF-8 size of the JSON-escaped text passes
-  `OVERLORD_DOCS_TEXT_MAX_JSON_BYTES` (3 MiB). One test serves 1 MiB of control characters, under the reader's cap, and gets
+  `OVERLORD_DOCS_TEXT_MAX_JSON_BYTES` (3 MiB; round 3 renamed it and measures the whole masked answer, below). One test serves 1 MiB of control characters, under the reader's cap, and gets
   `too-large` and a ledger line counting 0. Another shows that quotes and newlines past the cap are refused, while plain text
   of the same length is served. A third pins the constants' order: the reader's cap, then the door's cap, then the buffer.
-- **A2, `docs-ref-is-the-readers-rule`.** "Pushed branch" was not the Docs reader's rule. Every text now says the door serves
-  committed content at the default branch or a named branch, read from the newer of the local and the origin copy of it.
-  That covers the plan's go text (below), the door process's tool description, the shared view words, `starting.md` and the
-  spec's capability row (packet G).
-- **A3.** `server/src/coord/landingRead.ts` names its context C5, and the pure policy list in `coord-policy-rings.test.ts`
-  gains `landingRead.ts` and `overlordReaders.ts`.
+- **A2, `docs-ref-is-the-readers-rule`.** "Pushed branch" was not the Docs reader's rule. Every text that gives the rule now
+  says the door serves committed content at the default branch or a named branch, read from the newer of the local and the
+  origin copy of it. "Pushed" remains only where the ruling of call 3110 is quoted or its reason given (review 4855 F8).
+  That covers the plan's go text, the door process's tool description, the shared view words, `starting.md` and the spec's
+  Table 11.1e `docs` and `item` door rows (packet G).
+- **A3.** `server/src/coord/landingRead.ts` names its context C5. `landingRead.ts` and `overlordReaders.ts` join `POLICY` in
+  `coord-policy-rings.test.ts`, the list of coordination files with no runtime path to `node:sqlite` (it is not a list of L1
+  files: `landingRead.ts` is L3; review 4855 F9). The plan's file table now gives `landingRead.ts` L3, C5.
 - **L1-3.** The item door's three texts (the door process, `starting.md` and the spec row) say a secret slot answers whether
   it is set and when, never the value.
 
@@ -211,6 +216,65 @@ Mutation rows for this round (made in place, run alone, then reverted with the f
 | The adapter's draft guard never refusing | `overlord-docs-reader-adapter` | red: 1 (the draft pin case) |
 | `server.ts` handing the landing door no control (`() => undefined`) | `overlord-read-doors-wiring` | red: 1 (the landing case) |
 | `server.ts` handing the docs door a second Docs composition | `overlord-read-doors-wiring` | red: 1 (two index commands, not one) |
+
+## Fix round 3, the last (review 4855, call 3188)
+
+- **F1, `docs-tree-paths-marked`.** The tree view serves each committed file's path in the board's mark, with a new source
+  word, `document-path` (packet H, run 4783 said yes; the same packet names the soon label in the `item-text` description).
+  The Docs reader's path grammar refuses only control characters and bad slashes, so whoever writes a file can name it as a
+  sentence. The file view takes the mark's text as its `path`, and the tool description, `starting.md` and both header lists
+  say so. Branch and ref names stay plain: their grammar admits only `[A-Za-z0-9._-]` segments, so no sentence fits. A sentinel
+  case lists two paths that hold a sentence, finds each marked `document-path`, and reads one back by its mark's text.
+- **F2, `reader-fields-classified`.** Each marked reader view now has a table in `overlord-reader-doors.test.ts` keyed by every
+  key of its source type: `ItemView` and its history line, both kinds of story line, every landing type that carries a field
+  (the line, both orders, an entry, a recovery subject, its claim and its authority), and `NotifyEvent`. A table names each key
+  as ccrc's own word, marked, a nested view with its own table, or never served. The table's type takes every key, the optional
+  ones included, and no other, so a field added to any of those types is a compile error in the test file until someone
+  classifies it. The full fixtures are typed the same way, with no cast. One control per door walks the door's answer against
+  the table:
+  - a key named as marked must come out marked;
+  - a served key that no table names reds;
+  - a never-served key (the operator's answer marks) must be absent.
+
+  The documents views are built field by field, with no spread, so a field the Docs reader gains does not reach them.
+  `itemOf` and `storyOf` lost their casts too.
+- **F3, `item-door-wiring-readers`.** A wiring case through the real server raises a `do` item and ticks it to `checking`, so
+  the presence reader runs, with the coordinator dead in a stub watcher's fleet. It also raises a secret item whose slot holds a
+  value under the server's own ccrc dir. The console's route reads the wall clock, so the case pins `Date.now` to the world's
+  clock, and a tick a minute old is recent on both sides. Each door answer, unmarked, equals the console's
+  `GET /api/items/:id` less its answer marks. The checking item reads `stale: true`, and the secret item reads its slot's
+  time and masked flag.
+- **F4, `docs-cap-on-the-masked-answer`.** The documents door measures the whole file answer as it will be written: the answer
+  hook's own masker applied (a port, `masked`, over the same masker object the hook uses), serialized as JSON, counted in UTF-8
+  bytes. Past `OVERLORD_DOCS_ANSWER_MAX_BYTES` (3 MiB; renamed from `OVERLORD_DOCS_TEXT_MAX_JSON_BYTES`) it answers `too-large`
+  with no text, and the ledger line counts 0. The comment that left "the masker's markers room" is gone. The review's
+  `"id_token":"a",` document of 2 MiB fits the cap escaped and passes the buffer once masked: it is now too-large, and the
+  same document under a masker that does not lengthen it is served.
+- **F5.** Two cases pin the measure. One is 1,153,434 euro signs: under the cap in characters, over it in UTF-8 bytes, and
+  too-large. The other sits at the exact boundary: an answer of exactly the cap's bytes is served whole (the bytes written equal
+  the bytes measured), and one byte more is too-large.
+- **F6.** `starting.md` names the exception: goal text the operator ratified comes as `{trust: 'operator-ratified', text}`.
+- **F7, F8, F9.** These fix the round 2 sentences above:
+  - the lane words are now told per read;
+  - the two absolute "pushed" sentences now say where the word survives;
+  - the spec rows packet G changed are named;
+  - the stray "(below)" is gone;
+  - `POLICY` is called what it is;
+  - the plan's file table gives `landingRead.ts` L3, C5.
+
+Mutation rows for this round. Each was made in place, run alone, and reverted with the file tools. `git diff` of `server.ts`
+and `shared/ledgers.ts`, which other runs hold, showed them clean after.
+
+| Mutant | Suite | Result |
+|---|---|---|
+| A tree path served bare | `overlord-reader-doors`, `overlord-readers` | red: 2, and 1 |
+| A new optional field on `ItemView` | the test typecheck | red: 2 errors (the table and the full fixture) |
+| The same field named marked in the table and planted in the fixture, so `markedItem` spreads it out bare | `overlord-reader-doors` | red: 1 (`$.item.mutantField: not marked`) |
+| `server.ts` handing the reader doors a constant `'alive'` presence reader | `overlord-read-doors-wiring` | red: 1 (the checking item) |
+| `server.ts` handing the reader doors another ccrc dir | `overlord-read-doors-wiring` | red: 1 (the secret item) |
+| The cap measured on the unmasked answer | `overlord-reader-doors` | red: 1 (the id_token case) |
+| The cap counted in characters | `overlord-reader-doors` | red: 1 (the euro case) |
+| `<=` turned into `<` | `overlord-reader-doors` | red: 1 (the boundary case) |
 
 ## Known slips
 

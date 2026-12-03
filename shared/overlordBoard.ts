@@ -58,7 +58,8 @@ const BOARD_TEXT_SOURCE_MAP = {
   'goal-text': 'goal text the operator has not ratified',
   // The Overlord's reader doors (W2r PR 1, C94) mark what they serve with this same mark (review 4837 F1).
   'document-text': 'a committed document\'s text, written by sessions and people',
-  'item-text': 'a ledger item\'s why, steps, options, recommendation, answer, note or history note',
+  'document-path': 'a committed document\'s path in its tree, named by whoever wrote the file',
+  'item-text': 'a ledger item\'s why, steps, options, recommendation, soon label, answer, note or history note',
   'story-text': 'a programme story line\'s why or detail',
   'feed-text': 'a feed event\'s title or body',
 } as const;

@@ -21,13 +21,14 @@
 //
 // WHAT EACH WITHHOLDS, AS ITS READER DOES. Documents: committed content only, at the default branch or a named branch, the newer
 // of the local and the origin branch by the Docs reader's own ref rule (ruled by call 3110; review 4837 A2), never a draft, never
-// an outside folder, nothing past the reader's cap or past what the door process's buffer holds once escaped (A1), and text
-// documents only. An item: a secret item's metadata (whether it is set and when, and a masked tail), never a value
+// an outside folder, nothing past the reader's cap or past what the door process's buffer holds as the answer is written,
+// escaped and masked (A1; review 4855 F4), and text documents only. An item: a secret item's metadata (whether it is set and when, and a masked tail), never a value
 // (`viewOfItem`'s own). The feed: masked as `GET /api/feed` masks it. Every answer is masked again by the one answer hook (the
 // `GET`s are in `MASKED_GET_ROUTES`; the `POST` is a write).
 //
 // WHAT EACH MARKS (spec C94; review 4837 F1). Every text a session, the operator or a document wrote reaches the main thread as
-// the board's `UntrustedText`, through the markers of `overlordReaders.ts`, never a bare string.
+// the board's `UntrustedText`, through the markers of `overlordReaders.ts`, never a bare string; a tree's paths too (review 4855
+// F1), whose text the file view takes as its path.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { refuseRoute } from '../refuse.js';
 import type {
@@ -42,7 +43,7 @@ import { TOKEN_DETAIL, callerOf, overlordRow } from './overlordInboxRoutes.js';
 import type { ReadComposed, runOverlordRead } from './overlordRead.js';
 import type { OverlordDocsRead } from './overlordReaderPorts.js';
 import {
-  boundedScope, docsFileWord, docsProjectsOf, docsRefOf, docsScope, docsTextFits, docsTreeFiles, feedQueryOf, isTextDocument,
+  boundedScope, docsFileWord, docsProjectsOf, docsRefOf, docsScope, docsAnswerFits, docsTreeFiles, feedQueryOf, isTextDocument,
   markedDocText, markedFeed, markedItem, markedLanding, markedStory,
 } from './overlordReaders.js';
 import { parseDocsApiQuery, parseDocsProjectParam } from '../docs/policy.js';
@@ -67,6 +68,9 @@ export interface OverlordReaderPorts {
   readonly landing: ((project: string, pr: number | null, now: number) => LandingLineRead) | undefined;
   /** The feed's newest `limit` events, oldest first, already masked; `program` null for every event. */
   readonly feed: ((program: string | null, limit: number) => NotifyEvent[]) | undefined;
+  /** The answer hook's own masking (`server.ts`'s `preSerialization` hook masks every write answer with this same masker), so
+   *  the documents door measures its answer as it will be written (review 4855 F4): masking can lengthen text. */
+  readonly masked: (answer: unknown) => unknown;
   readonly now: () => number;
 }
 
@@ -176,11 +180,12 @@ export function registerOverlordReaderRoutes(app: FastifyInstance, deps: Overlor
         const file = await docs.file(judged.project, { kind: 'committed', commit: ref.commit, servedRef: ref.served,
           section: judged.section, path: judged.path }, ac.signal);
         if (!file.ok) return failed(file.failure);
-        // A document under the reader's cap whose escaped text would still overflow the door process's buffer is too large
-        // here, with no text (review 4837 A1).
-        if (!docsTextFits(file.text)) return failed(OVERLORD_DOCS_TOO_LARGE);
         const body: OverlordDocsAnswer = { ok: true, view: 'file', at, project: judged.project, ref, section: judged.section,
           path: judged.path, text: markedDocText(file.text) };
+        // A document under the reader's cap can still overflow the door process's buffer once escaped as JSON and masked (the
+        // masker can lengthen text), so the answer is measured as it will be written, masked by the answer hook's own masker:
+        // past the cap it is too large, with no text (review 4837 A1, review 4855 F4).
+        if (!docsAnswerFits(r.masked(body))) return failed(OVERLORD_DOCS_TOO_LARGE);
         return { kind: 'rows', body, scope, count: 1 };
       },
     });
@@ -316,7 +321,7 @@ export function readerPortsOf(w: ReaderWiring): OverlordReaderPorts {
   const coord = w.coord;
   const secretOf: SecretMetaOf = (program, slot) => readOperatorSecretMeta(w.ccrcDir, program, slot);
   return {
-    docs: w.docs, now: w.now,
+    docs: w.docs, now: w.now, masked: (answer) => w.masker.maskDeep(answer),
     item: coord === undefined ? undefined : (id, now) => {
       const row = coord.itemById(id);
       return row === null ? null : viewOfItem(coord, row, now, w.presenceOf, secretOf, 'none');

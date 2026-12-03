@@ -8,7 +8,7 @@ import Fastify, { type FastifyInstance, type LightMyRequestResponse } from 'fast
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { SecretMasker } from '../src/accounts/mask.js';
+import { SecretMasker, SHAPE_ONLY_MASKER } from '../src/accounts/mask.js';
 import { issueActKey } from '../src/continuity/actKeyStore.js';
 import { genExpectOf, type GenRow, type MintInput } from '../src/continuity/continuityStore.js';
 import { openCoordDb } from '../src/coord/db.js';
@@ -25,8 +25,11 @@ import { defaultOperatorModelDbPath, openOperatorModelDb } from '../src/operator
 import { OperatorModelStore, type PrivacyIssuer } from '../src/operatorModel/store.js';
 import type { DesignationRead } from '../../shared/overlord-designation.js';
 import type { DocsIndexOk, DocsTreeOk, DocsRefSpec } from '../../shared/docs.js';
-import type { LandingEntry } from '../../shared/landingLine.js';
+import type {
+  LandingAuthority, LandingCreationClaim, LandingEntry, LandingLineView, LandingOrder, LandingRecovery, LandingRecoverySubject,
+} from '../../shared/landingLine.js';
 import type { ItemView } from '../../shared/ledgers.js';
+import type { ProgrammeHistoryEntry } from '../../shared/programmeLifecycle.js';
 import { itemMarkable } from '../src/coord/answerMarks.js';
 import type { ReadDoor } from '../../shared/operatorMessages.js';
 import { READ_CEILINGS } from '../../shared/overlordInbox.js';
@@ -34,7 +37,7 @@ import { REFUSAL_STATUS } from '../../shared/refusal.js';
 import type { NotifyEvent } from '../../shared/api.js';
 import { CONTROL_HEAD_SHA, CONTROL_NOW, controlRead, landingStoreOver } from './landingFixture.js';
 import { DOCS_MAX_DOC_BYTES } from '../../shared/docs.js';
-import { OVERLORD_DOCS_TEXT_MAX_JSON_BYTES } from '../../shared/overlordReaders.js';
+import { OVERLORD_DOCS_ANSWER_MAX_BYTES } from '../../shared/overlordReaders.js';
 import { CLIENT_MAX_BUFFER_BYTES } from '../../ccd/door-process.mjs';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
@@ -113,9 +116,9 @@ const itemOf = (id: number, t: (f: string) => string = (f) => (f === 'title' ? '
   options: [t('option-1'), t('option-2')], recommended: 0, recommendedWhy: t('recommended-why'), neededBy: 'soon', soonLabel: t('soon-label'),
   state: 'open', stale: false, raisedAt: NOW, tickedAt: null, closedAt: null, answer: t('answer'), note: t('note'), secretSlot: null,
   secretSet: null, history: [{ at: NOW, act: 'raise', note: t('history-note'), actor: 'coordinator' }, { at: NOW + 1, act: 'tick', note: null }],
-}) as ItemView;
+});
 const eventOf = (seq: number, title: string, body = 'b'): NotifyEvent => ({ seq, at: NOW, kind: 'done', sessionId: OTHER, title, body, runId: null });
-const storyOf = (t: (f: string) => string = (f) => f) => [
+const storyOf = (t: (f: string) => string = (f) => f): ProgrammeHistoryEntry[] => [
   { source: 'programme', at: NOW, program: 'prog-a', edge: 'started', fromState: null, toState: 'active', actorKind: 'coordinator',
     actor: t('actor-1'), why: t('why-1'), session: OTHER, detail: { from: t('detail-1') } },
   { source: 'run', at: NOW + 1, runId: 4, wave: 1, kind: 'advance', fromState: 'planned', toState: 'dispatched', actor: t('actor-2') },
@@ -148,6 +151,7 @@ function fakeReaders(f: Fakes = {}): Fake {
     story: (slug) => { hit('story', slug); return slug === 'prog-a' ? (storyOf() as never) : null; },
     landing: (project, pr) => { hit('landing', project, pr); return f.landing ?? ({ ok: true, view: landingViewOf(project) } as never); },
     feed: (program, limit) => { hit('feed', program, limit); return [eventOf(1, 'one'), eventOf(2, 'two'), eventOf(3, 'three')]; },
+    masked: (answer) => answer,
     now: () => NOW,
   };
   return { ports, touched: () => Object.values(calls).reduce((n, c) => n + c.length, 0), calls };
@@ -164,6 +168,8 @@ interface RigOpts {
   /** Readers to register instead of the fakes (the `readerPortsOf` rows). */
   readers?: OverlordReaderPorts;
   ledgerFails?: boolean;
+  /** The fakes' masking (identity by default): the answer hook's masker the documents door measures with (review 4855 F4). */
+  masked?: (answer: unknown) => unknown;
 }
 async function rig(o: RigOpts = {}): Promise<Rig> {
   const gen = fresh();
@@ -198,7 +204,7 @@ async function rig(o: RigOpts = {}): Promise<Rig> {
   registerOverlordReaderRoutes(app, {
     mailToken: () => TOKEN, gate: overlordGateRun(gateDeps),
     readRunner: runOverlordRead({ ledger, turn: async () => 'done', now: () => NOW }),
-    readers: o.readers ?? fake.ports,
+    readers: o.readers ?? (o.masked === undefined ? fake.ports : { ...fake.ports, masked: o.masked }),
   });
   await app.ready();
   return { app, gen, store, fake, lines: () => db.prepare('SELECT door, caller, scope, count, outcome FROM read_ledger ORDER BY id').all() as never };
@@ -316,7 +322,8 @@ describe('POST /api/overlord/docs: the three views over the Docs reader\'s own r
     expect(res.statusCode, res.body).toBe(200);
     const b = json(res);
     expect(b).toMatchObject({ ok: true, view: 'tree', project: 'project-a', ref: { requested: null, name: 'main', served: 'refs/heads/main', side: 'local', commit: COMMIT } });
-    expect(b['files']).toEqual([{ section: 'specs', path: 'a.md', size: 10 }, { section: 'specs', path: 'b.md', size: 20 }]);
+    const p = (text: string) => ({ trust: 'untrusted', source: 'document-path', text });
+    expect(b['files']).toEqual([{ section: 'specs', path: p('a.md'), size: 10 }, { section: 'specs', path: p('b.md'), size: 20 }]);
     expect(res.body).not.toContain('draft-only');
     expect(res.body).not.toContain('untracked');
     expect(res.body).not.toContain('"draft"');
@@ -418,25 +425,29 @@ describe('every free text each door serves is marked untrusted, with the board\'
     expect(sentinelsOf(json(res))).toEqual({ bare: [], marked: ['$.text document-text'] });
   });
 
+  it('docs: each path the tree view lists is document-path, a path that holds a sentence included; the file view reads by the mark\'s text', async () => {
+    // The Docs reader's path grammar admits spaces and punctuation (review 4855 F1), so a file can be named as a sentence.
+    const sentence = `${planted('path')}.md`;
+    const tree = { ref: DEFAULT_REF, entries: [
+      { section: 'specs', path: sentence, committed: { kind: 'file', blob: 'b1', size: 10 }, draft: null },
+      { section: 'plans', path: `notes/${planted('nested')}.md`, committed: { kind: 'file', blob: 'b2', size: 20 }, draft: null },
+    ] } as unknown as DocsTreeOk;
+    const r = await rig({ fakes: { tree: { ok: true, answer: tree } } });
+    const listed = await post(r, docsBody(BODY, { view: 'tree', project: 'project-a' }));
+    expect(sentinelsOf(json(listed))).toEqual({ bare: [], marked: ['$.files[0].path document-path', '$.files[1].path document-path'] });
+    // the round trip: the mark's text, passed back as the file view's path, reads that file
+    const path = (json(listed)['files'] as { path: { text: string } }[])[0]!.path.text;
+    const read = await post(r, docsBody(BODY, { view: 'file', project: 'project-a', section: 'specs', path }));
+    expect(read.statusCode, read.body).toBe(200);
+    expect(r.fake.calls['file']).toEqual([['project-a', { kind: 'committed', commit: COMMIT, servedRef: 'refs/heads/main', section: 'specs', path: sentence }]]);
+  });
+
   it('item: the title, why, each step, each option, the recommendation, the answer, the note and each history note', async () => {
     expect(await marked({ item: (id) => itemOf(id, planted) }, (r) => get(r, `/api/overlord/items/7?${q(BODY)}`))).toEqual({ bare: [], marked: [
       '$.item.title item-title', '$.item.why item-text', '$.item.how[0] item-text', '$.item.how[1] item-text',
       '$.item.options[0] item-text', '$.item.options[1] item-text', '$.item.recommendedWhy item-text', '$.item.soonLabel item-text',
       '$.item.answer item-text', '$.item.note item-text', '$.item.history[0].note item-text',
     ] });
-  });
-
-  it('CONTROL, deny by default: the planted item carries a sentinel in every string field but the plain words, so a free-text field the item view gains and the door leaves bare reds the case above', () => {
-    // The plain words: the programme slug, the closed vocabularies, and the slot name the raise holds to a lower-case slug.
-    const PLAIN = new Set(['program', 'kind', 'neededBy', 'state', 'secretSlot', 'act', 'actor']);
-    const bare: string[] = [];
-    const walk = (v: unknown, at: string, key: string): void => {
-      if (typeof v === 'string') { if (!v.includes(MARK) && !PLAIN.has(key)) bare.push(at); return; }
-      if (Array.isArray(v)) { v.forEach((x, i) => walk(x, `${at}[${i}]`, key)); return; }
-      if (typeof v === 'object' && v !== null) for (const [k, x] of Object.entries(v)) walk(x, `${at}.${k}`, k);
-    };
-    walk(itemOf(7, planted), '$', '');
-    expect(bare).toEqual([]);
   });
 
   it('programme story: each line\'s actor, a programme line\'s why and its detail (as its JSON text)', async () => {
@@ -479,16 +490,212 @@ describe('every free text each door serves is marked untrusted, with the board\'
   });
 });
 
-// ── a document whose escaped text would overflow the door process's buffer (review 4837 A1) ──────────────────────────
-describe('POST /api/overlord/docs: the file view\'s escaped text stays below the door process\'s buffer', () => {
-  const read = async (text: string) => {
-    const r = await rig({ fakes: { file: { ok: true, text } } });
-    return { r, res: await post(r, docsBody(BODY, { view: 'file', project: 'project-a', section: 'specs', path: 'a.md' })) };
+// ── every field classified (review 4855 F2): a field a reader's view gains does not compile until it is named here ─────
+// Each table below is keyed by EVERY key of the type a marker reads (`Fields<T>` drops no key, the optional ones included, and
+// takes no other), so a field added to `ItemView`, a story line, a landing type or `NotifyEvent` is a compile error in this
+// file until someone names it: ccrc's own word, marked, a nested view with its own table, or never served. The full fixtures
+// are typed so a new field is a compile error there too (no cast), and every field carries a value, so each control below walks
+// the DOOR'S answer and checks every key against its class: a field named as marked must come out marked, a field the door
+// serves that no table names reds, and a never-served one must be absent. The markers spread the reader's view (`...v`), so a
+// new field would otherwise ride out bare.
+type Cls = 'word' | 'marked' | 'never' | { readonly nested: Table | ((o: Record<string, unknown>) => Table) };
+interface Table { readonly [k: string]: Cls }
+type Fields<T> = { readonly [K in keyof T]-?: Cls };
+const isMark = (x: unknown): boolean => typeof x === 'object' && x !== null && (x as { trust?: unknown }).trust === 'untrusted'
+  && typeof (x as { text?: unknown }).text === 'string';
+const holdsMark = (x: unknown): boolean => isMark(x) || (Array.isArray(x) ? x.some(holdsMark)
+  : typeof x === 'object' && x !== null ? Object.values(x).some(holdsMark) : false);
+/** Every way an answer object strays from its table, as `path: what`. Empty is the pass. */
+function strays(v: unknown, t: Table | ((o: Record<string, unknown>) => Table), at = '$', out: string[] = []): string[] {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) { out.push(`${at}: not an object`); return out; }
+  const o = v as Record<string, unknown>;
+  const table = typeof t === 'function' ? t(o) : t;
+  for (const k of Object.keys(o)) if (!(k in table)) out.push(`${at}.${k}: served, named in no table`);
+  for (const [k, cls] of Object.entries(table)) {
+    const p = `${at}.${k}`;
+    const x = o[k];
+    if (cls === 'never') { if (k in o) out.push(`${p}: served`); continue; }
+    if (cls === 'word') { if (holdsMark(x)) out.push(`${p}: a word, served marked`); continue; }
+    const xs = Array.isArray(x) ? x : x === null || x === undefined ? [] : [x];
+    if (xs.length === 0) { out.push(`${p}: not exercised by the fixture`); continue; }
+    if (cls === 'marked') { if (!xs.every(isMark)) out.push(`${p}: not marked`); continue; }
+    xs.forEach((e, i) => strays(e, cls.nested, Array.isArray(x) ? `${p}[${i}]` : p, out));
+  }
+  return out;
+}
+
+type ItemHistoryLine = ItemView['history'][number];
+const ITEM_HISTORY_FIELDS: Fields<ItemHistoryLine> = { at: 'word', act: 'word', note: 'marked', actor: 'word' };
+/** ccrc's own words: ids, numbers, flags and times, the programme slug, the closed vocabularies, the slot name the raise holds to
+ *  a lower-case slug, the secret's metadata (its tail is the designed four characters, review 4837 L1-3), and the typed action a
+ *  server caller writes (a verb and ids). The operator's answer marks are never served on this box-token read (spec §9.2.1). */
+const ITEM_FIELDS: Fields<ItemView> = {
+  id: 'word', program: 'word', runId: 'word', kind: 'word', title: 'marked', why: 'marked', how: 'marked', options: 'marked',
+  recommended: 'word', recommendedWhy: 'marked', neededBy: 'word', soonLabel: 'marked', state: 'word', stale: 'word',
+  raisedAt: 'word', tickedAt: 'word', closedAt: 'word', answer: 'marked', note: 'marked', secretSlot: 'word', secretSet: 'word',
+  action: 'word', revision: 'word', answerMarks: 'never', history: { nested: ITEM_HISTORY_FIELDS },
+};
+/** Every field of an item, each carrying a value, the free text planted; typed so a new field of `ItemView` does not compile here
+ *  either (`answerMarks` is the one left out: the port never builds it, `'none'`). */
+const fullItemOf = (id: number): Required<Omit<ItemView, 'answerMarks'>> => ({
+  id, program: 'prog-a', runId: 4, kind: 'decide', title: planted('title'), why: planted('why'), how: [planted('how-1')],
+  options: [planted('option-1'), planted('option-2')], recommended: 0, recommendedWhy: planted('recommended-why'), neededBy: 'soon',
+  soonLabel: planted('soon-label'), state: 'open', stale: false, raisedAt: NOW, tickedAt: NOW, closedAt: NOW, answer: planted('answer'),
+  note: planted('note'), secretSlot: 'slot-a', secretSet: { at: NOW, tail: 'abcd', masked: true },
+  action: { verb: 'end-run', runId: 4, stuckReason: null }, revision: 3,
+  history: [{ at: NOW, act: 'raise', note: planted('history-note'), actor: 'coordinator' }],
+});
+
+type StoryProgramme = Extract<ProgrammeHistoryEntry, { source: 'programme' }>;
+type StoryRun = Extract<ProgrammeHistoryEntry, { source: 'run' }>;
+/** A story line's session is a registry id (`isRegistryId`: no sentence fits), its edge, states and actor kind are words. */
+const STORY_PROGRAMME_FIELDS: Fields<StoryProgramme> = {
+  source: 'word', at: 'word', program: 'word', edge: 'word', fromState: 'word', toState: 'word', actorKind: 'word', actor: 'marked',
+  why: 'marked', session: 'word', detail: 'marked',
+};
+const STORY_RUN_FIELDS: Fields<StoryRun> = {
+  source: 'word', at: 'word', runId: 'word', wave: 'word', kind: 'word', fromState: 'word', toState: 'word', actor: 'marked',
+};
+const storyLineTable = (o: Record<string, unknown>): Table => (o['source'] === 'run' ? STORY_RUN_FIELDS : STORY_PROGRAMME_FIELDS);
+const fullStory = (): [Required<StoryProgramme>, Required<StoryRun>] => [
+  { source: 'programme', at: NOW, program: 'prog-a', edge: 'started', fromState: 'proposed', toState: 'active', actorKind: 'coordinator',
+    actor: planted('actor-1'), why: planted('why-1'), session: OTHER, detail: { from: planted('detail-1') } },
+  { source: 'run', at: NOW + 1, runId: 4, wave: 1, kind: 'work', fromState: 'planned', toState: 'dispatched', actor: planted('actor-2') },
+];
+
+/** A landing setter is a session's name; every other field of the line is an id, a sha, a time, a flag or a closed word. */
+const LANDING_ENTRY_FIELDS: Fields<LandingEntry> = {
+  id: 'word', project: 'word', pr: 'word', pinnedSha: 'word', handoffCommit: 'word', runId: 'word', state: 'word', baseSha: 'word',
+  ejectionKind: 'word', ejections: 'word', afterIds: 'word', fixesMain: 'word', setBy: 'marked', pinnedAt: 'word',
+};
+type FlowingOrder = Extract<LandingOrder, { paused: false }>;
+type PausedOrder = Extract<LandingOrder, { paused: true }>;
+const FLOWING_ORDER_FIELDS: Fields<FlowingOrder> = {
+  paused: 'word', order: { nested: LANDING_ENTRY_FIELDS }, head: { nested: LANDING_ENTRY_FIELDS }, held: 'word', waits: 'word',
+};
+const PAUSED_ORDER_FIELDS: Fields<PausedOrder> = {
+  paused: 'word', by: 'word', order: { nested: LANDING_ENTRY_FIELDS }, held: 'word', waits: 'word',
+};
+const CLAIM_FIELDS: Fields<LandingCreationClaim> = { at: 'word', setBy: 'marked', pinnedSha: 'word', handoffCommit: 'word' };
+const AUTHORITY_FIELDS: Fields<LandingAuthority> = { afterIds: 'word', fixesMain: 'word', setBy: 'marked', seq: 'word' };
+type Recorded = Extract<LandingRecoverySubject['creation'], { kind: 'recorded' }>;
+type AuthoritySet = Extract<LandingRecoverySubject['authority'], { kind: 'set' }>;
+const RECORDED_FIELDS: Fields<Recorded> = { kind: 'word', claim: { nested: CLAIM_FIELDS }, seq: 'word' };
+const AUTHORITY_SET_FIELDS: Fields<AuthoritySet> = { kind: 'word', value: { nested: AUTHORITY_FIELDS } };
+const SUBJECT_FIELDS: Fields<LandingRecoverySubject> = {
+  id: 'word', project: 'word', pr: 'word', historical: 'word', projection: 'word',
+  creation: { nested: (o) => (o['kind'] === 'recorded' ? RECORDED_FIELDS : { kind: 'word' }) },
+  authority: { nested: (o) => (o['kind'] === 'set' ? AUTHORITY_SET_FIELDS : { kind: 'word' }) },
+};
+const RECOVERY_FIELDS: Fields<LandingRecovery> = { subjects: { nested: SUBJECT_FIELDS }, hold: 'word' };
+const LANDING_VIEW_FIELDS: Fields<LandingLineView> = {
+  project: 'word', operatorPaused: 'word', mainRedHold: 'word', entries: { nested: LANDING_ENTRY_FIELDS },
+  order: { nested: (o) => (o['paused'] === true ? PAUSED_ORDER_FIELDS : FLOWING_ORDER_FIELDS) }, binding: 'word',
+  recovery: { nested: RECOVERY_FIELDS }, entriesScope: 'word',
+};
+const fullEntry = (id: number): Required<LandingEntry> => ({ id, project: 'project-a', pr: 7, pinnedSha: 'e'.repeat(40),
+  handoffCommit: 'd'.repeat(40), runId: 4, state: 'pinned', baseSha: 'b'.repeat(40), ejectionKind: null, ejections: 0, afterIds: [],
+  fixesMain: false, setBy: planted(`setter-${id}`), pinnedAt: 1 });
+const fullLandingView = (paused: boolean): Required<LandingLineView> => ({
+  project: 'project-a', operatorPaused: paused, mainRedHold: false, entries: [fullEntry(1)],
+  order: paused ? { paused: true, by: ['operator'], order: [fullEntry(2)], held: { reason: 'landing-recovery-unresolved', subjectIds: [1] }, waits: [] }
+    : { paused: false, order: [fullEntry(2)], head: fullEntry(3), held: { reason: 'landing-recovery-unresolved', subjectIds: [1] }, waits: [] },
+  binding: { mode: 'inert' }, entriesScope: 'open',
+  recovery: { hold: null, subjects: [
+    { id: 1, project: 'project-a', pr: 7, creation: { kind: 'recorded', claim: { at: 1, setBy: planted('claim'), pinnedSha: 'e', handoffCommit: 'd' }, seq: 1 },
+      historical: { binding: { kind: 'no-run' }, observedSeq: 1 }, projection: { kind: 'missing', association: 'unmeasured' },
+      authority: { kind: 'set', value: { afterIds: [], fixesMain: false, setBy: planted('authority'), seq: 2 } } },
+  ] },
+});
+
+const FEED_FIELDS: Fields<NotifyEvent> = { seq: 'word', at: 'word', kind: 'word', sessionId: 'word', title: 'marked', body: 'marked', runId: 'word' };
+const fullEvent = (): Required<NotifyEvent> => ({ seq: 1, at: NOW, kind: 'done', sessionId: OTHER, title: planted('title'), body: planted('body'), runId: 4 });
+
+describe('every field each door serves is classified, and a free text comes out marked (review 4855 F2)', () => {
+  const served = async (readers: Partial<OverlordReaderPorts>, url: string): Promise<Record<string, unknown>> => {
+    const r = await rig({ readers: { ...fakeReaders().ports, ...readers } });
+    const res = await get(r, url);
+    expect(res.statusCode, res.body).toBe(200);
+    return json(res);
   };
 
-  it('the cap sits below the client\'s buffer with room for the rest of the answer, and above a whole plain document at the reader\'s cap', () => {
-    expect(OVERLORD_DOCS_TEXT_MAX_JSON_BYTES + 512 * 1024).toBeLessThanOrEqual(CLIENT_MAX_BUFFER_BYTES);
-    expect(DOCS_MAX_DOC_BYTES + 2).toBeLessThanOrEqual(OVERLORD_DOCS_TEXT_MAX_JSON_BYTES);
+  it('item: every field of ItemView, as the door serves it, holds its class', async () => {
+    const a = await served({ item: (id) => fullItemOf(id) }, `/api/overlord/items/7?${q(BODY)}`);
+    expect(strays(a, { ok: 'word', at: 'word', item: { nested: ITEM_FIELDS } })).toEqual([]);
+  });
+
+  it('programme story: every field of both kinds of line holds its class', async () => {
+    const a = await served({ story: () => fullStory() }, `/api/overlord/programmes/prog-a/story?${q(BODY)}`);
+    expect(strays(a, { ok: 'word', at: 'word', slug: 'word', history: { nested: storyLineTable } })).toEqual([]);
+  });
+
+  it('landing: every field of the line, a flowing and a paused order, the recovery subjects, holds its class', async () => {
+    for (const paused of [false, true]) {
+      const a = await served({ landing: () => ({ ok: true, view: fullLandingView(paused) }) }, `/api/overlord/landing?project=project-a&${q(BODY)}`);
+      expect(strays(a, { ok: 'word', at: 'word', ...LANDING_VIEW_FIELDS }), `paused ${paused}`).toEqual([]);
+    }
+  });
+
+  it('feed: every field of an event holds its class', async () => {
+    const a = await served({ feed: () => [fullEvent()] }, `/api/overlord/feed?${q(BODY)}`);
+    expect(strays(a, { ok: 'word', at: 'word', program: 'word', events: { nested: FEED_FIELDS } })).toEqual([]);
+  });
+
+  it('CONTROL: the check reds a field served bare that its table names as marked, a field no table names, and a never-served field served', () => {
+    const answer = { item: { ...fullItemOf(7), title: 'bare', extra: 1, answerMarks: {} } } as unknown as Record<string, unknown>;
+    const got = strays(answer, { item: { nested: ITEM_FIELDS } });
+    expect(got).toEqual(expect.arrayContaining(['$.item.extra: served, named in no table', '$.item.answerMarks: served', '$.item.title: not marked']));
+  });
+});
+
+// ── a file answer that would overflow the door process's buffer as it is written (review 4837 A1, review 4855 F4, F5) ──
+describe('POST /api/overlord/docs: the file answer, as it is written, stays below the door process\'s buffer', () => {
+  const read = async (text: string, masked?: (answer: unknown) => unknown) => {
+    const r = await rig({ fakes: { file: { ok: true, text } }, ...(masked === undefined ? {} : { masked }) });
+    return { r, res: await post(r, docsBody(BODY, { view: 'file', project: 'project-a', section: 'specs', path: 'a.md' })) };
+  };
+  const TOO_LARGE = { ok: false, view: 'file', failure: 'too-large' };
+  const bytes = (s: string): number => Buffer.byteLength(s, 'utf8');
+
+  it('the cap sits below the client\'s buffer with room for its envelope, and above a whole plain document at the reader\'s cap', () => {
+    expect(OVERLORD_DOCS_ANSWER_MAX_BYTES + 512 * 1024).toBeLessThanOrEqual(CLIENT_MAX_BUFFER_BYTES);
+    expect(DOCS_MAX_DOC_BYTES + 2).toBeLessThanOrEqual(OVERLORD_DOCS_ANSWER_MAX_BYTES);
+  });
+
+  it('F5: the cap counts UTF-8 bytes, not characters: a document of three-byte characters under the cap in characters and over it in bytes is too-large', async () => {
+    const text = '€'.repeat(1_153_434);
+    expect(JSON.stringify(text).length).toBeLessThan(OVERLORD_DOCS_ANSWER_MAX_BYTES);   // a count of characters would serve it
+    expect(bytes(text)).toBeGreaterThan(OVERLORD_DOCS_ANSWER_MAX_BYTES);
+    const { r, res } = await read(text);
+    expect([res.statusCode, json(res)]).toEqual([200, TOO_LARGE]);
+    expect(r.lines()).toEqual([{ door: 'docs', caller: 'overlord', scope: 'project-a/specs/a.md@default', count: 0, outcome: 'too-large' }]);
+  });
+
+  it('F5: at the exact boundary: an answer of exactly the cap\'s bytes is served, whole; one byte more is too-large', async () => {
+    const probe = await read('x');
+    const overhead = bytes(probe.res.body) - 1;                      // the answer around a text of one plain byte
+    const fits = 'a'.repeat(OVERLORD_DOCS_ANSWER_MAX_BYTES - overhead);
+    const at = await read(fits);
+    expect(at.res.statusCode).toBe(200);
+    expect(json(at.res)).toMatchObject({ ok: true, view: 'file', text: { text: fits } });
+    expect(bytes(at.res.body)).toBe(OVERLORD_DOCS_ANSWER_MAX_BYTES);  // what was measured is what was written
+    expect(json((await read(`${fits}a`)).res)).toEqual(TOO_LARGE);
+  });
+
+  it('F4: the measure is of the MASKED answer: a document of short secret-shaped values that the masker lengthens past the buffer is too-large, the same document unmasked is served', async () => {
+    // The review's document: `"id_token":"a",` repeated to 2 MiB. The repository's own shape-only masker rewrites each value to a
+    // longer marker, with no length floor, so the escaped answer fits the cap and the masked answer is past the buffer.
+    const text = '"id_token":"a",'.repeat(Math.floor(DOCS_MAX_DOC_BYTES / 15));
+    expect(bytes(text)).toBeLessThanOrEqual(DOCS_MAX_DOC_BYTES);
+    const mask = (answer: unknown): unknown => SHAPE_ONLY_MASKER.maskDeep(answer);
+    const escaped = bytes(JSON.stringify({ text }));
+    expect(escaped).toBeLessThan(OVERLORD_DOCS_ANSWER_MAX_BYTES);
+    expect(bytes(JSON.stringify(mask({ text })))).toBeGreaterThan(CLIENT_MAX_BUFFER_BYTES);
+    const { r, res } = await read(text, mask);
+    expect([res.statusCode, json(res)]).toEqual([200, TOO_LARGE]);
+    expect(r.lines()).toEqual([{ door: 'docs', caller: 'overlord', scope: 'project-a/specs/a.md@default', count: 0, outcome: 'too-large' }]);
+    // CONTROL: the same document under a masker that does not lengthen it is served, so the masking is what tips it
+    expect((await read(text)).res.json()).toMatchObject({ ok: true, view: 'file' });
   });
 
   it('a file under 2 MiB of control characters, whose escaped text passes the buffer, answers too-large with no text and a non-served line', async () => {
@@ -502,7 +709,7 @@ describe('POST /api/overlord/docs: the file view\'s escaped text stays below the
   });
 
   it('quotes and newlines double too: a file of them past the cap once escaped is too-large; the same length of plain text is served', async () => {
-    const half = Math.floor(OVERLORD_DOCS_TEXT_MAX_JSON_BYTES / 2) + 1024;
+    const half = Math.floor(OVERLORD_DOCS_ANSWER_MAX_BYTES / 2) + 1024;
     expect((await read('"\n'.repeat(half / 2))).res.json()).toEqual({ ok: false, view: 'file', failure: 'too-large' });
     const plain = await read('ab'.repeat(half / 2));
     expect(plain.res.statusCode).toBe(200);

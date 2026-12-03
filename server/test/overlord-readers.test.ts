@@ -131,10 +131,12 @@ describe('docsTreeFiles', () => {
       entry('sub', { kind: 'submodule', blob: sha, size: null }),
       entry('c.md', file(7), null, 'plans'),
     ]);
+    // each path in the board's mark (review 4855 F1)
+    const p = (text: string) => ({ trust: 'untrusted', source: 'document-path', text });
     expect(docsTreeFiles(t)).toEqual([
-      { section: 'specs', path: 'a.md', size: 5 },
-      { section: 'specs', path: 'b.md', size: null },
-      { section: 'plans', path: 'c.md', size: 7 },
+      { section: 'specs', path: p('a.md'), size: 5 },
+      { section: 'specs', path: p('b.md'), size: null },
+      { section: 'plans', path: p('c.md'), size: 7 },
     ]);
   });
   it('carries no draft or checkout key', () => {

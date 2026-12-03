@@ -18,7 +18,7 @@ import type { LandingEntry, LandingLineView, LandingOrder, LandingRecoverySubjec
 import type { ProgrammeHistoryEntry } from '../../../shared/programmeLifecycle.js';
 import type { UntrustedText } from '../../../shared/overlordBoard.js';
 import {
-  OVERLORD_DOCS_FILE_WORDS, OVERLORD_DOCS_TEXT_MAX_JSON_BYTES, OVERLORD_FEED_DEFAULT_LIMIT, OVERLORD_FEED_MAX_LIMIT,
+  OVERLORD_DOCS_ANSWER_MAX_BYTES, OVERLORD_DOCS_FILE_WORDS, OVERLORD_FEED_DEFAULT_LIMIT, OVERLORD_FEED_MAX_LIMIT,
   type OverlordDocsFile, type OverlordDocsFileWord, type OverlordDocsProject, type OverlordDocsRef, type OverlordFeedEvent,
   type OverlordItemView, type OverlordLandingEntry, type OverlordLandingOrder, type OverlordLandingView, type OverlordRecoverySubject,
   type OverlordStoryLine,
@@ -37,10 +37,12 @@ export function docsRefOf(tree: DocsTreeOk): OverlordDocsRef {
 }
 
 /** The tree view's files: the committed regular files of the listing, in its order. A file present only as a draft, a symlink,
- *  a submodule or an executable bit's other kinds is not a document the file view would read, so it is not listed. */
+ *  a submodule or an executable bit's other kinds is not a document the file view would read, so it is not listed. Each path is
+ *  marked: whoever wrote the file chose its name, and the Docs reader's path grammar admits spaces and punctuation (review 4855
+ *  F1). The file view takes the mark's text as its path. */
 export function docsTreeFiles(tree: DocsTreeOk): OverlordDocsFile[] {
   return tree.entries.filter((e) => e.committed !== null && e.committed.kind === 'file')
-    .map((e) => ({ section: e.section, path: e.path, size: e.committed!.size }));
+    .map((e) => ({ section: e.section, path: untrusted('document-path', e.path), size: e.committed!.size }));
 }
 
 /** Why the file view will not read a place in a tree, in the Docs reader's own words, or null when it is a committed file. */
@@ -92,8 +94,9 @@ export function feedQueryOf(q: unknown):
 // ── the marks (review 4837 F1) ──────────────────────────────────────────────────────────────────────────────────────
 
 const UTF8 = new TextEncoder();
-/** Whether a file view's text, escaped as the answer's JSON string, fits below the door process's buffer (review 4837 A1). */
-export const docsTextFits = (text: string): boolean => UTF8.encode(JSON.stringify(text)).length <= OVERLORD_DOCS_TEXT_MAX_JSON_BYTES;
+/** Whether a file view's answer, as it will be written (the masked answer, serialized as JSON), fits the cap below the door
+ *  process's buffer, counted in UTF-8 bytes (review 4837 A1, review 4855 F4). */
+export const docsAnswerFits = (masked: unknown): boolean => UTF8.encode(JSON.stringify(masked)).length <= OVERLORD_DOCS_ANSWER_MAX_BYTES;
 
 /** A document's text, marked. */
 export const markedDocText = (text: string): UntrustedText => untrusted('document-text', text);
