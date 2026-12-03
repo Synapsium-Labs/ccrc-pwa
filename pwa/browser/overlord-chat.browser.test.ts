@@ -143,8 +143,11 @@ afterAll(async () => {
   await server?.close();
 });
 
-async function open(skin: string, theme: string, width: number, messages = 4) {
+async function open(skin: string, theme: string, width: number, messages = 4, height?: number) {
   const opened = await openApp(browser!, { skin, theme, width }, fixtureFor(messages));
+  // A shorter screen, set before the page loads, for a case that needs the chat below the fold: since Overlord wave 299 the place
+  // draws the chat first, on the first screen of a desk.
+  if (height !== undefined) await opened.page.setViewportSize({ width, height });
   // The second page is read by its cursor (`?before=&replyBefore=`): the fixture's `/api` is keyed by pathname alone, so the
   // cursor's reads are answered here, ahead of it (the newest handler wins). Every POST the page makes is kept, for the receipts.
   const older: string[] = [];
@@ -303,10 +306,19 @@ describe.each(SKINS)('the Overlord chat in %s', (skin) => {
 
 describe('a reply on screen posts its opened receipt', () => {
   it('a reply seen for a second posts one receipt for { kind: reply, id }, once; none for a reply with no response row, nor one not on screen', async () => {
-    const { ctx, page, errors, posts } = await open('refined', 'light', 1280);
+    // A screen too short to reach the chat (wave 299 draws the chat first, under the place's header and its lines).
+    const { ctx, page, errors, posts } = await open('refined', 'light', 1280, 4, 240);
     try {
       const receipts = (): string[] => posts.filter((p) => p.url.endsWith('/api/responses/receipts')).map((p) => p.body);
       // The part sits below the fold of the Overlord's place: nothing is on screen, so nothing is posted, until it is scrolled to.
+      // Off screen: outside the viewport, or outside the thread's own scroller, which clips what it has scrolled past.
+      const shown = await page.evaluate(() => {
+        const t = document.querySelector('.oc-chat .oc-thread')!.getBoundingClientRect();
+        const top = Math.max(0, t.top); const bottom = Math.min(window.innerHeight, t.bottom);
+        return [...document.querySelectorAll('.oc-chat .oc-reply')].map((r) => r.getBoundingClientRect())
+          .filter((b) => b.bottom > top && b.top < bottom).length;
+      });
+      expect(shown, 'no reply is on screen').toBe(0);
       await page.waitForTimeout(1_500);
       expect(receipts(), 'a reply below the fold is not seen: nothing posted').toEqual([]);
       // Reply 101 has a response row; reply 102, at the foot, has none, so the server could attach its receipt to nothing and the

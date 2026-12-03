@@ -87,11 +87,34 @@ const WORD: Readonly<Record<BodyState, string>> = {
 const HEAD = ['[data-throne-head] .ovl-pause button', '[data-throne-head] [data-throne-settings]'] as const;
 const DRAWS: Readonly<Record<BodyState, readonly string[]>> = {
   bound: [...HEAD, '[data-latch-hold="unwitnessed-third"] a[href]'],
-  restartable: [...HEAD],
+  // Review 4713 C: a dead, restartable Overlord says so under the header, with a link to where Restart lives.
+  restartable: [...HEAD, '[data-throne-stopped="restart"] a[href]'],
   none: [...HEAD, '[data-throne-start-note="none"] a[href]'],
   'failed-start': [...HEAD, '[data-throne-start-note="failed"] a[href]'],
   pending: [...HEAD],
 };
+
+/** A long conversation for the chat's read: `n` operator messages, each long enough to wrap on a phone, so the thread fills its
+ *  own scroller and the composer's place is measured under a full thread, not an empty one. */
+function longThread(n: number): unknown {
+  const text = `${'A message long enough to wrap several times on a phone, with words of ordinary length. '.repeat(3)}`;
+  const entries = Array.from({ length: n }, (_, k) => {
+    const at = NOW - 3_000_000 + k * 1_000;
+    return {
+      kind: 'message',
+      row: {
+        id: k + 1, at, term: 1, state: 'settled', text, cut: false, sha256: 'a'.repeat(64), queuedAt: at, deliveredAt: at, pickedUpAt: at,
+        settledAt: at, settledBy: 'acknowledge', spentAt: null, offRecord: false,
+      },
+      ticks: { lit: { recorded: true, delivery: true, 'picked-up': true, settled: true }, delivery: 'delivered', settledBy: 'acknowledge', unknown: false },
+    };
+  });
+  return {
+    v: 1, designation: 'designated', sessionId: 'lane-a-overlord', term: 1, entries,
+    messages: { kind: 'read', value: { more: false } }, generations: { kind: 'read', value: { count: 1 } }, readiness: { kind: 'read', value: { oldest: null } },
+    replies: { kind: 'read', value: { more: false } }, older: null,
+  };
+}
 
 function fixtureFor(state: BodyState): AppFixture {
   return {
@@ -221,14 +244,18 @@ async function settle(page: Page, drawn: readonly string[]): Promise<void> {
   // The readiness word itself, not only its part (carried 4b): the part draws "Loading…" before the read lands.
   await page.waitForFunction(() => (document.querySelector('[data-overlord-place] [data-readiness-word]')?.textContent ?? '') !== '',
     undefined, { timeout: 20_000 });
-  await page.waitForSelector('[data-overlord-place] [data-portfolio-row]', { timeout: 20_000 });
+  // Attached, not visible: on a phone the report panel may be folded (review 4713 D), and its rows are drawn inside it.
+  await page.waitForSelector('[data-overlord-place] [data-portfolio-row]', { state: 'attached', timeout: 20_000 });
   for (const sel of drawn) await page.waitForSelector(`[data-overlord-place] ${sel}`, { timeout: 20_000 });
   await page.evaluate(async () => { await document.fonts.ready; });
   await page.waitForTimeout(250); // the first paint's transitions settle
 }
 
-async function open(skin: string, theme: string, width: number, state: BodyState = 'bound') {
+/** `reports: 'open'` (the sweeps') opens the panel by the device's stored choice before the page loads, so the report parts are
+ *  drawn and measured at every width; `'device'` leaves the device's default, folded (review 4713 D). */
+async function open(skin: string, theme: string, width: number, state: BodyState = 'bound', reports: 'open' | 'device' = 'open') {
   const opened = await openApp(browser!, { skin, theme, width }, fixtureFor(state));
+  if (reports === 'open') await opened.page.addInitScript(() => { window.localStorage.setItem('ccrc:overlord-reports:v1', 'open'); });
   await opened.page.goto(server!.origin + '/overlord');
   await settle(opened.page, DRAWS[state]);
   return opened;
@@ -299,17 +326,27 @@ describe.each(SKINS)('the report panel\'s fold in %s', (skin) => {
     const body = document.querySelector('[data-throne-reports-body]');
     return body !== null && body.getClientRects().length > 0;
   };
-  it('at 390: the panel folds, the device keeps the fold across a reload, and at 1280 the rail stays open over it', async () => {
-    const { ctx, page, errors } = await open(skin, 'light', 390);
+  /** The open panel's scroller (review 4713 D): its height against the viewport's, and whether it scrolls inside itself. */
+  const cap = (): { h: number; vh: number; overflowY: string } => {
+    const body = document.querySelector<HTMLElement>('[data-throne-reports-body]')!;
+    return { h: body.getBoundingClientRect().height, vh: window.innerHeight, overflowY: getComputedStyle(body).overflowY };
+  };
+  it('at 390: the panel starts folded, opens inside a height cap, the device keeps the choice across a reload, and at 1280 the rail is open whatever it is', async () => {
+    const { ctx, page, errors } = await open(skin, 'light', 390, 'bound', 'device');
     try {
-      expect(await page.evaluate(shown), 'open by default').toBe(true);
+      expect(await page.evaluate(shown), 'folded by default: the chat comes first').toBe(false);
       await page.click('[data-throne-reports-toggle]');
-      expect(await page.evaluate(shown), 'folded').toBe(false);
-      expect(await page.getAttribute('[data-throne-reports-toggle]', 'aria-expanded')).toBe('false');
+      expect(await page.evaluate(shown), 'open').toBe(true);
+      expect(await page.getAttribute('[data-throne-reports-toggle]', 'aria-expanded')).toBe('true');
+      const c = await page.evaluate(cap);
+      expect(c.overflowY, 'the open panel scrolls inside itself').toBe('auto');
+      expect(c.h, 'the open panel stays within its cap, 40% of the viewport').toBeLessThanOrEqual(c.vh * 0.4 + 0.5);
       await page.reload();
       await page.waitForSelector('[data-overlord-place] [data-throne-reports-toggle]', { timeout: 20_000 });
-      expect(await page.evaluate(shown), 'the fold survives a reload').toBe(false);
-      expect(await page.evaluate(sideways), 'sideways scroll, folded').toBe(0);
+      expect(await page.evaluate(shown), 'the choice survives a reload').toBe(true);
+      expect(await page.evaluate(sideways), 'sideways scroll, open').toBe(0);
+      await page.click('[data-throne-reports-toggle]');
+      expect(await page.evaluate(shown), 'folded again').toBe(false);
       await page.setViewportSize({ width: 1280, height: 900 });
       await page.waitForFunction(() => {
         const t = document.querySelector('[data-throne-reports-toggle]');
@@ -321,6 +358,42 @@ describe.each(SKINS)('the report panel\'s fold in %s', (skin) => {
       await ctx.close();
     }
   }, 60_000);
+});
+
+// Review 4713 D, taken by the coordinator: the session is the chat. Under a long thread, on a device that never chose, the composer
+// is on the first screen at a phone's width and a desk's, with no scroll of the page.
+describe.each(SKINS)('the chat comes first in %s', (skin) => {
+  for (const width of [390, 1280] as const) {
+    it(`at ${width}: a long thread, and the composer is on the first screen without scrolling`, async () => {
+      const fixture = fixtureFor('bound');
+      const opened = await openApp(browser!, { skin, theme: 'light', width }, { ...fixture, api: { ...fixture.api, '/api/overlord/chat': longThread(24) } });
+      const { ctx, page, errors } = opened;
+      try {
+        await page.goto(server!.origin + '/overlord');
+        await page.waitForSelector('[data-overlord-place] .oc-chat .oc-msg', { timeout: 20_000 });
+        await page.waitForSelector('[data-overlord-place] .oc-composer textarea', { timeout: 20_000 });
+        await page.evaluate(async () => { await document.fonts.ready; });
+        const m = await page.evaluate(() => {
+          const composer = document.querySelector('[data-overlord-place] .oc-composer')!.getBoundingClientRect();
+          const thread = document.querySelector<HTMLElement>('[data-overlord-place] .oc-thread')!;
+          // The phone bar is fixed over the screen's foot below 900 px: the first screen ends where it starts.
+          const bar = document.querySelector('.shell-phone-nav');
+          const foot = bar !== null && bar.getClientRects().length > 0 ? bar.getBoundingClientRect().top : window.innerHeight;
+          return {
+            top: composer.top, bottom: composer.bottom, foot, scrollY: window.scrollY,
+            threadScrolls: thread.scrollHeight > thread.clientHeight,
+          };
+        });
+        expect(m.threadScrolls, 'the thread is long enough to fill its scroller').toBe(true);
+        expect(m.scrollY, 'the page is not scrolled').toBe(0);
+        expect(m.top, 'the composer starts on the first screen').toBeGreaterThanOrEqual(0);
+        expect(m.bottom, 'the composer ends on the first screen, above the phone bar').toBeLessThanOrEqual(m.foot + 0.5);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+  }
 });
 
 describe.each(SKINS)('the portfolio strip\'s rank control in %s', (skin) => {
