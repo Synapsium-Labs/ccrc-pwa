@@ -24,7 +24,7 @@ const GEN2 = '1f0e0d0c-0b0a-4908-8706-050403020101';
 const S1 = 'overlord-quiet-otter';
 const S2 = 'overlord-brisk-heron';
 
-const NARROW: RestoreSide = { binding: null, term: 0, operatorRung: 'off', latches: [], accountSet: { pools: [], untagged: false }, modelClass: 'opus' };
+const NARROW: RestoreSide = { binding: null, term: 0, operatorRung: 'off', latches: [], accountSet: { pools: [], untagged: false }, modelClass: 'opus', consent: 'off' };
 const side = (o: Partial<RestoreSide>): RestoreSide => ({ ...NARROW, ...o });
 
 /** Records chained from 1 through the real kernel and format. */
@@ -99,6 +99,12 @@ export function restoreStricterCases(m: Pick<Restore, 'restoreStricter'>): Recor
       expect(m.restoreStricter(side({ modelClass: 'fable' }), side({ modelClass: 'fable' })).modelClass).toBe('fable');
       expect(m.restoreStricter(NARROW, side({ modelClass: 'fable' })).modelClass).toBe('opus');
     },
+    'the start consent is off in every case, both sides on included (D-9291)': () => {
+      for (const [a, b] of [['on', 'on'], ['on', 'off'], ['off', 'on'], ['off', 'off']] as const) {
+        expect(m.restoreStricter(side({ consent: a }), side({ consent: b })).consent).toEqual({ state: 'off' });
+      }
+      expect(NARROW.consent).toBe('off');
+    },
   };
 }
 
@@ -114,6 +120,7 @@ const STRICTER_SET: MutantSet<Restore> = {
     { id: 'S7 the journal\'s latches only', old: 'for (const l of [...db.latches, ...journal.latches]) {', new: 'for (const l of [...journal.latches]) {' },
     { id: 'S8 the latest cap', old: '...journal.latches]) {\n    const had = caps.get(l.cause);\n    caps.set(l.cause, had === undefined ? l.cap : lower(had, l.cap));', new: '...journal.latches]) {\n    const had = caps.get(l.cause);\n    caps.set(l.cause, l.cap);' },
     { id: 'S9 no past ids', old: 'if (!kept) {', new: 'if (false) {' },
+    { id: 'S10 the consent kept on when both read on', old: "    consent: { state: 'off' },\n  };\n}", new: "    consent: (db.consent === 'on' && journal.consent === 'on' ? { state: 'on' } : { state: 'off' }) as { state: 'off' },\n  };\n}" },
   ],
   suite: (mod) => restoreStricterCases(mod),
 };
@@ -210,6 +217,7 @@ export function confirmRestorePlanCases(m: Pick<Restore, 'confirmRestorePlan'>):
       expect(p.kind).toBe('confirm');
       if (p.kind !== 'confirm') return;
       expect(p.entry).toMatchObject({ kind: 'authority-restore-confirmed', opKey: 'op-confirm', privacySequenceAtConfirm: 9, newChain: true, term: 2 });
+      expect(p.entry.consent).toEqual({ state: 'off' });
       expect(p.entry.operatorRung).toBe('off');
       expect(p.expectHead).toBeNull();
     },
@@ -275,6 +283,7 @@ const PLAN_SET: MutantSet<Restore> = {
     { id: 'P14 told latches replace', old: 'caps.set(l.cause, had === undefined ? l.cap : lower(had, l.cap));\n  }\n  return {\n    ...s,', new: 'caps.set(l.cause, l.cap);\n  }\n  return {\n    ...s,' },
     { id: 'P15 an unmeasured told proceeds', old: "if (f.told.kind === 'unmeasured') return { kind: 'refuse', detail: CONFIRM_REFUSED.told };", new: "if (f.told.kind === 'unmeasured') return { kind: 'unchanged' };" },
     { id: 'P16 every record starts a new chain', old: 'newChain: expectHead === null,', new: 'newChain: true,' },
+    { id: 'P17 the record carries no consent', old: 'modelClass: stricter.modelClass, consent: stricter.consent,', new: 'modelClass: stricter.modelClass,' },
   ],
   suite: (mod) => confirmRestorePlanCases(mod),
 };
