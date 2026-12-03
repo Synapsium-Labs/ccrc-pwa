@@ -11,17 +11,21 @@ export const DESK_DETAILS_TEXT = {
   opening: 'Still opening. Print and Comment appear when the document is here.',
   failed: 'This document did not open, so there is nothing to print or comment on.',
   'too-large': 'This document is too large to show here, so Print and Comment are not offered.',
+  'too-large-print': 'This document is too large to show whole here, so Comment is not offered.',
 } as const;
 export type DeskDetailsNote = keyof typeof DESK_DETAILS_TEXT;
 
 /** The sentence a desk Page details says for the leaf's file slot (its `s` word, `useDocsVisit.ts#FileSlot`), or null when the
- *  document is here: `ok`, and `stat-pinned` (a draft read by range, which the leaf shows). Not yet asked, being read or re-read
- *  after its pin moved: `opening`. Too large for the file route: `too-large`. Every other word is a failure (a docs word or a
+ *  document is here (`ok`). Not yet asked, being read or re-read after its pin moved: `opening`. Read by range, too large for the
+ *  file route (`too-large`) or a draft pinned by its stat (`stat-pinned`): Comment is never offered there, and Print may be, since a
+ *  Markdown file is shown by parts and publishes a print source (review 4775 F1), so the sentence names Print only when no print
+ *  control is drawn (`printDrawn` false: `too-large`; true: `too-large-print`). Every other word is a failure (a docs word or a
  *  client slot): `failed`. */
-export function deskDetailsNoteFor(slot: string): DeskDetailsNote | null {
-  if (slot === 'ok' || slot === 'stat-pinned') return null;
+export function deskDetailsNoteFor(slot: string, printDrawn: boolean): DeskDetailsNote | null {
+  if (slot === 'ok') return null;
   if (slot === 'none' || slot === 'loading' || slot === 'changing') return 'opening';
-  return slot === 'too-large' ? 'too-large' : 'failed';
+  if (slot === 'too-large' || slot === 'stat-pinned') return printDrawn ? 'too-large-print' : 'too-large';
+  return 'failed';
 }
 
 /** Which header a page draws. */

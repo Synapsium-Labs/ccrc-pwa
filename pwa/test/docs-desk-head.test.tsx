@@ -9,8 +9,10 @@ import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DocsScreen } from '../src/screens/DocsScreen';
 import { DocsHead } from '../src/docs/DocsHead';
-import { DESK_DETAILS_TEXT, ROW_GITHUB_MOVE_STAGE, ROW_OPEN_MOVE_STAGE, fullHeadFormFor, headLayoutFor, rowStagesFor } from '../src/docs/docsHeadWords';
-import { DOCS_HEAD_TEXT, fillSentence, shortCommit } from '../src/docs/docsText';
+import { DESK_DETAILS_TEXT, ROW_GITHUB_MOVE_STAGE, ROW_OPEN_MOVE_STAGE, deskDetailsNoteFor, fullHeadFormFor, headLayoutFor, rowStagesFor } from '../src/docs/docsHeadWords';
+import { PRINT_ROW_TEXT } from '../src/docs/print/printWords';
+import { PrintControlContext, type PrintControl } from '../src/docs/print/usePrint';
+import { DOCS_HEAD_TEXT, GITHUB_REFUSAL_TEXT, fillSentence, shortCommit } from '../src/docs/docsText';
 import { NEW_TAB_WORDS } from '../src/lib/docTab';
 import type { DocsLoaders } from '../src/docs/failures';
 import { parseMarkdown } from '../src/lib/markdownParse';
@@ -20,7 +22,10 @@ import type { DocsVisit } from '../src/docs/useDocsVisit';
 import { ReaderModeContext, type ReaderModeContextValue } from '../src/docs/useReaderMode';
 import { READER_MODE_OFF } from '../src/docs/reader/readerMode';
 import { READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';
-import { COMMIT_A, COMMIT_B, NO_RANGE_VISIT, SERVED, draftOf, entry, fakeLoaders, fileResponse, holder, okTree, pageAt, treeOk, treeResponse, type FakeLoaders } from './docsFixtures';
+import {
+  COMMIT_A, COMMIT_B, NO_RANGE_VISIT, SERVED, draftOf, entry, fakeLoaders, fileResponse, holder, okTree, pageAt, treeOk, treeResponse,
+  type FakeLoaders,
+} from './docsFixtures';
 import { api } from '../src/lib/api';
 import { COMMENT_TEXT } from '../src/docs/comments/commentWords';
 import { labelInName, shownText } from './labelInName';
@@ -216,8 +221,10 @@ describe("the row's stage 4: View on GitHub leaves the row for Page details, und
       reads += 1;
       return reads > 60 ? rect(0, 0) : rect(500, 40);
     });
+    // The name is cut while View on GitHub, its link or its refusal, is in the row.
     vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
-      return crowded.now && this.classList.contains('docs-crumb-here') && this.closest('.docs-head-bar')?.querySelector(GITHUB_IN_ROW) != null ? 100 : 0;
+      return crowded.now && this.classList.contains('docs-crumb-here')
+        && this.closest('.docs-head-bar')?.querySelector(`${GITHUB_IN_ROW}, .docs-action-off`) != null ? 100 : 0;
     });
     return { crowded, reads: () => reads };
   }
@@ -305,6 +312,65 @@ describe("the row's stage 4: View on GitHub leaves the row for Page details, und
     expect(layout.reads(), 'no read after the probe settled').toBe(settled);
     expect(settled, 'one probe: a read for each stage it left').toBeLessThanOrEqual(8);
     expect(githubLinks(), 'GitHub is at stage 4 still').toHaveLength(0);
+  });
+
+  // Review 4775 F5: every probe walks the stages from 0, so the panel's link unmounts and the row's mounts, then back. The link
+  // rides its own carry (`useFocusCarried`), so a keyboard on the panel's link keeps its place through a probe and a stage move.
+  it('a keyboard on the panel\'s View on GitHub keeps its place through a probe, and follows the link back into the row', () => {
+    atWidth(1280, { coarse: true });
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const layout = crowdRow();
+    render(headWith(OK));
+    probe(800);
+    const panel = openPanel();
+    const link = within(panel).getByRole('link', { name: DOCS_HEAD_TEXT.github });
+    link.focus();
+    expect(document.activeElement).toBe(link);
+    probe(801);
+    const after = within(panelOf()).getByRole('link', { name: DOCS_HEAD_TEXT.github });
+    expect(document.activeElement, 'a probe that ends at stage 4 again: the focus is on the panel\'s link').toBe(after);
+    layout.crowded.now = false;
+    probe(1400);
+    const inRow = within(row()).getByRole('link', { name: DOCS_HEAD_TEXT.github });
+    expect(document.activeElement, 'the stage moves back: the focus follows the link into the row').toBe(inRow);
+  });
+
+  // Review 4775 F7: on a tree GitHub refuses, the fifth stage moves the refusal into the open panel, and the row holds none of it.
+  it('a refused GitHub at stage 4: the refusal reads in the open panel and nowhere in the row', () => {
+    atWidth(1280, { coarse: true });
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    crowdRow();
+    const refused = { ...treeOk(), github: { state: 'none' as const } };
+    render(<DocsHead page={pageAt('/docs/demo/specs/a.md')} visit={visitWith(OK)} tree={refused} exportBody={null} />);
+    const off = fillSentence(DOCS_HEAD_TEXT.githubOff, { reason: GITHUB_REFUSAL_TEXT['no-github-origin'] });
+    expect(within(row()).getAllByText(off), 'CONTROL: before the probe, the refusal is in the row').toHaveLength(1);
+    probe(800);
+    expect(within(row()).queryAllByText(off), 'stage 4: not in the row').toHaveLength(0);
+    const panel = openPanel();
+    expect(within(panel).getAllByText(off), 'in the open panel').toHaveLength(1);
+    expect(within(head()).getAllByText(off), 'once in the head').toHaveLength(1);
+  });
+
+  // Review 4775 F6: the ignore mark is a coarse pointer's alone, where the fifth stage can move GitHub. Under a fine pointer a change
+  // made only of GitHub's own nodes (its link becoming its refusal) starts a probe, as before the fifth stage.
+  it.each([
+    ['a fine pointer', 'starts a probe', false],
+    ['a coarse pointer', 'starts none (CONTROL: the change is GitHub\'s own nodes alone)', true],
+  ])('under %s, a change made only of GitHub\'s own nodes %s', async (_name, _what, coarse) => {
+    atWidth(1280, { coarse });
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const layout = crowdRow();
+    layout.crowded.now = false;
+    const visit = visitWith(OK);
+    const page = pageAt('/docs/demo/specs/a.md');
+    const view = render(<DocsHead page={page} visit={visit} tree={treeOk()} exportBody={null} />);
+    probe(1400);
+    await new Promise((r) => setTimeout(r, 0));
+    const before = layout.reads();
+    view.rerender(<DocsHead page={page} visit={visit} tree={{ ...treeOk(), github: { state: 'none' } }} exportBody={null} />);
+    await new Promise((r) => setTimeout(r, 0));
+    if (coarse) expect(layout.reads()).toBe(before);
+    else expect(layout.reads()).toBeGreaterThan(before);
   });
 });
 
@@ -400,6 +466,8 @@ describe('the desk head is one row and one dense line (desk-nav Part B)', () => 
       render(headWith(file));
       const panel = head().querySelector<HTMLElement>(':scope > .docs-more-panel')!;
       expect(within(panel).queryByText(words), 'closed: the sentence is not mounted').toBeNull();
+      expect([...panel.children].filter((c) => !c.classList.contains('docs-comments')).map((c) => c.outerHTML.slice(0, 80)), 'closed: nothing but the comment root')
+        .toEqual([]);
       openPanel();
       expect(within(panel).getByText(words)).toBeTruthy();
     });
@@ -408,7 +476,40 @@ describe('the desk head is one row and one dense line (desk-nav Part B)', () => 
         opening: 'Still opening. Print and Comment appear when the document is here.',
         failed: 'This document did not open, so there is nothing to print or comment on.',
         'too-large': 'This document is too large to show here, so Print and Comment are not offered.',
+        'too-large-print': 'This document is too large to show whole here, so Comment is not offered.',
       });
+    });
+    // Review 4775 F1: a document read by range (too large for the file route, or a draft pinned by its stat) may still be printed,
+    // by parts. The sentence then never says Print is not offered.
+    it('a document read by range: the sentence names Print only when no print control is drawn', () => {
+      for (const slot of ['too-large', 'stat-pinned']) {
+        expect(deskDetailsNoteFor(slot, false), `${slot}, no Print`).toBe('too-large');
+        expect(deskDetailsNoteFor(slot, true), `${slot}, Print drawn`).toBe('too-large-print');
+      }
+      expect(deskDetailsNoteFor('ok', true)).toBeNull();
+      expect(deskDetailsNoteFor('loading', true)).toBe('opening');
+      expect(deskDetailsNoteFor('unreachable', true)).toBe('failed');
+    });
+    it('a draft read by range with no print control says the too-large sentence in the open panel', () => {
+      atWidth(1280);
+      render(headWith({ s: 'stat-pinned', pin: PIN_A, size: 9_000_000 } as DocsVisit['file']));
+      expect(within(openPanel()).getByText(DESK_DETAILS_TEXT['too-large'])).toBeTruthy();
+    });
+    // A Markdown file over the class cap is shown by parts and publishes a print source (`MarkdownParts`), so the Docs screen hands
+    // the head a print control (`PrintControlContext`). Here the head is given that control as the screen gives it, and draws the
+    // real Print control from it.
+    const PRINT: PrintControl = { offer: 'print', progress: null, disabledWhy: null, note: null, tooLong: null, press: () => {} };
+    it.each([
+      ['too large', { s: 'too-large', pin: PIN_A, size: 9_000_000, cap: 2_097_152 } as DocsVisit['file']],
+      ['a draft read by range', { s: 'stat-pinned', pin: PIN_A, size: 9_000_000 } as DocsVisit['file']],
+    ])('%s, with Print drawn: the open panel says only Comment is not offered, over the real Print control (review 4775 F1)', (_name, file) => {
+      atWidth(1280);
+      render(<PrintControlContext value={PRINT}>{headWith(file)}</PrintControlContext>);
+      const panel = openPanel();
+      const print = within(panel).getByRole('button', { name: PRINT_ROW_TEXT.print });
+      const sentence = within(panel).getByText(DESK_DETAILS_TEXT['too-large-print']);
+      expect(sentence.compareDocumentPosition(print) & Node.DOCUMENT_POSITION_FOLLOWING, 'the sentence, then Print').toBeTruthy();
+      expect(within(panel).queryByText(DESK_DETAILS_TEXT['too-large']), 'never "Print … not offered" over a Print').toBeNull();
     });
     it('the sentence leaves when the document arrives, and the focus stays where it was', () => {
       atWidth(1280);

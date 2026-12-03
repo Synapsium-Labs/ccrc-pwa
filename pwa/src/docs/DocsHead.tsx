@@ -698,17 +698,20 @@ function ReaderModeAction(p: { readonly ctx: ReaderModeContextValue; readonly co
  *  `row`: the full head's form (desk-nav Part B): the icon and "GitHub", named "View on GitHub". There the note is a
  *  marker (`≠`) that takes no room from the crumbs (fix round 1, F1): its words are its `title`, a screen reader's
  *  text inside it, and the link's accessible description. Under a coarse pointer, which has no hover to show a
- *  `title`, the row's note draws its words instead (review 1697 F5; Task C16, D-8139). The row's form marks each node it draws
- *  `data-stage-move`: View on GitHub leaving or joining the row is the row's fifth stage's own move (`useRowStage` ignores it). */
+ *  `title`, the row's note draws its words instead (review 1697 F5; Task C16, D-8139). Under a coarse pointer, the only pointer
+ *  whose row has the fifth stage, the row's form marks each node it draws `data-stage-move`: View on GitHub leaving or joining the
+ *  row is that stage's own move (`useRowStage` ignores it). Under a fine pointer nothing is marked, so a change of GitHub's own
+ *  nodes starts a probe as it did before the fifth stage (review 4775 F6). `anchorRef` is the desk's carry (`useFocusCarried`),
+ *  on the link in the row and in the desk Page details alike, so the keyboard's place follows the link across the move. */
 function GithubAction(p: {
   readonly tree: DocsTreeOk; readonly target: GithubTarget; readonly showsDraft: boolean; readonly onVersion: boolean;
-  readonly row?: boolean;
+  readonly row?: boolean; readonly anchorRef?: (el: HTMLAnchorElement | null) => void;
 }): ReactNode {
   const noteId = useId();
   const coarse = useMediaQuery(COARSE_POINTER_QUERY);
   const link = githubBlobUrl(p.tree.github, p.tree.ref, p.target);
   const row = p.row === true;
-  const move = row ? '' : undefined;
+  const move = row && coarse ? '' : undefined;
   if (!link.ok) {
     // The row may cut the refusal to an ellipsis (fix round 1, F5), so there its title carries the whole sentence.
     const off = fillSentence(DOCS_HEAD_TEXT.githubOff, { reason: GITHUB_REFUSAL_TEXT[link.why] });
@@ -718,6 +721,7 @@ function GithubAction(p: {
   return (
     <>
       <a
+        ref={p.anchorRef}
         className="docs-action" href={link.url} target="_blank" rel="noopener noreferrer" onClick={(e) => openExternal(e, link.url)}
         aria-label={row ? DOCS_HEAD_TEXT.github : undefined} aria-describedby={row && noted ? noteId : undefined}
         title={row ? DOCS_HEAD_TEXT.github : undefined} data-stage-move={move}
@@ -1045,7 +1049,9 @@ function ActionsRow(p: ActionInputs & { readonly form: FullHeadForm; readonly he
   return (
     <div className="docs-actions">
       {reader !== null && <ReaderModeAction ctx={reader} />}
-      {target !== null && p.githubMoved !== true && <GithubAction tree={tree} target={target} showsDraft={showsDraft} onVersion={onVersion} row={row} />}
+      {target !== null && p.githubMoved !== true && (
+        <GithubAction tree={tree} target={target} showsDraft={showsDraft} onVersion={onVersion} row={row} anchorRef={row ? p.githubRef : undefined} />
+      )}
       {share.s !== 'absent' && (
         <ShareAction key={shareKeyOf(page, tree, share)} page={page} tree={tree} share={share} exportOffered={exported.s !== 'absent'} row={row} />
       )}
@@ -1087,6 +1093,8 @@ interface ActionInputs {
   readonly githubMoved?: boolean;
   /** The desk row only: the ref that carries the focus when the anchor moves (`useFocusCarried`). */
   readonly openInBrowserRef?: (el: HTMLAnchorElement | null) => void;
+  /** The desk row only: View on GitHub's own carry (`useFocusCarried`), shared with the link the desk Page details draws at the fifth stage. */
+  readonly githubRef?: (el: HTMLAnchorElement | null) => void;
   /** The desk row only: Page details' disclosure (`HeadRowAndLine`'s), whose button the row draws last; absent: none. */
   readonly pageDetails?: PageDetailsToggle;
 }
@@ -1446,9 +1454,11 @@ function HeadRow(p: {
   );
 }
 
-/** View on GitHub once the row's fifth stage has moved it out of the row (a coarse pointer's): what `GithubAction` draws in the desk Page details. */
+/** View on GitHub once the row's fifth stage has moved it out of the row (a coarse pointer's): what `GithubAction` draws in the desk
+ *  Page details, and the carry its link shares with the row's (`anchorRef`). */
 interface MovedGithub {
   readonly tree: DocsTreeOk; readonly target: GithubTarget; readonly showsDraft: boolean; readonly onVersion: boolean;
+  readonly anchorRef: (el: HTMLAnchorElement | null) => void;
 }
 
 /** The desk's Page details panel (SC5.2): in the DOM right after the row and before the truth line, so at the row's last stage the
@@ -1469,7 +1479,8 @@ function DeskPageDetails(p: {
   const framed = useContext(ReaderModeContext)?.layoutRowDrawn === true;
   const { open } = p.toggle;
   // Until the document is here the panel says why it holds no Print and no Comment (wave 91): one sentence, drawn only while open.
-  const note = deskDetailsNoteFor(p.file.s);
+  // A document read by range may still print by parts: the sentence then says only that Comment is not offered (review 4775 F1).
+  const note = deskDetailsNoteFor(p.file.s, printed);
   // Closed, the panel draws nothing and asks nothing (fix round 2): View on GitHub, Print, the Layout row, the sentence and the artifact
   // list mount only while it is open, so no pin, Tab or request meets them in a closed panel. The comment root stays mounted, hidden:
   // it asks nothing until the panel opens, and it is what steps a reload off a dead composer entry (D-9263) and holds an open composer.
@@ -1477,7 +1488,10 @@ function DeskPageDetails(p: {
     <PageDetailsPanel toggle={p.toggle}>
       {open && p.github !== null && (
         <div className="docs-details-actions">
-          <GithubAction tree={p.github.tree} target={p.github.target} showsDraft={p.github.showsDraft} onVersion={p.github.onVersion} />
+          <GithubAction
+            tree={p.github.tree} target={p.github.target} showsDraft={p.github.showsDraft} onVersion={p.github.onVersion}
+            anchorRef={p.github.anchorRef}
+          />
         </div>
       )}
       {open && note !== null && <p className="docs-note docs-details-note">{DESK_DETAILS_TEXT[note]}</p>}
@@ -1512,6 +1526,9 @@ function HeadRowAndLine(p: {
   const stages = rowStagesFor(useMediaQuery(COARSE_POINTER_QUERY));
   const { stage, readerWord } = useRowStage(ref, stages);
   const anchorRef = useFocusCarried();
+  // View on GitHub's own carry (review 4775 F5): every probe walks the stages from 0, so the panel's link unmounts and the row's
+  // mounts, then back, within one probe; the link that leaves holding the focus hands it to the one that comes, in each commit.
+  const githubRef = useFocusCarried();
   const details = usePageDetails(pageHeadKey(p.page), false);
   const href = p.actionInputs.openInBrowserHref;
   const moved = stage >= ROW_OPEN_MOVE_STAGE && href !== null;
@@ -1521,14 +1538,15 @@ function HeadRowAndLine(p: {
   const github = leaf !== null && p.listed !== null && stages.includes(ROW_GITHUB_MOVE_STAGE) && stage >= ROW_GITHUB_MOVE_STAGE
     ? githubInputsFor(p.listed.page, p.listed.tree, p.visit.file) : null;
   const githubIn: MovedGithub | null = github !== null && github.target !== null && p.listed !== null
-    ? { tree: p.listed.tree, target: github.target, showsDraft: github.showsDraft, onVersion: github.onVersion } : null;
+    ? { tree: p.listed.tree, target: github.target, showsDraft: github.showsDraft, onVersion: github.onVersion, anchorRef: githubRef } : null;
   const githubMoved = githubIn !== null;
   return (
     <>
       <HeadRow
         rowRef={ref} stage={stage} readerWord={readerWord} page={p.page} crumbs={p.crumbs} listed={p.listed}
         actionInputs={{
-          ...p.actionInputs, openInBrowserMoved: moved, githubMoved, openInBrowserRef: anchorRef, pageDetails: leaf === null ? undefined : details,
+          ...p.actionInputs, openInBrowserMoved: moved, githubMoved, openInBrowserRef: anchorRef, githubRef,
+          pageDetails: leaf === null ? undefined : details,
         }}
       />
       {leaf !== null && p.listed !== null && (
