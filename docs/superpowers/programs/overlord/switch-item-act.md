@@ -43,6 +43,27 @@ Claude Code.
 - `switch-item-sign-in-unarmed-unreachable`: the decider passes `signedIn: true`, because the account gate refuses a dark
   server `auth-off` before the decision runs, so the door's `sign-in-unarmed` verdict cannot reach the act.
 
+## What the first fast run found (at bac050bcef)
+
+The first full run of the server shards after the build was red in five shards. Each was this change's, and each is fixed
+in the same round:
+
+- `rings/fastify-l4`: `laneArmAnswer.ts` is a delivery file (it answers on a reply), so it gains its allowlist row.
+- `close-refused-items`: `parseItemActBody`'s answer carries `confirm` (null off a switch item), an intended change; the
+  three cases that pin the answer exactly gain the field.
+- `overlord-other-lanes-pin`: the raise answer carries `action` (choice 4); the inline snapshot gains `"action":null`.
+- `mail-routes` (every quoted kebab token in `server/src/coord` is declared): the raise refusal names
+  `LEDGER_ROUTE_REFUSALS.laneAlready` rather than quoting it; the decider's refusal kind is `unentrusted`, one word; and
+  the actor table names the issuer through `ACCOUNT_GATE_ISSUER`, a constant beside `ACTOR_ISSUER_MAP` in
+  `shared/overlord-identity.ts` (inside `server/src/coord` only `schema.ts` may quote an issuer word).
+- `single-definition/core-vocab` (only `store.ts`, `rundefsTx.ts` and `routes.ts` hold the database handle): the two
+  reads `ledgersRoutes.ts` made off `coord.db` become store methods, `openLaneArmItems()` and `quizBaseline()`.
+- `delegation-rig-w0`, the kit-w4-gateway-linear print-launch case: a latent defect, not this change's logic. The case took
+  the package's version directory as the first non-dot entry in sorted order, which is the `current` file whenever the
+  12-hex version starts with d, e or f; this PR's coordinator-skill paragraph moved the version into that range. The case
+  now reads the directory from `current`. Measured on a scratch checkout of main: red with the paragraph and the old
+  case, green with the paragraph and the new one.
+
 ## Process slips
 
 - One tree file was edited with `sed` (a legend string in `server/test/switch-item.test.ts`), against the brief's rule that

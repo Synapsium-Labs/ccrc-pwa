@@ -40,11 +40,10 @@ import {
 } from '../../../shared/ledgers.js';
 import { LANE_ARM_FEED_TITLE, LANE_ARM_LANES, isLaneArmChoice, isLaneArmLane, type LaneArmChoice, type LaneArmLane } from '../../../shared/lane-arm.js';
 import type { CoordStore, ItemEventRow, ItemRow } from './store.js';
-import { openLaneArmItems, operatorWasShown } from './ledgersStore.js';
+import { operatorWasShown } from './ledgersStore.js';
 import { laneArmChangeLine, laneArmRowViewOf } from './laneArm.js';
 import { sendLaneArmRefusal } from './laneArmAnswer.js';
 import { decideSwitchItemAct, switchItemDoneMail, switchItemDoneNote, switchItemRaiseRefusal, switchItemTickDetail } from './switchItem.js';
-import { quizBaselineRead } from '../continuity/quizStore.js';
 import type { CoordRoutesHandle } from './routes.js';
 import type { CloseOutcome } from './close.js';
 import { TERMINAL_RUN_STATES } from '../../../shared/api.js';
@@ -406,9 +405,9 @@ export function registerLedgerCoordinatorRoutes(app: FastifyInstance, deps: Ledg
     if (laneArm !== null) {
       const refused = switchItemRaiseRefusal(laneArmRowViewOf(laneArm.lane, coord.laneArmSetting(laneArm.lane)), laneArm.target);
       if (refused !== null) {
-        return refuseRoute(reply, refused.why === 'lane-already' ? LEDGER_ROUTE_REFUSALS.laneAlready : refused.why, { detail: refused.detail });
+        return refuseRoute(reply, refused.why, { detail: refused.detail });
       }
-      const open = openLaneArmItems(coord.db).find((i) => isLaneArmItemAction(i.action) && i.action.lane === laneArm.lane);
+      const open = coord.openLaneArmItems().find((i) => isLaneArmItemAction(i.action) && i.action.lane === laneArm.lane);
       if (open !== undefined) {
         return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.switchItemOpen, { id: open.id, detail: `item ${open.id} already asks to switch ${laneArm.lane}` });
       }
@@ -1150,8 +1149,8 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
     if (!body.ok) return bad(reply, body.detail);
     const actor = deps.identity.operator(g.actor);
     const before = laneArmRowViewOf(action.lane, coord.laneArmSetting(action.lane));
-    const decided = decideSwitchItemAct({ actor, action, row: before, baseline: quizBaselineRead(coord.db), confirm: body.confirm });
-    if (decided.kind === 'actor-refused') return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.actorNotEntrusted, { detail: decided.detail });
+    const decided = decideSwitchItemAct({ actor, action, row: before, baseline: coord.quizBaseline(), confirm: body.confirm });
+    if (decided.kind === 'unentrusted') return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.actorNotEntrusted, { detail: decided.detail });
     let note: string;
     let switched = false;
     if (decided.kind === 'already') {

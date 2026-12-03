@@ -12,12 +12,13 @@
 // by one row of that table, and nowhere else.
 import { LANE_ARM_TEXT, laneArmGate, type LaneArmChoice, type LaneArmRowView } from '../../../shared/lane-arm.js';
 import { LANE_ARM_ITEM_TAP, type LaneArmItemAction } from '../../../shared/ledgers.js';
-import type { ActorIssuer, ActorKind, ActorWire, CallerStrength } from '../../../shared/overlord-identity.js';
+import { ACCOUNT_GATE_ISSUER, type ActorIssuer, type ActorKind, type ActorWire, type CallerStrength } from '../../../shared/overlord-identity.js';
+import { LEDGER_ROUTE_REFUSALS } from '../../../shared/refusal.js';
 import { decideLaneArmPost, type LaneArmBaseline, type LaneArmPostVerdict } from './laneArm.js';
 
 /** The actors that may perform a switch item: one row per kind of caller, matched on all three columns. */
 export const SWITCH_ITEM_ACTORS: readonly { readonly kind: ActorKind; readonly issuer: ActorIssuer; readonly strength: CallerStrength }[] = [
-  { kind: 'operator', issuer: 'account-gate', strength: 'operator' },
+  { kind: 'operator', issuer: ACCOUNT_GATE_ISSUER, strength: 'operator' },
 ];
 
 /** Whether an actor is one `SWITCH_ITEM_ACTORS` names. */
@@ -53,16 +54,16 @@ export const switchItemTickDetail = (id: number, action: Pick<LaneArmItemAction,
  *  target cannot be known), a row already reading the target (`lane-already`), or Live on a row whose gate stands
  *  (`lane-gated`: the act could never pass). `gate` is `laneArmGate(lane)`; a caller passes another only in a test. */
 export function switchItemRaiseRefusal(row: LaneArmRowView, target: LaneArmChoice, gate: string | null = laneArmGate(row.lane)):
-  { readonly why: 'state-unreadable' | 'lane-already' | 'lane-gated'; readonly detail: string } | null {
+  { readonly why: 'state-unreadable' | typeof LEDGER_ROUTE_REFUSALS.laneAlready | 'lane-gated'; readonly detail: string } | null {
   if (row.stored === 'unreadable') return { why: 'state-unreadable', detail: row.detail ?? 'the row could not be read' };
-  if (laneArmReadsTarget(row, target)) return { why: 'lane-already', detail: `${LANE_ARM_TEXT.rows[row.lane].legend} already reads ${target}` };
+  if (laneArmReadsTarget(row, target)) return { why: LEDGER_ROUTE_REFUSALS.laneAlready, detail: `${LANE_ARM_TEXT.rows[row.lane].legend} already reads ${target}` };
   if (target === 'live' && gate !== null) return { why: 'lane-gated', detail: gate };
   return null;
 }
 
 /** The act's verdict: an actor the table does not name, a row already at the target, or the Shadow lanes decision's own. */
 export type SwitchItemVerdict =
-  | { readonly kind: 'actor-refused'; readonly detail: string }
+  | { readonly kind: 'unentrusted'; readonly detail: string }
   | { readonly kind: 'already'; readonly note: string }
   | LaneArmPostVerdict;
 
@@ -73,7 +74,7 @@ export function decideSwitchItemAct(i: {
   readonly baseline: LaneArmBaseline; readonly confirm: string | null; readonly gate?: string | null;
 }): SwitchItemVerdict {
   if (!isSwitchItemActor(i.actor)) {
-    return { kind: 'actor-refused', detail: `a switch item is performed by the operator through the account gate, not by ${i.actor.kind} `
+    return { kind: 'unentrusted', detail: `a switch item is performed by the operator through the account gate, not by ${i.actor.kind} `
       + `${i.actor.subject} (${i.actor.issuer}, ${i.actor.strength})` };
   }
   if (laneArmReadsTarget(i.row, i.action.target)) return { kind: 'already', note: switchItemDoneNote(i.action, true) };

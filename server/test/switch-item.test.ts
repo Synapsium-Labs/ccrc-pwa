@@ -40,9 +40,9 @@ describe('who may perform a switch item', () => {
       expect(isSwitchItemActor(actor), actor.subject).toBe(false);
       for (const target of ['live', 'shadow'] as const) {
         const v = act({ actor, target, stored: target === 'live' ? 'shadow' : 'live', confirm: 'kit-launch:shadow:0' });
-        expect(v.kind, `${actor.kind}/${actor.issuer}/${actor.strength} ${target}`).toBe('actor-refused');
+        expect(v.kind, `${actor.kind}/${actor.issuer}/${actor.strength} ${target}`).toBe('unentrusted');
         // A row already at the target does not let it through either.
-        expect(act({ actor, target, stored: target }).kind).toBe('actor-refused');
+        expect(act({ actor, target, stored: target }).kind).toBe('unentrusted');
       }
     }
   });
