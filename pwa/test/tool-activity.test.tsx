@@ -549,6 +549,20 @@ describe.each(SETS)('%s draws one collapsed row per stretch', (_name, set) => {
     expect(onAnswer).toHaveBeenCalledTimes(1);
   });
 
+  it('an answered question alone in its stretch opens into its ask card, never the call\'s input and result', () => {
+    const t = transcript();
+    t.user('Ask me.');
+    t.answered('Which colour reads best?');
+    t.say('Ink it is.');
+    const { container } = render(list(set, t.events));
+    const [row] = rowsOf(container);
+    fireEvent.click(row!);
+    const body = container.querySelector<HTMLElement>('.tool-activity-body')!;
+    expect(body.querySelector('.tool-ask-q')?.textContent, 'the ask card is not drawn').toBe('Which colour reads best?');
+    expect(body.querySelector('.tool-ask-a')?.textContent).toBe('Ink');
+    expect(body.querySelector('.tool-activity-call'), 'the ask was drawn as a call\'s raw input and result').toBeNull();
+  });
+
   it('keeps a row open while it is scrolled out of reach and back', () => {
     const s = longSession();
     const { container, rerender } = render(list(set, s.events));
