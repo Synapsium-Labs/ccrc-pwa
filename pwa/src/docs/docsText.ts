@@ -515,6 +515,10 @@ export const DOCS_VIEW_TEXT = {
   fallbackListCapped: 'Docs lists at most {max} branches.',
   fallbackLineShallow: "Other branches could not all be checked: the repository's history is shallow, so Docs cannot compare a branch's two copies, and trying again will not help.",
   fallbackLineCompareTimedOut: "Other branches could not all be checked: comparing a branch's two copies did not finish in time.",
+  // W90: under the not found of a page a fallback landed on in this visit. A reader never saw the lookup, so none is named.
+  fallbackLandingBranch: 'This page was found on branch {branch}, but this read of that branch does not have it. The branch may have moved.',
+  fallbackLandingDefault: 'This page was found on the default branch, but this read of it does not have it.',
+  fallbackLandingConfiguredGone: "Other branches were not checked: the configured default branch {branch} is gone, and this view already fell back to the repository's default branch.",
   filterProjects: 'Filter projects',
   filterEntries: 'Filter this listing',
   noDocs: 'Projects with no docs ({n})',
