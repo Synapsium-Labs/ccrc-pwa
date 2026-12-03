@@ -379,7 +379,7 @@ export const NARROWEST_TOLD_KEY = 'server/src/coord/overlordAuthorityWitness.ts#
 
 const HEX = (c: string): string => c.repeat(64);
 const wview = (lastConfirm: WView['lastConfirm'] = null): WView => ({
-  designation: null, operatorRung: null, latches: new Map(), accountSet: null, modelClass: null, decisionRows: new Map(), lastConfirm,
+  designation: null, operatorRung: null, latches: new Map(), accountSet: null, modelClass: null, decisionRows: new Map(), consent: null, lastConfirm,
 });
 const wconfirm = (sequence: number, epochAtConfirm: number, privacySequenceAtConfirm: number | null): WView['lastConfirm'] =>
   ({ sequence, epochAtConfirm, privacySequenceAtConfirm, restoreGeneration: 1 });
