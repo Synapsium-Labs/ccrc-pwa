@@ -189,6 +189,13 @@ describe('refresherFor (the store refresher over oauthHttp.refresh)', () => {
     expect(cat.kind).toBe('read');
     if (cat.kind === 'read') expect(cat.tools.map((t) => t.name)).toEqual(['atlassian_tool-0', 'atlassian_tool-1', 'atlassian_tool-2']);
   });
+
+  it("fetchCatalog counts an entry the MCP client skipped with the catalog pass's own drops (review 4749 F8)", async () => {
+    await signIn();
+    mcp.set({ mode: 'bad-tool-schema' });
+    expect(await session.fetchCatalog('atlassian', Date.now())).toEqual({ ok: true, tools: 2, dropped: 1 });
+    expect(session.view('atlassian')).toMatchObject({ state: 'signed-in', tools: 2, dropped: 1 });
+  });
 });
 
 // ─── Fix round 1: a sign-in in the other mode, the busy guard around sign-out, the flows cap and the retry ──────────

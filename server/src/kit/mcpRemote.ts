@@ -39,7 +39,9 @@ export interface RemoteMcpTool { name: string; description: string; inputSchema:
 export interface RemoteMcpResult { content: unknown[]; isError: boolean; structuredContent?: unknown }
 
 export interface McpRemote {
-  listTools(row: McpRemoteRow, token: string, signal?: AbortSignal): Promise<{ ok: true; tools: RemoteMcpTool[] } | McpRemoteFailure>;
+  /** Every tool the service lists across its pages, and `dropped`: how many listed entries were skipped (no name, or an input
+   *  schema that is not an object), which the caller counts with the catalog pass's own. */
+  listTools(row: McpRemoteRow, token: string, signal?: AbortSignal): Promise<{ ok: true; tools: RemoteMcpTool[]; dropped: number } | McpRemoteFailure>;
   callTool(row: McpRemoteRow, token: string, remoteName: string, args: Record<string, unknown>, signal?: AbortSignal):
     Promise<{ ok: true; result: RemoteMcpResult } | McpRemoteFailure>;
   /** Drops the session kept for the row's MCP URL, so the next call initializes anew; nothing when none is kept. */
@@ -247,6 +249,7 @@ export function mcpRemote(fetchImpl: typeof fetch, deadlineMs: number = MCP_DEAD
 
     listTools: (row, token, outer) => bounded(outer, async (signal) => {
       const tools: RemoteMcpTool[] = [];
+      let dropped = 0;
       const seen = new Set<string>();
       let cursor: string | null = null;
       for (;;) {
@@ -255,17 +258,21 @@ export function mcpRemote(fetchImpl: typeof fetch, deadlineMs: number = MCP_DEAD
         const page = r.result.tools;
         if (!Array.isArray(page)) return fail('service-refused', 'tools/list: no tools array');
         for (const t of page) {
+          // One entry this client cannot offer (no name, or no object input schema) is skipped and counted, as the catalog pass
+          // drops and counts a name it cannot make (review 4749 F8): it never takes the rest of the list away.
           if (!isObject(t) || typeof t.name !== 'string' || t.name === '' || !isObject(t.inputSchema)) {
-            return fail('service-refused', 'tools/list: a tool has no name or no object input schema');
+            dropped++;
+            continue;
           }
           tools.push({
             name: t.name, description: typeof t.description === 'string' ? t.description : '', inputSchema: t.inputSchema,
             annotations: isObject(t.annotations) ? t.annotations : null,
           });
         }
-        if (tools.length > MCP_MAX_TOOLS) return fail('service-answer-too-large', `tools/list: more than ${MCP_MAX_TOOLS} tools`);
+        // The cap counts every entry listed, a skipped one too, so a list of bad entries cannot run on past it.
+        if (tools.length + dropped > MCP_MAX_TOOLS) return fail('service-answer-too-large', `tools/list: more than ${MCP_MAX_TOOLS} tools`);
         const next = r.result.nextCursor;
-        if (next === undefined || next === null || next === '') return { ok: true as const, tools };
+        if (next === undefined || next === null || next === '') return { ok: true as const, tools, dropped };
         if (typeof next !== 'string' || seen.has(next)) return fail('service-refused', 'tools/list: the cursor is not usable or repeats');
         seen.add(next);
         cursor = next;

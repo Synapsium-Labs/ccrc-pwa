@@ -189,8 +189,9 @@ export async function start(opts: McpFixtureSwitches = {}): Promise<McpFixture> 
       const tools = [];
       for (let i = from; i < Math.min(total, from + size); i++) {
         const tool: Record<string, unknown> = { name: `tool-${i}`, description: sw.mode === 'oversize' ? 'x'.repeat(1_200_000) : sw.description ?? `tool number ${i}`, inputSchema: { type: 'object', properties: {} } };
-        if (sw.mode === 'bad-tool-no-name') delete tool.name;
-        if (sw.mode === 'bad-tool-schema') tool.inputSchema = 'not an object';
+        // The two bad-tool modes bend `tool-1` alone, so a list holds one bad entry among good ones (review 4749 F8).
+        if (sw.mode === 'bad-tool-no-name' && i === 1) delete tool.name;
+        if (sw.mode === 'bad-tool-schema' && i === 1) tool.inputSchema = 'not an object';
         if (sw.mode === 'rich') {
           delete tool.description;
           tool.annotations = { readOnlyHint: true };

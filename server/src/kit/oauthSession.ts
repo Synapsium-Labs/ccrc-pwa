@@ -235,7 +235,10 @@ export function oauthSession(deps: OAuthSessionDeps): OAuthSession {
     const row = rowOf(service);
     const listed = await withAccess(service, now, (token, signal) => mcp.listTools(row, token, signal));
     if (!listed.ok) return refuse(listed.word, listed.detail);
-    const { tools, dropped } = catalogOf(service, listed.tools);
+    // Dropped: the entries the MCP client skipped (no name, or no object input schema) and the names the catalog pass could not make.
+    const pass = catalogOf(service, listed.tools);
+    const tools = pass.tools;
+    const dropped = pass.dropped + listed.dropped;
     if (store.saveCatalog(service, tools, dropped, now) === 'no-row') return refuse('service-signed-out');
     return { ok: true, tools: tools.length, dropped };
   };

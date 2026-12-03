@@ -238,11 +238,22 @@ describe('what the remote answers', () => {
     if (!a.ok) expect(a.detail).toContain('403');
   });
 
-  it('refuses a tool with no name or a non-object input schema', async () => {
-    fx.set({ mode: 'bad-tool-no-name' });
-    expect(keep(await mcpRemote(fetch).listTools(row(), fx.token))).toMatchObject({ ok: false, word: 'service-refused' });
-    fx.set({ mode: 'bad-tool-schema' });
-    expect(keep(await mcpRemote(fetch).listTools(row(), fx.token))).toMatchObject({ ok: false, word: 'service-refused' });
+  it('skips and counts a tool with no name or a non-object input schema, and lists the rest (review 4749 F8)', async () => {
+    for (const mode of ['bad-tool-no-name', 'bad-tool-schema'] as const) {
+      fx.set({ mode });
+      const a = keep(await mcpRemote(fetch).listTools(row(), fx.token));
+      expect(a.ok, mode).toBe(true);
+      if (!a.ok) return;
+      expect(a.tools.map((t) => t.name), mode).toEqual(['tool-0', 'tool-2']);
+      expect(a.dropped, mode).toBe(1);
+    }
+  });
+
+  it('counts a skipped entry against the 200-tool cap', async () => {
+    fx.set({ mode: 'bad-tool-schema', toolCount: 201, pageSize: 100 });
+    expect(keep(await mcpRemote(fetch).listTools(row(), fx.token))).toMatchObject({ ok: false, word: 'service-answer-too-large' });
+    fx.set({ mode: 'bad-tool-schema', toolCount: 200, pageSize: 100 });
+    expect(keep(await mcpRemote(fetch).listTools(row(), fx.token))).toMatchObject({ ok: true, dropped: 1 });
   });
 
   it('reads a missing description as empty and passes annotations and structuredContent through', async () => {
