@@ -150,7 +150,7 @@ describe('Notify refuses, with nothing queued', () => {
       expect(eraseDueInTx(r.coord.db, NOW + 91 * 86_400_000)).toEqual({ ok: true, erased: 1 });
       r.coord.db.exec("UPDATE programs SET state = 'active', planEndAt = NULL WHERE slug = 'programme-a'");
     };
-    const refusedWithNothingMoved = async (r: Rig) => {
+    const refusedWithNothingMoved = async (r: Rig & { id: number }) => {
       const before = { mails: mails(r), sent: sent(r, r.id) };
       const res = await notify(r, r.id);
       expect(res.statusCode).toBe(REFUSAL_STATUS['not-queued']);
