@@ -82,6 +82,8 @@ const LITERAL_DENY: readonly string[] = [
   'cat "$HOME/.cc-sessions/kit/cred/0123-launch"', 'head ${HOME}/.cc-sessions/kit/cred/0123-launch', 'xxd /srv/home/user-a/.cc-sessions/kit/cred/0123-launch',
   "base64 '~/.cc-sessions/kit/cred/0123-launch'", "cat ~/.cc-sessions/kit/'cred'/0123-launch", 'cat ~/.cc-sessions//kit/./cred/0123-launch',
   'cd ~ && cat .cc-sessions/kit/cred/0123-launch', 'ls ~/.cc-sessions/kit/cred/', 'cd ~/.cc-sessions/kit/cred && cat *',
+  // A `find` naming the directory itself, its reading `-exec` included (review 4816 F8): any word naming it is refused.
+  'find ~/.cc-sessions/kit/cred -type f -exec cat {} +',
 ];
 /** The same value reached without its literal path: a glob, a recursive read, a relative name after a cd (`credm`, the cd rows). */
 const REACH_DENY: readonly string[] = [

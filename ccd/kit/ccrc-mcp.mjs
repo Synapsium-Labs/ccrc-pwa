@@ -122,7 +122,7 @@ function mcpResultOf(mcp) {
   return { content, isError: mcp.isError, ...(mcp.structuredContent === undefined ? {} : { structuredContent: mcp.structuredContent }) };
 }
 
-/** The gateway: its client,the children's environment, and the service of each tool the last list named. */
+/** The gateway: its client, the children's environment, and the service of each tool the last list named. */
 export function createGateway(opts = {}) {
   const env = opts.env ?? { ...process.env };
   const api = opts.api !== undefined ? opts.api : clientPath(env);

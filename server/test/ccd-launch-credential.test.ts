@@ -511,10 +511,12 @@ exit 4`);
     expect(results.filter((r) => !r.endsWith(` ${want}`)), `of ${TWO_SIGNAL_RUNS} runs, these were not "${want}"`).toEqual([]);
   }, 180_000);
 
-  it('_kit_run_bash_ok answers 0 for bash 5.1 or later and 1 below (kit-run\'s `wait -p` floor)', () => {
+  it('_kit_run_bash_ok answers 0 for bash 5.2 or later and 1 below (kit-run\'s `wait -p` floor)', () => {
+    // 5.1 refuses: its `wait -p VAR pid` never sets VAR, so the loop would never end (review 4816 F1). Both sides of the
+    // boundary are pinned, so moving the floor back to 5.1 (or up past 5.2) reds this case.
     const rc = (maj: number, min: number): string => h.sh(`_kit_run_bash_ok ${maj} ${min}; printf %s $?`);
-    expect([[4, 4], [5, 0]].map(([a, b]) => rc(a!, b!)), 'below 5.1').toEqual(['1', '1']);
-    expect([[5, 1], [5, 3], [6, 0]].map(([a, b]) => rc(a!, b!)), '5.1 or later').toEqual(['0', '0', '0']);
+    expect([[4, 4], [5, 0], [5, 1]].map(([a, b]) => rc(a!, b!)), 'below 5.2').toEqual(['1', '1', '1']);
+    expect([[5, 2], [5, 3], [6, 0]].map(([a, b]) => rc(a!, b!)), '5.2 or later').toEqual(['0', '0', '0']);
   });
 
   it('below the floor kit-run refuses kit-run-bash-too-old before it writes anything (the real verb, its version check stubbed to fail)', () => {
@@ -534,7 +536,7 @@ exit 4`);
     });
     expect(r.status, r.stderr).not.toBe(0);
     expect(r.stderr).toContain('kit-run-bash-too-old');
-    expect(r.stderr).toMatch(/bash 5\.1 or later/);
+    expect(r.stderr).toMatch(/run it under bash 5\.2 or later/);
     expect(fs.readdirSync(runDir()), 'nothing written or swept under kit/run').toEqual(before);
     expect(fs.existsSync(credDir()), 'no kit/cred').toBe(false);
     expect(fs.existsSync(dir('seen-id')), 'no launcher ran').toBe(false);

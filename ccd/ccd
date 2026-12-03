@@ -46006,8 +46006,9 @@ cmd_kit_run() {   # --kit <v1:live:plain:…> --wrapper <lane> --workdir <dir>
   # only so a SIGTERM or SIGHUP sent to this process alone reaches it: bash runs a trap only after a FOREGROUND child ends, so
   # those two are forwarded while `wait` stands; a Ctrl-C reaches the whole group, the launcher with it, and is not forwarded (it
   # would arrive twice). A SIGKILL of this process leaves the pair standing: the sweep below takes it after 8 days.
-  # IT NEEDS BASH 5.1 OR LATER, for `wait -p` (the wait loop below); the box floor elsewhere is older, but a hand run is this
-  # verb's only caller, so below 5.1 it refuses `kit-run-bash-too-old` before it writes anything (`_kit_run_bash_ok`).
+  # IT NEEDS BASH 5.2 OR LATER, for `wait -p` on a named pid (the wait loop below): bash 5.1's `wait -p VAR pid` never sets
+  # VAR, so the loop would never end there. The box floor elsewhere is older, but a hand run is this verb's only caller, so
+  # below 5.2 it refuses `kit-run-bash-too-old` before it writes anything (`_kit_run_bash_ok`).
   # THE PERSON'S, NEVER A SESSION'S: it refuses inside a Claude Code session (`CLAUDECODE` set), as `ccrc auth` does, and a
   # dispatched child is refused it by its deny file (`CHILD_SCOPE_DENY_CCD_VERBS`, shared/api.ts) and the hook's child arm. A
   # speed bump, not a wall (`env -u CLAUDECODE` runs past it).
@@ -46020,7 +46021,7 @@ cmd_kit_run() {   # --kit <v1:live:plain:…> --wrapper <lane> --workdir <dir>
   # Legitimately a second cleaner beside `_reg_purge`: that one is keyed by a registry row, which a hand run never has.
   [[ -z "${CLAUDECODE:-}" ]] || die "kit-run-operator-only: a Claude Code session may not start a hand run; nothing was written"
   _kit_run_bash_ok "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}" \
-    || die "kit-run-bash-too-old: a hand run needs bash 5.1 or later (this is bash ${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}); run it under bash 5.1 or later (first on PATH); nothing was written"
+    || die "kit-run-bash-too-old: a hand run needs bash 5.2 or later (this is bash ${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}); run it under bash 5.2 or later (first on PATH); nothing was written"
   local kit="" wrapper="" workdir="" cv="" hid="" f list="" run="$REG/kit/run"
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -46070,10 +46071,11 @@ cmd_kit_run() {   # --kit <v1:live:plain:…> --wrapper <lane> --workdir <dir>
   # wait-interrupt flag, left set by a signal that came just after an earlier `wait` returned, made it return at once while
   # the launcher still runs), and the loop waits again. A status bash saved for a launcher that ended meanwhile is returned by
   # that next `wait`, with KIT_RUN_DONE set, in every mode. Unset with 127 is bash saying it holds no status for the launcher
-  # any more: a set KIT_RUN_DONE has always ended the loop first, so this is only a status bash dropped itself, which was
-  # measured under `bash --posix` and POSIXLY_CORRECT when a signal came within about 10 ms of the launcher's exit
-  # (3 and 4 runs of 200; none of 200 in the default mode). The loop then ends with the last cut-short 128+n, the nearest
-  # status it has, never a spin. The traps set no flag for the loop to read.
+  # any more: a set KIT_RUN_DONE has always ended the loop first, so this is only a status bash dropped itself, which happens
+  # in every mode when a signal comes within a few ms of the launcher's exit: measured on bash 5.3 at about 1 run in 200 in
+  # the default mode under a timed TERM (and 3 and 4 of 200 under `bash --posix` and POSIXLY_CORRECT). The loop then ends with
+  # the last cut-short 128+n, the nearest status it has, never a spin, and the EXIT trap still removes the pair. The traps set
+  # no flag for the loop to read.
   local rc=127 r
   while :; do
     unset KIT_RUN_DONE; wait -p KIT_RUN_DONE "$KIT_RUN_PID" 2>/dev/null; r=$?
@@ -46084,9 +46086,9 @@ cmd_kit_run() {   # --kit <v1:live:plain:…> --wrapper <lane> --workdir <dir>
   exit "$rc"
 }
 
-_kit_run_bash_ok() {   # major minor -> rc 0 for bash 5.1 or later (kit-run's `wait -p`), 1 below
+_kit_run_bash_ok() {   # major minor -> rc 0 for bash 5.2 or later (kit-run's `wait -p` on a pid), 1 below
   [[ "${1-}" =~ ^[0-9]+$ && "${2-}" =~ ^[0-9]+$ ]] || return 1
-  (( 10#$1 > 5 || ( 10#$1 == 5 && 10#$2 >= 1 ) ))
+  (( 10#$1 > 5 || ( 10#$1 == 5 && 10#$2 >= 2 ) ))
 }
 
 _kit_present() {   # path -> rc 0 there, 1 absent, 2 unmeasured (its parent cannot be searched: absent is not a guess)

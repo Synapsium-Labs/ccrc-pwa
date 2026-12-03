@@ -464,6 +464,30 @@ describe('the closed route table', () => {
   });
 });
 
+// Kit W5 (D-9274, review 4816 F3): `gateway call --tool` takes the gateway's tool grammar, a lowercase service then letters,
+// digits, `_` and `-`, so a passthrough tool with a capital letter is sent; a name that is not a tool is refused unsent. The
+// real client, so putting the lowercase-only check back reds the first case.
+describe('gateway call --tool takes a passthrough tool name and refuses what is not one (D-9274)', () => {
+  const pane = { TMUX_PANE: '%7', CCRC_LAUNCH_ID: undefined };
+  const errorOf = (r: Run): string => (JSON.parse(r.stdout) as { error: string }).error;
+
+  it('a tool with a capital letter (atlassian_getJiraIssue) is sent, its name in the body', async () => {
+    plantPane('demo-ws');
+    const r = await run(['gateway', 'call', '--service', 'atlassian', '--tool', 'atlassian_getJiraIssue', '--json', '-'], '{"issueIdOrKey":"AAA-1"}', pane);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.url.split('?')[0]).toBe('/api/gateway/call');
+    expect((JSON.parse(seen[0]!.body) as { tool: string }).tool).toBe('atlassian_getJiraIssue');
+  });
+
+  it('a tool name that starts with a hyphen (-x) is refused bad-args, unsent', async () => {
+    plantPane('demo-ws');
+    const r = await run(['gateway', 'call', '--service', 'atlassian', '--tool', '-x', '--json', '-'], '{}', pane);
+    expect([r.status, errorOf(r)], r.stdout + r.stderr).toEqual([2, 'bad-args']);
+    expect(seen).toEqual([]);
+  });
+});
+
 describe('the four claimant rows send the question door family, and refuse locally only a current cap file without questions-v1 (D-7322, D-7324, D-7328)', () => {
   // `~/.ccrc/server-caps`, as `ccd-update-sync` writes it on a fleet node: `at`, the words, `end`. Only the four
   // claimant rows read it, through the one guarded call `census-w3/claimant.ts#capReaderCalls()` counts; no row here

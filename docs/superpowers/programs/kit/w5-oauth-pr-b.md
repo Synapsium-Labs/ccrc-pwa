@@ -75,11 +75,15 @@ traps set no flag any more, and the `again` guard and the 127 special case are g
 cleared before the traps are set (review 4683 B6 kept). The INT trap is `:` (not an ignore), so the launcher still gets the
 terminal's Ctrl-C back.
 
-**The bash floor: 5.1.** `wait -p` needs bash 5.1 or later. `kit-run` checks it first (`_kit_run_bash_ok`, digits only), before
-it parses, sweeps, composes or mints, and refuses `kit-run-bash-too-old: a hand run needs bash 5.1 or later (this is bash X.Y);
-run it under bash 5.1 or later (first on PATH); nothing was written`. ccd starts with `#!/usr/bin/env bash`, so the bash it runs
-under is the first on the person's PATH. The box floor elsewhere stays 4.4; a hand run is this verb's only caller, and
-Homebrew's bash and every supported Linux have 5.1 or later.
+**The bash floor: 5.2** (raised from 5.1 by review 4816 F1). Bash 5.1's `wait -p VAR pid` returns the status but never sets
+VAR (5.2 extended `-p` to a named pid), so on 5.1 the loop never ends: measured by the review in bash 5.1.4, 5.1.8 and 5.1.16
+containers, against one iteration with the exact status on 5.2.0, 5.2.37 and 5.3.9. `kit-run` checks the floor first
+(`_kit_run_bash_ok`, digits only), before it parses, sweeps, composes or mints, and refuses `kit-run-bash-too-old: a hand run
+needs bash 5.2 or later (this is bash X.Y); run it under bash 5.2 or later (first on PATH); nothing was written`. ccd starts
+with `#!/usr/bin/env bash`, so the bash it runs under is the first on the person's PATH. The box floor elsewhere stays 4.4; a
+hand run is this verb's only caller. Homebrew's bash is 5.2 or later; Debian 11, Ubuntu 22.04 and RHEL 9 ship bash 5.1, and
+there `kit-run` refuses until a bash of 5.2 or later is first on PATH. The test pins both sides of the boundary (`5 1`
+refuses, `5 2` passes). No test or CI leg runs a 5.1 bash, so the refusal at the door is what keeps 5.1 out.
 
 **Measured** (bash 5.3.9, in default mode, `bash --posix` and `POSIXLY_CORRECT`):
 
@@ -91,7 +95,9 @@ Homebrew's bash and every supported Linux have 5.1 or later.
 | A3: a signal within about 10 ms of the launcher's exit (200 runs a mode) | default 51 to 104, POSIX about 200 wrong (review 4690's lens A, signal sent after the reap) | default 0, `--posix` 3, `POSIXLY_CORRECT` 4 wrong (each 143) |
 
 A3's residue is bash dropping the status itself (unset with 127), which no loop can recover; it ends the run with 143 rather
-than spinning, and is a known limit. Two plain back-to-back `process.kill` calls from the test almost never hit A1's window
+than spinning, and the EXIT trap still removes the pair. It is a known limit in every mode, not only the POSIX ones: review
+4816 measured it on bash 5.3 at about 1 run in 200 in the default mode under a TERM timed at the launcher's exit (1 of 200,
+1 of 400 and 5 of 600), where the 200 runs above saw none. Two plain back-to-back `process.kill` calls from the test almost never hit A1's window
 (0 or 1 of 25 against the old loop), so each batch of the A1 test cycles the busy-wait gaps above; on the test box the window
 sat at 30 to 50 µs. The test's comment says so.
 
@@ -135,30 +141,45 @@ Wave 13's fleet note is not edited (an existing note stays as it is); its correc
   does not choose between its two forms.
 - **A content item of another type is dropped** by `ccrc-mcp` (for example audio, or a type a later MCP version adds), without
   a word to the model; the other items of that result still reach it.
-- **A hand run needs bash 5.1 or later** (§2a), first on the person's PATH; below it `kit-run` refuses before it writes anything.
-- **A signal at the launcher's last instant** can still end a hand run with 143 under `bash --posix` or `POSIXLY_CORRECT` (3
-  and 4 runs of 200; none in the default mode): bash dropped the status itself (§2a). The pair is still removed by the exit
-  trap; only the exit status is wrong.
+- **A passed-through item is checked by its `type` alone** (review 4816 F7): an item such as `{type: 'text', text: 1}` passes,
+  extra fields such as `_meta` stay, and `structuredContent` of any type (`null`, a string, an array) passes unchanged, as the
+  server lets it through. Nothing reaches the model that the server did not send, but Claude Code may reject that one result.
+  Carried as a line of the follow-up `kit-passthrough-mask-residuals`.
+- **The sign-in read's edges fail safe** (review 4816 F6). jq's `$` matches before a final newline, so a URL ending in one
+  still reports its (listed) host; an uppercase host or scheme, a trailing dot, or a `?` or `#` straight after the host
+  reports nothing, a false "not signed in". Neither edge lets a host off the list or a token out.
+- **A hand run needs bash 5.2 or later** (§2a), first on the person's PATH; below it `kit-run` refuses before it writes
+  anything. Debian 11, Ubuntu 22.04 and RHEL 9 ship 5.1, so a hand run there needs a newer bash first on PATH.
+- **A signal at the launcher's last instant** can still end a hand run with 143, in every mode: about 1 run in 200 in the
+  default mode on bash 5.3 under a timed TERM, and 3 and 4 of 200 under `bash --posix` and `POSIXLY_CORRECT`. Bash dropped
+  the status itself (§2a). The pair is still removed by the exit trap; only the exit status is wrong.
+- **Nothing measures that the fleet box holds no operator secret slots** (review 4816 F10). The OAuth tokens live on the
+  server box by PR A's construction, and no session can look (the account arm refuses that path), so the Met below no longer
+  asks the operator to check by hand. A doctor or agent measurement is the follow-up `kit-oauth-slot-locality`.
 
 ## 5. How the operator arms it (one item)
 
-1. **Move the fleet to the release that carries this PR.** Every merge to `main` that changes what ships becomes a dev
-   prerelease. In the console, Settings, Updates: apply that release's tag (fleet box first, the console does the order). From
-   a machine with ssh to both boxes, `overlord rollout --to <that tag>` does the same.
-2. Settings, Shadow lanes: leave **Kit gateway, OAuth services** on **Shadow** for now.
-3. Kit page, Services: **Sign in** to Atlassian, confirm it's you, and approve ccrc on Atlassian's page (any Atlassian Cloud
-   site; a free one will do). If Atlassian refuses the return address, start again with **Use a pasted address**, open the link
-   it shows, and paste the address the browser ends on into the field.
-4. The Atlassian row reads "Signed in on <date>, N tools". In the plain role's layer, add **ccrc-atlassian (gateway service)**
-   and save.
-5. Settings, Shadow lanes: set **Kit gateway, OAuth services** to **Live** and read its confirm. On the fleet box, in a project
-   directory, run `overlord run` (or `ccrc run`) and ask Claude to read one Jira issue by its key. Claude first loads the tool
-   through its tool search, then calls it. If the run refuses `kit-run-bash-too-old`, start it from a bash of 5.1 or later. If
-   Claude finds no Jira tool at all, Atlassian marks none of its tools read-only (a hand run is offered only those): stop there
-   and tell the coordinator.
-6. **Met** when (a) Claude's answer carries the issue, (b) the Kit page's **Gateway, Kit OAuth services** line shows that call
-   answered in live, and (c) on a two-box install the fleet box holds no `~/.ccrc/operator-secrets/` (the tokens live only on
-   the server box).
+1. **Move the fleet to the release that carries this PR.** Every merge to `main` that changes what ships becomes a Dev
+   prerelease, and the Updates list shows only releases on the fleet's channel, so a Dev prerelease is not listed while the
+   channel is Stable. In the console, Settings, Updates: set the channel to **Dev** first, then press **Install** on that
+   release's row (fleet box first; the console does the order). Or, from a machine with ssh to both boxes,
+   `overlord rollout --to <that tag>`, which needs no channel change.
+2. Settings, Debug, Shadow lanes: leave **Kit gateway, OAuth services** on **Shadow** for now.
+3. The console sign-in must be on: every Kit sign-in door refuses while it is off. Kit page, Services: **Sign in** to
+   Atlassian, confirm it's you, and approve ccrc on Atlassian's page (any Atlassian Cloud site; a free one will do). If
+   Atlassian refuses the return address, start again with **Use a pasted address**, open the link it shows, and paste the
+   address the browser ends on into the field.
+4. The Atlassian row reads "Signed in on <date>, N tools". In the plain role's layer, press **Add a package…**, choose
+   **ccrc-atlassian (gateway service)**, then press **Add**. It saves at once, and asks you to confirm it's you, since it
+   widens the layer.
+5. Settings, Debug, Shadow lanes: set **Kit gateway, OAuth services** to **Live** and read its confirm. On the fleet box, in a
+   project directory, run `overlord run` (or `ccrc run`) and ask Claude to read one Jira issue by its key. Claude first loads
+   the tool through its tool search, then calls it. If the run refuses `kit-run-bash-too-old`, start it from a bash of 5.2 or
+   later. If Claude finds no Jira tool at all, Atlassian marks none of its tools read-only (a hand run is offered only those):
+   stop there and tell the coordinator.
+6. **Met** when (a) Claude's answer carries the issue, and (b) the Kit page's **Gateway, Kit OAuth services** line shows that
+   call answered in live. (That the fleet box holds no operator secret slots is not asked of you: the tokens live on the
+   server box by construction, and its measurement is the follow-up `kit-oauth-slot-locality`, §4.)
 
 **What the coordinator re-measures on the tick:** both nodes on the release (`GET /api/updates`); the
 `kit-gateway-oauth` row Live (`GET /api/coord/lane-arm`); Atlassian `signed-in` with its tool count, and its homes line
@@ -166,7 +187,7 @@ measured on the fleet's homes (`GET /api/kit/services`: `homes` no longer all no
 the part); the plain layer naming `ccrc-atlassian` (`GET /api/kit`); and the gateway's OAuth record holding an answered live
 call from a `hand-` launch.
 
-**To undo:** Settings, Shadow lanes: **Kit gateway, OAuth services** back to **Shadow** (it stops the next call, and works while
+**To undo:** Settings, Debug, Shadow lanes: **Kit gateway, OAuth services** back to **Shadow** (it stops the next call, and works while
 sign-in is dark); remove **ccrc-atlassian** from the plain role's layer; Kit page, Services, Atlassian: **Sign out**.
 
 ## 6. Deviations
@@ -233,3 +254,31 @@ scanned for an at-sign between word characters: three files match (`ccd/ccd`, `c
   The worker then removed its scratch worktree by its literal path with `git worktree remove`.
 - Run 4804: the account hook refused a read of the agent's environment file, made to find the server's address. That file
   holds the agent's secrets, and `ccrc-api` resolves the address itself. Nothing ran, and nothing was rerouted.
+
+## 9. Fix round 1 (review 4816)
+
+| Finding | What changed |
+|---|---|
+| F1 (critical) | `kit-run`'s floor is bash 5.2 (§2a): `_kit_run_bash_ok`, the refusal's words, ccd's header comment, the test pin (`5 1` refuses, `5 2` passes) and the plan's Task 11 and open choice 10 |
+| F2 | The `http://` entry and the userinfo entry of the sign-in census each sit in a home of their own, asserted `hosts: []` |
+| F3 | Two cases against the real client in `ccrc-api.test.ts`: `--tool atlassian_getJiraIssue` is sent; `--tool -x` is refused `bad-args`, unsent |
+| F4 | The wait loop's comment and §2a, §4: the dropped-status residue is in every mode, about 1 in 200 in the default mode |
+| F5 | No change |
+| F6, F7 | Known limits in §4; F7 also a line of the follow-up `kit-passthrough-mask-residuals` |
+| F8 | `session-hook-launch-credential`: a `find` of the launch-credential directory with a reading `-exec` is refused, for every caller |
+| F9 | §5's arm steps name the console's own controls: **Install** (channel **Dev** first), the sign-in, **Add a package…** then **Add**, and Settings, Debug, Shadow lanes |
+| F10 | §5's Met drops the hand check of the fleet box's secret slots; §4 names the follow-up `kit-oauth-slot-locality` |
+| F11 | The plan's Task 11 says what the loop does: the last cut-short 128+n, from 127 (§2a) |
+| F12 | A typo in `ccrc-mcp.mjs`'s comment |
+
+**Mutants,** each made with the file tools, run, and undone byte-exact:
+- F2: the review's mutant 3 (`^https?://(?:[^/@]*@)?…`) turns `ccd-kit-homes` red, 1 of 171. Each half alone reds the
+  same case at its own assertion: the scheme loosened (`http://`), and userinfo let in (`userinfo`).
+- F3: the lowercase `GATEWAY_NAME_RE` back at the `--tool` check turns the `atlassian_getJiraIssue` case red (1 of 2).
+- F1: the floor moved back to 5.1 reds the pin at `below 5.2` (`5 1` answers 0); moved up to 5.3 it reds at `5.2 or later`.
+
+**Tests, all through `ccrc test`:** `ccd-launch-credential` (47), `session-hook-launch-credential` (270), `ccd-kit-homes` (171),
+`ccrc-api` (459), `ccrc-mcp` (30), `kit-remote-hosts-parity` (2), `deviation-refs` (35), `delegation-rig-w0` (179, since a
+package file changed and the staged version with it) and `kit-pin-compose-parity` (38), all passed; `topology-clean` with
+`CCRC_HISTORY_BASE=origin/main` passed on the committed branch. The first batch caught one pin of the old refusal words in
+`ccd-launch-credential` (`bash 5\.1 or later`); it now pins `run it under bash 5\.2 or later`, and the file passed whole.

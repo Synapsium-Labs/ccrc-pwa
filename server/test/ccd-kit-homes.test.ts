@@ -859,13 +859,19 @@ describe('ccd kit-homes: mcpSignIns, the hosts a home is signed in to', () => {
     put('acct-a', CRED, { mcpOAuth: {
       a: entry('https://mcp.atlassian.com:443/v1/mcp', fresh('access')),
       b: entry('https://mcp.figma.com', fresh('access')),
-      c: entry('http://mcp.atlassian.com/v1/sse', fresh('access')),
       d: entry('https://mcp.atlassian.com.example.test/v1/sse', fresh('access')),
-      // Userinfo before the host; the `@` is spliced in so the line holds no email-shaped text (topology-clean).
-      e: entry(`https://user${'@'}mcp.atlassian.com/v1/sse`, fresh('access')),
       f: entry('https://sub.mcp.figma.com/mcp', fresh('access')),
     } });
-    expect(signInsOf()).toEqual({ state: 'read', hosts: ['mcp.atlassian.com', 'mcp.figma.com'] });
+    // The `http://` entry and the userinfo entry each sit in a home of their own, with no other entry on a listed host, so
+    // `hosts: []` there is red the moment the scheme rule or the no-userinfo rule loosens (review 4816 F2): in one home with
+    // a valid Atlassian entry, the program's `unique` would hide a host either let through.
+    put('acct-b', CRED, { mcpOAuth: { c: entry('http://mcp.atlassian.com/v1/sse', fresh('access')) } });
+    // Userinfo before the host; the `@` is spliced in so the line holds no email-shaped text (topology-clean).
+    put('acct-c', CRED, { mcpOAuth: { e: entry(`https://user${'@'}mcp.atlassian.com/v1/sse`, fresh('access')) } });
+    const { line } = census();
+    expect(homeOf(line, 'acct-a').mcpSignIns).toEqual({ state: 'read', hosts: ['mcp.atlassian.com', 'mcp.figma.com'] });
+    expect(homeOf(line, 'acct-b').mcpSignIns, 'http://').toEqual({ state: 'read', hosts: [] });
+    expect(homeOf(line, 'acct-c').mcpSignIns, 'userinfo').toEqual({ state: 'read', hosts: [] });
   });
 
   it('a host not on ccd\'s list never leaves the home: neither it nor its token is anywhere in stdout or stderr', () => {
