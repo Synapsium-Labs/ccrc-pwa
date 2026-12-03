@@ -167,7 +167,7 @@ This section lists every surface the rename touches, the names proposed for what
 | The settings folder | Section 4.2 | 4 | Coordinator's call |
 | The `@ccrc/ui` package | Becomes `@overlord/ui`; it is private and never published, so no registry scope is needed | 2 | Coordinator's call |
 | The skills (`ccrc-coordinator` and the rest) | Keep their names for now: every brief and every running session invokes them by name | Later | Coordinator's call |
-| The repository | `Synapsium-Labs/ccrc-pwa` to a new name, proposed `Synapsium-Labs/overlord` | 5 | The operator confirms before the act |
+| The repository | `Synapsium-Labs/ccrc-pwa` to a new name, proposed `Synapsium-Labs/overlord`; brought forward ahead of phase 4 (section 6.1) | 5, before 4 | The operator confirms before the act |
 | A domain | None is proposed here | none | The operator confirms before any act |
 | A package registry name | None is published in this design (see Later) | Later | The operator confirms before any act |
 
@@ -251,12 +251,14 @@ flowchart TD
   V -- "not yet right" --> P1
   V -- "right" --> P2["Phase 2: README, docs, the ui package"]
   P2 --> P3["Phase 3: new command names beside the old,<br/>guards first"]
-  P3 --> P4["Phase 4: units and the settings folder move,<br/>old paths left as links"]
-  P4 --> Q{"The operator says<br/>rename the repository"}
-  Q -- "yes" --> P5["Phase 5: the repository rename"]
+  P3 --> R["Rename made safe: every box's verifier<br/>and catalogue know both names"]
+  R --> Q{"On stable and on every box,<br/>and the operator says rename"}
+  Q -- "yes" --> P5["Phase 5: the repository rename,<br/>then the flip"]
   Q -- "not yet" --> W["Wait; nothing breaks"]
+  P5 --> P4["Phase 4: units and the settings folder move,<br/>old paths left as links"]
 ```
-*Figure 4. The rollout. Phase 1 loops until the operator accepts what they see; phase 5 happens only on the operator's word.*
+*Figure 4. The rollout, as amended on 2026-12-03. Phase 1 loops until the operator accepts what they see; the
+repository rename now comes before phase 4, and happens only on the operator's word.*
 
 | Phase | What it builds | What a running box gains at its merge | Gate |
 |---|---|---|---|
@@ -264,11 +266,36 @@ flowchart TD
 | 2. Docs | README and docs prose say Overlord and carry the message; `@ccrc/ui` becomes `@overlord/ui` | Nothing on the box; the docs read as one product | Review |
 | 3. Commands | Guards learn the new names; `overlord`, `ovd` and `overlord-api` placed beside the old; skills, briefs, doctor lines and docs use the new names | The operator can type `overlord`; every old name still works | Review, and every guard's red-first test |
 | 4. Folders and units | The updater renames the units and moves `~/.ccrc`, `~/ccrc`, `~/ccrc-versions` and `~/ccrc-backups`, leaving each old path as a link | `systemctl` and the folders read as Overlord; every old path still works | Review, and a rollback test (section 8) |
-| 5. Repository | The release source pair in `ccd/ccrc` and `install.sh`, the provenance identities, and the repository's name | Links and release downloads name the new repository | The operator's word, and phase 4 on every box first |
+| 5. Repository | First the rename made safe: the provenance verifier accepts the release workflows of both names, and the release catalogue asks the other name when the first answers with a redirect. Then the repository's name. Then the flip: the release source pair in `ccd/ccrc` and `install.sh` names the new repository, and the old name stays accepted | Nothing visible at the first step; a box keeps updating across the rename; after the flip, links and release downloads name the new repository | The operator's word, and the rename-made-safe build on stable and on every box first (section 6.1) |
 
 Phases 3 and 4 move the fleet in the usual order, fleet box first. Phase 4 starts only after phase 3 has been on the
 stable channel for at least one release, so a rollback from phase 4 lands on a build that already knows both names
 (coordinator's call).
+
+### 6.1 The rename comes before phase 4 (amended 2026-12-03)
+
+This section records why the repository rename moved ahead of phase 4, and what has to hold before the operator
+says the word. The operator ruled it on 2026-12-03 (item 895): bring the GitHub rename forward, build the piece that
+lets every box keep updating across it now, and rename once that piece is on every box.
+
+What blocked a rename was the update path, not the download. A release workflow signs its release under the
+repository's name as it is when the job runs, and every box's provenance verifier accepted exactly two workflow
+identities built from one name. After a rename every new release carries the new name, so a box on the older build
+would refuse every update. GitHub redirects the old release links, so the download itself keeps working. The
+console's release catalogue had the same shape: it asks the GitHub API under the source name and never follows a
+redirect, so after a rename it would stop seeing releases.
+
+| Step | What happens | Who | Gate |
+|---|---|---|---|
+| 1. Rename made safe | The verifier accepts the same two exact identities for each of the two names, four in all, never a pattern; `ccd/ccrc` passes the other name beside the release source, and `install.sh` spells the same line; the catalogue asks the other name when the first answers a redirect | This wave (rebrand-rename-ready) | Review, and red-first tests for both names, a third repository, another workflow and a wildcard |
+| 2. Everywhere | The step 1 build is promoted to stable and moved onto every box | The operator's usual promotion and the fleet move | Every box reports the step 1 build |
+| 3. The rename | `Synapsium-Labs/ccrc-pwa` becomes `Synapsium-Labs/overlord` | The operator | The operator's word |
+| 4. The flip | The release source becomes the new name, and the old name becomes the other name, still accepted, so an older release still verifies on a rollback | The ticket rebrand-rename-flip | Review |
+| 5. Phase 4 | The units and folders move, as section 6 says | Phase 4's wave | As section 6 |
+
+Between steps 3 and 4 nothing reads red: updates verify under either name, downloads follow GitHub's redirect, and
+the catalogue asks the new name directly. The census of every other place that names the repository, with what a
+rename does to each, is in the wave's note, `docs/superpowers/programs/overlord/rebrand-rename-ready.md`.
 
 ## 7. Visual acceptance
 
@@ -335,8 +362,11 @@ This section lists what could go wrong and what each phase does about it.
 - What would make the operator wince: if it does not look great, animations too short or too long, bad screen fit,
   bad alignment (operator, 2026-11-28).
 - The design as written, with the command names `overlord`, `ovd` and `overlord-api` (operator, 2026-11-29).
-- The repository is renamed to `Synapsium-Labs/overlord` in phase 5, after phase 4 is on every box (operator,
-  2026-11-29). The act itself still waits for the operator's word at that point.
+- The repository is renamed to `Synapsium-Labs/overlord` (operator, 2026-11-29). The act itself waits for the
+  operator's word.
+- The rename comes before phase 4 (operator, 2026-12-03, item 895), amending the order of 2026-11-29, which put it
+  after phase 4 was on every box. It is gated on the rename-made-safe build being on stable and on every box, and on
+  the operator's word; the flip follows it, and phase 4 follows the flip (section 6.1).
 - The README and vision docs keep their fleet and team wording beside the new message: the operator approved the
   design as written and did not ask for that wording to give way (coordinator's call, 2026-11-29).
 - The coordinator's calls, which the operator approved with the design: the cursor blinks on the sign-in and
@@ -347,7 +377,8 @@ This section lists what could go wrong and what each phase does about it.
 
 ### Waiting on you
 
-- **The go for the repository rename.** Phase 5 asks you once, when phase 4 is on every box.
+- **The go for the repository rename.** Asked once, when the rename-made-safe build is on stable and on every box
+  (section 6.1).
 - **The light theme's eye.** In the light theme the bare character's eye inverts: a dark eye with a pale pupil. It
   was found on the Orb, and the dark lord is checked in phase 1. The coordinator proposes a white eye in both
   themes, as the icon tile has; you judge it on the phase 1 build.
