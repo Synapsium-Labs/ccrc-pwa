@@ -11,7 +11,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { TERMINAL_RUN_STATES, type MailDeliveryState, type StuckReason } from '../../../shared/api.js';
 import {
-  CLEARED_WINDOW_MS, ITEM_KINDS, actionAdmits, NEEDED_BY_LEVELS, OPEN_ITEM_STATES, doneWhenOf, isCloseRefusedAction, isEndRunAction, isReleaseReviewAction,
+  CLEARED_WINDOW_MS, ITEM_KINDS, actionAdmits, NEEDED_BY_LEVELS, OPEN_ITEM_STATES, doneWhenOf, isCloseRefusedAction, isEndRunAction, isLaneArmItemAction, isReleaseReviewAction,
   RELEASE_REVIEW_VERB, goalRatification, modificationSource, nextItemState, operatorShownAt, parseItemAction, parseRatifiedBy, pinSource, ratifiedByText, recommendationOf,
   type GoalsView, type ItemAct, type ItemAction, type ItemActor, type ItemEventAct, type ItemKind, type ItemMoveRefusal, type ItemState,
   type GoalsVersion, type NeededBy, type Ratification, type RatifiedBy, type WrittenSource,
@@ -47,7 +47,9 @@ export interface RaiseItemInput {
   program: string; runId: number | null; raisedBy: string; kind: ItemKind; title: string; why: string;
   how: string[]; options: string[] | null; neededBy: NeededBy; soonLabel: string | null; secretSlot: string | null;
   recommended?: number | null; recommendedWhy?: string | null;
-  /** Written by a server caller alone: `parseRaise` carries neither, so a coordinator cannot attach an action (spec §10). */
+  /** Written by a server caller alone: `parseRaise` carries neither, so a coordinator cannot attach an action (spec §10). The
+   *  one exception is a switch item (overlord wave 311): the coordinator names a Shadow lanes row and a target, and the raise
+   *  route checks the row and writes the `lane-arm` action itself. */
   action?: ItemAction | null; heldUntil?: number | null;
 }
 /** The table's row before the JSON columns are parsed. */
@@ -275,6 +277,14 @@ export function openReleaseReviewItems(db: DatabaseSync): ItemRow[] {
   return (db.prepare(
     `SELECT ${ITEM_COLS} FROM operator_items WHERE action IS NOT NULL AND state IN (${states}) ORDER BY id`,
   ).all() as unknown as ItemRowRaw[]).map(itemRowOf).filter((i) => isReleaseReviewAction(i.action));
+}
+
+/** Every open switch item (overlord wave 311), any programme, oldest first: the raise refuses a second one for a row. */
+export function openLaneArmItems(db: DatabaseSync): ItemRow[] {
+  const states = OPEN_ITEM_STATES.map((st) => `'${st}'`).join(', ');
+  return (db.prepare(
+    `SELECT ${ITEM_COLS} FROM operator_items WHERE action IS NOT NULL AND state IN (${states}) ORDER BY id`,
+  ).all() as unknown as ItemRowRaw[]).map(itemRowOf).filter((i) => isLaneArmItemAction(i.action));
 }
 
 /** The release-review item rows of one review run, in any state, matched by the action's own `reviewRunId`. */

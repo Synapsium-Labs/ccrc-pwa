@@ -33,13 +33,18 @@ import { LEDGER_ROUTE_REFUSALS, type RouteRefusal } from '../../../shared/refusa
 import {
   ABANDON_REQUESTED_PREFIX, ANSWER_MAX, ITEM_KINDS, ITEM_OPTIONS_MAX, ITEM_STEPS_MAX, ITEM_TEXT_MAX, ITEM_TITLE_MAX, NEEDED_BY_LEVELS, RECOMMEND_WHY_MAX, SECRET_VALUE_MAX,
   SOON_LABEL_MAX,
-  actAbandons, doneWhenOf, earlierTickBlocks, isCloseRefusedAction, parseItemActBody, refusedCloseDetail, isEndRunAction, isReleaseReviewAction, isOneLine, isSecretValue, isSlotSlug, isSpecPath, itemIsStale,
-  nextItemState, outsideDocLink, parseGoalsVersion, secretAnswer, secretTailOf,
-  type CoordinatorPresence, type GoalsRead, type ItemKind, type ItemView, type NeededBy, type SecretRemoveAnswer,
+  actAbandons, doneWhenOf, earlierTickBlocks, isCloseRefusedAction, parseItemActBody, refusedCloseDetail, isEndRunAction, isLaneArmItemAction, isReleaseReviewAction, isOneLine, isSecretValue, isSlotSlug, isSpecPath, itemIsStale,
+  laneArmItemAction, nextItemState, outsideDocLink, parseGoalsVersion, secretAnswer, secretTailOf,
+  type CoordinatorPresence, type GoalsRead, type ItemAction, type ItemKind, type ItemView, type LaneArmItemAction, type NeededBy, type SecretRemoveAnswer,
   type StoredSecret, type StoredSecretsAnswer, type WaitingView,
 } from '../../../shared/ledgers.js';
+import { LANE_ARM_FEED_TITLE, LANE_ARM_LANES, isLaneArmChoice, isLaneArmLane, type LaneArmChoice, type LaneArmLane } from '../../../shared/lane-arm.js';
 import type { CoordStore, ItemEventRow, ItemRow } from './store.js';
-import { operatorWasShown } from './ledgersStore.js';
+import { openLaneArmItems, operatorWasShown } from './ledgersStore.js';
+import { laneArmChangeLine, laneArmRowViewOf } from './laneArm.js';
+import { sendLaneArmRefusal } from './laneArmAnswer.js';
+import { decideSwitchItemAct, switchItemDoneMail, switchItemDoneNote, switchItemRaiseRefusal, switchItemTickDetail } from './switchItem.js';
+import { quizBaselineRead } from '../continuity/quizStore.js';
 import type { CoordRoutesHandle } from './routes.js';
 import type { CloseOutcome } from './close.js';
 import { TERMINAL_RUN_STATES } from '../../../shared/api.js';
@@ -242,7 +247,8 @@ const identityOf = (src: unknown): { byId: string; byUuid: string } | null =>
 function parseRaise(b: Body):
   { ok: true; v: { runId: number | null; kind: ItemKind; title: string; why: string; how: string[]; options: string[] | null;
     recommended: number | null; recommendedWhy: string | null;
-    neededBy: NeededBy; soonLabel: string | null; secretSlot: string | null } } | { ok: false; detail: string } {
+    neededBy: NeededBy; soonLabel: string | null; secretSlot: string | null;
+    laneArm: { lane: LaneArmLane; target: LaneArmChoice } | null } } | { ok: false; detail: string } {
   const no = (detail: string) => ({ ok: false, detail }) as const;
   const kind = ITEM_KINDS.find((k) => k === b['kind']);
   if (kind === undefined) return no(`kind is one of ${ITEM_KINDS.join(', ')}`);
@@ -307,7 +313,18 @@ function parseRaise(b: Body):
     runId = posInt(b['runId']);
     if (runId === null) return no('runId is a positive integer when given');
   }
-  return { ok: true, v: { runId, kind, title, why, how: how as string[], options, recommended, recommendedWhy, neededBy, soonLabel, secretSlot } };
+  // A switch item (overlord wave 311): a do item naming one Shadow lanes row and its target. This is the field's one reader;
+  // the route checks the row, and the server writes the action. Absent or null: an ordinary item.
+  let laneArm: { lane: LaneArmLane; target: LaneArmChoice } | null = null;
+  if (b['laneArm'] !== undefined && b['laneArm'] !== null) {
+    const raw = b['laneArm'];
+    const shape = `laneArm is {lane, target}: lane one of ${LANE_ARM_LANES.join(', ')}, target live or shadow`;
+    if (!isObject(raw) || Object.keys(raw).some((k) => k !== 'lane' && k !== 'target')) return no(shape);
+    if (!isLaneArmLane(raw['lane']) || !isLaneArmChoice(raw['target'])) return no(shape);
+    if (kind !== 'do') return no('only a do item names a Shadow lanes row to switch');
+    laneArm = { lane: raw['lane'], target: raw['target'] };
+  }
+  return { ok: true, v: { runId, kind, title, why, how: how as string[], options, recommended, recommendedWhy, neededBy, soonLabel, secretSlot, laneArm } };
 }
 
 export function registerLedgerCoordinatorRoutes(app: FastifyInstance, deps: LedgerCoordinatorDeps): void {
@@ -381,15 +398,32 @@ export function registerLedgerCoordinatorRoutes(app: FastifyInstance, deps: Ledg
       if (read.run === null) return refuseRoute(reply, 'unknown-run', { detail: `no run ${v.runId}` });
       if (read.run.program !== slug) return bad(reply, `run ${v.runId} belongs to another programme`);
     }
+    // A switch item (overlord wave 311): the row it names must not already read the target, must be readable, and must not be
+    // gated for Live (`switchItemRaiseRefusal`, L1); and no other open switch item may name it. No await from here to the raise,
+    // so the read and the write are one step.
+    const { laneArm, ...fields } = v;
+    let action: ItemAction | null = null;
+    if (laneArm !== null) {
+      const refused = switchItemRaiseRefusal(laneArmRowViewOf(laneArm.lane, coord.laneArmSetting(laneArm.lane)), laneArm.target);
+      if (refused !== null) {
+        return refuseRoute(reply, refused.why === 'lane-already' ? LEDGER_ROUTE_REFUSALS.laneAlready : refused.why, { detail: refused.detail });
+      }
+      const open = openLaneArmItems(coord.db).find((i) => isLaneArmItemAction(i.action) && i.action.lane === laneArm.lane);
+      if (open !== undefined) {
+        return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.switchItemOpen, { id: open.id, detail: `item ${open.id} already asks to switch ${laneArm.lane}` });
+      }
+      action = laneArmItemAction(laneArm.lane, laneArm.target);
+    }
     const now = deps.now();
-    const input = { program: slug, raisedBy: who.byId, ...v };
+    const input = { program: slug, raisedBy: who.byId, ...fields, ...(action === null ? {} : { action }) };
     const { id, row } = deps.outbox === undefined ? { id: coord.raiseItem(input, now), row: null }
-      : coord.raiseItemReached(input, now, 'coordinator', itemBoundOf(deps.outbox.deps, v, 'reach'));
+      : coord.raiseItemReached(input, now, 'coordinator', itemBoundOf(deps.outbox.deps, fields, 'reach'));
     if (v.neededBy === 'blocking') {
       pushBlocking(coord.itemById(id) as ItemRow, deps.outbox === undefined ? 'unwired' : row === null ? 'held' : { row });
     }
     changed();
-    return reply.code(200).send({ ok: true, id });
+    // The stored action rides the answer, so a coordinator on a server that does not know `laneArm` reads `null` (wave 311).
+    return reply.code(200).send({ ok: true, id, action });
   });
 
   app.get('/api/programmes/:slug/items', async (req, reply) => {
@@ -705,6 +739,9 @@ export interface LedgerOperatorDeps {
    *  watcher's `liveSpendReading`. Absent (a test, or no watcher): every reading is `not-ready`, so live spend reads as
    *  unmeasured, never 0. */
   liveSpend?: SpendUsageRead;
+  /** The feed's notice sink (overlord wave 311): a switch item's act records the Shadow lanes change as the lane-arm door does.
+   *  Absent (a test, a composition without a feed), the row is still written and the item closed, with no feed row. */
+  notice?: NoticeSink;
   /** Programme lifecycle W2: the reclaim ladder, the serialiser and one registry reading, for the start naming a session,
    *  the hand-over and the session's programme read. Absent, those answer `not-configured`. */
   lifecycle?: ProgrammeDoorPorts;
@@ -1051,6 +1088,8 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
       return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.useSecretRoute, { detail: 'a secret is given on its own route; it never rides a tick' });
     }
     // An item that carries an action is answered by `act` or `decline` alone; a tick would strand it in `checking`, where both are refused.
+    // A switch item's refusal names the tap that switches the row (overlord wave 311, call 3091): a tick never switches it.
+    if (isLaneArmItemAction(item.action)) return refuseRoute(reply, 'not-open', { detail: switchItemTickDetail(id, item.action) });
     if (item.action !== null) return refuseRoute(reply, 'not-open', { detail: `item ${id} is answered with the controls on its row, not ticked` });
     if (item.heldUntil !== null && item.heldUntil > deps.now()) return refuseRoute(reply, 'not-open', { detail: `item ${id} is held and is not yet on the operator's list` });
     const verdict = nextItemState(item.state, 'tick', 'operator', { programmeHasOpenRun: false });
@@ -1091,6 +1130,58 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
    * between the two is mended by `settleEndRequestsOfClosedRuns` on the next read. A refusal of the arm is the abandon route's
    * answer, sent as it sends it, and the item stays raised.
    */
+  /**
+   * The switch item's arm of `act` (overlord wave 311, plan `2026-12-03-switch-item-act.md` §2.4). In order: the item is open
+   * and not held; the account gate with no step-up (the Shadow lanes door asks none; its Live asks the confirm key, kept
+   * here), so a dark server answers `auth-off` and a caller with no console session 401; the body (`{confirm}` at most); then
+   * `decideSwitchItemAct` (L1) over the gate's actor, the row and the quiz baseline. An actor it does not entrust is 403
+   * `actor-not-entrusted`; a row already at the target closes the item with nothing written; the Shadow lanes decision's
+   * refusals are sent by that door's own sender, and the item stays raised; a write is the door's store write, its feed row
+   * naming the item, and the item moves `act` with the done note, its raiser mailed in the move's transaction.
+   */
+  const switchItemAct = (req: FastifyRequest, reply: FastifyReply, coord: CoordStore, item: ItemRow, action: LaneArmItemAction): FastifyReply => {
+    const now = deps.now();
+    const open = nextItemState(item.state, 'act', 'operator', { programmeHasOpenRun: true });
+    if (!open.ok) return refuseRoute(reply, open.why, { detail: `item ${item.id} is ${item.state}, not open` });
+    if (item.heldUntil !== null && item.heldUntil > now) return refuseRoute(reply, 'not-open', { detail: `item ${item.id} is held and is not yet on the operator's list` });
+    const g = deps.gate(req, reply, { cap: null });
+    if (!g.pass) return reply;
+    const body = parseItemActBody(req.body ?? undefined, item.action);
+    if (!body.ok) return bad(reply, body.detail);
+    const actor = deps.identity.operator(g.actor);
+    const before = laneArmRowViewOf(action.lane, coord.laneArmSetting(action.lane));
+    const decided = decideSwitchItemAct({ actor, action, row: before, baseline: quizBaselineRead(coord.db), confirm: body.confirm });
+    if (decided.kind === 'actor-refused') return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.actorNotEntrusted, { detail: decided.detail });
+    let note: string;
+    let switched = false;
+    if (decided.kind === 'already') {
+      note = decided.note;
+    } else if (decided.kind !== 'write') {
+      return sendLaneArmRefusal(reply, decided);
+    } else {
+      const after = laneArmRowViewOf(action.lane, coord.setLaneArm(decided.lane, decided.choice, now));
+      const change = laneArmChangeLine(before, after, `${actor.subject} via item ${item.id}`);
+      if (change !== null && deps.notice !== undefined) {
+        deps.notice({ kind: 'coord', sessionId: '', title: LANE_ARM_FEED_TITLE.changed, body: change, runId: null },
+          'record-only', { degraded: 'shadow lane switch written, feed archive degraded' });
+      }
+      note = switchItemDoneNote(action, false);
+      switched = true;
+    }
+    const moved = coord.moveItemWithMail(item.id, 'act', 'operator', { note }, now, { programmeHasOpenRun: true }, (m) => {
+      const mail = switchItemDoneMail(m, note, switched);
+      return insertSystemMailTx(coord, null, { fromId: 'operator', toId: m.raisedBy, runId: null, kind: 'status', subject: mail.subject, body: mail.body });
+    });
+    if (!moved.ok) {
+      if (switched) deps.bus.emit('waiting');
+      return switched
+        ? refuseRoute(reply, 'write-failed', { detail: `${note}, but item ${item.id} could not be closed (${moved.why}); tap it again to close it` })
+        : refuseRoute(reply, moved.why, { detail: `item ${item.id} cannot be closed from here` });
+    }
+    deps.bus.emit('waiting');
+    return reply.code(200).send({ ok: true, switched, item: operatorView(coord, moved.item, now) });
+  };
+
   app.post('/api/items/:id/act', async (req, reply) => {
     const coord = deps.coord;
     if (!coord) return refuseRoute(reply, 'not-configured');
@@ -1118,6 +1209,8 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
       deps.bus.emit('waiting');
       return reply.code(200).send({ ok: true, released: true, item: operatorView(coord, moved.item, now) });
     }
+    // Overlord wave 311: the operator's tap on a switch item sets its Shadow lanes row. No await: read and written in one step.
+    if (isLaneArmItemAction(first.action)) return switchItemAct(req, reply, coord, first, first.action);
     return deps.withAbandon(coord, async (abandon) => {
       // Read again inside the hold: the item may have moved while this act waited for it.
       const item = coord.itemById(id);
