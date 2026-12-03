@@ -67,7 +67,8 @@ that, where the phone opens it. Both skins, every palette.
 Measured by `pwa/browser/sidebar-polish.browser.test.ts` on the session-polish stress fixture. The fixture has a
 96-character title, a worker stalled at 95% context three hours ago, an open PR, and an idle second session. "Before" is
 the branch's base, with the same measuring file; "after" is this branch. Top lines count the column's top: the count,
-the runs line, New project, the chooser and the bucket counts. On a phone the count is the page head's.
+the runs line, New project, the chooser and the bucket counts. On a phone the count stands in the page head, on the
+wordmark's line, not in the list's top, so the phone figures leave it out.
 
 | View | Status line, lines | Top, lines | Words cut in the top | Raw selects |
 |---|---|---|---|---|
@@ -92,7 +93,9 @@ and no box overlaps another.
 | Instrument, 1280, Status mode | 1 → 1 | Status and Project with New project |
 | Instrument, 1280, Project mode | 4 → 3 | Status, Project and New project; the chooser and two buckets; the other buckets |
 
-The base fails all 24 of the file's cases (measured), which is the red of every change above on main's code. No view
+The base fails all 24 of the file's first-round cases (16 single views, 4 busy, 4 keyboard; measured). In 12 of the 16
+single views the first red is the missing title (the review's count), so the layout checks after it never run on the base; the mutants (§4)
+give each change its own red. No view
 scrolls sideways before or after. The pictures were kept under the temp root, one per view, and were not committed.
 
 ## 4. Mutants
@@ -113,7 +116,7 @@ All were killed.
 | The desk top's grouping off (`deskTop` false) | `FleetScreen.tsx` | the browser file, Refined at 1280: "the column's top takes 4 lines" |
 | New project keeps its words on the desk line | `FleetScreen.tsx` | the browser file, Refined at 1280: "New project's visible words at a desk" |
 | The fleet screen's chooser asks for `rowHeight` | `FleetScreen.tsx` | the browser file, Refined at 1280: "the chooser's height: expected 52 to be less than or equal to 44.5" |
-| The chooser back to main's `<select>` | `ClassChooser.tsx` | the browser file, all 20 cases |
+| The chooser back to main's `<select>` | `ClassChooser.tsx` | the browser file, all 20 cases it held then (16 single views, 4 keyboard) |
 | The desk runs line's `column-gap` rule dropped | `fleet.css` | `console-spacing.browser.test.ts`, Refined busy at 1280: "the count and the door share one line" |
 | The Runs door's floor back to `min-width: 0` | `fleet.css` | `fleet-css.test.ts`: "expected '0' to be 'min-content'" (no browser view crushes the door now that New project is its "+" at 320, so the pin is a declaration check) |
 | New project's words not hidden below 360 | `fleet.css` | the browser file, both skins and palettes at 320: "New project's visible words below 360: expected 'New project' to be ''" |
@@ -159,7 +162,7 @@ Each was run alone through the fleet test slice on this branch's tree, measured.
 - Server: `growth-check` 63 passed with 3 skipped, `growth-caps` 12/12, `single-definition-pin` 2/2, and
   `single-definition/` 58 files, 1803/1803.
 - Browser files, in a real Chrome over the production build:
-  - `sidebar-polish` 24/24 (20 quiet cases and 4 busy), `console-spacing` 90/90, `fleet-toggle-row` 14/14, and
+  - `sidebar-polish` 24/24 (16 single views, 4 busy, 4 keyboard), `console-spacing` 90/90, `fleet-toggle-row` 14/14, and
     `refined-phone` 61/61 (the phone's height budget at 390), each on the final tree.
   - `instrument-desk` 33/33 on the final tree.
   - `session-polish` 56/56, `lanes-row` 89/89, `overview-card` 50/50 and `overview-phone` 18/18, run before the last
@@ -176,3 +179,80 @@ keeps its 44 px tap targets.
 
 - The busy desk's bucket counts wrap onto a second line in both skins, before and after; they are the bucket bar's own
   wrap, which this row did not change.
+
+## 8. Fix round 1 (the review's findings)
+
+The review read the first round's head and found five things to fix and three cheap ones. Each fix below was red first
+on that head, in a scratch copy, and each new guard has a mutant that turns it red.
+
+| Finding | What changed |
+|---|---|
+| F1, a state word cut to a fragment | The status line wraps instead of shrinking. It is a `row-reverse` wrapping row clipped to one line, with the marker first in flex order, so a state word that cannot fit whole drops whole onto a hidden second line. Its middot goes with it. The lamp, the title and the row's description still carry the state, and the attention words are still cut last. |
+| F2, the count chips stretched to the chooser's height | `.bucket-head` centres itself in its row (`align-self: center`), so a chip keeps its own height on the chooser's line. |
+| F3, a focus check that could not fail | The keyboard case picks a choice that is not the first, closes, reopens with Enter and again with Space, and expects focus on that choice. |
+| F4, the popover had no name, and Tab out was unmeasured | The panel is named "Class". Tab out of the open panel closes it and moves on, as the old select did; Shift+Tab closes it and gives focus back to the trigger. The library did not do the first, so the panel does it. |
+| F5, the desk New project door under the tap minimum | The icon door takes the 44 px minimum like the other icon doors. The case pins the floor as well as the ceiling. |
+| F7, second point | The busy case's wait for the runs frame fails the case when the frame never comes, instead of swallowing the timeout. |
+| F7, fourth point, and F8 | The case counts in this note, the phone count sentence, and the stale comments in the fleet stylesheet and its test. |
+
+Ruled with no change: F6 (the whole status line as the row button's description) and F9 (a popover for six short
+choices on the phone). Carried to later work: F7's first and third points, and F10.
+
+The test file now has 26 cases: 16 single views, 6 busy (both skins at 320, 390 and 1280) and 4 keyboard. The busy
+fixture's stall reads "stalled 3h 1m", the review's longer time, and it is built per case, so the minutes never drift.
+
+On the first round's head, 13 of the 26 fail:
+
+- F1 in the single views: Refined at 320 and 1280 in both themes, and Instrument light at 1280.
+- F1 in the busy views: both skins at 320 and 1280.
+- F4's name, in all 4 keyboard cases.
+
+F2, F3 and F5 fail on that head only behind an earlier assertion, or not at all, so their mutants prove them. On the
+fixed tree all 26 pass.
+
+Figures, the first round's after against this round's after: no line count moved. In every view the first round
+measured, the top and the status line keep their counts. The two new busy views at 320 hold 3 top lines in both skins,
+inside the phone's cap. The state word is now whole or not drawn in all 25 measured views; on the first round's head,
+11 of them drew it cut. The
+count chips are 20 px in every view, where the desk views stretched them to 44 px (Refined) or 32 px (Instrument Project
+mode). The desk New project door is 44 px, where it was 42 px.
+
+Mutants, each on a scratch copy, each restored and checked byte for byte:
+
+| Mutant | Result |
+|---|---|
+| F1: the status line does not wrap | Red, 6 of the 10 Phosphor cases at 320 and 1280: the attention words are cut. |
+| F1: the state word keeps its place in flex order | Red, the same 6 cases: the attention words leave the line and the state word stays. |
+| F2: the chips stretch again | Red, both busy desk cases (Refined, and Instrument in Project mode): the chips on the chooser's line stretch to 44 px (Refined) or 32 px (Instrument), the others stay 20 px. |
+| F3: the panel opens without focusing the choice in force | Red, all 4 keyboard cases: the keyboard pick lands on the wrong choice ("Class: Automatic", not "Class: Default"). |
+| F4: the panel has no name | Red, all 4 keyboard cases: no panel named "Class". |
+| F4: Tab does not move focus to the trigger first | Red, all 4 keyboard cases: Tab out does not reach the control after the trigger. |
+| F4: Shift+Tab is not handled | Red, all 4 keyboard cases: Shift+Tab lands on "Runs · —", not the trigger. |
+| F5: the door has no tap minimum | Red at the desk: the door is 42 px, under the 44 px floor. |
+| F7: the runs frame never arrives | Red: the wait for "2 active" times out and fails the case. |
+
+The first two F1 mutants survived the first form of the test: it saw whether the state word was cut, but not whether
+the attention words stayed inside the line. The measure now counts the marker as cut when the line clips it, at either
+edge or onto a second line.
+
+One reader changed: the contrast audit's census of rules it cannot measure keys each rule by its selector. The state
+word's middot joins the existing middot rule (the same declarations), so that rule's key in `contrast.test.ts` names
+both selectors now. It is the same rule, not a new blind spot, and the census count does not change.
+
+Evidence for the round, each run alone on the final tree:
+
+- Browser: `sidebar-polish` 26/26, `session-polish` 56/56, `console-spacing` 90/90, `fleet-toggle-row` 14/14,
+  `refined-phone` 61/61, `instrument-desk` 33/33, `lanes-row` 89/89, `overview-card` 50/50, `row-fit` 133/133,
+  `role-fact` 66/66 and `delegation-rows` 76/76.
+- `overview-phone` 18/18, on a third run. Twice before it was 17/18: in Refined, Space after Enter did not reopen a
+  sheet section, which no file of this round draws. The same files passed 18/18 in the scratch copy, as did the first
+  round's head.
+- Unit and guards: `fleet-css` 100/100, `shape-census` 7/7, `contrast` 383/383, `review-contrast` 7/7,
+  `hover-states` 42/42, `tap-targets` 112/112, `design-system-boundary` 17/17, `skin-axis-census` 5/5,
+  `ui-package-boundary` 26/26, `fleet-class-chooser` 9/9, `sidebar-polish` 2/2, `older-server-render` 1/1,
+  `add-workspace-door` 5/5, `fleet-screen` 121/121, `refined-shell` 22/22, `instrument-list` 31/31,
+  `fleet-characterization` 2/2 and `button-line-height` 4/4.
+- `control-census` 13/13 with a longer timeout. Under this box's load its census case passed the 5 s default by
+  about half a second, twice.
+- `instrument-shell` 53/54, the same "every route" timeout §6 measured on the base.
+- `design/contrast-check.mjs` prints ALL 13260 PASS, and pwa's type check is clean.

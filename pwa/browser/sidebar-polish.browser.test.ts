@@ -107,11 +107,13 @@ const busyRun = (id: number, program: string, sessionId: string): object => ({
   childReclaim: null, reviewCap: null, hadChild: false,
 });
 const BUSY_RUNS = [busyRun(100, 'prog-a', 'project-a-ws-c'), busyRun(101, 'prog-b', 'project-a-ws-d')];
-const BUSY_FIXTURE: AppFixture = {
+/** The busy fleet, built when a case opens it (fix round 1, F1): the stress session stalled 3h 1m 15s ago, so its marker
+ *  reads the review's longer "stalled 3h 1m" for the next 44 s, long enough for the case to open and measure it. */
+const busyFixture = (): AppFixture => ({
   api: { ...FIXTURE.api, '/api/runs': BUSY_RUNS },
   fleetFrames: [
     { type: 'fleet', sessions: [
-      SESSION, NO_PR,
+      { ...SESSION, statusUpdatedAt: Date.now() - (3 * 3_600_000 + 75_000) }, NO_PR,
       busyRow('project-a-ws-c', 'project-a', 'attention', 'idle', { dialogPending: true, hookState: 'waiting', askSummary: 'Which branch?' }),
       busyRow('project-a-ws-d', 'project-a', 'attention', 'idle', { dialogPending: true, hookState: 'waiting', askSummary: 'Which order?' }),
       busyRow('project-b-ws-e', 'project-b', 'working', 'busy'),
@@ -119,7 +121,7 @@ const BUSY_FIXTURE: AppFixture = {
     ] },
     { type: 'runs', runs: BUSY_RUNS },
   ],
-};
+});
 
 // ---- the measure ---------------------------------------------------------------------------------------------------
 export interface StatusLine {
@@ -135,6 +137,11 @@ export interface StatusLine {
   described: string | null;
   /** The attention words (the marker cell) are cut: its text is wider than its drawn box. */
   markerCut: boolean;
+  /** The state word as drawn (fix round 1, F1): `whole`, `none` (dropped whole, nothing of it drawn) or `cut` (a
+   *  fragment or a sliver of it drawn). */
+  state: 'whole' | 'none' | 'cut';
+  /** The state word's text, whatever is drawn. */
+  stateWord: string;
 }
 export interface SidebarFigures {
   /** The stalled row's status line. */
@@ -155,6 +162,8 @@ export interface SidebarFigures {
   topOverlaps: string[];
   /** The New project door on the runs line, or null where it rides another row (Instrument's desk head row). */
   newProject: { name: string | null; title: string | null; words: string; width: number } | null;
+  /** The bucket counts' chips on the chooser's line and after it, their words and drawn heights (fix round 1, F2). */
+  chips: { text: string; height: number }[];
   pageOverflowX: boolean;
 }
 
@@ -187,11 +196,14 @@ export async function measureSidebar(page: Page): Promise<SidebarFigures> {
           range.setEnd(n, m.index + m[0].length);
           for (const raw of range.getClientRects()) {
             const r = { left: raw.left, right: raw.right, top: raw.top, bottom: raw.bottom };
+            // Cut by every clipping box on both axes: a word wrapped under a one-line box is not drawn (fix round 1, F1).
             for (const c of clips) {
               r.left = Math.max(r.left, c.left);
               r.right = Math.min(r.right, c.right);
+              r.top = Math.max(r.top, c.top);
+              r.bottom = Math.min(r.bottom, c.bottom);
             }
-            if (r.right - r.left > 0.5 && r.bottom - r.top > 0) words.push({ word: m[0], at: `${node}:${m.index}`, r });
+            if (r.right - r.left > 0.5 && r.bottom - r.top > 0.5) words.push({ word: m[0], at: `${node}:${m.index}`, r });
           }
         }
       }
@@ -209,10 +221,27 @@ export async function measureSidebar(page: Page): Promise<SidebarFigures> {
       }
       const described = row.querySelector<HTMLElement>('.sess-open')?.getAttribute('aria-description') ?? null;
       const marker = meta.querySelector<HTMLElement>(':scope > .sess-marker');
+      // The state word: drawn whole (its box inside the line and no wider than its text), not at all (no part of it inside
+      // the line's drawn box), or cut (any other: a fragment, an ellipsis or a sliver).
+      const stateEl = meta.querySelector<HTMLElement>(':scope > .sess-state');
+      const line = meta.getBoundingClientRect();
+      const insideLine = (s: DOMRect): boolean =>
+        s.left >= line.left - 0.5 && s.right <= line.right + 0.5 && s.top >= line.top - 0.5 && s.bottom <= line.bottom + 0.5;
+      let state: StatusLine['state'] = 'none';
+      if (stateEl !== null) {
+        const s = stateEl.getBoundingClientRect();
+        const w = Math.min(s.right, line.right) - Math.max(s.left, line.left);
+        const h = Math.min(s.bottom, line.bottom) - Math.max(s.top, line.top);
+        const drawn = w > 0.5 && h > 0.5;
+        state = !drawn ? 'none' : insideLine(s) && stateEl.scrollWidth <= stateEl.clientWidth + 0.5 ? 'whole' : 'cut';
+      }
       status = {
         text: (meta.textContent ?? '').replace(/\s+/g, ' ').trim(),
         lines: tops.length, overlaps, title: meta.getAttribute('title'), described,
-        markerCut: marker === null || marker.scrollWidth > marker.clientWidth + 0.5,
+        // Cut also when the line clips it: wrapped off the line, or pushed past either edge (the attention words go last,
+        // so the state word may never keep the line while the marker leaves it).
+        markerCut: marker === null || marker.scrollWidth > marker.clientWidth + 0.5 || !insideLine(marker.getBoundingClientRect()),
+        state, stateWord: (stateEl?.textContent ?? '').trim(),
       };
     }
     // ---- 2. the chooser
@@ -278,10 +307,13 @@ export async function measureSidebar(page: Page): Promise<SidebarFigures> {
       // The words a reader sees (`innerText` leaves out a hidden span), not every text node.
       words: door.innerText.trim(), width: door.getBoundingClientRect().width,
     };
+    const chips = [...fleet.querySelectorAll<HTMLElement>('.bucket-bar .bucket-head')]
+      .filter((c) => c.getBoundingClientRect().width > 0)
+      .map((c) => ({ text: (c.textContent ?? '').replace(/\s+/g, ' ').trim(), height: c.getBoundingClientRect().height }));
     return {
       status, selects, chooser, chooserHeight, topLines: rows.length, top: rows.map((r) => r.text.filter((t) => t !== '').join(' | ')),
       topCut, topOverlaps,
-      newProject, pageOverflowX: document.documentElement.scrollWidth > window.innerWidth + 0.5,
+      newProject, chips, pageOverflowX: document.documentElement.scrollWidth > window.innerWidth + 0.5,
     };
   });
 }
@@ -366,6 +398,8 @@ describe('the sidebar, measured in every view', () => {
           expect(s.overlaps, `${mode}: words drawn over each other`).toEqual([]);
           // The attention words keep their tone and are cut last: "ctx 95% · stalled 3h" is drawn whole, the state word cut.
           expect(s.markerCut, `${mode}: the attention words are cut (or not drawn)`).toBe(false);
+          // Fix round 1, F1: a state word that cannot fit whole drops whole, never a fragment or a sliver.
+          expect(s.state, `${mode}: the state word "${s.stateWord}" is drawn ${s.state}`).not.toBe('cut');
           // The fixture stalled three hours before the file loaded, so a slow run reads "3h 1m" (measured under load).
           expect(s.title, `${mode}: the status line's title`).toMatch(/^working · ctx 95% · stalled 3h(?: \d+m)?$/);
           expect(s.described ?? '', `${mode}: the row button's description`).toContain(s.title ?? '(no title)');
@@ -392,6 +426,8 @@ describe('the sidebar, measured in every view', () => {
               expect(f.newProject.words, `${mode}: New project's visible words at a desk`).toBe('');
               expect(f.newProject.title, `${mode}: New project's tooltip at a desk`).toBe('New project');
               expect(f.newProject.width, `${mode}: New project's width at a desk`).toBeLessThanOrEqual(48);
+              // Fix round 1, F5: the icon door keeps the 44 px tap floor, as the other icon doors do.
+              expect(f.newProject.width, `${mode}: New project's tap target at a desk`).toBeGreaterThanOrEqual(43.5);
             } else if (view.width >= NARROW_PX) {
               expect(f.newProject.words, `${mode}: New project's visible words on a phone`).toBe('New project');
             } else {
@@ -417,14 +453,20 @@ describe('the sidebar, measured in every view', () => {
 // it can; a busy fleet may wrap, so its line count is RECORDED (in the figures file, `<view>-busy`), not capped. What
 // holds at every width: the count's, the runs door's and the chips' words are never cut, nothing is drawn over anything,
 // and the page never scrolls sideways.
+// Fix round 1 (review of the wave): the busy fixture's stall reads "3h 1m", so its status line is the longest the review
+// measured, at 320 and 1280 too (F1: the state word whole or dropped whole); and the bucket chips that share the chooser's
+// line keep their own height (F2).
 describe('a busy fleet: the top wraps where it must, never cutting or overlapping', () => {
-  for (const view of SKINS.flatMap((skin) => [390, 1280].map((width) => ({ skin, theme: PHOSPHOR, width })))) {
+  for (const view of SKINS.flatMap((skin) => [320, 390, 1280].map((width) => ({ skin, theme: PHOSPHOR, width })))) {
     it(named(view), async () => {
-      const { ctx, page, errors } = await openSidebar(view, BUSY_FIXTURE);
+      const { ctx, page, errors } = await openSidebar(view, busyFixture());
       try {
         await page.waitForSelector('#fleet .fleet-runs-row, #fleet .ins-head-row', { timeout: 20_000 });
-        await page.waitForFunction(() => /2 active/.test(document.querySelector('#fleet')?.textContent ?? ''), null, { timeout: 20_000 })
-          .catch(() => undefined); // Instrument's desk draws no runs line: nothing to wait for there
+        // F7: the runs frame must arrive, or the case would measure a quiet fleet's short runs words. Instrument's desk
+        // draws no runs line, so there is nothing to wait for there.
+        if (!(view.skin === INSTRUMENT && view.width >= DESK_PX)) {
+          await page.waitForFunction(() => /2 active/.test(document.querySelector('#fleet')?.textContent ?? ''), null, { timeout: 20_000 });
+        }
         const views: { m: SidebarFigures; mode: string }[] = [];
         const m = await measureSidebar(page);
         await keep(page, view, m, '-busy');
@@ -440,6 +482,17 @@ describe('a busy fleet: the top wraps where it must, never cutting or overlappin
           expect(f.topOverlaps, `${mode}: the column's top draws boxes over each other: ${JSON.stringify(f.top)}`).toEqual([]);
           expect(f.pageOverflowX, `${mode}: the page scrolls sideways`).toBe(false);
           expect(f.selects, `${mode}: raw <select> elements in the fleet column`).toBe(0);
+          // F1 at the review's longer stall: the marker reads "stalled 3h 1m", drawn whole, and the state word is drawn
+          // whole or not at all.
+          expect(f.status?.title ?? '', `${mode}: the status line's title`).toMatch(/stalled 3h 1m$/);
+          expect(f.status?.markerCut, `${mode}: the attention words are cut`).toBe(false);
+          expect(f.status?.state, `${mode}: the state word "${f.status?.stateWord}" is drawn ${f.status?.state}`).not.toBe('cut');
+          // F2: every chip keeps its own height, the ones beside the chooser included.
+          const heights = f.chips.map((c) => c.height);
+          if (heights.length > 0) {
+            expect(Math.max(...heights) - Math.min(...heights), `${mode}: the bucket chips' heights: ${JSON.stringify(f.chips)}`)
+              .toBeLessThanOrEqual(1);
+          }
         }
         expect(errors).toEqual([]);
       } finally {
@@ -472,6 +525,38 @@ describe('the class chooser keeps its keyboard and its screen-reader story', () 
         await group.waitFor({ state: 'detached', timeout: 5_000 });
         await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName),
           { timeout: 3_000 }).toBe('Class: Default');
+        // Fix round 1, F3: it opens on the choice in force, not on the first radio (which the library would focus): with
+        // Default in force, Enter and Space each open it with focus on Default.
+        const focusedChoice = (): Promise<string> =>
+          page.evaluate(() => (document.activeElement?.closest('label')?.textContent ?? document.activeElement?.tagName ?? '').trim());
+        for (const key of ['Enter', 'Space']) {
+          await trigger.focus();
+          await page.keyboard.press(key);
+          await group.waitFor({ timeout: 5_000 });
+          await expect.poll(focusedChoice, { timeout: 3_000, message: `${key} opens it on the choice in force` }).toBe('Default');
+          await page.keyboard.press('Escape');
+          await group.waitFor({ state: 'detached', timeout: 5_000 });
+        }
+        // Fix round 1, F4: the panel is named "Class", and Tab leaves it as Tab left the select. Where the select's Tab
+        // went is where the browser's own Tab from the closed trigger goes; Shift+Tab goes back to the trigger.
+        await trigger.focus();
+        await page.keyboard.press('Tab');
+        await page.evaluate(() => document.activeElement?.setAttribute('data-after-trigger', ''));
+        await trigger.focus();
+        await page.keyboard.press('Enter');
+        await group.waitFor({ timeout: 5_000 });
+        expect(await page.getByRole('dialog', { name: 'Class' }).count(), 'the panel named "Class"').toBe(1);
+        await page.keyboard.press('Tab');
+        await group.waitFor({ state: 'detached', timeout: 5_000 });
+        await expect.poll(() => page.evaluate(() => document.activeElement?.hasAttribute('data-after-trigger') ?? false),
+          { timeout: 3_000, message: 'Tab out of the panel moves on to the control after the trigger' }).toBe(true);
+        await trigger.focus();
+        await page.keyboard.press('Enter');
+        await group.waitFor({ timeout: 5_000 });
+        await page.keyboard.press('Shift+Tab');
+        await group.waitFor({ state: 'detached', timeout: 5_000 });
+        await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName),
+          { timeout: 3_000, message: 'Shift+Tab out of the panel goes back to the trigger' }).toBe('Class: Default');
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();

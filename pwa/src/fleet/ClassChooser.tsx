@@ -17,7 +17,9 @@
 // name), and the set's legend is "Class", so a screen reader hears the group and the choice, as it heard the select. The
 // keyboard is the select's: Enter or Space opens it with focus on the choice in force, an arrow moves the choice (each
 // move is the command, `chooseClass`, as an arrow on a closed select was), and Escape closes it. A press on a choice also
-// closes it, as a select closes on a pick.
+// closes it, as a select closes on a pick. The panel is named "Class" too (the wave's fix round 1, the review's F4), and Tab
+// leaves it as Tab left the select: Tab closes it and moves on to the control after the trigger, Shift+Tab closes it on the
+// trigger.
 import { useId, useRef, useState, type ReactNode } from 'react';
 import {
   Button, Icon, Popover, PopoverContent, PopoverTrigger, RadioFieldset,
@@ -46,6 +48,7 @@ export function ClassChooser({ rowHeight = false }: { rowHeight?: boolean } = {}
   const name = useId();
   // A pointer press on a choice closes the panel, as a pick closes a select; an arrow key moves the choice and keeps it open.
   const pressed = useRef(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const word = CHOICES.find((c) => c.value === projects.classFilter)?.word ?? AUTOMATIC_CLASS.word;
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -54,6 +57,7 @@ export function ClassChooser({ rowHeight = false }: { rowHeight?: boolean } = {}
             button's `min-h-tap` (ui's `cn` declares `row` a spacing key). Two literal class strings, so the line-height
             scan (`button-line-height.test.ts`) reads every class this trigger can wear. */}
         <Button
+          ref={trigger}
           variant="quiet"
           size="fit"
           className={rowHeight ? 'class-chooser flex-none max-w-full gap-1 min-h-row' : 'class-chooser flex-none max-w-full gap-1'}
@@ -67,13 +71,28 @@ export function ClassChooser({ rowHeight = false }: { rowHeight?: boolean } = {}
       <PopoverContent
         align="start"
         className="min-w-[10rem] px-3 py-2"
+        aria-label="Class"
         // Focus the choice in force, as a select opens on its own value (Radix would take the first radio).
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           (e.currentTarget as HTMLElement | null)?.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.focus();
         }}
         onPointerDown={() => { pressed.current = true; }}
-        onKeyDown={() => { pressed.current = false; }}
+        onKeyDown={(e) => {
+          pressed.current = false;
+          if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
+          if (e.shiftKey) {
+            // Back to the trigger: Radix gives focus back to it when the panel closes.
+            e.preventDefault();
+            setOpen(false);
+            return;
+          }
+          // On to what follows the trigger, as from the select: focus the trigger and let the browser's own Tab move on
+          // from it. The panel is portalled to the end of the page, so a Tab from inside it would leave the column. Radix
+          // keeps the panel open over a focus on its own trigger, and the Tab's move off it closes the panel there and
+          // leaves focus where the Tab put it.
+          trigger.current?.focus();
+        }}
       >
         <RadioFieldset<ClassChoice>
           legend="Class"

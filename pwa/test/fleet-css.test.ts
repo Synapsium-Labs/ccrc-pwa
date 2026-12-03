@@ -1312,7 +1312,8 @@ describe('the fleet head holds one row, and the class chooser is not on it', () 
       path.join(import.meta.dirname, '..', 'src', 'fleet', 'FleetHead.tsx'), 'utf8');
     expect(head, 'the fleet head is not in FleetHead.tsx — find it and re-point this read')
       .toContain('<header className="fleet-head">');
-    // What the chooser IS now (T2f, D-6371): the shared component, and its select's name. `fleet-class-select` is in no
+    // What the chooser IS now (T2f, D-6371): the shared component, and its name ("Class", the name the select carried
+    // and the popover panel carries since desktop polish wave 227). `fleet-class-select` is in no
     // markup, so a check on that class name could not go red. Read in the CODE, its comments printed away, so a comment
     // that names the chooser cannot red it, and in either quote (C12 item 18, review 1124 A-8).
     const code = ts.createPrinter({ removeComments: true })

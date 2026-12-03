@@ -12,7 +12,8 @@
 // `icon`: THE "+" ALONE (desktop polish wave 227; spec 2026-12-01 §3.1, R2-A, and the coordinator's ruling on a busy
 // fleet's top). On the desk column's runs line the session count, the Runs door and this door share one line; with its
 // words the three need about 412 px of a 287 px column in a busy fleet, so there the door is its icon, still named "New
-// project" to a screen reader and on hover. The phone and the other rows keep the words, but for the narrowest phone: the
+// project" to a screen reader and on hover, with the 44 px tap floor of the other icon doors (`min-w-tap`, the wave's fix
+// round 1, the review's F5). The phone and the other rows keep the words, but for the narrowest phone: the
 // inline door's words are a span of their own, and below 360 px `fleet.css` hides them, because there the Runs door, the
 // chooser and New project with its words need about 295 px of a 288 px line, and the runs words are never cut (the same
 // ruling). The door keeps its name and title, and its 44 px target, there.
@@ -26,7 +27,7 @@ export function NewProjectDoor(
 ): ReactNode {
   const door = icon ? (
     <Button
-      variant="ghost" size="fit" className="fleet-new-project flex-none" onClick={onNewProject}
+      variant="ghost" size="fit" className="fleet-new-project flex-none min-w-tap justify-center" onClick={onNewProject}
       aria-label={PROJECT_ADD_TEXT.open} title={PROJECT_ADD_TEXT.open}
     >
       <Icon name="plus" />

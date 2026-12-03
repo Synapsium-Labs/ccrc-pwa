@@ -63,8 +63,10 @@
   align-items: center;
   gap: var(--sp-3);
 }
-/* The class chooser (routing spec, slice 5, Task 6) shares the RUNS LINE, and
- * both halves of that are measurements rather than preferences.
+/* The class chooser (routing spec, slice 5, Task 6) shares the RUNS LINE on a
+ * phone, and both halves of that are measurements rather than preferences. At a
+ * desk it opens the bucket counts' line instead (desktop polish wave 227,
+ * `BucketBar`'s `lead`).
  *
  * It is not in the head because it does not fit there. The head's right group
  * carries four other items — the count, the accounts door, the mail badge and
@@ -87,21 +89,14 @@
  * put two controls side by side only while somebody held a hot file, and leave
  * this one orphaned again the moment the last claim expired.
  *
- * The chooser wears `<Select>`'s chrome — same edge, ground and tap-min height
- * as the new-session sheet's routing row, because it is now literally the same
- * component. What it does NOT take is that component's `width: 100%`, and the
- * override that shipped for it here lost the tie to source order and never
- * applied once: `.fleet-class-select { width: auto }`, one class, declared
- * ~650 lines ABOVE `.route-select`'s equally single-class rule. That is why the
- * control rendered at 286px instead of 167px, and `flex-shrink: 0` then forbade
- * it giving any of that back — the head overflowed the viewport by 225px at
- * 390px and by 219px at 700px, so the defect was never phone-only. NEITHER
- * HALF OF THAT ARGUMENT IS A SELECTOR ANY MORE: the chooser passes
- * `w-auto flex-none max-w-full` to `<Select>` and tailwind-merge drops the
- * component's own `w-full` before the class string is rendered, and
- * `.fleet-runs-row` takes its `width: 100%` from `<BareRow>`, so the override
- * below wins by LAYER — an unlayered app rule beats every utility, from any
- * position. `fleet-css.test.ts` pins both. */
+ * The chooser is no longer the shared `<Select>` (desktop polish wave 227): it
+ * is a popover whose trigger is a quiet `Button` sized to its own word
+ * (`flex-none max-w-full`, `ClassChooser.tsx`), so the old select's `w-full`
+ * and the override that once fought it are gone. Before that, the select's
+ * `width: 100%` rendered it at 286px instead of 167px and overflowed the head
+ * by 225px at 390px. `.fleet-runs-row` takes its `width: 100%` from
+ * `<BareRow>`, so the override below wins by LAYER: an unlayered app rule beats
+ * every utility, from any position. `fleet-css.test.ts` pins both. */
 .fleet-runs-line {
   display: flex;
   align-items: center;
@@ -182,8 +177,12 @@
   flex-wrap: wrap;
   gap: var(--sp-2);
 }
+/* `align-self: center` (the wave's fix round 1, the review's F2): the bar stretches its items by default, and at a desk
+   the class chooser opens it (`BucketBar`'s `lead`), 44 px tall (32 in Instrument), so the chips on its line grew to that
+   height and the chips wrapped under it kept their own. Every chip now keeps its own height, centred on its line. */
 .bucket-head {
   display: inline-flex;
+  align-self: center;
   align-items: center;
   gap: var(--sp-2);
   background: var(--bg-surface);
@@ -1208,7 +1207,8 @@
 /* Middot between whichever cells actually render — :not(:first-child)
    tracks the real DOM, so it never assumes state/tally/warn are all
    present. */
-.sess-meta > *:not(:first-child)::before {
+.sess-meta > *:not(:first-child)::before,
+.sess-body > .sess-meta:not(.sess-meta--context) > .sess-state:not(:last-child)::after {
   content: '·';
   margin: 0 var(--sp-1);
   color: var(--ink-tertiary);
@@ -3958,16 +3958,26 @@ button.proj-card-pool::before {
 .sess-meta > .sess-marker { font-family: var(--family-mono); }
 /* Desktop polish wave 227 (spec 2026-12-01 §3.1, R2-A): THE STATUS LINE IS ONE LINE, the one exception to D-5545's wrap.
    Its marker wrapped under the rule above, and at a desk the second line ("3h") was drawn under and over the words beside
-   it. The card's first line (the state word and its one marker) now never wraps: where it is too long for its column it is
-   cut by an ellipsis, and the state word gives way first, so the attention words (stalled, the context alarm) are the last
-   cut and keep their ink. The marker does not shrink at all (a shrink weight, however small, left it a fraction of a pixel
-   short of its words, and the ellipsis then took "3h"); it is cut only once it alone is wider than the line, which its
-   `max-width` holds it to. The line's own `max-width` holds it inside the row where a skin sets it not to shrink
-   (Instrument's floated state line). The whole line is the line's `title` and the row button's description
-   (`cardStatusLine`, SessionMeta.tsx). Layout only: no colour, so the contrast census is unchanged. */
+   it. The card's first line (the state word and its one marker) now never wraps onto a second drawn line, and the
+   attention words (stalled, the context alarm) are the last cut and keep their ink.
+   THE STATE WORD IS WHOLE OR GONE (the wave's fix round 1, the review's F1): cut to "wo…", or to a one-glyph sliver at a
+   longer "stalled 3h 1m", it read as nothing; the lamp, the title and the row's description carry the state, so a state
+   word that cannot fit whole drops whole. The line is a wrapping flex row clipped to one line (`height: 1lh`), with the
+   marker first in flex order (`order` on the state word) and `row-reverse` drawing them as "state · marker" from the
+   start: where both fit they share the line, and where they do not, the state word wraps whole onto a second line
+   pushed past the clip (the `row-gap`), never into its `overflow-clip-margin`. Its middot is its own `::after`, so it
+   goes with it; the marker's `::before` middot is off on this line. The marker does not shrink (a shrink weight left it
+   a fraction of a pixel short of its words, and the ellipsis then took "3h"); it is cut by an ellipsis only once it alone
+   is wider than the line, which its `max-width` holds it to. The line's own `max-width` holds it inside the row where a
+   skin sets it not to shrink (Instrument's floated state line). The whole line is the line's `title` and the row
+   button's description (`cardStatusLine`, SessionMeta.tsx). */
 .sess-body > .sess-meta:not(.sess-meta--context) {
   min-width: 0;
   max-width: 100%;
+  height: 1lh;
+  flex-flow: row-reverse wrap;
+  justify-content: flex-end;
+  row-gap: 100vh;
   white-space: nowrap;
 }
 .sess-body > .sess-meta:not(.sess-meta--context) > * {
@@ -3978,7 +3988,8 @@ button.proj-card-pool::before {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.sess-body > .sess-meta:not(.sess-meta--context) > .sess-state { flex-shrink: 1; }
+.sess-body > .sess-meta:not(.sess-meta--context) > .sess-state { order: 1; }
+.sess-body > .sess-meta:not(.sess-meta--context) > :not(:first-child)::before { content: none; }
 .sess-meta .sess-pw { display: inline; }
 .sess-meta .sess-pw-prog { white-space: normal; overflow: visible; text-overflow: clip; }
 
