@@ -18,6 +18,7 @@ import { Button, Chip, useNow } from '@overlord/ui';
 import { useLadder, useReadiness } from '../stores/overlord';
 import { takingEffectLine } from './ladderWords';
 import { DoorLines } from './LadderPart';
+import { useSavedName } from '../lib/character';
 import { READINESS_ABSENT, READINESS_LOADING, readinessUnmeasuredWords, readinessViewOf } from './readinessWords';
 import type { LadderDoors } from './useLadderDoors';
 
@@ -27,7 +28,7 @@ export function ReadinessPart({ doors }: { readonly doors: LadderDoors }): React
   const read = useReadiness();
   const ladder = useLadder();
   const now = useNow(NOW_TICK_MS);
-  const view = readinessViewOf(read, now);
+  const view = readinessViewOf(read, now, useSavedName());
   const line = doors.door === 'pause' ? takingEffectLine(doors.narrowing, ladder, doors.readSeq, doors.answeredSeq) : null;
   const said = doors.door === 'pause' ? doors.said : null;
   return (

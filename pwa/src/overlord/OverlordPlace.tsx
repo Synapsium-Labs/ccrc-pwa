@@ -37,7 +37,9 @@ import { PortfolioStrip } from './PortfolioStrip';
 import { ReadinessPart } from './ReadinessPart';
 import { RestoreBanner } from './RestoreBanner';
 import { SincePart } from './SincePart';
-import { LatchHolds, ReportsPanel, StartNote, StoppedNote, ThroneGear } from './ThroneParts';
+import { LatchHolds, NameCard, ReportsPanel, StartNote, StoppedNote, ThroneGear } from './ThroneParts';
+import { speakerName } from '../fleet/characterWords';
+import { useCharacter, useCharacterNames } from '../lib/character';
 import { useLadderDoors } from './useLadderDoors';
 import { useOverlordSessionStream } from './useOverlordSessionStream';
 import './overlord.css';
@@ -46,6 +48,9 @@ export function OverlordPlace(): ReactNode {
   const state = useDesignationState();
   const designation = useOverlordStore((s) => s.designation);
   const readiness = useReadiness();
+  // The header names the character as the operator named it (delegated rulings PR 1), or by its label.
+  const character = useCharacter();
+  const names = useCharacterNames();
   useOverlordSessionStream(state.kind === 'bound' ? state.sessionId : null);
   const doors = useLadderDoors(null);
   const placeRef = useRef<HTMLDivElement>(null);
@@ -57,7 +62,7 @@ export function OverlordPlace(): ReactNode {
         <header className="ov-place-head" data-throne-head data-throne-slot="head">
           <FacePart scale={2} />
           <div className="ov-place-id">
-            <p className="ov-place-name" data-overlord-name>{THRONE_WORDS.name}</p>
+            <p className="ov-place-name" data-overlord-name>{speakerName(character, names.names, THRONE_WORDS.name)}</p>
             <p className="ov-place-word" data-designation-word>{placeWordOf(designation, readiness)}</p>
           </div>
           <ReadinessPart doors={doors} />
@@ -67,6 +72,7 @@ export function OverlordPlace(): ReactNode {
           <StoppedNote />
           <LatchHolds />
           <StartNote />
+          <NameCard />
         </div>
         <div className="ov-throne-banners" data-throne-slot="banners">
           <RestoreBanner />

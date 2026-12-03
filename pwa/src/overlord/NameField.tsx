@@ -1,0 +1,115 @@
+// The character's name field and its die (delegated rulings design 2026-12-02 sections 4.1, 4.2; plan `2026-12-03-dr-naming.md`
+// Tasks 6 and 7). L4, context C5: it decides nothing. The roll is `rollName`'s (L0, pure), the check `parseCharacterName`'s (L0),
+// the words `characterWords.ts`'s (L1), and every save `lib/character.ts`'s.
+//
+// Two parts:
+//  - `NameField`, the field itself, controlled by its host: a plain text field, the die beside it, and the sentence under it
+//    saying where the name in it came from. The Start form holds its value and saves it once Start succeeds (choice C6).
+//  - `NameSave`, the field with its own Save: Settings › Appearance › Character and the one-time card use it. It saves through
+//    `saveCharacterName`, so the name is applied only once the server stored it.
+//
+// THE DIE. It rolls from the character's list while its pool is empty, and the pool is always empty until PR 13. It never
+// answers the name already in the field. It tumbles for a moment (`data-tumbling`), and the stylesheet turns the tumble off
+// under `prefers-reduced-motion`.
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Button, TextInput } from '@overlord/ui';
+import { CHARACTER_NAME_MAX, parseCharacterName, type Character } from '../../../shared/face';
+import { rollName } from '../../../shared/faceNames';
+import { NAME_FIELD_WORDS } from '../fleet/characterWords';
+import { saveCharacterName, type NameSaveOutcome } from '../lib/character';
+import './overlord.css';
+
+/** How long the die tumbles, in milliseconds. */
+const TUMBLE_MS = 400;
+
+export interface NameFieldProps {
+  readonly character: Character;
+  readonly value: string;
+  readonly onValue: (value: string) => void;
+  readonly disabled?: boolean;
+  /** Drawn after the sentence (a Save button, a link). */
+  readonly children?: ReactNode;
+}
+
+export function NameField({ character, value, onValue, disabled = false, children }: NameFieldProps): ReactNode {
+  const id = useId();
+  const [rolled, setRolled] = useState(false);
+  const [tumbling, setTumbling] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current !== null) clearTimeout(timer.current); }, []);
+
+  const roll = (): void => {
+    onValue(rollName(character, [], value, Math.random).name);
+    setRolled(true);
+    setTumbling(true);
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = setTimeout(() => { timer.current = null; setTumbling(false); }, TUMBLE_MS);
+  };
+
+  return (
+    <div className="name-field" data-name-field={character}>
+      <label htmlFor={id} className="name-field-label">{NAME_FIELD_WORDS.label}</label>
+      <div className="name-field-row">
+        <TextInput
+          id={id} value={value} maxLength={CHARACTER_NAME_MAX * 2} disabled={disabled} autoComplete="off" spellCheck={false}
+          onChange={(ev) => { onValue(ev.target.value); setRolled(false); }}
+        />
+        <Button
+          variant="ghost" size="fit" className="name-field-die" aria-label={NAME_FIELD_WORDS.die} title={NAME_FIELD_WORDS.die}
+          data-tumbling={tumbling ? '' : undefined} disabled={disabled} onClick={roll}
+        >
+          <span aria-hidden="true">{'⚄'}</span>
+        </Button>
+      </div>
+      <p className="name-field-note" data-name-source={rolled ? 'list' : 'typed'}>
+        {rolled ? NAME_FIELD_WORDS.rolledFrom(character) : NAME_FIELD_WORDS.typeOrRoll}
+      </p>
+      {children}
+    </div>
+  );
+}
+
+/** The field with its own Save, for a name that is saved as it stands (Settings, the one-time card). `endCard` ends the card
+ *  with the save; `onSaved` runs once the server stored it. */
+export function NameSave({ character, saved, endCard = false, onSaved, children }: {
+  readonly character: Character;
+  readonly saved: string;
+  readonly endCard?: boolean;
+  readonly onSaved?: () => void;
+  readonly children?: ReactNode;
+}): ReactNode {
+  const [value, setValue] = useState(saved);
+  const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState<NameSaveOutcome | null>(null);
+  // A saved name that changes under the field (another device, a switch of character) replaces the draft.
+  useEffect(() => { setValue(saved); setOutcome(null); }, [saved, character]);
+
+  const parsed = parseCharacterName(value);
+  const unchanged = parsed.kind === 'name' ? parsed.value === saved : parsed.kind === 'clear' && saved === '';
+  const save = async (): Promise<void> => {
+    setBusy(true);
+    const o = await saveCharacterName(character, value, endCard);
+    setBusy(false);
+    setOutcome(o);
+    if (o === 'saved') onSaved?.();
+  };
+
+  return (
+    <NameField character={character} value={value} onValue={(v) => { setValue(v); setOutcome(null); }} disabled={busy}>
+      <div className="name-field-actions">
+        <Button
+          variant="primary" size="fit" data-name-save disabled={busy || parsed.kind === 'refused' || (unchanged && !endCard)}
+          onClick={() => { void save(); }}
+        >
+          {busy ? NAME_FIELD_WORDS.saving : NAME_FIELD_WORDS.save}
+        </Button>
+        {children}
+      </div>
+      {outcome === 'saved' && <p className="name-field-note" role="status">{NAME_FIELD_WORDS.saved}</p>}
+      {(outcome === 'refused' || (parsed.kind === 'refused' && value.trim() !== '')) && (
+        <p className="name-field-note" role="alert" data-name-refused>{NAME_FIELD_WORDS.refused}</p>
+      )}
+      {outcome === 'failed' && <p className="name-field-note" role="alert">{NAME_FIELD_WORDS.failed}</p>}
+    </NameField>
+  );
+}

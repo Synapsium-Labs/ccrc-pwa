@@ -29,7 +29,9 @@
 // cookie yet, must not leave this device on its own copy. That read waits while a write is out (`readWanted`), so a read
 // answered before the write's effect never wins over the write's answer.
 import { useSyncExternalStore } from 'react';
-import { DEFAULT_CHARACTER, isCharacter, type Character as CharacterName } from '../../../shared/face';
+import {
+  CHARACTERS, DEFAULT_CHARACTER, isCharacter, parseCharacterName, type Character as CharacterName, type FaceNames,
+} from '../../../shared/face';
 import { api, type FaceAnswer } from './api';
 import { ApiError } from './apiError';
 import { onAuthRegained } from './auth';
@@ -74,8 +76,103 @@ function show(c: CharacterName, chosen: boolean): void {
   for (const l of listeners) l();
 }
 
-/** Fold an answer into `confirmed` when its request is the newest answered so far. */
+// ── the character's names (delegated rulings PR 1; plan `2026-12-03-dr-naming.md` Task 5) ──
+//
+// The names ride the same answers as the character: every `GET`/`POST /api/face` answer carries them on a server that keeps
+// them, so `foldNames` reads them from each answer, in request order (`namesSeq`, the counter `fold` uses for the character).
+// An answer WITHOUT `names` is an older server's: the console draws no name field (`supported` false) and drops the copy.
+// THE COPY. `CHARACTER_NAMES_STORAGE_KEY` keeps the last answered names for the first paint and offline, written only from a
+// server answer, never from what a person typed. A name is not applied before the server stored it: the field keeps its own
+// draft and saves through `saveCharacterName`, whose answer is folded like any other.
+
+/** The device copy of the saved names. */
+export const CHARACTER_NAMES_STORAGE_KEY = 'ccrc-character-names-v1';
+
+/** The names as the console holds them: `supported` once an answer carried `names`; `cardEnded` true until an answer says
+ *  the one-time card is still open, so the card never shows before the server has spoken. */
+export interface CharacterNamesState {
+  readonly supported: boolean;
+  readonly names: FaceNames;
+  readonly cardEnded: boolean;
+}
+
+const NAMES_FIRST: CharacterNamesState = { supported: false, names: {}, cardEnded: true };
+let namesState: CharacterNamesState = NAMES_FIRST;
+let namesSeq = 0;
+
+/** Only the names `parseCharacterName` accepts, keyed by a known character: what a copy or an answer may hold. */
+function cleanNames(raw: unknown): FaceNames {
+  const out: FaceNames = {};
+  if (typeof raw !== 'object' || raw === null) return out;
+  for (const c of CHARACTERS) {
+    const p = parseCharacterName((raw as Record<string, unknown>)[c]);
+    if (p.kind === 'name') out[c] = p.value;
+  }
+  return out;
+}
+
+function storedNames(): FaceNames {
+  const v = readKey(CHARACTER_NAMES_STORAGE_KEY);
+  if (v === null) return {};
+  try { return cleanNames(JSON.parse(v)); } catch { return {}; }
+}
+
+function showNames(next: CharacterNamesState): void {
+  namesState = next;
+  if (next.supported && Object.keys(next.names).length > 0) writeKey(CHARACTER_NAMES_STORAGE_KEY, JSON.stringify(next.names));
+  else removeKey(CHARACTER_NAMES_STORAGE_KEY);
+  for (const l of listeners) l();
+}
+
+/** Fold an answer's names when its request is the newest answered so far. */
+function foldNames(id: number, answer: FaceAnswer | null): void {
+  if (answer === null || id <= namesSeq) return;
+  namesSeq = id;
+  const supported = typeof answer.names === 'object' && answer.names !== null;
+  showNames(supported
+    ? { supported, names: cleanNames(answer.names), cardEnded: answer.nameCardEnded === true }
+    : { supported: false, names: {}, cardEnded: true });
+}
+
+/** What a name save answered: stored (the answer is folded), refused by the server (a 4xx), or not known (no answer). */
+export type NameSaveOutcome = 'saved' | 'refused' | 'failed';
+
+async function nameWrite(request: () => Promise<FaceAnswer>): Promise<NameSaveOutcome> {
+  const gen = generation;
+  const id = ++seq;
+  try {
+    const a = await request();
+    if (gen === generation) foldNames(id, a);
+    return 'saved';
+  } catch (err: unknown) {
+    return outcomeOf(err) === 'refused' ? 'refused' : 'failed';
+  }
+}
+
+/** Save `value` as `character`'s name (an empty value clears it), and end the one-time card with it when `endCard`. */
+export function saveCharacterName(character: CharacterName, value: string, endCard = false): Promise<NameSaveOutcome> {
+  return nameWrite(() => api.setFaceName(character, value, endCard));
+}
+
+/** End the one-time card ("Not now"). */
+export function endNameCard(): Promise<NameSaveOutcome> {
+  return nameWrite(() => api.endNameCard());
+}
+
+/** The names in force. Re-renders on every answer that changes them. */
+export function useCharacterNames(): CharacterNamesState {
+  return useSyncExternalStore(subscribe, () => namesState, () => NAMES_FIRST);
+}
+
+/** The saved name of the character in force, or null when none is saved: what every speaker label reads (design Table 4f). */
+export function useSavedName(): string | null {
+  const character = useCharacter();
+  return useCharacterNames().names[character] ?? null;
+}
+
+/** Fold an answer into `confirmed` when its request is the newest answered so far, and its names into the names. */
 function fold(id: number, answer: FaceAnswer | null): void {
+  foldNames(id, answer);
   if (answer !== null && isCharacter(answer.character) && id > confirmedSeq) {
     confirmed = answer.character;
     confirmedChosen = answer.updatedAt !== 0;
@@ -155,6 +252,9 @@ export function initCharacter(): void {
   confirmedChosen = copy !== null;
   confirmedSeq = 0;
   current = confirmed;
+  // The names' first paint: the copy's names, not yet supported, so no field or card draws before the server answers.
+  namesState = { ...NAMES_FIRST, names: storedNames() };
+  namesSeq = 0;
   for (const l of listeners) l();
   readServer();
 }
@@ -182,6 +282,8 @@ export function resetCharacterForTests(): void {
   inFlight = false;
   queued = null;
   readWanted = false;
+  namesState = NAMES_FIRST;
+  namesSeq = 0;
 }
 
 function subscribe(onChange: () => void): () => void {

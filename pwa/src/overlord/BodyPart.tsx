@@ -21,7 +21,10 @@
 // The class names below are the place's one stylesheet's: `overlord-body` (the part), `overlord-body-form` (Start's inputs, one
 // column), `overlord-body-actions` (the control row, wrapping), `overlord-body-note` (a status line), `overlord-body-refusal`.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Button, useNow, RadioFieldset } from '@overlord/ui';
+import { Button, Character, useNow, RadioFieldset } from '@overlord/ui';
+import { NAME_FIELD_WORDS } from '../fleet/characterWords';
+import { saveCharacterName, useCharacter, useCharacterNames } from '../lib/character';
+import { NameField } from './NameField';
 import type { OverlordModelClass } from '../../../shared/overlord-designation';
 import type { StepUp } from '../accounts/useStepUp';
 import { ApiError, api, overlordRefusalText } from '../lib/api';
@@ -59,6 +62,11 @@ export function BodyPart({ stepUp }: { readonly stepUp: StepUp }): ReactNode {
   const [warnings, setWarnings] = useState<readonly string[]>([]);
   // The binding a refused Rebind was refused for (F4): kept with the offer, drawn only while it stands.
   const [force, setForce] = useState<ForceOffer | null>(null);
+  // The character's name (delegated rulings PR 1, choice C6): held here and saved, with the one-time card's end, only once
+  // Start succeeds, so a cancelled or refused Start saves nothing. Drawn only on a server that keeps names.
+  const character = useCharacter();
+  const names = useCharacterNames();
+  const [name, setName] = useState(() => names.names[character] ?? '');
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -109,6 +117,7 @@ export function BodyPart({ stepUp }: { readonly stepUp: StepUp }): ReactNode {
       said.warnings = (answer.warnings ?? []).map(designateWarningText);
     });
     if (outcome === 'done' && mounted.current) setWarnings(said.warnings);
+    if (outcome === 'done' && names.supported && name.trim() !== '') void saveCharacterName(character, name, true);
     return outcome;
   });
   // A forced rebind names the binding its offer was made for (slug `forced-rebind-names-the-session-it-stops`): the door compares
@@ -139,6 +148,15 @@ export function BodyPart({ stepUp }: { readonly stepUp: StepUp }): ReactNode {
               { key: '(untagged)', label: BODY_WORDS.untagged, on: untagged, set: setUntaggedPick },
             ]}
           />
+          {names.supported && (
+            <div className="name-field-start" data-overlord-start-name>
+              <Character character={character} mood="neutral" scale={1} play={false} />
+              <NameField character={character} value={name} onValue={setName} disabled={busy !== null}>
+                <a href="/settings/appearance" className="name-field-link"
+                  onClick={(ev) => { ev.preventDefault(); navigate('/settings/appearance'); }}>{NAME_FIELD_WORDS.changeCharacter}</a>
+              </NameField>
+            </div>
+          )}
           {gate !== null && <p className="overlord-body-note" role="status" data-overlord-start-wait={gate.kind === 'waiting' ? '' : undefined}>{gate.text}</p>}
         </div>
       )}
