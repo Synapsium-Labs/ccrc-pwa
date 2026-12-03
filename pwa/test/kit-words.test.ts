@@ -10,7 +10,7 @@ import {
   hookWarningOf, homeOnlyLinesOf, kitAnswerOf, KIT_PART_NAMES, kitReadWords, kitRefusalText, layerNoticesOf, layerRowsOf, layerSavedWords, partsLine, readKitDrift,
   readKitSeed, readKitStore, doorWordText, roleRowWords, seedAnswerOf, seedEmptyMajorityWords, seedLeftOutLines, seedPartOf, seedRoleLayersHeldLine, sortDriftRows,
   trustNoticeOf, unmeasuredWords, heldRolesOf, sourceNameWords, pinLineOf, KIT_LAUNCH_WORD_TEXT, KIT_PIN_CHECK_TEXT,
-  ccrcPackageLineOf, launchLineOf, gatewayLineOf, gatewayOAuthLineOf,
+  ccrcPackageLineOf, launchLineOf, gatewayLineOf, gatewayOAuthLineOf, gatewayCatalogFailedLines,
   SIGN_IN_REFUSAL_WORDS, authorizeUrlOf, checkWords, pasteFinishWords, readKitServices, serviceHomesLine, serviceStateLine, servicesAnswerOf, signInNoticeOf,
   signInRefusalOf, signInRefusalText, signOutWords, takeSignInParam,
 } from '../src/kit/kitWords';
@@ -524,6 +524,33 @@ describe("the OAuth services' gateway line (Kit W5, final review I1)", () => {
     const last = [r('catalog:service-refused', 'live', '')];
     expect(gatewayOAuthLineOf({ counts: { live: { 'catalog:service-refused': 1 }, shadow: {} }, last, since: SINCE }, NOW))
       .toBe('Gateway, Kit OAuth services (live): 0 calls since 09:05, 0 answered; 1 tool-list fetch failed');
+  });
+
+  describe('the failed tool-list fetch lines (review 4749 F9b)', () => {
+    const rec = (catalogFailed?: Record<string, { word: string; at: number }>) =>
+      ({ counts: { live: {}, shadow: {} }, last: [], since: SINCE, ...(catalogFailed === undefined ? {} : { catalogFailed }) });
+    const sv = (service: string, state: 'signed-in' | 'expired' | 'signed-out' | 'unmeasured') =>
+      ({ service, host: 'host-a.example.org', adapter: service, state, signedInAt: null, expiresAt: null, tools: null, dropped: 0, homes: null });
+    const AT = new Date(2026, 11, 2, 10, 30, 0).getTime();
+
+    it('names a signed-in service, the word and the time; says nothing for any other state', () => {
+      const g = rec({ 'svc-a': { word: 'service-unreachable', at: AT }, 'svc-b': { word: 'service-refused', at: AT }, 'svc-c': { word: 'service-refused', at: AT } });
+      expect(gatewayCatalogFailedLines(g, [sv('svc-a', 'signed-in'), sv('svc-b', 'signed-out'), sv('svc-c', 'expired')], NOW))
+        .toEqual(['svc-a: the last tool-list fetch failed (service-unreachable) at 10:30']);
+    });
+
+    it('absence permits: no field, no record or no services read gives no line', () => {
+      expect(gatewayCatalogFailedLines(rec(), [sv('svc-a', 'signed-in')], NOW)).toEqual([]);
+      expect(gatewayCatalogFailedLines(undefined, [sv('svc-a', 'signed-in')], NOW)).toEqual([]);
+      expect(gatewayCatalogFailedLines(rec({ 'svc-a': { word: 'w', at: AT } }), null, NOW)).toEqual([]);
+    });
+
+    it('kitAnswerOf reads the field off the wire, and leaves out an entry it cannot read', () => {
+      const body = { ok: true, seeded: true, seededAt: null, packages: [], sources: [], layers: [] };
+      const wire = { ...rec(), catalogFailed: { 'svc-a': { word: 'service-refused', at: AT }, 'svc-b': { word: 5, at: AT }, 'svc-c': 'x' } };
+      expect(kitAnswerOf({ ...body, gatewayOAuth: wire })?.gatewayOAuth?.catalogFailed).toEqual({ 'svc-a': { word: 'service-refused', at: AT } });
+      expect(kitAnswerOf({ ...body, gatewayOAuth: rec() })?.gatewayOAuth).not.toHaveProperty('catalogFailed');
+    });
   });
 
   it("Linear's line is unchanged by the OAuth outcome words it never records", () => {

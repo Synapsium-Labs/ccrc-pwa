@@ -130,6 +130,41 @@ describe('each state in words', () => {
       .toMatch(/^Gateway, Kit OAuth services \(live\): 2 calls since .*, 2 answered; 1 tool-list fetch failed$/);
   });
 
+  describe('a failed live tool-list fetch (review 4749 F9b)', () => {
+    const withFailed = (failed?: Record<string, { word: string; at: number }>): void => {
+      vi.spyOn(api, 'kitStore').mockResolvedValue(view({
+        ...STORE,
+        gatewayOAuth: {
+          counts: { live: { 'catalog:service-unreachable': 1 }, shadow: {} },
+          last: [{ at: DAY, launch: { kind: 'fleet', id: 'launch-a' }, service: 'svc-a', tool: '', lane: 'live', outcome: 'catalog:service-unreachable' }],
+          since: DAY, ...(failed === undefined ? {} : { catalogFailed: failed }),
+        },
+      }));
+    };
+    const failedLines = (): string[] => [...document.querySelectorAll('[data-kit-gateway-oauth-failed]')].map((e) => e.textContent ?? '');
+
+    it('shows its word under the OAuth line for a signed-in service', async () => {
+      withFailed({ 'svc-a': { word: 'service-unreachable', at: DAY } });
+      await open([svc({ state: 'signed-in', signedInAt: DAY, tools: 2 })]);
+      expect(failedLines()).toHaveLength(1);
+      expect(failedLines()[0]).toMatch(/^svc-a: the last tool-list fetch failed \(service-unreachable\) at 18:00( · 2 Dec)?$/);
+      expect(document.querySelector('[data-kit-gateway-oauth]')!.textContent).toMatch(/1 tool-list fetch failed$/);
+    });
+
+    it('shows nothing for a signed-out or expired service, though the server keeps the word', async () => {
+      withFailed({ 'svc-a': { word: 'service-unreachable', at: DAY }, 'svc-b': { word: 'service-refused', at: DAY } });
+      await open([svc({ state: 'signed-out' }), svc({ service: 'svc-b', state: 'expired', signedInAt: DAY })]);
+      expect(failedLines()).toEqual([]);
+    });
+
+    it('an answer without the field draws the line exactly as before', async () => {
+      withFailed();
+      await open([svc({ state: 'signed-in', signedInAt: DAY, tools: 2 })]);
+      expect(failedLines()).toEqual([]);
+      expect(document.querySelector('[data-kit-gateway-oauth]')!.textContent).toMatch(/^Gateway, Kit OAuth services \(live\): 0 calls since .*, 0 answered; 1 tool-list fetch failed$/);
+    });
+  });
+
   it("a store answer with no OAuth record draws no OAuth line, and Linear's line as before", async () => {
     await open();
     expect(document.querySelector('[data-kit-gateway-oauth]')).toBeNull();

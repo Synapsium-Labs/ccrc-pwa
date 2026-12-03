@@ -30,7 +30,7 @@ import {
   sourceNameWords,
   kitRefusalText, layerNoticesOf, layerRowsOf, layerSavedWords, partsLine, roleRowWords, seedAppliedWords, seedCountsLine, seedEmptyMajorityWords,
   seedLeftOutLines, seedPartOf, seedRoleLayersHeldLine, sortDriftRows, sourceSavedWords, trustNoticeOf, unmeasuredWords, type KitRead, type LayerRow,
-  KIT_PART_NAMES, gatewayLineOf, gatewayOAuthLineOf,
+  KIT_PART_NAMES, gatewayLineOf, gatewayOAuthLineOf, gatewayCatalogFailedLines,
   SERVICE_WORDS as SW, authorizeUrlOf, checkWords, pasteFinishWords, serviceHomesLine, serviceStateLine, signInNoticeOf, signInRefusalOf, signOutWords, takeSignInParam,
 } from './kitWords';
 import { SECRET_INPUT } from '../lib/secretInput';
@@ -470,6 +470,8 @@ export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDep
   const gatewayLine = kit === null ? null : gatewayLineOf(kit.gateway);
   // Kit W5 (final review I1): the OAuth services' own record, the shadow record the `kit-gateway-oauth` row's Live confirm names.
   const gatewayOAuthLine = kit === null ? null : gatewayOAuthLineOf(kit.gatewayOAuth);
+  // Review 4749 F9b: a failed live tool-list fetch's word, for a service the Services part reads as signed in.
+  const catalogFailedLines = kit === null ? [] : gatewayCatalogFailedLines(kit.gatewayOAuth, services.read?.kind === 'view' ? services.read.view.services : null);
   const driftV = drift.read?.kind === 'view' ? drift.read.view : null;
   const seedV = seed.read?.kind === 'view' ? seed.read.view : null;
   const back = { label: 'Back to Settings', onClick: () => navigate('/settings') };
@@ -527,7 +529,7 @@ export function KitScreen({ stepUpDeps = NO_STEP_UP_DEPS }: { readonly stepUpDep
               <>
                 {gatewayLine !== null && <p className="kit-note" data-kit-gateway>{gatewayLine}</p>}
                 {gatewayOAuthLine !== null && <p className="kit-note" data-kit-gateway-oauth>{gatewayOAuthLine}</p>}
-                <ServicesPart ctx={ctx} read={services.read} reading={services.reading} reread={services.reread} />
+                {catalogFailedLines.map((l) => <p key={l} className="kit-note" data-kit-gateway-oauth-failed>{l}</p>)}                <ServicesPart ctx={ctx} read={services.read} reading={services.reading} reread={services.reread} />
                 {kit.packages.length === 0 ? <p className="kit-note">{W.noPackages}</p> : (
                   <ul className="kit-list">{kit.packages.map((p) => <PackageItem key={p.name} pkg={p} sources={kit.sources} />)}</ul>
                 )}

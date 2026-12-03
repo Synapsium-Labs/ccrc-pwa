@@ -490,6 +490,22 @@ export function gatewayOAuthLineOf(gateway: GatewayRecordView | undefined, now: 
   return gateway === undefined ? null : recordLineOf('Gateway, Kit OAuth services', { live: 'answered', shadow: 'would pass' }, gateway, now);
 }
 
+/** The lines under the second gateway line (review 4749 F9b): one per service whose last live tool-list fetch failed, naming the
+ *  service, the refusal word (shown as the record shows its refusals, the word itself) and when. Only a service the Services part
+ *  reads as signed in is named: the server keeps the word through a sign-out, and a signed-out or expired service's failure is
+ *  not news. Empty when the record holds none, or from a server older than the field. */
+export function gatewayCatalogFailedLines(
+  gateway: GatewayRecordView | undefined, services: readonly SignInService[] | null, now: Date = new Date(),
+): readonly string[] {
+  const failed = gateway?.catalogFailed;
+  if (failed === undefined || services === null) return [];
+  return services.filter((s) => s.state === 'signed-in' && Object.hasOwn(failed, s.service)).map((s) => {
+    const f = failed[s.service]!;
+    const at = resetClock(f.at / 1000, now);
+    return `${s.service}: the last tool-list fetch failed (${f.word})${at === null ? '' : ` at ${at}`}`;
+  });
+}
+
 const GATEWAY_LANES: readonly GatewayRecordRow['lane'][] = ['live', 'shadow'];
 
 /** The gateway record as read off the wire, or null for one this console cannot read (shown as no line, never as an empty record). */
@@ -509,7 +525,16 @@ function gatewayOf(v: unknown): GatewayRecordView | null {
     if ((l['kind'] !== 'fleet' && l['kind'] !== 'hand') || typeof l['id'] !== 'string') return null;
     last.push({ at: r['at'], launch: { kind: l['kind'], id: l['id'] }, service: r['service'], tool: r['tool'], lane: r['lane'], outcome: r['outcome'] });
   }
-  return { counts, last, since: v['since'] };
+  const record: GatewayRecordView = { counts, last, since: v['since'] };
+  // Review 4749 F9b: the last failed live catalog fetch per service. Absent from an older server (absence permits); an entry this
+  // console cannot read is left out, never shown as a failure of no word.
+  const failed = v['catalogFailed'];
+  if (isRecord(failed)) {
+    const entries = Object.entries(failed).flatMap(([service, f]): [string, { word: string; at: number }][] =>
+      (isRecord(f) && typeof f['word'] === 'string' && f['word'] !== '' && typeof f['at'] === 'number' ? [[service, { word: f['word'], at: f['at'] }]] : []));
+    if (entries.length > 0) record.catalogFailed = Object.fromEntries(entries);
+  }
+  return record;
 }
 
 // ─── The answers, read whole or not at all ─────────────────────────────────────────────────────────────────────────────
