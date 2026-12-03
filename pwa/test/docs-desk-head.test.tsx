@@ -9,8 +9,12 @@ import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DocsScreen } from '../src/screens/DocsScreen';
 import { DocsHead } from '../src/docs/DocsHead';
-import { fullHeadFormFor, headLayoutFor } from '../src/docs/docsHeadWords';
-import { DOCS_HEAD_TEXT, fillSentence, shortCommit } from '../src/docs/docsText';
+import {
+  DESK_DETAILS_TEXT, ROW_GITHUB_MOVE_STAGE, ROW_OPEN_MOVE_STAGE, deskDetailsNoteFor, fullHeadFormFor, githubLeavesRowFor, headLayoutFor, rowStagesFor,
+} from '../src/docs/docsHeadWords';
+import { PRINT_ROW_TEXT } from '../src/docs/print/printWords';
+import { PrintControlContext, type PrintControl } from '../src/docs/print/usePrint';
+import { DOCS_HEAD_TEXT, GITHUB_REFUSAL_TEXT, fillSentence, shortCommit } from '../src/docs/docsText';
 import { NEW_TAB_WORDS } from '../src/lib/docTab';
 import type { DocsLoaders } from '../src/docs/failures';
 import { parseMarkdown } from '../src/lib/markdownParse';
@@ -20,7 +24,11 @@ import type { DocsVisit } from '../src/docs/useDocsVisit';
 import { ReaderModeContext, type ReaderModeContextValue } from '../src/docs/useReaderMode';
 import { READER_MODE_OFF } from '../src/docs/reader/readerMode';
 import { READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';
-import { COMMIT_A, COMMIT_B, NO_RANGE_VISIT, SERVED, draftOf, entry, fakeLoaders, fileResponse, holder, okTree, pageAt, treeOk, treeResponse, type FakeLoaders } from './docsFixtures';
+import {
+  COMMIT_A, COMMIT_B, NO_RANGE_VISIT, SERVED, draftOf, entry, fakeLoaders, fileResponse, holder, okTree, pageAt, servingLoader, treeOk,
+  treeResponse,
+  type FakeLoaders,
+} from './docsFixtures';
 import { api } from '../src/lib/api';
 import { COMMENT_TEXT } from '../src/docs/comments/commentWords';
 import { labelInName, shownText } from './labelInName';
@@ -84,6 +92,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
   history.replaceState(null, '', '/');
 });
+
+/** The leaf `a.md` at its committed pin, and a visit over it with the file slot `file` (a head drawn on its own, with no screen). */
+const PIN_A = { kind: 'committed', commit: COMMIT_A, servedRef: SERVED, section: 'specs', path: 'a.md' } as const;
+const visitWith = (file: DocsVisit['file']): DocsVisit => ({
+  tree: { s: 'ok', answer: treeResponse(treeOk()), receivedAt: Date.now() },
+  file, freshness: { s: 'idle' }, updatedTo: null, pendingFragment: null,
+  ...NO_RANGE_VISIT, retryTree: vi.fn(), retryFile: vi.fn(), refreshManual: vi.fn(), fetchFromOrigin: vi.fn(), setFragment: vi.fn(),
+});
+const headWith = (file: DocsVisit['file']): ReactNode => (
+  <DocsHead page={pageAt('/docs/demo/specs/a.md')} visit={visitWith(file)} tree={treeOk()} exportBody={null} />
+);
 
 // The row's stage probe (`useRowStage`, review 1704 F7 and F9; Task C16, D-8139). jsdom lays nothing out, so a probe
 // is counted by its one read of the crumbs' box (`rowFits` reads it once and, finding no box, keeps stage 0), and the
@@ -182,6 +201,185 @@ describe("the row's stage probe (review 1704 F7, F9)", () => {
   });
 });
 
+// Stage 4 (native Docs reader wave 91, item 7): under a coarse pointer alone, View on GitHub leaves the row for the desk Page details
+// panel. jsdom lays nothing out, so the row is crowded by stand-ins: the crumbs have a box, and the page's name reads cut for as long as
+// View on GitHub is in the row (so a row fits once it has left), which is what the probe reads (`rowFits`).
+describe("the row's stage 4: View on GitHub leaves the row for Page details, under a coarse pointer alone (native Docs reader wave 91, item 7)", () => {
+  type Resized = (entries: { readonly contentRect: { readonly width: number } }[]) => void;
+  let resized: Resized | null = null;
+  class FakeResizeObserver {
+    constructor(cb: Resized) { resized = cb; }
+    observe(): void {}
+    disconnect(): void {}
+  }
+  const rect = (w: number, h: number): DOMRect => ({ left: 0, top: 0, right: w, bottom: h, width: w, height: h, x: 0, y: 0, toJSON: () => ({}) });
+  const GITHUB_IN_ROW = `a[aria-label="${DOCS_HEAD_TEXT.github}"]`;
+  /** Crowds the row. `crowded.now` false: the name is whole at once. `reads()`: reads of the crumbs' box, one per `rowFits`. A runaway probe
+   *  ends as a row that is not laid out (after 60 reads), so a loop a case guards against fails its count and never hangs. */
+  function crowdRow(): { readonly crowded: { now: boolean }; readonly reads: () => number } {
+    let reads = 0;
+    const crowded = { now: true };
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (!this.classList.contains('docs-crumbs')) return rect(0, 0);
+      reads += 1;
+      return reads > 60 ? rect(0, 0) : rect(500, 40);
+    });
+    // The name is cut while View on GitHub, its link or its refusal, is in the row.
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+      return crowded.now && this.classList.contains('docs-crumb-here')
+        && this.closest('.docs-head-bar')?.querySelector(`${GITHUB_IN_ROW}, .docs-action-off`) != null ? 100 : 0;
+    });
+    return { crowded, reads: () => reads };
+  }
+  const probe = (width: number): void => { act(() => { resized!([{ contentRect: { width } }]); }); };
+  const githubLinks = (): HTMLElement[] => within(head()).queryAllByRole('link', { name: DOCS_HEAD_TEXT.github, hidden: true });
+  const OK = { s: 'ok', pin: PIN_A, answer: fileResponse('# A\n'), receivedAt: Date.now() } as DocsVisit['file'];
+  const FAILED = { s: 'failed', pin: PIN_A, body: { failure: 'not-found' } } as unknown as DocsVisit['file'];
+  const panelOf = (): HTMLElement => head().querySelector<HTMLElement>(':scope > .docs-more-panel')!;
+  const openPanel = (): HTMLElement => {
+    fireEvent.click(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more }));
+    return panelOf();
+  };
+
+  it('the stages are the order the row tries, by pointer: a fine pointer has four, a coarse pointer a fifth, where GitHub moves', () => {
+    expect(rowStagesFor(false)).toEqual([0, 1, 2, 3]);
+    expect(rowStagesFor(true)).toEqual([0, 1, 2, 3, 4]);
+    expect(ROW_OPEN_MOVE_STAGE).toBe(3);
+    expect(ROW_GITHUB_MOVE_STAGE).toBe(4);
+    expect(rowStagesFor(false).includes(ROW_GITHUB_MOVE_STAGE), 'a fine pointer never reaches the stage that moves GitHub').toBe(false);
+    // The panel's link and the row's own-move mark read one answer (review 4798 F9).
+    expect(githubLeavesRowFor(false)).toBe(false);
+    expect(githubLeavesRowFor(true)).toBe(true);
+    expect(rowStagesFor(true).at(-1), 'a coarse pointer keeps GitHub\'s stage last').toBe(ROW_GITHUB_MOVE_STAGE);
+  });
+
+  it('under a coarse pointer a crowded row moves GitHub into Page details: out of the row, drawn nowhere while the panel is closed, and first in the open panel', () => {
+    atWidth(1280, { coarse: true });
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const layout = crowdRow();
+    render(headWith(OK));
+    const row0 = row();
+    expect(within(row0).getAllByRole('link', { name: DOCS_HEAD_TEXT.github }), 'CONTROL: before the probe, GitHub is in the row').toHaveLength(1);
+    probe(800);
+    expect(within(row0).queryAllByRole('link', { name: DOCS_HEAD_TEXT.github }), 'stage 4: not in the row').toHaveLength(0);
+    expect(row0.querySelector(':scope > .docs-actions')?.lastElementChild, 'Page details stays the row\'s last').toBe(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more }));
+    expect(githubLinks(), 'closed: nowhere in the head').toHaveLength(0);
+    expect([...panelOf().children].filter((c) => !c.classList.contains('docs-comments')).map((c) => c.outerHTML.slice(0, 80)), 'closed: the panel holds the comment root and nothing else').toEqual([]);
+    const panel = openPanel();
+    const links = githubLinks();
+    expect(links, 'open: one link').toHaveLength(1);
+    expect(panel.contains(links[0]!), 'in the panel').toBe(true);
+    expect(links[0]!.textContent, "the compact panel's words, from the one source").toBe(DOCS_HEAD_TEXT.github);
+    expect(links[0]!.classList.contains('docs-action')).toBe(true);
+    expect(panel.firstElementChild?.contains(links[0]!), 'first in the panel, before Print and Layout').toBe(true);
+    // A wider row again: stage 0, GitHub back in the row and gone from the panel.
+    layout.crowded.now = false;
+    probe(1400);
+    expect(within(row0).getAllByRole('link', { name: DOCS_HEAD_TEXT.github }), 'wide again: in the row').toHaveLength(1);
+    expect(githubLinks(), 'wide again: one link in the head').toHaveLength(1);
+  });
+
+  it('a failed leaf\'s open panel at stage 4 holds the GitHub link first and then the sentence that says why there is no Print or Comment (item 6)', () => {
+    atWidth(1280, { coarse: true });
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    crowdRow();
+    render(headWith(FAILED));
+    probe(800);
+    const panel = openPanel();
+    const link = githubLinks()[0]!;
+    const sentence = within(panel).getByText(DESK_DETAILS_TEXT.failed);
+    expect(panel.contains(link)).toBe(true);
+    expect(link.compareDocumentPosition(sentence) & Node.DOCUMENT_POSITION_FOLLOWING, 'GitHub, then the sentence').toBeTruthy();
+    expect(githubLinks(), 'one link').toHaveLength(1);
+  });
+
+  it('under a fine pointer the same crowded row keeps GitHub in the row at its last stage, and Page details holds none', () => {
+    atWidth(1280);
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    crowdRow();
+    render(headWith(OK));
+    probe(800);
+    expect(within(row()).getAllByRole('link', { name: DOCS_HEAD_TEXT.github }), 'in the row').toHaveLength(1);
+    const panel = openPanel();
+    expect(panel.querySelector('a[target="_blank"]'), 'none in the open panel').toBeNull();
+    expect(githubLinks(), 'one link in the head').toHaveLength(1);
+  });
+
+  it("GitHub leaving and joining the row is the stage's own move: the probe is not started again by it (no loop)", async () => {
+    atWidth(1280, { coarse: true });
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const layout = crowdRow();
+    render(headWith(OK));
+    probe(800);
+    await new Promise((r) => setTimeout(r, 0));
+    const settled = layout.reads();
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(layout.reads(), 'no read after the probe settled').toBe(settled);
+    expect(settled, 'one probe: a read for each stage it left').toBeLessThanOrEqual(8);
+    expect(githubLinks(), 'GitHub is at stage 4 still').toHaveLength(0);
+  });
+
+  // Review 4775 F5: every probe walks the stages from 0, so the panel's link unmounts and the row's mounts, then back. The link
+  // rides its own carry (`useFocusCarried`), so a keyboard on the panel's link keeps its place through a probe and a stage move.
+  it('a keyboard on the panel\'s View on GitHub keeps its place through a probe, and follows the link back into the row', () => {
+    atWidth(1280, { coarse: true });
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const layout = crowdRow();
+    render(headWith(OK));
+    probe(800);
+    const panel = openPanel();
+    const link = within(panel).getByRole('link', { name: DOCS_HEAD_TEXT.github });
+    link.focus();
+    expect(document.activeElement).toBe(link);
+    probe(801);
+    const after = within(panelOf()).getByRole('link', { name: DOCS_HEAD_TEXT.github });
+    expect(document.activeElement, 'a probe that ends at stage 4 again: the focus is on the panel\'s link').toBe(after);
+    layout.crowded.now = false;
+    probe(1400);
+    const inRow = within(row()).getByRole('link', { name: DOCS_HEAD_TEXT.github });
+    expect(document.activeElement, 'the stage moves back: the focus follows the link into the row').toBe(inRow);
+  });
+
+  // Review 4775 F7: on a tree GitHub refuses, the fifth stage moves the refusal into the open panel, and the row holds none of it.
+  it('a refused GitHub at stage 4: the refusal reads in the open panel and nowhere in the row', () => {
+    atWidth(1280, { coarse: true });
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    crowdRow();
+    const refused = { ...treeOk(), github: { state: 'none' as const } };
+    render(<DocsHead page={pageAt('/docs/demo/specs/a.md')} visit={visitWith(OK)} tree={refused} exportBody={null} />);
+    const off = fillSentence(DOCS_HEAD_TEXT.githubOff, { reason: GITHUB_REFUSAL_TEXT['no-github-origin'] });
+    expect(within(row()).getAllByText(off), 'CONTROL: before the probe, the refusal is in the row').toHaveLength(1);
+    probe(800);
+    expect(within(row()).queryAllByText(off), 'stage 4: not in the row').toHaveLength(0);
+    const panel = openPanel();
+    expect(within(panel).getAllByText(off), 'in the open panel').toHaveLength(1);
+    expect(within(head()).getAllByText(off), 'once in the head').toHaveLength(1);
+  });
+
+  // Review 4775 F6: the ignore mark is a coarse pointer's alone, where the fifth stage can move GitHub. Under a fine pointer a change
+  // made only of GitHub's own nodes (its link becoming its refusal) starts a probe, as before the fifth stage.
+  it.each([
+    ['a fine pointer', 'starts a probe', false],
+    ['a coarse pointer', 'starts none (CONTROL: the change is GitHub\'s own nodes alone)', true],
+  ])('under %s, a change made only of GitHub\'s own nodes %s', async (_name, _what, coarse) => {
+    atWidth(1280, { coarse });
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const layout = crowdRow();
+    layout.crowded.now = false;
+    const visit = visitWith(OK);
+    const page = pageAt('/docs/demo/specs/a.md');
+    const view = render(<DocsHead page={page} visit={visit} tree={treeOk()} exportBody={null} />);
+    probe(1400);
+    await new Promise((r) => setTimeout(r, 0));
+    const before = layout.reads();
+    view.rerender(<DocsHead page={page} visit={visit} tree={{ ...treeOk(), github: { state: 'none' } }} exportBody={null} />);
+    await new Promise((r) => setTimeout(r, 0));
+    if (coarse) expect(layout.reads()).toBe(before);
+    else expect(layout.reads()).toBeGreaterThan(before);
+  });
+});
+
 describe('which head a desk page draws (desk-nav Part B)', () => {
   it('a leaf without reader commands keeps its width-based head; adoption widens headLayoutFor to three arguments', () => {
     const leaf = pageAt('/docs/demo/specs/a.md');
@@ -257,6 +455,161 @@ describe('the desk head is one row and one dense line (desk-nav Part B)', () => 
     act(() => { navigate('/docs/demo/specs/b.md'); });
     await waitFor(() => expect(head().querySelector(':scope > .docs-more-panel')).toHaveAttribute('hidden'));
     expect(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  describe('a desk Page details with nothing to hold yet says why (native Docs reader wave 91, review 4676 R2)', () => {
+    const openPanel = (): HTMLElement => {
+      fireEvent.click(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more }));
+      return head().querySelector<HTMLElement>(':scope > .docs-more-panel')!;
+    };
+    it.each([
+      ['still loading', { s: 'loading', pin: PIN_A } as DocsVisit['file'], DESK_DETAILS_TEXT.opening],
+      ['failed', { s: 'failed', pin: PIN_A, body: { failure: 'not-found' } } as unknown as DocsVisit['file'], DESK_DETAILS_TEXT.failed],
+      ['unreachable', { s: 'unreachable', pin: PIN_A } as DocsVisit['file'], DESK_DETAILS_TEXT.failed],
+      ['too large', { s: 'too-large', pin: PIN_A, size: 9_000_000, cap: 2_097_152 } as DocsVisit['file'], DESK_DETAILS_TEXT['too-large']],
+    ])('%s: the open panel says one sentence, and the closed panel holds nothing but the comment root', (_name, file, words) => {
+      atWidth(1280);
+      render(headWith(file));
+      const panel = head().querySelector<HTMLElement>(':scope > .docs-more-panel')!;
+      expect(within(panel).queryByText(words), 'closed: the sentence is not mounted').toBeNull();
+      expect([...panel.children].filter((c) => !c.classList.contains('docs-comments')).map((c) => c.outerHTML.slice(0, 80)), 'closed: nothing but the comment root')
+        .toEqual([]);
+      openPanel();
+      expect(within(panel).getByText(words)).toBeTruthy();
+    });
+    it('the words, one plain sentence each', () => {
+      expect(DESK_DETAILS_TEXT).toEqual({
+        opening: 'Still opening. Print and Comment appear when the document is here.',
+        failed: 'This document did not open, so there is nothing to print or comment on.',
+        'too-large': 'This document is too large to show here, so Print and Comment are not offered.',
+        'too-large-print': 'This document is too large to show whole here, so Comment is not offered.',
+      });
+    });
+    // Review 4775 F1: a document read by range (too large for the file route, or a draft pinned by its stat) may still be printed,
+    // by parts. The sentence then never says Print is not offered.
+    it('a document read by range: the sentence names Print only when no print control is drawn', () => {
+      for (const s of ['too-large', 'stat-pinned']) {
+        expect(deskDetailsNoteFor({ s, size: 9_000_000 }, 'markdown', false), `${s}, no Print`).toBe('too-large');
+        expect(deskDetailsNoteFor({ s, size: 9_000_000 }, 'markdown', true), `${s}, Print drawn`).toBe('too-large-print');
+      }
+      expect(deskDetailsNoteFor({ s: 'ok' }, 'markdown', true)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'loading' }, 'markdown', true)).toBe('opening');
+      expect(deskDetailsNoteFor({ s: 'unreachable' }, 'markdown', true)).toBe('failed');
+    });
+    it('a draft read by range with no print control says the too-large sentence in the open panel', () => {
+      atWidth(1280);
+      render(headWith({ s: 'stat-pinned', pin: PIN_A, size: 9_000_000 } as DocsVisit['file']));
+      expect(within(openPanel()).getByText(DESK_DETAILS_TEXT['too-large'])).toBeTruthy();
+    });
+    // A Markdown file over the class cap is shown by parts and publishes a print source (`MarkdownParts`), so the Docs screen hands
+    // the head a print control (`PrintControlContext`). Here the head is given that control as the screen gives it, and draws the
+    // real Print control from it.
+    const PRINT: PrintControl = { offer: 'print', progress: null, disabledWhy: null, note: null, tooLong: null, press: () => {} };
+    it.each([
+      ['too large', { s: 'too-large', pin: PIN_A, size: 9_000_000, cap: 2_097_152 } as DocsVisit['file']],
+      ['a draft read by range', { s: 'stat-pinned', pin: PIN_A, size: 9_000_000 } as DocsVisit['file']],
+    ])('%s, with Print drawn: the open panel says only Comment is not offered, over the real Print control (review 4775 F1)', (_name, file) => {
+      atWidth(1280);
+      render(<PrintControlContext value={PRINT}>{headWith(file)}</PrintControlContext>);
+      const panel = openPanel();
+      const print = within(panel).getByRole('button', { name: PRINT_ROW_TEXT.print });
+      const sentence = within(panel).getByText(DESK_DETAILS_TEXT['too-large-print']);
+      expect(sentence.compareDocumentPosition(print) & Node.DOCUMENT_POSITION_FOLLOWING, 'the sentence, then Print').toBeTruthy();
+      expect(within(panel).queryByText(DESK_DETAILS_TEXT['too-large']), 'never "Print … not offered" over a Print').toBeNull();
+    });
+    // Review 4798 F1 (the coordinator's ruling): no sentence says a document is still opening or too large while the page shows it
+    // whole. A settled page that is not Markdown (an image, a file with no preview) owes none, a PDF the page draws whole owes none,
+    // and a Markdown file over the cap, shown by parts, says only that Comment is not offered under the Print its parts publish.
+    describe('on the real screen, the sentence only where the document is not shown whole (review 4798 F1)', () => {
+      const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 255]);
+      const noSentence = (panel: HTMLElement): void => {
+        for (const words of Object.values(DESK_DETAILS_TEXT)) expect(within(panel).queryByText(words), words).toBeNull();
+      };
+      const listed = async (): Promise<void> => {
+        await waitFor(() => expect(screen.getByRole('button', { name: DOCS_HEAD_TEXT.more })).toBeTruthy());
+      };
+      it('an image leaf, its image drawn: the open panel says nothing of opening', async () => {
+        atWidth(1280);
+        const f = fakeLoaders({ tree: okTree(treeOk({ entries: [entry('specs', 'a.md'), entry('specs', 'pic.png')] })) });
+        f.raster.mockResolvedValue({ s: 'ok', value: { bytes: PNG, mime: 'image/png' } });
+        open('/docs/demo/specs/pic.png', f);
+        await listed();
+        await waitFor(() => expect(f.raster).toHaveBeenCalled());
+        await waitFor(() => expect(document.querySelector('.docs-body img, .docs-leaf img, img')).not.toBeNull());
+        noSentence(openPanel());
+      });
+      it('a file with no preview, its Download drawn: the open panel says nothing of opening', async () => {
+        atWidth(1280);
+        const f = fakeLoaders({ tree: okTree(treeOk({ entries: [entry('specs', 'a.md'), entry('specs', 'data.bin')] })) });
+        open('/docs/demo/specs/data.bin', f);
+        await listed();
+        await waitFor(() => expect(screen.getByText(/No preview/)).toBeTruthy());
+        noSentence(openPanel());
+        expect(f.file, 'nothing more is asked for').not.toHaveBeenCalled();
+      });
+      it('a PDF over the file cap that the page draws whole (under the inline ceiling): the open panel says nothing of size', async () => {
+        atWidth(1280);
+        const size = 3_000_000;
+        const big = entry('specs', 'doc.pdf', { committed: { kind: 'file', blob: '1'.repeat(40), size } });
+        const f = fakeLoaders({ tree: okTree(treeOk({ entries: [entry('specs', 'a.md'), big] })) });
+        const pending = new Promise<never>(() => {});
+        const loaders: DocsLoaders = { ...f.loaders, range: { prepare: () => pending, frame: () => pending } };
+        navigate('/docs/demo/specs/doc.pdf');
+        render(<Routed loaders={loaders} />);
+        await listed();
+        noSentence(openPanel());
+        expect(f.file, 'read by range, not by the file route').not.toHaveBeenCalled();
+      });
+      it("a Markdown file over the cap, shown by parts: the sentence names Comment alone, over the Print its parts publish", async () => {
+        atWidth(1280);
+        const text = '# Big\n\n' + 'word '.repeat(440_000) + '\n';
+        const bytes = new TextEncoder().encode(text) as Uint8Array<ArrayBuffer>;
+        const big = entry('specs', 'big.md', { committed: { kind: 'file', blob: '1'.repeat(40), size: bytes.length } });
+        const f = fakeLoaders({ tree: okTree(treeOk({ entries: [entry('specs', 'a.md'), big] })) });
+        const loaders: DocsLoaders = { ...f.loaders, range: servingLoader(bytes).loader };
+        navigate('/docs/demo/specs/big.md');
+        render(<Routed loaders={loaders} />);
+        await listed();
+        const panel = openPanel();
+        const print = await within(panel).findByRole('button', { name: PRINT_ROW_TEXT.print }, { timeout: 15_000 });
+        const sentence = within(panel).getByText(DESK_DETAILS_TEXT['too-large-print']);
+        expect(sentence.compareDocumentPosition(print) & Node.DOCUMENT_POSITION_FOLLOWING, 'the sentence, then Print').toBeTruthy();
+        expect(within(panel).queryByText(DESK_DETAILS_TEXT['too-large'])).toBeNull();
+      }, 30_000);
+    });
+    it('the decider: a too-large or range slot speaks only where the bytes are over the class cap and not drawn whole (review 4798 F1)', () => {
+      // A draft pinned by its stat and within its class cap is shown whole (Markdown, text) or is a settled page that is not
+      // Markdown: no sentence. A PDF up to the inline ceiling is drawn whole: none either.
+      expect(deskDetailsNoteFor({ s: 'stat-pinned', size: 15 }, 'markdown', false)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'stat-pinned', size: 15 }, 'text', true)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'stat-pinned', size: 15 }, 'html', false)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'too-large', size: 3_000_000 }, 'pdf', true)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'too-large', size: 5_000_000 }, 'pdf', false)).toBe('too-large');
+      expect(deskDetailsNoteFor({ s: 'stat-pinned', size: 3_000_000 }, 'markdown', true)).toBe('too-large-print');
+      // A settled slot with no read (an image, a class with no preview, a link or a nested repository entry): nothing to arrive.
+      expect(deskDetailsNoteFor({ s: 'none' }, 'raster', true)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'none' }, 'other', false)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'none' }, 'markdown', false)).toBeNull();
+      expect(deskDetailsNoteFor({ s: 'changing' }, 'markdown', false)).toBe('opening');
+    });
+    it('the sentence leaves when the document arrives, and the focus stays where it was', () => {
+      atWidth(1280);
+      const view = render(headWith({ s: 'loading', pin: PIN_A }));
+      const panel = openPanel();
+      expect(within(panel).getByText(DESK_DETAILS_TEXT.opening)).toBeTruthy();
+      const button = screen.getByRole('button', { name: DOCS_HEAD_TEXT.more });
+      button.focus();
+      view.rerender(headWith({ s: 'ok', pin: PIN_A, answer: fileResponse('# A\n'), receivedAt: Date.now() }));
+      expect(within(panel).queryByText(DESK_DETAILS_TEXT.opening)).toBeNull();
+      expect(document.activeElement).toBe(button);
+      expect(panel).not.toHaveAttribute('hidden');
+    });
+    it('a document that opened says nothing of the kind', () => {
+      atWidth(1280);
+      render(headWith({ s: 'ok', pin: PIN_A, answer: fileResponse('# A\n'), receivedAt: Date.now() }));
+      const panel = openPanel();
+      for (const words of Object.values(DESK_DETAILS_TEXT)) expect(within(panel).queryByText(words)).toBeNull();
+    });
   });
 
   it("Comment's mount is inside the desk panel and asks who receives it only once the panel is open (SC5.2)", async () => {

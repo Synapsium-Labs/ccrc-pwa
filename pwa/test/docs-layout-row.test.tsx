@@ -320,6 +320,8 @@ describe('the Docs head and the layout rule (X2 P5.1)', () => {
     expect(panel.querySelector('.docs-layout-row'), 'closed: a Layout row in the page').toBeNull();
     expect(panel.querySelectorAll('li').length, 'closed: an artifact row in the page').toBe(0);
     expect(list, 'closed: the artifact list read at mount').not.toHaveBeenCalled();
+    // Whatever child a later change adds (review 4714): a closed panel holds the comment root and nothing else.
+    expect([...panel.children].filter((c) => !c.classList.contains('docs-comments')).map((c) => c.outerHTML.slice(0, 80)), 'closed: a child that is not the comment root').toEqual([]);
     openDeskDetails();
     expect(panel).not.toHaveAttribute('hidden');
     expect(within(panel).getByRole('button', { name: PRINT_ROW_TEXT.print }), 'open: Print').toHaveClass('docs-print');
