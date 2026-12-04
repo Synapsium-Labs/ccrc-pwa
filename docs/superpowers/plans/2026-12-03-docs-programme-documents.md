@@ -401,9 +401,373 @@ in `shared/ledgers.ts`; `server/src/docs/ledgerScan.ts` (`ledgerScan`); `server/
 `no-programme-route`; the rows of `DOCS_FAILURE_HTTP`, `DOCS_FAILURE_RETRY` and `DOCS_FAILURE_SENTENCE`; both copies of
 `DOCS_RING_ROLES`; the census, auth-gate and mask rows.
 
-Tasks (the build's worker writes each in full): 2.1 the L0 vocabulary; 2.2 the path gate and `docTitle`'s move; 2.3 the
-scanner and its step bound; 2.4 the set decision; 2.5 the facts port, read and wiring; 2.6 the route, flight and cache;
-2.7 the failure words' rows; 2.8 the census, ring and mask rows.
+Tasks: 2.0 build 1's review carries and the ledger rule; 2.1 the L0 vocabulary; 2.2 the path gate and `docTitle`'s move;
+2.3 the scanner and its step bound; 2.4 the set decision and the read's order; 2.5 the facts port, read and wiring; 2.6
+the route, flight and cache; 2.7 the failure words' rows and the reader's words; 2.8 the census, ring and mask rows.
+Written in full below (wave 96, run 4889), from `main` at `3cdbe0cf6d`.
+
+### What build 2 measured that the design did not say
+
+- `ROUTES.length` in `auth-gate.test.ts` is 395 on `main`, not 389: it moves to 396. The Docs count, 21, moves to 22, and
+  `box-token-census.test.ts`'s "twenty-one session-gated doors" to twenty-two, as the design says.
+- The failure table is 71 words, 53 ccd and 18 server, as the design says; it moves to 77, 53 and 24.
+- `resolveDocRef` walks all seven sections since build 1, so a link into the programmes folder resolves as a `doc` in
+  `programs`. The set leaves it out by name (N15), in `ledgerReference`, with a case.
+- Wave 88's "first with an address" is `branchHref`'s test in `pwa/src/docs/branchFallback.ts`: a carrier name that
+  parses as a bare ref. The server needs the same rule, so it moves to one L0 predicate, `docsBranchAddressable(name)`,
+  which `branchHref` calls; no behaviour of wave 88 changes.
+- A lookup cut short with no find has no `DocsFailure` word. The lookup's word is `DocsFailure | 'cut'`
+  (`DocsProgrammeLookupWord`): `where` `unmeasured` and `programme-unmeasured`'s `why` carry it. It is a wire word, not a
+  sentence; build 3 gives it words.
+- The facts reach the read through `composeDocs`' options and a fourth argument of `registerDocsReadRoutes`, defaulting to
+  `DOCS_PROGRAMME_FACTS_UNAVAILABLE`, so every existing caller compiles unchanged and `server.ts` changes two lines.
+- The existing goals read answers the same shape for "no row" and "a row with no pin" (measured: `goals show` of a slug
+  with no row answers `ok` with null fields). The no-row count (§1.2) is therefore read once through the server's own
+  `GET /api/runs?closed` listing (every run names its programme), counting the ledgers whose slug no run names, and
+  recorded as a number in the W96 note with that method and its one residual: a programme started with no run yet has a
+  row and no run, so the count is an upper bound.
+
+### Held paths at build 2's plan time (claims read 2026-12-04 05:40 UTC)
+
+| Path | Held by | What build 2 needs there |
+|---|---|---|
+| `shared/ledgers.ts` | another programme's wave | `PROGRAMME_TEMPLATE_SLUG = 'TEMPLATE'` beside `isProgramSlug`, and its comment |
+| `server/src/coord/ledgersStore.ts` | another programme's wave | `programmeDocFacts(db, slug)`, beside `goalsFor` |
+| `server/src/coord/store.ts` | another programme's wave | `CoordStore#programmeDocFacts`, beside `CoordStore#goalsFor` |
+| `server/src/server.ts` | another programme's wave | two lines: the facts function to `composeDocs`, and `docs.programmeFacts` to `registerDocsReadRoutes` |
+| `server/test/auth-gate.test.ts`, `server/test/box-token-census.test.ts` | the same wave as `server.ts` | the counts above and `DOCS_DOORS`' row |
+
+Every other path of this build is claimed by run 4889. For a held path: build what is free first, then send the holder
+alone the exact unified diff against a named `main` and wait for its yes.
+
+### Task 2.0: Build 1's review carries, and the ledger rule
+
+**Files:** `server/test/single-definition/roster-bash.test.ts`; `server/test/single-definition/docs-l0.test.ts`;
+`server/test/docs-headers.test.ts`; `server/test/docs-sections-v3.test.ts`; this plan; the design (§3.2, §3.3's test
+table, §5.5); `docs/superpowers/programs/native-docs-reader/w95-programme-docs-build-1.md`; the new W96 note.
+
+- **The ledger rule (the coordinator's ruling, 2026-12-03; carried item 1).**
+  - (a) The guard `the program ledger is parsed by nothing` becomes `the program ledger is read for no coordination
+    state`. Its header comment states the narrowed rule: a ledger is never read for coordination state; the Docs reader
+    may show it and read its links to build a reading list for a person. Its count is made true (four non-comment
+    mentions), and "never a value it reads back off disk" is said of the three coordination entries only.
+  - F4 with it: `ALLOWED_NON_COMMENT` becomes `[file, line]` pairs, each matched only in its own file
+    (`server/src/coord/db.ts` twice, `shared/api.ts`, `shared/docs.ts`), so the same line in any other file is a violation.
+  - F4 also: `docs-l0`'s literal table gains a row `programmes folder`, fingerprint `` /(['"`])docs\/superpowers\/programs\1/ ``,
+    holders `['shared/docs.ts']`, with its planted copy and near miss (a comment, and `ledgerPath`'s template, which is
+    followed by `/`).
+  - (b) A new guard beside it, `no coordination file reads the Docs reader's ledger list`: every file the ring-context map
+    (`server/test/rings/ringContextMap.ts`) places in C5, in `server/src` and `pwa/src`, is read comment-stripped, and none
+    may import `docs/ledgerScan`, `docs/programmeSet` or `docs/programmeList`, name `ledgerScan`, `programmeDocSet`,
+    `ledgerReference`, `programmeKeyDocs` or any type whose name starts `DocsProgramme` except the facts port's input
+    (`DocsProgrammeFactsAnswer`, which the coordination side answers), or call `docsApi.programme` or `.docs.programme(`.
+    A CONTROL plants each shape in a copy of one live C5 file's text and expects it red.
+    **Ruled in the go (2026-12-04):** the server's C5 files never, as above. The reader's C5 files are refused unless the
+    file is in the guard's own display list, `LEDGER_LIST_DISPLAY_FILES`, each entry a `[file, reason]` pair matched only in
+    its own file. The list is EMPTY in this build; the wave that builds the programme card's documents section adds its one
+    file. The guard's comment says what an entry means: the file may show the list and may not decide anything from it.
+    Cases: an unlisted reader C5 file that calls the read, or names the helper, is red; a planted entry admits that one file
+    and no other.
+  - (c) One dated line in the design's §5.5: the narrowed rule, naming both guards, and in one clause that the programme
+    card may show the list and no coordination file decides from it.
+  - (d) The pull request text gets the paragraph (which rule, what changed beside it, why).
+- **F3:** a case in `docs-sections-v3.test.ts`: an existing waiting item whose text links a ledger by a code-host link
+  is drawn as plain text, and a bare ledger path as a Docs reader link, through `ledgerLinks`/`docsLinks` as they are; the
+  note records it, with what the page says on a box without `docs-sections-v3` (the reader's `unsupported` failure view
+  for a `programs` path, which the case reads from `DOCS_FAILURE_SENTENCE`).
+- **F11:** one spec sentence in §3.2 (a symlinked or unreadable programmes folder fails the whole seven-section listing,
+  the six older sections' contract) and one case in `docs-sections-v3.test.ts` driving the real ccd in a fixture home with
+  `programs` a symlink, with and without `--sections v3`.
+- **F1:** the plan's note name (`w95-programme-docs-build-1.md`) and the blank line inside the mutation table. **F2:** the
+  design's §3.3 test table regenerated from build 1's diff (34 paths). **F5:** the note's M1 row reads `10 (2 new), 5 (1
+  new), 2 (1 new)`. **F6:** the plan's M4 row expects `ccd-archive` and `ccd-docs-index`. **F7:** the note's M14 row reads
+  routes 6, pairing 4. **F8:** the plan's and note's M5 rows name `ccrc-doctor-exposure` too. Each figure I rewrite is
+  re-measured at build 2's base before it is written.
+- **F9:** `expectDocsUntouched` in `docs-headers.test.ts` reads the index cache under both `base` and `v3`.
+- **F10:** one sentence in the W96 note: no case feeds the server's argv into the real fleet script, true of every Docs
+  verb; none is built.
+- A Later line in this plan for the doctor warning's tail; the W95 note's loose "17 and 31" becomes "17 source files and
+  34 test files (31 suites and three helpers)".
+
+**Mutation rows:** W96-M1 (the program-ledger guard matches an entry in any file again), W96-M2 (a C5 file imports
+`docs/programmeSet`), W96-M3 (the `programmes folder` fingerprint row removed: a planted second copy passes), W96-M23
+(the display list ignored: every reader C5 file admitted, so an unlisted file calling the read passes).
+
+### Task 2.1: The L0 vocabulary
+
+**Files:** `shared/docs.ts`; `server/test/docs-shared.test.ts`.
+
+**Interfaces produced** (in `shared/docs.ts`, each runtime list derived from its type in the house idiom, `_MAP` then
+`Object.keys`):
+- Caps, each its own literal: `DOCS_PROGRAMME_LEDGER_MAX_BYTES = 2097152`, `DOCS_PROGRAMME_MAX_LINKS = 5000`,
+  `DOCS_PROGRAMME_MAX_ENTRIES = 500`, `DOCS_PROGRAMME_MAX_KEY = 50`, `DOCS_PROGRAMME_MAX_LOOKUPS = 8`,
+  `DOCS_PROGRAMME_TITLE_MAX_CHARS = 200`.
+- The six words in `DOCS_FAILURES`, all `'server'`, in a group of their own after the sign-in pair: `bad-programme`,
+  `no-such-programme`, `no-ledger`, `programme-elsewhere`, `ledger-too-large`, `programme-unmeasured`. Their
+  `DOCS_FAILURE_RETRY` rows: `none`, `manual`, `manual`, `none`, `none`, `auto`. `DocsFailureContext` gains `project?:
+  string` (`programme-elsewhere`), and its comment names `why` for `no-ledger` and `programme-unmeasured`, `branch` for
+  `no-ledger` `branch`, and `size`, `cap` for `ledger-too-large`.
+- `DocsOnDefault = 'yes' | 'no' | 'unmeasured'`; `DocsProgrammeLookupWord = DocsFailure | 'cut'`;
+  `DocsProgrammeWhere = { word: 'list-ref' } | { word: 'default' } | { word: 'unchecked' } | { word: 'branch'; branch:
+  string } | { word: 'default-carries' } | { word: 'nowhere' } | { word: 'unmeasured'; cause: DocsProgrammeLookupWord }`
+  with `DOCS_PROGRAMME_WHERE_WORDS` in that order (the §5.2 order).
+- `DocsProgrammeEntry { section; path; title: string | null; titleFrom: 'link' | 'file'; key: boolean; keyRank: number |
+  null; where: DocsProgrammeWhere; onDefault: DocsOnDefault }`.
+- `DocsProgrammeFacts = 'not-asked' | 'recorded' | 'unrecorded' | 'unreadable' | 'unavailable'`;
+  `DocsProgrammeKeyFrom = 'heading' | 'fallback' | 'none' | 'unmeasured'`; `DocsProgrammePin = 'not-needed' | 'used' |
+  'none' | 'refused' | 'unmeasured'`; `DocsProgrammeDropWord = 'bad-section' | 'bad-path'`.
+- `DocsProgrammeOk { project; slug; facts; ledger: { path; served; commit; draft: boolean; onDefault: DocsOnDefault };
+  keyFrom; pin; groups: { group: string; entries: DocsProgrammeEntry[] }[]; count: number; listed: number; bounded: {
+  references: boolean; entries: boolean; lookups: number }; dropped: Partial<Record<DocsProgrammeDropWord, number>> }`, and
+  `DocsProgrammeResponse { ok: true; programme: DocsProgrammeOk; cacheAgeMs: number | null }`.
+- The facts port's answer, `DocsProgrammeFactsAnswer = { state: 'recorded'; homeProject: string | null; specPath: string
+  | null } | { state: 'unrecorded' } | { state: 'unreadable' } | { state: 'unavailable' }`, and its default
+  `DOCS_PROGRAMME_FACTS_UNAVAILABLE` (frozen `{ state: 'unavailable' }`), as `DOCS_SETTINGS_UNAVAILABLE` is the
+  settings port's.
+- `docsApi.programme(project, slug, ref: DocsRefSpec | null)`: `/api/docs/<project>/programme?slug=<slug>[&ref=<ref>]`,
+  keys in that order.
+
+- [ ] **Step 1: Failing cases** in `docs-shared.test.ts`: the failure table is 77 words, 53 ccd and 24 server; each new
+  word is `'server'` with its retry class; each cap's value; each runtime list equals its type's members in order;
+  `docsApi.programme` with and without a ref, and a slug and project that need encoding.
+- [ ] **Step 2:** Add them. Run `docs-shared` and the type checks of `server` and `pwa` (the exhaustive tables are red
+  until 2.7: Steps 1 to 2 of 2.7 land in the same commit). Expected: PASS.
+- [ ] **Step 3: Commit** `feat(docs): the programme read's vocabulary, caps and six words (W96 2.1)`.
+
+### Task 2.2: The path gate, `docTitle`'s move, and the addressable branch
+
+**Files:** `shared/docs.ts`; `server/src/docs/policy.ts` (the where parser); `pwa/src/docs/docsTree.ts`,
+`pwa/src/docs/DocsTreeView.tsx`; `pwa/src/docs/branchFallback.ts`; `shared/ledgers.ts` (held). Tests:
+`server/test/docs-shared.test.ts`, `server/test/docs-policy.test.ts`, `pwa/test/docs-tree.test.ts`,
+`pwa/test/docs-branch-fallback.test.ts`.
+
+**Interfaces produced:**
+- `docsLookupPlace(section: string, path: string): { ok: true; section: DocSectionSlug; path: string } | { ok: false;
+  why: DocsProgrammeDropWord }`: `isDocsSection` (else `bad-section`), `isDocsRelPath` and no leading `-` (else
+  `bad-path`). The where parser calls it in place of its own leading-dash check; its answers are unchanged (a dash path
+  is `bad-path`, as today).
+- `isListedDocument(path: string): boolean`: `contentClass(path)` is `markdown` or `html`.
+- `docTitle(name)`, moved unchanged to `shared/docs.ts`; `docsTree.ts` no longer defines it and `DocsTreeView.tsx`
+  imports it from L0, so the server's "newest plan" and the reader's date label are one rule.
+- `docsBranchAddressable(name: string): boolean`: `parseDocsRef(name)?.kind === 'bare'`; `branchHref` calls it.
+- `PROGRAMME_TEMPLATE_SLUG = 'TEMPLATE'` in `shared/ledgers.ts`, beside `isProgramSlug` (held: a peer packet).
+
+- [ ] **Step 1: Failing cases:** `docsLookupPlace` admits `specs`/`a.md`, refuses an unknown section, `../x.md`, `a//b.md`
+  and `-x.md`, and never throws on any string (a table of hostile inputs); `isListedDocument` for `x.MD`, `y.htm`,
+  `z.markdown`, `w.png`, `v`; the where parse of `-x.md` stays `bad-path` and of `programs`/`a.md` stays ok; `docTitle`'s
+  existing cases now import from L0, plus a case that `docsTree.ts` exports no `docTitle`; `docsBranchAddressable` on a
+  bare name, a qualified name and `HEAD`; wave 88's decision cases unchanged.
+- [ ] **Step 2:** Build it. Run the four files and the pwa type check. Expected: PASS.
+- [ ] **Step 3: Commit**, as moves with no behaviour change, each its own commit (ruled in the go): first `docTitle`'s move
+  (its existing cases change only their import); then the where parser calling `docsLookupPlace` (`docs-policy`'s existing
+  where cases untouched, green before and after); then `refactor(docs): one path gate, one addressable-branch rule (W96
+  2.2)` for the rest.
+
+**Mutation rows:** W96-M4 (the where parser stops calling `docsLookupPlace`, with its dash check removed: a `-x.md`
+where ask reaches the reader), W96-M5 (`docsLookupPlace` admits a leading `-`).
+
+### Task 2.3: The scanner and its step bound
+
+**Files:** new `server/src/docs/ledgerScan.ts` (L1, imports nothing); new `server/test/docs-ledger-scan.test.ts`.
+
+**Interfaces produced:**
+- `LedgerRawRef = { form: 'link'; target: string; text: string; key: boolean } | { form: 'span'; target: string; key:
+  boolean }`: a link's target as written and its cleaned text (markup and controls dropped, whitespace collapsed, cut to
+  `titleMax` with an ellipsis), or a span already turned into a target relative to the ledger's folder (`../../../` and
+  the encoded segments). `key` is true when the reference sits in a list item of the key section.
+- `LedgerScanOptions { maxRefs: number; titleMax: number; folders: readonly string[] }`: the six section folders a span
+  may start with, handed in by the caller, since the scanner imports nothing.
+- `LedgerScan { refs: LedgerRawRef[]; keyHeading: boolean; capped: boolean; steps: number }`.
+- `ledgerScan(lines: readonly string[], opts: LedgerScanOptions): LedgerScan`: the grammar of the design's §5.4 table,
+  one state (fence, comment, indented code, none), spans first on each line, then links; the first top-level
+  `## Key documents` opens the key section, ended by the next level-one or level-two heading; `capped` when it stopped at
+  `maxRefs` references (links, and spans that pass the span test, before duplicates collapse). `steps` counts every read
+  of one character by one pass, as §5.4's bound defines it.
+
+- [ ] **Step 1: Failing cases** (`docs-ledger-scan.test.ts`): §5.4's span table, every row named there, each a pinned
+  case; the review's added case `` <!-- `x --> `path` `` expecting one reference; the step bound (at most 9 steps per
+  character plus 2 per line) on every input of §5.4's table, the every-pass row included, each built at 2 MiB in the test;
+  linearity: each hostile input's steps at 2 MiB at most 2.1 times its steps at 1 MiB; the reference cap stops at
+  `maxRefs` with `capped`.
+- [ ] **Step 2:** Build it. Run the file. Expected: PASS. Record the steps per character of each input in the note.
+- [ ] **Step 3: Commit** `feat(docs): a bounded ledger scanner (W96 2.3)`.
+
+**Mutation rows:** W96-M6 (a fence opener ignored: a span inside a fence counts), W96-M7 (the comment state ignored),
+W96-M8 (the link pass steps back to re-read a target: the step bound goes red), W96-M9 (the key section not ended by a
+level-one heading).
+
+### Task 2.4: The set decision and the read's order
+
+**Files:** new `server/src/docs/programmeSet.ts` (L1, imports only `../../../shared/`); new
+`server/test/docs-programme-set.test.ts`.
+
+**Interfaces produced:**
+- `ledgerReference(slug: string, ref: LedgerRawRef): { ok: true; section: DocSectionSlug; path: string; text: string |
+  null } | { ok: false; dropped: DocsProgrammeDropWord } | null`: `resolveDocRef({ section: 'programs', path: slug +
+  '.md' }, target)`; only a `doc` answer in a section other than `programs` (N15) whose path passes `isListedDocument`
+  counts (else `null`, not counted); then `docsLookupPlace` (a refusal is `dropped`). The fragment is dropped.
+- `ProgrammeSetInput { slug; refs: LedgerScan; view: { entries: DocsEntry[]; drafts: DraftsFacts; mode: EntryMode };
+  defaultListing: DocsEntry[] | 'unmeasured'; pin: { specPath: string } | 'not-needed-yet' | 'unmeasured' | 'none' }`.
+- `programmeDocSet(input): ProgrammeDocSet`, where `ProgrammeDocSet = { pinNeeded: boolean; entries:
+  ProgrammeSetEntry[]; count: number; keyFrom: DocsProgrammeKeyFrom; pin: DocsProgrammePin; dropped; bounded: {
+  references: boolean; entries: boolean } }` and `ProgrammeSetEntry` is a `DocsProgrammeEntry` whose `where` is either
+  decided (`list-ref`, `default`, or `unmeasured` with the default listing's failure under `?ref=`) or `absent` (a lookup
+  is owed). The rules of §1.3 and §5.4 "The set, as a pure decision": the ledger and the task notes from the view (by
+  `entryView`); references collapsed by path, the first link's text winning; key entries from the heading (first 50
+  marked), else the pin (a `specs` path made `{ section: 'specs', path }`, gated; `refused` when it fails) and the newest
+  referenced plan by `docTitle`'s date; groups by `DOC_SECTION_WORDS`' rank, key rows first in key order, then the order
+  column, the ledger first in Notes; cut to `DOCS_PROGRAMME_MAX_ENTRIES`, key entries first; `onDefault` from the default
+  listing.
+- `programmeLookupFind(where: DocsWhereOk): { kind: 'default-carries' } | { kind: 'branch'; branch: string } | { kind:
+  'none' } | { kind: 'cut' }`: `default-carries` when the default carries it or `skipped` says so; else the first carrier
+  `docsBranchAddressable` admits, even when `bounded`; else `cut` when `bounded`, `none` when not.
+- `programmeLookups(set, inView: string | null): { section; path }[]`: the absent entries to look up, key first, at most
+  `DOCS_PROGRAMME_MAX_LOOKUPS`; the rest become `unchecked`.
+- `programmeLedgerStep(...)`: §4.3 rows 1 to 5 and the size check, first match from the top, from the view's listing,
+  the default listing and the ledger's entry: `{ kind: 'refuse'; body }` (row 1's word passed through, `ledger-too-large`
+  with `size` and `cap`, row 3 `programme-unmeasured` `stat-pin`, row 4 `no-ledger` `opens-none`, row 5 `no-ledger`
+  `default-has`), `{ kind: 'show'; pin: DocFilePin; blob: string | null }`, or `{ kind: 'lookup' }`.
+- `programmeNoLedgerAnswer(lookup, facts, project, inView: string | null)`: rows 6 to 12, in order; a measured, uncut
+  `none` alone reaches the facts; `programme-elsewhere` carries `project`; row 6's branch that is the ref in view is still
+  `no-ledger` `branch` (the reader decides the words; no answer redirects to the ref in view).
+- `programmeAnswer(set, lookups, ledger, facts, project, slug, inView)`: the `DocsProgrammeOk`, each absent entry's `where`
+  from its lookup (`branch`, `default-carries` with `onDefault` `yes`, `nowhere`, or `unmeasured` with its word),
+  `bounded.lookups` the count left `unchecked`.
+
+- [ ] **Step 1: Failing cases** (`docs-programme-set.test.ts`, all values, no I/O): every rule of §1.3 as a case; §5.4's
+  span table through `ledgerReference` (a whole path, a link into `programs`, a `repo` path, an external link, `x.MD` and
+  `y.htm`, `%20`, `..`, a leading `-` dropped and counted); every row of §4.3 in order, each failure word apart; each
+  `where` word in its order, a find over a cut included; each `onDefault` word, a failed default listing under `?ref=`
+  included (carried item 3: the absent entries take that listing's word and no lookup is made); both views through
+  `entryView`, a deleted, a stat-pinned and an unopenable draft ledger included; the lookup bound (nine absent entries,
+  two key: the two key ones and six others looked up, one `unchecked`); the template's name; carried item 2 (the default
+  listing's `'unmeasured'` arm, and `onDefault` `yes` from a `default-carries` lookup).
+- [ ] **Step 2:** Build it. Run the file. Expected: PASS.
+- [ ] **Step 3: Commit** `feat(docs): the programme set and the read's first-match order (W96 2.4)`.
+
+**Mutation rows:** W96-M10 (a link into `programs` counted), W96-M11 (`docsLookupPlace` not asked of an entry), W96-M12
+(the pin applied for a row whose home is another project), W96-M13 (the facts asked before a lookup measured `none`),
+W96-M14 (a cut lookup read as `nowhere`), W96-M15 (non-key entries looked up before key ones).
+
+### Task 2.5: The facts port, its read and its wiring
+
+**Files:** `server/src/docs/ports.ts`; `server/src/coord/ledgersStore.ts` (held); `server/src/coord/store.ts` (held);
+`server/src/docs/routes.ts` (`composeDocs`); `server/src/server.ts` (held); new `server/test/docs-programme-facts.test.ts`.
+
+**Interfaces produced:**
+- `DocsProgrammeFacts { read(slug: string): DocsProgrammeFactsAnswer }` in `ports.ts`, type-only, declared by its consumer.
+- `programmeDocFacts(db: DatabaseSync, slug: string): DocsProgrammeFactsAnswer` in `ledgersStore.ts`: one `SELECT
+  homeProject, specPath FROM programs WHERE slug = ?`; no row is `unrecorded`, a row is `recorded` with its two columns as
+  read (a null home stays null); a throw is `unreadable`. `CoordStore#programmeDocFacts(slug)` delegates to it, beside
+  `CoordStore#goalsFor` (carried item 5).
+- `DocsComposeOptions.programmeFacts?: DocsProgrammeFacts`; `DocsComposition.programmeFacts`, defaulting to a reader of
+  `DOCS_PROGRAMME_FACTS_UNAVAILABLE`; `server.ts` passes `{ read: (slug) => docsCoord.programmeDocFacts(slug) }` when it
+  has a store, and hands `docs.programmeFacts` to `registerDocsReadRoutes`.
+
+- [ ] **Step 1: Failing cases** (`docs-programme-facts.test.ts`, a fixture `coord.db` through `openCoordDb`): a row with a
+  home and a pin; a row with a null home; no row; a closed database is `unreadable`; the composition with no facts
+  answers `unavailable`.
+- [ ] **Step 2:** Build it (the held halves after the holders' yes). Run the file and the server type check. PASS.
+- [ ] **Step 3: Commit** `feat(docs): the programme facts port, read and wiring (W96 2.5)`.
+
+**Mutation row:** W96-M16 (no row read as `recorded` with nulls: the no-row answer folds into "a row with no home").
+
+### Task 2.6: The route, its flight and its cache
+
+**Files:** `server/src/docs/policy.ts`; `server/src/docs/cache.ts`; `server/src/docs/routes.ts`; new
+`server/test/docs-programme-route.test.ts`; `server/test/docs-policy.test.ts`, `server/test/docs-cache.test.ts`,
+`server/test/docs-routes.test.ts`.
+
+**Stated before the code (Global Constraints):** gate class session-gated when sign-in is armed, no box token, not EXEMPT;
+census row in `DOCS_DOORS`; mask row exempt, by the Docs reads' reason (§5.1). No second route, verb or dependency.
+
+**Interfaces produced:**
+- `policy.ts`: `DocsApiRoute` gains `'programme'`, its keys `['slug', 'ref']`, and `DocsApiRequest` the arm `{ route:
+  'programme'; slug: string; ref: DocsRefSpec | null }` (`bad-programme` for a slug that fails `isProgramSlug`, is
+  `PROGRAMME_TEMPLATE_SLUG` or starts with `-`; `bad-ref`); `docsProgrammeFlightKey(node, project, slug, ref, gen)`;
+  `docsProgrammeCacheable(answer)` (no lookup, facts read or default listing left unmeasured); `DOCS_PROGRAMME_CACHE_MS =
+  30000`, `DOCS_PROGRAMME_CACHE_ENTRIES = 64`, `DOCS_PROGRAMME_SCAN_MEMO = 16`, beside the where cache's.
+- `cache.ts`: `caches.programme` (keyed by the flight key, as the where cache is) and `caches.ledgerScans` (by blob, LRU of
+  16).
+- `routes.ts`: the where route's body moves into `readWhere(reader, at, src, section, path, signal)` (its flight, lane
+  booking and cache, unchanged), which the where route and the programme read both call; the route
+  `GET /api/docs/:project/programme`, beside `/where`: parse, `capSupported` of `docs-sections-v3` through the lanes
+  (`sectionsAsk() === 'v3'`, else `unsupported`, and `caps-unknown` from the adapter's own word), the cache, then one
+  flight joining: the view's listing (`readTree`), under `?ref=` the default listing too, `programmeLedgerStep`, the show
+  of the ledger by its pin (booked on the read lane at the show plan, believed as the file route believes it), the split
+  by `sourceLines`, the scan (memoised by blob in the default view), `programmeDocSet`, the facts when `pinNeeded`, the
+  set again with the pin, the lookups through `readWhere` (issued together), and `programmeAnswer`; with no ledger, the
+  ledger's own lookup and `programmeNoLedgerAnswer`. Decides nothing itself.
+
+- [ ] **Step 1: Failing cases** (`docs-programme-route.test.ts`, a recording reader, no ccd): the parse (unknown key,
+  repeated key, `TEMPLATE`, `-x`, a bad ref); a box without `docs-sections-v3` answers `unsupported` with zero execs; one
+  case per row of §4.3 through the route; the worst case books at most 11 lane jobs (two listings, one show, eight
+  lookups); the ledger's own lookup does not count against the eight; a second request inside 30 s is a cache hit, a
+  Refresh's generation retires it, and an answer with an unmeasured part is not cached; the scan memo reads one blob once;
+  a draft ledger is not memoised; the where route's existing cases (`docs-routes`) stay green after `readWhere`.
+- [ ] **Step 2:** Build it. Run the four files. Expected: PASS.
+- [ ] **Step 3: Commit**, in two (ruled in the go): first `readWhere` lifted out of the where route with no behaviour
+  change (`docs-routes`' where cases untouched, green before and after); then `feat(docs): the programme read, GET
+  /api/docs/:project/programme (W96 2.6)`.
+
+**Mutation rows:** W96-M17 (the read made without `docs-sections-v3`), W96-M18 (an unmeasured answer cached), W96-M19
+(the slug left out of the flight key), W96-M20 (a lookup made outside `readWhere`, so it skips the where cache).
+
+### Task 2.7: The failure words' rows and the reader's words
+
+**Files:** `server/src/docs/policy.ts` (`DOCS_FAILURE_HTTP`); `pwa/src/docs/docsText.ts` (`DOCS_FAILURE_SENTENCE`, its
+fallbacks); `pwa/src/lib/api.ts` (`docs.programme`); `pwa/src/docs/failures.ts` (the loader type); new
+`pwa/src/docs/programmeList.ts`; `pwa/test/docs-failures.test.tsx`, new `pwa/test/docs-programme-list.test.ts`,
+`pwa/test/docs-api.test.ts`, `server/test/docs-policy.test.ts`.
+
+- `DOCS_FAILURE_HTTP`: 400, 404, 404, 409, 413, 503 (§5.3).
+- `DOCS_FAILURE_SENTENCE`: §5.3's six base sentences; `{project}` and `{size}` fall back as today's do.
+- `docs.programme(project, slug, ref)` in `pwa/src/lib/api.ts`, through `read` with `['programme']`, beside `where`, and
+  its loader type beside `DocsWhereLoader`.
+- `programmeList.ts` (L1): `ProgrammeWord = DocsFailure | 'no-programme-route'`; the §4.3 arm sentences keyed by word and
+  `why` (`stat-pin`, `opens-none`, `default-has`, `branch`, `default-carries` in the default view and under a branch
+  view, `none`, `facts`, the lookup's words), and `no-programme-route`'s sentence; an unknown `why` reads the base
+  sentence. Only the sentences: `programmePageOf` and the rows' words are build 3's.
+
+- [ ] **Step 1: Failing cases:** each new word's status; a sentence row per word (the existing case picks them up); each
+  arm's sentence exactly as §4.3 writes it; an unknown `why`; a 404 `not-found` from a server with no route resolves to
+  `no-programme-route`; the client's URL.
+- [ ] **Step 2:** Build it. Run the four files and the pwa type check. Expected: PASS.
+- [ ] **Step 3: Commit** `feat(docs): the programme read's words and the client call (W96 2.7)`.
+
+**Mutation row:** W96-M21 (`no-programme-route` folded into `no-docs-route`).
+
+### Task 2.8: The census, ring and mask rows
+
+**Files:** `server/test/box-token-census.test.ts` (held), `server/test/auth-gate.test.ts` (held),
+`server/test/single-definition/docs-ring.test.ts`, `server/test/rings/ring.ts`, `server/test/secret-mask.test.ts`.
+
+- `DOCS_DOORS` gains `GET /api/docs/:project/programme`; "twenty-one" becomes "twenty-two" where it counts the docs doors.
+- `auth-gate`: the Docs count 22, `ROUTES.length` 396, with a note line.
+- `DOCS_RING_ROLES` gains `'ledgerScan.ts': 'L1'` and `'programmeSet.ts': 'L1'` in both copies, and `DOCS_RING_FLOOR`
+  the two names.
+- `secret-mask`: the exempt row `'/api/docs/:project/programme'` with §5.1's reason.
+
+- [ ] **Step 1:** The rows; run the five files. Expected: PASS (each red before its row, measured).
+- [ ] **Step 2: Commit** `test(docs): the programme read's census, ring and mask rows (W96 2.8)`.
+
+**Mutation row:** W96-M22 (`programmeSet.ts` imports a server file: the docs ring's L1 rule goes red).
+
+### Build 2's test files (planned)
+
+- Server, new (4): `docs-ledger-scan`, `docs-programme-set`, `docs-programme-facts`, `docs-programme-route`.
+- Server, edited (11): `docs-shared`, `docs-policy`, `docs-cache`, `docs-routes`, `docs-headers`, `docs-sections-v3`,
+  `secret-mask`, `single-definition/docs-ring`, `rings/ring.ts`, `single-definition/roster-bash`,
+  `single-definition/docs-l0`; held (2): `auth-gate`, `box-token-census`.
+- Reader, new (1): `docs-programme-list`; edited (4): `docs-failures`, `docs-tree`, `docs-api`, `docs-branch-fallback`.
+- Read and expected green unedited: `rings/outward-edges`, `rings/totality`, `rings/wire-totality`, `docs-parity`,
+  `verb-gate`, `docs-where-word`, `docs-branch-fallback-screen`. Any that goes red joins the list, and the note says why.
+
+### Build 2's hand-over
+
+Through `ccrc test`, two workers, one file at a time: every changed or new test file and the type checks of `server` and
+`pwa`. Then one fetch, the mail check, the merge probe against `origin/HEAD`, one push, the draft pull request, and
+`pr-open` to the coordinator; `wave-done` after the full run on the tip.
 
 **Carried items (named, not built here):**
 - **The program-ledger guard's rule is narrowed on purpose (the coordinator's ruling, 2026-12-03, on build 1's report).**
@@ -454,8 +818,11 @@ desktop polish coordinator with §7's interface and the line that the operator's
 
 Tasks: 4.1 `programmeKeyDocs` and its cases; 4.2 the hand-over note.
 
-**Carried item:** the helper hands the card `where`, not `onDefault`: the card asks in the default view only, where the
-two carry the same information; the note says so (review 4834, L1-4).
+**Carried items:**
+- The helper hands the card `where`, not `onDefault`: the card asks in the default view only, where the two carry the same
+  information; the note says so (review 4834, L1-4).
+- The hand-over note tells the card's builder to add the card's file to `LEDGER_LIST_DISPLAY_FILES`, the display list of
+  the guard `no coordination file reads the Docs reader's ledger list`, with its one-line reason (ruled in build 2's go).
 
 ## Later
 
