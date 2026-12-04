@@ -5,12 +5,12 @@
 // (`_route_holddown_holds`, which writes nothing), and never inside `_route_restore`, so the stale-intent clear is never
 // held. The settle's own cases (what `_spawn_start` composes) are in `ccd-route-degrade.test.ts`.
 //
-// ccd's clock is a fixture seam here: `_now_s_to` answers `$NOW`, and the stamp's mtime is set with `touch -d @<epoch>`.
+// ccd's clock is a fixture seam here: `_now_s_to` answers `$NOW`, and the stamp's mtime is set with `touchAtSh` (D-9359).
 // FIXTURE HOME ONLY (`makeCcdHarness`).
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeCcdHarness, type CcdHarness } from './ccdWsHelpers.js';
+import { makeCcdHarness, touchAtSh, type CcdHarness } from './ccdWsHelpers.js';
 import { eventsOf } from './lifecycleHelpers.js';
 import { LEAST_AGE_MS } from '../../shared/continuity.js';
 
@@ -26,7 +26,7 @@ const CLOCK = `_now_s_to() { printf -v "$1" '%s' ${NOW}; };`;
 /** A row with a profile (or none) and a `degraded=opus` stamp whose mtime is `NOW - ageS`. */
 const row = (profile: string | null, ageS: number): void => {
   h.sh(`_reg_set ${ID} class fable; _reg_set ${ID} degraded opus${profile ? `; _reg_set ${ID} profile ${profile}` : ''}`);
-  h.sh(`touch -d @${NOW - ageS} "$REG/${ID}.degraded"`);
+  h.sh(touchAtSh(NOW - ageS, `"$REG/${ID}.degraded"`));
 };
 const holds = (pre = CLOCK): number => Number(h.sh(`${pre} _route_holddown_holds ${ID}; echo "rc=$?"`).match(/rc=(\d+)$/)![1]);
 const settle = (pre = CLOCK): number => Number(h.sh(`${pre} _route_holddown_settle ${ID} opus; echo "rc=$?"`).match(/rc=(\d+)$/)![1]);
@@ -53,8 +53,8 @@ describe('_route_holddown_holds: the decider, which writes nothing', () => {
 
   it('the boundary: 3,599 s holds, 3,600 s and 3,601 s restore', () => {
     row('coordinator', 3599); expect(holds()).toBe(0);
-    h.sh(`touch -d @${NOW - 3600} "$REG/${ID}.degraded"`); expect(holds()).toBe(1);
-    h.sh(`touch -d @${NOW - 3601} "$REG/${ID}.degraded"`); expect(holds()).toBe(1);
+    h.sh(touchAtSh(NOW - 3600, `"$REG/${ID}.degraded"`)); expect(holds()).toBe(1);
+    h.sh(touchAtSh(NOW - 3601, `"$REG/${ID}.degraded"`)); expect(holds()).toBe(1);
   });
 
   it('a stamp an hour in the future answers 3 and leaves the stamp\'s mtime as it was', () => {
@@ -97,7 +97,7 @@ describe('_route_holddown_settle: the settle\'s act on the decider\'s answer', (
     row('coordinator', 1);
     expect(settle()).toBe(0);
     expect(mtime()).toBe(NOW - 1);
-    h.sh(`touch -d @${NOW - 3601} "$REG/${ID}.degraded"`);
+    h.sh(touchAtSh(NOW - 3601, `"$REG/${ID}.degraded"`));
     expect(settle()).toBe(1);
     expect(h.reg(ID, 'degraded'), 'the settle does not clear it: _route_restore does').toBe('opus');
     expect(restamps()).toEqual([]);
@@ -106,7 +106,7 @@ describe('_route_holddown_settle: the settle\'s act on the decider\'s answer', (
   it('a stamp later than ccd\'s clock is written again as now, its value unchanged, with one line; a second settle holds without a second', () => {
     h.sh(`_reg_set ${ID} class fable; _reg_set ${ID} degraded opus; _reg_set ${ID} profile coordinator`);
     const future = Math.floor(Date.now() / 1000) + 3600;
-    h.sh(`touch -d @${future} "$REG/${ID}.degraded"`);
+    h.sh(touchAtSh(future, `"$REG/${ID}.degraded"`));
     expect(settle('')).toBe(0);   // ccd's own clock
     expect(h.reg(ID, 'degraded')).toBe('opus');
     expect(mtime()).toBeLessThan(future);
