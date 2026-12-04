@@ -43,6 +43,33 @@ All of this task is in the test file `server/test/single-definition/roster-bash.
   case pins instead that both files are C9 by the architecture spec's context table, outside the guard's C5 set, and
   absent from the list. If either file is ever placed in C5, that case goes red. Row W98-M16.
 
+## Tasks 3.1 and 3.2: the page's decision, the rows and their words
+
+Everything is pure, in `pwa/src/docs/programmeList.ts`, with its cases in `pwa/test/docs-programme-list.test.ts`.
+
+- **`programmePageOf`** applies the design's §4.2 rules in order, and looks the ledger up through `entryView` in the
+  mode the page's ref names, so a withheld draft does not count and a deleted draft the ref view still lists does.
+- **One table of words, `PROGRAMME_LIST_TEXT`.** It holds the small word above the heading ("Programme", D-9362), the
+  group heading, the count line with the tree's plural idiom (`pluralS`: "1 document"), every mark, the switched-off
+  row's note and the six lines under the count. Build 2's two exported sentences are referenced, not restated. The link
+  cap in "Only the first 5,000 links…" is filled from `DOCS_PROGRAMME_MAX_LINKS`.
+- **The marks' order follows the design's sketches** (§6.2): Key, then "on {branch}" (or the default-carries mark),
+  then "not on the default branch", then "other branches could not be checked". The plan's first list put "not on the
+  default branch" second. The plan now follows the sketches.
+- **A cut count that also stopped at the cap** reads "at least 5000 documents · 1 key · Showing 500 of 5000": the
+  design writes "Showing {listed} of {count}" with the plain count, and that is what is drawn.
+- **A branch name that cannot be an address** (`docsBranchAddressable` refuses it): the row opens at the default
+  address, where wave 88's fallback decides at open, and still says "on {branch}"; the failure view names the branch
+  with no link; and there is no redirect. The design did not name this case.
+- **Each failure's one action**, from §4.3's last column: the ledger's link for `no-programme-route`,
+  `ledger-too-large` and a stat pin; Retry for the other `programme-unmeasured` arms; the home project's link for
+  `programme-elsewhere` (none when the home is the page's own project); the project's programmes section for
+  `no-such-programme`; for `no-ledger`, the default view's link (`default-has`, and `default-carries` under a branch
+  view), Refresh (`default-carries` in the default view, and a branch that is the ref in view), or the branch's link.
+  Every other word draws its sentence, and the failure view's own Retry where its retry class has one.
+- **Row 6's ref-in-view arm is decided from the page and the failure's branch**, before any redirect or link, and not
+  taken from the caller.
+
 ## Mutation rows
 
 Each row was measured red with its mutant in place and green once the mutant was removed. The counts are the cases
@@ -50,6 +77,15 @@ that went red.
 
 | Row | Mutant | Red |
 |---|---|---|
+| W98-M1 | `programmePageOf` drops the template's check | `docs-programme-list` 1 (the template with a ledger listed is the directory page) |
+| W98-M2 | a folder with notes and no ledger answers the programme | `docs-programme-list` 3 (`coordinator-advisor`'s shape, and the two draft cases that end in rule 3) |
+| W98-M3 | the ledger looked up in the raw entries, not through `entryView` | `docs-programme-list` 2 (the withheld draft, and the mode taken from the page's ref) |
+| W98-M4 | a `list-ref` row loses "not on the default branch" | `docs-programme-list` 1 |
+| W98-M5 | the branch-in-view mark folded into "on {branch}" | `docs-programme-list` 1 |
+| W98-M6 | a `nowhere` row given an address | `docs-programme-list` 1 |
+| W98-M7 | row 6 redirects to the ref already in view | `docs-programme-list` 1 |
+| W98-M8 | `programmeRedirect` ignores `reached` | `docs-programme-list` 1 |
+| W98-M9 | on the page, a record focuses the recorded row | `docs-programme-list` 1 |
 | W98-M14 | `clientNames` adds `docs` only when the destructure captured no rename, so a renamed `docs` is never held | `roster-bash` 2 (the F3 shape row and its reader twin) |
 | W98-M15 | the flat-destructure disjunct of `callsTheRead` takes only a renamed `programme` (`programme\s*:`) | `roster-bash` 2 (the F4 shape row and its reader twin) |
 | W98-M16 | the context table places `docs/programmeList.ts` in C5 (a file row added to the C5 cell of the architecture spec's table, for the run only) | `roster-bash` 1 (the case that the list's files are C9) |

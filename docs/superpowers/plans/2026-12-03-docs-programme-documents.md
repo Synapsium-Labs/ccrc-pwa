@@ -937,12 +937,13 @@ W98-M3 (the ledger looked up in the raw entries, not through `entryView`: the wi
   ProgrammeRowView`: the title is `e.title` when `titleFrom` is `link`, else `docTitle(leafName(e.path)).title`; the date
   is `docTitle(leafName(e.path)).date` either way; `detail` is the path. The href by `where` (§5.2): `list-ref` at the
   page's ref; `default`, `unchecked`, `default-carries` and `unmeasured` at the default address (ref `null`); `branch` at
-  `?ref=<branch>`; `nowhere` is `off`. Built by `docsPageUrl(docsLocation(page, …))`. The marks, in order (§6.1):
+  `?ref=<branch>`; `nowhere` is `off`. Built by `docsPageUrl(docsLocation(page, …))`. The marks (§6.1), in the order
+  §6.2's sketches draw them (Key, then "on ws/a", then "not on the default branch"):
   - "Key" when `e.key`;
-  - "not on the default branch" when `onDefault` is `no`, in any view, a `list-ref` row included;
   - for `branch`: "on {branch}", or "on this branch now; Refresh to list it" when the branch is the ref in view;
   - for `default-carries`: "on the default branch; Refresh to list it" in the default view, "on the default branch"
     under a branch view;
+  - "not on the default branch" when `onDefault` is `no`, in any view, a `list-ref` row included;
   - for `unmeasured` under `onDefault` `no`: "other branches could not be checked"; under `onDefault` `unmeasured`
     (a failed default listing): no row mark, and the list's one line below says it (carried item 4);
   - `nowhere`: the off row's note, "Not on any branch of this repository."
@@ -1123,3 +1124,11 @@ Build 2 defines the two numbers issued to it, in its review's fix round.
   `docsSectionsAsk` in `server/src/docs/ccdsource.ts`, a file the plan did not list). The plan's "`sectionsAsk() ===
   'v3'`, else `unsupported`" cannot answer `caps-unknown` with no exec, because `sectionsAsk` folds both into `base`.
   The design's §5.1 capability line says so.
+
+Build 3 defines the number it uses, in the commit that needs it.
+
+- **D-9362** (Tasks 3.3 and 3.4, ruled on build 3's plan, 2026-12-04). The design's §4.2 said the drawer's bar and the
+  page's head show "Programme" and the name. What is built: the bar reads the programme's name alone, and the list's own
+  heading (an `h1` in `ProgrammeListView`) reads the name with a small "Programme" above it, on the page and in the
+  drawer. Why: the drawer then says "Programme" once, directly under its bar, and the bar repeats nothing, which is what
+  the operator asked of that bar; the page's head is not edited. The design's §4.2 name line carries a dated clause.

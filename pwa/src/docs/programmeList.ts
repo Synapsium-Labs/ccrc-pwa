@@ -1,9 +1,19 @@
-// The programme list's words (W96 build 2, design 2026-12-03 sections 4.3 and 5.3). L1: pure, no React, no I/O. This file
-// holds the sentences each answer of the programme read takes, keyed by the failure word and its `why`, and the one
-// resolution of a server that has no programme route. The page's decision (`programmePageOf`) and the rows' words are the
-// next build's; nothing here decides which page a path is.
-import type { DocsFailure, DocsFailureBody, DocsFailureContext } from '../../../shared/docs';
-import { failureSentence, fillFirstComplete } from './docsText';
+// The programme list's decisions and words (W96 build 2, design 2026-12-03 sections 4.3 and 5.3; W98 build 3, sections 4.2,
+// 5.2 and 6). L1: pure, no React, no I/O. Build 2 put here the sentences each answer of the programme read takes, keyed by
+// the failure word and its `why`, and the one resolution of a server that has no programme route. Build 3 adds the page's
+// decision (`programmePageOf`), the rows' marks and addresses, the count and its notes, each failure's action, the two
+// redirects and the focus the list returns to. Every word a person reads is in `PROGRAMME_LIST_TEXT` or an arm table below;
+// the view (`ProgrammeListView`) draws them and decides nothing.
+import { programmeNameFromSlug } from '../../../shared/api';
+import {
+  DOCS_PROGRAMME_MAX_LINKS, docsBranchAddressable, docsPageUrl, docTitle, entryView,
+  type DocsFailure, type DocsFailureBody, type DocsFailureContext, type DocsPageLocation, type DocsProgrammeEntry,
+  type DocsProgrammeOk, type DocsRefSpec, type DocsTreeOk, type EntryMode,
+} from '../../../shared/docs';
+import { PROGRAMME_TEMPLATE_SLUG, isProgramSlug } from '../../../shared/ledgers';
+import { docsLocation } from './docLinkTarget';
+import { failureSentence, fillFirstComplete, fillSentence, pluralS } from './docsText';
+import { leafName } from './docsTree';
 import { isDocsFailureWord, type DocsNotOk } from './failures';
 
 /** The word a programme read ended in: a docs word, or `no-programme-route`, the server itself having no programme route (a
@@ -126,4 +136,300 @@ export function programmeWordOf(notOk: DocsNotOk): ProgrammeWord {
     case 'no-docs-route': return 'no-programme-route';
     case 'unexpected-response': return 'malformed-answer';
   }
+}
+
+// ---- W98 build 3, Task 3.1: the listing decides the page (design 4.2) ----
+
+/** What a path page in `programs` is, decided from the view's own listing and never from the address's shape. `programme` is
+ *  the list; `not-programme` is the ordinary directory page, by the rule that said so (design 4.2, rules 1 and 3, or a page
+ *  that is not a one-segment directory page of `programs` at all). `name` is built from the slug. */
+export type ProgrammePage =
+  | { readonly kind: 'programme'; readonly slug: string; readonly name: string }
+  | { readonly kind: 'not-programme'; readonly why: 'not-a-folder-page' | 'template' | 'not-a-slug' | 'notes-no-ledger' };
+
+type PathPage = DocsPageLocation & { kind: 'path' };
+
+/**
+ * Design 4.2, in order. A page that is not a path page in `programs` whose path is one segment with a trailing slash is
+ * `not-a-folder-page` (a deeper path, no slash, another section, a leaf, an outside folder's page). The template's name and a
+ * name that is not a programme slug are the ordinary directory page (rule 1). The view lists `programs/<slug>.md`: the list
+ * (rule 2, looked up through `entryView`, the one owner of the draft rule, in the mode the page's ref names). It lists files
+ * under `programs/<slug>/` and no ledger: the ordinary directory page (rule 3, `notes-no-ledger`). Neither: the list, whose
+ * read answers one of the rows of 4.3 (rule 4).
+ */
+export function programmePageOf(loc: DocsPageLocation, tree: DocsTreeOk): ProgrammePage {
+  if (loc.kind !== 'path' || loc.section !== 'programs' || !loc.dirSlash || loc.path === '' || loc.path.includes('/')) {
+    return { kind: 'not-programme', why: 'not-a-folder-page' };
+  }
+  const slug = loc.path;
+  if (slug === PROGRAMME_TEMPLATE_SLUG) return { kind: 'not-programme', why: 'template' };
+  if (!isProgramSlug(slug)) return { kind: 'not-programme', why: 'not-a-slug' };
+  const mode: EntryMode = loc.ref === null ? 'default' : 'ref';
+  const ledgerPath = `${slug}.md`;
+  const under = `${slug}/`;
+  const answer: ProgrammePage = { kind: 'programme', slug, name: programmeNameFromSlug(slug) };
+  const listed = (e: DocsTreeOk['entries'][number]): boolean => entryView(e, tree.drafts, mode).listed;
+  if (tree.entries.some((e) => e.section === 'programs' && e.path === ledgerPath && listed(e))) return answer;
+  if (tree.entries.some((e) => e.section === 'programs' && e.path.startsWith(under) && listed(e))) {
+    return { kind: 'not-programme', why: 'notes-no-ledger' };
+  }
+  return answer;
+}
+
+// ---- W98 build 3, Task 3.2: the rows and marks (design 5.2, 6.1, 6.3, 6.4) ----
+
+/** Every word the list itself says (design 6.1 and 6.3; the arms' sentences of 4.3 are `ARM_TEXT`'s, and the two sentences
+ *  build 2 exported are referenced here, never restated). `{…}` are filled by `fillSentence`; `{s}` is `pluralS`'s. */
+export const PROGRAMME_LIST_TEXT = {
+  /** The small word above the list's heading (D-9362). */
+  eyebrow: 'Programme',
+  /** A group's word and its count (6.1). */
+  groupHeading: '{group} {n}',
+  /** The count line (6.1): "1 document" for one, by the tree's own plural idiom. */
+  count: '{count} document{s} · {k} key',
+  /** The same when the scan stopped at its cap: "at least" before the count. */
+  countAtLeast: 'at least {count} document{s} · {k} key',
+  /** Added after the count line when entries were cut. */
+  countCut: 'Showing {listed} of {count}',
+  /** Between the count line and what follows it. */
+  countJoin: ' · ',
+  marks: {
+    key: 'Key',
+    notOnDefault: 'not on the default branch',
+    onBranch: 'on {branch}',
+    onBranchNow: 'on this branch now; Refresh to list it',
+    defaultCarriesDefaultView: 'on the default branch; Refresh to list it',
+    defaultCarriesRefView: 'on the default branch',
+    otherBranchesUnchecked: 'other branches could not be checked',
+  },
+  /** A switched-off row's note (`nowhere`). */
+  offNote: 'Not on any branch of this repository.',
+  /** The lines under the count, each with its design source in `programmeListLines`. */
+  notes: {
+    noRecord: PROGRAMME_NO_RECORD_SENTENCE,
+    defaultUnread: 'The default branch could not be read, so rows are not compared with it.',
+    cappedLinks: 'Only the first {n} links and paths in the ledger were read.',
+    ledgerOnly: 'The ledger names no documents yet.',
+    keyUnmeasured: 'The key documents could not be read. Retry to check again.',
+    pinRefused: "This programme's pinned spec has a path Docs does not open.",
+  },
+} as const;
+
+/** One row of the list. A `link` opens at `href`; an `off` row (`nowhere`) is no link, takes no focus and carries its note. */
+export type ProgrammeRowView =
+  | {
+    readonly kind: 'link'; readonly href: string; readonly title: string; readonly date: string | null;
+    readonly detail: string; readonly marks: readonly string[];
+  }
+  | {
+    readonly kind: 'off'; readonly title: string; readonly date: string | null; readonly detail: string; readonly note: string;
+  };
+
+/** Whether `branch` is the ref the page already views (a bare ref: a qualified one names no branch the lookup could). */
+function branchIsInView(page: PathPage, branch: string): boolean {
+  return page.ref?.kind === 'bare' && page.ref.name === branch;
+}
+
+/** The page's own address with `ref` in place of its ref, then `to` from there: every address is built by the one builder. */
+function addressAt(page: PathPage, ref: DocsRefSpec | null, to: Parameters<typeof docsLocation>[1]): string {
+  return docsPageUrl(docsLocation(docsLocation(page, { kind: 'same-page', project: page.project, ref }), to));
+}
+
+/** The address a row opens (design 5.2's table): `list-ref` at the page's ref; `default`, `unchecked`, `default-carries` and
+ *  `unmeasured` at the default address; `branch` at `?ref=<branch>`, or, for a name that cannot be a link, at the default
+ *  address where wave 88's fallback decides at open; `nowhere` opens nothing. */
+function rowHref(e: DocsProgrammeEntry, page: PathPage): string | null {
+  const to = { kind: 'path', section: e.section, path: e.path, dirSlash: false } as const;
+  const w = e.where;
+  switch (w.word) {
+    case 'list-ref': return addressAt(page, page.ref, to);
+    case 'default':
+    case 'unchecked':
+    case 'default-carries':
+    case 'unmeasured': return addressAt(page, null, to);
+    case 'branch':
+      return addressAt(page, docsBranchAddressable(w.branch) ? { kind: 'bare', name: w.branch } : null, to);
+    case 'nowhere': return null;
+  }
+}
+
+/** A row's marks, in the design's sketches' order (6.2): Key; the branch the row opens at, or the default branch that carries
+ *  it; not on the default branch (in any view); then, last, the lookup that could not be made ("adds", 6.1). */
+function rowMarks(e: DocsProgrammeEntry, page: PathPage, view: ProgrammeView): string[] {
+  const t = PROGRAMME_LIST_TEXT.marks;
+  const marks: string[] = [];
+  if (e.key) marks.push(t.key);
+  const w = e.where;
+  if (w.word === 'branch') {
+    marks.push(branchIsInView(page, w.branch) ? t.onBranchNow : fillSentence(t.onBranch, { branch: w.branch }));
+  } else if (w.word === 'default-carries') {
+    marks.push(view === 'default' ? t.defaultCarriesDefaultView : t.defaultCarriesRefView);
+  }
+  if (e.onDefault === 'no') marks.push(t.notOnDefault);
+  // Its own lookup failing (onDefault no) is the row's mark; a failed default listing (onDefault unmeasured) is the list's
+  // one line under the count, and the row carries none.
+  if (w.word === 'unmeasured' && e.onDefault === 'no') marks.push(t.otherBranchesUnchecked);
+  return marks;
+}
+
+/** One entry as the list draws it (design 5.2 and 6.1). The title is a link's text, else the file-name title (`docTitle` of
+ *  the leaf name); the date label is the file name's either way; the details are the path. */
+export function programmeRowView(e: DocsProgrammeEntry, page: PathPage, view: ProgrammeView): ProgrammeRowView {
+  const named = docTitle(leafName(e.path));
+  const title = e.titleFrom === 'link' && e.title !== null ? e.title : named.title;
+  const href = rowHref(e, page);
+  if (href === null) {
+    return { kind: 'off', title, date: named.date, detail: e.path, note: PROGRAMME_LIST_TEXT.offNote };
+  }
+  return { kind: 'link', href, title, date: named.date, detail: e.path, marks: rowMarks(e, page, view) };
+}
+
+/** A line under the count; `retry` is true for the one that offers Retry (key documents that could not be read). */
+export interface ProgrammeNote { readonly text: string; readonly retry: boolean }
+
+/**
+ * The count line and the notes under it (design 6.1 and 6.3), in this order: no record of the programme (row 2: the facts
+ * were unrecorded or the server has no store), the default branch could not be read (any `onDefault` unmeasured), the link cap
+ * (5.6), a ledger that names nothing (`count` 1 and that one is the ledger), the key documents unmeasured (with Retry), and a
+ * refused pin. The count says "at least" when the scan stopped at its cap and "Showing {listed} of {count}" when entries were cut.
+ */
+export function programmeListLines(a: DocsProgrammeOk): { count: string; notes: readonly ProgrammeNote[] } {
+  const t = PROGRAMME_LIST_TEXT;
+  const rows = a.groups.flatMap((g) => g.entries);
+  const k = rows.filter((e) => e.key).length;
+  const fields = { count: a.count, s: pluralS(a.count), k, listed: a.listed };
+  const parts = [fillSentence(a.bounded.references ? t.countAtLeast : t.count, fields)];
+  if (a.bounded.entries) parts.push(fillSentence(t.countCut, fields));
+  const notes: ProgrammeNote[] = [];
+  const say = (text: string, retry = false): void => { notes.push({ text, retry }); };
+  if (a.facts === 'unrecorded' || a.facts === 'unavailable') say(t.notes.noRecord);
+  if (a.ledger.onDefault === 'unmeasured' || rows.some((e) => e.onDefault === 'unmeasured')) say(t.notes.defaultUnread);
+  if (a.bounded.references) say(fillSentence(t.notes.cappedLinks, { n: DOCS_PROGRAMME_MAX_LINKS.toLocaleString('en-US') }));
+  const only = rows[0];
+  if (a.count === 1 && rows.length === 1 && only !== undefined && only.section === 'programs' && only.path === a.ledger.path) {
+    say(t.notes.ledgerOnly);
+  }
+  if (a.keyFrom === 'unmeasured') say(t.notes.keyUnmeasured, true);
+  if (a.pin === 'refused') say(t.notes.pinRefused);
+  return { count: parts.join(t.countJoin), notes };
+}
+
+/** A group's heading: the group word and its count (design 6.1). */
+export function programmeGroupHeading(group: { group: string; entries: readonly unknown[] }): string {
+  return fillSentence(PROGRAMME_LIST_TEXT.groupHeading, { group: group.group, n: group.entries.length });
+}
+
+/** The one action beside a failure's sentence, which the view draws and `programmeFailureView` chooses (design 4.3's last
+ *  column and 5.3). `refresh` is the project refresh; `retry` the read again; the rest are links, named by where they go. */
+export type ProgrammeAction =
+  'refresh' | 'retry' | 'ledger-link' | 'default-link' | 'branch-link' | 'project-link' | 'programmes-link';
+
+export interface ProgrammeFailureView {
+  readonly sentence: string;
+  readonly action: ProgrammeAction | null;
+  /** The link's address for a `*-link` action; null for `refresh`, `retry` and no action. */
+  readonly href: string | null;
+}
+
+/** The ledger's own address in the page's view, the programme's slug being the page's path. */
+function ledgerAddress(page: PathPage): string {
+  return docsPageUrl(docsLocation(page, { kind: 'path', section: 'programs', path: `${page.path}.md`, dirSlash: false }));
+}
+
+/** The same address with no ref: the default view of this list. */
+function defaultViewAddress(page: PathPage): string {
+  return docsPageUrl(docsLocation(page, { kind: 'same-page', project: page.project, ref: null }));
+}
+
+/**
+ * What one failed or refused programme read says and offers (design 4.3, rows 3 to 12, and 5.3's `no-programme-route`): the
+ * sentence is `programmeArmSentence`'s and the action is the row's. Row 6's ref-in-view arm comes first: a branch that is the
+ * ref already in view is no redirect and no link, only Refresh. `facts` carries the failure body's context and the programme's
+ * name; the page supplies its own project (row 11's body carries none) and the name from its slug. A word with no row of its
+ * own (a docs word passed through, `bad-programme`) reads its base sentence with no action: the view's failure view gives it
+ * the Retry its retry class has.
+ */
+export function programmeFailureView(
+  word: ProgrammeWord, why: string | undefined, view: ProgrammeView, facts: ProgrammeArmFacts, page: PathPage,
+): ProgrammeFailureView {
+  const context: DocsFailureContext = { ...facts.context };
+  if (typeof context.project !== 'string') context.project = page.project;
+  const branch = typeof context.branch === 'string' ? context.branch : null;
+  const branchInView = word === 'no-ledger' && why === 'branch' && branch !== null && branchIsInView(page, branch);
+  const sentence = programmeArmSentence(word, why, view, {
+    ...facts, context, branchInView, name: facts.name ?? programmeNameFromSlug(page.path),
+  });
+  const done = (action: ProgrammeAction | null, href: string | null): ProgrammeFailureView => ({ sentence, action, href });
+  switch (word) {
+    case 'no-programme-route':
+    case 'ledger-too-large':
+      return done('ledger-link', ledgerAddress(page));
+    case 'programme-unmeasured':
+      return why === 'stat-pin' ? done('ledger-link', ledgerAddress(page)) : done('retry', null);
+    case 'programme-elsewhere': {
+      const home = typeof facts.context?.project === 'string' ? facts.context.project : null;
+      return home === null || home === page.project
+        ? done(null, null)
+        : done('project-link', docsPageUrl(docsLocation(page, { kind: 'same-page', project: home, ref: null })));
+    }
+    case 'no-such-programme':
+      return done('programmes-link', docsPageUrl(docsLocation(page, { kind: 'section', section: 'programs' })));
+    case 'no-ledger':
+      switch (why) {
+        case 'default-has': return done('default-link', defaultViewAddress(page));
+        case 'default-carries':
+          return view === 'default' ? done('refresh', null) : done('default-link', defaultViewAddress(page));
+        case 'branch':
+          if (branchInView) return done('refresh', null);
+          return branch !== null && docsBranchAddressable(branch)
+            ? done('branch-link', docsPageUrl(docsLocation(page, { kind: 'same-page', project: page.project, ref: { kind: 'bare', name: branch } })))
+            : done(null, null);
+        default: return done(null, null);
+      }
+    default:
+      return done(null, null);
+  }
+}
+
+/** The one redirect a read's answer asks for, and the note wave 88's redirect carries: `not-on-default` (row 6) or
+ *  `elsewhere` (row 9, which has no sentence of its own: the note only marks the landing page as reached by a redirect). */
+export interface ProgrammeRedirect { readonly href: string; readonly note: 'not-on-default' | 'elsewhere' }
+
+/**
+ * Rows 6 and 9 of design 4.3. Row 6 (`no-ledger`, why `branch`): the same address at `?ref=<branch>`, unless the branch is the
+ * ref already in view (the Refresh arm answers) or cannot be a link. Row 9 (`programme-elsewhere`): the home project's same
+ * address with no ref, a branch belonging to one project; none when the home is the page's own project. A page reached by a
+ * redirect (`reached`) answers its row in place and never redirects again; every other row is no redirect.
+ */
+export function programmeRedirect(
+  word: ProgrammeWord, why: string | undefined, context: DocsFailureContext, page: PathPage, reached: boolean,
+): ProgrammeRedirect | null {
+  if (reached) return null;
+  if (word === 'no-ledger' && why === 'branch') {
+    const branch = context.branch;
+    if (typeof branch !== 'string' || !docsBranchAddressable(branch) || branchIsInView(page, branch)) return null;
+    return {
+      href: docsPageUrl(docsLocation(page, { kind: 'same-page', project: page.project, ref: { kind: 'bare', name: branch } })),
+      note: 'not-on-default',
+    };
+  }
+  if (word === 'programme-elsewhere') {
+    const home = context.project;
+    if (typeof home !== 'string' || home === page.project) return null;
+    return { href: docsPageUrl(docsLocation(page, { kind: 'same-page', project: home, ref: null })), note: 'elsewhere' };
+  }
+  return null;
+}
+
+/** The key of the entry-state record the list writes before it follows a row (design 6.4): the row's address. */
+export const PROGRAMME_FOCUS_KEY = 'ccrcProgrammeFocus';
+
+/** Where focus goes when the list is returned to (design 6.4): no record, none; on the page, the heading (restoring the opened
+ *  row there is Later); in the drawer the recorded row when the list still holds it, else the heading. */
+export function programmeListFocus(
+  record: unknown, rows: readonly string[], surface: 'page' | 'drawer',
+): { kind: 'row'; href: string } | { kind: 'heading' } | { kind: 'none' } {
+  if (typeof record !== 'string') return { kind: 'none' };
+  if (surface === 'page') return { kind: 'heading' };
+  return rows.includes(record) ? { kind: 'row', href: record } : { kind: 'heading' };
 }
