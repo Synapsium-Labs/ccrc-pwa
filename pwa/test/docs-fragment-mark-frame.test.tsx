@@ -11,7 +11,9 @@ import { DOC_SECTION_SLUGS } from '../../shared/docs';
 import { DocsAssetContext, type DocsAssetContextValue } from '../src/docs/DocImage';
 import type { DocLinkContextValue } from '../src/docs/DocLink';
 import { ReaderFrame, type ReaderDeps } from '../src/docs/ReaderFrame';
-import type { ReaderMount, ReaderMountInput } from '../src/docs/reader/bridge';
+import { mountReader, type ReaderMount, type ReaderMountInput } from '../src/docs/reader/bridge';
+import type { DocFrame, HostAdapters, mountDocFrame } from '@synapsium-labs/pinax-lib/host';
+import type { RenderInput } from '@synapsium-labs/pinax-lib/frame';
 import { createFetchQueue } from '../src/docs/fetchQueue';
 import { parseMarkdown, type ParseOutcome } from '../src/lib/markdownParse';
 import type { MarkdownParser } from '../src/lib/markdownRunner';
@@ -203,5 +205,28 @@ describe('a link to this very page spelled with its file name (the reopening)', 
     act(() => { input.onLink({ kind: 'relative', path: 'a.md', fragment: 'caf%C3%A9' }); });
     expect(h.openAt).toHaveBeenCalledWith('café');
     expect(h.flash).not.toHaveBeenCalled();
+  });
+});
+
+describe('the bridge\'s flash (the one adapter over the library\'s mount)', () => {
+  it('asks the live frame\'s goto with the id alone, and drops an id outside the library\'s fragment grammar', async () => {
+    const goto = vi.fn();
+    const live = { update: vi.fn(), setPrefs: vi.fn(), setAppearance: vi.fn(), destroy: vi.fn(), command: vi.fn(), closeOverlay: vi.fn(), goto, printFigures: vi.fn() };
+    let adapters: HostAdapters | null = null;
+    const mount = vi.fn((_el: HTMLElement, o: { document: RenderInput; adapters: HostAdapters }) => { adapters = o.adapters; return live as unknown as DocFrame; });
+    const store = { getItem: () => null, setItem: () => {}, removeItem: () => {}, key: () => null, length: 0 };
+    const m = await mountReader(document.createElement('div'), {
+      document: { result: { outcome: 'rendered', html: '<p>x</p>', meta: { title: 'T', frontList: null } } },
+      bytes: 100, docKey: 'demo:sec:a/b.md', title: 'b.md', prefs: { theme: 'auto' },
+      onLink: vi.fn(), onHash: vi.fn(), copy: vi.fn(), onReady: vi.fn(), onFallback: vi.fn(), onPlace: vi.fn(),
+    }, {
+      mount: mount as unknown as typeof mountDocFrame, store: () => store,
+      assets: () => Promise.resolve({ guard: 'g', bootstrap: 'b', enhance: 'e', css: 'c' }), mermaid: () => Promise.resolve('M'), e17: 'does-not-hold',
+    });
+    (adapters as HostAdapters | null)!.onReady!();
+    m.flash!('goal-two');
+    expect(goto.mock.lastCall, 'the id alone: no `from`, so the library flashes').toEqual(['goal-two']);
+    for (const bad of ['bad id', 'a/b', 'x#y', 'a'.repeat(257)]) m.flash!(bad);
+    expect(goto, 'an id outside the grammar is dropped, never sent').toHaveBeenCalledTimes(1);
   });
 });
