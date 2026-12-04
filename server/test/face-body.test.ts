@@ -28,6 +28,26 @@ describe('decideFacePost', () => {
     expect(decideFacePost({ ...good, nameCard: 'open' })).toEqual({ kind: 'refused', detail: 'nameCard' });
   });
 
+  it('poolUsed names one pool row by its id, alone or beside the other fields (the name pool, delegated rulings PR 13)', () => {
+    expect(decideFacePost({ poolUsed: 7 })).toEqual({ kind: 'change', change: { poolUsed: 7 } });
+    expect(decideFacePost({ name: { character: 'orb', value: 'Lumirel' }, poolUsed: 3 })).toEqual({
+      kind: 'change',
+      change: { name: { character: 'orb', parsed: { kind: 'name', value: 'Lumirel' } }, poolUsed: 3 },
+    });
+  });
+
+  it('a poolUsed that is not a positive integer refuses the whole body, naming poolUsed', () => {
+    for (const bad of [0, -1, 1.5, '7', null, Number.MAX_SAFE_INTEGER + 1, { id: 7 }]) {
+      expect(decideFacePost({ character: 'orb', poolUsed: bad }), JSON.stringify(bad)).toEqual({ kind: 'refused', detail: 'poolUsed' });
+    }
+  });
+
+  it('an older body, with no poolUsed, decides as before and carries no poolUsed key', () => {
+    const d = decideFacePost({ character: 'orb' });
+    expect(d).toEqual({ kind: 'change', change: { character: 'orb' } });
+    expect(d.kind === 'change' && 'poolUsed' in d.change).toBe(false);
+  });
+
   it('a body with none of the three, or no object at all, is refused character', () => {
     for (const b of [{}, { other: 1 }, null, 'orb', 7, undefined]) {
       expect(decideFacePost(b), JSON.stringify(b)).toEqual({ kind: 'refused', detail: 'character' });

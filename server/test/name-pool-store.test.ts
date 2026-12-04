@@ -7,7 +7,7 @@ import path from 'node:path';
 import { openCoordDb, tx } from '../src/coord/db.js';
 import { MIGRATIONS } from '../src/coord/schema.js';
 import {
-  namePoolAsk, namePoolHeld, namePoolLastAnswer, namePoolOpenAsk, namePoolUnused, writeNamePool, writeNamePoolInTx,
+  namePoolAsk, namePoolHeld, namePoolLastAnswer, namePoolOpenAsk, namePoolOpenAsks, namePoolUnused, writeNamePool, writeNamePoolInTx,
 } from '../src/coord/namePoolStore.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
@@ -48,6 +48,9 @@ describe('writeNamePool: the asks', () => {
     expect(b).not.toBe(a);
     expect(namePoolAsk(db, a)).toEqual({ askId: a, character: 'dark-lord', askedAt: 10, endedAt: null });
     expect(namePoolAsk(db, 999)).toBeNull();
+    expect(namePoolOpenAsks(db)).toEqual([{ askId: a, character: 'dark-lord', askedAt: 10 }, { askId: b, character: 'orb', askedAt: 12 }]);
+    writeNamePool(db, { op: 'expire-ask', askId: a, at: 13 });
+    expect(namePoolOpenAsks(db), 'an ended ask is not open').toEqual([{ askId: b, character: 'orb', askedAt: 12 }]);
   });
 
   it('expire-ask ends an open ask, and only an open one', () => {
@@ -143,6 +146,7 @@ describe('the readers drop a row of a character this build does not know', () =>
     db.prepare("INSERT INTO face_name_pool_asks (character, askedAt) VALUES ('cat', 5)").run();
     db.prepare("INSERT INTO face_name_pool (character, name, title, joined, folded, askId, listGeneration, storedAt) VALUES ('cat', 'Tom', 'the Calm', 'Tom the Calm', 'tom the calm', 1, 0, 5)").run();
     expect(namePoolAsk(db, 1)).toBeNull();
+    expect(namePoolOpenAsks(db)).toEqual([]);
     expect(namePoolUnused(db, 'orb')).toEqual([]);
     expect(namePoolHeld(db, 'orb')).toEqual([]);
   });

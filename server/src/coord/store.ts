@@ -50,6 +50,7 @@ import * as builds from './claudeBuildsStore.js';
 import * as deliveries from './claudeBuildDeliveriesStore.js';
 import * as framesStore from './claudeBuildFramesStore.js';
 import * as limitSamples from './limitSamplesStore.js';
+import * as namePool from './namePoolStore.js';
 import type { LimitSample } from '../poolRunway.js';
 import type { BuildCaptureResult, BuildCaptureTry, ClaudeBuildRecord } from '../../../shared/claudeBuildTrust.js';
 import type { DeliveryRow } from '../../../shared/deliveryLane.js';
@@ -211,6 +212,7 @@ import {
   DEFAULT_CHARACTER, isCharacter, parseCharacterName, type Character, type FaceNames, type ParsedCharacterName,
 } from '../../../shared/face.js';
 import type { FaceChange } from '../face/faceBody.js';
+import type { PoolAskRow, PoolServedRow } from '../face/namePool.js';
 import { LIFECYCLE_PARK_ERRORS, REVIVABLE_PARK_ERRORS, REVIVE_SKIPPED_SENDERS, REVIVE_SKIPPED_SUBJECT_HEADS } from './mailRevive.js';
 import {
   DEAD_COORDINATOR_BREAKER_HELD_HEAD, DEAD_COORDINATOR_JOURNAL_ACTS, deadCoordinatorBreakerHeldDetail,
@@ -6798,14 +6800,40 @@ export class CoordStore {
   }
 
   /** One `POST /api/face`, decided by `face/faceBody.ts#decideFacePost`, written in one transaction: the character, the
-   *  name and the card's end, each only when the decision carries it. */
-  writeFace(change: FaceChange, actor: string, at: number): void {
-    tx(this.db, () => {
-      if (change.character !== undefined) this.setFaceCharacter(change.character, at);
-      if (change.name !== undefined) this.setFaceName(change.name.character, change.name.parsed, actor, at);
-      if (change.nameCard === 'ended') this.endNameCard(at);
-    });
+   *  name, the card's end and a pool name's used mark (the name pool, delegated rulings PR 13), each only when the decision
+   *  carries it. A `poolUsed` id the pool does not hold unused rolls the whole body back and answers `unknown-pool-name`. */
+  writeFace(change: FaceChange, actor: string, at: number): { ok: true } | { ok: false; error: 'unknown-pool-name' } {
+    const unknownPoolName = new Error('unknown-pool-name');
+    try {
+      tx(this.db, () => {
+        if (change.poolUsed !== undefined && !namePool.writeNamePoolInTx(this.db, { op: 'mark-used', id: change.poolUsed, at }).ok) {
+          throw unknownPoolName;
+        }
+        if (change.character !== undefined) this.setFaceCharacter(change.character, at);
+        if (change.name !== undefined) this.setFaceName(change.name.character, change.name.parsed, actor, at);
+        if (change.nameCard === 'ended') this.endNameCard(at);
+      });
+    } catch (err) {
+      if (err === unknownPoolName) return { ok: false, error: 'unknown-pool-name' };
+      throw err;
+    }
+    return { ok: true };
   }
+
+  // ── the name pool (delegated rulings PR 13; `coord/namePoolStore.ts`, whose functions own the SQL) ──
+
+  /** The pool's one writer, one transaction per op. */
+  writeNamePool(op: namePool.NamePoolOp): namePool.NamePoolWrite { return namePool.writeNamePool(this.db, op); }
+  /** One ask by its id, or null. */
+  namePoolAsk(askId: number): PoolAskRow | null { return namePool.namePoolAsk(this.db, askId); }
+  /** Every open ask, oldest first. */
+  namePoolOpenAsks(): { askId: number; character: Character; askedAt: number }[] { return namePool.namePoolOpenAsks(this.db); }
+  /** When the character's newest batch was answered, or null. */
+  namePoolLastAnswer(c: Character): number | null { return namePool.namePoolLastAnswer(this.db, c); }
+  /** Every name the character's pool has held, used or not. */
+  namePoolHeld(c: Character): { joined: string; folded: string }[] { return namePool.namePoolHeld(this.db, c); }
+  /** The character's unused rows, with the generation each was checked under. */
+  namePoolUnused(c: Character): PoolServedRow[] { return namePool.namePoolUnused(this.db, c); }
 
   // ── the trusted set of Claude Code builds (D-8289) ─────────────────────────
 

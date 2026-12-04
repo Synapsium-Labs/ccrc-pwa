@@ -132,8 +132,9 @@ export interface NamePoolAskFacts {
   readonly rung: Rung | 'unmeasured';
   /** The character's unused names checked under the list in force (the names the die can roll), or unmeasured. */
   readonly unused: number | 'unmeasured';
-  readonly openAsk: { readonly askId: number; readonly askedAt: number } | null;
-  readonly lastAnsweredAt: number | null;
+  /** The character's open ask, none, or unmeasured (a read that failed). */
+  readonly openAsk: { readonly askId: number; readonly askedAt: number } | null | 'unmeasured';
+  readonly lastAnsweredAt: number | null | 'unmeasured';
   readonly now: number;
 }
 
@@ -149,8 +150,9 @@ export type NamePoolAskVerdict =
  *  Overlord is designated or the rung is `off` (only `off` stops the asks: Pause lowers to `chat`, which asks), while one is
  *  open, at or above the floor, or within the hour of the last answered batch. Anything unmeasured holds. */
 export function namePoolAskVerdict(f: NamePoolAskFacts): NamePoolAskVerdict {
-  if (f.openAsk !== null && f.now - f.openAsk.askedAt >= NAME_POOL_ASK_BOUND_MS) return { kind: 'expire', askId: f.openAsk.askId };
   const hold = (why: NamePoolHold): NamePoolAskVerdict => ({ kind: 'hold', why });
+  if (f.openAsk === 'unmeasured') return hold('unmeasured');
+  if (f.openAsk !== null && f.now - f.openAsk.askedAt >= NAME_POOL_ASK_BOUND_MS) return { kind: 'expire', askId: f.openAsk.askId };
   if (f.designated === 'unmeasured') return hold('unmeasured');
   if (f.designated === 'no') return hold('not-designated');
   if (f.rung === 'unmeasured') return hold('rung-unmeasured');
@@ -158,6 +160,7 @@ export function namePoolAskVerdict(f: NamePoolAskFacts): NamePoolAskVerdict {
   if (f.openAsk !== null) return hold('ask-open');
   if (f.unused === 'unmeasured') return hold('unmeasured');
   if (f.unused >= NAME_POOL_FLOOR) return hold('at-floor');
+  if (f.lastAnsweredAt === 'unmeasured') return hold('unmeasured');
   if (f.lastAnsweredAt !== null && f.now - f.lastAnsweredAt < NAME_POOL_HOUR_MS) return hold('hour-spent');
   return { kind: 'open' };
 }

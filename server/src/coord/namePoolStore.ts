@@ -80,6 +80,16 @@ export function namePoolOpenAsk(db: DatabaseSync, character: Character): { askId
   return r === undefined ? null : { askId: r.askId, askedAt: r.askedAt };
 }
 
+/** Every open ask, oldest first: the inbox's asks source and the ask lane read it (an ask of a character this build does not
+ *  know is dropped). */
+export function namePoolOpenAsks(db: DatabaseSync): { askId: number; character: Character; askedAt: number }[] {
+  const rows = db.prepare('SELECT askId, character, askedAt FROM face_name_pool_asks WHERE endedAt IS NULL ORDER BY askId').all() as
+    { askId: number; character: unknown; askedAt: number }[];
+  const out: { askId: number; character: Character; askedAt: number }[] = [];
+  for (const r of rows) if (isCharacter(r.character)) out.push({ askId: r.askId, character: r.character, askedAt: r.askedAt });
+  return out;
+}
+
 /** When the character's newest batch was answered (an expired ask spends no hour), or null. */
 export function namePoolLastAnswer(db: DatabaseSync, character: Character): number | null {
   const r = db.prepare("SELECT MAX(endedAt) AS at FROM face_name_pool_asks WHERE character = ? AND ended = 'answered'")

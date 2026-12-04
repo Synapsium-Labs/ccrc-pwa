@@ -10,7 +10,7 @@ import { INJECTED_PROMPTS } from '../../../shared/injected-prompts.mjs';
 import { MESSAGE_STATES, READ_DOORS } from '../../../shared/operatorMessages.js';
 import { INBOX_PAGE_ROWS, READ_CEILINGS, READ_CEILING_WINDOW_MS, type InboxBehind, type InboxRow, type InboxWakeBody } from '../../../shared/overlordInbox.js';
 import type { GateVerdict, GateWord } from '../../src/coord/overlordGate.js';
-import type { InboxComposed, InboxSources, MessageFacts, OpenRound, ProbeRowsFact, Source } from '../../src/coord/overlordInbox.js';
+import type { InboxComposed, InboxSources, MessageFacts, OpenAskFacts, OpenRound, ProbeRowsFact, Source } from '../../src/coord/overlordInbox.js';
 import { GENERATION_STATES } from '../../../shared/continuity.js';
 import type { MutantSet, SuiteCase } from './mutate.js';
 
@@ -182,7 +182,9 @@ const NOPE = { kind: 'unmeasured', why: 'not read' } as const;
 const msg = (id: number, at = 1000 + id, over: Partial<MessageFacts> = {}): MessageFacts =>
   ({ id, at, term: 1, state: 'delivered', cut: false, ...over });
 const round = (over: Partial<OpenRound> = {}): OpenRound => ({ roundId: 'r1', kind: 'compaction', questions: 3, askedAt: 500, ...over });
-const sources = (probe: InboxSources['probe'], messages: InboxSources['messages']): InboxSources => ({ probe, messages });
+const sources = (probe: InboxSources['probe'], messages: InboxSources['messages'], asks: InboxSources['asks'] = M([])): InboxSources =>
+  ({ probe, messages, asks });
+const ask = (askId: number, askedAt = 2000 + askId): OpenAskFacts => ({ askId, askedAt });
 const rowsOf = (c: InboxComposed): InboxRow[] => {
   if (c.kind !== 'served') throw new Error(`not served: ${JSON.stringify(c)}`);
   return [...c.rows];
@@ -254,6 +256,38 @@ export function composeInboxCases(m: InboxDecidersModule): Record<string, SuiteC
       const list = Object.freeze([msg(2, 20), msg(1, 10)]);
       expect(() => m.composeInbox(sources(M('none'), M(list)))).not.toThrow();
       expect(list.map((x) => x.id)).toEqual([2, 1]);
+      const asks = Object.freeze([ask(9, 20), ask(8, 10)]);
+      expect(() => m.composeInbox(sources(M('none'), M([]), M(asks)))).not.toThrow();
+      expect(asks.map((x) => x.askId)).toEqual([9, 8]);
+    },
+    // The name pool (delegated rulings PR 13, design section 6.3).
+    'an open ask is a background row carrying its id alone, served by the name pool read': () => {
+      const c = m.composeInbox(sources(M('none'), M([]), M([ask(4, 900)])));
+      expect(rowsOf(c)).toEqual([{ kind: 'name-pool', key: 'name-pool:4', band: 'background', at: 900, due: NONE, door: 'name-pool-read', askId: 4 }]);
+      expect(c).toMatchObject({ behind: NONE });
+    },
+    'the asks come after every message, whatever their times, oldest ask first': () => {
+      const c = m.composeInbox(sources(M('none'), M([msg(1, 5000), msg(2, 6000)]), M([ask(7, 300), ask(3, 100)])));
+      expect(rowsOf(c).map((r) => r.key)).toEqual(['operator-message:1', 'operator-message:2', 'name-pool:3', 'name-pool:7']);
+    },
+    'an open round is served alone, the asks counted behind it with the messages': () => {
+      const c = m.composeInbox(sources(M(round()), M([msg(1)]), M([ask(1), ask(2)])));
+      expect(rowsOf(c).map((r) => r.key)).toEqual(['probe-round:r1']);
+      expect(c).toMatchObject({ behind: { kind: 'probe-first', count: 3 } });
+      expect(m.composeInbox(sources(M(round()), M([]), M([ask(1)])))).toMatchObject({ behind: { kind: 'probe-first', count: 1 } });
+    },
+    'the page counts the asks: they are the first cut': () => {
+      const many = Array.from({ length: INBOX_PAGE_ROWS }, (_, i) => msg(i + 1, 100 + i));
+      const c = m.composeInbox(sources(M('none'), M(many), M([ask(1), ask(2)])));
+      expect(rowsOf(c)).toHaveLength(INBOX_PAGE_ROWS);
+      expect(rowsOf(c).every((r) => r.kind === 'operator-message')).toBe(true);
+      expect(c).toMatchObject({ behind: { kind: 'page', count: 2 } });
+    },
+    'an unmeasured asks source fails the whole, after the probe and the messages': () => {
+      expect(m.composeInbox(sources(M('none'), M([msg(1)]), NOPE))).toEqual({ kind: 'unmeasured', source: 'asks', why: 'not read' });
+      expect(m.composeInbox(sources(M(round()), M([]), NOPE))).toEqual({ kind: 'unmeasured', source: 'asks', why: 'not read' });
+      expect(m.composeInbox(sources(M('none'), { kind: 'unmeasured', why: 'other' }, NOPE))).toEqual({ kind: 'unmeasured', source: 'messages', why: 'other' });
+      expect(m.composeInbox(sources({ kind: 'unmeasured', why: 'other' }, M([]), NOPE))).toEqual({ kind: 'unmeasured', source: 'probe', why: 'other' });
     },
   };
 }
@@ -427,6 +461,10 @@ export function rowNudgeOfCases(m: InboxDecidersModule): Record<string, SuiteCas
     },
     'a row of a kind this build does not know declares none, so the wake covers it': () => {
       expect(m.rowNudgeOf(otherRow('future-kind', 'moves', 'f:1', 1))).toBe('none');
+    },
+    'a name pool ask has no nudge of its own: the wake covers it': () => {
+      const row: InboxRow = { kind: 'name-pool', key: 'name-pool:1', band: 'background', at: 1, due: NONE, door: 'name-pool-read', askId: 1 };
+      expect(m.rowNudgeOf(row)).toBe('none');
     },
   };
 }
@@ -697,14 +735,14 @@ const COMPOSE_INBOX_SET: MutantSet<InboxDecidersModule> = {
   modulePath: L1,
   mutants: [
     { id: 'C1 a round is not served alone', old: "if (s.probe.value !== 'none') {", new: 'if (false) {' },
-    { id: 'C2 band 1 served behind an open round', old: "return { kind: 'served', rows: [probeRowOf(s.probe.value)], behind };", new: "return { kind: 'served', rows: [probeRowOf(s.probe.value), ...messages], behind };" },
-    { id: 'C3 the count behind miscounted', old: "{ kind: 'probe-first', count: messages.length }", new: "{ kind: 'probe-first', count: messages.length + 1 }" },
-    { id: 'C4 nothing behind a round still counted', old: 'messages.length > 0 ? { kind', new: 'true ? { kind' },
+    { id: 'C2 band 1 served behind an open round', old: "return { kind: 'served', rows: [probeRowOf(s.probe.value)], behind };", new: "return { kind: 'served', rows: [probeRowOf(s.probe.value), ...rows], behind };" },
+    { id: 'C3 the count behind miscounted', old: "{ kind: 'probe-first', count: rows.length }", new: "{ kind: 'probe-first', count: rows.length + 1 }" },
+    { id: 'C4 nothing behind a round still counted', old: 'rows.length > 0 ? { kind', new: 'true ? { kind' },
     { id: 'C5 messages sorted by key text', old: '.sort(inboxOrder)', new: '.sort((a, b) => (a.key < b.key ? -1 : 1))' },
     { id: 'C6 messages not sorted', old: '.sort(inboxOrder)', new: '.sort(() => 0)' },
-    { id: 'C7 a page of one more', old: 'messages.slice(0, INBOX_PAGE_ROWS)', new: 'messages.slice(0, INBOX_PAGE_ROWS + 1)' },
+    { id: 'C7 a page of one more', old: 'rows.slice(0, INBOX_PAGE_ROWS)', new: 'rows.slice(0, INBOX_PAGE_ROWS + 1)' },
     { id: 'C8 an exact page counted as cut', old: 'past > 0 ?', new: 'past >= 0 ?' },
-    { id: 'C9 the rows past the page miscounted', old: 'const past = messages.length - INBOX_PAGE_ROWS;', new: 'const past = messages.length - INBOX_PAGE_ROWS + 1;' },
+    { id: 'C9 the rows past the page miscounted', old: 'const past = rows.length - INBOX_PAGE_ROWS;', new: 'const past = rows.length - INBOX_PAGE_ROWS + 1;' },
     { id: 'C10 the page behind not counted', old: "{ kind: 'page', count: past }", new: "{ kind: 'page', count: 0 }" },
     { id: 'C11 an unmeasured probe unnoticed', old: "  if (s.probe.kind === 'unmeasured') return { kind: 'unmeasured', source: 'probe', why: s.probe.why };\n", new: '' },
     { id: 'C12 an unmeasured message source unnoticed', old: "  if (s.messages.kind === 'unmeasured') return { kind: 'unmeasured', source: 'messages', why: s.messages.why };\n", new: '' },
@@ -724,7 +762,19 @@ const COMPOSE_INBOX_SET: MutantSet<InboxDecidersModule> = {
     { id: 'C25 the message in the wrong band', old: "band: INBOX_KIND_MAP['operator-message'].band", new: "band: 'moves'" },
     { id: 'C26 the message served by the wrong door', old: "door: INBOX_KIND_MAP['operator-message'].door", new: "door: 'probe'" },
     { id: 'C27 the round in the wrong band', old: "band: INBOX_KIND_MAP['probe-round'].band", new: "band: 'operator'" },
-    { id: 'C28 the messages sorted in place', old: 's.messages.value.map(messageRowOf).sort(', new: '(s.messages.value as MessageFacts[]).sort((a, b) => b.id - a.id).map(messageRowOf).sort(' },
+    { id: 'C28 the messages sorted in place', old: '...s.messages.value.map(messageRowOf),', new: '...(s.messages.value as MessageFacts[]).sort((a, b) => b.id - a.id).map(messageRowOf),' },
+    // The name pool's asks (delegated rulings PR 13).
+    { id: 'C29 an unmeasured asks source unnoticed', old: "  if (s.asks.kind === 'unmeasured') return { kind: 'unmeasured', source: 'asks', why: s.asks.why };\n", new: '' },
+    { id: 'C30 the asks checked before the messages', old: "  if (s.messages.kind === 'unmeasured') return { kind: 'unmeasured', source: 'messages', why: s.messages.why };\n  if (s.asks.kind === 'unmeasured') return { kind: 'unmeasured', source: 'asks', why: s.asks.why };",
+      new: "  if (s.asks.kind === 'unmeasured') return { kind: 'unmeasured', source: 'asks', why: s.asks.why };\n  if (s.messages.kind === 'unmeasured') return { kind: 'unmeasured', source: 'messages', why: s.messages.why };" },
+    { id: 'C31 the asks source named as the messages', old: "source: 'asks', why: s.asks.why", new: "source: 'messages', why: s.asks.why" },
+    { id: 'C32 the asks not served', old: ', ...s.asks.value.map(askRowOf)]', new: ']' },
+    { id: 'C33 the ask row keyed by its time', old: '`name-pool:${a.askId}`', new: '`name-pool:${a.askedAt}`' },
+    { id: 'C34 the ask row timed zero', old: 'at: a.askedAt', new: 'at: 0' },
+    { id: 'C35 the ask in band 1', old: "band: INBOX_KIND_MAP['name-pool'].band", new: "band: 'operator'" },
+    { id: 'C36 the ask served by the wrong door', old: "door: INBOX_KIND_MAP['name-pool'].door", new: "door: 'messages'" },
+    { id: 'C38 the ask row carries its character (plan row N11)', old: 'askId: a.askId,', new: "askId: a.askId, character: 'orb'," },
+    { id: 'C37 the asks sorted in place', old: '...s.asks.value.map(askRowOf)', new: '...(s.asks.value as OpenAskFacts[]).sort((a, b) => b.askId - a.askId).map(askRowOf)' },
   ],
   suite: composeInboxCases,
 };

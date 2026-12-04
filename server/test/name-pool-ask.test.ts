@@ -44,6 +44,15 @@ describe('namePoolAskVerdict', () => {
     expect(namePoolAskVerdict(facts({ lastAnsweredAt: T0 - NAME_POOL_HOUR_MS }))).toEqual({ kind: 'open' });
   });
 
+  it('holds while the open asks or the last answer could not be read, never asking blind', () => {
+    expect(namePoolAskVerdict(facts({ openAsk: 'unmeasured' }))).toEqual({ kind: 'hold', why: 'unmeasured' });
+    expect(namePoolAskVerdict(facts({ openAsk: 'unmeasured', rung: 'off' }))).toEqual({ kind: 'hold', why: 'unmeasured' });
+    expect(namePoolAskVerdict(facts({ lastAnsweredAt: 'unmeasured' }))).toEqual({ kind: 'hold', why: 'unmeasured' });
+    // An open ask past its bound still ends whatever the last answer reads.
+    expect(namePoolAskVerdict(facts({ openAsk: { askId: 4, askedAt: T0 - NAME_POOL_ASK_BOUND_MS }, lastAnsweredAt: 'unmeasured' })))
+      .toEqual({ kind: 'expire', askId: 4 });
+  });
+
   it('ends an ask left unanswered past its bound (C11; Q2), at any rung', () => {
     const stale = { askId: 4, askedAt: T0 - NAME_POOL_ASK_BOUND_MS };
     expect(namePoolAskVerdict(facts({ openAsk: stale }))).toEqual({ kind: 'expire', askId: 4 });
