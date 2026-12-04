@@ -7,7 +7,7 @@ import {
   AUTOSTART_LIVE_CLEARS_MS, AUTOSTART_PROBE_EVERY_MS, AUTOSTART_RECOVERIES_MAX, AUTOSTART_SIGN_IN_MAP, AUTOSTART_STOPS,
   AUTOSTART_VERDICTS, AUTOSTART_WINDOW_MS, isAutoStartCause, isAutoStartGate, isAutoStartStop,
 } from '../../shared/overlord-autostart.js';
-import { autoStartCauseOf, autoStartVerdict, type AutoStartCountsRow, type AutoStartFacts, type AutoStartVerdict } from '../src/coord/overlordAutoStart.js';
+import { autoStartCauseOf, autoStartMayAskProbe, autoStartSignInOf, autoStartVerdict, type AutoStartCountsRow, type AutoStartFacts, type AutoStartVerdict } from '../src/coord/overlordAutoStart.js';
 import { DESIGNATE_LANES } from '../src/coord/overlordDesignation.js';
 import type { ConsentRead } from '../src/coord/overlordConsent.js';
 import type { PoolAnswerRead } from '../src/poolrule.js';
@@ -317,5 +317,28 @@ describe('autoStartVerdict', () => {
         expect(autoStartCauseOf({ word } as AutoStartVerdict)).toBe(expected);
       }
     });
+  });
+});
+
+// Task 9's two small deciders, which the shadow pass asks before and after the verdict.
+describe('autoStartSignInOf (D-9309: read without a request)', () => {
+  it('off when sign-in is off, whatever the origin; insecure-origin on an insecure origin; armed on https and loopback', () => {
+    expect(autoStartSignInOf(false, 'https')).toBe('off');
+    expect(autoStartSignInOf(false, 'insecure')).toBe('off');
+    expect(autoStartSignInOf(true, 'insecure')).toBe('insecure-origin');
+    expect(autoStartSignInOf(true, 'https')).toBe('armed');
+    expect(autoStartSignInOf(true, 'loopback')).toBe('armed');
+  });
+});
+
+describe('autoStartMayAskProbe (D-9311: at most once a minute)', () => {
+  it('never asked may ask; a minute after the last ask may ask; less than a minute may not', () => {
+    expect(autoStartMayAskProbe(null, NOW)).toBe(true);
+    expect(autoStartMayAskProbe(NOW - MIN, NOW)).toBe(true);
+    expect(autoStartMayAskProbe(NOW - MIN + 1, NOW)).toBe(false);
+    expect(autoStartMayAskProbe(NOW, NOW)).toBe(false);
+  });
+  it('a last ask in the future (a clock stepped back) may not ask', () => {
+    expect(autoStartMayAskProbe(NOW + MIN, NOW)).toBe(false);
   });
 });

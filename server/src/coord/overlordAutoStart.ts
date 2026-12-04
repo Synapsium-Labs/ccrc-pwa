@@ -129,6 +129,20 @@ export function autoStartDigestOf(i: {
 /** The row's count fields: declared in `overlordConsent.ts` beside `AutoStartRowSeen` (which carries them), re-exported here. */
 export type { AutoStartCountsRow };
 
+/** Row 1 under the lane, read without a request (D-9309, slug autostart-signin-without-request): sign-in switched off is `off`,
+ *  an origin the account gate classes insecure is `insecure-origin`, and https or loopback is `armed`. "Signed in" needs a person,
+ *  and the person was signed in at the consent's confirm. The origin's class is `accounts/gate.ts#accountOriginClass`'s word. */
+export function autoStartSignInOf(enabled: boolean, origin: 'https' | 'loopback' | 'insecure'): AutoStartSignIn {
+  if (!enabled) return 'off';
+  return origin === 'insecure' ? 'insecure-origin' : 'armed';
+}
+
+/** The probe's bound (D-9311, slug autostart-shadow-probe): asked at most once a minute, measured from the last ask the lane
+ *  recorded (the row's `probeAskedAt`, so a restart keeps the bound). A last ask in the future (a clock stepped back) may not ask. */
+export function autoStartMayAskProbe(lastAskedAt: number | null, now: number): boolean {
+  return lastAskedAt === null || (now >= lastAskedAt && now - lastAskedAt >= AUTOSTART_PROBE_EVERY_MS);
+}
+
 /** The wait the record sets after a failed start: plus 5 minutes after the first on a digest, plus 30 after the second, none
  *  after any other count (the third is a stop, not a wait). */
 export function autoStartNextTryOf(backoffCount: number, at: number): number | null {
