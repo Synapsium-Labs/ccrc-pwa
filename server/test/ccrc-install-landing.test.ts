@@ -1345,6 +1345,12 @@ describe('ccrc install: running the WHOLE verb twice', () => {
     expect(r.stdout + r.stderr).toMatch(/^second-names: REFUSED ovd .* move it aside, then run: ccrc update --to <the version this box runs> --downgrade --force \(/m);
     expect(r.stdout).toMatch(/^install: done — converged with 1 degraded step \(second-names\)$/m);
     expect(r.stdout).not.toMatch(/^install: done — every step above converged$/m);
+    // The ask after the spine, per name (review 4892 A5): overlord is ours, so the gate line names it; ovd is not, so the
+    // closing line keeps ccd. A run that wrote either second name without asking would turn one of these red.
+    expect(r.stdout).toMatch(/^install: next: add your first session with: ccd menu {3}\(and read .*\/\.ccrc\/ccrc\.env\)$/m);
+    expect(r.stdout).not.toContain('add your first session with: ovd menu');
+    const gate = r.stdout.split('\n').find((l) => l.startsWith('install: gate: ')) ?? '';
+    expect(gate, r.stdout).toContain('overlord passwd');
     // THE INSTALL RE-RUN PLACES IT (reviews 4629 F1, 4649 F1). This case runs the install spine again, not the printed
     // remedy: the remedy reinstalls the running version (`--to` it, `--downgrade --force`), which
     // `ccrc-update-phases.test.ts` shows resolving a target and running the staged install on a managed converged box;

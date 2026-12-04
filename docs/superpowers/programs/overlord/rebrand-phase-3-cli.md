@@ -249,8 +249,9 @@ Kept on purpose, beside PR A's kept classes:
   `_upd_rerun_hint`'s first arm (the rerun of a rollback, watchdog or restore run), `_upd_rollback_no_restore`,
   `_upd_write_previous`, `_upd_floor_check` and `_inst_floor` (their remedies are downgrade remedies), the
   `update: rollback:` lines, and the help's rollback, watchdog and downgrade lines. `_upd_rerun_hint`'s second arm is
-  printed by an update that moved the box up and asked, so it moved; the watchdog, which finishes such a report, never
-  asks, so it still prints `ccrc` there;
+  printed by any update not run as a rollback, watchdog or restore, so it moved: it names the proved command where that
+  run asked, and `ccrc` where it did not (a `--downgrade` run asks nothing, under `cli-down-moves-ask-nothing`; review
+  4892 A2). The watchdog, which finishes such a report, never asks, so it still prints `ccrc` there;
 - the help's rollout paragraph lines that name a command rollout runs on each box over ssh (`rollout-box-lines-keep`);
 - the launcher shim text and the comment lines written into config files (file content, not messages);
 - product nouns, prefixes such as `ccrc codex:`, paths, unit names and `CCRC_*` names.
@@ -297,8 +298,8 @@ restore step (it is unpinned, and an older body does not read it): `decider-read
 ## This pull request's share of the expect lines
 
 The plan counted about 436 `ccd/ccrc` lines and 55 `deploy/` lines across C2.4. PR A replaced 194 `ccd/ccrc` lines; PR B
-replaces 88 message lines (plus the asks and the install's second ask, the uninstall summary and the decider's rows; 21
-comment lines added and 4 removed) and two `deploy.sh` messages. The rest of the plan's count is in verbs outside these
+replaces 88 message lines (plus the asks and the install's second ask, the uninstall summary and the decider's rows; 22
+comment lines added and 4 removed, 21 at fix round 1's tip and one more in round 2's A2 wording) and two `deploy.sh` messages. The rest of the plan's count is in verbs outside these
 families (`cli-remaining-verbs`, below) and in the node op scripts (`deploy-op-messages-follow-up`).
 
 The method, stated this time (review 4877 A5: the first count gave no method, and a grep gives a different number): the
@@ -312,7 +313,10 @@ placed anything, so each pinned the fallback. Fix round 1's second ask (review 4
 after its spine, on a fixture box it has just given the second names: in `ccrc-install-landing`, the gate line's pins
 (seven cases and the four recorded `fixtures/auth-in-order/install-*.txt` lines, now `overlord`) and the closing line's
 `ovd menu`. A negative pin there now refuses both names (`/(ccrc|overlord) auth on/`), so it cannot pass on the name
-alone. The gate block cut out of `cmd_install` (the simulated Mac) asks nothing and still pins `ccrc`.
+alone. The gate block cut out of `cmd_install` (the simulated Mac) asks nothing and still pins `ccrc`. The four recorded
+files were edited by hand, `ccrc` to `overlord` on the gate line, not recorded again; `server/test/authGolden.ts`'s header
+says so beside its e81212c826 recording, and the other ten recorded files are unchanged (review 4892 A4). Fix round 2 adds
+two expect lines by reading, not by the count's method: the foreign-`ovd` case's `ccd menu` and `overlord passwd`.
 
 Five pins moved with the first build's code: `deploy-verify`'s graphify invocation (three) and sweep invocation (one)
 read the names deploy.sh now sends, and its backup list gains the decider's row. Three more name the decider: the
@@ -378,6 +382,36 @@ decider as ccd-second-names" (A4).
 Each was measured with the file run alone through `ccrc test` (C6 and C7 filtered to the decider's describe), and each
 file was restored with the edit tool and checked against its checksum taken before the first row.
 
+**Fix round 2 (review 4892).** The slow decider case (F4's) needed `timeout` on the fixture PATH: without it
+`_plat_timeout` takes its pure-bash arm, which sends one TERM to the decider's own pid, and the planted decider's `sleep`
+child kept the substitution's pipe open, so each ask took the full ten seconds. A Mac takes that arm on the fixture PATH,
+which holds no `timeout` and no `gtimeout` (F1). The case now runs on both arms, the fixture PATH and a PATH with
+`timeout` taken out, and its decider is `exec sleep 10`, so the TERM reaches the sleep itself. The review's first form,
+`sleep 10 >/dev/null 2>&1`, was measured too: it frees the pipe, but the orphaned `sleep` outlives the run on the pure-bash
+arm, and the spawn helper kills it and fails the case. The ceiling now pins the bound itself (A6): the run's time less
+the same run's with a decider that answers at once must be under five seconds, so two asks bounded at two seconds pass
+(about 4.2 s) and a bound of three seconds fails (about 6 s). The quick run also asserts that the tree's own decider is the
+one asked. `ccrc-cli-second-names` gains one case for deploy.sh (F2): `deploy_ask_names` is called once outside its
+definition, after a call of `install_ccrc_shim` (whose body places the second names) and before the graphify hint's and
+the sweep's ssh lines, which read the answer. `ccrc-install-landing`'s foreign-`ovd` case now reads the ask after the spine
+per name (A5): its gate line names `overlord passwd` (overlord is ours) and its closing line `ccd menu` (ovd is not).
+`ccd-entry-install`'s slot case drops "through slot .2" from its title, since nothing measures the slot (A7).
+`ccrc-install-units`' four two-install cases open through `itInstalls(2)`, and its install-plus-uninstall case carries
+`installBudgetMs(2)` as its bound, the uninstall costed as an install (A8). In `ccd/ccrc`, `_upd_rerun_hint`'s comment says
+a `--downgrade` run reaches its second arm without asking (A2), and the re-ask's comment line at column 0 is indented (A3).
+
+| Row | Mutation | Red cases |
+|---|---|---|
+| (D1) the ask bounded at three seconds | `_plat_timeout 3` in `_ccrc_proved_name` | `ccrc-cli-second-names`: the slow decider case on both arms, 2 (about 6.0 s each) |
+| (D2) the ask unbounded (C5 again) | `_plat_timeout 2` removed | the slow decider case on both arms, 2 (about 20.1 s each) |
+| (D3) the names hard-coded after the spine | the second ask replaced by `NAMES_ASKED=1 NAME_CCRC=overlord NAME_CCD=ovd` | `ccrc-install-landing`: the foreign-`ovd` case, 1 |
+| (D4) deploy never asks | the `deploy_ask_names` call deleted | `ccrc-cli-second-names`: the deploy call case, 1 (the five other deploy cases stay green) |
+| (D5) deploy asks before the placement | the call moved above the `install_ccrc_shim` call | the deploy call case, 1 |
+
+Red first: before the stub changed, the two-arm case failed on the pure-bash arm (20.1 s) and passed on the fixture PATH
+(4.3 s). The deploy call case and the foreign-`ovd` assertions pin what the code already does, so their red is D3 to D5.
+Each row was made and undone with the edit tool, and `ccd/ccrc` and `deploy/deploy.sh` matched their checksums after.
+
 ## What ran
 
 Every suite ran through `ccrc test`, one file at a time with at most two workers, on fixture homes only. The shell lint
@@ -435,6 +469,16 @@ live update, rollout or install. Box load between about 6 and 22 on 16 cores.
   `bash -n` is clean on both.
 - **Mutation rows:** C1 to C8 above.
 
+**Fix round 2 (review 4892)**, the same way, at box load about 5 to 13 on 16 cores:
+
+- **Red first:** the two-arm slow decider case failed on the pure-bash arm before its stub changed (above).
+- **At this round's final code, each alone:** ccrc-cli-second-names 43, ccrc-install-landing 60 (1 skipped),
+  ccd-entry-install 142, ccrc-install-tree 69 (3 skipped), ccrc-install-units 48 (17 skipped), and the test type-check
+  (exit 0). ccrc-install-units passed whole: its two cases that sat on the 20 s default took 19.3 s and 19.8 s, now under
+  the two-install bound (A8).
+- **Shellcheck**, `ccd/ccrc` alone: 146, as at `main`; `bash -n` is clean. `deploy/deploy.sh` is unchanged this round.
+- **Mutation rows:** D1 to D5 above.
+
 ## Departures
 
 - `cli-down-moves-ask-nothing`: `update` skips the ask on a run that moves the box down (as its flags say, not
@@ -444,7 +488,9 @@ live update, rollout or install. Box load between about 6 and 22 on 16 cores.
 - `install-steps-keep-the-first-answer`: an install asks again after its spine, not at the placement, so the spine's
   steps after `_inst_bins` print the answer the run had before it placed the names; only the closing lines and the doctor
   tail read the new one. On a run that places the names for the first time those steps' lines name `ccrc` and `ccd`
-  though the decider would answer the second names (review 4877 F3; see "Where the CLI asks").
+  though the decider would answer the second names (review 4877 F3; see "Where the CLI asks"). The coordinator ruled in
+  fix round 2 that it stands, as written: it prints the safe word, and a re-ask at the placement buys a few lines for more
+  pin churn (review 4892 A1).
 - `rollout-box-lines-keep`: rollout's lines about another box, and the commands it runs there, keep the old names; only
   its own usage and requirement lines move. Three lines of its help paragraph (the commands it runs on each box) are kept
   for the same reason.

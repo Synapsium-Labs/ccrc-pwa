@@ -18127,7 +18127,7 @@ cmd_install() {
   # The spine has placed the second names (`_inst_bins`), so the run asks again: its closing lines and its doctor tail
   # name what the decider answers after the placement, not before it (review 4877 F3). The steps between the placement
   # and here keep the run's first answer, so on a run that places the names for the first time they still name the old
-# ones (`install-steps-keep-the-first-answer`).
+  # ones (`install-steps-keep-the-first-answer`).
   NAMES_ASKED=0
   _ccrc_ask_names
 
@@ -24112,9 +24112,10 @@ _upd_rollback_no_restore() {   # <the reason _upd_restore would be given>
 # --to <v>` already carries `--downgrade` and reads `~/.ccrc/previous`-free
 # by naming the tag explicitly, so it is the one form guaranteed runnable
 # regardless of which record survived the death.
-# The rebrand's phase 3 (review 4877 F1): the first arm is a downgrade remedy and keeps the old name; the second is
-# printed by an update that moved the box up and asked, so it names the proved command. The watchdog never asks, so a
-# report it finishes keeps `ccrc` either way.
+# The rebrand's phase 3 (review 4877 F1, review 4892 A2): the first arm is a downgrade remedy and keeps the old name;
+# the second is printed by any update not run as a rollback, watchdog or restore, and names the proved command where
+# that run asked and `ccrc` where it did not (a `--downgrade` run asks nothing). The watchdog never asks, so a report
+# it finishes keeps `ccrc` either way.
 _upd_rerun_hint() {
   case "$UPD_FROM" in
     rollback|watchdog|restore) printf 'ccrc rollback --to %s' "$UPD_VERSION" ;;

@@ -1,6 +1,8 @@
 // Wave 204 (ticket auth-readers-one-reader): "a box in order prints byte for byte what main printed" (the coordinator's
 // condition). A transcript, the fixture home normalised, against a file recorded from main's `ccd/ccrc` and
-// `ccd/ccrc-doctor-checks` at e81212c826 over the same fixture. To record again, run the row with
+// `ccd/ccrc-doctor-checks` at e81212c826 over the same fixture, except the four `install-*.txt` files: the rebrand's
+// phase 3 (C2.4 PR B) moved their gate line's command from `ccrc` to `overlord`, edited by hand and not recorded again,
+// because an install that places the second names names them after its spine. To record again, run the row with
 // CCRC_AUTH_GOLDEN_RECORD=1 against the code whose output is the reference, and say so in the PR. A transcript holds only
 // what the tool prints (the auth lines, the gate line, passwd's note), never a passphrase, a hash or a file's contents.
 // `ccrc-auth.test.ts` uses it for the `ccrc auth` verb, putting its port token in first.

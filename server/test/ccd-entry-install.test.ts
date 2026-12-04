@@ -1679,7 +1679,7 @@ describe('the name decider, ccrc-second-names: published beside the body at 644 
     expect(fs.readFileSync(decider(), 'utf8')).toContain('# an edit in the tree');
   }, 60_000);
 
-  it('a decider staging file a killed run left beside the body is swept by the next run, which places the decider through slot .2', () => {
+  it('a decider staging file a killed run left beside the body is swept by the next run, which places the decider', () => {
     plantWithDecider();
     fs.mkdirSync(path.dirname(decider()), { recursive: true });
     const left = path.join(path.dirname(decider()), '.ccd.ccrc-stage.4242.2');

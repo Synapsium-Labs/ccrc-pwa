@@ -443,18 +443,34 @@ describe('the update, rollout, versions, channel, install and uninstall verbs na
     expect(handed(ours.home, 'ccrc', 'ccd', '1').out, 'ours, handed ccrc').toContain(says('overlord'));
   });
 
-  it('a decider that outlasts its two-second bound leaves the old names, and the run does not wait for it (review 4877 F4)', () => {
+  // Both arms of `_plat_timeout`: the fixture PATH finds GNU `timeout` on Linux, and a PATH without it takes the pure-bash
+  // arm, which a Mac takes on the fixture PATH too (it ships no `timeout`, and Homebrew's `gtimeout` is off this PATH).
+  // That arm sends one TERM to the decider's own pid, so the planted decider becomes its sleep (`exec`): a child that
+  // kept the substitution's pipe open would hold the ask past the bound on that arm, and one sent elsewhere would be
+  // left running after the run, which the spawn helper kills and fails (review 4892 F1).
+  it.each([
+    ['the fixture PATH', (home: string, args: readonly string[], src: string) => ccrc(home, args, src)],
+    ['a PATH without timeout (the pure-bash arm)', (home: string, args: readonly string[], src: string) => ccrcWithout(home, 'timeout', args, src)],
+  ] as const)('a decider that outlasts its two-second bound leaves the old names, and the run waits about two seconds an ask for it, on %s (review 4877 F4, review 4892 F1, A6)', (_arm, run) => {
+    const quick = box('ccrc-cli-sn-b-quick-');
+    place(quick);
+    const t0 = Date.now();
+    const asked = run(quick.home, ['channel'], tree(quick.home, 'printf "overlord\\n"'));
+    const base = Date.now() - t0;
+    const says = VERBS.find((v) => v.verb === 'channel')!.says;
+    expect(asked.out, 'the tree\'s own decider is the one asked').toContain(says('overlord'));
     const b = box('ccrc-cli-sn-b-slow-');
     place(b);
     // Asked twice a run (ccrc, then ccd): unbounded, these two asks alone would take twenty seconds.
-    const src = tree(b.home, 'sleep 10; printf "overlord\\n"');
-    const t0 = Date.now();
-    const r = ccrc(b.home, ['channel'], src);
-    const took = Date.now() - t0;
-    const says = VERBS.find((v) => v.verb === 'channel')!.says;
+    const src = tree(b.home, 'exec sleep 10');
+    const t1 = Date.now();
+    const r = run(b.home, ['channel'], src);
+    const took = Date.now() - t1;
     expect(r.out).toContain(says('ccrc'));
     expect(r.out).not.toContain(says('overlord'));
-    expect(took, 'two bounded asks, with the bound\'s kill grace').toBeLessThan(12_000);
+    // Two asks bounded at two seconds add about four seconds to the same run with a decider that answers at once; a
+    // bound of three seconds would add six.
+    expect(took - base, `two asks bounded at two seconds (run ${took} ms, the same run with a quick decider ${base} ms)`).toBeLessThan(5_000);
   }, 60_000);
 });
 
@@ -513,6 +529,26 @@ describe('deploy.sh names ccrc and ccd on the box by the box\'s proved names (C2
       expect(d.names, shape).toBe('ccrc ccd');
       if (!fails) expect(d.hint, shape).toContain('run ccrc install once');
     }
+  });
+
+  it('deploy.sh asks once, after the shim step has placed the second names and before the graphify hint and the sweep read the answer (review 4892 F2)', () => {
+    const lines = deploySh.split('\n');
+    const code = (l: string): string => l.replace(/#.*$/, '').trim();
+    const calls = lines.flatMap((l, i) => (code(l) === 'deploy_ask_names' ? [i] : []));
+    expect(calls, 'one call of deploy_ask_names outside its definition').toHaveLength(1);
+    const ask = calls[0];
+    const shimDef = lines.findIndex((l) => /^install_ccrc_shim\(\) \{/.test(l));
+    const shimEnd = lines.findIndex((l, i) => i > shimDef && l === '}');
+    const placeAt = lines.findIndex((l) => l.includes('ccrc-second-names place "$HOME/.local/bin"'));
+    expect(shimDef, 'install_ccrc_shim is defined').toBeGreaterThan(-1);
+    expect(placeAt > shimDef && placeAt < shimEnd, 'the second names are placed inside install_ccrc_shim').toBe(true);
+    let shimCall = -1;
+    for (let i = shimEnd + 1; i < ask; i++) if (code(lines[i]) === 'install_ccrc_shim') shimCall = i;
+    expect(shimCall, 'install_ccrc_shim runs before the ask').toBeGreaterThan(-1);
+    const hint = lines.findIndex((l) => l.includes('graphify: no pin on box'));
+    const sweep = lines.findIndex((l) => l.includes('"DN_CCD=$DN_CCD; $SWEEP_CMD"'));
+    expect(hint, 'the graphify hint reads the answer after the ask').toBeGreaterThan(ask);
+    expect(sweep, 'the sweep reads the answer after the ask').toBeGreaterThan(ask);
   });
 
   /** The supervisor sweep's warning loop for a FAILED unit (the box-side text's last loop), as deploy.sh sends it: the
