@@ -1991,6 +1991,14 @@ describe('W96 the programme read\'s vocabulary', () => {
     expect(causes).toHaveLength(3);
   });
 
+  it('the answer\'s other word lists are derived from their types, in the design\'s order', () => {
+    expect(docsR.DOCS_ON_DEFAULTS).toEqual(['yes', 'no', 'unmeasured']);
+    expect(docsR.DOCS_PROGRAMME_FACTS_WORDS).toEqual(['not-asked', 'recorded', 'unrecorded', 'unreadable', 'unavailable']);
+    expect(docsR.DOCS_PROGRAMME_KEY_FROMS).toEqual(['heading', 'fallback', 'none', 'unmeasured']);
+    expect(docsR.DOCS_PROGRAMME_PINS).toEqual(['not-needed', 'used', 'none', 'refused', 'unmeasured']);
+    expect(docsR.DOCS_PROGRAMME_DROP_WORDS).toEqual(['bad-section', 'bad-path']);
+  });
+
   it('the answer types compose: an entry, the ok body and the 200 wrapper', () => {
     const entry: docsR.DocsProgrammeEntry = {
       section: 'specs', path: 'a.md', title: null, titleFrom: 'file', key: false, keyRank: null,

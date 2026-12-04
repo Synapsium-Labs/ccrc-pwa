@@ -462,10 +462,11 @@ describe('W3 T3: hooks.ts spells none of the response-policy headers (it sets wh
 /** The passphrase and the fast scrypt parameters of an armed fixture (`update-routes.test.ts`'s pair). */
 const M54_PASSPHRASE = 'correct horse battery staple';
 const M54_FAST_PARAMS: ScryptParams = { n: 1024, r: 8, p: 1, keylen: 32 };
-/** The fourteen Docs routes (W88 B4 added the where read) as `METHOD path` keys (including X2 P4's two settings doors and X5 A2.3's five artifact doors):
+/** The fifteen Docs routes (W88 B4 added the where read, W96 the programme read) as `METHOD path` keys (including X2 P4's two settings doors and X5 A2.3's five artifact doors):
  *  what the derived set must equal. */
 const M54_DOCS_KEYS = [
-  'GET /api/docs/:project/file', 'GET /api/docs/:project/history', 'GET /api/docs/:project/range',
+  'GET /api/docs/:project/file', 'GET /api/docs/:project/history', 'GET /api/docs/:project/programme',
+  'GET /api/docs/:project/range',
   'GET /api/docs/:project/tree', 'GET /api/docs/:project/where', 'GET /api/docs/artifacts', 'GET /api/docs/artifacts/scope', 'GET /api/docs/projects',
   'GET /api/docs/settings', 'POST /api/docs/:project/refresh', 'POST /api/docs/artifacts', 'POST /api/docs/artifacts/:id/revoke',
   'POST /api/docs/artifacts/revoke-all', 'PUT /api/docs/settings',
@@ -538,6 +539,14 @@ const RECIPES: Readonly<Record<string, { ok: M54Req; refused: M54Req; fault?: nu
   'GET /api/docs/:project/where': {
     ok: { method: 'GET', url: '/api/docs/demo/where?section=specs&path=a.md' },
     refused: { method: 'GET', url: '/api/docs/demo/where?section=specs&path=a.md&ref=main' },
+  },
+  // The programme read (W96). This fixture's box lists no `docs-sections-v3`, so the read answers `unsupported` (501) before
+  // any exec, on every arm (the artifact doors' 501 precedent); its own 200 is pinned in `docs-programme-route.test.ts`. A
+  // slug with a leading dash is refused (400) before the capability word is read.
+  'GET /api/docs/:project/programme': {
+    ok: { method: 'GET', url: '/api/docs/demo/programme?slug=prog-a', status: 501 },
+    refused: { method: 'GET', url: '/api/docs/demo/programme?slug=-x' },
+    fault: 501,
   },
   'GET /api/docs/:project/range': {
     ok: { method: 'GET', url: docsApi.rangePrepare('demo', M54_PIN, M54_RANGE_PIN) },
@@ -682,7 +691,7 @@ function expectDecorated(key: string, res: { statusCode: number; headers: Record
 }
 
 describe('M5.4 — every docs route in the real server\'s table carries the four headers (section 5.3, section 5.8)', () => {
-  it('the derived set: the real table under /api/docs is exactly the fourteen Docs routes, and the walk read every row', async () => {
+  it('the derived set: the real table under /api/docs is exactly the fifteen Docs routes, and the walk read every row', async () => {
     const { app } = await m54Server();
     expect(derivedDocsRoutes(app)).toEqual(M54_DOCS_KEYS);
   });

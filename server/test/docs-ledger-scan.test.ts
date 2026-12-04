@@ -193,6 +193,9 @@ describe('the one state across lines: fence, comment, indented code', () => {
   it('a `<!--` mid-line opens a comment, and the text before it is read', () => {
     expect(refsOf(`${tick(A)} text <!-- ${tick(A)} --> ${tick(B)}`)).toEqual([span(A), span(B)]);
   });
+  it('a lone backtick inside a comment opens no span past the comment\'s end (review 4834, L2-4)', () => {
+    expect(refsOf(`<!-- \`x --> ${tick(A)}`)).toEqual([span(A)]);
+  });
   it('a `<!--` inside a span means nothing', () => {
     expect(refsOf(`${tick('<!--')} ${tick(A)}\n${tick(B)}`)).toEqual([span(A), span(B)]);
   });

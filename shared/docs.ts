@@ -1019,6 +1019,8 @@ export interface DocsWhereOk {
 /** Whether the default branch has a document: `yes`, `no`, or `unmeasured` (under `?ref=`, the default branch's listing could
  *  not be read). It is the row's mark; the `where` word says what opens it. */
 export type DocsOnDefault = 'yes' | 'no' | 'unmeasured';
+const DOCS_ON_DEFAULT_MAP: Record<DocsOnDefault, true> = { yes: true, no: true, unmeasured: true };
+export const DOCS_ON_DEFAULTS: readonly DocsOnDefault[] = Object.keys(DOCS_ON_DEFAULT_MAP) as DocsOnDefault[];
 
 /** The word a lookup ended in: a failure word, or `cut`, a lookup stopped short of every branch that found nothing. `cut` is
  *  a wire word, not a failure word: no HTTP answer carries it as its `failure`. */
@@ -1060,16 +1062,33 @@ export interface DocsProgrammeEntry {
  *  or no coordination store at all. A word, so the port itself keeps the name `DocsProgrammeFacts`
  *  (`server/src/docs/ports.ts`): one name, one declaration. */
 export type DocsProgrammeFactsWord = 'not-asked' | 'recorded' | 'unrecorded' | 'unreadable' | 'unavailable';
+const DOCS_PROGRAMME_FACTS_WORD_MAP: Record<DocsProgrammeFactsWord, true> = {
+  'not-asked': true, recorded: true, unrecorded: true, unreadable: true, unavailable: true,
+};
+export const DOCS_PROGRAMME_FACTS_WORDS: readonly DocsProgrammeFactsWord[] =
+  Object.keys(DOCS_PROGRAMME_FACTS_WORD_MAP) as DocsProgrammeFactsWord[];
 
 /** Where the key documents came from: the `Key documents` heading, the pin and the plans, nothing found, or unmeasured (the
  *  fallback needed the pin and the facts could not be read; then no row is marked key). */
 export type DocsProgrammeKeyFrom = 'heading' | 'fallback' | 'none' | 'unmeasured';
+const DOCS_PROGRAMME_KEY_FROM_MAP: Record<DocsProgrammeKeyFrom, true> = {
+  heading: true, fallback: true, none: true, unmeasured: true,
+};
+export const DOCS_PROGRAMME_KEY_FROMS: readonly DocsProgrammeKeyFrom[] =
+  Object.keys(DOCS_PROGRAMME_KEY_FROM_MAP) as DocsProgrammeKeyFrom[];
 
 /** What became of the pinned spec: not needed, used, none, refused by the path gate, or unmeasured. */
 export type DocsProgrammePin = 'not-needed' | 'used' | 'none' | 'refused' | 'unmeasured';
+const DOCS_PROGRAMME_PIN_MAP: Record<DocsProgrammePin, true> = {
+  'not-needed': true, used: true, none: true, refused: true, unmeasured: true,
+};
+export const DOCS_PROGRAMME_PINS: readonly DocsProgrammePin[] = Object.keys(DOCS_PROGRAMME_PIN_MAP) as DocsProgrammePin[];
 
 /** The words a reference the path gate refused is counted under in `dropped`. */
 export type DocsProgrammeDropWord = 'bad-section' | 'bad-path';
+const DOCS_PROGRAMME_DROP_WORD_MAP: Record<DocsProgrammeDropWord, true> = { 'bad-section': true, 'bad-path': true };
+export const DOCS_PROGRAMME_DROP_WORDS: readonly DocsProgrammeDropWord[] =
+  Object.keys(DOCS_PROGRAMME_DROP_WORD_MAP) as DocsProgrammeDropWord[];
 
 /** The programme read's answer (design 5.2). `count` is every distinct entry the scan reached ("at least" when
  *  `bounded.references`), `listed` the entries sent, and `bounded.lookups` the absent entries left unchecked. */

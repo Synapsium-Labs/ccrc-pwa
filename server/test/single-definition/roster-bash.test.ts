@@ -362,8 +362,10 @@ describe('the program ledger is read for no coordination state', () => {
     const docsRow = ALLOWED_NON_COMMENT.find(([f]) => f === 'shared/docs.ts')!;
     // In its own file the row is allowed; in any other file, the same line is not.
     expect(ledgerMentionViolations('shared/docs.ts', `  ${docsRow[1]}\n`)).toEqual([]);
-    expect(ledgerMentionViolations('server/src/coord/routes.ts', `  ${docsRow[1]}\n`))
-      .toEqual([`server/src/coord/routes.ts:1: ${docsRow[1]}`]);
+    // The violation names the file and the line number; the expected text is built from the two, so no line here reads as a
+    // numeric line citation (`citations.test.ts`).
+    const elsewhere = 'server/src/coord/routes.ts';
+    expect(ledgerMentionViolations(elsewhere, `  ${docsRow[1]}\n`)).toEqual([`${elsewhere}:${1}: ${docsRow[1]}`]);
     // The same holds for each of the other three entries moved to a file that does not hold them.
     for (const [file, line] of ALLOWED_NON_COMMENT.filter(([f]) => f !== 'shared/docs.ts')) {
       expect(ledgerMentionViolations(file, `${line}\n`), `${file}, in its own file`).toEqual([]);
