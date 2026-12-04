@@ -6727,13 +6727,9 @@ export class CoordStore {
         return Number.isSafeInteger(n) && n >= min ? n : null;
       };
       const stamp = (v: unknown): number | null | undefined => (v === null ? null : int(v, 0) ?? undefined);
-      const effective = int(r['effective'], 1);
-      const ceiling = int(r['ceiling'], 1);
-      const movedAt = int(r['movedAt'], 0);
-      const lastLowerAt = stamp(r['lastLowerAt']);
-      const lastRaiseAt = stamp(r['lastRaiseAt']);
-      const move = r['move'];
-      const text = r['signals'];
+      const effective = int(r['effective'], 1), ceiling = int(r['ceiling'], 1), movedAt = int(r['movedAt'], 0);
+      const lastLowerAt = stamp(r['lastLowerAt']), lastRaiseAt = stamp(r['lastRaiseAt']);
+      const move = r['move'], text = r['signals'];
       const words: unknown[] | null = typeof text === 'string' ? (text === '' ? [] : text.split(',')) : null;
       if (effective === null || ceiling === null || movedAt === null || lastLowerAt === undefined || lastRaiseAt === undefined
         || !isCapAdaptiveMove(move) || words === null || !words.every(isCapSignal)) {
