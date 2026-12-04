@@ -273,6 +273,18 @@ describe('in the drawer: line two leaves out what says nothing new; each is at t
     expect(two.querySelector('svg')).toBeNull();
     expect(two.textContent).toBe(DOCS_HEAD_TEXT.freshNever);
   });
+  it('a successful fetch one second below the freshness threshold is still an icon on the phone', () => {
+    atWidth(390);
+    vi.setSystemTime(NOW + DOCS_STALE_MS - 120_000 - 1_000);
+    const url = '/docs/demo/specs/a.md';
+    render(<DrawerBarContext value={bar({ compact: true })}>
+      <DocsHead page={pageAt(url)} visit={visitOf(FRESH, { file: readLeaf(FRESH, url) })} tree={FRESH} />
+    </DrawerBarContext>);
+    const { two } = chips();
+    expect(two.dataset['state']).toBe('ok');
+    expect(two.querySelector('svg')).not.toBeNull();
+    expect(two.textContent).toBe('');
+  });
   it('an old successful fetch becomes words on the phone at the existing freshness threshold', () => {
     atWidth(390);
     // The fetch was fresh when listed; the elapsed time since listing is part of the age.

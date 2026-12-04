@@ -44,51 +44,30 @@ const REST_MIN_PX = 320;
  *  `SHEET_REST_SHARE`, the one definition) under `REST_MIN_PX`. */
 const restTooShort = (height: number, inset: number): boolean => Math.round(SHEET_REST_SHARE * (height - inset)) < REST_MIN_PX;
 
-/** Give the Sheet's scroller the same clearance as the drawer pin. The observed boxes can change independently: the row
- *  when its controls wrap, the head when line two or details change, and both when an arrival replaces the head. */
+/** Native focus and fragment scrolling clear the drawer's first row. Measure it again when it wraps or is replaced. */
 function watchDrawerPin(drawer: HTMLDivElement | null): (() => void) | void {
   const body = drawer?.parentElement;
   if (drawer === null || body == null || typeof ResizeObserver === 'undefined') return;
-  let head: HTMLElement | null = null;
   let row: HTMLElement | null = null;
   const measure = (): void => {
-    const height = row?.getBoundingClientRect().height ?? 0;
-    const headHeight = head?.getBoundingClientRect().height ?? height;
-    body.style.setProperty('--docs-drawer-pin-height', `${height}px`);
-    body.style.setProperty('--docs-drawer-head-overhang', `${Math.max(0, headHeight - height)}px`);
+    body.style.setProperty('--docs-drawer-pin-height', `${row?.getBoundingClientRect().height ?? 0}px`);
   };
   const resized = new ResizeObserver(measure);
   const bind = (): void => {
-    const nextHead = drawer.querySelector<HTMLElement>(':scope > .docs-screen > .docs-head');
-    const first = nextHead?.firstElementChild;
-    const nextRow = first instanceof HTMLElement ? first : drawer.querySelector<HTMLElement>(':scope > .docs-drawer-bar');
-    if (head === nextHead && row === nextRow) return;
+    const next = drawer.querySelector<HTMLElement>(':scope > .docs-screen > .docs-head > :first-child, :scope > .docs-drawer-bar');
+    if (row === next) return;
     resized.disconnect();
-    head = nextHead;
-    row = nextRow;
-    if (head !== null) resized.observe(head, { box: 'border-box' });
+    row = next;
     if (row !== null) resized.observe(row, { box: 'border-box' });
     measure();
   };
   const changed = new MutationObserver(bind);
-  const showFocus = (event: FocusEvent): void => {
-    const target = event.target;
-    if (!(target instanceof HTMLElement) || row === null || row.contains(target)
-      || getComputedStyle(row).position !== 'sticky') return;
-    // Native Tab can leave an element it considers on-screen behind an overlay. Only move focus targets the pin covers.
-    if (target.getBoundingClientRect().top < row.getBoundingClientRect().bottom) {
-      target.scrollIntoView({ block: 'start', inline: 'nearest' });
-    }
-  };
   bind();
   changed.observe(drawer, { childList: true, subtree: true });
-  drawer.addEventListener('focusin', showFocus);
   return () => {
-    drawer.removeEventListener('focusin', showFocus);
     changed.disconnect();
     resized.disconnect();
     body.style.removeProperty('--docs-drawer-pin-height');
-    body.style.removeProperty('--docs-drawer-head-overhang');
   };
 }
 

@@ -13,9 +13,10 @@ Previous, when there was one, was a fifth row. After, it draws the handle and at
 back, the breadcrumb ending in the file name (drawn once), the page's actions, Page details, Expand or Collapse and Close;
 line two is the branch, the short commit with its copy, the fresh chip and only the marks that say something. Everything
 line two leaves out is in Page details' whole truth line: at a desk that line is the first thing Page details draws; on a
-phone Page details opens with the icons the row moved (when any), then the whole path, then the whole truth line. On a
-body-scrolled page, only line one stays on screen. Listings keep their name and drawer controls there, with navigation,
-actions and status below it. A drawn reader has no outer pin, so the head cannot cover its frame on a short phone.
+phone Page details opens with the icons the row moved (when any), then the whole path, then the whole truth line. Whenever
+the drawer body scrolls, only line one stays on screen, even with a drawn reader or open Page details. Listings keep
+their name and drawer controls there. Lower rows stay in flow, and the body's scroll padding keeps focused controls and
+fragments clear of the row.
 
 ## Heights
 
@@ -287,6 +288,34 @@ in the seven affected PWA unit/source-check files passed, including the eight ou
 typechecks passed.
 
 **Fix round 3b.** Round 3's full PR run failed the owned-hook check in two PWA shards: `docsDrawer.css` selects Sheet's `sheet-body` for scroll clearance below line one. The boundary guard reproduced the missing hook locally (1 failed, 16 passed); registering it as Sheet-owned made all 17 pass without changing the selector or app markup. In later rounds run the text-reading guards alongside the focused Docs tests: `design-system-boundary`, `ui-package-boundary`, `css-vars`, `button-line-height`, `contrast`, `review-contrast`, `markup-census`, `control-census`, `hook-class-collision`, `docs-compact-css` and `docs-desk-css`.
+
+## Fix round 4
+
+- **Only line one sticks, including with a drawn reader (review 4989 F1–F3).** The drawer's head keeps its DOM but has no layout
+  box. Line one sticks against the Sheet body; lower rows stay in flow. The reader's minimum carries up the flex sizing chain
+  so the pin's containing block spans the scrollable content. Only the open Page details panel has its own cap. The measured
+  first row supplies native focus and fragment clearance via scroll padding; the focus handler and head-overhang measurement
+  are gone. There is no Sheet change, and the keyboard-inset residual in D-9286 is unchanged.
+- **Forward Tab.** Starting at Close with the body scrolled, every focused control in the lower head was visible and hittable
+  at 320, 390, 900 and 1280 px, at both stops, on a listing and in plain view with Page details open. Before the fix, the 320 px
+  listing failed on the first Tab (Up one level was hidden).
+- **Reader and controls.** At the end of the body scroll, the frame top and every enabled control in line one were hittable at
+  320×480 and 390×480, and at 360×844 on the version page with Page details shut and open. At 320×480 the frame top was 84 px
+  below the body top and the pin ended at 44 px. On the version page the frame top was 185 px below the body top in both states,
+  after 110 px (shut) and 595 px (open) of scroll. Before the fix, the shut version case put line one 102 px above the body top.
+- **Measurements.** The listing pin is still 44 px at all four widths. Fresh frame tops are still 144 px at 320/360/390 and
+  132 px at 900/1280, with or without Previous. All 18 wordy phone cases reproduced round 3's table, including the 339 px
+  maximum under the unchanged 343 px ceiling and the old success at 188 px across all three widths.
+- **Freshness.** The unit case one second below `DOCS_STALE_MS` expects an icon; the existing threshold case still expects words.
+
+| Guard | Mutant | Measured result |
+|---|---|---|
+| Native focus and fragment scrolling clear line one without a focus handler | Set Sheet body scroll padding to `0px` | The 320 px Shift+Tab target and footnote back-reference both land behind line one; both pass with padding restored. |
+
+Locally, all 36 drawer-head unit cases and 47 assertions across the CSS variable, design-system boundary, compact CSS and
+desk CSS guards passed. Chrome passed 40 distinct selected cases across runs; intermittent reader startup waits also occurred,
+including at 390×480. No whole browser file was run locally in this round; the exact-tip hosted run is the arbiter for the
+complete file and the rest of the suite.
 
 ## Follow-up, not in this wave
 

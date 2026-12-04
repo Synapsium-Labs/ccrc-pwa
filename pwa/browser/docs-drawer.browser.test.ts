@@ -2235,8 +2235,56 @@ async function expectBelowLine(page: Page, target: Locator): Promise<void> {
   expect(box!.y, 'the target is onscreen').toBeLessThan((await geo(page)).bottom);
 }
 
+/** Start at Close without resetting the body's scroll. Check every forward Tab in the scrolling head, not just the first stop. */
+async function expectHeadTabsInView(page: Page): Promise<void> {
+  await scrollBodyToEnd(page);
+  expect(await page.locator(`${PANEL} .sheet-body`).evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
+  await control(page, DRAWER_CLOSE).evaluate((el: HTMLElement) => el.focus({ preventScroll: true }));
+  const visited = new Set<number>();
+  while (true) {
+    await page.keyboard.press('Tab');
+    const step = await page.locator(`${PANEL} .docs-head`).evaluate((head) => {
+      const target = document.activeElement;
+      if (!(target instanceof HTMLElement) || !head.contains(target) || head.firstElementChild?.contains(target)) return null;
+      const i = Array.from(head.querySelectorAll('*')).indexOf(target);
+      const r = target.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      const b = head.closest('.sheet-body')!.getBoundingClientRect();
+      const lineBottom = head.firstElementChild!.getBoundingClientRect().bottom;
+      return { i, name: target.getAttribute('aria-label') ?? target.textContent?.trim(),
+        visible: r.height > 0 && r.top >= Math.max(b.top, lineBottom) - 0.5 && r.bottom <= b.bottom + 0.5,
+        hit: hit !== null && target.contains(hit) };
+    });
+    if (step === null) break;
+    expect(visited.has(step.i), `${step.name}: Tab advances`).toBe(false);
+    visited.add(step.i);
+    expect(step.visible, `${step.name}: focused control is visible below the pin`).toBe(true);
+    expect(step.hit, `${step.name}: focused control is hittable at its own point`).toBe(true);
+  }
+  expect(visited.size, 'Tab reached the scrolling head controls').toBeGreaterThan(0);
+}
+
 for (const view of STICKY_VIEWS) {
   describe(`line one stays on screen while the body scrolls (wave 93), ${named(view)}`, () => {
+    for (const form of ['listing', 'plain view with Page details open'] as const) {
+      it(`forward Tab reveals every control below Close on a ${form}, at both stops`, async () => {
+        await withSession(view, async ({ page }) => {
+          if (form === 'listing') await openLongListing(page);
+          else {
+            await openDrawer(page, refLink(page));
+            await showPlainView(page, view);
+            const details = page.locator(`${PANEL} .docs-head [aria-controls][aria-expanded]`).first();
+            if (await details.getAttribute('aria-expanded') === 'false') await details.click();
+            await page.locator(`${PANEL} .docs-more-panel:not([hidden])`).waitFor({ timeout: 15_000 });
+          }
+          await expectHeadTabsInView(page);
+          await control(page, DRAWER_EXPAND).click();
+          await waitStop(page, 'expanded');
+          await expectHeadTabsInView(page);
+        }, { tree: form === 'listing' ? LONG_LISTING : FRESH_TREE });
+      }, T);
+    }
+
     it('keyboard focus on a listing row moves it below the pinned line', async () => {
       await withSession(view, async ({ page }) => {
         await openLongListing(page);
@@ -2313,23 +2361,44 @@ for (const view of STICKY_VIEWS) {
   });
 }
 
-it('the first line does not cover a reader scrolled into view in a 480 px tall phone window', async () => {
-  for (const view of STICKY_VIEWS.filter(compact)) {
+async function expectReaderAndBarAtEnd(page: Page, at: string): Promise<void> {
+  await scrollBodyToEnd(page);
+  const line = page.locator(FIRST_LINE);
+  const frame = page.locator(`${PANEL} .docs-reader iframe`);
+  const boxes = await line.evaluate((el) => {
+    const body = el.closest<HTMLElement>('.sheet-body')!;
+    return { top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom,
+      bodyTop: body.getBoundingClientRect().top, scroll: body.scrollTop };
+  });
+  expect(boxes.scroll, `${at}: the body did scroll`).toBeGreaterThan(0);
+  expect(boxes.top, `${at}: line one is at the top of the body`).toBeCloseTo(boxes.bodyTop, 0);
+  const points = await line.locator('button:not(:disabled), a[href]').evaluateAll((controls) => controls.map((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { name: el.getAttribute('aria-label') ?? el.textContent?.trim(), hit: hit !== null && el.contains(hit) };
+  }));
+  expect(points.map((p) => p.name)).toContain(DRAWER_CLOSE);
+  for (const p of points) expect(p.hit, `${at}: ${p.name} can be pressed at its own point`).toBe(true);
+  const box = (await frame.boundingBox())!;
+  expect(boxes.bottom, `${at}: line one clears the frame`).toBeLessThanOrEqual(box.y + 0.5);
+  expect(await frame.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return document.elementFromPoint(box.left + box.width / 2, box.top + 2) === el;
+  }), `${at}: the reader's top is hittable`).toBe(true);
+  console.log(`DRAWER-READER-PIN ${at}: scroll ${boxes.scroll}px, pin bottom ${boxes.bottom - boxes.bodyTop}px, frame top ${box.y - boxes.bodyTop}px`);
+}
+
+for (const view of STICKY_VIEWS.filter(compact)) {
+  it(`${named(view)}: the reader and the pinned controls are hittable at the end in a 480 px tall phone window`, async () => {
     await withSession(view, async ({ page }) => {
-      await openDrawer(page, refLink(page));
-      const frame = page.locator(`${PANEL} .docs-reader iframe`);
-      await page.locator(`${PANEL} .sheet-body`).evaluate((body) => { body.scrollTop = body.scrollHeight; });
-      const box = (await frame.boundingBox())!;
-      const line = (await page.locator(FIRST_LINE).boundingBox())!;
-      expect(line.y + line.height, `${view.width}: the first line clears the reader frame`).toBeLessThanOrEqual(box.y + 0.5);
-      const hitsFrame = await frame.evaluate((el) => {
-        const box = el.getBoundingClientRect();
-        return document.elementFromPoint(box.left + box.width / 2, box.top + 2) === el;
-      });
-      expect(hitsFrame, `${view.width}: the reader's top is visible`).toBe(true);
+      await openDrawer(page, page.locator('.msg-assist a', { hasText: 'the relative link' }));
+      await clickInFrame(page, 'back to the first');
+      await drawerReady(page);
+      await control(page, DRAWER_PREVIOUS).waitFor({ timeout: 30_000 });
+      await expectReaderAndBarAtEnd(page, `${view.width}×480`);
     }, { height: 480 });
-  }
-}, T);
+  }, T);
+}
 
 it('an address the drawer refuses still has exactly one visible stop control and Close', async () => {
   const link = { text: 'the refused Docs address', href: '/docs/project-a/nowhere/a.md' };
@@ -2391,6 +2460,17 @@ const WORDY_DISAGREES: DocsTreeOk = {
   },
 };
 const VERSION_LINK: Link = { text: 'the version link', href: `/docs/project-a/specs/${SPEC}?ref=ws/one&at=${COMMIT_B}` };
+it('the version reader and pinned controls are hittable at the end at 360×844, with Page details shut and open', async () => {
+  const view = LINE_VIEWS.find((v) => v.width === 360)!;
+  await withSession(view, async ({ page }) => {
+    await openDrawer(page, page.locator('.msg-assist a', { hasText: VERSION_LINK.text }));
+    await expectReaderAndBarAtEnd(page, '360×844 version, Page details shut');
+    await page.locator(`${FIRST_LINE} .docs-title`).click();
+    await page.locator(`${PANEL} .docs-more-panel:not([hidden])`).waitFor({ timeout: 15_000 });
+    await expectReaderAndBarAtEnd(page, '360×844 version, Page details open');
+  }, { height: 844, tree: FRESH_TREE, links: [VERSION_LINK] });
+}, T);
+
 interface Wordy { readonly name: string; readonly tree: DocsTreeOk; readonly link?: Link; readonly fact: string }
 const WORDY: readonly Wordy[] = [
   { name: 'a draft', tree: WORDY_DRAFT, fact: '.docs-truth-source' },

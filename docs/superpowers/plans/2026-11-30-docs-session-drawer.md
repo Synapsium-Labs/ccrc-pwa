@@ -897,12 +897,13 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   provides its bar (Previous, Expand or Collapse, Close) through `DrawerBarContext`, the one way a head learns it is in the drawer,
   and each head form draws Previous first and Expand or Collapse and Close last in its first row; an address the reader refuses
   draws no head, so the drawer draws that row itself (`drawerBarHome`). This closes D-9236's residual: Previous is in the bar.
-  On a body-scrolled page, only the first row sticks to the body's top on the sheet's ground (fix round 3, review 4885).
-  Line two scrolls under it; a listing's crumbs and actions do too. The listing's name moves from the crumbs to line one.
-  The drawer measures the row once for scroll clearance, including when a fragment or a focused control would land below the
-  sheet's edge but behind the row. When a reader is drawn, the head stays in flow so it cannot cover the reader on a short window.
-  Residuals: open Page details is capped (the head with a drawn reader, otherwise the details panel alone). The cap is a second
-  derivation of the Sheet's rest body: it takes the Sheet's share of the dynamic viewport, less the tap and safe-bottom, but
+  Only the first row sticks to the Sheet body's top on the sheet's ground, including when a reader is drawn and whether
+  Page details is shut or open (fix rounds 3 and 4, reviews 4885 and 4989). The listing's name moves from the crumbs to line one.
+  The rest of the head stays in flow and scrolls under the pin. The measured first row sets the Sheet body's scroll padding,
+  so native focus and fragment scrolling can reveal a target below it; no focus handler is needed. The reader keeps its
+  minimum height, and the frame top clears the pin at the end of the body scroll in the measured short and wordy phone cases.
+  Residuals: only the open Page details panel is capped. The cap is a second derivation of the Sheet's rest body:
+  it takes the Sheet's share of the dynamic viewport, less the tap and safe-bottom, but
   does not take the keyboard inset the Sheet subtracts. It stays for now so details remain reachable on short windows without
   widening the shared Sheet's API in this wave; the coordinator ticketed a Sheet-provided value. Figures 1 and 2 still draw the
   sheet's bar row (§7.1's amendment holds where they differ).

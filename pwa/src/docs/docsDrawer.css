@@ -11,7 +11,6 @@
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
-  min-block-size: 0;
   min-inline-size: 0;
   /* §5.4: nothing done inside the drawer scrolls the session behind it. */
   overscroll-behavior: contain;
@@ -21,11 +20,10 @@
   --docs-drawer-rest-share: initial;
   --docs-drawer-details-cap: calc(var(--docs-drawer-rest-share) * 100dvh - var(--tap-min) - var(--safe-bottom, 0px));
 }
-.docs-drawer > .docs-screen:has(.docs-reader) {
+.docs-drawer > .docs-screen {
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
-  min-block-size: 0;
 }
 .docs-drawer .docs-screen:has(.docs-reader) > *,
 .docs-drawer .docs-screen:has(.docs-reader) > .docs-reading > * { flex: none; }
@@ -33,11 +31,11 @@
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
-  min-block-size: 0;
+  min-block-size: auto;
   gap: var(--sp-2);
 }
 .docs-drawer .docs-leaf:has(.docs-reader) > .doc-formatting { flex: none; }
-.docs-drawer .docs-screen:has(.docs-reader) > .docs-reading > .docs-leaf > .docs-in-parts { flex: 1 1 auto; min-block-size: 0; }
+.docs-drawer .docs-screen:has(.docs-reader) > .docs-reading > .docs-leaf > .docs-in-parts { flex: 1 1 auto; min-block-size: auto; }
 .docs-drawer .docs-reader { position: relative; flex: 1 1 0; inline-size: 100%; min-block-size: 20rem; overscroll-behavior: contain; }
 /* The drawer's bar (native Docs reader wave 93, D-9286): the Sheet draws none (`bar: 'caller'`), so the head's first row is line
    one, directly under the handle; the screen's own top padding goes, and its sides and its gaps stay. Previous is the row's first
@@ -46,34 +44,27 @@
 .docs-drawer > .docs-screen { padding-block-start: 0; }
 .docs-drawer .docs-drawer-tail { display: flex; flex: none; align-items: center; gap: var(--sp-1); margin-inline-start: auto; }
 .docs-drawer .docs-actions + .docs-drawer-tail { margin-inline-start: 0; }
-/* On a body-scrolled page, keep only the first row. The head can travel up by the height of its other rows: its bottom then
-   bounds the sticky first row without pinning the crumbs, actions or status. Both containers are flex columns so a sticky
-   child is not confined to a grid row. The same measured first row sets the scroll clearance, including inside open details. */
+/* Give line one the whole screen column as its sticky containing block. The head keeps its DOM and loses only its box:
+   lower rows are in flow, so native Tab and fragment scrolling can reveal them using the body's measured scroll padding.
+   The flex chain's automatic minimums carry the reader's floor up to the screen, even when the Sheet body has to scroll. */
 .sheet-body:has(> .docs-drawer) {
   --docs-drawer-pin-height: 0px;
-  --docs-drawer-head-overhang: 0px;
+  scroll-padding-block-start: var(--docs-drawer-pin-height);
 }
-.sheet-body:has(> .docs-drawer):not(:has(> .docs-drawer .docs-reader)) { scroll-padding-block-start: var(--docs-drawer-pin-height); }
-.docs-drawer:not(:has(.docs-reader)) { flex-shrink: 0; }
-.docs-drawer > .docs-screen:not(:has(.docs-reader)),
-.docs-drawer > .docs-screen:not(:has(.docs-reader)) > .docs-head { display: flex; flex-direction: column; }
-.docs-drawer > .docs-screen:not(:has(.docs-reader)) > .docs-head {
-  position: sticky; inset-block-start: calc(-1 * var(--docs-drawer-head-overhang)); z-index: 2;
+.docs-drawer > .docs-screen { --docs-drawer-screen-gap: var(--sp-3); row-gap: var(--docs-drawer-screen-gap); }
+.docs-drawer > .docs-screen:has(> .docs-compact) { --docs-drawer-screen-gap: var(--sp-1); }
+.docs-drawer > .docs-screen > .docs-head { display: contents; --docs-drawer-head-gap: var(--sp-2); }
+.docs-drawer > .docs-screen > .docs-head > * { flex: none; min-inline-size: 0; }
+.docs-drawer > .docs-screen > .docs-full { --docs-drawer-head-gap: var(--sp-1); }
+/* Within the head keep its denser row spacing; elsewhere keep the screen's own gap. Hidden details take no space. */
+.docs-drawer > .docs-screen > .docs-head > :not([hidden]) ~ :not([hidden]) {
+  margin-block-start: calc(var(--docs-drawer-head-gap) - var(--docs-drawer-screen-gap));
 }
 .docs-drawer > .docs-drawer-bar,
-.docs-drawer > .docs-screen:not(:has(.docs-reader)) > .docs-head > :first-child,
-.docs-drawer > .docs-screen:has(.docs-reader) > .docs-head:has(.docs-more-panel:not([hidden])) > :first-child {
-  position: sticky; inset-block-start: 0; z-index: 2; background: var(--bg-sheet);
+.docs-drawer > .docs-screen > .docs-head > :first-child {
+  flex: none; position: sticky; inset-block-start: 0; z-index: 2; background: var(--bg-sheet);
 }
-/* A drawn reader normally scrolls in its frame. Its outer head must stay in flow so it cannot cover that frame on a short
-   window. In that form the open head is a capped scroller with line one pinned locally. On a body-scrolled page, cap just
-   the open panel, so the first row can still stick to the Sheet body and the rest of the head can scroll away. */
-.docs-drawer > .docs-screen:has(.docs-reader) > .docs-head:has(.docs-more-panel:not([hidden])) {
-  display: flex; flex-direction: column; max-block-size: var(--docs-drawer-details-cap);
-  overflow-y: auto; overscroll-behavior: contain; scroll-padding-block-start: var(--docs-drawer-pin-height);
-}
-.docs-drawer > .docs-screen:has(.docs-reader) > .docs-head:has(.docs-more-panel:not([hidden])) > * { flex: none; }
-.docs-drawer > .docs-screen:not(:has(.docs-reader)) > .docs-head > .docs-more-panel:not([hidden]) {
+.docs-drawer > .docs-screen > .docs-head > .docs-more-panel:not([hidden]) {
   max-block-size: var(--docs-drawer-details-cap); overflow-y: auto; overscroll-behavior: contain;
 }
 .docs-drawer .docs-drawer-heading { min-inline-size: 0; }
