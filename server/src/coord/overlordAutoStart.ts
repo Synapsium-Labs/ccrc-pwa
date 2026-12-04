@@ -252,9 +252,9 @@ function sameRecord(a: AutoStartRecord, b: AutoStartRecord): boolean {
 
 /** The facts the verdict reads (Task 6). The create's own gates come from `DesignateFacts` less what the lane decides itself:
  *  the designation read (re-typed here, for it also drives the bound arms), the probe (the lane keeps its own clock on it), and the
- *  class and set (the consent's or the row's). There is no step-up field: the lane acts under the standing consent, never a tap
- *  (Table 3.2a, row 2). */
-export interface AutoStartFacts extends Omit<DesignateFacts, 'read' | 'probe' | 'model' | 'accountPools'> {
+ *  class and set (the consent's or the row's), with the projected home that depends on them (`homeOf`, asked with the decider's
+ *  own choice). There is no step-up field: the lane acts under the standing consent, never a tap (Table 3.2a, row 2). */
+export interface AutoStartFacts extends Omit<DesignateFacts, 'read' | 'probe' | 'model' | 'accountPools' | 'home'> {
   readonly consent: ConsentRead;
   readonly row: AutoStartRowSeen;
   readonly signIn: AutoStartSignIn;
@@ -267,6 +267,9 @@ export interface AutoStartFacts extends Omit<DesignateFacts, 'read' | 'probe' | 
   readonly baseline: LaneArmBaseline;
   /** The caller binds `autoStartDigestOf`'s other inputs (builds, profile digest, lanes, the consent's key). */
   readonly digestOf: (model: OverlordModelClass, set: PoolSet) => string;
+  /** The caller binds the door's projection (`projectHome` over the account facts) and the decider asks it with the class and set it
+   *  chose, so the choice is made once, here; `null` is no lane placeable, and the create's pick falls back. */
+  readonly homeOf: (model: OverlordModelClass, set: PoolSet) => DesignateFacts['home'];
   readonly now: number;
 }
 
@@ -382,7 +385,7 @@ export function autoStartVerdict(f: AutoStartFacts): AutoStartVerdict {
  *  fresh stands in as a probe that ran, so the other gates decide first. The caller checked the stop and the back-off. */
 function nothingBound(f: AutoStartFacts, consent: OnConsent, model: OverlordModelClass, set: PoolSet, carries: Carries, previous: string | null): AutoStartVerdict {
   const fresh = f.probe !== null && f.probe.read.kind !== 'not-run' && f.now - f.probe.at < AUTOSTART_PROBE_EVERY_MS;
-  const v = createSteps({ ...f, probe: fresh && f.probe !== null ? f.probe.read : PROBE_STAND_IN, model, accountPools: set });
+  const v = createSteps({ ...f, probe: fresh && f.probe !== null ? f.probe.read : PROBE_STAND_IN, model, accountPools: set, home: f.homeOf(model, set) });
   switch (v.act) {
     case 'unmeasured': return { word: 'unmeasured', detail: v.why, ...carries };
     case 'refuse-input': return { word: 'waiting', gate: 'bad-request', detail: `the account set cannot be spelled (${v.why})`, ...carries };

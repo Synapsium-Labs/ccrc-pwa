@@ -12,7 +12,7 @@ import { DESIGNATE_LANES } from '../src/coord/overlordDesignation.js';
 import type { ConsentRead } from '../src/coord/overlordConsent.js';
 import type { PoolAnswerRead } from '../src/poolrule.js';
 import { DEAD_CAUSES } from '../../shared/api.js';
-import type { DesignationRead, DesignationView } from '../../shared/overlord-designation.js';
+import type { DesignationRead, DesignationView, OverlordModelClass } from '../../shared/overlord-designation.js';
 import { CONSENT_LANES, type ConsentLane } from '../../shared/overlord-consent.js';
 import { ANCHOR_SLOT_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE, type LaneArmRowView } from '../../shared/lane-arm.js';
 import type { PoolSet } from '../../shared/poolset.js';
@@ -88,7 +88,7 @@ const SERVES_BOTH = afacts(HEALTHY, {
   shares: Object.fromEntries(['lane-a', 'lane-b', 'lane-c'].map((id) => [id, { finishedAtS: d0.accounts.nowS, estimatePct: 5 }])),
 });
 const base = (over: Partial<AutoStartFacts> = {}): AutoStartFacts => ({
-  ccdWords: d0.ccdWords, serverWords: d0.serverWords, builds: d0.builds, accounts: SERVES_BOTH, home: d0.home, lanes: d0.lanes,
+  ccdWords: d0.ccdWords, serverWords: d0.serverWords, builds: d0.builds, accounts: SERVES_BOTH, homeOf: () => d0.home, lanes: d0.lanes,
   fleetMode: d0.fleetMode, historyAgent: d0.historyAgent,
   consent: consentOn(), row: { kind: 'absent' }, signIn: 'armed', authority: { kind: 'coherent' }, read: NONE, body: null,
   probe: { read: ANSWER, at: NOW - 1000 }, baseline: { ok: true, exists: true }, digestOf, now: NOW, ...over,
@@ -101,6 +101,18 @@ describe('autoStartVerdict', () => {
     expect(autoStartVerdict(base())).toMatchObject({
       word: 'start', wrapper: 'lane-a', acctorder: 'lane-b,lane-a,lane-c', model: 'opus', accountPools: SET_AB, tryAgain: false, digest: D_CONSENT,
     });
+  });
+
+  // The projected home depends on the class and set the decider chose, so the caller binds the projection and the decider asks it
+  // with its own choice: the consent's when never designated, the row's once designated (no second copy of that rule in L4).
+  it('asks the projected home with the class and set it chose, and the create picks that home', () => {
+    const asked: [string, PoolSet][] = [];
+    const homeOf = (model: OverlordModelClass, set: PoolSet) => { asked.push([model, set]); return d0.home === null ? null : { ...d0.home, wrapper: 'lane-c' }; };
+    expect(autoStartVerdict(base({ homeOf }))).toMatchObject({ word: 'start', wrapper: 'lane-c', model: 'opus', accountPools: SET_AB });
+    expect(asked).toEqual([['opus', SET_AB]]);
+    asked.length = 0;
+    autoStartVerdict(base({ homeOf, read: { kind: 'not-designated', row: dview({ designatedTerm: 1 }) } }));
+    expect(asked).toEqual([['fable', SET_A]]);
   });
 
   describe('the consent (step 1)', () => {
