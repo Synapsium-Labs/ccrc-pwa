@@ -1181,9 +1181,10 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
       postJson<FaceAnswer>('/api/face', { name: { character, value }, ...(endCard ? { nameCard: 'ended' } : {}) }),
     /** `POST /api/face` `{ nameCard: 'ended' }`: the one-time card's "Not now". */
     endNameCard: () => postJson<FaceAnswer>('/api/face', { nameCard: 'ended' }),
-    /** `POST /api/face` `{ poolUsed }`: marks the pool name the die has just shown as used, so it is never shown again. The die
-     *  never waits on it; an id the pool does not hold unused (409 `unknown-pool-name`) rejects with `ApiError`. */
-    markPoolNameUsed: (id: number) => postJson<FaceAnswer>('/api/face', { poolUsed: id }),
+    /** `POST /api/face` `{ poolUsed: {id, character} }`: marks the pool name the die has just shown as used, so it is never
+     *  shown again. The die never waits on it; a row the pool does not hold unused for that character under the private-name
+     *  list in force (409 `unknown-pool-name`) rejects with `ApiError`. */
+    markPoolNameUsed: (character: CharacterName, id: number) => postJson<FaceAnswer>('/api/face', { poolUsed: { id, character } }),
     /** `GET /api/coord/collect-lane` (path-identity spec 2026-10-12 §5.6, §5.7): the Settings page's Temp root
      *  collector section reads it through `useCollectLaneView`, whose `asCollectLaneView` (`fleet/collectLaneRead.ts`) is the wire guard, so the
      *  type here is what the server promises, not what arrived. `getJson`, as `stallWatch` is: a read changes
