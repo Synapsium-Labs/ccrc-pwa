@@ -164,8 +164,10 @@ migration (Decision 6). No marker to import; no shadow log file (its record is t
   template sends its descriptive one-line prompts as they are written; edit them before going live. A step whose prompt
   names a value the engine does not have is held, not sent.`
 
-**A measured gate.** Live is refused while the record holds fewer than `LANE_ARM_RECORD_MIN['flows-engine']` (3) shadow
-rows whose recorded verdict is a `send`. The threshold has that one name (review 4868 N3); there is no second constant. The count is the server's own read of `flow_outcomes` at the door, so the gate is the
+**A measured gate.** Live is refused while the record holds fewer than `LANE_ARM_RECORD_MIN['flows-engine']` (3) DISTINCT
+reports (programme, block, outcome) recorded in shadow whose verdict is a `send` that Live would not hold: a verdict whose
+missing list names a value the live entry does not fill (anything but the run's id) is left out, and a report repeated
+counts once (review 4899 F2), so the floor stands for three distinct send verdicts the operator has seen. The threshold has that one name (review 4868 N3); there is no second constant. The count is the server's own read of `flow_outcomes` at the door, so the gate is the
 measurement and not a number copied into this plan. The refusal is a new word, `shadow-record-short` (409), whose detail
 says `<n> of 3`. Why a gate: §1 shows a programme on `ccrc@1` records no `send` verdict at all, so arming on an empty record
 would switch on a lane nobody has seen act. Why 3: it is the smallest count that shows more than one step in one programme

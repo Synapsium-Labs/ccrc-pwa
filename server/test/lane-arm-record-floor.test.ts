@@ -1,6 +1,6 @@
 // Kit wave 15 PR B, task B4 (plan `2026-12-03-kit-flows-engine-live.md`, Decision 4): the `flows-engine` row's measured gate.
-// Live is refused `record-short` (409 `shadow-record-short`) while the shadow record holds fewer than
-// `LANE_ARM_RECORD_MIN['flows-engine']` (3) recorded sends, and as unreadable when the count could not be read. The count is a
+// Live is refused 409 `shadow-record-short` while the shadow record holds fewer than `LANE_ARM_RECORD_MIN['flows-engine']`
+// (3) distinct send verdicts, and as unreadable when the count could not be read. The count is a
 // REQUIRED input of every decider over the shared rule (`laneArmRowRefusal`), so no door reaches Live without it.
 //
 // Three layers: the deciders (pure), the Shadow lanes card's door (`POST /api/coord/lane-arm`, a bare Fastify as
@@ -190,10 +190,11 @@ afterEach(async () => {
 
 /** One recorded shadow send, as the outcome door writes one at the engine's shadow: its verdict a `send`, entry `shadow`. */
 const SEND = 'send worker b bytes=1 missing=none';
-function seed(coord: CoordStore, n: number, over: { wouldSend?: string; entry?: string; program?: string } = {}): void {
+function seed(coord: CoordStore, n: number,
+  over: { wouldSend?: string; entry?: string; program?: string; blockId?: string; outcome?: string } = {}): void {
   for (let i = 0; i < n; i++) {
     coord.recordFlowOutcome({
-      program: over.program ?? 'prog-a', flowId: 1, version: 1, blockId: `step-${i}`, outcome: 'done', nextBlock: 'build',
+      program: over.program ?? 'prog-a', flowId: 1, version: 1, blockId: over.blockId ?? `step-${i}`, outcome: over.outcome ?? 'done', nextBlock: 'build',
       wouldSend: over.wouldSend ?? SEND, byId: 'lane-a', at: 1000 + i, evidence: null, entry: over.entry ?? 'shadow', clientKey: null,
     });
   }
@@ -248,6 +249,42 @@ describe('the Shadow lanes card\'s door: POST /api/coord/lane-arm on flows-engin
     const res = await cardPost(app, LIVE);
     expect([res.statusCode, res.json().error]).toEqual([409, 'shadow-record-short']);
     expect((res.json() as { detail: string }).detail).toContain('2 of 3');
+  });
+
+  // Review 4899 F1: migration 156 gives every older row `entry = 'shadow'`, so only the count's `send ` clause keeps a wave 3b
+  // or 4a verdict out. Red when that clause is deleted.
+  it('rows in the pre-156 shape (entry shadow, a verdict that is not a send) are not counted', async () => {
+    const { coord } = await cardSetup();
+    seed(coord, 1, { wouldSend: 'observe verify', blockId: 'old-1' });
+    seed(coord, 1, { wouldSend: 'measure approval', blockId: 'old-2' });
+    seed(coord, 1, { wouldSend: 'nothing: gone is not a block', blockId: 'old-3' });
+    expect(coord.flowShadowSends()).toEqual({ ok: true, value: 0 });
+    seed(coord, 1, { blockId: 'new-1' });
+    expect(coord.flowShadowSends()).toEqual({ ok: true, value: 1 });
+  });
+
+  // Review 4899 F2: the floor stands for distinct send verdicts the operator has seen. Each case is red on a count of rows.
+  it('a report repeated counts once: three rows of one (programme, block, outcome) are one', async () => {
+    const { coord } = await cardSetup();
+    seed(coord, 3, { blockId: 'same', outcome: 'done' });
+    expect(coord.flowShadowSends()).toEqual({ ok: true, value: 1 });
+  });
+
+  it('distinct reports count apart, by programme, block and outcome alike, however often each is repeated', async () => {
+    const { coord } = await cardSetup();
+    for (const o of [{}, { program: 'prog-b' }, { blockId: 'other' }, { outcome: 'again' }]) {
+      seed(coord, 2, { blockId: 'same', outcome: 'done', ...o });
+    }
+    expect(coord.flowShadowSends()).toEqual({ ok: true, value: 4 });
+  });
+
+  it('a send verdict Live would hold for a missing value is not counted; one missing only the run id, which Live fills, is', async () => {
+    const { coord } = await cardSetup();
+    seed(coord, 1, { wouldSend: 'send worker b bytes=1 missing=plan.path', blockId: 'held-1' });
+    seed(coord, 1, { wouldSend: 'send worker b bytes=1 missing=run.id,wave.tasks', blockId: 'held-2' });
+    expect(coord.flowShadowSends()).toEqual({ ok: true, value: 0 });
+    seed(coord, 1, { wouldSend: 'send worker b bytes=1 missing=run.id', blockId: 'fills-1' });
+    expect(coord.flowShadowSends()).toEqual({ ok: true, value: 1 });
   });
 
   it('at 3 it passes the floor: no key asks for it, and the key writes the row Live', async () => {

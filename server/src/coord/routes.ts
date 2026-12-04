@@ -3234,7 +3234,9 @@ export function registerCoordRoutes(
    *  answers in the collector door's order: a bad body first; Live on a row whose gate stands is 409 `lane-gated`, its reason
    *  in `detail` (review 2003 F3); Live with no signed-in operator is 403 `sign-in-unarmed`
    *  (dark included), before any read; an unreadable row is 503 `state-unreadable`; Live on a W1a row before the replay quiz's
-   *  baseline row exists is 409 `baseline-missing` (W0-28; 503 `state-unreadable` when that cannot be read); Live whose key is missing or stale is
+   *  baseline row exists is 409 `baseline-missing` (W0-28; 503 `state-unreadable` when that cannot be read); Live on a floored
+   *  row (`flows-engine`) whose shadow record is below `LANE_ARM_RECORD_MIN` is 409 `shadow-record-short` (Kit wave 15; 503
+   *  `state-unreadable` when the count cannot be read); Live whose key is missing or stale is
    *  409 `confirm-required` with the facts the server read and the key that binds them; then the one write, a record-only
    *  feed row naming the actor on a change, and the rows read after it. */
   app.get('/api/coord/lane-arm', async (_req, reply) => {

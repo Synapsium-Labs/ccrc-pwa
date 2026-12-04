@@ -67,12 +67,13 @@ export type LaneArmStartLaneVerdict =
 
 /** The start lane's own verdict words: a lane the record did not tick, and one already live that is marked spent. A verdict's
  *  `kind`, never a refusal sent on the wire: the coordination directory's kebab-token census admits them here. The shared rule's
- *  words (`baseline-missing`, `lane-gated`) are the lane-arm card's own. */
+ *  words (`baseline-missing`, `shadow-record-short`, `lane-gated`) are the lane-arm card's own. */
 const START_LANE_WORD_MAP = { 'not-ticked': true, 'mark-spent': true } as const;
 export const isStartLaneKebab = (word: string): boolean => Object.hasOwn(START_LANE_WORD_MAP, word);
 
 /** Beside `decideLaneArmPost` and `decideLaneArmCoordLive`, on their shared rule: a W1a row only, never one whose gate stands,
- *  never over an unreadable row, and only once the replay quiz's baseline exists; then only a lane the record ticked and not
+ *  never over an unreadable row, only once the replay quiz's baseline exists, and never below a floored row's shadow record
+ *  (`shadow-record-short`); then only a lane the record ticked and not
  *  spent for it; a lane already live is marked spent and not written. `gate` is `laneArmGate(lane)`; a caller passes another only
  *  to drive a gated lane in a test. */
 export function decideLaneArmStartLane(i: {

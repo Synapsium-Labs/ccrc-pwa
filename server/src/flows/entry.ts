@@ -64,6 +64,18 @@ export interface FlowEntryInput {
 /** A send's stored entry and the door's `entered`, made inside the store's transaction once the mail id exists. */
 export const enteredSent = (role: FlowEntryRole, toId: string, mailId: number): string => `sent ${role} ${toId} mail ${mailId}`;
 
+/** The variable the live entry fills that the door's shadow verdict cannot: the run's id, from the step's run (`decideEntry`'s
+ *  `vars`; the door fills `programme.slug` for both). */
+const ENTRY_FILLS: readonly string[] = ['run.id'] satisfies readonly FlowVar[];
+
+/** Whether a recorded shadow verdict (`outcome.ts#wouldSendOf`) names a value Live would hold it for (review 4899 F2): its
+ *  `missing=` list names a variable other than the one the entry fills. No list, or `missing=none`, is not held. */
+export function shadowVerdictHolds(wouldSend: string): boolean {
+  const list = / missing=(\S+)$/.exec(wouldSend)?.[1];
+  if (list === undefined || list === 'none') return false;
+  return list.split(',').some((v) => !ENTRY_FILLS.includes(v));
+}
+
 /** Whether `next` is a block the engine enters (an instruction or skill): the only `next` for which `decideEntry` reads the
  *  row and the run facts, so the door reads the facts only then (a protocol step, a gate or a missing block answers the same
  *  whatever the row says, and a store read that cannot answer must not refuse an observation). */

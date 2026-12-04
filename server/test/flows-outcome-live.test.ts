@@ -10,7 +10,6 @@ import { buildServer } from '../src/server.js';
 import { Bus } from '../src/bus.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
-import type { WatcherCoordPort } from '../src/coord/ports.js';
 import { REVIEWER_KICKOFF_PREFIX, WORKER_KICKOFF_PREFIX } from '../src/coord/dispatch.js';
 import * as flowsStore from '../src/flows/flowsStore.js';
 import { decideOutcome } from '../src/flows/outcome.js';
@@ -129,6 +128,28 @@ describe('POST flow-outcome with the flows engine (Kit wave 15, B3)', () => {
     expect(n(r.coord, 'mail_deliveries')).toBe(0);
   });
 
+  // Review 4899 F5: doubt never arms the lane AT THE DOOR. Each rig starts Live, then the row is taken away, set to a word
+  // that is not a state, or made unreadable; a report into a worker step then records `shadow` and the mail table stays empty.
+  it('an absent, an unknown-word or an unreadable flows-engine row reads Shadow at the door: no mail is sent', async () => {
+    const cases: [string, (c: CoordStore) => void, (c: CoordStore) => void][] = [
+      ['absent', (c) => { c.db.prepare('DELETE FROM lane_arm_settings WHERE lane = ?').run(FLOWS_ENGINE_LANE); }, () => {}],
+      ['unknown word', (c) => { c.db.prepare("UPDATE lane_arm_settings SET choice = 'livee' WHERE lane = ?").run(FLOWS_ENGINE_LANE); }, () => {}],
+      ['unreadable', (c) => { c.db.exec('ALTER TABLE lane_arm_settings RENAME TO lane_arm_settings_gone'); },
+        (c) => { c.db.exec('ALTER TABLE lane_arm_settings_gone RENAME TO lane_arm_settings'); }],
+    ];
+    for (const [name, spoil, mend] of cases) {
+      const r = await rig({ live: true });
+      spoil(r.coord);
+      const res = await post(r.app, { outcome: 'work', key: `k-${name.replace(' ', '-')}` });
+      mend(r.coord);
+      expect(res.statusCode, `${name}: ${res.body}`).toBe(200);
+      expect(res.json(), name).toMatchObject({ ok: true, next: 'next-work', entered: 'shadow' });
+      expect(n(r.coord, 'mail'), name).toBe(0);
+      expect(n(r.coord, 'mail_deliveries'), name).toBe(0);
+      await r.app.close(); app = null; r.coord.db.close();
+    }
+  });
+
   // Guard: a live entry sends exactly one mail, prefix first, to the worker of the current work run, and the row names it.
   it('Live: a keyed report into a worker step writes one row naming one flow-step mail, delivered to the run\'s session', async () => {
     const r = await rig({ live: true });
@@ -222,6 +243,34 @@ describe('POST flow-outcome with the flows engine (Kit wave 15, B3)', () => {
     expect(n(again.coord, 'flow_outcomes')).toBe(1);
   });
 
+  // Review 4899, lens 2: the two terms of the key lookup no other case reaches. Each is red when its term is deleted.
+  it('Repeat: the same key with other evidence is a conflict, not a repeat (the evidence comparison)', async () => {
+    const r = await rig();
+    const row: flowsStore.FlowEntryRow = { program: 'prog-a', flowId: r.flowId, version: 1, blockId: 'gate-a', outcome: 'approved',
+      nextBlock: 'end', wouldSend: 'observe end', byId: 'lane-a', at: 5, evidence: 'seen by lane-a', clientKey: 'k-ev' };
+    const rec: flowsStore.FlowEntryWriteInput = { kind: 'record', entered: 'observe end' };
+    expect(flowsStore.recordFlowEntry(r.coord.db, r.coord, row, rec)).toMatchObject({ kind: 'written' });
+    expect(flowsStore.recordFlowEntry(r.coord.db, r.coord, row, rec)).toMatchObject({ kind: 'repeat' });
+    expect(flowsStore.recordFlowEntry(r.coord.db, r.coord, { ...row, evidence: 'seen by someone else' }, rec))
+      .toEqual({ kind: 'conflict', detail: 'the key names another report' });
+    expect(n(r.coord, 'flow_outcomes')).toBe(1);
+  });
+
+  it('a key is the programme\'s own: prog-a\'s key never answers for prog-b (the lookup\'s programme scope)', async () => {
+    const r = await rig();
+    const row: flowsStore.FlowEntryRow = { program: 'prog-a', flowId: r.flowId, version: 1, blockId: 'report', outcome: 'coord',
+      nextBlock: 'next-coord', wouldSend: 'send coordinator next-coord bytes=1 missing=none', byId: 'lane-a', at: 5, evidence: null,
+      clientKey: 'k-shared' };
+    const rec: flowsStore.FlowEntryWriteInput = { kind: 'record', entered: 'shadow' };
+    const a = flowsStore.recordFlowEntry(r.coord.db, r.coord, row, rec);
+    expect(a).toMatchObject({ kind: 'written' });
+    const b = flowsStore.recordFlowEntry(r.coord.db, r.coord, { ...row, program: 'prog-b' }, rec);
+    expect(b).toMatchObject({ kind: 'written' });
+    expect((b as { id: number }).id).not.toBe((a as { id: number }).id);
+    expect(flowsStore.flowOutcomeByKey(r.coord.db, 'prog-b', 'k-shared')).toMatchObject({ program: 'prog-b' });
+    expect(n(r.coord, 'flow_outcomes')).toBe(2);
+  });
+
   // Guard: one transaction around the mail and the row. Red when `recordFlowEntry` loses its `tx`.
   it('Atomicity: a delivery insert that throws leaves neither the row nor the mail', async () => {
     const r = await rig({ live: true });
@@ -229,7 +278,7 @@ describe('POST flow-outcome with the flows engine (Kit wave 15, B3)', () => {
       insertMail: (m: Parameters<CoordStore['insertMail']>[0]) => r.coord.insertMail(m),
       queueDelivery: () => { throw new Error('the delivery insert failed'); },
       setDeliveryEnvelope: (id: number, env: string) => r.coord.setDeliveryEnvelope(id, env),
-    } as unknown as WatcherCoordPort;
+    } as unknown as flowsStore.FlowEntryMailPort;
     const row: flowsStore.FlowEntryRow = { program: 'prog-a', flowId: r.flowId, version: 1, blockId: 'report', outcome: 'work',
       nextBlock: 'next-work', wouldSend: 'send worker next-work bytes=1 missing=none', byId: 'lane-a', at: 5, evidence: null,
       clientKey: 'k-atomic' };

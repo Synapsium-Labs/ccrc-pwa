@@ -14,7 +14,7 @@ import { canonicalFlowJson, parseFlowDoc, type FlowDoc, type FlowParse, type Flo
 import type { WatcherCoordPort } from '../coord/ports.js';
 import { insertSystemMailTx } from '../coord/rundefsTx.js';
 import { tx } from '../coord/tx.js';
-import { enteredSent, type FlowEntryFacts, type FlowEntrySendMail } from './entry.js';
+import { enteredSent, shadowVerdictHolds, type FlowEntryFacts, type FlowEntrySendMail } from './entry.js';
 import type { FlowRunFacts } from './position.js';
 
 export type { FlowEntryFacts };
@@ -212,6 +212,12 @@ export function flowOutcomeByKey(db: DatabaseSync, program: string, key: string)
 
 // ── Kit wave 15: the engine's entry, one transaction (plan `2026-12-03-kit-flows-engine-live.md` B2, Decision 3) ─────
 
+/** What the entry's write may touch besides its own SQL (review 4899 F3): the three mail members the system-mail writer's
+ *  body uses (`rundefsTx.ts#insertSystemMailTx`), and nothing else. Declared by its consumer, this file; `CoordStore`
+ *  satisfies it. No run writer of the watcher's port (`closeRun`, `recordRunEvent`, …) is reachable through it, by the
+ *  compiler; the SQL of this directory is held by `flows-engine-boundary.test.ts`. */
+export type FlowEntryMailPort = Pick<WatcherCoordPort, 'insertMail' | 'queueDelivery' | 'setDeliveryEnvelope'>;
+
 /** The outcome row an entry records; its `entry` words are made here, from the decision and, for a send, the mail id. */
 export type FlowEntryRow = Omit<FlowOutcomeRow, 'id' | 'entry'>;
 /** What the entry does besides the row: record the decided words, or send the step's mail (`entry.ts#decideEntry`). */
@@ -227,11 +233,11 @@ export type FlowEntryWrite =
 /**
  * One report's entry, in ONE `BEGIN IMMEDIATE` transaction (Decision 3): the key's row first (a repeat or a conflict writes
  * nothing), then, for a send, the mail and its delivery through the system-mail writer's body (`insertSystemMailTx`, which
- * opens no transaction of its own, with the store as its port: review 4868 N2), then the outcome row through
- * `recordFlowOutcome`, its entry naming that mail id (N1). After a crash both are there or neither is; a racing repeat meets
- * the first row inside the transaction. A throw anywhere rolls the whole of it back and reaches the caller.
+ * opens no transaction of its own, with `FlowEntryMailPort` as its port: review 4868 N2, review 4899 F3), then the outcome
+ * row through `recordFlowOutcome`, its entry naming that mail id (N1). After a crash both are there or neither is; a racing
+ * repeat meets the first row inside the transaction. A throw anywhere rolls the whole of it back and reaches the caller.
  */
-export function recordFlowEntry(db: DatabaseSync, mail: WatcherCoordPort, row: FlowEntryRow, entry: FlowEntryWriteInput): FlowEntryWrite {
+export function recordFlowEntry(db: DatabaseSync, mail: FlowEntryMailPort, row: FlowEntryRow, entry: FlowEntryWriteInput): FlowEntryWrite {
   return tx(db, (): FlowEntryWrite => {
     if (row.clientKey !== null) {
       const first = flowOutcomeByKey(db, row.program, row.clientKey);
@@ -273,9 +279,16 @@ export function flowEntryFacts(db: DatabaseSync, slug: string, terminalSql: stri
   });
 }
 
-/** The shadow rows whose recorded verdict would send (`wouldSend` begins `send `): what the `flows-engine` row's floor counts
- *  (Decision 4). A throw is `{ ok: false, detail }`, never zero. */
+/** What the `flows-engine` row's floor counts (Decision 4, review 4899 F2): the DISTINCT reports (programme, block, outcome)
+ *  recorded in shadow whose verdict would send (`wouldSend` begins `send `), leaving out a verdict Live would hold for a value
+ *  it lacks (`entry.ts#shadowVerdictHolds`). A report repeated counts once, so the floor stands for distinct send verdicts the
+ *  operator has seen. A throw is `{ ok: false, detail }`, never zero. */
 export function countShadowSends(db: DatabaseSync): FlowsRead<number> {
-  return guard(() => (db.prepare(
-    "SELECT COUNT(*) AS n FROM flow_outcomes WHERE entry = 'shadow' AND substr(wouldSend, 1, 5) = 'send '").get() as { n: number }).n);
+  return guard(() => {
+    const rows = db.prepare(
+      "SELECT DISTINCT program, blockId, outcome, wouldSend FROM flow_outcomes WHERE entry = 'shadow' AND substr(wouldSend, 1, 5) = 'send '")
+      .all() as unknown as { program: string; blockId: string; outcome: string; wouldSend: string }[];
+    return new Set(rows.filter((r) => !shadowVerdictHolds(r.wouldSend))
+      .map((r) => JSON.stringify([r.program, r.blockId, r.outcome]))).size;
+  });
 }

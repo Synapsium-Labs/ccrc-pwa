@@ -33,8 +33,14 @@ import { decideEntry, entersStep, type FlowEntryInput } from './entry.js';
 import type { FlowEntryWriteInput } from './flowsStore.js';
 import { decideOutcome } from './outcome.js';
 
+/** The store as this door sees it (review 4899 F3): the reads it makes and its one write, and nothing else, so no run writer
+ *  of `CoordStore` (`advance`, `closeRun`, …) is reachable from here, by the compiler. Declared by its consumer, this door;
+ *  `CoordStore` satisfies it. */
+export type FlowOutcomeStore = Pick<CoordStore, 'claimsProgramme' | 'readProgrammeFlowPin' | 'readFlowVersion' | 'laneArmSetting'
+  | 'flowEntryFacts' | 'recordFlowEntry'>;
+
 export interface FlowOutcomeRouteDeps {
-  coord: CoordStore | undefined;
+  coord: FlowOutcomeStore | undefined;
   requireMailToken: (req: FastifyRequest, reply: FastifyReply, route: string) => boolean;
   requireAttribution: (reply: FastifyReply, whoId: string, whoUuid: string, uuidField: 'byUuid') => Promise<boolean>;
   now: () => number;
@@ -72,7 +78,7 @@ export function registerFlowOutcomeRoute(app: FastifyInstance, deps: FlowOutcome
     }
     // A database that cannot be read is `unavailable` (503), never folded into "the pinned version cannot be read" (409): the
     // first is the store's failure, the second the programme's state, and a caller retries one and not the other.
-    let pin: ReturnType<CoordStore['readProgrammeFlowPin']>;
+    let pin: ReturnType<FlowOutcomeStore['readProgrammeFlowPin']>;
     try { pin = coord.readProgrammeFlowPin(slug); } catch (err) {
       return refuseRoute(reply, 'unavailable', { detail: err instanceof Error ? err.message : String(err) });
     }
@@ -103,7 +109,7 @@ export function registerFlowOutcomeRoute(app: FastifyInstance, deps: FlowOutcome
     } else {
       input = { kind: 'record', entered: decided.entered };
     }
-    let w: ReturnType<CoordStore['recordFlowEntry']>;
+    let w: ReturnType<FlowOutcomeStore['recordFlowEntry']>;
     try {
       w = coord.recordFlowEntry({ program: slug, flowId: pin!.flowId, version: pin!.version, blockId: v.blockId,
         outcome: v.outcome, nextBlock: v.next, wouldSend: v.wouldSend, byId, at: deps.now(), evidence: v.evidence,

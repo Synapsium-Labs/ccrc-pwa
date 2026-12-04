@@ -94,7 +94,8 @@ export function queueSystemMail(
  * each caller's own rule.
  */
 export function insertSystemMailTx(
-  coord: WatcherCoordPort,
+  // The three members it uses, and no more (review 4899 F3): a caller may hand it a port that reaches no run writer.
+  coord: Pick<WatcherCoordPort, 'insertMail' | 'queueDelivery' | 'setDeliveryEnvelope'>,
   run: (Pick<RunRow, 'program'> & Partial<Pick<RunRow, 'wave' | 'waveOf'>>) | null,
   m: { fromId: SystemMailSender; toId: string; runId: number | null;
        kind: MailKind; subject: string; body: string;
