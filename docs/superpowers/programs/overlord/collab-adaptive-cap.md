@@ -170,3 +170,8 @@ those ceiling lines are rare.
   pass stamp (7 red), the stall filter off, the cause on every ceiling move, the flag before the step, the second hold's
   re-stamp as identity, the floor read at its default, the listing at now, the test queue asked at time 0, and a poll
   that runs no pass: all killed, all reverted.
+- **The board's pin (the coordinator's yes, after the round's fast run).** The round pinned the board's wiring of the stamp
+  with a text read of `overlordBoardRoutes.ts`, a new literal source pin that the single-definition ratchet refuses (ARCH-06).
+  It is now a behaviour case in `overlord-board.test.ts`: in a live cut of 2 under a ceiling of 8, the board's cap in force
+  is 8 with no lane pass and 2 with a fresh one. Measured red with the stamp's path to the board removed (8, not 2), then
+  reverted.
