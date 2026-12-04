@@ -2519,6 +2519,9 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   };
   // The agent links the history door chooses over: the chat's reads and the start lane's pass ask the same list.
   const overlordLinks = () => (deps.fleetState === undefined ? [] : [deps.fleetState]);
+  // The first prompt's host and the Overlord's kit route (Kit W3): one of each for the designation doors and the start lane's pass.
+  const overlordHost = renewalHostOf(deps, deps.coord ?? { startsOf: () => ({ ok: false, detail: 'no coordination store' }) }, null);
+  const overlordKitRoute = (route: RouteFields): RouteFields => routeWithKit(deps.coord, deps.fleetState, 'overlord', OVERLORD_PROJECT, route) ?? route;
   // The loads door's settle step (W1 sandbox B, Task 9): the designation's writers and its one drain, on the serialiser.
   const settlePort: SandboxSettlePort | undefined = designationStore === undefined ? undefined : { serial: coordRoutes.serial, read: () => designationStore.coord.designationRead(),
       expected: () => expectedSurfaceOf('overlord', deps.overlordSandbox?.ownLists), settled: deps.overlordSandbox?.settled,
@@ -2538,8 +2541,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
       // Auto-start PR 2, Task 9: the start lane's pass, over the doors' own facts; sign-in read without a request (D-9309). PR 3,
       // Task 8: it acts, under the identity port's consent actor, through the doors' own journal, host and kit route.
       start: { coord: sc, body: overlordBody, facts: overlordDoorFacts, chat: { links: overlordLinks }, journal: designationStore.journal, identity,
-        host: renewalHostOf(deps, deps.coord ?? { startsOf: () => ({ ok: false, detail: 'no coordination store' }) }, null),
-        kitRoute: (route) => routeWithKit(deps.coord, deps.fleetState, 'overlord', OVERLORD_PROJECT, route) ?? route,
+        host: overlordHost, kitRoute: overlordKitRoute,
         signIn: () => ({ enabled: deps.cfg.authEnabled, origin: deps.cfg.origin }),
         entropy: { uuid: () => deps.time.entropy.uuid(), hex: (n) => deps.time.entropy.hex(n) } } }));
   }
@@ -2747,8 +2749,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // The Overlord's designation doors (Overlord W1 designation A, plan Tasks 4 and 5): the body over ccd, with the stop route's own
   // path as `stopCreated`, and the first prompt through the renewal lane's `SessionHost`.
   registerOverlordRoutes(app, {
-    gate: accountGate, identity, serial: coordRoutes.serial, ...overlordStore, exchange: deps.overlordAuthorityExchange, consoleFacts: (req) => ({ armed: deps.cfg.authEnabled, device: deps.cfg.authEnabled ? sessionAuth(req).device : null }), host: renewalHostOf(deps, deps.coord ?? { startsOf: () => ({ ok: false, detail: 'no coordination store' }) }, null),
-    kitRoute: (route) => routeWithKit(deps.coord, deps.fleetState, 'overlord', OVERLORD_PROJECT, route) ?? route,   // Kit W3: the Overlord's kit
+    gate: accountGate, identity, serial: coordRoutes.serial, ...overlordStore, exchange: deps.overlordAuthorityExchange, consoleFacts: (req) => ({ armed: deps.cfg.authEnabled, device: deps.cfg.authEnabled ? sessionAuth(req).device : null }), host: overlordHost,
+    kitRoute: overlordKitRoute,   // Kit W3: the Overlord's kit
     ladder: ladderDeps, restore: deps.overlordRestore, readiness: () => deps.overlordReadiness?.read() ?? null, actHead: deps.actHead?.read, liveSpend: (sid) => (watcher === undefined ? { kind: 'not-ready' as const } : watcher.liveSpendReading(sid)),
     // The chat's two reads (W1 chat): the one runner, the store's page, the identity's generations, the readiness changes, the link.
     chat: { readRunner, messages: deps.operatorModel,

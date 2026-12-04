@@ -212,6 +212,12 @@ export interface AutoStartRecordFacts {
  *  counts nowhere (C83), so it is not here. */
 const FAILING_OUTCOMES: ReadonlySet<AttemptOutcome> = new Set<AttemptOutcome>(['overlord-sandbox-unmet', 'create-failed', 'deadline-passed', 'authority-unrecorded']);
 
+/** The verdict words of a lane with no standing consent: switched off, or held (`unconfirmed`). Figure 14: off, the lane acts on
+ *  nothing; C86 counts the failed starts of a lane acting under the consent (review 4992 F2). Under them the record keeps what it
+ *  observes (the word, the cause, the went-live mark) but folds no attempt and no death, and the item function raises nothing, so
+ *  the lane switched on again starts from the clean count the off's lift left (D-9343). */
+const NOT_UNDER_CONSENT: ReadonlySet<AutoStartVerdictWord> = new Set<AutoStartVerdictWord>(['consent-off', 'unconfirmed']);
+
 /** The body readings that are a death (C86): `asleep` and `gone`, whatever the cause (an operator's Stop is a death; Retire
  *  unbinds, so it never reaches here). `down` is the supervisor's restart bound and `unmeasured` says nothing, so neither is. */
 const DEATHS: ReadonlySet<OverlordBodyState['kind']> = new Set<OverlordBodyState['kind']>(['asleep', 'gone']);
@@ -257,17 +263,20 @@ export function autoStartRecordFromRow(row: Extract<AutoStartRowSeen, { kind: 'r
  *  5. THE 2-HOUR RULE. A body live for 2 hours clears `backoffCount` and `nextTryAt`, never the two lists.
  *  6. THE PASS COLUMNS: the verdict's word, cause and gate and the probe time (kept when the pass has none). A `failed` verdict
  *     over no stored stop stores the verdict's stop (a stop the counts derived, or the recoveries' ceiling), so the row never reads
- *     a bare `failed` (review 4903 A5). */
+ *     a bare `failed` (review 4903 A5).
+ *  Under a verdict with no standing consent (`NOT_UNDER_CONSENT`), 2 and 3 fold nothing: the attempt's id is spent and the dead
+ *  binding forgotten all the same, so neither is counted later (review 4992 F2). */
 export function autoStartRecordOf(row: Extract<AutoStartRowSeen, { kind: 'row' }> | null, verdict: AutoStartVerdict, f: AutoStartRecordFacts): AutoStartRecord | null {
   const was = autoStartRecordFromRow(row);
   let c: AutoStartCountsRow = was.counts;
   const digest = verdict.digest ?? c.digest;
   if (digest !== c.digest) c = { ...c, backoffCount: 0, nextTryAt: null, stopped: c.stopped === 'third' ? null : c.stopped };
   c = { ...c, digest };
+  const counting = !NOT_UNDER_CONSENT.has(verdict.word);
   let attemptId = was.attemptId;
   const la = f.lastAttempt;
   if (la !== null && attemptId !== null && la.sessionId === attemptId && FAILING_OUTCOMES.has(la.outcome)) {
-    c = foldFailedStart(c, la.at, f.now);
+    if (counting) c = foldFailedStart(c, la.at, f.now);
     attemptId = null;
   }
   const bodyUp = f.body?.kind === 'up';
@@ -276,7 +285,7 @@ export function autoStartRecordOf(row: Extract<AutoStartRowSeen, { kind: 'row' }
   const died = f.body !== null && DEATHS.has(f.body.kind) && f.binding !== null && f.binding.sessionId === liveSessionId
     && f.binding.generation === liveGeneration && c.wentLiveAt !== null && f.now - c.wentLiveAt < AUTOSTART_LIVE_CLEARS_MS;
   if (died) {
-    c = foldFailedStart(c, f.now, f.now);
+    if (counting) c = foldFailedStart(c, f.now, f.now);
     liveSessionId = null;
     liveGeneration = null;
   }
@@ -515,7 +524,8 @@ function lanesVerdict(f: AutoStartFacts, consent: OnConsent, detail: string, una
 //
 // The pass decides (`autoStartVerdict`), records (`autoStartRecordOf`), decides again over the counts it just recorded
 // (`autoStartActOf`, D-9340), writes the act's intent in the same transaction (`autoStartIntentOf`, D-9341), and only then acts.
-// The failed item follows the stored stop (`autoStartItemOf`, D-9344). Every function here is pure.
+// A restart's answer is folded after it (`autoStartRestartOutcomeOf`, review 4992 F1). The failed item follows the stored stop
+// (`autoStartItemOf`, D-9344). Every function here is pure.
 
 /** The verdict words that are an act of the lane. */
 const ACT_WORD_MAP = { start: true, rebind: true, restart: true, arm: true } as const;
@@ -554,11 +564,25 @@ export function autoStartIntentOf(verdict: AutoStartAct, rec: AutoStartRecord, i
   }
 }
 
+/** A restart's answer, folded after the act (C86, C87; review 4992 F1): a restart that fails is a failed start, on the back-off and
+ *  the 24-hour ceiling as a start's or a rebind's, besides the recovery its intent counted; the binding last seen live is
+ *  forgotten, so the dead body is not counted again as a death. A restart that answered ok is the body's new go-live at `now`, on
+ *  the binding it restarted, so a body that dies before it has stayed live for 2 hours after it is a failed start too (the record's
+ *  rule 3). With no binding read, an ok answer changes nothing. Pure. */
+export function autoStartRestartOutcomeOf(rec: AutoStartRecord, i: {
+  readonly ok: boolean; readonly binding: { readonly sessionId: string; readonly generation: string } | null; readonly now: number;
+}): AutoStartRecord {
+  if (!i.ok) return { ...rec, counts: foldFailedStart(rec.counts, i.now, i.now), liveSessionId: null, liveGeneration: null };
+  if (i.binding === null) return rec;
+  return { ...rec, counts: { ...rec.counts, wentLiveAt: i.now }, liveSessionId: i.binding.sessionId, liveGeneration: i.binding.generation };
+}
+
 /** The one item on `failed` (D-9344, slug autostart-failed-item-column): it follows the stored stop. A stop stored with no item
  *  open raises one; an item open with no stop stored (the lane's own go-live lifted a `third`, Try again, Retire or the switch off
- *  lifted it) is settled; anything else touches nothing, so a `third` raised to `ceiling` keeps its one item. */
-export function autoStartItemOf(stopped: AutoStartStop | null, itemOpen: number | null): 'raise' | 'settle' | 'none' {
-  if (stopped !== null && itemOpen === null) return 'raise';
+ *  lifted it) is settled; anything else touches nothing, so a `third` raised to `ceiling` keeps its one item. A lane with no
+ *  standing consent (`NOT_UNDER_CONSENT`, the pass's verdict `word`) raises nothing (review 4992 F2). */
+export function autoStartItemOf(stopped: AutoStartStop | null, itemOpen: number | null, word: AutoStartVerdictWord): 'raise' | 'settle' | 'none' {
+  if (stopped !== null && itemOpen === null) return NOT_UNDER_CONSENT.has(word) ? 'none' : 'raise';
   if (stopped === null && itemOpen !== null) return 'settle';
   return 'none';
 }
@@ -575,7 +599,7 @@ export const AUTOSTART_FAILED_ITEM_WORDS: Readonly<Record<AutoStartStop, { reado
   },
   recoveries: {
     title: 'The Overlord\'s start lane stopped: six recoveries in 24 hours',
-    why: 'The start lane restarted or replaced the Overlord six times inside 24 hours. It will not try a seventh until you ask it to.',
+    why: 'The start lane tried to restart or replace the Overlord six times inside 24 hours. It will not try a seventh until you ask it to.',
   },
 };
 /** What the operator can do about any stop. */

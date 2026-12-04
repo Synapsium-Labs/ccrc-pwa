@@ -3,8 +3,9 @@
 // `…-pr3.md` Tasks 8 and 11). Three censuses over `server/src`, each with a CONTROL that plants a violation and sees it:
 //   (a) the lane's writers are defined and called only in their homes, counted by call site, never by definition (review 4891
 //       A4: a call planted inside the writer's own file counts): the pass record (`recordStartPassInTx`) defined in its store and
-//       called once, by the `CoordStore` facade, and no pass calls its method any more; the act intent (`recordActIntentInTx`,
-//       PR 3) defined in its store and called once by the facade, whose method the one pass module calls once; Try again's
+//       called by no server source (review 4992 A2 removed its facade method; PR 2's store test still pins it); the act intent
+//       (`recordActIntentInTx`, PR 3) and the restart's answer (`recordRestartOutcomeInTx`, review 4992 F1) each defined in its
+//       store and called once by the facade, whose method the one pass module calls once; Try again's
 //       consumption under the key (`consumeTryAgainUnderKeyInTx`, PR 3) the same, and the plain consumption
 //       (`consumeTryAgainInTx`) called once, by the keyed one beside it; the flag's clear (`clearTryAgainInTx`) defined in the
 //       consent's store and called once, by the lane's store;
@@ -45,14 +46,19 @@ const definedIn = (files: readonly string[], name: string, parse: (f: string) =>
 
 // ── (a) the PR 2 writers' homes ───────────────────────────────────────────────────────────────────────────────────────────
 describe('(a) the lane\'s writers are defined and called only in their homes', () => {
-  it('the pass record: defined in its store; called once, by the facade; the pass records through the act intent instead', () => {
+  it('the pass record: defined in its store and called by no server source (review 4992 A2: the facade method is gone; the pass records through the act intent)', () => {
     expect(definedIn(SERVER_SRC, 'recordStartPassInTx', parsedFile)).toEqual([LANE_STORE]);
-    expect(callSites(SERVER_SRC, ['recordStartPass', 'recordStartPassInTx'], parsedFile)).toEqual({ [FACADE]: 1 });
+    expect(callSites(SERVER_SRC, ['recordStartPass', 'recordStartPassInTx'], parsedFile)).toEqual({});
   });
 
   it('the act intent: defined in its store; called once by the facade (its method) and once by the pass module (D-9341)', () => {
     expect(definedIn(SERVER_SRC, 'recordActIntentInTx', parsedFile)).toEqual([LANE_STORE]);
     expect(callSites(SERVER_SRC, ['recordActIntent', 'recordActIntentInTx'], parsedFile)).toEqual({ [FACADE]: 1, [PASS]: 1 });
+  });
+
+  it('the restart\'s answer: defined in its store; called once by the facade and once by the pass module (review 4992 F1)', () => {
+    expect(definedIn(SERVER_SRC, 'recordRestartOutcomeInTx', parsedFile)).toEqual([LANE_STORE]);
+    expect(callSites(SERVER_SRC, ['recordRestartOutcome', 'recordRestartOutcomeInTx'], parsedFile)).toEqual({ [FACADE]: 1, [PASS]: 1 });
   });
 
   it('Try again\'s consumption: under the key, called once by the facade and once by the pass; the plain one only by the keyed one', () => {

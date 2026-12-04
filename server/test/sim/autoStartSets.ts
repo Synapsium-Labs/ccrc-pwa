@@ -213,6 +213,11 @@ const RECORD: readonly Mutant[] = [
   { id: 'R69 the own go-live keeps its id', old: '    if (own) attemptId = null;\n', new: '' },
   { id: 'R70 another door\'s go-live spends the lane\'s id', old: 'if (own) attemptId = null;', new: 'attemptId = null;' },
   { id: 'R71 consent-off is a failing outcome', old: "'deadline-passed', 'authority-unrecorded']);", new: "'deadline-passed', 'authority-unrecorded', 'consent-off']);" },
+  // Review 4992 F2: with no standing consent the record folds no attempt and no death.
+  { id: 'R72 an early death counts with no consent', old: '    if (counting) c = foldFailedStart(c, f.now, f.now);', new: '    c = foldFailedStart(c, f.now, f.now);' },
+  { id: 'R73 a failed attempt folds with no consent', old: 'if (counting) c = foldFailedStart(c, la.at, f.now);', new: 'c = foldFailedStart(c, la.at, f.now);' },
+  { id: 'R74 a held consent counts', old: "(['consent-off', 'unconfirmed'])", new: "(['consent-off'])" },
+  { id: 'R75 only a lane with no consent counts', old: 'const counting = !NOT_UNDER_CONSENT.has(verdict.word);', new: 'const counting = NOT_UNDER_CONSENT.has(verdict.word);' },
 ];
 
 // Auto-start PR 3, Task 4: the second decision (D-9340), the intent (D-9341) and the item (D-9344).
@@ -234,11 +239,19 @@ const INTENT: readonly Mutant[] = [
   { id: 'I5 a restart counts no recovery', old: "case 'restart': return { ...rec, counts: recovered() };", new: "case 'restart': return rec;" },
   { id: 'I6 a recovery replaces the list', old: 'recoveries: [...rec.counts.recoveries, i.now]', new: 'recoveries: [i.now]' },
   { id: 'I7 an arm names an id', old: "case 'arm': return rec;", new: "case 'arm': return { ...rec, attemptId: i.newId };" },
+  // Review 4992 F1: the restart's answer (`autoStartRestartOutcomeOf`), the intent's companion, run against the intent cases.
+  { id: 'I8 a failed restart counts nothing', old: 'if (!i.ok) return { ...rec, counts: foldFailedStart(rec.counts, i.now, i.now), liveSessionId', new: 'if (!i.ok) return { ...rec, liveSessionId' },
+  { id: 'I9 a failed restart keeps the live binding', old: 'foldFailedStart(rec.counts, i.now, i.now), liveSessionId: null, liveGeneration: null };', new: 'foldFailedStart(rec.counts, i.now, i.now) };' },
+  { id: 'I10 an ok restart is no go-live', old: 'return { ...rec, counts: { ...rec.counts, wentLiveAt: i.now }, liveSessionId: i.binding.sessionId, liveGeneration: i.binding.generation };', new: 'return rec;' },
+  { id: 'I11 an ok restart keeps the old go-live time', old: 'counts: { ...rec.counts, wentLiveAt: i.now }, liveSessionId', new: 'counts: rec.counts, liveSessionId' },
+  { id: 'I12 an ok restart with no binding is a go-live', old: '  if (i.binding === null) return rec;\n', new: '' },
 ];
 const ITEM: readonly Mutant[] = [
-  { id: 'T1 a stop raises a second item', old: "if (stopped !== null && itemOpen === null) return 'raise';", new: "if (stopped !== null) return 'raise';" },
+  { id: 'T1 a stop raises a second item', old: 'if (stopped !== null && itemOpen === null) return', new: 'if (stopped !== null) return' },
   { id: 'T2 an open item settles under a stop', old: "if (stopped === null && itemOpen !== null) return 'settle';", new: "if (itemOpen !== null) return 'settle';" },
-  { id: 'T3 a stop raises nothing', old: "itemOpen === null) return 'raise';", new: "itemOpen === null) return 'none';" },
+  { id: 'T3 a stop raises nothing', old: "? 'none' : 'raise';", new: "? 'none' : 'none';" },
+  // Review 4992 F2: with no standing consent a stop raises nothing.
+  { id: 'T5 a stop raises with no consent', old: "return NOT_UNDER_CONSENT.has(word) ? 'none' : 'raise';", new: "return 'raise';" },
   { id: 'T4 a lifted stop settles nothing', old: "itemOpen !== null) return 'settle';", new: "itemOpen !== null) return 'none';" },
 ];
 

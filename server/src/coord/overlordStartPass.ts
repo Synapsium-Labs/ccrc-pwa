@@ -7,8 +7,10 @@
 // identity port mints after re-reading the consent, through the doors' own writers and steps: `start` the designate door's
 // pending row and `createBody`, `rebind` the rebind door's pending row (never forced) and `createBody`, `restart` the Restart
 // door's `restartBody` (which never stops a live or unmeasured body, C87), and `arm` each ticked lane under the consent
-// (`armLaneUnderConsent`). Every writer re-reads the consent in its own transaction and refuses a consent that moved. It decides
-// nothing itself: the deciders are the L1 functions it asks.
+// (`armLaneUnderConsent`). Every writer re-reads the consent in its own transaction and refuses a consent that moved; a restart's
+// answer is then written by the lane's own writer (`CoordStore.recordRestartOutcome`, review 4992 F1). The item a stop raises
+// carries the watcher's item reach, so it pushes once (review 4992 F3). It decides nothing itself: the deciders are the L1
+// functions it asks.
 import { OVERLORD_PROJECT, type OverlordModelClass } from '../../../shared/overlord-designation.js';
 import type { PoolSet } from '../../../shared/poolset.js';
 import { workspaceId } from '../../../shared/slug.js';
@@ -20,6 +22,7 @@ import { projectHome } from '../limits.js';
 import type { PoolAnswerRead } from '../poolrule.js';
 import type { Entropy } from '../time/ports.js';
 import type { BuildInfo } from '../../../shared/buildinfo.js';
+import type { ItemReachOf } from './pushOutboxStore.js';
 import type { CoordStore } from './store.js';
 import {
   autoStartDigestOf, autoStartMayAskProbe, autoStartSignInOf, autoStartVerdict, type AutoStartAct, type AutoStartActVerdict, type AutoStartFacts,
@@ -35,7 +38,7 @@ import { PENDING_DEADLINE_MS, createBody, readAccountFacts, restartBody, startFa
  *  longer stands); the sign-in's configuration (read without a request, D-9309); and the entropy the new body's id and the
  *  records' keys are minted from. */
 export interface StartPassDeps extends Pick<OverlordRouteDeps, 'serial' | 'clock' | 'host' | 'kitRoute' | 'journal'> {
-  readonly coord: OverlordCoord & Pick<CoordStore, 'autoStartRow' | 'recordStartPass' | 'recordActIntent' | 'consumeTryAgainUnderKey'
+  readonly coord: OverlordCoord & Pick<CoordStore, 'autoStartRow' | 'recordActIntent' | 'recordRestartOutcome' | 'consumeTryAgainUnderKey'
     | 'armLaneUnderConsent' | 'quizBaseline' | 'nodes'>;
   readonly body: OverlordBody;
   readonly facts: OverlordRouteDeps['facts'];
@@ -75,12 +78,12 @@ const REPAIR = 'Retire the Overlord, or switch the automatic start off, to rewri
 
 /** The pass, bound to its deps. The probe's last answer is kept in memory for its minute (the verdict reads it as fresh); its time
  *  is the row's `probeAskedAt`, so the bound outlives a restart while the answer does not (a restart asks again once the minute
- *  has passed). */
-export function startPassOf(d: StartPassDeps): () => Promise<StartPassAnswer> {
+ *  has passed). `itemReach` is the watcher's item reach (absent: a script or a test, and the item is raised with no push). */
+export function startPassOf(d: StartPassDeps): (itemReach?: ItemReachOf) => Promise<StartPassAnswer> {
   let probe: { readonly read: PoolAnswerRead; readonly at: number } | null = null;
   let unreadableWarned = false;
   const steps: StartStepsDeps = { coord: d.coord, body: d.body, clock: d.clock, host: d.host, kitRoute: d.kitRoute, facts: d.facts };
-  return () => d.serial(async () => {
+  return (itemReach) => d.serial(async () => {
     const now = d.clock.wall();
     // Try again (C86; PR 2's note, review 4891 L3-F3): consumed once, before the pass decides, and only under the key of the
     // consent this pass read; the decision then reads the consent and the row as the consumption left them.
@@ -125,10 +128,11 @@ export function startPassOf(d: StartPassDeps): () => Promise<StartPassAnswer> {
     }
     const view = read.kind === 'unmeasured' ? null : read.row;
     const binding = read.kind === 'designated' ? view?.bound ?? null : null;
+    const consentSeen = consentKeyOf(consent);
     const r = d.coord.recordActIntent({
-      consentSeen: consentKeyOf(consent), verdict, at: now, newId,
+      consentSeen, verdict, at: now, newId,
       facts: { now, lastAttempt: view?.lastAttempt ?? null, binding, body: facts.body, probeAskedAt: probedAt },
-    });
+    }, itemReach);
     // One line when the writer says the write is worth one (`autoStartRecordLine`, plan open choice 3 (a), review 4897 A2): a new
     // stored word, stop or gate. A write of the probe's time alone, once a minute while the lane would start, logs nothing. An
     // unreadable row warns once per spell, not every sweep, naming the repair, and the latch drops on the next pass the writer
@@ -143,15 +147,19 @@ export function startPassOf(d: StartPassDeps): () => Promise<StartPassAnswer> {
       if (r.line !== null) console.warn(`ccrc-server: overlord start lane: recorded ${r.line}`);
     }
     const acted: StartPassActed = !r.ok ? { act: 'none', why: 'not-recorded' }
-      : r.act.act === 'none' ? { act: 'none', why: r.act.why } : await act(r.act.verdict, { newId, slug, now });
+      : r.act.act === 'none' ? { act: 'none', why: r.act.why } : await act(r.act.verdict, { newId, slug, now, consentSeen, binding, itemReach });
     if (acted.act !== 'none') console.warn(`ccrc-server: overlord start lane: ${acted.act} ${acted.ok ? 'done' : `refused: ${acted.detail ?? ''}`}`);
     return { verdict, probed: probedAt !== null, recorded: !r.ok ? 'refused' : r.changed ? 'changed' : 'unchanged', consumed, acted };
   });
 
   /** The act on the second decision, under the consent actor (C83): minted now, after a fresh read of the consent, and null when
    *  the consent no longer reads `on` or the authority guard is not coherent. Each writer below re-reads the consent again in its
-   *  own transaction. A refusal acts on nothing further. */
-  async function act(v: AutoStartAct, i: { readonly newId: string; readonly slug: string; readonly now: number }): Promise<StartPassActed> {
+   *  own transaction. A refused start, rebind or restart acts on nothing further; an arm goes on to its other lanes, each decided
+   *  again by its own writer. A restart's answer, ok or not, is then written through the lane's writer (review 4992 F1). */
+  async function act(v: AutoStartAct, i: {
+    readonly newId: string; readonly slug: string; readonly now: number; readonly consentSeen: string;
+    readonly binding: { readonly sessionId: string; readonly generation: string } | null; readonly itemReach: ItemReachOf | undefined;
+  }): Promise<StartPassActed> {
     const actor = d.identity.consent();
     if (actor === null) return { act: 'none', why: 'no-actor' };
     const deadlineAt = i.now + PENDING_DEADLINE_MS;
@@ -173,6 +181,9 @@ export function startPassOf(d: StartPassDeps): () => Promise<StartPassAnswer> {
       }
       case 'restart': {
         const done = await restartBody(steps, { id: v.sessionId, endAttempt: v.endAttempt, now: i.now, by: actor.subject });
+        const folded = d.coord.recordRestartOutcome({ consentSeen: i.consentSeen, ok: done.ok, binding: i.binding, at: i.now }, i.itemReach);
+        if (!folded.ok) console.warn(`ccrc-server: overlord start lane: the restart's answer was not recorded (${folded.reason}): ${folded.detail}`);
+        else if (folded.line !== null) console.warn(`ccrc-server: overlord start lane: recorded ${folded.line}`);
         return done.ok ? { act: 'restart', ok: true } : { act: 'restart', ok: false, detail: `${done.word}: ${done.detail}` };
       }
       case 'arm': {

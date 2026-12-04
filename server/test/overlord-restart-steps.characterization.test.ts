@@ -5,6 +5,8 @@
 // an attempt pending, the anchor slot unarmed, a body that is alive, an overdue attempt ended, an owed stop that fails, ensure
 // failing, keep-awake failing, a foreign marker, and the first prompt. It also pins the non-forced Rebind's steps after its pending
 // write, which the start lane runs too. It must stay green across the move unchanged; the move commit changes nothing here.
+// Review 4992 A1 added, after the move, the three arms no case had pinned: ending the overdue attempt throws, ending it is refused,
+// and the designation unreadable on the steps' own re-read.
 import { describe, it, expect, afterEach, afterAll, beforeAll } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
@@ -223,6 +225,39 @@ describe('Restart: the acts, in today\'s order', () => {
     ]);
     expect(r.body.idsOf('stop')).toEqual([pend]);
     expect(view(r)).toMatchObject({ pending: null, stopsOwed: [], lastAttempt: { sessionId: pend, outcome: 'deadline-passed' } });
+  });
+
+  // Review 4992 A1: the three refusal arms of the moved steps no case pinned, each text-identical across the move.
+  it('ending the overdue attempt throws: answers unavailable naming it, and ensures nothing', async () => {
+    const r = await rig();
+    const pend = pendBeside(r, r.time.ports.clock.wall() - 1);
+    r.coord.failPending = () => { r.events.push('failPending'); throw new Error('database is locked'); };
+    const res = await restart(r);
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toMatchObject({ ok: false, error: 'unavailable', detail: `the overdue attempt of ${pend} could not be ended: database is locked` });
+    expect(r.events).toEqual(['failPending']);
+  });
+
+  it('ending the overdue attempt is refused: answers unavailable naming it, and ensures nothing', async () => {
+    const r = await rig();
+    const pend = pendBeside(r, r.time.ports.clock.wall() - 1);
+    r.coord.failPending = () => { r.events.push('failPending'); return { ok: false, reason: 'bad-outcome' }; };
+    const res = await restart(r);
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toMatchObject({ ok: false, error: 'unavailable', detail: `the overdue attempt of ${pend} could not be ended` });
+    expect(r.events).toEqual(['failPending']);
+  });
+
+  it('the designation unreadable on the steps\' own re-read answers unavailable, and ensures nothing', async () => {
+    const r = await rig();
+    pendBeside(r, r.time.ports.clock.wall() - 1);
+    const realRead = r.coord.designationRead.bind(r.coord);
+    // readable for the door's verdict; unreadable once the steps have ended the overdue attempt and read the row again
+    r.coord.designationRead = () => (r.events.includes('failPending') ? { kind: 'unmeasured', why: 'the row could not be parsed' } : realRead());
+    const res = await restart(r);
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toMatchObject({ ok: false, error: 'unavailable', detail: 'the designation row could not be read' });
+    expect(r.events).toEqual(['failPending']);
   });
 
   it('an owed stop that fails refuses overlord-body-alive, ensures nothing, and the id stays owed', async () => {

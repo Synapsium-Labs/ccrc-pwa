@@ -3,8 +3,9 @@
 // `overlord_autostart` (no authority value: it is not in `OVERLORD_AUTHORITY_TABLES`), its ONE row (`id = 1`), and the only
 // functions that write it: `recordLaneBoot` (the boot record and the held mark, once a boot, from `index.ts`),
 // `armLaneUnderConsentInTx` (the spent marks, with the lane's arm), `recordStartPassInTx` (the counts and the last pass, PR 2),
-// `recordActIntentInTx` (the same write with the second decision, the intent and the item, PR 3) and `consumeTryAgainInTx` (a Try
-// again consumed, called under the consent key by `consumeTryAgainUnderKeyInTx`, PR 3). Its reader is `overlordConsentStore.ts#autoStartRowRead`.
+// `recordActIntentInTx` (the same write with the second decision, the intent and the item, PR 3), `recordRestartOutcomeInTx` (a
+// restart's answer and the item, after the act, PR 3's review 4992 F1) and `consumeTryAgainInTx` (a Try again consumed, called
+// under the consent key by `consumeTryAgainUnderKeyInTx`, PR 3). Its reader is `overlordConsentStore.ts#autoStartRowRead`.
 //
 // THE ARM UNDER THE CONSENT (C85, D-9293). The writer takes only the consent actor (`isConsentActor`), and reads the consent
 // again in its own transaction: the actor's record (`consentRefOf`) must be the one that reads `on` now, so a consent switched
@@ -16,10 +17,10 @@ import type { RecordedActor } from '../auth/callerIdentity.js';
 import { consentRefOf, isConsentActor } from '../auth/attributionIdentity.js';
 import {
   AUTOSTART_FAILED_ITEM_HOW, AUTOSTART_FAILED_ITEM_WORDS, autoStartActOf, autoStartBootVerdict, autoStartIntentOf, autoStartItemOf, autoStartRecordFromRow, autoStartRecordLine, autoStartRecordOf,
-  decideLaneArmStartLane,
-  type AutoStartActVerdict, type AutoStartRecordFacts, type AutoStartVerdict, type LaneArmStartLaneVerdict,
+  autoStartRestartOutcomeOf, decideLaneArmStartLane,
+  type AutoStartActVerdict, type AutoStartRecord, type AutoStartRecordFacts, type AutoStartVerdict, type LaneArmStartLaneVerdict,
 } from './overlordAutoStart.js';
-import type { AutoStartStop } from '../../../shared/overlord-autostart.js';
+import type { AutoStartStop, AutoStartVerdictWord } from '../../../shared/overlord-autostart.js';
 import { OVERLORD_PROJECT } from '../../../shared/overlord-designation.js';
 import type { RaiseItemInput } from './ledgersStore.js';
 import { consentKeyOf } from './overlordConsent.js';
@@ -78,19 +79,21 @@ export type RecordActIntentResult =
 
 /** The one `failed` item's two writes (D-9344), handed in by the store's delegation (`ledgersStore.ts#raiseItemCheckedInTx` and
  *  `#settleItemCheckedInTx`), so this module names no other table. Each runs inside the caller's transaction: a raise that throws
- *  rolls the lane's record back with it. */
+ *  rolls the lane's record back with it. The raise carries the push outbox's reach when the pass was given one (the watcher's
+ *  item reach, as the readiness item's and the invariant findings' raises do), so the item pushes once, at its raise. */
 export interface LaneItemPorts {
   readonly raise: (input: RaiseItemInput, at: number) => number;
   readonly settle: (id: number, note: string, at: number) => void;
 }
 
 /** The one `do` item a stop raises (plan "One item on `failed`"): the stop's own words (`AUTOSTART_FAILED_ITEM_WORDS`) and what
- *  lifts it. Raised as `ccrc`, with no reach: like the foreign-marker item, it waits on the Waiting on you list. */
+ *  lifts it. Raised as `ccrc` and needed `blocking`, so the raise's reach pushes once (C86: "It pushes once"; review 4992 F3): while
+ *  the lane recovers a body, C23's dead-body push is held, so this is the one push. */
 export function autoStartFailedItemInput(stop: AutoStartStop): RaiseItemInput {
   const w = AUTOSTART_FAILED_ITEM_WORDS[stop];
   return {
     program: OVERLORD_PROJECT, runId: null, raisedBy: 'ccrc', kind: 'do', title: w.title, why: w.why, how: [...AUTOSTART_FAILED_ITEM_HOW],
-    options: null, neededBy: 'soon', soonLabel: 'automatic start', secretSlot: null,
+    options: null, neededBy: 'blocking', soonLabel: null, secretSlot: null,
     // The ask list (collaboration spec §4.3, D-9315): an item with no action names its class. As the readiness item's, what
     // the lane waits on before it starts again is a setup or a sign-in only the operator can give.
     operatorClass: 'O4',
@@ -151,11 +154,52 @@ function laneWrite(db: DatabaseSync, i: RecordStartPassInput, acting: { readonly
   const stands = recorded ?? autoStartRecordFromRow(was);
   const act: AutoStartActVerdict = acting === null ? { act: 'none', why: 'no-act' } : autoStartActOf(i.verdict, stands.counts, i.facts.now);
   const next = acting !== null && act.act === 'act' ? autoStartIntentOf(act.verdict, stands, { now: i.facts.now, newId: acting.newId }) : stands;
-  const move = acting === null ? 'none' : autoStartItemOf(next.counts.stopped, item.id);
-  let failedItemId = item.id;
-  if (acting !== null && move === 'raise' && next.counts.stopped !== null) failedItemId = acting.items.raise(autoStartFailedItemInput(next.counts.stopped), i.at);
-  if (acting !== null && move === 'settle' && item.id !== null) { acting.items.settle(item.id, AUTOSTART_FAILED_ITEM_SETTLED, i.at); failedItemId = null; }
-  if (recorded === null && next === stands && move === 'none') return { ok: true, changed: false, line: null, act };
+  const moved = acting === null ? { move: 'none' as const, failedItemId: item.id } : itemMoveInTx(next, item.id, i.verdict.word, acting.items, i.at);
+  if (recorded === null && next === stands && moved.move === 'none') return { ok: true, changed: false, line: null, act };
+  writeLaneInTx(db, next, moved.failedItemId, i.at);
+  return { ok: true, changed: true, line: autoStartRecordLine(was, next), act };
+}
+
+/** The one item's move (`autoStartItemOf`, D-9344) for the record about to be written: raised when a stop is stored and none is
+ *  open, settled when one is open and no stop is stored. Answers the move and the item column to write with the row. */
+function itemMoveInTx(next: AutoStartRecord, open: number | null, word: AutoStartVerdictWord, items: LaneItemPorts, at: number):
+  { readonly move: 'raise' | 'settle' | 'none'; readonly failedItemId: number | null } {
+  const move = autoStartItemOf(next.counts.stopped, open, word);
+  if (move === 'raise' && next.counts.stopped !== null) return { move, failedItemId: items.raise(autoStartFailedItemInput(next.counts.stopped), at) };
+  if (move === 'settle' && open !== null) { items.settle(open, AUTOSTART_FAILED_ITEM_SETTLED, at); return { move, failedItemId: null }; }
+  return { move: 'none', failedItemId: open };
+}
+
+export type RecordRestartOutcomeInput = {
+  readonly consentSeen: string; readonly ok: boolean; readonly binding: { readonly sessionId: string; readonly generation: string } | null;
+  readonly at: number;
+};
+export type RecordRestartOutcomeResult =
+  | { readonly ok: true; readonly line: string | null }
+  | { readonly ok: false; readonly reason: 'consent-changed' | 'unreadable'; readonly detail: string };
+
+/** A restart's answer, written after the act inside the caller's transaction (C86, C87; review 4992 F1): `autoStartRestartOutcomeOf`
+ *  folds a failed restart as a failed start, or marks an ok one the body's go-live, then the one item moves as the pass's own write
+ *  moves it, the restart's word standing for the verdict (a stop the fold stored raises the item, with its reach). The consent and
+ *  row refusals are `laneWrite`'s: a consent that moved since the pass read it refuses `consent-changed` and folds nothing. */
+export function recordRestartOutcomeInTx(db: DatabaseSync, i: RecordRestartOutcomeInput, items: LaneItemPorts): RecordRestartOutcomeResult {
+  if (!db.isTransaction) throw new Error('recordRestartOutcomeInTx: only inside the caller\'s tx()');
+  const key = consentKeyOf(consentRead(db));
+  if (key !== i.consentSeen) return { ok: false, reason: 'consent-changed', detail: `the start consent read ${i.consentSeen} at the pass and reads ${key} now` };
+  const row = autoStartRowRead(db);
+  if (row.kind === 'unreadable') return { ok: false, reason: 'unreadable', detail: row.detail };
+  const item = failedItemIdRead(db);
+  if (!item.ok) return { ok: false, reason: 'unreadable', detail: item.detail };
+  const was = autoStartRecordFromRow(row.kind === 'row' ? row : null);
+  const next = autoStartRestartOutcomeOf(was, { ok: i.ok, binding: i.binding, now: i.at });
+  const moved = itemMoveInTx(next, item.id, 'restart', items, i.at);
+  writeLaneInTx(db, next, moved.failedItemId, i.at);
+  return { ok: true, line: autoStartRecordLine(was, next) };
+}
+
+/** The lane's own columns written from a record, with the item column, in the caller's transaction (the lane's one SQL write of
+ *  them; the boot and spent columns are not touched). */
+function writeLaneInTx(db: DatabaseSync, next: AutoStartRecord, failedItemId: number | null, at: number): void {
   const c = next.counts;
   db.prepare(
     'INSERT INTO overlord_autostart (id, failedStarts, recoveries, backoffCount, nextTryAt, digest, stopped, lastOutcome, cause, gate, probeAskedAt, '
@@ -167,9 +211,8 @@ function laneWrite(db: DatabaseSync, i: RecordStartPassInput, acting: { readonly
     + 'failedItemId = excluded.failedItemId, updatedAt = excluded.updatedAt',
   ).run(
     JSON.stringify(c.failedStarts), JSON.stringify(c.recoveries), c.backoffCount, c.nextTryAt, c.digest, c.stopped, next.lastOutcome, next.cause, next.gate,
-    next.probeAskedAt, next.attemptId, next.liveSessionId, next.liveGeneration, c.wentLiveAt, c.tryAgainConsumedAt, failedItemId, i.at,
+    next.probeAskedAt, next.attemptId, next.liveSessionId, next.liveGeneration, c.wentLiveAt, c.tryAgainConsumedAt, failedItemId, at,
   );
-  return { ok: true, changed: true, line: autoStartRecordLine(was, next), act };
 }
 
 /** Try again consumed by the lane (C86; PR 2's note, review 4891 L3-F3), inside the caller's transaction: only while the consent

@@ -43,8 +43,31 @@ designation's doors already run (`overlordStartSteps.ts`), and arms a lane throu
 
 - The item's id is kept off `AutoStartRowSeen`: the writer reads it itself inside its transaction (`failedItemIdRead`), and a
   malformed id refuses the write.
-- `recordActIntentInTx` sits beside `recordStartPassInTx`, which is kept unchanged and now has no production caller (the census
-  names the facade as its one caller).
+- `recordActIntentInTx` sits beside `recordStartPassInTx`. The older writer is kept for its tests, and its facade method
+  (`CoordStore.recordStartPass`) is removed in fix round 2 (review 4992 A2): no server source calls it now, and the acts' census
+  pins that.
+- `consent-off` has a console word too (`pwa/src/overlord/placeWords.ts`: "The last automatic start was stopped: the start
+  consent was off when it would have gone live."), added with Task 3 because every attempt outcome needs one; the plan did not
+  list the console file (review 4992 A4).
+- The auto-start store test's drop list gained `failedItemId` (Task 5's column). Its holder licensed exactly that diff at the time
+  (run 4865, #4211); the comment beside it was rewritten in the coordinator's conflict-sync merge to name migration 159. The
+  reverted slip below was a different, earlier edit of that file (review 4992 A6).
+- **Fix round 2 (review 4992):**
+  - A restart's answer is now written by the lane's own writer after the act (`autoStartRestartOutcomeOf`,
+    `recordRestartOutcomeInTx`, `CoordStore.recordRestartOutcome`). A failed restart is a failed start, on the back-off and on the
+    24-hour ceiling, as a start's and a rebind's are. An ok restart is the body's go-live at that time, so a death within 2 hours
+    is counted. The six-a-day recovery cap still counts at the intent (F1, C86, C87).
+  - With no standing consent (`consent-off`, or `unconfirmed`), the record folds no failed attempt and no early death, and the
+    item function raises nothing. The attempt's id is still spent and the dead binding is still forgotten, so turning the switch
+    back on starts from the clean count the off's lift left. The decision is made in the L1 record and item functions
+    (`NOT_UNDER_CONSENT`), not in the pass (F2, Figure 14).
+  - The failed item is now needed `blocking` and raised with the watcher's item reach, in the raise's own transaction, as the
+    readiness item and the invariant findings are. So it pushes once (F3, C86). The pass takes the reach as an argument; a pass
+    with none (a script or a test) raises the item with no push.
+  - The start lane's pass and the designation doors share one first-prompt host and one Overlord kit route in `server.ts`
+    (A3).
+  - Wording: the module header still says every writer re-checks the consent. For a restart's answer that check is the
+    writer's key comparison, after the act: the act is done by then, and a moved consent only stops the fold.
 - `consumeTryAgainUnderKeyInTx` is a sibling of `consumeTryAgainInTx`, which it calls; the older function keeps its contract.
 - The lift resets every lane column only on an unreadable row; on a readable row it clears the stop, the count, the wait and
   both lists, as D-9343 says.
@@ -99,6 +122,13 @@ designation's doors already run (`overlordStartSteps.ts`), and arms a lane throu
 | 9 | F1 the intent's key check dropped; F2 the writers' consent check dropped; F3 a box-token bypass at the Restart door | 2, 6, 2 |
 | 10 | R1 the dead push not held; R2 the cause carried only on absent; R3 an unreadable row served as a wait; R4 Restart not held | 3, 17, 17, 3 |
 | 11 | C1 an act call planted in the L1 decider | 3 |
+
+Fix round 2 adds no hand-measured rows. Its new pins were red first on 527f54599e: six of the seven cases in
+`overlord-autostart-recovery.test.ts` (the seventh is one of its CONTROL cases). The three new characterization arms of the Restart
+door (`failPending` throws, `failPending` answers a bad outcome, and the designation unmeasured on the steps' re-read) pin
+today's answers, so they are green on the old code by design (review 4992 A1). Its mutants are in `server/test/sim/autoStartSets.ts`: R72 to R75 (the record under no
+consent), I8 to I12 (the restart's answer) and T5 (the item under no consent), with T1 and T3 rewritten for the item's new
+argument.
 
 The mutation floors: `autoStartActOf`, `autoStartIntentOf`, `autoStartItemOf`, `goLiveConsentVerdict`, `readinessStartOf` and
 `startHoldsRestart`, each at 1 (every mutant killed).
