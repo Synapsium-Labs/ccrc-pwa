@@ -181,7 +181,9 @@ const measure = (root: Element): Measured => {
     head: box(one('.ph-head')), tabs: box(one('[role="tablist"]')), panel: box(one('[role="tabpanel"]')),
     goals: box(one('.pg-goals')), tree: box(one('.pw-tree')),
     slot: slot === null ? null : box(slot), slotHidden: slot !== null && (slot as HTMLElement).hidden && slot.childElementCount === 0,
-    cardWidth: cardBox.width,
+    // The width the card's container query reads: its content box. Since fix round 1 the map panel is inset as the other
+    // panels are, so its padding and edge are not part of the room its rows step on.
+    cardWidth: (() => { const k = getComputedStyle(card); return card.clientWidth - parseFloat(k.paddingLeft) - parseFloat(k.paddingRight); })(),
     tracks: getComputedStyle(row).gridTemplateColumns.split(' ').map(parseFloat),
     placed: { what: box(one('.wk-row[data-ticket="t-2"] .wk-what')), facts: box(one('.wk-row[data-ticket="t-2"] .wk-facts')) },
     rem: parseFloat(getComputedStyle(document.documentElement).fontSize),

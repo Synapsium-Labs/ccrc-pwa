@@ -114,7 +114,14 @@ The review's findings, as the coordinator ruled them:
 - **The programme box's browser cases follow the new page** (F1). They were red at the head and green at the base, because
   the Goals page became the programme page with a header and tabs. It is a contract change: the same facts are measured on
   the page as it is now. Goals and its strip's spec link are read on arrival, and the Waiting card after its tab is opened.
-  The panels measured for overflow are the header, the panel and the map, in place of the old two-column frame.
+  The panels measured for overflow are the header, the panel and the map, in place of the old two-column frame. Run with
+  every browser file that opens the programme screen, three more cases needed the same change. Two were cards behind a
+  tab: the run tally's runs card is now the Runs & claims tab's and the one Waiting list's Goals link is the Waiting on you
+  tab's, so each case opens its tab first (the second file is another wave's; its holder agreed to the edit). The third
+  is the work page's container widths, which now read the card's content box, because the map panel's new inner padding
+  narrows the room the container query measures. With those changes the twelve browser files that open the programme
+  screen ran 606 of 608 green. The two red were the 240-ticket timing cases, every figure about ten times the build's on a
+  box at load 35 over 16 cores; the same file run alone a few minutes later, at load 16, was green.
 - **The programme page's "last seen" case runs on the fixture's clock** (F1b), so a run crossing a minute boundary cannot
   read "41m".
 - **The definition of done never disappears** (F2). The tab tells the goals panel where the list comes from, and the stored
