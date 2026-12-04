@@ -26,9 +26,9 @@ describe('the cap-adaptive Shadow lanes row', () => {
   it('its notes say what shadow records and what live does; the cap in force stays the setting in shadow', () => {
     const R = T.rows[CAP_ADAPTIVE_LANE];
     expect(R.legend).toBe('Adaptive run cap');
-    expect(R.shadowNote).toContain('The cap in force stays your setting');
+    expect(R.shadowNote).toContain('The cap in force stays your setting, or the automatic cap when you set none.');
     expect(R.liveNote).toContain('Running workers are never stopped');
-    expect(R.liveNote).toContain('Your setting is the most it can be');
+    expect(R.liveNote).toContain('Your setting, or the automatic cap when you set none, is the most it can be.');
   });
 
   it('its Live confirm carries one extra line: the effective cap now shown, a shadow cut included, and nothing stopped (plan Q12)', () => {

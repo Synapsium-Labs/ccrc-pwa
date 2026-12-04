@@ -450,10 +450,10 @@ export const LANE_ARM_TEXT = {
       shadowNote: 'Once a minute the cap reads five signs of a crowded box: memory pressure, a session ended out of memory, '
         + 'several stalled workers, provider failures on two accounts, and a test run waiting ten minutes for a slot. When two '
         + 'agree it records the lower cap it would set, and it records each step back up; the feed shows each move. The cap '
-        + 'in force stays your setting.',
+        + 'in force stays your setting, or the automatic cap when you set none.',
       liveNote: 'When two signs agree the run cap halves, at most once in 15 minutes, and it climbs back one step after 30 '
-        + 'quiet minutes while a coordinator waits for a slot, or after an hour with none waiting. Your setting is the most '
-        + 'it can be. Running workers are never stopped; only new starts wait.',
+        + 'quiet minutes while a coordinator waits for a slot, or after an hour with none waiting. Your setting, or the '
+        + 'automatic cap when you set none, is the most it can be. Running workers are never stopped; only new starts wait.',
       gate: null,
     },
   },
