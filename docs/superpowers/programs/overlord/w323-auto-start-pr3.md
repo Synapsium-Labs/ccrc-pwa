@@ -110,6 +110,10 @@ designation's doors already run (`overlordStartSteps.ts`), and arms a lane throu
   sequence stamp census (the designation write moved into `failPendingInTx`). Fix round 1 followed each, licensed.
 - The local full server run was stopped after about two hours (the wrapper estimates about 200 minutes here, and the full
   suite is CI's); every file it had marked red was re-run alone, and all pass.
+- Fix round 2's new recovery test went out with five type errors: four mutable body-state locals were plain object
+  literals, so TypeScript narrowed each to its first shape. Vitest does not typecheck, and no test-file typecheck ran before
+  the push, so the fast run's test-file typecheck guard found them. The fix gives each local the type the rig takes, licensed
+  as one more push, and was checked with that one file's type check through the test slice before the push.
 
 ## Mutation rows (hand-measured, each reverted)
 

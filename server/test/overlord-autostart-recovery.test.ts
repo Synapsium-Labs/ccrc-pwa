@@ -64,7 +64,7 @@ describe('F1: a restart that fails is a failed start, on the back-off and the 24
   });
 
   it('a body that dies within 2 hours of an ok restart is a failed start, though it had lived for hours before', async () => {
-    const state = { value: UP };
+    const state: { value: OverlordBodyState } = { value: UP };
     const { g, at } = await boundRig(state);
     expect(await at(T0)).toMatchObject({ verdict: { word: 'live' } });
     expect(autoRow(g.r)).toMatchObject({ wentLiveAt: T0 });
@@ -82,7 +82,7 @@ describe('F1: a restart that fails is a failed start, on the back-off and the 24
   });
 
   it('CONTROL: a body that stays live for 2 hours after an ok restart, then dies, is not a failed start', async () => {
-    const state = { value: STOPPED };
+    const state: { value: OverlordBodyState } = { value: STOPPED };
     const { g, at } = await boundRig(state);
     expect(await at(T0)).toMatchObject({ acted: { act: 'restart', ok: true } });
     state.value = UP;
@@ -95,7 +95,7 @@ describe('F1: a restart that fails is a failed start, on the back-off and the 24
 
 describe('F2: with the switch off the lane counts nothing, stores no stop and raises no item (Figure 14)', () => {
   it('three early deaths while off count nothing; switched on again, the lane starts from a clean count and restarts', async () => {
-    const state = { value: UP };
+    const state: { value: OverlordBodyState } = { value: UP };
     const { g, at } = await boundRig(state);
     expect((await send(g.r, { state: 'off' })).statusCode).toBe(200);
     for (let n = 0; n < 3; n += 1) {
@@ -116,7 +116,7 @@ describe('F2: with the switch off the lane counts nothing, stores no stop and ra
   });
 
   it('CONTROL: the same three early deaths with the switch on stop the lane `ceiling` and raise its one item', async () => {
-    const state = { value: UP };
+    const state: { value: OverlordBodyState } = { value: UP };
     const { g, at } = await boundRig(state);
     // ensure refused, so the lane's own restarts do not move the count between the deaths
     refuseEnsure(g);
