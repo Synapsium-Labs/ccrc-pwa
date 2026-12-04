@@ -2744,7 +2744,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   registerOverlordResearchRoutes(app, { mailToken: () => deps.mailToken ?? null, gate, readRunner, store: deps.operatorModel,
     laneArm: () => deps.coord?.laneArmSetting(OVERLORD_RESEARCH_LANE) ?? { kind: 'absent' },
     facts: () => researchFactsOf(serverResearchSourcesOf({
-      listing: () => watcher?.currentFleetListing() ?? null, coordDb: () => deps.coord?.db,
+      listing: () => watcher?.currentFleetListing() ?? null, coord: () => deps.coord,
       accounts: () => deps.cfg.roster.accounts.map((a) => a.id), console: () => ({ origin: deps.cfg.origin, rpId: deps.cfg.rpId }),
       nameList: () => readPrivateNameList(deps.operatorModel, deps.cfg.ccrcDir), maskText: researchMask })),
     maskText: researchMask, now: () => deps.time.clock.wall() });
