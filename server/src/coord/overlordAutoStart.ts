@@ -206,17 +206,38 @@ export interface AutoStartRecordFacts {
  *  counts nowhere (C83), so it is not here. */
 const FAILING_OUTCOMES: ReadonlySet<AttemptOutcome> = new Set<AttemptOutcome>(['overlord-sandbox-unmet', 'create-failed', 'deadline-passed', 'authority-unrecorded']);
 
+/** The body readings that are a death (C86): `asleep` and `gone`, whatever the cause (an operator's Stop is a death; Retire
+ *  unbinds, so it never reaches here). `down` is the supervisor's restart bound and `unmeasured` says nothing, so neither is. */
+const DEATHS: ReadonlySet<OverlordBodyState['kind']> = new Set<OverlordBodyState['kind']>(['asleep', 'gone']);
+
+/** One failed start folded into the counts at `at` (C86): its time joins the list, `backoffCount` rises on the current digest,
+ *  the wait is set from `at`, and the stop is raised. Three in the window are `ceiling`, which is permanent, so it is stored
+ *  even when the same failure is also the third on this digest (review 4891 F1); else three on this digest are `third`. A
+ *  stored `ceiling` or `recoveries` is never lowered. */
+function foldFailedStart(c: AutoStartCountsRow, at: number, now: number): AutoStartCountsRow {
+  const failedStarts = [...c.failedStarts, at];
+  const backoffCount = c.backoffCount + 1;
+  const inWindow = failedStarts.filter((t) => now - t <= AUTOSTART_WINDOW_MS && (c.tryAgainConsumedAt === null || t > c.tryAgainConsumedAt)).length;
+  const stopped = c.stopped === 'ceiling' || c.stopped === 'recoveries' ? c.stopped
+    : inWindow >= AUTOSTART_FAILED_STARTS_MAX ? 'ceiling' : backoffCount >= AUTOSTART_FAILED_STARTS_MAX ? 'third' : c.stopped;
+  return { ...c, failedStarts, backoffCount, nextTryAt: autoStartNextTryOf(backoffCount, at), stopped };
+}
 
 /** The lane's next stored values, or null when nothing would change (then nothing is written, so `updatedAt` stays). Pure.
- *  1. THE ATTEMPT. The designation's `lastAttempt` is folded once, and only when it names `attemptId`, the session the lane itself
- *     started; another door's attempt is never the lane's failure. A failing outcome appends its time, raises `backoffCount` (from
- *     zero on a changed digest), sets the wait and, on the third on one digest or the third in the window, the stop. The id is
- *     then cleared, so the same attempt is not folded twice.
- *  2. WENT LIVE (D-9312, slug autostart-went-live-observed). A binding that differs from the one last seen live, with its body up,
+ *  1. THE DIGEST. A changed digest starts a fresh count (C86): the pass that first sees it resets `backoffCount`, `nextTryAt` and
+ *     a stored `third` with the digest it writes, so the next pass reads no old stop and no old count (review 4891 F2). A stored
+ *     `ceiling` or `recoveries`, the window's lists and the went-live mark stay. A pass with no digest keeps the stored one.
+ *  2. THE ATTEMPT. The designation's `lastAttempt` is folded once, and only when it names `attemptId`, the session the lane itself
+ *     started; another door's attempt is never the lane's failure. A failing outcome is a failed start (`foldFailedStart`). The
+ *     id is then cleared, so the same attempt is not folded twice.
+ *  3. AN EARLY DEATH (C86; review 4891 F3). The binding last seen live, read dead (`DEATHS`) less than 2 hours after its
+ *     went-live mark, is a failed start at this pass's time. The live binding is then forgotten, so the death is counted once,
+ *     and a body that comes back up is a new go-live with its own time.
+ *  4. WENT LIVE (D-9312, slug autostart-went-live-observed). A binding that differs from the one last seen live, with its body up,
  *     is recorded with its time. It clears a stop ONLY when the binding is the lane's own attempt: a start that goes live closes
  *     the stop's push (C86), but another door's go-live says nothing about the lane's failures.
- *  3. THE 2-HOUR RULE. A body live for 2 hours clears `backoffCount` and `nextTryAt`, never the two lists.
- *  4. THE PASS COLUMNS: the verdict's word, cause and gate, its digest and the probe time (each kept when the pass has none). */
+ *  5. THE 2-HOUR RULE. A body live for 2 hours clears `backoffCount` and `nextTryAt`, never the two lists.
+ *  6. THE PASS COLUMNS: the verdict's word, cause and gate and the probe time (kept when the pass has none). */
 export function autoStartRecordOf(row: Extract<AutoStartRowSeen, { kind: 'row' }> | null, verdict: AutoStartVerdict, f: AutoStartRecordFacts): AutoStartRecord | null {
   const was: AutoStartRecord = row === null ? {
     counts: NO_COUNTS, lastOutcome: null, cause: null, gate: null, probeAskedAt: null, attemptId: null, liveSessionId: null, liveGeneration: null,
@@ -225,19 +246,25 @@ export function autoStartRecordOf(row: Extract<AutoStartRowSeen, { kind: 'row' }
     attemptId: row.attemptId, liveSessionId: row.liveSessionId, liveGeneration: row.liveGeneration,
   };
   let c: AutoStartCountsRow = was.counts;
+  const digest = verdict.digest ?? c.digest;
+  if (digest !== c.digest) c = { ...c, backoffCount: 0, nextTryAt: null, stopped: c.stopped === 'third' ? null : c.stopped };
+  c = { ...c, digest };
   let attemptId = was.attemptId;
   const la = f.lastAttempt;
   if (la !== null && attemptId !== null && la.sessionId === attemptId && FAILING_OUTCOMES.has(la.outcome)) {
-    const failedStarts = [...c.failedStarts, la.at];
-    const backoffCount = (c.digest === verdict.digest ? c.backoffCount : 0) + 1;
-    const inWindow = failedStarts.filter((t) => f.now - t <= AUTOSTART_WINDOW_MS && (c.tryAgainConsumedAt === null || t > c.tryAgainConsumedAt)).length;
-    const stopped = backoffCount >= AUTOSTART_FAILED_STARTS_MAX ? 'third' : inWindow >= AUTOSTART_FAILED_STARTS_MAX ? 'ceiling' : c.stopped;
-    c = { ...c, failedStarts, backoffCount, nextTryAt: autoStartNextTryOf(backoffCount, la.at), stopped };
+    c = foldFailedStart(c, la.at, f.now);
     attemptId = null;
   }
   const bodyUp = f.body?.kind === 'up';
   let liveSessionId = was.liveSessionId;
   let liveGeneration = was.liveGeneration;
+  const died = f.body !== null && DEATHS.has(f.body.kind) && f.binding !== null && f.binding.sessionId === liveSessionId
+    && f.binding.generation === liveGeneration && c.wentLiveAt !== null && f.now - c.wentLiveAt < AUTOSTART_LIVE_CLEARS_MS;
+  if (died) {
+    c = foldFailedStart(c, f.now, f.now);
+    liveSessionId = null;
+    liveGeneration = null;
+  }
   if (bodyUp && f.binding !== null && (f.binding.sessionId !== liveSessionId || f.binding.generation !== liveGeneration)) {
     const own = was.attemptId;
     liveSessionId = f.binding.sessionId;
@@ -247,7 +274,6 @@ export function autoStartRecordOf(row: Extract<AutoStartRowSeen, { kind: 'row' }
   if (bodyUp && c.wentLiveAt !== null && f.now - c.wentLiveAt >= AUTOSTART_LIVE_CLEARS_MS && c.backoffCount > 0) {
     c = { ...c, backoffCount: 0, nextTryAt: null };
   }
-  c = { ...c, digest: verdict.digest ?? c.digest };
   const next: AutoStartRecord = {
     counts: c, lastOutcome: verdict.word, cause: autoStartCauseOf(verdict),
     gate: verdict.word === 'waiting' ? verdict.gate : verdict.word === 'arm' ? 'overlord-lanes-unarmed' : null,
@@ -400,7 +426,9 @@ export function autoStartVerdict(f: AutoStartFacts): AutoStartVerdict {
 /** Step 8's create over the class and set, and C87's rebind (`previous` names the bound id whose body is absent). A probe not
  *  fresh stands in as a probe that ran, so the other gates decide first. The caller checked the stop and the back-off. */
 function nothingBound(f: AutoStartFacts, consent: OnConsent, model: OverlordModelClass, set: PoolSet, carries: Carries, previous: string | null): AutoStartVerdict {
-  const fresh = f.probe !== null && f.probe.read.kind !== 'not-run' && f.now - f.probe.at < AUTOSTART_PROBE_EVERY_MS;
+  // Fresh on both sides (review 4891 A2): an answer stamped after the clock (a clock stepped back) is not fresh, so it never
+  // drives a start or a rebind; the lane reads `probe-due` until `autoStartMayAskProbe` lets it ask again.
+  const fresh = f.probe !== null && f.probe.read.kind !== 'not-run' && f.now >= f.probe.at && f.now - f.probe.at < AUTOSTART_PROBE_EVERY_MS;
   const v = createSteps({ ...f, probe: fresh && f.probe !== null ? f.probe.read : PROBE_STAND_IN, model, accountPools: set, home: f.homeOf(model, set) });
   switch (v.act) {
     case 'unmeasured': return { word: 'unmeasured', detail: v.why, ...carries };

@@ -23,6 +23,9 @@ const setOf = (cases: readonly AutoStartCase[], mutants: readonly Mutant[]): Mut
   mutants,
 });
 
+/** The bound arm's answer for a body that is not live, moved up the door's order (review 4891 A1's mutant). */
+const BOUND_ARM_AHEAD = "  if (f.read.kind === 'designated' && (f.body?.kind === 'asleep' || f.body?.kind === 'gone')) return { word: 'restart', sessionId: f.read.sessionId, endAttempt: null, ...early };\n";
+
 const VERDICT: readonly Mutant[] = [
   { id: 'V1 the home asked with the consent\'s class and set', old: 'home: f.homeOf(model, set) }', new: 'home: f.homeOf(consent.values.model, consent.values.accountPools) }' },
   { id: 'V2 a stored stop read over a live body', old: "  if (f.read.kind === 'designated' && (f.body?.kind === 'up' || f.body?.kind === 'down')) {\n    return { word: 'live', sessionId: f.read.sessionId, ...carries };\n  }\n", new: '' },
@@ -54,6 +57,11 @@ const VERDICT: readonly Mutant[] = [
   { id: 'V28 the Try again flag is dropped from the carry', old: 'const carries: Carries = { tryAgain: counts.tryAgain, digest };', new: 'const carries: Carries = { tryAgain: false, digest };' },
   { id: 'V29 the digest is not carried', old: 'const carries: Carries = { tryAgain: counts.tryAgain, digest };', new: 'const carries: Carries = { tryAgain: counts.tryAgain, digest: null };' },
   { id: 'V30 a pending attempt is read after the stop', old: "if (designation !== null && designation.pending !== null) return", new: "if (designation !== null && designation.pending !== null && false) return" },
+  // review 4891 A2: freshness is two-sided
+  { id: 'V31 a probe stamped after the clock is fresh', old: 'f.now >= f.probe.at && ', new: '' },
+  // review 4891 A1: the bound arm (C87) moved ahead of the sign-in, or ahead of the journal
+  { id: 'V32 the bound arm reads before the sign-in', old: "  // 3. the console's sign-in (row 1; row 2's step-up is no input).\n", new: `${BOUND_ARM_AHEAD}  // 3. the console's sign-in (row 1; row 2's step-up is no input).\n` },
+  { id: 'V33 the bound arm reads before the journal', old: '  // 4. the authority journal (row 3).\n', new: `${BOUND_ARM_AHEAD}  // 4. the authority journal (row 3).\n` },
 ];
 
 const COUNTS: readonly Mutant[] = [
@@ -125,14 +133,14 @@ const RECORD: readonly Mutant[] = [
   { id: 'R1 another door\'s attempt folded', old: 'la.sessionId === attemptId && ', new: '' },
   { id: 'R2 no-change writes', old: 'return sameRecord(was, next) ? null : next;', new: 'return next;' },
   { id: 'R3 a retired outcome is a failure', old: 'FAILING_OUTCOMES.has(la.outcome)', new: 'true' },
-  { id: 'R4 the count carries over a changed digest', old: '(c.digest === verdict.digest ? c.backoffCount : 0) + 1', new: 'c.backoffCount + 1' },
-  { id: 'R5 the window excludes exactly 24 hours', old: 'f.now - t <= AUTOSTART_WINDOW_MS && (c.tryAgain', new: 'f.now - t < AUTOSTART_WINDOW_MS && (c.tryAgain' },
+  { id: 'R4 the count carries over a changed digest', old: "c = { ...c, backoffCount: 0, nextTryAt: null, stopped: c.stopped === 'third'", new: "c = { ...c, nextTryAt: null, stopped: c.stopped === 'third'" },
+  { id: 'R5 the window excludes exactly 24 hours', old: 'now - t <= AUTOSTART_WINDOW_MS && (c.tryAgain', new: 'now - t < AUTOSTART_WINDOW_MS && (c.tryAgain' },
   { id: 'R6 the consumed tap is ignored by the ceiling', old: ' && (c.tryAgainConsumedAt === null || t > c.tryAgainConsumedAt)).length;', new: ').length;' },
   { id: 'R7 the tap\'s own time counts toward the ceiling', old: 't > c.tryAgainConsumedAt)).length;', new: 't >= c.tryAgainConsumedAt)).length;' },
   { id: 'R8 the third is one more', old: 'backoffCount >= AUTOSTART_FAILED_STARTS_MAX ? \'third\'', new: 'backoffCount > AUTOSTART_FAILED_STARTS_MAX ? \'third\'' },
   { id: 'R9 the ceiling is one more', old: 'inWindow >= AUTOSTART_FAILED_STARTS_MAX ? \'ceiling\'', new: 'inWindow > AUTOSTART_FAILED_STARTS_MAX ? \'ceiling\'' },
-  { id: 'R10 a fold clears a stored stop', old: "inWindow >= AUTOSTART_FAILED_STARTS_MAX ? 'ceiling' : c.stopped;", new: "inWindow >= AUTOSTART_FAILED_STARTS_MAX ? 'ceiling' : null;" },
-  { id: 'R11 the wait is measured from the pass', old: 'nextTryAt: autoStartNextTryOf(backoffCount, la.at)', new: 'nextTryAt: autoStartNextTryOf(backoffCount, f.now)' },
+  { id: 'R10 a fold clears a stored stop', old: "? 'third' : c.stopped;", new: "? 'third' : null;" },
+  { id: 'R11 the wait is measured from the pass', old: 'c = foldFailedStart(c, la.at, f.now);', new: 'c = foldFailedStart(c, f.now, f.now);' },
   { id: 'R12 the folded id is kept', old: '    attemptId = null;\n', new: '' },
   { id: 'R13 a go-live needs no body', old: 'if (bodyUp && f.binding !== null && (', new: 'if (f.binding !== null && (' },
   { id: 'R14 a new generation is no go-live', old: 'f.binding.sessionId !== liveSessionId || f.binding.generation !== liveGeneration', new: 'f.binding.sessionId !== liveSessionId' },
@@ -147,7 +155,7 @@ const RECORD: readonly Mutant[] = [
   { id: 'R23 the 2-hour rule needs no recorded time', old: 'if (bodyUp && c.wentLiveAt !== null && f.now - c.wentLiveAt >=', new: 'if (bodyUp && f.now - (c.wentLiveAt ?? 0) >=' },
   { id: 'R24 the 2-hour rule clears the lists too', old: 'c = { ...c, backoffCount: 0, nextTryAt: null };', new: 'c = { ...c, backoffCount: 0, nextTryAt: null, failedStarts: [] };' },
   { id: 'R25 the 2-hour rule keeps the wait', old: 'c = { ...c, backoffCount: 0, nextTryAt: null };', new: 'c = { ...c, backoffCount: 0 };' },
-  { id: 'R26 a pass with no digest erases it', old: 'digest: verdict.digest ?? c.digest', new: 'digest: verdict.digest' },
+  { id: 'R26 a pass with no digest erases it', old: 'const digest = verdict.digest ?? c.digest;', new: 'const digest = verdict.digest;' },
   { id: 'R27 an arm has no gate', old: " : verdict.word === 'arm' ? 'overlord-lanes-unarmed' : null,", new: ' : null,' },
   { id: 'R28 a pass with no probe erases the time', old: 'probeAskedAt: f.probeAskedAt ?? was.probeAskedAt,', new: 'probeAskedAt: f.probeAskedAt,' },
   { id: 'R29 the probe time is never updated', old: 'probeAskedAt: f.probeAskedAt ?? was.probeAskedAt,', new: 'probeAskedAt: was.probeAskedAt,' },
@@ -160,6 +168,23 @@ const RECORD: readonly Mutant[] = [
   { id: 'R36 the sameness ignores the live generation', old: ' && a.liveGeneration === b.liveGeneration;', new: ';' },
   { id: 'R37 the sameness ignores the outcome', old: ' && a.lastOutcome === b.lastOutcome', new: '' },
   { id: 'R38 no row starts from a stale probe time', old: 'counts: NO_COUNTS, lastOutcome: null, cause: null, gate: null, probeAskedAt: null,', new: 'counts: NO_COUNTS, lastOutcome: null, cause: null, gate: null, probeAskedAt: 7,' },
+  // review 4891 F2: a changed digest starts a fresh count on the pass that sees it
+  { id: 'R39 a changed digest keeps the wait', old: "c = { ...c, backoffCount: 0, nextTryAt: null, stopped: c.stopped === 'third'", new: "c = { ...c, backoffCount: 0, stopped: c.stopped === 'third'" },
+  { id: 'R40 a changed digest keeps a stored third', old: "stopped: c.stopped === 'third' ? null : c.stopped }", new: 'stopped: c.stopped }' },
+  { id: 'R41 a changed digest lifts every stop', old: "stopped: c.stopped === 'third' ? null : c.stopped }", new: 'stopped: null }' },
+  // review 4891 F1: the permanent ceiling is stored over the third, and never lowered
+  { id: 'R42 the third is stored over the ceiling', old: ": inWindow >= AUTOSTART_FAILED_STARTS_MAX ? 'ceiling' : backoffCount >= AUTOSTART_FAILED_STARTS_MAX ? 'third'", new: ": backoffCount >= AUTOSTART_FAILED_STARTS_MAX ? 'third' : inWindow >= AUTOSTART_FAILED_STARTS_MAX ? 'ceiling'" },
+  { id: 'R43 a fold lowers a stored ceiling', old: "c.stopped === 'ceiling' || c.stopped === 'recoveries' ? c.stopped", new: "c.stopped === 'recoveries' ? c.stopped" },
+  // review 4891 F3: a death within 2 hours of going live is a failed start, once
+  { id: 'R44 an early death is not counted', old: '  if (died) {', new: '  if (false) {' },
+  { id: 'R45 a death at exactly 2 hours counts', old: 'f.now - c.wentLiveAt < AUTOSTART_LIVE_CLEARS_MS', new: 'f.now - c.wentLiveAt <= AUTOSTART_LIVE_CLEARS_MS' },
+  { id: 'R46 a death of another generation counts', old: '&& f.binding.generation === liveGeneration && ', new: '&& ' },
+  { id: 'R47 a death of another session counts', old: 'f.binding !== null && f.binding.sessionId === liveSessionId', new: 'f.binding !== null' },
+  { id: 'R48 a counted death keeps the live binding', old: '    liveSessionId = null;\n    liveGeneration = null;\n', new: '' },
+  { id: 'R49 down is a death', old: "(['asleep', 'gone'])", new: "(['asleep', 'gone', 'down'])" },
+  { id: 'R50 asleep is no death', old: "(['asleep', 'gone'])", new: "(['gone'])" },
+  { id: 'R51 a death needs no went-live time', old: 'c.wentLiveAt !== null && f.now - c.wentLiveAt < AUTOSTART_LIVE_CLEARS_MS', new: 'f.now - (c.wentLiveAt ?? f.now) < AUTOSTART_LIVE_CLEARS_MS' },
+  { id: 'R52 a death needs no body reading', old: 'const died = f.body !== null && DEATHS.has(f.body.kind) && ', new: 'const died = ' },
 ];
 
 export const AUTOSTART_MUTANT_SETS: Record<string, MutantSet<never>> = {

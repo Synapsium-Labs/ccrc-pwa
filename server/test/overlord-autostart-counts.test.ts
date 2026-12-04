@@ -123,7 +123,7 @@ const attempt = (sessionId: string, atMs: number, outcome: AttemptOutcome = 'cre
 const UP = { kind: 'up' } as const;
 
 describe('autoStartRecordOf: the attempt (C86)', () => {
-  it('folds a failing outcome of the lane\'s own attempt once: +5 min after the first, +30 after the second, `third` on the third', () => {
+  it('folds a failing outcome of the lane\'s own attempt once: +5 min after the first, +30 after the second, `ceiling` on a third inside 24 hours', () => {
     let r = seen({ attemptId: 'a1' });
     let next = autoStartRecordOf(r, VERDICT, { ...FACTS, lastAttempt: attempt('a1', NOW - 100) });
     expect(next).toMatchObject({ attemptId: null, counts: { failedStarts: [NOW - 100], backoffCount: 1, nextTryAt: NOW - 100 + 5 * MIN, stopped: null } });
@@ -135,7 +135,8 @@ describe('autoStartRecordOf: the attempt (C86)', () => {
     expect(next).toMatchObject({ counts: { failedStarts: [NOW - 100, NOW], backoffCount: 2, nextTryAt: NOW + 30 * MIN, stopped: null } });
     r = { ...r, ...next!, attemptId: 'a3' };
     next = autoStartRecordOf(r, VERDICT, { ...FACTS, lastAttempt: attempt('a3', NOW + 1) });
-    expect(next).toMatchObject({ counts: { backoffCount: 3, nextTryAt: null, stopped: 'third' } });
+    // the third is also the third in 24 hours: the permanent `ceiling` is stored, never `third` (review 4891 F1)
+    expect(next).toMatchObject({ counts: { backoffCount: 3, nextTryAt: null, stopped: 'ceiling' } });
   });
 
   it('three failed starts across digests inside 24 hours stop as `ceiling`', () => {

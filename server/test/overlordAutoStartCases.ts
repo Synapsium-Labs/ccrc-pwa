@@ -104,6 +104,16 @@ export const AUTOSTART_VERDICT_CASES: readonly AutoStartCase[] = [
     expect(m.autoStartVerdict(base({ signIn: 'off' }))).toMatchObject({ word: 'waiting', gate: 'auth-off', detail: 'sign-in is off' });
     expect(m.autoStartVerdict(base({ signIn: 'insecure-origin' }))).toMatchObject({ word: 'waiting', gate: 'insecure-origin' });
   }),
+  k('a bound body that is asleep or gone waits on the sign-in and the journal before any restart or rebind (C87; review 4891 A1)', (m) => {
+    for (const body of [{ kind: 'asleep' }, { kind: 'gone', cause: deadCause }, { kind: 'gone', cause: 'absent' }] as const) {
+      const f = { read: bound(), body };
+      expect(word(m.autoStartVerdict(base(f)))).toMatch(/^(restart|rebind)$/);
+      expect(m.autoStartVerdict(base({ ...f, signIn: 'off' }))).toMatchObject({ word: 'waiting', gate: 'auth-off' });
+      expect(m.autoStartVerdict(base({ ...f, signIn: 'insecure-origin' }))).toMatchObject({ word: 'waiting', gate: 'insecure-origin' });
+      expect(m.autoStartVerdict(base({ ...f, authority: { kind: 'unmeasured', why: 'unreadable' } }))).toMatchObject({ word: 'waiting', gate: 'journal-unreadable' });
+      expect(m.autoStartVerdict(base({ ...f, authority: { kind: 'rolled-back', cause: 'older build' } }))).toMatchObject({ word: 'waiting', gate: 'authority-rolled-back' });
+    }
+  }),
   k('a rolled-back journal and an unmeasured one wait, with the cause and the reason as the detail', (m) => {
     expect(m.autoStartVerdict(base({ authority: { kind: 'rolled-back', cause: 'older build' } }))).toMatchObject({ word: 'waiting', gate: 'authority-rolled-back', detail: 'older build' });
     expect(m.autoStartVerdict(base({ authority: { kind: 'unmeasured', why: 'unreadable' } }))).toMatchObject({ word: 'waiting', gate: 'journal-unreadable', detail: 'unreadable' });
@@ -206,6 +216,11 @@ export const AUTOSTART_VERDICT_CASES: readonly AutoStartCase[] = [
     expect(word(m.autoStartVerdict(base({ probe: { read: { kind: 'not-run' }, at: NOW - 1 } })))).toBe('probe-due');
     expect(word(m.autoStartVerdict(base({ probe: { read: ANSWER, at: NOW - AUTOSTART_PROBE_EVERY_MS } })))).toBe('probe-due');
     expect(word(m.autoStartVerdict(base({ probe: { read: ANSWER, at: NOW - AUTOSTART_PROBE_EVERY_MS + 1 } })))).toBe('start');
+  }),
+  k('a probe stamped after the clock (a clock stepped back) is not fresh: probe-due, and one stamped now is fresh (review 4891 A2)', (m) => {
+    expect(word(m.autoStartVerdict(base({ probe: { read: ANSWER, at: NOW + MIN } })))).toBe('probe-due');
+    expect(word(m.autoStartVerdict(base({ probe: { read: ANSWER, at: NOW + 1 } })))).toBe('probe-due');
+    expect(word(m.autoStartVerdict(base({ probe: { read: ANSWER, at: NOW } })))).toBe('start');
   }),
   k('a due probe over a bound body that is gone absent is probe-due too, never a rebind', (m) => {
     expect(word(m.autoStartVerdict(base({ read: bound(), body: { kind: 'gone', cause: 'absent' }, probe: null })))).toBe('probe-due');
@@ -487,7 +502,7 @@ const settledLive = (over: Omit<Partial<Seen>, 'counts'> & { counts?: Partial<Co
   seen({ lastOutcome: 'live', cause: 'live', liveSessionId: 'overlord-x', liveGeneration: 'g1', ...over, counts: { digest: 'd1', wentLiveAt: CNOW, ...over.counts } });
 
 export const AUTOSTART_RECORD_CASES: readonly AutoStartCase[] = [
-  k('folds a failing outcome of the lane\'s own attempt once: +5 min after the first, +30 after the second, `third` on the third', (m) => {
+  k('folds a failing outcome of the lane\'s own attempt once: +5 min after the first, +30 after the second, and a third that is also the third in 24 hours stores `ceiling` (review 4891 F1)', (m) => {
     let r = seen({ attemptId: 'a1' });
     let next = m.autoStartRecordOf(r, VERDICT, { ...FACTS, lastAttempt: attempt('a1', CNOW - 100) });
     expect(next).toMatchObject({ attemptId: null, counts: { failedStarts: [CNOW - 100], backoffCount: 1, nextTryAt: CNOW - 100 + 5 * MIN, stopped: null } });
@@ -498,7 +513,79 @@ export const AUTOSTART_RECORD_CASES: readonly AutoStartCase[] = [
     expect(next).toMatchObject({ counts: { failedStarts: [CNOW - 100, CNOW], backoffCount: 2, nextTryAt: CNOW + 30 * MIN, stopped: null } });
     r = { ...r, ...next!, attemptId: 'a3' };
     next = m.autoStartRecordOf(r, VERDICT, { ...FACTS, lastAttempt: attempt('a3', CNOW + 1) });
-    expect(next).toMatchObject({ counts: { backoffCount: 3, nextTryAt: null, stopped: 'third' } });
+    expect(next).toMatchObject({ counts: { backoffCount: 3, nextTryAt: null, stopped: 'ceiling' } });
+  }),
+  k('the third failed start on one digest, with fewer than three in 24 hours, stores `third`', (m) => {
+    const r = seen({ attemptId: 'a3', counts: { digest: 'd1', failedStarts: [CNOW - 26 * HOUR, CNOW - 25 * HOUR], backoffCount: 2 } });
+    expect(m.autoStartRecordOf(r, VERDICT, { ...FACTS, lastAttempt: attempt('a3', CNOW) })?.counts).toMatchObject({ backoffCount: 3, stopped: 'third' });
+  }),
+  k('a stop on the third that is also the ceiling outlives the window and a changed digest (review 4891 F1, C86)', (m) => {
+    const a: Verdict = { ...VERDICT, digest: 'A' };
+    const r = seen({ attemptId: 'a3', counts: { digest: 'A', failedStarts: [CNOW - 35 * MIN, CNOW - 30 * MIN], backoffCount: 2 } });
+    const first = m.autoStartRecordOf(r, a, { ...FACTS, lastAttempt: attempt('a3', CNOW) });
+    expect(first?.counts.stopped).toBe('ceiling');
+    const later = CNOW + 25 * HOUR;
+    const second = m.autoStartRecordOf({ ...r, ...first!, attemptId: null }, { ...VERDICT, digest: 'B' }, { ...FACTS, now: later });
+    expect(second?.counts).toMatchObject({ stopped: 'ceiling', digest: 'B' });
+    expect(m.autoStartCounts(second!.counts, { now: later, digest: 'B', tryAgainAt: null, liveNow: false }).stop).toBe('ceiling');
+  }),
+  k('a changed digest starts a fresh count: the pass that sees it resets the count, the wait and a stored `third` (review 4891 F2)', (m) => {
+    const old = [CNOW - 30 * HOUR, CNOW - 29 * HOUR, CNOW - 28 * HOUR];
+    const r = seen({ counts: { digest: 'A', failedStarts: old, backoffCount: 3, nextTryAt: CNOW + MIN, stopped: 'third' } });
+    const b: Verdict = { ...VERDICT, digest: 'B' };
+    const first = m.autoStartRecordOf(r, b, FACTS);
+    expect(first?.counts).toMatchObject({ digest: 'B', backoffCount: 0, nextTryAt: null, stopped: null, failedStarts: old });
+    const settled: Seen = { ...r, ...first! };
+    // the next pass on the same new digest changes nothing, and nothing stops the lane
+    expect(m.autoStartRecordOf(settled, b, FACTS)).toBeNull();
+    expect(m.autoStartCounts(settled.counts, { now: CNOW, digest: 'B', tryAgainAt: null, liveNow: false })).toMatchObject({ stop: null, backoffUntil: null });
+    // one failure on the new digest counts one, not four
+    const failed = m.autoStartRecordOf({ ...settled, attemptId: 'a4' }, b, { ...FACTS, lastAttempt: attempt('a4', CNOW + MIN) });
+    expect(failed?.counts).toMatchObject({ backoffCount: 1, nextTryAt: CNOW + MIN + 5 * MIN, stopped: null });
+  }),
+  k('a changed digest never lifts a stored `ceiling` or `recoveries`', (m) => {
+    for (const stopped of ['ceiling', 'recoveries'] as const) {
+      const r = seen({ counts: { digest: 'A', backoffCount: 2, nextTryAt: CNOW + MIN, stopped } });
+      expect(m.autoStartRecordOf(r, { ...VERDICT, digest: 'B' }, FACTS)?.counts).toMatchObject({ digest: 'B', backoffCount: 0, nextTryAt: null, stopped });
+    }
+  }),
+  k('a fold never lowers a stored `ceiling` to `third`, and keeps a stored `third` it does not raise', (m) => {
+    const ceiling = seen({ attemptId: 'a3', counts: { digest: 'd1', stopped: 'ceiling', backoffCount: 2, failedStarts: [CNOW - 30 * HOUR, CNOW - 29 * HOUR] } });
+    expect(m.autoStartRecordOf(ceiling, VERDICT, { ...FACTS, lastAttempt: attempt('a3', CNOW) })?.counts).toMatchObject({ backoffCount: 3, stopped: 'ceiling' });
+    const third = seen({ attemptId: 'a1', counts: { digest: 'd1', stopped: 'third', backoffCount: 0 } });
+    expect(m.autoStartRecordOf(third, VERDICT, { ...FACTS, lastAttempt: attempt('a1', CNOW) })?.counts).toMatchObject({ backoffCount: 1, stopped: 'third' });
+  }),
+  k('a body that dies within 2 hours of going live is a failed start, counted once (C86; review 4891 F3)', (m) => {
+    for (const body of [{ kind: 'gone', cause: 'absent' }, { kind: 'gone', cause: deadCause }, { kind: 'asleep' }] as const) {
+      const r = settledLive({ counts: { wentLiveAt: CNOW - AUTOSTART_LIVE_CLEARS_MS + 1 } });
+      const next = m.autoStartRecordOf(r, LIVE, { ...FACTS, body, binding: BINDING });
+      expect(next).toMatchObject({ liveSessionId: null, liveGeneration: null, counts: { failedStarts: [CNOW], backoffCount: 1, nextTryAt: CNOW + 5 * MIN } });
+      // the next pass over the same dead body counts nothing more
+      expect(m.autoStartRecordOf({ ...r, ...next! }, LIVE, { ...FACTS, body, binding: BINDING, now: CNOW + MIN })?.counts.failedStarts ?? [CNOW]).toEqual([CNOW]);
+    }
+  }),
+  k('a death at exactly 2 hours, or later, is not counted: the body stayed live', (m) => {
+    const r = settledLive({ counts: { wentLiveAt: CNOW - AUTOSTART_LIVE_CLEARS_MS } });
+    expect(m.autoStartRecordOf(r, LIVE, { ...FACTS, body: { kind: 'asleep' }, binding: BINDING })?.counts.failedStarts ?? []).toEqual([]);
+  }),
+  k('no early death without a measured death of the binding last seen live', (m) => {
+    const r = settledLive({ counts: { wentLiveAt: CNOW - MIN } });
+    const dead = { kind: 'asleep' } as const;
+    const none = (f: Parameters<AutoStartModule['autoStartRecordOf']>[2]): readonly number[] => m.autoStartRecordOf(r, LIVE, f)?.counts.failedStarts ?? [];
+    expect(none({ ...FACTS, body: { kind: 'down', since: null }, binding: BINDING })).toEqual([]);
+    expect(none({ ...FACTS, body: { kind: 'unmeasured', why: 'x' }, binding: BINDING })).toEqual([]);
+    expect(none({ ...FACTS, body: null, binding: BINDING })).toEqual([]);
+    expect(none({ ...FACTS, body: dead, binding: null })).toEqual([]);
+    expect(none({ ...FACTS, body: dead, binding: { sessionId: 'overlord-x', generation: 'g2' } })).toEqual([]);
+    expect(none({ ...FACTS, body: dead, binding: { sessionId: 'overlord-y', generation: 'g1' } })).toEqual([]);
+    expect(m.autoStartRecordOf(seen({ counts: { wentLiveAt: CNOW - MIN } }), LIVE, { ...FACTS, body: dead, binding: BINDING })?.counts.failedStarts ?? []).toEqual([]);
+    expect(m.autoStartRecordOf(settledLive({ counts: { wentLiveAt: null } }), LIVE, { ...FACTS, body: dead, binding: BINDING })?.counts.failedStarts ?? []).toEqual([]);
+  }),
+  k('an early death that is the third failed start stops the lane: `ceiling` inside 24 hours, `third` on the digest otherwise', (m) => {
+    const recent = settledLive({ counts: { wentLiveAt: CNOW - MIN, backoffCount: 2, failedStarts: [CNOW - 40 * MIN, CNOW - 30 * MIN] } });
+    expect(m.autoStartRecordOf(recent, LIVE, { ...FACTS, body: { kind: 'asleep' }, binding: BINDING })?.counts).toMatchObject({ backoffCount: 3, stopped: 'ceiling' });
+    const spread = settledLive({ counts: { wentLiveAt: CNOW - MIN, backoffCount: 2, failedStarts: [CNOW - 30 * HOUR, CNOW - 29 * HOUR] } });
+    expect(m.autoStartRecordOf(spread, LIVE, { ...FACTS, body: { kind: 'asleep' }, binding: BINDING })?.counts).toMatchObject({ backoffCount: 3, stopped: 'third' });
   }),
   k('three failed starts across digests inside 24 hours stop as `ceiling`', (m) => {
     const r = seen({ attemptId: 'a3', counts: { digest: 'old', failedStarts: [CNOW - 2 * HOUR, CNOW - HOUR], backoffCount: 2 } });
