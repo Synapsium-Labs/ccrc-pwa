@@ -15,6 +15,8 @@ Chrome over the production build.
 | Session drawer, reader frame, a session link at an anchor | as the page: 7 px and 46 px above (F1); nothing marked | as the page: lands on the heading, flashed |
 | Docs page and drawer, plain view (no worker), at an id the plain view has (a footnote) | scrolled there; nothing marked | the same scroll; the place is tinted with the accent tint, which fades out and is gone by itself at 1.9 s |
 | Plain view, a same-page link | scrolled; nothing marked | scrolled as before; the place it scrolls to is tinted; a second arrival replaces the tint and restarts it |
+| Session drawer, its Previous (back to an entry with a fragment) | the entry's fragment is handed again and scrolled to; nothing marked | the same scroll, and the place is marked as any arrival (ruled in fix round 1, review 4954 F2; pinned in jsdom on the screen's arrival path, not measured in the browser) |
+| Reader frame, a same-page reopening while reader mode's swap into the default layout loads | (no mark before the wave) | the frame the swap opens lands on the heading and flashes it at its own ready; the frame about to go is sent nothing (fix round 1, F1) |
 | Any surface, a fragment that names nothing (CONTROL) | no scroll, nothing said | the same: nothing scrolled, marked or said |
 
 The moment, measured in the frame with 100 ms samples taken from the frame's `ready`: the library's `flash` class stood on
@@ -33,9 +35,9 @@ second, and the browser case reads it gone after the deadline.
   `{"line":"145-145","offset":62.45,"y":5547}` at 1280 and offset 13.86, y 6442 at 390: the heading's place. A load of the
   page with no fragment returns to that heading (the browser case). For comparison, an arrival at a lone anchor, which is
   not flashed, stored line 204, y 7678.
-- The bar. The 1.6 s bar hold `goto` brings has no visible effect on either surface, at either width: the frame draws no
-  bar of its own there, and scrolling the frame 400 px right after an arrival left the reader's root with no `bar-hidden` change,
-  at 600 ms and at 2700 ms, with and without a flash. So the bar is the same before and after.
+- The bar, at 1280 and 390 px. The 1.6 s bar hold `goto` brings has no visible effect on either surface at these widths: the
+  frame draws no bar of its own there, and scrolling the frame 400 px right after an arrival left the reader's root with no
+  `bar-hidden` change, at 600 ms and at 2700 ms, with and without a flash. Between 600 and 700 px it shows: see the limits.
 - Print never draws the mark: the mark is a screen-only rule (the browser's print emulation reads a transparent ground).
 - Leaving the leaf takes the mark off at once and clears its deadline (the timer count drops by one).
 
@@ -49,9 +51,20 @@ second, and the browser case reads it gone after the deadline.
 - **A same-page link inside the frame to an anchor:** the library's own jump flashes the anchor's empty span and leaves its
   heading above the window. Taking the heading would need a second movement (69 px at 1280), which the ruling forbids. It
   joins the follow-up.
-- **A lone anchor in the frame** gets no mark. The frame flashes by id alone, and the block after a lone anchor has no id of
-  its own, so none is made up.
-- **Previous (Back)** restores its place and marks nothing, as ruled.
+- **A lone anchor** gets no mark, in the frame or the plain view. The frame flashes by id alone, and the block after a lone
+  anchor has no id of its own, so none is made up; the plain view draws comments as text, so it has no anchor at all. Marking
+  the block after a lone anchor waits for the library follow-up (fix round 1, F5, which dropped the plain view's anchor arms no
+  surface reached).
+- **The page's Back** restores its place and marks nothing, as ruled. The drawer's Previous is not a Back inside the frame: it
+  re-arrives at the entry's fragment, and is marked as any arrival (accepted in fix round 1, F2).
+- **The bar hold between 600 and 700 px, on the page's frame (fix round 1, F8):** there the page frame draws its own bar (the
+  compact query starts below 600 px) and the library's phone rule (`max-width: 700px`) hides it on scroll, so the 1.6 s hold of
+  a flashed arrival shows. Measured by the review at 650 px over the tip's build: after a flashed arrival at `#goal-20`, a 400 px
+  scroll left `barHidden` false while the hold stood, and true only on a scroll 1.5 s later; CONTROL `#no-such-place`, no flash,
+  hidden within 101 ms. The cause is the library's `holdBar` on its `goto`; carried by the library follow-up.
+- **The 1.9 s figure has one copy the console cannot tie (fix round 1, F14):** `FRAGMENT_MARK_MS` is pinned at 1900, and one
+  case ties `docs.css`'s animation span to it; the library's own `FLASH_MS` is not exported from its entries, so the literal
+  1900 is the copy of it, carried by the library follow-up.
 - **Above the render gate** (documents read in parts): a heading id is flashed in its part. An anchor id opens part 1, as
   before, because parts are placed by heading ids only. The browser case pins both.
 - **The plain view** has no heading ids and draws comments as literal text (spec 2026-10-01 §4.11), so its marks appear for
@@ -74,18 +87,24 @@ and the tint stands until the mark is taken off. Deleting the row reds the gate 
 
 ## The spec
 
-Two dated amendments in `docs/superpowers/specs/2026-10-12-rich-docs-reader-and-shared-renderer-design.md`:
-- the sentence the brief asked for, in the Fragment grammar row;
+Two dated amendments in `docs/superpowers/specs/2026-10-12-rich-docs-reader-and-shared-renderer-design.md`, both rewritten
+in fix round 1 to say what the code does:
+- the sentence the brief asked for, in the Fragment grammar row: what each surface marks today, and that marking the block after
+  a lone anchor waits for the library follow-up (F5);
 - one clause in the bridge's `goto` row, which said the console sends `goto` only on Back and Forward. The arrival's flash is a
-  third sender, so the row would otherwise be false.
+  third sender: once, at the ready of the frame opened at an arrival that marks (a direct load, a link from another page, the
+  drawer's Previous, a same-page reopening), never for a lone anchor, and never to a frame about to go (F10).
 
 ## Counts
 
-- jsdom: the decision module 21 passed (21); the frame's arrival and the bridge's flash 10 passed (10); the plain view's act
-  6 passed (6).
-- Chrome: the wave's browser file 19 cases.
-- The contrast gate 386 passed (386).
-- Mutation rows: 29, every one measured red (the plan's §6).
+Fix round 1, on the fix's code, each file alone through the test slice:
+- jsdom: the decision module 17 passed (17); the frame's arrival on the real bridge 10 passed (10); the plain view's act, the
+  drawer's Previous included, 8 passed (8). Beside them: the bridge 105, reader mode's mount 71, the reader frame 97, the Docs
+  scans 199, the md parts 47, the reduced-motion pin 7 and the contrast gate 386, all passed. The compile check is green.
+- Chrome: the wave's browser file 19 passed (19), over a fresh build.
+- Mutation rows: 32, every one measured red on the fix's code (the plan's §6).
+
+The first build's counts were 21, 10 and 6 jsdom cases, 19 in Chrome and 29 mutation rows.
 - The first run on the pull request was red in one place: the browser leg's own guard, which reads every browser file as
   text and wants the served directory to be named `dist = sharedDist()` before `serveDist(dist)`. The new browser file passed
   `sharedDist()` straight in. Fixed in the file. That guard and the four other jsdom files that read the browser folder were
@@ -99,3 +118,8 @@ leans on the library's own form: its text escapes `"`, so ` id="` occurs only in
 `<span class="doc-anchor" id="…"></span>` on the line after its heading. Every case runs over the library's real `render`, so
 a change of that form in a later library version reds them. The plain view's decision works on the live document, which it
 has anyway.
+
+Since fix round 1 the bridge asks that decision, not the frame body: it holds the rendered document and is the one file that
+imports the library, so it can hand the decision the library's own fragment grammar (F7). Every frame the bridge opens is
+opened at an arrival, and the arrival's flash is sent at that frame's own `ready`, so it cannot reach a frame that is about to
+go (F1) or be dropped by a remount or a held command before `ready` (F13). One mechanism: the separate flash door is gone.
