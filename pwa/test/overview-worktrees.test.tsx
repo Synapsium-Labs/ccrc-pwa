@@ -101,7 +101,7 @@ describe('the Worktrees section (wave 231, spec §2.8)', () => {
     const name = row.querySelector<HTMLElement>('.sess-worktree-name')!;
     expect(name.textContent).toBe('agent-a1');
     expect(row.getAttribute('title')).toContain(PATH(1));
-    expect(screen.getByRole('listitem', { name: new RegExp(PATH(1).replace(/[.]/g, '\\.')) })).toBe(row);
+    expect(screen.getByRole('listitem', { name: (accessibleName) => accessibleName.includes(PATH(1)) })).toBe(row);
     // Its disposition and what made it are read with it, as the old line said them.
     expect(row.getAttribute('aria-label')).toMatch(/^agent worktree · \/work\/project-a\/\.claude\/worktrees\/agent-a1/);
     // The acts sit at the row's end, the same controls, the same names.
