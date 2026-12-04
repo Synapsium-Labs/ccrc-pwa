@@ -875,7 +875,7 @@ export function runInstall(home: string, args: string[] = ['install'],
   assertSpineFrontContained(env, home, { expectAbsent });
   assertNoRealTool(env, home);
   const ccrc = opts.from ?? ccrcIn(treeRoot(home));
-  if (args[0] === 'install') installerRuns++;
+  countInstallerRun(args);
   const r = opts.umask === undefined
     ? spawnSync(BASH, [ccrc, ...args], { env, encoding: 'utf8' })
     : spawnSync(BASH, ['-c', `umask ${opts.umask}; exec ${BASH} "$0" "$@"`,
@@ -924,6 +924,14 @@ export const installBudgetMs = (runs: number): number =>
   Math.max(platformDeadline(INSTALL_CASE_BASE_MS + runs * INSTALL_RUN_MS), SUITE_CASE_MS);
 /** Every `ccrc install` `runInstall` has spawned in this process; `itInstalls` reads it before and after a case. */
 let installerRuns = 0;
+/** The one writer of that count: a runner calls it with the argv it is about to spawn, and only the `install` verb counts
+ *  (a `version`, `doctor` or `update` run is a fraction of one). `runInstall` above calls it, and so does the copied
+ *  runner of `ccrc-install-graphify.test.ts`, which keeps its own environment (that file's header says why) but takes
+ *  its bound from `itInstalls` like the rest of the family: its two-install cases measured 19 to 20 s against the 20 s
+ *  default on the test box, where one install in that fixture is about 9.8 s (overlord wave 335). */
+export const countInstallerRun = (args: readonly string[]): void => {
+  if (args[0] === 'install') installerRuns++;
+};
 /** `it` for a case that runs `ccrc install` exactly `runs` times: the bound is `installBudgetMs(runs)`, and the case
  *  ends by measuring the count, so a budget never goes stale silently. The body is synchronous, as these cases are.
  *  `runner` is `it`, or `itLinux` for a case the macOS leg skips. */
