@@ -120,6 +120,32 @@ Everything is pure, in `pwa/src/docs/programmeList.ts`, with its cases in `pwa/t
   a move that changes only the ref keeps the name, and a folder of notes keeps its own name and asks no programme read.
   The earlier cases now find the list's dialog by the programme's name.
 
+## Task 3.5: the browser file
+
+- **`pwa/browser/docs-programme-list.browser.test.ts`.** It serves the production build with a stubbed Docs API and draws a
+  programme: a key spec, a plan on a branch, a plan on no branch, the ledger and a task note. At 1280, 900 and 390 px:
+  - On the page and in the drawer: the groups and marks are drawn, and nothing is wider than its box.
+  - On the page, Back after opening a row focuses the heading.
+  - In the drawer, Previous focuses the row that was opened.
+  Each mark's contrast is measured on its own ground, in both skins and in the light and dark palettes. The lowest is
+  4.94, a badge in the light palette; the floor is 4.5. No new colour was added.
+- **A slip.** The helper that wrote the file once corrected its own fixture's count with a stream editor, not the edit
+  tools. The file's content is as intended. Every later edit went through the edit tools.
+- **Measured locally, one file at a time, on a loaded box (load 15 to 19):**
+  - The new browser file: 10 of 10.
+  - The text readers of the browser folder: `browser-dist` 21, `browser-leg` 22, `browser-theme-ids` 15,
+    `review-built` 12, `browser-docs-host` 11, `docs-host-boundary` 3, `reader-paired-verdict` 9.
+  - `docs-branch-fallback`: 1 of 1.
+  - `docs-drawer`: 112 of 120. The 8 red cases all timed out at 90 s in `drawerReady`, waiting for the reader's frame
+    in the drawer to load; none of them opens a programme page. One of them, re-run alone, passed (2 of 2, its two
+    widths).
+  - `docs-compact-head` and `docs-host-characterization`: not run locally. The shared test queue was deep, and the
+    coordinator asked that this file's group not wait on it.
+  - The pwa type check: green.
+  - The server test type check: killed by the shared test slice's memory cap (exit 137). Its file, `roster-bash`, ran
+    green (126).
+  The pull request's full run is the arbiter for what could not run cleanly here.
+
 ## Mutation rows
 
 Each row was measured red with its mutant in place and green once the mutant was removed. The counts are the cases
