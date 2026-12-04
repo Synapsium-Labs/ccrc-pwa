@@ -116,7 +116,7 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
 });
 
 const VERDICT_WAITING: AutoStartVerdict = { word: 'waiting', gate: 'auth-off', detail: 'sign-in is off', tryAgain: false, digest: 'd-1' };
-const NO_FACTS = { now: NOW, lastAttempt: null, binding: null, bodyUp: false, probeAskedAt: null } as const;
+const NO_FACTS = { now: NOW, lastAttempt: null, binding: null, body: null, probeAskedAt: null } as const;
 
 /** A consent row that reads `on` (written raw: the consent's own writer is not under test here). */
 function seedConsentOn(db: DatabaseSync, opKey = 'op-1'): void {

@@ -478,9 +478,10 @@ const seen = (over: Omit<Partial<Seen>, 'counts'> & { counts?: Partial<CountsRow
 });
 const VERDICT: Verdict = { word: 'waiting', gate: 'auth-off', detail: 'sign-in is off', tryAgain: false, digest: 'd1' };
 const LIVE: Verdict = { word: 'live', sessionId: 'overlord-x', tryAgain: false, digest: 'd1' };
-const FACTS = { now: CNOW, lastAttempt: null, binding: null, bodyUp: false, probeAskedAt: null } as const;
+const FACTS = { now: CNOW, lastAttempt: null, binding: null, body: null, probeAskedAt: null } as const;
 const attempt = (sessionId: string, atMs: number, outcome: AttemptOutcome = 'create-failed') => ({ sessionId, at: atMs, outcome });
 const BINDING = { sessionId: 'overlord-x', generation: 'g1' };
+const UP = { kind: 'up' } as const;
 /** A row that stands exactly where `autoStartRecordOf(…, LIVE, …)` leaves it for the live binding at `CNOW`. */
 const settledLive = (over: Omit<Partial<Seen>, 'counts'> & { counts?: Partial<CountsRow> } = {}): Seen =>
   seen({ lastOutcome: 'live', cause: 'live', liveSessionId: 'overlord-x', liveGeneration: 'g1', ...over, counts: { digest: 'd1', wentLiveAt: CNOW, ...over.counts } });
@@ -540,48 +541,48 @@ export const AUTOSTART_RECORD_CASES: readonly AutoStartCase[] = [
       expect(m.autoStartRecordOf(seen({ attemptId: 'a1' }), VERDICT, { ...FACTS, lastAttempt: attempt('a1', CNOW, outcome) })?.counts.backoffCount).toBe(1);
     })),
   k('a new binding with the body up sets the mark and its time; the same binding next pass changes nothing', (m) => {
-    expect(m.autoStartRecordOf(seen(), LIVE, { ...FACTS, bodyUp: true, binding: BINDING })).toMatchObject({ liveSessionId: 'overlord-x', liveGeneration: 'g1', counts: { wentLiveAt: CNOW } });
-    expect(m.autoStartRecordOf(settledLive({ counts: { wentLiveAt: CNOW } }), LIVE, { ...FACTS, bodyUp: true, binding: BINDING, now: CNOW + MIN })).toBeNull();
+    expect(m.autoStartRecordOf(seen(), LIVE, { ...FACTS, body: UP, binding: BINDING })).toMatchObject({ liveSessionId: 'overlord-x', liveGeneration: 'g1', counts: { wentLiveAt: CNOW } });
+    expect(m.autoStartRecordOf(settledLive({ counts: { wentLiveAt: CNOW } }), LIVE, { ...FACTS, body: UP, binding: BINDING, now: CNOW + MIN })).toBeNull();
   }),
   k('a new generation of the same session is a new go-live, with its own time', (m) => {
     const r = seen({ liveSessionId: 'overlord-x', liveGeneration: 'g0', counts: { wentLiveAt: 5 } });
-    expect(m.autoStartRecordOf(r, LIVE, { ...FACTS, bodyUp: true, binding: BINDING })?.counts.wentLiveAt).toBe(CNOW);
+    expect(m.autoStartRecordOf(r, LIVE, { ...FACTS, body: UP, binding: BINDING })?.counts.wentLiveAt).toBe(CNOW);
   }),
   k('a new session at the same generation is a new go-live', (m) => {
     const r = seen({ liveSessionId: 'overlord-old', liveGeneration: 'g1', counts: { wentLiveAt: 5 } });
-    expect(m.autoStartRecordOf(r, LIVE, { ...FACTS, bodyUp: true, binding: BINDING })).toMatchObject({ liveSessionId: 'overlord-x', counts: { wentLiveAt: CNOW } });
+    expect(m.autoStartRecordOf(r, LIVE, { ...FACTS, body: UP, binding: BINDING })).toMatchObject({ liveSessionId: 'overlord-x', counts: { wentLiveAt: CNOW } });
   }),
   k('no go-live is recorded while the body is not up, or nothing is bound', (m) => {
-    expect(m.autoStartRecordOf(seen(), LIVE, { ...FACTS, bodyUp: false, binding: BINDING })?.liveSessionId ?? null).toBeNull();
-    expect(m.autoStartRecordOf(seen(), LIVE, { ...FACTS, bodyUp: true, binding: null })?.liveSessionId ?? null).toBeNull();
+    expect(m.autoStartRecordOf(seen(), LIVE, { ...FACTS, body: null, binding: BINDING })?.liveSessionId ?? null).toBeNull();
+    expect(m.autoStartRecordOf(seen(), LIVE, { ...FACTS, body: UP, binding: null })?.liveSessionId ?? null).toBeNull();
   }),
   k('another door\'s go-live does not clear a stop; the lane\'s own does', (m) => {
     const stopped = { stopped: 'third' as const, digest: 'd1' };
-    expect(m.autoStartRecordOf(seen({ attemptId: 'a1', counts: stopped }), LIVE, { ...FACTS, bodyUp: true, binding: BINDING })?.counts.stopped).toBe('third');
-    expect(m.autoStartRecordOf(seen({ attemptId: 'overlord-x', counts: stopped }), LIVE, { ...FACTS, bodyUp: true, binding: BINDING })?.counts.stopped).toBeNull();
-    expect(m.autoStartRecordOf(seen({ attemptId: null, counts: stopped }), LIVE, { ...FACTS, bodyUp: true, binding: BINDING })?.counts.stopped).toBe('third');
+    expect(m.autoStartRecordOf(seen({ attemptId: 'a1', counts: stopped }), LIVE, { ...FACTS, body: UP, binding: BINDING })?.counts.stopped).toBe('third');
+    expect(m.autoStartRecordOf(seen({ attemptId: 'overlord-x', counts: stopped }), LIVE, { ...FACTS, body: UP, binding: BINDING })?.counts.stopped).toBeNull();
+    expect(m.autoStartRecordOf(seen({ attemptId: null, counts: stopped }), LIVE, { ...FACTS, body: UP, binding: BINDING })?.counts.stopped).toBe('third');
   }),
   k('a start that fails and goes live in one pass is the lane\'s own go-live, judged by the id it held', (m) => {
     const r = seen({ attemptId: 'overlord-x', counts: { digest: 'd1', backoffCount: 2, failedStarts: [CNOW - 100] } });
-    const next = m.autoStartRecordOf(r, LIVE, { ...FACTS, bodyUp: true, binding: BINDING, lastAttempt: attempt('overlord-x', CNOW - 50) });
+    const next = m.autoStartRecordOf(r, LIVE, { ...FACTS, body: UP, binding: BINDING, lastAttempt: attempt('overlord-x', CNOW - 50) });
     expect(next).toMatchObject({ attemptId: null, counts: { backoffCount: 3, stopped: null, wentLiveAt: CNOW } });
   }),
   k('after 2 hours live it clears backoffCount and nextTryAt, never the lists', (m) => {
     const r = settledLive({ counts: { wentLiveAt: CNOW - AUTOSTART_LIVE_CLEARS_MS, backoffCount: 2, nextTryAt: CNOW + MIN, failedStarts: [CNOW - 5], recoveries: [CNOW - 6] } });
-    expect(m.autoStartRecordOf(r, LIVE, { ...FACTS, bodyUp: true, binding: BINDING })?.counts)
+    expect(m.autoStartRecordOf(r, LIVE, { ...FACTS, body: UP, binding: BINDING })?.counts)
       .toMatchObject({ backoffCount: 0, nextTryAt: null, failedStarts: [CNOW - 5], recoveries: [CNOW - 6] });
   }),
   k('before 2 hours, or with the body not up, it clears nothing', (m) => {
     const counts = { digest: 'd1', wentLiveAt: CNOW - AUTOSTART_LIVE_CLEARS_MS + 1, backoffCount: 2, nextTryAt: CNOW + MIN };
-    expect(m.autoStartRecordOf(seen({ counts }), LIVE, { ...FACTS, bodyUp: true })?.counts.backoffCount ?? 2).toBe(2);
+    expect(m.autoStartRecordOf(seen({ counts }), LIVE, { ...FACTS, body: UP })?.counts.backoffCount ?? 2).toBe(2);
     const old = { ...counts, wentLiveAt: CNOW - AUTOSTART_LIVE_CLEARS_MS };
-    expect(m.autoStartRecordOf(seen({ counts: old }), LIVE, { ...FACTS, bodyUp: false })?.counts.backoffCount ?? 2).toBe(2);
+    expect(m.autoStartRecordOf(seen({ counts: old }), LIVE, { ...FACTS, body: null })?.counts.backoffCount ?? 2).toBe(2);
   }),
   k('the 2-hour rule needs a recorded go-live time and a back-off to clear', (m) => {
     const noTime = seen({ counts: { digest: 'd1', wentLiveAt: null, backoffCount: 2, nextTryAt: CNOW + MIN } });
-    expect(m.autoStartRecordOf(noTime, LIVE, { ...FACTS, bodyUp: true })?.counts.backoffCount ?? 2).toBe(2);
+    expect(m.autoStartRecordOf(noTime, LIVE, { ...FACTS, body: UP })?.counts.backoffCount ?? 2).toBe(2);
     const none = seen({ lastOutcome: 'live', cause: 'live', counts: { digest: 'd1', wentLiveAt: CNOW - AUTOSTART_LIVE_CLEARS_MS, backoffCount: 0, nextTryAt: CNOW + MIN } });
-    expect(m.autoStartRecordOf(none, LIVE, { ...FACTS, bodyUp: true })).toBeNull();
+    expect(m.autoStartRecordOf(none, LIVE, { ...FACTS, body: UP })).toBeNull();
   }),
   k('records the verdict word, its cause and gate, the digest, and keeps the old digest and probe time when the pass has none', (m) => {
     const next = m.autoStartRecordOf(seen({ probeAskedAt: 9, counts: { digest: 'old' } }), { ...VERDICT, digest: null }, FACTS);
@@ -611,7 +612,7 @@ export const AUTOSTART_RECORD_CASES: readonly AutoStartCase[] = [
     expect(m.autoStartRecordOf(armed, unarmed, FACTS)).toMatchObject({ lastOutcome: 'waiting' });
   }),
   k('a go-live that changes only the session, or only the generation, is written', (m) => {
-    const f = { ...FACTS, bodyUp: true, binding: BINDING };
+    const f = { ...FACTS, body: UP, binding: BINDING };
     expect(m.autoStartRecordOf(settledLive({ liveSessionId: 'overlord-old' }), LIVE, f)).toMatchObject({ liveSessionId: 'overlord-x' });
     expect(m.autoStartRecordOf(settledLive({ liveGeneration: 'g0' }), LIVE, f)).toMatchObject({ liveGeneration: 'g1' });
     expect(m.autoStartRecordOf(settledLive(), LIVE, f)).toBeNull();

@@ -118,8 +118,9 @@ const seen = (over: Omit<Partial<Seen>, 'counts'> & { counts?: Partial<AutoStart
 });
 const VERDICT: AutoStartVerdict = { word: 'waiting', gate: 'auth-off', detail: 'sign-in is off', tryAgain: false, digest: 'd1' };
 const LIVE: AutoStartVerdict = { word: 'live', sessionId: 'overlord-x', tryAgain: false, digest: 'd1' };
-const FACTS = { now: NOW, lastAttempt: null, binding: null, bodyUp: false, probeAskedAt: null } as const;
+const FACTS = { now: NOW, lastAttempt: null, binding: null, body: null, probeAskedAt: null } as const;
 const attempt = (sessionId: string, atMs: number, outcome: AttemptOutcome = 'create-failed') => ({ sessionId, at: atMs, outcome });
+const UP = { kind: 'up' } as const;
 
 describe('autoStartRecordOf: the attempt (C86)', () => {
   it('folds a failing outcome of the lane\'s own attempt once: +5 min after the first, +30 after the second, `third` on the third', () => {
@@ -165,26 +166,26 @@ describe('autoStartRecordOf: the attempt (C86)', () => {
 describe('autoStartRecordOf: went live (D-9312, slug autostart-went-live-observed)', () => {
   const binding = { sessionId: 'overlord-x', generation: 'g1' };
   it('a new binding with the body up sets the mark and its time; the same binding next pass changes nothing', () => {
-    const first = autoStartRecordOf(seen(), LIVE, { ...FACTS, bodyUp: true, binding });
+    const first = autoStartRecordOf(seen(), LIVE, { ...FACTS, body: UP, binding });
     expect(first).toMatchObject({ liveSessionId: 'overlord-x', liveGeneration: 'g1', counts: { wentLiveAt: NOW } });
     const again = seen({ liveSessionId: 'overlord-x', liveGeneration: 'g1', lastOutcome: 'live', cause: 'live', counts: { wentLiveAt: NOW, digest: 'd1' } });
-    expect(autoStartRecordOf(again, LIVE, { ...FACTS, bodyUp: true, binding, now: NOW + MIN })).toBeNull();
+    expect(autoStartRecordOf(again, LIVE, { ...FACTS, body: UP, binding, now: NOW + MIN })).toBeNull();
   });
 
   it('a new generation of the same session is a new go-live', () => {
     const r = seen({ liveSessionId: 'overlord-x', liveGeneration: 'g0', counts: { wentLiveAt: 5 } });
-    expect(autoStartRecordOf(r, LIVE, { ...FACTS, bodyUp: true, binding })?.counts.wentLiveAt).toBe(NOW);
+    expect(autoStartRecordOf(r, LIVE, { ...FACTS, body: UP, binding })?.counts.wentLiveAt).toBe(NOW);
   });
 
   it('no go-live is recorded while the body is not up, or nothing is bound', () => {
-    expect(autoStartRecordOf(seen(), LIVE, { ...FACTS, bodyUp: false, binding })?.liveSessionId ?? null).toBeNull();
-    expect(autoStartRecordOf(seen(), LIVE, { ...FACTS, bodyUp: true, binding: null })?.liveSessionId ?? null).toBeNull();
+    expect(autoStartRecordOf(seen(), LIVE, { ...FACTS, body: null, binding })?.liveSessionId ?? null).toBeNull();
+    expect(autoStartRecordOf(seen(), LIVE, { ...FACTS, body: UP, binding: null })?.liveSessionId ?? null).toBeNull();
   });
 
   it('another door\'s go-live does not clear a stop; the lane\'s own does', () => {
     const stopped = { stopped: 'third' as const, digest: 'd1' };
-    expect(autoStartRecordOf(seen({ attemptId: 'a1', counts: stopped }), LIVE, { ...FACTS, bodyUp: true, binding })?.counts.stopped).toBe('third');
-    expect(autoStartRecordOf(seen({ attemptId: 'overlord-x', counts: stopped }), LIVE, { ...FACTS, bodyUp: true, binding })?.counts.stopped).toBeNull();
+    expect(autoStartRecordOf(seen({ attemptId: 'a1', counts: stopped }), LIVE, { ...FACTS, body: UP, binding })?.counts.stopped).toBe('third');
+    expect(autoStartRecordOf(seen({ attemptId: 'overlord-x', counts: stopped }), LIVE, { ...FACTS, body: UP, binding })?.counts.stopped).toBeNull();
   });
 });
 
@@ -194,15 +195,15 @@ describe('autoStartRecordOf: the 2-hour rule and the pass columns', () => {
       liveSessionId: 'overlord-x', liveGeneration: 'g1', lastOutcome: 'live', cause: 'live',
       counts: { digest: 'd1', wentLiveAt: NOW - AUTOSTART_LIVE_CLEARS_MS, backoffCount: 2, nextTryAt: NOW + MIN, failedStarts: [NOW - 5], recoveries: [NOW - 6] },
     });
-    const next = autoStartRecordOf(r, LIVE, { ...FACTS, bodyUp: true, binding: { sessionId: 'overlord-x', generation: 'g1' } });
+    const next = autoStartRecordOf(r, LIVE, { ...FACTS, body: UP, binding: { sessionId: 'overlord-x', generation: 'g1' } });
     expect(next?.counts).toMatchObject({ backoffCount: 0, nextTryAt: null, failedStarts: [NOW - 5], recoveries: [NOW - 6] });
   });
 
   it('before 2 hours, or with the body not up, it clears nothing', () => {
     const counts = { digest: 'd1', wentLiveAt: NOW - AUTOSTART_LIVE_CLEARS_MS + 1, backoffCount: 2, nextTryAt: NOW + MIN };
-    expect(autoStartRecordOf(seen({ counts }), LIVE, { ...FACTS, bodyUp: true })?.counts.backoffCount ?? 2).toBe(2);
+    expect(autoStartRecordOf(seen({ counts }), LIVE, { ...FACTS, body: UP })?.counts.backoffCount ?? 2).toBe(2);
     const old = { ...counts, wentLiveAt: NOW - AUTOSTART_LIVE_CLEARS_MS };
-    expect(autoStartRecordOf(seen({ counts: old }), LIVE, { ...FACTS, bodyUp: false })?.counts.backoffCount ?? 2).toBe(2);
+    expect(autoStartRecordOf(seen({ counts: old }), LIVE, { ...FACTS, body: null })?.counts.backoffCount ?? 2).toBe(2);
   });
 
   it('records the verdict word, its cause and gate, the digest, and keeps the old digest and probe time when the pass has none', () => {

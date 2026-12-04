@@ -89,7 +89,7 @@ export function startPassOf(d: StartPassDeps): () => Promise<StartPassAnswer> {
     const binding = read.kind === 'designated' ? view?.bound ?? null : null;
     const r = d.coord.recordStartPass({
       consentSeen: consentKeyOf(consent), verdict, at: now,
-      facts: { now, lastAttempt: view?.lastAttempt ?? null, binding, bodyUp: facts.body?.kind === 'up', probeAskedAt: probedAt },
+      facts: { now, lastAttempt: view?.lastAttempt ?? null, binding, body: facts.body, probeAskedAt: probedAt },
     });
     if (!r.ok) console.warn(`ccrc-server: overlord start lane: the pass was not recorded (${r.reason}): ${r.detail}`);
     return { verdict, probed: probedAt !== null, recorded: !r.ok ? 'refused' : r.changed ? 'changed' : 'unchanged' };

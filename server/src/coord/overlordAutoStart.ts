@@ -191,13 +191,14 @@ export interface AutoStartRecord {
   readonly liveGeneration: string | null;
 }
 
-/** What one pass knows beyond the verdict: the clock, the designation's last attempt, the binding and whether its body is up, and
- *  when the lane asked the probe this pass (null when it did not). */
+/** What one pass knows beyond the verdict: the clock, the designation's last attempt, the binding and its body's reading (the
+ *  verdict's own `AutoStartFacts.body`: null when nothing is bound), and when the lane asked the probe this pass (null when it
+ *  did not). */
 export interface AutoStartRecordFacts {
   readonly now: number;
   readonly lastAttempt: DesignationView['lastAttempt'];
   readonly binding: { readonly sessionId: string; readonly generation: string } | null;
-  readonly bodyUp: boolean;
+  readonly body: OverlordBodyState | null;
   readonly probeAskedAt: number | null;
 }
 
@@ -234,15 +235,16 @@ export function autoStartRecordOf(row: Extract<AutoStartRowSeen, { kind: 'row' }
     c = { ...c, failedStarts, backoffCount, nextTryAt: autoStartNextTryOf(backoffCount, la.at), stopped };
     attemptId = null;
   }
+  const bodyUp = f.body?.kind === 'up';
   let liveSessionId = was.liveSessionId;
   let liveGeneration = was.liveGeneration;
-  if (f.bodyUp && f.binding !== null && (f.binding.sessionId !== liveSessionId || f.binding.generation !== liveGeneration)) {
+  if (bodyUp && f.binding !== null && (f.binding.sessionId !== liveSessionId || f.binding.generation !== liveGeneration)) {
     const own = was.attemptId;
     liveSessionId = f.binding.sessionId;
     liveGeneration = f.binding.generation;
     c = { ...c, wentLiveAt: f.now, stopped: own !== null && f.binding.sessionId === own ? null : c.stopped };
   }
-  if (f.bodyUp && c.wentLiveAt !== null && f.now - c.wentLiveAt >= AUTOSTART_LIVE_CLEARS_MS && c.backoffCount > 0) {
+  if (bodyUp && c.wentLiveAt !== null && f.now - c.wentLiveAt >= AUTOSTART_LIVE_CLEARS_MS && c.backoffCount > 0) {
     c = { ...c, backoffCount: 0, nextTryAt: null };
   }
   c = { ...c, digest: verdict.digest ?? c.digest };
