@@ -62,8 +62,12 @@ not touched: it runs once, has run, and spawns no step 0b.
   setting a lane aside costs nothing while another lane has room.
 - **Lane:** under (b) nothing reads the lane's files, so a lane change cannot be observed directly. The stand-in is age: a
   record lapses `UNFIT_TTL_MS` (7 days) after `at_ms`. The lane then gets one more step 0b, which records it again if the
-  plugin is still forced. That costs at most one failed pilot per lane per week, and nothing more. **Ruling wanted (A):** is
-  7 days right, or should only a new build re-admit the lane?
+  plugin is still forced. That costs at most one failed pilot per lane per week, and nothing more. **Ruled (A), the
+  coordinator's go:** a new build measured for that lane, or 7 days, as planned.
+- **A damaged record** (no record time at or before now, or no build) is dropped, and the lane is admitted. Its next step 0b
+  records it again if the plugin is still forced, so the cost is one failed pilot, which re-places. Only the runner writes the
+  record. A lapsed or dropped record leaves one journal line: `lane <id> is admitted again: its plugins record lapsed
+  (build|age|damaged)`.
 
 ## 3. A forced-plugin failure spends no attempt: the week re-places in the same week
 
@@ -91,9 +95,12 @@ new build then failed on a forced plugin still records the lane, but stays close
 **Where it runs:** at the start of every tick, before `reopenWeek`, so a week already closed this way (2026-W49) is re-placed
 by the first tick of the build that carries this change, if that tick falls inside the week. It also runs right after an
 `arms` stop that closed the week. That tick then ends after it saves the state, so the notice is the tick's last word, and
-the next tick (at most six hours later) runs the new placement. **Ruling wanted (B):** should the same tick instead go
-straight on to the new placement's step 0b? That saves up to six hours, but the last word then belongs to whatever that
-placement's act says, and the notice is lost from the card.
+the next tick (at most six hours later) runs the new placement. **Ruled (B), the coordinator's go:** the re-placing tick
+ends, as planned.
+
+The live 2026-W49 folder was checked read-only against the built reader: it holds one forced source, a readable build line,
+this setup's sha and no arm batch, and its result's account is the week's record. So the first tick of a build that carries
+this change re-places 2026-W49, provided another lane has room.
 
 ## 4. The notice
 
@@ -101,10 +108,13 @@ The re-placing tick ends `outcome: 'ok'`, `act: 'arms'`, with the new word `lane
 ok tick with a word mails no one (`quizStatusMailOf`), and the operator has nothing to do, so it stays a line on the Shadow
 lanes card. Its detail, within the post's 200-character bound, reads:
 
-`<lane> keeps <plugin> on through managed settings the quiz cannot override: the lane is set aside and the week moved to another lane; nothing to do`
+`<lane> keeps <plugin> on though the quiz switches it off (a setting on that lane outranks the quiz's): the lane is set aside and the week moved to another lane; nothing to do`
 
-The journal gets one line with the week, the placement, the lane, the sources and the build. The server's words are
-unchanged, because no blocked word was added. The word joins `OWN_WORDS`.
+The detail does not say "managed settings". Under (b) the runner reads no lane file, so it knows only that a setting on that
+lane outranks the quiz's, and it says no more than it measured. With more than one source, it names the first and says how
+many more there are. The journal gets one line with the week, the placement, the lane, the sources and the build. The
+server's words are unchanged, because no blocked word was added. The word joins `OWN_WORDS`, and a test asks the server's
+lane verdict to confirm that this tick raises no item.
 
 ## 5. Tests, red first, each pinned by a mutation
 
@@ -124,9 +134,41 @@ result and the week-account record in place.
 | T9 | the notice: the re-placing tick posts `ok`, `lane-plugins-forced`, and the detail fits in 200 characters | the wrong outcome or word |
 | T10 | an already-closed week (the 2026-W49 shape: attempt 2 of 2, closed `pilot-failed`, forced) is re-placed by the tick's opening pass | run the pass only after an arms stop |
 
-Mutation rows are run with the coordinator's `mutation-run.py` and recorded in §6.
+The coordinator's mutation script runs Python modules only, and these modules are JavaScript, so the rows were run by hand.
+Each mutant was one edit, made with the file tools; the new cases were run with `-t` in the fleet test slice, then the edit
+was reverted. Afterwards a search of the diff found none of the mutant edits, and the whole file passed again.
 
-## 6. Where things stand
+## 6. Mutation rows
 
-- **Waiting on the coordinator:** rulings A (the age bound) and B (end the tick or go straight on), and the go.
-- **Mutation rows:** filled in after the build.
+Every mutant was killed.
+
+| Row | Mutant | Killed by |
+|---|---|---|
+| M1a | `forcedPluginsOf`: a map entry counts as switched off whatever its value | T1, a map entry not set to false |
+| M1b | `forcedPluginsOf`: any loaded `other` entry counts as forced, map or not | T1, B3's refused case and the not-false entry |
+| M2 | `forcedPluginsOf`: a damaged shape answers `[]` instead of null | T1, five damaged shapes |
+| M3 | the lane is never written to `lanes_unfit` | T2, T5 (arm batch), T8, T10 |
+| M4 | the week stays closed instead of re-placing | T2, T8, T10 |
+| M5 | a placement is counted as an attempt | T2, T10 |
+| M6 | admission ignores the record | T2, T4 ×2, T7 ×3, T8, T10 |
+| M7a | a result of another kind is read | T5, another kind |
+| M7b | another setup's result is read | T5, another setup |
+| M8 | the result's account is not checked against the week's record | pure `account-mismatch` ×2, T5, another lane |
+| M9 | a `pilot-failed` with nothing forced still records | pure `not-forced`, T6 |
+| M10 | the build comparison is inverted | pure stands and lapses, T2, T4 ×2, T7 (new build), T8, T10 |
+| M11 | the age bound is dropped | pure lapses, T7 (7 days) |
+| M12 | the placement bound is dropped | pure `placements-spent`, T8 |
+| M13 | a planned arm batch is ignored | pure `arms-planned` ×2, T5 (arm batch) |
+| M14 | the opening pass is removed (only the tick that closed the week re-places) | T10 |
+| M15 | the notice tick is `refused` instead of `ok` | T2 + T9 |
+| M16 | an unmeasured build lets the lane back in | T7 (unmeasured) |
+| M17 | the record is re-stamped on every tick | T5 (arm batch: the record keeps its time) |
+
+## 7. Where things stand
+
+- **Agreed:** rule (b) alone, the re-placement, the notice, and rulings A and B, all as planned (the coordinator's go).
+- **Ran:** the runner test file, 340 cases, green in the fleet test slice. The sibling suites (the single-arm module and its
+  characterization, the quiz lane, the quiz route, lifecycle) passed, 374 cases. The server test typecheck went over the
+  test slice's memory cap here (10G), so CI's typecheck is the arbiter for it.
+- **Not touched:** the gate's code files. The pilot key changes, as expected, because the runner, the pilot module and the
+  single-arm module are pilot files.
