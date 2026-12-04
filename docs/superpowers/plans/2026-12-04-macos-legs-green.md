@@ -108,13 +108,12 @@ The heaviest files on the Mac:
 
 ## Deviations found
 
-- **D-TBD-macos-scale.** `macosFull`'s `scale: 1.2` (D-8265) is now measured at 1.61, and the suite has grown from 368
-  to 531 Linux minutes, so 8 shards no longer fit 55 minutes. PR B replaces the scale with measured macOS durations
-  where they exist, and sets the fallback scale and the shard cap from this measurement. The coordinator issues the
-  number before B is pushed.
-- **D-TBD-macos-touch.** Six test files set a stamp's mtime with GNU `touch -d @<epoch>`, which BSD `touch` refuses.
+- **D-9359.** Six test files set a stamp's mtime with GNU `touch -d @<epoch>`, which BSD `touch` refuses.
   The GNU-call corpus in `macos-platform.test.ts` scans `ccd` only, so nothing caught it in a test. PR A adds the test
-  tree to the scan for this one call. The coordinator issues the number before A is pushed.
+  tree to the scan for this one call.
+- **D-9360.** `macosFull`'s `scale: 1.2` (D-8265) is now measured at 1.61, and the suite has grown from 368
+  to 531 Linux minutes, so 8 shards no longer fit 55 minutes. PR B replaces the scale with measured macOS durations
+  where they exist, and sets the fallback scale and the shard cap from this measurement.
 
 ## Tasks
 
@@ -137,7 +136,8 @@ The heaviest files on the Mac:
   file's Linux run is green before and after the change, through `ccrc test`.
 - [ ] **A4. The guard goes green.** Run A1's case and the six files through `ccrc test`, then this plan's own file
   checks: anchors, deviation refs and ledger guard.
-- [ ] **A5. Publish.** Ask the coordinator for the two D-numbers and substitute them. Fetch, then probe with
+- [ ] **A5. Publish.** The plan went out first, alone, on PR A's draft (the coordinator's go: the other workers read it
+  from origin). A's code is the second push on the same PR. Fetch, then probe with
   `git merge-tree --write-tree --name-only --no-messages HEAD origin/HEAD`: on a clean answer, push once and open a
   draft PR against main. Wait for the fast run and code scanning, read the job logs, then send the wave-done.
 
