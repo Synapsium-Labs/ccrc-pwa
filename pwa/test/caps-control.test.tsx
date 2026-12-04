@@ -412,6 +412,31 @@ describe('CapsControl: automatic and override (D-8920)', () => {
   });
 });
 
+describe('CapsControl: the adaptive cap line (collaboration design section 5)', () => {
+  const ADAPTIVE = (over: Partial<NonNullable<CoordCapNow['adaptive']>> = {}): CoordCapNow =>
+    ({ ...AUTOMATIC, cap: 4, adaptive: { mode: 'live', ceiling: 16, effective: 4, signals: ['memory', 'oom-end'], movedAt: 1000, ...over } });
+
+  it('a live block below the ceiling shows its line under the source sentence', async () => {
+    const { container } = render(<CapsControl coordCaps={() => Promise.resolve(NOW(ADAPTIVE()))} />);
+    const line = await screen.findByText('Running at 4 of 16: memory, out-of-memory end');
+    expect(line).toBe(container.querySelector('[data-cap-adaptive]'));
+    const source = container.querySelector('.caps-source');
+    expect(source, 'the source sentence stands').not.toBeNull();
+    expect(source!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING, 'the line sits after the source sentence').toBeTruthy();
+    expect(screen.getAllByRole('status'), 'the line is not a second live region').toHaveLength(1);
+  });
+
+  it('no block, or a block at the ceiling: no line', async () => {
+    const { container, unmount } = render(<CapsControl coordCaps={() => Promise.resolve(NOW(AUTOMATIC))} />);
+    await screen.findByText('Automatic: 16 (from 64 GB and 16 cores)');
+    expect(container.querySelector('[data-cap-adaptive]')).toBeNull();
+    unmount();
+    const again = render(<CapsControl coordCaps={() => Promise.resolve(NOW(ADAPTIVE({ effective: 16, signals: [] })))} />);
+    await screen.findByText(/^Automatic: 4/);
+    expect(again.container.querySelector('[data-cap-adaptive]')).toBeNull();
+  });
+});
+
 describe('the cap words, the console\'s readers of capNow (D-8920)', () => {
   it('the cap in force is the server\'s, and the stored number only when the server sends none', () => {
     expect(capInForce(NOW(AUTOMATIC))).toBe(16);

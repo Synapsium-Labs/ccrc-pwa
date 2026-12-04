@@ -6,7 +6,7 @@
 // Both fields are additive: an older server omits them, and then the reading is today's `running / cap`, never a guessed
 // zero.
 import type { CoordCapsUsage, CoordCapsView } from '../../../shared/api';
-import { readCapNow, type CoordCapDerived } from '../../../shared/runCap';
+import { CAP_SIGNALS, readCapNow, type CapSignal, type CoordCapDerived } from '../../../shared/runCap';
 import type { HostUnmeasuredWhy } from '../../../shared/pressure';
 
 /** The usage against the cap, as one reading. Armed: `3 / 4 working, 2 waiting`, the runs that hold a slot and then the
@@ -80,4 +80,28 @@ export function capSourceWords(view: CoordCapsView): string | null {
   if (d.kind === 'measured') return `Automatic: ${now.cap} (${derivedFrom(d)})`;
   const w = UNMEASURED_WORDS[d.why];
   return `Automatic, but ${w.why}. Using the stored number, ${now.cap}${w.until}.`;
+}
+
+// ── the adaptive cap (collaboration design section 5) ─────────────────────────────────────────────────
+/** One plain word per congestion signal. A `Record` over the type, so a signal added to it is a compile error until it
+ *  has words here. */
+const SIGNAL_WORDS: Record<CapSignal, string> = {
+  memory: 'memory',
+  'oom-end': 'out-of-memory end',
+  'stall-burst': 'stalled workers',
+  'provider-overload': 'provider failures',
+  'test-queue': 'test queue',
+};
+
+/** One line saying the adaptive cap holds the cap below its ceiling, and why, or `null` when there is nothing to say:
+ *  an older server, no block, a malformed block (`readCapNow` drops it) or a cap at its ceiling. Live: `Running at 4 of
+ *  8: memory`. Shadow, where the cap in force stays the ceiling: `Would run at 4 of 8 (shadow): memory`. With no signals
+ *  the cap is climbing back to the ceiling. The signals are named in `CAP_SIGNALS` order, however the server listed them. */
+export function capAdaptiveWords(view: CoordCapsView): string | null {
+  const a = readCapNow(view)?.adaptive;
+  if (a === undefined || a.effective >= a.ceiling) return null;
+  const live = a.mode === 'live';
+  const head = `${live ? 'Running at' : 'Would run at'} ${a.effective} of ${a.ceiling}${live ? '' : ' (shadow)'}`;
+  const named = CAP_SIGNALS.filter((s) => a.signals.includes(s)).map((s) => SIGNAL_WORDS[s]);
+  return named.length === 0 ? `${head}, climbing back` : `${head}: ${named.join(', ')}`;
 }

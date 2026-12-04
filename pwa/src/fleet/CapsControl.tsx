@@ -44,7 +44,7 @@ import { Button, ControlRow, CONTROL_ROW_NOTE } from '@overlord/ui';
 import type { CoordCapsView } from '../../../shared/api';
 import type { CoordCapsWrite } from '../../../shared/runCap';
 import { ApiError, api, apiErrorText } from '../lib/api';
-import { capInForce, capIsAutomatic, capIsOverride, capSourceWords, capsUsageWords } from './capsWords';
+import { capAdaptiveWords, capInForce, capIsAutomatic, capIsOverride, capSourceWords, capsUsageWords } from './capsWords';
 import './fleet.css';
 
 /** What the operator has typed but not yet saved, per field. `null` means
@@ -185,6 +185,7 @@ export function CapsControl({
   };
 
   const source = capSourceWords(view);
+  const adaptive = capAdaptiveWords(view);
 
   const field = (
     label: string, id: string, value: string, usage: string,
@@ -238,6 +239,9 @@ export function CapsControl({
       {/* What the cap is and why, in `capSourceWords`'s one sentence. Not a live region: it restates the number the
           save just re-rendered, and the note below is the one place this control announces. */}
       {source !== null && <p className={`caps-source ${CONTROL_ROW_NOTE}`}>{source}</p>}
+      {/* The adaptive cap's line, when it holds the cap below its ceiling (`capAdaptiveWords`): plain text beside the
+          source sentence, and not a live region for the same reason. */}
+      {adaptive !== null && <p className={`caps-adaptive ${CONTROL_ROW_NOTE}`} data-cap-adaptive="">{adaptive}</p>}
       {/* ONE note element, ALWAYS mounted, and it is the live region (D-1222).
           Always mounted because a `role="status"` inserted at the same moment its
           text appears is announced unreliably; the region has to exist first and
