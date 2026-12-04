@@ -343,6 +343,13 @@ export function parseDocsRef(s: string): DocsRefSpec | null {
   return null;
 }
 
+/** True iff a link may carry `name` as a `?ref=` value: it is a bare branch name (W96 2.2). A qualified ref, `HEAD`, a tag
+ *  ref and a name outside the grammar are not. The grammar cannot tell a short sha or an `origin/` name from a branch, so
+ *  those are bare names too. The one rule the reader's branch links go through. */
+export function docsBranchAddressable(name: string): boolean {
+  return parseDocsRef(name)?.kind === 'bare';
+}
+
 /** The text a spec stands for; `docsRefText(parseDocsRef(s)!)` is `s` for every `s` either grammar admits. */
 export function docsRefText(r: DocsRefSpec): string {
   return r.kind === 'bare' ? r.name : r.ref;
@@ -1159,6 +1166,13 @@ export function contentClass(path: string): DocContentClass {
   const ext = asciiLower(name.slice(dot + 1));
   if (!DOC_EXT_RE.test(ext) || !isDocExt(ext)) return 'other';
   return DOC_CONTENT_CLASS_BY_EXT[ext];
+}
+
+/** True iff the Docs reader lists `path` as a document: its content class is `markdown` or `html` (W96 2.2). The extension
+ *  is read as `contentClass` reads it (the last one, case folded), so `x.MD` and `y.htm` are listed and `x.md.png` is not. */
+export function isListedDocument(path: string): boolean {
+  const cls = contentClass(path);
+  return cls === 'markdown' || cls === 'html';
 }
 
 /** Each class's size cap (spec 6.1): the `--max-bytes N` the server passes to `ccd docs-show`, and the bound the

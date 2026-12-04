@@ -11,7 +11,8 @@ import {
   DOCS_MAX_LISTING_WIRE_BYTES, DOCS_MAX_ENTRIES, DOCS_DRAFT_HASH_BUDGET, DOCS_MAX_DRAFTS, DOCS_MAX_IMAGES_PER_PAGE,
   DOCS_FETCH_MIN_INTERVAL_MS, DOCS_STALE_MS, DOCS_RETRY_FLOOR_MS,
   DOCS_LOG_MAX_ENTRIES, DOCS_LOG_SUBJECT_MAX_CHARS, DOCS_LOG_AUTHOR_MAX_CHARS, DOCS_LOG_MAX_WIRE_BYTES,
-  DOCS_PATH_MAX_BYTES, contentClass, sniffRaster, docsLookupPlace, type DocsLogEntry, type DocsLogOk,
+  DOCS_PATH_MAX_BYTES, contentClass, sniffRaster, docsLookupPlace, isListedDocument, docsBranchAddressable,
+  type DocsLogEntry, type DocsLogOk,
 } from '../../shared/docs.js';
 
 describe('ico structural validation', () => {
@@ -2053,6 +2054,40 @@ describe('docsLookupPlace (W96 2.2): the one path gate for a section and a path'
         if (answer.ok) expect(DOC_SECTION_SLUGS as readonly string[]).toContain(answer.section);
         else expect(['bad-section', 'bad-path']).toContain(answer.why);
       }
+    }
+  });
+
+  it('W96-M5: a leading dash is refused whatever the rest of the path is', () => {
+    for (const dashed of ['-x.md', '-', '--flag', '-a/b.md']) {
+      expect(docsLookupPlace('plans', dashed), dashed).toEqual({ ok: false, why: 'bad-path' });
+    }
+    // A dash anywhere but first is an ordinary character.
+    expect(docsLookupPlace('plans', 'a-x.md')).toEqual({ ok: true, section: 'plans', path: 'a-x.md' });
+  });
+});
+
+describe('isListedDocument (W96 2.2): a path the Docs reader lists as a document', () => {
+  it('is true for a markdown or html extension, in any case', () => {
+    for (const listed of ['x.MD', 'y.htm', 'z.markdown', 'a.html', 'dir/b.md']) expect(isListedDocument(listed), listed).toBe(true);
+  });
+
+  it('is false for any other class, no extension, and an extension that is not the last one', () => {
+    for (const other of ['w.png', 'v', 'x.md.png', '.md', 'dir/.md', 'a.pdf']) expect(isListedDocument(other), other).toBe(false);
+  });
+});
+
+describe('docsBranchAddressable (W96 2.2): only a bare name is an address a link may carry', () => {
+  it('is true for a bare name, which includes an origin/ name and a sha-shaped name', () => {
+    expect(docsBranchAddressable('ws/x')).toBe(true);
+    // `origin/x` is a bare name by the grammar: the reader serves the origin branch when no local one has that whole name.
+    expect(docsBranchAddressable('origin/x')).toBe(true);
+    // The name grammar cannot tell a short sha from a branch, so a short sha is a bare name.
+    expect(docsBranchAddressable('abc1234')).toBe(true);
+  });
+
+  it('is false for a qualified name, HEAD, a tag ref and a name outside the grammar', () => {
+    for (const no of ['refs/heads/x', 'refs/remotes/origin/x', 'refs/tags/v1', 'HEAD', '', 'bad name?', 'a..b']) {
+      expect(docsBranchAddressable(no), no).toBe(false);
     }
   });
 });
