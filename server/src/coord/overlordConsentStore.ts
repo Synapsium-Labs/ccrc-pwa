@@ -16,6 +16,7 @@ import { txWithAuthorityReceipt } from './overlordAuthorityJournal.js';
 import { consentReadOf, type AutoStartRowSeen, type ConsentRead, type ConsentRowSeen, type ConsentValues, type ConsentWrite } from './overlordConsent.js';
 import { parseAccountPools, parseOverlordModel } from '../../../shared/overlord-designation.js';
 import { isConsentLaneList, isConsentState, type ConsentLane } from '../../../shared/overlord-consent.js';
+import { isAutoStartCause, isAutoStartGate, isAutoStartStop, isAutoStartVerdictWord } from '../../../shared/overlord-autostart.js';
 import type { ActorWire } from '../../../shared/overlord-identity.js';
 import type { RecordedActor } from '../auth/callerIdentity.js';
 import { isAccountGateOperator } from '../auth/attributionIdentity.js';
@@ -54,11 +55,24 @@ export function consentRowRead(db: DatabaseSync): ConsentRowSeen {
   return { kind: 'row', state, values: { opKey, model, accountPools, lanes: [...lanes] }, tryAgainAt };
 }
 
-/** The start lane's row, narrowed, or why it cannot be. Never throws. (Its writer is `overlordAutoStartStore.ts`.) */
+const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
+const isCount = (v: unknown): v is number => isTime(v) && v >= 0;
+/** A JSON array of non-negative safe integers (the 24-hour time lists), or undefined. */
+function countListOf(v: unknown): number[] | undefined {
+  const j = jsonOf(v);
+  return Array.isArray(j) && j.every(isCount) ? (j as number[]) : undefined;
+}
+
+/** The start lane's row, narrowed, or why it cannot be. Never throws. (Its writer is `overlordAutoStartStore.ts`.) A malformed
+ *  column answers `unreadable` NAMING the column, never a default that would restart a count (D-9310, slug
+ *  autostart-unreadable-row-holds). */
 export function autoStartRowRead(db: DatabaseSync): AutoStartRowSeen {
   let r: Record<string, unknown> | undefined;
   try {
-    r = db.prepare('SELECT lastBootEpoch, heldOpKey, lanesSpent, lanesSpentFor FROM overlord_autostart WHERE id = 1').get() as Record<string, unknown> | undefined;
+    r = db.prepare(
+      'SELECT lastBootEpoch, heldOpKey, lanesSpent, lanesSpentFor, failedStarts, recoveries, backoffCount, nextTryAt, digest, stopped, lastOutcome, '
+      + 'cause, gate, probeAskedAt, attemptId, liveSessionId, liveGeneration, wentLiveAt, tryAgainConsumedAt FROM overlord_autostart WHERE id = 1',
+    ).get() as Record<string, unknown> | undefined;
   } catch (e) {
     return { kind: 'unreadable', detail: `overlord_autostart could not be read: ${message(e)}` };
   }
@@ -71,7 +85,45 @@ export function autoStartRowRead(db: DatabaseSync): AutoStartRowSeen {
   if (!Array.isArray(spent) || !spent.every((l) => isConsentLaneList([l]))) return { kind: 'unreadable', detail: 'the spent lanes are not lanes' };
   const lanesSpentFor = r['lanesSpentFor'];
   if (lanesSpentFor !== null && typeof lanesSpentFor !== 'string') return { kind: 'unreadable', detail: 'the spent marks\' key is not a key' };
-  return { kind: 'row', lastBootEpoch, heldOpKey, lanesSpent: spent as ConsentLane[], lanesSpentFor };
+  const failedStarts = countListOf(r['failedStarts']);
+  if (failedStarts === undefined) return { kind: 'unreadable', detail: 'failedStarts is not a list of times' };
+  const recoveries = countListOf(r['recoveries']);
+  if (recoveries === undefined) return { kind: 'unreadable', detail: 'recoveries is not a list of times' };
+  const backoffCount = r['backoffCount'];
+  if (!isCount(backoffCount)) return { kind: 'unreadable', detail: 'backoffCount is not a count' };
+  const timeOrNull = (column: 'nextTryAt' | 'probeAskedAt' | 'wentLiveAt' | 'tryAgainConsumedAt'): number | null | undefined =>
+    r[column] === null ? null : isTime(r[column]) ? (r[column] as number) : undefined;
+  const nextTryAt = timeOrNull('nextTryAt');
+  if (nextTryAt === undefined) return { kind: 'unreadable', detail: 'nextTryAt is not a time' };
+  const probeAskedAt = timeOrNull('probeAskedAt');
+  if (probeAskedAt === undefined) return { kind: 'unreadable', detail: 'probeAskedAt is not a time' };
+  const wentLiveAt = timeOrNull('wentLiveAt');
+  if (wentLiveAt === undefined) return { kind: 'unreadable', detail: 'wentLiveAt is not a time' };
+  const tryAgainConsumedAt = timeOrNull('tryAgainConsumedAt');
+  if (tryAgainConsumedAt === undefined) return { kind: 'unreadable', detail: 'tryAgainConsumedAt is not a time' };
+  const stopped = r['stopped'];
+  if (stopped !== null && !isAutoStartStop(stopped)) return { kind: 'unreadable', detail: 'stopped is not a stop word' };
+  const lastOutcome = r['lastOutcome'];
+  if (lastOutcome !== null && !isAutoStartVerdictWord(lastOutcome)) return { kind: 'unreadable', detail: 'lastOutcome is not a verdict word' };
+  const cause = r['cause'];
+  if (cause !== null && !isAutoStartCause(cause)) return { kind: 'unreadable', detail: 'cause is not a cause word' };
+  const gate = r['gate'];
+  if (gate !== null && !isAutoStartGate(gate)) return { kind: 'unreadable', detail: 'gate is not a gate word' };
+  const stringOrNull = (column: 'digest' | 'attemptId' | 'liveSessionId' | 'liveGeneration'): string | null | undefined =>
+    r[column] === null ? null : typeof r[column] === 'string' ? (r[column] as string) : undefined;
+  const digest = stringOrNull('digest');
+  if (digest === undefined) return { kind: 'unreadable', detail: 'digest is not a string' };
+  const attemptId = stringOrNull('attemptId');
+  if (attemptId === undefined) return { kind: 'unreadable', detail: 'attemptId is not a string' };
+  const liveSessionId = stringOrNull('liveSessionId');
+  if (liveSessionId === undefined) return { kind: 'unreadable', detail: 'liveSessionId is not a string' };
+  const liveGeneration = stringOrNull('liveGeneration');
+  if (liveGeneration === undefined) return { kind: 'unreadable', detail: 'liveGeneration is not a string' };
+  return {
+    kind: 'row', lastBootEpoch, heldOpKey, lanesSpent: spent as ConsentLane[], lanesSpentFor,
+    counts: { failedStarts, recoveries, backoffCount, nextTryAt, digest, stopped, wentLiveAt, tryAgainConsumedAt },
+    lastOutcome, cause, gate, probeAskedAt, attemptId, liveSessionId, liveGeneration,
+  };
 }
 
 /** The consent's read: its row and the lane's held mark, as `consentReadOf` reads them. Never throws. */

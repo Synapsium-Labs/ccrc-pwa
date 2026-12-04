@@ -9,6 +9,7 @@
 import type { PoolSet } from '../../../shared/poolset.js';
 import { parseAccountPools, parseOverlordModel, type OverlordModelClass } from '../../../shared/overlord-designation.js';
 import { isConsentLaneList, type ConsentDoorBody, type ConsentLane, type ConsentState } from '../../../shared/overlord-consent.js';
+import type { AutoStartCause, AutoStartGate, AutoStartStop, AutoStartVerdictWord } from '../../../shared/overlord-autostart.js';
 import { authorityEntry, canonicalAuthorityMove } from './overlordAuthority.js';
 
 /** One confirmed record's values, as the row carries them: the account set in the operator's order (the record's is sorted). */
@@ -25,12 +26,31 @@ export type ConsentRowSeen =
   | { readonly kind: 'row'; readonly state: ConsentState; readonly values: ConsentValues; readonly tryAgainAt: number | null }
   | { readonly kind: 'unreadable'; readonly detail: string };
 
-/** `overlord_autostart` as the store read it. `lanesSpent` counts only for the record named by `lanesSpentFor`. */
+/** The row's count fields, as the lane's stored row carries them (migration 156 holds them). Times are epoch ms, newest last.
+ *  `failedStarts` and `recoveries` are the two 24-hour lists; `backoffCount` counts failed starts on `digest`. Declared here, not
+ *  in `overlordAutoStart.ts` (which re-exports it), so this file imports nothing back from the decider: no import cycle. */
+export interface AutoStartCountsRow {
+  readonly failedStarts: readonly number[];
+  readonly recoveries: readonly number[];
+  readonly backoffCount: number;
+  readonly nextTryAt: number | null;
+  readonly digest: string | null;
+  readonly stopped: AutoStartStop | null;
+  readonly wentLiveAt: number | null;
+  readonly tryAgainConsumedAt: number | null;
+}
+
+/** `overlord_autostart` as the store read it. `lanesSpent` counts only for the record named by `lanesSpentFor`. The pass columns
+ *  (`lastOutcome` to `liveGeneration`) are the lane's last pass, written by `overlordAutoStartStore.ts#recordStartPassInTx`. */
 export type AutoStartRowSeen =
   | { readonly kind: 'absent' }
   | {
     readonly kind: 'row'; readonly lastBootEpoch: number | null; readonly heldOpKey: string | null;
     readonly lanesSpent: readonly ConsentLane[]; readonly lanesSpentFor: string | null;
+    readonly counts: AutoStartCountsRow;
+    readonly lastOutcome: AutoStartVerdictWord | null; readonly cause: AutoStartCause | null; readonly gate: AutoStartGate | null;
+    readonly probeAskedAt: number | null; readonly attemptId: string | null;
+    readonly liveSessionId: string | null; readonly liveGeneration: string | null;
   }
   | { readonly kind: 'unreadable'; readonly detail: string };
 

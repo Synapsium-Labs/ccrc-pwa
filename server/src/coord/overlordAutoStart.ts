@@ -24,7 +24,7 @@ import {
 import { isW1aArmRow } from '../continuity/quiz.js';
 import type { PoolAnswerRead } from '../poolrule.js';
 import { laneArmRowRefusal, type LaneArmBaseline } from './laneArm.js';
-import type { ConsentRead } from './overlordConsent.js';
+import type { AutoStartCountsRow, AutoStartRowSeen, ConsentRead } from './overlordConsent.js';
 import {
   createSteps, DESIGNATE_LANES, laneReadingOf, restartVerdict,
   type DesignateFacts, type OverlordBodyState, type UnarmedLane,
@@ -125,18 +125,8 @@ export function autoStartDigestOf(i: {
   return JSON.stringify(['autostart-digest-v1', i.builds.server, i.builds.fleet, i.profileDigest, [...i.members].sort(), lanesPart, i.consentOpKey]);
 }
 
-/** The row's count fields, as the lane's stored row carries them (Task 7 makes `overlord_autostart` hold them). Times are epoch
- *  ms, newest last. `failedStarts` and `recoveries` are the two 24-hour lists; `backoffCount` counts failed starts on `digest`. */
-export interface AutoStartCountsRow {
-  readonly failedStarts: readonly number[];
-  readonly recoveries: readonly number[];
-  readonly backoffCount: number;
-  readonly nextTryAt: number | null;
-  readonly digest: string | null;
-  readonly stopped: AutoStartStop | null;
-  readonly wentLiveAt: number | null;
-  readonly tryAgainConsumedAt: number | null;
-}
+/** The row's count fields: declared in `overlordConsent.ts` beside `AutoStartRowSeen` (which carries them), re-exported here. */
+export type { AutoStartCountsRow };
 
 /** The wait the record sets after a failed start: plus 5 minutes after the first on a digest, plus 30 after the second, none
  *  after any other count (the third is a stop, not a wait). */
@@ -179,9 +169,7 @@ export function autoStartCounts(row: AutoStartCountsRow, i: { readonly now: numb
  *  (Table 3.2a, row 2). */
 export interface AutoStartFacts extends Omit<DesignateFacts, 'read' | 'probe' | 'model' | 'accountPools'> {
   readonly consent: ConsentRead;
-  readonly row: { readonly kind: 'absent' }
-    | { readonly kind: 'row'; readonly counts: AutoStartCountsRow; readonly lanesSpent: readonly ConsentLane[]; readonly lanesSpentFor: string | null }
-    | { readonly kind: 'unreadable'; readonly detail: string };
+  readonly row: AutoStartRowSeen;
   readonly signIn: AutoStartSignIn;
   readonly authority: { readonly kind: 'coherent' } | { readonly kind: 'rolled-back'; readonly cause: string } | { readonly kind: 'unmeasured'; readonly why: string };
   readonly read: DesignationRead;

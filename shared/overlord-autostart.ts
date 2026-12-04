@@ -11,6 +11,7 @@ export const AUTOSTART_VERDICT_MAP = {
 } as const;
 export type AutoStartVerdictWord = keyof typeof AUTOSTART_VERDICT_MAP;
 export const AUTOSTART_VERDICTS = Object.keys(AUTOSTART_VERDICT_MAP) as AutoStartVerdictWord[];
+export const isAutoStartVerdictWord = (v: unknown): v is AutoStartVerdictWord => typeof v === 'string' && Object.hasOwn(AUTOSTART_VERDICT_MAP, v);
 
 /** Why the lane stopped trying: three failed starts on one digest, three in 24 hours, or six recoveries in 24 hours. Only
  *  the operator's Try again lifts a stop (a changed digest lifts `third` alone). */

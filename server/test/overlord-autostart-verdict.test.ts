@@ -73,7 +73,8 @@ const EMPTY: AutoStartCountsRow = {
   failedStarts: [], recoveries: [], backoffCount: 0, nextTryAt: null, digest: null, stopped: null, wentLiveAt: null, tryAgainConsumedAt: null,
 };
 const rowWith = (counts: Partial<AutoStartCountsRow> = {}, over: { lanesSpent?: readonly ConsentLane[]; lanesSpentFor?: string | null } = {}): AutoStartFacts['row'] => ({
-  kind: 'row', counts: { ...EMPTY, ...counts }, lanesSpent: over.lanesSpent ?? [], lanesSpentFor: over.lanesSpentFor ?? null,
+  kind: 'row', lastBootEpoch: null, heldOpKey: null, counts: { ...EMPTY, ...counts }, lanesSpent: over.lanesSpent ?? [], lanesSpentFor: over.lanesSpentFor ?? null,
+  lastOutcome: null, cause: null, gate: null, probeAskedAt: null, attemptId: null, liveSessionId: null, liveGeneration: null,
 });
 const digestOf = (model: string, set: PoolSet): string => `${model}|${set.pools.join(',')}|${set.untagged}`;
 const D_CONSENT = digestOf('opus', SET_AB);
