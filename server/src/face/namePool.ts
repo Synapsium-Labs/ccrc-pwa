@@ -11,7 +11,7 @@ import { isCharacter, type Character } from '../../../shared/face.js';
 import { listNames } from '../../../shared/faceNames.js';
 import {
   NAME_POOL_ASK_BOUND_MS, NAME_POOL_BATCH, NAME_POOL_FLOOR, NAME_POOL_HOUR_MS, poolNameKey, poolNameReadings, poolNameShape,
-  type PoolNameView,
+  type NamePoolWhy, type PoolNameView,
 } from '../../../shared/namePool.js';
 import type { Rung } from '../../../shared/overlord-ladder.js';
 import { hitsIn, privateNameHits, type NameList, type PRIVATE_NAMES } from '../../../shared/private-names.mjs';
@@ -27,7 +27,7 @@ export type PoolListRead =
   | { readonly state: 'list'; readonly list: NameList; readonly generation: number };
 
 /** What the check answers for one name's readings. */
-export type PoolNameCheck = 'clear' | 'hit' | 'list-unreadable' | 'check-threw';
+export type PoolNameCheck = 'clear' | 'hit' | NamePoolWhy;
 
 /** The private-name check of one written name (section 4.2): every reading against the built-in names and, for a `list`, the
  *  uploaded list. An unreadable list answers `list-unreadable`; a matcher that throws, `check-threw`. */
@@ -90,7 +90,7 @@ export type NamePoolArrival =
   | { readonly kind: 'refused'; readonly error: 'not-asked' | 'too-many' | 'pool-ceiling' }
   | {
     readonly kind: 'store'; readonly askId: number; readonly character: Character; readonly generation: number;
-    readonly rows: readonly PoolNameRow[]; readonly dropped: number; readonly why: 'list-unreadable' | 'check-threw' | null;
+    readonly rows: readonly PoolNameRow[]; readonly dropped: number; readonly why: NamePoolWhy | null;
   };
 
 /** The checks on arrival (section 4.2; C10, C12). Refuses `not-asked` (no such ask, an ended one, or a body naming another
@@ -107,7 +107,7 @@ export function namePoolArrival(batch: NamePoolBody & { kind: 'batch' }, facts: 
     return { kind: 'refused', error: 'pool-ceiling' };
   }
   const generation = facts.list.state === 'list' ? facts.list.generation : 0;
-  const answer = (rows: readonly PoolNameRow[], why: 'list-unreadable' | 'check-threw' | null) =>
+  const answer = (rows: readonly PoolNameRow[], why: NamePoolWhy | null) =>
     ({ kind: 'store', askId: ask.askId, character: ask.character, generation, rows, dropped: batch.names.length - rows.length, why } as const);
   const taken = new Set<string>([...facts.held, ...listNames(ask.character).map(poolNameKey)]);
   const rows: PoolNameRow[] = [];

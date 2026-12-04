@@ -23,6 +23,23 @@ export const NAME_POOL_THEME: Readonly<Record<Character, string>> = {
   orb: 'a calm, glowing orb that watches over the work: gentle, steady, bright',
 };
 
+/** The pool writer's ops (`CoordStore.writeNamePool`, `server/src/coord/namePoolStore.ts`), one transaction each. */
+export const NAME_POOL_OPS = ['open-ask', 'store-batch', 'expire-ask', 'mark-used'] as const;
+/** What the writer refuses: a second open ask for a character, a batch or an end for an ask that is not open, and a used mark
+ *  for a row it does not hold unused. */
+export const NAME_POOL_WRITE_REFUSALS = ['ask-open', 'not-open', 'unknown'] as const;
+export type NamePoolWriteRefusal = (typeof NAME_POOL_WRITE_REFUSALS)[number];
+/** Why a batch stored no name though it answered its ask (fail closed, section 4.2): the list could not be read, or a check
+ *  threw. Recorded on the ask; a server word, never a name. */
+export const NAME_POOL_WHYS = ['list-unreadable', 'check-threw'] as const;
+export type NamePoolWhy = (typeof NAME_POOL_WHYS)[number];
+/** Whether `w` is one of the pool's own words above: the coordination code-word census admits a token through this guard. The
+ *  doors' refusal words are `shared/refusal.ts`'s, with their statuses. */
+export function isNamePoolWord(w: string): boolean {
+  return (NAME_POOL_OPS as readonly string[]).includes(w) || (NAME_POOL_WRITE_REFUSALS as readonly string[]).includes(w)
+    || (NAME_POOL_WHYS as readonly string[]).includes(w);
+}
+
 /** The name pool read's answer (`GET /api/overlord/name-pool/:askId`): one open ask's content. `held` is every joined name the
  *  character's pool has held, used or not, so the Overlord writes new ones. Served inside the content fence. */
 export interface NamePoolAsk {

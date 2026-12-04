@@ -14,13 +14,14 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { tx } from './tx.js';
 import { isCharacter, type Character } from '../../../shared/face.js';
+import type { NamePoolWhy, NamePoolWriteRefusal } from '../../../shared/namePool.js';
 import type { PoolAskRow, PoolNameRow, PoolServedRow } from '../face/namePool.js';
 
 export type NamePoolOp =
   | { readonly op: 'open-ask'; readonly character: Character; readonly at: number }
   | {
     readonly op: 'store-batch'; readonly askId: number; readonly character: Character; readonly generation: number;
-    readonly rows: readonly PoolNameRow[]; readonly dropped: number; readonly why: 'list-unreadable' | 'check-threw' | null;
+    readonly rows: readonly PoolNameRow[]; readonly dropped: number; readonly why: NamePoolWhy | null;
     readonly at: number;
   }
   | { readonly op: 'expire-ask'; readonly askId: number; readonly at: number }
@@ -29,7 +30,7 @@ export type NamePoolOp =
 /** What a write answered: done (an opened ask carries its id), or refused with the condition the writer found. */
 export type NamePoolWrite =
   | { readonly ok: true; readonly askId?: number }
-  | { readonly ok: false; readonly error: 'ask-open' | 'not-open' | 'unknown' };
+  | { readonly ok: false; readonly error: NamePoolWriteRefusal };
 
 /** The one writer, one transaction per op. Throws when the database does (a failing insert rolls the whole op back). */
 export function writeNamePool(db: DatabaseSync, op: NamePoolOp): NamePoolWrite {
