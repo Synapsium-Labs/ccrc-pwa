@@ -399,14 +399,18 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
   // answer, which the coordination side produces, never reads from the reader); a call of the read; and the read's
   // address.
   //
-  // A CALL OF THE READ is a `programme` member in any access spelling (`x.programme`, `x?.programme`, `x['programme']`, a
-  // destructured `programme`) in a file that also reaches the docs client (`.docs` or `['docs']` on anything, a
-  // destructured `docs`, `docsApi`, or the loaders' type `DocsLoaders`), so a local alias of the client, a renamed
-  // binding and a bracket member are each one. A `programme` member alone is not: coordination code reads its own rows'
-  // `programme` field in many files, and none of them reaches the docs client (measured on both packages). THE READ'S
-  // ADDRESS is its URL's tail in a string: `'/programme'` with or without its query, `/programme?slug`, or a `/api/docs/`
-  // address that ends in `/programme`. A coordination route of its own that ends in `/programme`
-  // (`/api/sessions/:id/programme`) and a `programme-card.css` import are neither.
+  // A CALL OF THE READ is a `programme` member taken from the docs client itself, never from any other object in the
+  // file: `.programme`, `?.programme` or `['programme']` read off a client, a `programme` destructured from a client in
+  // one statement, or a `docs` client and its `programme` named inside one destructure (`{ docs: { programme } } = api`).
+  // A CLIENT is `.docs` or `['docs']` on anything, `docsApi`, or a name that holds one: a local alias
+  // (`const d = api.docs;`, an alias of an alias included), a `docs` destructured in one statement (`{ docs } = api`,
+  // `{ docs: d } = api`), `docsApi` imported under another name, or a binding typed `DocsLoaders`. Every destructure is
+  // bounded to one statement (no brace, `=`, `;` or quote inside it), so a `docs` word in a message string and a later
+  // unrelated destructure never join, and a row's own `programme` field never counts: coordination code reads it in
+  // many files. THE READ'S ADDRESS is its URL's tail in a string: `'/programme'` with or without its query,
+  // `/programme?slug`, or a `/api/docs/` address that ends in `/programme`. A coordination route of its own that ends in
+  // `/programme` (`/api/sessions/:id/programme`) and a `programme-card.css` import are neither. The spellings this rule
+  // does not see are listed in the KNOWN LIMITS case below, each shown green, and in the wave's task note.
   //
   // THE SERVER'S C5 FILES ARE NEVER ADMITTED. The reader's (`pwa/src`) C5 files are refused unless one is named in
   // `LEDGER_LIST_DISPLAY_FILES` below, each entry matched only in its own file.
@@ -418,12 +422,46 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
 
   type Display = typeof LEDGER_LIST_DISPLAY_FILES;
 
-  /** The file reaches the docs client: `.docs` or `['docs']` on anything, a destructured `docs`, `docsApi`, `DocsLoaders`. */
-  const DOCS_CLIENT = /\.\s*docs\b|\[\s*['"`]docs['"`]\s*\]|\{[^}]*\bdocs\b[^}]*\}\s*=|\bdocsApi\b|\bDocsLoaders\b/;
-  /** A `programme` member in any access spelling: `.programme`, `?.programme`, `['programme']`, a destructured `programme`. */
-  const PROGRAMME_MEMBER = /\.\s*programme\b|\[\s*['"`]programme['"`]\s*\]|\{[^}]*\bprogramme\b[^}]*\}\s*=/;
+  /** The inside of one destructure: no brace, `=`, `;` or quote, so it never runs past its own statement. */
+  const ONE = '[^{}=;\'"`]*';
+  const NAME = '[A-Za-z_$][\\w$]*';
+  /** The client written out: `.docs` or `?.docs` on anything, `['docs']` on anything, or `docsApi`. */
+  const CLIENT = '(?:\\??\\.\\s*docs\\b|\\[\\s*[\'"`]docs[\'"`]\\s*\\]|\\bdocsApi\\b)';
+  /** The names that hold the client, each arm one statement or one binding. */
+  const CLIENT_ALIAS = (ref: string): RegExp =>
+    new RegExp(`\\b(?:const|let|var)\\s+(${NAME})\\s*(?::[^=;\\n]*)?=\\s*(?:await\\s+)?[\\w$.?]*?${ref}(?:\\s*!)?(?:\\s+as\\s+[\\w$.<>]+)?\\s*(?=[;\\n])`, 'g');
+  const DOCS_DESTRUCTURE = new RegExp(`\\{${ONE}\\bdocs\\b(?:\\s*:\\s*(${NAME}))?${ONE}\\}\\s*=`, 'g');
+  const DOCS_API_AS = new RegExp(`\\bdocsApi\\s+as\\s+(${NAME})`, 'g');
+  const LOADERS_TYPED = new RegExp(`(${NAME})\\s*\\??\\s*:\\s*(?:Readonly\\s*<\\s*)?DocsLoaders\\b`, 'g');
+  /** A `docs` client and its `programme` named inside one destructure. */
+  const NESTED_DESTRUCTURE = new RegExp(`\\{${ONE}\\bdocs\\s*:\\s*\\{${ONE}\\bprogramme\\b${ONE}\\}${ONE}\\}\\s*=`);
   /** The read's address in a string: `'/programme'` (with its query or not), `/programme?slug`, a `/api/docs/…/programme`. */
   const PROGRAMME_ROUTE = /['"`]\/programme(?:\?[^'"`\n]*)?['"`]|\/programme\?slug\b|\/api\/docs\/[^'"`\n]*\/programme\b/;
+
+  /** Every name in `code` that holds the docs client, aliases of aliases included. */
+  const clientNames = (code: string): Set<string> => {
+    const names = new Set<string>();
+    for (const m of code.matchAll(DOCS_DESTRUCTURE)) names.add(m[1] ?? 'docs');
+    for (const m of code.matchAll(DOCS_API_AS)) names.add(m[1]!);
+    for (const m of code.matchAll(LOADERS_TYPED)) names.add(m[1]!);
+    for (let size = -1; size !== names.size;) {
+      size = names.size;
+      for (const m of code.matchAll(CLIENT_ALIAS(clientRef(names)))) names.add(m[1]!);
+    }
+    return names;
+  };
+  /** The client written out, or any name that holds it. */
+  const clientRef = (names: ReadonlySet<string>): string =>
+    names.size === 0 ? CLIENT : `(?:${CLIENT}|(?<![\\w$.])(?:${[...names].map((n) => n.replace(/\$/g, '\\$')).join('|')})(?![\\w$]))`;
+
+  /** Whether `code` takes the `programme` member from the docs client (see THE RULE above). */
+  const callsTheRead = (code: string): boolean => {
+    const ref = clientRef(clientNames(code));
+    return new RegExp(`${ref}\\s*(?:\\?\\.|\\.)\\s*programme\\b`).test(code)
+      || new RegExp(`${ref}\\s*(?:\\?\\.\\s*)?\\[\\s*['"\`]programme['"\`]\\s*\\]`).test(code)
+      || new RegExp(`\\{${ONE}\\bprogramme\\b${ONE}\\}\\s*=\\s*(?:await\\s+)?[\\w$.?]*?${ref}(?![\\w$.?\\[])`).test(code)
+      || NESTED_DESTRUCTURE.test(code);
+  };
 
   /** The refused shapes a comment-stripped text holds, each as a short name. */
   const refusedShapes = (code: string): string[] => {
@@ -431,7 +469,7 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
     if (/['"][^'"\n]*\bdocs\/(?:ledgerScan|programmeSet|programmeList)(?:\.js)?['"]/.test(code)) out.push('imports the ledger list');
     for (const m of code.matchAll(/\b(?:ledgerScan|programmeDocSet|ledgerReference|programmeKeyDocs)\b/g)) out.push(`names ${m[0]}`);
     for (const m of code.matchAll(/\bDocsProgramme\w*/g)) if (m[0] !== 'DocsProgrammeFactsAnswer') out.push(`names ${m[0]}`);
-    if (DOCS_CLIENT.test(code) && PROGRAMME_MEMBER.test(code)) out.push('calls the programme read');
+    if (callsTheRead(code)) out.push('calls the programme read');
     if (PROGRAMME_ROUTE.test(code)) out.push("spells the programme read's address");
     return out;
   };
@@ -500,6 +538,13 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
       ['the read\'s address, concatenated', "const n = fetch('/api/docs/' + p + '/programme?slug=' + s);"],
       ['the read\'s address, a template', 'const o = fetch(`/api/docs/${p}/programme?slug=${s}`);'],
       ['the read\'s address tail alone', "const q = base + '/programme';"],
+      ['the client in its bracket form', "const r = api['docs'].programme(p, s);"],
+      ['a nested destructure', 'const { docs: { programme } } = api; programme(p, s, null);'],
+      ['a nested destructure, renamed', 'const { docs: { programme: readList } } = api; readList(p, s);'],
+      ['docsApi imported under another name', "import { docsApi as urls } from '../lib/api.js'; const t = urls.programme(p, s);"],
+      ['an alias of an alias', 'const d1 = api.docs; const d2 = d1; const u = d2.programme(p, s);'],
+      ['the read\'s address with no query', 'const v = fetch(`/api/docs/${p}/programme`);'],
+      ['the read\'s address by its query alone', 'const w = `${base}/programme?slug=${s}`;'],
     ];
 
     it('the host itself is clean, so every red below is the planted line', () => {
@@ -526,10 +571,64 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
         expect(ledgerListViolations(host, `${live()}\n${fine}\n`, []), fine).toEqual([]);
       }
     });
+
+    it.each([
+      ['the client handed through a parameter default', 'const viaParam = (d = api.docs) => d.programme(p, s);'],
+      ['the client assigned after its declaration', 'let later; later = api.docs; later.programme(p, s);'],
+      ['the client held in an object field', 'const deps = { d: api.docs }; deps.d.programme(p, s);'],
+      ['a destructured docs with a default value', 'const { docs: withDefault = fallback } = api; withDefault.programme(p, s);'],
+      ['a destructured docs under a quoted key', "const { 'docs': quoted } = api; quoted.programme(p, s);"],
+      ['the client chosen inside a larger expression', 'const chosen = ready ? api.docs : fallback; chosen.programme(p, s);'],
+    ])('KNOWN LIMIT, green and listed in the task note: %s', (_what, line) => {
+      expect(ledgerListViolations(host, `${live()}\n${line}\n`, []), line).toEqual([]);
+    });
+  });
+
+  describe('CONTROL: honest code beside a docs word, an unrelated destructure or another docs port is green (review 4928)', () => {
+    const POLICY = 'server/src/coord/planPolicy.ts';
+    const READER_DOORS = 'server/src/coord/overlordReaderRoutes.ts';
+    const MESSAGE = "const where = 'plans live under docs/superpowers/plans';";
+
+    it('both hosts are live server C5 files, clean as they stand', () => {
+      expect(SERVER_C5).toContain(POLICY);
+      expect(SERVER_C5).toContain(READER_DOORS);
+      expect(ledgerListViolations(POLICY, textOf(POLICY), [])).toEqual([]);
+      expect(ledgerListViolations(READER_DOORS, textOf(READER_DOORS), [])).toEqual([]);
+    });
+
+    it.each([
+      ['a docs word in a message string, a later unrelated flat destructure and a row\'s programme field',
+        `export function planNote(body: { decision: string }, row: { programme: string }): string {\n  ${MESSAGE}\n  const { decision } = body;\n  return decision + row.programme + where;\n}`],
+      ['the same, with the row held in a local named docs',
+        `export function planNote(body: { decision: string }, rows: { programme: string }[]): string {\n  ${MESSAGE}\n  const { decision } = body;\n  const docs = rows[0]!;\n  return decision + docs.programme + where;\n}`],
+      ['a row\'s programme field, then an honest destructure from the docs client',
+        'export function planWhere(row: { programme: string }, api: { docs: { where: (p: string) => string } }): string {\n  const p = row.programme;\n  const { where } = api.docs;\n  return where(p);\n}'],
+    ])('in a copy of the plan policy file: %s', (_what, plant) => {
+      expect(ledgerListViolations(POLICY, `${textOf(POLICY)}\n${plant}\n`, [])).toEqual([]);
+    });
+
+    it('in a copy of the Overlord reader doors file, whose docs member is another port: an honest read of a row\'s programme field', () => {
+      const plant = 'const ownerOf = (row: { programme: string }): string => row.programme;';
+      expect(ledgerListViolations(READER_DOORS, `${textOf(READER_DOORS)}\n${plant}\n`, [])).toEqual([]);
+    });
+
+    it('the local alias stays red there: the client aliased to a name, the read called on that name', () => {
+      const plant = 'const client = api.docs;\nconst rows = client.programme(p, s);';
+      expect(ledgerListViolations(READER_DOORS, `${textOf(READER_DOORS)}\n${plant}\n`, []))
+        .toEqual([`${READER_DOORS}: calls the programme read`]);
+    });
   });
 
   describe('a reader C5 file is refused unless the display list names it', () => {
-    const [first, second] = PWA_C5 as [string, string];
+    // The hosts carry no `programme` word of their own (comments stripped), so each red below is the planted spelling,
+    // never a member the file already holds.
+    const bare = PWA_C5.filter((f) => !/\bprogramme\b/.test(stripTs(textOf(f))));
+    const [first, second] = bare as [string, string];
+
+    it('the reader hosts carry no programme word of their own', () => {
+      expect(bare.length).toBeGreaterThanOrEqual(2);
+      for (const f of [first, second]) expect(stripTs(textOf(f)), f).not.toMatch(/\bprogramme\b/);
+    });
     const CALL = 'const rows = client.docs.programme(slug);';
     const HELPER = 'const keys = programmeKeyDocs(rows);';
 
@@ -541,6 +640,7 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
       ['a local alias of the docs client', 'const docs = api.docs;\nconst rows = docs.programme(p, s);', 'calls the programme read'],
       ['a destructured programme, renamed', 'const { programme: listOf } = api.docs;\nlistOf(p, s);', 'calls the programme read'],
       ['a bracket member', "const rows = api.docs['programme'](p, s);", 'calls the programme read'],
+      ['a nested destructure', 'const { docs: { programme } } = api;\nprogramme(p, s, null);', 'calls the programme read'],
       ['the read\'s address', "fetch('/api/docs/' + p + '/programme?slug=' + s);", "spells the programme read's address"],
     ])('an unlisted reader C5 file that reaches the read by %s is red', (_what, line, shape) => {
       expect(ledgerListViolations(first, `${textOf(first)}\n${line}\n`, [])).toEqual([`${first}: ${shape}`]);

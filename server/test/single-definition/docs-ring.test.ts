@@ -695,24 +695,41 @@ describe('docs-ring: resolveItemLink is imported only by trackerLinkJob.ts (X2 P
 // `require(`, read on comment-stripped text. APPENDED, for the citation audit's reason above.
 describe('docs-ring: the ledger scanner imports nothing (W96)', () => {
   const SCANNER = path.join(ccrcRoot, 'server/src/docs/ledgerScan.ts');
-  /** Every import of any form in comment-stripped code, as the matched text. */
+  /** The code with its comments cut exactly (`growthCheck.ts#stripTs`), so code after a same-line block comment stays. */
+  const codeOf = async (text: string): Promise<string> => (await import('../growthCheck.js')).stripTs(text);
+  /** Every import of any form, wherever it starts on its line, as the matched text. Between `import`/`export` and `from`
+   *  only names, braces, commas, `*` and space may stand, so a quoted `'from'` in an honest array is never the keyword. */
   const importsOf = (code: string): string[] => [
-    ...code.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*['"][^'"\n]+['"]|^\s*import\s*['"][^'"\n]+['"]|\bimport\s*\(|\brequire\s*\(/gm),
+    ...code.matchAll(
+      /(?<![\w$.'"`])(?:import|export)\b(?:[\w$*,{}]|\s)*?(?<![\w$'"`])from\s*['"][^'"\n]+['"]|(?<![\w$.])import\s*['"][^'"\n]+['"]|(?<![\w$.])import\s*\(|(?<![\w$.])require\s*\(/g,
+    ),
   ].map((m) => m[0].trim());
 
-  it('ledgerScan.ts has no import of any form', () => {
-    expect(importsOf(stallCodeText(readFileSync(SCANNER, 'utf8')))).toEqual([]);
+  it('ledgerScan.ts has no import of any form', async () => {
+    expect(importsOf(await codeOf(readFileSync(SCANNER, 'utf8')))).toEqual([]);
   });
 
-  it('CONTROL: a planted shared import, a type import, a bare import, a re-export, a dynamic import and a require are each seen', () => {
+  it('CONTROL: a planted shared import, a type import, a bare import, a re-export, a dynamic import and a require are each seen', async () => {
     const live = readFileSync(SCANNER, 'utf8');
     for (const line of [
       "import { DOC_SECTIONS } from '../../../shared/docs.js';", "import type { DocSectionSlug } from '../../../shared/docs.js';",
       "import '../../../shared/docs.js';", "export { DOC_SECTIONS } from '../../../shared/docs.js';",
       "const m = await import('../../../shared/docs.js');", "const n = require('node:fs');",
     ]) {
-      expect(importsOf(stallCodeText(`${line}\n${live}`)), line).toHaveLength(1);
+      expect(importsOf(await codeOf(`${line}\n${live}`)), line).toHaveLength(1);
     }
-    expect(importsOf(stallCodeText(`// import { DOC_SECTIONS } from '../../../shared/docs.js';\n${live}`))).toEqual([]);
+    expect(importsOf(await codeOf(`// import { DOC_SECTIONS } from '../../../shared/docs.js';\n${live}`))).toEqual([]);
+  });
+
+  it.each([
+    ['after a block comment on its line', "/* kernel */ import { DOC_SECTIONS } from '../../../shared/docs.js';"],
+    ['after another statement on its line', "const KERNEL = 1; import { DOC_SECTIONS } from '../../../shared/docs.js';"],
+  ])('CONTROL (review 4928): an import that does not start its line is seen, %s', async (_what, line) => {
+    expect(importsOf(await codeOf(`${readFileSync(SCANNER, 'utf8')}\n${line}\n`)), line).toHaveLength(1);
+  });
+
+  it('CONTROL (review 4928): a quoted word in an honest array is not an import', async () => {
+    const line = "export const LINK_WORDS = ['from', 'to'] as const;";
+    expect(importsOf(await codeOf(`${readFileSync(SCANNER, 'utf8')}\n${line}\n`)), line).toEqual([]);
   });
 });
