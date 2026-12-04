@@ -76,6 +76,8 @@ Q1 to Q8 were ruled as recommended (the go, delivery 49182):
   the first two unchanged. A refreshed packet against ee9b514c9f then covered all four files (mail 49272 and 49274), and it was
   consented to (mail 49277). It was applied byte for byte, checked against the consented copies with `cmp`. The rewind
   fixtures are `limit-samples-store.test.ts` and `run-close-switch.test.ts`, and each now drops the pool's two tables.
+- **#4198 landed while the fix waited**, and its Flows routes line in `server.ts` sits beside the face routes line. The merge
+  keeps both: the face door's private-name list and the Flows routes' account gate.
 - **The lane counts moved by two**: 124 box-token machine lanes and 127 in all. `gate.ts`, `README.md`'s auth paragraph and
   `auth-gate.test.ts` say so, and there are now 397 scanned routes.
 
@@ -107,11 +109,10 @@ was then restored and checked with an empty `git diff`.
 | N18 | the last answer's unmeasured arm removed | name-pool-ask | killed: 1 red of 9 |
 | N19 | the name pool door's row unfenced (`write: false`) | overlord-name-pool-doors | killed: 1 red of 14 |
 | N20 | the name pool read's row unfenced (`write: false`) | overlord-name-pool-doors | killed: 3 red of 14 |
-
 | N21 | the name pool read left out of `MASKED_GET_ROUTES` | secret-mask | killed: the first push's own fast run, red at e5a0bee929 (`/api/overlord/name-pool/:askId is neither masked nor exempt`) |
 
 **Three censuses the first push missed.** The first push's fast run (e5a0bee929) was red in three suites that my local runs had
-not included. Each was fixed in a second commit:
+not included. The cause of the red is those three censuses, left out of my local runs. Each was fixed in a second commit:
 
 - `secret-mask.test.ts`: the name pool read joins `MASKED_GET_ROUTES` in `server.ts`, beside the other Overlord reads. Its names
   are text the Overlord wrote, so the one answer hook masks them.
