@@ -19,6 +19,7 @@
      (the one definition): declared here with no value of its own (`initial`), as `--docs-crumbs-n` is in docs.css, so the
      stylesheet names every property it reads and holds no second copy of the number. */
   --docs-drawer-rest-share: initial;
+  --docs-drawer-details-cap: calc(var(--docs-drawer-rest-share) * 100dvh - var(--tap-min) - var(--safe-bottom, 0px));
 }
 .docs-drawer > .docs-screen:has(.docs-reader) {
   display: flex;
@@ -45,26 +46,37 @@
 .docs-drawer > .docs-screen { padding-block-start: 0; }
 .docs-drawer .docs-drawer-tail { display: flex; flex: none; align-items: center; gap: var(--sp-1); margin-inline-start: auto; }
 .docs-drawer .docs-actions + .docs-drawer-tail { margin-inline-start: 0; }
-/* LINE ONE STAYS ON SCREEN (review 4866 F1, the coordinator's ruling). On main the sheet's bar sat above the scrolling body; here the
-   bar is the head's first row, inside the body, so on every page the body scrolls (a listing, the index, the plain view, a failure, a
-   leaf with no reader) the head sticks to the body's top on the sheet's own ground, and the page scrolls under it. The screen is a
-   flex column here, as it already is around a reader (a sticky grid item is held to its own row, so it would never stick), and the
-   drawer's column does not shrink below its page, so the head's box spans the page it sticks over. An address the reader refuses
-   has the drawer's own row, which sticks the same way. With Page details open the head may be taller than the body: then it is held
-   to the rest stop's body (`--docs-drawer-rest-share`, the Sheet's own share, set by `DocsDrawer`) and scrolls itself, its first row
-   sticking inside it, so line one stays and every line of Page details can be reached. Line two may scroll away inside it. The Docs
-   page outside the drawer takes none of this. */
+/* On a body-scrolled page, keep only the first row. The head can travel up by the height of its other rows: its bottom then
+   bounds the sticky first row without pinning the crumbs, actions or status. Both containers are flex columns so a sticky
+   child is not confined to a grid row. The same measured first row sets the scroll clearance, including inside open details. */
+.sheet-body:has(> .docs-drawer) {
+  --docs-drawer-pin-height: 0px;
+  --docs-drawer-head-overhang: 0px;
+}
+.sheet-body:has(> .docs-drawer):not(:has(> .docs-drawer .docs-reader)) { scroll-padding-block-start: var(--docs-drawer-pin-height); }
 .docs-drawer:not(:has(.docs-reader)) { flex-shrink: 0; }
-.docs-drawer > .docs-screen:not(:has(.docs-reader)) { display: flex; flex-direction: column; }
-.docs-drawer > .docs-screen > .docs-head,
-.docs-drawer > .docs-drawer-bar { position: sticky; inset-block-start: 0; z-index: 2; background: var(--bg-sheet); }
-.docs-drawer > .docs-screen > .docs-head:has(.docs-more-panel:not([hidden])) {
-  max-block-size: calc(var(--docs-drawer-rest-share) * 100dvh - var(--tap-min) - var(--safe-bottom, 0px));
-  overflow-y: auto; overscroll-behavior: contain;
+.docs-drawer > .docs-screen:not(:has(.docs-reader)),
+.docs-drawer > .docs-screen:not(:has(.docs-reader)) > .docs-head { display: flex; flex-direction: column; }
+.docs-drawer > .docs-screen:not(:has(.docs-reader)) > .docs-head {
+  position: sticky; inset-block-start: calc(-1 * var(--docs-drawer-head-overhang)); z-index: 2;
 }
-.docs-drawer > .docs-screen > .docs-head:has(.docs-more-panel:not([hidden])) > :first-child {
-  position: sticky; inset-block-start: 0; z-index: 1; background: var(--bg-sheet);
+.docs-drawer > .docs-drawer-bar,
+.docs-drawer > .docs-screen:not(:has(.docs-reader)) > .docs-head > :first-child,
+.docs-drawer > .docs-screen:has(.docs-reader) > .docs-head:has(.docs-more-panel:not([hidden])) > :first-child {
+  position: sticky; inset-block-start: 0; z-index: 2; background: var(--bg-sheet);
 }
+/* A drawn reader normally scrolls in its frame. Its outer head must stay in flow so it cannot cover that frame on a short
+   window. In that form the open head is a capped scroller with line one pinned locally. On a body-scrolled page, cap just
+   the open panel, so the first row can still stick to the Sheet body and the rest of the head can scroll away. */
+.docs-drawer > .docs-screen:has(.docs-reader) > .docs-head:has(.docs-more-panel:not([hidden])) {
+  display: flex; flex-direction: column; max-block-size: var(--docs-drawer-details-cap);
+  overflow-y: auto; overscroll-behavior: contain; scroll-padding-block-start: var(--docs-drawer-pin-height);
+}
+.docs-drawer > .docs-screen:has(.docs-reader) > .docs-head:has(.docs-more-panel:not([hidden])) > * { flex: none; }
+.docs-drawer > .docs-screen:not(:has(.docs-reader)) > .docs-head > .docs-more-panel:not([hidden]) {
+  max-block-size: var(--docs-drawer-details-cap); overflow-y: auto; overscroll-behavior: contain;
+}
+.docs-drawer .docs-drawer-heading { min-inline-size: 0; }
 /* Line two under the phone's row (D-9287): at the dense line's height while its parts fit on one line, as the desk's is (docs.css's
    `.docs-full > .docs-truth`). Truth before compactness (review 4866 F2, the coordinator's ruling): when they do not fit (a draft, a
    version page, a stale or failed chip, an asked ref that disagrees) the line wraps to a further line, as the desk line does, so no

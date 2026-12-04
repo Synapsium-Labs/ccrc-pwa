@@ -29,9 +29,10 @@ export interface DrawerTruthFacts {
 
 /** Which of the truth line's optional parts the drawer's line two draws (D-9287), each where the full line would draw it. The
  *  rest of the line is always drawn: the served branch, the short commit with its copy, the dangling-HEAD notice, a draft's
- *  entry mark, the fresh chip and Open in browser. A part not drawn here says nothing new beside them (the default branch at
+ *  entry mark, the freshness chip and Open in browser. A part not drawn here says nothing new beside them (the default branch at
  *  origin/HEAD, exactly the ref asked for, local and origin agreeing, a plain committed source) or is a detail (the size, the
- *  time a range was read): Page details draws the whole line at its top in the drawer, so each stays one tap away. */
+ *  time a range was read). The whole line stays one tap away: Page details starts with it at a desk, and draws it after any moved
+ *  icons and the path on a phone. */
 export interface DrawerLineTwo {
   readonly via: boolean;
   readonly relation: boolean;

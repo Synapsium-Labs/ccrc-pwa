@@ -2056,8 +2056,10 @@ for (const view of LINE_VIEWS) {
           expect(m.frameTop, `${at}: the frame's top`).toBeLessThanOrEqual(DRAWER_FRAME_TOP_MAX[compact(view) ? 'phone' : 'desk']);
           expect(m.rows, `${at}: rows above the frame`).toBeLessThanOrEqual(2);
           for (const part of m.parts) expect(part.height, `${at}: ${part.cls} is one line, not wrapped`).toBeLessThanOrEqual(TAP + 4);
-          if (compact(view)) expect(m.names.length, `${at}: the file name at most once`).toBeLessThanOrEqual(1);
-          else expect(m.names, `${at}: the file name once, as the last crumb`).toEqual(['docs-crumb-here']);
+          if (compact(view)) {
+            expect(m.names.length, `${at}: the file name at most once`).toBeLessThanOrEqual(1);
+            await expectBranchFloor(page, at);
+          } else expect(m.names, `${at}: the file name once, as the last crumb`).toEqual(['docs-crumb-here']);
           const one = (name: string) => m.controls.filter((c) => c.name === name);
           expect(one(DRAWER_CLOSE), `${at}: one Close`).toHaveLength(1);
           expect(one(DRAWER_EXPAND), `${at}: one Expand`).toHaveLength(1);
@@ -2198,19 +2200,91 @@ function expectBarInView(seen: BarInView, at: string): void {
   }
 }
 
-const STICKY_VIEWS: readonly AppView[] = [{ width: 390, skin: REFINED, theme: 'light' }, { width: 1280, skin: INSTRUMENT, theme: 'light' }];
+const STICKY_VIEWS = LINE_VIEWS.filter((v) => v.width !== 360);
+const FIRST_LINE = `${PANEL} .docs-screen > .docs-head > :first-child`;
+
+async function expectScrolledBehind(part: Locator, line: Locator): Promise<void> {
+  const box = await part.boundingBox();
+  const pinned = await line.boundingBox();
+  expect(box, 'scrolling chrome is drawn').not.toBeNull();
+  expect(pinned, 'line one is drawn').not.toBeNull();
+  expect(box!.y + box!.height, 'the extra chrome scrolled behind line one').toBeLessThanOrEqual(pinned!.y + pinned!.height + 0.5);
+}
+
+async function openLongListing(page: Page): Promise<void> {
+  await openDrawer(page, refLink(page));
+  const up = page.locator(PANEL).getByRole('button', { name: 'Up one level', exact: true });
+  await up.waitFor({ timeout: 30_000 });
+  await up.click();
+  await page.locator(PANEL).getByText('note 59', { exact: true }).waitFor({ timeout: 30_000 });
+  await control(page, DRAWER_PREVIOUS).waitFor({ timeout: 30_000 });
+}
+
+async function showPlainView(page: Page, view: AppView): Promise<void> {
+  if (compact(view)) await page.locator(`${PANEL} .docs-head .docs-title`).click();
+  await page.locator(PANEL).getByRole('button', { name: /^Export \(plain view\)/ }).click();
+  await page.locator(`${PANEL} article a[href$="#part-30"]`).first().waitFor({ timeout: 30_000 });
+}
+
+async function expectBelowLine(page: Page, target: Locator): Promise<void> {
+  const line = await page.locator(FIRST_LINE).boundingBox();
+  const box = await target.boundingBox();
+  expect(line, 'the pinned line is drawn').not.toBeNull();
+  expect(box, 'the target is drawn').not.toBeNull();
+  expect(box!.y, 'the target starts below the pinned line').toBeGreaterThanOrEqual(line!.y + line!.height - 0.5);
+  expect(box!.y, 'the target is onscreen').toBeLessThan((await geo(page)).bottom);
+}
+
 for (const view of STICKY_VIEWS) {
-  describe(`line one stays on screen while the body scrolls (wave 93, review 4866 F1), ${named(view)}`, () => {
-    it('a listing: Previous, Expand and Close stay inside the panel\'s visible box at the end of a long listing', async () => {
+  describe(`line one stays on screen while the body scrolls (wave 93), ${named(view)}`, () => {
+    it('keyboard focus on a listing row moves it below the pinned line', async () => {
+      await withSession(view, async ({ page }) => {
+        await openLongListing(page);
+        const rows = page.locator(`${PANEL} .docs-rows .docs-row`);
+        const target = rows.nth(22);
+        const after = rows.nth(23);
+        await after.focus();
+        expect(await after.evaluate((el) => el === document.activeElement), 'the next row holds focus before Shift+Tab').toBe(true);
+        await target.evaluate((el) => {
+          const body = el.closest<HTMLElement>('.sheet-body')!;
+          body.scrollTop += el.getBoundingClientRect().top - body.getBoundingClientRect().top - 2;
+        });
+        await page.keyboard.press('Shift+Tab');
+        expect(await target.evaluate((el) => el === document.activeElement)).toBe(true);
+        await expectBelowLine(page, target);
+      }, { tree: LONG_LISTING });
+    }, T);
+
+    it('a plain view fragment back-reference lands below the pinned line', async () => {
       await withSession(view, async ({ page }) => {
         await openDrawer(page, refLink(page));
-        const up = page.locator(PANEL).getByRole('button', { name: 'Up one level', exact: true });
-        await up.waitFor({ state: 'visible', timeout: 30_000 });
-        await up.click();
-        await page.locator(PANEL).getByText('note 59', { exact: true }).waitFor({ timeout: 30_000 });
-        await control(page, DRAWER_PREVIOUS).waitFor({ timeout: 30_000 });
+        await showPlainView(page, view);
+        const article = page.locator(`${PANEL} article`);
+        await article.locator('a[href$="fn-1"]').first().click();
+        const back = article.locator('a[href*="fnref"]').first();
+        const id = (await back.getAttribute('href'))!.split('#').at(-1)!;
+        await back.click();
+        await expectBelowLine(page, article.locator(`[id="${id}"]`));
+      });
+    }, T);
+    it('a listing: Previous, Expand and Close stay inside the panel\'s visible box at the end of a long listing', async () => {
+      await withSession(view, async ({ page }) => {
+        await openLongListing(page);
+        const expanded = view.width === 320 || view.width === 900;
+        if (expanded) {
+          await control(page, DRAWER_EXPAND).click();
+          await waitStop(page, 'expanded');
+        }
+        const body = page.locator(`${PANEL} .sheet-body`);
+        const head = body.locator('.docs-head');
+        const line = page.locator(FIRST_LINE);
+        // Both belong to the head, not its pin: a long listing must be able to scroll them away.
+        const scrolling = head.locator('.docs-crumbs, .docs-truth, .docs-actions');
+        expect(await scrolling.count(), 'crumbs, status and actions were drawn').toBeGreaterThanOrEqual(3);
         await scrollBodyToEnd(page);
-        expectBarInView(await barInView(page, [DRAWER_PREVIOUS, DRAWER_EXPAND, DRAWER_CLOSE]), 'a listing');
+        expectBarInView(await barInView(page, [DRAWER_PREVIOUS, expanded ? DRAWER_WORDS.collapse : DRAWER_EXPAND, DRAWER_CLOSE]), 'a listing');
+        for (const part of await scrolling.all()) await expectScrolledBehind(part, line);
+        console.log(`DRAWER-PIN ${named(view)}: ${(await line.boundingBox())!.height}px`);
       }, { tree: LONG_LISTING });
     }, T);
 
@@ -2220,26 +2294,74 @@ for (const view of STICKY_VIEWS) {
         await clickInFrame(page, 'back to the first');
         await drawerReady(page);
         await control(page, DRAWER_PREVIOUS).waitFor({ timeout: 30_000 });
-        // The reader's phone head opens Page details from its title; the plain view draws the row head, whose own button does.
-        if (compact(view)) await page.locator(`${PANEL} .docs-head .docs-title`).click();
-        await page.locator(PANEL).getByRole('button', { name: /^Export \(plain view\)/ }).click();
-        await page.locator(`${PANEL} article a[href$="#part-30"]`).first().waitFor({ timeout: 30_000 });
+        await showPlainView(page, view);
         const details = page.locator(`${PANEL} .docs-head`).getByRole('button', { name: new RegExp(`^${DOCS_HEAD_TEXT.more}`) });
         const open = async (): Promise<boolean> => page.locator(`${PANEL} .docs-more-panel:not([hidden])`).count().then((n) => n > 0);
+        const line = page.locator(FIRST_LINE);
+        const two = page.locator(`${PANEL} .docs-head > [data-line-two]`);
         if (await open()) await details.click();
         await scrollBodyToEnd(page);
         expectBarInView(await barInView(page, [DRAWER_PREVIOUS, DRAWER_EXPAND, DRAWER_CLOSE]), 'the plain view, Page details shut');
+        await expectScrolledBehind(two, line);
         await details.click();
         await page.locator(`${PANEL} .docs-more-panel:not([hidden])`).waitFor({ timeout: 15_000 });
         await scrollBodyToEnd(page);
         expectBarInView(await barInView(page, [DRAWER_PREVIOUS, DRAWER_EXPAND, DRAWER_CLOSE]), 'the plain view, Page details open');
+        await expectScrolledBehind(two, line);
       });
     }, T);
   });
 }
 
-/** The states with more to say on line two (review 4866 F2): each a listing the rig answers, and the link that opens it. Each is read
- *  fresh but for its own fact, so its words are the state's alone: the chip is the refresh icon unless the state is the chip's. */
+it('the first line does not cover a reader scrolled into view in a 480 px tall phone window', async () => {
+  for (const view of STICKY_VIEWS.filter(compact)) {
+    await withSession(view, async ({ page }) => {
+      await openDrawer(page, refLink(page));
+      const frame = page.locator(`${PANEL} .docs-reader iframe`);
+      await page.locator(`${PANEL} .sheet-body`).evaluate((body) => { body.scrollTop = body.scrollHeight; });
+      const box = (await frame.boundingBox())!;
+      const line = (await page.locator(FIRST_LINE).boundingBox())!;
+      expect(line.y + line.height, `${view.width}: the first line clears the reader frame`).toBeLessThanOrEqual(box.y + 0.5);
+      const hitsFrame = await frame.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return document.elementFromPoint(box.left + box.width / 2, box.top + 2) === el;
+      });
+      expect(hitsFrame, `${view.width}: the reader's top is visible`).toBe(true);
+    }, { height: 480 });
+  }
+}, T);
+
+it('an address the drawer refuses still has exactly one visible stop control and Close', async () => {
+  const link = { text: 'the refused Docs address', href: '/docs/project-a/nowhere/a.md' };
+  await withSession(STICKY_VIEWS[1]!, async ({ page }) => {
+    await page.locator('.msg-assist a', { hasText: link.text }).click();
+    const fallback = page.locator(`${PANEL} .docs-drawer-bar`);
+    await fallback.getByRole('button', { name: DRAWER_CLOSE }).waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(SETTLE_MS);
+    expect(await page.locator(`${PANEL} .docs-head`).count()).toBe(0);
+    const seen = await barInView(page, [DRAWER_EXPAND, DRAWER_CLOSE]);
+    expect(seen.controls).toEqual([
+      { name: DRAWER_EXPAND, inside: true, onTop: true }, { name: DRAWER_CLOSE, inside: true, onTop: true },
+    ]);
+  }, { links: [link] });
+}, T);
+
+/** A branch must have at least twelve zero widths of room in the actual typeface used to display it. */
+async function expectBranchFloor(page: Page, at: string): Promise<void> {
+  const ref = page.locator(`${PANEL} .docs-compact > .docs-truth[data-line-two] > .docs-truth-ref`);
+  const { actual, floor } = await ref.evaluate((el) => {
+    const probe = document.createElement('span');
+    probe.style.cssText = 'position: absolute; visibility: hidden; inline-size: 12ch;';
+    el.append(probe);
+    const floor = probe.getBoundingClientRect().width;
+    probe.remove();
+    return { floor, actual: el.getBoundingClientRect().width };
+  });
+  expect(floor, '12ch can be measured').toBeGreaterThan(0);
+  expect(actual, `${at}: the served branch keeps its 12ch floor`).toBeGreaterThanOrEqual(floor - 0.5);
+}
+
+/** The states with more to say on line two: each a listing the rig answers and the link that opens it. */
 const WORDY_DRAFT = ((): DocsTreeOk => {
   const base = treeOk({
     entries: Object.entries(TEXTS).map(([n, t]) => entry('specs', n, {
@@ -2252,6 +2374,11 @@ const WORDY_DRAFT = ((): DocsTreeOk => {
     ref: { ...base.ref, requested: 'ws/one', served: 'refs/heads/ws/one', name: 'ws/one', side: 'local', via: 'local' },
   };
 })();
+const OLD_FETCH_MS = 30 * 24 * 60 * 60_000;
+const WORDY_OLD: DocsTreeOk = {
+  ...FRESH_TREE,
+  freshness: { ...FRESH_TREE.freshness, stamp: { okAgeMs: OLD_FETCH_MS, attemptAgeMs: OLD_FETCH_MS, lastOutcome: 'ok', okCommit: COMMIT_A } },
+};
 const WORDY_FAILED: DocsTreeOk = {
   ...BASE_TREE,
   freshness: { ...BASE_TREE.freshness, stamp: { okAgeMs: 179 * 60_000, attemptAgeMs: 4 * 60_000, lastOutcome: 'fetch-transport', okCommit: COMMIT_A } },
@@ -2270,6 +2397,7 @@ const WORDY: readonly Wordy[] = [
   { name: 'a version page', tree: FRESH_TREE, link: VERSION_LINK, fact: '.docs-hint-link' },
   { name: 'never fetched', tree: BASE_TREE, fact: '.docs-fresh[data-state="never"]' },
   { name: 'a failed fetch', tree: WORDY_FAILED, fact: '.docs-fresh[data-state="failed"]' },
+  { name: 'an old successful fetch', tree: WORDY_OLD, fact: '.docs-fresh[data-state="ok"]:not(:has(svg))' },
   { name: 'an asked ref that disagrees with origin', tree: WORDY_DISAGREES, fact: '.docs-truth-relation' },
 ];
 
@@ -2307,7 +2435,8 @@ for (const view of LINE_VIEWS.filter(compact)) {
           expect(two.fact, `${s.name}: its fact is on line two`).toBe(true);
           expect(two.scroll, `${s.name}: line two does not scroll`).toBeLessThanOrEqual(two.client + 0.5);
           expect(two.bodyPan, `${s.name}: the body is not panned sideways`).toBeLessThanOrEqual(0.5);
-          expect(two.refWidth, `${s.name}: the branch keeps a readable width`).toBeGreaterThanOrEqual(40);
+          await expectBranchFloor(page, s.name);
+          if (s.tree === WORDY_OLD) expect(await page.locator(`${PANEL} [data-line-two] .docs-fresh`).textContent()).toMatch(/^fetched 30d ago/);
           for (const part of two.parts) {
             expect(part.left, `${s.name}: ${part.cls} inside the panel`).toBeGreaterThanOrEqual(two.panelLeft - 0.5);
             expect(part.right, `${s.name}: ${part.cls} inside the panel`).toBeLessThanOrEqual(two.panelRight + 0.5);

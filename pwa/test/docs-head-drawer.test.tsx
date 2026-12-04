@@ -13,12 +13,12 @@
 //   (e) the phone label keeps the served ref in the drawer .............................. "below 600 px: the label names no ref ..."
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { DocsHead } from '../src/docs/DocsHead';
 import { DrawerBarContext, type DrawerBar } from '../src/docs/drawerBar';
 import { DRAWER_WORDS } from '../src/docs/docsDrawerWords';
 import { DOCS_HEAD_TEXT, RELATION_SENTENCE, VIA_SENTENCE } from '../src/docs/docsText';
-import { parseDocsPage, isDocsFolderLocation, type DocsTreeOk } from '../../shared/docs';
+import { DOCS_STALE_MS, parseDocsPage, isDocsFolderLocation, type DocsTreeOk } from '../../shared/docs';
 import { createReaderProgress, type ReaderBar } from '../src/docs/readerBar';
 import { pinFor, type DocsVisit, type FileSlot, type RangeOpened } from '../src/docs/useDocsVisit';
 import { NO_RANGE_VISIT, draftOf, entry, fileResponse, holder, pageAt, treeOk, treeResponse } from './docsFixtures';
@@ -123,6 +123,39 @@ describe('with no drawer: the head is the one it was before wave 93', () => {
       await expect(stableIds(head().outerHTML)).toMatchFileSnapshot(`./__snapshots__/docs-head-page/${f.file}.html`);
       expect(document.querySelector('.docs-drawer-tail, .docs-drawer-previous, [data-line-two]')).toBeNull();
     });
+  }
+});
+
+it('a late font moves an icon out of the drawer title’s way without resizing the row', async () => {
+  atWidth(390);
+  vi.stubGlobal('ResizeObserver', class { observe(): void {} disconnect(): void {} });
+  let loaded!: () => void;
+  const face = { status: 'loading', loaded: new Promise<void>((resolve) => { loaded = resolve; }) };
+  const fonts = Object.assign(new EventTarget(), { forEach: (visit: (f: typeof face) => void) => visit(face) });
+  const original = Object.getOwnPropertyDescriptor(document, 'fonts');
+  Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+  const icons = () => head().querySelectorAll('.docs-compact-bar > .docs-tool');
+  const rect = HTMLElement.prototype.getBoundingClientRect;
+  let available = 0;
+  const geometry = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (!this.matches('.docs-compact-bar > .docs-title')) return rect.call(this);
+    // Only the name's measured room changes, and giving up one icon makes room for a whole tap again.
+    return new DOMRect(0, 0, face.status === 'loaded' && icons().length === available ? 32 : 60, 44);
+  });
+  try {
+    render(<DrawerBarContext value={bar({ compact: true })}>{FORMS[6]!.node()}</DrawerBarContext>);
+    available = icons().length;
+    expect(available).toBeGreaterThan(0);
+    const last = icons()[available - 1]!.getAttribute('aria-label');
+    await act(async () => { face.status = 'loaded'; loaded(); });
+    expect(icons()).toHaveLength(available - 1);
+    fireEvent.click(head().querySelector('.docs-title')!);
+    expect(head().querySelector('.docs-more-panel:not([hidden]) .docs-moved-icons > button')?.getAttribute('aria-label')).toBe(last);
+  } finally {
+    cleanup();
+    geometry.mockRestore();
+    if (original === undefined) Reflect.deleteProperty(document, 'fonts');
+    else Object.defineProperty(document, 'fonts', original);
   }
 });
 
@@ -239,6 +272,20 @@ describe('in the drawer: line two leaves out what says nothing new; each is at t
     const { two } = chips();
     expect(two.querySelector('svg')).toBeNull();
     expect(two.textContent).toBe(DOCS_HEAD_TEXT.freshNever);
+  });
+  it('an old successful fetch becomes words on the phone at the existing freshness threshold', () => {
+    atWidth(390);
+    // The fetch was fresh when listed; the elapsed time since listing is part of the age.
+    vi.setSystemTime(NOW + DOCS_STALE_MS - 120_000);
+    const url = '/docs/demo/specs/a.md';
+    render(<DrawerBarContext value={bar({ compact: true })}>
+      <DocsHead page={pageAt(url)} visit={visitOf(FRESH, { file: readLeaf(FRESH, url) })} tree={FRESH} />
+    </DrawerBarContext>);
+    const { two, whole } = chips();
+    expect(two.querySelector('svg')).toBeNull();
+    expect(two.dataset['state']).toBe('ok');
+    expect(two.textContent).toBe(whole.textContent);
+    expect(two.textContent).toMatch(/^fetched 10m ago ↻$/);
   });
   it('at a desk: a fresh read\'s chip on line two keeps its words', () => {
     atWidth(1280);

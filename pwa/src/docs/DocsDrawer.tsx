@@ -44,6 +44,54 @@ const REST_MIN_PX = 320;
  *  `SHEET_REST_SHARE`, the one definition) under `REST_MIN_PX`. */
 const restTooShort = (height: number, inset: number): boolean => Math.round(SHEET_REST_SHARE * (height - inset)) < REST_MIN_PX;
 
+/** Give the Sheet's scroller the same clearance as the drawer pin. The observed boxes can change independently: the row
+ *  when its controls wrap, the head when line two or details change, and both when an arrival replaces the head. */
+function watchDrawerPin(drawer: HTMLDivElement | null): (() => void) | void {
+  const body = drawer?.parentElement;
+  if (drawer === null || body == null || typeof ResizeObserver === 'undefined') return;
+  let head: HTMLElement | null = null;
+  let row: HTMLElement | null = null;
+  const measure = (): void => {
+    const height = row?.getBoundingClientRect().height ?? 0;
+    const headHeight = head?.getBoundingClientRect().height ?? height;
+    body.style.setProperty('--docs-drawer-pin-height', `${height}px`);
+    body.style.setProperty('--docs-drawer-head-overhang', `${Math.max(0, headHeight - height)}px`);
+  };
+  const resized = new ResizeObserver(measure);
+  const bind = (): void => {
+    const nextHead = drawer.querySelector<HTMLElement>(':scope > .docs-screen > .docs-head');
+    const first = nextHead?.firstElementChild;
+    const nextRow = first instanceof HTMLElement ? first : drawer.querySelector<HTMLElement>(':scope > .docs-drawer-bar');
+    if (head === nextHead && row === nextRow) return;
+    resized.disconnect();
+    head = nextHead;
+    row = nextRow;
+    if (head !== null) resized.observe(head, { box: 'border-box' });
+    if (row !== null) resized.observe(row, { box: 'border-box' });
+    measure();
+  };
+  const changed = new MutationObserver(bind);
+  const showFocus = (event: FocusEvent): void => {
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || row === null || row.contains(target)
+      || getComputedStyle(row).position !== 'sticky') return;
+    // Native Tab can leave an element it considers on-screen behind an overlay. Only move focus targets the pin covers.
+    if (target.getBoundingClientRect().top < row.getBoundingClientRect().bottom) {
+      target.scrollIntoView({ block: 'start', inline: 'nearest' });
+    }
+  };
+  bind();
+  changed.observe(drawer, { childList: true, subtree: true });
+  drawer.addEventListener('focusin', showFocus);
+  return () => {
+    drawer.removeEventListener('focusin', showFocus);
+    changed.disconnect();
+    resized.disconnect();
+    body.style.removeProperty('--docs-drawer-pin-height');
+    body.style.removeProperty('--docs-drawer-head-overhang');
+  };
+}
+
 export function DocsDrawer(p: {
   open: DocsDrawerOpen | null;
   /** Sign-in lost: NO Sheet is rendered (unmounted, no exit animation); this component, its host and its stop stay mounted. */
@@ -158,7 +206,7 @@ function Opening(p: {
           }}
         >
           {/* The rest stop's share of the window, the Sheet's own, so an open Page details is held to the body it can show (docsDrawer.css). */}
-          <div className="docs-drawer" data-docs-drawer="" style={{ '--docs-drawer-rest-share': String(SHEET_REST_SHARE) } as CSSProperties}>
+          <div className="docs-drawer" data-docs-drawer="" ref={watchDrawerPin} style={{ '--docs-drawer-rest-share': String(SHEET_REST_SHARE) } as CSSProperties}>
             <DrawerBarContext value={bar}>
               {drawerBarHome(address) === 'drawer' && (
                 // An address the reader refuses draws no head, so the bar is a row of the drawer's own (`drawerBarHome`).

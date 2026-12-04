@@ -13,8 +13,9 @@ Previous, when there was one, was a fifth row. After, it draws the handle and at
 back, the breadcrumb ending in the file name (drawn once), the page's actions, Page details, Expand or Collapse and Close;
 line two is the branch, the short commit with its copy, the fresh chip and only the marks that say something. Everything
 line two leaves out is in Page details' whole truth line: at a desk that line is the first thing Page details draws; on a
-phone Page details opens with the icons the row moved (when any), then the whole path, then the whole truth line. Line one
-stays on screen while the drawer's body scrolls (fix round 2, below).
+phone Page details opens with the icons the row moved (when any), then the whole path, then the whole truth line. On a
+body-scrolled page, only line one stays on screen. Listings keep their name and drawer controls there, with navigation,
+actions and status below it. A drawn reader has no outer pin, so the head cannot cover its frame on a short phone.
 
 ## Heights
 
@@ -135,10 +136,8 @@ arm, and the classes it draws are the same as before.
 
 On `main` the sheet's bar sat above the scrolling body, so Expand and Close never scrolled away. With the bar in the head, a
 page whose body scrolls (a listing, the index, the plain view, a failure, a leaf the reader does not draw) took them with it.
-In the drawer only, the head now sticks to the body's top on the sheet's own ground (`--bg-sheet`), and the screen is a flex
-column for such pages, as it already is around a reader (a sticky grid item is held to its own row). An address the reader
-refuses has the drawer's own row, which sticks the same way. With Page details open the head may be taller than the body, so
-it is then held to the rest stop's body and scrolls itself, its first row sticking inside it. The rest stop's share reaches
+Round 2 pinned the whole head; round 3 narrowed the pin to the first row and kept the outer head in flow around a drawn
+reader. A refused address keeps the drawer's own pinned row. The rest stop's share reaches
 the stylesheet as `--docs-drawer-rest-share`, set by `DocsDrawer` from the Sheet's own `SHEET_REST_SHARE` and declared in
 `docsDrawer.css` with no value of its own (`initial`), as `--docs-crumbs-n` is, so the css-vars census sees it defined and
 no second copy of the number exists. The body is given
@@ -160,8 +159,8 @@ Measured, the plain state's line two did not fit at 320, 360 or 390. Before the 
 shrank to nothing. So, by the coordinator's ruling, below 600 px a FRESH read's chip on line two is its refresh icon alone, a
 whole tap, named and titled by the words it shows elsewhere (its age included). It follows copy's icon with no separator,
 because the separator is 21.6 px of a 272 px line that was 10.4 px over at 320 (measured). The age in words is in Page details'
-whole line. Every other chip keeps its words: a fresh read's age is not a fact the reader promises on its face, while stale,
-failed, draft, version and not-the-default are. The decision is `TruthLine`'s, one place.
+whole line. Round 2 used this icon for every successful fetch. Round 3 also checks the existing staleness threshold: an
+older success keeps its age in words on line two. A stale lock is a failure, not an old success, and keeps its words too.
 
 The reader frame's top below 600 px, measured in Chrome on this tip, each state read fresh but for its own fact, against what
 `main` draws at 390 (measured on a scratch tree at the merge base, which `main` equals in every file that draws the drawer):
@@ -205,7 +204,8 @@ copy is a whole tap, and the state's own fact is on line two.
   run alone matches. Method: on a scratch tree at this branch's last tip with `main`'s `DocsHead.tsx` put in (unchanged from
   the merge base to `main`) and this round's test file, the no-drawer group was run with `-u`; then on this branch, with the
   wired head, the same group was run with `-u`, and `cmp` found all eight files byte-identical to the scratch ones. Four
-  changed against the last tip (the four leaf forms, which now draw `1 KiB`), and no snapshot holds a React id.
+  changed against the last tip: the four leaf forms now draw `1 KiB` and the disabled Export action named “Formatting…”.
+  The phone row also draws “Export: Formatting…” below the action. No snapshot holds a React id.
 - **F8.** `useDrawerGiveWay` watches the fonts as `useRowStage` does. Why it stays a second probe for now is in D-9288; the
   coordinator files the follow-up that makes one hook of the two.
 - **F10, F11.** The documents are corrected (this note's glyphs and "at the top of Page details", spec §5.2's caller arm and
@@ -233,6 +233,58 @@ three were skipped and four reached the roughly 90-second wait: opening a writte
 fragment (390 px), checking the rest and expanded stops and the dimmed session (390 px), opening a document reference at the
 session's branch without changing the session address (1280 px), and opening desk Page details to find Comment (1280 px).
 None of the four case bodies changed in this round. There is no local whole-file verdict; the hosted full run covers it.
+
+## Fix round 3
+
+- **Only line one sticks.** On listings the name and drawer controls stay on screen; the ancestor links, actions and
+  status scroll away. On the plain view, line two scrolls away with Page details shut or open. The Sheet body reserves
+  the measured height of line one for fragment scrolling, and a focus event moves a target only if the pin covers it.
+  The coverage uses real Shift+Tab on a listing and a footnote back-reference on the plain view at 320, 390, 900 and
+  1280 px. The listing cases use both stops. A refused address still has one visible stop control and one Close.
+- **The reader stays visible on short phones.** The outer head stays in flow when a reader is drawn. At 480 px tall,
+  the test checks the frame top itself at 320 and 390 px, not just the head's box. Open Page details scrolls inside a
+  capped head in a drawn reader; elsewhere only the details panel is capped so line one can stick to the Sheet body.
+  The cap still derives from the Sheet's rest share, without the Sheet's keyboard inset. D-9286 names the follow-up.
+- **Line two keeps older successes readable.** Only a successful fetch strictly younger than `DOCS_STALE_MS` is an
+  icon alone on phone line two. Its name, title and Page details retain the age; older successes show the age on line
+  two too. The served ref keeps `min(12ch, 100%)`, checked in the actual served-ref font. The wordy ceiling stays
+  343 px. The threshold test includes elapsed time since the listing was received.
+- **One font watch, two probes.** The desk word/fold probe and the phone icon give-way keep different decisions, but
+  share the watch for pending and newly loading faces. The test resolves a late face without a resize and observes an
+  icon moving into Page details. The eight no-drawer fixtures are unchanged.
+
+| Guard | Mutant | Measured result |
+|---|---|---|
+| Focus and fragments clear line one | Set Sheet body scroll padding to `0px`, leaving the pin and focus handler | 8 of 8 fail on target clearance |
+| Extra chrome scrolls away; the frame is not covered | Restore the whole-head pin, including on drawn readers | 4 of 9 fail on geometry: two desk listings, the 320 px plain view and the short reader (at 320 px). Five more time out waiting for the frame and are not mutation evidence. |
+| A successful fetch at or beyond the threshold keeps words | Use the icon for every `ok` stamp | 1 unit test fails at the threshold; all three old-success phone cases measured red before the fix |
+| A late font reruns the drawer give-way | Remove the drawer's subscription to the shared watch | 1 of 35 head unit tests fails: two icons stay where the changed fit leaves room for one |
+| The served branch keeps its 12ch floor | Set both the flex basis and the min-width to zero | Fresh at 320 px fails on width (79.2 px versus 86.4 px measured floor); the disagreeing ref still passes and the old-success fixture times out waiting for its frame. |
+
+### Final Chrome measurements
+
+Frame top in px from the panel top. `main` was measured at `3cdbe0cf6d` in a separate checkout with the same fixtures.
+
+| State | 320, main → round 3 | 360, main → round 3 | 390, main → round 3 |
+|---|---:|---:|---:|
+| Plain committed, read fresh | 156 → 144 | 156 → 144 | 156 → 144 |
+| Draft | 156 → 206 | 156 → 188 | 156 → 188 |
+| Version page | 263 → 313 | 263 → 339 | 263 → 295 |
+| Never fetched | 156 → 188 | 156 → 188 | 156 → 188 |
+| Failed fetch | 156 → 201 | 156 → 188 | 156 → 188 |
+| Old successful fetch (30 days) | 156 → 188 | 156 → 188 | 156 → 188 |
+| Asked ref disagrees with origin | 156 → 260 | 156 → 242 | 156 → 242 |
+
+The fresh case also measured 132 px at 900 and 1280, and Previous changed none of the five widths' fresh frame tops.
+The pinned listing row measured 44 px at 320, 390, 900 and 1280. All 18 wordy cases passed, including the 339 px maximum
+under the unchanged 343 px ceiling. The old-success chip drew “fetched 30d ago” at all three phone widths.
+
+The focused Chrome run passed 37 of 44 selected cases and recorded four shared test-slice memory kills. Seven cases
+hit the 90-second reader startup wait before their layout assertions: the fresh budget at 320 and 1280, the listing
+pin at 390, 900 and 1280, the fragment at 900, and the short reader. A one-worker retry of just those seven passed all
+seven on the same code. That covers all 44 selected cases across two runs, not a local whole-file run. All 271 tests
+in the seven affected PWA unit/source-check files passed, including the eight outside-page snapshots; both PWA and UI
+typechecks passed.
 
 ## Follow-up, not in this wave
 

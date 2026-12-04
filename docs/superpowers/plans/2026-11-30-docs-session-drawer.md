@@ -897,20 +897,23 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   provides its bar (Previous, Expand or Collapse, Close) through `DrawerBarContext`, the one way a head learns it is in the drawer,
   and each head form draws Previous first and Expand or Collapse and Close last in its first row; an address the reader refuses
   draws no head, so the drawer draws that row itself (`drawerBarHome`). This closes D-9236's residual: Previous is in the bar.
-  Because the bar is now inside the scrolling body, the head (or the drawer's own row) sticks to the body's top on the sheet's
-  ground in the drawer only, so line one stays on screen on every page whose body scrolls (fix round 2, review 4866 F1).
-  Residuals: with Page details open the head is held to the rest stop's body and scrolls itself, so on a short window the
-  panel's lower lines are reached by scrolling the head, a scroller inside the body's own; line two may scroll away under line
-  one; the spec's Figures 1 and 2 still draw the sheet's bar row and are not redrawn (§7.1's amendment says it holds where they
-  differ).
+  On a body-scrolled page, only the first row sticks to the body's top on the sheet's ground (fix round 3, review 4885).
+  Line two scrolls under it; a listing's crumbs and actions do too. The listing's name moves from the crumbs to line one.
+  The drawer measures the row once for scroll clearance, including when a fragment or a focused control would land below the
+  sheet's edge but behind the row. When a reader is drawn, the head stays in flow so it cannot cover the reader on a short window.
+  Residuals: open Page details is capped (the head with a drawn reader, otherwise the details panel alone). The cap is a second
+  derivation of the Sheet's rest body: it takes the Sheet's share of the dynamic viewport, less the tap and safe-bottom, but
+  does not take the keyboard inset the Sheet subtracts. It stays for now so details remain reachable on short windows without
+  widening the shared Sheet's API in this wave; the coordinator ticketed a Sheet-provided value. Figures 1 and 2 still draw the
+  sheet's bar row (§7.1's amendment holds where they differ).
 - **D-9287** (wave 93) — the drawer drew the head's whole truth line under its row, most of it saying nothing new beside the
   branch and the commit. In the drawer only, line two draws the served branch, the short commit with its copy, the fresh chip, and
   whenever true: a draft's or a version's mark (with Back to latest), `committed (view=committed)`, "nothing opened", the via
   sentence when it says something (a default other than origin/HEAD, and `local` or `origin` when they do not agree), every
   relation but "local and origin agree", the dangling-HEAD notice, a draft's entry mark and Open in browser at the row's last
   stage. It leaves out "default branch (origin/HEAD)", "exactly the ref you asked for", `local`/`origin` when they agree, "local
-  and origin agree", a plain "committed", the size and the time a range was read; Page details draws the whole line at its top in
-  the drawer, so each of those is one tap away. The decision is `docsDrawerPolicy.ts`'s `drawerLineTwo`, which the head calls.
+  and origin agree", a plain "committed", the size and the time a range was read. The whole line is one tap away in Page details:
+  first at a desk, after any moved icons and the path on a phone. `docsDrawerPolicy.ts`'s `drawerLineTwo` decides what to keep.
   The branch-fallback notice and "Updated to" stay directly under the head. The Docs page is unchanged. The two lines' budgets
   (`docsHeadBudgets.ts#DRAWER_FRAME_TOP_MAX`, two new numbers, none moved), the panel's top to the reader frame's top, Previous
   drawn or not: at a desk the handle (44), line one (44), the 4 px gap, line two at the dense line's 28 and the screen's gap (12)
@@ -920,12 +923,12 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   form: 136 at a desk, and 148 on a phone for the plain committed state read fresh, measured 144 at 320, 360 and 390 again.
   That first phone measure held one row only because line two cut the branch to nothing. Below 600 px line two now wraps
   when its parts do not fit: a sentence part wraps between its words, the commit and copy stay whole, and the branch gives way
-  to an ellipsis no narrower than 12ch. A fresh read's chip there is its refresh icon alone, named and titled by its words, so
-  the plain state keeps one row; its age in words is in Page details. A state with more to say takes further lines, under a
-  ceiling of 343 (`DRAWER_FRAME_TOP_WORDY_MAX`), the worst measured state plus 4. Residuals: at 390 px these states are
-  taller than their equivalents on `main` (156, except the version page's 263): by 32 for a draft, a version page or a chip
-  that is not fresh, and by 86 for an asked ref that disagrees. The note has the measured table; the coordinator's design-first
-  follow-up covers shorter marks for line two. With Page
+  to an ellipsis no narrower than 12ch. The chip on line two is icon-only after a successful fetch younger than `DOCS_STALE_MS`,
+  named and titled by its words, with the visible age in Page details. At the threshold or older, a successful fetch shows its
+  age on line two (fix round 3); this is distinct from a stale lock, which stays a failure. A state with more to say takes further
+  lines under the same 343 px ceiling (`DRAWER_FRAME_TOP_WORDY_MAX`), the worst measured state plus 4. Residuals: wordy states
+  are taller than their equivalents on `main`; the note gives the measured heights. The coordinator's design-first follow-up
+  covers shorter marks for line two. With Page
   details open, Copy commit and the fresh chip are each drawn twice, once on line two (the summary) and once in Page details'
   whole line (the whole statement), and the second copy of each is a second Tab stop (review 4866 F6, accepted); the Docs page
   outside the drawer keeps its whole truth line, though line two's rule would save words there too, a follow-up the
@@ -943,9 +946,9 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   never move. The order is `docsDrawerPolicy.ts`'s `drawerFold`; the head measures how many move, as the desk row measures its
   stages. The floor is a whole tap (`--tap-min`): the budgets file states no floor of its own for a name on a phone form, and the
   page's own one-bar check holds the title to "the title's tap width at least 44 px". The page's phone head is unchanged. The
-  title's measured widths at 320, 360 and 390 are in the wave's note. The give-way's probe (`useDrawerGiveWay`) watches the
-  fonts as `useRowStage` does (fix round 2), and stays a second probe beside it for now: its predicate is the title's or
-  label's width against a whole tap and its state a count of icons moved, where the desk row's predicate is the row's overflow
+  title's measured widths at 320, 360 and 390 are in the wave's note. `useDrawerGiveWay` and `useRowStage` share one late-font
+  watch (fix round 3). The drawer probe stays separate: its predicate is the title's or label's width against a whole tap and
+  its state a count of icons moved, where the desk row's predicate is the row's overflow
   and its state a place in the stage list, so one hook for both must first take the predicate and the state as parameters.
   Residuals: that second probe, whose merge is a follow-up the coordinator files; at 320 with Previous an icon (Contents)
   lives in Page details, one tap further than on the page; Previous pressed with the focus on it keeps the focus while it is
