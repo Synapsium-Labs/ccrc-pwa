@@ -56,7 +56,47 @@ Five refusal words are new: `class-required`, `bad-class`, `not-an-ask`, `needs-
 
 ## Mutation rows
 
-MUTATION_ROWS_PENDING
+The decider's rows (Tasks 2 and 7) are the mutant sets in `server/test/sim/askClassSets.ts`. They are run by
+`ask-class.test.ts` on every run: 12 read rows, 3 store rows, 4 shown-class rows and 4 count rows, all killed. The wiring
+rows ran in four batches. Each mutant in a batch reds a case no other mutant in the batch reaches. Every file was
+restored, and its SHA-256 checked, after its batch.
+
+| Task | Mutant | Case that went red |
+|---|---|---|
+| 1 | `CLASS_COVERS.O7 = ['grant']` | "O7 and O8 take empty covers", and the act catalogue's Table 4b pin |
+| 1 | N5 dropped from the map | "N1 to N8, in order, each with a text" |
+| 1 | N4's text planted in `SKILL.md` | R8: the guard names `ccd/coordinator-skill/SKILL.md` |
+| 1 | `isStatedClass` takes `unknown` | "isStatedClass takes the eight and refuses unknown…" |
+| 3 | the class dropped from the insert | "a raise writes the class and its proof, and the row reads them back" |
+| 3 | the `ccrc` check dropped from `checkRaise` | "a server raise with neither a class nor an action throws…" |
+| 3 | the class written outside the decline's CAS | "…a decline that loses the CAS writes no class" |
+| 3 | the lane seeded `live` | coord-db's seed cases |
+| 4 | the lane read skipped (always shadow) | R1 |
+| 4 | the decider skipped | R4, and the O7, N-code and bad-class cases |
+| 4 | the proof dropped from `outsideDocLink` | "a proof that links an outside document is refused outside-doc-link" |
+| 5 | `SERVER_ITEM_CLASS['end-run']` changed | "pins each verb's class" |
+| 5 | the invariant builder's class dropped | "the invariant finding: O5" (its raise throws) |
+| 5 | an unlisted raise call added | "every file that raises is listed, with its count" |
+| 6 | the class refusals dropped before the CAS | R3, R4 and "a class off the list is bad-class…; the ask stays held" |
+| 6 | the class rule applied to a permission prompt | R6 |
+| 6 | the N code's text dropped from the detail | R3 |
+| 7 | the class dropped from the item view | "a stated class with its proof, unclassed, and nothing for an item from before the column" |
+| 7 | `classMix: {}` emitted when the asks read fails | "a failed read of the asks leaves the counts absent, never zero" |
+| 7 | the item reader door serves the proof unmarked | "item: every field of ItemView … holds its class" |
+| 8 | the O8 text hard-coded in `askClassWords.ts` | R8: the guard names `pwa/src/ledgers/askClassWords.ts` |
+| 8 | a counts line drawn on absence | "no counts line when the server sent no counts" |
+| 9 | the row dropped from `LANE_ARM_LANES` | the lane-arm route's list pin, and the Shadow lanes card's row case |
+
+The R8 rows were measured after the first build commit. The guard reads `git ls-files`, and the test box runs a synced
+checkout where an uncommitted new file is untracked, so it could not see the words module before the commit.
+
+## Found by the build
+
+The narrow typecheck caught a real gap. The Overlord's item reader door (`overlordReaders.ts#markedItem`) spreads the
+console's item view and marks the fields it names, so the new `classProof`, a coordinator's text, would have been served
+unmarked. The door now marks it, and the field table in `overlord-reader-doors.test.ts` names `operatorClass` as a word and
+`classProof` as marked. That test went red on `$.item.classProof: not marked` before the fix. Any new free-text field on
+`ItemView` needs the same row there.
 
 ## Slips
 
