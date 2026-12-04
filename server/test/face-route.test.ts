@@ -21,8 +21,8 @@ afterEach(removeTmpFixtures);
 
 const CREATE = /CREATE TABLE face_settings(?![A-Za-z0-9_])/;
 const SLOT = MIGRATIONS.findIndex((m) => CREATE.test(m)) + 1;
-/** The pool a server with no private store answers: its list reads unreadable, so no pool name is served (Q6). */
-const NO_POOL = { 'dark-lord': { names: [], empty: true }, orb: { names: [], empty: true } };
+// A server with no private store reads its list unreadable, so its answer leaves `pool` out (Q6; review 4890 F5: withheld
+// names are answered like the pool's read failure, never as an empty pool), and these GETs expect no `pool` key.
 
 const open = async (authEnabled = false): Promise<{ app: FastifyInstance; coord: CoordStore; db: DatabaseSync }> => {
   const home = mkTmp('ccrc-face-');
@@ -40,7 +40,7 @@ describe('the character choice: one row, two routes', () => {
     const { app, coord, db } = await open();
     const res = await app.inject({ method: 'GET', url: '/api/face' });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ character: DEFAULT_CHARACTER, updatedAt: 0, names: {}, nameCardEnded: false, pool: NO_POOL });
+    expect(res.json()).toEqual({ character: DEFAULT_CHARACTER, updatedAt: 0, names: {}, nameCardEnded: false });
     expect(DEFAULT_CHARACTER).toBe('dark-lord');
     expect(coord.faceSettings()).toEqual({ character: 'dark-lord', updatedAt: 0 });
     // The seed still holds the word of its day: the reader, not the row, makes the default reach someone who never chose.
@@ -79,7 +79,7 @@ describe('the character choice: one row, two routes', () => {
       expect((res.json() as { error: string }).error).toBe('bad-request');
     }
     const get = await app.inject({ method: 'GET', url: '/api/face' });
-    expect(get.json()).toEqual({ character: DEFAULT_CHARACTER, updatedAt: 0, names: {}, nameCardEnded: false, pool: NO_POOL });
+    expect(get.json()).toEqual({ character: DEFAULT_CHARACTER, updatedAt: 0, names: {}, nameCardEnded: false });
     await app.close();
   });
 
@@ -183,7 +183,7 @@ describe('the character name: the widened face door (delegated rulings PR 1, pla
       expect(res.json(), JSON.stringify(payload)).toMatchObject({ error: 'bad-request', detail });
     }
     expect((await app.inject({ method: 'GET', url: '/api/face' })).json())
-      .toEqual({ character: DEFAULT_CHARACTER, updatedAt: 0, names: {}, nameCardEnded: false, pool: NO_POOL });
+      .toEqual({ character: DEFAULT_CHARACTER, updatedAt: 0, names: {}, nameCardEnded: false });
     await app.close();
   });
 

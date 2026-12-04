@@ -6818,13 +6818,20 @@ export class CoordStore {
 
   /** One `POST /api/face`, decided by `face/faceBody.ts#decideFacePost`, written in one transaction: the character, the
    *  name, the card's end and a pool name's used mark (the name pool, delegated rulings PR 13), each only when the decision
-   *  carries it. A `poolUsed` id the pool does not hold unused rolls the whole body back and answers `unknown-pool-name`. */
-  writeFace(change: FaceChange, actor: string, at: number): { ok: true } | { ok: false; error: 'unknown-pool-name' } {
+   *  carries it. A `poolUsed` row the pool does not hold unused, for that character under `poolGeneration` (the private-name
+   *  list's generation in force; `'unreadable'`, the default, while the list cannot be read, so no mark lands), rolls the whole
+   *  body back and answers `unknown-pool-name`. */
+  writeFace(change: FaceChange, actor: string, at: number, poolGeneration: number | 'unreadable' = 'unreadable'):
+    { ok: true } | { ok: false; error: 'unknown-pool-name' } {
     const unknownPoolName = new Error('unknown-pool-name');
     try {
       tx(this.db, () => {
-        if (change.poolUsed !== undefined && !namePool.writeNamePoolInTx(this.db, { op: 'mark-used', id: change.poolUsed, at }).ok) {
-          throw unknownPoolName;
+        if (change.poolUsed !== undefined) {
+          const { id, character } = change.poolUsed;
+          if (poolGeneration === 'unreadable'
+            || !namePool.writeNamePoolInTx(this.db, { op: 'mark-used', id, character, generation: poolGeneration, at }).ok) {
+            throw unknownPoolName;
+          }
         }
         if (change.character !== undefined) this.setFaceCharacter(change.character, at);
         if (change.name !== undefined) this.setFaceName(change.name.character, change.name.parsed, actor, at);
