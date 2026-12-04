@@ -142,6 +142,11 @@ calls `queueSystemMail`, and the store's entry method is the one caller of `inse
   **D-9304**: the spec does not say how an entry is made exactly once.
 - **Shadow rows never send later.** Each row records the entry decided at report time (`shadow`, `observe`, `measure`,
   `sent …`, `held …`). Arming the row does not replay older rows.
+- **The stored entry and the door's answer name the same facts (review 4868 N1).** The row's `entry` is the door's
+  `entered`, word for word: `shadow`, `observe <step>`, `measure <gate>`, `held <why>`, or `sent <role> <session> mail <id>`.
+  Inside the one transaction the mail is inserted before the row, so the row is written once with the mail id in it and
+  never updated. A repeat answers the stored row's `entered`, so the first answer and every repeat say the same thing, and
+  no mail lookup is needed.
 
 ### Decision 4. The switch (brief item 3)
 
@@ -159,19 +164,24 @@ migration (Decision 6). No marker to import; no shadow log file (its record is t
   template sends its descriptive one-line prompts as they are written; edit them before going live. A step whose prompt
   names a value the engine does not have is held, not sent.`
 
-**A measured gate.** Live is refused while the record holds fewer than `FLOWS_ENGINE_MIN_SHADOW` (3) shadow rows whose
-recorded verdict is a `send`. The count is the server's own read of `flow_outcomes` at the door, so the gate is the
+**A measured gate.** Live is refused while the record holds fewer than `LANE_ARM_RECORD_MIN['flows-engine']` (3) shadow
+rows whose recorded verdict is a `send`. The threshold has that one name (review 4868 N3); there is no second constant. The count is the server's own read of `flow_outcomes` at the door, so the gate is the
 measurement and not a number copied into this plan. The refusal is a new word, `shadow-record-short` (409), whose detail
 says `<n> of 3`. Why a gate: §1 shows a programme on `ccrc@1` records no `send` verdict at all, so arming on an empty record
 would switch on a lane nobody has seen act. Why 3: it is the smallest count that shows more than one step in one programme
 or the same step in two, and the operator can read every row on the Flows page.
 
 The gate rides `laneArm.ts`'s shared refusal (`laneArmRowRefusal`) as a per-lane table, `LANE_ARM_RECORD_MIN`, beside the
-W1a baseline rule. The shadow-sends count is a REQUIRED input of the lane-arm decision (`decideLaneArmPost`), never an
-optional one, so the compiler makes both of its callers supply it: the Shadow lanes card's door (`coord/routes.ts`) and the
-switch-item act (`coord/switchItem.ts`). A switch item therefore cannot set `flows-engine` Live past the gate (review 4863
-F2). The coordinator's quiz Live door refuses every row
-but W1a's, so it needs no change. The row refuses Live while sign-in is dark, as every row does (`sign-in-unarmed`).
+W1a baseline rule. The shadow-sends count is a REQUIRED input of `laneArmRowRefusal`, never an optional one, and it is a
+measured read: the count, or why it could not be read, which refuses as `unreadable` and is never folded into zero. So the
+compiler makes every decider over that rule take it as a required input of its own, and every door supply it from the
+store's read (`countShadowSends`) (review 4868 N3): `decideLaneArmPost` (the Shadow lanes card's door, `coord/routes.ts`),
+`decideSwitchItemAct`'s own input (the switch-item act, `coord/switchItem.ts`, so the act cannot pass a constant),
+`decideLaneArmCoordLive` (the coordinator's quiz Live door, `continuity/quizRoutes.ts`) and `decideLaneArmStartLane` (the
+Overlord's start lane, `coord/overlordAutoStart.ts`). The last two refuse every row but W1a's before the rule is asked, so
+for them the count changes no answer today; it is required so that a row they ever admit cannot skip it. A switch item
+therefore cannot set `flows-engine` Live past the gate (review 4863 F2). The row refuses Live while sign-in is dark, as
+every row does (`sign-in-unarmed`).
 
 ### Decision 5. The Flows writes ask the account gate (brief item 5)
 
@@ -274,8 +284,8 @@ then again with the step-up only when the body names a flow, as the Kit layer wr
 "Use for new programmes" run through `runAct`, and the operator presses the act again after the step (`useStepUp` never
 re-sends an act, so the editor does not either; the Settings cards' card door, with its section context, is not borrowed for
 one page). `pwa/src/lib/api.ts`'s Flows calls keep their shapes, except Publish, which carries the draft on screen (D-9306,
-Decision 5). The gate's refusals read through `flowGateText`
-(`flowWords.ts`), and a refused new flow keeps the list on screen instead of reading as a failed list read. Tests: a write
+Decision 5). The gate's refusals read through `refusalText`
+with `FLOW_GATE_TEXT` (`flowWords.ts`), and a refused new flow keeps the list on screen instead of reading as a failed list read. Tests: a write
 refused `step-up-required` shows the step and sends nothing more until pressed again; `auth-off` shows its words. Browser on
 for this task (it changes the Flows page): one real-Chrome case of the step at phone and desk widths.
 
@@ -297,6 +307,15 @@ second inserter of `flow_outcomes` is written (review 4863 F1). The migration up
 name `recordFlowOutcome` as that table's writer, for the new columns. Also `flowOutcomeByKey` and `countShadowSends`. The
 coord-db count, replay and writers-map tests follow.
 
+How the store reaches the mail writer, and where the key is looked up (review 4868 N2): `recordFlowEntry` is a
+`flowsStore.ts` function that takes the database handle AND the system-mail writer's port, the `WatcherCoordPort` that
+`insertSystemMailTx` already takes. `CoordStore` implements that port, so its one-line delegate passes `this`; no new
+port is declared. Inside the ONE `BEGIN IMMEDIATE` transaction, in this order: `flowOutcomeByKey` (when the report
+carries a key; a row with that key answers `repeat` when its block, outcome and evidence match, else `conflict`, and
+nothing is written either way); then, for a send, `insertSystemMailTx` (the mail and its delivery, whose ids come back);
+then `recordFlowOutcome`, with the entry naming that mail id (N1). So a racing repeat meets the first row inside the
+transaction and answers `repeat: true`, never the unique index's error.
+
 **B3. The door.** `outcomeRoute.ts` reads the row (`laneArmRowViewOf(FLOWS_ENGINE_LANE, …).live`), the programme's run facts
 through the store read the position already uses, and the key; asks `decideEntry`; writes through B2; answers
 `{ ok, id, next, wouldSend, entered, repeat? }`. Tests in `flows-outcome-live.test.ts` (Opus subagent, Decision 3's proof):
@@ -314,7 +333,8 @@ through the store read the position already uses, and the key; asks `decideEntry
 **B4. The row.** `shared/lane-arm.ts` (Decision 4's words, `LANE_ARM_RECORD_MIN`), `laneArm.ts`'s refusal, the
 `shadow-record-short` word in `shared/refusal.ts` and the PWA's refusal words. Tests: Live refused with fewer than 3
 recorded sends and passed at 3 (red when the gate is removed), through the card door and through the switch-item act
-(Decision 4: the count is a required input of both); refused dark; the card renders the row; the lane-order and
+(Decision 4: the count is a required input of every decider over the shared rule); an unreadable count refused as
+unreadable; refused dark; the card renders the row; the lane-order and
 lane-text tests follow.
 
 **B5. The boundary guard.** A text scan in `flows-engine-boundary.test.ts`: no file under `server/src/flows/` imports a run
