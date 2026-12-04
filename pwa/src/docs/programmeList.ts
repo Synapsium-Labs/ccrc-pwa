@@ -13,7 +13,7 @@ import {
 import { PROGRAMME_TEMPLATE_SLUG, isProgramSlug } from '../../../shared/ledgers';
 import { docsLocation } from './docLinkTarget';
 import { failureSentence, fillFirstComplete, fillSentence, pluralS } from './docsText';
-import { leafName } from './docsTree';
+import { SECTION_LABEL, leafName } from './docsTree';
 import { isDocsFailureWord, type DocsNotOk } from './failures';
 
 /** The word a programme read ended in: a docs word, or `no-programme-route`, the server itself having no programme route (a
@@ -183,6 +183,8 @@ export function programmePageOf(loc: DocsPageLocation, tree: DocsTreeOk): Progra
 export const PROGRAMME_LIST_TEXT = {
   /** The small word above the list's heading (D-9362). */
   eyebrow: 'Programme',
+  /** The button beside "… Refresh to list it." (design 4.3, rows 6 and 7). */
+  refresh: 'Refresh',
   /** A group's word and its count (6.1). */
   groupHeading: '{group} {n}',
   /** The count line (6.1): "1 document" for one, by the tree's own plural idiom. */
@@ -329,6 +331,13 @@ export interface ProgrammeFailureView {
   readonly action: ProgrammeAction | null;
   /** The link's address for a `*-link` action; null for `refresh`, `retry` and no action. */
   readonly href: string | null;
+  /** The link's words for a `*-link` action: the target's own name (the ledger's title, the branch, the home project, the
+   *  section's label, the programme's name), since the design words no link; null otherwise. */
+  readonly linkText: string | null;
+  /** `arm`: the sentence and the action are the programme read's own, drawn as they are. `docs`: the read has nothing of its
+   *  own to say (no action, and the sentence is the word's plain one: a client slot, or a word with no row of its own), so
+   *  the reader's ordinary failure view draws it, with the Retry its retry class has. */
+  readonly draw: 'arm' | 'docs';
 }
 
 /** The ledger's own address in the page's view, the programme's slug being the page's path. */
@@ -356,10 +365,25 @@ export function programmeFailureView(
   if (typeof context.project !== 'string') context.project = page.project;
   const branch = typeof context.branch === 'string' ? context.branch : null;
   const branchInView = word === 'no-ledger' && why === 'branch' && branch !== null && branchIsInView(page, branch);
-  const sentence = programmeArmSentence(word, why, view, {
-    ...facts, context, branchInView, name: facts.name ?? programmeNameFromSlug(page.path),
+  const name = facts.name ?? programmeNameFromSlug(page.path);
+  const sentence = programmeArmSentence(word, why, view, { ...facts, context, branchInView, name });
+  const home = typeof facts.context?.project === 'string' ? facts.context.project : null;
+  const linkTextOf = (action: ProgrammeAction | null): string | null => {
+    switch (action) {
+      case 'ledger-link': return docTitle(`${page.path}.md`).title;
+      case 'branch-link': return branch;
+      case 'project-link': return home;
+      case 'programmes-link': return SECTION_LABEL.programs;
+      case 'default-link': return name;
+      case 'refresh':
+      case 'retry':
+      case null: return null;
+    }
+  };
+  const plain = sentence === baseSentence(word, facts);
+  const done = (action: ProgrammeAction | null, href: string | null): ProgrammeFailureView => ({
+    sentence, action, href, linkText: linkTextOf(action), draw: action === null && plain ? 'docs' : 'arm',
   });
-  const done = (action: ProgrammeAction | null, href: string | null): ProgrammeFailureView => ({ sentence, action, href });
   switch (word) {
     case 'no-programme-route':
     case 'ledger-too-large':
@@ -367,7 +391,6 @@ export function programmeFailureView(
     case 'programme-unmeasured':
       return why === 'stat-pin' ? done('ledger-link', ledgerAddress(page)) : done('retry', null);
     case 'programme-elsewhere': {
-      const home = typeof facts.context?.project === 'string' ? facts.context.project : null;
       return home === null || home === page.project
         ? done(null, null)
         : done('project-link', docsPageUrl(docsLocation(page, { kind: 'same-page', project: home, ref: null })));

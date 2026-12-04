@@ -70,6 +70,37 @@ Everything is pure, in `pwa/src/docs/programmeList.ts`, with its cases in `pwa/t
 - **Row 6's ref-in-view arm is decided from the page and the failure's branch**, before any redirect or link, and not
   taken from the caller.
 
+## Task 3.3 and the free half of 3.4: the view, its read and the focus record
+
+- **The view, `ProgrammeListView.tsx` (L4), decides nothing.** It draws, in order, the small "Programme" above the
+  programme's name (an `h1` that takes focus by script), the count line and its notes (the key-documents note with
+  Retry), then each group as an `h2` with its rows. A row that opens is the tree view's `DocLinkRow`, which gains three
+  optional props, all additive: `marks`, `words` (the row's own title and date) and `beforeFollow`. A switched-off row is
+  a `docs-row docs-row-off` with its note, no link and no tab stop. A failure draws what `programmeFailureView` says:
+  the arm's own sentence and its one action, or the reader's ordinary failure view (`draw: 'docs'`) with the Retry its
+  word's class has. The choice between the two, and each link's words, are decided in `programmeList.ts`; the first
+  build of the view decided them itself, and they were moved there in review.
+- **Its read, `useProgrammeRead.ts` (L4).** One read per project, slug, ref and listing answer, so a Refresh or a
+  re-list asks again. An auto-class word is read once more after its wait. A loader with no `programme` asks nothing,
+  and the page is today's directory page.
+- **The screen.** `DocsScreen` draws the list when the page is a path page, its listing is held, `programmePageOf`
+  answers `programme` and the loaders carry `programme`. Rows 6 and 9 join its redirect chain after the slash redirect,
+  each with `others: []`, which is what marks a redirect as a fallback, so the page they land on is reached by wave
+  88's one marker and answers its row in place. Row 6's note is wave 88's own sentence; row 9's is empty, a marker with
+  no line, and the banner draws nothing for it. The body is the loading line while either redirect is pending. A new
+  optional prop, `onProgrammePage`, hands each new answer of `programmePageOf` to whoever asks (the drawer's bar).
+- **No new style and no new mark.** The marks are the tree's `docs-badge`, the notes `docs-note`, the small word
+  `docs-row-note`, and the headings `docs-row-name`, so no new colour needs a contrast measure. `docs.css` is held by
+  another wave, and a new stylesheet would join the contrast suite's closed list; neither was needed.
+- **Words.** "Refresh", the button beside "… Refresh to list it.", joins `PROGRAMME_LIST_TEXT`; Retry is the banner's
+  existing word. A link's words are its target's own name, since the design words no link: the ledger's title, the
+  branch, the home project, the section's label, or the programme's name.
+- **The focus record (§6.4).** A row's plain click writes its address into the current entry through the Docs host,
+  before the follow. Once per mount and per Previous, when the list is drawn, `programmeListFocus` says where focus
+  goes: the recorded row in the drawer (or the heading if the row is gone), the heading on the page, nothing on a fresh
+  visit. The drawer does not take focus back after Previous (measured in `docs-drawer-programme`), so the drawer's
+  component needs no edit for focus; its held half is only the bar's name.
+
 ## Mutation rows
 
 Each row was measured red with its mutant in place and green once the mutant was removed. The counts are the cases
@@ -86,6 +117,9 @@ that went red.
 | W98-M7 | row 6 redirects to the ref already in view | `docs-programme-list` 1 |
 | W98-M8 | `programmeRedirect` ignores `reached` | `docs-programme-list` 1 |
 | W98-M9 | on the page, a record focuses the recorded row | `docs-programme-list` 1 |
+| W98-M10 | the screen's programme redirect carries no `others`, so it is not marked as a fallback | `docs-programme-list-view` 2 (rows 6 and 9: the landing page redirects again) |
+| W98-M11 | `DocsScreen` draws the list for any answer of `programmePageOf`, a folder of notes with no ledger included | `docs-programme-list-view` 7 (the notes-only folder, the template, a name that is not a slug, a deeper path, the bar's answer for a notes-only folder, and two that follow from them) |
+| W98-M12 | `DocsPageLink` calls `beforeFollow` after the follow, so the record lands on the new entry | `docs-drawer-programme` 3 (Previous focuses the row; the record is on the entry left; on the page, Back focuses the heading) |
 | W98-M14 | `clientNames` adds `docs` only when the destructure captured no rename, so a renamed `docs` is never held | `roster-bash` 2 (the F3 shape row and its reader twin) |
 | W98-M15 | the flat-destructure disjunct of `callsTheRead` takes only a renamed `programme` (`programme\s*:`) | `roster-bash` 2 (the F4 shape row and its reader twin) |
 | W98-M16 | the context table places `docs/programmeList.ts` in C5 (a file row added to the C5 cell of the architecture spec's table, for the run only) | `roster-bash` 1 (the case that the list's files are C9) |

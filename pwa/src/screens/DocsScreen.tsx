@@ -31,6 +31,9 @@ import { NO_READER_PLACES, ReaderModeContext, useReaderMode } from '../docs/useR
 import { lazyMountReader, type ReaderDeps } from '../docs/ReaderFrame';
 import { loadReaderImages } from '../docs/reader/images';
 import { DocsPageLink, DocsTreeView } from '../docs/DocsTreeView';
+import { ProgrammeListView } from '../docs/ProgrammeListView';
+import { programmePageOf, programmeRedirect, programmeWordOf, type ProgrammePage } from '../docs/programmeList';
+import { useProgrammeRead, type ProgrammeRead } from '../docs/useProgrammeRead';
 import { FolderPage } from '../docs/FolderPages';
 import { createFetchQueue } from '../docs/fetchQueue';
 import { createExportAssets } from '../docs/export/exportAssets';
@@ -40,7 +43,9 @@ import type { PrintRender } from '../docs/print/preparePrint';
 import { PrintControlContext, usePrint } from '../docs/print/usePrint';
 import { ReaderBarContext, type ReaderBar, type ReaderBarSlot } from '../docs/readerBar';
 import { readerChromeFor } from '../docs/reader/policy';
-import { docsRetryPlan, type DocsAnswer, type DocsLoaders, type DocsNotOk, type DocsWhereLoader } from '../docs/failures';
+import {
+  docsRetryPlan, type DocsAnswer, type DocsLoaders, type DocsNotOk, type DocsProgrammeLoader, type DocsWhereLoader,
+} from '../docs/failures';
 import { docsLocation } from '../docs/docsLinks';
 import { branchFallback, type FallbackAnswer, type FallbackNote, type OtherCarrier, type TreeFacts } from '../docs/branchFallback';
 import { pageAfterVariantEnded } from '../docs/docsLinkBase';
@@ -69,7 +74,7 @@ import '../docs/docs.css';
 
 /** The defaults are module-scope constants (spec 4.3, the `MailScreen` idiom), so their identities are stable across
  *  renders: a new `loaders` would reload every image on the page (`DocsAssetContext`'s contract). */
-const DEFAULT_DOCS_LOADERS: DocsLoaders & DocsWhereLoader = api.docs;
+const DEFAULT_DOCS_LOADERS: DocsLoaders & DocsWhereLoader & DocsProgrammeLoader = api.docs;
 const DEFAULT_DOCS_PARSER: MarkdownParser = (src, o) => docsRunner.parse(src, o);
 const DEFAULT_DOCS_FOLDERS: DocsFolderLoaders = api.docs.folders;
 /** The rich reader's defaults: the runner's render job, the lazily loaded mount, and the page's image loader. The
@@ -97,7 +102,8 @@ type IndexSlot = { s: 'loading' } | { s: 'ok'; answer: DocsProjectsResponse } | 
 /** A replace-navigation the screen owes, and the note the page it lands on shows (`null`: none). */
 interface Redirect {
   readonly href: string; readonly note: string | null;
-  /** Set only by the branch fallback (W88): the other carriers its banner lists. */
+  /** Set by the branch fallback (W88): the other carriers its banner lists; and by the programme list's two redirects (W98), with
+   *  none, so a page one of them lands on is reached by the same one marker (`note.fallback`). Its presence IS the marker. */
   readonly others?: readonly OtherCarrier[];
   readonly capped?: boolean;
   /** Set only by the branch fallback (W90): its note, which the landing page hands back to the decision. */
@@ -245,9 +251,39 @@ function isLeafPage(page: DocsPageLocation, tree: DocsTreeOk): boolean {
     && docsPathKind(tree, page.section, page.path, page.ref === null ? 'default' : 'ref').kind === 'leaf';
 }
 
+/** A number for each listing answer the visit has held, in the order they were first seen: the programme read's key holds it, so a
+ *  new answer (a Refresh, a re-list) is a new read and the same answer never is. An answer is an object the visit replaces, never
+ *  mutates, so its identity is its number. */
+const answerNumbers = new WeakMap<object, number>();
+let answersSeen = 0;
+function answerKeyOf(slot: TreeSlot | null): string {
+  if (slot?.s !== 'ok') return '';
+  let n = answerNumbers.get(slot.answer);
+  if (n === undefined) { answersSeen += 1; n = answersSeen; answerNumbers.set(slot.answer, n); }
+  return String(n);
+}
+
+/** The programme list's redirect (design 4.3, rows 6 and 9), as the screen's `Redirect`: `programmeRedirect` decides it, from the
+ *  failed read's word, `why` and context, and says nothing once the page was reached by a redirect (`reached`: the ONE marker,
+ *  `note.fallback` at this address). Row 6's note is wave 88's own sentence; row 9's is empty (a marker, no line). Both carry
+ *  `others: []`, which is what marks a redirect as a fallback (`targetFallback`), so the page they land on is final. */
+function programmeMove(page: PathPage, read: ProgrammeRead, reached: boolean): Redirect | null {
+  const state = read.state;
+  if (state === null || state.s === 'loading' || state.s === 'ok') return null;
+  const body = state.s === 'failed' ? state.body : null;
+  const move = programmeRedirect(programmeWordOf(state), body?.why, body ?? {}, page, reached);
+  if (move === null) return null;
+  const branch = body?.branch;
+  const note = move.note === 'not-on-default' && typeof branch === 'string'
+    ? fallbackNoteText({ kind: 'not-on-default', branch }) : '';
+  return { href: move.href, note, others: NO_OTHERS, capped: false };
+}
+
+type PathPage = DocsPageLocation & { kind: 'path' };
+
 export function DocsScreen(p: {
-  /** `loaders` may carry a `where` (the default does); one that does not asks no lookup and shows today's view. */
-  path: string; search: string; loaders?: DocsLoaders & Partial<DocsWhereLoader>; parser?: MarkdownParser;
+  /** `loaders` may carry a `where` and a `programme` (the default does); one that does not asks no such read and shows today's view. */
+  path: string; search: string; loaders?: DocsLoaders & Partial<DocsWhereLoader> & Partial<DocsProgrammeLoader>; parser?: MarkdownParser;
   /** The rich reader's deps. Absent: the default where this browser has a `Worker`, else none. `null`: none. */
   reader?: ReaderDeps | null;
   /** The outside folders' loaders (X2 P2.4): the labels read the index makes and every folder page's reads. */
@@ -263,6 +299,10 @@ export function DocsScreen(p: {
    *  the host's incoming fragment again, by the same path it honours it on mount, so the document stepped back to opens at the
    *  place its entry holds. Absent (the page): never, as before. */
   arrival?: number;
+  /** Called with `programmePageOf`'s answer for the page shown, at each new one (W98, design 4.2): `null` when the page is no path
+   *  page or its listing is not held; otherwise the programme (with its name) or the reason it is the ordinary directory page. The
+   *  drawer hands it to its bar's `drawerTitle`. Absent: nobody asks. */
+  onProgrammePage?: (answer: ProgrammePage | null) => void;
 }): ReactNode {
   const {
     path, search, loaders = DEFAULT_DOCS_LOADERS, parser = DEFAULT_DOCS_PARSER, surface = 'page', arrival,
@@ -468,6 +508,17 @@ export function DocsScreen(p: {
 
   // Every redirect is a replace (M4.R4): canonicalisation, the slash the tree decides, the owner of a worktree.
   const tree = treeOf(visit.tree);
+  // The programme list (W98, design 4.2): the listing decides whether a one-segment directory page of `programs` is a programme
+  // (`programmePageOf`), and only then is its read asked. A loader with no `programme` asks none (`state` is `null`) and the page
+  // is today's directory page.
+  const pathPage = page !== null && page.kind === 'path' ? page : null;
+  const programmePage: ProgrammePage | null = pathPage !== null && tree !== null ? programmePageOf(pathPage, tree) : null;
+  const programmeSlug = programmePage?.kind === 'programme' ? programmePage.slug : null;
+  const programmeRead = useProgrammeRead(pathPage, programmeSlug, loaders, answerKeyOf(visit.tree));
+  const programmePageKey = programmePage === null ? '' : JSON.stringify(programmePage);
+  const onProgrammePage = useRef(p.onProgrammePage);
+  onProgrammePage.current = p.onProgrammePage;
+  useEffect(() => { onProgrammePage.current?.(programmePage); }, [programmePageKey]); // eslint-disable-line react-hooks/exhaustive-deps -- `programmePageKey` is the answer
   const printRender = useMemo<PrintRender>(() => (reader === null ? DEFAULT_PRINT_RENDER : (src, o) => reader.render(src, o)), [reader]);
   const printControl = usePrint({ source: printSource, page, tree, visit, render: printRender, assets: exportAssets, loaders });
   // Fetch from origin on a page with no listing has no chip to show it: its state is said under the button, and a
@@ -507,13 +558,19 @@ export function DocsScreen(p: {
   const askWhere = whereSlot.ask;
   useEffect(() => { if (fb.answer === 'ask') askWhere(); }, [fb.answer, here, askWhere]);
   const slash = page !== null && tree !== null ? slashRedirect(page, tree) : null;
+  // The programme list's own redirect (rows 6 and 9 of design 4.3): after the slash, which a programme page never takes; it needs a
+  // held listing, which an owner redirect never has. `reached` is the one marker: the screen's own fallback note at this address.
+  const programmeRedirectNow = pathPage !== null && programmeSlug !== null
+    ? programmeMove(pathPage, programmeRead, note?.fallback === true && note.at === here) : null;
   let redirect: Redirect | null = null;
   if (parsed.ok && parsed.canonical !== here) redirect = { href: parsed.canonical, note: null };
   else if (refRedirect !== null) redirect = refRedirect;
   else if (slash !== null) redirect = slash;
+  else if (programmeRedirectNow !== null) redirect = programmeRedirectNow;
   else if (!looped) redirect = owned;
   const viaOwner = redirect !== null && redirect === owned;
   const viaRef = redirect !== null && redirect === refRedirect;
+  const viaProgramme = redirect !== null && redirect === programmeRedirectNow;
   const target = redirect?.href ?? null;
   const targetNote = redirect?.note ?? (slash !== null && redirect === slash && note?.at === here ? note.text : null);
   // A fallback's note keeps its flag and its carriers through a slash redirect that carries it on (the page it lands on stays final).
@@ -574,14 +631,21 @@ export function DocsScreen(p: {
     else body = <DocsFailureView answer={index} onRetry={() => { setIndex(null); }} />;
   } else {
     const slot = visit.tree;
-    if (slot === null || slot.s === 'loading' || viaRef || (waitingSettings && failure?.failure === 'unresolved-ref')) {
+    if (slot === null || slot.s === 'loading' || viaRef || viaProgramme || (waitingSettings && failure?.failure === 'unresolved-ref')) {
       body = <p className="docs-loading">{DOCS_VIEW_TEXT.loading}</p>;
     } else if (slot.s === 'ok') {
       const t = slot.answer.tree;
       const leaf = isLeafPage(page, t);
       body = leaf && page.kind === 'path'
         ? <DocsLeaf visit={visit} tree={t} page={page} parser={parser} reader={plainAt === here ? null : trackerReader} onLeafImage={setLeafImage} />
-        : <DocsTreeView tree={t} page={page} />;
+        : pathPage !== null && programmePage?.kind === 'programme' && programmeRead.state !== null
+          ? (
+            <ProgrammeListView
+              page={pathPage} programme={programmePage} read={{ state: programmeRead.state, retry: programmeRead.retry }}
+              surface={inDrawer ? 'drawer' : 'page'} arrival={arrival} refresh={visit.refreshManual}
+            />
+          )
+          : <DocsTreeView tree={t} page={page} />;
     } else if (isOwnedElsewhere(slot) && typeof slot.body.owner === 'string' && !looped) {
       body = <p className="docs-loading">{fillSentence(DOCS_VIEW_TEXT.redirecting, { owner: slot.body.owner })}</p>;
     } else {
@@ -657,7 +721,8 @@ export function DocsScreen(p: {
               />
             </PrintControlContext>
           )}
-          {note?.at === here && (
+          {/* A note with no words and no carriers is only the marker (the programme list's row 9): nothing is drawn for it. */}
+          {note?.at === here && (note.text !== '' || note.others.length > 0) && (
             <p className="docs-note docs-redirect-note" role="status">
               {note.text}
               {note.others.length > 0 && (

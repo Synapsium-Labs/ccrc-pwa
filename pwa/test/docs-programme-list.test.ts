@@ -8,6 +8,7 @@ import {
 } from '../../shared/docs';
 import { createApi } from '../src/lib/api';
 import { DOCS_FAILURE_SENTENCE } from '../src/docs/docsText';
+import { SECTION_LABEL } from '../src/docs/docsTree';
 import type { DocsNotOk } from '../src/docs/failures';
 import {
   PROGRAMME_FOCUS_KEY, PROGRAMME_LIST_TEXT, PROGRAMME_NO_RECORD_SENTENCE, PROGRAMME_NO_ROUTE_SENTENCE, programmeArmSentence,
@@ -467,6 +468,7 @@ describe('programmeGroupHeading: the group word and its count', () => {
 describe('PROGRAMME_LIST_TEXT: every word of the list, in one table', () => {
   it('holds the design\'s words exactly', () => {
     expect(PROGRAMME_LIST_TEXT.eyebrow).toBe('Programme');
+    expect(PROGRAMME_LIST_TEXT.refresh).toBe('Refresh');
     expect(PROGRAMME_LIST_TEXT.marks.key).toBe('Key');
     expect(PROGRAMME_LIST_TEXT.marks.notOnDefault).toBe('not on the default branch');
     expect(PROGRAMME_LIST_TEXT.marks.onBranch).toBe('on {branch}');
@@ -482,53 +484,63 @@ describe('programmeFailureView: each row of section 4.3, in both views', () => {
   const LEDGER_P = '/docs/demo/programs/slug-a.md';
   const LEDGER_R = '/docs/demo/programs/slug-a.md?ref=ws/a';
   const DEFAULT_HAS_S = "The default branch has this programme's ledger; this branch does not.";
+  /** The ledger link's words: the ledger's own title, as the reader draws a file name. */
+  const LEDGER_T = 'slug a';
+  const ARM = { draw: 'arm' } as const;
 
   it('row 3: a stat pin links the ledger, at the view that asked', () => {
     const sentence = programmeArmSentence('programme-unmeasured', 'stat-pin', 'ref');
     expect(programmeFailureView('programme-unmeasured', 'stat-pin', 'ref', {}, R))
-      .toEqual({ sentence, action: 'ledger-link', href: LEDGER_R });
+      .toEqual({ sentence, action: 'ledger-link', href: LEDGER_R, linkText: LEDGER_T, ...ARM });
     expect(programmeFailureView('programme-unmeasured', 'stat-pin', 'default', {}, P))
-      .toEqual({ sentence, action: 'ledger-link', href: LEDGER_P });
+      .toEqual({ sentence, action: 'ledger-link', href: LEDGER_P, linkText: LEDGER_T, ...ARM });
   });
 
   it('row 4: a listed ledger that opens nothing has a sentence and no action', () => {
     expect(programmeFailureView('no-ledger', 'opens-none', 'ref', { context: { reason: 'symlink' } }, R)).toEqual({
       sentence: 'This branch lists the ledger, but it cannot be opened here (symlink).', action: null, href: null,
+      linkText: null, ...ARM,
     });
   });
 
-  it('row 5: the default branch has the ledger: a link to the default view', () => {
-    expect(programmeFailureView('no-ledger', 'default-has', 'ref', {}, R))
-      .toEqual({ sentence: DEFAULT_HAS_S, action: 'default-link', href: '/docs/demo/programs/slug-a/' });
+  it('row 5: the default branch has the ledger: a link to the default view, worded by the programme\'s name', () => {
+    expect(programmeFailureView('no-ledger', 'default-has', 'ref', {}, R)).toEqual({
+      sentence: DEFAULT_HAS_S, action: 'default-link', href: '/docs/demo/programs/slug-a/', linkText: 'Slug a', ...ARM,
+    });
   });
 
   it('row 6: a branch other than the one in view, reached by a redirect, links the same address at that branch', () => {
     expect(programmeFailureView('no-ledger', 'branch', 'default', { context: { branch: 'ws/b' } }, P)).toEqual({
       sentence: "ws/b has this programme's ledger.", action: 'branch-link', href: '/docs/demo/programs/slug-a/?ref=ws/b',
+      linkText: 'ws/b', ...ARM,
     });
     expect(programmeFailureView('no-ledger', 'branch', 'ref', { context: { branch: 'ws/b' } }, R)).toEqual({
       sentence: "ws/b has this programme's ledger.", action: 'branch-link', href: '/docs/demo/programs/slug-a/?ref=ws/b',
+      linkText: 'ws/b', ...ARM,
     });
   });
 
   it('row 6: when the branch is the ref already in view, Refresh comes first, with no link to the same page', () => {
     expect(programmeFailureView('no-ledger', 'branch', 'ref', { context: { branch: 'ws/a' } }, R)).toEqual({
-      sentence: 'This branch has the ledger now. Refresh to list it.', action: 'refresh', href: null,
+      sentence: 'This branch has the ledger now. Refresh to list it.', action: 'refresh', href: null, linkText: null, ...ARM,
     });
   });
 
   it('row 7: the default view refreshes; a branch view links the default view and has no Refresh', () => {
     expect(programmeFailureView('no-ledger', 'default-carries', 'default', {}, P)).toEqual({
       sentence: 'The default branch has this ledger now. Refresh to list it.', action: 'refresh', href: null,
+      linkText: null, ...ARM,
     });
-    expect(programmeFailureView('no-ledger', 'default-carries', 'ref', {}, R))
-      .toEqual({ sentence: DEFAULT_HAS_S, action: 'default-link', href: '/docs/demo/programs/slug-a/' });
+    expect(programmeFailureView('no-ledger', 'default-carries', 'ref', {}, R)).toEqual({
+      sentence: DEFAULT_HAS_S, action: 'default-link', href: '/docs/demo/programs/slug-a/', linkText: 'Slug a', ...ARM,
+    });
   });
 
   it('rows 8 and 12: a lookup or the store that could not be measured offers Retry', () => {
     for (const why of ['cut', 'git-timeout', 'facts']) {
       expect(programmeFailureView('programme-unmeasured', why, 'default', {}, P), why).toEqual({
         sentence: programmeArmSentence('programme-unmeasured', why, 'default'), action: 'retry', href: null,
+        linkText: null, ...ARM,
       });
     }
   });
@@ -536,39 +548,45 @@ describe('programmeFailureView: each row of section 4.3, in both views', () => {
   it('row 9: a programme that lives in another project links that project\'s address, with no ref', () => {
     expect(programmeFailureView('programme-elsewhere', undefined, 'ref', { context: { project: 'project-b' } }, R)).toEqual({
       sentence: 'This programme lives in project-b.', action: 'project-link', href: '/docs/project-b/programs/slug-a/',
+      linkText: 'project-b', ...ARM,
     });
   });
 
   it('row 10: no ledger anywhere is named by the programme, with no action', () => {
     expect(programmeFailureView('no-ledger', 'none', 'default', {}, P)).toEqual({
       sentence: 'Slug a has no ledger on the default branch yet, and no branch has one.', action: null, href: null,
+      linkText: null, ...ARM,
     });
   });
 
-  it('row 11: no such programme names the page\'s own project and links its programmes section', () => {
+  it('row 11: no such programme names the page\'s own project and links its programmes section, by its label', () => {
     expect(programmeFailureView('no-such-programme', undefined, 'default', {}, P)).toEqual({
       sentence: 'No programme by this name in demo.', action: 'programmes-link', href: '/docs/demo/programs',
+      linkText: SECTION_LABEL.programs, ...ARM,
     });
   });
 
   it('5.3 and 5.6: a server with no programme route and a ledger too large link the ledger', () => {
-    expect(programmeFailureView('no-programme-route', undefined, 'default', {}, P))
-      .toEqual({ sentence: PROGRAMME_NO_ROUTE_SENTENCE, action: 'ledger-link', href: LEDGER_P });
+    expect(programmeFailureView('no-programme-route', undefined, 'default', {}, P)).toEqual({
+      sentence: PROGRAMME_NO_ROUTE_SENTENCE, action: 'ledger-link', href: LEDGER_P, linkText: LEDGER_T, ...ARM,
+    });
     expect(programmeFailureView('ledger-too-large', undefined, 'ref', { context: { size: 3145728 } }, R)).toEqual({
       sentence: "This programme's ledger is larger than Docs reads for a list (3072 KiB). Open the ledger itself.",
-      action: 'ledger-link', href: LEDGER_R,
+      action: 'ledger-link', href: LEDGER_R, linkText: LEDGER_T, ...ARM,
     });
   });
 
-  it('any other word reads its base sentence with no action of its own', () => {
-    expect(programmeFailureView('bad-programme', undefined, 'default', {}, P))
-      .toEqual({ sentence: DOCS_FAILURE_SENTENCE['bad-programme'], action: null, href: null });
-    expect(programmeFailureView('docs-busy', undefined, 'default', {}, P).action).toBeNull();
+  it('any other word reads its base sentence with no action of its own, and the ordinary failure view draws it', () => {
+    expect(programmeFailureView('bad-programme', undefined, 'default', {}, P)).toEqual({
+      sentence: DOCS_FAILURE_SENTENCE['bad-programme'], action: null, href: null, linkText: null, draw: 'docs',
+    });
+    expect(programmeFailureView('docs-busy', undefined, 'default', {}, P)).toMatchObject({ action: null, draw: 'docs' });
+    expect(programmeFailureView('link-failed', undefined, 'ref', {}, R)).toMatchObject({ action: null, draw: 'docs' });
   });
 
-  it('a branch that cannot be a link (not a bare ref) is named and not linked', () => {
+  it('a branch that cannot be a link (not a bare ref) is named and not linked, in the arm\'s own words', () => {
     expect(programmeFailureView('no-ledger', 'branch', 'default', { context: { branch: 'refs/tags/v1' } }, P)).toEqual({
-      sentence: "refs/tags/v1 has this programme's ledger.", action: null, href: null,
+      sentence: "refs/tags/v1 has this programme's ledger.", action: null, href: null, linkText: null, ...ARM,
     });
   });
 });
