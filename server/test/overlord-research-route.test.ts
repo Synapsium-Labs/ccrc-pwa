@@ -139,9 +139,12 @@ async function rig(o: RigOpts = {}): Promise<Rig> {
     const gateFactory = vi.spyOn(gateModule, 'overlordGateRun').mockReturnValue(gate);
     try {
       const base = testDeps(mkTmp('ccrc-research-server-'));
-      app = await buildServer({ ...base, mailToken: TOKEN, coord: s, operatorModel: store }, undefined, {
-        currentFleetListing: () => ({ sessions: [], listedAt: NOW }), stop: () => {}, serverCapsSettled: async () => {},
-      } as FleetWatcher);
+      const watcher: Pick<FleetWatcher, 'currentFleetListing' | 'stop' | 'serverCapsSettled'> = {
+        currentFleetListing: () => ({ sessions: [], listedAt: NOW }),
+        stop: () => {},
+        serverCapsSettled: async () => {},
+      };
+      app = await buildServer({ ...base, mailToken: TOKEN, coord: s, operatorModel: store }, undefined, watcher as FleetWatcher);
     } finally { gateFactory.mockRestore(); }
   } else {
     app = Fastify({ logger: false });
