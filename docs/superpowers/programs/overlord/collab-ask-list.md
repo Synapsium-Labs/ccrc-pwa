@@ -133,9 +133,10 @@ Each of these is a mechanical conflict. Whoever lands second keeps both sides.
 - `server/test/mail-routes.test.ts`: #4211 (and #4212) add an admit at the same end of the census chain and the same
   message tail. Keep every admit, end the last with the comma, and join the tails.
 - `server/src/coord/overlordRoutes.ts`: #4219 moves `raiseForeignMarker` (see above).
-- `server/test/continuity-generations-store.test.ts`: run 4888's row would append at the same end of the lane list.
-- `server/test/ccrc-api-closed.test.ts`: held by run 4865 (#4211); this branch changes only the release arm's expected
-  body.
+- `server/test/continuity-generations-store.test.ts` (run 4888's consent): #4232 appends `flows-engine` at the same two
+  lists. Keep both rows in landing order; if this branch lands second, its comment names both rows.
+- `server/test/ccrc-api-closed.test.ts` (run 4865's consent): #4211 changes the file near its end, far from this
+  branch's one hunk, the release arm's expected body.
 
 ## Slips
 
