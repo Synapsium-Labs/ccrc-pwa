@@ -295,6 +295,8 @@ export const NOT_BINDING_SITES: readonly NotBindingSite[] = [
     why: "the start lane's went-live observation (`autoStartRecordOf`, D-9312): the designation's bound session against the lane row's last seen live session; the two designation-fact columns, no run is read" },
   { file: 'server/src/coord/overlordAutoStart.ts', text: 'f.binding.sessionId === own',
     why: "the same observation clears a stop only when the new live binding is the lane's own attempt (`autoStartRecordOf`, C86): the designation's bound session against the lane row's attempt, no run is read" },
+  { file: 'server/src/coord/overlordAutoStart.ts', text: 'f.binding.sessionId === liveSessionId',
+    why: "the start lane's early death (`autoStartRecordOf`, C86, review 4891 F3): the designation's bound session against the lane row's last seen live session, so only that body's death counts; the two designation-fact columns, no run is read" },
   { file: 'server/src/coord/invariants.ts', text: 'binding.sessionId === l.id',
     why: "I5's walk of the kept designation line and the window's designation lines (the invariant monitor, Overlord W1 sequence B2): a retire ends the binding it names, the sequence's own lines, no run is read" },
   { file: 'server/src/coord/invariants.ts', text: 'j.binding.sessionId !== db.binding.sessionId',
