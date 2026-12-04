@@ -13,7 +13,8 @@ again are its sub-deciders. The lane runs as one shadow arm of the renewal lane:
 **Architecture:** The create's steps (the facts a start reads, the create after the pending row, the pending deadline)
 leave `overlordRoutes.ts`'s closure for one module the doors and the lane share, `overlordStartSteps.ts` (L4, C5),
 with characterization tests first. `overlordDesignation.ts#createSteps` is exported, so the lane decides through the
-designate door's own steps. The decider and its sub-deciders join `overlordAutoStart.ts` (L1, C3). Migration 157
+designate door's own steps. The decider and its sub-deciders join `overlordAutoStart.ts` (L1, C3). One migration
+(positional: 156 on this branch, renumbered by whoever lands later)
 adds the lane's columns to `overlord_autostart`; its one writer, `overlordAutoStartStore.ts`, gains the pass's
 record. The renewal lane's port (`OverlordLanePort`) gains one method, `startPass`, which the generations sweep calls
 once a pass on the coordination serialiser.
@@ -39,8 +40,9 @@ file, flag or output.
   shadow arm asks at most once a minute, and records when it last asked (open choice 1).
 - **The counts live in the row.** It holds the failed-start times, the restart and rebind times, the next try, the
   digest, the went-live mark and the last Try again consumed. A server restart resumes them.
-- **Migration 157.** `main` ends at 155, and the name-pool run (#4211) plans 156. #3952 holds a positional slot
-  too, so whoever lands later renumbers by position.
+- **The next positional migration.** `main` ends at 155, and the name-pool run (#4211) plans 156. #3952 holds a
+  positional slot too. The array is positional, so this branch writes 156 (157 or later once one of those lands
+  first), and whoever lands later renumbers by position.
 
 ## What the code says, measured at `ee9b514c9f`
 
@@ -90,7 +92,7 @@ file, flag or output.
 | `server/src/coord/overlordAutoStartStore.ts` | L3 | C3 | `recordStartPassInTx`, `consumeTryAgainInTx` (built, not wired: open choice 2) |
 | `server/src/coord/overlordConsentStore.ts` | L3 | C5 | `autoStartRowRead` reads the new columns; `clearTryAgainInTx`, called only by the start lane's store; review 4869 A2's header comment |
 | `server/src/coord/overlordConsent.ts` | L1 | C5 | `AutoStartRowSeen` gains the columns; review 4869 A2's comment |
-| `server/src/coord/schema.ts` | L3 | C5 | Migration 157; review 4869 A8's comment |
+| `server/src/coord/schema.ts` | L3 | C5 | The next positional migration (156 here); review 4869 A8's comment |
 | `server/src/coord/store.ts` | L3 | C5 | Thin delegations (`autoStartRow`, `recordStartPass`) |
 | `server/src/continuity/renewalActs.ts` | L2 | C3 | `OverlordLanePort.startPass` |
 | `server/src/watch.ts` | L4 | — | One call of `lane.startPass()` per pass |
@@ -102,7 +104,8 @@ file, flag or output.
 ## The migration
 
 One entry at the next free positional slot. `main` `ee9b514c9f` ends at 155. The name-pool run (#4211) plans 156, and
-#3952 holds a positional entry too, so this plan writes 157. Whoever lands later merges `main` and renumbers by
+#3952 holds a positional entry too. A positional array has no gap, so this branch writes 156, and the number is 157 or
+later once either lands first (the go's "157 by position"). Whoever lands later merges `main` and renumbers by
 position, re-measuring with `git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'`.
 
 ```sql
@@ -256,13 +259,13 @@ then commit. Suites run as `ccrc test -- ./node_modules/.bin/vitest run --maxWor
   consent read moved after sign-in; `unmeasured` body folded into `restart`; the row's class used on a row never
   designated.
 
-### Task 7: Migration 157 and the row's reader
+### Task 7: The migration and the row's reader
 
 **Files:** `schema.ts`; `overlordConsent.ts#AutoStartRowSeen`; `overlordConsentStore.ts#autoStartRowRead`; tests
 `coord-db.test.ts`, `overlord-autostart-store.test.ts`, `overlord-consent-store.test.ts`.
 
 - [ ] Tests: the version count rises by one. A database at 155 with a PR 1 row migrates and reads "nothing counted".
-  A database at 154, the `face_names` one (#4161), migrates through 155 to 157 and has both consent tables and the
+  A database at 154, the `face_names` one (#4161), migrates through 155 to the new head and has both consent tables and the
   new columns (review 4869 A9). Each malformed column reads `unreadable`, naming it.
 - [ ] Red, build, green. Mutation row: one column's malformed arm removed.
 - [ ] Review 4869 A8: migration 154's comment no longer predicts 155's number.
@@ -359,18 +362,19 @@ lint ratchet is never run.
 
 ## Deviations found
 
-### Departures, by slug
+### Departures
 
-The coordinator issues the numbers at the go; each is defined here by its slug until then.
+The coordinator issued D-9309 to D-9313 at the go (call 3257), one per slug.
 
-- **autostart-signin-without-request**: row 1 under the lane reads sign-in's state without a request (`armed`,
-  `off`, `insecure-origin`). "Signed in" needs a person, and the person was signed in at the consent's confirm.
-- **autostart-unreadable-row-holds**: an `overlord_autostart` row with a malformed count column reads
+- **D-9309** (autostart-signin-without-request): row 1 under the lane reads sign-in's state without a request
+  (`armed`, `off`, `insecure-origin`). "Signed in" needs a person, and the person was signed in at the consent's
+  confirm.
+- **D-9310** (autostart-unreadable-row-holds): an `overlord_autostart` row with a malformed count column reads
   `unreadable`, and the verdict answers `unmeasured` (no act), never a fresh count. A fresh count would let a lane
   that keeps failing loop.
-- **autostart-shadow-probe**: the shadow arm asks the pool-answer probe (open choice 1), a read, in a PR that acts
-  on nothing.
-- **autostart-went-live-observed**: the went-live mark is the lane's own observation of a new live binding
+- **D-9311** (autostart-shadow-probe): the shadow arm asks the pool-answer probe (open choice 1), a read, in a PR
+  that acts on nothing.
+- **D-9312** (autostart-went-live-observed): the went-live mark is the lane's own observation of a new live binding
   (open choice 5), not a write by the settle step, so `overlord_autostart` keeps its one writer.
-- **autostart-try-again-unwired**: Try again's consumption is built and tested here and called from PR 3
+- **D-9313** (autostart-try-again-unwired): Try again's consumption is built and tested here and called from PR 3
   (open choice 2).
