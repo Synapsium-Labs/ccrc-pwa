@@ -357,7 +357,10 @@ function sendDispatchOutcome(reply: FastifyReply, r: DispatchOutcome) {
       // not narrow a distinction it received, and this field distinguishes by
       // PRESENCE. Its own spread rather than a member of `extra`, whose value
       // type is `number` and must stay so: `by` is the project's NAME.
+      // Collaboration spec section 5.3: `cap-concurrency`'s adaptive fields, PRESENT together exactly when a live effective
+      // cap set the limit. Spread for the same reason as `by`: they distinguish by presence, and neither is a number.
       return reply.code(409).send({ ok: false, refused: r.code, ...extra,
+        ...(r.source === undefined ? {} : { source: r.source }), ...(r.signals === undefined ? {} : { signals: r.signals }),
         ...(r.by === undefined ? {} : { by: r.by }),
         ...(r.detail === undefined ? {} : { detail: r.detail }),
         ...(r.key === undefined ? {} : { key: r.key }), ...(r.holder === undefined ? {} : { holder: r.holder }) });
