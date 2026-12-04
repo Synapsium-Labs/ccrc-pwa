@@ -88,7 +88,9 @@ Everything is pure, in `pwa/src/docs/programmeList.ts`, with its cases in `pwa/t
   each with `others: []`, which is what marks a redirect as a fallback, so the page they land on is reached by wave
   88's one marker and answers its row in place. Row 6's note is wave 88's own sentence; row 9's is empty, a marker with
   no line, and the banner draws nothing for it. The body is the loading line while either redirect is pending. A new
-  optional prop, `onProgrammePage`, hands each new answer of `programmePageOf` to whoever asks (the drawer's bar).
+  optional prop, `onProgrammePage`, hands each answer of `programmePageOf` to whoever asks (the drawer's bar), with the
+  address it is for. It is called again whenever the address or the answer changes, so a move that changes only the
+  ref, with the same answer, still reaches the drawer. Wave 93 asked for this in its reply to the first packet.
 - **No new style and no new mark.** The marks are the tree's `docs-badge`, the notes `docs-note`, the small word
   `docs-row-note`, and the headings `docs-row-name`, so no new colour needs a contrast measure. `docs.css` is held by
   another wave, and a new stylesheet would join the contrast suite's closed list; neither was needed.
@@ -120,6 +122,7 @@ that went red.
 | W98-M10 | the screen's programme redirect carries no `others`, so it is not marked as a fallback | `docs-programme-list-view` 2 (rows 6 and 9: the landing page redirects again) |
 | W98-M11 | `DocsScreen` draws the list for any answer of `programmePageOf`, a folder of notes with no ledger included | `docs-programme-list-view` 7 (the notes-only folder, the template, a name that is not a slug, a deeper path, the bar's answer for a notes-only folder, and two that follow from them) |
 | W98-M12 | `DocsPageLink` calls `beforeFollow` after the follow, so the record lands on the new entry | `docs-drawer-programme` 3 (Previous focuses the row; the record is on the entry left; on the page, Back focuses the heading) |
+| W98-M17 | `onProgrammePage` is called only when the answer changes, not the address | `docs-programme-list-view` 1 (a move to another ref and back, each with the same answer, reaches the asker with each address) |
 | W98-M14 | `clientNames` adds `docs` only when the destructure captured no rename, so a renamed `docs` is never held | `roster-bash` 2 (the F3 shape row and its reader twin) |
 | W98-M15 | the flat-destructure disjunct of `callsTheRead` takes only a renamed `programme` (`programme\s*:`) | `roster-bash` 2 (the F4 shape row and its reader twin) |
 | W98-M16 | the context table places `docs/programmeList.ts` in C5 (a file row added to the C5 cell of the architecture spec's table, for the run only) | `roster-bash` 1 (the case that the list's files are C9) |

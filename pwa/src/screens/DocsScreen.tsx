@@ -301,8 +301,10 @@ export function DocsScreen(p: {
   arrival?: number;
   /** Called with `programmePageOf`'s answer for the page shown, at each new one (W98, design 4.2): `null` when the page is no path
    *  page or its listing is not held; otherwise the programme (with its name) or the reason it is the ordinary directory page. The
-   *  drawer hands it to its bar's `drawerTitle`. Absent: nobody asks. */
-  onProgrammePage?: (answer: ProgrammePage | null) => void;
+   *  drawer hands it to its bar's `drawerTitle`. `at` is the address it is for (the screen's `path + search`), and the call is made
+   *  again whenever the address or the answer changes, so a ref-only move with the same answer still names its new address.
+   *  Absent: nobody asks. */
+  onProgrammePage?: (answer: ProgrammePage | null, at: string) => void;
 }): ReactNode {
   const {
     path, search, loaders = DEFAULT_DOCS_LOADERS, parser = DEFAULT_DOCS_PARSER, surface = 'page', arrival,
@@ -515,10 +517,12 @@ export function DocsScreen(p: {
   const programmePage: ProgrammePage | null = pathPage !== null && tree !== null ? programmePageOf(pathPage, tree) : null;
   const programmeSlug = programmePage?.kind === 'programme' ? programmePage.slug : null;
   const programmeRead = useProgrammeRead(pathPage, programmeSlug, loaders, answerKeyOf(visit.tree));
-  const programmePageKey = programmePage === null ? '' : JSON.stringify(programmePage);
+  // Keyed by the address and the answer: a move that keeps the answer (a ref-only move between two programme pages of one
+  // classification) still tells the listener which address the answer is now for.
+  const programmePageKey = JSON.stringify([here, programmePage]);
   const onProgrammePage = useRef(p.onProgrammePage);
   onProgrammePage.current = p.onProgrammePage;
-  useEffect(() => { onProgrammePage.current?.(programmePage); }, [programmePageKey]); // eslint-disable-line react-hooks/exhaustive-deps -- `programmePageKey` is the answer
+  useEffect(() => { onProgrammePage.current?.(programmePage, here); }, [programmePageKey]); // eslint-disable-line react-hooks/exhaustive-deps -- `programmePageKey` is the address and the answer
   const printRender = useMemo<PrintRender>(() => (reader === null ? DEFAULT_PRINT_RENDER : (src, o) => reader.render(src, o)), [reader]);
   const printControl = usePrint({ source: printSource, page, tree, visit, render: printRender, assets: exportAssets, loaders });
   // Fetch from origin on a page with no listing has no chip to show it: its state is said under the button, and a

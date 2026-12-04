@@ -80,12 +80,16 @@ function world(
   return { ...f, programme, all: { ...f.loaders, programme }, pages: [] };
 }
 
-function Routed(p: { readonly loaders: Loaders; readonly pages?: (ProgrammePage | null)[] }): ReactNode {
+function Routed(p: {
+  readonly loaders: Loaders; readonly pages?: (ProgrammePage | null)[];
+  /** The address each answer was handed for, beside `pages`. */
+  readonly ats?: string[];
+}): ReactNode {
   const { path, search } = useLocation();
   return (
     <DocsScreen
       path={path} search={search} loaders={p.loaders} parser={parser} reader={null} readSettings={SETTINGS}
-      onProgrammePage={p.pages === undefined ? undefined : (a) => { p.pages!.push(a); }}
+      onProgrammePage={p.pages === undefined ? undefined : (a, at) => { p.pages!.push(a); p.ats?.push(at); }}
     />
   );
 }
@@ -546,5 +550,23 @@ describe('onProgrammePage: the answer the drawer hands its bar', () => {
     const n = w.pages.length;
     await act(async () => { await new Promise<void>((r) => { setTimeout(r, 10); }); });
     expect(w.pages.length).toBe(n);
+  });
+
+  it('names the address it is for, and is called again for a ref-only move that keeps the same answer', async () => {
+    const w = world(WITH_LEDGER, answerOk());
+    const ats: string[] = [];
+    navigate(LIST);
+    render(<Routed loaders={w.all} pages={w.pages} ats={ats} />);
+    await screen.findByRole('heading', { level: 1 });
+    expect(ats.at(-1)).toBe(LIST);
+    const before = w.pages.length;
+    act(() => { navigate(`${LIST}?ref=ws/b`); });
+    await waitFor(() => expect(ats.at(-1)).toBe(`${LIST}?ref=ws/b`));
+    expect(w.pages.length).toBeGreaterThan(before);
+    expect(w.pages.at(-1)).toEqual({ kind: 'programme', slug: 'slug-a', name: 'Slug a' });
+    // Back to an address whose listing the visit already holds: the answer may never pass through null on the way.
+    act(() => { navigate(LIST); });
+    await waitFor(() => expect(ats.at(-1)).toBe(LIST));
+    expect(w.pages.at(-1)).toEqual({ kind: 'programme', slug: 'slug-a', name: 'Slug a' });
   });
 });
