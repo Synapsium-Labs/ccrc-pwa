@@ -67,7 +67,7 @@ stall pass already reads them, and the test wrapper's wait files. Nothing reads 
 | Lane cadences live in one table | `server/src/laneSchedule.ts` | One new row, `adaptiveCap`, 60 s |
 | The newest migration on `main` is 155 | `server/src/coord/schema.ts` | This plan takes 159 (the queue fills 156 to 158); positional, whoever lands later renumbers |
 
-## Open questions (the coordinator's yes is asked for each; the recommendation is marked)
+## Open questions (all thirteen ruled as recommended at the go, call 3320)
 
 | # | Question | Options | Recommendation |
 |---|---|---|---|
@@ -375,15 +375,15 @@ Read from the claims list on 2026-12-04, before the go:
 
 ## Deviations found
 
-None yet. Departures from the spec's wording, by slug; the coordinator issues numbers at the go:
+Departures from the spec's wording, numbered at the go (call 3320):
 
-- `adaptive-cap-test-queue-rides-pressure-op`: §5.2 calls `test-queue` "an agent read of the test slots directory". It
+- **D-9334** `adaptive-cap-test-queue-rides-pressure-op`: §5.2 calls `test-queue` "an agent read of the test slots directory". It
   is that read, carried as one optional field of the existing `pressure` op's reply (Q1) rather than a frame of its own.
-- `adaptive-cap-lane-own-schedule-row`: §5.2 says "a new lane on the pressure lane's schedule". The lane runs beside
+- **D-9335** `adaptive-cap-lane-own-schedule-row`: §5.2 says "a new lane on the pressure lane's schedule". The lane runs beside
   the pressure beat in the same place of the tick, on its own lane-schedule row of 60 s, because the pressure beat's
   10 s clock is ten times the sample rate §5.2 sets.
-- `adaptive-cap-clean-clock-in-memory`: the time of the last firing signal is not stored; a restart starts the clean
+- **D-9336** `adaptive-cap-clean-clock-in-memory`: the time of the last firing signal is not stored; a restart starts the clean
   clock at the boot (Q3).
-- `adaptive-cap-test-queue-pid-liveness`: a waiter is live when its pid answers; the wrapper's lock is not read (Q2).
-- `adaptive-cap-provider-failats-as-read`: `provider-overload` counts the `failAts` the last stall pass read, with no
+- **D-9337** `adaptive-cap-test-queue-pid-liveness`: a waiter is live when its pid answers; the wrapper's lock is not read (Q2).
+- **D-9338** `adaptive-cap-provider-failats-as-read`: `provider-overload` counts the `failAts` the last stall pass read, with no
   accumulation of its own (Q7).
