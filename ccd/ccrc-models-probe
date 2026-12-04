@@ -178,9 +178,11 @@ trap 'rm -rf "$TMPD"; rm -f "$NORM"' EXIT
 # `@openai/codex` at its `latest` dist-tag, and only its `version` is read: a
 # plain X.Y.Z of decimal numbers, nothing else (a prerelease, a build suffix, a
 # leading zero, an oversized number, an answer over CAP bytes, or an answer
-# that is not a JSON object or does not parse, a deeply nested one included, is
-# a FAILED lookup). It is asked through `curl -q` (no .curlrc), https only, no
-# redirect, `--max-time` LOOKUP_S, `--max-filesize` CAP, nothing on stdin and
+# that is not a JSON object or does not parse is a FAILED lookup). An answer
+# nested deeper than DEPTH levels, brackets inside strings not counted, is "not
+# JSON" before any parse, so every platform answers the same word whatever its
+# python's own recursion guard would have done (the macOS legs plan, PR D).
+# It is asked through `curl -q` (no .curlrc), https only, no redirect, `--max-time` LOOKUP_S, `--max-filesize` CAP, nothing on stdin and
 # no credential: npm is never handed a token, a netrc or a config. A curl that
 # outlives its own bound is killed by an alarm 3 s later, and one whose output
 # passes CAP is killed at once.
@@ -242,11 +244,14 @@ trap 'rm -rf "$TMPD"; rm -f "$NORM"' EXIT
 # plain X.Y.Z and floor rules.
 _codex_release_lookup_program() {
   cat <<'RELEASE_PY'
-import fcntl, importlib.util, json, os, signal, subprocess, sys, tempfile, time
+import fcntl, importlib.util, json, os, re, signal, subprocess, sys, tempfile, time
 
 CACHE, ANSWER, AUTH_LIB = sys.argv[1], sys.argv[2], sys.argv[3]
 URL = "https://registry.npmjs.org/@openai/codex/latest"
 CAP = 262144         # bytes of npm's answer; the `latest` manifest is a few KiB
+DEPTH = 64           # nesting levels of npm's answer; the `latest` manifest measured 4 deep (2026-12-04)
+# One token of the depth count: a whole string (escapes included, an unterminated one running to the end), or a bracket.
+DEPTH_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"?|[\[\]{}]', re.S)
 HOUR = 3600          # one lookup an hour for the box
 SKEW = 60            # a try stamped up to this far ahead is clock skew; further ahead is not trusted
 LOOKUP_S = 10        # curl's own bound on the lookup
@@ -334,6 +339,22 @@ def fetch():
     return body, None
 
 
+def too_deep(text):
+    """True when the text nests arrays and objects deeper than DEPTH, brackets inside strings not counted. The bound is
+    this probe's own rule, decided before any parse, so an answer past it is "not JSON" on every platform: python's own
+    recursion guard sits at a different depth on each (a 100k-deep answer parsed on the Mac and not on Linux)."""
+    depth = 0
+    for m in DEPTH_TOKEN.finditer(text):
+        t = m.group()
+        if t == "[" or t == "{":
+            depth += 1
+            if depth > DEPTH:
+                return True
+        elif t == "]" or t == "}":
+            depth -= 1
+    return False
+
+
 def lookup():
     """(version, None) for a plain X.Y.Z, else (None, reason)."""
     body, why = fetch()
@@ -342,7 +363,10 @@ def lookup():
     if len(body) > CAP:
         return None, f"the answer is over {CAP} bytes"
     try:
-        answer = json.loads(body.decode("utf-8"))
+        text = body.decode("utf-8")
+        if too_deep(text):
+            raise ValueError(f"nested past {DEPTH} levels")
+        answer = json.loads(text)
     except Exception:
         return None, "the answer is not JSON"
     if not isinstance(answer, dict):

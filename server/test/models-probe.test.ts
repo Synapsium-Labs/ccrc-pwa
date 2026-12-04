@@ -1571,6 +1571,25 @@ describe.skipIf(pythonOrSkip() === null)('the Codex client version follows the p
     expect(c['lastError']).toBe('the answer is not JSON');
   });
 
+  // PR D of the macOS legs plan: the depth bound is the probe's own rule, so an answer deeper than it is "not JSON" on
+  // every platform, whether or not that platform's python could parse it. 600 levels parse on Linux python, so without
+  // the bound this answer reads as "not a JSON object" there; 100k levels parse on the Mac's python, where it did.
+  it('an answer nested past the depth bound is not JSON, even one python parses; a string of brackets counts nothing', () => {
+    const readAt = now() - 7200;
+    plantCache({ version: NEWER, readAt, triedAt: readAt });
+    expect(codex({ CCRC_MODELS_PROBE_RELEASE_FIXTURE: answer('deep', nested(600)) }).code).toBe(0);
+    expect(askedAs()).toBe(NEWER);
+    expect(cache()['lastError']).toBe('the answer is not JSON');
+    // Inside a string, brackets are text: an answer whose version field is preceded by one deep-looking string still
+    // passes, so the count skips strings (an escaped quote inside the string included). And depth is nesting, not
+    // count: a hundred sibling lists are one level.
+    const decoy = { note: `\\"${'['.repeat(600)}`, wide: Array.from({ length: 100 }, () => []), version: NEWER2 };
+    plantCache({ version: NEWER, readAt, triedAt: readAt });
+    expect(codex({ CCRC_MODELS_PROBE_RELEASE_FIXTURE: answer('decoy', JSON.stringify(decoy)) }).code).toBe(0);
+    expect(askedAs()).toBe(NEWER2);
+    expect(cache()['version']).toBe(NEWER2);
+  });
+
   it('a deeply nested cache file is absent: a good lookup rewrites it, a failed one records the try over it', () => {
     fs.mkdirSync(path.dirname(cachePath()), { recursive: true });
     fs.writeFileSync(cachePath(), `{"version": ${nested(100_000)}}`);
