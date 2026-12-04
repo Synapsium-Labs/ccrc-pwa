@@ -114,7 +114,7 @@ export const DECISION_ADDRESS_SET = set([
   { id: 'DM-ADDR-1 widen 172.16/12 to /8', old: '(v4[0] === 172 && v4[1]! >= 16 && v4[1]! <= 31)', new: '(v4[0] === 172)' },
   { id: 'DM-ADDR-2 ignore loopbackOnly', old: '  if (v4[0] === 127) return true;\n  if (loopbackOnly) return false;', new: '  if (v4[0] === 127) return true;' },
   { id: 'DM-ADDR-3 ignore loopbackOnly on IPv6', old: '      if (loopbackOnly) return false;\n', new: '' },
-  { id: 'DM-ADDR-4 no mapped form', old: 'v6[5] === 0xffff', new: 'false' },
+  { id: 'DM-ADDR-4 no mapped form', old: '(g) => g === 0) && v6[5] === 0xffff', new: '(g) => g === 0) && false' },
   { id: 'DM-ADDR-5 fe80::/9', old: '(v6[0]! & 0xffc0) === 0xfe80', new: '(v6[0]! & 0xff80) === 0xfe80' },
   { id: 'DM-ADDR-6 fc00::/8', old: '(v6[0]! & 0xfe00) === 0xfc00', new: '(v6[0]! & 0xff00) === 0xfc00' },
   { id: 'DM-ADDR-7 a leading zero', old: "/^(?:0|[1-9][0-9]{0,2})$/", new: "/^[0-9]{1,3}$/" },
