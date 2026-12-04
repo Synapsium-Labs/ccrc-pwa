@@ -15,6 +15,7 @@ import { laneArmGate, type LaneArmLane, type LaneArmRowView } from '../../../sha
 import { AUTOSTART_CAUSE_MAP, AUTOSTART_GATE_MAP, AUTOSTART_STOP_MAP, AUTOSTART_VERDICT_MAP } from '../../../shared/overlord-autostart.js';
 import { isW1aArmRow } from '../continuity/quiz.js';
 import { laneArmRowRefusal, type LaneArmBaseline } from './laneArm.js';
+import { DESIGNATE_LANES } from './overlordDesignation.js';
 
 /** The boot's facts. `thisEpoch` is this process's own `response_boots` epoch, or `unwritten` when its row could not be
  *  written; `epochs` every `response_boots` epoch the store read, or why it could not; `onOpKey` the consent's `on` record's key,
@@ -92,4 +93,21 @@ export function decideLaneArmStartLane(i: {
   if (!i.ticked) return { kind: 'not-ticked' };
   if (i.spent) return { kind: 'spent' };
   return i.row.live ? { kind: 'mark-spent', lane: i.lane } : { kind: 'write', lane: i.lane };
+}
+
+// ── PR 2: the decider (plan `docs/superpowers/plans/2026-12-04-overlord-auto-start-pr2.md`, Tasks 4 to 6) ────────────────────────
+
+/** C86's digest, "unchanged inputs, on a stable measure": a canonical string, compared by equality (open choice 4). It covers the
+ *  build pair, the launch profile's digest, the set's MEMBERS (`overlordDesignation.ts#overlordMembers`, sorted), the three lanes'
+ *  STORED choices (not whether they are live) and the consent record's key. Servability, sign-out, limits other than `disabled`,
+ *  holds and the set's pool order never enter it, so a flapping account never resets the count. */
+export function autoStartDigestOf(i: {
+  readonly builds: { readonly server: string | null; readonly fleet: string | null };
+  readonly profileDigest: string;
+  readonly members: readonly string[];
+  readonly lanes: readonly LaneArmRowView[];
+  readonly consentOpKey: string;
+}): string {
+  const lanesPart = DESIGNATE_LANES.map((l) => [l, i.lanes.find((v) => v.lane === l)?.stored ?? 'unread']);
+  return JSON.stringify(['autostart-digest-v1', i.builds.server, i.builds.fleet, i.profileDigest, [...i.members].sort(), lanesPart, i.consentOpKey]);
 }

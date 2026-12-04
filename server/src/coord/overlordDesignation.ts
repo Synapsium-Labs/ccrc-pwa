@@ -108,6 +108,29 @@ export type DesignateVerdict =
   | { readonly act: 'unmeasured'; readonly why: string }
   | { readonly act: 'create'; readonly wrapper: string; readonly acctorder: string; readonly poolset: string };
 
+/** The set's MEMBERS, in roster order: the enabled, home-able Anthropic accounts `poolRule` admits under the set. The one
+ *  membership filter: `overlordAccounts` orders and counts over it, and the start lane's digest (`overlordAutoStart.ts#autoStartDigestOf`,
+ *  C86) hashes it. Servability, sign-out, holds and limits other than `disabled` are never part of it, so a flapping account
+ *  does not change who the members are. */
+export function overlordMembers(set: PoolSet, f: Pick<AccountFacts, 'roster' | 'limits' | 'edges'>): readonly string[] {
+  const side = { state: 'set', set } as const;
+  const ids: string[] = [];
+  for (const a of f.roster.accounts) {
+    if (f.limits[a.id]?.disabled === true) continue;
+    // ccd's `--wrapper` refuses a lane that is not home-able, so it is neither counted nor picked (review 2349 F5).
+    if (!a.homeAble) continue;
+    // An Anthropic account only: an API-key lane (pay-per-use) and another provider's lane are left out; an undeclared
+    // provider is not known to be Anthropic, so it is left out too. The provider is `exec.provider`, and `upstream` is
+    // Anthropic by construction (`shared/roster.ts#rosterKindOf`'s rule; that function has one caller by a census pin, so
+    // this reads the same field rather than calling it).
+    const provider = a.exec.kind === 'upstream' ? 'anthropic' : a.exec.provider;
+    if (provider !== 'anthropic') continue;
+    if (!poolRule(resolvedAccountPool(a.id, a, f.edges), side).ok) continue;
+    ids.push(a.id);
+  }
+  return ids;
+}
+
 /** C56's list: every enabled Anthropic account the set admits, in the set's pool order, roster order within a pool,
  *  untagged accounts after every pool (only when the set admits them). `counted` are those not signed out and servable
  *  for the class now; `unmeasured` are those whose servability nothing has measured. An unmeasured account is in the
@@ -122,20 +145,11 @@ export function overlordAccounts(set: PoolSet, cls: OverlordModelClass, f: Accou
   readonly list: readonly string[]; readonly counted: readonly string[]; readonly unmeasured: readonly string[];
   readonly holds: 'applied' | 'overridden' | 'unread';
 } {
-  const side = { state: 'set', set } as const;
+  const members = new Set(overlordMembers(set, f));
   const ranked: { id: string; rank: number; at: number }[] = [];
   f.roster.accounts.forEach((a, at) => {
-    if (f.limits[a.id]?.disabled === true) return;
-    // ccd's `--wrapper` refuses a lane that is not home-able, so it is neither counted nor picked (review 2349 F5).
-    if (!a.homeAble) return;
-    // An Anthropic account only: an API-key lane (pay-per-use) and another provider's lane are left out; an undeclared
-    // provider is not known to be Anthropic, so it is left out too. The provider is `exec.provider`, and `upstream` is
-    // Anthropic by construction (`shared/roster.ts#rosterKindOf`'s rule; that function has one caller by a census pin, so
-    // this reads the same field rather than calling it).
-    const provider = a.exec.kind === 'upstream' ? 'anthropic' : a.exec.provider;
-    if (provider !== 'anthropic') return;
+    if (!members.has(a.id)) return;
     const pool = resolvedAccountPool(a.id, a, f.edges);
-    if (!poolRule(pool, side).ok) return;
     const named = pool.state === 'tagged' ? set.pools.findIndex((p) => pool.pools.includes(p)) : -1;
     ranked.push({ id: a.id, rank: named >= 0 ? named : set.pools.length, at });
   });
