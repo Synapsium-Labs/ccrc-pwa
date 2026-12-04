@@ -13,6 +13,8 @@ import {
   AUTOSTART_NEXT_TRY_CASES, AUTOSTART_PROBE_CASES, AUTOSTART_RECORD_CASES, AUTOSTART_SIGN_IN_CASES, AUTOSTART_VERDICT_CASES,
   type AutoStartCase, type AutoStartModule,
 } from '../overlordAutoStartCases.js';
+import { expect } from 'vitest';
+import type { ActorWire } from '../../../shared/overlord-identity.js';
 import type { Mutant, MutantSet, SuiteCase } from './mutate.js';
 
 const MODULE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/coord/overlordAutoStart.ts');
@@ -240,6 +242,35 @@ const ITEM: readonly Mutant[] = [
   { id: 'T4 a lifted stop settles nothing', old: "itemOpen !== null) return 'settle';", new: "itemOpen !== null) return 'none';" },
 ];
 
+// Auto-start PR 3, Task 6: go-live re-reads the consent for the lane's own attempt only (D-9342). Its cases live here, beside its
+// mutants, because the cases module is another open PR's file; `overlord-autostart-go-live.test.ts` runs the store around it.
+const LANE_ACTOR: ActorWire = { kind: 'server', subject: 'overlord-start', issuer: 'server', strength: 'attributed' };
+const GO_LIVE_CASES: readonly AutoStartCase[] = [
+  { name: 'go-live: the lane\'s own attempt goes only while the consent reads on', run: (m) => {
+    expect(m.goLiveConsentVerdict(LANE_ACTOR, LANE_ACTOR, 'on')).toBe('go');
+    for (const w of ['off', 'unconfirmed', 'unmeasured'] as const) expect([w, m.goLiveConsentVerdict(LANE_ACTOR, LANE_ACTOR, w)]).toEqual([w, 'fail']);
+  } },
+  { name: 'go-live: another door\'s attempt, or one with no actor, is never re-checked', run: (m) => {
+    expect(m.goLiveConsentVerdict(undefined, LANE_ACTOR, 'off')).toBe('go');
+    expect(m.goLiveConsentVerdict({ ...LANE_ACTOR, kind: 'operator' }, LANE_ACTOR, 'off')).toBe('go');
+  } },
+  { name: 'go-live: an actor that differs from the lane\'s in any one field is another door\'s', run: (m) => {
+    const others: ActorWire[] = [
+      { ...LANE_ACTOR, subject: 'someone-else' }, { ...LANE_ACTOR, issuer: 'attribution' }, { ...LANE_ACTOR, strength: 'operator' },
+    ];
+    for (const o of others) expect([o, m.goLiveConsentVerdict(o, LANE_ACTOR, 'off')]).toEqual([o, 'go']);
+  } },
+];
+const GO_LIVE: readonly Mutant[] = [
+  { id: 'G1 every attempt re-checked', old: "return lane && consent !== 'on' ? 'fail' : 'go';", new: "return consent !== 'on' ? 'fail' : 'go';" },
+  { id: 'G2 the consent never read', old: "return lane && consent !== 'on' ? 'fail' : 'go';", new: "return lane && false ? 'fail' : 'go';" },
+  { id: 'G3 a missing actor read as the lane\'s', old: 'const lane = pending !== undefined && pending.kind', new: 'const lane = pending === undefined || pending.kind' },
+  { id: 'G4 the kind not compared', old: 'pending.kind === laneActor.kind && ', new: '' },
+  { id: 'G5 the subject not compared', old: ' && pending.subject === laneActor.subject', new: '' },
+  { id: 'G6 the issuer not compared', old: 'pending.issuer === laneActor.issuer && ', new: '' },
+  { id: 'G7 the strength not compared', old: ' && pending.strength === laneActor.strength', new: '' },
+];
+
 export const AUTOSTART_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [KEY('autoStartVerdict')]: setOf(AUTOSTART_VERDICT_CASES, VERDICT) as MutantSet<never>,
   [KEY('autoStartCounts')]: setOf(AUTOSTART_COUNTS_CASES, COUNTS) as MutantSet<never>,
@@ -251,4 +282,5 @@ export const AUTOSTART_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [KEY('autoStartActOf')]: setOf(AUTOSTART_ACT_CASES, ACT) as MutantSet<never>,
   [KEY('autoStartIntentOf')]: setOf(AUTOSTART_INTENT_CASES, INTENT) as MutantSet<never>,
   [KEY('autoStartItemOf')]: setOf(AUTOSTART_ITEM_CASES, ITEM) as MutantSet<never>,
+  [KEY('goLiveConsentVerdict')]: setOf(GO_LIVE_CASES, GO_LIVE) as MutantSet<never>,
 };
