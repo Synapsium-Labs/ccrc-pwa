@@ -145,6 +145,21 @@ export const DOCS_WHERE_MAX_SIDES = 16;
 export const DOCS_WHERE_MAX_TOUCH = 8;
 /** ccd: the most carriers one docs-where answer lists. */
 export const DOCS_WHERE_MAX_LISTED = 12;
+// The programme read's caps (W96, design 2026-12-03 section 5.6), each its own literal. The ledger cap is not
+// `DOCS_MAX_DOC_BYTES`: it equals the show's cap for a document today, so an oversize ledger is refused from its listing
+// before a show that would refuse anyway, and a change to one must not move the other.
+/** The largest ledger the programme read lists from, in bytes of the listing's own size (2 MiB). Over it: `ledger-too-large`. */
+export const DOCS_PROGRAMME_LEDGER_MAX_BYTES = 2097152;
+/** The most references (every link, and every span that passes the span test) the ledger scan reads, before duplicates collapse. */
+export const DOCS_PROGRAMME_MAX_LINKS = 5000;
+/** The most entries one programme answer sends, key entries first. */
+export const DOCS_PROGRAMME_MAX_ENTRIES = 500;
+/** The most entries marked key; key entries past it are listed, not marked. */
+export const DOCS_PROGRAMME_MAX_KEY = 50;
+/** The most entry lookups (the where read) one programme read makes, key entries first; past it a row is `unchecked`. */
+export const DOCS_PROGRAMME_MAX_LOOKUPS = 8;
+/** The most characters of a row's title; a longer one ends with an ellipsis. */
+export const DOCS_PROGRAMME_TITLE_MAX_CHARS = 200;
 /** refreshDue: the age at which a last attempt that ended `ok` or `remote-branch-absent` is due again. */
 export const DOCS_STALE_MS = 600000;
 /** refreshDue: the age at which any other last attempt is due again. */
@@ -424,6 +439,14 @@ export const DOCS_FAILURES = {
   // The outside-folder reads' sign-in gate (X2 P2.3, spec 4.1): a folder is a live working tree, read only with a session.
   'auth-off': 'server',
   'unauthenticated': 'server',
+  // The programme read (W96, design 2026-12-03 section 5.3): a slug the read cannot take, a programme or ledger it cannot
+  // find, a programme that lives in another project, a ledger over its cap, and a read that could not be measured.
+  'bad-programme': 'server',
+  'no-such-programme': 'server',
+  'no-ledger': 'server',
+  'programme-elsewhere': 'server',
+  'ledger-too-large': 'server',
+  'programme-unmeasured': 'server',
 } as const satisfies Record<string, 'ccd' | 'server'>;
 
 export type DocsFailure = keyof typeof DOCS_FAILURES;
@@ -523,6 +546,15 @@ export const DOCS_FAILURE_RETRY: Record<DocsFailure, DocsRetryClass> = {
   // Sign-in is the operator's to arm or to do; repeating a refused read cannot.
   'auth-off': 'none',
   'unauthenticated': 'none',
+  // The programme read: a slug or a ledger over its cap never succeeds by repeating, and neither does a programme that lives
+  // elsewhere; a missing programme or ledger may appear (a branch pushed, a row recorded), so a person may look again; an
+  // unmeasured read (a lookup that ran out, a store that did not answer) is retried once by itself.
+  'bad-programme': 'none',
+  'no-such-programme': 'manual',
+  'no-ledger': 'manual',
+  'programme-elsewhere': 'none',
+  'ledger-too-large': 'none',
+  'programme-unmeasured': 'auto',
 };
 
 /** The words a `ccd docs-*` answer may carry, in `DOCS_FAILURES` order. DERIVED from the table, never hand-listed:
@@ -588,6 +620,9 @@ type DocsTriedRef = { ref: string; result: 'resolved' | 'absent' | 'dangling' | 
  *   `key`: bad-query. `site`: foreign-request.
  * - `reason`: protected (the protected directory's own name) and unreadable (an errno name, or `registry-entry`,
  *   `registry-busy`, `range-cache`, `lock-not-regular`, `timeout`), the outside-folder verbs' words; never a path.
+ * - `project`: programme-elsewhere (the project whose coordination record says the programme lives there).
+ * - `why`, also: no-ledger (`opens-none`, `default-has`, `branch` with `branch`, `default-carries`, `none`) and
+ *   programme-unmeasured (`stat-pin`, `facts`, or the lookup's word); `size`, `cap`, also: ledger-too-large.
  */
 export interface DocsFailureContext {
   root?: string;
@@ -625,6 +660,7 @@ export interface DocsFailureContext {
   key?: string;
   site?: string;
   reason?: string;
+  project?: string;
 }
 
 /** Every failure the server answers over HTTP (section 3.5, verbatim). Success is 200 only. */
@@ -960,6 +996,90 @@ export interface DocsWhereOk {
   shallow?: boolean;
 }
 
+// ---- The programme read's answer (W96, design 2026-12-03 section 5.2): the list of documents a programme's ledger names. ----
+
+/** Whether the default branch has a document: `yes`, `no`, or `unmeasured` (under `?ref=`, the default branch's listing could
+ *  not be read). It is the row's mark; the `where` word says what opens it. */
+export type DocsOnDefault = 'yes' | 'no' | 'unmeasured';
+
+/** The word a lookup ended in: a failure word, or `cut`, a lookup stopped short of every branch that found nothing. `cut` is
+ *  a wire word, not a failure word: no HTTP answer carries it as its `failure`. */
+export type DocsProgrammeLookupWord = DocsFailure | 'cut';
+
+/** What opens a row, exactly one, the first that holds (design 5.2): the same address under `?ref=`, the default address, the
+ *  default address left unchecked past the lookup bound, a branch that has it, the default branch's fresh read, nowhere, or an
+ *  unmeasured lookup with the word it ended in. */
+export type DocsProgrammeWhere =
+  | { word: 'list-ref' }
+  | { word: 'default' }
+  | { word: 'unchecked' }
+  | { word: 'branch'; branch: string }
+  | { word: 'default-carries' }
+  | { word: 'nowhere' }
+  | { word: 'unmeasured'; cause: DocsProgrammeLookupWord };
+
+/** D-6048 (ARCH-12): the runtime list, derived from the type (`SESSION_ROLE_MAP`'s idiom), in the design's order. */
+const DOCS_PROGRAMME_WHERE_WORD_MAP: Record<DocsProgrammeWhere['word'], true> = {
+  'list-ref': true, default: true, unchecked: true, branch: true, 'default-carries': true, nowhere: true, unmeasured: true,
+};
+export const DOCS_PROGRAMME_WHERE_WORDS: readonly DocsProgrammeWhere['word'][] =
+  Object.keys(DOCS_PROGRAMME_WHERE_WORD_MAP) as DocsProgrammeWhere['word'][];
+
+/** One document of the list. `title` is a link's text, or null when `titleFrom` is `file` (the reader then draws the file-name
+ *  title with `docTitle`, so the server never restates it). `keyRank` is null exactly when `key` is false. */
+export interface DocsProgrammeEntry {
+  section: DocSectionSlug;
+  path: string;
+  title: string | null;
+  titleFrom: 'link' | 'file';
+  key: boolean;
+  keyRank: number | null;
+  where: DocsProgrammeWhere;
+  onDefault: DocsOnDefault;
+}
+
+/** What the facts port said: `not-asked` (the key heading made the pin unneeded), a recorded row, no row, an unreadable store,
+ *  or no coordination store at all. */
+export type DocsProgrammeFacts = 'not-asked' | 'recorded' | 'unrecorded' | 'unreadable' | 'unavailable';
+
+/** Where the key documents came from: the `Key documents` heading, the pin and the plans, nothing found, or unmeasured (the
+ *  fallback needed the pin and the facts could not be read; then no row is marked key). */
+export type DocsProgrammeKeyFrom = 'heading' | 'fallback' | 'none' | 'unmeasured';
+
+/** What became of the pinned spec: not needed, used, none, refused by the path gate, or unmeasured. */
+export type DocsProgrammePin = 'not-needed' | 'used' | 'none' | 'refused' | 'unmeasured';
+
+/** The words a reference the path gate refused is counted under in `dropped`. */
+export type DocsProgrammeDropWord = 'bad-section' | 'bad-path';
+
+/** The programme read's answer (design 5.2). `count` is every distinct entry the scan reached ("at least" when
+ *  `bounded.references`), `listed` the entries sent, and `bounded.lookups` the absent entries left unchecked. */
+export interface DocsProgrammeOk {
+  project: string;
+  slug: string;
+  facts: DocsProgrammeFacts;
+  ledger: { path: string; served: string; commit: Sha; draft: boolean; onDefault: DocsOnDefault };
+  keyFrom: DocsProgrammeKeyFrom;
+  pin: DocsProgrammePin;
+  groups: { group: string; entries: DocsProgrammeEntry[] }[];
+  count: number;
+  listed: number;
+  bounded: { references: boolean; entries: boolean; lookups: number };
+  dropped: Partial<Record<DocsProgrammeDropWord, number>>;
+}
+
+/** The facts port's answer (design 5.2, the port the coordination store answers): a recorded row with its home project and
+ *  pinned spec (each null when the row names none), no row, an unreadable store, or no store at all. */
+export type DocsProgrammeFactsAnswer =
+  | { state: 'recorded'; homeProject: string | null; specPath: string | null }
+  | { state: 'unrecorded' }
+  | { state: 'unreadable' }
+  | { state: 'unavailable' };
+
+/** No coordination store is wired: the read cannot say whether a programme has a row, and says so (`DOCS_SETTINGS_UNAVAILABLE`'s
+ *  idiom, for the facts port). Frozen, so no caller can turn the shared default into another answer. */
+export const DOCS_PROGRAMME_FACTS_UNAVAILABLE: DocsProgrammeFactsAnswer = Object.freeze({ state: 'unavailable' as const });
+
 /** A ccd failure line: the envelope plus the word, a redacted `detail` of at most 2 KiB, and that word's context.
  *  `retryAfterMs` rides `fetch-too-soon`. */
 export type DocsCcdFailure = {
@@ -1121,6 +1241,9 @@ export interface DocsHistoryResponse { ok: true; log: DocsLogOk }
 /** The where route's 200 (W88, spec 2026-12-02 section 2.2): ccd's `docs-where` answer, believed, and its age in the
  *  server's micro-cache (null: ccd answered this very request). */
 export interface DocsWhereResponse { ok: true; where: DocsWhereOk; cacheAgeMs: number | null }
+/** The programme route's 200 (W96, design 2026-12-03 section 5.2): the list, believed, and its age in the server's micro-cache
+ *  (null: the answer was read for this very request). */
+export interface DocsProgrammeResponse { ok: true; programme: DocsProgrammeOk; cacheAgeMs: number | null }
 /** The range route's two 200s (X2 P1, spec 4.3): a prepare's snapshot, and one frame of it. Each carries exactly the
  *  fields of ccd's answer that the PWA reads, never ccd's envelope. */
 export interface DocsRangePrepareResponse { ok: true; prepared: DocsRangePrepared }
@@ -1911,6 +2034,9 @@ export const docsApi = {
   /** Which branches carry one doc path (W88, spec 2026-12-02 section 2.2): section and path only, never a ref. */
   where: (project: string, section: DocSectionSlug, path: string): string => apiProjectPath(project) + '/where'
     + apiQuery([['section', section], ['path', path]]),
+  /** One programme's list of documents (W96, design 2026-12-03 section 5.1): the slug, then the ref when the view has one. */
+  programme: (project: string, slug: string, ref: DocsRefSpec | null): string => apiProjectPath(project) + '/programme'
+    + apiQuery(ref === null ? [['slug', slug]] : [['slug', slug], ['ref', docsRefText(ref)]]),
   /** One range read's prepare (X2 P1, spec 4.3): the leaf's place as ccd takes it (a committed doc's `commit`, a draft's
    *  `branch` and `head`; neither the file route's `servedRef` nor `fp`, which ccd never reads, the range pin being the
    *  pin), then section, path and the range pin's wire form, then `prepare=1`. */

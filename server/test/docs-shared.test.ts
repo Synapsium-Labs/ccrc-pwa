@@ -289,17 +289,25 @@ describe('docs failure vocabulary', () => {
     // The outside-folder reads' sign-in gate (X2 P2.3)
     ['auth-off', 'server', 'none'],
     ['unauthenticated', 'server', 'none'],
+    // The programme read's six words (W96, design 2026-12-03 section 5.3), in a group of their own after the sign-in pair
+    ['bad-programme', 'server', 'none'],
+    ['no-such-programme', 'server', 'manual'],
+    ['no-ledger', 'server', 'manual'],
+    ['programme-elsewhere', 'server', 'none'],
+    ['ledger-too-large', 'server', 'none'],
+    ['programme-unmeasured', 'server', 'auto'],
   ];
 
   const sorted = (xs: readonly string[]): string[] => [...xs].sort();
 
   describe('DOCS_FAILURES and DOCS_FAILURE_RETRY (row 53, L0 half)', () => {
-    it('the hand table is whole: 71 distinct words, 53 ccd and 18 server', () => {
+    // W96: the programme read's six server words took the table from 71 words (18 server) to 77 (24 server).
+    it('the hand table is whole: 77 distinct words, 53 ccd and 24 server', () => {
       const words = SPEC_WORDS.map(([w]) => w);
-      expect(new Set(words).size).toBe(71);
-      expect(words).toHaveLength(71);
+      expect(new Set(words).size).toBe(77);
+      expect(words).toHaveLength(77);
       expect(SPEC_WORDS.filter(([, o]) => o === 'ccd')).toHaveLength(53);
-      expect(SPEC_WORDS.filter(([, o]) => o === 'server')).toHaveLength(18);
+      expect(SPEC_WORDS.filter(([, o]) => o === 'server')).toHaveLength(24);
     });
 
     it('DOCS_FAILURE_RETRY and DOCS_FAILURES name the same words, in both directions', () => {
@@ -1926,5 +1934,94 @@ describe('outside folders (L0)', () => {
       .toBe(`/api/docs-folders/notes/range?section=plans&path=a.md&pin=${encodeURIComponent('fp:' + FP)}&prepare=1`);
     expect(docsR.docsApi.folderRangeFrame('notes', 'plans', 'a.md', { kind: 'stat', size: 3, mtimeNs: '4' }, 'e'.repeat(32), 5, 6))
       .toBe(`/api/docs-folders/notes/range?section=plans&path=a.md&pin=${encodeURIComponent('stat:3:4')}&snapshot=${'e'.repeat(32)}&offset=5&length=6`);
+  });
+});
+
+// ===== W96 build 2, Task 2.1: the programme read's L0 vocabulary (design 2026-12-03 sections 5.2, 5.3 and 5.6) =====
+// The wire types, the six caps, the six failure words (their table rows are above), the facts port's default and the one
+// URL builder. Every runtime list is derived from its type, so a case compares a list with the members the design names.
+describe('W96 the programme read\'s vocabulary', () => {
+  it('the six caps each hold their own value (design 5.6)', () => {
+    expect({
+      DOCS_PROGRAMME_LEDGER_MAX_BYTES: docsR.DOCS_PROGRAMME_LEDGER_MAX_BYTES,
+      DOCS_PROGRAMME_MAX_LINKS: docsR.DOCS_PROGRAMME_MAX_LINKS,
+      DOCS_PROGRAMME_MAX_ENTRIES: docsR.DOCS_PROGRAMME_MAX_ENTRIES,
+      DOCS_PROGRAMME_MAX_KEY: docsR.DOCS_PROGRAMME_MAX_KEY,
+      DOCS_PROGRAMME_MAX_LOOKUPS: docsR.DOCS_PROGRAMME_MAX_LOOKUPS,
+      DOCS_PROGRAMME_TITLE_MAX_CHARS: docsR.DOCS_PROGRAMME_TITLE_MAX_CHARS,
+    }).toEqual({
+      DOCS_PROGRAMME_LEDGER_MAX_BYTES: 2097152,
+      DOCS_PROGRAMME_MAX_LINKS: 5000,
+      DOCS_PROGRAMME_MAX_ENTRIES: 500,
+      DOCS_PROGRAMME_MAX_KEY: 50,
+      DOCS_PROGRAMME_MAX_LOOKUPS: 8,
+      DOCS_PROGRAMME_TITLE_MAX_CHARS: 200,
+    });
+  });
+
+  it('the six words are the server\'s, sit together after the sign-in pair, and carry their retry classes', () => {
+    const SIX = ['bad-programme', 'no-such-programme', 'no-ledger', 'programme-elsewhere', 'ledger-too-large',
+      'programme-unmeasured'] as const;
+    const words = Object.keys(docsR.DOCS_FAILURES);
+    expect(words.slice(words.indexOf('unauthenticated') + 1)).toEqual([...SIX]);
+    for (const w of SIX) expect(docsR.DOCS_FAILURES[w], w).toBe('server');
+    expect(SIX.map((w) => docsR.DOCS_FAILURE_RETRY[w])).toEqual(['none', 'manual', 'manual', 'none', 'none', 'auto']);
+    for (const w of SIX) expect(docsR.DOCS_CCD_FAILURES, `ccd never prints ${w}`).not.toContain(w);
+  });
+
+  it('a failure context names the project of programme-elsewhere and the why, branch, size and cap of the other words', () => {
+    const ctx: docsR.DocsFailureContext = { project: 'project-a', why: 'branch', branch: 'ws/a', size: 3, cap: 2 };
+    const body: docsR.DocsFailureBody = { ok: false, failure: 'programme-elsewhere', ...ctx };
+    expect(body.project).toBe('project-a');
+  });
+
+  it('DOCS_PROGRAMME_WHERE_WORDS lists the seven where words in the design\'s order, derived from the type', () => {
+    expect(docsR.DOCS_PROGRAMME_WHERE_WORDS)
+      .toEqual(['list-ref', 'default', 'unchecked', 'branch', 'default-carries', 'nowhere', 'unmeasured']);
+    // One value of each arm compiles, so a type word with no list entry (or a list word with no arm) is a type error here.
+    const arms: Record<docsR.DocsProgrammeWhere['word'], docsR.DocsProgrammeWhere> = {
+      'list-ref': { word: 'list-ref' }, default: { word: 'default' }, unchecked: { word: 'unchecked' },
+      branch: { word: 'branch', branch: 'ws/a' }, 'default-carries': { word: 'default-carries' },
+      nowhere: { word: 'nowhere' }, unmeasured: { word: 'unmeasured', cause: 'cut' },
+    };
+    expect([...docsR.DOCS_PROGRAMME_WHERE_WORDS]).toEqual(Object.keys(arms));
+    // A lookup's word is a failure word or `cut`.
+    const causes: docsR.DocsProgrammeLookupWord[] = ['cut', 'git-timeout', 'unsupported'];
+    expect(causes).toHaveLength(3);
+  });
+
+  it('the answer types compose: an entry, the ok body and the 200 wrapper', () => {
+    const entry: docsR.DocsProgrammeEntry = {
+      section: 'specs', path: 'a.md', title: null, titleFrom: 'file', key: false, keyRank: null,
+      where: { word: 'default' }, onDefault: 'yes',
+    };
+    const ok: docsR.DocsProgrammeOk = {
+      project: 'project-a', slug: 'slug-a', facts: 'recorded',
+      ledger: { path: 'programs/slug-a.md', served: 'refs/remotes/origin/main', commit: 'c'.repeat(40), draft: false, onDefault: 'yes' },
+      keyFrom: 'heading', pin: 'not-needed', groups: [{ group: 'Specs', entries: [entry] }], count: 1, listed: 1,
+      bounded: { references: false, entries: false, lookups: 0 }, dropped: { 'bad-path': 1 },
+    };
+    const res: docsR.DocsProgrammeResponse = { ok: true, programme: ok, cacheAgeMs: null };
+    expect(res.programme.groups[0]?.entries[0]?.section).toBe('specs');
+  });
+
+  it('the facts port answers unavailable by default, and the default is frozen', () => {
+    expect(docsR.DOCS_PROGRAMME_FACTS_UNAVAILABLE).toEqual({ state: 'unavailable' });
+    expect(Object.isFrozen(docsR.DOCS_PROGRAMME_FACTS_UNAVAILABLE)).toBe(true);
+    const answers: docsR.DocsProgrammeFactsAnswer[] = [
+      { state: 'recorded', homeProject: null, specPath: null }, { state: 'unrecorded' }, { state: 'unreadable' },
+      docsR.DOCS_PROGRAMME_FACTS_UNAVAILABLE,
+    ];
+    expect(answers.map((a) => a.state)).toEqual(['recorded', 'unrecorded', 'unreadable', 'unavailable']);
+  });
+
+  it('docsApi.programme writes the slug first and the ref only when there is one, each through encodeURIComponent', () => {
+    expect(docsR.docsApi.programme('demo', 'slug-a', null)).toBe('/api/docs/demo/programme?slug=slug-a');
+    expect(docsR.docsApi.programme('demo', 'slug-a', { kind: 'bare', name: 'ws/a' }))
+      .toBe('/api/docs/demo/programme?slug=slug-a&ref=ws%2Fa');
+    expect(docsR.docsApi.programme('demo', 'slug-a', { kind: 'qualified', ref: 'refs/remotes/origin/main' }))
+      .toBe('/api/docs/demo/programme?slug=slug-a&ref=refs%2Fremotes%2Forigin%2Fmain');
+    // A project and a slug that need encoding.
+    expect(docsR.docsApi.programme('my proj', 'a/b+c', null)).toBe('/api/docs/my%20proj/programme?slug=a%2Fb%2Bc');
   });
 });

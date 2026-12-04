@@ -123,6 +123,15 @@ export const DOCS_FAILURE_HTTP: Record<DocsFailure, number> = {
   // request without a session 401.
   'auth-off': 501,
   'unauthenticated': 401,
+  // The programme read (W96): a slug it cannot take is a 400 like every argument word; a programme or a ledger that is not
+  // there a 404 as `absent-path` is; a programme that lives in another project a 409 conflict; a ledger over the cap a 413 as
+  // `too-large` is; a read that could not be measured a 503 as `docs-busy` is.
+  'bad-programme': 400,
+  'no-such-programme': 404,
+  'no-ledger': 404,
+  'programme-elsewhere': 409,
+  'ledger-too-large': 413,
+  'programme-unmeasured': 503,
 };
 
 /** `caps-unknown`'s `Retry-After`, in seconds (section 3.7: 503, `Retry-After: 5`; section 7.1, C1). */

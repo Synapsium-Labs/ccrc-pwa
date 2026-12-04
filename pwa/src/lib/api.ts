@@ -38,12 +38,13 @@ import { READER_LAB_RUNS_PATH, readerLabClosePath, readerLabProbePath, readerLab
 import {
   DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, contentClass, docsApi, type DocsFileResponse, type DocsProjectsResponse,
   type DocsHistoryResponse, type DocsRefreshResponse, type DocsTreeResponse, type DocPin, type DocsWhereResponse,
+  type DocsProgrammeResponse,
 } from '../../../shared/docs';
 import type { DocCommentSendAsk } from '../../../shared/docComments';
 import { UNREACHABLE, destinationQuery, listQuery, readDestination, readList, readNotify, readReceipt } from '../docs/comments/commentWire';
 import {
   declaredRaster, docsAnswerFromError, readDocsEnvelope, readDocsRaster, type DocsAnswer, type DocsLoaders,
-  type DocsHistoryLoader, type DocsWhereLoader,
+  type DocsHistoryLoader, type DocsProgrammeLoader, type DocsWhereLoader,
 } from '../docs/failures';
 import type {
   DocsFolderAddResponse, DocsFolderFileResponse, DocsFolderRemoveResponse, DocsFolderTreeResponse, DocsFoldersLabelsResponse,
@@ -1438,7 +1439,7 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
      * never rejects for a server answer (`docs/failures.ts`): it rejects only when the caller's signal aborts, or for
      * a defect. `file` and `raster` refuse each other's paths by throwing `wrong-representation` before any request.
      */
-    docs: ((): DocsLoaders & DocsHistoryLoader & DocsWhereLoader & { readonly range: RangeLoader; readonly folders: DocsFolderLoaders; readonly artifacts: ArtifactDoors; readonly settings: {
+    docs: ((): DocsLoaders & DocsHistoryLoader & DocsWhereLoader & DocsProgrammeLoader & { readonly range: RangeLoader; readonly folders: DocsFolderLoaders; readonly artifacts: ArtifactDoors; readonly settings: {
       read(signal?: AbortSignal): Promise<DocsAnswer<DocsSettingsResponse>>;
       write(settings: DocsSettings): Promise<DocsAnswer<DocsSettingsResponse>>;
     } } => {
@@ -1552,6 +1553,10 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
         // W88: which branches carry one doc path, beside `history` (`DocsWhereLoader`).
         where: (project, section, path) =>
           read<DocsWhereResponse>(docsApi.where(project, section, path), ['where'], { headers: marker }),
+        // W96: one programme's list of documents, beside `where` (`DocsProgrammeLoader`). A server with no programme route
+        // answers the plain 404, which `read` makes the `no-docs-route` slot; `programmeWordOf` names it for this read.
+        programme: (project, slug, ref) =>
+          read<DocsProgrammeResponse>(docsApi.programme(project, slug, ref), ['programme'], { headers: marker }),
         // X2 P1.3: the range read's loader (`docs/range/readRange.ts`'s `RangeLoader`), beside `DocsLoaders` and not in it,
         // as `history` is: each call resolves the answer's inner value (`prepared`, `frame`), with the same union.
         range: {

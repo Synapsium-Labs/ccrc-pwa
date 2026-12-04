@@ -55,14 +55,19 @@ const SPEC_STATUS: readonly (readonly [word: string, status: number])[] = [
   ['foreign-request', 403], ['bad-query', 400], ['raster-mismatch', 422], ['response-type-refused', 500],
   // The outside-folder reads' sign-in gate (X2 P2.3): the account gate's own statuses for the same two words.
   ['auth-off', 501], ['unauthenticated', 401],
+  // The programme read (W96, design 2026-12-03 section 5.3): a bad slug is a 400; a programme or ledger that is not there a
+  // 404; a programme whose home is another project a 409; a ledger over the cap a 413; a read that could not be measured 503.
+  ['bad-programme', 400], ['no-such-programme', 404], ['no-ledger', 404], ['programme-elsewhere', 409],
+  ['ledger-too-large', 413], ['programme-unmeasured', 503],
 ];
 
 describe('DOCS_FAILURE_HTTP (row 53, L1 half): every word has the status the spec gives it', () => {
   const words = SPEC_STATUS.map(([w]) => w);
 
-  it('the transcribed table is whole: 71 distinct words, exactly the vocabulary, in both directions', () => {
-    expect(SPEC_STATUS).toHaveLength(71);
-    expect(new Set(words).size, 'a word transcribed twice').toBe(71);
+  // W96: the programme read's six words took the table from 71 words to 77.
+  it('the transcribed table is whole: 77 distinct words, exactly the vocabulary, in both directions', () => {
+    expect(SPEC_STATUS).toHaveLength(77);
+    expect(new Set(words).size, 'a word transcribed twice').toBe(77);
     expect([...words].sort()).toEqual(Object.keys(DOCS_FAILURES).sort());
   });
 
