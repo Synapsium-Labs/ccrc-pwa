@@ -384,4 +384,19 @@ measured against `main`'s behaviour.
 
 ## Deviations found
 
-(none yet; the coordinator issues numbers at the go)
+Issued by the coordinator at the go (call 3318), in the order of the departures above.
+
+- **D-9328** `loop-state-keeps-its-tool`: the marker's `loop` carries `tool` beside the spec's five fields (`fp`, `n`,
+  `firstAt`, `lastAt`, `source`), because the same-tool reset of §6.2 cannot be decided without it. The `loop` report
+  carries it too.
+- **D-9329** `loop-failures-wait-for-6-2`: G folds denies only, and the same-tool success reset. Failed tools, the mask
+  list and the post-tool failure event belong to section 6.2, so G registers no new harness event (Q4).
+- **D-9330** `loop-fp-text-for-denies`: a deny's fingerprint text is `source`, `tool`, `arm` and `rule` joined by
+  newlines (`arm:rule` on the last line), with no masking, cut to 120 characters. A deny carries no volatile text; the
+  §6.2 mask list arrives with failures. `ccd/lib/loop-fp.jq` and the vectors file ship now.
+- **D-9331** `door-takes-loop-n-from-two`: `hookReportOf` takes a `loop` with `n ≥ 2` while the hook sends only
+  `n = 3`, so section 6.2 can report the second repeat without a door change.
+- **D-9332** `work-state-slot-asks-a-cap`: G's SessionStart slot asks `_hook_server_cap work-state-v1`, which no server
+  advertises until section 3; the spec says only that the slot "only asks".
+- **D-9333** `no-migration-for-new-kinds`: `continuity_hook_reports.kind` has no CHECK, so `deny` and `loop` need no
+  migration and G takes no slot.

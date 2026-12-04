@@ -8,7 +8,7 @@ import { hookReportCases } from './sim/hookReportSets.js';
 import { hookReportOf } from '../src/continuity/hookReports.js';
 import { READER_EVENT_KINDS, insertHookReport, modelSwitchesSince, readerEventsSince, witnessesFor } from '../src/continuity/hookReportStore.js';
 import { readersRunningReadingOf } from '../src/continuity/renewalReadings.js';
-import { AGENT_TYPE_MAX, REPORT_MODEL_MAX, type HookReport } from '../../shared/continuity-reports.js';
+import { AGENT_TYPE_MAX, HOOK_REPORT_KINDS, REPORT_MODEL_MAX, type HookReport } from '../../shared/continuity-reports.js';
 
 const KEY = 'ab'.repeat(32);
 const good: Record<string, Record<string, unknown>> = {
@@ -18,7 +18,13 @@ const good: Record<string, Record<string, unknown>> = {
   'readers-clear': { kind: 'readers-clear', at: 5 },
   'model-switch': { kind: 'model-switch', how: 'switched', from: 'model-a', to: 'model-b', at: 5 },
   'picked-up': { kind: 'picked-up', messageId: 12, at: 5 },
+  // Collaboration G (design 2026-12-01 §2.2, §6.2, §6.3).
+  deny: { kind: 'deny', arm: 'mail-hold', tool: 'Bash', rule: null, at: 5 },
+  loop: { kind: 'loop', fp: '0123456789abcdef', n: 3, source: 'deny', tool: 'Bash', firstAt: 1, lastAt: 4, at: 5 },
+  'turn-end': { kind: 'turn-end', word: 'no-text', text: null, truncated: false, stopAt: 4, tools: 0, plumb: 0, at: 5 },
 };
+const REPLY = { kind: 'reply', entryUuid: '0f1e2d3c-4b5a-4968-8776-000000000001', turnAt: 4, text: 'x', truncated: false, droppedBefore: null,
+  answers: [], answersCut: false, opener: 'other', carries: [], at: 5 };
 const field = (b: Record<string, unknown>): string | null => {
   const v = hookReportOf(b);
   return v.ok ? null : v.field;
@@ -34,6 +40,21 @@ describe('hookReportOf', () => {
     expect(hookReportOf({ kind: 'witness', key: KEY, tool: 'mcp__door__card', at: 0 })).toEqual({ ok: true, report: { kind: 'witness', key: KEY, tool: 'mcp__door__card', agentId: null, at: 0 } });
     expect(hookReportOf({ kind: 'reader-start', agentId: 'a', at: 0 })).toEqual({ ok: true, report: { kind: 'reader-start', agentId: 'a', agentType: null, at: 0 } });
     expect(hookReportOf({ kind: 'model-switch', how: 'typed-refused', at: 0 })).toEqual({ ok: true, report: { kind: 'model-switch', how: 'typed-refused', from: null, to: null, at: 0 } });
+  });
+  it('every kind is one the door narrows', () => {
+    for (const k of HOOK_REPORT_KINDS) {
+      const b = k === 'reply' ? REPLY : good[k];
+      expect(b, `a good body for ${k}`).toBeDefined();
+      expect(hookReportOf(b!).ok, k).toBe(true);
+    }
+  });
+  it('the turn-end\'s optional fields read null or false, and a start not in the tail carries no counts', () => {
+    expect(hookReportOf({ kind: 'turn-end', word: 'start-not-in-tail', stopAt: 4, at: 5 }))
+      .toEqual({ ok: true, report: { kind: 'turn-end', word: 'start-not-in-tail', text: null, truncated: false, stopAt: 4, tools: null, plumb: null, at: 5 } });
+    expect(field({ ...good['turn-end'], word: 'start-not-in-tail', tools: 0, plumb: null })).toBe('tools');
+    expect(field({ ...good['turn-end'], word: 'start-not-in-tail', tools: null, plumb: 0 })).toBe('tools');
+    expect(hookReportOf({ kind: 'deny', arm: 'approval-park', tool: 'Bash', at: 5 }))
+      .toEqual({ ok: true, report: { kind: 'deny', arm: 'approval-park', tool: 'Bash', rule: null, at: 5 } });
   });
   it('an unknown or missing kind is refused naming kind', () => {
     for (const kind of ['nope', 7, null, undefined, '__proto__']) expect(field({ ...good['readers-clear'], kind }), String(kind)).toBe('kind');
@@ -133,5 +154,16 @@ describe('hookReportStore reads', () => {
     expect(ev.ok && ev.value.map((x) => x.kind)).toEqual(['reader-stop', 'readers-clear']);
     const ms = modelSwitchesSince(db, 's', 0);
     expect(ms.ok && ms.value.map((x) => [x.how, x.from, x.to])).toEqual([['switched', 'model-a', 'model-b']]);
+  });
+  it('a deny keys on its arm and a loop on its fingerprint; a turn-end is never a row (collaboration G)', () => {
+    const db = mem();
+    expect(insertHookReport(db, 's', rep({ ...good['deny'], rule: 'prune', arm: 'forbidden-call' }), 10).ok).toBe(true);
+    expect(insertHookReport(db, 's', rep(good['loop']!), 11).ok).toBe(true);
+    const t = insertHookReport(db, 's', rep(good['turn-end']!), 12);
+    expect(t.ok ? '' : t.detail).toContain('turn-end');
+    expect(db.prepare('SELECT kind, key, agentId, detail FROM continuity_hook_reports ORDER BY id').all().map((r) => ({ ...r }))).toEqual([
+      { kind: 'deny', key: 'forbidden-call', agentId: null, detail: '{"tool":"Bash","rule":"prune"}' },
+      { kind: 'loop', key: '0123456789abcdef', agentId: null, detail: '{"n":3,"source":"deny","tool":"Bash","firstAt":1,"lastAt":4}' },
+    ]);
   });
 });

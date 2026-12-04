@@ -1,6 +1,6 @@
 /** The session hook's reports, on the wire (Overlord design spec §3.6 H1, §3.3.10 C55, §3.3.11 H12, §3.8, §7.4, Table 11.1e
  *  "The hook's reports"; plan `docs/superpowers/plans/2026-11-14-overlord-w1/w1-door-process.md`, Task 7). Ring L0, context K:
- *  pure vocabulary, no import.
+ *  pure vocabulary; its one import is the deny arms' type (`hook-deny-arms.ts`, collaboration G).
  *
  *  The hook reports what the session really did through ONE door, `POST /api/sessions/:id/report`, one kind a body (slug
  *  `hook-reports-share-one-door`): the witness of a door tool call (gates B's step 7a looks it up), a reader's start and stop,
@@ -10,6 +10,7 @@
  *  server's read ledger instead, ruled F10). The witness key's header is `continuity-door.ts#WITNESS_KEY_HEADER`. The one
  *  exception (Overlord W1 chat, PR B) is `reply`, the Overlord's reply at a main-turn Stop: nothing later heals a lost reply,
  *  so the hook spools it and resends it at the next Stop, and the private store's key makes a resend a replay. */
+import type { HookDenyArm } from './hook-deny-arms.js';
 
 /** The report kinds, each with what it says. Every body names one. */
 const HOOK_REPORT_KIND_MAP = {
@@ -20,6 +21,10 @@ const HOOK_REPORT_KIND_MAP = {
   'model-switch': "the session's model changed inside a generation (door process B2's events)",
   'picked-up': "the prompt carried an operator message's nudge line: that message was picked up",
   reply: "a main-thread turn of the designated session ended with text: the Overlord's reply, recorded in the private store",
+  // Collaboration G (design 2026-12-01 §2.2, §6.2, §6.3, §8): stored for later pieces, read by nothing in G.
+  deny: "the hook denied a call: the arm's id, the tool and the arm's rule word, never the command",
+  loop: 'the same deny repeated a third time in a row on the main thread: its fingerprint and count',
+  'turn-end': "a dispatched child's main-thread turn ended: its word, text and tool counts; answered with no act, never stored",
 } as const;
 export type HookReportKind = keyof typeof HOOK_REPORT_KIND_MAP;
 export const HOOK_REPORT_KINDS = Object.keys(HOOK_REPORT_KIND_MAP) as HookReportKind[];
@@ -60,7 +65,51 @@ export type HookReport =
       /** What opened the turn (chat B carries, rule 1), and the keys of the replies of the turns that launched the background tasks
        *  whose notices the turn holds (shape B). An older hook sends neither: `other` and none (`hookReportOf`). */
       readonly opener: ReplyOpener; readonly carries: readonly string[];
-      readonly at: number };
+      readonly at: number }
+  /** A deny (collaboration G, §6.3): which arm, the tool, and the arm's rule word where it has one. Never the command. */
+  | { readonly kind: 'deny'; readonly arm: HookDenyArm; readonly tool: string; readonly rule: string | null; readonly at: number }
+  /** The third repeat of one deny fingerprint on the main thread (§6.2). `tool` is the marker's own field (D-9328). */
+  | { readonly kind: 'loop'; readonly fp: string; readonly n: number; readonly source: LoopSource; readonly tool: string;
+      readonly firstAt: number; readonly lastAt: number; readonly at: number }
+  /** A child's main-thread turn end (§2.2). Never stored: the door answers it with no act in G. `text` only with the word
+   *  `text`; the counts are null (unmeasured, never 0) on `start-not-in-tail`. `stopAt` is the marker's own time. */
+  | { readonly kind: 'turn-end'; readonly word: TurnEndWord; readonly text: string | null; readonly truncated: boolean;
+      readonly stopAt: number; readonly tools: number | null; readonly plumb: number | null; readonly at: number };
+
+/** The turn-end report's three words (§2.2): the turn's text was found, the turn was found with no text, or the turn's start
+ *  was not in the tail the hook read (then nothing about the turn is measured). */
+const TURN_END_WORD_MAP = {
+  text: 'the turn was found and ended with text',
+  'no-text': 'the turn was found and had no text',
+  'start-not-in-tail': "the turn's start was not in the tail the hook read: unmeasured",
+} as const;
+export type TurnEndWord = keyof typeof TURN_END_WORD_MAP;
+export const TURN_END_WORDS = Object.keys(TURN_END_WORD_MAP) as TurnEndWord[];
+export function isTurnEndWord(v: unknown): v is TurnEndWord {
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(TURN_END_WORD_MAP, v);
+}
+
+/** What a loop counts (§6.2): repeated denies, and (section 6.2's own piece) repeated failures. G folds denies only (D-9329). */
+const LOOP_SOURCE_MAP = {
+  deny: 'the same deny, repeated',
+  failure: 'the same failed tool, repeated (section 6.2)',
+} as const;
+export type LoopSource = keyof typeof LOOP_SOURCE_MAP;
+export const LOOP_SOURCES = Object.keys(LOOP_SOURCE_MAP) as LoopSource[];
+export function isLoopSource(v: unknown): v is LoopSource {
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(LOOP_SOURCE_MAP, v);
+}
+
+/** The turn-end text's cut, in UTF-8 bytes, made by the hook (§2.2). */
+export const TURN_END_TEXT_MAX_BYTES = 16384;
+/** A loop fingerprint: the first 16 hex of the SHA-256 of its text cut to 120 characters (§6.2; `ccd/lib/loop-fp.jq`). */
+export const LOOP_FP_RE = /^[0-9a-f]{16}$/;
+/** A deny arm's rule word (the classifier's category, a reader guard's case): short kebab case. */
+export const DENY_RULE_RE = /^[a-z0-9-]{1,40}$/;
+/** The repeat that reports a loop (§6.2: the third). The door takes any n from 2 (D-9331). */
+export const LOOP_THIRD = 3;
+/** A tool name in a deny or loop report: printable, at most this many characters. */
+export const TOOL_NAME_MAX = 128;
 
 /** What OPENED a reply's turn, as the hook's reader reports it (chat B carries, rule 1): `prompt` when a real prompt row did, `other`
  *  for anything else (a task notice, a typed command, a scheduled wake, a resume at idle, a message absorbed alone, or a turn the

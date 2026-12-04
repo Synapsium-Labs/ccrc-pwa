@@ -460,3 +460,89 @@ describe('POST /api/sessions/:id/report: a reply is recorded in the private stor
     expect([res.statusCode, err(res)]).toEqual([409, 'not-open']);
   });
 });
+
+// Collaboration G Tasks 2 and 3 (design 2026-12-01 §2.2, §6.2, §6.3, §8): the door stores `deny` and `loop` through the table's
+// one writer, and answers `turn-end` with no act.
+describe('POST /api/sessions/:id/report: collaboration G\'s three kinds', () => {
+  const FP = '0123456789abcdef';
+  const DENY = { kind: 'deny', arm: 'graph-gate', tool: 'Grep', rule: null };
+  const LOOP = { kind: 'loop', fp: FP, n: 3, source: 'deny', tool: 'Bash', firstAt: 900, lastAt: 1_000 };
+  const TURN = { kind: 'turn-end', word: 'text', text: 'Done: the suite is green.', truncated: false, stopAt: 1_000, tools: 4, plumb: 2 };
+  const counts = (): Record<string, number> => Object.fromEntries(['continuity_hook_reports', 'run_events', 'mail', 'mail_deliveries', 'feed_events']
+    .map((t) => [t, Number((coord!.db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n)]));
+  const refused = async (b: Record<string, unknown>): Promise<[number, string, string]> => {
+    const res = await report(app!, b);
+    return [res.statusCode, err(res), (res.json() as { detail: string }).detail];
+  };
+
+  it('a deny: one row keyed on its arm, its tool and rule in the detail, and never a command', async () => {
+    app = await open();
+    const res = await report(app, { ...DENY, rule: 'prune', arm: 'forbidden-call', command: 'git worktree prune' });
+    expect([res.statusCode, res.json()]).toEqual([200, { ok: true, id: 1 }]);
+    const [row] = rows();
+    expect([row!['kind'], row!['key'], row!['agentId'], row!['detail'], row!['at']]).toEqual(['deny', 'forbidden-call', null, '{"tool":"Grep","rule":"prune"}', 1_000]);
+    expect(JSON.stringify(rows())).not.toContain('worktree prune');
+  });
+  it('a deny: an arm outside the list, an empty or over-long tool, a rule off its grammar are refused naming the field', async () => {
+    app = await open();
+    expect(await refused({ ...DENY, arm: 'no-such-arm' })).toEqual([400, 'bad-request', 'arm']);
+    for (const tool of ['', 'x'.repeat(129), 7, null]) expect(await refused({ ...DENY, tool }), String(tool)).toEqual([400, 'bad-request', 'tool']);
+    for (const rule of ['Prune', 'a b', 'x'.repeat(41), 7]) expect(await refused({ ...DENY, rule }), String(rule)).toEqual([400, 'bad-request', 'rule']);
+    expect(rows()).toEqual([]);
+  });
+  it('a loop: one row keyed on its fingerprint, its count, source, tool and times in the detail', async () => {
+    app = await open();
+    expect((await report(app, LOOP)).statusCode).toBe(200);
+    const [row] = rows();
+    expect([row!['kind'], row!['key'], row!['agentId'], JSON.parse(String(row!['detail']))]).toEqual(['loop', FP, null, { n: 3, source: 'deny', tool: 'Bash', firstAt: 900, lastAt: 1_000 }]);
+  });
+  it('a loop: a bad fingerprint, n below 2, an unknown source or firstAt after lastAt are refused', async () => {
+    app = await open();
+    for (const fp of ['0123456789ABCDEF', '0123', `${FP}0`]) expect(await refused({ ...LOOP, fp }), fp).toEqual([400, 'bad-request', 'fp']);
+    for (const n of [1, 0, 2.5, '3']) expect(await refused({ ...LOOP, n }), String(n)).toEqual([400, 'bad-request', 'n']);
+    expect((await report(app, { ...LOOP, n: 2 })).statusCode).toBe(200);   // D-9331: the door takes n from 2
+    expect(await refused({ ...LOOP, source: 'other' })).toEqual([400, 'bad-request', 'source']);
+    expect(await refused({ ...LOOP, firstAt: 1_001 })).toEqual([400, 'bad-request', 'lastAt']);
+  });
+  it('a turn-end: 200 with no act, and no row in the hook reports, run events, mail, deliveries or feed', async () => {
+    app = await open();
+    const before = counts();
+    const bootWarns = warns.length;
+    for (const b of [TURN, { ...TURN, word: 'no-text', text: null }, { ...TURN, word: 'start-not-in-tail', text: null, tools: null, plumb: null }]) {
+      const res = await report(app, b);
+      expect([res.statusCode, res.json()], String(b.word)).toEqual([200, { ok: true }]);
+    }
+    expect(counts()).toEqual(before);
+    expect(warns.slice(bootWarns)).toEqual([]);
+  });
+  it('a turn-end at the 16 KiB cut passes; one byte past it is refused naming text', async () => {
+    app = await open();
+    expect((await report(app, { ...TURN, text: 'é'.repeat(8192), truncated: true })).statusCode).toBe(200);
+    expect(await refused({ ...TURN, text: `${'é'.repeat(8192)}a` })).toEqual([400, 'bad-request', 'text']);
+  });
+  it('a turn-end: the word, stopAt, text and counts are each refused naming the field', async () => {
+    app = await open();
+    expect(await refused({ ...TURN, word: 'empty' })).toEqual([400, 'bad-request', 'word']);
+    for (const stopAt of ['1000', -1, null]) expect(await refused({ ...TURN, stopAt }), String(stopAt)).toEqual([400, 'bad-request', 'stopAt']);
+    expect(await refused({ ...TURN, word: 'no-text' })).toEqual([400, 'bad-request', 'text']);   // text beside another word
+    expect(await refused({ ...TURN, text: null })).toEqual([400, 'bad-request', 'text']);        // the word text without text
+    expect(await refused({ ...TURN, word: 'start-not-in-tail', text: null })).toEqual([400, 'bad-request', 'tools']);   // counts on an unmeasured turn
+    expect(await refused({ ...TURN, word: 'start-not-in-tail', text: null, tools: null })).toEqual([400, 'bad-request', 'tools']);
+    expect(await refused({ ...TURN, tools: -1 })).toEqual([400, 'bad-request', 'tools']);
+    expect(await refused({ ...TURN, plumb: 1.5 })).toEqual([400, 'bad-request', 'plumb']);
+    expect(await refused({ ...TURN, truncated: 'yes' })).toEqual([400, 'bad-request', 'truncated']);
+  });
+  it('a turn-end from another session is not-owner, as every kind is', async () => {
+    app = await open();
+    const res = await report(app, { ...TURN, fromId: 'lane-b-project-a' });
+    expect([res.statusCode, err(res)]).toEqual([403, 'not-owner']);
+  });
+  it('no answer and no line the door logs names a turn-end\'s text', async () => {
+    const SPOKEN = 'fixture words of a child turn';
+    app = await open();
+    const ok = await report(app, { ...TURN, text: SPOKEN });
+    const bad = await report(app, { ...TURN, text: SPOKEN, word: 'no-text' });
+    for (const res of [ok, bad]) expect(res.body).not.toContain(SPOKEN);
+    expect(warns.join('\n')).not.toContain(SPOKEN);
+  });
+});
