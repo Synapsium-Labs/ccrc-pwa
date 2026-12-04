@@ -6,14 +6,28 @@
 // THE ANSWER, ADDITIVE. Both routes answer the character row's `{character, updatedAt}` and, beside it, `names` (one key per
 // named character) and `nameCardEnded`. An older console reads the first two and ignores the rest; a console reads the
 // presence of `names` as "this server keeps names" (absence permits).
+//
+// THE NAME POOL (delegated rulings PR 13, plan `2026-12-04-dr-name-pool.md` Task 8). Both routes also answer `pool`: per
+// character, the unused pool names `namePool.ts#namePoolServed` serves under the private-name list in force, with their ids,
+// and `empty`, which means only a truly empty pool. A pool that cannot be read, and names withheld because the private-name
+// list cannot be read (review 4890 F5), each leave `pool` out with one `ccrc-server:` line, and the rest of the answer stands;
+// the console reads that absence as it reads an older server's, an empty pool, so its die rolls from the character's list
+// either way. A `poolUsed` row the pool does not hold unused for its character under the list's generation in force
+// (`namePool.ts#poolGenerationOf`; none while the list is unreadable) refuses the whole body `unknown-pool-name`: the store
+// rolls the transaction back (review 4890 F7).
 import type { FastifyInstance } from 'fastify';
 import { refuseRoute } from '../refuse.js';
 import type { CoordStore } from '../coord/store.js';
+import { CHARACTERS, type Character } from '../../../shared/face.js';
+import type { FacePool, PoolNameView } from '../../../shared/namePool.js';
 import { decideFacePost } from './faceBody.js';
+import { namePoolServed, poolGenerationOf, type PoolListRead } from './namePool.js';
 
 export interface FaceRouteOpts {
   /** The coordination store; undefined (a test, a script): `unavailable`. */
   coord: CoordStore | undefined;
+  /** The private-name list as `readPrivateNameList` answers it: the pool serves only names checked under the list in force. */
+  list: () => PoolListRead;
   now?: () => number;
 }
 
@@ -22,7 +36,28 @@ const FACE_ACTOR = 'operator';
 
 export function registerFaceRoutes(app: FastifyInstance, opts: FaceRouteOpts): void {
   const now = opts.now ?? Date.now;
-  const answer = (coord: CoordStore) => ({ ...coord.faceSettings(), ...coord.faceNames() });
+  const poolOf = (coord: CoordStore): FacePool | undefined => {
+    try {
+      const list = opts.list();
+      const pool: Partial<Record<Character, { names: PoolNameView[]; empty: boolean }>> = {};
+      for (const c of CHARACTERS) {
+        const names = namePoolServed(coord.namePoolUnused(c), list);
+        if (names === 'list-unreadable') {
+          console.warn('ccrc-server: the face door withholds the name pool: the private-name list cannot be read');
+          return undefined;
+        }
+        pool[c] = { names, empty: names.length === 0 };
+      }
+      return pool;
+    } catch (err) {
+      console.warn(`ccrc-server: the face door could not read the name pool: ${err instanceof Error ? err.message : String(err)}`);
+      return undefined;
+    }
+  };
+  const answer = (coord: CoordStore) => {
+    const pool = poolOf(coord);
+    return { ...coord.faceSettings(), ...coord.faceNames(), ...(pool === undefined ? {} : { pool }) };
+  };
 
   app.get('/api/face', async (_req, reply) => {
     if (opts.coord === undefined) return refuseRoute(reply, 'unavailable');
@@ -33,7 +68,11 @@ export function registerFaceRoutes(app: FastifyInstance, opts: FaceRouteOpts): v
     if (opts.coord === undefined) return refuseRoute(reply, 'unavailable');
     const decision = decideFacePost(req.body);
     if (decision.kind === 'refused') return refuseRoute(reply, 'bad-request', { detail: decision.detail });
-    opts.coord.writeFace(decision.change, FACE_ACTOR, now());
+    const generation = ((): number | 'unreadable' => {
+      try { return poolGenerationOf(opts.list()); } catch { return 'unreadable'; }
+    })();
+    const wrote = opts.coord.writeFace(decision.change, FACE_ACTOR, now(), generation);
+    if (!wrote.ok) return refuseRoute(reply, wrote.error);
     return answer(opts.coord);
   });
 }

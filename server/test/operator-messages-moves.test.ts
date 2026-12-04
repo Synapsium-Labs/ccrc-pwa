@@ -26,7 +26,7 @@ describe('the vocabulary', () => {
     expect(MESSAGE_ACTORS).toEqual(['route', 'mail-lane', 'hook', 'acknowledge', 'citing-door', 'boot-pass']);
     expect(SETTLED_BY).toEqual(['cite', 'acknowledge', 'mark']);
     expect(READ_DOORS).toEqual(['board', 'messages', 'inbox', 'history', 'sequence', 'chat', 'chat-history', 'open-request', 'mail-quote',
-      'docs', 'item', 'programme-story', 'landing', 'feed']);
+      'docs', 'item', 'programme-story', 'landing', 'feed', 'name-pool-read']);
     expect(READ_CALLERS).toEqual(['overlord', 'reader', 'operator', 'recipient']);
   });
 

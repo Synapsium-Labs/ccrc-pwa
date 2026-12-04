@@ -15,6 +15,7 @@ import { HANDLED_WORDS } from '../src/responses/responseWords';
 import type { ChatEarlierRead, ChatThreadRead, ChatSendOpts, OverlordChatPort } from '../src/overlord/useOverlordChat';
 import { buildChatItems, type ChatItem } from '../src/session/chatItems';
 import { api } from '../src/lib/api';
+import { CHARACTER_NAMES_STORAGE_KEY, initCharacter, resetCharacterForTests } from '../src/lib/character';
 
 const T0 = Date.UTC(2026, 9, 1, 10, 0, 0);
 const SID = 'lane-a-overlord';
@@ -597,6 +598,28 @@ describe('a read refused by the ceiling reads again after the server\'s retry ti
 });
 
 // ── PR B: the replies, the paging, the handled control ─────────────────────────────────────────────────────────────────────
+
+// Review 4858 F3: a saved name inside the chat's two string labels is isolated (review 4849 F9), pinned at each site.
+describe('a saved name in the chat\'s labels is isolated', () => {
+  it('the chat region and a reply group name the character between a first strong isolate and its pop', async () => {
+    const fsi = String.fromCodePoint(0x2068);
+    const pdi = String.fromCodePoint(0x2069);
+    localStorage.setItem(CHARACTER_NAMES_STORAGE_KEY, JSON.stringify({ 'dark-lord': 'Lumirel', orb: 'Lumirel' }));
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    try {
+      resetCharacterForTests();
+      act(() => { initCharacter(); });
+      const t = thread([divider(2, 1, 0, { current: true }), replyEntry(reply(8, 10))]);
+      await mount(fakePort({ kind: 'thread', thread: t }));
+      expect(document.querySelector('section.oc-chat')!.getAttribute('aria-label')).toBe(`Chat with ${fsi}Lumirel${pdi}`);
+      expect(screen.getByRole('group', { name: `${fsi}Lumirel${pdi} reply 8` })).toBeTruthy();
+    } finally {
+      resetCharacterForTests();
+      localStorage.removeItem(CHARACTER_NAMES_STORAGE_KEY);
+      vi.unstubAllGlobals();
+    }
+  });
+});
 
 describe('a recorded reply is drawn as the Overlord\'s words, as text', () => {
   it('its words are text: markup, a link and a script are shown as typed, never a link, a control or an element', async () => {

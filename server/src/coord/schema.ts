@@ -5285,6 +5285,44 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE overlord_autostart ADD COLUMN wentLiveAt INTEGER;
   ALTER TABLE overlord_autostart ADD COLUMN tryAgainConsumedAt INTEGER;
   `,
+
+  // ── 157: user_version 156 -> 157 ──────────────────────────────────────────
+  // The name pool (delegated rulings design 2026-12-02 sections 4.2 and 6.2; plan docs/superpowers/plans/2026-12-04-dr-name-pool.md,
+  // Task 3): `face_name_pool`, one row per name the Overlord wrote that passed the checks on arrival, with its duplicate key
+  // (`folded`, the joined name after NFKC in lower case, unique per character), the ask it answered, the private-name list's
+  // generation it was checked under (0: no list was ever uploaded) and when the die showed it (`usedAt`, NULL while unused); and
+  // `face_name_pool_asks`, the batch ask's record, which holds counts and server words only, never a name. One writer of both,
+  // `CoordStore.writeNamePool` (`coord/namePoolStore.ts`). `character` carries NO CHECK, `face_settings.character`'s reason: the
+  // readers drop a row whose character `isCharacter` refuses. TWO NEW TABLES: an older build opening a file at this entry's
+  // version takes `db.ts` rule 3 and boots, and never reads them.
+  // The slot is POSITIONAL (#4136's entry is 155, #4219's is 156): whoever lands later merges main and renumbers this entry, its
+  // comment and the counts by position; RE-MEASURE (it must print 156 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE face_name_pool (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    character      TEXT NOT NULL,
+    name           TEXT NOT NULL,
+    title          TEXT NOT NULL,
+    joined         TEXT NOT NULL,
+    folded         TEXT NOT NULL,
+    askId          INTEGER NOT NULL,
+    listGeneration INTEGER NOT NULL,
+    storedAt       INTEGER NOT NULL,
+    usedAt         INTEGER
+  );
+  CREATE UNIQUE INDEX face_name_pool_folded ON face_name_pool (character, folded);
+  CREATE TABLE face_name_pool_asks (
+    askId     INTEGER PRIMARY KEY AUTOINCREMENT,
+    character TEXT NOT NULL,
+    askedAt   INTEGER NOT NULL,
+    endedAt   INTEGER,
+    ended     TEXT,
+    stored    INTEGER,
+    dropped   INTEGER,
+    why       TEXT
+  );
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

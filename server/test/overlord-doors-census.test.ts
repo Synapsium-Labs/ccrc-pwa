@@ -33,7 +33,9 @@ const BOARD_ROUTES = 'server/src/coord/overlordBoardRoutes.ts';
 const ACT_ROUTES = 'server/src/coord/overlordActRoutes.ts';
 // The Overlord's five reader doors (W2r PR 1, C94): a routes file of their own.
 const READER_ROUTES = 'server/src/coord/overlordReaderRoutes.ts';
-const FILES = [OVERLORD_ROUTES, CONTINUITY_ROUTES, LEDGERS_ROUTES, NAME_LIST_ROUTES, LINKING_ROUTES, INBOX_ROUTES, HISTORY_ROUTES, SEQUENCE_ROUTES, BOARD_ROUTES, ACT_ROUTES, READER_ROUTES] as const;
+// The name pool's two doors (delegated rulings PR 13): a routes file of their own.
+const NAME_POOL_ROUTES = 'server/src/coord/overlordNamePoolRoutes.ts';
+const FILES = [OVERLORD_ROUTES, CONTINUITY_ROUTES, LEDGERS_ROUTES, NAME_LIST_ROUTES, LINKING_ROUTES, INBOX_ROUTES, HISTORY_ROUTES, SEQUENCE_ROUTES, BOARD_ROUTES, ACT_ROUTES, READER_ROUTES, NAME_POOL_ROUTES] as const;
 /** Table 11.1d's server words (the later waves' words join here when their pieces land). */
 const SERVER_WORDS = ['continuity-v1', 'timers-v1', 'overlord-v1', 'overlord-readers-v1'];
 const VERBS = new Set(['get', 'post', 'put', 'delete']);
@@ -151,6 +153,8 @@ describe('the table itself', () => {
       'board',
       // The reader doors (W2r PR 1, C94): not fenced, their rows not writes.
       'docs', 'item', 'programme-story', 'landing', 'feed',
+      // The name pool's two doors (delegated rulings PR 13): both fenced; the batch performs no act kind.
+      'name-pool-read', 'name-pool',
       // The timer doors (W1, the Overlord's timers): every other session keeps W1a's path.
       'timer-set', 'timer-list', 'timer-cancel',
     ]);
