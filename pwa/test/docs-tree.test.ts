@@ -18,11 +18,20 @@ describe('the section tables are derived from DOC_SECTION_SLUGS', () => {
     expect(Object.keys(SECTION_ORDER)).toEqual([...DOC_SECTION_SLUGS]);
   });
 
-  it('specs and plans list newest first, the other four alphabetically', () => {
+  it('specs and plans list newest first, the others alphabetically', () => {
     expect(SECTION_ORDER).toEqual({
       specs: 'newest-first', plans: 'newest-first', 'product-design': 'alphabetical', conventions: 'alphabetical',
-      vision: 'alphabetical', promise: 'alphabetical',
+      vision: 'alphabetical', promise: 'alphabetical', programs: 'alphabetical',
     });
+  });
+
+  it('the labels are today\'s six and "programmes" for the seventh section (spec 2026-12-03 section 3.2)', () => {
+    expect(SECTION_LABEL).toEqual({
+      specs: 'specs', plans: 'plans', 'product-design': 'design', conventions: 'conventions', vision: 'vision',
+      promise: 'promise', programs: 'programmes',
+    });
+    expect(sectionCountsText({ programs: 1 })).toBe('1 programme');
+    expect(sectionCountsText({ programs: 2 })).toBe('2 programmes');
   });
 
   it("sectionCountsText reads '12 specs · 40 plans · 3 design · 0 conventions', in L0 order", () => {

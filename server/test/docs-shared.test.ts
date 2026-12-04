@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  DOC_SECTIONS, DOC_SECTION_SLUGS, isDocsSection, docRepoPath,
+  DOC_SECTIONS, DOC_SECTION_SLUGS, DOC_SECTION_WORDS, isDocsSection, docRepoPath, docSectionTakesComments,
   DOCS_MAX_FILE_BYTES, DOCS_MAX_DOC_BYTES, DOCS_MAX_IMAGE_BYTES, DOCS_ENVELOPE_RESERVE, DOCS_MAX_ANSWER_BYTES,
   DOCS_MAX_LISTING_WIRE_BYTES, DOCS_MAX_ENTRIES, DOCS_DRAFT_HASH_BUDGET, DOCS_MAX_DRAFTS, DOCS_MAX_IMAGES_PER_PAGE,
   DOCS_FETCH_MIN_INTERVAL_MS, DOCS_STALE_MS, DOCS_RETRY_FLOOR_MS,
@@ -99,8 +99,41 @@ describe('DOC_SECTIONS: the sections, declared once', () => {
       conventions: 'docs/conventions',
       vision: 'docs/vision',
       promise: 'docs/promise',
+      programs: 'docs/superpowers/programs',
     });
-    expect(DOC_SECTION_SLUGS).toEqual(['specs', 'plans', 'product-design', 'conventions', 'vision', 'promise']);
+    expect(DOC_SECTION_SLUGS).toEqual(['specs', 'plans', 'product-design', 'conventions', 'vision', 'promise', 'programs']);
+  });
+
+  it('the programmes folder is the seventh section, last (spec 2026-12-03 §3.2, N1)', () => {
+    expect(DOC_SECTION_SLUGS.at(-1)).toBe('programs');
+    expect(isDocsSection('programs')).toBe(true);
+    expect(docRepoPath('programs', 'programme-a.md')).toBe('docs/superpowers/programs/programme-a.md');
+    expect(docRepoPath('programs', 'programme-a/note.md')).toBe('docs/superpowers/programs/programme-a/note.md');
+  });
+
+  it('the table of section words: one row per section, today\'s words unchanged, ranks 1 to 7 (N17)', () => {
+    expect(Object.keys(DOC_SECTION_WORDS)).toEqual([...DOC_SECTION_SLUGS]);
+    // Today's label, noun of one and order, written out, so a drift of the table is red here and not only in the reader.
+    const today = (s: keyof typeof DOC_SECTION_WORDS) => {
+      const w = DOC_SECTION_WORDS[s];
+      return [w.label, w.one, w.order];
+    };
+    expect(today('specs')).toEqual(['specs', 'spec', 'newest-first']);
+    expect(today('plans')).toEqual(['plans', 'plan', 'newest-first']);
+    expect(today('product-design')).toEqual(['design', 'design', 'alphabetical']);
+    expect(today('conventions')).toEqual(['conventions', 'convention', 'alphabetical']);
+    expect(today('vision')).toEqual(['vision', 'vision', 'alphabetical']);
+    expect(today('promise')).toEqual(['promise', 'promise', 'alphabetical']);
+    expect(today('programs')).toEqual(['programmes', 'programme', 'alphabetical']);
+    const groups = DOC_SECTION_SLUGS.map((s) => [DOC_SECTION_WORDS[s].groupRank, DOC_SECTION_WORDS[s].listGroup] as const)
+      .sort((a, b) => a[0] - b[0]);
+    expect(groups).toEqual([
+      [1, 'Specs'], [2, 'Plans'], [3, 'Notes'], [4, 'Design'], [5, 'Conventions'], [6, 'Vision'], [7, 'Promise'],
+    ]);
+  });
+
+  it('docSectionTakesComments: the programmes folder takes none, every other section does (N16)', () => {
+    for (const s of DOC_SECTION_SLUGS) expect(docSectionTakesComments(s), s).toBe(s !== 'programs');
   });
 
   it('isDocsSection admits the slugs and nothing else, an inherited key included', () => {

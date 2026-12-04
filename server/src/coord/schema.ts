@@ -5208,8 +5208,7 @@ export const MIGRATIONS: readonly string[] = [
   // `parseCharacterName` refuses. `character` carries NO CHECK, `face_settings.character`'s reason: a word a newer build writes
   // must not stop an older build opening the file. A NEW TABLE and ONE NULLABLE COLUMN: an older build opening a file at this
   // entry's version takes `db.ts` rule 3 and boots, never reads the table, and its `face_settings` read names its own columns.
-  // The slot is POSITIONAL (the coordinator's ruling, 2026-12-03; it stayed 154, because this entry landed before #4136's at 155,
-  // the coordinator's correction 2026-12-04): whoever lands later merges main
+  // The slot is POSITIONAL (it stays 154: #4136's entry landed after it as 155): whoever lands later merges main
   // and renumbers this entry, its comment and the counts by position; RE-MEASURE (it must print 153 before this entry is counted):
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
@@ -5260,6 +5259,34 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 156: user_version 155 -> 156 ──────────────────────────────────────────
+  // The start lane's counts and its last pass (Overlord spec §3.2.1, C83 and C86; plan
+  // `docs/superpowers/plans/2026-12-04-overlord-auto-start-pr2.md`, Task 7): the failed-start and the restart-and-rebind
+  // times (JSON arrays of ms), the back-off count, the next try, the digest, the stop, the last verdict word with its cause
+  // and gate, when the probe was last asked, the attempt the lane started, the binding last seen live and when, and the last
+  // Try again consumed. One writer, `overlordAutoStartStore.ts` (D-9296). Every column has a default or allows NULL, so a row
+  // PR 1 wrote reads "nothing counted". FIFTEEN ADDED COLUMNS: an older build opening a file at this `user_version` takes
+  // `db.ts` rule 3 and never reads them. The slot is POSITIONAL: whoever lands later merges main and renumbers this entry, its
+  // comment and the counts by position; RE-MEASURE (it must print 155 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE overlord_autostart ADD COLUMN failedStarts TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE overlord_autostart ADD COLUMN recoveries TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE overlord_autostart ADD COLUMN backoffCount INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE overlord_autostart ADD COLUMN nextTryAt INTEGER;
+  ALTER TABLE overlord_autostart ADD COLUMN digest TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN stopped TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN lastOutcome TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN cause TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN gate TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN probeAskedAt INTEGER;
+  ALTER TABLE overlord_autostart ADD COLUMN attemptId TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN liveSessionId TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN liveGeneration TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN wentLiveAt INTEGER;
+  ALTER TABLE overlord_autostart ADD COLUMN tryAgainConsumedAt INTEGER;
+  `,
+
+  // ── 157: user_version 156 -> 157 ──────────────────────────────────────────
   // The name pool (delegated rulings design 2026-12-02 sections 4.2 and 6.2; plan docs/superpowers/plans/2026-12-04-dr-name-pool.md,
   // Task 3): `face_name_pool`, one row per name the Overlord wrote that passed the checks on arrival, with its duplicate key
   // (`folded`, the joined name after NFKC in lower case, unique per character), the ask it answered, the private-name list's
@@ -5268,8 +5295,8 @@ export const MIGRATIONS: readonly string[] = [
   // `CoordStore.writeNamePool` (`coord/namePoolStore.ts`). `character` carries NO CHECK, `face_settings.character`'s reason: the
   // readers drop a row whose character `isCharacter` refuses. TWO NEW TABLES: an older build opening a file at this entry's
   // version takes `db.ts` rule 3 and boots, and never reads them.
-  // The slot is POSITIONAL (#4136's entry is 155): whoever lands later merges main and renumbers this entry, its comment and the
-  // counts by position; RE-MEASURE (it must print 155 before this entry is counted):
+  // The slot is POSITIONAL (#4136's entry is 155, #4219's is 156): whoever lands later merges main and renumbers this entry, its
+  // comment and the counts by position; RE-MEASURE (it must print 156 before this entry is counted):
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
   CREATE TABLE face_name_pool (

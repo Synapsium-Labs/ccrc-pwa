@@ -92,6 +92,7 @@ import { RELAY_MUTANT_SETS } from './relaySets.js';
 import { ACT_READS_MUTANT_SETS } from './actReadsSets.js';
 import { NEXT_STEP_MUTANT_SETS } from './nextStepSets.js';
 import { SPEND_MUTANT_SETS } from './spendSets.js';
+import { AUTOSTART_MUTANT_SETS } from './autoStartSets.js';
 import { simulate } from './run.js';
 import {
   CARD_BLOCK_KEY, CARD_BLOCK_SET, CARD_NEVER_EMPTY_KEY, CARD_NEVER_EMPTY_SET, CARD_ONE_LINE_KEY, CARD_ONE_LINE_SET, CARD_TRIM_KEY,
@@ -349,6 +350,7 @@ const MUTANT_SETS: Record<string, MutantSet<never>> = {
   ...ACT_READS_MUTANT_SETS,
   ...NEXT_STEP_MUTANT_SETS,
   ...SPEND_MUTANT_SETS,
+  ...AUTOSTART_MUTANT_SETS,
 };
 
 it('rewriteRelativeImports makes ./ and ../ absolute and leaves bare specifiers', () => {

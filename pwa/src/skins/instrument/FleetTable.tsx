@@ -58,9 +58,9 @@
 //
 // THE CLASS CHOOSER is drawn in project mode at a desk only (T2f, D-6371): its readers are the project cards' placement
 // forecast and Add workspace, so in status mode it would do nothing. Below 900 it stays on the screen's runs line. At a desk
-// it has a line of its own under the head row (desktop polish wave 182, ruling A), never on the row: the switch, the
-// chooser and New project do not fit the column's one line, so the head row is the same box in both modes. It is the
-// shared `ClassChooser`. The radiogroup grows (`flex-auto`, so its basis stays its content, which `flex-1`'s 0% basis never
+// it is never on the head row (desktop polish wave 182, ruling A): the switch, the chooser and New project do not fit the
+// column's one line, so the head row is the same box in both modes. It opens the bucket counts' line under the row
+// (desktop polish wave 227), so the top is two lines. It is the shared `ClassChooser`. The radiogroup grows (`flex-auto`, so its basis stays its content, which `flex-1`'s 0% basis never
 // kept). `.ins-toggle` already sets `min-width: 0`, so no utility repeats it.
 //
 // THE TOGGLE is remembered per device under `ccrc-fleet-group`; storage that is absent, unreadable or holds an unknown
@@ -193,13 +193,13 @@ export function FleetTable(): ReactNode {
         </div>
         {desk && <NewProjectDoor inline onNewProject={flows.openAddProject} />}
       </div>
-      {/* Project mode's class chooser has a line of its own under the head row (desktop polish wave 182, the coordinator's
-          ruling A): the switch, the chooser and New project do not fit the column's one line, and the head row stays the
-          same box in both modes, so the switch and the door never move when the mode changes. */}
-      {desk && mode === 'project' && <div className="ins-chooser-line"><ClassChooser className="min-h-row" /></div>}
+      {/* Project mode's class chooser is not on the head row (desktop polish wave 182, the coordinator's ruling A): the
+          switch, the chooser and New project do not fit the column's one line, and the head row stays the same box in both
+          modes, so the switch and the door never move when the mode changes. It opens the bucket counts' line under it
+          (`ProjectCards`, desktop polish wave 227), so the top is two lines, not three. */}
       {lag !== null && <div className="ins-lag"><PoolLag text={lag} /></div>}
       {mode === 'project'
-        ? <ProjectCards selectedId={selectedId} />
+        ? <ProjectCards selectedId={selectedId} chooser={desk} />
         : <StatusTable selectedId={selectedId} phoneTab={desk ? null : tab} onTab={setTab} />}
     </div>
   );
@@ -207,14 +207,18 @@ export function FleetTable(): ReactNode {
 
 /** Project mode: the shared cards under the bucket chips. The cards carry no bucket counts and the screen draws no bar
  *  above a skin's own list, so the chips are drawn here, reading what the screen reads (the chrome store's rows and the
- *  device's acks), once. */
-function ProjectCards({ selectedId }: { selectedId: string | null }): ReactNode {
+ *  device's acks), once. At a desk the class chooser opens the chips' line (`chooser`; below it the fleet screen's runs line
+ *  holds it), as tall as the toggle's options (`min-h-row`). */
+function ProjectCards({ selectedId, chooser }: { selectedId: string | null; chooser: boolean }): ReactNode {
   const useStore = useFleetChrome().store;
   const sessions = useStore((s) => s.sessions);
   const acks = useSyncExternalStore(subscribeAcks, acksSnapshot);
   return (
     <>
-      <BucketBar sessions={sessions} acks={acks} ackAll={ackAll} />
+      <BucketBar
+        sessions={sessions} acks={acks} ackAll={ackAll}
+        {...(chooser ? { lead: <ClassChooser rowHeight /> } : {})}
+      />
       <FleetCards selectedId={selectedId} onOpen={openSession} />
     </>
   );

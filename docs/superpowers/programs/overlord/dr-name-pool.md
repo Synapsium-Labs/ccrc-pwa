@@ -53,6 +53,11 @@ Q1 to Q8 were ruled as recommended (the go, delivery 49182):
 - **The migration slot.** The plan put the migration at 156, with 154 on `main` and 155 held by #4136. #4161 took 154. Its
   comment in `schema.ts` said its migration would become 155 once #4136's entry landed, but the order went the other way: 154 is
   #4161's and 155 is #4136's. That comment is corrected beside this PR's entry at 156 (the coordinator's carry, delivery 49228).
+  **Land-sync (after acceptance):** #4219 landed first with migration 156 (the start lane's counts), so this PR's entry moved
+  to **157** in the land-sync merge. Its comment, the counts and pins in the coord-db test, and the rewinds in the
+  limit-samples store and run-close switch tests now name 157. The merge also added a drop of the name pool's two tables to
+  two of #4219's own tests: the start-lane store test's rewind to 155 and the consent store test's rewind to 154. Without
+  it, entry 157's `CREATE TABLE face_name_pool` fails on reopen ("already exists"); this was measured red before the fix.
 - **`server/src/coord/store.ts`**, held by run 4783. Packet 1 was approved (mail 49211) and applied byte for byte.
 - **`pwa/src/lib/api.ts` and `CLAUDE.md`**, held by run 4856. The packet was approved (mail 49231) and applied byte for byte.
   **Correction:** my packet said #4198 changes neither file. The holder corrected that: #4198 changes both, but far from this

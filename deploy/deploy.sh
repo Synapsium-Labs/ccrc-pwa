@@ -358,6 +358,24 @@ CCRC_SHIM
   esac
 }
 
+# THE NAMES A MESSAGE PRINTS FOR ccrc AND ccd ON THE BOX (the rebrand to Overlord, phase 3, the text; spec 2026-11-29
+# §5): a hint this file prints for the person to run on $BOX names `overlord` or `ovd` only where the box's own decider
+# proves that name there. It is asked once a run, on the box, through the shipped tree's one helper (`_ccrc_ask_names`
+# in ~/ccrc/ccd/ccrc, never a second copy here), after this lane has rsynced the tree and placed the names. This file runs
+# before any install, so a box with no tree, a tree too old to have the helper, an ssh that fails, or an answer that is
+# not two plain `[a-z-]` words leaves the old names. A box-side command reads the answer as `$DN_CCRC`/`$DN_CCD`, set in
+# front of it, and a command that runs without them (`${DN_CCD:-ccd}`) prints the old name.
+DN_CCRC=ccrc DN_CCD=ccd DN_ASKED=0
+deploy_ask_names() {   # once a run: a second call keeps the first answer
+  [ "$DN_ASKED" = 1 ] && return 0
+  DN_ASKED=1
+  local out re='^[a-z-]+ [a-z-]+$'
+  # shellcheck disable=SC2016  # the single-quoted text is the box's: $HOME, $1 and the names expand there, not here
+  out="$("${SSH[@]}" "$BOX" 'f="$HOME/ccrc/ccd/ccrc"; [ -f "$f" ] || exit 0; bash -c '"'"'. "$1" >/dev/null 2>&1 || exit 0; _ccrc_ask_names && printf "%s %s\n" "$NAME_CCRC" "$NAME_CCD"'"'"' names "$f"' 2>/dev/null)" || out=""
+  [[ "$out" =~ $re ]] || return 0
+  DN_CCRC="${out%% *}" DN_CCD="${out#* }"
+}
+
 # Ship a local, gitignored, real-token env file to the box if one exists.
 # Only the committed *.env.example templates are ever in git.
 ship_env() {
@@ -581,7 +599,7 @@ if [ "$TARGET" = "agent" ]; then
   "${SSH[@]}" "$BOX" "mkdir -p ~/ccrc-backups/$TS ~/.local/bin ~/.cc-sessions \
     && { [ ! -d ~/ccrc/agent/dist ] || cp -a ~/ccrc/agent/dist ~/ccrc-backups/$TS/agent-dist; } \
     && { [ ! -f ~/.local/bin/ccd ] || cp -a ~/.local/bin/ccd ~/ccrc-backups/$TS/ccd; } \
-    && { [ ! -f ~/.local/libexec/ccrc/shared/redact.mjs ] || cp -a ~/.local/libexec/ccrc/shared/redact.mjs ~/ccrc-backups/$TS/ccd-shared-redact.mjs; } && { [ ! -f ~/.local/libexec/ccrc/shared/redact-cli.mjs ] || cp -a ~/.local/libexec/ccrc/shared/redact-cli.mjs ~/ccrc-backups/$TS/ccd-shared-redact-cli.mjs; } && { [ ! -f ~/.local/libexec/ccrc/door-process.mjs ] || cp -a ~/.local/libexec/ccrc/door-process.mjs ~/ccrc-backups/$TS/ccd-door-process.mjs; } \
+    && { [ ! -f ~/.local/libexec/ccrc/shared/redact.mjs ] || cp -a ~/.local/libexec/ccrc/shared/redact.mjs ~/ccrc-backups/$TS/ccd-shared-redact.mjs; } && { [ ! -f ~/.local/libexec/ccrc/shared/redact-cli.mjs ] || cp -a ~/.local/libexec/ccrc/shared/redact-cli.mjs ~/ccrc-backups/$TS/ccd-shared-redact-cli.mjs; } && { [ ! -f ~/.local/libexec/ccrc/door-process.mjs ] || cp -a ~/.local/libexec/ccrc/door-process.mjs ~/ccrc-backups/$TS/ccd-door-process.mjs; } && { [ ! -f ~/.local/libexec/ccrc/ccrc-second-names ] || cp -a ~/.local/libexec/ccrc/ccrc-second-names ~/ccrc-backups/$TS/ccd-second-names; } \
     && { [ ! -f ~/.local/libexec/ccrc/lib/disk-retention.sh ] || cp -a ~/.local/libexec/ccrc/lib/disk-retention.sh ~/ccrc-backups/$TS/ccd-lib-disk-retention.sh; } && { [ ! -f ~/.local/libexec/ccrc/lib/train-proof.sh ] || cp -a ~/.local/libexec/ccrc/lib/train-proof.sh ~/ccrc-backups/$TS/ccd-lib-train-proof.sh; } && { [ ! -f ~/.local/libexec/ccrc/lib/delegation-lease.sh ] || cp -a ~/.local/libexec/ccrc/lib/delegation-lease.sh ~/ccrc-backups/$TS/ccd-lib-delegation-lease.sh; } && { [ ! -f ~/.local/libexec/ccrc/lib/pool-set.sh ] || cp -a ~/.local/libexec/ccrc/lib/pool-set.sh ~/ccrc-backups/$TS/ccd-lib-pool-set.sh; } && { [ ! -f ~/.local/libexec/ccrc/lib/long-lived.sh ] || cp -a ~/.local/libexec/ccrc/lib/long-lived.sh ~/ccrc-backups/$TS/ccd-lib-long-lived.sh; } && { [ ! -f ~/.local/libexec/ccrc/lib/door.sh ] || cp -a ~/.local/libexec/ccrc/lib/door.sh ~/ccrc-backups/$TS/ccd-lib-door.sh; } && { [ ! -f ~/.local/libexec/ccrc/lib/model-aliases.sh ] || cp -a ~/.local/libexec/ccrc/lib/model-aliases.sh ~/ccrc-backups/$TS/ccd-lib-model-aliases.sh; } && { [ ! -f ~/.local/libexec/ccrc/ccd ] || cp -a ~/.local/libexec/ccrc/ccd ~/ccrc-backups/$TS/ccd-body; } \
     && { [ ! -f ~/.cc-sessions/notify.sh ] || cp -a ~/.cc-sessions/notify.sh ~/ccrc-backups/$TS/notify.sh; } \
     && { [ ! -f ~/.cc-sessions/lib/launch-profiles.json ] || cp -a ~/.cc-sessions/lib/launch-profiles.json ~/ccrc-backups/$TS/launch-profiles.json; } \
@@ -1052,7 +1070,9 @@ cd ~/ccrc/agent && npm ci && npm run build \
   # `install_atomic` line above stays unconditional — shipping the installer
   # file is harmless; only RUNNING it without its precondition is not.
   install_atomic ccd/install-graphify-skill.sh .cc-sessions/install-graphify-skill.sh 755
-  "${SSH[@]}" "$BOX" '[ -f ~/.ccrc/graphify.pin ] && bash ~/.cc-sessions/install-graphify-skill.sh || echo "graphify: no pin on box — run ccrc install once; skill deferred"'
+  deploy_ask_names   # the tree is rsynced and the names placed by now; the hint below and the sweep's read the answer
+  # shellcheck disable=SC2016  # $DN_CCRC in the single-quoted half expands on the box, from the assignment sent before it
+  "${SSH[@]}" "$BOX" "DN_CCRC=$DN_CCRC; "'[ -f ~/.ccrc/graphify.pin ] && bash ~/.cc-sessions/install-graphify-skill.sh || echo "graphify: no pin on box — run $DN_CCRC install once; skill deferred"'
   # `systemctl restart` returns success the moment systemd FORKS, so without a
   # post-restart check an agent that throws during ESM evaluation — which
   # `whitelist.ts` does BY DESIGN via `refuseToBoot`, and which is the one
@@ -1269,8 +1289,8 @@ cd ~/ccrc/agent && npm ci && npm run build \
          n=$((n + 1)); \
        done \
     && for u in $(systemctl --user list-units "claude-session@*" --state=failed --plain --no-legend | awk "{print \$1}"); do \
-         echo "deploy: warning: $u is FAILED — try-restart skipped it and this sweep did not verify it. On the box: systemctl --user reset-failed $u, then ccd start the session" >&2; done'
-  "${SSH[@]}" "$BOX" "$SWEEP_CMD"
+         echo "deploy: warning: $u is FAILED — try-restart skipped it and this sweep did not verify it. On the box: systemctl --user reset-failed $u, then ${DN_CCD:-ccd} start the session" >&2; done'
+  "${SSH[@]}" "$BOX" "DN_CCD=$DN_CCD; $SWEEP_CMD"
   # The box's own statement of what it now runs, compared to what this run
   # shipped. `ccd version` reads ~/.ccrc/build.json (stamp_build, above);
   # a mismatch means the atomic install or the stamp itself went sideways —

@@ -155,7 +155,8 @@ describe('3. no key at the wrong door', () => {
   });
 
   it('the designate door writes the profile word the decider refuses (one word, two sides)', () => {
-    const src = read('server/src/coord/overlordRoutes.ts');
+    // The create's route fields live in the steps the doors and the start lane share (#4219 moved them out of the routes).
+    const src = read('server/src/coord/overlordStartSteps.ts');
     const words = [...src.matchAll(/\bprofile: (?:'([a-z-]+)'|(OVERLORD_PROFILE)\b)/g)].map((m) => m[1] ?? OVERLORD_PROFILE);
     expect(words, 'the route the designate door creates the body with').toEqual([OVERLORD_PROFILE]);
     expect(src).toMatch(new RegExp(`launchDigestOf\\((?:'${OVERLORD_PROFILE}'|OVERLORD_PROFILE)\\)`));

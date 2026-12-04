@@ -2527,7 +2527,7 @@ describe('the libexec census: what _inst_bins places under ~/.local/libexec/ccrc
     const ub = fnBody('_uninst_tree_bins');
     const removed = census('_uninst_tree_bins', 'removal', rmFOperands(ub), [LIBEXEC_DIR], assignments(ub));
     const deployed = deployPlaced('install_atomic', DEPLOY_LIBEXEC_DIRS);
-    for (const set of [placed, removed, deployed]) { set.delete('ccd'); set.delete('door-process.mjs'); }   // the body: the pair describe's (D-3696) and the door program's, published beside it by the same pair installer (not a launcher: `_inst_bins` never places it)
+    for (const set of [placed, removed, deployed]) { set.delete('ccd'); set.delete('door-process.mjs'); set.delete('ccrc-second-names'); }   // the body: the pair describe's (D-3696) and the door program's, published beside it by the same pair installer (not a launcher: `_inst_bins` never places it); the name decider likewise (rebrand phase 3, install-decider-beside-body)
     expect(placed.size, 'the _inst_bins reader found nothing under ~/.local/libexec/ccrc: it has gone stale').toBeGreaterThan(0);
     expect([...placed].filter((n) => !removed.has(n)).sort(), '_inst_bins places these and _uninst_tree_bins never removes them').toEqual([]);
     expect([...removed].filter((n) => !placed.has(n)).sort(), '_uninst_tree_bins removes these and _inst_bins never places them').toEqual([]);

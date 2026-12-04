@@ -472,7 +472,7 @@ export const SETTINGS_CARDS = {
     // `DocsFoldersSection.tsx`'s.
     docsFolders: {
       scope: SETTINGS_SCOPE.box, title: 'Docs folders',
-      purpose: 'Folders outside your projects that Docs may read: only the six docs sections of each, read-only.',
+      purpose: 'Folders outside your projects that Docs may read: only the docs sections of each, read-only.',
     },
     docsSettings: {
       scope: SETTINGS_SCOPE.box, title: 'Docs settings',

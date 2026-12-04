@@ -25,8 +25,8 @@ import {
   type DocCommentRecord, type DocCommentSendAsk, type DocCommentState, type DocCommittedPin, type DocSectionLines,
 } from '../../../shared/docComments.js';
 import {
-  DOCS_PIN_KEYS, docRepoPath, isDocsBareRef, isDocsProject, isDocsRelPath, isDocsSection, type DocPin, type DocSectionSlug,
-  type DocsIndexOk,
+  DOCS_PIN_KEYS, docRepoPath, docSectionTakesComments, isDocsBareRef, isDocsProject, isDocsRelPath, isDocsSection, type DocPin,
+  type DocSectionSlug, type DocsIndexOk,
 } from '../../../shared/docs.js';
 import { parseFilePin } from '../docs/policy.js';
 import {
@@ -135,11 +135,13 @@ export type DocDestinationQuery = Readonly<Record<string, unknown>>;
 const DESTINATION_KEYS: readonly string[] = ['project', 'section', 'path', 'branch'];
 
 /** The path check (spec §4's table, §5's preview), before any read: every key known and a single string; the project, the
- *  section and the path admitted by the Docs reader's own grammar; the branch, when given, a bare branch name; then a path
- *  not ending in `.md` is `not-markdown`. A malformed query is `bad-request`. No branch means no run tie is asked. */
+ *  section and the path admitted by the Docs reader's own grammar; the branch, when given, a bare branch name; then a section
+ *  that takes no section comments (`docSectionTakesComments`: the programmes folder, spec 2026-12-03 N16) is
+ *  `section-no-comments`; then a path not ending in `.md` is `not-markdown`. A malformed query is `bad-request`. No branch
+ *  means no run tie is asked. */
 export function parseDestinationQuery(query: DocDestinationQuery):
   | { readonly ok: true; readonly project: string; readonly section: DocSectionSlug; readonly path: string; readonly branch: string | null }
-  | { readonly ok: false; readonly why: Extract<DocCommentRefusal, 'not-markdown'> | 'bad-request' } {
+  | { readonly ok: false; readonly why: Extract<DocCommentRefusal, 'not-markdown' | 'section-no-comments'> | 'bad-request' } {
   const keys = Object.keys(query);
   if (keys.some((k) => !DESTINATION_KEYS.includes(k))) return { ok: false, why: 'bad-request' };
   const { project, section, path, branch } = query;
@@ -147,6 +149,7 @@ export function parseDestinationQuery(query: DocDestinationQuery):
   if (typeof section !== 'string' || !isDocsSection(section)) return { ok: false, why: 'bad-request' };
   if (typeof path !== 'string' || !isDocsRelPath(path)) return { ok: false, why: 'bad-request' };
   if (branch !== undefined && (typeof branch !== 'string' || !isDocsBareRef(branch))) return { ok: false, why: 'bad-request' };
+  if (!docSectionTakesComments(section)) return { ok: false, why: 'section-no-comments' };
   if (!path.endsWith('.md')) return { ok: false, why: 'not-markdown' };
   return { ok: true, project, section, path, branch: typeof branch === 'string' ? branch : null };
 }
@@ -168,11 +171,12 @@ const isName = (v: unknown): v is string => typeof v === 'string' && v !== '' &&
 /** The send's body, parsed (Figure 1's path check, before any read): `bad-request` for a body that is not exactly the six
  *  keys, a project or a pin the Docs reader's own grammar refuses (the file read's `parseFilePin`, its kind the kind its keys
  *  name), section lines that are not three positive integers, an `expect` that is not two names, a `requestId` outside
- *  `DOC_COMMENT_REQUEST_ID_RE`, or a text that is not a string; then a path not ending in `.md` is `not-markdown`. The text is
- *  handed on as sent: the text rule comes next, and is `admitNoteText`'s. */
+ *  `DOC_COMMENT_REQUEST_ID_RE`, or a text that is not a string; then a pin whose section takes no section comments is
+ *  `section-no-comments` (asked once, of the parsed pin's section: spec 2026-12-03 N16); then a path not ending in `.md` is
+ *  `not-markdown`. The text is handed on as sent: the text rule comes next, and is `admitNoteText`'s. */
 export function parseSendBody(body: unknown):
   | { readonly ok: true; readonly ask: DocCommentSendAsk }
-  | { readonly ok: false; readonly why: Extract<DocCommentRefusal, 'not-markdown'> | 'bad-request' } {
+  | { readonly ok: false; readonly why: Extract<DocCommentRefusal, 'not-markdown' | 'section-no-comments'> | 'bad-request' } {
   const bad = { ok: false, why: 'bad-request' } as const;
   if (!isRecord(body) || !onlyKeys(body, SEND_KEYS)) return bad;
   const { requestId, project, pin, section, expect, text } = body;
@@ -187,6 +191,7 @@ export function parseSendBody(body: unknown):
   if (!isName(expect['programme']) || !isName(expect['coordinator'])) return bad;
   if (typeof requestId !== 'string' || !DOC_COMMENT_REQUEST_ID_RE.test(requestId)) return bad;
   if (typeof text !== 'string') return bad;
+  if (!docSectionTakesComments(parsed.pin.section)) return { ok: false, why: 'section-no-comments' };
   if (!parsed.pin.path.endsWith('.md')) return { ok: false, why: 'not-markdown' };
   return {
     ok: true,
