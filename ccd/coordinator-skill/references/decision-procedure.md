@@ -61,6 +61,7 @@ included. Emphasis uses asterisks, never underscores.
   release, a public page. Messaging people. Comments on other people's PRs and issues in public repositories, and
   tracker writes that mirror to public GitHub issues, are not in this class: they are routine (operator, 2026-11-09).
   Meanwhile: build and review everything up to the act. The PR is ready; the act waits.
+  This gloss is older than the list: O1's own text in `shared/overlord.ts` is the one that counts, and it is wider.
 - **O2. Spend beyond plan.** Usage credits, including any "Switch to usage credits" and any escalation to a model
   billed on credits. Paid services. New accounts. Meanwhile: continue on the plan's own models and accounts.
 - **O3. The programme's goals, scope or definition of done.** Approving a spec. Changing a spec's goals, scope or

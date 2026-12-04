@@ -119,7 +119,7 @@ export interface AskClassFacts {
 
 /** The class word an ask shows (§4.3): the class its parent stored when it released it; else `unchecked` for an ask nobody
  *  checked (its window lapsed, or it was minted released, D-9319, or it was answered after either); and null, no label, for an
- *  ask its parent declined before migration 158. */
+ *  ask its parent declined before the ask-class migration. */
 export function askClassOf(row: AskClassFacts): ShownClass | 'unknown' | null {
   if (row.releaseClass !== null) return row.releaseClass;
   return row.how === 'declined' ? null : ASK_CLASS_UNCHECKED;
@@ -128,8 +128,8 @@ export function askClassOf(row: AskClassFacts): ShownClass | 'unknown' | null {
 type MixRow = { readonly answerMarks?: AnswerMarksView };
 
 /** The counts by class over the rows the operator was shown (§4.3, D-9322): items by their `operatorClass`, asks by their
- *  `askClass`. A row with no class word (an item from before migration 158, a declined ask from before it) is left out. A mark
- *  grants nothing and decides nothing; it is only counted. */
+ *  `askClass`. A row with no class word (an item from before the ask-class migration, a declined ask from before it) is left
+ *  out. A mark grants nothing and decides nothing; it is only counted. */
 export function classMixOf(
   items: readonly (MixRow & { readonly operatorClass?: string | null })[],
   asks: readonly (MixRow & { readonly askClass?: string | null })[],

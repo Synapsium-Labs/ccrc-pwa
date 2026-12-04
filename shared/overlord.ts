@@ -73,12 +73,13 @@ export function isNotAnAskCode(v: unknown): v is NotAnAskCode {
 export function notAnAskText(n: NotAnAskCode): string { return NOT_AN_ASK_MAP[n]; }
 
 /** The word stored for an item or an ask that reached the operator with no class while the `ask-class` Shadow lanes row was
- *  shadow (§4.5, D-9318). NULL is not this word: it is a row from before migration 158. */
+ *  shadow (§4.5, D-9318). NULL is not this word: it is a row from before the ask-class migration. */
 export const ASK_CLASS_UNCLASSED = 'unclassed';
 /** The view word of an ask that reached the operator with nobody checking it (§4.3): its window lapsed, or it was minted
  *  released (D-9319). Never stored: derived from how the ask reached the operator. */
 export const ASK_CLASS_UNCHECKED = 'unchecked';
-/** A stored class word: a stated class, or `unclassed`. The delegated rulings' PR 2 adds `none` here. */
+/** A stored class word: a stated class, or `unclassed`. The delegated rulings' PR 2 adds `none` as a row of
+ *  `OVERLORD_CLASS_MAP` above, and this type, `STATED_CLASSES` and both readers follow from the map. */
 export type StoredClass = StatedClass | typeof ASK_CLASS_UNCLASSED;
 /** A class word the console shows on a row: a stored one, or `unchecked`. */
 export type ShownClass = StoredClass | typeof ASK_CLASS_UNCHECKED;

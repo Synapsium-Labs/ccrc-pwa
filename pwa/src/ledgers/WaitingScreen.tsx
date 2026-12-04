@@ -133,7 +133,7 @@ function ClassLabel({ word, proof }: { word: unknown; proof?: string | undefined
   return (
     <span className="wl-class" data-class={String(word)}>
       {label}
-      {proof !== undefined && <span className="wl-class-proof">{`: ${itemPlainText(proof)}`}</span>}
+      {typeof proof === 'string' && <span className="wl-class-proof">{`: ${itemPlainText(proof)}`}</span>}
     </span>
   );
 }
@@ -204,7 +204,7 @@ function QuestionButton({ q, now, onOpen, ask, current }: {
                onClick={() => onOpen(q.sessionId)}>
         <span className="wl-kind">{QUESTION_WORD}</span>
         <RowMain what={q.title} why="A session is waiting for your answer. Open it to answer.">
-          {ask !== null && <ClassLabel word={ask.askClass} />}
+          {ask !== null && <ClassLabel word={ask.askClass} proof={ask.askClassProof} />}
         </RowMain>
         <RowMeta pills={[{ tone: 'ask', word: QUESTION_PILL_WORD }]} when={q.at > 0 ? ageWords(q.at, now) : ''} />
       </BareRow>
@@ -410,7 +410,7 @@ function ClearedAskRow({ ask, where, now, current }: { ask: AskMarkRow; where?: 
     <li className="wl-cleared-row" data-ask={ask.id}>
       <span aria-hidden="true">{ask.how === 'answered' ? '✓ ' : '? '}</span>{ask.question === '' ? ASK_NO_TEXT_WORD : ask.question}
       {` · ${tail.join(' · ')}`}
-      <ClassLabel word={ask.askClass} />
+      <ClassLabel word={ask.askClass} proof={ask.askClassProof} />
       <AnswerMarkBoxes item={ask} kind="ask" current={current} />
     </li>
   );

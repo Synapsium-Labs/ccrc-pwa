@@ -1359,6 +1359,33 @@ describe('the class on each row and the counts (the ask list)', () => {
     expect(label.querySelector('.wl-class-proof')?.textContent).toBe(': goals line 3');
   });
 
+  // Fix round 1 (review 4907 A8): in an open row the proof sits on the label's own line. The label is a block whose label text
+  // and proof span flow inline, never a grid that puts the proof on a line of its own starting with a colon.
+  it('an open row\'s label keeps its proof inline: one block, the label text then the proof span', () => {
+    open({ view: waitingView({ items: [itemView({ id: 1, title: 'Pick the date', operatorClass: 'O8', classProof: 'goals line 3' })] }) });
+    const label = rowOf(/Pick the date/).querySelector('.wl-class')!;
+    expect([...label.childNodes].map((n) => (n.nodeType === 3 ? 'text' : (n as Element).className)))
+      .toEqual(['text', 'wl-class-proof']);
+    const css = readFileSync(path.join(__dirname, '../src/ledgers/ledgers.css'), 'utf8');
+    const rule = /\.wl-item \.wl-class \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/display: block;/);
+    expect(rule).not.toMatch(/display: (?:grid|flex)/);
+  });
+
+  // Fix round 1 (review 4907 F1, D-9314): an ask released O7 or O8 shows its proof under the label, as an item does.
+  it('an O8 ask shows its reservation on the question row, and an O7 ask its proof on a cleared row', () => {
+    const asking = fleetSession({ id: 'project-a-ask', bucket: 'attention', title: 'A question', bucketSince: NOW - 6 * MIN });
+    open({ view: waitingView({
+      asks: [askRow({ askClass: 'O8', askClassProof: 'goals line 3' })],
+      asksCleared: [askRow({ id: 42, live: false, how: 'declined', question: 'Keep the old flag?', askClass: 'O7', askClassProof: 'the flag is read by a box I cannot see' })],
+    }), sessions: [asking] });
+    const label = rowOf(/A question/).querySelector('.wl-class')!;
+    expect(label.textContent).toBe('O8 · a choice the operator reserved: goals line 3');
+    const trail = screen.getByRole('region', { name: 'Recently cleared' });
+    expect(within(trail).getByText(/Keep the old flag\?/).closest('li')!.querySelector('.wl-class-proof')?.textContent)
+      .toBe(': the flag is read by a box I cannot see');
+  });
+
   it('a question row shows its live ask\'s class, and a cleared ask its class or unchecked', () => {
     const asking = fleetSession({ id: 'project-a-ask', bucket: 'attention', title: 'A question', bucketSince: NOW - 6 * MIN });
     open({ view: waitingView({

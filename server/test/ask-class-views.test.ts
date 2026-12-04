@@ -44,14 +44,15 @@ const item = (r: Rig, over: Partial<RaiseItemInput> = {}): number => r.coord.rai
 let children = 0;
 const ask = (r: Rig, o: {
   state: 'released' | 'declined' | 'answered'; releaseReason?: string | null; releaseClass?: string | null;
+  releaseClassProof?: string | null;
 }): number => {
   const at = Date.now() - HOUR;
   children += 1;
   return Number(r.coord.db.prepare(
     'INSERT INTO asks (at, childId, parentId, runId, askKey, askAt, dialogId, question, options, state, releasedAt, releaseReason, '
-    + "releaseClass, answeredBy, answeredAt) VALUES (?, ?, 'lane-a', ?, 'k1', 1, 'd', 'Which base?', '[]', ?, ?, ?, ?, ?, ?)",
+    + "releaseClass, releaseClassProof, answeredBy, answeredAt) VALUES (?, ?, 'lane-a', ?, 'k1', 1, 'd', 'Which base?', '[]', ?, ?, ?, ?, ?, ?, ?)",
   ).run(at, `lane-a-child-${children}`, r.runA, o.state, at, o.releaseReason ?? null, o.releaseClass ?? null,
-    o.state === 'answered' ? ASK_OPERATOR_PRINCIPAL : null, o.state === 'answered' ? at : null).lastInsertRowid);
+    o.releaseClassProof ?? null, o.state === 'answered' ? ASK_OPERATOR_PRINCIPAL : null, o.state === 'answered' ? at : null).lastInsertRowid);
 };
 
 const waitingView = async (r: Rig): Promise<WaitingView> => {
@@ -103,6 +104,18 @@ describe('an ask\'s row carries the class it shows', () => {
     const lapsed = ask(r, { state: 'answered' });
     const v = await waitingView(r);
     expect([askClassOf(v, o3), askClassOf(v, lapsed)]).toEqual(['O3', 'unchecked']);
+  });
+  // Fix round 1 (review 4907 F1, D-9314): the proof its parent released it with rides the row, as an item's does.
+  it('a declined O8 ask carries its reservation and an answered O7 ask its proof; any other class carries none', async () => {
+    const r = await rig();
+    const o8 = ask(r, { state: 'declined', releaseClass: 'O8', releaseClassProof: 'goals line 3' });
+    const o7 = ask(r, { state: 'answered', releaseClass: 'O7', releaseClassProof: 'the flag is read by a box I cannot see' });
+    const o2 = ask(r, { state: 'declined', releaseClass: 'O2' });
+    const v = await waitingView(r);
+    const row = (id: number) => [...(v.asks ?? []), ...(v.asksCleared ?? [])].find((a) => a.id === id)!;
+    expect(row(o8)).toMatchObject({ askClass: 'O8', askClassProof: 'goals line 3' });
+    expect(row(o7)).toMatchObject({ askClass: 'O7', askClassProof: 'the flag is read by a box I cannot see' });
+    expect(row(o2)).not.toHaveProperty('askClassProof');
   });
   it('a word a newer build stored shows unknown, never as no label', async () => {
     const r = await rig();

@@ -54,6 +54,17 @@ Five refusal words are new: `class-required`, `bad-class`, `not-an-ask`, `needs-
   against `main` without a new pinned clause, and its contract must end inside the restore budget. The clause reads
   "When you release an ask, give its class." (the plan's Q8 table), one byte shorter than the sentence it replaces. The
   list and the N cases are in the decision procedure and the asks reference, which have no cap.
+- **The skill's class line.** Task 10 gave `SKILL.md`'s class line as "(O1 to O8, N1 to N8, P1 to P4)". It reads "(O1
+  to O8, P1 to P4)" for the same reason as clause 24: the size ratchet refuses any net growth of `SKILL.md` against `main`.
+  The N cases are named in the decision procedure and the asks reference.
+- **The one-home guard's known copies.** The guard reads every O and N text (fix round 1, A6). O1 to O6 were D-8126's
+  classes before this list took them, so their words still stand where they were first written: clause 21 of the
+  coordinator's skill (pinned verbatim), the Overlord's constitution (R1), the D-8126 and Overlord designs and two plans
+  of theirs, one research report, and two citations in the delegated rulings spec. The guard pins each of these copies by
+  file and text in `ASK_LIST_KNOWN_COPIES`. The list may only shrink: a new copy anywhere reds the case, and a listed copy
+  that has gone reds the control. The two copies this branch had written (a comment in `quizLane.ts` and a row of the
+  plan's table) were reworded, not listed. The exemption is the collaboration spec by its full path (A4), not the
+  specs folder.
 - **The release command's placeholder.** The ask brief (`questions.ts`) and the asks reference both show the release
   body with `"class":"O<n>"`. The placeholder is refused `bad-class`, so a release run without choosing a class leaves
   the ask held rather than storing it `unclassed`.
@@ -95,6 +106,23 @@ restored, and its SHA-256 checked, after its batch.
 | 8 | a counts line drawn on absence | "no counts line when the server sent no counts" |
 | 9 | the row dropped from `LANE_ARM_LANES` | the lane-arm route's list pin, and the Shadow lanes card's row case |
 
+Fix round 1 (review 4907) added these rows. Each fix's case was red before its fix. Each mutant below was written with
+the Edit tool, run once, and its file restored and checked byte for byte. A mutant in a file another run holds was run in
+a scratch copy of the tree, never in this one.
+
+| Finding | Mutant | Case that went red |
+|---|---|---|
+| F1 | the proof not selected for an ask row (before the fix) | "a declined O8 ask carries its reservation and an answered O7 ask its proof…" |
+| F1 | the ask rows drawn with no proof (before the fix) | "an O8 ask shows its reservation on the question row, and an O7 ask its proof on a cleared row" |
+| F1 | no link check on the release's proof (before the fix) | "an O7 proof that links a document on a code host is refused outside-doc-link, and the ask stays held" |
+| F2 | `moveItemInTx` also sets `classProof` | the census case, naming `moveItemInTx`; its CONTROL finds a planted second writer of each column |
+| A1 | the approval arm refuses `class-required` while live | "with ask-class live, an approval release with no class answers 200 and declines the prompt" |
+| A3 | the renewal-degraded item raised O3 | "wake-unrestored until the clearing deadline…" (expected O5) |
+| A3 | the foreign keep-awake marker raised O5 | "a foreign keep-awake marker > succeeds, and raises exactly one operator item…" (expected O6) |
+| A4 | the exemption widened back to the specs folder | the guard's CONTROL (the delegated rulings spec is no longer scanned) |
+| A6 | O5's text hard-coded in `askClassWords.ts` | "no tracked file … copies a list text, beyond the known copies" |
+| A8 | the open row's label a grid (before the fix) | "an open row's label keeps its proof inline: one block, the label text then the proof span" |
+
 The R8 rows were measured after the first build commit. The guard reads `git ls-files`, and the test box runs a synced
 checkout where an uncommitted new file is untracked, so it could not see the words module before the commit.
 
@@ -122,6 +150,24 @@ build's misses (so the suite stays `red`, `shallow`):
   is one code line again), the ledger's definition form (the plan's D lines take the em dash), and the contrast census
   (the class rules name the box they sit in, so they are measured on its ground).
 
+## Fix round 1 (review 4907, call 3312)
+
+- **F1.** An ask's proof is now shown and checked like an item's. The ask list's query selects `releaseClassProof`, and
+  `AskMarkRow` carries it as `askClassProof`, beside a label only. Both ask rows on Waiting on you draw it under the label.
+  The release door runs `outsideDocLink` over the proof before the decline's CAS, so a refusal leaves the row held. No
+  Overlord door serves an ask row (the board counts asks), so there is no reader door to mark.
+- **F2.** `writers-map.test.ts` pins one writer for each of the four columns, with a CONTROL (run 4888's consent).
+- **A1, A3.** A live approval release with no class answers 200. The O5 and O6 raise tests assert the stored class (the
+  O6 one with run 4875's consent).
+- **A4, A6.** See the departures above.
+- **A5.** The comments that said "migration 158" now name the ask-class migration, so a renumber cannot miss them.
+- **A7, A8.** The skill's class line is a departure above. An open row's label is a block, so its proof stays on the
+  label's line.
+- **The O1 bullet.** `decision-procedure.md`'s O1 bullet gains one pointer line to the list, and copies none of its text.
+- **Ruled no change.** A2: the class is decided before the CAS on purpose, as the comment there says.
+- **Carried by the coordinator to later work.** The could-answer counts line is not labelled "all programmes" while
+  a filter is on.
+
 ## Where landing will meet other branches
 
 Each of these is a mechanical conflict. Whoever lands second keeps both sides.
@@ -135,6 +181,10 @@ Each of these is a mechanical conflict. Whoever lands second keeps both sides.
 - `server/src/coord/overlordRoutes.ts`: #4219 moves `raiseForeignMarker` (see above).
 - `server/test/continuity-generations-store.test.ts` (run 4888's consent): #4232 appends `flows-engine` at the same two
   lists. Keep both rows in landing order; if this branch lands second, its comment names both rows.
+- `server/test/single-definition/writers-map.test.ts` (run 4888's consent): one new describe block between the
+  `programme_pairs` and `coordinator_calls` blocks; #4232 has no hunk in the file.
+- `server/test/overlord-designate-route.test.ts` (run 4875's consent): three lines in the foreign-marker test; the holder
+  checked that they apply cleanly on #4219's tip, whose own hunk is the lane guard block.
 - `server/test/ccrc-api-closed.test.ts` (run 4865's consent): #4211 changes the file near its end, far from this
   branch's one hunk, the release arm's expected body.
 

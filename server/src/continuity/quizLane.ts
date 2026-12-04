@@ -73,7 +73,7 @@ export function runQuizLane(port: QuizLanePort, now: number, log: (line: string)
     // `soon` with no label: nothing pushes, at raise or later (A20); never blocking, since no work stops on one week's run.
     neededBy: 'soon', soonLabel: null, secretSlot: null,
     // The ask list (collaboration spec §4.3, D-9315): an item with no action names its class; why the week's run is blocked
-    // on this box is a fact only the operator holds.
+    // on this box is the operator's own fact, O5.
     operatorClass: 'O5',
   }, now);
   return { kind: 'raised', id, title, settled };

@@ -37,7 +37,7 @@ import { createHash } from 'node:crypto';
 import { APPROVAL_HOOK_WAIT_S, APPROVAL_INPUT_RETENTION_DAYS, APPROVAL_STATES, ASK_OPERATOR_PRINCIPAL, approvalDigestBytes, canonicalJson, isAskState, type ApprovalMintReleaseReason, type ApprovalRulingRecord, type ApprovalState, type AskMintReleaseReason, type AskState, type Dialog, type HookAsk, type HookAskQuestion, TERMINAL_RUN_STATES } from '../../../shared/api.js';
 import { type ApprovalParkWord, type ApprovalRulingAuthority, type ParkedApprovalView } from '../../../shared/approval-park.js';
 import { APPROVAL_PARK_LANE, ASK_CLASS_LANE, laneArmGate, type LaneArmLane } from '../../../shared/lane-arm.js';
-import type { WaitingView } from '../../../shared/ledgers.js';
+import { outsideDocLink, type WaitingView } from '../../../shared/ledgers.js';
 import { REFUSAL_STATUS, type RouteRefusal } from '../../../shared/refusal.js';
 import { buildTrustOf, buildUntrustedSentence, type BuildUntrustedReason, type ClaudeBuildRecord } from '../../../shared/claudeBuildTrust.js';
 import { answeredByBody, approvalRuledBody, askPushBody } from '../askbody.js';
@@ -2200,6 +2200,12 @@ export function createQuestions(deps: QuestionsDeps, rules?: QuestionRules): Que
       // (the ask then waits out its window and reaches the operator unchecked), and `unclassed` while it is shadow (D-9318).
       const stated = readStatedClass(q.cls ?? NO_CLASS, 'ask');
       if (!stated.ok) return refused(stated.why, { detail: stated.detail });
+      // The proof is text the operator reads under the label (D-9314), so it links no document outside the console, as every
+      // field the item door reads (review 4907 F1); refused before the CAS too, so the row stays held.
+      const outside = stated.stated === null || stated.stated.proof === null ? null : outsideDocLink([stated.stated.proof]);
+      if (outside !== null) {
+        return refused('outside-doc-link', { detail: `${outside} links a document outside the console; a document link is its repository path` });
+      }
       const cls = classToStore(stated.stated, laneArmRowViewOf(ASK_CLASS_LANE, coord.laneArmSetting(ASK_CLASS_LANE)).live);
       if (!cls.ok) return refused(cls.why, { detail: cls.detail });
       const releaseClass = { cls: cls.cls, proof: cls.proof };

@@ -600,6 +600,17 @@ describe('POST /api/questions/ask-<n>/release (the parent\'s decline)', () => {
       stillHeld(s);
     });
 
+    // Fix round 1 (review 4907 F1): the proof is text the operator reads under the label, so it is checked for an outside
+    // document link before the decline's CAS, as the item door checks it; the refusal leaves the row held.
+    it('an O7 proof that links a document on a code host is refused outside-doc-link, and the ask stays held', async () => {
+      const s = await setup(Date.now());
+      const res = await release(s.id, { ...P, class: 'O7', notInferable: 'Read https://github.com/o/r/blob/main/docs/superpowers/specs/a.md first.' });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ ok: false, error: 'outside-doc-link' });
+      expect(String(res.json().detail)).toMatch(/repository path/);
+      stillHeld(s);
+    });
+
     it('R6: a permission prompt\'s release refuses a class field (D-9320), before it reads the row', async () => {
       const s = await setup(Date.now());
       for (const extra of [{ class: 'O1' }, { notInferable: 'x' }, { reservedBy: 'x' }]) {

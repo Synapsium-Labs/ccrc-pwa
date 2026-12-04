@@ -86,4 +86,7 @@ export interface AskMarkRow {
    *  A word of `shared/overlord.ts`'s `ShownClass` or `unknown`, typed as a string because this file imports nothing; its
    *  readers go through `overlord.ts#readShownClass`. */
   askClass?: string;
+  /** O7's `notInferable` or O8's `reservedBy`, the proof its parent released it with (D-9314), shown under the label as an
+   *  item's `classProof` is. A coordinator's text, masked on the way out as the question is. ABSENT for every other class. */
+  askClassProof?: string;
 }

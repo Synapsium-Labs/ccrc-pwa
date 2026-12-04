@@ -85,7 +85,7 @@ export type AskMarkTargetsRead = { ok: true; rows: AskMarkTarget[] } | { ok: fal
 interface AskTargetRaw {
   idText: string; runIdText: string | null; childId: string; askKey: string; question: string | null; state: string;
   answeredBy: string | null; answeredAt: number | null; releasedAt: number | null; reachedOperatorAt: number | null;
-  releaseReason: string | null; program: string | null; newest: number; releaseClass: string | null;
+  releaseReason: string | null; program: string | null; newest: number; releaseClass: string | null; releaseClassProof: string | null;
 }
 
 /** The one statement both ask reads use, before its `WHERE` (review 2217 F4 to F6): each child's newest row once
@@ -96,7 +96,7 @@ const ASK_TARGET_SQL =
   'SELECT CAST(a.id AS TEXT) AS idText, CAST(a.runId AS TEXT) AS runIdText, a.childId, a.askKey, ' +
   'CASE WHEN instr(a.question, char(10)) > 0 THEN substr(a.question, 1, instr(a.question, char(10)) - 1) ELSE a.question END AS question, ' +
   'a.state, a.answeredBy, a.answeredAt, a.releasedAt, a.reachedOperatorAt, a.releaseReason, r.program, (n.id IS NOT NULL) AS newest, ' +
-  'a.releaseClass ' +
+  'a.releaseClass, a.releaseClassProof ' +
   'FROM asks a LEFT JOIN runs r ON r.id = a.runId LEFT JOIN newest n ON n.id = a.id WHERE ';
 
 /** `store.ts#persistedInt`'s test through the same L0 predicate: an id or run that is not a positive safe integer is unreadable,
@@ -123,6 +123,8 @@ function askTargetOf(r: AskTargetRaw, now: number, liveAsk: LiveAskRead): { ok: 
       reason: how === 'released-at-mint' ? (isAskReleaseReason(r.releaseReason) ? r.releaseReason : 'unknown') : null,
       at: (state === 'answered' ? r.answeredAt : r.releasedAt) ?? 0, live,
       ...(askClass === null ? {} : { askClass }),
+      // Its O7 or O8 proof (D-9314), shown under the label as an item's is; only beside a label, never alone.
+      ...(askClass === null || r.releaseClassProof === null ? {} : { askClassProof: r.releaseClassProof }),
     },
   };
 }

@@ -228,7 +228,7 @@ Each task is red-first. Its test goes red when the guard it pins is removed, and
   | `linear-report` | O1 | Put back reverses outward changes |
   | `linear-drift` | O3 | The plan against what the tracker says: scope |
   | `linear-initiatives` | O4 | A workspace admin's access |
-  | `linear-owner` | O5 | Who owns a project is a fact only the operator holds |
+  | `linear-owner` | O5 | Who owns a project is the operator's fact |
   | `linear-team-workspace` | O5 | Which workspace owns a key is the operator's fact |
   | `untrusted-build` | O4 | Trusting a build is an access decision |
   | `disk-lane-stall` | O5 | What holds the disk is the operator's machine fact |
