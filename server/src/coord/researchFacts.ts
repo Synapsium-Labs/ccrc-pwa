@@ -13,7 +13,7 @@
 import { homedir, hostname, userInfo } from 'node:os';
 import type { FleetName, FleetNameKind } from '../../../shared/research.js';
 import type { CoordStore } from './store.js';
-import { redactShapedCount } from './redact.js';
+import { redactCommand } from './redact.js';
 import type { ResearchNameListState } from './researchFetchTarget.js';
 import type { QuestionFacts } from './researchQuestion.js';
 
@@ -34,9 +34,8 @@ export interface ResearchFactSources {
   /** The console's origin (a URL) and relying-party name; either absent on a server never exposed. */
   readonly console: () => { readonly origin: string | null; readonly rpId: string | null };
   readonly nameList: () => ResearchNameListState;
-  /** The secret masker over a text, and the egress shapes' count of a text. */
+  /** The shared policy for checking and storing research text: credential masking plus the egress profile. */
   readonly maskText: (text: string) => string;
-  readonly shapedCount: (text: string) => number;
 }
 
 /** The user a home or working directory names: the part after `/home/` or `/Users/`, or none. */
@@ -95,10 +94,11 @@ export interface ServerResearchReads {
   /** The configured console origin and relying-party name; an empty one is a server never exposed. */
   readonly console: () => { readonly origin: string; readonly rpId: string };
   readonly nameList: ResearchFactSources['nameList'];
+  /** The server's credential masker, before the research policy adds the egress profile. */
   readonly maskText: ResearchFactSources['maskText'];
 }
 
-/** The server's sources: its reads, this process's own host name, user and home, and the egress shapes' count. */
+/** The server's sources: its reads, this process's own host name, user and home, and the single research masker. */
 export function serverResearchSourcesOf(r: ServerResearchReads): ResearchFactSources {
   return {
     listing: r.listing,
@@ -110,8 +110,8 @@ export function serverResearchSourcesOf(r: ServerResearchReads): ResearchFactSou
       return { origin: c.origin === '' ? null : c.origin, rpId: c.rpId === '' ? null : c.rpId };
     },
     nameList: r.nameList,
-    maskText: r.maskText,
-    shapedCount: (text) => redactShapedCount('egress', text).masked,
+    // Match egress shapes against the original text so credential replacement cannot hide their boundaries.
+    maskText: (text) => r.maskText(redactCommand(text)),
   };
 }
 
@@ -125,7 +125,7 @@ export function researchFactsOf(s: ResearchFactSources): QuestionFacts {
     privateNames: nameList === 'unmeasured' ? { state: 'unreadable' } : nameList,
     fleetNames: fleetNamesOf(s),
     publicRepositories: [],
-    maskChanges: (text) => s.maskText(text) !== text || s.shapedCount(text) > 0,
+    maskChanges: (text) => s.maskText(text) !== text,
     overlordOnly: [],
   };
 }

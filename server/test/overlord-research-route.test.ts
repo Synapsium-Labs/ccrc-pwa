@@ -7,15 +7,29 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import Fastify, { type FastifyInstance, type LightMyRequestResponse } from 'fastify';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import dns from 'node:dns';
+import dnsPromises from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
+import http2 from 'node:http2';
+import net from 'node:net';
+import tls from 'node:tls';
+import { syncBuiltinESMExports } from 'node:module';
 import type { DatabaseSync } from 'node:sqlite';
+import { SHAPE_ONLY_MASKER } from '../src/accounts/mask.js';
 import { issueActKey } from '../src/continuity/actKeyStore.js';
 import { genExpectOf, type GenRow, type MintInput } from '../src/continuity/continuityStore.js';
 import { openCoordDb } from '../src/coord/db.js';
-import { overlordGateRun, type OverlordGateDeps } from '../src/coord/overlordGateRun.js';
+import * as gateModule from '../src/coord/overlordGateRun.js';
+import type { OverlordGateDeps } from '../src/coord/overlordGateRun.js';
 import { actKeyFact, advanceCounterGuarded, recordFenceRefusal } from '../src/coord/overlordGateStore.js';
 import { registerOverlordResearchRoutes } from '../src/coord/overlordResearchRoutes.js';
 import { runOverlordRead } from '../src/coord/overlordRead.js';
 import type { QuestionFacts } from '../src/coord/researchQuestion.js';
+import * as fetchTarget from '../src/coord/researchFetchTarget.js';
+import { buildServer } from '../src/server.js';
+import type { FleetWatcher } from '../src/watch.js';
+import { testDeps } from './helpers.js';
 import { CoordStore } from '../src/coord/store.js';
 import { defaultOperatorModelDbPath, openOperatorModelDb } from '../src/operatorModel/db.js';
 import { OperatorModelStore, type PrivacyIssuer } from '../src/operatorModel/store.js';
@@ -49,8 +63,8 @@ const apps: FastifyInstance[] = [];
 const dbs: DatabaseSync[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
-  for (const db of dbs.splice(0)) if (db.isOpen) db.close();
   await Promise.all(apps.splice(0).map((a) => a.close()));
+  for (const db of dbs.splice(0)) if (db.isOpen) db.close();
   s.db.exec('DELETE FROM overlord_fence_refusals');
   s.setLaneArm(OVERLORD_RESEARCH_LANE, 'shadow', 0);
 });
@@ -92,6 +106,7 @@ interface Rig {
 }
 interface RigOpts {
   words?: readonly string[]; operatorRung?: string; facts?: () => QuestionFacts; laneGate?: string | null; storeUp?: boolean;
+  composed?: boolean;
 }
 async function rig(o: RigOpts = {}): Promise<Rig> {
   const { gen, key } = fresh();
@@ -117,25 +132,37 @@ async function rig(o: RigOpts = {}): Promise<Rig> {
     serverWords: () => o.words ?? ['overlord-v1'],
     now: () => NOW,
   };
-  const app = Fastify({ logger: false });
+  const gate = gateModule.overlordGateRun(gateDeps);
+  let app: FastifyInstance;
+  if (o.composed) {
+    // Keep the real gate over the same fixture facts; buildServer supplies the route's actual masker and facts closures.
+    const gateFactory = vi.spyOn(gateModule, 'overlordGateRun').mockReturnValue(gate);
+    try {
+      const base = testDeps(mkTmp('ccrc-research-server-'));
+      app = await buildServer({ ...base, mailToken: TOKEN, coord: s, operatorModel: store }, undefined, {
+        currentFleetListing: () => ({ sessions: [], listedAt: NOW }), stop: () => {}, serverCapsSettled: async () => {},
+      } as FleetWatcher);
+    } finally { gateFactory.mockRestore(); }
+  } else {
+    app = Fastify({ logger: false });
+    registerOverlordResearchRoutes(app, {
+      mailToken: () => TOKEN, gate,
+      readRunner: runOverlordRead({ ledger: store, turn: async () => 'done', now: () => NOW }),
+      store: o.storeUp === false ? undefined : store,
+      laneArm: () => s.laneArmSetting(OVERLORD_RESEARCH_LANE),
+      ...(o.laneGate === undefined ? {} : { laneGate: o.laneGate }),
+      facts: () => ({ question: o.facts === undefined ? QUESTION_FACTS : o.facts(), maskText: (t) => t.split(SECRET).join('[masked]') }),
+      now: () => NOW,
+    });
+  }
   apps.push(app);
-  registerOverlordResearchRoutes(app, {
-    mailToken: () => TOKEN, gate: overlordGateRun(gateDeps),
-    readRunner: runOverlordRead({ ledger: store, turn: async () => 'done', now: () => NOW }),
-    store: o.storeUp === false ? undefined : store,
-    laneArm: () => s.laneArmSetting(OVERLORD_RESEARCH_LANE),
-    ...(o.laneGate === undefined ? {} : { laneGate: o.laneGate }),
-    facts: o.facts ?? (() => QUESTION_FACTS),
-    maskText: (t) => t.split(SECRET).join('[masked]'),
-    now: () => NOW,
-  });
   await app.ready();
   let counter = 0;
   return {
     app, db, gen,
     act: () => { counter += 1; return { [ACT_KEY_HEADER]: key, [ACT_GENERATION_HEADER]: String(gen.n), [ACT_COUNTER_HEADER]: String(counter), [WITNESS_KEY_HEADER]: 'w-1' }; },
     lines: () => db.prepare('SELECT door, caller, scope, count, outcome, generation FROM read_ledger ORDER BY id').all() as never,
-    questions: () => db.prepare('SELECT id, at, generation, opKey, mode, ask, state, verdicts FROM research_questions ORDER BY id').all() as never,
+    questions: () => db.prepare('SELECT id, at, generation, opKey, mode, ask, fields, seeds, state, verdicts FROM research_questions ORDER BY id').all() as never,
     refusals: () => db.prepare('SELECT at, door, throttled FROM egress_refusals ORDER BY id').all() as never,
     fenceRows: () => (s.db.prepare('SELECT count(*) AS c FROM overlord_fence_refusals').get() as { c: number }).c,
   };
@@ -146,7 +173,9 @@ const json = (res: { body: string }): Record<string, unknown> => JSON.parse(res.
 const ask = (r: Rig, body: Record<string, unknown> = QUESTION as never, who = BODY, headers: Record<string, string> = r.act()): Promise<LightMyRequestResponse> =>
   r.app.inject({ method: 'POST', url: '/api/overlord/research', headers: { ...HEADERS, ...headers }, payload: { ...body, byId: who, byUuid: 'u-1' } });
 const ABOUT_PRIVATE = { ...QUESTION, ask: `When does ${PRIVATE} publish its next release?` };
-const LINE = { door: 'research', caller: 'overlord', scope: 'question', count: 0, outcome: 'research-shadow' };
+const lineFor = (id: unknown, generation: number) => ({
+  door: 'research', caller: 'overlord', scope: `question:${id}`, count: 0, outcome: 'research-shadow', generation,
+});
 
 describe('the research ask door: the gate first, nothing recorded before it', () => {
   it('no box token, or a wrong one, is 401 before the gate, and nothing is recorded', async () => {
@@ -237,7 +266,7 @@ describe('the research ask door: recorded in shadow, answered the same', () => {
     expect(q).toMatchObject([{ at: NOW, generation: r.gen.n, opKey: null, mode: 'shadow', ask: QUESTION.ask, state: 'recorded' }]);
     expect(JSON.parse(q[0]!['verdicts'] as string)).toEqual({ refused: null, seed: null, addresses: 'unresolved' });
     expect(r.refusals()).toEqual([]);
-    expect(r.lines()).toEqual([{ ...LINE, generation: r.gen.n }]);
+    expect(r.lines()).toEqual([lineFor(json(res).id, r.gen.n)]);
   });
 
   it('a refused question is recorded refused with its check word, counts one egress refusal, and is answered the same', async () => {
@@ -251,7 +280,7 @@ describe('the research ask door: recorded in shadow, answered the same', () => {
     expect(r.questions()).toMatchObject([{ state: 'refused' }]);
     expect(JSON.parse(r.questions()[0]!['verdicts'] as string)).toMatchObject({ refused: 'private-name' });
     expect(r.refusals()).toEqual([{ at: NOW, door: 'research', throttled: 0 }]);
-    expect(r.lines()).toEqual([{ ...LINE, generation: r.gen.n }]);
+    expect(r.lines()).toEqual([lineFor(json(res).id, r.gen.n)]);
   });
 
   it('the recorded question is masked: a secret in it never reaches the store in the clear', async () => {
@@ -272,6 +301,7 @@ describe('the research ask door: recorded in shadow, answered the same', () => {
     expect(r.questions()).toHaveLength(1);
     expect(r.questions()[0]).toMatchObject({ opKey: key });
     expect(r.refusals()).toHaveLength(1);
+    expect(r.lines()).toEqual([lineFor(json(first).id, r.gen.n), lineFor(json(first).id, r.gen.n)]);
   });
 
   it('at the throttle a question is recorded refused throttled, its row is marked throttled, and the throttle does not count it', async () => {
@@ -299,6 +329,89 @@ describe('the research ask door: recorded in shadow, answered the same', () => {
     const res = await ask(r, ABOUT_PRIVATE);
     expect(res.statusCode).toBe(REFUSAL_STATUS['write-failed']);
     expect([r.questions(), r.refusals()]).toEqual([[], []]);
+  });
+});
+
+describe('the shadow ask through the server composition', () => {
+  it.each([
+    ['URL userinfo in a seed', 'https://reader:opaque-url-unit@docs.example.org/releases', 'opaque-url-unit', 'seeds'],
+    ['a secret assignment in a decoded seed', 'https://docs.example.org/releases?PASSWORD%3Dopaque-decoded-unit', 'opaque-decoded-unit', 'seeds'],
+    ['secret assignment in the ask', 'PASSWORD=opaque-assignment-unit', 'opaque-assignment-unit', 'ask'],
+    ['Authorization value in an option', 'Authorization: Basic Zml4dHVyZTp1bml0', 'Zml4dHVyZTp1bml0', 'option'],
+    ['Cookie value in the ask', 'Cookie: sid=opaque-cookie-unit', 'opaque-cookie-unit', 'ask'],
+  ] as const)('refuses %s and stores none of its value', async (_label, text, secret, location) => {
+    // These controls are only recognized by the egress profile, not the credential masker.
+    expect(SHAPE_ONLY_MASKER.maskText(text)).toBe(text);
+    const r = await rig({ composed: true });
+    const question = location === 'seeds' ? { ...QUESTION, seeds: [text] }
+      : location === 'option' ? { ...QUESTION, fields: [{ name: 'variant', type: 'choice', options: [text] }] }
+      : { ...QUESTION, ask: text };
+    const res = await ask(r, question);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: r.questions()[0]?.id });
+    expect(r.questions()).toMatchObject([{ state: 'refused' }]);
+    const recorded = r.questions()[0]!;
+    expect(JSON.parse(String(recorded.verdicts))).toMatchObject(location === 'seeds'
+      ? { refused: 'seed', seed: { index: 0, reason: 'secret' } }
+      : { refused: 'mask' });
+    expect(JSON.stringify(recorded)).not.toContain(secret);
+  });
+
+  it('reads programme names through the coordination store handed to buildServer', async () => {
+    vi.spyOn(s, 'programs').mockReturnValue([{ slug: 'fixture-harbour', title: 'Fixture harbour', state: 'active' }]);
+    const r = await rig({ composed: true });
+    expect((await ask(r, { ...QUESTION, ask: 'What did fixture-harbour publish?' })).statusCode).toBe(200);
+    expect(JSON.parse(String(r.questions()[0]?.verdicts))).toMatchObject({ refused: 'fleet-name' });
+  });
+
+  it('records a seeded ask without calling the address-half decider', async () => {
+    const r = await rig({ composed: true });
+    const addressHalf = vi.spyOn(fetchTarget, 'fetchTargetVerdict');
+    expect((await ask(r)).statusCode).toBe(200);
+    expect(r.questions()).toMatchObject([{ state: 'recorded' }]);
+    expect(JSON.parse(String(r.questions()[0]?.verdicts))).toMatchObject({ addresses: 'unresolved' });
+    expect(addressHalf).not.toHaveBeenCalled();
+  });
+
+  it('records a seeded ask without touching any outbound network entry point', async () => {
+    const r = await rig({ composed: true });
+    const attempts: string[] = [];
+    const refuse = (name: string): never => {
+      attempts.push(name);
+      throw new Error('an outbound network call was attempted in shadow');
+    };
+    const patch = (label: string, target: object, methods: readonly string[]): void => {
+      for (const method of methods) {
+        vi.spyOn(target as Record<string, (...args: never[]) => unknown>, method).mockImplementation(() => refuse(`${label}.${method}`));
+      }
+    };
+    const resolvers = (api: object): string[] => Object.keys(api).filter((key) => /^(?:lookup|resolve|reverse)/.test(key));
+    try {
+      patch('http', http, ['request', 'get']);
+      patch('https', https, ['request', 'get']);
+      patch('http2', http2, ['connect']);
+      patch('net', net, ['connect', 'createConnection']);
+      patch('net.Socket', net.Socket.prototype, ['connect']);
+      patch('tls', tls, ['connect']);
+      patch('dns', dns, resolvers(dns));
+      patch('dns/promises', dnsPromises, resolvers(dnsPromises));
+      const resolverMethods = ['resolve', 'resolve4', 'resolve6', 'resolveAny', 'resolveCaa', 'resolveCname', 'resolveMx',
+        'resolveNaptr', 'resolveNs', 'resolvePtr', 'resolveSoa', 'resolveSrv', 'resolveTxt', 'reverse'];
+      patch('dns.Resolver', dns.Resolver.prototype, resolverMethods);
+      patch('dns/promises.Resolver', dnsPromises.Resolver.prototype, resolverMethods);
+      syncBuiltinESMExports();
+      vi.stubGlobal('fetch', () => refuse('fetch'));
+      vi.stubGlobal('WebSocket', class { constructor() { refuse('WebSocket'); } });
+      vi.stubGlobal('EventSource', class { constructor() { refuse('EventSource'); } });
+      const res = await ask(r);
+      expect(attempts).toEqual([]);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(r.questions()).toMatchObject([{ state: 'recorded' }]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+      syncBuiltinESMExports();
+    }
   });
 });
 

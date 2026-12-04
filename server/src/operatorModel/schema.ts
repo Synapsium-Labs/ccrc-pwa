@@ -88,11 +88,12 @@ export const OPERATOR_MODEL_MIGRATIONS: readonly string[] = [
   // Task 2): the research lane's rows and the egress doors' count. A question's state moves only through `RESEARCH_MOVES` (L0);
   // no word sits in a `CHECK`. `fields`, `seeds` and `verdicts` are JSON, every text part masked; a verdict names a check's word,
   // a seed's index and its reason, never a name. One question an operation key per generation (ruling 6): a retried ask answers
-  // the first id. Pages and records get their writers in PRs 4 and 5. `egress_refusals` holds no text: when and which door, and
+  // the first id. Question ids appear on ledger lines; deletion never reissues them within this database. Pages and records
+  // get their writers in PRs 4 and 5. `egress_refusals` holds no text: when and which door, and
   // whether the ask was throttled (a throttled ask does not count). One writer for every table, `researchStore.ts`, called from
   // `OperatorModelStore`; kept under the response rows' setting (pages seven days), and wiped by `wipeResearchInTx`.
   `CREATE TABLE research_questions (
-    id         INTEGER PRIMARY KEY,
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
     at         INTEGER NOT NULL,
     generation INTEGER,
     opKey      TEXT,

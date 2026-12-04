@@ -124,8 +124,8 @@ const drop = (line: string): { old: string; new: string } => ({ old: `${line}\n`
 export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
   // One per reason row dropped (the plan's rows), then the edges of each.
   { id: 'RA-FT-1 no length cap', old: " || raw.length > RESEARCH_BOUNDS.urlChars) return refuse('bad-url');", new: ") return refuse('bad-url');" },
-  { id: 'RA-FT-2 no secret mask', ...drop("  if ([raw, ...hosts, ...decoded].some((t) => f.maskChanges(t))) return refuse('secret');") },
-  { id: 'RA-FT-3 the mask over the raw URL alone', old: '  if ([raw, ...hosts, ...decoded].some((t) => f.maskChanges(t)))', new: '  if ([raw].some((t) => f.maskChanges(t)))' },
+  { id: 'RA-FT-2 no secret mask', ...drop("  if (f.maskChanges(raw) || urlPartsMaskChanges(parts, f.maskChanges)) return refuse('secret');") },
+  { id: 'RA-FT-3 the mask over the raw URL alone', old: 'f.maskChanges(raw) || urlPartsMaskChanges(parts, f.maskChanges)', new: 'f.maskChanges(raw)' },
   { id: 'RA-FT-4 no scheme rule', ...drop("  if (url.protocol !== 'http:' && url.protocol !== 'https:') return refuse('scheme');") },
   { id: 'RA-FT-5 no port rule', ...drop("  if (url.port !== '' && url.port !== '80' && url.port !== '443') return refuse('port');") },
   { id: 'RA-FT-6 no user part rule', ...drop("  if (url.username !== '' || url.password !== '') return refuse('user-part');") },
@@ -147,7 +147,8 @@ export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
   { id: 'RA-FT-22 a suffix matched without its dot', old: '(host === name || host.endsWith(`.${name}`))', new: '(host === name || host.endsWith(name))' },
   // Fix round 1 (review 4893, call 3286): F1, the mask over the host in every spelling; A1, the overlord-only check; C1, a list
   // the caller could not read never passes.
-  { id: 'RA-FT-32 the mask skips the host', old: '[raw, ...hosts, ...decoded]', new: '[raw, ...decoded]' },
+  { id: 'RA-FT-32 the mask skips the host', old: 'hosts.some((text) => maskChanges(text)) || decoded.some((text) => maskChanges(text))',
+    new: 'decoded.some((text) => maskChanges(text))' },
   { id: 'RA-FT-33 the host not percent-decoded', old: 'const parsed = [hostname, decodeURIComponent(hostname), ', new: 'const parsed = [hostname, ' },
   { id: 'RA-FT-34 the host\'s spellings not case folded', old: 'return [...parsed, ...parsed.map(foldText), spelledHostOf(raw)]', new: 'return [...parsed, spelledHostOf(raw)]' },
   // Fix round 2, F1: the host as the URL spells it, its case kept, decoded, NFKC and without default-ignorable code points.

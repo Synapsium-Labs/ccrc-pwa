@@ -428,7 +428,8 @@ export class OperatorModelStore {
   /** The research ask door's one write (Overlord W2r PR 3, C95): the question, its egress count and the door's ledger line, in
    *  one transaction, so no question stands without its line and no line without its question. A question this generation's
    *  operation key already recorded answers that id (`replay`), writes no second row and counts nothing twice; its line is
-   *  still written, since the call was answered. A line `recordRead` refuses rolls the whole write back. */
+   *  still written with that same question id as its scope, since the call was answered. A line `recordRead` refuses rolls
+   *  the whole write back. */
   recordResearchAsk(a: ResearchAskWrite, line: ReadLine): StoreWrite<{ readonly id: number; readonly replay: boolean }> {
     const bad = researchAskFault(a);
     if (bad !== null) return { ok: false, error: 'refused', detail: bad };
@@ -439,7 +440,7 @@ export class OperatorModelStore {
         const prior = researchQuestionByKey(this.db, a.generation, a.opKey);
         const id = prior ?? insertResearchQuestion(this.db, a);
         if (prior === null && a.egress !== null) recordEgressRefusal(this.db, a.at, a.egress.door, a.egress.throttled);
-        const wrote = this.recordRead(line);
+        const wrote = this.recordRead({ ...line, scope: `question:${id}` });
         if (!wrote.ok) { refusedLine = wrote; throw new Error('the ledger line was refused'); }
         return { ok: true as const, value: { id, replay: prior !== null } };
       });

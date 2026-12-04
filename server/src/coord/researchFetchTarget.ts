@@ -115,22 +115,32 @@ export const hostSpellingsOf = (raw: string, hostname: string): string[] => {
   return [...parsed, ...parsed.map(foldText), spelledHostOf(raw)].filter((h) => h !== '');
 };
 
+const urlPartsOf = (raw: string) => {
+  const url = new URL(raw);
+  const hosts = hostSpellingsOf(raw, url.hostname);
+  const decoded = [url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p));
+  return { url, hosts, decoded };
+};
+
+const urlPartsMaskChanges = ({ hosts, decoded }: ReturnType<typeof urlPartsOf>, maskChanges: FetchUrlFacts['maskChanges']): boolean =>
+  hosts.some((text) => maskChanges(text)) || decoded.some((text) => maskChanges(text));
+
+/** Whether the masker changes a parsed spelling of this seed. The shadow writer uses the URL check's same spellings:
+ * if a secret appears only after decoding, the stored copy cannot keep the raw encoding either. */
+export function seedPartsMaskChanges(raw: string, maskChanges: FetchUrlFacts['maskChanges']): boolean {
+  let parts: ReturnType<typeof urlPartsOf>;
+  try { parts = urlPartsOf(raw); } catch { return false; }
+  return urlPartsMaskChanges(parts, maskChanges);
+}
+
 /** The URL half: a URL alone, before anything resolves. */
 export function fetchUrlVerdict(raw: string, f: FetchUrlFacts): FetchUrlVerdict {
   if (typeof raw !== 'string' || raw.length > RESEARCH_BOUNDS.urlChars) return refuse('bad-url');
-  let url: URL;
-  let hosts: string[];
-  let decoded: string[];
-  let decodedRaw: string;
-  try {
-    url = new URL(raw);
-    hosts = hostSpellingsOf(raw, url.hostname);
-    decoded = [url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p));
-    decodedRaw = decodedRawOf(raw);
-  } catch {
-    return refuse('bad-url');
-  }
-  if ([raw, ...hosts, ...decoded].some((t) => f.maskChanges(t))) return refuse('secret');
+  let parts: ReturnType<typeof urlPartsOf>;
+  try { parts = urlPartsOf(raw); } catch { return refuse('bad-url'); }
+  const { url, hosts, decoded } = parts;
+  const decodedRaw = decodedRawOf(raw);
+  if (f.maskChanges(raw) || urlPartsMaskChanges(parts, f.maskChanges)) return refuse('secret');
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return refuse('scheme');
   if (url.port !== '' && url.port !== '80' && url.port !== '443') return refuse('port');
   if (url.username !== '' || url.password !== '') return refuse('user-part');

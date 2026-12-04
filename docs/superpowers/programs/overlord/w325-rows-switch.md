@@ -102,6 +102,46 @@ rows still require all three in both directions. No production code changed in t
 | Research row's fence dropped | The no-header walk stopped consuming the fence and let retry and fork cases pass. |
 | Research client route, capability key and tool inserted into the census's input data only | Each absence check failed, and the reverse gated-row census rejected the extra key. |
 
+### Fix round 2: privacy, no egress, and wiring
+
+The server now hands the refusal check and the recorded copy the same masker. It applies the egress profile before the
+credential masker. The URL check and the seed's stored form also share the decoded URL spellings: if masking changes only
+one of those spellings, the store replaces the entire seed rather than retaining the original encoding. The write transaction
+sets the line's scope to `question:<id>` after inserting the question or locating the existing one on replay. The response and
+address verdict remain `research-shadow` and `unresolved`, respectively. The lane has no new capability, act or live path.
+
+| Control, restored before verification | Measured red |
+|---|---|
+| Old stored-copy masker | The real server route refused URL userinfo, a secret assignment, Authorization and Cookie values, and an encoded seed secret, but the private-store rows still contained them. |
+| Old constant ledger scope | The passing ask, refused ask and two replay lines lacked the returned question id. |
+| An outbound call planted in the facts adapter | The runtime guard recorded `fetch` without opening a connection, and the static census flagged the call. The static guard also checks the shadow decider, route and research registration closures. |
+| Call the address-half decider and discard its result | The spy recorded one call, even though the row still said `unresolved`. |
+| Omit the private store in the response watcher's retention call | The response deletion still ran; the research deletion spy saw no call. |
+| Omit the coordination store from the research facts source | The real route recorded `fleet-names-unmeasured` instead of matching the fixture's programme name. |
+| Plain question primary key | Retention emptied the table and the next ask was issued the first id again. The fixed test also checks reuse after a wipe. |
+| RA-RET-3: omit linked-record deletion during retention | The store case counted no record deleted alongside the expired question. |
+| RA-RET-4: omit the records table from the wipe | The wipe case found a surviving record. |
+
+RA-RET-3 and RA-RET-4 are store-level controls, not pure cutoff-decider mutants. The URL extraction moved three existing
+mask mutation anchors; their drop, raw-only and skip-host controls were updated to exercise the same behaviors. The migration's
+`generation` column is `INTEGER`, not the plan's `TEXT`: both the gate and the ledger use the generation number, and the dedupe
+key uses that same number. Slot 159 remains provisional; this round changed the stale prose, not the slot.
+
+**Peer permissions.** The holders approved the exact packets before the following edits:
+
+| Held files | Consent and limits |
+|---|---|
+| `shared/lane-arm.ts`, `lane-arm-route.test.ts`, `overlord-consent-store.test.ts`, `overlord-autostart-store.test.ts` | The #4222 holder approved all four hunks, with the landed lane kept first and both undo sequences preserved. |
+| `continuity-generations-store.test.ts`, `single-definition/writers-map.test.ts` | The #4232 holder approved both hunks; lane rows stay in landing order. |
+| `server.ts` | The #4255 holder approved the registration packet, then separately approved the one-line switch to the coordination store. Fix round 2 claimed the file before editing. |
+| `watch.ts` | The #4244 holder approved forwarding the private store, and separately approved the one-run omission mutant in fix round 2. That mutant was restored; there is no watcher diff in this round. |
+| `auth/gate.ts`, `auth-gate.test.ts` | The #4233 holder approved the route and count hunk with the three prose pins; the coordinator later authorized the merge and combined counts. |
+| `coord/schema.ts`, `coord-db.test.ts`, `limit-samples-store.test.ts`, `run-close-switch.test.ts` | The schema holder approved the refreshed four-file packet against the exact base carrying #4222. The approval covered those hunks, not a reservation of slot 159. |
+| `overlord-act-catalogue.test.ts` | The #4285 holder approved the two-line census packet in fix round 1. |
+
+The initial `mail-routes.test.ts` claim was taken after its edit, not before. A shell text edit to the private session memory
+index also occurred outside the repository. Both slips were reported in the initial handoff.
+
 ## Gaps and residuals, and what PRs 4 to 6 inherit
 
 - **The facts reader's gaps (D-9353):** the git remotes' owners and repositories and the fleet box's own host name are not held
@@ -113,10 +153,10 @@ rows still require all three in both directions. No production code changed in t
 - **No live arm.** The row is gated and the door has only its shadow arm. PR 6 removes the gate text, adds the budget, the
   research log, the door process's `research_ask` row and the `ccrc-api` row, and the refusal words `research-budget`,
   `research-busy` and `research-unknown` with the code that answers them.
-- **Question ids are row ids.** `research_questions.id` is an `INTEGER PRIMARY KEY`, so after a wipe empties the table the
-  next id can repeat one the Overlord was answered before the wipe. Nothing reads a question by id in this pull request; the
-  research log and the settled question's inbox kind (PR 6) should key on the id with the generation, or the table should take
-  `AUTOINCREMENT` before they do.
+- **Question ids survive deletion, not a snapshot rollback.** `research_questions.id` is an `INTEGER PRIMARY KEY AUTOINCREMENT`.
+  Retention and wipes do not reuse ids in the same database. Restoring an older snapshot can restore an older allocator state,
+  so PR 6 must not treat a bare question id as unique across restores. No page, record or egress-refusal row id is cited outside
+  its own table in this pull request.
 - **CLAUDE.md is not updated here.** Its box-token bullet lists the Overlord's fenced doors one by one, and this pull request
   adds one (`POST /api/overlord/research`, a box-token lane in the EXEMPT table, its handler in
   `server/src/coord/overlordResearchRoutes.ts`, a lane source of its own for the census). The file was held by another run's

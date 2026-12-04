@@ -73,6 +73,19 @@ describe('migration 5: the research tables', () => {
 });
 
 describe('recordResearchAsk: the question, its count and its line in one transaction', () => {
+  it('does not reissue question IDs when retention and a wipe empty the same database', () => {
+    const f = fixture();
+    const write = () => ok(f.store.recordResearchAsk(ask({ opKey: null }), line())).id;
+    const first = write();
+    ok(f.store.deleteResearchThrough(researchRetentionCutoffs(NOW + 181 * DAY, { ok: true, days: 180 })));
+    expect(count(f, 'research_questions')).toBe(0);
+    const second = write();
+    expect(second).toBeGreaterThan(first);
+    wipeResearchInTx(f.db);
+    expect(count(f, 'research_questions')).toBe(0);
+    expect(write()).toBeGreaterThan(second);
+  });
+
   it('records the question masked as given, its verdicts and state, and the line; answers the id', () => {
     const f = fixture();
     const r = ok(f.store.recordResearchAsk(ask(), line()));

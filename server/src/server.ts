@@ -2741,14 +2741,17 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // The research ask door (Overlord W2r PR 3, C93, C95): a box-token lane behind the gate above, in shadow: each question is
   // checked, recorded with its line through the one runner, and nothing leaves. The facts are read per ask from this server's
   // own reads: the watcher's fleet listing, the runs' programmes, the roster, the console's origin and the private-name list.
-  const researchMask = (text: string): string => (deps.masker ?? SHAPE_ONLY_MASKER).maskText(text);
   registerOverlordResearchRoutes(app, { mailToken: () => deps.mailToken ?? null, gate, readRunner, store: deps.operatorModel,
     laneArm: () => deps.coord?.laneArmSetting(OVERLORD_RESEARCH_LANE) ?? { kind: 'absent' },
-    facts: () => researchFactsOf(serverResearchSourcesOf({
-      listing: () => watcher?.currentFleetListing() ?? null, coord: () => deps.coord,
-      accounts: () => deps.cfg.roster.accounts.map((a) => a.id), console: () => ({ origin: deps.cfg.origin, rpId: deps.cfg.rpId }),
-      nameList: () => readPrivateNameList(deps.operatorModel, deps.cfg.ccrcDir), maskText: researchMask })),
-    maskText: researchMask, now: () => deps.time.clock.wall() });
+    facts: () => {
+      const sources = serverResearchSourcesOf({
+        listing: () => watcher?.currentFleetListing() ?? null, coord: () => deps.coord,
+        accounts: () => deps.cfg.roster.accounts.map((a) => a.id), console: () => ({ origin: deps.cfg.origin, rpId: deps.cfg.rpId }),
+        nameList: () => readPrivateNameList(deps.operatorModel, deps.cfg.ccrcDir),
+        maskText: (text) => (deps.masker ?? SHAPE_ONLY_MASKER).maskText(text),
+      });
+      return { question: researchFactsOf(sources), maskText: sources.maskText };
+    }, now: () => deps.time.clock.wall() });
   // The Overlord's designation doors (Overlord W1 designation A, plan Tasks 4 and 5): the body over ccd, with the stop route's own
   // path as `stopCreated`, and the first prompt through the renewal lane's `SessionHost`.
   registerOverlordRoutes(app, {

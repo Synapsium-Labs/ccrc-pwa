@@ -31,8 +31,8 @@ import { TOKEN_DETAIL, callerOf, overlordRow } from './overlordInboxRoutes.js';
 import type { ReadComposed, runOverlordRead } from './overlordRead.js';
 import { laneArmRowViewOf, type LaneArmRead } from './laneArm.js';
 import { egressThrottleVerdict, egressWindowStart } from './egressThrottle.js';
-import { researchShadowAskVerdict } from './researchAsk.js';
-import { questionOf, type QuestionFacts } from './researchQuestion.js';
+import { researchShadowAskVerdict, type ShadowAskFacts } from './researchAsk.js';
+import { questionOf } from './researchQuestion.js';
 
 export interface OverlordResearchRoutesDeps {
   /** The box token, read at request time as every lane reads it; null is a server never given one (refuses every call). */
@@ -47,10 +47,8 @@ export interface OverlordResearchRoutesDeps {
   readonly laneArm: () => LaneArmRead;
   /** The row's gate: `laneArmGate`'s text in every build; a test passes null to drive the row live. */
   readonly laneGate?: string | null;
-  /** The checks' facts, measured now (`researchFactsOf`, L3). A throw is an unmeasured read. */
-  readonly facts: () => QuestionFacts;
-  /** The secret masker over a text: the recorded question passes it. */
-  readonly maskText: (text: string) => string;
+  /** The checks' measured facts and the same masker for the stored copy. A throw is an unmeasured read. */
+  readonly facts: () => Omit<ShadowAskFacts, 'throttled'>;
   readonly now: () => number;
 }
 
@@ -103,7 +101,7 @@ export function registerOverlordResearchRoutes(app: FastifyInstance, deps: Overl
         const now = deps.now();
         const counted = store.egressRefusalsSince(egressWindowStart(now));
         const throttle = egressThrottleVerdict(counted.kind === 'measured' ? counted.value : 'unmeasured', now);
-        const v = researchShadowAskVerdict(question, { question: deps.facts(), throttled: throttle.throttled, maskText: deps.maskText });
+        const v = researchShadowAskVerdict(question, { ...deps.facts(), throttled: throttle.throttled });
         if (v.kind === 'malformed') return { kind: 'refuse', word: 'bad-request', detail: 'ask, fields and seeds', scope: 'question', outcome: 'malformed' };
         const throttled = v.verdicts.refused === RESEARCH_THROTTLED;
         return {

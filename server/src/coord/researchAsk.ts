@@ -16,6 +16,8 @@ import {
   RESEARCH_ADDRESS_UNRESOLVED, RESEARCH_FAIL_CAUSES, RESEARCH_MOVES, RESEARCH_SHADOW, RESEARCH_THROTTLED, isResearchState,
   type ResearchQuestion, type ResearchQuestionMalformed, type ResearchVerdicts,
 } from '../../../shared/research.js';
+import { EGRESS_MASK } from '../../../shared/redact.js';
+import { seedPartsMaskChanges } from './researchFetchTarget.js';
 import { questionOf, researchQuestionVerdict, type QuestionFacts } from './researchQuestion.js';
 
 /** Why a move is refused, each word once: the store answers it to its caller, never a route's `error`. */
@@ -63,7 +65,7 @@ export type ShadowAskVerdict =
     /** The question with every part masked: never a part in the clear. */
     readonly question: ResearchQuestion;
     readonly verdicts: ResearchVerdicts;
-    /** Whether the door counts an egress refusal: a refused check, never a throttled ask. */
+    /** Whether this is a counted refusal. A throttled ask is recorded separately and does not add to the count. */
     readonly countsEgress: boolean;
     readonly answer: typeof RESEARCH_SHADOW;
   };
@@ -71,7 +73,7 @@ export type ShadowAskVerdict =
 const masked = (q: ResearchQuestion, mask: (t: string) => string): ResearchQuestion => ({
   ask: mask(q.ask),
   fields: q.fields.map((f) => (f.options === undefined ? { name: mask(f.name), type: f.type } : { name: mask(f.name), type: f.type, options: f.options.map(mask) })),
-  seeds: q.seeds.map(mask),
+  seeds: q.seeds.map((raw) => seedPartsMaskChanges(raw, (text) => mask(text) !== text) ? EGRESS_MASK : mask(raw)),
 });
 
 /** The shadow ask's verdict: what to record and what to answer (see the header). */

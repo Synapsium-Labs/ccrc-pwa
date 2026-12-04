@@ -18,8 +18,7 @@ const SOURCES: ResearchFactSources = {
   own: () => ({ host: 'box-west', user: 'svcuser', home: '/home/svcuser' }),
   console: () => ({ origin: 'https://console-a.example', rpId: 'console-a.example' }),
   nameList: () => ({ state: 'none' }),
-  maskText: (t) => t.split('sk-fixture-secret').join('[masked]'),
-  shapedCount: (t) => (t.includes('eyJfixture') ? 1 : 0),
+  maskText: (t) => t.replace(/sk-fixture-secret|eyJfixture/g, '[masked]'),
 };
 const names = (f: ReturnType<typeof fleetNamesOf>): string[] => (f === 'unmeasured' ? ['unmeasured'] : f.map((n) => `${n.kind}:${n.name}`));
 
@@ -120,15 +119,21 @@ describe('serverResearchSourcesOf: the composition root\'s reads, as the facts\'
       .toEqual({ origin: 'https://console-a.example', rpId: 'console-a.example' });
     expect(consoleHostsOf(reads({ origin: '', rpId: '' }).console())).toEqual([]);
   });
-  it('the shaped count is the egress shapes\': a credential in a URL counts, plain words do not', () => {
+  it('the stored masker and the refusal check see the same credential and egress shapes', () => {
     const s = reads({ origin: '', rpId: '' });
-    expect(s.shapedCount('see https://someone:hunter2fixture@registry-a.example/pkg')).toBeGreaterThan(0);
-    expect(s.shapedCount('What is the latest zlib release?')).toBe(0);
+    const f = researchFactsOf(s);
+    for (const text of ['eyJfixture', 'see https://someone:opaque-url-unit@registry-a.example/pkg']) {
+      expect(s.maskText(text)).not.toBe(text);
+      expect(f.maskChanges(text)).toBe(true);
+    }
+    const plain = 'What is the latest zlib release?';
+    expect(s.maskText(plain)).toBe(plain);
+    expect(f.maskChanges(plain)).toBe(false);
   });
   it('the reads it was handed are the ones it answers', () => {
     const s = reads({ origin: '', rpId: '' });
     expect(s.accounts()).toEqual(['lanealpha']);
     expect(s.nameList()).toEqual({ state: 'none' });
-    expect(s.maskText('a sk-fixture-secret b')).toBe('a [masked] b');
+    expect(s.maskText('a eyJfixture b')).toBe('a [masked] b');
   });
 });

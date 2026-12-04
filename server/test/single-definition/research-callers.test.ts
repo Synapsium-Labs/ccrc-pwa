@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ALL, rel } from './helpers.js';
-import { parseSource, type ParsedFile } from '../scan/parse.js';
+import { parseSource, ts, type ParsedFile } from '../scan/parse.js';
 import { parsedFile } from '../scan/symbols.js';
 
 /** The research lane's own modules: they may import each other and the classifier's research half. */
@@ -34,15 +34,100 @@ export const RESEARCH_CALLERS: readonly string[] = [
 ];
 /** The ask door's file (PR 3): in shadow it reaches nothing outside the server, which its imports and calls show. */
 const ASK_DOOR = 'server/src/coord/overlordResearchRoutes.ts';
-/** What would let a file reach out: a network or process module, a fetcher, a name lookup, a session host or a mail sender. */
-const EGRESS_IMPORT = /^node:(?:dns|http|https|http2|net|tls|dgram|child_process)$|^(?:undici|node-fetch)$|fetch|Fetcher|sessionHost|renewalHost|mail/iu;
+/** Network/process modules and named outbound adapters, not the pure address rule or a type-only edge. */
+const EGRESS_IMPORT = /^(?:node:)?(?:dns(?:\/promises)?|http|https|http2|net|tls|dgram|child_process)$|^(?:undici|node-fetch)$|fetcher|sessionHost|renewalHost|mail/iu;
 const EGRESS_CALL = /^(?:fetch|lookup|resolve4|resolve6|request|get|spawn|exec|execFile|insertMail|queueMail|sendMail|prompt)$/u;
-/** Every way a file could reach outside the server, one line each (the ask door's census, PR 3). */
-function egressOf(file: string, parsed: Pick<ParsedFile, 'imports' | 'calls'>): string[] {
-  return [
-    ...parsed.imports.filter((e) => EGRESS_IMPORT.test(e.specifier)).map((e) => `${file} imports ${e.specifier}`),
-    ...parsed.calls.filter((c) => c.name !== null && EGRESS_CALL.test(c.name) && !/^app\./u.test(c.callee)).map((c) => `${file} calls ${c.callee}`),
+const runtimeEdge = (e: ParsedFile['imports'][number]): boolean => !e.typeOnly
+  && !(e.names.length > 0 && e.names.every((n) => e.typeNames?.includes(n)));
+
+/** Syntax census, not a proof against aliases, dynamically assembled names or transitive callees. */
+function egressOf(file: string, parsed: ParsedFile): string[] {
+  const found = [
+    ...parsed.imports.filter((e) => runtimeEdge(e) && EGRESS_IMPORT.test(e.specifier)).map((e) => `${file} imports ${e.specifier}`),
+    ...parsed.calls.filter((c) => c.name !== null && EGRESS_CALL.test(c.name) && !/^app\./u.test(c.callee)
+      && !(c.name === 'exec' && c.callee.startsWith('/'))).map((c) => `${file} calls ${c.callee}`),
   ];
+  const sf = ts.createSourceFile(file, parsed.text, ts.ScriptTarget.Latest, true);
+  const visit = (n: ts.Node): void => {
+    if (ts.isNewExpression(n) && (/^(?:(?:globalThis|window)\.)?(?:WebSocket|EventSource)$/u.test(n.expression.getText(sf))
+      || (ts.isElementAccessExpression(n.expression) && ts.isIdentifier(n.expression.expression)
+        && /^(?:globalThis|window)$/u.test(n.expression.expression.text) && ts.isStringLiteralLike(n.expression.argumentExpression)
+        && /^(?:WebSocket|EventSource)$/u.test(n.expression.argumentExpression.text)))) {
+      found.push(`${file} constructs ${n.expression.getText(sf)}`);
+    }
+    if (ts.isCallExpression(n) && ts.isElementAccessExpression(n.expression)
+      && ts.isStringLiteralLike(n.expression.argumentExpression) && n.expression.argumentExpression.text === 'fetch') {
+      found.push(`${file} calls ${n.expression.getText(sf)}`);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return found;
+}
+
+/** Only the research registration and local function-valued bindings it references, not neighbouring routes. */
+function researchWiringOf(text: string): { source: string; names: Set<string>; count: number } {
+  const sf = ts.createSourceFile('server.ts', text, ts.ScriptTarget.Latest, true);
+  const registrations: ts.CallExpression[] = [];
+  const collect = (n: ts.Node): void => {
+    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'registerOverlordResearchRoutes') registrations.push(n);
+    ts.forEachChild(n, collect);
+  };
+  collect(sf);
+  const bindings = new Map<string, ts.Expression>();
+  for (const registration of registrations) {
+    let scope: ts.Node = registration;
+    while (scope.parent && !ts.isBlock(scope) && !ts.isSourceFile(scope)) scope = scope.parent;
+    if (ts.isBlock(scope) || ts.isSourceFile(scope)) {
+      for (const st of scope.statements) if (ts.isVariableStatement(st)) {
+        for (const d of st.declarationList.declarations) {
+          if (ts.isIdentifier(d.name) && d.initializer && (ts.isArrowFunction(d.initializer) || ts.isFunctionExpression(d.initializer))) {
+            bindings.set(d.name.text, d.initializer);
+          }
+        }
+      }
+    }
+  }
+  const names = new Set<string>();
+  const chunks: string[] = [];
+  const seen = new Set<ts.Node>();
+  const follow = (root: ts.Node): void => {
+    if (seen.has(root)) return;
+    seen.add(root);
+    chunks.push(root.getText(sf));
+    const visit = (n: ts.Node): void => {
+      if (ts.isIdentifier(n)) {
+        names.add(n.text);
+        const binding = /^research/u.test(n.text) ? bindings.get(n.text) : undefined;
+        if (binding) follow(binding);
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(root);
+  };
+  registrations.forEach(follow);
+  return { source: chunks.join(';\n'), names, count: registrations.length };
+}
+
+/** Imports in server.ts are shared: count a dangerous one only when its local binding is used by the research closures. */
+function wiringEgressOf(text: string): string[] {
+  const wiring = researchWiringOf(text);
+  const sf = ts.createSourceFile('server.ts', text, ts.ScriptTarget.Latest, true);
+  const imports: string[] = [];
+  for (const st of sf.statements) {
+    if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier) || !st.importClause || st.importClause.isTypeOnly) continue;
+    const clause = st.importClause;
+    const local = [clause.name?.text];
+    if (clause.namedBindings && ts.isNamespaceImport(clause.namedBindings)) local.push(clause.namedBindings.name.text);
+    if (clause.namedBindings && ts.isNamedImports(clause.namedBindings)) {
+      local.push(...clause.namedBindings.elements.filter((e) => !e.isTypeOnly).map((e) => e.name.text));
+    }
+    if (EGRESS_IMPORT.test(st.moduleSpecifier.text) && local.some((n) => n !== undefined && wiring.names.has(n))) {
+      imports.push(`server.ts imports ${st.moduleSpecifier.text}`);
+    }
+  }
+  return [...(wiring.count === 1 ? [] : [`server.ts research registrations: ${wiring.count}`]), ...imports,
+    ...egressOf('server.ts research wiring', parseSource(wiring.source))];
 }
 /** The one file outside the research modules that keys addresses through `addressKeyOf`, for a question of its own: the peer
  *  locality's `canonicalAddress`, since `addressKeyOf` is the one fold of the IPv4-mapped form (fix round 1, F4). It may call
@@ -108,25 +193,62 @@ describe('the research lane\'s callers (W2r PR 2: nothing is reachable at merge,
   });
 });
 
-describe('the ask door reaches nothing outside the server (W2r PR 3: in shadow, nothing leaves)', () => {
-  it('its file imports no network or process module, fetcher, session host or mail sender, and calls none', () => {
-    const f = ALL.find((x) => rel(x) === ASK_DOOR);
-    expect(f, ASK_DOOR).toBeDefined();
-    expect(egressOf(ASK_DOOR, parsedFile(f!))).toEqual([]);
+describe('the shadow ask reaches nothing outside the server (W2r PR 3)', () => {
+  const SHADOW_FILES = [ASK_DOOR, 'server/src/coord/researchAsk.ts', 'server/src/coord/researchFacts.ts'];
+  it.each(SHADOW_FILES)('%s imports no outbound adapter and calls no egress primitive', (file) => {
+    const f = ALL.find((x) => rel(x) === file);
+    expect(f, file).toBeDefined();
+    expect(egressOf(file, parsedFile(f!))).toEqual([]);
+  });
+
+  it('checks only the research registration and its local research closures in the composition root', () => {
+    const f = ALL.find((x) => rel(x) === 'server/src/server.ts');
+    expect(f).toBeDefined();
+    const text = readFileSync(f!, 'utf8');
+    const wiring = researchWiringOf(text);
+    expect(wiring.names.has('researchFactsOf')).toBe(true);
+    expect(wiring.names.has('serverResearchSourcesOf')).toBe(true);
+    expect(wiring.names.has('SHAPE_ONLY_MASKER')).toBe(true);
+    expect(wiringEgressOf(text)).toEqual([]);
   });
 
   const EGRESS_CONTROLS: readonly [string, string, RegExp | null][] = [
     ['a name lookup module', "import { lookup } from 'node:dns';", /imports node:dns/],
+    ['a bare name lookup module', "import { lookup } from 'dns';", /imports dns/],
+    ['node dns promises', "import { resolve } from 'node:dns/promises';", /imports node:dns\/promises/],
+    ['bare dns promises', "import { resolve } from 'dns/promises';", /imports dns\/promises/],
+    ['a bare network module', "import net from 'net';", /imports net/],
+    ['a process module', "import { spawn } from 'child_process';", /imports child_process/],
+    ['a type-only address rule holds', "import type { ResearchNameListState } from './researchFetchTarget.js';", null],
+    ['a per-name type import holds', "import { type ResearchNameListState } from './researchFetchTarget.js';", null],
+    ['the pure address rule is not a fetcher', "import { fetchTargetVerdict } from './researchFetchTarget.js';", null],
     ['an https module', "import https from 'node:https';", /imports node:https/],
     ['a fetcher', "import { fetchPage } from './researchFetcher.js';", /imports \.\/researchFetcher\.js/],
     ['a session host', "import { renewalHostOf } from '../continuity/sessionHost.js';", /imports \.\.\/continuity\/sessionHost\.js/],
     ['a mail sender', "import { sendMail } from './mailSend.js';", /imports \.\/mailSend\.js/],
     ['a global fetch call', "const r = await fetch('https://a.example');", /calls fetch/],
+    ['a bracket fetch call', "globalThis['fetch']('https://a.example');", /calls globalThis\['fetch'\]/],
+    ['a WebSocket constructor', "new WebSocket('wss://a.example');", /constructs WebSocket/],
+    ['a global EventSource constructor', "new globalThis.EventSource('https://a.example');", /constructs globalThis\.EventSource/],
+    ['a regular expression match holds', "const match = /^user/.exec(value);", null],
     ['a route registration holds', "app.get('/x', () => null);", null],
     ['the store write holds', "store.recordResearchAsk(a, line);", null],
   ];
   it.each(EGRESS_CONTROLS)('CONTROL: %s', (_name, src, red) => {
     const found = egressOf(ASK_DOOR, parseSource(src));
+    if (red === null) expect(found).toEqual([]);
+    else expect(found.some((p) => red.test(p)), found.join('\n')).toBe(true);
+  });
+
+  const WIRING_CONTROLS: readonly [string, string, RegExp | null][] = [
+    ['a fetch in facts', "registerOverlordResearchRoutes(app, { facts: () => fetch('https://a.example') });", /calls fetch/],
+    ['a constructor in a local research closure', "const researchMask = () => new WebSocket('wss://a.example'); registerOverlordResearchRoutes(app, { maskText: researchMask });", /constructs WebSocket/],
+    ['an imported lookup used through an alias', "import { lookup as findName } from 'dns/promises'; registerOverlordResearchRoutes(app, { facts: () => findName('a.example') });", /imports dns\/promises/],
+    ['an unused outbound import and neighbouring route hold', "import { lookup } from 'node:dns'; app.get('/other', () => fetch('https://a.example')); registerOverlordResearchRoutes(app, { facts: () => null });", null],
+    ['a missing registration fails closed', "app.get('/other', () => null);", /research registrations: 0/],
+  ];
+  it.each(WIRING_CONTROLS)('WIRING CONTROL: %s', (_name, src, red) => {
+    const found = wiringEgressOf(src);
     if (red === null) expect(found).toEqual([]);
     else expect(found.some((p) => red.test(p)), found.join('\n')).toBe(true);
   });
