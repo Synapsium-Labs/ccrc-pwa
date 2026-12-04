@@ -115,7 +115,7 @@ was then restored and checked with an empty `git diff`.
 | N24 | F1: the fourth reading (runs made one space) removed | name-pool-arrival | killed: 1 red of 22 |
 | N25 | F3: the duplicate key without its whitespace fold | name-pool-arrival; name-pool-shape | killed: 1 red of 22; 1 red of 13 |
 | N26 | F4: the early `list-unreadable` close removed | name-pool-arrival | killed: 1 red of 22 |
-| N27 | F5: `namePoolServed` answers an empty list again while the list is unreadable | name-pool-arrival; face-route (the F5 case alone) | killed: 1 red of 22; 1 red of 1 |
+| N27 | F5: `namePoolServed` answers an empty list again while the list is unreadable | name-pool-arrival; face-route (the F5 case alone) | killed: 1 red of 22; 1 red of 1 (review 4898's lens 3: run whole, face-route goes 4 red of 23, the F5 case and the three GETs on a server with no private store) |
 | N28 | F6: the lane's mark cleared before the write, as before | name-pool-ask-lane | killed: 2 red of 10 |
 | N29 | F7: the used mark's update without its character and generation | name-pool-store | killed: 1 red of 11 |
 | N30 | F7: the body's `poolUsed` character left unchecked | face-body | killed: 1 red of 7 |
@@ -123,6 +123,13 @@ was then restored and checked with an empty `git diff`.
 | N32 | F8: the raw text not bounded before the cut | name-field | killed: 1 red of 27 (`expected 50001 to be less than or equal to 160`) |
 | N33 | F7: the face door passes generation 0 to `writeFace` whatever list is in force | face-route | killed: 1 red of 23 (the F7 scope case) |
 | N34 | F7: `writeFace` reads an unreadable list as generation 0 | face-route | killed: 1 red of 23 (the F7 scope case, `expected 200 to be 409`) |
+| N35 | R2 F1: the window loop dropped, so only the window of every word is read | name-pool-arrival; overlord-name-pool-doors | killed: 3 red of 26; 1 red of 15 |
+| N36 | R2 F1: the form with no separator dropped from each window | name-pool-arrival | killed: 1 red of 26 |
+| N37 | R2 F2: the lane's success-clear (`lastWord.delete`) removed | name-pool-ask-lane | killed: 1 red of 11 (`expected [ Array(1) ] to have a length of 2 but got 1`) |
+| N38 | R2 F3: the face POST's catch around the list read removed | face-route | killed: 1 red of 24 (`expected 500 to be 409`) |
+| N39 | R2 F4: the console's used mark hard-coded to `dark-lord` | name-field | killed: 1 red of 29 |
+| N40 | R2 F5: the raw bound doubled (eight times the limit) | name-field | killed: 1 red of 29 |
+| N41 | R2 F5: the raw bound cut by code unit (`raw.slice`), not at a grapheme | name-field | killed: 1 red of 29, after the case was corrected (below) |
 
 **Three censuses the first push missed.** The first push's fast run (e5a0bee929) was red in three suites that my local runs had
 not included. The cause of the red is those three censuses, left out of my local runs. Each was fixed in a second commit:
@@ -163,6 +170,39 @@ The coordinator ruled the review (call 3283). Each fix was written red first and
 - **F10.** The comment on the invisible code points names U+180B to U+180D and U+180F; U+180E is a format character.
 - **F9** went to the ticket `name-pool-used-mark-retry`, with no change here. The optional re-check of built-in names at serve
   was ruled out.
+
+## Fix round 2 (review 4898)
+
+The coordinator ruled the review (call 3298). Round 1's F2 to F8 and F10 hold. Each fix below was written red first, and
+each has a row above (N35 to N41):
+
+- **F1, a `run` row.** A `run` row is refused only as a whole run, with no run joiner on either side. Any reading of the whole
+  name puts the title next to the row, so round 1's four readings stored "Zz Alpha the Great" and its split spellings against a
+  `run` row, and its collapse stored three comma forms the base had dropped ("Zz Alpha, Kel", "Kel, Zz Alpha", "Zz'Alpha,
+  Kel"). The coordinator ruled that the check no longer reads the whole name. `poolNameWindows` (replacing `poolNameReadings`)
+  splits the joined name into words on every run of spaces, hyphens, apostrophes and commas. It then reads each contiguous
+  window of one or more words on its own, joined by a hyphen, by a single space and by nothing; a window of one word is read once.
+  A name is at most 40 code points, so the windows are few. The arrival suite refuses the reviewer's seven stored names, the
+  three comma forms and the exact spelling. It does so against an uploaded `run` row (built with `entriesOf`, as the upload door
+  builds one) and against a built-in `run` entry. A name that shares no window with any row is stored on both paths. The
+  exact-row and part-row cases stay green, the doors suite carries a `run` row too, and a one-word `part` row pins the form with
+  no separator.
+- **Lens 1 #2, the glued reading, is an accepted residual.** Round 1 dropped the reading that removed every separator, so the
+  next lower-case word glued on ("ZzAlphathe"). The review refuted it. The window test makes it moot, because each window is
+  read without its neighbours.
+- **F2, the lane's success-clear.** A new case holds `ask-open`, expires at the bound, asks again, and passes once more. The
+  same hold line must then appear twice, which only the clear after a write that succeeds allows.
+- **F3, a list read that throws on the used mark.** The face door reads it as unreadable: 409 `unknown-pool-name`, and the row
+  stays unused.
+- **F4, an orb pool name.** The orb's die shows it and posts `{ poolUsed: { id, character: 'orb' } }`.
+- **F5, the exact kept text.** Both whitespace cases assert the exact text the bound keeps. A new case puts a decomposed letter
+  across the bound. My first version of that case had the spaces inside the draft, and N41, a cut by code unit, survived it: the
+  measure cut after the bound counted the inner spaces and dropped the stray letter too. The case now leads with the spaces,
+  which the parser trims, so the cut keeps what the bound kept, and N41 goes red.
+
+Left as the review left them (refuted, residue only): the comment on the raw bound in `characterWords.ts` says "a draft the
+parser keeps is within it", which overstates it for more than 120 leading spaces. The comment on `/api/face`'s mask in
+`server.ts` names only `pool`. Neither was in the ruling.
 
 ## Known to be left
 

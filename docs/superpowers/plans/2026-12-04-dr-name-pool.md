@@ -165,6 +165,9 @@ by edit and checking `git diff` is empty (PR 1's slug `mutation-rows-by-edit`: t
   construction, and a title that would join with a comma adds only that comma); at most 40 code points. Answers
   `{kind: 'shaped', name, title, joined}` or `{kind: 'dropped', why: 'shape' | 'latin' | 'length'}`.
 - `poolNameReadings(joined)`: three texts: the joined name; spaces, apostrophes and commas made hyphens; and them removed.
+  The two review fix rounds changed this. Round 1 (review 4890 F1) made it four readings over runs of separators. Round 2
+  (review 4898 F1, the coordinator's ruling) replaced it with `poolNameWindows(joined)`: each contiguous window of the name's
+  words, read on its own, joined by a hyphen, a space and nothing. The task note's fix round sections say why.
 - Tests (`server/test/name-pool-shape.test.ts`): a lookalike Cyrillic letter dropped `latin`; a digit, a full stop and a
   comma inside a part dropped; the join for each title kind; 40 and 41; the three readings of "Zz Alpha", "Zz'Alpha",
   "Zz, Alpha"; every list name passes `poolNameShape` (the lists are Latin).
