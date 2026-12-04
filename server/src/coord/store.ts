@@ -74,6 +74,10 @@ import * as probes from '../continuity/continuityStore.js';
 import * as holds from '../continuity/accountHolds.js';
 import { modelSwitchesSinceStart, readerEventsSinceStart, type HookStoreRead, type ModelSwitchRow, type ReaderEvent } from '../continuity/hookReportStore.js';
 import * as designation from './overlordDesignationStore.js';
+import * as consent from './overlordConsentStore.js';
+import * as autostart from './overlordAutoStartStore.js';
+import type { ConsentRead } from './overlordConsent.js';
+import type { RecordedActor } from '../auth/callerIdentity.js';
 import * as ladder from './overlordLadderStore.js';
 import * as readiness from './overlordReadinessStore.js';
 import { txWithAuthorityReceipt } from './overlordAuthorityJournal.js';
@@ -5883,6 +5887,19 @@ export class CoordStore {
   stopDone(sessionId: string): designation.StopDoneResult { return designation.stopDone(this.db, sessionId); }
   setModelClass(j: designation.AuthorityAppender, i: Parameters<typeof designation.setModelClass>[2]): designation.SettingResult { return designation.setModelClass(this.db, j, i); }
   setAccountSet(j: designation.AuthorityAppender, i: Parameters<typeof designation.setAccountSet>[2]): designation.SettingResult { return designation.setAccountSet(this.db, j, i); }
+  /** Overlord §3.2.1, C83 to C85 (auto-start PR 1; `overlordConsentStore.ts`, `overlordAutoStartStore.ts`): the start consent's
+   *  read and its one writer module, the start lane's boot record, and the lane's arm under the consent actor. */
+  consentRead(): ConsentRead { return consent.consentRead(this.db); }
+  setConsent(j: designation.AuthorityAppender, i: Parameters<typeof consent.setConsent>[2]): consent.ConsentSetResult { return consent.setConsent(this.db, j, i); }
+  requestTryAgain(i: Parameters<typeof consent.requestTryAgain>[1]): consent.TryAgainResult { return consent.requestTryAgain(this.db, i); }
+  recordLaneBoot(thisEpoch: number | 'unwritten', at: number): string[] { return autostart.recordLaneBoot(this.db, thisEpoch, at); }
+  armLaneUnderConsent(i: { lane: LaneArmLane; actor: RecordedActor; at: number }): autostart.ArmUnderConsentResult {
+    return tx(this.db, () => autostart.armLaneUnderConsentInTx(this.db, {
+      read: (lane) => this.laneArmSetting(lane),
+      write: (lane, choice, at) => { this.setLaneArm(lane, choice, at); },
+      baseline: () => { const b = quizBaselineRead(this.db); return b.ok ? { ok: true, exists: b.exists } : { ok: false, detail: b.detail }; },
+    }, i));
+  }
   /** Overlord §7.5, H25 (`overlordLadderStore.ts`): the ladder's reads and writers; the three door writers open their own `tx()`
    *  through the journal's `txWithAuthorityReceipt`, so a throw after a durable append fences the guard (review 3646 F4). */
   ladderRows(): ladder.LadderRowsRead { return ladder.ladderRows(this.db); }
@@ -6953,8 +6970,10 @@ export class CoordStore {
     }
   }
 
-  /** A row's one choice writer, called only by `POST /api/coord/lane-arm`: an upsert of the lane's row, in one statement,
-   *  then the read back. The route has validated `lane` and `choice`. The import columns are left as they are. */
+  /** A row's one choice writer: an upsert of the lane's row, in one statement, then the read back. Its callers are
+   *  `POST /api/coord/lane-arm`, the replay quiz's Live door, and the start lane's arm under the consent
+   *  (`armLaneUnderConsent`, through `overlordAutoStartStore.ts#armLaneUnderConsentInTx`); each has validated `lane` and
+   *  `choice`. The import columns are left as they are. */
   setLaneArm(lane: LaneArmLane, choice: LaneArmChoice, at: number): LaneArmRead {
     this.db.prepare(
       'INSERT INTO lane_arm_settings (lane, choice, updatedAt) VALUES (?, ?, ?) '

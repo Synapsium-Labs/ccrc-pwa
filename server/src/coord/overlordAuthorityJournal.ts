@@ -46,6 +46,9 @@ export const OVERLORD_AUTHORITY_TABLES: readonly string[] = [
   // Decision model B: a decision-model row's arming (`decisionModelStore.ts#moveDecisionRowInTx`). Never seeded: a row is
   // inserted by its first move, journal record first, so a box that upgrades with no head row still boots coherent.
   'decision_rows',
+  // The start consent (auto-start PR 1, `overlordConsentStore.ts`). Never seeded: its row is written only after its first
+  // `authority-consent` record, so a box that upgrades boots coherent. `overlord_autostart` holds no authority value and stays out.
+  'overlord_consent',
 ];
 
 /** A read the writer could not make, named by what it could not read (review F6: a head row it could not read keeps the

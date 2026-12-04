@@ -274,6 +274,8 @@ const OVERLORD_OPERATOR_DOORS = ['/api/overlord/designation', '/api/overlord/des
   '/api/overlord/witness',
   // Confirm the restore (authority journal C): the guard's state, and the door behind the step-up
   '/api/overlord/restore', '/api/overlord/restore/confirm',
+  // the start consent (auto-start PR 1): the account gate, on behind the step-up, off and Try again with none, no box token
+  '/api/overlord/auto-start',
   // the chat's two reads (Overlord W1 chat): the account gate with no cap, no step-up, no box token
   '/api/overlord/chat', '/api/overlord/chat/earlier'];
 
@@ -684,7 +686,7 @@ describe('the box-token surface is derived, and no prose site under-claims it', 
     expect([...new Set(regs.map((k) => k.slice(k.indexOf(' ') + 1)))].sort(),
       'overlordRoutes.ts and OVERLORD_OPERATOR_DOORS disagree — a door was registered, or a name listed, on one side only')
       .toEqual([...OVERLORD_OPERATOR_DOORS].sort());
-    expect(regs.length, 'the Overlord doors file registers nineteen routes (seven designation, four ladder, two restore, the witness exchange, the readiness read, the invariants read, the chat\'s two reads and the act journal\'s head read)').toBe(19);
+    expect(regs.length, 'the Overlord doors file registers twenty routes (seven designation, four ladder, two restore, the witness exchange, the readiness read, the invariants read, the chat\'s two reads, the act journal\'s head read and the start consent)').toBe(20);
     expect(lanesIn(OVERLORD_SRC), 'a designation door consults the box token — they are the operator\'s').toEqual([]);
     for (const key of regs) expect(GATE_SRC, `${key} is EXEMPT — the operator's doors sit behind the auth gate`).not.toContain(`  ['${key}',`);
     for (const door of OVERLORD_OPERATOR_DOORS) {
