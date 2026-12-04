@@ -18,8 +18,8 @@ This note says:
 - the mutation rows;
 - what is known to be left.
 
-No deviation number was issued for this wave, so each departure has a slug. The coordinator mints its number when it folds this
-note into the ledger.
+Each departure has a slug and the number the coordinator issued when it ruled on review 4890: D-9324 to D-9327, in the order
+of the table below. The plan's Deviations section carries the same four.
 
 **Dependence on the coding harness: none added.** The Overlord writes the names through its own doors. The pool, the checks
 and the ask are the server's, and the die is the console's.
@@ -43,10 +43,10 @@ Q1 to Q8 were ruled as recommended (the go, delivery 49182):
 
 | Slug | What the plan said | What was built, and why |
 |---|---|---|
-| `name-pool-refusals-in-prose` | Table 2: "two rows in the door table, one refusal row" in the starting document | The two door rows were added. The pool's refusals (`not-asked`, `too-many`, `pool-ceiling`) are described in the new "A name pool ask" paragraph instead of in the document's refusal table. That table is pinned to the spec's gate order (`overlord-skill.test.ts`), and the pool's words are not gate words. |
-| `name-pool-words-outside-table-11-6` | Table 2: three words in `shared/refusal.ts` | The words are `not-asked`, `pool-ceiling` and `unknown-pool-name`. They sit in a group whose comment does not name the Overlord. The refusal-table census holds every word of an Overlord-named group to the spec's Table 11.6, and its `codeOnly` list may only shrink. These words are the name pool's own, not the gate's. |
-| `face-pool-absent-on-read-failure` | Task 8: the face door answers `pool` | When the pool's read throws, the face door leaves `pool` out of its answer and logs one `ccrc-server:` line. It does not answer an empty pool, because an empty pool and an unread pool mean different things (no overloaded null at a seam). The console reads an absent `pool` as an empty one, as it does from an older server, so the die rolls from the list. |
-| `name-pool-words-in-l0` | Not in the plan | The pool writer's ops, its refusals and the reasons a batch records are declared once, in `shared/namePool.ts`: `NAME_POOL_OPS`, `NAME_POOL_WRITE_REFUSALS`, `NAME_POOL_WHYS` and `isNamePoolWord`. The store and the deciders derive their types from these lists. Why: the coordination code-word census reads every quoted kebab token in `server/src/coord`, and the store's `open-ask` was red there. The census now admits these words through one guard. |
+| D-9324 `name-pool-refusals-in-prose` | Table 2: "two rows in the door table, one refusal row" in the starting document | The two door rows were added. The pool's refusals (`not-asked`, `too-many`, `pool-ceiling`) are described in the new "A name pool ask" paragraph instead of in the document's refusal table. That table is pinned to the spec's gate order (`overlord-skill.test.ts`), and the pool's words are not gate words. |
+| D-9325 `name-pool-words-outside-table-11-6` | Table 2: three words in `shared/refusal.ts` | The words are `not-asked`, `pool-ceiling` and `unknown-pool-name`. They sit in a group whose comment does not name the Overlord. The refusal-table census holds every word of an Overlord-named group to the spec's Table 11.6, and its `codeOnly` list may only shrink. These words are the name pool's own, not the gate's. |
+| D-9326 `face-pool-absent-on-read-failure` | Task 8: the face door answers `pool` | When the pool's read throws, the face door leaves `pool` out of its answer and logs one `ccrc-server:` line. It does not answer an empty pool, because an empty pool and an unread pool mean different things (no overloaded null at a seam). Since fix round 1 (review 4890 F5), names withheld because the private-name list cannot be read are answered the same way, so `empty: true` means only a truly empty pool. The console reads an absent `pool` as an empty one, as it does from an older server, so the die rolls from the list. |
+| D-9327 `name-pool-words-in-l0` | Not in the plan | The pool writer's ops, its refusals and the reasons a batch records are declared once, in `shared/namePool.ts`: `NAME_POOL_OPS`, `NAME_POOL_WRITE_REFUSALS`, `NAME_POOL_WHYS` and `isNamePoolWord`. The store and the deciders derive their types from these lists. Why: the coordination code-word census reads every quoted kebab token in `server/src/coord`, and the store's `open-ask` was red there. The census now admits these words through one guard. |
 
 ## Where `main` differed from the plan, and the held files
 
@@ -110,6 +110,17 @@ was then restored and checked with an empty `git diff`.
 | N19 | the name pool door's row unfenced (`write: false`) | overlord-name-pool-doors | killed: 1 red of 14 |
 | N20 | the name pool read's row unfenced (`write: false`) | overlord-name-pool-doors | killed: 3 red of 14 |
 | N21 | the name pool read left out of `MASKED_GET_ROUTES` | secret-mask | killed: the first push's own fast run, red at e5a0bee929 (`/api/overlord/name-pool/:askId is neither masked nor exempt`) |
+| N22 | F1: the readings back to one separator character at a time (`/[ ',]/g`) | overlord-name-pool-doors; name-pool-arrival | killed: 1 red of 15; 2 red of 22 |
+| N23 | the reviewer's mutant: a private-name hit is never dropped | overlord-name-pool-doors | killed: 1 red of 15 (the doors suite was green under it at 865eda6f07) |
+| N24 | F1: the fourth reading (runs made one space) removed | name-pool-arrival | killed: 1 red of 22 |
+| N25 | F3: the duplicate key without its whitespace fold | name-pool-arrival; name-pool-shape | killed: 1 red of 22; 1 red of 13 |
+| N26 | F4: the early `list-unreadable` close removed | name-pool-arrival | killed: 1 red of 22 |
+| N27 | F5: `namePoolServed` answers an empty list again while the list is unreadable | name-pool-arrival; face-route (the F5 case alone) | killed: 1 red of 22; 1 red of 1 |
+| N28 | F6: the lane's mark cleared before the write, as before | name-pool-ask-lane | killed: 2 red of 10 |
+| N29 | F7: the used mark's update without its character and generation | name-pool-store | killed: 1 red of 11 |
+| N30 | F7: the body's `poolUsed` character left unchecked | face-body | killed: 1 red of 7 |
+| N31 | F2: `/api/face` left out of `MASKED_GET_ROUTES` | secret-mask | killed: 1 red of 101 (`/api/face is neither masked nor exempt`) |
+| N32 | F8: the raw text not bounded before the cut | name-field | killed: 1 red of 27 (`expected 50001 to be less than or equal to 160`) |
 
 **Three censuses the first push missed.** The first push's fast run (e5a0bee929) was red in three suites that my local runs had
 not included. The cause of the red is those three censuses, left out of my local runs. Each was fixed in a second commit:
@@ -122,6 +133,32 @@ not included. The cause of the red is those three censuses, left out of my local
 
 **A slip of the file-tools rule, reported.** Rows N17 and N18 were applied with `sed` and restored with `cp`, not with the edit
 tools. Both restores were checked with an empty `git diff`. Every row after them was applied and restored by edit.
+
+## Fix round 1 (review 4890)
+
+The coordinator ruled the review (call 3283). Each fix was written red first and has a row above (N22 to N32):
+
+- **F1, separator runs.** `poolNameReadings` makes each whole run of spaces, apostrophes, commas and hyphens one hyphen,
+  removes it, and makes it one space: four readings. The matcher reads a gap of two separators as another joiner, so
+  "Zz--Alpha", "Zz  Alpha" and "Kel Zz, Alpha" passed the three per-character readings. The doors suite now carries a case
+  of its own, so it goes red when the check is disabled.
+- **F2, the masked face door.** `GET /api/face` joins `MASKED_GET_ROUTES`, and its row leaves the masking census's
+  exemptions (run 4889's consent, mail 49505). A name the hook masks no longer parses to itself, so the console's
+  `cleanPool` drops it; `character-name.test.ts` pins that.
+- **F3, the key.** The duplicate key folds each inner run of whitespace to one space, read as Q5's "the same name".
+- **F4, the early close.** An unreadable list closes the ask `list-unreadable` before any name is decided.
+- **F5, withheld names.** `namePoolServed` answers `list-unreadable`, never an empty list, and the face door leaves `pool` out
+  with one log line (D-9326).
+- **F6, the lane's log.** A write that keeps failing, or a writer that keeps refusing, is logged once. The mark is cleared only
+  by a write that succeeds.
+- **F7, the used mark's scope.** `poolUsed` is `{id, character}`, and the mark lands only on an unused row of that character
+  checked under the list's generation in force (`poolGenerationOf`), none while the list is unreadable. `store.ts`'s
+  `writeFace` carries the generation, under its holder's consent.
+- **F8, the cap's bound.** `capNameInput` bounds the raw text at four times the limit before it walks, so a pasted run of
+  whitespace neither makes the cut quadratic nor passes through whole.
+- **F10.** The comment on the invisible code points names U+180B to U+180D and U+180F; U+180E is a format character.
+- **F9** went to the ticket `name-pool-used-mark-retry`, with no change here. The optional re-check of built-in names at serve
+  was ruled out.
 
 ## Known to be left
 

@@ -314,5 +314,17 @@ holder (never the coordinator) before its edit.
 
 ## Deviations found
 
-None yet. A departure found in the build is named by slug in the task note, and the coordinator mints its number when it
-folds the note into the ledger.
+The build's four departures, named by slug in the task note (`docs/superpowers/programs/overlord/dr-name-pool.md`), took
+these numbers when the coordinator ruled on review 4890 (fix round 1):
+
+- **D-9324** (`name-pool-refusals-in-prose`): Table 2 asked for one refusal row in the starting document. The pool's
+  refusals are described in its "A name pool ask" paragraph instead, because that document's refusal table is pinned to the
+  spec's gate order and the pool's words are not gate words.
+- **D-9325** (`name-pool-words-outside-table-11-6`): the pool's three refusal words sit in a group of `shared/refusal.ts`
+  whose comment does not name the Overlord, so the refusal-table census, which holds every Overlord-named group to the
+  spec's Table 11.6, does not read them.
+- **D-9326** (`face-pool-absent-on-read-failure`): Task 8 had the face door answer `pool`. When the pool cannot be read,
+  or its names are withheld because the private-name list cannot be read (review 4890 F5), the door leaves `pool` out with
+  one log line, and `empty` means only a truly empty pool.
+- **D-9327** (`name-pool-words-in-l0`): the pool writer's ops, refusals and reasons are declared once in
+  `shared/namePool.ts`, with `isNamePoolWord`, so the coordination code-word census admits them through one guard.
