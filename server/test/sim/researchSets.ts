@@ -199,7 +199,7 @@ export const RECORD_SET = setOver<RecordModule>(RR, RECORD_CASES, [
   { id: 'RA-R-12 a span one longer', old: 'chars(span) > RESEARCH_BOUNDS.spanChars)', new: 'chars(span) > RESEARCH_BOUNDS.spanChars + 1)' },
   // Each other rule.
   { id: 'RA-R-13 a text value one longer', old: 'chars(value) > RESEARCH_BOUNDS.textChars)', new: 'chars(value) > RESEARCH_BOUNDS.textChars + 1)' },
-  { id: 'RA-R-14 instructs skipped on a text value', old: "if (field.type === 'text' && f.instructs(entry.value))", new: 'if (false)' },
+  { id: 'RA-R-14 instructs skipped on a value', old: 'if (checkedTextsOf(field.type, entry.value).some((t) => f.instructs(t)))', new: 'if (false)' },
   { id: 'RA-R-15 a literal held inside a longer token', old: "  return token(literal).test(text) || (type === 'version' && token(`v${literal}`).test(text));", new: '  return text.includes(literal);' },
   { id: 'RA-R-16 a version\'s leading v not allowed in the span', old: " || (type === 'version' && token(`v${literal}`).test(text))", new: '' },
   { id: 'RA-R-17 a choice outside its options', old: "case 'choice': return (field.options ?? []).includes(value) ? value : null;", new: "case 'choice': return value;" },
@@ -209,7 +209,7 @@ export const RECORD_SET = setOver<RecordModule>(RR, RECORD_CASES, [
   { id: 'RA-R-21 a span matched on any served page', old: 'p.href === s.href && ', new: '' },
   { id: 'RA-R-22 a missing field read as a bad one', ...drop("    if (!Object.hasOwn(fields, field.name)) return 'missing-field';") },
   { id: 'RA-R-23 a flagged span counted toward the word', old: 'if (page !== undefined && !flagged) {', new: 'if (page !== undefined) {' },
-  { id: 'RA-R-24 a withheld text value sourced', old: '} else if (value !== null && found) {', new: '} else if (found) {' },
+  { id: 'RA-R-24 a withheld value given a word', old: '    if (value === null) {\n      word = null;\n    } else if (LITERAL_TYPES', new: '    if (LITERAL_TYPES' },
   { id: 'RA-R-25 an unknown key accepted', ...drop("  if (Object.keys(record).some((k) => !RECORD_KEYS.has(k))) return 'unknown-key';") },
   { id: 'RA-R-26 any day of a month', old: 'return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;', new: 'return true;' },
   { id: 'RA-R-27 the page text not folded', old: 'text: foldSpace(p.text)', new: 'text: p.text' },
@@ -217,6 +217,14 @@ export const RECORD_SET = setOver<RecordModule>(RR, RECORD_CASES, [
   { id: 'RA-R-29 a source with an extra key', old: "if (!isObject(s) || !sameKeys(s, ['url', 'span'])) return 'bad-source';", new: "if (!isObject(s)) return 'bad-source';" },
   { id: 'RA-R-30 a blank span accepted', old: " || foldSpace(span) === ''", new: '' },
   { id: 'RA-R-31 a notFound of false accepted', old: "sameKeys(v, ['notFound']) && v.notFound === true", new: "sameKeys(v, ['notFound'])" },
+  // The span's page boundaries, and the url value's instruction check (both after a background review of Task 8's commit).
+  { id: 'RA-R-32 a span matched inside a page token', old: 'spanOfPage(p.text, span)', new: 'p.text.includes(span)' },
+  { id: 'RA-R-33 a span\'s start boundary not read', old: '(!isWord(span[0]) || openSide(text, i - 1, -1))', new: 'true' },
+  { id: 'RA-R-34 a span\'s end boundary not read', old: '(!isWord(span[span.length - 1]) || openSide(text, j, 1))', new: 'true' },
+  { id: 'RA-R-35 a digit joined by a point read as a boundary', old: '\n  && !(text[i] !== undefined && JOINER.test(text[i]!) && text[i + step] !== undefined && DIGIT_CHAR.test(text[i + step]!))', new: '' },
+  { id: 'RA-R-36 a url value not checked', old: "  if (type !== 'url') return [];", new: '  return [];' },
+  { id: 'RA-R-37 a url value\'s decoded parts not checked', old: "    return [value, ...[u.pathname, u.search, u.hash].map((p) => decodeURIComponent(p.replace(/\\+/g, ' ')))];", new: '    return [value];' },
+  { id: 'RA-R-38 a plus in a url value not read as a space', old: "decodeURIComponent(p.replace(/\\+/g, ' '))", new: 'decodeURIComponent(p)' },
 ]);
 
 const DM = 'server/src/coord/decisionModel.ts#';

@@ -10,12 +10,13 @@
 // answers `record-malformed` with a closed reason, for the log; the second refusal's rule is the lane's (PR 5), not this one's.
 //
 // Then the words, which code computes and the body never states. A span is `found` when, whitespace folded, it is a span of a
-// page the fetcher served for this question at the source's URL (a search result alone is no page, so never found). A literal
+// page the fetcher served for this question at the source's URL, starting and ending on the page's own token boundaries (a
+// search result alone is no page, so never found). A literal
 // field (`number`, `date`, `version`, `url`, `choice`) is `verified` when a found span holds its canonical literal as a whole
 // token, and `corroborated` when such spans come from two registrable domains of the pinned ICANN section; a `yes-no` or
-// `text` field with a found span is `sourced` at most. Every span and a `text` value pass the `instructs` argument (the code
-// pattern list and `passage.instructs` are W3's; plan question 7): flagged text is withheld, named by id, and counts toward
-// no word.
+// `text` field with a found span is `sourced` at most. Every span, a `text` value, and a `url` value whole and decoded pass the
+// `instructs` argument (the code pattern list and `passage.instructs` are W3's; plan question 7): flagged text is withheld,
+// named by id, and counts toward no word.
 import {
   RECORD_MALFORMED, RESEARCH_BANDS, RESEARCH_BOUNDS,
   type ResearchBand, type ResearchField, type ResearchFieldType, type ResearchFieldWord, type ResearchQuestion,
@@ -110,6 +111,36 @@ const holdsLiteral = (text: string, literal: string, type: ResearchFieldType): b
   return token(literal).test(text) || (type === 'version' && token(`v${literal}`).test(text));
 };
 
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+const DIGIT_CHAR = /\p{N}/u;
+const JOINER = /[.,]/;
+const isWord = (c: string | undefined): boolean => c !== undefined && WORD_CHAR.test(c);
+/** Position `i` of `text` is a token boundary on the side away from `step`: the character there is no letter or digit, and no
+ *  `.` or `,` joining a digit beyond it. */
+const openSide = (text: string, i: number, step: 1 | -1): boolean => !isWord(text[i])
+  && !(text[i] !== undefined && JOINER.test(text[i]!) && text[i + step] !== undefined && DIGIT_CHAR.test(text[i + step]!));
+/** `span` is a span of `text` that starts and ends on the page's own token boundaries, so a span never cuts a token on the
+ *  page (`625 kB` is no span of `1625 kB`) and the whole-token reading of a literal inside it is the page's reading too. An
+ *  edge that is itself no letter or digit needs no boundary beyond it. */
+const spanOfPage = (text: string, span: string): boolean => {
+  for (let i = text.indexOf(span); i !== -1; i = text.indexOf(span, i + 1)) {
+    const j = i + span.length;
+    if ((!isWord(span[0]) || openSide(text, i - 1, -1)) && (!isWord(span[span.length - 1]) || openSide(text, j, 1))) return true;
+  }
+  return false;
+};
+
+/** A value's texts the instruction check reads: a `text` value; a `url` value whole and its path, query and fragment decoded
+ *  (it already passed `fetchUrlVerdict`, which decodes them too). Every other type's grammar admits no prose. */
+const checkedTextsOf = (type: ResearchFieldType, value: string): string[] => {
+  if (type === 'text') return [value];
+  if (type !== 'url') return [];
+  try {
+    const u = new URL(value);
+    return [value, ...[u.pathname, u.search, u.hash].map((p) => decodeURIComponent(p.replace(/\+/g, ' ')))];
+  } catch { return [value]; }
+};
+
 interface Shaped {
   readonly field: ResearchField;
   readonly entry: { readonly value: string; readonly sources: readonly { readonly url: string; readonly href: string; readonly span: string }[] } | null;
@@ -173,13 +204,13 @@ export function researchRecordVerdict(
   for (const { field, entry } of shaped.fields) {
     if (entry === null) { fields[field.name] = { notFound: true, word: null }; continue; }
     let value: string | null = entry.value;
-    if (field.type === 'text' && f.instructs(entry.value)) { value = null; withheld.push(`${field.name}.value`); }
+    if (checkedTextsOf(field.type, entry.value).some((t) => f.instructs(t))) { value = null; withheld.push(`${field.name}.value`); }
     const holding: string[] = [];
     let found = false;
     const sources = entry.sources.map((s, i): CheckedSource => {
       const id = `${field.name}.sources.${i}`;
       const span = foldSpace(s.span);
-      const page = served.find((p) => p.href === s.href && p.text.includes(span));
+      const page = served.find((p) => p.href === s.href && spanOfPage(p.text, span));
       const flagged = f.instructs(s.span);
       if (flagged) withheld.push(id);
       if (page !== undefined && !flagged) {
@@ -189,10 +220,12 @@ export function researchRecordVerdict(
       return { id, host: page?.host ?? new URL(s.href).hostname, span: flagged ? null : s.span, word: page === undefined ? 'unfound' : 'found' };
     });
     let word: ResearchFieldWord | null = null;
-    if (LITERAL_TYPES.has(field.type)) {
+    if (value === null) {
+      word = null;
+    } else if (LITERAL_TYPES.has(field.type)) {
       const domains = new Set(holding.map(registrableDomainOf).filter((d) => d !== null));
       word = domains.size >= 2 ? 'corroborated' : holding.length > 0 ? 'verified' : null;
-    } else if (value !== null && found) {
+    } else if (found) {
       word = 'sourced';
     }
     fields[field.name] = { value, word, sources };
