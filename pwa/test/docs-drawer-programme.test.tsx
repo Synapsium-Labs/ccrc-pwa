@@ -2,13 +2,14 @@
 // the Docs page, and where focus goes when it is returned to. A row's plain click records its address in the entry being left,
 // through the Docs host, before the follow; on mount and at each arrival the list focuses the recorded row (in the drawer), or its
 // heading (on the page, or when the row is gone), and a fresh visit moves no focus. The real `DocsDrawer` through its test seam, and the
-// real `DocsScreen` under the browser host. The bar's name (`drawerTitle`) is the held half and is not asserted here: the dialog is
-// found by the name the bar gives today, the list's last path segment. Placeholders only: project `demo`, programme `slug-a`.
+// real `DocsScreen` under the browser host. The held half: the drawer's bar and the dialog read the programme's name on its folder
+// page (design 4.2, D-9362), at desk and phone width, after a move that changes only the ref, and a folder of notes keeps its own
+// name. Placeholders only: project `demo`, programme `slug-a`.
 //
 // Mutation table (each break, alone; the red cases are recorded in the build's note):
 //   W98-M12 the record is written after the follow, onto the new entry: "open a row, then Previous ...", "the record is written
 //           on the entry being left", "on the page, Back ..."
-//   (the held half's W98-M13, `drawerTitle` ignoring the answer, is the orchestrator's with the held files)
+//   W98-M13 `drawerTitle` ignores the answer: every case that finds the list's dialog by the programme's name
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -51,6 +52,10 @@ const parser: MarkdownParser = async (src) => parseMarkdown(src, 'docs');
 const SPEC = '2026-12-03-docs-programme-documents-design.md';
 const SPEC_HREF = `/docs/demo/specs/${SPEC}`;
 const LIST = '/docs/demo/programs/slug-a/';
+/** The programme's name, which the drawer's bar and the dialog read on its folder page (D-9362): `programmeNameFromSlug`. */
+const LIST_NAME = 'Slug a';
+/** A folder of notes with no ledger: not a programme, so the bar keeps the folder's own name. */
+const NOTES = '/docs/demo/programs/notes-a/';
 const SESSION = '/sessions/s-1';
 const ROW_NAME = /docs programme documents design/;
 
@@ -128,12 +133,12 @@ const isRow = (el: Element | null): boolean => el !== null && el.matches('a.docs
 describe('in the drawer: returning to the list', () => {
   it('open a row, then Previous: focus is on that row', async () => {
     renderDrawer();
-    let dialog = await dialogNamed('slug-a');
+    let dialog = await dialogNamed(LIST_NAME);
     await within(dialog).findByRole('heading', { level: 1 });
     await userEvent.click(rowLink(dialog));
     dialog = await dialogNamed(SPEC);
     await userEvent.click(previous(dialog)!);
-    dialog = await dialogNamed('slug-a');
+    dialog = await dialogNamed(LIST_NAME);
     const row = rowLink(dialog);
     await waitFor(() => expect(document.activeElement).toBe(row));
     expect(row.getAttribute('href')).toBe(SPEC_HREF);
@@ -141,20 +146,20 @@ describe('in the drawer: returning to the list', () => {
 
   it('the record is written on the entry being left, not on the one the follow opens', async () => {
     renderDrawer();
-    let dialog = await dialogNamed('slug-a');
+    let dialog = await dialogNamed(LIST_NAME);
     await within(dialog).findByRole('heading', { level: 1 });
     expect(caught.host!.entryState()[PROGRAMME_FOCUS_KEY], 'a fresh list has no record').toBeUndefined();
     await userEvent.click(rowLink(dialog));
     dialog = await dialogNamed(SPEC);
     expect(caught.host!.entryState()[PROGRAMME_FOCUS_KEY], 'the opened document\'s entry holds none').toBeUndefined();
     await userEvent.click(previous(dialog)!);
-    await dialogNamed('slug-a');
+    await dialogNamed(LIST_NAME);
     expect(caught.host!.entryState()[PROGRAMME_FOCUS_KEY], 'the list\'s entry holds the row it opened').toBe(SPEC_HREF);
   });
 
   it('a modified click follows nothing here and records nothing', async () => {
     renderDrawer();
-    const dialog = await dialogNamed('slug-a');
+    const dialog = await dialogNamed(LIST_NAME);
     await within(dialog).findByRole('heading', { level: 1 });
     await act(async () => { fireEvent.click(rowLink(dialog), { ctrlKey: true }); });
     expect(caught.host!.entryState()[PROGRAMME_FOCUS_KEY]).toBeUndefined();
@@ -163,25 +168,25 @@ describe('in the drawer: returning to the list', () => {
 
   it('a record naming a row the list no longer holds focuses the heading', async () => {
     renderDrawer();
-    let dialog = await dialogNamed('slug-a');
+    let dialog = await dialogNamed(LIST_NAME);
     await within(dialog).findByRole('heading', { level: 1 });
     act(() => { caught.host!.setEntryState({ [PROGRAMME_FOCUS_KEY]: '/docs/demo/specs/gone.md' }); });
     act(() => { caught.host!.follow(SPEC_HREF); });
     dialog = await dialogNamed(SPEC);
     await userEvent.click(previous(dialog)!);
-    dialog = await dialogNamed('slug-a');
+    dialog = await dialogNamed(LIST_NAME);
     const h1 = within(dialog).getByRole('heading', { level: 1 });
     await waitFor(() => expect(document.activeElement).toBe(h1));
   });
 
   it('Previous with no record moves no focus onto the list', async () => {
     renderDrawer();
-    let dialog = await dialogNamed('slug-a');
+    let dialog = await dialogNamed(LIST_NAME);
     await within(dialog).findByRole('heading', { level: 1 });
     act(() => { caught.host!.follow(SPEC_HREF); });
     dialog = await dialogNamed(SPEC);
     await userEvent.click(previous(dialog)!);
-    dialog = await dialogNamed('slug-a');
+    dialog = await dialogNamed(LIST_NAME);
     await within(dialog).findByRole('heading', { level: 1 });
     expect(document.activeElement).not.toBe(within(dialog).getByRole('heading', { level: 1 }));
     expect(isRow(document.activeElement)).toBe(false);
@@ -189,7 +194,7 @@ describe('in the drawer: returning to the list', () => {
 
   it('a fresh visit moves no focus onto the heading or a row', async () => {
     renderDrawer();
-    const dialog = await dialogNamed('slug-a');
+    const dialog = await dialogNamed(LIST_NAME);
     const h1 = await within(dialog).findByRole('heading', { level: 1 });
     await act(async () => { await new Promise<void>((r) => { setTimeout(r, 20); }); });
     expect(document.activeElement).not.toBe(h1);
@@ -198,12 +203,12 @@ describe('in the drawer: returning to the list', () => {
 
   it('the list asks no second read for the return', async () => {
     const { programme } = renderDrawer();
-    let dialog = await dialogNamed('slug-a');
+    let dialog = await dialogNamed(LIST_NAME);
     await within(dialog).findByRole('heading', { level: 1 });
     await userEvent.click(rowLink(dialog));
     dialog = await dialogNamed(SPEC);
     await userEvent.click(previous(dialog)!);
-    await dialogNamed('slug-a');
+    await dialogNamed(LIST_NAME);
     expect(programme).toHaveBeenCalledTimes(1);
   });
 
@@ -211,7 +216,7 @@ describe('in the drawer: returning to the list', () => {
     renderDrawer(SPEC_HREF);
     let dialog = await dialogNamed(SPEC);
     act(() => { caught.host!.follow(LIST); });
-    dialog = await dialogNamed('slug-a');
+    dialog = await dialogNamed(LIST_NAME);
     await within(dialog).findByRole('heading', { level: 1 });
     const stops = [...dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input, select, textarea, [tabindex]')]
       .filter((e) => e.getAttribute('tabindex') !== '-1');
@@ -230,6 +235,49 @@ describe('in the drawer: returning to the list', () => {
     const off = dialog.querySelector<HTMLElement>('.docs-row-off')!;
     expect(off, 'the switched-off row is drawn').not.toBeNull();
     expect(stops.some((e) => off.contains(e) || e === off)).toBe(false);
+  });
+});
+
+/** The bar's visible name: the Sheet's title in the drawer's bar. */
+const barName = (dialog: HTMLElement): string | null => dialog.querySelector('.sheet-title')?.textContent ?? null;
+const atWidth = (phone: boolean): void => {
+  vi.stubGlobal('matchMedia', (q: string) => ({
+    matches: phone, media: q, onchange: null,
+    addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+  }));
+};
+
+describe('in the drawer: the bar names the programme', () => {
+  for (const phone of [false, true]) {
+    it(`a programme's folder page: the bar and the dialog read its name (${phone ? 'phone' : 'desk'})`, async () => {
+      atWidth(phone);
+      renderDrawer();
+      const dialog = await dialogNamed(LIST_NAME);
+      await within(dialog).findByRole('heading', { level: 1 });
+      expect(barName(dialog)).toBe(LIST_NAME);
+    });
+  }
+
+  it('a move that changes only the ref keeps the programme\'s name', async () => {
+    renderDrawer();
+    let dialog = await dialogNamed(LIST_NAME);
+    await within(dialog).findByRole('heading', { level: 1 });
+    act(() => { caught.host!.follow(`${LIST}?ref=ws/b`); });
+    await waitFor(() => expect(within(screen.getByRole('dialog')).queryByRole('heading', { level: 1 })).toBeNull());
+    dialog = await dialogNamed(LIST_NAME);
+    await waitFor(() => expect(within(dialog).queryByRole('heading', { level: 1 })).not.toBeNull());
+    expect(barName(dialog)).toBe(LIST_NAME);
+  });
+
+  it('a folder of notes with no ledger keeps its own name', async () => {
+    const f = fakeLoaders({ tree: okTree(treeOk({ entries: [entry('programs', 'notes-a/n.md'), entry('specs', SPEC)] })) });
+    const programme = vi.fn<DocsProgrammeLoader['programme']>(async () => answerOk());
+    render(<Harness href={NOTES} seam={{ loaders: { ...f.loaders, programme }, parser, reader: null, readSettings: SETTINGS }} />);
+    const dialog = await dialogNamed('notes-a');
+    await act(async () => { await new Promise<void>((r) => { setTimeout(r, 20); }); });
+    expect(barName(dialog)).toBe('notes-a');
+    expect(screen.queryByRole('dialog', { name: 'Notes a' })).toBeNull();
+    expect(programme).not.toHaveBeenCalled();
   });
 });
 

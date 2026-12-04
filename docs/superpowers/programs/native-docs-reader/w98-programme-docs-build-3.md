@@ -103,6 +103,23 @@ Everything is pure, in `pwa/src/docs/programmeList.ts`, with its cases in `pwa/t
   visit. The drawer does not take focus back after Previous (measured in `docs-drawer-programme`), so the drawer's
   component needs no edit for focus; its held half is only the bar's name.
 
+## The held half of 3.4: the bar's name
+
+- **Agreed with wave 93, which holds the drawer's files.** The first packet set the Sheet's title only, and wave 93
+  said no to it: on its branch that title is for assistive technology only, and the visible row is the head's listing
+  line. The second packet carried two diffs, one against main and one against wave 93's tip. Wave 93 said yes to both,
+  as approval of the file changes only, with no agreement on merge order.
+- **On this branch (main's drawer).** `docsDrawerWords.ts` gains `drawerProgrammeName(answer)`, the programme's name for a
+  `programme` answer and `null` for anything else; `drawerTitle(address, answer?)` asks it first. `DocsDrawer.tsx` holds
+  the screen's answer with the address it came for, and names the Sheet from it only while that address shows. On
+  main the Sheet's title is both the visible bar and the dialog's accessible name.
+- **The combined version.** When wave 93 has landed, the second of the two pull requests to land applies the carry diff
+  agreed with wave 93: `DrawerBar` gains `name`, and the head's listing line draws it, so the visible row and the dialog
+  read the same answer at every width. The breadcrumbs, folders of notes, Previous and focus are unchanged.
+- **Pins.** `docs-drawer-programme` has four new cases: the bar and the dialog read the name at desk and at phone width,
+  a move that changes only the ref keeps the name, and a folder of notes keeps its own name and asks no programme read.
+  The earlier cases now find the list's dialog by the programme's name.
+
 ## Mutation rows
 
 Each row was measured red with its mutant in place and green once the mutant was removed. The counts are the cases
@@ -122,6 +139,7 @@ that went red.
 | W98-M10 | the screen's programme redirect carries no `others`, so it is not marked as a fallback | `docs-programme-list-view` 2 (rows 6 and 9: the landing page redirects again) |
 | W98-M11 | `DocsScreen` draws the list for any answer of `programmePageOf`, a folder of notes with no ledger included | `docs-programme-list-view` 7 (the notes-only folder, the template, a name that is not a slug, a deeper path, the bar's answer for a notes-only folder, and two that follow from them) |
 | W98-M12 | `DocsPageLink` calls `beforeFollow` after the follow, so the record lands on the new entry | `docs-drawer-programme` 3 (Previous focuses the row; the record is on the entry left; on the page, Back focuses the heading) |
+| W98-M13 | `drawerTitle` ignores the answer | `docs-drawer-programme` 11 (the three name cases, and the eight that find the list's dialog by the programme's name) |
 | W98-M17 | `onProgrammePage` is called only when the answer changes, not the address | `docs-programme-list-view` 1 (a move to another ref and back, each with the same answer, reaches the asker with each address) |
 | W98-M14 | `clientNames` adds `docs` only when the destructure captured no rename, so a renamed `docs` is never held | `roster-bash` 2 (the F3 shape row and its reader twin) |
 | W98-M15 | the flat-destructure disjunct of `callsTheRead` takes only a renamed `programme` (`programme\s*:`) | `roster-bash` 2 (the F4 shape row and its reader twin) |
