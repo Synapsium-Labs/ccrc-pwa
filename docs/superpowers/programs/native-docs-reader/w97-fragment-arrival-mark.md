@@ -86,6 +86,10 @@ Two dated amendments in `docs/superpowers/specs/2026-10-12-rich-docs-reader-and-
 - Chrome: the wave's browser file 19 cases.
 - The contrast gate 386 passed (386).
 - Mutation rows: 29, every one measured red (the plan's §6).
+- The first run on the pull request was red in one place: the browser leg's own guard, which reads every browser file as
+  text and wants the served directory to be named `dist = sharedDist()` before `serveDist(dist)`. The new browser file passed
+  `sharedDist()` straight in. Fixed in the file. That guard and the four other jsdom files that read the browser folder were
+  not in the hand-off's list, and they now pass.
 
 ## One thing a reviewer should know
 
