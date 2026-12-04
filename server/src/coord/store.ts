@@ -6753,8 +6753,9 @@ export class CoordStore {
   }
 
   /** THE ONE WRITER of `adaptive_cap_state`: an upsert of the one row, in one statement. Its one caller is the adaptive
-   *  cap lane (`adaptiveCapLane.ts`), whenever a step changed the row (a move, or a hold that brought the ceiling up to
-   *  date); `adaptive-cap-store` pins the one SQL writer and `adaptive-cap-lane` the one caller. */
+   *  cap lane (`adaptiveCapLane.ts`), whenever a step changed the row (a move, a hold that brought the ceiling up to date,
+   *  or a hold that re-stamped a row stamped in the future to now); `adaptive-cap-store` pins the one SQL writer and
+   *  `adaptive-cap-lane` the one caller. */
   setAdaptiveCap(row: AdaptiveState): void {
     this.db.prepare(
       'INSERT INTO adaptive_cap_state (id, effective, ceiling, movedAt, move, signals, lastLowerAt, lastRaiseAt) '

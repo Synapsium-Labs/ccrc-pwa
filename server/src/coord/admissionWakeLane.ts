@@ -21,7 +21,7 @@ import { admissionWakeChoice, blocksNoWaiterWakes, capacityBlockWakes, isCapacit
 import { blockWakeMail, type CallRow } from './coordCalls.js';
 import { insertSystemMailTx } from './rundefsTx.js';
 import { queueAdmissionWake } from './admissionWakeTx.js';
-import { capCountsWorkingArmed, capsMeasured, workerReadings, type HostMachinePort } from './dispatch.js';
+import { capCountsWorkingArmed, capsMeasured, workerReadings, type AdaptiveLanePassPort, type HostMachinePort } from './dispatch.js';
 import { capsRoomOf, type WorkerFacts } from './dispatchDecide.js';
 import type { WatcherCoordPort } from './ports.js';
 import { wakeRoom } from './wakeBudget.js';
@@ -48,6 +48,9 @@ export interface AdmissionWakeDeps {
   /** D-8920: the fleet host's size (`FleetWatcher.hostMachine`), the doors' own port, so the room this
    *  pass wakes into is measured against the cap the dispatch door enforces. REQUIRED: this lane has one caller. */
   readonly hostMachine: HostMachinePort;
+  /** D-9364: the adaptive cap lane's last pass (`FleetWatcher.adaptiveLanePass`), the doors' own port; absent, the cap in force
+   *  is the ceiling. */
+  readonly adaptiveLanePass?: AdaptiveLanePassPort;
   /** The freed-slot window's list (`FleetWatcher.admitFreedSlot`'s), read and never written: armed, a slot the readings
    *  free is room only while that window would admit it (`capsRoomOf`, T4 F5). */
   readonly freedSlotRecent: () => readonly number[];
@@ -71,7 +74,7 @@ export async function admissionWakePass(d: AdmissionWakeDeps): Promise<void> {
     const readings = armed ? await workerReadings(d.coord, d.workerFacts) : undefined;
     await serial(async () => {
       const now = Date.now();
-      const room = capsRoomOf(capsMeasured(d.coord, d.hostMachine, readings, armed), wakeRoom(d.freedSlotRecent(), now));
+      const room = capsRoomOf(capsMeasured(d.coord, d.hostMachine, readings, armed, d.adaptiveLanePass), wakeRoom(d.freedSlotRecent(), now));
       const waiters = d.coord.admissionWaiters();
       const pick = admissionWakeChoice(waiters, room, d.memory.recent, now, d.memory.served);
       d.memory.recent = pick.recent;

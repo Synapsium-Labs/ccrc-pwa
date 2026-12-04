@@ -53,6 +53,8 @@ function fixture() {
     sendClear: async () => ({ ok: true }),
     configDir: (w: string) => configDirFor(base.cfg, w),
     turnVerdict: async () => 'idle' as const,
+    // A lane that has just finished a pass: the stored row is the cap in force (D-9364).
+    adaptiveLanePass: () => Date.now(),
   };
   /** A dispatched run holding a slot, its worker busy. */
   const holder = (program: string): number => {
@@ -81,7 +83,7 @@ describe('the adaptive cap at the dispatch door (section 5.5: effective cap belo
     const f = fixture();
     f.coord.setAdaptiveCap(row());
     f.coord.setLaneArm(CAP_ADAPTIVE_LANE, 'live', Date.now());
-    expect(capNow(f.coord, f.deps.hostMachine).cap).toBe(2);
+    expect(capNow(f.coord, f.deps.hostMachine, f.deps.adaptiveLanePass).cap).toBe(2);
     const before = f.ccd.length;
     const out = await dispatchRun(f.deps, f.fresh(), 'go', undefined);
     expect(out).toEqual({ ok: false, kind: 'refused', code: 'cap-concurrency', limit: 2, running: 4, source: 'adaptive', signals: ['memory', 'oom-end'] });
@@ -102,8 +104,8 @@ describe('the adaptive cap at the dispatch door (section 5.5: effective cap belo
     const f = fixture();
     f.coord.setAdaptiveCap(row());
     // The row is `shadow` as the migration seeds it: the cap in force is the ceiling, the would-be cap rides beside it.
-    expect(capNow(f.coord, f.deps.hostMachine)).toMatchObject({ cap: 8, adaptive: { mode: 'shadow', effective: 2, ceiling: 8 } });
-    const reading = capsMeasured(f.coord, f.deps.hostMachine);
+    expect(capNow(f.coord, f.deps.hostMachine, f.deps.adaptiveLanePass)).toMatchObject({ cap: 8, adaptive: { mode: 'shadow', effective: 2, ceiling: 8 } });
+    const reading = capsMeasured(f.coord, f.deps.hostMachine, null, false, f.deps.adaptiveLanePass);
     expect(reading.limit).toBe(8);
     expect(reading.overConcurrency).toBeNull();
     expect(reading).not.toHaveProperty('adaptive');
@@ -115,8 +117,21 @@ describe('the adaptive cap at the dispatch door (section 5.5: effective cap belo
     const f = fixture();
     f.coord.setAdaptiveCap(row());
     f.coord.setLaneArm(CAP_ADAPTIVE_LANE, 'live', Date.now());
-    expect(capNow(f.coord, f.deps.hostMachine).cap).toBe(2);
+    expect(capNow(f.coord, f.deps.hostMachine, f.deps.adaptiveLanePass).cap).toBe(2);
     expect(capCeiling(f.coord, f.deps.hostMachine)).toBe(8);
+  });
+
+  it('live, but the lane keeps no row (no pass, or none for over three samples): the door judges against the ceiling (D-9364)', async () => {
+    for (const adaptiveLanePass of [undefined, () => null, () => Date.now() - 3 * 60_000 - 1000]) {
+      const f = fixture();
+      f.coord.setAdaptiveCap(row());
+      f.coord.setLaneArm(CAP_ADAPTIVE_LANE, 'live', Date.now());
+      const deps: DispatchRunDeps = { ...f.deps };
+      if (adaptiveLanePass === undefined) delete deps.adaptiveLanePass; else deps.adaptiveLanePass = adaptiveLanePass;
+      expect(capNow(f.coord, deps.hostMachine, deps.adaptiveLanePass).cap).toBe(8);
+      const out = await dispatchRun(deps, f.fresh(), 'go', undefined);
+      expect(out.ok === false && out.kind === 'refused' && out.code === 'cap-concurrency', JSON.stringify(out)).toBe(false);
+    }
   });
 });
 

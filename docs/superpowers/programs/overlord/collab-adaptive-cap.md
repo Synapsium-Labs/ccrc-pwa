@@ -61,9 +61,11 @@ and enforced by the server.
   reused. Its rows carry a run id, not a session id, so the lane maps each run to its session.
 - **The migration slot.** The plan placed the migration at 159 behind three in the queue. On this branch it stands at
   159, by position, after #4222's 158. Whichever branch lands later renumbers by position, as each entry's comment says.
-- **The 60-minute age (D-9358).** `adaptiveInForce` answers `null` for any row whose last move is 60 minutes old or
-  older. `adaptiveStep` resets such a cut to the ceiling only on the lane's first pass after boot and while a signal
-  fires (Q4's cut held by standing signals); a clean cut is left to idle recovery, one step an hour (review 4949 R1).
+- **The 60-minute age (D-9358, D-9364).** `adaptiveStep` resets a cut whose last move is 60 minutes old or older to the
+  ceiling only on the lane's first pass after boot and while a signal fires (Q4's cut held by standing signals); a clean
+  cut is left to idle recovery, one step an hour (review 4949 R1). `adaptiveInForce` no longer reads the row's age: it
+  reads the stored row while the lane lives, and the ceiling when the lane's last pass is absent or more than three
+  samples old (review 4979 F1, D-9364), so the stored row, its feed line and the cap in force agree.
 
 ## Residuals
 
@@ -78,8 +80,10 @@ and enforced by the server.
   cycle repeats about every 91 minutes, with 15 minutes at half each time. One signal alone that stands an hour after a
   cut leaves the cap at the ceiling for as long as it stands, since one signal never lowers. Section 9's measure counts
   these ceiling moves, so arming Live weighs them.
-- **The hourly idle step.** A clean cut's age reaches an hour at the same sample its clean window does, so before each
-  idle raise the cap in force can read the ceiling for up to one sample interval, until the raise writes the row.
+- **A lane that is not running (D-9364).** The stored row is the cap in force only while the lane keeps it. From boot until
+  its first pass (at most one sample, a minute) the cap in force is the ceiling, and so it is when the lane's last pass that
+  did not throw is more than three samples old (a lane that died or keeps failing). The bound is the lane's liveness, never
+  the row's age: a held cut stays in force until the idle raise climbs it, with no window at the ceiling between.
 - **An unmeasured signal reads as clean (spec 5.2).** A sample in which a signal cannot be measured lets the clean clock
   run on (review 4949 R3 keeps the spec's clean clock); the lane's log line names the unmeasured signals, so a blind box
   is visible.
@@ -113,8 +117,9 @@ makes unreachable (its own mutant, the hold removed, is killed).
 Section 9 asks how many would-be lowerings a week shadow records, and how many matched a real out-of-memory end or stall
 burst. Every move is one feed line, keyed `run-cap:adaptive:<movedAt>:<to>`, whose body names the signals. Count the
 week's `lower` lines and, for each one, check the fleet's last-end records and the stall watch's rows in the 15 minutes
-before it. Count too the `ceiling` lines that end `while … fire` (or `fires`): each is a cut that aged out while signals
-still stood, the sawtooth in the residuals above. Live should wait until most lowerings matched a real incident and
+before it. Count too the `ceiling` lines that end `(the cut aged out while … fire)` (or `fires`): each is a cut that aged
+out while signals still stood, the sawtooth in the residuals above. Lines that end `(the cut aged out at restart)` are
+restarts, and a `ceiling` line with no such ending follows the operator's ceiling. Live should wait until most lowerings matched a real incident and
 those ceiling lines are rare.
 
 ## Fix round 1 (review 4949, call 3397)
@@ -138,3 +143,30 @@ those ceiling lines are rare.
   Python rewrite of its own new test by the lane's subagent; a `sed` on a scratch diff (not a tree file). And one of order:
   the #4211 merge was resolved in the tree before the refreshed peer packets, then aborted and redone in a scratch
   checkout, and applied after both holders' yes. Each was reported to the coordinator in mail at the time.
+
+## Fix round 2 (review 4979, call 3454)
+
+- **F1, repair (b), D-9364.** The lane keeps an in-process stamp of its last pass that did not throw (`lastPassAt`), set
+  after the step, and `adaptiveInForce` answers the ceiling only when that stamp is absent or older than
+  `ADAPTIVE_LANE_STALE_MS` (three samples). No extra write per pass. The stamp reaches `capNow` as an optional port
+  (`adaptiveLanePass`) from the watcher, through the cap ports, the admission wake and the board. Lane cases walk `capNow`
+  minute by minute across the old 60-minute boundary for the review's three shapes; under the old rule they measured
+  lone signal `[[0,4],[60,8],[110,5]]`, cooldown-held pair `[[0,4],[60,8],[70,5]]` and restart `[[0,4],[50,8],[60,5]]`
+  (minute, cap in force), and now `[[0,4],[110,5]]`, `[[0,4],[70,5]]` and `[[0,4],[60,5]]`. A dead-lane case returns the
+  ceiling with no pass, no port, a stamp past three samples and a lane whose passes throw.
+- **F2.** The lane reads only stall observation rows (`isStallObservation`), before any run read, so another event's run
+  that cannot be read leaves `stall-burst` measured.
+- **F3.** Only an age reset carries its cause (`(the cut aged out at restart)`, `(the cut aged out while memory fires)`,
+  plural `fire`); a move that follows the operator's ceiling carries none. The key is unchanged.
+- **F4.** The watcher test stubs the wake gate's floor at twice its default, lists the fleet at a time other than now (a
+  stale listing reads unmeasured), has the test-queue stub answer only when asked at the sample's time, and drives the
+  poll's `runLane` through a tick.
+- **F5.** The held-files record in the plan lists `server/test/lane-arm-route.test.ts` (run 4881), and the fix round's
+  `routes.ts` lines (run 4888's yes).
+- **F6.** Both docstrings name the second writing hold (a row stamped in the future, re-stamped to now), and a lane case
+  writes it.
+- **F7.** The restart flag is set after the step call, so a pass whose inputs throw leaves the restart for the next.
+- **Mutants.** Each swapped in and run against its own files: the old age rule in `adaptiveInForce` (9 cases red), no
+  pass stamp (7 red), the stall filter off, the cause on every ceiling move, the flag before the step, the second hold's
+  re-stamp as identity, the floor read at its default, the listing at now, the test queue asked at time 0, and a poll
+  that runs no pass: all killed, all reverted.

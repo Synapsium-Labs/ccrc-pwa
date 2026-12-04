@@ -4,7 +4,7 @@
 // as the operator's override or while the host is unmeasured. The pure decisions (`deriveCap`, `capNowOf`, `decideCaps`)
 // are in `coord-caps-policy.test.ts`; the route and the view are in `coord-caps-route.test.ts`.
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
-import { copyFileSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
@@ -491,7 +491,7 @@ describe('one reader of the cap now', () => {
     // Collaboration spec section 5.3: capNow's whole answer is read once (its adaptive block names a refusal's source), and
     // its `cap` is the reading's limit.
     const src = sourceOfSymbol(DISPATCH, 'capsMeasured');
-    expect(src).toContain('const now = capNow(coord, hostMachine);');
+    expect(src).toContain('const now = capNow(coord, hostMachine, lanePass);');
     expect(src).toContain('capsReadingOf(now.cap,');
   });
 
@@ -512,8 +512,17 @@ describe('one reader of the cap now', () => {
   it('the doors, the caps view and the admission wake are wired to the watcher\'s one host reading', () => {
     const reg = sourceOfSymbol(ROUTES, 'registerCoordRoutes');
     expect(reg, 'the cap ports no longer carry the watcher\'s host reading').toContain('hostMachine: () => watcher.hostMachine()');
-    expect(reg, 'the caps view no longer asks the one reader over the doors\' port').toContain('capNow: capNow(store, capPorts.hostMachine)');
+    expect(reg, 'the caps view no longer asks the one reader over the doors\' port').toContain('capNow: capNow(store, capPorts.hostMachine, capPorts.adaptiveLanePass)');
     expect(sourceOfSymbol(WATCH, 'FleetWatcher.sweepAdmissionWake')).toContain('hostMachine: () => this.hostMachine()');
     expect(sourceOfSymbol(WATCH, 'FleetWatcher.hostMachine')).toContain('return this.pressureLane.machineReading()');
+  });
+
+  it('D-9364: the same doors, the caps view, the admission wake and the board read the adaptive lane\'s last pass from the watcher', () => {
+    const reg = sourceOfSymbol(ROUTES, 'registerCoordRoutes');
+    expect(reg, 'the cap ports no longer carry the lane\'s last pass').toContain('adaptiveLanePass: () => watcher.adaptiveLanePass()');
+    expect(reg.match(/capPorts\.adaptiveLanePass\)/g), 'the caps view, the measured view and the caps write each pass it').toHaveLength(3);
+    expect(sourceOfSymbol(WATCH, 'FleetWatcher.sweepAdmissionWake')).toContain('adaptiveLanePass: () => this.adaptiveLanePass()');
+    expect(sourceOfSymbol(WATCH, 'FleetWatcher.adaptiveLanePass')).toContain('return this.adaptiveCapLane?.lastPassAt() ?? null');
+    expect(readFileSync(path.join(SRC, 'coord', 'overlordBoardRoutes.ts'), 'utf8')).toContain('() => w.watcher!.adaptiveLanePass()');
   });
 });

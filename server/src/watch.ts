@@ -2247,6 +2247,8 @@ export class FleetWatcher {
    *  derived from (`coord/dispatch.ts#capNow`). ONE reading for the dispatch door, the send-back door, the caps view and
    *  the admission wake. Issues no read. */
   hostMachine(): HostMachineReading { return this.pressureLane.machineReading(); }
+  /** D-9364: the end of the adaptive cap lane's last pass, or `null` before its first: the cap ports' `adaptiveLanePass`. */
+  adaptiveLanePass(): number | null { return this.adaptiveCapLane?.lastPassAt() ?? null; }
   /** The host-pressure beat (#1170). PUBLIC for the reason `sweepDisk` is: `tick()` dispatches it with `void`. */
   async sweepPressure(): Promise<void> { await this.pressureLane.sweep(); }
   /** `FleetHealth.backup` (D-7858); `null` before the first read landed (absence is UNKNOWN). */
@@ -2711,7 +2713,7 @@ export class FleetWatcher {
     if (!this.primed || !coord) return;
     const turnReads = turnReadDeps(this.deps, this);
     await this.runLane('admissionWake', () => admissionWakePass({ coord, names, serial: this.stopDoneSerial,
-      workerFacts: (sid) => workerFactsFor(turnReads, sid), hostMachine: () => this.hostMachine(),
+      workerFacts: (sid) => workerFactsFor(turnReads, sid), hostMachine: () => this.hostMachine(), adaptiveLanePass: () => this.adaptiveLanePass(),
       freedSlotRecent: () => this.freedSlotRecent, memory: this.admissionWakeMemory,
       push: (n) => this.pushOne(n, this.activeProjects), warn: (line) => console.warn(line) }));
   }

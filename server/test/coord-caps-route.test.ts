@@ -558,10 +558,13 @@ describe('the caps door: automatic and override (D-8920)', () => {
     const notifyLog = new NotifyLog(path.join(home, '.ccrc', 'notify.json'));
     await notifyLog.load();
     const held = { reading: first };
-    const watcher = { hostMachine: () => held.reading, stop: () => undefined, serverCapsSettled: async () => {} } as unknown as FleetWatcher;
+    // The adaptive lane's last pass (D-9364): a lane that has just passed, unless a case stops it.
+    const lane = { alive: true };
+    const watcher = { hostMachine: () => held.reading, adaptiveLanePass: () => (lane.alive ? Date.now() : null),
+      stop: () => undefined, serverCapsSettled: async () => {} } as unknown as FleetWatcher;
     const app = await buildServer({ ...testDeps(home), coord, notifyLog, mailToken: BOX_TOKEN }, new Bus(), watcher);
     apps.push(app);
-    return { app, coord, held };
+    return { app, coord, held, lane };
   };
   const dispatched = (coord: CoordStore, n: number): void => {
     for (let i = 0; i < n; i++) {
@@ -614,7 +617,7 @@ describe('the caps door: automatic and override (D-8920)', () => {
 
   // Collaboration spec section 5.3 (plan Task 6): the view carries the adaptive block when a row stands, and nothing when none does.
   it('the caps view carries capNow.adaptive when a row is stored, and none with no row', async () => {
-    const { app, coord } = await withHost();
+    const { app, coord, lane } = await withHost();
     expect((await getCaps(app)).json().capNow, 'no row: no block, today\'s answer').toEqual({ mode: 'automatic', cap: 16, derived: DERIVED });
     coord.setAdaptiveCap({ effective: 4, ceiling: 16, movedAt: Date.now(), move: 'lower', signals: ['memory', 'oom-end'], lastLowerAt: Date.now(), lastRaiseAt: null });
     const shadow = (await getCaps(app)).json().capNow;
@@ -624,6 +627,11 @@ describe('the caps door: automatic and override (D-8920)', () => {
     const live = (await getCaps(app)).json().capNow;
     expect(live.cap, 'live: the effective cap is the cap in force').toBe(4);
     expect(live.adaptive).toMatchObject({ mode: 'live', ceiling: 16, effective: 4 });
+    // D-9364: a lane that has not passed keeps no row, so the door's view is the ceiling with no block.
+    lane.alive = false;
+    const dead = (await getCaps(app)).json().capNow;
+    expect(dead.cap, 'no lane pass: the ceiling').toBe(16);
+    expect(dead).not.toHaveProperty('adaptive');
   });
 
   it('refuses a body that contradicts itself, or names a mode it does not know, and writes nothing', async () => {

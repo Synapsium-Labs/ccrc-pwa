@@ -133,16 +133,17 @@ export function deriveCap(host: HostMachineReading): CoordCapDerived {
  */
 export function capNowOf(
   stored: CoordCaps, mode: CapMode, host: HostMachineReading,
-  adaptive?: { readonly read: AdaptiveCapRead; readonly armed: boolean; readonly now: number },
+  adaptive?: { readonly read: AdaptiveCapRead; readonly armed: boolean; readonly now: number; readonly lanePassAt: number | null },
 ): CoordCapNow {
   const derived = deriveCap(host);
   const ceiling = mode === 'override' ? stored.maxConcurrentWorkers
     : derived.kind === 'measured' ? derived.cap : stored.maxConcurrentWorkers;
   if (adaptive === undefined) return { mode, cap: ceiling, derived };
   // The adaptive cap (collaboration spec 2026-12-01 section 5): the value above is its CEILING under either mode, and the
-  // stored row only ever moves the cap beneath it. `adaptiveInForce` decides whether a block stands at `now`; `armed` (the
-  // `cap-adaptive` row read live) decides whether the effective cap or the ceiling is the cap in force.
-  const block = adaptiveInForce(adaptive.read, ceiling, adaptive.armed, adaptive.now);
+  // stored row only ever moves the cap beneath it. `adaptiveInForce` decides whether a block stands at `now` (only while the
+  // lane's last pass, `lanePassAt`, is recent: D-9364); `armed` (the `cap-adaptive` row read live) decides whether the
+  // effective cap or the ceiling is the cap in force.
+  const block = adaptiveInForce(adaptive.read, ceiling, adaptive.armed, adaptive.now, adaptive.lanePassAt);
   if (block === null) return { mode, cap: ceiling, derived };
   return { mode, cap: adaptive.armed ? block.effective : ceiling, derived, adaptive: block };
 }

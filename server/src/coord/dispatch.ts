@@ -163,14 +163,21 @@ export interface DispatchRunDeps {
    *  which the automatic run cap is derived from (`capNow`). OPTIONAL in the safe direction: absent (no watcher), the
    *  host reads `unmeasured`, and an automatic cap is the stored number, as it was before the cap was derived. */
   hostMachine?: HostMachinePort;
+  /** D-9364: when the adaptive cap's lane last finished a pass (`FleetWatcher.adaptiveLanePass`). Absent (no watcher), or
+   *  `null` before its first pass, the lane keeps no row and the cap in force is the ceiling. */
+  adaptiveLanePass?: AdaptiveLanePassPort;
 }
 
 /** D-8920: the fleet host's size, read without I/O (the pressure lane holds it). */
 export type HostMachinePort = () => HostMachineReading;
+/** D-9364: the end of the adaptive lane's last pass (wall ms), or `null` before its first; read without I/O. */
+export type AdaptiveLanePassPort = () => number | null;
+/** The two ports the cap in force is read over (`capNow`): the host's size and the adaptive lane's last pass. */
+type CapNowPorts = Pick<CapPorts, 'hostMachine' | 'adaptiveLanePass'>;
 
 /** The ports the cap reads beyond the store (D-8792; `hostMachine` since D-8920), the same set for the
  *  dispatch door, the send-back door and the caps view, so the three agree on one reading. */
-export type CapPorts = Pick<DispatchRunDeps, 'workerFacts' | 'admitFreedSlot' | 'deferShadowRecord' | 'hostMachine'>;
+export type CapPorts = Pick<DispatchRunDeps, 'workerFacts' | 'admitFreedSlot' | 'deferShadowRecord' | 'hostMachine' | 'adaptiveLanePass'>;
 
 /** What the dispatch route polls while a pane this dispatch's `ensure` started comes up (D-5238): the registry row
  *  and the uuid the resume arm measured, handed back so the route asks the SAME `turnVerdict` port outside
@@ -330,7 +337,7 @@ export type DispatchOutcome =
 export function capsMeasured(
   coord: Pick<CoordStore, 'caps' | 'capMode' | 'capsCountedRuns' | 'adaptiveCapRead' | 'laneArmSetting'>,
   hostMachine: HostMachinePort | undefined,
-  readings?: ReadonlyMap<number, WorkerReading> | null, armed = false,
+  readings?: ReadonlyMap<number, WorkerReading> | null, armed = false, lanePass?: AdaptiveLanePassPort,
 ): CapsReading {
   // D-8792: the counted rows are `capsUsage`'s own (`capsCountedRuns`, its one statement), read in this one synchronous
   // step with the caps, and the decision is `capsReadingOf`'s. With no `readings` it is today's count; with them it also
@@ -342,7 +349,7 @@ export function capsMeasured(
   // Collaboration spec section 5.3: when the cap in force is the LIVE effective cap and it is below the ceiling, the reading
   // says so, with the signals that moved it, so a refusal at it names its source. Shadow answers the ceiling as `cap` and
   // sets nothing here.
-  const now = capNow(coord, hostMachine);
+  const now = capNow(coord, hostMachine, lanePass);
   const reading = capsReadingOf(now.cap, coord.capsCountedRuns(), readings ?? null, armed);
   const a = now.adaptive;
   return a !== undefined && a.mode === 'live' && a.effective < a.ceiling ? { ...reading, adaptive: { signals: a.signals } } : reading;
@@ -354,19 +361,23 @@ export function capsMeasured(
  * from the host, else the stored number while the host is unmeasured. `capsMeasured` (every refusal and the admission
  * wake's room) and the caps view (`routes.ts`'s `capsView`) both ask here, so what the console shows is what dispatch
  * enforces. `hostMachine` is REQUIRED as an argument (a caller says where the size comes from, or that it has none);
- * `undefined`, or a port that throws, reads `unmeasured` with nothing read (`no-reading`). Synchronous and without I/O:
- * it runs inside the serialiser.
+ * `undefined`, or a port that throws, reads `unmeasured` with nothing read (`no-reading`). `lanePass` is the adaptive lane's
+ * last pass (D-9364): absent, `null` or a port that throws, the lane keeps no row and the cap is the ceiling. Synchronous and
+ * without I/O: it runs inside the serialiser.
  */
 export function capNow(
   coord: Pick<CoordStore, 'caps' | 'capMode' | 'adaptiveCapRead' | 'laneArmSetting'>, hostMachine: HostMachinePort | undefined,
+  lanePass?: AdaptiveLanePassPort,
 ): CoordCapNow {
   let host: HostMachineReading = { kind: 'unmeasured', why: 'no-reading' };
   if (hostMachine !== undefined) { try { host = hostMachine(); } catch { /* unmeasured: the stored number is used */ } }
+  let lanePassAt: number | null = null;
+  if (lanePass !== undefined) { try { lanePassAt = lanePass(); } catch { /* no stamp: the ceiling */ } }
   // The adaptive cap (collaboration spec section 5): the stored row, whether the `cap-adaptive` Shadow lanes row is armed
   // (only an exact `live` with its gate open, as `capCountsWorkingArmed` reads its row) and the moment, handed to the one
   // decision. The clock is read here (L4); `capNowOf` takes it as a value.
   const armed = laneArmRowViewOf(CAP_ADAPTIVE_LANE, coord.laneArmSetting(CAP_ADAPTIVE_LANE)).live;
-  return capNowOf(coord.caps(), coord.capMode(), host, { read: coord.adaptiveCapRead(), armed, now: Date.now() });
+  return capNowOf(coord.caps(), coord.capMode(), host, { read: coord.adaptiveCapRead(), armed, now: Date.now(), lanePassAt });
 }
 
 /** The CEILING of the run cap: the cap before the adaptive cap moves anything, which is today's answer (the operator's
@@ -461,7 +472,7 @@ export async function sendBackCapCheck(
 ): Promise<() => CapRefusal | null> {
   // `capRefusalOf` with no freed slot admitted is the reading's `overConcurrency` (a reading with no worker readings has no
   // freed slot), and it carries the adaptive fields a live effective cap adds.
-  const today = (): CapRefusal | null => capRefusalOf(capsMeasured(coord, ports.hostMachine), false);
+  const today = (): CapRefusal | null => capRefusalOf(capsMeasured(coord, ports.hostMachine, null, false, ports.adaptiveLanePass), false);
   const read = coord.run(id);
   // D-6096 (review 2993 F2): an in-place run's send-back, which `sendBackCharged` answers not charged on every edge, is no
   // refusal here, so the gate admits it and `waitOnSendBackRefusal` stamps nothing. Every other run's check is as before.
@@ -477,13 +488,13 @@ export async function sendBackCapCheck(
   if (!armed) {
     return () => {
       const over = today();
-      if (over !== null) deferShadow(coord, ports, 'advance', () => shadowSendBackRecord(coord, workerFacts, ports.hostMachine, id, sessionId, plan));
+      if (over !== null) deferShadow(coord, ports, 'advance', () => shadowSendBackRecord(coord, workerFacts, ports, id, sessionId, plan));
       return over;
     };
   }
   const worker = sessionId === null ? null : await factsOf(workerFacts, sessionId);
   if (plan(worker) === 'free') return () => null;
-  const reading = capsMeasured(coord, ports.hostMachine, await workerReadings(coord, workerFacts), true);
+  const reading = capsMeasured(coord, ports.hostMachine, await workerReadings(coord, workerFacts), true, ports.adaptiveLanePass);
   return () => capRefusalOf(reading, freedSlotPending(reading) && ports.admitFreedSlot?.() === true);
 }
 
@@ -491,30 +502,30 @@ export async function sendBackCapCheck(
  *  a free resume (`capShadowResumeLine`) or through a freed slot (`capShadowLine`). Read after the refusal; no line when
  *  arming would refuse too, or the cap has room again. */
 async function shadowSendBackRecord(
-  coord: CoordStore, workerFacts: NonNullable<CapPorts['workerFacts']>, hostMachine: CapPorts['hostMachine'], id: number,
+  coord: CoordStore, workerFacts: NonNullable<CapPorts['workerFacts']>, ports: CapNowPorts, id: number,
   sessionId: string | null, plan: (worker: WorkerFacts | null) => ReturnType<typeof sendBackCapPlan>,
 ): Promise<void> {
   const start = `send-back of run ${id}`;
   const worker = sessionId === null ? null : await factsOf(workerFacts, sessionId);
   if (worker !== null && plan(worker) === 'free') {
-    const over = capsMeasured(coord, hostMachine).overConcurrency;
+    const over = capsMeasured(coord, ports.hostMachine, null, false, ports.adaptiveLanePass).overConcurrency;
     if (over !== null) console.warn(capShadowResumeLine(start, over, worker));
     return;
   }
   const readings = await workerReadings(coord, workerFacts);
   if (readings === null) return;
-  const line = capShadowLine(capsMeasured(coord, hostMachine, readings, false), start, coord.capsCountedRuns(), readings);
+  const line = capShadowLine(capsMeasured(coord, ports.hostMachine, readings, false, ports.adaptiveLanePass), start, coord.capsCountedRuns(), readings);
   if (line !== null) console.warn(line);
 }
 
 /** D-8792, shadow (review 2875 F1): the record of a dispatch today's cap refused, when arming would have admitted it
  *  through a freed slot. Read after the refusal, outside the serialiser. */
 async function shadowDispatchRecord(
-  coord: CoordStore, workerFacts: NonNullable<CapPorts['workerFacts']>, hostMachine: CapPorts['hostMachine'], id: number,
+  coord: CoordStore, workerFacts: NonNullable<CapPorts['workerFacts']>, ports: CapNowPorts, id: number,
 ): Promise<void> {
   const readings = await workerReadings(coord, workerFacts);
   if (readings === null) return;
-  const line = capShadowLine(capsMeasured(coord, hostMachine, readings, false), `dispatch of run ${id}`, coord.capsCountedRuns(), readings);
+  const line = capShadowLine(capsMeasured(coord, ports.hostMachine, readings, false, ports.adaptiveLanePass), `dispatch of run ${id}`, coord.capsCountedRuns(), readings);
   if (line !== null) console.warn(line);
 }
 
@@ -845,17 +856,17 @@ export async function dispatchRun(
   // refuses exactly as today, with no worker read on its path: what arming would do is recorded after the refusal
   // (review 2875 F1).
   const names = await deps.io.readdir(deps.cfg.registryDir);
-  let caps = capsMeasured(coord, deps.hostMachine);
+  let caps = capsMeasured(coord, deps.hostMachine, null, false, deps.adaptiveLanePass);
   let resumeFree = false;
   let freedSlotAdmitted = false;
   const workerFacts = deps.workerFacts;
   if (admitMarkerRefusal(names) === null && caps.overConcurrency !== null && workerFacts !== undefined) {
     if (!capCountsWorkingArmed(coord)) {
-      deferShadow(coord, deps, 'dispatch', () => shadowDispatchRecord(coord, workerFacts, deps.hostMachine, id));
+      deferShadow(coord, deps, 'dispatch', () => shadowDispatchRecord(coord, workerFacts, deps, id));
     } else {
       if (run.sessionId !== null) resumeFree = resumeSkipsCap(await factsOf(workerFacts, run.sessionId), 'dispatch');
       if (!resumeFree) {
-        caps = capsMeasured(coord, deps.hostMachine, await workerReadings(coord, workerFacts), true);
+        caps = capsMeasured(coord, deps.hostMachine, await workerReadings(coord, workerFacts), true, deps.adaptiveLanePass);
         freedSlotAdmitted = freedSlotPending(caps) && deps.admitFreedSlot?.() === true;
       }
     }

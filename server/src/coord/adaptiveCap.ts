@@ -17,7 +17,8 @@ import { parseStallDetail } from './stall.js';
  *  - `adaptiveStep` moves the stored effective cap: it halves only when two or more signals agree, climbs back one step
  *    per clean window, follows the ceiling, and never leaves 1 to the ceiling. It returns the next row and the move, and
  *    writes nothing: the lane (L4) owns the row.
- *  - `adaptiveInForce` reads the stored row at one moment: what the caps view shows and what `capNowOf` applies.
+ *  - `adaptiveInForce` reads the stored row at one moment, while the lane that keeps it lives: what the caps view shows
+ *    and what `capNowOf` applies.
  *
  * The cap governs STARTS. Nothing here stops, resumes or refuses anything: the refusal is the existing
  * `cap-concurrency` at dispatch.
@@ -35,8 +36,12 @@ export const ADAPTIVE_COOLDOWN_MS = 15 * 60_000;
 export const ADAPTIVE_RAISE_CLEAN_MS = 30 * 60_000;
 /** Clean time before a raise with no demand, and the least time between two (plan Q11). */
 export const ADAPTIVE_IDLE_CLEAN_MS = 60 * 60_000;
-/** A stored row whose last move is this old or older is not used: the cap starts at the ceiling. */
+/** A stored cut whose last move is this old or older goes back to the ceiling at the lane's first pass after boot and while
+ *  any signal fires (`adaptiveStep`, D-9358); a clean one stands and climbs. */
 export const ADAPTIVE_RESTART_MAX_AGE_MS = 60 * 60_000;
+/** How old the lane's last finished pass may be while the stored row is the cap in force: three samples. Older, or no pass
+ *  since boot, and the lane is not keeping the row: the cap in force is the ceiling (`adaptiveInForce`, D-9364). */
+export const ADAPTIVE_LANE_STALE_MS = 3 * ADAPTIVE_SAMPLE_MS;
 /** How long a test run waits for a slot before `test-queue` fires. */
 export const ADAPTIVE_TEST_WAIT_MS = 10 * 60_000;
 /** How old the fleet listing, or the stall pass's provider snapshot, may be and still say anything. */
@@ -101,6 +106,10 @@ function memoryVerdict(s: AdaptiveSample): Verdict {
   const headroomSays = floorOn && headroom !== null;
   return level === 'unmeasured' && !headroomSays ? 'unmeasured' : 'clear';
 }
+
+/** Whether a run event is a stall observation, the only kind `stall-burst` reads. The lane reads a row's run for these alone,
+ *  so a failed read of an unrelated run's event never blinds the signal (review 4979 F2). */
+export const isStallObservation = (detail: string | null): boolean => parseStallDetail(detail) !== null;
 
 function stallBurstVerdict(s: AdaptiveSample, now: number, excluded: ReadonlySet<string>): Verdict {
   if (!s.stalls.ok) return 'unmeasured';
@@ -169,16 +178,18 @@ export interface AdaptiveStepInput {
 }
 
 /** A step's answer. `next` is the row to store: `null` while there is no row and nothing to put in one, otherwise the row as
- *  it stands after the step. `move` is the act the step made, `null` for a hold. A hold can still return a changed `next`
- *  (the row's ceiling brought up to date, with no move): the lane writes whenever `next` differs from what it passed. */
-export interface AdaptiveStepResult { readonly next: AdaptiveState | null; readonly move: CapAdaptiveMove | null }
+ *  it stands after the step. `move` is the act the step made, `null` for a hold. A hold can still return a changed `next`, with
+ *  no move, in two cases: the row's ceiling brought up to date, and a row stamped in the future re-stamped to now (a clock that
+ *  stepped back). The lane writes whenever `next` differs from what it passed. `aged` marks a `ceiling` move that is an age
+ *  reset (an hour-old cut put back at restart or under signals), never one that follows the operator's ceiling (review 4979 F3). */
+export interface AdaptiveStepResult { readonly next: AdaptiveState | null; readonly move: CapAdaptiveMove | null; readonly aged?: true }
 
 /** `max(1, min(e - 1, ceil(e / 2)))`: half, and at least one step, never below 1. */
 const loweredFrom = (e: number): number => Math.max(1, Math.min(e - 1, Math.ceil(e / 2)));
 
 /** A row put to the ceiling by a `ceiling` move: the rate clocks stay, the signals clear. */
-const atCeiling = (row: AdaptiveState, ceiling: number, now: number): AdaptiveStepResult =>
-  ({ next: { ...row, effective: ceiling, ceiling, movedAt: now, move: 'ceiling', signals: [] }, move: 'ceiling' });
+const atCeiling = (row: AdaptiveState, ceiling: number, now: number, aged = false): AdaptiveStepResult =>
+  ({ next: { ...row, effective: ceiling, ceiling, movedAt: now, move: 'ceiling', signals: [] }, move: 'ceiling', ...(aged ? { aged: true } : {}) });
 
 /** One step of the effective cap. An absent row (`null`) is a cap at the ceiling that never moved. One move at most a step. */
 export function adaptiveStep(stored: AdaptiveState | null, input: AdaptiveStepInput): AdaptiveStepResult {
@@ -196,11 +207,11 @@ export function adaptiveStep(stored: AdaptiveState | null, input: AdaptiveStepIn
     // The ceiling first. At the old ceiling the cap follows a raised one; above a lowered one it drops to it.
     if (state.effective === state.ceiling && ceiling !== state.ceiling) return atCeiling(state, ceiling, now);
     if (state.effective > ceiling) return atCeiling(state, ceiling, now);
-    // A row whose last move is too old is not in force (`adaptiveInForce`). At restart, and while any signal fires (a cut
-    // held by standing signals, plan Q4), the cap starts at the ceiling, and the next corroborated sample lowers it again
-    // from there. A clean cut is never reset by age: idle recovery climbs it one step an hour (spec 5.2, D-9358).
+    // A cut whose last move is an hour old: at restart, and while any signal fires (a cut held by standing signals, plan Q4),
+    // the cap starts at the ceiling, and the next corroborated sample lowers it again from there. A clean cut is never reset
+    // by age: it stays in force and idle recovery climbs it one step an hour (spec 5.2, D-9358, D-9364).
     const aged = now - state.movedAt >= ADAPTIVE_RESTART_MAX_AGE_MS && state.effective !== ceiling;
-    if (aged && (input.restart || fired.length > 0)) return atCeiling(state, ceiling, now);
+    if (aged && (input.restart || fired.length > 0)) return atCeiling(state, ceiling, now, true);
     // A raised or lowered ceiling the cap sits below: remembered, no move.
     if (state.ceiling !== ceiling) held = { ...state, ceiling };
   }
@@ -234,24 +245,27 @@ export type AdaptiveCapRead =
   | { readonly kind: 'row'; readonly row: AdaptiveState }
   | { readonly kind: 'unreadable'; readonly detail: string };
 
-/** The adaptive block at `now`, or `null` when the cap in force is just the ceiling: no row, an unreadable one, or one whose
- *  last move is `ADAPTIVE_RESTART_MAX_AGE_MS` old or older ("less than 60 minutes old" stands, spec 5.2). The effective cap is
- *  clamped to the ceiling, and a row that sat at its own stored ceiling follows a new one. `mode` is `live` iff `armed`. */
-export function adaptiveInForce(read: AdaptiveCapRead, ceiling: number, armed: boolean, now: number): CapAdaptiveNow | null {
+/** The adaptive block at `now`, or `null` when the cap in force is just the ceiling: no row, an unreadable one, or a lane that
+ *  is not keeping the row (`lanePassAt`, the end of its last pass, is `null` or more than `ADAPTIVE_LANE_STALE_MS` old: a lane
+ *  that died or has not run since boot). While the lane lives the stored row stands whatever its age: only the lane ages a
+ *  row (`adaptiveStep`, D-9358), so the row, its feed line and the cap in force agree (D-9364, review 4979 F1). The effective
+ *  cap is clamped to the ceiling, and a row that sat at its own stored ceiling follows a new one. `mode` is `live` iff `armed`. */
+export function adaptiveInForce(read: AdaptiveCapRead, ceiling: number, armed: boolean, now: number, lanePassAt: number | null): CapAdaptiveNow | null {
   if (read.kind !== 'row') return null;
+  if (lanePassAt === null || now - lanePassAt > ADAPTIVE_LANE_STALE_MS) return null;
   const row = read.row;
-  if (now - row.movedAt >= ADAPTIVE_RESTART_MAX_AGE_MS) return null;
   const effective = row.effective >= row.ceiling ? ceiling : Math.min(row.effective, ceiling);
   return { mode: armed ? 'live' : 'shadow', ceiling, effective: Math.max(1, effective), signals: row.signals, movedAt: row.movedAt };
 }
 
 // ── the feed line ────────────────────────────────────────────────────────────────────────────────────────────
 
-/** One move's feed line (record only). `from` is the effective cap before the move, `next` the row the move wrote, `firing`
- *  the signals of the sample that made it. In shadow the line says what the cap WOULD do. A `ceiling` move taken while signals
- *  fire names them, so the shadow week can count them (spec section 9). The key names the time and the number, so a move is
- *  one line however often it is told. */
-export function adaptiveMoveNotice(from: number, next: AdaptiveState, mode: 'shadow' | 'live', firing: readonly CapSignal[] = []): { title: string; body: string; dedupeKey: string } {
+/** One move's feed line (record only). `from` is the effective cap before the move, `next` the row the move wrote. `aged` is
+ *  `null` unless the move is an age reset (`AdaptiveStepResult.aged`), and then the signals firing at it (none: at restart).
+ *  In shadow the line says what the cap WOULD do. An age reset says so and names what fired, so the shadow week counts the
+ *  sawtooth (spec section 9); a move that only follows the operator's ceiling never does (review 4979 F3). The key names the
+ *  time and the number, so a move is one line however often it is told. */
+export function adaptiveMoveNotice(from: number, next: AdaptiveState, mode: 'shadow' | 'live', aged: readonly CapSignal[] | null = null): { title: string; body: string; dedupeKey: string } {
   const would = mode === 'shadow';
   const to = next.effective;
   const arrow = `${from} → ${to}`;
@@ -271,9 +285,10 @@ export function adaptiveMoveNotice(from: number, next: AdaptiveState, mode: 'sha
       why = `Nothing has been wrong for an hour, so the cap ${would ? 'would go' : 'goes'} up one step.`;
       break;
     case 'ceiling': {
-      const still = firing.length === 0 ? '' : ` while ${firing.join(', ')} ${firing.length === 1 ? 'fires' : 'fire'}`;
-      title = `run cap ${would ? 'would go back to' : 'back to'} the ceiling, ${to}${still}`;
-      why = `The cap ${would ? 'would follow' : 'follows'} the ceiling (${next.ceiling})${still}.`;
+      const when = aged === null ? '' : aged.length === 0 ? 'at restart' : `while ${aged.join(', ')} ${aged.length === 1 ? 'fires' : 'fire'}`;
+      title = `run cap ${would ? 'would go back to' : 'back to'} the ceiling, ${to}${aged === null ? '' : ` (the cut aged out ${when})`}`;
+      why = aged === null ? `The cap ${would ? 'would follow' : 'follows'} the ceiling (${next.ceiling}).`
+        : `The last cut is an hour old ${when}, so the cap ${would ? 'would start' : 'starts'} again at the ceiling (${next.ceiling}).`;
       break;
     }
   }

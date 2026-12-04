@@ -9,9 +9,10 @@
 // writes it from several readers at once. Folding the two would give the readings' holder a writer's job.
 //
 // The clean clock (`cleanSince`) is in memory and starts at the lane's construction (plan Q3): a restart is clean from
-// boot, so a lowered cap climbs no sooner than a clean window after it.
+// boot, so a lowered cap climbs no sooner than a clean window after it. So is the end of the last pass (`lastPassAt`,
+// D-9364): the stored row is the cap in force only while this lane keeps it, and that stamp is how the reader knows.
 import type { AdaptiveSample } from './coord/adaptiveCap.js';
-import { adaptiveMoveNotice, adaptiveStep, signalsOf, ADAPTIVE_WINDOW_MS, type AdaptiveState } from './coord/adaptiveCap.js';
+import { adaptiveMoveNotice, adaptiveStep, isStallObservation, signalsOf, ADAPTIVE_WINDOW_MS, type AdaptiveState } from './coord/adaptiveCap.js';
 import type { WatcherCoordPort } from './coord/ports.js';
 import { laneArmRowViewOf } from './coord/laneArm.js';
 import { capCeiling, type HostMachinePort } from './coord/dispatch.js';
@@ -55,21 +56,28 @@ export class AdaptiveCapLane {
   private saidUnmeasured = '';
   /** Whether a step has run since boot: the first is the restart step (spec 5.2's restart rule, D-9358). */
   private stepped = false;
+  /** The end of the last pass that ran without throwing, or `null` before the first (D-9364). In memory. */
+  private passedAt: number | null = null;
 
   constructor(private readonly deps: AdaptiveCapLaneDeps, now: number = Date.now()) {
     this.cleanSince = now;
   }
 
-  /** The stall observations of the window, each mapped to its run's session (null when the run has no session yet; a row
-   *  with no detail is left out). One `run` read per distinct run. A run read that fails, throws or finds no run makes the
-   *  whole read unmeasured, never a row with no session: `stall-burst` then reads unmeasured, not clear. */
+  /** The end of the last pass that did not throw (the `now` it ran at), or `null` before the first: the cap in force reads
+   *  the stored row only while this is recent (`adaptiveCap.ts#adaptiveInForce`, D-9364). */
+  lastPassAt(): number | null { return this.passedAt; }
+
+  /** The stall observations of the window, each mapped to its run's session (null when the run has no session yet). Only
+   *  stall observations are read (`isStallObservation`): the table carries other run events, whose runs are never read
+   *  here (review 4979 F2). One `run` read per distinct run. A run read that fails, throws or finds no run makes the whole
+   *  read unmeasured, never a row with no session: `stall-burst` then reads unmeasured, not clear. */
   private stallsOf(now: number): AdaptiveSample['stalls'] {
     const read = this.deps.coord.stallObservationsSince(now - ADAPTIVE_WINDOW_MS);
     if (!read.ok) return { ok: false };
     const sessions = new Map<number, string | null>();
     const rows: { sessionId: string | null; at: number; detail: string }[] = [];
     for (const o of read.rows) {
-      if (o.detail === null) continue;
+      if (o.detail === null || !isStallObservation(o.detail)) continue;
       if (!sessions.has(o.runId)) {
         let r: ReturnType<AdaptiveCapLaneCoord['run']>;
         try { r = this.deps.coord.run(o.runId); } catch { return { ok: false }; }
@@ -81,10 +89,12 @@ export class AdaptiveCapLane {
     return { ok: true, rows };
   }
 
-  /** One sample's pass. Never throws: a failure is logged and the next minute asks again. */
+  /** One sample's pass. Never throws: a failure is logged and the next minute asks again. A pass that threw leaves the
+   *  last-pass stamp where it was, so a lane that keeps failing stops holding the cap below the ceiling (D-9364). */
   pass(now: number): void {
     try {
       this.step(now);
+      this.passedAt = now;
     } catch (err) {
       console.warn(`ccrc-server: run cap: the adaptive pass failed (${err instanceof Error ? err.message : String(err)}); asked again next minute`);
     }
@@ -123,17 +133,17 @@ export class AdaptiveCapLane {
         : `ccrc-server: run cap: unmeasured this sample, so they cannot fire: ${blind}`);
     }
 
-    const restart = !this.stepped;
-    this.stepped = true;
-    const { next, move } = adaptiveStep(state, {
-      fired, demand: coord.admissionDemand(), ceiling: capCeiling(coord, this.deps.hostMachine), cleanSince: this.cleanSince, now, restart,
+    // The restart is spent only by a step that ran: a throw while its inputs are read leaves it for the next pass (F7).
+    const { next, move, aged } = adaptiveStep(state, {
+      fired, demand: coord.admissionDemand(), ceiling: capCeiling(coord, this.deps.hostMachine), cleanSince: this.cleanSince, now, restart: !this.stepped,
     });
+    this.stepped = true;
     if (next === null) return;
     if (state === null || !sameRow(state, next)) coord.setAdaptiveCap(next);
     if (move === null) return;
 
     const mode = laneArmRowViewOf(CAP_ADAPTIVE_LANE, coord.laneArmSetting(CAP_ADAPTIVE_LANE)).live ? 'live' : 'shadow';
-    const n = adaptiveMoveNotice(state?.effective ?? next.ceiling, next, mode, fired);
+    const n = adaptiveMoveNotice(state?.effective ?? next.ceiling, next, mode, aged === true ? fired : null);
     // Once per key: the archive is asked before the write, so a restart or a repeat of the same move writes nothing twice.
     if (!coord.hasNotice('coord', '', n.dedupeKey)) {
       notify({ notifyLog: this.deps.notifyLog, coord }, { kind: 'coord', sessionId: '', runId: null, title: n.title, body: n.body },

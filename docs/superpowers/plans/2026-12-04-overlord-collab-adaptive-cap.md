@@ -214,7 +214,8 @@ Each task is red first: write the test, run it and see it fail for the stated re
 
 - [ ] Constants: `ADAPTIVE_SAMPLE_MS` 60 s, `ADAPTIVE_WINDOW_MS` 15 min, `ADAPTIVE_COOLDOWN_MS` 15 min,
   `ADAPTIVE_RAISE_CLEAN_MS` 30 min, `ADAPTIVE_IDLE_CLEAN_MS` 60 min, `ADAPTIVE_RESTART_MAX_AGE_MS` 60 min,
-  `ADAPTIVE_TEST_WAIT_MS` 10 min, `ADAPTIVE_EVIDENCE_MS` 5 min (how old a listing or a stall pass may be).
+  `ADAPTIVE_TEST_WAIT_MS` 10 min, `ADAPTIVE_EVIDENCE_MS` 5 min (how old a listing or a stall pass may be),
+  `ADAPTIVE_LANE_STALE_MS` 3 min (how old the lane's last pass may be while its row is in force, D-9364).
 - [ ] `signalsOf(sample, now) → { fired: CapSignal[]; unmeasured: CapSignal[] }`, each signal once, in `CAP_SIGNALS`
   order:
   - `memory`: the memory reading's level is `warn` or `critical`, or its headroom is below the floor (floor 0 is off).
@@ -226,18 +227,24 @@ Each task is red first: write the test, run it and see it fail for the stated re
   - `provider-overload`: two or more distinct accounts with a `failAts` entry in the window. Unmeasured when no stall
     pass snapshot is younger than `ADAPTIVE_EVIDENCE_MS`.
   - `test-queue`: measured, and `now - oldestSince >= ADAPTIVE_TEST_WAIT_MS`.
-- [ ] `adaptiveStep(state, { fired, demand, ceiling, cleanSince, now }) → { next, move }`:
+- [ ] `adaptiveStep(state, { fired, demand, ceiling, cleanSince, now, restart }) → { next, move, aged? }`:
   - normalise to the ceiling first (at the old ceiling: follow; above the new one: drop to it; a `ceiling` move);
+  - a cut whose last move is `ADAPTIVE_RESTART_MAX_AGE_MS` old, at `restart` (the lane's first pass after boot) or while
+    any signal fires: back to the ceiling, a `ceiling` move marked `aged` (D-9358); a clean cut is never reset by age;
   - two or more fired and `now - lastLowerAt >= COOLDOWN` and `effective > 1`: lower by the formula;
   - none fired, `effective < ceiling`, demand, `now - cleanSince >= 30 min` and `now - lastRaiseAt >= 30 min`: plus one;
   - none fired, `effective < ceiling`, no demand, `now - cleanSince >= 60 min` and `now - lastRaiseAt >= 60 min`: plus
     one (`idle-raise`);
   - otherwise hold (`move: null`).
-- [ ] `adaptiveInForce(read, ceiling, armed, now) → CapAdaptiveNow | null`: an absent or unreadable row is `null` (the
-  ceiling); a row older than `ADAPTIVE_RESTART_MAX_AGE_MS` is the ceiling; otherwise the effective cap is clamped to
-  the ceiling, and a row that sat at its own ceiling reads as the new ceiling (§5.2's "it follows").
-- [ ] `adaptiveMoveNotice(move, mode) → { title, body, dedupeKey }`: `run cap lowered 8 → 4 (memory, oom-end)`, `raised`,
-  `back to the ceiling`; in shadow `would lower …`; key `run-cap:adaptive:<movedAt>:<to>`.
+- [ ] `adaptiveInForce(read, ceiling, armed, now, lanePassAt) → CapAdaptiveNow | null`: an absent or unreadable row is
+  `null` (the ceiling); so is any row while the lane keeps none (`lanePassAt`, the end of its last pass, is `null` or more
+  than `ADAPTIVE_LANE_STALE_MS` old: a lane that died or has not run since boot). While the lane lives the row stands
+  whatever its age: only the lane ages a cut, in `adaptiveStep` (D-9364). The effective cap is clamped to the ceiling,
+  and a row that sat at its own ceiling reads as the new ceiling (§5.2's "it follows").
+- [ ] `adaptiveMoveNotice(from, next, mode, aged) → { title, body, dedupeKey }`: `run cap lowered 8 → 4 (memory, oom-end)`,
+  `raised`, `back to the ceiling`; an age reset adds its cause, `(the cut aged out at restart)` or `(the cut aged out
+  while memory fires)`, and a follow of the operator's ceiling adds none (review 4979 F3); in shadow `would lower …`; key
+  `run-cap:adaptive:<movedAt>:<to>`.
 - **Tests:** `server/test/adaptive-cap-policy.test.ts`, every §5.5 case (table below) plus the raise, idle, floor and
   formula cases; and the purity scan the caps policy suite carries, applied to this file.
 
@@ -255,8 +262,10 @@ Each task is red first: write the test, run it and see it fail for the stated re
 
 ### Task 6: `capNowOf` takes the row
 
-- [ ] `capNowOf(stored, mode, host, adaptive: { read; armed; now })`: the ceiling is today's answer; `adaptiveInForce`
-  decides the block; `cap` is the effective cap only when `armed` and the block stands, otherwise the ceiling.
+- [ ] `capNowOf(stored, mode, host, adaptive: { read; armed; now; lanePassAt })`: the ceiling is today's answer;
+  `adaptiveInForce` decides the block; `cap` is the effective cap only when `armed` and the block stands, otherwise the
+  ceiling. `capNow` takes the lane's last pass as an optional port beside the host's (`adaptiveLanePass`, D-9364), which the
+  cap ports, the admission wake and the board read from the watcher; absent, the cap is the ceiling.
 - [ ] `dispatch.ts#capNow`: reads `adaptiveCapRead()` and `laneArmViewOf(CAP_ADAPTIVE_LANE, …)` (only an exact `live`
   with its gate open arms it, as `capCountsWorkingArmed` reads its row) and the time; still synchronous, still no I/O
   beyond the store.
@@ -295,7 +304,9 @@ Each task is red first: write the test, run it and see it fail for the stated re
   test-queue reading, `admissionDemand()`, the ceiling from `capNowOf` with the adaptive input absent), asks
   `signalsOf` and `adaptiveStep`, and on a move writes the row, then the feed line (record-only, once per key through
   `hasNotice`), then one `console.warn('ccrc-server: run cap: …')`. The clean clock is in memory and starts at the boot
-  time (Q3). The pass is synchronous after its reads and never throws past its own catch.
+  time (Q3). The pass is synchronous after its reads and never throws past its own catch. Only stall observation rows
+  (`isStallObservation`) are mapped to their runs (review 4979 F2). A pass that does not throw stamps its time in memory
+  (`lastPassAt`), which the cap in force reads (D-9364).
 - [ ] `watch.ts`: owns the lane; `void this.runLane('adaptiveCap', …)` beside `sweepPressure`, above the fail-shut return.
 - **Tests:** `adaptive-cap-lane.test.ts` with a fake store and fake readings: a pair of signals writes one row and one
   feed line; a restart replays nothing twice; in shadow the row is written and dispatch still uses the ceiling;
@@ -338,7 +349,7 @@ Each task is red first: write the test, run it and see it fail for the stated re
 | Effective cap below the running count: starts refused, nothing stopped | dispatch: live row at 2, 4 running | `capNow` ignoring the live row; the `source` spread removed |
 | Ceiling lowered under the effective cap: drops to it | policy and `capNowOf`: ceiling 8 → 3 with effective 6 | the clamp to the ceiling removed |
 | Pressure reading unmeasured: that signal does not fire | policy: `unmeasured` memory + `oom-end` holds | unmeasured read as firing |
-| Server restarts after 2 hours: starts at the ceiling | `adaptiveInForce` with `movedAt` 2 h old | the age check removed |
+| Server restarts after 2 hours: starts at the ceiling | `adaptiveStep` at `restart` with `movedAt` 2 h old; until the lane's first pass `adaptiveInForce` reads the ceiling (D-9364) | the restart arm removed; the lane check removed |
 | Row is `shadow`: feed line only; dispatch uses the ceiling | `capNowOf` shadow, lane shadow | the `armed` gate removed |
 
 Beyond §5.5, each with its mutant: the raise with demand after 30 clean min (and not at 29); the idle raise after 60
@@ -366,9 +377,11 @@ What the build edited in held files, each after its holder's yes (recorded after
 | `docs/superpowers/specs/2026-08-10-architecture-ddd-clean-solid.md` | run 4912 | One word in the ring-context table's C5 row: `adaptiveCapLane.ts` |
 | `server/test/overlord-autostart-store.test.ts`, `server/test/overlord-consent-store.test.ts` | run 4865, then 4881 at the #4211 land-sync | The rewind fixtures drop `adaptive_cap_state` |
 | `server/test/continuity-generations-store.test.ts` | run 4888 | The full lanes pin lists `cap-adaptive` |
-| `server/src/coord/schema.ts` and its three re-pinning suites | run 4498 | The migration entry, renumbered by position at each land-sync (156, 157, 158) |
-| `server/src/coord/store.ts` | runs 4875, then 4915 | The four members; in fix round 1, the one-writer docstring |
+| `server/test/lane-arm-route.test.ts` | run 4881 | Two lines: the `cap-adaptive` row in the lanes pin (review 4979 F5) |
+| `server/src/coord/schema.ts` and its three re-pinning suites | run 4498 | The migration entry, renumbered by position at each land-sync (156, 157, 158, 159) |
+| `server/src/coord/store.ts` | runs 4875, then 4915 | The four members; in fix round 1, the one-writer docstring (fix round 2's docstring edit was made under this run's own claim) |
 | `shared/lane-arm.ts` | runs 4881, then 4888 | The `cap-adaptive` row; in fix round 1, its two notes name the automatic cap |
+| `server/src/coord/routes.ts` | run 4888 (fix round 2) | Four lines: the cap ports carry `adaptiveLanePass`, and the caps view, the measured view and the caps write pass it to `capNow` (D-9364) |
 
 ## Suites
 
@@ -402,4 +415,15 @@ Departures from the spec's wording, numbered at the go (call 3320):
 - **D-9358** — `adaptive-cap-age-reset-restart-or-signals`: §5.2's restart rule ("used when it is less than 60 minutes old") is
   applied by `adaptiveStep` on the lane's first pass after boot and while any signal fires (Q4's cut held by standing
   signals), never to a clean cut, so idle recovery climbs one step an hour as §5.2 says (review 4949 R1, call 3397).
-  `adaptiveInForce` keeps the age rule on every read.
+  As first written, `adaptiveInForce` kept the age rule on every read; D-9364 replaces that half, so the age rule is the
+  step's alone.
+- **D-9364** — `adaptive-cap-in-force-while-lane-lives`: the cap in force reads the stored row, never the row's age, while
+  the lane is alive (review 4979 F1, repair (b), call 3454). The lane keeps an in-process stamp of its last pass that did
+  not throw (`lastPassAt`), and `adaptiveInForce` answers the ceiling only when that stamp is absent or older than
+  `ADAPTIVE_LANE_STALE_MS` (three samples): a lane that died, keeps failing or has not run since boot. The restart arm
+  keeps D-9358's rule for the stored row. So a clean cut held past its hour stays in force until the idle raise climbs it,
+  and the stored row, its feed line and the cap in force agree: before this, a cut whose clean clock started after its last
+  move read the ceiling for up to about an hour and then stepped down to cut+1 with no signal (the review measured 8 from
+  minute 60 to 109 for a lone signal at minute 50, and three such shapes). It writes nothing more per pass. The stamp
+  reaches `capNow` as a port beside the host's (`adaptiveLanePass`), from the watcher; a reader with no port reads the
+  ceiling.

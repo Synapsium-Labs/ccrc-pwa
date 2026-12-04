@@ -5,8 +5,8 @@ import { describe, it, expect } from 'vitest';
 import { identifierReferences } from './scan/parse.js';
 import { parsedFile } from './scan/symbols.js';
 import {
-  ADAPTIVE_COOLDOWN_MS, ADAPTIVE_EVIDENCE_MS, ADAPTIVE_IDLE_CLEAN_MS, ADAPTIVE_RAISE_CLEAN_MS, ADAPTIVE_RESTART_MAX_AGE_MS,
-  ADAPTIVE_SAMPLE_MS, ADAPTIVE_TEST_WAIT_MS, ADAPTIVE_WINDOW_MS, adaptiveInForce, adaptiveMoveNotice, adaptiveStep, signalsOf,
+  ADAPTIVE_COOLDOWN_MS, ADAPTIVE_EVIDENCE_MS, ADAPTIVE_IDLE_CLEAN_MS, ADAPTIVE_LANE_STALE_MS, ADAPTIVE_RAISE_CLEAN_MS, ADAPTIVE_RESTART_MAX_AGE_MS,
+  ADAPTIVE_SAMPLE_MS, ADAPTIVE_TEST_WAIT_MS, ADAPTIVE_WINDOW_MS, adaptiveInForce, adaptiveMoveNotice, adaptiveStep, isStallObservation, signalsOf,
   type AdaptiveCapRead, type AdaptiveSample, type AdaptiveState,
 } from '../src/coord/adaptiveCap.js';
 import { stallDetail } from '../src/coord/stall.js';
@@ -37,8 +37,8 @@ const step = (state: AdaptiveState | null, over: Partial<{ fired: readonly CapSi
 describe('the constants', () => {
   it('are the plan\'s', () => {
     expect([ADAPTIVE_SAMPLE_MS, ADAPTIVE_WINDOW_MS, ADAPTIVE_COOLDOWN_MS, ADAPTIVE_RAISE_CLEAN_MS, ADAPTIVE_IDLE_CLEAN_MS,
-      ADAPTIVE_RESTART_MAX_AGE_MS, ADAPTIVE_TEST_WAIT_MS, ADAPTIVE_EVIDENCE_MS])
-      .toEqual([MIN, 15 * MIN, 15 * MIN, 30 * MIN, 60 * MIN, 60 * MIN, 10 * MIN, 5 * MIN]);
+      ADAPTIVE_RESTART_MAX_AGE_MS, ADAPTIVE_TEST_WAIT_MS, ADAPTIVE_EVIDENCE_MS, ADAPTIVE_LANE_STALE_MS])
+      .toEqual([MIN, 15 * MIN, 15 * MIN, 30 * MIN, 60 * MIN, 60 * MIN, 10 * MIN, 5 * MIN, 3 * MIN]);
   });
 });
 
@@ -89,6 +89,12 @@ describe('signalsOf: oom-end', () => {
 });
 
 describe('signalsOf: stall-burst', () => {
+  it('isStallObservation: a stall detail is one; another run event\'s detail, or none, is not (review 4979 F2)', () => {
+    expect(isStallObservation(stallDetail('live', 'frozen', 1, NOW))).toBe(true);
+    expect(isStallObservation(stallDetail('shadow', 'dead', 2, NOW))).toBe(true);
+    expect(isStallObservation('state:working')).toBe(false);
+    expect(isStallObservation(null)).toBe(false);
+  });
   it('two distinct sessions with a frozen or dead row fire it; frozen and dead both count', () => {
     expect(fired(sample({ stalls: { ok: true, rows: [stallRow('a', 'frozen'), stallRow('b', 'dead')] } }))).toEqual(['stall-burst']);
   });
@@ -312,12 +318,20 @@ describe('adaptiveStep: the ceiling moves', () => {
 describe('adaptiveStep: the age reset, at restart or under signals only (D-9358)', () => {
   const aged = (ago: number): AdaptiveState => rowOf({ effective: 4, movedAt: NOW - ago, lastLowerAt: NOW - ago });
   it('at restart a cut 60 minutes old goes to the ceiling, and one a millisecond younger stands', () => {
-    expect(step(aged(ADAPTIVE_RESTART_MAX_AGE_MS), { restart: true, cleanSince: NOW })).toMatchObject({ move: 'ceiling', next: { effective: 8 } });
+    expect(step(aged(ADAPTIVE_RESTART_MAX_AGE_MS), { restart: true, cleanSince: NOW })).toMatchObject({ move: 'ceiling', aged: true, next: { effective: 8 } });
     expect(step(aged(ADAPTIVE_RESTART_MAX_AGE_MS - 1), { restart: true, cleanSince: NOW })).toMatchObject({ move: null, next: { effective: 4 } });
   });
   it('under one standing signal a cut 60 minutes old goes to the ceiling (plan Q4), and one a millisecond younger holds', () => {
-    expect(step(aged(ADAPTIVE_RESTART_MAX_AGE_MS), { fired: ['memory'], cleanSince: NOW })).toMatchObject({ move: 'ceiling', next: { effective: 8 } });
+    expect(step(aged(ADAPTIVE_RESTART_MAX_AGE_MS), { fired: ['memory'], cleanSince: NOW })).toMatchObject({ move: 'ceiling', aged: true, next: { effective: 8 } });
     expect(step(aged(ADAPTIVE_RESTART_MAX_AGE_MS - 1), { fired: ['memory'], cleanSince: NOW })).toMatchObject({ move: null, next: { effective: 4 } });
+  });
+  it('a ceiling move that follows the operator\'s ceiling is never marked aged, even an hour on and under a signal (review 4979 F3)', () => {
+    const raised = step(rowOf({ effective: 8, ceiling: 8, movedAt: NOW - 2 * 60 * MIN }), { ceiling: 12, fired: ['memory'], restart: true });
+    expect(raised).toMatchObject({ move: 'ceiling', next: { effective: 12 } });
+    expect(raised.aged).toBeUndefined();
+    const lowered = step(aged(2 * 60 * MIN), { ceiling: 3, fired: ['memory'], restart: true });
+    expect(lowered).toMatchObject({ move: 'ceiling', next: { effective: 3 } });
+    expect(lowered.aged).toBeUndefined();
   });
   it('a clean cut is never reset by age: past the hour it takes the idle raise, not the ceiling', () => {
     expect(step(aged(2 * 60 * MIN), { cleanSince: NOW - 2 * 60 * MIN })).toMatchObject({ move: 'idle-raise', next: { effective: 5 } });
@@ -353,32 +367,39 @@ describe('adaptiveStep: a clock that stepped back', () => {
 
 describe('adaptiveInForce', () => {
   const read = (row: AdaptiveState): AdaptiveCapRead => ({ kind: 'row', row });
+  /** The lane's last pass a sample ago: a lane that lives. */
+  const LIVE = NOW - MIN;
   it('an absent or unreadable row is the ceiling: null', () => {
-    expect(adaptiveInForce({ kind: 'absent' }, 8, true, NOW)).toBeNull();
-    expect(adaptiveInForce({ kind: 'unreadable', detail: 'fixture' }, 8, true, NOW)).toBeNull();
+    expect(adaptiveInForce({ kind: 'absent' }, 8, true, NOW, LIVE)).toBeNull();
+    expect(adaptiveInForce({ kind: 'unreadable', detail: 'fixture' }, 8, true, NOW, LIVE)).toBeNull();
   });
   it('a fresh row stands: its effective cap, its signals and its time, live when armed and shadow when not', () => {
     const row = rowOf({ effective: 4, movedAt: NOW - 10 * MIN });
-    expect(adaptiveInForce(read(row), 8, true, NOW)).toEqual({ mode: 'live', ceiling: 8, effective: 4, signals: ['memory', 'oom-end'], movedAt: NOW - 10 * MIN });
-    expect(adaptiveInForce(read(row), 8, false, NOW)).toMatchObject({ mode: 'shadow', effective: 4 });
+    expect(adaptiveInForce(read(row), 8, true, NOW, LIVE)).toEqual({ mode: 'live', ceiling: 8, effective: 4, signals: ['memory', 'oom-end'], movedAt: NOW - 10 * MIN });
+    expect(adaptiveInForce(read(row), 8, false, NOW, LIVE)).toMatchObject({ mode: 'shadow', effective: 4 });
   });
-  it('a server restarted after 2 hours starts at the ceiling: the row\'s move is that old', () => {
-    expect(adaptiveInForce(read(rowOf({ movedAt: NOW - 2 * 60 * MIN })), 8, true, NOW)).toBeNull();
+  it('while the lane lives the row stands whatever its age: only the lane ages a cut (D-9364, review 4979 F1)', () => {
+    expect(adaptiveInForce(read(rowOf({ movedAt: NOW - ADAPTIVE_RESTART_MAX_AGE_MS })), 8, true, NOW, LIVE)).toMatchObject({ effective: 4 });
+    expect(adaptiveInForce(read(rowOf({ movedAt: NOW - 2 * 60 * MIN })), 8, true, NOW, LIVE)).toMatchObject({ effective: 4 });
   });
-  it('under 60 minutes old stands; 60 minutes is the ceiling', () => {
-    expect(adaptiveInForce(read(rowOf({ movedAt: NOW - ADAPTIVE_RESTART_MAX_AGE_MS + 1 })), 8, true, NOW)).not.toBeNull();
-    expect(adaptiveInForce(read(rowOf({ movedAt: NOW - ADAPTIVE_RESTART_MAX_AGE_MS })), 8, true, NOW)).toBeNull();
+  it('a lane with no pass since boot, or whose last pass is more than three samples old, keeps no row: the ceiling', () => {
+    const row = read(rowOf({ movedAt: NOW - 10 * MIN }));
+    expect(adaptiveInForce(row, 8, true, NOW, null)).toBeNull();
+    expect(adaptiveInForce(row, 8, true, NOW, NOW - ADAPTIVE_LANE_STALE_MS - 1)).toBeNull();
+    expect(adaptiveInForce(row, 8, true, NOW, NOW - ADAPTIVE_LANE_STALE_MS)).toMatchObject({ effective: 4 });
+    // a last pass stamped after `now` (a clock that stepped back) is a lane that lives
+    expect(adaptiveInForce(row, 8, true, NOW, NOW + 5 * MIN)).toMatchObject({ effective: 4 });
   });
   it('a ceiling lowered under the effective cap: the effective cap reads the ceiling', () => {
-    expect(adaptiveInForce(read(rowOf({ effective: 6, ceiling: 8, movedAt: NOW - MIN })), 3, true, NOW)).toMatchObject({ ceiling: 3, effective: 3 });
-    expect(adaptiveInForce(read(rowOf({ effective: 4, ceiling: 8, movedAt: NOW - MIN })), 3, true, NOW)).toMatchObject({ ceiling: 3, effective: 3 });
+    expect(adaptiveInForce(read(rowOf({ effective: 6, ceiling: 8, movedAt: NOW - MIN })), 3, true, NOW, LIVE)).toMatchObject({ ceiling: 3, effective: 3 });
+    expect(adaptiveInForce(read(rowOf({ effective: 4, ceiling: 8, movedAt: NOW - MIN })), 3, true, NOW, LIVE)).toMatchObject({ ceiling: 3, effective: 3 });
   });
   it('a row that sat at its own ceiling follows a raised one; one below it does not', () => {
-    expect(adaptiveInForce(read(rowOf({ effective: 8, ceiling: 8, movedAt: NOW - MIN })), 10, true, NOW)).toMatchObject({ ceiling: 10, effective: 10 });
-    expect(adaptiveInForce(read(rowOf({ effective: 4, ceiling: 8, movedAt: NOW - MIN })), 10, true, NOW)).toMatchObject({ ceiling: 10, effective: 4 });
+    expect(adaptiveInForce(read(rowOf({ effective: 8, ceiling: 8, movedAt: NOW - MIN })), 10, true, NOW, LIVE)).toMatchObject({ ceiling: 10, effective: 10 });
+    expect(adaptiveInForce(read(rowOf({ effective: 4, ceiling: 8, movedAt: NOW - MIN })), 10, true, NOW, LIVE)).toMatchObject({ ceiling: 10, effective: 4 });
   });
   it('never below 1', () => {
-    expect(adaptiveInForce(read(rowOf({ effective: 0, movedAt: NOW - MIN })), 8, true, NOW)?.effective).toBe(1);
+    expect(adaptiveInForce(read(rowOf({ effective: 0, movedAt: NOW - MIN })), 8, true, NOW, LIVE)?.effective).toBe(1);
   });
 });
 
@@ -396,6 +417,17 @@ describe('adaptiveMoveNotice', () => {
     expect(adaptiveMoveNotice(5, next({ effective: 6, move: 'idle-raise', signals: [] }), 'live').title).toBe('run cap raised 5 → 6');
     expect(adaptiveMoveNotice(4, next({ effective: 8, ceiling: 8, move: 'ceiling', signals: [] }), 'live').title).toBe('run cap back to the ceiling, 8');
     expect(adaptiveMoveNotice(4, next({ effective: 8, ceiling: 8, move: 'ceiling', signals: [] }), 'shadow').title).toBe('run cap would go back to the ceiling, 8');
+  });
+  it('an age reset says the cut aged out, at restart or while what fired fires, in one and in many; a follow of the ceiling never does (review 4979 F3)', () => {
+    const n = next({ effective: 8, ceiling: 8, move: 'ceiling', signals: [] });
+    expect(adaptiveMoveNotice(4, n, 'live', []).title).toBe('run cap back to the ceiling, 8 (the cut aged out at restart)');
+    expect(adaptiveMoveNotice(4, n, 'shadow', ['memory']).title).toBe('run cap would go back to the ceiling, 8 (the cut aged out while memory fires)');
+    const many = adaptiveMoveNotice(4, n, 'live', ['memory', 'provider-overload']);
+    expect(many.title).toBe('run cap back to the ceiling, 8 (the cut aged out while memory, provider-overload fire)');
+    expect(many.body).toMatch(/^The last cut is an hour old while memory, provider-overload fire, so the cap starts again at the ceiling \(8\)\./);
+    // the same move as a follow (no age reset): no cause, whatever fires around it
+    expect(adaptiveMoveNotice(4, next({ effective: 12, ceiling: 12, move: 'ceiling', signals: [] }), 'live').title).toBe('run cap back to the ceiling, 12');
+    expect(adaptiveMoveNotice(4, n, 'live', []).dedupeKey).toBe(adaptiveMoveNotice(4, n, 'live').dedupeKey);
   });
   it('a ceiling move that is a drop under a lowered ceiling reads plainly, and the body says what the cap does', () => {
     const n = adaptiveMoveNotice(6, next({ effective: 3, ceiling: 3, move: 'ceiling', signals: [] }), 'live');
