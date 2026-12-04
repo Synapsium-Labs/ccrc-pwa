@@ -66,6 +66,27 @@ and enforced by the server.
   A failure a later good turn cleared inside the window is not counted, which errs toward fewer lowerings. The signal
   reads unmeasured when no ladder pass finished in the last 5 minutes (the stall watch off, or its pass failing).
 
+## Mutation proof
+
+38 mutants, each swapped into a scratch checkout of the branch and run against its own test files through the test
+wrapper; all 38 were killed. They cover every row of the plan's §5.5 table and the rows beyond it, among them:
+
+- the policy: a lowering on one signal, memory's two halves read as two signals, the formula, the floor of 1, the
+  oom-end exclusion from stall-burst, the cooldown removed and inverted, both clamps to a lowered ceiling, each
+  unmeasured reading read as firing (memory, fleet, stall rows, test queue), the 60-minute age check, the raise at 29
+  minutes, the idle raise without its wait, the follow at the ceiling, test-queue at 9 minutes, provider-overload on one
+  account, stall-burst on one session;
+- the cap in force: the `armed` gate removed, the automatic-cap notice comparing the cap in force, `capNow` ignoring the
+  row, and each of the three `source`/`signals` spreads (the decision, the advance gate, the route) removed;
+- the store: an unknown move word or signal read as a row, the demand read narrowed to unwoken runs;
+- the lane: the feed line written twice, the row written only on a move, an unreadable row written over, the stall rows'
+  sessions dropped, and the clean clock never reset (it survived at first; the lane's clean-clock case was added for it);
+- the wire and the agent: an older agent's reply read as an empty queue, a dead waiter read as live, an unreadable slot
+  directory read as empty.
+
+One mutant was left out as equivalent: removing `max(1, …)` from the lowering formula, which the `effective <= 1` hold
+makes unreachable (its own mutant, the hold removed, is killed).
+
 ## What shadow should measure (section 9)
 
 Section 9 asks how many would-be lowerings a week shadow records, and how many matched a real out-of-memory end or stall
