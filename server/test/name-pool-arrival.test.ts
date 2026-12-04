@@ -7,12 +7,16 @@ import { listNames } from '../../shared/faceNames.js';
 import { CANARY, PRIVATE_NAME_SALT, entryOf, type NameList } from '../../shared/private-names.mjs';
 import { NAME_POOL_HOUR_MS, poolNameKey } from '../../shared/namePool.js';
 import {
-  namePoolArrival, namePoolBody, namePoolServed, poolNameCheck, type NamePoolArrivalFacts, type PoolListRead,
+  namePoolArrival, namePoolBody, namePoolServed, poolGenerationOf, poolNameCheck, type NamePoolArrivalFacts, type PoolListRead,
 } from '../src/face/namePool.js';
 
 const KEY = 'k'.repeat(32);
-/** An uploaded list carrying "Zz-Alpha" as an exact name: "Zz Alpha" alone misses it, so only the second reading catches it. */
-const LIST: NameList = { key: KEY, entries: [entryOf(CANARY, 'part', KEY), entryOf('Zz-Alpha', 'exact', KEY)] };
+/** An uploaded list carrying "Zz-Alpha" as an exact name: "Zz Alpha" alone misses it, so only the second reading catches it.
+ *  And "Zz Echo" as a words row, which reads words joined by a space only: "Zz-Echo" alone misses it, so only the fourth
+ *  reading catches it. */
+const LIST: NameList = {
+  key: KEY, entries: [entryOf(CANARY, 'part', KEY), entryOf('Zz-Alpha', 'exact', KEY), entryOf('Zz Echo', 'words', KEY)],
+};
 /** A built-in fixture, under the public salt as the committed names are: "Zz-Bravo". */
 const BUILT_IN = [entryOf('Zz-Bravo', 'exact', PRIVATE_NAME_SALT)];
 const T0 = 1_800_000_000_000;
@@ -73,9 +77,19 @@ describe('namePoolArrival: each name, in order', () => {
     });
   });
 
-  it('the private-name check reads three readings: "Zz Alpha" and "Zz\'Alpha" hit where "Zz-Alpha" is', () => {
+  it('the private-name check reads four readings: "Zz Alpha" and "Zz\'Alpha" hit where "Zz-Alpha" is', () => {
     const r = namePoolArrival(batch([n('Zz Alpha'), n("Zz'Alpha"), n('Zz-Alpha'), n('Skarvane')]), facts());
     expect(r).toMatchObject({ kind: 'store', dropped: 3, why: null, rows: [{ joined: 'Skarvane the Calm' }] });
+  });
+
+  it('a run of separators reads as one: "Zz--Alpha", "Zz  Alpha" and "Kel Zz, Alpha" hit too (review 4890 F1)', () => {
+    const r = namePoolArrival(batch([n('Zz--Alpha'), n('Zz  Alpha'), n('Kel Zz', 'Alpha'), n('Skarvane')]), facts());
+    expect(r).toMatchObject({ kind: 'store', dropped: 3, why: null, rows: [{ joined: 'Skarvane the Calm' }] });
+  });
+
+  it('the fourth reading, runs made one space, catches a words row split by a hyphen or a comma join', () => {
+    const r = namePoolArrival(batch([n('Zz-Echo'), n('Kel Zz', 'Echo'), n('Skarvane')]), facts());
+    expect(r).toMatchObject({ kind: 'store', dropped: 2, why: null, rows: [{ joined: 'Skarvane the Calm' }] });
   });
 
   it('a planted private name never enters the pool', () => {
@@ -99,6 +113,16 @@ describe('namePoolArrival: each name, in order', () => {
     expect(r).toEqual({ kind: 'store', askId: 7, character: 'dark-lord', generation: 0, rows: [], dropped: 2, why: 'list-unreadable' });
   });
 
+  it('an unreadable list records list-unreadable though no name reaches the check (review 4890 F4)', () => {
+    const held = new Set([poolNameKey('Kelvane the Calm')]);
+    for (const names of [[n('Sk<arvane')], [n('Kelvane')], []]) {
+      const r = namePoolArrival(batch(names), facts({ list: { state: 'unreadable' }, held }));
+      expect(r, JSON.stringify(names)).toEqual({
+        kind: 'store', askId: 7, character: 'dark-lord', generation: 0, rows: [], dropped: names.length, why: 'list-unreadable',
+      });
+    }
+  });
+
   it('a throwing check stores no name at all and records check-threw', () => {
     const bad: PoolListRead = { state: 'list', list: { key: 'short', entries: LIST.entries }, generation: 3 };
     const r = namePoolArrival(batch([n('Skarvane'), n('Kelvane')]), facts({ list: bad }));
@@ -113,6 +137,14 @@ describe('namePoolArrival: each name, in order', () => {
     expect(listed).toBe('Skarvex the Unrebased');
     expect(r).toMatchObject({ kind: 'store', dropped: 3 });
     expect(r.kind === 'store' && r.rows.map((x) => x.joined)).toEqual(['Ondane the Calm', 'Brisk the Calm']);
+  });
+
+  it('a doubled space is no new name: a list name, a held one or one earlier in the batch (review 4890 F3)', () => {
+    const held = new Set([poolNameKey('Kelvane the Calm')]);
+    const r = namePoolArrival(batch([n('Skarvex', 'the  Unrebased'), n('Kelvane', 'the  Calm'), n('Ondane'), n('Ondane', 'the   Calm')]),
+      facts({ held }));
+    expect(r).toMatchObject({ kind: 'store', dropped: 3 });
+    expect(r.kind === 'store' && r.rows.map((x) => x.joined)).toEqual(['Ondane the Calm']);
   });
 
   it('a name the other character\'s list holds is not a repeat for this one', () => {
@@ -144,7 +176,17 @@ describe('namePoolServed: only names checked under the list in force (C13; Q6)',
     expect(namePoolServed(rows, { state: 'none' })).toEqual([{ id: 1, name: 'Skarvane the Calm' }]);
   });
 
-  it('serves nothing while the list is unreadable', () => {
-    expect(namePoolServed(rows, { state: 'unreadable' })).toEqual([]);
+  it('answers list-unreadable while the list cannot be read, never an empty pool (review 4890 F5)', () => {
+    expect(namePoolServed(rows, { state: 'unreadable' })).toBe('list-unreadable');
+    expect(namePoolServed([], { state: 'unreadable' })).toBe('list-unreadable');
+    expect(namePoolServed([], { state: 'none' })).toEqual([]);
+  });
+});
+
+describe('poolGenerationOf: the generation a pool name is served and marked under (review 4890 F7)', () => {
+  it('the list\'s generation, 0 when no list was ever uploaded, and unreadable while it cannot be read', () => {
+    expect(poolGenerationOf({ state: 'list', list: LIST, generation: 3 })).toBe(3);
+    expect(poolGenerationOf({ state: 'none' })).toBe(0);
+    expect(poolGenerationOf({ state: 'unreadable' })).toBe('unreadable');
   });
 });

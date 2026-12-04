@@ -10,9 +10,10 @@
 // that fails is unmeasured, and the decider holds on it. The writes are `CoordStore.writeNamePool`'s `open-ask` and
 // `expire-ask`, the tables' one writer.
 //
-// It holds one thing in memory, the hold word it last logged for each character, so one `ccrc-server:` line is written when
-// the word changes and never one a pass (the wake's manner). Its lines carry the character word, ask ids and server words,
-// never a name.
+// It holds one thing in memory, the word it last logged for each character (a hold, or a write that failed or was refused), so
+// one `ccrc-server:` line is written when the word changes and never one a pass (the wake's manner). The mark is cleared only
+// by a write that succeeds, so a write that keeps failing is logged once (review 4890 F6). Its lines carry the character
+// word, ask ids and server words, never a name.
 import { CHARACTERS, type Character } from '../../../shared/face.js';
 import type { Rung } from '../../../shared/overlord-ladder.js';
 import type { WatcherCoordPort } from '../coord/ports.js';
@@ -30,11 +31,14 @@ export interface NamePoolAskPorts {
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export function createNamePoolAskLane(ports: NamePoolAskPorts): { pass(now: number): void } {
-  const lastHold = new Map<Character, NamePoolHold>();
-  const holdWith = (character: Character, why: NamePoolHold): void => {
-    if (lastHold.get(character) !== why) ports.log(`ccrc-server: the name pool ask holds for ${character}: ${why}`);
-    lastHold.set(character, why);
+  const lastWord = new Map<Character, string>();
+  /** Log `line` only when `word` is not the one last logged for `character`, and keep it as that word. */
+  const once = (character: Character, word: string, line: () => string): void => {
+    if (lastWord.get(character) !== word) ports.log(line());
+    lastWord.set(character, word);
   };
+  const holdWith = (character: Character, why: NamePoolHold): void =>
+    once(character, `hold ${why}`, () => `ccrc-server: the name pool ask holds for ${character}: ${why}`);
   return {
     pass(now) {
       const designated = ((): NamePoolAskFacts['designated'] => {
@@ -58,20 +62,26 @@ export function createNamePoolAskLane(ports: NamePoolAskPorts): { pass(now: numb
         })();
         const unused = ((): NamePoolAskFacts['unused'] => {
           if (list.state === 'unreadable') return 'unmeasured';
-          try { return namePoolServed(ports.coord.namePoolUnused(character), list).length; } catch { return 'unmeasured'; }
+          try {
+            const served = namePoolServed(ports.coord.namePoolUnused(character), list);
+            return served === 'list-unreadable' ? 'unmeasured' : served.length;
+          } catch { return 'unmeasured'; }
         })();
         const verdict = namePoolAskVerdict({ designated, rung, unused, openAsk, lastAnsweredAt, now });
         if (verdict.kind === 'hold') { holdWith(character, verdict.why); continue; }
-        lastHold.delete(character);
+        const what = verdict.kind === 'open' ? 'open' : `expire ask ${verdict.askId}`;
         try {
           const w = verdict.kind === 'open'
             ? ports.coord.writeNamePool({ op: 'open-ask', character, at: now })
             : ports.coord.writeNamePool({ op: 'expire-ask', askId: verdict.askId, at: now });
-          const what = verdict.kind === 'open' ? 'open' : `expire ask ${verdict.askId}`;
-          if (!w.ok) ports.log(`ccrc-server: the name pool ask for ${character} could not ${what}: ${w.error}`);
-          else if (verdict.kind === 'expire') ports.log(`ccrc-server: the name pool ask ${verdict.askId} for ${character} ended unanswered`);
+          if (!w.ok) {
+            once(character, `refused ${what} ${w.error}`, () => `ccrc-server: the name pool ask for ${character} could not ${what}: ${w.error}`);
+            continue;
+          }
+          lastWord.delete(character);
+          if (verdict.kind === 'expire') ports.log(`ccrc-server: the name pool ask ${verdict.askId} for ${character} ended unanswered`);
         } catch (err) {
-          ports.log(`ccrc-server: the name pool ask lane's write for ${character} failed: ${errText(err)}`);
+          once(character, `threw ${what}`, () => `ccrc-server: the name pool ask lane's write for ${character} failed: ${errText(err)}`);
         }
       }
     },

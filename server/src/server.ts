@@ -376,6 +376,9 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   // The name pool read (delegated rulings PR 13): every name the pool has held, written by the Overlord through the name pool
   // door. Each passed the shape and private-name checks on arrival; the hook masks the answer all the same.
   '/api/overlord/name-pool/:askId',
+  // The face door (review 4890 F2): its answer's `pool` carries the same names, which the Overlord wrote. A name the hook
+  // masks no longer parses to itself, so the console drops it: the mask fails safe.
+  '/api/face',
   // The chat's thread and an earlier generation's page (W1 chat): the operator's words, and the Overlord's text from its transcript.
   '/api/overlord/chat', '/api/overlord/chat/earlier',
   // The label cards (Overlord W2 label queue): a card may carry the operator's own cited words and a mail body a session wrote.

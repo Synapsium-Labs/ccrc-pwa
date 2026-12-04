@@ -28,16 +28,19 @@ describe('decideFacePost', () => {
     expect(decideFacePost({ ...good, nameCard: 'open' })).toEqual({ kind: 'refused', detail: 'nameCard' });
   });
 
-  it('poolUsed names one pool row by its id, alone or beside the other fields (the name pool, delegated rulings PR 13)', () => {
-    expect(decideFacePost({ poolUsed: 7 })).toEqual({ kind: 'change', change: { poolUsed: 7 } });
-    expect(decideFacePost({ name: { character: 'orb', value: 'Lumirel' }, poolUsed: 3 })).toEqual({
+  it('poolUsed names one pool row by its id and its character, alone or beside the other fields (the name pool; review 4890 F7)', () => {
+    expect(decideFacePost({ poolUsed: { id: 7, character: 'dark-lord' } }))
+      .toEqual({ kind: 'change', change: { poolUsed: { id: 7, character: 'dark-lord' } } });
+    expect(decideFacePost({ name: { character: 'orb', value: 'Lumirel' }, poolUsed: { id: 3, character: 'orb' } })).toEqual({
       kind: 'change',
-      change: { name: { character: 'orb', parsed: { kind: 'name', value: 'Lumirel' } }, poolUsed: 3 },
+      change: { name: { character: 'orb', parsed: { kind: 'name', value: 'Lumirel' } }, poolUsed: { id: 3, character: 'orb' } },
     });
   });
 
-  it('a poolUsed that is not a positive integer refuses the whole body, naming poolUsed', () => {
-    for (const bad of [0, -1, 1.5, '7', null, Number.MAX_SAFE_INTEGER + 1, { id: 7 }]) {
+  it('a poolUsed that is not a positive integer id with a known character refuses the whole body, naming poolUsed', () => {
+    const c = 'orb';
+    for (const bad of [7, '7', null, [7, c], { id: 7 }, { character: c }, { id: 7, character: 'imp' }, { id: 0, character: c },
+      { id: -1, character: c }, { id: 1.5, character: c }, { id: '7', character: c }, { id: Number.MAX_SAFE_INTEGER + 1, character: c }]) {
       expect(decideFacePost({ character: 'orb', poolUsed: bad }), JSON.stringify(bad)).toEqual({ kind: 'refused', detail: 'poolUsed' });
     }
   });

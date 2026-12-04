@@ -39,14 +39,35 @@ export function startNameToSave(outcome: 'done' | 'step-up' | 'refused', support
 /** How many code points the parser counts in a draft: its own measure, after NFKC and the trim (review 4858 F1). */
 const nameMeasure = (raw: string): number => [...normalizeCharacterName(raw)].length;
 
-/** The name field's text, capped at the parser's limit by the parser's own measure (K1; review 4858 F1), so a leading space
- *  or a decomposed letter never cuts a draft the parser would keep. Past the limit, the raw text is cut at a grapheme
- *  boundary to the longest prefix the parser measures at most `CHARACTER_NAME_MAX`, so a letter never loses its mark. The
- *  measure of a prefix only grows as whole graphemes are added, so the walk stops at the first one past the limit. */
-export function capNameInput(raw: string): string {
-  if (nameMeasure(raw) <= CHARACTER_NAME_MAX) return raw;
+/** The most code points of raw text the cap reads: four times the parser's limit (review 4890 F8). A draft the parser keeps
+ *  is within it (a leading or trailing space, a decomposed letter, Hangul jamo at three to a syllable), and it bounds the walk
+ *  below, so a pasted run of whitespace neither makes the cut quadratic nor passes through whole. */
+const NAME_INPUT_RAW_MAX = 4 * CHARACTER_NAME_MAX;
+
+/** The longest grapheme-whole prefix of `raw` holding at most `NAME_INPUT_RAW_MAX` code points: one pass, stopped at the bound. */
+function boundRaw(raw: string): string {
+  if (raw.length <= NAME_INPUT_RAW_MAX) return raw;
   let kept = '';
+  let count = 0;
   for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(raw)) {
+    const n = [...segment].length;
+    if (count + n > NAME_INPUT_RAW_MAX) break;
+    kept += segment;
+    count += n;
+  }
+  return kept;
+}
+
+/** The name field's text, capped at the parser's limit by the parser's own measure (K1; review 4858 F1), so a leading space
+ *  or a decomposed letter never cuts a draft the parser would keep. The raw text is first bounded (`boundRaw`). Past the
+ *  limit, it is cut at a grapheme boundary to the longest prefix the parser measures at most `CHARACTER_NAME_MAX`, so a
+ *  letter never loses its mark. The measure of a prefix only grows as whole graphemes are added, so the walk stops at the
+ *  first one past the limit. */
+export function capNameInput(raw: string): string {
+  const bounded = boundRaw(raw);
+  if (nameMeasure(bounded) <= CHARACTER_NAME_MAX) return bounded;
+  let kept = '';
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(bounded)) {
     if (nameMeasure(kept + segment) > CHARACTER_NAME_MAX) break;
     kept += segment;
   }

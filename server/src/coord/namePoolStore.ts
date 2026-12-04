@@ -8,7 +8,8 @@
 //   open-ask     a new ask for a character, refused `ask-open` while one is open
 //   store-batch  the batch's rows and its ask's close as `answered`, with its counts and why, in ONE transaction (C12)
 //   expire-ask   an open ask ended `expired`, which spends no hour
-//   mark-used    an unused row stamped used; `unknown` for an id the pool does not hold unused
+//   mark-used    an unused row of the named character, checked under the named generation, stamped used; `unknown` for any
+//                other id, so a stale tab cannot burn another character's row or an older generation's (review 4890 F7)
 // The decisions are `face/namePool.ts`'s (L1); this file only reads and writes. The ask's record holds counts and server words,
 // never a name, and nothing here logs.
 import type { DatabaseSync } from 'node:sqlite';
@@ -25,7 +26,7 @@ export type NamePoolOp =
     readonly at: number;
   }
   | { readonly op: 'expire-ask'; readonly askId: number; readonly at: number }
-  | { readonly op: 'mark-used'; readonly id: number; readonly at: number };
+  | { readonly op: 'mark-used'; readonly id: number; readonly character: Character; readonly generation: number; readonly at: number };
 
 /** What a write answered: done (an opened ask carries its id), or refused with the condition the writer found. */
 export type NamePoolWrite =
@@ -60,7 +61,8 @@ export function writeNamePoolInTx(db: DatabaseSync, op: NamePoolOp): NamePoolWri
       return Number(r.changes) === 1 ? { ok: true } : { ok: false, error: 'not-open' };
     }
     case 'mark-used': {
-      const r = db.prepare('UPDATE face_name_pool SET usedAt = ? WHERE id = ? AND usedAt IS NULL').run(op.at, op.id);
+      const r = db.prepare('UPDATE face_name_pool SET usedAt = ? WHERE id = ? AND character = ? AND listGeneration = ? AND usedAt IS NULL')
+        .run(op.at, op.id, op.character, op.generation);
       return Number(r.changes) === 1 ? { ok: true } : { ok: false, error: 'unknown' };
     }
   }

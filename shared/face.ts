@@ -50,7 +50,8 @@ const APOSTROPHE = String.fromCodePoint(0x27);
 const NAME_CODE_POINTS = /^[\p{L}\p{M}\p{Nd} ',.\-]+$/u;
 /** Code points that draw nothing, refused even where `NAME_CODE_POINTS` would take them (review 4849 F1, ruled: refuse in the
  *  parser, never escape on the card). `\p{M}` and `\p{L}` hold some: the variation selectors U+FE00..FE0F and
- *  U+E0100..E01EF, the combining grapheme joiner U+034F, the Mongolian free variation selectors U+180B..180F, the Khmer
+ *  U+E0100..E01EF, the combining grapheme joiner U+034F, the Mongolian free variation selectors U+180B..180D and U+180F (the
+ *  vowel separator U+180E between them is a format character, `\p{Cf}`, so `NAME_CODE_POINTS` never takes it), the Khmer
  *  inherent vowels U+17B4 and U+17B5, and the Hangul fillers U+115F, U+1160, U+3164 and U+FFA0. Unicode lists every one as
  *  a default-ignorable code point, so a name could hide text from every label that draws it and still carry it to the card.
  *  Four more draw no glyph in most fonts yet are not default-ignorable (review 4858 R1): KHITAN SMALL SCRIPT FILLER U+16FE4

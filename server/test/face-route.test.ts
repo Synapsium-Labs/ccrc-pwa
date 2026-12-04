@@ -1,7 +1,7 @@
 // The character choice (the Overlord face plan, Task 6): one `face_settings` row and `GET`/`POST /api/face`. Fixture homes
 // only. The migration case is in `collect-lane-migration.test.ts`'s shape: a database at the version before, migrated, the
 // seed read back.
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -228,10 +228,12 @@ describe('the name pool on the face door (delegated rulings PR 13, plan Task 8)'
     await app.close();
   });
 
+  const used = (id: number, character = 'dark-lord') => ({ id, character });
+
   it('a used name is never served again, and the POST answers the pool without it', async () => {
     const { app, coord } = await bare();
     const [a, b] = seed(coord);
-    const res = await app.inject({ method: 'POST', url: '/api/face', payload: { poolUsed: a } });
+    const res = await app.inject({ method: 'POST', url: '/api/face', payload: { poolUsed: used(a!) } });
     expect(res.statusCode).toBe(200);
     expect((res.json() as { pool: Pool }).pool['dark-lord']).toEqual({ names: [{ id: b, name: 'Kelvane the Dread' }], empty: false });
     expect((await get(app)).pool!['dark-lord']!.names.map((n) => n.id)).toEqual([b]);
@@ -241,7 +243,7 @@ describe('the name pool on the face door (delegated rulings PR 13, plan Task 8)'
   it('poolUsed is written in the same transaction as the rest of the body', async () => {
     const { app, coord } = await bare();
     const [a] = seed(coord);
-    const res = await app.inject({ method: 'POST', url: '/api/face', payload: { name: { character: 'dark-lord', value: 'Skarvane the Dread' }, poolUsed: a } });
+    const res = await app.inject({ method: 'POST', url: '/api/face', payload: { name: { character: 'dark-lord', value: 'Skarvane the Dread' }, poolUsed: used(a!) } });
     expect(res.json()).toMatchObject({ names: { 'dark-lord': 'Skarvane the Dread' } });
     expect(coord.namePoolUnused('dark-lord').map((r) => r.id)).not.toContain(a);
     await app.close();
@@ -250,9 +252,9 @@ describe('the name pool on the face door (delegated rulings PR 13, plan Task 8)'
   it('an id the pool does not hold unused answers unknown-pool-name and writes nothing of the body', async () => {
     const { app, coord } = await bare();
     const [a] = seed(coord);
-    expect((await app.inject({ method: 'POST', url: '/api/face', payload: { poolUsed: a } })).statusCode).toBe(200);
-    for (const id of [a, 999]) {
-      const res = await app.inject({ method: 'POST', url: '/api/face', payload: { character: 'orb', name: { character: 'orb', value: 'Lumirel' }, poolUsed: id } });
+    expect((await app.inject({ method: 'POST', url: '/api/face', payload: { poolUsed: used(a!) } })).statusCode).toBe(200);
+    for (const id of [a!, 999]) {
+      const res = await app.inject({ method: 'POST', url: '/api/face', payload: { character: 'orb', name: { character: 'orb', value: 'Lumirel' }, poolUsed: used(id) } });
       expect(res.statusCode, String(id)).toBe(409);
       expect(res.json(), String(id)).toMatchObject({ error: 'unknown-pool-name' });
     }
@@ -261,16 +263,49 @@ describe('the name pool on the face door (delegated rulings PR 13, plan Task 8)'
     await app.close();
   });
 
-  it('only names checked under the list in force are served, and none while the list is unreadable', async () => {
+  it('the used mark is scoped to the character and the list in force: a stale tab burns no other row (review 4890 F7)', async () => {
+    let list: PoolListRead = { state: 'none' };
+    const { app, coord } = await bare(() => list);
+    const [a, b] = seed(coord, 0);
+    const mark = async (body: unknown) => app.inject({ method: 'POST', url: '/api/face', payload: { poolUsed: body } });
+    // Another character's mark of a Dark Lord row, a mark under a generation no longer in force, and one while the list
+    // cannot be read: each refused, and both rows stay unused.
+    const other = await mark(used(a!, 'orb'));
+    expect(other.statusCode).toBe(409);
+    expect(other.json()).toMatchObject({ error: 'unknown-pool-name' });
+    list = { state: 'list', list: { entries: [] } as unknown as NameList, generation: 3 };
+    expect((await mark(used(a!))).statusCode).toBe(409);
+    list = { state: 'unreadable' };
+    expect((await mark(used(b!))).statusCode).toBe(409);
+    expect(coord.namePoolUnused('dark-lord').map((r) => r.id)).toEqual([a, b]);
+    list = { state: 'none' };
+    expect((await mark(used(b!))).statusCode).toBe(200);
+    expect(coord.namePoolUnused('dark-lord').map((r) => r.id)).toEqual([a]);
+    await app.close();
+  });
+
+  it('only names checked under the list in force are served', async () => {
     let list: PoolListRead = { state: 'none' };
     const { app, coord } = await bare(() => list);
     seed(coord, 0);
     expect((await get(app)).pool!['dark-lord']!.names).toHaveLength(2);
     list = { state: 'list', list: { entries: [] } as unknown as NameList, generation: 3 };
     expect((await get(app)).pool!['dark-lord']).toEqual({ names: [], empty: true });
-    list = { state: 'unreadable' };
-    expect((await get(app)).pool).toEqual(EMPTY);
     await app.close();
+  });
+
+  it('names withheld while the list is unreadable leave pool out with one log line, never an empty pool (review 4890 F5)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const { app, coord } = await bare(() => ({ state: 'unreadable' }));
+      seed(coord, 0);
+      const body = await get(app);
+      expect(body).toEqual({ character: DEFAULT_CHARACTER, updatedAt: 0, names: {}, nameCardEnded: false });
+      expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([
+        'ccrc-server: the face door withholds the name pool: the private-name list cannot be read',
+      ]);
+      await app.close();
+    } finally { warn.mockRestore(); }
   });
 
   it('a pool that cannot be read leaves pool out, and the rest of the answer stands (absence reads an empty pool)', async () => {

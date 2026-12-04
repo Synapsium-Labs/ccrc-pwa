@@ -132,16 +132,27 @@ describe('the name pool in the store (delegated rulings PR 13, plan Task 9)', ()
     expect(result.current.pool).toEqual({ 'dark-lord': [{ id: 4, name: 'Skarvane the Dread' }] });
   });
 
-  it('a name marked used leaves the pool at once, posts poolUsed, and never comes back, even from a later read', async () => {
+  it('a name the server\'s answer hook masked no longer parses to itself, so it is dropped (review 4890 F2)', async () => {
+    // The masker writes `[REDACTED]` over what it takes for a secret; the name parser refuses a bracket.
+    stubFetch(() => row({ pool: {
+      'dark-lord': { names: [{ id: 4, name: 'Bearer [REDACTED]' }, { id: 5, name: 'Kelvane the Dread' }], empty: false },
+    } }));
+    const { result } = renderHook(() => useCharacterNames());
+    act(() => { initCharacter(); });
+    await waitFor(() => expect(result.current.supported).toBe(true));
+    expect(result.current.pool).toEqual({ 'dark-lord': [{ id: 5, name: 'Kelvane the Dread' }] });
+  });
+
+  it('a name marked used leaves the pool at once, posts poolUsed with its character, and never comes back, even from a later read', async () => {
     stubFetch(() => row({ pool: POOL }));
     const { result } = renderHook(() => useCharacterNames());
     act(() => { initCharacter(); });
     await waitFor(() => expect(result.current.supported).toBe(true));
     let marked: Promise<unknown> | null = null;
-    act(() => { marked = markPoolNameUsed(4); });
+    act(() => { marked = markPoolNameUsed('dark-lord', 4); });
     expect(result.current.pool['dark-lord']).toEqual([{ id: 5, name: 'Kelvane the Dread' }]);
     await act(async () => { await marked; });
-    expect(calls.at(-1)).toEqual({ method: 'POST', body: { poolUsed: 4 } });
+    expect(calls.at(-1)).toEqual({ method: 'POST', body: { poolUsed: { id: 4, character: 'dark-lord' } } });
     // The stub still answers the old pool, as a read answered before the mark's effect would: the used name stays out.
     expect(result.current.pool['dark-lord']).toEqual([{ id: 5, name: 'Kelvane the Dread' }]);
   });
@@ -152,7 +163,7 @@ describe('the name pool in the store (delegated rulings PR 13, plan Task 9)', ()
     act(() => { initCharacter(); });
     await waitFor(() => expect(result.current.supported).toBe(true));
     let outcome: unknown = null;
-    await act(async () => { outcome = await markPoolNameUsed(5); });
+    await act(async () => { outcome = await markPoolNameUsed('dark-lord', 5); });
     expect(outcome).toBe('refused');
     expect(result.current.pool['dark-lord']).toEqual([{ id: 4, name: 'Skarvane the Dread' }]);
   });

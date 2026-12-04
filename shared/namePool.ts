@@ -75,8 +75,9 @@ export interface PoolNameView {
   readonly name: string;
 }
 
-/** The face door's `pool`: each character's served unused names, and whether its pool is empty. Absent from an older
- *  server, which the die reads as an empty pool. */
+/** The face door's `pool`: each character's served unused names, and whether its pool is empty. `empty` means only a truly
+ *  empty pool: names withheld while the private-name list cannot be read leave `pool` out (review 4890 F5), as a pool the
+ *  server cannot read does. Absent from an older server, which the die reads as an empty pool. */
 export type FacePool = Partial<Record<Character, { readonly names: readonly PoolNameView[]; readonly empty: boolean }>>;
 
 /** What `poolNameShape` answers: a shaped name with its parts and the joined name, or why it was dropped. */
@@ -107,14 +108,20 @@ export function poolNameShape(rawName: unknown, rawTitle: unknown): PoolNameShap
   return { kind: 'shaped', name: name.value, title: title.value, joined };
 }
 
-/** The texts the private-name check reads for one joined name (section 4.2): the name itself; its spaces, apostrophes and
- *  commas made hyphens; and them removed. So "Zz Alpha" and "Zz'Alpha" are hits wherever "Zz-Alpha" is. */
-export function poolNameReadings(joined: string): readonly [string, string, string] {
-  return [joined, joined.replace(/[ ',]/g, '-'), joined.replace(/[ ',]/g, '')];
+/** A run of the separators a pool name may hold: spaces, apostrophes, commas (the comma join's) and hyphens. */
+const SEPARATOR_RUN = /[ ',-]+/g;
+
+/** The texts the private-name check reads for one joined name (section 4.2): the name itself, and each whole run of separators
+ *  made one hyphen, removed, and made one space. So "Zz Alpha", "Zz'Alpha", "Zz--Alpha" and "Kel Zz, Alpha" are hits wherever
+ *  "Zz-Alpha" is. A run, not each character: the matcher reads a gap of two separators as another joiner, which joins no run
+ *  (review 4890 F1). The fourth reading catches a row of words joined by spaces that the name spells with a hyphen or a comma. */
+export function poolNameReadings(joined: string): readonly [string, string, string, string] {
+  return [joined, joined.replace(SEPARATOR_RUN, '-'), joined.replace(SEPARATOR_RUN, ''), joined.replace(SEPARATOR_RUN, ' ')];
 }
 
-/** The duplicate key (review 4812 C10; Q5, ruled): the joined name after NFKC, in lower case. A pool row stores it, and a
- *  written name whose key the pool has held, or a list name's, is dropped. */
+/** The duplicate key (review 4812 C10; Q5, ruled, read as "the same name"): the joined name after NFKC, in lower case, each
+ *  inner run of whitespace one space (review 4890 F3), so a doubled space is no new name. A pool row stores it, and a written
+ *  name whose key the pool has held, or a list name's, is dropped. */
 export function poolNameKey(joined: string): string {
-  return joined.normalize('NFKC').toLowerCase();
+  return joined.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ');
 }

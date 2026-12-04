@@ -160,4 +160,32 @@ describe('the name pool ask lane', () => {
       "ccrc-server: the name pool ask lane's write for dark-lord failed: disk full",
     ]);
   });
+
+  it('a write that keeps failing is logged once, not every pass, and its mark stays until a write succeeds (review 4890 F6)', () => {
+    const r = rig();
+    r.set({ writeThrows: true });
+    const lane = createNamePoolAskLane(r.ports);
+    for (const at of [T0, T0 + 2_000, T0 + 4_000]) lane.pass(at);
+    expect(r.lines).toEqual([
+      "ccrc-server: the name pool ask lane's write for orb failed: disk full",
+      "ccrc-server: the name pool ask lane's write for dark-lord failed: disk full",
+    ]);
+    r.set({ writeThrows: false });
+    lane.pass(T0 + 6_000);
+    expect(asksOf(r.db)).toEqual([['orb', T0 + 6_000], ['dark-lord', T0 + 6_000]]);
+    expect(r.lines).toHaveLength(2);
+    lane.pass(T0 + 8_000);
+    lane.pass(T0 + 10_000);
+    expect(r.lines.slice(2)).toEqual(['ccrc-server: the name pool ask holds for orb: ask-open', 'ccrc-server: the name pool ask holds for dark-lord: ask-open']);
+  });
+
+  it('a writer that keeps refusing is logged once too', () => {
+    const r = rig();
+    const lane = createNamePoolAskLane({ ...r.ports, coord: { ...r.ports.coord, writeNamePool: () => ({ ok: false, error: 'ask-open' }) } });
+    for (const at of [T0, T0 + 2_000, T0 + 4_000]) lane.pass(at);
+    expect(r.lines).toEqual([
+      'ccrc-server: the name pool ask for orb could not open: ask-open',
+      'ccrc-server: the name pool ask for dark-lord could not open: ask-open',
+    ]);
+  });
 });

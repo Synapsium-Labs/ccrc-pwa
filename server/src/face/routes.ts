@@ -9,16 +9,19 @@
 //
 // THE NAME POOL (delegated rulings PR 13, plan `2026-12-04-dr-name-pool.md` Task 8). Both routes also answer `pool`: per
 // character, the unused pool names `namePool.ts#namePoolServed` serves under the private-name list in force, with their ids,
-// and `empty`. A pool that cannot be read leaves `pool` out and the rest of the answer stands; the console reads that absence
-// as it reads an older server's, an empty pool, so its die rolls from the character's list either way. A `poolUsed` id the
-// pool does not hold unused refuses the whole body `unknown-pool-name`: the store rolls the transaction back.
+// and `empty`, which means only a truly empty pool. A pool that cannot be read, and names withheld because the private-name
+// list cannot be read (review 4890 F5), each leave `pool` out with one `ccrc-server:` line, and the rest of the answer stands;
+// the console reads that absence as it reads an older server's, an empty pool, so its die rolls from the character's list
+// either way. A `poolUsed` row the pool does not hold unused for its character under the list's generation in force
+// (`namePool.ts#poolGenerationOf`; none while the list is unreadable) refuses the whole body `unknown-pool-name`: the store
+// rolls the transaction back (review 4890 F7).
 import type { FastifyInstance } from 'fastify';
 import { refuseRoute } from '../refuse.js';
 import type { CoordStore } from '../coord/store.js';
 import { CHARACTERS, type Character } from '../../../shared/face.js';
 import type { FacePool, PoolNameView } from '../../../shared/namePool.js';
 import { decideFacePost } from './faceBody.js';
-import { namePoolServed, type PoolListRead } from './namePool.js';
+import { namePoolServed, poolGenerationOf, type PoolListRead } from './namePool.js';
 
 export interface FaceRouteOpts {
   /** The coordination store; undefined (a test, a script): `unavailable`. */
@@ -39,6 +42,10 @@ export function registerFaceRoutes(app: FastifyInstance, opts: FaceRouteOpts): v
       const pool: Partial<Record<Character, { names: PoolNameView[]; empty: boolean }>> = {};
       for (const c of CHARACTERS) {
         const names = namePoolServed(coord.namePoolUnused(c), list);
+        if (names === 'list-unreadable') {
+          console.warn('ccrc-server: the face door withholds the name pool: the private-name list cannot be read');
+          return undefined;
+        }
         pool[c] = { names, empty: names.length === 0 };
       }
       return pool;
@@ -61,7 +68,10 @@ export function registerFaceRoutes(app: FastifyInstance, opts: FaceRouteOpts): v
     if (opts.coord === undefined) return refuseRoute(reply, 'unavailable');
     const decision = decideFacePost(req.body);
     if (decision.kind === 'refused') return refuseRoute(reply, 'bad-request', { detail: decision.detail });
-    const wrote = opts.coord.writeFace(decision.change, FACE_ACTOR, now());
+    const generation = ((): number | 'unreadable' => {
+      try { return poolGenerationOf(opts.list()); } catch { return 'unreadable'; }
+    })();
+    const wrote = opts.coord.writeFace(decision.change, FACE_ACTOR, now(), generation);
     if (!wrote.ok) return refuseRoute(reply, wrote.error);
     return answer(opts.coord);
   });

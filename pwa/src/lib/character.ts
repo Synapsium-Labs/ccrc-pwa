@@ -201,12 +201,13 @@ export function endNameCard(): Promise<NameSaveOutcome> {
   return nameWrite(() => api.endNameCard());
 }
 
-/** Mark the pool name the die has just shown as used (section 4.2): it leaves this console's pool at once and never comes
- *  back, whatever the server answers; the die never waits on the answer, which is folded like any other. */
-export function markPoolNameUsed(id: number): Promise<NameSaveOutcome> {
+/** Mark the pool name the die has just shown for `character` as used (section 4.2): it leaves this console's pool at once and
+ *  never comes back, whatever the server answers; the die never waits on the answer, which is folded like any other. The
+ *  character scopes the server's mark to that character's row (review 4890 F7). */
+export function markPoolNameUsed(character: CharacterName, id: number): Promise<NameSaveOutcome> {
   usedPoolIds.add(id);
   showNames({ ...namesState, pool: withoutUsed(namesState.pool) });
-  return nameWrite(() => api.markPoolNameUsed(id));
+  return nameWrite(() => api.markPoolNameUsed(character, id));
 }
 
 /** The names in force. Re-renders on every answer that changes them. */

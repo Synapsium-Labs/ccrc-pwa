@@ -86,11 +86,17 @@ describe('poolNameShape: the parser, then Latin letters, spaces, hyphens and apo
   });
 });
 
-describe('poolNameReadings: the joined name, its separators made hyphens, and them removed', () => {
-  it('reads "Zz Alpha", "Zz\'Alpha" and "Zz, Alpha" each three ways', () => {
-    expect(poolNameReadings('Zz Alpha')).toEqual(['Zz Alpha', 'Zz-Alpha', 'ZzAlpha']);
-    expect(poolNameReadings("Zz'Alpha")).toEqual(["Zz'Alpha", 'Zz-Alpha', 'ZzAlpha']);
-    expect(poolNameReadings('Zz, Alpha')).toEqual(['Zz, Alpha', 'Zz--Alpha', 'ZzAlpha']);
+describe('poolNameReadings: the joined name, and each run of separators made one hyphen, removed, and made one space', () => {
+  it('reads "Zz Alpha", "Zz\'Alpha" and "Zz, Alpha" each four ways', () => {
+    expect(poolNameReadings('Zz Alpha')).toEqual(['Zz Alpha', 'Zz-Alpha', 'ZzAlpha', 'Zz Alpha']);
+    expect(poolNameReadings("Zz'Alpha")).toEqual(["Zz'Alpha", 'Zz-Alpha', 'ZzAlpha', 'Zz Alpha']);
+    expect(poolNameReadings('Zz, Alpha')).toEqual(['Zz, Alpha', 'Zz-Alpha', 'ZzAlpha', 'Zz Alpha']);
+  });
+
+  it('collapses a whole run of separators, hyphens included, so a doubled one reads as a single one (review 4890 F1)', () => {
+    expect(poolNameReadings('Zz--Alpha')).toEqual(['Zz--Alpha', 'Zz-Alpha', 'ZzAlpha', 'Zz Alpha']);
+    expect(poolNameReadings('Zz  Alpha')).toEqual(['Zz  Alpha', 'Zz-Alpha', 'ZzAlpha', 'Zz Alpha']);
+    expect(poolNameReadings("Kel Zz, - 'Alpha")).toEqual(["Kel Zz, - 'Alpha", 'Kel-Zz-Alpha', 'KelZzAlpha', 'Kel Zz Alpha']);
   });
 });
 
@@ -98,5 +104,10 @@ describe('poolNameKey: the duplicate key (Q5)', () => {
   it('is the joined name after NFKC, in lower case', () => {
     expect(poolNameKey('Skarvex the Unrebased')).toBe('skarvex the unrebased');
     expect(poolNameKey(cp(0xff33) + 'karvex')).toBe('skarvex');
+  });
+
+  it('collapses each inner run of whitespace to one space, so a doubled space is the same name (review 4890 F3)', () => {
+    expect(poolNameKey('Skarvex the  Unrebased')).toBe('skarvex the unrebased');
+    expect(poolNameKey('Skarvex   the Unrebased')).toBe(poolNameKey('Skarvex the Unrebased'));
   });
 });

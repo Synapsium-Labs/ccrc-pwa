@@ -123,11 +123,24 @@ describe('writeNamePool: mark-used', () => {
     const a = ask(db);
     writeNamePool(db, { op: 'store-batch', askId: a, character: 'dark-lord', generation: 0, rows: [row('Skarvane'), row('Kelvane')], dropped: 0, why: null, at: 30 });
     const [first] = namePoolUnused(db, 'dark-lord');
-    expect(writeNamePool(db, { op: 'mark-used', id: first!.id, at: 40 })).toEqual({ ok: true });
+    const mark = (id: number, at: number) => writeNamePool(db, { op: 'mark-used', id, character: 'dark-lord', generation: 0, at });
+    expect(mark(first!.id, 40)).toEqual({ ok: true });
     expect(namePoolUnused(db, 'dark-lord').map((r) => r.joined)).toEqual(['Kelvane the Calm']);
-    expect(writeNamePool(db, { op: 'mark-used', id: first!.id, at: 41 })).toEqual({ ok: false, error: 'unknown' });
-    expect(writeNamePool(db, { op: 'mark-used', id: 999, at: 41 })).toEqual({ ok: false, error: 'unknown' });
+    expect(mark(first!.id, 41)).toEqual({ ok: false, error: 'unknown' });
+    expect(mark(999, 41)).toEqual({ ok: false, error: 'unknown' });
     expect(namePoolHeld(db, 'dark-lord'), 'a used name is still held').toHaveLength(2);
+  });
+
+  it('marks only a row of the character and the generation it names (review 4890 F7)', () => {
+    const db = open();
+    const a = ask(db);
+    writeNamePool(db, { op: 'store-batch', askId: a, character: 'dark-lord', generation: 2, rows: [row('Skarvane')], dropped: 0, why: null, at: 30 });
+    const [first] = namePoolUnused(db, 'dark-lord');
+    expect(writeNamePool(db, { op: 'mark-used', id: first!.id, character: 'orb', generation: 2, at: 40 })).toEqual({ ok: false, error: 'unknown' });
+    expect(writeNamePool(db, { op: 'mark-used', id: first!.id, character: 'dark-lord', generation: 3, at: 40 })).toEqual({ ok: false, error: 'unknown' });
+    expect(namePoolUnused(db, 'dark-lord')).toHaveLength(1);
+    expect(writeNamePool(db, { op: 'mark-used', id: first!.id, character: 'dark-lord', generation: 2, at: 40 })).toEqual({ ok: true });
+    expect(namePoolUnused(db, 'dark-lord')).toHaveLength(0);
   });
 
   it('runs inside the caller\'s transaction', () => {
@@ -135,7 +148,10 @@ describe('writeNamePool: mark-used', () => {
     const a = ask(db);
     writeNamePool(db, { op: 'store-batch', askId: a, character: 'dark-lord', generation: 0, rows: [row('Skarvane')], dropped: 0, why: null, at: 30 });
     const [first] = namePoolUnused(db, 'dark-lord');
-    expect(() => tx(db, () => { writeNamePoolInTx(db, { op: 'mark-used', id: first!.id, at: 40 }); throw new Error('rolled back'); })).toThrow();
+    expect(() => tx(db, () => {
+      writeNamePoolInTx(db, { op: 'mark-used', id: first!.id, character: 'dark-lord', generation: 0, at: 40 });
+      throw new Error('rolled back');
+    })).toThrow();
     expect(namePoolUnused(db, 'dark-lord')).toHaveLength(1);
   });
 });

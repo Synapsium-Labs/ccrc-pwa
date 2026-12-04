@@ -4,7 +4,7 @@
 // (`namePoolAskLane.ts`, L4) asks `namePoolAskVerdict` per character; the face door asks `namePoolServed`.
 //
 // THE PRIVATE-NAME CHECK FAILS CLOSED (section 4.2): the built-in names always, and the uploaded list once one exists, read in
-// three readings (`poolNameReadings`). A list that cannot be read, or a matcher that throws, stores no name of the batch at
+// four readings (`poolNameReadings`). A list that cannot be read, or a matcher that throws, stores no name of the batch at
 // all; the batch still closes its ask and spends the hour, and the reason is a server word on the ask's record. The same
 // shape as the decision model's hosted screen (`decisionModel.ts#decisionEgressOf`), with the built-in names added.
 import { isCharacter, type Character } from '../../../shared/face.js';
@@ -95,8 +95,10 @@ export type NamePoolArrival =
 
 /** The checks on arrival (section 4.2; C10, C12). Refuses `not-asked` (no such ask, an ended one, or a body naming another
  *  character than the ask's), `too-many` (more than a batch), `pool-ceiling` (an answered batch for this character within the
- *  hour); else decides each name in order: its shape (`poolNameShape`), the duplicate check (a key the pool has held, used or
- *  not; one of the character's list names; one earlier in the batch), then the private-name check on its three readings. */
+ *  hour). A list that cannot be read then stores nothing and records `list-unreadable`, whether or not any name would have
+ *  reached the check (review 4890 F4). Else it decides each name in order: its shape (`poolNameShape`), the duplicate check (a
+ *  key the pool has held, used or not; one of the character's list names; one earlier in the batch), then the private-name
+ *  check on its four readings. */
 export function namePoolArrival(batch: NamePoolBody & { kind: 'batch' }, facts: NamePoolArrivalFacts): NamePoolArrival {
   const ask = facts.ask;
   if (ask === null || ask.askId !== batch.askId || ask.endedAt !== null || ask.character !== batch.character) {
@@ -109,6 +111,7 @@ export function namePoolArrival(batch: NamePoolBody & { kind: 'batch' }, facts: 
   const generation = facts.list.state === 'list' ? facts.list.generation : 0;
   const answer = (rows: readonly PoolNameRow[], why: NamePoolWhy | null) =>
     ({ kind: 'store', askId: ask.askId, character: ask.character, generation, rows, dropped: batch.names.length - rows.length, why } as const);
+  if (facts.list.state === 'unreadable') return answer([], 'list-unreadable');
   const taken = new Set<string>([...facts.held, ...listNames(ask.character).map(poolNameKey)]);
   const rows: PoolNameRow[] = [];
   for (const entry of batch.names) {
@@ -172,10 +175,17 @@ export interface PoolServedRow {
   readonly listGeneration: number;
 }
 
-/** Which unused names the face door serves (C13; Q6, ruled): only those checked under the list in force (generation 0 when no
- *  list was ever uploaded), and none while the list is unreadable, so the die rolls from the character's list. */
-export function namePoolServed(rows: readonly PoolServedRow[], list: PoolListRead): PoolNameView[] {
-  if (list.state === 'unreadable') return [];
-  const generation = list.state === 'list' ? list.generation : 0;
+/** The generation a pool name is served and marked used under (C13): the list's, 0 when no list was ever uploaded, and
+ *  `unreadable` while the list cannot be read, under which no name is served and no mark lands (review 4890 F7). */
+export function poolGenerationOf(list: PoolListRead): number | 'unreadable' {
+  return list.state === 'unreadable' ? 'unreadable' : list.state === 'list' ? list.generation : 0;
+}
+
+/** Which unused names the face door serves (C13; Q6, ruled): only those checked under the list in force. While the list is
+ *  unreadable it serves none and answers `list-unreadable`, never an empty list, so the caller tells withheld names from an
+ *  empty pool (review 4890 F5): the face door leaves `pool` out, and the die rolls from the character's list. */
+export function namePoolServed(rows: readonly PoolServedRow[], list: PoolListRead): PoolNameView[] | 'list-unreadable' {
+  const generation = poolGenerationOf(list);
+  if (generation === 'unreadable') return 'list-unreadable';
   return rows.filter((r) => r.listGeneration === generation).map((r) => ({ id: r.id, name: r.joined }));
 }

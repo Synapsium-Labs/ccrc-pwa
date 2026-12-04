@@ -153,6 +153,17 @@ describe('the name field', () => {
     expect(capNameInput(`  ${'b'.repeat(CHARACTER_NAME_MAX + 3)}`)).toBe(`  ${'b'.repeat(CHARACTER_NAME_MAX)}`);
   });
 
+  // Review 4890 F8: the raw text is bounded first, at four times the limit, so a pasted run of whitespace neither makes the cut's
+  // walk quadratic nor passes through whole.
+  it('a long run of whitespace is bounded before the cut, inside a draft or at its end', () => {
+    const inside = capNameInput(`a${' '.repeat(50_000)}${'b'.repeat(50)}`);
+    expect([...inside].length).toBeLessThanOrEqual(4 * CHARACTER_NAME_MAX);
+    expect(inside.startsWith('a ')).toBe(true);
+    const trailing = capNameInput(`a${' '.repeat(200_000)}`);
+    expect([...trailing].length).toBeLessThanOrEqual(4 * CHARACTER_NAME_MAX);
+    expect(trailing.startsWith('a ')).toBe(true);
+  });
+
   // Review 4858 F2: the rolled sentence is derived from the rolled value, so a value set from outside the field (a re-seed of
   // the saved name, a switch of character) clears it.
   it('a re-seed from outside after a roll says typed again', () => {
@@ -203,7 +214,7 @@ describe('the die and the name pool (delegated rulings PR 13, plan Task 9)', () 
     expect(field().value).toBe('Skarvane the Dread');
     expect(note().textContent).toBe(rolledNote('dark-lord', 'pool'));
     expect(note().dataset.nameSource).toBe('pool');
-    await waitFor(() => expect(posts).toContainEqual({ poolUsed: 4 }));
+    await waitFor(() => expect(posts).toContainEqual({ poolUsed: { id: 4, character: 'dark-lord' } }));
   });
 
   it('a shown pool name is never shown again: once the pool is spent the die rolls from the list, with its sentence', async () => {
@@ -220,7 +231,9 @@ describe('the die and the name pool (delegated rulings PR 13, plan Task 9)', () 
       expect(note().textContent).toBe(rolledNote('dark-lord', 'list'));
       fireEvent.click(die());
       expect(['Skarvane the Dread', 'Kelvane the Dread']).not.toContain(field().value);
-      await waitFor(() => expect(posts.filter((p) => typeof p === 'object' && p !== null && 'poolUsed' in p)).toEqual([{ poolUsed: 4 }, { poolUsed: 5 }]));
+      await waitFor(() => expect(posts.filter((p) => typeof p === 'object' && p !== null && 'poolUsed' in p)).toEqual([
+        { poolUsed: { id: 4, character: 'dark-lord' } }, { poolUsed: { id: 5, character: 'dark-lord' } },
+      ]));
     } finally { random.mockRestore(); }
   });
 

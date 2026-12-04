@@ -49,7 +49,7 @@ export function NameField({ character, value, onValue, disabled = false, childre
     onValue(r.name);
     setRolledName(r);
     const shown = r.from === 'pool' ? pool.find((n) => n.name === r.name) : undefined;
-    if (shown !== undefined) void markPoolNameUsed(shown.id);
+    if (shown !== undefined) void markPoolNameUsed(character, shown.id);
     setTumbling(true);
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = setTimeout(() => { timer.current = null; setTumbling(false); }, TUMBLE_MS);
