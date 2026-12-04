@@ -39,11 +39,11 @@ const LEASES = [1, 2, 3, 4, 5].map((i) => lease({
 }));
 
 /** The header's own view of `coord-a` holding the first `n` worktrees, as the session screen builds it. */
-function viewWith(n: number): SessionHeaderView {
+function viewWith(n: number, programme: { slug: string; title: string } | null = null): SessionHeaderView {
   const w = readDelegation(frame({ leases: LEASES.slice(0, n) }));
   const key = worktreeSidesKey('coord-a', w, [coord]);
   return sessionHeaderView({
-    session: coord, status: 'idle', statusUpdatedAt: null, now: NOW, finePointer: true, repo: null, programme: null,
+    session: coord, status: 'idle', statusUpdatedAt: null, now: NOW, finePointer: true, repo: null, programme,
     queuedField: null, facts: sessionFacts({ session: coord, now: NOW, worktrees: worktreesOf(w.leases, key) }),
     fallback: { title: 'coord-a', crumb: 'project-a', wrapper: 'lane-a' },
   });
@@ -58,9 +58,11 @@ afterEach(() => { cleanup(); resetSectionFoldsForTests(); window.localStorage.cl
 
 describe('the Worktrees section (wave 231, spec §2.8)', () => {
   it('comes right after Session, folded by default, its pill the count; the Session section lists none', () => {
-    render(card(5));
+    // With a programme, so the section after it is drawn too: Worktrees sits between Session and Programme.
+    render(<section id="overview"><OverviewSections view={viewWith(5, { slug: 'port-api', title: 'Port the API' })} strips={false} /></section>);
     const order = [...document.querySelectorAll('[data-section]')].map((s) => s.getAttribute('data-section'));
-    expect(order.slice(order.indexOf('session'), order.indexOf('session') + 2)).toEqual(['session', 'worktrees']);
+    expect(order, 'the Programme section is drawn').toContain('programme');
+    expect(order.slice(order.indexOf('session'), order.indexOf('session') + 3)).toEqual(['session', 'worktrees', 'programme']);
     expect(section()!.getAttribute('data-folded')).toBe('true');
     expect(screen.getByRole('button', { name: 'Worktrees 5' }).getAttribute('aria-expanded')).toBe('false');
     expect(rows()).toHaveLength(0);

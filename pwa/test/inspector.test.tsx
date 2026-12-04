@@ -372,6 +372,8 @@ describe('a section with nothing to show renders nothing (desktop polish T3d, D-
     }));
     s = sessionChips();
     expect(s.querySelector("[data-command='session-model'] .route-queued")?.textContent).toBe('asked Opus class');
+    // The Routing section's door names ride the chip's accessible name, with the mark's words.
+    expect(s.querySelector("[data-command='session-model']")?.getAttribute('aria-label')).toMatch(/^Model: .*, asked Opus class, change$/);
     cleanup();
     // An inert effort: the effort chip's mark says the lane sets it.
     act(() => useFleetStore.setState({
