@@ -131,10 +131,10 @@ test runs through `ccrc test -- …`.
 
 ### Task 0. Pin the decision model's address answers (characterization, green on `main`)
 
-- [ ] Add to `decisionModelCases.ts`: `isPrivateAddress(a, false)` is false for `169.254.1.1`, `169.254.169.254`,
-  `100.64.0.1` and the range's top edge (built in the test from its octets, because the publishing hook refuses a written
-  address of the shared range not already on `main`), `224.0.0.1`, `239.255.255.250`, `ff02::1`, `ff05::2`; true for `fe80::1` (the existing pin,
-  kept); and the same false answers under `loopbackOnly`.
+- [ ] Add to `decisionModelCases.ts`: `isPrivateAddress(a, false)` is false for an IPv4 link-local address (the cloud
+  metadata address among them), the shared range's bottom and top edges (each built in the test from its octets, because
+  the publishing hook and the topology scan refuse a written address of those ranges), two IPv4 multicast addresses,
+  `ff02::1`, `ff05::2`; true for `fe80::1` (the existing pin, kept); and the same false answers under `loopbackOnly`.
 - [ ] Run on `main`'s code: green. Commit alone ("characterization: the decision model's address answers").
 - **Mutation row:** DM-ADDR-3, `isPrivateAddress` also answers true for `169.254/16` → red (case "link-local IPv4 stays not
   private"). DM-ADDR-4, the same for `100.64/10` → red.

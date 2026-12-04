@@ -2,26 +2,25 @@
 // ICANN section of the public suffix list, and `registrableDomainOf` over it, which `corroborated` reads (two registrable
 // domains, never across user-content suffixes). The cases live in `researchCases.ts`; the provenance pins are here.
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import * as registrable from '../src/coord/registrableDomain.js';
-import { RESEARCH_PUBLIC_SUFFIXES } from '../src/coord/researchSuffixes.js';
+import { RESEARCH_PUBLIC_SUFFIXES, RESEARCH_SUFFIX_PROVENANCE } from '../src/coord/researchSuffixes.js';
 import { REGISTRABLE_CASES } from './researchCases.js';
-
-const SUFFIXES_TS = fileURLToPath(new URL('../src/coord/researchSuffixes.ts', import.meta.url));
 
 describe('registrableDomainOf (C92, the ICANN section only)', () => {
   for (const c of REGISTRABLE_CASES) it(c.name, () => c.run(registrable));
 });
 
 describe('the pinned public suffix list: its provenance', () => {
-  it('the header names its source, its version and the source file\'s sha256', () => {
-    const head = readFileSync(SUFFIXES_TS, 'utf8').split('export const')[0]!;
-    expect(head).toContain('public_suffix_list.dat');
-    expect(head).toContain('20260129.1928-1');
-    expect(head).toContain('f3604fee29f4a2234547ca068da1e4c6a1c480418f1c418d4b4040633be501b4');
-    expect(head).toContain('===BEGIN ICANN DOMAINS===');
+  it('the provenance record names its source, its version, the source file\'s sha256 and the section', () => {
+    // A value, not the file's text: a literal pin over a source file is what `advance-switches.test.ts` ratchets down.
+    expect(RESEARCH_SUFFIX_PROVENANCE).toStrictEqual({
+      source: 'public_suffix_list.dat',
+      packageVersion: '20260129.1928-1',
+      fileSha256: 'f3604fee29f4a2234547ca068da1e4c6a1c480418f1c418d4b4040633be501b4',
+      section: 'ICANN DOMAINS',
+    });
+    expect(Object.isFrozen(RESEARCH_SUFFIX_PROVENANCE)).toBe(true);
   });
   it('the rules are the ICANN section in file order, comments and blank lines removed, each name in its ASCII form', () => {
     expect(RESEARCH_PUBLIC_SUFFIXES.length).toBe(6930);

@@ -134,6 +134,24 @@ bar of call 3256 (every inet connect to loopback, no DNS query leaving the box, 
 No row is unmeasured. The bar held with nothing for the stub to refuse, so its refusal path was not exercised by these runs;
 it was exercised by the stopped run before the switch, where it logged and refused the downloads host and GitHub over https.
 
+## What the first fast run found
+
+The pull request's first fast run (12 server shards) turned up 11 failing tests, all from this branch, in suites the build had
+not run locally. Each is fixed in the tree:
+
+- The guard that every `history-*.test.ts` runs on the floor interpreter: the research skip's cases moved into
+  `history-sweep.test.ts`, which that leg already runs, so no workflow file changes (ruled by the coordinator under run 4864).
+- `userSourceLoads` is false for the `researcher` as for the Overlord (its surface loads no user source); the kit seed's count
+  of role layers is `FLEET_ROLE_NAMES.length`, now eight.
+- The address classes joined the decision model's declared words: `decisionModel.ts` spells them, and two code scans admit a
+  quoted word of that file only through that set.
+- The pinned suffix list is written several rules a line (under 3,000 lines, the growth check's bound), and its provenance is
+  an exported record that the test pins by value instead of reading the source text.
+- The topology scan's public address and shared range classes: the plan's Task 0 names its addresses by range now, and a
+  version case uses a private quad. The scan's range rows read every blob the branch ever committed, so on this pull request
+  they stay red for the earlier commits; the merge queue squashes, so its range holds the tip's blobs only (the coordinator's
+  ruling: report them and go on).
+
 ## Residuals
 
 - Nothing installs `ccd/lib/researcher-constitution.md` into a home yet: the installers ship it with the lane (PR 5).

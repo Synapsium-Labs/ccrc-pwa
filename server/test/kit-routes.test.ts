@@ -8,7 +8,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FleetSession } from '../../shared/api.js';
-import type { FleetRole } from '../../shared/fleetRoles.js';
+import { FLEET_ROLE_NAMES, type FleetRole } from '../../shared/fleetRoles.js';
 import { CENSUS_PARTS, type CensusHome, type CensusLine, type KitPackage, type LaunchCensusEntry, type LaunchCensusLine } from '../../shared/kit.js';
 import { KIT_DOOR_REFUSALS, REFUSAL_STATUS } from '../../shared/refusal.js';
 import { gateActorOf } from '../src/accounts/audit.js';
@@ -208,7 +208,8 @@ describe('GET /api/kit/seed and POST /api/kit/seed', () => {
     const r = await rig();
     const { status, body } = await json(r, 'POST', '/api/kit/seed', { expect: await previewExpectation(r) });
     expect(status).toBe(200);
-    expect(body).toEqual({ ok: true, seeded: true, packages: 2, sources: 1, layers: 7 });
+    // One role layer per fleet role (`seedOf.ts`): the researcher's made it eight (W2r PR 2).
+    expect(body).toEqual({ ok: true, seeded: true, packages: 2, sources: 1, layers: FLEET_ROLE_NAMES.length });
     expect(r.asks).toEqual([{ cap: KIT_HOMES_CAP, stepUp: true }]);
     expect(kitEvents(r.db, 10)).toEqual([{ at: 5_000, actor: ACTOR_TEXT, act: 'seed', detail: { homesRead: 2, homesUnread: ['acct-c'], packages: 2 } }]);
     expect(storeOf(r.db).packages.size).toBe(2);

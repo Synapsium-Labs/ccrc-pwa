@@ -426,8 +426,8 @@ export function readRegPresence(path) {
 // drain, and at the registry and spool-hint sources ingest wants a uuid from), and the transcript directory's slug naming
 // the research project's directory under ccd's projects or worktrees root (asked at the walk, which every discovery goes
 // through). A purged row still leaves the slug; a body working elsewhere still reads its project.
-/** A hand copy of `shared/research.ts`'s RESEARCH_PROJECT, which this file cannot import; history-sweep-research.test.ts
- *  holds the two equal. */
+/** A hand copy of `shared/research.ts`'s RESEARCH_PROJECT, which this file cannot import; history-sweep.test.ts's research
+ *  skip block holds the two equal. */
 export const RESEARCH_PROJECT = 'overlord-research';
 /** THE ONE DECIDER of the research skip. Pure. `project` is a registry Presence, `slug` a transcript directory's name and
  *  `roots` the research roots as slugs (`researchRootsOf`): the project's directory under a root, or a path inside it. */

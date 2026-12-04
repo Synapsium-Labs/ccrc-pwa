@@ -649,7 +649,7 @@ export const RECORD_CASES: { name: string; run: (m: RecordModule) => void }[] = 
       ['size', '1e3'], ['size', '1,625'], ['size', '1.'], ['size', '.5'], ['size', ''], ['size', '12 kB'], ['size', '0x10'], ['size', '++3'],
       ['published', '2023-02-29'], ['published', '2024-13-01'], ['published', '2024-04-31'], ['published', '2024-1-22'],
       ['published', '24-01-22'], ['published', '2024-01-22T00:00'], ['published', '2024-00-10'],
-      ['latest', '1'], ['latest', '1.2.3.4'], ['latest', 'v'], ['latest', '1.x'], ['latest', '1.3.1 '], ['latest', 'V1.3.1'],
+      ['latest', '1'], ['latest', '10.2.3.4'], ['latest', 'v'], ['latest', '1.x'], ['latest', '1.3.1 '], ['latest', 'V1.3.1'],
       ['licence', 'gpl'], ['licence', 'ZLIB'],
       ['changelog', 'https://blocked.example.org/x'], ['changelog', 'ftp://zlib.example.net/'], ['changelog', `https://${PRIVATE}.example.org/`],
       ['maintained', 'Yes'], ['maintained', 'true'],

@@ -22,7 +22,7 @@ import {
 } from '../../../shared/decisionModel.js';
 import { DECISION_MODEL_REFUSALS } from '../../../shared/refusal.js';
 import { privateNameHits, type NameList } from '../../../shared/private-names.mjs';
-import type { AddressClass } from '../../../shared/research.js';
+import { ADDRESS_CLASSES, type AddressClass } from '../../../shared/research.js';
 
 /** A row's state, after the caller built it: each field's text, or a list of texts. */
 export type DecisionFields = Readonly<Record<string, string | readonly string[]>>;
@@ -81,7 +81,9 @@ const DECISION_MODEL_WORDS: ReadonlySet<string> = new Set<string>([...DECISION_H
   ...DECISION_UNAVAILABLE_WHY, ...DECISION_NOT_ASKED_WHY, ...DECISION_MALFORMED_WHY, ...DECISION_BANDS,
   ...DECISION_QUESTION_TYPES, ...DECISION_EGRESS_WORDS, ...DECISION_RECORDED_EGRESS, ...DECISION_HELD_CAUSES,
   ...DECISION_EFFECT_WORDS, ...DECISION_LINES_WORDS, ...DECISION_KEY_READ_WORDS, ...DECISION_STATE_MISSES,
-  ...Object.keys(DECISION_MODEL_REFUSALS)]);
+  ...Object.keys(DECISION_MODEL_REFUSALS),
+  // The address classes `addressClassOf` answers (W2r PR 2, C93): declared in `shared/research.ts`, spelled here.
+  ...ADDRESS_CLASSES]);
 export const isDecisionModelWord = (w: string): boolean => DECISION_MODEL_WORDS.has(w);
 
 export interface PlanInput {

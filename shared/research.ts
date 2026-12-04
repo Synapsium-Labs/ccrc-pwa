@@ -170,3 +170,13 @@ export type ResearchSpanWord = (typeof RESEARCH_SPAN_WORDS)[number];
 /** A field's word (C92), computed by code, never the body's. A field with none carries `null`. */
 export const RESEARCH_FIELD_WORDS = ['verified', 'corroborated', 'sourced'] as const;
 export type ResearchFieldWord = (typeof RESEARCH_FIELD_WORDS)[number];
+
+/** Every word the research deciders in `server/src/coord` spell as a literal, from the lists above that declare them. The
+ *  mail routes' code scan admits a quoted word of those modules through `isResearchWord`: each rides a verdict's reason for
+ *  the research log or a door's one word, never a mail or run refusal. */
+const RESEARCH_WORDS: ReadonlySet<string> = new Set<string>([
+  ...RESEARCH_FIELD_TYPES, ...FLEET_NAME_KINDS, ...ADDRESS_CLASSES, ...FETCH_URL_REASONS, ...FETCH_ADDRESS_REASONS, FETCH_REFUSED,
+  ...RESEARCH_QUESTION_CHECKS, RESEARCH_EGRESS_REFUSED, ...RESEARCH_QUESTION_MALFORMED, ...RESEARCH_BANDS,
+  ...RESEARCH_RECORD_MALFORMED, RECORD_MALFORMED, ...RESEARCH_SPAN_WORDS, ...RESEARCH_FIELD_WORDS,
+]);
+export const isResearchWord = (w: string): boolean => RESEARCH_WORDS.has(w);
