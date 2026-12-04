@@ -81,6 +81,29 @@ describe('adaptiveCapLane: one pass', () => {
     expect(feed(r)).toHaveLength(1);
   });
 
+  it('the clean clock restarts at every firing sample: with demand, the raise waits 30 clean minutes from the last signal, not from the cut', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const r = rig();
+    vi.spyOn(r.coord, 'admissionDemand').mockReturnValue(true);
+    strain(r, T0);
+    const lane = new AdaptiveCapLane(r.deps, T0);
+    lane.pass(T0);
+    expect(r.coord.adaptiveCapRead()).toMatchObject({ kind: 'row', row: { effective: 4 } });
+    // 20 minutes on, memory pressure alone: one signal, no move, but the box is not clean.
+    r.sample.memory = { level: 'warn', headroomBytes: null };
+    r.sample.fleet = { at: T0 + 20 * MIN, sessions: [] };
+    lane.pass(T0 + 20 * MIN);
+    // 35 minutes after the cut but 15 after the last signal: no raise yet.
+    r.sample.memory = { level: 'ok', headroomBytes: null };
+    r.sample.fleet = { at: T0 + 35 * MIN, sessions: [] };
+    lane.pass(T0 + 35 * MIN);
+    expect(r.coord.adaptiveCapRead()).toMatchObject({ kind: 'row', row: { effective: 4, move: 'lower' } });
+    // 30 clean minutes after the last signal: one step up.
+    r.sample.fleet = { at: T0 + 50 * MIN, sessions: [] };
+    lane.pass(T0 + 50 * MIN);
+    expect(r.coord.adaptiveCapRead()).toMatchObject({ kind: 'row', row: { effective: 5, move: 'raise' } });
+  });
+
   it('in shadow the row is written and the feed line says shadow, and dispatch still uses the ceiling', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const r = rig();
