@@ -5,27 +5,25 @@ section 4 and section 5's look; section 6's wave 2). Wave 1: `2026-12-04-program
 
 ## In short
 
-The programme screen's **Runs & claims** tab becomes three panels in the console's own look. **Runs** is a table, newest
+The programme screen's **Runs & claims** tab becomes two panels in the console's own look. **Runs** is a table, newest
 first, each work run with the review runs that read it indented beneath, and every closed run folded into **Finished**
 below. **Claims** lists this programme's active and recently lapsed claims, with a **Break** on an active one through the
-existing operator door, behind a confirmation that names the holder and the path. **Mail** shows the programme's newest 40
-mails, each folded to two lines and opened on a tap. Stored secrets stay at the tab's foot. No console read gives a
-programme's mail today, so section 5 proposes the narrowest read for the coordinator to rule on before any of it is built.
-Every fact and action the tab has today stays reachable, and the tab also takes the screen's carries from the two wave 1
-reviews (section 8).
+existing operator door, behind a confirmation that names the holder and the path. Stored secrets stay at the tab's foot.
+**Mail is not in this wave** (the coordinator's ruling on section 10): no console read gives a programme's mail today, the
+read section 5 proposes is approved in principle, and it ships with the Mail panel in a wave of its own, so this wave stays
+in the PWA. Every fact and action the tab has today stays reachable, and the tab also takes the screen's carries from the
+two wave 1 reviews (section 8).
 
 ```mermaid
 flowchart TB
   T["Runs & claims tab"] --> R["Runs panel: live rows, reviews indented, notes line"]
   T --> C["Claims panel: active and recently lapsed, Break"]
-  T --> M["Mail panel: newest 40, two-line fold, artifacts as chips"]
   T --> S["Stored secrets (as today)"]
   R --> F["Finished fold: closed runs, newest close first, paged"]
   R -.->|a row opens| P["The run's page: Abandon, Reclaim, Keep"]
   C -.->|Break| B["Confirmation naming holder and path, then POST /api/claims/:id/break"]
-  M -.->|needs a read| N["Proposed: GET /api/programmes/:slug/mail (section 5)"]
 ```
-*Figure 1. The tab after this wave.*
+*Figure 1. The tab after this wave. The Mail panel and its read come in the next wave.*
 
 ## 1. Starting point (read before writing this plan)
 
@@ -52,7 +50,7 @@ reader per answer. No new package, font, colour token or animation; `ui/src/styl
 
 | File | New / changed | Owns |
 |---|---|---|
-| `pwa/src/ledgers/stateTone.ts` | **new**, L1 | **The one state-to-tone table**, moved here whole from `workTreeWords.ts` (`STATE_TONE`, `toneOf`, `TONES`) and extended with the claim words (`active`, `lapsed`, `released`, `broken`) and the mail delivery words (`queued`, `delivered`, `acked`, `rejected`). The Work map's pills and this tab's pills read it; `workTreeWords.ts` keeps no copy and no re-export |
+| `pwa/src/ledgers/stateTone.ts` | **new**, L1 | **The one state-to-tone table**, moved here whole from `workTreeWords.ts` (`STATE_TONE`, `toneOf`, `TONES`) and extended with the claim words (`active`, `lapsed`, `released`, `broken`); the mail delivery words come with the Mail wave. The Work map's pills and this tab's pills read it; `workTreeWords.ts` keeps no copy and no re-export |
 | `pwa/src/ledgers/runsTable.ts` | **new**, L1 | `runsTableOf(open, closed, tickets)`: **the order and the nesting** (live rows newest first by run id; each work run's reviews beneath it, newest first; a review whose work run is not live stands as its own row naming the run it reviews), **the Finished fold** (closed rows newest close first, their reviews nested the same way; `finishedStartsOpen`: open only when no run is live), and **each row's facts** (`runRowFacts`), each field with where it came from or why it is absent; `ticketsByRun(plan, work)`: the plan read's run-to-ticket join |
 | `pwa/src/ledgers/runsClaimsWords.ts` | **new**, L1 | every word of the three panels: column names, "2 of 3 rounds", "3/5 items", "handed off at 1a2b3c4", "Finished · 48", "Show 20 more", the claim's lease line, the mail row's line; **the Break refusal table** (`BREAK_REFUSAL_TEXT`, one sentence per refusal word, section 4) |
 | `pwa/src/ledgers/claimsPanel.ts` | **new**, L1 | `programmeClaimsOf(answers, runIds, now)`: **which claims belong** (a row whose `runId` is one of this programme's runs, live or closed), their order (active first, then lapsed, newest first), **the lease words** (`claimLease`: active "expires in 12m", an unswept expired row "lapsed", a lapsed row "lapsed 5m ago" or "lapsed at its 8-hour cap"), and `breakable(claim, now)` (state `live` and `expiresAt > now`) |
@@ -69,8 +67,8 @@ reader per answer. No new package, font, colour token or animation; `ui/src/styl
 | `pwa/src/ledgers/ProgrammeScreen.tsx` | changed | draws `RunsClaimsTab`; passes the plan read for the ticket join; Refresh also re-reads claims, mail and suites; the carries of section 8 |
 | `pwa/src/ledgers/workTreeWords.ts`, `WorkMapTab.tsx`, `workTree.ts` | changed | import the tone table from `stateTone.ts`; the carries of section 8 |
 | `pwa/src/fleet/HotFilesStrip.tsx` | changed | imports `expiresIn`; its header's "the break door is deliberately unnamed everywhere" becomes true of the strip only: the operator's Break now lives on the programme screen, by the approved spec |
-| `pwa/src/lib/api.ts` | changed | three clients, one per door: `projectClaims(project)` (`GET /api/claims?project=`), `breakClaim(id)` (`POST /api/claims/:id/break`, no body), `programmeMail(slug)` (the proposed read); the `claims` client's comment stops calling the break door unnamed |
-| server, shared (only if section 5 is ruled in) | new and changed | section 5 |
+| `pwa/src/lib/api.ts` | changed | two clients, one per door: `projectClaims(project)` (`GET /api/claims?project=`), `breakClaim(id)` (`POST /api/claims/:id/break`, no body); the `claims` client's comment stops calling the break door unnamed. (`programmeMail(slug)` comes with the Mail wave) |
+| server, shared | none in this wave | section 5 moved to the next wave |
 
 ## 3. Runs (spec section 4, first panel)
 
@@ -143,10 +141,15 @@ once; on success the panel re-reads and the row reads broken; a refusal stays in
 
 After any refusal the panel re-reads, so a row that lapsed while the sheet was open reads lapsed.
 
-## 5. Mail (spec section 4, third panel), and the read it needs
+## 5. Mail (spec section 4, third panel), and the read it needs: the next wave
 
-**No read gives a programme's mail to the console** (section 1). The narrowest read I propose, for the coordinator to rule on
-before I build it:
+**Ruled: not in this wave.** The coordinator approved the read below in principle (its gate class: no box token, the account
+gate, no step-up; the withheld recipient-only body; the masking row; the census rows; the one `CLAUDE.md` sentence) and moved
+it, with the Mail panel, into a wave of its own, so the one server change on this screen gets a review of its own and this
+wave stays in the PWA, clear of the server-side holders. This wave draws **no Mail panel and no placeholder** for it, and adds
+no mail client, reader or tone word. The coordinator files the follow-up; the proposal stays here as its record.
+
+**No read gives a programme's mail to the console** (section 1). The narrowest read, as proposed:
 
 `GET /api/programmes/:slug/mail` answers `{ ok: true, program, mail: ProgrammeMailRow[] }`: the programme's newest 40
 deliveries, every state (the store's `mailForProgram(slug, { limit: 40, all: true })`), each the `MailSummary` the wire
@@ -169,7 +172,9 @@ holding each path's last segment, the full path in the title. Read on arrival, w
 the runs frame (its state or `unreadMail`), and on Refresh; while sign-in is dark the panel says "Mail needs sign-in" and
 the rest of the tab is unaffected.
 
-**If the read is not ruled in**, the Mail panel is not drawn this wave, and the plan files it as a follow-up.
+**The read was not ruled in for this wave**, so the Mail panel is not drawn, and the rows of sections 2, 6, 7 and 9 that
+name mail (`mailFold.ts`, `MailPanel.tsx`, `useProgrammeMail.ts`, `api.programmeMail`, the mail tone words, the mail edge
+inputs, the server proof and the server-side collisions) belong to the next wave.
 
 ## 6. Edge inputs and their tests
 
@@ -254,17 +259,21 @@ Read from the claims list before claiming anything; holders named by role.
 | `server/src/server.ts`, `server/test/box-token-census.test.ts` | the Overlord rows-switch wave | only if section 5 is ruled in: a peer packet with the masked-route row and the census rows |
 | The Docs reader programme | its programme | its later documents panel goes under the Work map's goals panel, not on this tab; nothing here reads its documents |
 
-## 10. Decisions for the coordinator
+## 10. Decisions for the coordinator, and its rulings
 
-1. **The mail read** (section 5): build `GET /api/programmes/:slug/mail` in this PR as proposed, behind the account gate
-   with no step-up; or leave Mail out of this wave as a follow-up. Recommended: build it here, so the tab ships whole.
-2. **Suite**: one signals read per drawn work run (live on arrival, Finished rows as they are drawn, four in flight), or a
-   batched server read. Recommended: the per-run read; the batched read is a follow-up if the fold's reads prove costly.
-3. **Ticket of a run**: the plan read's join, "—" where it names none, with `runs.ticketId` on the wire as a follow-up.
-   Recommended as written.
-4. **Abandon on a stuck row** stays on the row as today, beside the link to the run page. Recommended as written.
-5. **The wave 1 note and plan** are corrected in place (two sentences), the head commit carrying the ledger trailer.
-   Recommended as written; the alternative is to say the corrections in this wave's note only.
+| # | Question | Ruling |
+|---|---|---|
+| 1 | **The mail read** (section 5): build it here, or leave Mail out of this wave | **Not in this wave.** The read is approved in principle and goes, with the Mail panel, in its own next wave. No Mail panel and no placeholder here |
+| 2 | **Suite**: one signals read per drawn work run, or a batched server read | **One read per drawn work run**, at most four in flight, Finished rows read only when drawn; the in-flight bound is pinned by a test |
+| 3 | **Ticket of a run**: the plan read's join, "—" where it names none | **As recommended.** The wire field (`runs.ticketId` on `RunSummary` and `RunHit`) is a follow-up, named in the note |
+| 4 | **Abandon on a stuck row** stays on the row, beside the link to the run page | **As recommended** |
+| 5 | **The wave 1 note and plan** corrected in place under the head commit's ledger trailer | **As recommended** |
+
+The fields no read carries are drawn as section 3 says (the hand-off commit titled as such, never called the live tip). The
+carries of section 8 are all taken as listed, the tap floor's width pins included; the disabled fold head's hover is left,
+and the note says why. The Break refusal table of section 4 gets one case per row, the unknown word included. With Mail out,
+the server-side holders of section 9 drop away; the PWA census, contrast, browser and audit sheet list holders get a peer
+packet with the exact hunk before those files are edited.
 
 ## Deviations found
 

@@ -23,8 +23,9 @@ import {
 } from './workMapWords';
 import {
   CLEAR_FILTER, EVIDENCE_WORD, FILTER_LABEL, FILTER_TEXT_LABEL, FILTER_WORDS, NOTHING_MATCHES, OTHER_TICKETS, RUNNING_MARK, WORK_MAP_NEEDS_SERVER,
-  epicCarriedWords, epicFigures, exactWhen, metAgoWords, phaseEpicsWords, pillWords, syncWords, toneOf, wavesWords, type StateFilter,
+  epicCarriedWords, epicFigures, exactWhen, metAgoWords, phaseEpicsWords, pillWords, syncWords, wavesWords, type StateFilter,
 } from './workTreeWords';
+import { toneOf } from './stateTone';
 import {
   epicCarriedFrom, filterTree, firstStarted, initialOpen, isOpenRow, progressOf, projectCountOf, workTreeOf, type RunFact, type TreeEpic, type TreeFilter,
   type TreeGroup, type TreePhase, type TreeTicket, type WorkTree,

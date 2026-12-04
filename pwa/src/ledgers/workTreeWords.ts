@@ -1,35 +1,11 @@
 // The Work map tab's words (desktop polish wave 234; spec 2026-12-03 §3 and §5). Ring L1: pure, no store, no component. The
 // words the old Work card wrote and the tab keeps (status words, the headline, the source line, the notes, a checkpoint's facts)
 // stay in `workMapWords.ts`, spelt once; this file holds only what is new: the bars, the definition of done's heading, the tree
-// rows' figures, the run pills, the filter row, and the ONE state-to-tone table.
-//
-// THE ONE STATE-TO-TONE TABLE (spec §5: "one tone table for every state word, so a state looks the same on every tab"). Every
-// state word the tab draws (a ticket's status, an epic's state, a checkpoint's state, a run's state, "stuck" and "carried") maps
-// to one of five tones, each an existing status token pair the stylesheet reads (`programmeWork.css`); the contrast gate rules on
-// each. A word this build does not hold (a newer server's) reads neutral, never undefined.
+// rows' figures, the run pills and the filter row. The ONE state-to-tone table is `stateTone.ts`'s since wave 235.
 import { elapsedShort } from '@overlord/ui';
-import type { RunState } from '../../../shared/api';
-import type { BindingState, CheckpointState, EpicState, WorkStatus } from '../../../shared/plan';
+import type { BindingState } from '../../../shared/plan';
 import { isPlaceableInstant } from '../lib/format';
 import { carriedWords, joinWords } from './workMapWords';
-
-export const TONES = ['neutral', 'accent', 'success', 'warning', 'danger'] as const;
-export type Tone = (typeof TONES)[number];
-
-type StateWord = WorkStatus | EpicState | CheckpointState | RunState | 'stuck' | 'carried';
-export const STATE_TONE: Readonly<Record<StateWord, Tone>> = {
-  // A ticket's status (`WORK_STATUSES`).
-  dropped: 'neutral', closed: 'neutral', done: 'success', 'done-unverified': 'warning', 'left-open': 'neutral',
-  'waiting-on-you': 'warning', stuck: 'danger', blocked: 'danger', working: 'accent', 'state-unknown': 'neutral',
-  'in-review': 'warning', merging: 'accent', queued: 'accent', 'not-started': 'neutral', failed: 'danger',
-  // An epic's state, a checkpoint's state (the words not already above).
-  planned: 'neutral', active: 'accent', open: 'neutral', met: 'success',
-  // A run's state (the words not already above).
-  dispatched: 'accent', 'awaiting-review': 'warning', closing: 'accent', unknown: 'neutral',
-  // A ticket carried out of its phase (the status column's word, not a `WorkStatus`).
-  carried: 'neutral',
-};
-export const toneOf = (word: string): Tone => (Object.hasOwn(STATE_TONE, word) ? STATE_TONE[word as StateWord] : 'neutral');
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
