@@ -139,26 +139,24 @@ export interface SessionFlowsProps {
   children?: ReactNode;
 }
 
-/** Where the PR sheet was opened from, read as it opens: the door, the card section holding it and the card. */
-interface PrOpener { readonly door: HTMLElement; readonly section: HTMLElement | null; readonly card: HTMLElement | null }
+/** Where the PR sheet was opened from, read as it opens: the card section holding the opener, and the card. */
+interface PrOpener { readonly section: HTMLElement | null; readonly card: HTMLElement | null }
 
 function prOpenerNow(): PrOpener | null {
   const door = document.activeElement;
   if (!(door instanceof HTMLElement) || door === document.body) return null;
-  return { door, section: door.closest<HTMLElement>('[data-section]'), card: door.closest<HTMLElement>('#overview') };
+  return { section: door.closest<HTMLElement>('[data-section]'), card: door.closest<HTMLElement>('#overview') };
 }
 
 /** CARRY G1 (desktop polish wave 231, the header wave's review): the sheet gives the focus back to its opener, but the card's
  *  Check or Retry door is swapped out when the fleet row changes under the open sheet (the PR is read), and the focus then
  *  fell to the body. On a close that left it there, it goes to the PR door the opener's section holds now (the PR cap, or
- *  the row's new door), else to that section's heading, else to the overview card; an opener still on the page took it back
- *  already, and a focus anywhere else is the reader's, so neither is moved. */
+ *  the row's new door), else, when the section went (a PR section is drawn only with its door), to the overview card. An
+ *  opener still on the page took the focus back already, and a focus anywhere else is the reader's, so neither is moved. */
 function prReturnTarget(from: PrOpener): HTMLElement | null {
   const section = from.section?.isConnected === true ? from.section : null;
-  const door = section?.querySelector<HTMLElement>('[data-command="session-pr"]:not(:disabled)') ?? null;
+  const door = section?.querySelector<HTMLElement>('[data-command="session-pr"]') ?? null;
   if (door !== null) return door;
-  const heading = section?.querySelector<HTMLElement>('.insp-fold') ?? null;
-  if (heading !== null) return heading;
   const card = from.card?.isConnected === true ? from.card : null;
   if (card !== null && !card.hasAttribute('tabindex')) card.setAttribute('tabindex', '-1');
   return card;
@@ -244,9 +242,9 @@ export function SessionFlows({ session, title, actions, children }: SessionFlows
     if (prOpen) return;
     const from = prFrom.current;
     prFrom.current = null;
-    if (from === null || from.door.isConnected) return;
+    if (from === null) return;
     // Unplaced: the body, or the closing sheet's own panel, which kept the focus the gone opener could not take and leaves
-    // the page with it.
+    // the page with it. An opener still on the page took the focus back, so it is placed.
     const active = document.activeElement;
     const unplaced = active === null || active === document.body || active.closest('[role="dialog"][data-state="closed"]') !== null;
     if (unplaced) prReturnTarget(from)?.focus({ preventScroll: true });
