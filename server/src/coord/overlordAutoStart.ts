@@ -13,7 +13,7 @@
 // spent without a write, so a lane the operator later sets back to shadow is never armed again under the same record.
 import { laneArmGate, type LaneArmLane, type LaneArmRowView } from '../../../shared/lane-arm.js';
 import { isW1aArmRow } from '../continuity/quiz.js';
-import { laneArmRowRefusal, type LaneArmBaseline } from './laneArm.js';
+import { laneArmRowRefusal, type LaneArmBaseline, type LaneArmRecordCount } from './laneArm.js';
 
 /** The boot's facts. `thisEpoch` is this process's own `response_boots` epoch, or `unwritten` when its row could not be
  *  written; `epochs` every `response_boots` epoch the store read, or why it could not; `onOpKey` the consent's `on` record's key,
@@ -59,6 +59,7 @@ export type LaneArmStartLaneVerdict =
   | { readonly kind: 'gated'; readonly reason: string }
   | { readonly kind: 'unreadable'; readonly detail: string }
   | { readonly kind: 'baseline-missing' }
+  | { readonly kind: 'record-short'; readonly count: number; readonly min: number }
   | { readonly kind: 'not-ticked' }
   | { readonly kind: 'spent' }
   | { readonly kind: 'mark-spent'; readonly lane: LaneArmLane }
@@ -76,12 +77,15 @@ export const isStartLaneKebab = (word: string): boolean => Object.hasOwn(START_L
  *  to drive a gated lane in a test. */
 export function decideLaneArmStartLane(i: {
   readonly lane: LaneArmLane; readonly row: LaneArmRowView; readonly baseline: LaneArmBaseline;
+  /** The floored rows' shadow record, required by the shared rule (Kit wave 15, review 4868 N3): it changes no answer
+   *  while only W1a rows pass the first check, and a row admitted later cannot skip it. */
+  readonly recorded: LaneArmRecordCount;
   readonly ticked: boolean; readonly spent: boolean; readonly gate?: string | null;
 }): LaneArmStartLaneVerdict {
   if (!isW1aArmRow(i.lane)) return { kind: 'not-w1a' };
   const gate = i.gate === undefined ? laneArmGate(i.lane) : i.gate;
   if (gate !== null) return { kind: 'gated', reason: gate };
-  const refused = laneArmRowRefusal(i.lane, i.row, true, i.baseline);
+  const refused = laneArmRowRefusal(i.lane, i.row, true, i.baseline, i.recorded);
   if (refused !== null) return refused;
   if (!i.ticked) return { kind: 'not-ticked' };
   if (i.spent) return { kind: 'spent' };

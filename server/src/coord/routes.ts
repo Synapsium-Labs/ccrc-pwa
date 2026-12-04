@@ -69,6 +69,7 @@ import { kitRouteForDispatch } from '../kit/kitDispatch.js';   // Kit W2 (D-9193
 import { inPlaceRequest } from './dispatchDecide.js';   // D-6096: the in-place body, shaped in L1 (review 2993 F8)
 import { capCountsWorkingArmed, capNow, sendBackCapCheck, workerReadings, type CapPorts } from './dispatch.js';
 import { waitOnSendBackRefusal } from './dispatch.js';   // D-6095: a send-back the cap refused waits (capacity Task 4)
+import { kickoffPrefixFor } from './dispatch.js';   // Kit wave 15: the flows door's prefix, handed in (nothing under flows/ imports a run writer)
 import { abandonDetail, abandonRefusal, closeRun, type CloseOutcome, type CloseRunDeps, type SweepCloseGuard } from './close.js';
 import { childReclaimSessions, reclaimChild, withChildReclaim, type ChildReclaimRequest } from './childReclaim.js';
 import { programmesWithLifecycle } from './programmeLifecycleRoutes.js';
@@ -3250,7 +3251,8 @@ export function registerCoordRoutes(
     const { lane } = parsed.request;
     const before = laneArmRowViewOf(lane, coord.laneArmSetting(lane));
     const signedIn = deps.cfg.authEnabled && sessionAuth(req).reason === 'session';
-    const decided = decideLaneArmPost({ request: parsed.request, row: before, signedIn, baseline: quizBaselineRead(coord.db) });
+    const decided = decideLaneArmPost({ request: parsed.request, row: before, signedIn, baseline: quizBaselineRead(coord.db),
+      recorded: coord.flowShadowSends() });
     if (decided.kind !== 'write') return sendLaneArmRefusal(reply, decided);
     const actor = deps.cfg.authEnabled ? deviceActor(sessionAuth(req).device) : 'flag-off';
     writeLaneArm(coord, notice, { lane: decided.lane, choice: decided.choice, before, actor, at: Date.now(),
@@ -5337,7 +5339,8 @@ export function registerCoordRoutes(
   // What a programme says is left (Overlord W2 remaining work A): its handler lives in `programmeRemainingRoute.ts`.
   registerProgrammeRemainingRoute(app, { coord: deps.coord, requireMailToken, requireAttribution, now: () => Date.now(), build: deps.build?.version ?? null });
   // A coordinator's flow outcome, recorded in shadow (Flows wave 3b): its handler lives in `flows/outcomeRoute.ts`.
-  registerFlowOutcomeRoute(app, { coord: deps.coord, requireMailToken, requireAttribution, now: () => Date.now() });
+  registerFlowOutcomeRoute(app, { coord: deps.coord, requireMailToken, requireAttribution, now: () => Date.now(),
+    prefixFor: kickoffPrefixFor });
 
   // D-8125: the coordinator's review-cap door; its handler lives in `reviewRoundsRoute.ts`.
   registerReviewRoundsRoute(app, {

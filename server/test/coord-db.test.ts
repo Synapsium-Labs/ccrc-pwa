@@ -814,9 +814,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[151] (the kit-gateway row, seeded shadow, Kit W4),
     // and MIGRATIONS[152] (kit_service_sign_ins and the kit-gateway-oauth row, seeded shadow, Kit W5),
     // and MIGRATIONS[153] (face_names and face_settings.nameCardEndedAt, delegated rulings PR 1),
-    // and MIGRATIONS[154] (overlord_consent and overlord_autostart, the Overlord's start consent, auto-start PR 1).
-    expect(COORD_SCHEMA_VERSION).toBe(155);
-    expect(MIGRATIONS.length).toBe(155);
+    // and MIGRATIONS[154] (overlord_consent and overlord_autostart, the Overlord's start consent, auto-start PR 1),
+    // and MIGRATIONS[155] (flow_outcomes.entry and .clientKey, and the flows-engine row, seeded shadow, Kit W15).
+    expect(COORD_SCHEMA_VERSION).toBe(156);
+    expect(MIGRATIONS.length).toBe(156);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -1013,8 +1014,9 @@ describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-1
     // and MIGRATIONS[151] (the kit-gateway row, Kit W4),
     // and MIGRATIONS[152] (the sign-in table and the kit-gateway-oauth row, Kit W5),
     // and MIGRATIONS[153] (the character names, delegated rulings PR 1),
-    // and MIGRATIONS[154] (the start consent's two tables, auto-start PR 1); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(155);
+    // and MIGRATIONS[154] (the start consent's two tables, auto-start PR 1),
+    // and MIGRATIONS[155] (the flow entry columns and the flows-engine row, Kit W15); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(156);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();
@@ -2799,7 +2801,8 @@ describe('coord.db: continuity_generations and continuity_cursor, the generation
     expect(db.prepare('SELECT lane, choice, updatedAt FROM lane_arm_settings ORDER BY lane').all())
       .toEqual([{ lane: 'anchor-slot', choice: 'shadow', updatedAt: 0 }, { lane: 'approval-park', choice: 'shadow', updatedAt: 0 },
         { lane: 'cap-counts-working', choice: 'shadow', updatedAt: 0 },
-        { lane: 'continuity', choice: 'shadow', updatedAt: 0 }, { lane: 'invariants', choice: 'shadow', updatedAt: 0 },
+        { lane: 'continuity', choice: 'shadow', updatedAt: 0 }, { lane: 'flows-engine', choice: 'shadow', updatedAt: 0 },
+        { lane: 'invariants', choice: 'shadow', updatedAt: 0 },
         { lane: 'kit-gateway', choice: 'shadow', updatedAt: 0 },
         { lane: 'kit-gateway-oauth', choice: 'shadow', updatedAt: 0 },
         { lane: 'kit-launch', choice: 'shadow', updatedAt: 0 }, { lane: 'kit-launch-overlord', choice: 'shadow', updatedAt: 0 },

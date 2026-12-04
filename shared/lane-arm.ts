@@ -64,11 +64,15 @@ export const KIT_GATEWAY_LANE = 'kit-gateway';
  *  first) and calls no remote service; live, a call that passes every check is passed through to the remote service with the
  *  console's sign-in. One row for every OAuth service; `kit-gateway` stays Linear's. */
 export const KIT_GATEWAY_OAUTH_LANE = 'kit-gateway-oauth';
+/** The Flows engine's row (Kit wave 15, plan `2026-12-03-kit-flows-engine-live.md` Decision 4): in shadow a reported outcome
+ *  records the step it leads to and what entering it would send; live, an instruction or skill step's prompt is mailed to
+ *  the session its role names, once. Its shadow record is the Flows page, so it has no log file and no marker. */
+export const FLOWS_ENGINE_LANE = 'flows-engine';
 /** The lanes the Shadow lanes card has a row for, in the card's order. */
 export const LANE_ARM_LANES = [
   ROSTER_CARD_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE, ANCHOR_SLOT_LANE, APPROVAL_PARK_LANE, WORKING_IDLE_SLEEP_LANE, CAP_COUNTS_WORKING_LANE,
   INVARIANTS_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_WORKER_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_OVERLORD_LANE, KIT_GATEWAY_LANE,
-  KIT_GATEWAY_OAUTH_LANE,
+  KIT_GATEWAY_OAUTH_LANE, FLOWS_ENGINE_LANE,
 ] as const;
 /** The roles minted with a kit, each with its own row: the ONE table the mint (`kitRouteFor`) reads. */
 export const KIT_ROLE_LANES = {
@@ -108,7 +112,14 @@ export const LANE_ARM_SHADOW_LOGS: Readonly<Record<LaneArmLane, string | null>> 
   [APPROVAL_PARK_LANE]: null, [WORKING_IDLE_SLEEP_LANE]: null, [CAP_COUNTS_WORKING_LANE]: null, [INVARIANTS_LANE]: null,
   [KIT_LAUNCH_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_WORKER_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_PLAIN_LANE]: KIT_LAUNCH_SHADOW_LOG,
   [KIT_LAUNCH_OVERLORD_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_GATEWAY_LANE]: null,
-  [KIT_GATEWAY_OAUTH_LANE]: null,
+  [KIT_GATEWAY_OAUTH_LANE]: null, [FLOWS_ENGINE_LANE]: null,
+};
+/** The least a row's shadow record must hold before Live is taken, where a row has such a floor (Kit wave 15, Decision 4):
+ *  the server counts it at the door (`flowsStore.ts#countShadowSends` for `flows-engine`, the shadow rows whose recorded
+ *  verdict is a send), and `laneArm.ts#laneArmRowRefusal` refuses `shadow-record-short` below it. The ONE name of each
+ *  threshold (review 4868 N3). A row absent here has no floor. */
+export const LANE_ARM_RECORD_MIN: Readonly<Partial<Record<LaneArmLane, number>>> = {
+  [FLOWS_ENGINE_LANE]: 3,
 };
 /** The kit rows' shared confirm line: a package whose bytes are not on the fleet box stops the launch (K14). */
 const kitPackageLine = (who: string, layer: string): string => `${who} whose kit names a package that is not on the fleet box `
@@ -130,6 +141,9 @@ export const LANE_ARM_CONFIRM_EXTRA: Readonly<Partial<Record<LaneArmLane, string
     + 'session\'s call to the remote service with your sign-in to it, so the session acts as you there: what it reads and '
     + 'writes is yours. In Live, a session\'s tools request may fetch the service\'s tool list with your sign-in. Sign in on '
     + 'the Kit page first; a service you are not signed in to answers that it is signed out.',
+  [FLOWS_ENGINE_LANE]: 'Its shadow record is the Flows page; read each programme\'s last outcome first. A copy of the ccrc '
+    + 'template sends its descriptive one-line prompts as they are written; edit them before going live. A step whose prompt '
+    + 'names a value the engine does not have is held, not sent.',
 };
 
 /** The field of the `GET /api/runs` reply that carries the roster card's switch to the session hook (R-6's "Readers"):
@@ -251,8 +265,10 @@ export interface LaneArmConfirmRequired {
 
 /** The words the POST refuses with (each a word of `REFUSAL_STATUS`), spelled once for the PWA's reader. `lane-gated` is the
  *  card's own (review 2003 F3): Live refused while the row's gate stands (`laneArmGate`). `baseline-missing` is the replay
- *  quiz's (W1a, W0-28): Live refused on a W1a row until the quiz's baseline is recorded. */
-export const LANE_ARM_REFUSALS = ['bad-request', 'not-configured', 'sign-in-unarmed', 'state-unreadable', 'lane-gated', 'baseline-missing'] as const;
+ *  quiz's (W1a, W0-28): Live refused on a W1a row until the quiz's baseline is recorded. `shadow-record-short` is a
+ *  floored row's (`LANE_ARM_RECORD_MIN`, Kit wave 15): Live refused until its shadow record holds the floor. */
+export const LANE_ARM_REFUSALS = ['bad-request', 'not-configured', 'sign-in-unarmed', 'state-unreadable', 'lane-gated', 'baseline-missing',
+  'shadow-record-short'] as const;
 export type LaneArmRefusal = (typeof LANE_ARM_REFUSALS)[number];
 export function isLaneArmRefusal(v: unknown): v is LaneArmRefusal {
   return typeof v === 'string' && (LANE_ARM_REFUSALS as readonly string[]).includes(v);
@@ -425,6 +441,15 @@ export const LANE_ARM_TEXT = {
         + 'Setting this back to Shadow stops the next call.',
       gate: null,
     },
+    [FLOWS_ENGINE_LANE]: {
+      legend: 'Flows engine',
+      shadowNote: 'When a coordinator reports a step\'s outcome, the engine records on the Flows page the step it leads to and '
+        + 'what entering it would send; nothing is sent.',
+      liveNote: 'When a coordinator reports a step\'s outcome and the next step is an instruction or skill, the engine mails '
+        + 'that step\'s prompt to the coordinator, the run\'s worker or its reviewer, once. Steps after a dispatch or a review '
+        + 'stay the coordinator\'s to send.',
+      gate: null,
+    },
   },
   shadowLog: (path: string): string => `Shadow record: ${path} on the fleet box. Read it before going live.`,
   importedLive: (marker: string): string => `Set Live at the upgrade because the ${marker} file stood; that file is no longer read and can be removed.`,
@@ -448,6 +473,10 @@ export const LANE_ARM_TEXT = {
   baselineMissing: 'This lane goes live only after the replay quiz\'s baseline is recorded, so a later change can be compared '
     + 'with it; the baseline is the first quiz run recorded while every one of these lanes is in shadow.',
   baselineUnreadable: 'The server could not read whether the replay quiz\'s baseline is recorded',
+  /** `shadow-record-short`'s detail (Kit wave 15): the count the server read, and the floor. */
+  recordShort: (count: number, min: number): string => `This lane goes live only after its shadow record holds ${min} `
+    + `recorded sends to read first; it holds ${count} of ${min}.`,
+  recordUnreadable: 'The server could not count this lane\'s shadow record',
   quizBaseline: {
     recorded: (date: string): string => `Replay quiz baseline: recorded ${date}`,
     notYet: 'Replay quiz baseline: not yet',

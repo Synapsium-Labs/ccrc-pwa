@@ -14,7 +14,7 @@ import type { RecordedActor } from '../auth/callerIdentity.js';
 import { consentRefOf, isConsentActor } from '../auth/attributionIdentity.js';
 import { autoStartBootVerdict, decideLaneArmStartLane, type LaneArmStartLaneVerdict } from './overlordAutoStart.js';
 import { autoStartRowRead, consentRead } from './overlordConsentStore.js';
-import { laneArmRowViewOf, type LaneArmBaseline, type LaneArmRead } from './laneArm.js';
+import { laneArmRowViewOf, type LaneArmBaseline, type LaneArmRead, type LaneArmRecordCount } from './laneArm.js';
 import { tx } from './tx.js';
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -57,6 +57,8 @@ export interface LaneArmPorts {
   readonly read: (lane: LaneArmLane) => LaneArmRead;
   readonly write: (lane: LaneArmLane, choice: LaneArmChoice, at: number) => void;
   readonly baseline: () => LaneArmBaseline;
+  /** The floored rows' shadow record (`flowsStore.ts#countShadowSends`), which the shared rule requires (Kit wave 15). */
+  readonly recorded: () => LaneArmRecordCount;
 }
 
 export type ArmUnderConsentResult =
@@ -79,7 +81,7 @@ export function armLaneUnderConsentInTx(db: DatabaseSync, ports: LaneArmPorts, i
   if (lane.kind === 'unreadable') return { ok: true, verdict: { kind: 'unreadable', detail: lane.detail } };
   const spentList = lane.kind === 'row' && lane.lanesSpentFor === opKey ? lane.lanesSpent : [];
   const verdict = decideLaneArmStartLane({
-    lane: i.lane, row: laneArmRowViewOf(i.lane, ports.read(i.lane)), baseline: ports.baseline(),
+    lane: i.lane, row: laneArmRowViewOf(i.lane, ports.read(i.lane)), baseline: ports.baseline(), recorded: ports.recorded(),
     ticked: (read.values.lanes as readonly string[]).includes(i.lane), spent: (spentList as readonly string[]).includes(i.lane),
   });
   if (verdict.kind !== 'write' && verdict.kind !== 'mark-spent') return { ok: true, verdict };

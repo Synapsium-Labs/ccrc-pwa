@@ -382,3 +382,9 @@ edit to a held file.
 - **D-9306:** Publish carries the draft it publishes (`{ doc }`) and the door publishes it only while the stored draft is
   the same document (canonical JSON), else 409 `superseded`; a publish with no doc is refused `bad-request`. The step-up then binds the text the
   operator saw. This plan's A2 first said the Flows calls in `pwa/src/lib/api.ts` keep their shapes; the publish call does not.
+- **D-9307:** the entry decider (`flows/entry.ts#decideEntry`) holds, rather than throws, in two cases the table above calls
+  unreachable: a `next` that names no block in the pinned version (`held no-block <id>`) and an `operator` role
+  (`held no-session operator`). The validator rules both out for a published version; holding keeps the door total.
+- **D-9308:** the Flows page's "Last reported" line no longer ends "(not acted on yet)". Task B6 adds the entry line under it
+  (`sent to <role>`, `held: <why>`, `recorded, not sent`), which says what the engine did; once the row is Live the old
+  words would contradict it.

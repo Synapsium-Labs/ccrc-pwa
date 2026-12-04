@@ -1154,7 +1154,8 @@ export function registerLedgerOperatorRoutes(app: FastifyInstance, deps: LedgerO
     if (!body.ok) return bad(reply, body.detail);
     const actor = deps.identity.operator(g.actor);
     const before = laneArmRowViewOf(action.lane, coord.laneArmSetting(action.lane));
-    const decided = decideSwitchItemAct({ actor, action, row: before, baseline: coord.quizBaseline(), confirm: body.confirm });
+    const decided = decideSwitchItemAct({ actor, action, row: before, baseline: coord.quizBaseline(), recorded: coord.flowShadowSends(),
+      confirm: body.confirm });
     if (decided.kind === 'unentrusted') return refuseRoute(reply, LEDGER_ROUTE_REFUSALS.actorNotEntrusted, { detail: decided.detail });
     let note: string;
     let switched = false;

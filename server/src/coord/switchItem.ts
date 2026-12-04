@@ -20,7 +20,7 @@ import { LANE_ARM_TEXT, laneArmGate, type LaneArmChoice, type LaneArmRowView } f
 import { LANE_ARM_ITEM_TAP, type LaneArmItemAction } from '../../../shared/ledgers.js';
 import { ACCOUNT_GATE_ISSUER, type ActorIssuer, type ActorKind, type ActorWire, type CallerStrength } from '../../../shared/overlord-identity.js';
 import { LEDGER_ROUTE_REFUSALS } from '../../../shared/refusal.js';
-import { LANE_ARM_UNREADABLE_DETAIL, decideLaneArmPost, type LaneArmBaseline, type LaneArmPostVerdict } from './laneArm.js';
+import { LANE_ARM_UNREADABLE_DETAIL, decideLaneArmPost, type LaneArmBaseline, type LaneArmPostVerdict, type LaneArmRecordCount } from './laneArm.js';
 
 /** The actors that may perform a switch item: one row per kind of caller, matched on all three columns. */
 export const SWITCH_ITEM_ACTORS: readonly { readonly kind: ActorKind; readonly issuer: ActorIssuer; readonly strength: CallerStrength }[] = [
@@ -91,7 +91,11 @@ export type SwitchItemVerdict =
  *  then `decideLaneArmPost` over the item's row and target, as signed in, because only an entrusted actor reaches it. */
 export function decideSwitchItemAct(i: {
   readonly actor: ActorWire; readonly action: Pick<LaneArmItemAction, 'lane' | 'target'>; readonly row: LaneArmRowView;
-  readonly baseline: LaneArmBaseline; readonly confirm: string | null; readonly gate?: string | null;
+  readonly baseline: LaneArmBaseline;
+  /** The floored rows' shadow record, REQUIRED here as in `decideLaneArmPost` (Kit wave 15, review 4868 N3): the act
+   *  measures it at its door, so it can never pass a constant past the record floor. */
+  readonly recorded: LaneArmRecordCount;
+  readonly confirm: string | null; readonly gate?: string | null;
 }): SwitchItemVerdict {
   if (!isSwitchItemActor(i.actor)) {
     return { kind: 'unentrusted', detail: `a switch item is performed by the operator through the account gate, not by ${i.actor.kind} `
@@ -100,6 +104,6 @@ export function decideSwitchItemAct(i: {
   if (laneArmReadsTarget(i.row, i.action.target)) return { kind: 'already', note: switchItemDoneNote(i.action, true) };
   return decideLaneArmPost({
     request: { lane: i.action.lane, choice: i.action.target, ...(i.confirm === null ? {} : { confirm: i.confirm }) },
-    row: i.row, signedIn: true, baseline: i.baseline, ...(i.gate === undefined ? {} : { gate: i.gate }),
+    row: i.row, signedIn: true, baseline: i.baseline, recorded: i.recorded, ...(i.gate === undefined ? {} : { gate: i.gate }),
   });
 }
