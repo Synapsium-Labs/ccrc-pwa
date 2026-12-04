@@ -164,6 +164,9 @@ import { registerOverlordHistoryRoutes } from './coord/overlordHistoryRoutes.js'
 import { registerOverlordSequenceRoutes } from './coord/overlordSequenceRoutes.js';
 import { boardPortsOf, registerOverlordBoardRoutes } from './coord/overlordBoardRoutes.js';
 import { readerPortsOf, registerOverlordReaderRoutes } from './coord/overlordReaderRoutes.js';
+import { registerOverlordNamePoolRoutes } from './coord/overlordNamePoolRoutes.js';
+import { readPrivateNameList } from './operatorModel/nameListRead.js';
+import { PRIVATE_NAMES } from '../../shared/private-names.mjs';
 import { sequenceAfter } from './coord/overlordSequenceStore.js';
 import { invariantsReadOver } from './coord/invariantLane.js';
 import { readTurnMarkMeasured } from './turnmark.js';
@@ -2658,7 +2661,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   });
   registerReaderLabRoutes(app, readerLab);
   // The operator's character choice (the Overlord face plan, Task 6), from its own file: two session-gated routes, no box token.
-  registerFaceRoutes(app, { coord: deps.coord });
+  // The face door serves the unused pool names checked under the private-name list in force (delegated rulings PR 13).
+  registerFaceRoutes(app, { coord: deps.coord, list: () => readPrivateNameList(deps.operatorModel, deps.cfg.ccrcDir) });
   registerFlowsRoutes(app, { coord: deps.coord });
   // Comments on a document section's reader doors (spec 2026-11-30 §5, §6): the destination read (SC1), the send and the list
   // (SC2), behind the account gate, over the Docs index the server reads itself, the committed whole read, the store file's
@@ -2703,6 +2707,11 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     coord: deps.coord, docs: overlordDocsReadOver(docs.readers, docs.lanes), ccrcDir: deps.cfg.ccrcDir, presenceOf,
     landingControl: (project, now) => watcher?.currentLandingControl(project, now), masker: deps.masker ?? SHAPE_ONLY_MASKER,
     now: () => deps.time.clock.wall() }) });
+  // The name pool's two doors (delegated rulings PR 13): box-token lanes behind the gate above, the read of one open ask through
+  // the one runner and the batch that answers it, checked on arrival against the built-in list and the uploaded one.
+  registerOverlordNamePoolRoutes(app, { mailToken: () => deps.mailToken ?? null, gate, readRunner, reads: deps.coord,
+    list: () => readPrivateNameList(deps.operatorModel, deps.cfg.ccrcDir), builtIn: PRIVATE_NAMES,
+    now: () => deps.time.clock.wall() });
   // The Overlord's designation doors (Overlord W1 designation A, plan Tasks 4 and 5): the body over ccd, with the stop route's own
   // path as `stopCreated`, and the first prompt through the renewal lane's `SessionHost`.
   registerOverlordRoutes(app, {

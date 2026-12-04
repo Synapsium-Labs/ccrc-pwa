@@ -57,7 +57,8 @@ Q1 to Q8 were ruled as recommended (the go, delivery 49182):
 - **`pwa/src/lib/api.ts` and `CLAUDE.md`**, held by run 4856. The packet was approved (mail 49231) and applied byte for byte.
   **Correction:** my packet said #4198 changes neither file. The holder corrected that: #4198 changes both, but far from this
   PR's hunks.
-- **The other files run 4783 held** were edited after #4136 merged and its claims ended:
+- **The other files run 4783 held** were edited after #4136 merged (ee9b514c9f) and its claims ended, under this run's own
+  claims:
   - `overlordDoors.ts`
   - `auth/gate.ts`
   - `shared/refusal.ts`
@@ -66,9 +67,17 @@ Q1 to Q8 were ruled as recommended (the go, delivery 49182):
   - `auth-gate.test.ts`
   - `overlord-doors-census.test.ts`
   - `mail-routes.test.ts`
-  - `core-vocab.test.ts`
+  - `single-definition/core-vocab.test.ts`
   - `overlord-rung-cells-characterization.test.ts`
-  - `refusal-table.test.ts`
+
+  `single-definition/refusal-table.test.ts` needed no edit: the pool's words sit in a group whose comment does not name the
+  Overlord, so its census does not read them.
+- **`schema.ts`, `coord-db.test.ts` and the two rewind fixtures**, held by run 4498. The merge of `main` took `main`'s side of
+  the first two unchanged. A refreshed packet against ee9b514c9f then covered all four files (mail 49272 and 49274), and it was
+  consented to (mail 49277). It was applied byte for byte, checked against the consented copies with `cmp`. The rewind
+  fixtures are `limit-samples-store.test.ts` and `run-close-switch.test.ts`, and each now drops the pool's two tables.
+- **The lane counts moved by two**: 124 box-token machine lanes and 127 in all. `gate.ts`, `README.md`'s auth paragraph and
+  `auth-gate.test.ts` say so, and there are now 397 scanned routes.
 
 ## Mutation rows
 
@@ -96,6 +105,8 @@ was then restored and checked with an empty `git diff`.
 | N16 | the isolate removed at all five sites | the four site suites | killed: 4 red of 184, one per site case; the reply site alone: 1 red of 55 |
 | N17 | the ask lane writes on a hold | name-pool-ask-lane | killed: 5 red of 8 |
 | N18 | the last answer's unmeasured arm removed | name-pool-ask | killed: 1 red of 9 |
+| N19 | the name pool door's row unfenced (`write: false`) | overlord-name-pool-doors | killed: 1 red of 14 |
+| N20 | the name pool read's row unfenced (`write: false`) | overlord-name-pool-doors | killed: 3 red of 14 |
 
 **A slip of the file-tools rule, reported.** Rows N17 and N18 were applied with `sed` and restored with `cp`, not with the edit
 tools. Both restores were checked with an empty `git diff`. Every row after them was applied and restored by edit.
