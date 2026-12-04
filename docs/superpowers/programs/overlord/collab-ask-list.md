@@ -98,6 +98,23 @@ unmarked. The door now marks it, and the field table in `overlord-reader-doors.t
 `classProof` as marked. That test went red on `$.item.classProof: not marked` before the fix. Any new free-text field on
 `ItemView` needs the same row there.
 
+The first full server run caught one test the build had missed. `mail-routes.test.ts`'s census of quoted kebab tokens in
+`server/src/coord` reds on the decider's literals. It is fixed by `askClass.ts#isAskClassKebab`, derived from
+`ASK_CLASS_REFUSALS` and `SERVER_ITEM_CLASS`, and one admit in the census (run 4865's consent). That run went red for that
+reason and was then killed by the test slice's memory cap. Its other failures passed when re-run alone.
+
+## Where landing will meet other branches
+
+Each of these is a mechanical conflict. Whoever lands second keeps both sides.
+
+- `server/src/coord/schema.ts`: the migration's position (see the departures above).
+- `shared/lane-arm.ts`, `server/test/lane-arm-route.test.ts`: run 4888 adds a `flows-engine` row at the same three places
+  as the `ask-class` row (the lane list's last line, the shadow-log table, the rows map). The order pins in the lane-arm
+  route test and `pwa/test/shadow-lanes-section.test.tsx` follow landing order.
+- `server/test/mail-routes.test.ts`: #4211 (and #4212) add an admit at the same end of the census chain and the same
+  message tail. Keep every admit, end the last with the comma, and join the tails.
+- `server/src/coord/overlordRoutes.ts`: #4219 moves `raiseForeignMarker` (see above).
+
 ## Slips
 
 - The plan's D-number edit was made with a script, not the Edit tool (noted at the go).
