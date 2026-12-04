@@ -37,7 +37,7 @@ export function sendLaneArmRefusal(reply: FastifyReply, verdict: LaneArmRefusalV
   switch (verdict.kind) {
     case 'gated': return refuseRoute(reply, 'lane-gated', { detail: verdict.reason });
     case 'baseline-missing': return refuseRoute(reply, 'baseline-missing', { detail: LANE_ARM_TEXT.baselineMissing });
-    case 'record-short': return refuseRoute(reply, 'shadow-record-short', { detail: LANE_ARM_TEXT.recordShort(verdict.count, verdict.min) });
+    case 'shadow-record-short': return refuseRoute(reply, 'shadow-record-short', { detail: LANE_ARM_TEXT.recordShort(verdict.count, verdict.min) });
     case 'sign-in-unarmed': return refuseRoute(reply, 'sign-in-unarmed');
     case 'unreadable': return refuseRoute(reply, 'state-unreadable', { detail: verdict.detail });
     case 'confirm': return reply.code(409).send(verdict.body);

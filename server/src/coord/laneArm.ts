@@ -123,7 +123,7 @@ export type LaneArmPostVerdict =
   | { readonly kind: 'sign-in-unarmed' }
   | { readonly kind: 'unreadable'; readonly detail: string }
   | { readonly kind: 'baseline-missing' }
-  | { readonly kind: 'record-short'; readonly count: number; readonly min: number }
+  | { readonly kind: 'shadow-record-short'; readonly count: number; readonly min: number }
   | { readonly kind: 'confirm'; readonly body: LaneArmConfirmRequired }
   | { readonly kind: 'write'; readonly lane: LaneArmLane; readonly choice: LaneArmChoice };
 
@@ -135,11 +135,12 @@ export type LaneArmPostVerdict =
  *  (`overlordAutoStart.ts#decideLaneArmStartLane`, auto-start PR 1).
  *
  *  THE RECORD FLOOR (Kit wave 15, Decision 4; review 4868 N3): Live on a row `LANE_ARM_RECORD_MIN` names is refused
- *  `record-short` while its shadow record holds fewer than that floor, and as unreadable when the count could not be read.
+ *  `shadow-record-short` while its shadow record holds fewer than that floor, and as unreadable when the count could not be
+ *  read. The kind is the refusal word itself, as `baseline-missing` is, so `coord/` names no second word for it.
  *  `recorded` is REQUIRED here, and so in every decider over this rule, so no door can reach Live without the count. */
 export function laneArmRowRefusal(lane: LaneArmLane, row: LaneArmRowView, live: boolean, baseline: LaneArmBaseline, recorded: LaneArmRecordCount):
   | { readonly kind: 'unreadable'; readonly detail: string } | { readonly kind: 'baseline-missing' }
-  | { readonly kind: 'record-short'; readonly count: number; readonly min: number } | null {
+  | { readonly kind: 'shadow-record-short'; readonly count: number; readonly min: number } | null {
   if (row.stored === 'unreadable') return { kind: 'unreadable', detail: row.detail ?? LANE_ARM_UNREADABLE_DETAIL };
   if (live && isW1aArmRow(lane)) {
     if (!baseline.ok) return { kind: 'unreadable', detail: `${LANE_ARM_TEXT.baselineUnreadable}: ${baseline.detail}` };
@@ -148,7 +149,7 @@ export function laneArmRowRefusal(lane: LaneArmLane, row: LaneArmRowView, live: 
   const min = LANE_ARM_RECORD_MIN[lane];
   if (live && min !== undefined) {
     if (!recorded.ok) return { kind: 'unreadable', detail: `${LANE_ARM_TEXT.recordUnreadable}: ${recorded.detail}` };
-    if (recorded.value < min) return { kind: 'record-short', count: recorded.value, min };
+    if (recorded.value < min) return { kind: 'shadow-record-short', count: recorded.value, min };
   }
   return null;
 }
@@ -189,7 +190,7 @@ export type LaneArmCoordLiveVerdict =
   | { readonly kind: 'gated'; readonly reason: string }
   | { readonly kind: 'unreadable'; readonly detail: string }
   | { readonly kind: 'baseline-missing' }
-  | { readonly kind: 'record-short'; readonly count: number; readonly min: number }
+  | { readonly kind: 'shadow-record-short'; readonly count: number; readonly min: number }
   | { readonly kind: 'write'; readonly lane: LaneArmLane };
 /** `recorded` is required though this door admits only W1a rows, none of them floored today: a row it ever admits cannot
  *  skip the record floor (review 4868 N3). */

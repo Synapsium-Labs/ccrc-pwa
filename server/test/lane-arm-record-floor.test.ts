@@ -60,18 +60,18 @@ describe('the floor is one named threshold', () => {
 });
 
 describe('laneArmRowRefusal: the record floor', () => {
-  it('Live is refused record-short at 0, 1 and 2 recorded sends, with the count read and the floor in the verdict', () => {
+  it('Live is refused shadow-record-short at 0, 1 and 2 recorded sends, with the count read and the floor in the verdict', () => {
     for (const n of [0, 1, 2]) {
-      expect(laneArmRowRefusal(LANE, view(LANE), true, EXISTS, counted(n)), `${n} sends`).toEqual({ kind: 'record-short', count: n, min: FLOOR });
+      expect(laneArmRowRefusal(LANE, view(LANE), true, EXISTS, counted(n)), `${n} sends`).toEqual({ kind: 'shadow-record-short', count: n, min: FLOOR });
     }
   });
   it('Live passes at 3 and above', () => {
     for (const n of [3, 4, 100]) expect(laneArmRowRefusal(LANE, view(LANE), true, EXISTS, counted(n)), `${n} sends`).toBeNull();
   });
-  it('an unreadable count refuses as unreadable, with the reason, and never as zero (record-short)', () => {
+  it('an unreadable count refuses as unreadable, with the reason, and never as zero (shadow-record-short)', () => {
     const v = laneArmRowRefusal(LANE, view(LANE), true, EXISTS, UNCOUNTED);
     expect(v).toEqual({ kind: 'unreadable', detail: `${LANE_ARM_TEXT.recordUnreadable}: no table` });
-    expect(v).not.toMatchObject({ kind: 'record-short' });
+    expect(v).not.toMatchObject({ kind: 'shadow-record-short' });
   });
   it('Shadow never asks: no count, a short count or an unreadable one all pass', () => {
     for (const r of [counted(0), counted(2), UNCOUNTED]) expect(laneArmRowRefusal(LANE, view(LANE), false, EXISTS, r)).toBeNull();
@@ -95,10 +95,10 @@ describe('decideLaneArmPost: the card door\'s decision over the floor', () => {
       request: { lane: LANE, choice: o.choice ?? 'live', ...(o.confirm === undefined ? {} : { confirm: o.confirm }) },
       row: o.row ?? view(LANE), signedIn: o.signedIn ?? true, baseline: EXISTS, recorded: o.recorded,
     });
-  it('Live below the floor is record-short, even with the right confirm key (the floor is asked before the key)', () => {
+  it('Live below the floor is shadow-record-short, even with the right confirm key (the floor is asked before the key)', () => {
     for (const n of [0, 1, 2]) {
-      expect(post({ recorded: counted(n) }), `${n}`).toEqual({ kind: 'record-short', count: n, min: FLOOR });
-      expect(post({ recorded: counted(n), confirm: KEY }), `${n} with its key`).toEqual({ kind: 'record-short', count: n, min: FLOOR });
+      expect(post({ recorded: counted(n) }), `${n}`).toEqual({ kind: 'shadow-record-short', count: n, min: FLOOR });
+      expect(post({ recorded: counted(n), confirm: KEY }), `${n} with its key`).toEqual({ kind: 'shadow-record-short', count: n, min: FLOOR });
     }
   });
   it('at the floor it goes on to the confirm key, and writes with it', () => {
@@ -128,10 +128,10 @@ describe('decideSwitchItemAct: the act cannot pass the floor', () => {
       actor: OPERATOR, action: { lane: LANE, target: o.target ?? 'live' }, row: view(LANE, o.stored ?? 'shadow'),
       baseline: EXISTS, recorded: o.recorded, confirm: o.confirm ?? null,
     });
-  it('Live is refused record-short at 0, 1 and 2, with or without the key', () => {
+  it('Live is refused shadow-record-short at 0, 1 and 2, with or without the key', () => {
     for (const n of [0, 1, 2]) {
-      expect(act({ recorded: counted(n) }), `${n}`).toEqual({ kind: 'record-short', count: n, min: FLOOR });
-      expect(act({ recorded: counted(n), confirm: KEY }), `${n} with its key`).toEqual({ kind: 'record-short', count: n, min: FLOOR });
+      expect(act({ recorded: counted(n) }), `${n}`).toEqual({ kind: 'shadow-record-short', count: n, min: FLOOR });
+      expect(act({ recorded: counted(n), confirm: KEY }), `${n} with its key`).toEqual({ kind: 'shadow-record-short', count: n, min: FLOOR });
     }
   });
   it('the act\'s verdict is the card door\'s own, for every count it can be handed', () => {
@@ -232,7 +232,7 @@ describe('the Shadow lanes card\'s door: POST /api/coord/lane-arm on flows-engin
     }
   });
 
-  it('the floor is asked before the confirm key: below 3, a Live with no key is record-short, not confirm-required', async () => {
+  it('the floor is asked before the confirm key: below 3, a Live with no key is shadow-record-short, not confirm-required', async () => {
     const { app, coord } = await cardSetup();
     seed(coord, 2);
     const res = await cardPost(app, { lane: LANE, choice: 'live' });

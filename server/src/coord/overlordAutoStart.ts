@@ -59,7 +59,7 @@ export type LaneArmStartLaneVerdict =
   | { readonly kind: 'gated'; readonly reason: string }
   | { readonly kind: 'unreadable'; readonly detail: string }
   | { readonly kind: 'baseline-missing' }
-  | { readonly kind: 'record-short'; readonly count: number; readonly min: number }
+  | { readonly kind: 'shadow-record-short'; readonly count: number; readonly min: number }
   | { readonly kind: 'not-ticked' }
   | { readonly kind: 'spent' }
   | { readonly kind: 'mark-spent'; readonly lane: LaneArmLane }

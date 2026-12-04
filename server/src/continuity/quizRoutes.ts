@@ -295,7 +295,7 @@ export function registerQuizRoutes(app: FastifyInstance, deps: QuizRouteDeps): v
     if (v.kind === 'gated') return refuseRoute(reply, 'lane-gated', { detail: v.reason });
     if (v.kind === 'unreadable') return refuseRoute(reply, 'state-unreadable', { detail: v.detail });
     if (v.kind === 'baseline-missing') return refuseRoute(reply, 'baseline-missing', { detail: LANE_ARM_TEXT.baselineMissing });
-    if (v.kind === 'record-short') return refuseRoute(reply, 'shadow-record-short', { detail: LANE_ARM_TEXT.recordShort(v.count, v.min) });
+    if (v.kind === 'shadow-record-short') return refuseRoute(reply, 'shadow-record-short', { detail: LANE_ARM_TEXT.recordShort(v.count, v.min) });
     const after = writeLaneArm(coord, deps.notice, { lane: v.lane, choice: 'live', before, actor: `coordinator ${fromId}`, at: deps.wall(),
       degraded: 'shadow lane switch written by the coordinator, feed archive degraded' });
     return reply.code(200).send({ ok: true, lane, stored: after.stored, live: after.live });
