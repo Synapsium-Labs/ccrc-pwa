@@ -192,8 +192,10 @@ export function designateVerdict(f: DesignateFacts): DesignateVerdict {
 }
 
 /** Designate's steps 2 to 6, which rebind shares (plan Task 6: "designate's steps 2 to 5, then create"), over the class and the
- *  set it is handed (a rebind's are the row's, `rebind-keeps-the-class-and-set`). */
-function createSteps(f: Omit<DesignateFacts, 'read'>): DesignateVerdict {
+ *  set it is handed (a rebind's are the row's, `rebind-keeps-the-class-and-set`). Its second caller is the start lane
+ *  (`overlordAutoStart.ts#autoStartVerdict`, C87: the nothing-bound arm and the rebind arm), so the lane never keeps a copy of
+ *  these gates. */
+export function createSteps(f: Omit<DesignateFacts, 'read'>): DesignateVerdict {
   // 2. every missing word, ccd's, then the server's, then the probe's.
   const needs: string[] = [];
   for (const w of DESIGNATE_CCD_WORDS) if (!present(f.ccdWords, w)) needs.push(w);

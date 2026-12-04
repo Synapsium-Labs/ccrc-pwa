@@ -11,14 +11,24 @@
 // THE START LANE'S ARM (C85). The start lane may set a lane live only when the confirmed record ticked it, the lane is not spent
 // for that record, and the two Live doors' shared rule (`laneArm.ts#laneArmRowRefusal`) passes. A lane already live is marked
 // spent without a write, so a lane the operator later sets back to shadow is never armed again under the same record.
-import { laneArmGate, type LaneArmLane, type LaneArmRowView } from '../../../shared/lane-arm.js';
+import { ANCHOR_SLOT_LANE, laneArmGate, type LaneArmLane, type LaneArmRowView } from '../../../shared/lane-arm.js';
+import type { ConsentLane } from '../../../shared/overlord-consent.js';
+import type { DesignationRead, OverlordModelClass } from '../../../shared/overlord-designation.js';
+import type { PoolSet } from '../../../shared/poolset.js';
 import {
   AUTOSTART_BACKOFF_FIRST_MS, AUTOSTART_BACKOFF_SECOND_MS, AUTOSTART_CAUSE_MAP, AUTOSTART_FAILED_STARTS_MAX, AUTOSTART_GATE_MAP,
-  AUTOSTART_LIVE_CLEARS_MS, AUTOSTART_STOP_MAP, AUTOSTART_VERDICT_MAP, AUTOSTART_WINDOW_MS, type AutoStartStop,
+  AUTOSTART_LIVE_CLEARS_MS, AUTOSTART_PROBE_EVERY_MS, AUTOSTART_RECOVERIES_MAX, AUTOSTART_STOP_MAP, AUTOSTART_VERDICT_MAP,
+  AUTOSTART_WINDOW_MS, isAutoStartGate,
+  type AutoStartCause, type AutoStartGate, type AutoStartSignIn, type AutoStartStop, type AutoStartVerdictWord,
 } from '../../../shared/overlord-autostart.js';
 import { isW1aArmRow } from '../continuity/quiz.js';
+import type { PoolAnswerRead } from '../poolrule.js';
 import { laneArmRowRefusal, type LaneArmBaseline } from './laneArm.js';
-import { DESIGNATE_LANES } from './overlordDesignation.js';
+import type { ConsentRead } from './overlordConsent.js';
+import {
+  createSteps, DESIGNATE_LANES, laneReadingOf, restartVerdict,
+  type DesignateFacts, type OverlordBodyState, type UnarmedLane,
+} from './overlordDesignation.js';
 
 /** The boot's facts. `thisEpoch` is this process's own `response_boots` epoch, or `unwritten` when its row could not be
  *  written; `epochs` every `response_boots` epoch the store read, or why it could not; `onOpKey` the consent's `on` record's key,
@@ -161,4 +171,182 @@ export function autoStartCounts(row: AutoStartCountsRow, i: { readonly now: numb
   else if (sameDigest && !cleared && row.backoffCount >= AUTOSTART_FAILED_STARTS_MAX) stop = 'third';
   const backoffUntil = sameDigest && !cleared && row.nextTryAt !== null && i.now < row.nextTryAt ? row.nextTryAt : null;
   return { stop, backoffUntil, recoveries, failed, tryAgain: false, cleared };
+}
+
+/** The facts the verdict reads (Task 6). The create's own gates come from `DesignateFacts` less what the lane decides itself:
+ *  the designation read (re-typed here, for it also drives the bound arms), the probe (the lane keeps its own clock on it), and the
+ *  class and set (the consent's or the row's). There is no step-up field: the lane acts under the standing consent, never a tap
+ *  (Table 3.2a, row 2). */
+export interface AutoStartFacts extends Omit<DesignateFacts, 'read' | 'probe' | 'model' | 'accountPools'> {
+  readonly consent: ConsentRead;
+  readonly row: { readonly kind: 'absent' }
+    | { readonly kind: 'row'; readonly counts: AutoStartCountsRow; readonly lanesSpent: readonly ConsentLane[]; readonly lanesSpentFor: string | null }
+    | { readonly kind: 'unreadable'; readonly detail: string };
+  readonly signIn: AutoStartSignIn;
+  readonly authority: { readonly kind: 'coherent' } | { readonly kind: 'rolled-back'; readonly cause: string } | { readonly kind: 'unmeasured'; readonly why: string };
+  readonly read: DesignationRead;
+  /** The bound body's reading; null when nothing is bound. */
+  readonly body: OverlordBodyState | null;
+  /** The last probe the lane asked and when; null when it never has. */
+  readonly probe: { readonly read: PoolAnswerRead; readonly at: number } | null;
+  readonly baseline: LaneArmBaseline;
+  /** The caller binds `autoStartDigestOf`'s other inputs (builds, profile digest, lanes, the consent's key). */
+  readonly digestOf: (model: OverlordModelClass, set: PoolSet) => string;
+  readonly now: number;
+}
+
+/** Every verdict also carries whether an unconsumed Try again stands, and the digest it was decided on (null before one exists). */
+interface Carries { readonly tryAgain: boolean; readonly digest: string | null }
+export type AutoStartVerdict = Carries & (
+  | { readonly word: 'consent-off' }
+  | { readonly word: 'unconfirmed'; readonly why: 'never' | 'held' }
+  | { readonly word: 'unmeasured'; readonly detail: string }
+  | {
+    readonly word: 'waiting'; readonly gate: AutoStartGate; readonly detail: string; readonly needs?: readonly string[];
+    readonly count?: number; readonly lanes?: readonly UnarmedLane[]; readonly blockedBy?: LaneArmLane;
+  }
+  | { readonly word: 'pending'; readonly sessionId: string }
+  | { readonly word: 'live'; readonly sessionId: string }
+  | { readonly word: 'failed'; readonly stop: AutoStartStop }
+  | { readonly word: 'backing-off'; readonly until: number }
+  | { readonly word: 'probe-due' }
+  | { readonly word: 'arm'; readonly lanes: readonly LaneArmLane[]; readonly markSpent: readonly LaneArmLane[] }
+  | {
+    readonly word: 'start'; readonly wrapper: string; readonly acctorder: string; readonly poolset: string;
+    readonly model: OverlordModelClass; readonly accountPools: PoolSet;
+  }
+  | { readonly word: 'restart'; readonly sessionId: string; readonly endAttempt: string | null }
+  | {
+    readonly word: 'rebind'; readonly previous: string; readonly wrapper: string; readonly acctorder: string; readonly poolset: string;
+    readonly model: OverlordModelClass; readonly accountPools: PoolSet;
+  }
+);
+
+/** The readiness cause of a verdict (PR 3 reads it): `arm` and `start` are still a wait, `restart` and `rebind` a recovery, every
+ *  other word its own. One table keyed by the verdict word, so a new word cannot go unplaced. */
+const CAUSE_OF_VERDICT: Readonly<Record<AutoStartVerdictWord, AutoStartCause>> = {
+  'consent-off': 'consent-off', unconfirmed: 'unconfirmed', unmeasured: 'unmeasured', waiting: 'waiting', pending: 'pending', live: 'live',
+  failed: 'failed', 'backing-off': 'backing-off', 'probe-due': 'probe-due', arm: 'waiting', start: 'waiting', restart: 'recovering', rebind: 'recovering',
+};
+export const autoStartCauseOf = (v: AutoStartVerdict): AutoStartCause => CAUSE_OF_VERDICT[v.word];
+
+const NO_COUNTS: AutoStartCountsRow = {
+  failedStarts: [], recoveries: [], backoffCount: 0, nextTryAt: null, digest: null, stopped: null, wentLiveAt: null, tryAgainConsumedAt: null,
+};
+/** `probeRan` accepts `refused` with code 1 (no such session: the agent ran the verb), so this stands in for a probe the lane has
+ *  not got fresh: the create's OTHER gates then decide, and a create that would pass answers `probe-due`, never `capability-missing`. */
+const PROBE_STAND_IN: PoolAnswerRead = { kind: 'refused', code: 1 };
+
+type OnConsent = Extract<ConsentRead, { readonly word: 'on' }>;
+
+/** The lane's one verdict, first answer wins (Table 3.2a's door order, Figure 14's states; plan "The verdict"). Pure: `f.now` is
+ *  the clock. It decides and never acts: the caller's lane records it and, in a later PR, runs it. */
+export function autoStartVerdict(f: AutoStartFacts): AutoStartVerdict {
+  const consent = f.consent;
+  const early = { tryAgain: false, digest: null } as const;
+  // 1. the consent.
+  if (consent.word === 'off') return { word: 'consent-off', ...early };
+  if (consent.word === 'unconfirmed') return { word: 'unconfirmed', why: consent.why, ...early };
+  if (consent.word === 'unmeasured') return { word: 'unmeasured', detail: consent.detail, ...early };
+  // 2. a row that cannot be read holds: never a fresh count (departure `autostart-unreadable-row-holds`).
+  if (f.row.kind === 'unreadable') return { word: 'unmeasured', detail: `the start lane's row could not be read: ${f.row.detail}`, ...early };
+  // 3. the console's sign-in (row 1; row 2's step-up is no input).
+  if (f.signIn === 'off') return { word: 'waiting', gate: 'auth-off', detail: 'sign-in is off', ...early };
+  if (f.signIn === 'insecure-origin') return { word: 'waiting', gate: 'insecure-origin', detail: 'the console is not served over a secure origin', ...early };
+  // 4. the authority journal (row 3).
+  if (f.authority.kind === 'rolled-back') return { word: 'waiting', gate: 'authority-rolled-back', detail: f.authority.cause, ...early };
+  if (f.authority.kind === 'unmeasured') return { word: 'waiting', gate: 'journal-unreadable', detail: f.authority.why, ...early };
+  // 5. the designation (row 4).
+  if (f.read.kind === 'unmeasured') return { word: 'unmeasured', detail: `the designation could not be read: ${f.read.why}`, ...early };
+  const designation = f.read.row;
+  if (designation !== null && designation.pending !== null) return { word: 'pending', sessionId: designation.pending.sessionId, ...early };
+  // 6. the class and set, the digest, and the stop. A row never designated takes the consent's class and set (PR 1's ruling on
+  //    review 4831 F1), a designated one its own.
+  const on: OnConsent = consent;
+  const never = designation === null || designation.designatedTerm === 0;
+  const model = never ? on.values.model : designation.model;
+  const set = never ? on.values.accountPools : designation.accountPools;
+  const digest = f.digestOf(model, set);
+  const counts = autoStartCounts(f.row.kind === 'row' ? f.row.counts : NO_COUNTS, {
+    now: f.now, digest, tryAgainAt: on.tryAgainAt, liveNow: f.body?.kind === 'up' || f.body?.kind === 'down',
+  });
+  const carries: Carries = { tryAgain: counts.tryAgain, digest };
+  if (counts.stop !== null) return { word: 'failed', stop: counts.stop, ...carries };
+  // 7. a bound body (C87).
+  if (f.read.kind === 'designated') {
+    const body = f.body;
+    if (body === null || body.kind === 'unmeasured') {
+      return { word: 'unmeasured', detail: body === null ? 'the bound body was not read' : body.why, ...carries };
+    }
+    if (body.kind === 'up' || body.kind === 'down') return { word: 'live', sessionId: f.read.sessionId, ...carries };    if (counts.recoveries >= AUTOSTART_RECOVERIES_MAX) return { word: 'failed', stop: 'recoveries', ...carries };
+    if (counts.backoffUntil !== null) return { word: 'backing-off', until: counts.backoffUntil, ...carries };
+    if (body.kind === 'gone' && body.cause === 'absent') return nothingBound(f, on, model, set, carries, f.read.sessionId);
+    const anchor = f.lanes.find((v) => v.lane === ANCHOR_SLOT_LANE);
+    // A lane the door handed no view for reads `unread`, never live: Restart is not asked without the anchor's reading.
+    if (anchor === undefined) {
+      const lanes: readonly UnarmedLane[] = [{ lane: ANCHOR_SLOT_LANE, reads: 'unread' }];
+      return { word: 'waiting', gate: 'overlord-lanes-unarmed', detail: `not live: ${ANCHOR_SLOT_LANE} (unread)`, lanes, ...carries };
+    }
+    const r = restartVerdict({ sessionId: f.read.sessionId, pending: null }, body, f.now, anchor);
+    if (r.ok) return { word: 'restart', sessionId: f.read.sessionId, endAttempt: r.endAttempt, ...carries };
+    if (r.error === 'overlord-lanes-unarmed') return { word: 'waiting', gate: 'overlord-lanes-unarmed', detail: r.detail, lanes: r.lanes, ...carries };
+    return { word: 'unmeasured', detail: `the restart was refused: ${r.error}`, ...carries };
+  }
+  // 8. nothing bound.
+  if (counts.backoffUntil !== null) return { word: 'backing-off', until: counts.backoffUntil, ...carries };
+  return nothingBound(f, on, model, set, carries, null);
+}
+
+/** Step 8's create over the class and set, and C87's rebind (`previous` names the bound id whose body is absent). A probe not
+ *  fresh stands in as a probe that ran, so the other gates decide first. The caller checked the stop and the back-off. */
+function nothingBound(f: AutoStartFacts, consent: OnConsent, model: OverlordModelClass, set: PoolSet, carries: Carries, previous: string | null): AutoStartVerdict {
+  const fresh = f.probe !== null && f.probe.read.kind !== 'not-run' && f.now - f.probe.at < AUTOSTART_PROBE_EVERY_MS;
+  const v = createSteps({ ...f, probe: fresh && f.probe !== null ? f.probe.read : PROBE_STAND_IN, model, accountPools: set });
+  switch (v.act) {
+    case 'unmeasured': return { word: 'unmeasured', detail: v.why, ...carries };
+    case 'refuse-input': return { word: 'waiting', gate: 'bad-request', detail: `the account set cannot be spelled (${v.why})`, ...carries };
+    case 'create':
+      if (!fresh) return { word: 'probe-due', ...carries };
+      return previous === null
+        ? { word: 'start', wrapper: v.wrapper, acctorder: v.acctorder, poolset: v.poolset, model, accountPools: set, ...carries }
+        : { word: 'rebind', previous, wrapper: v.wrapper, acctorder: v.acctorder, poolset: v.poolset, model, accountPools: set, ...carries };
+    case 'refuse':
+      if (v.word === 'overlord-lanes-unarmed') return lanesVerdict(f, consent, v.detail, v.lanes ?? [], carries);
+      if (!isAutoStartGate(v.word)) return { word: 'unmeasured', detail: `the create refused: ${v.word}`, ...carries };
+      return {
+        word: 'waiting', gate: v.word, detail: v.detail, ...(v.needs === undefined ? {} : { needs: v.needs }),
+        ...(v.count === undefined ? {} : { count: v.count }), ...(v.lanes === undefined ? {} : { lanes: v.lanes }), ...carries,
+      };
+  }
+}
+
+/** Row 7 (C85): for each lane that is not live, the start lane's own decider; any write arms (and marks the live ticked lanes
+ *  spent), a missing baseline waits (naming a live lane when the baseline cannot form because one is not in shadow), and the rest
+ *  wait on the lanes the create refused. */
+function lanesVerdict(f: AutoStartFacts, consent: OnConsent, detail: string, unarmed: readonly UnarmedLane[], carries: Carries): AutoStartVerdict {
+  const spentFor = f.row.kind === 'row' && f.row.lanesSpentFor === consent.values.opKey ? f.row.lanesSpent : [];
+  const isSpent = (lane: LaneArmLane): boolean => (spentFor as readonly string[]).includes(lane);
+  const isTicked = (lane: LaneArmLane): boolean => (consent.values.lanes as readonly string[]).includes(lane);
+  const write: LaneArmLane[] = [];
+  const markSpent: LaneArmLane[] = [];
+  let baselineMissing = false;
+  for (const lane of DESIGNATE_LANES) {
+    const view = f.lanes.find((v) => v.lane === lane);
+    if (laneReadingOf(view) === null) {
+      if (isTicked(lane) && !isSpent(lane)) markSpent.push(lane);
+      continue;
+    }
+    if (view === undefined) continue;
+    const d = decideLaneArmStartLane({ lane, row: view, baseline: f.baseline, ticked: isTicked(lane), spent: isSpent(lane) });
+    if (d.kind === 'write') write.push(d.lane);
+    else if (d.kind === 'baseline-missing') baselineMissing = true;
+  }
+  if (write.length > 0) return { word: 'arm', lanes: write, markSpent, ...carries };
+  if (baselineMissing) {
+    const blocker = DESIGNATE_LANES.find((lane) => laneReadingOf(f.lanes.find((v) => v.lane === lane)) === null);
+    return {
+      word: 'waiting', gate: 'baseline-missing', detail: 'the replay quiz has no confirmed baseline', ...(blocker === undefined ? {} : { blockedBy: blocker }), ...carries,
+    };
+  }
+  return { word: 'waiting', gate: 'overlord-lanes-unarmed', detail, lanes: unarmed, ...carries };
 }
