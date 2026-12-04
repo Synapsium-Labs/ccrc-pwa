@@ -373,6 +373,9 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   // The Overlord's reader doors (W2r PR 1, C94): an item, a programme's story, the landing line and the feed, each text a session
   // wrote (the feed is masked inline too, as `GET /api/feed` is). The documents door is a POST, masked by the write-answer rule.
   '/api/overlord/items/:id', '/api/overlord/programmes/:slug/story', '/api/overlord/landing', '/api/overlord/feed',
+  // The name pool read (delegated rulings PR 13): every name the pool has held, written by the Overlord through the name pool
+  // door. Each passed the shape and private-name checks on arrival; the hook masks the answer all the same.
+  '/api/overlord/name-pool/:askId',
   // The chat's thread and an earlier generation's page (W1 chat): the operator's words, and the Overlord's text from its transcript.
   '/api/overlord/chat', '/api/overlord/chat/earlier',
   // The label cards (Overlord W2 label queue): a card may carry the operator's own cited words and a mail body a session wrote.

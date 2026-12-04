@@ -108,6 +108,17 @@ was then restored and checked with an empty `git diff`.
 | N19 | the name pool door's row unfenced (`write: false`) | overlord-name-pool-doors | killed: 1 red of 14 |
 | N20 | the name pool read's row unfenced (`write: false`) | overlord-name-pool-doors | killed: 3 red of 14 |
 
+| N21 | the name pool read left out of `MASKED_GET_ROUTES` | secret-mask | killed: the first push's own fast run, red at e5a0bee929 (`/api/overlord/name-pool/:askId is neither masked nor exempt`) |
+
+**Three censuses the first push missed.** The first push's fast run (e5a0bee929) was red in three suites that my local runs had
+not included. Each was fixed in a second commit:
+
+- `secret-mask.test.ts`: the name pool read joins `MASKED_GET_ROUTES` in `server.ts`, beside the other Overlord reads. Its names
+  are text the Overlord wrote, so the one answer hook masks them.
+- `overlord-v1-word.test.ts`: the list of doors that carry `overlord-v1` gains `name-pool` and `name-pool-read`.
+- `census-w3/questions.ts`: `namePoolAsk` and `namePoolOpenAsks` match the census's question-shaped name pattern. They read the
+  name pool's own ask table, not a question table, so they join `NOT_QUESTION_STORE_METHODS` with that reason.
+
 **A slip of the file-tools rule, reported.** Rows N17 and N18 were applied with `sed` and restored with `cp`, not with the edit
 tools. Both restores were checked with an empty `git diff`. Every row after them was applied and restored by edit.
 
