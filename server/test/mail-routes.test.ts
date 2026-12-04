@@ -14,6 +14,7 @@ import { PROGRAMME_MIGRATION_RULES, PROGRAMME_STORE_REFUSALS, isProgrammeDoorWor
 import { MAIL_REJECT_CODES, RUN_REFUSE_CODES, ASK_REFUSE_CODES, isRunRefuseCode, isLifecycleGapReason, isClaimRefuseCode, isSessionLifecycle, isReclaimRefuseCode, isAskRefuseCode, isRunRouteRefuseCode, isSetAccountPoolsRefuseCode, isUpdateStoreRefuseCode, isCollectLaneRefusal, isTestboxAdminRouteRefusal } from '../../shared/api.js';
 import { isPlanKebab } from '../../shared/plan.js';
 import { isDocCommentWord } from '../../shared/docComments.js';
+import { isResearchWord } from '../../shared/research.js';
 import { isLinkingRefusal } from '../../shared/linking.js';
 import { isLinearActionVerb } from '../../shared/ledgers.js';
 import { buildServer } from '../src/server.js';
@@ -663,6 +664,21 @@ describe('the rejection table is total, in both directions', () => {
     expect(self).toContain('|| isActorIssuerWordHere(tok, outsideIssuers)');
   });
 
+  // The research deciders' words (Overlord W2r PR 2, review 4893 A3): admitted only where they are spelled, in the research
+  // files. The same word quoted in any other coordination file needs a guard of its own.
+  const RESEARCH_FILES = ['researchFetchTarget.ts', 'researchQuestion.ts', 'researchRecord.ts', 'researchNames.ts', 'registrableDomain.ts'];
+  const isResearchWordHere = (tok: string, elsewhere: string): boolean => isResearchWord(tok) && !elsewhere.includes(`'${tok}'`);
+
+  it('CONTROL (W2r PR 2, A3): a research word is admitted only while no other coordination file quotes it', () => {
+    expect(isResearchWordHere('own-unmeasured', "export const x = 'not-this-word';")).toBe(true);
+    expect(isResearchWordHere('own-unmeasured', "export const planted = 'own-unmeasured';")).toBe(false);
+    expect(isResearchWordHere('own-unmeasured', '// own-unmeasured, unquoted')).toBe(true);
+    expect(isResearchWordHere('mail-nudge', '')).toBe(false);
+    const self = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+    expect(self).toContain('|| isResearchWordHere(tok, outsideResearch)');
+    expect(self.includes('|| isResearchWord' + '(tok)')).toBe(false);
+  });
+
   it('every declared INGRESS/DONE-AUTHORITY code is emitted somewhere in server/src/coord', () => {
     // 'undeliverable' is the one DELIVERY-group code (MAIL_REJECT_CODES's own
     // comment names three groups: ingress, delivery, done-authority). It is
@@ -1007,6 +1023,7 @@ describe('the rejection table is total, in both directions', () => {
     const elsewhere = outsideDoneTests();
     const outsideDoors = outsideIdentityHome('overlordDoors.ts');
     const outsideIssuers = outsideIdentityHome('schema.ts');
+    const outsideResearch = outsideIdentityHome(...RESEARCH_FILES);
     for (const m of sources().matchAll(/'([a-z]+(?:-[a-z]+)+)'/g)) {
       const tok = m[1]!;
       if (NOT_CODES.has(tok)) continue;
@@ -1492,6 +1509,11 @@ describe('the rejection table is total, in both directions', () => {
         // `docCommentsRoutes.ts` name comments' own refusal words as literals; each rides a route's `error` with its one
         // status. Admitted through L0's guard, derived from `DOC_COMMENT_REFUSALS`, never NOT_CODES.
         || isDocCommentWord(tok)
+        // THE RESEARCH DECIDERS (Overlord W2r PR 2, C91 to C93): `coord/researchFetchTarget.ts`, `researchQuestion.ts` and
+        // `researchRecord.ts` name their verdicts' reasons and the doors' one words as literals, for the research log. None is
+        // a mail or run code. Admitted through L0's guard, derived from `shared/research.ts`'s declared lists, never NOT_CODES,
+        // and only while no other coordination file quotes the word (review 4893 A3).
+        || isResearchWordHere(tok, outsideResearch)
         // THE START LANE AND THE START CONSENT (auto-start PR 1, §3.2.1): `coord/overlordAutoStart.ts` names its verdict's own
         // kinds (`'not-ticked'`, `'mark-spent'`) and `coord/overlordConsent.ts` its door's act (`'try-again'`) as literals. Each
         // picks a step, never a `refused` or `reject.code`. Admitted through each module's guard, derived from its map, never

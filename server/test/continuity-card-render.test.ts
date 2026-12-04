@@ -462,7 +462,8 @@ describe('never silent, for every role and every combination of failed reads (Re
   // so its bit leaves that role's card as it was.
   const FACT_KEYS = ['runs', 'ledger', 'claims', 'intent', 'itemsRaised', 'mailOutstanding', 'notes', 'checkpoint', 'timers', 'history',
     'messages'] as const;
-  const roles: readonly CardRenderer[] = CARD_RENDERERS;
+  // The null card (`none`, the researcher's, W2r PR 2) is silent by design and is pinned below; every other card is never silent.
+  const roles: readonly CardRenderer[] = CARD_RENDERERS.filter((r) => r !== 'none');
   it('says nothing was measured, or names what could not be read', () => {
     for (let mask = 0; mask < 1 << FACT_KEYS.length; mask++) {
       const over: Record<string, Fact<never>> = {};
@@ -511,12 +512,19 @@ describe('a card\'s text depends on its rows alone, never on the clock (plan rev
 describe('the cardRenderer column', () => {
   it('every role has a renderer, and auditor and replay take plain (C51)', () => {
     expect(Object.fromEntries(FLEET_ROLE_NAMES.map((r) => [r, FLEET_ROLES[r].cardRenderer]))).toEqual({
-      overlord: 'overlord', auditor: 'plain', replay: 'plain', worker: 'worker', reviewer: 'reviewer',
+      overlord: 'overlord', auditor: 'plain', replay: 'plain', researcher: 'none', worker: 'worker', reviewer: 'reviewer',
       coordinator: 'coordinator', plain: 'plain',
     });
   });
-  it('every renderer renders a non-empty card for every role row', () => {
-    for (const r of FLEET_ROLE_NAMES) expect(renderCard(FLEET_ROLES[r].cardRenderer, empty()).length).toBeGreaterThan(0);
+  it('every renderer renders a non-empty card for every role row but the researcher\'s', () => {
+    for (const r of FLEET_ROLE_NAMES.filter((x) => x !== 'researcher')) expect(renderCard(FLEET_ROLES[r].cardRenderer, empty()).length, r).toBeGreaterThan(0);
+  });
+  it('the null card (W2r PR 2, C89; plan question 5): six renderers, and none renders no section whatever the facts', () => {
+    expect(CARD_RENDERERS).toStrictEqual(['overlord', 'coordinator', 'worker', 'reviewer', 'plain', 'none']);
+    for (const f of [empty(), allUnmeasured(), empty({ timers: read([timerOf(9, AT + 30 * MIN, 'a timer')]), messages: read([]) }),
+      empty({ history: read({ verb: 'ccrc history describe', node: 'N0123456789abcdef0123' }) })]) {
+      expect(renderCard('none', f)).toStrictEqual([]);
+    }
   });
 });
 
@@ -682,7 +690,8 @@ describe('pending timers on the card (the timers piece, plan w1a-timers.md Task 
   });
 
   it('every renderer carries the section, the Overlord\'s included (overlord-v1); none carries it with no pending timer', () => {
-    for (const role of CARD_RENDERERS) {
+    // The null card (`none`) carries no section at all, and is pinned in the cardRenderer column's block.
+    for (const role of CARD_RENDERERS.filter((r) => r !== 'none')) {
       const t = textOf(renderCard(role, empty({ timers: read([T1]) })));
       expect(t.includes('Pending timers: 1 pending'), role).toBe(true);
       expect(textOf(renderCard(role, empty())).includes('Pending timers'), role).toBe(false);
