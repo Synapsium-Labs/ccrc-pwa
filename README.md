@@ -493,7 +493,7 @@ or `launchctl` (macOS), and without a `python3` that runs in isolated mode (`-IS
 `tmux` and `flock` checks and wants a `python3` that actually runs (the Xcode Command Line Tools).
 Mid-install it dies by name on `rsync` (placing the tree), on `npm ci --omit=dev` (no registry, or
 on Linux no compiler for `node-pty`) and — on every role but `server` — on `python3 -m venv`/`pip`
-for the pinned graph engine and on `diff`, which all five skill installers need. Everything else is
+for the pinned graph engine and on `diff`, which all seven skill installers need. Everything else is
 measured by the `ccrc doctor` run the install ends with, whose exit code is the install's. The full
 list, with the macOS additions, is "Requirements", above.
 
@@ -506,8 +506,8 @@ roster declares one `upstream`-kind account, so a fresh install writes none), an
 `ccrc doctor` — the install's own exit code is doctor's. **Green means the box is ready**; the PWA
 answers at `http://127.0.0.1:7788/`. Re-running either script converges rather than damaging an
 existing install. `rsync` and `diff` are hard by-name dependencies of `overlord install` — `rsync` places
-the tree, and `diff` is what all five skill installers (coordinator, worker, reviewer, history, graphify)
-compare a config dir against — with **no doctor check of their own** (`skills` only WARNs that it
+the tree, and `diff` is what all seven skill installers (coordinator, worker, reviewer, history, linear,
+graphify and the Overlord's) compare their copy against — with **no doctor check of their own** (`skills` only WARNs that it
 could not compare without `diff`); absent, each refuses naming the package rather than failing
 opaquely mid-copy, and a refused skill install is fatal to the whole verb. `cmp` is the third of the
 class and the mildest: its two call sites — `_inst_atomic` and `_inst_keep_aside` — leave the
@@ -565,8 +565,8 @@ PWA's terminal drawer — and `~/.claude/statusline-command.sh` with Overlord's 
 that copy. The hook installer points each rostered home's `statusLine` at that script only where
 none is set; a home with a status line of its own keeps it, and reports no `~/.cc-limits` telemetry
 unless that line runs Overlord's script. Beyond those two files, every rostered home gets Overlord's managed
-hook entries in its `settings.json` and five skills (`ccrc-coordinator`, `ccrc-worker`, `ccrc-reviewer`, `ccrc-history`
-and graphify's; the Overlord's `ccrc-overlord` is staged once on the box instead, in no home) — on a fresh box that home is your own `~/.claude`, so the skills are listed in every
+hook entries in its `settings.json`, Overlord's five skills (`ccrc-coordinator`, `ccrc-worker`, `ccrc-reviewer`,
+`ccrc-history` and `ccrc-linear`) and graphify's (the Overlord's `ccrc-overlord` is staged once on the box instead, in no home) — on a fresh box that home is your own `~/.claude`, so the skills are listed in every
 Claude Code session you start there, while the hook entries act only inside a `ccd` session's
 `cc-<id>` tmux session and exit at once anywhere else.
 
@@ -1114,8 +1114,8 @@ card says when GitHub last answered that box, or that it refused its sign-in, fr
 list already carries. Settings then has
 a further section, **Notifications**: the push bell for this browser (the same
 toggle as the fleet header's) and **Release notifications** — `on my channel`, `stable only` or `off`, written
-as the fleet intent's `notify` through `POST /api/updates/intent`. Settings then has a further section, **Stall watch**
-(stall-watch-settings W2), read and written through `/api/coord/stall-watch` by a poll of its own, once a minute and
+as the fleet intent's `notify` through `POST /api/updates/intent`. Settings' **Automation** section carries a
+**Stall watch** card (stall-watch-settings W2), read and written through `/api/coord/stall-watch` by a poll of its own, once a minute and
 whenever the page is shown again. It shows the watch's level now, what it does and where it comes from (following
 the fleet box's files, chosen here, or chosen but held back by the fleet box's kill switch or strict mail gate), the
 next step and what it waits on, and the notice counts for the last 48 h, sent and shadow, on runs only. Its two
@@ -1125,13 +1125,13 @@ each including the ones below it: `Off`, `Log only`, `Check silent workers`, `Al
 to 12 h in 30 min steps), which also times the pushes about a dialog left open. The checked option is the stored
 answer, never the tap. The server answers 409, with what the write would do, to any write that would turn something
 on, leave the further checks, or move the quiet time below what it was, and to every write
-while the fleet box's files cannot be read; the section opens one confirm sheet from that answer, and **Set**
+while the fleet box's files cannot be read; the card opens one confirm sheet from that answer, and **Set**
 re-sends the write with the server's key, so nothing is written until the operator has confirmed what the server
 will do. The choice is one row in `coord.db` and applies to the whole fleet. It never overrides
 `stall-watch-disabled`, `mail-disabled` or `mail-gate-strict`; a lost row, or a field of it that cannot be read,
 means the files and the built-in quiet time.
-A server without the route shows the section as not available. Settings then has a further section, **Temp root
-collector** (child-reclamation wave 10), read and written through `/api/coord/collect-lane` by a poll of its own. It
+A server without the route shows the card as not available. Automation also carries a **Temp root
+collector** card (child-reclamation wave 10), read and written through `/api/coord/collect-lane` by a poll of its own. It
 shows only what the server decided and counts nothing itself: the collector's state now (live, shadowed, stopped by
 the cleanup pause, safety-stopped, not running, or unknown fleet), what armed it (Settings, the fleet box's legacy
 file, both during the handoff, or neither), whether that file's retirement is recorded, and the would-collect and held
@@ -1782,7 +1782,7 @@ without it neither half of Overlord runs:
 | File | Owner | Read by | Missing ⇒ |
 |---|---|---|---|
 | `~/.ccrc/accounts.json` | **you** — Overlord seeds it once and never overwrites it on its own; `overlord account` edits it only when you run it | the server, at boot (`loadConfig` → `loadRoster`, `server/src/config.ts`) | the server **refuses to boot** (`RosterError`, naming the remedy) rather than run against a roster that is not the box's |
-| `~/.ccrc/accounts.sh` | **Overlord** — regenerated and replaced wholesale by every `overlord install` (and so every `ccrc update`), every roster change `overlord account` makes, and every agent deploy | `ccd` on **every invocation**; also the agent (its roster fingerprint, below), the statusline hook, the `ccrc-codex` launcher, `ccd-account-auth`, the usage, temp-dir, graph and history sweeps, the telemetry keepalive, `overlord account`, doctor, and every installer (`install-session-hooks.sh`, `install-coordinator-skill.sh`, the worker, reviewer, history and graphify skill installers) | `ccd` dies (`ccd: no account roster at …`) and every installer `exit 1`s |
+| `~/.ccrc/accounts.sh` | **Overlord** — regenerated and replaced wholesale by every `overlord install` (and so every `ccrc update`), every roster change `overlord account` makes, and every agent deploy | `ccd` on **every invocation**; also the agent (its roster fingerprint, below), the statusline hook, the `ccrc-codex` launcher, `ccd-account-auth`, the usage, temp-dir, graph and history sweeps, the telemetry keepalive, `overlord account`, doctor, and every installer (`install-session-hooks.sh`, `install-coordinator-skill.sh`, the worker, reviewer, history, linear and graphify skill installers) | `ccd` dies (`ccd: no account roster at …`) and every installer `exit 1`s |
 
 `accounts.sh` is a pure projection of `accounts.json` — `deploy/gen-accounts.mjs`
 produces it (`CCRC_ACCOUNTS`, `CCRC_HOME_ABLE`, `CCRC_MEASURED`,
@@ -3775,7 +3775,7 @@ The PWA is one installable page with a handful of **places**, each with its own 
 
 **Sign-in comes first for many controls below.** A control that takes the step-up or needs a signed-in operator works
 only on a box with the session gate armed ("The session gate: `CCRC_AUTH`", above); on the default, with the gate off,
-it answers `auth-off` and does nothing.
+it is refused and does nothing: `auth-off`, or `sign-in-unarmed` for a switch set Live.
 
 `/` is not a place of its own: it opens the Throne Room while an Overlord is designated and not switched off, and the
 Fleet otherwise. **Search** (the command palette) goes to any place, section or session by name.
@@ -3994,8 +3994,9 @@ step-up) and its runs.
 
 **Ending a programme** has two controls in the console. **End programme** on the archive sheet of its coordinator's
 session abandons every run and cleans up its workers (below). **Close and end the programme**, on a Waiting on you item
-that says a run could not be closed, opens the close-run sheet with **End it: its work is done** and **End it:
-abandoned**, behind the step-up. A coordinator can also propose its programme's end with evidence: the proposal reaches
+that says a run could not be closed, offered only when that run is the programme's last live one and its coordinator's
+session is gone, opens the close-run sheet with **End it: its work is done** and **End it:
+abandoned**; the server asks the step-up for either. A coordinator can also propose its programme's end with evidence: the proposal reaches
 Waiting on you as an item, and confirming it (behind the step-up) or keeping the programme open are server doors
 (`POST /api/items/:id/act` and `POST /api/items/:id/decline`) with no console button yet. Starting, pausing, resuming,
 reopening and handing over a programme are server doors only (`POST /api/programmes`,
@@ -4077,7 +4078,8 @@ git repository, a partial clone, no default branch, unreadable). A page renders 
 images, SVG and PDF (inline up to 4 MiB); an `.html` page runs in a sandbox, static until you choose **Run scripts**
 or **Load external**. Its head offers **Share**, **Export** (one file), **Page details** (with a choice of layout),
 **Reader mode**, history and **Changes since**, versions and the page on GitHub. Above 2 MiB a file is read in parts, up
-to 64 MiB: Markdown and text are shown in parts and an image is still shown, while an `.html` page or an SVG above
+to 64 MiB: Markdown and text are shown in parts and an image is still shown (one over 16384 pixels a side or 64
+megapixels is offered as **Download**), while an `.html` page or an SVG above
 2 MiB, or a PDF above 4 MiB, is offered as **Download**. A file above 64 MiB is not read at all, and the page says so.
 
 `?ref=<branch>` shows one branch, and a page that is not on the default branch opens on a branch that has it, saying
@@ -4726,7 +4728,8 @@ counts the sessions waiting for you). The feed holds every recorded
 event, not only mail — questions, finished turns, merges, run transitions, cap
 changes, update moves the control plane has leased and landing-queue notices,
 each with its own glyph, newest first. A record this device has not seen is
-marked on its row, and opening `/mail` marks them all seen (one watermark per
+marked on its row (an interrupt record, one per Escape, never is), and opening
+`/mail` marks them all seen (one watermark per
 device, in `localStorage`). Every session's own outstanding mail sits above the
 composer, one row above the task strip.
 Records land in the feed whether or not you were watching — only the *push*
