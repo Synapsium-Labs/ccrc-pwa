@@ -62,7 +62,15 @@ second, and the browser case reads it gone after the deadline.
 The mark's rule declares its ink and its ground, so the gate measures `var(--ink-primary) on var(--accent-tint)` for this
 rule itself, in every palette, at or above its floor ("measures every docs rule that sets a colour", the Docs chrome
 group). The same pair is the gate's existing row `.wi-act .wi-rec` (`var(--ink-primary) on var(--accent-tint)`, the Waiting
-on you band group). A mutant that paints the mark's ink in its own ground reds the gate (M24).
+on you band group). Measured at the tip: twelve rows, one a palette, from 6.71 (gruvbox dark) to 14.78 (github light), each
+over its floor of 4.5. A mutant that paints the mark's ink in its own ground reds the gate, every row at 1.00 (M24).
+
+The fade is a new `@keyframes`, and the gate keeps every one in its registry, `KEYFRAME_TROUGHS` in `pwa/design/audit.mjs`
+(outside the brief's bounds: the coordinator allowed the one row, 2026-12-04). The row is `docs.css docs-arrival-mark 1`. Its
+figure is the gate's own reading, not a chosen one: `keyframeTroughs()` (the gate's discovery, which takes the lowest opacity
+any stop sets) answered `{"file":"docs.css","name":"docs-arrival-mark","min":1}` for the sheet, because the stops fade the
+ground and set no opacity, and the gate's failure before the row named that key. Under reduced motion the animation is off
+and the tint stands until the mark is taken off. Deleting the row reds the gate (M25).
 
 ## The spec
 
@@ -76,4 +84,5 @@ Two dated amendments in `docs/superpowers/specs/2026-10-12-rich-docs-reader-and-
 - jsdom: the decision module 18 passed (18); the frame's arrival and the bridge's flash 10 passed (10); the plain view's act
   6 passed (6).
 - Chrome: the wave's browser file 19 cases.
-- Mutation rows: 24, every one measured red (the plan's §6).
+- The contrast gate 386 passed (386).
+- Mutation rows: 25, every one measured red (the plan's §6).

@@ -159,8 +159,12 @@ file, filtered to the one case.
 | M20 | the bridge drops an id outside the fragment grammar | the grammar check deleted | F | red: 1 failed, 9 passed |
 | M21 | the reopening flashes | the reopening's flash deleted | F | red: 1 failed, 9 passed |
 | M22 | under reduced motion the mark does not fade | the reduced-motion rule deleted | reduced-motion pin | red: 1 failed, 6 passed |
-| M23 | print never draws the mark | the mark rule out of its screen-only block | B | (re-measured below) |
-| M24 | the contrast gate measures the mark's own pair | the ink painted in the ground's own colour | gate | (re-measured below) |
+| M23 | print never draws the mark | the mark rule's block for all media, not screen only | B | red: 1 failed, 18 skipped (print read the tint, `rgb(223, 242, 229)`) |
+| M24 | the contrast gate measures the mark's own pair | the ink painted in the ground's own colour | gate | red: 5 failed, 381 passed (every palette's row at 1.00) |
+| M25 | the fade is a row in the gate's keyframe registry (`KEYFRAME_TROUGHS`, `pwa/design/audit.mjs`) | the row deleted | gate | red: 5 failed, 381 passed |
+
+M23 to M25 were measured on the tip with the registry row, where the gate is green (386 passed). Before the row, the gate was
+red on the unregistered keyframe, and on a print override's transparent ground until the rule became screen-only (T4).
 
 ## Deviations found
 
