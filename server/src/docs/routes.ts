@@ -16,7 +16,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type {
   DocPin, DocsFailureBody, DocsFolderAddResponse, DocsIndexOk, DocsFolderRemoveResponse, DocsFolderTreeResponse, DocsFoldersLabelsResponse,
   DocsFoldersPathsResponse, DocsHistoryResponse, DocsProjectsResponse, DocsRangeFrameResponse,
-  DocsRangePrepareResponse, DocsRefreshFetch, DocsRefSpec, DocsSectionsAsk, DocsTreeOk, DocsTreeResponse, DocsWhereResponse,
+  DocsRangePrepareResponse, DocsRefreshFetch, DocsRefSpec, DocsSectionsAsk, DocsTreeOk, DocsTreeResponse, DocsWhereOk,
+  DocsWhereResponse, DocSectionSlug,
 } from '../../../shared/docs.js';
 import {
   DOCS_SETTINGS_UNAVAILABLE, docsSettingsFromStored, docsSettingsMaskRefusal, docsSettingsUnreadableBody, parseDocsSettingsPut,
@@ -62,7 +63,7 @@ import {
 import type {
   DocsFetchRun, DocsFetcher, DocsFolderFrameRead, DocsFolderId, DocsFolderListRead, DocsFolderPrepareRead, DocsFolderReader,
   DocsFolderRegistry, DocsFolderShowRead, DocsFolderTreeRead, DocsIndexRead, DocsLogRead, DocsRangeFrameRead,
-  DocsProgrammeFacts, DocsRangePrepareRead, DocsReader, DocsShowRead, DocsSourceId, DocsTreeRead,
+  DocsProgrammeFacts, DocsRangePrepareRead, DocsReader, DocsShowRead, DocsSourceId, DocsTreeRead, DocsWhereRead,
 } from './ports.js';
 
 /** One value per fleet node (section 3.12). `primary` is the node every request reads: the API carries no node key,
@@ -326,6 +327,29 @@ export function readTree(reader: DocsReader, at: DocsNodeLanes, src: DocsSourceI
     (flight) => at.read.run(LISTING_JOB, flight, async () => believeTree(at, src, await reader.tree(src, ref, sections))));
 }
 
+/** A where read's answer: a micro-cache hit with its age, or the flight's run. */
+export type DocsWhereRun = { kind: 'cached'; answer: DocsWhereOk; ageMs: number } | DocsLaneRun<DocsWhereRead>;
+
+/**
+ * One where read (W88, spec 2026-12-02 section 2.2): a micro-cache hit (keyed with the project's generation, so a Refresh
+ * retires it) answers with no read; otherwise one flight per key books a listing-sized job on the read lane. The adapter
+ * has already believed the answer (`docsAnswerShape` and the echo), so it is not checked again, and only an ok answer
+ * fills the cache: a failure goes out as it came and is never kept, and neither is an answer that left a comparison
+ * unmeasured (`docsWhereCacheable`). The where route and the programme read (W96) both read through it.
+ */
+export async function readWhere(reader: DocsReader, at: DocsNodeLanes, src: DocsSourceId, section: DocSectionSlug,
+  path: string, signal: AbortSignal): Promise<DocsWhereRun> {
+  const gen = at.gens.current(docsProjectKey(src.node, src.project));
+  const key = docsWhereFlightKey(src.node, src.project, section, path, gen);
+  const hit = at.caches.where.get(key, at.nowMs());
+  if (hit !== undefined) return { kind: 'cached', answer: hit.answer, ageMs: hit.ageMs };
+  return at.flights.join(key, signal, (flight) => at.read.run(LISTING_JOB, flight, async () => {
+    const got = await reader.where(src, section, path);
+    if (got.ok && docsWhereCacheable(got.answer)) at.caches.where.set(key, got.answer, at.nowMs());
+    return got;
+  }));
+}
+
 /** One index read: join the index flight of (node, the node's CURRENT generation, the sections it asks for), whose starter
  *  books `LISTING_JOB` on the read lane; the answer is believed (and cached under the same sections word) once, inside the
  *  flight. The projects route and `readIndex` both read through it, each with the word it read once. */
@@ -532,11 +556,8 @@ export function registerDocsReadRoutes(app: FastifyInstance, readers: DocsNodes<
     return reply.send(body);
   });
 
-  // W88 (spec 2026-12-02 section 2.2): which branches carry one path. The parse refuses before any read; a micro-cache hit
-  // (keyed with the project's generation, so a Refresh retires it) answers with no read; otherwise one flight per key books a
-  // listing-sized job on the read lane. The adapter has already believed the answer (`docsAnswerShape` and the echo), so the
-  // route does not check it again, and only an ok answer fills the cache: a failure goes out as it came and is never kept, and
-  // neither is an answer that left a comparison unmeasured (`docsWhereCacheable`).
+  // W88 (spec 2026-12-02 section 2.2): which branches carry one path. The parse refuses before any read; the read is
+  // `readWhere`'s (its cache, flight and lane booking), which the programme read shares.
   app.get('/api/docs/:project/where', { exposeHeadRoute: false }, async (req, reply) => {
     const p = parseDocsProjectParam((req.params as DocsParams).project);
     if (!p.ok) return sendDocsFailure(reply, p);
@@ -544,18 +565,11 @@ export function registerDocsReadRoutes(app: FastifyInstance, readers: DocsNodes<
     if (!q.ok) return sendDocsFailure(reply, q);
     const { section, path } = q.req as WhereRequest;
     const src: DocsSourceId = { node, project: p.project };
-    const gen = at.gens.current(docsProjectKey(node, src.project));
-    const key = docsWhereFlightKey(node, src.project, section, path, gen);
-    const hit = at.caches.where.get(key, at.nowMs());
-    if (hit !== undefined) {
-      const cached: DocsWhereResponse = { ok: true, where: hit.answer, cacheAgeMs: hit.ageMs };
+    const run = await readWhere(reader, at, src, section, path, clientGone(reply));
+    if (run.kind === 'cached') {
+      const cached: DocsWhereResponse = { ok: true, where: run.answer, cacheAgeMs: run.ageMs };
       return reply.send(cached);
     }
-    const run = await at.flights.join(key, clientGone(reply), (flight) => at.read.run(LISTING_JOB, flight, async () => {
-      const got = await reader.where(src, section, path);
-      if (got.ok && docsWhereCacheable(got.answer)) at.caches.where.set(key, got.answer, at.nowMs());
-      return got;
-    }));
     if (run.kind !== 'ran') return notRan(reply, run);
     if (!run.value.ok) return sendDocsFailure(reply, run.value);
     const fresh: DocsWhereResponse = { ok: true, where: run.value.answer, cacheAgeMs: null };
