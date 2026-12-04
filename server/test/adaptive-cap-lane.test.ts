@@ -192,7 +192,7 @@ describe('adaptiveCapLane: one pass', () => {
   });
 
   it('a stall row whose run read fails, throws or finds no run makes stall-burst unmeasured, never a row with no session', () => {
-    const blindLines = (w: ReturnType<typeof vi.spyOn>): string[] =>
+    const blindLines = (w: { mock: { calls: unknown[][] } }): string[] =>
       w.mock.calls.map((c) => String(c[0])).filter((s) => s.startsWith('ccrc-server: run cap: unmeasured'));
     const answers: (() => ReturnType<CoordStore['run']>)[] = [
       () => ({ ok: false, kind: 'run-unreadable', detail: 'the runs table is damaged' }) as ReturnType<CoordStore['run']>,
