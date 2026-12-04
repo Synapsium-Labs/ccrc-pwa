@@ -349,6 +349,23 @@ coordinator's mutation runner. Every test runs through `ccrc test -- …`.
 - No file under `docs/superpowers/programs/` or `docs/superpowers/plans/` is edited except this plan (new) and the note (new).
 - Nothing names the approval files in prose.
 
+## Rulings (the coordinator's go, 2026-12-04)
+
+Questions 1 to 8 were ruled as recommended: (a) on 1, 2, 3, 4, 7 and 8; yes on 5 (10 egress refusals in a rolling hour across
+the egress doors, throttled asks not counted, the values starred for the operator in the note) and on 6 (the store's own
+unique key). Question 9: three numbers issued, defined below.
+
 ## Deviations found
 
-None yet. A deviation found in the build is reported to the coordinator as `D-TBD-<slug>`; I invent no number.
+- **D-9351** (ruling 1). The brief names `fetchTargetVerdict` among the checks the shadow ask door runs. It needs a seed's
+  resolved addresses, and a DNS lookup leaves the box, so in shadow every seed runs `fetchUrlVerdict` only (inside
+  `researchQuestionVerdict`) and the address half is not run; the row records each seed's address verdict as `unresolved`.
+  PR 4's fetcher is `fetchTargetVerdict`'s first caller.
+- **D-9352** (ruling 3). C91 and C93 name the blocklist and the public repositories as Settings rows the checks read, and no
+  pull request of §14 builds them. Until PR 6 builds both beside the budget, the facts reader answers each as a measured empty
+  list (nothing can set it, so empty is the truth), and `overlordOnly` stays empty until W4.
+- **D-9353** (ruling 7). C93's fleet-name check lists the git remotes' owners and repositories and the fleet box's host name,
+  which the server does not hold. The facts reader measures what the server holds now; PR 4 closes both gaps (an agent read,
+  behind the existing whitelist) before the fetcher sends anything.
+
+A deviation found in the build beyond these is reported to the coordinator as `D-TBD-<slug>`; I invent no number.

@@ -1,6 +1,6 @@
 // The research question's check on the way out (Overlord spec §3.9 C91; plan docs/superpowers/plans/2026-12-04-overlord-w2r-guards.md,
-// Task 7). Ring L1, context C5 (Coordination): pure, total, no I/O. The ask door (PR 3) is its first caller; nothing calls it at
-// this tip (`single-definition/research-callers.test.ts`).
+// Task 7). Ring L1, context C5 (Coordination): pure, total, no I/O. Its caller is the shadow ask's verdict (`researchAsk.ts`,
+// PR 3), behind the ask door (`single-definition/research-callers.test.ts`).
 //
 // IN ORDER. First the body's shape (`ask`, `fields`, `seeds` and nothing else, within Table 3.9c's caps): a breach answers
 // `malformed` with a closed reason, and the door answers its body-shape word, like any malformed body. Then the four checks,
@@ -54,8 +54,9 @@ function fieldOf(v: unknown): ResearchField | ResearchQuestionMalformed {
   return { name, type: 'choice', options: [...(options as string[])] };
 }
 
-/** The question's shape, or the reason it is malformed. */
-function questionOf(body: unknown): ResearchQuestion | ResearchQuestionMalformed {
+/** The question's shape, or the reason it is malformed. Exported for the shadow ask (PR 3), which reads the shape before the
+ *  throttle and runs the checks only past it. */
+export function questionOf(body: unknown): ResearchQuestion | ResearchQuestionMalformed {
   if (!isObject(body)) return 'not-an-object';
   if (Object.keys(body).some((k) => !QUESTION_KEYS.has(k))) return 'unknown-key';
   const { ask, fields, seeds = [] } = body;

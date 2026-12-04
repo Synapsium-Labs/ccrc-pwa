@@ -1,0 +1,82 @@
+// The research question's moves and the shadow ask's verdict (Overlord spec §3.9 C91, C95; plan
+// docs/superpowers/plans/2026-12-04-overlord-w2r-rows-switch.md, Tasks 1 and 6). Ring L1, context C5 (Coordination): pure,
+// total, no I/O, no clock.
+//
+// `researchMoveVerdict` reads the one table of moves (`RESEARCH_MOVES`, L0); the private store's mover asks it, and builds its
+// `WHERE state IN (…)` from the same table.
+//
+// `researchShadowAskVerdict` decides what the ask door records and answers in shadow, and does nothing: the body's shape first
+// (a malformed body is the door's `bad-request`, recorded nowhere and counted nowhere), then the egress throttle (a throttled ask
+// is recorded `refused` with `throttled`, runs no check and counts nothing), then every check of C91 and the seeds' URL rule
+// (`researchQuestionVerdict`). A refused check is recorded `refused` with its own word and counted as an egress refusal; a
+// passing question is recorded `recorded`. In every case the answer is `research-shadow` alone (ruling 4): a check's word is
+// never answered, so shadow is no oracle. No name is resolved (D-9351): the seeds' address half (`fetchTargetVerdict`) is not
+// asked, and the row records the seeds' addresses `unresolved`. The question is recorded with every part masked.
+import {
+  RESEARCH_ADDRESS_UNRESOLVED, RESEARCH_FAIL_CAUSES, RESEARCH_MOVES, RESEARCH_SHADOW, RESEARCH_THROTTLED, isResearchState,
+  type ResearchQuestion, type ResearchQuestionMalformed, type ResearchVerdicts,
+} from '../../../shared/research.js';
+import { questionOf, researchQuestionVerdict, type QuestionFacts } from './researchQuestion.js';
+
+export type ResearchMoveRefusal = 'unknown-state' | 'terminal' | 'not-a-move' | 'cause-missing' | 'cause-unknown' | 'cause-unexpected';
+export type ResearchMoveVerdict = { readonly ok: true } | { readonly ok: false; readonly why: ResearchMoveRefusal };
+
+const CAUSES: ReadonlySet<string> = new Set(RESEARCH_FAIL_CAUSES);
+
+/** Whether a question may move from `from` to `to` with `cause`: the move must be in `RESEARCH_MOVES`, and `failed` takes one
+ *  known cause while no other state takes any. A word this build does not know refuses. */
+export function researchMoveVerdict(from: string, to: string, cause: string | null): ResearchMoveVerdict {
+  if (!isResearchState(from) || !isResearchState(to)) return { ok: false, why: 'unknown-state' };
+  const moves = RESEARCH_MOVES[from];
+  if (moves.length === 0) return { ok: false, why: 'terminal' };
+  if (!moves.includes(to)) return { ok: false, why: 'not-a-move' };
+  if (to === 'failed') {
+    if (cause === null) return { ok: false, why: 'cause-missing' };
+    if (!CAUSES.has(cause)) return { ok: false, why: 'cause-unknown' };
+    return { ok: true };
+  }
+  if (cause !== null) return { ok: false, why: 'cause-unexpected' };
+  return { ok: true };
+}
+
+/** What the shadow ask reads: the checks' facts, whether the throttle stands, and the masker the recorded text passes. */
+export interface ShadowAskFacts {
+  readonly question: QuestionFacts;
+  readonly throttled: boolean;
+  readonly maskText: (text: string) => string;
+}
+
+export type ShadowAskVerdict =
+  | { readonly kind: 'malformed'; readonly reason: ResearchQuestionMalformed }
+  | {
+    readonly kind: 'record';
+    readonly state: 'recorded' | 'refused';
+    /** The question with every part masked: never a part in the clear. */
+    readonly question: ResearchQuestion;
+    readonly verdicts: ResearchVerdicts;
+    /** Whether the door counts an egress refusal: a refused check, never a throttled ask. */
+    readonly countsEgress: boolean;
+    readonly answer: typeof RESEARCH_SHADOW;
+  };
+
+const masked = (q: ResearchQuestion, mask: (t: string) => string): ResearchQuestion => ({
+  ask: mask(q.ask),
+  fields: q.fields.map((f) => (f.options === undefined ? { name: mask(f.name), type: f.type } : { name: mask(f.name), type: f.type, options: f.options.map(mask) })),
+  seeds: q.seeds.map(mask),
+});
+
+/** The shadow ask's verdict: what to record and what to answer (see the header). */
+export function researchShadowAskVerdict(body: unknown, f: ShadowAskFacts): ShadowAskVerdict {
+  const shape = questionOf(body);
+  if (typeof shape === 'string') return { kind: 'malformed', reason: shape };
+  const question = masked(shape, f.maskText);
+  const record = (state: 'recorded' | 'refused', verdicts: Omit<ResearchVerdicts, 'addresses'>, countsEgress: boolean): ShadowAskVerdict => ({
+    kind: 'record', state, question, verdicts: { ...verdicts, addresses: RESEARCH_ADDRESS_UNRESOLVED }, countsEgress, answer: RESEARCH_SHADOW,
+  });
+  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null }, false);
+  const v = researchQuestionVerdict(body, f.question);
+  if (v.verdict === 'malformed') return { kind: 'malformed', reason: v.reason };
+  if (v.verdict === 'ok') return record('recorded', { refused: null, seed: null }, false);
+  if (v.check === 'seed') return record('refused', { refused: 'seed', seed: { index: v.seed, reason: v.reason } }, true);
+  return record('refused', { refused: v.check, seed: null }, true);
+}

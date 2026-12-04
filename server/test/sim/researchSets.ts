@@ -9,6 +9,10 @@ import {
   type AddressModule, type FetchModule, type HistoryRequestModule, type NamesModule, type QuestionModule, type RecordModule, type RegistrableModule,
   type RoleModule, type RoleOfModule, type SandboxListModule, type SuffixTrapsModule,
 } from '../researchCases.js';
+import {
+  MOVE_CASES, RETENTION_CASES, SHADOW_ASK_CASES, THROTTLE_CASES,
+  type MoveModule, type RetentionModule, type ShadowAskModule, type ThrottleModule,
+} from '../researchLaneCases.js';
 import type { MutantSet, SuiteCase } from './mutate.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -308,7 +312,52 @@ export const ROLE_OF_SET = setOver<RoleOfModule>('server/src/roleOf.ts', ROLE_OF
     new: "  if (f.researchBody) return is('researcher');\n  if (f.designation === 'pending' || f.designation === 'live') return is('overlord');\n" },
 ]);
 
+// ── W2r PR 3 (plan docs/superpowers/plans/2026-12-04-overlord-w2r-rows-switch.md, Tasks 1, 3, 4 and 6) ────────────────────
+
+const RA = 'server/src/coord/researchAsk.ts';
+export const MOVE_SET = setOver<MoveModule>(RA, MOVE_CASES, [
+  { id: 'RA-MOVE-1 a move not in the table passes', ...drop("  if (!moves.includes(to)) return { ok: false, why: 'not-a-move' };") },
+  { id: 'RA-MOVE-2 a move out of a terminal state is not named terminal', ...drop("  if (moves.length === 0) return { ok: false, why: 'terminal' };") },
+  { id: 'RA-MOVE-3 failed without a cause', ...drop("    if (cause === null) return { ok: false, why: 'cause-missing' };") },
+  { id: 'RA-MOVE-4 a cause on another state', ...drop("  if (cause !== null) return { ok: false, why: 'cause-unexpected' };") },
+  { id: 'RA-MOVE-5 an unknown cause', ...drop("    if (!CAUSES.has(cause)) return { ok: false, why: 'cause-unknown' };") },
+  { id: 'RA-MOVE-6 an unknown state', ...drop("  if (!isResearchState(from) || !isResearchState(to)) return { ok: false, why: 'unknown-state' };") },
+]);
+
+export const SHADOW_ASK_SET = setOver<ShadowAskModule>(RA, SHADOW_ASK_CASES, [
+  { id: 'RA-ASK-1 the check\'s word answered', old: 'countsEgress, answer: RESEARCH_SHADOW,', new: 'countsEgress, answer: (verdicts.refused ?? RESEARCH_SHADOW) as typeof RESEARCH_SHADOW,' },
+  { id: 'RA-ASK-2 a refused check recorded as recorded', old: "  return record('refused', { refused: v.check, seed: null }, true);", new: "  return record('recorded', { refused: v.check, seed: null }, true);" },
+  { id: 'RA-ASK-3 the throttle skipped', ...drop("  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null }, false);") },
+  { id: 'RA-ASK-4 a throttled ask counted', old: '{ refused: RESEARCH_THROTTLED, seed: null }, false);', new: '{ refused: RESEARCH_THROTTLED, seed: null }, true);' },
+  { id: 'RA-ASK-5 a malformed body recorded', ...drop("  if (typeof shape === 'string') return { kind: 'malformed', reason: shape };") },
+  { id: 'RA-ASK-6 the question recorded unmasked', old: '  const question = masked(shape, f.maskText);', new: '  const question = shape;' },
+  { id: 'RA-ASK-7 a refused check not counted', old: "  return record('refused', { refused: v.check, seed: null }, true);", new: "  return record('refused', { refused: v.check, seed: null }, false);" },
+  { id: 'RA-ASK-8 the refused seed\'s index lost', old: "seed: { index: v.seed, reason: v.reason } }, true);", new: 'seed: null }, true);' },
+  { id: 'RA-ASK-9 the checks run before the throttle', old: "  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null }, false);\n  const v = researchQuestionVerdict(body, f.question);\n",
+    new: "  const v = researchQuestionVerdict(body, f.question);\n  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null }, false);\n" },
+]);
+
+const RT = 'server/src/coord/researchRetention.ts';
+export const RETENTION_SET = setOver<RetentionModule>(RT, RETENTION_CASES, [
+  { id: 'RA-RET-1 pages at the setting\'s age', old: '    pagesBefore: now - RESEARCH_BOUNDS.pageRetentionDays * DAY_MS,', new: '    pagesBefore: setting.ok ? now - setting.days * DAY_MS : now - RESEARCH_BOUNDS.pageRetentionDays * DAY_MS,' },
+  { id: 'RA-RET-2 questions deleted on an unreadable setting', old: 'setting.ok ? now - setting.days * DAY_MS : null,', new: 'setting.ok ? now - setting.days * DAY_MS : now - RESEARCH_BOUNDS.questionRetentionDays * DAY_MS,' },
+  { id: 'RA-RET-5 no page cutoff on an unreadable setting', old: '    pagesBefore: now - RESEARCH_BOUNDS.pageRetentionDays * DAY_MS,', new: '    pagesBefore: setting.ok ? now - RESEARCH_BOUNDS.pageRetentionDays * DAY_MS : 0,' },
+]);
+
+const ET = 'server/src/coord/egressThrottle.ts';
+export const THROTTLE_SET = setOver<ThrottleModule>(ET, THROTTLE_CASES, [
+  { id: 'RA-THR-1 past the cap, not at it', old: 'counted >= values.refusals', new: 'counted > values.refusals' },
+  { id: 'RA-THR-2 throttled asks counted', old: 'r.at > start && !r.throttled', new: 'r.at > start' },
+  { id: 'RA-THR-3 a fixed window', old: 'r.at > start && !r.throttled', new: 'r.at > Math.floor(now / values.windowMs) * values.windowMs && !r.throttled' },
+  { id: 'RA-THR-4 the window ignored', old: 'r.at > start && !r.throttled', new: '!r.throttled' },
+  { id: 'RA-THR-5 an unmeasured count passes', old: "  if (rows === 'unmeasured') return { throttled: true, why: 'unmeasured' };", new: "  if (rows === 'unmeasured') return { throttled: false };" },
+]);
+
 export const RESEARCH_MUTANT_SETS: Record<string, MutantSet<never>> = {
+  [`${RA}#researchMoveVerdict`]: MOVE_SET as MutantSet<never>,
+  [`${RA}#researchShadowAskVerdict`]: SHADOW_ASK_SET as MutantSet<never>,
+  [`${RT}#researchRetentionCutoffs`]: RETENTION_SET as MutantSet<never>,
+  [`${ET}#egressThrottleVerdict`]: THROTTLE_SET as MutantSet<never>,
   'server/src/roleOf.ts#roleOf': ROLE_OF_SET as MutantSet<never>,
   'shared/overlordHistory.ts#RESEARCH_PROJECT': HISTORY_REQUEST_SET as MutantSet<never>,
   [`${RQ}#researchQuestionVerdict`]: QUESTION_SET as MutantSet<never>,
