@@ -74,6 +74,12 @@ designation's doors already run (`overlordStartSteps.ts`), and arms a lane throu
 - Task 5's migration added a column that the consent store test's migration case counts, and I missed that suite at Task 5. The
   per-suite run before the push found it; the holder agreed the two-line fix.
 - The plan's floors rule was missed for the three small deciders of Tasks 6 and 10; Task 11 added their sets and floors.
+- Three text-reading guards the per-task runs did not cover went red, and were found only when a full local run and the census
+  directory ran before the push: the coordination word census (`mail-routes`) on four new words (`no-flag`, `no-act`,
+  `no-actor`, `not-recorded`, now in the start lane's word map); the writers census, where `failPending`'s write moved into
+  `failPendingInTx`; and `failPending`'s E4 mutant, whose text moved with it. Each holder agreed its fix.
+- The local full server run was stopped after about two hours (the wrapper estimates about 200 minutes here, and the full
+  suite is CI's); every file it had marked red was re-run alone, and all pass.
 
 ## Mutation rows (hand-measured, each reverted)
 

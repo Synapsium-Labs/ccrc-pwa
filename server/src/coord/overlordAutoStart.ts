@@ -84,8 +84,12 @@ export type LaneArmStartLaneVerdict =
  *  `consent-changed` refusal (`overlordAutoStartStore.ts#recordStartPassInTx`, never sent on the wire), and `no-flag`, Try again
  *  consumed with no tap standing (`overlordAutoStartStore.ts#consumeTryAgainUnderKeyInTx`). A verdict's `kind` or a writer's
  *  `why`, never a refusal sent on the wire: the coordination directory's kebab-token census admits them here. The shared rule's
- *  words (`baseline-missing`, `lane-gated`) are the lane-arm card's own. */
-const START_LANE_WORD_MAP = { 'not-ticked': true, 'mark-spent': true, 'consent-changed': true, 'no-flag': true } as const;
+ *  words (`baseline-missing`, `lane-gated`) are the lane-arm card's own. The pass's reasons for acting on nothing ride its
+ *  `acted.why` too: `no-act` (the verdict is no act, `autoStartActOf`), `no-actor` (the consent actor could not be minted) and
+ *  `not-recorded` (the intent write refused, `overlordStartPass.ts`). */
+const START_LANE_WORD_MAP = {
+  'not-ticked': true, 'mark-spent': true, 'consent-changed': true, 'no-flag': true, 'no-act': true, 'no-actor': true, 'not-recorded': true,
+} as const;
 const AUTOSTART_KEBABS: ReadonlySet<string> = new Set(
   [AUTOSTART_VERDICT_MAP, AUTOSTART_STOP_MAP, AUTOSTART_CAUSE_MAP, AUTOSTART_GATE_MAP].flatMap((m) => Object.keys(m)).filter((w) => w.includes('-')),
 );
