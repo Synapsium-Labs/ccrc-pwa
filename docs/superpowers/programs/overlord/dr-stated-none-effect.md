@@ -1,0 +1,89 @@
+# Overlord wave 327, delegated rulings PR 2 (the stated class `none` and the effect): notes for the ledger
+
+Run 4951 built `docs/superpowers/plans/2026-12-04-dr-stated-none-effect.md` (Tasks 1 to 7) as one pull request. A
+coordinator can now state the class `none` on a `decide` item it raises for the operator's preference, with the effect
+`pick-option`. Every item a coordinator raises can carry an `effect`, which the item door checks and stores in
+`operator_items.effect`. The catalogue has the `pick-option` row. The coordinator skill carries the O7 line of the
+delegated rulings spec, section 2.2. This note says what the go ruled, what was built, where the build departed from the
+plan, the mutation rows, and what the ledger should carry forward.
+
+This piece adds no dependence on the coding harness. The class and the effect are fields of a request body, checked by a
+server decider and stored in `coord.db`; the O7 line is skill text the coordinator already reads.
+
+## The go
+
+Q1 to Q10 were ruled as recommended. D-9354 to D-9357 were issued for the four departures and are defined in the plan's
+Deviations section. Migration 159 is provisional: #4232 lands its own 159 first, and this entry is renumbered at
+land-sync on the coordinator's word, keeping #4211's 157 and #4222's 158 undo lines in both rewinds.
+
+## What was built
+
+| Piece | Where |
+|---|---|
+| `STATED_NONE` and its text, beside the class map (D-9355); `StatedClass`, `STATED_CLASSES` and `isStatedClass` take `none`; `statedClassText` | `shared/overlord.ts` (L0) |
+| `classMembersOf`: `none` is the empty set, O1 to O8 is that class, every other stored word (`unclassed`, NULL, `unknown`) is `unknown`, never none | `shared/overlord.ts` (L0) |
+| The `pick-option` row: class none, an answer, compensable by the correction mail, rungs `FULL_ARMED`, ceiling `counted('answer')` | `shared/overlord.ts#OVERLORD_ACT_KIND_MAP` |
+| `ItemEffect`, `ITEM_EFFECTS`, `isItemEffect`, `readStoredEffect` (an unknown word reads `unknown`, never null), `PICK_OPTION` | `shared/overlord.ts` (L0) |
+| `readStatedEffect`: `bad-effect` for a word that is no item effect or a carrier; `effect-mismatch` for none without `pick-option`, `pick-option` with another class or none stated (D-9357), and `pick-option` on any item but `decide` (D-9356) | `server/src/coord/askClass.ts` (L1) |
+| Two refusal words, `bad-effect` and `effect-mismatch`, 400 each | `shared/refusal.ts#ASK_CLASS_REFUSALS` |
+| Migration 159 (provisional): `operator_items.effect TEXT`, no CHECK; the counts and both rewinds | `server/src/coord/schema.ts`, `coord-db.test.ts`, `limit-samples-store.test.ts`, `run-close-switch.test.ts` |
+| The raise writes the effect (the one writer, `raiseItemInTx`); `checkRaise` throws on a word that is no item effect; `ItemRow.effect` reads through `readStoredEffect` | `server/src/coord/ledgersStore.ts` |
+| The item door reads the effect after the class, before any write, in shadow as in live; the item view spreads `effect` when stored | `server/src/coord/ledgersRoutes.ts`, `shared/ledgers.ts` |
+| The console labels a `none` row `none · <its text>`; the counts line lists `none` after O8 | `pwa/src/ledgers/askClassWords.ts` |
+| The O7 line, verbatim and pinned once, and the sentence on `none`, in the decision procedure (D-9354); the release names "O1 to O8, or `none`" | `ccd/coordinator-skill/references/` |
+| The act catalogue's ceiling census counts `pick-option` in the `answer` group | `server/test/sim/actCatalogueSets.ts` |
+
+The ask release door is unchanged: `none` reaches it through `readStatedClass` and is stored by `CoordStore.declineAsk`,
+the one writer of `asks.releaseClass`. The ask's effect, `asks.releaseEffect`, is PR 9's. The Overlord's item reader
+(`overlordReaders.ts#markedItem`) passes `effect` through with the view's other words; it is a catalogue word, not
+coordinator text, so it is not marked.
+
+## Departures from the plan
+
+- **The plan's own text copied O7's class text** in its Goal line, which the ask list's one-home guard refuses. The Goal
+  was reworded; no list text is copied anywhere.
+- **`server/test/sim/actCatalogueSets.ts`** was not in the plan's file list. The act ceiling census pins each counted
+  group's kinds, so `pick-option` joins the `answer` group there. Claimed (9284) before the commit.
+- **`server/test/coord-db.test.ts`** pins the schema count and was not in the plan's file list. It is held by run 4498,
+  so it went in the same peer packet as the other held files, and the holder agreed to the exact hunks (see below).
+- **The console's old cases** used `none` as the example of an unknown word. They now use another word, and `none` has
+  cases of its own.
+
+## Peer packet
+
+Run 4498 holds `shared/ledgers.ts` (claim 9155), `server/src/coord/schema.ts` (9204), and `coord-db.test.ts`,
+`limit-samples-store.test.ts` and `run-close-switch.test.ts` (9253). One unified diff against `main` `74d111841a` went to
+its holder, who consented to the exact hunks on that base. The hunks were applied byte for byte. If `main` moves before
+this lands, the packet is refreshed with the actual next slot, pins and rewind range.
+
+## Mutation rows
+
+Decider and word rows run through `server/test/sim/mutate.ts#runMutants`, in `server/test/sim/askClassSets.ts`, by
+`ask-class.test.ts`. Every mutant is killed.
+
+| Set | Mutants |
+|---|---|
+| `askClass.ts#readStatedEffect` | AC-EFFECT-1 none without an effect passes; 2 a word that is no item effect passes; 3 a carrier is an item effect; 4 none takes any effect; 5 `pick-option` takes any class; 6 `pick-option` on any subject; 7 a null effect is an effect; 8 any stated class is none; 9 the effect is dropped |
+| `overlord.ts` words | W-1 to W-4 `classMembersOf` reads NULL, `unclassed`, absent or any other word as none; W-5 reads none as unknown; W-6 `isStatedClass` drops none; W-7 the stated list drops none; W-8 none has no text of its own; W-9 `readStoredEffect` folds an unknown word into null; W-10 reads NULL as unknown; W-11 `isItemEffect` admits a carrier; W-12 refuses a real effect |
+
+Wiring rows, one Edit-tool mutant each, the named suite run once, the file restored and compared byte for byte:
+
+| Mutant | Suite | Result |
+|---|---|---|
+| `raiseItemInTx` writes NULL for the effect always | `dr-stated-none-effect`, `ledgers-coordinator-routes` | red (5 failed) |
+| `checkRaise`'s effect check removed | `dr-stated-none-effect` | red (1 failed) |
+| the item door passes the effect through without `readStatedEffect` | `ledgers-coordinator-routes` | red (4 failed) |
+| the item door drops the effect from the raise input | `ledgers-coordinator-routes` | red (3 failed) |
+| the item view drops `effect` | `ledgers-coordinator-routes` | red (2 failed) |
+| `classLabel` falls back to the other words for `none` | `pwa/test/ask-class-words` | red (1 failed) |
+| `pick-option`'s classes set to `['O3']` | `overlord-act-catalogue`, `dr-stated-none-effect` | red (2 failed) |
+| `pick-option`'s reversibility set to `reversible` | `overlord-act-catalogue`, `dr-stated-none-effect` | red (2 failed) |
+| the O7 line deleted from the decision procedure | `coordinator-skill` | red (1 failed) |
+| the O7 line reworded by one word (costly to expensive) | `coordinator-skill` | red (1 failed) |
+
+## For the ledger
+
+- D-9354 to D-9357 are defined in the plan.
+- Migration 159 is provisional and is renumbered at land-sync on the coordinator's word (#4232 first).
+- PR 3's entrustable predicate reads `classMembersOf`, never the class column itself.
+- `none` on a switch item waits for PR 12's `set-lane`; the ask's effect waits for PR 9.
