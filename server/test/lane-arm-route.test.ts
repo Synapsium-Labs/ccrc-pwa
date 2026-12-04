@@ -155,6 +155,8 @@ describe('GET/POST /api/coord/lane-arm (D-8274)', () => {
       lane: 'kit-gateway', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
     }, {
       lane: 'kit-gateway-oauth', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
+    }, {
+      lane: 'cap-adaptive', stored: 'shadow', detail: null, live: false, updatedAt: 0, imported: null, marker: null,
     }], quizBaseline: { baseline: { state: 'not-yet' }, pending: { ok: true, runs: [] }, unattended: { state: 'none' } } });
   });
 

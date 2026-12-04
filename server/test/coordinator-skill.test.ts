@@ -2810,8 +2810,9 @@ describe('the coordinator learns the project boundary (cross-repo wave 2, spec ย
     const para = flat(caps.slice(start, caps.indexOf('\n\n**', start + 1)));
 
     const concurrency = capRefusalFields('cap-concurrency');
-    expect(concurrency, 'cap-concurrency no longer carries limit and running')
-      .toEqual(['limit', 'running']);
+    // Collaboration spec ยง5.3: the adaptive cap adds `source` and `signals`, spelled only when the effective cap set the limit.
+    expect(concurrency, 'cap-concurrency no longer carries limit, running, and the adaptive cap\'s source and signals')
+      .toEqual(['limit', 'running', 'signals', 'source']);
     for (const field of concurrency!) {
       expect(para, `the caps paragraph never names cap-concurrency's \`${field}\``)
         .toContain(`\`${field}\``);

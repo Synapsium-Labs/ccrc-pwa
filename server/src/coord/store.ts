@@ -100,7 +100,8 @@ import type { Invitation } from './peerBound.js';
 import type { KeyedMail } from './mailKey.js';
 import { urgentSenderVerdict, type UrgentFacts, type UrgentRole, type UrgentRunIds, type UrgentVerdict } from './urgentMail.js';
 import type { ChildMark } from '../../../shared/api.js';
-import type { CapMode } from '../../../shared/runCap.js';
+import { isCapAdaptiveMove, isCapSignal, type CapMode, type CapSignal } from '../../../shared/runCap.js';
+import type { AdaptiveCapRead, AdaptiveState } from './adaptiveCap.js';
 import type { ClosePrFacts } from '../prstate.js';
 import { liftReviewCapByCoordinator, raiseReviewCapAsk, reviewCapGate, reviewCapStatesOf, type CoordLiftResult, type ReviewCapState } from './reviewCapStore.js';
 import { lifecycleLaneRowsSince, type LifecycleLaneRow } from './lifecycleLaneRows.js';
@@ -6696,6 +6697,60 @@ export class CoordStore {
        ORDER BY admissionWaitSince, id`,
     ).all() as { runId: number; program: string; claimedBy: string; since: number; lastRefusedAt: number; state: string }[];
     return rows.map((r) => ({ runId: r.runId, program: r.program, claimedBy: r.claimedBy, since: r.since, lastRefusedAt: r.lastRefusedAt, sendBack: r.state !== 'planned' }));
+  }
+
+  /** The adaptive cap's demand (collaboration spec 2026-12-01 §5.2): whether any run still waits on the cap, stamped and
+   *  parked in an idle state, woken or not (a woken coordinator that has not dispatched yet still waits). Wider than
+   *  `admissionWaiters`, which leaves out a run already woken. Read by `adaptiveCapLane.ts` alone. */
+  admissionDemand(): boolean {
+    return this.db.prepare(
+      `SELECT 1 AS one FROM runs WHERE admissionWaitSince IS NOT NULL AND state IN ${IDLE_RUN_STATES_SQL} LIMIT 1`,
+    ).get() !== undefined;
+  }
+
+  // ── the adaptive cap's row (collaboration spec 2026-12-01 §5.3) ───────────
+
+  /** `adaptive_cap_state`, read: the one row, `absent` (the cap has never moved: it is at the ceiling), or `unreadable`
+   *  with a detail, never a throw. A row holding a value its writer never writes (a count below 1, a move or signal word
+   *  this build does not know) is `unreadable`, and its reader (`adaptiveCap.ts#adaptiveInForce`) answers the ceiling. */
+  adaptiveCapRead(): AdaptiveCapRead {
+    try {
+      const r = this.db.prepare(
+        'SELECT effective, ceiling, movedAt, move, signals, lastLowerAt, lastRaiseAt FROM adaptive_cap_state WHERE id = 1',
+      ).get() as Record<string, unknown> | undefined;
+      if (r === undefined) return { kind: 'absent' };
+      const int = (v: unknown, min: number): number | null => {
+        const n = typeof v === 'number' || typeof v === 'bigint' ? Number(v) : NaN;
+        return Number.isSafeInteger(n) && n >= min ? n : null;
+      };
+      const stamp = (v: unknown): number | null | undefined => (v === null ? null : int(v, 0) ?? undefined);
+      const effective = int(r['effective'], 1);
+      const ceiling = int(r['ceiling'], 1);
+      const movedAt = int(r['movedAt'], 0);
+      const lastLowerAt = stamp(r['lastLowerAt']);
+      const lastRaiseAt = stamp(r['lastRaiseAt']);
+      const move = r['move'];
+      const text = r['signals'];
+      const words: unknown[] | null = typeof text === 'string' ? (text === '' ? [] : text.split(',')) : null;
+      if (effective === null || ceiling === null || movedAt === null || lastLowerAt === undefined || lastRaiseAt === undefined
+        || !isCapAdaptiveMove(move) || words === null || !words.every(isCapSignal)) {
+        return { kind: 'unreadable', detail: 'adaptive_cap_state holds a value its writer never writes' };
+      }
+      return { kind: 'row', row: { effective, ceiling, movedAt, move, signals: words as CapSignal[], lastLowerAt, lastRaiseAt } };
+    } catch (err) {
+      return { kind: 'unreadable', detail: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** THE ONE WRITER of `adaptive_cap_state`: an upsert of the one row, in one statement. Its one caller is the adaptive
+   *  cap lane (`adaptiveCapLane.ts`), on a move only; `single-definition` pins both. */
+  setAdaptiveCap(row: AdaptiveState): void {
+    this.db.prepare(
+      'INSERT INTO adaptive_cap_state (id, effective, ceiling, movedAt, move, signals, lastLowerAt, lastRaiseAt) '
+      + 'VALUES (1, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET effective = excluded.effective, '
+      + 'ceiling = excluded.ceiling, movedAt = excluded.movedAt, move = excluded.move, signals = excluded.signals, '
+      + 'lastLowerAt = excluded.lastLowerAt, lastRaiseAt = excluded.lastRaiseAt',
+    ).run(row.effective, row.ceiling, row.movedAt, row.move, row.signals.join(','), row.lastLowerAt, row.lastRaiseAt);
   }
 
   // ── the automatic roll's setting (D-7453) ─────────────────────────────────
