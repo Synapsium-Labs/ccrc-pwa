@@ -69,7 +69,8 @@ export interface BoardInputs {
   readonly timers: BoardRead<readonly BoardTimerIn[]>;
 }
 
-const untrusted = (source: BoardTextSource, text: string): UntrustedText => ({ trust: 'untrusted', source, text });
+/** THE ONE MARK of text a session wrote: the board's parts, and the Overlord's reader doors' answers (`overlordReaders.ts`). */
+export const untrusted = (source: BoardTextSource, text: string): UntrustedText => ({ trust: 'untrusted', source, text });
 const unmeasured = (reason: BoardUnmeasured): { readonly state: 'unmeasured'; readonly reason: BoardUnmeasured } => ({ state: 'unmeasured', reason });
 /** A part from one read: its fields when measured, the read's reason otherwise. */
 function partOf<T, P extends object>(read: BoardRead<T>, f: (v: T) => P): Measured<P> {

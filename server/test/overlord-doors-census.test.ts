@@ -31,9 +31,11 @@ const SEQUENCE_ROUTES = 'server/src/coord/overlordSequenceRoutes.ts';
 const BOARD_ROUTES = 'server/src/coord/overlordBoardRoutes.ts';
 // The Overlord's act read and its Seen door (Overlord W2, act reads A): a routes file of its own; the Seen door is an operator row, the read a NOT_OVERLORD_DOORS entry.
 const ACT_ROUTES = 'server/src/coord/overlordActRoutes.ts';
-const FILES = [OVERLORD_ROUTES, CONTINUITY_ROUTES, LEDGERS_ROUTES, NAME_LIST_ROUTES, LINKING_ROUTES, INBOX_ROUTES, HISTORY_ROUTES, SEQUENCE_ROUTES, BOARD_ROUTES, ACT_ROUTES] as const;
+// The Overlord's five reader doors (W2r PR 1, C94): a routes file of their own.
+const READER_ROUTES = 'server/src/coord/overlordReaderRoutes.ts';
+const FILES = [OVERLORD_ROUTES, CONTINUITY_ROUTES, LEDGERS_ROUTES, NAME_LIST_ROUTES, LINKING_ROUTES, INBOX_ROUTES, HISTORY_ROUTES, SEQUENCE_ROUTES, BOARD_ROUTES, ACT_ROUTES, READER_ROUTES] as const;
 /** Table 11.1d's server words (the later waves' words join here when their pieces land). */
-const SERVER_WORDS = ['continuity-v1', 'timers-v1', 'overlord-v1'];
+const SERVER_WORDS = ['continuity-v1', 'timers-v1', 'overlord-v1', 'overlord-readers-v1'];
 const VERBS = new Set(['get', 'post', 'put', 'delete']);
 
 /** Every literal `app.<verb>('<path>'` registration of a source text, as `METHOD path`. */
@@ -66,7 +68,7 @@ describe('the door table against the routes files', () => {
       expect(regs[r.file], key).toContain(rowRegistration(r));
     }
   });
-  for (const f of [OVERLORD_ROUTES, CONTINUITY_ROUTES, NAME_LIST_ROUTES, INBOX_ROUTES, HISTORY_ROUTES, SEQUENCE_ROUTES, BOARD_ROUTES, ACT_ROUTES]) {
+  for (const f of [OVERLORD_ROUTES, CONTINUITY_ROUTES, NAME_LIST_ROUTES, INBOX_ROUTES, HISTORY_ROUTES, SEQUENCE_ROUTES, BOARD_ROUTES, ACT_ROUTES, READER_ROUTES]) {
     it(`${f}: every registration has a row or a NOT_OVERLORD_DOORS entry`, () => {
       expect(unaccounted(f, regs[f]!)).toEqual([]);
     });
@@ -82,7 +84,7 @@ describe('the door table against the routes files', () => {
     }
   });
   it('CONTROL: a planted registration with no row or entry is found, in each exhaustively scanned file', () => {
-    for (const f of [OVERLORD_ROUTES, CONTINUITY_ROUTES, NAME_LIST_ROUTES, INBOX_ROUTES, HISTORY_ROUTES, SEQUENCE_ROUTES, BOARD_ROUTES, ACT_ROUTES]) {
+    for (const f of [OVERLORD_ROUTES, CONTINUITY_ROUTES, NAME_LIST_ROUTES, INBOX_ROUTES, HISTORY_ROUTES, SEQUENCE_ROUTES, BOARD_ROUTES, ACT_ROUTES, READER_ROUTES]) {
       const planted = `${sourceOf(f)}\napp.post('/api/planted/door', async () => 1);\n`;
       expect(unaccounted(f, registrationsOf(planted, f)), f).toEqual(['POST /api/planted/door']);
     }
@@ -147,6 +149,8 @@ describe('the table itself', () => {
       'sequence',
       // The Overlord's board (W1, PR B2): not fenced, its row not a write (slug history-and-board-reads-attributed-not-proven).
       'board',
+      // The reader doors (W2r PR 1, C94): not fenced, their rows not writes.
+      'docs', 'item', 'programme-story', 'landing', 'feed',
       // The timer doors (W1, the Overlord's timers): every other session keeps W1a's path.
       'timer-set', 'timer-list', 'timer-cancel',
     ]);

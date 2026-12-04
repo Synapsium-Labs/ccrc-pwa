@@ -95,6 +95,9 @@ export const READ_CEILINGS: Readonly<Record<ReadDoor, { readonly perHour: number
   // W2 request ids B: a mail fetch's quote reads, one per cited message. Recorded for the count only: the fetch never refuses on
   // it, since a quote it could not read is an unmeasured line, never a failed fetch.
   'mail-quote': { perHour: 240 },
+  // W2r PR 1, the reader doors (C94; plan 2026-12-03-overlord-reader-doors.md, ceilings ruled by call 3110): the board's and
+  // history's scale; an item is small and read one by one from a list of ids, as the inbox's; the feed answers a page.
+  docs: { perHour: 120 }, item: { perHour: 240 }, 'programme-story': { perHour: 120 }, landing: { perHour: 120 }, feed: { perHour: 60 },
 };
 
 /** A path id: a positive safe integer, no sign, no leading zero. A refusal's detail never echoes the input. */

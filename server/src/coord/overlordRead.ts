@@ -40,7 +40,10 @@ export interface OverlordReadDeps {
 /** A refusal's own closed fields: named keys only. The runner picks each by name, so a value built elsewhere that also
  *  carries `ok`, `error` or `detail` cannot override the answer's own (review 3730 F6, review 3749 F4: the type alone held only
  *  fresh literals). A door that needs another field names it here and in the runner's pick. */
-export type ReadRefusalExtra = { readonly cause?: string; readonly refusal?: string };
+export type ReadRefusalExtra = { readonly cause?: string; readonly refusal?: string;
+  /** The landing reader door's refusal: the landing read's own remedy word (`replay`, `restart` or `repair`), as `GET /api/landing`
+   *  answers it (W2r PR 1). */
+  readonly recovery?: string };
 /** What a door's compose answers: rows to send, another 200 that hands no session text (the history door's `busy`,
  *  `deadline` and the rest: a line with its outcome word, never a served line, ruled R8), or a refusal word with its
  *  detail or its own closed fields (`extra`, each picked by name after `detail`); either way its line's scope, count and outcome. */
@@ -118,6 +121,7 @@ export function runOverlordRead(deps: OverlordReadDeps): (req: FastifyRequest, r
     if (composed.kind === 'rows' || composed.kind === 'answer') return reply.code(200).send(composed.body);
     const x = composed.extra;
     return refuseRoute(reply, composed.word, { ...(composed.detail === undefined ? {} : { detail: composed.detail }),
-      ...(x?.cause === undefined ? {} : { cause: x.cause }), ...(x?.refusal === undefined ? {} : { refusal: x.refusal }) });
+      ...(x?.cause === undefined ? {} : { cause: x.cause }), ...(x?.refusal === undefined ? {} : { refusal: x.refusal }),
+      ...(x?.recovery === undefined ? {} : { recovery: x.recovery }) });
   };
 }

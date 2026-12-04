@@ -311,6 +311,13 @@ describe('the closed route table', () => {
     [['overlord', 'sequence', '--after', '7'], 'GET', '/api/overlord/sequence'],
     // The Overlord's board (Overlord W1, PR B2): no keys of its own, the pane's pair in the query.
     [['overlord', 'board'], 'GET', '/api/overlord/board'],
+    // The Overlord's reader doors (Overlord W2r PR 1, C94): the documents read's body gets the pane's pair last; the four GETs
+    // carry it in the query, as the board.
+    [['overlord', 'docs', '--json', '-'], 'POST', '/api/overlord/docs'],
+    [['overlord', 'item', '12'], 'GET', '/api/overlord/items/12'],
+    [['overlord', 'story', 'prog-a'], 'GET', '/api/overlord/programmes/prog-a/story'],
+    [['overlord', 'landing', '--project', 'project-a'], 'GET', '/api/overlord/landing'],
+    [['overlord', 'feed'], 'GET', '/api/overlord/feed'],
     // The Overlord's act read (Overlord W2 act reads A): the programme slug in the query, answered to the box token.
     [['acts', 'list', '--programme', 'prog-a'], 'GET', '/api/acts'],
     // The coordinator's comment doors (section comments SC3): each derives the pane's pair, so each runs in a pane.
@@ -401,7 +408,9 @@ describe('the closed route table', () => {
     // coordinator's side).
     // One hundred and fifteen with `kit.route` (Kit W3 PR B, the hand run's kit read).
     // One hundred and seventeen with `gateway.tools` and `gateway.call` (Kit W4, Task 11, the credential gateway's rows).
-    expect(keys).toHaveLength(117);
+    // One hundred and twenty-two with `overlord.docs`, `overlord.item`, `overlord.story`, `overlord.landing` and `overlord.feed`
+    // (Overlord W2r PR 1, the reader doors, C94).
+    expect(keys).toHaveLength(122);
   });
 
   it('states the row count in prose as the number the table actually holds', () => {
@@ -418,6 +427,8 @@ describe('the closed route table', () => {
       56: 'fifty-six', 57: 'fifty-seven', 58: 'fifty-eight', 59: 'fifty-nine', 60: 'sixty', 61: 'sixty-one', 62: 'sixty-two', 63: 'sixty-three', 64: 'sixty-four', 65: 'sixty-five', 66: 'sixty-six', 67: 'sixty-seven', 68: 'sixty-eight', 69: 'sixty-nine', 70: 'seventy', 71: 'seventy-one', 72: 'seventy-two', 73: 'seventy-three', 74: 'seventy-four', 75: 'seventy-five', 76: 'seventy-six', 77: 'seventy-seven', 78: 'seventy-eight',
       79: 'seventy-nine', 80: 'eighty', 81: 'eighty-one', 82: 'eighty-two', 83: 'eighty-three', 84: 'eighty-four', 85: 'eighty-five', 86: 'eighty-six', 87: 'eighty-seven', 88: 'eighty-eight', 89: 'eighty-nine', 90: 'ninety', 91: 'ninety-one', 92: 'ninety-two', 93: 'ninety-three', 94: 'ninety-four', 95: 'ninety-five', 96: 'ninety-six', 97: 'ninety-seven', 98: 'ninety-eight', 99: 'ninety-nine', 100: 'one-hundred', 101: 'one-hundred-and-one', 102: 'one-hundred-and-two', 103: 'one-hundred-and-three', 104: 'one-hundred-and-four', 105: 'one-hundred-and-five', 106: 'one-hundred-and-six', 107: 'one-hundred-and-seven', 108: 'one-hundred-and-eight', 109: 'one-hundred-and-nine', 110: 'one-hundred-and-ten', 111: 'one-hundred-and-eleven', 112: 'one-hundred-and-twelve', 113: 'one-hundred-and-thirteen',
       114: 'one-hundred-and-fourteen', 115: 'one-hundred-and-fifteen', 116: 'one-hundred-and-sixteen', 117: 'one-hundred-and-seventeen',
+      118: 'one-hundred-and-eighteen', 119: 'one-hundred-and-nineteen', 120: 'one-hundred-and-twenty', 121: 'one-hundred-and-twenty-one',
+      122: 'one-hundred-and-twenty-two',
     };
     const want = WORDS[n];
     expect(want, `the ROUTES table outgrew this test's word list at ${n}`).toBeDefined();
@@ -625,6 +636,8 @@ describe('the four claimant rows send the question door family, and refuse local
       ['timer', 'set', '2h', 'check the checks'], ['timer', 'list'], ['timer', 'cancel', '12'],
       ['overlord', 'inbox'], ['overlord', 'messages', '12'], ['overlord', 'acknowledge', '12'], ['overlord', 'history', 'search', '--all', 'deploy'],
       ['overlord', 'sequence', '--after', '7', '--limit', '50'], ['overlord', 'board'],
+      ['overlord', 'docs', '--json', '-'], ['overlord', 'item', '7'], ['overlord', 'story', 'prog-a'],
+      ['overlord', 'landing', '--project', 'project-a', '--pr', '12'], ['overlord', 'feed', '--program', 'prog-a', '--limit', '20'],
       ['sessions', 'probe', 'lane-a-project-a'], ['probe', 'answer', '--json', '-'],
       ['programme', 'remaining', 'prog-a', '--json', '-'],
       ['programme', 'outcome', 'prog-a', '--json', '-'],
@@ -2516,6 +2529,72 @@ describe('the Overlord board row: no keys, the pane\'s pair in the query (Overlo
   it('a pane with no identity is refused, nothing sent', async () => {
     const r = await run(['overlord', 'board'], undefined, { TMUX_PANE: undefined, TMUX: undefined });
     expect(r.status).not.toBe(0);
+    expect(seen).toEqual([]);
+  });
+});
+
+describe('the Overlord reader rows: the pane\'s pair in the query, the documents read\'s pair last in its body (W2r PR 1, C94)', () => {
+  const pane = { TMUX_PANE: '%7' };
+  const errorOf = (r: Run): string => (JSON.parse(r.stdout) as { error: string }).error;
+
+  it('the rows: one POST with no id, a GET by item id, a GET by programme slug, two GETs with their own query keys', () => {
+    const rows = Object.fromEntries(clientRoutes().filter((x) => ['overlord.docs', 'overlord.item', 'overlord.story', 'overlord.landing', 'overlord.feed'].includes(x.key))
+      .map((r) => [r.key, [r.method, r.path, r.needsId, r.query]]));
+    expect(rows).toEqual({
+      'overlord.docs': ['POST', '/api/overlord/docs', false, []],
+      'overlord.item': ['GET', '/api/overlord/items/{id}', true, []],
+      'overlord.story': ['GET', '/api/overlord/programmes/{id}/story', true, []],
+      'overlord.landing': ['GET', '/api/overlord/landing', false, ['project', 'pr']],
+      'overlord.feed': ['GET', '/api/overlord/feed', false, ['program', 'limit']],
+    });
+  });
+
+  it('the four GETs: the pane\'s pair in the query after the declared keys, the token off argv, no body', async () => {
+    plantPane('demo-ws', 'uuid-7');
+    const pair = 'byId=demo-ws&byUuid=uuid-7';
+    for (const [a, url] of [
+      [['overlord', 'item', '12'], `/api/overlord/items/12?${pair}`],
+      [['overlord', 'story', 'prog-a'], `/api/overlord/programmes/prog-a/story?${pair}`],
+      [['overlord', 'landing', '--project', 'project-a', '--pr', '12'], `/api/overlord/landing?project=project-a&pr=12&${pair}`],
+      [['overlord', 'feed', '--program', 'prog-a', '--limit', '20'], `/api/overlord/feed?program=prog-a&limit=20&${pair}`],
+      [['overlord', 'feed'], `/api/overlord/feed?${pair}`],
+    ] as const) {
+      seen = [];
+      const r = await run([...a], undefined, pane);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect([seen[0]!.method, seen[0]!.url, seen[0]!.auth, seen[0]!.body], a.join(' ')).toEqual(['GET', url, TOKEN, '']);
+    }
+  });
+
+  it('the documents read: the caller\'s request with the pane\'s pair appended last', async () => {
+    plantPane('demo-ws', 'uuid-7');
+    const r = await run(['overlord', 'docs', '--json', '-'], '{"view":"tree","project":"project-a"}', pane);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect([seen[0]!.method, seen[0]!.url]).toEqual(['POST', '/api/overlord/docs']);
+    const body = JSON.parse(seen[0]!.body) as Record<string, string>;
+    expect(Object.entries(body)).toEqual([['view', 'tree'], ['project', 'project-a'], ['byId', 'demo-ws'], ['byUuid', 'uuid-7']]);
+  });
+
+  it('a typed identity, an undeclared flag, a bad item id, a body naming the pair or no body is refused, unsent', async () => {
+    plantPane('demo-ws', 'uuid-7');
+    for (const a of [['overlord', 'feed', '--byId', 'x'], ['overlord', 'landing', '--project', 'project-a', '--byUuid', 'x'], ['overlord', 'item', '12', '--project', 'project-a']]) {
+      const r = await run(a, undefined, pane);
+      expect([r.status, errorOf(r)], a.join(' ')).toEqual([2, 'unknown-query']);
+    }
+    const bad = await run(['overlord', 'item', 'abc'], undefined, pane);
+    expect([errorOf(bad), (JSON.parse(bad.stdout) as { detail: string }).detail]).toEqual(['bad-id', 'the item id is not a positive number']);
+    expect(errorOf(await run(['overlord', 'messages', 'abc'], undefined, pane))).toBe('bad-id');
+    expect(errorOf(await run(['overlord', 'docs', '--json', '-'], '{"view":"projects","byId":"other"}', pane))).toBe('bad-body');
+    expect(errorOf(await run(['overlord', 'docs', '--json', '-'], '{"view":"projects", "byUuid" : "u"}', pane))).toBe('bad-body');
+    expect(errorOf(await run(['overlord', 'docs'], undefined, pane))).toBe('no-body');
+    expect(seen).toEqual([]);
+  });
+
+  it('a pane with no identity is refused, nothing sent', async () => {
+    for (const a of [['overlord', 'item', '12'], ['overlord', 'feed']]) {
+      const r = await run(a, undefined, { TMUX_PANE: undefined, TMUX: undefined });
+      expect(r.status, a.join(' ')).not.toBe(0);
+    }
     expect(seen).toEqual([]);
   });
 });

@@ -1244,6 +1244,15 @@ export function docsBusyBody(lane: DocsLaneName): DocsFailureBody {
 }
 
 /**
+ * A read the Overlord's documents door could not make at all (Overlord W2r PR 1, C94): no Docs reader on the primary node, or an
+ * index its read folded to one failure. The reader's own catch-all word, with the door's detail; decided here so the L4 adapter
+ * (`routes.ts#overlordDocsReadOver`) quotes no failure word. A fresh object every call.
+ */
+export function docsUnreadBody(detail: string): DocsFailureBody {
+  return { ok: false, failure: 'unknown-failure', detail };
+}
+
+/**
  * The 403 body for a refused provenance verdict (section 3.7, section 3.8): `{why}`, plus `site` only when the
  * verdict carries one (a `site` refusal). Never a `verdict` key, so it can never raise the PWA's login overlay.
  */
