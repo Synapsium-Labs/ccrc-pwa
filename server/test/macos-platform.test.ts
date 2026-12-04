@@ -24,7 +24,7 @@ import { execFileSync, spawnSync } from 'node:child_process'; import { randomByt
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, linkSync, symlinkSync, chmodSync, readdirSync, lstatSync, existsSync, readlinkSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { CCD, ccdSource, stripCcrcKnobs } from './ccdWsHelpers.js'; import { mkTmp } from './tmpHelpers.js';
+import { CCD, ccdSource, stripCcrcKnobs, touchAtSh } from './ccdWsHelpers.js'; import { mkTmp } from './tmpHelpers.js';
 import { itLinux } from './platformFixtures.js';
 
 const IS_DARWIN = process.platform === 'darwin';
@@ -379,6 +379,48 @@ describe('no call site outside the platform block runs a GNU-only command bare',
       expect(hits, `ccd/${name} runs a GNU-only command outside the platform block — route it through the _plat_ shim (or an explicit template, for a file that cannot source the block)`).toEqual([]);
     });
   }
+
+  // D-9359. The corpus above scans ccd only, so a test's own shell text was never asked. BSD touch refuses GNU's
+  // date flag (`out of range or illegal time specification`), and the setup it was meant to do silently does not
+  // happen on a Mac: 13 sites in six files. A stamp's mtime is set through `touchAtSh` (ccdWsHelpers.ts), whose
+  // `touch -t` both touches read. Whole-line `//` comments are not executable, so they are not scanned; the pattern
+  // below never spells the flag after the word itself, so this file does not match its own guard.
+  it('no test sets an mtime with touch\'s GNU-only date flag (D-9359)', () => {
+    const testRoot = path.resolve(__dirname);
+    const gnuTouch = /\btouch\s+(?:-d\b|--date\b)/;
+    const hits: string[] = [];
+    const files = (readdirSync(testRoot, { recursive: true }) as string[])
+      .filter((f) => f.endsWith('.ts') && !f.split(path.sep).includes('node_modules'))
+      .sort();
+    for (const rel of files) {
+      readFileSync(path.join(testRoot, rel), 'utf8').split('\n').forEach((line, i) => {
+        if (/^\s*\/\//.test(line)) return;
+        if (gnuTouch.test(line)) hits.push(`server/test/${rel}:${i + 1}: ${line.trim()}`);
+      });
+    }
+    expect(files.length, 'the walk of server/test found no .ts file: the guard would be silently green').toBeGreaterThan(100);
+    expect(hits, 'a test sets an mtime with GNU touch\'s date flag, which BSD touch refuses: use touchAtSh from ccdWsHelpers.ts').toEqual([]);
+  });
+
+  it('touchAtSh spells the POSIX stamp in UTC, and the file reads that epoch back (D-9359)', () => {
+    expect(touchAtSh(0, '"$F"')).toBe('TZ=UTC0 touch -t 197001010000.00 "$F"');
+    expect(touchAtSh(1700000000, '"$F"')).toBe('TZ=UTC0 touch -t 202311142213.20 "$F"');
+    expect(touchAtSh(1709210096, '"$REG/x.degraded"')).toBe('TZ=UTC0 touch -t 202402291234.56 "$REG/x.degraded"');
+    expect(() => touchAtSh(1.5, 'f')).toThrow(/whole, non-negative/);
+    expect(() => touchAtSh(-1, 'f')).toThrow(/whole, non-negative/);
+    const d = mkTmp('touchat-');
+    try {
+      const f = path.join(d, 'stamp');
+      writeFileSync(f, '');
+      // A zone with a DST hour, so a stamp read in local time would land an hour off at one of these epochs.
+      for (const epoch of [1700000000, 1709210096, 1720000000]) {
+        execFileSync('bash', ['-c', touchAtSh(epoch, '"$F"')], { env: { ...process.env, F: f, TZ: 'America/New_York' } });
+        expect(statSync(f).mtimeMs, `epoch ${epoch}`).toBe(epoch * 1000);
+      }
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
 
   it('ccd/ccrc-testbox-admin\'s box-side region holds exactly three functions and exactly four GNU lines, and the cut leaves none outside it', () => {
     const src = readFileSync(path.join(ccdRoot, 'ccrc-testbox-admin'), 'utf8');
