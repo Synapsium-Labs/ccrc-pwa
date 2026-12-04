@@ -331,6 +331,8 @@ describe('the renewal act, live (Task 4)', () => {
     const items = f.s.itemsFor('prog-a', f.t.ports.clock.wall()).open;
     expect(items.map((i) => i.title)).toEqual([expect.stringMatching(/^Renewal of lane-a-project-a \(generation 1\) degraded: /)]);
     expect(items[0]!.why).toMatch(/no conversation running/);
+    // The ask list (overlord wave 320, D-9315): an item with no action names its class; whether the session works is O5.
+    expect(items[0]!.operatorClass).toBe('O5');
   });
 
   it('wake-failed is terminal: degraded at once with no retry, and the item says the session sleeps (review 2149 F5)', async () => {

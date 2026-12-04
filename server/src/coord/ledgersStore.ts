@@ -16,6 +16,8 @@ import {
   type GoalsView, type ItemAct, type ItemAction, type ItemActor, type ItemEventAct, type ItemKind, type ItemMoveRefusal, type ItemState,
   type GoalsVersion, type NeededBy, type Ratification, type RatifiedBy, type WrittenSource,
 } from '../../../shared/ledgers.js';
+import { readStoredClass, type StoredClass } from '../../../shared/overlord.js';
+import { serverItemClass } from './askClass.js';
 import { tx } from './tx.js';
 
 /** An operator item as the store holds it (migration 37). `how` and `options` are parsed from their JSON columns. */
@@ -31,6 +33,11 @@ export interface ItemRow {
   heldUntil: number | null;
   /** The row's revision (Overlord W2): raised by each move, 0 at the raise; bookkeeping writes leave it. */
   revision: number;
+  /** The class it was raised with (the ask list, collaboration spec 2026-12-01 §4.3), read through `readStoredClass`: O1 to O8,
+   *  `unclassed`, `unknown` for a word this build cannot read, NULL for an item raised before the column. Its proof is O7's
+   *  `notInferable` or O8's `reservedBy` (D-9314). Written by the raise alone. */
+  operatorClass: StoredClass | 'unknown' | null;
+  classProof: string | null;
 }
 /** One move of one item. `act` is an `ItemAct` or `raise`, `block`, `unblock`. */
 export interface ItemEventRow {
@@ -51,13 +58,19 @@ export interface RaiseItemInput {
    *  one exception is a switch item (overlord wave 311): the coordinator names a Shadow lanes row and a target, and the raise
    *  route checks the row and writes the `lane-arm` action itself. */
   action?: ItemAction | null; heldUntil?: number | null;
+  /** The class to store (the ask list, §4.3): the item door hands in `askClass.ts#classToStore`'s answer; a server item with an
+   *  action leaves it out and takes its verb's row (`SERVER_ITEM_CLASS`, D-9315); one with no action names it here. A server
+   *  raise with neither throws (`checkRaise`). `classProof` is O7's or O8's proof, NULL on every other class. */
+  operatorClass?: StoredClass | null; classProof?: string | null;
 }
 /** The table's row before the JSON columns are parsed. */
-type ItemRowRaw = Omit<ItemRow, 'how' | 'options' | 'action'> & { how: string; options: string | null; action: string | null };
+type ItemRowRaw = Omit<ItemRow, 'how' | 'options' | 'action' | 'operatorClass'> & {
+  how: string; options: string | null; action: string | null; operatorClass: string | null;
+};
 
 const ITEM_COLS =
   'id, program, runId, raisedBy, kind, title, why, how, options, neededBy, soonLabel, secretSlot, state, answer, note, ' +
-  'raisedAt, tickedAt, closedAt, recommended, recommendedWhy, action, heldUntil, revision';
+  'raisedAt, tickedAt, closedAt, recommended, recommendedWhy, action, heldUntil, revision, operatorClass, classProof';
 
 /** The row's JSON `string[]` columns are written by `raiseItem` alone, from a typed array, so a value that does not
  *  parse as one is a corrupt file, not a distinction to fold: it throws, naming the item, rather than reading as an
@@ -75,6 +88,7 @@ function itemRowOf(r: ItemRowRaw): ItemRow {
     answer: r.answer, note: r.note, raisedAt: r.raisedAt, tickedAt: r.tickedAt, closedAt: r.closedAt,
     recommended: r.recommended, recommendedWhy: r.recommendedWhy,
     action: r.action === null ? null : actionOf(r.id, r.action), heldUntil: r.heldUntil, revision: r.revision,
+    operatorClass: readStoredClass(r.operatorClass), classProof: r.classProof,
   };
 }
 
@@ -98,7 +112,7 @@ function writeItemEvent(db: DatabaseSync, itemId: number, at: number, act: ItemE
 export function raiseItem(
   db: DatabaseSync, input: RaiseItemInput, now: number, actor: 'coordinator' | 'ccrc' = 'coordinator', reach?: ItemReach,
 ): number {
-  checkRaise(input);
+  checkRaise(input, actor);
   return tx(db, () => raiseItemInTx(db, input, now, actor, reach));
 }
 
@@ -111,7 +125,7 @@ export function raiseItemCheckedInTx(
   db: DatabaseSync, input: RaiseItemInput, now: number, actor: 'coordinator' | 'ccrc', reach?: ItemReach,
 ): number {
   if (!db.isTransaction) throw new Error('raiseItemCheckedInTx: no transaction is open');
-  checkRaise(input);
+  checkRaise(input, actor);
   return raiseItemInTx(db, input, now, actor, reach);
 }
 
@@ -120,12 +134,27 @@ export function raiseItemCheckedInTx(
  *  shown at its raise (`operatorWasShown`, the hold's one rule); a held item's reach is the held drain's (I2). */
 export type ItemReach = (id: number) => void;
 
-/** `raiseItem`'s vocabulary checks, thrown before any transaction opens. */
-function checkRaise(input: RaiseItemInput): void {
+/** The class a raise stores (the ask list, §4.3): the one it was handed, else its action verb's row (D-9315), else NULL. */
+export function classOfRaise(input: RaiseItemInput): StoredClass | null {
+  if (input.operatorClass !== undefined && input.operatorClass !== null) return input.operatorClass;
+  return input.action === undefined || input.action === null ? null : serverItemClass(input.action);
+}
+
+/** `raiseItem`'s vocabulary checks, thrown before any transaction opens. A server raise (`ccrc`) must carry a class, its own
+ *  or its action verb's, so the gate applies to the server too (§4.3); a class that is not a stored word throws, whoever
+ *  raises. */
+function checkRaise(input: RaiseItemInput, actor: 'coordinator' | 'ccrc'): void {
   if (!ITEM_KINDS.includes(input.kind)) throw new RangeError(`raiseItem: kind ${String(input.kind)} is not an item kind`);
   if (!NEEDED_BY_LEVELS.includes(input.neededBy)) throw new RangeError(`raiseItem: neededBy ${String(input.neededBy)} is not a level`);
   if (input.kind === 'decide' && recommendationOf(input) === null) {
     throw new RangeError('raiseItem: a decide item needs a recommended option and the reason it beats the others');
+  }
+  const given = input.operatorClass;
+  if (given !== undefined && given !== null && readStoredClass(given) === 'unknown') {
+    throw new RangeError(`raiseItem: operatorClass ${String(given)} is not a stored class word`);
+  }
+  if (actor === 'ccrc' && classOfRaise(input) === null) {
+    throw new RangeError(`raiseItem: a server item names its class (${input.title}): give it an action verb with a row, or an operatorClass`);
   }
 }
 
@@ -133,11 +162,12 @@ function checkRaise(input: RaiseItemInput): void {
 function raiseItemInTx(db: DatabaseSync, input: RaiseItemInput, now: number, actor: 'coordinator' | 'ccrc', reach?: ItemReach): number {
   const res = db.prepare(
     'INSERT INTO operator_items (program, runId, raisedBy, kind, title, why, how, options, neededBy, soonLabel, ' +
-    "secretSlot, state, raisedAt, recommended, recommendedWhy, action, heldUntil) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)",
+    "secretSlot, state, raisedAt, recommended, recommendedWhy, action, heldUntil, operatorClass, classProof) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?)",
   ).run(input.program, input.runId, input.raisedBy, input.kind, input.title, input.why, JSON.stringify(input.how),
     input.options === null ? null : JSON.stringify(input.options), input.neededBy, input.soonLabel, input.secretSlot, now,
     input.recommended ?? null, input.recommendedWhy ?? null,
-    input.action === undefined || input.action === null ? null : JSON.stringify(input.action), input.heldUntil ?? null);
+    input.action === undefined || input.action === null ? null : JSON.stringify(input.action), input.heldUntil ?? null,
+    classOfRaise(input), input.classProof ?? null);
   const id = Number(res.lastInsertRowid);
   writeItemEvent(db, id, now, 'raise', actor, null);
   if (reach !== undefined && operatorWasShown({ heldUntil: input.heldUntil ?? null, closedAt: null, raisedAt: now }, now)) reach(id);
@@ -149,7 +179,7 @@ function raiseItemInTx(db: DatabaseSync, input: RaiseItemInput, now: number, act
 export function raiseItemWithMail<T>(
   db: DatabaseSync, input: RaiseItemInput, now: number, actor: 'coordinator' | 'ccrc', queue: (id: number) => T, reach?: ItemReach,
 ): { id: number; mail: T } {
-  checkRaise(input);
+  checkRaise(input, actor);
   return tx(db, () => { const id = raiseItemInTx(db, input, now, actor, reach); return { id, mail: queue(id) }; });
 }
 

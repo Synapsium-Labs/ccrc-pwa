@@ -265,8 +265,12 @@ describe('the migrations from a database at the face-names version (review 4869 
     const { dir, db } = openDb();
     // Rewind: the two consent tables are the newest entries' only product (the lane's columns go with its table), so
     // dropping them and the version puts the file where a build of the face-names wave left it. The name pool's two tables
-    // (157, delegated rulings PR 13) come after them and go too.
+    // (157, delegated rulings PR 13) come after them and go too, and so do the ask list's four class columns and its
+    // ask-class lane-arm row (158, overlord wave 320).
     db.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
+    db.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
+      + 'ALTER TABLE asks DROP COLUMN releaseClass; ALTER TABLE asks DROP COLUMN releaseClassProof;');
+    db.exec("DELETE FROM lane_arm_settings WHERE lane = 'ask-class'");
     db.exec('DROP TABLE overlord_autostart; DROP TABLE overlord_consent;');
     db.exec('PRAGMA user_version = 154');
     db.close();

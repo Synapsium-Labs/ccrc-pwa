@@ -64,11 +64,15 @@ export const KIT_GATEWAY_LANE = 'kit-gateway';
  *  first) and calls no remote service; live, a call that passes every check is passed through to the remote service with the
  *  console's sign-in. One row for every OAuth service; `kit-gateway` stays Linear's. */
 export const KIT_GATEWAY_OAUTH_LANE = 'kit-gateway-oauth';
+/** The ask list's row (collaboration spec 2026-12-01 §4.5): in shadow an item raised or an ask released with no class is stored
+ *  `unclassed` and still reaches the operator; live, the raise is refused `class-required`, and so is the release, which
+ *  leaves the ask held until its window ends. A wrong class is refused in both. */
+export const ASK_CLASS_LANE = 'ask-class';
 /** The lanes the Shadow lanes card has a row for, in the card's order. */
 export const LANE_ARM_LANES = [
   ROSTER_CARD_LANE, CONTINUITY_LANE, LAUNCH_PROFILE_LANE, ANCHOR_SLOT_LANE, APPROVAL_PARK_LANE, WORKING_IDLE_SLEEP_LANE, CAP_COUNTS_WORKING_LANE,
   INVARIANTS_LANE, KIT_LAUNCH_LANE, KIT_LAUNCH_WORKER_LANE, KIT_LAUNCH_PLAIN_LANE, KIT_LAUNCH_OVERLORD_LANE, KIT_GATEWAY_LANE,
-  KIT_GATEWAY_OAUTH_LANE,
+  KIT_GATEWAY_OAUTH_LANE, ASK_CLASS_LANE,
 ] as const;
 /** The roles minted with a kit, each with its own row: the ONE table the mint (`kitRouteFor`) reads. */
 export const KIT_ROLE_LANES = {
@@ -108,7 +112,7 @@ export const LANE_ARM_SHADOW_LOGS: Readonly<Record<LaneArmLane, string | null>> 
   [APPROVAL_PARK_LANE]: null, [WORKING_IDLE_SLEEP_LANE]: null, [CAP_COUNTS_WORKING_LANE]: null, [INVARIANTS_LANE]: null,
   [KIT_LAUNCH_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_WORKER_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_LAUNCH_PLAIN_LANE]: KIT_LAUNCH_SHADOW_LOG,
   [KIT_LAUNCH_OVERLORD_LANE]: KIT_LAUNCH_SHADOW_LOG, [KIT_GATEWAY_LANE]: null,
-  [KIT_GATEWAY_OAUTH_LANE]: null,
+  [KIT_GATEWAY_OAUTH_LANE]: null, [ASK_CLASS_LANE]: null,
 };
 /** The kit rows' shared confirm line: a package whose bytes are not on the fleet box stops the launch (K14). */
 const kitPackageLine = (who: string, layer: string): string => `${who} whose kit names a package that is not on the fleet box `
@@ -423,6 +427,16 @@ export const LANE_ARM_TEXT = {
       liveNote: 'A call that passes every check is passed through to the remote service with your sign-in, which the server '
         + 'holds and no session sees. In Live, a session\'s tools request may fetch the service\'s tool list with your sign-in. '
         + 'Setting this back to Shadow stops the next call.',
+      gate: null,
+    },
+    [ASK_CLASS_LANE]: {
+      legend: 'Ask class',
+      shadowNote: 'A coordinator names the class of each item it raises and each ask it releases to you, O1 to O8. One with no '
+        + 'class is stored unclassed and still reaches you; one naming a class outside the list, or a case that is never an '
+        + 'ask, is refused. Waiting on you shows each row\'s class, and counts by class the rows you marked "could answer".',
+      liveNote: 'An item raised with no class is refused class-required, and so is an ask released with no class, which then '
+        + 'waits out its window and reaches you marked unchecked. Setting this back to Shadow lets the next one through '
+        + 'unclassed.',
       gate: null,
     },
   },
