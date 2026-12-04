@@ -322,7 +322,24 @@ clean removal.
 
 ## What ran
 
-WHAT-RAN-PLACEHOLDER
+Every suite ran through `ccrc test`, one file at a time with at most two workers, on fixture homes only. The shell lint
+ratchet never ran, and no update, rollout or install ran against a live box.
+
+- **The touched suites at the tip, each file alone** (box load between about 6 and 22 on 16 cores):
+  ccrc-cli-second-names 37, ccd-entry-install 141, install-census 77, ccrc-uninstall 110 (4 skipped),
+  ccrc-update-flip-backups 356 (421 s) and, in the agent package, deploy-verify 121. All green, with no timeout. The
+  neighbouring name suites were green too: ccrc-second-names 14, ccrc-doctor-second-names 22, ccd-entry-second-name 8,
+  rebrand-command-names 17 and single-definition/offered-commands 18.
+- **No pass on `main`:** a pass of the same list on a clean copy of `main` was started and then stopped on the
+  coordinator's word, since CI is the arbiter of a red already on `main`. Before it stopped it had seen
+  ccrc-update-kept red on `main` (long rollback cases), a file this change does not touch.
+- **Shellcheck**, on the changed shell files alone (`shellcheck -f gcc <file>`, at `main` and at the tip):
+  `ccd/ccrc` 146 and 146, `deploy/deploy.sh` 8 and 8. The two new box-side texts in deploy.sh carry an SC2016
+  directive each, since their `$` expands on the box. `bash -n` is clean on both.
+- **Growth**, code lines without comments or blanks: `ccd/ccrc` +8 from `main`, against the listed file's limit of 40.
+- **Mutation rows:** B1 to B16 above, each measured red with its mutant in place (the guard taken out or turned back
+  to the old literal), and the tree restored after; this is the red each new case and moved pin shows without the code
+  it pins.
 
 ## Departures
 
@@ -353,4 +370,6 @@ Each was refused for words in the call's text, not for the act, and each was red
 - an `awk` after a `cd` into the session's temp root: redone with an absolute path;
 - a `grep` whose pattern quoted the update, rollback and rollout verbs after `ccrc`: redone with a pattern that does not;
 - two in the sweep subagent: a `grep` quoting a phrase that names the update verb, and a ledger heredoc quoting such
-  phrases; redone with other words and the Write tool.
+  phrases; redone with other words and the Write tool;
+- a `grep` of this session's own test logs in its temp root, refused by the code-graph gate (it asks for a graph query
+  before any search): redone once with `tail`.
