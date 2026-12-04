@@ -77,8 +77,10 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     for (const c of ['failedStarts', 'recoveries', 'backoffCount', 'nextTryAt', 'digest', 'stopped', 'lastOutcome', 'cause', 'gate', 'probeAskedAt',
       'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt']) first.exec(`ALTER TABLE overlord_autostart DROP COLUMN ${c}`);
     first.exec("INSERT INTO overlord_autostart (id, lastBootEpoch, heldOpKey, lanesSpent, updatedAt) VALUES (1, 4, NULL, '[]', 1)");
-    // Undo 157 too (the name pool's two tables, delegated rulings PR 13) and 158 (the ask list's four class columns and its
-    // ask-class lane-arm row, overlord wave 320), so the reopen replays 156, 157 and 158.
+    // Undo 157 too (the name pool's two tables, delegated rulings PR 13), 158 (the ask list's four class columns and its
+    // ask-class lane-arm row, overlord wave 320) and 159 (operator_items.effect, delegated rulings PR 2), so the reopen
+    // replays 156 through 159.
+    first.exec('ALTER TABLE operator_items DROP COLUMN effect;');
     first.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
     first.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
       + 'ALTER TABLE asks DROP COLUMN releaseClass; ALTER TABLE asks DROP COLUMN releaseClassProof;');

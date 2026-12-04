@@ -81,6 +81,23 @@ Wiring rows, one Edit-tool mutant each, the named suite run once, the file resto
 | the O7 line deleted from the decision procedure | `coordinator-skill` | red (1 failed) |
 | the O7 line reworded by one word (costly to expensive) | `coordinator-skill` | red (1 failed) |
 
+## Fix round 1 (test-only)
+
+The fast run on the first push was red in eight tests, all ones this change should have updated and which the named runs
+did not cover. The round changes tests only:
+
+- The pinned `operator_items` column list in `ledgers-migration.test.ts` takes `effect`.
+- The migration replays in `overlord-autostart-store.test.ts` and `overlord-consent-store.test.ts` undo 159 as well. Run
+  4888 holds both files (claim 9270) and agreed to the exact hunks against `main` `d73c92ca3b`; they were applied byte for
+  byte. At land-sync, whichever of #4232, #4244 and this PR lands later takes the next number. Its undo line goes first,
+  above the earlier lander's line.
+- The tests that used `none` as a word a newer build stored (`ledgers-store`, `ask-class-views`, `asks-store`) use `O9`,
+  which is in no vocabulary: `none` is a stated word now.
+- `raiseItem`'s expected row in `ledgers-store.test.ts` carries `effect: null`.
+- The two type-shaped fixtures in `ledgers-store.test.ts` (`satisfies ItemRow`) and `overlord-reader-doors.test.ts`
+  (`ITEM_FIELDS`, `fullItemOf`) take `effect`. The reader classes it as a word: a catalogue act kind or `unknown`, which
+  the reader passes through unmarked.
+
 ## For the ledger
 
 - D-9354 to D-9357 are defined in the plan.
