@@ -830,6 +830,27 @@ for (const jq of jqBinaries()) {
         expect(te(turnOf([...whole, bash('X=1')])).body).toMatchObject({ tools: 1, plumb: 4, toolsCut: true });
       });
 
+      // Review 4984 F1: work commands, the common case, pay the budget too, so a turn of long work commands is cut as plumbing is.
+      /** A work call of exactly `n` characters: a test run with many short words. */
+      const workOf = (n: number): Rec => bash(`npm test -- ${'a '.repeat(n).slice(0, n - 'npm test -- '.length)}`);
+
+      it('a large turn of work commands (100 of 8000 characters) finishes well inside the deadline, its counts cut', () => {
+        expect((workOf(8000)['input'] as { command: string }).command).toHaveLength(8000);
+        const t0 = Date.now();
+        const got = te(turnOf(Array.from({ length: 100 }, () => workOf(8000))));
+        const ms = Date.now() - t0;
+        expect(got.body).toMatchObject({ word: 'text', tools: 100, plumb: 0, toolsCut: true });
+        expect(ms, 'one bounded read, not one per character of the turn').toBeLessThan(1_500);
+      });
+
+      it('work commands of exactly the budget carry no flag; one more character of command is cut, and so is a plumbing call', () => {
+        const whole = Array.from({ length: 4 }, () => workOf(TT_BUDGET / 4));
+        expect(te(turnOf(whole)).body).toMatchObject({ tools: 4, plumb: 0 });
+        expect(Object.keys(te(turnOf(whole)).body)).not.toContain('toolsCut');
+        expect(te(turnOf([...whole, bash('X=1')])).body).toMatchObject({ tools: 5, plumb: 0, toolsCut: true });
+        expect(te(turnOf([...whole, plumbOf(40)])).body, 'past the budget a plumbing call counts as work').toMatchObject({ tools: 5, plumb: 0, toolsCut: true });
+      });
+
       it('once cut, a later short call is not read either; a call that is not a readable Bash command costs nothing', () => {
         const over = [plumbOf(8000), plumbOf(8000), plumbOf(8000), plumbOf(8000), plumbOf(8000)];
         expect(te(turnOf([...over, bash('ccrc-api whoami')])).body).toMatchObject({ tools: 2, plumb: 4, toolsCut: true });

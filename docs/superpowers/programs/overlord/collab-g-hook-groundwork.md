@@ -40,7 +40,8 @@ new kind, as section 8 orders.
 | D-9333 | `no-migration-for-new-kinds` | `continuity_hook_reports.kind` has no CHECK, so G takes no migration slot |
 | D-9339 | `g-lib-files-fold-into-shipped-files` | no new lib file: `LOOP_FP_JQ` lives in the hook, `plumbing_list` is a `def` in `ccd/lib/transcript.jq` |
 | D-9349 | `plumbing-pin-holds-work-state-pending` | `work-state set` and `work-state show` are on §6.1's list but are not client verbs yet; the pin holds them `PENDING` |
-| D-9350 | `g-hook-growth-waiver` | `ccd/session-hook.sh` grows past the 40-line limit; one waiver, section 8 below |
+| D-9350 | `g-hook-growth-waiver` | `ccd/session-hook.sh` grows past the 40-line limit; one waiver, section 9 below |
+| D-9365 | `turn-end-read-bounded-and-skipped` | fix round 1's bounded read: the `toolsCut` wire field, every call past the budget counted as work, and a failed or overdue read's span skipped through a 256 KiB, 1 s read with no report (section 10) |
 
 One more change, not a departure: **the loop fold bounds its tool name.** Task 8's largest-line case showed that the fold
 copied the raw tool name into the marker. A name of about 2,000 characters (Claude Code never sends one) would push a full
@@ -58,6 +59,10 @@ proves the largest line still reads.
 - **X2 (the grammar's open forms), constrained in the safe direction only.** Each open form counts as work (`tools`), so
   a clock can restart too often but never ring a busy worker (Q3). Section 6.1 settles X2 by editing `plumbing_list` and
   `turn_tools` in `transcript.jq`, not the hook.
+- **Counts may be cut, and a turn may be skipped (D-9365).** A turn's counts may carry `toolsCut: true`: past the budget
+  every call counted as work, so `tools` is a floor and `plumb` may be low. A turn whose read failed or passed its deadline
+  sends no turn-end and writes no counts, and the next turn-end reports only its own turn. A clock in section 6.1 or a
+  verdict in section 2 must read a cut count as work and a missing turn as unmeasured, never as idle.
 
 ## 4. The rollback residual (Review Focus 1)
 
@@ -115,9 +120,10 @@ This method differs from the `CCRC_PERF=1` cases of Task 9, which cannot time a 
   `feed_events` unchanged. Only the two report rows are stored.
 - **No lane row.** No Shadow lanes row names any of it.
 
-Mutation record, counting only what is recorded: the plan's 20 mutation rows (Tasks 1, 2, 4, 5 and 6) were each killed
-by the test the row names. The `hookReportOf` floor's 23 mutants are committed in `server/test/sim/hookReportSets.ts`
-(G1 to G23; G21 to G23 from fix round 1), and the floor suite kills all of them. Each Task 8 surface went red under a
+Mutation record, counting only what is recorded: the plan's 20 mutation rows (Tasks 1, 3, 4, 5 and 6: 3, 4, 6, 5 and 2
+rows) were each killed by the test the row names, measured during the build and not re-run by anything committed. The
+`hookReportOf` floor's 23 mutants are committed in `server/test/sim/hookReportSets.ts` (G1 to G23; G21 to G23 added in the
+fix round of section 10), and the floor suite kills all of them. Each Task 8 surface went red under a
 mutant that changed it: the slot printing, the deny tail printing, the loop report printing, the turn-end body printing,
 the readers' query restored to `main`'s deny list, the marker reader refusing a line with `loop`, and the door storing a
 turn-end. Fix round 1's four mutants are in section 10.
@@ -179,3 +185,23 @@ a hook event's own act, and the hook loads no library, so it stays in the hook.
   the reader guard sends no rule. (d) The deny report's rule check spells its class out.
 - **Mutants of this round, each killed:** no budget (the four budget cases); no skip read (the forced-timeout case,
   on the key); no cut flag on the done line (the cut case); the park's send deleted (the new park case, which is M3).
+
+## 11. Fix round 2 (review 4984)
+
+- **F1, the budget's charge on work commands is pinned.** Every command the round-1 pins charged to the budget was
+  plumbing, so dropping the charge on a work command left them all green. `ccd-transcript-turn-reply.test.ts` adds a
+  turn of 100 work commands (`npm test -- a a …`) of 8000 characters, under 1.5 s with its counts cut (100 tools), and
+  the budget's edge with work commands: four of 8192 characters carry no flag, and one more call is cut, a plumbing call
+  included. With the charge dropped both cases go red (the large turn took 57 s here, uncut).
+- **F2, D-9365.** The plan's Deviations section defines it, section 2 above has its row, and section 3 tells a later
+  reader that counts may be cut and a turn skipped.
+- **The race pin catches a torn write.** In both race cases, a reader in its own process now polls the marker all
+  through the race and counts every read that is not one whole JSON line; the case needs more than 100 reads and none
+  torn. With `_hook_write_atomic` made a plain redirect onto the marker, both cases went red in two runs out of two, with
+  47 to 287 torn reads each (an empty file between the truncation and the write); at the tip, none.
+- **A1.** Two hook cases hang the turn-end read and make the skip read hang too, or answer `-`. The Stop ends in
+  about 3 to 4 s, sends nothing, and the old key stands. With the skip read's 1 s bound removed the run hung for the stub's
+  30 s (red); with any non-empty answer accepted the key became `-` (red).
+- **A2 to A4.** The mutation record above names Tasks 1, 3, 4, 5 and 6. `DENY_RULE_RE`'s comment names the classifier's
+  category, the test slice's verdict and the fan-out case. The skip key's check spells its class out, and
+  `_hook_turn_end_read`'s header names `tet_cut`. Section 2's D-9350 row now points at section 9, where the waiver is.

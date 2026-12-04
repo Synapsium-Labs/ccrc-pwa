@@ -106,7 +106,8 @@ export function isLoopSource(v: unknown): v is LoopSource {
 export const TURN_END_TEXT_MAX_BYTES = 16384;
 /** A loop fingerprint: the first 16 hex of the SHA-256 of its text cut to 120 characters (§6.2; the hook's `LOOP_FP_JQ`, D-9339). */
 export const LOOP_FP_RE = /^[0-9a-f]{16}$/;
-/** A deny arm's rule word (the classifier's category, the fan-out arm's tool): short kebab case. The reader guard sends none,
+/** A deny arm's rule word (the classifier's category, the test slice's verdict, the fan-out case `agent` or `workflow`): short
+ *  kebab case. The reader guard sends none,
  *  so its cases share one fingerprint. */
 export const DENY_RULE_RE = /^[a-z0-9-]{1,40}$/;
 /** The repeat that reports a loop (§6.2: the third). The door takes any n from 2 (D-9331). */

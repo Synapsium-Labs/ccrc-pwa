@@ -422,3 +422,10 @@ and D-9350 for the hook's growth, which Task 9 measures at the end of the build.
   code line limit. G adds one waiver in its own diff, `server/test/growth-waivers/D-9350-ccd-session-hook-sh.json`, in the
   D-7351 shape, with `maxDelta` the net delta measured at the end of Task 9 against the merge base. Each piece is a hook
   event's own act, and the hook loads no library, so it stays in the hook.
+- **D-9365** — `turn-end-read-bounded-and-skipped`: fix round 1 (review 4958 F1) bounded the turn-end read, and three of its
+  parts depart from Tasks 2 and 5 and from Q3 and Q7. (a) A new wire field, `toolsCut`, optional on the `turn-end` body and on
+  the done line, additive: `hookReportOf` reads it absent as false and refuses a cut with no counts. (b) A new grammar rule:
+  past `tt_budget` (32,768 characters of commands a turn) every Bash call counts as work (`tools`) unread, a plumbing call
+  included, the safe direction of Q3. (c) A read that fails or passes its deadline runs a second read, of the transcript's last
+  256 KiB under a 1 s bound, whose key (`turn_end_skip_key`) moves `turnendkey` past the span with no report, so a skipped turn
+  sends no turn-end. Q7's "healed by the next one" holds in the server's sense only: the next turn-end reports its own turn.
