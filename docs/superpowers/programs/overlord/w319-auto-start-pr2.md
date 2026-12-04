@@ -1,0 +1,71 @@
+# Overlord wave 319, run 4875: the Overlord starts by itself, PR 2 of 4 (the decider)
+
+Plan: `docs/superpowers/plans/2026-12-04-overlord-auto-start-pr2.md`. Spec: `docs/superpowers/specs/2026-11-09-overlord-design.md`
+§3.2.1 (C83 to C87). PR 1 (#4136) left no note of its own, so the ledger learns PR 1's carries from review 4869 and this note.
+
+## What landed
+
+- **The decider** (`server/src/coord/overlordAutoStart.ts`, L1, C3): `autoStartVerdict`, one case per row of Table 3.2a, and
+  its sub-deciders `autoStartCounts` (the back-off, the ceilings, the stop, Try again), `autoStartDigestOf`,
+  `autoStartNextTryOf`, `autoStartRecordOf` (the pass's next stored values), `autoStartSignInOf` and `autoStartMayAskProbe`.
+  The decider asks the projected home with the class and set it chose (`homeOf`, as it asks `digestOf`), so the L4 caller
+  never repeats the "consent's when never designated, the row's once designated" rule.
+- **The create's steps** moved out of the doors' closure into `server/src/coord/overlordStartSteps.ts`, characterization tests
+  first (`overlord-start-steps.characterization.test.ts`); `overlordDesignation.ts#createSteps` is exported and its one outside
+  caller is the decider (census).
+- **The row**: one positional migration adds fifteen columns to `overlord_autostart` (156 on this branch, against `main` at
+  155; 157 or later once #4211 or #3952 lands first, and whoever lands later renumbers by position). Reader
+  `overlordConsentStore.ts#autoStartRowRead` (a malformed column reads `unreadable` naming it); writer
+  `overlordAutoStartStore.ts#recordStartPassInTx` (refuses `consent-changed` when the consent's key moved since the pass read
+  it) and `consumeTryAgainInTx` with the consent store's `clearTryAgainInTx` (built and tested, not called).
+- **The shadow arm** (`server/src/coord/overlordStartPass.ts`, L4, C5): once a generations sweep, on the coordination
+  serialiser, after the attempt action; it records what the lane would do and acts on nothing. The lane port gains an
+  optional `startPass`; `server.ts` shares the designation doors' facts and agent links with it.
+- **Mutation floors** for all seven deciders (`server/test/sim/autoStartSets.ts`, cases in
+  `server/test/overlordAutoStartCases.ts`): 30, 22, 10, 6, 38, 6 and 6 mutants, every one killed. The plan had missed the
+  floors rule (a new L1 decider adds one MUTANT_SETS entry and one floor); added in the build.
+- **Censuses** (`server/test/single-definition/overlord-autostart-census.test.ts`): the PR 2 writers' homes, nothing acts in the
+  decider or the pass, `createSteps`' one outside caller.
+- **Review 4869**: A1 (the consent door's no-row `off` answers `unconfirmed`, `recorded: false`), A2 (the spec's three Retire
+  sentences and the two consent headers name the arm that writes nothing), A4 (the retire case on the fresh box), A8 (migration
+  154's comment), A9 (a database at 154 migrates through). R1 is PR 4's.
+
+## Departures (issued at the go, call 3257)
+
+| D | Slug | What |
+|---|---|---|
+| D-9309 | autostart-signin-without-request | Row 1 under the lane reads sign-in's state without a request: `armed`, `off`, `insecure-origin`. |
+| D-9310 | autostart-unreadable-row-holds | A malformed count column reads `unreadable`; the verdict answers `unmeasured`, never a fresh count. |
+| D-9311 | autostart-shadow-probe | The shadow arm asks the pool-answer probe, a read, at most once a minute, bounded by the row's `probeAskedAt`. |
+| D-9312 | autostart-went-live-observed | The went-live mark is the lane's own observation of a new live binding, so the row keeps one writer. |
+| D-9313 | autostart-try-again-unwired | Try again's consumption is built and tested here; PR 3 calls it. |
+
+The five numbers were first named in the Task 7 and 8 commits and defined in the plan one commit later (both before the push).
+
+## For PR 3
+
+- The pass records `start`, `rebind`, `restart` and `arm` verdicts; PR 3 acts on them, calls `consumeTryAgainInTx`, sets the
+  row's `attemptId` when it starts a body (the fold of a failed attempt keys on it) and adds the identity port's `consent()`
+  caller, which PR 1's census names.
+- `recoveries` is read and never appended in PR 2 (no restart or rebind is acted on); PR 3's acts append it.
+
+## Peer packets
+
+Exact git diffs, each checked with `git apply --cached --check` on base `ee9b514c9f`, sent before the edit: `schema.ts` and
+the db version tests to the holder of #3952 (consented), the spec's Retire sentences and the floor files to the holder of
+#4212 (the floors meet #4212's at the same append points: the second to land keeps both), `watch.ts` and `server.ts` to the
+holder of #4211 (no collision).
+
+## Process slips
+
+- The Task 2 subagent edited `overlordRoutes.ts` once with a python script; the Tasks 3 to 6 subagent created two test files by
+  heredoc; the Tasks 7 and 8 subagent ran one empty shell append onto a tracked test (it wrote nothing). Every slip was
+  re-checked against the diff.
+- The worker's own brief told the floors subagent to apply the floors packet with `git apply`, a shell write; the result is the
+  packet byte for byte.
+- Two test files were edited by subagents before their claims: claimed after the fact (no holder).
+
+## Dependence on the coding harness
+
+The decider and the pass depend on no Claude Code mechanism: they read the server's own store, the agent's pool-answer probe
+and the watcher's body reading, and nothing in PR 2 runs inside a session.
