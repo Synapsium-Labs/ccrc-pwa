@@ -38,7 +38,7 @@ import { APPROVAL_HOOK_WAIT_S, APPROVAL_INPUT_RETENTION_DAYS, APPROVAL_STATES, A
 import { type ApprovalParkWord, type ApprovalRulingAuthority, type ParkedApprovalView } from '../../../shared/approval-park.js';
 import { APPROVAL_PARK_LANE, ASK_CLASS_LANE, laneArmGate, type LaneArmLane } from '../../../shared/lane-arm.js';
 import { outsideDocLink, type WaitingView } from '../../../shared/ledgers.js';
-import { REFUSAL_STATUS, type RouteRefusal } from '../../../shared/refusal.js';
+import { LEDGER_ROUTE_REFUSALS, REFUSAL_STATUS, type RouteRefusal } from '../../../shared/refusal.js';
 import { buildTrustOf, buildUntrustedSentence, type BuildUntrustedReason, type ClaudeBuildRecord } from '../../../shared/claudeBuildTrust.js';
 import { answeredByBody, approvalRuledBody, askPushBody } from '../askbody.js';
 import { askActions, askKey } from '../askkey.js';
@@ -2204,7 +2204,7 @@ export function createQuestions(deps: QuestionsDeps, rules?: QuestionRules): Que
       // field the item door reads (review 4907 F1); refused before the CAS too, so the row stays held.
       const outside = stated.stated === null || stated.stated.proof === null ? null : outsideDocLink([stated.stated.proof]);
       if (outside !== null) {
-        return refused('outside-doc-link', { detail: `${outside} links a document outside the console; a document link is its repository path` });
+        return refused(LEDGER_ROUTE_REFUSALS.outsideDocLink, { detail: `${outside} links a document outside the console; a document link is its repository path` });
       }
       const cls = classToStore(stated.stated, laneArmRowViewOf(ASK_CLASS_LANE, coord.laneArmSetting(ASK_CLASS_LANE)).live);
       if (!cls.ok) return refused(cls.why, { detail: cls.detail });

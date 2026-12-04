@@ -193,6 +193,11 @@ Each of these is a mechanical conflict. Whoever lands second keeps both sides.
 - The plan's D-number edit was made with a script, not the Edit tool (noted at the go).
 - After hook refusal 1, the first redo used a path form the coordinator then ruled out (49371).
 - Hook refusal 2: a search pattern named the permission-prompt release route in plain text (49401).
+- Fix round 1's first push (e2e8d1d877) spelled F1b's refusal as a quoted `outside-doc-link` in the release door, and the
+  coord token census in the mail routes suite went red on the fast run. The word's one home is
+  `LEDGER_ROUTE_REFUSALS.outsideDocLink`, which the two other doors that refuse it already use, and the release door now
+  spells it from there. I had not run that census before the push. The fix went out as the round's second push, with the
+  coordinator's leave (49752).
 
 ## For the ledger
 
