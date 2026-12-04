@@ -5,8 +5,9 @@
 // IN ORDER. First the body's shape (`ask`, `fields`, `seeds` and nothing else, within Table 3.9c's caps): a breach answers
 // `malformed` with a closed reason, and the door answers its body-shape word, like any malformed body. Then the four checks,
 // over the ask, every field's name, every choice's options and every seed's host, each answering `egress-refused` with no
-// detail at the door: the egress mask changes a part; a part quotes an `overlord-only` entry (none exist before W4, so the
-// check refuses nothing yet, and a case pins that it runs); the private-name list hits a part, or cannot be read (`none`, no
+// detail at the door: the egress mask changes a part; a part, or any seed read whole (its path, query and fragment decoded,
+// since `fetchUrlVerdict` has no such check), quotes an `overlord-only` entry (none exist before W4, so the check refuses
+// nothing yet, and a case pins that it runs); the private-name list hits a part, or cannot be read (`none`, no
 // list ever uploaded, passes, as the decision model's screen reads it); `fleetNameHits` hits a part. Last, every seed passes
 // `fetchUrlVerdict`, which runs the same four checks over the whole URL. The verdict carries each check's own word for the
 // research log (PR 3) beside the one answer word.
@@ -80,6 +81,16 @@ const hostOf = (seed: string): string[] => {
   try { return [new URL(seed).hostname]; } catch { return []; }
 };
 
+/** A seed read whole, as `fetchUrlVerdict` reads it for the mask, the private-name list and the fleet names: the raw URL,
+ *  then its path, query and fragment decoded (none when it does not parse or decode; the address rule then refuses it).
+ *  The `overlord-only` check is the question's alone, so it reads these too, not the host only. */
+const seedTextsOf = (seed: string): string[] => {
+  try {
+    const url = new URL(seed);
+    return [seed, ...[url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p.replace(/\+/g, ' ')))];
+  } catch { return [seed]; }
+};
+
 /** The question's verdict: its shape, then the four checks, then the seeds' address rule. */
 export function researchQuestionVerdict(body: unknown, f: QuestionFacts): ResearchQuestionVerdict {
   const question = questionOf(body);
@@ -90,7 +101,8 @@ export function researchQuestionVerdict(body: unknown, f: QuestionFacts): Resear
   ];
   if (parts.some((t) => f.maskChanges(t))) return refused('mask');
   const entries = f.overlordOnly.map(fold).filter((e) => e !== '');
-  if (parts.some((t) => entries.some((e) => fold(t).includes(e)))) return refused('overlord-only');
+  const quoted = [...parts, ...question.seeds.flatMap(seedTextsOf)];
+  if (quoted.some((t) => entries.some((e) => fold(t).includes(e)))) return refused('overlord-only');
   const egress = decisionEgressOf(parts, f.privateNames);
   if (egress === 'hit') return refused('private-name');
   if (egress === 'unreadable') return refused('private-names-unreadable');

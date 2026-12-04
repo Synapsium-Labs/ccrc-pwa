@@ -489,6 +489,13 @@ export const QUESTION_CASES: { name: string; run: (m: QuestionModule) => void }[
     expect(m.researchQuestionVerdict(QUESTION, facts)).toMatchObject({ verdict: 'ok' });
     expect(m.researchQuestionVerdict(QUESTION, { ...QUESTION_FACTS, overlordOnly: [''] })).toMatchObject({ verdict: 'ok' });
   } },
+  { name: 'researchQuestionVerdict: check 2 reads a seed whole, its path, query and fragment decoded, not its host only', run: (m) => {
+    const facts = { ...QUESTION_FACTS, overlordOnly: ['The Quiet Plan'] };
+    expect(m.researchQuestionVerdict(q({ seeds: ['https://docs.example.org/the%20quiet%20plan'] }), facts)).toEqual(refused('overlord-only'));
+    expect(m.researchQuestionVerdict(q({ seeds: ['https://docs.example.org/a?q=the+quiet+plan'] }), facts)).toEqual(refused('overlord-only'));
+    expect(m.researchQuestionVerdict(q({ seeds: ['https://docs.example.org/a#The%20Quiet%20Plan'] }), facts)).toEqual(refused('overlord-only'));
+    expect(m.researchQuestionVerdict(q({ seeds: ['https://docs.example.org/a'] }), facts)).toMatchObject({ verdict: 'ok' });
+  } },
   { name: 'researchQuestionVerdict: check 3, a private name in any part or a seed\'s host; an unreadable list refuses, none passes', run: (m) => {
     expect(m.researchQuestionVerdict(q({ ask: `what is ${PRIVATE}` }), QUESTION_FACTS)).toEqual(refused('private-name'));
     expect(m.researchQuestionVerdict(q({ fields: [{ name: 'zz-alpha', type: 'text' }] }), QUESTION_FACTS)).toEqual(refused('private-name'));

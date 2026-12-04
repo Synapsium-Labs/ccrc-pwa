@@ -157,7 +157,10 @@ export const QUESTION_SET = setOver<QuestionModule>(RQ, QUESTION_CASES, [
   // The plan's rows: drop each of the four checks, skip the seeds' hosts, skip the seeds' address rule, read an unreadable
   // list as none, lengthen a cap by one, accept an extra key.
   { id: 'RA-Q-1 no mask check', ...drop("  if (parts.some((t) => f.maskChanges(t))) return refused('mask');") },
-  { id: 'RA-Q-2 no overlord-only check', ...drop("  if (parts.some((t) => entries.some((e) => fold(t).includes(e)))) return refused('overlord-only');") },
+  { id: 'RA-Q-2 no overlord-only check', ...drop("  if (quoted.some((t) => entries.some((e) => fold(t).includes(e)))) return refused('overlord-only');") },
+  { id: 'RA-Q-19 overlord-only check reads seed hosts only', old: '  const quoted = [...parts, ...question.seeds.flatMap(seedTextsOf)];', new: '  const quoted = parts;' },
+  { id: 'RA-Q-20 seed path and query not decoded for overlord-only', old: "    return [seed, ...[url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p.replace(/\\+/g, ' ')))];", new: '    return [seed];' },
+  { id: 'RA-Q-21 a plus in a seed query not read as a space', old: "decodeURIComponent(p.replace(/\\+/g, ' '))", new: 'decodeURIComponent(p)' },
   { id: 'RA-Q-3 no private-name check', ...drop("  if (egress === 'hit') return refused('private-name');") },
   { id: 'RA-Q-4 no fleet-name check', ...drop("  if (parts.some((t) => fleetNameHits(t, f.fleetNames, f.publicRepositories).length > 0)) return refused('fleet-name');") },
   { id: 'RA-Q-5 the seeds\' hosts skipped', ...drop('    ...question.seeds.flatMap(hostOf),') },
