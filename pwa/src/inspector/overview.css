@@ -43,8 +43,8 @@
    beside it, are the same width as before the panel. It is a containing block (review 4681's split vote, measured): a
    row's visually hidden text is absolutely positioned, and without one here its box stood below a long card and the pane
    round it scrolled 485 px past its height at 1440. The float is absolute, so it is one already. The phone sheet is not:
-   it scrolls in its body, which is not positioned; that is harmless while the sheet draws no Tasks, Mail or Helpers list,
-   the rows that carry such text. */
+   it scrolls in its body, which is not positioned, and its panel is fixed; the rows it draws that carry such text, the
+   Worktrees section's, are positioned themselves (`.sess-worktree`, below), so none of it stands outside its row. */
 .overview--column {
   position: relative;
   width: calc(320px - 2 * var(--sp-3));
@@ -284,7 +284,10 @@
   list-style: none;
   min-width: 0;
 }
+/* A row is positioned: its visually hidden words and its controls' empty live regions are out of flow, and their containing
+   block is the row, wherever the card is drawn (review fix round 1, A1). */
 .overview .sess-worktree {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -308,13 +311,37 @@
 /* The short name takes the line's free room and is cut, but never below eight characters: where the controls leave it less,
    they drop under it, still at the row's end (measured in a real Chrome: in the 320 px column the three controls of a raw
    worktree squeezed the name to 2 px). */
+/* The name is a button (review fix round 1, F1): a tap, a click, Enter or Space opens the row's details below it, and the same
+   control closes them. It draws as the name did: no box of its own, its text at the line's start, taking the line's free room
+   and cut there, so the row's warnings after it stay on its line (measured in a real Chrome: a name that takes only its own
+   width pushes them under it). */
 .overview .sess-worktree .sess-worktree-name {
   flex: 1 1 0;
   min-width: min(8ch, 100%);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  text-align: start;
+  cursor: pointer;
   color: var(--ink-primary);
+}
+.overview .sess-worktree .sess-worktree-name:focus-visible { outline-offset: -2px; }
+/* The warnings a touch screen cannot hover for, small, after the name: `inferred`, and until when the worktree is kept. */
+.overview .sess-worktree .sess-worktree-mark {
+  flex: none;
+  font-size: var(--fs-2xs);
+  color: var(--ink-secondary);
+}
+/* The opened details: their own line below the row, one word group a line, wrapped where a path must break. */
+.overview .sess-worktree .sess-worktree-details:not([hidden]) {
+  display: grid;
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-secondary);
 }
 .overview .sess-worktree .proj-work-controls {
   flex: none;
@@ -325,9 +352,16 @@
   min-height: 0;
   padding: var(--sp-1) var(--sp-2);
 }
+/* The controls' live regions are mounted empty for as long as the row has controls, so a refusal or a note said with its
+   text is announced (review fix round 1, F2). Empty, each collapses out of flow with no size, so it takes no gap in the row,
+   and stays in the accessibility tree: the repo's idiom for an always-mounted live region (`.caps-note:empty`, fleet.css,
+   D-1222), deliberately never `display: none`. With something to say, `:empty` stops applying and it is back in flow. */
 .overview .sess-worktree .proj-work-controls [role='alert']:empty,
 .overview .sess-worktree .proj-work-controls [role='status']:empty {
-  display: none;
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
 }
 .overview .sess-worktrees-presence {
   margin: 0;
@@ -339,8 +373,11 @@
   color: var(--ink-tertiary);
   background: var(--bg-sheet);
 }
+/* On a touch screen every control of a row takes the tap floor, the name's button included (F1): the row is that tall
+   already wherever it has controls, so the name's hit area grows and the row does not. */
 @media (pointer: coarse) {
-  .overview .sess-worktree .proj-work-controls button {
+  .overview .sess-worktree .proj-work-controls button,
+  .overview .sess-worktree .sess-worktree-name {
     min-height: var(--tap-min);
   }
 }

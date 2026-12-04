@@ -19,15 +19,20 @@ The fold defaults are those of §2.7 with Routing and Lane gone: Worktrees, Mail
 fold for a removed section is dropped by `parseSectionFolds`, never an error (measured: the overview words suite reads a
 stored `routing` and `lane` fold to nothing).
 
-## 2. Nothing Routing drew is lost
+## 2. What Routing drew, and where it is now
 
-Measured on the tree: every word the Routing section drew has a home on the Session chips.
+Measured on the tree: every word the Routing section drew has a home on the Session chips. The first build said "nothing is
+lost", and the review found it was not so (review 4878, F3): the model and effort chips were drawn only while a live pane had
+read something, so a dead session's card, and one whose pane had read nothing, lost both doors, their unread words and their
+marks, and a mark with no model was a bare word, not a door. Since the fix round the card draws both doors whenever the
+session has a fleet row, as Routing drew its line for any row.
 
 | Routing drew | Now |
 |---|---|
 | "Runs <model>" | the model chip's text |
+| "a model not read yet" | the model chip's text, "not read yet" (a dead session's and an unread pane's too, since the fix round) |
 | "on <lane>" | the lane chip |
-| the effort | the effort chip's text |
+| the effort, or "set effort" before one is read | the effort chip's text (a dead session's and an unread pane's too, since the fix round) |
 | "asked <class>", "asked effort <x>" | each chip's pending mark (`chipMarks`); both fields are marked, where the header used to mark one |
 | "model set by the lane", "set by the lane", "routing could not be read" | the chip's mark, by the same words |
 | its doors' names ("Model: …, change", "Effort: …, change") | the Session chips' accessible names, with the mark's words |
@@ -39,10 +44,13 @@ Measured on the tree: every word the Routing section drew has a home on the Sess
   the bare "queued" it said before. The words are the Routing section's; they now sit where the eye goes.
 - `tasks-by-number`: the card lists tasks in their number order, the order the window reads "before" and "after" in; the
   brief's "the terminal's order" is read as the list's number. The suites' strip keeps its status order.
-- `worktree-words-in-the-name`: a row draws its icon, short name and controls only. Every other word the old row drew (what
+- `worktree-words-in-the-name`: a row draws its icon, short name and controls. Every other word the old row drew (what
   made it, its full path, `via` its worker, its disposition, the other project whose code it is, the `inferred` and Bash
-  call chips) is its hover title and its accessible name, and plain words a screen reader reads in the row; none is lost,
-  and none is drawn.
+  call chips) is its hover title and its accessible name, and plain words a screen reader reads in the row. The first build
+  said "none is lost", which was false for a touch screen, which has no hover, and for the chips' own explanations (the full
+  Bash call id, how the link was inferred), which it drew nowhere (review 4878, F1 and F4). Since the fix round the row
+  draws `inferred` and its kept-until word at rest, its name is a button that opens every word below the row, and the
+  explanations are in its hover text and its opened details (§6).
 - `name-keeps-eight-characters`: in a real Chrome the three controls of a raw worktree squeezed the short name to 2 px in
   the 320 px column. The name keeps `min(8ch, 100%)` and the controls drop under it, still at the row's end
   (`margin-inline-start: auto`). Measured red first in the delegation browser suite.
@@ -122,3 +130,48 @@ Each suite alone through the supported runner with the local flag, `--maxWorkers
   phone controls keep the 44 px floor by their hit area, and no measured width scrolls sideways.
 
 The pictures (before on `main`, after on the branch) were taken under the worker's temp root and are not committed.
+
+## 6. Review fix round 1
+
+The review found four things to fix and five small ones; three advisories and the dead chat-stylesheet rules are carried by
+the coordinator, not this round.
+
+| Finding | What changed | Basis |
+|---|---|---|
+| F1: a worktree row hid its warnings from touch | At rest the row draws, small, after its short name, `inferred` for an inferred link and its kept-until word while it is kept (`worktreeRestMarks`, from the delegation words; a word, never colour alone). The name is a real button (`aria-expanded`): a tap, a click, Enter or Space opens every other word below the row, and the same control closes it. A row opened on one session is closed on another, and a row that leaves while its name holds the focus hands it on as its controls do. On a touch screen the name takes the tap floor (the row, that tall already with controls, does not grow); a control census entry says so | Measured: red first in jsdom (the worktrees suite) and in a real Chrome at 390 and 1280, both skins and palettes (the delegation browser suite) |
+| F2: the controls' empty live regions were `display: none` | They collapse out of flow with no size, the repo's idiom for an always-mounted live region (`.caps-note:empty`), and stay in the accessibility tree; the row is positioned, so their box is the row's | Measured: a stylesheet case that reds on `display: none`, and the browser case reads each region's computed display, position and size |
+| F3: the card lost the model and effort doors where the pane had read nothing | The card's Session section draws both doors whenever the session has a fleet row, a dead one's included, with "not read yet" (model) and "set effort" (effort, the word Routing used) when unread, and their marks whenever one exists. The branch chip keeps the old rule. §2 and the routing line's comment are corrected | Measured: red first in jsdom (a dead session, a pane that has read nothing, a mark with no model) and in a real Chrome (a dead session's card at 1440, both skins and palettes) |
+| F4: the chips' explanations were drawn nowhere | The full Bash call id and how the link was inferred are in the row's hover text and its opened details; §3 and the component's header comment are corrected | Measured: the worktrees and session worktrees suites |
+| A1 | The stale containing-block comment is rewritten: the rows that carry visually hidden text are positioned themselves | Read on the tree |
+| A2 | The pickers suite's inert case says what it checks now (no ask; the chip says the lane sets it), and a new case through the screen pins "routing could not be read" on its chip and in its door's name | Measured: the pickers suite |
+| A5 | The chat stylesheet's comment and the census reason say Refined's header has an 8 px bottom padding, so its title's hit area reaches 4 px past it there | Read on the tree |
+| A7 | `SessionFlows` reads the card's id from `OVERVIEW_ID`; the session screen's worktrees comment names the Worktrees section | Read on the tree |
+
+Departures, named by slug:
+
+- `row-marks-at-the-line-end`: the warnings sit after the short name on its line, at the line's end before the controls,
+  because the name takes the line's free room and is cut there. Measured in a real Chrome: a name that takes only its own
+  width pushes them under it on a long name.
+- `unread-effort-keeps-set-effort`: an unread effort says "set effort", the word the Routing section and the chip already
+  used; "not read yet" is the model's.
+- `marks-drawn-for-the-eye`: the marks are hidden from a screen reader, which reads the same words once among the row's own;
+  the opened details are the row's words for the eye and the ear alike, so the row's hidden words go while it is open.
+
+Mutants, each on a scratch clone of the fix tree, its suite alone: 23 run, 23 killed. They drop each mark, drop the date, make
+the name a plain box, drop `aria-expanded`, open only, keep a row open across sessions, empty the details, drop the name's focus
+hand-off, read the marks twice, drop the name's tap floor, drop the census entry, drop each explanation (details, hover), put
+`display: none` back, put the regions back in flow, unposition the row, put the meta gate back on the doors, drop the dead
+session's doors, blank the unread model, make the unread model a plain word, draw the branch without meta, and drop the
+unreadable mark.
+
+Red first, against the reviewed head on a scratch clone: the new jsdom cases (8 in the worktrees section, 5 in the header
+view, 2 in the session worktrees) and the new browser cases (the row's warnings at 390 and 1280 in both skins and palettes, 8;
+a dead session's card, 4) failed, and the fix tree passes them. The round's verification ran each file alone through the
+supported runner: both typechecks and the contrast gate pass, 118 jsdom suites pass on their first run (4584 tests), and 15
+browser files that open the card or the header pass (816 tests). One case failed on its first run in that batch (the
+accounts strip's control at 390 px in Refined's phosphor palette measured 42 px tall): this round touches no strip file, and
+the file passes alone (61 of 61).
+
+The pictures (before on the reviewed head, after on this round's tree) are under the worker's temp root and are not
+committed: the worktree rows at 390 and 1280 in both skins and palettes, with an inferred and a kept row (closed before and
+after, opened after, since a row on the reviewed head does not open), and a dead session's card at 1440.

@@ -218,8 +218,8 @@ afterAll(async () => {
 
 const DOOR = '.chat-head [data-command="toggle-overview"]';
 
-async function openSession(v: AppView, id = ID) {
-  const opened = await openApp(browser!, v, FIXTURE);
+async function openSession(v: AppView, id = ID, fixture: AppFixture = FIXTURE) {
+  const opened = await openApp(browser!, v, fixture);
   await opened.page.goto(`${server!.origin}/s/${id}`);
   await opened.page.waitForFunction((text) => document.body.textContent?.includes(text) === true, LAST_TEXT, { timeout: 20_000 });
   await opened.page.waitForSelector(DOOR, { timeout: 20_000 });
@@ -825,4 +825,48 @@ describe('the Overview button', () => {
       await ctx.close();
     }
   }, 60_000);
+});
+
+// Wave 231 review fix round, F3: the card is about to be the only home of the model and effort doors (wave 232 removes the
+// header's menu), so a dead session's card draws both, as the Routing section drew its line for any row: each a door in the
+// Session section, drawn, reached by a click at its centre, opening its chooser. With `CCRC_SHOTS` it saves the card
+// (`dead-card-<skin>-<theme>.png`). RED FIRST: the meta gate drew neither for a dead session.
+const DEAD = 'lane-a-project-a-cold-harbor';
+const DEAD_FIXTURE: AppFixture = {
+  ...FIXTURE,
+  fleetFrames: [{ type: 'fleet', sessions: [row(ID, 'quiet-basin'), { ...row(DEAD, 'cold-harbor'), status: 'dead', bucket: 'dead' }] }],
+  socketFrames: { ...FIXTURE.socketFrames, [`/ws/session/${DEAD}`]: frames(DEAD) },
+};
+
+describe.each(SKINS)('a dead session\'s card in %s (wave 231 fix round, F3)', (skin) => {
+  for (const theme of THEMES) {
+    it(`${theme} at 1440: the Session section draws the model and effort doors, each reached and opening its chooser`, async () => {
+      const { ctx, page, errors } = await openSession({ skin, theme, width: 1440 }, DEAD, DEAD_FIXTURE);
+      try {
+        await page.waitForSelector('#overview[data-open="true"] [data-section="session"]', { timeout: 20_000 });
+        await shoot(page, `dead-card-${skin}-${theme}`);
+        for (const [name, chooser] of [['Model: model-x, change', 'session-model'], ['Effort: high, change', 'session-effort']] as const) {
+          const door = page.locator('#overview [data-section="session"]').getByRole('button', { name });
+          expect(await door.count(), `${name}: drawn in the card's Session section`).toBe(1);
+          expect(await door.getAttribute('data-command')).toBe(chooser);
+          const reached = await door.evaluate((b) => {
+            b.scrollIntoView({ block: 'center' });
+            const r = b.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return r.width > 0 && r.height > 0 && hit !== null && b.contains(hit);
+          });
+          expect(reached, `${name}: a click at its centre reaches it`).toBe(true);
+          await door.click();
+          // Its chooser opens: a dialog, closed again by Escape.
+          await page.waitForSelector('[role="dialog"][data-state="open"]', { timeout: 10_000 });
+          await page.keyboard.press('Escape');
+          // The chooser animates out before it leaves: the next door is measured once no dialog is left on the page.
+          await page.waitForFunction(() => document.querySelector('[role="dialog"]') === null, null, { timeout: 10_000 });
+        }
+        expect(errors, 'page errors').toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+  }
 });

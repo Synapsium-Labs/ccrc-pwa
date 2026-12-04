@@ -284,8 +284,8 @@ export function SessionFactChips({ view }: { view: SessionHeaderView }): ReactNo
         </Chip>
       )}
       {archived !== undefined && <Chip className={chipTone('archived')}>{archived.parts}</Chip>}
-      {/* Tapping the model or effort chip opens its chooser. */}
-      {model !== undefined && (model.text !== null ? (
+      {/* Tapping the model or effort chip opens its chooser: both are drawn whenever the session has a fleet row (F3). */}
+      {model !== undefined && (
         <button type="button" className={metaChipTone('model')} aria-label={doorName('Model', model.text, model)}
           {...commandDoor('session-model')}>
           {/* D-5100's 🤖, drawn as the icon (W2 Task S7c). */}
@@ -293,9 +293,7 @@ export function SessionFactChips({ view }: { view: SessionHeaderView }): ReactNo
           <span className="metachip-text">{model.text}</span>
           <PendingMark chip={model} />
         </button>
-      ) : (
-        <PendingMark chip={model} />
-      ))}
+      )}
       {effort !== undefined && (
         <button
           type="button"

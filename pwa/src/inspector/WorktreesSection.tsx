@@ -1,8 +1,8 @@
 // The overview card's Worktrees section (desktop polish wave 231; spec 2026-11-29 §2.8, "Worktrees fold too"): the worktrees
 // the session holds, which the Session section's details listed until this wave. Right after Session, it folds from its
 // heading like the others (folded by default, `SECTION_FOLDED_BY_DEFAULT`, its fold remembered by `useSectionFold`), its pill
-// the count. Its rows are `SessionWorktrees`' (one row each: an icon, the short name, the controls at the row's end), four of
-// them, then "See all" (`shownRows`, `ShowMore`). L4: it draws the header's own view (`headerChip(view, 'details')`, the
+// the count. Its rows are `SessionWorktrees`' (one row each: an icon, the short name, which opens the row's details, its
+// `inferred` and kept-until words, the controls at the row's end), four of them, then "See all" (`shownRows`, `ShowMore`). L4: it draws the header's own view (`headerChip(view, 'details')`, the
 // facts the session screen already reads), so the worktrees gain no second reader; nothing held, nothing drawn.
 //
 // THE FOCUS when a row leaves, or loses its controls, while one of its controls holds it (review 2995 F2, review 4558 F1):
@@ -45,7 +45,8 @@ export function WorktreesSection({ view }: { view: SessionHeaderView }): ReactNo
     <InspectorSection id="worktrees" title="Worktrees" count={worktrees.length} fold="worktrees">
       <div className="insp-worktrees" ref={keepHost}>
         <SessionWorktrees
-          worktrees={worktrees.slice(0, shown)} project={details.facts.session.project} nowMs={details.facts.now} listId={listId}
+          worktrees={worktrees.slice(0, shown)} project={details.facts.session.project} sessionId={details.facts.session.id}
+          nowMs={details.facts.now} listId={listId}
           getHeading={restFocusAt}
         />
       </div>

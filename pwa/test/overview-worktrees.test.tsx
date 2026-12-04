@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { FleetSession } from '../../shared/api';
 import { fleetSession } from './fleetFixture';
 import { frame, lease } from './delegationFixture';
@@ -104,8 +105,10 @@ describe('the Worktrees section (wave 231, spec §2.8)', () => {
     expect(screen.getByRole('listitem', { name: (accessibleName) => accessibleName.includes(PATH(1)) })).toBe(row);
     // Its disposition and what made it are read with it, as the old line said them.
     expect(row.getAttribute('aria-label')).toMatch(/^agent worktree · \/work\/project-a\/\.claude\/worktrees\/agent-a1/);
-    // The acts sit at the row's end, the same controls, the same names.
-    expect(row.lastElementChild?.classList.contains('proj-work-controls')).toBe(true);
+    // The acts sit at the row's end, the same controls, the same names; only the row's details, closed, come after them, on a
+    // line of their own (wave 231 fix round, F1).
+    expect(row.lastElementChild?.matches('.sess-worktree-details[hidden]')).toBe(true);
+    expect(row.lastElementChild?.previousElementSibling?.classList.contains('proj-work-controls')).toBe(true);
     expect(within(row).getByRole('button', { name: 'Keep worktree (agent-a1)' })).toBeTruthy();
   });
 
@@ -140,6 +143,127 @@ describe('the Worktrees section (wave 231, spec §2.8)', () => {
   });
 });
 
+// REVIEW FIX ROUND 1 (review 4878, F1 F2 F4): a touch screen has no hover, so a row draws its warnings at rest and opens the
+// rest of its words on a tap of its name. RED FIRST, and what each case catches:
+//   no `inferred` or kept-until word drawn, a word on an ephemeral row, a colour in place of the word .... "…at rest…"
+//   the name a plain box, no aria-expanded, details not opened or not closed by the same control ........ "…opens…"
+//   the chips' explanations (the full Bash call id, how the link was inferred) drawn nowhere .............. "…opens…", "…hover…"
+//   a row opened on one session still open on another .................................................. "…another session…"
+//   the focus left on the body when a row leaves while its name holds it .................................. "…its name holds…"
+describe('a row at rest and opened (wave 231 review fix round, F1 and F4)', () => {
+  const worker: FleetSession = fleetSession({
+    id: 'worker-a', wrapper: 'lane-a', home: 'lane-a', project: 'project-a', workspace: 'ws-a', workdir: '/work/project-a-ws',
+    name: 'worker-a', model: 'model-x', effort: 'high', status: 'idle', bucket: 'idle',
+  });
+  const INFERRED = lease({
+    leaseId: '0b0c3f8e-5d55-4c1e-9a77-2f1d8c3e4b01', sourceKind: 'raw', adminRecord: 'agent-r1',
+    canonicalPath: '/work/project-a/.claude/worktrees/agent-r1', disposition: 'ephemeral', expiresAt: null, via: 'worker-a',
+    firstObservedAt: '2026-10-26T10:01:00.000Z',
+  });
+  const KEPT = lease({
+    leaseId: '0b0c3f8e-5d55-4c1e-9a77-2f1d8c3e4b02', adminRecord: 'agent-k1', canonicalPath: '/work/project-a/.claude/worktrees/agent-k1',
+    disposition: 'retained', expiresAt: '2027-02-01T12:00:00.000Z', via: 'worker-a', firstObservedAt: '2026-10-26T10:02:00.000Z',
+  });
+  const PLAIN = lease({
+    leaseId: '0b0c3f8e-5d55-4c1e-9a77-2f1d8c3e4b03', adminRecord: 'agent-p1', canonicalPath: '/work/project-a/.claude/worktrees/agent-p1',
+    disposition: 'ephemeral', expiresAt: null, firstObservedAt: '2026-10-26T10:03:00.000Z',
+  });
+  /** `who`'s own view, holding `leases` as the session screen reads them. */
+  const viewOf = (who: FleetSession, leases = [INFERRED, KEPT, PLAIN]): SessionHeaderView => {
+    const w = readDelegation(frame({ leases }));
+    const key = worktreeSidesKey(who.id, w, [coord, worker]);
+    return sessionHeaderView({
+      session: who, status: 'idle', statusUpdatedAt: null, now: NOW, finePointer: true, repo: null, programme: null, queuedField: null,
+      facts: sessionFacts({ session: who, now: NOW, worktrees: worktreesOf(w.leases, key) }),
+      fallback: { title: who.id, crumb: 'project-a', wrapper: 'lane-a' },
+    });
+  };
+  const cardOf = (view: SessionHeaderView) => <section id="overview"><OverviewSections view={view} strips={false} /></section>;
+  const rowNamed = (name: string): HTMLElement => rows().find((r) => r.querySelector('.sess-worktree-name')?.textContent === name)!;
+  const marksOf = (row: HTMLElement): string[] => [...row.querySelectorAll('.sess-worktree-mark')].map((m) => m.textContent ?? '');
+  const nameOf = (row: HTMLElement): HTMLElement => row.querySelector<HTMLElement>('.sess-worktree-name')!;
+  const detailsOf = (row: HTMLElement): HTMLElement => document.getElementById(nameOf(row).getAttribute('aria-controls') ?? '')!;
+
+  it('at rest, after the short name and small: `inferred` for an inferred link, until when a kept one is kept; nothing else', () => {
+    render(cardOf(viewOf(coord)));
+    fireEvent.click(foldButton());
+    expect(marksOf(rowNamed('agent-r1'))).toEqual(['inferred']);
+    expect(marksOf(rowNamed('agent-k1'))).toEqual(['kept until 1 Feb']);
+    expect(marksOf(rowNamed('agent-p1'))).toEqual([]);
+    // Right after the name, as words (D-6999), drawn for the eye: the row's own words say them to a screen reader, once.
+    const mark = rowNamed('agent-r1').querySelector('.sess-worktree-mark')!;
+    expect(mark.previousElementSibling).toBe(nameOf(rowNamed('agent-r1')));
+    expect(mark.getAttribute('aria-hidden')).toBe('true');
+    expect(rowNamed('agent-k1').getAttribute('aria-label')).toContain('worktree kept until 1 Feb');
+  });
+
+  it('the name is a button: a click, Enter or Space opens every word of the row below it, each chip explained, and closes it again', async () => {
+    render(cardOf(viewOf(coord)));
+    fireEvent.click(foldButton());
+    const row = rowNamed('agent-r1');
+    const name = nameOf(row);
+    expect(name.tagName).toBe('BUTTON');
+    expect(name.getAttribute('type')).toBe('button');
+    expect(name.getAttribute('aria-expanded')).toBe('false');
+    expect(detailsOf(row).hidden, 'closed at rest').toBe(true);
+    expect(detailsOf(row).textContent).toBe('');
+    fireEvent.click(name);
+    expect(name.getAttribute('aria-expanded')).toBe('true');
+    const details = detailsOf(row);
+    expect(details.hidden).toBe(false);
+    expect(row.contains(details), 'below the row, in it').toBe(true);
+    const lines = [...details.querySelectorAll('.sess-worktree-detail')].map((d) => d.textContent);
+    expect(lines).toEqual([
+      'worktree', '/work/project-a/.claude/worktrees/agent-r1', 'via worker-a',
+      'inferred: linked by the worktree listing taken before and after Bash call toolu_test_0001, with no other session\'s '
+        + 'listing overlapping it; no upstream id confirms it, and nothing acts on it automatically',
+      'Bash call …est_0001: the Bash call that created this worktree: toolu_test_0001',
+    ]);
+    // The same control closes it, by a click, and the keyboard opens and closes it too.
+    fireEvent.click(name);
+    expect(name.getAttribute('aria-expanded')).toBe('false');
+    expect(detailsOf(row).hidden).toBe(true);
+    name.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(name.getAttribute('aria-expanded')).toBe('true');
+    await userEvent.keyboard(' ');
+    expect(name.getAttribute('aria-expanded')).toBe('false');
+    // A kept row's details say its disposition with its date.
+    fireEvent.click(nameOf(rowNamed('agent-k1')));
+    expect(detailsOf(rowNamed('agent-k1')).textContent).toContain('worktree kept until 1 Feb');
+  });
+
+  it('its hover text says the chips\' explanations too: the full Bash call id and how the link was inferred', () => {
+    render(cardOf(viewOf(coord)));
+    fireEvent.click(foldButton());
+    const title = rowNamed('agent-r1').getAttribute('title') ?? '';
+    expect(title).toContain('Bash call toolu_test_0001');
+    expect(title).toContain('the Bash call that created this worktree: toolu_test_0001');
+    expect(title).toContain('nothing acts on it automatically');
+  });
+
+  it('a row opened on one session is closed on another session\'s card', () => {
+    const r = render(cardOf(viewOf(coord)));
+    fireEvent.click(foldButton());
+    fireEvent.click(nameOf(rowNamed('agent-k1')));
+    expect(nameOf(rowNamed('agent-k1')).getAttribute('aria-expanded')).toBe('true');
+    // The worker's own card lists the same worktree (`via`): the row is the same row, closed.
+    r.rerender(cardOf(viewOf(worker)));
+    expect(rows().map((row) => nameOf(row).textContent)).toContain('agent-k1');
+    expect(nameOf(rowNamed('agent-k1')).getAttribute('aria-expanded')).toBe('false');
+    expect(detailsOf(rowNamed('agent-k1')).hidden).toBe(true);
+  });
+
+  it('a row that leaves while its name holds the focus hands it to the section\'s heading, never the body', () => {
+    const r = render(cardOf(viewOf(coord)));
+    fireEvent.click(foldButton());
+    nameOf(rowNamed('agent-p1')).focus();
+    r.rerender(cardOf(viewOf(coord, [INFERRED, KEPT])));
+    expect(rows()).toHaveLength(2);
+    expect(document.activeElement).toBe(foldButton());
+  });
+});
+
 describe('the short name (wave 231)', () => {
   it('is the last part of the path, whatever its trailing slash', () => {
     expect(worktreeShortName('/work/project-a/.claude/worktrees/agent-a1')).toBe('agent-a1');
@@ -168,5 +292,20 @@ describe('its stylesheet (wave 231)', () => {
   it('keeps a phone\'s small controls at the tap floor by their hit area', () => {
     const coarse = css.slice(css.indexOf('@media (pointer: coarse)'));
     expect(coarse).toMatch(/\.overview \.sess-worktree \.proj-work-controls button[^{]*\{[^}]*min-height: var\(--tap-min\)/);
+    // The name's button too (fix round F1).
+    expect(coarse).toMatch(/\.overview \.sess-worktree \.sess-worktree-name[^{]*\{[^}]*min-height: var\(--tap-min\)/);
+  });
+  it('keeps the controls\' empty live regions in the accessibility tree: collapsed out of flow, never display none (F2)', () => {
+    // Every rule that names the controls' alert or status region, in the card's stylesheet.
+    const rules = [...css.matchAll(/([^{}]*\[role='(?:alert|status)'\][^{}]*)\{([^}]*)\}/g)];
+    expect(rules.length, 'a rule collapses them').toBeGreaterThan(0);
+    for (const [, selector, body] of rules) {
+      expect(body, selector).not.toMatch(/display:\s*none|visibility:\s*hidden/);
+    }
+    const collapse = rules.find(([, selector]) => selector!.includes(".proj-work-controls [role='alert']:empty"))!;
+    for (const d of ['position: absolute', 'width: 0', 'height: 0', 'overflow: hidden']) expect(collapse[2]).toContain(d);
+    expect(collapse[1]).toContain(".proj-work-controls [role='status']:empty");
+    // Their containing block is the row, wherever the card is drawn (A1).
+    expect(rule('.overview .sess-worktree')).toContain('position: relative');
   });
 });

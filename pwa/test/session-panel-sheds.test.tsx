@@ -154,7 +154,8 @@ describe('a worktree row says its path, its disposition and its controls, and no
         // Its path, its disposition and its controls.
         expect(row.textContent).toContain('/work/project-a/.claude/worktrees/agent-x');
         expect(row.textContent).toContain('worktree kept until 28 Nov');
-        expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['Keep worktree', 'Not delegated']);
+        // The row's controls, in their own box: the row's name is a button too (wave 231 fix round, F1).
+        expect([...row.querySelectorAll('.proj-work-controls button')].map((b) => b.textContent)).toEqual(['Keep worktree', 'Not delegated']);
         // No liveness word, in the row's words, its title or its controls' names.
         expect(bannedIn(everything(row)), 'the row says no liveness word and no `unmeasured`').toEqual([]);
         // The presence not measured is said once, in the section's head, never on the row.

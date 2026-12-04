@@ -23,6 +23,8 @@
 // row; `sessionSectionShows` and `programmeSectionShows` say whether either has anything to draw, from the header's own
 // readings (`detailsHaveFacts`, `hasCoordinationClause`), so a section with nothing in it is not drawn.
 import type { IconName } from '@ccrc/ui';
+import type { DelegationLeaseWire } from '../../../shared/api';
+import { DISPOSITION_WORD, dispositionOf, expiryOf, inferredChip, keptUntilWord } from '../fleet/delegationWords';
 import type { SessionMenuEntry } from '../session/sessionMenu';
 import {
   detailsHaveFacts, hasCoordinationClause, headerChip, type HeaderChipKind, type SessionHeaderView,
@@ -51,6 +53,22 @@ export function worktreeShortName(path: string): string {
   const trimmed = path.replace(/\/+$/, '');
   if (trimmed === '') return path;
   return trimmed.slice(trimmed.lastIndexOf('/') + 1);
+}
+
+/** The words a worktree row draws at rest, small, after its short name (wave 231 review fix round 1, F1): the warnings a touch
+ *  screen cannot hover for. `inferred` when nothing upstream confirms the link (`inferredChip`, D-6999: a word, never colour
+ *  alone), then, while the worktree is kept, until when (`keptUntilWord`; with no date read, the disposition's own word). Every
+ *  other word of the row opens on a tap of its name. Both from the delegation words, so none is spelled twice. */
+export function worktreeRestMarks(l: DelegationLeaseWire, now: number): readonly string[] {
+  const marks: string[] = [];
+  const inferred = inferredChip(l);
+  if (inferred !== null) marks.push(inferred.text);
+  const d = dispositionOf(l);
+  if (d === 'adopted' || d === 'retained') {
+    const exp = expiryOf(l);
+    marks.push(exp === null ? DISPOSITION_WORD[d] ?? '' : keptUntilWord(exp, now));
+  }
+  return marks.filter((m) => m !== '');
 }
 
 /** TASKS FOLLOW THE WORK (wave 231, spec §2.8): how many tasks the Tasks section's window shows before the one it follows,

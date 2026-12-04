@@ -132,6 +132,9 @@ const sessionSection = (): HTMLElement => {
 const asks = (): string[] => [...sessionSection().querySelectorAll('.route-queued')]
   .map((m) => m.textContent ?? '')
   .filter((t) => t === 'queued' || t.startsWith('asked '));
+/** Every mark the Session section's model and effort chips draw, an ask or not (wave 231: "set by the lane", "routing could
+ *  not be read" among them). */
+const marksDrawn = (): string[] => [...sessionSection().querySelectorAll('.route-queued')].map((m) => m.textContent ?? '');
 
 /** Live-frame read-back: replaces the one session in the fleet store. */
 const updateLive = (fleet: FleetStore, patch: Partial<FleetSession>): void => {
@@ -321,20 +324,35 @@ describe('the routing record on the wire drives the pickers directly (routing sl
     expect(asks()).toHaveLength(0);
   });
 
-  it('an inert field renders its intended value with a marker, never a badge', () => {
+  it('an inert field renders its intended value with a marker, and its chip says the lane sets it, never an ask', () => {
     renderScreen({
-      effort: 'medium', // still mismatched — would be "queued" if it weren't inert
+      effort: 'medium', // still mismatched — would be asked if it weren't inert
       route: { fields: { effort: 'high' }, degraded: null, inert: ['effort'], unreadable: [] },
     });
 
-    // No badge: ccd will never apply this field on the current lane, so
-    // there is nothing for a queued badge to wait on.
+    // No ask: ccd will never apply this field on the current lane, so nothing is asked and waits; since wave 231 the
+    // effort chip's mark says the lane sets it instead (the Routing section's words).
     expect(asks()).toHaveLength(0);
+    expect(marksDrawn()).toEqual(['set by the lane']);
 
     openEffortSheet();
     const high = screen.getByRole('button', { name: /^High/ });
     expect(high.className).toContain('opt--selected');
     expect(high.textContent).toContain('inert on this lane');
+  });
+
+  // Wave 231 review fix round (A2): the routing record's unreadable field, through the screen, says "routing could not be
+  // read" on its own chip, a door whose name says it too; the other chip says nothing of it.
+  it('a field the routing record could not read: its chip says "routing could not be read", and its door\'s name too', () => {
+    renderScreen({
+      effort: 'medium',
+      route: { fields: {}, degraded: null, inert: [], unreadable: ['effort'] },
+    });
+    expect(asks()).toHaveLength(0);
+    expect(marksDrawn()).toEqual(['routing could not be read']);
+    const door = screen.getByRole('button', { name: 'Effort: medium, routing could not be read, change' });
+    expect(door.closest('[data-section="session"]')).not.toBeNull();
+    expect(door.querySelector('.route-queued')?.textContent).toBe('routing could not be read');
   });
 
   // Fix round 1, finding 1: `effort: 'auto'` and `class: 'default'` are

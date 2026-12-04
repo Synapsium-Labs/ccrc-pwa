@@ -243,7 +243,7 @@ export function SessionScreen({
   const fleetFrameSeen = useFleet((s) => s.fleetFrameSeen);
   // Delegation visibility (spec §5): the header lists every entry this session started, whatever its placement.
   const delegation = useFleet((s) => s.delegation);
-  // D-8782: this session's worktrees, in its details. The labels each row names come from the fleet's sessions, read as ONE
+  // D-8782: this session's worktrees, which the overview card's Worktrees section lists (wave 231). The labels each row names come from the fleet's sessions, read as ONE
   // primitive (the key), so a fleet frame that changes no label re-renders nothing here (C6, D-6438).
   const worktreeKey = useFleet((s) => (s.delegation === null ? '[]' : worktreeSidesKey(id, readDelegation(s.delegation), s.sessions)));
   // D-8276: the fleet's newest Claude Code build, so the header names this session's build against it, and the newest

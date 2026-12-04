@@ -90,8 +90,10 @@
    line of `--fs-base` at `--lh-tight`, about 18.75 px, under the 44 px tap rule. Its hit area grows, not the drawn header:
    equal padding and negative margin on the heading, the box that clips the title, and on the button, so neither box moves
    anything around it and the button fills the heading's padding box. Up by the 4 px row gap to the doors row (Instrument
-   below 900 px; nothing is lost where there is more room above), down into the header's 12 px bottom padding. The heading
-   and the button keep their baselines: the padding and the margin cancel above the text. */
+   below 900 px; nothing is lost where there is more room above), down by 12 px: into Instrument's 12 px bottom padding,
+   and in Refined, whose header's bottom padding is 8 px, 4 px past it onto the header's lower edge, where nothing else
+   takes a tap. About 35 px in all, under the 44 px rule (the control census says why). The heading and the button keep
+   their baselines: the padding and the margin cancel above the text. */
 @media (pointer: coarse) {
   .chat-title,
   .chat-title > .chat-title-text {

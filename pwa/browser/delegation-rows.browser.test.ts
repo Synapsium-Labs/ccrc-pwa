@@ -242,8 +242,8 @@ async function openCard(page: Page, width: number): Promise<void> {
   await page.waitForSelector('#overview [data-section="worktrees"] .sess-worktree', { timeout: 20_000 });
 }
 
-async function openSession(skin: string, theme: string, width: number) {
-  const opened = await openApp(browser!, { skin, theme, width }, FIXTURE);
+async function openSession(skin: string, theme: string, width: number, fixture: AppFixture = FIXTURE) {
+  const opened = await openApp(browser!, { skin, theme, width }, fixture);
   await opened.page.goto(`${server!.origin}/s/${SESSION_ID}`);
   await opened.page.waitForSelector('.chat-head', { timeout: 20_000 });
   await openCard(opened.page, width);
@@ -337,7 +337,8 @@ describe.each(SKINS)('the session\'s worktree section in %s (D-8782)', (skin) =>
           for (const row of fit.rows) {
             expect(row.inSection, `${row.label}: inside the section`).toBe(true);
             expect(row.overflow, `${row.label}: nothing overflows the row`).toBeLessThanOrEqual(1);
-            expect(row.title, `${row.label}: its hover title says what its accessible name says`).toBe(row.label);
+            // Its hover title says every word its accessible name says, each chip explained beside it (fix round F4).
+            for (const w of row.label.split(' · ')) expect(row.title, `${row.label}: its hover title says ${w}`).toContain(w);
           }
           // The chips are words of the row since wave 231: said on hover and in its accessible name, not drawn.
           const words = fit.rows.flatMap((r) => r.label.split(' · '));
@@ -362,7 +363,8 @@ describe.each(SKINS)('the session\'s worktree section in %s (D-8782)', (skin) =>
             if (touch(width)) expect(c.height, `${c.name}: reaches the tap floor`).toBeGreaterThanOrEqual(shown.floor - 0.5);
           }
           const resting = await page.evaluate(measureSectionResting);
-          expect(resting.buttons, 'the buttons are measured at the page\'s end').toHaveLength(5);
+          // The five controls and each row's name, a button since the fix round (F1).
+          expect(resting.buttons, 'the buttons are measured at the page\'s end').toHaveLength(7);
           for (const c of resting.buttons) {
             expect(c.underFab, `${c.name}: clear of the floating button at the end of the page`).toBeNull();
             expect(c.reached, `${c.name}: a tap at its centre reaches it at the end of the page`).toBe(true);
@@ -395,6 +397,136 @@ describe.each(SKINS)('the session\'s worktree section in %s (D-8782)', (skin) =>
         }
       }, 60_000);
     }
+  }
+});
+
+// ---- a row's warnings at rest, and its details on a tap (desktop polish wave 231, review fix round 1: F1, F2, F4) ------------
+// A touch screen has no hover. The lone session's raw worktree is inferred, and its second one is kept until a date: at rest
+// each row draws those words small after its short name, on the name's line, inside the row; the name is a button, at the tap
+// floor by its hit area on a touch screen, that a tap (a click at a desk, Enter by the keyboard) opens below the row with every
+// word, the chips explained, and closes again, with nothing scrolling sideways. The controls' empty live regions stay in the
+// accessibility tree (F2): never `display: none`, collapsed to no size, out of flow.
+const KEPT_UNTIL = new Date(NOW + 20 * 86_400_000).toISOString();
+const KEPT_FIXTURE: AppFixture = {
+  ...FIXTURE,
+  fleetFrames: [
+    ...FIXTURE.fleetFrames!.slice(0, 2),
+    { type: 'delegation', delegation: { ...DELEGATION, leases: DELEGATION.leases.map((l) => (l.leaseId === 'l-lone-b'
+      ? { ...l, disposition: 'retained', expiresAt: KEPT_UNTIL } : l)) } },
+  ],
+};
+
+/** Each row of the section: its short name's button (whether it is a button, `aria-expanded`, its box, and whether a tap at its
+ *  centre reaches it), its marks at rest (their words, on the name's line, inside the row), its details (drawn or not, their
+ *  words, below the name's line and inside the row), and its controls' live regions (display, size, position). */
+const measureRows = () => {
+  const probe = document.createElement('div');
+  probe.style.height = 'var(--tap-min)';
+  document.body.append(probe);
+  const floor = probe.getBoundingClientRect().height;
+  probe.remove();
+  const inside = (a: DOMRect, b: DOMRect): boolean =>
+    a.left >= b.left - 0.5 && a.right <= b.right + 0.5 && a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5;
+  return {
+    floor,
+    sideScroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    rows: [...document.querySelectorAll<HTMLElement>('.sess-worktrees .sess-worktree')].map((row) => {
+      const name = row.querySelector<HTMLElement>('.sess-worktree-name')!;
+      name.scrollIntoView({ block: 'center', inline: 'nearest' });
+      // Every box read after the scroll, so all of them are in the same frame.
+      const rr = row.getBoundingClientRect();
+      const nr = name.getBoundingClientRect();
+      const hit = document.elementFromPoint(nr.left + nr.width / 2, nr.top + nr.height / 2);
+      const details = document.getElementById(name.getAttribute('aria-controls') ?? '');
+      const dr = details?.getBoundingClientRect();
+      return {
+        name: name.textContent ?? '', tag: name.tagName, expanded: name.getAttribute('aria-expanded'),
+        nameHeight: nr.height, reached: hit !== null && name.contains(hit),
+        marks: [...row.querySelectorAll<HTMLElement>('.sess-worktree-mark')].map((m) => {
+          const mr = m.getBoundingClientRect();
+          return { text: m.textContent ?? '', drawn: mr.width > 0 && mr.height > 0, inRow: inside(mr, rr),
+            onNameLine: mr.top < nr.bottom && mr.bottom > nr.top };
+        }),
+        details: details === null || dr === undefined ? null : {
+          inRow: row.contains(details), drawn: dr.height > 0 && getComputedStyle(details).display !== 'none',
+          below: dr.top >= nr.bottom - 0.5, inside: inside(dr, rr),
+          boxes: `details ${[dr.left, dr.top, dr.right, dr.bottom].map(Math.round).join(',')} row ${[rr.left, rr.top, rr.right, rr.bottom].map(Math.round).join(',')}`,
+          lines: [...details.querySelectorAll('.sess-worktree-detail')].map((d) => d.textContent ?? ''),
+        },
+        regions: [...row.querySelectorAll<HTMLElement>(".proj-work-controls [role='alert'], .proj-work-controls [role='status']")]
+          .map((r) => {
+            const cs = getComputedStyle(r);
+            const b = r.getBoundingClientRect();
+            return { display: cs.display, position: cs.position, width: b.width, height: b.height };
+          }),
+      };
+    }),
+  };
+};
+
+describe.each(SKINS)('a worktree row\'s warnings at rest and its details on a tap in %s (wave 231 fix round, F1 F2 F4)', (skin) => {
+  for (const theme of THEMES) for (const width of [390, 1280] as const) {
+    it(`at ${width} (${theme}): inferred and kept-until drawn at rest; the name opens every word below the row and closes it`, async () => {
+      const { ctx, page, errors } = await openSession(skin, theme, width, KEPT_FIXTURE);
+      try {
+        const shots = process.env['CCRC_SHOTS'];
+        const shoot = async (state: string): Promise<void> => {
+          if (shots !== undefined && shots !== '') {
+            await page.locator('#overview [data-section="worktrees"]').screenshot({ path: `${shots}/rows-${state}-${skin}-${theme}-${width}.png` });
+          }
+        };
+        await shoot('closed');
+        const rest = await page.evaluate(measureRows);
+        expect(rest.sideScroll, 'sideways scroll').toBe(0);
+        expect(rest.rows.map((r) => r.name), 'the two rows').toHaveLength(2);
+        const raw = rest.rows.find((r) => r.marks.some((m) => m.text === 'inferred'))!;
+        const kept = rest.rows.find((r) => r.marks.some((m) => m.text.startsWith('kept until ')))!;
+        expect(raw, 'the inferred row draws `inferred` at rest').toBeDefined();
+        expect(kept, 'the kept row draws its kept-until word at rest').toBeDefined();
+        expect(raw.marks.map((m) => m.text)).toEqual(['inferred']);
+        expect(kept.marks.map((m) => m.text)).toEqual([kept.marks[0]!.text]);
+        for (const r of rest.rows) {
+          expect(r.tag, `${r.name}: the name is a button`).toBe('BUTTON');
+          expect(r.expanded, `${r.name}: closed at rest`).toBe('false');
+          expect(r.reached, `${r.name}: a tap at its centre reaches its name`).toBe(true);
+          if (touch(width)) expect(r.nameHeight, `${r.name}: its name reaches the tap floor`).toBeGreaterThanOrEqual(rest.floor - 0.5);
+          for (const m of r.marks) {
+            expect([m.drawn, m.inRow, m.onNameLine], `${r.name}: ${m.text} drawn, in its row, on its name's line`).toEqual([true, true, true]);
+          }
+          expect(r.details?.drawn, `${r.name}: its details closed`).toBe(false);
+          // F2: the controls' empty regions stay in the accessibility tree, collapsed out of flow.
+          expect(r.regions, `${r.name}: its controls' alert and status regions`).toHaveLength(2);
+          for (const g of r.regions) {
+            expect(g.display, `${r.name}: an empty live region is never display none`).not.toBe('none');
+            expect([g.position, g.width, g.height], `${r.name}: collapsed out of flow`).toEqual(['absolute', 0, 0]);
+          }
+        }
+        // A tap opens the raw row (a click at a desk); every word below it, the chips explained.
+        const rawName = page.locator('.sess-worktrees .sess-worktree-name', { hasText: raw.name });
+        if (touch(width)) await rawName.tap();
+        else await rawName.click();
+        const open = (await page.evaluate(measureRows)).rows.find((r) => r.name === raw.name)!;
+        expect(open.expanded).toBe('true');
+        expect(open.details, 'its details').not.toBeNull();
+        expect([open.details!.inRow, open.details!.drawn, open.details!.below, open.details!.inside], `drawn below the name, in the row (${open.details!.boxes})`)
+          .toEqual([true, true, true, true]);
+        expect(open.details!.lines).toContain('/w/project-a/.claude/worktrees/agent-a1b2c3d4e5f6-a-very-long-worktree-name');
+        expect(open.details!.lines.some((l) => l.startsWith('inferred: linked by the worktree listing')), 'how it was inferred').toBe(true);
+        expect(open.details!.lines.some((l) => l.endsWith('the Bash call that created this worktree: toolu_test_0001')), 'the full id').toBe(true);
+        expect((await page.evaluate(measureRows)).sideScroll, 'sideways scroll, opened').toBe(0);
+        await shoot('opened');
+        // The same control closes it; the keyboard opens it too.
+        if (touch(width)) await rawName.tap();
+        else await rawName.click();
+        expect((await page.evaluate(measureRows)).rows.find((r) => r.name === raw.name)!.details?.drawn, 'closed again').toBe(false);
+        await rawName.focus();
+        await page.keyboard.press('Enter');
+        expect((await page.evaluate(measureRows)).rows.find((r) => r.name === raw.name)!.expanded, 'Enter opens it').toBe('true');
+        expect(errors, 'page errors').toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
   }
 });
 

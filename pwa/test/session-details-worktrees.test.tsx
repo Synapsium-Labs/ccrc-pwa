@@ -56,7 +56,8 @@ describe('a session\'s page lists its worktrees with their controls (C48, D-8782
     const row = document.querySelector<HTMLElement>('.sess-worktrees .sess-worktree')!;
     expect(row, 'the worktree row').not.toBeNull();
     expect(row.textContent).toContain('agent-a1');
-    expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['Keep worktree', 'Attach to…', 'Not delegated']);
+    // The row's controls, in their own box: the row's name is a button too (wave 231 fix round, F1).
+    expect([...row.querySelectorAll('.proj-work-controls button')].map((b) => b.textContent)).toEqual(['Keep worktree', 'Attach to…', 'Not delegated']);
   });
 
   it('the Session section\'s details draw no worktree (wave 231)', () => {
@@ -69,7 +70,7 @@ describe('a session\'s page lists its worktrees with their controls (C48, D-8782
     const calls = record();
     open(sectionOf(coord, []));
     const row = (): HTMLElement => document.querySelector<HTMLElement>('.sess-worktrees .sess-worktree')!;
-    expect(within(row()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Keep worktree', 'Attach to…', 'Not delegated']);
+    expect([...row().querySelectorAll('.proj-work-controls button')].map((b) => b.textContent)).toEqual(['Keep worktree', 'Attach to…', 'Not delegated']);
     await userEvent.click(screen.getByRole('button', { name: 'Keep worktree (agent-a1)' }));
     expect(calls).toEqual([{ url: expect.stringMatching(new RegExp(`/api/leases/${LEASE_ID}/operator-retain$`)), method: 'POST', body: {} }]);
     calls.length = 0;

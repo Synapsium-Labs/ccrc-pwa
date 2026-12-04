@@ -28,11 +28,12 @@ import type { Fact, SessionFactSet } from '../fleet/sessionFacts';
 import { liveStatus } from './liveStatus';
 import { sessionMenu, type SessionMenuEntry } from './sessionMenu';
 
-/** The effort chip's word before the pane reports an effort. The inspector's routing line says the same word on its
- *  effort door (`routingLine.ts`), so it is spelled here once. The header draws the chip only while it has meta to show
- *  (`hasMeta`: a live pane with a model, an effort, a branch or ultracode read), so with none of them read the rail
- *  says this word and the header shows no effort chip. */
+/** The effort chip's word before the pane reports an effort. The routing line says the same word on its effort door
+ *  (`routingLine.ts`), so it is spelled here once. */
 export const UNREAD_EFFORT = 'set effort';
+/** The model chip's word before the pane reports a model (the old Routing section's "not read yet"; `routingLine.ts` says it
+ *  too, from here). */
+export const UNREAD_MODEL = 'not read yet';
 
 export interface SessionHeaderViewInput {
   session: FleetSession | null;
@@ -86,10 +87,12 @@ export type HeaderChip =
   /** `parts` are the words as the chip draws them, `archived` then ` · merged #N` (two text runs, as main draws them,
    *  so the extraction moves no pixel); `text` is them joined. */
   | { kind: 'archived'; text: string; parts: readonly string[] }
-  /** `text: null` is a queued `class` write before the pane has a model string: the bare `queued` badge alone. */
-  /** `mark` (wave 231, spec §2.8): the routing record's words for the field (`ChipMarks`: "asked Opus", "set by the lane",
-   *  "routing could not be read"), which the chip's pending mark says in place of `queued`; null when it has none. */
-  | { kind: 'model'; text: string | null; queued: boolean; mark: string | null }
+  /** The model and effort chips are the session's chooser doors, drawn whenever the session has a fleet row (wave 231 review
+   *  fix round 1, F3: the overview card is about to be their only home), whether or not the pane has read anything: `text`
+   *  is the pane's value, else `UNREAD_MODEL` / `UNREAD_EFFORT`. `mark` (wave 231, spec §2.8): the routing record's words
+   *  for the field (`ChipMarks`: "asked Opus", "set by the lane", "routing could not be read"), which the chip's pending
+   *  mark says in place of `queued`; null when it has none. */
+  | { kind: 'model'; text: string; queued: boolean; mark: string | null }
   | { kind: 'effort'; text: string; ultra: boolean; queued: boolean; mark: string | null }
   | { kind: 'branch'; text: string }
   /** D-5545: every other fact (the context fact among them), `SessionDetails`. The header's PR cap chip went with the
@@ -346,19 +349,17 @@ export function sessionHeaderView({
     const parts = session.pr?.number != null ? ['archived', ` · merged #${session.pr.number}`] : ['archived'];
     chips.push({ kind: 'archived', text: parts.join(''), parts });
   }
-  if (hasMeta) {
-    // The model chip is gated on a model string; a queued `class` write on a freshly spawned session (no model on the
-    // pane yet) still shows its `queued` badge, alone, in the chip's place.
-    // A marked class with no model on the pane yet keeps its mark too, as a queued one does.
-    if (model !== null || queuedField === 'class' || marks.model !== null) {
-      chips.push({ kind: 'model', text: model, queued: queuedField === 'class', mark: marks.model });
-    }
+  // The model and effort doors, whenever the session has a fleet row (F3): a dead session's, and a pane's that has read
+  // nothing, with their unread words and their marks, as the Routing section drew them for any row. The branch keeps the
+  // meta rule: a live pane that has read something.
+  if (session !== null) {
+    chips.push({ kind: 'model', text: model ?? UNREAD_MODEL, queued: queuedField === 'class', mark: marks.model });
     chips.push({
       kind: 'effort', text: ultracode ? 'ultracode' : (effort ?? UNREAD_EFFORT), ultra: ultracode, queued: queuedField === 'effort',
       mark: marks.effort,
     });
-    if (branch !== null && !branchDuplicatesTitle) chips.push({ kind: 'branch', text: branch });
   }
+  if (hasMeta && branch !== null && !branchDuplicatesTitle) chips.push({ kind: 'branch', text: branch });
   if (facts !== null) chips.push({ kind: 'details', facts, coordination });
 
   const goals = programme !== null && programmeIsOpenable(programme.slug)

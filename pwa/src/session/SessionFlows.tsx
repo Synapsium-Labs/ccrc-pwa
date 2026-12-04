@@ -21,6 +21,7 @@ import { commandDoor } from '../command/door';
 import { createTargetSlot } from '../command/targetSlot';
 import type { SessionCommandTarget } from '../command/registry';
 import { useFollowLink, useTabLink } from '../lib/useTabLink';
+import { OVERVIEW_ID } from '../inspector/overviewTarget';
 import { PrSheet } from './PrSheet';
 import { hasPrCap } from './prCap';
 import { sessionMenu, type SessionMenuEntry } from './sessionMenu';
@@ -145,7 +146,7 @@ interface PrOpener { readonly section: HTMLElement | null; readonly card: HTMLEl
 function prOpenerNow(): PrOpener | null {
   const door = document.activeElement;
   if (!(door instanceof HTMLElement) || door === document.body) return null;
-  return { section: door.closest<HTMLElement>('[data-section]'), card: door.closest<HTMLElement>('#overview') };
+  return { section: door.closest<HTMLElement>('[data-section]'), card: door.closest<HTMLElement>(`#${OVERVIEW_ID}`) };
 }
 
 /** CARRY G1 (desktop polish wave 231, the header wave's review): the sheet gives the focus back to its opener, but the card's

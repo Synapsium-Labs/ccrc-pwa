@@ -300,6 +300,11 @@ const CONTROLS: Record<string, string> = {
   'session/ToolActivityRow.tsx <button> tool-activity-answer':
     'TOKEN. The wait line\'s control on the current turn\'s tool-activity row (desktop polish wave 168): `.tool-activity-answer` '
     + 'declares the floor.',
+  'session/SessionWorktrees.tsx <button> sess-worktree-name':
+    'TOKEN. A worktree row\'s short name in the overview card\'s Worktrees section (desktop polish wave 231, review fix round '
+    + '1, F1): a tap, a click, Enter or Space opens the row\'s details, which a touch screen cannot hover for. On a coarse '
+    + 'pointer `.overview .sess-worktree .sess-worktree-name` declares the floor, beside the row\'s controls, so the row, '
+    + 'that tall already wherever it has controls, does not grow.',
   'inspector/HistorySection.tsx <button> insp-link':
     "TOKEN. The inspector's door to the session's history (W2 Task S8, D-5474): `.insp-link` declares the floor.",
   'inspector/InspectorSection.tsx <button> insp-fold':
@@ -525,8 +530,9 @@ const CONTROLS: Record<string, string> = {
     + 'the whole width the title takes. Its tap shows a cut title whole on a touch screen, which has no hover (desktop '
     + 'polish wave 229, review fix round 1). On a coarse pointer its hit area grows, not the drawn header (desktop polish '
     + 'wave 231, carry G4): equal padding and negative margin on the heading, which clips the title, and on the button take '
-    + 'it 4px up, the row gap to the doors row, and 12px down, into the header\'s bottom padding, about 35px in all, and '
-    + 'the closed header keeps its height. 44 would make the closed header taller, and the ruling lets the header grow '
+    + 'it 4px up, the row gap to the doors row, and 12px down: into Instrument\'s 12px bottom padding, and in Refined, whose '
+    + 'header\'s bottom padding is 8px, 4px past it onto the header\'s lower edge, where nothing else takes a tap. About 35px '
+    + 'in all, and the closed header keeps its height. 44 would make the closed header taller, and the ruling lets the header grow '
     + 'only while the title is open.',
   // ── native Docs reader W5 part 1 (docs/ and the fleet header's door), which landed after this census ────────
   // Every Docs control carries `min-height: var(--tap-min)` in its own docs.css rule (docs.css's TAP FLOOR header;
