@@ -13,7 +13,7 @@
 // spent without a write, so a lane the operator later sets back to shadow is never armed again under the same record.
 import { ANCHOR_SLOT_LANE, laneArmGate, type LaneArmLane, type LaneArmRowView } from '../../../shared/lane-arm.js';
 import type { ConsentLane } from '../../../shared/overlord-consent.js';
-import type { DesignationRead, OverlordModelClass } from '../../../shared/overlord-designation.js';
+import type { AttemptOutcome, DesignationRead, DesignationView, OverlordModelClass } from '../../../shared/overlord-designation.js';
 import type { PoolSet } from '../../../shared/poolset.js';
 import {
   AUTOSTART_BACKOFF_FIRST_MS, AUTOSTART_BACKOFF_SECOND_MS, AUTOSTART_CAUSE_MAP, AUTOSTART_FAILED_STARTS_MAX, AUTOSTART_GATE_MAP,
@@ -79,10 +79,11 @@ export type LaneArmStartLaneVerdict =
   | { readonly kind: 'mark-spent'; readonly lane: LaneArmLane }
   | { readonly kind: 'write'; readonly lane: LaneArmLane };
 
-/** The start lane's own verdict words: a lane the record did not tick, and one already live that is marked spent. A verdict's
+/** The start lane's own verdict words: a lane the record did not tick, one already live that is marked spent, and the pass writer's
+ *  `consent-changed` refusal (`overlordAutoStartStore.ts#recordStartPassInTx`, never sent on the wire). A verdict's
  *  `kind`, never a refusal sent on the wire: the coordination directory's kebab-token census admits them here. The shared rule's
  *  words (`baseline-missing`, `lane-gated`) are the lane-arm card's own. */
-const START_LANE_WORD_MAP = { 'not-ticked': true, 'mark-spent': true } as const;
+const START_LANE_WORD_MAP = { 'not-ticked': true, 'mark-spent': true, 'consent-changed': true } as const;
 const AUTOSTART_KEBABS: ReadonlySet<string> = new Set(
   [AUTOSTART_VERDICT_MAP, AUTOSTART_STOP_MAP, AUTOSTART_CAUSE_MAP, AUTOSTART_GATE_MAP].flatMap((m) => Object.keys(m)).filter((w) => w.includes('-')),
 );
@@ -161,6 +162,92 @@ export function autoStartCounts(row: AutoStartCountsRow, i: { readonly now: numb
   else if (sameDigest && !cleared && row.backoffCount >= AUTOSTART_FAILED_STARTS_MAX) stop = 'third';
   const backoffUntil = sameDigest && !cleared && row.nextTryAt !== null && i.now < row.nextTryAt ? row.nextTryAt : null;
   return { stop, backoffUntil, recoveries, failed, tryAgain: false, cleared };
+}
+
+/** What the lane's own columns of `overlord_autostart` hold: the counts and the last pass. No boot or spent fields (those have
+ *  their own writers). `autoStartRecordOf` answers the next one; `overlordAutoStartStore.ts#recordStartPassInTx` writes it. */
+export interface AutoStartRecord {
+  readonly counts: AutoStartCountsRow;
+  readonly lastOutcome: AutoStartVerdictWord | null;
+  readonly cause: AutoStartCause | null;
+  readonly gate: AutoStartGate | null;
+  readonly probeAskedAt: number | null;
+  readonly attemptId: string | null;
+  readonly liveSessionId: string | null;
+  readonly liveGeneration: string | null;
+}
+
+/** What one pass knows beyond the verdict: the clock, the designation's last attempt, the binding and whether its body is up, and
+ *  when the lane asked the probe this pass (null when it did not). */
+export interface AutoStartRecordFacts {
+  readonly now: number;
+  readonly lastAttempt: DesignationView['lastAttempt'];
+  readonly binding: { readonly sessionId: string; readonly generation: string } | null;
+  readonly bodyUp: boolean;
+  readonly probeAskedAt: number | null;
+}
+
+/** The attempt outcomes that are failed starts. `retired` is the operator's, never a failure; PR 3's go-live `consent-off`
+ *  counts nowhere (C83), so it is not here. */
+const FAILING_OUTCOMES: ReadonlySet<AttemptOutcome> = new Set<AttemptOutcome>(['overlord-sandbox-unmet', 'create-failed', 'deadline-passed', 'authority-unrecorded']);
+
+
+/** The lane's next stored values, or null when nothing would change (then nothing is written, so `updatedAt` stays). Pure.
+ *  1. THE ATTEMPT. The designation's `lastAttempt` is folded once, and only when it names `attemptId`, the session the lane itself
+ *     started; another door's attempt is never the lane's failure. A failing outcome appends its time, raises `backoffCount` (from
+ *     zero on a changed digest), sets the wait and, on the third on one digest or the third in the window, the stop. The id is
+ *     then cleared, so the same attempt is not folded twice.
+ *  2. WENT LIVE (D-9312, slug autostart-went-live-observed). A binding that differs from the one last seen live, with its body up,
+ *     is recorded with its time. It clears a stop ONLY when the binding is the lane's own attempt: a start that goes live closes
+ *     the stop's push (C86), but another door's go-live says nothing about the lane's failures.
+ *  3. THE 2-HOUR RULE. A body live for 2 hours clears `backoffCount` and `nextTryAt`, never the two lists.
+ *  4. THE PASS COLUMNS: the verdict's word, cause and gate, its digest and the probe time (each kept when the pass has none). */
+export function autoStartRecordOf(row: Extract<AutoStartRowSeen, { kind: 'row' }> | null, verdict: AutoStartVerdict, f: AutoStartRecordFacts): AutoStartRecord | null {
+  const was: AutoStartRecord = row === null ? {
+    counts: NO_COUNTS, lastOutcome: null, cause: null, gate: null, probeAskedAt: null, attemptId: null, liveSessionId: null, liveGeneration: null,
+  } : {
+    counts: row.counts, lastOutcome: row.lastOutcome, cause: row.cause, gate: row.gate, probeAskedAt: row.probeAskedAt,
+    attemptId: row.attemptId, liveSessionId: row.liveSessionId, liveGeneration: row.liveGeneration,
+  };
+  let c: AutoStartCountsRow = was.counts;
+  let attemptId = was.attemptId;
+  const la = f.lastAttempt;
+  if (la !== null && attemptId !== null && la.sessionId === attemptId && FAILING_OUTCOMES.has(la.outcome)) {
+    const failedStarts = [...c.failedStarts, la.at];
+    const backoffCount = (c.digest === verdict.digest ? c.backoffCount : 0) + 1;
+    const inWindow = failedStarts.filter((t) => f.now - t <= AUTOSTART_WINDOW_MS && (c.tryAgainConsumedAt === null || t > c.tryAgainConsumedAt)).length;
+    const stopped = backoffCount >= AUTOSTART_FAILED_STARTS_MAX ? 'third' : inWindow >= AUTOSTART_FAILED_STARTS_MAX ? 'ceiling' : c.stopped;
+    c = { ...c, failedStarts, backoffCount, nextTryAt: autoStartNextTryOf(backoffCount, la.at), stopped };
+    attemptId = null;
+  }
+  let liveSessionId = was.liveSessionId;
+  let liveGeneration = was.liveGeneration;
+  if (f.bodyUp && f.binding !== null && (f.binding.sessionId !== liveSessionId || f.binding.generation !== liveGeneration)) {
+    const own = was.attemptId;
+    liveSessionId = f.binding.sessionId;
+    liveGeneration = f.binding.generation;
+    c = { ...c, wentLiveAt: f.now, stopped: own !== null && f.binding.sessionId === own ? null : c.stopped };
+  }
+  if (f.bodyUp && c.wentLiveAt !== null && f.now - c.wentLiveAt >= AUTOSTART_LIVE_CLEARS_MS && c.backoffCount > 0) {
+    c = { ...c, backoffCount: 0, nextTryAt: null };
+  }
+  c = { ...c, digest: verdict.digest ?? c.digest };
+  const next: AutoStartRecord = {
+    counts: c, lastOutcome: verdict.word, cause: autoStartCauseOf(verdict),
+    gate: verdict.word === 'waiting' ? verdict.gate : verdict.word === 'arm' ? 'overlord-lanes-unarmed' : null,
+    probeAskedAt: f.probeAskedAt ?? was.probeAskedAt, attemptId, liveSessionId, liveGeneration,
+  };
+  return sameRecord(was, next) ? null : next;
+}
+
+const sameList = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
+function sameRecord(a: AutoStartRecord, b: AutoStartRecord): boolean {
+  const x = a.counts;
+  const y = b.counts;
+  return sameList(x.failedStarts, y.failedStarts) && sameList(x.recoveries, y.recoveries) && x.backoffCount === y.backoffCount
+    && x.nextTryAt === y.nextTryAt && x.digest === y.digest && x.stopped === y.stopped && x.wentLiveAt === y.wentLiveAt
+    && x.tryAgainConsumedAt === y.tryAgainConsumedAt && a.lastOutcome === b.lastOutcome && a.cause === b.cause && a.gate === b.gate
+    && a.probeAskedAt === b.probeAskedAt && a.attemptId === b.attemptId && a.liveSessionId === b.liveSessionId && a.liveGeneration === b.liveGeneration;
 }
 
 /** The facts the verdict reads (Task 6). The create's own gates come from `DesignateFacts` less what the lane decides itself:

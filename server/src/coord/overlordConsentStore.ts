@@ -2,7 +2,8 @@
 // `docs/superpowers/plans/2026-12-03-overlord-auto-start-pr1.md` Tasks 5, 7 and 16). Ring L3, context C5. ONE table,
 // `overlord_consent` (an authority table, `overlordAuthorityJournal.ts#OVERLORD_AUTHORITY_TABLES`), its ONE row (`id = 1`), and
 // the only functions that write it: `setConsent` (the consent door's on and off, and Retire's off), `requestTryAgain` (the Try
-// again flag, never journalled) and `applyConsentRestoreInTx` (Confirm the restore's off, D-9295). `consentRead` is the reader
+// again flag, never journalled), `applyConsentRestoreInTx` (Confirm the restore's off, D-9295) and `clearTryAgainInTx` (clears
+// `tryAgainAt` alone; its one caller is `overlordAutoStartStore.ts#consumeTryAgainInTx`, D-9313). `consentRead` is the reader
 // every caller asks: it reads this row and the start lane's held mark (`overlord_autostart`, whose writer is
 // `overlordAutoStartStore.ts`) and asks `overlordConsent.ts#consentReadOf`.
 //
@@ -185,6 +186,13 @@ export function requestTryAgain(db: DatabaseSync, i: { actor: RecordedActor; at:
     db.prepare('UPDATE overlord_consent SET tryAgainAt = ?, updatedAt = ? WHERE id = 1').run(i.at, i.at);
     return { ok: true };
   });
+}
+
+/** Clears the Try again flag and nothing else (not `updatedAt`, not an authority field): the start lane consumes the tap in its own
+ *  transaction (`overlordAutoStartStore.ts#consumeTryAgainInTx`, its one caller; D-9313). Only inside the caller's transaction. */
+export function clearTryAgainInTx(db: DatabaseSync): void {
+  if (!db.isTransaction) throw new Error('clearTryAgainInTx: only inside the caller\'s tx()');
+  db.prepare('UPDATE overlord_consent SET tryAgainAt = NULL WHERE id = 1').run();
 }
 
 /** Confirm the restore's writer of this row (D-9291, D-9295): called ONLY in Confirm's transaction, AFTER `appendConfirmInTx`,

@@ -62,6 +62,11 @@ export type ConsentRead =
   | { readonly word: 'unconfirmed'; readonly why: 'held'; readonly values: ConsentValues }
   | { readonly word: 'unmeasured'; readonly detail: string };
 
+/** The key a pass records its read of the consent under, and the writer compares again in its own transaction
+ *  (`overlordAutoStartStore.ts#recordStartPassInTx`): the word and the record's key, when the read has values. A switch off, a
+ *  hold or a new confirm changes it. */
+export const consentKeyOf = (read: ConsentRead): string => `${read.word}:${'values' in read ? read.values.opKey : ''}`;
+
 /** The consent's read, from its row and the lane's row. */
 export function consentReadOf(row: ConsentRowSeen, autostart: AutoStartRowSeen): ConsentRead {
   if (row.kind === 'unreadable') return { word: 'unmeasured', detail: row.detail };

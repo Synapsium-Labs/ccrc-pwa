@@ -6,11 +6,15 @@ import type { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { openCoordDb } from '../src/coord/db.js';
-import { autoStartRowRead } from '../src/coord/overlordConsentStore.js';
-import { recordLaneBoot } from '../src/coord/overlordAutoStartStore.js';
+import { autoStartRowRead, clearTryAgainInTx, consentRead, consentRowRead } from '../src/coord/overlordConsentStore.js';
+import { consumeTryAgainInTx, recordLaneBoot, recordStartPassInTx } from '../src/coord/overlordAutoStartStore.js';
+import type { AutoStartVerdict } from '../src/coord/overlordAutoStart.js';
+import { consentKeyOf } from '../src/coord/overlordConsent.js';
+import { tx } from '../src/coord/tx.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
 const NOW = 1_800_000_000_000;
+const MIN = 60_000;
 
 let template = '';
 const opened: DatabaseSync[] = [];
@@ -108,5 +112,166 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     const read = autoStartRowRead(db);
     expect(read.kind).toBe('unreadable');
     expect(read.kind === 'unreadable' ? read.detail : '').toContain(column);
+  });
+});
+
+const VERDICT_WAITING: AutoStartVerdict = { word: 'waiting', gate: 'auth-off', detail: 'sign-in is off', tryAgain: false, digest: 'd-1' };
+const NO_FACTS = { now: NOW, lastAttempt: null, binding: null, bodyUp: false, probeAskedAt: null } as const;
+
+/** A consent row that reads `on` (written raw: the consent's own writer is not under test here). */
+function seedConsentOn(db: DatabaseSync, opKey = 'op-1'): void {
+  db.prepare(
+    "INSERT INTO overlord_consent (id, state, opKey, model, accountPools, lanes, tryAgainAt, actor, actorKind, actorIssuer, actorStrength, updatedAt) "
+    + "VALUES (1, 'on', ?, 'opus', '{\"pools\":[],\"untagged\":true}', '[]', NULL, 'op', 'operator', 'gate', 'x', 1) "
+    + "ON CONFLICT(id) DO UPDATE SET state = 'on', opKey = excluded.opKey, tryAgainAt = NULL",
+  ).run(opKey);
+}
+const consentKey = (db: DatabaseSync): string => consentKeyOf(consentRead(db));
+const rawRow = (db: DatabaseSync): Record<string, unknown> => db.prepare('SELECT * FROM overlord_autostart WHERE id = 1').get() as Record<string, unknown>;
+type Facts = { [K in keyof typeof NO_FACTS]?: unknown };
+const record = (db: DatabaseSync, over: { consentSeen?: string; verdict?: AutoStartVerdict; facts?: Facts; at?: number } = {}) =>
+  tx(db, () => recordStartPassInTx(db, {
+    consentSeen: over.consentSeen ?? consentKey(db), verdict: over.verdict ?? VERDICT_WAITING,
+    facts: { ...NO_FACTS, ...over.facts } as never, at: over.at ?? NOW,
+  }));
+
+describe('recordStartPassInTx (Task 8)', () => {
+  it('writes the pass columns and the verdict\'s digest, keeping the boot columns, and answers changed', () => {
+    const db = openDb();
+    seedBootRow(db);
+    seedConsentOn(db);
+    expect(record(db, { facts: { probeAskedAt: NOW - 5 } })).toEqual({ ok: true, changed: true });
+    expect(autoStartRowRead(db)).toMatchObject({
+      kind: 'row', lastBootEpoch: 4, lastOutcome: 'waiting', cause: 'waiting', gate: 'auth-off', probeAskedAt: NOW - 5, counts: { digest: 'd-1' },
+    });
+    expect(rawRow(db)['updatedAt']).toBe(NOW);
+  });
+
+  it('with no row, inserts one', () => {
+    const db = openDb();
+    seedConsentOn(db);
+    expect(record(db)).toEqual({ ok: true, changed: true });
+    expect(autoStartRowRead(db)).toMatchObject({ kind: 'row', lastBootEpoch: null, lastOutcome: 'waiting' });
+  });
+
+  it('a pass with no change writes nothing: updatedAt stays', () => {
+    const db = openDb();
+    seedBootRow(db);
+    seedConsentOn(db);
+    record(db, { at: NOW });
+    expect(record(db, { at: NOW + 99 })).toEqual({ ok: true, changed: false });
+    expect(rawRow(db)['updatedAt']).toBe(NOW);
+  });
+
+  it('refuses consent-changed when the consent was switched off or confirmed again since the pass read it, and writes nothing', () => {
+    const db = openDb();
+    seedBootRow(db);
+    seedConsentOn(db, 'op-1');
+    const seenKey = consentKey(db);
+    const before = rawRow(db);
+    db.exec("UPDATE overlord_consent SET state = 'off'");
+    expect(record(db, { consentSeen: seenKey })).toMatchObject({ ok: false, reason: 'consent-changed' });
+    seedConsentOn(db, 'op-2');
+    expect(record(db, { consentSeen: seenKey })).toMatchObject({ ok: false, reason: 'consent-changed' });
+    expect(rawRow(db)).toEqual(before);
+  });
+
+  it('refuses unreadable over a row it cannot read, and writes nothing', () => {
+    const db = openDb();
+    seedBootRow(db);
+    seedConsentOn(db);
+    db.exec("UPDATE overlord_autostart SET stopped = 'forever'");
+    // the consent itself reads unmeasured over a row it cannot read, so the pass sees that key and the writer refuses on the key first;
+    // asking with the key the writer will see reaches the row's own refusal
+    const key = consentKey(db);
+    expect(record(db, { consentSeen: key })).toMatchObject({ ok: false, reason: 'unreadable' });
+  });
+
+  it('throws outside a transaction', () => {
+    const db = openDb();
+    expect(() => recordStartPassInTx(db, { consentSeen: '', verdict: VERDICT_WAITING, facts: NO_FACTS, at: NOW })).toThrow(/tx/);
+  });
+
+  it('folds a failing outcome of the lane\'s own attempt ONCE, and the next one 30 minutes on', () => {
+    const db = openDb();
+    seedBootRow(db);
+    seedConsentOn(db);
+    db.exec("UPDATE overlord_autostart SET attemptId = 'a1', digest = 'd-1'");
+    const attempt = (id: string, at: number) => ({ sessionId: id, at, outcome: 'create-failed' });
+    record(db, { facts: { lastAttempt: attempt('a1', NOW - MIN) } });
+    expect(autoStartRowRead(db)).toMatchObject({ attemptId: null, counts: { failedStarts: [NOW - MIN], backoffCount: 1, nextTryAt: NOW - MIN + 5 * MIN } });
+    // the same lastAttempt on the next pass folds nothing
+    expect(record(db, { facts: { lastAttempt: attempt('a1', NOW - MIN) } })).toEqual({ ok: true, changed: false });
+    db.exec("UPDATE overlord_autostart SET attemptId = 'a2'");
+    record(db, { facts: { lastAttempt: attempt('a2', NOW) } });
+    expect(autoStartRowRead(db)).toMatchObject({ counts: { failedStarts: [NOW - MIN, NOW], backoffCount: 2, nextTryAt: NOW + 30 * MIN } });
+  });
+
+  it('another door\'s attempt is never folded', () => {
+    const db = openDb();
+    seedBootRow(db);
+    seedConsentOn(db);
+    db.exec("UPDATE overlord_autostart SET attemptId = 'a1'");
+    record(db, { facts: { lastAttempt: { sessionId: 'other-door', at: NOW, outcome: 'create-failed' } } });
+    expect(autoStartRowRead(db)).toMatchObject({ attemptId: 'a1', counts: { failedStarts: [], backoffCount: 0 } });
+  });
+});
+
+describe('consumeTryAgainInTx and clearTryAgainInTx (Task 8, D-9313)', () => {
+  const seedTryAgain = (db: DatabaseSync): void => {
+    seedBootRow(db);
+    seedConsentOn(db);
+    db.prepare('UPDATE overlord_consent SET tryAgainAt = ?').run(NOW - 10);
+    db.exec("UPDATE overlord_autostart SET backoffCount = 2, nextTryAt = 99, stopped = 'ceiling', failedStarts = '[1,2,3]'");
+  };
+
+  it('nothing to consume when no Try again stands', () => {
+    const db = openDb();
+    seedBootRow(db);
+    seedConsentOn(db);
+    const before = rawRow(db);
+    expect(tx(db, () => consumeTryAgainInTx(db, NOW))).toEqual({ consumed: false });
+    expect(rawRow(db)).toEqual(before);
+  });
+
+  it('sets tryAgainConsumedAt, clears the count, the wait and the stop (never the lists), and clears the flag in the same transaction', () => {
+    const db = openDb();
+    seedTryAgain(db);
+    expect(tx(db, () => consumeTryAgainInTx(db, NOW))).toEqual({ consumed: true, at: NOW - 10 });
+    expect(autoStartRowRead(db)).toMatchObject({
+      counts: { tryAgainConsumedAt: NOW - 10, backoffCount: 0, nextTryAt: null, stopped: null, failedStarts: [1, 2, 3] },
+    });
+    expect(rawRow(db)['updatedAt']).toBe(NOW);
+    expect(consentRowRead(db)).toMatchObject({ kind: 'row', tryAgainAt: null });
+  });
+
+  it('a throw after it rolls both writes back', () => {
+    const db = openDb();
+    seedTryAgain(db);
+    const lane = rawRow(db);
+    const consent = db.prepare('SELECT * FROM overlord_consent').get();
+    expect(() => tx(db, () => { consumeTryAgainInTx(db, NOW); throw new Error('boom'); })).toThrow('boom');
+    expect(rawRow(db)).toEqual(lane);
+    expect(db.prepare('SELECT * FROM overlord_consent').get()).toEqual(consent);
+  });
+
+  it('throws outside a transaction', () => {
+    const db = openDb();
+    seedTryAgain(db);
+    expect(() => consumeTryAgainInTx(db, NOW)).toThrow(/tx/);
+  });
+
+  it('clearTryAgainInTx changes tryAgainAt only', () => {
+    const db = openDb();
+    seedTryAgain(db);
+    const before = db.prepare('SELECT * FROM overlord_consent').get() as Record<string, unknown>;
+    tx(db, () => clearTryAgainInTx(db));
+    expect(db.prepare('SELECT * FROM overlord_consent').get()).toEqual({ ...before, tryAgainAt: null });
+  });
+
+  it('clearTryAgainInTx throws outside a transaction', () => {
+    const db = openDb();
+    seedTryAgain(db);
+    expect(() => clearTryAgainInTx(db)).toThrow(/tx/);
   });
 });
