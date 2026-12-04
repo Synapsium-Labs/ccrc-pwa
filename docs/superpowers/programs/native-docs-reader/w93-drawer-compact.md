@@ -311,11 +311,17 @@ typechecks passed.
 | Guard | Mutant | Measured result |
 |---|---|---|
 | Native focus and fragment scrolling clear line one without a focus handler | Set Sheet body scroll padding to `0px` | The 320 px Shift+Tab target and footnote back-reference both land behind line one; both pass with padding restored. |
+| Dragging either visible head row leaves the Sheet at its stop | Temporarily route pointer down and up from `.docs-head` through Sheet's existing stop handlers, with pointer capture on the panel | Both 390 px Refined and 1280 px Instrument fail on the mouse drag from line one (`expanded` instead of `rest`); both pass after removing the binding, including the real touch drags and the drags from line two. |
 
 Locally, all 36 drawer-head unit cases and 47 assertions across the CSS variable, design-system boundary, compact CSS and
 desk CSS guards passed. Chrome passed 40 distinct selected cases across runs; intermittent reader startup waits also occurred,
 including at 390×480. No whole browser file was run locally in this round; the exact-tip hosted run is the arbiter for the
 complete file and the rest of the suite.
+
+The first hosted run failed both drag cases before any gesture because they asked for the boxless outer head. The
+round-four test follow-up checks a hit on each rendered row before dragging, and measures Previous's head span from
+its rendered rows rather than comparing zeros. All ten selected local cases passed after restoring Sheet: two head
+cases, four handle controls, and four Previous geometry cases. No shipped source or deviation changed.
 
 ## Follow-up, not in this wave
 

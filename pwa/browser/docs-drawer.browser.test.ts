@@ -959,39 +959,39 @@ for (const view of MAIN) {
 
     it('a drag on the bar or the head moves nothing', async () => {
       // Mouse drags up (over the session) and touch drags down (a touch stays with the document it began in; a mouse drag out of
-      // the head over the frame would lose its release to the frame's own document). Since wave 93 the drawer's bar is the head's
-      // first row (`bar: 'caller'`), so the head's drag is the bar's; the sheet's title is drawn for a screen reader only, and the
-      // first spot is where its one-pixel box lies.
+      // the head over the frame would lose its release to the frame's own document). Test both rendered rows: the first is the
+      // pinned bar, and the truth line scrolls below it. The outer head has no box, and the Sheet title is visually hidden.
+      const rows = [['pinned line one', FIRST_LINE], ['truth line below the bar', `${PANEL} .docs-head > [data-line-two]`]] as const;
       const rig = await openSession({ ...view, touch: true });
       try {
         const { page } = rig;
         await prepare(page);
         await openDrawer(page, refLink(page));
         const cdp = await rig.ctx.newCDPSession(page);
-        const spots = async (): Promise<{ name: string; at: { x: number; y: number } }[]> => {
-          const out: { name: string; at: { x: number; y: number } }[] = [];
-          for (const [name, sel] of [['the sheet\'s screen-reader title', `${PANEL} .sheet-title`], ['the head, whose first row is the bar', `${PANEL} .docs-head`]] as const) {
-            const b = await page.locator(sel).first().boundingBox();
-            if (b === null) throw new Error(`${name} has no box`);
-            out.push({ name, at: { x: b.x + Math.min(40, b.width / 2), y: b.y + b.height / 2 } });
-          }
-          return out;
+        const spot = async (name: string, sel: string): Promise<{ x: number; y: number }> => {
+          const { at, hitsRow } = await page.locator(sel).evaluate((row) => {
+            const box = row.getBoundingClientRect();
+            const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+            return { at, hitsRow: box.width > 0 && box.height > 0 && row.contains(document.elementFromPoint(at.x, at.y)) };
+          });
+          expect(hitsRow, `${name}: the drag starts on the visible row`).toBe(true);
+          return at;
         };
         const clearSelection = (): Promise<void> => page.evaluate(() => { window.getSelection()?.removeAllRanges(); });
-        for (const { name, at } of await spots()) {
-          await mouseDrag(page, at, -200, 8);
+        for (const [name, sel] of rows) {
+          await mouseDrag(page, await spot(name, sel), -200, 8);
           await clearSelection();
           await page.waitForTimeout(400);
           expect(await stopOf(page), `${name}: a mouse drag up from rest`).toBe('rest');
-          await touchDrag(cdp, at, 260, 10);
+          await touchDrag(cdp, await spot(name, sel), 260, 10);
           await page.waitForTimeout(500);
           expect(await drawerCount(page), `${name}: a touch drag down from rest never closes`).toBe(1);
           expect(await stopOf(page), `${name}: nor moves a stop`).toBe('rest');
         }
         await control(page, 'Expand').click();
         await waitStop(page, 'expanded');
-        for (const { name, at } of await spots()) {
-          await touchDrag(cdp, at, 260, 10);
+        for (const [name, sel] of rows) {
+          await touchDrag(cdp, await spot(name, sel), 260, 10);
           await page.waitForTimeout(500);
           expect(await drawerCount(page), `${name}: expanded, a touch drag down never closes`).toBe(1);
           expect(await stopOf(page), `${name}: nor collapses`).toBe('expanded');
@@ -1469,19 +1469,25 @@ for (const view of MAIN) {
     const readBand = (page: Page): Promise<Band> => page.evaluate(() => {
       const d = document.querySelector('.docs-drawer')!.getBoundingClientRect();
       const head = document.querySelector('.docs-drawer .docs-head')!;
-      const h = head.getBoundingClientRect();
       const r = head.firstElementChild!.getBoundingClientRect();
+      const rows = [...head.children].map((el) => el.getBoundingClientRect()).filter((box) => box.width > 0 && box.height > 0);
+      if (r.width === 0 || r.height === 0) throw new Error('the head has no rendered first row');
+      // The head is boxless: compare the span of its rendered rows, not a constant zero-size outer rectangle.
+      const top = Math.min(...rows.map((box) => box.top));
+      const bottom = Math.max(...rows.map((box) => box.bottom));
+      const left = Math.min(...rows.map((box) => box.left));
+      const right = Math.max(...rows.map((box) => box.right));
       const back = head.querySelector('.docs-back')!.getBoundingClientRect();
       const p = document.querySelector('.docs-drawer .docs-drawer-previous')?.getBoundingClientRect();
       return {
-        head: { top: h.top, height: h.height, width: h.width }, drawerTop: d.top,
+        head: { top, height: bottom - top, width: right - left }, drawerTop: d.top,
         prev: p === undefined ? null : { top: p.top, bottom: p.bottom, right: p.right },
         row: { top: r.top, bottom: r.bottom, backLeft: back.left },
       };
     });
     /** The band once three reads 300 ms apart agree: the head draws its one-bar form late on a phone. */
     async function settledBand(page: Page): Promise<Band> {
-      await page.locator('.docs-drawer .docs-head').first().waitFor({ timeout: 60_000 });
+      await page.locator(FIRST_LINE).waitFor({ timeout: 60_000 });
       let last = JSON.stringify(await readBand(page));
       let same = 0;
       const end = Date.now() + 15_000;
