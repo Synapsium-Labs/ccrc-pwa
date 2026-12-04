@@ -444,6 +444,15 @@
 /* — the document: `.doc-body.msg-assist` keeps chat's measured Markdown rules (chat.css); these add the page's own — */
 .doc-body { min-width: 0; max-width: var(--measure-prose); }
 .doc-body :target { scroll-margin-top: var(--sp-4); }
+/* — the arrival mark (wave 97): the place a fragment names, marked for `FRAGMENT_MARK_MS` (fragmentMark.ts, 1900 ms, the same span
+   as the animation) by `DocsLeaf.tsx`'s one actor, which sets the fixed attribute and takes it off. A ground and an ink only, so
+   nothing moves and the layout does not shift; the ink is named so the contrast gate measures this pair in every palette. The tint
+   fades out over the span; under reduced motion it shows and goes with no fade (the block at the end), and print draws none. — */
+.doc-body [data-arrival-mark] { color: var(--ink-primary); background-color: var(--accent-tint); animation: docs-arrival-mark 1.9s ease-in forwards; }
+@keyframes docs-arrival-mark { 0%, 50% { background-color: var(--accent-tint); } 100% { background-color: transparent; } }
+@media print {
+  .doc-body [data-arrival-mark] { background-color: transparent; animation: none; }
+}
 .doc-body .doc-img-link .msg-img { display: block; }
 .doc-link-inert { color: var(--ink-secondary); text-decoration: underline dotted; cursor: help; }
 
@@ -822,4 +831,6 @@
 @media (prefers-reduced-motion: reduce) {
   .docs-door, .docs-back, .docs-row, .docs-fresh, .docs-copy, .docs-leaf-action, .doc-img-load, .doc-img-action, .doc-plain-action, .doc-gate-btn { transition: none; }
   .docs-reading-top, .docs-reading-bottom { transition: none; }
+  /* The arrival mark (wave 97): the tint stands, with no fade, until its deadline takes it off. */
+  .doc-body [data-arrival-mark] { animation: none; }
 }

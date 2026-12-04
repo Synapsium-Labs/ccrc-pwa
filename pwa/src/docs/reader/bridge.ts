@@ -200,6 +200,11 @@ export interface ReaderMount {
   /** Takes the frame to the top of the document, as Back from a jump whose reader was at the top (no `from`): `goto(id,
    *  TOP_TOKEN)`. Does nothing, as `goto` does nothing. */
   gotoTop?(id: string): void;
+  /** Flashes the place `id` an arrival opened the frame at (wave 97, D-9348), through the live frame's `goto(id)` with no `from`:
+   *  the library's own jump to it, where the frame already stands, and its flash, with no focus and no `onHash`, so no history
+   *  entry. Held until the frame's `ready` as `goto` is (so it is called after `openAt`, which drops a held command). An id outside
+   *  the library's fragment grammar is dropped, as the frame would refuse it. Does nothing, as `goto` does nothing. */
+  flash?(id: string): void;
   /** Asks the live frame for a print run of its drawn figures (X2 P5.5), which come back through the input's `onPrintFigure`, and
    *  answers whether it asked. `false`, asking nothing: after `destroy`, before the live frame's `ready`, on a mount made without
    *  `onPrintFigure` or for the reader lab, and for a document the Mermaid gate keeps the diagram engine out of (no scan, no fence,
@@ -666,6 +671,10 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
     },
     gotoTop(id) {
       send({ what: 'goto', run: (f) => f.goto(id, TOP_TOKEN) });
+    },
+    flash(id) {
+      if (!frameLibrary.isFragmentId(id)) return;
+      send({ what: 'goto', run: (f) => f.goto(id) });
     },
     printFigures() {
       if (destroyed || onPrintFigure === undefined || !isReady) return false;

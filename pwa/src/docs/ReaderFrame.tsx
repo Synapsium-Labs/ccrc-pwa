@@ -94,6 +94,7 @@ import { readerServedHash, readerVersionSeed } from './reader/history';
 import { startReaderHistory } from './readerHistory';
 import { useDocsHost } from './browserDocsHost';
 import { ExplicitPlaceContext } from './explicitPlace';
+import { decodedOnce, frameArrival } from './fragmentMark';
 import {
   copyDecision, readerBarTitle, readerBodyReducer, readerDocKey, readerItemWords, readerMountLayout, readerPrefsOf, readerTrackerLinks,
   readerTrackerWhy, READER_TRACKER_REJECTED, routeReaderLink, type ReaderBodyState, type ReaderLayout, type ReaderLink,
@@ -176,21 +177,6 @@ type Ask =
   | { readonly kind: 'copy-failed'; readonly ask: ReaderCopyFailedAsk };
 
 const NO_IMAGES: ReaderImages = { urls: {}, drafts: 0, auth: 0 };
-
-/** A fragment as the frame matches it: the address bar holds it percent-encoded, and the frame matches decoded ids. A
- *  malformed escape keeps the raw text (as `fragmentTarget` does in the plain view). */
-function decodedId(fragment: string): string {
-  try {
-    return decodeURIComponent(fragment);
-  } catch {
-    return fragment;
-  }
-}
-
-/** The pending fragment as the frame's `initialHash` (`decodedId`), or none. */
-function decodedFragment(fragment: string | null): string | null {
-  return fragment === null ? null : decodedId(fragment);
-}
 
 /** What was thrown, for the console only: an error's name and message, else its type. */
 function reasonOf(e: unknown): string {
@@ -337,6 +323,8 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
     let unwatchAuth: (() => void) | null = null;
     /** The anchor a same-page link last opened the frame at, held by the visit until the frame opened at it is ready. */
     let reopened: string | null = null;
+    /** The html the library rendered for this body, once the render lands: what a same-page reopening's arrival is decided over. */
+    let renderedHtml: string | null = null;
     /** The frame this body handed reader mode's context, while it stands; the context clears it only if it is still this one. */
     let published: ReaderModeFrame | null = null;
 
@@ -500,7 +488,11 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
             // so the bridge and the body judge the swap in flight by the same reading.
             if (waiting && inFlight) currentMount.setReading?.(sentReading);
             const rides = readerAnchorRidesSwap({ reading: sentReading, pending: inFlight ? issued : null });
-            currentMount.openAt?.(decodedId(r.id));
+            // The arrival (wave 97, D-9348): an anchor under a heading opens the frame at the heading, which is then flashed. The flash is
+            // asked after `openAt`, which drops a held command, so the bridge holds it until the new frame's `ready`.
+            const at = renderedHtml === null ? { opening: decodedOnce(r.id), flash: null } : frameArrival(renderedHtml, r.id);
+            currentMount.openAt?.(at.opening);
+            if (at.flash !== null) currentMount.flash?.(at.flash);
             if (!rides) {
               const before = issued;
               issued = currentMount.layout ?? issued;
@@ -580,6 +572,7 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
         goPlain(reason);
         return;
       }
+      renderedHtml = outcome.result.html;
 
       // The tracker job starts as soon as the render has listed the document's item values, beside the images and the version seed, and is
       // awaited right before the mount. Whatever it answers (a timeout, a failure, a rejection, no worker) only means no links: the
@@ -797,13 +790,16 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
       republishFrame = publishFrame;
       /** The fragment this mount was handed: `onReady` spends it. */
       const handedFragment = cur.props.pendingFragment;
+      /** Where the frame opens for it and what it flashes there (wave 97, D-9348), decided over the rendered html before the mount, so
+       *  an anchor under a heading lands on the heading once and never on the anchor first. */
+      const arrival = handedFragment === null ? null : frameArrival(outcome.result.html, handedFragment);
       let spent = false;
       const input: ReaderMountInput = {
         document: {
           result: outcome.result,
           scan: { mermaid: outcome.mermaid },
           images: images.urls,
-          initialHash: decodedFragment(handedFragment),
+          initialHash: arrival === null ? null : arrival.opening,
         },
         // The W8a plan's refinement (k) and Task 12: the commit a committed doc was read at, or the head a draft was read over
         // with its flag, with the doc's commits and the day filter. Absent for a served hash that is not a full commit.
@@ -906,6 +902,8 @@ function ReaderBody(p: ReaderFrameProps & { readonly text: string; readonly onSi
       }
       mount = m;
       mountRef.current = m;
+      // The arrival's flash (wave 97): sent now, or held by the bridge until the frame's `ready` when it has not come yet.
+      if (arrival !== null && arrival.flash !== null) m.flash?.(arrival.flash);
       // A layout chosen from the Layout row while this mount was loading: asked for now, unless reader mode holds the document in the
       // default layout (the next exit gives it back).
       const askedWhileLoading = chosenHere;

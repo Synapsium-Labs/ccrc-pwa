@@ -122,4 +122,14 @@ Recommendation: **A now**, and C filed as a follow-up for the reduced-motion gap
 
 ## Deviations found
 
-None defined yet (F1 and F3 are candidates once ruled).
+- **D-9347** (reduced motion in the reader frame shows no mark; the coordinator's ruling 2 of 2026-12-04). The brief held that,
+  with reduced motion asked for, the mark shows and goes with no fade. In the reader frame nothing shows: the shared library's
+  sheet sets `animation: none !important` on everything in the frame under `prefers-reduced-motion: reduce`, and its flash is an
+  animation only (F3), and the host cannot style inside the sandboxed frame. Accepted as a known limit of this wave; the plain view
+  meets the brief in full. The library follow-up (the coordinator files it, plan §3 option C): a flash at the opening hash, the
+  heading for an anchor, a static tint under reduced motion, an anchor's scroll margin.
+- **D-9348** (an arrival at a comment anchor under a heading lands on the heading; the coordinator's ruling 1, option A, of
+  2026-12-04). The brief held scroll exactly as today. Today the frame opens at the anchor's empty span, so the heading it belongs to
+  sits above the window (F1: 7 px above on a desk, 46 px on a phone, page and drawer alike). Now `frameArrival` decides over the
+  rendered html before the mount and hands the frame the heading's id as its opening hash, so the frame lands once, on the heading,
+  never on the anchor first; the address keeps the fragment as written, no history entry, no focus move. Ruled a fix of F1.
