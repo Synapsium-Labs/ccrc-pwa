@@ -294,6 +294,9 @@ const CONTROLS: Record<string, string> = {
     + 'then `.skip-link:focus` declares the floor. Its first focusable element, so a keyboard reaches it first.',
   'skins/refined/TranscriptRow.tsx <button> ref-tool-group-row':
     "TOKEN. Refined's grouped tool row (W2 Task S13b, D-5475): the whole line is the disclosure that opens the run.",
+  'session/HistoryTab.tsx <button> htl-head':
+    'TOKEN. A row of the History sheet\'s timeline (desktop polish wave 230): the whole line, dot, sentence and time, is the '
+    + 'disclosure that opens the event; `.htl .htl-head` declares the floor, and only a desk with a fine pointer reads it denser.',
   'session/ToolActivityRow.tsx <button> tool-activity-row':
     'TOKEN. The tool-activity row (desktop polish wave 168): the whole line is the disclosure that opens the stretch; '
     + '`.tool-activity-row` declares the floor.',

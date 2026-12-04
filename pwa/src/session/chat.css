@@ -2041,28 +2041,6 @@ button.metachip:active {
   background: var(--accent-tint);
 }
 
-/* ── HistoryTab (Build 9 wave 9) ─────────────────────────────────────────
-   The journal timeline. The two identity families sit SIDE BY SIDE (R3) —
-   two spans in one row, never merged into a "who". */
-.history-rows { list-style: none; margin: 0; padding: 0; }
-.history-row {
-  display: flex; flex-wrap: wrap; gap: var(--sp-2);
-  padding: var(--sp-2) 0; border-top: 1px solid var(--edge-subtle);
-}
-.history-when { color: var(--ink-tertiary); font-variant-numeric: tabular-nums; font-size: var(--fs-meta); }
-.history-act { color: var(--ink-primary); }
-.history-verb { color: var(--ink-tertiary); }
-.history-outcome { color: var(--ink-secondary); font-size: var(--fs-meta); }
-.history-obs, .history-dec { flex-basis: 47%; color: var(--ink-secondary); font-family: var(--family-mono); font-size: var(--fs-meta); }
-.history-corr { color: var(--ink-tertiary); font-size: var(--fs-meta); border-radius: var(--r-sm); padding: 0 var(--sp-1); }
-/* `disagrees` in its own colour (spec §2) — the attention pair, because a
-   provenance mismatch is a fact for a human to read, not an error state. */
-.history-corr[data-corr='disagrees'] { color: var(--status-attention-text); background: var(--status-attention-tint); }
-.history-refusal { flex-basis: 100%; color: var(--status-dead-text); font-size: var(--fs-meta); }
-.history-row--gap, .history-gap { color: var(--status-dead-text); font-size: var(--fs-meta); }
-.history-loading, .history-empty, .history-error { color: var(--ink-secondary); padding: var(--sp-3) 0; }
-
-
 /* The ask's tab strip (decision `ask-tab-strip`, `AskParts.tsx`'s `AskTabs`): one chip per question, then ✔ Submit.
    One row at every width: a phone scrolls the chips sideways INSIDE the strip (`overflow-x: auto`, and
    `overscroll-behavior-x: contain` so a fling never drags the sheet or the page), and each chip is 44px tall, the touch
