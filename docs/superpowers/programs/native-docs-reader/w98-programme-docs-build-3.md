@@ -15,8 +15,13 @@ All of this task is in the test file `server/test/single-definition/roster-bash.
   that file any later local named `docs` is read as the docs client. An honest read of a row's `programme` field off such
   a local is red there. The case `KNOWN FALSE RED, listed in the task note: a row held in a local named docs, in the file
   that binds docs to another port` plants that read in a copy of the file and expects exactly
-  `calls the programme read`; it first checks that the binding still stands. The plan policy row with the same plant was
-  removed: that file holds no client name, so a green twin there pinned nothing about the case that matters.
+  `calls the programme read`; it first checks that the binding still stands. *Corrected in fix round 1 (review 5010,
+  F3):* this task first removed the plan policy CONTROL with the same plant ("the same, with the row held in a local named
+  docs"), saying a green twin there pinned nothing about the case that matters. That was wrong: it was the one honest-code
+  control for a local named `docs` in a file that binds no client, and so the one row that reds when the destructure's
+  braces are widened again. The ruling asked for the control to be moved onto the reader doors file as well, not removed.
+  The row is back. With it, build 2's W96-M28 (the `docs` destructure widened to `[^}]*` on both sides) reds 2 of 127,
+  this control and the known limit of a destructured `docs` with a default value, so build 2's note stands as written.
 - **F2, three known limits (ruled: listed, not widened).** Each is a green KNOWN LIMIT row: a flat `programme`
   destructure beside a sibling default (`{ programme, n = 1 } = api.docs`), a `docs` destructure beside a nested sibling
   (`{ docs, a: { b } } = api`), and a `docs` destructure with a type annotation (`const { docs }: typeof api = api`). The
@@ -127,8 +132,9 @@ Everything is pure, in `pwa/src/docs/programmeList.ts`, with its cases in `pwa/t
   - On the page and in the drawer: the groups and marks are drawn, and nothing is wider than its box.
   - On the page, Back after opening a row focuses the heading.
   - In the drawer, Previous focuses the row that was opened.
-  Each mark's contrast is measured on its own ground, in both skins and in the light and dark palettes. The lowest is
-  4.94, a badge in the light palette; the floor is 4.5. No new colour was added.
+  Each mark's contrast is measured on its own ground, in both skins and in light and Phosphor, 2 of 12 palettes. The
+  lowest is 4.94, a badge in the light palette; the floor is 4.5. No new colour was added. (The marks reuse
+  `.docs-badge` and `.docs-row-note`, whose inks the palette contrast check holds in every palette.)
 - **A slip.** The helper that wrote the file once corrected its own fixture's count with a stream editor, not the edit
   tools. The file's content is as intended. Every later edit went through the edit tools.
 - **Measured locally, one file at a time, on a loaded box (load 15 to 19):**
@@ -145,6 +151,55 @@ Everything is pure, in `pwa/src/docs/programmeList.ts`, with its cases in `pwa/t
   - The server test type check: killed by the shared test slice's memory cap (exit 137). Its file, `roster-bash`, ran
     green (126).
   The pull request's full run is the arbiter for what could not run cleanly here.
+
+## Fix round 1 (review 5010, ruled 2026-12-04)
+
+- **F1, a long branch name pushed the phone sideways.** The "on {branch}" mark is a `.docs-badge` flex item in the row,
+  and a branch name with no hyphen or space (slashes, underscores and dots only) has no break of its own, so the badge's
+  minimum width was the whole name. The list's marks now carry a class of their own, `docs-list-mark`
+  (`DocLinkRow`'s `marks` only), whose one rule in `docs.css` lets them wrap inside the row as its other long-text
+  classes do (`min-width: 0; max-width: 100%; overflow-wrap: anywhere`), placed directly after the badge rule. No other
+  badge changes, and the rule sets no colour. `docs.css` is held by wave 97: the three lines went to its holder as a
+  packet against main `4d0a98b6bb`, and it answered yes (the two branches' hunks do not touch). The browser file's
+  listing gains a plan on a 68-character branch,
+  `ws/programme_a/long_branch_name.with_no_hyphen_or_space.never_breaks`, drawn at every width, for the page and the
+  drawer. Measured at 390 px in Chrome over the production build:
+  - before (the class taken off the marks, for the run only): both 390 px cases red. On the page the document scrolls
+    83 px sideways (the list 91 px); in the drawer the list overflows 123 px and the drawer body 115 px.
+  - after: the whole browser file 10 of 10; at every width nothing is wider than its box and the page does not scroll
+    sideways (each asserted at 0).
+- **F3, the plan policy control is back.** See task 3.0 above: the row is restored, the sentence corrected, and build
+  2's W96-M28 reds 2 of 127 with it, so build 2's note stands.
+- **F2, a refresh no longer blanks the list on screen.** `useProgrammeRead` keeps the newest ok answer of a programme
+  (project, slug and ref) and draws it while a new read of the same programme is out; the new answer, ok or not,
+  replaces it. The rows stay mounted, so focus stays where it was. A change of project, programme or ref still shows the
+  loading line and never another programme's rows. A not-ok answer ends the carry, so a failure on screen is never
+  replaced by the old list under the read that follows. Only the newest request's answer moves the carry, so a late
+  answer of an older read cannot overwrite a newer one. The second read is unchanged: a new listing is still a new read.
+  The limit the review named, an answer filed under a key a refresh already replaced and so never shown, is gone: that
+  answer now feeds the carry, and a case shows it drawn while the new read is out. Five cases in
+  `docs-programme-list-view`: the list stays drawn and its focused row keeps focus across a refresh (a MutationObserver
+  sees no loading line at any moment); a new failure replaces the carried list and the old list is not drawn again; the
+  dead-key answer is drawn; another ref, and another programme, each show the loading line and never the first rows.
+  Row W98-M18.
+- **A1.** Row W98-M16's count is 2, with its second red named (below). The plan's mutation rows for task 3.4 gain
+  W98-M17.
+- **A2.** Row W98-M11 states its exact mutant, and that the draw condition's half is redundant with the slug's.
+- **A3.** A case in `docs-drawer-programme` follows a row from one programme's list to another programme's folder and
+  records the bar's title on every render (a pass-through spy on `drawerTitle`): no render at another address is given
+  the programme it left, and the bar ends on the new programme's name. Row W98-M19.
+- **A4.** A case in `docs-drawer-programme` holds a focus record (open a row, then Previous: focus on that row), moves
+  focus to another row, then fires the list's Retry (the key documents could not be read) without moving focus. When
+  the new answer arrives, focus stays where the person put it. Row W98-M20.
+- **A6.** The plan's interfaces now say what was built: no `onRedirect` on the view (rows 6 and 9 redirect from the
+  screen), `arrival` beside `refresh`, and three optional props on `DocLinkRow`.
+- **A7.** The hook's header says only what is true: the automatic re-read is as the tree's is (`useDocsVisit`); the
+  slot machinery is as the where ask's is (`useDocsWhere`, which has no automatic re-read).
+- **A8.** The guard's rule comment no longer promises that a row's `programme` field never counts: it names the known
+  false red, and the KNOWN LIMITS pointer names the KNOWN FALSE RED case beside it. Build 2's note carries one dated
+  clause under its A1 line, pointing here.
+- **The palettes.** This note and the pull request body say "light and Phosphor, 2 of 12 palettes", which is what the
+  browser file measures.
 
 ## Mutation rows
 
@@ -163,10 +218,13 @@ that went red.
 | W98-M8 | `programmeRedirect` ignores `reached` | `docs-programme-list` 1 |
 | W98-M9 | on the page, a record focuses the recorded row | `docs-programme-list` 1 |
 | W98-M10 | the screen's programme redirect carries no `others`, so it is not marked as a fallback | `docs-programme-list-view` 2 (rows 6 and 9: the landing page redirects again) |
-| W98-M11 | `DocsScreen` draws the list for any answer of `programmePageOf`, a folder of notes with no ledger included | `docs-programme-list-view` 7 (the notes-only folder, the template, a name that is not a slug, a deeper path, the bar's answer for a notes-only folder, and two that follow from them) |
+| W98-M11 | `DocsScreen` reads and draws the list for any non-null answer of `programmePageOf`: `programmeSlug` taken from the page's path whenever the answer is not null, and the draw condition `programmePage !== null` | `docs-programme-list-view` 5 of 50 (the notes-only folder, the template, a name that is not a slug, a deeper path, the bar's answer for a notes-only folder), as review 5010 measured. The build first wrote 7, with "two that follow from them"; those two did not red. The draw condition's half alone reds nothing: `programmeSlug` already decides that no read is asked, so that half is redundant with the slug's, not proven. |
 | W98-M12 | `DocsPageLink` calls `beforeFollow` after the follow, so the record lands on the new entry | `docs-drawer-programme` 3 (Previous focuses the row; the record is on the entry left; on the page, Back focuses the heading) |
 | W98-M13 | `drawerTitle` ignores the answer | `docs-drawer-programme` 11 (the three name cases, and the eight that find the list's dialog by the programme's name) |
 | W98-M17 | `onProgrammePage` is called only when the answer changes, not the address | `docs-programme-list-view` 1 (a move to another ref and back, each with the same answer, reaches the asker with each address) |
 | W98-M14 | `clientNames` adds `docs` only when the destructure captured no rename, so a renamed `docs` is never held | `roster-bash` 2 (the F3 shape row and its reader twin) |
 | W98-M15 | the flat-destructure disjunct of `callsTheRead` takes only a renamed `programme` (`programme\s*:`) | `roster-bash` 2 (the F4 shape row and its reader twin) |
-| W98-M16 | the context table places `docs/programmeList.ts` in C5 (a file row added to the C5 cell of the architecture spec's table, for the run only) | `roster-bash` 1 (the case that the list's files are C9) |
+| W98-M16 | the context table places `docs/programmeList.ts` in C5 (a file row added to the C5 cell of the architecture spec's table, for the run only) | `roster-bash` 2, as review 5010 measured: the case that the list's files are C9, and the live scan "no C5 file of server/src or pwa/src imports, names or calls the Docs reader's ledger list", because the pure file names `DocsProgramme*` identifiers. The build first wrote 1. |
+| W98-M18 | `useProgrammeRead` returns no carry: a loading or absent entry reads `{ s: 'loading' }` whatever was last drawn (fix round 1, F2) | `docs-programme-list-view` 3 of 55 (the list stays drawn across a refresh; a new failure replaces it; the dead-key answer is drawn). A second mutant, a not-ok answer that does not end the carry, reds 1 (the new failure case). |
+| W98-M19 | `DocsDrawer`'s title argument drops the address check (`programmePage?.answer ?? null`), for the run only (fix round 1, A3) | `docs-drawer-programme` 1 of 16 (the bar never names the programme it left) |
+| W98-M20 | `ProgrammeListView`'s focus effect drops `\|\| decidedFor.current === arrival` (fix round 1, A4) | `docs-drawer-programme` 1 of 16 (focus is placed once per arrival); `docs-programme-list-view` stays 55 of 55 |

@@ -67,7 +67,8 @@ export function DocLinkRow(p: {
   readonly href: string; readonly name: string; readonly badge?: string | null;
   /** The raw name kept in the row's details: the section-relative path (two nested docs can share a leaf name); absent: `name`. */
   readonly detail?: string;
-  /** More badges, each drawn as `docs-badge` after the date and the badge above (the programme list's marks); absent: none. */
+  /** More badges, each drawn as `docs-badge` after the date and the badge above (the programme list's marks), with
+   *  `docs-list-mark` so that a long unbroken mark wraps inside the row; absent: none. */
   readonly marks?: readonly string[];
   /** The row's own title and date label, drawn in place of `docTitle(name)`'s (a programme link's text); absent: `docTitle(name)`. */
   readonly words?: { readonly title: string; readonly date: string | null };
@@ -78,7 +79,7 @@ export function DocLinkRow(p: {
     <DocsPageLink href={p.href} className="docs-row" title={p.detail ?? p.name} beforeFollow={p.beforeFollow}>
       <DocTitleWords name={p.name} nested words={p.words} />
       {p.badge != null && <> <span className="docs-badge">{p.badge}</span></>}
-      {p.marks?.map((m, i) => <Fragment key={i}> <span className="docs-badge">{m}</span></Fragment>)}
+      {p.marks?.map((m, i) => <Fragment key={i}> <span className="docs-badge docs-list-mark">{m}</span></Fragment>)}
     </DocsPageLink>
   );
 }

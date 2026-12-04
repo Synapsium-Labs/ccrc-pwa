@@ -10,6 +10,10 @@
 //   W98-M12 the record is written after the follow, onto the new entry: "open a row, then Previous ...", "the record is written
 //           on the entry being left", "on the page, Back ..."
 //   W98-M13 `drawerTitle` ignores the answer: every case that finds the list's dialog by the programme's name
+//   W98-M19 the drawer hands its bar the last reported answer whatever address it was for (`programmePage?.answer ?? null`): "the
+//           bar never names the programme it left"
+//   W98-M20 the list's focus effect no longer holds to one decision per arrival (`|| decidedFor.current === arrival` dropped):
+//           "focus is placed once per arrival"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -47,6 +51,20 @@ vi.mock('../src/docs/drawerDocsHost', async (importOriginal) => {
   };
 });
 
+// The drawer's bar name as each render derived it: the address it was derived for and the title it got. Everything else passes through.
+const titled = vi.hoisted(() => ({ seen: [] as { address: string; title: string }[] }));
+vi.mock('../src/docs/docsDrawerWords', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/docs/docsDrawerWords')>();
+  return {
+    ...real,
+    drawerTitle: (...a: Parameters<typeof real.drawerTitle>): string => {
+      const title = real.drawerTitle(...a);
+      titled.seen.push({ address: a[0], title });
+      return title;
+    },
+  };
+});
+
 const parser: MarkdownParser = async (src) => parseMarkdown(src, 'docs');
 
 const SPEC = '2026-12-03-docs-programme-documents-design.md';
@@ -56,6 +74,8 @@ const LIST = '/docs/demo/programs/slug-a/';
 const LIST_NAME = 'Slug a';
 /** A folder of notes with no ledger: not a programme, so the bar keeps the folder's own name. */
 const NOTES = '/docs/demo/programs/notes-a/';
+/** Another programme's folder page, in the same project. */
+const OTHER = '/docs/demo/programs/slug-b/';
 const SESSION = '/sessions/s-1';
 const ROW_NAME = /docs programme documents design/;
 
@@ -110,6 +130,7 @@ beforeEach(() => {
   calls.onClose.mockClear();
   calls.onLeave.mockClear();
   caught.host = null;
+  titled.seen.length = 0;
   history.replaceState(null, '', SESSION);
   vi.stubGlobal('matchMedia', (q: string) => ({
     matches: false, media: q, onchange: null,
@@ -238,6 +259,40 @@ describe('in the drawer: returning to the list', () => {
   });
 });
 
+describe('in the drawer: focus is placed once per arrival', () => {
+  it('focus is placed once per arrival: a new answer for the same list does not take it back to the recorded row', async () => {
+    const f = fakeLoaders({
+      tree: okTree(treeOk({ entries: [entry('programs', 'slug-a.md'), entry('specs', SPEC), entry('specs', '2026-12-02-b.md')] })),
+    });
+    // Each ask answers a new object (a list whose key documents could not be read, so it carries a Retry): a new answer is a new
+    // value for the focus effect, whatever the arrival.
+    const programme = vi.fn<DocsProgrammeLoader['programme']>(async () => (
+      { s: 'ok', value: { ok: true, programme: { ...listOk(), keyFrom: 'unmeasured' }, cacheAgeMs: null } }));
+    render(<Harness href={LIST} seam={{ loaders: { ...f.loaders, programme }, parser, reader: null, readSettings: SETTINGS }} />);
+    let dialog = await dialogNamed(LIST_NAME);
+    await within(dialog).findByRole('heading', { level: 1 });
+    await userEvent.click(rowLink(dialog));
+    dialog = await dialogNamed(SPEC);
+    await userEvent.click(previous(dialog)!);
+    dialog = await dialogNamed(LIST_NAME);
+    // The arrival places focus on the row the person opened.
+    const recorded = rowLink(dialog);
+    await waitFor(() => expect(document.activeElement).toBe(recorded));
+    // The person moves on to another row; the list then asks again and a new answer replaces the first.
+    const other = dialog.querySelector<HTMLElement>('a.docs-row[href$="2026-12-02-b.md"]')!;
+    other.focus();
+    expect(document.activeElement).toBe(other);
+    const asked = programme.mock.calls.length;
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(programme.mock.calls.length).toBe(asked + 1));
+    await act(async () => { await new Promise<void>((r) => { setTimeout(r, 30); }); });
+    expect(caught.host!.entryState()[PROGRAMME_FOCUS_KEY], 'the record is still held, so a second decision would use it').toBe(SPEC_HREF);
+    expect(document.activeElement).toBe(other);
+    expect(isRow(document.activeElement)).toBe(true);
+    expect(other.isConnected).toBe(true);
+  });
+});
+
 /** The bar's visible name: the Sheet's title in the drawer's bar. */
 const barName = (dialog: HTMLElement): string | null => dialog.querySelector('.sheet-title')?.textContent ?? null;
 const atWidth = (phone: boolean): void => {
@@ -267,6 +322,26 @@ describe('in the drawer: the bar names the programme', () => {
     dialog = await dialogNamed(LIST_NAME);
     await waitFor(() => expect(within(dialog).queryByRole('heading', { level: 1 })).not.toBeNull());
     expect(barName(dialog)).toBe(LIST_NAME);
+  });
+
+  it('the bar never names the programme it left, on any render after a move to another address', async () => {
+    const f = fakeLoaders({
+      tree: okTree(treeOk({ entries: [entry('programs', 'slug-a.md'), entry('programs', 'slug-b.md'), entry('specs', SPEC)] })),
+    });
+    const programme = vi.fn<DocsProgrammeLoader['programme']>(async () => answerOk());
+    render(<Harness href={LIST} seam={{ loaders: { ...f.loaders, programme }, parser, reader: null, readSettings: SETTINGS }} />);
+    let dialog = await dialogNamed(LIST_NAME);
+    await within(dialog).findByRole('heading', { level: 1 });
+    expect(titled.seen.some((t) => t.address === LIST && t.title === LIST_NAME)).toBe(true);
+    const before = titled.seen.length;
+    // Another programme's folder: the screen has not reported an answer for it when the drawer first renders its new address.
+    act(() => { caught.host!.follow(OTHER); });
+    dialog = await dialogNamed('Slug b');
+    await within(dialog).findByRole('heading', { level: 1 });
+    const renders = titled.seen.slice(before).filter((t) => t.address !== LIST);
+    expect(renders.length, 'the new address was rendered').toBeGreaterThan(0);
+    expect(renders.filter((t) => t.title === LIST_NAME)).toEqual([]);
+    expect(barName(dialog)).toBe('Slug b');
   });
 
   it('a folder of notes with no ledger keeps its own name', async () => {

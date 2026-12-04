@@ -7,6 +7,8 @@
 // Mutation table (each break, alone; the red cases are recorded in the build's note):
 //   W98-M10 the screen's programme redirect carries no fallback marker (`others` left off): "row 6 ... one replace" and "row 9"
 //   W98-M11 `DocsScreen` draws the list for `notes-no-ledger`: "a folder with notes and no ledger"
+//   W98-M18 the read slot ignores its carried list (the returned state is `loading` while a new read is out): the three cases of
+//           "a refresh keeps the list on screen"
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -14,7 +16,7 @@ import type { DocsProgrammeEntry, DocsProgrammeOk } from '../../shared/docs';
 import type { DocsSettingsResponse } from '../../shared/docsTracker';
 import { DocsScreen } from '../src/screens/DocsScreen';
 import type {
-  DocsAnswer, DocsLoaders, DocsProgrammeAnswer, DocsProgrammeLoader, DocsWhereLoader,
+  DocsAnswer, DocsLoaders, DocsProgrammeAnswer, DocsProgrammeLoader, DocsRefreshLoaderAnswer, DocsWhereLoader,
 } from '../src/docs/failures';
 import { DOCS_VIEW_TEXT, fillSentence } from '../src/docs/docsText';
 import { PROGRAMME_LIST_TEXT, PROGRAMME_NO_ROUTE_SENTENCE, programmeArmSentence, type ProgrammePage } from '../src/docs/programmeList';
@@ -22,7 +24,9 @@ import { clearAuthLost } from '../src/lib/auth';
 import { parseMarkdown } from '../src/lib/markdownParse';
 import type { MarkdownParser } from '../src/lib/markdownRunner';
 import { navigate, useLocation } from '../src/lib/router';
-import { COMMIT_A, entry, failedAnswer, fakeLoaders, okTree, treeOk, type FakeLoaders } from './docsFixtures';
+import {
+  COMMIT_A, RAN, entry, failedAnswer, fakeLoaders, okRefresh, okTree, treeOk, treeResponse, type FakeLoaders,
+} from './docsFixtures';
 
 const parser: MarkdownParser = async (src) => parseMarkdown(src, 'docs');
 const SETTINGS = vi.fn(async (): Promise<DocsAnswer<DocsSettingsResponse>> =>
@@ -525,6 +529,136 @@ describe('one read per (project, slug, ref, tree answer)', () => {
     await act(async () => { navigate(`${LIST}?ref=ws/a`); });
     await waitFor(() => expect(w.programme).toHaveBeenCalledTimes(2));
     expect(w.programme.mock.calls.map((c) => c[2]?.kind === 'bare' ? c[2].name : null)).toEqual([null, 'ws/a']);
+  });
+});
+
+interface Gate<T> { readonly promise: Promise<T>; readonly resolve: (v: T) => void }
+function gate<T>(): Gate<T> {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => { resolve = r; });
+  return { promise, resolve };
+}
+const tick = (): Promise<void> => act(async () => { await new Promise<void>((r) => { setTimeout(r, 20); }); });
+
+/** A world whose every programme read is held until the case answers it (`reads[n]` is the n-th ask), and whose refresh POST is
+ *  held until `land()`: the tree answers `refreshDue`, so the visit refreshes once on open, and the POST's tree is a new answer. */
+function holding(ledgers: readonly string[] = ['slug-a.md']) {
+  const tree = (): ReturnType<typeof treeOk> => treeOk({ entries: ledgers.map((l) => entry('programs', l)) });
+  const f = fakeLoaders({ tree: okTree(tree(), true) });
+  const reads: Gate<DocsProgrammeAnswer>[] = [];
+  const programme = vi.fn<DocsProgrammeLoader['programme']>(() => { const g = gate<DocsProgrammeAnswer>(); reads.push(g); return g.promise; });
+  const post = gate<DocsRefreshLoaderAnswer>();
+  const refresh = vi.fn<DocsLoaders['refresh']>(() => post.promise);
+  return {
+    all: { ...f.loaders, refresh, programme } as Loaders, programme, reads,
+    land: (): void => { post.resolve(okRefresh(RAN, treeResponse(tree()))); },
+  };
+}
+const loadingLine = (): Element | null => document.querySelector('.docs-loading');
+const countLine = (): string | null => document.querySelector('.docs-programme-count')?.textContent ?? null;
+
+describe('a refresh keeps the list on screen (F2: the read slot carries the list while a new read is out)', () => {
+  it('a new listing answer: the list stays drawn, focus stays on its row, and the second answer replaces it', async () => {
+    const w = holding();
+    open(LIST, w);
+    await waitFor(() => expect(w.reads).toHaveLength(1));
+    await act(async () => { w.reads[0]!.resolve(answerOk()); });
+    await screen.findByRole('heading', { level: 1 });
+    expect(countLine()).toBe('4 documents · 1 key');
+    const row = rowOf('b');
+    row.focus();
+    expect(document.activeElement).toBe(row);
+    // From here on, every change to the document is watched: the list or its rows may never go, and no loading line may come.
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => {
+      if (document.querySelector('.docs-programme') === null) seen.push('the list went');
+      if (loadingLine() !== null) seen.push('a loading line came');
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    await act(async () => { w.land(); });
+    await waitFor(() => expect(w.reads).toHaveLength(2));
+    await tick();
+    // The second read is out: the first list is still the body, its row is the same element, and focus has not moved.
+    expect(heading().textContent).toBe('Slug a');
+    expect(loadingLine()).toBeNull();
+    expect(rowOf('b')).toBe(row);
+    expect(document.activeElement).toBe(row);
+    expect(countLine()).toBe('4 documents · 1 key');
+    await act(async () => {
+      w.reads[1]!.resolve(answerOk(listOk({
+        groups: [{ group: 'Specs', entries: [pe({ key: true, keyRank: 1 }), pe({ path: '2026-12-02-b.md' }), pe({ path: '2026-12-05-c.md' })] }],
+        count: 3, listed: 3,
+      })));
+    });
+    await waitFor(() => expect(countLine()).toBe('3 documents · 1 key'));
+    expect(rowOf('c').getAttribute('href')).toBe('/docs/demo/specs/2026-12-05-c.md');
+    expect(rowOf('b')).toBe(row);
+    expect(document.activeElement).toBe(row);
+    watch.disconnect();
+    expect(seen).toEqual([]);
+    expect(w.programme).toHaveBeenCalledTimes(2);
+  });
+
+  it('a new failure replaces the carried list, and the old list is not drawn again under the read that follows', async () => {
+    const w = holding();
+    open(LIST, w);
+    await waitFor(() => expect(w.reads).toHaveLength(1));
+    await act(async () => { w.reads[0]!.resolve(answerOk()); });
+    await screen.findByRole('heading', { level: 1 });
+    await act(async () => { w.land(); });
+    await waitFor(() => expect(w.reads).toHaveLength(2));
+    expect(heading().textContent).toBe('Slug a');
+    await act(async () => { w.reads[1]!.resolve(failure('programme-unmeasured', { why: 'facts' })); });
+    // This word is of the auto class: the hook asks once more at once. That read is the failure's, and its body is the loading
+    // line: the first list does not come back over the failure that replaced it.
+    await waitFor(() => expect(w.reads).toHaveLength(3));
+    expect(loadingLine()).not.toBeNull();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+  });
+
+  it('an answer filed under a key the refresh already replaced is still the list drawn while the new read is out', async () => {
+    const w = holding();
+    open(LIST, w);
+    await waitFor(() => expect(w.reads).toHaveLength(1));
+    // The refresh lands before the first answer: the first read's key is dead, and the second read is out.
+    await act(async () => { w.land(); });
+    await waitFor(() => expect(w.reads).toHaveLength(2));
+    expect(loadingLine()).not.toBeNull();
+    await act(async () => { w.reads[0]!.resolve(answerOk()); });
+    await screen.findByRole('heading', { level: 1 });
+    expect(loadingLine()).toBeNull();
+    expect(countLine()).toBe('4 documents · 1 key');
+    await act(async () => { w.reads[1]!.resolve(answerOk(listOk({ count: 5, listed: 5 }))); });
+    await waitFor(() => expect(countLine()).toBe('5 documents · 1 key'));
+  });
+
+  it('another ref shows the loading line, never the first ref\'s rows; its answer replaces it', async () => {
+    const w = holding();
+    open(LIST, w);
+    await waitFor(() => expect(w.reads).toHaveLength(1));
+    await act(async () => { w.reads[0]!.resolve(answerOk()); });
+    await screen.findByRole('heading', { level: 1 });
+    await act(async () => { navigate(`${LIST}?ref=ws/a`); });
+    await waitFor(() => expect(w.reads.length).toBeGreaterThanOrEqual(2));
+    await tick();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(document.querySelector('.docs-row')).toBeNull();
+    expect(loadingLine()).not.toBeNull();
+  });
+
+  it('another programme shows the loading line, never the first programme\'s rows', async () => {
+    const w = holding(['slug-a.md', 'slug-b.md']);
+    open(LIST, w);
+    await waitFor(() => expect(w.reads).toHaveLength(1));
+    await act(async () => { w.reads[0]!.resolve(answerOk()); });
+    await screen.findByRole('heading', { level: 1 });
+    const asked = w.reads.length;
+    await act(async () => { navigate('/docs/demo/programs/slug-b/'); });
+    await waitFor(() => expect(w.reads.length).toBeGreaterThan(asked));
+    await tick();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(document.querySelector('.docs-row')).toBeNull();
+    expect(loadingLine()).not.toBeNull();
   });
 });
 

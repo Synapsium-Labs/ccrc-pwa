@@ -406,11 +406,14 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
   // (`const d = api.docs;`, an alias of an alias included), a `docs` destructured in one statement (`{ docs } = api`,
   // `{ docs: d } = api`), `docsApi` imported under another name, or a binding typed `DocsLoaders`. Every destructure is
   // bounded to one statement (no brace, `=`, `;` or quote inside it), so a `docs` word in a message string and a later
-  // unrelated destructure never join, and a row's own `programme` field never counts: coordination code reads it in
-  // many files. THE READ'S ADDRESS is its URL's tail in a string: `'/programme'` with or without its query,
+  // unrelated destructure never join, and a row's own `programme` field does not count: coordination code reads it in
+  // many files. The one exception: a name that holds a client is held file-wide, so in a file that binds a local named
+  // `docs` to a client, a row held in a later local named `docs` is read as that client, and its `programme` field is
+  // red (the KNOWN FALSE RED case below). THE READ'S ADDRESS is its URL's tail in a string: `'/programme'` with or without its query,
   // `/programme?slug`, or a `/api/docs/` address that ends in `/programme`. A coordination route of its own that ends in
   // `/programme` (`/api/sessions/:id/programme`) and a `programme-card.css` import are neither. The spellings this rule
-  // does not see are listed in the KNOWN LIMITS case below, each shown green, and in the wave's task note.
+  // does not see are listed in the KNOWN LIMITS case below, each shown green, and the honest spelling it refuses is
+  // the KNOWN FALSE RED case below, shown red; both are listed in the wave's task note.
   //
   // THE SERVER'S C5 FILES ARE NEVER ADMITTED. The reader's (`pwa/src`) C5 files are refused unless one is named in
   // `LEDGER_LIST_DISPLAY_FILES` below, each entry matched only in its own file.
@@ -617,6 +620,8 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
     it.each([
       ['a docs word in a message string, a later unrelated flat destructure and a row\'s programme field',
         `export function planNote(body: { decision: string }, row: { programme: string }): string {\n  ${MESSAGE}\n  const { decision } = body;\n  return decision + row.programme + where;\n}`],
+      ['the same, with the row held in a local named docs',
+        `export function planNote(body: { decision: string }, rows: { programme: string }[]): string {\n  ${MESSAGE}\n  const { decision } = body;\n  const docs = rows[0]!;\n  return decision + docs.programme + where;\n}`],
       ['a row\'s programme field, then an honest destructure from the docs client',
         'export function planWhere(row: { programme: string }, api: { docs: { where: (p: string) => string } }): string {\n  const p = row.programme;\n  const { where } = api.docs;\n  return where(p);\n}'],
     ])('in a copy of the plan policy file: %s', (_what, plant) => {

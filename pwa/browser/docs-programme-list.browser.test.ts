@@ -4,10 +4,12 @@
 // jsdom lays nothing out and keeps no real history stack, so what is measured here is what only a browser shows: the list's groups
 // and marks are drawn, nothing is wider than its box (no sideways scroll), the focus the list returns to after a row was opened
 // (the drawer's Previous focuses that row; the page's Back focuses the heading), and each mark's contrast on the ground it is
-// drawn on, in every skin and in the light and the dark palette.
+// drawn on, in every skin and in light and Phosphor (2 of the 12 palettes; the palette contrast check holds the classes' inks in
+// every palette).
 //
-// The list: a key spec; a plan on `ws/a` (marked "on ws/a" and "not on the default branch"); a plan nowhere (a switched-off row);
-// the ledger and a task note under Notes. Names are neutral (the repository is public).
+// The list: a key spec; a plan on `ws/a` (marked "on ws/a" and "not on the default branch"); a plan on a long branch whose name
+// cannot break (no hyphen or space), whose mark must wrap at 390 px; a plan nowhere (a switched-off row); the ledger and a task
+// note under Notes. Names are neutral (the repository is public).
 //
 //   CCRC_CHROME=<a Chrome or Chromium binary> ./node_modules/.bin/vitest run --config vitest.browser.config.ts browser/docs-programme-list.browser.test.ts
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -34,6 +36,10 @@ const LIST = '/docs/project-a/programs/programme-a/';
 const SPEC = '2026-12-01-a-design.md';
 const PLAN = '2026-12-02-a-plan.md';
 const OLD_PLAN = '2026-11-20-old-plan.md';
+/** A plan on a long branch whose name has no hyphen or space (slashes, underscores and dots only), so its "on {branch}" mark
+ *  has no break opportunity of its own: at 390 px it must wrap inside the row, not push the page sideways (review 5010, F1). */
+const LONG_PLAN = '2026-12-03-b-plan.md';
+const LONG_BRANCH = 'ws/programme_a/long_branch_name.with_no_hyphen_or_space.never_breaks';
 const SPEC_HREF = `/docs/project-a/specs/${SPEC}`;
 const BLOB = 'b'.repeat(40);
 const TEXT = '# A design\n\nBody.\n';
@@ -63,7 +69,8 @@ const pe = (over: Partial<DocsProgrammeEntry>): DocsProgrammeEntry => ({
   where: { word: 'default' }, onDefault: 'yes', ...over,
 });
 
-/** The answer: Specs (the key spec), Plans (one on `ws/a`, one nowhere), Notes (the ledger and a task note). */
+/** The answer: Specs (the key spec), Plans (one on `ws/a`, one on the long branch, one nowhere), Notes (the ledger and a task
+ *  note). */
 const LISTING: DocsProgrammeOk = {
   project: 'project-a', slug: 'programme-a', facts: 'recorded',
   ledger: { path: 'programme-a.md', served: 'refs/remotes/origin/main', commit: COMMIT_A, draft: false, onDefault: 'yes' },
@@ -72,6 +79,7 @@ const LISTING: DocsProgrammeOk = {
     { group: 'Specs', entries: [pe({ key: true, keyRank: 1 })] },
     { group: 'Plans', entries: [
       pe({ section: 'plans', path: PLAN, where: { word: 'branch', branch: 'ws/a' }, onDefault: 'no' }),
+      pe({ section: 'plans', path: LONG_PLAN, where: { word: 'branch', branch: LONG_BRANCH }, onDefault: 'no' }),
       pe({ section: 'plans', path: OLD_PLAN, where: { word: 'nowhere' }, onDefault: 'no' }),
     ] },
     { group: 'Notes', entries: [
@@ -79,7 +87,7 @@ const LISTING: DocsProgrammeOk = {
       pe({ section: 'programs', path: 'programme-a/task-1.md' }),
     ] },
   ],
-  count: 5, listed: 5, bounded: { references: false, entries: false, lookups: 0 }, dropped: {},
+  count: 6, listed: 6, bounded: { references: false, entries: false, lookups: 0 }, dropped: {},
 };
 
 let server: DistServer;
@@ -160,9 +168,11 @@ async function drawn(page: Page, scope: string) {
 
 async function expectDrawn(page: Page, scope: string): Promise<void> {
   const m = await drawn(page, scope);
-  expect(m.groups, 'the groups, each with its count').toEqual(['Specs 1', 'Plans 2', 'Notes 2']);
-  expect(m.badges, 'the marks').toEqual(expect.arrayContaining(['Key', 'on ws/a', 'not on the default branch']));
-  expect(m.links, 'four rows open').toBe(4);
+  // The sideways scroll measured, for the task note (review 5010, F1: before and after the list's marks could wrap).
+  console.log(`SIDEWAYS ${scope} at ${await page.evaluate(() => innerWidth)} px: page ${m.page}; ${m.overflow.map((b) => `${b.cls.split(' ')[0]} ${b.over}`).join(', ')}`);
+  expect(m.groups, 'the groups, each with its count').toEqual(['Specs 1', 'Plans 3', 'Notes 2']);
+  expect(m.badges, 'the marks').toEqual(expect.arrayContaining(['Key', 'on ws/a', `on ${LONG_BRANCH}`, 'not on the default branch']));
+  expect(m.links, 'five rows open').toBe(5);
   expect(m.off, 'the switched-off row carries its note').toEqual(['Not on any branch of this repository.']);
   for (const b of m.overflow) expect(b.over, `no sideways scroll in .${b.cls}`).toBeLessThanOrEqual(0);
   expect(m.page, 'no sideways page scroll').toBeLessThanOrEqual(0);

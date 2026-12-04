@@ -835,7 +835,8 @@ Tasks: 3.0 build 2's review carries; 3.1 `programmePageOf`; 3.2 the rows and mar
   `programmePageOf`'s answer"). Both drawer files are held (wave 93): a peer packet.
 - **`DocLinkRow` draws one badge** and calls `docTitle` on a name. A row here needs several marks and, for a link's text,
   its own title with the file name's date. So `DocLinkRow` gains two optional props, `marks` and `words`, additive: every
-  existing caller passes neither and draws as today.
+  existing caller passes neither and draws as today. *As built (fix round 1, 2026-12-04):* three, the third being
+  `beforeFollow`, which the drawer's focus record is written through before the row's follow (Task 3.4).
 - **Wave 88's one marker is the screen's `Note` with `fallback: true`** (`DocsScreen.tsx`, `reachedByFallback`). Rows 6
   and 9 of §4.3 redirect through the same `Redirect`/`Note` path, so the page they land on is "reached by a redirect" by
   the one marker, and answers its row without redirecting again. Row 6's note is wave 88's `not-on-default` note ("This
@@ -983,17 +984,22 @@ W98-M8 (`programmeRedirect` ignores `reached`), W98-M9 (the page focuses the rec
 ### Task 3.3: The list view and its states
 
 **Files:** new `pwa/src/docs/ProgrammeListView.tsx` (L4); new `pwa/src/docs/useProgrammeRead.ts` (L4, the read's slot);
-`pwa/src/screens/DocsScreen.tsx`; `pwa/src/docs/DocsTreeView.tsx` (`DocLinkRow`'s two optional props); new
+`pwa/src/screens/DocsScreen.tsx`; `pwa/src/docs/DocsTreeView.tsx` (`DocLinkRow`'s optional props, three as built); new
 `pwa/test/docs-programme-list-view.test.tsx`.
 
 - `useProgrammeRead(page, slug, loaders, treeKey)`: one read per (project, slug, ref, tree answer); `loading`, `ok`, or
-  `DocsNotOk`; `retry()`. An auto-class word reads once more after its wait, as the tree does.
+  `DocsNotOk`; `retry()`. An auto-class word reads once more after its wait, as the tree does. *Fix round 1
+  (2026-12-04, review 5010 F2):* a new tree answer for the same project, slug and ref keeps the last ok list drawn while
+  its read is out, and the new answer replaces it; a change of project, slug or ref still shows the loading line.
 - `ProgrammeListView({ page, programme, read, surface, onRedirect, refresh })`: draws, in order, the list's heading
   (`h1`, the programme's name; the word above it per the plan-ready ruling), the count line and its notes, then each group
   as an `h2` and a list of rows: a `DocLinkRow` per `link` row, a `docs-row docs-row-off` `div` with its note per `off`
   row. Loading is the tree view's loading line; a failure is `programmeFailureView`'s sentence and its one action (Retry
   through `DocsFailureView`'s Retry where the word's retry class has one); `no-programme-route` names the ledger's link.
-  It decides nothing: every word, href, mark, redirect and focus comes from `programmeList.ts`.
+  It decides nothing: every word, href, mark, redirect and focus comes from `programmeList.ts`. *As built (fix round 1,
+  2026-12-04):* `ProgrammeListView({ page, programme, read, surface, arrival, refresh })`, with no `onRedirect`: rows 6
+  and 9 redirect from the screen (`DocsScreen`, through its existing `Redirect`/`Note` path), and `arrival` is the
+  drawer's Previous count, at whose rise focus is decided again.
 - `DocsScreen`: when the tree is ok and `programmePageOf` answers `programme` and the loaders carry `programme`, the body
   is `ProgrammeListView` in place of `DocsTreeView`; a redirect the view asks for joins the screen's chain as a
   `Redirect` with a fallback note, so the landing page is reached by the one marker; `onProgrammePage` (task 3.4) is
@@ -1029,7 +1035,8 @@ new `pwa/test/docs-drawer-programme.test.tsx`.
 - [ ] **Step 3: Commit** `feat(docs): the drawer names a programme and Previous returns to its row (W98 3.4)`.
 
 **Mutation rows:** W98-M12 (the record written after the follow, onto the new entry), W98-M13 (`drawerTitle` ignores the
-answer).
+answer), W98-M17 (`onProgrammePage` called only when the answer changes, not the address: added in the build, with the
+keying fix).
 
 ### Task 3.5: The browser run at 1280, 900 and 390 px
 
