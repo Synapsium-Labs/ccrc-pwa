@@ -119,6 +119,10 @@ export const DECISION_ADDRESS_SET = set([
   { id: 'DM-ADDR-6 fc00::/8', old: '(v6[0]! & 0xfe00) === 0xfc00', new: '(v6[0]! & 0xff00) === 0xfc00' },
   { id: 'DM-ADDR-7 a leading zero', old: "/^(?:0|[1-9][0-9]{0,2})$/", new: "/^[0-9]{1,3}$/" },
   { id: 'DM-ADDR-8 any ::x is loopback', old: '&& v6[7] === 1) return true;', new: ') return true;' },
+  // Overlord W2r PR 2, Task 0: the pins that the research lane's classes leave these answers alone.
+  { id: 'DM-ADDR-9 link-local IPv4 private', old: '  if (v4[0] === 127) return true;\n', new: '  if (v4[0] === 127) return true;\n  if (v4[0] === 169 && v4[1] === 254) return true;\n' },
+  { id: 'DM-ADDR-10 the shared range private', old: '  if (v4[0] === 127) return true;\n', new: '  if (v4[0] === 127) return true;\n  if (v4[0] === 100 && (v4[1]! & 0xc0) === 64) return true;\n' },
+  { id: 'DM-ADDR-11 multicast private', old: '  if (v4[0] === 127) return true;\n', new: '  if (v4[0] === 127) return true;\n  if ((v4[0]! & 0xf0) === 224) return true;\n' },
 ]);
 
 export const DECISION_ENCODE_SET = set([
