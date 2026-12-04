@@ -155,6 +155,10 @@ describe('workTreeOf: the join of the plan and the work map', () => {
   it('the no-plan fallback has no tree', () => {
     const tree = workTreeOf(view({ source: 'runs', runs: { items: [item('r-1', 'done', { epic: null })], waves: null } }), null, NO_RUNS);
     expect(tree).toEqual({ phases: [], notInPhase: [], topEpics: [] });
+    // Even a fallback that carries items and epics draws no tree: the tab draws the runs list instead.
+    const full = view({ source: 'runs', items: [item('t-1', 'working')], epics: [wepic(EA, { total: 1, items: ['t-1'] })],
+      runs: { items: [item('r-1', 'done', { epic: null })], waves: null } });
+    expect(workTreeOf(full, null, NO_RUNS)).toEqual({ phases: [], notInPhase: [], topEpics: [] });
   });
 
   it('every row has a key of its own', () => {
@@ -259,6 +263,32 @@ describe('where the tree opens', () => {
     expect(STARTED_STATUSES).toEqual(['working', 'in-review', 'merging', 'queued', 'stuck', 'blocked', 'state-unknown', 'waiting-on-you']);
   });
 
+  it('a finished phase holding a started ticket opens; an unfinished phase with nothing started opens too', () => {
+    const { work, plan: p } = phased();
+    const status = (key: string, s: WorkStatus) => ({ ...work, items: work.items.map((i) => (i.key === key ? { ...i, status: s, group: GROUP_OF[s] } : i)) });
+    expect(initialOpen(workTreeOf(status('t-1', 'working'), p, NO_RUNS)).get('phase:p1')).toBe(true);
+    // Phase 3 is unfinished; with t-4 no longer waiting on you nothing in it is started, and it still opens.
+    expect(initialOpen(workTreeOf(status('t-4', 'not-started'), p, NO_RUNS)).get('phase:p3')).toBe(true);
+  });
+
+  it('an epic the plan marks dropped starts folded, as a done one does', () => {
+    const { work, plan: p } = phased();
+    const dropped = { ...p, epics: p.epics.map((e) => (e.key === 'epic-c' ? { ...e, state: 'dropped' as const } : e)) };
+    expect(initialOpen(workTreeOf(work, dropped, NO_RUNS)).get('epic:~:epic-c')).toBe(false);
+  });
+
+  it('a started ticket carried on to a later phase is started only there: its earlier row is not marked or scrolled to', () => {
+    const { work, plan: p } = phased();
+    // t-3 is working now and carried from phase 2 to phase 3; t-2 is no longer started, so t-3's rows are the only started ones.
+    const w = { ...work, items: work.items.map((i) => (i.key === 't-3' ? { ...i, status: 'working' as const, group: 'in-progress' as const }
+      : i.key === 't-2' ? { ...i, status: 'not-started' as const, group: 'not-started' as const } : i)) };
+    const tree = workTreeOf(w, p, NO_RUNS);
+    const t3 = (ph: number) => tree.phases[ph]!.epics.find((e) => e.key === 'epic-b')!.groups.flatMap((g) => g.tickets).find((t) => t.key === 't-3')!;
+    expect(t3(1).started).toBe(false);
+    expect(t3(2).started).toBe(true);
+    expect(firstStarted(tree)).toBe('ticket:p3:t-3');
+  });
+
   it('a stored choice overrides the tree\'s own rule per row; a stored row the tree no longer holds is never asked for', () => {
     const { work, plan: p } = phased();
     const tree = workTreeOf(work, p, NO_RUNS);
@@ -312,6 +342,18 @@ describe('the filter', () => {
     expect(tickets(filterTree(tree, { state: 'started', text: 'epic b' }).tree)).toEqual(['ticket:p3:t-4']);
   });
 
+  it('with All, a checkpoint that holds no ticket keeps its row when its title matches; a state filter drops it', () => {
+    const { work, plan: p } = phased();
+    const w = { ...work, epics: work.epics.map((e) => (e.key === 'epic-a' ? { ...e, checkpoints: [...e.checkpoints, cpw('c-3')] } : e)) };
+    const pl = { ...p, epics: p.epics.map((e) => (e.key === 'epic-a' ? { ...e, checkpoints: [...e.checkpoints, cpv('c-3')] } : e)) };
+    const tree = workTreeOf(w, pl, NO_RUNS);
+    const kept = filterTree(tree, { state: 'all', text: 'checkpoint c-3' });
+    const groups = [...kept.tree.phases.flatMap((ph) => ph.epics), ...kept.tree.notInPhase].flatMap((e) => e.groups);
+    expect(groups.map((g) => [g.checkpoint?.key, g.tickets.length])).toEqual([['c-3', 0]]);
+    expect(kept.empty).toBe(false);
+    expect(filterTree(tree, { state: 'open', text: 'checkpoint c-3' }).empty).toBe(true);
+  });
+
   it('nothing matching reads as empty', () => {
     const { work, plan: p } = phased();
     const f = filterTree(workTreeOf(work, p, NO_RUNS), { state: 'all', text: 'no such thing' });
@@ -349,6 +391,9 @@ describe('the goals panel\'s figures', () => {
     expect(projectCountOf(p)).toBe(3);
     const withDropped = plan([...p.epics, pepic({ key: 'epic-d', title: 'D' }, { project: 'project-z', state: 'dropped' })]);
     expect(projectCountOf(withDropped)).toBe(3);
+    // A dropped ticket's project is left out too, though its epic is live.
+    const droppedTicket = plan(p.epics.map((e) => (e.key === 'epic-a' ? { ...e, tickets: [...e.tickets, ticket('t-9', { project: 'project-z', state: 'dropped' })] } : e)));
+    expect(projectCountOf(droppedTicket)).toBe(3);
     expect(projectCountOf(null)).toBeNull();
   });
 });

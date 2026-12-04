@@ -102,12 +102,13 @@ function useStoredSecrets(slug: string, key: string, read: ReadStoredSecrets): {
   return { secrets, reread };
 }
 
-/** The fleet's cap in force, read once on arrival (and on Refresh); null before it answers or when it failed. */
+/** The fleet's cap in force, read once on arrival (and on Refresh); null before it answers, when it failed, or when its answer
+ *  has no cap this build can read (`capInForce` throws on a malformed view, and that lands on the same null, never a page error). */
 function useCap(epoch: number, read: ReadCaps): number | null {
   const [cap, setCap] = useState<number | null>(null);
   useEffect(() => {
     let live = true;
-    read().then((v) => { if (live) setCap(capInForce(v)); }, () => { if (live) setCap(null); });
+    read().then((v) => capInForce(v)).then((c) => { if (live) setCap(Number.isFinite(c) ? c : null); }, () => { if (live) setCap(null); });
     return () => { live = false; };
   }, [epoch, read]);
   return cap;

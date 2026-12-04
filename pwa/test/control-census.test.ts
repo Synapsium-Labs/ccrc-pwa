@@ -423,6 +423,10 @@ const CONTROLS: Record<string, string> = {
     'VARIANT buttonVariants. The Goals page\'s "N waiting on you" link to the one Waiting on you list, filtered to the '
     + 'programme (desktop-polish PL11, D-7986): `GHOST_ANCHOR`, the ghost button on an anchor, whose `min-h-tap` this '
     + 'census checks. An anchor, not a button, because it navigates; it stands alone, so it is no in-sentence TextLink.',
+  'ledgers/ProgrammeHeader.tsx <a> (computed)':
+    'VARIANT buttonVariants. The programme header\'s picker rows (desktop polish wave 234): each row links to that programme\'s '
+    + 'page: `GHOST_ANCHOR`, the ghost button on an anchor, whose `min-h-tap` this census checks. An anchor, not a button, '
+    + 'because it navigates; it stands alone in its row, so it is no in-sentence TextLink.',
   'screens/RunDetailScreen.tsx <a> (computed)':
     'VARIANT buttonVariants. The run page\'s stand-alone links (the runs rebuild, D-8072): "Back to Runs" under "There is '
     + 'no run N.", and the controls "Open the session" and "Open the coordinator": `GHOST_ANCHOR`, the ghost button on an '

@@ -77,6 +77,11 @@ describe('the picker rows', () => {
     ]);
   });
 
+  it('the current programme heads the list though its title sorts last; the rest follow by title', () => {
+    const rows = programmePickerRows([row('prog-b', { title: 'Beta' }), row('prog-z', { title: 'Zulu' }), row('prog-a', { title: 'Alpha' })], 'prog-z');
+    expect(rows.map((r) => r.slug)).toEqual(['prog-z', 'prog-a', 'prog-b']);
+  });
+
   it('a row with no lifecycle (an older server) has no state word, and an empty title falls back to the slug', () => {
     expect(programmePickerRows([row('prog-c', { title: '' })], 'prog-c')).toEqual([{ slug: 'prog-c', title: 'prog-c', state: null, current: true }]);
   });

@@ -639,6 +639,27 @@ describe('with the plan part joined (spec 2026-12-03 §3.2)', () => {
     }
   });
 
+  it('a re-read that moves the first started ticket does not scroll again: once per programme, on arrival', () => {
+    const scroll = vi.fn();
+    const was = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      const first = phased();
+      const { rerender, container } = draw(first, NOW - MIN, false, joined());
+      expect(scroll).toHaveBeenCalledTimes(1);
+      // t-2 finishes; t-4 (waiting on you) is the first started ticket now, so the running mark moves, and nothing scrolls.
+      const next = { ...first, items: first.items.map((i) => (i.key === 't-2' ? { ...i, status: 'done' as const, group: 'done' as const } : i)) };
+      rerender(
+        <WorkMapTab slug="prog-a" read={{ state: 'card', answer: next, readAt: NOW, plan: joined() }} runs={NO_RUNS} runHref={runHref} itemHref={itemHref}
+          epicHref={() => null} goals={() => null} />,
+      );
+      expect(container.querySelector('[data-running="true"]')?.getAttribute('data-ticket')).toBe('t-4');
+      expect(scroll).toHaveBeenCalledTimes(1);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = was;
+    }
+  });
+
   it('a ticket draws at most two run pills: its run and its last failed run', () => {
     const v = phased();
     v.items[1] = { ...v.items[1]!, lastFailedRunId: 11 };

@@ -731,6 +731,20 @@ describe('the programme page: Runs', () => {
     expect(panel().querySelector('[data-testid="programme-runs"]')).toBeNull();
   });
 
+  // Found by the browser leg: a caps answer with no cap in it threw inside the read's callback, an unhandled rejection the page
+  // reported as an error. A malformed answer is the same as a failed read: the Active counter shows no cap.
+  it('the Active counter reads the fleet\'s cap when the caps read answers one, and no cap (never a page error) when it answers none', async () => {
+    const { readers } = readersOf([answerRow()]);
+    const active = (): string | null | undefined => document.querySelector('.ph-counter[data-counter="active"] .ph-counter-value')?.textContent;
+    const good = render(<ProgrammeScreen slug="prog-a" store={heard()} readers={readers} caps={async () => ({ caps: { maxConcurrentWorkers: 6 } }) as never} />);
+    await waitFor(() => expect(active()).toMatch(/ \/ 6$/));
+    good.unmount();
+    render(<ProgrammeScreen slug="prog-a" store={heard()} readers={readers} caps={async () => ({}) as never} />);
+    await screen.findByTestId('programme-facts');
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(active()).not.toMatch(/\//);
+  });
+
   it('the arrow keys, Home and End move between the tabs and select as they go, and only the selected tab is in the tab order', async () => {
     const { readers } = readersOf([answerRow()]);
     render(<ProgrammeScreen slug="prog-a" store={heard()} readers={readers} />);

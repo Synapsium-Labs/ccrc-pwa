@@ -95,16 +95,16 @@ function LifecycleDoor({ slug, title, lifecycle, onChanged, call, stepUpDeps }: 
     setBusy(true);
     setRefusal(null);
     try {
-      let changed = false;
-      const act = async (): Promise<void> => { await call(slug, { edge, why: text }); changed = true; };
-      // A pause never asks for the step; a resume runs through it, so a `step-up-required` refusal shows the step.
+      const act = async (): Promise<void> => { await call(slug, { edge, why: text }); };
+      // A pause never asks for the step; a resume runs through it, so a `step-up-required` refusal shows the step. Every
+      // other refusal throws (runAct rethrows it), so reaching the line below means the door took the change.
       if (edge === 'resume') {
         const outcome = await stepUp.runAct(act);
         if (outcome === 'step-up') return;
       } else {
         await act();
       }
-      if (!changed || !mounted.current) return;
+      if (!mounted.current) return;
       setAsking(false);
       setWhy('');
       onChanged();
