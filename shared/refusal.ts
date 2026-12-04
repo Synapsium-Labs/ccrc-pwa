@@ -442,9 +442,9 @@ export type FramesReadRefusal = keyof typeof FRAMES_READ_REFUSALS;
 /** The class an item raise and an ask release state (collaboration spec 2026-12-01 §4.5): a missing class while the
  *  `ask-class` Shadow lanes row is live, a class outside the list, a not-an-ask code (with its own text in the detail), and
  *  O8 or O7 without its proof. Decided by `server/src/coord/askClass.ts`. CHOSEN, not measured: 400 for each, a body the
- *  coordinator can fix, as `bad-request`. The effect of a raise (delegated rulings spec 2026-12-02 §2.3, D-9355, D-9356) adds two,
- *  each 400 for the same reason: `bad-effect` (a word that is no item effect, or a carrier) and `effect-mismatch` (a stated
- *  `none` without `pick-option`, `pick-option` with another class or none stated, or on an item that is not a `decide` item). */
+ *  coordinator can fix, as `bad-request`. Item raises (delegated rulings spec 2026-12-02 §2.3, D-9355 to D-9357) add two,
+ *  each 400 for the same reason: `bad-effect` (not a catalogue effect, a carrier, or a server act) and `effect-mismatch` (a
+ *  stated `none` without `pick-option`, or `pick-option` without a stated `none` on a `decide` item). */
 export const ASK_CLASS_REFUSALS = {
   'class-required': 400, 'bad-class': 400, 'not-an-ask': 400, 'needs-reservation': 400, 'needs-reason': 400,
   'bad-effect': 400, 'effect-mismatch': 400,

@@ -20,13 +20,13 @@ const f = (cls: unknown, more: { notInferable?: unknown; reservedBy?: unknown } 
 export function readCases(m: Pick<AskClassDecider, 'readStatedClass'>): Record<string, SuiteCase> {
   const why = (fields: ReturnType<typeof f>, subject: Parameters<AskClassDecider['readStatedClass']>[1]): string => {
     const r = m.readStatedClass(fields, subject);
-    return r.ok ? (r.stated === null ? 'none' : `${r.stated.cls}${r.stated.proof === null ? '' : `:${r.stated.proof}`}`) : r.why;
+    return r.ok ? (r.stated === null ? 'no class stated' : `${r.stated.cls}${r.stated.proof === null ? '' : `:${r.stated.proof}`}`) : r.why;
   };
   return {
     'no class on a decide, do or value item or an ask reads as none stated': () => {
       for (const s of ['decide', 'do', 'value', 'ask'] as const) {
-        expect(why(f(undefined), s), s).toBe('none');
-        expect(why(f(null), s), s).toBe('none');
+        expect(why(f(undefined), s), s).toBe('no class stated');
+        expect(why(f(null), s), s).toBe('no class stated');
       }
     },
     'no class on a secret item reads as O4 (red case 5)': () => {
@@ -140,8 +140,8 @@ export function effectCases(m: Pick<AskClassDecider, 'readStatedEffect'>): Recor
         expect(why(undefined, k, NONE, false), `${k} none, no effect`).toBe('effect-mismatch');
       }
     },
-    'an effect that is not an item effect is bad-effect: an unknown word, a carrier, a number, an object, an empty string': () => {
-      for (const e of ['zzz', '', 'Pick-Option', 'answer-item', 'answer-ask', 7, true, {}, ['pick-option']]) {
+    'an unknown word, a carrier, a server act or an ill-typed effect is bad-effect': () => {
+      for (const e of ['zzz', '', 'Pick-Option', 'answer-item', 'answer-ask', 'renew', 7, true, {}, ['pick-option']]) {
         expect(why(e, 'decide', NONE), `${String(e)} none`).toBe('bad-effect');
         expect(why(e, 'decide', null), `${String(e)} unstated`).toBe('bad-effect');
         expect(why(e, 'do', O3), `${String(e)} do`).toBe('bad-effect');
@@ -182,16 +182,16 @@ export function statedWordCases(
       expect(m.readStoredClass(null)).toBe(null);
       expect(m.readStoredClass('O9')).toBe('unknown');
     },
-    'isItemEffect: a real non-carrier kind is an effect; a carrier, an unknown word and a non-string are not': () => {
+    'isItemEffect: a non-carrier Overlord act is an effect; carriers, server acts, unknown words and non-strings are not': () => {
       for (const v of [PICK, 'approve-spec', 'state-a-fact', 'relay', 'link-team']) expect(m.isItemEffect(v), v).toBe(true);
-      for (const v of ['answer-item', 'answer-ask', 'zzz', '', 'none', 5, null, undefined, {}]) expect(m.isItemEffect(v), String(v)).toBe(false);
+      for (const v of ['answer-item', 'answer-ask', 'renew', 'zzz', '', 'none', 5, null, undefined, {}]) expect(m.isItemEffect(v), String(v)).toBe(false);
     },
     'readStoredEffect: NULL or absent is null, a known effect is itself, any other value is unknown and never null': () => {
       expect(m.readStoredEffect(null)).toBe(null);
       expect(m.readStoredEffect(undefined)).toBe(null);
       expect(m.readStoredEffect(PICK)).toBe(PICK);
       expect(m.readStoredEffect('approve-spec')).toBe('approve-spec');
-      for (const v of ['answer-item', 'answer-ask', 'zzz', '', 5, {}, false]) expect(m.readStoredEffect(v), String(v)).toBe('unknown');
+      for (const v of ['answer-item', 'answer-ask', 'renew', 'zzz', '', 5, {}, false]) expect(m.readStoredEffect(v), String(v)).toBe('unknown');
     },
   };
 }
@@ -207,8 +207,10 @@ export function storeCases(m: Pick<AskClassDecider, 'classToStore'>): Record<str
       expect(word({ cls: 'O2', proof: null }, false)).toBe('O2');
       expect(word({ cls: 'O7', proof: 'p' }, true)).toBe('O7:p');
     },
-    'no class while live is class-required (red case 1)': () => {
-      expect(word(null, true)).toBe('class-required');
+    'no class while live is class-required; its detail names O1 to O8 or none (red case 1)': () => {
+      expect(m.classToStore(null, true)).toMatchObject({
+        ok: false, why: 'class-required', detail: expect.stringContaining('O1 to O8, or none'),
+      });
     },
     'no class while shadow is stored unclassed (red case 2, D-9318)': () => {
       expect(word(null, false)).toBe('unclassed');
@@ -290,6 +292,9 @@ export const READ_SET: MutantSet<AskClassDecider> = {
     { id: 'AC-READ-10', old: "if (cls === undefined || cls === null) {", new: "if (cls === undefined) {" },
     { id: 'AC-READ-11', old: 'v.trim()', new: 'v' },
     { id: 'AC-READ-12', old: "if (given(fields.notInferable) || given(fields.reservedBy))", new: 'if (false)' },
+    { id: 'AC-READ-13 a stated none reads as an omitted class',
+      old: 'if (own === undefined) return { ok: true, stated: { cls: stated, proof: null } };',
+      new: 'if (own === undefined) return { ok: true, stated: stated === STATED_NONE ? null : { cls: stated, proof: null } };' },
   ],
 };
 
@@ -317,6 +322,8 @@ export const STORE_SET: MutantSet<AskClassDecider> = {
     { id: 'AC-STORE-1', old: 'if (laneLive) return', new: 'if (!laneLive) return' },
     { id: 'AC-STORE-2', old: 'if (laneLive) return', new: 'if (false) return' },
     { id: 'AC-STORE-3', old: 'cls: ASK_CLASS_UNCLASSED, proof: null', new: "cls: 'O1', proof: null" },
+    { id: 'AC-STORE-4 class-required omits the stated none', old: ', or ${STATED_NONE} (shared/overlord.ts)',
+      new: ' (shared/overlord.ts)' },
   ],
 };
 
@@ -357,8 +364,9 @@ export const STATED_WORDS_SET: MutantSet<Overlord> = {
     { id: 'W-8 none has no text of its own', old: 'c === STATED_NONE ? STATED_NONE_MAP[c] : OVERLORD_CLASS_MAP[c]', new: 'OVERLORD_CLASS_MAP[c as never]' },
     { id: 'W-9 readStoredEffect folds an unknown word into null', old: "return isItemEffect(v) ? v : 'unknown';", new: 'return isItemEffect(v) ? v : null;' },
     { id: 'W-10 readStoredEffect reads NULL as unknown', old: 'if (v === null || v === undefined) return null;\n  return isItemEffect(v)', new: 'return isItemEffect(v)' },
-    { id: 'W-11 isItemEffect admits a carrier', old: 'return isOverlordActKind(v) && !OVERLORD_ACT_KIND_MAP[v].carrier;', new: 'return isOverlordActKind(v);' },
-    { id: 'W-12 isItemEffect refuses a real effect', old: 'return isOverlordActKind(v) && !OVERLORD_ACT_KIND_MAP[v].carrier;', new: "return isOverlordActKind(v) && !OVERLORD_ACT_KIND_MAP[v].carrier && v !== 'pick-option';" },
+    { id: 'W-11 isItemEffect admits a carrier', old: ' && !OVERLORD_ACT_KIND_MAP[v].carrier;', new: ';' },
+    { id: 'W-12 isItemEffect refuses a real effect', old: ' && !OVERLORD_ACT_KIND_MAP[v].carrier;', new: " && !OVERLORD_ACT_KIND_MAP[v].carrier && v !== 'pick-option';" },
+    { id: 'W-13 isItemEffect admits the server’s own act', old: "OVERLORD_ACT_KIND_MAP[v].actor === 'overlord' && ", new: '' },
   ],
 };
 

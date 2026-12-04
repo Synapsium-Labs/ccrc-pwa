@@ -27,7 +27,7 @@ land-sync on the coordinator's word, keeping #4211's 157 and #4222's 158 undo li
 | `readStatedEffect`: `bad-effect` for a word that is no item effect or a carrier; `effect-mismatch` for none without `pick-option`, `pick-option` with another class or none stated (D-9357), and `pick-option` on any item but `decide` (D-9356) | `server/src/coord/askClass.ts` (L1) |
 | Two refusal words, `bad-effect` and `effect-mismatch`, 400 each | `shared/refusal.ts#ASK_CLASS_REFUSALS` |
 | Migration 159 (provisional): `operator_items.effect TEXT`, no CHECK; the counts and both rewinds | `server/src/coord/schema.ts`, `coord-db.test.ts`, `limit-samples-store.test.ts`, `run-close-switch.test.ts` |
-| The raise writes the effect (the one writer, `raiseItemInTx`); `checkRaise` throws on a word that is no item effect; `ItemRow.effect` reads through `readStoredEffect` | `server/src/coord/ledgersStore.ts` |
+| The raise writes the effect (the one writer, `raiseItemInTx`); `checkRaise` uses the item door's effect decider; `ItemRow.effect` reads through `readStoredEffect` | `server/src/coord/ledgersStore.ts` |
 | The item door reads the effect after the class, before any write, in shadow as in live; the item view spreads `effect` when stored | `server/src/coord/ledgersRoutes.ts`, `shared/ledgers.ts` |
 | The console labels a `none` row `none · <its text>`; the counts line lists `none` after O8 | `pwa/src/ledgers/askClassWords.ts` |
 | The O7 line, verbatim and pinned once, and the sentence on `none`, in the decision procedure (D-9354); the release names "O1 to O8, or `none`" | `ccd/coordinator-skill/references/` |
@@ -97,6 +97,43 @@ did not cover. The round changes tests only:
 - The two type-shaped fixtures in `ledgers-store.test.ts` (`satisfies ItemRow`) and `overlord-reader-doors.test.ts`
   (`ITEM_FIELDS`, `fullItemOf`) take `effect`. The reader classes it as a word: a catalogue act kind or `unknown`, which
   the reader passes through unmarked.
+
+## Fix round 2 (review)
+
+- The column writer census pins `operator_items.effect` to `raiseItemInTx`'s INSERT. A second statement setting `effect`
+  inside `moveItemInTx` made that row red: the census reported the move's SET as well as the raise's INSERT. The
+  statement was removed and the store file was verified byte for byte.
+- `checkRaise` now uses the item door's `readStatedEffect`. Before that change six mismatched inputs were accepted by
+  the store: stated `none` with no effect or another effect, `pick-option` with O3, `unclassed` or no class, and the
+  pair on a `value` item. The tests now pin refusals before an item is opened. The ask release still accepts `none`
+  without an effect (Q6, Table 2f); D-9356 now says that its restriction is on item raises, not releases.
+- The catalogue and the reader refuse the server's own `renew` as an item effect; a stored `renew` reads `unknown`.
+  The tests were red before the filter changed. The mutation runs also kill W-13 (admits `renew`), AC-READ-13
+  (reads stated `none` as an omitted class), and AC-STORE-4 (drops `, or none` from the class-required detail).
+- The release guidance names `none`, and comments distinguish it from an omitted class, a class refusal from an
+  effect refusal, and an armed carrier from other armed rows. They no longer claim a compile-time carrier check.
+- Fix round 1's five uncontested test paths were held together under claim 9343: `ledgers-migration.test.ts`,
+  `ledgers-store.test.ts`, `ask-class-views.test.ts`, `asks-store.test.ts` and `overlord-reader-doors.test.ts`.
+  They now appear in the plan's claim table, which also records the reader census's `effect: 'word'` row.
+
+### Peer packet verification
+
+The SHA-256 digests below identify the applied Git diffs for the original two packets, taken with `git diff --no-ext-diff`
+from the listed bases and restricted to the named paths. They identify the hunks in the tree, not the mail envelope.
+
+| Packet | Git diff and path scope | SHA-256 |
+|---|---|---|
+| Initial build | `74d111841a 290b0e03e5`: `shared/ledgers.ts`, `server/src/coord/schema.ts`, and the three test paths `coord-db.test.ts`, `limit-samples-store.test.ts`, `run-close-switch.test.ts` | `7f419aaf9cd88bd8cc891d4a4c5e41a6e3ca90520742df73147e235d7b3b96bd` |
+| Round 1 replays | `290b0e03e5^ 290b0e03e5`: `overlord-autostart-store.test.ts` and `overlord-consent-store.test.ts` | `13d3ea8691762084fddca7380d1f7b39ea0e3970f9cdd3213aab3608acdf6e6c` |
+
+Round 2's holders agreed to the separate hunks against `290b0e03e5` and measured main `d6f9c7b8b2`. These are the
+SHA-256 digests of the unified diffs sent (one final LF, no mail prose); each reverse-checks against the tree.
+
+| Held file | SHA-256 |
+|---|---|
+| `server/test/single-definition/writers-map.test.ts` | `034c7d0e60ba29ae45c3e6b6a95b457508a036e95fc2646efdd46ce8898282cc` |
+| `server/test/mail-routes.test.ts` | `f786e5ffa4bb22d2efb4640f784217a7b14d2d1d763573315214301fcff1cc80` |
+| `shared/ledgers.ts` | `0b2b92123c79cfab41793a2f17db633da0af4ff2134206a617bba4c0bb8a6202` |
 
 ## For the ledger
 

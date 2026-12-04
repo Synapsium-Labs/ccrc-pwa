@@ -266,7 +266,7 @@ const OVERLORD_ACT_KIND_MAP = {
     reversibility: 'compensable', compensator: 'correction-mail', rungs: FULL_ARMED, ceiling: counted('answer') }),
   'answer-ask': row({ what: "Answer a held ask with an option", answer: true, carrier: true, mayCarry: 'question-effect',
     reversibility: 'compensable', compensator: 'correction-mail', rungs: FULL_ARMED, ceiling: counted('answer') }),
-  // The routine effect (delegated rulings spec §2.3, Table 2d; D-9355): the effect a stated `none` carries on a `decide` item. It
+  // The routine effect (delegated rulings spec §2.3, Table 2d; D-9356): the effect a stated `none` carries on a `decide` item. It
   // is `compensable`, not `reversible`: work moves on a ruling at once, so the correction mail undoes it.
   'pick-option': row({ what: 'Answer a routine question with one of its options', answer: true, reversibility: 'compensable',
     compensator: 'correction-mail', rungs: FULL_ARMED, ceiling: counted('answer') }),
@@ -319,19 +319,16 @@ export const actRow: ActRowLookup = (kind) => (isOverlordActKind(kind) ? OVERLOR
 /** The routine effect a stated `none` carries (spec §2.3), read from here by every decider and never spelled twice. */
 export const PICK_OPTION = 'pick-option' satisfies OverlordActKind;
 
-/** The two kinds whose row is a carrier: they carry the effect of the question they answer, so they are no effect themselves. */
-type CarrierKind = 'answer-item' | 'answer-ask';
-/** An effect an item raise may state (spec §2.3): every act kind but a carrier, which is a way of answering and not what is
- *  answered. `ITEM_EFFECTS` derives from the rows' `carrier` column, so a new carrier row leaves the list at once, and a new
- *  carrier kind is a compile error here until it joins `CarrierKind` (`dr-stated-none-effect.test.ts` pins the two together). */
-export type ItemEffect = Exclude<OverlordActKind, CarrierKind>;
-export const ITEM_EFFECTS = OVERLORD_ACT_KIND_LIST.filter((k): k is ItemEffect => !OVERLORD_ACT_KIND_MAP[k].carrier);
+/** An effect an item raise may state (spec §2.3): an Overlord act kind that is not a carrier. The guard reads the catalogue's
+ *  actor and carrier fields; the runtime pin in `dr-stated-none-effect.test.ts` checks the resulting vocabulary. */
+export type ItemEffect = Exclude<OverlordActKind, 'answer-item' | 'answer-ask' | 'renew'>;
 export function isItemEffect(v: unknown): v is ItemEffect {
-  return isOverlordActKind(v) && !OVERLORD_ACT_KIND_MAP[v].carrier;
+  return isOverlordActKind(v) && OVERLORD_ACT_KIND_MAP[v].actor === 'overlord' && !OVERLORD_ACT_KIND_MAP[v].carrier;
 }
+export const ITEM_EFFECTS = OVERLORD_ACT_KIND_LIST.filter(isItemEffect);
 /** A stored effect column, read: NULL (no effect stated, or a row from before the column) is null; a known effect is itself;
- *  any other value (a newer build's kind, read after a rollback, or a carrier) is `unknown`, never folded into null, which
- *  would read as "no effect stated". */
+ *  any other value (a newer build's kind, read after a rollback, a carrier or a server act) is `unknown`, never folded into
+ *  null, which would read as "no effect stated". */
 export function readStoredEffect(v: unknown): ItemEffect | 'unknown' | null {
   if (v === null || v === undefined) return null;
   return isItemEffect(v) ? v : 'unknown';

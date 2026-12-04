@@ -67,7 +67,7 @@ new is read from Claude Code.
 |---|---|---|
 | `none` | a stated class word, not a class member | `shared/overlord.ts` (`STATED_NONE`) |
 | `pick-option` | an act kind, the routine effect: "Answer a routine question with one of its options" | `shared/overlord.ts` (`OVERLORD_ACT_KIND_MAP`) |
-| `bad-effect` (400) | a refusal: an effect this build does not know, or a carrier | `shared/refusal.ts#ASK_CLASS_REFUSALS` |
+| `bad-effect` (400) | a refusal: an effect this build does not know, a carrier, or a server act | `shared/refusal.ts#ASK_CLASS_REFUSALS` |
 | `effect-mismatch` (400) | a refusal: `none` without `pick-option`, `pick-option` without `none`, or `pick-option` on an item with no options | `shared/refusal.ts#ASK_CLASS_REFUSALS` |
 
 ## Tasks
@@ -88,8 +88,9 @@ subagents at high effort, one per task, and I review every diff.
   reads.
 - [ ] The `pick-option` row, as Table 2d writes it: `classes: []`, `answer: true`, `compensable`, compensator
   `correction-mail`, no covers, rungs `FULL_ARMED`, ceiling `counted('answer')`, off the critical list.
-- [ ] The effect words: `ItemEffect` is every act kind whose row is not a carrier; `isItemEffect`;
-  `readStoredEffect(v)` gives NULL as null, a known effect as itself, and any other text as `unknown`, never null.
+- [ ] The effect words: `ItemEffect` is an Overlord act kind whose row is not a carrier; `isItemEffect` reads the
+  actor and carrier fields. `readStoredEffect(v)` gives NULL as null, a known effect as itself, and any other text as
+  `unknown`, never null.
 - [ ] Rewrite the `StoredClass` comment to say what this PR did.
 
 Red first: `overlord-ask-list.test.ts` (the stated list with `none`; `isStatedClass('none')` true; `unknown` still
@@ -119,8 +120,8 @@ Red first: `ask-class.test.ts` cases for each refusal and each pass. Mutation ro
 - [ ] Migration 159 (provisional, positional): `ALTER TABLE operator_items ADD COLUMN effect TEXT;`, no CHECK, NULL for
   a row from before the column or with no effect stated. Its comment says how to renumber at land-sync, as 158's does.
 - [ ] `RaiseItemInput.effect`, `ItemRow.effect` (read through `readStoredEffect`), `ITEM_COLS`, and the insert in
-  `raiseItemInTx`. `checkRaise` throws on an effect that is not an item effect word, whoever raises. Server items pass
-  none: their effect stays NULL.
+  `raiseItemInTx`. `checkRaise` shares the item door's effect decider: it throws on an invalid effect word or a mismatch
+  with the class or kind, whoever raises. The server's existing items omit the effect and still store NULL.
 - [ ] Both rewind fixtures gain `ALTER TABLE operator_items DROP COLUMN effect` at 159's place.
 
 Red first: a store round trip in the new test file (`none` with `pick-option` read back; NULL read back as null; a
@@ -198,6 +199,15 @@ Measured from the claims list on 2026-12-04. Every path below is claimed at the 
 | `pwa/test/ask-class-words.test.ts` | 5 | no |
 | `server/test/coordinator-skill.test.ts` | 6 | no |
 | `docs/superpowers/programs/overlord/dr-stated-none-effect.md` (new) | 7 | no |
+| `server/test/ledgers-migration.test.ts` | fix round 1: column pin | no; claim 9343 |
+| `server/test/ledgers-store.test.ts` | fix round 1: stored row and unknown class | no; claim 9343 |
+| `server/test/ask-class-views.test.ts`, `server/test/asks-store.test.ts` | fix round 1: unknown class | no; claim 9343 |
+| `server/test/overlord-reader-doors.test.ts` | fix round 1: `effect` word field and the complete item fixture | no; claim 9343 |
+| `server/test/overlord-autostart-store.test.ts`, `server/test/overlord-consent-store.test.ts` | fix round 1: undo 159 | **yes**: claim 9270, run 4888; exact hunks agreed |
+| `server/test/single-definition/writers-map.test.ts` | fix round 2: one writer for `effect` | **yes**: claim 9246, run 4888; exact hunks agreed |
+| `server/test/mail-routes.test.ts` | fix round 2: census comment | **yes**: claim 9275, run 4944; exact hunk agreed |
+| `shared/ledgers.ts` (comment only) | fix round 2: stated vs omitted class | **yes**: claim 9293, run 4498; exact hunk agreed |
+| `server/src/coord/questions.ts`, `server/src/coord/overlordMayActW2.ts`, this plan | fix round 2: release guidance, armed-row comment and ledger correction | no; claim 9360 |
 
 `server/src/coord/store.ts` is held by run 4915 (claim 9190). This plan does not edit it: `declineAsk` takes
 `StoredClass`, which widens to `none` with no code change. If the typecheck says otherwise, I send a packet first.
@@ -218,6 +228,8 @@ edit a held file until the holder answers or the coordinator rules on a silent h
   `overlord-policy`, `overlord-act-compensators`, `calls-for`) take the `pick-option` row: it counts in the `answer`
   group, its compensator's door is registered, and `ANSWER_ACT_KINDS` derives it.
 - **The ask list's one-home guard** checks `none`'s text the way it checks O1 to O8.
+- **The item reader's field census** classes `effect` as a catalogue word or `unknown`, not marked text.
+- **The column writer census** pins `operator_items.effect` to `raiseItemInTx`'s INSERT alone.
 
 ## Open questions, each with my recommendation
 
@@ -270,7 +282,9 @@ The coordinator's go ruled Q1 to Q10 as recommended and issued four numbers, one
 - **D-9355** (none-is-not-a-class-member): `none` is a stated word beside `OVERLORD_CLASS_MAP` (`STATED_NONE`), not a
   row of it, so `OverlordClass`, `CLASS_COVERS` and the decider's member vocabulary are unchanged; `classMembersOf` is the
   one reader that maps a stored word onto members.
-- **D-9356** (none-on-decide-items-only): a stated `none` is accepted only on a `decide` item, whose options `pick-option`
-  picks from, until PR 12 adds `set-lane`; on any other subject it is refused `effect-mismatch`.
+- **D-9356** (none-on-decide-items-only): on item raises, a stated `none` is accepted only on a `decide` item with
+  `pick-option`, until PR 12 adds `set-lane`. Other pairings at the item raise are refused `effect-mismatch`; a
+  `secret` item is already O4 by kind, so it first refuses `bad-class`. The ask release is separate: Q6 accepts a
+  stated `none` without an effect, as in spec Table 2f. The ask's effect waits for PR 9.
 - **D-9357** (pick-option-needs-none): beside the spec's one-way guard, `pick-option` with any class but `none`, or with
   no class, is refused `effect-mismatch`.

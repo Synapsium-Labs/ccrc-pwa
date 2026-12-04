@@ -359,8 +359,8 @@ export interface ItemView {
    *  listed. ABSENT means this server cannot mark this row (an older server, or a row with no box), never "never marked"
    *  (plan question 14): a reader goes through the console's one reader, `answerMarkWords.ts#answerMarksOf`. */
   answerMarks?: AnswerMarksView;
-  /** The class the item was raised with (collaboration spec 2026-12-01 §4.3): a stated class O1 to O8, `unclassed` for one
-   *  raised in shadow with none (D-9318), or `unknown` for a word this build cannot read. ABSENT for an item raised before the
+  /** The class the item was raised with (collaboration spec 2026-12-01 §4.3): a stated word O1 to O8 or `none`, `unclassed`
+   *  when omitted in shadow (D-9318), or `unknown` for a word this build cannot read. ABSENT for an item raised before the
    *  column, and from a server before it: the console draws no label then. `classProof` is O7's `notInferable` or O8's
    *  `reservedBy` (D-9314), masked on the way out as the item's other texts are, and absent on every other class. */
   operatorClass?: StoredClass | 'unknown';

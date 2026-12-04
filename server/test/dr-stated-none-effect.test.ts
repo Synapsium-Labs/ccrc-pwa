@@ -40,11 +40,10 @@ describe('none is a stated word beside the class map, not a class member (D-9355
   });
 });
 
-describe('the item effects: every act kind but a carrier (spec §2.3)', () => {
-  it('ITEM_EFFECTS is the catalogue less its two carriers, in the catalogue order', () => {
-    const carriers = ov.OVERLORD_ACT_KIND_LIST.filter((k) => ov.OVERLORD_ACT_KINDS[k].carrier);
-    expect(carriers).toEqual(['answer-item', 'answer-ask']);
-    expect(ov.ITEM_EFFECTS).toEqual(ov.OVERLORD_ACT_KIND_LIST.filter((k) => !carriers.includes(k)));
+describe('the item effects: Overlord acts that are not carriers (spec §2.3)', () => {
+  it('ITEM_EFFECTS omits the carriers and the server’s own act, in catalogue order', () => {
+    const excluded = ['answer-item', 'answer-ask', 'renew'];
+    expect(ov.ITEM_EFFECTS).toEqual(ov.OVERLORD_ACT_KIND_LIST.filter((k) => !excluded.includes(k)));
     expect(ov.ITEM_EFFECTS).toContain('pick-option');
   });
   it('pick-option is the effect of a routine choice: class none, an answer, compensable by the correction mail', () => {
@@ -92,11 +91,23 @@ describe('the effect an item is raised with (the store, Task 3)', () => {
     c.db.prepare('UPDATE operator_items SET effect = ? WHERE id = ?').run('some-future-effect', id);
     expect(c.itemById(id)!.effect).toBe('unknown');
   });
-  it('checkRaise throws on a carrier and on a word that is no act kind, and writes no row', () => {
+  it('checkRaise rejects carriers, server acts and unknown effects without opening an item', () => {
     const c = rig();
-    for (const bad of ['answer-item', 'answer-ask', 'nonsense', '']) {
+    for (const bad of ['answer-item', 'answer-ask', 'renew', 'nonsense', '']) {
       expect(() => c.raiseItem(input({ operatorClass: 'O1', effect: bad as never }), Date.now()), bad).toThrow(RangeError);
     }
+    expect(c.itemsFor(null, Date.now()).open).toEqual([]);
+  });
+  it.each<Partial<RaiseItemInput>>([
+    { operatorClass: 'none' },
+    { operatorClass: 'none', effect: 'approve-spec' },
+    { operatorClass: 'O3', effect: 'pick-option' },
+    { operatorClass: 'unclassed', effect: 'pick-option' },
+    { effect: 'pick-option' },
+    { kind: 'value', operatorClass: 'none', effect: 'pick-option' },
+  ])('checkRaise rejects a mismatched class, effect or kind: %j', (over) => {
+    const c = rig();
+    expect(() => c.raiseItem(input(over), Date.now())).toThrow(/effect-mismatch/);
     expect(c.itemsFor(null, Date.now()).open).toEqual([]);
   });
 });

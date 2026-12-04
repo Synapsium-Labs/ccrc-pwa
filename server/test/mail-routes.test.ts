@@ -1526,7 +1526,7 @@ describe('the rejection table is total, in both directions', () => {
         // reason rides an ask's `why`, a refusal a route's `error`; none is a mail or run code. Admitted through L0's guard,
         // derived from `shared/namePool.ts`'s lists, and `NAME_POOL_REFUSALS`' keys, never NOT_CODES.
         || isNamePoolWord(tok) || Object.prototype.hasOwnProperty.call(NAME_POOL_REFUSALS, tok)
-        // THE ASK LIST (collaboration spec 2026-12-01 §4.3, overlord wave 320): `coord/askClass.ts` names the class's five
+        // THE ASK LIST (collaboration spec 2026-12-01 §4.3, overlord wave 320): `coord/askClass.ts` names class and effect
         // refusal words (each a route's `error`, its status in `ASK_CLASS_REFUSALS`), the action verbs `SERVER_ITEM_CLASS` is
         // keyed by, and its `raiser-states`, as literals. Admitted through the module's guard, derived from its maps, never
         // NOT_CODES.

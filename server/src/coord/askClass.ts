@@ -41,8 +41,8 @@ const proofText = (v: unknown): { ok: true; text: string | null } | { ok: false 
  *  `secret` item, which is O4 by its kind (D-9317). A present class is refused when it is wrong, in shadow too: shadow forgives
  *  only a missing one. An N code is the coordinator's to rule, refused `not-an-ask` with its own text (D-9316 at the raise).
  *  O7 needs `notInferable` and O8 `reservedBy`; a proof on any other class, or with no class, is `bad-request`. The stated `none`
- *  (D-9355) is read as a class word on every subject but `secret`, where it is `bad-class` as any class but O4 is; its pairing
- *  with the routine effect, and with a `decide` item, is `readStatedEffect`'s to refuse. */
+ *  (D-9355) is read as a class word on every subject but `secret`, where it is `bad-class` as any class but O4 is. Item raises
+ *  check its pairing through `readStatedEffect`; ask releases accept the class alone until the ask effect lands in PR 9. */
 export function readStatedClass(fields: ClassFields, subject: ClassSubject): ClassRead {
   const { cls } = fields;
   if (cls === undefined || cls === null) {
@@ -75,9 +75,9 @@ export function readStatedClass(fields: ClassFields, subject: ClassSubject): Cla
 
 /** The effect a raise stated, or its refusal (delegated rulings spec 2026-12-02 §2.3; plan `2026-12-04-dr-stated-none-effect.md`
  *  Task 2). Read after `readStatedClass`, with the class it stated. `null` is no effect: the body gave none, or gave null, which
- *  is optional on O1 to O8 (open question Q4). An effect that is no item effect (a word this build lacks, a carrier, a
- *  non-text) is `bad-effect`. A stated `none` goes with the routine effect and nothing else, and the routine effect goes with a
- *  stated `none` and nothing else, on a `decide` item only (D-9356): any other pairing is `effect-mismatch`. */
+ *  is optional on O1 to O8 (Q4). An effect that is no item effect (unknown, a carrier, a server act, or not text) is
+ *  `bad-effect`. A stated `none` goes with the routine effect and nothing else, on a `decide` item only (D-9356); the
+ *  routine effect requires a stated `none` (D-9357). Any other pairing is `effect-mismatch`. */
 export type EffectRead = { readonly ok: true; readonly effect: ItemEffect | null } | ClassRefusal;
 export function readStatedEffect(fields: { readonly effect?: unknown }, subject: ClassSubject, stated: StatedClassRead | null): EffectRead {
   const { effect } = fields;
@@ -86,7 +86,7 @@ export function readStatedEffect(fields: { readonly effect?: unknown }, subject:
     if (none) return refuse('effect-mismatch', `a stated ${STATED_NONE} goes with the effect ${PICK_OPTION}, and no effect was given`);
     return { ok: true, effect: null };
   }
-  if (!isItemEffect(effect)) return refuse('bad-effect', 'the effect is one act kind of the Overlord catalogue that is not a carrier (shared/overlord.ts)');
+  if (!isItemEffect(effect)) return refuse('bad-effect', 'the effect is an act kind of the Overlord catalogue, not a carrier or a server act (shared/overlord.ts)');
   if (none && effect !== PICK_OPTION) return refuse('effect-mismatch', `a stated ${STATED_NONE} goes with the effect ${PICK_OPTION}, not ${effect}`);
   if (effect === PICK_OPTION) {
     if (!none) return refuse('effect-mismatch', `the effect ${PICK_OPTION} goes with a stated ${STATED_NONE}, and no other class`);
@@ -126,7 +126,7 @@ export const SERVER_ITEM_CLASS: Readonly<Record<ItemAction['verb'], StatedClass 
   'lane-arm': 'raiser-states',
 };
 /** The kebab words this module spells as literals, for `mail-routes.test.ts`'s census of quoted tokens in `server/src/coord`:
- *  the five refusal words of the class (each a route's `error` with its status in `ASK_CLASS_REFUSALS`), the action verbs
+ *  the class and effect refusal words (each a route's `error` with its status in `ASK_CLASS_REFUSALS`), the action verbs
  *  `SERVER_ITEM_CLASS` is keyed by, and its `raiser-states`. Derived from the maps, never a hand list. */
 export function isAskClassKebab(tok: string): boolean {
   return Object.prototype.hasOwnProperty.call(ASK_CLASS_REFUSALS, tok)

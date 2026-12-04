@@ -16,8 +16,8 @@ import {
   type GoalsView, type ItemAct, type ItemAction, type ItemActor, type ItemEventAct, type ItemKind, type ItemMoveRefusal, type ItemState,
   type GoalsVersion, type NeededBy, type Ratification, type RatifiedBy, type WrittenSource,
 } from '../../../shared/ledgers.js';
-import { isItemEffect, readStoredClass, readStoredEffect, type ItemEffect, type StoredClass } from '../../../shared/overlord.js';
-import { serverItemClass } from './askClass.js';
+import { isStatedClass, readStoredClass, readStoredEffect, type ItemEffect, type StoredClass } from '../../../shared/overlord.js';
+import { readStatedEffect, serverItemClass } from './askClass.js';
 import { tx } from './tx.js';
 
 /** An operator item as the store holds it (migration 37). `how` and `options` are parsed from their JSON columns. */
@@ -34,13 +34,13 @@ export interface ItemRow {
   /** The row's revision (Overlord W2): raised by each move, 0 at the raise; bookkeeping writes leave it. */
   revision: number;
   /** The class it was raised with (the ask list, collaboration spec 2026-12-01 §4.3), read through `readStoredClass`: O1 to O8,
-   *  `unclassed`, `unknown` for a word this build cannot read, NULL for an item raised before the column. Its proof is O7's
+   *  the stated `none`, `unclassed`, `unknown` for a word this build cannot read, or NULL for a row from before the column. Its proof is O7's
    *  `notInferable` or O8's `reservedBy` (D-9314). Written by the raise alone. */
   operatorClass: StoredClass | 'unknown' | null;
   classProof: string | null;
   /** The effect it was raised with (delegated rulings spec 2026-12-02 §2.2; plan `2026-12-04-dr-stated-none-effect.md` Task 3),
-   *  read through `readStoredEffect`: one act kind of the catalogue that is not a carrier, `unknown` for a word this build cannot
-   *  read, NULL when none was stated (and for every item raised before the column or by the server). Written by the raise alone. */
+   *  read through `readStoredEffect`: a catalogue effect, `unknown` for a word this build cannot read as an effect, or NULL when
+   *  no effect was stated (including rows from before the column). Written by the raise alone. */
   effect: ItemEffect | 'unknown' | null;
 }
 /** One move of one item. `act` is an `ItemAct` or `raise`, `block`, `unblock`. */
@@ -66,8 +66,8 @@ export interface RaiseItemInput {
    *  action leaves it out and takes its verb's row (`SERVER_ITEM_CLASS`, D-9315); one with no action names it here. A server
    *  raise with neither throws (`checkRaise`). `classProof` is O7's or O8's proof, NULL on every other class. */
   operatorClass?: StoredClass | null; classProof?: string | null;
-  /** The effect to store (the item door hands in `askClass.ts#readStatedEffect`'s answer): an item effect word or none. A server
-   *  raise leaves it out: NULL. `checkRaise` throws on a word that is no item effect. */
+  /** The effect to store: an item effect word, or NULL when omitted. `checkRaise` uses the item door's decider to check the
+   *  effect and its pairing with the class and item kind, regardless of the caller. */
   effect?: ItemEffect | null;
 }
 /** The table's row before the JSON columns are parsed. */
@@ -160,11 +160,11 @@ function checkRaise(input: RaiseItemInput, actor: 'coordinator' | 'ccrc'): void 
   if (given !== undefined && given !== null && readStoredClass(given) === 'unknown') {
     throw new RangeError(`raiseItem: operatorClass ${String(given)} is not a stored class word`);
   }
-  const effect = input.effect;
-  if (effect !== undefined && effect !== null && !isItemEffect(effect)) {
-    throw new RangeError(`raiseItem: effect ${String(effect)} is not an item effect word`);
-  }
-  if (actor === 'ccrc' && classOfRaise(input) === null) {
+  const cls = classOfRaise(input);
+  const stated = isStatedClass(cls) ? { cls, proof: input.classProof ?? null } : null;
+  const effect = readStatedEffect(input, input.kind, stated);
+  if (!effect.ok) throw new RangeError(`raiseItem: ${effect.why}: ${effect.detail}`);
+  if (actor === 'ccrc' && cls === null) {
     throw new RangeError(`raiseItem: a server item names its class (${input.title}): give it an action verb with a row, or an operatorClass`);
   }
 }
