@@ -25,7 +25,11 @@ are defined in the plan's "Deviations found".
   design's file search had missed this guard; the coordinator ruled the entry stands and carried the narrowing of the
   rule's letter to build 2 (the plan, Build 2's first carried item).
 - **Counts, measured at build 1's tip:** 17 source files (the design's search said 18; `DocsHead.tsx` is not edited,
-  D-9300) and 31 test files, 28 suites and three helpers (the design said about 30; the plan planned 27).
+  D-9300) and 34 test files, 31 suites and three helpers (the design said about 30; the plan planned 27; 31 at the
+  first push, three more in fix round 1).
+- **A programme ledger's or task note's draft may be shared for review like any Docs document** (the coordinator's
+  ruling, 2026-12-04): a share is the operator's own act and shows nothing a spec draft's share does not, so the share
+  grammar gains no second rule; a case states it, and the design carries a dated line beside its agreed items.
 - **For the operator:** the doctor's Docs warning tail, "lacks per-doc history, the vision and promise sections,
   large-file reads or outside folders", does not name programme documents, so a box missing only `docs-sections-v3` is
   told of gaps it does not have. Not changed here: new words for a person are outside this build's design. A later
@@ -79,25 +83,53 @@ Each row was measured red in a verification tree, then restored from a saved cop
 | W95-M18 the mount passes `true` | reader page 4 |
 | W95-M19 `programs` takes comments in the table | shared 1, destination 3, send 1, reader page 4 |
 | W95-M20 a second non-comment mention of the folder in shipped source | program-ledger guard 1 |
+| W95-M21 `programs` takes comments in the table (fix round 1) | comment envelope 1 (the coordinator page's table must equal the sections that take comments) |
 
-## Test files: 31, against the plan's 27
+## Test files: 34, against the plan's 27
 
 - `docs-source-w5b` needed no edit (planned edited).
 - The item-link case lives in the new `docs-sections-v3`, not `ledgers-coordinator-routes`, which another run held when
   the case was written (the coordinator approved the case; its file moved for the claim).
-- Six joined: `docs-grammar` (the section pattern's pinned text), `docs-headers` (the index cache's key), `whitelist-subset`
+- Fix round 1 added three: `docs-url`, `review-shared` and `doc-comments-envelope` (above).
+- Six joined at the first push: `docs-grammar` (the section pattern's pinned text), `docs-headers` (the index cache's key), `whitelist-subset`
   (the builders' argument, and a case that the `--sections v3` argv is allowed), `ccd-can-sites` and `ran-arm-sites` (the
   reader's argument), and `single-definition/roster-bash` (the allowlist line above).
 - Two ccd suites changed for the helper's new argument: direct unit calls of the listing helpers now pass
   `listed_sections(False)`. In `ccd-docs-index`, two cases that used `--section programs` as their example of an unknown
   section now use `notes`, since `programs` is a section.
 
+## Fix round 1: what the whole run found
+
+The first whole run on the first push (Actions run 47226239065) failed two server parts on four cases, all from this
+build, none from load; the design's search and my own list had missed them.
+
+- `docs-url`: two cases used `programs` as their example of an unknown section. Now `notes`.
+- `rings/wire-totality`: the new `DocsSectionsAsk` union had no runtime list. `shared/docs.ts` gains
+  `DOCS_SECTIONS_ASK_MAP` and the derived `DOCS_SECTIONS_ASKS`, in the house idiom. No reader takes the word from the
+  wire: the server derives it from the measured capability words, so no guard call is needed today.
+- `doc-comments-envelope`: the coordinator skill's comment page lists the sections a commented document can be in, and
+  the case held that table equal to all of `DOC_SECTIONS`. A ledger takes no comment, so the page stays byte for byte
+  and the case now derives the expected table from `docSectionTakesComments` (row W95-M21).
+- `review-shared`: the case used `programs` as a section that is no review source. Now `notes`, and a new case states
+  that a `programs` source passes the share grammar (the ruling above).
+
+**The sweep the coordinator asked for, before the second push.** I searched the server, app, browser and agent tests for
+`programs` used as a Docs section and for hand-kept lists or counts of the six sections, and read every hit.
+
+- `programs` as a section: no other hit. Every other mention is the coordination `programs` table or a ledger's path.
+- Hand-kept six: the lists in `ccd-docs-tree`, `ccd-docs-index` and `ccd-docs-folder-read` pin the default listing,
+  which stays six without `--sections v3` (correct); the redactor fixture in `ccd-docs-helper-redactor` is a six-section
+  answer line, still a valid shape; `single-definition/docs-l0` holds a six-word string as a control sample; pwa
+  `docs-folders` has "the six sections" in one case title only, left as the design said. No count of six tied to sections.
+- Every file in `server/test/rings` and `server/test/single-definition` was run alone, and so was each file the round
+  touched; the results are in the round's mail.
+
 ## Corrections to the W94 task note
 
 The W94 note, `w94-programme-documents-design.md`, was carried from the coordinator's saved copy. Four sentences that
 build 1 made false are corrected in place, each marked "corrected in build 1":
 
-1. Fix round 3's bullet, "(18 source files, about 30 tests)": now 17 source files and 31 test files in wave 1.
+1. Fix round 3's bullet, "(18 source files, about 30 tests)": now 17 source files and 34 test files in wave 1.
 2. "Source, 18 files": now 17, without `DocsHead.tsx` (D-9300), and `ports.ts` is no longer "comments only" (its reader
    signatures take the sections word).
 3. "Tests, wave 1": now the measured list of 31.

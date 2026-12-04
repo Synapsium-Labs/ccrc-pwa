@@ -81,6 +81,9 @@ export function docSectionTakesComments(section: DocSectionSlug): boolean {
  *  which ccd lists only to a caller that sends `--sections v3`. The server reads it once per request, from the box's
  *  measured capability words, and the same value keys the listing's flight and builds its argv (D-9299). */
 export type DocsSectionsAsk = 'base' | 'v3';
+/** D-6048 (ARCH-12): the runtime list, derived from the type (`SESSION_ROLE_MAP`'s idiom). */
+const DOCS_SECTIONS_ASK_MAP: Readonly<Record<DocsSectionsAsk, true>> = { base: true, v3: true };
+export const DOCS_SECTIONS_ASKS: readonly DocsSectionsAsk[] = Object.keys(DOCS_SECTIONS_ASK_MAP) as DocsSectionsAsk[];
 
 /** True iff `s` is one of the slugs. A list test, never `in`: `toString` and `__proto__` are no section. */
 export function isDocsSection(s: string): s is DocSectionSlug {

@@ -334,7 +334,9 @@ the folder tree's exempt row loses "six"), and new `server/test/docs-sections-v3
 - Read and expected to stay green unedited: `docs-grammar`, `ccd-docs-where`, `docs-folders`, `single-definition/docs-l0`,
   `whitelist-subset`, `verb-gate`, `ccd-can-sites`, `docs-folder-routes`, `docs-read-index`. Any that goes red joins the
   list, and the note says why.
-- **Measured at the build's tip: 31 files, 28 suites and three helpers.** Against the plan: `docs-source-w5b` needed no
+- **Measured at the build's tip: 34 files, 31 suites and three helpers** (31 at the first push; fix round 1 added three
+  the whole run found: `docs-url` and `review-shared` used `programs` as their example of an unknown section, and
+  `doc-comments-envelope` held the coordinator page's section table equal to all of `DOC_SECTIONS`). Against the plan: `docs-source-w5b` needed no
   edit; the item-link case went into the new `docs-sections-v3`, because `ledgers-coordinator-routes` was held by
   another run; and six joined, each for the new sections argument or a pinned list: `docs-grammar` (the section
   pattern), `docs-headers` (the index cache's key), `whitelist-subset` (the builders' argument, and a case that the
@@ -375,6 +377,8 @@ recorded in the W95 note.
 | W95-M18 | `DocComments.tsx` (the mount) | `sectionTakesComments: true` passed in place of the predicate's answer | `docs-programs-section` |
 | W95-M19 | `shared/docs.ts` | `programs` takes comments in the table | `docs-shared`, and through the three askers M15 to M18's files |
 | W95-M20 | any shipped source (measured in `server/src/docs/ccdsource.ts`) | a second non-comment line naming the programmes folder, split across two lines as a ledger parser would write it | `single-definition/roster-bash` (the program-ledger guard: its one new allowlist entry is the exact `DOC_SECTIONS` row, and nothing else passes) |
+
+| W95-M21 | `shared/docs.ts` | `programs` takes comments in the table (fix round 1) | `doc-comments-envelope` (the coordinator page's section table must equal exactly the sections `docSectionTakesComments` admits) |
 
 Rows M15 to M18 are ruling 3's: each goes red when one asker stops asking. Row M20 is the coordinator's ruling on the
 guard (2026-12-03): the allowlist gained one exact line and the guard lost nothing.

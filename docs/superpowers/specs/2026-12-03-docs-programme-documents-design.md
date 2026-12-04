@@ -17,7 +17,7 @@
 - **The folder becomes a seventh section (N1).** The ledgers and task notes under `docs/superpowers/programs/` are not
   served today. The original reader design recorded that as a non-goal, and this spec reverses it. The Notes rows must
   open in place, so the folder becomes a seventh section, `programs`, behind a new capability word, `docs-sections-v3`.
-  No new ccd verb is needed for it. Build 1 edits 17 source files and 31 test files, 28 suites and three helpers (§3.3; measured at its tip, amended in build 1). Ledgers take no
+  No new ccd verb is needed for it. Build 1 edits 17 source files and 34 test files, 31 suites and three helpers (§3.3; measured at its tip, amended in build 1). Ledgers take no
   section comments in this delivery, and one predicate enforces that (N16).
 - **The two boxes may move in either order (N13).** The fleet box answers the seventh section only to a caller that
   asks for it, with an added argument on its three listing reads, and the server asks only behind the capability word.
@@ -227,7 +227,7 @@ therefore also serve the files.
 
 | Option | What it is | Places it touches | Verdict |
 |---|---|---|---|
-| A. A seventh section | `programs: 'docs/superpowers/programs'` in `DOC_SECTIONS`, its parity copy in ccd, and a new capability word | 17 source files and 31 test files in wave 1, measured at build 1's tip (§3.3). No new verb and no new route to open a file. Every Docs read, the tree view and `resolveDocRef` take it from the table | **Chosen** |
+| A. A seventh section | `programs: 'docs/superpowers/programs'` in `DOC_SECTIONS`, its parity copy in ccd, and a new capability word | 17 source files and 34 test files in wave 1, measured at build 1's tip (§3.3). No new verb and no new route to open a file. Every Docs read, the tree view and `resolveDocRef` take it from the table | **Chosen** |
 | B. Serve the folder only through the new read | A new ccd verb reads the ledger and lists the folder, and the server serves those bytes through the new route | A new verb with its capability, whitelist row and argv builder; a route that serves files beside the existing `file` route; and a page kind for a note that has no section, which reaches about 80 to 130 kind branches (§1.2) | Rejected: a second way to open a document |
 | C. Move ledgers into an existing section | For example under `plans/` | Every ledger, `ledgerPath`, the coordinator and worker skills, the ledger guard and every brief that names a ledger path | Rejected: a migration out of proportion |
 | D. A seventh section left out of listings | Option A plus a flag that keeps `programs` off the index and the project page | Option A, plus a second rule in the index and the project page | Rejected: a hidden section is a second mechanism. A ledger is a document of the repository like a spec |
@@ -1082,6 +1082,9 @@ none - design of a reading surface of the native Docs reader programme; it ships
   reads' reason; a base sentence per new word; row 6's ref-in-view arm; a comment closer on the opener's line. This
   pull request holds this one spec: the three older specs' amendment lines and the task note land with wave 1's build
   (§3.3, §9).
+- Build 1 ruling (2026-12-04): a programme ledger's or task note's draft may be shared for review like any Docs
+  document. A share is the operator's own act and shows nothing a spec draft's share does not, so the share grammar
+  gains no second rule for `programs`; a test case states it.
 
 **Waiting on you**
 - Nothing.
