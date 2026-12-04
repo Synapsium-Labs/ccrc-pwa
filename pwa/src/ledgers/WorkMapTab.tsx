@@ -126,7 +126,7 @@ function TicketRow({ t, ctx }: { t: TreeTicket; ctx: Ctx }): ReactNode {
         {running && <span className="pw-running">{RUNNING_MARK}</span>}
         {t.ticket !== null && t.ticket.project !== '' && <span className="pw-project">{t.ticket.project}</span>}
         {t.ticket?.identifier != null && (t.ticket.url !== null
-          ? <TextLink href={t.ticket.url} className="pw-identifier">{t.ticket.identifier}</TextLink>
+          ? <TextLink href={t.ticket.url} className="pw-identifier-link">{t.ticket.identifier}</TextLink>
           : <span className="pw-identifier">{t.ticket.identifier}</span>)}
         {sync !== null && <span className="pw-sync">{sync}</span>}
       </span>
