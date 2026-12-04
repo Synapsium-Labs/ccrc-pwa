@@ -2184,7 +2184,9 @@ operator names the account pools it may draw from. Other sessions keep using eve
 - **C45. It runs the Fable class, because the operator selected it (C45, H16).**
   - **The operator's choice, on the designation.** The designation row holds `model`, a class: `fable` or `opus`. Only
     the operator's session-gated doors write it (designate, rebind and a Settings row), or the start lane under the
-    consent actor, with the class the operator confirmed on the consent (§3.2.1). This keeps the D-6790 rule whole.
+    consent actor (§3.2.1). The start lane's designate takes the class C83 names and no other: the one the operator
+    confirmed on the consent while no designate has ever gone live, and the row's own class, which the operator set,
+    after that. This keeps the D-6790 rule whole.
     Fable runs only when the operator selects it, and every box-token write that names `fable` is refused with
     today's `409 fable-operator-only`. The Overlord cannot pick its own model, and no other session can borrow the
     choice.
@@ -2335,8 +2337,10 @@ operator names the account pools it may draw from. Other sessions keep using eve
   - **The set, and its one writer.** The set is a field of the designation row, `accountPools`. It holds a list of
     pool names, in the operator's order, and one yes or no, `untagged`, for accounts in no pool.
     - Only the operator's session-gated doors write it, as they write the class (C45): designate and rebind, which
-      take it with the class, and its Settings row; or the start lane under the consent actor, with the set the
-      operator confirmed on the consent (§3.2.1). Each write is journalled with the designation's other fields. No
+      take it with the class, and its Settings row; or the start lane under the consent actor (§3.2.1). The start
+      lane's designate takes the set C83 names and no other: the one the operator confirmed on the consent while no
+      designate has ever gone live, and the row's own set, which the operator set, after that. Each write is
+      journalled with the designation's other fields. No
       box-token write names it, and the Overlord never writes it: it never tags, untags or edits an account or a pool
       (§8.1).
     - **Widening the set needs the step-up; narrowing needs none.** Adding a pool, or turning `untagged` on, widens
@@ -9016,6 +9020,8 @@ The egress refusal is the one exception, because a detailed answer there is an o
 | `act-ceiling` | Every Overlord write door | The act kind's ceiling for the window is reached (Table 11.5b) | H25 |
 | `overlord-exists` | Designate | A session is bound to the designation, or is pending. A retired row is designated again | C2, R7 |
 | `overlord-body-alive` | Rebind, Restart | The old session does not measure dead or absent, and the operator did not force the rebind behind the step-up. For Restart, a live or unmeasured body has nothing to restart | C2, R7 |
+| `consent-off` | The start consent's Try again (`POST /api/overlord/auto-start`) | The start consent is off, so there is nothing to try again; the operator turns it on, behind the step-up (§3.2.1, C84; auto-start PR 1) | C84 |
+| `consent-unconfirmed` | The start consent's Try again | The start consent is not confirmed: never confirmed, or held after a boot of a build without the lane, so there is nothing to try again until the operator confirms it (§3.2.1, C84; D-9289) | C84 |
 | `overlord-attempt-pending` | Rebind | An attempt is pending on the designation: the row has one pending slot, and rebind re-reads it inside its transaction, so two racing rebinds are safe. Designate answers `overlord-exists` for a bound or pending row instead (the designation plan, question 9) | C2, R7 |
 | `overlord-single-account` | Designate, rebind, the account set's Settings row | Fewer than two accounts that its set admits can serve it. At designate and rebind it is checked before the session is created, so a refused start leaves no session behind. At the Settings row it is checked only while an Overlord is designated | C46, C56 |
 | `overlord-lanes-unarmed` | Designate, and a rebind that starts a body; Restart, for the anchor slot only | One or more of the three Shadow lanes rows the Overlord's body needs (`continuity`, `launch-profile`, `anchor-slot`) is not live, so nothing is started. The answer names each such lane, in that order, with how it reads: `shadow` (set to shadow, or never set), `gated` (set live while its gate is closed) or `unread` (its row could not be read, or holds a word this build does not know); the store's own detail goes to the server's log, never the answer. Answered 409. It is checked after the builds agree and before the account set's spelling, before the session is created, so a refused start leaves no session behind; a designation that stands answers `overlord-exists` first. Restart reads the anchor slot alone (in shadow a revived body is told it is a coordinator), after its own refusals (no binding, an attempt pending inside its deadline, a body alive), and names that lane only; a refused Restart ends no attempt and starts nothing | C52, C53, H1 |

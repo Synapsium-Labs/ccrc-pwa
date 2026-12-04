@@ -843,9 +843,10 @@ export function runWarnings(
 /**
  * One glyph per word, TOTAL over `ChildReclaimWord`: a word the server gains is
  * a TS2741 here before it is a blank cell anywhere. The glyph is the SHAPE and
- * the word is the FACT, the board's standing two-cue rule. `⊘` is the
- * journal's own refusal glyph (`OUTCOME_GLYPH.refused`), so one mark means one
- * thing across both surfaces.
+ * the word is the FACT, the board's standing two-cue rule. `⊘` was the
+ * journal's own refusal glyph until the History sheet became a timeline that
+ * says an outcome in words (desktop polish wave 230); here it still marks a
+ * refusal.
  */
 export const CHILD_RECLAIM_CHIP_GLYPH: Record<ChildReclaimWord, string> = {
   reclaimed: '∅', pending: '…', deferred: '⧖', paused: '‖', refused: '⊘',

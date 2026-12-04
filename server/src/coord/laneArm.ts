@@ -125,8 +125,9 @@ export type LaneArmPostVerdict =
  *  waits for the replay quiz's baseline (an unreadable baseline refuses as unreadable, never as missing). The card's door and
  *  the coordinator's both ask it, so a new rule here reaches both; what stays apart is legitimately different: the card asks
  *  a signed-in operator and a confirm key, the coordinator's door is reached only after the box token, attribution and
- *  ownership, and refuses every row the baseline does not gate. */
-function laneArmRowRefusal(lane: LaneArmLane, row: LaneArmRowView, live: boolean, baseline: LaneArmBaseline):
+ *  ownership, and refuses every row the baseline does not gate. The Overlord's start lane asks it too
+ *  (`overlordAutoStart.ts#decideLaneArmStartLane`, auto-start PR 1). */
+export function laneArmRowRefusal(lane: LaneArmLane, row: LaneArmRowView, live: boolean, baseline: LaneArmBaseline):
   { readonly kind: 'unreadable'; readonly detail: string } | { readonly kind: 'baseline-missing' } | null {
   if (row.stored === 'unreadable') return { kind: 'unreadable', detail: row.detail ?? LANE_ARM_UNREADABLE_DETAIL };
   if (live && isW1aArmRow(lane)) {

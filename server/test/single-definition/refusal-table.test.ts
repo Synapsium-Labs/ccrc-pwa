@@ -178,6 +178,8 @@ const W1_GROUP: Readonly<Record<string, number>> = {
   'overlord-uses-its-doors': 403, 'overlord-not-a-coordinator': 403, 'history-unreachable': 503, 'read-ceiling': 429,
   // overlord-v1's lane guard on Start and Rebind (call 1887): a state of the world the operator changes, so 409.
   'overlord-lanes-unarmed': 409,
+  // The start consent's Try again (auto-start PR 1, §3.2.1 C84, D-9289): states of the world the operator changes, so 409.
+  'consent-off': 409, 'consent-unconfirmed': 409,
 };
 
 /** The W2 group, as the W2 vocabulary plan's Table V1 gives it, with the policy port's `policy-refused` from the spec's

@@ -50,6 +50,9 @@ export interface ToolSummary {
   live: boolean;
   /** The one-line sentence a row shows. */
   sentence: string;
+  /** The sentence without its failure word ("Ran npm", where `sentence` says "Ran npm — failed"): for a row that says
+   *  the failure once, as a flag of its own (a stretch of one call, desktop polish wave 228). */
+  base: string;
 }
 
 /** How an object is lifted out of the input and how it is cut. */
@@ -201,11 +204,11 @@ export function toolSummary(entry: ToolEntry): ToolSummary {
   const v = VERBS[use.name];
   if (v === undefined) {
     const base = use.name;
-    return { verb: use.name, object: '', failed, live, sentence: failed ? `${base} — failed` : base };
+    return { verb: use.name, object: '', failed, live, sentence: failed ? `${base} — failed` : base, base };
   }
   const object = objectOf(v, use.input);
   const base = v.shape === 'none' ? v.one('') : object === '' ? v.bare : v.one(object);
-  return { verb: v.verb, object, failed, live, sentence: failed ? `${base} — failed` : base };
+  return { verb: v.verb, object, failed, live, sentence: failed ? `${base} — failed` : base, base };
 }
 
 /** A run of consecutive tool entries, folded into one transcript item. */

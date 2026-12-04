@@ -104,6 +104,8 @@ export const OVERLORD_DOORS: Readonly<Record<string, DoorRow>> = {
   // Confirm the restore (authority journal C): the guard's state for the banner, and the door behind the step-up.
   'restore-read': operator('GET', '/api/overlord/restore', OVERLORD, 'view'),
   'restore-confirm': operator('POST', '/api/overlord/restore/confirm', OVERLORD, 'admin'),
+  // The start consent (auto-start PR 1, §3.2.1): the account gate, with the step-up for `on`; Off and Try again with none.
+  'auto-start': operator('POST', '/api/overlord/auto-start', OVERLORD, 'admin'),
   'portfolio-rank': operator('POST', '/api/portfolio/rank', LEDGERS, 'admin'),
   'goals-ratify': operator('POST', '/api/programmes/:slug/goals/ratify', LEDGERS, 'admin'),
   'private-names-read': operator('GET', '/api/overlord/private-names', 'server/src/operatorModel/nameListRoutes.ts', 'view'),
