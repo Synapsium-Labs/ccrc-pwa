@@ -32,6 +32,7 @@ import { useSyncExternalStore } from 'react';
 import {
   CHARACTERS, DEFAULT_CHARACTER, isCharacter, parseCharacterName, type Character as CharacterName, type FaceNames,
 } from '../../../shared/face';
+import type { PoolNameView } from '../../../shared/namePool';
 import { api, type FaceAnswer } from './api';
 import { ApiError } from './apiError';
 import { onAuthRegained } from './auth';
@@ -84,21 +85,62 @@ function show(c: CharacterName, chosen: boolean): void {
 // THE COPY. `CHARACTER_NAMES_STORAGE_KEY` keeps the last answered names for the first paint and offline, written only from a
 // server answer, never from what a person typed. A name is not applied before the server stored it: the field keeps its own
 // draft and saves through `saveCharacterName`, whose answer is folded like any other.
+// THE POOL (delegated rulings PR 13). Each answer's `pool` is folded with its names; an answer without one reads an empty pool.
+// A pool name the die shows is marked used through `markPoolNameUsed`, and this console never shows it again.
 
 /** The device copy of the saved names. */
 export const CHARACTER_NAMES_STORAGE_KEY = 'ccrc-character-names-v1';
 
+/** Each character's unused pool names, with their ids (delegated rulings PR 13): a key only for a character the answer's
+ *  `pool` carried well formed. Never kept on the device: the first paint and offline roll from the list. */
+export type CharacterPool = Readonly<Partial<Record<CharacterName, readonly PoolNameView[]>>>;
+
 /** The names as the console holds them: `supported` once an answer carried `names`; `cardEnded` true until an answer says
- *  the one-time card is still open, so the card never shows before the server has spoken. */
+ *  the one-time card is still open, so the card never shows before the server has spoken; `pool` the answer's pool, empty
+ *  when the answer carried none (an older server, or one that could not read its pool). */
 export interface CharacterNamesState {
   readonly supported: boolean;
   readonly names: FaceNames;
   readonly cardEnded: boolean;
+  readonly pool: CharacterPool;
 }
 
-const NAMES_FIRST: CharacterNamesState = { supported: false, names: {}, cardEnded: true };
+const NAMES_FIRST: CharacterNamesState = { supported: false, names: {}, cardEnded: true, pool: {} };
 let namesState: CharacterNamesState = NAMES_FIRST;
 let namesSeq = 0;
+/** The pool names this console has shown (and so marked used): kept out of every later answer, so a read answered before the
+ *  mark's own answer never shows one again. */
+const usedPoolIds = new Set<number>();
+
+/** Only well-formed entries, keyed by a known character: a positive integer id and a name the parser keeps as it stands. */
+function cleanPool(raw: unknown): CharacterPool {
+  const out: Partial<Record<CharacterName, PoolNameView[]>> = {};
+  if (typeof raw !== 'object' || raw === null) return out;
+  for (const c of CHARACTERS) {
+    const entry = (raw as Record<string, unknown>)[c];
+    if (typeof entry !== 'object' || entry === null) continue;
+    const names = (entry as { names?: unknown }).names;
+    if (!Array.isArray(names)) continue;
+    out[c] = names.flatMap((n: unknown): PoolNameView[] => {
+      if (typeof n !== 'object' || n === null) return [];
+      const { id, name } = n as { id?: unknown; name?: unknown };
+      if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1 || usedPoolIds.has(id)) return [];
+      const parsed = parseCharacterName(name);
+      return parsed.kind === 'name' && parsed.value === name ? [{ id, name: parsed.value }] : [];
+    });
+  }
+  return out;
+}
+
+/** The pool without the names this console has shown. */
+function withoutUsed(pool: CharacterPool): CharacterPool {
+  const out: Partial<Record<CharacterName, readonly PoolNameView[]>> = {};
+  for (const c of CHARACTERS) {
+    const names = pool[c];
+    if (names !== undefined) out[c] = names.filter((n) => !usedPoolIds.has(n.id));
+  }
+  return out;
+}
 
 /** Only the names `parseCharacterName` accepts, keyed by a known character: what a copy or an answer may hold. */
 function cleanNames(raw: unknown): FaceNames {
@@ -130,8 +172,8 @@ function foldNames(id: number, answer: FaceAnswer | null): void {
   namesSeq = id;
   const supported = typeof answer.names === 'object' && answer.names !== null;
   showNames(supported
-    ? { supported, names: cleanNames(answer.names), cardEnded: answer.nameCardEnded === true }
-    : { supported: false, names: {}, cardEnded: true });
+    ? { supported, names: cleanNames(answer.names), cardEnded: answer.nameCardEnded === true, pool: cleanPool(answer.pool) }
+    : { supported: false, names: {}, cardEnded: true, pool: {} });
 }
 
 /** What a name save answered: stored (the answer is folded), refused by the server (a 4xx), or not known (no answer). */
@@ -157,6 +199,14 @@ export function saveCharacterName(character: CharacterName, value: string, endCa
 /** End the one-time card ("Not now"). */
 export function endNameCard(): Promise<NameSaveOutcome> {
   return nameWrite(() => api.endNameCard());
+}
+
+/** Mark the pool name the die has just shown as used (section 4.2): it leaves this console's pool at once and never comes
+ *  back, whatever the server answers; the die never waits on the answer, which is folded like any other. */
+export function markPoolNameUsed(id: number): Promise<NameSaveOutcome> {
+  usedPoolIds.add(id);
+  showNames({ ...namesState, pool: withoutUsed(namesState.pool) });
+  return nameWrite(() => api.markPoolNameUsed(id));
 }
 
 /** The names in force. Re-renders on every answer that changes them. */
@@ -284,6 +334,7 @@ export function resetCharacterForTests(): void {
   readWanted = false;
   namesState = NAMES_FIRST;
   namesSeq = 0;
+  usedPoolIds.clear();
 }
 
 function subscribe(onChange: () => void): () => void {

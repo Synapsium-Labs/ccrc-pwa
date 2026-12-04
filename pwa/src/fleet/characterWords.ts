@@ -60,13 +60,20 @@ export function dieCurrent(draft: string): string {
   return parsed.kind === 'name' ? parsed.value : draft;
 }
 
-/** The name field's words (design section 4.2). The pool's two sentences are PR 13's. */
+/** The character's label in running text: "the Dark Lord", "the Orb". */
+const inRunningText = (character: Character): string => CHARACTER_LABEL[character].replace(/^The /, 'the ');
+
+/** The name field's words (design section 4.2), the pool's two sentences included (delegated rulings PR 13). */
 export const NAME_FIELD_WORDS = {
   label: 'Name your Overlord',
   die: 'Roll a name',
   typeOrRoll: 'Type a name, or roll one',
   /** After a roll from the character's own list. */
-  rolledFrom: (character: Character): string => `Rolled from ${CHARACTER_LABEL[character].replace(/^The /, 'the ')}'s list`,
+  rolledFrom: (character: Character): string => `Rolled from ${inRunningText(character)}'s list`,
+  /** Beside it while the character's pool is empty: the die rolls from the list only then. */
+  poolEmpty: 'Names come from the list until the Overlord writes more',
+  /** After a roll from the character's pool. */
+  writtenFor: (character: Character): string => `Written for ${inRunningText(character)} by the Overlord, not checked against the web`,
   save: 'Save',
   saving: 'Saving',
   saved: 'Saved',
@@ -76,6 +83,14 @@ export const NAME_FIELD_WORDS = {
   changeLead: 'The name goes with the face beside it.',
   changeCharacter: 'Change character',
 } as const;
+
+/** The sentence under the field after a roll (section 4.2): a pool name was written by the Overlord; a list name comes from
+ *  the list only while the pool is empty (the die takes a pool name whenever it holds one), so it says both. */
+export function rolledNote(character: Character, from: 'pool' | 'list'): string {
+  return from === 'pool'
+    ? NAME_FIELD_WORDS.writtenFor(character)
+    : `${NAME_FIELD_WORDS.rolledFrom(character)}. ${NAME_FIELD_WORDS.poolEmpty}`;
+}
 
 /** Whether the one-time "Meet your Overlord" card is drawn (design Table 4a, choice C8): only on a server that keeps names,
  *  while the card has not ended, once an Overlord is designated (before that, the Start form asks for the name), and while

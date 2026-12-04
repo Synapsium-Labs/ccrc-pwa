@@ -7,7 +7,7 @@ import { CHARACTER_NAME_MAX, type Character } from '../../shared/face';
 import { listNames } from '../../shared/faceNames';
 import type { DesignationView } from '../../shared/overlord-designation';
 import {
-  NAME_CARD_WORDS, NAME_FIELD_WORDS, capNameInput, dieCurrent, isolatedName, nameCardShown, speakerName, startNameToSave,
+  NAME_CARD_WORDS, NAME_FIELD_WORDS, capNameInput, dieCurrent, isolatedName, nameCardShown, rolledNote, speakerName, startNameToSave,
 } from '../src/fleet/characterWords';
 import { readyWithName } from '../src/overlord/readinessWords';
 import { initCharacter, resetCharacterForTests } from '../src/lib/character';
@@ -60,7 +60,8 @@ describe('the name field', () => {
       expect(now, 'the die never answers the name in the field').not.toBe(last);
       last = now;
     }
-    expect(note().textContent).toBe(NAME_FIELD_WORDS.rolledFrom(c));
+    // No server answer, so the pool is empty: the list's sentence and the empty pool's (delegated rulings PR 13).
+    expect(note().textContent).toBe(rolledNote(c, 'list'));
     expect(note().dataset.nameSource).toBe('list');
   });
 
@@ -81,6 +82,12 @@ describe('the name field', () => {
   it('the rolled-from sentence names the character in running text', () => {
     expect(NAME_FIELD_WORDS.rolledFrom('orb')).toBe("Rolled from the Orb's list");
     expect(NAME_FIELD_WORDS.rolledFrom('dark-lord')).toBe("Rolled from the Dark Lord's list");
+  });
+
+  it('the pool\'s two sentences, as section 4.2 words them (delegated rulings PR 13)', () => {
+    expect(rolledNote('dark-lord', 'pool')).toBe('Written for the Dark Lord by the Overlord, not checked against the web');
+    expect(rolledNote('orb', 'pool')).toBe('Written for the Orb by the Overlord, not checked against the web');
+    expect(rolledNote('dark-lord', 'list')).toBe("Rolled from the Dark Lord's list. Names come from the list until the Overlord writes more");
   });
 
   // Review 4849 F3: the name in the field is what the parser keeps, so a draft with a space after a listed name is that name,
@@ -176,6 +183,67 @@ describe('what the Start form saves', () => {
     expect(startNameToSave('done', false, 'Skarvex'), 'an older server').toBeNull();
     expect(startNameToSave('done', true, ''), 'an empty draft').toBeNull();
     expect(startNameToSave('done', true, 'Bob!'), 'a draft the parser refuses').toBeNull();
+  });
+});
+
+describe('the die and the name pool (delegated rulings PR 13, plan Task 9)', () => {
+  const pooled = (names: { id: number; name: string }[]): Reply =>
+    face({ pool: { 'dark-lord': { names, empty: names.length === 0 }, orb: { names: [], empty: true } } });
+  /** Boot the store over `reply` and let its read settle, so the die sees the folded pool. */
+  const boot = async (reply: Reply): Promise<void> => {
+    stubFetch(() => reply);
+    act(() => { initCharacter(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  };
+
+  it('pool first: the die shows an unused pool name, says the Overlord wrote it, and marks it used as it shows it', async () => {
+    await boot(pooled([{ id: 4, name: 'Skarvane the Dread' }]));
+    render(<Host character="dark-lord" />);
+    fireEvent.click(die());
+    expect(field().value).toBe('Skarvane the Dread');
+    expect(note().textContent).toBe(rolledNote('dark-lord', 'pool'));
+    expect(note().dataset.nameSource).toBe('pool');
+    await waitFor(() => expect(posts).toContainEqual({ poolUsed: 4 }));
+  });
+
+  it('a shown pool name is never shown again: once the pool is spent the die rolls from the list, with its sentence', async () => {
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      await boot(pooled([{ id: 4, name: 'Skarvane the Dread' }, { id: 5, name: 'Kelvane the Dread' }]));
+      render(<Host character="dark-lord" />);
+      fireEvent.click(die());
+      expect(field().value).toBe('Skarvane the Dread');
+      fireEvent.click(die());
+      expect(field().value).toBe('Kelvane the Dread');
+      fireEvent.click(die());
+      expect(listNames('dark-lord')).toContain(field().value);
+      expect(note().textContent).toBe(rolledNote('dark-lord', 'list'));
+      fireEvent.click(die());
+      expect(['Skarvane the Dread', 'Kelvane the Dread']).not.toContain(field().value);
+      await waitFor(() => expect(posts.filter((p) => typeof p === 'object' && p !== null && 'poolUsed' in p)).toEqual([{ poolUsed: 4 }, { poolUsed: 5 }]));
+    } finally { random.mockRestore(); }
+  });
+
+  it('an empty pool, and an older server\'s answer with no pool, roll from the list and post nothing', async () => {
+    for (const reply of [pooled([]), face()]) {
+      resetCharacterForTests();
+      posts.length = 0;
+      await boot(reply);
+      render(<Host character="dark-lord" />);
+      fireEvent.click(die());
+      expect(listNames('dark-lord')).toContain(field().value);
+      expect(note().textContent).toBe(rolledNote('dark-lord', 'list'));
+      expect(posts).toEqual([]);
+      cleanup();
+    }
+  });
+
+  it('another character\'s pool is not this one\'s', async () => {
+    await boot(pooled([{ id: 4, name: 'Skarvane the Dread' }]));
+    render(<Host character="orb" />);
+    await waitFor(() => expect(posts).toEqual([]));
+    fireEvent.click(die());
+    expect(listNames('orb')).toContain(field().value);
   });
 });
 
