@@ -464,6 +464,10 @@ table, §5.5); `docs/superpowers/programs/native-docs-reader/w95-programme-docs-
     **Widened on review 4904 (2026-12-04):** the guard is held to its purpose, no C5 file outside the display list calls
     the read, not to the two spellings above: a `programme` member in any access spelling (member, optional, bracket,
     destructured) in a file that reaches the docs client, and the read's address in a string, each with a CONTROL.
+    **Bounded on review 4928 (2026-12-04):** the member counts only when it is taken from the docs client itself, written
+    out or held in a name (an alias, a `docs` destructured in one statement, `docsApi` under another name, a binding typed
+    `DocsLoaders`). Every destructure stays inside one statement, so honest code beside a `docs` word or another docs port
+    stays green. The spellings it does not see are listed as known limits in the task note, each shown green.
     **Ruled in the go (2026-12-04):** the server's C5 files never, as above. The reader's C5 files are refused unless the
     file is in the guard's own display list, `LEDGER_LIST_DISPLAY_FILES`, each entry a `[file, reason]` pair matched only in
     its own file. The list is EMPTY in this build; the wave that builds the programme card's documents section adds its one
@@ -495,7 +499,11 @@ table, §5.5); `docs/superpowers/programs/native-docs-reader/w95-programme-docs-
 `docs/programmeSet`), W96-M3 (the `programmes folder` fingerprint row removed: a planted second copy passes), W96-M23
 (the display list ignored: every reader C5 file admitted, so an unlisted file calling the read passes). Added on review
 4904 (2026-12-04), measured in the task note: W96-M24 (the guard's call shapes narrowed back to the two old spellings),
-W96-M25 (the ledger scanner gains an import), W96-M26 (a display entry matched as a prefix of the file name).
+W96-M25 (the ledger scanner gains an import), W96-M26 (a display entry matched as a prefix of the file name). Added on
+review 4928 (2026-12-04), measured in the task note: W96-M27 to M40 (the guard's call rule: round 1's rule restored,
+each destructure arm unbounded, the member taken from any object, and each arm of the client, the alias and the address
+deleted, and the reader hosts' choice undone) and W96-M41 to M43 (the scanner pin's stripper, its line-start anchors and
+its span restored).
 
 ### Task 2.1: The L0 vocabulary
 
@@ -870,6 +878,7 @@ Build 2 defines the two numbers issued to it, in its review's fix round.
   refuses only a slug that is not a string (`bad-programme`), and the route asks `programmeSlugGate`
   (`server/src/docs/programmeSet.ts`) right after the parse, before any read; a slug the gate refuses answers the same
   `bad-programme`. The design's §5.1 parse line says so.
+
 - **D-9302** (Task 2.6, ruled on review 4904, 2026-12-04). The node's lanes gain `sectionsV3()`, answering
   `supported`, `unsupported` or `caps-unknown` from the measured capability words (`docsSectionsV3Word`, beside
   `docsSectionsAsk` in `server/src/docs/ccdsource.ts`, a file the plan did not list). The plan's "`sectionsAsk() ===

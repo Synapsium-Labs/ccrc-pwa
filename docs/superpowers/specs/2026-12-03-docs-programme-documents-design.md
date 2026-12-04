@@ -715,7 +715,7 @@ each input below, and pin linearity too: each hostile input's count at 2 MiB is 
 | One line of `[` | 2 MiB | at most 4.0 | 11 ms |
 | One line of `` `a `` | 2 MiB | at most 4.0 | 119 ms |
 | The largest real ledger | 832,888 characters | at most 4.0 | 36 ms |
-| Many short lines: one letter a line, 1,048,577 lines (2026-12-04, build 2's scanner, its review 4904) | 2 MiB | 2.5 | median of seven runs 367 ms, 348 to 552 ms (an earlier set: median 1,071 ms), at load about 6 |
+| Many short lines: one letter a line, 1,048,577 lines (2026-12-04, build 2's scanner, its review 4904) | 2 MiB | 5.0 (5,242,882 steps over 1,048,576 characters, the sum of line lengths; 2.5 per byte of the whole text, corrected on review 4928) | median of seven runs 367 ms, 348 to 552 ms (an earlier set: median 1,071 ms), at load about 6 |
 | Every pass at once: a `##` heading whose one long link text holds spans and emphasis, so the heading, link, span, clean-up and collapse reads all run | 2 MiB | 8.997, every pass counted (the third review's scratch scanner); at most 7.0 on each input above with every pass counted | not recorded |
 
 The times are a prototype's in plain Node, recorded here and not pinned; the task note that lands with wave 1's build
