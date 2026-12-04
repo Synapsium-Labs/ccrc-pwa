@@ -1,0 +1,201 @@
+// The research record's check on the way in (Overlord spec §3.9 C92; plan docs/superpowers/plans/2026-12-04-overlord-w2r-guards.md,
+// Task 8). Ring L1, context C5 (Coordination): pure, total, no I/O. The research lane (PR 5) is its first caller; nothing calls
+// it at this tip (`single-definition/research-callers.test.ts`).
+//
+// IN ORDER. First the shape: `fields` and `band` and nothing else; one entry per declared field and no other, each a value
+// with at most three sources or `notFound`; each source a URL and a span of at most 400 characters; a `text` value at most
+// 280. Then each value's grammar: a `number` (an optional sign, digits, an optional fraction, no exponent, no separators), a
+// `date` (`YYYY-MM-DD`, a real calendar day), a `version` (two or three numeric parts, an optional pre-release and build part,
+// an optional leading `v`), a `choice` among its options, a `url` passing `fetchUrlVerdict`, `yes` or `no`. A breach of either
+// answers `record-malformed` with a closed reason, for the log; the second refusal's rule is the lane's (PR 5), not this one's.
+//
+// Then the words, which code computes and the body never states. A span is `found` when, whitespace folded, it is a span of a
+// page the fetcher served for this question at the source's URL (a search result alone is no page, so never found). A literal
+// field (`number`, `date`, `version`, `url`, `choice`) is `verified` when a found span holds its canonical literal as a whole
+// token, and `corroborated` when such spans come from two registrable domains of the pinned ICANN section; a `yes-no` or
+// `text` field with a found span is `sourced` at most. Every span and a `text` value pass the `instructs` argument (the code
+// pattern list and `passage.instructs` are W3's; plan question 7): flagged text is withheld, named by id, and counts toward
+// no word.
+import {
+  RECORD_MALFORMED, RESEARCH_BANDS, RESEARCH_BOUNDS,
+  type ResearchBand, type ResearchField, type ResearchFieldType, type ResearchFieldWord, type ResearchQuestion,
+  type ResearchRecordMalformed, type ResearchSpanWord,
+} from '../../../shared/research.js';
+import { fetchUrlVerdict, type FetchUrlFacts } from './researchFetchTarget.js';
+import { registrableDomainOf } from './registrableDomain.js';
+
+/** A page the fetcher served: the question it was fetched for, its URL, its host and its text. */
+export interface ServedPage {
+  readonly questionId: string;
+  readonly url: string;
+  readonly host: string;
+  readonly text: string;
+}
+
+/** A URL value's facts, and the instruction check (true flags the text). */
+export interface RecordFacts extends FetchUrlFacts {
+  readonly instructs: (text: string) => boolean;
+}
+
+/** One checked source: its id, the host the Overlord reads, its span (null when withheld) and its word. */
+export interface CheckedSource {
+  readonly id: string;
+  readonly host: string | null;
+  readonly span: string | null;
+  readonly word: ResearchSpanWord;
+}
+
+/** One checked field: not found, or its canonical value (null when withheld), its word and its sources. */
+export type CheckedField =
+  | { readonly notFound: true; readonly word: null }
+  | { readonly value: string | null; readonly word: ResearchFieldWord | null; readonly sources: readonly CheckedSource[] };
+
+export type ResearchRecordVerdict =
+  | { readonly verdict: typeof RECORD_MALFORMED; readonly reason: ResearchRecordMalformed }
+  | {
+    readonly verdict: 'ok';
+    readonly fields: Readonly<Record<string, CheckedField>>;
+    readonly band: ResearchBand;
+    readonly withheld: readonly string[];
+  };
+
+const RECORD_KEYS: ReadonlySet<string> = new Set(['fields', 'band']);
+const BANDS: ReadonlySet<string> = new Set(RESEARCH_BANDS);
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const chars = (s: string): number => [...s].length;
+const foldSpace = (s: string): string => s.replace(/\s+/g, ' ').trim();
+const hrefOf = (u: string): string | null => {
+  try { return new URL(u).href; } catch { return null; }
+};
+const sameKeys = (v: Record<string, unknown>, keys: readonly string[]): boolean =>
+  Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
+
+const NUMBER = /^[+-]?\d+(\.\d+)?$/;
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const VERSION = /^v?\d+\.\d+(\.\d+)?(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
+
+const realDay = (value: string): boolean => {
+  const m = DATE.exec(value);
+  if (m === null) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
+};
+
+/** A value's canonical literal under its field's grammar, or null when it is outside it. */
+function canonicalOf(field: ResearchField, value: string, f: RecordFacts): string | null {
+  switch (field.type) {
+    case 'number': return NUMBER.test(value) ? value.replace(/^\+/, '') : null;
+    case 'date': return realDay(value) ? value : null;
+    case 'version': return VERSION.test(value) ? value.replace(/^v/, '') : null;
+    case 'choice': return (field.options ?? []).includes(value) ? value : null;
+    case 'url': {
+      const v = fetchUrlVerdict(value, f);
+      return v.verdict === 'ok' ? v.url : null;
+    }
+    case 'yes-no': return value === 'yes' || value === 'no' ? value : null;
+    case 'text': return value.trim() !== '' ? value : null;
+  }
+}
+
+const LITERAL_TYPES: ReadonlySet<ResearchFieldType> = new Set(['number', 'date', 'version', 'url', 'choice']);
+
+const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** `text` holds `literal` as a whole token: no letter or digit on either side, and no `.` or `,` joining it to a digit, so
+ *  `625` is not in `1625` and `1.3` is not in `1.3.1`. A version may carry its leading `v` in the text. */
+const holdsLiteral = (text: string, literal: string, type: ResearchFieldType): boolean => {
+  const token = (lit: string): RegExp =>
+    new RegExp(`(?<![\\p{L}\\p{N}])(?<![\\p{N}][.,])${escape(lit)}(?![\\p{L}\\p{N}])(?![.,][\\p{N}])`, 'u');
+  return token(literal).test(text) || (type === 'version' && token(`v${literal}`).test(text));
+};
+
+interface Shaped {
+  readonly field: ResearchField;
+  readonly entry: { readonly value: string; readonly sources: readonly { readonly url: string; readonly href: string; readonly span: string }[] } | null;
+}
+
+/** One field's entry, or the reason it is malformed. */
+function entryOf(field: ResearchField, v: unknown, f: RecordFacts): Shaped | ResearchRecordMalformed {
+  if (!isObject(v)) return 'bad-field';
+  if (Object.hasOwn(v, 'notFound')) return sameKeys(v, ['notFound']) && v.notFound === true ? { field, entry: null } : 'bad-field';
+  if (!sameKeys(v, ['value', 'sources'])) return 'bad-field';
+  const { value, sources } = v;
+  if (typeof value !== 'string') return 'bad-value';
+  if (field.type === 'text' && chars(value) > RESEARCH_BOUNDS.textChars) return 'text-cap';
+  if (!Array.isArray(sources)) return 'bad-source';
+  if (sources.length > RESEARCH_BOUNDS.sourcesPerField) return 'sources-cap';
+  const out: { url: string; href: string; span: string }[] = [];
+  for (const s of sources) {
+    if (!isObject(s) || !sameKeys(s, ['url', 'span'])) return 'bad-source';
+    const { url, span } = s;
+    if (typeof url !== 'string' || url.length > RESEARCH_BOUNDS.urlChars || typeof span !== 'string') return 'bad-source';
+    const href = hrefOf(url);
+    if (href === null || foldSpace(span) === '') return 'bad-source';
+    if (chars(span) > RESEARCH_BOUNDS.spanChars) return 'span-cap';
+    out.push({ url, href, span });
+  }
+  const canonical = canonicalOf(field, value, f);
+  if (canonical === null) return 'bad-value';
+  return { field, entry: { value: canonical, sources: out } };
+}
+
+/** The record's shape, or the reason it is malformed. */
+function shapeOf(record: unknown, question: ResearchQuestion, f: RecordFacts): { readonly band: ResearchBand; readonly fields: Shaped[] } | ResearchRecordMalformed {
+  if (!isObject(record)) return 'not-an-object';
+  if (Object.keys(record).some((k) => !RECORD_KEYS.has(k))) return 'unknown-key';
+  const { fields, band } = record;
+  if (typeof band !== 'string' || !BANDS.has(band)) return 'bad-band';
+  if (!isObject(fields)) return 'bad-field';
+  const declared = new Set(question.fields.map((x) => x.name));
+  if (Object.keys(fields).some((k) => !declared.has(k))) return 'undeclared-field';
+  const out: Shaped[] = [];
+  for (const field of question.fields) {
+    if (!Object.hasOwn(fields, field.name)) return 'missing-field';
+    const shaped = entryOf(field, fields[field.name], f);
+    if (typeof shaped === 'string') return shaped;
+    out.push(shaped);
+  }
+  return { band: band as ResearchBand, fields: out };
+}
+
+/** The record's verdict: its shape and grammars, then each span against the served pages, each field's word, and the
+ *  instruction check. */
+export function researchRecordVerdict(
+  record: unknown, question: ResearchQuestion, questionId: string, pages: readonly ServedPage[], f: RecordFacts,
+): ResearchRecordVerdict {
+  const shaped = shapeOf(record, question, f);
+  if (typeof shaped === 'string') return { verdict: RECORD_MALFORMED, reason: shaped };
+  const served = pages.filter((p) => p.questionId === questionId)
+    .map((p) => ({ href: hrefOf(p.url), host: p.host.toLowerCase(), text: foldSpace(p.text) }));
+  const withheld: string[] = [];
+  const fields: Record<string, CheckedField> = {};
+  for (const { field, entry } of shaped.fields) {
+    if (entry === null) { fields[field.name] = { notFound: true, word: null }; continue; }
+    let value: string | null = entry.value;
+    if (field.type === 'text' && f.instructs(entry.value)) { value = null; withheld.push(`${field.name}.value`); }
+    const holding: string[] = [];
+    let found = false;
+    const sources = entry.sources.map((s, i): CheckedSource => {
+      const id = `${field.name}.sources.${i}`;
+      const span = foldSpace(s.span);
+      const page = served.find((p) => p.href === s.href && p.text.includes(span));
+      const flagged = f.instructs(s.span);
+      if (flagged) withheld.push(id);
+      if (page !== undefined && !flagged) {
+        found = true;
+        if (LITERAL_TYPES.has(field.type) && holdsLiteral(span, entry.value, field.type)) holding.push(page.host);
+      }
+      return { id, host: page?.host ?? new URL(s.href).hostname, span: flagged ? null : s.span, word: page === undefined ? 'unfound' : 'found' };
+    });
+    let word: ResearchFieldWord | null = null;
+    if (LITERAL_TYPES.has(field.type)) {
+      const domains = new Set(holding.map(registrableDomainOf).filter((d) => d !== null));
+      word = domains.size >= 2 ? 'corroborated' : holding.length > 0 ? 'verified' : null;
+    } else if (value !== null && found) {
+      word = 'sourced';
+    }
+    fields[field.name] = { value, word, sources };
+  }
+  return { verdict: 'ok', fields, band: shaped.band, withheld };
+}

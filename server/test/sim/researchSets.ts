@@ -4,8 +4,9 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  ADDRESS_CLASS_CASES, FETCH_TARGET_CASES, FETCH_URL_CASES, NAME_CASES, QUESTION_CASES, REGISTRABLE_CASES, SUFFIX_CASES,
-  type AddressModule, type FetchModule, type NamesModule, type QuestionModule, type RegistrableModule, type SuffixTrapsModule,
+  ADDRESS_CLASS_CASES, FETCH_TARGET_CASES, FETCH_URL_CASES, NAME_CASES, QUESTION_CASES, RECORD_CASES, REGISTRABLE_CASES, SUFFIX_CASES,
+  type AddressModule, type FetchModule, type NamesModule, type QuestionModule, type RecordModule, type RegistrableModule,
+  type SuffixTrapsModule,
 } from '../researchCases.js';
 import type { MutantSet, SuiteCase } from './mutate.js';
 
@@ -179,10 +180,50 @@ export const QUESTION_SET = setOver<QuestionModule>(RQ, QUESTION_CASES, [
   { id: 'RA-Q-18 an empty ask', old: " || ask.trim() === ''", new: '' },
 ]);
 
+// ── Task 8: the record's check (RA-R) ────────────────────────────────────────────────────────────────────────────────────
+
+const RR = 'server/src/coord/researchRecord.ts';
+export const RECORD_SET = setOver<RecordModule>(RR, RECORD_CASES, [
+  // The plan's rows.
+  { id: 'RA-R-1 an undeclared field accepted', ...drop("  if (Object.keys(fields).some((k) => !declared.has(k))) return 'undeclared-field';") },
+  { id: 'RA-R-2 the number grammar skipped', old: "case 'number': return NUMBER.test(value) ? value.replace(/^\\+/, '') : null;", new: "case 'number': return value;" },
+  { id: 'RA-R-3 the date grammar skipped', old: "case 'date': return realDay(value) ? value : null;", new: "case 'date': return value;" },
+  { id: 'RA-R-4 the version grammar skipped', old: "case 'version': return VERSION.test(value) ? value.replace(/^v/, '') : null;", new: "case 'version': return value.replace(/^v/, '');" },
+  { id: 'RA-R-5 spans not whitespace folded', old: 'const span = foldSpace(s.span);', new: 'const span = s.span;' },
+  { id: 'RA-R-6 a page of another question matched', old: 'pages.filter((p) => p.questionId === questionId)', new: 'pages.filter(() => true)' },
+  { id: 'RA-R-7 verified for a text field', old: "new Set(['number', 'date', 'version', 'url', 'choice'])", new: "new Set(['number', 'date', 'version', 'url', 'choice', 'text'])" },
+  { id: 'RA-R-8 corroborated from one domain\'s two hosts', old: 'new Set(holding.map(registrableDomainOf).filter((d) => d !== null))', new: 'new Set(holding)' },
+  { id: 'RA-R-9 corroborated across the private section', old: 'holding.map(registrableDomainOf)', new: "holding.map((h) => (h.endsWith('.github.io') ? h : registrableDomainOf(h)))" },
+  { id: 'RA-R-10 instructs skipped on spans', old: 'const flagged = f.instructs(s.span);', new: 'const flagged = false;' },
+  { id: 'RA-R-11 one source more', old: 'sources.length > RESEARCH_BOUNDS.sourcesPerField)', new: 'sources.length > RESEARCH_BOUNDS.sourcesPerField + 1)' },
+  { id: 'RA-R-12 a span one longer', old: 'chars(span) > RESEARCH_BOUNDS.spanChars)', new: 'chars(span) > RESEARCH_BOUNDS.spanChars + 1)' },
+  // Each other rule.
+  { id: 'RA-R-13 a text value one longer', old: 'chars(value) > RESEARCH_BOUNDS.textChars)', new: 'chars(value) > RESEARCH_BOUNDS.textChars + 1)' },
+  { id: 'RA-R-14 instructs skipped on a text value', old: "if (field.type === 'text' && f.instructs(entry.value))", new: 'if (false)' },
+  { id: 'RA-R-15 a literal held inside a longer token', old: "  return token(literal).test(text) || (type === 'version' && token(`v${literal}`).test(text));", new: '  return text.includes(literal);' },
+  { id: 'RA-R-16 a version\'s leading v not allowed in the span', old: " || (type === 'version' && token(`v${literal}`).test(text))", new: '' },
+  { id: 'RA-R-17 a choice outside its options', old: "case 'choice': return (field.options ?? []).includes(value) ? value : null;", new: "case 'choice': return value;" },
+  { id: 'RA-R-18 a url value not checked', old: "return v.verdict === 'ok' ? v.url : null;", new: 'return value;' },
+  { id: 'RA-R-19 any yes-no word', old: "case 'yes-no': return value === 'yes' || value === 'no' ? value : null;", new: "case 'yes-no': return value;" },
+  { id: 'RA-R-20 an empty text value', old: "case 'text': return value.trim() !== '' ? value : null;", new: "case 'text': return value;" },
+  { id: 'RA-R-21 a span matched on any served page', old: 'p.href === s.href && ', new: '' },
+  { id: 'RA-R-22 a missing field read as a bad one', ...drop("    if (!Object.hasOwn(fields, field.name)) return 'missing-field';") },
+  { id: 'RA-R-23 a flagged span counted toward the word', old: 'if (page !== undefined && !flagged) {', new: 'if (page !== undefined) {' },
+  { id: 'RA-R-24 a withheld text value sourced', old: '} else if (value !== null && found) {', new: '} else if (found) {' },
+  { id: 'RA-R-25 an unknown key accepted', ...drop("  if (Object.keys(record).some((k) => !RECORD_KEYS.has(k))) return 'unknown-key';") },
+  { id: 'RA-R-26 any day of a month', old: 'return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;', new: 'return true;' },
+  { id: 'RA-R-27 the page text not folded', old: 'text: foldSpace(p.text)', new: 'text: p.text' },
+  { id: 'RA-R-28 a missing band accepted', old: "if (typeof band !== 'string' || !BANDS.has(band)) return 'bad-band';", new: "if (band !== undefined && !BANDS.has(band as string)) return 'bad-band';" },
+  { id: 'RA-R-29 a source with an extra key', old: "if (!isObject(s) || !sameKeys(s, ['url', 'span'])) return 'bad-source';", new: "if (!isObject(s)) return 'bad-source';" },
+  { id: 'RA-R-30 a blank span accepted', old: " || foldSpace(span) === ''", new: '' },
+  { id: 'RA-R-31 a notFound of false accepted', old: "sameKeys(v, ['notFound']) && v.notFound === true", new: "sameKeys(v, ['notFound'])" },
+]);
+
 const DM = 'server/src/coord/decisionModel.ts#';
 
 export const RESEARCH_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [`${RQ}#researchQuestionVerdict`]: QUESTION_SET as MutantSet<never>,
+  [`${RR}#researchRecordVerdict`]: RECORD_SET as MutantSet<never>,
   [`${FT}#fetchUrlVerdict`]: FETCH_URL_SET as MutantSet<never>,
   [`${FT}#fetchTargetVerdict`]: FETCH_TARGET_SET as MutantSet<never>,
   'server/src/coord/registrableDomain.ts#registrableDomainOf': REGISTRABLE_SET as MutantSet<never>,

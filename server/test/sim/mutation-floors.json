@@ -533,5 +533,6 @@
   "server/src/coord/researchNames.ts#fleetNameHits": 1,
   "server/src/coord/researchFetchTarget.ts#fetchUrlVerdict": 1,
   "server/src/coord/researchFetchTarget.ts#fetchTargetVerdict": 1,
-  "server/src/coord/researchQuestion.ts#researchQuestionVerdict": 1
+  "server/src/coord/researchQuestion.ts#researchQuestionVerdict": 1,
+  "server/src/coord/researchRecord.ts#researchRecordVerdict": 1
 }
