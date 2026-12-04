@@ -94,8 +94,10 @@ export interface SandboxSettlePort {
   expected(): ExpectedSurface | null;
   read(): DesignationRead;
   /** The pending attempt becomes the binding; `ok: false` names why (the authority journal refused it, a row it cannot read).
-   *  `previous` is the old body a rebind's go-live unbound (designation B), which the settle drains next. */
-  goLive(sessionId: string, generation: string, at: number): { readonly ok: boolean; readonly detail?: string; readonly previous?: string | null };
+   *  `previous` is the old body a rebind's go-live unbound (designation B), which the settle drains next. `failed: 'consent-off'`:
+   *  a lane attempt the go-live ended instead, its stop owed (auto-start PR 3, D-9342), which the settle drains next. */
+  goLive(sessionId: string, generation: string, at: number):
+    { readonly ok: boolean; readonly detail?: string; readonly previous?: string | null; readonly failed?: 'consent-off' };
   /** The pending attempt ends `overlord-sandbox-unmet`, its stop owed; `changed` is false when it was no longer pending. `hold`,
    *  when given, is written by the one hold writer in the failure's own transaction, and `held` answers it. */
   failPending(sessionId: string, at: number, hold?: { readonly lane: string; readonly startId: number }):
@@ -119,12 +121,14 @@ export interface SandboxSettlePort {
  *  newest start with no stored report; `stale` evidence that changed during the registry read; `unread` a designation or
  *  newest start that could not be read, before or after that read (review 3366 F5); `refused` a go-live the store refused. A failed check is `fail-pending` (recorded,
  *  its owed stop drained), `fail-refused` or `fail-threw` (the record was refused or threw: the body is stopped through the
- *  drain as unrecorded, no stop owed), or `fail-noop` (no longer pending: nothing stopped). `threw` a step that threw. */
+ *  drain as unrecorded, no stop owed), or `fail-noop` (no longer pending: nothing stopped). `threw` a step that threw.
+ *  `consent-off` a lane attempt that held its check but found the start consent no longer `on` at go-live (auto-start PR 3,
+ *  D-9342): ended in the go-live's own transaction, its owed stop drained. */
 export interface SettleOutcome {
   readonly sessionId: string;
   readonly startId: number;
   readonly act: 'none' | 'no-report' | 'stale' | 'go-live' | 'fail-pending' | 'fail-refused' | 'fail-threw' | 'fail-noop' | 'unread'
-    | 'refused' | 'threw';
+    | 'refused' | 'threw' | 'consent-off';
 }
 
 export interface ContinuityRouteDeps {
@@ -1405,6 +1409,13 @@ async function settleOnce(port: SandboxSettlePort, coord: Pick<CoordStore, 'star
   const act = sandboxSettle(read, startId, n.start, verdict);
   if (act.kind === 'go-live') {
     const g = port.goLive(act.sessionId, act.generation, wall());
+    // A lane attempt that found the start consent off at go-live ended `consent-off` in that transaction, its stop owed: drained
+    // here, on the serialiser, like a failed check's (auto-start PR 3, D-9342).
+    if (g.ok && g.failed === 'consent-off') {
+      console.warn(`ccrc-server: the sandbox check held for ${act.sessionId}, but the start consent was no longer on at go-live; stopping it`);
+      await port.drain(act.sessionId, false);
+      return 'consent-off';
+    }
     // A rebind's go-live put the old body on `stopsOwed` in its own transaction; it is drained here, on the serialiser (plan
     // Task 6, review F4): markers off, its set and digest cleared, then the stop. A stop that fails stays owed for the sweep.
     if (g.ok && typeof g.previous === 'string') await port.drain(g.previous, false);

@@ -2513,7 +2513,11 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // The loads door's settle step (W1 sandbox B, Task 9): the designation's writers and its one drain, on the serialiser.
   const settlePort: SandboxSettlePort | undefined = designationStore === undefined ? undefined : { serial: coordRoutes.serial, read: () => designationStore.coord.designationRead(),
       expected: () => expectedSurfaceOf('overlord', deps.overlordSandbox?.ownLists), settled: deps.overlordSandbox?.settled,
-      goLive: (id, g, at) => { const r = designationStore.coord.goLive(designationStore.journal, id, g, at); return r.ok ? { ok: true, previous: r.changed ? r.previous : null } : { ok: false, detail: r.detail }; },
+      goLive: (id, g, at) => {
+        const r = designationStore.coord.goLive(designationStore.journal, id, g, at);
+        if (!r.ok) return { ok: false, detail: r.detail };
+        return 'failed' in r ? { ok: true, failed: r.failed } : { ok: true, previous: r.changed ? r.previous : null };
+      },
       failPending: (id, at, hold) => designationStore.coord.failPending(id, 'overlord-sandbox-unmet', at, true, hold), laneOf: async (id) => { const r = await readSessionRecord(deps.io, deps.cfg, id); return r.kind === 'found' && !r.record.unmeasured.includes('wrapper') ? r.record.wrapper : null; },
       drain: async (id, unrecorded) => { await drainOwedStops({ body: overlordBody, coord: designationStore.coord }, [id], new Set(unrecorded ? [id] : [])); },
       workspaceOf: async (id) => { const p = measuredProjectOf(await readSessionRecord(deps.io, deps.cfg, id)); return p === null ? { kind: 'unmeasured', reason: 'the registry did not measure its project' } : { kind: 'measured', project: p }; } };

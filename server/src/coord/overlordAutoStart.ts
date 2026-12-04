@@ -14,6 +14,7 @@
 import { ANCHOR_SLOT_LANE, laneArmGate, type LaneArmLane, type LaneArmRowView } from '../../../shared/lane-arm.js';
 import type { ConsentLane } from '../../../shared/overlord-consent.js';
 import type { AttemptOutcome, DesignationRead, DesignationView, OverlordModelClass } from '../../../shared/overlord-designation.js';
+import type { ActorWire } from '../../../shared/overlord-identity.js';
 import type { PoolSet } from '../../../shared/poolset.js';
 import {
   AUTOSTART_BACKOFF_FIRST_MS, AUTOSTART_BACKOFF_SECOND_MS, AUTOSTART_CAUSE_MAP, AUTOSTART_FAILED_STARTS_MAX, AUTOSTART_GATE_MAP,
@@ -578,3 +579,13 @@ export const AUTOSTART_FAILED_ITEM_HOW: readonly string[] = [
   'Fix what failed, then press Try again on the automatic start row; or start the Overlord yourself.',
   'Switching the automatic start off, or retiring the Overlord, also clears the stop.',
 ];
+
+/** Go-live's consent re-check (C83; D-9342, slug autostart-go-live-consent-outcome; plan open choice 1 (a)). An attempt the lane
+ *  started, whose pending actor's columns read the lane's own actor (`laneActor`: the server kind with the consent lane's subject,
+ *  which only the consent actor records), goes live only while the consent reads `on`; `off`, held (`unconfirmed`) and
+ *  `unmeasured` fail it. The operator's attempt goes live whatever the consent reads: it stands on its own step-up (C84). Pure. */
+export function goLiveConsentVerdict(pending: ActorWire | undefined, laneActor: ActorWire, consent: ConsentRead['word']): 'go' | 'fail' {
+  const lane = pending !== undefined && pending.kind === laneActor.kind && pending.subject === laneActor.subject
+    && pending.issuer === laneActor.issuer && pending.strength === laneActor.strength;
+  return lane && consent !== 'on' ? 'fail' : 'go';
+}
