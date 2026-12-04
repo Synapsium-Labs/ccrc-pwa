@@ -355,6 +355,44 @@ describe('Previous', () => {
     expect(location.pathname).toBe(SESSION);
   });
 
+  // Review 4866 F5: below 600 px the head is drawn again for the page Previous steps to, so the button pressed leaves the document;
+  // while there is history left the Previous drawn for the new page takes the focus back, so the keyboard user pressing it twice
+  // stays on it. At a desk the same check holds (the control).
+  for (const compact of [true, false]) {
+    it(`${compact ? 'below 600 px' : 'at a desk width'}: pressed with the focus on it and still drawn after the step, it keeps the focus`, async () => {
+      vi.stubGlobal('matchMedia', (q: string) => ({
+        matches: compact && q === DOCS_COMPACT_QUERY, media: q, onchange: null,
+        addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+      }));
+      const tree: DocsTreeOk = treeOk({ entries: [entry('specs', 'a.md'), entry('specs', 'b.md'), entry('specs', 'c.md')] });
+      const files: Readonly<Record<string, DocsFileAnswer>> = {
+        'a.md': fileAs('a.md', '# A\n\n[to b](b.md)\n'), 'b.md': fileAs('b.md', '# B\n\n[to c](c.md)\n'), 'c.md': fileAs('c.md', '# C\n'),
+      };
+      const loaders = fakeLoaders({ tree: okTree(tree) });
+      loaders.file.mockImplementation(async (_project: string, pin: DocPin) => files[pin.path] ?? failedAnswer('absent-path'));
+      renderDrawer({}, loaders);
+      let dialog = await dialogNamed('a.md');
+      await userEvent.click(await within(dialog).findByRole('link', { name: 'to b' }));
+      dialog = await dialogNamed('b.md');
+      await userEvent.click(await within(dialog).findByRole('link', { name: 'to c' }));
+      dialog = await dialogNamed('c.md');
+      const first = previous(dialog)!;
+      first.focus();
+      await userEvent.keyboard('{Enter}');
+      dialog = await dialogNamed('b.md');
+      await within(dialog).findByRole('heading', { name: 'B' });
+      const second = previous(dialog);
+      expect(second, 'one step is left, so Previous is still drawn').not.toBeNull();
+      await waitFor(() => { expect(document.activeElement, 'the focus is on Previous').toBe(second); });
+      if (compact) expect(second, 'below 600 px the head drew a new Previous (the case is not vacuous)').not.toBe(first);
+      // Pressed again, it steps to the first page and leaves: the focus rests on the panel, as before (D-9236).
+      await userEvent.keyboard('{Enter}');
+      dialog = await dialogNamed('a.md');
+      expect(previous(dialog)).toBeNull();
+      expect(document.activeElement, 'the focus rests on the drawer\'s panel').toBe(dialog);
+    });
+  }
+
   it('the first document opens at its place again: the reader is handed the fragment its entry holds', async () => {
     const spy = readerSpy();
     renderDrawer({}, docsLoaders(), spy.reader);

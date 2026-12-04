@@ -18,7 +18,7 @@ import { DrawerBarContext, DrawerBarLead, DrawerBarTail, useDrawerBar, type Draw
 afterEach(() => { cleanup(); });
 
 const barOf = (over: Partial<DrawerBar> = {}): DrawerBar => ({
-  previous: vi.fn(), stop: { at: 'rest', toggle: vi.fn() }, close: vi.fn(), compact: false, ...over,
+  previous: vi.fn(), previousFocus: false, stop: { at: 'rest', toggle: vi.fn() }, close: vi.fn(), compact: false, ...over,
 });
 
 /** The lead and the tail as a head draws them, under the drawer's context. */

@@ -33,9 +33,10 @@ import { docsDrawFor, oneBarTools, READER_E17_MERMAID } from '../src/docs/reader
 import { DRAWER_WORDS } from '../src/docs/docsDrawerWords';
 import { DOCS_HEAD_TEXT, DOCS_TOOL_TEXT } from '../src/docs/docsText';
 import { READER_MODE_TEXT } from '../src/docs/reader/readerModeWords';
-import { COMMIT_A, entry, treeOk, treeResponse } from '../test/docsFixtures';
+import { COMMIT_A, COMMIT_B, draftOf, entry, holder, treeOk, treeResponse } from '../test/docsFixtures';
+import type { DocsTreeOk } from '../../shared/docs';
 import { backlogFrame, openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer, type OpenedApp } from './app';
-import { DRAWER_FRAME_TOP_MAX, TAP } from './docsHeadBudgets';
+import { DRAWER_FRAME_TOP_MAX, DRAWER_FRAME_TOP_WORDY_MAX, TAP } from './docsHeadBudgets';
 import { resolveChrome } from './harness';
 
 /** The drawer bar's names (wave 93): the words file's. */
@@ -91,8 +92,9 @@ const FIXTURE: AppFixture = {
  *  in a user's message), a root-relative one, and another origin's. The origin is the served build's, known only once the server is
  *  up, so the fixture is made per session, never at import. */
 const OUTSIDE = 'https://other.example/x';
-function withOriginLinks(f: AppFixture): AppFixture {
+function withOriginLinks(f: AppFixture, extra: readonly Link[] = []): AppFixture {
   const more = [
+    ...extra.map((l, i) => ({ kind: 'assistant', uuid: `a-extra-${i}`, ts: TS, text: `A link: [${l.text}](${l.href}) is here.` })),
     { kind: 'assistant', uuid: 'a-abs', ts: TS, text: `An absolute link: [the absolute link](${server.origin}${OTHER_AT}) is here.` },
     { kind: 'user', uuid: 'u-abs', ts: TS, text: `Bare: ${server.origin}${OTHER_AT}` },
     { kind: 'assistant', uuid: 'a-rel', ts: TS, text: `A root-relative link: [the relative link](${OTHER_AT}) is here.` },
@@ -143,13 +145,26 @@ const POPS = `(() => {
   });
 })();`;
 
-async function openSession(view: AppView, o: { height?: number } = {}): Promise<Rig> {
-  const app = await openApp(browser, view, withOriginLinks(FIXTURE));
+/** A link the transcript carries for one case (wave 93's states): its words and its address. */
+interface Link { readonly text: string; readonly href: string }
+/** The listing the rig answers by default: the documents in `TEXTS`. */
+const BASE_TREE = treeOk({
+  entries: Object.entries(TEXTS).map(([n, t]) => entry('specs', n, { committed: { kind: 'file', blob: BLOB, size: Buffer.byteLength(t) } })),
+});
+
+/** `BASE_TREE` read fresh, two minutes before it was listed: the plain committed state (`BASE_TREE` was never fetched, a state with
+ *  more to say on line two). */
+const FRESH_TREE: DocsTreeOk = {
+  ...BASE_TREE,
+  freshness: { ...BASE_TREE.freshness, stamp: { okAgeMs: 2 * 60_000, attemptAgeMs: 2 * 60_000, lastOutcome: 'ok', okCommit: COMMIT_A } },
+};
+
+/** `tree`: the listing `/api/docs` answers instead of `BASE_TREE`; `links`: links the transcript carries before build wave 3's. */
+async function openSession(view: AppView, o: { height?: number; tree?: DocsTreeOk; links?: readonly Link[] } = {}): Promise<Rig> {
+  const app = await openApp(browser, view, withOriginLinks(FIXTURE, o.links));
   const { ctx, page } = app;
   if (o.height !== undefined) await page.setViewportSize({ width: view.width, height: o.height });
-  const tree = treeOk({
-    entries: Object.entries(TEXTS).map(([n, t]) => entry('specs', n, { committed: { kind: 'file', blob: BLOB, size: Buffer.byteLength(t) } })),
-  });
+  const tree = o.tree ?? BASE_TREE;
   await ctx.route((u) => u.pathname.startsWith('/api/docs/'), async (route) => {
     if (route.request().method() !== 'GET') { await route.fulfill({ status: 204 }); return; }
     const url = new URL(route.request().url());
@@ -182,7 +197,7 @@ async function openSession(view: AppView, o: { height?: number } = {}): Promise<
   return rig;
 }
 
-async function withSession(view: AppView, body: (r: Rig) => Promise<void>, o: { height?: number } = {}): Promise<void> {
+async function withSession(view: AppView, body: (r: Rig) => Promise<void>, o: Parameters<typeof openSession>[1] = {}): Promise<void> {
   const rig = await openSession(view, o);
   try {
     await body(rig);
@@ -944,7 +959,9 @@ for (const view of MAIN) {
 
     it('a drag on the bar or the head moves nothing', async () => {
       // Mouse drags up (over the session) and touch drags down (a touch stays with the document it began in; a mouse drag out of
-      // the head over the frame would lose its release to the frame's own document).
+      // the head over the frame would lose its release to the frame's own document). Since wave 93 the drawer's bar is the head's
+      // first row (`bar: 'caller'`), so the head's drag is the bar's; the sheet's title is drawn for a screen reader only, and the
+      // first spot is where its one-pixel box lies.
       const rig = await openSession({ ...view, touch: true });
       try {
         const { page } = rig;
@@ -953,7 +970,7 @@ for (const view of MAIN) {
         const cdp = await rig.ctx.newCDPSession(page);
         const spots = async (): Promise<{ name: string; at: { x: number; y: number } }[]> => {
           const out: { name: string; at: { x: number; y: number } }[] = [];
-          for (const [name, sel] of [['the bar', `${PANEL} .sheet-title`], ['the head', `${PANEL} .docs-head`]] as const) {
+          for (const [name, sel] of [['the sheet\'s screen-reader title', `${PANEL} .sheet-title`], ['the head, whose first row is the bar', `${PANEL} .docs-head`]] as const) {
             const b = await page.locator(sel).first().boundingBox();
             if (b === null) throw new Error(`${name} has no box`);
             out.push({ name, at: { x: b.x + Math.min(40, b.width / 2), y: b.y + b.height / 2 } });
@@ -2019,6 +2036,8 @@ const LINE_VIEWS: readonly AppView[] = [
 ];
 for (const view of LINE_VIEWS) {
   describe(`the drawer's chrome on one or two lines (wave 93), ${named(view)}`, () => {
+    // The plain committed state, read fresh: the state the frame-top budget is for (review 4866, the ruling on F2). Below 600 px its
+    // chip on line two is the refresh icon, so line two is one row with the branch readable; the states with more to say are below.
     it('the frame sits under the budget, with at most two rows above it, the file name drawn once, and the bar on line one', async () => {
       await withSession(view, async ({ page }) => {
         await prepare(page);
@@ -2096,12 +2115,17 @@ for (const view of LINE_VIEWS) {
         }
         // At 320 Previous takes the title's room: something must have moved, so the case above read Page details.
         if (view.width === 320) expect((await lineOne(page, 'other.md')).movedIcons.length, 'at 320 with Previous an icon moved').toBeGreaterThan(0);
-      });
+      }, { tree: FRESH_TREE });
     }, T);
 
     if (compact(view)) {
       it('the Docs page outside the drawer: the phone head is the one main draws (no give-way, copy in its word)', async () => {
         await withDocsPage(view, async ({ page }) => {
+          // The reader frame is ready before the head's one bar has its tools (review 4866 F3): wait for the bar's tools, then read once.
+          await page.waitForFunction((want) => {
+            const have = [...document.querySelectorAll<HTMLElement>('.docs-compact-bar > .docs-tool')].map((b) => b.getAttribute('aria-label') ?? '');
+            return want.every((w) => have.includes(w));
+          }, [...ONE_BAR_ICONS], { timeout: 30_000 });
           const seen = await page.evaluate((readerEnter) => ({
             moved: document.querySelectorAll('.docs-moved-icons').length,
             drawer: document.querySelectorAll('.docs-drawer-tail, .docs-drawer-previous, [data-line-two]').length,
@@ -2115,6 +2139,184 @@ for (const view of LINE_VIEWS) {
           expect(seen.icons, 'every tool on the bar').toEqual(ONE_BAR_ICONS);
           expect(seen.copy, 'copy in its word').toBe(DOCS_HEAD_TEXT.copyCommit);
         });
+      }, T);
+    }
+  });
+}
+
+// ---- line one stays on screen; line two wraps on a phone (wave 93, review 4866 F1, F2) ----------------------------------------
+/** A listing long enough to scroll the drawer's body: `TEXTS`' documents and sixty notes. */
+const LONG_LISTING = treeOk({
+  entries: [
+    ...Object.entries(TEXTS).map(([n, t]) => entry('specs', n, { committed: { kind: 'file', blob: BLOB, size: Buffer.byteLength(t) } })),
+    ...Array.from({ length: 60 }, (_, i) => entry('specs', `note-${String(i).padStart(2, '0')}.md`, { committed: { kind: 'file', blob: BLOB, size: 100 } })),
+  ],
+});
+
+/** The bar's controls drawn in the panel (Previous, Expand or Collapse, Close), each with whether its box is inside the body's
+ *  visible box and whether it is what is painted at its own middle (nothing scrolled over it), and how far the body scrolled. */
+interface BarInView {
+  readonly scrolled: number;
+  readonly controls: readonly { readonly name: string; readonly inside: boolean; readonly onTop: boolean }[];
+}
+const barInView = (page: Page, names: readonly string[]): Promise<BarInView> => page.evaluate((want) => {
+  const p = document.querySelector('[data-sheet-stops]')!;
+  const body = p.querySelector('.sheet-body') as HTMLElement;
+  const b = body.getBoundingClientRect();
+  const controls = want.flatMap((name) => [...p.querySelectorAll<HTMLElement>('button')]
+    .filter((x) => (x.getAttribute('aria-label') ?? (x.textContent ?? '').trim()) === name)
+    .map((el) => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return {
+        name,
+        inside: r.width > 0 && r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5 && r.left >= b.left - 0.5 && r.right <= b.right + 0.5,
+        onTop: hit !== null && el.contains(hit),
+      };
+    }));
+  return { scrolled: body.scrollTop, controls };
+}, names);
+
+/** Scrolls the drawer's body to its end and lets it settle. */
+async function scrollBodyToEnd(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const body = document.querySelector('[data-sheet-stops] .sheet-body') as HTMLElement;
+    body.scrollTop = body.scrollHeight;
+  });
+  await page.waitForTimeout(400);
+}
+
+/** The three are on screen, unscrolled-over, after the body scrolled to its end: never vacuous (the body did scroll, and each control
+ *  is found once). */
+function expectBarInView(seen: BarInView, at: string): void {
+  expect(seen.scrolled, `${at}: the body scrolled`).toBeGreaterThan(100);
+  for (const name of [DRAWER_PREVIOUS, DRAWER_CLOSE]) expect(seen.controls.filter((c) => c.name === name), `${at}: one ${name}`).toHaveLength(1);
+  expect(seen.controls.filter((c) => c.name === DRAWER_EXPAND || c.name === DRAWER_WORDS.collapse), `${at}: one Expand or Collapse`).toHaveLength(1);
+  for (const c of seen.controls) {
+    expect(c.inside, `${at}: ${c.name} inside the body's visible box`).toBe(true);
+    expect(c.onTop, `${at}: ${c.name} not scrolled over`).toBe(true);
+  }
+}
+
+const STICKY_VIEWS: readonly AppView[] = [{ width: 390, skin: REFINED, theme: 'light' }, { width: 1280, skin: INSTRUMENT, theme: 'light' }];
+for (const view of STICKY_VIEWS) {
+  describe(`line one stays on screen while the body scrolls (wave 93, review 4866 F1), ${named(view)}`, () => {
+    it('a listing: Previous, Expand and Close stay inside the panel\'s visible box at the end of a long listing', async () => {
+      await withSession(view, async ({ page }) => {
+        await openDrawer(page, refLink(page));
+        const up = page.locator(PANEL).getByRole('button', { name: 'Up one level', exact: true });
+        await up.waitFor({ state: 'visible', timeout: 30_000 });
+        await up.click();
+        await page.locator(PANEL).getByText('note 59', { exact: true }).waitFor({ timeout: 30_000 });
+        await control(page, DRAWER_PREVIOUS).waitFor({ timeout: 30_000 });
+        await scrollBodyToEnd(page);
+        expectBarInView(await barInView(page, [DRAWER_PREVIOUS, DRAWER_EXPAND, DRAWER_CLOSE]), 'a listing');
+      }, { tree: LONG_LISTING });
+    }, T);
+
+    it('the plain view: Previous, Expand and Close stay inside the panel\'s visible box at the document\'s end, Page details shut and open', async () => {
+      await withSession(view, async ({ page }) => {
+        await openDrawer(page, page.locator('.msg-assist a', { hasText: 'the relative link' }));
+        await clickInFrame(page, 'back to the first');
+        await drawerReady(page);
+        await control(page, DRAWER_PREVIOUS).waitFor({ timeout: 30_000 });
+        // The reader's phone head opens Page details from its title; the plain view draws the row head, whose own button does.
+        if (compact(view)) await page.locator(`${PANEL} .docs-head .docs-title`).click();
+        await page.locator(PANEL).getByRole('button', { name: /^Export \(plain view\)/ }).click();
+        await page.locator(`${PANEL} article a[href$="#part-30"]`).first().waitFor({ timeout: 30_000 });
+        const details = page.locator(`${PANEL} .docs-head`).getByRole('button', { name: new RegExp(`^${DOCS_HEAD_TEXT.more}`) });
+        const open = async (): Promise<boolean> => page.locator(`${PANEL} .docs-more-panel:not([hidden])`).count().then((n) => n > 0);
+        if (await open()) await details.click();
+        await scrollBodyToEnd(page);
+        expectBarInView(await barInView(page, [DRAWER_PREVIOUS, DRAWER_EXPAND, DRAWER_CLOSE]), 'the plain view, Page details shut');
+        await details.click();
+        await page.locator(`${PANEL} .docs-more-panel:not([hidden])`).waitFor({ timeout: 15_000 });
+        await scrollBodyToEnd(page);
+        expectBarInView(await barInView(page, [DRAWER_PREVIOUS, DRAWER_EXPAND, DRAWER_CLOSE]), 'the plain view, Page details open');
+      });
+    }, T);
+  });
+}
+
+/** The states with more to say on line two (review 4866 F2): each a listing the rig answers, and the link that opens it. Each is read
+ *  fresh but for its own fact, so its words are the state's alone: the chip is the refresh icon unless the state is the chip's. */
+const WORDY_DRAFT = ((): DocsTreeOk => {
+  const base = treeOk({
+    entries: Object.entries(TEXTS).map(([n, t]) => entry('specs', n, {
+      committed: { kind: 'file', blob: BLOB, size: Buffer.byteLength(t) }, ...(n === SPEC ? { draft: draftOf('modified') } : {}),
+    })),
+    drafts: { ...holder(), branch: 'ws/one' },
+  });
+  return {
+    ...base, freshness: FRESH_TREE.freshness,
+    ref: { ...base.ref, requested: 'ws/one', served: 'refs/heads/ws/one', name: 'ws/one', side: 'local', via: 'local' },
+  };
+})();
+const WORDY_FAILED: DocsTreeOk = {
+  ...BASE_TREE,
+  freshness: { ...BASE_TREE.freshness, stamp: { okAgeMs: 179 * 60_000, attemptAgeMs: 4 * 60_000, lastOutcome: 'fetch-transport', okCommit: COMMIT_A } },
+};
+const WORDY_DISAGREES: DocsTreeOk = {
+  ...FRESH_TREE,
+  ref: {
+    ...FRESH_TREE.ref, requested: 'ws/one', served: 'refs/heads/ws/one', name: 'ws/one', side: 'local', via: 'local', relation: 'diverged',
+    counterpart: { ref: 'refs/remotes/origin/ws/one', commit: COMMIT_B, ahead: 2, behind: 3, count: 'measured' },
+  },
+};
+const VERSION_LINK: Link = { text: 'the version link', href: `/docs/project-a/specs/${SPEC}?ref=ws/one&at=${COMMIT_B}` };
+interface Wordy { readonly name: string; readonly tree: DocsTreeOk; readonly link?: Link; readonly fact: string }
+const WORDY: readonly Wordy[] = [
+  { name: 'a draft', tree: WORDY_DRAFT, fact: '.docs-truth-source' },
+  { name: 'a version page', tree: FRESH_TREE, link: VERSION_LINK, fact: '.docs-hint-link' },
+  { name: 'never fetched', tree: BASE_TREE, fact: '.docs-fresh[data-state="never"]' },
+  { name: 'a failed fetch', tree: WORDY_FAILED, fact: '.docs-fresh[data-state="failed"]' },
+  { name: 'an asked ref that disagrees with origin', tree: WORDY_DISAGREES, fact: '.docs-truth-relation' },
+];
+
+/** Line two on a phone, as laid out: its box, whether anything in it is cut or scrolls, the served ref's width, and whether the body
+ *  can be panned sideways. */
+const lineTwoOf = (page: Page, fact: string): Promise<{
+  height: number; scroll: number; client: number; refWidth: number; bodyPan: number; fact: boolean;
+  parts: readonly { cls: string; left: number; right: number }[]; panelLeft: number; panelRight: number;
+}> => page.evaluate((factSel) => {
+  const p = document.querySelector('[data-sheet-stops]')!;
+  const pr = p.getBoundingClientRect();
+  const line = p.querySelector('.docs-compact > .docs-truth[data-line-two]') as HTMLElement;
+  const body = p.querySelector('.sheet-body') as HTMLElement;
+  const ref = line.querySelector('.docs-truth-ref') as HTMLElement | null;
+  return {
+    height: line.getBoundingClientRect().height, scroll: line.scrollWidth, client: line.clientWidth,
+    refWidth: ref === null ? 0 : ref.getBoundingClientRect().width, bodyPan: body.scrollWidth - body.clientWidth,
+    fact: line.querySelector(factSel) !== null,
+    parts: [...line.children].map((e) => ({ cls: e.className, left: e.getBoundingClientRect().left, right: e.getBoundingClientRect().right })),
+    panelLeft: pr.left, panelRight: pr.right,
+  };
+}, fact);
+
+for (const view of LINE_VIEWS.filter(compact)) {
+  describe(`line two on a phone in the wordy states (wave 93, review 4866 F2), ${named(view)}`, () => {
+    for (const s of WORDY) {
+      it(`${s.name}: line two wraps rather than clip, every control inside the panel, the branch readable, nothing panned`, async () => {
+        await withSession(view, async ({ page }) => {
+          await openDrawer(page, s.link === undefined ? refLink(page) : page.locator('.msg-assist a', { hasText: s.link.text }));
+          await page.waitForFunction(() => document.querySelector('[data-sheet-stops] .docs-compact > .docs-truth[data-line-two]') !== null, undefined, { timeout: 30_000 });
+          await page.evaluate(async () => { await document.fonts.ready; });
+          const two = await lineTwoOf(page, s.fact);
+          const m = await lineOne(page, SPEC);
+          console.log(`DRAWER-WORDY ${JSON.stringify({ view: named(view), state: s.name, frameTop: m.frameTop, lineTwoH: Math.round(two.height), refWidth: Math.round(two.refWidth), pan: two.bodyPan, scroll: two.scroll - two.client, parts: two.parts.map((x) => `${x.cls}:${Math.round(x.right - x.left)}`) })}`);
+          expect(two.fact, `${s.name}: its fact is on line two`).toBe(true);
+          expect(two.scroll, `${s.name}: line two does not scroll`).toBeLessThanOrEqual(two.client + 0.5);
+          expect(two.bodyPan, `${s.name}: the body is not panned sideways`).toBeLessThanOrEqual(0.5);
+          expect(two.refWidth, `${s.name}: the branch keeps a readable width`).toBeGreaterThanOrEqual(40);
+          for (const part of two.parts) {
+            expect(part.left, `${s.name}: ${part.cls} inside the panel`).toBeGreaterThanOrEqual(two.panelLeft - 0.5);
+            expect(part.right, `${s.name}: ${part.cls} inside the panel`).toBeLessThanOrEqual(two.panelRight + 0.5);
+          }
+          const copy = two.parts.find((x) => x.cls.split(' ').includes('docs-copy'));
+          expect(copy === undefined ? 0 : copy.right - copy.left, `${s.name}: copy on line two, a whole tap wide`).toBeGreaterThanOrEqual(TAP - 0.5);
+          for (const c of m.controls) expect(c.right, `${s.name}: ${c.name} inside the panel`).toBeLessThanOrEqual(m.panelRight + 0.5);
+          expect(m.frameTop, `${s.name}: the frame's top, the wordy states' ceiling`).toBeLessThanOrEqual(DRAWER_FRAME_TOP_WORDY_MAX);
+        }, { tree: s.tree, ...(s.link === undefined ? {} : { links: [s.link] }) });
       }, T);
     }
   });

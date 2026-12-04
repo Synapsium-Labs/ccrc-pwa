@@ -34,3 +34,11 @@ export const HEAD_MAX = 80;
  *  a coarse pointer: its copy and refresh are taps), and the compact head's gap is 8: 44 + 44 + 8 + 44 + 4 is 144, and 148 keeps the
  *  same margin. Measured before wave 93: 204 at 1280 and 900 (256 with Previous), 156 at 390 (208). */
 export const DRAWER_FRAME_TOP_MAX: Readonly<{ desk: number; phone: number }> = Object.freeze({ desk: 136, phone: 148 });
+
+/** The drawer's frame top on a phone in a state with more to say (review 4866, the coordinator's ruling on F2): a CEILING for those
+ *  states, not a target. Below 600 px line two wraps rather than clip when its parts do not fit, so a draft, a version page, a chip
+ *  that is not fresh and an asked ref that disagrees take further lines. Measured in Chrome at 320, 360 and 390, each state read fresh
+ *  but for its own fact: draft 206/188/188, version page 313/339/295, never fetched 188/188/188, failed fetch 201/188/188, an asked
+ *  ref that disagrees 260/242/242. The worst, the version page at 360, is 339; 343 keeps the same 4 px margin. The plain committed
+ *  state read fresh keeps `DRAWER_FRAME_TOP_MAX.phone`. */
+export const DRAWER_FRAME_TOP_WORDY_MAX = 343;

@@ -54,7 +54,8 @@ function visitOf(tree: DocsTreeOk | null, over: Partial<DocsVisit> = {}): DocsVi
 function readLeaf(tree: DocsTreeOk, url: string): FileSlot {
   const pin = pinFor(tree, pageAt(url));
   if (pin === null) throw new Error('fixture: nothing opens');
-  return { s: 'ok', pin, answer: { show: fileResponse('# A') } } as unknown as FileSlot;
+  if (pin.kind === 'draft' && pin.fp === null) throw new Error('fixture: a stat-pinned draft is read by range, not as a file');
+  return { s: 'ok', pin, answer: fileResponse('# A'), receivedAt: NOW };
 }
 
 /** The default view: origin/HEAD resolved, local and origin agree. */
@@ -69,7 +70,7 @@ const STAT = treeOk({ drafts: holder(), entries: [entry('specs', 'a.md', { draft
 const READ_AT = Date.UTC(2026, 10, 30, 11, 58, 0);
 
 const bar = (over: Partial<DrawerBar> = {}): DrawerBar => ({
-  previous: vi.fn(), stop: { at: 'rest', toggle: vi.fn() }, close: vi.fn(), compact: false, ...over,
+  previous: vi.fn(), previousFocus: false, stop: { at: 'rest', toggle: vi.fn() }, close: vi.fn(), compact: false, ...over,
 });
 const readerBar = (): ReaderBar => ({ title: 'Doc title', command: vi.fn(), progress: createReaderProgress() });
 
@@ -104,12 +105,22 @@ const head = (): HTMLElement => {
   return el;
 };
 
+/** The head's HTML with React's generated ids (`_r_0_`, from a counter the file's cases share) renumbered in the order they
+ *  first appear, so a snapshot holds whether its case runs alone or after others, and an id and its references still pair. */
+const stableIds = (html: string): string => {
+  const seen = new Map<string, string>();
+  return html.replace(/_r_[0-9a-z]+_/g, (id) => {
+    if (!seen.has(id)) seen.set(id, `rid-${seen.size + 1}`);
+    return seen.get(id)!;
+  });
+};
+
 describe('with no drawer: the head is the one it was before wave 93', () => {
   for (const f of FORMS) {
     it(`${f.name}`, async () => {
       atWidth(f.width);
       render(f.node());
-      await expect(head().outerHTML).toMatchFileSnapshot(`./__snapshots__/docs-head-page/${f.file}.html`);
+      await expect(stableIds(head().outerHTML)).toMatchFileSnapshot(`./__snapshots__/docs-head-page/${f.file}.html`);
       expect(document.querySelector('.docs-drawer-tail, .docs-drawer-previous, [data-line-two]')).toBeNull();
     });
   }
@@ -194,6 +205,52 @@ describe('in the drawer: line two leaves out what says nothing new; each is at t
     render(<DrawerBarContext value={bar()}>{FORMS[2]!.node()}</DrawerBarContext>);
     expect(document.querySelector('[data-line-two]')).toBeNull();
     expect(document.querySelector('.docs-truth .docs-truth-via')).not.toBeNull();
+  });
+
+  // Review 4866, the coordinator's ruling on F2: below 600 px a FRESH read's chip on line two is its refresh icon alone, named and
+  // titled by its words; the words stay in Page details' whole line. Not fresh, or at a desk, the chip keeps its words.
+  const FRESH = ((): DocsTreeOk => {
+    const t = treeOk({ entries: [entry('specs', 'a.md')] });
+    return { ...t, freshness: { ...t.freshness, stamp: { okAgeMs: 120_000, attemptAgeMs: 120_000, lastOutcome: 'ok', okCommit: t.ref.commit } } };
+  })();
+  const chips = (): { two: HTMLElement; whole: HTMLElement } => ({
+    two: document.querySelector<HTMLElement>('.docs-truth[data-line-two] .docs-fresh')!,
+    whole: document.querySelector<HTMLElement>('.docs-more-panel .docs-truth:not([data-line-two]) .docs-fresh')!,
+  });
+  it('below 600 px: a fresh read\'s chip on line two is its refresh icon, named and titled by its words; Page details keeps the words', () => {
+    atWidth(390);
+    const url = '/docs/demo/specs/a.md';
+    render(
+      <DrawerBarContext value={bar({ compact: true })}>
+        <DocsHead page={pageAt(url)} visit={visitOf(FRESH, { file: readLeaf(FRESH, url) })} tree={FRESH} />
+      </DrawerBarContext>,
+    );
+    const { two, whole } = chips();
+    const words = whole.textContent ?? '';
+    expect(words, 'the whole line says the age in words').toMatch(/^fetched .+ ago ↻$/);
+    expect(two.querySelector('svg'), 'line two draws the icon').not.toBeNull();
+    expect((two.textContent ?? '').trim(), 'and no words').toBe('');
+    expect(two.getAttribute('aria-label'), 'named by its words').toBe(words);
+    expect(two.getAttribute('title'), 'titled by its words').toBe(words);
+  });
+  it('below 600 px: a chip that is not fresh keeps its words on line two', () => {
+    atWidth(390);
+    render(<DrawerBarContext value={bar({ compact: true })}>{FORMS[5]!.node()}</DrawerBarContext>);
+    const { two } = chips();
+    expect(two.querySelector('svg')).toBeNull();
+    expect(two.textContent).toBe(DOCS_HEAD_TEXT.freshNever);
+  });
+  it('at a desk: a fresh read\'s chip on line two keeps its words', () => {
+    atWidth(1280);
+    const url = '/docs/demo/specs/a.md';
+    render(
+      <DrawerBarContext value={bar()}>
+        <DocsHead page={pageAt(url)} visit={visitOf(FRESH, { file: readLeaf(FRESH, url) })} tree={FRESH} />
+      </DrawerBarContext>,
+    );
+    const two = document.querySelector<HTMLElement>('.docs-truth[data-line-two] .docs-fresh')!;
+    expect(two.querySelector('svg')).toBeNull();
+    expect(two.textContent).toMatch(/^fetched .+ ago ↻$/);
   });
 
   for (const f of [FORMS[5]!, FORMS[6]!]) {

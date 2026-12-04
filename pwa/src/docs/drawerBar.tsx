@@ -14,7 +14,7 @@
 // back chevron, which goes up a level. Close is the design system's close at every width. None of the three ever folds.
 //
 // Ring L4 delivery: the context and three controls; the words are `docsDrawerWords.ts`'s.
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, type ReactNode, type Ref } from 'react';
 import { Button, CloseButton, Icon, type IconName } from '@overlord/ui';
 import { DRAWER_WORDS } from './docsDrawerWords';
 
@@ -22,6 +22,8 @@ import { DRAWER_WORDS } from './docsDrawerWords';
 export interface DrawerBar {
   /** One step back through the documents opened in this drawer; `null`: there is none to go back to. */
   readonly previous: (() => void) | null;
+  /** Previous was pressed with the focus on it and this is the page it stepped to: the Previous drawn here takes the focus. */
+  readonly previousFocus: boolean;
   /** The stop and its toggle; `null`: the window is too short for a rest stop, so the drawer is expanded and offers neither. */
   readonly stop: { readonly at: 'rest' | 'expanded'; readonly toggle: () => void } | null;
   /** Closes the drawer. */
@@ -40,17 +42,20 @@ export function useDrawerBar(): DrawerBar | null {
 
 /** A bar control's face: its word at a desk width; below 600 px its icon, with the word as name and title. Each face's class
  *  is a ternary of literal strings, one arm per kind, so the Button line-height scan reads every class this draws. */
-function BarButton(p: { readonly word: string; readonly icon: IconName; readonly compact: boolean; readonly kind: 'previous' | 'stop'; readonly onClick: () => void }): ReactNode {
+function BarButton(p: {
+  readonly word: string; readonly icon: IconName; readonly compact: boolean; readonly kind: 'previous' | 'stop'; readonly onClick: () => void;
+  readonly buttonRef?: Ref<HTMLButtonElement>;
+}): ReactNode {
   if (!p.compact) {
     return (
-      <Button variant="ghost" size="fit" className={p.kind === 'previous' ? 'docs-drawer-previous flex-none' : 'docs-drawer-stop flex-none'} onClick={p.onClick}>
+      <Button ref={p.buttonRef} variant="ghost" size="fit" className={p.kind === 'previous' ? 'docs-drawer-previous flex-none' : 'docs-drawer-stop flex-none'} onClick={p.onClick}>
         {p.word}
       </Button>
     );
   }
   return (
     <Button
-      variant="ghost" size="fit"
+      ref={p.buttonRef} variant="ghost" size="fit"
       className={p.kind === 'previous' ? 'docs-drawer-previous flex-none min-w-tap px-0' : 'docs-drawer-stop flex-none min-w-tap px-0'}
       aria-label={p.word} title={p.word} onClick={p.onClick}
     >
@@ -63,7 +68,17 @@ function BarButton(p: { readonly word: string; readonly icon: IconName; readonly
 export function DrawerBarLead(): ReactNode {
   const bar = useDrawerBar();
   if (bar === null || bar.previous === null) return null;
-  return <BarButton word={DRAWER_WORDS.previous} icon="undo-2" compact={bar.compact} kind="previous" onClick={bar.previous} />;
+  return <PreviousButton compact={bar.compact} focus={bar.previousFocus} onClick={bar.previous} />;
+}
+
+/** Previous itself. Pressed with the focus on it while history remains, it is drawn again for the page it stepped to (below
+ *  600 px the head is drawn anew for each page), and that Previous takes the focus as it mounts, so a keyboard keeps its place. */
+function PreviousButton(p: { readonly compact: boolean; readonly focus: boolean; readonly onClick: () => void }): ReactNode {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (p.focus && document.activeElement !== ref.current) ref.current?.focus();
+  }, [p.focus]);
+  return <BarButton buttonRef={ref} word={DRAWER_WORDS.previous} icon="undo-2" compact={p.compact} kind="previous" onClick={p.onClick} />;
 }
 
 /** Expand or Collapse, then Close, the row's last controls, drawn only in the drawer. Expand and Collapse are one button whose word

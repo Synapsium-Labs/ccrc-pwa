@@ -11,7 +11,7 @@
 //
 // Ring L4 delivery: a component that composes the Sheet, the adapter and the screen; the words are `docsDrawerWords.ts`'s, the list of
 // addresses is `docsDrawerHistory.ts`'s, and the sizing is `docsDrawer.css`'s.
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { Sheet, SHEET_REST_SHARE } from '@overlord/ui';
 import { DocsScreen } from '../screens/DocsScreen';
 import { keyboardInsetNow, useKeyboardInset } from '../lib/keyboard';
@@ -117,10 +117,19 @@ function Opening(p: {
   // first row (`drawerBar.tsx`). PREVIOUS (spec 2026-11-30, Waiting on you item 2; D-9236, whose residual this closes): one step
   // back through the documents opened in this drawer, in memory, never the browser's history, offered only when there is one.
   // When it leaves with the focus on it, the dialog's own focus scope moves the focus to the panel (measured), so it stays in the
-  // drawer.
+  // drawer. While there is history left, a Previous pressed with the focus on it keeps the focus (review 4866 F5): below 600 px
+  // the head is drawn again for the page it steps to, so the arrival it pressed for is kept, and the Previous drawn for that
+  // arrival takes the focus as it mounts (`DrawerBarLead`).
+  const [previousFocusAt, setPreviousFocusAt] = useState<number | null>(null);
   const restShown = restAllowed ? stop : 'expanded';
   const bar: DrawerBar = {
-    previous: dh.canGoBack ? () => { dh.goBack(); setArrival((n) => n + 1); } : null,
+    previous: dh.canGoBack ? () => {
+      const held = document.activeElement instanceof HTMLElement && document.activeElement.closest('.docs-drawer-previous') !== null;
+      dh.goBack();
+      setArrival(arrival + 1);
+      setPreviousFocusAt(held ? arrival + 1 : null);
+    } : null,
+    previousFocus: previousFocusAt === arrival,
     stop: restAllowed ? { at: restShown, toggle: () => { setStop(restShown === 'rest' ? 'expanded' : 'rest'); } } : null,
     close: p.onClose,
     compact,
@@ -148,7 +157,8 @@ function Opening(p: {
             bar: 'caller',
           }}
         >
-          <div className="docs-drawer" data-docs-drawer="">
+          {/* The rest stop's share of the window, the Sheet's own, so an open Page details is held to the body it can show (docsDrawer.css). */}
+          <div className="docs-drawer" data-docs-drawer="" style={{ '--docs-drawer-rest-share': String(SHEET_REST_SHARE) } as CSSProperties}>
             <DrawerBarContext value={bar}>
               {drawerBarHome(address) === 'drawer' && (
                 // An address the reader refuses draws no head, so the bar is a row of the drawer's own (`drawerBarHome`).

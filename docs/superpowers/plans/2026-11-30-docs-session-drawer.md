@@ -897,6 +897,12 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   provides its bar (Previous, Expand or Collapse, Close) through `DrawerBarContext`, the one way a head learns it is in the drawer,
   and each head form draws Previous first and Expand or Collapse and Close last in its first row; an address the reader refuses
   draws no head, so the drawer draws that row itself (`drawerBarHome`). This closes D-9236's residual: Previous is in the bar.
+  Because the bar is now inside the scrolling body, the head (or the drawer's own row) sticks to the body's top on the sheet's
+  ground in the drawer only, so line one stays on screen on every page whose body scrolls (fix round 2, review 4866 F1).
+  Residuals: with Page details open the head is held to the rest stop's body and scrolls itself, so on a short window the
+  panel's lower lines are reached by scrolling the head, a scroller inside the body's own; line two may scroll away under line
+  one; the spec's Figures 1 and 2 still draw the sheet's bar row and are not redrawn (§7.1's amendment says it holds where they
+  differ).
 - **D-9287** (wave 93) — the drawer drew the head's whole truth line under its row, most of it saying nothing new beside the
   branch and the commit. In the drawer only, line two draws the served branch, the short commit with its copy, the fresh chip, and
   whenever true: a draft's or a version's mark (with Back to latest), `committed (view=committed)`, "nothing opened", the via
@@ -910,7 +916,20 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   drawn or not: at a desk the handle (44), line one (44), the 4 px gap, line two at the dense line's 28 and the screen's gap (12)
   sum to 132, measured 132 at 900 and 1280, budget 136; on a phone line two is a whole tap tall (`--docs-line-h` is the tap floor
   under a coarse pointer, its copy and refresh being taps) and the compact head's gap is 8, so 44 + 44 + 8 + 44 + 4 sum to 144,
-  measured 144 at 320, 360 and 390, budget 148.
+  measured 144 at 320, 360 and 390, budget 148. Fix round 2 (review 4866 F2, the coordinator's ruling) states the budgets by
+  form: 136 at a desk, and 148 on a phone for the plain committed state read fresh, measured 144 at 320, 360 and 390 again.
+  That first phone measure held one row only because line two cut the branch to nothing. Below 600 px line two now wraps
+  when its parts do not fit: a sentence part wraps between its words, the commit and copy stay whole, and the branch gives way
+  to an ellipsis no narrower than 12ch. A fresh read's chip there is its refresh icon alone, named and titled by its words, so
+  the plain state keeps one row; its age in words is in Page details. A state with more to say takes further lines, under a
+  ceiling of 343 (`DRAWER_FRAME_TOP_WORDY_MAX`), the worst measured state plus 4. Residuals: at 390 px these states are
+  taller than their equivalents on `main` (156, except the version page's 263): by 32 for a draft, a version page or a chip
+  that is not fresh, and by 86 for an asked ref that disagrees. The note has the measured table; the coordinator's design-first
+  follow-up covers shorter marks for line two. With Page
+  details open, Copy commit and the fresh chip are each drawn twice, once on line two (the summary) and once in Page details'
+  whole line (the whole statement), and the second copy of each is a second Tab stop (review 4866 F6, accepted); the Docs page
+  outside the drawer keeps its whole truth line, though line two's rule would save words there too, a follow-up the
+  coordinator files if wanted.
 - **D-9288** (wave 93) — below 600 px the drawer's line one cannot hold Previous and Expand or Collapse in words beside the page's
   label (measured at 390: the label kept 53 px). There they draw an icon, each with its word as its accessible name and its title;
   at 600 px and wider the words stay. Three glyphs were vendored beside the set by its own script: `undo-2` for Previous (a step
@@ -924,7 +943,13 @@ and whose path `isDocsHref` accepts, and `null` otherwise. No user info, no othe
   never move. The order is `docsDrawerPolicy.ts`'s `drawerFold`; the head measures how many move, as the desk row measures its
   stages. The floor is a whole tap (`--tap-min`): the budgets file states no floor of its own for a name on a phone form, and the
   page's own one-bar check holds the title to "the title's tap width at least 44 px". The page's phone head is unchanged. The
-  title's measured widths at 320, 360 and 390 are in the wave's note.
+  title's measured widths at 320, 360 and 390 are in the wave's note. The give-way's probe (`useDrawerGiveWay`) watches the
+  fonts as `useRowStage` does (fix round 2), and stays a second probe beside it for now: its predicate is the title's or
+  label's width against a whole tap and its state a count of icons moved, where the desk row's predicate is the row's overflow
+  and its state a place in the stage list, so one hook for both must first take the predicate and the state as parameters.
+  Residuals: that second probe, whose merge is a follow-up the coordinator files; at 320 with Previous an icon (Contents)
+  lives in Page details, one tap further than on the page; Previous pressed with the focus on it keeps the focus while it is
+  still drawn (fix round 2, review 4866 F5), and when it leaves, the focus rests on the panel, as D-9236 measured.
 
 One departure from the plan's order is recorded where it happened, with no number, by the coordinator's ruling on the review
 of wave 2: Tasks 2.5 and 2.6 wrote their test files after the code, so those cases have no red of their own, and their mutation

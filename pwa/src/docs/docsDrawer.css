@@ -15,6 +15,10 @@
   min-inline-size: 0;
   /* §5.4: nothing done inside the drawer scrolls the session behind it. */
   overscroll-behavior: contain;
+  /* The rest stop's share of the window, which `DocsDrawer` sets on this element from the Sheet's own `SHEET_REST_SHARE`
+     (the one definition): declared here with no value of its own (`initial`), as `--docs-crumbs-n` is in docs.css, so the
+     stylesheet names every property it reads and holds no second copy of the number. */
+  --docs-drawer-rest-share: initial;
 }
 .docs-drawer > .docs-screen:has(.docs-reader) {
   display: flex;
@@ -41,19 +45,52 @@
 .docs-drawer > .docs-screen { padding-block-start: 0; }
 .docs-drawer .docs-drawer-tail { display: flex; flex: none; align-items: center; gap: var(--sp-1); margin-inline-start: auto; }
 .docs-drawer .docs-actions + .docs-drawer-tail { margin-inline-start: 0; }
-/* Line two under the phone's row (D-9287): one line at the dense line's height, as the desk's is (docs.css's `.docs-full > .docs-truth`).
-   Its parts keep their whole words; only the served ref gives way, to an ellipsis, and its title holds the whole name. What line two
-   leaves out is at the top of Page details. */
+/* LINE ONE STAYS ON SCREEN (review 4866 F1, the coordinator's ruling). On main the sheet's bar sat above the scrolling body; here the
+   bar is the head's first row, inside the body, so on every page the body scrolls (a listing, the index, the plain view, a failure, a
+   leaf with no reader) the head sticks to the body's top on the sheet's own ground, and the page scrolls under it. The screen is a
+   flex column here, as it already is around a reader (a sticky grid item is held to its own row, so it would never stick), and the
+   drawer's column does not shrink below its page, so the head's box spans the page it sticks over. An address the reader refuses
+   has the drawer's own row, which sticks the same way. With Page details open the head may be taller than the body: then it is held
+   to the rest stop's body (`--docs-drawer-rest-share`, the Sheet's own share, set by `DocsDrawer`) and scrolls itself, its first row
+   sticking inside it, so line one stays and every line of Page details can be reached. Line two may scroll away inside it. The Docs
+   page outside the drawer takes none of this. */
+.docs-drawer:not(:has(.docs-reader)) { flex-shrink: 0; }
+.docs-drawer > .docs-screen:not(:has(.docs-reader)) { display: flex; flex-direction: column; }
+.docs-drawer > .docs-screen > .docs-head,
+.docs-drawer > .docs-drawer-bar { position: sticky; inset-block-start: 0; z-index: 2; background: var(--bg-sheet); }
+.docs-drawer > .docs-screen > .docs-head:has(.docs-more-panel:not([hidden])) {
+  max-block-size: calc(var(--docs-drawer-rest-share) * 100dvh - var(--tap-min) - var(--safe-bottom, 0px));
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.docs-drawer > .docs-screen > .docs-head:has(.docs-more-panel:not([hidden])) > :first-child {
+  position: sticky; inset-block-start: 0; z-index: 1; background: var(--bg-sheet);
+}
+/* Line two under the phone's row (D-9287): at the dense line's height while its parts fit on one line, as the desk's is (docs.css's
+   `.docs-full > .docs-truth`). Truth before compactness (review 4866 F2, the coordinator's ruling): when they do not fit (a draft, a
+   version page, a stale or failed chip, an asked ref that disagrees) the line wraps to a further line, as the desk line does, so no
+   part is clipped and none is reached by panning sideways. A part that is a sentence (the chip, the ref's relation, how it was
+   served) wraps between its words when it is wider than the line (a failed fetch's chip is 740 px, measured); the commit and copy
+   stay whole; only the served ref gives way, to an ellipsis, never below a readable width, and its title holds the whole name. The
+   line keeps `pre` for the separators between its parts, which are its own text. What line two leaves out is in Page details. */
 .docs-drawer .docs-compact > .docs-truth[data-line-two] {
-  display: flex; flex-wrap: nowrap; align-items: center; min-height: var(--docs-line-h); white-space: pre;
+  display: flex; flex-wrap: wrap; align-items: center; min-height: var(--docs-line-h); white-space: pre;
 }
 .docs-drawer .docs-compact > .docs-truth[data-line-two] > * { flex: none; }
-.docs-drawer .docs-compact > .docs-truth[data-line-two] > .docs-truth-ref { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.docs-drawer .docs-compact > .docs-truth[data-line-two] > :not(.docs-truth-ref, .docs-truth-commit, .docs-copy, :has(> svg)) {
+  flex: 0 1 auto; min-width: 0; white-space: normal;
+}
+/* The ref's basis is its readable floor, and it grows to its whole name where the line has room: a wrapping line breaks by its
+   parts' bases, so a basis of the whole name would push the plain committed state onto a second line it did not need. */
+.docs-drawer .docs-compact > .docs-truth[data-line-two] > .docs-truth-ref {
+  flex: 1 1 min(12ch, 100%); max-width: max-content; min-width: min(12ch, 100%);
+  overflow: hidden; text-overflow: ellipsis; white-space: pre;
+}
 .docs-drawer .docs-compact > .docs-truth[data-line-two] .docs-fresh,
 .docs-drawer .docs-compact > .docs-truth[data-line-two] .docs-copy { min-height: var(--docs-line-h); }
 .docs-drawer .docs-compact > .docs-truth[data-line-two] .docs-copy { margin-inline-start: 1ch; }
-/* Below 600 px copy is its icon (D-9288): a whole tap, the icon centred. */
-.docs-drawer .docs-copy:has(> svg) { min-width: var(--tap-min); padding-inline: 0; }
+/* Below 600 px copy is its icon (D-9288), and so is a fresh read's refresh (review 4866, F2's ruling): each a whole tap, the icon
+   centred. */
+.docs-drawer :is(.docs-copy, .docs-fresh):has(> svg) { min-width: var(--tap-min); padding-inline: 0; }
 /* The phone's give-way (D-9288): the icons that left the row, at the top of Page details in the row's order, each a whole tap as it
    was on the row. */
 .docs-drawer .docs-moved-icons > .docs-action { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap-min); min-height: var(--tap-min); }

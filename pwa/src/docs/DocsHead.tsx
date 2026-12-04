@@ -572,10 +572,20 @@ function CopyCommit(p: { readonly commit: string }): ReactNode {
 }
 
 /** The freshness chip: a `<button>` whose tap is one manual refresh, disabled while one runs; static text when the
- *  repository has no origin. */
-function FreshChip(p: { readonly chip: ReturnType<typeof freshnessChip>; readonly onRefresh: () => void }): ReactNode {
+ *  repository has no origin. `icon` (decided by `TruthLine`: a fresh read on the session drawer's line two below 600 px; review 4866,
+ *  the coordinator's ruling on F2): the chip is its refresh icon alone, named and titled by the words it shows elsewhere, its age
+ *  included; the age in words stays in Page details' whole line. Every other state keeps its words there too: a fresh read's age is
+ *  not one of the facts the reader promises on its face, and stale, failed, draft, version and not-the-default are. */
+function FreshChip(p: { readonly chip: ReturnType<typeof freshnessChip>; readonly onRefresh: () => void; readonly icon: boolean }): ReactNode {
   const { chip } = p;
   if (chip.state === 'none') return <span className="docs-fresh" data-state="none">{chip.text}</span>;
+  if (p.icon) {
+    return (
+      <button type="button" className="docs-fresh" data-state="ok" onClick={p.onRefresh} aria-label={chip.text} title={chip.text}>
+        <Icon name="refresh-cw" size={16} />
+      </button>
+    );
+  }
   return (
     <button type="button" className="docs-fresh" data-state={chip.state} disabled={chip.state === 'fetching'} onClick={p.onRefresh}>
       {chip.text}
@@ -596,12 +606,16 @@ function TruthLine(p: {
   /** An outside folder's page (X2 P2.4): no ref, commit or freshness, only "Not in a repository" and the file's time. */
   readonly folder: { readonly mtimeNs: string | null };
 }): ReactNode {
+  const phone = useDrawerBar()?.compact === true;
   if ('folder' in p) return <p className="docs-truth" data-truth="folder">{folderTruthLine(p.folder.mtimeNs)}</p>;
   const { page, visit, tree } = p;
   const ref = tree.ref;
   const keep = (source: DrawerTruthFacts['source']): DrawerLineTwo | null =>
     p.lineTwo === true ? drawerLineTwo({ via: ref.via, relation: ref.relation, source }) : null;
   let show = keep(null);
+  const chip = freshnessChip(tree, p.receivedAt, visit.freshness, p.now);
+  // The one decision of the chip's face (FreshChip's `icon`): a fresh read, on the session drawer's line two below 600 px.
+  const freshIcon = phone && p.lineTwo === true && chip.state === 'ok';
   const withRelation = ref.via === 'local' || ref.via === 'origin' || ref.via === 'qualified';
   const c = ref.counterpart;
   // ccd counts from the SERVED side (`ahead`: the served ref's lead over the counterpart), but the sentences speak of
@@ -667,8 +681,11 @@ function TruthLine(p: {
       )}
       {ref.tried[0]?.result === 'dangling' && <>{SEP}<span className="docs-truth-dangling">{DOCS_HEAD_TEXT.danglingHead}</span></>}
       {leaf}
-      {SEP}
-      <FreshChip chip={freshnessChip(tree, p.receivedAt, visit.freshness, p.now)} onRefresh={visit.refreshManual} />
+      {/* Where the chip is the refresh icon (FreshChip's `icon`), it follows copy's icon with no separator: two icons side by side,
+          each a whole tap, so the plain state's line two holds one row at 320 px (measured: the separator is 21.6 px of a 272 px
+          line that was 10.4 px over). */}
+      {!freshIcon && SEP}
+      <FreshChip chip={chip} onRefresh={visit.refreshManual} icon={freshIcon} />
       {p.openInBrowser !== undefined && p.openInBrowser !== null && (
         <>{SEP}<OpenInBrowserAction href={p.openInBrowser.href} anchorRef={p.openInBrowser.anchorRef} /></>
       )}
@@ -1494,7 +1511,9 @@ interface MovedGithub {
  *  panel's words (`GithubAction`), before the sentence, Print and the Layout row, so the link is one tap from Page details and the
  *  next Tab from it. Print and the Layout row (the same controls, under the same drawn rules as the compact panel's), then the
  *  page's comments, then its artifacts. It is the panel `PhoneHead` draws, minus the crumbs and the truth line the desk shows
- *  anyway; docs.css's `.docs-full` row rules leave its own action list stacked. */
+ *  anyway; docs.css's `.docs-full` row rules leave its own action list stacked. In the drawer (wave 93, D-9287) the panel opens with
+ *  the whole truth line instead, line two being its summary, so there the truth line's controls (Copy commit, the fresh chip) come
+ *  before View on GitHub and the next Tab from Page details is the first of them. */
 function DeskPageDetails(p: {
   readonly toggle: PageDetailsToggle; readonly page: Leaf; readonly file: DocsVisit['file']; readonly body: ExportBody | null;
   readonly place: string | null;
@@ -1920,7 +1939,9 @@ function PhoneIcon(p: {
 /** The drawer's phone give-way (D-9288): how many of the row's own icons move into Page details so that the title or the label keeps
  *  a whole tap (`--tap-min`, the floor the page's own one-bar check holds the title to). 0 off the drawer, and with no ResizeObserver
  *  (jsdom). Measured as the desk row's stages are (`useRowStage`): from 0 up, each try rendered synchronously, whenever the row's
- *  width changes or a part joins or leaves it (Previous, the swap to the one bar), never for the give-way's own moves. */
+ *  width changes, a part joins or leaves it (Previous, the swap to the one bar), or a late font loads, never for the give-way's own
+ *  moves. A second probe beside `useRowStage` for now (D-9288 says why: its predicate is the name's width against a whole tap and its
+ *  state a count, where the desk row's is a stage list against the row's overflow); one hook for both is a follow-up. */
 function useDrawerGiveWay(ref: RefObject<HTMLDivElement | null>, active: boolean, count: number): number {
   const [moved, setMoved] = useState(0);
   useLayoutEffect(() => {
@@ -1950,7 +1971,26 @@ function useDrawerGiveWay(ref: RefObject<HTMLDivElement | null>, active: boolean
     });
     resized.observe(row);
     changed.observe(row, { childList: true });
-    return () => { resized.disconnect(); changed.disconnect(); };
+    // A late font changes the name's width without changing the row's, as it does for the desk row (`useRowStage`).
+    let live = true;
+    const watched = new WeakSet<FontFace>();
+    const watch = (face: FontFace): void => {
+      if ((face.status !== 'unloaded' && face.status !== 'loading') || watched.has(face)) return;
+      watched.add(face);
+      void face.loaded.then(() => { if (live) probe(); }, () => undefined);
+    };
+    const fonts = typeof document === 'undefined' ? undefined : document.fonts;
+    const onLoading = (): void => { fonts?.forEach?.(watch); };
+    fonts?.forEach?.(watch);
+    fonts?.addEventListener?.('loading', onLoading);
+    fonts?.addEventListener?.('loadingdone', probe);
+    return () => {
+      live = false;
+      resized.disconnect();
+      changed.disconnect();
+      fonts?.removeEventListener?.('loading', onLoading);
+      fonts?.removeEventListener?.('loadingdone', probe);
+    };
   }, [ref, active, count]);
   return active ? moved : 0;
 }
