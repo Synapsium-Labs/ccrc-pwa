@@ -1,0 +1,150 @@
+// The name pool's checks on arrival (delegated rulings design 2026-12-02 section 4.2; plan `2026-12-04-dr-name-pool.md` Task 4):
+// the body, the refusals, then each name's shape, the duplicate check and the private-name check in three readings, failing
+// closed; and which stored names the face door serves (C13). Pure: no fixture home. The private names here are fixtures built
+// under a test key; no real one is named, the repository is public.
+import { describe, it, expect } from 'vitest';
+import { listNames } from '../../shared/faceNames.js';
+import { CANARY, PRIVATE_NAME_SALT, entryOf, type NameList } from '../../shared/private-names.mjs';
+import { NAME_POOL_HOUR_MS, poolNameKey } from '../../shared/namePool.js';
+import {
+  namePoolArrival, namePoolBody, namePoolServed, poolNameCheck, type NamePoolArrivalFacts, type PoolListRead,
+} from '../src/face/namePool.js';
+
+const KEY = 'k'.repeat(32);
+/** An uploaded list carrying "Zz-Alpha" as an exact name: "Zz Alpha" alone misses it, so only the second reading catches it. */
+const LIST: NameList = { key: KEY, entries: [entryOf(CANARY, 'part', KEY), entryOf('Zz-Alpha', 'exact', KEY)] };
+/** A built-in fixture, under the public salt as the committed names are: "Zz-Bravo". */
+const BUILT_IN = [entryOf('Zz-Bravo', 'exact', PRIVATE_NAME_SALT)];
+const T0 = 1_800_000_000_000;
+
+const facts = (over: Partial<NamePoolArrivalFacts> = {}): NamePoolArrivalFacts => ({
+  ask: { askId: 7, character: 'dark-lord', askedAt: T0 - 60_000, endedAt: null },
+  lastAnsweredAt: null, held: new Set(), list: { state: 'list', list: LIST, generation: 3 }, builtIn: BUILT_IN, now: T0, ...over,
+});
+const batch = (names: { name: unknown; title: unknown }[], over: Record<string, unknown> = {}) => {
+  const b = namePoolBody({ askId: 7, character: 'dark-lord', names, ...over });
+  if (b.kind !== 'batch') throw new Error(`not a batch: ${b.error}`);
+  return b;
+};
+const n = (name: string, title = 'the Calm') => ({ name, title });
+
+describe('namePoolBody: the door\'s body', () => {
+  it('takes an ask id, a character and a list of names', () => {
+    expect(namePoolBody({ askId: 7, character: 'orb', names: [n('Lumen')] }))
+      .toEqual({ kind: 'batch', askId: 7, character: 'orb', names: [n('Lumen')] });
+  });
+
+  it('refuses anything else as bad-request', () => {
+    for (const b of [null, 7, [], { askId: '7', character: 'orb', names: [] }, { askId: 7, character: 'imp', names: [] },
+      { askId: 7, character: 'orb' }, { askId: 0, character: 'orb', names: [] }, { askId: 7.5, character: 'orb', names: [] }]) {
+      expect(namePoolBody(b), JSON.stringify(b)).toEqual({ kind: 'refused', error: 'bad-request' });
+    }
+  });
+});
+
+describe('namePoolArrival: the refusals', () => {
+  it('not-asked: no such ask, an ended one, or a body naming another character than the ask\'s (C12)', () => {
+    expect(namePoolArrival(batch([n('Skarvane')]), facts({ ask: null }))).toEqual({ kind: 'refused', error: 'not-asked' });
+    expect(namePoolArrival(batch([n('Skarvane')]), facts({ ask: { askId: 7, character: 'dark-lord', askedAt: T0, endedAt: T0 } })))
+      .toEqual({ kind: 'refused', error: 'not-asked' });
+    expect(namePoolArrival(batch([n('Skarvane')], { character: 'orb' }), facts())).toEqual({ kind: 'refused', error: 'not-asked' });
+    expect(namePoolArrival(batch([n('Skarvane')], { askId: 8 }), facts())).toEqual({ kind: 'refused', error: 'not-asked' });
+  });
+
+  it('too-many: an eleventh name', () => {
+    const eleven = Array.from({ length: 11 }, (_, i) => n(`Skar${'v'.repeat(i + 1)}ane`));
+    expect(namePoolArrival(batch(eleven), facts())).toEqual({ kind: 'refused', error: 'too-many' });
+    expect(namePoolArrival(batch(eleven.slice(0, 10)), facts()).kind).toBe('store');
+  });
+
+  it('pool-ceiling: a batch answered for this character within the hour', () => {
+    expect(namePoolArrival(batch([n('Skarvane')]), facts({ lastAnsweredAt: T0 - NAME_POOL_HOUR_MS + 1 })))
+      .toEqual({ kind: 'refused', error: 'pool-ceiling' });
+    expect(namePoolArrival(batch([n('Skarvane')]), facts({ lastAnsweredAt: T0 - NAME_POOL_HOUR_MS })).kind).toBe('store');
+  });
+});
+
+describe('namePoolArrival: each name, in order', () => {
+  it('stores the names that pass, with their key and the list\'s generation, and counts the dropped', () => {
+    const r = namePoolArrival(batch([n('Skarvane'), n('Sk<arvane'), n(`Sk${String.fromCodePoint(0x430)}rvane`)]), facts());
+    expect(r).toEqual({
+      kind: 'store', askId: 7, character: 'dark-lord', generation: 3, dropped: 2, why: null,
+      rows: [{ name: 'Skarvane', title: 'the Calm', joined: 'Skarvane the Calm', folded: 'skarvane the calm' }],
+    });
+  });
+
+  it('the private-name check reads three readings: "Zz Alpha" and "Zz\'Alpha" hit where "Zz-Alpha" is', () => {
+    const r = namePoolArrival(batch([n('Zz Alpha'), n("Zz'Alpha"), n('Zz-Alpha'), n('Skarvane')]), facts());
+    expect(r).toMatchObject({ kind: 'store', dropped: 3, why: null, rows: [{ joined: 'Skarvane the Calm' }] });
+  });
+
+  it('a planted private name never enters the pool', () => {
+    const r = namePoolArrival(batch([n('Zz-Alpha', 'of the Long Ledger')]), facts());
+    expect(r).toMatchObject({ kind: 'store', rows: [], dropped: 1 });
+  });
+
+  it('the built-in names are checked always, the uploaded list too', () => {
+    const r = namePoolArrival(batch([n('Zz Bravo'), n('Skarvane')]), facts());
+    expect(r).toMatchObject({ kind: 'store', rows: [{ joined: 'Skarvane the Calm' }], dropped: 1 });
+  });
+
+  it('with no list ever uploaded the built-in names alone are checked, the batch is stored, and its generation is 0', () => {
+    const r = namePoolArrival(batch([n('Zz Bravo'), n('Zz Alpha'), n('Skarvane')]), facts({ list: { state: 'none' } }));
+    expect(r).toMatchObject({ kind: 'store', generation: 0, dropped: 1, why: null });
+    expect(r.kind === 'store' && r.rows.map((x) => x.joined)).toEqual(['Zz Alpha the Calm', 'Skarvane the Calm']);
+  });
+
+  it('an unreadable list stores no name at all and records list-unreadable', () => {
+    const r = namePoolArrival(batch([n('Skarvane'), n('Kelvane')]), facts({ list: { state: 'unreadable' } }));
+    expect(r).toEqual({ kind: 'store', askId: 7, character: 'dark-lord', generation: 0, rows: [], dropped: 2, why: 'list-unreadable' });
+  });
+
+  it('a throwing check stores no name at all and records check-threw', () => {
+    const bad: PoolListRead = { state: 'list', list: { key: 'short', entries: LIST.entries }, generation: 3 };
+    const r = namePoolArrival(batch([n('Skarvane'), n('Kelvane')]), facts({ list: bad }));
+    expect(r).toEqual({ kind: 'store', askId: 7, character: 'dark-lord', generation: 3, rows: [], dropped: 2, why: 'check-threw' });
+  });
+
+  it('a repeat is dropped: a name the pool has held (used or not), a list name, or one earlier in the batch', () => {
+    const held = new Set([poolNameKey('Kelvane the Calm')]);
+    const listed = listNames('dark-lord')[0]!; // "Skarvex the Unrebased"
+    const r = namePoolArrival(batch([n('KELVANE'), n('Skarvex', 'the Unrebased'), n('Ondane'), n('ondane'), n('Brisk')]),
+      facts({ held }));
+    expect(listed).toBe('Skarvex the Unrebased');
+    expect(r).toMatchObject({ kind: 'store', dropped: 3 });
+    expect(r.kind === 'store' && r.rows.map((x) => x.joined)).toEqual(['Ondane the Calm', 'Brisk the Calm']);
+  });
+
+  it('a name the other character\'s list holds is not a repeat for this one', () => {
+    const orbName = listNames('orb')[0]!; // "Lumirel the Softly Shining"
+    const [name, ...rest] = orbName.split(' ');
+    const r = namePoolArrival(batch([n(name!, rest.join(' '))]), facts());
+    expect(r).toMatchObject({ kind: 'store', dropped: 0 });
+  });
+});
+
+describe('poolNameCheck', () => {
+  it('answers clear, hit, list-unreadable or check-threw', () => {
+    expect(poolNameCheck(['Skarvane'], { state: 'list', list: LIST, generation: 1 }, BUILT_IN)).toBe('clear');
+    expect(poolNameCheck(['Skarvane', 'Zz-Alpha'], { state: 'list', list: LIST, generation: 1 }, BUILT_IN)).toBe('hit');
+    expect(poolNameCheck(['Zz-Bravo'], { state: 'none' }, BUILT_IN)).toBe('hit');
+    expect(poolNameCheck(['Skarvane'], { state: 'unreadable' }, BUILT_IN)).toBe('list-unreadable');
+    expect(poolNameCheck(['Skarvane'], { state: 'list', list: { key: KEY, entries: [] }, generation: 1 }, BUILT_IN)).toBe('check-threw');
+  });
+});
+
+describe('namePoolServed: only names checked under the list in force (C13; Q6)', () => {
+  const rows = [
+    { id: 1, joined: 'Skarvane the Calm', listGeneration: 0 },
+    { id: 2, joined: 'Kelvane the Calm', listGeneration: 3 },
+    { id: 3, joined: 'Ondane the Calm', listGeneration: 2 },
+  ];
+  it('serves the rows of the current generation, 0 when no list was ever uploaded', () => {
+    expect(namePoolServed(rows, { state: 'list', list: LIST, generation: 3 })).toEqual([{ id: 2, name: 'Kelvane the Calm' }]);
+    expect(namePoolServed(rows, { state: 'none' })).toEqual([{ id: 1, name: 'Skarvane the Calm' }]);
+  });
+
+  it('serves nothing while the list is unreadable', () => {
+    expect(namePoolServed(rows, { state: 'unreadable' })).toEqual([]);
+  });
+});
