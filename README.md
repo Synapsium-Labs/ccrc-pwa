@@ -1138,8 +1138,8 @@ file, both during the handoff, or neither), whether that file's retirement is re
 counts. Live opens a confirm sheet from the server's 409, naming the fleet node, how fresh its measurement is and both
 capabilities, and **Set Live** re-sends the write with the server's key; a stored Live for another node, or a database and
 journal that disagree, offers **Confirm Live again**. Off stays disabled until the file's retirement is recorded, and
-the section offers **Pause all cleanup**, which stops child reclamation, archived-workspace expiry, the dead-coordinator
-lane and this collector; Resume stays on `/runs`. A server without the route shows "Not available on this server."
+Automation's **Cleanup pause** card offers **Pause all cleanup**, which stops child reclamation, archived-workspace
+expiry, the dead-coordinator lane and this collector; Resume stays on `/runs`. A server without the route shows "Not available on this server."
 In remote mode the foot of the fleet screen always
 carries `BuildLine`: `fleet <version> · server <version>`, read from the node inventory. A side reads
 `unversioned (<sha>)` for a stamp with no tag and adds `dirty` for a dirty tree; it is amber unless the side
@@ -3775,7 +3775,7 @@ The PWA is one installable page with a handful of **places**, each with its own 
 
 **Sign-in comes first for many controls below.** A control that takes the step-up or needs a signed-in operator works
 only on a box with the session gate armed ("The session gate: `CCRC_AUTH`", above); on the default, with the gate off,
-it is refused and does nothing: `auth-off`, or `sign-in-unarmed` for a switch set Live.
+it is refused and does nothing: `auth-off`, or `sign-in-unarmed` for a switch set Live or turned on.
 
 `/` is not a place of its own: it opens the Throne Room while an Overlord is designated and not switched off, and the
 Fleet otherwise. **Search** (the command palette) goes to any place, section or session by name.
@@ -5531,8 +5531,8 @@ If Settings reports the generation journal malformed after the server stopped mi
 The lane stays live from step 2 to step 4, so the change of source alone clears nothing. After the retirement, a
 re-created file is reported and ignored. **Off is refused before the retirement** (`409 marker-still-controls`):
 while the file still controls the lane, an older build that a rollback returns to would honour it, so Settings cannot
-turn the collector off, and the section offers **Pause all cleanup** instead. Live is refused while sign-in is dark
-(`403 sign-in-unarmed`). After an update, a stored Live arms again only once the same fleet node is measured on the
+turn the collector off, and Automation's **Cleanup pause** card offers **Pause all cleanup** instead. Live is
+refused while sign-in is dark (`403 sign-in-unarmed`). After an update, a stored Live arms again only once the same fleet node is measured on the
 new connection. An Off accepted after an act's `ws-collect` was handed to ccd does not stop that act; the choice
 applies from the collector's next check.
 
