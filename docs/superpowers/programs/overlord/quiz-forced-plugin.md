@@ -1,0 +1,132 @@
+# The quiz never places a week on a lane whose plugins it cannot switch off
+
+Overlord wave 324 (run 4937). The unattended replay quiz (`deploy/history-quiz-unattended.mjs`) learns from step 0b's own
+result that a lane cannot switch a plugin off, sets that lane aside, and places the week again on another lane in the same
+week, without spending an attempt. One PR.
+
+## 1. The cause, as measured
+
+Measured read-only on 2026-12-04 from the fleet box's quiz state (the state file, its journal and the second attempt's step 0b
+folder of 2026-W49).
+
+- 2026-W49's second attempt (`2026-W49.a2`) was placed on a different lane from its first, as its week-account record shows.
+- Every step 0b arm run on that lane was given the plugins-off map as its settings: `enabledPlugins: {<one plugin>: false}`.
+  The map was passed (`map_passed: true`) and refused nothing (`map_refused: []`).
+- Yet every arm run's init event still listed that plugin as loaded. `checks.plugins.loaded` holds one `other` entry on each of
+  the seven runs, and its source is the very key the map set to false. The plugins check failed.
+- The cause: that lane's Claude Code config folder holds the organisation's remote managed settings, which set the same
+  plugin to true. Managed settings outrank `--settings`, so no run on that lane can switch the plugin off.
+- The lane works for ordinary work, but it can never pass step 0b.
+- The skill check failed too. That is the known restricted-mode case (Q26). Because plugins failed as well, the skill was not
+  the only failure, so no B2 fallback probe ran (`fallbackProbeDueOf`) and no fallback round was due.
+- The runner closed the week `failed` on `pilot-failed`. That was attempt 2 of 2 (`ATTEMPTS_MAX`), so as things stand
+  2026-W49 is lost, and 2026-W50 can fail the same way on any tick whose admission picks that lane.
+
+## 2. The rule: (b), learned from the result
+
+The rule uses option (b) alone. The runner learns the fact from step 0b's own result. Admission reads no Claude Code file.
+
+Why not (a): a pre-filter would be a second reader of Claude Code's on-disk layout, and it would predict instead of measure.
+It would have to know which settings files Claude Code honours, and their precedence: the remote managed file, the local
+managed file, policy locations and any later source. Each build can change that list. Step 0b already measures the one fact
+that matters: whether a plugin the map switched off still loaded. One owner per fact, so the fact comes from the result. The
+price of (b) is one failed step 0b per lane, and the re-placement (§3) makes that price tokens only, never the week.
+
+**The fact (pure, `deploy/history-quiz-pilot.mjs`, beside B3's map):** `forcedPluginsOf(result)` returns the sources that a
+step 0b result's plugins-off map set to false (`plugins_off.off[source] === false`) and that some run made with the map still
+reported loaded (a source among `checks.plugins.loaded[i].refused[].source`). It returns them sorted, without repeats. A
+result that is not this shape gives `null`, which means unmeasured and never "none". A passed result gives `[]`. The B3 map
+owns the vocabulary of "switched off", and the forced list is its counterpart.
+
+**The record (state file, new optional field `lanes_unfit`, written only by the runner):**
+`lanes_unfit[<account>] = { build, sources, week, out, at_ms }`, where `build` is the Claude Code `--version` line from the
+result's own `batches`. A lane is recorded only when every one of these holds:
+
+- the week's closed word is `pilot-failed`;
+- the week's own directory holds a step 0b result (`quiz/step0b/restricted.json` or `fallback.json`, the files the driver
+  writes there) that failed, with a non-empty forced list;
+- the result's `account` equals the week's recorded account (the week-account record, read through `weekAccountOf`).
+
+Anything unreadable records nothing, and the week stays closed as it does today.
+
+**Admission (`weekAccountInputsOf`):** while a lane's record stands, that lane is not a candidate. It stays in the candidate
+list as `{room: false, word: 'plugins-forced'}`, so `weekAccountChoiceOf`, `roomOrderOf` and the `no-room` detail are
+unchanged. With every lane set aside, the tick waits `no-room` and names `plugins-forced` at each position. The setup act is
+not touched: it runs once, has run, and spawns no step 0b.
+
+**When a record lapses ("until the build or the lane changes"):**
+
+- **Build:** a record lapses when the Claude Code build measured now differs from the record's `build`. The build is measured
+  only for a lane that has a standing record, with the `--version` spawn the key measure already uses (`admitAccount` plus
+  `measureClaudeVersion`, which spends nothing). An unmeasured build keeps the record standing. That is the safe direction:
+  setting a lane aside costs nothing while another lane has room.
+- **Lane:** under (b) nothing reads the lane's files, so a lane change cannot be observed directly. The stand-in is age: a
+  record lapses `UNFIT_TTL_MS` (7 days) after `at_ms`. The lane then gets one more step 0b, which records it again if the
+  plugin is still forced. That costs at most one failed pilot per lane per week, and nothing more. **Ruling wanted (A):** is
+  7 days right, or should only a new build re-admit the lane?
+
+## 3. A forced-plugin failure spends no attempt: the week re-places in the same week
+
+When the lane is recorded (§2), the week does not stay closed. The runner moves the row to a fresh **placement** directory of
+the same attempt, `<attempt dir>.p<n>`, with n from 2 to `PLACEMENTS_MAX + 1`, and re-opens it `running`:
+
+- `attempts` and `pilots` are unchanged, so `reopenOf`'s attempt count and key count are untouched. The pilot key of a
+  re-placement is the same key, on another lane. Not counting it is the point.
+- The moved-off directory is kept on the row's new `placements` list: `{ out, account, word, sources, build }`.
+- The new directory has no week-account record, so the week counts as having spawned nothing, and `weekAccountChoiceOf`
+  chooses among the lanes still admitted. The lane just recorded is not one of them.
+- `start_mode` carries over. The prune and `weekOfDirName` learn the `.p<n>` suffix, and `ATTEMPT_DIR_RE` becomes
+  `<week>(.a<k>)?(.p<n>)?`.
+- `PLACEMENTS_MAX = 3` bounds the extra spend. Each placement spends at most one more pilot allowance (1.0M, the driver's
+  `PILOT_ALLOWANCE`) and none of `--budget`, since no arm spawned. So an attempt's step 0b spend is at most 4 allowances
+  instead of 1, and a lane is never placed twice while its record stands.
+
+**Rule 2 for arms** ("a week's account is fixed once it has spawned"): every directory keeps the one account it records.
+Nothing moves a directory's account, and the driver's `account-moved` refusal still guards each directory. A re-placement
+happens only when the closed directory **planned no arm batch** (`readArmManifests` finds none). A throw from that reader
+counts as "planned", and the week stays closed. Only step 0b spawned on the set-aside lane. Arms can only be planned after a
+passed step 0b, so a week's arms always run on one account in one directory. A week whose arms ran and whose re-probe on a
+new build then failed on a forced plugin still records the lane, but stays closed, as today.
+
+**Where it runs:** at the start of every tick, before `reopenWeek`, so a week already closed this way (2026-W49) is re-placed
+by the first tick of the build that carries this change, if that tick falls inside the week. It also runs right after an
+`arms` stop that closed the week. That tick then ends after it saves the state, so the notice is the tick's last word, and
+the next tick (at most six hours later) runs the new placement. **Ruling wanted (B):** should the same tick instead go
+straight on to the new placement's step 0b? That saves up to six hours, but the last word then belongs to whatever that
+placement's act says, and the notice is lost from the card.
+
+## 4. The notice
+
+The re-placing tick ends `outcome: 'ok'`, `act: 'arms'`, with the new word `lane-plugins-forced`, posted like every tick. An
+ok tick with a word mails no one (`quizStatusMailOf`), and the operator has nothing to do, so it stays a line on the Shadow
+lanes card. Its detail, within the post's 200-character bound, reads:
+
+`<lane> keeps <plugin> on through managed settings the quiz cannot override: the lane is set aside and the week moved to another lane; nothing to do`
+
+The journal gets one line with the week, the placement, the lane, the sources and the build. The server's words are
+unchanged, because no blocked word was added. The word joins `OWN_WORDS`.
+
+## 5. Tests, red first, each pinned by a mutation
+
+Fixtures only: `lane-a`, `lane-b`, `plugin-a@market-a`, on a mkTmp HOME with the fake driver, whose `writes` puts the step 0b
+result and the week-account record in place.
+
+| # | Case | Mutation that must turn it red |
+|---|---|---|
+| T1 | `forcedPluginsOf`: a source that is off in the map and still loaded is forced; off and not loaded is not; loaded but not in the map is not (that is the B3 refused case); a passed result gives `[]`; a damaged shape gives `null` | drop the `off[s] === false` test; return `[]` for a damaged shape |
+| T2 | the forced-plugin result: a week on lane-a fails `pilot-failed` with plugin-a@market-a forced, so `lanes_unfit['lane-a']` is recorded with the build and the sources | no record written |
+| T3 | the re-placement: the same week moves to `<week>.p2`, `running`, with attempts and pilots unchanged and `placements` holding the old directory; the next tick runs arms on lane-b | close the week instead; count the placement as an attempt |
+| T4 | the exclusion: with lane-a recorded, a new week chooses lane-b even when lane-a is `previous` or has the lowest `seven`; with only lane-a eligible, the tick waits `no-room` naming `plugins-forced` | drop the admission filter |
+| T5 | an unreadable reading: an unreadable or foreign step 0b result, a result whose account is not the week's, or an arm batch present (or its reader throwing) records nothing and re-places nothing; the week stays closed | let an unreadable result read as forced; ignore the account check |
+| T6 | a lane that passes: a passed step 0b on lane-b records nothing, and lane-b stays admitted | record on any `pilot-failed` |
+| T7 | the record lapses: on a new build (fake `--version`), or after `UNFIT_TTL_MS`, lane-a is admitted again; an unmeasured build keeps it set aside | invert the build comparison; drop the age bound |
+| T8 | the bound: after `PLACEMENTS_MAX` placements the week stays closed | drop the bound |
+| T9 | the notice: the re-placing tick posts `ok`, `lane-plugins-forced`, and the detail fits in 200 characters | the wrong outcome or word |
+| T10 | an already-closed week (the 2026-W49 shape: attempt 2 of 2, closed `pilot-failed`, forced) is re-placed by the tick's opening pass | run the pass only after an arms stop |
+
+Mutation rows are run with the coordinator's `mutation-run.py` and recorded in §6.
+
+## 6. Where things stand
+
+- **Waiting on the coordinator:** rulings A (the age bound) and B (end the tick or go straight on), and the go.
+- **Mutation rows:** filled in after the build.
