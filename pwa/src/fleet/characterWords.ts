@@ -1,7 +1,9 @@
 // The characters' display copy (the Overlord face plan, Task 7; L1: words only). The Settings cards and the Switch
 // character command both read `CHARACTER_CHOICES`, so a name is written once. The character's NAME (delegated rulings PR 1)
 // is read through `speakerName` only, so every place the character speaks names it the same way.
-import { CHARACTER_NAME_MAX, CHARACTERS, parseCharacterName, type Character, type FaceNames } from '../../../shared/face';
+import {
+  CHARACTER_NAME_MAX, CHARACTERS, normalizeCharacterName, parseCharacterName, type Character, type FaceNames,
+} from '../../../shared/face';
 
 export const CHARACTER_LABEL: Record<Character, string> = { orb: 'The Orb', 'dark-lord': 'The Dark Lord' };
 
@@ -34,11 +36,21 @@ export function startNameToSave(outcome: 'done' | 'step-up' | 'refused', support
   return parsed.kind === 'name' ? parsed.value : null;
 }
 
-/** The name field's text, capped at the parser's limit in code points (K1), so an astral letter counts once, as the parser
- *  counts it. The parser still decides after NFKC. */
+/** How many code points the parser counts in a draft: its own measure, after NFKC and the trim (review 4858 F1). */
+const nameMeasure = (raw: string): number => [...normalizeCharacterName(raw)].length;
+
+/** The name field's text, capped at the parser's limit by the parser's own measure (K1; review 4858 F1), so a leading space
+ *  or a decomposed letter never cuts a draft the parser would keep. Past the limit, the raw text is cut at a grapheme
+ *  boundary to the longest prefix the parser measures at most `CHARACTER_NAME_MAX`, so a letter never loses its mark. The
+ *  measure of a prefix only grows as whole graphemes are added, so the walk stops at the first one past the limit. */
 export function capNameInput(raw: string): string {
-  const points = [...raw];
-  return points.length <= CHARACTER_NAME_MAX ? raw : points.slice(0, CHARACTER_NAME_MAX).join('');
+  if (nameMeasure(raw) <= CHARACTER_NAME_MAX) return raw;
+  let kept = '';
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(raw)) {
+    if (nameMeasure(kept + segment) > CHARACTER_NAME_MAX) break;
+    kept += segment;
+  }
+  return kept;
 }
 
 /** What the die excludes (review 4849 F3): the name the draft parses to, so a draft with a trailing space or an NFKC

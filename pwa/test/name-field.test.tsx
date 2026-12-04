@@ -127,6 +127,43 @@ describe('the name field', () => {
     expect(capNameInput(wide.repeat(CHARACTER_NAME_MAX + 1))).toBe(wide.repeat(CHARACTER_NAME_MAX));
     expect(capNameInput('Iolenne')).toBe('Iolenne');
   });
+
+  // Review 4858 F1: the cap measures what the parser measures (NFKC, then the trim), so a draft the parser keeps is never cut.
+  it('the cap measures as the parser does: a leading space and an NFD draft of 40 letters are kept whole', () => {
+    const forty = 'b'.repeat(CHARACTER_NAME_MAX);
+    expect(capNameInput(` ${forty}`), 'a leading space').toBe(` ${forty}`);
+    expect(capNameInput(`${forty}  `), 'trailing spaces').toBe(`${forty}  `);
+    const nfd = 'é'.repeat(CHARACTER_NAME_MAX); // 80 code points, 40 once NFKC composes them
+    expect(capNameInput(nfd), 'an NFD draft').toBe(nfd);
+    render(<Host character="orb" />);
+    fireEvent.change(field(), { target: { value: ` ${forty}` } });
+    expect(field().value).toBe(` ${forty}`);
+  });
+
+  it('past the measure, the cut falls between letters, never between a letter and its mark', () => {
+    const nfd = 'é'.repeat(CHARACTER_NAME_MAX + 1);
+    expect(capNameInput(nfd)).toBe('é'.repeat(CHARACTER_NAME_MAX));
+    expect(capNameInput(`  ${'b'.repeat(CHARACTER_NAME_MAX + 3)}`)).toBe(`  ${'b'.repeat(CHARACTER_NAME_MAX)}`);
+  });
+
+  // Review 4858 F2: the rolled sentence is derived from the rolled value, so a value set from outside the field (a re-seed of
+  // the saved name, a switch of character) clears it.
+  it('a re-seed from outside after a roll says typed again', () => {
+    function Seeder(): ReactNode {
+      const [value, setValue] = useState('');
+      return (<>
+        <NameField character="orb" value={value} onValue={setValue} />
+        <button type="button" onClick={() => setValue('Iolenne')}>reseed</button>
+      </>);
+    }
+    render(<Seeder />);
+    fireEvent.click(die());
+    expect(note().dataset.nameSource).toBe('list');
+    fireEvent.click(screen.getByRole('button', { name: 'reseed' }));
+    expect(field().value).toBe('Iolenne');
+    expect(note().dataset.nameSource).toBe('typed');
+    expect(note().textContent).toBe(NAME_FIELD_WORDS.typeOrRoll);
+  });
 });
 
 // Review 4849 F2: the Start form saves a name only on a Start that answered done, on a server that keeps names, and only a

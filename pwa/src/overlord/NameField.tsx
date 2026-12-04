@@ -33,15 +33,19 @@ export interface NameFieldProps {
 
 export function NameField({ character, value, onValue, disabled = false, children }: NameFieldProps): ReactNode {
   const id = useId();
-  const [rolled, setRolled] = useState(false);
+  // The name the die last answered (review 4858 F2): the rolled sentence is derived from it, shown only while the field still
+  // holds that name, so a value set from outside (a re-seed, a switch of character) clears it with no flag to reset.
+  const [rolledName, setRolledName] = useState<string | null>(null);
   const [tumbling, setTumbling] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current !== null) clearTimeout(timer.current); }, []);
 
   const refused = parseCharacterName(value).kind === 'refused' && value.trim() !== '';
+  const rolled = rolledName !== null && rolledName === value;
   const roll = (): void => {
-    onValue(rollName(character, [], dieCurrent(value), Math.random).name);
-    setRolled(true);
+    const name = rollName(character, [], dieCurrent(value), Math.random).name;
+    onValue(name);
+    setRolledName(name);
     setTumbling(true);
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = setTimeout(() => { timer.current = null; setTumbling(false); }, TUMBLE_MS);
@@ -53,7 +57,7 @@ export function NameField({ character, value, onValue, disabled = false, childre
       <div className="name-field-row">
         <TextInput
           id={id} value={value} disabled={disabled} autoComplete="off" spellCheck={false} aria-invalid={refused || undefined}
-          onChange={(ev) => { onValue(capNameInput(ev.target.value)); setRolled(false); }}
+          onChange={(ev) => { onValue(capNameInput(ev.target.value)); setRolledName(null); }}
         />
         <Button
           variant="ghost" size="fit" className="name-field-die" aria-label={NAME_FIELD_WORDS.die} title={NAME_FIELD_WORDS.die}
