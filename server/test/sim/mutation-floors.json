@@ -524,5 +524,8 @@
   "server/src/coord/nextStep.ts#nextStepFor": 1,
   "server/src/coord/nextStep.ts#tapTargetOf": 1,
   "server/src/coord/spend.ts#spendOfRuns": 1,
-  "server/src/coord/spend.ts#overlordSpendOf": 1
+  "server/src/coord/spend.ts#overlordSpendOf": 1,
+  "server/src/coord/decisionModel.ts#addressClassOf": 1,
+  "server/src/coord/decisionModel.ts#isGlobalUnicast": 1,
+  "server/src/coord/decisionModel.ts#addressKeyOf": 1
 }
