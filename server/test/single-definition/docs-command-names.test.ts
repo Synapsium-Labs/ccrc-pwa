@@ -402,12 +402,12 @@ function firstHeading(md: string): { readonly line: number; readonly text: strin
   return null;
 }
 
-/** Each line of one file that names the full name or its abbreviation, as `file:line`; in README.md its first heading,
+/** Each line of one file that names the full name or its abbreviation, as `<file> line <n>`; in README.md its first heading,
  *  which `README_TITLE` pins on its own, is not counted. */
 function fullNameHits(file: string, text: string): string[] {
   const title = file === 'README.md' ? firstHeading(text)?.line : undefined;
   return text.split('\n').flatMap((l, i) =>
-    i + 1 !== title && (FULL_NAME.test(l) || ABBREVIATION.test(l)) ? [`${file}:${i + 1}`] : []);
+    i + 1 !== title && (FULL_NAME.test(l) || ABBREVIATION.test(l)) ? [`${file} line ${i + 1}`] : []);
 }
 
 /** Every tracked text file under `SHIPPED_ROOTS` but this one, with its text. */
@@ -427,8 +427,8 @@ describe('the full product name is the README\'s title and nothing else (the ope
     expect(fullNameHits('README.md', readme)).toEqual([]);
     // The title put back to the short name is red; the full name on a later line, or the abbreviation alone, is a hit.
     expect(firstHeading('<div align="center">\n\n# Overlord\n')?.text).not.toBe(README_TITLE);
-    expect(fullNameHits('README.md', `${README_TITLE}\n\nOverlord ADE runs a fleet.\n`)).toEqual(['README.md:3']);
-    expect(fullNameHits('README.md', `${README_TITLE}\n\n## The ADE\n`)).toEqual(['README.md:3']);
+    expect(fullNameHits('README.md', `${README_TITLE}\n\nOverlord ADE runs a fleet.\n`)).toEqual(['README.md line 3']);
+    expect(fullNameHits('README.md', `${README_TITLE}\n\n## The ADE\n`)).toEqual(['README.md line 3']);
     // A fenced heading is not the title, and a word that only contains the letters is not a hit.
     expect(firstHeading('```\n# Overlord ADE\n```\n# Overlord\n')).toEqual({ line: 4, text: '# Overlord' });
     expect(fullNameHits('README.md', '# Overlord\n\nMADE, FADED and ADEPT.\n')).toEqual([]);
@@ -441,8 +441,8 @@ describe('the full product name is the README\'s title and nothing else (the ope
     const others = DOC_SOURCES.filter((d) => d.file !== 'README.md').map((d) => ({ file: d.file, text: d.md }));
     expect([...SHIPPED_FILES, ...others].flatMap((f) => fullNameHits(f.file, f.text))).toEqual([]);
     // The app's title or a manifest name carrying the full name is red, and so is a first heading of another doc.
-    expect(fullNameHits('pwa/index.html', '    <title>Overlord ADE</title>')).toEqual(['pwa/index.html:1']);
-    expect(fullNameHits('pwa/vite.config.ts', "        name: 'overlord ade',")).toEqual(['pwa/vite.config.ts:1']);
-    expect(fullNameHits('CLAUDE.md', '# Overlord ADE\n')).toEqual(['CLAUDE.md:1']);
+    expect(fullNameHits('pwa/index.html', '    <title>Overlord ADE</title>')).toEqual(['pwa/index.html line 1']);
+    expect(fullNameHits('pwa/vite.config.ts', "        name: 'overlord ade',")).toEqual(['pwa/vite.config.ts line 1']);
+    expect(fullNameHits('CLAUDE.md', '# Overlord ADE\n')).toEqual(['CLAUDE.md line 1']);
   });
 });
