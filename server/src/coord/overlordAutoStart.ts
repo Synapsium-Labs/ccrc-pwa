@@ -12,6 +12,7 @@
 // for that record, and the two Live doors' shared rule (`laneArm.ts#laneArmRowRefusal`) passes. A lane already live is marked
 // spent without a write, so a lane the operator later sets back to shadow is never armed again under the same record.
 import { laneArmGate, type LaneArmLane, type LaneArmRowView } from '../../../shared/lane-arm.js';
+import { AUTOSTART_CAUSE_MAP, AUTOSTART_GATE_MAP, AUTOSTART_STOP_MAP, AUTOSTART_VERDICT_MAP } from '../../../shared/overlord-autostart.js';
 import { isW1aArmRow } from '../continuity/quiz.js';
 import { laneArmRowRefusal, type LaneArmBaseline } from './laneArm.js';
 
@@ -68,7 +69,12 @@ export type LaneArmStartLaneVerdict =
  *  `kind`, never a refusal sent on the wire: the coordination directory's kebab-token census admits them here. The shared rule's
  *  words (`baseline-missing`, `lane-gated`) are the lane-arm card's own. */
 const START_LANE_WORD_MAP = { 'not-ticked': true, 'mark-spent': true } as const;
-export const isStartLaneKebab = (word: string): boolean => Object.hasOwn(START_LANE_WORD_MAP, word);
+const AUTOSTART_KEBABS: ReadonlySet<string> = new Set(
+  [AUTOSTART_VERDICT_MAP, AUTOSTART_STOP_MAP, AUTOSTART_CAUSE_MAP, AUTOSTART_GATE_MAP].flatMap((m) => Object.keys(m)).filter((w) => w.includes('-')),
+);
+/** The lane's own two words and every kebab word of its four maps (`shared/overlord-autostart.ts`): verdicts, stops, causes and
+ *  gates, which the decider spells as literals and the lane's reading carries; none is sent as a refusal. */
+export const isStartLaneKebab = (word: string): boolean => Object.hasOwn(START_LANE_WORD_MAP, word) || AUTOSTART_KEBABS.has(word);
 
 /** Beside `decideLaneArmPost` and `decideLaneArmCoordLive`, on their shared rule: a W1a row only, never one whose gate stands,
  *  never over an unreadable row, and only once the replay quiz's baseline exists; then only a lane the record ticked and not
