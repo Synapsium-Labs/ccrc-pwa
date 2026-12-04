@@ -5,7 +5,8 @@ import { describe, it, expect, afterEach, afterAll, beforeAll } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { copyFileSync, mkdirSync } from 'node:fs';
-import { openCoordDb } from '../src/coord/db.js';
+import { COORD_SCHEMA_VERSION, openCoordDb } from '../src/coord/db.js';
+import { MIGRATIONS } from '../src/coord/schema.js';
 import type { AuthorityAppender } from '../src/coord/overlordDesignationStore.js';
 import { OverlordAuthorityJournal, overlordAuthorityFileAt, type AuthorityAppend } from '../src/coord/overlordAuthorityJournal.js';
 import { OverlordAuthorityGuard } from '../src/coord/overlordAuthorityGuard.js';
@@ -256,5 +257,29 @@ describe('applyConsentRestoreInTx (Task 16, D-9295)', () => {
     expect(consentRowRead(db)).toEqual({
       kind: 'row', state: 'off', values: { opKey: 'op-confirm', model: 'opus', accountPools: { pools: [], untagged: false }, lanes: [] }, tryAgainAt: null,
     });
+  });
+});
+
+describe('the migrations from a database at the face-names version (review 4869 A9)', () => {
+  it('a database at version 154 migrates through the consent tables to the newest, with every start-lane column', () => {
+    const { dir, db } = openDb();
+    // Rewind: the two consent tables are the newest entries' only product (the lane's columns go with its table), so
+    // dropping them and the version puts the file where a build of the face-names wave left it.
+    db.exec('DROP TABLE overlord_autostart; DROP TABLE overlord_consent;');
+    db.exec('PRAGMA user_version = 154');
+    db.close();
+    expect(MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE overlord_consent'))).toBe(154);
+    const again = openCoordDb(path.join(dir, 'coord.db'));
+    opened.push(again);
+    expect((again.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(COORD_SCHEMA_VERSION);
+    const tables = (again.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name);
+    expect(tables).toEqual(expect.arrayContaining(['face_names', 'overlord_consent', 'overlord_autostart']));
+    const columns = (again.prepare('PRAGMA table_info(overlord_autostart)').all() as { name: string }[]).map((c) => c.name);
+    expect(columns).toEqual(expect.arrayContaining([
+      'id', 'lastBootEpoch', 'heldOpKey', 'lanesSpent', 'lanesSpentFor', 'updatedAt',
+      'failedStarts', 'recoveries', 'backoffCount', 'nextTryAt', 'digest', 'stopped', 'lastOutcome', 'cause', 'gate', 'probeAskedAt',
+      'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt',
+    ]));
+    expect(columns).toHaveLength(21);
   });
 });
