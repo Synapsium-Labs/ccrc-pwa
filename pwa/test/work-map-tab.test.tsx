@@ -473,7 +473,12 @@ describe('the epic rows (the card\'s epic strip became the tree\'s epic level)',
   });
 
   it('while a filter is on every fold row is disabled: a tap neither folds it nor writes the fold memory, and clearing the filter leaves every row as the operator left it (review 4952 F4)', () => {
-    const { container } = draw(phased());
+    // A ticket of epic A outside every phase too, so the "Not in a phase" head is among the heads a filter disables.
+    const v = phased();
+    v.items.push(item('t-5', 'not-started', { phases: [] }));
+    v.notInPhase = ['t-5'];
+    v.epics[0] = { ...v.epics[0]!, items: [...v.epics[0]!.items, 't-5'] };
+    const { container } = draw(v);
     const search = () => screen.getByRole('searchbox', { name: 'Filter by key or title' });
     const epicHead = () => container.querySelector('[data-phase="p2"] [data-epic="epic-a"] button[aria-expanded]') as HTMLElement;
     const phaseHead = () => container.querySelector('[data-phase="p2"] button[aria-expanded]') as HTMLElement;
@@ -484,12 +489,14 @@ describe('the epic rows (the card\'s epic strip became the tree\'s epic level)',
     fireEvent.change(search(), { target: { value: 'Epic A' } });
     const heads = [...container.querySelectorAll<HTMLElement>('button[aria-expanded]')];
     expect(heads.length).toBeGreaterThan(1);
+    expect(heads.map((h) => h.getAttribute('data-fold')), 'the Not in a phase head is among them').toContain('group:not-in-phase');
     for (const h of heads) {
       expect(h.getAttribute('aria-disabled'), h.textContent ?? '').toBe('true');
       expect(h.getAttribute('aria-expanded'), h.textContent ?? '').toBe('true');
     }
-    fireEvent.click(epicHead());
-    fireEvent.click(phaseHead());
+    // A tap on every head, each one: nothing folds and nothing is written.
+    for (const h of heads) fireEvent.click(h);
+    for (const h of container.querySelectorAll<HTMLElement>('button[aria-expanded]')) expect(h.getAttribute('aria-expanded'), h.textContent ?? '').toBe('true');
     expect(epicHead().getAttribute('aria-expanded')).toBe('true');
     expect(phaseHead().getAttribute('aria-expanded')).toBe('true');
     expect(JSON.stringify(Object.entries(localStorage))).toBe(stored);
@@ -498,6 +505,21 @@ describe('the epic rows (the card\'s epic strip became the tree\'s epic level)',
     expect(phaseHead().getAttribute('aria-expanded')).toBe('true');
     expect(epicHead().hasAttribute('aria-disabled')).toBe(false);
     expect(phaseHead().hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  it('a fold head names its region in aria-controls only while that region is drawn (review 4952 C7)', () => {
+    const { container } = draw(phased());
+    const heads = [...container.querySelectorAll<HTMLElement>('button[aria-expanded]')];
+    expect(heads.some((h) => h.getAttribute('aria-expanded') === 'false'), 'the tree opens with a folded row').toBe(true);
+    for (const h of heads) {
+      const controls = h.getAttribute('aria-controls');
+      if (h.getAttribute('aria-expanded') === 'true') {
+        expect(controls, h.textContent ?? '').not.toBeNull();
+        expect(container.querySelector(`[id="${controls}"]`), `${h.textContent}: names a drawn region`).not.toBeNull();
+      } else {
+        expect(controls, `${h.textContent}: folded, so it names nothing`).toBeNull();
+      }
+    }
   });
 
   it('a filter opens every level above a match, whatever the operator folded: phase, epic, checkpoint and Not in a phase (review 4952 F6)', () => {

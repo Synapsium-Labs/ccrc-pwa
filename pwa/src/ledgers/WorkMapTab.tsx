@@ -84,10 +84,12 @@ interface Ctx {
  *  matches, so the head is disabled for that time: a tap neither folds it nor writes the fold memory, and once the filter clears
  *  each row is as the operator left it (review 4952 F4). `aria-disabled`, not `disabled`, so the head stays in the tab order. */
 function FoldHead({ rowKey, open, onToggle, children, regionId, disabled = false }: {
-  rowKey: string; open: boolean; onToggle: (rowKey: string) => void; children: ReactNode; regionId: string; disabled?: boolean;
+  rowKey: string; open: boolean; onToggle: (rowKey: string) => void; children: ReactNode;
+  /** The region's id, or null for a row whose open region draws nothing (an epic with no groups). */
+  regionId: string | null; disabled?: boolean;
 }): ReactNode {
   return (
-    <Button variant="ghost" size="fit" className="pw-fold" aria-expanded={open} aria-controls={open ? regionId : undefined} data-fold={rowKey}
+    <Button variant="ghost" size="fit" className="pw-fold" aria-expanded={open} aria-controls={open && regionId !== null ? regionId : undefined} data-fold={rowKey}
       aria-disabled={disabled ? 'true' : undefined} onClick={() => { if (!disabled) onToggle(rowKey); }}>
       <span className="pw-caret" aria-hidden="true">{open ? '▾' : '▸'}</span>
       {children}
@@ -239,7 +241,7 @@ function EpicRow({ e, ctx }: { e: TreeEpic; ctx: Ctx }): ReactNode {
   return (
     <li className="pw-epic" data-row={e.rowKey} data-epic={e.key ?? undefined}>
       <div className="pw-head">
-        <FoldHead rowKey={e.rowKey} open={open} onToggle={ctx.toggle} regionId={regionId} disabled={ctx.filtering}>
+        <FoldHead rowKey={e.rowKey} open={open} onToggle={ctx.toggle} regionId={e.groups.length > 0 ? regionId : null} disabled={ctx.filtering}>
           {e.key !== null && <span className="pw-key">{e.key}</span>}
           <span className="pw-title">{e.title}</span>
           {e.plan !== null && <StatePill word={e.plan.state} label={e.plan.state} />}

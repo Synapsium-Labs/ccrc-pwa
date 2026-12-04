@@ -420,6 +420,20 @@ describe('the Goals page: no list of its own, a link to the filtered list', () =
     expect(screen.queryByText('Keep the old flag?')).toBeNull();
   });
 
+  it('the Waiting tab\'s count is danger exactly when the waiting counter is: an open blocking item, never a soon one (review 4952 C5)', () => {
+    const tone = (waiting: ReturnType<typeof waitingView>): (string | null)[] => {
+      const view = render(<ProgrammeScreen slug="prog-a" store={heard({ waiting })} />);
+      const tab = screen.getByRole('tab', { name: /^Waiting on you/ });
+      const counter = view.container.querySelector('.ph-counter[data-counter="waiting"]');
+      const out = [tab.querySelector('.ph-tab-count')?.getAttribute('data-tone') ?? null, counter?.getAttribute('data-tone') ?? null];
+      view.unmount();
+      return out;
+    };
+    expect(tone(waitingView({ items: [items[0]!, items[1]!] }))).toEqual(['danger', 'danger']);
+    expect(tone(waitingView({ items: [items[1]!] }))).toEqual(['neutral', 'warning']);
+    expect(tone(waitingView({ items: [items[3]!] }))).toEqual(['neutral', 'neutral']);
+  });
+
   it('draws no link while nothing waits on the operator: the waits-on sentence says why instead', () => {
     render(<ProgrammeScreen slug="prog-a" store={heard({ waiting: waitingView({ items: [items[2]!, items[3]!] }) })} />);
     toTab('Waiting on you');

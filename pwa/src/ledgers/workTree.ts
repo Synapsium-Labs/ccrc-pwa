@@ -218,10 +218,8 @@ export function initialOpen(tree: WorkTree): ReadonlyMap<string, boolean> {
 export function epicCarriedFrom(e: TreeEpic): { key: string; number: number | null }[] {
   const from = new Map<string, { key: string; number: number | null }>();
   for (const g of e.groups) {
-    for (const t of g.tickets) {
-      if (t.phaseKey === null) continue;
-      for (const f of t.item.phases.find((p) => p.key === t.phaseKey)?.carriedFrom ?? []) if (!from.has(f.key)) from.set(f.key, f);
-    }
+    // A ticket outside every phase (`phaseKey` null) matches no phase of its own, so it adds nothing.
+    for (const t of g.tickets) for (const f of t.item.phases.find((p) => p.key === t.phaseKey)?.carriedFrom ?? []) if (!from.has(f.key)) from.set(f.key, f);
   }
   return [...from.values()].sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity) || a.key.localeCompare(b.key));
 }
