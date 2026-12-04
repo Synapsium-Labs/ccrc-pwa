@@ -68,7 +68,9 @@ Each mutant made by hand through the edit tool and measured by a targeted run on
 ## After
 
 The file and `ccrc-install-tree.test.ts` together on the test box: 148 passed, 3 skipped, 519 s; the converted cases ran 18.3
-to 23.1 s and passed under their 45 s bound. The file alone, twice more: see the PR's wave-done mail for the figures.
+to 23.1 s and passed under their 45 s bound. The file alone, twice more: 79 of 79 passed at 484 s and at 482 s, the slowest
+case 19.4 s and 19.5 s. The test-tree typecheck could not run on the fleet box (the shared test slice was at its memory cap
+and killed it three times), so the pull request's fast run is its arbiter.
 
 ## Follow-up
 
