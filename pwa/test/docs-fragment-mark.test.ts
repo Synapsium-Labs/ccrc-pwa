@@ -141,6 +141,13 @@ describe('the reader frame\'s arrival (plan §3, option A, D-9348)', () => {
     const h = html('## ???\n<!-- id:q -->\n\nText.\n');
     expect(h, 'the library gives the heading an empty id').toContain('<h2 id=""');
     expect(frameArrival(h, 'q')).toEqual({ opening: 'q', flash: null });
+    expect(frameArrival(h, ''), 'an empty fragment names nothing, not the empty id').toEqual({ opening: '', flash: null });
+  });
+
+  it('a heading id written percent-encoded in the address is found by its decoded id, and flashed by it', () => {
+    const id = body().querySelector('h2:last-of-type')!.id;
+    expect(id, 'the fixture\'s heading id holds letters outside ASCII').not.toBe(encodeURIComponent(id));
+    expect(frameArrival(html(), encodeURIComponent(id))).toEqual({ opening: id, flash: id });
   });
 
   it('no script in the html runs while it is read', () => {
