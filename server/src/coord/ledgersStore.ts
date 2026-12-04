@@ -16,7 +16,7 @@ import {
   type GoalsView, type ItemAct, type ItemAction, type ItemActor, type ItemEventAct, type ItemKind, type ItemMoveRefusal, type ItemState,
   type GoalsVersion, type NeededBy, type Ratification, type RatifiedBy, type WrittenSource,
 } from '../../../shared/ledgers.js';
-import { readStoredClass, type StoredClass } from '../../../shared/overlord.js';
+import { isItemEffect, readStoredClass, readStoredEffect, type ItemEffect, type StoredClass } from '../../../shared/overlord.js';
 import { serverItemClass } from './askClass.js';
 import { tx } from './tx.js';
 
@@ -38,6 +38,10 @@ export interface ItemRow {
    *  `notInferable` or O8's `reservedBy` (D-9314). Written by the raise alone. */
   operatorClass: StoredClass | 'unknown' | null;
   classProof: string | null;
+  /** The effect it was raised with (delegated rulings spec 2026-12-02 §2.2; plan `2026-12-04-dr-stated-none-effect.md` Task 3),
+   *  read through `readStoredEffect`: one act kind of the catalogue that is not a carrier, `unknown` for a word this build cannot
+   *  read, NULL when none was stated (and for every item raised before the column or by the server). Written by the raise alone. */
+  effect: ItemEffect | 'unknown' | null;
 }
 /** One move of one item. `act` is an `ItemAct` or `raise`, `block`, `unblock`. */
 export interface ItemEventRow {
@@ -62,15 +66,18 @@ export interface RaiseItemInput {
    *  action leaves it out and takes its verb's row (`SERVER_ITEM_CLASS`, D-9315); one with no action names it here. A server
    *  raise with neither throws (`checkRaise`). `classProof` is O7's or O8's proof, NULL on every other class. */
   operatorClass?: StoredClass | null; classProof?: string | null;
+  /** The effect to store (the item door hands in `askClass.ts#readStatedEffect`'s answer): an item effect word or none. A server
+   *  raise leaves it out: NULL. `checkRaise` throws on a word that is no item effect. */
+  effect?: ItemEffect | null;
 }
 /** The table's row before the JSON columns are parsed. */
-type ItemRowRaw = Omit<ItemRow, 'how' | 'options' | 'action' | 'operatorClass'> & {
-  how: string; options: string | null; action: string | null; operatorClass: string | null;
+type ItemRowRaw = Omit<ItemRow, 'how' | 'options' | 'action' | 'operatorClass' | 'effect'> & {
+  how: string; options: string | null; action: string | null; operatorClass: string | null; effect: string | null;
 };
 
 const ITEM_COLS =
   'id, program, runId, raisedBy, kind, title, why, how, options, neededBy, soonLabel, secretSlot, state, answer, note, ' +
-  'raisedAt, tickedAt, closedAt, recommended, recommendedWhy, action, heldUntil, revision, operatorClass, classProof';
+  'raisedAt, tickedAt, closedAt, recommended, recommendedWhy, action, heldUntil, revision, operatorClass, classProof, effect';
 
 /** The row's JSON `string[]` columns are written by `raiseItem` alone, from a typed array, so a value that does not
  *  parse as one is a corrupt file, not a distinction to fold: it throws, naming the item, rather than reading as an
@@ -88,7 +95,7 @@ function itemRowOf(r: ItemRowRaw): ItemRow {
     answer: r.answer, note: r.note, raisedAt: r.raisedAt, tickedAt: r.tickedAt, closedAt: r.closedAt,
     recommended: r.recommended, recommendedWhy: r.recommendedWhy,
     action: r.action === null ? null : actionOf(r.id, r.action), heldUntil: r.heldUntil, revision: r.revision,
-    operatorClass: readStoredClass(r.operatorClass), classProof: r.classProof,
+    operatorClass: readStoredClass(r.operatorClass), classProof: r.classProof, effect: readStoredEffect(r.effect),
   };
 }
 
@@ -153,6 +160,10 @@ function checkRaise(input: RaiseItemInput, actor: 'coordinator' | 'ccrc'): void 
   if (given !== undefined && given !== null && readStoredClass(given) === 'unknown') {
     throw new RangeError(`raiseItem: operatorClass ${String(given)} is not a stored class word`);
   }
+  const effect = input.effect;
+  if (effect !== undefined && effect !== null && !isItemEffect(effect)) {
+    throw new RangeError(`raiseItem: effect ${String(effect)} is not an item effect word`);
+  }
   if (actor === 'ccrc' && classOfRaise(input) === null) {
     throw new RangeError(`raiseItem: a server item names its class (${input.title}): give it an action verb with a row, or an operatorClass`);
   }
@@ -162,12 +173,12 @@ function checkRaise(input: RaiseItemInput, actor: 'coordinator' | 'ccrc'): void 
 function raiseItemInTx(db: DatabaseSync, input: RaiseItemInput, now: number, actor: 'coordinator' | 'ccrc', reach?: ItemReach): number {
   const res = db.prepare(
     'INSERT INTO operator_items (program, runId, raisedBy, kind, title, why, how, options, neededBy, soonLabel, ' +
-    "secretSlot, state, raisedAt, recommended, recommendedWhy, action, heldUntil, operatorClass, classProof) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?)",
+    "secretSlot, state, raisedAt, recommended, recommendedWhy, action, heldUntil, operatorClass, classProof, effect) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(input.program, input.runId, input.raisedBy, input.kind, input.title, input.why, JSON.stringify(input.how),
     input.options === null ? null : JSON.stringify(input.options), input.neededBy, input.soonLabel, input.secretSlot, now,
     input.recommended ?? null, input.recommendedWhy ?? null,
     input.action === undefined || input.action === null ? null : JSON.stringify(input.action), input.heldUntil ?? null,
-    classOfRaise(input), input.classProof ?? null);
+    classOfRaise(input), input.classProof ?? null, input.effect ?? null);
   const id = Number(res.lastInsertRowid);
   writeItemEvent(db, id, now, 'raise', actor, null);
   if (reach !== undefined && operatorWasShown({ heldUntil: input.heldUntil ?? null, closedAt: null, raisedAt: now }, now)) reach(id);

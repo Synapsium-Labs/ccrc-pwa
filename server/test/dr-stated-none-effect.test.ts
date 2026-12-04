@@ -3,9 +3,17 @@
 // word beside the class map, never a class member; `classMembersOf` reads a stored class as the members it stands for, `unknown`
 // for every word that is not a stated one; `pick-option` is the routine effect, and `readStoredEffect` never folds an unknown
 // word into null. The cases live in `sim/askClassSets.ts`, which `ask-class.test.ts` runs against each mutant of this module.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import path from 'node:path';
+import { mkdirSync } from 'node:fs';
 import * as ov from '../../shared/overlord.js';
+import { openCoordDb } from '../src/coord/db.js';
+import { CoordStore } from '../src/coord/store.js';
+import type { RaiseItemInput } from '../src/coord/ledgersStore.js';
 import { statedWordCases } from './sim/askClassSets.js';
+import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
+
+afterEach(() => { removeTmpFixtures(); });
 
 describe('the stated none and the effect, in the words module (L0)', () => {
   for (const [name, fn] of Object.entries(statedWordCases(ov))) it(name, fn);
@@ -46,5 +54,49 @@ describe('the item effects: every act kind but a carrier (spec §2.3)', () => {
     expect([r.classes, r.answer, r.carrier, r.mayCarry, r.reversibility, r.covers, r.compensator, r.ceiling, r.rungs]).toEqual([
       [], true, false, [], 'compensable', [], 'correction-mail', { kind: 'counted', group: 'answer' }, { chat: 'refuse', advise: 'refuse', full: 'armed' },
     ]);
+  });
+});
+
+// Task 3: the store. `operator_items.effect` (migration 159) is written by `raiseItemInTx` alone and read through
+// `readStoredEffect`; `checkRaise` refuses a word that is no item effect, whoever raises.
+describe('the effect an item is raised with (the store, Task 3)', () => {
+  const rig = (): CoordStore => {
+    const home = mkTmp('ccrc-dr-effect-store-');
+    mkdirSync(path.join(home, '.ccrc'), { recursive: true });
+    return new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
+  };
+  const input = (over: Partial<RaiseItemInput> = {}): RaiseItemInput => ({
+    program: 'prog-a', runId: null, raisedBy: 'lane-a', kind: 'decide', title: 'a decide item', why: 'w', how: [],
+    options: ['main', 'release'], recommended: 0, recommendedWhy: 'Main is what ships.', neededBy: 'soon', soonLabel: null,
+    secretSlot: null, ...over,
+  });
+
+  it('none with pick-option is read back, class and effect', () => {
+    const c = rig();
+    const id = c.raiseItem(input({ operatorClass: 'none', effect: 'pick-option' }), Date.now());
+    expect(c.itemById(id)).toMatchObject({ operatorClass: 'none', effect: 'pick-option' });
+  });
+  it('an effect on O3 is read back too (optional on O1 to O8)', () => {
+    const c = rig();
+    const id = c.raiseItem(input({ operatorClass: 'O3', effect: 'approve-spec' }), Date.now());
+    expect(c.itemById(id)).toMatchObject({ operatorClass: 'O3', effect: 'approve-spec' });
+  });
+  it('no effect is read back as null, for a coordinator raise and for a server raise', () => {
+    const c = rig();
+    expect(c.itemById(c.raiseItem(input({ operatorClass: 'O1' }), Date.now()))!.effect).toBeNull();
+    expect(c.itemById(c.raiseItem(input({ operatorClass: 'O1', effect: null }), Date.now(), 'ccrc'))!.effect).toBeNull();
+  });
+  it('a word a newer build stored reads as unknown, never as null', () => {
+    const c = rig();
+    const id = c.raiseItem(input({ operatorClass: 'O1' }), Date.now());
+    c.db.prepare('UPDATE operator_items SET effect = ? WHERE id = ?').run('some-future-effect', id);
+    expect(c.itemById(id)!.effect).toBe('unknown');
+  });
+  it('checkRaise throws on a carrier and on a word that is no act kind, and writes no row', () => {
+    const c = rig();
+    for (const bad of ['answer-item', 'answer-ask', 'nonsense', '']) {
+      expect(() => c.raiseItem(input({ operatorClass: 'O1', effect: bad as never }), Date.now()), bad).toThrow(RangeError);
+    }
+    expect(c.itemsFor(null, Date.now()).open).toEqual([]);
   });
 });

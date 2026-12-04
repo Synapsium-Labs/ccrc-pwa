@@ -2,10 +2,10 @@
 // Task 8): the label each item and ask row shows for the class it reached the operator with, and the line that counts them.
 // Ring L1 (pure, no React, no store, no clock), context Coordination: `WaitingScreen.tsx` (L4) draws them and decides nothing.
 //
-// The class texts are `shared/overlord.ts`'s, read through `overlordClassText`, never copied here: that file is the list's one
-// home, and a guard reds on a copy of its texts anywhere else in the tree.
+// The class texts are `shared/overlord.ts`'s, read through `statedClassText` (O1 to O8 and the stated none, D-9355), never copied
+// here: that file is the list's one home, and a guard reds on a copy of its texts anywhere else in the tree.
 import {
-  STATED_CLASSES, isStatedClass, overlordClassText, readShownClass, type ClassMixCount, type ShownClass, type StatedClass,
+  STATED_CLASSES, isStatedClass, readShownClass, statedClassText, type ClassMixCount, type ShownClass, type StatedClass,
 } from '../../../shared/overlord';
 
 /** The words of the view's classes that are not on the list: one raised or released in shadow with none, an ask nobody
@@ -16,12 +16,12 @@ const OTHER_CLASS_WORD: Readonly<Record<Exclude<ShownClass, StatedClass> | 'unkn
   unknown: 'class unknown',
 };
 
-/** A row's label: `O3 · <the list's text>` for a stated class, the word for any other, and null (no label) for a row with no
+/** A row's label: `O3 · <the list's text>` for a stated class (`none · <its text>` for the stated none), the word for any other, and null (no label) for a row with no
  *  class word: an item or a declined ask from before the class, or a server before it. */
 export function classLabel(word: unknown): string | null {
   const c = readShownClass(word);
   if (c === null) return null;
-  return isStatedClass(c) ? `${c} · ${overlordClassText(c)}` : OTHER_CLASS_WORD[c];
+  return isStatedClass(c) ? `${c} · ${statedClassText(c)}` : OTHER_CLASS_WORD[c];
 }
 
 type CountKey = ShownClass | 'unknown';
