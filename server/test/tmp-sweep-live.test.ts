@@ -17,7 +17,7 @@ import { spawn, spawnSync, execFileSync, type ChildProcess } from 'node:child_pr
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { makeCcdHarness, CCD, type CcdHarness } from './ccdWsHelpers.js';
+import { makeCcdHarness, CCD, touchAtSh, type CcdHarness } from './ccdWsHelpers.js';
 import { holdProc, type Held } from './pathUsersFixture.js';
 import { fakeDf } from './tmpSweepHelpers.js';
 import { parseTmpSweepCensus } from '../src/tmpSweep.js';
@@ -673,7 +673,7 @@ describe('the size budget', () => {
     const dir = path.join(h.home, 'gitwrap');
     fs.mkdirSync(dir, { recursive: true });
     const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
-    fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\ntouch -a -d @${'$'}(cat "${path.join(dir, 'at')}") "${file}"\nexec "${real}" "${'$'}@"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\n${touchAtSh({ sh: `$(cat "${path.join(dir, 'at')}")` }, `"${file}"`, { only: 'atime' })}\nexec "${real}" "${'$'}@"\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(dir, 'at'), String(whenS()));
     return dir;
   }
@@ -683,7 +683,7 @@ describe('the size budget', () => {
     const dir = path.join(h.home, 'gitwrap-late');
     fs.mkdirSync(dir, { recursive: true });
     const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
-    fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\ntouch -a -d @$(( $(cat "${path.join(dir, 'at')}") + $(date +%s) - $(cat "${path.join(dir, 'start')}") )) "${file}"\nexec "${real}" "$@"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\n${touchAtSh({ sh: `$(( $(cat "${path.join(dir, 'at')}") + $(date +%s) - $(cat "${path.join(dir, 'start')}") ))` }, `"${file}"`, { only: 'atime' })}\nexec "${real}" "$@"\n`, { mode: 0o755 });
     return { dir, startPass: (atS) => { fs.writeFileSync(path.join(dir, 'at'), String(atS)); fs.writeFileSync(path.join(dir, 'start'), String(Math.floor(Date.now() / 1000))); } };
   }
   const pathWith = (dir: string): string => `${dir}:${process.env.PATH ?? ''}`;

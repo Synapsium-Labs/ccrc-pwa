@@ -24,7 +24,7 @@ import { execFileSync, spawnSync } from 'node:child_process'; import { randomByt
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, linkSync, symlinkSync, chmodSync, readdirSync, lstatSync, existsSync, readlinkSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { CCD, ccdSource, stripCcrcKnobs, touchAtSh } from './ccdWsHelpers.js'; import { mkTmp } from './tmpHelpers.js';
+import { CCD, ccdSource, stripCcrcKnobs, touchAtSh, TOUCH_AT_MAX_EPOCH_S } from './ccdWsHelpers.js'; import { mkTmp } from './tmpHelpers.js';
 import { itLinux } from './platformFixtures.js';
 
 const IS_DARWIN = process.platform === 'darwin';
@@ -381,42 +381,101 @@ describe('no call site outside the platform block runs a GNU-only command bare',
   }
 
   // D-9359. The corpus above scans ccd only, so a test's own shell text was never asked. BSD touch refuses GNU's
-  // date flag (`out of range or illegal time specification`), and the setup it was meant to do silently does not
-  // happen on a Mac: 13 sites in six files. A stamp's mtime is set through `touchAtSh` (ccdWsHelpers.ts), whose
-  // `touch -t` both touches read. Whole-line `//` comments are not executable, so they are not scanned; the pattern
-  // below never spells the flag after the word itself, so this file does not match its own guard.
-  it('no test sets an mtime with touch\'s GNU-only date flag (D-9359)', () => {
+  // epoch and free-form date flag (`out of range or illegal time specification`), and the setup it was meant to do
+  // silently does not happen on a Mac: 13 sites in six files. A stamp's time is set through `touchAtSh`
+  // (ccdWsHelpers.ts), whose `touch -t` both touches read.
+  //
+  // Its reach: the `.ts` files under `server/test`, line by line, whole-line `//` comments and block-comment lines
+  // dropped. A line is a hit when a `touch` command carries the flag among its words in any position (`-a -d`, `-md`,
+  // `-c -d`, `'-d'`, `-d@1`, `--date=…`, after `TZ=… `, after `;`, after a `\n` escape inside a string), or when a
+  // string literal that is exactly `touch` is followed on the same line by a literal that is the flag (an argv array,
+  // an `execFileSync` or `spawn` call). An argv split over several lines, a `.mjs` or `.sh` file and a name built at run
+  // time are outside it. The word is built here, never spelled, so this file does not match its own guard.
+  const TOUCH = 'tou' + 'ch';
+  /** A touch option word carrying the date flag: `-d` alone or after no-argument flags in one cluster, or `--date`. */
+  const DATE_FLAG = /^-[acfhm]*d|^--date(?:=|$)/;
+  const unquote = (w: string): string => w.replace(/^['"]+|['",]+$/g, '');
+  const TOUCH_CMD = new RegExp(`(?:^|[^\\w$.-])${TOUCH}[ \\t]+([^;&|\\n\`)]*)`, 'g');
+  /** Whether one source line sets a time with GNU touch's date flag, in either the shell or the argv spelling. */
+  function gnuTouchLine(line: string): boolean {
+    const text = line.replace(/\\t/g, ' ').replace(/\\n/g, '\n');
+    for (const m of text.matchAll(TOUCH_CMD)) {
+      if ((m[1] ?? '').split(/[ \t]+/).some((w) => DATE_FLAG.test(unquote(w)))) return true;
+    }
+    const lits = [...text.matchAll(/(['"`])((?:\\.|(?!\1).)*)\1/g)].map((m) => m[2] ?? '');
+    const at = lits.indexOf(TOUCH);
+    return at >= 0 && lits.slice(at + 1).some((l) => DATE_FLAG.test(l));
+  }
+
+  it('the touch guard knows every spelling of the date flag, and passes the portable ones (D-9359)', () => {
+    const caught = [
+      `${TOUCH} -d @1 f`, `${TOUCH} --date=@1 f`, `${TOUCH} --date @1 f`, `${TOUCH} -d@123 f`, `${TOUCH}\t-d @1 f`,
+      `${TOUCH} -a -d @1 f`, `${TOUCH} -m -d x f`, `${TOUCH} -md x f`, `${TOUCH} -c -d @1 f`, `${TOUCH} '-d' @1 f`,
+      `${TOUCH} "-d" @1 f`, `${TOUCH} f -d @1`, `TZ=UTC ${TOUCH} -d @1 f`, `x; ${TOUCH} -d @1 f`,
+      `'#!/bin/sh\\n${TOUCH} -a -d @$(cat at) f'`, `/usr/bin/${TOUCH} -d @1 f`,
+      `['${TOUCH}', '-d', '@1', f]`, `execFileSync('${TOUCH}', ['-d', '@1', f])`, `spawn("${TOUCH}", ["-a", "-d", x])`,
+      `spawnSync('${TOUCH}', ['--date=@1', f])`,
+    ];
+    const passed = [
+      `${TOUCH} -t 202311142213.20 f`, `TZ=UTC0 ${TOUCH} -a -t 197001010000.00 f`, `${TOUCH} f`, `${TOUCH} -r ref f`,
+      `${TOUCH} "$F"; date -d @1`, `execFileSync('${TOUCH}', [f])`, 'touchAtSh(1, f)', `${TOUCH}ingGit(f, () => 1)`,
+      `${TOUCH}'s -d flag`, `no-${TOUCH} -d x`, `$${TOUCH} -d x`,
+    ];
+    expect(caught.filter((l) => !gnuTouchLine(l)), 'spellings the guard misses').toEqual([]);
+    expect(passed.filter((l) => gnuTouchLine(l)), 'portable or unrelated lines the guard refuses').toEqual([]);
+  });
+
+  it('no test sets a time with touch\'s GNU epoch and free-form date flag (D-9359)', () => {
     const testRoot = path.resolve(__dirname);
-    const gnuTouch = /\btouch\s+(?:-d\b|--date\b)/;
     const hits: string[] = [];
     const files = (readdirSync(testRoot, { recursive: true }) as string[])
       .filter((f) => f.endsWith('.ts') && !f.split(path.sep).includes('node_modules'))
       .sort();
     for (const rel of files) {
       readFileSync(path.join(testRoot, rel), 'utf8').split('\n').forEach((line, i) => {
-        if (/^\s*\/\//.test(line)) return;
-        if (gnuTouch.test(line)) hits.push(`server/test/${rel}:${i + 1}: ${line.trim()}`);
+        if (/^\s*(?:\/\/|\/\*|\*)/.test(line)) return;
+        if (gnuTouchLine(line)) hits.push(`server/test/${rel}:${i + 1}: ${line.trim()}`);
       });
     }
     expect(files.length, 'the walk of server/test found no .ts file: the guard would be silently green').toBeGreaterThan(100);
-    expect(hits, 'a test sets an mtime with GNU touch\'s date flag, which BSD touch refuses: use touchAtSh from ccdWsHelpers.ts').toEqual([]);
+    expect(hits, 'a test sets a time with GNU touch\'s epoch and free-form date flag, which BSD touch refuses: use touchAtSh from ccdWsHelpers.ts').toEqual([]);
   });
 
   it('touchAtSh spells the POSIX stamp in UTC, and the file reads that epoch back (D-9359)', () => {
     expect(touchAtSh(0, '"$F"')).toBe('TZ=UTC0 touch -t 197001010000.00 "$F"');
     expect(touchAtSh(1700000000, '"$F"')).toBe('TZ=UTC0 touch -t 202311142213.20 "$F"');
     expect(touchAtSh(1709210096, '"$REG/x.degraded"')).toBe('TZ=UTC0 touch -t 202402291234.56 "$REG/x.degraded"');
+    expect(touchAtSh(0, 'f', { only: 'atime' })).toBe('TZ=UTC0 touch -a -t 197001010000.00 f');
+    expect(touchAtSh(TOUCH_AT_MAX_EPOCH_S, 'f')).toBe('TZ=UTC0 touch -t 999912312359.59 f');
     expect(() => touchAtSh(1.5, 'f')).toThrow(/whole, non-negative/);
     expect(() => touchAtSh(-1, 'f')).toThrow(/whole, non-negative/);
+    expect(() => touchAtSh(TOUCH_AT_MAX_EPOCH_S + 1, 'f')).toThrow(/up to 253402300799, not 253402300800/);
+    expect(() => touchAtSh(1e15, 'f')).toThrow(/up to 253402300799/);
+    // The zone must load, or this case proves nothing: under a zone name the box cannot read, libc falls back to UTC,
+    // and a stamp read in local time would read back right even without the `TZ=UTC0` prefix. America/New_York is
+    // five hours behind UTC at 1700000000 (EST), and 4 to 5 hours off is what a missing prefix would cost each epoch.
+    const zone = 'America/New_York';
+    const offset = execFileSync('perl', ['-MPOSIX', '-e', 'print strftime("%z", localtime(1700000000))'], { env: { ...process.env, TZ: zone }, encoding: 'utf8' });
+    expect(offset, `the zone ${zone} did not load on this box (its offset at 1700000000 read ${offset}, not -0500), so the read-back below could pass without the TZ=UTC0 prefix`).toBe('-0500');
     const d = mkTmp('touchat-');
     try {
       const f = path.join(d, 'stamp');
       writeFileSync(f, '');
-      // A zone with a DST hour, so a stamp read in local time would land an hour off at one of these epochs.
+      const env = { ...process.env, F: f, TZ: zone };
       for (const epoch of [1700000000, 1709210096, 1720000000]) {
-        execFileSync('bash', ['-c', touchAtSh(epoch, '"$F"')], { env: { ...process.env, F: f, TZ: 'America/New_York' } });
+        execFileSync('bash', ['-c', touchAtSh(epoch, '"$F"')], { env });
         expect(statSync(f).mtimeMs, `epoch ${epoch}`).toBe(epoch * 1000);
       }
+      // The run-time form: the epoch is shell text, spelled into the stamp when the snippet runs; atime only.
+      execFileSync('bash', ['-c', touchAtSh({ sh: '$(( 1700000000 + 7 ))' }, '"$F"', { only: 'atime' })], { env });
+      expect(statSync(f).atimeMs, 'the run-time epoch sets the atime').toBe(1700000007 * 1000);
+      expect(statSync(f).mtimeMs, 'an atime-only touch leaves the mtime').toBe(1720000000 * 1000);
+      for (const bad of ['253402300800', '1.5', '-1', 'x', '']) {
+        const r = spawnSync('bash', ['-c', touchAtSh({ sh: bad }, '"$F"')], { env, encoding: 'utf8' });
+        expect(r.status, `run-time epoch ${bad} must fail the touch`).not.toBe(0);
+        expect(r.stderr, `run-time epoch ${bad}`).toContain('touchAtSh: a whole, non-negative epoch second up to 253402300799');
+      }
+      expect(statSync(f).mtimeMs, 'a refused run-time epoch sets nothing').toBe(1720000000 * 1000);
     } finally {
       rmSync(d, { recursive: true, force: true });
     }
