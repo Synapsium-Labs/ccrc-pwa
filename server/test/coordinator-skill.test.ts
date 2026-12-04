@@ -4743,3 +4743,24 @@ describe('landing order wave 5h: the worker-starting re-run beside an intent-hel
     expect(readme).toContain('except on the `worker-starting` re-run, where the first pass may already have started or woken the bound worker\'s pane');
   });
 });
+
+describe('delegated rulings PR 2: the O7 line and the stated class none (spec 2026-12-02 §2.2, D-9354)', () => {
+  /** The O7 line of the delegated rulings spec, §2.2, in the skill's voice. It lives in the decision procedure, not in
+   *  SKILL.md, whose contract has no room left in its restore budget (D-9354), so no clause moves. */
+  const O7_LINE = 'A preference whose wrong pick would be costly and that you cannot infer is O7, with its `notInferable`, never `none`.';
+  const procedure = flat(refs('decision-procedure.md'));
+
+  it('the decision procedure carries the O7 line verbatim, once, and SKILL.md does not', () => {
+    expect(procedure.split(O7_LINE).length - 1).toBe(1);
+    expect(flat(skillFile)).not.toContain(O7_LINE);
+  });
+
+  it('none is stated only on a decide item with pick-option, and an item with no class is never none', () => {
+    expect(procedure).toContain('State `none` only on a `decide` item you chose to raise for the operator\'s preference that touches no operator-only class, with `"effect":"pick-option"`');
+    expect(procedure).toContain('An item you raise with no class is never `none`: the server reads it as `unknown`.');
+  });
+
+  it('the ask release names its class from O1 to O8, or none', () => {
+    expect(flat(refs('wave-lifecycle-asks.md'))).toContain('naming the ask\'s class, O1 to O8, or `none` for a routine preference that touches no operator-only class');
+  });
+});
