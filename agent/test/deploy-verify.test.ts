@@ -1189,15 +1189,17 @@ describe('the verification is actually wired into the deploy, and can observe a 
     // is not.
     expect(deploySh, 'install_atomic must still ship the installer unconditionally')
       .toContain('install_atomic ccd/install-graphify-skill.sh .cc-sessions/install-graphify-skill.sh 755');
-    const GATED_INVOCATION = "\"${SSH[@]}\" \"$BOX\" '[ -f ~/.ccrc/graphify.pin ] "
+    // The hint names the command the box's decider proves (rebrand phase 3: `$DN_CCRC`, `ccrc` unless proved),
+    // set in front of the remote command from deploy_ask_names' one answer.
+    const GATED_INVOCATION = "\"${SSH[@]}\" \"$BOX\" \"DN_CCRC=$DN_CCRC; \"'[ -f ~/.ccrc/graphify.pin ] "
       + "&& bash ~/.cc-sessions/install-graphify-skill.sh "
-      + "|| echo \"graphify: no pin on box — run ccrc install once; skill deferred\"'";
+      + "|| echo \"graphify: no pin on box — run $DN_CCRC install once; skill deferred\"'";
     expect(deploySh, 'the skill-arm remote command no longer carries the graphify.pin guard AND the deferred message')
       .toContain(GATED_INVOCATION);
     // The two halves this test guards independently, so a fix that keeps one
     // but drops the other is still caught.
     expect(deploySh).toContain('[ -f ~/.ccrc/graphify.pin ]');
-    expect(deploySh).toContain('graphify: no pin on box — run ccrc install once; skill deferred');
+    expect(deploySh).toContain('graphify: no pin on box — run $DN_CCRC install once; skill deferred');
     // And the OLD, ungated form must not survive anywhere in the file — the
     // exact string a naive `install-graphify-skill.sh` call would produce.
     expect(deploySh).not.toContain(
@@ -1249,7 +1251,7 @@ describe('the verification is actually wired into the deploy, and can observe a 
     // DEFINING the sweep is not RUNNING it (review finding: deleting the ssh
     // invocation left this whole suite green). The execution line itself is
     // the pin, after the agent chain's own execution.
-    const sweepExecAt = agentBranch.indexOf('"${SSH[@]}" "$BOX" "$SWEEP_CMD"');
+    const sweepExecAt = agentBranch.indexOf('"${SSH[@]}" "$BOX" "DN_CCD=$DN_CCD; $SWEEP_CMD"');   // the proved ccd name set in front (rebrand phase 3)
     expect(sweepExecAt, 'SWEEP_CMD is defined but never executed').toBeGreaterThan(-1);
     expect(sweepExecAt).toBeGreaterThan(agentBranch.indexOf('"${SSH[@]}" "$BOX" "$AGENT_CMD"'));
   });
@@ -1842,7 +1844,9 @@ describe('the verification is actually wired into the deploy, and can observe a 
       'cp -a ~/.local/libexec/ccrc/shared/redact.mjs ~/ccrc-backups/$TS/ccd-shared-redact.mjs;',
       'cp -a ~/.local/libexec/ccrc/shared/redact-cli.mjs ~/ccrc-backups/$TS/ccd-shared-redact-cli.mjs;',
       // The door program (the Overlord door process A2), beside the body, pinned by it.
-      'cp -a ~/.local/libexec/ccrc/door-process.mjs ~/ccrc-backups/$TS/ccd-door-process.mjs;']) {
+      'cp -a ~/.local/libexec/ccrc/door-process.mjs ~/ccrc-backups/$TS/ccd-door-process.mjs;',
+      // The name decider beside the body (rebrand phase 3, install-decider-beside-body), unpinned, in the same guarded form.
+      'cp -a ~/.local/libexec/ccrc/ccrc-second-names ~/ccrc-backups/$TS/ccd-second-names;']) {
       expect(deploySh.indexOf(backup), `not backed up: ${backup}`).toBeGreaterThan(-1);
       expect(deploySh.indexOf(backup), `backed up only after the rsync: ${backup}`).toBeLessThan(rsyncAt);
     }
@@ -2004,9 +2008,9 @@ describe('the verification is actually wired into the deploy, and can observe a 
       // test anchors on now carries the guard too — updated here, not just in
       // the dedicated R-8 test above, or this ordering check would silently
       // stop matching anything and report a false "installer no longer runs".
-      ['graphify skill', '"${SSH[@]}" "$BOX" \'[ -f ~/.ccrc/graphify.pin ] '
+      ['graphify skill', '"${SSH[@]}" "$BOX" "DN_CCRC=$DN_CCRC; "\'[ -f ~/.ccrc/graphify.pin ] '
         + '&& bash ~/.cc-sessions/install-graphify-skill.sh '
-        + '|| echo "graphify: no pin on box — run ccrc install once; skill deferred"\''],
+        + '|| echo "graphify: no pin on box — run $DN_CCRC install once; skill deferred"\''],
       // The history skill's installer is the SIXTH roster reader (ccrc history W1-B2). It `source`s the same
       // generated file for the same reason: the roster is where it learns which config dirs exist at all.
       ['history skill', "\"${SSH[@]}\" \"$BOX\" 'bash ~/.cc-sessions/install-history-skill.sh'"],

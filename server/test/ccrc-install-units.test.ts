@@ -12,7 +12,7 @@ import { describeLinux, describeDarwin, itLinux } from './platformFixtures.js';
 import { installFixtureTree, installVersionedTree } from './installTreeFixture.js';
 import { takeExpectedPoison } from './containedTools.js';
 import { BOX_SETTINGS_TIMER_S } from '../../shared/api.js';
-import { here, REPO, realPath, BASH, treeRoot, ccrcIn, treeFile, placed, freshBox, ccrcEnv, runInstall, runLauncherVersion, pathWithout, read, dotCcrc, preexisting, gitInit, unitDir, SLICE_DIR, UNIT_FILES, systemctlCalls, FLEET_URL, FLEET_TOKEN, runInstallTty, type Result } from './ccrc-installFixture.js';
+import { here, REPO, realPath, BASH, treeRoot, ccrcIn, treeFile, placed, freshBox, ccrcEnv, runInstall, runLauncherVersion, pathWithout, read, dotCcrc, preexisting, gitInit, unitDir, SLICE_DIR, UNIT_FILES, systemctlCalls, FLEET_URL, FLEET_TOKEN, runInstallTty, itInstalls, installBudgetMs, type Result } from './ccrc-installFixture.js';
 
 removeTmpFixturesEachTest();
 
@@ -113,7 +113,8 @@ describe('ccrc install: the one-time migration and its crash recovery (W6 Task 3
     + `if [ "$last" = "$HOME/ccrc" ] && [ -f "$HOME/${knob}" ]; then rm -f "$HOME/${knob}"; ${act}; fi\n`
     + `exec ${REAL_LN} "$@"\n`;
 
-  it('a doctor that FAILS keeps ~/ccrc.migrating byte for byte, beside its marker — and the next install whose doctor passes removes both (§18 "the migration keeps the old tree until the gate")', () => {
+  // Two installs each, so the four cases below carry the two-install bound, not the suite's 20 s (review 4892 A8).
+  itInstalls(2)('a doctor that FAILS keeps ~/ccrc.migrating byte for byte, beside its marker — and the next install whose doctor passes removes both (§18 "the migration keeps the old tree until the gate")', () => {
     const { home, name, before } = preW6Box('ccrc-install-migrate-doctor-fail-');
     failDoctor(home);
     let r = runInstall(home);
@@ -133,7 +134,7 @@ describe('ccrc install: the one-time migration and its crash recovery (W6 Task 3
     expect(readlinkSync(placed(home))).toBe(join(home, 'ccrc-versions', name));
   });
 
-  it('a spine run while ~/.ccrc/update.lock is held is a STAGED spine: its doctor passing is not the gate, so ~/ccrc.migrating stays for the updater\'s gate to decide (D-3431)', () => {
+  itInstalls(2)('a spine run while ~/.ccrc/update.lock is held is a STAGED spine: its doctor passing is not the gate, so ~/ccrc.migrating stays for the updater\'s gate to decide (D-3431)', () => {
     const { home } = preW6Box('ccrc-install-migrate-lock-held-');
     const h = holdLock(home);
     let r = runInstall(home);
@@ -151,7 +152,7 @@ describe('ccrc install: the one-time migration and its crash recovery (W6 Task 3
     expect(lockFree(home), 'the install left ~/.ccrc/update.lock held').toBe(true);
   });
 
-  it('a crash inside the two-syscall window leaves exactly ~/ccrc.migrating and ~/.ccrc/migrating-to; the next install, run by the placed version\'s own path, links it BEFORE its banner (§18 "a crashed migration is completed first")', () => {
+  itInstalls(2)('a crash inside the two-syscall window leaves exactly ~/ccrc.migrating and ~/.ccrc/migrating-to; the next install, run by the placed version\'s own path, links it BEFORE its banner (§18 "a crashed migration is completed first")', () => {
     const { home, name, before } = preW6Box('ccrc-install-migrate-crash-');
     const vdir = join(home, 'ccrc-versions', name);
     writeFileSync(join(home, 'fixture-ln-crash'), 'yes\n');
@@ -239,7 +240,7 @@ describe('ccrc install: the one-time migration and its crash recovery (W6 Task 3
     expect(lkind(migrating(home))).toBe('dir');
   });
 
-  it('a link that cannot be placed moves ~/ccrc BACK: the pre-versioned directory byte for byte, no marker, the version complete — never a crash pair left for an updater to complete (D-3436)', () => {
+  itInstalls(2)('a link that cannot be placed moves ~/ccrc BACK: the pre-versioned directory byte for byte, no marker, the version complete — never a crash pair left for an updater to complete (D-3436)', () => {
     const { home, name, before } = preW6Box('ccrc-install-migrate-ln-fail-');
     const vdir = join(home, 'ccrc-versions', name);
     const stub = lnOnce('fixture-ln-fail-once', 'echo "ln: fixture refusal" >&2; exit 1');
@@ -691,6 +692,8 @@ describeLinux('ccrc install: the units, and the one this box must not be given',
     }
   });
 
+  // An install and an uninstall: the uninstall is costed as an install, so the case carries the two-install bound
+  // (review 4892 A8). `itInstalls` would count one install here, so the bound is given without it.
   itLinux('a FOREIGN ccgpt-usage@ unit pair and its enabled instance survive install --role fleet and uninstall, byte for byte', () => {
     // The fleet box's shape before Plan 4 removed another repository's copy (F-1), in a
     // fixture HOME: that repository's template pair at the two names, and an ENABLED instance of
@@ -732,7 +735,7 @@ describeLinux('ccrc install: the units, and the one this box must not be given',
     }
     expect(systemctlCalls(home).map((c) => c.argv).join('\n'), 'a systemctl verb named the foreign unit')
       .not.toContain('ccgpt-usage');
-  });
+  }, installBudgetMs(2));
 
   it('ccrc-codex-usage@.service runs the system python3 under -I, names no runtime path, and has a start bound (codex-bridge Stage 4, Task 3)', () => {
     // THE HISTORY (D-3164, D-3486): the publisher once imported LiteLLM, and on the operator's fleet box the bare

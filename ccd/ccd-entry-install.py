@@ -108,7 +108,7 @@
 # (`__CCD_REDACT_SHA256`, `__CCD_REDACT_CLI_SHA256`, each rendered from exactly
 # one placeholder line, or the install refuses before anything moves). The
 # half's three files are staged together and renamed in the order
-# shared/redact.mjs, shared/redact-cli.mjs, door-process.mjs, lib/disk-retention.sh,
+# shared/redact.mjs, shared/redact-cli.mjs, door-process.mjs, ccrc-second-names, lib/disk-retention.sh,
 # lib/train-proof.sh, lib/delegation-lease.sh, lib/pool-set.sh, lib/long-lived.sh, lib/door.sh, lib/model-aliases.sh, before the body; a failure after any of them moved is the
 # library half's failure.
 #
@@ -118,6 +118,19 @@
 # placeholder line, or the install refuses before anything moves) from the very bytes this run installs. It is read as the
 # redactor is (read_regular, no newline rule), staged in the libexec directory in its own slot, and renamed right after
 # shared/redact-cli.mjs, before lib/disk-retention.sh and the body; the updater's backup carries it as ccd-door-process.mjs.
+#
+# THE NAME DECIDER (the rebrand to Overlord, phase 3, the text: install-decider-beside-body): `ccd/ccrc-second-names`, the
+# one script that says whether `ovd` and `overlord` are this box's own links, is published beside the body at
+# ~/.local/libexec/ccrc/ccrc-second-names (mode 644: the body runs it with `$BASH`, never by its own mode), so the installed
+# body's `_ccd_names` finds it beside its own file, as a body run from a tree does, and names the proved command in its
+# remedies. It rides the library half, staged in the libexec directory in its own slot and renamed right after the door
+# program, before the body. It is NOT pinned, unlike every file above, and that is legitimately different: the body runs it
+# only on a path that prints a remedy, bounded, and keeps only an answer that is one plain `[a-z-]` word, so the worst a
+# changed or missing decider can do is print the old name; a pin would turn that into a refusal of every ccd start
+# (lib-digest) for a file that decides nothing. `ccrc-settings.sh`, which the body sources from beside it after a file test
+# alone, is the precedent (`_inst_bins` places it with one atomic copy). For the same reason it is OPTIONAL: a tree that
+# does not carry it (one from before the second names, or a fixture) places none and leaves whatever stands, and a body
+# with no decider beside it prints the old names. The updater's backup carries it as ccd-second-names.
 #
 # The library must end in exactly one newline and carry no NUL byte. The body
 # hashes the file as bash reads it (`$(<file)` drops NULs and every trailing
@@ -206,6 +219,8 @@ REDACT_CLI_SOURCE = 'shared/redact-cli.mjs'
 REDACT_CLI_DEST = '.local/libexec/ccrc/shared/redact-cli.mjs'
 DOOR_PROG_SOURCE = 'ccd/door-process.mjs'
 DOOR_PROG_DEST = '.local/libexec/ccrc/door-process.mjs'
+DECIDER_SOURCE = 'ccd/ccrc-second-names'
+DECIDER_DEST = '.local/libexec/ccrc/ccrc-second-names'
 
 
 # THE BODY'S PROVENANCE STAMP IS WRITTEN HERE, AT INSTALL TIME, NEVER COMMITTED.
@@ -569,6 +584,9 @@ def install(tree, home):
     redact_data = read_regular(os.path.join(tree, *REDACT_SOURCE.split('/')))
     cli_data = read_regular(os.path.join(tree, *REDACT_CLI_SOURCE.split('/')))
     prog_data = read_regular(os.path.join(tree, *DOOR_PROG_SOURCE.split('/')))
+    # Not pinned, and optional (THE NAME DECIDER, above): a tree without it places none, and the body prints the old names.
+    decider_src = os.path.join(tree, *DECIDER_SOURCE.split('/'))
+    decider_data = read_regular(decider_src) if os.path.lexists(decider_src) else None
     # The pins first, then the stamp over them, then the launcher's digest over all (THE LIBRARY, above).
     pinned = render_redact_pins(read_regular(os.path.join(tree, *BODY_SOURCE.split('/'))),
                                 (hashlib.sha256(redact_data).hexdigest(), hashlib.sha256(cli_data).hexdigest(),
@@ -638,6 +656,7 @@ def install(tree, home):
     redact_dest = os.path.join(home, *REDACT_DEST.split('/'))
     cli_dest = os.path.join(home, *REDACT_CLI_DEST.split('/'))
     prog_dest = os.path.join(home, *DOOR_PROG_DEST.split('/'))
+    decider_dest = os.path.join(home, *DECIDER_DEST.split('/'))
     bindir = os.path.dirname(entry_dest)
     libexec = os.path.dirname(body_dest)
     libdir = os.path.dirname(lib_dest)
@@ -652,7 +671,7 @@ def install(tree, home):
     if derived is None or os.path.realpath(derived) != os.path.realpath(body_dest):
         raise Refused('%s resolves to %s, whose launcher would look for its body at %s, not at %s — this'
                       ' ~/.local layout cannot host the direct entry' % (entry_dest, os.path.realpath(entry_dest), derived, body_dest))
-    for dest in (redact_dest, cli_dest, prog_dest, lib_dest, train_dest, lease_dest, poolset_dest, longlived_dest, door_dest, aliases_dest, body_dest, entry_dest):
+    for dest in (redact_dest, cli_dest, prog_dest) + ((decider_dest,) if decider_data is not None else ()) + (lib_dest, train_dest, lease_dest, poolset_dest, longlived_dest, door_dest, aliases_dest, body_dest, entry_dest):
         destination_kind(dest)
     for d in (bindir, libexec, libdir, shareddir):
         os.makedirs(d, mode=0o755, exist_ok=True)
@@ -666,6 +685,8 @@ def install(tree, home):
     beside = lambda d: d[len(os.path.dirname(BODY_DEST)) + 1:]  # noqa: E731 -- a name as the installed layout spells it
     half = [[beside(REDACT_DEST), redact_dest, redact_data, '.1', shareddir], [beside(REDACT_CLI_DEST), cli_dest, cli_data, '.2', shareddir],
             [beside(DOOR_PROG_DEST), prog_dest, prog_data, '.1', libexec]]
+    if decider_data is not None:
+        half.append([beside(DECIDER_DEST), decider_dest, decider_data, '.2', libexec])
     half = [h + [converged(h[1], h[2], BODY_MODE)] for h in half]  # (name, dest, bytes, slot, stage dir, state)
     lib_state = converged(lib_dest, lib_data, BODY_MODE)
     train_state = converged(train_dest, train_data, BODY_MODE)
@@ -851,7 +872,7 @@ def install(tree, home):
                      ' starts as it did; but a standing body that pins a DIFFERENT library now refuses every ccd start'
                      ' (lib-digest) until the new body lands. Re-run this install to converge the pair, or restore the'
                      ' previous library (ccrc update\'s backup carries it as ccd-lib-disk-retention.sh, and the second as'
-                     ' ccd-lib-train-proof.sh, the third as ccd-lib-delegation-lease.sh, the fourth as ccd-lib-pool-set.sh, and the fifth as ccd-lib-long-lived.sh, and the sixth as ccd-lib-door.sh, and the seventh as ccd-lib-model-aliases.sh, and the door program as ccd-door-process.mjs)'
+                     ' ccd-lib-train-proof.sh, the third as ccd-lib-delegation-lease.sh, the fourth as ccd-lib-pool-set.sh, and the fifth as ccd-lib-long-lived.sh, and the sixth as ccd-lib-door.sh, and the seventh as ccd-lib-model-aliases.sh, and the door program as ccd-door-process.mjs, and the name decider as ccd-second-names)'
                      '; of the library half, these were renamed: %s' % ', '.join(lib_moved))
         elif 'launcher' in moved and entry_proved:
             state = ('the launcher was renamed into place and re-measured as the file just staged, so what stands'
