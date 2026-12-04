@@ -65,7 +65,7 @@ file, flag or output.
 |---|---|---|---|
 | 1 | Does the shadow arm ask the probe? | (a) Yes, at most once a minute (the column bounds it), and only when every other gate passes. (b) No: the shadow record stops at `probe-due`. | **(a).** `ccd pool-answer` is a read, the one the operator's Start asks today. Without it the shadow can never record "would start", which is the record PR 3 needs before it lets the lane act. |
 | 2 | Does the shadow arm consume Try again? | (a) No: it records that it would; the writer is built and tested, and PR 3 wires the call. (b) Yes. | **(a).** Consuming the flag while nothing acts would spend the operator's tap on a lane that took no act. In PR 2 no start fails, so the counts move only when a body dies within 2 hours of going live (fix round 1, review 4891 F3). |
-| 3 | What does the shadow arm write? | (a) The verdict word, its cause, its gate and the went-live mark, only on a change, plus one log line on a change. (b) Only a log line. | **(a).** PR 3's readiness cause reads these columns. A row written in shadow lets PR 3 build its reader on real rows. Writing only on a change keeps a quiet row quiet. |
+| 3 | What does the shadow arm write? | (a) The verdict word, its cause, its gate and the went-live mark, only on a change, plus one log line on a change. (b) Only a log line. | **(a).** PR 3's readiness cause reads these columns. A row written in shadow lets PR 3 build its reader on real rows. Writing only on a change keeps a quiet row quiet. The log line comes on a change of the stored word, stop or gate (`autoStartRecordLine`, review 4897 A2), so a `ceiling` stored over a `third` logs; a write of the probe's time alone, or of the counts alone, logs nothing. |
 | 4 | What form does the digest take? | (a) A canonical string built by the L1 decider and stored as text, compared by equality. (b) A sha256 of that string. | **(a).** It stays pure (no `node:crypto` in L1) and readable in a row dump. It is a few hundred bytes. |
 | 5 | What does "went live" mean, as the lane can see it? | (a) The first pass that reads a live binding whose session and generation differ from the recorded ones; the lane records them and the time. (b) A go-live hook in the settle step. | **(a).** One writer: the settle step stays untouched, and the lane observes. The pass runs every 30 s, so the mark is at most 30 s late, which the 2-hour rule absorbs. |
 | 6 | Where does `startPass` run? | (a) In `watch.ts#sweepGenerations`, after the attempt facts, on the coordination serialiser. (b) A timer of its own. | **(a).** C83 makes it one new arm of the renewal lane, so no new poller. |
@@ -236,6 +236,9 @@ then commit. Suites run as `ccrc test -- ./node_modules/.bin/vitest run --maxWor
     already consumed lifts nothing; the lane's own retries never lift a stop.
 - [ ] Red, build, green. Mutation rows: `>= 3` turned `> 3` (the third reds); the window `>` turned `>=`; the digest
   allowed to lift `ceiling`; the 2-hour rule clearing the 24-hour list.
+- A side effect of the digest reset (review 4891 F2), named here because the plan governs (review 4897 A3): a pass with
+  no digest, which is every early verdict, keeps the stored digest, count, wait and `third`, so a failed start folded on
+  such a pass counts on the stored digest, where before the reset it restarted the count at one.
 
 ### Task 6: `autoStartVerdict`, one red-first case per row of Table 3.2a
 
@@ -360,6 +363,11 @@ lint ratchet is never run.
   `recoveries` stop stored on the seventh restart or rebind, when PR 3 first appends a recovery (review 4891 L1-F2's
   residual); the one item on `failed`; the readiness lane's cause on every word and C23's push held
   while recovering; the keep-awake SAFETY bullet; the feed row for a lane armed under the consent (review 4831 A2).
+- **PR 3, from review 4897 (the coordinator's ruling on F3):** C86's lift of a stored `ceiling` (and `recoveries`) by
+  Retire and by the switch off, in those doors' own transaction, through the record's one writer. It is acting, so it
+  is not PR 2's: in PR 2 only Try again lifts a stored `ceiling`. And A1: the pass that counts an early death records
+  `restart` with no back-off on that pass (the verdict is decided before the record counts the death), so PR 3 reads the
+  stored `nextTryAt` before it acts on a `restart`.
 - **PR 3, from review 4869:** A5 (the never-designated case asserts each mixed pair), A6 (the consent-actor
   designate writes the admitted source's set in its own order), A7 (C45 and C46 worded by `designatedTerm`, with a case
   on a row Confirm inserted). Each lands with the consent-actor designate it tests.

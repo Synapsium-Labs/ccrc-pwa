@@ -52,6 +52,37 @@ The five numbers were first named in the Task 7 and 8 commits and defined in the
 - When PR 3 wires `consumeTryAgainInTx`, re-read the consent through `consentRead` first (review 4891 L3-F3's residual).
 - No operator repair for a damaged lane row is documented yet (review 4891 L3-F1's residual): a doctor line or a plan
   sentence would do. The verdict holds such a row as `unmeasured` on purpose (D-9310), and the pass now warns once per spell.
+- C86's lift of a stored `ceiling` (and `recoveries`) by Retire and by the switch off, in those doors' own transaction,
+  through the record's one writer (review 4897 F3, the coordinator's ruling: PR 3's, because it is acting). In PR 2 only Try
+  again lifts a stored `ceiling`.
+- The pass that counts an early death records `restart` with no back-off on that pass: the verdict is decided before the
+  record counts the death. PR 3 reads the stored `nextTryAt` before it acts on a `restart` (review 4897 A1).
+- From review 4897's dropped findings, named by its refuters as real once PR 3 acts: the lane's own go-live clears any stop
+  word today (`own !== null` never holds in PR 2); in PR 3 it should clear only `third`, and clear `attemptId` on the lane's
+  own go-live.
+
+## Fix round 2 (review 4897, call 3289)
+
+- **F1:** the record's `bodyUp` side is pinned for a bound body. The go-live and 2-hour rows now pair a real binding with real
+  readings (`down`, `unmeasured`, `asleep`) and a binding that differs from the mark last seen live, or an old go-live with a
+  back-off; `body: null` stands only where nothing is bound. Mutants R53 (down read as up) and R54 (unmeasured read as up).
+- **F2:** the no-digest row seeds a count, a wait and a stored `third` and expects all three kept. Mutant R55 (the comparison
+  on the verdict's digest, not the resolved one).
+- **F3:** carried to PR 3 by the coordinator's ruling (above, and the plan's "Not in this wave").
+- **A1:** carried to PR 3 (above). **A3:** the no-digest side effect is now one sentence in the plan's Task 5.
+- **A2:** the log rule moved into L1 as `autoStartRecordLine`, beside the record: a first write, or a change of the stored word,
+  stop or gate, answers the line's words (the word, then the gate a wait names or the stop the row holds); anything else, the
+  probe's time alone included, answers null. The lane's one writer asks it of the row it replaced and the row it wrote and
+  returns the words; the pass only prints them. So a `ceiling` stored over a `third` logs `failed (ceiling)`, naming the stop
+  stored, not the verdict's. The plan's choice 3 says so.
+- **A4:** the fold's row runs over a stored `ceiling` and a stored `recoveries`, each with a non-zero count. Mutant R56.
+- **A5:** the first log test moves the wait to a new gate (sign-in armed on an insecure origin) and expects a second line.
+  Mutants R57 to R62 cover the line (first write, word, stop, gate, the probe time, the words). They run in the record's set
+  against the record cases, not in a set and floor of their own, because the line is the record's companion; a set of its own
+  would be a new key in the floors file, which another run holds.
+- **Red first:** R53 to R56 survived the floors run before the cases changed, and are killed after. The line's cases and the
+  store's five line assertions failed before `autoStartRecordLine` existed. The shadow gate case passed before (the old pass
+  logged a new gate); on the new code, dropping the gate clause from `autoStartRecordLine` reds it (measured, restored).
 
 ## Fix round 1 (review 4891, call 3284)
 
