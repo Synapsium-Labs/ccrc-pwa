@@ -120,6 +120,38 @@ describe('(b) the decider acts on nothing; the pass acts only through the doors\
   });
 });
 
+// ── (b2) the acts' homes ──────────────────────────────────────────────────────────────────────────────────────────────────
+/** The acts the start lane uses (PR 3, Task 11): the designate and rebind doors' pending rows, the create's and Restart's steps,
+ *  and the lane arm under the consent. */
+const LANE_ACTS = ['designatePending', 'rebindPending', 'createBody', 'restartBody', 'armLaneUnderConsent', 'armLaneUnderConsentInTx'];
+/** Where they are called: the Overlord doors, the pass, and the facade over the stores. The steps the doors and the lane share
+ *  (`overlordStartSteps.ts`) define `createBody` and `restartBody` and call neither, so they are no caller. */
+const ACT_HOMES = ['server/src/coord/overlordRoutes.ts', PASS, FACADE].sort();
+/** The lane's L1 files: they decide and call no act. */
+const LANE_L1 = [DECIDER, 'server/src/coord/overlordDesignation.ts', 'server/src/coord/overlordConsent.ts', 'server/src/coord/overlordReadiness.ts'];
+const actCallers = (files: readonly string[], parse: (f: string) => ParsedFile): string[] =>
+  files.filter((f) => parse(f).calls.some((c) => c.name !== null && LANE_ACTS.includes(c.name))).sort();
+
+describe('(b2) designate, rebind, restart and arm are called only from the doors, the pass and the facade', () => {
+  it('the acts\' callers are exactly their homes', () => {
+    expect(actCallers(SERVER_SRC, parsedFile)).toEqual(ACT_HOMES);
+  });
+
+  it('no L1 file of the lane calls an act', () => {
+    expect(actCallers(LANE_L1, parsedFile)).toEqual([]);
+  });
+
+  it('CONTROL: a planted act in a route module and in an L1 file are each seen', () => {
+    const src: Record<string, string> = {
+      'server/src/coord/routes.ts': 'await restartBody(steps, r);',
+      [DECIDER]: 'coord.armLaneUnderConsent({ lane, actor, at });',
+      'server/src/coord/overlordStartPass.ts': 'await createBody(steps, c);',
+    };
+    const parse = (f: string): ParsedFile => parseSource(src[f] ?? '', f);
+    expect(actCallers(Object.keys(src), parse)).toEqual([DECIDER, 'server/src/coord/overlordStartPass.ts', 'server/src/coord/routes.ts'].sort());
+  });
+});
+
 // ── (c) createSteps' one outside caller ───────────────────────────────────────────────────────────────────────────────────
 const STEPS_HOME = 'server/src/coord/overlordDesignation.ts';
 const outsideCallers = (files: readonly string[], parse: (f: string) => ParsedFile): string[] =>
