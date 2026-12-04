@@ -45,7 +45,8 @@ function heard(over: Partial<ReturnType<ReturnType<typeof mk>['getState']>> = {}
 /** Opens one of the screen's tabs (desktop polish wave 234: the Waiting card is on Waiting on you, the Runs section and Stored
  *  secrets on Runs & claims; the page opens on the Work map). */
 const toTab = (name: 'Work map' | 'Runs & claims' | 'Waiting on you'): void => {
-  fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${name.replace('&', '\\&')}`) }));
+  // No tab name holds a character special in a pattern ('&' is not one), so the name is the pattern's start as it is.
+  fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${name}`) }));
 };
 
 beforeEach(() => {
