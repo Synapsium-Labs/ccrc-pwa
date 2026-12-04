@@ -3,8 +3,8 @@
 Run 4968, ticket `x5-n1-interactive-pages-design`. A design wave: it writes
 `docs/superpowers/specs/2026-12-04-docs-interactive-pages-design.md` and this note, and no code, plan or ledger edit.
 Base `main` `4a4a766ea8`. No deviation number was issued or used; the spec's §7.3 names the approved rows and rulings it
-departs from, for a later plan to number. Revised after its first review (fix round 1) and its second (fix round 2,
-the last before the final review).
+departs from, for a later plan to number. Revised after its first review (fix round 1), its second (fix round 2) and
+its third (fix round 3: wording and exact rules only, no new mechanism).
 
 Nothing changes for a person yet.
 
@@ -12,18 +12,22 @@ Nothing changes for a person yet.
 
 - **What the operator decided is recorded in the spec's §1.1 and "Agreed".** The operator's own words on record are the
   two of 2026-12-03 ("I'm tired of only being able to look at .md files…"; "do 1 and 2 now, we can do 3 later"). On
-  2026-12-04 the operator chose option C as it was put to them; "the page reaching nothing else" is that option's
-  wording, recorded by the coordinator's brief, not the operator's words, and the spec never heads it so. The earlier
-  share-export decision 2 (2026-10-13) is quoted: its vendoring half is superseded by option C, its "`MOCKUP_CSP` is
-  never widened" stands and is put to the operator as Q3.
-- **Following from option C's "the page reaching nothing else"** (under Agreed): an opening with an outside host loaded
+  2026-12-04 the operator chose an option as it was put to them; the spec quotes it in the coordinator's brief's words
+  ("… the page reaches nothing else; no new address for them to run"), which are not the operator's, and the name
+  "option C" comes from the coordinator's rulings. The earlier share-export decision 2 (2026-10-13) is quoted: its
+  vendoring half is superseded by option C, its "`MOCKUP_CSP` is never widened" stands and is put to the operator as
+  Q3. The operator's C3 ruling of 2026-11-19 is quoted whole as the parity design records it ("C3 is ruled: the
+  artifact tier runs them on its own site, and the mockup policy and budgets stay as they are.").
+- **Following from option C's "the page reaches nothing else"** (under Agreed): an opening with an outside host loaded
   gets no seed and no port, in either order.
 - **The operator's questions are three** (the coordinator's ruling of fix round 2), first under "Where things stand",
   each with what they get, what it costs and a recommendation: Q1 memory with the peer-connection way out stated
   (recommended) or held, which may never end; Q2 keep the tap on every open (recommended) or "always run this page";
   Q3 the three.js widening (recommended yes).
 - **Decided by the coordinator, the operator may overrule** (under Agreed): branch views keep their own memory; the
-  library list at the measured versions; artifact-tier memory later, on ask.
+  library list at the measured versions; artifact-tier memory later, on ask; and the page's budgets stay as the
+  2026-11-19 ruling left them while the frame's internal size limit grows only to carry the listed libraries and the
+  remembered values (fix round 3).
 - **The carrier is the walls frame.** The artifact tier stays as built; its memory is Later, on the operator's ask.
 - **Four listed libraries**, exact versions: three.js 0.185.1 (MIT), Chart.js 4.6.2 (MIT), D3 7.9.2 (ISC), Mermaid
   12.1.0 (MIT; its module build is new to the console's build, from the reader library's package). Named by their public
@@ -40,23 +44,32 @@ Nothing changes for a person yet.
   default view keeps memory only while it is served from the origin ref it was first kept under (`defaultRef`), and a
   local-only default keeps none. A branch view keeps memory only while its anchor (the commit a committed read served
   the page at, set by the server from the batch's `servedAt`, emptied by a clear) is in the branch's history; a draft
-  never sets one. An earlier version takes its view's check as well as its own `onRef` `contains`. Stated limit: a
-  branch merged by a true merge and made again inherits (T19). An outside folder's scope carries its path's digest,
-  which the server builds from its own folder list read; no answer carries the path or the digest.
+  never sets one, and the server refuses a branch-view write with no served commit on a row with no anchor. An
+  earlier version takes its view's check as well as its own `onRef` `contains`. Stated limits: a later branch of the
+  same name inherits whenever it is made from the anchor commit or a descendant of it, whatever became of the earlier
+  branch, and a fresh branch with no commit of its own is anchored on a default-branch commit (T19); what the default
+  view treats as reviewed is whatever this box's copy of origin's default branch points at, which a session on the box
+  can move without a fetch (T3). An outside folder's scope carries its path's digest, which the server builds from its
+  own folder list read; no answer carries the path or the digest.
 - **Page memory** is two `coord.db` tables, `docs_page_memory_pages` and `docs_page_memory`, with one writer following
   the section comments' placement (`server/src/coord/pageMemoryStore.ts`, C5), and its doors in
   `server/src/coord/pageMemoryRoutes.ts` behind the account gate's dark-allowed form, with a hand-kept
   `PAGE_MEMORY_DOORS`. Saves are compare-and-set per key, with a clear epoch, a 128-bit batch id, one batch in flight per
   opening and the page's last 8 batch answers kept on its row, so a stale device cannot undo a clear or overwrite a newer
-  value, and a retried removal is answered as it was. Every limit is defined once in `shared/pageMemory.ts`, with the
-  save message's room for the envelope; saves are coalesced in the frame before any rate counts them.
+  value, and a retried removal is answered as it was. Every limit is defined once in `shared/pageMemory.ts`, each
+  derived in the spec: the save message's room (65 536 + 400 + 512 = 66 448 UTF-16 units, summed over its string
+  fields), a 1 MiB write body with batches cut to fit, and `too-fast` past 4 000 messages in a sliding 500 ms window
+  (two flushes of 1 000 removals and 1 000 sets). An answer the server would repeat settles a batch's saves
+  `not-accepted`; an answer that can change keeps the batch waiting, with a reason in the bar, until the opening ends.
 - **The channel** is one transferred port whose console end a worker of the console's own holds
   (`pwa/src/docs/mockup/memoryPortWorker.ts`, L4), with `memoryPort.ts` (L4) on the main thread and `memoryWire.ts`
   (L1) deciding. No read op; the no-window-listener rule is unchanged.
 - **"Always run this page"** (Q2) is designed in §6.6 as a bounded alternative, described only by what M3 builds (a
   start mark replaces the earlier phone contingency, which nothing builds), and recommended against; today's "never
-  remembered" rule stays unless the operator chooses it.
-- **Waves proposed:** L1 libraries whatever Q1 answers; M1 store, M2 crossing (after M1), M3 always-run only if Q2 is
+  remembered" rule stays unless the operator chooses it. The start mark's rule is exact (a 250 ms tick, a tick more
+  than 1 s late restarts a 5 s count) and it catches only a page that loops from its start; a later loop is not caught,
+  which Q2's cost says.
+- **Waves proposed:** LIB libraries whatever Q1 answers (renamed from L1, which read as a ring); M1 store, M2 crossing (after M1), M3 always-run only if Q2 is
   yes; AP the authors' page (`docs/conventions/interactive-pages.md`) and lab rows IP-L1 to IP-L5. Server box only; the
   fleet box gains nothing. A "For the plan" list in §10 carries the second review's planner items.
 
