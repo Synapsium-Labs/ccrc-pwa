@@ -512,7 +512,9 @@ table, §5.5); `docs/superpowers/programs/native-docs-reader/w95-programme-docs-
   with `DOCS_PROGRAMME_WHERE_WORDS` in that order (the §5.2 order).
 - `DocsProgrammeEntry { section; path; title: string | null; titleFrom: 'link' | 'file'; key: boolean; keyRank: number |
   null; where: DocsProgrammeWhere; onDefault: DocsOnDefault }`.
-- `DocsProgrammeFacts = 'not-asked' | 'recorded' | 'unrecorded' | 'unreadable' | 'unavailable'`;
+- `DocsProgrammeFactsWord = 'not-asked' | 'recorded' | 'unrecorded' | 'unreadable' | 'unavailable'` (built as
+  `DocsProgrammeFacts`, renamed because the port in `ports.ts` has that name and `docs-ring`'s one-declaration rule
+  refuses two);
   `DocsProgrammeKeyFrom = 'heading' | 'fallback' | 'none' | 'unmeasured'`; `DocsProgrammePin = 'not-needed' | 'used' |
   'none' | 'refused' | 'unmeasured'`; `DocsProgrammeDropWord = 'bad-section' | 'bad-path'`.
 - `DocsProgrammeOk { project; slug; facts; ledger: { path; served; commit; draft: boolean; onDefault: DocsOnDefault };

@@ -1050,8 +1050,9 @@ export interface DocsProgrammeEntry {
 }
 
 /** What the facts port said: `not-asked` (the key heading made the pin unneeded), a recorded row, no row, an unreadable store,
- *  or no coordination store at all. */
-export type DocsProgrammeFacts = 'not-asked' | 'recorded' | 'unrecorded' | 'unreadable' | 'unavailable';
+ *  or no coordination store at all. A word, so the port itself keeps the name `DocsProgrammeFacts`
+ *  (`server/src/docs/ports.ts`): one name, one declaration. */
+export type DocsProgrammeFactsWord = 'not-asked' | 'recorded' | 'unrecorded' | 'unreadable' | 'unavailable';
 
 /** Where the key documents came from: the `Key documents` heading, the pin and the plans, nothing found, or unmeasured (the
  *  fallback needed the pin and the facts could not be read; then no row is marked key). */
@@ -1068,7 +1069,7 @@ export type DocsProgrammeDropWord = 'bad-section' | 'bad-path';
 export interface DocsProgrammeOk {
   project: string;
   slug: string;
-  facts: DocsProgrammeFacts;
+  facts: DocsProgrammeFactsWord;
   ledger: { path: string; served: string; commit: Sha; draft: boolean; onDefault: DocsOnDefault };
   keyFrom: DocsProgrammeKeyFrom;
   pin: DocsProgrammePin;
