@@ -869,8 +869,11 @@ describe(CAPS_PIN, () => {
 // THE PRIVATE STORE'S TABLES (Overlord W1, private store A; spec §9.1, C29). `operator-model.db` is a second SQLite file with
 // one owner, `OperatorModelStore`: `recordMessage` is the one INSERT of a message, `moveMessage` the one writer of its state and
 // stamps (by the message moves table), and `recordRead` the one writer of the read ledger; `replacePrivateNames` is the one
-// writer of the uploaded name list's two tables (Overlord W2, private names B). MAY ONLY SHRINK.
-const PRIVATE_TABLES = ['operator_messages', 'read_ledger', 'private_name_list', 'private_name_entries', 'overlord_replies'] as const;
+// writer of the uploaded name list's two tables (Overlord W2, private names B). The research lane's four tables (Overlord W2r
+// PR 3, migration 5) are written by `researchStore.ts`'s functions alone, each called from an `OperatorModelStore` method or, for
+// the wipe form, from W4's wipe; no page or record is inserted until PR 4. MAY ONLY SHRINK.
+const PRIVATE_TABLES = ['operator_messages', 'read_ledger', 'private_name_list', 'private_name_entries', 'overlord_replies',
+  'research_questions', 'research_pages', 'research_records', 'egress_refusals'] as const;
 describe('the private store\'s tables: every SQL write is an OperatorModelStore method, by name, may only shrink', () => {
   it('CONTROL: a second UPDATE of operator_messages in another function is named, beside the store\'s own', async () => {
     const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
@@ -887,19 +890,25 @@ describe('the private store\'s tables: every SQL write is an OperatorModelStore 
       ].join('\n'));
       const w = tableWriters([f], PRIVATE_TABLES);
       expect(Object.fromEntries(Object.entries(w).map(([t, ws]) => [t, ws.map((s) => s.replace(/^.*#/, ''))])))
-        .toEqual({ operator_messages: ['OperatorModelStore.moveMessage', 'sneak'], read_ledger: [], private_name_list: [], private_name_entries: [], overlord_replies: [] });
+        .toEqual({ operator_messages: ['OperatorModelStore.moveMessage', 'sneak'], read_ledger: [], private_name_list: [], private_name_entries: [], overlord_replies: [],
+          research_questions: [], research_pages: [], research_records: [], egress_refusals: [] });
     } finally { rmSync(d, { recursive: true, force: true }); }
   });
 
   it('each table\'s writers, by name', () => {
     const files = ALL.filter((f) => !rel(f).startsWith('pwa/'));
     const S = 'server/src/operatorModel/store.ts#OperatorModelStore.';
+    const R = 'server/src/operatorModel/researchStore.ts#';
     expect(tableWriters(files, PRIVATE_TABLES)).toEqual({
       operator_messages: [`${S}moveMessage`, `${S}recordMessage`],
       read_ledger: [`${S}recordRead`],
       private_name_list: [`${S}replacePrivateNames`],
       private_name_entries: [`${S}replacePrivateNames`],
       overlord_replies: [`${S}recordReply`],
+      research_questions: [`${R}deleteResearchThrough`, `${R}insertResearchQuestion`, `${R}moveResearchQuestion`, `${R}wipeResearchInTx`],
+      research_pages: [`${R}deleteResearchThrough`, `${R}wipeResearchInTx`],
+      research_records: [`${R}deleteResearchThrough`, `${R}wipeResearchInTx`],
+      egress_refusals: [`${R}deleteResearchThrough`, `${R}recordEgressRefusal`, `${R}wipeResearchInTx`],
     });
   });
 });

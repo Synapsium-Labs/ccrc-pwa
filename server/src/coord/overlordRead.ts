@@ -8,6 +8,8 @@
 // session's line without it); a counter that cannot count refuses 502 `unmeasured` before anything is read, and writes no line; a ceiling
 // refusal writes one line for each door and window (the counter answers the newest), so a caller held at the ceiling cannot grow
 // the store; a composed answer is sent only when its line landed. A failed write answers 503 `write-failed` and sends nothing.
+// A door that writes rows of its own (the research ask, W2r PR 3) composes a `write`: its line goes to the door's write, which
+// lands it with those rows in one transaction, so neither the line nor the rows stand alone.
 //
 // TWO CALLERS, ONE RUNNER (the chat plan, question 9). The Overlord's doors pass `OverlordReadArgs`: its `caller` is `overlord`,
 // and the line names the identity the gate passed. Since board B2 a reader reaches the unfenced rows (the board and history)
@@ -22,7 +24,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { refuseRoute } from '../refuse.js';
 import type { RouteRefusal } from '../../../shared/refusal.js';
-import type { ReadDoor, ReadTurnState } from '../../../shared/operatorMessages.js';
+import type { ReadDoor, ReadLine, ReadTurnState } from '../../../shared/operatorMessages.js';
 import { READ_CEILING_OUTCOME, READ_CEILING_WINDOW_MS, READ_SERVED_OUTCOME } from '../../../shared/overlordInbox.js';
 import type { OperatorModelStore } from '../operatorModel/store.js';
 import type { OverlordDoorRow } from './overlordDoors.js';
@@ -50,6 +52,11 @@ export type ReadRefusalExtra = { readonly cause?: string; readonly refusal?: str
 export type ReadComposed =
   | { readonly kind: 'rows'; readonly body: unknown; readonly scope: string; readonly count: number }
   | { readonly kind: 'answer'; readonly body: unknown; readonly scope: string; readonly outcome: string }
+  /** A door that writes its own rows with its line (the research ask door, Overlord W2r PR 3): `write` gets the composed line and
+   *  writes it and the rows in ONE private-store transaction, so neither stands without the other; it answers the body to send,
+   *  or `{ ok: false }` when nothing was written. The runner sends nothing on a throw or a refusal: 503 `write-failed`. */
+  | { readonly kind: 'write'; readonly scope: string; readonly outcome: string;
+      readonly write: (line: ReadLine) => { readonly ok: true; readonly body: unknown } | { readonly ok: false } }
   | { readonly kind: 'refuse'; readonly word: RouteRefusal; readonly detail?: string; readonly extra?: ReadRefusalExtra;
       readonly scope: string; readonly outcome: string };
 
@@ -112,6 +119,13 @@ export function runOverlordRead(deps: OverlordReadDeps): (req: FastifyRequest, r
     // 6. Compose: a throw is an unmeasured read, never a 500 that could carry the composer's own words.
     let composed: ReadComposed;
     try { composed = await a.compose(); } catch { return refuseRoute(reply, 'unmeasured', { detail: 'the read could not be composed' }); }
+    // 7a. A writing door's line rides its own write, in one transaction; nothing is sent unless both landed.
+    if (composed.kind === 'write') {
+      let done: ReturnType<typeof composed.write>;
+      try { done = composed.write({ ...line, scope: composed.scope, count: 0, outcome: composed.outcome }); } catch { done = { ok: false }; }
+      if (!done.ok) return refuseRoute(reply, 'write-failed', { detail: 'the call could not be recorded' });
+      return reply.code(200).send(done.body);
+    }
     // 7. The line, before anything is sent.
     const wrote = ledger.recordRead(composed.kind === 'rows'
       ? { ...line, scope: composed.scope, count: composed.count, outcome: READ_SERVED_OUTCOME }

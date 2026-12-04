@@ -20,12 +20,30 @@ import { parsedFile } from '../scan/symbols.js';
 const RESEARCH_MODULES = [
   'server/src/coord/registrableDomain.ts', 'server/src/coord/researchSuffixes.ts', 'server/src/coord/researchNames.ts',
   'server/src/coord/researchFetchTarget.ts', 'server/src/coord/researchQuestion.ts', 'server/src/coord/researchRecord.ts',
+  // PR 3 (the rows and the switch): the moves and the shadow ask, the throttle, the retention cutoffs. Pure deciders, no log.
+  'server/src/coord/researchAsk.ts', 'server/src/coord/egressThrottle.ts', 'server/src/coord/researchRetention.ts',
 ];
 /** The classifier's research half: its home, and the research modules that may call it. */
 const CLASSIFIER_HOME = 'server/src/coord/decisionModel.ts';
 const CLASSIFIER_FNS = ['addressClassOf', 'isGlobalUnicast', 'addressKeyOf'];
-/** Each later caller's file. Empty at this tip: nothing is reachable at merge. */
-export const RESEARCH_CALLERS: readonly string[] = [];
+/** Each later caller's file. PR 3 (the ask door, in shadow): the door, the facts reader, the private store's research rows and
+ *  their owner, and the response lane's retention pass. None of them reaches the network: the door's imports are held below. */
+export const RESEARCH_CALLERS: readonly string[] = [
+  'server/src/coord/overlordResearchRoutes.ts', 'server/src/coord/researchFacts.ts', 'server/src/operatorModel/researchStore.ts',
+  'server/src/operatorModel/store.ts', 'server/src/responses/lane.ts',
+];
+/** The ask door's file (PR 3): in shadow it reaches nothing outside the server, which its imports and calls show. */
+const ASK_DOOR = 'server/src/coord/overlordResearchRoutes.ts';
+/** What would let a file reach out: a network or process module, a fetcher, a name lookup, a session host or a mail sender. */
+const EGRESS_IMPORT = /^node:(?:dns|http|https|http2|net|tls|dgram|child_process)$|^(?:undici|node-fetch)$|fetch|Fetcher|sessionHost|renewalHost|mail/iu;
+const EGRESS_CALL = /^(?:fetch|lookup|resolve4|resolve6|request|get|spawn|exec|execFile|insertMail|queueMail|sendMail|prompt)$/u;
+/** Every way a file could reach outside the server, one line each (the ask door's census, PR 3). */
+function egressOf(file: string, parsed: Pick<ParsedFile, 'imports' | 'calls'>): string[] {
+  return [
+    ...parsed.imports.filter((e) => EGRESS_IMPORT.test(e.specifier)).map((e) => `${file} imports ${e.specifier}`),
+    ...parsed.calls.filter((c) => c.name !== null && EGRESS_CALL.test(c.name) && !/^app\./u.test(c.callee)).map((c) => `${file} calls ${c.callee}`),
+  ];
+}
 /** The one file outside the research modules that keys addresses through `addressKeyOf`, for a question of its own: the peer
  *  locality's `canonicalAddress`, since `addressKeyOf` is the one fold of the IPv4-mapped form (fix round 1, F4). It may call
  *  that function alone: never the fetcher's question (`addressClassOf`, `isGlobalUnicast`), and never a research module. */
@@ -90,14 +108,40 @@ describe('the research lane\'s callers (W2r PR 2: nothing is reachable at merge,
   });
 });
 
+describe('the ask door reaches nothing outside the server (W2r PR 3: in shadow, nothing leaves)', () => {
+  it('its file imports no network or process module, fetcher, session host or mail sender, and calls none', () => {
+    const f = ALL.find((x) => rel(x) === ASK_DOOR);
+    expect(f, ASK_DOOR).toBeDefined();
+    expect(egressOf(ASK_DOOR, parsedFile(f!))).toEqual([]);
+  });
+
+  const EGRESS_CONTROLS: readonly [string, string, RegExp | null][] = [
+    ['a name lookup module', "import { lookup } from 'node:dns';", /imports node:dns/],
+    ['an https module', "import https from 'node:https';", /imports node:https/],
+    ['a fetcher', "import { fetchPage } from './researchFetcher.js';", /imports \.\/researchFetcher\.js/],
+    ['a session host', "import { renewalHostOf } from '../continuity/sessionHost.js';", /imports \.\.\/continuity\/sessionHost\.js/],
+    ['a mail sender', "import { sendMail } from './mailSend.js';", /imports \.\/mailSend\.js/],
+    ['a global fetch call', "const r = await fetch('https://a.example');", /calls fetch/],
+    ['a route registration holds', "app.get('/x', () => null);", null],
+    ['the store write holds', "store.recordResearchAsk(a, line);", null],
+  ];
+  it.each(EGRESS_CONTROLS)('CONTROL: %s', (_name, src, red) => {
+    const found = egressOf(ASK_DOOR, parseSource(src));
+    if (red === null) expect(found).toEqual([]);
+    else expect(found.some((p) => red.test(p)), found.join('\n')).toBe(true);
+  });
+});
+
 describe('the suffix lists and the research project\'s name are each defined once', () => {
-  const HOMES: Readonly<Record<string, string>> = {
-    "'trycloudflare.com'": 'shared/suffixTraps.ts',
-    "'sslip.io'": 'shared/suffixTraps.ts',
-    "'overlord-research'": 'shared/research.ts',
+  // The research project's name has ONE named second home (PR 3): coord.db's migration that seeds the `overlord-research` row of
+  // the Shadow lanes card, because a frozen migration's SQL cannot import a constant. Every other source reads `RESEARCH_PROJECT`.
+  const HOMES: Readonly<Record<string, readonly string[]>> = {
+    "'trycloudflare.com'": ['shared/suffixTraps.ts'],
+    "'sslip.io'": ['shared/suffixTraps.ts'],
+    "'overlord-research'": ['server/src/coord/schema.ts', 'shared/research.ts'],
   };
-  it.each(Object.entries(HOMES))('%s is spelled in one source, %s', (literal, home) => {
-    const holders = ALL.filter((f) => readFileSync(f, 'utf8').includes(literal)).map(rel);
-    expect(holders).toEqual([home]);
+  it.each(Object.entries(HOMES))('%s is spelled in its homes only, %s', (literal, homes) => {
+    const holders = ALL.filter((f) => readFileSync(f, 'utf8').includes(literal)).map(rel).sort();
+    expect(holders).toEqual(homes);
   });
 });

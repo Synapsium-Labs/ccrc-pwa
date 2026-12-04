@@ -171,7 +171,9 @@ import { sequenceAfter } from './coord/overlordSequenceStore.js';
 import { invariantsReadOver } from './coord/invariantLane.js';
 import { readTurnMarkMeasured } from './turnmark.js';
 import { actKeyFact, advanceCounterGuarded, recordFenceRefusal } from './coord/overlordGateStore.js';
-import { CONTINUITY_LANE, KIT_GATEWAY_LANE, laneArmGate } from '../../shared/lane-arm.js';
+import { CONTINUITY_LANE, KIT_GATEWAY_LANE, OVERLORD_RESEARCH_LANE, laneArmGate } from '../../shared/lane-arm.js';
+import { registerOverlordResearchRoutes } from './coord/overlordResearchRoutes.js';
+import { researchFactsOf, serverResearchSourcesOf } from './coord/researchFacts.js';
 import { NO_LADDER_AUTHORITY } from './coord/overlordAuthorityJournal.js';
 import { renewalHostOf } from './continuity/renewalWiring.js';
 import { generationsOf } from './continuity/continuityStore.js';
@@ -2735,6 +2737,17 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   registerOverlordNamePoolRoutes(app, { mailToken: () => deps.mailToken ?? null, gate, readRunner, reads: deps.coord,
     list: () => readPrivateNameList(deps.operatorModel, deps.cfg.ccrcDir), builtIn: PRIVATE_NAMES,
     now: () => deps.time.clock.wall() });
+  // The research ask door (Overlord W2r PR 3, C93, C95): a box-token lane behind the gate above, in shadow: each question is
+  // checked, recorded with its line through the one runner, and nothing leaves. The facts are read per ask from this server's
+  // own reads: the watcher's fleet listing, the runs' programmes, the roster, the console's origin and the private-name list.
+  const researchMask = (text: string): string => (deps.masker ?? SHAPE_ONLY_MASKER).maskText(text);
+  registerOverlordResearchRoutes(app, { mailToken: () => deps.mailToken ?? null, gate, readRunner, store: deps.operatorModel,
+    laneArm: () => deps.coord?.laneArmSetting(OVERLORD_RESEARCH_LANE) ?? { kind: 'absent' },
+    facts: () => researchFactsOf(serverResearchSourcesOf({
+      listing: () => watcher?.currentFleetListing() ?? null, coordDb: () => deps.coord?.db,
+      accounts: () => deps.cfg.roster.accounts.map((a) => a.id), console: () => ({ origin: deps.cfg.origin, rpId: deps.cfg.rpId }),
+      nameList: () => readPrivateNameList(deps.operatorModel, deps.cfg.ccrcDir), maskText: researchMask })),
+    maskText: researchMask, now: () => deps.time.clock.wall() });
   // The Overlord's designation doors (Overlord W1 designation A, plan Tasks 4 and 5): the body over ccd, with the stop route's own
   // path as `stopCreated`, and the first prompt through the renewal lane's `SessionHost`.
   registerOverlordRoutes(app, {

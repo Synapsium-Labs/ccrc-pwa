@@ -7,6 +7,9 @@
 // - read-ledger lines are written only by `recordRead`;
 // - the private-name list (`private_name_list`, `private_name_entries`) is written only by `replacePrivateNames`;
 // - `overlord_replies` rows are inserted only by `recordReply` (Overlord W1 chat, PR B), and never changed after;
+// - the research tables (Overlord W2r PR 3, migration 5) are written only by `researchStore.ts`'s functions, each called from
+//   one method here (`recordResearchAsk`, `moveResearchQuestion`, `deleteResearchThrough`), or by its wipe form in W4's
+//   transaction; the ask's ledger line rides `recordRead` inside the ask's own transaction;
 // - the privacy journal is appended only through the issuer `recordMessage` and `recordReply` call inside their transactions
 //   (and, from Task 3, by the store's open, which re-anchors it).
 // No transaction spans `coord.db` and this file: a caller that also writes `coord.db` commits here first.
@@ -30,6 +33,14 @@ import { isNameListMode, type NameListMode } from '../../../shared/privateNames.
 import { chainedTailHealPlan, type ChainedTail } from '../chainedJournal.js';
 import { chainedJournalFileAt, type ChainedFileSeen, type ChainedJournalFile } from '../chainedJournalFile.js';
 import { openOperatorModelDb } from './db.js';
+import { OP_KEY_SHAPE } from '../../../shared/continuity-door.js';
+import { EGRESS_DOORS, RESEARCH_INSERT_STATES, RESEARCH_MODES, type EgressDoor, type ResearchState } from '../../../shared/research.js';
+import type { EgressRefusalAt } from '../coord/egressThrottle.js';
+import type { ResearchCutoffs } from '../coord/researchRetention.js';
+import {
+  deleteResearchThrough, egressRefusalsSince, insertResearchQuestion, moveResearchQuestion, recordEgressRefusal, researchQuestionByKey,
+  type ResearchDeleted, type ResearchMoveWrite, type ResearchQuestionInsert,
+} from './researchStore.js';
 import {
   PRIVACY_JOURNAL_BASENAME, PRIVACY_JOURNAL_FORMAT, PRIVACY_JOURNAL_TORN_DIR, privacyCoherence, privacyHighestId,
   type PrivacyCoherence, type PrivacyJournalEntry, type PrivacyJournalSeen,
@@ -414,6 +425,56 @@ export class OperatorModelStore {
     }
   }
 
+  /** The research ask door's one write (Overlord W2r PR 3, C95): the question, its egress count and the door's ledger line, in
+   *  one transaction, so no question stands without its line and no line without its question. A question this generation's
+   *  operation key already recorded answers that id (`replay`), writes no second row and counts nothing twice; its line is
+   *  still written, since the call was answered. A line `recordRead` refuses rolls the whole write back. */
+  recordResearchAsk(a: ResearchAskWrite, line: ReadLine): StoreWrite<{ readonly id: number; readonly replay: boolean }> {
+    const bad = researchAskFault(a);
+    if (bad !== null) return { ok: false, error: 'refused', detail: bad };
+    if (!this.db.isOpen) return { ok: false, error: 'not-open', detail: 'the private store is not open' };
+    let refusedLine: StoreWrite<never> | null = null;
+    try {
+      return tx(this.db, () => {
+        const prior = researchQuestionByKey(this.db, a.generation, a.opKey);
+        const id = prior ?? insertResearchQuestion(this.db, a);
+        if (prior === null && a.egress !== null) recordEgressRefusal(this.db, a.at, a.egress.door, a.egress.throttled);
+        const wrote = this.recordRead(line);
+        if (!wrote.ok) { refusedLine = wrote; throw new Error('the ledger line was refused'); }
+        return { ok: true as const, value: { id, replay: prior !== null } };
+      });
+    } catch (err) {
+      return refusedLine ?? { ok: false, error: 'write-failed', detail: message(err) };
+    }
+  }
+
+  /** Every egress refusal after `since`, across every egress door: the throttle's count. */
+  egressRefusalsSince(since: number): StoreRead<readonly EgressRefusalAt[]> {
+    if (!isCount(since)) return { kind: 'unmeasured', why: 'since: a non-negative safe integer' };
+    return this.read(() => egressRefusalsSince(this.db, since));
+  }
+
+  /** The one mover of a research question's state, through `RESEARCH_MOVES` (PRs 4 and 5 call it; its tests pin it now). */
+  moveResearchQuestion(id: number, to: ResearchState, cause: string | null, at: number): StoreWrite<ResearchMoveWrite> {
+    if (!isCount(id) || !isCount(at)) return { ok: false, error: 'refused', detail: 'id and at: non-negative safe integers' };
+    if (!this.db.isOpen) return { ok: false, error: 'not-open', detail: 'the private store is not open' };
+    try {
+      return { ok: true, value: tx(this.db, () => moveResearchQuestion(this.db, id, to, cause, at)) };
+    } catch (err) {
+      return { ok: false, error: 'write-failed', detail: message(err) };
+    }
+  }
+
+  /** Retention of the research rows (§9.4 rule 10), in one transaction: the response lane's pass calls it with the cutoffs. */
+  deleteResearchThrough(c: ResearchCutoffs): StoreWrite<ResearchDeleted> {
+    if (!this.db.isOpen) return { ok: false, error: 'not-open', detail: 'the private store is not open' };
+    try {
+      return { ok: true, value: tx(this.db, () => deleteResearchThrough(this.db, c)) };
+    } catch (err) {
+      return { ok: false, error: 'write-failed', detail: message(err) };
+    }
+  }
+
   /** How many SERVED ledger lines of these callers fall at or after `from` and at or before `to` (closed-book's
    *  `ReadLedgerCount` port). The ledger names a caller by role, never a session, so `['overlord', 'reader']` is the designated
    *  session's and its readers' reads, whoever held the designation then; an empty list or an unknown word is unmeasured, never
@@ -734,6 +795,22 @@ export class OperatorModelStore {
       return { kind: 'unmeasured', why: message(err) };
     }
   }
+}
+
+/** One research ask to record: the question as the decider masked it, and the egress count it adds, if any. */
+export interface ResearchAskWrite extends ResearchQuestionInsert {
+  readonly egress: { readonly door: EgressDoor; readonly throttled: boolean } | null;
+}
+
+/** The first field of a research ask the store refuses, in words, or null when it fits. */
+function researchAskFault(a: ResearchAskWrite): string | null {
+  if (!isCount(a.at)) return 'at: not a non-negative safe integer';
+  if (a.generation !== null && !isCount(a.generation)) return 'generation: not a non-negative safe integer';
+  if (a.opKey !== null && !OP_KEY_SHAPE.test(a.opKey)) return 'opKey: not an operation key';
+  if (!(RESEARCH_MODES as readonly string[]).includes(a.mode)) return 'mode: not a research mode';
+  if (!(RESEARCH_INSERT_STATES as readonly string[]).includes(a.state)) return 'state: not a state a question is inserted at';
+  if (a.egress !== null && !(EGRESS_DOORS as readonly string[]).includes(a.egress.door)) return 'egress.door: not an egress door';
+  return null;
 }
 
 /** The first field of a read line the ledger refuses, in words, or null when the line fits. */

@@ -79,6 +79,8 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     first.exec("INSERT INTO overlord_autostart (id, lastBootEpoch, heldOpKey, lanesSpent, updatedAt) VALUES (1, 4, NULL, '[]', 1)");
     // Undo 157 too (the name pool's two tables, delegated rulings PR 13), so the reopen replays 156 and 157.
     first.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
+    // And 158 (the overlord-research lane-arm row, W2r PR 3), so the reopen replays it too.
+    first.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
     first.exec('PRAGMA user_version = 155');
     first.close();
     const db = openCoordDb(file);

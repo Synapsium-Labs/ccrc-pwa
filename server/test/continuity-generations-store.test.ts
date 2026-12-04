@@ -52,10 +52,10 @@ describe('continuity_generations: the migration and its seed', () => {
   it('the Shadow lanes card lists the new lane, after the roster card, with its words', () => {
     // launch profiles PR B, the anchor, approvals PR 3's park, the waiting workers' sleep (D-8790), then the dispatch
     // cap's switch (D-8792), the invariant monitor (Overlord W1 sequence B2) and the kit's row (Kit W2), append a row each
-    expect(LANE_ARM_LANES).toEqual(['roster-card', 'continuity', 'launch-profile', 'anchor-slot', 'approval-park', 'working-idle-sleep', 'cap-counts-working', 'invariants', 'kit-launch', 'kit-launch-worker', 'kit-launch-plain', 'kit-launch-overlord', 'kit-gateway', 'kit-gateway-oauth']);
+    expect(LANE_ARM_LANES).toEqual(['roster-card', 'continuity', 'launch-profile', 'anchor-slot', 'approval-park', 'working-idle-sleep', 'cap-counts-working', 'invariants', 'kit-launch', 'kit-launch-worker', 'kit-launch-plain', 'kit-launch-overlord', 'kit-gateway', 'kit-gateway-oauth', 'overlord-research']);
     const s = store();
     const v = laneArmViewOf((lane) => s.laneArmSetting(lane));
-    expect(v.lanes.map((l) => [l.lane, l.stored, l.live])).toEqual([['roster-card', 'shadow', false], ['continuity', 'shadow', false], ['launch-profile', 'shadow', false], ['anchor-slot', 'shadow', false], ['approval-park', 'shadow', false], ['working-idle-sleep', 'shadow', false], ['cap-counts-working', 'shadow', false], ['invariants', 'shadow', false], ['kit-launch', 'shadow', false], ['kit-launch-worker', 'shadow', false], ['kit-launch-plain', 'shadow', false], ['kit-launch-overlord', 'shadow', false], ['kit-gateway', 'shadow', false], ['kit-gateway-oauth', 'shadow', false]]);
+    expect(v.lanes.map((l) => [l.lane, l.stored, l.live])).toEqual([['roster-card', 'shadow', false], ['continuity', 'shadow', false], ['launch-profile', 'shadow', false], ['anchor-slot', 'shadow', false], ['approval-park', 'shadow', false], ['working-idle-sleep', 'shadow', false], ['cap-counts-working', 'shadow', false], ['invariants', 'shadow', false], ['kit-launch', 'shadow', false], ['kit-launch-worker', 'shadow', false], ['kit-launch-plain', 'shadow', false], ['kit-launch-overlord', 'shadow', false], ['kit-gateway', 'shadow', false], ['kit-gateway-oauth', 'shadow', false], ['overlord-research', 'shadow', false]]);
     expect(LANE_ARM_TEXT.rows[CONTINUITY_LANE].legend).toBe('Renew long-lived sessions');
   });
 });

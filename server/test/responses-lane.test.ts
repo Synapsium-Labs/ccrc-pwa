@@ -11,6 +11,7 @@ import {
   deleteResponsesThroughInTx, insertPushResponseInTx, insertReceipt, insertWaitingResponseInTx, landPushVerdictInTx, recordResponseBoot,
 } from '../src/coord/responsesStore.js';
 import { RESPONSES_LANE_CAUSES_MAX, responsesLane } from '../src/responses/lane.js';
+import type { ResearchCutoffs } from '../src/coord/researchRetention.js';
 import { PUSH_WINDOW_MS, SEAL_DEFER_MS, WAITING_WINDOW_MS, type ResponseStamp } from '../../shared/responses.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
@@ -204,5 +205,59 @@ describe('retention and the deleter by time', () => {
     c.db.prepare('DELETE FROM response_settings').run();
     lane.run(c, undefined, T + 2);
     expect(one(c, row)).toBeDefined();
+  });
+});
+
+// Overlord W2r PR 3, Task 3 (plan docs/superpowers/plans/2026-12-04-overlord-w2r-rows-switch.md, ruling 2): the research rows are
+// kept under the same setting and on the same pass (§9.4 rule 10), through the private store's port, in their own `try`.
+describe('the research rows ride the same pass', () => {
+  const research = () => {
+    const calls: ResearchCutoffs[] = [];
+    return { calls, port: { deleteResearchThrough: (c: ResearchCutoffs) => { calls.push(c); return { ok: true as const, value: { questions: 0, pages: 0, records: 0, refusals: 0 } }; } } };
+  };
+
+  it('one pass hands the private store the cutoffs of the response rows\' setting, pages at seven days', () => {
+    const c = store();
+    const r = research();
+    responsesLane(() => {}).run(c, undefined, T, r.port);
+    expect(r.calls).toEqual([{ questionsBefore: T - 180 * DAY, pagesBefore: T - 7 * DAY, refusalsBefore: T - DAY }]);
+    c.setResponseRetention(14, T);
+    responsesLane(() => {}).run(c, undefined, T, r.port);
+    expect(r.calls[1]).toMatchObject({ questionsBefore: T - 14 * DAY, pagesBefore: T - 7 * DAY });
+  });
+
+  it('an unreadable setting deletes no question but still the old pages', () => {
+    const c = store();
+    c.db.prepare('UPDATE response_settings SET retentionDays = 0').run();
+    const r = research();
+    responsesLane(() => {}).run(c, undefined, T, r.port);
+    expect(r.calls).toEqual([{ questionsBefore: null, pagesBefore: T - 7 * DAY, refusalsBefore: T - DAY }]);
+  });
+
+  it('a research failure never stops the response rows\' retention, and each cause is logged through the lane\'s latch', () => {
+    const c = store();
+    const old = pushRow(c, 'd'.repeat(32), T - 400 * DAY, measured(1), []);
+    const lines: string[] = [];
+    const lane = responsesLane((l) => lines.push(l));
+    const broken = { deleteResearchThrough: () => { throw new Error('private store broke'); } };
+    lane.run(c, undefined, T, broken);
+    lane.run(c, undefined, T + 1, { deleteResearchThrough: () => ({ ok: false as const, error: 'write-failed' as const, detail: 'disk' }) });
+    lane.run(c, undefined, T + 2, broken);
+    expect(c.db.prepare('SELECT id FROM operator_responses WHERE id = ?').get(old)).toBeUndefined();
+    expect(lines.filter((l) => l.includes('the research retention step failed'))).toHaveLength(3);
+    expect(lines.some((l) => l.includes('private store broke'))).toBe(true);
+  });
+
+  it('a response retention failure never stops the research rows\' retention', () => {
+    const c = store();
+    vi.spyOn(c, 'deleteResponsesThrough').mockImplementation(() => { throw new Error('coord broke'); });
+    const r = research();
+    responsesLane(() => {}).run(c, undefined, T, r.port);
+    expect(r.calls).toHaveLength(1);
+  });
+
+  it('a server with no private store runs the response pass alone', () => {
+    const c = store();
+    expect(() => responsesLane(() => {}).run(c, undefined, T, undefined)).not.toThrow();
   });
 });

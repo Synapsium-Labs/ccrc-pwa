@@ -1,0 +1,312 @@
+// Overlord W2r PR 3, Task 8 (plan docs/superpowers/plans/2026-12-04-overlord-w2r-rows-switch.md; spec §3.9 C93, C95): the research
+// ask door, `POST /api/overlord/research` of `coord/overlordResearchRoutes.ts`, in shadow, through the REAL gate runner over a real
+// fixture `coord.db` (as `overlord-name-pool-doors.test.ts` stands it up), the REAL read runner and a real `OperatorModelStore` on a
+// fixture file. Every call that passes the gate and the shape is answered `research-shadow` with an id, and nothing leaves: the
+// door holds no fetcher, so the test only reads what was recorded. Fixture names only.
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import Fastify, { type FastifyInstance, type LightMyRequestResponse } from 'fastify';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
+import { issueActKey } from '../src/continuity/actKeyStore.js';
+import { genExpectOf, type GenRow, type MintInput } from '../src/continuity/continuityStore.js';
+import { openCoordDb } from '../src/coord/db.js';
+import { overlordGateRun, type OverlordGateDeps } from '../src/coord/overlordGateRun.js';
+import { actKeyFact, advanceCounterGuarded, recordFenceRefusal } from '../src/coord/overlordGateStore.js';
+import { registerOverlordResearchRoutes } from '../src/coord/overlordResearchRoutes.js';
+import { runOverlordRead } from '../src/coord/overlordRead.js';
+import type { QuestionFacts } from '../src/coord/researchQuestion.js';
+import { CoordStore } from '../src/coord/store.js';
+import { defaultOperatorModelDbPath, openOperatorModelDb } from '../src/operatorModel/db.js';
+import { OperatorModelStore, type PrivacyIssuer } from '../src/operatorModel/store.js';
+import type { DesignationRead } from '../../shared/overlord-designation.js';
+import { ACT_COUNTER_HEADER, ACT_GENERATION_HEADER, ACT_KEY_HEADER, OP_KEY_HEADER, WITNESS_KEY_HEADER } from '../../shared/continuity-door.js';
+import { OVERLORD_RESEARCH_LANE } from '../../shared/lane-arm.js';
+import { EGRESS_THROTTLE } from '../../shared/research.js';
+import { REFUSAL_STATUS } from '../../shared/refusal.js';
+import { PRIVATE, QUESTION, QUESTION_FACTS, SECRET } from './researchCases.js';
+import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
+
+const NOW = 1_800_000_000_000;
+const TOKEN = 'a'.repeat(64);
+const BODY = 'lane-a-overlord';
+const OTHER = 'lane-b-project-a';
+const INC = 'inc-1';
+const DESIGNATED: DesignationRead = {
+  kind: 'designated', sessionId: BODY, term: 1,
+  row: { bound: { sessionId: BODY, generation: INC }, pending: null, term: 1, designatedTerm: 1 },
+} as unknown as DesignationRead;
+const issuer = (): PrivacyIssuer => {
+  let last = 0;
+  return { kind: 'ready', issue: (high) => { last = Math.max(high ?? 0, last) + 1; return { ok: true, id: last }; } };
+};
+
+let s: CoordStore;
+let seq = 0;
+beforeAll(() => { s = new CoordStore(openCoordDb(path.join(mkTmp('ccrc-research-door-'), '.ccrc', 'coord.db'))); });
+afterAll(removeTmpFixtures);
+const apps: FastifyInstance[] = [];
+const dbs: DatabaseSync[] = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const db of dbs.splice(0)) if (db.isOpen) db.close();
+  await Promise.all(apps.splice(0).map((a) => a.close()));
+  s.db.exec('DELETE FROM overlord_fence_refusals');
+  s.setLaneArm(OVERLORD_RESEARCH_LANE, 'shadow', 0);
+});
+
+/** Mint the Overlord identity's next generation, active, with its own act key. */
+function fresh(): { gen: GenRow; key: string } {
+  seq += 1;
+  const key = createHash('sha256').update(`key-${seq}`).digest('hex');
+  const r0 = s.insertStart({ sessionId: BODY, reportId: `rr-${seq}`, uuid: '11111111-2222-3333-4444-555555555555', source: 'startup',
+    model: 'claude-opus-5-5', rowIncarnation: null, reportedAt: NOW + seq, receivedAt: NOW + seq, doorNonceSha256: null });
+  if (!r0.ok) throw new Error('start not recorded');
+  const live = s.liveGenerations();
+  if (!live.ok) throw new Error(live.detail);
+  const old = live.rows.find((g) => g.identity === 'overlord');
+  const mint: MintInput = { identity: 'overlord', sessionId: BODY, role: 'coordinator', term: 1, rowIncarnation: null, startId: r0.id,
+    startReportedAt: NOW + seq, resumed: false, model: 'claude-opus-5-5', lane: 'lane-a', host: null, outcome: 'crashed', mono: 1_000 + seq,
+    proc: `p${seq}`, now: NOW };
+  const m = s.mintGeneration(mint, old === undefined ? null : genExpectOf(old), true);
+  if (!m.ok) throw new Error('not minted');
+  s.db.prepare("UPDATE continuity_generations SET state = 'active', deadlineAt = NULL WHERE id = ?").run(m.id);
+  const after = s.liveGenerations();
+  if (!after.ok) throw new Error(after.detail);
+  const gen = after.rows.find((g) => g.id === m.id)!;
+  const issued = issueActKey(s.db, { generationId: gen.id, nonceSha256: createHash('sha256').update(`n-${seq}`).digest('hex'),
+    keySha256: createHash('sha256').update(key, 'utf8').digest('hex'), issuedAt: NOW });
+  if (!issued.ok) throw new Error('key not issued');
+  return { gen, key };
+}
+
+interface Rig {
+  app: FastifyInstance;
+  db: DatabaseSync;
+  gen: GenRow;
+  act: () => Record<string, string>;
+  lines: () => Record<string, unknown>[];
+  questions: () => Record<string, unknown>[];
+  refusals: () => Record<string, unknown>[];
+  fenceRows: () => number;
+}
+interface RigOpts {
+  words?: readonly string[]; operatorRung?: string; facts?: () => QuestionFacts; laneGate?: string | null; storeUp?: boolean;
+}
+async function rig(o: RigOpts = {}): Promise<Rig> {
+  const { gen, key } = fresh();
+  const db = openOperatorModelDb(defaultOperatorModelDbPath(mkTmp('ccrc-research-door-store-')));
+  dbs.push(db);
+  const store = new OperatorModelStore(db, issuer());
+  const gateDeps: OverlordGateDeps = {
+    identity: {
+      session: async (sessionId, uuid) => ({ ok: true, sessionId, uuid, actor: { kind: 'session', subject: sessionId } as never }),
+      incarnation: async () => ({ kind: 'measured', incarnation: INC }) as never,
+    },
+    designation: () => DESIGNATED,
+    authority: () => ({ kind: 'coherent' }),
+    ladder: () => ({ kind: 'read', rung: { rung: 'full', operatorRung: o.operatorRung ?? 'full', binding: [], readBy: [] } }) as never,
+    generations: () => s.liveGenerations(),
+    continuityLive: () => true,
+    cardRead: () => ({ ok: true, read: { current: true } as never }),
+    actKey: (g, k) => actKeyFact(s.db, g, k),
+    counter: (g, c) => advanceCounterGuarded(s.db, g, c),
+    witness: () => ({ kind: 'witnessed', witnessId: 7 }),
+    recordWitness: () => true,
+    recordFenceRefusal: (r) => { recordFenceRefusal(s.db, r); },
+    serverWords: () => o.words ?? ['overlord-v1'],
+    now: () => NOW,
+  };
+  const app = Fastify({ logger: false });
+  apps.push(app);
+  registerOverlordResearchRoutes(app, {
+    mailToken: () => TOKEN, gate: overlordGateRun(gateDeps),
+    readRunner: runOverlordRead({ ledger: store, turn: async () => 'done', now: () => NOW }),
+    store: o.storeUp === false ? undefined : store,
+    laneArm: () => s.laneArmSetting(OVERLORD_RESEARCH_LANE),
+    ...(o.laneGate === undefined ? {} : { laneGate: o.laneGate }),
+    facts: o.facts ?? (() => QUESTION_FACTS),
+    maskText: (t) => t.split(SECRET).join('[masked]'),
+    now: () => NOW,
+  });
+  await app.ready();
+  let counter = 0;
+  return {
+    app, db, gen,
+    act: () => { counter += 1; return { [ACT_KEY_HEADER]: key, [ACT_GENERATION_HEADER]: String(gen.n), [ACT_COUNTER_HEADER]: String(counter), [WITNESS_KEY_HEADER]: 'w-1' }; },
+    lines: () => db.prepare('SELECT door, caller, scope, count, outcome, generation FROM read_ledger ORDER BY id').all() as never,
+    questions: () => db.prepare('SELECT id, at, generation, opKey, mode, ask, state, verdicts FROM research_questions ORDER BY id').all() as never,
+    refusals: () => db.prepare('SELECT at, door, throttled FROM egress_refusals ORDER BY id').all() as never,
+    fenceRows: () => (s.db.prepare('SELECT count(*) AS c FROM overlord_fence_refusals').get() as { c: number }).c,
+  };
+}
+
+const HEADERS = { 'x-ccrc-mail-token': TOKEN };
+const json = (res: { body: string }): Record<string, unknown> => JSON.parse(res.body) as Record<string, unknown>;
+const ask = (r: Rig, body: Record<string, unknown> = QUESTION as never, who = BODY, headers: Record<string, string> = r.act()): Promise<LightMyRequestResponse> =>
+  r.app.inject({ method: 'POST', url: '/api/overlord/research', headers: { ...HEADERS, ...headers }, payload: { ...body, byId: who, byUuid: 'u-1' } });
+const ABOUT_PRIVATE = { ...QUESTION, ask: `When does ${PRIVATE} publish its next release?` };
+const LINE = { door: 'research', caller: 'overlord', scope: 'question', count: 0, outcome: 'research-shadow' };
+
+describe('the research ask door: the gate first, nothing recorded before it', () => {
+  it('no box token, or a wrong one, is 401 before the gate, and nothing is recorded', async () => {
+    const r = await rig();
+    for (const h of [{}, { 'x-ccrc-mail-token': 'b'.repeat(64) }]) {
+      const res = await r.app.inject({ method: 'POST', url: '/api/overlord/research', headers: { ...h, ...r.act() }, payload: { ...QUESTION, byId: BODY, byUuid: 'u-1' } });
+      expect(res.statusCode).toBe(REFUSAL_STATUS.unauthenticated);
+    }
+    expect([r.questions(), r.refusals(), r.lines()]).toEqual([[], [], []]);
+  });
+
+  it('another session is refused not-the-overlord: nothing recorded, nothing counted', async () => {
+    const r = await rig();
+    const res = await ask(r, ABOUT_PRIVATE, OTHER);
+    expect(res.statusCode).toBe(REFUSAL_STATUS['not-the-overlord']);
+    expect(json(res)).toMatchObject({ ok: false, error: 'not-the-overlord' });
+    expect([r.questions(), r.refusals(), r.lines()]).toEqual([[], [], []]);
+  });
+
+  it('the designated id without its act key (a forged attribution) is refused by the fence: one fence row, nothing else', async () => {
+    const r = await rig();
+    const res = await ask(r, ABOUT_PRIVATE, BODY, {});
+    expect(res.statusCode).toBe(REFUSAL_STATUS['stale-generation']);
+    expect(r.fenceRows()).toBe(1);
+    expect([r.questions(), r.refusals(), r.lines()]).toEqual([[], [], []]);
+  });
+
+  it('the rung off refuses overlord-off; chat, advise and full are allowed', async () => {
+    const off = await rig({ operatorRung: 'off' });
+    const res = await ask(off);
+    expect(res.statusCode).toBe(REFUSAL_STATUS['overlord-off']);
+    expect(off.questions()).toEqual([]);
+    for (const rung of ['chat', 'advise', 'full']) {
+      const r = await rig({ operatorRung: rung });
+      expect((await ask(r)).statusCode, rung).toBe(200);
+    }
+  });
+
+  it('without overlord-v1 the door answers capability-missing', async () => {
+    const r = await rig({ words: ['continuity-v1'] });
+    expect((await ask(r)).statusCode).toBe(REFUSAL_STATUS['capability-missing']);
+    expect(r.questions()).toEqual([]);
+  });
+});
+
+describe('the research ask door: the shape', () => {
+  it('a malformed question is bad-request after the gate, and nothing is recorded or counted', async () => {
+    const r = await rig();
+    for (const body of [{ ask: '', fields: [] }, { ...QUESTION, extra: 1 }, { ...QUESTION, fields: 'latest' }]) {
+      const res = await ask(r, body);
+      expect(res.statusCode).toBe(400);
+    }
+    expect([r.questions(), r.refusals(), r.lines()]).toEqual([[], [], []]);
+  });
+
+  it('a malformed operation key is bad-request, and nothing is recorded', async () => {
+    const r = await rig();
+    const res = await ask(r, QUESTION as never, BODY, { ...r.act(), [OP_KEY_HEADER]: 'not-a-key' });
+    expect(res.statusCode).toBe(400);
+    expect(r.questions()).toEqual([]);
+  });
+
+  it('a server that never opened the private store is unavailable', async () => {
+    const r = await rig({ storeUp: false });
+    expect((await ask(r)).statusCode).toBe(REFUSAL_STATUS.unavailable);
+  });
+});
+
+describe('the research ask door: recorded in shadow, answered the same', () => {
+  it('a passing question is recorded, counts nothing, and is answered research-shadow with its id and one ledger line', async () => {
+    const r = await rig();
+    const res = await ask(r);
+    expect(res.statusCode, res.body).toBe(200);
+    const q = r.questions();
+    expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: q[0]!['id'] });
+    expect(q).toMatchObject([{ at: NOW, generation: r.gen.n, opKey: null, mode: 'shadow', ask: QUESTION.ask, state: 'recorded' }]);
+    expect(JSON.parse(q[0]!['verdicts'] as string)).toEqual({ refused: null, seed: null, addresses: 'unresolved' });
+    expect(r.refusals()).toEqual([]);
+    expect(r.lines()).toEqual([{ ...LINE, generation: r.gen.n }]);
+  });
+
+  it('a refused question is recorded refused with its check word, counts one egress refusal, and is answered the same', async () => {
+    const r = await rig();
+    const res = await ask(r, ABOUT_PRIVATE);
+    expect(res.statusCode).toBe(200);
+    const body = json(res);
+    expect(Object.keys(body).sort()).toEqual(['answer', 'id', 'ok']);
+    expect(body).toMatchObject({ ok: true, answer: 'research-shadow' });
+    expect(res.body).not.toContain('private-name');
+    expect(r.questions()).toMatchObject([{ state: 'refused' }]);
+    expect(JSON.parse(r.questions()[0]!['verdicts'] as string)).toMatchObject({ refused: 'private-name' });
+    expect(r.refusals()).toEqual([{ at: NOW, door: 'research', throttled: 0 }]);
+    expect(r.lines()).toEqual([{ ...LINE, generation: r.gen.n }]);
+  });
+
+  it('the recorded question is masked: a secret in it never reaches the store in the clear', async () => {
+    const r = await rig();
+    await ask(r, { ...QUESTION, ask: `Is ${SECRET} still valid?` });
+    const q = r.questions();
+    expect(q[0]!['ask']).toBe('Is [masked] still valid?');
+    expect(JSON.stringify(q)).not.toContain(SECRET);
+    expect(JSON.parse(q[0]!['verdicts'] as string)).toMatchObject({ refused: 'mask' });
+  });
+
+  it('a retry under the same operation key answers the first id: no second row, no second count', async () => {
+    const r = await rig();
+    const key = 'c'.repeat(32);
+    const first = await ask(r, ABOUT_PRIVATE, BODY, { ...r.act(), [OP_KEY_HEADER]: key });
+    const again = await ask(r, ABOUT_PRIVATE, BODY, { ...r.act(), [OP_KEY_HEADER]: key });
+    expect(json(again)).toEqual(json(first));
+    expect(r.questions()).toHaveLength(1);
+    expect(r.questions()[0]).toMatchObject({ opKey: key });
+    expect(r.refusals()).toHaveLength(1);
+  });
+
+  it('at the throttle a question is recorded refused throttled, its row is marked throttled, and the throttle does not count it', async () => {
+    const r = await rig();
+    for (let i = 0; i < EGRESS_THROTTLE.refusals; i += 1) r.db.prepare('INSERT INTO egress_refusals (at, door, throttled) VALUES (?, ?, 0)').run(NOW - 60_000 + i, 'research');
+    const res = await ask(r);
+    expect(json(res)).toMatchObject({ ok: true, answer: 'research-shadow' });
+    expect(JSON.parse(r.questions()[0]!['verdicts'] as string)).toMatchObject({ refused: 'throttled' });
+    expect(r.refusals().filter((x) => x['throttled'] === 1)).toHaveLength(1);
+    // An hour on, the old rows are out of the window and the throttled row is not counted: a passing question is recorded.
+    r.db.exec(`UPDATE egress_refusals SET at = ${NOW - EGRESS_THROTTLE.windowMs - 1} WHERE throttled = 0`);
+    await ask(r);
+    expect(r.questions()[1]).toMatchObject({ state: 'recorded' });
+  });
+
+  it('facts that cannot be read answer unmeasured, and nothing is recorded', async () => {
+    const r = await rig({ facts: () => { throw new Error('down'); } });
+    expect((await ask(r)).statusCode).toBe(REFUSAL_STATUS.unmeasured);
+    expect([r.questions(), r.refusals(), r.lines()]).toEqual([[], [], []]);
+  });
+
+  it('a ledger line that cannot be written answers write-failed, and no question or count stands without it', async () => {
+    const r = await rig();
+    r.db.exec("CREATE TRIGGER no_lines BEFORE INSERT ON read_ledger BEGIN SELECT RAISE(ABORT, 'no lines'); END");
+    const res = await ask(r, ABOUT_PRIVATE);
+    expect(res.statusCode).toBe(REFUSAL_STATUS['write-failed']);
+    expect([r.questions(), r.refusals()]).toEqual([[], []]);
+  });
+});
+
+describe('the research ask door: the row', () => {
+  it('while the row stands gated it reads shadow, and the ask is recorded in shadow', async () => {
+    const r = await rig();
+    s.setLaneArm(OVERLORD_RESEARCH_LANE, 'live', NOW);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await ask(r);
+    expect(r.questions()).toMatchObject([{ mode: 'shadow' }]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('a row that reads live with its gate lifted (a test seam) still takes the shadow arm, and says so once', async () => {
+    const r = await rig({ laneGate: null });
+    s.setLaneArm(OVERLORD_RESEARCH_LANE, 'live', NOW);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await ask(r);
+    await ask(r);
+    expect(r.questions().map((q) => q['mode'])).toEqual(['shadow', 'shadow']);
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes('no live research arm'))).toHaveLength(1);
+  });
+});

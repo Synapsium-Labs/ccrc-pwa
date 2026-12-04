@@ -217,6 +217,10 @@ export const RESEARCH_MOVES: Readonly<Record<ResearchState, readonly ResearchSta
 export const RESEARCH_FAIL_CAUSES = ['deadline', 'host-unmet', 'record-malformed'] as const;
 export type ResearchFailCause = (typeof RESEARCH_FAIL_CAUSES)[number];
 
+/** How a question was asked: in shadow (recorded, nothing leaves) or live (a body runs). The row keeps the word. */
+export const RESEARCH_MODES = ['shadow', 'live'] as const;
+export type ResearchMode = (typeof RESEARCH_MODES)[number];
+
 /** The ask door's answer in shadow (C95): an answer, never a refusal, with the question's id and nothing else. */
 export const RESEARCH_SHADOW = 'research-shadow' as const;
 

@@ -6666,11 +6666,14 @@ export class FleetWatcher {
     await this.runLane('pushOutbox', () => senderFor(this.deps).drain(this.deps.time.clock.wall(), this.outboxSettled));
   }
 
-  /** The response lane (Overlord §4.3, W1 responses B): each response row sealed once its window closes, then retention. */
+  /** The response lane (Overlord §4.3, W1 responses B): each response row sealed once its window closes, then retention; the
+   *  private store's research rows ride the same pass (Overlord W2r PR 3, §9.4 rule 10). */
   async sweepResponses(): Promise<void> {
     const coord = this.deps.coord;
     if (!coord) return;
-    await this.runLane('responses', () => { this.responses.run(coord, this.deps.responseStamp, this.deps.time.clock.wall()); });
+    await this.runLane('responses', () => {
+      this.responses.run(coord, this.deps.responseStamp, this.deps.time.clock.wall(), this.deps.operatorModel);
+    });
   }
 
   /** One pass of the dead-coordinator lane — `sweepDeadCoordinators`'s body, run only while no other pass runs. */

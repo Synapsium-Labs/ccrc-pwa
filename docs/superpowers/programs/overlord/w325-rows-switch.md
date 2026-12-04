@@ -1,0 +1,96 @@
+# Overlord W2r PR 3: the rows and the switch, with the ask door in shadow (wave 325, run 4944)
+
+Plan: `docs/superpowers/plans/2026-12-04-overlord-w2r-rows-switch.md`. Spec: `docs/superpowers/specs/2026-11-09-overlord-design.md`
+§3.9 (C91 to C95) and §14's R24 item 3. Questions 1 to 9 ruled by the programme's coordinator in the go (every question as
+recommended; question 5 and question 9 answered with values and numbers). Deviations D-9351, D-9352 and D-9353 are defined in
+the plan's ledger.
+
+**Harness dependence.** None added. The ask door, the store, the moves, the throttle, the facts reader and the Shadow lanes row
+are product code. Nothing in this pull request starts a body, calls the harness or reaches the network.
+
+## What was built
+
+- **The vocabulary and the moves** (`shared/research.ts`): seven states, `RESEARCH_MOVES` (`queued` to `running` or
+  `withdrawn`; `running` to `answered`, `failed` or `withdrawn`; the rest terminal), the three fail causes, the insert states,
+  the answer word `research-shadow`, the check word `throttled`, the pages' 7-day retention and the throttle's starting values.
+  `researchMoveVerdict` is the one decider of a move (L1, C5).
+- **The private store's tables** (its migration 5): `research_questions`, `research_pages`, `research_records` and
+  `egress_refusals`. `researchStore.ts` is their one writer. A move's `UPDATE` re-checks the state with a `WHERE state IN`
+  built from the same table, so a raced move changes nothing and answers what it decided. A second ask with the same
+  generation and operation key answers the first id and writes nothing (the store's own unique index, question 6). The four
+  names are in `PRIVATE_TABLES`, so no file outside the store spells them.
+- **Retention and the wipe.** `researchRetentionCutoffs` (L1) gives the question cutoff from the operator's retention setting
+  and the page cutoff at 7 days whatever the setting; an unreadable setting gives no question cutoff and still the page
+  cutoff. `deleteResearchThrough` runs in one transaction, inside the responses lane's pass, after its own deletion and in its
+  own `try` (question 2), so a research failure never stops the response rows' retention. The wipe form deletes all four
+  tables, each by a literal `DELETE`, which the writers map reads.
+- **The egress throttle** (`egressThrottleVerdict`, L1): the egress doors' one throttle. Only the ask door counts toward it
+  in this pull request; W2's relay, answer, kickoff and brief doors join it when they land (nothing of theirs is wired here).
+- **The facts reader** (`researchFacts.ts`, L3): see "Gaps" below for what it cannot measure yet.
+- **The shadow ask's verdict** (`researchShadowAskVerdict`, L1): every check of PR 2 except the address half (D-9351). The
+  answer is `research-shadow` and the id, never a check's word (question 4).
+- **The Shadow lanes row** `overlord-research`, seeded `shadow` by a `coord.db` migration, with a static gate text: "Live
+  waits for the research lane's last pull request, which first proves its bodies' transcripts closed: the history store skips
+  the research project, and the history door refuses it. Until then each question is recorded in shadow and nothing leaves."
+  Live refuses `lane-gated`; with the gate lifted through the decider's seam, a dark sign-in refuses `sign-in-unarmed`; shadow
+  is accepted dark.
+- **The ask door**, `POST /api/overlord/research`, fenced, in the name pool door's form: the box token in `onRequest`, the
+  caller, the gate's `research` row (`act:null`, so the route reads and checks the operation key header itself), the shape,
+  the throttle, the verdict, then one transaction holding the ledger line and the question row (the read runner's new `write`
+  kind hands the composed line to the door's closure, and a failed write answers `write-failed` with no row left). The door
+  reads the row through the gated view: while the row reads live with the gate lifted, it still records in shadow and logs once
+  that this build has no live arm. Its file imports no fetcher, resolver, session host or mail sender (a census in
+  `research-callers.test.ts`, with planted controls).
+- **The censuses:** the gate's `EXEMPT` row and its counted prose, the box-token census (a lane source of its own), the auth
+  gate's scan and counts, the doors, gate and gate-doors censuses, the rings table, `RESEARCH_CALLERS` and `RESEARCH_MODULES`,
+  the writers map, and the `'overlord-research'` literal's homes (`shared/research.ts`, and `server/src/coord/schema.ts` as
+  the seed's named second home: a frozen migration cannot import a constant).
+
+## Migrations and their slots
+
+- The private store: migration 5 (its own list; 4 on `main`).
+- `coord.db`: one entry, the row's seed. **Provisional and positional:** it was planned at 158; #4222 took 158 on `main`, so
+  it sits at 159 on `main` at 74d111841a, and #4232 plans 159 as well. Whoever lands later merges `main` and renumbers the
+  entry, its comment, the counts and every rewind fixture that undoes it by position, on the coordinator's word. The rewind
+  fixtures carry their undo lines (`limit-samples-store`, `run-close-switch`, and the lane lists of the generations store,
+  the consent and start stores and the Shadow lanes route).
+
+## Starting values, starred for the operator
+
+| Value | What | Where it lives |
+|---|---|---|
+| 10* egress refusals | The throttle's cap, across the egress doors | `EGRESS_THROTTLE.refusals`, `shared/research.ts` |
+| A rolling hour* | The throttle's window; a throttled ask is recorded and does not itself count, so a stopped loop clears once the window passes | `EGRESS_THROTTLE.windowMs` |
+| 20 an hour | The ask door's read ceiling (Table 3.9c's day budget as an hour's ceiling; binds nothing in shadow) | `READ_CEILINGS.research` |
+| 7 days | Pages, whatever the retention setting | `RESEARCH_RETENTION.pagesDays` |
+
+The starred values are the operator's to confirm; a Settings row for them is PR 6's, beside the budget.
+
+## Mutation rows
+
+The pure deciders' rows (RA-MOVE, RA-RET, RA-THR, RA-ASK) are mutant sets in `server/test/sim/researchSets.ts` with floors in
+`mutation-floors.json`. The rows run by hand, each one mutation at a time on a scratch copy, then reverted:
+
+MUTATION_TABLE
+
+## Gaps and residuals, and what PRs 4 to 6 inherit
+
+- **The facts reader's gaps (D-9353):** the git remotes' owners and repositories and the fleet box's own host name are not held
+  by the server. PR 4 closes both (an agent read behind the existing whitelist) before its fetcher sends anything.
+- **Measured empty lists (D-9352):** the blocklist and the public repositories, until PR 6 builds their Settings rows;
+  `overlordOnly` until W4.
+- **The address half (D-9351):** no seed is resolved in shadow; each seed's address verdict is recorded `unresolved`. PR 4's
+  fetcher is `fetchTargetVerdict`'s first caller.
+- **No live arm.** The row is gated and the door has only its shadow arm. PR 6 removes the gate text, adds the budget, the
+  research log, the door process's `research_ask` row and the `ccrc-api` row, and the refusal words `research-budget`,
+  `research-busy` and `research-unknown` with the code that answers them.
+- **Question ids are row ids.** `research_questions.id` is an `INTEGER PRIMARY KEY`, so after a wipe empties the table the
+  next id can repeat one the Overlord was answered before the wipe. Nothing reads a question by id in this pull request; the
+  research log and the settled question's inbox kind (PR 6) should key on the id with the generation, or the table should take
+  `AUTOINCREMENT` before they do.
+- **CLAUDE.md is not updated here.** Its box-token bullet lists the Overlord's fenced doors one by one, and this pull request
+  adds one (`POST /api/overlord/research`, a box-token lane in the EXEMPT table, its handler in
+  `server/src/coord/overlordResearchRoutes.ts`, a lane source of its own for the census). The file was held by another run's
+  claim while this one built, so the sentence is owed as a follow-up.
+- **Second-lander counts.** The auth gate's route counts in `auth/gate.ts` and its test were moved by one here; a sibling pull
+  request moves them too, and whoever lands second sums them. The three prose pins its holder asked for are applied.
