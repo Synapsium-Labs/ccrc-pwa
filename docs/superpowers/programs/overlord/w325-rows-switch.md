@@ -89,6 +89,19 @@ The pure deciders' rows (RA-MOVE, RA-RET, RA-THR, RA-ASK) are mutant sets in `se
 
 The two survivors' new cases were measured red against their mutants and green with the code restored.
 
+### Fix round 1: five door censuses
+
+PR CI found five missing census updates. Task 8(a) still stands: the shadow ask has `act: null`, is the sole server-only
+`overlord-v1` row, and has no client route, client capability entry or door tool until PR 6. The existing client-facing
+rows still require all three in both directions. No production code changed in this round.
+
+| Mutation, restored before verification | Measured red |
+|---|---|
+| Research row's word changed to `timers-v1` | The production-word census no longer found research. |
+| Research row's act changed to `read` | The act-kind pin and exact catalogue null set failed; the rung walk answered `rung-below@10` at Off instead of passing. |
+| Research row's fence dropped | The no-header walk stopped consuming the fence and let retry and fork cases pass. |
+| Research client route, capability key and tool inserted into the census's input data only | Each absence check failed, and the reverse gated-row census rejected the extra key. |
+
 ## Gaps and residuals, and what PRs 4 to 6 inherit
 
 - **The facts reader's gaps (D-9353):** the git remotes' owners and repositories and the fleet box's own host name are not held
