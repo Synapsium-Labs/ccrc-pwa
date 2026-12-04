@@ -81,8 +81,17 @@ Two dated amendments in `docs/superpowers/specs/2026-10-12-rich-docs-reader-and-
 
 ## Counts
 
-- jsdom: the decision module 18 passed (18); the frame's arrival and the bridge's flash 10 passed (10); the plain view's act
+- jsdom: the decision module 21 passed (21); the frame's arrival and the bridge's flash 10 passed (10); the plain view's act
   6 passed (6).
 - Chrome: the wave's browser file 19 cases.
 - The contrast gate 386 passed (386).
-- Mutation rows: 25, every one measured red (the plan's §6).
+- Mutation rows: 29, every one measured red (the plan's §6).
+
+## One thing a reviewer should know
+
+The frame's decision (`frameArrival`) reads the html the library rendered as text, not through an HTML parser. The Docs scans
+allow one parser home in `pwa/src`, and a first build that parsed the html into an inert document reds them. The decision
+leans on the library's own form: its text escapes `"`, so ` id="` occurs only inside a tag, and a comment anchor is exactly
+`<span class="doc-anchor" id="…"></span>` on the line after its heading. Every case runs over the library's real `render`, so
+a change of that form in a later library version reds them. The plain view's decision works on the live document, which it
+has anyway.

@@ -119,6 +119,11 @@ Recommendation: **A now**, and C filed as a follow-up for the reduced-motion gap
   plan's `frameMarkId`) answers the opening hash and the id to flash; the mount is handed the opening hash, and the flash is
   asked through a new optional `ReaderMount.flash(id)`, which the bridge holds until `ready` and drops for an id outside the
   library's fragment grammar. The same-page reopening asks it after `openAt`. Cases in `pwa/test/docs-fragment-mark-frame.test.tsx`.
+  `frameArrival` reads the rendered html as text, never through an HTML parser: the Docs scans allow one parser home in
+  `pwa/src` (clause C1, M5.16), and a first build that parsed the html into an inert document was red there. It reads the
+  library's own serialisation: the text escapes `"`, so ` id="` occurs only inside a tag, and an anchor is exactly
+  `<span class="doc-anchor" id="…"></span>`, one line after its heading's closing tag. The pure cases run over the library's
+  real `render`, so a change of that form reds them.
 - [x] T4 `docs.css` and its print rule. Built as a screen-only rule (`@media screen`), so print never draws it and no print
   override is needed: an override's transparent ground merged into the mark's colour rule in the contrast gate, which refused
   it as a translucent ground with no entry.
@@ -130,7 +135,8 @@ Recommendation: **A now**, and C filed as a follow-up for the reduced-motion gap
 ## 6. Mutation table
 
 Each mutant was one edit to the committed source, run against the file named, then the source restored from git
-(`git checkout`); every row was measured, none carried. Files: P `pwa/test/docs-fragment-mark.test.ts` (18 cases),
+(`git checkout`); every row was measured, none carried. M1 to M6 and M10 were measured at 18 cases in P; M7 to M9 and M26 to
+M29 at 21, against the frame decision as it now reads the html (T3). Files: P `pwa/test/docs-fragment-mark.test.ts` (21 cases),
 L `pwa/test/docs-fragment-mark-leaf.test.tsx` (6), F `pwa/test/docs-fragment-mark-frame.test.tsx` (10), the reduced-motion
 pin `pwa/test/motion-reduced.test.ts` (7), the contrast gate `pwa/test/contrast.test.ts` (386), and B, the wave's browser
 file, filtered to the one case.
@@ -143,9 +149,9 @@ file, filtered to the one case.
 | M4 | a run of anchors marks the block after the run | the skip over further anchors deleted | P | red: 1 failed, 17 passed |
 | M5 | the footnotes at the end are not the block after | the footnote-end check deleted | P | red: 1 failed, 17 passed |
 | M6 | a percent-encoded fragment finds its decoded id | the decoded comparison deleted | P | red: 1 failed, 17 passed |
-| M7 | the frame opens at an anchor's heading (D-9348) | the opening stays the anchor | P | red: 2 failed, 16 passed |
-| M8 | an element named by its own id is flashed | no flash for it | P | red: 1 failed, 17 passed |
-| M9 | no id is made up for a lone anchor's block | the block's (empty) id flashed | P | red: 1 failed, 17 passed |
+| M7 | the frame opens at an anchor's heading (D-9348) | the opening stays the anchor | P | red: 3 failed, 17 passed |
+| M8 | an element named by its own id is flashed | no flash for it | P | red: 2 failed, 18 passed |
+| M9 | a lone anchor flashes nothing in the frame | the anchor's own id flashed | P | red: 1 failed, 19 passed |
 | M10 | the span is the library's `FLASH_MS` | 3800 | P | red: 1 failed, 17 passed |
 | M11 | leaving the leaf clears the mark and its deadline | the unmount cleanup deleted | L | red: 1 failed, 5 passed |
 | M12 | a second arrival replaces the first | the clear before a new mark deleted | L | red: 1 failed, 5 passed |
@@ -161,6 +167,10 @@ file, filtered to the one case.
 | M22 | under reduced motion the mark does not fade | the reduced-motion rule deleted | reduced-motion pin | red: 1 failed, 6 passed |
 | M23 | print never draws the mark | the mark rule's block for all media, not screen only | B | red: 1 failed, 18 skipped (print read the tint, `rgb(223, 242, 229)`) |
 | M24 | the contrast gate measures the mark's own pair | the ink painted in the ground's own colour | gate | red: 5 failed, 381 passed (every palette's row at 1.00) |
+| M26 | a heading and its anchor are one line apart in the library's html | the whitespace between them not skipped | P | red: 3 failed, 17 passed |
+| M27 | a heading with an empty slug (`## ???` is `id=""`) is not taken | its empty id opened and flashed | P | red: 1 failed, 20 passed |
+| M28 | the frame finds a percent-encoded id by its decoded form | the decoded comparison deleted | P | red: 1 failed, 20 passed |
+| M29 | an empty fragment names nothing, not an empty id | the empty-fragment return deleted | P | red: 1 failed, 20 passed |
 | M25 | the fade is a row in the gate's keyframe registry (`KEYFRAME_TROUGHS`, `pwa/design/audit.mjs`) | the row deleted | gate | red: 5 failed, 381 passed |
 
 M23 to M25 were measured on the tip with the registry row, where the gate is green (386 passed). Before the row, the gate was
