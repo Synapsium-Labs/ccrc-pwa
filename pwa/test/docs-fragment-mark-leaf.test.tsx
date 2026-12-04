@@ -15,7 +15,6 @@ const parser: MarkdownParser = async (src) => parseMarkdown(src, 'docs');
 /** Two notes, and a same-page link to each. */
 const DOC = '# B\n\nOne.[^1] Two.[^2]\n\n[to the first](#user-content-fn-1) and [to the second](#user-content-fn-2)\n\n[^1]: The first note.\n[^2]: The second note.\n';
 const NOTE_1 = 'article li#user-content-fn-1';
-const NOTE_2 = 'article li#user-content-fn-2';
 
 function renderLeaf(over: Partial<DocsVisit> = {}, text = DOC) {
   const tree = treeOk({ entries: [entry('specs', 'b.md')] });
