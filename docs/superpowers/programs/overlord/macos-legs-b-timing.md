@@ -68,10 +68,13 @@ any plan.
   - the macOS uploads are named `macos-times-<shard>`, not `times-macos-<shard>` (D-9361, below);
   - the merge job runs on any ref, not on `refs/heads/main` only;
   - the merge job runs on a macOS runner, because of the absolute paths.
-- **Landing order:** #4269 first (it defines D-9360). The plan line for D-9361 goes in once #4269 has landed, with a
+- **Landing order:** #4269 first (it defines D-9360), landed. After one merge of `main`, licensed by the coordinator,
+  the plan's Deviations carry the D-9361 line and its PR B section carries B7 (the dispatch group), both under one
   `Ledger-Edit` trailer.
 
 ## Deviations
+
+The plan's Deviations define it; this is the same entry in this note's words.
 
 - **D-9361.** The plan names the macOS shards' uploads `times-macos-<shard>`. A called macos.yml uploads onto its
   caller's run, and ci.yml's times-build downloads `times-*`, which matches `times-macos-1`. The daily run's Linux

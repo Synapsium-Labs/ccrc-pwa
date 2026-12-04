@@ -114,6 +114,10 @@ The heaviest files on the Mac:
 - **D-9360** — the macOS shards' scale. `macosFull`'s `scale: 1.2` (D-8265) is now measured at 1.61, and the suite has grown from 368
   to 531 Linux minutes, so 8 shards no longer fit 55 minutes. PR B replaces the scale with measured macOS durations
   where they exist, and sets the fallback scale and the shard cap from this measurement.
+- **D-9361 (2026-12-04)** — the macOS uploads' name. B2 named them `times-macos-<shard>`, but a called macos.yml uploads
+  onto its caller's run, where ci.yml's `times-build` downloads `times-*`, so the daily run's Linux durations would
+  have folded in the Mac's. The uploads are `macos-times-<shard>`, merged as `testtimes-macos`, and a ci-pipeline case
+  pins that `times-build`'s pattern cannot match them.
 
 ## Tasks
 
@@ -180,6 +184,9 @@ The heaviest files on the Mac:
   open a draft, wait for the runs and code scanning, read the logs, then send the wave-done. The PR's own run does not
   exercise the macOS legs. After B lands, the coordinator (or this worker, at its go) dispatches macos.yml once on main.
   That is the second measurement.
+- [ ] **B7. A dispatch's run is never lost** (added by the coordinator, found by run 4962). macos.yml's concurrency
+  group keys a dispatch on its ref (`ci-macos-dispatch-<ref>`), so parallel branches' dispatches no longer replace
+  each other's pending run; a called run keeps its own group, and a ci-pipeline case pins it.
 
 ### PR C1. Darwin cases for the ccd tests (dispatched)
 
