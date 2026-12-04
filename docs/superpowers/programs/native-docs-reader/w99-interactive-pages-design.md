@@ -2,41 +2,57 @@
 
 Run 4968, ticket `x5-n1-interactive-pages-design`. A design wave: it writes
 `docs/superpowers/specs/2026-12-04-docs-interactive-pages-design.md` and this note, and no code, plan or ledger edit.
-Base `main` `4a4a766ea8`. No deviation number was issued or used; the spec's §7.3 names the approved rows it departs from,
-for a later plan to number.
+Base `main` `4a4a766ea8`. No deviation number was issued or used; the spec's §7.3 names the approved rows and rulings it
+departs from, for a later plan to number. Revised once after its first review (fix round 1).
 
 Nothing changes for a person yet.
 
 ## What the ledger should learn
 
-- **The operator's two rulings are recorded in the spec's "Agreed"**, in their words: levels 1 (richer display) and 2
-  (memory) now, level 3 later (2026-12-03); the walls frame, approved libraries and a two-call helper stored by the console
-  per page, no new address (2026-12-04).
-- **The carrier is the walls frame.** The artifact tier stays as built; its memory is Later, on the operator's ask (open
-  choice Q4).
+- **The operator's rulings are recorded in the spec's §1.1 and "Agreed"**, in their words: levels 1 (richer display) and
+  2 (memory) now, level 3 later (2026-12-03); the walls frame, approved libraries and a two-call helper stored by the
+  console per page, no new address, "the page reaches nothing else" (2026-12-04). The earlier share-export decision 2
+  (2026-10-13) is quoted: its vendoring half is superseded by the 12-04 ruling, its "`MOCKUP_CSP` is never widened"
+  stands and is put to the operator as Q5.
+- **Following from "the page reaches nothing else"** (under Agreed): an opening with an outside host loaded gets no seed
+  and no port, in either order.
+- **The carrier is the walls frame.** The artifact tier stays as built; its memory is Later, on the operator's ask (Q4).
 - **Four listed libraries**, exact versions: three.js 0.185.1 (MIT), Chart.js 4.6.2 (MIT), D3 7.9.2 (ISC), Mermaid
-  12.1.0 (MIT, the reader library's existing build). Named by their public CDN address, substituted with shipped,
-  hash-checked bytes inside the console.
-- **One policy widening, argued:** `connect-src data: blob:`, only on a page that loads three.js, by a builder beside
-  `mockupCsp`; `MOCKUP_CSP` itself unchanged.
-- **Page memory** is a `coord.db` table, `docs_page_memory`, with one writer in the Docs context
-  (`server/src/docs/pageMemoryStore.ts`), four doors in the docs plugin (session-gated when armed, working while dark
-  with `flag-off`; the outside-folder twins never dark), and limits of 64 KiB a value, 256 KiB and 1 000 keys a page,
-  4 MiB a project, 64 MiB a box.
-- **The channel** is one transferred port into a scripted walls frame, owned by one file
-  (`pwa/src/docs/mockup/memoryPort.ts`), with `ready` and `save` in, `saved` and `refused` out, and no read op: values
-  reach the frame only in its seed. The no-window-listener rule is unchanged.
-- **Waves proposed:** L1 libraries and M1 store side by side, then M2 the crossing, then L3 the authors' page
-  (`docs/conventions/interactive-pages.md`) and lab rows IP-L1 to IP-L4. Server box only; the fleet box gains nothing.
-- **Open choices for the operator:** Q1 branch views keep their own memory (recommended); Q2 a page you ran once runs
-  again (recommended); Q3 the library list as proposed (recommended); Q4 artifact-tier memory later (recommended).
+  12.1.0 (MIT; its module build is new to the console's build, from the reader library's package). Named by their public
+  CDN address, substituted with shipped, hash-checked bytes inside the console. The registry is already ahead (three.js
+  0.187.0, Mermaid 12.4.1), which Q3 states.
+- **No policy widening unless the operator chooses it (Q5):** `connect-src data: blob:`, three.js pages only, by a
+  builder beside `mockupCsp`; `MOCKUP_CSP` itself unchanged.
+- **A gap that is on `main` today (T18):** a scripted walls page can open a WebRTC peer connection to a host it names.
+  Chromium 153 does not recognise `webrtc 'block'`, so no wall is designed; the operator chooses memory with the gap
+  stated, or held (Q6). The fix for `main` is the coordinator's to file.
+- **The page key:** `:default` for the default view (no branch name can spell it), `refs/heads/<b>` for a branch view,
+  `?ref=<default branch>` a branch view; an earlier version seeded only on the read's `onRef` `contains`; a branch view
+  anchored to a commit, so a reused branch name gets nothing; an outside folder's scope carries its path's digest.
+- **Page memory** is two `coord.db` tables, `docs_page_memory_pages` and `docs_page_memory`, with one writer following
+  the section comments' placement (`server/src/coord/pageMemoryStore.ts`, C5), and its doors in
+  `server/src/coord/pageMemoryRoutes.ts` behind the account gate's dark-allowed form, with a hand-kept
+  `PAGE_MEMORY_DOORS`. Saves are compare-and-set per key, with a clear epoch and batch ids, so a stale device cannot
+  undo a clear or overwrite a newer value.
+- **The channel** is one transferred port whose console end a worker of the console's own holds
+  (`pwa/src/docs/mockup/memoryPortWorker.ts`, L4), with `memoryPort.ts` (L4) on the main thread and `memoryWire.ts`
+  (L1) deciding. No read op; the no-window-listener rule is unchanged.
+- **"Always run this page"** (Q2) is designed in §6.6 as a bounded alternative and recommended against; today's "never
+  remembered" rule stays unless the operator chooses it.
+- **Waves proposed:** L1 libraries whatever Q6 answers; M1 store, M2 crossing (after M1), M3 always-run only if Q2 is
+  yes; L3 the authors' page (`docs/conventions/interactive-pages.md`) and lab rows IP-L1 to IP-L5. Server box only; the
+  fleet box gains nothing.
+- **Open choices for the operator:** Q1 branch views keep their own memory (recommended); Q2 keep a tap on every open
+  (recommended); Q3 the library list as proposed (recommended); Q4 artifact-tier memory later (recommended); Q5 the
+  three.js widening (recommended yes); Q6 memory with the WebRTC gap stated (recommended) or held.
 
 ## What was measured (2026-12-04)
 
 - **The pages.** The 16 HTML files in the six doc sections of every project under the projects root on the fleet box,
   read only, by text search: three.js 0.185.1 from jsDelivr in 12 references, 0.170.0 in 2, Mermaid 12.1.0 in 4;
-  `OrbitControls` and `GLTFLoader` imported 5 times each; `localStorage.getItem` and `setItem` in 4 pages; 5 import maps.
-  In this repository alone, 70 tracked HTML files name one CDN library: Mermaid 12.1.0, once.
+  `OrbitControls` and `GLTFLoader` imported 5 times each; `localStorage.getItem` and `setItem` in 3 pages, and a fourth
+  page naming `localStorage` another way (re-counted in fix round 1; the first version said 4); 5 import maps. In this
+  repository alone, 70 tracked HTML files name one CDN library: Mermaid 12.1.0, once.
 - **The walls, in a browser.** A scratch page outside the tree, run through the fleet test wrapper with the installed
   Chromium 153 headless build (the shared cache's `chromium_headless_shell-1243`, given by path to an existing
   Playwright install; nothing installed). Parent with `frame-src 'none'`; `srcdoc` frame, sandbox `allow-scripts`, the
@@ -47,15 +63,29 @@ Nothing changes for a person yet.
   name too. Adding `connect-src data: blob:` makes `fetch` of `data:` and `blob:` work, while the network and a `blob:`
   URL the parent made stay refused. Adding `worker-src blob:` breaks `data:` workers. The parent's storage quota read
   10 GiB.
-- **Unmeasured.** WebKit (did not launch with the Playwright build at hand) and Firefox (not installed): lab row IP-L1.
-  Whether the artifact tier is set up on the live box: its files are on the server box, which was not operated, and this
-  fleet box holds no Caddyfile.
+- **Peer connections (fix round 1).** Same setup, in the headless shell and in the full Chromium 153 build of the shared
+  cache (`chromium-1243`, run headless), with a UDP listener as the named host: a page's `RTCPeerConnection` with `stun:`
+  and `turn:` addresses sent 9 to 10 UDP packets with `webrtc 'block'` nowhere, in the frame's `csp` attribute only, in
+  its meta only, in both, and in both with `connect-src data: blob:`; so did a `srcdoc` frame nested in a page that had
+  deleted `RTCPeerConnection`. The browser logged "Unrecognized Content-Security-Policy directive 'webrtc'." each time.
+  The directive does not hold in Chromium 153.
+- **A flood on the port (fix round 1).** The review's two cases (10 posts of a 200 MiB string; 4 posts of a
+  5-million-object array) with the console's end of the port on the main thread or held by a console worker that checks
+  size first. Full Chromium 153, which isolated the frame (a 2.5 s busy loop left a 104 ms gap): main thread 3.2 s and
+  23.7 s, worker-held 103 ms and 102 ms (all 14 oversize messages dropped by the worker, 20 small ones forwarded).
+  Headless shell, which did not isolate the frame even with `IsolateSandboxedIframes` switched on: 6.4 s and 22.0 s, and
+  6.5 s and 25.1 s worker-held, the busy loop's own class.
+- **Unmeasured.** WebKit (did not launch with the Playwright build at hand) and Firefox (not installed): lab row IP-L1,
+  which also measures `webrtc 'block'` there. The phone's isolation of the frame, and the floods there: IP-L5. Whether
+  the artifact tier is set up on the live box: its files are on the server box, which was not operated, and this fleet
+  box holds no Caddyfile.
 - **The libraries.** Read from the public registry and CDN into scratch: sizes raw and `gzip -9` as in the spec's §1.3;
   licences from each package's metadata and licence file. Read in source: `GLTFLoader` reads textures by `fetch` of a
   `blob:` URL and buffers by `fetch`; d3-dsv's `csvParse` and `tsvParse` use `new Function`; Chart.js and three.js builds
   hold no `eval` or `new Function`.
 - **The store's neighbours.** `main` holds 158 `coord.db` migration entries; the Docs settings (`docs_settings`, entry
-  131) and the section comments (`doc_comments`, entry 148) are the precedent for a Docs table there.
+  131) and the section comments (`doc_comments`, entry 148) are the precedent for a Docs table there, and the comments'
+  writer sits in `server/src/coord/` as C5, which the docs ring pin requires.
 
 ## Checks before the push
 
