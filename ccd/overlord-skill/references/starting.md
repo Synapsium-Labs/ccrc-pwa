@@ -62,6 +62,8 @@ W1a with no word, and they answer while a generation finishes starting, so they 
 | `programme story` | A programme's story, oldest first | `overlord-readers-v1` |
 | `landing` | One project's landing line, as the console shows it | `overlord-readers-v1` |
 | `feed` | The newest feed events, masked, for every programme or one | `overlord-readers-v1` |
+| `name pool read` | One open name pool ask: the character, its theme, the most names to send and every name the pool has held | `overlord-v1` |
+| `name pool` | Answers a name pool ask with a batch of names; the answer is counts only | `overlord-v1` |
 | `relay`, `close-request`, `drop-request`, `nudge-owner` | Moves a request to its owner, closes or drops it, nudges the owner | `overlord-route-v1` |
 | `link team` | Links a project to one of its current Linear team candidates, as a call made in the operator's name | `overlord-v1` |
 
@@ -85,6 +87,14 @@ eight, and a count of the rest).
 on, could not be read, so try once more on a later turn, then tell the operator. `not-configured`: no Linear workspace is
 connected, so do not retry: leave the candidate for the operator and tell them in your brief that no workspace is connected.
 `write-failed`: the store write failed, so bring it to the operator.
+
+**A name pool ask.** A `name-pool` row in your inbox is an open ask for names for one of the operator's characters. Read it
+with `name pool read`, then answer it once with `name pool`: at most as many names as the read says, each a name and a title
+in Latin letters, written in the voice of the theme it gives, and never a name it lists as already held. The answer is two
+counts, stored and dropped; the server checks every name and drops what it refuses, and it never tells you why. After the
+gate, the doors' own refusals are these. `not-asked`: the ask is not open, or the batch names another character than the
+ask's, so drop it and read your inbox again. `too-many`: the batch holds more names than the read allows, so send it again
+with fewer. `pool-ceiling`: this character's pool took a batch within the hour, so leave the ask until the hour passes.
 
 ## The refusals
 

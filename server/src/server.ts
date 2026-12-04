@@ -164,6 +164,9 @@ import { registerOverlordHistoryRoutes } from './coord/overlordHistoryRoutes.js'
 import { registerOverlordSequenceRoutes } from './coord/overlordSequenceRoutes.js';
 import { boardPortsOf, registerOverlordBoardRoutes } from './coord/overlordBoardRoutes.js';
 import { readerPortsOf, registerOverlordReaderRoutes } from './coord/overlordReaderRoutes.js';
+import { registerOverlordNamePoolRoutes } from './coord/overlordNamePoolRoutes.js';
+import { readPrivateNameList } from './operatorModel/nameListRead.js';
+import { PRIVATE_NAMES } from '../../shared/private-names.mjs';
 import { sequenceAfter } from './coord/overlordSequenceStore.js';
 import { invariantsReadOver } from './coord/invariantLane.js';
 import { readTurnMarkMeasured } from './turnmark.js';
@@ -370,6 +373,12 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   // The Overlord's reader doors (W2r PR 1, C94): an item, a programme's story, the landing line and the feed, each text a session
   // wrote (the feed is masked inline too, as `GET /api/feed` is). The documents door is a POST, masked by the write-answer rule.
   '/api/overlord/items/:id', '/api/overlord/programmes/:slug/story', '/api/overlord/landing', '/api/overlord/feed',
+  // The name pool read (delegated rulings PR 13): every name the pool has held, written by the Overlord through the name pool
+  // door. Each passed the shape and private-name checks on arrival; the hook masks the answer all the same.
+  '/api/overlord/name-pool/:askId',
+  // The face door (review 4890 F2): its answer's `pool` carries the same names, which the Overlord wrote. A name the hook
+  // masks no longer parses to itself, so the console drops it: the mask fails safe.
+  '/api/face',
   // The chat's thread and an earlier generation's page (W1 chat): the operator's words, and the Overlord's text from its transcript.
   '/api/overlord/chat', '/api/overlord/chat/earlier',
   // The label cards (Overlord W2 label queue): a card may carry the operator's own cited words and a mail body a session wrote.
@@ -2497,6 +2506,19 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     ladder: ladderDeps === undefined ? undefined : () => ladderRead(ladderDeps.coord, ladderDeps.inputs, ladderDeps.witness ?? NO_WITNESS_YET, ladderDeps.serverCaps) }) });
   // The Overlord's account reads, one object for the designation doors and the designation's lane port.
   const overlordAccountReads = { roster: () => deps.cfg.roster, limits: () => readLimits(deps.io, deps.cfg), shares: () => readSharesMeasured(deps.io, deps.cfg.registryDir) };
+  // The facts the designation doors' deciders read, each at request time; one object for the doors and the start lane's pass.
+  const overlordDoorFacts = {
+    ccdWords: () => deps.fleetState?.ccdVerbs ?? null, serverWords: SERVER_CAPS, builds: () => inventoryBuildAgreement(deps.coord ?? { nodes: () => [] }),
+    ...overlordAccountReads,
+    authority: deps.overlordAuthorityGuard === undefined ? undefined : () => deps.overlordAuthorityGuard!.state(),
+    // Designation B: Rebind's re-measurement is the reclaim door's own; Restart reads the watcher's last listing and fleet.
+    oldBody: async (id: string) => (deps.coord === undefined ? 'unmeasurable' as const : (await measureClaimant({ coord: deps.coord, io: deps.io, cfg: deps.cfg, tmux: deps.tmux }, id, deps.time.clock.wall())).state),
+    body: (id: string) => overlordBodyOf({ sessionId: id, listedIds: watcher?.currentRegistryIds() ?? null, session: watcher?.currentFleet()?.find((x) => x.id === id) ?? null }),
+    // A start asks the history op in remote mode only (overlord-v1's guard, call 1941): the configuration's mode, never the links'.
+    fleetMode: () => deps.cfg.fleetMode,
+  };
+  // The agent links the history door chooses over: the chat's reads and the start lane's pass ask the same list.
+  const overlordLinks = () => (deps.fleetState === undefined ? [] : [deps.fleetState]);
   // The loads door's settle step (W1 sandbox B, Task 9): the designation's writers and its one drain, on the serialiser.
   const settlePort: SandboxSettlePort | undefined = designationStore === undefined ? undefined : { serial: coordRoutes.serial, read: () => designationStore.coord.designationRead(),
       expected: () => expectedSurfaceOf('overlord', deps.overlordSandbox?.ownLists), settled: deps.overlordSandbox?.settled,
@@ -2508,7 +2530,10 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   if (settlePort !== undefined && designationStore !== undefined) {
     const sc = designationStore.coord;
     watcher?.useOverlordLane?.(overlordLanePortOf({ serial: coordRoutes.serial, coord: sc, body: overlordBody, clock: { wall: () => deps.time.clock.wall() }, facts: overlordAccountReads,
-      settle: { fact: (id) => settleFactOf(settlePort, sc, id), again: (id, startId) => settleLoads(settlePort, sc, id, startId, () => deps.time.clock.wall()) } }));
+      settle: { fact: (id) => settleFactOf(settlePort, sc, id), again: (id, startId) => settleLoads(settlePort, sc, id, startId, () => deps.time.clock.wall()) },
+      // Auto-start PR 2, Task 9: the start lane's shadow pass, over the doors' own facts; sign-in read without a request (D-9309).
+      start: { coord: sc, body: overlordBody, facts: overlordDoorFacts, chat: { links: overlordLinks },
+        signIn: () => ({ enabled: deps.cfg.authEnabled, origin: deps.cfg.origin }), entropy: { uuid: () => deps.time.entropy.uuid() } } }));
   }
   // The continuity routes (Overlord §3.3.11, W1a): the hook's start report, a box-token lane in a file of its own.
   registerContinuityRoutes(app, {
@@ -2658,7 +2683,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   });
   registerReaderLabRoutes(app, readerLab);
   // The operator's character choice (the Overlord face plan, Task 6), from its own file: two session-gated routes, no box token.
-  registerFaceRoutes(app, { coord: deps.coord });
+  // The face door serves the unused pool names checked under the private-name list in force (delegated rulings PR 13).
+  registerFaceRoutes(app, { coord: deps.coord, list: () => readPrivateNameList(deps.operatorModel, deps.cfg.ccrcDir) });
   // Kit wave 15 PR A: every Flows write asks the account gate first (`flows/routes.ts`'s header).
   registerFlowsRoutes(app, { coord: deps.coord, gate: accountGate });
   // Comments on a document section's reader doors (spec 2026-11-30 §5, §6): the destination read (SC1), the send and the list
@@ -2704,6 +2730,11 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     coord: deps.coord, docs: overlordDocsReadOver(docs.readers, docs.lanes), ccrcDir: deps.cfg.ccrcDir, presenceOf,
     landingControl: (project, now) => watcher?.currentLandingControl(project, now), masker: deps.masker ?? SHAPE_ONLY_MASKER,
     now: () => deps.time.clock.wall() }) });
+  // The name pool's two doors (delegated rulings PR 13): box-token lanes behind the gate above, the read of one open ask through
+  // the one runner and the batch that answers it, checked on arrival against the built-in list and the uploaded one.
+  registerOverlordNamePoolRoutes(app, { mailToken: () => deps.mailToken ?? null, gate, readRunner, reads: deps.coord,
+    list: () => readPrivateNameList(deps.operatorModel, deps.cfg.ccrcDir), builtIn: PRIVATE_NAMES,
+    now: () => deps.time.clock.wall() });
   // The Overlord's designation doors (Overlord W1 designation A, plan Tasks 4 and 5): the body over ccd, with the stop route's own
   // path as `stopCreated`, and the first prompt through the renewal lane's `SessionHost`.
   registerOverlordRoutes(app, {
@@ -2715,21 +2746,12 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
       generationsOf: (i) => (deps.coord === undefined ? { ok: false, detail: 'no coordination store' } : generationsOf(deps.coord.db, i)),
       readinessChanges: (s, u) => deps.coord?.readinessChanges(s, u) ?? { ok: false, detail: 'no coordination store' },
       replyResponses: (ids) => (deps.coord === undefined ? { ok: false, detail: 'no coordination store' } : replyResponsesFor(deps.coord.db, ids)),
-      links: () => (deps.fleetState === undefined ? [] : [deps.fleetState]), io: deps.io },
+      links: overlordLinks, io: deps.io },
     invariants: deps.invariantMonitor === undefined || deps.coord === undefined ? undefined : invariantsReadOver(deps.invariantMonitor, deps.coord.db),
     // Read at call time, as the continuity routes read `deps.time`: a test server may hand none.
     clock: { wall: () => deps.time.clock.wall() }, entropy: { uuid: () => deps.time.entropy.uuid(), hex: (n) => deps.time.entropy.hex(n) }, dec: pwaDec,
     body: overlordBody,
-    facts: {
-      ccdWords: () => deps.fleetState?.ccdVerbs ?? null, serverWords: SERVER_CAPS, builds: () => inventoryBuildAgreement(deps.coord ?? { nodes: () => [] }),
-      ...overlordAccountReads,
-      authority: deps.overlordAuthorityGuard === undefined ? undefined : () => deps.overlordAuthorityGuard!.state(),
-      // Designation B: Rebind's re-measurement is the reclaim door's own; Restart reads the watcher's last listing and fleet.
-      oldBody: async (id) => (deps.coord === undefined ? 'unmeasurable' : (await measureClaimant({ coord: deps.coord, io: deps.io, cfg: deps.cfg, tmux: deps.tmux }, id, deps.time.clock.wall())).state),
-      body: (id) => overlordBodyOf({ sessionId: id, listedIds: watcher?.currentRegistryIds() ?? null, session: watcher?.currentFleet()?.find((x) => x.id === id) ?? null }),
-      // A start asks the history op in remote mode only (overlord-v1's guard, call 1941): the configuration's mode, never the links'.
-      fleetMode: () => deps.cfg.fleetMode,
-    },
+    facts: overlordDoorFacts,
   });
   registerResponseRoutes(app, { coord: deps.coord, time: deps.time, gate: accountGate, notice, actorOf: consoleActor });
 

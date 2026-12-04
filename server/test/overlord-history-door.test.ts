@@ -33,6 +33,7 @@ import { ACT_COUNTER_HEADER, ACT_GENERATION_HEADER, ACT_KEY_HEADER, WITNESS_KEY_
 import { OVERLORD_HISTORY_OP } from '../../shared/agent-protocol.js';
 import { SCOPE_FAMILIES_JSON_MAX } from '../../ccd/history/lib.mjs';
 import { SECRET_MASK_TOO_LARGE } from '../../shared/api.js';
+import { RESEARCH_PROJECT } from '../../shared/research.js';
 import type { ReadTurnState } from '../../shared/operatorMessages.js';
 import {
   OVERLORD_HISTORY_ANSWER_MAX_BYTES, OVERLORD_HISTORY_REQUEST_MAX_BYTES, type OverlordHistoryAnswer, type OverlordHistoryRequest, readOverlordHistoryRequest,
@@ -352,6 +353,8 @@ describe('the door: the request', () => {
     ['an unknown verb', { ...SEARCH, verb: 'apply' }, 'bad-verb'],
     ['no target', { verb: 'search', args: ['x'] }, 'bad-target'],
     ['a bad project name', { ...SEARCH, target: { kind: 'project', project: '../x' } }, 'bad-project'],
+    // W2r PR 2, Task 13: the research project's transcripts are never the Overlord's to read.
+    ['the research project', { ...SEARCH, target: { kind: 'project', project: RESEARCH_PROJECT } }, 'research-project'],
   ])('%s answers bad-request 400 with its word before any agent is asked, and no line', async (_n, payload, refusal) => {
     const r = await rig();
     const res = await history(r, payload);

@@ -341,6 +341,9 @@ def agent_end:
 #   agents     `agent_listing_delta` folded from the newest `isInitial` one: added types less removed ones;
 #   tools      the first tool-bearing `prompt_snapshot` after the marker: each tool's name (slug
 #              tools-read-from-the-prompt-snapshot); toolServers: the servers its tools name.
+#   ctx        every string the window's SessionStart `hook_additional_context` rows hold before the marker (W2r PR 2,
+#              plan question 4; the hook hashes each, and only the digests leave the box). The start writes them before
+#              its first request, so once the marker stands an empty list is a measurement, never carried from another start.
 # A shape this build does not know reads that kind "unmeasured".
 def sl_rows: split("\n") | map(select(length > 0) | [turn_row] | .[] | select(type == "object" and .isSidechain != true));
 def sl_marker: .type == "api-request" and .querySource == "repl_main_thread";
@@ -349,6 +352,8 @@ def sl_every(f): (map(f) | index(false)) == null;
 def sl_names: if type == "array" and sl_every(type == "string") then sort | unique else "unmeasured" end;
 def sl_hooks: [.[] | (sl_att("hook_success"), sl_att("hook_non_blocking_error")) | select(.hookEvent == "SessionStart") | .command]
   | if length == 0 then "unmeasured" elif sl_every(type == "string") then . else "unmeasured" end;
+def sl_ctx: [.[] | sl_att("hook_additional_context") | select(.hookEvent == "SessionStart") | .content]
+  | if sl_every(type == "array" and sl_every(type == "string")) then [.[][]] else "unmeasured" end;
 def sl_instr: [.[] | sl_att("instructions")] | if length == 0 then "unmeasured" else .[-1].files
   | if type == "array" and sl_every(type == "object" and (.path | type) == "string" and (.type | type) == "string")
     then map({type, path}) else "unmeasured" end end;
@@ -376,17 +381,21 @@ def start_loads($h; $w; $c; $src; $last):
                   else (. + $d.addedTypes) - (if ($d.removedTypes | type) == "array" then $d.removedTypes else [] end) end) | sl_names end),
        tools: (if $snap == null or ($snap.tools | type) != "array" then "unmeasured" else [$snap.tools[] | .name] | sl_names end),
        toolServers: (if $snap == null or ($snap.tools | type) != "array" then "unmeasured" else [$snap.tools[] | .server | select(. != null)] | sl_names end),
+       ctx: ($pre | sl_ctx),
        carried: ($c != "" and ((($pre | sl_instr) == "unmeasured") or (($pre | sl_hooks) == "unmeasured")))}
     end end;
 
 # The loads report's two helpers for ccd/session-hook.sh (W1 sandbox, Task 4). `loads_hash_items`: over `start_loads`'s
-# ready answer, each instruction file as `F<path>` and each SessionStart hook command as `C<command>`, NUL-terminated, in
-# that order, for the hook to hash (jq has no digest). `loads_body`: over the hook payload, the report's body, with the
-# digests in `$x` in the same order (a digest not of sha256's shape reads its kind "unmeasured"); `carriedFrom` only when
-# the answer carried a kind from the earlier start `$cf` names.
-def loads_hash_items: (.instr | arrays | .[] | "F" + .path + "\u0000"), (.hookCmds | arrays | .[] | "C" + . + "\u0000");
+# ready answer, each instruction file as `F<path>`, each SessionStart hook command as `C<command>` and each printed context
+# entry as `X<text>` (W2r PR 2), NUL-terminated, in that order, for the hook to hash (jq has no digest; the hook hashes what
+# follows the one-letter tag). `loads_body`: over the hook payload, the report's body, with the digests in `$x` in the same
+# order (a digest not of sha256's shape reads its kind "unmeasured"); `carriedFrom` only when the answer carried a kind from
+# the earlier start `$cf` names. An answer from before `ctx` existed sends `startContext` "unmeasured".
+def loads_hash_items: (.instr | arrays | .[] | "F" + .path + "\u0000"), (.hookCmds | arrays | .[] | "C" + . + "\u0000"),
+  (.ctx | arrays | .[] | "X" + . + "\u0000");
 def loads_body($o; $x; $id; $rid; $lp; $rc; $ver; $wd; $cf; $at):
   ($o.instr | if type == "array" then length else 0 end) as $n
+  | ($o.hookCmds | if type == "array" then length else 0 end) as $k
   | def inws: $wd != "" and (. == $wd or startswith($wd + "/"));
     def bad: test("\\A[0-9a-f]{64}\\z") | not;
   {fromId: $id, fromUuid: (.session_id // "" | tostring), reportId: $rid,
@@ -397,8 +406,10 @@ def loads_body($o; $x; $id; $rid; $lp; $rc; $ver; $wd; $cf; $at):
    cwdInWorkspace: (if $wd == "" or (.cwd | type) != "string" then null else (.cwd | inws) end), reportedAt: $at,
    loaded: {instructions: (if $o.instr == "unmeasured" or ($x[:$n] | sl_every(bad | not) | not) then "unmeasured"
               else [range(0; $n) as $i | $o.instr[$i] | {type, name: (.path | split("/") | .[-1]), inWorkspace: (.path | inws), sha256: $x[$i]}] | sort_by(.name) end),
-            hooks: (if $o.hookCmds == "unmeasured" or ($x[$n:] | sl_every(bad | not) | not) then "unmeasured" else $x[$n:] | sort end),
-            skills: $o.skills, agents: $o.agents, tools: $o.tools, toolServers: $o.toolServers}}
+            hooks: (if $o.hookCmds == "unmeasured" or ($x[$n:$n + $k] | sl_every(bad | not) | not) then "unmeasured" else $x[$n:$n + $k] | sort end),
+            skills: $o.skills, agents: $o.agents, tools: $o.tools, toolServers: $o.toolServers,
+            startContext: (if ($o.ctx | type) != "array" or ($x[$n + $k:] | length) != ($o.ctx | length) or ($x[$n + $k:] | sl_every(bad | not) | not)
+              then "unmeasured" else $x[$n + $k:] | sort end)}}
   + (if $cf != "" and $o.carried == true then {carriedFrom: $cf} else {} end);
 
 # THE REPLY OF THE TURN A WINDOW ENDS IN (Overlord W1 chat, PR B; plan w1-chat.md Task 5, slug a-reply-is-a-turns-text). The session hook's main-turn `Stop` arm hands `turn_reply` the last REPLY_READ_MAX_BYTES

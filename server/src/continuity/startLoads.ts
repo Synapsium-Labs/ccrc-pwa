@@ -61,7 +61,8 @@ function kindOf(kind: StartLoadKind, v: unknown): LoadedKind | undefined {
     const out = v.map(instructionOf);
     return out.every((x): x is LoadedInstruction => x !== null) ? [...out].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) : undefined;
   }
-  const re = kind === 'hooks' ? DIGEST_RE : NAME_RE;
+  // A hook command and a printed context entry (W2r PR 2, `startContext`) travel as digests only.
+  const re = kind === 'hooks' || kind === 'startContext' ? DIGEST_RE : NAME_RE;
   return v.every(matches(re)) ? [...(v as string[])].sort() : undefined;
 }
 

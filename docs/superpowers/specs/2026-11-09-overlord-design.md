@@ -481,6 +481,9 @@ is one call, by number, so the operator can approve or overturn it.
     row cancels the attempt, raises no term and appends no designation record. Since the start lane (§3.2.1, C84),
     Retire also turns the start consent off and appends its `authority-consent` `off` record, in its own transaction,
     in every one of these states. It is a no-op only when the consent is already off and nothing is bound or pending.
+    One arm writes nothing: while the journal is not coherent the append answers row-only, and on a box with no consent
+    row yet the consent's writer then writes no row, so no authority row stands with no record behind it (review 4831
+    F2). The consent still reads `unconfirmed` there, which starts nothing.
     Restart and rebind with no live binding, and the Settings
     doors with no row, answer `not-found` (the designation plan, questions 4 and 8). No door designates a session that
     already runs.
@@ -835,7 +838,8 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
   - **Off, and Retire.** The switch off is a narrowing, with no step-up. Retire always turns the consent off and
     appends its `off` record, in its own transaction, whatever the designation's state: nothing bound, pending, live or
     failed. Retire is a no-op only when the consent is already off and nothing is bound or pending. Turning it on again
-    takes the step-up.
+    takes the step-up. The one arm that writes nothing is §3.2's: no consent row while the journal is not coherent,
+    where the consent stays `unconfirmed`.
   - **A Retire made on an older build holds after the roll forward.** A roll forward over a rollback reads the consent
     `unconfirmed` until the operator confirms it again, so a Retire made on the older build keeps it down.
     - **The evidence: a boot record no update rewrites.** Every server boot since Overlord W1 inserts one row into
@@ -1041,7 +1045,8 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
        lane's boot step comparing before that build's first retention pass; a test holds both: a retention pass with a
        cutoff past every row leaves the newest, and the lane build's boot step reads a foreign boot row before its first
        pass runs.
-     - Retire turns the consent off and appends its `off` record in every state, with a red-first test per state.
+     - Retire turns the consent off and appends its `off` record in every state (save §3.2's one arm, no consent row
+       while the journal is not coherent, which writes nothing), with a red-first test per state.
      - The identity port's `consent()` method, minting a server actor with the consent reference, and the designation
        writers' acceptance of it for designate and rebind.
      - The start lane's lane-arm decider beside `decideLaneArmPost` and `decideLaneArmCoordLive`, on the exported
@@ -1553,7 +1558,7 @@ Table 3.3.9b applies to it.
     The members of each undecided answer share one `SessionRole` view, so the roll lane and the hook still get one
     answer. Every other reader takes the member that does less: no renewal starts on an undecided answer, it takes
     the slower mail pace, and its card says which fact could not be measured.
-  - **The view, role by role.** `worker`, `reviewer`, `auditor` and `replay` read as `child`, so the roll lane never
+  - **The view, role by role.** `worker`, `reviewer`, `auditor`, `replay` and `researcher` read as `child`, so the roll lane never
     takes them and the hook never tells them to coordinate. `overlord`, `coordinator` and `plain` read as
     `coordinator`. The roll lane's `overlord` hold (§3.2) lands in the pull request that first reads the designation,
     so the Overlord is never rolled as a coordinator in between.
@@ -1570,6 +1575,7 @@ Table 3.3.9b applies to it.
 | `overlord` | the designation, `pending` or `live` (§3.1) | yes | everything in §3.3, with the fence on its doors |
 | `auditor` | a row the audit lane wrote | no | its own launch profile and a scoped read (§9.5). The Overlord's set does not bind it: its own project's pool rule places it, as it places any session, and it never runs Fable (§3.4) |
 | `replay` | a row the replay lane wrote | no | a replay body, from the Overlord's launch profile (§9.5). Every input of its serviceability answer is the Overlord's, the billing fact included, and so is its pool set, which the replay lane writes on its route record. It runs on an account in the set, under the soft line, with no renewal due, and waits while no account in the set is under the soft line (§3.4) |
+| `researcher` | a row the research lane wrote (the fact `researchBody`; W2r PR 2 builds the arm with the fact fixed false, and the research lane's reader over its row lands with the lane in PR 5) | no | its own launch profile, `RESEARCHER_SURFACE` (§3.9, C89): the null card, a session hook arm that prints no card or anchor, no renewal due, and the slow mail pace. Its transcript is closed to the Overlord (C93) |
 | `worker` | the child mark, on a work run | no | compaction instructions and a card; its wave is its renewal |
 | `reviewer` | the child mark, on a review run | no | compaction instructions and a card; its wave is its renewal |
 | `coordinator` | a claim on a non-terminal run, or declared coordinator intent | yes | generations, the receipt, the anchor, the card, probes and notes; its doors stay as today |
@@ -8459,6 +8465,7 @@ name that owner.
 | `REQUEST_TRANSITIONS`, the done-test vocabulary, `followUpDue`, `forecastProgramme`, `programmeHealth` | C5, L0 and L1 | code | n/a | n/a | W2 | n/a | n/a |
 | The next-step controls: their three fixed texts, which a tap sends as the operator's own prompt to the coordinator that owns the request, and the decider that offers one from the linked pull request's state (§3.8, §5.4) | C5, L0 and L1 | code | n/a | n/a | W2 | n/a | n/a |
 | `DECISION_QUESTIONS`; `privateNameHits` in `shared/private-names.mjs` | C5, L0; K, L0 | code | n/a | n/a | W2 | n/a | n/a |
+| The research guards (C91 to C93): the vocabulary `shared/research.ts`; the suffix traps, moved to `shared/suffixTraps.ts` with the fetcher's refused subset; `registrableDomainOf` over the pinned ICANN section of the public suffix list; the address classifier's classes and `isGlobalUnicast`, in the decision model's own `decisionModel.ts`; `fetchUrlVerdict` and `fetchTargetVerdict`; `fleetNameHits`; `researchQuestionVerdict`; `researchRecordVerdict`; `roleOf`'s `researcher` arm; the history sweep's `researchSkipOf` (`ccd/history/sweep.mjs`) | C5, L0 and L1; K, L0; K history | code | n/a | n/a | W2r PR 2 (no caller until PR 3) | n/a | n/a |
 | `pushAdmission`, an L1 module of its own that the one notice funnel asks (`server/src/notice.ts` imports the store and the bus, so the decider cannot sit inside it) | C6, L1 | code | n/a | n/a | W3 | n/a | Today's pushes |
 | `scoredAs`, `decisionOutcome`, `profileAdvice` (§6.9) | C5, L1 | code | n/a | n/a | W3 | n/a | n/a |
 | `itemClassFloor`, the effective class, the lineage key; `askOrAct`, the `W_wrong` table, the evidence class; admission, per-source shares, the load lines; `auditorModelFor` | C5, L0 and L1 | code | n/a | n/a | W3 | n/a | n/a |
@@ -8491,6 +8498,7 @@ tested over its whole input domain (§11.7).*
 | The anchor-set lane, the label queue | C5, L4 | decision-model records | each its own | Daily; weekly | W2 | n/a | n/a |
 | The drill lane, the audit lane, the tripwire lane | C5 and C6, L4 | their own rows | each its own | Random; daily; on `tripwireDue` | W3 | n/a | n/a |
 | The replay body (role `replay`) | C5, a launch profile | captured writes only | n/a | On a gate | W3 | n/a | n/a |
+| The research body's launch profile (role `researcher`, `RESEARCHER_SURFACE`) and its constitution `ccd/lib/researcher-constitution.md`; the session hook's researcher arm, which prints `{}` at start and no delta, roster card or anchor (it still writes its hook state) | C5, a launch profile; C3, hook | n/a | n/a | Each start | W2r PR 2 (no body starts until PR 5) | n/a | An older hook prints its cards: the sandbox check's `start-context` property refuses the start |
 | The history door's agent op (scope `overlord`, read-only) | K history, agent | n/a | n/a | n/a | W1 | n/a | `history-unreachable` |
 | The distillation | OM, the Overlord's background work | `entries` through the write door | n/a | Daily | W4 | n/a | n/a |
 | The settling lane, with its boot pass | C5, L4 | `overlord_acts` | it | Drain, and a boot pass | W2 | n/a | n/a |
@@ -9065,7 +9073,7 @@ The egress refusal is the one exception, because a detailed answer there is an o
 | `row-changed` | The decision-model arm, off and ceiling doors | The row is not what the operator last read (`expected`), so the move would act on a stale view. Answered 409 | H6 |
 | `stored-not-applied` | The decision-model key door | The host record and the holds were written, but the key could not be stored (or removed); send it again. A key that was not stored is bound to no origin, so it is never sent. Answered 503 | H6 |
 | `removed-not-held` | The decision-model key door's `DELETE` | The key was removed, but the holds of the armed gates were not written (Remove key always removes the key); remove it again. Answered 503 | H6 |
-| `egress-refused` | Relay, answer, kickoff, brief | The body quotes an `overlord-only` entry or hits the private-name list. One word, no detail, counted and throttled | H9, H31 |
+| `egress-refused` | Relay, answer, kickoff, brief, research ask (W2r PR 3) | The body quotes an `overlord-only` entry or hits the private-name list. One word, no detail, counted and throttled | H9, H31 |
 | `request-not-yours` | `POST /api/runs` | The request's owner is not the run's programme | H22 |
 | `dependency-cycle` | The `blocked` request door | The named dependency makes a cycle | H22 |
 | `split-overlaps` | Start | A sibling start's `expectedPaths` meet the owner's live claims, or the request depends on the owner's open work | H22, H23 |

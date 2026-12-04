@@ -299,8 +299,8 @@ function steps(text: string): Array<{ n: number; text: string }> {
 
 // Doors another programme's plan added to the Overlord's table that the spec's Table 11.1e does not name, each keyed by its
 // door name in starting.md to its row in server/src/coord/overlordDoors.ts, whose word it must carry (D-8809: the Linear
-// hierarchy's team confirm).
-const OUTSIDE_SPEC: Readonly<Record<string, string>> = { 'link team': 'link-team' };
+// hierarchy's team confirm; delegated rulings PR 13: the name pool's read and door).
+const OUTSIDE_SPEC: Readonly<Record<string, string>> = { 'link team': 'link-team', 'name pool read': 'name-pool-read', 'name pool': 'name-pool' };
 
 describe('the Overlord skill: its references', () => {
   it('carries exactly the four references', () => {

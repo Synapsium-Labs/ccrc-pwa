@@ -318,6 +318,10 @@ describe('the closed route table', () => {
     [['overlord', 'story', 'prog-a'], 'GET', '/api/overlord/programmes/prog-a/story'],
     [['overlord', 'landing', '--project', 'project-a'], 'GET', '/api/overlord/landing'],
     [['overlord', 'feed'], 'GET', '/api/overlord/feed'],
+    // The name pool's two Overlord doors (delegated rulings PR 13): the read of one ask carries the pane's pair in the query, as the
+    // inbox's reads; the door's batch gets it last in the body.
+    [['overlord', 'name-pool-read', '12'], 'GET', '/api/overlord/name-pool/12'],
+    [['overlord', 'name-pool', '--json', '-'], 'POST', '/api/overlord/name-pool'],
     // The Overlord's act read (Overlord W2 act reads A): the programme slug in the query, answered to the box token.
     [['acts', 'list', '--programme', 'prog-a'], 'GET', '/api/acts'],
     // The coordinator's comment doors (section comments SC3): each derives the pane's pair, so each runs in a pane.
@@ -410,7 +414,8 @@ describe('the closed route table', () => {
     // One hundred and seventeen with `gateway.tools` and `gateway.call` (Kit W4, Task 11, the credential gateway's rows).
     // One hundred and twenty-two with `overlord.docs`, `overlord.item`, `overlord.story`, `overlord.landing` and `overlord.feed`
     // (Overlord W2r PR 1, the reader doors, C94).
-    expect(keys).toHaveLength(122);
+    // One hundred and twenty-four with `overlord.name-pool-read` and `overlord.name-pool` (delegated rulings PR 13, the name pool).
+    expect(keys).toHaveLength(124);
   });
 
   it('states the row count in prose as the number the table actually holds', () => {
@@ -428,7 +433,7 @@ describe('the closed route table', () => {
       79: 'seventy-nine', 80: 'eighty', 81: 'eighty-one', 82: 'eighty-two', 83: 'eighty-three', 84: 'eighty-four', 85: 'eighty-five', 86: 'eighty-six', 87: 'eighty-seven', 88: 'eighty-eight', 89: 'eighty-nine', 90: 'ninety', 91: 'ninety-one', 92: 'ninety-two', 93: 'ninety-three', 94: 'ninety-four', 95: 'ninety-five', 96: 'ninety-six', 97: 'ninety-seven', 98: 'ninety-eight', 99: 'ninety-nine', 100: 'one-hundred', 101: 'one-hundred-and-one', 102: 'one-hundred-and-two', 103: 'one-hundred-and-three', 104: 'one-hundred-and-four', 105: 'one-hundred-and-five', 106: 'one-hundred-and-six', 107: 'one-hundred-and-seven', 108: 'one-hundred-and-eight', 109: 'one-hundred-and-nine', 110: 'one-hundred-and-ten', 111: 'one-hundred-and-eleven', 112: 'one-hundred-and-twelve', 113: 'one-hundred-and-thirteen',
       114: 'one-hundred-and-fourteen', 115: 'one-hundred-and-fifteen', 116: 'one-hundred-and-sixteen', 117: 'one-hundred-and-seventeen',
       118: 'one-hundred-and-eighteen', 119: 'one-hundred-and-nineteen', 120: 'one-hundred-and-twenty', 121: 'one-hundred-and-twenty-one',
-      122: 'one-hundred-and-twenty-two',
+      122: 'one-hundred-and-twenty-two', 123: 'one-hundred-and-twenty-three', 124: 'one-hundred-and-twenty-four',
     };
     const want = WORDS[n];
     expect(want, `the ROUTES table outgrew this test's word list at ${n}`).toBeDefined();
@@ -638,6 +643,7 @@ describe('the four claimant rows send the question door family, and refuse local
       ['overlord', 'sequence', '--after', '7', '--limit', '50'], ['overlord', 'board'],
       ['overlord', 'docs', '--json', '-'], ['overlord', 'item', '7'], ['overlord', 'story', 'prog-a'],
       ['overlord', 'landing', '--project', 'project-a', '--pr', '12'], ['overlord', 'feed', '--program', 'prog-a', '--limit', '20'],
+      ['overlord', 'name-pool-read', '12'], ['overlord', 'name-pool', '--json', '-'],
       ['sessions', 'probe', 'lane-a-project-a'], ['probe', 'answer', '--json', '-'],
       ['programme', 'remaining', 'prog-a', '--json', '-'],
       ['programme', 'outcome', 'prog-a', '--json', '-'],

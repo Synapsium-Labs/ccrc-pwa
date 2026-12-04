@@ -3571,6 +3571,12 @@ _hook_typed_model() {   # -> 0 when this prompt is a typed /model in a session w
   j=$(_hook_prompt_block_json "ccrc: a typed /model is refused in this session. Its model is the designation's, set at each start; a change inside a generation reads as model drift. Change the designated model in the Overlord's Settings: it takes effect at the next generation.") || return 1
   _hook_model_report typed-refused; printf '%s\n' "$j"
 }
+# THE RESEARCHER ARM (Overlord W2r PR 2, Task 12): a research child reads nothing this hook would print into its context. The
+# one predicate is asked at the hook's four print sites (the start's emit, the delta's read, the roster wake, the owed
+# anchor) and nowhere else: the hookstate and every other write stand. Its start prints `{}`, an envelope with no context.
+_hook_is_researcher() {   # the role word, read as the surface arm reads it
+  local p="${CCRC_LAUNCH_PROFILE:-}"; [[ "${p%%:*}" == researcher ]]
+}
 
 state="" ask_json="null" interrupted="false" src="" gcmd="" stopfail="" bg="-1" crons="-1" bgk="" bgi="" err="" hts="" msid="" sessend="" apr=""
 case "$event" in
@@ -3743,7 +3749,8 @@ case "$event" in
     [ -z "$CARD_CCRC" ] || CARD="${CARD:+$CARD }$CARD_CCRC"
     # The stamp follows the PRINT, never the intent: only an emitter that
     # returned 0 with a compact subject in hand records `served`.
-    if [ -n "$CARD$CARD_COMPACT$CARD_ROSTER$CARD_ANCHOR" ]; then
+    if _hook_is_researcher; then printf '{}\n'
+    elif [ -n "$CARD$CARD_COMPACT$CARD_ROSTER$CARD_ANCHOR" ]; then
       if _hook_emit_context "$CARD" "$CARD_COMPACT" "$CARD_ROSTER" "$CARD_ANCHOR" && [ -n "$CARD_COMPACT" ]; then _hook_compact_mark_served || true; fi  # @anchor compact-arm-emit-call
     fi
     # A start the door answered owes no prompt anchor (Task 3), whatever its source (fix round 1, F4): its own start carried
@@ -4356,7 +4363,7 @@ _hook_start_loads() {   # 0 on every path
     [[ -f "$tp" ]] && (( $(wc -c 2>/dev/null < "$tp" || echo "$LOADS_MAX_BYTES"1) <= LOADS_MAX_BYTES )) && out=$(_hook_timeout "$(_hook_left "$dl")" jq -L "$ROSTER_CARD_LIB" -nc --rawfile h <(head -c "$off" "$tp") --rawfile w <(tail -c "+$(( off + 1 ))" "$tp") --rawfile c <([[ -z "$c" ]] || { tail -c "+$(( lo + 1 ))" "$tp" | head -c "$(( le - lo ))"; }) --arg s "$sc" --argjson last "$(( t + 1 >= LOADS_TRIES ))" 'include "transcript"; start_loads($h; $w; $c; $s; $last == 1)' 2>/dev/null)
     if [[ "$out" =~ ^\{\"state\":\"ready\",\"end\":([0-9]+), ]]; then
       we=$(( off + BASH_REMATCH[1] ))
-      while IFS= read -r -d '' e; do if [[ "$e" == F* ]]; then [[ -f "${e#F}" ]] && (( $(wc -c 2>/dev/null < "${e#F}" || echo 0) <= LOADS_FILE_MAX )) && h=$(_hook_timeout "$(_hook_left "$dl")" cat -- "${e#F}" | _apr_sha256) || h=x; hs+=("$h"); else hs+=("$(printf '%s' "${e#C}" | _apr_sha256 || echo x)"); fi; done < <(jq -L "$ROSTER_CARD_LIB" -j 'include "transcript"; loads_hash_items' <<<"$out" 2>/dev/null)
+      while IFS= read -r -d '' e; do if [[ "$e" == F* ]]; then [[ -f "${e#F}" ]] && (( $(wc -c 2>/dev/null < "${e#F}" || echo 0) <= LOADS_FILE_MAX )) && h=$(_hook_timeout "$(_hook_left "$dl")" cat -- "${e#F}" | _apr_sha256) || h=x; hs+=("$h"); else hs+=("$(printf '%s' "${e:1}" | _apr_sha256 || echo x)"); fi; done < <(jq -L "$ROSTER_CARD_LIB" -j 'include "transcript"; loads_hash_items' <<<"$out" 2>/dev/null)
       [[ -f "$REG/$id.workdir" ]] && IFS= read -r wd < "$REG/$id.workdir"
       body=$(jq -L "$ROSTER_CARD_LIB" -c --argjson o "$out" --arg id "$id" --arg rid "$rid" --arg lp "$lp" --arg rc "${CCRC_LAUNCH_RC:-}" --arg ver "$ver" --arg wd "$wd" --arg cf "${c:+$lr}" --argjson at "$(_hook_epoch_ms)" 'include "transcript"; loads_body($o; $ARGS.positional; $id; $rid; $lp; $rc; $ver; $wd; $cf; $at)' --args ${hs[@]+"${hs[@]}"} <<<"$payload" 2>/dev/null) || body=""
     fi
@@ -5761,17 +5768,20 @@ fi
 # FAIL-CLOSED, AGAINST THIS FILE'S HEADER, for a recorded reason: the variable says the session runs under a surface, so a row
 # that cannot be read (an absent role, a role word outside the grammar: only the text before the variable's first colon is
 # judged, so `overlord:x:y` reads the overlord row; a file that is not JSON, a row without its flags, or flags that
-# lack `--tools` or `--agents`: malformed, never a usable surface) denies. Before its arms the hook still fails open (an
+# lack `--tools`, or lack `--agents` in a row that names no tool server of its own: malformed, never a usable surface)
+# denies. A row with no reader types (the researcher's, W2r PR 2) renders no `--agents` and names its door in `toolServer`
+# instead, so its session may call that server's tools; a row with `--agents` never reads the key. Before its arms the hook still fails open (an
 # unreadable id, registry or jq exits 0 first), and a timeout lets the call run. For a tool this is defence in depth behind
 # Claude Code's own `--tools` and deny rules; for an `Agent` call's agent type and a `Skill` name it is the only refusal at
 # the call, since Claude Code offers its built-in agent types and bundled skills whatever the profile (the server's check of
 # the loaded lists is the other cover).
 SURFACE_ARM_JQ='($rows[0][$r] // null) as $row | (.tool_name // "" | tostring) as $t | (.tool_input.subagent_type? // "" | tostring) as $at | skillname as $sk
   | ($row.flags | index("--tools")) as $ti | ($row.flags | index("--agents")) as $ai
-  | if $ti == null or $ai == null then error("row") else . end
-  | ($row.flags[$ti + 1] | split(",")) as $tools | ($row.flags[$ai + 1] | fromjson) as $ag
+  | if $ti == null or ($ai == null and (($row.toolServer | type) != "string" or ($row.toolServer | test("^[a-z][a-z0-9-]*$") | not))) then error("row") else . end
+  | ($row.flags[$ti + 1] | split(",")) as $tools | (if $ai == null then {} else ($row.flags[$ai + 1] | fromjson) end) as $ag
   | if ($row.stagedSkills | type) != "object" or ($ag | type) != "object" then error("row") else . end
-  | ([$ag[].tools[]? | strings | select(startswith("mcp__")) | "mcp__" + split("__")[1] + "__"] | unique) as $srv
+  | ([$ag[].tools[]? | strings | select(startswith("mcp__")) | "mcp__" + split("__")[1] + "__"]
+     + (if $ai == null then ["mcp__" + $row.toolServer + "__"] else [] end) | unique) as $srv
   | if (($tools | index(if $t == "Task" then "Agent" else $t end)) == null and ([$srv[] as $p | $t | startswith($p)] | any | not)) then "the tool `" + $t + "`"
     elif ($t == "Agent" or $t == "Task") and ($ag | has($at) | not) then "the agent type `" + (if $at == "" then "(none)" else $at end) + "`"
     elif $t == "Skill" and ($row.stagedSkills | has($sk) | not) then "the skill `" + $sk + "`"
@@ -7109,7 +7119,7 @@ _hook_door_delta() {   # -> DOOR_DELTA: the cache's line while its lease holds, 
   raw="${raw//[[:cntrl:]]/}"; raw="${raw//$'\xc2\x85'/}"; raw="${raw//$'\xe2\x80'[$'\xa8'-$'\xae']/}"; raw="${raw//$'\xe2\x81'[$'\xa6'-$'\xa9']/}"
   [[ -z "$head1" || "$raw" == 'ccrc-delta: '* ]] && DOOR_DELTA="${raw:0:$DOOR_DELTA_MAX_BYTES}"   # dark, the server's prefix, or unknown
 }
-[[ "$event" == UserPromptSubmit && "${CCRC_DOOR_NONCE_SHA256-}" =~ ^[0-9a-f]{64}$ ]] && { _hook_door_delta || true; }
+[[ "$event" == UserPromptSubmit && "${CCRC_DOOR_NONCE_SHA256-}" =~ ^[0-9a-f]{64}$ ]] && ! _hook_is_researcher && { _hook_door_delta || true; }
 # ── THE ROSTER CARD'S WAKE ARM (R-5a, D-8201; the worktree-economy spec's "wake arm for D4") ─────────────────────────
 # Claude Code's idle compaction (about 55 minutes after a turn ends, D-5373) starts no turn and fires none of the card's
 # three SessionStart events, so a coordinator next wakes on the server's mail nudge, or on its idle-compaction nudge,
@@ -7144,7 +7154,7 @@ _hook_roster_wake() {   # UserPromptSubmit: prints at most one envelope carrying
   printf '%s\n' "$j" && ROSTER_WOKE=1
 }
 ROSTER_WOKE=""
-if [[ "$event" == UserPromptSubmit && ( "$payload" == *"$ROSTER_WAKE_MAIL"* || "$payload" == *"${ROSTER_WAKE_IDLE:0:30}"* ) ]]; then
+if [[ "$event" == UserPromptSubmit && ( "$payload" == *"$ROSTER_WAKE_MAIL"* || "$payload" == *"${ROSTER_WAKE_IDLE:0:30}"* ) ]] && ! _hook_is_researcher; then
   _hook_roster_wake || true
 fi
 # ── THE ANCHOR OWED (the anchor piece, Task 3; Proposal 2 of the W0 results) ───────────────────────────────────────
@@ -7168,7 +7178,7 @@ _hook_anchor_owed() {   # UserPromptSubmit: prints at most one envelope carrying
   return 0
 }
 ANCHOR_PRINTED=""
-[[ "$event" == UserPromptSubmit && -z "$ROSTER_WOKE" && -f "$REG/$id.anchor-owed" && ! -L "$REG/$id.anchor-owed" ]] && { _hook_anchor_owed || true; }
+[[ "$event" == UserPromptSubmit && -z "$ROSTER_WOKE" && -f "$REG/$id.anchor-owed" && ! -L "$REG/$id.anchor-owed" ]] && ! _hook_is_researcher && { _hook_anchor_owed || true; }
 # The delta's own envelope, only when neither the roster wake nor the owed anchor printed one (one envelope an event).
 if [[ -n "$DOOR_DELTA" && -z "$ROSTER_WOKE" && -z "$ANCHOR_PRINTED" ]]; then
   jq -cn --arg c "$DOOR_DELTA" '{hookSpecificOutput:{hookEventName:"UserPromptSubmit", additionalContext:$c}}' 2>/dev/null || true

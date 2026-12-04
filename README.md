@@ -1560,7 +1560,7 @@ server through are themselves on the Public Suffix List, so under a name like
 label and you have a suffix shared with every other tenant of that provider,
 which browsers refuse outright. Nothing here carries a PSL to know which is
 which, so the operator states the value rather than the server deriving it;
-`PUBLIC_SUFFIX_TRAPS` (`server/src/auth/webauthn.ts`) rejects the short list of
+`PUBLIC_SUFFIX_TRAPS` (`shared/suffixTraps.ts`, which `server/src/auth/webauthn.ts` imports) rejects the short list of
 traps it can actually hit, and that list is not a PSL and must not become one. A credential records the rpId it was enrolled under, so
 changing it makes existing passkeys fail **loudly** ("re-enrol"), which is the
 intended way for a rename to behave. Full key-by-key documentation, including
@@ -1578,7 +1578,7 @@ step 10 of
      named here, derived from `gate.ts`'s own EXEMPT reasons (D-1233/D-1234). -->
 
 What is gated, and what is not: **everything except** `/health` (deploy's own
-liveness gate reads the shipped sha out of it), the one hundred and twenty-five machine lanes the
+liveness gate reads the shipped sha out of it), the one hundred and twenty-seven machine lanes the
 fleet host reaches (thirty-nine box-token-consulting coordination routes plus
 the Linear proxy's routes under `/api/linear/proxy/`, which a session's `ccrc-api linear`
 verbs call and which refuse any call without the token whatever `CCRC_AUTH` says,
