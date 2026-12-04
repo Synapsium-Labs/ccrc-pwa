@@ -9,7 +9,15 @@ session drawer, in the plain view and in the reader frame. Native Docs reader wa
 `x6-n2-fu-fragment-arrival-highlight`. The neighbouring polish programme's goal links (`…/spec.md#<key>`, a comment
 anchor `<!-- id:<key> -->` on its own line under each goal's heading) build on it.
 
-**Status:** PLAN, waiting for the coordinator's rulings on §3 (the frame) before any product code.
+**Status:** BUILT (2026-12-04). The coordinator ruled §3 option A and the rest of the questions on 2026-12-04 (GO). What a
+person sees before and after, the measured moment, the stored reading place and the limits are in the task note,
+`docs/superpowers/programs/native-docs-reader/w97-fragment-arrival-mark.md`.
+
+**Rulings (2026-12-04):** option A, as one movement: the heading's id is the opening hash, and the flash at `ready` moves
+nothing (D-9348). Reduced motion in the frame is a known limit (D-9347). A lone anchor marks the block after it, or its list
+item or quote; none in the frame. A same-page link in the frame to an anchor is a limit. Previous marks nothing. The 1.6 s
+bar hold is accepted. One case for parts above the render gate. 1900 ms is one constant. The accent tint needs the contrast
+gate's row.
 
 **Tech stack:** React 19, TypeScript, vitest (jsdom), the browser leg (playwright-core over the production build),
 `@synapsium-labs/pinax-lib` 1.2.0 (the reader frame; not changed here).
@@ -101,24 +109,58 @@ Recommendation: **A now**, and C filed as a follow-up for the reduced-motion gap
 
 ## 5. Tasks (after the rulings)
 
-- [ ] T1 `fragmentMark.ts` red first: jsdom cases for each arm of §2 (heading after anchor, anchor alone per the ruling,
+- [x] T1 `fragmentMark.ts` red first: jsdom cases for each arm of §2 (heading after anchor, anchor alone per the ruling,
   plain id, decoded id, unknown id CONTROL, empty fragment), and `frameMarkId` over the library's real `render` html.
-- [ ] T2 plain view act: `useArrivalMark` + `useFragmentScroll` + `DocLink`, jsdom red first with fake timers: shown on
+- [x] T2 plain view act: `useArrivalMark` + `useFragmentScroll` + `DocLink`, jsdom red first with fake timers: shown on
   direct load, cross-doc link, same-page click; gone at 1900 ms; a second arrival replaces; unmount clears; the unknown
   fragment CONTROL marks nothing; focus and scroll calls unchanged.
-- [ ] T3 frame act (per ruling A or B): `ReaderFrame.tsx` `onReady` calls `mount.goto` once per spent fragment;
-  `reader-frame.test.tsx`-style jsdom cases over the fake mount.
-- [ ] T4 `docs.css` and its print rule.
-- [ ] T5 the browser file turns from the probe into assertions: page and drawer × plain and frame × desk and phone,
+- [x] T3 frame act (per ruling A or B): `ReaderFrame.tsx` `onReady` calls `mount.goto` once per spent fragment;
+  `reader-frame.test.tsx`-style jsdom cases over the fake mount. Built as ruling A asked: `frameArrival(html, fragment)` (the
+  plan's `frameMarkId`) answers the opening hash and the id to flash; the mount is handed the opening hash, and the flash is
+  asked through a new optional `ReaderMount.flash(id)`, which the bridge holds until `ready` and drops for an id outside the
+  library's fragment grammar. The same-page reopening asks it after `openAt`. Cases in `pwa/test/docs-fragment-mark-frame.test.tsx`.
+- [x] T4 `docs.css` and its print rule. Built as a screen-only rule (`@media screen`), so print never draws it and no print
+  override is needed: an override's transparent ground merged into the mark's colour rule in the contrast gate, which refused
+  it as a translucent ground with no entry.
+- [x] T5 the browser file turns from the probe into assertions: page and drawer × plain and frame × desk and phone,
   reduced motion, print, the CONTROL, Back.
-- [ ] T6 the spec sentence (2026-10-12 rich-docs spec, its Fragment grammar row: the place a fragment names is marked on
+- [x] T6 the spec sentence (2026-10-12 rich-docs spec, its Fragment grammar row: the place a fragment names is marked on
   arrival, dated), the task note `docs/superpowers/programs/native-docs-reader/w97-fragment-arrival-mark.md`.
 
 ## 6. Mutation table
 
-| Guard | Mutant | Expected | Measured |
-|---|---|---|---|
-| (filled at build) | | red | |
+Each mutant was one edit to the committed source, run against the file named, then the source restored from git
+(`git checkout`); every row was measured, none carried. Files: P `pwa/test/docs-fragment-mark.test.ts` (18 cases),
+L `pwa/test/docs-fragment-mark-leaf.test.tsx` (6), F `pwa/test/docs-fragment-mark-frame.test.tsx` (10), the reduced-motion
+pin `pwa/test/motion-reduced.test.ts` (7), the contrast gate `pwa/test/contrast.test.ts` (386), and B, the wave's browser
+file, filtered to the one case.
+
+| # | Guard | Mutant | Run | Measured |
+|---|---|---|---|---|
+| M1 | an anchor is an EMPTY `span.doc-anchor` | a span holding text counts as an anchor | P | red: 1 failed, 17 passed |
+| M2 | an anchor after a heading marks the heading | the heading arm deleted | P | red: 3 failed, 15 passed |
+| M3 | an anchor in a list item or quote marks it | the holder arm deleted | P | red: 1 failed, 17 passed |
+| M4 | a run of anchors marks the block after the run | the skip over further anchors deleted | P | red: 1 failed, 17 passed |
+| M5 | the footnotes at the end are not the block after | the footnote-end check deleted | P | red: 1 failed, 17 passed |
+| M6 | a percent-encoded fragment finds its decoded id | the decoded comparison deleted | P | red: 1 failed, 17 passed |
+| M7 | the frame opens at an anchor's heading (D-9348) | the opening stays the anchor | P | red: 2 failed, 16 passed |
+| M8 | an element named by its own id is flashed | no flash for it | P | red: 1 failed, 17 passed |
+| M9 | no id is made up for a lone anchor's block | the block's (empty) id flashed | P | red: 1 failed, 17 passed |
+| M10 | the span is the library's `FLASH_MS` | 3800 | P | red: 1 failed, 17 passed |
+| M11 | leaving the leaf clears the mark and its deadline | the unmount cleanup deleted | L | red: 1 failed, 5 passed |
+| M12 | a second arrival replaces the first | the clear before a new mark deleted | L | red: 1 failed, 5 passed |
+| M13 | the mark goes at `FRAGMENT_MARK_MS` | the deadline doubled | L | red: 2 failed, 4 passed |
+| M14 | an arrival at nothing leaves a standing mark | it clears first | L | red: 1 failed, 5 passed |
+| M15 | a direct load or a link from another page marks | the mark call after the scroll deleted | L | red: 3 failed, 3 passed |
+| M16 | a same-page link marks | `scrollToFragment`'s mark call deleted | L | red: 2 failed, 4 passed |
+| M17 | the frame flashes the place it opened at | the flash after the mount deleted | F | red: 2 failed, 8 passed |
+| M18 | the opening hash is `frameArrival`'s | the decoded fragment as before | F | red: 2 failed, 8 passed |
+| M19 | the reopening's flash comes after `openAt` (which drops a held command) | flash first | F | red: 1 failed, 9 passed |
+| M20 | the bridge drops an id outside the fragment grammar | the grammar check deleted | F | red: 1 failed, 9 passed |
+| M21 | the reopening flashes | the reopening's flash deleted | F | red: 1 failed, 9 passed |
+| M22 | under reduced motion the mark does not fade | the reduced-motion rule deleted | reduced-motion pin | red: 1 failed, 6 passed |
+| M23 | print never draws the mark | the mark rule out of its screen-only block | B | (re-measured below) |
+| M24 | the contrast gate measures the mark's own pair | the ink painted in the ground's own colour | gate | (re-measured below) |
 
 ## Deviations found
 
