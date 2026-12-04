@@ -270,6 +270,12 @@ therefore also serve the files.
   - `docs-folder-read --label L --op tree [--sections v3]`.
 
   Without the argument, a new ccd lists, counts and walks exactly today's six sections. With it, it adds `programs`.
+  The seventh section keeps the six older sections' contract (2026-12-04, build 2, measured against the real ccd for
+  build 1's review): in an outside folder, a programmes folder that is a symlink fails the whole seven-section walk
+  (`symlink-in-path`, naming no path), as any of the six would, and the same folder asked without the argument lists
+  its six as before; in a project, a committed symlink at the programmes folder does not fail the listing, which shows
+  the `programs` row as `not-a-directory` with a count of 0, as it shows any of the six. An unreadable folder was not
+  measured.
   The server adds the argument only when `capSupported` finds `docs-sections-v3`, so it never sends it to an older
   ccd, which would refuse it as a usage error. The reads that name a section (show, log, where, range, and the
   outside-folder show, prepare and range) need no argument: the server names `programs` only behind the same word.
@@ -344,39 +350,44 @@ That is 17 rows over 17 paths. Sixteen files change code or an operator-facing s
 `pwa/src/docs/FolderPages.tsx`, changes only a comment (amended in build 1: the design counted 18 paths, with
 `DocsHead.tsx` and with `ports.ts` as a comment only; D-9299 and D-9300).
 
-**Tests that go red or must be updated in wave 1:**
+**Tests build 1 changed** (regenerated 2026-12-04 from build 1's merged diff: 34 test paths, 31 suites and three
+helpers; the list the design's search predicted differed, and this is what the build touched):
 
 | Test | What it pins |
 |---|---|
-| `server/test/docs-shared.test.ts` | `DOC_SECTIONS` and `DOC_SECTION_SLUGS`, both equal to the six |
-| `server/test/docs-grammar.test.ts` | `DOCS_SECTION_RE_BODY` as the six joined |
-| `server/test/docs-parity.test.ts` | ccd's `SECTIONS` as ordered pairs, and doctor's Docs capability words equal to the server's constants |
-| `server/test/ccdCapTokens.ts` and `server/test/ccd-archive.test.ts` | The known capability words |
-| `server/test/capsupported.test.ts` | The capability constant's spellings: `docs-sections-v3` gets the same pin as v2 |
-| `server/test/ccd-docs-tree.test.ts` | "six sections", and the rows for an absent `vision` and `promise`; new cases with and without `--sections v3` |
-| `server/test/ccd-docs-folder-read.test.ts` | "only the six sections list"; new cases with and without the argument |
-| `server/test/ccd-docs-index.test.ts` | An index row's `sections` equal to a six-key object; new cases with and without the argument |
-| `server/test/docsIndexFixtures.ts` | The capability words and the six-key counts its fixtures carry |
-| `server/test/docs-source-w5b.test.ts` | The gate for the sections that came with a word |
-| `server/test/ccrc-doctor-caps-reader.test.ts` and `server/test/ccrc-doctor-exposure.test.ts` | Doctor's Docs capability words |
-| `server/test/secret-mask.test.ts` | The exempt row of `/api/docs-folders/:label/tree`, whose reason says "a listing of an outside folder's six sections" |
-| The argv builders' tests | The three listing builders, with and without the sections word |
-| `server/test/docs-policy.test.ts` | The flight keys' exact fields; the sections word joins the tree, index and outside-folder tree keys |
-| `server/test/docs-cache.test.ts` | `docsTreeFlightKey` called with four arguments, and the index cache's key |
-| `server/test/consolidationCensus.ts` | Its rows that pin the text of the three listing calls in `ccdsource.ts`, which now pass the sections word |
-| The outside-folder read's tests | New cases: a `programs` file in a folder answers `unsupported` on a box without the word, for show, prepare and range |
-| `pwa/test/docs-tree.test.ts` | Each label table's keys equal to `DOC_SECTION_SLUGS` |
-| `pwa/test/docs-screen.test.tsx` | The project page's six row names |
-| `pwa/test/docs-sections.test.tsx` | "counts six" |
-| `pwa/test/docs-comments-words.test.ts` | A sentence row per refusal word; new cases: `commentOffer` refuses a section that takes no comments |
-| The comment doors' tests | New cases: a `programs` path refused `section-no-comments` at the destination read and the send |
-| `shared/ledgers.ts`'s item-link tests | A new case: a code-host link to a ledger is refused `outside-doc-link` |
+| `server/test/docs-shared.test.ts` | `programs` the seventh section, last; the table of section words, ranks 1 to 7; `docSectionTakesComments` |
+| `server/test/docs-grammar.test.ts` | `DOCS_SECTION_RE_BODY` as the seven joined |
+| `server/test/docs-url.test.ts` | Its bad-section rows use a name that is not a section, since `programs` now is one |
+| `server/test/docs-parity.test.ts` | ccd's sections against the v3 gate, and the doctor's Docs capability words, five, equal to the server's constants |
+| `server/test/ccdCapTokens.ts` and `server/test/ccd-archive.test.ts` | The known capability words, `docs-sections-v3` among them |
+| `server/test/capsupported.test.ts` | `docs-sections-v3` spelled once in `server/src`, and refused on no evidence |
+| `server/test/ccd-docs-tree.test.ts` | Without `--sections` the six; with `--sections v3` `programs` last, counted, with its ledger and task note |
+| `server/test/ccd-docs-folder-read.test.ts` | The same two cases for the outside-folder tree walk |
+| `server/test/ccd-docs-index.test.ts` | `ccd caps` lists `docs-sections-v3`; an index row's six keys without the argument, seven with it |
+| `server/test/docsIndexFixtures.ts` | The capability words its fixtures carry |
+| `server/test/ccrc-doctor-caps-reader.test.ts` and `server/test/ccrc-doctor-exposure.test.ts` | The doctor's Docs capability words: a list without `docs-sections-v3` warns and names it |
+| `server/test/docs-sections-v3.test.ts` (new) | The pairing: each listing's argv with and without the word, the gate of each section, and the outside-folder reads' `unsupported` for a `programs` file on a box without the word |
+| `server/test/whitelist-subset.test.ts` | The three listing argvs end `--sections v3` for v3 and carry no such flag for base |
+| `server/test/docs-policy.test.ts` | `DOCS_SECTION_GATED` by section; the tree, index and folder tree keys differ for base and v3 |
+| `server/test/docs-cache.test.ts` | The index cache keyed by node and sections word |
+| `server/test/docs-routes.test.ts` | Each request reads the sections word once and hands it to the key and the reader (D-9299) |
+| `server/test/docs-source.test.ts`, `server/test/ccd-can-sites.test.ts`, `server/test/ran-arm-sites.test.ts` | The readers' calls take the sections word |
+| `server/test/docs-headers.test.ts` | Its untouched-cache check reads the index cache with the sections word |
+| `server/test/consolidationCensus.ts` | Its rows that pin the text of the three listing calls in `ccdsource.ts` |
+| `server/test/secret-mask.test.ts` | The outside-folder tree's exempt reason no longer says six |
+| `server/test/doc-comments-destination.test.ts`, `server/test/doc-comments-send.test.ts`, `server/test/doc-comments-envelope.test.ts` | A `programs` path refused `section-no-comments` at the destination read and the send; the envelope's table is the sections that take comments |
+| `server/test/review-shared.test.ts` | A ledger or task note draft may be shared for review like any Docs document |
+| `server/test/single-definition/roster-bash.test.ts` | The program-ledger guard admits `DOC_SECTIONS`' one row |
+| `pwa/test/docs-tree.test.ts` | The labels: today's six and "programmes" |
+| `pwa/test/docs-screen.test.tsx` | One section row per section the tree carries; a tree without the seventh draws six |
+| `pwa/test/docs-sections.test.tsx` | An index row with the seventh section counts it last |
+| `pwa/test/docs-comments-words.test.ts` | `commentOffer` offers nothing in a section that takes no comments |
+| `pwa/test/docs-programs-section.test.tsx` (new) | The project page lists the programmes row last, and a ledger and a task note open |
 
 Read and left alone, because they stay true: `server/test/ccd-docs-where.test.ts` and `pwa/test/docs-folders.test.tsx`
 name "a section outside the six" in a case title only (`server/test/docs-policy.test.ts` does too, but it moves in wave
 1 for its flight keys, above);
-`server/test/single-definition/docs-l0.test.ts` holds a six-joined copy as a control sample; and
-`server/test/whitelist-subset.test.ts` admits the added tokens after the granted prefixes.
+and `server/test/single-definition/docs-l0.test.ts` holds a six-joined copy as a control sample.
 
 **Tests that move in wave 2, with the read:**
 
@@ -386,7 +397,7 @@ name "a section outside the six" in a case title only (`server/test/docs-policy.
 | `server/test/docs-policy.test.ts` | The server words, by count |
 | `pwa/test/docs-failures.test.tsx` | A sentence row per word |
 | `server/test/box-token-census.test.ts` | `DOCS_DOORS` gains the route, and its describe, "twenty-one session-gated doors", becomes twenty-two |
-| `server/test/auth-gate.test.ts` | The Docs route count, 21, becomes 22, and `ROUTES.length`, 389, becomes 390, with its note |
+| `server/test/auth-gate.test.ts` | The Docs route count, 21, becomes 22, and `ROUTES.length` becomes one more, with its note (measured at build 2's base: 395 becomes 396) |
 | `server/test/single-definition/docs-ring.test.ts` and `server/test/rings/ring.ts` | `DOCS_RING_ROLES` gains `ledgerScan.ts` and `programmeSet.ts`, both L1, in both copies, which `server/test/rings/outward-edges.test.ts` holds equal |
 | `server/test/secret-mask.test.ts` | An exempt row for `/api/docs/:project/programme`, by the Docs reads' own reason: "repository content (a ledger's paths and link text, which the file read already serves, and the pinned spec's path after the path gate), not session text" |
 
@@ -484,15 +495,21 @@ convention and the scanner, writes the set rule as a pure decision, and places e
 - **Gate.** It is session-gated when sign-in is armed, like every Docs read. It takes no box token. The Docs marker
   header check and the response headers apply to it.
 - **Census.** It joins `DOCS_DOORS` in `server/test/box-token-census.test.ts`, whose docs doors become twenty-two, and
-  the Docs count in `server/test/auth-gate.test.ts`, which becomes 22 (`ROUTES.length` 390). It is not a box-token lane.
+  the Docs count in `server/test/auth-gate.test.ts`, which becomes 22 (`ROUTES.length` 396 with build 2's read,
+  2026-12-04; the total moves with every route other waves add). It is not a box-token lane.
 - **Mask.** It is exempt from the session-text mask, by the Docs reads' own reason: its answer is repository content (a
   ledger's paths and link text, which the file read already serves, and the pinned spec's path after the path gate),
   not session text. Its row joins `server/test/secret-mask.test.ts` in wave 2.
 - **Capability.** The read asks `capSupported` for `docs-sections-v3` before any read. A box without the word answers
-  `unsupported`. A box whose caps were never measured answers `caps-unknown`.
+  `unsupported`. A box whose caps were never measured answers `caps-unknown`. The route asks it through the node's lanes,
+  `DocsNodeLanes.sectionsV3()`, which answers `supported`, `unsupported` or `caps-unknown` from `docsSectionsV3Word` in
+  `server/src/docs/ccdsource.ts` (2026-12-04, build 2, D-9302).
 - **Parse (L1).** `parseDocsApiQuery('programme', …)` admits exactly `slug` and `ref`. Any other key is the existing
-  `bad-query` (`why: 'unknown'`). `slug` must pass `isProgramSlug`, must not be `PROGRAMME_TEMPLATE_SLUG` and must not
-  start with `-`, else `bad-programme`. `ref` must pass `parseDocsRef`, else `bad-ref`.
+  `bad-query` (`why: 'unknown'`). A `slug` that is not a string is `bad-programme`. `ref` must pass `parseDocsRef`, else
+  `bad-ref`. The slug's grammar is the set decision's slug gate (`programmeSlugGate`, `server/src/docs/programmeSet.ts`),
+  which the route asks right after the parse and before any read: `slug` must pass `isProgramSlug`, must not be
+  `PROGRAMME_TEMPLATE_SLUG` and must not start with `-`, else `bad-programme` (2026-12-04, build 2, D-9301: the parser
+  imports `shared/docs.ts` alone, and the programme grammar is `shared/ledgers.ts`'s).
 - **One path gate (N18).** One L0 function in `shared/docs.ts`, `docsLookupPlace(section, path)`, built from the parts
   already there: `isDocsSection`, `isDocsRelPath`, and no leading `-`. The where route's parser calls it in place of its
   own check, so the rule has one owner. Every path the programme read hands to a show or a lookup passes it first: the
@@ -698,6 +715,7 @@ each input below, and pin linearity too: each hostile input's count at 2 MiB is 
 | One line of `[` | 2 MiB | at most 4.0 | 11 ms |
 | One line of `` `a `` | 2 MiB | at most 4.0 | 119 ms |
 | The largest real ledger | 832,888 characters | at most 4.0 | 36 ms |
+| Many short lines: one letter a line, 1,048,577 lines (2026-12-04, build 2's scanner, its review 4904) | 2 MiB | 5.0 (5,242,882 steps over 1,048,576 characters, the sum of line lengths; 2.5 per byte of the whole text, corrected on review 4928) | median of seven runs 367 ms, 348 to 552 ms (an earlier set: median 1,071 ms), at load about 6 |
 | Every pass at once: a `##` heading whose one long link text holds spans and emphasis, so the heading, link, span, clean-up and collapse reads all run | 2 MiB | 8.997, every pass counted (the third review's scratch scanner); at most 7.0 on each input above with every pass counted | not recorded |
 
 The times are a prototype's in plain Node, recorded here and not pinned; the task note that lands with wave 1's build
@@ -714,7 +732,7 @@ programmeDocSet({
   slug,
   references,                 // the scanner's output, which the route memoises by blob in the default view
   viewListing,                // entries of the view, with the drafts facts entryView needs
-  defaultListing,             // the default branch's committed entries (the same array in the default view), or 'unmeasured' under a branch view when it could not be read
+  defaultListing,             // the default branch's committed entries (the same array in the default view), or { state: 'unmeasured', cause } under a branch view when it could not be read, cause its failure word (2026-12-04, build 2)
   pin: { specPath } | 'not-needed-yet' | 'unmeasured' | 'none',
 }) -> { entries, groups, count, keyFrom, pinNeeded, absent, dropped, bounded }
 ```
@@ -790,6 +808,14 @@ The two new server files each take an L1 role in both copies of `DOCS_RING_ROLES
 (`server/test/single-definition/docs-ring.test.ts` and `server/test/rings/ring.ts`), in wave 2, which adds them. Neither
 needs an exception to the L1 rule.
 
+**The ledger rule, narrowed (2026-12-04, build 2, the coordinator's ruling of 2026-12-03).** A ledger is never read for
+coordination state. The Docs reader may show it and may read its links to build a reading list for a person; the
+programme card may show that list, and no coordination file decides anything from it. Two guards in
+`server/test/single-definition/roster-bash.test.ts` hold the rule: `the program ledger is read for no coordination
+state` (no shipped source names the programmes folder outside its four named lines) and `no coordination file reads the
+Docs reader's ledger list` (no file of the coordination context reaches the scanner, the set decision or their answer,
+except a reader file named in its display list, which may show the list and decide nothing).
+
 **How the Docs context asks for the pinned spec (N4).** The port is declared in `ports.ts` by its consumer, the Docs
 route. It answers one of four things:
 - `{ state: 'recorded', homeProject, specPath }`, where a null `homeProject` counts as the project asked;
@@ -815,7 +841,7 @@ Each cap is a literal of its own in `shared/docs.ts`, never an alias of a neighb
 |---|---|---|
 | `DOCS_PROGRAMME_LEDGER_MAX_BYTES` | 2 MiB (the largest ledger today is 833,407 bytes) | `ledger-too-large`: "This programme's ledger is larger than Docs reads for a list ({size}). Open the ledger itself." with a link to it |
 | `DOCS_PROGRAMME_MAX_LINKS` | 5,000 references | The list, and one line: "Only the first 5,000 links and paths in the ledger were read." The count then reads "at least" |
-| `DOCS_PROGRAMME_MAX_ENTRIES` | 500 entries sent | The list, and "Showing 500 of {count}." Key entries are sent first |
+| `DOCS_PROGRAMME_MAX_ENTRIES` | 500 entries sent | The list, and "Showing 500 of {count}." Key entries are sent first. The cut may drop the ledger's own row from the list; the answer's `ledger` field always carries it (2026-12-04, build 2) |
 | `DOCS_PROGRAMME_MAX_KEY` | 50 key entries | Key entries past 50 are listed, not marked key |
 | `DOCS_PROGRAMME_MAX_LOOKUPS` | 8 entry lookups per read, key entries first | Past 8, rows are `unchecked` and open the default address |
 | `DOCS_PROGRAMME_TITLE_MAX_CHARS` | 200 | The title ends with an ellipsis, and the row's details carry the path |

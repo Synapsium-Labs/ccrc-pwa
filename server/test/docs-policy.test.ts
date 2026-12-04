@@ -55,14 +55,19 @@ const SPEC_STATUS: readonly (readonly [word: string, status: number])[] = [
   ['foreign-request', 403], ['bad-query', 400], ['raster-mismatch', 422], ['response-type-refused', 500],
   // The outside-folder reads' sign-in gate (X2 P2.3): the account gate's own statuses for the same two words.
   ['auth-off', 501], ['unauthenticated', 401],
+  // The programme read (W96, design 2026-12-03 section 5.3): a bad slug is a 400; a programme or ledger that is not there a
+  // 404; a programme whose home is another project a 409; a ledger over the cap a 413; a read that could not be measured 503.
+  ['bad-programme', 400], ['no-such-programme', 404], ['no-ledger', 404], ['programme-elsewhere', 409],
+  ['ledger-too-large', 413], ['programme-unmeasured', 503],
 ];
 
 describe('DOCS_FAILURE_HTTP (row 53, L1 half): every word has the status the spec gives it', () => {
   const words = SPEC_STATUS.map(([w]) => w);
 
-  it('the transcribed table is whole: 71 distinct words, exactly the vocabulary, in both directions', () => {
-    expect(SPEC_STATUS).toHaveLength(71);
-    expect(new Set(words).size, 'a word transcribed twice').toBe(71);
+  // W96: the programme read's six words took the table from 71 words to 77.
+  it('the transcribed table is whole: 77 distinct words, exactly the vocabulary, in both directions', () => {
+    expect(SPEC_STATUS).toHaveLength(77);
+    expect(new Set(words).size, 'a word transcribed twice').toBe(77);
     expect([...words].sort()).toEqual(Object.keys(DOCS_FAILURES).sort());
   });
 
@@ -2509,6 +2514,17 @@ describe('X2 P2.3 review round 1: the Remove gate, the refusal filter and the tr
   });
 });
 
+describe('the where parse after W96 2.2: its answers are unchanged', () => {
+  it('a path with a leading dash stays bad-path', () => {
+    expect(parseDocsApiQuery('where', { section: 'specs', path: '-x.md' })).toStrictEqual(refusal('bad-path'));
+  });
+
+  it('the programs section with a plain path stays ok', () => {
+    expect(parseDocsApiQuery('where', { section: 'programs', path: 'a.md' }))
+      .toStrictEqual({ ok: true, req: { route: 'where', section: 'programs', path: 'a.md' } });
+  });
+});
+
 // X5-FU item 1 (x5-fu-console-prepare-waits): the console range prepare's own lane wait. Appended, with its own import.
 import { DOCS_LANE_PREPARE_MAX_WAIT_MS } from '../src/docs/policy.js';
 
@@ -2516,5 +2532,77 @@ describe('the console prepare\'s lane wait (X5-FU, D-9146\'s residual)', () => {
   // Its value only: a pin of the source line would be a new literal source pin over policy.ts, which ARCH-06's ratchet refuses.
   it('is 30 s', () => {
     expect(DOCS_LANE_PREPARE_MAX_WAIT_MS).toBe(30000);
+  });
+});
+
+// W96 2.6 (spec 2026-12-03 section 5.1): the programme read's parse, flight key and cache rule. Appended, with its own import.
+import { docsProgrammeCacheable, docsProgrammeFlightKey } from '../src/docs/policy.js';
+import type { DocsProgrammeEntry, DocsProgrammeOk } from '../../shared/docs.js';
+
+describe('the programme read: parse, flight key and cache rule (W96 2.6)', () => {
+  it('admits exactly slug and ref: any other key is bad-query unknown, a repeated one bad-query repeated', () => {
+    expect(parseDocsApiQuery('programme', { slug: 'p', x: '1' })).toStrictEqual(badQuery('unknown', 'x'));
+    expect(parseDocsApiQuery('programme', { slug: 'p', section: 'specs' })).toStrictEqual(badQuery('unknown', 'section'));
+    expect(parseDocsApiQuery('programme', { slug: ['p', 'q'] })).toStrictEqual(badQuery('repeated', 'slug'));
+    expect(parseDocsApiQuery('programme', { slug: 'p', ref: ['a', 'b'] })).toStrictEqual(badQuery('repeated', 'ref'));
+  });
+
+  it('slug is required; a slug that is no string is bad-programme', () => {
+    expect(parseDocsApiQuery('programme', {})).toStrictEqual(badQuery('pin-shape'));
+    expect(parseDocsApiQuery('programme', { ref: 'main' })).toStrictEqual(badQuery('pin-shape'));
+    expect(parseDocsApiQuery('programme', { slug: 5 })).toStrictEqual(refusal('bad-programme'));
+  });
+
+  it('the default view has no ref; a ref is parsed by parseDocsRef, else bad-ref', () => {
+    expect(parseDocsApiQuery('programme', { slug: 'p' }))
+      .toStrictEqual({ ok: true, req: { route: 'programme', slug: 'p', ref: null } });
+    expect(parseDocsApiQuery('programme', { slug: 'p', ref: 'feature/x' }))
+      .toStrictEqual({ ok: true, req: { route: 'programme', slug: 'p', ref: { kind: 'bare', name: 'feature/x' } } });
+    for (const bad of ['', '-x', 'a..b', 5]) {
+      expect(parseDocsApiQuery('programme', { slug: 'p', ref: bad }), String(bad)).toStrictEqual(refusal('bad-ref'));
+    }
+  });
+
+  it('the slug text is carried as it came: its grammar is the set decision\'s gate, asked next by the route', () => {
+    expect(parseDocsApiQuery('programme', { slug: '-x' })).toStrictEqual({ ok: true, req: { route: 'programme', slug: '-x', ref: null } });
+  });
+
+  it('the flight key carries the node, the project, the slug, the ref and the generation, each apart', () => {
+    const base = docsProgrammeFlightKey('n', 'p', 's', null, 1);
+    const others = [
+      docsProgrammeFlightKey('m', 'p', 's', null, 1), docsProgrammeFlightKey('n', 'q', 's', null, 1),
+      docsProgrammeFlightKey('n', 'p', 't', null, 1), docsProgrammeFlightKey('n', 'p', 's', { kind: 'bare', name: 'b' }, 1),
+      docsProgrammeFlightKey('n', 'p', 's', null, 2),
+    ];
+    for (const k of others) expect(k).not.toBe(base);
+    expect(new Set(others).size).toBe(others.length);
+    expect(docsProgrammeFlightKey('n', 'p', 's', null, 1)).toBe(base);
+  });
+
+  const entry = (over: Partial<DocsProgrammeEntry> = {}): DocsProgrammeEntry => ({
+    section: 'plans', path: 'a.md', title: null, titleFrom: 'file', key: false, keyRank: null,
+    where: { word: 'default' }, onDefault: 'yes', ...over,
+  });
+  const ok = (over: Partial<DocsProgrammeOk> = {}, entries: DocsProgrammeEntry[] = [entry()]): DocsProgrammeOk => ({
+    project: 'p', slug: 's', facts: 'not-asked',
+    ledger: { path: 's.md', served: 'main', commit: 'a'.repeat(40), draft: false, onDefault: 'yes' },
+    keyFrom: 'heading', pin: 'not-needed', groups: [{ group: 'Plans', entries }], count: entries.length, listed: entries.length,
+    bounded: { references: false, entries: false, lookups: 0 }, dropped: {}, ...over,
+  });
+
+  it('a measured answer is cacheable, a cut lookup bound and an unchecked row included', () => {
+    expect(docsProgrammeCacheable(ok())).toBe(true);
+    expect(docsProgrammeCacheable(ok({ facts: 'unrecorded', pin: 'none', keyFrom: 'none' }))).toBe(true);
+    expect(docsProgrammeCacheable(ok({ bounded: { references: true, entries: true, lookups: 1 } },
+      [entry({ where: { word: 'unchecked' } }), entry({ where: { word: 'nowhere' }, onDefault: 'no' })]))).toBe(true);
+  });
+
+  it('an answer with a lookup, the facts read or a default listing left unmeasured is not cached', () => {
+    expect(docsProgrammeCacheable(ok({}, [entry(), entry({ where: { word: 'unmeasured', cause: 'cut' } })]))).toBe(false);
+    expect(docsProgrammeCacheable(ok({}, [entry({ onDefault: 'unmeasured' })]))).toBe(false);
+    expect(docsProgrammeCacheable(ok({ facts: 'unreadable' }))).toBe(false);
+    expect(docsProgrammeCacheable(ok({ pin: 'unmeasured' }))).toBe(false);
+    expect(docsProgrammeCacheable(ok({ keyFrom: 'unmeasured' }))).toBe(false);
+    expect(docsProgrammeCacheable(ok({ ledger: { ...ok().ledger, onDefault: 'unmeasured' } }))).toBe(false);
   });
 });
