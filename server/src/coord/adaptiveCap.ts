@@ -157,13 +157,15 @@ export interface AdaptiveState {
 }
 
 /** What the lane takes from one sample to decide a step. `cleanSince` is the time of the last sample any signal fired in (the
- *  lane's own clock, set to the boot time at restart: plan Q3); `demand` is whether a coordinator waits for admission. */
+ *  lane's own clock, set to the boot time at restart: plan Q3); `demand` is whether a coordinator waits for admission;
+ *  `restart` is true on the lane's first pass after boot, when spec 5.2's restart rule applies. */
 export interface AdaptiveStepInput {
   readonly fired: readonly CapSignal[];
   readonly demand: boolean;
   readonly ceiling: number;
   readonly cleanSince: number;
   readonly now: number;
+  readonly restart: boolean;
 }
 
 /** A step's answer. `next` is the row to store: `null` while there is no row and nothing to put in one, otherwise the row as
@@ -179,8 +181,14 @@ const atCeiling = (row: AdaptiveState, ceiling: number, now: number): AdaptiveSt
   ({ next: { ...row, effective: ceiling, ceiling, movedAt: now, move: 'ceiling', signals: [] }, move: 'ceiling' });
 
 /** One step of the effective cap. An absent row (`null`) is a cap at the ceiling that never moved. One move at most a step. */
-export function adaptiveStep(state: AdaptiveState | null, input: AdaptiveStepInput): AdaptiveStepResult {
+export function adaptiveStep(stored: AdaptiveState | null, input: AdaptiveStepInput): AdaptiveStepResult {
   const { fired, demand, ceiling, cleanSince, now } = input;
+  // A clock that stepped back leaves the row's stamps in the future, and a negative elapsed time would hold the cut and its
+  // cooldown until the clock caught up: such a stamp counts from now (a hold that returns the re-stamped row).
+  const back = (t: number | null): number | null => (t !== null && t > now ? now : t);
+  const state: AdaptiveState | null = stored === null || (stored.movedAt <= now && back(stored.lastLowerAt) === stored.lastLowerAt
+    && back(stored.lastRaiseAt) === stored.lastRaiseAt) ? stored
+    : { ...stored, movedAt: Math.min(stored.movedAt, now), lastLowerAt: back(stored.lastLowerAt), lastRaiseAt: back(stored.lastRaiseAt) };
   const row: AdaptiveState = state ?? { effective: ceiling, ceiling, movedAt: now, move: 'ceiling', signals: [], lastLowerAt: null, lastRaiseAt: null };
   let held: AdaptiveState | null = state;
 
@@ -188,9 +196,11 @@ export function adaptiveStep(state: AdaptiveState | null, input: AdaptiveStepInp
     // The ceiling first. At the old ceiling the cap follows a raised one; above a lowered one it drops to it.
     if (state.effective === state.ceiling && ceiling !== state.ceiling) return atCeiling(state, ceiling, now);
     if (state.effective > ceiling) return atCeiling(state, ceiling, now);
-    // A row whose last move is too old is not in force (`adaptiveInForce`): the cap starts at the ceiling, and the next
-    // corroborated sample lowers it again from there (plan Q4).
-    if (now - state.movedAt >= ADAPTIVE_RESTART_MAX_AGE_MS && state.effective !== ceiling) return atCeiling(state, ceiling, now);
+    // A row whose last move is too old is not in force (`adaptiveInForce`). At restart, and while any signal fires (a cut
+    // held by standing signals, plan Q4), the cap starts at the ceiling, and the next corroborated sample lowers it again
+    // from there. A clean cut is never reset by age: idle recovery climbs it one step an hour (spec 5.2, D-9358).
+    const aged = now - state.movedAt >= ADAPTIVE_RESTART_MAX_AGE_MS && state.effective !== ceiling;
+    if (aged && (input.restart || fired.length > 0)) return atCeiling(state, ceiling, now);
     // A raised or lowered ceiling the cap sits below: remembered, no move.
     if (state.ceiling !== ceiling) held = { ...state, ceiling };
   }
@@ -237,9 +247,11 @@ export function adaptiveInForce(read: AdaptiveCapRead, ceiling: number, armed: b
 
 // ── the feed line ────────────────────────────────────────────────────────────────────────────────────────────
 
-/** One move's feed line (record only). `from` is the effective cap before the move, `next` the row the move wrote. In shadow
- *  the line says what the cap WOULD do. The key names the time and the number, so a move is one line however often it is told. */
-export function adaptiveMoveNotice(from: number, next: AdaptiveState, mode: 'shadow' | 'live'): { title: string; body: string; dedupeKey: string } {
+/** One move's feed line (record only). `from` is the effective cap before the move, `next` the row the move wrote, `firing`
+ *  the signals of the sample that made it. In shadow the line says what the cap WOULD do. A `ceiling` move taken while signals
+ *  fire names them, so the shadow week can count them (spec section 9). The key names the time and the number, so a move is
+ *  one line however often it is told. */
+export function adaptiveMoveNotice(from: number, next: AdaptiveState, mode: 'shadow' | 'live', firing: readonly CapSignal[] = []): { title: string; body: string; dedupeKey: string } {
   const would = mode === 'shadow';
   const to = next.effective;
   const arrow = `${from} → ${to}`;
@@ -258,10 +270,12 @@ export function adaptiveMoveNotice(from: number, next: AdaptiveState, mode: 'sha
       title = `run cap ${would ? 'would raise' : 'raised'} ${arrow}`;
       why = `Nothing has been wrong for an hour, so the cap ${would ? 'would go' : 'goes'} up one step.`;
       break;
-    case 'ceiling':
-      title = `run cap ${would ? 'would go back to' : 'back to'} the ceiling, ${to}`;
-      why = `The cap ${would ? 'would follow' : 'follows'} the ceiling (${next.ceiling}).`;
+    case 'ceiling': {
+      const still = firing.length === 0 ? '' : ` while ${firing.join(', ')} ${firing.length === 1 ? 'fires' : 'fire'}`;
+      title = `run cap ${would ? 'would go back to' : 'back to'} the ceiling, ${to}${still}`;
+      why = `The cap ${would ? 'would follow' : 'follows'} the ceiling (${next.ceiling})${still}.`;
       break;
+    }
   }
   const effect = would
     ? 'Shadow only: new starts still use the ceiling.'

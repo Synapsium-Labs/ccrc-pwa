@@ -31,8 +31,8 @@ const unmeasured = (s: AdaptiveSample, now = NOW): CapSignal[] => signalsOf(s, n
 const rowOf = (over: Partial<AdaptiveState> = {}): AdaptiveState => ({
   effective: 4, ceiling: 8, movedAt: NOW - 20 * MIN, move: 'lower', signals: ['memory', 'oom-end'], lastLowerAt: NOW - 20 * MIN, lastRaiseAt: null, ...over,
 });
-const step = (state: AdaptiveState | null, over: Partial<{ fired: readonly CapSignal[]; demand: boolean; ceiling: number; cleanSince: number; now: number }> = {}) =>
-  adaptiveStep(state, { fired: [], demand: false, ceiling: 8, cleanSince: NOW - 3 * 60 * MIN, now: NOW, ...over });
+const step = (state: AdaptiveState | null, over: Partial<{ fired: readonly CapSignal[]; demand: boolean; ceiling: number; cleanSince: number; now: number; restart: boolean }> = {}) =>
+  adaptiveStep(state, { fired: [], demand: false, ceiling: 8, cleanSince: NOW - 3 * 60 * MIN, now: NOW, restart: false, ...over });
 
 describe('the constants', () => {
   it('are the plan\'s', () => {
@@ -306,6 +306,48 @@ describe('adaptiveStep: the ceiling moves', () => {
     expect(r.move).toBe('ceiling');
     expect(r.next).toMatchObject({ effective: 8, ceiling: 8, movedAt: NOW, lastLowerAt: NOW - 2 * 60 * MIN });
     expect(step(r.next, { fired: ['memory', 'oom-end'], now: NOW + MIN, cleanSince: NOW + MIN }).next?.effective).toBe(4);
+  });
+});
+
+describe('adaptiveStep: the age reset, at restart or under signals only (D-9358)', () => {
+  const aged = (ago: number): AdaptiveState => rowOf({ effective: 4, movedAt: NOW - ago, lastLowerAt: NOW - ago });
+  it('at restart a cut 60 minutes old goes to the ceiling, and one a millisecond younger stands', () => {
+    expect(step(aged(ADAPTIVE_RESTART_MAX_AGE_MS), { restart: true, cleanSince: NOW })).toMatchObject({ move: 'ceiling', next: { effective: 8 } });
+    expect(step(aged(ADAPTIVE_RESTART_MAX_AGE_MS - 1), { restart: true, cleanSince: NOW })).toMatchObject({ move: null, next: { effective: 4 } });
+  });
+  it('under one standing signal a cut 60 minutes old goes to the ceiling (plan Q4), and one a millisecond younger holds', () => {
+    expect(step(aged(ADAPTIVE_RESTART_MAX_AGE_MS), { fired: ['memory'], cleanSince: NOW })).toMatchObject({ move: 'ceiling', next: { effective: 8 } });
+    expect(step(aged(ADAPTIVE_RESTART_MAX_AGE_MS - 1), { fired: ['memory'], cleanSince: NOW })).toMatchObject({ move: null, next: { effective: 4 } });
+  });
+  it('a clean cut is never reset by age: past the hour it takes the idle raise, not the ceiling', () => {
+    expect(step(aged(2 * 60 * MIN), { cleanSince: NOW - 2 * 60 * MIN })).toMatchObject({ move: 'idle-raise', next: { effective: 5 } });
+  });
+  it('with no demand a cut climbs one step an hour back to the ceiling, never jumping to it', () => {
+    let row = step(null, { fired: ['memory', 'oom-end'] }).next;
+    const moves: string[] = [];
+    for (let m = 1; m <= 5 * 60; m++) {
+      const r = step(row, { now: NOW + m * MIN, cleanSince: NOW });
+      if (r.move !== null) moves.push(`${m} ${r.move} ${r.next?.effective}`);
+      row = r.next;
+    }
+    expect(moves).toEqual(['60 idle-raise 5', '120 idle-raise 6', '180 idle-raise 7', '240 idle-raise 8']);
+  });
+});
+
+describe('adaptiveStep: a clock that stepped back', () => {
+  it('a row stamped in the future counts from now: a hold that returns the re-stamped row', () => {
+    const s = rowOf({ effective: 4, movedAt: NOW + 3 * 60 * MIN, lastLowerAt: NOW + 3 * 60 * MIN, lastRaiseAt: NOW + 2 * 60 * MIN });
+    expect(step(s, { cleanSince: NOW })).toEqual({ next: { ...s, movedAt: NOW, lastLowerAt: NOW, lastRaiseAt: NOW }, move: null });
+  });
+  it('after the re-stamp the cooldown counts from now, not from the future stamp', () => {
+    const s = rowOf({ effective: 4, movedAt: NOW + 3 * 60 * MIN, lastLowerAt: NOW + 3 * 60 * MIN });
+    const held = step(s, { fired: ['memory', 'oom-end'] }).next!;
+    expect(held.effective).toBe(4);
+    expect(step(held, { fired: ['memory', 'oom-end'], now: NOW + ADAPTIVE_COOLDOWN_MS }).next).toMatchObject({ effective: 2, move: 'lower' });
+  });
+  it('a row stamped now or earlier is passed through untouched', () => {
+    const s = rowOf({ effective: 4, movedAt: NOW, lastLowerAt: NOW, lastRaiseAt: null });
+    expect(step(s, { cleanSince: NOW }).next).toBe(s);
   });
 });
 

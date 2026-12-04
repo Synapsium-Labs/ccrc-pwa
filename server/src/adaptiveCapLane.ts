@@ -51,31 +51,32 @@ export class AdaptiveCapLane {
   private cleanSince: number;
   /** The unreadable-row detail last warned of, so the same detail is said once. */
   private warnedUnreadable: string | null = null;
+  /** The unmeasured signals last named in the log (`, `-joined; empty: all measured, which boot assumes). */
+  private saidUnmeasured = '';
+  /** Whether a step has run since boot: the first is the restart step (spec 5.2's restart rule, D-9358). */
+  private stepped = false;
 
   constructor(private readonly deps: AdaptiveCapLaneDeps, now: number = Date.now()) {
     this.cleanSince = now;
   }
 
-  /** The stall observations of the window, each mapped to its run's session (null when the run or its session is not known;
-   *  a row with no detail is left out). One `run` read per distinct run. */
+  /** The stall observations of the window, each mapped to its run's session (null when the run has no session yet; a row
+   *  with no detail is left out). One `run` read per distinct run. A run read that fails, throws or finds no run makes the
+   *  whole read unmeasured, never a row with no session: `stall-burst` then reads unmeasured, not clear. */
   private stallsOf(now: number): AdaptiveSample['stalls'] {
     const read = this.deps.coord.stallObservationsSince(now - ADAPTIVE_WINDOW_MS);
     if (!read.ok) return { ok: false };
     const sessions = new Map<number, string | null>();
-    const sessionOf = (runId: number): string | null => {
-      if (sessions.has(runId)) return sessions.get(runId)!;
-      let id: string | null = null;
-      try {
-        const r = this.deps.coord.run(runId);
-        if (r.ok && r.run !== null) id = r.run.sessionId;
-      } catch { /* the run could not be read: its row names no session */ }
-      sessions.set(runId, id);
-      return id;
-    };
     const rows: { sessionId: string | null; at: number; detail: string }[] = [];
     for (const o of read.rows) {
       if (o.detail === null) continue;
-      rows.push({ sessionId: sessionOf(o.runId), at: o.at, detail: o.detail });
+      if (!sessions.has(o.runId)) {
+        let r: ReturnType<AdaptiveCapLaneCoord['run']>;
+        try { r = this.deps.coord.run(o.runId); } catch { return { ok: false }; }
+        if (!r.ok || r.run === null) return { ok: false };
+        sessions.set(o.runId, r.run.sessionId);
+      }
+      rows.push({ sessionId: sessions.get(o.runId)!, at: o.at, detail: o.detail });
     }
     return { ok: true, rows };
   }
@@ -111,18 +112,28 @@ export class AdaptiveCapLane {
       provider: this.deps.provider(),
       testQueue: this.deps.testQueue(now),
     };
-    const { fired } = signalsOf(sample, now);
-    if (fired.length > 0) this.cleanSince = now;
+    const { fired, unmeasured } = signalsOf(sample, now);
+    // A firing sample restarts the clean clock; so does a clock that stepped back past it (a negative clean time).
+    if (fired.length > 0 || this.cleanSince > now) this.cleanSince = now;
+    // An unmeasured signal never fires, so a blind sample looks clean (spec 5.2): name the blind ones, once per change.
+    const blind = unmeasured.join(', ');
+    if (blind !== this.saidUnmeasured) {
+      this.saidUnmeasured = blind;
+      console.warn(blind === '' ? 'ccrc-server: run cap: every adaptive signal is measured again'
+        : `ccrc-server: run cap: unmeasured this sample, so they cannot fire: ${blind}`);
+    }
 
+    const restart = !this.stepped;
+    this.stepped = true;
     const { next, move } = adaptiveStep(state, {
-      fired, demand: coord.admissionDemand(), ceiling: capCeiling(coord, this.deps.hostMachine), cleanSince: this.cleanSince, now,
+      fired, demand: coord.admissionDemand(), ceiling: capCeiling(coord, this.deps.hostMachine), cleanSince: this.cleanSince, now, restart,
     });
     if (next === null) return;
     if (state === null || !sameRow(state, next)) coord.setAdaptiveCap(next);
     if (move === null) return;
 
     const mode = laneArmRowViewOf(CAP_ADAPTIVE_LANE, coord.laneArmSetting(CAP_ADAPTIVE_LANE)).live ? 'live' : 'shadow';
-    const n = adaptiveMoveNotice(state?.effective ?? next.ceiling, next, mode);
+    const n = adaptiveMoveNotice(state?.effective ?? next.ceiling, next, mode, fired);
     // Once per key: the archive is asked before the write, so a restart or a repeat of the same move writes nothing twice.
     if (!coord.hasNotice('coord', '', n.dedupeKey)) {
       notify({ notifyLog: this.deps.notifyLog, coord }, { kind: 'coord', sessionId: '', runId: null, title: n.title, body: n.body },

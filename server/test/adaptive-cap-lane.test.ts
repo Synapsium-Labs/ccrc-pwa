@@ -191,6 +191,47 @@ describe('adaptiveCapLane: one pass', () => {
     expect(r.coord.adaptiveCapRead()).toEqual({ kind: 'absent' });
   });
 
+  it('a stall row whose run read fails, throws or finds no run makes stall-burst unmeasured, never a row with no session', () => {
+    const blindLines = (w: ReturnType<typeof vi.spyOn>): string[] =>
+      w.mock.calls.map((c) => String(c[0])).filter((s) => s.startsWith('ccrc-server: run cap: unmeasured'));
+    const answers: (() => ReturnType<CoordStore['run']>)[] = [
+      () => ({ ok: false, kind: 'run-unreadable', detail: 'the runs table is damaged' }) as ReturnType<CoordStore['run']>,
+      () => { throw new Error('the database is locked'); },
+      () => ({ ok: true, run: null }),
+    ];
+    for (const answer of answers) {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const r = rig();
+      const run = r.coord.openRun({ program: 'p1', title: 'P', project: 'project-a', wave: 1, waveOf: 1, claimedBy: 'c1' }) as { id: number };
+      r.coord.markDispatched(run.id, 'sess-a', 'ws', 'ws/ws', false);
+      expect(r.coord.advance(run.id, 'dispatched', 'test').ok).toBe(true);
+      r.coord.insertStallObservation(run.id, stallDetail('live', 'dead', 1, T0 - MIN), T0 - MIN);
+      vi.spyOn(r.coord, 'run').mockImplementation(answer);
+      new AdaptiveCapLane(r.deps, T0).pass(T0);
+      expect(blindLines(warn)).toEqual(['ccrc-server: run cap: unmeasured this sample, so they cannot fire: stall-burst']);
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('the unmeasured signals are named once per change, and their return is said once', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const r = rig();
+    const lane = new AdaptiveCapLane(r.deps, T0);
+    const lines = (): string[] => warn.mock.calls.map((c) => String(c[0])).filter((s) => /^ccrc-server: run cap: (unmeasured|every)/.test(s));
+    lane.pass(T0);
+    expect(lines()).toEqual([]);
+    r.sample.fleet = null;
+    lane.pass(T0 + MIN);
+    lane.pass(T0 + 2 * MIN);
+    expect(lines()).toEqual(['ccrc-server: run cap: unmeasured this sample, so they cannot fire: oom-end']);
+    r.sample.fleet = { at: T0 + 3 * MIN, sessions: [] };
+    lane.pass(T0 + 3 * MIN);
+    expect(lines()).toEqual([
+      'ccrc-server: run cap: unmeasured this sample, so they cannot fire: oom-end',
+      'ccrc-server: run cap: every adaptive signal is measured again',
+    ]);
+  });
+
   it('a pass whose readers throw does not throw, and logs', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const r = rig({ memory: () => { throw new Error('the pressure reader failed'); } });
@@ -207,6 +248,70 @@ describe('adaptiveCapLane: one pass', () => {
     expect(r.coord.adaptiveCapRead()).toMatchObject({ kind: 'row', row: { effective: 4 } });
     lane.pass(T0 + 61 * MIN);
     expect(r.coord.adaptiveCapRead()).toMatchObject({ kind: 'row', row: { effective: 5, move: 'idle-raise' } });
+  });
+});
+
+describe('adaptiveCapLane: the age reset at restart or under signals only (D-9358)', () => {
+  it('with no demand a cut climbs one step an hour through the lane, never jumping to the ceiling', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const r = rig();
+    strain(r, T0);
+    const lane = new AdaptiveCapLane(r.deps, T0);
+    lane.pass(T0);
+    r.sample.memory = { level: 'ok', headroomBytes: null };
+    for (let m = 1; m <= 5 * 60; m++) {
+      r.sample.fleet = { at: T0 + m * MIN, sessions: [] };
+      lane.pass(T0 + m * MIN);
+    }
+    expect([...feed(r)].sort()).toEqual([
+      'run cap would lower 8 → 4 (memory, oom-end)',
+      'run cap would raise 4 → 5', 'run cap would raise 5 → 6', 'run cap would raise 6 → 7', 'run cap would raise 7 → 8',
+    ].sort());
+  });
+
+  it('only the first pass after boot is the restart: an hour-old clean cut goes to the ceiling there, and later climbs instead', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const r = rig();
+    r.coord.setAdaptiveCap({ effective: 4, ceiling: 8, movedAt: T0 - 70 * MIN, move: 'lower', signals: ['memory', 'oom-end'], lastLowerAt: T0 - 70 * MIN, lastRaiseAt: null });
+    new AdaptiveCapLane(r.deps, T0).pass(T0);
+    expect(r.coord.adaptiveCapRead()).toMatchObject({ kind: 'row', row: { effective: 8, move: 'ceiling' } });
+
+    const s = rig();
+    s.coord.setAdaptiveCap({ effective: 4, ceiling: 8, movedAt: T0 - 10 * MIN, move: 'lower', signals: ['memory', 'oom-end'], lastLowerAt: T0 - 10 * MIN, lastRaiseAt: null });
+    const lane = new AdaptiveCapLane(s.deps, T0);
+    lane.pass(T0);
+    s.sample.fleet = { at: T0 + 55 * MIN, sessions: [] };
+    lane.pass(T0 + 55 * MIN);
+    expect(s.coord.adaptiveCapRead()).toMatchObject({ kind: 'row', row: { effective: 4, move: 'lower' } });
+    s.sample.fleet = { at: T0 + 60 * MIN, sessions: [] };
+    lane.pass(T0 + 60 * MIN);
+    expect(s.coord.adaptiveCapRead()).toMatchObject({ kind: 'row', row: { effective: 5, move: 'idle-raise' } });
+  });
+
+  it('a cut aged under a standing signal goes to the ceiling, and its feed line names the signal (spec section 9)', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const r = rig();
+    r.coord.setAdaptiveCap({ effective: 4, ceiling: 8, movedAt: T0 - 10 * MIN, move: 'lower', signals: ['memory', 'oom-end'], lastLowerAt: T0 - 10 * MIN, lastRaiseAt: null });
+    const lane = new AdaptiveCapLane(r.deps, T0);
+    lane.pass(T0);
+    r.sample.memory = { level: 'warn', headroomBytes: null };
+    r.sample.fleet = { at: T0 + 50 * MIN, sessions: [] };
+    lane.pass(T0 + 50 * MIN);
+    expect(feed(r)).toEqual(['run cap would go back to the ceiling, 8 while memory fires']);
+  });
+});
+
+describe('adaptiveCapLane: a clock that stepped back', () => {
+  it('a clean clock left in the future counts from now, so a raise is not held until the clock catches up', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const r = rig();
+    r.coord.setAdaptiveCap({ effective: 4, ceiling: 8, movedAt: T0 - 10 * MIN, move: 'lower', signals: ['memory', 'oom-end'], lastLowerAt: T0 - 10 * MIN, lastRaiseAt: null });
+    vi.spyOn(r.coord, 'admissionDemand').mockReturnValue(true);
+    const lane = new AdaptiveCapLane(r.deps, T0 + 3 * 60 * MIN);
+    lane.pass(T0);
+    r.sample.fleet = { at: T0 + 31 * MIN, sessions: [] };
+    lane.pass(T0 + 31 * MIN);
+    expect(r.coord.adaptiveCapRead()).toMatchObject({ kind: 'row', row: { effective: 5, move: 'raise' } });
   });
 });
 
