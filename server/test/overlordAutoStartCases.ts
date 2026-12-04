@@ -769,4 +769,102 @@ export const AUTOSTART_RECORD_CASES: readonly AutoStartCase[] = [
     expect(m.autoStartRecordOf(settledLive({ liveGeneration: 'g0' }), LIVE, f)).toMatchObject({ liveGeneration: 'g1' });
     expect(m.autoStartRecordOf(settledLive(), LIVE, f)).toBeNull();
   }),
+  // ── auto-start PR 3 (plan Task 4; PR 2's note "For PR 3") ──
+  k('the lane\'s own go-live lifts a stored `third` only, never `ceiling` or `recoveries`, and spends its id', (m) => {
+    const f = { ...FACTS, body: UP, binding: BINDING };
+    const third = m.autoStartRecordOf(seen({ attemptId: 'overlord-x', counts: { digest: 'd1', stopped: 'third' } }), LIVE, f);
+    expect(third).toMatchObject({ attemptId: null, counts: { stopped: null, wentLiveAt: CNOW } });
+    for (const stopped of ['ceiling', 'recoveries'] as const) {
+      expect(m.autoStartRecordOf(seen({ attemptId: 'overlord-x', counts: { digest: 'd1', stopped } }), LIVE, f)).toMatchObject({ attemptId: null, counts: { stopped } });
+    }
+  }),
+  k('another door\'s go-live keeps the lane\'s id, which still names its own attempt', (m) => {
+    const next = m.autoStartRecordOf(seen({ attemptId: 'overlord-mine', counts: { digest: 'd1' } }), LIVE, { ...FACTS, body: UP, binding: BINDING });
+    expect(next).toMatchObject({ attemptId: 'overlord-mine', liveSessionId: 'overlord-x' });
+  }),
+  k('a lane attempt that go-live failed `consent-off` folds nothing: it counts nowhere (C83)', (m) => {
+    const next = m.autoStartRecordOf(seen({ attemptId: 'a1' }), VERDICT, { ...FACTS, lastAttempt: attempt('a1', CNOW, 'consent-off') });
+    expect(next?.counts.failedStarts ?? []).toEqual([]);
+    expect(next?.counts.backoffCount ?? 0).toBe(0);
+  }),
+];
+
+// ── autoStartActOf, autoStartIntentOf, autoStartItemOf (auto-start PR 3, Task 4) ───────────────────────────────────────────────
+const START: Verdict = { word: 'start', wrapper: 'lane-a', acctorder: 'lane-a', poolset: 'pool-a', model: 'opus', accountPools: SET_A, tryAgain: false, digest: 'd1' };
+const RESTART: Verdict = { word: 'restart', sessionId: 'overlord-x', endAttempt: null, tryAgain: false, digest: 'd1' };
+const REBIND: Verdict = { word: 'rebind', previous: 'overlord-x', wrapper: 'lane-a', acctorder: 'lane-a', poolset: 'pool-a', model: 'opus', accountPools: SET_A, tryAgain: false, digest: 'd1' };
+const ARM: Verdict = { word: 'arm', lanes: ['anchor-slot'], markSpent: [], tryAgain: false, digest: 'd1' };
+const sixRecoveries = (now: number): number[] => [1, 2, 3, 4, 5, 6].map((i) => now - i * HOUR);
+
+export const AUTOSTART_ACT_CASES: readonly AutoStartCase[] = [
+  k('only the four act words act; every other word answers none (no-act)', (m) => {
+    for (const v of [VERDICT, LIVE, { word: 'consent-off', tryAgain: false, digest: null }, { word: 'failed', stop: 'third', tryAgain: false, digest: 'd1' }] as Verdict[]) {
+      expect(m.autoStartActOf(v, row(), CNOW)).toEqual({ act: 'none', why: 'no-act' });
+    }
+    for (const v of [START, RESTART, REBIND, ARM]) expect(m.autoStartActOf(v, row(), CNOW)).toEqual({ act: 'act', verdict: v });
+  }),
+  k('a stop the pass recorded answers none (stopped), whatever the act', (m) => {
+    for (const v of [START, RESTART, REBIND, ARM]) {
+      expect(m.autoStartActOf(v, row({ stopped: 'ceiling' }), CNOW)).toEqual({ act: 'none', why: 'stopped' });
+      expect(m.autoStartActOf(v, row({ backoffCount: 3 }), CNOW)).toEqual({ act: 'none', why: 'stopped' });
+    }
+  }),
+  k('a wait the pass recorded on the verdict\'s digest answers none (backing-off) until it ends; another digest\'s wait does not', (m) => {
+    const waiting = row({ backoffCount: 1, nextTryAt: CNOW + MIN });
+    expect(m.autoStartActOf(START, waiting, CNOW)).toEqual({ act: 'none', why: 'backing-off' });
+    expect(m.autoStartActOf(START, waiting, CNOW + MIN)).toMatchObject({ act: 'act' });
+    expect(m.autoStartActOf({ ...START, digest: 'd2' }, waiting, CNOW)).toMatchObject({ act: 'act' });
+  }),
+  k('a restart over a back-off the same pass stored answers none (review 4897 A1)', (m) => {
+    // the first verdict read the body dead and asked a restart; the record folds that early death and sets a wait
+    const r = settledLive({ counts: { wentLiveAt: CNOW - MIN } });
+    const recorded = m.autoStartRecordOf(r, RESTART, { ...FACTS, body: { kind: 'asleep' }, binding: BINDING });
+    expect(recorded?.counts.nextTryAt).toBe(CNOW + 5 * MIN);
+    expect(m.autoStartActOf(RESTART, recorded!.counts, CNOW)).toEqual({ act: 'none', why: 'backing-off' });
+  }),
+  k('a restart or a rebind needs a recovery left in the window; a start and an arm do not', (m) => {
+    const six = row({ recoveries: sixRecoveries(CNOW) });
+    expect(m.autoStartActOf(RESTART, six, CNOW)).toEqual({ act: 'none', why: 'recoveries' });
+    expect(m.autoStartActOf(REBIND, six, CNOW)).toEqual({ act: 'none', why: 'recoveries' });
+    expect(m.autoStartActOf(START, six, CNOW)).toMatchObject({ act: 'act' });
+    expect(m.autoStartActOf(ARM, six, CNOW)).toMatchObject({ act: 'act' });
+    const five = row({ recoveries: sixRecoveries(CNOW).slice(1) });
+    expect(m.autoStartActOf(RESTART, five, CNOW)).toMatchObject({ act: 'act' });
+  }),
+];
+
+const REC = (over: { attemptId?: string | null; recoveries?: readonly number[] } = {}) => {
+  const s = seen({ attemptId: over.attemptId ?? null, counts: { digest: 'd1', recoveries: [...(over.recoveries ?? [])] } });
+  return { counts: s.counts, lastOutcome: s.lastOutcome, cause: s.cause, gate: s.gate, probeAskedAt: s.probeAskedAt, attemptId: s.attemptId, liveSessionId: s.liveSessionId, liveGeneration: s.liveGeneration };
+};
+const asAct = (v: Verdict) => v as Parameters<AutoStartModule['autoStartIntentOf']>[0];
+
+export const AUTOSTART_INTENT_CASES: readonly AutoStartCase[] = [
+  k('a start names the new body\'s id and counts no recovery', (m) => {
+    const next = m.autoStartIntentOf(asAct(START), REC({ recoveries: [CNOW - HOUR] }), { now: CNOW, newId: 'overlord-new' });
+    expect(next).toMatchObject({ attemptId: 'overlord-new', counts: { recoveries: [CNOW - HOUR] } });
+  }),
+  k('a rebind names the new body\'s id and appends a recovery at now', (m) => {
+    const next = m.autoStartIntentOf(asAct(REBIND), REC({ attemptId: 'old', recoveries: [CNOW - HOUR] }), { now: CNOW, newId: 'overlord-new' });
+    expect(next).toMatchObject({ attemptId: 'overlord-new', counts: { recoveries: [CNOW - HOUR, CNOW] } });
+  }),
+  k('a restart appends a recovery at now and keeps the id', (m) => {
+    const next = m.autoStartIntentOf(asAct(RESTART), REC({ attemptId: 'kept', recoveries: [CNOW - HOUR] }), { now: CNOW, newId: 'overlord-new' });
+    expect(next).toMatchObject({ attemptId: 'kept', counts: { recoveries: [CNOW - HOUR, CNOW] } });
+  }),
+  k('an arm changes nothing', (m) => {
+    const rec = REC({ attemptId: 'kept', recoveries: [CNOW - HOUR] });
+    expect(m.autoStartIntentOf(asAct(ARM), rec, { now: CNOW, newId: 'overlord-new' })).toEqual(rec);
+  }),
+];
+
+export const AUTOSTART_ITEM_CASES: readonly AutoStartCase[] = [
+  k('a stop with no item open raises; an item open with no stop settles; anything else is none', (m) => {
+    for (const stop of ['third', 'ceiling', 'recoveries'] as const) {
+      expect(m.autoStartItemOf(stop, null)).toBe('raise');
+      expect(m.autoStartItemOf(stop, 7)).toBe('none');
+    }
+    expect(m.autoStartItemOf(null, 7)).toBe('settle');
+    expect(m.autoStartItemOf(null, null)).toBe('none');
+  }),
 ];

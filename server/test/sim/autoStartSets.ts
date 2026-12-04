@@ -9,8 +9,9 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  AUTOSTART_COUNTS_CASES, AUTOSTART_DIGEST_CASES, AUTOSTART_NEXT_TRY_CASES, AUTOSTART_PROBE_CASES, AUTOSTART_RECORD_CASES,
-  AUTOSTART_SIGN_IN_CASES, AUTOSTART_VERDICT_CASES, type AutoStartCase, type AutoStartModule,
+  AUTOSTART_ACT_CASES, AUTOSTART_COUNTS_CASES, AUTOSTART_DIGEST_CASES, AUTOSTART_INTENT_CASES, AUTOSTART_ITEM_CASES,
+  AUTOSTART_NEXT_TRY_CASES, AUTOSTART_PROBE_CASES, AUTOSTART_RECORD_CASES, AUTOSTART_SIGN_IN_CASES, AUTOSTART_VERDICT_CASES,
+  type AutoStartCase, type AutoStartModule,
 } from '../overlordAutoStartCases.js';
 import type { Mutant, MutantSet, SuiteCase } from './mutate.js';
 
@@ -146,9 +147,9 @@ const RECORD: readonly Mutant[] = [
   { id: 'R14 a new generation is no go-live', old: 'f.binding.sessionId !== liveSessionId || f.binding.generation !== liveGeneration', new: 'f.binding.sessionId !== liveSessionId' },
   { id: 'R15 a new session at one generation is no go-live', old: 'f.binding.sessionId !== liveSessionId || f.binding.generation !== liveGeneration', new: 'f.binding.generation !== liveGeneration' },
   { id: 'R16 the go-live keeps its first time', old: 'c = { ...c, wentLiveAt: f.now,', new: 'c = { ...c, wentLiveAt: c.wentLiveAt ?? f.now,' },
-  { id: 'R17 any go-live clears a stop', old: 'stopped: own !== null && f.binding.sessionId === own ? null : c.stopped }', new: 'stopped: null }' },
-  { id: 'R18 no go-live clears a stop', old: 'stopped: own !== null && f.binding.sessionId === own ? null : c.stopped }', new: 'stopped: c.stopped }' },
-  { id: 'R19 the own id is read after the fold', old: 'const own = was.attemptId;', new: 'const own = attemptId;' },
+  { id: 'R17 any go-live clears a stop', old: "stopped: own && c.stopped === 'third' ? null : c.stopped }", new: 'stopped: null }' },
+  { id: 'R18 no go-live clears a stop', old: "stopped: own && c.stopped === 'third' ? null : c.stopped }", new: 'stopped: c.stopped }' },
+  { id: 'R19 the own id is read after the fold', old: 'const own = was.attemptId !== null && f.binding.sessionId === was.attemptId;', new: 'const own = attemptId !== null && f.binding.sessionId === attemptId;' },
   { id: 'R20 the 2-hour rule is strict', old: 'f.now - c.wentLiveAt >= AUTOSTART_LIVE_CLEARS_MS && c.backoffCount > 0', new: 'f.now - c.wentLiveAt > AUTOSTART_LIVE_CLEARS_MS && c.backoffCount > 0' },
   { id: 'R21 the 2-hour rule clears without a back-off', old: 'AUTOSTART_LIVE_CLEARS_MS && c.backoffCount > 0', new: 'AUTOSTART_LIVE_CLEARS_MS && c.backoffCount >= 0' },
   { id: 'R22 the 2-hour rule needs no body', old: 'if (bodyUp && c.wentLiveAt !== null &&', new: 'if (c.wentLiveAt !== null &&' },
@@ -205,6 +206,38 @@ const RECORD: readonly Mutant[] = [
   { id: 'R65 a gate is named under any word', old: "[next.lastOutcome === 'waiting' ? next.gate : null,", new: '[next.gate,' },
   { id: 'R66 a failed verdict\'s stop is not stored', old: "  if (verdict.word === 'failed' && c.stopped === null) c = { ...c, stopped: verdict.stop };\n", new: '' },
   { id: 'R67 a failed verdict\'s stop replaces a stored one', old: "if (verdict.word === 'failed' && c.stopped === null)", new: "if (verdict.word === 'failed')" },
+  // Auto-start PR 3, Tasks 3 and 4: the own go-live lifts `third` only and spends its id; `consent-off` counts nowhere.
+  { id: 'R68 the own go-live lifts every stop', old: "stopped: own && c.stopped === 'third' ? null : c.stopped }", new: 'stopped: own ? null : c.stopped }' },
+  { id: 'R69 the own go-live keeps its id', old: '    if (own) attemptId = null;\n', new: '' },
+  { id: 'R70 another door\'s go-live spends the lane\'s id', old: 'if (own) attemptId = null;', new: 'attemptId = null;' },
+  { id: 'R71 consent-off is a failing outcome', old: "'deadline-passed', 'authority-unrecorded']);", new: "'deadline-passed', 'authority-unrecorded', 'consent-off']);" },
+];
+
+// Auto-start PR 3, Task 4: the second decision (D-9340), the intent (D-9341) and the item (D-9344).
+const ACT: readonly Mutant[] = [
+  { id: 'A1 a word that is no act acts', old: 'if (!isAct(verdict)) return', new: 'if (false) return' },
+  { id: 'A2 a recorded stop does not hold the act', old: "  if (c.stop !== null) return { act: 'none', why: 'stopped' };\n", new: '' },
+  { id: 'A3 a recorded wait does not hold the act', old: "  if (c.backoffUntil !== null) return { act: 'none', why: 'backing-off' };\n", new: '' },
+  { id: 'A4 the recovery ceiling is one more', old: "c.recoveries >= AUTOSTART_RECOVERIES_MAX) return { act: 'none', why: 'recoveries' }", new: "c.recoveries > AUTOSTART_RECOVERIES_MAX) return { act: 'none', why: 'recoveries' }" },
+  { id: 'A5 a start is a recovery', old: "if ((verdict.word === 'restart' || verdict.word === 'rebind') && c.recoveries", new: 'if (c.recoveries' },
+  { id: 'A6 a rebind is no recovery', old: " || verdict.word === 'rebind') && c.recoveries", new: ') && c.recoveries' },
+  { id: 'A7 a Try again stands at the second decision', old: "digest: verdict.digest ?? '', tryAgainAt: null,", new: "digest: verdict.digest ?? '', tryAgainAt: now," },
+  { id: 'A8 the verdict\'s digest is not the counts\' key', old: "digest: verdict.digest ?? '', tryAgainAt: null,", new: "digest: '', tryAgainAt: null," },
+];
+const INTENT: readonly Mutant[] = [
+  { id: 'I1 a start names no id', old: "case 'start': return { ...rec, attemptId: i.newId };", new: "case 'start': return rec;" },
+  { id: 'I2 a start counts a recovery', old: "case 'start': return { ...rec, attemptId: i.newId };", new: "case 'start': return { ...rec, attemptId: i.newId, counts: recovered() };" },
+  { id: 'I3 a rebind names no id', old: "case 'rebind': return { ...rec, attemptId: i.newId, counts: recovered() };", new: "case 'rebind': return { ...rec, counts: recovered() };" },
+  { id: 'I4 a rebind counts no recovery', old: "case 'rebind': return { ...rec, attemptId: i.newId, counts: recovered() };", new: "case 'rebind': return { ...rec, attemptId: i.newId };" },
+  { id: 'I5 a restart counts no recovery', old: "case 'restart': return { ...rec, counts: recovered() };", new: "case 'restart': return rec;" },
+  { id: 'I6 a recovery replaces the list', old: 'recoveries: [...rec.counts.recoveries, i.now]', new: 'recoveries: [i.now]' },
+  { id: 'I7 an arm names an id', old: "case 'arm': return rec;", new: "case 'arm': return { ...rec, attemptId: i.newId };" },
+];
+const ITEM: readonly Mutant[] = [
+  { id: 'T1 a stop raises a second item', old: "if (stopped !== null && itemOpen === null) return 'raise';", new: "if (stopped !== null) return 'raise';" },
+  { id: 'T2 an open item settles under a stop', old: "if (stopped === null && itemOpen !== null) return 'settle';", new: "if (itemOpen !== null) return 'settle';" },
+  { id: 'T3 a stop raises nothing', old: "itemOpen === null) return 'raise';", new: "itemOpen === null) return 'none';" },
+  { id: 'T4 a lifted stop settles nothing', old: "itemOpen !== null) return 'settle';", new: "itemOpen !== null) return 'none';" },
 ];
 
 export const AUTOSTART_MUTANT_SETS: Record<string, MutantSet<never>> = {
@@ -215,4 +248,7 @@ export const AUTOSTART_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [KEY('autoStartRecordOf')]: setOf(AUTOSTART_RECORD_CASES, RECORD) as MutantSet<never>,
   [KEY('autoStartSignInOf')]: setOf(AUTOSTART_SIGN_IN_CASES, SIGN_IN) as MutantSet<never>,
   [KEY('autoStartMayAskProbe')]: setOf(AUTOSTART_PROBE_CASES, PROBE) as MutantSet<never>,
+  [KEY('autoStartActOf')]: setOf(AUTOSTART_ACT_CASES, ACT) as MutantSet<never>,
+  [KEY('autoStartIntentOf')]: setOf(AUTOSTART_INTENT_CASES, INTENT) as MutantSet<never>,
+  [KEY('autoStartItemOf')]: setOf(AUTOSTART_ITEM_CASES, ITEM) as MutantSet<never>,
 };

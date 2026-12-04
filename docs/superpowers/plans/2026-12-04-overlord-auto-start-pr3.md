@@ -332,4 +332,25 @@ for every changed `server/src` and `shared` file.
 
 ## Deviations found
 
-None yet. Numbers are issued at the go and defined here in the commit that first names each.
+Issued at the go (call 3336), one per departure above, in its order. Every open choice was ruled (a).
+
+- **D-9340** (slug `autostart-decide-twice`): the pass acts only on a second decision made inside the record's own transaction,
+  over the counts it just recorded (`overlordAutoStart.ts#autoStartActOf`): a stop, a wait or a spent recovery ceiling that the
+  pass's own fold set answers `none`, so an act the first verdict asked for is not run (review 4897 A1's fix, for every act).
+- **D-9341** (slug `autostart-intent-before-act`): the act's intent is written in that same transaction before the act
+  (`overlordAutoStart.ts#autoStartIntentOf`): a start or rebind names the new body's id as the lane's `attemptId`, and a restart or
+  rebind appends its time to the recoveries, so an act that dies half way still counts toward the six (open choice 6).
+- **D-9342** (slug `autostart-go-live-consent-outcome`): a new attempt outcome, `consent-off`, for a lane attempt that go-live
+  refuses because the consent is no longer `on`; it appends no widening record, owes its stop, and counts nowhere (open choices 1
+  and 2).
+- **D-9343** (slug `autostart-lift-clears-lists`): Retire and the switch off clear the lane's stop, count, wait and both 24-hour
+  lists, in the consent write's own transaction (or Retire's own when it writes no consent row), where Try again fences them by its
+  consumed time (open choice 3).
+- **D-9344** (slug `autostart-failed-item-column`): the one `failed` item's id lives in a new column of the lane's row (migration
+  160, positional), raised in the transaction that stores a stop and settled in the one that finds no stop stored with an item open
+  (`overlordAutoStart.ts#autoStartItemOf`): the lane's own go-live lifting a `third`, a consumed Try again, or the lift (open
+  choice 4).
+- **D-9345** (slug `autostart-readiness-cause-at-serve`): the readiness wire reads the lane's cause from the lane's row when it
+  is served; no copy is stored (open choice 5).
+- **D-9346** (slug `autostart-repair-by-retire`): the operator's repair for a damaged lane row is Retire or the switch off, whose
+  lift rewrites the row's count columns whole (open choice 7).

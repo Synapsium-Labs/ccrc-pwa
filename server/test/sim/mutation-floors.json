@@ -531,5 +531,8 @@
   "server/src/coord/overlordAutoStart.ts#autoStartNextTryOf": 1,
   "server/src/coord/overlordAutoStart.ts#autoStartRecordOf": 1,
   "server/src/coord/overlordAutoStart.ts#autoStartSignInOf": 1,
-  "server/src/coord/overlordAutoStart.ts#autoStartMayAskProbe": 1
+  "server/src/coord/overlordAutoStart.ts#autoStartMayAskProbe": 1,
+  "server/src/coord/overlordAutoStart.ts#autoStartActOf": 1,
+  "server/src/coord/overlordAutoStart.ts#autoStartIntentOf": 1,
+  "server/src/coord/overlordAutoStart.ts#autoStartItemOf": 1
 }
