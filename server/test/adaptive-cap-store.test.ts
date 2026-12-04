@@ -33,7 +33,7 @@ describe('adaptive_cap_state: the one row, its reader and its one writer', () =>
     expect(s.db.prepare('SELECT count(*) AS n FROM adaptive_cap_state').get()).toEqual({ n: 1 });
   });
 
-  it('a value its writer never writes reads unreadable, never a row: an unknown move word, an unknown signal, a count below 1', () => {
+  it('a value its writer never writes reads unreadable, never a row: an unknown move word, an unknown signal, a negative time, a time that is not a number', () => {
     for (const bad of [
       "UPDATE adaptive_cap_state SET move = 'sideways'",
       "UPDATE adaptive_cap_state SET signals = 'memory,load-average'",
