@@ -323,6 +323,9 @@ export const FETCH_URL_CASES: { name: string; run: (m: FetchModule) => void }[] 
       `https://${KEY_ID.slice(0, 10)}­${KEY_ID.slice(10)}.example.com/`, `https://reader@%41${rest}.example.com:443/a`]) {
       expect(m.fetchUrlVerdict(u, UPPER_MASK), u).toEqual({ verdict: 'fetch-refused', reason: 'secret' });
     }
+    // A whole-run matcher needs the decoded, case-preserving host on its own, not embedded in the decoded raw URL.
+    const hostMask = { ...URL_FACTS, maskChanges: (t: string) => t === `${KEY_ID}.example.com` };
+    expect(m.fetchUrlVerdict(`https://%41${rest}.example.com/a`, hostMask)).toEqual({ verdict: 'fetch-refused', reason: 'secret' });
     for (const u of ['https://Example.COM/', 'https://GitHub.com/', 'https://AKIA.example.com/', 'https://SG.example.com/']) {
       expect(m.fetchUrlVerdict(u, UPPER_MASK), u).toMatchObject({ verdict: 'ok' });
     }

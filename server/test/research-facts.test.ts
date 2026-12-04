@@ -2,11 +2,17 @@
 // D-9353): the research checks' facts, measured from fixture sources. A source that throws makes its whole list unmeasured, never
 // a partial list that looks complete. Neutral names only.
 import { homedir, hostname, userInfo } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { SecretMasker } from '../src/accounts/mask.js';
+import { openCoordDb } from '../src/coord/db.js';
+import { mkTmp, removeTmpFixturesEachTest } from './tmpHelpers.js';
 import {
   consoleHostsOf, fleetNamesOf, programmeSlugsOf, researchFactsOf, serverResearchSourcesOf, type ResearchFactSources,
 } from '../src/coord/researchFacts.js';
 import { researchQuestionVerdict } from '../src/coord/researchQuestion.js';
+
+removeTmpFixturesEachTest();
 
 const SOURCES: ResearchFactSources = {
   listing: () => ({ sessions: [{
@@ -130,6 +136,32 @@ describe('serverResearchSourcesOf: the composition root\'s reads, as the facts\'
     expect(s.maskText(plain)).toBe(plain);
     expect(f.maskChanges(plain)).toBe(false);
   });
+  it('masks a whole registered secret before the egress profile can leave its short tail', () => {
+    const db = openCoordDb(path.join(mkTmp('ccrc-research-mask-'), 'coord.db'));
+    const masker = new SecretMasker({ db, token: () => 'a'.repeat(64) });
+    const tail = '7Ui9Op1As2Df4Gh6Jk8Lz0X';
+    const secret = `Az7By6Cx5Dw4Ev3Fu2Gt1Hs0Jr9Kq8Lp7Mn6Po5Qi/${tail}`;
+    try {
+      expect(masker.ingestSecret('fixture-slot', secret)).toBe('masked');
+      const sources = serverResearchSourcesOf({
+        listing: SOURCES.listing, coord: () => undefined, accounts: SOURCES.accounts,
+        console: () => ({ origin: '', rpId: '' }), nameList: SOURCES.nameList, maskText: (text) => masker.maskText(text),
+      });
+      expect(researchFactsOf(sources).maskChanges(secret)).toBe(true);
+      expect(sources.maskText(secret)).not.toContain(tail);
+      expect(sources.maskText(secret)).not.toContain(secret.split('/')[0]);
+
+      // Conversely, masking a registered run must not erase the egress cue for another value.
+      const marker = 'Az7By6Cx5Dw4Ev3Fu2Gt1/Authorization';
+      expect(masker.ingestSecret('fixture-header', marker)).toBe('masked');
+      const header = `${marker}: opaque-header-unit`;
+      expect(sources.maskText(header)).not.toContain('opaque-header-unit');
+    } finally {
+      masker.close();
+      db.close();
+    }
+  });
+
   it('the reads it was handed are the ones it answers', () => {
     const s = reads({ origin: '', rpId: '' });
     expect(s.accounts()).toEqual(['lanealpha']);

@@ -142,6 +142,26 @@ key uses that same number. Slot 159 remains provisional; this round changed the 
 The initial `mail-routes.test.ts` claim was taken after its edit, not before. A shell text edit to the private session memory
 index also occurred outside the repository. Both slips were reported in the initial handoff.
 
+## Fix round 3 — seed spellings, masker order and the egress row
+
+- **Seed storage fails closed.** A seed that does not parse, does not decode, or still contains escapes after decoding is stored
+  as one mask. The URL check and the stored copy both inspect the decoded original as well as the parsed spellings: path
+  normalization can remove a segment, and form-encoded queries can spell spaces with `+`. For a parsed seed, storage also uses
+  the URL check's userinfo and credential-parameter predicates. This covers authorities without `://` and credential parameter
+  names written with escapes. None of these checks resolve a name or call the address half.
+- **Credentials are masked first.** The registered-secret masker reads the original. If the egress profile also matches the
+  original, store one mask for the whole field: either rewrite could otherwise destroy a boundary needed by the other. The
+  same masker still supplies the refusal check and the stored copy.
+- **The shadow verdict owns the egress-row decision.** A passing ask supplies no egress row, a refused check supplies a counted
+  row, and a throttled ask supplies a row marked throttled without adding to the count. The route passes the decision through
+  to the existing atomic write. The answer remains `research-shadow` with the question ID only.
+
+The red-first run found 17 failing cases (11 stored seed spellings, one masker-order case, five missing verdict fields).
+The review's swapped-order control left a registered fixture secret's tail in clear text and failed; a plain credential-first
+composition without the overlap check also failed, leaving a header value. Both controls were restored. The scoped test-box
+run passed 104 tests across five files. All four selected research mutation sets passed, including the control that omits the
+throttled egress row. The whole suite was not run.
+
 ## Gaps and residuals, and what PRs 4 to 6 inherit
 
 - **The facts reader's gaps (D-9353):** the git remotes' owners and repositories and the fleet box's own host name are not held

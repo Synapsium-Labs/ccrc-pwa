@@ -38,7 +38,7 @@ import { ACT_COUNTER_HEADER, ACT_GENERATION_HEADER, ACT_KEY_HEADER, OP_KEY_HEADE
 import { OVERLORD_RESEARCH_LANE } from '../../shared/lane-arm.js';
 import { EGRESS_THROTTLE } from '../../shared/research.js';
 import { REFUSAL_STATUS } from '../../shared/refusal.js';
-import { PRIVATE, QUESTION, QUESTION_FACTS, SECRET } from './researchCases.js';
+import { KEY_ID, PRIVATE, QUESTION, QUESTION_FACTS, SECRET } from './researchCases.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
 const NOW = 1_800_000_000_000;
@@ -336,6 +336,7 @@ describe('the research ask door: recorded in shadow, answered the same', () => {
 });
 
 describe('the shadow ask through the server composition', () => {
+  const encodedKey = `%41${KEY_ID.slice(1)}`;
   it.each([
     ['URL userinfo in a seed', 'https://reader:opaque-url-unit@docs.example.org/releases', 'opaque-url-unit', 'seeds'],
     ['a secret assignment in a decoded seed', 'https://docs.example.org/releases?PASSWORD%3Dopaque-decoded-unit', 'opaque-decoded-unit', 'seeds'],
@@ -358,6 +359,35 @@ describe('the shadow ask through the server composition', () => {
       ? { refused: 'seed', seed: { index: 0, reason: 'secret' } }
       : { refused: 'mask' });
     expect(JSON.stringify(recorded)).not.toContain(secret);
+  });
+
+  it.each([
+    ['a bare host', `docs.example.org/${encodedKey}`, 'bad-url'],
+    ['a path with an invalid escape', `https://docs.example.org/${encodedKey}/%E0`, 'bad-url'],
+    ['a fragment with an invalid escape', `https://docs.example.org/x#${encodedKey}%ZZ`, 'bad-url'],
+    ['a secret in a path segment removed by normalization', `https://docs.example.org/${encodedKey}/../x`, 'secret'],
+    ['a secret in a form-encoded query', 'https://docs.example.org/x?note=Bearer+opaque-bearer-unit', 'secret'],
+    ['an authority with no slash', 'https:reader:opaque-url-unit@docs.example.org/x', 'user-part'],
+    ['an authority with one slash', 'https:/reader:opaque-url-unit@docs.example.org/x', 'user-part'],
+    ['an authority with backslashes', String.raw`https:\\reader:opaque-url-unit@docs.example.org/x`, 'user-part'],
+    ['an authority with encoded userinfo', 'https:/reader%40example.org:opaque%2Durl%2Dunit@docs.example.org/x', 'user-part'],
+    ['a credential parameter with an encoded name', 'https://docs.example.org/x?s%69g=opaque-signed-unit', 'credential-param'],
+  ] as const)('records %s refused without storing any of the seed', async (_label, seed, reason) => {
+    const r = await rig({ composed: true });
+    const res = await ask(r, { ...QUESTION, seeds: [seed] });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: r.questions()[0]?.id });
+    const row = r.questions()[0]!;
+    expect(row.state).toBe('refused');
+    expect(JSON.parse(String(row.verdicts))).toMatchObject({ refused: 'seed', seed: { index: 0, reason } });
+    expect(JSON.parse(String(row.seeds))).toEqual(['[REDACTED]']);
+  });
+
+  it('does not store the seed if one decode still leaves an escape', async () => {
+    const r = await rig({ composed: true });
+    const seed = `https://docs.example.org/${encodedKey.replace('%', '%25')}`;
+    expect((await ask(r, { ...QUESTION, seeds: [seed] })).statusCode).toBe(200);
+    expect(JSON.parse(String(r.questions()[0]?.seeds))).toEqual(['[REDACTED]']);
   });
 
   it('reads programme names through the coordination store handed to buildServer', async () => {

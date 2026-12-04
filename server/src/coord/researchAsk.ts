@@ -7,7 +7,7 @@
 //
 // `researchShadowAskVerdict` decides what the ask door records and answers in shadow, and does nothing: the body's shape first
 // (a malformed body is the door's `bad-request`, recorded nowhere and counted nowhere), then the egress throttle (a throttled ask
-// is recorded `refused` with `throttled`, runs no check and counts nothing), then every check of C91 and the seeds' URL rule
+// gets a throttled refusal row, runs no check and adds nothing to the count), then every check of C91 and the seeds' URL rule
 // (`researchQuestionVerdict`). A refused check is recorded `refused` with its own word and counted as an egress refusal; a
 // passing question is recorded `recorded`. In every case the answer is `research-shadow` alone (ruling 4): a check's word is
 // never answered, so shadow is no oracle. No name is resolved (D-9351): the seeds' address half (`fetchTargetVerdict`) is not
@@ -17,7 +17,7 @@ import {
   type ResearchQuestion, type ResearchQuestionMalformed, type ResearchVerdicts,
 } from '../../../shared/research.js';
 import { EGRESS_MASK } from '../../../shared/redact.js';
-import { seedPartsMaskChanges } from './researchFetchTarget.js';
+import { seedNeedsMask } from './researchFetchTarget.js';
 import { questionOf, researchQuestionVerdict, type QuestionFacts } from './researchQuestion.js';
 
 /** Why a move is refused, each word once: the store answers it to its caller, never a route's `error`. */
@@ -65,15 +65,15 @@ export type ShadowAskVerdict =
     /** The question with every part masked: never a part in the clear. */
     readonly question: ResearchQuestion;
     readonly verdicts: ResearchVerdicts;
-    /** Whether this is a counted refusal. A throttled ask is recorded separately and does not add to the count. */
-    readonly countsEgress: boolean;
+    /** A passing ask writes no egress row; a throttled row is written but does not add to the count. */
+    readonly egress: { readonly door: 'research'; readonly throttled: boolean } | null;
     readonly answer: typeof RESEARCH_SHADOW;
   };
 
 const masked = (q: ResearchQuestion, mask: (t: string) => string): ResearchQuestion => ({
   ask: mask(q.ask),
   fields: q.fields.map((f) => (f.options === undefined ? { name: mask(f.name), type: f.type } : { name: mask(f.name), type: f.type, options: f.options.map(mask) })),
-  seeds: q.seeds.map((raw) => seedPartsMaskChanges(raw, (text) => mask(text) !== text) ? EGRESS_MASK : mask(raw)),
+  seeds: q.seeds.map((raw) => seedNeedsMask(raw, (text) => mask(text) !== text) ? EGRESS_MASK : mask(raw)),
 });
 
 /** The shadow ask's verdict: what to record and what to answer (see the header). */
@@ -81,13 +81,15 @@ export function researchShadowAskVerdict(body: unknown, f: ShadowAskFacts): Shad
   const shape = questionOf(body);
   if (typeof shape === 'string') return { kind: 'malformed', reason: shape };
   const question = masked(shape, f.maskText);
-  const record = (state: 'recorded' | 'refused', verdicts: Omit<ResearchVerdicts, 'addresses'>, countsEgress: boolean): ShadowAskVerdict => ({
-    kind: 'record', state, question, verdicts: { ...verdicts, addresses: RESEARCH_ADDRESS_UNRESOLVED }, countsEgress, answer: RESEARCH_SHADOW,
+  const record = (state: 'recorded' | 'refused', verdicts: Omit<ResearchVerdicts, 'addresses'>): ShadowAskVerdict => ({
+    kind: 'record', state, question, verdicts: { ...verdicts, addresses: RESEARCH_ADDRESS_UNRESOLVED },
+    egress: verdicts.refused === null ? null : { door: 'research', throttled: verdicts.refused === RESEARCH_THROTTLED },
+    answer: RESEARCH_SHADOW,
   });
-  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null }, false);
+  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null });
   const v = researchQuestionVerdict(body, f.question);
   if (v.verdict === 'malformed') return { kind: 'malformed', reason: v.reason };
-  if (v.verdict === 'ok') return record('recorded', { refused: null, seed: null }, false);
-  if (v.check === 'seed') return record('refused', { refused: 'seed', seed: { index: v.seed, reason: v.reason } }, true);
-  return record('refused', { refused: v.check, seed: null }, true);
+  if (v.verdict === 'ok') return record('recorded', { refused: null, seed: null });
+  if (v.check === 'seed') return record('refused', { refused: 'seed', seed: { index: v.seed, reason: v.reason } });
+  return record('refused', { refused: v.check, seed: null });
 }

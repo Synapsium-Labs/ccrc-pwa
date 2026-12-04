@@ -128,18 +128,18 @@ export const SHADOW_ASK_CASES: { name: string; run: (m: ShadowAskModule) => void
   { name: 'researchShadowAskVerdict: a passing question is recorded, answered research-shadow, and counts nothing', run: (m) => {
     expect(m.researchShadowAskVerdict(QUESTION, facts(false))).toEqual({
       kind: 'record', state: 'recorded', question: { ask: QUESTION.ask, fields: QUESTION.fields, seeds: QUESTION.seeds },
-      verdicts: recorded, countsEgress: false, answer: RESEARCH_SHADOW,
+      verdicts: recorded, egress: null, answer: RESEARCH_SHADOW,
     });
   } },
   { name: 'researchShadowAskVerdict: a refused check is recorded refused with its word and counted, and still answered research-shadow', run: (m) => {
     const v = m.researchShadowAskVerdict({ ...QUESTION, ask: `about ${PRIVATE}` }, facts(false));
-    expect(v).toMatchObject({ kind: 'record', state: 'refused', verdicts: { refused: 'private-name', seed: null }, countsEgress: true, answer: RESEARCH_SHADOW });
+    expect(v).toMatchObject({ kind: 'record', state: 'refused', verdicts: { refused: 'private-name', seed: null }, egress: { door: 'research', throttled: false }, answer: RESEARCH_SHADOW });
     const fleet = m.researchShadowAskVerdict({ ...QUESTION, ask: 'when does project-a ship' }, facts(false));
-    expect(fleet).toMatchObject({ state: 'refused', verdicts: { refused: 'fleet-name' }, countsEgress: true, answer: RESEARCH_SHADOW });
+    expect(fleet).toMatchObject({ state: 'refused', verdicts: { refused: 'fleet-name' }, egress: { door: 'research', throttled: false }, answer: RESEARCH_SHADOW });
   } },
   { name: 'researchShadowAskVerdict: a refused seed is recorded with its index and reason, its address unresolved', run: (m) => {
     const v = m.researchShadowAskVerdict({ ...QUESTION, seeds: ['https://docs.example.org/a', 'http://docs.example.org:8080/'] }, facts(false));
-    expect(v).toMatchObject({ kind: 'record', state: 'refused', countsEgress: true, answer: RESEARCH_SHADOW });
+    expect(v).toMatchObject({ kind: 'record', state: 'refused', egress: { door: 'research', throttled: false }, answer: RESEARCH_SHADOW });
     if (v.kind !== 'record') throw new Error('a record');
     expect(v.verdicts.refused).toBe('seed');
     expect(v.verdicts.seed?.index).toBe(1);
@@ -148,7 +148,7 @@ export const SHADOW_ASK_CASES: { name: string; run: (m: ShadowAskModule) => void
   } },
   { name: 'researchShadowAskVerdict: a masked part is recorded masked, never in the clear', run: (m) => {
     const v = m.researchShadowAskVerdict({ ...QUESTION, ask: `is ${SECRET} valid` }, facts(false));
-    expect(v).toMatchObject({ kind: 'record', state: 'refused', verdicts: { refused: 'mask' }, countsEgress: true });
+    expect(v).toMatchObject({ kind: 'record', state: 'refused', verdicts: { refused: 'mask' }, egress: { door: 'research', throttled: false } });
     expect(JSON.stringify(v)).not.toContain(SECRET);
     const s = m.researchShadowAskVerdict({ ...QUESTION, seeds: [`https://docs.example.org/${SECRET}`] }, facts(false));
     expect(JSON.stringify(s)).not.toContain(SECRET);
@@ -157,10 +157,10 @@ export const SHADOW_ASK_CASES: { name: string; run: (m: ShadowAskModule) => void
   } },
   { name: 'researchShadowAskVerdict: throttled, the ask is recorded refused with throttled, counts nothing, and runs no check', run: (m) => {
     expect(m.researchShadowAskVerdict(QUESTION, facts(true))).toMatchObject({
-      kind: 'record', state: 'refused', verdicts: { refused: RESEARCH_THROTTLED, seed: null }, countsEgress: false, answer: RESEARCH_SHADOW,
+      kind: 'record', state: 'refused', verdicts: { refused: RESEARCH_THROTTLED, seed: null }, egress: { door: 'research', throttled: true }, answer: RESEARCH_SHADOW,
     });
     // A check that would refuse is not run: the word is throttled's.
-    expect(m.researchShadowAskVerdict({ ...QUESTION, ask: `about ${PRIVATE}` }, facts(true))).toMatchObject({ verdicts: { refused: RESEARCH_THROTTLED }, countsEgress: false });
+    expect(m.researchShadowAskVerdict({ ...QUESTION, ask: `about ${PRIVATE}` }, facts(true))).toMatchObject({ verdicts: { refused: RESEARCH_THROTTLED }, egress: { door: 'research', throttled: true } });
     let asked = 0;
     const counting = { ...facts(true), question: { ...QUESTION_FACTS, maskChanges: (t: string) => { asked++; return QUESTION_FACTS.maskChanges(t); } } };
     m.researchShadowAskVerdict(QUESTION, counting);

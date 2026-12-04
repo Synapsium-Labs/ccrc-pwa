@@ -12,6 +12,7 @@
 // empty lists until PR 6 builds their Settings rows (D-9352); `overlordOnly` is empty until W4.
 import { homedir, hostname, userInfo } from 'node:os';
 import type { FleetName, FleetNameKind } from '../../../shared/research.js';
+import { EGRESS_MASK } from '../../../shared/redact.js';
 import type { CoordStore } from './store.js';
 import { redactCommand } from './redact.js';
 import type { ResearchNameListState } from './researchFetchTarget.js';
@@ -110,8 +111,13 @@ export function serverResearchSourcesOf(r: ServerResearchReads): ResearchFactSou
       return { origin: c.origin === '' ? null : c.origin, rpId: c.rpId === '' ? null : c.rpId };
     },
     nameList: r.nameList,
-    // Match egress shapes against the original text so credential replacement cannot hide their boundaries.
-    maskText: (text) => r.maskText(redactCommand(text)),
+    maskText: (text) => {
+      // Fingerprints need the original text. If both maskers match it, drop the whole field: either rewrite could
+      // remove the other rule's boundary and leave part of a secret behind.
+      const credentialMasked = r.maskText(text);
+      if (credentialMasked !== text && redactCommand(text) !== text) return EGRESS_MASK;
+      return redactCommand(credentialMasked);
+    },
   };
 }
 

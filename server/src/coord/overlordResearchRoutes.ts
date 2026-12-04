@@ -23,7 +23,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { refuseRoute } from '../refuse.js';
 import { OP_KEY_HEADER, OP_KEY_SHAPE } from '../../../shared/continuity-door.js';
 import { OVERLORD_RESEARCH_LANE, laneArmGate } from '../../../shared/lane-arm.js';
-import { RESEARCH_SHADOW, RESEARCH_THROTTLED } from '../../../shared/research.js';
+import { RESEARCH_SHADOW } from '../../../shared/research.js';
 import type { OperatorModelStore } from '../operatorModel/store.js';
 import { MAIL_TOKEN_HEADER, checkMailToken, type BoxTokenHolder } from './token.js';
 import type { overlordGateRun } from './overlordGateRun.js';
@@ -103,13 +103,11 @@ export function registerOverlordResearchRoutes(app: FastifyInstance, deps: Overl
         const throttle = egressThrottleVerdict(counted.kind === 'measured' ? counted.value : 'unmeasured', now);
         const v = researchShadowAskVerdict(question, { ...deps.facts(), throttled: throttle.throttled });
         if (v.kind === 'malformed') return { kind: 'refuse', word: 'bad-request', detail: 'ask, fields and seeds', scope: 'question', outcome: 'malformed' };
-        const throttled = v.verdicts.refused === RESEARCH_THROTTLED;
         return {
           kind: 'write', scope: 'question', outcome: RESEARCH_SHADOW,
           write: (line) => {
             const wrote = store.recordResearchAsk({
-              at: now, generation, opKey, mode: 'shadow', question: v.question, verdicts: v.verdicts, state: v.state,
-              egress: v.countsEgress || throttled ? { door: 'research', throttled } : null,
+              at: now, generation, opKey, mode: 'shadow', question: v.question, verdicts: v.verdicts, state: v.state, egress: v.egress,
             }, line);
             if (!wrote.ok) {
               console.warn(`ccrc-server: the research ask door's write failed (${errWord(wrote)})`);

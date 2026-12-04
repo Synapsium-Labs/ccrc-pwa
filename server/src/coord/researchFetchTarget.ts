@@ -118,19 +118,26 @@ export const hostSpellingsOf = (raw: string, hostname: string): string[] => {
 const urlPartsOf = (raw: string) => {
   const url = new URL(raw);
   const hosts = hostSpellingsOf(raw, url.hostname);
+  // Decode the original as well: the parser can discard a path segment before we inspect its contents.
+  const decodedRaw = decodeURIComponent(strippedOf(raw));
   const decoded = [url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p));
-  return { url, hosts, decoded };
+  const formQuery = decodeURIComponent(url.search.replace(/\+/g, ' '));
+  return { url, hosts, decodedRaw, decoded, formQuery };
 };
 
-const urlPartsMaskChanges = ({ hosts, decoded }: ReturnType<typeof urlPartsOf>, maskChanges: FetchUrlFacts['maskChanges']): boolean =>
-  hosts.some((text) => maskChanges(text)) || decoded.some((text) => maskChanges(text));
+const urlPartsMaskChanges = ({ hosts, decodedRaw, decoded, formQuery }: ReturnType<typeof urlPartsOf>, maskChanges: FetchUrlFacts['maskChanges']): boolean =>
+  hosts.some((text) => maskChanges(text)) || decoded.some((text) => maskChanges(text)) || maskChanges(decodedRaw) || maskChanges(formQuery);
 
-/** Whether the masker changes a parsed spelling of this seed. The shadow writer uses the URL check's same spellings:
- * if a secret appears only after decoding, the stored copy cannot keep the raw encoding either. */
-export function seedPartsMaskChanges(raw: string, maskChanges: FetchUrlFacts['maskChanges']): boolean {
+const hasUserPart = (url: URL): boolean => url.username !== '' || url.password !== '';
+const hasCredentialParam = (url: URL): boolean => [...url.searchParams.keys()].some(credentialShaped);
+
+/** Use the URL checks' spellings and credential boundaries for storage. Never keep raw input if parsing or decoding fails,
+ * or if a decoded escape could hide a second spelling. A clear seed still passes through the raw text masker. */
+export function seedNeedsMask(raw: string, maskChanges: FetchUrlFacts['maskChanges']): boolean {
   let parts: ReturnType<typeof urlPartsOf>;
-  try { parts = urlPartsOf(raw); } catch { return false; }
-  return urlPartsMaskChanges(parts, maskChanges);
+  try { parts = urlPartsOf(raw); } catch { return true; }
+  return hasUserPart(parts.url) || hasCredentialParam(parts.url) || /%[0-9a-f]{2}/i.test(parts.decodedRaw)
+    || urlPartsMaskChanges(parts, maskChanges);
 }
 
 /** The URL half: a URL alone, before anything resolves. */
@@ -138,12 +145,11 @@ export function fetchUrlVerdict(raw: string, f: FetchUrlFacts): FetchUrlVerdict 
   if (typeof raw !== 'string' || raw.length > RESEARCH_BOUNDS.urlChars) return refuse('bad-url');
   let parts: ReturnType<typeof urlPartsOf>;
   try { parts = urlPartsOf(raw); } catch { return refuse('bad-url'); }
-  const { url, hosts, decoded } = parts;
-  const decodedRaw = decodedRawOf(raw);
+  const { url, hosts, decodedRaw, decoded } = parts;
   if (f.maskChanges(raw) || urlPartsMaskChanges(parts, f.maskChanges)) return refuse('secret');
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return refuse('scheme');
   if (url.port !== '' && url.port !== '80' && url.port !== '443') return refuse('port');
-  if (url.username !== '' || url.password !== '') return refuse('user-part');
+  if (hasUserPart(url)) return refuse('user-part');
   const host = fold(url.hostname);
   if (host.startsWith('[') || addressClassOf(host) !== 'unparsed') return refuse('address-literal');
   if (!wellFormedName(host)) return refuse('bad-host');
@@ -164,7 +170,7 @@ export function fetchUrlVerdict(raw: string, f: FetchUrlFacts): FetchUrlVerdict 
   if (f.fleetNames === 'unmeasured') return refuse('fleet-names-unmeasured');
   const fleetNames = f.fleetNames;
   if (texts.some((t) => fleetNameHits(t, fleetNames, f.publicRepositories).length > 0)) return refuse('fleet-name');
-  if ([...url.searchParams.keys()].some(credentialShaped)) return refuse('credential-param');
+  if (hasCredentialParam(url)) return refuse('credential-param');
   return { verdict: 'ok', url: url.href, host };
 }
 

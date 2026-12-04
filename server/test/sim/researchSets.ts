@@ -128,7 +128,7 @@ export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
   { id: 'RA-FT-3 the mask over the raw URL alone', old: 'f.maskChanges(raw) || urlPartsMaskChanges(parts, f.maskChanges)', new: 'f.maskChanges(raw)' },
   { id: 'RA-FT-4 no scheme rule', ...drop("  if (url.protocol !== 'http:' && url.protocol !== 'https:') return refuse('scheme');") },
   { id: 'RA-FT-5 no port rule', ...drop("  if (url.port !== '' && url.port !== '80' && url.port !== '443') return refuse('port');") },
-  { id: 'RA-FT-6 no user part rule', ...drop("  if (url.username !== '' || url.password !== '') return refuse('user-part');") },
+  { id: 'RA-FT-6 no user part rule', ...drop("  if (hasUserPart(url)) return refuse('user-part');") },
   { id: 'RA-FT-7 no address literal rule', ...drop("  if (host.startsWith('[') || addressClassOf(host) !== 'unparsed') return refuse('address-literal');") },
   { id: 'RA-FT-8 a bracketed literal read as a name', old: "  if (host.startsWith('[') || addressClassOf(host)", new: '  if (addressClassOf(host)' },
   { id: 'RA-FT-9 no well-formed name rule', ...drop("  if (!wellFormedName(host)) return refuse('bad-host');") },
@@ -141,7 +141,7 @@ export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
   { id: 'RA-FT-16 an unreadable list passes', ...drop("  if (egress === 'unreadable') return refuse('private-names-unreadable');") },
   { id: 'RA-FT-17 the names checks skip the decoded parts', old: '...hosts, ...decoded, raw, decodedRaw];', new: '...hosts, raw];' },
   { id: 'RA-FT-18 no fleet names', ...drop("  if (texts.some((t) => fleetNameHits(t, fleetNames, f.publicRepositories).length > 0)) return refuse('fleet-name');") },
-  { id: 'RA-FT-19 no credential parameters', ...drop("  if ([...url.searchParams.keys()].some(credentialShaped)) return refuse('credential-param');") },
+  { id: 'RA-FT-19 no credential parameters', ...drop("  if (hasCredentialParam(url)) return refuse('credential-param');") },
   { id: 'RA-FT-20 credential names case-sensitive', old: '  const k = key.toLowerCase();', new: '  const k = key;' },
   { id: 'RA-FT-21 no signed-link prefixes', old: ' || RESEARCH_CREDENTIAL_PARAM_PREFIXES.some((p) => k.startsWith(p))', new: '' },
   { id: 'RA-FT-22 a suffix matched without its dot', old: '(host === name || host.endsWith(`.${name}`))', new: '(host === name || host.endsWith(name))' },
@@ -326,16 +326,18 @@ export const MOVE_SET = setOver<MoveModule>(RA, MOVE_CASES, [
 ]);
 
 export const SHADOW_ASK_SET = setOver<ShadowAskModule>(RA, SHADOW_ASK_CASES, [
-  { id: 'RA-ASK-1 the check\'s word answered', old: 'countsEgress, answer: RESEARCH_SHADOW,', new: 'countsEgress, answer: (verdicts.refused ?? RESEARCH_SHADOW) as typeof RESEARCH_SHADOW,' },
-  { id: 'RA-ASK-2 a refused check recorded as recorded', old: "  return record('refused', { refused: v.check, seed: null }, true);", new: "  return record('recorded', { refused: v.check, seed: null }, true);" },
-  { id: 'RA-ASK-3 the throttle skipped', ...drop("  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null }, false);") },
-  { id: 'RA-ASK-4 a throttled ask counted', old: '{ refused: RESEARCH_THROTTLED, seed: null }, false);', new: '{ refused: RESEARCH_THROTTLED, seed: null }, true);' },
+  { id: 'RA-ASK-1 the check\'s word answered', old: '    answer: RESEARCH_SHADOW,', new: '    answer: (verdicts.refused ?? RESEARCH_SHADOW) as typeof RESEARCH_SHADOW,' },
+  { id: 'RA-ASK-2 a refused check recorded as recorded', old: "  return record('refused', { refused: v.check, seed: null });", new: "  return record('recorded', { refused: v.check, seed: null });" },
+  { id: 'RA-ASK-3 the throttle skipped', ...drop("  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null });") },
+  { id: 'RA-ASK-4 a throttled ask counted', old: 'throttled: verdicts.refused === RESEARCH_THROTTLED', new: 'throttled: false' },
   { id: 'RA-ASK-5 a malformed body recorded', ...drop("  if (typeof shape === 'string') return { kind: 'malformed', reason: shape };") },
   { id: 'RA-ASK-6 the question recorded unmasked', old: '  const question = masked(shape, f.maskText);', new: '  const question = shape;' },
-  { id: 'RA-ASK-7 a refused check not counted', old: "  return record('refused', { refused: v.check, seed: null }, true);", new: "  return record('refused', { refused: v.check, seed: null }, false);" },
-  { id: 'RA-ASK-8 the refused seed\'s index lost', old: "seed: { index: v.seed, reason: v.reason } }, true);", new: 'seed: null }, true);' },
-  { id: 'RA-ASK-9 the checks run before the throttle', old: "  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null }, false);\n  const v = researchQuestionVerdict(body, f.question);\n",
-    new: "  const v = researchQuestionVerdict(body, f.question);\n  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null }, false);\n" },
+  { id: 'RA-ASK-7 a refused check not counted', old: 'egress: verdicts.refused === null ? null', new: "egress: verdicts.refused === null || verdicts.refused === 'private-name' ? null" },
+  { id: 'RA-ASK-8 the refused seed\'s index lost', old: "seed: { index: v.seed, reason: v.reason } });", new: 'seed: null });' },
+  { id: 'RA-ASK-9 the checks run before the throttle', old: "  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null });\n  const v = researchQuestionVerdict(body, f.question);\n",
+    new: "  const v = researchQuestionVerdict(body, f.question);\n  if (f.throttled) return record('refused', { refused: RESEARCH_THROTTLED, seed: null });\n" },
+  { id: 'RA-ASK-10 a throttled ask writes no egress row', old: 'egress: verdicts.refused === null ? null',
+    new: 'egress: verdicts.refused === null || verdicts.refused === RESEARCH_THROTTLED ? null' },
 ]);
 
 const RT = 'server/src/coord/researchRetention.ts';
