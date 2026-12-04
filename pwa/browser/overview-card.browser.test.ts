@@ -470,7 +470,7 @@ describe('the column across visits, the pane and the reader (from the rail file,
 // Wave H (tasks H2 to H4, spec §2.7), what jsdom cannot hold, in both skins at 1440 (the column) and 1100 (the float; fix
 // round 1, review 4681 F2: the sheet at 390 is `overview-phone.browser.test.ts`'s): the fold by a real click and real keys,
 // kept across a reload and on the next session; the chat's width unmoved by a section's fold; the chevron by the pointer the
-// page has (a touch screen through the harness's own touch context); four rows, then See all; a hairline above every
+// page has (a touch screen through the harness's own touch context); a window of rows, then See all; a hairline above every
 // section but the first; and (the review's split vote) a long column card whose hidden descriptions add no scroll height
 // round it.
 describe('the sections fold from their headings (wave H)', () => {
@@ -578,16 +578,20 @@ describe('the sections fold from their headings (wave H)', () => {
       }
     }, 60_000);
 
-    it(`${skin} at ${at}: a list shows four rows, then See all draws every one and Show fewer four again`, async () => {
+    // Desktop polish wave 231 (spec §2.8): the Tasks list follows the work. Task 1 of 30 runs, so its window is tasks 1 to 6
+    // and one "…" row for the 24 after them; See all draws every task, and Show fewer the window again.
+    it(`${skin} at ${at}: Tasks shows its window round the running task, then See all draws every one and Show fewer the window again`, async () => {
       const { ctx, page, errors } = await openSession({ skin, theme: PHOSPHOR, width: at }, TALL);
       try {
         await openCard(page);
-        const tasks = () => page.evaluate(() => document.querySelectorAll('#overview .insp-tasks > li').length);
-        expect(await tasks()).toBe(4);
+        const tasks = () => page.evaluate(() => [...document.querySelectorAll('#overview .insp-tasks > li')]
+          .map((li) => (li.classList.contains('insp-task-gap') ? li.getAttribute('title') : 'task')));
+        const window = ['task', 'task', 'task', 'task', 'task', 'task', '24 more tasks'];
+        expect(await tasks()).toEqual(window);
         await page.locator('#overview .insp-more', { hasText: 'See all' }).click();
-        expect(await tasks()).toBe(30);
+        expect(await tasks()).toEqual(Array.from({ length: 30 }, () => 'task'));
         await page.locator('#overview .insp-more', { hasText: 'Show fewer' }).click();
-        expect(await tasks()).toBe(4);
+        expect(await tasks()).toEqual(window);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();
