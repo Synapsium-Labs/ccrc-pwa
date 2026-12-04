@@ -22,6 +22,7 @@ import {
   DOCS_SETTINGS_UNAVAILABLE, docsSettingsFromStored, docsSettingsMaskRefusal, docsSettingsUnreadableBody, parseDocsSettingsPut,
   type DocsSettings, type DocsSettingsResponse, type DocsSettingsStoreWrite, type DocsSettingsStored,
 } from '../../../shared/docsTracker.js';
+import { DOCS_PROGRAMME_FACTS_UNAVAILABLE } from '../../../shared/docs.js';
 import { committedPinOf } from '../../../shared/docComments.js';
 import type { AccountGate } from '../accounts/gate.js';
 import type { DocsPinnedRead, DocsPinnedReadWord } from '../coord/docCommentsPorts.js';
@@ -61,7 +62,7 @@ import {
 import type {
   DocsFetchRun, DocsFetcher, DocsFolderFrameRead, DocsFolderId, DocsFolderListRead, DocsFolderPrepareRead, DocsFolderReader,
   DocsFolderRegistry, DocsFolderShowRead, DocsFolderTreeRead, DocsIndexRead, DocsLogRead, DocsRangeFrameRead,
-  DocsRangePrepareRead, DocsReader, DocsShowRead, DocsSourceId, DocsTreeRead,
+  DocsProgrammeFacts, DocsRangePrepareRead, DocsReader, DocsShowRead, DocsSourceId, DocsTreeRead,
 } from './ports.js';
 
 /** One value per fleet node (section 3.12). `primary` is the node every request reads: the API carries no node key,
@@ -91,7 +92,12 @@ export interface DocsComposition {
   folderRegistries: DocsNodes<DocsFolderRegistry>;
   /** Console-wide settings are not a fleet-node read. */
   settings: DocsSettingsPorts;
+  /** The programme read's facts (W96): the coordination store's answer, or `unavailable` with no store. */
+  programmeFacts: DocsProgrammeFacts;
 }
+
+/** The facts port with no coordination store wired: every slug answers `unavailable` (design 2026-12-03 section 5.5). */
+const DOCS_PROGRAMME_FACTS_NONE: DocsProgrammeFacts = { read: () => DOCS_PROGRAMME_FACTS_UNAVAILABLE };
 
 /** `nowMs`: the clock (default `Date.now`). `readLane`: builds the read lane (default `docsReadLane`); only the
  *  latency test's control passes one, a pass-through lane (refinement (s)). */
@@ -99,6 +105,8 @@ export interface DocsComposeOptions {
   nowMs?: () => number;
   readLane?: () => DocsReadLane;
   settings?: DocsSettingsPorts;
+  /** The programme read's facts (W96); absent, the read answers every slug's facts `unavailable`. */
+  programmeFacts?: DocsProgrammeFacts;
 }
 
 /** A single-node map under `DOCS_PRIMARY_NODE`. */
@@ -119,6 +127,7 @@ export function composeDocs(source: CcdDocsDeps, opts: DocsComposeOptions = {}):
     folderReaders: primaryOnly(ccdDocsFolderReader(source)),
     folderRegistries: primaryOnly(ccdDocsFolderRegistry(source)),
     settings: opts.settings ?? DOCS_SETTINGS_UNAVAILABLE,
+    programmeFacts: opts.programmeFacts ?? DOCS_PROGRAMME_FACTS_NONE,
     lanes: primaryOnly<DocsNodeLanes>({
       read: (opts.readLane ?? docsReadLane)(),
       fetch: docsFetchLane(),

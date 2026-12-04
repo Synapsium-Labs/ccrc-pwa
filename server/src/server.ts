@@ -2622,6 +2622,7 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
       read: () => docsCoord.readDocsSettings(),
       write: (...args) => docsCoord.writeDocsSettings(...args),
     },
+    programmeFacts: docsCoord == null ? undefined : { read: (slug) => docsCoord.programmeDocFacts(slug) },
   });
   // The artifact tier's own instance (X5 A1.3, A3.3), built here because its content door reads bytes through the docs composition
   // above (`artifactBytes` over its readers and lanes, the console's own read path). It is handed out as the `artifactServer`

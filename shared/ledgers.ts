@@ -580,6 +580,11 @@ export function isProgramSlug(s: unknown): s is string {
   return shaped.ok && shaped.slug === s;
 }
 
+/** The programme template's name: `docs/superpowers/programs/TEMPLATE.md` is the template a new ledger is copied from, not a
+ *  programme. `isProgramSlug` admits it, so a reader that must tell a programme from the template asks this too (the Docs
+ *  reader's programme read refuses it `bad-programme`). */
+export const PROGRAMME_TEMPLATE_SLUG = 'TEMPLATE';
+
 const SLOT_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** A secret slot's name, safe to build a path from. */
 export function isSlotSlug(s: string): boolean {
