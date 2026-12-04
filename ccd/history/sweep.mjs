@@ -420,6 +420,35 @@ export function readRegPresence(path) {
   return p.state === 'value' ? { state: 'value', value: p.value.trim() } : p;
 }
 
+// ── THE RESEARCH SKIP (Overlord W2r PR 2, C93; a change to this sweep made under the overlord programme's call 3234) ──────
+// A research body's transcript holds every web page it read, verbatim, and is never the Overlord's to read, so the store
+// never takes one in. Two keys, either alone skips: the registry's `.project` reading the research project (asked at the
+// drain, and at the registry and spool-hint sources ingest wants a uuid from), and the transcript directory's slug naming
+// the research project's directory under ccd's projects or worktrees root (asked at the walk, which every discovery goes
+// through). A purged row still leaves the slug; a body working elsewhere still reads its project.
+/** A hand copy of `shared/research.ts`'s RESEARCH_PROJECT, which this file cannot import; history-sweep-research.test.ts
+ *  holds the two equal. */
+export const RESEARCH_PROJECT = 'overlord-research';
+/** THE ONE DECIDER of the research skip. Pure. `project` is a registry Presence, `slug` a transcript directory's name and
+ *  `roots` the research roots as slugs (`researchRootsOf`): the project's directory under a root, or a path inside it. */
+export function researchSkipOf({ project = null, slug = null, roots = [] }) {
+  if (project !== null && project.state === 'value' && project.value === RESEARCH_PROJECT) return true;
+  const base = (r) => `${r}-${RESEARCH_PROJECT}`;
+  return slug !== null && roots.some((r) => slug === base(r) || slug.startsWith(`${base(r)}-`));
+}
+/** ccd's projects and worktrees roots below a user home (`PROJECTS_ROOT`, `WORKTREES_ROOT`), each spelled and resolved, as
+ *  Claude Code names a working directory's transcript directory: every byte not a letter or digit is `-`. */
+function researchRootsOf(userHome) {
+  const out = new Set();
+  for (const d of ['projects', 'worktrees']) {
+    out.add(join(userHome, d).replace(/[^A-Za-z0-9]/g, '-'));
+    try { out.add(realpathSync(join(userHome, d)).replace(/[^A-Za-z0-9]/g, '-')); } catch { /* unmade: its spelling alone */ }
+  }
+  return [...out];
+}
+/** Whether the registry reads `id`'s project as the research project. */
+const researchId = (home, id) => researchSkipOf({ project: readRegPresence(`${historyPaths(home).reg}/${id}.project`) });
+
 /** The four facts a drain decides from: `$REG/<id>.uuid`, `.generation`, `.project` and `.workdir`. */
 export function readObservation(home, id, nowMs) {
   const reg = historyPaths(home).reg;
@@ -885,6 +914,7 @@ export function drainFile(db, c, name, obs, text) {
         if (!Buffer.from(prior.get(key).payload_sha).equals(sha)) bump(db, 'receipt_collision');
         continue;   // a duplicate is a no-op: its effects were applied when its receipt was
       }
+      if (researchSkipOf({ project: obsForLine(obs, v.rec).project })) { bump(db, 'research_skipped'); continue; }   // W2r: no effect, no hint
       recs.push(...applyEventLine(db, c, { key, rec: v.rec, recvMs, tsMs, obs: obsForLine(obs, v.rec) }));
       if (typeof v.rec.sid === 'string') hints.push(v.rec.sid);
     }
@@ -1610,7 +1640,7 @@ export function registryBackfill(db, c) {
     if (!idOk(id)) continue;
     const nowMs = c.now();
     const obs = readObservation(c.home, id, nowMs);
-    if (obs.uuid.state !== 'value' || !UUID_RE.test(obs.uuid.value)) continue;
+    if (obs.uuid.state !== 'value' || !UUID_RE.test(obs.uuid.value) || researchSkipOf({ project: obs.project })) continue;
     const uuid = obs.uuid.value;
     const owner = db.prepare('SELECT s.ccrc_id, s.generation FROM epochs e JOIN sessions s ON s.session_pk = e.session_pk WHERE e.cc_session_uuid = ? AND e.confirmed_ms IS NOT NULL LIMIT 1').get(uuid);
     if (owner !== undefined) {
@@ -1766,8 +1796,10 @@ function walkTranscripts(homes, take, stop = null, agents = null) {
     // through a link as it always did. An absent root is no entry (the failure table: nothing to walk, no count).
     const rootOpen = agents !== null && agentEnter(agents, home, 'root', `${home}/projects`, () => slugs) !== null;
     if (slugs === null) continue;
+    const roots = researchRootsOf(dirname(home));   // a rostered home is `<user home>/.claude*` (underClaudeGlob)
     for (const slug of slugs) {
       if (stop !== null && stop()) return false;
+      if (researchSkipOf({ slug, roots })) continue;   // W2r: neither its transcripts nor its subagents' are walked
       let names = null;
       try { names = readdirSync(`${home}/projects/${slug}`).sort(); } catch { /* an unlistable project directory: skipped */ }
       if (names !== null) {
@@ -1943,6 +1975,7 @@ function registeredUuids(home) {
   try { names = readdirSync(reg); } catch { /* no registry: no registered uuid */ }
   for (const n of names) {
     if (n.startsWith('.') || !n.endsWith('.uuid') || !idOk(n.slice(0, -'.uuid'.length))) continue;
+    if (researchId(home, n.slice(0, -'.uuid'.length))) continue;   // W2r: a research body's uuid is never wanted
     const v = readRegPresence(`${reg}/${n}`);
     if (v.state === 'value' && UUID_RE.test(v.value)) out.add(v.value);
   }
@@ -5334,7 +5367,7 @@ function hintedUuids(db, home) {
   for (const n of names) {
     if (n.startsWith('.') || !n.endsWith('.jsonl')) continue;
     const id = idOfDrainingName(n);
-    if (!idOk(id)) continue;
+    if (!idOk(id) || researchId(home, id)) continue;   // W2r: nor hinted
     for (const r of t.epochsOfId.all(id)) uuids.add(r.u);
     const reg = readRegUuid(home, id);
     if (reg !== null) uuids.add(reg);
