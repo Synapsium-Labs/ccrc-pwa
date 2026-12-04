@@ -2,8 +2,9 @@
 // `docs/superpowers/plans/2026-12-03-overlord-auto-start-pr1.md` Tasks 9 and 11). Ring L3, context C3. ONE table,
 // `overlord_autostart` (no authority value: it is not in `OVERLORD_AUTHORITY_TABLES`), its ONE row (`id = 1`), and the only
 // functions that write it: `recordLaneBoot` (the boot record and the held mark, once a boot, from `index.ts`),
-// `armLaneUnderConsentInTx` (the spent marks, with the lane's arm), `recordStartPassInTx` (the counts and the last pass, PR 2) and
-// `consumeTryAgainInTx` (a Try again consumed, PR 2, not yet called). Its reader is `overlordConsentStore.ts#autoStartRowRead`.
+// `armLaneUnderConsentInTx` (the spent marks, with the lane's arm), `recordStartPassInTx` (the counts and the last pass, PR 2),
+// `recordActIntentInTx` (the same write with the second decision, the intent and the item, PR 3) and `consumeTryAgainInTx` (a Try
+// again consumed, called under the consent key by `consumeTryAgainUnderKeyInTx`, PR 3). Its reader is `overlordConsentStore.ts#autoStartRowRead`.
 //
 // THE ARM UNDER THE CONSENT (C85, D-9293). The writer takes only the consent actor (`isConsentActor`), and reads the consent
 // again in its own transaction: the actor's record (`consentRefOf`) must be the one that reads `on` now, so a consent switched
@@ -204,8 +205,8 @@ export function liftStopsInTx(db: DatabaseSync, items: LaneItemPorts | undefined
 
 /** The operator's Try again, consumed (C86), inside the caller's transaction: the tap's time is recorded as consumed, the count, the
  *  wait and the stop restart from it (never the two lists, which the consumed time fences), and the flag is cleared through
- *  `clearTryAgainInTx` in the same transaction. Built and tested, NOT called by any production code in this PR (D-9313, slug
- *  autostart-try-again-unwired): PR 3 wires it. */
+ *  `clearTryAgainInTx` in the same transaction. Built in PR 2 unwired (D-9313); PR 3 wires it: its one caller is
+ *  `consumeTryAgainUnderKeyInTx`, which the start pass reaches through the facade under the consent key it read. */
 export function consumeTryAgainInTx(db: DatabaseSync, at: number): { readonly consumed: false } | { readonly consumed: true; readonly at: number } {
   if (!db.isTransaction) throw new Error('consumeTryAgainInTx: only inside the caller\'s tx()');
   const flag = (db.prepare('SELECT tryAgainAt FROM overlord_consent WHERE id = 1').get() as { tryAgainAt: number | null } | undefined)?.tryAgainAt ?? null;
