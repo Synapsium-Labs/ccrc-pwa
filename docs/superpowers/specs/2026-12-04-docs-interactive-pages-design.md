@@ -1,6 +1,6 @@
 # Interactive HTML pages in the Docs reader: approved libraries and page memory
 
-**Spec** · 2026-12-04 · Status: Proposed, revised after its first review · Owner: native Docs reader programme, wave 99 ·
+**Spec** · 2026-12-04 · Status: Proposed, revised after its first and second reviews · Owner: native Docs reader programme, wave 99 ·
 Linear: none · Related:
 `docs/superpowers/specs/2026-10-12-rich-docs-reader-and-shared-renderer-design.md`,
 `docs/superpowers/specs/2026-11-18-native-docs-parity-design.md`,
@@ -17,38 +17,45 @@ Linear: none · Related:
   the console against that one page, so it is there when you open the same page on your phone or on your desktop. The
   page opens in place, as today, at the same address. Nothing new is set up on the box.
 - **What stays walled.** The page still runs in the frame it runs in today. It cannot reach the console, your sessions
-  or another page's memory. Its requests cannot reach the internet: `fetch`, images, sockets and the like are refused
-  unless you confirm Load external for a host, as today, and the libraries ship with the console.
-- **A gap that is there today, stated.** Measured for this revision: a page whose scripts run can open a **peer
-  connection** (WebRTC) to a host it names and send data that way. That is true of every scripted page on the console
-  today. The browser's policy directive meant to block it is not recognised by the test browser, so nothing in this
-  design closes it. Memory adds what the page remembers to what such a page could send. Whether memory goes ahead with
-  that stated, or waits, is your choice (Q6).
+  or another page's memory. The requests the frame's policy governs (`fetch`, XHR, sockets, workers and the like) cannot
+  reach the internet, and images, scripts, styles and fonts reach only a host you confirm with Load external, as today.
+  The libraries ship with the console.
+- **A way out that is there today, stated.** Measured: a page whose scripts run can open a **peer connection**
+  (WebRTC) to a host it names and send data that way, and a host name it chooses reaches the network's name lookup. The
+  frame's policy does not govern either, and no browser setting measured closes them. That is true of every scripted
+  page on the console today, so "no data in or out" is already untrue of level 1. Memory adds what the page remembers to
+  what such a page could send. Whether memory goes ahead with that stated, or waits, is your choice (Q1).
 - **Where you control it.** A page that remembers says so under its view, with Clear. A "Pages that remember" card in
   Settings › Integrations, beside the Docs cards, lists every page that remembers something, with its size and when it
   last saved, and clears one page or all of them. A page you loaded an outside host on gets no memory on that opening.
 - **How it works, in one breath.** The four libraries (three.js, Chart.js, D3, Mermaid) are pinned files in the
   console's build, loaded only when a page names one by its public address. The page's memory is two tables in the
   server's database with one writer. The page receives its values inside the frame when it opens, and sends changes
-  over one checked port that a worker of the console's own holds, so a flood of messages never stalls the console. The
-  console, never the page, decides which page a value belongs to.
-- **What waits on you.** Six choices in "Where things stand", each with a recommendation: branch views keep their own
-  memory; a page runs its scripts only when you tap, as today; the library list as proposed; memory for the artifact
-  tier later; one narrow policy widening for three.js models, which an earlier ruling of yours said never; and memory
-  with the peer-connection gap stated, or held until a wall exists.
+  over one checked port that a worker of the console's own holds. Where the browser runs the page in a process of its
+  own, as desktop Chromium does, a flood of messages then does not stall the console (measured); where it does not, a
+  flood costs what a page stuck in a loop already costs, and your phone is unmeasured. The console, never the page,
+  decides which page a value belongs to.
+- **What waits on you.** Three questions, first under "Where things stand", each with what you get, what it costs and a
+  recommendation: whether memory goes ahead with the peer-connection way out stated, or waits (Q1); whether a page may
+  be marked to run without a tap (Q2); and whether three.js pages may load models, which needs one narrow widening of
+  the frame's policy that a decision of 2026-10-13 said never (Q3). Three more choices were technical, and the
+  coordinator decided them; they are listed under Agreed, and you may overrule any of them.
 
 ## 1. Context
 
-This section states your rulings, what exists today, what was measured for this design, and the boundaries that do not
-move.
+This section states what you decided and how it is on record, what exists today, what was measured for this design,
+and the boundaries that do not move.
 
-### 1.1 Your rulings
+### 1.1 What you decided
 
-| Date | Ruling, in your words | What it settles here |
-|---|---|---|
-| 2026-10-13 | Share and export, decision 2: "Vendoring a diagram library is rejected. If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never widened." | Its first half is superseded by the ruling of 2026-12-04 ("the approved libraries"). Its second half stands until you rule on Q5: this design widens nothing unless you say so |
-| 2026-12-03 | "I'm tired of only being able to look at .md files, I'd rather be able to look at html files with all the bells and whistles and be able to interact with them." Of three levels offered: "do 1 and 2 now, we can do 3 later" | Level 1, richer display: scripts and an approved list of well-known libraries, no data in or out. Level 2, memory: the page remembers what you did in it, kept per page. Level 3, a read-only view of fleet or programme state, is Later |
-| 2026-12-04 | The page stays walled off, gets the approved libraries and one small built-in helper, "save this value" and "read this value", stored by the console against that one page, so it follows you between phone and desktop; the page reaches nothing else; no new address for you to run | The carrier (§2), the helper (§4), the store (§6), the channel (§7); and, from "the page reaches nothing else", the outside-host rule (§5.3) |
+Your own words on record are the two sentences of 2026-12-03. On 2026-12-04 you chose option C as it was put to you;
+the wording below is that option's, as the programme coordinator's brief for this wave records it, not your words.
+
+| Date | What is on record | Where it is recorded | What it settles here |
+|---|---|---|---|
+| 2026-10-13 | Share and export, decision 2: "Vendoring a diagram library is rejected. If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never widened." | The share and export design's decision 2 | Its first half is superseded by your choice of 2026-12-04 (option C's "approved libraries"). Its second half stands until you answer Q3: this design widens nothing unless you say so |
+| 2026-12-03 | Your words: "I'm tired of only being able to look at .md files, I'd rather be able to look at html files with all the bells and whistles and be able to interact with them." Of three levels offered: "do 1 and 2 now, we can do 3 later" | Quoted word for word in the coordinator's brief | Level 1, richer display: scripts and an approved list of well-known libraries, offered as "no data in or out" (already untrue today, §1.3). Level 2, memory: the page remembers what you did in it, kept per page. Level 3, a read-only view of fleet or programme state, is Later |
+| 2026-12-04 | You chose option C, worded: the page stays walled off, gets the approved libraries and one small built-in helper, "save this value" and "read this value", stored by the console against that one page, so it follows you between phone and desktop; the page reaching nothing else; no new address for you to run | The coordinator's brief for this wave, which paraphrases the option; the programme ledger holds no entry for it | The carrier (§2), the helper (§4), the store (§6), the channel (§7); and, from the option's "the page reaching nothing else", the outside-host rule (§5.4) |
 
 ### 1.2 What exists
 
@@ -59,7 +66,9 @@ move.
 | The reader frame's store | The Markdown reader frame writes reading state over its port (`store.set`) into the console's localStorage, per device, and the value only ever returns as seed data | rich-docs spec §4.4 `store.set` row, G7 |
 | Channels | No message crosses between the walls frame and the console, either way, and the console holds no window `message` listener (§7.1 counts where this is said) | base spec §5.6.1; rich-docs §4.4, A1, A2b |
 | Docs data in `coord.db` | One console-wide Docs settings row (`docs_settings`) and the section comments (`doc_comments`); the comments' one writer is `server/src/coord/docCommentsStore.ts`, context C5 | `server/src/coord/schema.ts` entries 131 and 148 |
-| Which commit a read is on | Every committed read of a page answers `onRef`: whether its commit is contained in the ref it was served from (`contains`, `not-contained` or `unmeasured`, never a guess) | `on_ref` in `ccd/ccd`; `shared/docs.ts` (`onRef`) |
+| Which commit a read is on | Every committed read of a page answers the commit it read the page at and `onRef`: whether that commit is contained in the ref it was served from (`contains`, `not-contained` or `unmeasured`, never a guess). A draft read answers no commit | `on_ref` in `ccd/ccd`; `shared/docs.ts` (`DocsShowOk`) |
+| Which ref a view is served from | The tree read answers the full name of the ref it served, its side (local or origin) and how it got there: for the default view `default:origin-head`, `default:origin-main`, `default:origin-master`, `default:local-main` or `default:local-master`, the last two a default with no origin behind it | `shared/docs.ts` (`DocsTreeOk`'s `ref`) |
+| Where an outside folder is | Only the folder list read (`docs-folder --list`) answers a folder's registered path, and only one door passes it on, Settings' `GET /api/docs-folders/paths`; every other answer is scanned for absolute paths | `server/src/ccdargv.ts`, `server/src/docs/routes.ts`, parity spec |
 
 ### 1.3 What was measured for this design (2026-12-04)
 
@@ -120,6 +129,19 @@ egress stayed refused throughout. The approved artifacts design already names th
 network traffic under CSP, so a STUN request to a host the page names can carry data"); this design did not, and now
 does (§8, T18).
 
+The design's second review measured the rest independently, in both builds, and found no wall either: the directive
+as a real response header as well; `Permissions-Policy` denying all 75 features the engine lists, in every delivery;
+`Document-Policy`; the `credentialless` attribute; `frame-src 'none'; child-src 'none'` with the constructors frozen
+before page script (a nested `srcdoc` still sent); and a frame-removing observer, which a declarative shadow root
+defeated. Frozen constructors alone stop direct use only. It also measured how much leaves:
+
+| Leaves by this road | How much |
+|---|---|
+| Today, with no memory: the page's own text and what you do in it; the console's address (`location.ancestorOrigins`, even with no referrer); your device's network address (the packets' source) | 232 page-chosen characters per connection check's user name and 447 per relay user name; 500 connections from one page delivered 128 000 characters (about 96 KB) in about 20 s |
+| With memory, added: the seed, which holds every value kept for that page on every device, and under every version that shares its key (earlier versions on `contains`, later merged ones) | A full page's 256 KiB in about a minute, extrapolated from the rate above |
+| By name lookup (DNS): a host name the page chooses for `stun:` reaches the resolver, so data written into a name leaves even where packets to the host would be blocked | Seen in 2 of 2 runs, with every name mapped to "not found" so nothing left the test box; a refused `fetch`, a refused image, `dns-prefetch` and `preconnect` left no resolver line |
+| A data channel to the host, which could also bring data in | Unmeasured |
+
 **A flood on the port.** A walls page posting very large messages, as the review measured, with the console's end of
 the port held on the console's main thread or by a worker of the console's own that checks size before forwarding
 anything. "Longest gap" is the longest pause of a 20 ms timer on the console's main thread.
@@ -133,6 +155,13 @@ Where the browser isolates the frame, as desktop Chromium does (base spec E10, a
 keeps the console's main thread free: the work lands on the worker, which drops all 14 oversize messages and forwards
 20 small ones. Where it does not, the frame's own thread is the console's thread, and a flood costs what a busy loop
 already costs. The phone is unmeasured (§10, IP-L5).
+
+The second review reproduced the class with other figures: isolated, 4.7 s and 12.1 s on the main thread against 84 ms
+and 95 ms worker-held, and ending the worker freed the main thread at once; not isolated, 3.6 s and 18.3 s worker-held,
+and a 4.0 s gap came after the worker was ended, because there the frame's own posting runs on the shared thread. It
+also measured memory: the console's process peaked at about 2.1 GiB under a flood whether the worker or the main thread
+held the port, against 119 MiB with the port closed, and today's `parent.postMessage`, with no port and no listener,
+costs about 1.9 GiB too. So the port moves time, not memory, and the memory cost of a flood is already on `main`.
 
 **The libraries.** Files read from the public registry and CDN into scratch, sizes in bytes as served and after
 `gzip -9`.
@@ -162,11 +191,12 @@ it are the console's own: whether "Open as artifact" is enabled beside an HTML p
 | Walls sandbox | `""` static, exactly `allow-scripts` scripted | `mockup/policy.ts#MOCKUP_SANDBOX_SCRIPTED` |
 | Shell CSP | `frame-src 'none'` | `pwa/index.html` |
 | No window `message` listener in `pwa/src` | Kept: the new channel is a transferred port, never a window listener | rich-docs §4.4; `pwa/test/docs-scans.test.ts` |
-| `MOCKUP_CSP` | Unchanged. Any widening is a separate builder, and only if you choose it (Q5) | your ruling of 2026-10-13; `mockup/policy.ts` |
+| `MOCKUP_CSP` | Unchanged. Any widening is a separate builder, and only if you choose it (Q3) | the decision of 2026-10-13; `mockup/policy.ts` |
 | Run scripts is never remembered | Kept, unless you choose otherwise (Q2) | base spec §5.6.5, M5.14 |
 | The reader frame | Unchanged: its port, ops, CSP and store | rich-docs §4 |
 | The artifact tier | Unchanged | HTML artifacts spec |
-| The fleet box | No ccd verb, no grant, no fleet-side file. The one fleet read this design uses is the committed read that exists today | this brief |
+| The fleet box | No ccd verb, no grant, no fleet-side file. The fleet reads this design uses all exist today: the tree and committed reads the reader already makes, and, on an outside folder's page only, the folder list read, which the server makes for the memory doors as it does for its folder doors (§5.1) | this brief |
+| Absolute paths | Only Settings' paths door answers a folder's path. The memory doors answer none, and never the digest of one | parity spec; `server/src/docs/routes.ts` |
 
 ### 1.5 Words used here
 
@@ -183,12 +213,15 @@ it are the console's own: whether "Open as artifact" is enabled beside an HTML p
 | Port worker | The console's own worker that holds the console's end of the memory port |
 | Revision | A page's change counter: one more for every batch that lands and every clear |
 | Epoch | A page's clear counter: one more for every clear. A save made before a clear carries the old epoch and is refused |
+| Anchor | The commit a branch view's page was read at when it first kept something there. Memory is used on that branch only while the anchor is still in the branch's history |
+| Default ref | The ref the default view was served from when its page first kept something. Memory is used in the default view only while the default view is served from that same ref, from origin |
+| Way out | A route by which a scripted page sends data off the device that the frame's policy does not govern: today a peer connection, and the name lookup it makes |
 
 ## 2. The carrier
 
-This section decides where interactive pages run: in the walls frame, in the artifact tier, or both. Your ruling of
-2026-12-04 asks for no new address, and the artifact tier needs two more public names at setup, so the walls frame must
-carry the outcome on a box without them.
+This section decides where interactive pages run: in the walls frame, in the artifact tier, or both. Option C, which you
+chose on 2026-12-04, has no new address, and the artifact tier needs two more public names at setup, so the walls frame
+must carry the outcome on a box without them.
 
 ```mermaid
 flowchart LR
@@ -206,16 +239,16 @@ flowchart LR
 ```
 *Figure 1. The whole design. Libraries and values both reach the frame as part of the document it opens with. The
 only thing that leaves the frame on the port is a save, to one owner that names the page itself. Nothing in the frame
-reaches the console's routes or another page, and its requests cannot reach the network; a peer connection can (§8,
-T18).*
+reaches the console's routes or another page, and the requests its policy governs cannot reach the network; a peer
+connection, which the policy does not govern, can (§8, T18).*
 
 | Option | What it costs | What it leaves | Chosen |
 |---|---|---|---|
-| (a) The walls frame carries both levels | One port into a frame that had none (§7), two tables, and, if you choose it, one widening of the frame policy for three.js (§3.5, Q5) | Pages that need WebAssembly, dialogs, windows or more than the walls' budgets still need the artifact tier | **Chosen** |
-| (b) The artifact tier carries both | Two more public names and `ccrc expose artifacts` before anything works; a page opens in a new tab | Your ruling: no new address. A box without the tier gets nothing | Rejected |
+| (a) The walls frame carries both levels | One port into a frame that had none (§7), two tables, and, if you choose it, one widening of the frame policy for three.js (§3.5, Q3) | Pages that need WebAssembly, dialogs, windows or more than the walls' budgets still need the artifact tier | **Chosen** |
+| (b) The artifact tier carries both | Two more public names and `ccrc expose artifacts` before anything works; a page opens in a new tab | Option C, which you chose: no new address. A box without the tier gets nothing | Rejected |
 | (c) Both now | (a) plus a write door reachable from another site, keyed by a capability, beside a listener that today has four read-only routes | A second channel and a second identity rule for one feature | Rejected for now |
 
-**Memory for the artifact tier: later, on your ask.** A page opened as an artifact already runs on a real origin, so the
+**Memory for the artifact tier: later, on your ask** (decided by the coordinator; under Agreed). A page opened as an artifact already runs on a real origin, so the
 browser's own storage works there per device, shared by every artifact on the content host (HTML artifacts spec §7,
 A13). Giving it the console's store would add a write door the artifact listener answers outside the console's sign-in,
 bound to the capability, and a second identity rule. That is its own design. Nothing here blocks it: the store's
@@ -230,6 +263,8 @@ This section names the short list, how a page asks for a library, how its bytes 
 and what the frame's policy must allow for them.
 
 ### 3.1 The list
+
+The list at these versions was decided by the coordinator (under Agreed); you may overrule it.
 
 | Library | Version | Licence | Raw / gzip | Why it earns its place |
 |---|---|---|---|---|
@@ -275,7 +310,7 @@ library from the CDN. Inside the console, the pre-scan recognises the exact addr
 bytes in its place. A listed address needs no Load external tap, because nothing leaves the frame for it. Any other
 address (another version, another host, a file not in the list) is treated as today: it is an external origin that
 Load external offers, and the census says which listed version the console ships when the name matches. A page that
-then loads an outside host has no memory on that opening (§5.3).
+then loads an outside host has no memory on that opening (§5.4).
 
 A page may carry an `integrity` attribute, or an import map's `integrity` entry, for the CDN fetch outside the console;
 the authors' page gives the values. Inside, the planner checks the shipped file against its own pinned digest and
@@ -305,7 +340,7 @@ opening's memory off.*
 | Integrity | One definition per file. three.js, Chart.js and D3: a committed table of each file's SHA-256, checked by a test against the installed package bytes. Mermaid: the digests `reader-pin.test.ts` already pins for the reader library's package, which the table names rather than restates. The planner checks the loaded text against the pinned digest before writing it into the frame, as the reader's `mermaid` op checks its build |
 | Budget | Library text does not count against the page's 64-asset, 5 MiB budget. The frame's character cap, `MOCKUP_MAX_SRCDOC_CHARS`, is today derived from the page and asset limits only; wave L1 adds two terms to its derivation, never a second literal: the listed files' text, derived from the table, and the seed at its worst case (256 KiB of JSON, which `scriptJson`'s escapes can grow to at most six characters per byte). A three.js page with Mermaid and a full seed at the walls' worst case comes to about 17.5 M characters of frame text, above the 11.2 M the rich-docs lab measured; wave L1 measures render time at that worst case, and if it is over budget the cap stays and such a page answers "too large to run here", with Open as artifact where the box has it |
 | Offline | Not precached, so an install does not grow by megabytes it may never use. Today's service worker precaches every `.js` chunk its `globIgnores` does not exclude and has no runtime cache for hashed chunks (`pwa/vite.config.ts`), so wave L1 makes two changes there: the library chunks join `globIgnores`, beside `mermaid.frame-*.js`, and one runtime cache rule answers them cache first under their hashed names. A page opened once online then opens offline. Opened offline before that, the census says "This page needs three.js, which this device has not loaded yet. Open it once while online." |
-| Who updates the list | A reviewed pull request, never an automatic bump: new version, new hashes, licence notice, the browser test, and a line in the authors' page (§9). The registry is already ahead of the list (three.js 0.187.0, Mermaid 12.4.1), so a page written today against the newest release names an unlisted version: it meets today's Load external offer for the CDN, and if it is loaded, no memory on that opening (§5.3). The authors' page leads with the listed versions for that reason |
+| Who updates the list | A reviewed pull request, never an automatic bump: new version, new hashes, licence notice, the browser test, and a line in the authors' page (§9). The registry is already ahead of the list (three.js 0.187.0, Mermaid 12.4.1), so a page written today against the newest release names an unlisted version: it meets today's Load external offer for the CDN, and if it is loaded, no memory on that opening (§5.4). The authors' page leads with the listed versions for that reason |
 
 ### 3.4 Adding or replacing a library
 
@@ -324,19 +359,19 @@ Measured in §1.3. Each row is a capability a listed library uses.
 | WebGL and WebGL2 | three.js | Allowed | None |
 | Workers | None of the four needs one; pages may | `data:` workers allowed | None. `worker-src blob:` is not added: measured, it would break `data:` workers |
 | Inline module and import map | three.js, Mermaid | Allowed | None |
-| `fetch` of `data:` and `blob:` URLs | three.js's `GLTFLoader` (embedded buffers and textures) | Refused | **Only if you choose it (Q5):** `connect-src data: blob:`, only in a frame whose page loads three.js |
+| `fetch` of `data:` and `blob:` URLs | three.js's `GLTFLoader` (embedded buffers and textures) | Refused | **Only if you choose it (Q3):** `connect-src data: blob:`, only in a frame whose page loads three.js |
 | `eval`, `new Function` | D3's CSV object parsers only | Refused | None: left refused, and the authors' page says so |
 | WebAssembly | No listed library | Refused | None |
 
-**The one widening, put to you (Q5).** Your ruling of 2026-10-13 says `MOCKUP_CSP` "is never widened". Leaving the
-constant alone and widening through a second builder would honour the words and not the ruling, so this design does not
-decide it. What was measured:
+**The one widening, put to you (Q3).** The decision of 2026-10-13 says `MOCKUP_CSP` "is never widened". Leaving the
+constant alone and widening through a second builder would honour the words and not the decision, so this design does
+not decide it. What was measured, by this design and again by its second review:
 
-| `connect-src data: blob:` opens | It does not open (0 network hits, measured) |
+| `connect-src data: blob:` opens | It does not open (0 hits at the listener under both policies, measured) |
 |---|---|
-| `fetch` and XHR of a `data:` URL, and of a `blob:` URL the frame made itself: bytes the page already holds in memory | `fetch` to any host; `sendBeacon`, `EventSource`, WebSocket; prefetch, preload and `ping`; a network image; service worker registration; `window.open`; a form post; navigation and meta refresh; a `blob:` URL the console made, or a sibling frame's |
+| `fetch` and XHR of a `data:` URL, and of a `blob:` URL the frame made itself: bytes the page already holds in memory | `fetch` to any host, `no-cors` included, and XHR; `sendBeacon`, `EventSource`, WebSocket, WebTransport; `import()` and workers from `blob:`; prefetch, preload and `ping`; a network image or font; service worker registration; `window.open`; a form post; navigation and meta refresh; a `blob:` URL the console made, or a sibling frame's |
 
-It does not touch the peer-connection gap either way (§1.3). Without it, three.js scenes built in code work, and a
+It does not touch the peer-connection way out either way: that road is outside the policy (§1.3). Without it, three.js scenes built in code work, and a
 model whose buffers or textures are embedded (a `.glb`, or a `.gltf` with `data:` buffers) does not load inside the
 walls. If you choose it, it is added by a builder of its own beside `mockupCsp`, only when the planner wrote three.js
 into the page, and a test pins both: with three.js the directive is present, without it the policy is byte-identical to
@@ -361,27 +396,33 @@ await memory.save('checked', undefined);// removes the key
 | Call | Waits? | Answers |
 |---|---|---|
 | `pageMemory.read(key)` | No. The values are already in the frame when the page starts (the seed) | A fresh copy of the newest value: the page's own unanswered save if there is one, else the last value the console confirmed; or `undefined` |
-| `pageMemory.save(key, value)` | Returns a promise; the page may ignore it. `read` sees the new value at once | `{ok: true}` once the console has stored it; `{ok: false, why}` if it was refused, and then `read` returns the last confirmed value again |
+| `pageMemory.save(key, value)` | Returns a promise; the page may ignore it. `read` sees the new value at once | `{ok: true}` once the console has stored it; `{ok: false, why}` if it was refused, and then `read` returns the last confirmed value again. While the console cannot reach the server the promise waits: the change is tried again while the page is open, and the page is told only how it ends, never "refused" and then "landed after all" |
 
 `save` with `undefined` removes the key. There is no list or clear call: a page that needs a list keeps it under one
 key. That keeps the helper to the two calls you asked for.
 
 The helper exists only while the page's scripts run, after you tap Run scripts (or, if you choose Q2's "yes", on a page
 you chose to always run). The console reads the page's values for the seed only then, so a page shown with scripts off
-costs no read. An opening that has no memory (§5.3) still gets the helper: `read` answers `undefined` and `save`
+costs no read. An opening that has no memory (§5.3, §5.4) still gets the helper: `read` answers `undefined` and `save`
 answers `{ok: false, why: 'no-memory-here'}`, so a page written for memory still runs.
 
 ### 4.2 Values and limits
+
+Every limit below is defined once, in `shared/pageMemory.ts`, and the frame's helper, the port worker, the console and
+the server all read that one definition. A size is the UTF-8 byte count of the JSON text; a string's length in UTF-16
+units is never more than its UTF-8 byte count, so a cheap length check can stand in for the byte check as an upper
+bound.
 
 | Rule | Value |
 |---|---|
 | Key | A string of 1 to 200 characters with no control characters |
 | Value | What JSON can carry: a string, a finite number, `true`, `false`, `null`, an array or a plain object of those, at most 32 levels deep. Stored as its JSON text |
-| One value | At most 64 KiB as JSON, the reader store's per-value limit |
+| One value | At most 64 KiB (65 536 bytes) as JSON, the reader store's per-value limit |
+| One `save` message | Room for the largest admitted value, the longest key and the envelope: 65 536 + 200 + 512 = 66 248 UTF-16 units of text in all. A value the helper admits always fits, so no save the helper sends is ever dropped for size; it is answered |
 | One page | At most 256 KiB and 1 000 keys |
 | One project | At most 4 MiB, outside folders counted together as one |
 | The whole box | At most 64 MiB |
-| Rate | The console coalesces a page's saves: the latest value of each key within 500 ms goes in one batch. At most 10 saves a second reach the port; more are refused `too-fast` |
+| Rate | Saves are coalesced before anything counts them. The frame's helper, and the `localStorage` face through it, keeps the latest value of each key and posts what changed at most once every 500 ms, one message per changed key. The port worker refuses `too-fast` only past 1 000 messages in one 500 ms window (one per key at a page's key limit), which a page using the helper never reaches; only a page that posts on the port itself can. `memoryWire.ts` owns that verdict. The console then coalesces again into one batch per 500 ms |
 | A value that looks like a password or key | Refused `looks-secret`, as the Docs settings door refuses one: the console's answer mask would alter it on the way back, and a page has no business keeping one |
 
 **What the page is told at a limit.** `why` is one of a closed set, each with the sentence the console shows under the
@@ -393,16 +434,19 @@ page when it happens:
 | `page-full` | "This page has used all of its room (256 KB). Clear it to keep more." |
 | `project-full` | "Pages in this project have used all of their room (4 MB). Clear some under Settings › Integrations › Pages that remember." |
 | `box-full` | "Pages on this console have used all of their room. Clear some under Settings › Integrations › Pages that remember." |
-| `too-fast` | (No sentence; the page is told.) |
+| `too-fast` | (No sentence; the page is told. Only a page posting on the port itself meets it.) |
 | `looks-secret` | "This page tried to keep something that looks like a password or key. It was not kept." |
 | `changed-elsewhere` | "This page changed on another device. Reload to see it; this change was not kept." with Reload |
 | `cleared-elsewhere` | "What this page remembered was cleared. Reload to start again; this change was not kept." with Reload |
 | `not-kept-here` | "Changes are not kept on an earlier version of a page." |
-| `no-memory-here` | The sentence of §5.3 that says why this opening has no memory |
-| `not-saved` | "This page's last change was not saved. It will be tried again while the page is open." |
+| `no-memory-here` | The sentence of §5.3's table that says why this opening has no memory |
 
-The page-side limits (`value-too-large`, `page-full`, `too-fast`) are checked in the frame too, so the promise answers at
-once; the console checks them again, because the frame is not trusted.
+One state is not a refusal and is never sent to the page: while a batch waits to be tried again, the bar says "This
+page's last change is not saved yet. It is tried again while the page is open.", and leaving the page then says
+"Changes on this page were not saved."
+
+The page-side limits (`value-too-large`, `page-full`) are checked in the frame too, so the promise answers at once; the
+console checks them again, because the frame is not trusted.
 
 ### 4.3 Existing pages, unchanged
 
@@ -417,8 +461,9 @@ today, and a fourth names `localStorage` another way. Two shapes were weighed:
 
 Measured: replacing `window.localStorage` with `Object.defineProperty` inside the frame works, and a page's bare
 `localStorage` then reaches the replacement (§1.3). The replacement's `getItem`, `setItem`, `removeItem`, `clear`, `key`
-and `length` read and write the same values as the helper, as strings; `setItem` throws `QuotaExceededError` at once for
-a frame-side limit, as browsers do. `sessionStorage` is answered by a copy that lives for the visit and is never saved.
+and `length` read and write the same values as the helper, as strings, through the helper's coalescing; `setItem`
+throws `QuotaExceededError` at once only for a value or page over its size limit, as browsers do, and never for how
+often it is called, so a page that writes on every keystroke works as it does on the web. `sessionStorage` is answered by a copy that lives for the visit and is never saved.
 IndexedDB and cookies are not answered; they fail as today.
 
 ### 4.4 Outside the console
@@ -444,23 +489,28 @@ flowchart TD
   A["The console opens an HTML leaf<br/>with scripts running"] --> X{"An outside host loaded<br/>on this opening?"}
   X -- "yes" --> Z["No seed and no port"]
   X -- "no" --> B{"Project or<br/>outside folder?"}
-  B -- "outside folder" --> F["scope: folder label and path digest<br/>view: -"]
+  B -- "outside folder" --> F["scope: label and path digest,<br/>the path read by the server<br/>view: -"]
   B -- "project" --> C{"Which view?"}
-  C -- "default view" --> D["view: :default"]
-  C -- "?ref=b, the default branch's own name included" --> E["view: refs/heads/b"]
-  C -- "an earlier version, a tag or a commit" --> G{"The read's onRef<br/>for the view it was served from"}
-  G -- "contains" --> H["that view's values<br/>read only"]
-  G -- "not-contained or unmeasured" --> Z
-  E --> AN{"The view's anchor commit<br/>still on the branch?"}
-  AN -- "yes, or nothing kept yet" --> K["Page key: scope, view, section, path"]
+  C -- "default view" --> D{"Served from origin,<br/>from the row's default ref?"}
+  D -- "yes, or nothing kept yet" --> DK["view: :default"]
+  D -- "no: a local default,<br/>a changed one, or unmeasured" --> Z
+  C -- "?ref=b, the default branch's own name included" --> E{"A draft, and nothing<br/>kept on b yet?"}
+  E -- "yes" --> Z
+  E -- "no" --> AN{"The row's anchor<br/>still in b's history?"}
+  AN -- "yes, or nothing kept yet" --> BK["view: refs/heads/b"]
   AN -- "no, or unmeasured" --> Z
-  D --> K
+  C -- "an earlier version, served from view V" --> G{"onRef contains on V,<br/>and V's own check passes?"}
+  G -- "yes" --> H["V's values, read only"]
+  G -- "no, or unmeasured" --> Z
+  DK --> K["Page key: scope, view, section, path"]
+  BK --> K
   F --> K
   H --> K
 ```
 *Figure 3. How the console names a page, and when an opening gets no memory. The key is built from the route and the
-read, so a page cannot claim another page's name. No branch name can spell the default view's key, and an earlier
-version is seeded only when its commit is measured on that view's ref.*
+reads, so a page cannot claim another page's name. No branch name can spell the default view's key; the default view
+uses memory only while it is served from the same origin ref; a branch view only while its anchor is in the branch's
+history; and an earlier version takes its view's own check as well as its own `onRef`.*
 
 ### 5.1 The page key
 
@@ -470,41 +520,85 @@ version is seeded only when its commit is measured on that view's ref.*
 | View, default | `:default` | The bare-branch grammar (`DOCS_BARE_REF_RE_BODY`) never admits `:`, so no branch name can spell it. A branch called `default` is `refs/heads/default` |
 | View, branch | `refs/heads/<b>`, built from the branch the read resolved, whether it served the local branch or the origin one; never `origin/<b>` or the name as typed | One spelling per branch view. `?ref=<the default branch's own name>` is a branch view like any other (`refs/heads/main`, say), with memory separate from `:default`: a ref view can show uncommitted drafts, so it is not the reviewed page |
 | View, outside folder | `-` | An outside folder has no views |
-| Section, path | The doc section slug and the path inside it, as the route parsed them (`-` for an outside folder's section) | A page's place is the one thing every opening agrees on |
+| Section, path | The doc section slug and the path inside it, exactly as the route parsed them, for a project page and an outside folder's page alike | An outside folder has the same six sections (`folder-path` routes carry one), so `<folder>/specs/board.html` and `<folder>/plans/board.html` are two pages with two keys |
+
+**Where the folder's digest comes from: the server.** The console never holds a folder's path or its digest: only
+Settings' paths door answers a path, and every other answer is scanned for one. The memory doors' folder twins take the
+label from the route and make the folder list read themselves (`docs-folder --list`, the read the folder doors already
+make through the agent), take that label's registered path, and build the scope from it inside the server; no answer
+carries the path or the digest. That is one fleet read per folder-page call: a seed read at opening, and a write at most
+twice a second while the page saves. A label the list no longer holds is answered `no-memory-here`.
 
 ### 5.2 The cases
 
 | Case | Decision | Why |
 |---|---|---|
-| A branch view (`?ref=<branch>`) | Its own memory, separate from the default view's (open choice Q1) | A branch's copy of a page is text a session wrote and nobody reviewed. If it shared the default view's memory, a branch could read and overwrite what you kept in the reviewed page |
-| An earlier version (`at=<commit>`, or a `?ref=` naming a tag or a commit, which the reader rewrites to one) | Seeded with the values of the view it was served from only when that read's own `onRef` answered `contains`; saves refused `not-kept-here`. `not-contained` or `unmeasured`: no memory (§5.3) | A commit on no branch, or on a hostile branch, is code nobody reviewed; it must not read what the reviewed page keeps. The read already measures this, so no new fleet call is made |
-| A branch name reused | Each branch view's memory records an **anchor**: the commit the branch view was served at when its first value was kept. At a later opening the console asks the committed read it already has for that page at the anchor commit on the branch's ref, and seeds only on `contains`. A branch deleted and made again from elsewhere, or rewritten past the anchor, gets no memory, and the bar says why; Clear starts it afresh | A later workspace that takes an old branch name must not read what was kept on the earlier one |
+| A branch view (`?ref=<branch>`) | Its own memory, separate from the default view's (decided by the coordinator; under Agreed) | A branch's copy of a page is text a session wrote and nobody reviewed. If it shared the default view's memory, a branch could read and overwrite what you kept in the reviewed page |
+| An earlier version (`at=<commit>`, or a `?ref=` naming a tag or a commit, which the reader rewrites to one) | Seeded, read only, with the values of the view it was served from only when two checks pass: that read's own `onRef` answered `contains`, and the view's own check of §5.3 passes (a branch view's anchor still in the branch's history; the default view served from the row's default ref, from origin). Saves refused `not-kept-here`. Anything else: no memory | A commit on no branch, or on a hostile branch, is code nobody reviewed; it must not read what the reviewed page keeps. `?ref=ws/x&at=<a commit on a re-made ws/x>` takes the same anchor check as `?ref=ws/x` itself, so the earlier-version road is never wider than the view's |
+| A branch name reused | The branch view's anchor (§5.3): memory is used only while the anchor is in the branch's history. A branch deleted and made again from elsewhere, rebuilt from a squash or rebase merge, or rewritten past the anchor gets no memory, and the bar says why; Clear starts it afresh | A later workspace that takes an old branch name must not read what was kept on the earlier one. The check proves ancestry, not identity: a branch merged by a true merge and then made again from the default branch still holds the anchor, and reads what was kept (§8, T19) |
+| The default branch changed or local | The default view's default ref (§5.3): memory is used only while the default view is served from the same origin ref it was first kept under. A default with no origin behind it keeps nothing | The default view is the reviewed record only where origin's default branch is what it serves |
 | A folder label reused | Covered by the scope's digest (§5.1) | As above |
-| A file deleted and made again at the same path | Same key. On the default view both copies were reviewed and merged; on a branch view the anchor rule above applies | Stated as a residual (§8, T19): a page made again reads what the earlier page kept until you clear it |
-| An uncommitted draft | Shows only in a branch view, so it uses that branch's memory and anchor | Follows the view rule |
+| A file deleted and made again at the same path | Same key. On the default view both copies were reviewed and merged; on a branch view the anchor rule applies | Stated as a residual (§8, T19): a page made again reads what the earlier page kept until you clear it |
+| An uncommitted draft | Shows only in a branch view. It uses that branch's memory once the page has an anchor, set from a committed opening; a draft read answers no commit, so a draft on a page with no anchor yet keeps nothing | An anchor must name a commit at which the page exists |
 | A renamed or moved file | Its memory stays under the old path; the Settings card still lists it, to clear by hand | Git does not record a rename on the console's read path, and guessing one would move your values to a page nobody asked about |
 | A page in an outside folder | Keyed by the folder's scope; no view. The folder's own rule applies: never while sign-in is dark (parity spec §4.1) | The label is how the console names that folder |
 | A folder removed from Settings | Its pages' memory stays, listed, to clear by hand | Removing a folder does not say what you want done with your notes |
 
-The default view's seed needs no anchor read: the reader serves it committed at the default branch, the reviewed record.
-A branch view's seed costs one committed read more, on the read lane the reader already uses, only when the page has
-kept something on that branch.
+### 5.3 When an opening gets memory: the default ref and the anchor
 
-### 5.3 An outside host and memory
+The reader's default view is served from origin's default branch when the project has an origin, and otherwise from a
+local `main` or `master`; a local `git remote set-head` or a renamed default branch changes which ref that is, with no
+ccd verb. A branch name can be deleted and made again. So the page row records where its memory was first kept, and an
+opening uses that memory only while the same place still holds.
 
-Your ruling says "the page reaches nothing else". Load external is the one door today by which a page reaches a host
-you confirmed, and once a host is loaded, whatever the page holds can go to it as part of an address. So:
+| | The default view | A branch view |
+|---|---|---|
+| What the row records | `defaultRef`: the full name of the ref the default view was served from (the tree read's `ref.served`, such as `refs/remotes/origin/main`) | `anchor`: the commit the page was read at (the committed read's `commit`) |
+| Who sets it, and from what | The server, when the first value lands on the row, or the first after a clear, from the batch's `servedRef` and `servedVia`, which the console copies from its tree read. Only an origin `via` (`default:origin-head`, `default:origin-main`, `default:origin-master`) may set it | The server, when the first value lands on the row, or the first after a clear, from the batch's `servedAt`, which the console copies from its committed read of the page. A draft read answers no commit, so it can never set one, and an anchor always names a commit at which the page exists |
+| On the wire | The read answers `defaultRef`; every write carries `servedRef` and `servedVia`, and the server refuses `no-memory-here` a write whose served ref is not the row's or whose `via` is local | The read answers `anchor`; every write carries `servedAt`, which the server records only on a row with no anchor and otherwise ignores |
+| Checked, before the console seeds | Its own tree read: an origin `via`, and `ref.served` equal to `defaultRef` | One committed read of the page at the anchor through the same branch view (`?ref=<b>&at=<anchor>`), which resolves the branch as the view does (the newer of the local and the origin branch, `ref.side` saying which) and answers `onRef` against that same served ref: seed only on `contains`. The server does not re-check it; the console does not open the port unless it passed |
+| Clear | Deletes the values and keeps the row with its revision and epoch raised, and empties both `defaultRef` and `anchor`; the next value kept sets them afresh from that opening | The same |
+
+Reads it costs: the default view's check is the tree read the view already made; a branch view's is one committed read
+more, on the read lane the reader already uses, only when the page has kept something on that branch; an earlier
+version adds its view's check to its own read.
+
+**What remains.** For the default view: whatever origin's default branch holds is treated as reviewed, as the default
+view already treats it, and a fetch brings it as of the last fetch. For a branch view: the anchor proves ancestry, not
+identity, so a branch merged into the default branch by a true merge and then made again from it inherits what the
+earlier branch kept (T19).
+
+**Why an opening has no memory, and what the bar says.** The page still runs, with the helper answering `undefined` and
+`no-memory-here` (§4.1).
+
+| Why | Sentence under the page |
+|---|---|
+| An outside host is loaded | §5.4's sentence |
+| An earlier version whose commit is not on its view, or whose view's check fails | "This version of the page is not on {view}, so it does not use what the page remembers." |
+| A branch view whose anchor is no longer in the branch's history | "This page kept things on an earlier branch of this name. They are not used here." with Clear |
+| A draft on a branch where the page has kept nothing yet | "This page is not committed on this branch yet, so it does not keep what it remembers." |
+| The default view, served from a local branch with no origin | "This project's default branch is not on origin, so pages in this view do not keep what they remember." |
+| The default view, served from another ref than the one its memory was kept under | "This project's default branch changed since this page kept things. They are not used here." with Clear |
+| A check could not be measured | "Whether this page may use what it remembers could not be checked. Reload to try again." |
+| An outside folder no longer registered | "This folder is no longer in Settings, so this page does not use what it remembers." |
+
+### 5.4 An outside host and memory
+
+Option C, which you chose on 2026-12-04, was put to you with "the page reaching nothing else". Load external is the one
+door today by which a page reaches a host you confirmed, and once a host is loaded, whatever the page holds can go to it
+as part of an address. So:
 
 | Order | What happens | Sentence under the page |
 |---|---|---|
 | A page opens with an outside host already loaded on this opening (you confirmed Load external before Run scripts) | It gets no seed and no port. Its scripts run; `read` answers `undefined` and `save` answers `no-memory-here` | "This page loaded an outside host, so it does not use what it remembers on this opening." |
 | A page holding its seed asks for an outside host, and you confirm it | The frame is reloaded without the seed and without the port, then the host is loaded | The same sentence |
 
-This follows from your ruling, so it is under Agreed; the alternative (a sheet at Load external that says what the page
-remembers may go to the host, and lets both run) is under Later. It closes the confirmed-host route only: the peer
-connection of §1.3 is not a host you confirm (§8, T18).
+This follows from the option you chose, so it is under Agreed; the alternative (a sheet at Load external that says what
+the page remembers may go to the host, and lets both run) is under Later. It closes the confirmed-host route only: the
+peer connection of §1.3 reaches a host the page names, not one you confirm, so a page with memory does reach something
+else by that road (§8, T18; Q1).
 
-### 5.4 Two devices at once
+### 5.5 Two devices at once
 
 Saves are compare-and-set per key, so a stale device cannot overwrite a newer value or undo a clear (§6.3 has the
 rules). The other device learns at its next open of the page, and sooner when you return to it: when the console's
@@ -536,9 +630,11 @@ tables, so an older build that opens a newer file takes the migration rule's rea
 | Column | Type | Meaning |
 |---|---|---|
 | `scope`, `view`, `section`, `path` | TEXT | The page key (§5.1); primary key |
-| `anchor` | TEXT | A branch view's anchor commit (§5.2), or `-` |
+| `anchor` | TEXT | A branch view's anchor commit (§5.3), or empty: none yet, or the default view, or an outside folder |
+| `defaultRef` | TEXT | The default view's served ref (§5.3), or empty |
 | `revision` | INTEGER | One more for every batch that lands and every clear |
 | `epoch` | INTEGER | One more for every clear |
+| `recentBatches` | TEXT | JSON: the ids of the last 8 batches answered for this page, each with the answer it was given, so a retry of any of them is answered the same, removals included |
 | `bytes`, `keys` | INTEGER | Totals, for the limits and the list |
 | `savedAt` | INTEGER | When a value last landed |
 
@@ -550,26 +646,30 @@ tables, so an older build that opens a newer file takes the migration rule's rea
 | `value` | TEXT | The value's JSON text |
 | `bytes` | INTEGER | Its size |
 | `rev` | INTEGER | The page's revision when this value landed |
-| `batch` | TEXT | The batch that wrote it, so a retried batch is answered as landed, not as changed elsewhere |
 | `savedAt` | INTEGER | When it landed |
 | `savedBy` | TEXT | The signed-in session's id hash, as the account gate hands it to a door, or `flag-off` while sign-in is dark |
 
-A clear deletes a page's values and keeps its page row, with its revision and epoch raised, so a stale device still
-meets the raised epoch. An index on `scope` serves the project limit.
+A clear deletes a page's values and keeps its page row, with its revision and epoch raised, its `anchor`, `defaultRef`
+and `recentBatches` emptied, so a stale device still meets the raised epoch and the next value kept starts the page
+afresh (§5.3). An index on `scope` serves the project limit.
 
 ### 6.2 The routes
 
 | Door | Kind | Gate | Answers |
 |---|---|---|---|
-| `GET /api/docs-page-memory?project&view&section&path`, and its outside-folder twin | Read: one page's values with each value's `rev`, the page's revision and epoch, and its room left | Account gate, dark-allowed form (as the rank door) | `{ok, values, revision, epoch, room}`; never another page's values |
-| `PUT /api/docs-page-memory`, and its outside-folder twin | Write: one coalesced batch for one page, carrying its epoch and each key's last seen `rev` | Account gate, dark-allowed form; records `flag-off` dark | `{ok, revision, prev, results}`, one verdict per key (§6.3) |
-| `GET /api/docs-page-memory/revision` | Read: one page's revision and epoch, for the focus check | Account gate, dark-allowed form | `{ok, revision, epoch}` |
-| `GET /api/docs-page-memory/list` | Read: the list for Settings | Account gate, dark-allowed form. While dark it answers project pages only, with a count of outside-folder pages and no label or path, as the folder reads refuse dark | Per page: scope, view, section, path, number of values, bytes, last saved. Never a key or a value |
+| `GET /api/docs-page-memory?project&view&section&path`; folder twin `GET /api/docs-page-memory/folder?label&section&path` | Read: one page's values with each value's `rev`, the page's revision, epoch, `anchor` and `defaultRef`, and its room left | Account gate, dark-allowed form (as the rank door) | `{ok, values, revision, epoch, anchor, defaultRef, room}`; never another page's values |
+| `PUT /api/docs-page-memory`; folder twin `PUT /api/docs-page-memory/folder` | Write: one coalesced batch for one page, carrying its batch id, its epoch, each key's last seen `rev`, and the place it was served from (`servedRef` and `servedVia` in the default view, `servedAt` in a branch view, §5.3) | Account gate, dark-allowed form; records `flag-off` dark | `{ok, revision, prev, results}`, one verdict per key (§6.3) |
+| `GET /api/docs-page-memory/revision`; folder twin `GET /api/docs-page-memory/folder/revision` | Read: one page's revision and epoch, for the focus check | Account gate, dark-allowed form | `{ok, revision, epoch}` |
+| `GET /api/docs-page-memory/list` | Read: the list for Settings | Account gate, dark-allowed form. While dark it answers project pages only, with a count of outside-folder pages and no label or path, as the folder reads refuse dark | Per page: project or folder label, view, section, path, number of values, bytes, last saved; a folder page whose label now names another folder is marked "an earlier folder of this name". Never a key, a value, a folder's path or its digest |
 | `POST /api/docs-page-memory/clear` | Write: clear one page, one project, or everything | Account gate, dark-allowed form: a narrowing | The number of pages cleared |
+| Only if you choose Q2's "yes" (wave M3): `PUT /api/docs-page-autorun` | Write: set "always run" for one default-view page, with its digest (§6.6) | Account gate, refused while sign-in is dark: it widens what runs | `{ok}` |
+| Only with M3: `DELETE /api/docs-page-autorun` | Write: Stop for one page, or for every page | Account gate, dark-allowed form: a narrowing | The number stopped |
+| Only with M3: `GET /api/docs-page-autorun` | Read: one page's digest at opening, and the list for Settings | Account gate, dark-allowed form | Per page: project, section, path, digest, set when. Never page text |
 
 The outside-folder twins take the folder doors' own rule: never while sign-in is dark. None of the doors consults the box
-token. The census reads `pageMemoryRoutes.ts` as a lane source of its own and keeps the doors' names in a hand-kept
-`PAGE_MEMORY_DOORS`, checked against that file in both directions, as `DOC_COMMENT_READER_DOORS` is; they join the GET
+token. The census reads `pageMemoryRoutes.ts` as a lane source of its own and keeps the doors' names, the three
+always-run doors among them once M3 builds them, in a hand-kept `PAGE_MEMORY_DOORS`, checked against that file in both
+directions, as `DOC_COMMENT_READER_DOORS` is; they join the GET
 masking inventory, and neither `SESSION_ONLY` nor the lane totals.
 
 **Who can reach them.** Armed, only the signed-in console: the session cookie and, for a write, the gate's origin check.
@@ -582,24 +682,40 @@ card while dark (§6.5).
 ### 6.3 How a batch is answered
 
 The port owner coalesces the frame's saves for 500 ms into one batch: per key, the latest value, in the order of each
-key's first save. The batch carries the epoch the frame was seeded with and, per key, the `rev` the console last saw for
-it (from the seed or from its own landed saves; `0` for "absent"). `pageMemoryPolicy.ts` decides it:
+key's first save. A batch carries:
+
+- **its id**: 128 random bits from the browser's cryptographic source, written as 32 lowercase hex characters, made by
+  `memoryPort.ts` once per batch and never reused; a retry sends the same id. The server refuses a batch whose id is not
+  that shape, and `pageMemoryPolicy.ts` owns the check;
+- the epoch the frame was seeded with;
+- per key, the `rev` the console last saw for it (from the seed or from its own landed batches; `0` for "absent");
+- the place it was served from (§5.3).
+
+**One batch in flight per opening.** While a batch waits for its answer, or to be tried again, new saves gather into
+the next batch, which is sent only once the earlier one is answered, with its seen `rev`s taken from that answer. So an
+opening's own two batches never refuse each other. `pageMemoryPolicy.ts` decides each batch:
 
 | Step | Rule |
 |---|---|
 | 1. Epoch | A batch whose epoch is not the page's: every key refused `cleared-elsewhere` |
-| 2. Retried | A key whose stored row carries this batch's id: landed, answered as before |
-| 3. Seen | A key whose stored `rev` (or absence) differs from the one the batch saw: refused `changed-elsewhere` |
-| 4. Removals | Removals land first, freeing room |
-| 5. Values | The rest in order, each alone: `looks-secret`, `value-too-large`, `page-full`, `project-full`, `box-full` against the room left after the keys before it |
-| 6. Revision | If anything landed, the page's revision goes up by one, in the same transaction; the answer carries the revision before (`prev`) and after |
+| 2. Retried | A batch whose id is in the page's `recentBatches`: answered with the answer stored there, and nothing applied. This holds for removals too, since the answer is kept on the page row, not on the value's |
+| 3. Place | A batch whose served place fails the page row's check (§5.3): every key refused `no-memory-here` |
+| 4. Seen | A key whose stored `rev` (or absence) differs from the one the batch saw: refused `changed-elsewhere` |
+| 5. Removals | Removals land first, freeing room |
+| 6. Values | The rest in order, each alone: `looks-secret`, `value-too-large`, `page-full`, `project-full`, `box-full` against the room left after the keys before it |
+| 7. Record | In the same transaction: if anything landed, the page's revision goes up by one; the batch's id and answer join `recentBatches` (the oldest of more than 8 dropped); the answer carries the revision before (`prev`) and after |
 
 **Back to the page.** Every `save` call `n` whose key went in the batch gets that key's verdict: a superseded earlier
 value of the same key is answered as its key was. On a refusal, `read` falls back to the last value the console
 confirmed for that key. If `prev` is not the revision the console last knew, another device changed the page in between,
-and the bar says so. A `not-saved` batch (the server was not reached) is kept while the page is open and sent again
-unchanged, with its id, epoch and seen revisions, so a retry after a clear or a newer save elsewhere is refused, never
-applied. An offline device replaying a batch meets the same rules.
+and the bar says so.
+
+**When the server is not reached.** The batch is kept while the page is open and sent again unchanged, with its id,
+epoch, seen revisions and place, at growing intervals (1 s doubling to 30 s), and the bar says it is not saved yet
+(§4.2). The page's promises wait: they are answered once, when the batch is answered, so the page is never told
+"refused" for a save that then lands. A retry after a clear or after a newer save elsewhere is refused by step 1 or 4,
+never applied; a retry of a batch that did land, removals included, is answered as it was by step 2. An offline device
+replaying a batch meets the same rules. When the page closes with a batch unsent, it is dropped, and the bar has said so.
 
 ### 6.4 Backup and restore
 
@@ -616,13 +732,18 @@ Two places, each with its words.
 
 ```text
 This page remembers 12 things (3 KB), kept by the console for every device.   [Clear]
+Its scripts can send what this page shows and remembers to a host they name.
 ```
+
+The second line is there whenever the page's scripts run with its memory (a seed or a port), so the way out of §1.3 is
+said where you use the page, not only in the authors' page; M2 tests both lines' words. Run scripts itself has no
+confirmation today, and this design adds none.
 
 Clear asks: "Clear what this page remembers? It forgets 12 things on every device. This cannot be undone." with
 **Clear** and **Keep**. After it the page reloads empty; the page's epoch is raised, so a copy still open in another tab
-or on another device cannot write those things back (§6.3). On an earlier version: "This is an earlier version. It shows
-what the page remembers but keeps no changes." On a branch whose anchor is gone: "This page kept things on an earlier
-branch of this name. They are not used here." with Clear. With an outside host: §5.3's sentence.
+or on another device cannot write those things back (§6.3), and the next value kept sets the page's anchor or default
+ref afresh (§5.3). On an earlier version: "This is an earlier version. It shows what the page remembers but keeps no
+changes." An opening with no memory: its sentence from §5.3's table.
 
 **Settings › Integrations**, a card "Pages that remember" after the two Docs cards:
 
@@ -638,7 +759,8 @@ project-a  ·  on branch ws/board-v2  ·  specs/2026-12-01-launch-board.html  [C
 3 MB of 64 MB used. A backup restored later brings cleared pages back.
 ```
 
-With nothing kept: "No page remembers anything yet." A row's page name opens the page. Clear all asks: "Clear what every
+With nothing kept: "No page remembers anything yet." A row's page name opens the page. An outside folder's page is shown
+by its label and section, never its folder's path. Clear all asks: "Clear what every
 page remembers? Every page forgets everything, on every device. This cannot be undone." While sign-in is dark the card
 adds: "Sign-in is off, so anything that reaches this console can read and change what pages remember." and, when there
 are any, "3 pages in outside folders are listed once you sign in." The card never shows a key or a value: what a page
@@ -646,8 +768,8 @@ keeps is its own, and showing it would draw page-written text in the console.
 
 ### 6.6 If you choose "always run this page" (Q2)
 
-Built only if you choose Q2's "yes"; the recommendation is "no" (Q2, under Where things stand). The base rule this departs from is
-quoted in §7.3.
+Built only if you choose Q2's "yes"; the recommendation is "no" (Q2, under Where things stand). The base rule this
+departs from is quoted in §7.3. Every row below is something wave M3 builds.
 
 | Part | Decision |
 |---|---|
@@ -655,9 +777,13 @@ quoted in §7.3.
 | Bound to the content | The choice stores a digest of exactly what runs: SHA-256 over the page's blob id, each inlined sibling file's path and blob id, and each listed library file's digest, in the planner's order. At an opening the planner computes the same digest; on a match the page starts scripted, on any difference it opens static with "This page changed since you chose to always run it. Run scripts to run it now." |
 | Where it applies | The default view of a project only. Never a branch view, an earlier version, an outside folder, or an opening with an outside host |
 | Where you stop it | The Settings card gains a second list, "Pages that run by themselves", each row with **Stop**, cleared without opening the page, so a page that freezes the console can be switched off from Settings or from another device |
-| The phone | Isolation of the sandboxed frame on the phone is unmeasured (base spec E10; contingency `mockup-scripts-confirm`). On a device where that contingency is armed, an always-run page asks before it starts, as Run scripts would |
-| Store and door | A table `docs_page_autorun` (scope, section, path, digest, setAt, setBy), written by the same `pageMemoryStore.ts`; `PUT /api/docs-page-autorun` behind the account gate, refused while sign-in is dark (it widens what runs); Stop through the clear door, which works dark (a narrowing). The page never sees or reaches either |
+| A start that froze | M3 builds a start mark. Before it starts a page by itself, the console writes a mark on this device (the console's own storage: the page key and its digest), and clears it once the page has run 5 s with the console's main thread still answering a timer within 1 s. A mark found standing at the next opening of that page on that device means the last start by itself did not finish, the tab having frozen or been closed, so the page opens static and asks: "This page did not finish starting last time. Run scripts to try again." A tap clears the mark. So a page that freezes a device's tab freezes it once, and the next opening asks. Whether a device isolates the frame is not detected; the mark needs no detection. Deciding from the mark whether to start or ask is an L1 function beside the digest's; writing the mark and running the timer are L4 |
+| Store and doors | A table `docs_page_autorun` (scope, section, path, digest, setAt, setBy), written by the same `pageMemoryStore.ts`; the three doors of §6.2: set, refused while sign-in is dark (it widens what runs); Stop, its own door, which works dark (a narrowing); and the read. The page never sees or reaches any of them |
 | Wave | M3, after M2 (§10) |
+
+Nothing else protects a device here. On a device that does not isolate the frame (the headless test build measured;
+the phone unmeasured), a page that loops freezes the tab on its first start by itself, before the mark can help; the
+next opening then asks.
 
 ## 7. The channel
 
@@ -676,7 +802,7 @@ Counted by reading each, on `main` at `4a4a766ea8`.
 | Spec | rich-docs A1 | The base rule "stays for `MockupFrame`" |
 | Spec | rich-docs A2b, M8.10, M8.B5 | In `pwa/src/docs`: no `postMessage(`, `MessageChannel` or `.onmessage`; nowhere a window listener |
 | Spec | completion design spec, Figure 2's caption, its W6 paragraph and its Frame row | "mockups have no parent message channel"; W6 "does not reuse the reader's message channel"; the Frame row: "no MessageChannel or window-message listener" |
-| Spec | parity spec §1.3, §4.4 (the PDF frame) | No extra channel, no window listener |
+| Spec | parity spec §1.3, §4.4 (the PDF frame), §4.8 | No extra channel, no window listener; §4.8 also keeps the mockup's "no channel" |
 | Spec | HTML artifacts spec §1.3, §4.5, A11 | "Frame and console: no message channel" |
 | Spec | reader lab, reader mode, draft review specs | No port, no listener, no new channel |
 | Plan | completion plan, Global Constraints | "Mockups: … no MessageChannel/message listener"; "no … protocol parser or parent window-message listener" |
@@ -699,7 +825,8 @@ sequenceDiagram
   participant F as Walls frame
   participant S as Page memory doors
   V->>S: GET page memory for this page
-  S-->>V: values with their revs, revision, epoch, room
+  S-->>V: values with their revs, revision, epoch, anchor or default ref, room
+  V->>V: check the anchor or default ref before seeding
   V->>F: srcdoc with the seed and a fresh nonce
   F->>F: helper defines pageMemory and localStorage
   V->>W: start, with one end of a new channel
@@ -708,8 +835,8 @@ sequenceDiagram
   F->>W: save n key value
   W->>W: size and shape first, then the parser
   W->>V: checked saves only
-  V->>V: coalesce 500 ms into one batch
-  V->>S: PUT the batch with epoch and seen revs
+  V->>V: coalesce 500 ms into one batch, one in flight
+  V->>S: PUT the batch with its id, epoch, seen revs and served place
   S-->>V: revision and a verdict per key
   V->>W: answers per n
   W->>F: saved n, or refused n why
@@ -720,17 +847,17 @@ lands on is the one the view opened, never one the message names.*
 
 | Part | Decision |
 |---|---|
-| Files and rings | `pwa/src/docs/mockup/memoryWire.ts`, L1: the grammar, the size and shape checks, the drop count's verdict, the coalescing merge and the mapping of a batch's verdicts back to each `n`, over the vocabulary in `shared/pageMemory.ts`. `pwa/src/docs/mockup/memoryPortWorker.ts`, L4: the worker entry, which holds the console's end of the port and only applies `memoryWire`'s verdicts. `pwa/src/docs/mockup/memoryPort.ts`, L4: on the main thread, builds the channel, starts and ends the worker, owns the 500 ms coalescing timer and the retry, and sends batches through `lib/api.ts` (L3). These two L4 files are the only files in `pwa/src/docs` that name `MessageChannel`, `postMessage` or `.onmessage` |
-| The worker | The console's end of the port is transferred to a module worker of the console's own, started per scripted mount, as `lib/markdownRunner.ts` starts the Markdown worker. Structured-clone copying of a page's message happens on the worker, before any check; the worker forwards to the main thread only a message the parser admitted, never one above 64 KiB of text. The main thread ends the worker (`terminate`) when the frame unmounts, on a second `load`, and when the port closes after 16 drops. Measured (§1.3): with the frame isolated, a flood that stalled the main thread for 3.2 s and 23.7 s left it at 103 ms and 102 ms |
+| Files and rings | `pwa/src/docs/mockup/memoryWire.ts`, L1: the grammar, the size and shape checks against §4.2's one definition, the `too-fast` verdict, the drop count's verdict, the coalescing merge and the mapping of a batch's verdicts back to each `n`, over the vocabulary in `shared/pageMemory.ts`. `pwa/src/docs/mockup/memoryPortWorker.ts`, L4 by a header declaration (it holds no scheduler, so nothing else makes it outer): the worker entry, which holds the console's end of the port and only applies `memoryWire`'s verdicts. `pwa/src/docs/mockup/memoryPort.ts`, L4: on the main thread, builds the channel, starts and ends the worker, owns the 500 ms coalescing timer, the one batch in flight and the retry, makes each batch's id, and sends batches through `lib/api.ts` (L3). These two L4 files are the only files in `pwa/src/docs` that name `MessageChannel`, `postMessage` or `.onmessage` |
+| The worker | The console's end of the port is transferred to a module worker of the console's own, started per scripted mount, as `lib/markdownRunner.ts` starts the Markdown worker. Structured-clone copying of a page's message happens on the worker, before any check; the worker forwards to the main thread only a message the parser admitted, never one above §4.2's message limit. The main thread ends the worker (`terminate`) when the frame unmounts, on a second `load`, and when the port closes after 16 drops. Measured (§1.3): with the frame isolated, a flood that stalled the main thread for 3.2 s and 23.7 s left it at 103 ms and 102 ms, and ending the worker freed it at once; where the frame is not isolated, ending the worker does not help, because the frame's own posting runs on the shared thread |
 | The handshake | The reader frame's, reused as a pattern: a new `MessageChannel` per mount; on the frame's first `load` only, one `contentWindow.postMessage({t:'hello', v:1}, '*', [port])`; a fresh 128-bit nonce only in the seed, echoed in `ready`; every op before a correct `ready` is dropped; a second `load` closes the port and ends the worker (the frame is unmounted, as today). The nonce is a cheap check against a stray first message, not a wall (§8, T9) |
 | Direction | Frame to console: `ready`, `save`. Console to frame: `saved`, `refused`. Nothing else, either way. No read op: values travel only in the seed |
 | `ready` | `{t:'ready', v:1, nonce}`: 32 hex characters |
-| `save` | `{t:'save', n, key, value}`: `n` a whole number below 2^31 the frame counts up; `key` per §4.2; `value` the JSON text, or absent to remove. At most 64 KiB of text in all |
+| `save` | `{t:'save', n, key, value}`: `n` a whole number below 2^31 the frame counts up; `key` per §4.2; `value` the JSON text, or absent to remove. Within §4.2's message limit; a `value` over 64 KiB that fits that limit is answered `value-too-large`, never dropped |
 | `saved` | `{t:'saved', n, revision}` |
 | `refused` | `{t:'refused', n, why}`, `why` from §4.2's closed set |
 | What the parser refuses | Anything not a plain object of exactly those keys; unknown ops; extra keys; `__proto__`; a wrong version; a message carrying ports; a `messageerror`; an oversize field |
 | A message that fails | Dropped with no answer. After 16 dropped messages in one mount the port closes and the worker is ended, and the page's bar says "This page sent messages the console could not read. It no longer saves." |
-| A save that fails at the server | `refused` with `not-saved`; the batch is kept while the page is open and sent again unchanged (§6.3). Leaving the page with changes still unsent shows "Changes on this page were not saved." |
+| A save that does not reach the server | Nothing is sent to the frame: the batch is kept while the page is open and sent again unchanged, the save's promise waits for the batch's one answer, and the bar says the change is not saved yet (§6.3). Leaving the page with changes still unsent shows "Changes on this page were not saved." |
 | Where the page's name comes from | The walls view, from the route it parsed and the read it made (§5). No message carries a project, a path or a key of another page |
 | What a value is to the console | Data. Never evaluated, never drawn as markup, never used as a selector, an address or a path; it is sent to the server as a JSON text field and stored as one, bound as an SQL parameter, and returned only in the seed of the page that stored it |
 
@@ -745,16 +872,16 @@ numbers them.
 
 | Approved row | It said | Instead |
 |---|---|---|
-| Your ruling of 2026-10-13, share-export decision 2 | "Vendoring a diagram library is rejected. If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never widened." | The vendoring half is superseded by your ruling of 2026-12-04 ("the approved libraries"). The widening half stands: `connect-src data: blob:` is built only if you choose it (Q5) |
+| The decision of 2026-10-13, share-export decision 2 | "Vendoring a diagram library is rejected. If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never widened." | The vendoring half is superseded by your choice of option C on 2026-12-04, with its "approved libraries". The widening half stands: `connect-src data: blob:` is built only if you choose it (Q3) |
 | Base spec §5.6.1 | "No message channel in either direction. The parent never calls `postMessage` and never listens for `message`." | One port, owned by two files, carrying only `ready` and `save` in, `saved` and `refused` out; the parent calls `postMessage` once per mount, the `hello` (§7.2). Still no window listener |
-| Base spec §5.6.4, and the comments in `mockup/policy.ts` and `mockup/shim.ts` | `connect-src` falls back to `'none'` | Still true of `MOCKUP_CSP`. If you choose Q5, it stops being true on three.js pages, and those comments are corrected in the same wave |
-| Base spec §5.6.5 and acceptance row M5.14 | "Never remembered. The choice is not stored and has no URL key. A reload never re-runs hostile script, and a busy loop needs a tap to start." M5.14's mutations that must go red: "start scripted; persist the choice" | Kept, unless you choose Q2's "yes"; then the bounded "always run this page" of §6.6, and M5.14 gains its own rows for the digest, the default-view-only rule and Stop |
+| Base spec §5.6.4, and the comments in `mockup/policy.ts` and `mockup/shim.ts` | `connect-src` falls back to `'none'` | Still true of `MOCKUP_CSP`. If you choose Q3, it stops being true on three.js pages, and those comments are corrected in the same wave |
+| Base spec §5.6.5 and acceptance row M5.14 | "Never remembered. The choice is not stored and has no URL key. A reload never re-runs hostile script, and a busy loop needs a tap to start." M5.14's mutations that must go red: "start scripted; persist the choice" | Kept, unless you choose Q2's "yes"; then the bounded "always run this page" of §6.6, and M5.14 gains its own rows for the digest, the default-view-only rule, Stop and the start mark |
 | Rich-docs A1 | The base rule "stays for `MockupFrame`" | It stays for every frame except a scripted walls frame, which receives the memory port |
 | Rich-docs A2b and M8.10 | No `postMessage(`, `MessageChannel` or `.onmessage` in `pwa/src/docs` | Allowed in `docs/mockup/memoryPort.ts` and `docs/mockup/memoryPortWorker.ts` only, with a planted control elsewhere still red. The window-listener half is unchanged |
 | Completion design spec, Figure 2's caption, W6 paragraph and Frame row | "mockups have no parent message channel"; "no MessageChannel or window-message listener" | The memory port in a scripted walls frame; still no window listener, and still not the reader's channel |
 | Completion plan, Global Constraints | "Mockups: … no MessageChannel/message listener"; no second "protocol parser" | The memory port and its parser; still no window listener |
 | HTML artifacts spec §1.3 | "Frame and console: No message channel" and "`MOCKUP_CSP` unchanged" | The walls frame gains the memory port; `MOCKUP_CSP` is unchanged |
-| Parity spec §4.8 | "the mockup policy and budgets stay as they are" | The page's asset budget stays; listed-library text and the seed have their own terms in the cap's derivation (§3.3); the policy changes only if you choose Q5 |
+| Parity spec §4.8 | "the mockup policy and budgets stay as they are" | The page's asset budget stays; listed-library text and the seed have their own terms in the cap's derivation (§3.3); the policy changes only if you choose Q3 |
 | Browser test "no parent messages" | `parent.postMessage` changes nothing | Still true and still tested; a new case proves a save on the port lands, and one sent with `parent.postMessage` does not |
 
 ## 8. Threat model
@@ -766,28 +893,28 @@ judgement unless it names a measurement.
 |---|---|---|---|---|
 | T1 | The page reads another page's values | Asks for them | There is no read op; the seed holds only the values of the page the console opened | None known |
 | T2 | The page writes into another page's memory | Names another page in a save | No message carries a page name; the owner writes only to the view's own page key | None known |
-| T3 | Unreviewed code reads or changes what you kept in the reviewed page | A branch copy; an earlier version on a hostile branch; a `?ref=` tag or commit; a branch named `default`; `?ref=` naming the default branch | `:default` is a key no branch name can spell; `?ref=<default branch>` is a branch view; an earlier version is seeded only when the read measured its commit `contains` on its view's ref, else nothing (§5) | If you choose shared memory for branch views (Q1), a branch copy can read and change it |
-| T4 | The page floods the store | Saves in a loop | Per value, page, project and box limits; 10 saves a second; coalescing; a refusal is cheap | A page can fill its own 256 KB and its project's share until you clear it |
+| T3 | Unreviewed code reads or changes what you kept in the reviewed page | A branch copy; an earlier version on a hostile branch; a `?ref=` tag or commit; a branch named `default`; `?ref=` naming the default branch; a project with no origin, whose sessions commit to local `main`; a renamed default branch; a local `git remote set-head origin <branch>` | `:default` is a key no branch name can spell; `?ref=<default branch>` is a branch view; the default view keeps memory only while it is served from the origin ref it was first kept under, and a local-only default keeps none; an earlier version is seeded only on `contains` and its view's own check (§5.2, §5.3) | Whatever origin's default branch holds is treated as reviewed, as the default view already treats it. If branch memory were ever shared with the default view (decided against, under Agreed), a branch copy could read and change it |
+| T4 | The page floods the store | Saves in a loop | Per value, page, project and box limits; coalescing in the frame and again in the console, at most one batch per 500 ms; `too-fast` past 1 000 messages per window on the port; a refusal is cheap | A page can fill its own 256 KB and its project's share until you clear it |
 | T5 | A value lands in the console as markup or code | A value shaped as HTML or script | Values are never drawn: the Settings card shows counts and sizes, never keys or values; values go back only into the same page's seed, written by `scriptJson`, which no byte can end | None known |
 | T6 | A value used as a path, selector or address | A value shaped as one | The console reads no value; the server binds it as an SQL parameter | None known |
-| T7 | The page keeps a secret to send it out later | Stores a password typed into it | Values that look like a password or key are refused (`looks-secret`); the walls refuse network requests | A secret the mask does not recognise can be kept, and a scripted page can send it out by a peer connection (T18) or to a host you confirmed (T13) |
+| T7 | The page keeps a secret to send it out later | Stores a password typed into it | Values that look like a password or key are refused (`looks-secret`); the walls' policy refuses the HTTP requests it governs | A secret the mask does not recognise can be kept, and a scripted page can send it out by a peer connection or a name lookup (T18) or to a host you confirmed (T13) |
 | T8 | The page posts to the console's window | `parent.postMessage` | No window listener in `pwa/src` (unchanged), and a browser test proves it | None known |
 | T9 | Another document receives the port | The frame navigates before its first `load`, or the page carries the seed into a document it makes | Shell `frame-src 'none'`; hello on the first load only; a second load closes the port; and the page key is the console's, so a port in any hands writes only the opening page's own memory. The nonce proves nothing against the page's own scripts, which can read it | As the reader frame's (rich-docs §5.1), less its nonce argument |
-| T10 | Messages cost the console before any check | Huge or many messages | The console's end of the port is held by its own worker, which copies, checks and drops off the main thread, and is ended on unmount or after 16 drops. Measured: with the frame isolated, floods of 3.2 s and 23.7 s on the main thread fell to 103 ms and 102 ms | Where the browser does not isolate the frame (measured in the headless shell; unmeasured on the phone, IP-L5), the frame's own work is the console's thread's work, as a busy loop's is today |
+| T10 | Messages cost the console before any check | Huge or many messages | The console's end of the port is held by its own worker, which copies, checks and drops off the main thread, and is ended on unmount or after 16 drops. Measured: with the frame isolated, floods of 3.2 s and 23.7 s on the main thread fell to 103 ms and 102 ms | Where the browser does not isolate the frame (measured in the headless shell; unmeasured on the phone, IP-L5), the frame's own work is the console's thread's work, as a busy loop's is today, and ending the worker does not help. Memory: a flood's copies took the console's process to about 2.1 GiB whoever held the port, as today's `parent.postMessage` with no listener does (about 1.9 GiB, §1.3); the port moves time, not memory, and adds no memory cost `main` does not already carry |
 | T11 | The page reaches the console's session, cookies or routes | Any request | Opaque origin; cookies and storage throw (measured); `connect-src` names no host (measured); the doors need the signed-in session when armed | None known |
 | T12 | The page fills the device | Storage | Values are kept on the server; the device holds the seed in memory and the library chunks in its cache, about 6 MB at most | None known |
-| T13 | The page sends its values to a host you confirmed | Load external, then an address carrying a value | An opening with an outside host gets no seed and no port; confirming one on a page that holds its seed reloads it without (§5.3) | Load external's existing reach: what the page shows can go to a host you confirmed, as today |
+| T13 | The page sends its values to a host you confirmed | Load external, then an address carrying a value | An opening with an outside host gets no seed and no port; confirming one on a page that holds its seed reloads it without (§5.4) | Load external's existing reach: what the page shows can go to a host you confirmed, as today |
 | T14 | A listed library is tampered with | A compromised release | Exact versions, a pinned SHA-256 per file checked at build and before writing into the frame, a reviewed update pull request, and the walls around it all | A tampered release the pull request's reviewer misses runs inside the walls with the page's powers, no more |
-| T15 | The widening for three.js, if you choose it, reads something it should not | `fetch` of a `data:` or `blob:` URL | Both schemes read memory the frame already holds; measured, every network route stays refused (§3.5) and a `blob:` URL the console made stays unreadable | None known beyond T18, which it does not change |
-| T16 | A stale device overwrites a newer value, or undoes a clear | Saves from two devices; a tab left open; an offline replay | Compare-and-set per key on its seen `rev`; the epoch refuses anything seeded before a clear; a retried batch is matched by its id (§6.3) | None known |
+| T15 | The widening for three.js, if you choose it, reads something it should not | `fetch` of a `data:` or `blob:` URL | Both schemes read memory the frame already holds; measured, every request the policy governs stays refused (§3.5) and a `blob:` URL the console made stays unreadable | None known beyond T18, which it does not change |
+| T16 | A stale device overwrites a newer value, or undoes a clear | Saves from two devices; a tab left open; an offline replay; a retry after a lost reply | Compare-and-set per key on its seen `rev`; the epoch refuses anything seeded before a clear; one batch in flight per opening; a batch id of 128 random bits, and a retry answered from the page's last 8 batches, removals included (§6.3) | A retry whose reply was lost while more than 8 other batches landed on that page is answered `changed-elsewhere` though it had landed; the bar offers Reload, which shows the stored value |
 | T17 | A restore brings back what you cleared | An older snapshot is restored | Settings says so beside Clear all | As stated |
-| T18 | The page sends data out by a peer connection | `RTCPeerConnection` to a `stun:` or `turn:` host the page names, with data in the request | Nothing in this design. Measured: Chromium 153 does not recognise `webrtc 'block'`, delivered by the frame's attribute, its meta or both, and a nested frame defeats a deletion in the page's realm (§1.3). True of every scripted page on `main` today | What a scripted page shows, and with memory what it remembers, can leave the device by this route. Whether memory goes ahead with this stated is Q6. WebKit and Firefox: unmeasured (IP-L1) |
-| T19 | A reused name reads what was kept for another page | A branch name, a folder label, or a file path used again | A branch view's anchor must be contained in the branch now (§5.2); a folder's scope carries its path's digest (§5.1) | A file made again at the same path in the default view reads what the earlier file kept, until you clear it; both copies were reviewed |
+| T18 | The page sends data out by a way the frame's policy does not govern | `RTCPeerConnection` to a `stun:` or `turn:` host the page names, with data in the request: in the connection checks' user names, or in the host name itself, which reaches the name lookup (DNS) even where packets to the host would be blocked | Nothing in this design. Measured: Chromium 153 does not recognise `webrtc 'block'` in any delivery; `Permissions-Policy`, `Document-Policy`, `credentialless`, `frame-src 'none'`, frozen constructors and a frame-removing observer each fail somewhere; a nested frame defeats a deletion in the page's realm (§1.3). True of every scripted page on `main` today | Today: what the page shows and what you do in it, the console's address, and your device's network address. With memory, added: every value kept for that page on every device and under every version that shares its key. Rate: about 96 KB in 20 s from one page, so a full page's 256 KiB in about a minute. A data channel's receive direction is unmeasured. Whether memory goes ahead with this stated is Q1. WebKit and Firefox, both roads: unmeasured (IP-L1) |
+| T19 | A reused name reads what was kept for another page | A branch name, a folder label, or a file path used again | A branch view's anchor must still be in the branch's history (§5.3); a folder's scope carries its path's digest (§5.1) | The anchor proves ancestry, not identity: a branch merged into the default branch by a true merge and then made again from it reads what the earlier branch kept, until you clear it (a squash or rebase merge leaves nothing to read). A file made again at the same path in the default view reads what the earlier file kept, until you clear it; both copies were reviewed |
 | T20 | Something other than your console writes a page's memory | Any process that reaches the server while sign-in is dark | Arming sign-in: the doors then need your session | While dark, it can read and write every project page's memory, the reviewed default view's included, as it can read sessions and send prompts; the Settings card says so (§6.2, §6.5) |
-| T21 | A page runs scripts with no tap, if you choose Q2's "yes" | Opening a page you chose to always run | Your explicit act on that page; the digest of exactly what runs; default view only; Stop from Settings without opening the page (§6.6) | A page you chose runs on every device with its memory present, T18 included; on a phone that does not isolate the frame, a busy loop freezes the console when you open it |
+| T21 | A page runs scripts with no tap, if you choose Q2's "yes" | Opening a page you chose to always run | Your explicit act on that page; the digest of exactly what runs; default view only; Stop from Settings without opening the page; the start mark, which makes the next opening ask after a start that did not finish (§6.6) | A page you chose runs on every device with its memory present, T18 included. On a device that does not isolate the frame, a page that loops freezes the tab once per device before the start mark can help |
 
 **The console's own policies.** The shell CSP, the reader frame, the walls sandbox and `MOCKUP_CSP` are not widened. If
-you choose Q5, the walls frame's policy on three.js pages gains `connect-src data: blob:` (T15), argued here. The
+you choose Q3, the walls frame's policy on three.js pages gains `connect-src data: blob:` (T15), argued here. The
 console gains one port, held by one worker (T1, T2, T8 to T10).
 
 **What a listed library adds.** Code you did not review runs in the walls with the page's powers: drawing, saving its own
@@ -796,7 +923,7 @@ CSV object parsers fail rather than widen.
 
 **What level 3 would add.** A read of fleet or programme state into the frame, over the same port as a new op, would put
 data the page did not have before beside its memory, and within reach of T18. So it would need: a read op whose answer
-the console chooses and the page cannot steer; no outside host on such a page (§5.3's rule, already here); a wall against
+the console chooses and the page cannot steer; no outside host on such a page (§5.4's rule, already here); a wall against
 T18 or your acceptance of it for that data; and its own rows here. Nothing in this design is built for it beyond keeping
 the port's grammar closed and versioned.
 
@@ -804,18 +931,23 @@ the port's grammar closed and versioned.
 
 Sessions write these pages, so the rules for writing one belong where a session looks first: a conventions page in this
 repository, `docs/conventions/interactive-pages.md`, which the Docs reader already serves as the `conventions` section.
-It lands in the libraries wave (§10). Its outline:
+It lands in wave AP, after the libraries (§10). Its outline:
 
-1. **What a page can do in the console.** Scripts, canvas, WebGL, modules, workers from `data:`; no network requests, no
-   WebAssembly, no `eval`, no dialogs, no windows. The artifact tier for the rest.
+1. **What a page can do in the console.** Scripts, canvas, WebGL, modules, workers from `data:`; no HTTP requests to the
+   network (`fetch`, XHR, sockets), no WebAssembly, no `eval`, no dialogs, no windows. The artifact tier for the rest.
+   The frame's policy does not govern peer connections or the name lookups they make, so do not write a page as if
+   nothing could leave it (item 4).
 2. **The listed libraries.** The table of §3.1 with the exact addresses to copy, first, because the newest release is
    usually not the listed one; an import map for three.js; the files of three.js that are listed; and, if you choose
-   Q5, which models load.
+   Q3, which models load.
 3. **Saving what the reader does.** The helper's two calls, the fallback line of §4.4, the limits and refusal words, and
-   that `localStorage` works too.
+   that `localStorage` works too, writes on every keystroke included, because saves are coalesced before any limit counts
+   them.
 4. **What not to keep.** Passwords, keys, anything private: refused when recognised, and never needed. A scripted page
-   can send what it holds out by a peer connection, so nothing private belongs in one.
-5. **Outside hosts.** A page that loads anything not listed has no memory on that opening.
+   can send what it holds out by a peer connection or a name lookup, so nothing private belongs in one.
+5. **Outside hosts, and when a page has no memory.** A page that loads anything not listed has no memory on that
+   opening; nor does a draft not yet committed on its branch, or a page in a project whose default branch is not on
+   origin (§5.3).
 6. **Known gaps.** D3's `csvParse` and `tsvParse` (use `csvParseRows` or JSON); three.js's compressed-model decoders;
    pages over the walls' budgets.
 7. **Checking a page.** Open it in the console with Run scripts; open the same file outside the console; both work.
@@ -828,38 +960,55 @@ fleet box gains nothing, so no box order between them is needed and an older fle
 
 ```mermaid
 flowchart LR
-  L1["L1 libraries<br/>console only"] --> D["L3 authors' page<br/>and acceptance"]
-  Q6{"Q6: memory now,<br/>or held?"} -- "now" --> M1["M1 store and routes<br/>server, ships dark"]
+  L1["L1 libraries<br/>console only"] --> D["AP authors' page<br/>and acceptance"]
+  Q1{"Q1: memory now,<br/>or held?"} -- "now" --> M1["M1 store and routes<br/>server, ships dark"]
+  Q1 -- "held: the page less<br/>its memory sections" --> D
   M1 --> M2["M2 worker, port, helper,<br/>controls<br/>console"]
   M2 --> M3["M3 always run<br/>only if Q2 is yes"]
   M2 --> D
   M3 --> D
 ```
-*Figure 5. The waves. L1 runs whatever Q6 answers; M1 starts only if you choose memory now, and M2 needs M1's routes;
-M3 exists only if you choose Q2's "yes"; the authors' page and the acceptance rows close both levels.*
+*Figure 5. The waves. L1 runs whatever Q1 answers; M1 starts only if you choose memory now, and M2 needs M1's routes;
+M3 exists only if you choose Q2's "yes"; the authors' page and the acceptance rows (wave AP) close both levels, without
+the memory sections if memory is held.*
 
 | Wave | What it builds | What it proves | Boxes |
 |---|---|---|---|
-| L1, the libraries | The list's table and hashes (Mermaid's by reference to its existing pin), the lazy chunks, the planner's substitution, the import map names, the integrity check, the character cap's two new terms, the `globIgnores` entries and the runtime cache rule, the notices file; and, only if you choose Q5, the separate policy builder for three.js pages | A page naming each listed address renders with no Load external; a wrong digest is "not loaded"; a near miss (another version) takes today's path; no entry chunk reaches a library; no library chunk is precached; render time at the worst case is within budget, or the cap holds; if Q5, the three.js policy differs from `MOCKUP_CSP` by exactly the one directive (browser suite) | Server box, release only |
-| M1, the store | `shared/pageMemory.ts`, the migration, `server/src/coord/pageMemoryStore.ts` (one writer), `pageMemoryPolicy.ts`, `pageMemoryRoutes.ts` and the census's `PAGE_MEMORY_DOORS` | Limits at, below and above each bound; every step of §6.3, a stale epoch and a stale seen `rev` refused, a retried batch answered as landed; the list never carries a key or a value, and while dark carries no outside-folder label or path; `looks-secret`; dark records `flag-off`; the outside-folder twins refuse while dark; a backup of `coord.db` carries the tables; an older build opens the newer file | Server box; nothing calls it yet |
-| M2, the crossing | `memoryWire.ts`, `memoryPortWorker.ts`, `memoryPort.ts`, the helper and the `localStorage` face in the frame's head, the seed, the page key with its view spelling, the `onRef` and anchor rules, the outside-host rule, the bar line, the Settings card, the focus check, the scan's one allowance with its planted control | Every grammar refusal; a save lands for the view's page and only it; a branch named `default` and `?ref=<default branch>` never reach `:default`; an earlier version off its view's ref gets no seed; a re-made branch gets no seed; an outside host means no seed and no port, in both orders; `parent.postMessage` still changes nothing; the flood cases of §1.3 leave the main thread free in the full browser; 16 refusals close the port and end the worker; a navigated frame never acts; the three measured `localStorage` pages work unchanged | Server box |
-| M3, always run (only if Q2 is "yes") | The digest, the act and its sheet, `docs_page_autorun`, its door, the Settings list with Stop, the contingency's ask | Default view only; a changed sibling file asks again; Stop works dark and from another device; M5.14's new rows | Server box |
-| L3, the authors' page and acceptance | `docs/conventions/interactive-pages.md`; the lab rows below on the phone and desktop | The rows below | None |
+| L1, the libraries | The list's table and hashes (Mermaid's by reference to its existing pin), the lazy chunks, the planner's substitution, the import map names, the integrity check, the character cap's two new terms, the `globIgnores` entries and the runtime cache rule, the notices file; and, only if you choose Q3, the separate policy builder for three.js pages | A page naming each listed address renders with no Load external; a wrong digest is "not loaded"; a near miss (another version) takes today's path; no entry chunk reaches a library; no library chunk is precached; render time at the worst case is within the budget the plan states, or the cap holds; if Q3, the three.js policy differs from `MOCKUP_CSP` by exactly the one directive (browser suite) | Server box, release only |
+| M1, the store | `shared/pageMemory.ts` (every limit once, §4.2), the migration, `server/src/coord/pageMemoryStore.ts` (one writer), `pageMemoryPolicy.ts`, `pageMemoryRoutes.ts` with the folder twins' own reads of the folder list, and the census's `PAGE_MEMORY_DOORS` | Limits at, below and above each bound; every step of §6.3: a stale epoch and a stale seen `rev` refused, a malformed batch id refused, a retried batch answered as before, a retried removal included, and a ninth batch pushing out the first; the default ref and the anchor set only on a row that has none, a local `via` refused, a served ref other than the row's refused, both emptied by a clear; an outside folder's two sections two keys, and no answer carrying a folder's path or digest; the list never carries a key or a value, and while dark carries no outside-folder label or path; `looks-secret`; dark records `flag-off`; the outside-folder twins refuse while dark; a backup of `coord.db` carries the tables; an older build opens the newer file | Server box; nothing calls it yet |
+| M2, the crossing | `memoryWire.ts`, `memoryPortWorker.ts`, `memoryPort.ts`, the helper and the `localStorage` face in the frame's head with their coalescing, the seed, the page key with its view spelling, the `onRef`, default-ref and anchor checks, the outside-host rule, the bar's two lines and §5.3's sentences, the Settings card, the focus check, the one batch in flight and its retry, the scan's one allowance with its planted control | Every grammar refusal; a save lands for the view's page and only it; a branch named `default` and `?ref=<default branch>` never reach `:default`; a project with only a local default, and a changed default ref, get no seed; an earlier version gets no seed when its commit is off its view's ref or when its view's own check fails, `?ref=<re-made branch>&at=<commit>` included; a branch made again from elsewhere, or from a squash merge, gets no seed, and a branch made again after a true merge does, the stated limit (T19); a draft with no anchor keeps nothing; a value at the limit is answered, never dropped; a page writing on every keystroke through `localStorage` never throws; a save not yet saved is answered once, when it ends; an outside host means no seed and no port, in both orders; the bar's words, both lines, while scripts run with memory; `parent.postMessage` still changes nothing; the flood cases of §1.3 leave the main thread free in the full browser; 16 refusals close the port and end the worker; a navigated frame never acts; fixture pages written for this repository in the shapes measured (`getItem` and `setItem` inside `try`, a write on every input event, `localStorage` named through `window`), never another project's pages | Server box |
+| M3, always run (only if Q2 is "yes") | The digest, the act and its sheet, `docs_page_autorun`, its three doors, the Settings list with Stop, the start mark and its ask | Default view only; a changed sibling file asks again; Stop works dark and from another device; a start that did not finish makes the next opening on that device ask, and a finished one leaves no mark; M5.14's new rows | Server box |
+| AP, the authors' page and acceptance | `docs/conventions/interactive-pages.md`; the lab rows below on the phone and desktop | The rows below | None |
 
-**If you choose to hold memory (Q6),** L1 and the authors' page (less its memory sections) go ahead, and M1 to M3 wait
-for a wall against T18 that a lab row measures to hold, or for your word.
+**If you choose to hold memory (Q1),** L1 and the authors' page (less its memory sections) go ahead, and M1 to M3 wait
+for a wall against T18 that a lab row measures to hold in the engines you use, or for your word. No engine measured so
+far offers one, so the hold may never end.
 
 | Lab row | Measures | Decides |
 |---|---|---|
-| IP-L1 | §1.3's walls table in WebKit (your phone) and Firefox, with the peer-connection rows and `webrtc 'block'` in both delivery ways | Any difference becomes a gap recorded for that engine, never a pass. A directive that holds there narrows T18 for that engine only |
-| IP-L2 | A three.js scene page, a Chart.js page and a Mermaid page on the phone, online and then offline; a model page if Q5 | §3.3's cache rule |
-| IP-L3 | A page saves on the desktop, then opens on the phone; a clear on one while the other is open | §5.4 and §6.3 |
+| IP-L1 | §1.3's walls table in WebKit (your phone) and Firefox, with the peer-connection rows, `webrtc 'block'` in every delivery, and the name-lookup (DNS) road | Any difference becomes a gap recorded for that engine, never a pass. A directive that holds there narrows T18 for that engine only |
+| IP-L2 | A three.js scene page, a Chart.js page and a Mermaid page on the phone, online and then offline; a model page if Q3 | §3.3's cache rule |
+| IP-L3 | A page saves on the desktop, then opens on the phone; a clear on one while the other is open | §5.5 and §6.3 |
 | IP-L4 | The worst-case page's render time on the phone | §3.3's cap |
-| IP-L5 | On the phone: a busy-loop page and §1.3's two flood pages, with the port worker | T10's residual there, and §6.6's contingency |
+| IP-L5 | On the phone: a busy-loop page and §1.3's two flood pages, with the port worker | T10's residual there; and, if Q2 is "yes", how often the start mark asks there |
+
+**For the plan.** Carries a plan lifts as they stand:
+
+1. `memoryWire.ts` (L1) owns the `too-fast` verdict; the worker applies it. Measured by the second review: thousands of
+   admitted 64 KiB saves in 3 s left the main thread at 57 to 161 ms, so a rate past the worker is no stall.
+2. `memoryPortWorker.ts` passes the W8a scan by aliasing the worker global, as the two Markdown workers do
+   (`worker.onmessage`), with no new `MESSAGE_ASSIGN_HOMES` entry, and declares L4 in its header.
+3. The three always-run doors join §6.2 and `PAGE_MEMORY_DOORS` in M3 only; Stop is its own door, not the clear door.
+4. Every folder twin is named in §6.2, the revision door's included.
+5. L1's plan states the render-time budget for the worst-case page, taking the rich-docs lab's 11.2 M-character
+   measurement as its base, before L1 measures against it.
+6. The comments in `mockup/policy.ts` and `mockup/shim.ts` that say `connect-src` falls back to `'none'` change in L1
+   only if Q3 is "yes".
+7. §7.1's rows are the list of places M2 edits for the walls frame's "no channel"; §7.3's rows are numbered by the plan.
 
 **Left out:** memory for the artifact tier (§2); level 3 (§8); KaTeX and any library not in §3.1; IndexedDB and cookies
 inside the walls; carrying a branch view's memory to the default view on merge; a reader frame (Markdown) change; a wall
-against T18, which no engine measured here offers.
+against T18, which no engine measured here offers; detecting whether a device isolates the frame.
 
 ## 11. Promise delta
 
@@ -871,67 +1020,88 @@ none - design of an extension of the native Docs reader's HTML pages (approved l
 
 ## Where things stand
 
+**Waiting on you**
+
+Three questions. Each says what you get, what it costs, and what is recommended.
+
+- **Q1. Pages can already send data out by a road their rules do not cover. Should page memory go ahead with that
+  stated, or wait?**
+  - *The road.* A page whose scripts you run can open a peer connection (WebRTC) to a computer it names and send data
+    in it, and the name it looks up can carry data too. The frame's rules do not cover either, and no browser setting
+    measured closes them (§1.3, T18). This is true today of every page whose scripts run, so level 1's "no data in or
+    out" is already untrue, and stays untrue whatever you answer. Measured, what can leave today: the page's own text
+    and what you do in it, the console's address and your device's network address, at about 96 KB in 20 s.
+  - *Go ahead (recommended).* You get page memory (waves M1 and M2). It costs this: what a page remembers can leave by
+    the same road, which is every value kept for that page on every device and under every version that shares its
+    place, a full page's 256 KB in about a minute. Values that look like passwords or keys are refused, but one the
+    check misses is kept and can leave too. Answering "go ahead" accepts that a page with memory does reach a computer it
+    names, which bends the wording of option C you chose ("the page reaching nothing else"). The bar under every such page
+    says so while its scripts run (§6.5), and so does the authors' page.
+  - *Wait.* You get the libraries only (wave L1). It costs memory until a lab row measures a wall that holds in the
+    browsers you use; none measured offers one, so the wait may never end.
+  - *Why go ahead.* A page runs its scripts only when you tap, as long as Q2 stays "no"; the pages are written by the
+    fleet's own sessions; and memory adds only what you put into that same page. If Q2 is "yes", a page you mark runs
+    with its memory on every opening, so answer Q2 with this one in mind.
+- **Q2. Should you be able to mark a page "always run", so its scripts start without a tap?** Today's rule, from the base
+  design: "Never remembered. The choice is not stored and has no URL key. A reload never re-runs hostile script, and a
+  busy loop needs a tap to start." Its acceptance row M5.14 lists "persist the choice" among the changes that must turn
+  its test red.
+  - *No, keep a tap on every open (recommended).* You get today's rule. It costs one tap per opening.
+  - *Yes.* You get pages that start by themselves. Wave M3 builds exactly this (§6.6): your explicit act on one page
+    ("Always run this page"), never a memory of a tap; bound to exactly what runs, so a changed page or sibling file asks
+    again; the default view only; listed in Settings with Stop, which works without opening the page; and a start mark,
+    so after a start that did not finish, the next opening on that device asks. It costs: a page you mark runs with its
+    memory present on every opening, Q1's road included; on a device that does not keep the page in a process of its own
+    (unmeasured on your phone), a page that loops freezes the tab once before the mark asks; a table, three doors and a
+    wave; and a departure from the rule quoted above.
+  - *Why no.* The tap is the one moment you agree to a page's scripts running with its memory present.
+- **Q3. May three.js pages load 3D models, which needs one narrow widening of the frame's rules?** The decision of
+  2026-10-13 says: "If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never
+  widened."
+  - *Yes (recommended).* You get models whose buffers or textures are embedded (`.glb`, or `.gltf` with `data:`
+    buffers) loading in three.js pages. It costs a departure from that decision's "never widened": `connect-src data:
+    blob:`, by its own builder, on three.js pages only, `MOCKUP_CSP` itself unchanged. Measured, it opens only reading
+    bytes the page already holds in memory; every request the rules govern stays refused, and Q1's road is the same
+    either way (§3.5).
+  - *No.* You get the rules exactly as today. It costs models: three.js scenes built in code still work, and embedded
+    models do not load.
+
 **Agreed**
-- Your ruling of 2026-12-03: "I'm tired of only being able to look at .md files, I'd rather be able to look at html files
+- Your words of 2026-12-03: "I'm tired of only being able to look at .md files, I'd rather be able to look at html files
   with all the bells and whistles and be able to interact with them." Of the three levels offered: "do 1 and 2 now, we
   can do 3 later".
-- Your ruling of 2026-12-04: the page stays walled off, gets the approved libraries and one small built-in helper, "save
-  this value" and "read this value", stored by the console against that one page, so it follows you between phone and
-  desktop; the page reaches nothing else; no new address for you to run.
-- Following from "the page reaches nothing else": an opening that has loaded an outside host gets no memory, and
-  confirming one on a page that holds its memory reloads it without (§5.3).
-- Following from the ruling of 2026-12-04 ("the approved libraries"): your ruling of 2026-10-13's "Vendoring a diagram
-  library is rejected" is superseded for the listed libraries. Its "`MOCKUP_CSP` is never widened" stands, and is Q5.
+- On 2026-12-04 you chose option C as it was put to you. Its wording, as the coordinator's brief records it (not your
+  words): the page stays walled off, gets the approved libraries and one small built-in helper, "save this value" and
+  "read this value", stored by the console against that one page, so it follows you between phone and desktop; the page
+  reaching nothing else; no new address for you to run.
+- Following from option C's "the page reaching nothing else": an opening that has loaded an outside host gets no memory,
+  and confirming one on a page that holds its memory reloads it without (§5.4).
+- Following from option C's "approved libraries": the decision of 2026-10-13's "Vendoring a diagram library is rejected"
+  is superseded for the listed libraries. Its "`MOCKUP_CSP` is never widened" stands, and is Q3.
 
-**Waiting on you**
-- **Q1. Should a page on a branch view share what it remembers with the same page on the default view?** Recommended:
-  no, each branch view keeps its own (§5, T3). A branch's copy is text a session wrote and nobody reviewed. The
-  alternative: one memory per page whatever the branch, which follows you onto a branch but lets a branch copy read and
-  change your notes.
-- **Q2. Should you be able to mark a page "always run", so its scripts start without a tap?** Today's rule, from the base
-  design, is: "Never remembered. The choice is not stored and has no URL key. A reload never re-runs hostile script, and
-  a busy loop needs a tap to start." Its acceptance row M5.14 lists "persist the choice" among the changes that must
-  turn its test red.
-  Recommended: **no, keep a tap on every open.** The tap is the one moment you agree to a page's scripts running with its
-  memory present; a scripted page can send what it shows and remembers out by a peer connection (Q6); and whether the
-  phone keeps a looping page from freezing the console is unmeasured. It costs one tap per opening. The alternative,
-  "yes", designed in §6.6: your explicit act on one page ("Always run this page"), never a memory of a tap; bound to
-  exactly what runs, so a changed page or sibling file asks again; default view only, never a branch view or an earlier
-  version; listed in Settings with Stop, which works without opening the page; and on a phone where the frame is not
-  isolated, it still asks. It adds a table, a door and a wave (M3), and departs from the rule quoted above.
-- **Q3. Is the library list right: three.js 0.185.1, Chart.js 4.6.2, D3 7.9.2 and Mermaid 12.1.0?** Recommended: yes, as
-  proposed (§3.1): they are the versions the pages measured use. Note that the public registry is already ahead (three.js
-  0.187.0, Mermaid 12.4.1): a page written against a newer release meets today's Load external offer for the CDN, and if
-  you load it, that opening has no memory. Updates come by reviewed pull request. The alternative: another version or
-  another library, which joins by §3.4's rule.
-- **Q4. Should pages opened as artifacts get page memory too?** Recommended: later, when you ask, as its own design
-  (§2). The alternative: design it now, which adds a write door outside the console's sign-in.
-- **Q5. May the walls frame's policy gain `connect-src data: blob:`, on three.js pages only, so models load?** Your
-  ruling of 2026-10-13 says: "If Mermaid cannot draw under `mockupCsp`, diagrams stay as source and `MOCKUP_CSP` is never
-  widened." Measured: it opens `fetch` and XHR of bytes the page already holds (`data:`, and `blob:` URLs the frame made),
-  and nothing else: every network route stays refused, a `blob:` URL the console made stays unreadable, and the
-  peer-connection gap is the same either way (§3.5). Recommended: **yes**, by its own builder, on three.js pages only,
-  with `MOCKUP_CSP` itself unchanged: it reaches nothing outside the frame's own memory. The alternative: no widening;
-  three.js scenes built in code work, and models with embedded buffers or textures (`.glb`, or `.gltf` with `data:`
-  buffers) do not load inside the walls.
-- **Q6. A scripted page can send data out by a peer connection (WebRTC) today, and nothing available closes it. Should
-  page memory go ahead with that stated, or wait for a wall?** Measured: the policy directive meant to block it is not
-  recognised by Chromium 153, in the frame's attribute, its meta or both, and a nested frame gets round any blocking
-  inside the page (§1.3, T18). It is true of every scripted page on the console today; memory adds what the page
-  remembers to what it could send. Recommended: **memory with the gap stated**: it is not made by memory, a page runs
-  scripts only when you tap (Q2), what it keeps is what you entered into that page, passwords and keys are refused, and
-  the authors' page and the bar say it. The alternative: hold memory (M1 to M3) until a lab row measures a wall that
-  holds in the engines you use; the libraries (L1) go ahead either way.
+*Decided by the coordinator, as this programme's technical calls; you may overrule any of them.*
+- **Branch views keep their own memory**, separate from the default view's (§5). A branch's copy of a page is text a
+  session wrote and nobody reviewed. What remains (T3, T19): the default view treats whatever origin's default branch
+  holds as reviewed, and keeps memory only while it is served from the same origin ref; a project with no origin keeps
+  none in its default view; and a branch merged by a true merge and then made again reads what the earlier branch kept.
+  The alternative was one memory per page whatever the branch, which lets a branch copy read and change your notes.
+- **The library list at the versions measured**: three.js 0.185.1, Chart.js 4.6.2, D3 7.9.2 and Mermaid 12.1.0 (§3.1),
+  the versions the pages use. The public registry is already ahead (three.js 0.187.0, Mermaid 12.4.1): a page written
+  against a newer release meets today's Load external offer for the CDN, and if you load it, that opening has no memory.
+  Updates come by reviewed pull request (§3.4).
+- **Memory for pages opened as artifacts: later, when you ask**, as its own design (§2). Designing it now would add a
+  write door outside the console's sign-in.
 
 **Later**
 - Level 3, a narrow read-only view of fleet or programme state, over the same port as a new op (§8 says what it adds).
   Brought back by your ask.
-- Page memory for the artifact tier (Q4).
+- Page memory for the artifact tier (decided by the coordinator, under Agreed). Brought back by your ask.
 - An outside host beside memory: a sheet at Load external that says what the page remembers may go to the host, and
   lets both run. Brought back by your ask.
 - Carrying a branch view's memory to the default view when the branch merges. Brought back if branch memory proves
   tiresome.
-- A wall against peer connections, when an engine you use offers one that a lab row measures to hold.
+- A wall against peer connections and their name lookups, when an engine you use offers one that a lab row measures to
+  hold.
 - More libraries, by §3.4's rule; KaTeX first if a page needs mathematics.
 
 ---

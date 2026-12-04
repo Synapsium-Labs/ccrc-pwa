@@ -3,48 +3,62 @@
 Run 4968, ticket `x5-n1-interactive-pages-design`. A design wave: it writes
 `docs/superpowers/specs/2026-12-04-docs-interactive-pages-design.md` and this note, and no code, plan or ledger edit.
 Base `main` `4a4a766ea8`. No deviation number was issued or used; the spec's §7.3 names the approved rows and rulings it
-departs from, for a later plan to number. Revised once after its first review (fix round 1).
+departs from, for a later plan to number. Revised after its first review (fix round 1) and its second (fix round 2,
+the last before the final review).
 
 Nothing changes for a person yet.
 
 ## What the ledger should learn
 
-- **The operator's rulings are recorded in the spec's §1.1 and "Agreed"**, in their words: levels 1 (richer display) and
-  2 (memory) now, level 3 later (2026-12-03); the walls frame, approved libraries and a two-call helper stored by the
-  console per page, no new address, "the page reaches nothing else" (2026-12-04). The earlier share-export decision 2
-  (2026-10-13) is quoted: its vendoring half is superseded by the 12-04 ruling, its "`MOCKUP_CSP` is never widened"
-  stands and is put to the operator as Q5.
-- **Following from "the page reaches nothing else"** (under Agreed): an opening with an outside host loaded gets no seed
-  and no port, in either order.
-- **The carrier is the walls frame.** The artifact tier stays as built; its memory is Later, on the operator's ask (Q4).
+- **What the operator decided is recorded in the spec's §1.1 and "Agreed".** The operator's own words on record are the
+  two of 2026-12-03 ("I'm tired of only being able to look at .md files…"; "do 1 and 2 now, we can do 3 later"). On
+  2026-12-04 the operator chose option C as it was put to them; "the page reaching nothing else" is that option's
+  wording, recorded by the coordinator's brief, not the operator's words, and the spec never heads it so. The earlier
+  share-export decision 2 (2026-10-13) is quoted: its vendoring half is superseded by option C, its "`MOCKUP_CSP` is
+  never widened" stands and is put to the operator as Q3.
+- **Following from option C's "the page reaching nothing else"** (under Agreed): an opening with an outside host loaded
+  gets no seed and no port, in either order.
+- **The operator's questions are three** (the coordinator's ruling of fix round 2), first under "Where things stand",
+  each with what they get, what it costs and a recommendation: Q1 memory with the peer-connection way out stated
+  (recommended) or held, which may never end; Q2 keep the tap on every open (recommended) or "always run this page";
+  Q3 the three.js widening (recommended yes).
+- **Decided by the coordinator, the operator may overrule** (under Agreed): branch views keep their own memory; the
+  library list at the measured versions; artifact-tier memory later, on ask.
+- **The carrier is the walls frame.** The artifact tier stays as built; its memory is Later, on the operator's ask.
 - **Four listed libraries**, exact versions: three.js 0.185.1 (MIT), Chart.js 4.6.2 (MIT), D3 7.9.2 (ISC), Mermaid
   12.1.0 (MIT; its module build is new to the console's build, from the reader library's package). Named by their public
   CDN address, substituted with shipped, hash-checked bytes inside the console. The registry is already ahead (three.js
-  0.187.0, Mermaid 12.4.1), which Q3 states.
-- **No policy widening unless the operator chooses it (Q5):** `connect-src data: blob:`, three.js pages only, by a
+  0.187.0, Mermaid 12.4.1), which the decided list states.
+- **No policy widening unless the operator chooses it (Q3):** `connect-src data: blob:`, three.js pages only, by a
   builder beside `mockupCsp`; `MOCKUP_CSP` itself unchanged.
-- **A gap that is on `main` today (T18):** a scripted walls page can open a WebRTC peer connection to a host it names.
-  Chromium 153 does not recognise `webrtc 'block'`, so no wall is designed; the operator chooses memory with the gap
-  stated, or held (Q6). The fix for `main` is the coordinator's to file.
+- **A way out that is on `main` today (T18):** a scripted walls page can open a WebRTC peer connection to a host it
+  names, and a host name it chooses reaches the name lookup (DNS). Chromium 153 does not recognise `webrtc 'block'`, and
+  the second review found no other wall, so none is designed; level 1's "no data in or out" is already untrue. The
+  operator chooses memory with the way out stated, or held (Q1). The fix for `main` is the coordinator's to file.
 - **The page key:** `:default` for the default view (no branch name can spell it), `refs/heads/<b>` for a branch view,
-  `?ref=<default branch>` a branch view; an earlier version seeded only on the read's `onRef` `contains`; a branch view
-  anchored to a commit, so a reused branch name gets nothing; an outside folder's scope carries its path's digest.
+  `?ref=<default branch>` a branch view; the section slug as the route parsed it, outside folders included. The
+  default view keeps memory only while it is served from the origin ref it was first kept under (`defaultRef`), and a
+  local-only default keeps none. A branch view keeps memory only while its anchor (the commit a committed read served
+  the page at, set by the server from the batch's `servedAt`, emptied by a clear) is in the branch's history; a draft
+  never sets one. An earlier version takes its view's check as well as its own `onRef` `contains`. Stated limit: a
+  branch merged by a true merge and made again inherits (T19). An outside folder's scope carries its path's digest,
+  which the server builds from its own folder list read; no answer carries the path or the digest.
 - **Page memory** is two `coord.db` tables, `docs_page_memory_pages` and `docs_page_memory`, with one writer following
   the section comments' placement (`server/src/coord/pageMemoryStore.ts`, C5), and its doors in
   `server/src/coord/pageMemoryRoutes.ts` behind the account gate's dark-allowed form, with a hand-kept
-  `PAGE_MEMORY_DOORS`. Saves are compare-and-set per key, with a clear epoch and batch ids, so a stale device cannot
-  undo a clear or overwrite a newer value.
+  `PAGE_MEMORY_DOORS`. Saves are compare-and-set per key, with a clear epoch, a 128-bit batch id, one batch in flight per
+  opening and the page's last 8 batch answers kept on its row, so a stale device cannot undo a clear or overwrite a newer
+  value, and a retried removal is answered as it was. Every limit is defined once in `shared/pageMemory.ts`, with the
+  save message's room for the envelope; saves are coalesced in the frame before any rate counts them.
 - **The channel** is one transferred port whose console end a worker of the console's own holds
   (`pwa/src/docs/mockup/memoryPortWorker.ts`, L4), with `memoryPort.ts` (L4) on the main thread and `memoryWire.ts`
   (L1) deciding. No read op; the no-window-listener rule is unchanged.
-- **"Always run this page"** (Q2) is designed in §6.6 as a bounded alternative and recommended against; today's "never
+- **"Always run this page"** (Q2) is designed in §6.6 as a bounded alternative, described only by what M3 builds (a
+  start mark replaces the earlier phone contingency, which nothing builds), and recommended against; today's "never
   remembered" rule stays unless the operator chooses it.
-- **Waves proposed:** L1 libraries whatever Q6 answers; M1 store, M2 crossing (after M1), M3 always-run only if Q2 is
-  yes; L3 the authors' page (`docs/conventions/interactive-pages.md`) and lab rows IP-L1 to IP-L5. Server box only; the
-  fleet box gains nothing.
-- **Open choices for the operator:** Q1 branch views keep their own memory (recommended); Q2 keep a tap on every open
-  (recommended); Q3 the library list as proposed (recommended); Q4 artifact-tier memory later (recommended); Q5 the
-  three.js widening (recommended yes); Q6 memory with the WebRTC gap stated (recommended) or held.
+- **Waves proposed:** L1 libraries whatever Q1 answers; M1 store, M2 crossing (after M1), M3 always-run only if Q2 is
+  yes; AP the authors' page (`docs/conventions/interactive-pages.md`) and lab rows IP-L1 to IP-L5. Server box only; the
+  fleet box gains nothing. A "For the plan" list in §10 carries the second review's planner items.
 
 ## What was measured (2026-12-04)
 
@@ -75,6 +89,11 @@ Nothing changes for a person yet.
   23.7 s, worker-held 103 ms and 102 ms (all 14 oversize messages dropped by the worker, 20 small ones forwarded).
   Headless shell, which did not isolate the frame even with `IsolateSandboxedIframes` switched on: 6.4 s and 22.0 s, and
   6.5 s and 25.1 s worker-held, the busy loop's own class.
+- **The second review's measurements (fix round 2 states them in the spec, attributed).** No other wall holds in
+  Chromium 153 (`Permissions-Policy`, `Document-Policy`, `credentialless`, `frame-src 'none'`, frozen constructors, a
+  frame-removing observer); the extent of the way out (the console's address, the device's network address, about 96 KB
+  in 20 s, the DNS road); the flood class reproduced with other figures, `terminate` helping only where the frame is
+  isolated; a flood's memory, about 2 GiB whoever holds the port, as today's `parent.postMessage` costs.
 - **Unmeasured.** WebKit (did not launch with the Playwright build at hand) and Firefox (not installed): lab row IP-L1,
   which also measures `webrtc 'block'` there. The phone's isolation of the frame, and the floods there: IP-L5. Whether
   the artifact tier is set up on the live box: its files are on the server box, which was not operated, and this fleet
