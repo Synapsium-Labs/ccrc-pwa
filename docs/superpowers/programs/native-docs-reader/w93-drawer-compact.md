@@ -286,6 +286,8 @@ seven on the same code. That covers all 44 selected cases across two runs, not a
 in the seven affected PWA unit/source-check files passed, including the eight outside-page snapshots; both PWA and UI
 typechecks passed.
 
+**Fix round 3b.** Round 3's full PR run failed the owned-hook check in two PWA shards: `docsDrawer.css` selects Sheet's `sheet-body` for scroll clearance below line one. The boundary guard reproduced the missing hook locally (1 failed, 16 passed); registering it as Sheet-owned made all 17 pass without changing the selector or app markup. In later rounds run the text-reading guards alongside the focused Docs tests: `design-system-boundary`, `ui-package-boundary`, `css-vars`, `button-line-height`, `contrast`, `review-contrast`, `markup-census`, `control-census`, `hook-class-collision`, `docs-compact-css` and `docs-desk-css`.
+
 ## Follow-up, not in this wave
 
 The Docs page outside the drawer is unchanged. Line two's rule would also save a line's worth of words on the page (the
