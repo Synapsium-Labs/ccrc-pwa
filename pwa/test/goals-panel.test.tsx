@@ -239,21 +239,25 @@ describe('Goals: the stored definition of done beside the version that wrote it 
     expect(screen.getAllByText('Definition of done')).toHaveLength(1);
   });
 
+  // Desktop polish wave 234 (the coordinator's ruling 2 on the Work map plan): the plan's numbered, proved list is the one the
+  // goals panel shows, so the stored list is drawn ONLY beside a verdict that offers Ratify, where review 2240 F4 needs it: no
+  // list is ratified unseen. With no Ratify to offer (a ratified version, a writer not recorded, no ratify callback) it is not
+  // drawn, and the proved list carries the definition of done.
   it.each([['absent', undefined], ['null', null], ['a version not shown', { modification: 99 }]] as const)(
-    'alone, with its own verdict words and no button, when doneWhenVersion is %s', (_name, version) => {
+    'not drawn alone when doneWhenVersion is %s: no Ratify sits beside it', (_name, version) => {
       const view = withList({ doneWhenRatification: { ratified: true, source: { kind: 'operator' } }, ...(version === undefined ? {} : { doneWhenVersion: version }) });
       const { container } = render(<GoalsPanel goals={view} homeProject="project-a" onRatify={vi.fn()} />);
-      const alone = container.querySelector('.pg-goals-donewhen-alone') as HTMLElement;
-      expect(within(alone).getByText('Definition of done')).toBeTruthy();
-      for (const t of LIST) expect(within(alone).getByText(t)).toBeTruthy();
-      expect(within(alone).getByText('Ratified by you')).toBeTruthy();
-      expect(within(alone).queryByRole('button')).toBeNull();
-      expect(screen.getAllByText('Definition of done')).toHaveLength(1);
+      expect(container.querySelector('.pg-goals-donewhen-alone')).toBeNull();
+      expect(screen.queryByText('Definition of done')).toBeNull();
     });
 
-  it('alone with no verdict from an older server reads Not recorded', () => {
-    const { container } = render(<GoalsPanel goals={withList({})} homeProject="project-a" />);
-    expect(within(container.querySelector('.pg-goals-donewhen-alone') as HTMLElement).getByText('Not recorded')).toBeTruthy();
+  it('not drawn beside a version that offers no Ratify: a ratified pin, or a panel with no ratify callback', () => {
+    const byYou: Ratification = { ratified: true, source: { kind: 'operator' } } as Ratification;
+    render(<GoalsPanel goals={withList({ doneWhenVersion: { pin: { inShortAt: T0 } }, pinRatification: byYou })} homeProject="project-a" onRatify={vi.fn()} />);
+    expect(screen.queryByText('Definition of done')).toBeNull();
+    cleanup();
+    render(<GoalsPanel goals={withList({ doneWhenVersion: { pin: { inShortAt: T0 } } })} homeProject="project-a" />);
+    expect(screen.queryByText('Definition of done')).toBeNull();
   });
 
   it('draws nothing when there is no stored definition of done', () => {
