@@ -25,7 +25,8 @@
 // a follow-up). The verb readers are written the way the console census's are (`offered-commands.test.ts`), with the
 // same widths; one shared reader is a follow-up. Whether an `ovd <verb>` or an `overlord-api` line names a command that
 // exists is not checked here (oss-metadata checks every `overlord <verb>`).
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ccdSource } from '../ccdWsHelpers.js';
@@ -372,5 +373,76 @@ describe('the docs name the new commands; an old name stands only where a box ma
     // The pair must be in the same bullet; outside SAFETY a new name alone is the rule.
     expect(safetyUnpaired(safety('- Never run `ccd ws-collect`.\n- Nor `ovd ws-collect`.'))).toHaveLength(2);
     expect(safetyUnpaired(docHitsOf('CLAUDE.md', '## Build\n- Run `ovd ws-add lane-a`.\n'))).toEqual([]);
+  });
+});
+
+// THE FULL NAME IS THE README'S TITLE AND NOTHING ELSE (the operator's ruling of 2026-12-04; spec 2026-11-29 §4.1, the row
+// "The README's title"). README.md's first heading is the full product name, `README_TITLE`, and nothing else a person
+// reads or the product ships says it: not another README line, not the other docs in `DOC_FILES`, and not a tracked file
+// under the roots that ship (`SHIPPED_ROOTS`, listed by `git ls-files`), where the app's name, its `<title>`, the
+// wordmark and the logo say Overlord. The abbreviation alone is refused there too, as a whole word in capitals. Plans,
+// specs and task notes under `docs/superpowers/` record the ruling and may name it, so they are not read.
+// KNOWN WIDTH: a file git does not track, a binary file (one holding a NUL byte), the abbreviation in lower case or split
+// across a line, and this file, which must spell the title it pins, are not read.
+const README_TITLE = '# Overlord ADE';
+const FULL_NAME = /\bOverlord\s+ADE\b/i;
+const ABBREVIATION = /\bADE\b/;
+const SHIPPED_ROOTS = ['pwa', 'ui', 'server', 'shared', 'ccd', 'agent', 'deploy', 'install.sh'] as const;
+const THIS_FILE = 'server/test/single-definition/docs-command-names.test.ts';
+
+/** A Markdown file's first heading outside a fenced block, with its 1-based line, or null when it has none. */
+function firstHeading(md: string): { readonly line: number; readonly text: string } | null {
+  let fenced = false;
+  const lines = md.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]!;
+    if (/^\s*(```|~~~)/.test(l)) { fenced = !fenced; continue; }
+    if (!fenced && /^#{1,6}\s/.test(l)) return { line: i + 1, text: l.trimEnd() };
+  }
+  return null;
+}
+
+/** Each line of one file that names the full name or its abbreviation, as `file:line`; in README.md its first heading,
+ *  which `README_TITLE` pins on its own, is not counted. */
+function fullNameHits(file: string, text: string): string[] {
+  const title = file === 'README.md' ? firstHeading(text)?.line : undefined;
+  return text.split('\n').flatMap((l, i) =>
+    i + 1 !== title && (FULL_NAME.test(l) || ABBREVIATION.test(l)) ? [`${file}:${i + 1}`] : []);
+}
+
+/** Every tracked text file under `SHIPPED_ROOTS` but this one, with its text. */
+const SHIPPED_FILES: readonly { readonly file: string; readonly text: string }[] = execFileSync(
+  'git', ['ls-files', '-z', '--', ...SHIPPED_ROOTS], { cwd: ccrcRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+).split('\0').filter((f) => f !== '' && f !== THIS_FILE).flatMap((file) => {
+  const abs = path.join(ccrcRoot, file);
+  if (!statSync(abs, { throwIfNoEntry: false })?.isFile()) return [];
+  const bytes = readFileSync(abs);
+  return bytes.includes(0) ? [] : [{ file, text: bytes.toString('utf8') }];
+});
+
+describe('the full product name is the README\'s title and nothing else (the operator\'s ruling of 2026-12-04)', () => {
+  it('README\'s first heading is the full name, and no other README line names it or its abbreviation', () => {
+    const readme = DOC_SOURCES.find((d) => d.file === 'README.md')!.md;
+    expect(firstHeading(readme)?.text).toBe(README_TITLE);
+    expect(fullNameHits('README.md', readme)).toEqual([]);
+    // The title put back to the short name is red; the full name on a later line, or the abbreviation alone, is a hit.
+    expect(firstHeading('<div align="center">\n\n# Overlord\n')?.text).not.toBe(README_TITLE);
+    expect(fullNameHits('README.md', `${README_TITLE}\n\nOverlord ADE runs a fleet.\n`)).toEqual(['README.md:3']);
+    expect(fullNameHits('README.md', `${README_TITLE}\n\n## The ADE\n`)).toEqual(['README.md:3']);
+    // A fenced heading is not the title, and a word that only contains the letters is not a hit.
+    expect(firstHeading('```\n# Overlord ADE\n```\n# Overlord\n')).toEqual({ line: 4, text: '# Overlord' });
+    expect(fullNameHits('README.md', '# Overlord\n\nMADE, FADED and ADEPT.\n')).toEqual([]);
+  });
+
+  it('no shipped file and no other doc a person reads names the full name or its abbreviation', () => {
+    // The walk reads the shipped tree, the app's name and `<title>` among it, so the case below never passes over nothing.
+    expect(SHIPPED_FILES.length, 'git ls-files listed the shipped roots').toBeGreaterThan(1000);
+    expect(SHIPPED_FILES.some((f) => f.file === 'pwa/index.html' && f.text.includes('<title>Overlord</title>'))).toBe(true);
+    const others = DOC_SOURCES.filter((d) => d.file !== 'README.md').map((d) => ({ file: d.file, text: d.md }));
+    expect([...SHIPPED_FILES, ...others].flatMap((f) => fullNameHits(f.file, f.text))).toEqual([]);
+    // The app's title or a manifest name carrying the full name is red, and so is a first heading of another doc.
+    expect(fullNameHits('pwa/index.html', '    <title>Overlord ADE</title>')).toEqual(['pwa/index.html:1']);
+    expect(fullNameHits('pwa/vite.config.ts', "        name: 'overlord ade',")).toEqual(['pwa/vite.config.ts:1']);
+    expect(fullNameHits('CLAUDE.md', '# Overlord ADE\n')).toEqual(['CLAUDE.md:1']);
   });
 });
