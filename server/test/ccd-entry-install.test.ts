@@ -1609,7 +1609,15 @@ describe('the door program, door-process.mjs: published beside the body at 644, 
 describe('the name decider, ccrc-second-names: published beside the body at 644 when the tree carries it, never pinned, optional (rebrand phase 3, install-decider-beside-body)', () => {
   const decider = (): string => path.join(home, '.local', 'libexec', 'ccrc', 'ccrc-second-names');
   const treeDecider = (): string => path.join(tree(), 'ccd', 'ccrc-second-names');
-  const plantWithDecider = (): void => { plantTree(); fs.copyFileSync(path.join(REPO, 'ccd', 'ccrc-second-names'), treeDecider()); };
+  const plantWithDecider = (o: Parameters<typeof plantTree>[0] = {}): void => {
+    plantTree(o);
+    fs.copyFileSync(path.join(REPO, 'ccd', 'ccrc-second-names'), treeDecider());
+  };
+  const bodyRenameFails = (t: string): string => {
+    const at = '            os.replace(staged_body, body_dest)\n';
+    if (!t.includes(at)) throw new Error('the installer has no body rename to hook');
+    return t.replace(at, "            raise OSError(5, 'fixture: the body rename failed')\n");
+  };
   /** `ccd ensure nobody` through the installed launcher, with the box's ovd placed as our link: its remedy names ccd. */
   const remedy = (): string => {
     seedAccountsSh(home);
@@ -1671,7 +1679,7 @@ describe('the name decider, ccrc-second-names: published beside the body at 644 
     expect(fs.readFileSync(decider(), 'utf8')).toContain('# an edit in the tree');
   }, 60_000);
 
-  it('a decider staging file a killed run left beside the body is swept by the next run (slot .2)', () => {
+  it('a decider staging file a killed run left beside the body is swept by the next run, which places the decider through slot .2', () => {
     plantWithDecider();
     fs.mkdirSync(path.dirname(decider()), { recursive: true });
     const left = path.join(path.dirname(decider()), '.ccd.ccrc-stage.4242.2');
@@ -1679,7 +1687,21 @@ describe('the name decider, ccrc-second-names: published beside the body at 644 
     const r = helper(['install', tree(), home]);
     expect(r.code, r.stderr).toBe(0);
     expect(fs.existsSync(left), 'the slot file was swept').toBe(false);
+    // The sweep alone would pass above (the stage pattern admits slots 1 to 6 in every directory), so the case also
+    // measures what the slot was for: the decider stands, with the tree's bytes (review 4877 A3).
+    expect(fs.existsSync(decider()), 'the decider was placed').toBe(true);
+    expect(fs.readFileSync(decider()).equals(fs.readFileSync(treeDecider())), 'the tree\'s bytes').toBe(true);
     assertNoLeftovers();
+  }, 60_000);
+
+  it('a run that fails after the decider moved names it among what was renamed, and says the backup carries it as ccd-second-names (review 4877 A4)', () => {
+    plantWithDecider({ installer: bodyRenameFails });
+    const r = helper(['install', tree(), home]);
+    expect(r.code, r.stderr).toBe(2);
+    expect(r.stderr).toContain('refused after the library moved');
+    expect(r.stderr).toMatch(/these were renamed: [^\n]*ccrc-second-names[^\n]*\n/);
+    expect(r.stderr).toContain('and the name decider as ccd-second-names)');
+    expect(fs.existsSync(body())).toBe(false);
   }, 60_000);
 });
 

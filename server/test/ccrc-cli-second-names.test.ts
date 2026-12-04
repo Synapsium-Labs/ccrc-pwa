@@ -404,6 +404,58 @@ describe('the update, rollout, versions, channel, install and uninstall verbs na
     for (const from of ['rollback', 'restore', 'watchdog']) expect(asks(['update', '--check', '--from', from]), `--from ${from}`).toBe('');
     expect(asks(['update', '--check', '--from', 'cli']), '--from cli').toBe('ccrc\nccd\n');
   });
+
+  it('update: the rerun hint of an install that died midway names the proved command on a run that asked, and a rollback\'s keeps ccrc (review 4877 F1)', () => {
+    // `_upd_rerun_hint` is printed as "rerun: ..." by an update whose install died after the tree moved. A run that moves
+    // the box up asked the decider; the watchdog, which reads a report's own `from`, never asks.
+    const hint = (home: string, from: string, ask: boolean): string => {
+      const r = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(CCRC_SRC)}\n${ask ? '_ccrc_ask_names\n' : ''}`
+        + `UPD_FROM=${from} UPD_VERSION=v9.8.7 _upd_rerun_hint`], { env: env(home), encoding: 'utf8', timeout: 30_000 });
+      expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+      return r.stdout ?? '';
+    };
+    const ours = box('ccrc-cli-sn-b-rerun-ours-');
+    place(ours);
+    for (const from of ['cli', 'pwa', 'rollout']) expect(hint(ours.home, from, true), `ours, --from ${from}`).toBe('overlord update --to v9.8.7 --force');
+    for (const from of ['rollback', 'watchdog', 'restore']) expect(hint(ours.home, from, true), `ours, --from ${from}`).toBe('ccrc rollback --to v9.8.7');
+    expect(hint(ours.home, 'cli', false), 'ours, a run that never asked (the watchdog)').toBe('ccrc update --to v9.8.7 --force');
+    expect(hint(box('ccrc-cli-sn-b-rerun-absent-').home, 'cli', true), 'absent').toBe('ccrc update --to v9.8.7 --force');
+  });
+
+  it('the answer stays in the run that asked: a child (the staged install an update runs, and its doctor) is handed none and asks its own tree (review 4877 F2)', () => {
+    const ours = box('ccrc-cli-sn-b-child-ours-');
+    place(ours);
+    // The parent's ask exports nothing: a child process sees no answer at all.
+    const r = spawnSyncGroup(BASH, ['-c', `set -uo pipefail\n. ${shq(CCRC_SRC)}\n_ccrc_ask_names\nprintf '%s %s\\n' "$NAME_CCRC" "$NAME_CCD"\n`
+      + `${shq(BASH)} -c 'printf "%s %s %s\\n" "\${NAME_CCRC-unset}" "\${NAME_CCD-unset}" "\${NAMES_ASKED-unset}"'`],
+    { env: env(ours.home), encoding: 'utf8', timeout: 30_000 });
+    expect(r.stdout, `${r.stdout}${r.stderr}`).toBe('overlord ovd\nunset unset unset\n');
+    // And a run started with another run's answer in its environment asks its own decider: on a box where overlord is
+    // absent it names ccrc, and where overlord is ours, overlord.
+    const handed = (home: string, n: string, d: string, asked: string): Run => {
+      const c = spawnSyncGroup(BASH, [CCRC_SRC, 'channel'], { env: { ...env(home), NAME_CCRC: n, NAME_CCD: d, NAMES_ASKED: asked }, encoding: 'utf8', timeout: 60_000 });
+      return { code: c.status ?? -1, out: `${c.stdout ?? ''}${c.stderr ?? ''}` };
+    };
+    const says = VERBS.find((v) => v.verb === 'channel')!.says;
+    const absent = handed(box('ccrc-cli-sn-b-child-absent-').home, 'overlord', 'ovd', '1');
+    expect(absent.out, 'absent, handed overlord').toContain(says('ccrc'));
+    expect(absent.out, 'absent, handed overlord').not.toContain(says('overlord'));   // the message: a checkout path may hold the word
+    expect(handed(ours.home, 'ccrc', 'ccd', '1').out, 'ours, handed ccrc').toContain(says('overlord'));
+  });
+
+  it('a decider that outlasts its two-second bound leaves the old names, and the run does not wait for it (review 4877 F4)', () => {
+    const b = box('ccrc-cli-sn-b-slow-');
+    place(b);
+    // Asked twice a run (ccrc, then ccd): unbounded, these two asks alone would take twenty seconds.
+    const src = tree(b.home, 'sleep 10; printf "overlord\\n"');
+    const t0 = Date.now();
+    const r = ccrc(b.home, ['channel'], src);
+    const took = Date.now() - t0;
+    const says = VERBS.find((v) => v.verb === 'channel')!.says;
+    expect(r.out).toContain(says('ccrc'));
+    expect(r.out).not.toContain(says('overlord'));
+    expect(took, 'two bounded asks, with the bound\'s kill grace').toBeLessThan(12_000);
+  }, 60_000);
 });
 
 describe('deploy.sh names ccrc and ccd on the box by the box\'s proved names (C2.4 PR B)', () => {
@@ -461,5 +513,35 @@ describe('deploy.sh names ccrc and ccd on the box by the box\'s proved names (C2
       expect(d.names, shape).toBe('ccrc ccd');
       if (!fails) expect(d.hint, shape).toContain('run ccrc install once');
     }
+  });
+
+  /** The supervisor sweep's warning loop for a FAILED unit (the box-side text's last loop), as deploy.sh sends it: the
+   *  answer rides the assignment in front of the remote command. `systemctl` is stubbed on the box to list one failed
+   *  unit. Prints what the box printed on stderr. */
+  const failedLoop = ((): string | undefined => {
+    const lines = deploySh.split('\n');
+    const at = lines.findIndex((l) => l.includes('is FAILED — try-restart skipped it'));
+    if (at < 1) return undefined;
+    return `${lines[at - 1].trim().replace(/^&& /, '')}\n${lines[at].trim().replace(/'$/, '')}`;
+  })();
+  function sweepWarning(home: string): string {
+    const stub = join(home, 'ssh-stub');
+    writeFileSync(stub, `#!${BASH}\nshift\nexec ${shq(BASH)} -c "$1"\n`, { mode: 0o755 });
+    symlinkSync(REPO, join(home, 'ccrc'));
+    const remote = `systemctl() { printf 'claude-session@cc-a.service loaded failed failed x\\n'; }\n${failedLoop}`;
+    const script = [asker, `SSH=(${shq(stub)}); BOX=box-a`, 'deploy_ask_names', `SWEEP=${shq(remote)}`,
+      '"${SSH[@]}" "$BOX" "DN_CCD=$DN_CCD; $SWEEP"'].join('\n');
+    const r = spawnSyncGroup(BASH, ['-c', script], { env: env(home), encoding: 'utf8', timeout: 60_000 });
+    return r.stderr ?? '';
+  }
+
+  it('the sweep\'s warning for a failed unit names the box\'s proved ccd: ovd where it is ours, ccd where it is absent (review 4877 A4)', () => {
+    expect(failedLoop, 'deploy.sh has no failed-unit warning loop').toBeTruthy();
+    const b = box('deploy-sn-sweep-ours-');
+    place(b);
+    expect(sweepWarning(b.home)).toContain('deploy: warning: claude-session@cc-a.service is FAILED — try-restart skipped it and this sweep did not verify it. On the box: systemctl --user reset-failed claude-session@cc-a.service, then ovd start the session');
+    const absent = sweepWarning(box('deploy-sn-sweep-absent-').home);
+    expect(absent).toContain(', then ccd start the session');
+    expect(absent).not.toContain('then ovd start');
   });
 });

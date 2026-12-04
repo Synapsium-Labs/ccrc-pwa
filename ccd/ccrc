@@ -1852,11 +1852,14 @@ CCRC_HERE="$(cd "${CCRC_HERE%/*}" && pwd)"
 # not which file a reader's PATH runs first (a known residual, doctor-name-path-precedence). The ask proves a name for
 # this box only, so a line the reader runs on another machine, or on a box that may predate the names or roll back
 # below them, keeps the literal old name. A verb asks once per run, through `_ccrc_ask_names`, before its first
-# message; sourcing this file asks nothing, and a tree with no decider or a decider that does not answer leaves the
-# old names. Nothing here judges a name itself. Doctor's table and the CLI's verbs call this one copy.
+# message, and an install asks once more after its spine has placed the links; sourcing this file asks
+# nothing, and a tree with no decider, or a decider that fails, outlasts its two-second bound (as the body's twin) or
+# does not answer, leaves the old names. The answer is this process's own: nothing exports it, so a child run (the
+# staged install an update runs, and its doctor) asks its own tree. Nothing here judges a name itself. Doctor's table
+# and the CLI's verbs call this one copy.
 _ccrc_proved_name() {   # <old> -> the decider's answer for <old>, or <old> when it gives none
   local n
-  n="$("$BASH" "$CCRC_HERE/ccrc-second-names" name "$1" "$HOME/.local/bin" 2>/dev/null)" || n=""
+  n="$(_plat_timeout 2 "$BASH" "$CCRC_HERE/ccrc-second-names" name "$1" "$HOME/.local/bin" 2>/dev/null)" || n=""
   case "$n" in ''|*[!a-z-]*) printf '%s' "$1" ;; *) printf '%s' "$n" ;; esac
 }
 NAME_CCRC=ccrc NAME_CCD=ccd NAMES_ASKED=0   # the old names until a verb asks
@@ -18121,6 +18124,12 @@ cmd_install() {
   # before it runs (`CCRC_INST_SPINE` above states the order and why).
   local inst_fn
   for inst_fn in "${CCRC_INST_SPINE[@]}"; do _inst_step "$inst_fn"; done
+  # The spine has placed the second names (`_inst_bins`), so the run asks again: its closing lines and its doctor tail
+  # name what the decider answers after the placement, not before it (review 4877 F3). The steps between the placement
+  # and here keep the run's first answer, so on a run that places the names for the first time they still name the old
+# ones (`install-steps-keep-the-first-answer`).
+  NAMES_ASKED=0
+  _ccrc_ask_names
 
   # ── THE LANDING BLOCK, AND WHY DOCTOR IS THE LAST WORD ─────────────────
   # Every step above either converged or died, so "done" is a statement about
@@ -24103,10 +24112,13 @@ _upd_rollback_no_restore() {   # <the reason _upd_restore would be given>
 # --to <v>` already carries `--downgrade` and reads `~/.ccrc/previous`-free
 # by naming the tag explicitly, so it is the one form guaranteed runnable
 # regardless of which record survived the death.
+# The rebrand's phase 3 (review 4877 F1): the first arm is a downgrade remedy and keeps the old name; the second is
+# printed by an update that moved the box up and asked, so it names the proved command. The watchdog never asks, so a
+# report it finishes keeps `ccrc` either way.
 _upd_rerun_hint() {
   case "$UPD_FROM" in
     rollback|watchdog|restore) printf 'ccrc rollback --to %s' "$UPD_VERSION" ;;
-    *) printf 'ccrc update --to %s --force' "$UPD_VERSION" ;;
+    *) printf '%s update --to %s --force' "$NAME_CCRC" "$UPD_VERSION" ;;
   esac
 }
 
