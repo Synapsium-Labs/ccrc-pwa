@@ -734,6 +734,35 @@ export const AUTOSTART_RECORD_CASES: readonly AutoStartCase[] = [
     expect(next?.counts.stopped).toBe('ceiling');
     expect(m.autoStartRecordLine(r, next!)).toBe('failed (ceiling)');
   }),
+  k('a wait over a stored stop names the gate, then the stop (review 4903 A1)', (m) => {
+    const third = seen({ lastOutcome: 'failed', cause: 'failed', counts: { digest: 'd1', stopped: 'third' } });
+    const waiting = { ...third, lastOutcome: 'waiting', cause: 'waiting', gate: 'auth-off' } as const;
+    expect(m.autoStartRecordLine(third, waiting)).toBe('waiting (auth-off; third)');
+    expect(m.autoStartRecordLine(null, waiting)).toBe('waiting (auth-off; third)');
+    // a wait with no gate stored over a stop names the stop alone, and a wait over no stop the gate alone
+    expect(m.autoStartRecordLine(null, { ...waiting, gate: null })).toBe('waiting (third)');
+    expect(m.autoStartRecordLine(null, { ...waiting, counts: { ...waiting.counts, stopped: null } })).toBe('waiting (auth-off)');
+  }),
+  k('a word other than `failed` over a stored stop names the stop (review 4903 A3)', (m) => {
+    const over = (lastOutcome: Verdict['word'], stopped: 'third' | 'ceiling' | 'recoveries') =>
+      m.autoStartRecordLine(null, seen({ lastOutcome, counts: { digest: 'd1', stopped } }));
+    expect(over('live', 'ceiling')).toBe('live (ceiling)');
+    expect(over('restart', 'third')).toBe('restart (third)');
+    expect(over('consent-off', 'ceiling')).toBe('consent-off (ceiling)');
+    expect(over('arm', 'recoveries')).toBe('arm (recoveries)');
+  }),
+  k('a `failed` verdict over no stored stop stores the verdict\'s stop, so the line is never a bare `failed` (review 4903 A5)', (m) => {
+    for (const stop of ['third', 'ceiling', 'recoveries'] as const) {
+      const next = m.autoStartRecordOf(seen({ counts: { digest: 'd1' } }), { word: 'failed', stop, tryAgain: false, digest: 'd1' }, FACTS);
+      expect(next?.counts.stopped).toBe(stop);
+      expect(m.autoStartRecordLine(null, next!)).toBe(`failed (${stop})`);
+    }
+    // a stored stop is never replaced by the verdict's
+    const ceiling = seen({ counts: { digest: 'd1', stopped: 'ceiling' } });
+    expect(m.autoStartRecordOf(ceiling, { word: 'failed', stop: 'third', tryAgain: false, digest: 'd1' }, FACTS)?.counts.stopped).toBe('ceiling');
+    // no other word stores a stop
+    expect(m.autoStartRecordOf(seen({ counts: { digest: 'd1' } }), VERDICT, FACTS)?.counts.stopped).toBeNull();
+  }),
   k('a go-live that changes only the session, or only the generation, is written', (m) => {
     const f = { ...FACTS, body: UP, binding: BINDING };
     expect(m.autoStartRecordOf(settledLive({ liveSessionId: 'overlord-old' }), LIVE, f)).toMatchObject({ liveSessionId: 'overlord-x' });

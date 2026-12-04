@@ -237,7 +237,9 @@ function foldFailedStart(c: AutoStartCountsRow, at: number, now: number): AutoSt
  *     is recorded with its time. It clears a stop ONLY when the binding is the lane's own attempt: a start that goes live closes
  *     the stop's push (C86), but another door's go-live says nothing about the lane's failures.
  *  5. THE 2-HOUR RULE. A body live for 2 hours clears `backoffCount` and `nextTryAt`, never the two lists.
- *  6. THE PASS COLUMNS: the verdict's word, cause and gate and the probe time (kept when the pass has none). */
+ *  6. THE PASS COLUMNS: the verdict's word, cause and gate and the probe time (kept when the pass has none). A `failed` verdict
+ *     over no stored stop stores the verdict's stop (a stop the counts derived, or the recoveries' ceiling), so the row never reads
+ *     a bare `failed` (review 4903 A5). */
 export function autoStartRecordOf(row: Extract<AutoStartRowSeen, { kind: 'row' }> | null, verdict: AutoStartVerdict, f: AutoStartRecordFacts): AutoStartRecord | null {
   const was: AutoStartRecord = row === null ? {
     counts: NO_COUNTS, lastOutcome: null, cause: null, gate: null, probeAskedAt: null, attemptId: null, liveSessionId: null, liveGeneration: null,
@@ -274,6 +276,7 @@ export function autoStartRecordOf(row: Extract<AutoStartRowSeen, { kind: 'row' }
   if (bodyUp && c.wentLiveAt !== null && f.now - c.wentLiveAt >= AUTOSTART_LIVE_CLEARS_MS && c.backoffCount > 0) {
     c = { ...c, backoffCount: 0, nextTryAt: null };
   }
+  if (verdict.word === 'failed' && c.stopped === null) c = { ...c, stopped: verdict.stop };
   const next: AutoStartRecord = {
     counts: c, lastOutcome: verdict.word, cause: autoStartCauseOf(verdict),
     gate: verdict.word === 'waiting' ? verdict.gate : verdict.word === 'arm' ? 'overlord-lanes-unarmed' : null,
@@ -283,14 +286,16 @@ export function autoStartRecordOf(row: Extract<AutoStartRowSeen, { kind: 'row' }
 }
 
 /** Whether a written record is worth one log line, and its words (plan open choice 3 (a); review 4897 A2 and A5). A first write,
- *  or a change of the stored word, stop or gate, answers the word, then the gate a wait names or the stop the row holds, so a
- *  `ceiling` stored over a `third` under the same word logs. Any other write answers null: the counts alone, and the probe's time
- *  alone, which while the lane would start is written once a minute. Pure; the lane's one writer asks it of what it wrote. */
+ *  or a change of the stored word, stop or gate, answers the word, then the gate a wait names, then the stop the row holds, so a
+ *  `ceiling` stored over a `third` under the same word logs, and a wait over a stored stop names both, gate first
+ *  (`waiting (auth-off; third)`, review 4903 A1). Any word over a stop names the stop (`live (ceiling)`, review 4903 A3). Any
+ *  other write answers null: the counts alone, and the probe's time alone, which while the lane would start is written once a
+ *  minute. Pure; the lane's one writer asks it of what it wrote. */
 export function autoStartRecordLine(was: AutoStartRecord | null, next: AutoStartRecord): string | null {
   const same = was !== null && was.lastOutcome === next.lastOutcome && was.counts.stopped === next.counts.stopped && was.gate === next.gate;
   if (same) return null;
-  const tail = next.lastOutcome === 'waiting' && next.gate !== null ? ` (${next.gate})` : next.counts.stopped !== null ? ` (${next.counts.stopped})` : '';
-  return `${next.lastOutcome}${tail}`;
+  const parts = [next.lastOutcome === 'waiting' ? next.gate : null, next.counts.stopped].filter((p): p is string => p !== null);
+  return parts.length === 0 ? `${next.lastOutcome}` : `${next.lastOutcome} (${parts.join('; ')})`;
 }
 
 const sameList = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);

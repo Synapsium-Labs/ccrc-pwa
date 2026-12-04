@@ -198,7 +198,13 @@ const RECORD: readonly Mutant[] = [
   { id: 'R59 a new stop logs nothing', old: ' && was.counts.stopped === next.counts.stopped', new: '' },
   { id: 'R60 a wait on a new gate logs nothing', old: ' && was.gate === next.gate;', new: ';' },
   { id: 'R61 the probe time logs', old: 'if (same) return null;', new: 'if (same && was.probeAskedAt === next.probeAskedAt) return null;' },
-  { id: 'R62 the line names no gate or stop', old: 'return `${next.lastOutcome}${tail}`;', new: 'return `${next.lastOutcome}`;' },
+  { id: 'R62 the line names no gate or stop', old: "return parts.length === 0 ? `${next.lastOutcome}` : `${next.lastOutcome} (${parts.join('; ')})`;", new: 'return `${next.lastOutcome}`;' },
+  // Review 4903 (auto-start PR 3, Task 1): A1 the gate, then the stop; A3 a stop under any word; A5 a failed verdict's stop stored.
+  { id: 'R63 the stop is named before the gate', old: "[next.lastOutcome === 'waiting' ? next.gate : null, next.counts.stopped]", new: "[next.counts.stopped, next.lastOutcome === 'waiting' ? next.gate : null]" },
+  { id: 'R64 the stop is dropped from the line', old: "next.lastOutcome === 'waiting' ? next.gate : null, next.counts.stopped]", new: "next.lastOutcome === 'waiting' ? next.gate : null]" },
+  { id: 'R65 a gate is named under any word', old: "[next.lastOutcome === 'waiting' ? next.gate : null,", new: '[next.gate,' },
+  { id: 'R66 a failed verdict\'s stop is not stored', old: "  if (verdict.word === 'failed' && c.stopped === null) c = { ...c, stopped: verdict.stop };\n", new: '' },
+  { id: 'R67 a failed verdict\'s stop replaces a stored one', old: "if (verdict.word === 'failed' && c.stopped === null)", new: "if (verdict.word === 'failed')" },
 ];
 
 export const AUTOSTART_MUTANT_SETS: Record<string, MutantSet<never>> = {

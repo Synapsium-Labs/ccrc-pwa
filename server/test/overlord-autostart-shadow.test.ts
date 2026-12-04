@@ -200,6 +200,24 @@ describe('the start lane\'s shadow pass (Task 9)', () => {
     } finally { warn.mockRestore(); }
   });
 
+  it('a pass that stores `ceiling` over a stored `third` prints `recorded failed (ceiling)`, the writer\'s line (review 4903 A2)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const g = await rig();
+      const pass = startPassOf(g.deps);
+      await pass();
+      // a `third` stored on another digest, and three failed starts inside the window: this pass's digest lifts the third, and the
+      // window's ceiling, which the verdict reads, is stored in its place
+      g.r.db.prepare("UPDATE overlord_autostart SET stopped = 'third', digest = 'another', backoffCount = 3, failedStarts = ?, lastOutcome = 'failed', cause = 'failed' WHERE id = 1")
+        .run(JSON.stringify([T0 - 3000, T0 - 2000, T0 - 1000]));
+      warn.mockClear();
+      g.clock.t = T0 + 1000;
+      expect(await pass()).toMatchObject({ recorded: 'changed', verdict: { word: 'failed', stop: 'ceiling' } });
+      expect(autoRow(g.r)).toMatchObject({ stopped: 'ceiling', lastOutcome: 'failed' });
+      expect(warn.mock.calls.map((c) => String(c[0]))).toEqual(['ccrc-server: overlord start lane: recorded failed (ceiling)']);
+    } finally { warn.mockRestore(); }
+  });
+
   it('an unreadable row warns once per spell: once while it stays damaged, and again after a readable pass (review 4891 A3)', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
