@@ -5,14 +5,14 @@
 // the default-view hint) are `DocsHead`'s and `DocsBanners`', which `DocsScreen` mounts.
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import {
-  DOC_SECTION_SLUGS, contentClass, docsPageUrl, entryView,
+  DOC_SECTION_SLUGS, contentClass, docTitle, docsPageUrl, entryView,
   type DocSectionSlug, type DocsPageLocation, type DocsTreeOk, type EntryMode,
 } from '../../../shared/docs';
 import { useDocsHost } from './browserDocsHost';
 import { docsLocation } from './docsLinks';
 import { DOCS_VIEW_TEXT, ENTRY_BADGE_TEXT, fillSentence, kib, pluralS, shortCommit } from './docsText';
 import {
-  CLASS_GLYPH, FOLDER_GLYPH, SECTION_LABEL, docTitle, docsPathKind, leafName, listDir, sectionDocs, sectionFacts,
+  CLASS_GLYPH, FOLDER_GLYPH, SECTION_LABEL, docsPathKind, leafName, listDir, sectionDocs, sectionFacts,
 } from './docsTree';
 
 /** An in-app link to a Docs page: a real `href` (a modifier or middle click opens a new tab), and a plain left click
