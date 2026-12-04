@@ -121,6 +121,8 @@ was then restored and checked with an empty `git diff`.
 | N30 | F7: the body's `poolUsed` character left unchecked | face-body | killed: 1 red of 7 |
 | N31 | F2: `/api/face` left out of `MASKED_GET_ROUTES` | secret-mask | killed: 1 red of 101 (`/api/face is neither masked nor exempt`) |
 | N32 | F8: the raw text not bounded before the cut | name-field | killed: 1 red of 27 (`expected 50001 to be less than or equal to 160`) |
+| N33 | F7: the face door passes generation 0 to `writeFace` whatever list is in force | face-route | killed: 1 red of 23 (the F7 scope case) |
+| N34 | F7: `writeFace` reads an unreadable list as generation 0 | face-route | killed: 1 red of 23 (the F7 scope case, `expected 200 to be 409`) |
 
 **Three censuses the first push missed.** The first push's fast run (e5a0bee929) was red in three suites that my local runs had
 not included. The cause of the red is those three censuses, left out of my local runs. Each was fixed in a second commit:
@@ -136,7 +138,7 @@ tools. Both restores were checked with an empty `git diff`. Every row after them
 
 ## Fix round 1 (review 4890)
 
-The coordinator ruled the review (call 3283). Each fix was written red first and has a row above (N22 to N32):
+The coordinator ruled the review (call 3283). Each fix was written red first and has a row above (N22 to N34):
 
 - **F1, separator runs.** `poolNameReadings` makes each whole run of spaces, apostrophes, commas and hyphens one hyphen,
   removes it, and makes it one space: four readings. The matcher reads a gap of two separators as another joiner, so
@@ -153,7 +155,9 @@ The coordinator ruled the review (call 3283). Each fix was written red first and
   by a write that succeeds.
 - **F7, the used mark's scope.** `poolUsed` is `{id, character}`, and the mark lands only on an unused row of that character
   checked under the list's generation in force (`poolGenerationOf`), none while the list is unreadable. `store.ts`'s
-  `writeFace` carries the generation, under its holder's consent.
+  `writeFace` carries the generation, under its holder's consent (#4219's worker, mail 49531), applied as sent.
+- **F5 in the face door's own suite.** Its GETs on a server with no private store read the list unreadable, so they now expect
+  no `pool` key, where they expected two empty pools before.
 - **F8, the cap's bound.** `capNameInput` bounds the raw text at four times the limit before it walks, so a pasted run of
   whitespace neither makes the cut quadratic nor passes through whole.
 - **F10.** The comment on the invisible code points names U+180B to U+180D and U+180F; U+180E is a format character.
