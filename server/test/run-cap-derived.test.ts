@@ -488,7 +488,11 @@ describe('one reader of the cap now', () => {
   it('capsMeasured takes its limit from capNow, never from the store', () => {
     expect(named(DISPATCH, 'capsMeasured', 'capNow')).toBe(1);
     expect(named(DISPATCH, 'capsMeasured', 'caps')).toBe(0);
-    expect(sourceOfSymbol(DISPATCH, 'capsMeasured')).toContain('capsReadingOf(capNow(coord, hostMachine).cap,');
+    // Collaboration spec section 5.3: capNow's whole answer is read once (its adaptive block names a refusal's source), and
+    // its `cap` is the reading's limit.
+    const src = sourceOfSymbol(DISPATCH, 'capsMeasured');
+    expect(src).toContain('const now = capNow(coord, hostMachine);');
+    expect(src).toContain('capsReadingOf(now.cap,');
   });
 
   it('no other module of the server reads the mode or decides the cap now', () => {

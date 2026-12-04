@@ -19,7 +19,7 @@ import {
 /** What the lane reads: the fleet io for the beat, and, for the automatic cap's feed record, the store members it asks
  *  and the ring it records to. Without a store there is no record. */
 export interface PressureLaneDeps extends Pick<Deps, 'io'> {
-  readonly coord?: Pick<WatcherCoordPort, 'caps' | 'capMode' | 'capsUpdatedAt' | 'hasNotice' | 'recordFeedEvent'> | undefined;
+  readonly coord?: Pick<WatcherCoordPort, 'adaptiveCapRead' | 'caps' | 'capMode' | 'capsUpdatedAt' | 'hasNotice' | 'laneArmSetting' | 'recordFeedEvent'> | undefined;
   readonly notifyLog?: NotifyLog | undefined;
 }
 

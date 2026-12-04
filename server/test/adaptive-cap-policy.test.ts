@@ -313,7 +313,7 @@ describe('adaptiveInForce', () => {
   const read = (row: AdaptiveState): AdaptiveCapRead => ({ kind: 'row', row });
   it('an absent or unreadable row is the ceiling: null', () => {
     expect(adaptiveInForce({ kind: 'absent' }, 8, true, NOW)).toBeNull();
-    expect(adaptiveInForce({ kind: 'unreadable' }, 8, true, NOW)).toBeNull();
+    expect(adaptiveInForce({ kind: 'unreadable', detail: 'fixture' }, 8, true, NOW)).toBeNull();
   });
   it('a fresh row stands: its effective cap, its signals and its time, live when armed and shadow when not', () => {
     const row = rowOf({ effective: 4, movedAt: NOW - 10 * MIN });

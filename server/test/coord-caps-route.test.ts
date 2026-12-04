@@ -26,6 +26,7 @@ import { testDeps } from './helpers.js';
 import { Bus } from '../src/bus.js';
 import type { FleetWatcher } from '../src/watch.js';
 import type { HostMachineReading } from '../../shared/pressure.js';
+import { CAP_ADAPTIVE_LANE } from '../../shared/lane-arm.js';
 import { mkTmp } from './tmpHelpers.js';
 import { seedLegacyProgramme } from './helpers/plan.js';
 import { sourceOfSymbol } from './scan/symbols.js';
@@ -611,6 +612,20 @@ describe('the caps door: automatic and override (D-8920)', () => {
     expect(coord.hasNotice('coord', '', key), 'the route\'s record is not keyed as the beat asks').toBe(true);
   });
 
+  // Collaboration spec section 5.3 (plan Task 6): the view carries the adaptive block when a row stands, and nothing when none does.
+  it('the caps view carries capNow.adaptive when a row is stored, and none with no row', async () => {
+    const { app, coord } = await withHost();
+    expect((await getCaps(app)).json().capNow, 'no row: no block, today\'s answer').toEqual({ mode: 'automatic', cap: 16, derived: DERIVED });
+    coord.setAdaptiveCap({ effective: 4, ceiling: 16, movedAt: Date.now(), move: 'lower', signals: ['memory', 'oom-end'], lastLowerAt: Date.now(), lastRaiseAt: null });
+    const shadow = (await getCaps(app)).json().capNow;
+    expect(shadow.cap, 'shadow: the cap in force is still the ceiling').toBe(16);
+    expect(shadow.adaptive).toMatchObject({ mode: 'shadow', ceiling: 16, effective: 4, signals: ['memory', 'oom-end'] });
+    coord.setLaneArm(CAP_ADAPTIVE_LANE, 'live', Date.now());
+    const live = (await getCaps(app)).json().capNow;
+    expect(live.cap, 'live: the effective cap is the cap in force').toBe(4);
+    expect(live.adaptive).toMatchObject({ mode: 'live', ceiling: 16, effective: 4 });
+  });
+
   it('refuses a body that contradicts itself, or names a mode it does not know, and writes nothing', async () => {
     const { app, coord } = await withHost();
     for (const body of [{ mode: 'automatic', maxConcurrentWorkers: 12 }, { mode: 'override' }, { mode: 'auto' }, { mode: 'auto', maxConcurrentWorkers: 12 }]) {
@@ -636,6 +651,26 @@ describe('the caps door: automatic and override (D-8920)', () => {
     // The operator lowers it in an incident: the same door refuses at the override.
     expect((await postCaps(app, { maxConcurrentWorkers: 1 })).json().capNow.cap).toBe(1);
     expect((await dispatch()).json()).toMatchObject({ ok: false, refused: 'cap-concurrency', limit: 1, running: 2 });
+  });
+
+  // Collaboration spec section 5.3 (plan Task 7): the dispatch door's 409 carries the adaptive fields the decision spelled, so the
+  // coordinator reads which cap refused it and why; with the row in shadow the same door refuses at the ceiling and names neither.
+  it('a dispatch refused at a live adaptive cap carries source and signals on the wire; in shadow it carries neither', async () => {
+    const { app, coord } = await withHost();
+    dispatched(coord, 2);
+    coord.setAdaptiveCap({ effective: 2, ceiling: 16, movedAt: Date.now(), move: 'lower', signals: ['memory', 'stall-burst'], lastLowerAt: Date.now(), lastRaiseAt: null });
+    const planned = coord.openRun({ program: 'next', title: 'N', project: 'demo', wave: 1, waveOf: 1, claimedBy: 'c-next' }) as { id: number };
+    const dispatch = () => app.inject({ method: 'POST', url: `/api/runs/${planned.id}/dispatch`,
+      headers: { 'x-ccrc-mail-token': BOX_TOKEN }, payload: { brief: 'go' } });
+    coord.setLaneArm(CAP_ADAPTIVE_LANE, 'live', Date.now());
+    expect((await dispatch()).json()).toMatchObject({
+      ok: false, refused: 'cap-concurrency', limit: 2, running: 2, source: 'adaptive', signals: ['memory', 'stall-burst'],
+    });
+    coord.setLaneArm(CAP_ADAPTIVE_LANE, 'shadow', Date.now());
+    const shadow = (await dispatch()).json();
+    expect(shadow.refused, 'shadow: the ceiling (16) admits the third run past the cap check').not.toBe('cap-concurrency');
+    expect(shadow).not.toHaveProperty('source');
+    expect(shadow).not.toHaveProperty('signals');
   });
 });
 

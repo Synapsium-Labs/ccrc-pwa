@@ -1,6 +1,7 @@
 import type { CoordCaps } from '../../../shared/api.js';
 import type { CapMode, CoordCapDerived, CoordCapNow } from '../../../shared/runCap.js';
 import type { HostMachineReading } from '../../../shared/pressure.js';
+import { adaptiveInForce, type AdaptiveCapRead } from './adaptiveCap.js';
 
 /**
  * L1: pure — the DECISIONS about the run cap (what a caps write may store, what
@@ -130,17 +131,32 @@ export function deriveCap(host: HostMachineReading): CoordCapDerived {
  * the box ran on before is the one number known to have been somebody's choice. `derived` is carried on every answer,
  * so the answer itself says which of the three it is.
  */
-export function capNowOf(stored: CoordCaps, mode: CapMode, host: HostMachineReading): CoordCapNow {
+export function capNowOf(
+  stored: CoordCaps, mode: CapMode, host: HostMachineReading,
+  adaptive?: { readonly read: AdaptiveCapRead; readonly armed: boolean; readonly now: number },
+): CoordCapNow {
   const derived = deriveCap(host);
-  if (mode === 'override') return { mode, cap: stored.maxConcurrentWorkers, derived };
-  return { mode, cap: derived.kind === 'measured' ? derived.cap : stored.maxConcurrentWorkers, derived };
+  const ceiling = mode === 'override' ? stored.maxConcurrentWorkers
+    : derived.kind === 'measured' ? derived.cap : stored.maxConcurrentWorkers;
+  if (adaptive === undefined) return { mode, cap: ceiling, derived };
+  // The adaptive cap (collaboration spec 2026-12-01 section 5): the value above is its CEILING under either mode, and the
+  // stored row only ever moves the cap beneath it. `adaptiveInForce` decides whether a block stands at `now`; `armed` (the
+  // `cap-adaptive` row read live) decides whether the effective cap or the ceiling is the cap in force.
+  const block = adaptiveInForce(adaptive.read, ceiling, adaptive.armed, adaptive.now);
+  if (block === null) return { mode, cap: ceiling, derived };
+  return { mode, cap: adaptive.armed ? block.effective : ceiling, derived, adaptive: block };
 }
+
+/** The ceiling of a cap in force: the adaptive block's own while one stands, else the cap itself. An adaptive move changes
+ *  `cap` and never this, so a record of "the cap changed" reads the ceiling (`capAutomaticNotice`, `capNowWord`). */
+export const ceilingOf = (now: CoordCapNow): number => now.adaptive?.ceiling ?? now.cap;
 
 /** The cap in a feed line: an override is its number, an automatic cap says it is automatic and, when it is the stored
  *  number (`host unmeasured`), why. */
 export function capNowWord(now: CoordCapNow): string {
-  if (now.mode === 'override') return String(now.cap);
-  return now.derived.kind === 'measured' ? `automatic (${now.cap})` : `automatic (${now.cap}, host unmeasured)`;
+  const ceiling = ceilingOf(now);
+  if (now.mode === 'override') return String(ceiling);
+  return now.derived.kind === 'measured' ? `automatic (${ceiling})` : `automatic (${ceiling}, host unmeasured)`;
 }
 
 /** The title of every feed record of a cap that moved: the operator's write (`POST /api/coord/caps`) and the automatic
@@ -163,10 +179,13 @@ export interface CapAutomaticNotice { readonly body: string; readonly dedupeKey:
  * unmeasured host, or a derived cap equal to the stored number).
  */
 export function capAutomaticNotice(stored: CoordCaps, updatedAt: number | null, now: CoordCapNow): CapAutomaticNotice | null {
-  if (now.mode !== 'automatic' || now.derived.kind !== 'measured' || now.cap === stored.maxConcurrentWorkers) return null;
+  // The CEILING is compared, never `now.cap`: a live adaptive move changes `cap` beneath the ceiling and is no automatic-cap
+  // change (it has its own record, `adaptiveMoveNotice`).
+  const ceiling = ceilingOf(now);
+  if (now.mode !== 'automatic' || now.derived.kind !== 'measured' || ceiling === stored.maxConcurrentWorkers) return null;
   return {
     body: `workers ${stored.maxConcurrentWorkers} → ${capNowWord(now)}`,
-    dedupeKey: `run-cap:automatic:${updatedAt ?? 0}:${now.cap}`,
+    dedupeKey: `run-cap:automatic:${updatedAt ?? 0}:${ceiling}`,
   };
 }
 

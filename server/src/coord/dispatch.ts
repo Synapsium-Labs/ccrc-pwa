@@ -35,14 +35,14 @@ import { childBindGate, type ChildBindVerdict } from './childBind.js';
 import {
   admitMarkerRefusal, capRefusalOf, capShadowLine, capShadowResumeLine, capsReadingOf, decideDispatch, freedSlotPending,
   resumeSkipsCap, sendBackCapPlan, sendBackCharged, workerReadingOf, decideInPlaceCaller, decideInPlaceRequest, decideInPlaceTarget,
-  type InPlaceHalt, type CapsReading, type DispatchHalt, type DispatchRun, type DispatchStop, type WorkerFacts, type WorkerReading,
+  type InPlaceHalt, type CapRefusal, type CapsReading, type DispatchHalt, type DispatchRun, type DispatchStop, type WorkerFacts, type WorkerReading,
 } from './dispatchDecide.js';
 import { laneArmRowViewOf } from './laneArm.js';
 import { capWaitOf } from './admissionWake.js';
 import type { AdvanceRefusal } from './advance.js';
-import { CAP_COUNTS_WORKING_LANE } from '../../../shared/lane-arm.js';
-import { capNowOf } from './caps.js';
-import type { CoordCapNow } from '../../../shared/runCap.js';
+import { CAP_ADAPTIVE_LANE, CAP_COUNTS_WORKING_LANE } from '../../../shared/lane-arm.js';
+import { capNowOf, ceilingOf } from './caps.js';
+import type { CapSignal, CoordCapNow } from '../../../shared/runCap.js';
 import type { HostMachineReading } from '../../../shared/pressure.js';
 
 // The worker kickoff rides the brief mail itself: dispatch writes nothing to a
@@ -236,6 +236,9 @@ export type DispatchOutcome =
         'ambiguous-dispatch' | 'worker-busy' | 'hookstate-unmeasurable' | 'project-mismatch' | 'status-unmeasurable' |
         'intent-held' | 'self-dispatch' | 'claimed-by-another'>;
       limit?: number; running?: number; candidates?: number;
+      /** `cap-concurrency`'s adaptive fields (collaboration spec section 5.3), PRESENT together exactly when the live
+       *  effective cap set the limit: the source, and the signals that moved it. */
+      source?: 'adaptive'; signals?: readonly CapSignal[];
       /** `self-dispatch`'s own field, PRESENT exactly on that code: the other door, in words (D-6096). Distinguishes by
        *  presence, like `by` and `key`. */
       detail?: string;
@@ -325,7 +328,8 @@ export type DispatchOutcome =
  * a cap that refuses without saying what it is is indistinguishable from a bug).
  */
 export function capsMeasured(
-  coord: Pick<CoordStore, 'caps' | 'capMode' | 'capsCountedRuns'>, hostMachine: HostMachinePort | undefined,
+  coord: Pick<CoordStore, 'caps' | 'capMode' | 'capsCountedRuns' | 'adaptiveCapRead' | 'laneArmSetting'>,
+  hostMachine: HostMachinePort | undefined,
   readings?: ReadonlyMap<number, WorkerReading> | null, armed = false,
 ): CapsReading {
   // D-8792: the counted rows are `capsUsage`'s own (`capsCountedRuns`, its one statement), read in this one synchronous
@@ -335,7 +339,13 @@ export function capsMeasured(
   // D-8920: the limit is THE CAP NOW (`capNow`), never the stored number read here, so a refusal's
   // `limit` and the admission wake's room are the cap in force. It is handed over as a number: `CoordCaps` stays the
   // stored value.
-  return capsReadingOf(capNow(coord, hostMachine).cap, coord.capsCountedRuns(), readings ?? null, armed);
+  // Collaboration spec section 5.3: when the cap in force is the LIVE effective cap and it is below the ceiling, the reading
+  // says so, with the signals that moved it, so a refusal at it names its source. Shadow answers the ceiling as `cap` and
+  // sets nothing here.
+  const now = capNow(coord, hostMachine);
+  const reading = capsReadingOf(now.cap, coord.capsCountedRuns(), readings ?? null, armed);
+  const a = now.adaptive;
+  return a !== undefined && a.mode === 'live' && a.effective < a.ceiling ? { ...reading, adaptive: { signals: a.signals } } : reading;
 }
 
 /**
@@ -347,10 +357,27 @@ export function capsMeasured(
  * `undefined`, or a port that throws, reads `unmeasured` with nothing read (`no-reading`). Synchronous and without I/O:
  * it runs inside the serialiser.
  */
-export function capNow(coord: Pick<CoordStore, 'caps' | 'capMode'>, hostMachine: HostMachinePort | undefined): CoordCapNow {
+export function capNow(
+  coord: Pick<CoordStore, 'caps' | 'capMode' | 'adaptiveCapRead' | 'laneArmSetting'>, hostMachine: HostMachinePort | undefined,
+): CoordCapNow {
   let host: HostMachineReading = { kind: 'unmeasured', why: 'no-reading' };
   if (hostMachine !== undefined) { try { host = hostMachine(); } catch { /* unmeasured: the stored number is used */ } }
-  return capNowOf(coord.caps(), coord.capMode(), host);
+  // The adaptive cap (collaboration spec section 5): the stored row, whether the `cap-adaptive` Shadow lanes row is armed
+  // (only an exact `live` with its gate open, as `capCountsWorkingArmed` reads its row) and the moment, handed to the one
+  // decision. The clock is read here (L4); `capNowOf` takes it as a value.
+  const armed = laneArmRowViewOf(CAP_ADAPTIVE_LANE, coord.laneArmSetting(CAP_ADAPTIVE_LANE)).live;
+  return capNowOf(coord.caps(), coord.capMode(), host, { read: coord.adaptiveCapRead(), armed, now: Date.now() });
+}
+
+/** The CEILING of the run cap: the cap before the adaptive cap moves anything, which is today's answer (the operator's
+ *  override, else the derived cap, else the stored number). Read from `capNow`'s one answer (`caps.ts#ceilingOf`: the
+ *  adaptive block's ceiling while one stands, else the cap itself), so the stored number, its mode and the decision keep
+ *  their one reader and a second `capNowOf` call stays out of this file. The adaptive lane (`adaptiveCapLane.ts`) steps
+ *  under the ceiling it reads from here. */
+export function capCeiling(
+  coord: Pick<CoordStore, 'caps' | 'capMode' | 'adaptiveCapRead' | 'laneArmSetting'>, hostMachine: HostMachinePort | undefined,
+): number {
+  return ceilingOf(capNow(coord, hostMachine));
 }
 
 /** D-8792: whether the operator has armed the `cap-counts-working` Shadow lanes row. Only an exact `live` with its gate
@@ -431,8 +458,10 @@ export async function workerReadings(
  */
 export async function sendBackCapCheck(
   coord: CoordStore, ports: CapPorts, id: number, to: RunState,
-): Promise<() => { limit: number; running: number } | null> {
-  const today = (): { limit: number; running: number } | null => capsMeasured(coord, ports.hostMachine).overConcurrency;
+): Promise<() => CapRefusal | null> {
+  // `capRefusalOf` with no freed slot admitted is the reading's `overConcurrency` (a reading with no worker readings has no
+  // freed slot), and it carries the adaptive fields a live effective cap adds.
+  const today = (): CapRefusal | null => capRefusalOf(capsMeasured(coord, ports.hostMachine), false);
   const read = coord.run(id);
   // D-6096 (review 2993 F2): an in-place run's send-back, which `sendBackCharged` answers not charged on every edge, is no
   // refusal here, so the gate admits it and `waitOnSendBackRefusal` stamps nothing. Every other run's check is as before.
