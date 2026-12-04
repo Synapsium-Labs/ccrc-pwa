@@ -10,7 +10,7 @@ import {
   ASK_CLASS_UNCHECKED, ASK_CLASS_UNCLASSED, NOT_AN_ASK_CODES, STATED_CLASSES, isNotAnAskCode, isStatedClass, notAnAskText,
   type ClassMixCount, type ShownClass, type StatedClass, type StoredClass,
 } from '../../../shared/overlord.js';
-import type { AskClassRefusal } from '../../../shared/refusal.js';
+import { ASK_CLASS_REFUSALS, type AskClassRefusal } from '../../../shared/refusal.js';
 
 /** The three body fields, read under each door's own name for the class (`operatorClass` on a raise, `class` on a release). */
 export interface ClassFields { readonly cls: unknown; readonly notInferable: unknown; readonly reservedBy: unknown }
@@ -99,6 +99,13 @@ export const SERVER_ITEM_CLASS: Readonly<Record<ItemAction['verb'], StatedClass 
   'end-programme': 'O3',
   'lane-arm': 'raiser-states',
 };
+/** The kebab words this module spells as literals, for `mail-routes.test.ts`'s census of quoted tokens in `server/src/coord`:
+ *  the five refusal words of the class (each a route's `error` with its status in `ASK_CLASS_REFUSALS`), the action verbs
+ *  `SERVER_ITEM_CLASS` is keyed by, and its `raiser-states`. Derived from the maps, never a hand list. */
+export function isAskClassKebab(tok: string): boolean {
+  return Object.prototype.hasOwnProperty.call(ASK_CLASS_REFUSALS, tok)
+    || Object.prototype.hasOwnProperty.call(SERVER_ITEM_CLASS, tok) || Object.values(SERVER_ITEM_CLASS).includes(tok as never);
+}
 /** A server item's class from its action, or null when its raiser states it. */
 export function serverItemClass(action: ItemAction): StatedClass | null {
   const c = SERVER_ITEM_CLASS[action.verb];
