@@ -108,6 +108,19 @@ describe('recordResearchAsk: the question, its count and its line in one transac
     expect(count(f, 'research_questions')).toBe(4);
   });
 
+  it('the store\'s own unique key stands under the writer: a second row with the same generation and operation key is refused by SQLite', () => {
+    const f = fixture();
+    const insert = (opKey: string | null): void => {
+      f.db.prepare(`INSERT INTO research_questions (at, generation, opKey, mode, ask, fields, seeds, verdicts, state)
+        VALUES (1, '3', ?, 'shadow', 'a', '[]', '[]', '{}', 'recorded')`).run(opKey);
+    };
+    insert(KEY);
+    expect(() => insert(KEY)).toThrow(/UNIQUE/);
+    insert(null);
+    insert(null);
+    expect(count(f, 'research_questions')).toBe(3);
+  });
+
   it('a line the ledger refuses rolls the whole write back: no question stands without its line', () => {
     const f = fixture();
     const r = f.store.recordResearchAsk(ask({ state: 'refused', egress: { door: 'research', throttled: false } }), line({ turnState: null }));

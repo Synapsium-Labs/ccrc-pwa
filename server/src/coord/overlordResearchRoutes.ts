@@ -18,7 +18,7 @@
 // The handler reads facts and asks deciders (`researchAsk.ts`, `egressThrottle.ts`, L1); it decides nothing. The question, its
 // egress count and the door's ledger line are written in ONE private-store transaction (`recordResearchAsk`), through the read
 // runner's `write` arm, so no question stands without its line. Every call that passes the shape is answered the same
-// `{ ok, answer: 'research-shadow', id }`: never a check's word (question 4), and never a part of the question.
+// `{ ok, answer: RESEARCH_SHADOW, id }`: never a check's word (question 4), and never a part of the question.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { refuseRoute } from '../refuse.js';
 import { OP_KEY_HEADER, OP_KEY_SHAPE } from '../../../shared/continuity-door.js';
@@ -64,7 +64,7 @@ export function registerOverlordResearchRoutes(app: FastifyInstance, deps: Overl
    * recorded in shadow. The token, the body's caller pair, THE GATE with the fence and the witness; then the operation key's
    * shape and the question's (`questionOf`): either malformed is 400 `bad-request` and records nothing. Then, through the read
    * runner (the ceiling, the turn state): the throttle's count, the facts, `researchShadowAskVerdict`, and one transaction that
-   * records the question, its egress count and the line. The answer is `{ ok: true, answer: 'research-shadow', id }`.
+   * records the question, its egress count and the line. The answer is `{ ok: true, answer: RESEARCH_SHADOW, id }`.
    */
   app.post('/api/overlord/research', {
     config: { rateLimit: { max: 1200, timeWindow: '1 minute' } },

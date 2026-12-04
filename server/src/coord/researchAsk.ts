@@ -18,7 +18,16 @@ import {
 } from '../../../shared/research.js';
 import { questionOf, researchQuestionVerdict, type QuestionFacts } from './researchQuestion.js';
 
-export type ResearchMoveRefusal = 'unknown-state' | 'terminal' | 'not-a-move' | 'cause-missing' | 'cause-unknown' | 'cause-unexpected';
+/** Why a move is refused, each word once: the store answers it to its caller, never a route's `error`. */
+const RESEARCH_MOVE_REFUSAL_MAP = {
+  'unknown-state': 'a state this build does not know', terminal: 'the question is settled', 'not-a-move': 'the move is not in the table',
+  'cause-missing': 'failed without a cause', 'cause-unknown': 'a cause this build does not know', 'cause-unexpected': 'a cause on a state that takes none',
+} as const;
+export type ResearchMoveRefusal = keyof typeof RESEARCH_MOVE_REFUSAL_MAP;
+export const RESEARCH_MOVE_REFUSALS = Object.keys(RESEARCH_MOVE_REFUSAL_MAP) as ResearchMoveRefusal[];
+/** Whether `v` is a move refusal's word (the kebab census of `mail-routes.test.ts` admits this module's literals through it). */
+export const isResearchMoveRefusal = (v: unknown): v is ResearchMoveRefusal =>
+  typeof v === 'string' && Object.prototype.hasOwnProperty.call(RESEARCH_MOVE_REFUSAL_MAP, v);
 export type ResearchMoveVerdict = { readonly ok: true } | { readonly ok: false; readonly why: ResearchMoveRefusal };
 
 const CAUSES: ReadonlySet<string> = new Set(RESEARCH_FAIL_CAUSES);

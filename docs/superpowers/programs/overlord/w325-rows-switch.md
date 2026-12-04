@@ -71,7 +71,23 @@ The starred values are the operator's to confirm; a Settings row for them is PR 
 The pure deciders' rows (RA-MOVE, RA-RET, RA-THR, RA-ASK) are mutant sets in `server/test/sim/researchSets.ts` with floors in
 `mutation-floors.json`. The rows run by hand, each one mutation at a time on a scratch copy, then reverted:
 
-MUTATION_TABLE
+| Row | Mutation | Suite | Result |
+|---|---|---|---|
+| S1 | The move's verdict check and its `WHERE state IN` both dropped | `research-store` | red (a refused move and a raced move) |
+| S2 | The unique index on the generation and operation key made plain | `research-store` | **survived** on the first pass (the writer's own lookup dedupes a retry); a case inserting two rows under the writer now reds it |
+| S3 | One research table dropped from `PRIVATE_TABLES` | `operator-message-readers` | red (the planted control) |
+| F1 | A failing programmes read skipped, so the list is partial | `research-facts` | red |
+| F2 | Branch names dropped | `research-facts` | red |
+| F3 | The relying-party name dropped | `research-facts` | red |
+| L1 | The row's gate text set to null | `overlord-research-lane-arm` | red (four cases) |
+| L2 | The seed statement replaced with `SELECT 1` | `coord-db`, `overlord-research-lane-arm` | red (six cases) |
+| L3 | The door reads the raw stored choice instead of the gated view | `overlord-research-route` | red (the gated row) |
+| D1 | The operation key and the question's shape checked before the gate | `overlord-research-route`, the three door censuses | **survived** on the first pass (no case sent a malformed body from a refused caller); a case doing so now reds it |
+| D2 | The box token check never refuses | `overlord-research-route` | red (401) |
+| D3 | A question recorded before the gate | `overlord-research-route` | red (fourteen cases) |
+| D4 | The refusing check's word answered instead of `research-shadow` | `overlord-research-route` | red (refused and throttled) |
+
+The two survivors' new cases were measured red against their mutants and green with the code restored.
 
 ## Gaps and residuals, and what PRs 4 to 6 inherit
 

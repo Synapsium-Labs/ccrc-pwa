@@ -202,6 +202,18 @@ describe('the research ask door: the shape', () => {
     expect([r.questions(), r.refusals(), r.lines()]).toEqual([[], [], []]);
   });
 
+  it('the gate answers before the shape: a malformed question or operation key from a refused caller gets the gate\'s word, never bad-request', async () => {
+    const r = await rig();
+    const malformed = { ask: '', fields: [] };
+    const other = await ask(r, malformed, OTHER);
+    expect(json(other)).toMatchObject({ ok: false, error: 'not-the-overlord' });
+    const forged = await ask(r, malformed, BODY, {});
+    expect(forged.statusCode).toBe(REFUSAL_STATUS['stale-generation']);
+    const badKey = await ask(r, QUESTION as never, OTHER, { ...r.act(), [OP_KEY_HEADER]: 'not-a-key' });
+    expect(json(badKey)).toMatchObject({ ok: false, error: 'not-the-overlord' });
+    expect([r.questions(), r.refusals(), r.lines()]).toEqual([[], [], []]);
+  });
+
   it('a malformed operation key is bad-request, and nothing is recorded', async () => {
     const r = await rig();
     const res = await ask(r, QUESTION as never, BODY, { ...r.act(), [OP_KEY_HEADER]: 'not-a-key' });
