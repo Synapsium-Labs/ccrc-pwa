@@ -23,7 +23,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { openComposerEntry, stepOffDeadComposerEntry, type ComposerEntry } from '../../lib/router';
 import type { DocCommentListRow } from '../../../../shared/docComments';
-import type { DocPin } from '../../../../shared/docs';
+import { docSectionTakesComments, type DocPin } from '../../../../shared/docs';
 import { utf8Bytes } from '../../../../shared/utf8';
 import { api } from '../../lib/api';
 import { DOCS_PARSE_BUDGET_MS } from '../../lib/markdownLimits';
@@ -52,7 +52,11 @@ export function DocCommentsMount(p: {
   const { file } = p;
   const body = p.body === null ? null : p.body.kind === 'reader' ? 'reader' : 'other';
   const bytes = file.s === 'ok' ? file.answer.show.size : Number.POSITIVE_INFINITY;
-  if (file.s !== 'ok' || !commentOffer({ place: 'project', path: p.path, bytes, body, fileOk: true }).offered) return null;
+  // The section asked is the opened file's own pin's (D-9300): both pin arms carry it, so the head passes nothing new and
+  // `commentOffer` stays the one decider of the offer.
+  if (file.s !== 'ok') return null;
+  const sectionTakesComments = docSectionTakesComments(file.pin.section);
+  if (!commentOffer({ place: 'project', path: p.path, bytes, body, fileOk: true, sectionTakesComments }).offered) return null;
   const source = docMarkdownSource(file.answer.show);
   if (source.kind !== 'markdown') return null;
   return <DocComments project={p.project} pin={file.pin} source={source.text} place={p.place} open={p.open} />;

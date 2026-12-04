@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { DOC_COMMENT_FENCE_INFO } from '../../shared/docComments.js';
-import { DOC_SECTION_SLUGS, DOC_SECTIONS, docRepoPath, isDocsRelPath } from '../../shared/docs.js';
+import { DOC_SECTION_SLUGS, DOC_SECTIONS, docRepoPath, docSectionTakesComments, isDocsRelPath } from '../../shared/docs.js';
 import {
   DOC_COMMENT_DATA_NOTE, isCommandSafeDocPath, renderDocCommentEnvelope, type DocCommentEnvelopeInput,
 } from '../src/coord/envelope.js';
@@ -272,8 +272,10 @@ function pageFallback(): { table: Map<string, string>; list: string; read: strin
 const HEX_ID = /^[0-9a-f]{40}$/;
 
 describe('the page\'s fallback read, typed literally on a fixture repository with hostile names (wave 92)', () => {
-  it('the table is exactly the six sections and their directories', () => {
-    expect(Object.fromEntries(pageFallback().table)).toEqual(DOC_SECTIONS);
+  it('the table is exactly the sections that take comments and their directories', () => {
+    // A programme ledger or task note takes no comment (spec 2026-12-03 N16), so the page never needs its row.
+    const commented = DOC_SECTION_SLUGS.filter((s) => docSectionTakesComments(s)).map((s) => [s, DOC_SECTIONS[s]]);
+    expect(Object.fromEntries(pageFallback().table)).toEqual(Object.fromEntries(commented));
   });
 
   it('lists the section by a hex commit id and a directory from the table, then reads each row by its id: the bytes come '

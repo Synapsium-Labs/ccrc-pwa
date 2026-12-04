@@ -2805,7 +2805,7 @@ describe('ccrc doctor: docs', () => {
     const { n, k } = docsCounts(DOCS_INDEX_READY);
     const home = healthy('ccrc-doctor-docs-caps-both-');
     plantDocsCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY),
-      ['docs-log-v1', 'docs-sections-v2', 'docs-range-v1', 'docs-folders-v1']));
+      ['docs-log-v1', 'docs-sections-v2', 'docs-range-v1', 'docs-folders-v1', 'docs-sections-v3']));
     const r = runDoctor(home);
     expect(docsVerdict(r.stdout).line, r.stdout)
       .toBe(`PASS docs: ${n} projects under ccd's projects root, ${k} served by Docs`);
@@ -2814,8 +2814,8 @@ describe('ccrc doctor: docs', () => {
   it('a ccd without docs-log-v1 WARNs naming it, remedy ccrc update', () => {
     const { n, k } = docsCounts(DOCS_INDEX_READY);
     const home = healthy('ccrc-doctor-docs-caps-no-log-');
-    // CONTROL: the other three words are listed, so only the missing word is named.
-    plantDocsCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY), ['docs-sections-v2', 'docs-range-v1', 'docs-folders-v1']));
+    // CONTROL: the other four words are listed, so only the missing word is named.
+    plantDocsCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY), ['docs-sections-v2', 'docs-range-v1', 'docs-folders-v1', 'docs-sections-v3']));
     const r = runDoctor(home);
     const v = docsVerdict(r.stdout);
     expect(v.line, r.stdout).toBe(
@@ -2829,9 +2829,9 @@ describe('ccrc doctor: docs', () => {
   it('a ccd whose caps hold only a longer word starting with docs-log-v1 still WARNs naming docs-log-v1', () => {
     const { n, k } = docsCounts(DOCS_INDEX_READY);
     const home = healthy('ccrc-doctor-docs-caps-longer-word-');
-    // docs-log-v10 starts with the wanted word and is not it; the other three are listed, so only docs-log-v1 is named.
+    // docs-log-v10 starts with the wanted word and is not it; the other four are listed, so only docs-log-v1 is named.
     plantDocsCcd(home, docsIndexStubScript(JSON.stringify(DOCS_INDEX_READY),
-      ['docs-log-v10', 'docs-sections-v2', 'docs-range-v1', 'docs-folders-v1']));
+      ['docs-log-v10', 'docs-sections-v2', 'docs-range-v1', 'docs-folders-v1', 'docs-sections-v3']));
     const r = runDoctor(home);
     const v = docsVerdict(r.stdout);
     expect(v.line, r.stdout).toBe(
@@ -2845,7 +2845,7 @@ describe('ccrc doctor: docs', () => {
     plantDocsCcd(home, `#!/bin/sh\ncase "$1" in\n  caps) exit 1 ;;\n  *) printf '%s\\n' '${JSON.stringify(DOCS_INDEX_READY)}' ;;\nesac\n`);
     const r = runDoctor(home);
     const v = docsVerdict(r.stdout);
-    expect(v.line, r.stdout).toMatch(/^WARN docs: .*; ccd caps did not answer, so whether this ccd lists docs-log-v1 docs-sections-v2 docs-range-v1 docs-folders-v1 was not measured$/);
+    expect(v.line, r.stdout).toMatch(/^WARN docs: .*; ccd caps did not answer, so whether this ccd lists docs-log-v1 docs-sections-v2 docs-range-v1 docs-folders-v1 docs-sections-v3 was not measured$/);
     expect(v.line).not.toContain('does not list');
     expect(v.next).toMatch(/^ {2}remedy: run \$HOME\/\.local\/bin\/ccd caps by hand to see why; /);
   });

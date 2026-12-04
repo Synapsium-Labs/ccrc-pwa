@@ -267,7 +267,7 @@ describe('the program ledger is parsed by nothing', () => {
   // records the historical server-only claim, "no file under server/src
   // mentions docs/superpowers/programs." The live guard scans all four source
   // roots, narrowed only as far as the shipped tree forces: ten mentions exist
-  // today, and every one but three is a comment
+  // today, and every one but three (four since the Docs reader's programs section, spec 2026-12-03) is a comment
   // explaining the convention (coord/db.ts's own migration-rule docstring,
   // coord/fingerprint.ts, coord/store.ts, coord/routes.ts's docstrings,
   // shared/api.ts, watch.ts's own build4-dogfood citation). The three
@@ -279,7 +279,7 @@ describe('the program ledger is parsed by nothing', () => {
   //   const p = path.join(root, 'docs/superpowers/programs', slug + '.md');
   //   return readFileSync(p, 'utf8');
   // which is how a real ledger parser gets written. This guard instead
-  // allows comment lines plus this exact 3-line allowlist and fails on any
+  // allows comment lines plus this exact allowlist and fails on any
   // OTHER non-comment mention, on any number of lines — the actual signal,
   // and not one a split read can dodge.
   const ALLOWED_NON_COMMENT = [
@@ -299,6 +299,10 @@ describe('the program ledger is parsed by nothing', () => {
     // below is the whole diff, and this entry matches on line TEXT, so the move
     // cost nothing and the rename cost exactly this line.
     'export const ledgerPath = (slug: string): string => `docs/superpowers/programs/${slug}.md`;',
+    // shared/docs.ts's `DOC_SECTIONS` row for the Docs reader's seventh section (spec 2026-12-03 section 3.1): it NAMES
+    // the folder the Docs reader serves as documents for a person to read, through the fleet side's listing and show
+    // reads. Nothing in the coordination code reads a ledger, and no run, gate or state is decided from one.
+    "programs: 'docs/superpowers/programs',",
   ];
 
   const isCommentLine = (line: string): boolean => {

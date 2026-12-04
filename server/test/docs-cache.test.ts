@@ -132,17 +132,17 @@ describe('docs caches — every key carries the node (spec 2026-10-01 M3.13, sec
 
   it('index micro-cache: one node\'s index is not another\'s', () => {
     const { index } = docsCaches();
-    index.set('n1', indexOf('a'), 0);
-    expect(index.get('n2', 1)).toBeUndefined();
-    expect(index.get('n1', 1)?.index.projects[0].project).toBe('a');
+    index.set('n1', 'base', indexOf('a'), 0);
+    expect(index.get('n2', 'base', 1)).toBeUndefined();
+    expect(index.get('n1', 'base', 1)?.index.projects[0].project).toBe('a');
   });
 
   it('single-flight: the same tree or show under two nodes starts two flights; the same node twice starts one', () => {
     const flights = docsFlights();
     const b = blocker<number>();
-    void flights.join(docsTreeFlightKey('n1', 'demo', null, 0), live(), () => b.exec());
-    void flights.join(docsTreeFlightKey('n2', 'demo', null, 0), live(), () => b.exec());
-    void flights.join(docsTreeFlightKey('n1', 'demo', null, 0), live(), () => b.exec());
+    void flights.join(docsTreeFlightKey('n1', 'demo', null, 0, 'base'), live(), () => b.exec());
+    void flights.join(docsTreeFlightKey('n2', 'demo', null, 0, 'base'), live(), () => b.exec());
+    void flights.join(docsTreeFlightKey('n1', 'demo', null, 0, 'base'), live(), () => b.exec());
     expect(b.started()).toBe(2);
     const pin: DocPin = { kind: 'committed', commit: COMMIT, servedRef: MAIN, section: 'specs', path: 'x.md' };
     void flights.join(docsShowFlightKey('n1', 'demo', pin, 100), live(), () => b.exec());
@@ -157,11 +157,11 @@ describe('docs caches — every key carries the node (spec 2026-10-01 M3.13, sec
     a.blobs.set('n1', REPO, BLOB, shown(new Uint8Array(1)));
     a.listing.record('n1', treeOf(COMMIT, MAIN, [committedRow('x.md', BLOB, 1)]), 0);
     a.draftSizes.record('n1', treeOf(COMMIT, MAIN, [draftRow('d.md', hex64(1), 1)]));
-    a.index.set('n1', indexOf('a'), 0);
+    a.index.set('n1', 'base', indexOf('a'), 0);
     expect(b.blobs.size()).toBe(0);
     expect(b.listing.commits()).toBe(0);
     expect(b.draftSizes.size()).toBe(0);
-    expect(b.index.get('n1', 1)).toBeUndefined();
+    expect(b.index.get('n1', 'base', 1)).toBeUndefined();
   });
 });
 
@@ -381,27 +381,62 @@ describe('docs caches — the index micro-cache (section 6.5)', () => {
   it('a hit carries its age until DOCS_INDEX_CACHE_MS; at the bound it is gone', () => {
     const { index } = docsCaches();
     const ix = indexOf('a');
-    index.set('n1', ix, 1000);
-    expect(index.get('n1', 1000)).toEqual({ index: ix, ageMs: 0 });
-    expect(index.get('n1', 1000 + DOCS_INDEX_CACHE_MS - 1)).toEqual({ index: ix, ageMs: DOCS_INDEX_CACHE_MS - 1 });
-    expect(index.get('n1', 1000 + DOCS_INDEX_CACHE_MS)).toBeUndefined();
+    index.set('n1', 'base', ix, 1000);
+    expect(index.get('n1', 'base', 1000)).toEqual({ index: ix, ageMs: 0 });
+    expect(index.get('n1', 'base', 1000 + DOCS_INDEX_CACHE_MS - 1)).toEqual({ index: ix, ageMs: DOCS_INDEX_CACHE_MS - 1 });
+    expect(index.get('n1', 'base', 1000 + DOCS_INDEX_CACHE_MS)).toBeUndefined();
   });
 
   it('a clock that went back vouches for nothing', () => {
     const { index } = docsCaches();
-    index.set('n1', indexOf('a'), 1000);
-    expect(index.get('n1', 999)).toBeUndefined();
+    index.set('n1', 'base', indexOf('a'), 1000);
+    expect(index.get('n1', 'base', 999)).toBeUndefined();
   });
 
   it('drop forgets the node at once and leaves every other node; a set after it is a fresh entry', () => {
     const { index } = docsCaches();
-    index.set('n1', indexOf('a'), 0);
-    index.set('n2', indexOf('b'), 0);
+    index.set('n1', 'base', indexOf('a'), 0);
+    index.set('n2', 'base', indexOf('b'), 0);
     index.drop('n1');
-    expect(index.get('n1', 1)).toBeUndefined();
-    expect(index.get('n2', 1)?.index.projects[0].project).toBe('b');
-    index.set('n1', indexOf('c'), 10);
-    expect(index.get('n1', 10)).toEqual({ index: indexOf('c'), ageMs: 0 });
+    expect(index.get('n1', 'base', 1)).toBeUndefined();
+    expect(index.get('n2', 'base', 1)?.index.projects[0].project).toBe('b');
+    index.set('n1', 'base', indexOf('c'), 10);
+    expect(index.get('n1', 'base', 10)).toEqual({ index: indexOf('c'), ageMs: 0 });
+  });
+
+  // The sections word is part of the key (spec 2026-12-03 section 3.2, N13): an index read with six sections is never
+  // served as the seven-section one, nor the reverse.
+  it('an index cached under base is not a hit for v3', () => {
+    const { index } = docsCaches();
+    index.set('n1', 'base', indexOf('a'), 0);
+    expect(index.get('n1', 'v3', 1)).toBeUndefined();
+    expect(index.get('n1', 'base', 1)?.index.projects[0].project).toBe('a');
+  });
+
+  it('an index cached under v3 is not a hit for base', () => {
+    const { index } = docsCaches();
+    index.set('n1', 'v3', indexOf('a'), 0);
+    expect(index.get('n1', 'base', 1)).toBeUndefined();
+    expect(index.get('n1', 'v3', 1)?.index.projects[0].project).toBe('a');
+  });
+
+  it('the two words of one node hold two entries, each keeping its own index', () => {
+    const { index } = docsCaches();
+    index.set('n1', 'base', indexOf('a'), 0);
+    index.set('n1', 'v3', indexOf('b'), 0);
+    expect(index.get('n1', 'base', 1)?.index.projects[0].project).toBe('a');
+    expect(index.get('n1', 'v3', 1)?.index.projects[0].project).toBe('b');
+  });
+
+  it('drop(node) clears both words of that node and leaves another node', () => {
+    const { index } = docsCaches();
+    index.set('n1', 'base', indexOf('a'), 0);
+    index.set('n1', 'v3', indexOf('b'), 0);
+    index.set('n2', 'v3', indexOf('c'), 0);
+    index.drop('n1');
+    expect(index.get('n1', 'base', 1)).toBeUndefined();
+    expect(index.get('n1', 'v3', 1)).toBeUndefined();
+    expect(index.get('n2', 'v3', 1)?.index.projects[0].project).toBe('c');
   });
 });
 

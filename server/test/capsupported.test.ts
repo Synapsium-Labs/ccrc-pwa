@@ -11,7 +11,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  ACTOR_FLAGS_CAP, CCD_ARGV, CHILD_ARGV_CAP, DOCS_CAP, DOCS_LOG_CAP, DOCS_SECTIONS_CAP, KEEP_AWAKE_CAP, PR_STATE_PR_CAP, RECLAIM_CAP, RECLAIM_PAUSE_CAP, WIN_SIZE_CAP, capSupported, stopSurfaceSupported, verbSupported,
+  ACTOR_FLAGS_CAP, CCD_ARGV, CHILD_ARGV_CAP, DOCS_CAP, DOCS_LOG_CAP, DOCS_SECTIONS_CAP, DOCS_SECTIONS_V3_CAP, KEEP_AWAKE_CAP, PR_STATE_PR_CAP, RECLAIM_CAP, RECLAIM_PAUSE_CAP, WIN_SIZE_CAP, capSupported, stopSurfaceSupported, verbSupported,
   deviceActor, type ActorFlags,
 } from '../src/ccdargv.js';
 import { isExecAllowed } from '../../agent/src/whitelist.js';
@@ -191,6 +191,18 @@ describe('capSupported', () => {
     expect(capSupported(undefined, DOCS_SECTIONS_CAP)).toBe(false);
     expect(capSupported(state([DOCS_CAP]), DOCS_SECTIONS_CAP)).toBe(false);
     expect(capSupported(state([DOCS_SECTIONS_CAP]), DOCS_SECTIONS_CAP)).toBe(true);
+  });
+
+  it('spells the docs sections v3 token exactly once in server/src, and refuses on no evidence (spec 2026-12-03, N1)', () => {
+    // The other two spellings: ccd's own `echo docs-sections-v3` and `ccdCapTokens.ts`.
+    expect(DOCS_SECTIONS_V3_CAP).toBe('docs-sections-v3');
+    expect(literalSpellings(DOCS_SECTIONS_V3_CAP)).toBe(1);
+    expect(capSupported(state(null), DOCS_SECTIONS_V3_CAP)).toBe(false);
+    expect(capSupported(undefined, DOCS_SECTIONS_V3_CAP)).toBe(false);
+    expect(capSupported(state([DOCS_CAP]), DOCS_SECTIONS_V3_CAP)).toBe(false);
+    // The v2 token is not the v3 one: a box that serves vision and promise is not asked for programs.
+    expect(capSupported(state([DOCS_SECTIONS_CAP]), DOCS_SECTIONS_V3_CAP)).toBe(false);
+    expect(capSupported(state([DOCS_SECTIONS_V3_CAP]), DOCS_SECTIONS_V3_CAP)).toBe(true);
   });
 
   it('spells the docs-log token exactly once in server/src, and refuses on no evidence (docs W5b-1)', () => {

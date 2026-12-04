@@ -5,7 +5,7 @@ import {
   type CollectToken, type DelegationCarrierState, type DelegationLeaseReleaseReason, type DelegationLeaseSourceKind,
   type OrphanToken, type RouteFields, type StopSurface,
 } from '../../shared/api.js';
-import { isDocsProject, isDocsRelPath, isDocsSection, type DocSectionSlug } from '../../shared/docs.js';
+import { isDocsProject, isDocsRelPath, isDocsSection, type DocSectionSlug, type DocsSectionsAsk } from '../../shared/docs.js';
 import { LINEAR_TEAM_KEY_SHAPE } from '../../shared/linear.js';
 import type { DepsShedClass } from './depsShed.js';
 
@@ -250,6 +250,16 @@ const childFlags = (child: number | null): string[] =>
  * walks each `argv([...])` literal in the table below to its first `])`.
  */
 const docsRefFlags = (ref: string | null): string[] => (ref === null ? [] : ['--ref', ref]);
+
+/**
+ * The `--sections v3` pair for the three listing reads (`docs-tree`,
+ * `docs-index`, `docs-folder-read --op tree`), or nothing for `base`
+ * (spec 2026-12-03 section 3.2, N13). The caller passes `v3` only when the
+ * box's measured caps list `DOCS_SECTIONS_V3_CAP`
+ * (`docs/ccdsource.ts#docsSectionsAsk`), so an older ccd, which would refuse
+ * the pair as a usage error, is never sent it.
+ */
+const docsSectionsFlags = (sections: DocsSectionsAsk): string[] => (sections === 'v3' ? ['--sections', 'v3'] : []);
 
 /**
  * The `--branch <B>` pair for `docs-fetch`, or nothing. `null` means exactly
@@ -1007,14 +1017,16 @@ export const CCD_ARGV = {
    *  `section: DocSectionSlug`. No builder takes `--blob` or `--worktree`, and
    *  none emits `--`.
    *
-   *  `docsIndex` is project-less: `--all` is its whole argument surface. */
-  docsIndex: () => argv(['docs-index', '--all']),
+   *  `docsIndex` is project-less: `--all` is its whole argument surface, and
+   *  `--sections v3` after it when `sections` is `v3` (`docsSectionsFlags`). */
+  docsIndex: (sections: DocsSectionsAsk) => argv(['docs-index', '--all', ...docsSectionsFlags(sections)]),
 
   /** One project's listing. `ref` is the request's ref in either grammar, bare
    *  or qualified, or `null` for the origin default branch, which adds no
-   *  `--ref` at all (`docsRefFlags`). */
-  docsTree: (project: string, ref: string | null) =>
-              argv(['docs-tree', '--project', project, ...docsRefFlags(ref)]),
+   *  `--ref` at all (`docsRefFlags`). `sections` adds `--sections v3` last,
+   *  or nothing for `base` (`docsSectionsFlags`). */
+  docsTree: (project: string, ref: string | null, sections: DocsSectionsAsk) =>
+              argv(['docs-tree', '--project', project, ...docsRefFlags(ref), ...docsSectionsFlags(sections)]),
 
   /** A committed file, 12 tokens after the verb. `commit` is the pin the tree
    *  answer served; `servedRef` is that answer's `ref.served`, qualified, which
@@ -1095,7 +1107,7 @@ export const CCD_ARGV = {
    *  label from its registry, never from the wire; every value reaches ccd UNVALIDATED. */
   docsFolderRead: (label: string, read: DocsFolderRead) =>
                     argv(['docs-folder-read', '--label', label, '--op', read.op,
-                          ...(read.op === 'tree' ? []
+                          ...(read.op === 'tree' ? docsSectionsFlags(read.sections)
                             : read.op === 'show'
                               ? ['--section', read.section, '--path', read.path, '--fingerprint', read.fingerprint,
                                  '--max-bytes', String(read.maxBytes)]
@@ -1116,7 +1128,7 @@ export const CCD_ARGV = {
 
 /** The four reads `CCD_ARGV.docsFolderRead` writes, discriminated by `op` (the argv's own `--op` word). */
 export type DocsFolderRead =
-  | { op: 'tree' }
+  | { op: 'tree'; sections: DocsSectionsAsk }
   | { op: 'show'; section: DocSectionSlug; path: string; fingerprint: string; maxBytes: number }
   | { op: 'prepare'; section: DocSectionSlug; path: string; pin: string }
   | { op: 'range'; section: DocSectionSlug; path: string; pin: string; snapshot: string; offset: number; length: number };
@@ -1444,6 +1456,14 @@ export const DOCS_CAP = 'docs-v1';
  *  tri-state has measured a list (`docs/ccdsource.ts#readDocs`): an older ccd answers `bad-section` for either slug, a
  *  failure word for a request a new server should never have sent. */
 export const DOCS_SECTIONS_CAP = 'docs-sections-v2';
+
+/** The `ccd caps` token that says this box's ccd serves the seventh section, `programs` (the programme ledgers and their
+ *  task notes, spec 2026-12-03 section 3.2, N1): its `SECTIONS` holds it, so the reads that name a section accept it, and
+ *  `docs-tree`, `docs-index` and `docs-folder-read --op tree` list it to a caller that sends `--sections v3`
+ *  (`docsSectionsFlags`). Spelled ONCE in `server/src`; ccd's `echo docs-sections-v3` and `ccdCapTokens.ts` are the other
+ *  two spellings, held equal by `ccd-archive.test.ts`'s `toContain`. Read with `capSupported`, after the docs gate's
+ *  tri-state has measured a list (`docs/ccdsource.ts#docsSectionsAsk`, `#docsSectionsServed`). */
+export const DOCS_SECTIONS_V3_CAP = 'docs-sections-v3';
 
 /** The `ccd caps` token that says this box's ccd has `docs-log` at exactly the argv `docsLog` builds (rich-docs spec
  *  G4, W5b). Spelled ONCE in `server/src`; ccd's `echo docs-log-v1` and `ccdCapTokens.ts` are the other two spellings.

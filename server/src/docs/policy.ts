@@ -20,7 +20,7 @@ import {
   type DocContentClass, type DocFilePin, type DocPin, type DocSectionSlug, type DocsEntry, type DocsFailure, type DocsFailureBody,
   type DocsFetchOk, type DocsFileResponse, type DocsFolderFileResponse, type DocsFolderLabelRow, type DocsFolderListRow,
   type DocsFolderShowOk, type DocsFolderTreeOk, type DocsLogAsk, type DocsRangePin, type DocsRefreshFetch,
-  type DocsRefreshResponse, type DocsRefSpec,
+  type DocsRefreshResponse, type DocsRefSpec, type DocsSectionsAsk,
   type DocsShowOk, type DocsTreeOk, type DocsTreeResponse, type DocsVerb, type DocsWhereOk, type RasterMime, type RasterType,
 } from '../../../shared/docs.js';
 
@@ -518,10 +518,19 @@ export function parseDocsApiQuery(route: DocsApiRoute, query: Readonly<Record<st
   return pin.ok ? { ok: true, req: { route, pin: pin.pin } } : pin;
 }
 
-/** Whether a section came to ccd with the sections token (rich-docs spec G1, W5b; `ccdargv.ts#DOCS_SECTIONS_CAP`, which
- *  this file never spells), so the adapter names it to ccd only on a box that lists that token. Keyed by the L0 type: a seventh section does not compile here until it is placed. */
-export const DOCS_SECTION_GATED: Readonly<Record<DocSectionSlug, boolean>> = {
-  specs: false, plans: false, 'product-design': false, conventions: false, vision: true, promise: true,
+/** A section's gate tag: the group of sections that came to ccd with one `ccd caps` word, or `null` for the first four,
+ *  which every ccd serves. This file never spells a capability word; the adapter maps each tag to its word
+ *  (`ccdsource.ts`'s `SECTION_GATE_CAP`: `sections-v2` is `ccdargv.ts#DOCS_SECTIONS_CAP`, `sections-v3` is
+ *  `#DOCS_SECTIONS_V3_CAP`). */
+export type DocsSectionGate = 'sections-v2' | 'sections-v3' | null;
+
+/** The tag each section needs (rich-docs spec G1, W5b; spec 2026-12-03 section 3.2), so the adapter names a section to
+ *  ccd only on a box that lists its tag's word, for the project reads and the outside-folder file reads alike. Keyed by the
+ *  L0 type: a new section does not compile here until it is placed. ccd's `SECTIONS_V3` is the slugs tagged
+ *  `sections-v3` (`docs-parity.test.ts` holds the two equal). */
+export const DOCS_SECTION_GATED: Readonly<Record<DocSectionSlug, DocsSectionGate>> = {
+  specs: null, plans: null, 'product-design': null, conventions: null,
+  vision: 'sections-v2', promise: 'sections-v2', programs: 'sections-v3',
 };
 
 /** The `:project` route parameter: the project grammar, else `bad-project` (section 3.4), before any exec. */
@@ -1377,15 +1386,18 @@ function docsKey(kind: string, fields: readonly string[]): string {
 
 /** The index flight: one per node (`docs-index --all` names no project) and per node generation (`docsNodeKey`'s
  *  counter, bumped when a refresh's fetch half settles), so a GET after a refresh never joins an index begun
- *  before its fetch, as a refresh's tree never joins an older tree. */
-export function docsIndexFlightKey(node: string, gen: number): string {
-  return docsKey(KEY_INDEX, [node, String(gen)]);
+ *  before its fetch, as a refresh's tree never joins an older tree. The sections word it was asked with (spec 2026-12-03
+ *  section 3.2, N13) is a field, so a six-section index is never joined as the seven-section one. */
+export function docsIndexFlightKey(node: string, gen: number, sections: DocsSectionsAsk): string {
+  return docsKey(KEY_INDEX, [node, String(gen), sections]);
 }
 
-/** A tree flight (section 6.4): the requested ref's text, the empty field for the default view (`null`), and the
- *  project's generation, so a refresh's tree never joins a flight that started before its fetch. */
-export function docsTreeFlightKey(node: string, project: string, ref: DocsRefSpec | null, gen: number): string {
-  return docsKey(KEY_TREE, [node, project, ref === null ? '' : docsRefText(ref), String(gen)]);
+/** A tree flight (section 6.4): the requested ref's text, the empty field for the default view (`null`), the
+ *  project's generation, so a refresh's tree never joins a flight that started before its fetch, and the sections word,
+ *  as the index flight's. */
+export function docsTreeFlightKey(node: string, project: string, ref: DocsRefSpec | null, gen: number,
+  sections: DocsSectionsAsk): string {
+  return docsKey(KEY_TREE, [node, project, ref === null ? '' : docsRefText(ref), String(gen), sections]);
 }
 
 /** A show flight (section 6.4): the pin's kind and every pin field in `docsApi`'s order, then `--max-bytes`. */
@@ -1447,9 +1459,9 @@ export function docsFolderListFlightKey(node: string, gen: number): string {
   return docsKey(KEY_FOLDER_LIST, [node, String(gen)]);
 }
 
-/** A folder tree flight: the label and its generation. */
-export function docsFolderTreeFlightKey(node: string, label: string, gen: number): string {
-  return docsKey(KEY_FOLDER_TREE, [node, label, String(gen)]);
+/** A folder tree flight: the label, its generation and the sections word, as the index flight's. */
+export function docsFolderTreeFlightKey(node: string, label: string, gen: number, sections: DocsSectionsAsk): string {
+  return docsKey(KEY_FOLDER_TREE, [node, label, String(gen), sections]);
 }
 
 /** A folder show flight: the leaf's place and fingerprint, the `--max-bytes` asked, and the folder's generation. */

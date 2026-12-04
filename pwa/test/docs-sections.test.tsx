@@ -70,6 +70,13 @@ describe('the index over a four- or six-section fleet (M9.3)', () => {
     openIndex(row({ specs: 3, plans: 2, 'product-design': 1, conventions: 0, vision: 4, promise: 1 }));
     const r = (await screen.findByText('demo', { selector: '.docs-row-name' })).closest('.docs-row') as HTMLElement;
     expect(r).toHaveTextContent('3 specs · 2 plans · 1 design · 0 conventions · 4 vision · 1 promise');
+    expect(r).not.toHaveTextContent('programme');
+  });
+
+  it('an index row asked with the seventh section counts it last, as programmes', async () => {
+    openIndex(row({ specs: 3, plans: 2, 'product-design': 1, conventions: 0, vision: 4, promise: 1, programs: 2 }));
+    const r = (await screen.findByText('demo', { selector: '.docs-row-name' })).closest('.docs-row') as HTMLElement;
+    expect(r).toHaveTextContent('3 specs · 2 plans · 1 design · 0 conventions · 4 vision · 1 promise · 2 programmes');
   });
 
   it('a ready row whose only docs are in vision is listed with the docs', async () => {
@@ -96,11 +103,11 @@ describe('the project, section and leaf pages over a four- or six-section tree',
     expect(rowNames()).toEqual(['specs', 'plans', 'design', 'conventions']);
   });
 
-  it('a project page over a six-section tree draws six rows in DOC_SECTIONS order', async () => {
+  it('a project page over a seven-section tree draws seven rows in DOC_SECTIONS order', async () => {
     open('/docs/demo', fakeLoaders({ tree: okTree(treeOk()) }));
     await screen.findByText('specs');
-    expect(DOC_SECTION_SLUGS).toHaveLength(6);
-    expect(rowNames()).toEqual(['specs', 'plans', 'design', 'conventions', 'vision', 'promise']);
+    expect(DOC_SECTION_SLUGS).toHaveLength(7);
+    expect(rowNames()).toEqual(['specs', 'plans', 'design', 'conventions', 'vision', 'promise', 'programmes']);
   });
 
   it('a vision page over a four-section tree says the fleet box does not serve it', async () => {
