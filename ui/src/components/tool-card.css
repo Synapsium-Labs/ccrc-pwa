@@ -97,6 +97,10 @@
     display: grid;
     gap: var(--sp-2);
   }
+  /* Drawn in place (`ToolCard`'s `inPlace`): no row above the body, so no rule between them. */
+  .toolcard--in-place .tool-body {
+    border-top: none;
+  }
   .tool-eyebrow {
     color: var(--ink-tertiary);
   }
@@ -221,6 +225,11 @@
     flex: 1;
     min-width: 0;
     color: var(--ink-tertiary);
+  }
+  /* Drawn in place (`ToolCard`'s `inPlace`): the outcome's line is a label, not a control. */
+  .tool-ask-outrow--in-place {
+    margin: 0;
+    cursor: default;
   }
   .tool-ask-outrow[aria-expanded='true'] .tool-chev {
     transform: rotate(90deg);
