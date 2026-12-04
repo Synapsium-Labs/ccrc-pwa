@@ -236,6 +236,7 @@ export const ROLE_SET = setOver<RoleModule>('shared/fleetRoles.ts', ROLE_CASES, 
   { id: 'RA-ROLE-1b a reader type declared', old: '  readerTypes: {},', new: "  readerTypes: { r: { description: 'd', prompt: 'p', model: 'sonnet', tools: ['mcp__door__read'] } }," },
   { id: 'RA-ROLE-1c the plain card for the researcher', old: "    cardRenderer: 'none',", new: "    cardRenderer: 'plain'," },
   { id: 'RA-ROLE-2b the agent tool not denied', old: "'WebFetch', 'Agent', 'Skill',", new: "'WebFetch', 'Skill'," },
+  { id: 'RA-ROLE-4 the marketplace switch dropped', old: "\n      CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1' }", new: ' }' },
 ]);
 
 export const SANDBOX_LIST_SET = setOver<SandboxListModule>('shared/overlord-sandbox.ts', SANDBOX_LIST_CASES, [

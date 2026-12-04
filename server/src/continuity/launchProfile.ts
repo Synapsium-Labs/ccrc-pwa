@@ -106,6 +106,9 @@ export function launchRowOf(role: FleetRole): Record<string, unknown> {
     stagedSkills: s.stagedSkills,
     memory: s.memory,
     remoteControl: 'off',
+    // With no reader types the row has no `--agents` to name its door through, so it names its tool server itself, which the
+    // session hook's surface arm reads (W2r PR 2: Task 14's rig run found every call of such a row's session refused).
+    ...(Object.keys(s.readerTypes).length > 0 ? {} : { toolServer: s.toolServer }),
   }) as Record<string, unknown>;
 }
 

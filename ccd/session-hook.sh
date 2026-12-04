@@ -5625,17 +5625,20 @@ fi
 # FAIL-CLOSED, AGAINST THIS FILE'S HEADER, for a recorded reason: the variable says the session runs under a surface, so a row
 # that cannot be read (an absent role, a role word outside the grammar: only the text before the variable's first colon is
 # judged, so `overlord:x:y` reads the overlord row; a file that is not JSON, a row without its flags, or flags that
-# lack `--tools` or `--agents`: malformed, never a usable surface) denies. Before its arms the hook still fails open (an
+# lack `--tools`, or lack `--agents` in a row that names no tool server of its own: malformed, never a usable surface)
+# denies. A row with no reader types (the researcher's, W2r PR 2) renders no `--agents` and names its door in `toolServer`
+# instead, so its session may call that server's tools; a row with `--agents` never reads the key. Before its arms the hook still fails open (an
 # unreadable id, registry or jq exits 0 first), and a timeout lets the call run. For a tool this is defence in depth behind
 # Claude Code's own `--tools` and deny rules; for an `Agent` call's agent type and a `Skill` name it is the only refusal at
 # the call, since Claude Code offers its built-in agent types and bundled skills whatever the profile (the server's check of
 # the loaded lists is the other cover).
 SURFACE_ARM_JQ='($rows[0][$r] // null) as $row | (.tool_name // "" | tostring) as $t | (.tool_input.subagent_type? // "" | tostring) as $at | skillname as $sk
   | ($row.flags | index("--tools")) as $ti | ($row.flags | index("--agents")) as $ai
-  | if $ti == null or $ai == null then error("row") else . end
-  | ($row.flags[$ti + 1] | split(",")) as $tools | ($row.flags[$ai + 1] | fromjson) as $ag
+  | if $ti == null or ($ai == null and (($row.toolServer | type) != "string" or ($row.toolServer | test("^[a-z][a-z0-9-]*$") | not))) then error("row") else . end
+  | ($row.flags[$ti + 1] | split(",")) as $tools | (if $ai == null then {} else ($row.flags[$ai + 1] | fromjson) end) as $ag
   | if ($row.stagedSkills | type) != "object" or ($ag | type) != "object" then error("row") else . end
-  | ([$ag[].tools[]? | strings | select(startswith("mcp__")) | "mcp__" + split("__")[1] + "__"] | unique) as $srv
+  | ([$ag[].tools[]? | strings | select(startswith("mcp__")) | "mcp__" + split("__")[1] + "__"]
+     + (if $ai == null then ["mcp__" + $row.toolServer + "__"] else [] end) | unique) as $srv
   | if (($tools | index(if $t == "Task" then "Agent" else $t end)) == null and ([$srv[] as $p | $t | startswith($p)] | any | not)) then "the tool `" + $t + "`"
     elif ($t == "Agent" or $t == "Task") and ($ag | has($at) | not) then "the agent type `" + (if $at == "" then "(none)" else $at end) + "`"
     elif $t == "Skill" and ($row.stagedSkills | has($sk) | not) then "the skill `" + $sk + "`"

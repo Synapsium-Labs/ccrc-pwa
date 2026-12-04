@@ -200,7 +200,9 @@ const LAUNCH_ROW_SET: MutantSet<LaunchProfileModule> = {
   mutants: [
     { id: 'R1', old: "'--strict-mcp-config',\n      ...(Object", new: "\n      ...(Object" },
     // W2r PR 2: a surface with no reader types renders no `--agents` flag, never `--agents {}`.
-    { id: 'RA-ROLE-6 --agents {} rendered', old: 'Object.keys(s.readerTypes).length > 0 ? ', new: 'true ? ' },
+    { id: 'RA-ROLE-6 --agents {} rendered', old: "Object.keys(s.readerTypes).length > 0 ? ['--agents'", new: "true ? ['--agents'" },
+    // W2r PR 2 (Task 14's rig run): such a surface names its tool server itself, which the hook's surface arm reads.
+    { id: 'RA-ROLE-5 the tool server not named', old: '{ toolServer: s.toolServer }', new: '{}' },
     { id: 'R2', old: 'surfaceSettings: { permissions: { deny: s.deny }', new: 'surfaceSettings: { permissions: { deny: s.deny.slice(1) }' },
     { id: 'R3', old: "ev === 'PreToolUse' ? { matcher: '*', hooks: [hook] } : { hooks: [hook] }", new: '{ hooks: [hook] }' },
     { id: 'R4', old: "    remoteControl: 'off',\n", new: '' },

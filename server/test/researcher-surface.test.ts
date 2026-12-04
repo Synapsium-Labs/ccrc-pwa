@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { FLEET_ROLES, RESEARCHER_SURFACE } from '../../shared/fleetRoles.js';
 import { SANDBOX_PROPERTIES, sandboxPropertiesOf } from '../../shared/overlord-sandbox.js';
 import { expectedSurfaceOf, sandboxVerdict } from '../src/continuity/sandboxCheck.js';
+import { ROLE_CASES } from './researchCases.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const FILE = path.join(ROOT, 'ccd', 'lib', 'researcher-constitution.md');
@@ -56,4 +57,8 @@ describe('RESEARCHER_SURFACE (C89)', () => {
     // Every property the list names is one the check rules on for a researcher start, in the list's order.
     expect(sandboxVerdict(expected!, null, { kind: 'unmeasured', reason: 'x' }).properties.map((p) => p.property)).toStrictEqual(list);
   });
+});
+
+describe('the role\'s cases, as its mutation set runs them', () => {
+  for (const c of ROLE_CASES) it(c.name, () => c.run({ FLEET_ROLES, RESEARCHER_SURFACE }));
 });

@@ -252,6 +252,7 @@
     "compactionSettings": {},
     "env": {
       "CLAUDE_CODE_DISABLE_AGENT_VIEW": "1",
+      "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
       "CLAUDE_CODE_FORK_SUBAGENT": "0"
     },
     "flags": [
@@ -455,7 +456,8 @@
         "command": "bash \"$HOME/.claude/statusline-command.sh\"",
         "type": "command"
       }
-    }
+    },
+    "toolServer": "door"
   },
   "reviewer": {
     "autoMemory": "off",

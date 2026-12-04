@@ -31,8 +31,9 @@ describe('FLEET_ROLES (Overlord spec §3.3.9, C49)', () => {
     expect(FLEET_ROLES.overlord.launchProfile.settings).toStrictEqual({ enableWorkflows: false, switchModelsOnFlag: true,
       skipDangerousModePermissionPrompt: true, crossSessionInbound: 'refuse', remoteControlAtStartup: false });
     // The researcher (W2r PR 2, C89): the Overlord's switches, less the subagent-model pin (it declares no reader type and
-    // denies the agent tool, so it starts no subagent).
-    expect(FLEET_ROLES.researcher.launchProfile.env).toStrictEqual({ CLAUDE_CODE_FORK_SUBAGENT: '0', CLAUDE_CODE_DISABLE_AGENT_VIEW: '1' });
+    // denies the agent tool, so it starts no subagent), plus the official marketplace's auto-install off (Task 14, call 3258).
+    expect(FLEET_ROLES.researcher.launchProfile.env).toStrictEqual({ CLAUDE_CODE_FORK_SUBAGENT: '0', CLAUDE_CODE_DISABLE_AGENT_VIEW: '1',
+      CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1' });
     expect(FLEET_ROLES.researcher.launchProfile.settings).toStrictEqual(FLEET_ROLES.overlord.launchProfile.settings);
     for (const r of FLEET_ROLE_NAMES.filter((x) => x !== 'overlord' && x !== 'researcher')) expect(FLEET_ROLES[r].launchProfile.env, r).toStrictEqual({});
     for (const r of FLEET_ROLE_NAMES.filter((x) => x !== 'overlord' && x !== 'researcher')) expect(FLEET_ROLES[r].launchProfile.settings, r).toStrictEqual({});

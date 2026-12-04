@@ -758,6 +758,11 @@ export const ROLE_CASES: { name: string; run: (m: RoleModule) => void }[] = [
     expect(m.FLEET_ROLES.researcher.cardRenderer).toBe('none');
     expect(m.FLEET_ROLES.researcher.launchProfile.surface).toBe(m.RESEARCHER_SURFACE);
   } },
+  // Task 14 measured the harness's start traffic: the official plugin marketplace's auto-install reaches Anthropic's
+  // downloads host, then GitHub over https and ssh, unless this switch is set (call 3258).
+  { name: 'the researcher\'s env turns the official marketplace\'s auto-install off', run: (m) => {
+    expect(m.FLEET_ROLES.researcher.launchProfile.env['CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL']).toBe('1');
+  } },
 ];
 
 export type SandboxListModule = Pick<typeof OverlordSandbox, 'sandboxPropertiesOf' | 'SANDBOX_PROPERTIES'>;

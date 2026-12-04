@@ -45,7 +45,8 @@ describe('ccd/lib/launch-profiles.json is the role table, projected (H1)', () =>
     const parsed = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Record<string, Record<string, unknown>>;
     expect(Object.keys(parsed).sort()).toEqual([...FLEET_ROLE_NAMES].sort());
     for (const r of Object.keys(parsed)) {
-      expect(Object.keys(parsed[r]!).sort(), r).toEqual(r === 'overlord' || r === 'researcher' ? SURFACED : FIVE);
+      const keys = r === 'researcher' ? [...SURFACED, 'toolServer'].sort() : r === 'overlord' ? SURFACED : FIVE;
+      expect(Object.keys(parsed[r]!).sort(), r).toEqual(keys);
     }
   });
   it('a surface with no reader types renders no --agents flag: the researcher row\'s flag list (W2r PR 2, C89)', () => {
@@ -54,6 +55,11 @@ describe('ccd/lib/launch-profiles.json is the role table, projected (H1)', () =>
     expect(parsed.researcher!.memory).toBe('lib/researcher-constitution.md');
     expect(parsed.researcher!.stagedSkills).toStrictEqual({});
     expect(parsed.overlord!.flags).toContain('--agents');
+  });
+  it('a surface with no reader types names its tool server itself, which the hook\'s surface arm reads (W2r PR 2, Task 14)', () => {
+    const parsed = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Record<string, Record<string, unknown>>;
+    expect(parsed.researcher!['toolServer']).toBe('door');
+    expect(Object.hasOwn(parsed.overlord!, 'toolServer'), 'the overlord\'s door comes from its reader types').toBe(false);
   });
   it('holds only what jq -cS and JSON.stringify spell alike: printable ASCII strings and integers (launchDigestOf)', () => {
     // jq and JSON.stringify differ on DEL, astral key order and exponent spellings (measured), so the digest ccd computes

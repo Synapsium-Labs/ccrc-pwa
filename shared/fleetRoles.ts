@@ -198,11 +198,14 @@ export const FLEET_ROLES: Readonly<Record<FleetRole, FleetRoleRow>> = {
     timerCap: 5,
   },
   // The research body (spec §3.9 C89; W2r PR 2, Task 10): a child of the research lane, short-lived, with the null card, no
-  // probes and the least timer cap. Nothing spawns one at this tip: the lane is PR 5's, and it stays dark until then.
+  // probes and the least timer cap. Nothing spawns one at this tip: the lane is PR 5's, and it stays dark until then. The
+  // marketplace switch: without it the harness's start reaches Anthropic's downloads host, then GitHub over https and ssh, to
+  // install the official plugin marketplace (measured in Task 14 on the capture rig; call 3258).
   researcher: {
     longLived: false,
     sessionRole: 'child',
-    launchProfile: { env: { CLAUDE_CODE_FORK_SUBAGENT: '0', CLAUDE_CODE_DISABLE_AGENT_VIEW: '1' }, settings: SURFACED_SETTINGS,
+    launchProfile: { env: { CLAUDE_CODE_FORK_SUBAGENT: '0', CLAUDE_CODE_DISABLE_AGENT_VIEW: '1',
+      CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1' }, settings: SURFACED_SETTINGS,
       autoMemory: 'off', compaction: null, surface: RESEARCHER_SURFACE },
     cardRenderer: 'none',
     compactInstructions: compactText('researcher', 'the question id, every declared field and its type, and every source URL and span you have quoted'),
