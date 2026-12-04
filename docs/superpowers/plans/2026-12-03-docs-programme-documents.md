@@ -839,14 +839,18 @@ Tasks: 3.0 build 2's review carries; 3.1 `programmePageOf`; 3.2 the rows and mar
 - **Wave 88's one marker is the screen's `Note` with `fallback: true`** (`DocsScreen.tsx`, `reachedByFallback`). Rows 6
   and 9 of §4.3 redirect through the same `Redirect`/`Note` path, so the page they land on is "reached by a redirect" by
   the one marker, and answers its row without redirecting again. Row 6's note is wave 88's `not-on-default` note ("This
-  page is not on the default branch yet. Shown from {branch}."). Row 9 has no note sentence in the design (asked in
-  plan-ready).
+  page is not on the default branch yet. Shown from {branch}."). Row 9 has no note sentence in the design, and none is
+  added (ruled on plan-ready): its landing page carries the marker only, and the breadcrumbs name the project.
 - **`DocsScreen`'s loaders may lack `programme`** (every fixture loader in today's suites does). As with `where`, a
   loader with no `programme` asks no read, and the folder page draws today's view.
 - **The view is C9, not C5.** `ringContextMap` places `pwa/src/docs/**` in C9, the guard of task 3.0 reads only C5 files,
-  and its own case "every display entry names a reader C5 file" would go red on a C9 entry (asked in plan-ready).
+  and its own case "every display entry names a reader C5 file" would go red on a C9 entry. Ruled on plan-ready: no
+  entry, and a case pins the two files outside the guard's set.
+- **The name (ruled on plan-ready, D-9362).** The drawer's bar reads the programme's name alone; the list's heading reads
+  the name with a small "Programme" above it, on the page and in the drawer. The count line says "1 document" for one,
+  by the tree's plural idiom, and the design's §6.1 gains that clause.
 
-### Held paths at build 3's plan time (claims read 2026-12-04 16:40 UTC)
+### Held paths at build 3's plan time (claims read 2026-12-04 16:09 UTC)
 
 | Path | Held by | What build 3 needs there |
 |---|---|---|
@@ -879,23 +883,24 @@ is not edited (a ledger-guarded note of another branch's wave); this build's not
 - **F4.** A red SHAPES row `a destructured programme, flat`: `const { programme } = api.docs; programme(p, s);`, and its
   reader twin. Mutation row W98-M15.
 - **A1 (my choice: narrow the record).** The note says "every alternation arm of the guard is pinned (rows W96-M32 to
-  M39); the optional sub-arms inside an arm (`await`, `!`, an `as` cast, a type annotation, `?.` before a bracket,
-  `Readonly<…>`, `?:`, the quoted query part) are not each pinned", listing the nine. No rows are added: each sub-arm is a
-  loosening of an arm already red-pinned, and nine rows for nine modifiers would pin spelling, not the rule.
+  M39); the optional sub-arms inside an arm (the `?` of `?.docs`, `await` twice, `!`, an `as` cast, a type annotation,
+  `?.` before a bracket, `Readonly<…>`, `?:`, the quoted query part) are not each pinned", listing the ten (this plan
+  first counted nine, missing the `?` of `?.docs`). No rows are added: each sub-arm is a loosening of an arm already
+  red-pinned, and ten rows for ten modifiers would pin spelling, not the rule.
 - **A2.** The note records the scanner pin's two loosened spellings: a quoted module-namespace name
   (`import { 'quoted name' as X } from 'y'`) and `module.require('node:fs')`, both measured seen before round 2 and missed
   after it.
-- **The display list.** As ruled in the brief: the view file joins `LEDGER_LIST_DISPLAY_FILES` with its one-line reason,
-  and a case pins that entry. If the coordinator rules on plan-ready that a C9 file stays out (the guard's own case refuses
-  a non-C5 entry), the pin becomes a case that the view and `programmeList.ts` are outside the guard's C5 set.
+- **The display list (ruled on plan-ready: no entry).** The view is C9 and the guard reads C5 only, so the view takes no
+  entry in `LEDGER_LIST_DISPLAY_FILES`. A case pins that the view and `programmeList.ts` are C9 by the context table,
+  outside the guard's C5 set, and absent from the list, with the reason.
 
 - [ ] **Step 1: Red first.** Each new red row measured red with its arm deleted (W98-M14, M15); each green row measured
   green; the moved CONTROL measured red as planted. Run `roster-bash`.
 - [ ] **Step 2: Commit** `test(docs): build 2's review carries on the ledger-list guard (W98 3.0)`.
 
 **Mutation rows:** W98-M14 (`clientNames` drops the captured rename: `names.add('docs')` only when nothing was captured),
-W98-M15 (the flat-destructure disjunct takes only a renamed `programme`), W98-M16 (the display entry for the view
-removed, or the case's pin of it, per the ruling).
+W98-M15 (the flat-destructure disjunct takes only a renamed `programme`), W98-M16 (the context table places
+`docs/programmeList.ts` in C5: the case that the list's files are C9 goes red).
 
 ### Task 3.1: `programmePageOf`
 
@@ -1050,8 +1055,10 @@ answer).
 ### Build 3's hand-over
 
 Through `ccrc test`, two workers, one file at a time: every changed or new test file and the type checks of `pwa` and
-`server`. Then one fetch, the mail check, the merge probe against `origin/HEAD`, one push, the draft pull request, and
-`pr-open` to the coordinator; `wave-done` after the full run on the tip.
+`server`. Then one fetch, the mail check, the merge probe against `origin/HEAD`, one push, and the draft pull request.
+`pr-open` goes to the coordinator at once after the push, and the coordinator adds the full-run label then. `wave-done`
+goes when the checks on the exact tip report, and says which kind of run it read: a run that started before the label
+is the fast one. If the whole run is still owed on that tip, the coordinator starts it; no extra push and no reopen.
 
 **Carried items:**
 - Row 6 of §4.3 checks its ref-in-view arm first, with a pin: the redirected-page sentence is for a named branch other

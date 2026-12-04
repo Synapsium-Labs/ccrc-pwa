@@ -509,6 +509,19 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
     }
   });
 
+  // The Docs reader's own list (build 3 of the programme documents design) draws the reading list in the Docs context,
+  // C9, which this guard does not read: so it takes no display entry (ruled on wave 98's plan). If either file is ever
+  // placed in C5, this case goes red, and that wave adds the file to the display list with its reason, or moves it back.
+  it('the Docs reader\'s programme list and its pure words are C9, outside this guard\'s C5 set, and take no display entry', () => {
+    const LIST_FILES = ['docs/ProgrammeListView.tsx', 'docs/programmeList.ts'];
+    const { context } = assignContexts('pwa', LIST_FILES, readContextTable());
+    for (const f of LIST_FILES) {
+      expect(context.get(f), `pwa/src/${f}`).toBe('C9');
+      expect(PWA_C5).not.toContain(`pwa/src/${f}`);
+      expect(LEDGER_LIST_DISPLAY_FILES.map(([d]) => d)).not.toContain(`pwa/src/${f}`);
+    }
+  });
+
   it('no C5 file of server/src or pwa/src imports, names or calls the Docs reader\'s ledger list', () => {
     const violations = [...SERVER_C5, ...PWA_C5]
       .flatMap((f) => ledgerListViolations(f, textOf(f), LEDGER_LIST_DISPLAY_FILES));
@@ -545,6 +558,8 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
       ['an alias of an alias', 'const d1 = api.docs; const d2 = d1; const u = d2.programme(p, s);'],
       ['the read\'s address with no query', 'const v = fetch(`/api/docs/${p}/programme`);'],
       ['the read\'s address by its query alone', 'const w = `${base}/programme?slug=${s}`;'],
+      ['the docs destructure, renamed', 'const { docs: d } = api; const l2 = d.programme(p, s);'],
+      ['a destructured programme, flat', 'const { programme } = api.docs; programme(p, s);'],
     ];
 
     it('the host itself is clean, so every red below is the planted line', () => {
@@ -579,6 +594,9 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
       ['a destructured docs with a default value', 'const { docs: withDefault = fallback } = api; withDefault.programme(p, s);'],
       ['a destructured docs under a quoted key', "const { 'docs': quoted } = api; quoted.programme(p, s);"],
       ['the client chosen inside a larger expression', 'const chosen = ready ? api.docs : fallback; chosen.programme(p, s);'],
+      ['a flat destructure of programme beside a sibling default', 'const { programme, n = 1 } = api.docs; programme(p, s);'],
+      ['a docs destructure beside a nested sibling', 'const { docs, a: { b } } = api; docs.programme(p, s);'],
+      ['a docs destructure with a type annotation', 'const { docs }: typeof api = api; docs.programme(p, s);'],
     ])('KNOWN LIMIT, green and listed in the task note: %s', (_what, line) => {
       expect(ledgerListViolations(host, `${live()}\n${line}\n`, []), line).toEqual([]);
     });
@@ -599,8 +617,6 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
     it.each([
       ['a docs word in a message string, a later unrelated flat destructure and a row\'s programme field',
         `export function planNote(body: { decision: string }, row: { programme: string }): string {\n  ${MESSAGE}\n  const { decision } = body;\n  return decision + row.programme + where;\n}`],
-      ['the same, with the row held in a local named docs',
-        `export function planNote(body: { decision: string }, rows: { programme: string }[]): string {\n  ${MESSAGE}\n  const { decision } = body;\n  const docs = rows[0]!;\n  return decision + docs.programme + where;\n}`],
       ['a row\'s programme field, then an honest destructure from the docs client',
         'export function planWhere(row: { programme: string }, api: { docs: { where: (p: string) => string } }): string {\n  const p = row.programme;\n  const { where } = api.docs;\n  return where(p);\n}'],
     ])('in a copy of the plan policy file: %s', (_what, plant) => {
@@ -614,6 +630,16 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
 
     it('the local alias stays red there: the client aliased to a name, the read called on that name', () => {
       const plant = 'const client = api.docs;\nconst rows = client.programme(p, s);';
+      expect(ledgerListViolations(READER_DOORS, `${textOf(READER_DOORS)}\n${plant}\n`, []))
+        .toEqual([`${READER_DOORS}: calls the programme read`]);
+    });
+
+    // A held name is held file-wide (review 4947, F1, ruled: recorded, not scoped). This file binds another port to a
+    // local named `docs` (`const docs = r.docs;`), so any later local named `docs` is read as that client, and an honest
+    // row field read off it is red. Listed in the task note, w98-programme-docs-build-3.md.
+    it('KNOWN FALSE RED, listed in the task note: a row held in a local named docs, in the file that binds docs to another port', () => {
+      expect(stripTs(textOf(READER_DOORS))).toMatch(/\bconst docs = r\.docs;/);
+      const plant = 'export function firstOwner(rows: readonly { readonly programme: string }[]): string { const docs = rows[0]!; return docs.programme; }';
       expect(ledgerListViolations(READER_DOORS, `${textOf(READER_DOORS)}\n${plant}\n`, []))
         .toEqual([`${READER_DOORS}: calls the programme read`]);
     });
@@ -641,6 +667,8 @@ describe("no coordination file reads the Docs reader's ledger list", () => {
       ['a destructured programme, renamed', 'const { programme: listOf } = api.docs;\nlistOf(p, s);', 'calls the programme read'],
       ['a bracket member', "const rows = api.docs['programme'](p, s);", 'calls the programme read'],
       ['a nested destructure', 'const { docs: { programme } } = api;\nprogramme(p, s, null);', 'calls the programme read'],
+      ['the docs destructure, renamed', 'const { docs: d } = api;\nconst rows = d.programme(p, s);', 'calls the programme read'],
+      ['a destructured programme, flat', 'const { programme } = api.docs;\nprogramme(p, s);', 'calls the programme read'],
       ['the read\'s address', "fetch('/api/docs/' + p + '/programme?slug=' + s);", "spells the programme read's address"],
     ])('an unlisted reader C5 file that reaches the read by %s is red', (_what, line, shape) => {
       expect(ledgerListViolations(first, `${textOf(first)}\n${line}\n`, [])).toEqual([`${first}: ${shape}`]);
