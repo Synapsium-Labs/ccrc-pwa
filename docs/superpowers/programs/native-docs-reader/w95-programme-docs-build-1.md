@@ -133,8 +133,8 @@ build 1 made false are corrected in place, each marked "corrected in build 1":
 2. "Source, 18 files": now 17, without `DocsHead.tsx` (D-9300), and `ports.ts` is no longer "comments only" (its reader
    signatures take the sections word).
 3. "Tests, wave 1": now the measured list of 31.
-4. Option A's count, "18 source files and about 30 test files across waves 1 and 2": now 17 and 31 in wave 1, beside
-   wave 2's files.
+4. Option A's count, "18 source files and about 30 test files across waves 1 and 2": now 17 source files and 34
+   test files (31 suites and three helpers) in wave 1, beside wave 2's files.
 
 ## Findings
 

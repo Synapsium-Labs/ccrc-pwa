@@ -26,7 +26,8 @@ import { hashLine, type ScryptParams } from '../src/auth/secret.js';
 import type { ExecResult, Runner } from '../src/exec.js';
 import type { FleetState } from '../src/fleetstate.js';
 import {
-  DOCS_API_PREFIX, DOCS_RASTER_TYPES, DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, DOCS_RESPONSE_HEADERS, docsApi,
+  DOCS_API_PREFIX, DOCS_RASTER_TYPES, DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, DOCS_RESPONSE_HEADERS,
+  DOCS_SECTIONS_ASKS, docsApi,
   type DocPin, type DocsFailureBody, type DocsRangePin,
 } from '../../shared/docs.js';
 import type { DocsComposition } from '../src/docs/routes.js';
@@ -900,7 +901,11 @@ function expectDocsUntouched(docs: DocsComposition, label: string): void {
   expect(at.caches.listing.commits(), `${label}: listing commits`).toBe(0);
   expect(at.caches.listing.entries(), `${label}: listing entries`).toBe(0);
   expect(at.caches.draftSizes.size(), `${label}: draft sizes`).toBe(0);
-  expect(at.caches.index.get(docs.lanes.primary, 'base', at.nowMs()), `${label}: index cache`).toBeUndefined();
+  // The index cache is keyed by node and sections word (spec 2026-12-03 section 3.2, N13), so an entry under either word
+  // is a touch: a v3 entry must not hide behind a `base` read (review 4834, F9). The words are the type's own list.
+  for (const sections of DOCS_SECTIONS_ASKS) {
+    expect(at.caches.index.get(docs.lanes.primary, sections, at.nowMs()), `${label}: index cache (${sections})`).toBeUndefined();
+  }
 }
 
 /** What an upgrade that was ACCEPTED saw: its 101 headers, every message before the close, and the close itself. */
@@ -969,6 +974,16 @@ describe('T11 review 2-2: a WebSocket upgrade to a docs route escapes onSend onl
       const plain = await app.inject({ method: 'GET', url: '/api/docs/projects', headers: auth ? { ...PWA, cookie } : PWA });
       expect(plain.statusCode).toBe(200);
       expect(execs.map((e) => e[0])).toStrictEqual(['docs-index']);
+    }
+  });
+
+  it('CONTROL (F9): expectDocsUntouched sees an index entry under either sections word, base or v3', async () => {
+    for (const sections of DOCS_SECTIONS_ASKS) {
+      const { docs } = await listeningRecording(false);
+      expectDocsUntouched(docs, `${sections}: before the plant`);
+      const at = nodeLanes(docs);
+      at.caches.index.set(docs.lanes.primary, sections, indexOk(), at.nowMs());
+      expect(() => expectDocsUntouched(docs, `${sections}: planted`), sections).toThrow(`index cache (${sections})`);
     }
   });
 });

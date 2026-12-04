@@ -307,7 +307,7 @@ the folder tree's exempt row loses "six"), and new `server/test/docs-sections-v3
 ### Task 1.8: The carries and the notes
 
 **Files:** the three older specs; the design; `docs/superpowers/programs/native-docs-reader/w94-programme-documents-design.md`
-(new); `docs/superpowers/programs/native-docs-reader/w95-programme-docs-b1.md` (new); this plan.
+(new); `docs/superpowers/programs/native-docs-reader/w95-programme-docs-build-1.md` (new); this plan.
 
 - [ ] **Step 1:** One dated amendment line in each of `docs/superpowers/specs/2026-10-01-native-docs-reader-design.md`
   (non-goals), `2026-11-18-native-docs-parity-design.md` (the outside-folder wall) and
@@ -377,7 +377,6 @@ recorded in the W95 note.
 | W95-M18 | `DocComments.tsx` (the mount) | `sectionTakesComments: true` passed in place of the predicate's answer | `docs-programs-section` |
 | W95-M19 | `shared/docs.ts` | `programs` takes comments in the table | `docs-shared`, and through the three askers M15 to M18's files |
 | W95-M20 | any shipped source (measured in `server/src/docs/ccdsource.ts`) | a second non-comment line naming the programmes folder, split across two lines as a ledger parser would write it | `single-definition/roster-bash` (the program-ledger guard: its one new allowlist entry is the exact `DOC_SECTIONS` row, and nothing else passes) |
-
 | W95-M21 | `shared/docs.ts` | `programs` takes comments in the table (fix round 1) | `doc-comments-envelope` (the coordinator page's section table must equal exactly the sections `docSectionTakesComments` admits) |
 
 Rows M15 to M18 are ruling 3's: each goes red when one asker stops asking. Row M20 is the coordinator's ruling on the
@@ -759,7 +758,9 @@ fallbacks); `pwa/src/lib/api.ts` (`docs.programme`); `pwa/src/docs/failures.ts` 
 - Server, edited (11): `docs-shared`, `docs-policy`, `docs-cache`, `docs-routes`, `docs-headers`, `docs-sections-v3`,
   `secret-mask`, `single-definition/docs-ring`, `rings/ring.ts`, `single-definition/roster-bash`,
   `single-definition/docs-l0`; held (2): `auth-gate`, `box-token-census`.
-- Reader, new (1): `docs-programme-list`; edited (4): `docs-failures`, `docs-tree`, `docs-api`, `docs-branch-fallback`.
+- Reader, new (2): `docs-programme-list`, and `ledger-links-programs` (F3's item-link cases: they reach `docsLinks.ts`,
+  which needs the reader's own packages, so they cannot run in a server suite); edited (5): `docs-failures`,
+  `docs-tree`, `docs-api`, `docs-branch-fallback`, `docs-titles` (where `docTitle`'s cases live).
 - Read and expected green unedited: `rings/outward-edges`, `rings/totality`, `rings/wire-totality`, `docs-parity`,
   `verb-gate`, `docs-where-word`, `docs-branch-fallback-screen`. Any that goes red joins the list, and the note says why.
 
@@ -826,7 +827,11 @@ Tasks: 4.1 `programmeKeyDocs` and its cases; 4.2 the hand-over note.
 
 ## Later
 
-The spec's Later list.
+The spec's Later list, and:
+- The doctor's Docs warning tail ("lacks per-doc history, the vision and promise sections, large-file reads or outside
+  folders") names no programme documents, so a fleet box missing only `docs-sections-v3` is told of gaps it does not
+  have. Reword it to name what each missing word costs, with the caps reader's case that pins today's text (build 1's
+  review; new words for a person, so outside builds 1 to 4).
 
 ## Deviations found
 
