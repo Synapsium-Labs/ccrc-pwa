@@ -1536,7 +1536,12 @@ export const lanesFn = (lanes: string[], rc = 0): string => (rc === 0
   ? `_codex_lanes() { ${lanes.length === 0 ? ':' : `printf '%s\\n' ${lanes.join(' ')}`}; }`
   : `_codex_lanes() { echo "ccrc codex: roster-invalid: fixture: the roster could not be read" >&2; return ${rc}; }`);
 
-export const DEGRADED_OUT = 'printf \'%s\\n\' ${INST_DEGRADED[@]+"${INST_DEGRADED[@]}"} > "$HOME/degraded"';
+/** The command names `cmd_install` asks once (`_ccrc_ask_names`) before any step prints, set to the old ones: a step cut
+ *  out of `ccd/ccrc` on its own under `set -u` reads them in its messages (rebrand phase 3 C2.4 PR B), as
+ *  `ccrc-codex-launcher`'s harness sets them for `_codex_deps`. */
+export const OLD_NAMES = 'NAME_CCRC=ccrc NAME_CCD=ccd';
+
+export const DEGRADED_OUT ='printf \'%s\\n\' ${INST_DEGRADED[@]+"${INST_DEGRADED[@]}"} > "$HOME/degraded"';
 
 export const LOCK_AFTER_OUT = 'printf \'%s\\n\' "${CX_LOCK_FD:-}" "${CX_LOCK_ID:-}" > "$HOME/lock-after"';
 
@@ -1612,6 +1617,7 @@ export function runRuntimeStep(c: {
   }
   return runStepHarness(home, [
     'set -uo pipefail',
+    OLD_NAMES,
     `INST_ROLE=${c.role ?? 'both'}`,
     'INST_DEGRADED=()',
     lanesFn(c.lanes ?? ['codex-a'], c.lanesRc ?? 0),
@@ -1682,6 +1688,7 @@ export function runTiersStep(c: {
   const stopWords = Object.fromEntries((c.stopForeign ?? []).map((k) => [k, 'foreign']));
   return runStepHarness(home, [
     'set -uo pipefail',
+    OLD_NAMES,
     `INST_ROLE=${c.role ?? 'both'}`,
     'INST_DEGRADED=()',
     // Review round 1, spec-2/mut-3: `0` silently means 90s by
@@ -1767,6 +1774,7 @@ export function runUsageStep(c: {
   mkdirSync(noShape);
   const r = runStepHarness(home, [
     'set -uo pipefail',
+    OLD_NAMES,
     'PROG=ccrc',
     `INST_ROLE=${c.role ?? 'both'}`,
     `CCD_OS=${c.os ?? 'linux'}`,

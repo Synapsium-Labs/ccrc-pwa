@@ -330,6 +330,15 @@ ratchet never ran, and no update, rollout or install ran against a live box.
   ccrc-update-flip-backups 356 (421 s) and, in the agent package, deploy-verify 121. All green, with no timeout. The
   neighbouring name suites were green too: ccrc-second-names 14, ccrc-doctor-second-names 22, ccd-entry-second-name 8,
   rebrand-command-names 17 and single-definition/offered-commands 18.
+- **The first fast run, red:** ccrc-install-codex failed 30 of 86 in
+  server shard 10, every case exit 127. Its three step harnesses (`_inst_codex_runtime`, `_inst_codex_tiers` and
+  `_inst_codex_usage`, in `ccrc-installFixture.ts`) cut each step out of `ccd/ccrc` and run it alone under `set -u`,
+  and those steps' messages now read `$NAME_CCRC`, which `cmd_install` sets and the harness did not. The harnesses
+  now set both names to the old ones (`OLD_NAMES`), as `ccrc-codex-launcher`'s harness does for `_codex_deps`: 86 of 86
+  green alone. That red is the measured mutation row for the fix. Every other test that cuts a moved function out by
+  name was then run alone at the tip: ccrc-doctor-codex-fix, ccrc-doctor-codex-direct's tiers case,
+  ccrc-account-backfill 7 and ccrc-sweep-window 101, all green. The same run's ledger guard was red on this note,
+  which the brief names for PR B; the head commit carries a `Ledger-Edit` trailer for it.
 - **No pass on `main`:** a pass of the same list on a clean copy of `main` was started and then stopped on the
   coordinator's word, since CI is the arbiter of a red already on `main`. Before it stopped it had seen
   ccrc-update-kept red on `main` (long rollback cases), a file this change does not touch.
