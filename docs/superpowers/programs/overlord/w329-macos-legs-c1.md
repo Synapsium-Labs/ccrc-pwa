@@ -18,6 +18,11 @@ darwin, and `platformFixtures.ts` is untouched.
 - **A second darwin difference in the launch-profile pin.** The plan named only the workdirid arm. The Mac's 14 recorded
   spawn lines also lack `CCD_TOOL_ADJ_INNER=… CLAUDE_CODE_SHELL_PREFIX=…`, by design (D-5241: Linux only). Every one of
   the 14 lines in the run's log equals the recording with both arms swapped, measured.
+- **darwin refuses a path argument past 1024 bytes.** macos.yml run 47387620494 on this branch measured the
+  docs-folder-read darwin arm red at its plant: the fixture's absolute path to the 15-level nest is longer than darwin's
+  `PATH_MAX`, so `mkdirSync` answered `ENAMETOOLONG` before ccd ran. The reader is not affected: it walks from each
+  parent's descriptor, and too-long is judged on the path below the section. The fixture now plants (and removes) the
+  nest the same way, from descriptors, on both platforms.
 - **No darwin name lands in `invalid-utf8`.** Ruled by the coordinator for run 4960 without a Mac measurement of other byte
   sequences. The darwin arm claims only what was measured: byte 0xff is refused with `EILSEQ`.
 
@@ -29,5 +34,8 @@ darwin, and `platformFixtures.ts` is untouched.
 | the Linux stub reads `/proc/self/fd/9` (never matches) | the kit-roles Linux arm, with the Mac's own error (`ENOENT … kit/run`) |
 | the Linux docs-folder arm expects `EPERM` | the docs-folder Linux arm |
 | the Linux docs-folder-read arm does not plant the non-UTF-8 name | the docs-folder-read Linux arm (count 3, not 4) |
+| the descriptor-planted nest is 14 levels, not 15 (its path fits) | the docs-folder-read Linux arm (`y.md` is listed) |
 
-The darwin arms run on a Mac only. Their evidence is the macos.yml run dispatched on this branch.
+The darwin arms run on a Mac only. Their evidence is the macos.yml run dispatched on this branch: run 47387620494 at
+308c6aa109 measured `ccd-kit-roles` (54, 1 skipped), `ccd-launch-profile` (29, 1 skipped) and `ccd-docs-folder` (40, 1
+skipped) green, and `ccd-docs-folder-read` red at the nest's plant (above), which the second round fixes.
