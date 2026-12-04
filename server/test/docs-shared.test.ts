@@ -11,7 +11,7 @@ import {
   DOCS_MAX_LISTING_WIRE_BYTES, DOCS_MAX_ENTRIES, DOCS_DRAFT_HASH_BUDGET, DOCS_MAX_DRAFTS, DOCS_MAX_IMAGES_PER_PAGE,
   DOCS_FETCH_MIN_INTERVAL_MS, DOCS_STALE_MS, DOCS_RETRY_FLOOR_MS,
   DOCS_LOG_MAX_ENTRIES, DOCS_LOG_SUBJECT_MAX_CHARS, DOCS_LOG_AUTHOR_MAX_CHARS, DOCS_LOG_MAX_WIRE_BYTES,
-  DOCS_PATH_MAX_BYTES, contentClass, sniffRaster, type DocsLogEntry, type DocsLogOk,
+  DOCS_PATH_MAX_BYTES, contentClass, sniffRaster, docsLookupPlace, type DocsLogEntry, type DocsLogOk,
 } from '../../shared/docs.js';
 
 describe('ico structural validation', () => {
@@ -2023,5 +2023,36 @@ describe('W96 the programme read\'s vocabulary', () => {
       .toBe('/api/docs/demo/programme?slug=slug-a&ref=refs%2Fremotes%2Forigin%2Fmain');
     // A project and a slug that need encoding.
     expect(docsR.docsApi.programme('my proj', 'a/b+c', null)).toBe('/api/docs/my%20proj/programme?slug=a%2Fb%2Bc');
+  });
+});
+
+describe('docsLookupPlace (W96 2.2): the one path gate for a section and a path', () => {
+  it('admits a section and a section-relative path, the seventh section included', () => {
+    expect(docsLookupPlace('specs', 'a.md')).toEqual({ ok: true, section: 'specs', path: 'a.md' });
+    expect(docsLookupPlace('programs', 'a/b.md')).toEqual({ ok: true, section: 'programs', path: 'a/b.md' });
+  });
+
+  it('refuses an unknown section with bad-section, before it looks at the path', () => {
+    expect(docsLookupPlace('notes', 'a.md')).toEqual({ ok: false, why: 'bad-section' });
+    expect(docsLookupPlace('toString', 'a.md')).toEqual({ ok: false, why: 'bad-section' });
+    expect(docsLookupPlace('notes', '../x.md')).toEqual({ ok: false, why: 'bad-section' });
+  });
+
+  it('refuses a parent step, an empty component and a leading dash with bad-path', () => {
+    for (const bad of ['../x.md', 'a//b.md', '-x.md', '-a/b.md']) {
+      expect(docsLookupPlace('specs', bad), bad).toEqual({ ok: false, why: 'bad-path' });
+    }
+  });
+
+  it('never throws on any string, and answers either an admission or one of the two words', () => {
+    const HOSTILE = ['', '\u0000', 'a\u0000b.md', 'x'.repeat(100_000), '%2e%2e', '%2e%2e/x.md', 'a\\b.md', '..\\x.md',
+      '‮.md', '\ud800.md', '/abs.md', ' ', '-', '--', '\n'];
+    for (const section of ['', 'specs', ...HOSTILE]) {
+      for (const path of HOSTILE) {
+        const answer = docsLookupPlace(section, path);
+        if (answer.ok) expect(DOC_SECTION_SLUGS as readonly string[]).toContain(answer.section);
+        else expect(['bad-section', 'bad-path']).toContain(answer.why);
+      }
+    }
   });
 });

@@ -308,6 +308,17 @@ export function isDocsRelPath(s: string): boolean {
   return parts.length <= DOCS_PATH_MAX_DEPTH && parts.every((p) => utf8Bytes(p) <= DOCS_PATH_MAX_COMPONENT_BYTES);
 }
 
+/** The one gate for a section and a section-relative path asked together (W96 2.2): the section must be one of the slugs
+ *  (else `bad-section`, looked at first), then the path must pass `isDocsRelPath` and must not begin with `-` (else
+ *  `bad-path`; a leading dash is the argv boundary, so no flag-shaped value reaches ccd's verbs). Total: it answers for
+ *  every string and never throws. */
+export function docsLookupPlace(section: string, path: string):
+  { ok: true; section: DocSectionSlug; path: string } | { ok: false; why: DocsProgrammeDropWord } {
+  if (!isDocsSection(section)) return { ok: false, why: 'bad-section' };
+  if (!isDocsRelPath(path) || path.startsWith('-')) return { ok: false, why: 'bad-path' };
+  return { ok: true, section, path };
+}
+
 export function isDocsFingerprint(s: string): boolean {
   return typeof s === 'string' && FINGERPRINT_RE.test(s);
 }
@@ -2091,7 +2102,7 @@ export const docsApi = {
       ['snapshot', snapshot], ['offset', String(offset)], ['length', String(length)]]),
 };
 
-/** A leaf name read as a title (X2 P4.1, spec §2.1 I3): the extension and a leading `YYYY-MM-DD-` come off, and every `-` and
+/** A leaf name read as a title (X2 P4.1, spec section 2.1 I3): the extension and a leading `YYYY-MM-DD-` come off, and every `-` and
  *  `_` becomes a space, runs collapsed. An extension is the last `.` followed by 1 to 10 letters or digits (at least one a
  *  letter) and nothing else, never a dotfile's whole name, so `v1.0-notes` and `release-1.2.3` keep their dots. The date is
  *  its own label (`'YYYY-MM-DD'`, else null). A name that leaves nothing reads as itself, whole, with no date label; a name

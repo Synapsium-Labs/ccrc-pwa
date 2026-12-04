@@ -14,7 +14,7 @@ import {
   DOCS_LOG_MAX_WIRE_BYTES, DOCS_LOG_SUBJECT_MAX_CHARS, DOCS_MAX_LISTING_WIRE_BYTES, DOCS_PIN_KEYS,
   DOCS_QUALIFIED_PREFIX_RE_BODY, DOCS_RANGE_FRAME_BYTES, DOCS_RANGE_MAX_BYTES, DOCS_RASTER_EXT, DOCS_RASTER_TYPES,
   DOCS_ORIGIN_NAME_PREFIX, DOCS_REQUEST_HEADER, DOCS_REQUEST_HEADER_VALUE, DOCS_WHERE_MAX_LISTED,
-  DOCS_RESPONSE_HEADERS, DOCS_RETRY_FLOOR_MS, DOCS_STALE_MS, contentClass, docsRangePinText, docsRefText, isDocsBareRef, isDocsCommit,
+  DOCS_RESPONSE_HEADERS, DOCS_RETRY_FLOOR_MS, DOCS_STALE_MS, contentClass, docsLookupPlace, docsRangePinText, docsRefText, isDocsBareRef, isDocsCommit,
   isDocsFingerprint, isDocsMtimeNs, isDocsProject, isDocsQualifiedRef, isDocsRangeSnapshot, isDocsRelPath, isDocsSection,
   parseDocsRangeCount, parseDocsRangePinText, parseDocsRef, redactDocsText, sniffRaster,
   type DocContentClass, type DocFilePin, type DocPin, type DocSectionSlug, type DocsEntry, type DocsFailure, type DocsFailureBody,
@@ -512,12 +512,15 @@ export function parseDocsApiQuery(route: DocsApiRoute, query: Readonly<Record<st
     return place.ok ? { ok: true, req: { route, ask: { commit, section: place.section, path: place.path } } } : place;
   }
   if (route === 'where') {
-    // W88 (spec 2026-12-02 section 2.2): both keys, then each value in ccd's argv order (section, path). The path also
-    // never starts with `-` (the argv boundary: ccd refuses it too, and no flag-shaped value reaches the verb).
+    // W88 (spec 2026-12-02 section 2.2): both keys, then each value in ccd's argv order (section, path). The place goes
+    // through L0's one gate, `docsLookupPlace` (W96 2.2), which also refuses a path that starts with `-` (the argv
+    // boundary: ccd refuses it too, and no flag-shaped value reaches the verb). A value that is no string reads as the
+    // empty string, which the gate refuses with the same word (`bad-section`, `bad-path`) a non-string got before.
     if (!Object.hasOwn(query, 'section') || !Object.hasOwn(query, 'path')) return badQuery('pin-shape');
-    const place = parsePinPlace(query);
-    if (!place.ok) return place;
-    return place.path.startsWith('-') ? refused('bad-path') : { ok: true, req: { route, section: place.section, path: place.path } };
+    const section = own(query, 'section');
+    const path = own(query, 'path');
+    const place = docsLookupPlace(isText(section) ? section : '', isText(path) ? path : '');
+    return place.ok ? { ok: true, req: { route, section: place.section, path: place.path } } : refused(place.why);
   }
   if (route === 'range') {
     const range = parseRangeQuery(query);

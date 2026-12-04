@@ -2514,6 +2514,17 @@ describe('X2 P2.3 review round 1: the Remove gate, the refusal filter and the tr
   });
 });
 
+describe('the where parse after W96 2.2: its answers are unchanged', () => {
+  it('a path with a leading dash stays bad-path', () => {
+    expect(parseDocsApiQuery('where', { section: 'specs', path: '-x.md' })).toStrictEqual(refusal('bad-path'));
+  });
+
+  it('the programs section with a plain path stays ok', () => {
+    expect(parseDocsApiQuery('where', { section: 'programs', path: 'a.md' }))
+      .toStrictEqual({ ok: true, req: { route: 'where', section: 'programs', path: 'a.md' } });
+  });
+});
+
 // X5-FU item 1 (x5-fu-console-prepare-waits): the console range prepare's own lane wait. Appended, with its own import.
 import { DOCS_LANE_PREPARE_MAX_WAIT_MS } from '../src/docs/policy.js';
 
