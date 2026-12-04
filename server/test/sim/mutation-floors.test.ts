@@ -92,6 +92,7 @@ import { RELAY_MUTANT_SETS } from './relaySets.js';
 import { ACT_READS_MUTANT_SETS } from './actReadsSets.js';
 import { NEXT_STEP_MUTANT_SETS } from './nextStepSets.js';
 import { SPEND_MUTANT_SETS } from './spendSets.js';
+import { RESEARCH_MUTANT_SETS } from './researchSets.js';
 import { AUTOSTART_MUTANT_SETS } from './autoStartSets.js';
 import { simulate } from './run.js';
 import {
@@ -350,6 +351,7 @@ const MUTANT_SETS: Record<string, MutantSet<never>> = {
   ...ACT_READS_MUTANT_SETS,
   ...NEXT_STEP_MUTANT_SETS,
   ...SPEND_MUTANT_SETS,
+  ...RESEARCH_MUTANT_SETS,
   ...AUTOSTART_MUTANT_SETS,
 };
 

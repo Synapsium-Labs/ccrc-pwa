@@ -407,6 +407,8 @@ const BODY_FACTS: Readonly<Record<CardRenderer, readonly BodyFact[]>> = {
   worker: ['runs', 'claims', 'mailOutstanding'],
   reviewer: ['runs', 'claims', 'mailOutstanding'],
   plain: ['claims', 'intent', 'itemsRaised', 'mailOutstanding'],
+  // The null card (the research body's, W2r PR 2): it reads no fact, and `renderCard` draws it as no section at all.
+  none: [],
 };
 
 /** One body fact, the optional `messages` through its one reader, so it is never read bare. */
@@ -446,6 +448,8 @@ function bodyOf(role: CardRenderer, f: CardFacts): readonly CardSection[] {
       return [...runsSections(f, 'The run you serve:'), ...claimsSections(f), ...mailSections(f), ...timersSections(f)];
     case 'plain':
       return [...claimsSections(f), ...intentSections(f), ...itemsSections(f, false), ...mailSections(f), ...timersSections(f)];
+    case 'none':
+      return [];
   }
 }
 
@@ -453,6 +457,9 @@ function bodyOf(role: CardRenderer, f: CardFacts): readonly CardSection[] {
  *  authority line, then its body; the renderer reads no capability word, because it ships in the build that advertises it
  *  (slug card-renderer-held-by-the-build). */
 export function renderCard(role: CardRenderer, f: CardFacts): readonly CardSection[] {
+  // The null card (spec §3.9 C89; plan question 5): no section, not even the role line or the history pointer, so a research
+  // body's start carries nothing of the fleet. The never-empty rule (C51) is every other card's.
+  if (role === 'none') return [];
   const body = [...nothingSections(role, f), ...bodyOf(role, f)];
   const authority = body.some((s) => s.text.includes(CARD_TEXT_PREFACE)) ? [keepLine('authority', CARD_AUTHORITY_LINE)] : [];
   const stable = role === 'overlord' ? [keepLine('constitution', CARD_CONSTITUTION_LINE)] : [];
@@ -537,6 +544,7 @@ export function cardRoleOf(f: RoleFacts | typeof CARD_REGISTRY_UNREAD): CardRole
       case 'overlord': return 'the designation names this session';
       case 'auditor': return 'the audit lane wrote this session';
       case 'replay': return 'the replay lane wrote this session';
+      case 'researcher': return 'the research lane wrote this session';
       case 'worker': case 'reviewer':
         return `a child of run ${f.child.kind === 'child' ? f.child.runId : '?'}, a ${role === 'worker' ? 'work' : 'review'} run`;
       case 'coordinator':

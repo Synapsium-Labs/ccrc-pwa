@@ -115,7 +115,7 @@ const COMPACT_THRESHOLD_SET: MutantSet<LaunchProfileModule> = {
   suite: compactThresholdCases,
 };
 
-/** The nine role readings `roleOf` can answer: each role, and the two undecided pairs. */
+/** The ten role readings `roleOf` can answer: each role, and the two undecided pairs. */
 const READINGS: readonly RoleReading[] = [
   ...FLEET_ROLE_NAMES.map((role): RoleReading => ({ kind: 'role', role })),
   { kind: 'undecided', between: 'worker-or-reviewer' },
@@ -125,6 +125,8 @@ const READINGS: readonly RoleReading[] = [
 const LESS: Readonly<Record<string, FleetRole>> = { 'worker-or-reviewer': 'worker', 'coordinator-or-plain': 'plain' };
 /** The roles whose profile has compaction, written out (Task 1's rows). */
 const LONG_LIVED: readonly FleetRole[] = ['overlord', 'coordinator'];
+/** The roles whose profile has a surface, so whose route carries `profiledigest`, written out (W1 sandbox; W2r PR 2). */
+const SURFACED_ROLES: readonly FleetRole[] = ['overlord', 'researcher'];
 /** The compaction fields each window answers for a long-lived role, written out from the threshold cases above. */
 const COMPACT_AT: ReadonlyMap<number | null, { compact: number; compactwindow: number } | null> = new Map([
   [null, null], [200_000, { compact: 60, compactwindow: 154_000 }], [1_000_000, { compact: 35, compactwindow: 384_000 }],
@@ -170,8 +172,19 @@ export function launchRowCases(m: LaunchProfileModule): Record<string, SuiteCase
       expect(row.surfaceSettings.hooks.PreToolUse?.[0]?.matcher).toBe('*');
       expect(row.remoteControl).toBe('off');
     },
+    'the researcher row (W2r PR 2, C89): no --agents flag, the web search tool alone, every deny word, ccrc hook and remote control off': () => {
+      const row = m.launchRowOf('researcher') as { flags: string[]; remoteControl: string; memory: string; stagedSkills: unknown;
+        surfaceSettings: { permissions: { deny: string[] }; hooks: Record<string, unknown> } };
+      expect(row.flags).toStrictEqual(['--setting-sources', 'project', '--tools', 'WebSearch', '--strict-mcp-config']);
+      expect(row.surfaceSettings.permissions.deny).toStrictEqual([...FLEET_ROLES.researcher.launchProfile.surface!.deny]);
+      expect(row.surfaceSettings.permissions.deny).toContain('WebFetch');
+      expect(Object.keys(row.surfaceSettings.hooks).sort()).toStrictEqual(Object.keys((m.launchRowOf('overlord') as typeof row).surfaceSettings.hooks).sort());
+      expect(row.memory).toBe('lib/researcher-constitution.md');
+      expect(row.stagedSkills).toStrictEqual({});
+      expect(row.remoteControl).toBe('off');
+    },
     'a row with no surface keeps the five keys W1a ships, and longLived (Overlord W1 ccd arms, Task 4)': () => {
-      for (const role of FLEET_ROLE_NAMES.filter((r) => r !== 'overlord')) {
+      for (const role of FLEET_ROLE_NAMES.filter((r) => r !== 'overlord' && r !== 'researcher')) {
         expect(Object.keys(m.launchRowOf(role)), role).toStrictEqual(['autoMemory', 'compactText', 'compactionSettings', 'env', 'longLived', 'settings']);
       }
     },
@@ -185,7 +198,11 @@ export function launchRowCases(m: LaunchProfileModule): Record<string, SuiteCase
 const LAUNCH_ROW_SET: MutantSet<LaunchProfileModule> = {
   modulePath: path.join(ROOT, 'server/src/continuity/launchProfile.ts'),
   mutants: [
-    { id: 'R1', old: "'--strict-mcp-config',\n      '--agents'", new: "\n      '--agents'" },
+    { id: 'R1', old: "'--strict-mcp-config',\n      ...(Object", new: "\n      ...(Object" },
+    // W2r PR 2: a surface with no reader types renders no `--agents` flag, never `--agents {}`.
+    { id: 'RA-ROLE-6 --agents {} rendered', old: "Object.keys(s.readerTypes).length > 0 ? ['--agents'", new: "true ? ['--agents'" },
+    // W2r PR 2 (Task 14's rig run): such a surface names its tool server itself, which the hook's surface arm reads.
+    { id: 'RA-ROLE-5 the tool server not named', old: '{ toolServer: s.toolServer }', new: '{}' },
     { id: 'R2', old: 'surfaceSettings: { permissions: { deny: s.deny }', new: 'surfaceSettings: { permissions: { deny: s.deny.slice(1) }' },
     { id: 'R3', old: "ev === 'PreToolUse' ? { matcher: '*', hooks: [hook] } : { hooks: [hook] }", new: '{ hooks: [hook] }' },
     { id: 'R4', old: "    remoteControl: 'off',\n", new: '' },
@@ -195,7 +212,7 @@ const LAUNCH_ROW_SET: MutantSet<LaunchProfileModule> = {
 
 export function profileForCases(m: ProfileForModule): Record<string, SuiteCase> {
   return {
-    'exhaustive: nine readings x two memory choices x three windows x continuity live or not (Task 5)': () => {
+    'exhaustive: ten readings x two memory choices x three windows x continuity live or not (Task 5)': () => {
       for (const reading of READINGS) {
         const role = reading.kind === 'role' ? reading.role : LESS[reading.between]!;
         for (const mem of ['on', 'off'] as const) {
@@ -206,7 +223,7 @@ export function profileForCases(m: ProfileForModule): Record<string, SuiteCase> 
               expect(m.profileFor(reading, mem, w, continuityLive), label).toStrictEqual({
                 profile: role, automem: role === 'plain' ? mem : 'off',
                 compact: compact === null ? null : compact.compact, compactwindow: compact === null ? null : compact.compactwindow,
-                ...(role === 'overlord' ? { profiledigest: committedDigest('overlord') } : {}),
+                ...(SURFACED_ROLES.includes(role) ? { profiledigest: committedDigest(role) } : {}),
               });
             }
           }
@@ -227,10 +244,11 @@ export function profileForCases(m: ProfileForModule): Record<string, SuiteCase> 
       expect(m.profileFor({ kind: 'undecided', between: 'worker-or-reviewer' }, 'on', 1_000_000, true))
         .toStrictEqual({ profile: 'worker', automem: 'off', compact: null, compactwindow: null });
     },
-    'profiledigest stands for the overlord alone, and is the digest of its committed row (W1 sandbox, Task 2)': () => {
-      const r = m.profileFor({ kind: 'role', role: 'overlord' }, 'off', null, false);
-      expect(r.profiledigest).toBe(committedDigest('overlord'));
-      for (const role of FLEET_ROLE_NAMES.filter((x) => x !== 'overlord')) {
+    'profiledigest stands for a surfaced role alone, and is the digest of its committed row (W1 sandbox, Task 2; W2r PR 2)': () => {
+      for (const role of SURFACED_ROLES) {
+        expect(m.profileFor({ kind: 'role', role }, 'off', null, false).profiledigest, role).toBe(committedDigest(role));
+      }
+      for (const role of FLEET_ROLE_NAMES.filter((x) => !SURFACED_ROLES.includes(x))) {
         expect(Object.hasOwn(m.profileFor({ kind: 'role', role }, 'off', null, false), 'profiledigest'), role).toBe(false);
       }
     },

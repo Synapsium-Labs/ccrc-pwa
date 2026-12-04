@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { FLEET_ROLES, FLEET_ROLE_NAMES, isFleetRole, type FleetRoleRow } from '../../shared/fleetRoles.js';
+import { FLEET_ROLES, FLEET_ROLE_NAMES, RESEARCHER_SURFACE, isFleetRole, type FleetRoleRow } from '../../shared/fleetRoles.js';
 import { PROBE_CLASSES } from '../../shared/continuity.js';
 
 describe('FLEET_ROLES (Overlord spec §3.3.9, C49)', () => {
-  it("names the seven roles in Table 3.3.9a's order", () => {
-    expect(FLEET_ROLE_NAMES).toEqual(['overlord', 'auditor', 'replay', 'worker', 'reviewer', 'coordinator', 'plain']);
+  it("names the eight roles in Table 3.3.9a's order, the researcher after replay (W2r PR 2)", () => {
+    expect(FLEET_ROLE_NAMES).toEqual(['overlord', 'auditor', 'replay', 'researcher', 'worker', 'reviewer', 'coordinator', 'plain']);
   });
   it('long-lived is the table: overlord and coordinator only', () => {
     expect(FLEET_ROLE_NAMES.filter((r) => FLEET_ROLES[r].longLived)).toEqual(['overlord', 'coordinator']);
   });
-  it("today's view: worker, reviewer, auditor and replay are children; the rest coordinators", () => {
+  it("today's view: worker, reviewer, auditor, replay and researcher are children; the rest coordinators", () => {
     expect(FLEET_ROLE_NAMES.filter((r) => FLEET_ROLES[r].sessionRole === 'child'))
-      .toEqual(['auditor', 'replay', 'worker', 'reviewer']);
+      .toEqual(['auditor', 'replay', 'researcher', 'worker', 'reviewer']);
   });
   it('every role has a launch profile; only the long-lived roles compact on their own terms, only plain switches memory (H1, H14, C39)', () => {
     for (const r of FLEET_ROLE_NAMES) {
@@ -30,23 +30,33 @@ describe('FLEET_ROLES (Overlord spec §3.3.9, C49)', () => {
       CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' });
     expect(FLEET_ROLES.overlord.launchProfile.settings).toStrictEqual({ enableWorkflows: false, switchModelsOnFlag: true,
       skipDangerousModePermissionPrompt: true, crossSessionInbound: 'refuse', remoteControlAtStartup: false });
-    for (const r of FLEET_ROLE_NAMES.filter((x) => x !== 'overlord')) expect(FLEET_ROLES[r].launchProfile.env, r).toStrictEqual({});
-    for (const r of FLEET_ROLE_NAMES.filter((x) => x !== 'overlord')) expect(FLEET_ROLES[r].launchProfile.settings, r).toStrictEqual({});
+    // The researcher (W2r PR 2, C89): the Overlord's switches, less the subagent-model pin (it declares no reader type and
+    // denies the agent tool, so it starts no subagent), plus the official marketplace's auto-install off (Task 14, call 3258).
+    expect(FLEET_ROLES.researcher.launchProfile.env).toStrictEqual({ CLAUDE_CODE_FORK_SUBAGENT: '0', CLAUDE_CODE_DISABLE_AGENT_VIEW: '1',
+      CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1' });
+    expect(FLEET_ROLES.researcher.launchProfile.settings).toStrictEqual(FLEET_ROLES.overlord.launchProfile.settings);
+    for (const r of FLEET_ROLE_NAMES.filter((x) => x !== 'overlord' && x !== 'researcher')) expect(FLEET_ROLES[r].launchProfile.env, r).toStrictEqual({});
+    for (const r of FLEET_ROLE_NAMES.filter((x) => x !== 'overlord' && x !== 'researcher')) expect(FLEET_ROLES[r].launchProfile.settings, r).toStrictEqual({});
   });
-  it('only the overlord has a surface, and every word of it is argv-safe (W1 sandbox Task 2, index question 12)', () => {
-    expect(FLEET_ROLE_NAMES.filter((r) => FLEET_ROLES[r].launchProfile.surface !== null)).toEqual(['overlord']);
-    const s = FLEET_ROLES.overlord.launchProfile.surface!;
-    for (const w of [...s.tools, ...s.deny, ...s.skills]) expect(w).toMatch(/^[A-Za-z0-9_-]+$/);
-    for (const w of [...s.tools, ...s.deny]) expect(w).toMatch(/^[A-Za-z0-9_]+$/);
+  it('only the overlord and the researcher have a surface, and every word of each is argv-safe (W1 sandbox Task 2, index question 12; W2r PR 2)', () => {
+    expect(FLEET_ROLE_NAMES.filter((r) => FLEET_ROLES[r].launchProfile.surface !== null)).toEqual(['overlord', 'researcher']);
     const target = /^[a-z0-9-]+(\/[a-z0-9.-]+)*$/;
-    for (const [name, t] of Object.entries(s.stagedSkills)) {
-      expect(name).toMatch(/^[a-z0-9-]+$/);
-      expect(t).toMatch(target);
-      expect(t.split('/')).not.toContain('..');
+    for (const role of ['overlord', 'researcher'] as const) {
+      const r = FLEET_ROLES[role].launchProfile.surface!;
+      for (const w of [...r.tools, ...r.deny, ...r.skills]) expect(w, role).toMatch(/^[A-Za-z0-9_-]+$/);
+      for (const w of [...r.tools, ...r.deny]) expect(w, role).toMatch(/^[A-Za-z0-9_]+$/);
+      for (const [name, t] of Object.entries(r.stagedSkills)) {
+        expect(name, role).toMatch(/^[a-z0-9-]+$/);
+        expect(t, role).toMatch(target);
+        expect(t.split('/'), role).not.toContain('..');
+      }
+      expect(r.memory, role).toMatch(target);
+      expect(r.memory.split('/'), role).not.toContain('..');
+      expect(r.toolServer, role).toBe('door');
+      expect(r.settingSources, role).toStrictEqual(['project']);
+      expect(FLEET_ROLES[role].launchProfile.settings.crossSessionInbound, role).toBe('refuse');
     }
-    expect(s.memory).toMatch(target);
-    expect(s.memory.split('/')).not.toContain('..');
-    expect(s.toolServer).toBe('door');
+    const s = FLEET_ROLES.overlord.launchProfile.surface!;
     expect(Object.keys(s.readerTypes).length).toBeGreaterThan(0);
     for (const [t, rt] of Object.entries(s.readerTypes)) {
       expect(rt.model, t).toBe('sonnet');
@@ -60,14 +70,25 @@ describe('FLEET_ROLES (Overlord spec §3.3.9, C49)', () => {
       'ListAgents', 'Workflow', 'CronCreate', 'CronList', 'CronDelete']));
     expect(FLEET_ROLES.overlord.launchProfile.settings.crossSessionInbound).toBe('refuse');
   });
+  it('the researcher row (W2r PR 2, C89): a child, not long-lived, the null card, no probes, the least timer cap, memory off', () => {
+    const r = FLEET_ROLES.researcher;
+    expect(r.longLived).toBe(false);
+    expect(r.sessionRole).toBe('child');
+    expect(r.cardRenderer).toBe('none');
+    expect(r.probeSet).toStrictEqual([]);
+    expect(r.timerCap).toBe(5);
+    expect(r.launchProfile.autoMemory).toBe('off');
+    expect(r.launchProfile.compaction).toBeNull();
+    expect(r.launchProfile.surface).toBe(RESEARCHER_SURFACE);
+  });
   it('every role carries its compaction text; auditor and replay take plain\'s (C51)', () => {
     for (const r of FLEET_ROLE_NAMES) expect(typeof FLEET_ROLES[r].compactInstructions, r).toBe('string');
     expect(FLEET_ROLES.auditor.compactInstructions).toBe(FLEET_ROLES.plain.compactInstructions);
     expect(FLEET_ROLES.replay.compactInstructions).toBe(FLEET_ROLES.plain.compactInstructions);
   });
-  it('the card renderer: one per role, auditor and replay take plain (C51)', () => {
+  it('the card renderer: one per role, auditor and replay take plain (C51), the researcher none (W2r PR 2)', () => {
     expect(FLEET_ROLE_NAMES.map((r) => FLEET_ROLES[r].cardRenderer))
-      .toEqual(['overlord', 'plain', 'plain', 'worker', 'reviewer', 'coordinator', 'plain']);
+      .toEqual(['overlord', 'plain', 'plain', 'none', 'worker', 'reviewer', 'coordinator', 'plain']);
   });
   it('the probe set: total, empty for every role that is not long-lived; a coordinator asks its own rows, the Overlord every class (C41, C52)', () => {
     for (const r of FLEET_ROLE_NAMES) {
@@ -79,7 +100,7 @@ describe('FLEET_ROLES (Overlord spec §3.3.9, C49)', () => {
   });
   it('the timer cap: set on every row, the Overlord 50, a coordinator 20, every other role 5 (Table 11.1b, C65)', () => {
     for (const r of FLEET_ROLE_NAMES) expect(Number.isSafeInteger(FLEET_ROLES[r].timerCap) && FLEET_ROLES[r].timerCap > 0, r).toBe(true);
-    expect(FLEET_ROLE_NAMES.map((r) => FLEET_ROLES[r].timerCap)).toEqual([50, 5, 5, 5, 5, 20, 5]);
+    expect(FLEET_ROLE_NAMES.map((r) => FLEET_ROLES[r].timerCap)).toEqual([50, 5, 5, 5, 5, 5, 20, 5]);
   });
   it('a row must carry every column (a compile-time pin, read by the test typecheck)', () => {
     // @ts-expect-error a row with no sessionRole is not a FleetRoleRow
