@@ -224,9 +224,11 @@ export const untitledWords = (i: Pick<WorkItemView, 'wave' | 'runId' | 'key'>): 
 export const CHECKPOINT_KIND_WORD: Readonly<Record<CheckpointKind, string>> = {
   acceptance: 'acceptance', 'operator-act': 'operator act', measured: 'measured',
 };
+/** What evidences a met checkpoint, in words: its pull request, its item or its path (the Work map's evidence disclosure). */
+export const evidenceWord = (ev: CheckpointEvidence): string => ('pr' in ev ? `PR #${ev.pr}` : 'itemId' in ev ? itemLinkWord(ev.itemId) : ev.path);
 /** A checkpoint's facts: its kind, "open" or "met <date>", and what evidences it (a pull request, an item, a path). */
 export function checkpointFacts(cp: { kind: CheckpointKind; state: string; metAt: number | null; evidence: CheckpointEvidence | null }): string {
-  const evidence = cp.evidence === null ? null : 'pr' in cp.evidence ? `PR #${cp.evidence.pr}` : 'itemId' in cp.evidence ? itemLinkWord(cp.evidence.itemId) : cp.evidence.path;
+  const evidence = cp.evidence === null ? null : evidenceWord(cp.evidence);
   const state = cp.state === 'met' ? (cp.metAt === null ? 'met' : `met ${releaseDate(cp.metAt)}`) : cp.state;
   return [wordIn(CHECKPOINT_KIND_WORD, cp.kind), state, ...(evidence === null ? [] : [evidence])].join(' · ');
 }

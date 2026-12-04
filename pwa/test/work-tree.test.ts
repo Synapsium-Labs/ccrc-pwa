@@ -8,9 +8,10 @@ import {
   type WorkMapView, type WorkPhaseView, type WorkStatus,
 } from '../../shared/plan';
 import {
-  STARTED_STATUSES, filterTree, firstStarted, initialOpen, isOpenRow, progressOf, projectCountOf, workTreeOf, type RunFact, type TreeEpic,
-  type WorkTree,
+  STARTED_STATUSES, filterTree, firstStarted, initialOpen, isOpenRow, progressOf, projectCountOf, runFactsOf, workTreeOf, type RunFact,
+  type TreeEpic, type WorkTree,
 } from '../src/ledgers/workTree';
+import type { RunSummary } from '../../shared/api';
 
 const zero = (over: Partial<Record<WorkGroup, number>> = {}): Record<WorkGroup, number> =>
   Object.fromEntries(WORK_GROUPS.map((g) => [g, over[g] ?? 0])) as Record<WorkGroup, number>;
@@ -206,6 +207,21 @@ describe('the run pills', () => {
     const w = view({ items: [item('t-1', 'failed', { runId: 3, lastFailedRunId: 3 })], epics: [wepic(EA, { items: ['t-1'] })] });
     expect(workTreeOf(w, null, NO_RUNS).topEpics[0]!.groups[0]!.tickets[0]!.pills.map((x) => x.runId)).toEqual([3]);
   });
+
+  it('the run facts are this programme\'s runs only: the row\'s own word, toned stuck when a verdict stands, else by the state', () => {
+    const run = (id: number, over: Partial<RunSummary>): RunSummary =>
+      ({ id, program: 'prog-a', programTitle: 'Prog A', wave: id, waveOf: null, project: 'project-a', state: 'working', kind: 'work', ...over }) as RunSummary;
+    const facts = runFactsOf('prog-a', [
+      run(1, {}),
+      run(2, { stuck: { reason: 'silent', since: 1 } as unknown as RunSummary['stuck'] }),
+      run(3, { state: 'not-a-state' as RunSummary['state'] }),
+      run(4, { program: 'prog-b' }),
+    ]);
+    expect([...facts.keys()]).toEqual([1, 2, 3]);
+    expect(facts.get(1)).toEqual({ wave: 1, state: 'working', word: 'working' });
+    expect(facts.get(2)).toEqual({ wave: 2, state: 'stuck', word: 'stuck' });
+    expect(facts.get(3)?.state).toBe('unknown');
+  });
 });
 
 describe('where the tree opens', () => {
@@ -317,6 +333,11 @@ describe('the goals panel\'s figures', () => {
     expect(progressOf(work)).toEqual({ tickets: { done: 1, total: 5 }, checkpoints: { met: 1, total: 2 } });
     const dropped = { ...work, epics: [...work.epics, wepic({ key: 'epic-d', title: 'Epic D' }, { dropped: true, checkpointsMet: 1, checkpointsTotal: 4 })] };
     expect(progressOf(dropped).checkpoints).toEqual({ met: 1, total: 2 });
+  });
+
+  it('an ended plan\'s left-open work is in the Tickets total, so a closed plan\'s bar is never all done (D-8806)', () => {
+    const ended = view({ source: 'ended', end: { outcome: 'abandoned', why: null, at: 1 }, counts: zero({ done: 1, 'left-open': 2, closed: 4, dropped: 3 }) });
+    expect(progressOf(ended).tickets).toEqual({ done: 1, total: 3 });
   });
 
   it('the no-plan fallback has no Tickets figure', () => {

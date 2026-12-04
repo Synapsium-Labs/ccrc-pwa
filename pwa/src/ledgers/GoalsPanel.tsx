@@ -63,9 +63,14 @@ function DoneWhen({ items }: { items: readonly string[] }): ReactNode {
   );
 }
 
-export function GoalsPanel({ goals, homeProject, itemHref, onRatify }: {
+export function GoalsPanel({ goals, homeProject, itemHref, onRatify, strip, progress }: {
   goals: GoalsView;
   homeProject: string | null;
+  /** Drawn beside the "Goals" heading and under it (desktop polish wave 234, the Work map's goals panel): the spec link and the
+   *  state, home project and project count. Absent, nothing is drawn there. */
+  strip?: ReactNode;
+  /** Drawn after "In short" and before "Changed since approval" (wave 234): the two bars and the numbered definition of done. */
+  progress?: ReactNode;
   /** The page of a Waiting on you item, or `null` when the screen holds none for it. Given, a change that came from an item
    *  links to it; absent, no change does. A function and not a path, so this panel names no route and reads no store. */
   itemHref?: (itemId: number) => string | null;
@@ -84,6 +89,7 @@ export function GoalsPanel({ goals, homeProject, itemHref, onRatify }: {
   return (
     <section className="pg-goals" aria-labelledby={`goals-${goals.program}`}>
       <h2 id={`goals-${goals.program}`} className="pg-goals-title">Goals</h2>
+      {strip}
 
       <div className="pg-goals-short">
         <h3 className="pg-goals-label">In short</h3>
@@ -104,6 +110,8 @@ export function GoalsPanel({ goals, homeProject, itemHref, onRatify }: {
           </p>
         )}
       </div>
+
+      {progress}
 
       <div className="pg-goals-changes">
         <h3 className="pg-goals-label">Changed since approval</h3>

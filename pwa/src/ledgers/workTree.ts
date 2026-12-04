@@ -21,11 +21,25 @@
 // is not a filter at all and answers the tree it was given, so a memo keyed on it holds.
 import type { EpicView, PlanView, TicketView, WorkEpicView, WorkItemView, WorkMapView, WorkPhaseView, WorkStatus } from '../../../shared/plan';
 import { WORK_COUNTED_GROUPS } from '../../../shared/plan';
+import type { RunSummary } from '../../../shared/api';
+import { runState, runStateWord } from '../fleet/runWords';
 import { NO_EPIC, type StateFilter } from './workTreeWords';
 
 /** What the screen knows of one run, from the runs frame or the closed waves read: its wave, the state word it draws, and the
  *  word its tone is keyed by (`STATE_TONE`: a run state, or "stuck"). */
 export interface RunFact { readonly wave: number | null; readonly state: string; readonly word: string }
+
+/** The run facts of this programme's runs as the screen holds them: the word is the run row's own (`runStateWord`), the tone's
+ *  key "stuck" when the server set a verdict and the run's state otherwise (an unknown state reads `unknown`, `runState`). */
+export function runFactsOf(slug: string, runs: readonly RunSummary[]): ReadonlyMap<number, RunFact> {
+  const out = new Map<number, RunFact>();
+  for (const r of runs) {
+    if (r.program !== slug) continue;
+    const stuck = r.stuck !== undefined && r.stuck !== null;
+    out.set(r.id, { wave: r.wave, state: stuck ? 'stuck' : runState(r), word: runStateWord(r) });
+  }
+  return out;
+}
 /** One run pill on a ticket row. `word` and `state` are null for a run the screen holds no fact of. */
 export interface RunPill { readonly runId: number; readonly wave: number | null; readonly word: string | null; readonly state: string | null }
 
@@ -247,13 +261,15 @@ export function filterTree(tree: WorkTree, filter: TreeFilter): { tree: WorkTree
 
 // ── The goals panel's figures ──────────────────────────────────────────────────────────────────────────────────────────────
 
-/** The two bars (spec §3.1): Tickets is done over what the headline counts (`WORK_COUNTED_GROUPS`), so the bar agrees with it;
- *  null for the no-plan fallback, which counts runs. Checkpoints met sums the epics' own figures (dropped checkpoints are in
- *  neither already), a dropped epic's left out. */
+/** The two bars (spec §3.1): Tickets is done over what the headline counts (`WORK_COUNTED_GROUPS`), so the bar agrees with it,
+ *  plus an ended plan's left-open work, which the headline writes apart but the bar must still show, so a closed plan's bar is
+ *  never all done (the old card's D-8806 `bar-shows-left-open`); null for the no-plan fallback, which counts runs. Checkpoints met
+ *  sums the epics' own figures (dropped checkpoints are in neither already), a dropped epic's left out. */
 export function progressOf(view: WorkMapView): { tickets: { done: number; total: number } | null; checkpoints: { met: number; total: number } } {
   const live = view.epics.filter((e) => !e.dropped);
+  const counted = WORK_COUNTED_GROUPS.reduce((n, g) => n + view.counts[g], 0) + view.counts['left-open'];
   return {
-    tickets: view.source === 'runs' ? null : { done: view.counts.done, total: WORK_COUNTED_GROUPS.reduce((n, g) => n + view.counts[g], 0) },
+    tickets: view.source === 'runs' ? null : { done: view.counts.done, total: counted },
     checkpoints: { met: live.reduce((n, e) => n + e.checkpointsMet, 0), total: live.reduce((n, e) => n + e.checkpointsTotal, 0) },
   };
 }

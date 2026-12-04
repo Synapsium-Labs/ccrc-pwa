@@ -46,7 +46,7 @@ describe('the bars', () => {
   });
 
   it('the definition of done heading counts the proved items', () => {
-    expect(doneWhenHeading([{ text: 'a', proved: true }, { text: 'b', proved: false }, { text: 'c', proved: true }])).toBe('Definition of done, 2 of 3 proved');
+    expect(doneWhenHeading([{ proved: true }, { proved: false }, { proved: true }])).toBe('Definition of done, 2 of 3 proved');
     expect(doneWhenHeading([])).toBe('Definition of done, 0 of 0 proved');
   });
 });

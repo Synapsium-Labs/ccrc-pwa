@@ -88,6 +88,8 @@ export const CLEAR_FILTER = 'Clear';
 export const OTHER_TICKETS = 'Other tickets';
 export const NO_EPIC = 'No epic';
 export const RUNNING_MARK = 'running';
+/** A met checkpoint's evidence disclosure. */
+export const EVIDENCE_WORD = 'Evidence';
 export const GOALS_WORD = 'Goals';
 export const NOT_PROVED_SR = 'not proved';
 export const PROVED_SR = 'proved';

@@ -71,6 +71,21 @@ export function workReadNext(prev: WorkRead | null, slug: string, event: WorkRea
   return failed(WORD_UNREADABLE_ANSWER);
 }
 
+/** What the Work map tab draws (desktop polish wave 234): nothing read yet, an older server that sends no work map (the tab says
+ *  so), or the map's answer with the time its view was read and the plan part beside it. Three values, never one null for two. */
+export type WorkMapRead =
+  | { readonly state: 'reading' }
+  | { readonly state: 'absent' }
+  | { readonly state: 'card'; readonly answer: WorkCardAnswer; readonly readAt: number; readonly plan: PlanView | null };
+const READING: WorkMapRead = { state: 'reading' };
+const ABSENT: WorkMapRead = { state: 'absent' };
+export function workMapReadOf(read: WorkRead | null, slug: string): WorkMapRead {
+  if (read === null || read.slug !== slug) return READING;
+  if (read.outcome.kind === 'absent') return ABSENT;
+  const card = workCardOf(read, slug);
+  return card === null ? READING : { state: 'card', ...card, plan: read.plan };
+}
+
 /** The plan part held beside the view the page draws, or null (none held, or held for another programme). */
 export function planOfRead(read: WorkRead | null, slug: string): PlanView | null {
   return read === null || read.slug !== slug ? null : read.plan;
