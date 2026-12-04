@@ -17,6 +17,7 @@ import { openCoordDb } from '../src/coord/db.js';
 import { overlordGateRun, type OverlordGateDeps } from '../src/coord/overlordGateRun.js';
 import { actKeyFact, advanceCounterGuarded, recordFenceRefusal } from '../src/coord/overlordGateStore.js';
 import { registerOverlordInboxRoutes } from '../src/coord/overlordInboxRoutes.js';
+import { namePoolOpenAsks, writeNamePool } from '../src/coord/namePoolStore.js';
 import { runOverlordRead } from '../src/coord/overlordRead.js';
 import { CoordStore } from '../src/coord/store.js';
 import { bootSettlement } from '../src/operatorModel/messages.js';
@@ -132,6 +133,7 @@ async function rig(o: RigOpts = {}): Promise<Rig> {
   const coord = {
     designationRead: () => DESIGNATED(o.designationTerm ?? 1), liveGenerations: () => s.liveGenerations(),
     openProbeRound: (id: string) => s.openProbeRound(id), recordInboxAcknowledgement: s.recordInboxAcknowledgement.bind(s),
+    namePoolOpenAsks: () => namePoolOpenAsks(s.db),
   };
   const app = Fastify({ logger: false });
   apps.push(app);
@@ -264,7 +266,7 @@ describe('the inbox', () => {
     const res = await inbox(r);
     expect(res.statusCode, res.body).toBe(200);
     expect(json(res)).toMatchObject({
-      ok: true, servedBands: ['probe', 'operator'], behind: { kind: 'probe-first', count: 2 },
+      ok: true, servedBands: ['probe', 'operator', 'background'], behind: { kind: 'probe-first', count: 2 },
       rows: [{ kind: 'probe-round', key: 'probe-round:round-7', band: 'probe', roundId: 'round-7', roundKind: 'compaction', questions: 3, door: 'probe' }],
     });
     expect((json(res).rows as unknown[]).length).toBe(1);
@@ -272,6 +274,36 @@ describe('the inbox', () => {
     const after = json(await inbox(r));
     expect((after.rows as { key: string }[]).map((x) => x.key)).toEqual([`operator-message:${a}`, `operator-message:${b}`]);
     expect(after.behind).toEqual({ kind: 'none' });
+  });
+
+  it('an open name pool ask is a background row after the messages, carrying its id alone, read through the one reader', async () => {
+    const r = await rig();
+    const a = r.record();
+    const opened = writeNamePool(s.db, { op: 'open-ask', character: 'dark-lord', at: NOW - 50_000 });
+    try {
+      if (!opened.ok || opened.askId === undefined) throw new Error('no ask');
+      const res = await inbox(r);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(json(res).rows).toEqual([
+        expect.objectContaining({ key: `operator-message:${a}` }),
+        { kind: 'name-pool', key: `name-pool:${opened.askId}`, band: 'background', at: NOW - 50_000, due: { kind: 'none' }, door: 'name-pool-read', askId: opened.askId },
+      ]);
+      expect(res.body).not.toContain('dark-lord');
+      expect(r.lines().map((l) => [l.door, l.outcome, l.count])).toEqual([['inbox', 'rows', 2]]);
+    } finally { s.db.exec('DELETE FROM face_name_pool_asks'); }
+  });
+
+  it('unreadable name pool asks answer 502 naming asks, with an unmeasured line', async () => {
+    const r = await rig();
+    s.db.exec('ALTER TABLE face_name_pool_asks RENAME TO face_name_pool_asks_away');
+    try {
+      const res = await inbox(r);
+      expect(res.statusCode).toBe(REFUSAL_STATUS.unmeasured);
+      expect(json(res)).toMatchObject({ ok: false, error: 'unmeasured', detail: 'asks' });
+    } finally { s.db.exec('ALTER TABLE face_name_pool_asks_away RENAME TO face_name_pool_asks'); }
+    expect(r.lines().map((l) => [l.door, l.outcome, l.count])).toEqual([['inbox', 'unmeasured', 0]]);
+    const none = await rig({ coordUp: false });
+    expect(json(await inbox(none))).toMatchObject({ error: 'unmeasured' });
   });
 
   it('a generation in degraded serves band 1 and never reads the round', async () => {
@@ -288,7 +320,7 @@ describe('the inbox', () => {
   it('no row answers rows: [] with the served bands, and a message row names its id, term, state, cut and the messages door', async () => {
     const r = await rig();
     const empty = json(await inbox(r));
-    expect(empty).toMatchObject({ ok: true, rows: [], servedBands: ['probe', 'operator'], behind: { kind: 'none' } });
+    expect(empty).toMatchObject({ ok: true, rows: [], servedBands: ['probe', 'operator', 'background'], behind: { kind: 'none' } });
     const id = r.record();
     const one = json(await inbox(r));
     expect(one.rows).toEqual([{

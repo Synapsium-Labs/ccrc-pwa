@@ -8,7 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { isItemMoveRefusal } from '../../shared/ledgers.js';
-import { isOverlordRefusal, isReviewRoundsRefusal } from '../../shared/refusal.js';
+import { NAME_POOL_REFUSALS, isOverlordRefusal, isReviewRoundsRefusal } from '../../shared/refusal.js';
+import { isNamePoolWord } from '../../shared/namePool.js';
 import { isOtherLaneKebab } from '../src/coord/otherLanes.js';
 import { PROGRAMME_MIGRATION_RULES, PROGRAMME_STORE_REFUSALS, isProgrammeDoorWord } from '../../shared/programmeLifecycle.js';
 import { MAIL_REJECT_CODES, RUN_REFUSE_CODES, ASK_REFUSE_CODES, isRunRefuseCode, isLifecycleGapReason, isClaimRefuseCode, isSessionLifecycle, isReclaimRefuseCode, isAskRefuseCode, isRunRouteRefuseCode, isSetAccountPoolsRefuseCode, isUpdateStoreRefuseCode, isCollectLaneRefusal, isTestboxAdminRouteRefusal } from '../../shared/api.js';
@@ -1501,8 +1502,13 @@ describe('the rejection table is total, in both directions', () => {
         // kinds (`'not-ticked'`, `'mark-spent'`) and `coord/overlordConsent.ts` its door's act (`'try-again'`) as literals. Each
         // picks a step, never a `refused` or `reject.code`. Admitted through each module's guard, derived from its map, never
         // NOT_CODES.
-        || isStartLaneKebab(tok) || isConsentDoorKebab(tok),
-        `${tok} is not a declared MailRejectCode, RunRefuseCode, LifecycleGapReason, ClaimRefuseCode, SessionLifecycle, ReclaimRefuseCode, AskRefuseCode, RunRouteRefuseCode, SetAccountPoolsRefuseCode, UpdateStoreRefuseCode, child-reclaim word, stall-watch word, expiry word, stall-watch settings word, dead-coordinator word, temp-root collector word, delegation word, collector switch word, collector-switch route refusal, hibernation word, drift kind, notice mode, archive gate, stale-archive outcome, drift lane tag, stale-sibling claimant state, coord-blocked gate reason, question-sweep word, dead-dispatch word, automatic-roll word, item-move refusal, run stuck word, review-rounds refusal, run-close word, shadow-lane word, wake-gate word, claims-move word, answer-mark word, overlaps word, receipt drop word, decision-model word, remaining-work refusal, edge predicate, edge state, health word, edge kind, spend state, service class, Overlord door word, actor issuer, Overlord refusal, designation word, unforecastable reason, approval census word, untrusted-build reason, Overlord gate word, Overlord inbox word, Overlord history word, linking refusal, block-wake word, sequence stamp word, invariant monitor word, readiness word, sequence door word, board word, chat word, read-ledger word, request record word, follow-up word, act row word, code shortlist word, mail fetch word, request measures word, next-step word, spend word or doc comment word`).toBe(true);
+        || isStartLaneKebab(tok) || isConsentDoorKebab(tok)
+        // THE NAME POOL (delegated rulings PR 13): `coord/namePoolStore.ts` names its writer's ops, its refusals and the reasons
+        // a batch records, and `coord/overlordNamePoolRoutes.ts` its doors' refusal words, as literals. An op picks a write, a
+        // reason rides an ask's `why`, a refusal a route's `error`; none is a mail or run code. Admitted through L0's guard,
+        // derived from `shared/namePool.ts`'s lists, and `NAME_POOL_REFUSALS`' keys, never NOT_CODES.
+        || isNamePoolWord(tok) || Object.prototype.hasOwnProperty.call(NAME_POOL_REFUSALS, tok),
+        `${tok} is not a declared MailRejectCode, RunRefuseCode, LifecycleGapReason, ClaimRefuseCode, SessionLifecycle, ReclaimRefuseCode, AskRefuseCode, RunRouteRefuseCode, SetAccountPoolsRefuseCode, UpdateStoreRefuseCode, child-reclaim word, stall-watch word, expiry word, stall-watch settings word, dead-coordinator word, temp-root collector word, delegation word, collector switch word, collector-switch route refusal, hibernation word, drift kind, notice mode, archive gate, stale-archive outcome, drift lane tag, stale-sibling claimant state, coord-blocked gate reason, question-sweep word, dead-dispatch word, automatic-roll word, item-move refusal, run stuck word, review-rounds refusal, run-close word, shadow-lane word, wake-gate word, claims-move word, answer-mark word, overlaps word, receipt drop word, decision-model word, remaining-work refusal, edge predicate, edge state, health word, edge kind, spend state, service class, Overlord door word, actor issuer, Overlord refusal, designation word, unforecastable reason, approval census word, untrusted-build reason, Overlord gate word, Overlord inbox word, Overlord history word, linking refusal, block-wake word, sequence stamp word, invariant monitor word, readiness word, sequence door word, board word, chat word, read-ledger word, request record word, follow-up word, act row word, code shortlist word, mail fetch word, request measures word, next-step word, spend word, doc comment word or name pool word`).toBe(true);
     }
   });
 });

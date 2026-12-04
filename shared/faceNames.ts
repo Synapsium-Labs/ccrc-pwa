@@ -46,7 +46,8 @@ export interface Roll {
 
 /** The die (§4.2). `pool` is the character's unused pool names: the roll draws from it while it holds a name other than
  *  `current`, and from the character's list otherwise, never answering `current` itself. `random` answers a number in
- *  [0, 1): the console passes `Math.random`, and tests a seeded one. The pool is always empty until PR 13. */
+ *  [0, 1): the console passes `Math.random`, and tests a seeded one. The console passes the character's served unused pool
+ *  names (`GET /api/face`'s `pool`, delegated rulings PR 13), which is empty until the Overlord writes a batch. */
 export function rollName(character: Character, pool: readonly string[], current: string,
   random: () => number): Roll {
   const fromPool = pool.filter((n) => n !== current);

@@ -816,9 +816,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[153] (face_names and face_settings.nameCardEndedAt, delegated rulings PR 1),
     // and MIGRATIONS[154] (overlord_consent and overlord_autostart, the Overlord's start consent, auto-start PR 1),
     // and MIGRATIONS[155] (the start lane's counts on overlord_autostart, auto-start PR 2),
-    // and MIGRATIONS[156] (adaptive_cap_state and the cap-adaptive row, seeded shadow, collaboration section 5).
-    expect(COORD_SCHEMA_VERSION).toBe(157);
-    expect(MIGRATIONS.length).toBe(157);
+    // and MIGRATIONS[156] (face_name_pool and face_name_pool_asks, the name pool, delegated rulings PR 13),
+    // and MIGRATIONS[157] (adaptive_cap_state and the cap-adaptive row, seeded shadow, collaboration section 5).
+    expect(COORD_SCHEMA_VERSION).toBe(158);
+    expect(MIGRATIONS.length).toBe(158);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -1017,8 +1018,9 @@ describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-1
     // and MIGRATIONS[153] (the character names, delegated rulings PR 1),
     // and MIGRATIONS[154] (the start consent's two tables, auto-start PR 1),
     // and MIGRATIONS[155] (the start lane's counts, auto-start PR 2),
-    // and MIGRATIONS[156] (the adaptive cap's table, collaboration section 5); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(157);
+    // and MIGRATIONS[156] (the name pool, delegated rulings PR 13),
+    // and MIGRATIONS[157] (the adaptive cap's table, collaboration section 5); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(158);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();

@@ -241,6 +241,8 @@ import { fixedLinePushOf, heldDeliveryIdsOf, mailNudgeOf, notHeldUntilAcked, swe
 import { operatorNudgeFor } from './operatorModel/operatorNudge.js';
 import { finishFixedLineAck, settleNudge } from './operatorModel/nudgeLane.js';
 import { createInboxWakeLane } from './coord/overlordInboxWake.js';
+import { createNamePoolAskLane } from './face/namePoolAskLane.js';
+import { readPrivateNameList } from './operatorModel/nameListRead.js';
 import { timerLineHold, type overlordReadGate } from './coord/overlordGateRun.js';
 import { isInboxWakeMail } from '../../shared/overlordInbox.js';
 import { isProviderRetryMail } from '../../shared/provider-retry.js';
@@ -1329,6 +1331,8 @@ export class FleetWatcher {
   private readonly designationEpisode = new DesignationEpisode();
   /** The inbox wake lane, made at its first pass (its ports read `deps`), and the read gate `buildServer` hands over. */
   private inboxWake: ReturnType<typeof createInboxWakeLane> | undefined;
+  /** The name pool's ask lane (delegated rulings PR 13), run in the inbox wake's tick before the wake. */
+  private namePoolAsks: ReturnType<typeof createNamePoolAskLane> | undefined;
   private inboxReadGate: ReturnType<typeof overlordReadGate> | undefined;
   private overlordLane: OverlordLanePort | undefined;
   /** D-5838: when each PARKED delivery's box was last probed, so the probe runs
@@ -6541,14 +6545,25 @@ export class FleetWatcher {
     }, read.records.map((r) => ({ id: r.id, route: r.route })), read.switches[MAIL_DISABLED_MARKER] === 'set'));
   }
 
-  /** The Overlord inbox's wake (`coord/overlordInboxWake.ts`) on this tick's listing. PUBLIC so a test can await it. */
+  /** The Overlord inbox's wake (`coord/overlordInboxWake.ts`) on this tick's listing, after the name pool's ask lane
+   *  (`face/namePoolAskLane.ts`, Q7 of delegated rulings PR 13): an ask it opens is a row of the same tick's wake. PUBLIC so a
+   *  test can await it. */
   async sweepInboxWake(read: FleetReadModel): Promise<void> {
     const coord = this.deps.coord;
     if (!coord) return;
     this.inboxWake ??= createInboxWakeLane({ coord, operatorModel: this.deps.operatorModel, gate: () => this.inboxReadGate,
       log: (line) => console.warn(line) });
+    this.namePoolAsks ??= createNamePoolAskLane({
+      coord, rung: () => this.deps.followUps?.rung() ?? { kind: 'unmeasured', why: 'no ladder port' },
+      list: () => readPrivateNameList(this.deps.operatorModel, this.deps.cfg.ccrcDir), log: (line) => console.warn(line),
+    });
     const lane = this.inboxWake;
-    await this.runLane('inboxWake', () => lane.pass({ mailDisabled: read.switches[MAIL_DISABLED_MARKER] }, this.deps.time.clock.wall()));
+    const asks = this.namePoolAsks;
+    await this.runLane('inboxWake', () => {
+      const now = this.deps.time.clock.wall();
+      try { asks.pass(now); } catch (err) { console.warn(`ccrc-server: the name pool ask lane failed: ${err instanceof Error ? err.message : String(err)}`); }
+      return lane.pass({ mailDisabled: read.switches[MAIL_DISABLED_MARKER] }, now);
+    });
   }
 
   /** The timers lane (Overlord §3.3.12, W1a; `continuity/timerLane.ts`), on this tick's own listing, passed rather than read

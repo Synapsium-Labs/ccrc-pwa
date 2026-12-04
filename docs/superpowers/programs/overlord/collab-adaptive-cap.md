@@ -25,7 +25,7 @@ and enforced by the server.
   signals fire, at most once per 15 minutes; it raises one step after 30 clean minutes while a run waits on the cap
   (Q8), or one step per 60 clean minutes with no demand (Q11); it follows a moved ceiling, and drops to a lowered one.
   `adaptiveInForce` answers the block the caps view shows, and `null` for an absent, unreadable or 60-minute-old row.
-- **The row (migration 157 by position).** `adaptive_cap_state` holds one row with one writer,
+- **The row (migration 158 by position, after #4211's 157).** `adaptive_cap_state` holds one row with one writer,
   `CoordStore.setAdaptiveCap`, called only by the lane. Its reader tells absent, a row and unreadable apart. The
   migration seeds the `cap-adaptive` Shadow lanes row as `shadow`.
 - **The cap in force.** `capNowOf` takes the row, the arming and the moment. The value it answered before is now the
