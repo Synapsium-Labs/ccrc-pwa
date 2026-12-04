@@ -329,9 +329,56 @@ describe('the programmes on a flow (flows wave 3a)', () => {
     stubServer((c) => (c.url.endsWith('/programmes') ? { body: { programmes } } : { body: pinnedAnswer() }));
     render(<FlowsScreen openId={4} />);
     expect(await screen.findByText('Programme A')).toBeInTheDocument();
-    expect(screen.getByText('Last reported: Build, as reported → done; the flow would observe verify (not acted on yet)')).toBeInTheDocument();
+    expect(screen.getByText('Last reported: Build, as reported → done; the flow would observe verify')).toBeInTheDocument();
     // An older server's outcome carries no title: the block's id.
-    expect(screen.getByText('Last reported: build → done; the flow would observe verify (not acted on yet)')).toBeInTheDocument();
+    expect(screen.getByText('Last reported: build → done; the flow would observe verify')).toBeInTheDocument();
+    // Kit wave 15 B6: the line no longer guesses "(not acted on yet)"; the entry line under it says what the engine did.
+    expect(screen.queryByText(/not acted on yet/)).toBeNull();
+  });
+
+  // Kit wave 15 B6: the entry line says what the engine did, never the session or the mail of a send; an older server's row
+  // (no `entered`) reads as recorded, not sent. Red when a branch of `flowEntryWords` or its line is dropped.
+  it('says under each last outcome what the engine did with it', async () => {
+    const at = { blockId: 'build', outcome: 'done', nextBlock: 'verify', wouldSend: 'send worker verify', at: 1 };
+    const row = (slug: string, entered?: string) => ({
+      slug, title: `Programme ${slug}`, version: 1, position: { blockId: null, blockTitle: null, why: 'before the first wave' },
+      lastOutcome: { ...at, ...(entered === undefined ? {} : { entered }) },
+    });
+    const programmes = [
+      row('sent', 'sent worker lane-a-session mail 4821'), row('held', 'held missing spec.path'), row('shadow', 'shadow'),
+      row('observe', 'observe verify'), row('old'),
+    ];
+    stubServer((c) => (c.url.endsWith('/programmes') ? { body: { programmes } } : { body: pinnedAnswer() }));
+    render(<FlowsScreen openId={4} />);
+    expect(await screen.findByText('Programme sent')).toBeInTheDocument();
+    expect(screen.getAllByText('sent to worker')).toHaveLength(1);
+    expect(screen.getAllByText('held: missing spec.path')).toHaveLength(1);
+    // shadow, observe and the older server's absent entry each say nothing was sent.
+    expect(screen.getAllByText('recorded, not sent')).toHaveLength(3);
+    expect(document.body.textContent).not.toMatch(/lane-a-session|4821/);
+  });
+
+  // Kit wave 15 B6: whether the coordinator went where the earlier report said the flow led. Red when the comparison or
+  // either line is dropped; a row with no `prior` shows neither.
+  it('says whether the coordinator went where the flow led, and nothing without an earlier report', async () => {
+    // Each row reports a different block, so a swapped comparison cannot pass by symmetry. The flow led programme `led` to
+    // `verify`, and it reported `verify`; it led `elsewhere` to `verify` too, and that one reported `review`.
+    const row = (slug: string, blockId: string, blockTitle: string, prior?: { nextBlock: string }) => ({
+      slug, title: `Programme ${slug}`, version: 1, position: { blockId: null, blockTitle: null, why: 'before the first wave' },
+      lastOutcome: { blockId, blockTitle, outcome: 'done', nextBlock: 'ship', wouldSend: 'observe ship', at: 3, entered: 'shadow',
+        ...(prior === undefined ? {} : { prior }) },
+    });
+    const programmes = [
+      row('led', 'verify', 'Verify the build', { nextBlock: 'verify' }),
+      row('elsewhere', 'review', 'Review the plan', { nextBlock: 'verify' }),
+      row('first', 'build', 'Build it'),
+    ];
+    stubServer((c) => (c.url.endsWith('/programmes') ? { body: { programmes } } : { body: pinnedAnswer() }));
+    render(<FlowsScreen openId={4} />);
+    expect(await screen.findByText('Programme led')).toBeInTheDocument();
+    expect(screen.getAllByText('the coordinator then reported Verify the build, as the flow led')).toHaveLength(1);
+    expect(screen.getAllByText('the coordinator then reported Review the plan, not where the flow led')).toHaveLength(1);
+    expect(screen.getAllByText(/^the coordinator then reported/)).toHaveLength(2);
   });
 
   // Wave 9's review (round 2): a JSON null position or outcome is "not arrived", never a throw.
@@ -478,6 +525,29 @@ describe('the account gate on the Flows writes (Kit wave 15 PR A)', () => {
     expect(reads).toBe(2);
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Typed while it was in flight');
     expect(screen.getByText('unsaved changes')).toBeInTheDocument();
+  });
+
+  // Review 4868 F-D: red when Publish is enabled again before the re-read lands (a second press would send the old text, and
+  // its refusal would read the first re-read's text as typing).
+  it('Publish stays disabled while a superseded publish re-reads the draft', async () => {
+    const shown = skeletonFlowDoc('Mine');
+    let releaseRead: (() => void) | undefined;
+    let reads = 0;
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+      if (init?.method === 'POST') return json(409, { ok: false, error: 'superseded', detail: 'the draft changed since it was shown' });
+      reads += 1;
+      if (reads === 2) await new Promise<void>((r) => { releaseRead = r; });
+      return json(200, answerFor(reads === 1 ? shown : { ...shown, title: 'Changed elsewhere' }));
+    }));
+    render(<FlowsScreen openId={4} stepUpDeps={{ client: stepClient() }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish v1' }));
+    await waitFor(() => expect(releaseRead).toBeDefined());
+    expect(screen.getByRole('button', { name: 'Publish v1' })).toBeDisabled();
+    releaseRead!();
+    expect(await screen.findByText(/It has been read again; check it, then publish\./)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Publish v1' })).toBeEnabled());
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Changed elsewhere');
   });
 
   // Review 4863 F4: red when a failed re-read after a superseded publish replaces the editor with the failure page.

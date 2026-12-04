@@ -313,12 +313,46 @@ describe.each([{ width: 390 }, { width: 1440 }])('the Flows screen at $width px'
       await page.goto(server!.origin + '/flows/1');
       await page.waitForSelector('.flow-step', { timeout: 20_000 });
       const line = page.getByText('Last reported: Brainstorm the design → done; the flow would send coordinator write-plan '
-        + 'bytes=1834 missing=spec.path,plan.path (not acted on yet)', { exact: true });
+        + 'bytes=1834 missing=spec.path,plan.path', { exact: true });
       await expect.poll(() => line.count()).toBe(1);
       await line.scrollIntoViewIfNeeded();
       expect(await line.isVisible()).toBe(true);
       expect(await page.evaluate(sideways), 'sideways scroll with the outcome shown').toBe(0);
       await shoot(page, `flows-editor-outcome-${width}`);
+      expect(errors).toEqual([]);
+    } finally {
+      await ctx.close();
+    }
+  }, 60_000);
+
+  // Kit wave 15 B6: the entry line and the earlier-report line under a programme's last outcome. The longest entry a hold
+  // words (`held missing <vars>`) and a long block title wrap inside the page.
+  it('B6: the entry line and the earlier-report line show under the last outcome, and nothing scrolls sideways', async () => {
+    const { ctx, page, errors } = await openFlows(width, '/flows', 'text=Template A');
+    try {
+      const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+      const pinned = { ...SUMMARY, latestVersion: 1, pinnedBy: 1 };
+      await ctx.route('**/api/flows/1', (route) => route.fulfill(json({ ...answerOf([1]), flow: pinned })));
+      await ctx.route('**/api/flows/1/programmes', (route) => route.fulfill(json({ programmes: [
+        { slug: 'programme-a', title: 'Programme A', version: 1,
+          position: { blockId: 'build', blockTitle: 'Build, test first', why: 'run 12 is working (wave 2 of 3)' },
+          lastOutcome: { blockId: 'brainstorm', blockTitle: 'Brainstorm the design with the whole team before any plan is written',
+            outcome: 'done', nextBlock: 'write-plan', wouldSend: 'send coordinator write-plan bytes=1834 missing=spec.path,plan.path', at: 2,
+            entered: 'held missing spec.path plan.path wave.tasks review.report programme.slug run.id',
+            prior: { nextBlock: 'write-plan' } } },
+      ] })));
+      await page.goto(server!.origin + '/flows/1');
+      await page.waitForSelector('.flow-step', { timeout: 20_000 });
+      const entry = page.getByText('held: missing spec.path plan.path wave.tasks review.report programme.slug run.id', { exact: true });
+      const prior = page.getByText('the coordinator then reported Brainstorm the design with the whole team before any plan is written, '
+        + 'not where the flow led', { exact: true });
+      await expect.poll(() => entry.count()).toBe(1);
+      await expect.poll(() => prior.count()).toBe(1);
+      await prior.scrollIntoViewIfNeeded();
+      expect(await entry.isVisible()).toBe(true);
+      expect(await prior.isVisible()).toBe(true);
+      expect(await page.evaluate(sideways), 'sideways scroll with the entry and earlier-report lines shown').toBe(0);
+      await shoot(page, `flows-editor-entry-${width}`);
       expect(errors).toEqual([]);
     } finally {
       await ctx.close();

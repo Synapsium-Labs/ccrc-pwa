@@ -23,7 +23,7 @@ import {
 } from '../../../shared/overlord-autostart.js';
 import { isW1aArmRow } from '../continuity/quiz.js';
 import type { PoolAnswerRead } from '../poolrule.js';
-import { laneArmRowRefusal, type LaneArmBaseline } from './laneArm.js';
+import { laneArmRowRefusal, type LaneArmBaseline, type LaneArmRecordCount } from './laneArm.js';
 import type { AutoStartCountsRow, AutoStartRowSeen, ConsentRead } from './overlordConsent.js';
 import {
   createSteps, DESIGNATE_LANES, laneReadingOf, restartVerdict,
@@ -74,6 +74,7 @@ export type LaneArmStartLaneVerdict =
   | { readonly kind: 'gated'; readonly reason: string }
   | { readonly kind: 'unreadable'; readonly detail: string }
   | { readonly kind: 'baseline-missing' }
+  | { readonly kind: 'shadow-record-short'; readonly count: number; readonly min: number }
   | { readonly kind: 'not-ticked' }
   | { readonly kind: 'spent' }
   | { readonly kind: 'mark-spent'; readonly lane: LaneArmLane }
@@ -82,7 +83,7 @@ export type LaneArmStartLaneVerdict =
 /** The start lane's own verdict words: a lane the record did not tick, one already live that is marked spent, and the pass writer's
  *  `consent-changed` refusal (`overlordAutoStartStore.ts#recordStartPassInTx`, never sent on the wire). A verdict's
  *  `kind`, never a refusal sent on the wire: the coordination directory's kebab-token census admits them here. The shared rule's
- *  words (`baseline-missing`, `lane-gated`) are the lane-arm card's own. */
+ *  words (`baseline-missing`, `shadow-record-short`, `lane-gated`) are the lane-arm card's own. */
 const START_LANE_WORD_MAP = { 'not-ticked': true, 'mark-spent': true, 'consent-changed': true } as const;
 const AUTOSTART_KEBABS: ReadonlySet<string> = new Set(
   [AUTOSTART_VERDICT_MAP, AUTOSTART_STOP_MAP, AUTOSTART_CAUSE_MAP, AUTOSTART_GATE_MAP].flatMap((m) => Object.keys(m)).filter((w) => w.includes('-')),
@@ -92,17 +93,21 @@ const AUTOSTART_KEBABS: ReadonlySet<string> = new Set(
 export const isStartLaneKebab = (word: string): boolean => Object.hasOwn(START_LANE_WORD_MAP, word) || AUTOSTART_KEBABS.has(word);
 
 /** Beside `decideLaneArmPost` and `decideLaneArmCoordLive`, on their shared rule: a W1a row only, never one whose gate stands,
- *  never over an unreadable row, and only once the replay quiz's baseline exists; then only a lane the record ticked and not
+ *  never over an unreadable row, only once the replay quiz's baseline exists, and never below a floored row's shadow record
+ *  (`shadow-record-short`); then only a lane the record ticked and not
  *  spent for it; a lane already live is marked spent and not written. `gate` is `laneArmGate(lane)`; a caller passes another only
  *  to drive a gated lane in a test. */
 export function decideLaneArmStartLane(i: {
   readonly lane: LaneArmLane; readonly row: LaneArmRowView; readonly baseline: LaneArmBaseline;
+  /** The floored rows' shadow record, required by the shared rule (Kit wave 15, review 4868 N3): it changes no answer
+   *  while only W1a rows pass the first check, and a row admitted later cannot skip it. */
+  readonly recorded: LaneArmRecordCount;
   readonly ticked: boolean; readonly spent: boolean; readonly gate?: string | null;
 }): LaneArmStartLaneVerdict {
   if (!isW1aArmRow(i.lane)) return { kind: 'not-w1a' };
   const gate = i.gate === undefined ? laneArmGate(i.lane) : i.gate;
   if (gate !== null) return { kind: 'gated', reason: gate };
-  const refused = laneArmRowRefusal(i.lane, i.row, true, i.baseline);
+  const refused = laneArmRowRefusal(i.lane, i.row, true, i.baseline, i.recorded);
   if (refused !== null) return refused;
   if (!i.ticked) return { kind: 'not-ticked' };
   if (i.spent) return { kind: 'spent' };
@@ -318,6 +323,9 @@ export interface AutoStartFacts extends Omit<DesignateFacts, 'read' | 'probe' | 
   /** The last probe the lane asked and when; null when it never has. */
   readonly probe: { readonly read: PoolAnswerRead; readonly at: number } | null;
   readonly baseline: LaneArmBaseline;
+  /** The floored rows' shadow record (`flowsStore.ts#countShadowSends`), which the shared rule requires of every decider over it
+   *  (Kit wave 15, review 4899 F7): row 7 hands it to `decideLaneArmStartLane`. */
+  readonly recorded: LaneArmRecordCount;
   /** The caller binds `autoStartDigestOf`'s other inputs (builds, profile digest, lanes, the consent's key). */
   readonly digestOf: (model: OverlordModelClass, set: PoolSet) => string;
   /** The caller binds the door's projection (`projectHome` over the account facts) and the decider asks it with the class and set it
@@ -469,6 +477,7 @@ function lanesVerdict(f: AutoStartFacts, consent: OnConsent, detail: string, una
   const write: LaneArmLane[] = [];
   const markSpent: LaneArmLane[] = [];
   let baselineMissing = false;
+  let recordShort: { readonly lane: LaneArmLane; readonly count: number; readonly min: number } | null = null;
   for (const lane of DESIGNATE_LANES) {
     const view = f.lanes.find((v) => v.lane === lane);
     if (laneReadingOf(view) === null) {
@@ -476,9 +485,13 @@ function lanesVerdict(f: AutoStartFacts, consent: OnConsent, detail: string, una
       continue;
     }
     if (view === undefined) continue;
-    const d = decideLaneArmStartLane({ lane, row: view, baseline: f.baseline, ticked: isTicked(lane), spent: isSpent(lane) });
+    const d = decideLaneArmStartLane({ lane, row: view, baseline: f.baseline, recorded: f.recorded, ticked: isTicked(lane), spent: isSpent(lane) });
     if (d.kind === 'write') write.push(d.lane);
     else if (d.kind === 'baseline-missing') baselineMissing = true;
+    // A floored row whose shadow record is short waits, as a missing baseline does (Kit wave 15, review 4899 F7). No lane here is
+    // floored today (the decider answers `not-w1a` before the floor for every row `LANE_ARM_RECORD_MIN` names), so this changes
+    // no answer yet; a floored lane admitted later waits with its count named rather than being read as merely unarmed.
+    else if (d.kind === 'shadow-record-short') recordShort ??= { lane, count: d.count, min: d.min };
   }
   if (write.length > 0) return { word: 'arm', lanes: write, markSpent, ...carries };
   if (baselineMissing) {
@@ -486,6 +499,10 @@ function lanesVerdict(f: AutoStartFacts, consent: OnConsent, detail: string, una
     return {
       word: 'waiting', gate: 'baseline-missing', detail: 'the replay quiz has no confirmed baseline', ...(blocker === undefined ? {} : { blockedBy: blocker }), ...carries,
     };
+  }
+  if (recordShort !== null) {
+    const short = `${recordShort.lane}'s shadow record holds ${recordShort.count} of ${recordShort.min}`;
+    return { word: 'waiting', gate: 'overlord-lanes-unarmed', detail: `${detail}; ${short}`, lanes: unarmed, ...carries };
   }
   return { word: 'waiting', gate: 'overlord-lanes-unarmed', detail, lanes: unarmed, ...carries };
 }

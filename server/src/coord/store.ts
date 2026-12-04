@@ -4653,8 +4653,14 @@ export class CoordStore {
   flowPinnedBy(id: number): number { return flows.flowPinnedBy(this.db, id); }
   readProgrammeFlowPin(slug: string): flows.FlowPin | null { return flows.readProgrammeFlowPin(this.db, slug); }
   recordFlowOutcome(r: Omit<flows.FlowOutcomeRow, 'id'>): number { return flows.recordFlowOutcome(this.db, r); }
-  lastFlowOutcome(program: string, flowId: number): flows.FlowsRead<flows.FlowOutcomeRow | null> { return flows.lastFlowOutcome(this.db, program, flowId); }
+  lastFlowOutcome(program: string, flowId: number): flows.FlowsRead<flows.FlowLastOutcome | null> { return flows.lastFlowOutcome(this.db, program, flowId); }
   flowProgrammes(flowId: number): flows.FlowsRead<flows.FlowProgrammeFacts[]> { return flows.flowProgrammes(this.db, flowId, TERMINAL_RUN_STATES_SQL); }
+  // Kit wave 15 (plan `2026-12-03-kit-flows-engine-live.md` B2): the outcome and its entry in one transaction, the mail
+  // through `insertSystemMailTx` with this store as its port (review 4868 N2); the one programme's run facts the entry reads;
+  // the shadow sends the `flows-engine` row's floor counts.
+  recordFlowEntry(row: flows.FlowEntryRow, entry: flows.FlowEntryWriteInput): flows.FlowEntryWrite { return flows.recordFlowEntry(this.db, this, row, entry); }
+  flowEntryFacts(slug: string): flows.FlowsRead<flows.FlowEntryFacts | null> { return flows.flowEntryFacts(this.db, slug, TERMINAL_RUN_STATES_SQL); }
+  flowShadowSends(): flows.FlowsRead<number> { return flows.countShadowSends(this.db); }
   answerMarksOf(kind: answerMarks.AnswerMarkKind, ids: readonly number[]): answerMarks.AnswerMarksRead { return answerMarks.answerMarksOf(this.db, kind, ids); }
   askMarkTargets(now: number, liveAsk: portfolio.LiveAskRead): answerMarks.AskMarkTargetsRead { return answerMarks.askMarkTargets(this.db, now, liveAsk); }
   askMarkRead(id: number, now: number, liveAsk: portfolio.LiveAskRead): answerMarks.AskMarkRead { return answerMarks.askMarkRead(this.db, id, now, liveAsk); }
@@ -5912,6 +5918,7 @@ export class CoordStore {
       read: (lane) => this.laneArmSetting(lane),
       write: (lane, choice, at) => { this.setLaneArm(lane, choice, at); },
       baseline: () => { const b = quizBaselineRead(this.db); return b.ok ? { ok: true, exists: b.exists } : { ok: false, detail: b.detail }; },
+      recorded: () => this.flowShadowSends(),
     }, i));
   }
   /** Overlord §7.5, H25 (`overlordLadderStore.ts`): the ladder's reads and writers; the three door writers open their own `tx()`

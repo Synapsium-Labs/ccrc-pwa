@@ -27,7 +27,7 @@ import { readAccountFacts, startFactsOf } from './overlordStartSteps.js';
  *  sign-in's configuration (read without a request, D-9309) and the entropy the probe's stand-in id is minted from. */
 export interface StartPassDeps extends Pick<OverlordRouteDeps, 'serial' | 'clock'> {
   readonly coord: Pick<CoordStore, 'consentRead' | 'autoStartRow' | 'recordStartPass' | 'designationRead' | 'laneArmSetting'
-    | 'accountPoolEdges' | 'accountHolds' | 'quizBaseline' | 'nodes'>;
+    | 'accountPoolEdges' | 'accountHolds' | 'quizBaseline' | 'flowShadowSends' | 'nodes'>;
   readonly body: Pick<OverlordBody, 'poolAnswer'>;
   readonly facts: Pick<OverlordRouteDeps['facts'], 'ccdWords' | 'serverWords' | 'builds' | 'roster' | 'limits' | 'shares' | 'authority' | 'body' | 'fleetMode'>;
   readonly chat?: Pick<NonNullable<OverlordRouteDeps['chat']>, 'links'>;
@@ -72,6 +72,7 @@ export function startPassOf(d: StartPassDeps): () => Promise<StartPassAnswer> {
       authority: d.facts.authority?.() ?? { kind: 'coherent' }, read,
       body: read.kind === 'designated' ? d.facts.body?.(read.sessionId) ?? { kind: 'unmeasured', why: 'no body reading is wired' } : null,
       probe, baseline: baseline.ok ? { ok: true, exists: baseline.exists } : { ok: false, detail: baseline.detail },
+      recorded: d.coord.flowShadowSends(),
       digestOf: (_model: OverlordModelClass, set: PoolSet) => autoStartDigestOf({
         builds: pair, profileDigest, members: overlordMembers(set, accounts), lanes: start.lanes, consentOpKey,
       }),

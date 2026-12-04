@@ -968,7 +968,8 @@ describe('the review findings: every egress of session text is masked (D-5995)',
     const id = seedPublishedFlow(coord);
     coord.db.prepare("INSERT INTO programs (slug, title, createdAt, state, flowId, flowVersion) VALUES ('programme-a', 'Programme A', 1, 'active', ?, 1)").run(id);
     coord.recordFlowOutcome({ program: 'programme-a', flowId: id, version: 1, blockId: 'build', outcome: `done ${OAT}`,
-      nextBlock: 'verify', wouldSend: `send ${ORKEY}`, byId: 'lane-a', at: 2, evidence: `suite ran with ${OAT}` });
+      nextBlock: 'verify', wouldSend: `send ${ORKEY}`, byId: 'lane-a', at: 2, evidence: `suite ran with ${OAT}`,
+      entry: 'shadow', clientKey: null });
     const res = await app.inject({ method: 'GET', url: `/api/flows/${id}/programmes` });
     expect(res.statusCode, res.body).toBe(200);
     // the control: the outcome arrived (so the mask is what hid the credential, not a missing field)
