@@ -142,10 +142,10 @@ describe('autoStartVerdict', () => {
     it('the facts carry no step-up (row 2): the type has none', () => {
       // @ts-expect-error a step-up is no input of the lane
       base({ stepUp: true });
-      const text = readFileSync(new URL('../src/coord/overlordAutoStart.ts', import.meta.url), 'utf8');
-      const block = /export interface AutoStartFacts[\s\S]*?\n}\n/.exec(text)?.[0] ?? '';
-      expect(block).not.toBe('');
-      expect(block).not.toMatch(/step-?up/i);
+      // No key of the facts names a step, in any case: the test typecheck reds on one, keyed on the type, not its text.
+      type StepKeys = Extract<keyof AutoStartFacts, `${string}${'step' | 'Step'}${string}`>;
+      const noStepKey: [StepKeys] extends [never] ? true : false = true;
+      expect(noStepKey).toBe(true);
     });
     it('a rolled-back journal and an unmeasured one wait', () => {
       expect(autoStartVerdict(base({ authority: { kind: 'rolled-back', cause: 'older build' } }))).toMatchObject({ word: 'waiting', gate: 'authority-rolled-back' });
