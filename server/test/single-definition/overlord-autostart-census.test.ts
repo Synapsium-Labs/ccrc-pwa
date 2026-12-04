@@ -1,10 +1,11 @@
 // The start lane's decider and its shadow pass act on nothing, and its PR 2 writers have one home each (Overlord spec §3.2.1,
 // C83 to C87; plan `docs/superpowers/plans/2026-12-04-overlord-auto-start-pr2.md` Task 10). Three censuses over `server/src`, each
 // with a CONTROL that plants a violation and sees it:
-//   (a) the lane's PR 2 writers are named only in their homes: the pass record (`recordStartPass…`) in its store, the `CoordStore`
-//       facade and the one pass module; Try again's consumption (`consumeTryAgainInTx`) in its store alone (D-9313: built and
-//       tested here, called from PR 3); the flag's clear (`clearTryAgainInTx`) in the consent's store, which defines it, and the
-//       lane's store, its one caller;
+//   (a) the lane's PR 2 writers are defined and called only in their homes, counted by call site, never by definition (review
+//       4891 A4: a call planted inside the writer's own file counts): the pass record (`recordStartPassInTx`) defined in its
+//       store and called once by the `CoordStore` facade, whose method the one pass module calls once; Try again's consumption
+//       (`consumeTryAgainInTx`) defined in its store and called nowhere (D-9313: built and tested here, called from PR 3); the
+//       flag's clear (`clearTryAgainInTx`) defined in the consent's store and called once, by the lane's store;
 //   (b) nothing acts: the decider's module (`overlordAutoStart.ts`) and the pass's (`overlordStartPass.ts`) call no designation
 //       writer, no lane arm and no body method but the probe (`poolAnswer`);
 //   (c) `createSteps` is called outside its own file only by the decider, so the lane decides through the designate door's own
@@ -24,38 +25,51 @@ const PASS = 'server/src/coord/overlordStartPass.ts';
 const LANE_STORE = 'server/src/coord/overlordAutoStartStore.ts';
 const CONSENT_STORE = 'server/src/coord/overlordConsentStore.ts';
 const FACADE = 'server/src/coord/store.ts';
+/** `consumeTryAgainInTx` clears the flag in its own transaction: the lane store's one call of the clear. */
+const CLEAR_CALLS_IN_LANE_STORE = 1;
 
-/** Files that call (or define, as a method or a function) any of `names`. */
-const callers = (files: readonly string[], names: readonly string[], parse: (f: string) => ParsedFile): string[] =>
-  files.filter((f) => {
-    const p = parse(f);
-    return p.calls.some((c) => c.name !== null && names.includes(c.name)) || p.symbols.some((s) => names.includes(s.name));
-  }).sort();
+/** The call sites of any of `names`, per file that has one. A definition is not a call site (review 4891 A4), so a call planted
+ *  inside a writer's own file, beside its definition, is counted. */
+const callSites = (files: readonly string[], names: readonly string[], parse: (f: string) => ParsedFile): Record<string, number> =>
+  Object.fromEntries(files.flatMap((f) => {
+    const n = parse(f).calls.filter((c) => c.name !== null && names.includes(c.name)).length;
+    return n > 0 ? [[f, n] as const] : [];
+  }));
+/** The files that define `name`, as a method or a function. */
+const definedIn = (files: readonly string[], name: string, parse: (f: string) => ParsedFile): string[] =>
+  files.filter((f) => parse(f).symbols.some((s) => s.name === name)).sort();
 
 // ── (a) the PR 2 writers' homes ───────────────────────────────────────────────────────────────────────────────────────────
-describe('(a) the lane\'s PR 2 writers are named only in their homes', () => {
-  it('the pass record: its store, the facade and the pass module', () => {
-    expect(callers(SERVER_SRC, ['recordStartPass', 'recordStartPassInTx'], parsedFile)).toEqual([FACADE, LANE_STORE, PASS].sort());
+describe('(a) the lane\'s PR 2 writers are defined and called only in their homes', () => {
+  it('the pass record: defined in its store; called once by the facade (its method) and once by the pass module', () => {
+    expect(definedIn(SERVER_SRC, 'recordStartPassInTx', parsedFile)).toEqual([LANE_STORE]);
+    expect(callSites(SERVER_SRC, ['recordStartPass', 'recordStartPassInTx'], parsedFile)).toEqual({ [FACADE]: 1, [PASS]: 1 });
   });
 
-  it('Try again\'s consumption: its store alone (D-9313, PR 3 calls it)', () => {
-    expect(callers(SERVER_SRC, ['consumeTryAgainInTx'], parsedFile)).toEqual([LANE_STORE]);
+  it('Try again\'s consumption: defined in its store and called nowhere, not even there (D-9313, PR 3 calls it)', () => {
+    expect(definedIn(SERVER_SRC, 'consumeTryAgainInTx', parsedFile)).toEqual([LANE_STORE]);
+    expect(callSites(SERVER_SRC, ['consumeTryAgainInTx'], parsedFile)).toEqual({});
   });
 
-  it('the Try again flag\'s clear: the consent\'s store, which defines it, and the lane\'s store, its one caller', () => {
-    expect(callers(SERVER_SRC, ['clearTryAgainInTx'], parsedFile)).toEqual([LANE_STORE, CONSENT_STORE].sort());
+  it('the Try again flag\'s clear: defined in the consent\'s store, called only by the lane\'s store', () => {
+    expect(definedIn(SERVER_SRC, 'clearTryAgainInTx', parsedFile)).toEqual([CONSENT_STORE]);
+    expect(callSites(SERVER_SRC, ['clearTryAgainInTx'], parsedFile)).toEqual({ [LANE_STORE]: CLEAR_CALLS_IN_LANE_STORE });
   });
 
-  it('CONTROL: a planted caller of each is counted', () => {
+  it('CONTROL: a planted call is counted in another file and inside the writer\'s own file; a definition alone is not', () => {
     const src: Record<string, string> = {
       'server/src/coord/routes.ts': 'coord.recordStartPass({ consentSeen, verdict, facts, at });',
       'server/src/coord/overlordRoutes.ts': 'consumeTryAgainInTx(db, at);',
       'server/src/watch.ts': 'clearTryAgainInTx(db);',
+      [LANE_STORE]: 'export function consumeTryAgainInTx(db, at) { return at; }\nexport function other(db, at) { return consumeTryAgainInTx(db, at); }',
+      [CONSENT_STORE]: 'export function clearTryAgainInTx(db) { return db; }',
     };
     const parse = (f: string): ParsedFile => parseSource(src[f] ?? '', f);
-    expect(callers(Object.keys(src), ['recordStartPass', 'recordStartPassInTx'], parse)).toEqual(['server/src/coord/routes.ts']);
-    expect(callers(Object.keys(src), ['consumeTryAgainInTx'], parse)).toEqual(['server/src/coord/overlordRoutes.ts']);
-    expect(callers(Object.keys(src), ['clearTryAgainInTx'], parse)).toEqual(['server/src/watch.ts']);
+    const files = Object.keys(src);
+    expect(callSites(files, ['recordStartPass', 'recordStartPassInTx'], parse)).toEqual({ 'server/src/coord/routes.ts': 1 });
+    expect(callSites(files, ['consumeTryAgainInTx'], parse)).toEqual({ 'server/src/coord/overlordRoutes.ts': 1, [LANE_STORE]: 1 });
+    expect(callSites(files, ['clearTryAgainInTx'], parse)).toEqual({ 'server/src/watch.ts': 1 });
+    expect(definedIn(files, 'consumeTryAgainInTx', parse)).toEqual([LANE_STORE]);
   });
 });
 

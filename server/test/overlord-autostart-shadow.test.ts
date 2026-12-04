@@ -163,6 +163,59 @@ describe('the start lane\'s shadow pass (Task 9)', () => {
     expect(quiet).toEqual([]);
   });
 
+  it('a written record logs one line naming the start lane and its word; an unchanged pass logs nothing (review 4891 A3)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const g = await rig({ signIn: false });
+      const pass = startPassOf(g.deps);
+      await pass();
+      const written = warn.mock.calls.map((c) => String(c[0]));
+      expect(written).toHaveLength(1);
+      expect(written[0]).toMatch(/overlord start lane/);
+      expect(written[0]).toContain('waiting');
+      expect(written[0]).toContain('auth-off');
+      g.clock.t = T0 + 5000;
+      await pass();
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally { warn.mockRestore(); }
+  });
+
+  it('a new word logs; a write of the probe\'s time alone, once a minute while the lane would start, does not', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const g = await rig();
+      const pass = startPassOf(g.deps);
+      expect(await pass()).toMatchObject({ probed: true, recorded: 'changed', verdict: { word: 'start' } });
+      expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringContaining('recorded start')]);
+      g.clock.t = T0 + MIN + 1;
+      expect(await pass()).toMatchObject({ probed: true, recorded: 'changed', verdict: { word: 'start' } });
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally { warn.mockRestore(); }
+  });
+
+  it('an unreadable row warns once per spell: once while it stays damaged, and again after a readable pass (review 4891 A3)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const g = await rig({ signIn: false });
+      const pass = startPassOf(g.deps);
+      await pass();
+      const unreadable = (): number => warn.mock.calls.filter((c) => /not recorded \(unreadable\)/.test(String(c[0]))).length;
+      g.r.db.exec('UPDATE overlord_autostart SET backoffCount = -1 WHERE id = 1');
+      for (let i = 1; i <= 3; i += 1) {
+        g.clock.t = T0 + i * 30_000;
+        expect(await pass()).toMatchObject({ recorded: 'refused' });
+      }
+      expect(unreadable()).toBe(1);
+      g.r.db.exec('UPDATE overlord_autostart SET backoffCount = 0 WHERE id = 1');
+      g.clock.t = T0 + 4 * 30_000;
+      expect((await pass()).recorded).not.toBe('refused');
+      g.r.db.exec('UPDATE overlord_autostart SET backoffCount = -1 WHERE id = 1');
+      g.clock.t = T0 + 5 * 30_000;
+      await pass();
+      expect(unreadable()).toBe(2);
+    } finally { warn.mockRestore(); }
+  });
+
   it('an unconsumed Try again stays unconsumed: consumption is PR 3\'s (D-9313)', async () => {
     const g = await rig();
     expect((await send(g.r, { tryAgain: true })).json()).toMatchObject({ ok: true, tryAgain: true });
