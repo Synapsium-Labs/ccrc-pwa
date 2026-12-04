@@ -360,8 +360,8 @@ recorded in the W95 note.
 | W95-M1 | `ccd/ccd` (`listed_sections`) | `programs` listed whatever the argument | `ccd-docs-tree`, `ccd-docs-index`, `ccd-docs-folder-read` (the old-server cases) |
 | W95-M2 | `ccd/ccd` (`listed_sections`) | `programs` never listed | the same three (the new-over-new cases) |
 | W95-M3 | `ccd/ccd` (fronts) | `--sections` with a value other than `v3` admitted | `ccd-docs-tree` |
-| W95-M4 | `ccd/ccd` | the `docs-sections-v3` echo removed | `ccd-archive`, `docs-parity` |
-| W95-M5 | `ccd/ccrc-doctor-checks` | `docs-sections-v3` dropped from the doctor's list | `docs-parity` |
+| W95-M4 | `ccd/ccd` | the `docs-sections-v3` echo removed | `ccd-archive`, `ccd-docs-index` (`docs-parity` reads the doctor's list, not the echo, and stays green; corrected in build 2) |
+| W95-M5 | `ccd/ccrc-doctor-checks` | `docs-sections-v3` dropped from the doctor's list | `docs-parity`, `ccrc-doctor-caps-reader`, `ccrc-doctor-exposure` (the last two added in build 2) |
 | W95-M6 | `ccdargv.ts` | `--sections v3` appended for `base` too | `docs-sections-v3` (new over old) |
 | W95-M7 | `ccdargv.ts` | `--sections v3` never appended | `docs-sections-v3` (new over new) |
 | W95-M8 | `policy.ts` (`DOCS_SECTION_GATED`) | `programs` tagged `null` | `docs-sections-v3` (a `programs` show runs on an old box), `docs-policy`, `docs-parity` |
