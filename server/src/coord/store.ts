@@ -50,6 +50,7 @@ import * as builds from './claudeBuildsStore.js';
 import * as deliveries from './claudeBuildDeliveriesStore.js';
 import * as framesStore from './claudeBuildFramesStore.js';
 import * as limitSamples from './limitSamplesStore.js';
+import * as namePool from './namePoolStore.js';
 import type { LimitSample } from '../poolRunway.js';
 import type { BuildCaptureResult, BuildCaptureTry, ClaudeBuildRecord } from '../../../shared/claudeBuildTrust.js';
 import type { DeliveryRow } from '../../../shared/deliveryLane.js';
@@ -215,6 +216,7 @@ import {
   DEFAULT_CHARACTER, isCharacter, parseCharacterName, type Character, type FaceNames, type ParsedCharacterName,
 } from '../../../shared/face.js';
 import type { FaceChange } from '../face/faceBody.js';
+import type { PoolAskRow, PoolServedRow } from '../face/namePool.js';
 import { LIFECYCLE_PARK_ERRORS, REVIVABLE_PARK_ERRORS, REVIVE_SKIPPED_SENDERS, REVIVE_SKIPPED_SUBJECT_HEADS } from './mailRevive.js';
 import {
   DEAD_COORDINATOR_BREAKER_HELD_HEAD, DEAD_COORDINATOR_JOURNAL_ACTS, deadCoordinatorBreakerHeldDetail,
@@ -277,6 +279,7 @@ import {
   type WorkItemState, type LastReviewReport, type RunRefuseCode,
 } from '../../../shared/api.js'; import { programmeNameFromSlug, PEER_MAIL_WINDOW_MS } from '../../../shared/api.js'; import { isNodeRole } from '../../../shared/node-role.js';
 import { type ApprovalParkWord, isApprovalParkWord } from '../../../shared/approval-park.js';
+import { readStoredClass, type StoredClass } from '../../../shared/overlord.js';
 
 /** One entry in `$REG/<id>.prhistory` (appended by ccd/ccd's `_pr_py`). Re-declared as a TYPE
  *  here rather than parsed twice: `coord/prhistory.ts` owns the reader.
@@ -961,7 +964,14 @@ export interface AskRow {
   releaseReason: AskReleaseReason | null;
   /** The row's revision (Overlord W2): raised by each write that changes what an answer acts on, 0 at insert. */
   revision: number;
+  /** The class the parent released it with (the ask list, collaboration spec §4.3): O1 to O8, `unclassed` in shadow, `unknown`
+   *  for a word this build cannot read, NULL for an ask its parent never released or one from before the column. Its proof is
+   *  O7's `notInferable` or O8's `reservedBy`. One writer: `declineAsk`. */
+  releaseClass: StoredClass | 'unknown' | null;
+  releaseClassProof: string | null;
 }
+/** The class `declineAsk` writes with the parent's release, as `askClass.ts#classToStore` answers it. */
+export interface AskReleaseClass { readonly cls: StoredClass; readonly proof: string | null }
 
 /** `takeAskForAnswer`'s two refusals are DIFFERENT conditions a caller acts on
  *  differently (D-2170/D-2171): `not-held` means THE ROW IS NO LONGER
@@ -6825,14 +6835,47 @@ export class CoordStore {
   }
 
   /** One `POST /api/face`, decided by `face/faceBody.ts#decideFacePost`, written in one transaction: the character, the
-   *  name and the card's end, each only when the decision carries it. */
-  writeFace(change: FaceChange, actor: string, at: number): void {
-    tx(this.db, () => {
-      if (change.character !== undefined) this.setFaceCharacter(change.character, at);
-      if (change.name !== undefined) this.setFaceName(change.name.character, change.name.parsed, actor, at);
-      if (change.nameCard === 'ended') this.endNameCard(at);
-    });
+   *  name, the card's end and a pool name's used mark (the name pool, delegated rulings PR 13), each only when the decision
+   *  carries it. A `poolUsed` row the pool does not hold unused, for that character under `poolGeneration` (the private-name
+   *  list's generation in force; `'unreadable'`, the default, while the list cannot be read, so no mark lands), rolls the whole
+   *  body back and answers `unknown-pool-name`. */
+  writeFace(change: FaceChange, actor: string, at: number, poolGeneration: number | 'unreadable' = 'unreadable'):
+    { ok: true } | { ok: false; error: 'unknown-pool-name' } {
+    const unknownPoolName = new Error('unknown-pool-name');
+    try {
+      tx(this.db, () => {
+        if (change.poolUsed !== undefined) {
+          const { id, character } = change.poolUsed;
+          if (poolGeneration === 'unreadable'
+            || !namePool.writeNamePoolInTx(this.db, { op: 'mark-used', id, character, generation: poolGeneration, at }).ok) {
+            throw unknownPoolName;
+          }
+        }
+        if (change.character !== undefined) this.setFaceCharacter(change.character, at);
+        if (change.name !== undefined) this.setFaceName(change.name.character, change.name.parsed, actor, at);
+        if (change.nameCard === 'ended') this.endNameCard(at);
+      });
+    } catch (err) {
+      if (err === unknownPoolName) return { ok: false, error: 'unknown-pool-name' };
+      throw err;
+    }
+    return { ok: true };
   }
+
+  // ── the name pool (delegated rulings PR 13; `coord/namePoolStore.ts`, whose functions own the SQL) ──
+
+  /** The pool's one writer, one transaction per op. */
+  writeNamePool(op: namePool.NamePoolOp): namePool.NamePoolWrite { return namePool.writeNamePool(this.db, op); }
+  /** One ask by its id, or null. */
+  namePoolAsk(askId: number): PoolAskRow | null { return namePool.namePoolAsk(this.db, askId); }
+  /** Every open ask, oldest first. */
+  namePoolOpenAsks(): { askId: number; character: Character; askedAt: number }[] { return namePool.namePoolOpenAsks(this.db); }
+  /** When the character's newest batch was answered, or null. */
+  namePoolLastAnswer(c: Character): number | null { return namePool.namePoolLastAnswer(this.db, c); }
+  /** Every name the character's pool has held, used or not. */
+  namePoolHeld(c: Character): { joined: string; folded: string }[] { return namePool.namePoolHeld(this.db, c); }
+  /** The character's unused rows, with the generation each was checked under. */
+  namePoolUnused(c: Character): PoolServedRow[] { return namePool.namePoolUnused(this.db, c); }
 
   // ── the trusted set of Claude Code builds (D-8289) ─────────────────────────
 
@@ -10068,13 +10111,14 @@ export class CoordStore {
   private static readonly ASK_COLS =
     'CAST(id AS TEXT) AS idText, at, childId, parentId, CAST(runId AS TEXT) AS runIdText, ' +
     'askKey, askAt, dialogId, question, options, ' +
-    'state, answeredBy, answer, answeredAt, releasedAt, releaseReason, revision';
+    'state, answeredBy, answer, answeredAt, releasedAt, releaseReason, revision, releaseClass, releaseClassProof';
 
   private hydrateAsk(r: {
     idText: string; at: number; childId: string; parentId: string; runIdText: string | null;
     askKey: string; askAt: number; dialogId: string; question: string; options: string;
     state: string; answeredBy: string | null; answer: string | null;
     answeredAt: number | null; releasedAt: number | null; releaseReason: string | null; revision: number;
+    releaseClass: string | null; releaseClassProof: string | null;
   }): { ok: true; ask: AskRow } | { ok: false; detail: string } {
     const id = persistedInt(r.idText, 'ask id');
     if (!id.ok) return id;
@@ -10103,6 +10147,8 @@ export class CoordStore {
         // hold minted it), a word this build does not know reads `unknown`.
         releaseReason: r.releaseReason === null ? null
           : isAskReleaseReason(r.releaseReason) ? r.releaseReason : 'unknown',
+        // The ask list: the class through its one reader, so a newer build's word reads `unknown`, never NULL.
+        releaseClass: readStoredClass(r.releaseClass),
       },
     };
   }
@@ -10410,12 +10456,15 @@ export class CoordStore {
    *  so the row is terminal and its later answer is refused `declined`, where
    *  a lapsed row stays answerable until a principal acts. Same "did THIS call
    *  move it" return as `releaseAsk`, and the same `releasedAt` column: the
-   *  instant the operator's push was released. */
-  declineAsk(id: number, now: number): boolean;
-  declineAsk(id: number, now: number, bound: outbox.BoundWrite): outbox.BoundRowRef | false;
-  declineAsk(id: number, now: number, bound?: outbox.BoundWrite): boolean | outbox.BoundRowRef {
-    const cas = this.db.prepare("UPDATE asks SET state = 'declined', releasedAt = ?, revision = revision + 1 WHERE id = ? AND state = 'held'");
-    const move = (): boolean => Number(cas.run(now, id).changes) > 0;
+   *  instant the operator's push was released. The class the parent released it with (collaboration spec 2026-12-01 §4.3, the
+   *  ask list Task 3) rides the same CAS: this is the one writer of `asks.releaseClass` and its proof, so a decline that loses
+   *  the CAS writes no class, and the lapse (`releaseAsk`) never writes one. Left out, both stay NULL, as on a row from before
+   *  the columns. */
+  declineAsk(id: number, now: number, bound?: undefined, cls?: AskReleaseClass): boolean;
+  declineAsk(id: number, now: number, bound: outbox.BoundWrite, cls?: AskReleaseClass): outbox.BoundRowRef | false;
+  declineAsk(id: number, now: number, bound?: outbox.BoundWrite, cls?: AskReleaseClass): boolean | outbox.BoundRowRef {
+    const cas = this.db.prepare("UPDATE asks SET state = 'declined', releasedAt = ?, releaseClass = ?, releaseClassProof = ?, revision = revision + 1 WHERE id = ? AND state = 'held'");
+    const move = (): boolean => Number(cas.run(now, cls?.cls ?? null, cls?.proof ?? null, id).changes) > 0;
     return bound === undefined ? move() : tx(this.db, () => move() && outbox.reachInTx(this.db, 'ask', id, bound, now));
   }
 

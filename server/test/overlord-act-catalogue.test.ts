@@ -47,7 +47,7 @@ const lineOf = (r: R): Line => [r.classes, r.answer, r.carrier, r.mayCarry, r.re
 describe('the catalogue\'s words', () => {
   it('every list holds exactly its words, in order', () => {
     expect(cat.RUNG_CELL_WORDS).toEqual(['allow', 'refuse', 'proposal', 'armed', 'by-grant']);
-    expect(cat.OVERLORD_CLASSES).toEqual(['O1', 'O2', 'O3', 'O4', 'O5', 'O6', 'unknown']);
+    expect(cat.OVERLORD_CLASSES).toEqual(['O1', 'O2', 'O3', 'O4', 'O5', 'O6', 'O7', 'O8', 'unknown']);
     expect(cat.REVERSIBILITIES).toEqual(['n/a', 'reversible', 'compensable', 'irreversible']);
     expect(cat.COVER_KINDS).toEqual(['grant', 'command', 'operator-request', 'stated-entry']);
     expect(cat.COMPENSATORS).toEqual(['correction-mail', 'new-request', 'end-programme', 'operator-relink']);
@@ -85,7 +85,7 @@ describe('the rows are Table 4', () => {
   });
   it('CLASS_COVERS is Table 4b', () => {
     expect(cat.CLASS_COVERS).toEqual({
-      O1: [], O2: [], O3: ['grant', 'command', 'operator-request'], O4: [], O5: ['stated-entry'], O6: [], unknown: [],
+      O1: [], O2: [], O3: ['grant', 'command', 'operator-request'], O4: [], O5: ['stated-entry'], O6: [], O7: [], O8: [], unknown: [],
     });
   });
   it('each compensator names its door', () => {
@@ -129,10 +129,19 @@ describe('the real rows through rungStep', () => {
 
 describe('the door table names catalogue kinds', () => {
   const overlordRows = Object.entries(OVERLORD_DOORS).filter(([, r]) => r.group === 'overlord') as [string, { act: string | null }][];
-  it('every Overlord door row names a catalogue kind or null, and only the three timer rows are null', () => {
+  it('every Overlord door row names a catalogue kind or null, and only the three timer rows and the name pool door are null', () => {
     expect(overlordRows.length).toBeGreaterThan(0);
     for (const [k, r] of overlordRows) if (r.act !== null) expect(cat.isOverlordActKind(r.act), k).toBe(true);
-    expect(overlordRows.filter(([, r]) => r.act === null).map(([k]) => k).sort()).toEqual(['timer-cancel', 'timer-list', 'timer-set']);
+    expect(overlordRows.filter(([, r]) => r.act === null).map(([k]) => k).sort()).toEqual(['name-pool', 'timer-cancel', 'timer-list', 'timer-set']);
+  });
+  // Delegated rulings PR 13 (spec 6.1): a batch of names is no act. The door is a fenced write of class `other` that the gate
+  // runs for the Overlord alone, and it names no catalogue kind, so it records no act and spends no act ceiling.
+  it('the name pool door is a fenced operate row of class other that names no act kind, and no kind is a name', () => {
+    const row = OVERLORD_DOORS['name-pool' as keyof typeof OVERLORD_DOORS] as unknown as
+      { act: string | null; write: boolean; verbClass: string; ladderClass: string; others: string } | undefined;
+    expect(row).toBeDefined();
+    expect(row).toMatchObject({ act: null, write: true, verbClass: 'operate', ladderClass: 'other', others: 'refuse' });
+    expect(cat.OVERLORD_ACT_KIND_LIST.filter((k) => /name/.test(k))).toEqual([]);
   });
   it('no door row names renew, the server\'s own act (F15)', () => {
     expect(overlordRows.filter(([, r]) => r.act === 'renew').map(([k]) => k)).toEqual([]);

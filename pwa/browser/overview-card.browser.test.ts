@@ -218,8 +218,8 @@ afterAll(async () => {
 
 const DOOR = '.chat-head [data-command="toggle-overview"]';
 
-async function openSession(v: AppView, id = ID) {
-  const opened = await openApp(browser!, v, FIXTURE);
+async function openSession(v: AppView, id = ID, fixture: AppFixture = FIXTURE) {
+  const opened = await openApp(browser!, v, fixture);
   await opened.page.goto(`${server!.origin}/s/${id}`);
   await opened.page.waitForFunction((text) => document.body.textContent?.includes(text) === true, LAST_TEXT, { timeout: 20_000 });
   await opened.page.waitForSelector(DOOR, { timeout: 20_000 });
@@ -470,7 +470,7 @@ describe('the column across visits, the pane and the reader (from the rail file,
 // Wave H (tasks H2 to H4, spec §2.7), what jsdom cannot hold, in both skins at 1440 (the column) and 1100 (the float; fix
 // round 1, review 4681 F2: the sheet at 390 is `overview-phone.browser.test.ts`'s): the fold by a real click and real keys,
 // kept across a reload and on the next session; the chat's width unmoved by a section's fold; the chevron by the pointer the
-// page has (a touch screen through the harness's own touch context); four rows, then See all; a hairline above every
+// page has (a touch screen through the harness's own touch context); a window of rows, then See all; a hairline above every
 // section but the first; and (the review's split vote) a long column card whose hidden descriptions add no scroll height
 // round it.
 describe('the sections fold from their headings (wave H)', () => {
@@ -578,16 +578,20 @@ describe('the sections fold from their headings (wave H)', () => {
       }
     }, 60_000);
 
-    it(`${skin} at ${at}: a list shows four rows, then See all draws every one and Show fewer four again`, async () => {
+    // Desktop polish wave 231 (spec §2.8): the Tasks list follows the work. Task 1 of 30 runs, so its window is tasks 1 to 6
+    // and one "…" row for the 24 after them; See all draws every task, and Show fewer the window again.
+    it(`${skin} at ${at}: Tasks shows its window round the running task, then See all draws every one and Show fewer the window again`, async () => {
       const { ctx, page, errors } = await openSession({ skin, theme: PHOSPHOR, width: at }, TALL);
       try {
         await openCard(page);
-        const tasks = () => page.evaluate(() => document.querySelectorAll('#overview .insp-tasks > li').length);
-        expect(await tasks()).toBe(4);
+        const tasks = () => page.evaluate(() => [...document.querySelectorAll('#overview .insp-tasks > li')]
+          .map((li) => (li.classList.contains('insp-task-gap') ? li.getAttribute('title') : 'task')));
+        const window = ['task', 'task', 'task', 'task', 'task', 'task', '24 more tasks'];
+        expect(await tasks()).toEqual(window);
         await page.locator('#overview .insp-more', { hasText: 'See all' }).click();
-        expect(await tasks()).toBe(30);
+        expect(await tasks()).toEqual(Array.from({ length: 30 }, () => 'task'));
         await page.locator('#overview .insp-more', { hasText: 'Show fewer' }).click();
-        expect(await tasks()).toBe(4);
+        expect(await tasks()).toEqual(window);
         expect(errors).toEqual([]);
       } finally {
         await ctx.close();
@@ -821,4 +825,48 @@ describe('the Overview button', () => {
       await ctx.close();
     }
   }, 60_000);
+});
+
+// Wave 231 review fix round, F3: the card is about to be the only home of the model and effort doors (wave 232 removes the
+// header's menu), so a dead session's card draws both, as the Routing section drew its line for any row: each a door in the
+// Session section, drawn, reached by a click at its centre, opening its chooser. With `CCRC_SHOTS` it saves the card
+// (`dead-card-<skin>-<theme>.png`). RED FIRST: the meta gate drew neither for a dead session.
+const DEAD = 'lane-a-project-a-cold-harbor';
+const DEAD_FIXTURE: AppFixture = {
+  ...FIXTURE,
+  fleetFrames: [{ type: 'fleet', sessions: [row(ID, 'quiet-basin'), { ...row(DEAD, 'cold-harbor'), status: 'dead', bucket: 'dead' }] }],
+  socketFrames: { ...FIXTURE.socketFrames, [`/ws/session/${DEAD}`]: frames(DEAD) },
+};
+
+describe.each(SKINS)('a dead session\'s card in %s (wave 231 fix round, F3)', (skin) => {
+  for (const theme of THEMES) {
+    it(`${theme} at 1440: the Session section draws the model and effort doors, each reached and opening its chooser`, async () => {
+      const { ctx, page, errors } = await openSession({ skin, theme, width: 1440 }, DEAD, DEAD_FIXTURE);
+      try {
+        await page.waitForSelector('#overview[data-open="true"] [data-section="session"]', { timeout: 20_000 });
+        await shoot(page, `dead-card-${skin}-${theme}`);
+        for (const [name, chooser] of [['Model: model-x, change', 'session-model'], ['Effort: high, change', 'session-effort']] as const) {
+          const door = page.locator('#overview [data-section="session"]').getByRole('button', { name });
+          expect(await door.count(), `${name}: drawn in the card's Session section`).toBe(1);
+          expect(await door.getAttribute('data-command')).toBe(chooser);
+          const reached = await door.evaluate((b) => {
+            b.scrollIntoView({ block: 'center' });
+            const r = b.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return r.width > 0 && r.height > 0 && hit !== null && b.contains(hit);
+          });
+          expect(reached, `${name}: a click at its centre reaches it`).toBe(true);
+          await door.click();
+          // Its chooser opens: a dialog, closed again by Escape.
+          await page.waitForSelector('[role="dialog"][data-state="open"]', { timeout: 10_000 });
+          await page.keyboard.press('Escape');
+          // The chooser animates out before it leaves: the next door is measured once no dialog is left on the page.
+          await page.waitForFunction(() => document.querySelector('[role="dialog"]') === null, null, { timeout: 10_000 });
+        }
+        expect(errors, 'page errors').toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    }, 60_000);
+  }
 });

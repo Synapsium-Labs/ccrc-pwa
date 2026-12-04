@@ -13,6 +13,7 @@ import type { LadderWire } from '../../shared/overlord-ladder';
 import { READINESS_WORDS, type ReadinessWire } from '../../shared/overlord-readiness';
 import { DOOR_EVENT } from '../src/command/door';
 import { api } from '../src/lib/api';
+import { CHARACTER_NAMES_STORAGE_KEY, initCharacter, resetCharacterForTests } from '../src/lib/character';
 import { memoryStorage } from '../src/lib/storage';
 import { OverlordPlace } from '../src/overlord/OverlordPlace';
 import { DESIGNATION_WORDS } from '../src/overlord/homePlace';
@@ -143,6 +144,23 @@ describe('the census: the place draws none of the controls that moved to Setting
 });
 
 describe('the header', () => {
+  // Review 4858 F3: the saved name in the heading is isolated by a `bdi` (review 4849 F9).
+  it('a saved name is drawn inside a bdi in the name heading', () => {
+    window.localStorage.setItem(CHARACTER_NAMES_STORAGE_KEY, JSON.stringify({ 'dark-lord': 'Lumirel', orb: 'Lumirel' }));
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    try {
+      resetCharacterForTests();
+      act(() => { initCharacter(); });
+      show('bound');
+      const bdi = head().querySelector('[data-overlord-name] > bdi');
+      expect(bdi?.textContent).toBe('Lumirel');
+    } finally {
+      resetCharacterForTests();
+      window.localStorage.removeItem(CHARACTER_NAMES_STORAGE_KEY);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('draws the face, the name, the designation word, the readiness word with its since, Pause and the gear, in that order', () => {
     show('bound');
     const h = head();

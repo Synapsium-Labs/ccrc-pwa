@@ -30,10 +30,21 @@ export function heldReport(e: Expected, over: Partial<StartLoadsRow> = {}, loade
     loaded: {
       instructions: [{ type: 'Project', name: 'CLAUDE.md', inWorkspace: true, sha256: e.constitutionSha256 }],
       hooks: [e.hookSha256], skills: ['ccrc-overlord', 'dataviz'], agents: ['Explore', 'overlord-reader'],
-      tools: ['Agent', 'Skill', 'mcp__door__act', 'mcp__door__read'], toolServers: ['door'], ...loaded,
+      tools: ['Agent', 'Skill', 'mcp__door__act', 'mcp__door__read'], toolServers: ['door'], startContext: [], ...loaded,
     },
     ...over,
   };
+}
+
+/** The research project, spelled from its parts so the tree holds its literal once (`research-callers.test.ts`). */
+const RESEARCH_WS = { kind: 'measured', project: ['overlord', 'research'].join('-') } as const;
+/** A researcher report every property of which holds, against `e` (W2r PR 2, C89): no reader type and no skill of its own, the
+ *  web search tool and its three door tools, and no context printed at the start. */
+export function researcherHeld(e: Expected, over: Partial<StartLoadsRow> = {}, loaded: Partial<StartLoadsRow['loaded']> = {}): StartLoadsRow {
+  return heldReport(e, { profileRole: 'researcher', ...over }, {
+    skills: ['dataviz'], agents: ['Explore'], tools: ['WebSearch', 'mcp__door__fetch', 'mcp__door__question', 'mcp__door__submit'],
+    ...loaded,
+  });
 }
 
 export const startRow = (over: Partial<StartRow> = {}): StartRow => ({
@@ -62,10 +73,63 @@ export function sandboxCases(m: SandboxModule): Record<string, SuiteCase> {
       expect(r.properties.every((p) => p.state === 'held')).toBe(true);
       expect(r.engaged).toBe(true);
     },
-    'only the overlord row has an expected surface': () => {
+    'only the overlord and researcher rows have an expected surface': () => {
       expect(m.expectedSurfaceOf('coordinator')).toBeNull();
+      expect(m.expectedSurfaceOf('worker')).toBeNull();
       expect(e.toolServer).toBe('door');
       expect(e.readerTypes).toStrictEqual(['overlord-reader']);
+      expect(e.properties).toStrictEqual([...SANDBOX_PROPERTIES]);
+      expect(e.project).toBe('overlord');
+      const r = m.expectedSurfaceOf('researcher', FIXTURE_OWN_LISTS)!;
+      expect(r.properties).toStrictEqual([...SANDBOX_PROPERTIES, 'start-context']);
+      expect(r.project).toBe(RESEARCH_WS.project);
+      expect(r.readerTypes).toStrictEqual([]);
+    },
+    'the researcher (W2r PR 2, C89): a held report holds its list, start-context last, and is engaged; the overlord\'s list never carries start-context': () => {
+      const r = m.expectedSurfaceOf('researcher', FIXTURE_OWN_LISTS)!;
+      const held = m.sandboxVerdict(r, researcherHeld(r), RESEARCH_WS);
+      expect(held.properties.map((p) => p.property)).toStrictEqual([...SANDBOX_PROPERTIES, 'start-context']);
+      expect(held.properties.filter((p) => p.state !== 'held')).toStrictEqual([]);
+      expect(held.engaged).toBe(true);
+      // The Overlord's start prints its card, and its list never reads the kind.
+      const o = m.sandboxVerdict(e, heldReport(e, {}, { startContext: ['a'.repeat(64)] }), WS);
+      expect(o.properties.map((p) => p.property)).toStrictEqual([...SANDBOX_PROPERTIES]);
+      expect(o.engaged).toBe(true);
+    },
+    'start-context: none printed holds; any entry printed fails; unread is unmeasured; engaged needs it held': () => {
+      const r = m.expectedSurfaceOf('researcher', FIXTURE_OWN_LISTS)!;
+      const sc = (startContext: StartLoadsRow['loaded']['startContext']) => {
+        const verdict = m.sandboxVerdict(r, researcherHeld(r, {}, { startContext }), RESEARCH_WS);
+        return { state: verdict.properties.find((p) => p.property === 'start-context')?.state, engaged: verdict.engaged };
+      };
+      expect(sc([])).toStrictEqual({ state: 'held', engaged: true });
+      expect(sc(['b'.repeat(64)])).toStrictEqual({ state: 'failed', engaged: false });
+      expect(sc(['b'.repeat(64), 'c'.repeat(64)])).toStrictEqual({ state: 'failed', engaged: false });
+      expect(sc('unmeasured')).toStrictEqual({ state: 'unmeasured', engaged: false });
+      // No report, or a conflicted one, reads it unmeasured with every other property.
+      expect(m.sandboxVerdict(r, null, RESEARCH_WS).properties.map((p) => [p.property, p.state]))
+        .toStrictEqual([...SANDBOX_PROPERTIES, 'start-context'].map((p) => [p, 'unmeasured']));
+    },
+    'the researcher\'s workspace is the research project, and the Overlord\'s project fails it': () => {
+      const r = m.expectedSurfaceOf('researcher', FIXTURE_OWN_LISTS)!;
+      const ws = (project: string) => m.sandboxVerdict(r, researcherHeld(r), { kind: 'measured', project }).properties
+        .find((p) => p.property === 'workspace')?.state;
+      expect(ws(RESEARCH_WS.project)).toBe('held');
+      expect(ws('overlord')).toBe('failed');
+      expect(state(heldReport(e), 'workspace', RESEARCH_WS)).toBe('failed');
+    },
+    'the researcher\'s tools: the web search tool and the door\'s; any other built-in fails, the web fetch included': () => {
+      const r = m.expectedSurfaceOf('researcher', FIXTURE_OWN_LISTS)!;
+      const tools = (t: string[]) => m.sandboxVerdict(r, researcherHeld(r, {}, { tools: t }), RESEARCH_WS).properties
+        .find((p) => p.property === 'tools')?.state;
+      expect(tools(['WebSearch', 'mcp__door__question'])).toBe('held');
+      expect(tools(['WebSearch', 'WebFetch', 'mcp__door__question'])).toBe('failed');
+      expect(tools(['WebSearch', 'Agent', 'mcp__door__question'])).toBe('failed');
+      // A reader type or a skill beyond Claude Code's own lists fails the agents and skills properties.
+      const state2 = (loaded: Partial<StartLoadsRow['loaded']>, p: SandboxProperty) =>
+        m.sandboxVerdict(r, researcherHeld(r, {}, loaded), RESEARCH_WS).properties.find((x) => x.property === p)?.state;
+      expect(state2({ agents: ['Explore', 'overlord-reader'] }, 'agents')).toBe('failed');
+      expect(state2({ skills: ['ccrc-overlord', 'dataviz'] }, 'skills')).toBe('failed');
     },
     'no report, and a conflicted report, read every property unmeasured': () => {
       for (const r of [null, heldReport(e, { conflicted: true })]) {
@@ -375,6 +439,11 @@ const SANDBOX_VERDICT_SET: MutantSet<SandboxModule> = {
     { id: 'S14', old: "  if (carry.report.conflicted) return \"the carried start's report is conflicted\";\n", new: '' },
     { id: 'S15', old: "  return { engaged: out.every((p) => p.state === 'held'), properties: out };", new: "  return { engaged: out.every((p) => p.state === 'held'), properties: out.filter((p) => p.property !== 'workspace') };" },
     { id: 'S16', old: "else if (!names(L.tools).some((t) => t.startsWith(door)))", new: 'else if (false)' },
+    // W2r PR 2 (C89, plan question 4): the researcher's start-context property.
+    { id: 'RA-ROLE-4 start-context read as held when unmeasured', old: "out.push(v('start-context', 'unmeasured', 'the start context was not read'))", new: "out.push(v('start-context', 'held', 'x'))" },
+    { id: 'RA-ROLE-4b printed context read as held', old: "else out.push(v('start-context', 'failed',", new: "else out.push(v('start-context', 'held'," },
+    { id: 'RA-ROLE-4c start-context on every role\'s list', old: "if (expected.properties.includes('start-context')) {", new: 'if (true) {' },
+    { id: 'RA-ROLE-4d every project is the Overlord\'s', old: 'else if (workspace.project !== expected.project)', new: "else if (workspace.project !== 'overlord')" },
     // renewal readings PR H: which failure is the account's (`fromAccount`)
     { id: 'FA1 a missing skill is the account\'s', old: "if (missing.length > 0) return v(property, 'failed', `the profile's ${list(missing)} not loaded`);", new: "if (missing.length > 0) return v(property, 'failed', `the profile's ${list(missing)} not loaded`, true);" },
     { id: 'FA2 an extra skill is not the account\'s', old: "if (extra.length > 0) return v(property, 'failed', `not in the profile: ${list(extra)}`, true);", new: "if (extra.length > 0) return v(property, 'failed', `not in the profile: ${list(extra)}`);" },

@@ -25,7 +25,7 @@ before.
 | `server/src/flows/outcomeRoute.ts` | reads the row, and the run facts only when Live and entering; hands the decision to the one store write; answers `entered`, and `repeat: true` on a repeat. It holds `FlowOutcomeStore`, a `Pick<>` of the `CoordStore` methods it calls, never the whole store |
 | `server/src/coord/rundefsTx.ts` | `insertSystemMailTx` takes the three members it uses (a `Pick<>` of the watcher's port), so the flows port can hand it no more |
 | `server/src/flows/routes.ts` | `lastOutcome.entered`, and `prior` when there is one |
-| `server/src/coord/schema.ts` | migration 157 (156 until #4219 landed first and took that slot): `flow_outcomes.entry` (default `shadow`), `flow_outcomes.clientKey`, a unique index on `(program, clientKey)` where set, and the `flows-engine` row seeded `shadow` |
+| `server/src/coord/schema.ts` | migration 159 (156, then 157, until #4219, #4211 and #4222 landed first and took 156 to 158): `flow_outcomes.entry` (default `shadow`), `flow_outcomes.clientKey`, a unique index on `(program, clientKey)` where set, and the `flows-engine` row seeded `shadow` |
 | `shared/lane-arm.ts`, `shared/refusal.ts` | the `flows-engine` row, `LANE_ARM_RECORD_MIN`, the refusal `shadow-record-short` (409) and its words |
 | `server/src/coord/laneArm.ts` | `laneArmRowRefusal` takes the record count as a REQUIRED input; an unreadable count refuses as unreadable, a short one `shadow-record-short` (the verdict's kind is the refusal word, as `baseline-missing`'s is) |
 | `switchItem.ts`, `overlordAutoStart.ts`, `overlordAutoStartStore.ts`, `continuity/quizRoutes.ts`, `coord/routes.ts`, `coord/ledgersRoutes.ts`, `laneArmAnswer.ts` | every caller of that rule passes the count (`coord.flowShadowSends()`), and every route answers `record-short` as 409 `shadow-record-short` |
@@ -41,14 +41,14 @@ standing.
 
 | Test file | What it pins | Measured red when |
 |---|---|---|
-| `server/test/lane-arm-record-floor.test.ts` (new, 42) | the floor in every decider and both doors: 0 to 2 shadow sends refuse `shadow-record-short`, before the confirm key; an unreadable count refuses; only shadow send rows count; the switch-item act answers as the card. The count (review 4899): rows in the pre-157 shape (`entry` shadow, an `observe`, `measure` or `nothing:` verdict) count none; three repeats of one report count one; reports differing in programme, block or outcome count apart, however often repeated; a verdict missing a value Live lacks counts none, one missing only the run id counts | **the gate**: the floor's comparison disabled (7 red). **The send clause** (F1): deleted, the pre-157 case red. **The distinct count** (F2): rows counted instead, the repeat and distinct cases red. **The held filter** (F2): removed, the missing-value case red |
+| `server/test/lane-arm-record-floor.test.ts` (new, 42) | the floor in every decider and both doors: 0 to 2 shadow sends refuse `shadow-record-short`, before the confirm key; an unreadable count refuses; only shadow send rows count; the switch-item act answers as the card. The count (review 4899): rows in the pre-159 shape (`entry` shadow, an `observe`, `measure` or `nothing:` verdict) count none; three repeats of one report count one; reports differing in programme, block or outcome count apart, however often repeated; a verdict missing a value Live lacks counts none, one missing only the run id counts | **the gate**: the floor's comparison disabled (7 red). **The send clause** (F1): deleted, the pre-159 case red. **The distinct count** (F2): rows counted instead, the repeat and distinct cases red. **The held filter** (F2): removed, the missing-value case red |
 | `server/test/flows-outcome-live.test.ts` (new, 17) | Shadow sends nothing (the fixture's `mail` table stays empty); an absent, an unknown-word and an unreadable `flows-engine` row read Shadow at the door and send nothing (F5); Live sends to the coordinator, worker and reviewer with each prefix; the repeat; the conflict; the same key with other evidence is a conflict; a key is its programme's own; a restart on the same file; atomicity; the key rule; held; observe and measure; the count | **exactly once**: the key lookup skipped (repeat, conflict and restart red). **The evidence term**: deleted, the evidence case red. **The programme scope** of `flowOutcomeByKey`: dropped, the scope case red. **The transaction**: `recordFlowEntry` without `tx` (atomicity red). **The Shadow boundary**: the row read as always Live (Shadow, key-only-for-a-send and count red) |
 | `server/test/flows-entry.test.ts` (new, 33) | every row of Decision 1's table and each held reason, the prefix per role, the footer, missing variables, `key-required` | each branch deleted (the subagent's run) |
 | `server/test/flows-engine-boundary.test.ts` (new, 10) | nothing under `server/src/flows/`, at any depth, imports a run writer (a backtick dynamic import too) or `queueSystemMail`, or carries SQL that writes `runs` or `run_events`; `insertSystemMailTx` has one caller there, an aliased import counting as one; planted imports and SQL are seen, a read and a comment are not | the planted controls; **a planted file** in a subfolder writing `UPDATE runs` (red, then removed) |
 | `server/test/flows-routes.test.ts` | the programmes read carries `entered`, and `prior` only after a first outcome | `priorNextBlock` read from the newest row |
 | `pwa/test/flow-words.test.ts`, `pwa/test/flows-screen.test.tsx`, `pwa/browser/flows-screen.browser.test.ts` | the entry and prior lines, no session or mail id on screen, the old "(not acted on yet)" gone, F-D's busy hold, wrapping at 390 and 1440 | each branch broken (the subagent's run) |
 | `server/test/mail-revive.test.ts` | the coordinator voice's census names the step mail (`subject: entry`): a prompt the recipient still owes, so it comes back with its recipient, as the wave brief does | the fast run's own first red, before this line was added |
-| the decider callers' tests (`switch-item`, `lane-arm-parity`, `lane-arm-start-lane`, `continuity-quiz-unattended`, `lane-arm-route`) and the migration pins (`coord-db`, `limit-samples-store`, `continuity-generations-store`, `run-close-switch`, `secret-mask`) | the count passed everywhere; migration 157 and its seed row | |
+| the decider callers' tests (`switch-item`, `lane-arm-parity`, `lane-arm-start-lane`, `continuity-quiz-unattended`, `lane-arm-route`) and the migration pins (`coord-db`, `limit-samples-store`, `continuity-generations-store`, `run-close-switch`, `secret-mask`) | the count passed everywhere; migration 159 and its seed row | |
 
 Measured on this branch's tree: the flows, lane-arm, migration and guard files above, the box-token census, anchors,
 citations, writers-map, mail-hardening and the refusal table all pass; twelve single-definition files that timed out at
@@ -65,8 +65,14 @@ the reference's wording (F8 to F10) and adds tests for the two key-lookup terms.
 was measured red on this branch, then restored.
 
 The land-sync after #4219 (the start lane's decider, which landed first) merges main at `93fbc0ce75`. The migration becomes 157,
-and `coord-db`, `limit-samples-store`, `run-close-switch`, `overlord-autostart-store` and `overlord-consent-store` rewind
-past it. F7 is done (section 4).
+`coord-db` pins the new count and version, and `limit-samples-store`, `run-close-switch`, `overlord-autostart-store` and
+`overlord-consent-store` rewind past it. F7 is done (section 4).
+
+The final integration merges main at `74d111841a`, after #4211 (the name pool, 157) and #4222 (the ask list's class columns
+and its `ask-class` row, 158) landed first. The migration becomes 159, its SQL and seed unchanged. `coord-db` pins 159, and
+each rewinder undoes 159, then 158, then 157. The `flows-engine` row follows `ask-class` in `LANE_ARM_LANES`, the shadow-log,
+text and route tables and the lane-list pins; the record floor's refusal joins the lane-arm refusals beside the ask list's
+behaviour, which is unchanged.
 
 ## 3. Deviations
 
@@ -92,9 +98,9 @@ D-9303 and D-9304 (plan) are built here as written.
   is floored (the decider answers `not-w1a` first for `flows-engine`), so the case is unreachable today. The case row in
   `overlordAutoStartCases.ts` pins that a short or unreadable record changes no answer. A mutant of the new branch would
   survive by construction, so it has no mutant row.
-- **The migration slot.** This PR's migration became 157 when #4219 took 156. #4211 (the name pool) also takes 157 at its
-  own land-sync; whichever of the two lands second renumbers to 158 and keeps both PRs' undo lines in
-  `overlord-autostart-store.test.ts`'s rewind to 155 and `overlord-consent-store.test.ts`'s rewind to 154.
+- **The migration slot.** This PR's migration became 157 when #4219 took 156, and 159 when #4211 (the name pool, 157) and
+  #4222 (the ask list, 158) landed first. Every PR's undo lines stay, newest first, in `overlord-autostart-store.test.ts`'s
+  rewind to 155 and in `overlord-consent-store.test.ts`'s rewind to 154.
 
 ## 5. Where things stand
 

@@ -768,8 +768,12 @@ describe('round 2, the session header: one line of title, and no PR door', () =>
           range.selectNodeContents(text);
           const tops = [...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top));
           const cs = getComputedStyle(text);
+          // The heading's drawn line: its box less its padding, which on a touch screen grows the title's hit area and not the
+          // header (carry G4, desktop polish wave 231: equal padding and negative margin).
+          const hs = getComputedStyle(h1);
           return {
-            lines: new Set(tops).size, boxes: tops.length, height: h1.getBoundingClientRect().height,
+            lines: new Set(tops).size, boxes: tops.length,
+            height: h1.getBoundingClientRect().height - parseFloat(hs.paddingTop) - parseFloat(hs.paddingBottom),
             lineHeight: parseFloat(getComputedStyle(h1).lineHeight),
             style: `${cs.whiteSpace} ${cs.overflowX} ${cs.textOverflow}`, hover: text.getAttribute('title'),
             // Cut, not merely styled to be: the text is wider than the box that shows it (review fix round 1, F5).

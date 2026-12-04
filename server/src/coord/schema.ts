@@ -5116,7 +5116,7 @@ export const MIGRATIONS: readonly string[] = [
   // Flows wave 3b (plan `2026-11-20-flows-w3b.md`): the outcomes a programme's bound coordinator reports for an instruction or
   // skill block of its pinned flow, each with the block the flow leads to and what the engine WOULD do there
   // (`flows/outcome.ts#wouldSendOf`). The engine's shadow: a row is evidence, and nothing reads it to act. Inserted once,
-  // never updated. Writer: `server/src/flows/flowsStore.ts#recordFlowOutcome` alone (157 adds its `entry` and `clientKey`,
+  // never updated. Writer: `server/src/flows/flowsStore.ts#recordFlowOutcome` alone (159 adds its `entry` and `clientKey`,
   // the same writer). ONE NEW TABLE AND ITS INDEX: an older
   // build at this `user_version` never names it. The slot is POSITIONAL: whoever lands later merges main and renumbers this
   // entry, its comment and the counts by position; RE-MEASURE (it must print 148 before this entry is counted):
@@ -5149,7 +5149,7 @@ export const MIGRATIONS: readonly string[] = [
   // ── 151: user_version 150 -> 151 ──────────────────────────────────────────
   // Flows wave 4a (plan `2026-11-20-flows-w4a.md`): an attested gate's evidence on its reported outcome
   // (`flows/outcome.ts#decideOutcome`); NULL for an instruction or skill block, and for every row written before. Writer:
-  // `server/src/flows/flowsStore.ts#recordFlowOutcome` alone, which names its columns (157's two as well). ONE NULLABLE COLUMN: an older build
+  // `server/src/flows/flowsStore.ts#recordFlowOutcome` alone, which names its columns (159's two as well). ONE NULLABLE COLUMN: an older build
   // opening a file at this `user_version` takes `db.ts` rule 3 (it warns, reads as-is, migrates nothing); its INSERT names
   // its own columns and never this one, so its rows read NULL, and its `SELECT *` read maps the fields it knows and drops
   // the rest. The slot is POSITIONAL: whoever lands later merges main and renumbers this entry, its comment and the counts
@@ -5288,6 +5288,68 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 157: user_version 156 -> 157 ──────────────────────────────────────────
+  // The name pool (delegated rulings design 2026-12-02 sections 4.2 and 6.2; plan docs/superpowers/plans/2026-12-04-dr-name-pool.md,
+  // Task 3): `face_name_pool`, one row per name the Overlord wrote that passed the checks on arrival, with its duplicate key
+  // (`folded`, the joined name after NFKC in lower case, unique per character), the ask it answered, the private-name list's
+  // generation it was checked under (0: no list was ever uploaded) and when the die showed it (`usedAt`, NULL while unused); and
+  // `face_name_pool_asks`, the batch ask's record, which holds counts and server words only, never a name. One writer of both,
+  // `CoordStore.writeNamePool` (`coord/namePoolStore.ts`). `character` carries NO CHECK, `face_settings.character`'s reason: the
+  // readers drop a row whose character `isCharacter` refuses. TWO NEW TABLES: an older build opening a file at this entry's
+  // version takes `db.ts` rule 3 and boots, and never reads them.
+  // The slot is POSITIONAL (#4136's entry is 155, #4219's is 156): whoever lands later merges main and renumbers this entry, its
+  // comment and the counts by position; RE-MEASURE (it must print 156 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  CREATE TABLE face_name_pool (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    character      TEXT NOT NULL,
+    name           TEXT NOT NULL,
+    title          TEXT NOT NULL,
+    joined         TEXT NOT NULL,
+    folded         TEXT NOT NULL,
+    askId          INTEGER NOT NULL,
+    listGeneration INTEGER NOT NULL,
+    storedAt       INTEGER NOT NULL,
+    usedAt         INTEGER
+  );
+  CREATE UNIQUE INDEX face_name_pool_folded ON face_name_pool (character, folded);
+  CREATE TABLE face_name_pool_asks (
+    askId     INTEGER PRIMARY KEY AUTOINCREMENT,
+    character TEXT NOT NULL,
+    askedAt   INTEGER NOT NULL,
+    endedAt   INTEGER,
+    ended     TEXT,
+    stored    INTEGER,
+    dropped   INTEGER,
+    why       TEXT
+  );
+  `,
+
+  // ── 158: user_version 157 -> 158 ──────────────────────────────────────────
+  // The closed list of what is and is not an ask (collaboration spec 2026-12-01 §4; plan
+  // `docs/superpowers/plans/2026-12-04-overlord-collab-ask-list.md`, Task 3): the class an item was raised with
+  // (`operator_items.operatorClass`, one writer: `ledgersStore.ts#raiseItemInTx`) and the class an ask was released with
+  // (`asks.releaseClass`, one writer: `CoordStore.declineAsk`), each with its proof beside it, O7's `notInferable` or O8's
+  // `reservedBy` (D-9314). A stated class O1 to O8, or `unclassed` for one raised or released in shadow with none (D-9318);
+  // NULL is a row from before this entry. No CHECK on any of the four: the delegated rulings' PR 2 adds the word `none`, and a
+  // word a newer build writes must not stop an older build opening the file. And the Shadow lanes card's `ask-class` row,
+  // seeded `shadow`, `INSERT OR IGNORE` on 152's precedent. FOUR NULLABLE COLUMNS and ONE ROW: an older build opening a file at
+  // this entry's version takes `db.ts` rule 3 and boots; its reads name their own columns, and it reads the row as a lane it
+  // does not know. The slot is POSITIONAL: 158 was its planning position after runs 4865's and 4875's entries, never a
+  // reservation (the coordinator's go, call 3270); it sat at 157 after #4219's entry (the coordinator's land-sync, 49770) and
+  // sits at 158 after #4211's (the coordinator's land-sync, 49965). Whoever lands later merges main and renumbers this entry,
+  // its comment, the counts and every rewind fixture that undoes it by position, on the actual landing base; RE-MEASURE (it
+  // must print 157 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE operator_items ADD COLUMN operatorClass TEXT;
+  ALTER TABLE operator_items ADD COLUMN classProof TEXT;
+  ALTER TABLE asks ADD COLUMN releaseClass TEXT;
+  ALTER TABLE asks ADD COLUMN releaseClassProof TEXT;
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('ask-class', 'shadow', 0);
+  `,
+
+  // ── 159: user_version 158 -> 159 ──────────────────────────────────────────
   // Kit wave 15, the Flows engine live (plan `docs/superpowers/plans/2026-12-03-kit-flows-engine-live.md`, Decision 6):
   // `flow_outcomes.entry`, the entry the engine decided at report time (`shadow`, `observe <step>`, `measure <gate>`,
   // `held <why>` or `sent <role> <session> mail <id>`), defaulting `shadow` because every row written before was recorded in
@@ -5296,9 +5358,9 @@ export const MIGRATIONS: readonly string[] = [
   // `INSERT OR IGNORE` on 152's precedent. Writer of the two columns: `server/src/flows/flowsStore.ts#recordFlowOutcome`
   // alone, which names its columns. TWO COLUMNS, ONE PARTIAL INDEX and ONE ROW: an older build opening a file at this
   // `user_version` takes `db.ts` rule 3 and boots; its INSERT names its own columns, so its rows read `shadow` and a NULL
-  // key, which the index admits any number of, and it reads the row as a lane it does not know. The slot is POSITIONAL:
-  // whoever lands later merges main and renumbers this entry, its comment and the counts by position; RE-MEASURE (it must
-  // print 156 before this entry is counted):
+  // key, which the index admits any number of, and it reads the row as a lane it does not know. The slot is POSITIONAL
+  // (#4211's name pool is 157, #4222's ask list 158): whoever lands later merges main and renumbers this entry, its comment
+  // and the counts by position; RE-MEASURE (it must print 158 before this entry is counted):
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
   ALTER TABLE flow_outcomes ADD COLUMN entry TEXT NOT NULL DEFAULT 'shadow';

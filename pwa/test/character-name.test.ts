@@ -3,7 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import {
-  CHARACTER_NAMES_STORAGE_KEY, endNameCard, initCharacter, resetCharacterForTests, saveCharacterName, useCharacterNames, useSavedName,
+  CHARACTER_NAMES_STORAGE_KEY, endNameCard, initCharacter, markPoolNameUsed, resetCharacterForTests, saveCharacterName, useCharacterNames,
+  useSavedName,
 } from '../src/lib/character';
 
 type Reply = { status: number; body: unknown };
@@ -29,7 +30,7 @@ describe('the names in the store', () => {
     const { result } = renderHook(() => useCharacterNames());
     act(() => { initCharacter(); });
     await waitFor(() => expect(calls).toHaveLength(1));
-    await waitFor(() => expect(result.current).toEqual({ supported: false, names: {}, cardEnded: true }));
+    await waitFor(() => expect(result.current).toEqual({ supported: false, names: {}, cardEnded: true, pool: {} }));
   });
 
   it('a server that keeps names: supported, its names and its card, and the copy written from the answer', async () => {
@@ -37,7 +38,7 @@ describe('the names in the store', () => {
     const { result } = renderHook(() => ({ names: useCharacterNames(), saved: useSavedName() }));
     act(() => { initCharacter(); });
     await waitFor(() => expect(result.current.names.supported).toBe(true));
-    expect(result.current.names).toEqual({ supported: true, names: { 'dark-lord': "Zz'Alpha" }, cardEnded: false });
+    expect(result.current.names).toEqual({ supported: true, names: { 'dark-lord': "Zz'Alpha" }, cardEnded: false, pool: {} });
     expect(result.current.saved).toBe("Zz'Alpha");
     expect(JSON.parse(localStorage.getItem(CHARACTER_NAMES_STORAGE_KEY)!)).toEqual({ 'dark-lord': "Zz'Alpha" });
   });
@@ -52,7 +53,7 @@ describe('the names in the store', () => {
     const { result } = renderHook(() => useCharacterNames());
     act(() => { initCharacter(); });
     // Only the names the parser accepts, under known characters, are read from the copy.
-    expect(result.current).toEqual({ supported: false, names: { 'dark-lord': 'Skarvex' }, cardEnded: true });
+    expect(result.current).toEqual({ supported: false, names: { 'dark-lord': 'Skarvex' }, cardEnded: true, pool: {} });
     await waitFor(() => expect(release).not.toBeNull());
     act(() => { release!(); });
     await waitFor(() => expect(result.current.names).toEqual({ 'dark-lord': 'Gloamrick' }));
@@ -68,7 +69,7 @@ describe('the names in the store', () => {
     await act(async () => { outcome = await saveCharacterName('orb', 'Lumirel the Unclouded', true); });
     expect(outcome).toBe('saved');
     expect(calls.at(-1)).toEqual({ method: 'POST', body: { name: { character: 'orb', value: 'Lumirel the Unclouded' }, nameCard: 'ended' } });
-    expect(result.current).toEqual({ supported: true, names: { orb: 'Lumirel the Unclouded' }, cardEnded: true });
+    expect(result.current).toEqual({ supported: true, names: { orb: 'Lumirel the Unclouded' }, cardEnded: true, pool: {} });
   });
 
   it('a refused save says refused and changes nothing; a lost answer says failed', async () => {
@@ -94,5 +95,76 @@ describe('the names in the store', () => {
     await act(async () => { await endNameCard(); });
     expect(calls.at(-1)).toEqual({ method: 'POST', body: { nameCard: 'ended' } });
     expect(result.current.cardEnded).toBe(true);
+  });
+});
+
+describe('the name pool in the store (delegated rulings PR 13, plan Task 9)', () => {
+  const POOL = {
+    'dark-lord': { names: [{ id: 4, name: 'Skarvane the Dread' }, { id: 5, name: 'Kelvane the Dread' }], empty: false },
+    orb: { names: [], empty: true },
+  };
+
+  it('folds each answer\'s pool: the served names per character, with their ids', async () => {
+    stubFetch(() => row({ pool: POOL }));
+    const { result } = renderHook(() => useCharacterNames());
+    act(() => { initCharacter(); });
+    await waitFor(() => expect(result.current.supported).toBe(true));
+    expect(result.current.pool).toEqual({ 'dark-lord': POOL['dark-lord'].names, orb: [] });
+  });
+
+  it('an older server\'s answer, with names but no pool, reads an empty pool', async () => {
+    stubFetch(() => row());
+    const { result } = renderHook(() => useCharacterNames());
+    act(() => { initCharacter(); });
+    await waitFor(() => expect(result.current.supported).toBe(true));
+    expect(result.current.pool).toEqual({});
+  });
+
+  it('only well-formed entries under known characters are read from the wire', async () => {
+    stubFetch(() => row({ pool: {
+      'dark-lord': { names: [{ id: 4, name: 'Skarvane the Dread' }, { id: 0, name: 'Kelvane' }, { id: 6, name: 'Lu"mirel' }, { id: 7 }, 'x'], empty: false },
+      cat: { names: [{ id: 8, name: 'Tom' }], empty: false },
+      orb: 'all of them',
+    } }));
+    const { result } = renderHook(() => useCharacterNames());
+    act(() => { initCharacter(); });
+    await waitFor(() => expect(result.current.supported).toBe(true));
+    expect(result.current.pool).toEqual({ 'dark-lord': [{ id: 4, name: 'Skarvane the Dread' }] });
+  });
+
+  it('a name the server\'s answer hook masked no longer parses to itself, so it is dropped (review 4890 F2)', async () => {
+    // The masker writes `[REDACTED]` over what it takes for a secret; the name parser refuses a bracket.
+    stubFetch(() => row({ pool: {
+      'dark-lord': { names: [{ id: 4, name: 'Bearer [REDACTED]' }, { id: 5, name: 'Kelvane the Dread' }], empty: false },
+    } }));
+    const { result } = renderHook(() => useCharacterNames());
+    act(() => { initCharacter(); });
+    await waitFor(() => expect(result.current.supported).toBe(true));
+    expect(result.current.pool).toEqual({ 'dark-lord': [{ id: 5, name: 'Kelvane the Dread' }] });
+  });
+
+  it('a name marked used leaves the pool at once, posts poolUsed with its character, and never comes back, even from a later read', async () => {
+    stubFetch(() => row({ pool: POOL }));
+    const { result } = renderHook(() => useCharacterNames());
+    act(() => { initCharacter(); });
+    await waitFor(() => expect(result.current.supported).toBe(true));
+    let marked: Promise<unknown> | null = null;
+    act(() => { marked = markPoolNameUsed('dark-lord', 4); });
+    expect(result.current.pool['dark-lord']).toEqual([{ id: 5, name: 'Kelvane the Dread' }]);
+    await act(async () => { await marked; });
+    expect(calls.at(-1)).toEqual({ method: 'POST', body: { poolUsed: { id: 4, character: 'dark-lord' } } });
+    // The stub still answers the old pool, as a read answered before the mark's effect would: the used name stays out.
+    expect(result.current.pool['dark-lord']).toEqual([{ id: 5, name: 'Kelvane the Dread' }]);
+  });
+
+  it('a refused mark (unknown-pool-name) keeps the name out of the pool', async () => {
+    stubFetch((method) => method === 'GET' ? row({ pool: POOL }) : { status: 409, body: { error: 'unknown-pool-name' } });
+    const { result } = renderHook(() => useCharacterNames());
+    act(() => { initCharacter(); });
+    await waitFor(() => expect(result.current.supported).toBe(true));
+    let outcome: unknown = null;
+    await act(async () => { outcome = await markPoolNameUsed('dark-lord', 5); });
+    expect(outcome).toBe('refused');
+    expect(result.current.pool['dark-lord']).toEqual([{ id: 4, name: 'Skarvane the Dread' }]);
   });
 });

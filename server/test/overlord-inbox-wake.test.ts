@@ -43,7 +43,7 @@ afterAll(removeTmpFixtures);
 const dbs: DatabaseSync[] = [];
 afterEach(() => {
   for (const db of dbs.splice(0)) if (db.isOpen) db.close();
-  s.db.exec('DELETE FROM continuity_probes; DELETE FROM mail_deliveries; DELETE FROM mail');
+  s.db.exec('DELETE FROM continuity_probes; DELETE FROM mail_deliveries; DELETE FROM mail; DELETE FROM face_name_pool_asks');
 });
 
 /** Mint the Overlord identity's next generation, standing in `state`. */
@@ -191,6 +191,31 @@ describe('what wakes the Overlord', () => {
     const sent = wakes();
     expect(sent).toHaveLength(2);
     expect(readInboxWakeBody(sent[1]!.body)).toMatchObject({ ok: true, body: { keys: ['probe-round:round-8'] } });
+  });
+
+  it('an open name pool ask wakes once, its key the ask\'s id and never a name; the next pass holds (delegated rulings PR 13)', async () => {
+    fresh();
+    const r = rig();
+    const a = s.writeNamePool({ op: 'open-ask', character: 'dark-lord', at: NOW - 1_000 });
+    if (!a.ok || a.askId === undefined) throw new Error('no ask');
+    await r.pass();
+    const sent = wakes();
+    expect(sent).toHaveLength(1);
+    expect(readInboxWakeBody(sent[0]!.body)).toEqual({ ok: true, body: { keys: [`name-pool:${a.askId}`], waiting: 1, firstDue: { kind: 'none' } } });
+    expect(sent[0]!.body).not.toMatch(/dark-lord|orb/);
+    await r.pass();
+    expect(wakes()).toHaveLength(1);
+  });
+
+  it('an asks table that cannot be read holds the wake rows-unmeasured', async () => {
+    fresh();
+    const r = rig();
+    s.db.exec('ALTER TABLE face_name_pool_asks RENAME TO face_name_pool_asks_away');
+    try {
+      await r.pass();
+    } finally { s.db.exec('ALTER TABLE face_name_pool_asks_away RENAME TO face_name_pool_asks'); }
+    expect(wakes()).toEqual([]);
+    expect(r.logs).toEqual(['ccrc-server: the inbox wake holds: rows-unmeasured']);
   });
 
   it('a spot round alone, and two unsettled messages and no round, queue nothing: each has its own nudge', async () => {

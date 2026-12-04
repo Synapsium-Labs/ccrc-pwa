@@ -400,10 +400,11 @@ const recordRun = (coord: CoordStore, at: number, sha = 'a', rule: 'confirm' | '
   return r.id;
 };
 const quizItems = (coord: CoordStore) => coord.itemsFor(QUIZ_ITEM_PROGRAMME, MON + 30 * DAY).open;
-/** Raises an item as an older lane did (or a newer one), under an exact title. */
+/** Raises an item as an older lane did (or a newer one), under an exact title. A server raise names its class (the ask list,
+ *  D-9315), so this one states the quiz item's O5. */
 const raiseAs = (coord: CoordStore, title: string, at: number, by: 'ccrc' | 'coordinator' = 'ccrc'): number =>
   coord.raiseItem({ program: QUIZ_ITEM_PROGRAMME, runId: null, raisedBy: by, kind: 'do', title, why: 'w', how: ['h'], options: null,
-    neededBy: 'soon', soonLabel: null, secretSlot: null }, at, by);
+    neededBy: 'soon', soonLabel: null, secretSlot: null, operatorClass: 'O5' }, at, by);
 const itemRow = (coord: CoordStore, id: number) => coord.db.prepare('SELECT state, closedAt FROM operator_items WHERE id = ?').get(id) as { state: string; closedAt: number | null };
 const eventsOf = (coord: CoordStore, id: number) =>
   coord.db.prepare('SELECT act, actor, note, at FROM operator_item_events WHERE itemId = ? ORDER BY id').all(id) as { act: string; actor: string; note: string | null; at: number }[];
