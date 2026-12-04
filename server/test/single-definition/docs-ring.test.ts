@@ -20,10 +20,14 @@ describe('the docs ring — server/src/docs is classified by its imports (spec 2
   const DOCS_RING_ROLES: Readonly<Record<string, DocsRing>> = {
     'policy.ts': 'L1', 'ports.ts': 'L2', 'ccdsource.ts': 'L3',
     'routes.ts': 'L4', 'hooks.ts': 'L4', 'lane.ts': 'L4', 'cache.ts': 'L4',
+    'ledgerScan.ts': 'L1', 'programmeSet.ts': 'L1',
   };
-  /** The files W2 created. A FLOOR, not a count (the update ring's argument): a new file raises it, and a listed
-   *  file that is gone reds instead of disarming the scan. */
-  const DOCS_RING_FLOOR: readonly string[] = ['policy.ts', 'ports.ts', 'ccdsource.ts', 'routes.ts', 'hooks.ts', 'lane.ts', 'cache.ts'];
+  /** The files W2 created, and the programme read's two pure files (W96). A FLOOR, not a count (the update ring's
+   *  argument): a new file raises it, and a listed file that is gone reds instead of disarming the scan. */
+  const DOCS_RING_FLOOR: readonly string[] = [
+    'policy.ts', 'ports.ts', 'ccdsource.ts', 'routes.ts', 'hooks.ts', 'lane.ts', 'cache.ts', 'ledgerScan.ts',
+    'programmeSet.ts',
+  ];
   /** What L3 may import (the W2 plan's Global Constraints): its server neighbours, node's hash, its own ring's
    *  policy and ports, and L0. A type import is an import. */
   const L3_IMPORTS: ReadonlySet<string> = new Set([
@@ -681,5 +685,51 @@ describe('docs-ring: resolveItemLink is imported only by trackerLinkJob.ts (X2 P
       expect(definers([...LIVE, ['planted.ts', `export const ${NAME} = (): null => null;`]]), NAME).toEqual([CORE, 'planted.ts']);
       expect(definers([['planted.ts', `// function ${NAME}() is named here in prose only`]]), NAME).toEqual([]);
     }
+  });
+});
+
+
+// W96 review 4904 F3: the ledger scanner is L1 and imports NOTHING, not even the shared kernel (its header, and the design's
+// row N5 "pure, no imports"). The ring's L1 rule above admits any `shared/` import, so it cannot hold this; this case does.
+// Every import form is counted: `import … from`, `export … from`, a bare `import 'x'`, a dynamic `import(` and a
+// `require(`, read on comment-stripped text. APPENDED, for the citation audit's reason above.
+describe('docs-ring: the ledger scanner imports nothing (W96)', () => {
+  const SCANNER = path.join(ccrcRoot, 'server/src/docs/ledgerScan.ts');
+  /** The code with its comments cut exactly (`growthCheck.ts#stripTs`), so code after a same-line block comment stays. */
+  const codeOf = async (text: string): Promise<string> => (await import('../growthCheck.js')).stripTs(text);
+  /** Every import of any form, wherever it starts on its line, as the matched text. Between `import`/`export` and `from`
+   *  only names, braces, commas, `*` and space may stand, so a quoted `'from'` in an honest array is never the keyword. */
+  const importsOf = (code: string): string[] => [
+    ...code.matchAll(
+      /(?<![\w$.'"`])(?:import|export)\b(?:[\w$*,{}]|\s)*?(?<![\w$'"`])from\s*['"][^'"\n]+['"]|(?<![\w$.])import\s*['"][^'"\n]+['"]|(?<![\w$.])import\s*\(|(?<![\w$.])require\s*\(/g,
+    ),
+  ].map((m) => m[0].trim());
+
+  it('ledgerScan.ts has no import of any form', async () => {
+    expect(importsOf(await codeOf(readFileSync(SCANNER, 'utf8')))).toEqual([]);
+  });
+
+  it('CONTROL: a planted shared import, a type import, a bare import, a re-export, a dynamic import and a require are each seen', async () => {
+    const live = readFileSync(SCANNER, 'utf8');
+    for (const line of [
+      "import { DOC_SECTIONS } from '../../../shared/docs.js';", "import type { DocSectionSlug } from '../../../shared/docs.js';",
+      "import '../../../shared/docs.js';", "export { DOC_SECTIONS } from '../../../shared/docs.js';",
+      "const m = await import('../../../shared/docs.js');", "const n = require('node:fs');",
+    ]) {
+      expect(importsOf(await codeOf(`${line}\n${live}`)), line).toHaveLength(1);
+    }
+    expect(importsOf(await codeOf(`// import { DOC_SECTIONS } from '../../../shared/docs.js';\n${live}`))).toEqual([]);
+  });
+
+  it.each([
+    ['after a block comment on its line', "/* kernel */ import { DOC_SECTIONS } from '../../../shared/docs.js';"],
+    ['after another statement on its line', "const KERNEL = 1; import { DOC_SECTIONS } from '../../../shared/docs.js';"],
+  ])('CONTROL (review 4928): an import that does not start its line is seen, %s', async (_what, line) => {
+    expect(importsOf(await codeOf(`${readFileSync(SCANNER, 'utf8')}\n${line}\n`)), line).toHaveLength(1);
+  });
+
+  it('CONTROL (review 4928): a quoted word in an honest array is not an import', async () => {
+    const line = "export const LINK_WORDS = ['from', 'to'] as const;";
+    expect(importsOf(await codeOf(`${readFileSync(SCANNER, 'utf8')}\n${line}\n`)), line).toEqual([]);
   });
 });

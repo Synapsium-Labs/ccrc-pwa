@@ -1331,6 +1331,7 @@ describe('the rulings: every egress of session-derived text goes through the mas
     '/api/docs/:project/file': 'repository content, not session text',
     '/api/docs/:project/history': 'repository content (commit subjects and author names), not session text',
     '/api/docs/:project/where': 'repository content (branch names and commit ids that carry one path), not session text',
+    '/api/docs/:project/programme': "repository content (a ledger's paths and link text, which the file read already serves, and the pinned spec's path after the path gate), not session text",
     '/api/docs/:project/range': 'repository content (one file in frames, base64), not session text',
     // The artifact tier's two reads (X5 A2.3): never a token or a URL, which only the mint (a POST, masked) answers, once.
     '/api/docs/artifacts': "the tier's availability word and the live capabilities' rows: random ids, project, section, path, a short commit or a branch, times, and the origins the operator confirmed; repository content, not session text",

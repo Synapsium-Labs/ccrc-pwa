@@ -28,7 +28,7 @@ and enforced by the server.
   fires, never when it is clean, so idle recovery climbs one step an hour (D-9358). A row stamped in the future by a clock
   that stepped back counts from now. `adaptiveInForce` answers the block the caps view shows, and `null` for an absent,
   unreadable or 60-minute-old row.
-- **The row (migration 158 by position, after #4211's 157).** `adaptive_cap_state` holds one row with one writer,
+- **The row (migration 159 by position, after #4222's 158).** `adaptive_cap_state` holds one row with one writer,
   `CoordStore.setAdaptiveCap`, called only by the lane. Its reader tells absent, a row and unreadable apart. The
   migration seeds the `cap-adaptive` Shadow lanes row as `shadow`.
 - **The cap in force.** `capNowOf` takes the row, the arming and the moment. The value it answered before is now the
@@ -60,7 +60,7 @@ and enforced by the server.
   `CoordStore.stallObservationsSince` already answers the window's rows, or a failed read with its detail, so it is
   reused. Its rows carry a run id, not a session id, so the lane maps each run to its session.
 - **The migration slot.** The plan placed the migration at 159 behind three in the queue. On this branch it stands at
-  158, by position, after #4211's 157. Whichever branch lands later renumbers by position, as each entry's comment says.
+  159, by position, after #4222's 158. Whichever branch lands later renumbers by position, as each entry's comment says.
 - **The 60-minute age (D-9358).** `adaptiveInForce` answers `null` for any row whose last move is 60 minutes old or
   older. `adaptiveStep` resets such a cut to the ceiling only on the lane's first pass after boot and while a signal
   fires (Q4's cut held by standing signals); a clean cut is left to idle recovery, one step an hour (review 4949 R1).

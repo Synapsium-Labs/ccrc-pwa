@@ -50,7 +50,8 @@ describe('the asks table', () => {
     // operator_item_events and programme_modifications tables with the spec pin on programs (PL2). Only
     // MIGRATIONS[20] and MIGRATIONS[24]
     // touch the asks table, and the push outbox's migration (Overlord W1) adds `reachedOperatorAt`, the reach stamp, and the
-    // row revisions' migration (Overlord W2) adds `revision`. This test asserts "no migration after the one it
+    // row revisions' migration (Overlord W2) adds `revision`, and the ask list's (overlord wave 320) adds `releaseClass` and
+    // `releaseClassProof`, the class a release states (D-9314). This test asserts "no migration after the one it
     // knows about has changed the asks table's columns", not anything about
     // any of the twelve. The total is not pinned: the asks migration is found
     // by its DDL (slot order is coord-db.test.ts's), so a new migration
@@ -60,8 +61,8 @@ describe('the asks table', () => {
       { name: string }[]).map((r) => r.name).sort();
     expect(cols).toEqual([
       'answer', 'answeredAt', 'answeredBy', 'askAt', 'askKey', 'at', 'childId', 'corrected',
-      'dialogId', 'id', 'options', 'parentId', 'question', 'reachedOperatorAt', 'releaseReason', 'releasedAt', 'revision', 'runId',
-      'state',
+      'dialogId', 'id', 'options', 'parentId', 'question', 'reachedOperatorAt', 'releaseClass', 'releaseClassProof', 'releaseReason',
+      'releasedAt', 'revision', 'runId', 'state',
     ]);
     db.close();
   });
@@ -484,6 +485,32 @@ describe('late answer wins; declined (D-5289)', () => {
     expect(s.declineAsk(id, 3)).toBe(false);
     expect(s.takeAskForAnswer(id, 1000)).toEqual({ ok: false, why: 'declined' });
     expect(okAsk(s.askById(id))!.state).toBe('declined');
+  });
+
+  // The ask list (collaboration spec 2026-12-01 §4.3, Task 6): the class rides the decline's own CAS, its one writer.
+  it('declineAsk stores the class and its proof with the move; a decline that loses the CAS writes no class', () => {
+    const s = mk();
+    const id = mint(s);
+    expect(s.declineAsk(id, 2, undefined, { cls: 'O8', proof: 'goals line 3' })).toBe(true);
+    expect(okAsk(s.askById(id))).toMatchObject({ state: 'declined', releaseClass: 'O8', releaseClassProof: 'goals line 3' });
+    expect(s.declineAsk(id, 3, undefined, { cls: 'O2', proof: null })).toBe(false);
+    expect(okAsk(s.askById(id))).toMatchObject({ releaseClass: 'O8', releaseClassProof: 'goals line 3', releasedAt: 2 });
+  });
+
+  it('a decline with no class and the lapse store none; a word a newer build stored reads unknown', () => {
+    const s = mk();
+    const declined = mint(s);
+    expect(s.declineAsk(declined, 2)).toBe(true);
+    expect(okAsk(s.askById(declined))).toMatchObject({ releaseClass: null, releaseClassProof: null });
+    s.db.prepare("UPDATE asks SET releaseClass = 'none' WHERE id = ?").run(declined);
+    expect(okAsk(s.askById(declined))!.releaseClass).toBe('unknown');
+  });
+
+  it('the lapse never writes a class', () => {
+    const s = mk();
+    const lapsed = mint(s);
+    expect(s.releaseAsk(lapsed, 2)).toBe(true);
+    expect(okAsk(s.askById(lapsed))).toMatchObject({ state: 'released', releaseClass: null, releaseClassProof: null });
   });
 
   it('an answered row is refused already-answered', () => {

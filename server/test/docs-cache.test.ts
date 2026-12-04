@@ -707,3 +707,72 @@ describe('FR1 review F9: a stored entry owns its bytes', () => {
     expect(Buffer.from(got.bytes).toString('utf8')).toBe('hello docs');
   });
 });
+
+// W96 2.6 (spec 2026-12-03 section 5.1): the programme micro-cache and the ledger scan memo. Appended, with its own imports.
+import {
+  DOCS_PROGRAMME_CACHE_ENTRIES, DOCS_PROGRAMME_CACHE_MS, DOCS_PROGRAMME_SCAN_MEMO, DOCS_WHERE_CACHE_ENTRIES, DOCS_WHERE_CACHE_MS,
+} from '../src/docs/policy.js';
+import type { DocsProgrammeOk, DocsWhereOk } from '../../shared/docs.js';
+import type { LedgerScan } from '../src/docs/ledgerScan.js';
+
+describe('W96: the programme micro-cache and the ledger scan memo', () => {
+  const answer = (slug: string) => ({ slug }) as unknown as DocsProgrammeOk;
+  const scan = (n: number): LedgerScan => ({ refs: [], keyHeading: false, capped: false, steps: n });
+
+  it('a programme hit carries its age until DOCS_PROGRAMME_CACHE_MS (30 s); at the bound it is gone', () => {
+    expect(DOCS_PROGRAMME_CACHE_MS).toBe(30000);
+    const { programme } = docsCaches();
+    programme.set('k', answer('a'), 1000);
+    expect(programme.get('k', 1000 + DOCS_PROGRAMME_CACHE_MS - 1)).toEqual({ answer: answer('a'), ageMs: DOCS_PROGRAMME_CACHE_MS - 1 });
+    expect(programme.get('k', 1000 + DOCS_PROGRAMME_CACHE_MS)).toBeUndefined();
+    expect(programme.size()).toBe(0);
+  });
+
+  it('a clock that went back vouches for nothing', () => {
+    const { programme } = docsCaches();
+    programme.set('k', answer('a'), 1000);
+    expect(programme.get('k', 999)).toBeUndefined();
+  });
+
+  it('holds at most DOCS_PROGRAMME_CACHE_ENTRIES (64), least recently used out first', () => {
+    expect(DOCS_PROGRAMME_CACHE_ENTRIES).toBe(64);
+    const { programme } = docsCaches();
+    for (let i = 0; i < DOCS_PROGRAMME_CACHE_ENTRIES; i++) programme.set(`k${i}`, answer(`s${i}`), 0);
+    expect(programme.get('k0', 1)).toBeDefined();
+    programme.set('extra', answer('x'), 0);
+    expect(programme.size()).toBe(DOCS_PROGRAMME_CACHE_ENTRIES);
+    expect(programme.get('k1', 1)).toBeUndefined();
+    expect(programme.get('k0', 1)).toBeDefined();
+  });
+
+  it('the where cache keeps its own bounds (256 answers for 30 s), apart from the programme cache', () => {
+    const { where, programme } = docsCaches();
+    for (let i = 0; i < DOCS_PROGRAMME_CACHE_ENTRIES + 1; i++) where.set(`w${i}`, {} as DocsWhereOk, 0);
+    expect(where.size()).toBe(DOCS_PROGRAMME_CACHE_ENTRIES + 1);
+    for (let i = 0; i < DOCS_WHERE_CACHE_ENTRIES + 1; i++) where.set(`v${i}`, {} as DocsWhereOk, 0);
+    expect(where.size()).toBe(DOCS_WHERE_CACHE_ENTRIES);
+    expect(where.get('v256', DOCS_WHERE_CACHE_MS - 1)).toBeDefined();
+    expect(programme.size()).toBe(0);
+  });
+
+  it('the scan memo holds one scan per blob, at most DOCS_PROGRAMME_SCAN_MEMO (16), least recently used out first, with no age', () => {
+    expect(DOCS_PROGRAMME_SCAN_MEMO).toBe(16);
+    const { ledgerScans } = docsCaches();
+    for (let i = 0; i < DOCS_PROGRAMME_SCAN_MEMO; i++) ledgerScans.set(`b${i}`, scan(i));
+    expect(ledgerScans.get('b0')).toEqual(scan(0));
+    ledgerScans.set('b-new', scan(99));
+    expect(ledgerScans.size()).toBe(DOCS_PROGRAMME_SCAN_MEMO);
+    expect(ledgerScans.get('b1')).toBeUndefined();
+    expect(ledgerScans.get('b0')).toEqual(scan(0));
+    expect(ledgerScans.get('b-new')).toEqual(scan(99));
+  });
+
+  it('two compositions share nothing', () => {
+    const a = docsCaches();
+    const b = docsCaches();
+    a.programme.set('k', answer('a'), 0);
+    a.ledgerScans.set('b', scan(1));
+    expect(b.programme.get('k', 0)).toBeUndefined();
+    expect(b.ledgerScans.get('b')).toBeUndefined();
+  });
+});

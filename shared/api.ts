@@ -5627,8 +5627,12 @@ export type QuestionRuleBody =
   | { readonly kind: 'approval'; readonly fromId: string; readonly fromUuid: string; readonly verdict: 'allow' | 'deny'; readonly reason: string };
 
 /** `POST /api/questions/<ask|approval>-<n>/release`'s body, the claimant's hand-over (replacing `/api/asks/:id/release`
- *  and `/api/approvals/:id/release`, retired in K5 Q3l). */
-export interface QuestionReleaseBody { readonly kind: 'ask' | 'approval'; readonly fromId: string; readonly fromUuid: string }
+ *  and `/api/approvals/:id/release`, retired in K5 Q3l). `class`, `notInferable` and `reservedBy` are the ask arm's only
+ *  (the ask list, collaboration spec 2026-12-01 §4.3): the class the parent releases it with, O1 to O8 (`shared/overlord.ts`),
+ *  with O7's `notInferable` or O8's `reservedBy`. An N code is refused `not-an-ask`; on the approval arm any of the three is
+ *  refused `bad-request` (D-9320). Optional on the wire: an older coordinator omits them. One code line: this file is at its
+ *  growth cap. */
+export interface QuestionReleaseBody { readonly kind: 'ask' | 'approval'; readonly fromId: string; readonly fromUuid: string; readonly class?: string; readonly notInferable?: string; readonly reservedBy?: string }
 
 /** The dialog arms of `QuestionAnswerBody`, read off a request body: the multiSelect set when `multi` is `true`, the
  *  free-text row when `text` is given, the plain row otherwise. `null` is `400 bad-request`: a field of the wrong type, a

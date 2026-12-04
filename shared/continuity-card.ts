@@ -14,10 +14,12 @@ import type { ItemKind, ItemState, NeededBy, RatifiedByKind } from './ledgers.js
 
 /** The renderer each role's card is drawn by, one per `FLEET_ROLES` row's `cardRenderer` column. `auditor` and
  *  `replay` take `plain` (C51). `overlord` draws the Overlord's W1 card (`overlord-v1`): its unsettled messages, its timers,
- *  its notes and its checkpoint. */
-export type CardRenderer = 'overlord' | 'coordinator' | 'worker' | 'reviewer' | 'plain';
+ *  its notes and its checkpoint. `none` is the null card (spec §3.9 C89; W2r PR 2, plan question 5): the research body's,
+ *  which renders no section, so its start carries nothing of the fleet. The word is `none`, never `null`, so a jq or JSON
+ *  reader never takes it for an absent value. */
+export type CardRenderer = 'overlord' | 'coordinator' | 'worker' | 'reviewer' | 'plain' | 'none';
 const CARD_RENDERER_MAP: Readonly<Record<CardRenderer, true>> = {
-  overlord: true, coordinator: true, worker: true, reviewer: true, plain: true,
+  overlord: true, coordinator: true, worker: true, reviewer: true, plain: true, none: true,
 };
 export const CARD_RENDERERS = Object.keys(CARD_RENDERER_MAP) as readonly CardRenderer[];
 

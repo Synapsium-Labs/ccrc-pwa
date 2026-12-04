@@ -147,6 +147,18 @@ export function docsSectionsAsk(state: CcdDocsDeps['fleetState']): DocsSectionsA
   return capSupported(state, DOCS_SECTIONS_V3_CAP) ? 'v3' : 'base';
 }
 
+/** Whether this box serves the seventh section, in the docs gate's own words, before any exec (W96's programme read, spec
+ *  2026-12-03 section 5.1): a list that measured nothing is `caps-unknown`, as `readDocs`'s first gate line answers; a
+ *  measured list without `DOCS_SECTIONS_V3_CAP` is `unsupported`. Unlike `docsSectionsAsk`, which folds both into `base`
+ *  because the base listing still answers there, this keeps the two apart: the programme read has nothing to answer on
+ *  either, and the two have two remedies. */
+export type DocsSectionsV3Word = 'supported' | Extract<DocsFailure, 'unsupported' | 'caps-unknown'>;
+export function docsSectionsV3Word(state: CcdDocsDeps['fleetState']): DocsSectionsV3Word {
+  const verbs = state?.ccdVerbs ?? null;
+  if (verbs === null || !verbs.includes('caps')) return 'caps-unknown';
+  return capSupported(state, DOCS_SECTIONS_V3_CAP) ? 'supported' : 'unsupported';
+}
+
 /**
  * The gated read executor: the gate, then ONE `switch` that builds and runs each read argv (refinement (c)). The two
  * gate lines are section 2 (a)'s, literally, and both answers are decided before any exec:

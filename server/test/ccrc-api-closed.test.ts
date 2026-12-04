@@ -280,9 +280,11 @@ describe('the corpora no longer invoke curl', () => {
           env: { ...baseEnv, ask_id: '37' }, encoding: 'utf8',
         });
         expect(supplied.status, `${operation}: supplied example stderr: ${supplied.stderr}`).toBe(0);
+        // The ask list (overlord wave 320): a release names its class. The example's `O<n>` is a placeholder the server
+        // refuses `bad-class`, so a release copied without its class leaves the ask held.
         const expected = operation === 'answer'
           ? 'asks answer 37 --json -\n{"fromId":"parent-id","fromUuid":"parent-uuid","optionIndexes":[0]}\n'
-          : 'asks release 37 --json -\n{"fromId":"parent-id","fromUuid":"parent-uuid"}\n';
+          : 'asks release 37 --json -\n{"fromId":"parent-id","fromUuid":"parent-uuid","class":"O<n>"}\n';
         expect(fs.readFileSync(calls, 'utf8')).toBe(expected);
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });

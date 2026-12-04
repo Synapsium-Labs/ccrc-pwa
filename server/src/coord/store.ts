@@ -14,6 +14,7 @@ import {
 import type { LandingIntentHold } from '../../../shared/landingIntents.js';
 import { tx } from './tx.js'; // D-5896: the primitive, not the db adapter
 import type { GoalsVersion, GoalsView, ItemAct, ItemActor, WrittenSource } from '../../../shared/ledgers.js';
+import type { DocsProgrammeFactsAnswer } from '../../../shared/docs.js';
 import { ABANDON_REFUSED_PREFIX, ABANDON_REQUESTED_PREFIX } from '../../../shared/ledgers.js';
 import * as ledgers from './ledgersStore.js';
 import { quizBaselineRead, type QuizBaselineRead } from '../continuity/quizStore.js';
@@ -280,6 +281,7 @@ import {
   type WorkItemState, type LastReviewReport, type RunRefuseCode,
 } from '../../../shared/api.js'; import { programmeNameFromSlug, PEER_MAIL_WINDOW_MS } from '../../../shared/api.js'; import { isNodeRole } from '../../../shared/node-role.js';
 import { type ApprovalParkWord, isApprovalParkWord } from '../../../shared/approval-park.js';
+import { readStoredClass, type StoredClass } from '../../../shared/overlord.js';
 
 /** One entry in `$REG/<id>.prhistory` (appended by ccd/ccd's `_pr_py`). Re-declared as a TYPE
  *  here rather than parsed twice: `coord/prhistory.ts` owns the reader.
@@ -964,7 +966,14 @@ export interface AskRow {
   releaseReason: AskReleaseReason | null;
   /** The row's revision (Overlord W2): raised by each write that changes what an answer acts on, 0 at insert. */
   revision: number;
+  /** The class the parent released it with (the ask list, collaboration spec §4.3): O1 to O8, `unclassed` in shadow, `unknown`
+   *  for a word this build cannot read, NULL for an ask its parent never released or one from before the column. Its proof is
+   *  O7's `notInferable` or O8's `reservedBy`. One writer: `declineAsk`. */
+  releaseClass: StoredClass | 'unknown' | null;
+  releaseClassProof: string | null;
 }
+/** The class `declineAsk` writes with the parent's release, as `askClass.ts#classToStore` answers it. */
+export interface AskReleaseClass { readonly cls: StoredClass; readonly proof: string | null }
 
 /** `takeAskForAnswer`'s two refusals are DIFFERENT conditions a caller acts on
  *  differently (D-2170/D-2171): `not-held` means THE ROW IS NO LONGER
@@ -10148,13 +10157,14 @@ export class CoordStore {
   private static readonly ASK_COLS =
     'CAST(id AS TEXT) AS idText, at, childId, parentId, CAST(runId AS TEXT) AS runIdText, ' +
     'askKey, askAt, dialogId, question, options, ' +
-    'state, answeredBy, answer, answeredAt, releasedAt, releaseReason, revision';
+    'state, answeredBy, answer, answeredAt, releasedAt, releaseReason, revision, releaseClass, releaseClassProof';
 
   private hydrateAsk(r: {
     idText: string; at: number; childId: string; parentId: string; runIdText: string | null;
     askKey: string; askAt: number; dialogId: string; question: string; options: string;
     state: string; answeredBy: string | null; answer: string | null;
     answeredAt: number | null; releasedAt: number | null; releaseReason: string | null; revision: number;
+    releaseClass: string | null; releaseClassProof: string | null;
   }): { ok: true; ask: AskRow } | { ok: false; detail: string } {
     const id = persistedInt(r.idText, 'ask id');
     if (!id.ok) return id;
@@ -10183,6 +10193,8 @@ export class CoordStore {
         // hold minted it), a word this build does not know reads `unknown`.
         releaseReason: r.releaseReason === null ? null
           : isAskReleaseReason(r.releaseReason) ? r.releaseReason : 'unknown',
+        // The ask list: the class through its one reader, so a newer build's word reads `unknown`, never NULL.
+        releaseClass: readStoredClass(r.releaseClass),
       },
     };
   }
@@ -10490,12 +10502,15 @@ export class CoordStore {
    *  so the row is terminal and its later answer is refused `declined`, where
    *  a lapsed row stays answerable until a principal acts. Same "did THIS call
    *  move it" return as `releaseAsk`, and the same `releasedAt` column: the
-   *  instant the operator's push was released. */
-  declineAsk(id: number, now: number): boolean;
-  declineAsk(id: number, now: number, bound: outbox.BoundWrite): outbox.BoundRowRef | false;
-  declineAsk(id: number, now: number, bound?: outbox.BoundWrite): boolean | outbox.BoundRowRef {
-    const cas = this.db.prepare("UPDATE asks SET state = 'declined', releasedAt = ?, revision = revision + 1 WHERE id = ? AND state = 'held'");
-    const move = (): boolean => Number(cas.run(now, id).changes) > 0;
+   *  instant the operator's push was released. The class the parent released it with (collaboration spec 2026-12-01 §4.3, the
+   *  ask list Task 3) rides the same CAS: this is the one writer of `asks.releaseClass` and its proof, so a decline that loses
+   *  the CAS writes no class, and the lapse (`releaseAsk`) never writes one. Left out, both stay NULL, as on a row from before
+   *  the columns. */
+  declineAsk(id: number, now: number, bound?: undefined, cls?: AskReleaseClass): boolean;
+  declineAsk(id: number, now: number, bound: outbox.BoundWrite, cls?: AskReleaseClass): outbox.BoundRowRef | false;
+  declineAsk(id: number, now: number, bound?: outbox.BoundWrite, cls?: AskReleaseClass): boolean | outbox.BoundRowRef {
+    const cas = this.db.prepare("UPDATE asks SET state = 'declined', releasedAt = ?, releaseClass = ?, releaseClassProof = ?, revision = revision + 1 WHERE id = ? AND state = 'held'");
+    const move = (): boolean => Number(cas.run(now, cls?.cls ?? null, cls?.proof ?? null, id).changes) > 0;
     return bound === undefined ? move() : tx(this.db, () => move() && outbox.reachInTx(this.db, 'ask', id, bound, now));
   }
 
@@ -12277,6 +12292,8 @@ export class CoordStore {
   ratifyGoalsVersion(program: string, version: GoalsVersion, now: number, actor: string): ledgers.RatifyResult { return ledgers.ratifyGoalsVersion(this.db, program, version, now, actor); }
   markModificationsMerged(program: string, pr: number, mergedAt: number): number { return ledgers.markModificationsMerged(this.db, program, pr, mergedAt); }
   goalsFor(program: string): GoalsView { return ledgers.goalsFor(this.db, program); }
+  /** The Docs reader's programme facts for one slug (`ledgers.programmeDocFacts`): no row is `unrecorded`, a throw `unreadable`. */
+  programmeDocFacts(slug: string): DocsProgrammeFactsAnswer { return ledgers.programmeDocFacts(this.db, slug); }
   /** The newest tick mail of an item by its subject, whoever it went to, or null (the duplicate guard's and the stale label's one reader, plan PL4). */
   newestTickMail(subject: string): { state: MailDeliveryState; toId: string } | null { return ledgers.newestTickMail(this.db, subject); }
   pinnedProgrammes(): string[] { return ledgers.pinnedProgrammes(this.db); }

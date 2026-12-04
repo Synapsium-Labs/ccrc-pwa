@@ -161,7 +161,7 @@ describe('the read side (Task 5)', () => {
       permissionMode: 'bypassPermissions', cwdInWorkspace: 1, carriedFrom: null, conflicted: 0 };
     const r = startLoadsRowOf({ ...base, loaded: JSON.stringify({ skills: ['a'], agents: 'nonsense', futureKind: ['x'] }) });
     expect(r.loaded).toStrictEqual({ instructions: 'unmeasured', hooks: 'unmeasured', skills: ['a'], agents: 'unmeasured',
-      tools: 'unmeasured', toolServers: 'unmeasured' });
+      tools: 'unmeasured', toolServers: 'unmeasured', startContext: 'unmeasured' });
     expect(startLoadsRowOf({ ...base, loaded: '{not json', launchRc: 'sideways', conflicted: 1 })).toMatchObject({
       launchRc: null, conflicted: true, loaded: { skills: 'unmeasured' } });
   });

@@ -806,6 +806,9 @@ describe('a foreign keep-awake marker', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.why).toContain('no-hibernate, overlord-x.no-roll');
     expect(rows[0]!.title).toContain(res.json().sessionId);
+    // The ask list (overlord wave 320, D-9315): an item with no action names its class; removing someone else's marker is O6.
+    expect((r.db.prepare('SELECT operatorClass FROM operator_items').all() as { operatorClass: string | null }[]).map((x) => x.operatorClass))
+      .toEqual(['O6']);
     expect(r.body.count('stop')).toBe(0);
   });
 
