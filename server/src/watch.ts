@@ -190,7 +190,7 @@ import { gatherGenerationReadings, generationsPass, type CompactionsMemo, type E
 import { iso } from './continuity/card.js';
 import { renewalHoldsMail } from './continuity/renewalFeed.js';
 import { renewalActsOf } from './continuity/renewalWiring.js';
-import { runOverlordAttempt, type OverlordLanePort } from './continuity/renewalActs.js';
+import { runOverlordAttempt, runOverlordStartPass, type OverlordLanePort } from './continuity/renewalActs.js';
 import { renewalReadingsOf } from './continuity/renewalReadingsWiring.js';
 import { runTimersLane, timerListingOf } from './continuity/timerLane.js';
 import { runQuizLane } from './continuity/quizLane.js';
@@ -6464,6 +6464,8 @@ export class FleetWatcher {
       });
       if (pass.live && pass.planned.length > 0) await acts.run(pass.planned);
       if (lane !== undefined && pass.attempt !== null) await runOverlordAttempt(lane, pass.attempt, (line) => console.warn(line));
+      // The start lane's shadow pass (auto-start PR 2): records what it would do, acts on nothing; a throw is logged, never thrown.
+      if (lane !== undefined) await runOverlordStartPass(lane, (line) => console.warn(line));
       // The PreCompact field's retraction runs live or shadow (ruling F2 on review 2312): a `refuse` never outlives its reason.
       if (pass.retract.length > 0) await acts.retract(pass.retract);
     });
