@@ -524,5 +524,12 @@
   "server/src/coord/nextStep.ts#nextStepFor": 1,
   "server/src/coord/nextStep.ts#tapTargetOf": 1,
   "server/src/coord/spend.ts#spendOfRuns": 1,
-  "server/src/coord/spend.ts#overlordSpendOf": 1
+  "server/src/coord/spend.ts#overlordSpendOf": 1,
+  "server/src/coord/overlordAutoStart.ts#autoStartVerdict": 1,
+  "server/src/coord/overlordAutoStart.ts#autoStartCounts": 1,
+  "server/src/coord/overlordAutoStart.ts#autoStartDigestOf": 1,
+  "server/src/coord/overlordAutoStart.ts#autoStartNextTryOf": 1,
+  "server/src/coord/overlordAutoStart.ts#autoStartRecordOf": 1,
+  "server/src/coord/overlordAutoStart.ts#autoStartSignInOf": 1,
+  "server/src/coord/overlordAutoStart.ts#autoStartMayAskProbe": 1
 }
