@@ -25,6 +25,10 @@ const RE = { kind: 'reply', entryUuid: RE_UUID, turnAt: 7, text: 'Done: project-
   answers: [3, 9], answersCut: false, opener: 'prompt', carries: [] as string[], at: 8 };
 /** A second entry key, for a launching turn's reply (chat B carries, shape B). */
 const RE_LAUNCH = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+/** Collaboration G's three kinds (design 2026-12-01 §2.2, §6.2, §6.3). */
+const DN = { kind: 'deny', arm: 'forbidden-call', tool: 'Bash', rule: 'prune', at: 5 };
+const LP = { kind: 'loop', fp: '0123456789abcdef', n: 3, source: 'deny', tool: 'Bash', firstAt: 2, lastAt: 4, at: 5 };
+const TE = { kind: 'turn-end', word: 'text', text: 'Done: the suite is green.', truncated: false, stopAt: 4, tools: 3, plumb: 1, toolsCut: false, at: 5 };
 
 export function hookReportCases(m: HookReportsModule): Record<string, SuiteCase> {
   const f = (b: Record<string, unknown>): string | null => { const v = m.hookReportOf(b); return v.ok ? null : v.field; };
@@ -61,8 +65,61 @@ export function hookReportCases(m: HookReportsModule): Record<string, SuiteCase>
       each(PU, 'messageId', [1.5, 0, -1, '12', null, undefined, Number.MAX_SAFE_INTEGER + 2, NaN], 'messageId');
     },
     'an `at` that is not a non-negative safe integer, for every kind': () => {
-      for (const b of [W, RS, RP, { kind: 'readers-clear', at: 5 }, MS, PU, RE]) each(b, 'at', [-1, 1.5, '5', null, undefined, Number.MAX_SAFE_INTEGER + 2], 'at');
+      for (const b of [W, RS, RP, { kind: 'readers-clear', at: 5 }, MS, PU, RE, DN, LP, TE]) each(b, 'at', [-1, 1.5, '5', null, undefined, Number.MAX_SAFE_INTEGER + 2], 'at');
       expect(f({ ...PU, at: 0 })).toBeNull();
+    },
+    // Collaboration G: deny, loop and turn-end.
+    'a deny: the good body, an absent rule reads null, and no other key is kept': () => {
+      expect(m.hookReportOf(DN)).toEqual({ ok: true, report: DN });
+      expect(m.hookReportOf({ ...DN, rule: undefined })).toEqual({ ok: true, report: { ...DN, rule: null } });
+      expect(m.hookReportOf({ ...DN, command: 'git worktree prune' })).toEqual({ ok: true, report: DN });
+    },
+    'a deny: arm, tool and rule': () => {
+      each(DN, 'arm', ['no-such-arm', 7, null, undefined, 'toString'], 'arm');
+      each(DN, 'tool', ['', 'x'.repeat(129), 'a\nb', 7, null, undefined], 'tool');
+      expect(f({ ...DN, tool: 'x'.repeat(128) })).toBeNull();
+      each(DN, 'rule', ['Prune', 'a b', '', 'x'.repeat(41), 7], 'rule');
+      expect(f({ ...DN, rule: 'x'.repeat(40) })).toBeNull();
+    },
+    'a loop: the good body, and n from 2': () => {
+      expect(m.hookReportOf(LP)).toEqual({ ok: true, report: LP });
+      expect(f({ ...LP, n: 2 })).toBeNull();
+      expect(f({ ...LP, firstAt: 4 })).toBeNull();
+    },
+    'a loop: fp, n, source, tool and the two times': () => {
+      each(LP, 'fp', ['0123456789ABCDEF', '0123', '0123456789abcdef0', 7, null], 'fp');
+      each(LP, 'n', [1, 0, -1, 2.5, '3', null], 'n');
+      each(LP, 'source', ['other', 7, null], 'source');
+      each(LP, 'tool', ['', 'x'.repeat(129), null], 'tool');
+      each(LP, 'firstAt', [-1, 1.5, null], 'firstAt');
+      each(LP, 'lastAt', [-1, 1.5, null, 1], 'lastAt');
+    },
+    'a turn-end: the good body, and the optional fields read null or false': () => {
+      expect(m.hookReportOf(TE)).toEqual({ ok: true, report: TE });
+      expect(m.hookReportOf({ kind: 'turn-end', word: 'start-not-in-tail', stopAt: 4, at: 5 }))
+        .toEqual({ ok: true, report: { kind: 'turn-end', word: 'start-not-in-tail', text: null, truncated: false, stopAt: 4, tools: null, plumb: null, toolsCut: false, at: 5 } });
+      expect(m.hookReportOf({ ...TE, truncated: undefined })).toEqual({ ok: true, report: TE });
+      expect(m.hookReportOf({ ...TE, toolsCut: undefined })).toEqual({ ok: true, report: TE });
+      expect(f({ ...TE, text: 'é'.repeat(8192) })).toBeNull();
+    },
+    'a turn-end: word, stopAt, text, truncated and the counts': () => {
+      each(TE, 'word', ['empty', 7, null], 'word');
+      each(TE, 'stopAt', [-1, 1.5, '4', null], 'stopAt');
+      each(TE, 'text', ['', null, 7, `${'é'.repeat(8192)}a`], 'text');
+      each({ ...TE, word: 'no-text' }, 'text', ['x'], 'text');
+      each(TE, 'truncated', ['yes', 0], 'truncated');
+      each(TE, 'tools', [-1, 1.5, '3'], 'tools');
+      each(TE, 'plumb', [-1, 1.5, '1'], 'plumb');
+      expect(f({ ...TE, tools: null, plumb: null })).toBeNull();
+      const unmeasured = { ...TE, word: 'start-not-in-tail', text: null, tools: null, plumb: null };
+      expect(f(unmeasured)).toBeNull();
+      each(unmeasured, 'tools', [0, 3], 'tools');
+      each(unmeasured, 'plumb', [0], 'tools');
+    },
+    'a turn-end: counts cut at the hook\'s budget say so, and a cut needs counts (review 4958 F1)': () => {
+      expect(m.hookReportOf({ ...TE, toolsCut: true })).toEqual({ ok: true, report: { ...TE, toolsCut: true } });
+      each(TE, 'toolsCut', ['yes', 1, 0], 'toolsCut');
+      each({ ...TE, word: 'start-not-in-tail', text: null, tools: null, plumb: null }, 'toolsCut', [true], 'toolsCut');
     },
     // The reply report (PR B): a good body, an absent `droppedBefore` read as null, the text bound in UTF-8 bytes, each field.
     'a reply: the good body, and an absent droppedBefore reads null': () => {
@@ -175,6 +232,30 @@ const MUTANTS = [
   { id: 'R40 reply: the carried keys not handed on', old: 'carries: carries ?? []', new: 'carries: []' },
   { id: 'R41 reply: a key list read beside a doubt', old: 'const carries = answersCut === true ? []\n        : opt(', new: 'const carries = opt(' },
   { id: 'R29 reply: the uuid shape loosened to any case', old: 'const ENTRY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;', new: 'const ENTRY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;' },
+  // Collaboration G (plan 2026-12-04 Task 3's mutation rows, and one per field).
+  { id: 'G1 deny: the arm check widened to any string', old: "      if (!isHookDenyArm(arm)) return no('arm');\n", new: "      if (typeof arm !== 'string') return no('arm');\n" },
+  { id: 'G2 deny: the tool check removed', old: "      if (!isToolName(tool)) return no('tool');\n      const rule", new: '      const rule' },
+  { id: 'G3 deny: the rule check removed', old: "      if (rule === undefined) return no('rule');\n", new: '' },
+  { id: 'G4 deny: the rule grammar not applied', old: 'DENY_RULE_RE.test(v)', new: 'v.length > 0' },
+  { id: 'G5 loop: the fp check removed', old: "      if (!isLoopFp(fp)) return no('fp');\n", new: '' },
+  { id: 'G6 loop: n of 1 admitted', old: '!isCount(n) || n < 2', new: '!isCount(n) || n < 1' },
+  { id: 'G7 loop: the source check removed', old: "      if (!isLoopSource(source)) return no('source');\n", new: '' },
+  { id: 'G8 loop: the tool check removed', old: "      if (!isToolName(tool)) return no('tool');\n      const firstAt", new: '      const firstAt' },
+  { id: 'G9 loop: the firstAt check removed', old: "      if (!isCount(firstAt)) return no('firstAt');\n", new: '' },
+  { id: 'G10 loop: firstAt after lastAt admitted', old: ' || lastAt < firstAt', new: '' },
+  { id: 'G11 turn-end: the word check removed', old: "      if (!isTurnEndWord(word)) return no('word');\n", new: '' },
+  { id: 'G12 turn-end: the stopAt check removed', old: "      if (!isCount(stopAt)) return no('stopAt');\n", new: '' },
+  { id: 'G13 turn-end: text beside another word admitted', old: " || (word === 'text') !== (text !== null)", new: '' },
+  { id: 'G14 turn-end: the text cut dropped', old: ' && utf8Bytes(v) <= TURN_END_TEXT_MAX_BYTES', new: '' },
+  { id: 'G15 turn-end: the truncated check removed', old: "      if (truncated === undefined) return no('truncated');\n", new: '' },
+  { id: 'G16 turn-end: the tools check removed', old: "      if (tools === undefined) return no('tools');\n", new: '' },
+  { id: 'G17 turn-end: the plumb check removed', old: "      if (plumb === undefined) return no('plumb');\n", new: '' },
+  { id: 'G18 turn-end: tools admitted on a start not in the tail', old: "word === 'start-not-in-tail' && (tools !== null || plumb !== null)", new: "word === 'start-not-in-tail' && plumb !== null" },
+  { id: 'G19 turn-end: plumb admitted on a start not in the tail', old: "word === 'start-not-in-tail' && (tools !== null || plumb !== null)", new: "word === 'start-not-in-tail' && tools !== null" },
+  { id: 'G20 deny: the tool length bound loosened', old: 'const isToolName = text(TOOL_NAME_MAX);', new: 'const isToolName = text(TOOL_NAME_MAX + 1);' },
+  { id: 'G21 turn-end: a cut admitted with no counts', old: ' || (toolsCut === true && tools === null)', new: '' },
+  { id: 'G23 turn-end: a cut flag of any type admitted', old: 'if (toolsCut === undefined || ', new: 'if (' },
+  { id: 'G22 turn-end: the cut flag dropped', old: 'toolsCut: toolsCut === true, at }', new: 'toolsCut: false, at }' },
 ] as const;
 
 const HOOK_REPORT_SET: MutantSet<HookReportsModule> = {
