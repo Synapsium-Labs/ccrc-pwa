@@ -13,7 +13,7 @@ tree, in a real Chrome or in a test run by this wave) or **inferred**.
 | 3. Worktrees is its own section, right after Session, folded by default, its pill the count. One row each: an icon, the short name cut with an ellipsis, the full path on hover and in the accessible name, and the same Keep worktree and delegation-state controls at the row's end, drawn small (the coarse pointer keeps the 44 px floor). Four rows, then See all | `pwa/src/inspector/WorktreesSection.tsx`, `pwa/src/session/SessionWorktrees.tsx`, `overviewWords.ts` (`worktreeShortName`), `overview.css` | Measured: the worktrees suites (jsdom) and the delegation and session panel browser suites |
 | 4. Tasks follow the work: the card's list in number order, folded to a window of the three tasks before the running one, the running one and the two after it, a "…" row for each run of tasks left out (read with how many), and the pill "25 / 50" | `pwa/src/inspector/TasksSection.tsx`, `overviewWords.ts` (`taskWindow`, `tasksByNumber`, `taskGapWords`), `InspectorSection.tsx` (the pill takes a string) | Measured: the overview words and overview card suites, the card browser suite |
 | Carry G1. The PR sheet opened from the card's Check or Retry door gives the focus back to a door that survives: `SessionFlows` keeps the section the sheet was opened from, and on a close that left the focus on the body (or on the closing panel) it puts it on that section's PR door as it stands now, else (the section went with its door) on the card | `pwa/src/session/SessionFlows.tsx` | Measured: a new jsdom suite, red first (focus on the body) |
-| Carry G4. The header title's hit area on a touch screen grows, not the drawn header: equal padding and negative margin on the heading and on the button, 4 px up (the row gap to the doors row) and 12 px down (into the header's bottom padding) | `pwa/src/session/chat.css` (the conversation wave's claim: a peer packet first, answered yes) | Measured: a new browser case at 390, red first, in both skins and palettes |
+| Carry G4. The header title's hit area on a touch screen grows, not the drawn header: equal padding and negative margin on the button, past the heading, which clips only sideways on a touch screen (review fix round 2, section 7), 4 px up (the row gap to the doors row) and 12 px down (into the header's bottom padding) | `pwa/src/session/chat.css` (the conversation wave's claim: a peer packet first, answered yes) | Measured: a new browser case at 390, red first, in both skins and palettes |
 
 The fold defaults are those of §2.7 with Routing and Lane gone: Worktrees, Mail and Helpers folded, the rest open. A stored
 fold for a removed section is dropped by `parseSectionFolds`, never an error (measured: the overview words suite reads a
@@ -181,3 +181,26 @@ passes on the fix, and the round's jsdom and browser suites that reach the marks
 The pictures (before on the reviewed head, after on this round's tree) are under the worker's temp root and are not
 committed: the worktree rows at 390 and 1280 in both skins and palettes, with an inferred and a kept row (closed before and
 after, opened after, since a row on the reviewed head does not open), and a dead session's card at 1440.
+
+## 7. Review fix round 2
+
+The merge queue took the pull request out for one red browser file: the role badge's name-length sweep (D-8834), which
+holds that a coordinator's header is never taller than a worker's but for the status line's own wrap under the title. In
+the eight phone views (360 and 390 px, both skins and palettes) four or five of its 260 names failed: the header was 4 or
+15 px taller with the badge, and the sweep read the status as still beside the title.
+
+The cause was carry G4. On a touch screen the heading and the title button both had the hit area's padding (4 px up, 12 px
+down) and the matching negative margin. Neither moved anything, but the heading's own box grew 12 px below the drawn line.
+At the few name lengths where the badge's width pushes the status under the title (the case the sweep allows), the wrapped
+status starts 4 px under the heading's margin box, so inside its padded box, and the sweep, which reads the status as under
+the title only when it starts at or below the heading's box, saw a taller header with the status beside the title.
+
+The fix keeps the hit area and moves it off the heading. On a coarse pointer the heading clips only sideways (`overflow: clip
+visible`; it still clips the title's row), with no padding or margin of its own, and the button alone carries the padding
+and the negative margin, so its hit area reaches past the heading's box while that box stays the drawn line. The sweep and
+its tolerance are unchanged. A status wrapped under the title is drawn after the button, so it takes its own taps where the
+two meet. The control census's reason for the title button says the same.
+
+Red first: the badge's browser file on the accepted head failed in the eight phone views, as the queue saw it, and passes on
+the fix (66 of 66). Then, each alone: the session header file (92, the four views of G4's hit-area case among them), the
+session polish, instrument desk, overview card and overview phone files.

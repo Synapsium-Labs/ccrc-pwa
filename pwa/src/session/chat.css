@@ -88,14 +88,18 @@
 .chat-title > .chat-title-text[aria-expanded='true'] { overflow-wrap: anywhere; }
 /* THE TITLE'S HIT AREA ON A TOUCH SCREEN (desktop polish wave 231, carry G4 of the header wave's review): the button is one
    line of `--fs-base` at `--lh-tight`, about 18.75 px, under the 44 px tap rule. Its hit area grows, not the drawn header:
-   equal padding and negative margin on the heading, the box that clips the title, and on the button, so neither box moves
-   anything around it and the button fills the heading's padding box. Up by the 4 px row gap to the doors row (Instrument
-   below 900 px; nothing is lost where there is more room above), down by 12 px: into Instrument's 12 px bottom padding,
-   and in Refined, whose header's bottom padding is 8 px, 4 px past it onto the header's lower edge, where nothing else
-   takes a tap. About 35 px in all, under the 44 px rule (the control census says why). The heading and the button keep
-   their baselines: the padding and the margin cancel above the text. */
+   equal padding and negative margin on the button, so it moves nothing around it. The heading clips only sideways there
+   (`overflow-x: clip`, its block axis visible), so the button's padding reaches past the heading's box while the heading's
+   own box stays the drawn line: the status's wrap under the title is still measured against it, and the badge's sweep
+   (D-8834) still tells that wrap from a taller header (review fix round 2; with the padding on the heading too, a wrapped
+   status started inside the heading's padded box and read as beside it). Up by the 4 px row gap to the doors row
+   (Instrument below 900 px; nothing is lost where there is more room above), down by 12 px: into Instrument's 12 px bottom
+   padding, and in Refined, whose header's bottom padding is 8 px, 4 px past it onto the header's lower edge, where nothing
+   else takes a tap; a status wrapped under the title is drawn after the button, so it takes its own taps there. About 35 px
+   in all, under the 44 px rule (the control census says why). The button keeps its baseline: the padding and the margin
+   cancel above the text. */
 @media (pointer: coarse) {
-  .chat-title,
+  .chat-title { overflow: clip visible; }
   .chat-title > .chat-title-text {
     padding-block: var(--sp-1) var(--sp-3);
     margin-block: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-3));

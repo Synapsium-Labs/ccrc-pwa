@@ -529,9 +529,10 @@ const CONTROLS: Record<string, string> = {
     'UNDER `--tap-min`: drawn about 19px, the session title\'s one line, `--fs-base` (15px) at `--lh-tight` (1.25), and '
     + 'the whole width the title takes. Its tap shows a cut title whole on a touch screen, which has no hover (desktop '
     + 'polish wave 229, review fix round 1). On a coarse pointer its hit area grows, not the drawn header (desktop polish '
-    + 'wave 231, carry G4): equal padding and negative margin on the heading, which clips the title, and on the button take '
-    + 'it 4px up, the row gap to the doors row, and 12px down: into Instrument\'s 12px bottom padding, and in Refined, whose '
-    + 'header\'s bottom padding is 8px, 4px past it onto the header\'s lower edge, where nothing else takes a tap. About 35px '
+    + 'wave 231, carry G4): equal padding and negative margin on the button, past the heading, which clips the title only '
+    + 'sideways there, take it 4px up, the row gap to the doors row, and 12px down: into Instrument\'s 12px bottom padding, and '
+    + 'in Refined, whose header\'s bottom padding is 8px, 4px past it onto the header\'s lower edge, where nothing else takes a '
+    + 'tap (a status wrapped under the title takes its own). The heading\'s own box stays the drawn line (review fix round 2). About 35px '
     + 'in all, and the closed header keeps its height. 44 would make the closed header taller, and the ruling lets the header grow '
     + 'only while the title is open.',
   // ── native Docs reader W5 part 1 (docs/ and the fleet header's door), which landed after this census ────────
