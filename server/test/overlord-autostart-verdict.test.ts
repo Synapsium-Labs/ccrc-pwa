@@ -155,6 +155,14 @@ describe('autoStartVerdict', () => {
       expect(autoStartVerdict(base({ read: bound(), body: { kind: 'up' } }))).toMatchObject({ word: 'live', sessionId: 'overlord-x' });
       expect(autoStartVerdict(base({ read: bound(), body: { kind: 'down', since: null } })).word).toBe('live');
     });
+    it('a live body reads live over a stored stop: the stop holds the lane\'s acts, never the reading of a body that runs', () => {
+      for (const stopped of ['third', 'ceiling', 'recoveries'] as const) {
+        const r = rowWith({ digest: D_ROW, stopped, backoffCount: 3, failedStarts: [NOW - 3 * HOUR, NOW - 2 * HOUR, NOW - HOUR] });
+        expect(autoStartVerdict(base({ read: bound(), body: { kind: 'up' }, row: r }))).toMatchObject({ word: 'live', sessionId: 'overlord-x' });
+        expect(autoStartVerdict(base({ read: bound(), body: { kind: 'down', since: null }, row: r })).word).toBe('live');
+        expect(autoStartVerdict(base({ read: bound(), body: { kind: 'asleep' }, row: r }))).toMatchObject({ word: 'failed', stop: stopped });
+      }
+    });
     it('an unmeasured body, and none read, are unmeasured and never an act', () => {
       expect(autoStartVerdict(base({ read: bound(), body: { kind: 'unmeasured', why: 'doubt' } })).word).toBe('unmeasured');
       expect(autoStartVerdict(base({ read: bound(), body: null })).word).toBe('unmeasured');

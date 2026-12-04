@@ -271,14 +271,20 @@ export function autoStartVerdict(f: AutoStartFacts): AutoStartVerdict {
     now: f.now, digest, tryAgainAt: on.tryAgainAt, liveNow: f.body?.kind === 'up' || f.body?.kind === 'down',
   });
   const carries: Carries = { tryAgain: counts.tryAgain, digest };
+  // A bound body that is up, or `down` within the supervisor's restart bound, is live whatever the row's stop says: the stop holds
+  // the lane's own acts, and C86's one push closes itself when a start goes live (so `failed` never reads over a live body).
+  if (f.read.kind === 'designated' && (f.body?.kind === 'up' || f.body?.kind === 'down')) {
+    return { word: 'live', sessionId: f.read.sessionId, ...carries };
+  }
   if (counts.stop !== null) return { word: 'failed', stop: counts.stop, ...carries };
-  // 7. a bound body (C87).
+  // 7. a bound body that is not live (C87).
   if (f.read.kind === 'designated') {
     const body = f.body;
     if (body === null || body.kind === 'unmeasured') {
       return { word: 'unmeasured', detail: body === null ? 'the bound body was not read' : body.why, ...carries };
     }
-    if (body.kind === 'up' || body.kind === 'down') return { word: 'live', sessionId: f.read.sessionId, ...carries };    if (counts.recoveries >= AUTOSTART_RECOVERIES_MAX) return { word: 'failed', stop: 'recoveries', ...carries };
+    if (body.kind === 'up' || body.kind === 'down') return { word: 'live', sessionId: f.read.sessionId, ...carries };
+    if (counts.recoveries >= AUTOSTART_RECOVERIES_MAX) return { word: 'failed', stop: 'recoveries', ...carries };
     if (counts.backoffUntil !== null) return { word: 'backing-off', until: counts.backoffUntil, ...carries };
     if (body.kind === 'gone' && body.cause === 'absent') return nothingBound(f, on, model, set, carries, f.read.sessionId);
     const anchor = f.lanes.find((v) => v.lane === ANCHOR_SLOT_LANE);
