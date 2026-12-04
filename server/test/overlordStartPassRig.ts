@@ -14,6 +14,7 @@ import { DESIGNATE_CCD_WORDS, OVERLORD_PROJECT } from '../../shared/overlord-des
 import { workspaceId } from '../../shared/slug.js';
 import type { PoolAnswerRead } from '../src/poolrule.js';
 import type { OverlordBodyState } from '../src/coord/overlordDesignation.js';
+import type { AutoStartCountsRow, AutoStartRowSeen } from '../src/coord/overlordConsent.js';
 import { GEN, OPERATOR, consentRig, type ConsentRig } from './overlordConsentRig.js';
 import { ROSTER, SET_AB, limit } from './sim/designationSets.js';
 
@@ -91,6 +92,16 @@ export async function passRig(over: { signIn?: boolean; consentOn?: boolean; coo
       void serial(() => gate);
       return { release };
     },
+  };
+}
+
+/** A lane row as the store reads it, nothing counted, with the last pass's cause and its gate, wait or stop (readiness Task 10). */
+export function laneRowOf(over: Partial<Pick<Extract<AutoStartRowSeen, { kind: 'row' }>, 'cause' | 'gate' | 'lastOutcome'>> & Partial<AutoStartCountsRow> = {}): AutoStartRowSeen {
+  const { cause = null, gate = null, lastOutcome = null, ...counts } = over;
+  return {
+    kind: 'row', lastBootEpoch: null, heldOpKey: null, lanesSpent: [], lanesSpentFor: null,
+    counts: { failedStarts: [], recoveries: [], backoffCount: 0, nextTryAt: null, digest: null, stopped: null, wentLiveAt: null, tryAgainConsumedAt: null, ...counts },
+    lastOutcome, cause, gate, probeAskedAt: null, attemptId: null, liveSessionId: null, liveGeneration: null,
   };
 }
 
