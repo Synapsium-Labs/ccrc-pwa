@@ -167,7 +167,10 @@ would switch on a lane nobody has seen act. Why 3: it is the smallest count that
 or the same step in two, and the operator can read every row on the Flows page.
 
 The gate rides `laneArm.ts`'s shared refusal (`laneArmRowRefusal`) as a per-lane table, `LANE_ARM_RECORD_MIN`, beside the
-W1a baseline rule, so both the card's door and any later door read it. The coordinator's quiz Live door refuses every row
+W1a baseline rule. The shadow-sends count is a REQUIRED input of the lane-arm decision (`decideLaneArmPost`), never an
+optional one, so the compiler makes both of its callers supply it: the Shadow lanes card's door (`coord/routes.ts`) and the
+switch-item act (`coord/switchItem.ts`). A switch item therefore cannot set `flows-engine` Live past the gate (review 4863
+F2). The coordinator's quiz Live door refuses every row
 but W1a's, so it needs no change. The row refuses Live while sign-in is dark, as every row does (`sign-in-unarmed`).
 
 ### Decision 5. The Flows writes ask the account gate (brief item 5)
@@ -189,7 +192,8 @@ The default's step-up is an addition to the ledger constraint, which names Publi
 **Publish carries the draft it publishes (D-9306).** A draft save needs no step-up, so without more a session holding no
 step-up could swap the stored draft between the editor's read and the operator's fresh check, and Publish would publish
 text the operator never saw. So the publish body is `{ doc }`, the draft on screen: `decidePublish` validates that doc, not
-the stored one, and the store's existing `stale` arm publishes it only while the stored draft is byte-identical, else 409
+the stored one, and the store's existing `stale` arm publishes it only while the stored draft is the same document
+(canonical JSON), else 409
 `superseded` ("the draft changed since it was shown"). A publish with no doc is refused `bad-request`. The page sends the
 draft it shows (saved first when it had changes), and on `superseded` says so and reads the draft again. This changes the
 publish call's shape in `pwa/src/lib/api.ts`, which this plan first said would stay (the coordinator's ruling, found by a
@@ -198,7 +202,7 @@ actor is recorded nowhere new: the Flows tables have no actor column, and adding
 
 **The PWA:** the Flows page's writes go through the card door and its one `ConfirmItsYou`, as the Kit page's do
 (`KitScreen.tsx`, `useStepUp`): the page acts first and shows the step on `step-up-required`. While sign-in is dark, the page
-shows the `auth-off` word on the refused act, from `refusalWords.ts`.
+shows the `auth-off` words on the refused act: `FLOW_GATE_TEXT` in `flowWords.ts`, read through `refusalText`.
 
 **Censuses:** `box-token-census.test.ts`'s Flows block and CLAUDE.md's Flows sentence change together ("They ask no account
 gate yet, so the five writes also work while sign-in is dark" becomes what this table says). `FLOW_DOORS` keeps its nine
@@ -286,8 +290,11 @@ or `{ refuse: 'key-required' }`. Cases in `flows-entry.test.ts`, one per row of 
 each red when its branch is deleted: the prefix per role, missing variables, the inactive run, no review run, two review
 runs, protocol and gate `next`, Shadow never sending.
 
-**B2. The migration and the store.** Decision 6's entry; `flowsStore.recordFlowEntry(row, send | null)` writes the row and,
-for a send, calls `insertSystemMailTx` in one transaction and returns both ids; `flowOutcomeByKey`; `countShadowSends`. The
+**B2. The migration and the store.** Decision 6's entry; `flowsStore.recordFlowEntry(row, send | null)` opens one
+transaction and inside it calls `recordFlowOutcome`, which stays the one writer of `flow_outcomes` and is extended with
+Decision 6's `entry` and `clientKey` columns; for a send it then calls `insertSystemMailTx`, and it returns both ids. No
+second inserter of `flow_outcomes` is written (review 4863 F1). The migration updates the two `schema.ts` comments that
+name `recordFlowOutcome` as that table's writer, for the new columns. Also `flowOutcomeByKey` and `countShadowSends`. The
 coord-db count, replay and writers-map tests follow.
 
 **B3. The door.** `outcomeRoute.ts` reads the row (`laneArmRowViewOf(FLOWS_ENGINE_LANE, …).live`), the programme's run facts
@@ -306,7 +313,8 @@ through the store read the position already uses, and the key; asks `decideEntry
 
 **B4. The row.** `shared/lane-arm.ts` (Decision 4's words, `LANE_ARM_RECORD_MIN`), `laneArm.ts`'s refusal, the
 `shadow-record-short` word in `shared/refusal.ts` and the PWA's refusal words. Tests: Live refused with fewer than 3
-recorded sends and passed at 3 (red when the gate is removed); refused dark; the card renders the row; the lane-order and
+recorded sends and passed at 3 (red when the gate is removed), through the card door and through the switch-item act
+(Decision 4: the count is a required input of both); refused dark; the card renders the row; the lane-order and
 lane-text tests follow.
 
 **B5. The boundary guard.** A text scan in `flows-engine-boundary.test.ts`: no file under `server/src/flows/` imports a run
@@ -352,5 +360,5 @@ edit to a held file.
 - **D-9305:** setting the default flow takes the account gate's step-up as Publish does; clearing it does not. The ledger's
   carried constraint names Publish only.
 - **D-9306:** Publish carries the draft it publishes (`{ doc }`) and the door publishes it only while the stored draft is
-  byte-identical, else 409 `superseded`; a publish with no doc is refused `bad-request`. The step-up then binds the text the
+  the same document (canonical JSON), else 409 `superseded`; a publish with no doc is refused `bad-request`. The step-up then binds the text the
   operator saw. This plan's A2 first said the Flows calls in `pwa/src/lib/api.ts` keep their shapes; the publish call does not.

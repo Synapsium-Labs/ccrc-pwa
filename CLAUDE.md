@@ -822,8 +822,8 @@ while sign-in is dark) consults no box token and is session-gated when armed. Al
   masked by the one answer hook), are session-gated when
   armed and consult no box token: a session never writes a flow. The four reads ask no account gate, but each of the five
   writes asks it first (Kit wave 15), so every write refuses `auth-off` while sign-in is dark and `unauthenticated` without
-  a session. Publish and setting the default to a flow take the step-up (D-9305); a new flow, a draft, a delete and clearing
-  the default take none. All nine register from
+  a session. Publish and setting the default to a flow take the step-up, Publish by the Kit ledger's carried constraint and the
+  default by D-9305; a new flow, a draft, a delete and clearing the default take none. All nine register from
   `server/src/flows/routes.ts`, which the census checks against `FLOW_DOORS` in both directions, outside the
   coordination-write counts.
   Comments on a document section (native Docs reader SC1 to SC3, spec 2026-11-30 §6 to §10) have two sets of doors.

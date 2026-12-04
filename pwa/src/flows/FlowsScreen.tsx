@@ -5,7 +5,7 @@
 // THE ACCOUNT GATE (Kit wave 15 PR A). Every write is the signed-in operator's, and the server's gate is the authority: the
 // screen acts first and shows the step on `step-up-required` (`useStepUp`, as the Kit page does), which Publish and "Use
 // for new programmes" can answer. The editor holds the one `ConfirmItsYou`; the operator presses the act again after it.
-// The gate's other refusals read through `flowGateText`.
+// The gate's other refusals read through `refusalText` with `FLOW_GATE_TEXT`.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, Chip, EmptyState, ListRow, PageScaffold, QuickConfirm, SECTION_PURPOSE, Section, Select, TextInput } from '@ccrc/ui';
 import {
@@ -21,7 +21,7 @@ import { refusalText } from '../lib/refusalWords';
 import { ApiError } from '../lib/apiError';
 import { navigate } from '../lib/router';
 import { FlowDiagram } from './FlowDiagram';
-import { FLOW_PUBLISH_REREAD_TEXT, flowGateText, flowStepNote } from './flowWords';
+import { FLOW_GATE_TEXT, FLOW_PUBLISH_REREAD_TEXT, FLOW_SUPERSEDED_KEPT_NOTE, flowStepNote, flowSupersededUnreadNote } from './flowWords';
 import './flows.css';
 import {
   EDITABLE_KINDS, KIND_WORD, addOutcome, addStepAfter, flowFileName, moveBlock, outlineOrder, protocolNote, removeOutcome,
@@ -46,7 +46,7 @@ const failWord = (e: unknown): string => {
   const detail = e instanceof ApiError ? (e.body as { detail?: unknown } | null)?.detail : undefined;
   const word = e instanceof Error ? e.message : String(e);
   // The account gate's refusals (Kit wave 15 PR A), said in words.
-  const gate = flowGateText(word);
+  const gate = refusalText(e, FLOW_GATE_TEXT);
   if (gate !== null) return gate;
   if (typeof detail !== 'string' || detail === '') return word;
   // The pinned delete's own word (D-9211): said in words, since the detail already counts the programmes.
@@ -176,6 +176,8 @@ function FlowEditor(p: { readonly id: number; readonly stepUpDeps: StepUpDeps })
   const [serverProblems, setServerProblems] = useState<FlowProblem[] | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** The document on screen at the last render, for an answer that lands later (a superseded publish's re-read). */
+  const docNow = useRef<FlowDoc | null>(null);
 
   const load = (): void => {
     api.getFlow(p.id).then((answer) => {
@@ -186,6 +188,7 @@ function FlowEditor(p: { readonly id: number; readonly stepUpDeps: StepUpDeps })
   useEffect(load, [p.id]);
 
   const doc = typeof state === 'object' && 'answer' in state ? state.doc : null;
+  docNow.current = doc;
   const problems = useMemo(() => (doc === null ? [] : validateFlow(doc)), [doc]);
   if (state === 'loading') return <PageScaffold title="Flow"><p role="status">Loading…</p></PageScaffold>;
   const back = { label: 'Flows', onClick: () => navigate('/flows') };
@@ -221,6 +224,7 @@ function FlowEditor(p: { readonly id: number; readonly stepUpDeps: StepUpDeps })
   const publish = async (): Promise<void> => {
     setBusy(true);
     if (doc === null || (dirty && !(await save()))) { setBusy(false); return; }
+    const sent = canonicalFlowJson(doc);
     try {
       let version = 0;
       // D-9306: the publish carries the draft on screen (just saved when it had changes), so the door publishes this text or
@@ -231,10 +235,20 @@ function FlowEditor(p: { readonly id: number; readonly stepUpDeps: StepUpDeps })
     } catch (e) {
       const reread = refusalText(e, FLOW_PUBLISH_REREAD_TEXT);
       if (reread !== null) {
-        // The stored draft is not the one on screen: say so and read it again, so what is published next is what is shown.
-        setNote(reread);
+        // The stored draft is not the one on screen: read it again, so what is published next is what is shown. The file's
+        // rule above holds here too (review 4863 F4): text typed since the publish left is never put under the re-read; it
+        // stays, unsaved, over the stored draft. A failed re-read keeps what is on screen and says the draft changed.
         setBusy(false);
-        load();
+        api.getFlow(p.id).then((fresh) => {
+          const storedDoc = fresh.draft.ok ? fresh.draft.doc : null;
+          const onScreen = docNow.current;
+          const kept = onScreen !== null && canonicalFlowJson(onScreen) !== sent;
+          setState((s) => (typeof s === 'object' && 'answer' in s
+            ? { answer: fresh, doc: kept ? s.doc : storedDoc, saved: storedDoc === null ? '' : canonicalFlowJson(storedDoc) }
+            : s));
+          setServerProblems(null);
+          setNote(kept ? FLOW_SUPERSEDED_KEPT_NOTE : reread);
+        }, (re: unknown) => setNote(flowSupersededUnreadNote(failWord(re))));
         return;
       }
       const body = e instanceof ApiError ? (e.body as { problems?: FlowProblem[] } | null) : null;

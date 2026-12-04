@@ -453,6 +453,48 @@ describe('the account gate on the Flows writes (Kit wave 15 PR A)', () => {
     expect(screen.queryByText(/fresh check that it's you/)).toBeNull();
   });
 
+  // Review 4863 F4: red when a superseded publish's re-read puts the stored draft over text typed while the publish was in
+  // flight (the answer handler's rule).
+  it('text typed while a Publish is in flight survives a superseded, and stays unsaved', async () => {
+    const shown = skeletonFlowDoc('Mine');
+    let release: (() => void) | undefined;
+    let reads = 0;
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+      if (init?.method === 'POST') {
+        await new Promise<void>((r) => { release = r; });
+        return json(409, { ok: false, error: 'superseded', detail: 'the draft changed since it was shown' });
+      }
+      reads += 1;
+      return json(200, answerFor(reads === 1 ? shown : { ...shown, title: 'Changed elsewhere' }));
+    }));
+    render(<FlowsScreen openId={4} stepUpDeps={{ client: stepClient() }} />);
+    const title = await screen.findByRole('textbox', { name: 'Title' });
+    fireEvent.click(screen.getByRole('button', { name: 'Publish v1' }));
+    await waitFor(() => expect(release).toBeDefined());
+    fireEvent.change(title, { target: { value: 'Typed while it was in flight' } });
+    release!();
+    expect(await screen.findByText('Not published: the draft changed since this page read it. What you typed since is kept, not saved; saving it replaces the stored draft.')).toBeInTheDocument();
+    expect(reads).toBe(2);
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Typed while it was in flight');
+    expect(screen.getByText('unsaved changes')).toBeInTheDocument();
+  });
+
+  // Review 4863 F4: red when a failed re-read after a superseded publish replaces the editor with the failure page.
+  it('a superseded publish whose re-read fails keeps the editor and says the draft changed', async () => {
+    let reads = 0;
+    stubServer((c) => {
+      if (c.method === 'POST') return { status: 409, body: { ok: false, error: 'superseded', detail: 'the draft changed since it was shown' } };
+      reads += 1;
+      return reads === 1 ? { body: answerFor(skeletonFlowDoc('Mine')) } : { status: 503, body: { ok: false, error: 'unavailable' } };
+    });
+    render(<FlowsScreen openId={4} stepUpDeps={{ client: stepClient() }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish v1' }));
+    expect(await screen.findByText('Not published: the draft changed since this page read it, and it could not be read again (unavailable). What is on screen is kept.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Mine');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   // Red when the gate's refusal words are dropped: the note would read the bare wire word `auth-off`.
   it('a write refused auth-off on a dark console says so in words, and shows no step', async () => {
     stubServer((c) => (c.method === 'PUT'

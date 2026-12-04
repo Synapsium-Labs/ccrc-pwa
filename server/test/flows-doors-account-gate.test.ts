@@ -9,6 +9,7 @@ import { createAccountGate } from '../src/accounts/gate.js';
 import { parseCookies, SESSION_COOKIE } from '../src/auth/cookie.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
+import { decideDefault } from '../src/flows/doors.js';
 import { registerFlowsRoutes } from '../src/flows/routes.js';
 import { findTemplate } from '../src/flows/templates.js';
 import { refuseRoute } from '../src/refuse.js';
@@ -136,6 +137,14 @@ describe('the Flows writes ask the account gate (Kit wave 15 PR A)', () => {
     r.steppedUp.add('session-a');
     expect(await call(r, 'PUT', '/api/flows/default', { flowId: id }, COOKIE)).toEqual({ status: 200, body: { ok: true, defaultFlowId: id } });
     expect(r.coord.readDefaultFlow()).toBe(id);
+  });
+
+  // Red when the widen rule moves or flips (review 4863 F8a): the default door's step-up is decided in L1, and the route
+  // only acts on `widens`.
+  it('decideDefault says a named flow widens and a cleared default does not', () => {
+    expect(decideDefault({ flowId: 7 })).toEqual({ ok: true, flowId: 7, widens: true });
+    expect(decideDefault({ flowId: null })).toEqual({ ok: true, flowId: null, widens: false });
+    expect(decideDefault({ flowId: 0 })).toMatchObject({ ok: false, refusal: 'bad-request' });
   });
 
   // Red when a step-up is added to a narrowing or a draft: each of these would then answer step-up-required.

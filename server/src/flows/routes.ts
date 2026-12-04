@@ -9,7 +9,7 @@
 // programme pins, and with the `flows-engine` row Live its prompts are sent; and it carries the draft it publishes, so the
 // step-up binds the text the operator saw (D-9306). Setting the default flow takes it too
 // (D-9305), since it decides the version every new programme pins; it asks the gate once with no step-up, then again with
-// the step-up only when the body names a flow, as Kit's layer write does. Clearing the default, a new flow, a draft and a
+// the step-up only when `decideDefault` answers that the body widens (it names a flow), as Kit's layer write does. Clearing the default, a new flow, a draft and a
 // delete take none: a draft governs nothing, a cleared default only narrows, and a pinned flow cannot be deleted.
 import type { FastifyInstance } from 'fastify';
 import type { FlowAnswer, FlowProgrammeRow, FlowsListAnswer } from '../../../shared/flows.js';
@@ -48,7 +48,7 @@ export function registerFlowsRoutes(app: FastifyInstance, opts: FlowsRouteOpts):
     if (opts.coord === undefined) return refuseRoute(reply, 'unavailable');
     const d = decideDefault(req.body);
     if (!d.ok) return refuse(reply, d);
-    if (d.flowId !== null && !opts.gate(req, reply, { cap: null, stepUp: true }).pass) return reply;
+    if (d.widens && !opts.gate(req, reply, { cap: null, stepUp: true }).pass) return reply;
     const done = opts.coord.setDefaultFlow(d.flowId);
     if (!done.ok) {
       return done.refused === 'not-found' ? refuseRoute(reply, 'not-found')

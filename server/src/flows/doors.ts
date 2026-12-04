@@ -54,7 +54,7 @@ export function decideDraft(body: unknown): { ok: true; doc: FlowDoc; problems: 
 
 /** `POST /api/flows/:id/publish`: only a readable draft with no problem becomes a version, and only the draft the operator
  *  was shown (D-9306). The body carries it, `{ doc }`, and the answer is that doc, never the stored one: the store then
- *  publishes it only when the stored draft is byte-identical (`flowsStore.ts#publishFlow`'s `stale`), so a draft swapped
+ *  publishes it only when the stored draft is the same document (canonical JSON; `flowsStore.ts#publishFlow`'s `stale`), so a draft swapped
  *  between the editor's read and the operator's step-up is refused, not published under the operator's fresh check. */
 export function decidePublish(draft: FlowParse | null, body: unknown): { ok: true; doc: FlowDoc } | DoorRefusal {
   if (draft === null) return { ok: false, refusal: 'not-found', detail: 'no such flow' };
@@ -69,10 +69,12 @@ export function decidePublish(draft: FlowParse | null, body: unknown): { ok: tru
 /** A read's problems: none to report for a draft the read could not parse (its reason says why). */
 export const problemsOf = (draft: FlowParse): FlowProblem[] => (draft.ok ? validateFlow(draft.doc) : []);
 
-/** `PUT /api/flows/default`: `{ flowId }`, a flow id or null to clear. Whether the flow can be one is the store's. */
-export function decideDefault(body: unknown): { ok: true; flowId: number | null } | DoorRefusal {
+/** `PUT /api/flows/default`: `{ flowId }`, a flow id or null to clear. Whether the flow can be one is the store's.
+ *  `widens` is the step-up's rule (D-9305), decided here as Kit's `layerWidens` is: naming a flow widens what new
+ *  programmes run, so it takes the step-up; clearing narrows it and takes none. The route only acts on it. */
+export function decideDefault(body: unknown): { ok: true; flowId: number | null; widens: boolean } | DoorRefusal {
   const v = isObj(body) ? body.flowId : undefined;
-  if (v === null) return { ok: true, flowId: null };
-  if (typeof v === 'number' && Number.isSafeInteger(v) && v > 0) return { ok: true, flowId: v };
+  if (v === null) return { ok: true, flowId: null, widens: false };
+  if (typeof v === 'number' && Number.isSafeInteger(v) && v > 0) return { ok: true, flowId: v, widens: true };
   return { ok: false, refusal: 'bad-request', detail: 'flowId must be a flow id or null' };
 }
