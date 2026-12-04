@@ -6,6 +6,7 @@ import type { FlowAnswer, FlowDoc, FlowParse, FlowProblem, FlowProgrammeRow, Flo
 import type { AccountAuthCancelBody, AccountAuthCodeBody, AccountAuthStartAnswer, AccountAuthStartBody, AccountAuthStatusAnswer, AccountSetBody, AccountSignOutAnswer } from '../../../shared/api';
 import type { AccountAddAnswer, AccountAddBody, AccountCheckAnswer, AccountCredentialAnswer, AccountCredentialBody, AccountRemoveAnswer, AccountRemoveBody, AccountRemoveCheckAnswer, AccountRevokeAckBody, AccountsResponse, AccountSwitchAnswer, AckAnswer, ApplyUpdateBody, CatalogueState, CatchUp, ClaimSummary, CollectLaneRequest, CollectLaneView, CoordCapsView, FleetHealth, FleetSession, IntentWriteAnswer, LifecycleQueryResult, LoginRequest, MoveRequestAnswer, NotifyEvent, PaneHistoryReply, PasskeyAssertFinish, PasskeyAssertStart, PasskeyListResponse, PasskeyRegisterFinish, PasskeyRegisterStart, ProjectPoolWire, ProjectRow, PrView, ProgrammesAnswer, ReapResult, ReviewCapLiftAnswer, ReviewCapView, RollbackUpdateBody, RouteField, RunFindAnswer, RunFindQuery, RunRecordAnswer, RunSignals, RunSpend, RunSummary, SlashCommand, StagedClip, StallWatchRequest, StallWatchView, StepUpAnswer, StepUpStart, UpdatesView, WorkItemState, WsAudit } from '../../../shared/api';
 import type { CoordCapsWrite } from '../../../shared/runCap';
+import type { FacePool } from '../../../shared/namePool';
 import type { LandingPauseAnswer, LandingWithdrawAnswer } from '../../../shared/landingLine';
 import type { ArchiveAnswer, CallView, StopAnswer, StopBody, DialogAnswered, DialogTabRequest, DigestAnswer, DigestCorrectAnswer, DigestCorrectBody, InterruptRouteSource, QuestionAnswerBody } from '../../../shared/api';
 import type { GoalsVersion, GoalsView, ItemActBody, ItemView, WaitingView } from '../../../shared/ledgers';
@@ -96,6 +97,9 @@ export interface FaceAnswer {
   readonly names?: FaceNames;
   /** Whether the one-time "Meet your Overlord" card has ended. Absent with `names`. */
   readonly nameCardEnded?: boolean;
+  /** The name pool (delegated rulings PR 13): each character's unused pool names with their ids, and whether its pool is empty.
+   *  Absent from an older server, and when the server could not read the pool; `lib/character.ts` reads both as an empty pool. */
+  readonly pool?: FacePool;
 }
 
 /** `GET`/`POST /api/coord/roll-idle`'s answer (D-7453). */
@@ -1175,6 +1179,9 @@ export function createApi(fetchImpl: typeof fetch = (...args) => fetch(...args))
       postJson<FaceAnswer>('/api/face', { name: { character, value }, ...(endCard ? { nameCard: 'ended' } : {}) }),
     /** `POST /api/face` `{ nameCard: 'ended' }`: the one-time card's "Not now". */
     endNameCard: () => postJson<FaceAnswer>('/api/face', { nameCard: 'ended' }),
+    /** `POST /api/face` `{ poolUsed }`: marks the pool name the die has just shown as used, so it is never shown again. The die
+     *  never waits on it; an id the pool does not hold unused (409 `unknown-pool-name`) rejects with `ApiError`. */
+    markPoolNameUsed: (id: number) => postJson<FaceAnswer>('/api/face', { poolUsed: id }),
     /** `GET /api/coord/collect-lane` (path-identity spec 2026-10-12 §5.6, §5.7): the Settings page's Temp root
      *  collector section reads it through `useCollectLaneView`, whose `asCollectLaneView` (`fleet/collectLaneRead.ts`) is the wire guard, so the
      *  type here is what the server promises, not what arrived. `getJson`, as `stallWatch` is: a read changes
