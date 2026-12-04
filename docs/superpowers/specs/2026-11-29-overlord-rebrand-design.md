@@ -164,7 +164,7 @@ This section lists every surface the rename touches, the names proposed for what
 | The default character | Section 2.3 | 1 | Operator |
 | The icons | Nothing | none | Operator |
 | The README and docs | Product prose says Overlord; command names change in docs in the same phase as the commands, so a doc never names a command that does not exist yet | 2 and 3 | Operator (rename); coordinator (order) |
-| The README's title | The title, and only the title, carries the full product name: `# Overlord ADE`. The README's prose, every other doc, the manifest's name and `<title>`, the wordmark and the logo keep "Overlord"; a test refuses the full name in shipped source and on any other README line | After 3 (the operator's ruling of 2026-12-04) | Operator |
+| The README's title | The title, and only the title, carries the full product name: `# Overlord ADE`. The README's prose, every other doc, the manifest's name and `<title>`, the wordmark and the logo keep "Overlord"; a test refuses the full name in shipped source and on any other README line | After 3 (the operator's ruling of 2026-12-04) | Operator (the name); coordinator (the test) |
 | History | Merged PRs, old plans, old specs and ledger entries stay as written; they were true when written | none | Coordinator's call |
 | The commands | Section 4.2 | 3 | Operator (rename); coordinator (names) |
 | The install and update tooling | Places the new names beside the old ones, then moves the settings folder | 3 and 4 | Coordinator's call |
