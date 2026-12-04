@@ -64,6 +64,10 @@ holder of #4211 (no collision).
 - The worker's own brief told the floors subagent to apply the floors packet with `git apply`, a shell write; the result is the
   packet byte for byte.
 - Two test files were edited by subagents before their claims: claimed after the fact (no holder).
+- The first fast run reddened three whole-tree censuses the local full run never reported (it died out of memory before
+  its summary): the run/session equality sites, the literal source pins and the other-lanes census, which read the moved
+  create steps at their old file. All three were fixed in one commit before the wave-done, the last through an exact
+  packet to its holder (#4211).
 
 ## Dependence on the coding harness
 
