@@ -17,7 +17,7 @@ import {
   type ResearchQuestion, type ResearchQuestionMalformed, type ResearchVerdicts,
 } from '../../../shared/research.js';
 import { EGRESS_MASK } from '../../../shared/redact.js';
-import { seedNeedsMask } from './researchFetchTarget.js';
+import { seedNeedsMask, textNeedsWholeMask } from './researchFetchTarget.js';
 import { questionOf, researchQuestionVerdict, type QuestionFacts } from './researchQuestion.js';
 
 /** Why a move is refused, each word once: the store answers it to its caller, never a route's `error`. */
@@ -70,11 +70,19 @@ export type ShadowAskVerdict =
     readonly answer: typeof RESEARCH_SHADOW;
   };
 
-const masked = (q: ResearchQuestion, mask: (t: string) => string): ResearchQuestion => ({
-  ask: mask(q.ask),
-  fields: q.fields.map((f) => (f.options === undefined ? { name: mask(f.name), type: f.type } : { name: mask(f.name), type: f.type, options: f.options.map(mask) })),
-  seeds: q.seeds.map((raw) => seedNeedsMask(raw, (text) => mask(text) !== text) ? EGRESS_MASK : mask(raw)),
-});
+const masked = (q: ResearchQuestion, mask: (t: string) => string): ResearchQuestion => {
+  const changes = (text: string): boolean => mask(text) !== text;
+  const storeText = (text: string, kind: 'text' | 'seed' = 'text'): string =>
+    ((kind === 'seed' && seedNeedsMask(text, changes)) || textNeedsWholeMask(text, changes)) ? EGRESS_MASK : mask(text);
+  return {
+    ask: storeText(q.ask),
+    fields: q.fields.map(({ name, type, options }) => ({
+      name: storeText(name), type,
+      ...(options === undefined ? {} : { options: options.map((text) => storeText(text)) }),
+    })),
+    seeds: q.seeds.map((text) => storeText(text, 'seed')),
+  };
+};
 
 /** The shadow ask's verdict: what to record and what to answer (see the header). */
 export function researchShadowAskVerdict(body: unknown, f: ShadowAskFacts): ShadowAskVerdict {

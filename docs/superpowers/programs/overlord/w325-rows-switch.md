@@ -162,6 +162,19 @@ composition without the overlap check also failed, leaving a header value. Both 
 run passed 104 tests across five files. All four selected research mutation sets passed, including the control that omits the
 throttled egress row. The whole suite was not run.
 
+## Fix round 4 — one storage masker for every question field
+
+The ask, field names, choices and seeds all pass through one storage function. For free text, the refusal and the stored copy
+check the same percent-decoded spellings and use the URL parser's userinfo predicate on HTTP and HTTPS candidates in prose.
+A matching alternate spelling blanks the whole field; ordinary text keeps its original spelling. Seeds keep their stricter
+parse and decode checks, and an unsupported scheme with apparent userinfo in its path is masked without changing its refusal.
+The host spelling's strip is shared: it removes NUL and default-ignorable code points from spellings inspected by the masker.
+The stored shape, response word, no-network path, ledger transaction and egress decision are unchanged.
+
+Eleven new cases failed first on the actual stored rows. The final slice passed 116 tests across five files. All five affected
+research mutation sets passed. The first mutation pass found that whole-URL normalization hid the loss of the host-only
+strip; an exact whole-host assertion now pins that check. No new test file or full-suite run.
+
 ## Gaps and residuals, and what PRs 4 to 6 inherit
 
 - **The facts reader's gaps (D-9353):** the git remotes' owners and repositories and the fleet box's own host name are not held

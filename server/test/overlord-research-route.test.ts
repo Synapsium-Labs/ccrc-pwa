@@ -16,7 +16,7 @@ import net from 'node:net';
 import tls from 'node:tls';
 import { syncBuiltinESMExports } from 'node:module';
 import type { DatabaseSync } from 'node:sqlite';
-import { SHAPE_ONLY_MASKER } from '../src/accounts/mask.js';
+import { SecretMasker, SHAPE_ONLY_MASKER } from '../src/accounts/mask.js';
 import { issueActKey } from '../src/continuity/actKeyStore.js';
 import { genExpectOf, type GenRow, type MintInput } from '../src/continuity/continuityStore.js';
 import { openCoordDb } from '../src/coord/db.js';
@@ -61,9 +61,11 @@ beforeAll(() => { s = new CoordStore(openCoordDb(path.join(mkTmp('ccrc-research-
 afterAll(removeTmpFixtures);
 const apps: FastifyInstance[] = [];
 const dbs: DatabaseSync[] = [];
+const maskers: SecretMasker[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
   await Promise.all(apps.splice(0).map((a) => a.close()));
+  for (const masker of maskers.splice(0)) masker.close();
   for (const db of dbs.splice(0)) if (db.isOpen) db.close();
   s.db.exec('DELETE FROM overlord_fence_refusals');
   s.setLaneArm(OVERLORD_RESEARCH_LANE, 'shadow', 0);
@@ -107,6 +109,7 @@ interface Rig {
 interface RigOpts {
   words?: readonly string[]; operatorRung?: string; facts?: () => QuestionFacts; laneGate?: string | null; storeUp?: boolean;
   composed?: boolean;
+  registeredSecret?: string;
 }
 async function rig(o: RigOpts = {}): Promise<Rig> {
   const { gen, key } = fresh();
@@ -144,7 +147,13 @@ async function rig(o: RigOpts = {}): Promise<Rig> {
         stop: () => {},
         serverCapsSettled: async () => {},
       };
-      app = await buildServer({ ...base, mailToken: TOKEN, coord: s, operatorModel: store }, undefined, watcher as FleetWatcher);
+      let masker: SecretMasker | undefined;
+      if (o.registeredSecret !== undefined) {
+        masker = new SecretMasker({ db: s.db, token: () => TOKEN });
+        maskers.push(masker);
+        expect(masker.ingestSecret('fixture-slot', o.registeredSecret)).toBe('masked');
+      }
+      app = await buildServer({ ...base, mailToken: TOKEN, coord: s, operatorModel: store, masker }, undefined, watcher as FleetWatcher);
     } finally { gateFactory.mockRestore(); }
   } else {
     app = Fastify({ logger: false });
@@ -388,6 +397,57 @@ describe('the shadow ask through the server composition', () => {
     const seed = `https://docs.example.org/${encodedKey.replace('%', '%25')}`;
     expect((await ask(r, { ...QUESTION, seeds: [seed] })).statusCode).toBe(200);
     expect(JSON.parse(String(r.questions()[0]?.seeds))).toEqual(['[REDACTED]']);
+  });
+
+  const registered = 'fixturecredentialonlyunit';
+  const encoded = `%66${registered.slice(1)}`;
+  const split = (separator: string) => `${registered.slice(0, 12)}${separator}${registered.slice(12)}`;
+  it.each([
+    ['userinfo without slashes in the ask', 'ask', 'See https:reader:opaque-url-unit@docs.example.org/x before answering.'],
+    ['userinfo with one slash in an option', 'option', 'See https:/reader:opaque-url-unit@docs.example.org/x'],
+    ['userinfo with backslashes in an option', 'option', String.raw`See https:\\reader:opaque-url-unit@docs.example.org/x`],
+    ['an encoded registered value in a URL in the ask', 'ask', `See https://docs.example.org/${encoded} before answering.`],
+    ['a bare encoded registered value in an option beside an unrelated percent', 'option', `100% complete: ${encoded}`],
+    ['a NUL splitting a registered value in the ask', 'ask', `Check ${split('\u0000')}`],
+    ['an ignorable splitting a decoded registered value in an option', 'option', `Check ${split('%E2%80%8B')}`],
+  ] as const)('masks %s in the stored row', async (_label, location, text) => {
+    const r = await rig({ composed: true, registeredSecret: registered });
+    const question = location === 'ask' ? { ...QUESTION, ask: text }
+      : { ...QUESTION, fields: [{ name: 'variant', type: 'choice', options: [text, 'Keep this option'] }] };
+    const res = await ask(r, question);
+    expect(res.statusCode, res.body).toBe(200);
+    const row = r.questions()[0]!;
+    expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: row.id });
+    if (location === 'ask') expect(row.ask).toBe('[REDACTED]');
+    else expect(JSON.parse(String(row.fields))).toEqual([{ name: 'variant', type: 'choice', options: ['[REDACTED]', 'Keep this option'] }]);
+    expect(JSON.parse(String(row.verdicts))).toMatchObject({ refused: 'mask' });
+  });
+
+  it.each([
+    ['opaque userinfo without slashes', 'demo:reader:opaque-url-unit@docs.example.org/x', 'scheme'],
+    ['opaque userinfo with backslashes', String.raw`demo:\\reader:opaque-url-unit@docs.example.org/x`, 'scheme'],
+    ['an encoded NUL splitting a registered value', `https://docs.example.org/${split('%00')}`, 'secret'],
+    ['a zero-width space splitting a registered value', `https://docs.example.org/${split('​')}`, 'secret'],
+  ] as const)('masks a seed with %s in the stored row', async (_label, seed, reason) => {
+    const r = await rig({ composed: true, registeredSecret: registered });
+    const res = await ask(r, { ...QUESTION, seeds: [seed] });
+    expect(res.statusCode, res.body).toBe(200);
+    const row = r.questions()[0]!;
+    expect(json(res)).toEqual({ ok: true, answer: 'research-shadow', id: row.id });
+    expect(JSON.parse(String(row.seeds))).toEqual(['[REDACTED]']);
+    expect(JSON.parse(String(row.verdicts))).toMatchObject({ refused: 'seed', seed: { index: 0, reason } });
+  });
+
+  it('runs field names through the storage masker and leaves ordinary prose alone', async () => {
+    const r = await rig({ composed: true, registeredSecret: registered });
+    const text = 'Check reader@example.org for the 100% complete report (https:/docs.example.org/x).';
+    const res = await ask(r, { ...QUESTION, ask: text, fields: [{ name: registered, type: 'text' }] });
+    expect(res.statusCode, res.body).toBe(200);
+    const row = r.questions()[0]!;
+    expect(row.ask).toBe(text);
+    expect(JSON.parse(String(row.seeds))).toEqual(QUESTION.seeds);
+    expect(JSON.parse(String(row.fields))).toEqual([{ name: '‹secret masked›', type: 'text' }]);
+    expect(JSON.parse(String(row.verdicts))).toMatchObject({ refused: 'mask' });
   });
 
   it('reads programme names through the coordination store handed to buildServer', async () => {

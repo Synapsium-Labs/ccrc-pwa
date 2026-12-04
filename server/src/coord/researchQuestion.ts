@@ -18,7 +18,7 @@ import {
   type ResearchQuestionMalformed,
 } from '../../../shared/research.js';
 import { decisionEgressOf } from './decisionModel.js';
-import { decodedRawOf, fetchUrlVerdict, hostSpellingsOf, type FetchUrlFacts } from './researchFetchTarget.js';
+import { decodedRawOf, fetchUrlVerdict, hostSpellingsOf, textNeedsWholeMask, type FetchUrlFacts } from './researchFetchTarget.js';
 import { fleetNameHits } from './researchNames.js';
 
 /** A URL's facts, the texts of the `overlord-only` entries among them (since fix round 1, A1, every URL's). */
@@ -97,11 +97,9 @@ const seedTextsOf = (seed: string): string[] => {
 export function researchQuestionVerdict(body: unknown, f: QuestionFacts): ResearchQuestionVerdict {
   const question = questionOf(body);
   if (typeof question === 'string') return malformed(question);
-  const parts = [
-    question.ask, ...question.fields.map((x) => x.name), ...question.fields.flatMap((x) => x.options ?? []),
-    ...question.seeds.flatMap(hostOf),
-  ];
-  if (parts.some((t) => f.maskChanges(t))) return refused('mask');
+  const textParts = [question.ask, ...question.fields.map((x) => x.name), ...question.fields.flatMap((x) => x.options ?? [])];
+  const parts = [...textParts, ...question.seeds.flatMap(hostOf)];
+  if (parts.some((t) => f.maskChanges(t)) || textParts.some((t) => textNeedsWholeMask(t, f.maskChanges))) return refused('mask');
   const entries = f.overlordOnly.map(fold).filter((e) => e !== '');
   const quoted = [...parts, ...question.seeds.flatMap(seedTextsOf)];
   if (quoted.some((t) => entries.some((e) => fold(t).includes(e)))) return refused('overlord-only');

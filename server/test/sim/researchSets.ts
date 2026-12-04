@@ -126,7 +126,7 @@ export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
   { id: 'RA-FT-1 no length cap', old: " || raw.length > RESEARCH_BOUNDS.urlChars) return refuse('bad-url');", new: ") return refuse('bad-url');" },
   { id: 'RA-FT-2 no secret mask', ...drop("  if (f.maskChanges(raw) || urlPartsMaskChanges(parts, f.maskChanges)) return refuse('secret');") },
   { id: 'RA-FT-3 the mask over the raw URL alone', old: 'f.maskChanges(raw) || urlPartsMaskChanges(parts, f.maskChanges)', new: 'f.maskChanges(raw)' },
-  { id: 'RA-FT-4 no scheme rule', ...drop("  if (url.protocol !== 'http:' && url.protocol !== 'https:') return refuse('scheme');") },
+  { id: 'RA-FT-4 no scheme rule', ...drop("  if (!isHttp(url)) return refuse('scheme');") },
   { id: 'RA-FT-5 no port rule', ...drop("  if (url.port !== '' && url.port !== '80' && url.port !== '443') return refuse('port');") },
   { id: 'RA-FT-6 no user part rule', ...drop("  if (hasUserPart(url)) return refuse('user-part');") },
   { id: 'RA-FT-7 no address literal rule', ...drop("  if (host.startsWith('[') || addressClassOf(host) !== 'unparsed') return refuse('address-literal');") },
@@ -147,16 +147,15 @@ export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
   { id: 'RA-FT-22 a suffix matched without its dot', old: '(host === name || host.endsWith(`.${name}`))', new: '(host === name || host.endsWith(name))' },
   // Fix round 1 (review 4893, call 3286): F1, the mask over the host in every spelling; A1, the overlord-only check; C1, a list
   // the caller could not read never passes.
-  { id: 'RA-FT-32 the mask skips the host', old: 'hosts.some((text) => maskChanges(text)) || decoded.some((text) => maskChanges(text))',
-    new: 'decoded.some((text) => maskChanges(text))' },
+  { id: 'RA-FT-32 the mask skips the host', old: 'hosts.some(maskChanges) || decoded.some(matches)', new: 'decoded.some(matches)' },
   { id: 'RA-FT-33 the host not percent-decoded', old: 'const parsed = [hostname, decodeURIComponent(hostname), ', new: 'const parsed = [hostname, ' },
   { id: 'RA-FT-34 the host\'s spellings not case folded', old: 'return [...parsed, ...parsed.map(foldText), spelledHostOf(raw)]', new: 'return [...parsed, spelledHostOf(raw)]' },
   // Fix round 2, F1: the host as the URL spells it, its case kept, decoded, NFKC and without default-ignorable code points.
   { id: 'RA-FT-43 the host as the URL spells it not masked', old: ', ...parsed.map(foldText), spelledHostOf(raw)]', new: ', ...parsed.map(foldText)]' },
-  { id: 'RA-FT-44 the spelled host lower-cased', old: ".replace(/\\p{Default_Ignorable_Code_Point}/gu, '');", new: ".replace(/\\p{Default_Ignorable_Code_Point}/gu, '').toLowerCase();" },
-  { id: 'RA-FT-45 default-ignorable code points kept', old: ".normalize('NFKC').replace(/\\p{Default_Ignorable_Code_Point}/gu, '')", new: ".normalize('NFKC')" },
+  { id: 'RA-FT-44 the spelled host lower-cased', old: "stripMaskIgnorables(decodeURIComponent(host).normalize('NFKC'));", new: "stripMaskIgnorables(decodeURIComponent(host).normalize('NFKC')).toLowerCase();" },
+  { id: 'RA-FT-45 default-ignorable code points kept', old: "stripMaskIgnorables(decodeURIComponent(host).normalize('NFKC'))", new: "decodeURIComponent(host).normalize('NFKC')" },
   { id: 'RA-FT-46 the spelled host not NFKC', old: "decodeURIComponent(host).normalize('NFKC')", new: 'decodeURIComponent(host)' },
-  { id: 'RA-FT-47 the spelled host not percent-decoded', old: "return decodeURIComponent(host).normalize('NFKC')", new: "return host.normalize('NFKC')" },
+  { id: 'RA-FT-47 the spelled host not percent-decoded', old: "stripMaskIgnorables(decodeURIComponent(host).normalize('NFKC'))", new: "stripMaskIgnorables(host.normalize('NFKC'))" },
   // Fix round 2, A1 and A2: the name checks read the host as Unicode, the raw URL decoded, and the raw URL itself.
   { id: 'RA-FT-48 the host not read as Unicode', old: ', domainToUnicode(hostname)]', new: ']' },
   { id: 'RA-FT-49 the name checks skip the host\'s spellings', old: 'const texts = [host, ...hosts, ', new: 'const texts = [host, ' },
@@ -191,14 +190,14 @@ const RQ = 'server/src/coord/researchQuestion.ts';
 export const QUESTION_SET = setOver<QuestionModule>(RQ, QUESTION_CASES, [
   // The plan's rows: drop each of the four checks, skip the seeds' hosts, skip the seeds' address rule, read an unreadable
   // list as none, lengthen a cap by one, accept an extra key.
-  { id: 'RA-Q-1 no mask check', ...drop("  if (parts.some((t) => f.maskChanges(t))) return refused('mask');") },
+  { id: 'RA-Q-1 no mask check', ...drop("  if (parts.some((t) => f.maskChanges(t)) || textParts.some((t) => textNeedsWholeMask(t, f.maskChanges))) return refused('mask');") },
   { id: 'RA-Q-2 no overlord-only check', ...drop("  if (quoted.some((t) => entries.some((e) => fold(t).includes(e)))) return refused('overlord-only');") },
   { id: 'RA-Q-19 overlord-only check reads seed hosts only', old: '  const quoted = [...parts, ...question.seeds.flatMap(seedTextsOf)];', new: '  const quoted = parts;' },
   { id: 'RA-Q-20 seed path and query not decoded for overlord-only', old: "    return [seed, decodedRawOf(seed), ...[url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p.replace(/\\+/g, ' ')))];", new: '    return [seed, decodedRawOf(seed)];' },
   { id: 'RA-Q-21 a plus in a seed query not read as a space', old: "decodeURIComponent(p.replace(/\\+/g, ' '))", new: 'decodeURIComponent(p)' },
   { id: 'RA-Q-3 no private-name check', ...drop("  if (egress === 'hit') return refused('private-name');") },
   { id: 'RA-Q-4 no fleet-name check', ...drop("  if (parts.some((t) => fleetNameHits(t, fleetNames, f.publicRepositories).length > 0)) return refused('fleet-name');") },
-  { id: 'RA-Q-5 the seeds\' hosts skipped', ...drop('    ...question.seeds.flatMap(hostOf),') },
+  { id: 'RA-Q-5 the seeds\' hosts skipped', old: '[...textParts, ...question.seeds.flatMap(hostOf)]', new: 'textParts' },
   { id: 'RA-Q-6 the seeds\' address rule skipped', old: '    if (v.verdict !== \'ok\') return { verdict: RESEARCH_EGRESS_REFUSED, check: \'seed\', seed, reason: v.reason };', new: '' },
   { id: 'RA-Q-7 an unreadable list read as none', ...drop("  if (egress === 'unreadable') return refused('private-names-unreadable');") },
   { id: 'RA-Q-8 the ask one longer', old: 'chars(ask) > RESEARCH_BOUNDS.askChars)', new: 'chars(ask) > RESEARCH_BOUNDS.askChars + 1)' },

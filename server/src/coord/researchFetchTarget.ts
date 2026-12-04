@@ -86,10 +86,15 @@ const foldText = (s: string): string => s.normalize('NFKC').toLowerCase();
 /** The URL parser's own first step: leading and trailing controls and spaces stripped, every tab and newline removed. */
 const strippedOf = (raw: string): string => raw.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '');
 
-/** The raw URL decoded, as the name checks read it (fix round 2, A1): stripped as the parser strips it, every well-formed
- *  escape decoded and any other left as written, so it never throws and a URL keeps every answer it had. */
-export const decodedRawOf = (raw: string): string =>
-  strippedOf(raw).replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => { try { return decodeURIComponent(run); } catch { return run; } });
+/** Decode percent runs without form semantics for the surrounding text. A malformed byte gets a replacement character;
+ *  it cannot prevent inspection of a valid escape next to it. This is a spelling to inspect, never text to store. */
+const decodePercentRuns = (text: string): string =>
+  text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => new URLSearchParams(`v=${run}`).get('v')!);
+
+/** The raw URL decoded, as the name checks read it (fix round 2, A1). URL validity still uses the strict parser and decoder. */
+export const decodedRawOf = (raw: string): string => decodePercentRuns(strippedOf(raw));
+
+const stripMaskIgnorables = (text: string): string => text.replace(/[\u0000\p{Default_Ignorable_Code_Point}]/gu, '');
 
 /** The host as `raw` spells it (fix round 2, F1): the authority less its user part and port, percent-decoded, NFKC and every
  *  default-ignorable code point removed (a soft hyphen goes), and its case KEPT. The parser lower-cases the host, and the
@@ -103,7 +108,7 @@ const spelledHostOf = (raw: string): string => {
   if (!special && m[2] !== '//') return '';
   const authority = m[3]!;
   const host = authority.slice(authority.lastIndexOf('@') + 1).replace(/:\d*$/, '');
-  return decodeURIComponent(host).normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+  return stripMaskIgnorables(decodeURIComponent(host).normalize('NFKC'));
 };
 
 /** The host in every spelling it parses to (fix rounds 1 and 2, F1 and A1): as parsed, percent-decoded (a scheme that is not
@@ -120,23 +125,52 @@ const urlPartsOf = (raw: string) => {
   const hosts = hostSpellingsOf(raw, url.hostname);
   // Decode the original as well: the parser can discard a path segment before we inspect its contents.
   const decodedRaw = decodeURIComponent(strippedOf(raw));
-  const decoded = [url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p));
+  const decoded = [decodeURIComponent(url.pathname), decodeURIComponent(url.search), decodeURIComponent(url.hash)] as const;
   const formQuery = decodeURIComponent(url.search.replace(/\+/g, ' '));
   return { url, hosts, decodedRaw, decoded, formQuery };
 };
 
-const urlPartsMaskChanges = ({ hosts, decodedRaw, decoded, formQuery }: ReturnType<typeof urlPartsOf>, maskChanges: FetchUrlFacts['maskChanges']): boolean =>
-  hosts.some((text) => maskChanges(text)) || decoded.some((text) => maskChanges(text)) || maskChanges(decodedRaw) || maskChanges(formQuery);
+const withMaskIgnorablesStripped = (text: string, maskChanges: FetchUrlFacts['maskChanges']): boolean => {
+  const stripped = stripMaskIgnorables(text);
+  return text !== stripped && maskChanges(stripped);
+};
+
+const urlPartsMaskChanges = ({ hosts, decodedRaw, decoded, formQuery }: ReturnType<typeof urlPartsOf>, maskChanges: FetchUrlFacts['maskChanges']): boolean => {
+  const matches = (text: string): boolean => maskChanges(text) || withMaskIgnorablesStripped(text, maskChanges);
+  return hosts.some(maskChanges) || decoded.some(matches) || matches(decodedRaw) || matches(formQuery);
+};
 
 const hasUserPart = (url: URL): boolean => url.username !== '' || url.password !== '';
 const hasCredentialParam = (url: URL): boolean => [...url.searchParams.keys()].some(credentialShaped);
+const isHttp = (url: URL): boolean => url.protocol === 'http:' || url.protocol === 'https:';
+
+/** Find URL candidates in prose; the same URL parser and userinfo predicate as the seed check decide what they contain. */
+const hasTextUserPart = (text: string): boolean => {
+  if (!text.includes('@')) return false;
+  for (const [candidate] of text.matchAll(/(?<![a-z0-9+.-])https?:[^\s<>"'`]+/gi)) {
+    const url = URL.parse(candidate);
+    if (url !== null && hasUserPart(url)) return true;
+  }
+  return false;
+};
+
+/** An alternate spelling that matches cannot be rewritten safely by editing the original. Mask the whole field instead. */
+export function textNeedsWholeMask(raw: string, maskChanges: FetchUrlFacts['maskChanges']): boolean {
+  const stripped = stripMaskIgnorables(raw);
+  const decoded = decodePercentRuns(raw);
+  const decodedStripped = stripped === raw ? decoded : decodePercentRuns(stripped);
+  const spellings = new Set([raw, stripped, decoded, stripMaskIgnorables(decoded), decodedStripped, stripMaskIgnorables(decodedStripped)]);
+  return [...spellings].some((text) => hasTextUserPart(text) || (text !== raw && maskChanges(text)));
+}
 
 /** Use the URL checks' spellings and credential boundaries for storage. Never keep raw input if parsing or decoding fails,
  * or if a decoded escape could hide a second spelling. A clear seed still passes through the raw text masker. */
 export function seedNeedsMask(raw: string, maskChanges: FetchUrlFacts['maskChanges']): boolean {
   let parts: ReturnType<typeof urlPartsOf>;
   try { parts = urlPartsOf(raw); } catch { return true; }
-  return hasUserPart(parts.url) || hasCredentialParam(parts.url) || /%[0-9a-f]{2}/i.test(parts.decodedRaw)
+  const { url, decodedRaw, decoded } = parts;
+  // The parser can keep apparent userinfo in an unsupported scheme's opaque path, not in username/password.
+  return hasUserPart(url) || (!isHttp(url) && decoded[0].includes('@')) || hasCredentialParam(url) || /%[0-9a-f]{2}/i.test(decodedRaw)
     || urlPartsMaskChanges(parts, maskChanges);
 }
 
@@ -147,7 +181,7 @@ export function fetchUrlVerdict(raw: string, f: FetchUrlFacts): FetchUrlVerdict 
   try { parts = urlPartsOf(raw); } catch { return refuse('bad-url'); }
   const { url, hosts, decodedRaw, decoded } = parts;
   if (f.maskChanges(raw) || urlPartsMaskChanges(parts, f.maskChanges)) return refuse('secret');
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return refuse('scheme');
+  if (!isHttp(url)) return refuse('scheme');
   if (url.port !== '' && url.port !== '80' && url.port !== '443') return refuse('port');
   if (hasUserPart(url)) return refuse('user-part');
   const host = fold(url.hostname);
