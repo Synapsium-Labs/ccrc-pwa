@@ -164,10 +164,11 @@ describe('the name field', () => {
 
   it('the bound keeps a decomposed letter whole: a letter whose mark would fall past it is left out with its mark', () => {
     const bound = 4 * CHARACTER_NAME_MAX;
-    // "a", then spaces to one code point short of the bound, then an e and its combining acute (two code points), then more.
-    const raw = `a${' '.repeat(bound - 2)}é${'b'.repeat(50)}`;
-    expect([...raw].slice(0, bound).join('').endsWith('e')).toBe(true);
-    expect(capNameInput(raw)).toBe(`a${' '.repeat(bound - 2)}`);
+    // Leading spaces (the parser trims them, so the measure stays short and the cut after the bound keeps what the bound kept),
+    // then "a" one code point short of the bound, then an e and its combining acute (two code points) across it, then more.
+    const raw = `${' '.repeat(bound - 2)}aé${'b'.repeat(50)}`;
+    expect([...raw].slice(0, bound).join('').endsWith('ae')).toBe(true);
+    expect(capNameInput(raw)).toBe(`${' '.repeat(bound - 2)}a`);
   });
 
   // Review 4858 F2: the rolled sentence is derived from the rolled value, so a value set from outside the field (a re-seed of
