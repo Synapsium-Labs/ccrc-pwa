@@ -247,7 +247,7 @@ edit a held file until the holder answers or the coordinator rules on a silent h
 - **Q9. `classMembersOf` in this PR.** Recommended: **yes.** It is the guard Table 7b names for this PR ("a raise with no
   class reads `unknown`"), and PR 3's entrustable predicate needs one reader of it rather than its own.
 - **Q10. Deviation numbers.** Four departures below need numbers. I ask for a block of four at the go and write them in
-  before the push.
+  before the push. (Ruled at the go: D-9354 to D-9357, under Deviations found.)
 
 ## Departures by slug (numbered under Deviations found)
 
@@ -261,4 +261,15 @@ edit a held file until the holder answers or the coordinator rules on a silent h
 
 ## Deviations found
 
-Numbers are asked for at the go. Until then each departure is named by its slug above.
+The coordinator's go ruled Q1 to Q10 as recommended and issued four numbers, one per departure above, in its order.
+
+- **D-9354** (o7-line-in-the-decision-procedure): the O7 line of spec §2.2 goes in the coordinator skill's
+  `references/decision-procedure.md`, pinned verbatim by `coordinator-skill.test.ts`, not in `SKILL.md`, whose contract
+  sits 12 bytes inside its restore budget. No clause moves.
+- **D-9355** (none-is-not-a-class-member): `none` is a stated word beside `OVERLORD_CLASS_MAP` (`STATED_NONE`), not a
+  row of it, so `OverlordClass`, `CLASS_COVERS` and the decider's member vocabulary are unchanged; `classMembersOf` is the
+  one reader that maps a stored word onto members.
+- **D-9356** (none-on-decide-items-only): a stated `none` is accepted only on a `decide` item, whose options `pick-option`
+  picks from, until PR 12 adds `set-lane`; on any other subject it is refused `effect-mismatch`.
+- **D-9357** (pick-option-needs-none): beside the spec's one-way guard, `pick-option` with any class but `none`, or with
+  no class, is refused `effect-mismatch`.
