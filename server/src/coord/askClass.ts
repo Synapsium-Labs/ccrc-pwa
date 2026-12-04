@@ -4,11 +4,11 @@
 // stated class through `readStatedClass` and turn it into the word to store through `classToStore`; the server's own items take
 // theirs from `SERVER_ITEM_CLASS`; the waiting view reads `askClassOf` and `classMixOf`. The server never judges whether a
 // class is right; it requires one (§4.3, Figure 4).
-import type { AnswerMarkView } from '../../../shared/answerMarks.js';
+import type { AnswerMarkView, AnswerMarksView } from '../../../shared/answerMarks.js';
 import { ITEM_TEXT_MAX, type ItemAction, type ItemKind } from '../../../shared/ledgers.js';
 import {
   ASK_CLASS_UNCHECKED, ASK_CLASS_UNCLASSED, NOT_AN_ASK_CODES, STATED_CLASSES, isNotAnAskCode, isStatedClass, notAnAskText,
-  type ShownClass, type StatedClass, type StoredClass,
+  type ClassMixCount, type ShownClass, type StatedClass, type StoredClass,
 } from '../../../shared/overlord.js';
 import type { AskClassRefusal } from '../../../shared/refusal.js';
 
@@ -105,28 +105,27 @@ export function serverItemClass(action: ItemAction): StatedClass | null {
   return c === 'raiser-states' ? null : c;
 }
 
-/** How an ask reached the operator and the class its parent stored, read from the ask list's row. */
-export interface AskClassFacts { readonly how: 'declined' | 'lapsed' | 'released-at-mint' | 'answered'; readonly releaseClass: StoredClass | null }
+/** How an ask reached the operator and the class its parent stored (read through `readStoredClass`), from the ask list's row. */
+export interface AskClassFacts {
+  readonly how: 'declined' | 'lapsed' | 'released-at-mint' | 'answered'; readonly releaseClass: StoredClass | 'unknown' | null;
+}
 
 /** The class word an ask shows (§4.3): the class its parent stored when it released it; else `unchecked` for an ask nobody
  *  checked (its window lapsed, or it was minted released, D-9319, or it was answered after either); and null, no label, for an
  *  ask its parent declined before migration 158. */
-export function askClassOf(row: AskClassFacts): ShownClass | null {
+export function askClassOf(row: AskClassFacts): ShownClass | 'unknown' | null {
   if (row.releaseClass !== null) return row.releaseClass;
   return row.how === 'declined' ? null : ASK_CLASS_UNCHECKED;
 }
 
-/** One class word's counts on the waiting view: the rows shown, how many carry a marked `could-answer`, and how many whose mark
- *  could not be read (counted apart, never as marked). */
-export interface ClassMixCount { readonly shown: number; readonly couldAnswer: number; readonly unmeasured: number }
-type MixRow = { readonly answerMarks?: { readonly couldAnswer: AnswerMarkView } };
+type MixRow = { readonly answerMarks?: AnswerMarksView };
 
 /** The counts by class over the rows the operator was shown (§4.3, D-9322): items by their `operatorClass`, asks by their
  *  `askClass`. A row with no class word (an item from before migration 158, a declined ask from before it) is left out. A mark
  *  grants nothing and decides nothing; it is only counted. */
 export function classMixOf(
-  items: readonly (MixRow & { readonly operatorClass?: StoredClass | null })[],
-  asks: readonly (MixRow & { readonly askClass?: ShownClass | null })[],
+  items: readonly (MixRow & { readonly operatorClass?: string | null })[],
+  asks: readonly (MixRow & { readonly askClass?: string | null })[],
 ): Record<string, ClassMixCount> {
   const out: Record<string, { shown: number; couldAnswer: number; unmeasured: number }> = {};
   const add = (cls: string | null | undefined, mark: AnswerMarkView | undefined): void => {

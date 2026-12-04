@@ -436,6 +436,15 @@ export type DocCommentRefusal = keyof typeof DOC_COMMENT_REFUSALS;
 export const FRAMES_READ_REFUSALS = { 'bad-build': 400, 'bad-frame': 400, 'no-text': 404, 'unreadable': 503 } as const;
 export type FramesReadRefusal = keyof typeof FRAMES_READ_REFUSALS;
 
+/** The class an item raise and an ask release state (collaboration spec 2026-12-01 §4.5): a missing class while the
+ *  `ask-class` Shadow lanes row is live, a class outside the list, a not-an-ask code (with its own text in the detail), and
+ *  O8 or O7 without its proof. Decided by `server/src/coord/askClass.ts`. CHOSEN, not measured: 400 for each, a body the
+ *  coordinator can fix, as `bad-request`. */
+export const ASK_CLASS_REFUSALS = {
+  'class-required': 400, 'bad-class': 400, 'not-an-ask': 400, 'needs-reservation': 400, 'needs-reason': 400,
+} as const;
+export type AskClassRefusal = keyof typeof ASK_CLASS_REFUSALS;
+
 /** The Flows doors' own word (Flows wave 2, D-9211): `DELETE /api/flows/:id` on a flow a programme pins, refused with
  *  "pinned by N programmes" and nothing deleted. CHOSEN, not measured: 409, a state that exists and is not this caller's to
  *  change. Its own word, not `conflict`, which the same doors answer for a document that breaks the flow rules. */
@@ -490,6 +499,8 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
   | TestboxAdminRouteRefusal
   // The box frames read (Desktop polish wave 187): its four words, each with its status in `FRAMES_READ_REFUSALS`.
   | FramesReadRefusal
+  // The class on an item raise and an ask release (collaboration spec §4.5): five words, with their status in `ASK_CLASS_REFUSALS`.
+  | AskClassRefusal
   // The Flows doors (Flows wave 2, D-9211): their one word of their own, with its status in `FLOW_DOOR_REFUSALS`.
   | FlowDoorRefusal
   // The Linear proxy's routes (#1444, spec §6.8): their fourteen words of their own.
@@ -863,6 +874,7 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   // Programme work map WM1 (D-8727): evidence that does not verify is a refusal of a state that exists.
   'evidence-unverified': 409,
   ...FRAMES_READ_REFUSALS,
+  ...ASK_CLASS_REFUSALS,
   ...FLOW_DOOR_REFUSALS,
 };
 

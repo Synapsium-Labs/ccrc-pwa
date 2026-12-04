@@ -80,4 +80,10 @@ export const ASK_MARK_HOW_MAP: Record<AskMarkHow, true> = { declined: true, laps
 export interface AskMarkRow {
   id: number; childId: string; program: string | null; question: string; how: AskMarkHow; reason: string | null;
   at: number; live: boolean | 'unmeasured'; answerMarks: BothMarksView;
+  /** The class it shows (the ask list, collaboration spec 2026-12-01 §4.3): the class its parent released it with, `unchecked`
+   *  when nobody checked it (its window lapsed, or it was minted released), `unknown` for a stored word this build cannot read.
+   *  ABSENT for an ask its parent declined before the class column, and from a server before it: the console draws no label.
+   *  A word of `shared/overlord.ts`'s `ShownClass` or `unknown`, typed as a string because this file imports nothing; its
+   *  readers go through `overlord.ts#readShownClass`. */
+  askClass?: string;
 }

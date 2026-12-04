@@ -5257,6 +5257,29 @@ export const MIGRATIONS: readonly string[] = [
     updatedAt INTEGER NOT NULL
   );
   `,
+
+  // ── 156: user_version 155 -> 156 ──────────────────────────────────────────
+  // The closed list of what is and is not an ask (collaboration spec 2026-12-01 §4; plan
+  // `docs/superpowers/plans/2026-12-04-overlord-collab-ask-list.md`, Task 3): the class an item was raised with
+  // (`operator_items.operatorClass`, one writer: `ledgersStore.ts#raiseItemInTx`) and the class an ask was released with
+  // (`asks.releaseClass`, one writer: `CoordStore.declineAsk`), each with its proof beside it, O7's `notInferable` or O8's
+  // `reservedBy` (D-9314). A stated class O1 to O8, or `unclassed` for one raised or released in shadow with none (D-9318);
+  // NULL is a row from before this entry. No CHECK on any of the four: the delegated rulings' PR 2 adds the word `none`, and a
+  // word a newer build writes must not stop an older build opening the file. And the Shadow lanes card's `ask-class` row,
+  // seeded `shadow`, `INSERT OR IGNORE` on 152's precedent. FOUR NULLABLE COLUMNS and ONE ROW: an older build opening a file at
+  // this entry's version takes `db.ts` rule 3 and boots; its reads name their own columns, and it reads the row as a lane it
+  // does not know. The slot is POSITIONAL: 158 was its planning position after runs 4865's and 4875's entries, never a
+  // reservation (the coordinator's go, call 3270). Whoever lands later merges main and renumbers this entry, its comment, the
+  // counts and both rewind fixtures by position, on the actual landing base; RE-MEASURE (it must print 155 before this entry
+  // is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE operator_items ADD COLUMN operatorClass TEXT;
+  ALTER TABLE operator_items ADD COLUMN classProof TEXT;
+  ALTER TABLE asks ADD COLUMN releaseClass TEXT;
+  ALTER TABLE asks ADD COLUMN releaseClassProof TEXT;
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('ask-class', 'shadow', 0);
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a

@@ -253,6 +253,9 @@ function raiseDegraded(deps: RenewalActsDeps, t: ActTarget, a: Extract<RenewalAc
     why: `The renewal of ${t.sessionId} did not complete (${a.why}). ${itemStandsWords(a.about)}`,
     how: ['Open the session and check that it is working.', 'Nothing else is needed while it works: its next hard trigger renews it again.'],
     options: null, neededBy: 'soon', soonLabel: 'renewal', secretSlot: null,
+    // The ask list (collaboration spec §4.3, D-9315): an item with no action names its class; whether the session works is a
+    // fact only the operator can check.
+    operatorClass: 'O5',
   }, now, 'ccrc');
   deps.memo?.add(raisedKey);
   r.raised += 1;

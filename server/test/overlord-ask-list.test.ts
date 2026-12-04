@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ASK_CLASS_UNCHECKED, ASK_CLASS_UNCLASSED, CLASS_COVERS, NOT_AN_ASK_CODES, OVERLORD_CLASSES, STATED_CLASSES,
-  isNotAnAskCode, isStatedClass, notAnAskText, overlordClassText,
+  isNotAnAskCode, isStatedClass, notAnAskText, overlordClassText, readStoredClass,
 } from '../../shared/overlord.js';
 
 describe('the O classes (§4.2)', () => {
@@ -42,6 +42,16 @@ describe('the not-an-ask cases (§4.2)', () => {
   it('isNotAnAskCode takes the eight and refuses an O class and other words', () => {
     for (const n of NOT_AN_ASK_CODES) expect(isNotAnAskCode(n), n).toBe(true);
     for (const v of ['O1', 'N9', 'n4', 'unknown', '', 4, null]) expect(isNotAnAskCode(v), String(v)).toBe(false);
+  });
+});
+
+describe('readStoredClass, the one reader of a stored class column', () => {
+  it('NULL is null, a stated class or unclassed is itself, any other text is unknown', () => {
+    expect(readStoredClass(null)).toBe(null);
+    expect(readStoredClass('O3')).toBe('O3');
+    expect(readStoredClass('O8')).toBe('O8');
+    expect(readStoredClass('unclassed')).toBe('unclassed');
+    for (const v of ['none', 'unchecked', 'unknown', 'O9', 7]) expect(readStoredClass(v), String(v)).toBe('unknown');
   });
 });
 

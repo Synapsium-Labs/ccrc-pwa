@@ -527,6 +527,90 @@ describe('POST /api/questions/ask-<n>/release (the parent\'s decline)', () => {
     expect(msg).toContain(CHILD);
     warn.mockRestore();
   });
+
+  // The ask list (collaboration spec 2026-12-01 §4.3 to §4.5; plan 2026-12-04-overlord-collab-ask-list.md Task 6): the parent
+  // names the class it releases an ask with; a refusal is decided before the decline's CAS, so the row stays held and the hold
+  // stays in place for the parent to try again or for the window to lapse.
+  describe('the class a release names (the ask list, Task 6)', () => {
+    const P = { fromId: PARENT, fromUuid: PARENT_UUID };
+    const stillHeld = (s: Awaited<ReturnType<typeof setup>>): void => {
+      expect(okAsk(s.coord.askById(s.id))!.state).toBe('held');
+      expect(okAsk(s.coord.askById(s.id))!.releaseClass).toBeNull();
+      expect(heldMap(s.w).has(CHILD)).toBe(true);
+      expect(s.sent).toEqual([]);
+    };
+    const classOf = (s: Awaited<ReturnType<typeof setup>>) => {
+      const a = okAsk(s.coord.askById(s.id))!;
+      return { state: a.state, releaseClass: a.releaseClass, releaseClassProof: a.releaseClassProof };
+    };
+
+    it('R3: an N code is refused not-an-ask with its own text, and the ask stays held', async () => {
+      const s = await setup(Date.now());
+      const res = await release(s.id, { ...P, class: 'N4' });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ ok: false, error: 'not-an-ask' });
+      expect(String(res.json().detail)).toMatch(/^N4: /);
+      stillHeld(s);
+    });
+
+    it('R4: O8 with no reservedBy is refused needs-reservation, and the ask stays held', async () => {
+      const s = await setup(Date.now());
+      const res = await release(s.id, { ...P, class: 'O8' });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ ok: false, error: 'needs-reservation' });
+      stillHeld(s);
+    });
+
+    it('with ask-class live, no class is refused class-required, and the ask stays held for its window to lapse', async () => {
+      const s = await setup(Date.now());
+      s.coord.setLaneArm('ask-class', 'live', 1);
+      const res = await release(s.id, P);
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ ok: false, error: 'class-required' });
+      stillHeld(s);
+    });
+
+    it('in shadow (the seed), no class declines the ask and stores unclassed', async () => {
+      const s = await setup(Date.now());
+      expect((await release(s.id, P)).statusCode).toBe(200);
+      expect(classOf(s)).toEqual({ state: 'declined', releaseClass: 'unclassed', releaseClassProof: null });
+      expect(s.sent.filter((p) => p.tag === `ask-${CHILD}`)).toHaveLength(1);
+    });
+
+    it('a stated class is stored with the decline, live or shadow, with O7\'s proof trimmed', async () => {
+      const a = await setup(Date.now());
+      expect((await release(a.id, { ...P, class: 'O2' })).statusCode).toBe(200);
+      expect(classOf(a)).toEqual({ state: 'declined', releaseClass: 'O2', releaseClassProof: null });
+      await app!.close();
+      app = undefined;
+      const b = await setup(Date.now());
+      b.coord.setLaneArm('ask-class', 'live', 1);
+      expect((await release(b.id, { ...P, class: 'O7', notInferable: '  read the plan; both fit  ' })).statusCode).toBe(200);
+      expect(classOf(b)).toEqual({ state: 'declined', releaseClass: 'O7', releaseClassProof: 'read the plan; both fit' });
+    });
+
+    it('a class off the list is bad-class, and a proof on the wrong class bad-request; the ask stays held', async () => {
+      const s = await setup(Date.now());
+      const off = await release(s.id, { ...P, class: 'O9' });
+      expect(off.statusCode).toBe(400);
+      expect(off.json()).toMatchObject({ ok: false, error: 'bad-class' });
+      const wrong = await release(s.id, { ...P, class: 'O2', reservedBy: 'x' });
+      expect(wrong.statusCode).toBe(400);
+      expect(wrong.json()).toMatchObject({ ok: false, error: 'bad-request' });
+      stillHeld(s);
+    });
+
+    it('R6: a permission prompt\'s release refuses a class field (D-9320), before it reads the row', async () => {
+      const s = await setup(Date.now());
+      for (const extra of [{ class: 'O1' }, { notInferable: 'x' }, { reservedBy: 'x' }]) {
+        const res = await app!.inject({ method: 'POST', url: '/api/questions/approval-1/release', headers: TOK,
+          payload: { kind: 'approval', ...P, ...extra } });
+        expect(res.statusCode, JSON.stringify(extra)).toBe(400);
+        expect(res.json()).toMatchObject({ ok: false, error: 'bad-request' });
+      }
+      stillHeld(s);
+    });
+  });
 });
 
 /**

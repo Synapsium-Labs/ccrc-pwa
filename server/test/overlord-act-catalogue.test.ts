@@ -47,7 +47,7 @@ const lineOf = (r: R): Line => [r.classes, r.answer, r.carrier, r.mayCarry, r.re
 describe('the catalogue\'s words', () => {
   it('every list holds exactly its words, in order', () => {
     expect(cat.RUNG_CELL_WORDS).toEqual(['allow', 'refuse', 'proposal', 'armed', 'by-grant']);
-    expect(cat.OVERLORD_CLASSES).toEqual(['O1', 'O2', 'O3', 'O4', 'O5', 'O6', 'unknown']);
+    expect(cat.OVERLORD_CLASSES).toEqual(['O1', 'O2', 'O3', 'O4', 'O5', 'O6', 'O7', 'O8', 'unknown']);
     expect(cat.REVERSIBILITIES).toEqual(['n/a', 'reversible', 'compensable', 'irreversible']);
     expect(cat.COVER_KINDS).toEqual(['grant', 'command', 'operator-request', 'stated-entry']);
     expect(cat.COMPENSATORS).toEqual(['correction-mail', 'new-request', 'end-programme', 'operator-relink']);
@@ -85,7 +85,7 @@ describe('the rows are Table 4', () => {
   });
   it('CLASS_COVERS is Table 4b', () => {
     expect(cat.CLASS_COVERS).toEqual({
-      O1: [], O2: [], O3: ['grant', 'command', 'operator-request'], O4: [], O5: ['stated-entry'], O6: [], unknown: [],
+      O1: [], O2: [], O3: ['grant', 'command', 'operator-request'], O4: [], O5: ['stated-entry'], O6: [], O7: [], O8: [], unknown: [],
     });
   });
   it('each compensator names its door', () => {

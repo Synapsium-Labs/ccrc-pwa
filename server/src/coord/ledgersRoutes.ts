@@ -38,7 +38,8 @@ import {
   type CoordinatorPresence, type GoalsRead, type ItemAction, type ItemKind, type ItemView, type LaneArmItemAction, type NeededBy, type SecretRemoveAnswer,
   type StoredSecret, type StoredSecretsAnswer, type WaitingView,
 } from '../../../shared/ledgers.js';
-import { LANE_ARM_LANES, isLaneArmChoice, isLaneArmLane, type LaneArmChoice, type LaneArmLane } from '../../../shared/lane-arm.js';
+import { ASK_CLASS_LANE, LANE_ARM_LANES, isLaneArmChoice, isLaneArmLane, type LaneArmChoice, type LaneArmLane } from '../../../shared/lane-arm.js';
+import { classMixOf, classToStore, readStatedClass } from './askClass.js';
 import type { CoordStore, ItemEventRow, ItemRow } from './store.js';
 import { operatorWasShown } from './ledgersStore.js';
 import { laneArmRowViewOf } from './laneArm.js';
@@ -134,6 +135,9 @@ export function itemViewOf(row: ItemRow, events: readonly ItemEventRow[], stale:
         : secret.setAt === null ? { at: null, tail: '' }
           : { at: secret.setAt, tail: secret.tail, masked: secret.masked, ...(secret.why === undefined ? {} : { why: secret.why }) },
     history: events.map((e) => ({ at: e.at, act: e.act, note: e.note, actor: e.actor })),
+    // The ask list (collaboration spec §4.3): the stored class and its proof, copied; absent on an item from before the column.
+    ...(row.operatorClass === null ? {} : { operatorClass: row.operatorClass }),
+    ...(row.classProof === null ? {} : { classProof: row.classProof }),
   };
 }
 
@@ -194,13 +198,19 @@ export function waitingViewOf(
   const programmes = [...new Set([...open.map((i) => i.program), ...cleared.map((i) => i.program), ...coord.pinnedProgrammes()])].sort();
   // One read of every listed item's marks; a failed read gives each markable item `unmeasured` and never blocks the list.
   const marks = coord.answerMarksOf('item', [...open, ...cleared].map((r) => r.id));
+  const items = open.map((r) => viewOfItem(coord, r, now, presenceOf, secretOf, marks));
+  const clearedViews = cleared.map((r) => viewOfItem(coord, r, now, presenceOf, secretOf, marks));
+  const asks = asksViewOf(coord, now, liveAsk);
   return {
-    items: open.map((r) => viewOfItem(coord, r, now, presenceOf, secretOf, marks)),
-    cleared: cleared.map((r) => viewOfItem(coord, r, now, presenceOf, secretOf, marks)),
+    items,
+    cleared: clearedViews,
     goals: programmes.map((p) => coord.goalsFor(p)),
     ...callLists,
-    ...asksViewOf(coord, now, liveAsk),
+    ...asks,
     ...parkedApprovalsView(coord, now),
+    // The ask list's counts by class (D-9322): absent when the asks could not be read, so the console never reads a failed read
+    // as zero; a failed mark read counts its rows `unmeasured`, never marked.
+    ...(asks.asks === undefined ? {} : { classMix: classMixOf([...items, ...clearedViews], [...asks.asks, ...(asks.asksCleared ?? [])]) }),
   };
 }
 
@@ -386,10 +396,17 @@ export function registerLedgerCoordinatorRoutes(app: FastifyInstance, deps: Ledg
     if (who === null) return bad(reply, 'byId and byUuid are required strings');
     const parsed = parseRaise(body as Body);
     if (!parsed.ok) return bad(reply, parsed.detail);
+    // The class (the ask list, collaboration spec 2026-12-01 §4.3): `operatorClass` with O7's `notInferable` or O8's
+    // `reservedBy`, read by the one decider the release door reads too; a wrong class, an N code (D-9316) or a missing proof is
+    // refused here, before any write, in shadow as in live. A `secret` item is O4 by its kind (D-9317).
+    const b = body as Body;
+    const stated = readStatedClass({ cls: b['operatorClass'], notInferable: b['notInferable'], reservedBy: b['reservedBy'] }, parsed.v.kind);
+    if (!stated.ok) return refuseRoute(reply, stated.why, { detail: stated.detail });
     // A link to a document is its repository path, which the console opens in the Docs reader (desktop-polish PL10, D-7952;
     // spec D28): an artifact page or an outside document server in any field the operator reads is refused before any write.
     const outside = outsideDocLink([parsed.v.title, parsed.v.why, ...parsed.v.how, ...(parsed.v.options ?? []),
-      ...(parsed.v.recommendedWhy === null ? [] : [parsed.v.recommendedWhy]), ...(parsed.v.soonLabel === null ? [] : [parsed.v.soonLabel])]);
+      ...(parsed.v.recommendedWhy === null ? [] : [parsed.v.recommendedWhy]), ...(parsed.v.soonLabel === null ? [] : [parsed.v.soonLabel]),
+      ...(stated.stated === null || stated.stated.proof === null ? [] : [stated.stated.proof])]);
     if (outside !== null) return refuseOutsideDocLink(reply, outside);
     if (!(await deps.requireAttribution(reply, who.byId, who.byUuid, 'byUuid', 'itemRaise'))) return;
     if (!owns(coord, reply, who.byId, who.byUuid, slug)) return;
@@ -416,8 +433,15 @@ export function registerLedgerCoordinatorRoutes(app: FastifyInstance, deps: Ledg
       }
       action = laneArmItemAction(laneArm.lane, laneArm.target);
     }
+    // The class to store: none stated is `class-required` while the `ask-class` row is live, and `unclassed` while it is shadow
+    // (§4.5, D-9318). No await from this read to the raise.
+    const store = classToStore(stated.stated, laneArmRowViewOf(ASK_CLASS_LANE, coord.laneArmSetting(ASK_CLASS_LANE)).live);
+    if (!store.ok) return refuseRoute(reply, store.why, { detail: store.detail });
     const now = deps.now();
-    const input = { program: slug, raisedBy: who.byId, ...fields, ...(action === null ? {} : { action }) };
+    const input = {
+      program: slug, raisedBy: who.byId, ...fields, ...(action === null ? {} : { action }),
+      operatorClass: store.cls, classProof: store.proof,
+    };
     const { id, row } = deps.outbox === undefined ? { id: coord.raiseItem(input, now), row: null }
       : coord.raiseItemReached(input, now, 'coordinator', itemBoundOf(deps.outbox.deps, fields, 'reach'));
     if (v.neededBy === 'blocking') {

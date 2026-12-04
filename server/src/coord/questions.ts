@@ -36,7 +36,7 @@
 import { createHash } from 'node:crypto';
 import { APPROVAL_HOOK_WAIT_S, APPROVAL_INPUT_RETENTION_DAYS, APPROVAL_STATES, ASK_OPERATOR_PRINCIPAL, approvalDigestBytes, canonicalJson, isAskState, type ApprovalMintReleaseReason, type ApprovalRulingRecord, type ApprovalState, type AskMintReleaseReason, type AskState, type Dialog, type HookAsk, type HookAskQuestion, TERMINAL_RUN_STATES } from '../../../shared/api.js';
 import { type ApprovalParkWord, type ApprovalRulingAuthority, type ParkedApprovalView } from '../../../shared/approval-park.js';
-import { APPROVAL_PARK_LANE, laneArmGate, type LaneArmLane } from '../../../shared/lane-arm.js';
+import { APPROVAL_PARK_LANE, ASK_CLASS_LANE, laneArmGate, type LaneArmLane } from '../../../shared/lane-arm.js';
 import type { WaitingView } from '../../../shared/ledgers.js';
 import { REFUSAL_STATUS, type RouteRefusal } from '../../../shared/refusal.js';
 import { buildTrustOf, buildUntrustedSentence, type BuildUntrustedReason, type ClaudeBuildRecord } from '../../../shared/claudeBuildTrust.js';
@@ -74,6 +74,7 @@ import { approvalNudgeSubject, approvalParkRuledSubject, askNudgeSubject } from 
 import { queueSystemMail } from './rundefsTx.js';
 import type { ApprovalRow, AskReadResult, AskRow, AskTakeResult, CoordStore } from './store.js';
 import { UNTRUSTED_CAP_BYTES, untrustedBlock } from './untrusted.js';
+import { classToStore, readStatedClass, type ClassFields } from './askClass.js';
 
 // ── the aggregate ────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -408,8 +409,9 @@ function renderAskBrief(
     `reasoning, which you cannot see.\n\n` +
     `Answer with the index of the option you rule for ("$API", $id and $uuid are the ccrc-coordinator skill's):\n` +
     answers +
-    `\nDecline (not yours to rule — fires the operator's own notification at once, and is final):\n` +
-    `"$API" asks release ${askId} --json - <<JSON\n{${who}}\nJSON\n\n` +
+    `\nDecline (not yours to rule — fires the operator's own notification at once, and is final), naming its class, ` +
+    `O1 to O8 (shared/overlord.ts; O7 adds "notInferable", O8 "reservedBy"). An N case is yours to rule and is never released:\n` +
+    `"$API" asks release ${askId} --json - <<JSON\n{${who},"class":"O<n>"}\nJSON\n\n` +
     `Run the ccrc-coordinator skill.`;
 }
 
@@ -538,7 +540,13 @@ export type ClaimantRule =
   | { readonly kind: 'approval'; readonly id: number; readonly fromId: string; readonly verdict: 'allow' | 'deny'; readonly reason: string };
 
 /** The claimant's hand-over, once a door's front ladder has passed. */
-export interface ClaimantRelease { readonly kind: 'ask' | 'approval'; readonly id: number; readonly fromId: string }
+export interface ClaimantRelease {
+  readonly kind: 'ask' | 'approval'; readonly id: number; readonly fromId: string;
+  /** The ask arm's class fields, as the route read them off the body (`class`, `notInferable`, `reservedBy`); the approval arm
+   *  carries none (D-9320). Absent is no class stated. */
+  readonly cls?: ClassFields;
+}
+const NO_CLASS: ClassFields = { cls: undefined, notInferable: undefined, reservedBy: undefined };
 
 /** The operator's ruling on a parked approval (approvals PR 3, §3.3.2, F3-a), once the approval arm's front ladder (the
  *  session gate, the account gate's step-up, the body) has passed. `by` is the operator principal, as a pane answer's is
@@ -2186,13 +2194,23 @@ export function createQuestions(deps: QuestionsDeps, rules?: QuestionRules): Que
       if (ask.parentId !== q.fromId) {
         return refused('not-parent', { detail: 'only this child\'s derived parent may decline its question' });
       }
+      // The class (the ask list, collaboration spec 2026-12-01 §4.3): read by the decider the item door reads, and decided
+      // before the decline's CAS, so a refusal leaves the row held and the hold in place: a wrong class, an N code (with its own
+      // text) or a missing proof is refused in shadow too; none stated is `class-required` while the `ask-class` row is live
+      // (the ask then waits out its window and reaches the operator unchecked), and `unclassed` while it is shadow (D-9318).
+      const stated = readStatedClass(q.cls ?? NO_CLASS, 'ask');
+      if (!stated.ok) return refused(stated.why, { detail: stated.detail });
+      const cls = classToStore(stated.stated, laneArmRowViewOf(ASK_CLASS_LANE, coord.laneArmSetting(ASK_CLASS_LANE)).live);
+      if (!cls.ok) return refused(cls.why, { detail: cls.detail });
+      const releaseClass = { cls: cls.cls, proof: cls.proof };
       // The push outbox (Overlord W1): the hold is read before the decline and dropped only after its CAS wins
       // (slug handover-reads-before-it-deletes); the decline, the reach stamp and the bound row are one transaction.
       const outbox = rules?.outbox;
       const ev = askEntry(ask.childId, 'held')?.[1].ev ?? null;
       let moved: BoundRowRef | boolean;
       try {
-        moved = outbox === undefined ? coord.declineAsk(q.id, Date.now()) : coord.declineAsk(q.id, Date.now(), outbox.prepare(ev));
+        moved = outbox === undefined ? coord.declineAsk(q.id, Date.now(), undefined, releaseClass)
+          : coord.declineAsk(q.id, Date.now(), outbox.prepare(ev), releaseClass);
       } catch (err) {
         return refused('internal', { detail: `the decline was not written (${err instanceof Error ? err.message : String(err)})` });
       }

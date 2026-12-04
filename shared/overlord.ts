@@ -82,6 +82,22 @@ export const ASK_CLASS_UNCHECKED = 'unchecked';
 export type StoredClass = StatedClass | typeof ASK_CLASS_UNCLASSED;
 /** A class word the console shows on a row: a stored one, or `unchecked`. */
 export type ShownClass = StoredClass | typeof ASK_CLASS_UNCHECKED;
+/** A stored class column, read: NULL (a row from before the column) is null; a stated class or `unclassed` is itself; any
+ *  other text (a newer build's word, read after a rollback) is `unknown`, a class this build does not know, never folded into
+ *  null, which would read as "before the column". */
+export function readStoredClass(v: unknown): StoredClass | 'unknown' | null {
+  if (v === null || v === undefined) return null;
+  return isStatedClass(v) || v === ASK_CLASS_UNCLASSED ? v : 'unknown';
+}
+/** A class word off the wire, the one reader the console uses for every row: a stored word or `unchecked` is itself, absent or
+ *  NULL is null (no label), and any other text is `unknown`. */
+export function readShownClass(v: unknown): ShownClass | 'unknown' | null {
+  if (v === ASK_CLASS_UNCHECKED) return v;
+  return readStoredClass(v);
+}
+/** One class word's counts on the waiting view (D-9322): the rows shown, how many carry a marked `could-answer`, and how many
+ *  whose mark could not be read (counted apart, never as marked). */
+export interface ClassMixCount { readonly shown: number; readonly couldAnswer: number; readonly unmeasured: number }
 
 /** §10.1's words. `n/a` is a read's. */
 const REVERSIBILITY_MAP = {

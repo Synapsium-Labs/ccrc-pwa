@@ -103,17 +103,21 @@ export const markedDocText = (text: string): UntrustedText => untrusted('documen
 
 const itemText = (t: string): UntrustedText => untrusted('item-text', t);
 const itemTextOrNull = (t: string | null): UntrustedText | null => (t === null ? null : itemText(t));
-/** The item door's view: the console's item view with its title, why, steps, options, recommendation, soon label, answer, note
- *  and history notes marked; every other field as the console's view holds it (ids, numbers, words, flags, the slot name the
- *  raise holds to a lower-case slug, and the secret's metadata, whose tail is the designed four characters, review 4837 L1-3). */
+/** The item door's view: the console's item view with its title, why, steps, options, recommendation, soon label, answer, note,
+ *  history notes and class proof marked; every other field as the console's view holds it (ids, numbers, words, flags, the
+ *  class word, the slot name the raise holds to a lower-case slug, and the secret's metadata, whose tail is the designed four
+ *  characters, review 4837 L1-3). */
 export function markedItem(v: ItemView): OverlordItemView {
+  const { classProof, ...rest } = v;
   return {
-    ...v,
+    ...rest,
     title: untrusted('item-title', v.title), why: itemText(v.why), how: v.how.map(itemText),
     options: v.options === null ? null : v.options.map(itemText), recommendedWhy: itemTextOrNull(v.recommendedWhy),
     soonLabel: itemTextOrNull(v.soonLabel),
     answer: itemTextOrNull(v.answer), note: itemTextOrNull(v.note),
     history: v.history.map((h) => ({ ...h, note: itemTextOrNull(h.note) })),
+    // The ask list (D-9314): O7's or O8's proof is the coordinator's text.
+    ...(classProof === undefined ? {} : { classProof: itemText(classProof) }),
   };
 }
 
