@@ -4,13 +4,13 @@
 // (`namePoolAskLane.ts`, L4) asks `namePoolAskVerdict` per character; the face door asks `namePoolServed`.
 //
 // THE PRIVATE-NAME CHECK FAILS CLOSED (section 4.2): the built-in names always, and the uploaded list once one exists, read in
-// four readings (`poolNameReadings`). A list that cannot be read, or a matcher that throws, stores no name of the batch at
+// each window of the name's words read on its own (`poolNameWindows`). A list that cannot be read, or a matcher that throws, stores no name of the batch at
 // all; the batch still closes its ask and spends the hour, and the reason is a server word on the ask's record. The same
 // shape as the decision model's hosted screen (`decisionModel.ts#decisionEgressOf`), with the built-in names added.
 import { isCharacter, type Character } from '../../../shared/face.js';
 import { listNames } from '../../../shared/faceNames.js';
 import {
-  NAME_POOL_ASK_BOUND_MS, NAME_POOL_BATCH, NAME_POOL_FLOOR, NAME_POOL_HOUR_MS, poolNameKey, poolNameReadings, poolNameShape,
+  NAME_POOL_ASK_BOUND_MS, NAME_POOL_BATCH, NAME_POOL_FLOOR, NAME_POOL_HOUR_MS, poolNameKey, poolNameShape, poolNameWindows,
   type NamePoolWhy, type PoolNameView,
 } from '../../../shared/namePool.js';
 import type { Rung } from '../../../shared/overlord-ladder.js';
@@ -26,15 +26,15 @@ export type PoolListRead =
   | { readonly state: 'unreadable' }
   | { readonly state: 'list'; readonly list: NameList; readonly generation: number };
 
-/** What the check answers for one name's readings. */
+/** What the check answers for one name's texts. */
 export type PoolNameCheck = 'clear' | 'hit' | NamePoolWhy;
 
-/** The private-name check of one written name (section 4.2): every reading against the built-in names and, for a `list`, the
- *  uploaded list. An unreadable list answers `list-unreadable`; a matcher that throws, `check-threw`. */
-export function poolNameCheck(readings: readonly string[], list: PoolListRead, builtIn: BuiltInNames): PoolNameCheck {
+/** The private-name check of one written name (section 4.2): every text (`poolNameWindows`) against the built-in names and, for
+ *  a `list`, the uploaded list. An unreadable list answers `list-unreadable`; a matcher that throws, `check-threw`. */
+export function poolNameCheck(texts: readonly string[], list: PoolListRead, builtIn: BuiltInNames): PoolNameCheck {
   if (list.state === 'unreadable') return 'list-unreadable';
   try {
-    for (const text of readings) {
+    for (const text of texts) {
       if (hitsIn(text, '', builtIn).length > 0) return 'hit';
       if (list.state === 'list' && privateNameHits(text, list.list).length > 0) return 'hit';
     }
@@ -98,7 +98,7 @@ export type NamePoolArrival =
  *  hour). A list that cannot be read then stores nothing and records `list-unreadable`, whether or not any name would have
  *  reached the check (review 4890 F4). Else it decides each name in order: its shape (`poolNameShape`), the duplicate check (a
  *  key the pool has held, used or not; one of the character's list names; one earlier in the batch), then the private-name
- *  check on its four readings. */
+ *  check on each window of its words (`poolNameWindows`). */
 export function namePoolArrival(batch: NamePoolBody & { kind: 'batch' }, facts: NamePoolArrivalFacts): NamePoolArrival {
   const ask = facts.ask;
   if (ask === null || ask.askId !== batch.askId || ask.endedAt !== null || ask.character !== batch.character) {
@@ -121,7 +121,7 @@ export function namePoolArrival(batch: NamePoolBody & { kind: 'batch' }, facts: 
     const folded = poolNameKey(shaped.joined);
     if (taken.has(folded)) continue;
     taken.add(folded);
-    const check = poolNameCheck(poolNameReadings(shaped.joined), facts.list, facts.builtIn);
+    const check = poolNameCheck(poolNameWindows(shaped.joined), facts.list, facts.builtIn);
     if (check === 'list-unreadable' || check === 'check-threw') return answer([], check);
     if (check === 'hit') continue;
     rows.push({ name: shaped.name, title: shaped.title, joined: shaped.joined, folded });

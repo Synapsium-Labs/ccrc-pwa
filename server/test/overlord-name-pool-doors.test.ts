@@ -21,7 +21,7 @@ import { OperatorModelStore, type PrivacyIssuer } from '../src/operatorModel/sto
 import type { DesignationRead } from '../../shared/overlord-designation.js';
 import { ACT_COUNTER_HEADER, ACT_GENERATION_HEADER, ACT_KEY_HEADER, WITNESS_KEY_HEADER } from '../../shared/continuity-door.js';
 import { NAME_POOL_BATCH, NAME_POOL_THEME } from '../../shared/namePool.js';
-import { CANARY, PRIVATE_NAMES, entryOf } from '../../shared/private-names.mjs';
+import { CANARY, PRIVATE_NAMES, entriesOf, entryOf } from '../../shared/private-names.mjs';
 import { REFUSAL_STATUS } from '../../shared/refusal.js';
 import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 
@@ -265,15 +265,18 @@ describe('the name pool door', () => {
     expect(poolRows()).toBe(2);
   });
 
-  it('a private name never enters the pool through the door, a run of separators included (review 4890 F1)', async () => {
-    // A fixture list under a test key, carrying "Zz-Alpha" as an exact name, and the matcher's canary it requires.
+  it('a private name never enters the pool through the door, a run of separators and a run row included (review 4890 F1, 4898 F1)', async () => {
+    // A fixture list under a test key, carrying "Zz-Alpha" as an exact name, "Zz-Delta" as a run row built as the upload door
+    // builds one, and the matcher's canary it requires.
     const key = 'k'.repeat(32);
-    const list: PoolListRead = { state: 'list', list: { key, entries: [entryOf(CANARY, 'part', key), entryOf('Zz-Alpha', 'exact', key)] }, generation: 2 };
+    const entries = [entryOf(CANARY, 'part', key), entryOf('Zz-Alpha', 'exact', key), ...entriesOf('Zz-Delta', 'run', key)];
+    const list: PoolListRead = { state: 'list', list: { key, entries }, generation: 2 };
     const r = await rig({ list: () => list });
     const id = openAsk();
     const res = await send(r, batch(id, [{ name: 'Zz-Alpha', title: 'the Dread' }, { name: 'Zz--Alpha', title: 'the Dread' },
-      { name: 'Kel Zz', title: 'Alpha' }, { name: 'Skarvane', title: 'the Dread' }]));
-    expect(json(res)).toEqual({ ok: true, stored: 1, dropped: 3 });
+      { name: 'Kel Zz', title: 'Alpha' }, { name: 'Zz Delta', title: 'the Dread' }, { name: 'Kel', title: 'Zz--Delta' },
+      { name: 'Zz Delta', title: 'Kel' }, { name: 'Skarvane', title: 'the Dread' }]));
+    expect(json(res)).toEqual({ ok: true, stored: 1, dropped: 6 });
     expect(s.namePoolUnused('dark-lord').map((u) => u.joined)).toEqual(['Skarvane the Dread']);
   });
 

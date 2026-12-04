@@ -1,11 +1,11 @@
 // The name pool's vocabulary (delegated rulings design 2026-12-02 section 4.2; plan `2026-12-04-dr-name-pool.md` Task 2): the
-// narrower shape a written name must hold before it enters the pool, the join, the limit, the three readings of the private-name
-// check, and the duplicate key. Pure: no fixture home. Every code point that is not plain ASCII is written by its number (`cp`).
+// narrower shape a written name must hold before it enters the pool, the join, the limit, the word windows the private-name
+// check reads, and the duplicate key. Pure: no fixture home. Every code point that is not plain ASCII is written by its number (`cp`).
 import { describe, it, expect } from 'vitest';
 import { CHARACTERS } from '../../shared/face.js';
 import { NAME_LISTS, joinName } from '../../shared/faceNames.js';
 import {
-  NAME_POOL_ASK_BOUND_MS, NAME_POOL_BATCH, NAME_POOL_FLOOR, NAME_POOL_HOUR_MS, NAME_POOL_THEME, poolNameKey, poolNameReadings,
+  NAME_POOL_ASK_BOUND_MS, NAME_POOL_BATCH, NAME_POOL_FLOOR, NAME_POOL_HOUR_MS, NAME_POOL_THEME, poolNameKey, poolNameWindows,
   poolNameShape,
 } from '../../shared/namePool.js';
 
@@ -86,17 +86,25 @@ describe('poolNameShape: the parser, then Latin letters, spaces, hyphens and apo
   });
 });
 
-describe('poolNameReadings: the joined name, and each run of separators made one hyphen, removed, and made one space', () => {
-  it('reads "Zz Alpha", "Zz\'Alpha" and "Zz, Alpha" each four ways', () => {
-    expect(poolNameReadings('Zz Alpha')).toEqual(['Zz Alpha', 'Zz-Alpha', 'ZzAlpha', 'Zz Alpha']);
-    expect(poolNameReadings("Zz'Alpha")).toEqual(["Zz'Alpha", 'Zz-Alpha', 'ZzAlpha', 'Zz Alpha']);
-    expect(poolNameReadings('Zz, Alpha')).toEqual(['Zz, Alpha', 'Zz-Alpha', 'ZzAlpha', 'Zz Alpha']);
+describe('poolNameWindows: each window of the name\'s words, on its own, joined by a hyphen, a space and nothing', () => {
+  const TWO = ['Zz', 'Zz-Alpha', 'Zz Alpha', 'ZzAlpha', 'Alpha'];
+  it('reads "Zz Alpha", "Zz\'Alpha" and "Zz, Alpha" alike: each word alone, and the two joined three ways', () => {
+    for (const joined of ['Zz Alpha', "Zz'Alpha", 'Zz, Alpha', 'Zz-Alpha']) expect(poolNameWindows(joined), joined).toEqual(TWO);
   });
 
-  it('collapses a whole run of separators, hyphens included, so a doubled one reads as a single one (review 4890 F1)', () => {
-    expect(poolNameReadings('Zz--Alpha')).toEqual(['Zz--Alpha', 'Zz-Alpha', 'ZzAlpha', 'Zz Alpha']);
-    expect(poolNameReadings('Zz  Alpha')).toEqual(['Zz  Alpha', 'Zz-Alpha', 'ZzAlpha', 'Zz Alpha']);
-    expect(poolNameReadings("Kel Zz, - 'Alpha")).toEqual(["Kel Zz, - 'Alpha", 'Kel-Zz-Alpha', 'KelZzAlpha', 'Kel Zz Alpha']);
+  it('splits on any run of separators, hyphens included, so a doubled one reads as a single one (review 4890 F1)', () => {
+    for (const joined of ['Zz--Alpha', 'Zz  Alpha', "Zz, - 'Alpha"]) expect(poolNameWindows(joined), joined).toEqual(TWO);
+  });
+
+  it('reads every contiguous window, so a row beside a title on either side is read alone (review 4898 F1)', () => {
+    expect(poolNameWindows('Kel, Zz Alpha')).toEqual([
+      'Kel', 'Kel-Zz', 'Kel Zz', 'KelZz', 'Kel-Zz-Alpha', 'Kel Zz Alpha', 'KelZzAlpha',
+      'Zz', 'Zz-Alpha', 'Zz Alpha', 'ZzAlpha', 'Alpha',
+    ]);
+    // Four words: four windows of one word, read once, and six of two or more, read three ways.
+    const four = poolNameWindows('Zz Alpha the Great');
+    expect(four).toHaveLength(4 + 6 * 3);
+    expect(four).toEqual(expect.arrayContaining(['Zz-Alpha', 'Zz Alpha', 'ZzAlpha', 'Alpha the Great', 'Great']));
   });
 });
 

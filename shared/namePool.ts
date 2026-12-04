@@ -3,7 +3,7 @@
 //
 // The Overlord writes names ahead of time into a pool per character; the die rolls from it at once (`rollName`, pool first).
 // Every written name passes `poolNameShape` (the parser, then a narrower rule) before the server's duplicate and private-name
-// checks (`server/src/face/namePool.ts`, L1), which read it through `poolNameReadings` and `poolNameKey`.
+// checks (`server/src/face/namePool.ts`, L1), which read it through `poolNameWindows` and `poolNameKey`.
 import { parseCharacterName, type Character } from './face.js';
 import { joinName } from './faceNames.js';
 
@@ -109,14 +109,27 @@ export function poolNameShape(rawName: unknown, rawTitle: unknown): PoolNameShap
 }
 
 /** A run of the separators a pool name may hold: spaces, apostrophes, commas (the comma join's) and hyphens. */
-const SEPARATOR_RUN = /[ ',-]+/g;
+const SEPARATOR_RUN = /[ ',-]+/;
 
-/** The texts the private-name check reads for one joined name (section 4.2): the name itself, and each whole run of separators
- *  made one hyphen, removed, and made one space. So "Zz Alpha", "Zz'Alpha", "Zz--Alpha" and "Kel Zz, Alpha" are hits wherever
- *  "Zz-Alpha" is. A run, not each character: the matcher reads a gap of two separators as another joiner, which joins no run
- *  (review 4890 F1). The fourth reading catches a row of words joined by spaces that the name spells with a hyphen or a comma. */
-export function poolNameReadings(joined: string): readonly [string, string, string, string] {
-  return [joined, joined.replace(SEPARATOR_RUN, '-'), joined.replace(SEPARATOR_RUN, ''), joined.replace(SEPARATOR_RUN, ' ')];
+/** The texts the private-name check reads for one joined name (section 4.2; the coordinator's ruling on review 4898 F1): the
+ *  name split into words on every run of separators, then each contiguous window of one or more words read on its own, joined
+ *  by a hyphen, by a single space and by nothing (a window of one word once). So "Zz Alpha", "Zz'Alpha", "Zz--Alpha",
+ *  "Zz  Alpha" and "Kel, Zz Alpha" are hits wherever "Zz-Alpha" is, in every mode. A window is read alone because a `run` row
+ *  is refused only as a whole run, with no run joiner on either side, and any reading of the whole name puts the title next to
+ *  the row; and split on runs because the matcher reads a gap of two separators as another joiner, which joins no run (review
+ *  4890 F1). The space form catches a `words` row the name spells with a hyphen or a comma, and the form with no separator a
+ *  one-word row the name spells as two words. A joined name is at most 40 code points, so the windows are few. */
+export function poolNameWindows(joined: string): readonly string[] {
+  const words = joined.split(SEPARATOR_RUN).filter((w) => w !== '');
+  const out: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    for (let j = i; j < words.length; j++) {
+      const window = words.slice(i, j + 1);
+      if (window.length === 1) out.push(window[0]!);
+      else out.push(window.join('-'), window.join(' '), window.join(''));
+    }
+  }
+  return out;
 }
 
 /** The duplicate key (review 4812 C10; Q5, ruled, read as "the same name"): the joined name after NFKC, in lower case, each

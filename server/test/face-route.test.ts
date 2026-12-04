@@ -284,6 +284,17 @@ describe('the name pool on the face door (delegated rulings PR 13, plan Task 8)'
     await app.close();
   });
 
+  // Review 4898 F3: a list read that throws is read as unreadable, so the mark is refused as the unreadable list's is, never a 500.
+  it('a list read that throws refuses the used mark unknown-pool-name and leaves the row unused', async () => {
+    const { app, coord } = await bare(() => { throw new Error('list read failed'); });
+    const [a] = seed(coord, 0);
+    const res = await app.inject({ method: 'POST', url: '/api/face', payload: { poolUsed: used(a!) } });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: 'unknown-pool-name' });
+    expect(coord.namePoolUnused('dark-lord').map((r) => r.id)).toContain(a);
+    await app.close();
+  });
+
   it('only names checked under the list in force are served', async () => {
     let list: PoolListRead = { state: 'none' };
     const { app, coord } = await bare(() => list);

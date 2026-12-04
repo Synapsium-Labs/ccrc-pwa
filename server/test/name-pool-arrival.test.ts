@@ -1,24 +1,35 @@
 // The name pool's checks on arrival (delegated rulings design 2026-12-02 section 4.2; plan `2026-12-04-dr-name-pool.md` Task 4):
-// the body, the refusals, then each name's shape, the duplicate check and the private-name check in three readings, failing
+// the body, the refusals, then each name's shape, the duplicate check and the private-name check on each window of the name's words, failing
 // closed; and which stored names the face door serves (C13). Pure: no fixture home. The private names here are fixtures built
 // under a test key; no real one is named, the repository is public.
 import { describe, it, expect } from 'vitest';
 import { listNames } from '../../shared/faceNames.js';
-import { CANARY, PRIVATE_NAME_SALT, entryOf, type NameList } from '../../shared/private-names.mjs';
-import { NAME_POOL_HOUR_MS, poolNameKey } from '../../shared/namePool.js';
+import { CANARY, PRIVATE_NAME_SALT, entriesOf, entryOf, type NameList } from '../../shared/private-names.mjs';
+import { NAME_POOL_HOUR_MS, poolNameKey, poolNameShape } from '../../shared/namePool.js';
 import {
   namePoolArrival, namePoolBody, namePoolServed, poolGenerationOf, poolNameCheck, type NamePoolArrivalFacts, type PoolListRead,
 } from '../src/face/namePool.js';
 
 const KEY = 'k'.repeat(32);
-/** An uploaded list carrying "Zz-Alpha" as an exact name: "Zz Alpha" alone misses it, so only the second reading catches it.
- *  And "Zz Echo" as a words row, which reads words joined by a space only: "Zz-Echo" alone misses it, so only the fourth
- *  reading catches it. */
+/** An uploaded list carrying "Zz-Alpha" as an exact name: "Zz Alpha" alone misses it, so only the hyphen form catches it.
+ *  "Zz Echo" as a words row, which reads words joined by a space only: "Zz-Echo" alone misses it, so only the space form
+ *  catches it. "Zz-Delta" as a run row, built as the upload door builds a row (`entriesOf`): a run row is a whole run, with
+ *  no run joiner on either side, so only a window of the name's words read on its own catches it (review 4898 F1). And
+ *  "Zzgolf" as a one-word part row: "Zz Golf" is two tokens in every form but the one with no separator. */
 const LIST: NameList = {
-  key: KEY, entries: [entryOf(CANARY, 'part', KEY), entryOf('Zz-Alpha', 'exact', KEY), entryOf('Zz Echo', 'words', KEY)],
+  key: KEY,
+  entries: [entryOf(CANARY, 'part', KEY), entryOf('Zz-Alpha', 'exact', KEY), entryOf('Zz Echo', 'words', KEY),
+    ...entriesOf('Zz-Delta', 'run', KEY), entryOf('Zzgolf', 'part', KEY)],
 };
-/** A built-in fixture, under the public salt as the committed names are: "Zz-Bravo". */
-const BUILT_IN = [entryOf('Zz-Bravo', 'exact', PRIVATE_NAME_SALT)];
+/** Built-in fixtures, under the public salt as the committed names are: "Zz-Bravo" exact, and "Zz-Foxtrot" a run entry (the
+ *  built-in list holds run entries of two tokens). */
+const BUILT_IN = [entryOf('Zz-Bravo', 'exact', PRIVATE_NAME_SALT), ...entriesOf('Zz-Foxtrot', 'run', PRIVATE_NAME_SALT)];
+/** The reviewer's seven stored names and the three comma forms the base dropped (review 4898 F1), for a run row spelled
+ *  `Zz-<word>`: each is a name the shape rule keeps, and each spells the row split or with a neighbour. */
+const RUN_SPELLINGS = (w: string) => [
+  n(`Zz ${w}`, 'the Great'), n(`Zz'${w}`, 'the Great'), n(`Zz--${w}`, 'the Great'), n(`Zz  ${w}`, 'the Great'),
+  n('Kel', `Zz--${w}`), n('Kel', `Zz ${w}`), n(`Zz ${w}`, 'Kel'), n(`Zz'${w}`, 'Kel'), n(`Zz-${w}`, 'the Great'),
+];
 const T0 = 1_800_000_000_000;
 
 const facts = (over: Partial<NamePoolArrivalFacts> = {}): NamePoolArrivalFacts => ({
@@ -77,7 +88,7 @@ describe('namePoolArrival: each name, in order', () => {
     });
   });
 
-  it('the private-name check reads four readings: "Zz Alpha" and "Zz\'Alpha" hit where "Zz-Alpha" is', () => {
+  it('the private-name check reads the name\'s word windows: "Zz Alpha" and "Zz\'Alpha" hit where "Zz-Alpha" is', () => {
     const r = namePoolArrival(batch([n('Zz Alpha'), n("Zz'Alpha"), n('Zz-Alpha'), n('Skarvane')]), facts());
     expect(r).toMatchObject({ kind: 'store', dropped: 3, why: null, rows: [{ joined: 'Skarvane the Calm' }] });
   });
@@ -87,9 +98,36 @@ describe('namePoolArrival: each name, in order', () => {
     expect(r).toMatchObject({ kind: 'store', dropped: 3, why: null, rows: [{ joined: 'Skarvane the Calm' }] });
   });
 
-  it('the fourth reading, runs made one space, catches a words row split by a hyphen or a comma join', () => {
+  it('the space form catches a words row split by a hyphen or a comma join', () => {
     const r = namePoolArrival(batch([n('Zz-Echo'), n('Kel Zz', 'Echo'), n('Skarvane')]), facts());
     expect(r).toMatchObject({ kind: 'store', dropped: 2, why: null, rows: [{ joined: 'Skarvane the Calm' }] });
+  });
+
+  it('the form with no separator catches a one-word row the name spells as two words', () => {
+    const r = namePoolArrival(batch([n('Zz Golf'), n("Zz'Golf", 'Kel'), n('Skarvane')]), facts());
+    expect(r).toMatchObject({ kind: 'store', dropped: 2, why: null, rows: [{ joined: 'Skarvane the Calm' }] });
+  });
+
+  // Review 4898 F1 (the coordinator's ruling, call 3298): a run row is refused only as a whole run, and any reading of the whole
+  // name puts the title next to it, so each window of the name's words is read on its own.
+  it.each([
+    ['an uploaded run row', 'Delta', {}],
+    ['a built-in run entry, with no list uploaded', 'Foxtrot', { list: { state: 'none' } }],
+  ] as const)('%s: every split spelling, and the row beside a title either side of a comma, is refused', (_what, w, over) => {
+    for (const name of RUN_SPELLINGS(w)) {
+      const shaped = poolNameShape(name.name, name.title);
+      expect(shaped.kind, `${name.name} / ${name.title} keeps its shape`).toBe('shaped');
+      const r = namePoolArrival(batch([name]), facts(over as Partial<NamePoolArrivalFacts>));
+      expect(r, shaped.kind === 'shaped' ? shaped.joined : '').toMatchObject({ kind: 'store', dropped: 1, why: null, rows: [] });
+    }
+  });
+
+  it('a name that shares no window with any row is stored, on either path', () => {
+    for (const over of [{}, { list: { state: 'none' } }] as const) {
+      const r = namePoolArrival(batch([n('Skarvane', 'Kel'), n('Kel Delta', 'the Zz')]), facts(over as Partial<NamePoolArrivalFacts>));
+      expect(r).toMatchObject({ kind: 'store', dropped: 0, why: null });
+      expect(r.kind === 'store' && r.rows.map((x) => x.joined)).toEqual(['Skarvane, Kel', 'Kel Delta the Zz']);
+    }
   });
 
   it('a planted private name never enters the pool', () => {

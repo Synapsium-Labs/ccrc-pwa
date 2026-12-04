@@ -155,13 +155,19 @@ describe('the name field', () => {
 
   // Review 4890 F8: the raw text is bounded first, at four times the limit, so a pasted run of whitespace neither makes the cut's
   // walk quadratic nor passes through whole.
+  // Review 4898 F5: the exact text kept, so a looser bound or a cut by code unit goes red.
   it('a long run of whitespace is bounded before the cut, inside a draft or at its end', () => {
-    const inside = capNameInput(`a${' '.repeat(50_000)}${'b'.repeat(50)}`);
-    expect([...inside].length).toBeLessThanOrEqual(4 * CHARACTER_NAME_MAX);
-    expect(inside.startsWith('a ')).toBe(true);
-    const trailing = capNameInput(`a${' '.repeat(200_000)}`);
-    expect([...trailing].length).toBeLessThanOrEqual(4 * CHARACTER_NAME_MAX);
-    expect(trailing.startsWith('a ')).toBe(true);
+    const bound = 4 * CHARACTER_NAME_MAX;
+    expect(capNameInput(`a${' '.repeat(50_000)}${'b'.repeat(50)}`)).toBe(`a${' '.repeat(bound - 1)}`);
+    expect(capNameInput(`a${' '.repeat(200_000)}`)).toBe(`a${' '.repeat(bound - 1)}`);
+  });
+
+  it('the bound keeps a decomposed letter whole: a letter whose mark would fall past it is left out with its mark', () => {
+    const bound = 4 * CHARACTER_NAME_MAX;
+    // "a", then spaces to one code point short of the bound, then an e and its combining acute (two code points), then more.
+    const raw = `a${' '.repeat(bound - 2)}é${'b'.repeat(50)}`;
+    expect([...raw].slice(0, bound).join('').endsWith('e')).toBe(true);
+    expect(capNameInput(raw)).toBe(`a${' '.repeat(bound - 2)}`);
   });
 
   // Review 4858 F2: the rolled sentence is derived from the rolled value, so a value set from outside the field (a re-seed of
@@ -249,6 +255,16 @@ describe('the die and the name pool (delegated rulings PR 13, plan Task 9)', () 
       expect(posts).toEqual([]);
       cleanup();
     }
+  });
+
+  // Review 4898 F4: the mark carries the field's own character, so an orb pool name is marked for the orb.
+  it('an orb pool name is shown by the orb\'s die and marked used for the orb', async () => {
+    await boot(face({ pool: { 'dark-lord': { names: [], empty: true }, orb: { names: [{ id: 9, name: 'Lumivane the Bright' }], empty: false } } }));
+    render(<Host character="orb" />);
+    fireEvent.click(die());
+    expect(field().value).toBe('Lumivane the Bright');
+    expect(note().dataset.nameSource).toBe('pool');
+    await waitFor(() => expect(posts).toContainEqual({ poolUsed: { id: 9, character: 'orb' } }));
   });
 
   it('another character\'s pool is not this one\'s', async () => {

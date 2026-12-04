@@ -106,6 +106,21 @@ describe('the name pool ask lane', () => {
     expect(asksOf(r.db)).toEqual([['orb', T0 + NAME_POOL_ASK_BOUND_MS + 1], ['dark-lord', T0 + NAME_POOL_ASK_BOUND_MS + 1]]);
   });
 
+  // Review 4898 F2: a write that succeeds clears the character's last word, so the same hold after it is a change and is
+  // logged again. Here the word before the writes is the hold itself (ask-open), so only the clear can log it a second time.
+  it('a write that succeeds clears the last word: the same hold after an expiry and a new ask is logged again', () => {
+    const r = rig();
+    const lane = createNamePoolAskLane(r.ports);
+    const held = 'ccrc-server: the name pool ask holds for orb: ask-open';
+    lane.pass(T0);
+    lane.pass(T0 + 1_000);
+    expect(r.lines.filter((l) => l === held)).toHaveLength(1);
+    lane.pass(T0 + NAME_POOL_ASK_BOUND_MS);
+    lane.pass(T0 + NAME_POOL_ASK_BOUND_MS + 1);
+    lane.pass(T0 + NAME_POOL_ASK_BOUND_MS + 2);
+    expect(r.lines.filter((l) => l === held)).toHaveLength(2);
+  });
+
   it('counts only the names the die can roll: rows checked under the list in force', () => {
     const r = rig();
     fill(r.db, 'orb', NAME_POOL_FLOOR, 2, T0 - 2 * NAME_POOL_HOUR_MS);
