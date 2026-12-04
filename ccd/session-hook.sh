@@ -4034,7 +4034,7 @@ if [[ -z "$tmsub" && -e "$REG/$id.generation" ]]; then
     StopFailure) tmkind=failed ;;
     SessionStart) if [[ "$src" == compact ]]; then :; elif [[ "$src" == clear ]]; then tmkind=clear; else tmkind=restart; fi ;;   # compact is inert (D-306: PreCompact/PostCompact own that transition); absent or unknown is a restart (D-1248)
   esac
-  if [[ -n "$tmkind" ]]; then hts="${hcat:-$(_hook_epoch_ms)}"; [[ "$tmkind" == done ]] && _hook_turn_end_read; _hook_turn_mark "$tmkind" || true; fi
+  if [[ -n "$tmkind" ]]; then hts="${hcat:-$(_hook_epoch_ms)}"; [[ "$tmkind" == "done" ]] && _hook_turn_end_read; _hook_turn_mark "$tmkind" || true; fi
   # THE LOOP'S RESET (collaboration G, §6.2): the same tool succeeding drops the loop state. A line read with no loop decides it
   # with builtins; only a line holding one forks, and the program writes only when the loop's tool is this one.
   if [[ "$event" == PostToolUse && "$tmline" == *'"loop":{'* ]]; then _hook_loop_reset || true; fi
