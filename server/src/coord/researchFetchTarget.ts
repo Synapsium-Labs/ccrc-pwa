@@ -1,0 +1,122 @@
+// The research fetcher's address rule (Overlord spec §3.9 C93; plan docs/superpowers/plans/2026-12-04-overlord-w2r-guards.md,
+// Task 6). Ring L1, context C5 (Coordination): pure, total, no I/O, no clock. Two halves:
+//   - `fetchUrlVerdict` reads a URL alone, before anything resolves: the question's four checks over its whole length, the
+//     secret mask, a credential-shaped query parameter, the scheme, the port, a user part, an address literal, a name that is
+//     not well formed, a local name, the refused suffixes, the console's own names and the operator's blocklist;
+//   - `fetchTargetVerdict` reads the URL and the addresses its name resolved to, at every hop: every address global unicast
+//     (`decisionModel.ts#isGlobalUnicast`'s allowlist), none the server's own, and the server's own measured, failing closed.
+// Every fact arrives as an argument: the lists, the names, the mask and the server's own addresses. PR 4's fetcher asks this at
+// every hop and connects only to an address it passed; it makes no decision of its own. Nothing calls this at this tip
+// (`single-definition/research-callers.test.ts`).
+//
+// FIRST REFUSAL, TOP TO BOTTOM. Each refusal answers one closed reason for the research log (PR 3); the body hears
+// `fetch-refused` alone (C93), because a detailed refusal is an oracle.
+import {
+  RESEARCH_BOUNDS, RESEARCH_CREDENTIAL_PARAM_PREFIXES, RESEARCH_CREDENTIAL_PARAMS, RESEARCH_LOCAL_SUFFIXES,
+  type FetchRefusalReason, type FetchUrlReason, type FleetName,
+} from '../../../shared/research.js';
+import { FETCH_REFUSED_SUFFIXES } from '../../../shared/suffixTraps.js';
+import type { NameList } from '../../../shared/private-names.mjs';
+import { addressClassOf, addressKeyOf, decisionEgressOf } from './decisionModel.js';
+import { fleetNameHits } from './researchNames.js';
+
+/** The private-name list as the caller read it: none ever uploaded, unreadable, or the list (`decisionEgressOf`'s three). */
+export type ResearchNameListState =
+  | { readonly state: 'none' } | { readonly state: 'unreadable' } | { readonly state: 'list'; readonly list: NameList };
+
+/** What a URL is checked against, all measured by the caller. */
+export interface FetchUrlFacts {
+  /** The console's origin host and its relying-party name. */
+  readonly consoleHosts: readonly string[];
+  /** The operator's blocklist in Settings: names refused with every name under them. */
+  readonly blocklist: readonly string[];
+  readonly privateNames: ResearchNameListState;
+  readonly fleetNames: readonly FleetName[];
+  /** The repositories the operator marked public (`fleetNameHits`). */
+  readonly publicRepositories: readonly string[];
+  /** Whether the egress mask (the secret masker and the egress shapes) changes a text. */
+  readonly maskChanges: (text: string) => boolean;
+}
+
+/** A URL's facts, and what the server measures of itself: every address it measures for itself and for each connected agent
+ *  and its exposure's public addresses, and its exposure's names; or `unmeasured`, which refuses every fetch. */
+export interface FetchTargetFacts extends FetchUrlFacts {
+  readonly own: { readonly addresses: readonly string[]; readonly names: readonly string[] } | 'unmeasured';
+}
+
+export type FetchUrlVerdict =
+  | { readonly verdict: 'ok'; readonly url: string; readonly host: string }
+  | { readonly verdict: 'fetch-refused'; readonly reason: FetchUrlReason };
+
+export type FetchTargetVerdict =
+  | { readonly verdict: 'ok'; readonly url: string; readonly host: string; readonly addresses: readonly string[] }
+  | { readonly verdict: 'fetch-refused'; readonly reason: FetchRefusalReason };
+
+const refuse = <R extends FetchRefusalReason>(reason: R): { readonly verdict: 'fetch-refused'; readonly reason: R } =>
+  ({ verdict: 'fetch-refused', reason });
+
+/** A name folded as a URL's host is: lower case, one trailing dot removed. */
+const fold = (name: string): string => {
+  const n = name.toLowerCase();
+  return n.endsWith('.') ? n.slice(0, -1) : n;
+};
+
+/** `host` is `name` or a name under it. */
+const isUnder = (host: string, name: string): boolean => name !== '' && (host === name || host.endsWith(`.${name}`));
+
+/** A name a resolver could be asked for: letters, digits and hyphens in labels of 1 to 63, no label starting or ending with
+ *  a hyphen, at most 253 characters. */
+const wellFormedName = (host: string): boolean => host.length <= 253
+  && host.split('.').every((l) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l));
+
+const CREDENTIAL_PARAMS: ReadonlySet<string> = new Set(RESEARCH_CREDENTIAL_PARAMS);
+const credentialShaped = (key: string): boolean => {
+  const k = key.toLowerCase();
+  return CREDENTIAL_PARAMS.has(k) || RESEARCH_CREDENTIAL_PARAM_PREFIXES.some((p) => k.startsWith(p));
+};
+
+/** The URL half: a URL alone, before anything resolves. */
+export function fetchUrlVerdict(raw: string, f: FetchUrlFacts): FetchUrlVerdict {
+  if (typeof raw !== 'string' || raw.length > RESEARCH_BOUNDS.urlChars) return refuse('bad-url');
+  let url: URL;
+  let decoded: string[];
+  try {
+    url = new URL(raw);
+    decoded = [url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p));
+  } catch {
+    return refuse('bad-url');
+  }
+  if ([raw, ...decoded].some((t) => f.maskChanges(t))) return refuse('secret');
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return refuse('scheme');
+  if (url.port !== '' && url.port !== '80' && url.port !== '443') return refuse('port');
+  if (url.username !== '' || url.password !== '') return refuse('user-part');
+  const host = fold(url.hostname);
+  if (host.startsWith('[') || addressClassOf(host) !== 'unparsed') return refuse('address-literal');
+  if (!wellFormedName(host)) return refuse('bad-host');
+  if (!host.includes('.') || RESEARCH_LOCAL_SUFFIXES.some((s) => isUnder(host, s))) return refuse('local-name');
+  if (FETCH_REFUSED_SUFFIXES.some((s) => isUnder(host, s))) return refuse('refused-suffix');
+  if (f.consoleHosts.some((n) => isUnder(host, fold(n)))) return refuse('console-host');
+  if (f.blocklist.some((n) => isUnder(host, fold(n)))) return refuse('blocklist');
+  const texts = [host, ...decoded, raw];
+  const egress = decisionEgressOf(texts, f.privateNames);
+  if (egress === 'hit') return refuse('private-name');
+  if (egress === 'unreadable') return refuse('private-names-unreadable');
+  if (texts.some((t) => fleetNameHits(t, f.fleetNames, f.publicRepositories).length > 0)) return refuse('fleet-name');
+  if ([...url.searchParams.keys()].some(credentialShaped)) return refuse('credential-param');
+  return { verdict: 'ok', url: url.href, host };
+}
+
+/** The address half: the URL and every address its name resolved to, at every hop. */
+export function fetchTargetVerdict(raw: string, addresses: readonly string[], f: FetchTargetFacts): FetchTargetVerdict {
+  const u = fetchUrlVerdict(raw, f);
+  if (u.verdict !== 'ok') return u;
+  if (f.own === 'unmeasured') return refuse('own-unmeasured');
+  if (f.own.names.some((n) => isUnder(u.host, fold(n)))) return refuse('own-name');
+  if (addresses.length === 0) return refuse('no-address');
+  const classes = addresses.map((a) => addressClassOf(a));
+  if (classes.some((c) => c === 'unparsed')) return refuse('unparsed-address');
+  if (!classes.every((c) => c === 'global')) return refuse('not-global');
+  const own = new Set(f.own.addresses.map((a) => addressKeyOf(a)).filter((k): k is string => k !== null));
+  if (addresses.some((a) => own.has(addressKeyOf(a)!))) return refuse('own-address');
+  return { verdict: 'ok', url: u.url, host: u.host, addresses: [...addresses] };
+}

@@ -4,7 +4,8 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  ADDRESS_CLASS_CASES, SUFFIX_CASES, type AddressModule, type SuffixTrapsModule,
+  ADDRESS_CLASS_CASES, FETCH_TARGET_CASES, FETCH_URL_CASES, NAME_CASES, REGISTRABLE_CASES, SUFFIX_CASES,
+  type AddressModule, type FetchModule, type NamesModule, type RegistrableModule, type SuffixTrapsModule,
 } from '../researchCases.js';
 import type { MutantSet, SuiteCase } from './mutate.js';
 
@@ -75,9 +76,87 @@ export const SUFFIX_SET = setOver<SuffixTrapsModule>('shared/suffixTraps.ts', SU
   { id: 'RA-SUF-2 duckdns.org not refused', old: "'ts.net', 'tailscale.net', 'duckdns.org', 'nip.io', 'sslip.io', 'ngrok.io',", new: "'ts.net', 'tailscale.net', 'nip.io', 'sslip.io', 'ngrok.io'," },
 ]);
 
+// ── Task 3: the registrable domain (RA-PSL) ──────────────────────────────────────────────────────────────────────────────
+
+export const REGISTRABLE_SET = setOver<RegistrableModule>('server/src/coord/registrableDomain.ts', REGISTRABLE_CASES, [
+  // The plan's rows: ignore exceptions, ignore wildcards, read the private section's github.io as a suffix.
+  { id: 'RA-PSL-1 no exceptions', old: '    if (RULES.has(`!${name}`)) { suffix = n - 1; break; }\n', new: '' },
+  { id: 'RA-PSL-2 no wildcards', old: "    else if (n >= 2 && RULES.has(`*.${labels.slice(i + 1).join('.')}`)) suffix = n;\n", new: '' },
+  { id: 'RA-PSL-3 the private section\'s github.io', old: 'new Set(RESEARCH_PUBLIC_SUFFIXES)', new: "new Set([...RESEARCH_PUBLIC_SUFFIXES, 'github.io'])" },
+  { id: 'RA-PSL-4 no default rule', old: '  let suffix = 1;', new: '  let suffix = 0;' },
+  { id: 'RA-PSL-5 a bare suffix is its own domain', old: '  if (suffix >= labels.length) return null;', new: '  if (suffix > labels.length) return null;' },
+  { id: 'RA-PSL-6 case kept', old: '  let h = host.toLowerCase();', new: '  let h = host;' },
+  { id: 'RA-PSL-7 trailing dot kept', old: "  if (h.endsWith('.')) h = h.slice(0, -1);\n", new: '' },
+  { id: 'RA-PSL-8 an address literal read as a name', old: " || addressClassOf(h) !== 'unparsed'", new: '' },
+  { id: 'RA-PSL-9 an empty label read', old: " || labels.some((l) => l === '')", new: '' },
+]);
+
+// ── Task 5: fleetNameHits (RA-NAME) ──────────────────────────────────────────────────────────────────────────────────────
+
+export const NAME_SET = setOver<NamesModule>('server/src/coord/researchNames.ts', NAME_CASES, [
+  // The plan's rows: drop the whole-name match, match substrings, skip the short rule, skip the common rule, ignore the
+  // public set, stop folding case.
+  { id: 'RA-NAME-1 one-word names only', old: '    if (needle.length === 0) return;', new: '    if (needle.length !== 1) return;' },
+  { id: 'RA-NAME-2 substrings', old: '    if (occursIn(needle, hay)) hits.push', new: "    if (text.normalize('NFKC').toLowerCase().includes(folded)) hits.push" },
+  { id: 'RA-NAME-3 no short rule', old: '[...needle[0]!].length < RESEARCH_NAME_MIN_CHARS || ', new: '' },
+  { id: 'RA-NAME-4 no common rule', old: ' || COMMON.has(needle[0]!)', new: '' },
+  { id: 'RA-NAME-5 no public set', old: '    if (open.has(folded)) return;\n', new: '' },
+  { id: 'RA-NAME-6 case kept', old: "  return text.normalize('NFKC').toLowerCase().split(", new: "  return text.normalize('NFKC').split(" },
+  { id: 'RA-NAME-7 split on spaces alone', old: '.split(/[^\\p{L}\\p{N}]+/u)', new: '.split(/\\s+/u)' },
+  { id: 'RA-NAME-8 ASCII letters alone', old: '.split(/[^\\p{L}\\p{N}]+/u)', new: '.split(/[^a-zA-Z0-9]+/u)' },
+  { id: 'RA-NAME-9 the public set\'s owner kept', old: "publicRepositories.map((r) => r.slice(r.lastIndexOf('/') + 1).normalize", new: 'publicRepositories.map((r) => r.normalize' },
+]);
+
+// ── Task 6: the address rule (RA-FT) ─────────────────────────────────────────────────────────────────────────────────────
+
+const FT = 'server/src/coord/researchFetchTarget.ts';
+const drop = (line: string): { old: string; new: string } => ({ old: `${line}\n`, new: '' });
+
+export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
+  // One per reason row dropped (the plan's rows), then the edges of each.
+  { id: 'RA-FT-1 no length cap', old: " || raw.length > RESEARCH_BOUNDS.urlChars) return refuse('bad-url');", new: ") return refuse('bad-url');" },
+  { id: 'RA-FT-2 no secret mask', ...drop("  if ([raw, ...decoded].some((t) => f.maskChanges(t))) return refuse('secret');") },
+  { id: 'RA-FT-3 the mask over the raw URL alone', old: '  if ([raw, ...decoded].some((t) => f.maskChanges(t)))', new: '  if ([raw].some((t) => f.maskChanges(t)))' },
+  { id: 'RA-FT-4 no scheme rule', ...drop("  if (url.protocol !== 'http:' && url.protocol !== 'https:') return refuse('scheme');") },
+  { id: 'RA-FT-5 no port rule', ...drop("  if (url.port !== '' && url.port !== '80' && url.port !== '443') return refuse('port');") },
+  { id: 'RA-FT-6 no user part rule', ...drop("  if (url.username !== '' || url.password !== '') return refuse('user-part');") },
+  { id: 'RA-FT-7 no address literal rule', ...drop("  if (host.startsWith('[') || addressClassOf(host) !== 'unparsed') return refuse('address-literal');") },
+  { id: 'RA-FT-8 a bracketed literal read as a name', old: "  if (host.startsWith('[') || addressClassOf(host)", new: '  if (addressClassOf(host)' },
+  { id: 'RA-FT-9 no well-formed name rule', ...drop("  if (!wellFormedName(host)) return refuse('bad-host');") },
+  { id: 'RA-FT-10 no local suffixes', old: " || RESEARCH_LOCAL_SUFFIXES.some((s) => isUnder(host, s))) return refuse('local-name');", new: ") return refuse('local-name');" },
+  { id: 'RA-FT-11 a single label passes', old: "  if (!host.includes('.') || RESEARCH_LOCAL_SUFFIXES", new: '  if (RESEARCH_LOCAL_SUFFIXES' },
+  { id: 'RA-FT-12 no refused suffixes', ...drop("  if (FETCH_REFUSED_SUFFIXES.some((s) => isUnder(host, s))) return refuse('refused-suffix');") },
+  { id: 'RA-FT-13 no console names', ...drop("  if (f.consoleHosts.some((n) => isUnder(host, fold(n)))) return refuse('console-host');") },
+  { id: 'RA-FT-14 no blocklist', ...drop("  if (f.blocklist.some((n) => isUnder(host, fold(n)))) return refuse('blocklist');") },
+  { id: 'RA-FT-15 no private names', ...drop("  if (egress === 'hit') return refuse('private-name');") },
+  { id: 'RA-FT-16 an unreadable list passes', ...drop("  if (egress === 'unreadable') return refuse('private-names-unreadable');") },
+  { id: 'RA-FT-17 the names checks skip the decoded parts', old: '  const texts = [host, ...decoded, raw];', new: '  const texts = [host, raw];' },
+  { id: 'RA-FT-18 no fleet names', ...drop("  if (texts.some((t) => fleetNameHits(t, f.fleetNames, f.publicRepositories).length > 0)) return refuse('fleet-name');") },
+  { id: 'RA-FT-19 no credential parameters', ...drop("  if ([...url.searchParams.keys()].some(credentialShaped)) return refuse('credential-param');") },
+  { id: 'RA-FT-20 credential names case-sensitive', old: '  const k = key.toLowerCase();', new: '  const k = key;' },
+  { id: 'RA-FT-21 no signed-link prefixes', old: ' || RESEARCH_CREDENTIAL_PARAM_PREFIXES.some((p) => k.startsWith(p))', new: '' },
+  { id: 'RA-FT-22 a suffix matched without its dot', old: '(host === name || host.endsWith(`.${name}`))', new: '(host === name || host.endsWith(name))' },
+]);
+
+export const FETCH_TARGET_SET = setOver<FetchModule>(FT, FETCH_TARGET_CASES, [
+  { id: 'RA-FT-23 own addresses unmeasured read as none', old: "  if (f.own === 'unmeasured') return refuse('own-unmeasured');", new: "  if (f.own === 'unmeasured') return { verdict: 'ok', url: u.url, host: u.host, addresses: [...addresses] };" },
+  { id: 'RA-FT-24 no own names', ...drop("  if (f.own.names.some((n) => isUnder(u.host, fold(n)))) return refuse('own-name');") },
+  { id: 'RA-FT-25 no address passes', ...drop("  if (addresses.length === 0) return refuse('no-address');") },
+  { id: 'RA-FT-26 an unparsed address left to the class rule', ...drop("  if (classes.some((c) => c === 'unparsed')) return refuse('unparsed-address');") },
+  { id: 'RA-FT-27 some for every', old: "  if (!classes.every((c) => c === 'global'))", new: "  if (!classes.some((c) => c === 'global'))" },
+  { id: 'RA-FT-28 no global rule', ...drop("  if (!classes.every((c) => c === 'global')) return refuse('not-global');") },
+  { id: 'RA-FT-29 no own addresses', ...drop("  if (addresses.some((a) => own.has(addressKeyOf(a)!))) return refuse('own-address');") },
+  { id: 'RA-FT-30 own addresses by spelling', old: '  if (addresses.some((a) => own.has(addressKeyOf(a)!)))', new: '  if (addresses.some((a) => f.own.addresses.includes(a)))' },
+  { id: 'RA-FT-31 the URL\'s refusal skipped', old: "  if (u.verdict !== 'ok') return u;", new: "  if (u.verdict !== 'ok') return { verdict: 'ok', url: raw, host: '', addresses: [...addresses] };" },
+]);
+
 const DM = 'server/src/coord/decisionModel.ts#';
 
 export const RESEARCH_MUTANT_SETS: Record<string, MutantSet<never>> = {
+  [`${FT}#fetchUrlVerdict`]: FETCH_URL_SET as MutantSet<never>,
+  [`${FT}#fetchTargetVerdict`]: FETCH_TARGET_SET as MutantSet<never>,
+  'server/src/coord/registrableDomain.ts#registrableDomainOf': REGISTRABLE_SET as MutantSet<never>,
+  'server/src/coord/researchNames.ts#fleetNameHits': NAME_SET as MutantSet<never>,
   'shared/suffixTraps.ts#FETCH_REFUSED_SUFFIXES': SUFFIX_SET as MutantSet<never>,
   [`${DM}addressClassOf`]: ADDRESS_CLASS_SET as MutantSet<never>,
   [`${DM}isGlobalUnicast`]: GLOBAL_UNICAST_SET as MutantSet<never>,

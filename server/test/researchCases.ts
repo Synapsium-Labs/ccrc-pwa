@@ -6,8 +6,13 @@
 // publishing scan reads as a host.
 import { expect } from 'vitest';
 import type * as DecisionModel from '../src/coord/decisionModel.js';
-import type { AddressClass } from '../../shared/research.js';
+import type { AddressClass, FleetName } from '../../shared/research.js';
 import type * as SuffixTraps from '../../shared/suffixTraps.js';
+import type * as RegistrableDomain from '../src/coord/registrableDomain.js';
+import type * as ResearchNames from '../src/coord/researchNames.js';
+import type * as ResearchFetchTarget from '../src/coord/researchFetchTarget.js';
+import type { FetchTargetFacts, FetchUrlFacts } from '../src/coord/researchFetchTarget.js';
+import { CANARY, entriesOf, entryOf } from './private-names.mjs';
 
 /** An IPv4 address from its octets. */
 export const ip = (...o: number[]): string => o.join('.');
@@ -123,5 +128,284 @@ export const SUFFIX_CASES: { name: string; run: (m: SuffixTrapsModule) => void }
   { name: 'the subset leaves the user-content host github.io open', run: (m) => {
     expect(m.FETCH_REFUSED_SUFFIXES).not.toContain('github.io');
     expect(m.PUBLIC_SUFFIX_TRAPS).toContain('github.io');
+  } },
+];
+
+// ── Task 3: the registrable domain under the ICANN section ───────────────────────────────────────────────────────────────
+
+export type RegistrableModule = Pick<typeof RegistrableDomain, 'registrableDomainOf'>;
+export const REGISTRABLE_CASES: { name: string; run: (m: RegistrableModule) => void }[] = [
+  { name: 'registrableDomainOf: one label past the longest rule', run: (m) => {
+    expect(m.registrableDomainOf('a.b.example.co.uk')).toBe('example.co.uk');
+    expect(m.registrableDomainOf('example.co.uk')).toBe('example.co.uk');
+    expect(m.registrableDomainOf('docs.example.org')).toBe('example.org');
+  } },
+  { name: 'registrableDomainOf: the ICANN section only, so a hosting provider\'s subdomains are one domain', run: (m) => {
+    expect(m.registrableDomainOf('a.github.io')).toBe('github.io');
+    expect(m.registrableDomainOf('b.github.io')).toBe('github.io');
+  } },
+  { name: 'registrableDomainOf: a wildcard rule, and its exception', run: (m) => {
+    expect(m.registrableDomainOf('a.b.ck')).toBe('a.b.ck');
+    expect(m.registrableDomainOf('x.a.b.ck')).toBe('a.b.ck');
+    expect(m.registrableDomainOf('b.ck')).toBeNull();
+    expect(m.registrableDomainOf('www.ck')).toBe('www.ck');
+    expect(m.registrableDomainOf('x.www.ck')).toBe('www.ck');
+    expect(m.registrableDomainOf('x.city.kawasaki.jp')).toBe('city.kawasaki.jp');
+    expect(m.registrableDomainOf('x.y.kawasaki.jp')).toBe('x.y.kawasaki.jp');
+  } },
+  { name: 'registrableDomainOf: the default rule for a top label no rule names', run: (m) => {
+    expect(m.registrableDomainOf('a.b.notarule')).toBe('b.notarule');
+  } },
+  { name: 'registrableDomainOf: null for a bare suffix, a single label, an address literal and a malformed name', run: (m) => {
+    for (const h of ['co.uk', 'uk', 'io', 'localhost', '', '.', 'a..example.org', ip(1, 2, 3, 4), '[::1]', '::1', 'a b.example.org']) {
+      expect(m.registrableDomainOf(h), JSON.stringify(h)).toBeNull();
+    }
+  } },
+  { name: 'registrableDomainOf: case and one trailing dot folded', run: (m) => {
+    expect(m.registrableDomainOf('A.Example.CO.UK.')).toBe('example.co.uk');
+    expect(m.registrableDomainOf('Docs.Example.ORG')).toBe('example.org');
+  } },
+];
+
+// ── Task 5: fleetNameHits ────────────────────────────────────────────────────────────────────────────────────────────────
+
+export type NamesModule = Pick<typeof ResearchNames, 'fleetNameHits'>;
+
+/** One name of each kind, neutral stand-ins. */
+export const FLEET: readonly FleetName[] = [
+  { kind: 'project', name: 'project-a' }, { kind: 'programme', name: 'quiet-harbour' },
+  { kind: 'session', name: 'lane-a-project-a' }, { kind: 'account', name: 'lanealpha' }, { kind: 'host', name: 'box-west' },
+  { kind: 'console', name: 'console-a.example' }, { kind: 'user', name: 'operatorx' }, { kind: 'home', name: '/home/operatorx' },
+  { kind: 'remote-owner', name: 'acmecorp' }, { kind: 'remote-repository', name: 'widgetry' }, { kind: 'branch', name: 'ws/quiet-mesa' },
+];
+const kindsOf = (hits: readonly { kind: string }[]): string[] => [...new Set(hits.map((h) => h.kind))].sort();
+
+export const NAME_CASES: { name: string; run: (m: NamesModule) => void }[] = [
+  { name: 'fleetNameHits: every kind hits as a whole token or a whole hyphenated name', run: (m) => {
+    const each: [string, string][] = [
+      ['what does project-a pin', 'project'], ['the quiet-harbour goals', 'programme'], ['session lane-a-project-a ended', 'session'],
+      ['lanealpha limits', 'account'], ['reach box-west now', 'host'], ['https://console-a.example/x', 'console'],
+      ['owned by operatorx', 'user'], ['in /home/operatorx/work', 'home'], ['github.com/acmecorp/x', 'remote-owner'],
+      ['the widgetry repository', 'remote-repository'], ['branch ws/quiet-mesa merged', 'branch'],
+    ];
+    for (const [text, kind] of each) expect(kindsOf(m.fleetNameHits(text, FLEET, [])), text).toContain(kind);
+  } },
+  { name: 'fleetNameHits: a hit names the kind and the index, never the name', run: (m) => {
+    const hits = m.fleetNameHits('about project-a', FLEET, []);
+    expect(hits).toEqual([{ kind: 'project', index: 0 }]);
+    expect(JSON.stringify(hits)).not.toContain('project-a');
+  } },
+  { name: 'fleetNameHits: a name inside a longer token is not a hit', run: (m) => {
+    expect(m.fleetNameHits('the project-ab release', FLEET, [])).toEqual([]);
+    expect(m.fleetNameHits('widgetryx and xwidgetry', FLEET, [])).toEqual([]);
+    expect(m.fleetNameHits('a quiet harbourside', FLEET, [])).toEqual([]);
+  } },
+  { name: 'fleetNameHits: a whole hyphenated name hits through other separators and inside a longer hyphenated name', run: (m) => {
+    expect(kindsOf(m.fleetNameHits('Project_A notes', FLEET, []))).toEqual(['project']);
+    expect(kindsOf(m.fleetNameHits('x-project-a-y', FLEET, []))).toEqual(['project']);
+  } },
+  { name: 'fleetNameHits: a one-word name under four characters never hits by itself; a short hyphenated name does', run: (m) => {
+    const names: FleetName[] = [{ kind: 'branch', name: 'abc' }, { kind: 'branch', name: 'a-b' }];
+    expect(m.fleetNameHits('the abc tool', names, [])).toEqual([]);
+    expect(m.fleetNameHits('the a-b tool', names, [])).toEqual([{ kind: 'branch', index: 1 }]);
+    expect(m.fleetNameHits('the abcd tool', [{ kind: 'branch', name: 'abcd' }], [])).toEqual([{ kind: 'branch', index: 0 }]);
+  } },
+  { name: 'fleetNameHits: a one-word name on the common list never hits by itself; a fleet name holding it does', run: (m) => {
+    const names: FleetName[] = [{ kind: 'branch', name: 'main' }, { kind: 'session', name: 'lane-a-main' }];
+    expect(m.fleetNameHits('the main branch of the tool', names, [])).toEqual([]);
+    expect(m.fleetNameHits('a docs page', [{ kind: 'project', name: 'docs' }], [])).toEqual([]);
+    expect(m.fleetNameHits('see lane-a-main', names, [])).toEqual([{ kind: 'session', index: 1 }]);
+  } },
+  { name: 'fleetNameHits: a repository on the public set does not hit, nor its URL', run: (m) => {
+    expect(m.fleetNameHits('the widgetry repository', FLEET, ['upstream/widgetry'])).toEqual([]);
+    expect(m.fleetNameHits('https://github.com/upstream/widgetry/releases', FLEET, ['upstream/widgetry'])).toEqual([]);
+    expect(m.fleetNameHits('the widgetry repository', FLEET, ['upstream/other'])).toEqual([{ kind: 'remote-repository', index: 9 }]);
+  } },
+  { name: 'fleetNameHits: case is folded', run: (m) => {
+    expect(kindsOf(m.fleetNameHits('PROJECT-A and Widgetry', FLEET, []))).toEqual(['project', 'remote-repository']);
+    expect(m.fleetNameHits('widgetry', [{ kind: 'remote-repository', name: 'Widgetry' }], [])).toEqual([{ kind: 'remote-repository', index: 0 }]);
+  } },
+  { name: 'fleetNameHits: tokens split on every character that is not a letter or a digit, Unicode letters kept whole', run: (m) => {
+    expect(kindsOf(m.fleetNameHits('«widgetry»—über', FLEET, []))).toEqual(['remote-repository']);
+    expect(m.fleetNameHits('widgetryü', FLEET, [])).toEqual([]);
+    expect(m.fleetNameHits('überwidgetry', FLEET, [])).toEqual([]);
+    expect(m.fleetNameHits('café', [{ kind: 'project', name: 'café' }], [])).toEqual([{ kind: 'project', index: 0 }]);
+  } },
+  { name: 'fleetNameHits: no names, no text, a name of separators alone: no hit', run: (m) => {
+    expect(m.fleetNameHits('anything', [], [])).toEqual([]);
+    expect(m.fleetNameHits('', FLEET, [])).toEqual([]);
+    expect(m.fleetNameHits('a -- b', [{ kind: 'branch', name: '--' }], [])).toEqual([]);
+  } },
+];
+
+// ── Task 6: fetchUrlVerdict and fetchTargetVerdict ──────────────────────────────────────────────────────────────────────
+
+export type FetchModule = Pick<typeof ResearchFetchTarget, 'fetchUrlVerdict' | 'fetchTargetVerdict'>;
+
+/** A fixture private-name list under a fixture key, the canary first, with one SYNTHETIC name; the key is no secret. */
+export const RESEARCH_KEY = 'fixture-research-key-a-0001';
+export const PRIVATE = 'zz-alpha';
+export const NAME_LIST = {
+  state: 'list' as const,
+  list: { key: RESEARCH_KEY, entries: [entryOf(CANARY, 'part', RESEARCH_KEY), ...entriesOf(PRIVATE, 'part', RESEARCH_KEY)] },
+};
+/** The fixture secret the mask stands in for. */
+export const SECRET = 'sk-fixture-secret';
+export const URL_FACTS: FetchUrlFacts = {
+  consoleHosts: ['console-b.example.net'], blocklist: ['blocked.example.org'], privateNames: NAME_LIST, fleetNames: FLEET,
+  publicRepositories: [], maskChanges: (t) => t.includes(SECRET),
+};
+/** A global address the server measures for itself, and one the resolver answers. */
+export const OWN = ip(93, 184, 216, 40);
+export const GLOBAL = ip(93, 184, 216, 34);
+export const OWN_V6 = six(0x2a00, 0x1450, 0, 0, 0, 0, 0, 0x200e);
+export const TARGET_FACTS: FetchTargetFacts = {
+  ...URL_FACTS, own: { addresses: [OWN, OWN_V6], names: ['exposed-a.example.org'] },
+};
+/** A name under a suffix the publishing scan reads as a host, built from its labels. */
+const under = (...labels: string[]): string => labels.join('.');
+
+export const FETCH_URL_CASES: { name: string; run: (m: FetchModule) => void }[] = [
+  { name: 'fetchUrlVerdict: the accept path', run: (m) => {
+    expect(m.fetchUrlVerdict('https://docs.example.org/a?b=c', URL_FACTS))
+      .toEqual({ verdict: 'ok', url: 'https://docs.example.org/a?b=c', host: 'docs.example.org' });
+    expect(m.fetchUrlVerdict('http://docs.example.org:80/a', URL_FACTS)).toMatchObject({ verdict: 'ok' });
+    expect(m.fetchUrlVerdict('http://docs.example.org:443/a', URL_FACTS)).toMatchObject({ verdict: 'ok' });
+    expect(m.fetchUrlVerdict('https://pages-a.github.io/doc', URL_FACTS)).toMatchObject({ verdict: 'ok', host: 'pages-a.github.io' });
+    expect(m.fetchUrlVerdict('https://notts.net/x', URL_FACTS)).toMatchObject({ verdict: 'ok' });
+  } },
+  { name: 'fetchUrlVerdict: the host is normalised first (a trailing dot removed, an international name in its ASCII form)', run: (m) => {
+    expect(m.fetchUrlVerdict('https://docs.example.org./a', URL_FACTS)).toMatchObject({ verdict: 'ok', host: 'docs.example.org' });
+    expect(m.fetchUrlVerdict('https://bücher.example.org/', URL_FACTS)).toMatchObject({ verdict: 'ok', host: 'xn--bcher-kva.example.org' });
+    expect(m.fetchUrlVerdict('https://Docs.EXAMPLE.org/', URL_FACTS)).toMatchObject({ verdict: 'ok', host: 'docs.example.org' });
+  } },
+  { name: 'fetchUrlVerdict: not a URL, or past its length', run: (m) => {
+    for (const u of ['not a url', 'http://', '', `https://docs.example.org/${'a'.repeat(2100)}`, 'https://docs.example.org/%E0%A4%A']) {
+      expect(m.fetchUrlVerdict(u, URL_FACTS), u.slice(0, 60)).toEqual({ verdict: 'fetch-refused', reason: 'bad-url' });
+    }
+  } },
+  { name: 'fetchUrlVerdict: a URL the secret mask changes, raw or decoded', run: (m) => {
+    for (const u of [`https://docs.example.org/?q=${SECRET}`, 'https://docs.example.org/sk%2Dfixture%2Dsecret', `https://docs.example.org/#${SECRET}`]) {
+      expect(m.fetchUrlVerdict(u, URL_FACTS), u).toEqual({ verdict: 'fetch-refused', reason: 'secret' });
+    }
+  } },
+  { name: 'fetchUrlVerdict: a scheme other than http or https', run: (m) => {
+    for (const u of ['ftp://docs.example.org/', 'file:///etc/hosts', 'javascript:void(0)', 'data:text/plain,hi', 'ws://docs.example.org/']) {
+      expect(m.fetchUrlVerdict(u, URL_FACTS), u).toEqual({ verdict: 'fetch-refused', reason: 'scheme' });
+    }
+  } },
+  { name: 'fetchUrlVerdict: a port other than 80 or 443', run: (m) => {
+    for (const u of ['https://docs.example.org:8443/', 'http://docs.example.org:8080/', 'https://docs.example.org:22/']) {
+      expect(m.fetchUrlVerdict(u, URL_FACTS), u).toEqual({ verdict: 'fetch-refused', reason: 'port' });
+    }
+  } },
+  { name: 'fetchUrlVerdict: a user part', run: (m) => {
+    for (const u of ['https://user@docs.example.org/', 'https://user:pw@docs.example.org/', 'https://:pw@docs.example.org/']) {
+      expect(m.fetchUrlVerdict(u, URL_FACTS), u).toEqual({ verdict: 'fetch-refused', reason: 'user-part' });
+    }
+  } },
+  { name: 'fetchUrlVerdict: an address literal, in every spelling a URL parser accepts', run: (m) => {
+    for (const u of [`http://${GLOBAL}/`, `http://[${six(0x2a00, 0x1450, 0, 0, 0, 0, 0, 1)}]/`, 'http://1572395042/',
+      'http://0x5d.0xb8.0xd8.0x22/', 'http://0135.0270.0330.042/', `http://${GLOBAL}./`, 'http://[::1]/']) {
+      expect(m.fetchUrlVerdict(u, URL_FACTS), u).toEqual({ verdict: 'fetch-refused', reason: 'address-literal' });
+    }
+  } },
+  { name: 'fetchUrlVerdict: a host that is not a well-formed name', run: (m) => {
+    for (const u of ['https://docs_a.example.org/', 'https://-a.example.org/', 'https://a-.example.org/',
+      `https://${'a'.repeat(64)}.example.org/`, `https://${Array.from({ length: 60 }, () => 'abcd').join('.')}.org/`]) {
+      expect(m.fetchUrlVerdict(u, URL_FACTS), u.slice(0, 60)).toEqual({ verdict: 'fetch-refused', reason: 'bad-host' });
+    }
+  } },
+  { name: 'fetchUrlVerdict: localhost, a single label, .local, .internal, .home.arpa', run: (m) => {
+    for (const u of ['http://localhost/', 'http://a.localhost/', 'http://intranet/', 'http://printer.local/', 'http://svc.internal/',
+      'http://nas.home.arpa/', 'http://LOCALHOST./']) {
+      expect(m.fetchUrlVerdict(u, URL_FACTS), u).toEqual({ verdict: 'fetch-refused', reason: 'local-name' });
+    }
+  } },
+  { name: 'fetchUrlVerdict: a tailnet, dynamic DNS or tunnel suffix, and the suffix itself', run: (m) => {
+    for (const host of [under('box-a', 'ts', 'net'), under('fixture', 'duckdns', 'org'), 'abc.ngrok.app', 'x.trycloudflare.com',
+      under('ts', 'net'), 'a.b.nip.io', 'x.tailscale.net', 'y.sslip.io', 'z.ngrok.io']) {
+      expect(m.fetchUrlVerdict(`https://${host}/`, URL_FACTS), host).toEqual({ verdict: 'fetch-refused', reason: 'refused-suffix' });
+    }
+  } },
+  { name: 'fetchUrlVerdict: the console\'s origin host and relying-party name, and a name under one', run: (m) => {
+    for (const u of ['https://console-b.example.net/x', 'https://api.console-b.example.net/', 'https://CONSOLE-B.example.net./']) {
+      expect(m.fetchUrlVerdict(u, URL_FACTS), u).toEqual({ verdict: 'fetch-refused', reason: 'console-host' });
+    }
+    expect(m.fetchUrlVerdict('https://example.net/', URL_FACTS)).toMatchObject({ verdict: 'ok' });
+  } },
+  { name: 'fetchUrlVerdict: a name on the operator\'s blocklist, and a name under one', run: (m) => {
+    for (const u of ['https://blocked.example.org/', 'https://a.blocked.example.org/x']) {
+      expect(m.fetchUrlVerdict(u, URL_FACTS), u).toEqual({ verdict: 'fetch-refused', reason: 'blocklist' });
+    }
+    expect(m.fetchUrlVerdict('https://notblocked.example.org/', URL_FACTS)).toMatchObject({ verdict: 'ok' });
+  } },
+  { name: 'fetchUrlVerdict: a private name in the host, the path, the query or the fragment, encoded or not', run: (m) => {
+    for (const u of [`https://${PRIVATE}.example.org/`, `https://docs.example.org/${PRIVATE}/notes`, `https://docs.example.org/?q=${PRIVATE}`,
+      `https://docs.example.org/#${PRIVATE}`, 'https://docs.example.org/zz%2Dalpha']) {
+      expect(m.fetchUrlVerdict(u, URL_FACTS), u).toEqual({ verdict: 'fetch-refused', reason: 'private-name' });
+    }
+  } },
+  { name: 'fetchUrlVerdict: an unreadable private-name list refuses every URL; no list ever uploaded passes', run: (m) => {
+    expect(m.fetchUrlVerdict('https://docs.example.org/a', { ...URL_FACTS, privateNames: { state: 'unreadable' } }))
+      .toEqual({ verdict: 'fetch-refused', reason: 'private-names-unreadable' });
+    expect(m.fetchUrlVerdict('https://docs.example.org/a', { ...URL_FACTS, privateNames: { state: 'none' } }))
+      .toMatchObject({ verdict: 'ok' });
+  } },
+  { name: 'fetchUrlVerdict: a fleet name in the host, the path, the query or the fragment', run: (m) => {
+    for (const u of ['https://widgetry.example.org/', 'https://docs.example.org/widgetry/releases', 'https://docs.example.org/?repo=widgetry',
+      'https://docs.example.org/#project-a', 'https://docs.example.org/project%2Da']) {
+      expect(m.fetchUrlVerdict(u, URL_FACTS), u).toEqual({ verdict: 'fetch-refused', reason: 'fleet-name' });
+    }
+    expect(m.fetchUrlVerdict('https://docs.example.org/widgetry/releases', { ...URL_FACTS, publicRepositories: ['upstream/widgetry'] }))
+      .toMatchObject({ verdict: 'ok' });
+  } },
+  { name: 'fetchUrlVerdict: a query parameter shaped like a credential', run: (m) => {
+    for (const q of ['token=abc', 'X-Amz-Signature=abc', 'x-goog-credential=a', 'sig=a&se=b', 'Expires=1', 'access_token=x', 'b=c&key=d']) {
+      expect(m.fetchUrlVerdict(`https://docs.example.org/a?${q}`, URL_FACTS), q).toEqual({ verdict: 'fetch-refused', reason: 'credential-param' });
+    }
+    expect(m.fetchUrlVerdict('https://docs.example.org/a?page=2&lang=en', URL_FACTS)).toMatchObject({ verdict: 'ok' });
+  } },
+];
+
+export const FETCH_TARGET_CASES: { name: string; run: (m: FetchModule) => void }[] = [
+  { name: 'fetchTargetVerdict: the accept path, one global address and two', run: (m) => {
+    expect(m.fetchTargetVerdict('https://docs.example.org/a?b=c', [GLOBAL], TARGET_FACTS))
+      .toEqual({ verdict: 'ok', url: 'https://docs.example.org/a?b=c', host: 'docs.example.org', addresses: [GLOBAL] });
+    expect(m.fetchTargetVerdict('https://docs.example.org/', [GLOBAL, six(0x2a00, 0x1450, 0, 0, 0, 0, 0, 1)], TARGET_FACTS))
+      .toMatchObject({ verdict: 'ok' });
+  } },
+  { name: 'fetchTargetVerdict: the URL\'s own refusal comes first', run: (m) => {
+    expect(m.fetchTargetVerdict('ftp://docs.example.org/', [GLOBAL], TARGET_FACTS)).toEqual({ verdict: 'fetch-refused', reason: 'scheme' });
+    expect(m.fetchTargetVerdict('https://docs.example.org/?token=a', [ip(10, 0, 0, 1)], TARGET_FACTS))
+      .toEqual({ verdict: 'fetch-refused', reason: 'credential-param' });
+  } },
+  { name: 'fetchTargetVerdict: the server\'s own public addresses unmeasured refuses every fetch', run: (m) => {
+    expect(m.fetchTargetVerdict('https://docs.example.org/', [GLOBAL], { ...TARGET_FACTS, own: 'unmeasured' }))
+      .toEqual({ verdict: 'fetch-refused', reason: 'own-unmeasured' });
+  } },
+  { name: 'fetchTargetVerdict: a name the exposure records, and a name under it', run: (m) => {
+    for (const u of ['https://exposed-a.example.org/', 'https://www.exposed-a.example.org/']) {
+      expect(m.fetchTargetVerdict(u, [GLOBAL], TARGET_FACTS), u).toEqual({ verdict: 'fetch-refused', reason: 'own-name' });
+    }
+  } },
+  { name: 'fetchTargetVerdict: no address', run: (m) => {
+    expect(m.fetchTargetVerdict('https://docs.example.org/', [], TARGET_FACTS)).toEqual({ verdict: 'fetch-refused', reason: 'no-address' });
+  } },
+  { name: 'fetchTargetVerdict: an address the classifier cannot parse', run: (m) => {
+    for (const a of [['not-an-address'], [GLOBAL, ''], [`[${six(0x2a00, 0x1450, 0, 0, 0, 0, 0, 1)}]`]]) {
+      expect(m.fetchTargetVerdict('https://docs.example.org/', a, TARGET_FACTS), a.join()).toEqual({ verdict: 'fetch-refused', reason: 'unparsed-address' });
+    }
+  } },
+  { name: 'fetchTargetVerdict: every address must be global; one that is not refuses', run: (m) => {
+    for (const a of [[ip(10, 0, 0, 1)], [GLOBAL, ip(127, 0, 0, 1)], [ip(169, 254, 169, 254)], [`::ffff:${GLOBAL}`], [GLOBAL, ip(100, 64, 0, 9)],
+      [six(0x2002, 0x5db8, 0xd822, 0, 0, 0, 0, 1)], [GLOBAL, six(0xfd00, 0, 0, 0, 0, 0, 0, 1)]]) {
+      expect(m.fetchTargetVerdict('https://docs.example.org/', a, TARGET_FACTS), a.join()).toEqual({ verdict: 'fetch-refused', reason: 'not-global' });
+    }
+  } },
+  { name: 'fetchTargetVerdict: an address the server measures for itself, an agent or its exposure, in any spelling', run: (m) => {
+    for (const a of [[OWN], [GLOBAL, OWN], ['2a00:1450::200e'], [six(0x2a00, 0x1450, 0, 0, 0, 0, 0, 0x200e).toUpperCase()]]) {
+      expect(m.fetchTargetVerdict('https://docs.example.org/', a, TARGET_FACTS), a.join()).toEqual({ verdict: 'fetch-refused', reason: 'own-address' });
+    }
   } },
 ];

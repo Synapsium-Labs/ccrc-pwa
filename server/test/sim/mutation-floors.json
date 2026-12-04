@@ -528,5 +528,9 @@
   "server/src/coord/decisionModel.ts#addressClassOf": 1,
   "server/src/coord/decisionModel.ts#isGlobalUnicast": 1,
   "server/src/coord/decisionModel.ts#addressKeyOf": 1,
-  "shared/suffixTraps.ts#FETCH_REFUSED_SUFFIXES": 1
+  "shared/suffixTraps.ts#FETCH_REFUSED_SUFFIXES": 1,
+  "server/src/coord/registrableDomain.ts#registrableDomainOf": 1,
+  "server/src/coord/researchNames.ts#fleetNameHits": 1,
+  "server/src/coord/researchFetchTarget.ts#fetchUrlVerdict": 1,
+  "server/src/coord/researchFetchTarget.ts#fetchTargetVerdict": 1
 }
