@@ -47,9 +47,6 @@ const buildWord = (b: BuildInfo | null): string | null => (b === null ? null : `
 /** The later of the row's recorded ask and this process's own (a refused record leaves the row behind the memory). */
 const latest = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.max(a, b));
 
-/** The log line's tail for a verdict: the gate a wait names, the stop a failure names, else nothing. */
-const verdictDetailOf = (v: AutoStartVerdict): string => (v.word === 'waiting' ? ` (${v.gate})` : v.word === 'failed' ? ` (${v.stop})` : '');
-
 /** The pass, bound to its deps. The probe's last answer is kept in memory for its minute (the verdict reads it as fresh); its time
  *  is the row's `probeAskedAt`, so the bound outlives a restart while the answer does not (a restart asks again once the minute
  *  has passed). */
@@ -95,16 +92,15 @@ export function startPassOf(d: StartPassDeps): () => Promise<StartPassAnswer> {
       consentSeen: consentKeyOf(consent), verdict, at: now,
       facts: { now, lastAttempt: view?.lastAttempt ?? null, binding, body: facts.body, probeAskedAt: probedAt },
     });
-    // One line when the record is written with a new word, or a wait on a new gate (plan open choice 3 (a)): a write of the
-    // probe's time alone, once a minute while the lane would start, logs nothing. An unreadable row warns once per spell, not
-    // every sweep, and the latch drops on the next pass the writer accepts (review 4891 A3).
+    // One line when the writer says the write is worth one (`autoStartRecordLine`, plan open choice 3 (a), review 4897 A2): a new
+    // stored word, stop or gate. A write of the probe's time alone, once a minute while the lane would start, logs nothing. An
+    // unreadable row warns once per spell, not every sweep, and the latch drops on the next pass the writer accepts (review 4891 A3).
     if (!r.ok) {
       if (r.reason !== 'unreadable' || !unreadableWarned) console.warn(`ccrc-server: overlord start lane: the pass was not recorded (${r.reason}): ${r.detail}`);
       if (r.reason === 'unreadable') unreadableWarned = true;
     } else {
       unreadableWarned = false;
-      const moved = row.kind !== 'row' || row.lastOutcome !== verdict.word || (verdict.word === 'waiting' && row.gate !== verdict.gate);
-      if (r.changed && moved) console.warn(`ccrc-server: overlord start lane: recorded ${verdict.word}${verdictDetailOf(verdict)}`);
+      if (r.line !== null) console.warn(`ccrc-server: overlord start lane: recorded ${r.line}`);
     }
     return { verdict, probed: probedAt !== null, recorded: !r.ok ? 'refused' : r.changed ? 'changed' : 'unchanged' };
   });

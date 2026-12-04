@@ -163,20 +163,27 @@ describe('the start lane\'s shadow pass (Task 9)', () => {
     expect(quiet).toEqual([]);
   });
 
-  it('a written record logs one line naming the start lane and its word; an unchanged pass logs nothing (review 4891 A3)', async () => {
+  it('a written record logs one line naming the start lane and its word; an unchanged pass logs nothing; a wait on a new gate logs again (review 4891 A3, 4897 A5)', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       const g = await rig({ signIn: false });
-      const pass = startPassOf(g.deps);
+      let signIn = { enabled: false, origin: 'https://example.test' };
+      const pass = startPassOf({ ...g.deps, signIn: () => signIn });
       await pass();
-      const written = warn.mock.calls.map((c) => String(c[0]));
-      expect(written).toHaveLength(1);
-      expect(written[0]).toMatch(/overlord start lane/);
-      expect(written[0]).toContain('waiting');
-      expect(written[0]).toContain('auth-off');
+      const written = (): string[] => warn.mock.calls.map((c) => String(c[0]));
+      expect(written()).toHaveLength(1);
+      expect(written()[0]).toMatch(/overlord start lane/);
+      expect(written()[0]).toContain('waiting');
+      expect(written()[0]).toContain('auth-off');
       g.clock.t = T0 + 5000;
       await pass();
       expect(warn).toHaveBeenCalledTimes(1);
+      // the same word, waiting on another gate: sign-in armed on an insecure origin
+      signIn = { enabled: true, origin: 'http://example.test' };
+      g.clock.t = T0 + 10_000;
+      expect(await pass()).toMatchObject({ recorded: 'changed', verdict: { word: 'waiting', gate: 'insecure-origin' } });
+      expect(written()).toHaveLength(2);
+      expect(written()[1]).toContain('waiting (insecure-origin)');
     } finally { warn.mockRestore(); }
   });
 

@@ -140,7 +140,7 @@ describe('recordStartPassInTx (Task 8)', () => {
     const db = openDb();
     seedBootRow(db);
     seedConsentOn(db);
-    expect(record(db, { facts: { probeAskedAt: NOW - 5 } })).toEqual({ ok: true, changed: true });
+    expect(record(db, { facts: { probeAskedAt: NOW - 5 } })).toEqual({ ok: true, changed: true, line: 'waiting (auth-off)' });
     expect(autoStartRowRead(db)).toMatchObject({
       kind: 'row', lastBootEpoch: 4, lastOutcome: 'waiting', cause: 'waiting', gate: 'auth-off', probeAskedAt: NOW - 5, counts: { digest: 'd-1' },
     });
@@ -150,7 +150,7 @@ describe('recordStartPassInTx (Task 8)', () => {
   it('with no row, inserts one', () => {
     const db = openDb();
     seedConsentOn(db);
-    expect(record(db)).toEqual({ ok: true, changed: true });
+    expect(record(db)).toEqual({ ok: true, changed: true, line: 'waiting (auth-off)' });
     expect(autoStartRowRead(db)).toMatchObject({ kind: 'row', lastBootEpoch: null, lastOutcome: 'waiting' });
   });
 
@@ -159,7 +159,7 @@ describe('recordStartPassInTx (Task 8)', () => {
     seedBootRow(db);
     seedConsentOn(db);
     record(db, { at: NOW });
-    expect(record(db, { at: NOW + 99 })).toEqual({ ok: true, changed: false });
+    expect(record(db, { at: NOW + 99 })).toEqual({ ok: true, changed: false, line: null });
     expect(rawRow(db)['updatedAt']).toBe(NOW);
   });
 
@@ -201,10 +201,23 @@ describe('recordStartPassInTx (Task 8)', () => {
     record(db, { facts: { lastAttempt: attempt('a1', NOW - MIN) } });
     expect(autoStartRowRead(db)).toMatchObject({ attemptId: null, counts: { failedStarts: [NOW - MIN], backoffCount: 1, nextTryAt: NOW - MIN + 5 * MIN } });
     // the same lastAttempt on the next pass folds nothing
-    expect(record(db, { facts: { lastAttempt: attempt('a1', NOW - MIN) } })).toEqual({ ok: true, changed: false });
+    expect(record(db, { facts: { lastAttempt: attempt('a1', NOW - MIN) } })).toEqual({ ok: true, changed: false, line: null });
     db.exec("UPDATE overlord_autostart SET attemptId = 'a2'");
-    record(db, { facts: { lastAttempt: attempt('a2', NOW) } });
+    // a write of the counts alone, under the same word and gate, is worth no line (review 4897 A2)
+    expect(record(db, { facts: { lastAttempt: attempt('a2', NOW) } })).toEqual({ ok: true, changed: true, line: null });
     expect(autoStartRowRead(db)).toMatchObject({ counts: { failedStarts: [NOW - MIN, NOW], backoffCount: 2, nextTryAt: NOW + 30 * MIN } });
+  });
+
+  it('a fold that stores `ceiling` over a stored `third` answers a line naming the ceiling (review 4897 A2)', () => {
+    const db = openDb();
+    seedBootRow(db);
+    seedConsentOn(db);
+    const failed: AutoStartVerdict = { word: 'failed', stop: 'third', tryAgain: false, digest: 'd-1' };
+    db.exec(`UPDATE overlord_autostart SET attemptId = 'a3', digest = 'd-1', stopped = 'third', backoffCount = 3, lastOutcome = 'failed', cause = 'failed', `
+      + `failedStarts = '[${NOW - 40 * MIN},${NOW - 30 * MIN}]'`);
+    expect(record(db, { verdict: failed, facts: { lastAttempt: { sessionId: 'a3', at: NOW, outcome: 'create-failed' } } }))
+      .toEqual({ ok: true, changed: true, line: 'failed (ceiling)' });
+    expect(autoStartRowRead(db)).toMatchObject({ counts: { stopped: 'ceiling' } });
   });
 
   it('another door\'s attempt is never folded', () => {

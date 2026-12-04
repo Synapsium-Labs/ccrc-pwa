@@ -282,6 +282,17 @@ export function autoStartRecordOf(row: Extract<AutoStartRowSeen, { kind: 'row' }
   return sameRecord(was, next) ? null : next;
 }
 
+/** Whether a written record is worth one log line, and its words (plan open choice 3 (a); review 4897 A2 and A5). A first write,
+ *  or a change of the stored word, stop or gate, answers the word, then the gate a wait names or the stop the row holds, so a
+ *  `ceiling` stored over a `third` under the same word logs. Any other write answers null: the counts alone, and the probe's time
+ *  alone, which while the lane would start is written once a minute. Pure; the lane's one writer asks it of what it wrote. */
+export function autoStartRecordLine(was: AutoStartRecord | null, next: AutoStartRecord): string | null {
+  const same = was !== null && was.lastOutcome === next.lastOutcome && was.counts.stopped === next.counts.stopped && was.gate === next.gate;
+  if (same) return null;
+  const tail = next.lastOutcome === 'waiting' && next.gate !== null ? ` (${next.gate})` : next.counts.stopped !== null ? ` (${next.counts.stopped})` : '';
+  return `${next.lastOutcome}${tail}`;
+}
+
 const sameList = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
 function sameRecord(a: AutoStartRecord, b: AutoStartRecord): boolean {
   const x = a.counts;

@@ -185,6 +185,20 @@ const RECORD: readonly Mutant[] = [
   { id: 'R50 asleep is no death', old: "(['asleep', 'gone'])", new: "(['gone'])" },
   { id: 'R51 a death needs no went-live time', old: 'c.wentLiveAt !== null && f.now - c.wentLiveAt < AUTOSTART_LIVE_CLEARS_MS', new: 'f.now - (c.wentLiveAt ?? f.now) < AUTOSTART_LIVE_CLEARS_MS' },
   { id: 'R52 a death needs no body reading', old: 'const died = f.body !== null && DEATHS.has(f.body.kind) && ', new: 'const died = ' },
+  // Review 4897: F1 (a bound body read down or unmeasured is not up), F2 (a pass with no digest keeps the count, the wait and a
+  // stored third) and A4 (a fold keeps a stored recoveries).
+  { id: 'R53 a bound body read down is up', old: "const bodyUp = f.body?.kind === 'up';", new: "const bodyUp = f.body?.kind === 'up' || f.body?.kind === 'down';" },
+  { id: 'R54 a bound body read unmeasured is up', old: "const bodyUp = f.body?.kind === 'up';", new: "const bodyUp = f.body?.kind === 'up' || f.body?.kind === 'unmeasured';" },
+  { id: 'R55 a pass with no digest resets the count', old: 'if (digest !== c.digest) c = {', new: 'if (verdict.digest !== c.digest) c = {' },
+  { id: 'R56 a fold lowers a stored recoveries', old: "c.stopped === 'ceiling' || c.stopped === 'recoveries' ? c.stopped", new: "c.stopped === 'ceiling' ? c.stopped" },
+  // The record's log line (`autoStartRecordLine`, review 4897 A2 and A5): the record's own companion, so its mutants run here
+  // against the record cases rather than in a set and floor of their own.
+  { id: 'R57 a first write logs nothing', old: 'const same = was !== null && ', new: 'const same = was === null || ' },
+  { id: 'R58 a new word logs nothing', old: 'was.lastOutcome === next.lastOutcome && ', new: '' },
+  { id: 'R59 a new stop logs nothing', old: ' && was.counts.stopped === next.counts.stopped', new: '' },
+  { id: 'R60 a wait on a new gate logs nothing', old: ' && was.gate === next.gate;', new: ';' },
+  { id: 'R61 the probe time logs', old: 'if (same) return null;', new: 'if (same && was.probeAskedAt === next.probeAskedAt) return null;' },
+  { id: 'R62 the line names no gate or stop', old: 'return `${next.lastOutcome}${tail}`;', new: 'return `${next.lastOutcome}`;' },
 ];
 
 export const AUTOSTART_MUTANT_SETS: Record<string, MutantSet<never>> = {

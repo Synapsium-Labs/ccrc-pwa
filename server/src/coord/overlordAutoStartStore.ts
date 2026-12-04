@@ -14,7 +14,7 @@ import type { LaneArmChoice, LaneArmLane } from '../../../shared/lane-arm.js';
 import type { RecordedActor } from '../auth/callerIdentity.js';
 import { consentRefOf, isConsentActor } from '../auth/attributionIdentity.js';
 import {
-  autoStartBootVerdict, autoStartRecordOf, decideLaneArmStartLane,
+  autoStartBootVerdict, autoStartRecordLine, autoStartRecordOf, decideLaneArmStartLane,
   type AutoStartRecordFacts, type AutoStartVerdict, type LaneArmStartLaneVerdict,
 } from './overlordAutoStart.js';
 import { consentKeyOf } from './overlordConsent.js';
@@ -60,21 +60,24 @@ export type RecordStartPassInput = {
   readonly consentSeen: string; readonly verdict: AutoStartVerdict; readonly facts: AutoStartRecordFacts; readonly at: number;
 };
 export type RecordStartPassResult =
-  | { readonly ok: true; readonly changed: boolean }
+  | { readonly ok: true; readonly changed: false; readonly line: null }
+  | { readonly ok: true; readonly changed: true; readonly line: string | null }
   | { readonly ok: false; readonly reason: 'consent-changed' | 'unreadable'; readonly detail: string };
 
 /** One pass's record, inside the caller's transaction (the lane's own columns; the boot and spent columns are not touched). The
  *  consent is read again here and its key (`consentKeyOf`) must be the one the pass decided on, so a consent switched off, held or
  *  confirmed again since refuses `consent-changed` and writes nothing. A row that cannot be read refuses `unreadable`. When
- *  `autoStartRecordOf` answers null nothing is written, `updatedAt` included. */
+ *  `autoStartRecordOf` answers null nothing is written, `updatedAt` included. A write answers `autoStartRecordLine`'s words for
+ *  the row it replaced, or null when the write is not worth a log line (review 4897 A2). */
 export function recordStartPassInTx(db: DatabaseSync, i: RecordStartPassInput): RecordStartPassResult {
   if (!db.isTransaction) throw new Error('recordStartPassInTx: only inside the caller\'s tx()');
   const key = consentKeyOf(consentRead(db));
   if (key !== i.consentSeen) return { ok: false, reason: 'consent-changed', detail: `the start consent read ${i.consentSeen} at the pass and reads ${key} now` };
   const row = autoStartRowRead(db);
   if (row.kind === 'unreadable') return { ok: false, reason: 'unreadable', detail: row.detail };
-  const next = autoStartRecordOf(row.kind === 'row' ? row : null, i.verdict, i.facts);
-  if (next === null) return { ok: true, changed: false };
+  const was = row.kind === 'row' ? row : null;
+  const next = autoStartRecordOf(was, i.verdict, i.facts);
+  if (next === null) return { ok: true, changed: false, line: null };
   const c = next.counts;
   db.prepare(
     'INSERT INTO overlord_autostart (id, failedStarts, recoveries, backoffCount, nextTryAt, digest, stopped, lastOutcome, cause, gate, probeAskedAt, '
@@ -87,7 +90,7 @@ export function recordStartPassInTx(db: DatabaseSync, i: RecordStartPassInput): 
     JSON.stringify(c.failedStarts), JSON.stringify(c.recoveries), c.backoffCount, c.nextTryAt, c.digest, c.stopped, next.lastOutcome, next.cause, next.gate,
     next.probeAskedAt, next.attemptId, next.liveSessionId, next.liveGeneration, c.wentLiveAt, c.tryAgainConsumedAt, i.at,
   );
-  return { ok: true, changed: true };
+  return { ok: true, changed: true, line: autoStartRecordLine(was, next) };
 }
 
 /** The operator's Try again, consumed (C86), inside the caller's transaction: the tap's time is recorded as consumed, the count, the
