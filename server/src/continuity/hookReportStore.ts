@@ -83,11 +83,16 @@ export function witnessesFor(db: DatabaseSync, sessionId: string, key: string, n
   }
 }
 
-/** The session's reader-start, reader-stop and readers-clear rows received at or after `since`, oldest first. A row whose
- *  kind or whose agent id does not narrow makes the whole read unmeasured. */
+/** The kinds the readers' lane reads, spelled once (collaboration G, spec 2026-12-01 §8): an allow list, so a kind stored for
+ *  another reader (`deny`, `loop`, or one a later piece adds) never reaches `readersRunning`. */
+export const READER_EVENT_KINDS = ['reader-start', 'reader-stop', 'readers-clear'] as const satisfies readonly ReaderEvent['kind'][];
+const READER_KINDS_SQL = READER_EVENT_KINDS.map((k) => `'${k}'`).join(', ');
+
+/** The session's reader-start, reader-stop and readers-clear rows received at or after `since`, oldest first. Only those
+ *  kinds are selected (`READER_EVENT_KINDS`); a selected row whose agent id does not narrow makes the whole read unmeasured. */
 export function readerEventsSince(db: DatabaseSync, sessionId: string, since: number): HookStoreRead<ReaderEvent[]> {
   try {
-    const rows = db.prepare(`SELECT ${COLS} FROM continuity_hook_reports WHERE sessionId = ? AND kind NOT IN ('witness', 'model-switch') AND receivedAt >= ? ORDER BY receivedAt, id`)
+    const rows = db.prepare(`SELECT ${COLS} FROM continuity_hook_reports WHERE sessionId = ? AND kind IN (${READER_KINDS_SQL}) AND receivedAt >= ? ORDER BY receivedAt, id`)
       .all(sessionId, since) as unknown as Raw[];
     const out: ReaderEvent[] = [];
     for (const r of rows) {

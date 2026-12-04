@@ -6,7 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 import * as hookReports from '../src/continuity/hookReports.js';
 import { hookReportCases } from './sim/hookReportSets.js';
 import { hookReportOf } from '../src/continuity/hookReports.js';
-import { insertHookReport, modelSwitchesSince, readerEventsSince, witnessesFor } from '../src/continuity/hookReportStore.js';
+import { READER_EVENT_KINDS, insertHookReport, modelSwitchesSince, readerEventsSince, witnessesFor } from '../src/continuity/hookReportStore.js';
+import { readersRunningReadingOf } from '../src/continuity/renewalReadings.js';
 import { AGENT_TYPE_MAX, REPORT_MODEL_MAX, type HookReport } from '../../shared/continuity-reports.js';
 
 const KEY = 'ab'.repeat(32);
@@ -87,8 +88,34 @@ describe('hookReportStore reads', () => {
     db.prepare("INSERT INTO continuity_hook_reports (sessionId, kind, key, detail, at, receivedAt) VALUES ('s','model-switch',NULL,'{not json',1,2)").run();
     const r = modelSwitchesSince(db, 's', 0);
     expect(r.ok).toBe(false);
-    db.prepare("INSERT INTO continuity_hook_reports (sessionId, kind, at, receivedAt) VALUES ('s','mystery',1,2)").run();
+    db.prepare("INSERT INTO continuity_hook_reports (sessionId, kind, key, at, receivedAt) VALUES ('s','reader-stop',NULL,1,2)").run();
     expect(readerEventsSince(db, 's', 0).ok).toBe(false);
+  });
+  // Collaboration G Task 1 (spec 2026-12-01 §8): the readers' lane reads an allow list, so a kind G (or any later piece) stores
+  // never reaches `readersRunning`. Before G an unknown stored kind made the read unmeasured.
+  it('a stored row of a kind outside the readers never reaches readersRunning', () => {
+    const db = mem();
+    const raw = (kind: string, key: string | null, receivedAt: number): void => {
+      db.prepare('INSERT INTO continuity_hook_reports (sessionId, kind, key, agentId, detail, at, receivedAt) VALUES (?,?,?,?,?,?,?)').run('s', kind, key, null, null, 1, receivedAt);
+    };
+    raw('reader-start', 'agent-1', 10);
+    raw('deny', 'mail-hold', 11);
+    raw('loop', '0123456789abcdef', 12);
+    raw('zz-unknown', null, 13);
+    raw('reader-stop', 'agent-1', 14);
+    const ev = readerEventsSince(db, 's', 0);
+    expect(ev.ok && ev.value.map((e) => [e.kind, e.receivedAt])).toEqual([['reader-start', 10], ['reader-stop', 14]]);
+    expect(READER_EVENT_KINDS).toEqual(['reader-start', 'reader-stop', 'readers-clear']);
+    const reading = readersRunningReadingOf(ev.ok ? { ok: true, value: { since: 0, events: ev.value } } : ev, 20);
+    expect(reading).toEqual({ kind: 'measured', value: 0 });
+  });
+  it('a readers row that does not narrow is still unmeasured', () => {
+    const db = mem();
+    db.prepare("INSERT INTO continuity_hook_reports (sessionId, kind, key, at, receivedAt) VALUES ('s','deny','mail-hold',1,1)").run();
+    db.prepare("INSERT INTO continuity_hook_reports (sessionId, kind, key, at, receivedAt) VALUES ('s','reader-start',NULL,1,2)").run();
+    const ev = readerEventsSince(db, 's', 0);
+    expect(ev.ok).toBe(false);
+    expect(ev.ok ? '' : ev.detail).toContain('(reader-start) does not narrow');
   });
   it('witnesses, reader events and model switches round-trip, newest first, scoped by session and key', () => {
     const db = mem();
