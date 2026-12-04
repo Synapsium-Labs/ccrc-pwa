@@ -10,7 +10,7 @@ import { afacts, laneView, limit, ROSTER, SET_A, SET_AB } from './sim/designatio
 
 type Input = Parameters<typeof autoStartDigestOf>[0];
 const LIMITS = { 'lane-a': limit(), 'lane-b': limit(), 'lane-c': limit(), 'lane-d': limit(), 'lane-pay': limit(), 'lane-off': limit({ disabled: true }) };
-const lanes = (read: 'live' | 'shadow' = 'live'): readonly LaneArmRowView[] => [CONTINUITY_LANE, LAUNCH_PROFILE_LANE, ANCHOR_SLOT_LANE].map((l) => laneView(l, read));
+const lanes = (read: 'live' | 'shadow' = 'live'): readonly LaneArmRowView[] => ([CONTINUITY_LANE, LAUNCH_PROFILE_LANE, ANCHOR_SLOT_LANE] as const).map((l) => laneView(l, read));
 const membersOf = (set: PoolSet, limits = LIMITS, roster = ROSTER) => overlordMembers(set, afacts(limits, { roster }));
 const base = (over: Partial<Input> = {}): Input => ({
   builds: { server: 'srv-1', fleet: 'flt-1' }, profileDigest: 'prof-1', members: membersOf(SET_AB), lanes: lanes(), consentOpKey: 'op-1', ...over,
