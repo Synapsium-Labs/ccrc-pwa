@@ -1,0 +1,405 @@
+// Collaboration G (design 2026-12-01 §2.2, §3.2, §6.1 to §6.3, §8; plan 2026-12-04 Tasks 4 to 6): the session hook's
+// groundwork. Every deny names its arm from `shared/hook-deny-arms.ts`; a deny sends one `deny` report with the arm, the
+// tool and the rule word, never the command; on the main thread the marker's `loop` folds a repeated deny and the third
+// repeat sends one `loop` report; a child's main Stop writes its tool counts and sends `turn-end`; the work-state slot only
+// asks. The hook's stdout never changes (Task 8 holds it to main's).
+//
+// Runs ccd/session-hook.sh for real in a fixture HOME with a RECORDING `ccrc-api` stub (each report body it reads on stdin,
+// one per line). No live box, no live server, never the live HOME.
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSyncGroup } from './spawnGroup.js';
+import { mkTmp } from './tmpHelpers.js';
+import { HOOK_DENY_ARMS } from '../../shared/hook-deny-arms.js';
+import { LOOP_THIRD, TOOL_NAME_MAX, TURN_END_TEXT_MAX_BYTES } from '../../shared/continuity-reports.js';
+import { readTurnMarkMeasured } from '../src/turnmark.js';
+import { localIO } from '../src/io.js';
+
+// A mutation run points this at a mutated copy of the whole `ccd/` directory in its own temp root; nothing else sets it.
+const HOOK = process.env['COLLAB_G_HOOK_UNDER_TEST'] ?? path.resolve(__dirname, '../../ccd/session-hook.sh');
+const HOOK_TEXT = fs.readFileSync(HOOK, 'utf8');
+const VECTORS = (JSON.parse(fs.readFileSync(path.resolve(__dirname, 'fixtures/loop-fp/vectors.json'), 'utf8')) as {
+  vectors: Array<{ source: string; tool: string; arm: string; rule: string | null; text: string; fp: string }>;
+}).vectors;
+const ID = 'lane-a-project-a';
+const UUID = '00000000-0000-4000-8000-000000000001';
+const GENERATION = '0189abcd-1234-5678-9abc-0123456789ab';
+const AGENT = 'a0000000000000001';
+
+let home: string;
+const reg = (...p: string[]): string => path.join(home, '.cc-sessions', ...p);
+
+/** The client: records every `sessions report` body (one line each); its answer's code is the `status` file (200 by default). */
+function client(): void {
+  fs.writeFileSync(path.join(home, '.local', 'bin', 'ccrc-api'), [
+    '#!/bin/sh',
+    'printf "%s\\n" "$*" >> "$HOME/client-args"',
+    '[ "$1 $2" = "sessions report" ] || exit 3',
+    'cat >> "$HOME/reports.log"',
+    'printf "{\\"ok\\":true}\\n"',
+    'printf "http %s\\n" "$(cat "$HOME/status" 2>/dev/null || echo 200)" >&2',
+    'exit 0',
+  ].join('\n') + '\n', { mode: 0o755 });
+}
+beforeEach(() => {
+  home = mkTmp('ccrc-hook-collab-g-');
+  fs.mkdirSync(reg(), { recursive: true });
+  fs.writeFileSync(reg(`${ID}.generation`), GENERATION);
+  fs.mkdirSync(path.join(home, 'bin'), { recursive: true });
+  fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'bin', 'tmux'), `#!/bin/sh\necho "cc-${ID}"\n`, { mode: 0o755 });
+  client();
+});
+afterEach(() => { fs.rmSync(home, { recursive: true, force: true }); });
+
+type Report = Record<string, unknown>;
+const reports = (): Report[] => {
+  const f = path.join(home, 'reports.log');
+  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as Report) : [];
+};
+const of = (kind: string): Report[] => reports().filter((r) => r['kind'] === kind);
+const common = { session_id: UUID, transcript_path: path.join('/rig', `${UUID}.jsonl`), cwd: path.join('/rig', 'work') };
+const run = (payload: object, extraEnv: Record<string, string> = {}): string => {
+  const r = spawnSyncGroup('bash', [HOOK], {
+    input: JSON.stringify(payload), encoding: 'utf8', timeout: 30_000,
+    env: {
+      ...process.env, HOME: home, PATH: `${path.join(home, 'bin')}:${process.env['PATH'] ?? ''}`,
+      TMUX_PANE: '%1', CLAUDE_CODE_SESSION_ID: UUID, CLAUDE_PID: '4242', CCRC_SESSION_GENERATION: GENERATION, ...extraEnv,
+    },
+  });
+  expect(r.error, 'the spawn itself did not fail').toBeUndefined();
+  expect(r.status, 'the hook contract: exit 0 on every path').toBe(0);
+  return String(r.stdout);
+};
+const pre = (tool: string, input: unknown, extra: object = {}): object =>
+  ({ ...common, hook_event_name: 'PreToolUse', tool_name: tool, tool_use_id: 'toolu_01', tool_input: input, ...extra });
+const post = (tool: string): object => ({ ...common, hook_event_name: 'PostToolUse', tool_name: tool, tool_use_id: 'toolu_01', tool_input: {}, tool_response: {} });
+/** A deny of the Fable arm, and one of the fan-out arm (rule `agent`): two arms every session has. */
+const FABLE = (): object => pre('Agent', { description: 'x', prompt: 'SECRET-PROMPT words', model: 'fable' });
+const NO_MODEL = (): object => pre('Agent', { description: 'x', prompt: 'SECRET-PROMPT words' });
+const ALLOWED = (): object => pre('Agent', { description: 'x', prompt: 'p', model: 'opus' });
+const marker = (): Record<string, unknown> => JSON.parse(fs.readFileSync(reg(`${ID}.turn.json`), 'utf8')) as Record<string, unknown>;
+const loopOf = (): Record<string, unknown> | undefined => marker()['loop'] as Record<string, unknown> | undefined;
+const readerOk = async (): Promise<boolean> =>
+  (await readTurnMarkMeasured(localIO, reg(), ID, UUID, { startedAt: 0 })).ok;
+const fpOf = (arm: string, tool: string, rule: string | null): string => VECTORS.find((v) => v.arm === arm && v.tool === tool && v.rule === rule)!.fp;
+
+describe('the deny census: every deny site names one arm of HOOK_DENY_ARMS, both directions', () => {
+  it('each `_hook_deny_json` call sets `deny_arm` on its own line, the approval park names its arm, and the ids are the list', () => {
+    const lines = HOOK_TEXT.split('\n').filter((l) => !/^\s*#/.test(l));
+    const calls = lines.filter((l) => l.includes('$(_hook_deny_json '));
+    const ids = calls.map((l) => /\bdeny_arm=([a-z-]+)/.exec(l)?.[1] ?? `(none on: ${l.trim().slice(0, 80)})`);
+    const park = /^_apr_park_print\(\) \{[\s\S]*?^\}/m.exec(HOOK_TEXT)?.[0] ?? '';
+    const parkId = /\bdeny_arm=([a-z-]+)/.exec(park)?.[1];
+    expect(parkId).toBe('approval-park');
+    const all = [...ids, parkId!];
+    expect([...all].sort()).toEqual([...HOOK_DENY_ARMS].sort());
+    expect(new Set(all).size, 'each arm is named at one site').toBe(all.length);
+  });
+});
+
+describe('the deny report', () => {
+  for (const row of ['plain', 'child'] as const) {
+    it(`a denied call on a ${row} row sends exactly one deny body, with exactly its seven keys and never the command`, () => {
+      if (row === 'child') fs.writeFileSync(reg(`${ID}.child`), '11\n');
+      const out = run(FABLE());
+      expect(out).toContain('"permissionDecision":"deny"');
+      expect(reports()).toHaveLength(1);
+      const [d] = of('deny');
+      expect(Object.keys(d!).sort()).toEqual(['arm', 'at', 'fromId', 'fromUuid', 'kind', 'rule', 'tool']);
+      expect(d).toMatchObject({ kind: 'deny', arm: 'fable-model', tool: 'Agent', rule: null, fromId: ID, fromUuid: UUID });
+      expect(typeof d!['at']).toBe('number');
+      expect(fs.readFileSync(path.join(home, 'reports.log'), 'utf8')).not.toContain('SECRET-PROMPT');
+    });
+  }
+  it('the arm\'s rule word rides the report where the arm holds one (the fan-out case)', () => {
+    run(NO_MODEL());
+    expect(of('deny')).toEqual([expect.objectContaining({ arm: 'fan-out-model', tool: 'Agent', rule: 'agent' })]);
+  });
+  it('an allowed call sends nothing and starts no client', () => {
+    expect(run(ALLOWED())).not.toContain('"permissionDecision":"deny"');
+    expect(reports()).toEqual([]);
+    expect(fs.existsSync(path.join(home, 'client-args'))).toBe(false);
+  });
+  it('a joined subagent\'s deny is reported too, and leaves the loop state untouched (Q5)', () => {
+    fs.writeFileSync(reg(`${ID}.joined`), `${AGENT}\n`);
+    run(ALLOWED());   // the main thread's working line, which a fold would write into
+    expect(marker()['state']).toBe('working');
+    run(pre('Agent', { description: 'x', prompt: 'p', model: 'fable' }, { agent_id: AGENT, agent_type: 'general-purpose' }));
+    expect(of('deny')).toHaveLength(1);
+    expect(loopOf()).toBeUndefined();
+  });
+  it('a server that refuses the body (400) leaves no spool file and the same stdout', () => {
+    const ok = run(FABLE());
+    fs.writeFileSync(path.join(home, 'status'), '400');
+    const refused = run(FABLE());
+    expect(refused).toBe(ok);
+    expect(fs.readdirSync(reg()).filter((f) => /spool/.test(f))).toEqual([]);
+  });
+});
+
+describe('the loop state (main thread, from denies)', () => {
+  it('the same deny twice is n 2 and no loop report; the third is n 3 and one loop report; the fourth sends none', async () => {
+    run(FABLE());
+    run(FABLE());
+    expect(loopOf()).toMatchObject({ fp: fpOf('fable-model', 'Agent', null), n: 2, source: 'deny', tool: 'Agent' });
+    expect(of('loop')).toEqual([]);
+    expect(await readerOk()).toBe(true);
+    run(FABLE());
+    expect(loopOf()!['n']).toBe(LOOP_THIRD);
+    const [l] = of('loop');
+    expect(of('loop')).toHaveLength(1);
+    expect(Object.keys(l!).sort()).toEqual(['at', 'firstAt', 'fp', 'fromId', 'fromUuid', 'kind', 'lastAt', 'n', 'source', 'tool']);
+    expect(l).toMatchObject({ fp: fpOf('fable-model', 'Agent', null), n: 3, source: 'deny', tool: 'Agent', fromId: ID, fromUuid: UUID });
+    expect(Number(l!['firstAt'])).toBeLessThanOrEqual(Number(l!['lastAt']));
+    run(FABLE());
+    expect(loopOf()!['n']).toBe(4);
+    expect(of('loop')).toHaveLength(1);
+    expect(of('deny')).toHaveLength(4);
+    expect(await readerOk()).toBe(true);
+  });
+  it('a different deny between them starts again at 1', () => {
+    run(FABLE()); run(FABLE());
+    run(NO_MODEL());
+    expect(loopOf()).toMatchObject({ fp: fpOf('fan-out-model', 'Agent', 'agent'), n: 1 });
+    run(FABLE());
+    expect(loopOf()).toMatchObject({ fp: fpOf('fable-model', 'Agent', null), n: 1 });
+  });
+  it('a PostToolUse of the same tool drops the loop; one of another tool keeps it', async () => {
+    run(FABLE()); run(FABLE());
+    run(post('Bash'));
+    expect(loopOf()).toMatchObject({ n: 2 });
+    run(post('Agent'));
+    expect(loopOf()).toBeUndefined();
+    expect(await readerOk()).toBe(true);
+  });
+  it('the loop survives a done and a working of the same session, and a clear drops it', async () => {
+    run(FABLE()); run(FABLE());
+    run({ ...common, hook_event_name: 'Stop', stop_hook_active: false });
+    expect(marker()['state']).toBe('done');
+    expect(loopOf()).toMatchObject({ n: 2 });
+    run({ ...common, hook_event_name: 'UserPromptSubmit', prompt: 'next' });
+    expect(marker()['state']).toBe('working');
+    expect(loopOf()).toMatchObject({ n: 2 });
+    run(FABLE());
+    expect(loopOf()).toMatchObject({ n: 3 });
+    expect(await readerOk()).toBe(true);
+    run({ ...common, hook_event_name: 'SessionStart', source: 'clear' });
+    expect(loopOf()).toBeUndefined();
+  });
+  it('another session\'s line carries no loop: a new session id starts without one', () => {
+    run(FABLE()); run(FABLE());
+    run({ ...common, session_id: '00000000-0000-4000-8000-000000000002', hook_event_name: 'UserPromptSubmit', prompt: 'p' },
+      { CLAUDE_CODE_SESSION_ID: '00000000-0000-4000-8000-000000000002' });
+    expect(marker()['sessionId']).toBe('00000000-0000-4000-8000-000000000002');
+    expect(loopOf()).toBeUndefined();
+  });
+  it('the fold writes nothing for a tool name longer than a report\'s (TOOL_NAME_MAX), so the line stays readable', () => {
+    const program = /^TURN_MARK_PROGRAM='([^']*)'$/m.exec(HOOK_TEXT)?.[1];
+    expect(program).toBeTruthy();
+    const prev = JSON.stringify({ v: 1, sessionId: UUID, state: 'working', event: 'UserPromptSubmit', at: 1_000, turnAt: 1_000, stopAt: null,
+      bg: -1, bgKinds: '', bgIds: '', err: null, restartAt: null, lostBg: 0, lostKinds: '', lostIds: '', crons: -1, failAts: [] });
+    const fold = (tool: string): string => spawnSync('jq', ['-cn', '--arg', 'prev', prev, '--arg', 'kind', 'loop', '--arg', 'sid', UUID, '--arg', 'ev', 'PreToolUse',
+      '--argjson', 'at', '2000', '--argjson', 'bg', '-1', '--argjson', 'crons', '-1', '--arg', 'bgk', '', '--arg', 'bgi', '', '--arg', 'err', '',
+      '--arg', 'lfp', '0123456789abcdef', '--arg', 'ltool', tool, program!], { encoding: 'utf8' }).stdout;
+    expect((JSON.parse(fold('é'.repeat(TOOL_NAME_MAX))) as { loop: { tool: string } }).loop.tool).toBe('é'.repeat(TOOL_NAME_MAX));
+    expect(fold('x'.repeat(TOOL_NAME_MAX + 1))).toBe('');
+    expect(fold('x'.repeat(5_000))).toBe('');
+  });
+  it('a line with no loop is the line main writes: no loop key, no count key', () => {
+    run(ALLOWED());
+    expect(Object.keys(marker())).not.toContain('loop');
+    run({ ...common, hook_event_name: 'Stop', stop_hook_active: false });
+    expect(Object.keys(marker()).filter((k) => ['loop', 'tools', 'plumb'].includes(k))).toEqual([]);
+  });
+});
+
+describe('the loop fingerprint vectors', () => {
+  const fpJq = /^LOOP_FP_JQ='([^']*)'$/m.exec(HOOK_TEXT)?.[1] ?? '';
+  const textOf = (tool: string, arm: string, rule: string | null): string => {
+    const r = spawnSync('jq', ['-rn', '--arg', 't', tool, '--arg', 'a', arm, '--arg', 'r', rule ?? '', `${fpJq}loop_fp_text("deny"; $t; $a; $r)`], { encoding: 'utf8' });
+    expect(r.status).toBe(0);
+    return r.stdout.replace(/\n$/, '');
+  };
+  it('the hook\'s program gives every vector\'s text, and the first 16 hex of its sha256 is the vector\'s fp', () => {
+    expect(fpJq).toContain('def loop_fp_text');
+    for (const v of VECTORS) {
+      expect(textOf(v.tool, v.arm, v.rule), v.text).toBe(v.text);
+      expect(createHash('sha256').update(v.text).digest('hex').slice(0, 16), v.text).toBe(v.fp);
+    }
+  });
+  it('the cut is 120 characters, not bytes, and rules that differ only past it give one fingerprint', () => {
+    const t = textOf('é'.repeat(118), 'graph-gate', null);
+    expect(t).toBe(`deny\n${'é'.repeat(115)}`);
+    const long = VECTORS.filter((v) => v.tool.length > 100);
+    expect(long.map((v) => v.rule)).toEqual(['prune', 'build']);
+    expect(new Set(long.map((v) => v.fp)).size).toBe(1);
+  });
+  it('the hook end to end: a Fable deny\'s marker fingerprint is the vector\'s', () => {
+    run(FABLE());
+    expect(loopOf()!['fp']).toBe(fpOf('fable-model', 'Agent', null));
+  });
+});
+
+// TASK 5: a child's main-thread Stop reads the turn once, before the done marker: its counts join the `done` line, and one `turn-end`
+// body is sent after the marker, beside the reply arm, with the arm's own key kept in `$REG/<id>.turnendkey`. Nothing spools (Q7).
+describe('the turn-end report and the turn\'s tool counts (a child\'s main-thread Stop)', () => {
+  const TU = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const tx = (): string => path.join(home, 'transcript.jsonl');
+  const transcript = (rows: object[]): void => { fs.writeFileSync(tx(), rows.map((r) => JSON.stringify(r)).join('\n') + '\n'); };
+  const u = (n: number, content: unknown): object => ({ type: 'user', uuid: TU(n), message: { role: 'user', content } });
+  const a = (n: number, content: unknown[]): object => ({ type: 'assistant', uuid: TU(n), message: { role: 'assistant', stop_reason: 'end_turn', content } });
+  const call = (id: string, command: string): object => ({ type: 'tool_use', id, name: 'Bash', input: { command } });
+  const said = (t: string): object => ({ type: 'text', text: t });
+  /** One turn: a prompt, a work call and a plumbing call, then the reply's text. */
+  const TURN = (): object[] => [u(1, 'the prompt'), a(2, [call('c1', 'npm test'), call('c2', '~/.local/bin/ccrc-api mail inbox')]),
+    u(3, [{ type: 'tool_result', tool_use_id: 'c1', content: 'ok' }]), a(4, [said('done')])];
+  const stop = (extra: object = {}): object => ({ ...common, hook_event_name: 'Stop', transcript_path: tx(), stop_hook_active: false, ...extra });
+  const child = (): void => { fs.writeFileSync(reg(`${ID}.child`), '11\n'); };
+
+  it('the hook\'s bound is the shared one', () => {
+    expect(/^TURN_END_TEXT_MAX_BYTES=(\d+)/m.exec(HOOK_TEXT)?.[1]).toBe(String(TURN_END_TEXT_MAX_BYTES));
+  });
+
+  it('writes `tools` and `plumb` in the done line and sends one turn-end with exactly its keys; the key is kept, owner-only', () => {
+    child();
+    transcript(TURN());
+    run(stop());
+    const m = marker();
+    expect(m).toMatchObject({ state: 'done', tools: 1, plumb: 1 });
+    const t = of('turn-end');
+    expect(reports(), 'one body, the turn-end').toHaveLength(1);
+    expect(Object.keys(t[0]!)).toEqual(['kind', 'word', 'text', 'truncated', 'tools', 'plumb', 'stopAt', 'fromId', 'fromUuid', 'at']);
+    expect(t[0]).toMatchObject({ kind: 'turn-end', word: 'text', text: 'done', truncated: false, tools: 1, plumb: 1, stopAt: m['stopAt'], fromId: ID, fromUuid: UUID });
+    expect(fs.readFileSync(reg(`${ID}.turnendkey`), 'utf8')).toBe(`${TU(4)}\n`);
+    expect(fs.statSync(reg(`${ID}.turnendkey`)).mode & 0o777).toBe(0o600);
+  });
+
+  it('the next Stop begins after the kept key: a turn a task notice opens does not re-report the earlier one', () => {
+    child();
+    transcript(TURN());
+    run(stop());
+    transcript([...TURN(), u(5, '<task-notification><task-id>b1</task-id><status>completed</status></task-notification>'), a(6, [said('later')])]);
+    run(stop());
+    expect(of('turn-end').map((r) => [r['text'], r['tools'], r['plumb']])).toEqual([['done', 1, 1], ['later', 0, 0]]);
+    expect(marker()).toMatchObject({ tools: 0, plumb: 0 });
+    expect(fs.readFileSync(reg(`${ID}.turnendkey`), 'utf8')).toBe(`${TU(6)}\n`);
+  });
+
+  it('a plain row\'s Stop reads nothing, writes no counts and sends nothing', () => {
+    transcript(TURN());
+    run(stop());
+    expect(marker()['state']).toBe('done');
+    expect(Object.keys(marker())).not.toContain('tools');
+    expect(reports()).toEqual([]);
+    expect(fs.existsSync(reg(`${ID}.turnendkey`))).toBe(false);
+  });
+
+  it('a SubagentStop, and a joined subagent\'s Stop, send nothing', () => {
+    child();
+    transcript(TURN());
+    fs.writeFileSync(reg(`${ID}.joined`), `${AGENT}\n`);
+    run({ ...stop(), hook_event_name: 'SubagentStop', agent_id: AGENT, agent_type: 'general-purpose' });
+    run(stop({ agent_id: AGENT, agent_type: 'general-purpose' }));
+    expect(reports()).toEqual([]);
+  });
+
+  it('a start not in the tail sends no counts, and the marker has none', () => {
+    child();
+    transcript([a(2, [call('c1', 'npm test')]), a(4, [said('the tail of an older turn')])]);
+    run(stop());
+    expect(of('turn-end')).toEqual([expect.objectContaining({ word: 'start-not-in-tail' })]);
+    expect(Object.keys(of('turn-end')[0]!)).not.toContain('tools');
+    expect(Object.keys(of('turn-end')[0]!)).not.toContain('plumb');
+    expect(Object.keys(marker())).not.toContain('tools');
+    expect(fs.existsSync(reg(`${ID}.turnendkey`)), 'no key: nothing was found').toBe(false);
+  });
+
+  it('the Overlord\'s reply arm is unchanged beside it: a door\'s plain row sends its reply and no turn-end; a door\'s child the reverse', () => {
+    const door = { CCRC_DOOR_NONCE_SHA256: 'ab'.repeat(32) };
+    transcript(TURN());
+    run(stop(), door);
+    expect(reports().map((r) => r['kind'])).toEqual(['reply']);
+    expect(Object.keys(of('reply')[0]!)).toEqual(['kind', 'entryUuid', 'turnAt', 'text', 'truncated', 'answers', 'opener', 'carries', 'fromId', 'at', 'fromUuid']);
+    expect(fs.existsSync(reg(`${ID}.replyspool`)), 'a 200 spools nothing').toBe(false);
+    fs.rmSync(path.join(home, 'reports.log'));
+    child();
+    transcript([...TURN(), u(5, 'the next prompt'), a(6, [said('a reply the reply arm would send')])]);   // a new turn after the kept reply key
+    run(stop(), door);
+    expect(reports().map((r) => r['kind'])).toEqual(['turn-end']);
+  });
+
+  it('the hook\'s stdout on Stop is the same with the arm reading as without it', () => {
+    child();
+    const without = run(stop());   // no transcript: the arm reads nothing
+    transcript(TURN());
+    expect(run(stop())).toBe(without);
+    expect(of('turn-end')).toHaveLength(1);
+  });
+
+  it('a 400 answer leaves no spool, and the key is still kept (nothing is resent)', () => {
+    child();
+    transcript(TURN());
+    fs.writeFileSync(path.join(home, 'status'), '400');
+    run(stop());
+    expect(of('turn-end')).toHaveLength(1);
+    expect(fs.readdirSync(reg()).filter((f) => /spool|\.turnendkey\d/.test(f))).toEqual([]);
+    expect(fs.readFileSync(reg(`${ID}.turnendkey`), 'utf8')).toBe(`${TU(4)}\n`);
+  });
+});
+
+// TASK 6: the work-state slot's eligibility, and the slot, which only asks (D-9332): no server advertises `work-state-v1` yet.
+describe('the work-state slot (it only asks)', () => {
+  const ELIGIBLE = /^_hook_work_state_eligible\(\) \{[\s\S]*?^\}/m.exec(HOOK_TEXT)?.[0] ?? '';
+  /** The predicate run alone, as the hook's own globals set it. */
+  const eligible = (o: { paid?: string; child?: boolean; cardOff?: boolean; generation?: boolean }): boolean => {
+    if (o.child) fs.writeFileSync(reg(`${ID}.child`), '11\n');
+    if (o.generation === false) fs.rmSync(reg(`${ID}.generation`));
+    const off = path.join(home, 'card-off');
+    if (o.cardOff) fs.writeFileSync(off, '');
+    const r = spawnSync('bash', ['-c', `${ELIGIBLE}\n_hook_work_state_eligible`], {
+      encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '', paid: o.paid ?? '', CCRC_CARD_OFF: off, REG: reg(), id: ID },
+    });
+    for (const f of [reg(`${ID}.child`), off]) fs.rmSync(f, { force: true });
+    if (o.generation === false) fs.writeFileSync(reg(`${ID}.generation`), GENERATION);
+    return r.status === 0;
+  };
+  const caps = (): void => {
+    fs.mkdirSync(path.join(home, '.ccrc'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.ccrc', 'server-caps'), `at ${Math.floor(Date.now() / 1000)}\ncaps work-state-v1\nend\n`);
+  };
+  const start = (source: string): object => ({ ...common, hook_event_name: 'SessionStart', source });
+  const args = (): string => { const f = path.join(home, 'client-args'); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; };
+
+  it('is eligible on a child\'s main row and a plain main row; not on a subagent event, with the card kill switch, or with no row', () => {
+    expect(ELIGIBLE).not.toBe('');
+    expect(eligible({ child: true })).toBe(true);
+    expect(eligible({})).toBe(true);
+    expect(eligible({ paid: '1' })).toBe(false);
+    expect(eligible({ cardOff: true })).toBe(false);
+    expect(eligible({ generation: false })).toBe(false);
+  });
+
+  it('the slot asks only on compact, resume and clear, eligibility first, and asks `work-state-v1`', () => {
+    const slot = /^\s*case "\$src" in ([a-z|]+)\) \{ _hook_work_state_eligible && _hook_server_cap ([a-z0-9-]+); \} \|\| true ;; esac$/m.exec(HOOK_TEXT);
+    expect(slot?.[1]).toBe('compact|resume|clear');
+    expect(slot?.[2]).toBe('work-state-v1');
+  });
+
+  for (const row of ['child', 'plain'] as const) {
+    for (const source of ['compact', 'resume', 'clear']) {
+      it(`with \`work-state-v1\` advertised, a ${row} row's ${source} start prints what it prints without it, and starts no client call more`, () => {
+        if (row === 'child') fs.writeFileSync(reg(`${ID}.child`), '11\n');
+        const without = run(start(source));
+        const before = args();
+        caps();
+        expect(run(start(source))).toBe(without);
+        expect(args()).toBe(before + before);
+      });
+    }
+  }
+});
+
