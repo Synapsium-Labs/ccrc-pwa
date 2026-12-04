@@ -237,7 +237,8 @@ edge or onto a second line.
 
 One reader changed: the contrast audit's census of rules it cannot measure keys each rule by its selector. The state
 word's middot joins the existing middot rule (the same declarations), so that rule's key in `contrast.test.ts` names
-both selectors now. It is the same rule, not a new blind spot, and the census count does not change.
+both selectors now. It is the same rule, not a new blind spot, and the census count does not change. (Fix round 2
+undid this: the middot has a rule of its own, which the gate measures; §9.)
 
 Evidence for the round, each run alone on the final tree:
 
@@ -256,3 +257,52 @@ Evidence for the round, each run alone on the final tree:
   about half a second, twice.
 - `instrument-shell` 53/54, the same "every route" timeout §6 measured on the base.
 - `design/contrast-check.mjs` prints ALL 13260 PASS, and pwa's type check is clean.
+
+## 9. Fix round 2 (the second review's findings)
+
+The second review found nothing in the shipped behaviour to block. It measured gaps in the tests, and one side effect
+in Instrument. This round closes five items.
+
+| Finding | What changed |
+|---|---|
+| F1, the keyboard case fails now and then at the Space step | The library gives focus back to the trigger in a zero-delay timer after the panel closes. The case now waits for that after every close, as it already did before the loop, so a late restore cannot steal focus from the next opening. |
+| F2, two mutants survived the state-word guard | The measure counts a word inside the line's clip margin (`overflow-clip-margin`, 12 px) as drawn. Without the row gap, the wrapped word sits in that margin, over the row's next line, and the box alone had let it pass as gone. The views with room (390 and 768, and the busy 390) pin the state word `whole`, with its drawn middot. |
+| F3, Instrument's desk Status view packed a dropped line to the left | The floated line packs from its start, which `row-reverse` puts at the right. Where the state word drops, the attention words end flush right like every other row's status; where both fit, the float shrinks to them and nothing moves. What drops is unchanged. |
+| F4, the middot admitted by name | The state word's middot is a rule of its own again, and `design/audit.mjs` grounds it on the project card (an `INHERITED_GROUNDS` entry, like its sibling cells'), so the gate measures it. The census key in `contrast.test.ts` is main's again. The uncovered census stays at 193, and the gate measures 12 more pairs (ALL 13272 PASS). |
+| F5, stale comments | The comments in `SessionMeta.tsx`, `sessionFacts.ts`, `SessionLine.tsx` and the browser file no longer say the state word is cut first or cut by an ellipsis. |
+
+Carried to later work: the review's F6 to F11.
+
+Red first:
+
+- F3 on this round's start: the Instrument busy desk case fails with a 49.4 px gap from the attention words to the
+  row's right edge.
+- F4: with the rule split and no ground, the census test fails on the new key.
+- F2 and F1 are proved by their mutants and repeat runs below.
+
+Pictures of F3 at 1280: before is the first fix round's after, taken on the same CSS. After is this round's.
+
+Mutants, each on a scratch copy, each restored and checked byte for byte:
+
+| Mutant | Result |
+|---|---|
+| The status line's row gap deleted | Red, 8 of 26: the Refined single views at 320 and 1280 in both themes, and the busy views at 320 and 1280 in both skins. The wrapped state word, in the clip margin, is drawn cut. |
+| The state word always hidden | Red, 10 of 26: every view at 390 and 768 and both busy views at 390. The state word with room to spare is `none`, not `whole`. |
+| The state word's middot content dropped | Red, the same 10: the middot is `none`. |
+| Instrument's flush packing dropped | Red, the Instrument busy desk case: a 49.4 px gap to the row's right edge. |
+| The middot's ground entry deleted | Red: the census test fails on the new key (the red first above). |
+
+The keyboard case: the whole file, run alone six times on the final tree, was 26/26 each time, at load averages from 5
+to 29.
+
+Evidence, each run alone on the final tree:
+
+- Browser: `session-polish` 56/56, `instrument-desk` 33/33, `console-spacing` 90/90, `refined-phone` 61/61,
+  `fleet-toggle-row` 14/14, `row-fit` 133/133, `lanes-row` 89/89, `overview-card` 50/50, `overview-phone` 18/18,
+  `role-fact` 66/66 and `delegation-rows` 76/76.
+- Unit and guards, with a 30 s test timeout for this box's load: `contrast` 383/383, `fleet-css` 100/100,
+  `shape-census` 7/7, `instrument-list` 31/31, `hover-states` 42/42, `sidebar-polish` 2/2,
+  `design-system-boundary` 17/17, `skin-axis-census` 5/5, `review-contrast` 7/7, `tap-targets` 112/112,
+  `control-census` 13/13, `fleet-class-chooser` 9/9, `ui-package-boundary` 26/26, `older-server-render` 1/1,
+  `fleet-screen` 121/121, `refined-shell` 22/22, `fleet-characterization` 2/2 and `instrument-shell` 54/54.
+- `design/contrast-check.mjs` prints ALL 13272 PASS, and pwa's type check is clean.

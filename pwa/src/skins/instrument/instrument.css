@@ -403,10 +403,14 @@
     max-width: 100%;
     vertical-align: top;
   }
+  /* The floated line packs from its start, which its `row-reverse` (fleet.css) puts at the right: where its state word
+     drops whole (desktop polish wave 227) the float still takes the row, and the attention words then end flush right,
+     as every other row's status does, not at the row's left. Where both fit the float shrinks to them and nothing moves. */
   .ins-row .sess-line:has(.sess-meta--context) .sess-body > .sess-meta:not(.sess-meta--context) {
     float: right;
     margin-block-start: calc(var(--sp-1) / 2);
     margin-inline-start: var(--sp-2);
+    justify-content: flex-start;
   }
   .ins-row .sess-line:has(.sess-meta--context) .sess-meta--context {
     width: max-content;

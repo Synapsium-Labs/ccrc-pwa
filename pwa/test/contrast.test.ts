@@ -167,7 +167,7 @@ const GRANDFATHERED_UNCOVERED = new Set([
   '.acct-pct',
   '.acct-reset',
   '.sess-meta',
-  '.sess-meta > *:not(:first-child)::before, .sess-body > .sess-meta:not(.sess-meta--context) > .sess-state:not(:last-child)::after',
+  '.sess-meta > *:not(:first-child)::before',
   '.sess-state--waiting',
   '.sess-state--working',
   '.sess-state--exited',

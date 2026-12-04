@@ -165,7 +165,7 @@ function SessionLineView({
   // chat header's `view-transition-name: session-title` (session/chat.css:61).
   const labelRef = useRef<HTMLButtonElement>(null);
   // The status line, whole: the label button's description (desktop polish wave 227), so a screen reader hears it after
-  // the name even where the drawn line is cut by its ellipsis. `aria-description`, not a hidden copy for
+  // the name even where the drawn line drops its state word or cuts its marker. `aria-description`, not a hidden copy for
   // `aria-describedby`: the drawn line's middots are CSS, and a copy would put its words in the row twice. The NAME stays
   // the session's name alone.
   const statusLine = cardStatusLine(glance, facts.spawn?.word ?? null);

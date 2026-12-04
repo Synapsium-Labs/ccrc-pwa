@@ -8,7 +8,7 @@
 // breakpoint, where the phone opens it (320, 390 and 768). Every view, both skins, Phosphor & Ink and light, says:
 //
 //   1. the status line is ONE line, and no two of its words' boxes overlap (main wrapped "3h" under and over the words
-//      beside it at 1280); the attention words are drawn whole (the state word is cut first); its whole text is the
+//      beside it at 1280); the attention words are drawn whole (a state word that cannot fit drops whole first); its whole text is the
 //      line's `title` and the row button's description;
 //   2. the class chooser is the design system's own control, never the browser's raw `<select>`, no taller than the
 //      select's 44 px tap floor, and at that floor on a phone;
@@ -142,6 +142,11 @@ export interface StatusLine {
   state: 'whole' | 'none' | 'cut';
   /** The state word's text, whatever is drawn. */
   stateWord: string;
+  /** The state word's `::after` content, its drawn middot (fix round 2): `"·"`, or `none`. */
+  stateDot: string;
+  /** The gap from the attention words' right edge to the row body's right edge, in px, or null with no marker (fix
+   *  round 2: Instrument's desk Status view ends every row's status flush right). */
+  markerGap: number | null;
 }
 export interface SidebarFigures {
   /** The stalled row's status line. */
@@ -227,13 +232,18 @@ export async function measureSidebar(page: Page): Promise<SidebarFigures> {
       const line = meta.getBoundingClientRect();
       const insideLine = (s: DOMRect): boolean =>
         s.left >= line.left - 0.5 && s.right <= line.right + 0.5 && s.top >= line.top - 0.5 && s.bottom <= line.bottom + 0.5;
+      // The line clips at its box plus its `overflow-clip-margin` (.sess-meta's 12 px), so a word in that margin is DRAWN
+      // (over the row's next line), not hidden: fix round 2 counts it, where the box alone let a wrapped word pass as gone.
+      const margin = Number.parseFloat(getComputedStyle(meta).getPropertyValue('overflow-clip-margin')) || 0;
       let state: StatusLine['state'] = 'none';
+      let stateDot = '';
       if (stateEl !== null) {
         const s = stateEl.getBoundingClientRect();
-        const w = Math.min(s.right, line.right) - Math.max(s.left, line.left);
-        const h = Math.min(s.bottom, line.bottom) - Math.max(s.top, line.top);
+        const w = Math.min(s.right, line.right + margin) - Math.max(s.left, line.left - margin);
+        const h = Math.min(s.bottom, line.bottom + margin) - Math.max(s.top, line.top - margin);
         const drawn = w > 0.5 && h > 0.5;
         state = !drawn ? 'none' : insideLine(s) && stateEl.scrollWidth <= stateEl.clientWidth + 0.5 ? 'whole' : 'cut';
+        stateDot = getComputedStyle(stateEl, '::after').content;
       }
       status = {
         text: (meta.textContent ?? '').replace(/\s+/g, ' ').trim(),
@@ -241,7 +251,13 @@ export async function measureSidebar(page: Page): Promise<SidebarFigures> {
         // Cut also when the line clips it: wrapped off the line, or pushed past either edge (the attention words go last,
         // so the state word may never keep the line while the marker leaves it).
         markerCut: marker === null || marker.scrollWidth > marker.clientWidth + 0.5 || !insideLine(marker.getBoundingClientRect()),
-        state, stateWord: (stateEl?.textContent ?? '').trim(),
+        state, stateWord: (stateEl?.textContent ?? '').trim(), stateDot,
+        markerGap: (() => {
+          const body = meta.parentElement;
+          if (marker === null || body === null) return null;
+          const end = body.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(body).paddingRight);
+          return Math.round((end - marker.getBoundingClientRect().right) * 10) / 10;
+        })(),
       };
     }
     // ---- 2. the chooser
@@ -396,10 +412,22 @@ describe('the sidebar, measured in every view', () => {
           expect(s.text, `${mode}: the status line's words`).toMatch(/working.*ctx 95%.*stalled 3h/);
           expect(s.lines, `${mode}: the status line takes ${s.lines} lines ("${s.text}")`).toBe(1);
           expect(s.overlaps, `${mode}: words drawn over each other`).toEqual([]);
-          // The attention words keep their tone and are cut last: "ctx 95% · stalled 3h" is drawn whole, the state word cut.
+          // The attention words keep their tone and are cut last: "ctx 95% · stalled 3h" is drawn whole, and only then the
+          // state word, which drops whole.
           expect(s.markerCut, `${mode}: the attention words are cut (or not drawn)`).toBe(false);
           // Fix round 1, F1: a state word that cannot fit whole drops whole, never a fragment or a sliver.
           expect(s.state, `${mode}: the state word "${s.stateWord}" is drawn ${s.state}`).not.toBe('cut');
+          // Fix round 2: where the line has room (a phone's list at 390 and 768), the state word is drawn whole, with
+          // its middot between it and the attention words.
+          if (view.width === 390 || view.width === 768) {
+            expect(s.state, `${mode}: the state word "${s.stateWord}" with room to spare`).toBe('whole');
+            expect(s.stateDot, `${mode}: the state word's middot`).toBe('"·"');
+          }
+          // Fix round 2: Instrument's desk Status view floats the line right, and every row's status ends flush right,
+          // the one whose state word dropped included.
+          if (view.skin === INSTRUMENT && view.width >= DESK_PX && mode === 'as opened') {
+            expect(s.markerGap, `${mode}: the attention words' gap to the row's right edge`).toBeLessThanOrEqual(1);
+          }
           // The fixture stalled three hours before the file loaded, so a slow run reads "3h 1m" (measured under load).
           expect(s.title, `${mode}: the status line's title`).toMatch(/^working · ctx 95% · stalled 3h(?: \d+m)?$/);
           expect(s.described ?? '', `${mode}: the row button's description`).toContain(s.title ?? '(no title)');
@@ -487,6 +515,13 @@ describe('a busy fleet: the top wraps where it must, never cutting or overlappin
           expect(f.status?.title ?? '', `${mode}: the status line's title`).toMatch(/stalled 3h 1m$/);
           expect(f.status?.markerCut, `${mode}: the attention words are cut`).toBe(false);
           expect(f.status?.state, `${mode}: the state word "${f.status?.stateWord}" is drawn ${f.status?.state}`).not.toBe('cut');
+          if (view.width === 390) {
+            expect(f.status?.state, `${mode}: the state word with room to spare`).toBe('whole');
+            expect(f.status?.stateDot, `${mode}: the state word's middot`).toBe('"·"');
+          }
+          if (view.skin === INSTRUMENT && view.width >= DESK_PX && mode === 'as opened') {
+            expect(f.status?.markerGap, `${mode}: the attention words' gap to the row's right edge`).toBeLessThanOrEqual(1);
+          }
           // F2: every chip keeps its own height, the ones beside the chooser included.
           const heights = f.chips.map((c) => c.height);
           if (heights.length > 0) {
@@ -521,10 +556,14 @@ describe('the class chooser keeps its keyboard and its screen-reader story', () 
         expect(await page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.value)).toBe('');
         await page.keyboard.press('ArrowDown');
         await expect.poll(() => trigger.getAttribute('aria-label')).toBe('Class: Default');
+        // The library gives focus back to the trigger in a zero-delay timer after the panel goes, so each close waits for
+        // that restore before the next step: a restore landing late would steal focus from the next opening (fix round 2).
+        const focusBackOnTrigger = (message: string): Promise<void> =>
+          expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName),
+            { timeout: 3_000, message }).toBe('Class: Default');
         await page.keyboard.press('Escape');
         await group.waitFor({ state: 'detached', timeout: 5_000 });
-        await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName),
-          { timeout: 3_000 }).toBe('Class: Default');
+        await focusBackOnTrigger('Escape gives focus back to the trigger');
         // Fix round 1, F3: it opens on the choice in force, not on the first radio (which the library would focus): with
         // Default in force, Enter and Space each open it with focus on Default.
         const focusedChoice = (): Promise<string> =>
@@ -536,6 +575,7 @@ describe('the class chooser keeps its keyboard and its screen-reader story', () 
           await expect.poll(focusedChoice, { timeout: 3_000, message: `${key} opens it on the choice in force` }).toBe('Default');
           await page.keyboard.press('Escape');
           await group.waitFor({ state: 'detached', timeout: 5_000 });
+          await focusBackOnTrigger(`Escape after ${key} gives focus back to the trigger`);
         }
         // Fix round 1, F4: the panel is named "Class", and Tab leaves it as Tab left the select. Where the select's Tab
         // went is where the browser's own Tab from the closed trigger goes; Shift+Tab goes back to the trigger.

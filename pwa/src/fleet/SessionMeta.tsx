@@ -170,9 +170,9 @@ export function SessionMeta({
     // of its own. Measured at 360: the text column is 226px, ~34 characters — `working · terminal-drawer… ·
     // wave 3 of 5 · coordinator gone` cut three cells to an ellipsis on one line, and fits on two.
     // The first of them, the STATUS LINE, is one line at every width (desktop polish wave 227, spec 2026-12-01 §3.1
-    // R2-A): main let its marker wrap, and at a desk "3h" was drawn under and over the words beside it. fleet.css cuts it
-    // by an ellipsis instead, the state word first and the marker last; its whole text (`cardStatusLine`) is its `title`
-    // here and the row button's description (`SessionLine`).
+    // R2-A): main let its marker wrap, and at a desk "3h" was drawn under and over the words beside it. In fleet.css a
+    // state word that cannot fit drops whole, and only then is the marker cut, by an ellipsis; its whole text
+    // (`cardStatusLine`) is its `title` here and the row button's description (`SessionLine`).
     const statusLine = cardStatusLine(glance, f.spawn?.word ?? null);
     return (
       <>
