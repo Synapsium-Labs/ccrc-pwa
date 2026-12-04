@@ -47,6 +47,7 @@ import { ANCHOR_SLOT_LANE } from '../../../shared/lane-arm.js';
 import {
   PENDING_DEADLINE_MS, createBody, drainOwedStops, laneViewOf, logUnreadLanes, raiseForeignMarker, readAccountFacts, startFactsOf,
 } from './overlordStartSteps.js';
+import { startPassOf, type StartPassDeps } from './overlordStartPass.js';
 import type { ActorRefused, AuthorityAppender, AuthorityRefused, RowUnreadable } from './overlordDesignationStore.js';
 import { ladderRead, ladderWire, NO_WITNESS_YET, type LadderConditionInputs, type NarrowingWitness } from './overlordLadderRead.js';
 import { isRung, isLadderCauseKey, type Rung } from '../../../shared/overlord-ladder.js';
@@ -273,10 +274,14 @@ export interface OverlordLaneDeps extends Pick<OverlordRouteDeps, 'serial' | 'bo
     fact(sessionId: string): Promise<SettleFact>;
     again(sessionId: string, startId: number): Promise<{ readonly act: string }>;
   };
+  /** The start lane's shadow pass's own reach (auto-start PR 2, Task 9; `overlordStartPass.ts#StartPassDeps` less the serialiser
+   *  and the clock, which are this port's). Absent: the port has no `startPass`. */
+  readonly start?: Omit<StartPassDeps, 'serial' | 'clock'>;
 }
 
 /** The watcher's port into the designation (designation B): the deadline sweep's facts and its three acts
- *  (`renewalActs.ts#OverlordLanePort`), and the write-set step before each renewal of the Overlord (`beforeRenew`). Every
+ *  (`renewalActs.ts#OverlordLanePort`), the write-set step before each renewal of the Overlord (`beforeRenew`), and the start
+ *  lane's shadow pass (`startPass`, auto-start PR 2) when `start` is wired. Every
  *  write runs on the coordination serialiser, so none interleaves with a door; `again` is the settle step, which takes the
  *  serialiser itself. It decides nothing: `pendingDeadlineOf` and `renewalSetOf` do. */
 export function overlordLanePortOf(d: OverlordLaneDeps): OverlordLanePort {
@@ -303,6 +308,7 @@ export function overlordLanePortOf(d: OverlordLaneDeps): OverlordLanePort {
       if (!set.ok) return set;
       return d.body.writeClass(id, v.model);
     }),
+    ...(d.start === undefined ? {} : { startPass: startPassOf({ ...d.start, serial: d.serial, clock: d.clock }) }),
   };
 }
 

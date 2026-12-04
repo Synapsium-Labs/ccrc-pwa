@@ -2497,6 +2497,19 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     ladder: ladderDeps === undefined ? undefined : () => ladderRead(ladderDeps.coord, ladderDeps.inputs, ladderDeps.witness ?? NO_WITNESS_YET, ladderDeps.serverCaps) }) });
   // The Overlord's account reads, one object for the designation doors and the designation's lane port.
   const overlordAccountReads = { roster: () => deps.cfg.roster, limits: () => readLimits(deps.io, deps.cfg), shares: () => readSharesMeasured(deps.io, deps.cfg.registryDir) };
+  // The facts the designation doors' deciders read, each at request time; one object for the doors and the start lane's pass.
+  const overlordDoorFacts = {
+    ccdWords: () => deps.fleetState?.ccdVerbs ?? null, serverWords: SERVER_CAPS, builds: () => inventoryBuildAgreement(deps.coord ?? { nodes: () => [] }),
+    ...overlordAccountReads,
+    authority: deps.overlordAuthorityGuard === undefined ? undefined : () => deps.overlordAuthorityGuard!.state(),
+    // Designation B: Rebind's re-measurement is the reclaim door's own; Restart reads the watcher's last listing and fleet.
+    oldBody: async (id: string) => (deps.coord === undefined ? 'unmeasurable' as const : (await measureClaimant({ coord: deps.coord, io: deps.io, cfg: deps.cfg, tmux: deps.tmux }, id, deps.time.clock.wall())).state),
+    body: (id: string) => overlordBodyOf({ sessionId: id, listedIds: watcher?.currentRegistryIds() ?? null, session: watcher?.currentFleet()?.find((x) => x.id === id) ?? null }),
+    // A start asks the history op in remote mode only (overlord-v1's guard, call 1941): the configuration's mode, never the links'.
+    fleetMode: () => deps.cfg.fleetMode,
+  };
+  // The agent links the history door chooses over: the chat's reads and the start lane's pass ask the same list.
+  const overlordLinks = () => (deps.fleetState === undefined ? [] : [deps.fleetState]);
   // The loads door's settle step (W1 sandbox B, Task 9): the designation's writers and its one drain, on the serialiser.
   const settlePort: SandboxSettlePort | undefined = designationStore === undefined ? undefined : { serial: coordRoutes.serial, read: () => designationStore.coord.designationRead(),
       expected: () => expectedSurfaceOf('overlord', deps.overlordSandbox?.ownLists), settled: deps.overlordSandbox?.settled,
@@ -2508,7 +2521,10 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   if (settlePort !== undefined && designationStore !== undefined) {
     const sc = designationStore.coord;
     watcher?.useOverlordLane?.(overlordLanePortOf({ serial: coordRoutes.serial, coord: sc, body: overlordBody, clock: { wall: () => deps.time.clock.wall() }, facts: overlordAccountReads,
-      settle: { fact: (id) => settleFactOf(settlePort, sc, id), again: (id, startId) => settleLoads(settlePort, sc, id, startId, () => deps.time.clock.wall()) } }));
+      settle: { fact: (id) => settleFactOf(settlePort, sc, id), again: (id, startId) => settleLoads(settlePort, sc, id, startId, () => deps.time.clock.wall()) },
+      // Auto-start PR 2, Task 9: the start lane's shadow pass, over the doors' own facts; sign-in read without a request (D-9309).
+      start: { coord: sc, body: overlordBody, facts: overlordDoorFacts, chat: { links: overlordLinks },
+        signIn: () => ({ enabled: deps.cfg.authEnabled, origin: deps.cfg.origin }), entropy: { uuid: () => deps.time.entropy.uuid() } } }));
   }
   // The continuity routes (Overlord §3.3.11, W1a): the hook's start report, a box-token lane in a file of its own.
   registerContinuityRoutes(app, {
@@ -2714,21 +2730,12 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
       generationsOf: (i) => (deps.coord === undefined ? { ok: false, detail: 'no coordination store' } : generationsOf(deps.coord.db, i)),
       readinessChanges: (s, u) => deps.coord?.readinessChanges(s, u) ?? { ok: false, detail: 'no coordination store' },
       replyResponses: (ids) => (deps.coord === undefined ? { ok: false, detail: 'no coordination store' } : replyResponsesFor(deps.coord.db, ids)),
-      links: () => (deps.fleetState === undefined ? [] : [deps.fleetState]), io: deps.io },
+      links: overlordLinks, io: deps.io },
     invariants: deps.invariantMonitor === undefined || deps.coord === undefined ? undefined : invariantsReadOver(deps.invariantMonitor, deps.coord.db),
     // Read at call time, as the continuity routes read `deps.time`: a test server may hand none.
     clock: { wall: () => deps.time.clock.wall() }, entropy: { uuid: () => deps.time.entropy.uuid(), hex: (n) => deps.time.entropy.hex(n) }, dec: pwaDec,
     body: overlordBody,
-    facts: {
-      ccdWords: () => deps.fleetState?.ccdVerbs ?? null, serverWords: SERVER_CAPS, builds: () => inventoryBuildAgreement(deps.coord ?? { nodes: () => [] }),
-      ...overlordAccountReads,
-      authority: deps.overlordAuthorityGuard === undefined ? undefined : () => deps.overlordAuthorityGuard!.state(),
-      // Designation B: Rebind's re-measurement is the reclaim door's own; Restart reads the watcher's last listing and fleet.
-      oldBody: async (id) => (deps.coord === undefined ? 'unmeasurable' : (await measureClaimant({ coord: deps.coord, io: deps.io, cfg: deps.cfg, tmux: deps.tmux }, id, deps.time.clock.wall())).state),
-      body: (id) => overlordBodyOf({ sessionId: id, listedIds: watcher?.currentRegistryIds() ?? null, session: watcher?.currentFleet()?.find((x) => x.id === id) ?? null }),
-      // A start asks the history op in remote mode only (overlord-v1's guard, call 1941): the configuration's mode, never the links'.
-      fleetMode: () => deps.cfg.fleetMode,
-    },
+    facts: overlordDoorFacts,
   });
   registerResponseRoutes(app, { coord: deps.coord, time: deps.time, gate: accountGate, notice, actorOf: consoleActor });
 

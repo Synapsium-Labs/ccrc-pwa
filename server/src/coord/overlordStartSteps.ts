@@ -86,7 +86,7 @@ export async function readAccountFacts(d: { facts: Pick<OverlordRouteDeps['facts
 /** One lane's view by the lane-arm owner's own function over the store's one reader; a read that throws is the owner's
  *  unreadable row. The one caller of that reader in the doors' code, asked by a start (the three lanes) and by Restart (the anchor
  *  slot only, call 1941). */
-export function laneViewOf(d: Pick<StartStepsDeps, 'coord'>, lane: LaneArmLane): LaneArmRowView {
+export function laneViewOf(d: { readonly coord: Pick<OverlordCoord, 'laneArmSetting'> }, lane: LaneArmLane): LaneArmRowView {
   try { return laneArmRowViewOf(lane, d.coord.laneArmSetting(lane)); } catch (err) {
     return laneArmRowViewOf(lane, { kind: 'unreadable', detail: err instanceof Error ? err.message : String(err) });
   }
@@ -95,7 +95,10 @@ export function laneViewOf(d: Pick<StartStepsDeps, 'coord'>, lane: LaneArmLane):
 /** What a start needs beside the words (overlord-v1's guard, calls 1887 and 1941), read once per Start or Rebind and decided by
  *  the decider: each lane's view, the server's fleet mode from its configuration, and the history op through the history door's
  *  own chooser over the same agent links. The decider asks the op in remote mode only. */
-export function startFactsOf(d: Pick<StartStepsDeps, 'coord' | 'facts' | 'chat'>): { lanes: readonly LaneArmRowView[]; fleetMode: 'local' | 'remote'; historyAgent: HistoryAgentFact } {
+export function startFactsOf(d: {
+  readonly coord: Pick<OverlordCoord, 'laneArmSetting'>; readonly facts: Pick<OverlordRouteDeps['facts'], 'fleetMode'>;
+  readonly chat?: Pick<NonNullable<OverlordRouteDeps['chat']>, 'links'>;
+}): { lanes: readonly LaneArmRowView[]; fleetMode: 'local' | 'remote'; historyAgent: HistoryAgentFact } {
   return {
     lanes: DESIGNATE_LANES.map((lane) => laneViewOf(d, lane)),
     fleetMode: d.facts.fleetMode?.() ?? 'local',
