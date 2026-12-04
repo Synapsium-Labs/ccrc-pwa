@@ -461,6 +461,9 @@ table, §5.5); `docs/superpowers/programs/native-docs-reader/w95-programme-docs-
     `ledgerReference`, `programmeKeyDocs` or any type whose name starts `DocsProgramme` except the facts port's input
     (`DocsProgrammeFactsAnswer`, which the coordination side answers), or call `docsApi.programme` or `.docs.programme(`.
     A CONTROL plants each shape in a copy of one live C5 file's text and expects it red.
+    **Widened on review 4904 (2026-12-04):** the guard is held to its purpose, no C5 file outside the display list calls
+    the read, not to the two spellings above: a `programme` member in any access spelling (member, optional, bracket,
+    destructured) in a file that reaches the docs client, and the read's address in a string, each with a CONTROL.
     **Ruled in the go (2026-12-04):** the server's C5 files never, as above. The reader's C5 files are refused unless the
     file is in the guard's own display list, `LEDGER_LIST_DISPLAY_FILES`, each entry a `[file, reason]` pair matched only in
     its own file. The list is EMPTY in this build; the wave that builds the programme card's documents section adds its one
@@ -474,8 +477,8 @@ table, §5.5); `docs/superpowers/programs/native-docs-reader/w95-programme-docs-
   is drawn as plain text, and a bare ledger path as a Docs reader link, through `ledgerLinks`/`docsLinks` as they are; the
   note records it, with what the page says on a box without `docs-sections-v3` (the reader's `unsupported` failure view
   for a `programs` path, which the case reads from `DOCS_FAILURE_SENTENCE`).
-- **F11:** one spec sentence in §3.2 (a symlinked or unreadable programmes folder fails the whole seven-section listing,
-  the six older sections' contract) and one case in `docs-sections-v3.test.ts` driving the real ccd in a fixture home with
+- **F11:** one spec sentence in §3.2 (superseded 2026-12-04, build 2's review 4904: the design's §3.2 sentence, measured
+  against the real ccd, is the one that holds; a symlinked folder fails the whole walk in an outside folder only) and one case in `docs-sections-v3.test.ts` driving the real ccd in a fixture home with
   `programs` a symlink, with and without `--sections v3`.
 - **F1:** the plan's note name (`w95-programme-docs-build-1.md`) and the blank line inside the mutation table. **F2:** the
   design's §3.3 test table regenerated from build 1's diff (34 paths). **F5:** the note's M1 row reads `10 (2 new), 5 (1
@@ -490,7 +493,9 @@ table, §5.5); `docs/superpowers/programs/native-docs-reader/w95-programme-docs-
 
 **Mutation rows:** W96-M1 (the program-ledger guard matches an entry in any file again), W96-M2 (a C5 file imports
 `docs/programmeSet`), W96-M3 (the `programmes folder` fingerprint row removed: a planted second copy passes), W96-M23
-(the display list ignored: every reader C5 file admitted, so an unlisted file calling the read passes).
+(the display list ignored: every reader C5 file admitted, so an unlisted file calling the read passes). Added on review
+4904 (2026-12-04), measured in the task note: W96-M24 (the guard's call shapes narrowed back to the two old spellings),
+W96-M25 (the ledger scanner gains an import), W96-M26 (a display entry matched as a prefix of the file name).
 
 ### Task 2.1: The L0 vocabulary
 
@@ -608,7 +613,8 @@ level-one heading).
   '.md' }, target)`; only a `doc` answer in a section other than `programs` (N15) whose path passes `isListedDocument`
   counts (else `null`, not counted); then `docsLookupPlace` (a refusal is `dropped`). The fragment is dropped.
 - `ProgrammeSetInput { slug; refs: LedgerScan; view: { entries: DocsEntry[]; drafts: DraftsFacts; mode: EntryMode };
-  defaultListing: DocsEntry[] | 'unmeasured'; pin: { specPath: string } | 'not-needed-yet' | 'unmeasured' | 'none' }`.
+  defaultListing: DocsEntry[] | { state: 'unmeasured'; cause } (built so, 2026-12-04: the failed arm carries its failure
+  word); pin: { specPath: string } | 'not-needed-yet' | 'unmeasured' | 'none' }`.
 - `programmeDocSet(input): ProgrammeDocSet`, where `ProgrammeDocSet = { pinNeeded: boolean; entries:
   ProgrammeSetEntry[]; count: number; keyFrom: DocsProgrammeKeyFrom; pin: DocsProgrammePin; dropped; bounded: {
   references: boolean; entries: boolean } }` and `ProgrammeSetEntry` is a `DocsProgrammeEntry` whose `where` is either
@@ -684,8 +690,9 @@ census row in `DOCS_DOORS`; mask row exempt, by the Docs reads' reason (§5.1). 
 
 **Interfaces produced:**
 - `policy.ts`: `DocsApiRoute` gains `'programme'`, its keys `['slug', 'ref']`, and `DocsApiRequest` the arm `{ route:
-  'programme'; slug: string; ref: DocsRefSpec | null }` (`bad-programme` for a slug that fails `isProgramSlug`, is
-  `PROGRAMME_TEMPLATE_SLUG` or starts with `-`; `bad-ref`); `docsProgrammeFlightKey(node, project, slug, ref, gen)`;
+  'programme'; slug: string; ref: DocsRefSpec | null }` (`bad-programme` for a slug that is not a string; `bad-ref`; the
+  slug's grammar, `isProgramSlug`, not `PROGRAMME_TEMPLATE_SLUG`, no leading `-`, is `programmeSet.ts`'s
+  `programmeSlugGate`, asked by the route before any read, built so 2026-12-04, D-9301); `docsProgrammeFlightKey(node, project, slug, ref, gen)`;
   `docsProgrammeCacheable(answer)` (no lookup, facts read or default listing left unmeasured); `DOCS_PROGRAMME_CACHE_MS =
   30000`, `DOCS_PROGRAMME_CACHE_ENTRIES = 64`, `DOCS_PROGRAMME_SCAN_MEMO = 16`, beside the where cache's.
 - `cache.ts`: `caches.programme` (keyed by the flight key, as the where cache is) and `caches.ledgerScans` (by blob, LRU of
@@ -693,7 +700,8 @@ census row in `DOCS_DOORS`; mask row exempt, by the Docs reads' reason (§5.1). 
 - `routes.ts`: the where route's body moves into `readWhere(reader, at, src, section, path, signal)` (its flight, lane
   booking and cache, unchanged), which the where route and the programme read both call; the route
   `GET /api/docs/:project/programme`, beside `/where`: parse, `capSupported` of `docs-sections-v3` through the lanes
-  (`sectionsAsk() === 'v3'`, else `unsupported`, and `caps-unknown` from the adapter's own word), the cache, then one
+  (`sectionsAsk() === 'v3'`, else `unsupported`, and `caps-unknown` from the adapter's own word; built as the lanes'
+  `sectionsV3()`, D-9302), the cache, then one
   flight joining: the view's listing (`readTree`), under `?ref=` the default listing too, `programmeLedgerStep`, the show
   of the ledger by its pin (booked on the read lane at the show plan, believed as the file route believes it), the split
   by `sourceLines`, the scan (memoised by blob in the default view), `programmeDocSet`, the facts when `pinNeeded`, the
@@ -853,3 +861,17 @@ Build 1 defines each issued number it uses, in the commit that needs it.
   the answer to `commentOffer`. The design's §3.3 named `pwa/src/docs/DocsHead.tsx` as the place that hands the
   section in; it is not edited, because the pin the mount already reads carries the section, so one asker reads one
   fact where it is held. The design's §3.3 table drops its DocsHead row in the same build.
+
+Build 2 defines the two numbers issued to it, in its review's fix round.
+
+- **D-9301** (Task 2.6, ruled on review 4904, 2026-12-04). The slug's grammar has its home in the set decision, not in
+  the query parser: `policy.ts` may import `shared/docs.ts` alone (the docs-policy purity case pins it), and the
+  programme grammar (`isProgramSlug`, `PROGRAMME_TEMPLATE_SLUG`) is `shared/ledgers.ts`'s. So `parseDocsApiQuery`
+  refuses only a slug that is not a string (`bad-programme`), and the route asks `programmeSlugGate`
+  (`server/src/docs/programmeSet.ts`) right after the parse, before any read; a slug the gate refuses answers the same
+  `bad-programme`. The design's §5.1 parse line says so.
+- **D-9302** (Task 2.6, ruled on review 4904, 2026-12-04). The node's lanes gain `sectionsV3()`, answering
+  `supported`, `unsupported` or `caps-unknown` from the measured capability words (`docsSectionsV3Word`, beside
+  `docsSectionsAsk` in `server/src/docs/ccdsource.ts`, a file the plan did not list). The plan's "`sectionsAsk() ===
+  'v3'`, else `unsupported`" cannot answer `caps-unknown` with no exec, because `sectionsAsk` folds both into `base`.
+  The design's §5.1 capability line says so.

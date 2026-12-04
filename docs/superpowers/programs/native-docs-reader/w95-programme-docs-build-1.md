@@ -76,7 +76,7 @@ Each row was measured red in a verification tree, then restored from a saved cop
 | W95-M11 the index key drops the word | policy 2 |
 | W95-M12 the folder tree key drops the word | policy 2 |
 | W95-M13 the index cache keyed by node alone | cache 3, routes 2 |
-| W95-M14 the reader handed `base` while the key carries the word | routes 3, pairing test 2, re-measured at build 2's base (2026-12-04) with the mutation in `readTree` alone (the tree read). Build 1's figure (routes 6, pairing 3) and the review's (routes 6, pairing 4) differ; neither recorded the mutation's exact shape, so the difference is not explained here |
+| W95-M14 the reader handed `base` while the key carries the word | routes 3, pairing test 2, re-measured at build 2's base (2026-12-04) with the mutation in `readTree` alone (the tree read). Build 1's figure (routes 6, pairing 3) and the review's (routes 6, pairing 4) differ, and build 2's review 4904 explained it, measured at the base `3cdbe0cf6d`: the count depends on which call sites hand the reader `base`. Tree only: routes 3, pairing 2. Tree and index: 6 and 3 (build 1's). Tree, index and folder tree: 6 and 4 (build 1's review). Index alone: 5 and 2. Folder tree alone: 0 and 1. All three recorded figures are true, each of its own mutant |
 | W95-M15 the destination read stops asking the predicate | destination 3 (the send stays green) |
 | W95-M16 the send stops asking | send 1 (the destination stays green) |
 | W95-M17 `commentOffer` ignores the flag | comment words 1, reader page 4 |

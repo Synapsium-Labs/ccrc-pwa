@@ -495,15 +495,21 @@ convention and the scanner, writes the set rule as a pure decision, and places e
 - **Gate.** It is session-gated when sign-in is armed, like every Docs read. It takes no box token. The Docs marker
   header check and the response headers apply to it.
 - **Census.** It joins `DOCS_DOORS` in `server/test/box-token-census.test.ts`, whose docs doors become twenty-two, and
-  the Docs count in `server/test/auth-gate.test.ts`, which becomes 22 (`ROUTES.length` 390). It is not a box-token lane.
+  the Docs count in `server/test/auth-gate.test.ts`, which becomes 22 (`ROUTES.length` 396 with build 2's read,
+  2026-12-04; the total moves with every route other waves add). It is not a box-token lane.
 - **Mask.** It is exempt from the session-text mask, by the Docs reads' own reason: its answer is repository content (a
   ledger's paths and link text, which the file read already serves, and the pinned spec's path after the path gate),
   not session text. Its row joins `server/test/secret-mask.test.ts` in wave 2.
 - **Capability.** The read asks `capSupported` for `docs-sections-v3` before any read. A box without the word answers
-  `unsupported`. A box whose caps were never measured answers `caps-unknown`.
+  `unsupported`. A box whose caps were never measured answers `caps-unknown`. The route asks it through the node's lanes,
+  `DocsNodeLanes.sectionsV3()`, which answers `supported`, `unsupported` or `caps-unknown` from `docsSectionsV3Word` in
+  `server/src/docs/ccdsource.ts` (2026-12-04, build 2, D-9302).
 - **Parse (L1).** `parseDocsApiQuery('programme', …)` admits exactly `slug` and `ref`. Any other key is the existing
-  `bad-query` (`why: 'unknown'`). `slug` must pass `isProgramSlug`, must not be `PROGRAMME_TEMPLATE_SLUG` and must not
-  start with `-`, else `bad-programme`. `ref` must pass `parseDocsRef`, else `bad-ref`.
+  `bad-query` (`why: 'unknown'`). A `slug` that is not a string is `bad-programme`. `ref` must pass `parseDocsRef`, else
+  `bad-ref`. The slug's grammar is the set decision's slug gate (`programmeSlugGate`, `server/src/docs/programmeSet.ts`),
+  which the route asks right after the parse and before any read: `slug` must pass `isProgramSlug`, must not be
+  `PROGRAMME_TEMPLATE_SLUG` and must not start with `-`, else `bad-programme` (2026-12-04, build 2, D-9301: the parser
+  imports `shared/docs.ts` alone, and the programme grammar is `shared/ledgers.ts`'s).
 - **One path gate (N18).** One L0 function in `shared/docs.ts`, `docsLookupPlace(section, path)`, built from the parts
   already there: `isDocsSection`, `isDocsRelPath`, and no leading `-`. The where route's parser calls it in place of its
   own check, so the rule has one owner. Every path the programme read hands to a show or a lookup passes it first: the
@@ -709,6 +715,7 @@ each input below, and pin linearity too: each hostile input's count at 2 MiB is 
 | One line of `[` | 2 MiB | at most 4.0 | 11 ms |
 | One line of `` `a `` | 2 MiB | at most 4.0 | 119 ms |
 | The largest real ledger | 832,888 characters | at most 4.0 | 36 ms |
+| Many short lines: one letter a line, 1,048,577 lines (2026-12-04, build 2's scanner, its review 4904) | 2 MiB | 2.5 | median of seven runs 367 ms, 348 to 552 ms (an earlier set: median 1,071 ms), at load about 6 |
 | Every pass at once: a `##` heading whose one long link text holds spans and emphasis, so the heading, link, span, clean-up and collapse reads all run | 2 MiB | 8.997, every pass counted (the third review's scratch scanner); at most 7.0 on each input above with every pass counted | not recorded |
 
 The times are a prototype's in plain Node, recorded here and not pinned; the task note that lands with wave 1's build
@@ -725,7 +732,7 @@ programmeDocSet({
   slug,
   references,                 // the scanner's output, which the route memoises by blob in the default view
   viewListing,                // entries of the view, with the drafts facts entryView needs
-  defaultListing,             // the default branch's committed entries (the same array in the default view), or 'unmeasured' under a branch view when it could not be read
+  defaultListing,             // the default branch's committed entries (the same array in the default view), or { state: 'unmeasured', cause } under a branch view when it could not be read, cause its failure word (2026-12-04, build 2)
   pin: { specPath } | 'not-needed-yet' | 'unmeasured' | 'none',
 }) -> { entries, groups, count, keyFrom, pinNeeded, absent, dropped, bounded }
 ```
@@ -834,7 +841,7 @@ Each cap is a literal of its own in `shared/docs.ts`, never an alias of a neighb
 |---|---|---|
 | `DOCS_PROGRAMME_LEDGER_MAX_BYTES` | 2 MiB (the largest ledger today is 833,407 bytes) | `ledger-too-large`: "This programme's ledger is larger than Docs reads for a list ({size}). Open the ledger itself." with a link to it |
 | `DOCS_PROGRAMME_MAX_LINKS` | 5,000 references | The list, and one line: "Only the first 5,000 links and paths in the ledger were read." The count then reads "at least" |
-| `DOCS_PROGRAMME_MAX_ENTRIES` | 500 entries sent | The list, and "Showing 500 of {count}." Key entries are sent first |
+| `DOCS_PROGRAMME_MAX_ENTRIES` | 500 entries sent | The list, and "Showing 500 of {count}." Key entries are sent first. The cut may drop the ledger's own row from the list; the answer's `ledger` field always carries it (2026-12-04, build 2) |
 | `DOCS_PROGRAMME_MAX_KEY` | 50 key entries | Key entries past 50 are listed, not marked key |
 | `DOCS_PROGRAMME_MAX_LOOKUPS` | 8 entry lookups per read, key entries first | Past 8, rows are `unchecked` and open the default address |
 | `DOCS_PROGRAMME_TITLE_MAX_CHARS` | 200 | The title ends with an ellipsis, and the row's details carry the path |
