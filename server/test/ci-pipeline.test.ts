@@ -636,9 +636,45 @@ describe('ci.yml: modes, concurrency and the selection switch (design 2026-09-23
     expect(on).not.toMatch(/pull_request|merge_group/);
     expect(read(CI)).not.toMatch(/runs-on: macos/);
     expect(jobKey(job('macos'), 'if')).toContain("github.event_name != 'merge_group' && github.event_name != 'pull_request'");
-    // Dispatches coalesce: one group for every direct run, never cancelled.
+    // Dispatches on one ref coalesce, never cancelled (the group itself is pinned in the next case).
     expect(section(read(MACOS), 'concurrency')).toContain('cancel-in-progress: false');
-    expect(section(read(MACOS), 'concurrency')).toContain("github.workflow == 'macos' && 'main'");
+  });
+
+  it("macos.yml's group is keyed on the ref for a dispatch, so two branches' dispatches never replace each other, and a called run keeps a group of its own", () => {
+    // Found by run 4962: one group for every dispatch, with cancel-in-progress false, keeps one running and one
+    // pending run, and a newer dispatch replaces the pending one, so parallel branches' dispatches cancelled each
+    // other. The group is evaluated here for each kind of run, the way GitHub renders `format` and `&& ||`.
+    const g = /^ {2}group: (.*)$/m.exec(section(read(MACOS), 'concurrency'))?.[1] ?? '';
+    const m = /^ci-macos-\$\{\{ github\.workflow == 'macos' && (.+?) \|\| (format\(.+\)) \}\}$/.exec(g);
+    expect(m, `the group reads 'ci-macos-' + (direct ? A : B): ${g}`).not.toBeNull();
+    type Ctx = Record<string, string>;
+    const render = (expr: string, ctx: Ctx): string => {
+      const f = /^format\('([^']*)'((?:, [\w.]+)*)\)$/.exec(expr);
+      if (f) {
+        const args = f[2].split(', ').slice(1).map((a) => {
+          expect(a in ctx, `the context names ${a}`).toBe(true);
+          return ctx[a];
+        });
+        return f[1].replace(/\{(\d+)\}/g, (_, i: string) => args[Number(i)]);
+      }
+      const lit = /^'([^']*)'$/.exec(expr);
+      if (lit) return lit[1];
+      expect(expr in ctx, `the context names ${expr}`).toBe(true);
+      return ctx[expr];
+    };
+    const [, direct, called] = m!;
+    const dispatch = (ref: string): string =>
+      `ci-macos-${render(direct, { 'github.ref': ref, 'github.run_id': String(Math.random()) })}`;
+    const call = (runId: string): string =>
+      `ci-macos-${render(called, { 'github.ref': 'refs/heads/main', 'github.run_id': runId, 'inputs.tests': 'true', 'inputs.probe': 'true' })}`;
+    // Two branches' dispatches: two groups, so neither replaces the other's pending run.
+    expect(dispatch('refs/heads/ws/a')).not.toBe(dispatch('refs/heads/ws/b'));
+    // Two dispatches of one branch: one group, so they coalesce (and the run id does not split them).
+    expect(dispatch('refs/heads/ws/a')).toBe(dispatch('refs/heads/ws/a'));
+    // A dispatch on main and the daily run's call on main never share a group.
+    expect(dispatch('refs/heads/main')).not.toBe(call('4242'));
+    expect(call('4242')).not.toBe(call('4243'));
+    expect(section(read(MACOS), 'concurrency')).toContain('cancel-in-progress: false');
   });
 
   it('every job declares a deadline between 1 and 60 minutes (a call of a reusable workflow carries none: its jobs do)', () => {

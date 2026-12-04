@@ -52,10 +52,13 @@ env:
   # Its default is 10 minutes; a healthy restore here takes seconds.
   SEGMENT_DOWNLOAD_TIMEOUT_MINS: '3'
 
-# A direct run (`github.workflow` is this file's name only then: a called run carries its caller's) shares one
-# group, never cancelled, so dispatches coalesce. A called run gets a group of its caller's run and its inputs.
+# A direct run (`github.workflow` is this file's name only then: a called run carries its caller's) is a dispatch,
+# and its group is keyed on its ref, never cancelled: dispatches on one branch coalesce, and a dispatch on another
+# branch never replaces a pending one. One group for every dispatch let parallel branches' dispatches cancel each
+# other's pending run, and a branch's run was lost. A called run (the daily run, release-stable's gate) gets a group
+# of its caller's run and its inputs, apart from every dispatch.
 concurrency:
-  group: ci-macos-${{ github.workflow == 'macos' && 'main' || format('{0}-{1}-{2}', github.run_id, inputs.tests, inputs.probe) }}
+  group: ci-macos-${{ github.workflow == 'macos' && format('dispatch-{0}', github.ref) || format('{0}-{1}-{2}', github.run_id, inputs.tests, inputs.probe) }}
   cancel-in-progress: false
 
 jobs:

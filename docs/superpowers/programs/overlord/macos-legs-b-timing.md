@@ -37,6 +37,13 @@ after #4269, which defines D-9360.
   - the merge over both download layouts, run with a fake node, as D-6740's cases run times-build's;
   - the plan job's fetch loop and its whole Select script, and ci.yml's fetch loop and its `--macos-times` line.
 
+- **A dispatch's run is never lost to another branch's** (added to PR B by the coordinator, found by run 4962).
+  macos.yml's concurrency group was one for every dispatch, never cancelled, so GitHub kept one running and one
+  pending run, and a newer dispatch replaced the pending one: parallel branches' dispatches cancelled each other. A
+  dispatch's group is now `ci-macos-dispatch-<ref>`, so dispatches of one branch still coalesce and other branches'
+  never touch them. A called run (the daily run, release-stable's gate) keeps its group of its caller's run and
+  inputs. A ci-pipeline case renders the group for each kind of run and pins all three outcomes.
+
 ## main-artifact.mjs finds the artifact
 
 `main-artifact.mjs` lists artifacts by name (`/actions/artifacts?name=`) and trusts an artifact by its run: this
@@ -84,3 +91,5 @@ any plan.
 | the merge job without `continue-on-error` | the durations stay outside the gate |
 | the merge exits 1 when no shard left a `times.json` | the merge reads both download layouts and warns rather than fails |
 | the merge calls `shards.mjs times` bare, so a refusal fails the step | times-macos-build merges on a Mac (its merge line) |
+| macos.yml's dispatch group back to one for every dispatch (`'main'`) | macos.yml's group is keyed on the ref for a dispatch (two branches' dispatches share a group) |
+| a dispatch's group keyed on the run id | macos.yml's group is keyed on the ref for a dispatch (two dispatches of one branch no longer coalesce) |
