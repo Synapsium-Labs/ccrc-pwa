@@ -222,6 +222,35 @@ describe('every DOOR_TOOLS row, through the real ccrc-api, reaches its route', (
     expect(s.url.search).toBe('');
   });
 
+  it('name_pool_read: GET /api/overlord/name-pool/4 with the pane\'s pair in the query, no body (delegated rulings PR 13)', async () => {
+    const r = await door('name_pool_read', { askId: 4 });
+    expect(r.status, r.stderr).toBe(0);
+    const s = arrived('overlord.name-pool-read', '4');
+    expect(q(s.url)).toEqual(PAIR);
+    expect(s.body).toBe('');
+  });
+
+  it('name_pool: POST /api/overlord/name-pool with the batch, the pane\'s pair appended last', async () => {
+    const names = [{ name: 'Skarvane', title: 'the Dread' }];
+    const r = await door('name_pool', { askId: 4, character: 'dark-lord', names });
+    expect(r.status, r.stderr).toBe(0);
+    const s = arrived('overlord.name-pool');
+    expect(JSON.parse(s.body)).toEqual({ askId: 4, character: 'dark-lord', names, ...PAIR });
+    expect(Object.keys(JSON.parse(s.body) as object).slice(-2)).toEqual(['byId', 'byUuid']);
+    expect(s.url.search).toBe('');
+  });
+
+  it('name_pool_read and name_pool refuse an input outside their shape before anything runs', () => {
+    for (const bad of [undefined, 0, -1, 1.5, '4', null]) {
+      expect(() => row('name_pool_read').argv({ askId: bad }, ID), String(bad)).toThrow('askId is an ask id');
+      expect(() => row('name_pool').argv({ askId: bad, character: 'orb', names: [] }, ID), String(bad)).toThrow('askId is an ask id');
+    }
+    for (const c of [undefined, 7, 'Orb', 'orb; rm', '']) {
+      expect(() => row('name_pool').argv({ askId: 4, character: c, names: [] }, ID), String(c)).toThrow("character is the ask's character word");
+    }
+    expect(() => row('name_pool').argv({ askId: 4, character: 'orb', names: 'Skarvane' }, ID)).toThrow('names is a list');
+  });
+
   it('messages and acknowledge refuse an id that is not a positive integer before anything runs', () => {
     for (const n of ['messages', 'acknowledge']) {
       for (const bad of [undefined, 0, -1, 1.5, '7', null]) expect(() => row(n).argv({ id: bad }, ID), `${n} ${String(bad)}`).toThrow('id is a message id');
@@ -318,7 +347,7 @@ describe('every DOOR_TOOLS row, through the real ccrc-api, reaches its route', (
   });
 
   it('covers every row of the table', () => {
-    const covered = ['card', 'probe', 'probe_answer', 'note_add', 'note_close', 'note_list', 'note_handover', 'timer_set', 'timer_list', 'timer_cancel', 'inbox', 'messages', 'acknowledge', 'sequence', 'board', 'history', 'docs', 'item', 'programme_story', 'landing', 'feed', 'link_team', 'read'];
+    const covered = ['card', 'probe', 'probe_answer', 'note_add', 'note_close', 'note_list', 'note_handover', 'timer_set', 'timer_list', 'timer_cancel', 'inbox', 'messages', 'acknowledge', 'sequence', 'board', 'history', 'docs', 'item', 'programme_story', 'landing', 'feed', 'name_pool_read', 'name_pool', 'link_team', 'read'];
     expect(ROWS.map((r) => r.name)).toEqual(covered);
   });
 });
@@ -350,7 +379,7 @@ describe('every tool\'s class and fence follow the Overlord door table', () => {
       const writes = doorsOf(t.verb!).some((d) => d.group === 'overlord' && d.write);
       if (t.fenced) expect(writes, `${t.name} is a fenced view tool with no write door row`).toBe(true);
     }
-    expect(META.filter((m) => m.class === 'view' && m.fenced).map((m) => m.name).sort()).toEqual(['card', 'inbox', 'messages']);
+    expect(META.filter((m) => m.class === 'view' && m.fenced).map((m) => m.name).sort()).toEqual(['card', 'inbox', 'messages', 'name_pool_read']);
   });
 
   it('the three inbox tools exist with their classes, and messages is never a reader', () => {

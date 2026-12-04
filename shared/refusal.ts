@@ -445,6 +445,14 @@ export type FramesReadRefusal = keyof typeof FRAMES_READ_REFUSALS;
 export const FLOW_DOOR_REFUSALS = { 'flow-pinned': 409 } as const;
 export type FlowDoorRefusal = keyof typeof FLOW_DOOR_REFUSALS;
 
+/** The name pool's own words (delegated rulings PR 13; design 2026-12-02 section 6.1), each with its one status, spread into
+ *  `REFUSAL_STATUS` (`TIMER_REFUSALS`' idiom). They are the pool's, not the gate's, so they stay out of spec Table 11.6
+ *  (slug name-pool-words-outside-table-11-6). CHOSEN, not measured: 409 for an ask that is not open (none, answered, expired or
+ *  of the other character) and for a used mark naming a pool row the face door does not hold, each a state of the world; 429
+ *  for the second batch of a character within the hour, a rate. A batch longer than an ask allows reuses `too-many` (429). */
+export const NAME_POOL_REFUSALS = { 'not-asked': 409, 'pool-ceiling': 429, 'unknown-pool-name': 409 } as const;
+export type NamePoolRefusal = keyof typeof NAME_POOL_REFUSALS;
+
 /** The approval routes' own words (plan Task 16, D-5298): typed from the start, as D-5381 set out to make them. */
 export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | CollectLaneRouteRefusal | SwapRefusal | GenericRefusal
   | ApprovalRefusal | DigestRefusal | StepUpRefusal | AccountGateRefusal | WsCreateRefusal | WsTitleRefusal | ProjectAddRefusal
@@ -495,6 +503,9 @@ export type RouteRefusal = ClaimRefusal | MailRouteRefusal | UpdateRouteError | 
   | FramesReadRefusal
   // The Flows doors (Flows wave 2, D-9211): their one word of their own, with its status in `FLOW_DOOR_REFUSALS`.
   | FlowDoorRefusal
+  // The name pool's doors and the face door's used mark (delegated rulings PR 13): their three words, each with its status in
+  // `NAME_POOL_REFUSALS`.
+  | NamePoolRefusal
   // The Linear proxy's routes (#1444, spec §6.8): their fourteen words of their own.
   | LinearProxyRefusal
   // The write routes (accounts plan Task A17, D-7739): their words of their own.
@@ -867,6 +878,8 @@ export const REFUSAL_STATUS: Readonly<Record<RouteRefusal, number>> = {
   'evidence-unverified': 409,
   ...FRAMES_READ_REFUSALS,
   ...FLOW_DOOR_REFUSALS,
+  // The name pool (delegated rulings PR 13): CHOSEN, not measured, each status declared once in `NAME_POOL_REFUSALS`.
+  ...NAME_POOL_REFUSALS,
 };
 
 /** The runtime list, derived from the table (`PR_REASONS`'s idiom). */

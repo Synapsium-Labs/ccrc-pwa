@@ -18,7 +18,7 @@ designation's doors already run (`overlordStartSteps.ts`), and arms a lane throu
   `autoStartItemOf` (the one item, D-9344), and the own go-live's fold in the counts (mutants R68 to R70).
 - **The lane's writer and the migration** (Task 5): `recordActIntentInTx` writes the record, the second decision, the intent
   and the item in one transaction, refusing `consent-changed` when the consent's key moved; `consumeTryAgainUnderKeyInTx`
-  consumes Try again only under the key the pass read. One positional migration (157 on this base; the plan said 160, and
+  consumes Try again only under the key the pass read. One positional migration (158 after absorbing #4211's 157; the plan said 160, and
   whoever lands later renumbers at land-sync) adds the item's column.
 - **Go-live's consent re-check** (Task 6, D-9342): `goLiveConsentVerdict` re-reads the consent for the lane's own attempt only
   (its actor is the consent actor); off fails it `consent-off` through `failPending`'s own step, its stop owed. Another door's

@@ -72,7 +72,7 @@ describe('the migration (the plan\'s F15)', () => {
     const first = openCoordDb(file);
     first.exec("CREATE TABLE kept_fixture (x TEXT); INSERT INTO kept_fixture VALUES ('kept')");
     first.exec('DROP TABLE limit_samples');
-    // Undo the thirty-one later migrations too: programme lifecycle (127), timers (128), invariant findings (129),
+    // Undo the thirty-two later migrations too: programme lifecycle (127), timers (128), invariant findings (129),
     // paste delivery (130), Docs settings (131), the readiness word's two tables (132), the account holds (133), box
     // frames (134), the request record's three tables (135), the act rows (136), the label queue (137), the request
     // ids' three columns and index (138), the frames' shape column (139, gone with the box frames table), the act
@@ -83,9 +83,10 @@ describe('the migration (the plan\'s F15)', () => {
     // the flow outcomes' evidence column (151, Flows wave 4a, gone with the table), the kit-gateway row (152, Kit W4), and
     // the sign-in table and the kit-gateway-oauth row (153, Kit W5), and the character names' table and the name card's
     // column (154, delegated rulings PR 1), and the start consent's two tables (155, auto-start PR 1), with the start lane's
-    // counts (156, auto-start PR 2, gone with the overlord_autostart table) and its failed item's column (157, auto-start
-    // PR 3, gone with the table too).
-    // The reopen replays all thirty-two from the version before limit samples.
+    // counts (156, auto-start PR 2, gone with the overlord_autostart table), and the name pool's two tables (157, delegated
+    // rulings PR 13), and the start lane's failed item's column (158, auto-start PR 3, gone with the overlord_autostart table).
+    // The reopen replays all thirty-three from the version before limit samples.
+    first.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
     first.exec('DROP TABLE overlord_autostart; DROP TABLE overlord_consent;');
     first.exec('DROP TABLE face_names; ALTER TABLE face_settings DROP COLUMN nameCardEndedAt;');
     first.exec("DROP TABLE kit_service_sign_ins; DELETE FROM lane_arm_settings WHERE lane = 'kit-gateway-oauth'");
@@ -118,7 +119,7 @@ describe('the migration (the plan\'s F15)', () => {
       ALTER TABLE programs DROP COLUMN filedInto; ALTER TABLE programs DROP COLUMN placeholder; ALTER TABLE programs DROP COLUMN coordinatorSince;
       ALTER TABLE programs DROP COLUMN coordinatorUuid; ALTER TABLE programs DROP COLUMN coordinator;`);
     const slot = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE limit_samples'));
-    expect(slot).toBe(COORD_SCHEMA_VERSION - 32);
+    expect(slot).toBe(COORD_SCHEMA_VERSION - 33);
     first.exec(`PRAGMA user_version = ${slot}`);
     first.close();
     const db = openCoordDb(file);

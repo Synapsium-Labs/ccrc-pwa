@@ -164,6 +164,9 @@ import { registerOverlordHistoryRoutes } from './coord/overlordHistoryRoutes.js'
 import { registerOverlordSequenceRoutes } from './coord/overlordSequenceRoutes.js';
 import { boardPortsOf, registerOverlordBoardRoutes } from './coord/overlordBoardRoutes.js';
 import { readerPortsOf, registerOverlordReaderRoutes } from './coord/overlordReaderRoutes.js';
+import { registerOverlordNamePoolRoutes } from './coord/overlordNamePoolRoutes.js';
+import { readPrivateNameList } from './operatorModel/nameListRead.js';
+import { PRIVATE_NAMES } from '../../shared/private-names.mjs';
 import { sequenceAfter } from './coord/overlordSequenceStore.js';
 import { invariantsReadOver } from './coord/invariantLane.js';
 import { readTurnMarkMeasured } from './turnmark.js';
@@ -370,6 +373,12 @@ export const MASKED_GET_ROUTES: ReadonlySet<string> = new Set([
   // The Overlord's reader doors (W2r PR 1, C94): an item, a programme's story, the landing line and the feed, each text a session
   // wrote (the feed is masked inline too, as `GET /api/feed` is). The documents door is a POST, masked by the write-answer rule.
   '/api/overlord/items/:id', '/api/overlord/programmes/:slug/story', '/api/overlord/landing', '/api/overlord/feed',
+  // The name pool read (delegated rulings PR 13): every name the pool has held, written by the Overlord through the name pool
+  // door. Each passed the shape and private-name checks on arrival; the hook masks the answer all the same.
+  '/api/overlord/name-pool/:askId',
+  // The face door (review 4890 F2): its answer's `pool` carries the same names, which the Overlord wrote. A name the hook
+  // masks no longer parses to itself, so the console drops it: the mask fails safe.
+  '/api/face',
   // The chat's thread and an earlier generation's page (W1 chat): the operator's words, and the Overlord's text from its transcript.
   '/api/overlord/chat', '/api/overlord/chat/earlier',
   // The label cards (Overlord W2 label queue): a card may carry the operator's own cited words and a mail body a session wrote.
@@ -2682,7 +2691,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   });
   registerReaderLabRoutes(app, readerLab);
   // The operator's character choice (the Overlord face plan, Task 6), from its own file: two session-gated routes, no box token.
-  registerFaceRoutes(app, { coord: deps.coord });
+  // The face door serves the unused pool names checked under the private-name list in force (delegated rulings PR 13).
+  registerFaceRoutes(app, { coord: deps.coord, list: () => readPrivateNameList(deps.operatorModel, deps.cfg.ccrcDir) });
   // Kit wave 15 PR A: every Flows write asks the account gate first (`flows/routes.ts`'s header).
   registerFlowsRoutes(app, { coord: deps.coord, gate: accountGate });
   // Comments on a document section's reader doors (spec 2026-11-30 §5, §6): the destination read (SC1), the send and the list
@@ -2728,6 +2738,11 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
     coord: deps.coord, docs: overlordDocsReadOver(docs.readers, docs.lanes), ccrcDir: deps.cfg.ccrcDir, presenceOf,
     landingControl: (project, now) => watcher?.currentLandingControl(project, now), masker: deps.masker ?? SHAPE_ONLY_MASKER,
     now: () => deps.time.clock.wall() }) });
+  // The name pool's two doors (delegated rulings PR 13): box-token lanes behind the gate above, the read of one open ask through
+  // the one runner and the batch that answers it, checked on arrival against the built-in list and the uploaded one.
+  registerOverlordNamePoolRoutes(app, { mailToken: () => deps.mailToken ?? null, gate, readRunner, reads: deps.coord,
+    list: () => readPrivateNameList(deps.operatorModel, deps.cfg.ccrcDir), builtIn: PRIVATE_NAMES,
+    now: () => deps.time.clock.wall() });
   // The Overlord's designation doors (Overlord W1 designation A, plan Tasks 4 and 5): the body over ccd, with the stop route's own
   // path as `stopCreated`, and the first prompt through the renewal lane's `SessionHost`.
   registerOverlordRoutes(app, {

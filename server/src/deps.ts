@@ -345,6 +345,7 @@ export interface Deps {
 export type WatcherDeps = Omit<Deps, 'coord' | 'operatorModel'> & {
   coord?: WatcherCoordPort;
   /** The mail lane's operator-message branch moves one row, `deliver`, and nothing else on the private store; the inbox wake
-   *  reads its unsettled facts, text-free; the renewal readings count the messages since a start (`turns`). */
-  operatorModel?: Pick<OperatorModelStore, 'moveMessage' | 'messageStateOf' | 'unsettledFacts' | 'messagesSince'>;
+   *  reads its unsettled facts, text-free; the renewal readings count the messages since a start (`turns`); the name pool's
+   *  ask lane reads the private-name list through `readPrivateNameList` (its two reads), for the generation the pool serves. */
+  operatorModel?: Pick<OperatorModelStore, 'moveMessage' | 'messageStateOf' | 'unsettledFacts' | 'messagesSince' | 'privateNamesRead' | 'privateNamesGeneration'>;
 };
