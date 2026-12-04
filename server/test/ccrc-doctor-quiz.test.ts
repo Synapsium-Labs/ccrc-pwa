@@ -1,8 +1,8 @@
 // Doctor's `quiz-weekly` check (Overlord W1a): the EFFECT of the weekly replay quiz's timer, read from the record its runner
 // rewrites at every tick that reaches its acts (`~/.ccrc/quiz/unattended.json`, its `last` block) and never written. A record that is not JSON or not the
 // runner's kind WARNs unreadable; a fresh refused or failed last tick WARNs naming its week, act, word and detail (cut to 200
-// characters); a good one PASSes naming the week and its state; it SKIPs on a server-role box and answers PASS on Darwin, where no
-// record exists. Run 3508, ruling (e): a starved trigger is said in words. With no run in flight (the runner's lock names no live
+// characters); a good one PASSes naming the week and its state; it SKIPs on a server-role box and answers PASS on Darwin, where the
+// runner is not installed, before any lock, cadence or unit read, a record notwithstanding (overlord wave 330). Run 3508, ruling (e): a starved trigger is said in words. With no run in flight (the runner's lock names no live
 // pid, the runner's own pidAlive rule: a pid it may not signal is alive), a last tick older than two of the shipped timer's periods
 // (12 h) WARNs that the timer is not firing whatever its outcome (a refused or failed one included, F2), and so does no record
 // at all once the installed timer unit is older than that (the starved reading needs a readable cadence: with none, an old refused
@@ -194,33 +194,39 @@ describe('quiz-weekly: the weekly runner\'s record, read and never written (Over
     expect(unloaded.out[0]).toBe('FAIL quiz-weekly: ccrc\'s own timer reader is not loaded, so the starved-timer bound was never measured');
   }
 
+  // The runner is not installed on macOS, so on Darwin the check answers PASS before any lock, cadence or unit read (overlord
+  // wave 330): each row below would WARN or FAIL on Linux, and on Darwin each PASSes alike.
+  const MAC_NO_RECORD = /^PASS quiz-weekly: no unattended run recorded yet \(.*\/\.ccrc\/quiz\/unattended\.json is absent\), and the weekly replay quiz's runner is not installed on macOS$/;
   function noRecordOnDarwin(): void {
-    // Darwin installs no systemd unit, so a unit file standing in the fixture, however old, is never read.
-    for (const [tag, unitAgeMs] of [['13', 13 * HOUR], ['40', 40 * HOUR]] as const) {
-      const r = check(box(`ccrc-doctor-qw-mac-unit${tag}-`, { unitAgeMs }), 'darwin');
+    // an old unit, at the systemd path and at the exact path a Darwin lookup builds, which a check that asked would read as 40 h
+    const old = box('ccrc-doctor-qw-mac-unit-', { unitAgeMs: 40 * HOUR });
+    const agents = join(old, 'Library', 'LaunchAgents');
+    mkdirSync(agents, { recursive: true });
+    const plist = join(agents, 'app.ccrc.ccd-quiz-weekly.timer.plist');
+    writeFileSync(plist, '<plist version="1.0"><dict/></plist>\n');
+    const t = (Date.now() - 40 * HOUR) / 1000;
+    utimesSync(plist, t, t);
+    // a lock older than a run plus two ticks, live or dead
+    const stale = box('ccrc-doctor-qw-mac-stalelock-', { lockPid: process.pid, lockAgeMs: 30 * HOUR });
+    const dead = box('ccrc-doctor-qw-mac-deadlock-', { lockPid: deadPid(), lockAgeMs: 30 * HOUR });
+    // a stale lock with the shipped timer's cadence unreadable
+    const notimer = box('ccrc-doctor-qw-mac-notimer-', { lockPid: process.pid, lockAgeMs: 30 * HOUR });
+    writeShippedTimer(join(notimer, 'ccrc'), 'ccd-quiz-weekly.timer', null);
+    // a stale lock with a check table sourced without ccrc's timer reader
+    const unloaded = box('ccrc-doctor-qw-mac-unloaded-', { lockPid: process.pid, lockAgeMs: 30 * HOUR });
+    for (const [tag, home, pre] of [
+      ['old unit', old, ''], ['stale lock', stale, ''], ['dead lock', dead, ''], ['no cadence', notimer, ''], ['unloaded reader', unloaded, 'unset BOX_TREE_DIR; '],
+    ] as const) {
+      const r = check(home, 'darwin', pre);
       expect(r.code, tag).toBe(0);
-      expect(r.out[0], tag).toMatch(/^PASS quiz-weekly: no unattended run recorded yet /);
+      expect(r.out[0], tag).toMatch(MAC_NO_RECORD);
+      expect(r.out[1], tag).toBe('');
     }
-    // a first run whose lock is older than a run plus two ticks is a stale lock: stuck, the Linux case's words and remedy
-    const stale = check(box('ccrc-doctor-qw-mac-stalelock-', { lockPid: process.pid, lockAgeMs: 30 * HOUR }), 'darwin');
-    expect(stale.code).toBe(2);
-    expect(stale.out[0]).toBe('WARN quiz-weekly: a run is in flight and no unattended quiz tick is recorded, its lock taken 30 h ago, more than a run plus two ticks (24 h), so the run is stuck');
-    expect(stale.out[1]).toBe('  remedy: systemctl --user status ccd-quiz-weekly.timer ccd-quiz-weekly.service; journalctl --user -u ccd-quiz-weekly.service');
-    expect(check(box('ccrc-doctor-qw-mac-younglock-', { lockPid: process.pid, lockAgeMs: 23 * HOUR }), 'darwin').out[0]).toMatch(/^PASS quiz-weekly: no unattended run recorded yet /);
-    // a lock whose pid is gone is no run in flight, however old
-    expect(check(box('ccrc-doctor-qw-mac-deadlock-', { lockPid: deadPid(), lockAgeMs: 30 * HOUR }), 'darwin').code).toBe(0);
-    // the bound is read from the shipped timer here too, and a check table without ccrc's timer reader is a FAIL
-    const home = box('ccrc-doctor-qw-mac-notimer-', { lockPid: process.pid, lockAgeMs: 30 * HOUR });
-    writeShippedTimer(join(home, 'ccrc'), 'ccd-quiz-weekly.timer', null);
-    expect(check(home, 'darwin').out[0]).toMatch(/^WARN quiz-weekly: ccd-quiz-weekly\.timer's cadence could not be read from the shipped unit file \(.*\), so the stale bound is unmeasured$/);
-    const unloaded = check(box('ccrc-doctor-qw-mac-unloaded-', { lockPid: process.pid, lockAgeMs: 30 * HOUR }), 'darwin', 'unset BOX_TREE_DIR; ');
-    expect(unloaded.code).toBe(1);
-    expect(unloaded.out[0]).toBe('FAIL quiz-weekly: ccrc\'s own timer reader is not loaded, so the stale bound was never measured');
   }
 
   platformContrast('no record', {
     linux: ['WARN the timer is not firing once the installed unit is older than two periods with no run in flight, and stuck once a run\'s lock is older than 24 h (run 3508, ruling e; review 3519 F3)', noRecordOnLinux],
-    darwin: ['no timer unit is asked, so an old one is no starvation, and a run\'s lock older than 24 h is stuck in the same words, its age read by Darwin\'s stat (overlord wave 330)', noRecordOnDarwin],
+    darwin: ['PASS before any lock, cadence or unit read, the runner not being installed: an old unit, a stale lock, an unread cadence and an unloaded timer reader alike (overlord wave 330)', noRecordOnDarwin],
   });
 
   it('the stale bound is read from the shipped timer: a removed one is named, never a literal (D-7054)', () => {
@@ -258,6 +264,14 @@ describe('quiz-weekly: the weekly runner\'s record, read and never written (Over
     const r = check(box('ccrc-doctor-qw-darwin-'), 'darwin');
     expect(r.code).toBe(0);
     expect(r.out[0]).toMatch(/^PASS quiz-weekly: no unattended run recorded yet /);
+  });
+
+  it('on Darwin a record found is not judged: the runner is not installed there, so a failed last tick with a live lock PASSes (overlord wave 330)', () => {
+    const home = box('ccrc-doctor-qw-mac-record-', { record: state(last({ outcome: 'failed', word: 'w', detail: 'd' })), lockPid: process.pid, lockAgeMs: 30 * HOUR });
+    const r = check(home, 'darwin');
+    expect(r.code).toBe(0);
+    expect(r.out[0]).toBe(`PASS quiz-weekly: the weekly replay quiz's runner is not installed on macOS, so the record at ${home}/.ccrc/quiz/unattended.json is not judged here`);
+    expect(r.out[1]).toBe('');
   });
 
   it('a full doctor run on the healthy fixture PASSes it with no record', () => {
