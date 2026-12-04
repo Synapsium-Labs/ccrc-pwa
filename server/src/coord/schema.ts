@@ -5325,13 +5325,37 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 158: user_version 157 -> 158 ──────────────────────────────────────────
+  // The closed list of what is and is not an ask (collaboration spec 2026-12-01 §4; plan
+  // `docs/superpowers/plans/2026-12-04-overlord-collab-ask-list.md`, Task 3): the class an item was raised with
+  // (`operator_items.operatorClass`, one writer: `ledgersStore.ts#raiseItemInTx`) and the class an ask was released with
+  // (`asks.releaseClass`, one writer: `CoordStore.declineAsk`), each with its proof beside it, O7's `notInferable` or O8's
+  // `reservedBy` (D-9314). A stated class O1 to O8, or `unclassed` for one raised or released in shadow with none (D-9318);
+  // NULL is a row from before this entry. No CHECK on any of the four: the delegated rulings' PR 2 adds the word `none`, and a
+  // word a newer build writes must not stop an older build opening the file. And the Shadow lanes card's `ask-class` row,
+  // seeded `shadow`, `INSERT OR IGNORE` on 152's precedent. FOUR NULLABLE COLUMNS and ONE ROW: an older build opening a file at
+  // this entry's version takes `db.ts` rule 3 and boots; its reads name their own columns, and it reads the row as a lane it
+  // does not know. The slot is POSITIONAL: 158 was its planning position after runs 4865's and 4875's entries, never a
+  // reservation (the coordinator's go, call 3270); it sat at 157 after #4219's entry (the coordinator's land-sync, 49770) and
+  // sits at 158 after #4211's (the coordinator's land-sync, 49965). Whoever lands later merges main and renumbers this entry,
+  // its comment, the counts and every rewind fixture that undoes it by position, on the actual landing base; RE-MEASURE (it
+  // must print 157 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE operator_items ADD COLUMN operatorClass TEXT;
+  ALTER TABLE operator_items ADD COLUMN classProof TEXT;
+  ALTER TABLE asks ADD COLUMN releaseClass TEXT;
+  ALTER TABLE asks ADD COLUMN releaseClassProof TEXT;
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('ask-class', 'shadow', 0);
+  `,
+
+  // ── 159: user_version 158 -> 159 ──────────────────────────────────────────
   // The start lane's one `failed` item (Overlord spec §3.2.1, C86; plan
   // `docs/superpowers/plans/2026-12-04-overlord-auto-start-pr3.md`, Task 5, D-9344): the id of the Waiting on you item the
   // lane raised on its stop, or NULL, written in the same transaction as the stop and cleared when the item is settled. One
   // writer, `overlordAutoStartStore.ts`. ONE ADDED COLUMN, NULL allowed, so a row PR 2 wrote reads "no item open": an older
-  // build opening a file at this `user_version` takes `db.ts` rule 3 and never reads it. The slot is POSITIONAL (#4211's entry
-  // is 157): whoever lands later merges main and renumbers this entry, its comment and the counts by position; RE-MEASURE (it
-  // must print 157 before this entry is counted):
+  // build opening a file at this `user_version` takes `db.ts` rule 3 and never reads it. The slot is POSITIONAL and
+  // provisional (#4211's entry is 157 and #4222's is 158): whoever lands later merges main and renumbers this entry, its
+  // comment and the counts by position; RE-MEASURE (it must print 158 before this entry is counted):
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
   ALTER TABLE overlord_autostart ADD COLUMN failedItemId INTEGER;

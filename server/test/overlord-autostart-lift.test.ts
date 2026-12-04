@@ -28,7 +28,7 @@ function seedStop(r: ConsentRig, stopped: 'ceiling' | 'recoveries' | 'third'): n
   expect(recordLaneBoot(r.db, 4, NOW)).toEqual([]);
   const item = r.coord.raiseItem({
     program: OVERLORD_PROJECT, runId: null, raisedBy: 'ccrc', kind: 'do', title: 'stopped', why: 'w', how: ['h'], options: null,
-    neededBy: 'soon', soonLabel: 'automatic start', secretSlot: null,
+    neededBy: 'soon', soonLabel: 'automatic start', secretSlot: null, operatorClass: 'O4',
   }, NOW, 'ccrc');
   r.db.prepare(
     "UPDATE overlord_autostart SET failedStarts = '[1,2,3]', recoveries = '[4,5]', backoffCount = 3, nextTryAt = ?, digest = 'd1', stopped = ?, "

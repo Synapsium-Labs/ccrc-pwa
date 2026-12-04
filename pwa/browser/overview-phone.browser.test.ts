@@ -30,6 +30,7 @@ import { INSTRUMENT, PHOSPHOR, REFINED } from '@ccrc/ui';
 import { resolveChrome } from './harness';
 import { backlogFrame, longTranscript, openApp, serveDist, sharedDist, type AppFixture, type AppView, type DistServer } from './app';
 import { fleetSession } from '../test/fleetFixture';
+import { frame, lease } from '../test/delegationFixture';
 import { PULL_OPEN_PX } from '../src/inspector/overviewPlacement';
 
 const NOW = 1_792_362_479;
@@ -53,7 +54,11 @@ const FIXTURE: AppFixture = {
     '/api/projects': { roots: ['/w'], projects: [{ name: 'project-a', workdir: '/w/project-a' }] },
     '/api/runs': [], '/api/claims': [],
   },
-  fleetFrames: [{ type: 'fleet', sessions: [row] }],
+  // One worktree of the session's, so the card draws its Worktrees section (desktop polish wave 231), folded by default: the
+  // section the fold cases below drive, as Routing was until it left the card.
+  fleetFrames: [{ type: 'fleet', sessions: [row] }, { type: 'delegation', delegation: frame({ leases: [lease({
+    leaseId: 'l-a1', parentId: ID, adminRecord: 'agent-a1', canonicalPath: '/w/project-a/.claude/worktrees/agent-a1',
+  })] }) }],
   socketFrames: {
     [`/ws/session/${ID}`]: [
       backlogFrame(EVENTS),
@@ -350,8 +355,8 @@ describe('a short phone, 360 x 520 (wave D)', () => {
 
 // WAVE H IN THE SHEET, at 390 (fix round 1, review 4681 F2; the desk's 1440 and 1100 are `overview-card.browser.test.ts`'s):
 // the sections fold from their headings by a tap and by Enter and Space, folded to the heading line only; a fold kept across
-// a reload; the chevron by the pointer the page has. The cases fold Session (open by default) and Routing (folded); the
-// sheet folds Programme, PR, Landing and Lane too. On a phone the chat keeps its tasks, mail and helpers strips, so the
+// a reload; the chevron by the pointer the page has. The cases fold Session (open by default) and Worktrees (folded; Routing
+// until desktop polish wave 231, when it left the card); the sheet folds Programme, PR and Landing too. On a phone the chat keeps its tasks, mail and helpers strips, so the
 // sheet draws no Tasks, Mail or Helpers list, and "four rows, then See all" cannot be driven here (the wave H note's Not
 // measured list says so; the desk's cases drive it). The
 // harness gives every phone width a touch screen, so the mouse case opens a desk-width context and narrows it to 390 x 844
@@ -367,7 +372,7 @@ describe.each(SKINS)('the sheet\'s sections fold from their headings in %s at 39
   }, { sheet: SHEET, name });
   const chevron = (page: Page) => page.evaluate((sheet) => getComputedStyle(
     [...document.querySelectorAll(`${sheet} .insp-fold`)]
-      .find((x) => x.querySelector('.insp-fold-name')?.textContent === 'Routing')!.querySelector('.insp-fold-chevron')!,
+      .find((x) => x.querySelector('.insp-fold-name')?.textContent === 'Worktrees')!.querySelector('.insp-fold-chevron')!,
   ).visibility, SHEET);
   /** The sheet open, its sections drawn, vaul's entrance over. */
   const openSheet = async (page: Page, by: 'tap' | 'click' = 'tap'): Promise<void> => {
@@ -382,23 +387,23 @@ describe.each(SKINS)('the sheet\'s sections fold from their headings in %s at 39
     await page.waitForTimeout(600);
   };
 
-  it('Routing opens and folds by a tap, Enter and Space; folded, its heading line only', async () => {
+  it('Worktrees opens and folds by a tap, Enter and Space; folded, its heading line only', async () => {
     const { ctx, page, errors } = await openApp(browser!, { skin, theme: PHOSPHOR, width: 390 }, FIXTURE);
     try {
       await go(page);
       await openSheet(page);
-      expect(await state(page, 'Routing'), 'folded by default').toEqual({ expanded: 'false', bodyHeight: 0, hidden: true });
-      await page.locator(fold('Routing')).tap();
-      const open = await state(page, 'Routing');
+      expect(await state(page, 'Worktrees'), 'folded by default').toEqual({ expanded: 'false', bodyHeight: 0, hidden: true });
+      await page.locator(fold('Worktrees')).tap();
+      const open = await state(page, 'Worktrees');
       expect(open.expanded).toBe('true');
       expect(open.bodyHeight, 'opened, its body is drawn').toBeGreaterThan(0);
-      await page.locator(fold('Routing')).focus();
+      await page.locator(fold('Worktrees')).focus();
       await page.keyboard.press('Enter');
-      expect((await state(page, 'Routing')).expanded, 'Enter folds it').toBe('false');
+      expect((await state(page, 'Worktrees')).expanded, 'Enter folds it').toBe('false');
       await page.keyboard.press('Space');
-      expect((await state(page, 'Routing')).expanded, 'Space opens it').toBe('true');
+      expect((await state(page, 'Worktrees')).expanded, 'Space opens it').toBe('true');
       await page.keyboard.press('Space');
-      expect(await state(page, 'Routing')).toEqual({ expanded: 'false', bodyHeight: 0, hidden: true });
+      expect(await state(page, 'Worktrees')).toEqual({ expanded: 'false', bodyHeight: 0, hidden: true });
       expect(await page.locator(SHEET).count(), 'the sheet stays open').toBe(1);
       expect(errors).toEqual([]);
     } finally {
@@ -411,16 +416,16 @@ describe.each(SKINS)('the sheet\'s sections fold from their headings in %s at 39
     try {
       await go(page);
       await openSheet(page);
-      await page.locator(fold('Routing')).tap();
+      await page.locator(fold('Worktrees')).tap();
       await page.locator(fold('Session')).tap();
-      expect((await state(page, 'Routing')).expanded).toBe('true');
+      expect((await state(page, 'Worktrees')).expanded).toBe('true');
       expect((await state(page, 'Session')).expanded).toBe('false');
       await page.reload();
       await page.waitForFunction((text) => document.body.textContent?.includes(text) === true, LAST_TEXT, { timeout: 20_000 });
       await page.waitForSelector(HANDLE, { timeout: 20_000 });
       await page.waitForTimeout(600);
       await openSheet(page);
-      expect((await state(page, 'Routing')).expanded, 'Routing, after a reload').toBe('true');
+      expect((await state(page, 'Worktrees')).expanded, 'Worktrees, after a reload').toBe('true');
       expect((await state(page, 'Session')).expanded, 'Session, after a reload').toBe('false');
       expect(errors).toEqual([]);
     } finally {
@@ -450,18 +455,18 @@ describe.each(SKINS)('the sheet\'s sections fold from their headings in %s at 39
       await openSheet(page, 'click');
       await page.mouse.move(0, 0);
       expect(await chevron(page), 'at rest').toBe('hidden');
-      await page.locator(fold('Routing')).hover();
+      await page.locator(fold('Worktrees')).hover();
       expect(await chevron(page), 'under the pointer').toBe('visible');
       await page.mouse.move(0, 0);
       expect(await chevron(page), 'the pointer gone').toBe('hidden');
-      // Keyboard focus: Tab on from Session's heading, through whatever its body holds, until Routing's heading has it.
+      // Keyboard focus: Tab on from Session's heading, through whatever its body holds, until Worktrees' heading has it.
       await page.locator(fold('Session')).focus();
       for (let i = 0; i < 16; i += 1) {
         await page.keyboard.press('Tab');
-        if (await page.evaluate(() => document.activeElement?.querySelector('.insp-fold-name')?.textContent === 'Routing')) break;
+        if (await page.evaluate(() => document.activeElement?.querySelector('.insp-fold-name')?.textContent === 'Worktrees')) break;
       }
-      expect(await page.evaluate(() => document.activeElement?.querySelector('.insp-fold-name')?.textContent), 'Tab reached Routing')
-        .toBe('Routing');
+      expect(await page.evaluate(() => document.activeElement?.querySelector('.insp-fold-name')?.textContent), 'Tab reached Worktrees')
+        .toBe('Worktrees');
       expect(await chevron(page), 'on keyboard focus').toBe('visible');
     } finally {
       await ctx.close();

@@ -24,7 +24,8 @@ import { useSectionFold } from './sectionFold';
 interface SectionProps {
   id: string;
   title: string;
-  count?: number;
+  /** The pill: a count, or the Tasks section's place over its total ("25 / 50", wave 231). */
+  count?: number | string;
   /** The card's fold: the heading folds this section, remembered under this id. */
   fold?: FoldableSection;
   /** Marks the folded heading must still show, beside the count, folded and open (review 4681 F1: Mail's `MailMarks`). */
@@ -33,7 +34,7 @@ interface SectionProps {
 }
 
 /** The count, in its pill, after a space a screen reader keeps between the name and the number. */
-function Count({ count }: { count: number | undefined }): ReactNode {
+function Count({ count }: { count: number | string | undefined }): ReactNode {
   if (count === undefined) return null;
   return (
     <>

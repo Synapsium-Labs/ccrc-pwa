@@ -30,8 +30,8 @@ import type { FleetRole } from '../../../shared/fleetRoles.js';
  *  renewal act delivers at `first-prompt` and at `renudge-card`. The Overlord has no shell, so its line names its doors
  *  (`overlord-first-prompt`, which designation A sends to a new body too); every other role reads its card with `ccrc-api`. */
 export const FIRST_PROMPT_OF_ROLE: Readonly<Record<FleetRole, RenewalPrompt>> = {
-  overlord: 'overlord-first-prompt', auditor: 'renewal-first-prompt', replay: 'renewal-first-prompt', worker: 'renewal-first-prompt',
-  reviewer: 'renewal-first-prompt', coordinator: 'renewal-first-prompt', plain: 'renewal-first-prompt',
+  overlord: 'overlord-first-prompt', auditor: 'renewal-first-prompt', replay: 'renewal-first-prompt',
+  researcher: 'renewal-first-prompt', worker: 'renewal-first-prompt', reviewer: 'renewal-first-prompt', coordinator: 'renewal-first-prompt', plain: 'renewal-first-prompt',
 };
 
 /** Why a due generation's renewal does not start this pass. */
@@ -254,6 +254,7 @@ export const RENEWAL_MAIL_OF_ROLE: Readonly<Record<FleetRole, { readonly handove
   overlord: { handover: OVERLORD_HANDOVER_BODY, spotProbe: OVERLORD_SPOT_PROBE_BODY },
   auditor: { handover: RENEWAL_HANDOVER_BODY, spotProbe: SPOT_PROBE_BODY },
   replay: { handover: RENEWAL_HANDOVER_BODY, spotProbe: SPOT_PROBE_BODY },
+  researcher: { handover: RENEWAL_HANDOVER_BODY, spotProbe: SPOT_PROBE_BODY },
   worker: { handover: RENEWAL_HANDOVER_BODY, spotProbe: SPOT_PROBE_BODY },
   reviewer: { handover: RENEWAL_HANDOVER_BODY, spotProbe: SPOT_PROBE_BODY },
   coordinator: { handover: RENEWAL_HANDOVER_BODY, spotProbe: SPOT_PROBE_BODY },

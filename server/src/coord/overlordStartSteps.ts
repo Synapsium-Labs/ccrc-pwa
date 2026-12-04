@@ -132,6 +132,9 @@ export function raiseForeignMarker(d: Pick<StartStepsDeps, 'coord' | 'clock'>, i
         + 'the marker is left where it is.',
       how: ['Look at who put the marker there.', 'Remove it if it is not wanted: the Overlord is kept awake by its own marker.'],
       options: null, neededBy: 'soon', soonLabel: 'keep awake', secretSlot: null,
+      // The ask list (collaboration spec §4.3, D-9315): an item with no action names its class; removing a marker someone
+      // else wrote overrides that person.
+      operatorClass: 'O6',
     }, d.clock.wall(), 'ccrc');
   } catch (err) {
     console.warn(`ccrc-server: the foreign keep-awake marker on ${id} could not be raised as an item: ${err instanceof Error ? err.message : String(err)}`);

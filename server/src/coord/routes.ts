@@ -5173,7 +5173,13 @@ export function registerCoordRoutes(
     const qid = parseQuestionId((req.params as { id: string }).id);
     if (qid === null) return refuseRoute(reply, 'bad-request');
     if (qid.kind === 'session' || qid.kind !== kind) return refuseRoute(reply, 'kind-mismatch');
-    return sendAnswer(reply, await questions.release({ kind, id: qid.id, fromId }, claimantDeps!));
+    // The ask list (collaboration spec 2026-12-01 §4.3): the ask arm carries its class; a permission prompt keeps its own class
+    // and window, so a class field on the approval arm is refused rather than taken in silence (D-9320).
+    const cls = { cls: body['class'], notInferable: body['notInferable'], reservedBy: body['reservedBy'] };
+    if (kind === 'approval' && (cls.cls !== undefined || cls.notInferable !== undefined || cls.reservedBy !== undefined)) {
+      return refuseRoute(reply, 'bad-request', { detail: 'a permission prompt carries no class: class, notInferable and reservedBy go with an ask' });
+    }
+    return sendAnswer(reply, await questions.release({ kind, id: qid.id, fromId, ...(kind === 'ask' ? { cls } : {}) }, claimantDeps!));
   });
 
   /**

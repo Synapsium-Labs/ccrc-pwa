@@ -9,12 +9,22 @@
  *   `bad-section`), while a `specs` read in the same setting does exec;
  * - new over new: the listings end `--sections v3` and a `programs` read is built and run;
  * - the routes: the word reaches the argv of the projects, tree and folder tree doors;
- * - an item that links a ledger is refused through the one decider the console's link splitter uses.
+ * - an item that links a ledger is refused through the one decider the console's link splitter uses;
+ * - the sentence the page shows for a `programs` read on a box without the word (F3), read from the reader's own table;
+ * - a symlinked programs folder under the real ccd in a fixture home (F11): an outside folder's listing fails whole with
+ *   `--sections v3` and lists the six without it, and a project's listing does not fail.
  *
- * A recording `CcdRunner` double keeps every argv it was handed; no case runs `ccd`. Placeholders only.
+ * A recording `CcdRunner` double keeps every argv it was handed; the sections numbered 1 to 7 run no `ccd`, and section 8
+ * drives the real one in a fixture home. The item-text link cases of the same review carry are in
+ * `pwa/test/ledger-links-programs.test.ts`. Placeholders only.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
+import { makeCcdHarness, type CcdHarness } from './ccdWsHelpers.js';
+import { docsRepo, parseOneLine, runCcdDocs, runCcdDocsEntry } from './ccdDocsHelpers.js';
 import {
   CCD_ARGV, DOCS_CAP, DOCS_FOLDERS_CAP, DOCS_LOG_CAP, DOCS_RANGE_CAP, DOCS_SECTIONS_CAP, DOCS_SECTIONS_V3_CAP, DOCS_WHERE_CAP,
   type CcdArgv,
@@ -365,5 +375,117 @@ describe('an item link to a ledger is a document link outside the Docs reader (T
 
   it('control: an ordinary page is not a document link', () => {
     expect(linksDocumentOutside('https://b.example/about')).toBe(false);
+  });
+});
+
+// ===== 7. An existing item that links a ledger, as the console draws it (F3, review 4834) ===============================
+
+/** The Docs reader's failure sentences, read by path from the pwa package and never edited: `docsText.ts` is a pure module
+ *  with no dependency of its own, so it runs under this vitest as it is (several server tests read pwa source by path the
+ *  same way, `ask-pairing-skew.test.ts` and `ask-pairing-transcript.test.ts`). The item-text links of this review carry
+ *  are in `pwa/test/ledger-links-programs.test.ts` instead, because `linkRuns` reaches a pwa dependency a server test run
+ *  does not always hold. */
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+interface DocsText {
+  DOCS_FAILURE_SENTENCE: Record<string, string>;
+  failureSentence(body: { ok: false; failure: string }): string;
+}
+const docsText = async (): Promise<DocsText> => await import(path.join(REPO_ROOT, 'pwa/src/docs/docsText.ts')) as DocsText;
+
+describe('on a box without docs-sections-v3 a programs page answers unsupported, in the reader\'s own sentence (F3)', () => {
+  it('what the page says on a box without docs-sections-v3: the unsupported sentence, for a programs read', async () => {
+    const t = await docsText();
+    const rec = recorder(USAGE);
+    const answer = await ccdDocsReader({ runCcd: rec.run, fleetState: OLD_BOX }).show(SRC, committed('programs'), ASK);
+    expect(answer).toEqual(UNSUPPORTED);
+    expect(rec.calls).toEqual([]);
+    // The reader draws the failure word through `failureSentence`, the table's own sentence for it.
+    expect(t.failureSentence({ ok: false, failure: 'unsupported' })).toBe(t.DOCS_FAILURE_SENTENCE['unsupported']);
+    expect(t.DOCS_FAILURE_SENTENCE['unsupported']).toBe("The fleet box's ccd predates Docs; roll out a newer release.");
+  });
+});
+
+// ===== 8. A symlinked programmes folder fails the whole seven-section listing (F11, review 4834) ========================
+
+describe('ccd: a symlinked programs folder (F11)', () => {
+  let h: CcdHarness;
+  beforeEach(() => { h = makeCcdHarness('ccd-docs-sections-'); });
+  afterEach(() => { h.cleanup(); });
+
+  const SIX = ['specs', 'plans', 'product-design', 'conventions', 'vision', 'promise'];
+  const SECTION_DIRS = [
+    'docs/superpowers/specs', 'docs/superpowers/plans', 'docs/product-design', 'docs/conventions', 'docs/vision', 'docs/promise',
+  ];
+  const keys = (t: Record<string, unknown>): string[] =>
+    (t['entries'] as { section: string; path: string }[]).map((e) => `${e.section}:${e.path}`);
+
+  describe('in an outside folder: the walk refuses the whole listing, as it does for a symlinked older section', () => {
+    /** A registered folder `alpha` holding the six section directories and one spec, its `programs` a symlink to a
+     *  directory inside the fixture that holds a ledger. The symlink is made after the registration, as the folder
+     *  walk's other symlink cases do, so only the walk can be what refuses it. */
+    function symlinkedPrograms(): string {
+      const root = path.join(h.home, 'zqfix', 'zqprog');
+      for (const dir of SECTION_DIRS) mkdirSync(path.join(root, dir), { recursive: true });
+      writeFileSync(path.join(root, 'docs/superpowers/specs/a.md'), 'A\n');
+      const add = parseOneLine(runCcdDocsEntry(h, ['docs-folder', '--add', 'alpha', '--path', root]));
+      expect(add, JSON.stringify(add)).toMatchObject({ ok: true });
+      const elsewhere = path.join(h.home, 'zqfix', 'zqelsewhere');
+      mkdirSync(elsewhere, { recursive: true });
+      writeFileSync(path.join(elsewhere, 'programme-a.md'), '# Programme A\n');
+      symlinkSync(elsewhere, path.join(root, 'docs/superpowers/programs'));
+      return root;
+    }
+    const folderTree = (rest: string[]): ReturnType<typeof runCcdDocs> =>
+      runCcdDocs(h, ['docs-folder-read', '--label', 'alpha', '--op', 'tree', ...rest]);
+
+    it('without --sections the six older sections list as before and the symlink is never looked at', () => {
+      symlinkedPrograms();
+      const t = parseOneLine(folderTree([]));
+      expect(t, JSON.stringify(t)).toMatchObject({ ok: true });
+      expect(keys(t)).toEqual(['specs:a.md']);
+      for (const e of t['entries'] as { section: string }[]) expect(SIX).toContain(e.section);
+    });
+
+    it('with --sections v3 the whole listing fails symlink-in-path, the specs entry with it, and names no path', () => {
+      symlinkedPrograms();
+      const r = folderTree(['--sections', 'v3']);
+      expect(parseOneLine(r), r.stdout).toMatchObject({ ok: false, failure: 'symlink-in-path' });
+      expect(r.stdout).not.toContain('programme-a');
+      expect(r.stdout).not.toContain('zqelsewhere');
+      expect(r.stdout).not.toContain('specs:a.md');
+    });
+  });
+
+  describe('in a project: the listing does not fail, and the spec sentence must not say it does', () => {
+    /** `demo`, one committed spec, and `docs/superpowers/programs` COMMITTED as a symlink to a sibling directory. */
+    function committedSymlink(): string {
+      const main = docsRepo(h, 'demo', { 'docs/superpowers/specs/a.md': '# A\n' });
+      mkdirSync(path.join(main, 'elsewhere'), { recursive: true });
+      writeFileSync(path.join(main, 'elsewhere', 'programme-a.md'), '# Programme A\n');
+      symlinkSync(path.join(main, 'elsewhere'), path.join(main, 'docs', 'superpowers', 'programs'));
+      h.git(main, 'add', 'elsewhere', 'docs/superpowers/programs');
+      h.git(main, 'commit', '-m', 'a symlinked programs folder');
+      h.git(main, 'push', '-q', 'origin', 'main');
+      return main;
+    }
+    const tree = (rest: string[]): Record<string, unknown> =>
+      parseOneLine(runCcdDocs(h, ['docs-tree', '--project', 'demo', ...rest]));
+
+    it('a committed symlink is a section that is not a directory: the seven list, the programs one empty, the specs entry kept', () => {
+      committedSymlink();
+      const t = tree(['--sections', 'v3']);
+      expect(t, JSON.stringify(t)).toMatchObject({ ok: true });
+      expect((t['sections'] as { slug: string; state: string; count: number }[]).filter((s) => s.slug === 'programs'))
+        .toEqual([{ slug: 'programs', path: 'docs/superpowers/programs', state: 'not-a-directory', count: 0 }]);
+      expect(keys(t)).toEqual(['specs:a.md']);
+    });
+
+    it('without --sections the six list as before and no programs word appears', () => {
+      committedSymlink();
+      const t = tree([]);
+      expect(t, JSON.stringify(t)).toMatchObject({ ok: true });
+      expect((t['sections'] as { slug: string }[]).map((s) => s.slug)).toEqual(SIX);
+      expect(keys(t)).toEqual(['specs:a.md']);
+    });
   });
 });

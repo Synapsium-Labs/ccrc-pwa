@@ -1560,7 +1560,7 @@ server through are themselves on the Public Suffix List, so under a name like
 label and you have a suffix shared with every other tenant of that provider,
 which browsers refuse outright. Nothing here carries a PSL to know which is
 which, so the operator states the value rather than the server deriving it;
-`PUBLIC_SUFFIX_TRAPS` (`server/src/auth/webauthn.ts`) rejects the short list of
+`PUBLIC_SUFFIX_TRAPS` (`shared/suffixTraps.ts`, which `server/src/auth/webauthn.ts` imports) rejects the short list of
 traps it can actually hit, and that list is not a PSL and must not become one. A credential records the rpId it was enrolled under, so
 changing it makes existing passkeys fail **loudly** ("re-enrol"), which is the
 intended way for a rename to behave. Full key-by-key documentation, including

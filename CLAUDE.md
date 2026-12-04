@@ -94,9 +94,9 @@ real values: `deploy/reference-fleet.md` (gitignored).
   runtime** — it drives the fleet only through whitelisted agent frames. `local` mode (default, dev) shells out
   to ccd/tmux on the server's own box and never touches the agent.
 - **Tailscale is NOT part of the machinery.** No shipped code invokes the `tailscale` binary. The hits in
-  `server/src`, `ccd/`, `deploy/` are comments and message strings naming `tailscale serve` as one *example* of a
-  TLS-terminating proxy ("`tailscale serve` and Caddy alike"), the `ts.net`/`tailscale.net` entries in `webauthn.ts`'s
-  `PUBLIC_SUFFIX_TRAPS` (a refusal list), and one systemd ORDERING line — `After=… tailscaled.service` in
+  `server/src`, `shared/`, `ccd/`, `deploy/` are comments and message strings naming `tailscale serve` as one *example* of a
+  TLS-terminating proxy ("`tailscale serve` and Caddy alike"), the `ts.net`/`tailscale.net` entries in `shared/suffixTraps.ts`'s
+  `PUBLIC_SUFFIX_TRAPS` (a refusal list, which `webauthn.ts` and the research fetcher's refused suffixes read), and one systemd ORDERING line — `After=… tailscaled.service` in
   `ccd/claude-session@.service`, which nothing `Wants=` or `Requires=`, so the unit starts without it. No doctor check
   requires it. Never add a tailnet dependency,
   and never read a live `tailscale serve` mapping on a box as the product's path — those are operator plumbing

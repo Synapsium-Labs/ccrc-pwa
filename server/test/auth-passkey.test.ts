@@ -34,10 +34,11 @@ import { hashLine, type ScryptParams } from '../src/auth/secret.js';
 import { MAX_CREDENTIALS, PasskeyStore, defaultPasskeysPath } from '../src/auth/credentials.js';
 import { PASSKEY_MAX_FAILURES } from '../src/auth/ratelimit.js';
 import {
-  CHALLENGE_TTL_MS, ChallengeStore, MAX_LIVE_CHALLENGES, PUBLIC_SUFFIX_TRAPS, SUPPORTED_ALGS,
+  CHALLENGE_TTL_MS, ChallengeStore, MAX_LIVE_CHALLENGES, SUPPORTED_ALGS,
   decodeB64url, originProblem, relyingPartyProblem, rpIdProblem, userHandleFor,
   verifyAssertion, verifyRegistration, type StoredCredential,
 } from '../src/auth/webauthn.js';
+import { PUBLIC_SUFFIX_TRAPS } from '../../shared/suffixTraps.js';
 import type { PtyLike } from '../src/pty.js';
 import { loadConfig } from '../src/config.js';
 import { CoordStore } from '../src/coord/store.js';

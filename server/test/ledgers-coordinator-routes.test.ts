@@ -993,3 +993,99 @@ describe('POST /api/programmes/:slug/end-proposal (programme lifecycle W2)', () 
     expect((await propose(r)).statusCode).toBe(200);
   });
 });
+
+// The ask list (collaboration spec 2026-12-01 §4.3 to §4.5; plan 2026-12-04-overlord-collab-ask-list.md Task 4): the raise
+// states its class, `operatorClass`, with O7's `notInferable` or O8's `reservedBy`; the `ask-class` Shadow lanes row decides
+// whether a missing class is refused (`live`) or stored `unclassed` (`shadow`, its seed).
+describe('the class a raise states (the ask list, Task 4)', () => {
+  const DECIDE = { kind: 'decide', options: ['yes', 'no'], recommended: 0, recommendedWhy: 'Yes keeps the wave on time; no costs a day.' };
+  const classOf = (r: Rig, id: number) => {
+    const row = r.coord.itemById(id)!;
+    return { operatorClass: row.operatorClass, classProof: row.classProof };
+  };
+  const refused = async (r: Rig, over: Record<string, unknown>, error: string) => {
+    const res = await post(r, '/api/programmes/prog-a/items', { ...as('lane-a'), ...RAISE, ...over });
+    expect(res.statusCode, res.body).toBe(400);
+    expect(res.json()).toMatchObject({ ok: false, error });
+    expect(r.coord.itemsFor(null, Date.now()).open).toEqual([]);
+    expect(r.waiting()).toBe(0);
+    return res.json() as { detail: string };
+  };
+
+  it('R1: with ask-class live, a decide raise with no class is refused class-required, and no row is written', async () => {
+    const r = await rig();
+    r.coord.setLaneArm('ask-class', 'live', 1);
+    const { detail } = await refused(r, DECIDE, 'class-required');
+    expect(detail).toMatch(/O1 to O8/);
+  });
+
+  it('R2: in shadow (the seed), the same raise is stored unclassed and reaches Waiting on you', async () => {
+    const r = await rig();
+    const id = await raise(r, DECIDE);
+    expect(classOf(r, id)).toEqual({ operatorClass: 'unclassed', classProof: null });
+    expect(r.coord.itemById(id)).toMatchObject({ state: 'open' });
+    expect(r.waiting()).toBe(1);
+  });
+
+  it('a stated class is stored, live or shadow', async () => {
+    const r = await rig();
+    expect(classOf(r, await raise(r, { ...DECIDE, operatorClass: 'O3' }))).toEqual({ operatorClass: 'O3', classProof: null });
+    r.coord.setLaneArm('ask-class', 'live', 2);
+    expect(classOf(r, await raise(r, { ...DECIDE, operatorClass: 'O1' }))).toEqual({ operatorClass: 'O1', classProof: null });
+  });
+
+  it('R4: O8 with no reservedBy is refused needs-reservation, in shadow too', async () => {
+    const r = await rig();
+    const { detail } = await refused(r, { ...DECIDE, operatorClass: 'O8' }, 'needs-reservation');
+    expect(detail).toMatch(/reservedBy/);
+  });
+
+  it('O7 with no notInferable is refused needs-reason; with it, O7 and its trimmed proof are stored', async () => {
+    const r = await rig();
+    await refused(r, { ...DECIDE, operatorClass: 'O7', notInferable: '   ' }, 'needs-reason');
+    const id = await raise(r, { ...DECIDE, operatorClass: 'O7', notInferable: '  I read the plan and the goals; both fit.  ' });
+    expect(classOf(r, id)).toEqual({ operatorClass: 'O7', classProof: 'I read the plan and the goals; both fit.' });
+  });
+
+  it('O8 with reservedBy stores it as the proof', async () => {
+    const r = await rig();
+    const id = await raise(r, { ...DECIDE, operatorClass: 'O8', reservedBy: 'goals line 3 reserves the release date' });
+    expect(classOf(r, id)).toEqual({ operatorClass: 'O8', classProof: 'goals line 3 reserves the release date' });
+  });
+
+  it('R5: a secret raise with no class is O4, live too; a secret stated as another class is bad-class', async () => {
+    const r = await rig();
+    r.coord.setLaneArm('ask-class', 'live', 1);
+    const id = await raise(r, { kind: 'secret', secretSlot: 'npm-token' });
+    expect(classOf(r, id)).toEqual({ operatorClass: 'O4', classProof: null });
+    const res = await post(r, '/api/programmes/prog-a/items', { ...as('lane-a'), ...RAISE, kind: 'secret', secretSlot: 'npm-token-b', operatorClass: 'O5' });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ ok: false, error: 'bad-class' });
+  });
+
+  it('an N code is refused not-an-ask with its own text (D-9316), and a word off the list is bad-class', async () => {
+    const r = await rig();
+    const { detail } = await refused(r, { ...DECIDE, operatorClass: 'N4' }, 'not-an-ask');
+    expect(detail).toMatch(/^N4: /);
+    await refused(r, { ...DECIDE, operatorClass: 'O9' }, 'bad-class');
+    await refused(r, { ...DECIDE, operatorClass: 'unclassed' }, 'bad-class');
+  });
+
+  it('a proof on the wrong class, or with no class, is bad-request', async () => {
+    const r = await rig();
+    await refused(r, { ...DECIDE, operatorClass: 'O3', reservedBy: 'x' }, 'bad-request');
+    await refused(r, { ...DECIDE, notInferable: 'x' }, 'bad-request');
+    await refused(r, { ...DECIDE, operatorClass: 'O7', notInferable: 7 }, 'bad-request');
+  });
+
+  it('a proof that links an outside document is refused outside-doc-link, as every other text the operator reads', async () => {
+    const r = await rig();
+    await refused(r, { ...DECIDE, operatorClass: 'O8', reservedBy: 'See https://claude.ai/artifact/abc for the ruling.' }, 'outside-doc-link');
+  });
+
+  it('an older coordinator\'s body, with no class field at all, behaves as R2 while shadow', async () => {
+    const r = await rig();
+    const id = await raise(r);
+    expect(classOf(r, id)).toEqual({ operatorClass: 'unclassed', classProof: null });
+  });
+});

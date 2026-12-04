@@ -18,8 +18,9 @@ designation's doors already run (`overlordStartSteps.ts`), and arms a lane throu
   `autoStartItemOf` (the one item, D-9344), and the own go-live's fold in the counts (mutants R68 to R70).
 - **The lane's writer and the migration** (Task 5): `recordActIntentInTx` writes the record, the second decision, the intent
   and the item in one transaction, refusing `consent-changed` when the consent's key moved; `consumeTryAgainUnderKeyInTx`
-  consumes Try again only under the key the pass read. One positional migration (158 after absorbing #4211's 157; the plan said 160, and
-  whoever lands later renumbers at land-sync) adds the item's column.
+  consumes Try again only under the key the pass read. One positional migration (159, provisional, after absorbing #4211's 157 and #4222's
+  158 on the coordinator's conflict-sync; the plan said 160, and whoever lands later renumbers at land-sync) adds the item's
+  column.
 - **Go-live's consent re-check** (Task 6, D-9342): `goLiveConsentVerdict` re-reads the consent for the lane's own attempt only
   (its actor is the consent actor); off fails it `consent-off` through `failPending`'s own step, its stop owed. Another door's
   attempt is never re-checked.
@@ -59,6 +60,9 @@ designation's doors already run (`overlordStartSteps.ts`), and arms a lane throu
   writing the acting tests, agreed with #4232's run).
 - The acts' homes census names the doors, the pass and the facade. The plan's "the moved steps" are not a home:
   `overlordStartSteps.ts` defines `createBody` and `restartBody` and calls neither.
+- The lane's one `failed` item names class O4 (credentials and access), as the readiness item does: after absorbing #4222's ask
+  list a server item must name its class. The raise census (`server-item-class.test.ts`) counts the lane's raise port as
+  `store.ts`'s sixth raise call.
 - `goLiveConsentVerdict`'s mutation cases live in `server/test/sim/autoStartSets.ts` beside its mutants, because the cases
   module is another open PR's file.
 
