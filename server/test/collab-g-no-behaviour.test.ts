@@ -19,7 +19,7 @@ import { mkTmp, removeTmpFixtures } from './tmpHelpers.js';
 import { ID_GATE_TOKEN, appFor, recorder, seedRow } from './idGateFixture.js';
 import type { CoordStore } from '../src/coord/store.js';
 import type { OperatorModelStore } from '../src/operatorModel/store.js';
-import { hookReportOf, type HookReport } from '../src/continuity/hookReports.js';
+import { hookReportOf } from '../src/continuity/hookReports.js';
 import { insertHookReport, modelSwitchesSince, readerEventsSinceStart, witnessesFor } from '../src/continuity/hookReportStore.js';
 import { readersRunningReadingOf } from '../src/continuity/renewalReadings.js';
 import { softRenewalMay, type SoftInputs } from '../src/continuity/softRenewal.js';
@@ -27,7 +27,7 @@ import { readTurnMarkMeasured } from '../src/turnmark.js';
 import { localIO } from '../src/io.js';
 import { mailTurnIdle, type MailTurnMode } from '../src/turnidle.js';
 import { stallMarkView, type TurnMarkRead } from '../src/coord/stall.js';
-import { TOOL_NAME_MAX } from '../../shared/continuity-reports.js';
+import { TOOL_NAME_MAX, type HookReport } from '../../shared/continuity-reports.js';
 import { LANE_ARM_LANES } from '../../shared/lane-arm.js';
 
 const ID = 'lane-a-project-a';

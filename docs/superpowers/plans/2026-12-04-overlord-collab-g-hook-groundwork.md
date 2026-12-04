@@ -78,8 +78,8 @@ run 4910.
 | `shared/hook-deny-arms.ts` (new) | `HOOK_DENY_ARMS`, the L0 list of the hook's deny arms | new |
 | `ccd/session-hook.sh` | marker counts and loop state; `deny_arm` at each deny; three senders; two arms | **claim 9148, ccrc-pwa-overlord-w2r-guards** |
 | `ccd/lib/transcript.jq` | `turn_end` and `turn_tools` | **claim 9148, ccrc-pwa-overlord-w2r-guards** |
-| `ccd/lib/plumbing.json` (new) | the client names and plumbing verbs | new |
-| `ccd/lib/loop-fp.jq` (new) | the fingerprint's text, before the hash | new |
+| ~~`ccd/lib/plumbing.json` (new)~~ | folded into `transcript.jq` as a `def` (D-9339) | — |
+| ~~`ccd/lib/loop-fp.jq` (new)~~ | folded into `session-hook.sh` as `LOOP_FP_JQ` (D-9339) | — |
 | `ccd/ccd` | `_reg_purge` takes `turnendkey`, and its registry field count | free |
 | `server/test/continuity-hook-reports.test.ts`, `continuity-report-route.test.ts` | Tasks 1 and 3 | free |
 | `server/test/session-hook-turnmark.test.ts`, `session-hook-door-reports.test.ts`, `ccd-transcript-turn-reply.test.ts`, `ccd-lifecycle-purge.test.ts` | Tasks 4 to 6 | free |
@@ -190,7 +190,7 @@ A `deny` arm check widened to any string (the arm refusal).
 
 ### Task 4: Every deny names its arm; the deny report; the loop state from denies
 
-**Files:** `ccd/session-hook.sh` (by peer packet), `ccd/lib/loop-fp.jq` (new),
+**Files:** `ccd/session-hook.sh` (by peer packet; it holds `LOOP_FP_JQ`, D-9339),
 `server/test/fixtures/loop-fp/vectors.json` (new) and `server/test/session-hook-collab-g.test.ts` (new).
 
 **Interfaces:**
@@ -205,7 +205,7 @@ A `deny` arm check widened to any string (the arm refusal).
   `TURN_MARK_PROGRAM` carries `loop` across turns when the session is the same (`$same`), like `failAts`. `clear`
   drops it.
 - The fingerprint text is `source + "\n" + tool + "\n" + arm + ":" + (rule // "")`, cut to 120 characters, then
-  `_apr_sha256` (the hook's existing helper) cut to 16 hex. `ccd/lib/loop-fp.jq` holds `loop_fp_text`. The vectors
+  `_apr_sha256` (the hook's existing helper) cut to 16 hex. The hook's `LOOP_FP_JQ` holds `loop_fp_text` (D-9339). The vectors
   file holds `[{source, tool, arm, rule, text, fp}]`.
 - The fold: the same `fp` gives `n+1` and `lastAt = now`. A different `fp`, or no state, gives `n = 1` and
   `firstAt = lastAt = now`. When `n` reaches `LOOP_THIRD`, one `loop` report is sent. A fourth repeat sends none
@@ -237,8 +237,8 @@ instead of `n == 3` (the fourth-repeat case). Fingerprint over the reason text i
 
 ### Task 5: The turn's tool counts and the turn-end report
 
-**Files:** `ccd/lib/transcript.jq` (by peer packet), `ccd/lib/plumbing.json` (new), `ccd/session-hook.sh` (by peer
-packet) and `ccd/ccd` (`_reg_purge`, the field count). Tests: `server/test/ccd-transcript-turn-reply.test.ts`
+**Files:** `ccd/lib/transcript.jq` (by peer packet; it holds the plumbing list as a `def`, D-9339), `ccd/session-hook.sh`
+(by peer packet) and `ccd/ccd` (`_reg_purge`, the field count). Tests: `server/test/ccd-transcript-turn-reply.test.ts`
 (extend), `server/test/hook-plumbing-list.test.ts` (new), `session-hook-collab-g.test.ts` and
 `ccd-lifecycle-purge.test.ts`.
 
@@ -254,8 +254,8 @@ packet) and `ccd/ccd` (`_reg_purge`, the field count). Tests: `server/test/ccd-t
 - `turn_tools($rows; $p; $plumbing)` gives `{tools, plumb}` over the turn's `tool_use` entries, by the §6.1 grammar,
   rules 1 to 6. Every form §8.1 X2 leaves open counts as work (`tools`): a heredoc or here-string, a `printf`/`echo`
   piped into the client, a single `&`, and `$(…)` or backticks (Q3).
-- `ccd/lib/plumbing.json` is `{names: [...commandNames('api')], verbs: ["mail inbox", …]}`, exactly the §6.1 list.
-  Installed beside `transcript.jq` by the same installer line, which the test checks.
+- `def plumbing_list: {names: [...commandNames('api')], verbs: ["mail inbox", …]};` in `transcript.jq`, exactly the
+  §6.1 list. It ships with `transcript.jq`, so no installer line changes (D-9339).
 - In the hook, on Stop, main thread, a `.child` row with `generation`: one `tail -c REPLY_READ_MAX_BYTES` through
   `turn_end`, run before the marker write. `tools` and `plumb` join the `done` line (absent when unmeasured).
   `_hook_turn_end_report` sends the `turn-end` body after the marker is written, beside `_hook_reply_report`, with the
@@ -270,7 +270,7 @@ packet) and `ccd/ccd` (`_reg_purge`, the field count). Tests: `server/test/ccd-t
   - each open X2 form counts `tools`;
   - a torn last line, a 4 MiB-plus file and a forged prompt row in a tool result each give one of the three words or
     nothing, never an error.
-- [ ] Red first, in the plumbing pin: `plumbing.json`'s names equal `commandNames('api')`, and every verb is a row of
+- [ ] Red first, in the plumbing pin: `plumbing_list`'s names equal `commandNames('api')`, and every verb is a row of
   the client's verb table. Both directions are checked for the names.
 - [ ] Red first, in the hook suite:
   - a `.child` Stop writes `tools` and `plumb` in the `done` line and sends one `turn-end`;
@@ -361,7 +361,7 @@ measured against `main`'s behaviour.
 |---|---|---|
 | Q1 | **X5 constraint.** The turn-end arm needs a turn boundary now, and section 2 owns it. | Use the reply arm's own rule: its key file (`$REG/<id>.turnendkey`), then the newest real prompt. That stops the re-report X5's evidence names. **This constrains X5**: section 2's plan may replace it. The door stores nothing in G, so nothing depends on it, and the cost of changing it is one file and its purge line. |
 | Q2 | **X6 constraint.** Does G carry a last-produced time? | No. G writes per-turn `tools` and `plumb` only and carries nothing across turns, so X6 (where the durable fact lives, and its one writer) stays wholly open. Named so section 6.1 does not read G as having chosen the marker. |
-| Q3 | **X2 constraint.** How does G count the grammar's open forms? | Count each open form as work (`tools`), the safe direction: the clock can only restart too often, never ring a busy worker. Section 6.1 settles X2 by editing `plumbing.json` and `turn_tools`, not `session-hook.sh`. **This constrains X2 only in that direction.** |
+| Q3 | **X2 constraint.** How does G count the grammar's open forms? | Count each open form as work (`tools`), the safe direction: the clock can only restart too often, never ring a busy worker. Section 6.1 settles X2 by editing `plumbing_list` and `turn_tools` in `transcript.jq` (D-9339), not `session-hook.sh`. **This constrains X2 only in that direction.** |
 | Q4 | **Failed tools in the loop state.** Should G fold failed tools as well as denies? A failure reaches a hook only through a post-tool failure event the hook does not register (§6.2: "the plan measures this on the installed build first"). | G folds denies only, and the same-tool success reset. Failures, the mask list and the measurement of that event go to section 6.2, which owns the event's fallback (Stop-time folding) and its text. Registering a new harness event in G would add harness dependence that nothing uses yet. Departure `loop-failures-wait-for-6-2`. |
 | Q5 | **Whose loop is it?** A subagent's deny and the main loop. | The marker is the main turn's record, so only main-thread denies fold into `loop`. Every deny, a subagent's included, still sends its `deny` report. |
 | Q6 | **The fourth and later repeats.** | The hook reports once, at `n == 3`. A later repeat keeps counting with no report, because 6.2's once-per-run-and-fingerprint key is server-side. If the fingerprint changes and repeats again, that is a new run of three and a new report. |
@@ -386,17 +386,38 @@ measured against `main`'s behaviour.
 
 Issued by the coordinator at the go (call 3318), in the order of the departures above.
 
-- **D-9328** `loop-state-keeps-its-tool`: the marker's `loop` carries `tool` beside the spec's five fields (`fp`, `n`,
+- **D-9328** — `loop-state-keeps-its-tool`: the marker's `loop` carries `tool` beside the spec's five fields (`fp`, `n`,
   `firstAt`, `lastAt`, `source`), because the same-tool reset of §6.2 cannot be decided without it. The `loop` report
   carries it too.
-- **D-9329** `loop-failures-wait-for-6-2`: G folds denies only, and the same-tool success reset. Failed tools, the mask
+- **D-9329** — `loop-failures-wait-for-6-2`: G folds denies only, and the same-tool success reset. Failed tools, the mask
   list and the post-tool failure event belong to section 6.2, so G registers no new harness event (Q4).
-- **D-9330** `loop-fp-text-for-denies`: a deny's fingerprint text is `source`, `tool`, `arm` and `rule` joined by
+- **D-9330** — `loop-fp-text-for-denies`: a deny's fingerprint text is `source`, `tool`, `arm` and `rule` joined by
   newlines (`arm:rule` on the last line), with no masking, cut to 120 characters. A deny carries no volatile text; the
-  §6.2 mask list arrives with failures. `ccd/lib/loop-fp.jq` and the vectors file ship now.
-- **D-9331** `door-takes-loop-n-from-two`: `hookReportOf` takes a `loop` with `n ≥ 2` while the hook sends only
+  §6.2 mask list arrives with failures. The vectors file ships now; the text's program is the hook's `LOOP_FP_JQ`
+  (D-9339).
+- **D-9331** — `door-takes-loop-n-from-two`: `hookReportOf` takes a `loop` with `n ≥ 2` while the hook sends only
   `n = 3`, so section 6.2 can report the second repeat without a door change.
-- **D-9332** `work-state-slot-asks-a-cap`: G's SessionStart slot asks `_hook_server_cap work-state-v1`, which no server
+- **D-9332** — `work-state-slot-asks-a-cap`: G's SessionStart slot asks `_hook_server_cap work-state-v1`, which no server
   advertises until section 3; the spec says only that the slot "only asks".
-- **D-9333** `no-migration-for-new-kinds`: `continuity_hook_reports.kind` has no CHECK, so `deny` and `loop` need no
+- **D-9333** — `no-migration-for-new-kinds`: `continuity_hook_reports.kind` has no CHECK, so `deny` and `loop` need no
   migration and G takes no slot.
+
+Issued by the coordinator during the build (delivery 49732), after the departure was found in Task 4.
+
+- **D-9339** — `g-lib-files-fold-into-shipped-files`: the plan's two new lib files are folded into files that already
+  ship. The fingerprint's text is `LOOP_FP_JQ`, a jq `def` held in `ccd/session-hook.sh` beside the door's one sender,
+  not `ccd/lib/loop-fp.jq`; the plumbing list is a `def` in `ccd/lib/transcript.jq`, not `ccd/lib/plumbing.json`. A
+  new lib file must be named in the five installer places `transcript-jq-ship.test.ts` pins, so two new files would
+  pull G into both installers for nothing they need; the rule is to extend the existing owner. The vectors file and the
+  plumbing pin still hold each to its list.
+
+Issued by the coordinator during the build (deliveries 49780 and 49796), after each departure was found in Task 5.
+
+- **D-9349** — `plumbing-pin-holds-work-state-pending`: two verbs of §6.1's list, `work-state set` and `work-state show`, are not
+  rows of the client's verb table yet: section 3 adds them with the work-state door. The list stays §6.1's, whole. The pin
+  (`hook-plumbing-list.test.ts`) holds the pair in a `PENDING` set that must not be rows today, so it goes red the day
+  section 3 adds them, and that change empties the set. Every other verb must be a row, or the client's `whoami` builtin.
+- **D-9350** — `g-hook-growth-waiver`: `ccd/session-hook.sh` is a growth-checked file, and G's hook work is past the 40 net
+  code line limit. G adds one waiver in its own diff, `server/test/growth-waivers/D-9350-ccd-session-hook-sh.json`, in the
+  D-7351 shape, with `maxDelta` the net delta measured at the end of Task 9 against the merge base. Each piece is a hook
+  event's own act, and the hook loads no library, so it stays in the hook.
