@@ -837,7 +837,7 @@ unset CCD_TIMEOUT_CAPABILITY _CCD_TIMEOUT_PROVED_PATH
 # ~90 call sites across ccd and ccrc already say, and translating at this
 # boundary keeps the port out of all of them. `_svc_label_to` is the ONE place a
 # unit name becomes a launchd label; `_svc_label` and both plist forms derive from it.
-# The `_to` forms fill a variable with builtins and fork nothing, so a supervise tick
+# The two out-var forms fill a variable with builtins and fork nothing, so a supervise tick
 # can ask for a plist path at no cost (the darwin arm of `_pool_sync_installed` forked
 # two subshells per call, measured on the tick's fork budget).
 _svc_label_to() {   # <var> <unit> -> sets var to the launchd label for the unit, no fork
