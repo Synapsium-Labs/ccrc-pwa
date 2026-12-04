@@ -306,3 +306,24 @@ Evidence, each run alone on the final tree:
   `control-census` 13/13, `fleet-class-chooser` 9/9, `ui-package-boundary` 26/26, `older-server-render` 1/1,
   `fleet-screen` 121/121, `refined-shell` 22/22, `fleet-characterization` 2/2 and `instrument-shell` 54/54.
 - `design/contrast-check.mjs` prints ALL 13272 PASS, and pwa's type check is clean.
+
+## 10. Fix round 3 — the Inbox browser assertion
+
+The merge queue dequeued #4151 when the single-readers browser cases read `closed` and `Automatic` instead of
+the Inbox's loading and error states. The old selector list returned the first match in document order, not the
+first match from the preferred selector. The new class chooser in the sidebar therefore satisfied the global
+`data-state` lookup before the Inbox did.
+
+`single-readers.browser.test.ts` now waits for exactly one marked EmptyState inside the Mail page scaffold and
+checks its actual state and text on open, after the feed arrives, on reopen, and after a failed feed read. The run
+board and request-count assertions are unchanged. No production code changed.
+
+The isolated file reproduced the queue's assertion failure on the accepted head (24 failed, 8 passed locally),
+then passed all 32 cases with the scoped lookup, across both skins, both themes, and all four widths.
+
+The other browser files passed in isolation: `sidebar-polish` 26/26, `session-polish` 56/56,
+`instrument-desk` 33/33, `console-spacing` 90/90, `refined-phone` 61/61, `fleet-toggle-row` 14/14,
+`row-fit` 133/133, `lanes-row` 89/89, `overview-card` 50/50, `overview-phone` 18/18,
+`role-fact` 66/66, and `delegation-rows` 76/76. The shared test slice reported memory kills during
+four of the browser runs, each of which reported its full tally and exited zero. The PWA typecheck
+exited zero with the same warning on its first run and exited zero without it on rerun.
