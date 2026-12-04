@@ -5,7 +5,8 @@ Desktop polish wave 234. Plan: `docs/superpowers/plans/2026-12-04-programme-work
 
 ## State
 
-- 2026-12-04: plan written and pushed as a draft for the coordinator's go. Nothing built yet.
+- 2026-12-04: plan written and pushed as a draft for the coordinator's go.
+- 2026-12-04: go given, with three rulings and four corrections, folded into the plan's section 9. Building.
 
 ## For the ledger
 
@@ -19,4 +20,4 @@ Desktop polish wave 234. Plan: `docs/superpowers/plans/2026-12-04-programme-work
 
 ## Pictures
 
-Before and after pictures land under `docs/design/2026-12-03-programme-work-map-design/` with the build.
+Before and after pictures are kept outside the repository and named in the wave-done; none is committed.

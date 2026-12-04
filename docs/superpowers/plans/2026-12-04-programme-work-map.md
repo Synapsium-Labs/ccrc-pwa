@@ -69,7 +69,7 @@ token or animation; `ui/src/styles/tokens.css` untouched.
 | `pwa/src/ledgers/workRead.ts`, `useWorkRead.ts` | changed | keep the last good `plan` beside the last good `work` (same five conditions, same freshness rule) |
 | `pwa/src/ledgers/GoalsPanel.tsx` | changed | the stored definition of done draws only beside a verdict that offers Ratify (review 2240 F4 still holds: no list is ratified unseen); otherwise the numbered, proved list carries it |
 | `pwa/src/ledgers/ProgrammeRuns.tsx` | changed | `useProgrammeRuns` also hands out the programmes answer it already reads (the picker's list and the lifecycle row); the coordinator's Resume reads "Resume coordinator", so it is never confused with the programme's Resume |
-| `pwa/src/ledgers/WorkCard.tsx`, `workMapWords.ts` | changed | the card leaves the screen; its words that the tree reuses (status words, `headline`'s counted total, checkpoint facts) are exported from `workMapWords.ts`, not copied. `WorkCard.tsx` stays for the epic page if it draws one, else is deleted with its test moved to the tree |
+| `pwa/src/ledgers/WorkCard.tsx`, `workMapWords.ts` | changed | the card leaves the screen; its words that the tree reuses (status words, `headline`'s counted total, checkpoint facts) are exported from `workMapWords.ts`, not copied. `WorkCard.tsx` stays for the epic page if it draws one, else is deleted with its cases moved to the tree's tests in the same commit |
 | `pwa/src/lib/api.ts` | changed, **held by a peer** | one client, `programmeState(slug, { edge: 'pause' \| 'resume', why })`. Held by the Docs reader build 2 worker: I send it the exact hunk as a peer packet before editing, per the rules |
 | `pwa/test/w7-storage-keys.test.ts` | changed | the new key in the literal list |
 
@@ -118,6 +118,11 @@ Each reads "n/m (p%)", p rounded down so a bar never reads 100% short of done; t
 at 100%; with m = 0 it reads "none yet" and draws no fill. Then **"Definition of done, n of m proved"**, a numbered
 list of the plan's `doneWhen`, each item with a tick in the success tone when `proved`, and "not proved" as text for a
 screen reader otherwise. Below: Changed since approval, the verdict and Ratify, as `GoalsPanel` draws them today.
+
+The pinned spec opens plainly in the drawer; an arrival highlight at a goal is the Docs reader programme's, later.
+**The documents slot.** Under the goals panel the tab keeps one named slot for a later programme documents panel (the
+Docs reader programme's key specs and plans, collapsed, with a See all that opens the drawer). This wave draws nothing in
+it and reads nothing for it.
 
 ### 4.2 The tree (spec 3.2)
 
@@ -180,7 +185,7 @@ Each is a test that goes red first, in the commit that touches its file.
 | A stored fold for a row that no longer exists | ignored; no error; the rest of the stored map still applies |
 | Corrupt or unreadable fold store | reads as nothing stored; a toggle that cannot be saved still folds for the visit |
 | Filter matching nothing | "Nothing matches this filter" and Clear |
-| 200+ tickets | measured in the browser harness: a 240-ticket fixture (5 phases, 24 epics) at 1280 and 390; mount to settled under 200 ms, a fold toggle and one typed filter character each under 50 ms, read with `performance.now()` around the act and a long-task observer asserting no task over 50 ms. Levers: `workTreeOf` and `filterTree` memoised per view and filter; a folded subtree renders no children |
+| 200+ tickets | measured in the browser harness: a 240-ticket fixture (5 phases, 24 epics) at 1280 and 390, read with `performance.now()` around the act and a long-task observer. The targets are mount to settled under 200 ms and a fold toggle or one typed filter character under 50 ms; the assertions are bounded generously so the merge queue's loaded runners never flake (mount under 1000 ms, a toggle and a typed character under 250 ms, no long task over 200 ms), and the measured numbers, against the targets, go in the task note and the wave-done. Levers: `workTreeOf` and `filterTree` memoised per view and filter; a folded subtree renders no children |
 | Long title at 390 | wraps; `scrollWidth <= clientWidth` on the page and the tree |
 | `work` absent (older server) | no Work map body; the tab says the work map needs a newer server; the other tabs unaffected |
 | Goals read failed | "Goals could not be read." in the panel; the tree still draws |
@@ -195,8 +200,8 @@ Each is a test that goes red first, in the commit that touches its file.
 - **Mutants** on a scratch clone for each new decider (`workTreeOf`, `initialOpen`, `filterTree`, `progressOf`, the fold
   memory, `programmeCounters`, the lifecycle reader), with the mutation runner, kept under my temp root.
 - **Pictures** before and after at 390, 768 and 1280, in both skins, in Phosphor and the light palette, of a fixture
-  programme with three phases, a running ticket and a met checkpoint; committed under
-  `docs/design/2026-12-03-programme-work-map-design/` (the spec's images directory) and linked from the task note.
+  programme with three phases, a running ticket and a met checkpoint; kept under my temp root, never committed, and
+  named as before and after pairs in the wave-done.
 - **Guards**: the census suites (control, markup, literal, shape, role, mockup, fixture), contrast (ALL PASS), tap
   targets, storage keys, the skin-axis census; the server's scope and single-definition guards (they read PWA source as
   text); and every browser file that opens the programme screen (programme page, programme work page, epic page, item
@@ -214,7 +219,7 @@ Each is a test that goes red first, in the commit that touches its file.
 | `pwa/test/ledger-links-programs.test.ts` | the Docs reader build 2 worker | not touched |
 | The programme screen's own files | nobody (claimed by this wave) | — |
 | Programme lifecycle W6 (not started) | its programme | this wave adds the lifecycle reader and the Pause or Resume door client under the names W6 planned; W6 extends them (End, Reopen, Repair, Hand over, History), never a second reader or client |
-| The Docs reader's next builds | its programme | they will show a programme's documents on this screen; the tab bar leaves room for a fourth tab and adds nothing of theirs |
+| The Docs reader's next builds | its programme | a later programme documents panel is drawn on the Work map tab, collapsed, in a slot under the goals panel (section 4.1); this wave names the slot and draws nothing in it, and no new file under `pwa/src/ledgers/` calls the Docs reader's programme documents read or its key-documents helper |
 
 ## 9. Decisions for the coordinator
 
@@ -226,6 +231,18 @@ Each is a test that goes red first, in the commit that touches its file.
    verdict that offers Ratify (review 2240 F4). Recommended as written.
 3. **Run pills.** At most two per ticket (current, last failed) from today's wire; a full per-ticket run list is a
    follow-up for the server. Recommended as written.
+
+**The coordinator's rulings (2026-12-04), folded in here and above.**
+1. The pause door is the programme lifecycle state door, under the names lifecycle W6 planned (its one reader and one
+   client), with the why sheet and Resume's step-up, drawn only when the row carries a lifecycle. The reader holds only
+   what this wave needs: the state word, and whether Pause or Resume is offered; W6 adds the rest.
+2. The definition of done: as written.
+3. Run pills: as written, at most two per ticket; the coordinator files the server's per-ticket run list as a follow-up.
+
+And four corrections: pictures stay under the temp root, never committed (section 7); the Docs reader's later panel is
+a slot under the goals panel, not a fourth tab (sections 4.1 and 8); the 200-ticket assertions are bounded generously
+and the plan's own targets measured and reported (section 6); and if the Work card is deleted, its cases move to the
+tree's tests in the same commit, with any of its facts the tree does not draw named here (the aim is none).
 
 ## Deviations found
 
