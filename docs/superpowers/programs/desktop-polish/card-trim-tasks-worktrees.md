@@ -138,7 +138,7 @@ the coordinator, not this round.
 
 | Finding | What changed | Basis |
 |---|---|---|
-| F1: a worktree row hid its warnings from touch | At rest the row draws, small, after its short name, `inferred` for an inferred link and its kept-until word while it is kept (`worktreeRestMarks`, from the delegation words; a word, never colour alone). The name is a real button (`aria-expanded`): a tap, a click, Enter or Space opens every other word below the row, and the same control closes it. A row opened on one session is closed on another, and a row that leaves while its name holds the focus hands it on as its controls do. On a touch screen the name takes the tap floor (the row, that tall already with controls, does not grow); a control census entry says so | Measured: red first in jsdom (the worktrees suite) and in a real Chrome at 390 and 1280, both skins and palettes (the delegation browser suite) |
+| F1: a worktree row hid its warnings from touch | At rest the row draws, small, after its short name, `inferred` for an inferred link and its kept-until word while it is kept (`worktreeRestMarks`, in the delegation words module; a word, never colour alone). The name is a real button (`aria-expanded`): a tap, a click, Enter or Space opens every other word below the row, and the same control closes it. A row opened on one session is closed on another, and a row that leaves while its name holds the focus hands it on as its controls do. On a touch screen the name takes the tap floor (the row, that tall already with controls, does not grow); a control census entry says so | Measured: red first in jsdom (the worktrees suite) and in a real Chrome at 390 and 1280, both skins and palettes (the delegation browser suite) |
 | F2: the controls' empty live regions were `display: none` | They collapse out of flow with no size, the repo's idiom for an always-mounted live region (`.caps-note:empty`), and stay in the accessibility tree; the row is positioned, so their box is the row's | Measured: a stylesheet case that reds on `display: none`, and the browser case reads each region's computed display, position and size |
 | F3: the card lost the model and effort doors where the pane had read nothing | The card's Session section draws both doors whenever the session has a fleet row, a dead one's included, with "not read yet" (model) and "set effort" (effort, the word Routing used) when unread, and their marks whenever one exists. The branch chip keeps the old rule. §2 and the routing line's comment are corrected | Measured: red first in jsdom (a dead session, a pane that has read nothing, a mark with no model) and in a real Chrome (a dead session's card at 1440, both skins and palettes) |
 | F4: the chips' explanations were drawn nowhere | The full Bash call id and how the link was inferred are in the row's hover text and its opened details; §3 and the component's header comment are corrected | Measured: the worktrees and session worktrees suites |
@@ -171,6 +171,12 @@ supported runner: both typechecks and the contrast gate pass, 118 jsdom suites p
 browser files that open the card or the header pass (816 tests). One case failed on its first run in that batch (the
 accounts strip's control at 390 px in Refined's phosphor palette measured 42 px tall): this round touches no strip file, and
 the file passes alone (61 of 61).
+
+The round's first push read red on the pull request's fast run: the server's closed scope census for the worktree lane allows
+the lane's words only in its listed PWA files (the state words `adopt`, `retain` and `disposition` in its words module
+alone), and the row's rest marks had been put in the card's words module, which is not one of them. They moved to the lane's
+words module (`pwa/src/fleet/delegationWords.ts`), beside the words they are made of; nothing they say changed. The census
+passes on the fix, and the round's jsdom and browser suites that reach the marks pass again.
 
 The pictures (before on the reviewed head, after on this round's tree) are under the worker's temp root and are not
 committed: the worktree rows at 390 and 1280 in both skins and palettes, with an inferred and a kept row (closed before and

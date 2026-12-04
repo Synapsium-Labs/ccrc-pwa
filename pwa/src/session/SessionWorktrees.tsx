@@ -21,9 +21,10 @@ import { WorktreeControls } from '../fleet/WorktreeControls';
 import { workingOnCard } from '../fleet/fleetTree';
 import type { SessionWorktree } from '../fleet/sessionWorktrees';
 import {
-  creatorChip, inferredChip, offerOf, presenceUnmeasured, presenceWord, worktreeControls, worktreeLine, worktreeStateParts,
+  creatorChip, inferredChip, offerOf, presenceUnmeasured, presenceWord, worktreeControls, worktreeLine, worktreeRestMarks,
+  worktreeStateParts,
 } from '../fleet/delegationWords';
-import { worktreeRestMarks, worktreeShortName } from '../inspector/overviewWords';
+import { worktreeShortName } from '../inspector/overviewWords';
 
 /** Every word a worktree's row says beyond its short name, in the old line's order: what made it, its path, `via` its worker,
  *  its disposition, the other project whose code it is, then its chips; and each chip's explanation, which the old line said
