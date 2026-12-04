@@ -287,11 +287,14 @@ describe('the capacity part reads the cap in force, and the switches part a meas
   const GiB = 1024 ** 3;
   const HOST: HostMachineReading = { kind: 'measured', machine: { memTotalBytes: 64 * GiB, cores: 16, sessionMemLimit: 'none' } };
   const STORED = 3;
+  const NO_ADAPTIVE = { adaptiveCapRead: () => ({ kind: 'absent' as const }), laneArmSetting: () => ({ kind: 'absent' as const }) };
 
   it('boardPortsOf answers capNow over the store and the watcher\'s host reading: an automatic cap is the derived one, never the stored number', async () => {
     const derived = capNowOf({ maxConcurrentWorkers: STORED }, 'automatic', HOST);
     expect(derived.cap).not.toBe(STORED);
-    const coord = { caps: () => ({ maxConcurrentWorkers: STORED }), capMode: () => 'automatic' } as unknown as CoordStore;
+    // capNow also asks the adaptive cap's row and its Shadow lanes row (collaboration spec section 5): both absent, so the
+    // cap in force is the ceiling, as before.
+    const coord = { caps: () => ({ maxConcurrentWorkers: STORED }), capMode: () => 'automatic', ...NO_ADAPTIVE } as unknown as CoordStore;
     const deps = testDeps(mkTmp('ccrc-board-cap-'));
     const ports = boardPortsOf({
       coord, io: deps.io, cfg: deps.cfg, cache: () => new ProjectWalkCache(), liveAsk: (() => null) as never,
@@ -300,7 +303,7 @@ describe('the capacity part reads the cap in force, and the switches part a meas
     expect(ports.capNow?.()).toEqual(derived);
     // An override is the stored number, through the same reader.
     const over = boardPortsOf({
-      coord: { caps: () => ({ maxConcurrentWorkers: STORED }), capMode: () => 'override' } as unknown as CoordStore, io: deps.io, cfg: deps.cfg,
+      coord: { caps: () => ({ maxConcurrentWorkers: STORED }), capMode: () => 'override', ...NO_ADAPTIVE } as unknown as CoordStore, io: deps.io, cfg: deps.cfg,
       cache: () => new ProjectWalkCache(), liveAsk: (() => null) as never, watcher: { hostMachine: () => HOST } as never,
       ladder: undefined, readiness: undefined, isolation: undefined, now: () => NOW,
     });
