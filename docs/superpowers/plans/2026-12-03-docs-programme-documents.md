@@ -818,8 +818,240 @@ view's rows (`DocLinkRow`); `drawerSetState`; wave 88's redirect note.
 **Produces:** `programmePageOf(loc, listing)` and the rows' words in `programmeList.ts`; `ProgrammeListView.tsx`, mounted
 by `DocsScreen`; `drawerTitle` handed `programmePageOf`'s answer; the drawer's focus record on Previous.
 
-Tasks: 3.1 `programmePageOf`; 3.2 the rows and marks; 3.3 the list view and its states; 3.4 the bar's name and the focus
-record; 3.5 the browser run at 1280, 900 and 390 px.
+Tasks: 3.0 build 2's review carries; 3.1 `programmePageOf`; 3.2 the rows and marks; 3.3 the list view and its states;
+3.4 the bar's name and the focus record; 3.5 the browser run at 1280, 900 and 390 px. Written in full below (wave 98, run
+4965), from `main` at `4a4a766ea8`.
+
+### What build 3 measured that the design did not say
+
+- **The Docs host already carries an entry record on both hosts** (`DocsHost.entryState`/`setEntryState`: the drawer's
+  `drawerSetState`, and on the page `history.replaceState`), and `MockupView.tsx` already writes it before a follow. So
+  the focus record (§6.4) is written by the list view through the host, before its follow, and the drawer component is
+  not edited for it. On the page the same record is present after Back; §6.4 rules the page focuses the list's heading
+  anyway, so the decision reads the surface.
+- **The drawer's bar cannot see the listing.** `drawerTitle(address)` is computed in `DocsDrawer.tsx` from the address
+  alone, and the listing lives in `DocsScreen`'s visit. So `DocsScreen` gains one optional prop, `onProgrammePage`, which
+  it calls with `programmePageOf`'s answer, and `DocsDrawer` hands that answer to `drawerTitle` (§4.2: "wave 3 hands it
+  `programmePageOf`'s answer"). Both drawer files are held (wave 93): a peer packet.
+- **`DocLinkRow` draws one badge** and calls `docTitle` on a name. A row here needs several marks and, for a link's text,
+  its own title with the file name's date. So `DocLinkRow` gains two optional props, `marks` and `words`, additive: every
+  existing caller passes neither and draws as today.
+- **Wave 88's one marker is the screen's `Note` with `fallback: true`** (`DocsScreen.tsx`, `reachedByFallback`). Rows 6
+  and 9 of §4.3 redirect through the same `Redirect`/`Note` path, so the page they land on is "reached by a redirect" by
+  the one marker, and answers its row without redirecting again. Row 6's note is wave 88's `not-on-default` note ("This
+  page is not on the default branch yet. Shown from {branch}."). Row 9 has no note sentence in the design (asked in
+  plan-ready).
+- **`DocsScreen`'s loaders may lack `programme`** (every fixture loader in today's suites does). As with `where`, a
+  loader with no `programme` asks no read, and the folder page draws today's view.
+- **The view is C9, not C5.** `ringContextMap` places `pwa/src/docs/**` in C9, the guard of task 3.0 reads only C5 files,
+  and its own case "every display entry names a reader C5 file" would go red on a C9 entry (asked in plan-ready).
+
+### Held paths at build 3's plan time (claims read 2026-12-04 16:40 UTC)
+
+| Path | Held by | What build 3 needs there |
+|---|---|---|
+| `pwa/src/docs/docsDrawerWords.ts` | this programme's wave 93 | `drawerTitle(address, programme?)`: a programme page reads its name |
+| `pwa/src/docs/DocsDrawer.tsx` | this programme's wave 93 | hold the screen's `programmePageOf` answer and hand it to `drawerTitle` (three lines) |
+| `pwa/src/docs/docs.css` | this programme's wave 97 | nothing: the list draws with today's row, badge and note classes; any style of its own goes in a new `programmeList.css` |
+
+Every other path of this build is claimed by run 4965. For a held path: build what is free first, then send the holder
+alone the exact unified diff against a named `main` and wait for its yes.
+
+### Task 3.0: Build 2's review carries (review 4947)
+
+**Files:** `server/test/single-definition/roster-bash.test.ts`; `docs/superpowers/programs/native-docs-reader/w96-programme-docs-build-2.md`
+is not edited (a ledger-guarded note of another branch's wave); this build's note,
+`docs/superpowers/programs/native-docs-reader/w98-programme-docs-build-3.md`, carries the record. No shipped code.
+
+- **F1 (ruled: record, no scoping).** A held name is held file-wide, so in the one server file that binds a reader port
+  to a local named `docs` (`server/src/coord/overlordReaderRoutes.ts`, `const docs = r.docs`), an honest local named
+  `docs` carrying a row's `programme` field reads as the read. A new case, `KNOWN FALSE RED, listed in the task note: a
+  row held in a local named docs, in the file that binds docs to another port`, plants
+  `export function firstOwner(rows: readonly { readonly programme: string }[]): string { const docs = rows[0]!; return docs.programme; }`
+  in a copy of that file and expects exactly `calls the programme read`. The planPolicy row "the same, with the row held
+  in a local named docs" moves there (the ruling's "move"); the planPolicy file holds no client name, so a green twin
+  there pinned nothing the guard does where it matters.
+- **F2 (ruled: list, no widening).** Three KNOWN LIMIT rows, each green: `{ programme, n = 1 } = api.docs` (a sibling
+  default), `{ docs, a: { b } } = api; docs.programme(p, s)` (a nested sibling), and `const { docs }: typeof api = api;
+  docs.programme(p, s)` (an annotation). The match inside the braces is not widened.
+- **F3.** A red SHAPES row `the docs destructure, renamed`: `const { docs: d } = api; const l2 = d.programme(p, s);`, and
+  its reader twin in the reader cases. Mutation row W98-M14.
+- **F4.** A red SHAPES row `a destructured programme, flat`: `const { programme } = api.docs; programme(p, s);`, and its
+  reader twin. Mutation row W98-M15.
+- **A1 (my choice: narrow the record).** The note says "every alternation arm of the guard is pinned (rows W96-M32 to
+  M39); the optional sub-arms inside an arm (`await`, `!`, an `as` cast, a type annotation, `?.` before a bracket,
+  `Readonly<…>`, `?:`, the quoted query part) are not each pinned", listing the nine. No rows are added: each sub-arm is a
+  loosening of an arm already red-pinned, and nine rows for nine modifiers would pin spelling, not the rule.
+- **A2.** The note records the scanner pin's two loosened spellings: a quoted module-namespace name
+  (`import { 'quoted name' as X } from 'y'`) and `module.require('node:fs')`, both measured seen before round 2 and missed
+  after it.
+- **The display list.** As ruled in the brief: the view file joins `LEDGER_LIST_DISPLAY_FILES` with its one-line reason,
+  and a case pins that entry. If the coordinator rules on plan-ready that a C9 file stays out (the guard's own case refuses
+  a non-C5 entry), the pin becomes a case that the view and `programmeList.ts` are outside the guard's C5 set.
+
+- [ ] **Step 1: Red first.** Each new red row measured red with its arm deleted (W98-M14, M15); each green row measured
+  green; the moved CONTROL measured red as planted. Run `roster-bash`.
+- [ ] **Step 2: Commit** `test(docs): build 2's review carries on the ledger-list guard (W98 3.0)`.
+
+**Mutation rows:** W98-M14 (`clientNames` drops the captured rename: `names.add('docs')` only when nothing was captured),
+W98-M15 (the flat-destructure disjunct takes only a renamed `programme`), W98-M16 (the display entry for the view
+removed, or the case's pin of it, per the ruling).
+
+### Task 3.1: `programmePageOf`
+
+**Files:** `pwa/src/docs/programmeList.ts` (L1); `pwa/test/docs-programme-list.test.ts`.
+
+**Interfaces produced:**
+- `ProgrammePage = { kind: 'programme'; slug: string; name: string } | { kind: 'not-programme'; why: 'not-a-folder-page'
+  | 'template' | 'not-a-slug' | 'notes-no-ledger' }`.
+- `programmePageOf(loc: DocsPageLocation, tree: DocsTreeOk): ProgrammePage`, §4.2 in order: `not-a-folder-page` for any
+  page that is not a path page in `programs` whose path is one segment with a trailing slash (a deeper path, no slash,
+  another section, a folder page); `template` for `PROGRAMME_TEMPLATE_SLUG`; `not-a-slug` when `isProgramSlug` refuses
+  it; `programme` when `entryView(e, tree.drafts, mode)` lists `programs/<slug>.md` (mode from `loc.ref`); then
+  `notes-no-ledger` when the view lists any entry under `programs/<slug>/`; else `programme` (rule 4). `name` is
+  `programmeNameFromSlug(slug)`.
+
+- [ ] **Step 1: Failing cases:** each of the four rules, in order, and each `why`; `coordinator-advisor/`'s shape (notes,
+  no ledger); `TEMPLATE/` with a ledger listed (still `template`); a deeper path and a slash-less path; under `?ref=`, a
+  deleted draft ledger the ref view still lists (`entryView` lists it) and a withheld draft (the view does not); a folder
+  page (`folder-path`) in `programs`.
+- [ ] **Step 2:** Build it. Run the file and the pwa type check. Expected: PASS.
+- [ ] **Step 3: Commit** `feat(docs): the listing decides the programme page (W98 3.1)`.
+
+**Mutation rows:** W98-M1 (the template read as a programme), W98-M2 (notes with no ledger read as a programme),
+W98-M3 (the ledger looked up in the raw entries, not through `entryView`: the withheld draft counts).
+
+### Task 3.2: The rows and marks
+
+**Files:** `pwa/src/docs/programmeList.ts`; `pwa/test/docs-programme-list.test.ts`.
+
+**Interfaces produced** (all pure; every word a person reads is the design's, in one table `PROGRAMME_LIST_TEXT`):
+- `ProgrammeRowView = { kind: 'link'; href: string; title: string; date: string | null; detail: string; marks: readonly
+  string[] } | { kind: 'off'; title: string; date: string | null; detail: string; note: string }`.
+- `programmeRowView(e: DocsProgrammeEntry, page: DocsPageLocation & { kind: 'path' }, view: ProgrammeView):
+  ProgrammeRowView`: the title is `e.title` when `titleFrom` is `link`, else `docTitle(leafName(e.path)).title`; the date
+  is `docTitle(leafName(e.path)).date` either way; `detail` is the path. The href by `where` (§5.2): `list-ref` at the
+  page's ref; `default`, `unchecked`, `default-carries` and `unmeasured` at the default address (ref `null`); `branch` at
+  `?ref=<branch>`; `nowhere` is `off`. Built by `docsPageUrl(docsLocation(page, …))`. The marks, in order (§6.1):
+  - "Key" when `e.key`;
+  - "not on the default branch" when `onDefault` is `no`, in any view, a `list-ref` row included;
+  - for `branch`: "on {branch}", or "on this branch now; Refresh to list it" when the branch is the ref in view;
+  - for `default-carries`: "on the default branch; Refresh to list it" in the default view, "on the default branch"
+    under a branch view;
+  - for `unmeasured` under `onDefault` `no`: "other branches could not be checked"; under `onDefault` `unmeasured`
+    (a failed default listing): no row mark, and the list's one line below says it (carried item 4);
+  - `nowhere`: the off row's note, "Not on any branch of this repository."
+- `programmeListLines(a: DocsProgrammeOk): { count: string; notes: readonly ProgrammeNote[] }`: the count line,
+  "{count} documents · {k} key" (`k` the key rows sent), with "at least" before the count when `bounded.references`,
+  and "Showing {listed} of {count}" after it when `bounded.entries`; and the notes under it, in this order, each with
+  its design source: "This server has no record of this programme." (row 2: `facts` `unrecorded` or `unavailable`);
+  "The default branch could not be read, so rows are not compared with it." (§6.1: any `onDefault` `unmeasured`);
+  "Only the first 5,000 links and paths in the ledger were read." (§5.6); "The ledger names no documents yet." (§6.3:
+  `count` 1 and that one is the ledger); "The key documents could not be read. Retry to check again." (§6.3:
+  `keyFrom` `unmeasured`, with Retry); "This programme's pinned spec has a path Docs does not open." (§6.3: `pin`
+  `refused`). `ProgrammeNote = { text: string; retry: boolean }`.
+- `programmeGroupHeading(group: { group: string; entries: readonly unknown[] }): string`: the group word and its count.
+- The failure arms: `programmeFailureView(word, why, view, facts, page): { sentence: string; action: 'refresh' |
+  'retry' | 'ledger-link' | 'default-link' | 'branch-link' | 'project-link' | 'programmes-link' | null; href: string |
+  null }`, §4.3's last column and §5.3's `no-programme-route` (sentence from build 2's `programmeArmSentence`).
+- `programmeRedirect(word, why, context, page, reached: boolean): { href: string; note: 'not-on-default' |
+  'elsewhere' } | null`: row 6 (`no-ledger` `branch`, a branch other than the ref in view, carried item 1: the ref-in-view
+  arm first) to the same address at `?ref=<branch>`; row 9 (`programme-elsewhere`) to the home project's address with no
+  ref; `null` when `reached`, so a page reached by a redirect answers its row in place (carried item 2).
+- `programmeListFocus(record: unknown, rows: readonly string[], surface: 'page' | 'drawer'): { kind: 'row'; href: string }
+  | { kind: 'heading' } | { kind: 'none' }`: no record is `none`; on the page a record is `heading` (§6.4); in the drawer
+  the recorded row when `rows` holds it, else `heading`. The record key is `PROGRAMME_FOCUS_KEY`.
+
+- [ ] **Step 1: Failing cases:** each `where` word's href and marks in both views, a `list-ref` row with `onDefault`
+  `no` marked; the branch-in-view mark; `default-carries` in each view; `unmeasured` under `no` and under `unmeasured`;
+  the off row has no href; a link title with a date from the file name; each count shape (cut, at least, both); each
+  note's condition and order; each group heading; every §4.3 row's failure view in both views, row 6's ref-in-view arm
+  first; `programmeRedirect` for rows 6 and 9, and `null` when reached; each `programmeListFocus` arm.
+- [ ] **Step 2:** Build it. Run the file. Expected: PASS.
+- [ ] **Step 3: Commit** `feat(docs): the programme list's rows, marks and lines (W98 3.2)`.
+
+**Mutation rows:** W98-M4 (a `list-ref` row loses the "not on the default branch" mark), W98-M5 (the branch-in-view mark
+folded into "on {branch}"), W98-M6 (a `nowhere` row given an href), W98-M7 (row 6 redirects to the ref already in view),
+W98-M8 (`programmeRedirect` ignores `reached`), W98-M9 (the page focuses the recorded row).
+
+### Task 3.3: The list view and its states
+
+**Files:** new `pwa/src/docs/ProgrammeListView.tsx` (L4); new `pwa/src/docs/useProgrammeRead.ts` (L4, the read's slot);
+`pwa/src/screens/DocsScreen.tsx`; `pwa/src/docs/DocsTreeView.tsx` (`DocLinkRow`'s two optional props); new
+`pwa/test/docs-programme-list-view.test.tsx`.
+
+- `useProgrammeRead(page, slug, loaders, treeKey)`: one read per (project, slug, ref, tree answer); `loading`, `ok`, or
+  `DocsNotOk`; `retry()`. An auto-class word reads once more after its wait, as the tree does.
+- `ProgrammeListView({ page, programme, read, surface, onRedirect, refresh })`: draws, in order, the list's heading
+  (`h1`, the programme's name; the word above it per the plan-ready ruling), the count line and its notes, then each group
+  as an `h2` and a list of rows: a `DocLinkRow` per `link` row, a `docs-row docs-row-off` `div` with its note per `off`
+  row. Loading is the tree view's loading line; a failure is `programmeFailureView`'s sentence and its one action (Retry
+  through `DocsFailureView`'s Retry where the word's retry class has one); `no-programme-route` names the ledger's link.
+  It decides nothing: every word, href, mark, redirect and focus comes from `programmeList.ts`.
+- `DocsScreen`: when the tree is ok and `programmePageOf` answers `programme` and the loaders carry `programme`, the body
+  is `ProgrammeListView` in place of `DocsTreeView`; a redirect the view asks for joins the screen's chain as a
+  `Redirect` with a fallback note, so the landing page is reached by the one marker; `onProgrammePage` (task 3.4) is
+  called with each new answer.
+
+- [ ] **Step 1: Failing cases** (jsdom, fixture loaders): each `where` word and each `onDefault` mark drawn; each row of
+  §4.3 through the view (the redirect rows: one replace, and no second redirect on the landing page); each state of §6.3;
+  a folder with notes and no ledger draws today's directory page and asks no read; the template's folder likewise;
+  loaders with no `programme` draw today's view; the off row is no link and takes no focus; group headings are `h2`.
+- [ ] **Step 2:** Build it. Run the file, `docs-screen`, `docs-tree` and the pwa type check. Expected: PASS.
+- [ ] **Step 3: Commit** `feat(docs): the programme list on the Docs page and in the drawer (W98 3.3)`.
+
+**Mutation rows:** W98-M10 (the view's redirect written with no fallback note: the landing page redirects again),
+W98-M11 (`DocsScreen` draws the list for `notes-no-ledger`).
+
+### Task 3.4: The bar's name and the focus record
+
+**Files:** `pwa/src/docs/docsDrawerWords.ts` (held), `pwa/src/docs/DocsDrawer.tsx` (held); `ProgrammeListView.tsx`;
+new `pwa/test/docs-drawer-programme.test.tsx`.
+
+- `drawerTitle(address, programme?: ProgrammePage | null)`: a `programme` answer reads its name; anything else is
+  today's answer. `DocsDrawer` holds the screen's last answer for the current address and passes it.
+- The focus record: a row's click writes `{ [PROGRAMME_FOCUS_KEY]: href }` through `host.setEntryState` before
+  `host.follow`; on mount and at each `arrival`, the view asks `programmeListFocus(host.entryState()[key], hrefs,
+  surface)` and focuses the row or the `h1` (which carries `tabIndex={-1}`).
+
+- [ ] **Step 1: Failing cases** (jsdom, the drawer through its test seam): the bar names the programme on a programme
+  page and the folder's own name on a notes-only folder; open a row, then Previous: focus on that row; the row gone from
+  the re-read list: focus on the heading; on the page, Back with a record: focus on the heading; a fresh visit moves no
+  focus. Tab order in the drawer: the bar, Previous, the head, the list.
+- [ ] **Step 2:** Build the free half; the held half after wave 93's yes. Run the file and the drawer's own suites
+  (`docs-drawer`, `docs-drawer-history`, `docs-drawer-seam`, read and expected green). Expected: PASS.
+- [ ] **Step 3: Commit** `feat(docs): the drawer names a programme and Previous returns to its row (W98 3.4)`.
+
+**Mutation rows:** W98-M12 (the record written after the follow, onto the new entry), W98-M13 (`drawerTitle` ignores the
+answer).
+
+### Task 3.5: The browser run at 1280, 900 and 390 px
+
+**Files:** new `pwa/browser/docs-programme-list.browser.test.ts`: it names `sharedDist()` first, then serves it.
+
+- [ ] **Step 1:** At each width, on the page and in a session's drawer: the list draws its groups and marks; no sideways
+  scroll at 390 (`scrollWidth <= clientWidth` on the drawer's body and the page's column); open a row, then Previous
+  (the drawer) or Back (the page): the drawer focuses that row, the page the heading. Each mark's contrast (the badge and
+  the note) measured on every palette of `SKINS` in light and dark, at least 4.5.
+- [ ] **Step 2:** Run it and `docs-drawer`, `docs-branch-fallback`, `docs-compact-head` and `docs-host-characterization`
+  browser files, one at a time; record the counts.
+- [ ] **Step 3: Commit** `test(docs): the programme list in a real browser at three widths (W98 3.5)`.
+
+### Build 3's test files (planned)
+
+- Reader, new (3): `docs-programme-list-view`, `docs-drawer-programme`, and the browser file `docs-programme-list`;
+  edited (1): `docs-programme-list`.
+- Server, edited (1): `single-definition/roster-bash`.
+- Read and expected green unedited: `docs-screen`, `docs-tree`, `docs-titles`, `docs-drawer`, `docs-drawer-history`,
+  `docs-drawer-seam`, `docs-failures`, `docs-branch-fallback-screen`; and the tests that read the browser folder as text
+  (`browser-dist`, `browser-leg`, `browser-theme-ids`, `review-built`), on the hand-off list. Any that goes red joins the
+  list, and the note says why.
+
+### Build 3's hand-over
+
+Through `ccrc test`, two workers, one file at a time: every changed or new test file and the type checks of `pwa` and
+`server`. Then one fetch, the mail check, the merge probe against `origin/HEAD`, one push, the draft pull request, and
+`pr-open` to the coordinator; `wave-done` after the full run on the tip.
 
 **Carried items:**
 - Row 6 of §4.3 checks its ref-in-view arm first, with a pin: the redirected-page sentence is for a named branch other
