@@ -14,7 +14,7 @@
 import type {
   DocFilePin, DocPin, DocSectionSlug, DocsFailureBody, DocsFetchOk, DocsFolderAddOk, DocsFolderFrameOk, DocsFolderListOk, DocsFolderPreparedOk,
   DocsFolderRemoveOk, DocsFolderShowOk, DocsFolderTreeOk, DocsIndexOk, DocsLogAsk, DocsLogOk, DocsRangeFrameOk,
-  DocsRangePreparedOk, DocsRefSpec, DocsSectionsAsk, DocsShowOk, DocsTreeOk, DocsWhereOk,
+  DocsProgrammeFactsAnswer, DocsRangePreparedOk, DocsRefSpec, DocsSectionsAsk, DocsShowOk, DocsTreeOk, DocsWhereOk,
 } from '../../../shared/docs.js';
 import type { DocsFolderFileAsk, DocsFolderRangeTarget, DocsJob, DocsRangeFrameAsk, DocsRangeTarget } from './policy.js';
 
@@ -165,4 +165,13 @@ export interface DocsReader {
 export interface DocsFetcher {
   /** Fetch `branch` (bare) from origin. `null` means the origin default branch, sent as no `--branch` at all. */
   fetch(src: DocsSourceId, branch: string | null): Promise<DocsFetchRun>;
+}
+
+/** A programme's facts as the coordination store records them (W96, design 2026-12-03 section 5.5, N4): its home project and
+ *  pinned spec, by slug. Declared here by its consumer, the programme read; the coordination side answers it
+ *  (`CoordStore#programmeDocFacts`), wired in by the composition root as the Docs settings are. Synchronous, as the store
+ *  is. Its failure contract: every answer is one of the four states, never a throw; `unrecorded` (no row) and a `recorded`
+ *  row with a null home are two answers, and `unavailable` means no store was wired at all. */
+export interface DocsProgrammeFacts {
+  read(slug: string): DocsProgrammeFactsAnswer;
 }
