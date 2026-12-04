@@ -12,7 +12,10 @@
 // for that record, and the two Live doors' shared rule (`laneArm.ts#laneArmRowRefusal`) passes. A lane already live is marked
 // spent without a write, so a lane the operator later sets back to shadow is never armed again under the same record.
 import { laneArmGate, type LaneArmLane, type LaneArmRowView } from '../../../shared/lane-arm.js';
-import { AUTOSTART_CAUSE_MAP, AUTOSTART_GATE_MAP, AUTOSTART_STOP_MAP, AUTOSTART_VERDICT_MAP } from '../../../shared/overlord-autostart.js';
+import {
+  AUTOSTART_BACKOFF_FIRST_MS, AUTOSTART_BACKOFF_SECOND_MS, AUTOSTART_CAUSE_MAP, AUTOSTART_FAILED_STARTS_MAX, AUTOSTART_GATE_MAP,
+  AUTOSTART_LIVE_CLEARS_MS, AUTOSTART_STOP_MAP, AUTOSTART_VERDICT_MAP, AUTOSTART_WINDOW_MS, type AutoStartStop,
+} from '../../../shared/overlord-autostart.js';
 import { isW1aArmRow } from '../continuity/quiz.js';
 import { laneArmRowRefusal, type LaneArmBaseline } from './laneArm.js';
 import { DESIGNATE_LANES } from './overlordDesignation.js';
@@ -110,4 +113,52 @@ export function autoStartDigestOf(i: {
 }): string {
   const lanesPart = DESIGNATE_LANES.map((l) => [l, i.lanes.find((v) => v.lane === l)?.stored ?? 'unread']);
   return JSON.stringify(['autostart-digest-v1', i.builds.server, i.builds.fleet, i.profileDigest, [...i.members].sort(), lanesPart, i.consentOpKey]);
+}
+
+/** The row's count fields, as the lane's stored row carries them (Task 7 makes `overlord_autostart` hold them). Times are epoch
+ *  ms, newest last. `failedStarts` and `recoveries` are the two 24-hour lists; `backoffCount` counts failed starts on `digest`. */
+export interface AutoStartCountsRow {
+  readonly failedStarts: readonly number[];
+  readonly recoveries: readonly number[];
+  readonly backoffCount: number;
+  readonly nextTryAt: number | null;
+  readonly digest: string | null;
+  readonly stopped: AutoStartStop | null;
+  readonly wentLiveAt: number | null;
+  readonly tryAgainConsumedAt: number | null;
+}
+
+/** The wait the record sets after a failed start: plus 5 minutes after the first on a digest, plus 30 after the second, none
+ *  after any other count (the third is a stop, not a wait). */
+export function autoStartNextTryOf(backoffCount: number, at: number): number | null {
+  if (backoffCount === 1) return at + AUTOSTART_BACKOFF_FIRST_MS;
+  if (backoffCount === 2) return at + AUTOSTART_BACKOFF_SECOND_MS;
+  return null;
+}
+
+/** What the lane counts at `now`, from its row (C86). Pure: the clock is `i.now`.
+ *  1. An unconsumed Try again (`tryAgainAt`) restarts the back-off, the count and both ceilings from the tap, once.
+ *  2. A time counts when it is inside the 24-hour window (exactly 24 hours ago still counts) and after the last consumed tap.
+ *  3. The 2-hour rule (`cleared`): a body live for 2 hours clears `backoffCount` and the wait, never the 24-hour lists.
+ *  4. A stored `ceiling` or `recoveries` stands whatever the digest; a stored `third` stands only on the same digest; else a stop is
+ *     derived: three failed starts in the window are `ceiling`, three on this digest (and not cleared) are `third`.
+ *  5. The wait stands on the same digest, uncleared, while `now` is before `nextTryAt`. */
+export function autoStartCounts(row: AutoStartCountsRow, i: { readonly now: number; readonly digest: string; readonly tryAgainAt: number | null; readonly liveNow: boolean }): {
+  readonly stop: AutoStartStop | null; readonly backoffUntil: number | null; readonly recoveries: number; readonly failed: number;
+  readonly tryAgain: boolean; readonly cleared: boolean;
+} {
+  if (i.tryAgainAt !== null) return { stop: null, backoffUntil: null, recoveries: 0, failed: 0, tryAgain: true, cleared: false };
+  const tap = row.tryAgainConsumedAt;
+  const counts = (t: number): boolean => i.now - t <= AUTOSTART_WINDOW_MS && (tap === null || t > tap);
+  const failed = row.failedStarts.filter(counts).length;
+  const recoveries = row.recoveries.filter(counts).length;
+  const sameDigest = row.digest === i.digest;
+  const cleared = i.liveNow && row.wentLiveAt !== null && i.now - row.wentLiveAt >= AUTOSTART_LIVE_CLEARS_MS;
+  let stop: AutoStartStop | null = null;
+  if (row.stopped === 'ceiling' || row.stopped === 'recoveries') stop = row.stopped;
+  else if (row.stopped === 'third' && sameDigest) stop = 'third';
+  else if (failed >= AUTOSTART_FAILED_STARTS_MAX) stop = 'ceiling';
+  else if (sameDigest && !cleared && row.backoffCount >= AUTOSTART_FAILED_STARTS_MAX) stop = 'third';
+  const backoffUntil = sameDigest && !cleared && row.nextTryAt !== null && i.now < row.nextTryAt ? row.nextTryAt : null;
+  return { stop, backoffUntil, recoveries, failed, tryAgain: false, cleared };
 }
