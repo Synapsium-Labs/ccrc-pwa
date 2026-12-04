@@ -103,7 +103,9 @@
 // UNFIT_TTL_MS after it was recorded, and a damaged record is dropped, so the lane gets one more step 0b. Such a failure spends
 // no attempt: when the closed directory planned no arm batch, the row moves to a fresh placement of the same attempt
 // (`<attempt dir>.p<n>`, placementDirOf; at most PLACEMENTS_MAX), its attempts and pilots kept, and the tick ends `ok` on
-// FORCED_WORD so the card shows it. Every directory keeps the one account it records (rule 2): only step 0b ever spawned on the
+// FORCED_WORD so the card shows it, its detail within the post's bound (forcedNoticeOf). A placement that later closes on a
+// pilot key other than the directory it replaced counts toward `pilots` (placementCountsOf, the coordinator's ruling on review
+// 4948's F3), so the key cap fails closed; one on the same key stays uncounted. Every directory keeps the one account it records (rule 2): only step 0b ever spawned on the
 // set-aside lane. replaceOf decides it, pure; the pass runs at a tick's start, before reopenWeek, and after an arms stop.
 //
 // State (`ccrc-quiz-unattended-state`, v1) is `{ kind, v, setup, setup_refused, weeks, last }`, and `lanes_unfit` once a lane is set aside; doctor reads `last` (the tick's
@@ -121,7 +123,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { EXIT, HEADLESS_LIST_MAX_BYTES, parseHeadlessList } from '../ccd/history/lib.mjs';
 import { LIMITS_DEFAULTS, SETTINGS_MODES, TREE_ROOT, admitAccount, codeShas, decideLimits, measureClaudeVersion, readArmManifests, readLimitsRow, readReleaseStamp, readRoster } from './history-replay.mjs';
 import { forcedPluginsOf, pilotKeyOf, pilotKeyValid, pilotShasOf, sameKey, skillSourceOf } from './history-quiz-pilot.mjs';
-import { JUDGED_FILE, OUT_MARKER, RELEASE_PIN_FILE, RELEASE_PIN_KIND, REPORT_FILE, SETUP_FILE, STEP0B_KIND, SUMMARY_FILE, SUMMARY_KIND, step0bRel, weekAccountOf } from './history-quiz-single.mjs';
+import { JUDGED_FILE, OUT_MARKER, RELEASE_PIN_FILE, RELEASE_PIN_KIND, REPORT_FILE, SECTION, SETUP_FILE, STEP0B_KIND, SUMMARY_FILE, SUMMARY_KIND, step0bRel, weekAccountOf } from './history-quiz-single.mjs';
 
 const PREFIX = 'ccrc quiz-unattended';
 
@@ -438,6 +440,24 @@ export function unfitStandsOf(rec, nowMs, build) {
   if (nowMs - rec.at_ms >= UNFIT_TTL_MS) return 'lapsed-age';
   if (plainObject(build) && build.state === 'value' && typeof build.build === 'string' && build.build !== rec.build) return 'lapsed-build';
   return 'stands';
+}
+/** Run 4937 fix round 1, F3 (the coordinator's ruling on review 4948): whether a closed placement's pilot counts toward the row's
+ *  `pilots`. A placement re-runs the same pilot on another lane, so it stays uncounted only when its pinned key and the replaced
+ *  directory's key are both whole pilot keys and the same key; a key that moved, or one that cannot be read, counts, which fails
+ *  closed toward the key cap. Pure.  @param {unknown} replacedKey  @param {unknown} placementKey */
+export function placementCountsOf(replacedKey, placementKey) {
+  return !(pilotKeyValid(replacedKey) && pilotKeyValid(placementKey) && sameKey(replacedKey, placementKey));
+}
+/** Run 4937 fix round 1, F4: the re-placing tick's detail, within the status post's STATUS_DETAIL_MAX. The fixed words stand
+ *  whole; the lane id and the plugin part are cut, each with a visible `...`, when they would push it past the bound. Pure.
+ *  @param {string} lane  @param {string[]} sources  at least one */
+export function forcedNoticeOf(lane, sources) {
+  const cut = (s, n) => (s.length <= n ? s : `${s.slice(0, Math.max(0, n - 3))}...`);
+  const plugin = sources.length === 1 ? sources[0] : `${sources[0]} and ${sources.length - 1} more`;
+  const text = (l, p) => `${l} keeps ${p} on though the quiz switches it off (a lane setting outranks it): lane set aside, week moved to another lane; nothing to do`;
+  const room = STATUS_DETAIL_MAX - text('', '').length;
+  const l = cut(lane, Math.min(lane.length, Math.max(12, room - Math.min(plugin.length, room - 12))));
+  return text(l, cut(plugin, room - l.length));
 }
 /** Run 4937: placement `n` (2 to PLACEMENTS_MAX + 1) of the attempt whose directory, or one of whose placements, is named `name`:
  *  the attempt's name and `.p<n>`. Pure.  @param {string} name  @param {number} n */
@@ -791,7 +811,7 @@ async function laneSetAside(ctx, id) {
 }
 /** Run 4937: the real build measure for a set-aside lane, its launcher's `--version` line (measureClaudeVersion spends nothing),
  *  run beside the record's own directory (its poisoned `gh` goes there); unmeasured when that directory is gone or anything fails. */
-async function laneBuild(ctx, id, out) {
+export async function laneBuild(ctx, id, out) {
   const no = (why) => ({ state: 'unmeasured', why });
   const st = typeof out === 'string' && path.isAbsolute(out) ? lstatOrNull(out) : null;
   if (st === null || !st.isDirectory() || st.isSymbolicLink()) return no('the record\'s directory is gone');
@@ -906,6 +926,11 @@ async function actWeek(ctx, act) {
       // the week's first attempt is counted when it closes, on any word, from the driver's pin in its directory; a later attempt
       // was counted before its spawn (F1)
       if (!Object.hasOwn(w, 'pilots')) w.pilots = [{ ...pinnedPilotOf(w.out), at_ms: ctx.now() }];
+      else if (Array.isArray(w.placements) && w.placements.length > 0 && Array.isArray(w.pilots)) {
+        // run 4937 fix round 1, F3: a placement closing on a key other than the directory it replaced counts toward the cap
+        const pin = pinnedPilotOf(w.out);
+        if (placementCountsOf(w.placements.at(-1)?.key, pin.key)) w.pilots = [...w.pilots, { ...pin, at_ms: ctx.now(), out: w.out }];
+      }
       w.state = 'failed';
       w.word = r.stop.word;
     }
@@ -1095,7 +1120,7 @@ function forcedReadingOf(ctx, w) {
   if (accounts.size !== 1) return null;
   const rec = weekAccountOf(w.out, s.setup_sha256, s.account);
   let armsPlanned = null;
-  try { armsPlanned = readArmManifests(w.out, 'quiz').length > 0; } catch { armsPlanned = null; }
+  try { armsPlanned = readArmManifests(w.out, SECTION).length > 0; } catch { armsPlanned = null; }
   return { sources: [...sources].sort(), account: [...accounts][0], recorded: rec.state === 'recorded' && rec.older !== true ? rec.account : null, build, armsPlanned };
 }
 /** Run 4937: the pass over this ISO week's closed row (replaceOf). A forced reading of the week's own lane sets the lane aside
@@ -1120,16 +1145,16 @@ function replaceWeek(ctx) {
   }
   const dir = placementDirOf(path.basename(w.out), d.placement);
   const placements = [...(Array.isArray(w.placements) ? w.placements : []),
-    { out: w.out, account: reading.account, word: w.word, sources: reading.sources, build: reading.build }];
+    { out: w.out, account: reading.account, word: w.word, sources: reading.sources, build: reading.build, key: pinnedPilotOf(w.out).key ?? null }];
   const next = { ...freshAttemptOf(path.join(ctx.root, 'weeks', dir), w.start_mode === START_FALLBACK ? START_FALLBACK : null), placements };
   if (Object.hasOwn(w, 'attempts')) next.attempts = w.attempts;
-  if (Object.hasOwn(w, 'pilots')) next.pilots = w.pilots;
+  // the closed directory's pilot stays counted as it stood (an older row with no list is read from its pin, as reopenOf would)
+  next.pilots = pilotsOf(w);
   ctx.state.weeks[ctx.weekKey] = next;
   const lane = reading.account;
-  const plugin = reading.sources.length === 1 ? reading.sources[0] : `${reading.sources[0]} and ${reading.sources.length - 1} more`;
   journalNote(ctx, `week ${ctx.weekKey} re-placed: placement ${d.placement} of ${PLACEMENTS_MAX + 1} in ${dir}, after ${lane} kept ${reading.sources.join(' ')} on `
     + `(build ${oneLine(reading.build)}); ${lane} set aside`);
-  return `${lane} keeps ${plugin} on though the quiz switches it off (a setting on that lane outranks the quiz's): the lane is set aside and the week moved to another lane; nothing to do`;
+  return forcedNoticeOf(lane, reading.sources);
 }
 
 const ACT_FN = Object.freeze({ setup: actSetup, source: actSource, freeze: actFreeze, marker: actMarker, headless: actHeadless,

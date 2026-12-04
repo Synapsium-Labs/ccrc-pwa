@@ -164,7 +164,47 @@ Every mutant was killed.
 | M16 | an unmeasured build lets the lane back in | T7 (unmeasured) |
 | M17 | the record is re-stamped on every tick | T5 (arm batch: the record keeps its time) |
 
-## 7. Where things stand
+## 7. Fix round 1 (review 4948, the coordinator's rulings, call 3392)
+
+| Finding | What changed |
+|---|---|
+| F1: the planned-batch reader was pinned only where it throws | A T5 row writes a batch manifest the reader accepts, so its `.length > 0` arm runs. The reviewer's probe (`armsPlanned = false` inside the try) is now red. |
+| F2: the real `laneBuild` was never called | `laneBuild` is exported, and a case runs it on the fake-launcher home: the version line, a directory that is gone, an account the roster refuses, a launcher that fails. The wrong-field probe is now red. |
+| F3, ruled: a placement on a moved key went uncounted | A placement that closes on a pilot key other than the directory it replaced now counts toward `pilots` (`placementCountsOf`; anything unreadable counts, which fails closed toward the key cap). A same-key placement stays uncounted. Each placement entry carries the replaced directory's `key`. The re-placement now writes the closed directory's pilot list explicitly, so an older row with no list stays counted from its pin. |
+| F4, ruled: the notice could pass 200 characters | `forcedNoticeOf` keeps the shorter fixed words whole and cuts the lane id and the plugin part, each with a visible `...`, so the detail is at most 200 characters and always ends `; nothing to do`. It has a case with a long lane id and a long source. |
+| F5: the prune case asserted only its keep half | It now asserts a removal read from placement names alone, so reverting `.p<n>` in `ATTEMPT_DIR_RE` turns it red. |
+| F6: T6's second half could never fail | The passed-result case moved into T5's table: a passed result that lists a forced source records nothing (only a failed result is evidence). T6 now checks that the lane that failed on the skill alone runs the next week. |
+| F7: the pilots and start-mode carries were unasserted | T2 asserts the pilot list stands exactly as the week closed it, after the move and after the placement passes. T10's row starts under fallback, and the placement keeps `start_mode` and passes `--start-mode fallback`. |
+| F8: refusals with no case | Cases for the older build's folder (a pin and no account record), two failed results on two lanes, a damaged map in one of two results, a damaged record dropped at the runner with the word `damaged`, and the `lanes_unfit` clause of the state shape. |
+
+The detail's fixed words changed with F4: `<lane> keeps <plugin> on though the quiz switches it off (a lane setting outranks it): lane set aside, week moved to another lane; nothing to do`.
+
+The rows of this round, each one edit made with the file tools, the new cases run with a name filter in the fleet slice, then reverted. Afterwards a search of the diff found no mutant left, and the whole file passed (352 cases).
+
+| Row | Mutant | Killed by |
+|---|---|---|
+| M4 | the week stays closed (re-run) | T2, T8, T10, F3 ×2 |
+| M5 | a placement counted as an attempt (re-run) | T2, T10 |
+| M8 | no account check (re-run) | pure `account-mismatch` ×2, T5 another lane, F8 older folder |
+| M13 | the arms-planned refusal removed from the decider (re-run) | pure ×2, T5 both batch rows |
+| M16 | an unmeasured build re-admits (re-run) | T7 unmeasured |
+| P-F1 | `armsPlanned = false` inside the try, the read kept (the reviewer's probe) | T5, a batch the reader accepts |
+| P-F2 | the real `laneBuild` returns a wrong field (the reviewer's probe) | F2 |
+| M18a | the pilots carry dropped at re-placement | T2, F3 ×2 |
+| M18b | a pilot appended at re-placement | T2, F3 ×2 |
+| M19 | the start-mode carry dropped | T10 |
+| M20a | a placement on another key not counted | F3, another key |
+| M20b | every placement counted, the same key too | F3, the same key; pure `placementCountsOf` |
+| M21 | the notice not bounded | F4 |
+| M22 | `.p<n>` dropped from `ATTEMPT_DIR_RE` | the placement-directory case, the prune case |
+| M23 | a passed result read as evidence | T5, a passed result |
+| M24 | the older build's record read as the week's | F8, older folder |
+| M25 | two lanes' results read as one | T5, two lanes |
+| M26 | a damaged record kept standing | F8, a damaged record |
+| M27 | the `lanes_unfit` shape clause dropped | F8, the state shape |
+| M28 | a damaged map in one of two results skipped | T5, a damaged map |
+
+## 8. Where things stand
 
 - **Agreed:** rule (b) alone, the re-placement, the notice, and rulings A and B, all as planned (the coordinator's go).
 - **Ran:** the runner test file, 340 cases, green in the fleet test slice. The sibling suites (the single-arm module and its

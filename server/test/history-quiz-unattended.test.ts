@@ -117,11 +117,19 @@ for (const [mode, r] of Object.entries(step.step0b ?? {})) {
   fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(d, mode + '.json'), typeof r === 'string' ? r : JSON.stringify({ setup_sha256: flag('setup-sha256'), account: flag('account'), ...r }));
 }
-if (step.armBatch === true) {
+// armBatch true writes bytes the manifest reader refuses; 'valid' writes one manifest it accepts (fix round 1, F1)
+if (step.armBatch === true || step.armBatch === 'valid') {
   made();
   const d = path.join(out, 'quiz', 'arms', 'batches');
   fs.mkdirSync(d, { recursive: true });
-  fs.writeFileSync(path.join(d, '0001.json'), '{}');
+  fs.writeFileSync(path.join(d, '0001.json'), step.armBatch === true ? '{}'
+    : JSON.stringify({ kind: 'ccrc-history-w2-arm-batch', v: 1, section: 'quiz', batch: 1, claude_code_version: 'fixture (Claude Code)', runs: [{ name: 'fixture-run' }] }));
+}
+// the release pin the real arms writes before its pilot, its text given whole (fix round 1, F3)
+if (typeof step.pin === 'string') {
+  made();
+  fs.mkdirSync(path.join(out, 'quiz'), { recursive: true });
+  fs.writeFileSync(path.join(out, 'quiz', 'arms-release.json'), step.pin);
 }
 if (step.chmodRoot === true) fs.chmodSync(path.join(home, '.ccrc', 'quiz'), 0o500);
 if (step.exit !== undefined && step.exit !== 0) { process.stderr.write(step.stderr ?? ''); process.exitCode = step.exit; }
@@ -2618,12 +2626,14 @@ describe('the runner sets aside a lane whose plugins step 0b cannot switch off, 
     expect(st.weeks[WEEK]).toMatchObject({ state: 'running', out: W(b, `${WEEK}.p2`), arms_sha256: null, word: null,
       placements: [{ out: W(b), account: 'lane-a', word: 'pilot-failed', sources: [PLUG], build: F_BUILD }] });
     expect(st.weeks[WEEK].attempts, 'a placement is not an attempt').toBeUndefined();
+    // F7: the closed directory's pilot stays counted exactly as it stood when the week closed, and nothing is added for the move
+    expect(st.weeks[WEEK].pilots).toEqual([{ release: null, pin: 'absent', at_ms: NOW }]);
     expect(armsOn(b), 'the tick ends: the new placement waits for the next tick').toEqual([['lane-a', W(b)]]);
     expect(st.last).toMatchObject({ week: WEEK, act: 'arms', outcome: 'ok', word: 'lane-plugins-forced' });
     const p = posted(b);
     expect(p).toMatchObject({ week: WEEK, act: 'arms', outcome: 'ok', word: 'lane-plugins-forced' });
     expect((p.detail as string).length).toBeLessThanOrEqual(U.STATUS_DETAIL_MAX as number);
-    expect(p.detail).toMatch(/^lane-a keeps plugin-a@market-a on though the quiz switches it off .*: the lane is set aside and the week moved to another lane; nothing to do$/);
+    expect(p.detail).toBe('lane-a keeps plugin-a@market-a on though the quiz switches it off (a lane setting outranks it): lane set aside, week moved to another lane; nothing to do');
     expect(U.OWN_WORDS).toContain('lane-plugins-forced');
     expect(readFileSync(join(b.root, 'journal.log'), 'utf8')).toMatch(/week \S+ re-placed: placement 2 of 4 in \S+\.p2, after lane-a kept plugin-a@market-a on \(build 2\.0\.0 \(Claude Code\)\); lane-a set aside/);
     // T9: an ok tick with this word raises no operator item: the operator has nothing to act on
@@ -2636,6 +2646,7 @@ describe('the runner sets aside a lane whose plugins step 0b cannot switch off, 
     await tickB(b, NOW + HOUR);
     expect(armsOn(b)).toEqual([['lane-a', W(b)], ['lane-b', W(b, `${WEEK}.p2`)]]);
     expect((b.state() as R).weeks[WEEK]).toMatchObject({ state: 'confirmed', out: W(b, `${WEEK}.p2`) });
+    expect((b.state() as R).weeks[WEEK].pilots, 'F7: a placement that passes adds no pilot').toEqual([{ release: null, pin: 'absent', at_ms: NOW }]);
   });
 
   it('T4: a set-aside lane is never chosen, though it is last week\'s account with the lowest weekly figure', async () => {
@@ -2669,6 +2680,10 @@ describe('the runner sets aside a lane whose plugins step 0b cannot switch off, 
     ['a result with no build line', FORCED_FAIL({ step0b: { restricted: step0bResult({ extra: { batches: [{ runs: [] }] } }) } }), false],
     ['no result at all', REFUSE('pilot-failed'), false],
     ['a planned arm batch (its reader refusing counts as planned)', FORCED_FAIL({ armBatch: true }), true],
+    ['a planned arm batch its reader accepts (a week whose arms spent)', FORCED_FAIL({ armBatch: 'valid' }), true],
+    ['a damaged map in one of two failed results', FORCED_FAIL({ step0b: { restricted: step0bResult(), fallback: step0bResult({ extra: { plugins_off: { observed: true } } }) } }), false],
+    ['two failed results on two lanes (F8)', FORCED_FAIL({ step0b: { restricted: step0bResult(), fallback: step0bResult({ extra: { account: 'lane-b' } }) } }), false],
+    ['a passed result that lists a forced source (F6: only a failed result is evidence)', { ...REFUSE('pilot-failed'), step0b: { restricted: step0bResult({ passed: true }) } }, false],
   ] as Array<[string, R, boolean]>) {
     it(`T5: ${name} re-places nothing${recorded ? ' (the lane is still recorded)' : ' and records nothing'}; the week stays closed`, async () => {
       const b = lanes();
@@ -2686,18 +2701,16 @@ describe('the runner sets aside a lane whose plugins step 0b cannot switch off, 
     });
   }
 
-  it('T6: a step 0b that failed on the skill alone records nothing; a passing lane stays admitted', async () => {
+  // F6 (review 4948): a passed result is pinned in T5's table (only a failed result is evidence); the lane's next week here
+  // is what the skill-alone failure leaves it: admitted
+  it('T6: a step 0b that failed on the skill alone records nothing, and the lane stays admitted for the next week', async () => {
     const b = lanes();
     b.plan({ 'arms@lane-a': [{ ...REFUSE('pilot-failed'), step0b: { restricted: step0bResult({ forced: false }) } }] });
     await tickB(b);
     expect((b.state() as R).lanes_unfit ?? {}).toEqual({});
-    expect((b.state() as R).weeks[WEEK]).toMatchObject({ state: 'failed', word: 'pilot-failed' });
-    const c = lanes();
-    c.plan({ 'arms@lane-a': [{ step0b: { restricted: step0bResult({ forced: false, passed: true }) } }] });
-    await tickB(c);
-    expect((c.state() as R).lanes_unfit ?? {}).toEqual({});
-    await tickB(c, SOON);
-    expect(armsOn(c).map(([a]) => a)).toEqual(['lane-a', 'lane-a']);
+    expect((b.state() as R).weeks[WEEK]).toMatchObject({ state: 'failed', word: 'pilot-failed', out: W(b) });
+    await tickB(b, SOON);
+    expect(armsOn(b).map(([a]) => a)).toEqual(['lane-a', 'lane-a']);
   });
 
   for (const [name, now, build, chosen, kept] of [
@@ -2737,18 +2750,111 @@ describe('the runner sets aside a lane whose plugins step 0b cannot switch off, 
     mkdirSync(join(W(b), 'quiz', 'step0b'), { recursive: true });
     const setupSha = (b.state() as R).setup.setup_sha256 as string;
     writeFileSync(join(W(b), 'quiz', 'step0b', 'restricted.json'), JSON.stringify({ ...step0bResult(), setup_sha256: setupSha, account: 'lane-a' }));
-    editState(b, (s) => { s.weeks[WEEK].attempts = [{ out: join(b.root, 'weeks', 'older'), word: 'budget-exhausted', arms_sha256: null, settings_mode: null }]; });
+    editState(b, (s) => {
+      s.weeks[WEEK].attempts = [{ out: join(b.root, 'weeks', 'older'), word: 'budget-exhausted', arms_sha256: null, settings_mode: null }];
+      s.weeks[WEEK].start_mode = 'fallback';   // F7: the attempt started under fallback, and its placement keeps that start
+    });
     await tickB(b, NOW + HOUR);
     const st = b.state() as R;
-    expect(st.weeks[WEEK]).toMatchObject({ state: 'running', out: W(b, `${WEEK}.p2`) });
+    expect(st.weeks[WEEK]).toMatchObject({ state: 'running', out: W(b, `${WEEK}.p2`), start_mode: 'fallback' });
     expect(st.weeks[WEEK].attempts.length, 'the attempts are kept as they were').toBe(1);
     expect(st.last).toMatchObject({ act: 'arms', outcome: 'ok', word: 'lane-plugins-forced' });
     expect(armsOn(b).length, 'the re-placing tick ends before any spawn').toBe(1);
     await tickB(b, NOW + 2 * HOUR);
     expect(armsOn(b).at(-1)).toEqual(['lane-b', W(b, `${WEEK}.p2`)]);
+    const last = b.calls('driver').filter((c) => c.argv[0] === 'arms').at(-1)!.argv as string[];
+    expect(last.slice(last.indexOf('--start-mode'), last.indexOf('--start-mode') + 2), 'F7: the placement starts under the attempt\'s mode').toEqual(['--start-mode', 'fallback']);
+  });
+
+  it('F8: a week whose folder has only an older build\'s pin and no account record is never read as forced', async () => {
+    const b = lanes();
+    b.plan({ 'arms@lane-a': [{ ...REFUSE('pilot-failed'), noRecord: true }] });
+    await tickB(b);
+    mkdirSync(join(W(b), 'quiz', 'step0b'), { recursive: true });
+    const setupSha = (b.state() as R).setup.setup_sha256 as string;
+    writeFileSync(join(W(b), 'quiz', 'arms-release.json'), QS.releasePinText('f'.repeat(64), 'v1.0.1', 0, KEY(F_BUILD)) as string);
+    writeFileSync(join(W(b), 'quiz', 'step0b', 'restricted.json'), JSON.stringify({ ...step0bResult(), setup_sha256: setupSha, account: 'lane-a' }));
+    expect(QS.weekAccountOf(W(b), setupSha, 'lane-a'), 'CONTROL: the folder reads as an older build\'s week').toMatchObject({ state: 'recorded', older: true });
+    await tickB(b, NOW + HOUR);
+    const st = b.state() as R;
+    expect(st.weeks[WEEK]).toMatchObject({ state: 'failed', word: 'pilot-failed', out: W(b) });
+    expect(st.lanes_unfit ?? {}).toEqual({});
+  });
+
+  it('F8: a damaged record is dropped at the runner too, said as damaged, and the lane is admitted', async () => {
+    const b = lanes();
+    await tickB(b);
+    editState(b, (s) => { s.lanes_unfit = { 'lane-a': { build: '', sources: [PLUG], week: WEEK, out: W(b), at_ms: NOW } }; });
+    const asked: string[] = [];
+    await tickB(b, SOON, F_BUILD, asked);
+    expect(armsOn(b).at(-1)?.[0]).toBe('lane-a');
+    expect(asked, 'a damaged record measures no build').toEqual([]);
+    expect(Object.hasOwn((b.state() as R).lanes_unfit, 'lane-a')).toBe(false);
+    expect(readFileSync(join(b.root, 'journal.log'), 'utf8')).toMatch(/lane-a is admitted again: its plugins record lapsed \(damaged\)/);
+  });
+
+  it('F8: the state shape takes lanes_unfit absent or an object, and refuses any other value', () => {
+    const s = U.freshState() as R;
+    expect(U.stateShapeOk(s)).toBe(true);
+    expect(U.stateShapeOk({ ...s, lanes_unfit: {} })).toBe(true);
+    for (const bad of [null, 'x', [], 3]) expect(U.stateShapeOk({ ...s, lanes_unfit: bad }), JSON.stringify(bad)).toBe(false);
+  });
+
+  // F3, ruled (call 3392): a placement closing on another pilot key than the directory it replaced counts toward `pilots`
+  for (const [name, placementKey, counted] of [
+    ['another key counts', KEY('3.0.0 (Claude Code)'), true],
+    ['the same key stays uncounted', KEY(F_BUILD), false],
+  ] as Array<[string, R, boolean]>) {
+    it(`F3: a placement that closes for another cause, its pin on ${name}`, async () => {
+      const b = lanes();
+      const pinOf = (k: R): string => QS.releasePinText('f'.repeat(64), 'v1.0.1', 0, k) as string;
+      b.plan({ 'arms@lane-a': [FORCED_FAIL({ pin: pinOf(KEY(F_BUILD)) })], 'arms@lane-b': [{ ...REFUSE('pilot-failed'), pin: pinOf(placementKey) }] });
+      await tickB(b);
+      const before = (b.state() as R).weeks[WEEK];
+      expect(before.placements[0].key, 'the replaced directory\'s key rides its placement entry').toEqual(KEY(F_BUILD));
+      expect(before.pilots).toEqual([{ release: 'v1.0.1', key: KEY(F_BUILD), at_ms: NOW }]);
+      await tickB(b, NOW + HOUR);
+      const w = (b.state() as R).weeks[WEEK];
+      expect(w).toMatchObject({ state: 'failed', word: 'pilot-failed', out: W(b, `${WEEK}.p2`) });
+      expect(w.pilots).toEqual(counted
+        ? [{ release: 'v1.0.1', key: KEY(F_BUILD), at_ms: NOW }, { release: 'v1.0.1', key: placementKey, at_ms: NOW + HOUR, out: W(b, `${WEEK}.p2`) }]
+        : [{ release: 'v1.0.1', key: KEY(F_BUILD), at_ms: NOW }]);
+    });
+  }
+
+  it('F3: placementCountsOf counts unless both keys are whole and the same (pure)', () => {
+    expect(U.placementCountsOf(KEY('a'), KEY('a'))).toBe(false);
+    expect(U.placementCountsOf(KEY('a'), KEY('b'))).toBe(true);
+    expect(U.placementCountsOf(null, KEY('a')), 'an unreadable replaced key counts').toBe(true);
+    expect(U.placementCountsOf(KEY('a'), undefined), 'a placement with no pin counts').toBe(true);
+    expect(U.placementCountsOf({ claude_code: 'a' }, { claude_code: 'a' }), 'a partial key is no key').toBe(true);
+  });
+
+  it('F4: the notice fits the post\'s 200 characters with a long lane id and a long source, the cut marked, the close kept', () => {
+    const long = `plugin-${'x'.repeat(150)}@market-a`;
+    for (const [lane, sources] of [['lane-a', [long]], [`lane-${'y'.repeat(90)}`, [PLUG]], [`lane-${'y'.repeat(90)}`, [long, PLUG]]] as Array<[string, string[]]>) {
+      const t = U.forcedNoticeOf(lane, sources) as string;
+      expect(t.length, t).toBeLessThanOrEqual(U.STATUS_DETAIL_MAX as number);
+      expect(t).toMatch(/\.\.\./);
+      expect(t).toMatch(/: lane set aside, week moved to another lane; nothing to do$/);
+    }
+    expect(U.forcedNoticeOf('lane-a', [PLUG, 'plugin-b@market-a'])).toMatch(/^lane-a keeps plugin-a@market-a and 1 more on /);
+  });
+
+  it('F2: the real build measure reads the lane\'s launcher --version line beside the record\'s directory, else unmeasured', async () => {
+    const { home, out } = keyHome({ version: '3.1.0 (Claude Code)' });
+    const ctx = { home, env: { LANG: undefined } };
+    expect(await U.laneBuild(ctx, 'up-a', out)).toEqual({ state: 'value', build: '3.1.0 (Claude Code)' });
+    expect(await U.laneBuild(ctx, 'up-a', join(home, 'gone')), 'a directory that is gone').toMatchObject({ state: 'unmeasured' });
+    expect(await U.laneBuild(ctx, 'nobody', out), 'an account the roster does not admit').toMatchObject({ state: 'unmeasured' });
+    const f = keyHome({ code: 3 });
+    expect(await U.laneBuild({ home: f.home, env: {} }, 'up-a', f.out), 'a launcher that fails').toMatchObject({ state: 'unmeasured', why: expect.stringMatching(/^version failed/) });
   });
 
   it('prune keeps a placement directory with its week and removes it with its week', () => {
     expect(U.pruneSplitOf([`${WEEK}.p2`, `${WEEK}.a2.p3`], WEEK)).toEqual({ keep: [WEEK], drop: [] });
+    // F5 (review 4948): the removal half, read from placement names alone, so a split that does not know `.p<n>` misses both weeks
+    expect(U.pruneSplitOf(['2026-W40.p2', '2026-W41', '2026-W42', '2026-W43', '2026-W44.a2.p3'], '2026-W45'))
+      .toEqual({ keep: ['2026-W42', '2026-W43', '2026-W44', '2026-W45'], drop: ['2026-W40', '2026-W41'] });
   });
 });
