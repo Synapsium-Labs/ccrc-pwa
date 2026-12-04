@@ -54,7 +54,7 @@ spec  →  plan  →  waves of subagents  →  per-PR review lenses  →  whole-
 |---|---|
 | **Follow a session across accounts** | The swap carries the conversation, located by uuid, and refuses rather than losing it. |
 | **The Overlord** | One session you designate to run the fleet for you, in its own place, the Throne Room: a chat recorded before it is delivered, a ladder of how far it acts alone (Chat today) with Pause one tap away, and your programmes ranked by priority. |
-| **Programmes and Waiting on you** | Each programme's goals, plan and runs on one page, and everything any programme needs from you on one list: answer, paste a secret behind a step-up, see the calls coordinators made in your name and overturn one. |
+| **Programmes and Waiting on you** | Each programme's goals, plan and runs on one page, and everything any programme needs from you on one list: answer, paste a secret behind a step-up (the console's *Confirm it's you*: your passkey, or the passphrase on a box with none, asked again on the same signed-in session before a sensitive act, and good for five minutes), see the calls coordinators made in your name and overturn one. |
 | **Multi-wave programs** | Open a run, dispatch a wave, and the server tracks it — not a human holding state in their head. |
 | **Review runs and a stall watch** | A finished wave is read by a separate reviewer session at one measured tip, and the coordinator rules on its report. A silent worker is asked, then its coordinator told, then you — each rung recorded before it is sent, and nothing sent until you arm it. |
 | **Claims are re-measured, never believed** | A worker reporting "wave done" is checked against the workspace branch tip and `.prhistory`, from the git refs on disk. |
@@ -386,7 +386,7 @@ release tag their only variable. The agent refuses to bind `0.0.0.0` or `::`; `C
 | `pwa/` | React + Vite installable PWA. Builds into `server/dist-pwa`, which the server serves at `/`. |
 | `ui/` | `@overlord/ui`, the design system the PWA is built from: its primitives, components, icons, the characters, the two skins and the generated palettes, with a Storybook. The PWA reads it as source, so it ships inside the PWA's build. |
 | `agent/` | A small whitelisted exec/file/tail/pty surface over a bearer-token WebSocket. Needed only for the two-box split; local mode never touches it. |
-| `ccd/` | The bash layer: `ccd` (the fleet host's sessions), `ccrc` (install, update, doctor and every box's other lifecycle verbs), the Claude Code hook that reports each session's state and its installer, the coordinator, worker, reviewer and history skills, and the helpers the timers run. |
+| `ccd/` | The bash layer: `ccd` (the fleet host's sessions), `ccrc` (install, update, doctor and every box's other lifecycle verbs), the Claude Code hook that reports each session's state and its installer, the five skills (coordinator, worker, reviewer, history and linear) and the Overlord's own skill, and the helpers the timers run. |
 | `shared/` | The wire vocabulary — server↔agent and server↔PWA types — imported by the server, the agent and the PWA alike. |
 | `deploy/` | systemd units and env templates, the release builders (`build-release.sh`, `release-main.sh`, `release-stable.sh`), the provenance verifier with its vendored Sigstore root, the read-only program instruments (`measure-*.py`), and `deploy.sh`, the fallback that pushes a working tree onto an already-installed box. |
 | `install.sh` | The bootstrap: build a checkout, or fetch and verify a release, then hand off to `ccrc install`. |
@@ -1344,8 +1344,8 @@ removes `~/.ccrc`'s config (roster, identity, `ccrc.env`, `build.json`, …) and
 a session's prose is not configuration) unless `--purge-memory` is also given, which extends `--purge`
 to remove it too; it likewise preserves `~/.ccrc/history` (the session-history store: verbatim session text, which Claude Code's retention may already have deleted elsewhere) and the `~/.ccrc/history-*` operator files, which only `--purge-history` (refused without `--purge`) removes, and `--purge-memory` never reaches them; never worktrees, never tmux state. It also removes graphify's skill from every rostered home,
 Overlord's `~/.local/bin/graphify` link and the Codex runtime under `~/.ccrc/runtime/codex`, and stops any Codex lane
-tier it can prove is that lane's own. It leaves, for you to remove by hand, Overlord's four skills — `skills/ccrc-coordinator`,
-`skills/ccrc-worker`, `skills/ccrc-reviewer`, `skills/ccrc-history` — in each account home, and
+tier it can prove is that lane's own. It leaves, for you to remove by hand, Overlord's five skills — `skills/ccrc-coordinator`,
+`skills/ccrc-worker`, `skills/ccrc-reviewer`, `skills/ccrc-history`, `skills/ccrc-linear` — in each account home, and
 the `ccrc-ddns` units `overlord expose duckdns` installed, whose timer keeps re-pointing the DNS record (after
 `--purge` removes `~/.ccrc/exposure.env` it fails every five minutes instead —
 `systemctl --user disable --now ccrc-ddns.timer` first).
@@ -1663,7 +1663,7 @@ as handled by the coordinator, and shows on the run page as "cap lifted by its c
 no setting (D-8165); the operator's lift is unaffected. The grant is stored as a granted-rounds
 count (schema migration 48).
 
-**Adding a passkey** is Accounts → **Your sign-in** → **Add a passkey on this device**, shown
+**Adding a passkey** is Settings › Security → **Your sign-in** → **Add a passkey on this device**, shown
 only where the browser can create one (WebAuthn Level 2, which needs a secure context). On an
 armed box with no passkey yet, the fleet screen shows such a browser a line reading *Passphrase
 only — add a passkey* that links there; it cannot be dismissed, and it retires the moment a
@@ -1672,7 +1672,7 @@ relying-party config: on a box whose `CCRC_RP_ID`/`CCRC_ORIGIN` pair the server 
 ceremony under — an `ip`-arm box, whose origin is an address, is the usual one — the button and
 the line still appear and the ceremony answers 501; the first boot warning below names that pair.
 
-**Ending a session** is Accounts → **This session** → **Sign out**: it revokes
+**Ending a session** is Settings › Security → **This session** → **Sign out**: it revokes
 this browser's session server-side and leaves other devices signed in. Enrolled
 passkeys survive it, which is why it is not the lost-device procedure.
 
@@ -1689,7 +1689,7 @@ which every challenge it issues also spends.
 **`overlord passwd` invalidates sessions, not passkeys.** A rotation bumps the
 file's generation and every logged-in browser is expired at once with no
 restart; every enrolled authenticator keeps working, deliberately. For a lost
-device the order is therefore **revoke the passkey in the PWA (Accounts →
+device the order is therefore **revoke the passkey in the PWA (Settings › Security →
 Your sign-in → Passkeys → Revoke) first, then rotate the passphrase**.
 `rm ~/.ccrc/passkeys.json` on a running server revokes nothing — the store is
 loaded once at boot and rewritten from memory on the next accepted assertion.
@@ -2074,8 +2074,8 @@ whitelist grant — with its own 20 s poller. Per account:
 - A projection line naming ccd's own placement rule ("next workspace lands
   here — least-loaded"), including the all-disabled case below.
 
-Below the accounts, on a box with the session gate armed, the screen carries the passkey list and **Sign out**
-("The session gate" above).
+The passkey list and **Sign out** are not on this screen: they are in Settings › Security, on a box with the session
+gate armed ("The session gate" above).
 
 Band coloring uses one writer (`limitBand` from `LimitBar.tsx`) everywhere,
 including the strip: `crit` is `> 75`, matching `pwa/design/DIRECTION.md`, not `>= 75` —
@@ -3768,10 +3768,14 @@ The PWA is one installable page with a handful of **places**, each with its own 
 | **Inbox** | `/mail` | The durable feed of everything recorded: mail, questions, finished turns, merges and run moves. |
 | **Runs** | `/runs` | The run board, by programme ("Programs, runs and mail", below); a programme opens at `/programmes/<slug>`. |
 | **Flows** | `/flows` | The methods a programme can follow (below). A desk place: a phone reaches it through search. |
-| **Accounts** | `/accounts` | Usage, pools, lanes, passkeys and sign-out. |
+| **Accounts** | `/accounts` | Every lane's usage and state, its pool and models, and adding an account. |
 | **Docs** | `/docs` | Every project's specs, plans and notes, rendered (below). |
 | **Archive** | `/archive` | Archived workspaces across all projects, with what removing each would free. |
-| **Settings** | `/settings` | Eight sections: Updates, Appearance, Notifications, Automation, Security, Integrations, The Overlord and Debug. **Kit** (`/kit`) opens from its index. |
+| **Settings** | `/settings` | Eight sections: Updates, Appearance, Notifications, Automation, Security, Integrations, The Overlord and Debug; your passkeys and **Sign out** are in Security. **Kit** (`/kit`) opens from its index. |
+
+**Sign-in comes first for many controls below.** A control that takes the step-up or needs a signed-in operator works
+only on a box with the session gate armed ("The session gate: `CCRC_AUTH`", above); on the default, with the gate off,
+it answers `auth-off` and does nothing.
 
 `/` is not a place of its own: it opens the Throne Room while an Overlord is designated and not switched off, and the
 Fleet otherwise. **Search** (the command palette) goes to any place, section or session by name.
@@ -3952,7 +3956,7 @@ merge button in any state: merging is a review decision, and the diff is on GitH
 It loads its own skill, `ccrc-overlord` (below), and acts only while the server advertises `overlord-v1`; without that
 word nothing of it is drawn, and `/` opens the Fleet. You start it from **Settings › The Overlord** with **Start The
 Overlord**, after choosing the accounts it may use (pools, and untagged accounts). The same section opens, rebinds,
-restarts or retires it, and holds its model class (Opus by default; Fable is a step-up), its renewal backstop, how long
+restarts or retires it, and holds its model class (Opus by default; choosing Fable takes the step-up), its renewal backstop, how long
 its response records are kept, the facts it reads about each account, the decision model and the private-name list.
 
 **The Throne Room** is its place: the character, its name and a state word, a readiness chip, **Pause** and a door to
@@ -3988,10 +3992,14 @@ programme's plan records them; an epic opens at `/programmes/<slug>/epics/<key>`
 secrets** (each slot's name, when it was saved and which item asked for it, never a value, with **Remove** behind the
 step-up) and its runs.
 
-A coordinator proposes its programme's end with evidence, and that reaches you on Waiting on you as an item you confirm
-or decline. Starting, pausing, resuming, ending, reopening and handing over a programme are server doors
-(`POST /api/programmes`, `POST /api/programmes/:slug/state` and `POST /api/programmes/:slug/coordinator`) with no
-console control yet.
+**Ending a programme** has two controls in the console. **End programme** on the archive sheet of its coordinator's
+session abandons every run and cleans up its workers (below). **Close and end the programme**, on a Waiting on you item
+that says a run could not be closed, opens the close-run sheet with **End it: its work is done** and **End it:
+abandoned**, behind the step-up. A coordinator can also propose its programme's end with evidence: the proposal reaches
+Waiting on you as an item, and confirming it (behind the step-up) or keeping the programme open are server doors
+(`POST /api/items/:id/act` and `POST /api/items/:id/decline`) with no console button yet. Starting, pausing, resuming,
+reopening and handing over a programme are server doors only (`POST /api/programmes`,
+`POST /api/programmes/:slug/state` and `POST /api/programmes/:slug/coordinator`), with no console control yet.
 
 ### Waiting on you (`/waiting`)
 
@@ -4068,8 +4076,9 @@ box's `ccd` offers them). The index lists projects with documents first and says
 git repository, a partial clone, no default branch, unreadable). A page renders Markdown with its Mermaid figures, text,
 images, SVG and PDF (inline up to 4 MiB); an `.html` page runs in a sandbox, static until you choose **Run scripts**
 or **Load external**. Its head offers **Share**, **Export** (one file), **Page details** (with a choice of layout),
-**Reader mode**, history and **Changes since**, versions and the page on GitHub; a document above 2 MiB is refused,
-and a long text file is shown in parts.
+**Reader mode**, history and **Changes since**, versions and the page on GitHub. Above 2 MiB a file is read in parts, up
+to 64 MiB: Markdown and text are shown in parts and an image is still shown, while an `.html` page or an SVG above
+2 MiB, or a PDF above 4 MiB, is offered as **Download**. A file above 64 MiB is not read at all, and the page says so.
 
 `?ref=<branch>` shows one branch, and a page that is not on the default branch opens on a branch that has it, saying
 so. **A session's documents** open in a drawer over the session, from its menu's **Docs** or search's **Open this
@@ -4164,7 +4173,8 @@ dependency, so from the installed tree's `server/` directory (`~/ccrc/server`) r
 server box, set `CCRC_VAPID_SUBJECT` to a `mailto:` or `https:` contact you control — leaving the key out uses
 `mailto:ccrc@localhost`, which parses but names nobody, and a bare `CCRC_VAPID_SUBJECT=` line is an empty subject
 that, with both keys set, stops the server at boot — and `systemctl --user restart ccrc.service`. Then, in each
-browser, tap the bell in the fleet header or use **Settings → Notifications** and allow notifications; the
+browser, use **Settings › Notifications** (or the bell, in the top bar at a desk and in Instrument's phone header;
+Refined's phone header has none) and allow notifications; the
 subscription is kept on the server box in `~/.ccrc/push-subs.json`, and pruned when a push service reports it
 gone. The browser needs a secure context ("Exposure"); a browser with no Web Push gets no bell, and one that
 grants permission but has no push transport (Brave with *Use Google services for push messaging* off) is told
@@ -4711,11 +4721,12 @@ the server itself on a box recorded as `CCRC_ROLE=both`), never shipped by
 **Three surfaces.** `/runs` is the board — runs grouped by program, with their
 own status words (a run is a lifecycle position, not an attention state, so it
 borrows none of the bucket vocabulary and nothing on it glows). `/mail` is the
-durable feed, reached from the ✉ beside the bell. The feed holds every recorded
+durable feed, the **Inbox** place (the bar's or the tabs' Inbox door, whose badge
+counts the sessions waiting for you). The feed holds every recorded
 event, not only mail — questions, finished turns, merges, run transitions, cap
 changes, update moves the control plane has leased and landing-queue notices,
-each with its own glyph, newest first. The envelope shows how many records this
-device has not seen, and opening `/mail` marks them all seen (one watermark per
+each with its own glyph, newest first. A record this device has not seen is
+marked on its row, and opening `/mail` marks them all seen (one watermark per
 device, in `localStorage`). Every session's own outstanding mail sits above the
 composer, one row above the task strip.
 Records land in the feed whether or not you were watching — only the *push*
@@ -8354,8 +8365,9 @@ you need to reason about one.*
   session's state), `install-session-hooks.sh` (the idempotent installer that
   registers it in every wrapper home) and `compact-card.mjs` (the compaction
   card's helper, run by the hook); `statusline-command.sh` and `tmux.conf`;
-  the coordinator, worker, reviewer and history skills (`coordinator-skill/`,
-  `worker-skill/`, `reviewer-skill/`, `history-skill/`) with their installers, and graphify's
+  the five skills each account home gets (`coordinator-skill/`, `worker-skill/`, `reviewer-skill/`,
+  `history-skill/`, `linear-skill/`) and the Overlord's skill (`overlord-skill/`, staged once at
+  `~/.cc-sessions/overlord-skill`, in no home) with their installers, and graphify's
   installer with its default noise list; `ccrc-api`, the closed client
   sessions reach the coordination API through; the timer-driven helpers
   (`ccd-cap-scopes`, `ccd-pool-sync`, `ccd-update-sync`, `ccd-graph-sweep`,
