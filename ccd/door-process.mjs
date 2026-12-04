@@ -296,6 +296,33 @@ const BASE_TOOLS = [
     },
   },
   {
+    // The name pool (delegated rulings PR 13): the read of one open ask, a fenced view as the inbox's reads (its door row is a
+    // write, so a forger of the attribution reads no name), and the door that answers it, a fenced write. Neither is a reader's.
+    name: 'name_pool_read', verb: 'overlord.name-pool-read', class: 'view', fenced: true, reader: false,
+    description: "Read one open name pool ask by its id: the character, its theme, the most names to send and every name its pool has held, so you write new ones.",
+    input: object({ askId: { type: 'integer', minimum: 1 } }, ['askId']),
+    argv: (i) => { need(isId(i.askId), 'askId is an ask id'); return ['overlord', 'name-pool-read', String(i.askId)]; },
+  },
+  {
+    name: 'name_pool', verb: 'overlord.name-pool', class: 'operate', fenced: true, reader: false,
+    description: 'Answer one open name pool ask with a batch of names in its theme, each a name and a title in Latin letters, at most the number the read named. The answer is counts only: how many were stored and how many dropped.',
+    input: object({
+      askId: { type: 'integer', minimum: 1 },
+      character: { type: 'string', description: "The ask's character, as the read named it." },
+      names: {
+        type: 'array',
+        items: object({ name: { type: 'string' }, title: { type: 'string' } }, ['name', 'title']),
+      },
+    }, ['askId', 'character', 'names']),
+    argv: (i) => {
+      need(isId(i.askId), 'askId is an ask id');
+      need(typeof i.character === 'string' && /^[a-z][a-z-]{0,31}$/.test(i.character), "character is the ask's character word");
+      need(Array.isArray(i.names), 'names is a list');
+      return ['overlord', 'name-pool', '--json', '-'];
+    },
+    body: (i) => ({ askId: i.askId, character: i.character, names: i.names }),
+  },
+  {
     // D-8809: the Overlord's confirm of one current team candidate for a project with no Linear key, a call made in the
     // operator's name. Fenced like the note door; the gate allows it at the full rung only.
     name: 'link_team', verb: 'linking.confirm', class: 'operate', fenced: true, reader: false,

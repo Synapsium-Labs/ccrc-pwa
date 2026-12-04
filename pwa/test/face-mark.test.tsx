@@ -10,7 +10,7 @@ import { createFleetStore, type FleetStore } from '../src/stores/fleet';
 import { FaceMark, MOOD_PLAY_MS } from '../src/face/FaceMark';
 import { HAPPY_WINDOW_MS, MOOD_COOLDOWN_MS, MOOD_RULES, OFFLINE_AGENT_CAUSE } from '../src/face/mood';
 import { api } from '../src/lib/api';
-import { setCharacter } from '../src/lib/character';
+import { CHARACTER_NAMES_STORAGE_KEY, initCharacter, resetCharacterForTests, setCharacter } from '../src/lib/character';
 import { fleetSession } from './fleetFixture';
 import { useFleetStore } from '../src/stores/fleet';
 import { setSkin } from '../src/lib/skin';
@@ -305,6 +305,22 @@ describe('the face', () => {
     expect(face().getAttribute('aria-label')).toMatch(/^The Orb/);
     act(() => { setCharacter('dark-lord'); });
     expect(face().getAttribute('aria-label')).toMatch(/^The Dark Lord/);
+  });
+
+  // Review 4858 F3: a saved name leads the bar's face's accessible name, isolated (review 4849 F9).
+  it('a saved name leads the accessible name, between a first strong isolate and its pop', () => {
+    const fsi = String.fromCodePoint(0x2068);
+    const pdi = String.fromCodePoint(0x2069);
+    localStorage.setItem(CHARACTER_NAMES_STORAGE_KEY, JSON.stringify({ 'dark-lord': 'Lumirel' }));
+    try {
+      resetCharacterForTests();
+      act(() => { initCharacter(); });
+      mountFace(heard());
+      expect(face().getAttribute('aria-label')).toMatch(new RegExp(`^${fsi}Lumirel${pdi}, The Dark Lord asleep:`, 'u'));
+    } finally {
+      resetCharacterForTests();
+      localStorage.removeItem(CHARACTER_NAMES_STORAGE_KEY);
+    }
   });
 
   it('timers are cleared on unmount', () => {
