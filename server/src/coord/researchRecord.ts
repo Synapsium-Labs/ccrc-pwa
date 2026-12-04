@@ -9,6 +9,8 @@
 // of at most 32 characters together, an optional leading `v`), a `choice` among its options, a `url` passing `fetchUrlVerdict`,
 // `yes` or `no`. A breach of either
 // answers `record-malformed` with a closed reason, for the log; the second refusal's rule is the lane's (PR 5), not this one's.
+// A `url` value whose check reads a list the caller could not read answers `record-unmeasured` with that list's own word
+// instead: no fault of the body's, so it never counts as a malformed record (fix round 2, F2).
 //
 // Then the words, which code computes and the body never states. A span is `found` when, whitespace folded, it is a span of a
 // page the fetcher served for this question at the source's URL, starting and ending on the page's own token boundaries (a
@@ -16,14 +18,16 @@
 // field (`number`, `date`, `version`, `url`, `choice`) is `verified` when a found span holds its canonical literal as a whole
 // token, and `corroborated` when such spans come from two registrable domains of the pinned ICANN section; a `yes-no` or
 // `text` field with a found span is `sourced` at most. Every span, a `text` or `version` value, and a `url` value whole and
-// decoded pass the `instructs` argument (the code pattern list and `passage.instructs` are W3's; plan question 7): flagged text
+// decoded pass the `instructs` argument as written, the checker doing its own folding (the code pattern list and
+// `passage.instructs` are W3's; plan question 7; the contract is on `RecordFacts.instructs`): flagged text
 // is withheld, named by id, and counts toward no word. A source no served page matches shows the Overlord its URL's host, the
 // body's own text: its URL passes `fetchUrlVerdict` and its host `instructs`, or the source is dropped from the record, by id
 // with its reason (fix round 1, F3).
 import {
-  RECORD_MALFORMED, RESEARCH_BANDS, RESEARCH_BOUNDS, RESEARCH_SOURCE_HOST_INSTRUCTS,
-  type ResearchBand, type ResearchField, type ResearchFieldType, type ResearchFieldWord, type ResearchQuestion,
-  type ResearchRecordMalformed, type ResearchSourceDrop, type ResearchSpanWord,
+  RECORD_MALFORMED, RECORD_UNMEASURED, RESEARCH_BANDS, RESEARCH_BOUNDS, RESEARCH_RECORD_UNMEASURED, RESEARCH_SOURCE_HOST_INSTRUCTS,
+  type FetchUrlReason, type ResearchBand, type ResearchField, type ResearchFieldType, type ResearchFieldWord,
+  type ResearchQuestion, type ResearchRecordMalformed, type ResearchRecordUnmeasured, type ResearchSourceDrop,
+  type ResearchSpanWord,
 } from '../../../shared/research.js';
 import { fetchUrlVerdict, type FetchUrlFacts } from './researchFetchTarget.js';
 import { registrableDomainOf } from './registrableDomain.js';
@@ -38,6 +42,9 @@ export interface ServedPage {
 
 /** A URL value's facts, and the instruction check (true flags the text). */
 export interface RecordFacts extends FetchUrlFacts {
+  /** The instruction check's contract (fix round 2): every text, a value and an unfound source's host included, arrives AS
+   *  WRITTEN, with its `-`, `.`, `_` and `+` intact, and the checker folds those four to a space itself. This decider folds
+   *  nothing for it, so there is one normaliser, the checker's (W3 and PR 5). */
   readonly instructs: (text: string) => boolean;
 }
 
@@ -56,6 +63,8 @@ export type CheckedField =
 
 export type ResearchRecordVerdict =
   | { readonly verdict: typeof RECORD_MALFORMED; readonly reason: ResearchRecordMalformed }
+  /** A list a `url` value's check reads was not measured: no fault of the body's, so never a malformed record (fix round 2, F2). */
+  | { readonly verdict: typeof RECORD_UNMEASURED; readonly reason: ResearchRecordUnmeasured }
   | {
     readonly verdict: 'ok';
     readonly fields: Readonly<Record<string, CheckedField>>;
@@ -91,8 +100,15 @@ const realDay = (value: string): boolean => {
   return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
 };
 
-/** A value's canonical literal under its field's grammar, or null when it is outside it. */
-function canonicalOf(field: ResearchField, value: string, f: RecordFacts): string | null {
+const UNMEASURED: ReadonlySet<string> = new Set(RESEARCH_RECORD_UNMEASURED);
+/** A fetch refusal's own word when it is a list the caller could not read, else null (the URL's own fault). */
+const unmeasuredOf = (reason: FetchUrlReason): ResearchRecordUnmeasured | null =>
+  UNMEASURED.has(reason) ? (reason as ResearchRecordUnmeasured) : null;
+interface Unmeasured { readonly unmeasured: ResearchRecordUnmeasured }
+
+/** A value's canonical literal under its field's grammar, or null when it is outside it. A `url` value answers the fetch
+ *  verdict's reason when that reason is a list the caller could not read, in its own word (fix round 2, F2). */
+function canonicalOf(field: ResearchField, value: string, f: RecordFacts): string | null | Unmeasured {
   switch (field.type) {
     case 'number': return NUMBER.test(value) ? value.replace(/^\+/, '') : null;
     case 'date': return realDay(value) ? value : null;
@@ -100,7 +116,9 @@ function canonicalOf(field: ResearchField, value: string, f: RecordFacts): strin
     case 'choice': return (field.options ?? []).includes(value) ? value : null;
     case 'url': {
       const v = fetchUrlVerdict(value, f);
-      return v.verdict === 'ok' ? v.url : null;
+      if (v.verdict === 'ok') return v.url;
+      const unmeasured = unmeasuredOf(v.reason);
+      return unmeasured === null ? null : { unmeasured };
     }
     case 'yes-no': return value === 'yes' || value === 'no' ? value : null;
     case 'text': return value.trim() !== '' ? value : null;
@@ -154,8 +172,8 @@ interface Shaped {
   readonly entry: { readonly value: string; readonly sources: readonly { readonly url: string; readonly href: string; readonly span: string }[] } | null;
 }
 
-/** One field's entry, or the reason it is malformed. */
-function entryOf(field: ResearchField, v: unknown, f: RecordFacts): Shaped | ResearchRecordMalformed {
+/** One field's entry, the reason it is malformed, or the list its check could not read. */
+function entryOf(field: ResearchField, v: unknown, f: RecordFacts): Shaped | ResearchRecordMalformed | Unmeasured {
   if (!isObject(v)) return 'bad-field';
   if (Object.hasOwn(v, 'notFound')) return sameKeys(v, ['notFound']) && v.notFound === true ? { field, entry: null } : 'bad-field';
   if (!sameKeys(v, ['value', 'sources'])) return 'bad-field';
@@ -176,11 +194,14 @@ function entryOf(field: ResearchField, v: unknown, f: RecordFacts): Shaped | Res
   }
   const canonical = canonicalOf(field, value, f);
   if (canonical === null) return 'bad-value';
+  if (typeof canonical !== 'string') return canonical;
   return { field, entry: { value: canonical, sources: out } };
 }
 
-/** The record's shape, or the reason it is malformed. */
-function shapeOf(record: unknown, question: ResearchQuestion, f: RecordFacts): { readonly band: ResearchBand; readonly fields: Shaped[] } | ResearchRecordMalformed {
+/** The record's shape, the reason it is malformed, or the list a check could not read. */
+function shapeOf(
+  record: unknown, question: ResearchQuestion, f: RecordFacts,
+): { readonly band: ResearchBand; readonly fields: Shaped[] } | ResearchRecordMalformed | Unmeasured {
   if (!isObject(record)) return 'not-an-object';
   if (Object.keys(record).some((k) => !RECORD_KEYS.has(k))) return 'unknown-key';
   const { fields, band } = record;
@@ -192,7 +213,7 @@ function shapeOf(record: unknown, question: ResearchQuestion, f: RecordFacts): {
   for (const field of question.fields) {
     if (!Object.hasOwn(fields, field.name)) return 'missing-field';
     const shaped = entryOf(field, fields[field.name], f);
-    if (typeof shaped === 'string') return shaped;
+    if (typeof shaped === 'string' || 'unmeasured' in shaped) return shaped;
     out.push(shaped);
   }
   return { band: band as ResearchBand, fields: out };
@@ -205,6 +226,7 @@ export function researchRecordVerdict(
 ): ResearchRecordVerdict {
   const shaped = shapeOf(record, question, f);
   if (typeof shaped === 'string') return { verdict: RECORD_MALFORMED, reason: shaped };
+  if ('unmeasured' in shaped) return { verdict: RECORD_UNMEASURED, reason: shaped.unmeasured };
   const served = pages.filter((p) => p.questionId === questionId)
     .map((p) => ({ href: hrefOf(p.url), host: p.host.toLowerCase(), text: foldSpace(p.text) }));
   const withheld: string[] = [];

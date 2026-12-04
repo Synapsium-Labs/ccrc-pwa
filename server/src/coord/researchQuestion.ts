@@ -18,7 +18,7 @@ import {
   type ResearchQuestionMalformed,
 } from '../../../shared/research.js';
 import { decisionEgressOf } from './decisionModel.js';
-import { fetchUrlVerdict, type FetchUrlFacts } from './researchFetchTarget.js';
+import { decodedRawOf, fetchUrlVerdict, hostSpellingsOf, type FetchUrlFacts } from './researchFetchTarget.js';
 import { fleetNameHits } from './researchNames.js';
 
 /** A URL's facts, the texts of the `overlord-only` entries among them (since fix round 1, A1, every URL's). */
@@ -75,18 +75,20 @@ function questionOf(body: unknown): ResearchQuestion | ResearchQuestionMalformed
   return { ask, fields: out, seeds: [...(seeds as string[])] };
 }
 
-/** A seed's host, or none when it does not parse (the seeds' address rule then refuses it). */
+/** A seed's host in every spelling `fetchUrlVerdict` reads (fix round 2, F1 and A1: its case kept for the mask, and as
+ *  Unicode), or none when it does not parse or decode (the seeds' address rule then refuses it). */
 const hostOf = (seed: string): string[] => {
-  try { return [new URL(seed).hostname]; } catch { return []; }
+  try { return hostSpellingsOf(seed, new URL(seed).hostname); } catch { return []; }
 };
 
-/** A seed read whole, as `fetchUrlVerdict` reads it for the mask, the private-name list and the fleet names: the raw URL,
- *  then its path, query and fragment decoded (none when it does not parse or decode; the address rule then refuses it).
- *  The `overlord-only` check is the question's alone, so it reads these too, not the host only. */
+/** A seed read whole for the question's `overlord-only` check, as `fetchUrlVerdict` reads a URL for its name checks: the raw
+ *  URL, the raw URL decoded (fix round 2, A1), then its path, query and fragment decoded (only the raw URL when it does not
+ *  parse or decode; the address rule then refuses it). The question runs this check over its seeds before the seeds' own
+ *  address rule runs it again, so a seed that quotes an entry answers the question's word. */
 const seedTextsOf = (seed: string): string[] => {
   try {
     const url = new URL(seed);
-    return [seed, ...[url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p.replace(/\+/g, ' ')))];
+    return [seed, decodedRawOf(seed), ...[url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p.replace(/\+/g, ' ')))];
   } catch { return [seed]; }
 };
 

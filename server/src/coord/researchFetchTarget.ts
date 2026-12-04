@@ -11,6 +11,7 @@
 //
 // FIRST REFUSAL, TOP TO BOTTOM. Each refusal answers one closed reason for the research log (PR 3); the body hears
 // `fetch-refused` alone (C93), because a detailed refusal is an oracle.
+import { domainToUnicode } from 'node:url';
 import {
   RESEARCH_BOUNDS, RESEARCH_CREDENTIAL_PARAM_PREFIXES, RESEARCH_CREDENTIAL_PARAMS, RESEARCH_LOCAL_SUFFIXES,
   type FetchRefusalReason, type FetchUrlReason, type FleetName,
@@ -82,12 +83,36 @@ const credentialShaped = (key: string): boolean => {
 /** A text as the `overlord-only` check and the question read it: NFKC, case folded. */
 const foldText = (s: string): string => s.normalize('NFKC').toLowerCase();
 
-/** The host in every spelling it parses to, for the mask (fix round 1, F1): as parsed, percent-decoded (a scheme that is not
- *  http or https keeps its host's escapes), and each of those NFKC case folded. A malformed escape throws, so the URL refuses
+/** The URL parser's own first step: leading and trailing controls and spaces stripped, every tab and newline removed. */
+const strippedOf = (raw: string): string => raw.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '');
+
+/** The raw URL decoded, as the name checks read it (fix round 2, A1): stripped as the parser strips it, every well-formed
+ *  escape decoded and any other left as written, so it never throws and a URL keeps every answer it had. */
+export const decodedRawOf = (raw: string): string =>
+  strippedOf(raw).replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => { try { return decodeURIComponent(run); } catch { return run; } });
+
+/** The host as `raw` spells it (fix round 2, F1): the authority less its user part and port, percent-decoded, NFKC and every
+ *  default-ignorable code point removed (a soft hyphen goes), and its case KEPT. The parser lower-cases the host, and the
+ *  masker's key shapes are upper case, so this is the one spelling they can match. An http or https URL may spell its slashes
+ *  any way the parser takes; any other scheme names a host only after `//`. A malformed escape throws, so the URL refuses
  *  `bad-url`. */
-const hostSpellingsOf = (hostname: string): string[] => {
-  const parsed = [hostname, decodeURIComponent(hostname)];
-  return [...parsed, ...parsed.map(foldText)];
+const spelledHostOf = (raw: string): string => {
+  const m = /^([A-Za-z][A-Za-z0-9+.-]*):([/\\]*)([^/?#\\]*)/.exec(strippedOf(raw));
+  if (m === null) return '';
+  const special = /^https?$/i.test(m[1]!);
+  if (!special && m[2] !== '//') return '';
+  const authority = m[3]!;
+  const host = authority.slice(authority.lastIndexOf('@') + 1).replace(/:\d*$/, '');
+  return decodeURIComponent(host).normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+};
+
+/** The host in every spelling it parses to (fix rounds 1 and 2, F1 and A1): as parsed, percent-decoded (a scheme that is not
+ *  http or https keeps its host's escapes), as Unicode (an international name the parser wrote in its ASCII form), each of
+ *  those NFKC case folded, and the host as the URL spells it, its case kept. The mask, the `overlord-only` check, the
+ *  private-name list and the fleet names read them all, and so do the question's seed hosts. A malformed escape throws. */
+export const hostSpellingsOf = (raw: string, hostname: string): string[] => {
+  const parsed = [hostname, decodeURIComponent(hostname), domainToUnicode(hostname)].filter((h) => h !== '');
+  return [...parsed, ...parsed.map(foldText), spelledHostOf(raw)].filter((h) => h !== '');
 };
 
 /** The URL half: a URL alone, before anything resolves. */
@@ -96,10 +121,12 @@ export function fetchUrlVerdict(raw: string, f: FetchUrlFacts): FetchUrlVerdict 
   let url: URL;
   let hosts: string[];
   let decoded: string[];
+  let decodedRaw: string;
   try {
     url = new URL(raw);
-    hosts = hostSpellingsOf(url.hostname);
+    hosts = hostSpellingsOf(raw, url.hostname);
     decoded = [url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p));
+    decodedRaw = decodedRawOf(raw);
   } catch {
     return refuse('bad-url');
   }
@@ -116,7 +143,8 @@ export function fetchUrlVerdict(raw: string, f: FetchUrlFacts): FetchUrlVerdict 
   if (f.consoleHosts.some((n) => isUnder(host, fold(n)))) return refuse('console-host');
   if (f.blocklist === 'unmeasured') return refuse('blocklist-unmeasured');
   if (f.blocklist.some((n) => isUnder(host, fold(n)))) return refuse('blocklist');
-  const texts = [host, ...decoded, raw];
+  // The name checks read every spelling of the host, the decoded parts, the raw URL and the raw URL decoded (fix round 2, A1).
+  const texts = [host, ...hosts, ...decoded, raw, decodedRaw];
   const entries = f.overlordOnly.map(foldText).filter((e) => e !== '');
   const quoted = [...texts, ...[url.search, url.hash].map((p) => decodeURIComponent(p.replace(/\+/g, ' ')))].map(foldText);
   if (quoted.some((t) => entries.some((e) => t.includes(e)))) return refuse('overlord-only');

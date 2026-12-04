@@ -223,8 +223,19 @@ test runs through `ccrc test -- …`.
 - [ ] Pure; the facts (`blocklist`, `ownAddresses: readonly string[] | 'unmeasured'`, `exposure`, the name list state, the
   fleet names, the mask) arrive as arguments. It makes no decision a later adapter repeats: PR 4's fetcher asks it at every
   hop and connects only to an address it passed.
-- **Mutation rows (RA-FT-1..12):** one per reason row dropped; `ownAddresses: 'unmeasured'` read as an empty list; `some`
-  for `every` over addresses → red each.
+- [ ] The fix rounds' additions (reviews 4893 and 4905, calls 3286 and 3311):
+  - every URL also passes the `overlord-only` check (round 1, A1), over the host, the decoded parts (a query's `+` read as a
+    space), the raw URL and the raw URL decoded;
+  - the mask and the three name checks read the host in every spelling it parses to (round 1, F1, and round 2, A1): as
+    parsed, percent-decoded, as Unicode, each NFKC case folded, and as the URL spells it with its case kept (round 2, F1: the
+    masker's key shapes are upper case and the parser lower-cases the host);
+  - the console's names, the blocklist and the fleet names are each a list or `'unmeasured'`, which refuses with its own
+    word (round 1, C1);
+  - an own address no key can be made of refuses `own-unmeasured` (round 1, A2), and `addressKeyOf` folds the mapped form,
+    so an own address measured in it still matches (round 1, F4).
+- **Mutation rows (RA-FT-1..12, and RA-FT-13..51 with the fix rounds):** one per reason row dropped; `ownAddresses:
+  'unmeasured'` read as an empty list; `some` for `every` over addresses; each spelling and each fix-round check dropped →
+  red each.
 
 ### Task 7. `researchQuestionVerdict`
 
@@ -236,9 +247,13 @@ test runs through `ccrc test -- …`.
   `unreadable` list refuses; `none` passes, as the decision model's screen reads it); `fleetNameHits` over the same. Then
   every seed passes `fetchUrlVerdict`, else `egress-refused`. The verdict carries each check's own word for the log (PR 3)
   beside the one answer word.
-- [ ] Pure; the mask, the lists, the names and the URL facts are arguments.
-- **Mutation rows (RA-Q-1..9):** drop each of the four checks; skip the seeds' hosts; skip `fetchUrlVerdict` on seeds; read
-  an unreadable list as none; lengthen a cap by one; accept an extra key → red each.
+- [ ] Pure; the mask, the lists, the names and the URL facts are arguments. Its facts are the URL's (`QuestionFacts` is
+  `FetchUrlFacts`, round 1, A1). The `overlord-only` check reads every seed whole: the raw URL, the raw URL decoded and its
+  decoded parts. Every seed's host joins the parts in every spelling the URL rule reads (round 2, F1 and A1). Fleet names
+  the caller could not read refuse as their own check (round 1, C1).
+- **Mutation rows (RA-Q-1..9, and RA-Q-10..24 with the fix rounds):** drop each of the four checks; skip the seeds' hosts;
+  skip `fetchUrlVerdict` on seeds; read an unreadable list as none; lengthen a cap by one; accept an extra key; drop each
+  fix-round spelling or check → red each.
 
 ### Task 8. `researchRecordVerdict`
 
@@ -249,7 +264,9 @@ test runs through `ccrc test -- …`.
   - The grammars: a `number` (an optional sign, digits, an optional fraction, no exponent, no separators), a `date`
     (`YYYY-MM-DD`, a real calendar day), a `version` (a semantic-version-shaped literal with an optional leading `v`, its
     pre-release and build parts together at most 32 characters, their `-` and `+` included: fix round 1, F2), a
-    `choice` among its options, a `url` passing `fetchUrlVerdict`; each has a canonical literal.
+    `choice` among its options, a `url` passing `fetchUrlVerdict`; each has a canonical literal. A `url` value refused for
+    a list the caller could not read answers `record-unmeasured` with that list's own word, never `bad-value` (fix round 2,
+    F2).
   - The spans: `found` when the span, whitespace folded, is an exact substring of a page the fetcher served for this
     question (pages are an argument: their text and host); else `unfound`. A `number`, `date`, `version`, `url` or `choice`
     field is `verified` only when a found span holds its canonical literal; `corroborated` when found spans holding it come
@@ -257,7 +274,8 @@ test runs through `ccrc test -- …`.
     A span from no page, a search result alone included, is never `found`.
   - The instruction check: a `text` or `version` value and every span are passed to an `instructs` argument; flagged text is
     withheld and named by id (question 7). An unfound source's URL passes `fetchUrlVerdict` and its host `instructs`, or the
-    source is dropped with its reason (fix round 1, F3).
+    source is dropped with its reason (fix round 1, F3). Every text reaches `instructs` as written; the checker folds `-`,
+    `.`, `_` and `+` to a space itself, and this decider folds nothing for it (fix round 2).
 - [ ] Pure; the record, the question's declared shape, the served pages and `instructs` are arguments. The second-refusal
   rule ("a second refusal ends the question `failed`") is the lane's (PR 5), not this decider's.
 - **Mutation rows (RA-R-1..12):** accept an undeclared field; skip a grammar (one row each for number, date, version);

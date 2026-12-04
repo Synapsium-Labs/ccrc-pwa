@@ -57,13 +57,14 @@ sweep's, which are bash and `.mjs` and were measured by hand: applied, the suite
 
 | Rows | Where | How measured |
 |---|---|---|
-| RA-ADDR-1 to RA-ADDR-32 | the address classifier | set, killed |
+| RA-ADDR-1 to RA-ADDR-34 | the address classifier and `addressKeyOf` | set, killed |
 | RA-SUF-1, RA-SUF-2 | the refused suffixes | set, killed |
 | RA-PSL-1 to RA-PSL-9 | `registrableDomainOf` | set, killed |
 | RA-NAME-1 to RA-NAME-9 | `fleetNameHits` | set, killed |
-| RA-FT-1 to RA-FT-31 | the fetch URL and target verdicts | set, killed |
-| RA-Q-1 to RA-Q-21 | `researchQuestionVerdict` | set, killed |
-| RA-R-1 to RA-R-38 | `researchRecordVerdict` | set, killed |
+| RA-FT-1 to RA-FT-51 | the fetch URL and target verdicts | set, killed |
+| RA-Q-1 to RA-Q-24 | `researchQuestionVerdict` | set, killed |
+| RA-R-1 to RA-R-46 | `researchRecordVerdict` | set, killed |
+| RA-HIST-7 | the walk's research skip not counted | by hand, killed |
 | RA-ROLE-1 to RA-ROLE-3b, RA-ROLE-7 to RA-ROLE-7c | the surface, the sandbox list, `roleOf`'s arm | set, killed |
 | RA-ROLE-4 | the marketplace switch dropped from the row's env | set, killed |
 | RA-ROLE-5 | `launchRowOf` not naming the tool server | set, killed |
@@ -161,7 +162,9 @@ not run locally. Each is fixed in the tree:
 ## Fix round 1 (review 4893, ruled under call 3286)
 
 The review found no egress and no way to arm the lane; its findings were holes in the guards' coverage, all fixed here before
-anything calls the deciders. Each fix went red first, and each has a mutation row that the sets kill.
+anything calls the deciders. Each code fix (F1 to F4, A1, A2 and C1) went red first and has rows that the sets kill. A3's
+guard has a CONTROL case instead, measured red with the bare guard put back; C3's counter was measured by hand (RA-HIST-7: the
+sweep is `.mjs`, so no set holds it); A4, C2, C4 and C5 are prose and have no row. The Rows column says which.
 
 | Finding | Fix | Rows |
 |---|---|---|
@@ -179,6 +182,24 @@ anything calls the deciders. Each fix went red first, and each has a mutation ro
 | C4 | The surface arm's change and the `toolServer` key cite call 3286 above. | none |
 | C5 | Task 14's measurement is by hand, and no control run with the fetch allowed was made: said above. | none |
 
+## Fix round 2 (review 4905, ruled under call 3311)
+
+The second review read the first fix round alone. Its findings were again holes in coverage, closed here before any caller
+exists. Every code fix went red first and has rows that the sets kill, except where a row below says it pins today's answer.
+
+| Finding | Fix | Rows |
+|---|---|---|
+| F1 | The parser lower-cases the host, and the masker's key shapes are upper case, so the host is also masked as the URL spells it: the authority less its user part and port, percent-decoded, NFKC, every default-ignorable code point removed (a soft hyphen goes), its case kept (`spelledHostOf`). Cases use a case-sensitive stub of the key-id shape over an escaped, a fullwidth and a soft-hyphened key; `Example.COM`, `GitHub.com`, `AKIA.example.com` and `SG.example.com` stay ok. The question's seed hosts get the same spellings (`hostSpellingsOf`, exported). One more case, an escaped capital host under another scheme, keeps RA-FT-33 and 34 live now that the new spellings cover their old cases (it pins today's answer). | RA-FT-43 to 47, RA-Q-23; RA-FT-33, 34 re-aimed |
+| F2 | A `url` value refused for a list the caller could not read answers `record-unmeasured` with that list's own word (`console-hosts-unmeasured`, `blocklist-unmeasured`, `private-names-unreadable`, `fleet-names-unmeasured`), never `record-malformed`'s `bad-value`: the body did nothing wrong (`RESEARCH_RECORD_UNMEASURED`). A URL the body got wrong stays `bad-value`. | RA-R-45, 46 |
+| A1 | The `overlord-only`, private-name and fleet-name checks also read the host as Unicode (`domainToUnicode`, `node:url`, which an L1 file may import) and the raw URL decoded (`decodedRawOf`: stripped as the parser strips it, every well-formed escape decoded, any other left, so it never throws). `überplan` and `bücher` are refused escaped and in their ASCII form; `https://example.org/%\t41` keeps today's answer. A seed is read decoded whole too. | RA-FT-48 to 50, RA-Q-24; RA-FT-17, RA-Q-20 re-aimed |
+| A2 | An `overlord-only` entry only the raw URL carries is refused; an unfound source shows the host its URL passed as, a trailing dot removed; a malformed escape in a host under another scheme is `bad-url`. These pin today's answers. | RA-FT-51, RA-R-44 |
+| A3 | The set ranges above are current; the fix round 1 sentence says which items have rows; `researchQuestion.ts` no longer calls the `overlord-only` check the question's alone; the plan's Tasks 6 and 7 name A1, A2, C1 and this round. | none (prose) |
+| F4 residue | Keying through `addressKeyOf` changed `isolationFacts`' answers for a few spellings, all safely: the mapped loopback written in groups (`::ffff:7f00:1`) now reads as local, while the malformed `ffff:` forms (`ffff:127.0.0.1`, `:ffff:127.0.0.1`, `0:ffff:127.0.0.1`, `::ffff:127.000.0.1`) no longer read as loopback. A peer case pins the first, with the compatible `::7f00:1` not local as its control. | the peer case (pins today's answer) |
+| Instruction check | No fold in the record code: `RecordFacts.instructs` says every text arrives as written and the checker folds `-`, `.`, `_` and `+` to a space itself. The inheritance list below says the same, and the two stub cases say they model that checker. | none (contract) |
+
+Carried by the coordinator's ruling to a follow-up, not this round: C3's counter has no `finally` when `tick` throws; and one
+private mapped-form helper for `isPrivateAddress`, `addressClassOf` and `addressKeyOf`.
+
 ## Residuals
 
 - Nothing installs `ccd/lib/researcher-constitution.md` into a home yet: the installers ship it with the lane (PR 5).
@@ -189,6 +210,8 @@ anything calls the deciders. Each fix went red first, and each has a mutation ro
   `SessionStart` line of a research body can re-enter as an epoch candidate. It carries no text: the walk's slug key and the
   registry key still keep its transcript out. A later history change can ask `researchSkipOf` there too.
 - Two comments still describe the earlier role set (`publicTextClasses.ts`, `artifacts/policy.ts`); neither is a reader.
+- Accepted (fix round 2, F1): a key written all in lower case in a host passes the mask. The real key shapes are upper case,
+  and the parser's own lower-case spelling of a host is no key the masker knows.
 
 ## What PR 3 to PR 6 inherit
 
@@ -203,9 +226,11 @@ anything calls the deciders. Each fix went red first, and each has a mutation ro
   yet; `session-hook-start-loads.test.ts` pins today's answer and changes with it.
 - **`roleOf`'s reader** over the research lane's row (PR 5) sets `researchBody`; until then the fact is false everywhere.
 - **The instruction check:** `researchRecordVerdict` takes `instructs` as an argument; PR 5, its first caller, wires the
-  pattern list that is on `main` then, and says so if none is.
+  pattern list that is on `main` then, and says so if none is. Its contract (fix round 2): every text, a value and an unfound
+  source's host included, arrives as written, with its `-`, `.`, `_` and `+` intact, and the checker folds those four to a
+  space itself; the record code folds nothing for it.
 - **Each refusal word joins Table 11.6 and `shared/refusal.ts` with the route that answers it:** `fetch-refused` in PR 4;
-  `record-malformed`, `not-your-question`, `question-closed` and `fetch-budget` in PR 5; `research-budget`, `research-busy`
+  `record-malformed`, `record-unmeasured`, `not-your-question`, `question-closed` and `fetch-budget` in PR 5; `research-budget`, `research-busy`
   and `research-unknown` in PR 3 or 6.
 - **The rig scenarios** for the research lane's later rows (the ask, the fetcher, the record) can start from the three here;
   a change to the `researcher` row reds `researcher-surface.test.ts` until their planted row follows it.

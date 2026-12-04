@@ -168,6 +168,17 @@ export type ResearchRecordMalformed = (typeof RESEARCH_RECORD_MALFORMED)[number]
 /** The one word a refused record answers (C92). */
 export const RECORD_MALFORMED = 'record-malformed' as const;
 
+/** The lists a `url` value's check reads that the caller could not read (fix round 2, F2): no fault of the body's, so a record
+ *  with a `url` value under one answers `record-unmeasured` with that list's own word, never `record-malformed`'s `bad-value`.
+ *  Each is `fetchUrlVerdict`'s own word. */
+export const RESEARCH_RECORD_UNMEASURED = [
+  'console-hosts-unmeasured', 'blocklist-unmeasured', 'private-names-unreadable', 'fleet-names-unmeasured',
+] as const satisfies readonly FetchUrlReason[];
+export type ResearchRecordUnmeasured = (typeof RESEARCH_RECORD_UNMEASURED)[number];
+
+/** The one word a record answers when a list its check reads was not measured (fix round 2, F2). */
+export const RECORD_UNMEASURED = 'record-unmeasured' as const;
+
 /** Why a source the fetcher never served is dropped from a record (fix round 1, F3): its URL's own refusal, or its host flagged
  *  by the instruction check, since the Overlord reads that host. */
 export const RESEARCH_SOURCE_HOST_INSTRUCTS = 'host-instructs' as const;
@@ -187,6 +198,6 @@ export type ResearchFieldWord = (typeof RESEARCH_FIELD_WORDS)[number];
 const RESEARCH_WORDS: ReadonlySet<string> = new Set<string>([
   ...RESEARCH_FIELD_TYPES, ...FLEET_NAME_KINDS, ...ADDRESS_CLASSES, ...FETCH_URL_REASONS, ...FETCH_ADDRESS_REASONS, FETCH_REFUSED,
   ...RESEARCH_QUESTION_CHECKS, RESEARCH_EGRESS_REFUSED, ...RESEARCH_QUESTION_MALFORMED, ...RESEARCH_BANDS,
-  ...RESEARCH_RECORD_MALFORMED, RECORD_MALFORMED, RESEARCH_SOURCE_HOST_INSTRUCTS, ...RESEARCH_SPAN_WORDS, ...RESEARCH_FIELD_WORDS,
+  ...RESEARCH_RECORD_MALFORMED, RECORD_MALFORMED, RECORD_UNMEASURED, RESEARCH_SOURCE_HOST_INSTRUCTS, ...RESEARCH_SPAN_WORDS, ...RESEARCH_FIELD_WORDS,
 ]);
 export const isResearchWord = (w: string): boolean => RESEARCH_WORDS.has(w);

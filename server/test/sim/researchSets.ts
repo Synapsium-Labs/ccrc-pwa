@@ -135,7 +135,7 @@ export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
   { id: 'RA-FT-14 no blocklist', ...drop("  if (f.blocklist.some((n) => isUnder(host, fold(n)))) return refuse('blocklist');") },
   { id: 'RA-FT-15 no private names', ...drop("  if (egress === 'hit') return refuse('private-name');") },
   { id: 'RA-FT-16 an unreadable list passes', ...drop("  if (egress === 'unreadable') return refuse('private-names-unreadable');") },
-  { id: 'RA-FT-17 the names checks skip the decoded parts', old: '  const texts = [host, ...decoded, raw];', new: '  const texts = [host, raw];' },
+  { id: 'RA-FT-17 the names checks skip the decoded parts', old: '...hosts, ...decoded, raw, decodedRaw];', new: '...hosts, raw];' },
   { id: 'RA-FT-18 no fleet names', ...drop("  if (texts.some((t) => fleetNameHits(t, fleetNames, f.publicRepositories).length > 0)) return refuse('fleet-name');") },
   { id: 'RA-FT-19 no credential parameters', ...drop("  if ([...url.searchParams.keys()].some(credentialShaped)) return refuse('credential-param');") },
   { id: 'RA-FT-20 credential names case-sensitive', old: '  const k = key.toLowerCase();', new: '  const k = key;' },
@@ -144,8 +144,19 @@ export const FETCH_URL_SET = setOver<FetchModule>(FT, FETCH_URL_CASES, [
   // Fix round 1 (review 4893, call 3286): F1, the mask over the host in every spelling; A1, the overlord-only check; C1, a list
   // the caller could not read never passes.
   { id: 'RA-FT-32 the mask skips the host', old: '[raw, ...hosts, ...decoded]', new: '[raw, ...decoded]' },
-  { id: 'RA-FT-33 the host not percent-decoded', old: 'const parsed = [hostname, decodeURIComponent(hostname)];', new: 'const parsed = [hostname];' },
-  { id: 'RA-FT-34 the host\'s spellings not case folded', old: 'return [...parsed, ...parsed.map(foldText)];', new: 'return parsed;' },
+  { id: 'RA-FT-33 the host not percent-decoded', old: 'const parsed = [hostname, decodeURIComponent(hostname), ', new: 'const parsed = [hostname, ' },
+  { id: 'RA-FT-34 the host\'s spellings not case folded', old: 'return [...parsed, ...parsed.map(foldText), spelledHostOf(raw)]', new: 'return [...parsed, spelledHostOf(raw)]' },
+  // Fix round 2, F1: the host as the URL spells it, its case kept, decoded, NFKC and without default-ignorable code points.
+  { id: 'RA-FT-43 the host as the URL spells it not masked', old: ', ...parsed.map(foldText), spelledHostOf(raw)]', new: ', ...parsed.map(foldText)]' },
+  { id: 'RA-FT-44 the spelled host lower-cased', old: ".replace(/\\p{Default_Ignorable_Code_Point}/gu, '');", new: ".replace(/\\p{Default_Ignorable_Code_Point}/gu, '').toLowerCase();" },
+  { id: 'RA-FT-45 default-ignorable code points kept', old: ".normalize('NFKC').replace(/\\p{Default_Ignorable_Code_Point}/gu, '')", new: ".normalize('NFKC')" },
+  { id: 'RA-FT-46 the spelled host not NFKC', old: "decodeURIComponent(host).normalize('NFKC')", new: 'decodeURIComponent(host)' },
+  { id: 'RA-FT-47 the spelled host not percent-decoded', old: "return decodeURIComponent(host).normalize('NFKC')", new: "return host.normalize('NFKC')" },
+  // Fix round 2, A1 and A2: the name checks read the host as Unicode, the raw URL decoded, and the raw URL itself.
+  { id: 'RA-FT-48 the host not read as Unicode', old: ', domainToUnicode(hostname)]', new: ']' },
+  { id: 'RA-FT-49 the name checks skip the host\'s spellings', old: 'const texts = [host, ...hosts, ', new: 'const texts = [host, ' },
+  { id: 'RA-FT-50 the raw URL decoded not read', old: '...decoded, raw, decodedRaw];', new: '...decoded, raw];' },
+  { id: 'RA-FT-51 the raw URL dropped from the name checks', old: '...decoded, raw, decodedRaw];', new: '...decoded, decodedRaw];' },
   { id: 'RA-FT-35 no overlord-only check', ...drop("  if (quoted.some((t) => entries.some((e) => t.includes(e)))) return refuse('overlord-only');") },
   { id: 'RA-FT-36 overlord-only entries not folded', old: 'const entries = f.overlordOnly.map(foldText)', new: 'const entries = f.overlordOnly.map((e) => e)' },
   { id: 'RA-FT-37 a plus in the query not read as a space for overlord-only', old: ", ...[url.search, url.hash].map((p) => decodeURIComponent(p.replace(/\\+/g, ' ')))]", new: ']' },
@@ -178,7 +189,7 @@ export const QUESTION_SET = setOver<QuestionModule>(RQ, QUESTION_CASES, [
   { id: 'RA-Q-1 no mask check', ...drop("  if (parts.some((t) => f.maskChanges(t))) return refused('mask');") },
   { id: 'RA-Q-2 no overlord-only check', ...drop("  if (quoted.some((t) => entries.some((e) => fold(t).includes(e)))) return refused('overlord-only');") },
   { id: 'RA-Q-19 overlord-only check reads seed hosts only', old: '  const quoted = [...parts, ...question.seeds.flatMap(seedTextsOf)];', new: '  const quoted = parts;' },
-  { id: 'RA-Q-20 seed path and query not decoded for overlord-only', old: "    return [seed, ...[url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p.replace(/\\+/g, ' ')))];", new: '    return [seed];' },
+  { id: 'RA-Q-20 seed path and query not decoded for overlord-only', old: "    return [seed, decodedRawOf(seed), ...[url.pathname, url.search, url.hash].map((p) => decodeURIComponent(p.replace(/\\+/g, ' ')))];", new: '    return [seed, decodedRawOf(seed)];' },
   { id: 'RA-Q-21 a plus in a seed query not read as a space', old: "decodeURIComponent(p.replace(/\\+/g, ' '))", new: 'decodeURIComponent(p)' },
   { id: 'RA-Q-3 no private-name check', ...drop("  if (egress === 'hit') return refused('private-name');") },
   { id: 'RA-Q-4 no fleet-name check', ...drop("  if (parts.some((t) => fleetNameHits(t, fleetNames, f.publicRepositories).length > 0)) return refused('fleet-name');") },
@@ -198,6 +209,9 @@ export const QUESTION_SET = setOver<QuestionModule>(RQ, QUESTION_CASES, [
   { id: 'RA-Q-18 an empty ask', old: " || ask.trim() === ''", new: '' },
   // Fix round 1, C1: fleet names the caller could not read never pass.
   { id: 'RA-Q-22 unmeasured fleet names pass', old: "  if (f.fleetNames === 'unmeasured') return refused('fleet-names-unmeasured');", new: "  if (f.fleetNames === 'unmeasured') return { verdict: 'ok', question };" },
+  // Fix round 2, F1 and A1: a seed's host in every spelling the URL rule reads, and a seed decoded whole.
+  { id: 'RA-Q-23 a seed\'s host as parsed only', old: 'try { return hostSpellingsOf(seed, new URL(seed).hostname); }', new: 'try { return [new URL(seed).hostname]; }' },
+  { id: 'RA-Q-24 a seed not read decoded whole', old: 'return [seed, decodedRawOf(seed), ', new: 'return [seed, ' },
 ]);
 
 // ── Task 8: the record's check (RA-R) ────────────────────────────────────────────────────────────────────────────────────
@@ -223,7 +237,7 @@ export const RECORD_SET = setOver<RecordModule>(RR, RECORD_CASES, [
   { id: 'RA-R-15 a literal held inside a longer token', old: "  return token(literal).test(text) || (type === 'version' && token(`v${literal}`).test(text));", new: '  return text.includes(literal);' },
   { id: 'RA-R-16 a version\'s leading v not allowed in the span', old: " || (type === 'version' && token(`v${literal}`).test(text))", new: '' },
   { id: 'RA-R-17 a choice outside its options', old: "case 'choice': return (field.options ?? []).includes(value) ? value : null;", new: "case 'choice': return value;" },
-  { id: 'RA-R-18 a url value not checked', old: "return v.verdict === 'ok' ? v.url : null;", new: 'return value;' },
+  { id: 'RA-R-18 a url value not checked', old: "if (v.verdict === 'ok') return v.url;", new: 'return value;' },
   { id: 'RA-R-19 any yes-no word', old: "case 'yes-no': return value === 'yes' || value === 'no' ? value : null;", new: "case 'yes-no': return value;" },
   { id: 'RA-R-20 an empty text value', old: "case 'text': return value.trim() !== '' ? value : null;", new: "case 'text': return value;" },
   { id: 'RA-R-21 a span matched on any served page', old: 'p.href === s.href && ', new: '' },
@@ -252,6 +266,11 @@ export const RECORD_SET = setOver<RecordModule>(RR, RECORD_CASES, [
   { id: 'RA-R-41 instructs skipped on a version value', old: "if (type === 'text' || type === 'version') return [value];", new: "if (type === 'text') return [value];" },
   { id: 'RA-R-42 an unfound source\'s URL not checked', old: "        if (u.verdict !== 'ok') { dropped.push({ id, reason: u.reason }); continue; }\n", new: "        if (u.verdict !== 'ok') { sources.push({ id, host: new URL(s.href).hostname, span: s.span, word: 'unfound' }); continue; }\n" },
   { id: 'RA-R-43 an unfound source\'s host not checked', ...drop('        if (f.instructs(u.host)) { dropped.push({ id, reason: RESEARCH_SOURCE_HOST_INSTRUCTS }); continue; }') },
+  // Fix round 2, A2: an unfound source shows the host its URL passed as.
+  { id: 'RA-R-44 an unfound source\'s host as parsed', old: '        host = u.host;\n', new: '        host = new URL(s.href).hostname;\n' },
+  // Fix round 2, F2: a list the caller could not read keeps its own word.
+  { id: 'RA-R-45 an unmeasured list folded into bad-value', old: 'return unmeasured === null ? null : { unmeasured };', new: 'return null;' },
+  { id: 'RA-R-46 record-unmeasured answered as malformed', old: "  if ('unmeasured' in shaped) return { verdict: RECORD_UNMEASURED, reason: shaped.unmeasured };", new: "  if ('unmeasured' in shaped) return { verdict: RECORD_MALFORMED, reason: 'bad-value' };" },
 ]);
 
 // ── Task 10: the researcher role (RA-ROLE; rows 4 to 6 sit in the sandbox, launch-row and card sets) ──────────────────────
