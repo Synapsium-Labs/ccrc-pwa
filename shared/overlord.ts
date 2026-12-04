@@ -46,11 +46,23 @@ const OVERLORD_CLASS_MAP = {
 export type OverlordClass = keyof typeof OVERLORD_CLASS_MAP;
 export const OVERLORD_CLASSES = Object.keys(OVERLORD_CLASS_MAP) as OverlordClass[];
 export function overlordClassText(c: OverlordClass): string { return OVERLORD_CLASS_MAP[c]; }
-/** A class a coordinator may state on an item or an ask release: every class but `unknown`. */
-export type StatedClass = Exclude<OverlordClass, 'unknown'>;
-export const STATED_CLASSES = OVERLORD_CLASSES.filter((c): c is StatedClass => c !== 'unknown');
+/** The stated word for a raise that touches no operator-only class (delegated rulings spec 2026-12-02 §2.1, D-9355). It is a
+ *  stated word BESIDE the class map, never a row of it: it is no class member (`classMembersOf` reads it as the empty set), has
+ *  no cover row and no `CLASS_COVERS` entry, and `unknown` stays "a class this build does not know", never none (R1). */
+export const STATED_NONE = 'none';
+const STATED_NONE_MAP = { [STATED_NONE]: 'a routine choice the coordinator may pick, with no operator-only class involved' } as const;
+/** A class word a coordinator may state on an item or an ask release: every class but `unknown`, and `none`. */
+export type StatedClass = Exclude<OverlordClass, 'unknown'> | typeof STATED_NONE;
+export const STATED_CLASSES: readonly StatedClass[] = [
+  ...OVERLORD_CLASSES.filter((c): c is Exclude<OverlordClass, 'unknown'> => c !== 'unknown'), ...(Object.keys(STATED_NONE_MAP) as (typeof STATED_NONE)[]),
+];
 export function isStatedClass(v: unknown): v is StatedClass {
-  return typeof v === 'string' && v !== 'unknown' && Object.prototype.hasOwnProperty.call(OVERLORD_CLASS_MAP, v);
+  return typeof v === 'string' && v !== 'unknown'
+    && (Object.prototype.hasOwnProperty.call(OVERLORD_CLASS_MAP, v) || Object.prototype.hasOwnProperty.call(STATED_NONE_MAP, v));
+}
+/** A stated word's text: the class text for O1 to O8, the stated none's own for `none`. */
+export function statedClassText(c: StatedClass): string {
+  return c === STATED_NONE ? STATED_NONE_MAP[c] : OVERLORD_CLASS_MAP[c];
 }
 
 /** The cases that are never an ask (collaboration spec §4.2): the coordinator rules each itself, records the call and carries
@@ -78,8 +90,9 @@ export const ASK_CLASS_UNCLASSED = 'unclassed';
 /** The view word of an ask that reached the operator with nobody checking it (§4.3): its window lapsed, or it was minted
  *  released (D-9319). Never stored: derived from how the ask reached the operator. */
 export const ASK_CLASS_UNCHECKED = 'unchecked';
-/** A stored class word: a stated class, or `unclassed`. The delegated rulings' PR 2 adds `none` as a row of
- *  `OVERLORD_CLASS_MAP` above, and this type, `STATED_CLASSES` and both readers follow from the map. */
+/** A stored class word: a stated word (O1 to O8, or `none`), or `unclassed`. `none` is a stated word beside `OVERLORD_CLASS_MAP`,
+ *  not a row of it (delegated rulings PR 2, D-9355), so this type, `STATED_CLASSES` and both readers take it from
+ *  `isStatedClass`, and `classMembersOf` below is what reads a stored word as class members. */
 export type StoredClass = StatedClass | typeof ASK_CLASS_UNCLASSED;
 /** A class word the console shows on a row: a stored one, or `unchecked`. */
 export type ShownClass = StoredClass | typeof ASK_CLASS_UNCHECKED;
@@ -95,6 +108,13 @@ export function readStoredClass(v: unknown): StoredClass | 'unknown' | null {
 export function readShownClass(v: unknown): ShownClass | 'unknown' | null {
   if (v === ASK_CLASS_UNCHECKED) return v;
   return readStoredClass(v);
+}
+/** The class members a stored class column stands for (delegated rulings spec §2.2): `none` is the empty set; O1 to O8 is that
+ *  class; `unclassed`, NULL, absent, `unknown`, `unchecked` and any other word is `unknown`, never none. This is the guard "a
+ *  raise with no class reads unknown": only a stated `none` reads as no class. */
+export function classMembersOf(stored: string | null | undefined): readonly OverlordClass[] {
+  if (stored === STATED_NONE) return [];
+  return isStatedClass(stored) ? [stored as Exclude<StatedClass, typeof STATED_NONE>] : ['unknown'];
 }
 /** One class word's counts on the waiting view (D-9322): the rows shown, how many carry a marked `could-answer`, and how many
  *  whose mark could not be read (counted apart, never as marked). */
@@ -246,6 +266,10 @@ const OVERLORD_ACT_KIND_MAP = {
     reversibility: 'compensable', compensator: 'correction-mail', rungs: FULL_ARMED, ceiling: counted('answer') }),
   'answer-ask': row({ what: "Answer a held ask with an option", answer: true, carrier: true, mayCarry: 'question-effect',
     reversibility: 'compensable', compensator: 'correction-mail', rungs: FULL_ARMED, ceiling: counted('answer') }),
+  // The routine effect (delegated rulings spec §2.3, Table 2d; D-9355): the effect a stated `none` carries on a `decide` item. It
+  // is `compensable`, not `reversible`: work moves on a ruling at once, so the correction mail undoes it.
+  'pick-option': row({ what: 'Answer a routine question with one of its options', answer: true, reversibility: 'compensable',
+    compensator: 'correction-mail', rungs: FULL_ARMED, ceiling: counted('answer') }),
   'start-programme': row({ what: 'Start a coordinator in a named workspace', classes: ['O3'], reversibility: 'compensable',
     covers: ['operator-request', 'command'], compensator: 'end-programme', rungs: PROPOSE_THEN_ALLOW, ceiling: counted('start') }),
   'rekick-coordinator': row({ what: 'Re-kick a coordinator as the same session', reversibility: 'compensable',
@@ -291,6 +315,27 @@ export function isOverlordActKind(v: unknown): v is OverlordActKind {
 /** A row by its kind, as a stored string: `null` for a kind this build lacks. A test passes its own over synthetic rows. */
 export type ActRowLookup = (kind: string) => OverlordActRow | null;
 export const actRow: ActRowLookup = (kind) => (isOverlordActKind(kind) ? OVERLORD_ACT_KIND_MAP[kind] : null);
+
+/** The routine effect a stated `none` carries (spec §2.3), read from here by every decider and never spelled twice. */
+export const PICK_OPTION = 'pick-option' satisfies OverlordActKind;
+
+/** The two kinds whose row is a carrier: they carry the effect of the question they answer, so they are no effect themselves. */
+type CarrierKind = 'answer-item' | 'answer-ask';
+/** An effect an item raise may state (spec §2.3): every act kind but a carrier, which is a way of answering and not what is
+ *  answered. `ITEM_EFFECTS` derives from the rows' `carrier` column, so a new carrier row leaves the list at once, and a new
+ *  carrier kind is a compile error here until it joins `CarrierKind` (`dr-stated-none-effect.test.ts` pins the two together). */
+export type ItemEffect = Exclude<OverlordActKind, CarrierKind>;
+export const ITEM_EFFECTS = OVERLORD_ACT_KIND_LIST.filter((k): k is ItemEffect => !OVERLORD_ACT_KIND_MAP[k].carrier);
+export function isItemEffect(v: unknown): v is ItemEffect {
+  return isOverlordActKind(v) && !OVERLORD_ACT_KIND_MAP[v].carrier;
+}
+/** A stored effect column, read: NULL (no effect stated, or a row from before the column) is null; a known effect is itself;
+ *  any other value (a newer build's kind, read after a rollback, or a carrier) is `unknown`, never folded into null, which
+ *  would read as "no effect stated". */
+export function readStoredEffect(v: unknown): ItemEffect | 'unknown' | null {
+  if (v === null || v === undefined) return null;
+  return isItemEffect(v) ? v : 'unknown';
+}
 
 /** One class member and the row it comes from. */
 export interface ClassMember { readonly member: OverlordClass; readonly from: 'act' | 'effect' }

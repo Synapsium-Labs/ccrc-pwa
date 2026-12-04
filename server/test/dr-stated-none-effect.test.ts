@@ -1,0 +1,50 @@
+// The stated none and the effect (delegated rulings spec 2026-12-02 §2.1 to §2.4, D-9355, D-9356; plan
+// `docs/superpowers/plans/2026-12-04-dr-stated-none-effect.md` Task 1): the L0 words in `shared/overlord.ts`. `none` is a stated
+// word beside the class map, never a class member; `classMembersOf` reads a stored class as the members it stands for, `unknown`
+// for every word that is not a stated one; `pick-option` is the routine effect, and `readStoredEffect` never folds an unknown
+// word into null. The cases live in `sim/askClassSets.ts`, which `ask-class.test.ts` runs against each mutant of this module.
+import { describe, expect, it } from 'vitest';
+import * as ov from '../../shared/overlord.js';
+import { statedWordCases } from './sim/askClassSets.js';
+
+describe('the stated none and the effect, in the words module (L0)', () => {
+  for (const [name, fn] of Object.entries(statedWordCases(ov))) it(name, fn);
+});
+
+describe('none is a stated word beside the class map, not a class member (D-9355)', () => {
+  it('STATED_NONE is none, its text is its own, and no class row carries it', () => {
+    expect(ov.STATED_NONE).toBe('none');
+    expect(ov.OVERLORD_CLASSES).not.toContain('none');
+    expect(ov.statedClassText('none').length).toBeGreaterThan(10);
+    for (const c of ov.STATED_CLASSES.filter((w) => w !== 'none')) expect(ov.statedClassText(c), c).not.toBe(ov.statedClassText('none'));
+  });
+  it('the stated list is O1 to O8 then none, and each word has its text', () => {
+    expect(ov.STATED_CLASSES).toEqual(['O1', 'O2', 'O3', 'O4', 'O5', 'O6', 'O7', 'O8', 'none']);
+    for (const c of ov.STATED_CLASSES) expect(ov.statedClassText(c).length, c).toBeGreaterThan(10);
+    for (const c of ov.STATED_CLASSES.filter((w) => w !== 'none')) expect(ov.statedClassText(c), c).toBe(ov.overlordClassText(c as never));
+  });
+  it('readStoredClass and readShownClass accept none; unknown, unchecked and unclassed keep their words', () => {
+    expect(ov.readStoredClass('none')).toBe('none');
+    expect(ov.readShownClass('none')).toBe('none');
+    expect(ov.readShownClass('unchecked')).toBe('unchecked');
+    expect(ov.readStoredClass('unclassed')).toBe('unclassed');
+    expect(ov.readStoredClass('unchecked')).toBe('unknown');
+  });
+});
+
+describe('the item effects: every act kind but a carrier (spec §2.3)', () => {
+  it('ITEM_EFFECTS is the catalogue less its two carriers, in the catalogue order', () => {
+    const carriers = ov.OVERLORD_ACT_KIND_LIST.filter((k) => ov.OVERLORD_ACT_KINDS[k].carrier);
+    expect(carriers).toEqual(['answer-item', 'answer-ask']);
+    expect(ov.ITEM_EFFECTS).toEqual(ov.OVERLORD_ACT_KIND_LIST.filter((k) => !carriers.includes(k)));
+    expect(ov.ITEM_EFFECTS).toContain('pick-option');
+  });
+  it('pick-option is the effect of a routine choice: class none, an answer, compensable by the correction mail', () => {
+    expect(ov.PICK_OPTION).toBe('pick-option');
+    const r = ov.OVERLORD_ACT_KINDS['pick-option'];
+    expect(r.what).toBe('Answer a routine question with one of its options');
+    expect([r.classes, r.answer, r.carrier, r.mayCarry, r.reversibility, r.covers, r.compensator, r.ceiling, r.rungs]).toEqual([
+      [], true, false, [], 'compensable', [], 'correction-mail', { kind: 'counted', group: 'answer' }, { chat: 'refuse', advise: 'refuse', full: 'armed' },
+    ]);
+  });
+});

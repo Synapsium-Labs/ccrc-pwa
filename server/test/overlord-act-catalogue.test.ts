@@ -27,6 +27,8 @@ const TABLE_4: Readonly<Record<string, Line>> = {
   'nudge-owner': route(), 'raise-item': route(),
   'answer-item': [[], true, true, 'question-effect', 'compensable', [], 'attributed', 'correction-mail', 'overlord', 'operate', 'refuse', 'refuse', 'armed'],
   'answer-ask': [[], true, true, 'question-effect', 'compensable', [], 'attributed', 'correction-mail', 'overlord', 'operate', 'refuse', 'refuse', 'armed'],
+  // The routine effect (delegated rulings spec Table 2d, D-9355): class none, an answer, no carrier, compensable by the correction mail.
+  'pick-option': [[], true, false, [], 'compensable', [], 'attributed', 'correction-mail', 'overlord', 'operate', 'refuse', 'refuse', 'armed'],
   'start-programme': [['O3'], false, false, [], 'compensable', ['operator-request', 'command'], 'attributed', 'end-programme', 'overlord', 'operate', 'refuse', 'proposal', 'allow'],
   'rekick-coordinator': [[], false, false, [], 'compensable', [], 'attributed', 'correction-mail', 'overlord', 'operate', 'refuse', 'proposal', 'allow'],
   'approve-spec': [['O3'], false, false, [], 'compensable', ['grant', 'command'], 'attributed', 'correction-mail', 'overlord', 'operate', 'refuse', 'refuse', 'by-grant'],

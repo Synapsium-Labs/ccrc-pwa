@@ -7,7 +7,8 @@
 **Goal:** A coordinator can state class `none` on an item it raises for the operator's preference, with the effect
 `pick-option`. Every item the coordinator raises can carry an `effect`, which the raise door reads and stores in
 `operator_items.effect`. The catalogue gains the `pick-option` effect row. The coordinator skill gains the O7 line of
-the delegated rulings spec, section 2.2: a costly preference that cannot be inferred is O7, never `none`.
+the delegated rulings spec, section 2.2: a preference whose wrong pick would be costly, and that the coordinator cannot
+infer, is O7, never `none`.
 
 **Architecture:** The words are L0, in `shared/overlord.ts`. `none` becomes a stated class word beside O1 to O8. It is
 not a class member: it states that the item's member set is empty. The `pick-option` row joins

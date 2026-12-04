@@ -17,7 +17,7 @@ import { utf8Bytes } from './utf8.js';
 import { PLAN_END_OUTCOMES, type PlanEndOutcome } from './plan.js';
 import type { AnswerMarksView, AskMarkRow } from './answerMarks.js';
 import type { OverlordCallView } from './overlordActs.js';
-import type { ClassMixCount, StoredClass } from './overlord.js';
+import type { ClassMixCount, ItemEffect, StoredClass } from './overlord.js';
 import { LANE_ARM_CONFIRM_MAX, isLaneArmChoice, isLaneArmLane, type LaneArmChoice, type LaneArmLane } from './lane-arm.js';
 
 /** What the operator is asked to do. `decide` and `value` carry an answer; `do` needs none, and its tick may carry the
@@ -365,6 +365,10 @@ export interface ItemView {
    *  `reservedBy` (D-9314), masked on the way out as the item's other texts are, and absent on every other class. */
   operatorClass?: StoredClass | 'unknown';
   classProof?: string;
+  /** The effect the item was raised with (delegated rulings spec 2026-12-02 §2.2, Table 6b): one act kind from the catalogue,
+   *  `pick-option` with the stated class `none`, or `unknown` for a word this build cannot read. ABSENT when none was stated,
+   *  for an item raised before the column, and from a server before it. Nothing in the console draws it yet. */
+  effect?: ItemEffect | 'unknown';
   history: { at: number; act: ItemAct | 'raise' | 'block' | 'unblock'; note: string | null; actor?: ItemActor }[];
 }
 
