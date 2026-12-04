@@ -20,10 +20,14 @@ describe('the docs ring — server/src/docs is classified by its imports (spec 2
   const DOCS_RING_ROLES: Readonly<Record<string, DocsRing>> = {
     'policy.ts': 'L1', 'ports.ts': 'L2', 'ccdsource.ts': 'L3',
     'routes.ts': 'L4', 'hooks.ts': 'L4', 'lane.ts': 'L4', 'cache.ts': 'L4',
+    'ledgerScan.ts': 'L1', 'programmeSet.ts': 'L1',
   };
-  /** The files W2 created. A FLOOR, not a count (the update ring's argument): a new file raises it, and a listed
-   *  file that is gone reds instead of disarming the scan. */
-  const DOCS_RING_FLOOR: readonly string[] = ['policy.ts', 'ports.ts', 'ccdsource.ts', 'routes.ts', 'hooks.ts', 'lane.ts', 'cache.ts'];
+  /** The files W2 created, and the programme read's two pure files (W96). A FLOOR, not a count (the update ring's
+   *  argument): a new file raises it, and a listed file that is gone reds instead of disarming the scan. */
+  const DOCS_RING_FLOOR: readonly string[] = [
+    'policy.ts', 'ports.ts', 'ccdsource.ts', 'routes.ts', 'hooks.ts', 'lane.ts', 'cache.ts', 'ledgerScan.ts',
+    'programmeSet.ts',
+  ];
   /** What L3 may import (the W2 plan's Global Constraints): its server neighbours, node's hash, its own ring's
    *  policy and ports, and L0. A type import is an import. */
   const L3_IMPORTS: ReadonlySet<string> = new Set([
