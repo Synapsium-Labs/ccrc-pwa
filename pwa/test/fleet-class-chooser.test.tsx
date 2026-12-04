@@ -1,5 +1,5 @@
-// The fleet screen's class chooser (routing slice 5, Task 6): a `<select>`
-// beside the fleet head that re-fetches `GET /api/projects?class=<cls>` and
+// The fleet screen's class chooser (routing slice 5, Task 6): a control (a `<select>` until desktop polish wave 227, the
+// design system's popover of radios since) beside the fleet head that re-fetches `GET /api/projects?class=<cls>` and
 // seeds the same class into the `+`'s `route` body. Verified seams: `api.projects(cls?)`
 // already appends `?class=` (slice 4); `api.workspaceAdd` takes an options object
 // whose `route` this task adds (named workspaces S7 widened it with `name` and `wrapper`); `ProjectCard` already
@@ -29,9 +29,13 @@
 //   `flex-auto` replaced by `flex-1` ................... the same case (`the radiogroup no longer grows into the row: expected [ 'ins-toggle', 'flex-1' ] to include 'flex-auto'`;
 //                                                         `flex-auto flex-1` together trips its `not.toContain('flex-1')` line)
 // Final-review fix wave (the chooser as tall as the toggle's options):
-//   `FleetTable` without `className="min-h-row"` on the chooser  "the toggle row's chooser is as tall as the toggle's options, not the tap floor's (T2f, D-6371)"
+//   `FleetTable` without `className="min-h-row"` (since wave 227 the `rowHeight` flag) on the chooser  "the toggle row's chooser is as tall as the toggle's options, not the tap floor's (T2f, D-6371)"
 //                                                         (`FleetTable no longer passes min-h-row to the chooser: expected '// Instrument's fleet list (W2 Task …' to contain '<ClassChooser className="min-h-row" />'`);
 //                                                         green in instrument-list, which cannot measure a height
+// Desktop polish wave 227 (the select becomes the design system's control; spec 2026-12-01 §3.1, R2-A). RUN on a scratch
+// clone, this suite alone; the rows are in the wave's note, docs/superpowers/programs/desktop-polish/visual-polish-round-2.md.
+// The press on a choice no longer closing the panel, the trigger losing the choice's word from its name, and a second
+// class control declared in FleetScreen or FleetTable each red a case here by name.
 // The pins here are source reads: jsdom has no layout. This file catches the `flex-auto` rows and the `min-h-row` row by
 // their classes, and the copied-chooser row by its source text (the `ClassChooser` import, `<ClassChooser`, and no
 // `aria-label="Class"` of the file's own); the runs-row and gate rows live in instrument-list.test.tsx. What the classes DO is
@@ -40,7 +44,7 @@
 // touch at 1280"), which also kills the `flex-wrap`, `flex-1` and `min-h-row` mutants by their geometry.
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { SELECT } from '@overlord/ui';
+import { buttonVariants } from '../../ui/src/primitives/button';
 import { cn } from '../../ui/src/lib/cn';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
@@ -92,6 +96,18 @@ const seed = (store: FleetStore, patch: Partial<ReturnType<FleetStore['getState'
   });
 };
 
+/** The chooser's trigger: a button named "Class: <the choice in force>" (desktop polish wave 227). */
+const chooser = (): HTMLElement => screen.getByRole('button', { name: /^Class: / });
+
+/** Open the chooser and press one of its choices, as a person does: a pointer press, then the click it makes (jsdom's
+ *  `click` alone sends no `pointerdown`, and the press is what tells a pick from an arrow key's move). */
+const choose = async (word: string): Promise<void> => {
+  fireEvent.click(chooser());
+  const radio = await screen.findByRole('radio', { name: word });
+  fireEvent.pointerDown(radio);
+  fireEvent.click(radio);
+};
+
 describe('the fleet screen class chooser (routing slice 5, Task 6)', () => {
   it('choosing Fable re-fetches with ?class=fable and renders the none-with-class row', async () => {
     const urls: string[] = [];
@@ -123,10 +139,12 @@ describe('the fleet screen class chooser (routing slice 5, Task 6)', () => {
 
     await waitFor(() => expect(urls.some((u) => u.includes('/api/projects'))).toBe(true));
 
-    const select = screen.getByLabelText('Class');
-    fireEvent.change(select, { target: { value: 'fable' } });
+    await choose('Fable');
 
     await waitFor(() => expect(urls.some((u) => u.includes('/api/projects?class=fable'))).toBe(true));
+    // A press on a choice closes the panel, as a pick closes a select, and the trigger names the new choice.
+    await waitFor(() => expect(screen.queryByRole('radio', { name: 'Fable' })).toBeNull());
+    expect(chooser()).toHaveAccessibleName('Class: Fable');
     expect(await screen.findByRole('button', { name: /no lane can serve fable/ })).toBeInTheDocument();
   });
 
@@ -148,8 +166,7 @@ describe('the fleet screen class chooser (routing slice 5, Task 6)', () => {
       sessions: [session()],
     });
 
-    const select = screen.getByLabelText('Class');
-    fireEvent.change(select, { target: { value: 'fable' } });
+    await choose('Fable');
 
     fireEvent.click(await screen.findByRole('button', { name: /New workspace on alpha/i }));
     // The tap opens the sheet; the sheet's own confirm is what creates (named workspaces S7).
@@ -181,7 +198,7 @@ describe('the fleet screen class chooser (routing slice 5, Task 6)', () => {
     await waitFor(() => expect(urls.some((u) => u.includes('/api/projects'))).toBe(true));
 
     // The chooser starts on "Automatic" (unset) — never touched here.
-    expect((screen.getByLabelText('Class') as HTMLSelectElement).value).toBe('');
+    expect(chooser()).toHaveAccessibleName('Class: Automatic');
     expect(urls.some((u) => u.includes('/api/projects?class='))).toBe(false);
 
     fireEvent.click(screen.getByRole('button', { name: /New workspace on alpha/i }));
@@ -212,7 +229,7 @@ describe('the fleet screen class chooser (routing slice 5, Task 6)', () => {
     });
     await waitFor(() => expect(urls.some((u) => u.includes('/api/projects'))).toBe(true));
 
-    fireEvent.change(screen.getByLabelText('Class'), { target: { value: 'default' } });
+    await choose('Default');
     await waitFor(() => expect(urls.some((u) => u.includes('/api/projects?class=default'))).toBe(true));
 
     fireEvent.click(await screen.findByRole('button', { name: /New workspace on alpha/i }));
@@ -221,21 +238,29 @@ describe('the fleet screen class chooser (routing slice 5, Task 6)', () => {
     expect(add).toHaveBeenCalledWith('alpha', { route: { class: 'default' } });
   });
 
-  it('offers the four classes in capability order, plus Automatic and Default', () => {
+  it('offers the four classes in capability order, plus Automatic and Default', async () => {
     const store = makeStore();
     renderFleet(<FleetScreen store={store} />);
     seed(store, { conn: 'open', sessions: [session()] });
 
-    const select = screen.getByLabelText('Class') as HTMLSelectElement;
-    const labels = Array.from(select.options).map((o) => o.value);
-    expect(labels).toEqual(['', 'default', 'fable', 'opus', 'sonnet', 'haiku']);
-    // The unset option's word and its title (T3a, D-6331): "Coordinator row" is the registry's name for it.
-    expect(select.options[0]).toHaveTextContent('Automatic');
-    expect(select.options[0]).toHaveAttribute('title', 'The routing matrix picks the class');
-    expect(Array.from(select.options).map((o) => o.textContent)).not.toContain('Coordinator row');
+    fireEvent.click(chooser());
+    // The set is named "Class", as the select was, and holds the same six choices in the same order and words.
+    const group = await screen.findByRole('group', { name: 'Class' });
+    const radios = Array.from(group.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
+    expect(radios.map((r) => r.value)).toEqual(['', 'default', 'fable', 'opus', 'sonnet', 'haiku']);
+    expect(radios.map((r) => r.closest('label')?.textContent)).toEqual(['Automatic', 'Default', 'Fable', 'Opus', 'Sonnet', 'Haiku']);
+    // The one in force is checked: nothing chose a class, so it is "Automatic".
+    expect(radios.map((r) => r.checked)).toEqual([true, false, false, false, false, false]);
+    // The unset choice's word and its title (T3a, D-6331): "Coordinator row" is the registry's name for it. The trigger
+    // carries the same title while that choice is in force.
+    expect(radios[0]!.closest('label')!.querySelector('[title]')).toHaveAttribute('title', 'The routing matrix picks the class');
+    expect(chooser()).toHaveAttribute('title', 'The routing matrix picks the class');
+    expect(radios.map((r) => r.closest('label')?.textContent)).not.toContain('Coordinator row');
   });
 
-  it('renders outside the fleet head, on the runs line', () => {
+  it('renders outside the fleet head, on the runs line below a desk', () => {
+    // Below 900 (jsdom answers no media query, so this is the phone) the runs line holds it; at a desk it opens the bucket
+    // counts' line instead (desktop polish wave 227: refined-shell, instrument-shell and the sidebar-polish browser file).
     // Where this control LIVES is a layout fact with a measured cause, not a
     // cosmetic one: `.fleet-head-right`'s four other items need 244px of
     // min-content and the group has 294px at 390px, while this select is
@@ -261,10 +286,10 @@ describe('the fleet screen class chooser (routing slice 5, Task 6)', () => {
     seed(store, { conn: 'open', pools: { listed: true, byProject: {}, enforcement: 'enforced' },
       sessions: [session()] });
 
-    const select = screen.getByLabelText('Class');
-    expect(select.closest('.fleet-head'), 'the class chooser is back inside the fleet head')
+    const trigger = chooser();
+    expect(trigger.closest('.fleet-head'), 'the class chooser is back inside the fleet head')
       .toBeNull();
-    const line = select.closest('.fleet-runs-line');
+    const line = trigger.closest('.fleet-runs-line');
     expect(line, 'the class chooser left the runs line').not.toBeNull();
     // The partner is there too — a line holding only the chooser is the
     // orphan row this replaced.
@@ -290,8 +315,10 @@ describe('the class chooser is one component (T2f, D-6371)', () => {
 
   it('the chooser is one component: FleetScreen and FleetTable import ClassChooser and declare no class select of their own', () => {
     const chooser = read('fleet', 'ClassChooser.tsx');
-    // Non-vacuity: the component holds the one select, so the absences below are read against a file that has it.
-    expect(chooser.split('aria-label="Class"').length - 1, 'ClassChooser.tsx holds the class select once').toBe(1);
+    // Non-vacuity: the component holds the one control (its trigger's name and its set's legend), so the absences below
+    // are read against a file that has them.
+    expect(chooser.split('aria-label={`Class: ${word}`}').length - 1, 'ClassChooser.tsx names the class trigger once').toBe(1);
+    expect(chooser.split('legend="Class"').length - 1, 'ClassChooser.tsx holds the class set once').toBe(1);
 
     const homes: readonly [string, string, string][] = [
       ['screens/FleetScreen.tsx', read('screens', 'FleetScreen.tsx'), "from '../fleet/ClassChooser'"],
@@ -301,6 +328,7 @@ describe('the class chooser is one component (T2f, D-6371)', () => {
       expect(text, `${name} imports ClassChooser`).toContain(importLine);
       expect(text, `${name} renders ClassChooser`).toContain('<ClassChooser');
       expect(text, `${name} declares a class select of its own`).not.toContain('aria-label="Class"');
+      expect(text, `${name} declares a class control of its own`).not.toMatch(/aria-label=\{`Class: |legend="Class"/);
       expect(text, `${name} reads chooseClass itself`).not.toContain('chooseClass');
       expect(text, `${name} reads classFilter itself`).not.toContain('classFilter');
     }
@@ -324,14 +352,18 @@ describe('the class chooser is one component (T2f, D-6371)', () => {
   });
 
   it("the toggle row's chooser is as tall as the toggle's options, not the tap floor's (T2f, D-6371)", () => {
-    // `min-h-row` REPLACES the select's `min-h-tap` (ui's `cn` declares `row` a spacing key), so the row is as tall in
-    // project mode as in status mode. Under a coarse pointer `--row-h` is 44, so the tap floor still holds there.
-    const merged = cn(SELECT, 'w-auto flex-none max-w-full', 'min-h-row').split(/\s+/);
+    // `min-h-row` REPLACES the trigger button's `min-h-tap` (ui's `cn` declares `row` a spacing key), so the row is as tall
+    // in project mode as in status mode. Under a coarse pointer `--row-h` is 44, so the tap floor still holds there.
+    const merged = cn(buttonVariants({ variant: 'quiet', size: 'fit' }), 'class-chooser flex-none max-w-full gap-1 min-h-row').split(/\s+/);
     expect(merged, 'min-h-row did not reach the DOM').toContain('min-h-row');
     expect(merged, 'min-h-tap survived beside min-h-row').not.toContain('min-h-tap');
-    // The other half: the toggle row asks for it, and the component merges it over its own width utilities.
-    const table = read('skins', 'instrument', 'FleetTable.tsx');
-    expect(table, 'FleetTable no longer passes min-h-row to the chooser').toContain('<ClassChooser className="min-h-row" />');
-    expect(read('fleet', 'ClassChooser.tsx'), 'ClassChooser dropped its className').toContain("cn('w-auto flex-none max-w-full', className)");
+    // The other half: Instrument's desk asks for it (the bucket counts' line it opens since desktop polish wave 227), and
+    // the component wears it then. A flag, not a className, since wave 227: two literal class strings, which the
+    // line-height scan reads. The fleet screen's own line never asks: there `--row-h` is a list row's 52 (tokens.css), so
+    // its trigger keeps the tap floor, as tall as the select it replaced.
+    expect(read('skins', 'instrument', 'FleetTable.tsx'), 'FleetTable no longer asks for the row height').toContain('<ClassChooser rowHeight />');
+    expect(read('screens', 'FleetScreen.tsx'), 'FleetScreen asks for a 52 px trigger').not.toContain('<ClassChooser rowHeight');
+    expect(read('fleet', 'ClassChooser.tsx'), 'ClassChooser no longer wears min-h-row for the flag')
+      .toContain("rowHeight ? 'class-chooser flex-none max-w-full gap-1 min-h-row' : 'class-chooser flex-none max-w-full gap-1'");
   });
 });

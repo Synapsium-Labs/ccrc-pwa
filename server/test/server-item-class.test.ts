@@ -108,7 +108,7 @@ const RAISE_SITES: Record<string, { readonly n: number; readonly classFrom: stri
   'src/coord/ledgersRoutes.ts': { n: 2, classFrom: 'the item door: the stated class, or unclassed in shadow (askClass.ts#classToStore)' },
   'src/coord/ledgersStore.ts': { n: 2, classFrom: 'the definitions of raiseItem and raiseItemCheckedInTx' },
   'src/coord/overlordReadinessStore.ts': { n: 1, classFrom: 'raiseReadinessItem names O4' },
-  'src/coord/overlordRoutes.ts': { n: 1, classFrom: 'the foreign keep-awake marker names O6' },
+  'src/coord/overlordStartSteps.ts': { n: 1, classFrom: 'the foreign keep-awake marker names O6 (raiseForeignMarker, moved here by #4219)' },
   'src/coord/planRoutes.ts': { n: 1, classFrom: 'raisedItemInput names O3' },
   'src/coord/programmeLifecycleActs.ts': { n: 1, classFrom: 'end-programme' },
   'src/coord/reviewRelease.ts': { n: 1, classFrom: 'release-review' },

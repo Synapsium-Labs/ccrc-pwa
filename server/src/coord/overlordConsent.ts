@@ -9,6 +9,7 @@
 import type { PoolSet } from '../../../shared/poolset.js';
 import { parseAccountPools, parseOverlordModel, type OverlordModelClass } from '../../../shared/overlord-designation.js';
 import { isConsentLaneList, type ConsentDoorBody, type ConsentLane, type ConsentState } from '../../../shared/overlord-consent.js';
+import type { AutoStartCause, AutoStartGate, AutoStartStop, AutoStartVerdictWord } from '../../../shared/overlord-autostart.js';
 import { authorityEntry, canonicalAuthorityMove } from './overlordAuthority.js';
 
 /** One confirmed record's values, as the row carries them: the account set in the operator's order (the record's is sorted). */
@@ -25,12 +26,31 @@ export type ConsentRowSeen =
   | { readonly kind: 'row'; readonly state: ConsentState; readonly values: ConsentValues; readonly tryAgainAt: number | null }
   | { readonly kind: 'unreadable'; readonly detail: string };
 
-/** `overlord_autostart` as the store read it. `lanesSpent` counts only for the record named by `lanesSpentFor`. */
+/** The row's count fields, as the lane's stored row carries them (migration 156 holds them). Times are epoch ms, newest last.
+ *  `failedStarts` and `recoveries` are the two 24-hour lists; `backoffCount` counts failed starts on `digest`. Declared here, not
+ *  in `overlordAutoStart.ts` (which re-exports it), so this file imports nothing back from the decider: no import cycle. */
+export interface AutoStartCountsRow {
+  readonly failedStarts: readonly number[];
+  readonly recoveries: readonly number[];
+  readonly backoffCount: number;
+  readonly nextTryAt: number | null;
+  readonly digest: string | null;
+  readonly stopped: AutoStartStop | null;
+  readonly wentLiveAt: number | null;
+  readonly tryAgainConsumedAt: number | null;
+}
+
+/** `overlord_autostart` as the store read it. `lanesSpent` counts only for the record named by `lanesSpentFor`. The pass columns
+ *  (`lastOutcome` to `liveGeneration`) are the lane's last pass, written by `overlordAutoStartStore.ts#recordStartPassInTx`. */
 export type AutoStartRowSeen =
   | { readonly kind: 'absent' }
   | {
     readonly kind: 'row'; readonly lastBootEpoch: number | null; readonly heldOpKey: string | null;
     readonly lanesSpent: readonly ConsentLane[]; readonly lanesSpentFor: string | null;
+    readonly counts: AutoStartCountsRow;
+    readonly lastOutcome: AutoStartVerdictWord | null; readonly cause: AutoStartCause | null; readonly gate: AutoStartGate | null;
+    readonly probeAskedAt: number | null; readonly attemptId: string | null;
+    readonly liveSessionId: string | null; readonly liveGeneration: string | null;
   }
   | { readonly kind: 'unreadable'; readonly detail: string };
 
@@ -41,6 +61,11 @@ export type ConsentRead =
   | { readonly word: 'unconfirmed'; readonly why: 'never' }
   | { readonly word: 'unconfirmed'; readonly why: 'held'; readonly values: ConsentValues }
   | { readonly word: 'unmeasured'; readonly detail: string };
+
+/** The key a pass records its read of the consent under, and the writer compares again in its own transaction
+ *  (`overlordAutoStartStore.ts#recordStartPassInTx`): the word and the record's key, when the read has values. A switch off, a
+ *  hold or a new confirm changes it. */
+export const consentKeyOf = (read: ConsentRead): string => `${read.word}:${'values' in read ? read.values.opKey : ''}`;
 
 /** The consent's read, from its row and the lane's row. */
 export function consentReadOf(row: ConsentRowSeen, autostart: AutoStartRowSeen): ConsentRead {
@@ -94,7 +119,9 @@ export function consentDoorVerdict(body: ConsentDoorBody, read: ConsentRead, opK
 }
 
 /** Retire turns the consent off in every state but `off` (C83): the operator's no is recorded even over a consent that was never
- *  confirmed, and a read that failed is written off too, the safe direction. */
+ *  confirmed, and a read that failed is written off too, the safe direction. The verdict asks for the write; the writer's one arm
+ *  that writes nothing is the store's (`row-only` with no row, review 4831 F2), where the consent stays `unconfirmed` (review
+ *  4869 A2). */
 export function retireConsentVerdict(read: ConsentRead, opKey: string): ConsentWrite | { readonly act: 'keep' } {
   return read.word === 'off' ? { act: 'keep' } : { act: 'write', state: 'off', values: offValues(read, opKey) };
 }

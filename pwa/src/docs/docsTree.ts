@@ -1,33 +1,27 @@
 // The Docs listing's pure rules (spec 2026-10-01 4.4; W5 part 1 Task 9): what a section or directory page lists and
 // in what order, what a path page IS (a leaf, a directory, or not in this listing), the section labels and the
-// counts string. Every list of sections is derived from L0's `DOC_SECTION_SLUGS`, and the label and order tables are
-// `Record`s over its type, so a seventh section is a compile error here until it has both. No React, no DOM, no state.
+// counts string. Every list of sections is derived from L0's `DOC_SECTION_SLUGS`, and the label, noun and order tables
+// are columns of L0's one table of section words (`DOC_SECTION_WORDS`, spec 2026-12-03 section 3.2, N17), so a new
+// section has its words there or nowhere. No React, no DOM, no state.
 import {
-  DOC_SECTION_SLUGS, DOCS_INDEX_NEWEST_PER_SECTION, entryView,
-  type DocContentClass, type DocSectionSlug, type DocsEntry, type DocsIndexRow, type DocsPageLocation, type DocsTreeOk, type DraftsFacts,
-  type EntryMode, type EntryView, type GithubTarget,
+  DOC_SECTION_SLUGS, DOC_SECTION_WORDS, DOCS_INDEX_NEWEST_PER_SECTION, entryView,
+  type DocContentClass, type DocSectionSlug, type DocSectionWords, type DocsEntry, type DocsIndexRow, type DocsPageLocation,
+  type DocsTreeOk, type DraftsFacts, type EntryMode, type EntryView, type GithubTarget,
 } from '../../../shared/docs';
 
+/** One column of the table of section words, keyed by section in `DOC_SECTION_SLUGS` order. */
+function sectionColumn<K extends 'label' | 'one' | 'order'>(column: K):
+  Readonly<Record<DocSectionSlug, DocSectionWords[K]>> {
+  return Object.fromEntries(DOC_SECTION_SLUGS.map((s) => [s, DOC_SECTION_WORDS[s][column]])) as
+    Record<DocSectionSlug, DocSectionWords[K]>;
+}
+
 /** A section's label, also the noun of its count (`12 specs · 40 plans · 3 design · 0 conventions`). */
-export const SECTION_LABEL: Readonly<Record<DocSectionSlug, string>> = {
-  specs: 'specs',
-  plans: 'plans',
-  'product-design': 'design',
-  conventions: 'conventions',
-  vision: 'vision',
-  promise: 'promise',
-};
+export const SECTION_LABEL: Readonly<Record<DocSectionSlug, string>> = sectionColumn('label');
 
 /** How a section lists (spec 4.4): `specs` and `plans` newest first (name descending; their names are
- *  date-prefixed), the other four alphabetical. Folders and files each follow it. */
-export const SECTION_ORDER: Readonly<Record<DocSectionSlug, 'newest-first' | 'alphabetical'>> = {
-  specs: 'newest-first',
-  plans: 'newest-first',
-  'product-design': 'alphabetical',
-  conventions: 'alphabetical',
-  vision: 'alphabetical',
-  promise: 'alphabetical',
-};
+ *  date-prefixed), the others alphabetical. Folders and files each follow it. */
+export const SECTION_ORDER: Readonly<Record<DocSectionSlug, 'newest-first' | 'alphabetical'>> = sectionColumn('order');
 
 /** A row's glyph by the path's content class (decorative; the row's name carries the meaning). */
 export const CLASS_GLYPH: Readonly<Record<DocContentClass, string>> = {
@@ -81,17 +75,10 @@ export function listDir(
 }
 
 /** A count of one's noun (D-5502): `1 spec`, never `1 specs`. */
-const SECTION_LABEL_ONE: Readonly<Record<DocSectionSlug, string>> = {
-  specs: 'spec',
-  plans: 'plan',
-  'product-design': 'design',
-  conventions: 'convention',
-  vision: 'vision',
-  promise: 'promise',
-};
+const SECTION_LABEL_ONE: Readonly<Record<DocSectionSlug, string>> = sectionColumn('one');
 
-/** An index row's counts in `DOC_SECTION_SLUGS` order, for the sections its ccd serves: six, or four from a ccd without
- *  the sections token (rich-docs spec G1, W5b). THE ONE READER of `DocsIndexRow.sections` (the wire's absence-permits
+/** An index row's counts in `DOC_SECTION_SLUGS` order, for the sections its ccd serves for the sections word it was asked
+ *  with (rich-docs spec G1, W5b; spec 2026-12-03 section 3.2). THE ONE READER of `DocsIndexRow.sections` (the wire's absence-permits
  *  rule): a slug the row does not carry is left out, never shown as `?` or 0; a `null` count is kept (not known). */
 export function presentSectionCounts(counts: Readonly<Partial<Record<DocSectionSlug, number | null>>>):
   readonly (readonly [DocSectionSlug, number | null])[] {

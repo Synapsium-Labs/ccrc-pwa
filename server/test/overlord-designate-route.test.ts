@@ -938,19 +938,23 @@ describe('the lane guard on Start (overlord-v1, call 1887)', () => {
   it('CENSUS: the store\'s lane reader is called by the lane helper alone, which the start facts and Restart call, and no one else', () => {
     const ROUTES = path.resolve(import.meta.dirname, '../src/coord/overlordRoutes.ts');
     const named = (n: string) => (c: { name: string | null }): boolean => c.name !== null && (c.name === n || c.name.endsWith(`.${n}`));
+    // The lane helper and the start facts moved to `overlordStartSteps.ts` (auto-start PR 2, Task 2); the census reads both files.
+    const STEPS = path.resolve(import.meta.dirname, '../src/coord/overlordStartSteps.ts');
     const all = callsIn(symbolOf(ROUTES, 'registerOverlordRoutes'));
-    const lines = (s: string, n: string) => callsIn(symbolOf(ROUTES, s)).filter(named(n)).map((c) => c.line);
-    // The reader: once, inside `laneViewOf`.
-    expect(all.filter(named('laneArmSetting')).map((c) => c.line)).toEqual(lines('registerOverlordRoutes.laneViewOf', 'laneArmSetting'));
-    expect(all.filter(named('laneArmSetting'))).toHaveLength(1);
+    const lines = (s: string, n: string) => callsIn(symbolOf(STEPS, s)).filter(named(n)).map((c) => c.line);
+    // The reader: once, inside `laneViewOf`, and in no other function of either file.
+    expect(all.filter(named('laneArmSetting'))).toHaveLength(0);
+    for (const s of ['startFactsOf', 'createBody', 'raiseForeignMarker', 'logUnreadLanes', 'drainOwedStops', 'readAccountFacts']) {
+      expect(callsIn(symbolOf(STEPS, s)).filter(named('laneArmSetting')), s).toHaveLength(0);
+    }
+    expect(lines('laneViewOf', 'laneArmSetting')).toHaveLength(1);
     // The helper: the exact set of callers (call 1941), the start facts once and Restart's handler (an arrow inside its
     // `app.post` registration, read by that call's span) once.
     const restartRoute = all.filter((c) => c.callee === 'app.post' && (c.args[0]?.text ?? '').replace(/['"`]/g, '') === '/api/overlord/restart');
     expect(restartRoute).toHaveLength(1);
     const inRestart = all.filter(named('laneViewOf')).filter((c) => c.start > restartRoute[0]!.start && c.end <= restartRoute[0]!.end);
-    expect(all.filter(named('laneViewOf')).map((c) => c.line).sort((a, b) => a - b))
-      .toEqual([...lines('registerOverlordRoutes.startFactsOf', 'laneViewOf'), ...inRestart.map((c) => c.line)].sort((a, b) => a - b));
-    expect([lines('registerOverlordRoutes.startFactsOf', 'laneViewOf').length, inRestart.length]).toEqual([1, 1]);
+    expect(all.filter(named('laneViewOf'))).toHaveLength(1);
+    expect([lines('startFactsOf', 'laneViewOf').length, inRestart.length]).toEqual([1, 1]);
     // The start facts: Start and Rebind, once each.
     const askers = ['registerOverlordRoutes.designate', 'registerOverlordRoutes.rebind']
       .map((s) => callsIn(symbolOf(ROUTES, s)).filter(named('startFactsOf')).length);

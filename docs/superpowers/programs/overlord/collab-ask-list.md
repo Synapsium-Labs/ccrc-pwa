@@ -20,7 +20,7 @@ Deviations section. The migration was to take position 158 and be renumbered by 
 |---|---|
 | The list: `OVERLORD_CLASSES` O1 to O8, `NOT_AN_ASK` N1 to N8, `readStoredClass`, `readShownClass`, `ClassMixCount` | `shared/overlord.ts` (L0) |
 | The decider: `readStatedClass`, `classToStore`, `SERVER_ITEM_CLASS`, `askClassOf`, `classMixOf` | `server/src/coord/askClass.ts` (L1) |
-| Columns `operator_items.operatorClass`, `classProof` and `asks.releaseClass`, `releaseClassProof`, plus the `ask-class` lane row, seeded `shadow` | migration 156 in `server/src/coord/schema.ts` |
+| Columns `operator_items.operatorClass`, `classProof` and `asks.releaseClass`, `releaseClassProof`, plus the `ask-class` lane row, seeded `shadow` | migration 157 in `server/src/coord/schema.ts` (156 before the land-sync below) |
 | The item door reads the class, refuses N codes, O8 with no `reservedBy` and O7 with no `notInferable`, and stores the class or `unclassed` | `server/src/coord/ledgersRoutes.ts` |
 | Server raises: an action verb takes its `SERVER_ITEM_CLASS` row; the six items with no verb name their class in their builder; a server raise with neither throws | `ledgersStore.ts#checkRaise`, the six builders |
 | The ask release reads the class before its compare-and-set, refuses a class on a permission prompt, and writes the class in the decline's own statement | `server/src/coord/routes.ts`, `questions.ts`, `store.ts#declineAsk` |
@@ -167,6 +167,19 @@ build's misses (so the suite stays `red`, `shallow`):
 - **Ruled no change.** A2: the class is decided before the CAS on purpose, as the comment there says.
 - **Carried by the coordinator to later work.** The could-answer counts line is not labelled "all programmes" while
   a filter is on.
+
+## Land-sync after #4219 (the coordinator's go, 49770)
+
+#4219 landed while fix round 1's second push waited, and the merge probe answered a conflict. One `git merge` of main
+93fbc0ce75 (no rebase) carries both sides:
+
+- **The migration is now 157**, after #4219's 156 (the start lane's counts). Its comment, the two count pins in
+  `coord-db.test.ts`, the slot pin, and both rewind fixtures (`limit-samples-store.test.ts`: thirty-one later migrations,
+  the limit-samples slot at `COORD_SCHEMA_VERSION - 32`; `run-close-switch.test.ts`: undo 157, then 156) moved with it.
+  #4211 is doing its own land-sync to 157 and will likely land first. This branch then renumbers to 158 at the next
+  land-sync, not now: a gap in the sequence would break the counts.
+- **O6 moved with `raiseForeignMarker`** into `server/src/coord/overlordStartSteps.ts`, with run 4915's consent (that
+  file's holder), and the census row in `server-item-class.test.ts` now names that file.
 
 ## Where landing will meet other branches
 

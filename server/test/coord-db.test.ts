@@ -815,9 +815,10 @@ describe('coord.db: migration 4 — runs.dispatchStartedAt', () => {
     // and MIGRATIONS[152] (kit_service_sign_ins and the kit-gateway-oauth row, seeded shadow, Kit W5),
     // and MIGRATIONS[153] (face_names and face_settings.nameCardEndedAt, delegated rulings PR 1),
     // and MIGRATIONS[154] (overlord_consent and overlord_autostart, the Overlord's start consent, auto-start PR 1),
-    // and MIGRATIONS[155] (the item and ask class columns and the ask-class row, seeded shadow, the ask list).
-    expect(COORD_SCHEMA_VERSION).toBe(156);
-    expect(MIGRATIONS.length).toBe(156);
+    // and MIGRATIONS[155] (the start lane's counts on overlord_autostart, auto-start PR 2),
+    // and MIGRATIONS[156] (the item and ask class columns and the ask-class row, seeded shadow, the ask list).
+    expect(COORD_SCHEMA_VERSION).toBe(157);
+    expect(MIGRATIONS.length).toBe(157);
   });
 
   it('is ADDITIVE: every column migration 1 wrote is still on the table, unchanged', () => {
@@ -1015,8 +1016,9 @@ describe('coord.db: migration 11— runs.kind and runs.reviews (design 2026-09-1
     // and MIGRATIONS[152] (the sign-in table and the kit-gateway-oauth row, Kit W5),
     // and MIGRATIONS[153] (the character names, delegated rulings PR 1),
     // and MIGRATIONS[154] (the start consent's two tables, auto-start PR 1),
-    // and MIGRATIONS[155] (the class columns and the ask-class row, the ask list); the migration above is still entry 11.
-    expect(COORD_SCHEMA_VERSION).toBe(156);
+    // and MIGRATIONS[155] (the start lane's counts, auto-start PR 2),
+    // and MIGRATIONS[156] (the class columns and the ask-class row, the ask list); the migration above is still entry 11.
+    expect(COORD_SCHEMA_VERSION).toBe(157);
     const row = db.prepare('SELECT kind, reviews FROM runs').get() as { kind: string; reviews: number | null };
     expect(row).toEqual({ kind: 'work', reviews: null });
     db.close();
@@ -3336,7 +3338,7 @@ describe('coord.db: the item and ask class (collaboration spec 2026-12-01 §4, t
     db.prepare(`SELECT name, type, "notnull", dflt_value FROM pragma_table_info('${table}')`).all() as never;
 
   it('FOUR NULLABLE TEXT COLUMNS with no CHECK, and the ask-class row seeded shadow, in one entry', () => {
-    expect(SLOT).toBe(156);
+    expect(SLOT).toBe(157);
     const statements = MIGRATIONS[SLOT - 1]!.split(';').map((x) => x.trim()).filter(Boolean);
     expect(statements).toEqual([
       'ALTER TABLE operator_items ADD COLUMN operatorClass TEXT', 'ALTER TABLE operator_items ADD COLUMN classProof TEXT',

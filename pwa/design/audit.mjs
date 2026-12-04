@@ -920,6 +920,10 @@ export const INHERITED_GROUNDS = {
     under: ['var(--bg-surface)'],
     why: "child-reclamation wave 5's child-of-run label is a .sess-meta cell on an unselected .sess-line, whose ground is the project card, in the same ink-tertiary register as .sess-held next door. Its selector names no ancestor, so no route could ground it; without this entry it would join the uncovered census, which new rules may not do. The SELECTED row is answered by the achromatic group (--edge-strong), pinned separately in fleet-css.test.ts",
   },
+  '.sess-body > .sess-meta:not(.sess-meta--context) > .sess-state:not(:last-child)::after': {
+    under: ['var(--bg-surface)'],
+    why: "desktop polish wave 227's state-word middot: on the session row's status line the separator is the state word's own ::after (so a state word that drops whole takes its middot with it), in the ink-tertiary register of the .sess-meta middot it replaces there. It is a .sess-meta cell's pseudo-element on an unselected .sess-line, whose ground is the project card; its selector names no painted ancestor, so no route could ground it, and without this entry it would join the uncovered census, which new rules may not do. The SELECTED row is answered by the achromatic group (--edge-strong), pinned separately in fleet-css.test.ts",
+  },
   '.sess-restart': {
     under: ['var(--bg-surface)'],
     why: "D-5237's restart cell (\"restarted · out of memory · 3m ago\") is a .sess-meta cell on an unselected .sess-line, whose ground is the project card, in the same ink-tertiary register as .sess-held next door. Its selector names no ancestor, so no route could ground it; without this entry it would join the uncovered census, which new rules may not do. The SELECTED row is answered by the achromatic group (--edge-strong), pinned separately in fleet-css.test.ts",

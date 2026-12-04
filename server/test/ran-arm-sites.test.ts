@@ -34,7 +34,7 @@ describe('archiveOutcome: a call that never ran has no refusal word to read', ()
 describe('the docs adapter reads the link\'s faces off the ran arm', () => {
   const READY: FleetState = { connected: true, downSince: null, rosterFp: null, build: null, ccdVerbs: ['caps', 'docs-tree', 'docs-v1'] };
   const SRC = { project: 'project-a' } as never;
-  const tree = (res: CcdResult) => ccdDocsReader({ runCcd: async () => res, fleetState: READY }).tree(SRC, null);
+  const tree = (res: CcdResult) => ccdDocsReader({ runCcd: async () => res, fleetState: READY }).tree(SRC, null, 'base');
   const arm = (reason: 'transport' | 'spawn' | 'timeout', detail: string): CcdResult =>
     ({ ran: false, reason, detail, ok: false, stdout: '', stderr: detail, killed: UNMEASURED, signal: UNMEASURED });
 

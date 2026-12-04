@@ -1326,14 +1326,16 @@ describe('the desk (T2g): one count, in the status bar', () => {
       expect(lines, `${width}px: runs lines`).toHaveLength(1);
       const row = within(lines[0] as HTMLElement).getByRole('button', { name: /^Runs · / });
       expect(row, `${width}px`).toHaveClass('fleet-runs-row');
-      const choosers = document.querySelectorAll('select[aria-label="Class"]');
+      const choosers = document.querySelectorAll('button[aria-label^="Class: "]');
       expect(choosers, `${width}px: class choosers in the document`).toHaveLength(1);
-      // Changed claim (desktop polish wave 182, the coordinator's ruling A): at a desk the chooser has a line of its own
-      // under the runs line, as in Instrument's project mode; the phone keeps it on the runs line.
+      // Changed claim (desktop polish wave 182, the coordinator's ruling A): at a desk the chooser is not on the runs line;
+      // the phone keeps it there. Changed again (desktop polish wave 227): at a desk it opens the bucket counts' line, as
+      // in Instrument's project mode, and the count opens the runs line, so the column's top is two lines.
       if (width >= 900) {
         expect(lines[0]!.contains(choosers[0]!), `${width}px: the chooser is not on the runs line`).toBe(false);
-        expect(lines[0]!.nextElementSibling, `${width}px: the chooser's line follows the runs line`).toHaveClass('fleet-chooser-line');
-        expect(lines[0]!.nextElementSibling!.contains(choosers[0]!), `${width}px: the chooser is on that line`).toBe(true);
+        expect(lines[0]!.firstElementChild, `${width}px: the count opens the runs line`).toHaveClass('fleet-count');
+        expect(choosers[0]!.parentElement, `${width}px: the chooser is on the counts' line`).toHaveClass('bucket-bar');
+        expect(choosers[0]!.parentElement!.firstElementChild, `${width}px: first on it`).toBe(choosers[0]);
       } else {
         expect(lines[0]!.contains(choosers[0]!), `${width}px: the chooser is on the runs line`).toBe(true);
       }

@@ -9,7 +9,7 @@
 // or a show may fill is L1's `docsCacheVerdict` and `docsCacheFill`, applied by the routes. What stays here is
 // bookkeeping: insertion-ordered `Map`s used as LRUs (a read or a write moves its key to the end; eviction takes the
 // first key), the charges, the counts, and the comparisons of a running total or an age against an L1 bound.
-import type { DocSectionSlug, DocsIndexOk, DocsTreeOk, DocsWhereOk } from '../../../shared/docs.js';
+import type { DocSectionSlug, DocsIndexOk, DocsSectionsAsk, DocsTreeOk, DocsWhereOk } from '../../../shared/docs.js';
 import {
   DOCS_CACHE_BYTES, DOCS_DRAFT_SIZE_ENTRIES, DOCS_INDEX_CACHE_MS, DOCS_LISTING_MAP_ENTRIES, DOCS_WHERE_CACHE_ENTRIES,
   DOCS_WHERE_CACHE_MS, docsBlobKey, docsDraftSizeKey, docsListingKey, type DocsListedFile, type DocsStoredShow,
@@ -56,11 +56,13 @@ export interface DocsDraftSizes {
   size(): number;
 }
 
-/** The per-node index micro-cache (section 6.5). `get` answers `undefined` for one meaning: nothing usable (absent,
- *  dropped, or not within `0 <= age < DOCS_INDEX_CACHE_MS`); a hit carries its age for `cacheAgeMs`. */
+/** The per-node index micro-cache (section 6.5), one entry per node and sections word (spec 2026-12-03 section 3.2, N13), so
+ *  an index read with today's six sections is never served as the seven-section one, nor the reverse. `get` answers
+ *  `undefined` for one meaning: nothing usable (absent, dropped, or not within `0 <= age < DOCS_INDEX_CACHE_MS`); a hit
+ *  carries its age for `cacheAgeMs`. `drop` forgets every entry of the node. */
 export interface DocsIndexCache {
-  get(node: string, nowMs: number): { index: DocsIndexOk; ageMs: number } | undefined;
-  set(node: string, index: DocsIndexOk, nowMs: number): void;
+  get(node: string, sections: DocsSectionsAsk, nowMs: number): { index: DocsIndexOk; ageMs: number } | undefined;
+  set(node: string, sections: DocsSectionsAsk, index: DocsIndexOk, nowMs: number): void;
   drop(node: string): void;
 }
 
@@ -250,21 +252,23 @@ function docsDraftSizes(): DocsDraftSizes {
   };
 }
 
-/** The index micro-cache: one `{index, atMs}` per node. A hit needs `0 <= age < DOCS_INDEX_CACHE_MS` (a clock that
- *  went back vouches for nothing, as in `docsCacheVerdict`); `drop` forgets the node's entry at once. */
+/** The index micro-cache: one `{index, atMs}` per node and sections word. A hit needs `0 <= age < DOCS_INDEX_CACHE_MS` (a
+ *  clock that went back vouches for nothing, as in `docsCacheVerdict`); `drop` forgets every entry of the node at once. */
 function docsIndexCache(): DocsIndexCache {
-  const held = new Map<string, { index: DocsIndexOk; atMs: number }>();
+  const held = new Map<string, Map<DocsSectionsAsk, { index: DocsIndexOk; atMs: number }>>();
 
   return {
-    get(node, nowMs) {
-      const e = held.get(node);
+    get(node, sections, nowMs) {
+      const e = held.get(node)?.get(sections);
       if (e === undefined) return undefined;
       const ageMs = nowMs - e.atMs;
       if (!(ageMs >= 0 && ageMs < DOCS_INDEX_CACHE_MS)) return undefined;
       return { index: e.index, ageMs };
     },
-    set(node, index, nowMs) {
-      held.set(node, { index, atMs: nowMs });
+    set(node, sections, index, nowMs) {
+      const of = held.get(node) ?? new Map<DocsSectionsAsk, { index: DocsIndexOk; atMs: number }>();
+      of.set(sections, { index, atMs: nowMs });
+      held.set(node, of);
     },
     drop(node) {
       held.delete(node);

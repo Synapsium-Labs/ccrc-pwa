@@ -2113,7 +2113,9 @@ describe('the console sign-in doors: six session-only doors, no box token (Kit W
 // join neither `SESSION_ONLY_ALL` nor `ALL_LANES`; and CLAUDE.md's box-token bullet names each door by method and path, in
 // both directions, without changing the coordination-write counts (Kit's precedent, brought up to on landing). Wave 2 adds
 // the eighth, `PUT /api/flows/default` (the flow new programmes pin); wave 3a the ninth, `GET /api/flows/:id/programmes`
-// (the programmes on a flow and where each one is, a read).
+// (the programmes on a flow and where each one is, a read). Kit wave 15 PR A puts the five writes behind the account gate
+// (publish and a default that names a flow with the step-up): the same nine doors, the same counts, and CLAUDE.md's
+// sentence says so, held below against the source's gate calls.
 describe('the Flows doors: nine session-only doors, no box token (flows design 2026-11-19 §8, waves 2 and 3a)', () => {
   const FLOWS_SRC = read('server/src/flows/routes.ts');
   /** Every source file of the flows directory, by listing it, so a file added there is read without an edit here. */
@@ -2140,6 +2142,23 @@ describe('the Flows doors: nine session-only doors, no box token (flows design 2
       '- **Box token gates every coordination WRITE**', '\n- **');
     expect(bullet.match(/`(?:GET|POST|PUT|PATCH|DELETE) \/api\/flows(?:[\/][^`]+)?`/g)?.sort())
       .toEqual(REGISTERED.map((key) => `\`${key}\``).sort());
+  });
+
+  // Kit wave 15 PR A: red when CLAUDE.md still says the writes ask no account gate, or when the source's gate calls change
+  // without the sentence (a write that loses its ask, or a step-up added or dropped).
+  it("CLAUDE.md's Flows sentence says the writes ask the account gate, as the source does (Kit wave 15 PR A)", () => {
+    const bullet = passage('CLAUDE.md, the box-token bullet', CLAUDE_MD,
+      '- **Box token gates every coordination WRITE**', '\n- **');
+    const at = bullet.indexOf('The Flows doors (flows design 2026-11-19 §8)');
+    expect(at, 'the Flows sentence moved out of the box-token bullet').toBeGreaterThan(-1);
+    const flows = bullet.slice(at, bullet.indexOf('All nine register from', at)).replace(/\s+/g, ' ');
+    expect(flows).not.toContain('ask no account gate yet');
+    expect(flows).toContain('each of the five writes asks it first');
+    expect(flows).toContain('Publish and setting the default to a flow take the step-up');
+    // The source: six asks, one per write and the default's second, two of them with the step-up (publish, a named default).
+    const asks = FLOWS_SRC.match(/opts\.gate\(req, reply, \{ cap: null, stepUp: (?:true|false) \}\)/g) ?? [];
+    expect(asks.length, 'a Flows write lost or gained an account-gate ask').toBe(6);
+    expect(asks.filter((a) => a.includes('stepUp: true')).length, 'a Flows step-up was added or dropped').toBe(2);
   });
 
   /** The one flows file that consults the box token by design: the flow outcome door (Flows wave 3b, the coordinator's call

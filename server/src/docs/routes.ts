@@ -16,7 +16,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type {
   DocPin, DocsFailureBody, DocsFolderAddResponse, DocsIndexOk, DocsFolderRemoveResponse, DocsFolderTreeResponse, DocsFoldersLabelsResponse,
   DocsFoldersPathsResponse, DocsHistoryResponse, DocsProjectsResponse, DocsRangeFrameResponse,
-  DocsRangePrepareResponse, DocsRefreshFetch, DocsRefSpec, DocsTreeOk, DocsTreeResponse, DocsWhereResponse,
+  DocsRangePrepareResponse, DocsRefreshFetch, DocsRefSpec, DocsSectionsAsk, DocsTreeOk, DocsTreeResponse, DocsWhereResponse,
 } from '../../../shared/docs.js';
 import {
   DOCS_SETTINGS_UNAVAILABLE, docsSettingsFromStored, docsSettingsMaskRefusal, docsSettingsUnreadableBody, parseDocsSettingsPut,
@@ -38,7 +38,7 @@ import { DOCS_FOLDERS_CAP } from '../ccdargv.js';
 import { refuseRoute } from '../refuse.js';
 import { docsCaches, type DocsCaches } from './cache.js';
 import {
-  ccdDocsFetcher, ccdDocsFolderReader, ccdDocsFolderRegistry, ccdDocsReader, type CcdDocsDeps,
+  ccdDocsFetcher, ccdDocsFolderReader, ccdDocsFolderRegistry, ccdDocsReader, docsSectionsAsk, type CcdDocsDeps,
 } from './ccdsource.js';
 import { sendDocsFailure } from './hooks.js';
 import {
@@ -69,7 +69,8 @@ import type {
 export interface DocsNodes<T> { readonly primary: string; readonly byNode: ReadonlyMap<string, T> }
 
 /** One node's link protection and caches (section 6.3-6.5). `nowMs` is the clock the routes hand the caches, which
- *  hold none. */
+ *  hold none. `sectionsAsk` reads the node's measured capability words for the sections a listing asks for: a request
+ *  reads it ONCE, and that one value keys its flight or cache and is handed to the reader (D-9299). */
 export interface DocsNodeLanes {
   read: DocsReadLane;
   fetch: DocsFetchLane;
@@ -77,6 +78,7 @@ export interface DocsNodeLanes {
   gens: DocsGenerations;
   caches: DocsCaches;
   nowMs: () => number;
+  sectionsAsk: () => DocsSectionsAsk;
 }
 
 /** What the docs plugin is registered with (section 3.4): the readers, the fetchers and the lanes, per node. */
@@ -124,6 +126,7 @@ export function composeDocs(source: CcdDocsDeps, opts: DocsComposeOptions = {}):
       gens: docsGenerations(),
       caches: docsCaches(),
       nowMs: opts.nowMs ?? Date.now,
+      sectionsAsk: () => docsSectionsAsk(source.fleetState),
     }),
   };
 }
@@ -178,7 +181,8 @@ type RangeRequest = Extract<DocsApiRequest, { route: 'range' }>;
  *  micro-cache only when L1's `docsIndexCacheable` says the node's generation is still `gen`, the one its flight
  *  began at: an index begun before a refresh's fetch settled is served to the requests that joined it, never cached
  *  past that refresh (section 6.5). A failure is handed back as it came. */
-function believeIndex(at: DocsNodeLanes, node: string, gen: number, got: DocsIndexRead): DocsIndexRead {
+function believeIndex(at: DocsNodeLanes, node: string, sections: DocsSectionsAsk, gen: number, got: DocsIndexRead):
+  DocsIndexRead {
   if (!got.ok) return got;
   const shape = docsAnswerShape('docs-index', got.answer);
   if (!shape.ok) {
@@ -186,7 +190,7 @@ function believeIndex(at: DocsNodeLanes, node: string, gen: number, got: DocsInd
     return shape;
   }
   if (!docsIndexCacheable(gen, at.gens.current(docsNodeKey(node)))) return got;
-  at.caches.index.set(node, got.answer, at.nowMs());
+  at.caches.index.set(node, sections, got.answer, at.nowMs());
   return got;
 }
 
@@ -308,17 +312,20 @@ async function serveRange(at: DocsNodeLanes, reply: FastifyReply, key: string, j
 export function readTree(reader: DocsReader, at: DocsNodeLanes, src: DocsSourceId, ref: DocsRefSpec | null,
   signal: AbortSignal): Promise<DocsLaneRun<DocsTreeRead>> {
   const gen = at.gens.current(docsProjectKey(src.node, src.project));
-  return at.flights.join(docsTreeFlightKey(src.node, src.project, ref, gen), signal,
-    (flight) => at.read.run(LISTING_JOB, flight, async () => believeTree(at, src, await reader.tree(src, ref))));
+  const sections = at.sectionsAsk();
+  return at.flights.join(docsTreeFlightKey(src.node, src.project, ref, gen, sections), signal,
+    (flight) => at.read.run(LISTING_JOB, flight, async () => believeTree(at, src, await reader.tree(src, ref, sections))));
 }
 
-/** One index read: join the index flight of (node, the node's CURRENT generation), whose starter books `LISTING_JOB` on
- *  the read lane; the answer is believed (and cached) once, inside the flight. The projects route and `readIndex` both
- *  read through it. */
-function joinIndex(reader: DocsReader, at: DocsNodeLanes, node: string, signal: AbortSignal): Promise<DocsLaneRun<DocsIndexRead>> {
+/** One index read: join the index flight of (node, the node's CURRENT generation, the sections it asks for), whose starter
+ *  books `LISTING_JOB` on the read lane; the answer is believed (and cached under the same sections word) once, inside the
+ *  flight. The projects route and `readIndex` both read through it, each with the word it read once. */
+function joinIndex(reader: DocsReader, at: DocsNodeLanes, node: string, sections: DocsSectionsAsk, signal: AbortSignal):
+  Promise<DocsLaneRun<DocsIndexRead>> {
   const gen = at.gens.current(docsNodeKey(node));
-  return at.flights.join(docsIndexFlightKey(node, gen), signal,
-    (flight) => at.read.run(LISTING_JOB, flight, async () => believeIndex(at, node, gen, await reader.index({ node }))));
+  return at.flights.join(docsIndexFlightKey(node, gen, sections), signal,
+    (flight) => at.read.run(LISTING_JOB, flight,
+      async () => believeIndex(at, node, sections, gen, await reader.index({ node }, sections))));
 }
 
 /**
@@ -329,9 +336,10 @@ function joinIndex(reader: DocsReader, at: DocsNodeLanes, node: string, signal: 
  */
 export async function readIndex(reader: DocsReader, at: DocsNodeLanes, node: string, signal: AbortSignal):
   Promise<{ ok: true; answer: DocsIndexOk } | { ok: false }> {
-  const hit = at.caches.index.get(node, at.nowMs());
+  const sections = at.sectionsAsk();
+  const hit = at.caches.index.get(node, sections, at.nowMs());
   if (hit !== undefined) return { ok: true, answer: hit.index };
-  const run = await joinIndex(reader, at, node, signal);
+  const run = await joinIndex(reader, at, node, sections, signal);
   if (run.kind !== 'ran' || !run.value.ok) return { ok: false };
   return { ok: true, answer: run.value.answer };
 }
@@ -475,12 +483,13 @@ export function registerDocsReadRoutes(app: FastifyInstance, readers: DocsNodes<
   app.get('/api/docs/projects', { exposeHeadRoute: false }, async (req, reply) => {
     const q = parseDocsApiQuery('projects', req.query as DocsQuery);
     if (!q.ok) return sendDocsFailure(reply, q);
-    const hit = at.caches.index.get(node, at.nowMs());
+    const sections = at.sectionsAsk();
+    const hit = at.caches.index.get(node, sections, at.nowMs());
     if (hit !== undefined) {
       const cached: DocsProjectsResponse = { ok: true, index: hit.index, cacheAgeMs: hit.ageMs };
       return reply.send(cached);
     }
-    const run = await joinIndex(reader, at, node, clientGone(reply));
+    const run = await joinIndex(reader, at, node, sections, clientGone(reply));
     if (run.kind !== 'ran') return notRan(reply, run);
     if (!run.value.ok) return sendDocsFailure(reply, run.value);
     const fresh: DocsProjectsResponse = { ok: true, index: run.value.answer, cacheAgeMs: null };
@@ -822,8 +831,9 @@ export function registerDocsFolderReadRoutes(app: FastifyInstance, readers: Docs
     if (!q.ok) return sendFolderFailure(reply, q);
     const id: DocsFolderId = { node, label: l.label };
     const gen = at.gens.current(docsFolderKey(node, id.label));
-    const run = await at.flights.join(docsFolderTreeFlightKey(node, id.label, gen), clientGone(reply),
-      (flight) => at.read.run(LISTING_JOB, flight, (): Promise<DocsFolderTreeRead> => folders.tree(id)));
+    const sections = at.sectionsAsk();
+    const run = await at.flights.join(docsFolderTreeFlightKey(node, id.label, gen, sections), clientGone(reply),
+      (flight) => at.read.run(LISTING_JOB, flight, (): Promise<DocsFolderTreeRead> => folders.tree(id, sections)));
     if (run.kind !== 'ran') return notRan(reply, run);
     if (!run.value.ok) return sendFolderFailure(reply, run.value);
     const body: DocsFolderTreeResponse = { ok: true, tree: docsFolderTreeBody(run.value.answer) };

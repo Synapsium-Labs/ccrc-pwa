@@ -14,7 +14,7 @@
 import type {
   DocFilePin, DocPin, DocSectionSlug, DocsFailureBody, DocsFetchOk, DocsFolderAddOk, DocsFolderFrameOk, DocsFolderListOk, DocsFolderPreparedOk,
   DocsFolderRemoveOk, DocsFolderShowOk, DocsFolderTreeOk, DocsIndexOk, DocsLogAsk, DocsLogOk, DocsRangeFrameOk,
-  DocsRangePreparedOk, DocsRefSpec, DocsShowOk, DocsTreeOk, DocsWhereOk,
+  DocsRangePreparedOk, DocsRefSpec, DocsSectionsAsk, DocsShowOk, DocsTreeOk, DocsWhereOk,
 } from '../../../shared/docs.js';
 import type { DocsFolderFileAsk, DocsFolderRangeTarget, DocsJob, DocsRangeFrameAsk, DocsRangeTarget } from './policy.js';
 
@@ -120,8 +120,9 @@ export interface DocsFolderRangeRead {
 export interface DocsFolderReader {
   /** Every registered folder: its label, its state and (state `ok` only) its path. */
   list(at: DocsNodeId): Promise<DocsFolderListRead>;
-  /** One folder's six sections, walked below the held descriptor. */
-  tree(src: DocsFolderId): Promise<DocsFolderTreeRead>;
+  /** One folder's docs sections, walked below the held descriptor: those `sections` names (spec 2026-12-03 section 3.2,
+   *  N10), the value the route keyed its flight with (D-9299). */
+  tree(src: DocsFolderId, sections: DocsSectionsAsk): Promise<DocsFolderTreeRead>;
   /** One leaf of a folder, read only while its bytes hash to `ask.fp`; `plan` carries the server's own facts (`maxBytes`,
    *  `job`), never taken from the request. */
   show(src: DocsFolderId, ask: DocsFolderFileAsk, plan: DocsFolderShowAsk): Promise<DocsFolderShowRead>;
@@ -142,11 +143,12 @@ export interface DocsFolderRegistry {
 /** The five reads. None of them writes anything on the fleet but the range prepare's private cache (section 2 (g)'s wall
  *  1: the read registration is built with this port alone and holds no fetcher). */
 export interface DocsReader {
-  /** Every project on the node (`docs-index --all`). */
-  index(at: DocsNodeId): Promise<DocsIndexRead>;
+  /** Every project on the node (`docs-index --all`), counted over the sections `sections` names (spec 2026-12-03 section
+   *  3.2, N13): the value the route keyed its flight and cache with (D-9299). */
+  index(at: DocsNodeId, sections: DocsSectionsAsk): Promise<DocsIndexRead>;
   /** One project's listing. `ref` is the request's ref in either grammar; `null` means the default view (ccd's
-   *  origin-default chain), sent as no `--ref` at all. */
-  tree(src: DocsSourceId, ref: DocsRefSpec | null): Promise<DocsTreeRead>;
+   *  origin-default chain), sent as no `--ref` at all. `sections` is as `index`'s. */
+  tree(src: DocsSourceId, ref: DocsRefSpec | null, sections: DocsSectionsAsk): Promise<DocsTreeRead>;
   /** One file at a pin from a tree answer: a committed pin, or a draft pin; `ask` carries the server's facts. */
   show(src: DocsSourceId, pin: DocFilePin, ask: DocsShowAsk): Promise<DocsShowRead>;
   /** One doc's history from `ask.commit` back (rich-docs spec G4); `ask` is what L1's history parser admitted. */

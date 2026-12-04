@@ -481,6 +481,9 @@ is one call, by number, so the operator can approve or overturn it.
     row cancels the attempt, raises no term and appends no designation record. Since the start lane (§3.2.1, C84),
     Retire also turns the start consent off and appends its `authority-consent` `off` record, in its own transaction,
     in every one of these states. It is a no-op only when the consent is already off and nothing is bound or pending.
+    One arm writes nothing: while the journal is not coherent the append answers row-only, and on a box with no consent
+    row yet the consent's writer then writes no row, so no authority row stands with no record behind it (review 4831
+    F2). The consent still reads `unconfirmed` there, which starts nothing.
     Restart and rebind with no live binding, and the Settings
     doors with no row, answer `not-found` (the designation plan, questions 4 and 8). No door designates a session that
     already runs.
@@ -835,7 +838,8 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
   - **Off, and Retire.** The switch off is a narrowing, with no step-up. Retire always turns the consent off and
     appends its `off` record, in its own transaction, whatever the designation's state: nothing bound, pending, live or
     failed. Retire is a no-op only when the consent is already off and nothing is bound or pending. Turning it on again
-    takes the step-up.
+    takes the step-up. The one arm that writes nothing is §3.2's: no consent row while the journal is not coherent,
+    where the consent stays `unconfirmed`.
   - **A Retire made on an older build holds after the roll forward.** A roll forward over a rollback reads the consent
     `unconfirmed` until the operator confirms it again, so a Retire made on the older build keeps it down.
     - **The evidence: a boot record no update rewrites.** Every server boot since Overlord W1 inserts one row into
@@ -1041,7 +1045,8 @@ nothing is bound; after the switch off, a bound body keeps running, and nothing 
        lane's boot step comparing before that build's first retention pass; a test holds both: a retention pass with a
        cutoff past every row leaves the newest, and the lane build's boot step reads a foreign boot row before its first
        pass runs.
-     - Retire turns the consent off and appends its `off` record in every state, with a red-first test per state.
+     - Retire turns the consent off and appends its `off` record in every state (save §3.2's one arm, no consent row
+       while the journal is not coherent, which writes nothing), with a red-first test per state.
      - The identity port's `consent()` method, minting a server actor with the consent reference, and the designation
        writers' acceptance of it for designate and rebind.
      - The start lane's lane-arm decider beside `decideLaneArmPost` and `decideLaneArmCoordLive`, on the exported

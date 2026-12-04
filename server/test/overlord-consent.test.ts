@@ -45,7 +45,11 @@ const VALUES: ConsentValues = { opKey: 'op-1', model: 'fable', accountPools: { p
 const ON_ROW: ConsentRowSeen = { kind: 'row', state: 'on', values: VALUES, tryAgainAt: null };
 const OFF_ROW: ConsentRowSeen = { kind: 'row', state: 'off', values: VALUES, tryAgainAt: null };
 const NO_MARK: AutoStartRowSeen = { kind: 'absent' };
-const mark = (heldOpKey: string | null): AutoStartRowSeen => ({ kind: 'row', lastBootEpoch: 3, heldOpKey, lanesSpent: [], lanesSpentFor: null });
+const mark = (heldOpKey: string | null): AutoStartRowSeen => ({
+  kind: 'row', lastBootEpoch: 3, heldOpKey, lanesSpent: [], lanesSpentFor: null,
+  counts: { failedStarts: [], recoveries: [], backoffCount: 0, nextTryAt: null, digest: null, stopped: null, wentLiveAt: null, tryAgainConsumedAt: null },
+  lastOutcome: null, cause: null, gate: null, probeAskedAt: null, attemptId: null, liveSessionId: null, liveGeneration: null,
+});
 
 describe('consentReadOf (Task 5)', () => {
   it('no row reads unconfirmed (never); off reads off; on reads on with the record\'s values', () => {
