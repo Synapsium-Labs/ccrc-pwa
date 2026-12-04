@@ -3,15 +3,15 @@
 //
 // It reads on arrival and again whenever `key` moves (`planKey`: this programme's runs as `id:state:stuck`, its items as
 // `id:state`, from the frames the store already holds). An answer that comes back after the key has moved again, or the slug has
-// changed, is dropped. The page alone keeps the last view (review 2268 F15): the card keeps none.
+// changed, is dropped. The page alone keeps the last view (review 2268 F15): the tab keeps none. Since desktop polish wave 234 it
+// keeps the plan part beside it (the Work map tree joins the two) and tells an older server from nothing read yet.
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { apiErrorText } from '../lib/refusalWords';
-import { workCardOf, workReadNext, type WorkRead } from './workRead';
-import type { WorkCardAnswer } from './workMapWords';
+import { workMapReadOf, workReadNext, type WorkMapRead, type WorkRead } from './workRead';
 
-/** What the page draws: the card's answer and when its view was read, or null for no card (nothing read yet, or an older server). */
-export function useWorkRead(slug: string, key: string): { answer: WorkCardAnswer; readAt: number } | null {
+/** What the Work map tab draws: reading, absent (an older server), or the map's answer, its read time and its plan part. */
+export function useWorkRead(slug: string, key: string): WorkMapRead {
   const [read, setRead] = useState<WorkRead | null>(null);
   useEffect(() => {
     let live = true;
@@ -21,5 +21,5 @@ export function useWorkRead(slug: string, key: string): { answer: WorkCardAnswer
     );
     return () => { live = false; };
   }, [slug, key]);
-  return workCardOf(read, slug);
+  return workMapReadOf(read, slug);
 }

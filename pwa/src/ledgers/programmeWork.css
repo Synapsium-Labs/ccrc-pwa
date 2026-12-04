@@ -1,0 +1,150 @@
+/* The programme screen's Work map tab (desktop polish wave 234; spec 2026-12-03 §3 and §5's look). It builds on the Work card's
+   `wk-*` rules in ledgers.css (the row, its status border, its facts, the container steps) and adds the tree's own: fold heads,
+   pills by tone, the epic's small bar, the filter row. Existing tokens only; every control is at least `--tap-min` tall; every
+   track is `minmax(0, …)` and every word wraps, so no width scrolls sideways. */
+
+/* GROUNDS. Each root names the ground it sits on beside its ink, so the contrast gate measures every ink below against the
+   surface it is drawn on: the head on `.pv-head`'s surface, the tabs on the page, the why sheet and the picker on the sheet
+   colour of the Sheet and Popover they open in, the Work map on the Work card's surface. Each repeats its container's own
+   ground, so it paints nothing new. */
+.ph-head { background: var(--bg-surface); color: var(--ink-primary); }
+.ph-tabs { background: var(--bg-page); color: var(--ink-primary); }
+.ph-sheet { background: var(--bg-sheet); color: var(--ink-primary); }
+.ph-picker-rows { background: var(--bg-sheet); color: var(--ink-primary); }
+.pw-map { background: var(--bg-surface); color: var(--ink-primary); }
+/* A ticket row sits on the Work card's raised row (`.wk-card .wk-row`, ledgers.css), not on the map's surface, so its inks name
+   the row and are measured on --bg-raised (review 4952 C7). */
+.pw-ticket { background: var(--bg-raised); color: var(--ink-primary); }
+
+/* The map panel is a card as the Runs and Waiting panels are (`.pv-card`): the same inner padding, edge and corners, so the
+   tree never runs to the panel's edge while the next tab's content is inset. */
+.ph-panel > .pw-map { padding: var(--sp-3); border: 1px solid var(--edge-subtle); border-radius: var(--r-md); }
+
+/* The header (spec §2): name, slug, picker and state on one line that wraps; the counters and the acts on the next. */
+.ph-head .ph-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
+.ph-head .ph-slug { font: var(--fs-xs) var(--family-mono); color: var(--ink-secondary); overflow-wrap: anywhere; }
+.ph-head .ph-state { font-size: var(--fs-xs); color: var(--ink-secondary); border: 1px solid var(--edge-subtle); border-radius: var(--r-sm); padding: 0 var(--sp-1); }
+.ph-head .ph-picker { min-height: var(--tap-min); min-width: var(--tap-min); }
+.ph-head .ph-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); min-width: 0; }
+.ph-head .ph-counters { display: flex; flex-wrap: wrap; gap: var(--sp-1); list-style: none; margin: 0; padding: 0; min-width: 0; }
+.ph-head .ph-counter { height: auto; min-height: var(--tap-min); gap: var(--sp-1); border: 1px solid var(--edge-subtle); }
+.ph-head .ph-counter-label { color: var(--ink-secondary); }
+.ph-head .ph-counter-value { font: var(--weight-medium) var(--fs-xs) var(--family-mono); color: var(--ink-primary); }
+.ph-head .ph-counter[data-tone='warning'] { border-color: var(--status-attention); }
+.ph-head .ph-counter[data-tone='warning'] .ph-counter-value { color: var(--status-attention-text); }
+.ph-head .ph-counter[data-tone='danger'] { border-color: var(--status-dead); }
+.ph-head .ph-counter[data-tone='danger'] .ph-counter-value { color: var(--status-dead-text); }
+.ph-head .ph-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.ph-head .ph-acts > button { min-height: var(--tap-min); }
+.ph-picker-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-block-size: 60vh; overflow-y: auto; }
+.ph-picker-link { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--sp-2); min-height: var(--tap-min); padding-inline: var(--sp-2); overflow-wrap: anywhere; }
+.ph-picker-row[data-current='true'] .ph-picker-link { font-weight: var(--weight-medium); }
+.ph-picker-rows .ph-picker-slug { font: var(--fs-xs) var(--family-mono); color: var(--ink-secondary); }
+.ph-picker-rows .ph-picker-state { font-size: var(--fs-xs); color: var(--ink-secondary); }
+.ph-sheet { display: grid; gap: var(--sp-2); min-width: 0; }
+.ph-sheet .ph-consequence { margin: 0; color: var(--ink-secondary); }
+.ph-sheet .ph-refusal { margin: 0; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); color: var(--status-dead-text); background: var(--status-dead-tint-solid); overflow-wrap: anywhere; }
+.ph-sheet .ph-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
+
+/* The tabs: one row that wraps, the selected tab underlined in the accent; the count beside each name. A tab is the ghost button
+   with its hairline taken away at rest (the ghost's `border-edge-strong`), so the row reads as tabs, not a row of boxed buttons;
+   only the selected tab's underline is drawn. */
+.ph-tabs { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; border-bottom: 1px solid var(--edge-subtle); margin-block: var(--sp-2); }
+.ph-tabs .ph-tab { height: auto; min-height: var(--tap-min); gap: var(--sp-1); border-radius: var(--r-sm) var(--r-sm) 0 0; border-color: transparent; border-bottom: 2px solid transparent; color: var(--ink-secondary); }
+.ph-tabs .ph-tab[aria-selected='true'] { border-bottom-color: var(--accent); color: var(--ink-primary); font-weight: var(--weight-medium); }
+.ph-tabs .ph-tab-count { font: var(--fs-xs) var(--family-mono); color: var(--ink-secondary); }
+.ph-tabs .ph-tab-count[data-tone='danger'] { color: var(--status-dead-text); }
+.ph-panel { display: grid; gap: var(--sp-3); min-width: 0; }
+
+/* The goals panel's strip, facts, bars and numbered definition of done (spec §3.1). Each ink names the panel (`.pg-goals`,
+   ledgers.css, on --bg-surface), the ground the contrast gate measures it on. */
+.pw-goals-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); min-width: 0; }
+.pw-goals-strip .pw-goals-spec { display: inline-flex; align-items: center; min-height: var(--tap-min); }
+.pg-goals .pw-goals-facts { display: flex; flex-wrap: wrap; gap: 2px var(--sp-3); margin: 0; font-size: var(--fs-meta); color: var(--ink-secondary); overflow-wrap: anywhere; }
+.pw-progress { display: grid; gap: var(--sp-2); min-width: 0; }
+.pw-bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--sp-2) var(--sp-3); min-width: 0; }
+.pw-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--sp-2); align-items: baseline; min-width: 0; }
+.pg-goals .pw-bar-label { font-size: var(--fs-meta); color: var(--ink-secondary); overflow-wrap: anywhere; }
+.pg-goals .pw-bar-text { font: var(--fs-xs) var(--family-mono); color: var(--ink-primary); }
+.pw-bar-track { grid-column: 1 / -1; display: block; block-size: 8px; border-radius: var(--r-full); overflow: hidden; background: var(--bg-raised); border: 1px solid var(--edge-subtle); }
+.pw-bar-fill { display: block; block-size: 100%; background: var(--accent); }
+.pw-bar[data-full='true'] .pw-bar-fill { background: var(--status-done); }
+.pg-goals .pw-bar-runs { margin: 0; font: var(--weight-medium) var(--fs-base) var(--family-mono); color: var(--ink-primary); overflow-wrap: anywhere; }
+.pw-donewhen { display: grid; gap: var(--sp-1); min-width: 0; }
+.pg-goals .pw-donewhen-list { margin: 0; padding-inline-start: var(--sp-5); display: grid; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--ink-primary); }
+.pw-donewhen-item { overflow-wrap: anywhere; }
+.pg-goals .pw-donewhen-item .pw-tick { display: inline-block; inline-size: 1.25em; color: var(--status-done-text); }
+
+/* A pill: a state word in its tone (`STATE_TONE`). The text keeps the ink tokens the contrast gate measures. */
+.pw-map .pw-pill { display: inline-flex; align-items: center; padding: 0 var(--sp-1); border-radius: var(--r-sm); border: 1px solid var(--edge-subtle); background: var(--bg-surface); font: var(--weight-medium) var(--fs-2xs) / 1.6 var(--family-mono); color: var(--ink-secondary); overflow-wrap: anywhere; }
+.pw-map .pw-pill[data-tone='accent'] { border-color: var(--accent); color: var(--ink-primary); }
+.pw-map .pw-pill[data-tone='success'] { border-color: var(--status-done); color: var(--status-done-text); }
+.pw-map .pw-pill[data-tone='warning'] { border-color: var(--status-attention); color: var(--status-attention-text); }
+.pw-map .pw-pill[data-tone='danger'] { border-color: var(--status-dead); color: var(--status-dead-text); }
+
+/* A fold head: the row's title line is one button; the right-hand facts sit beside it and wrap under it on a narrow card. */
+.pw-map .pw-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--sp-2); min-width: 0; margin: 0; }
+/* A fold head is the ghost button with no hairline at rest: a whole row that folds, not a boxed button (the hover and the focus
+   ring still mark it). While a filter is on it is disabled (`aria-disabled`), and the pointer says so. */
+.pw-map .pw-fold { flex: 1 1 16rem; min-width: 0; height: auto; min-height: var(--tap-min); justify-content: flex-start; flex-wrap: wrap; gap: 2px var(--sp-2); padding-inline: var(--sp-1); text-align: left; overflow-wrap: anywhere; border-color: transparent; color: var(--ink-primary); }
+.pw-map .pw-fold[aria-disabled='true'] { cursor: default; }
+.pw-map .pw-caret { flex: none; font-size: var(--fs-xs); color: var(--ink-secondary); }
+.pw-map .pw-key { font: var(--fs-xs) var(--family-mono); color: var(--ink-secondary); overflow-wrap: anywhere; }
+.pw-map .pw-title { min-width: 0; overflow-wrap: anywhere; }
+.pw-map .pw-kind,
+.pw-map .pw-project,
+.pw-map .pw-waves,
+.pw-map .pw-sync,
+.pw-map .pw-identifier { font-size: var(--fs-xs); color: var(--ink-secondary); overflow-wrap: anywhere; }
+/* The linked identifier is a TextLink and wears its own hook class, so the plain identifier's colour never lands on it
+   over the component's utilities (the hook-class guard): it keeps the link's own colour. */
+.pw-map .pw-identifier-link { font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.pw-map .pw-right { display: inline-flex; align-items: center; gap: var(--sp-1); margin-inline-start: auto; font: var(--fs-xs) var(--family-mono); color: var(--ink-secondary); }
+.pw-map .pw-aside { font-size: var(--fs-meta); }
+.pw-map .pw-sub { display: flex; flex-wrap: wrap; gap: 2px var(--sp-3); margin: 0; padding-inline-start: var(--sp-5); font-size: var(--fs-meta); color: var(--ink-secondary); }
+.pw-map .pw-sub:empty { display: none; }
+
+/* The levels: each one indented under the one above, with a hairline on its left so the tree reads at a glance. */
+.pw-map .pw-tree { display: grid; gap: var(--sp-2); min-width: 0; }
+.pw-map .pw-epics,
+.pw-map .pw-groups { list-style: none; margin: 0; padding: 0 0 0 var(--sp-3); display: grid; gap: var(--sp-1); min-width: 0; border-inline-start: 1px solid var(--edge-subtle); }
+.pw-map .pw-epic,
+.pw-map .pw-group { display: grid; gap: var(--sp-1); min-width: 0; }
+.pw-map .pw-group > div > .wk-rows,
+.pw-map .pw-group > div > .wk-done { padding-inline-start: var(--sp-3); }
+
+/* The epic's small bar: done over total, in the done colour. */
+.pw-map .pw-minibar { display: inline-block; inline-size: 4rem; block-size: 6px; border-radius: var(--r-full); overflow: hidden; background: var(--bg-raised); border: 1px solid var(--edge-subtle); }
+.pw-map .pw-minifill { display: block; block-size: 100%; background: var(--status-done); }
+
+/* A ticket row's inks, each naming the row it is drawn on (`.pw-ticket`, --bg-raised), so the gate measures them there: the
+   key, project, sync and identifier, the running mark, and the run pills' labels. */
+.pw-ticket .pw-key { font: var(--fs-xs) var(--family-mono); color: var(--ink-secondary); overflow-wrap: anywhere; }
+.pw-ticket .pw-project,
+.pw-ticket .pw-sync,
+.pw-ticket .pw-identifier { font-size: var(--fs-xs); color: var(--ink-secondary); overflow-wrap: anywhere; }
+.pw-ticket .pw-running { font: var(--weight-medium) var(--fs-2xs) var(--family-mono); color: var(--status-busy-text); }
+.pw-map .pw-ticket[data-running='true'] { border-color: var(--status-busy); }
+/* The run pills: stand-alone controls, the ghost anchor (`GHOST_ANCHOR`) at its own width and never under the 44 px floor on
+   either axis (review 4952 F5). */
+.pw-map .pw-pills { display: flex; flex-wrap: wrap; gap: 2px var(--sp-1); min-width: 0; }
+.pw-map .pw-run { width: auto; min-width: var(--tap-min); min-height: var(--tap-min); padding-inline: var(--sp-2); }
+.pw-ticket .pw-run-label { font: var(--fs-2xs) var(--family-mono); color: var(--ink-primary); }
+.pw-ticket .pw-run-label[data-tone='danger'] { color: var(--status-dead-text); }
+.pw-ticket .pw-run-label[data-tone='warning'] { color: var(--status-attention-text); }
+.pw-ticket .pw-run-label[data-tone='success'] { color: var(--status-done-text); }
+@container work (min-width: 43rem) {
+  .pw-map .pw-pills { grid-column: 3; justify-content: flex-end; }
+}
+
+/* A checkpoint's evidence, one disclosure at the tap floor. */
+.pw-map .pw-evidence { padding-inline-start: var(--sp-5); font-size: var(--fs-meta); color: var(--ink-secondary); }
+.pw-map .pw-evidence > summary { display: flex; align-items: center; min-height: var(--tap-min); cursor: pointer; }
+
+/* The filter row: the segments wrap as a group; the text box takes the rest of the line, or a line of its own on a phone. */
+.pw-map .pw-filter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; margin-block-end: var(--sp-2); }
+.pw-map .pw-segments { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.pw-map .pw-segment { height: auto; min-height: var(--tap-min); border: 1px solid var(--edge-subtle); }
+.pw-map .pw-segment[aria-pressed='true'] { background: var(--accent-tint); border-color: var(--accent); color: var(--ink-primary); font-weight: var(--weight-medium); }
+.pw-map .pw-filter-text { flex: 1 1 12rem; min-width: 0; }
+.pw-map .pw-nomatch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0; font-size: var(--fs-meta); color: var(--ink-secondary); }

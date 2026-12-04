@@ -1742,3 +1742,18 @@ describe('the programme slug predicate is defined once, and inline copies only g
     expect(holders.filter((h) => h !== 'shared/ledgers.ts' && !OLDER.includes(h))).toEqual([]);
   });
 });
+
+// — Collaboration G (plan 2026-12-04 Task 2): the hook's deny arms, the turn-end words and the loop sources are each
+// declared once, in L0, and every reader derives from that map. —
+describe("collaboration G's three lists are each declared once", () => {
+  const codeOf = (f: string): string => readFileSync(f, 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  it.each([
+    ['HOOK_DENY_ARM_MAP', 'shared/hook-deny-arms.ts'],
+    ['TURN_END_WORD_MAP', 'shared/continuity-reports.ts'],
+    ['LOOP_SOURCE_MAP', 'shared/continuity-reports.ts'],
+    ['READER_EVENT_KINDS', 'server/src/continuity/hookReportStore.ts'],
+  ])('%s is declared in exactly %s', (name, home) => {
+    const decl = new RegExp(`\\b(?:const|let|var)\\s+${name}\\b`);
+    expect(ALL.filter((f) => decl.test(codeOf(f))).map(rel)).toEqual([home]);
+  });
+});

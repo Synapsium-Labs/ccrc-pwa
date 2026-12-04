@@ -177,7 +177,8 @@ export const WEEK_ACCOUNT_FILE = 'quiz/week-account.json';
 export const JUDGE_MAP_REL = 'quiz/judge.map.json';
 export const JUDGED_FILE = 'quiz/judged.json';
 export const REPORT_FILE = 'single-report.json';
-const step0bRel = (mode) => `quiz/step0b/${mode}.json`;
+/** A week's step 0b result for one settings mode, under its --out (run 4937: the unattended runner reads it from here). Pure. */
+export const step0bRel = (mode) => `quiz/step0b/${mode}.json`;
 
 const DRAFT = OPEN_RECORD_V1.draft;
 /** A draft field's signed default, whole: a value, or an object of its fields' values. */

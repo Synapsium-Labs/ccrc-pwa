@@ -17,7 +17,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeCcdHarness, type CcdHarness, boxed } from './ccdWsHelpers.js';
+import { makeCcdHarness, type CcdHarness, boxed, touchAtSh } from './ccdWsHelpers.js';
 import { eventsOf, measOf, decOf } from './lifecycleHelpers.js';
 
 let h: CcdHarness;
@@ -1041,7 +1041,7 @@ describe('the Overlord W1 ccd arms, PR C2: the fresh start wakes on the account 
     const cred = path.join(h.home, h.sh('_ccrc_secrets_file claude-a'));
     fs.mkdirSync(path.dirname(cred), { recursive: true }); fs.writeFileSync(cred, 'x');
     fs.writeFileSync(path.join(reg(), 'claude-a-authdead'), '1000000000 auth-401');
-    h.sh(`_reg_set ${ID} degraded opus; touch -d @1700000000 "$REG/${ID}.degraded"`);
+    h.sh(`_reg_set ${ID} degraded opus; ${touchAtSh(1700000000, `"$REG/${ID}.degraded"`)}`);
     const snap = (): string[] => fs.readdirSync(reg()).sort().map((f) => `${f} ${fs.lstatSync(path.join(reg(), f)).mtimeMs}`);
     const before = snap();
     const callsBefore = calls().length;

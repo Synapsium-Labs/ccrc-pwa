@@ -112,6 +112,8 @@ for (const width of WIDTHS) {
             await pinClock(page);
             await page.goto(`${server!.origin}/programmes/prog-a`);
             await expectStampedTheme(page, theme);
+            // The programme page opens on its Work map; the runs card is the Runs & claims tab's.
+            await page.locator('.ph-tab[data-tab="runs"]').click();
             await page.locator('[data-testid="programme-runs"] li.run-row .run-commits').first().waitFor({ timeout: 30_000 });
             const m = await page.evaluate(measure, { sels: ['li.run-row .run-tally', 'li.run-row .run-commits', 'li.run-row .run-seen'], within: '[data-testid="programme-runs"] li.run-row' });
             expect(m.parts.map((p) => p.text)).toEqual(['0/5 settled', '58 commits', 'last seen 5m ago']);
