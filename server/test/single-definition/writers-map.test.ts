@@ -1001,6 +1001,46 @@ describe('programme_pairs\' ruled and goals columns: each written by its one wri
   });
 });
 
+// The ask list (overlord wave 320, D-9314): an item's class and its proof are written by the raise's INSERT alone, and an ask's
+// by the release's decline CAS alone, so no later move, setter or lapse can restate what the coordinator stated. MAY ONLY
+// SHRINK; the same known width as above.
+describe('the ask list\'s class columns: each written by its one writer alone', () => {
+  const plant = async (text: string, check: (f: string) => void): Promise<void> => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const d = mkdtempSync(path.join(tmpdir(), 'writers-ask-class-'));
+    try {
+      const f = path.join(d, 'a.ts');
+      writeFileSync(f, text);
+      check(f);
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  };
+  it('CONTROL: a second insert, a move that sets the class and a lapse that sets the proof are found; a read is not', async () => {
+    await plant([
+      "export function raise(): void { db.prepare('INSERT INTO operator_items (program, operatorClass, classProof) VALUES (?, ?, ?)'); }",
+      "export function move(): void { db.prepare('UPDATE operator_items SET state = ?, operatorClass = ? WHERE id = ?'); }",
+      "export function decline(): void { db.prepare('UPDATE asks SET state = ?, releaseClass = ?, releaseClassProof = ? WHERE id = ?'); }",
+      "export function lapse(): void { db.prepare('UPDATE asks SET state = ?, releaseClassProof = ? WHERE id = ?'); }",
+      "export function look(): void { db.prepare('SELECT operatorClass, releaseClass FROM operator_items, asks'); }",
+    ].join('\n'), (f) => {
+      const names = (table: string, col: string) => columnWrites([f], table, col).map((x) => x.replace(/^.*#/, ''));
+      expect(names('operator_items', 'operatorClass')).toEqual(['move SET', 'raise INSERT']);
+      expect(names('operator_items', 'classProof')).toEqual(['raise INSERT']);
+      expect(names('asks', 'releaseClass')).toEqual(['decline SET']);
+      expect(names('asks', 'releaseClassProof')).toEqual(['decline SET', 'lapse SET']);
+    });
+  });
+  it('operatorClass and classProof by raiseItemInTx\'s INSERT alone; releaseClass and releaseClassProof by declineAsk\'s SET alone', () => {
+    const files = ALL.filter((f) => !rel(f).startsWith('pwa/'));
+    for (const col of ['operatorClass', 'classProof']) {
+      expect(columnWrites(files, 'operator_items', col), col).toEqual(['server/src/coord/ledgersStore.ts#raiseItemInTx INSERT']);
+    }
+    for (const col of ['releaseClass', 'releaseClassProof']) {
+      expect(columnWrites(files, 'asks', col), col).toEqual(['server/src/coord/store.ts#CoordStore.declineAsk SET']);
+    }
+  });
+});
+
 // THE COORDINATOR CALL RECORD (D-8126, migration 55). Its table has one writer per column, all in `coordCallsStore.ts`:
 // `insertCall` the only INSERT, `markCallSeen` the only writer of `seenAt`, `overturnCallTx` of `overturnedAt` and
 // `overturnNote`, `markBlockWoken` of `wokenAt`. MAY ONLY SHRINK: a statement from another function, or a SET naming one

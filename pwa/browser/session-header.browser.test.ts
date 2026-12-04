@@ -216,6 +216,53 @@ describe('the doors carry words at the desk and stay glyphs on a phone', () => {
   }
 });
 
+// CARRY G4 (desktop polish wave 231, the header wave's review): the title's button is one line of `--fs-base` at
+// `--lh-tight`, about 18.75 px tall. On a coarse pointer its hit area grows, not the drawn header: equal padding and negative
+// margin on the heading (the box that clips the title) and on the button, up by the 4 px row gap to the doors row (Instrument
+// below 900 px; Refined has more room above) and down into the header's 12 px bottom padding. Measured at 390 in both skins
+// and palettes against the same page with those four declarations taken away: the closed header is no taller, the title's
+// box is about 16 px taller and a tap just under its drawn line lands on it, and every door above still takes its own tap.
+// RED FIRST: without the rule the box is the drawn line's height.
+describe("the title's hit area on a phone grows, not the header (carry G4)", () => {
+  for (const view of views([390])) {
+    it(`taller than the drawn title, the closed header no taller, the doors still reachable (${named(view)})`, async () => {
+      const { ctx, page, errors } = await openSession(view, WS_DESK.id);
+      try {
+        const m = await page.evaluate(() => {
+          const head = document.querySelector<HTMLElement>('.chat-head')!;
+          const title = head.querySelector<HTMLElement>('.chat-title-text')!;
+          const doors = [...head.querySelectorAll<HTMLElement>('.chat-back, .keycap--term, .keycap--more, [data-command="toggle-overview"]')]
+            .filter((d) => d.getClientRects().length > 0);
+          const reach = doors.map((d) => {
+            const r = d.getBoundingClientRect();
+            const hit = (y: number): boolean => { const e = document.elementFromPoint(r.left + r.width / 2, y); return e !== null && d.contains(e); };
+            return { door: d.className, mid: hit(r.top + r.height / 2), bottom: hit(r.bottom - 1) };
+          });
+          const tr = title.getBoundingClientRect();
+          const under = document.elementFromPoint(tr.left + 4, tr.bottom - 2);
+          const now = { head: head.getBoundingClientRect().height, hit: tr.height };
+          const off = document.createElement('style');
+          off.textContent = '.chat-title, .chat-title > .chat-title-text { padding-block: 0 !important; margin-block: 0 !important; }';
+          document.head.append(off);
+          const drawn = { head: head.getBoundingClientRect().height, hit: title.getBoundingClientRect().height };
+          off.remove();
+          return { coarse: matchMedia('(pointer: coarse)').matches, now, drawn, reach, underTitle: under !== null && title.contains(under) };
+        });
+        expect(m.coarse, 'a phone has a coarse pointer').toBe(true);
+        expect(m.drawn.hit, 'the drawn title is one short line').toBeLessThan(20);
+        expect(Math.abs(m.now.head - m.drawn.head), 'the closed header is no taller').toBeLessThan(0.5);
+        expect(m.now.hit, 'the hit box is taller by the gap above and the padding below').toBeGreaterThanOrEqual(m.drawn.hit + 15.5);
+        expect(m.underTitle, 'a tap just under the drawn line lands on the title').toBe(true);
+        expect(m.reach.length, 'the doors row is measured').toBeGreaterThan(0);
+        for (const r of m.reach) expect([r.door, r.mid, r.bottom]).toEqual([r.door, true, true]);
+        expect(errors).toEqual([]);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+});
+
 describe("Instrument's interim header at 1280 and at 900 is no taller than its one line", () => {
   const ceilings: { width: number; px: (theme: string) => number; why: string }[] = [
     { width: 1280, px: () => HEAD_1280_PX, why: 'one line' },

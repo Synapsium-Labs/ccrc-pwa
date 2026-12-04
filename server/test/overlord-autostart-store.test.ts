@@ -77,10 +77,14 @@ describe('autoStartRowRead over migration 156 (Task 7)', () => {
     for (const c of ['failedStarts', 'recoveries', 'backoffCount', 'nextTryAt', 'digest', 'stopped', 'lastOutcome', 'cause', 'gate', 'probeAskedAt',
       'attemptId', 'liveSessionId', 'liveGeneration', 'wentLiveAt', 'tryAgainConsumedAt']) first.exec(`ALTER TABLE overlord_autostart DROP COLUMN ${c}`);
     first.exec("INSERT INTO overlord_autostart (id, lastBootEpoch, heldOpKey, lanesSpent, updatedAt) VALUES (1, 4, NULL, '[]', 1)");
-    // Undo 157 too (the name pool's two tables, delegated rulings PR 13), so the reopen replays 156 and 157.
+    // Undo 157 too (the name pool's two tables, delegated rulings PR 13) and 158 (the ask list's four class columns and its
+    // ask-class lane-arm row, overlord wave 320), so the reopen replays 156, 157 and 158.
     first.exec('DROP TABLE face_name_pool_asks; DROP TABLE face_name_pool;');
-    // And 158 (the overlord-research lane-arm row, W2r PR 3), so the reopen replays it too.
+    // And 159 (the overlord-research lane-arm row, W2r PR 3), so the reopen replays it too.
     first.exec("DELETE FROM lane_arm_settings WHERE lane = 'overlord-research'");
+    first.exec('ALTER TABLE operator_items DROP COLUMN operatorClass; ALTER TABLE operator_items DROP COLUMN classProof; '
+      + 'ALTER TABLE asks DROP COLUMN releaseClass; ALTER TABLE asks DROP COLUMN releaseClassProof;');
+    first.exec("DELETE FROM lane_arm_settings WHERE lane = 'ask-class'");
     first.exec('PRAGMA user_version = 155');
     first.close();
     const db = openCoordDb(file);

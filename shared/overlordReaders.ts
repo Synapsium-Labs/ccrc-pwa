@@ -140,11 +140,13 @@ export type OverlordDocsAnswer =
 type ItemHistoryLine = ItemView['history'][number];
 /** An item as the item door serves it: the console's view (`viewOfItem`) with each text its coordinator or the operator wrote
  *  marked. */
-export type OverlordItemView = Omit<ItemView, 'title' | 'why' | 'how' | 'options' | 'recommendedWhy' | 'soonLabel' | 'answer' | 'note' | 'history'> & {
+export type OverlordItemView = Omit<ItemView, 'title' | 'why' | 'how' | 'options' | 'recommendedWhy' | 'soonLabel' | 'answer' | 'note' | 'history' | 'classProof'> & {
   readonly title: UntrustedText; readonly why: UntrustedText; readonly how: readonly UntrustedText[];
   readonly options: readonly UntrustedText[] | null; readonly recommendedWhy: UntrustedText | null; readonly soonLabel: UntrustedText | null;
   readonly answer: UntrustedText | null; readonly note: UntrustedText | null;
   readonly history: readonly (Omit<ItemHistoryLine, 'note'> & { readonly note: UntrustedText | null })[];
+  /** The class's proof (O7's `notInferable`, O8's `reservedBy`, the ask list, D-9314): the coordinator's text, so marked. */
+  readonly classProof?: UntrustedText;
 };
 /** `GET /api/overlord/items/:id`'s 200: the item as the console's own read builds it, held items included, its text marked. */
 export interface OverlordItemAnswer { readonly ok: true; readonly at: number; readonly item: OverlordItemView }

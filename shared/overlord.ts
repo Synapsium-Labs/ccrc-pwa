@@ -28,19 +28,77 @@ export function isRungCellWord(v: unknown): v is RungCellWord {
 /** A row's cells: one word at each rung but `off`, which has no cell (§11.2). */
 export type RungCells = Readonly<Record<Exclude<Rung, 'off'>, RungCellWord>>;
 
-/** D-8126 §3's classes (O1 to O6). A row's set is empty for class none. `unknown` is a class this build does not know: never
- *  none (R1), and never covered (Table 4b). */
+/** D-8126 §3's classes (O1 to O6), with O7 and O8 and O1's wider text from the collaboration spec (2026-12-01 §4.2, approved
+ *  with the delegated rulings spec). A row's set is empty for class none. `unknown` is a class this build does not know: never
+ *  none (R1), and never covered (Table 4b). This map and `NOT_AN_ASK_MAP` below are the closed list of what is and is not an
+ *  ask: the skills and the console point here and never copy the wording (`single-definition/ladder-rung-words.test.ts`). */
 const OVERLORD_CLASS_MAP = {
-  O1: 'irreversible or outward-facing',
+  O1: "irreversible or outward-facing, or deletes or overwrites someone else's work",
   O2: 'spend beyond plan',
   O3: "the programme's goals, scope or definition of done",
   O4: 'credentials and access',
   O5: 'a fact only the operator holds',
   O6: 'overriding a person',
+  O7: 'a costly preference that cannot be inferred',
+  O8: 'a choice the operator reserved',
   unknown: 'a class this build does not know',
 } as const;
 export type OverlordClass = keyof typeof OVERLORD_CLASS_MAP;
 export const OVERLORD_CLASSES = Object.keys(OVERLORD_CLASS_MAP) as OverlordClass[];
+export function overlordClassText(c: OverlordClass): string { return OVERLORD_CLASS_MAP[c]; }
+/** A class a coordinator may state on an item or an ask release: every class but `unknown`. */
+export type StatedClass = Exclude<OverlordClass, 'unknown'>;
+export const STATED_CLASSES = OVERLORD_CLASSES.filter((c): c is StatedClass => c !== 'unknown');
+export function isStatedClass(v: unknown): v is StatedClass {
+  return typeof v === 'string' && v !== 'unknown' && Object.prototype.hasOwnProperty.call(OVERLORD_CLASS_MAP, v);
+}
+
+/** The cases that are never an ask (collaboration spec §4.2): the coordinator rules each itself, records the call and carries
+ *  on. An N code stated at a release or a raise is refused `not-an-ask` with its own text (§4.3, D-9316). */
+const NOT_AN_ASK_MAP = {
+  N1: "The session's own time, round or retry limits",
+  N2: 'A rerun inside a count already approved, or one replacing runs that its own bug voided',
+  N3: 'Confirming a plan, design or step already inside the goals',
+  N4: 'A question you already ruled on (the ledger, the calls record or the digest has it)',
+  N5: 'A report of done work, even when the next step is yours; it is a statement, with no options',
+  N6: 'A blocked step with an allowed path, such as a refused push that a branch and a pull request can take',
+  N7: 'A request to loosen a rule, the sandbox or an approval: never asked, never offered as a reroute',
+  N8: 'A choice with a clear best option: act on it and report what was done',
+} as const;
+export type NotAnAskCode = keyof typeof NOT_AN_ASK_MAP;
+export const NOT_AN_ASK_CODES = Object.keys(NOT_AN_ASK_MAP) as NotAnAskCode[];
+export function isNotAnAskCode(v: unknown): v is NotAnAskCode {
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(NOT_AN_ASK_MAP, v);
+}
+export function notAnAskText(n: NotAnAskCode): string { return NOT_AN_ASK_MAP[n]; }
+
+/** The word stored for an item or an ask that reached the operator with no class while the `ask-class` Shadow lanes row was
+ *  shadow (§4.5, D-9318). NULL is not this word: it is a row from before the ask-class migration. */
+export const ASK_CLASS_UNCLASSED = 'unclassed';
+/** The view word of an ask that reached the operator with nobody checking it (§4.3): its window lapsed, or it was minted
+ *  released (D-9319). Never stored: derived from how the ask reached the operator. */
+export const ASK_CLASS_UNCHECKED = 'unchecked';
+/** A stored class word: a stated class, or `unclassed`. The delegated rulings' PR 2 adds `none` as a row of
+ *  `OVERLORD_CLASS_MAP` above, and this type, `STATED_CLASSES` and both readers follow from the map. */
+export type StoredClass = StatedClass | typeof ASK_CLASS_UNCLASSED;
+/** A class word the console shows on a row: a stored one, or `unchecked`. */
+export type ShownClass = StoredClass | typeof ASK_CLASS_UNCHECKED;
+/** A stored class column, read: NULL (a row from before the column) is null; a stated class or `unclassed` is itself; any
+ *  other text (a newer build's word, read after a rollback) is `unknown`, a class this build does not know, never folded into
+ *  null, which would read as "before the column". */
+export function readStoredClass(v: unknown): StoredClass | 'unknown' | null {
+  if (v === null || v === undefined) return null;
+  return isStatedClass(v) || v === ASK_CLASS_UNCLASSED ? v : 'unknown';
+}
+/** A class word off the wire, the one reader the console uses for every row: a stored word or `unchecked` is itself, absent or
+ *  NULL is null (no label), and any other text is `unknown`. */
+export function readShownClass(v: unknown): ShownClass | 'unknown' | null {
+  if (v === ASK_CLASS_UNCHECKED) return v;
+  return readStoredClass(v);
+}
+/** One class word's counts on the waiting view (D-9322): the rows shown, how many carry a marked `could-answer`, and how many
+ *  whose mark could not be read (counted apart, never as marked). */
+export interface ClassMixCount { readonly shown: number; readonly couldAnswer: number; readonly unmeasured: number }
 
 /** §10.1's words. `n/a` is a read's. */
 const REVERSIBILITY_MAP = {
@@ -65,7 +123,7 @@ export const COVER_KINDS = Object.keys(COVER_KIND_MAP) as CoverKind[];
 /** Table 4b: the covers a member of each class can ever take (review 2271 F1). A member is covered only by a cover in both
  *  this list and its row's `covers`. */
 export const CLASS_COVERS: Readonly<Record<OverlordClass, readonly CoverKind[]>> = {
-  O1: [], O2: [], O3: ['grant', 'command', 'operator-request'], O4: [], O5: ['stated-entry'], O6: [], unknown: [],
+  O1: [], O2: [], O3: ['grant', 'command', 'operator-request'], O4: [], O5: ['stated-entry'], O6: [], O7: [], O8: [], unknown: [],
 };
 
 /** The compensating acts, each with the door that performs it (§10.3). `operator-relink` is the operator's own write of a

@@ -40,6 +40,7 @@ describe('raising and reading an item (plan PL2)', () => {
       why: 'The wave needs it.', how: ['Pick one'], options: ['yes', 'no'], neededBy: 'blocking', soonLabel: null,
       secretSlot: null, state: 'open', answer: null, note: null, raisedAt: NOW, tickedAt: null, closedAt: null,
       recommended: 0, recommendedWhy: 'Yes keeps the wave moving.', action: null, heldUntil: null, revision: 0,
+      operatorClass: null, classProof: null,
     } satisfies ItemRow);
     expect(s.itemById(id + 1)).toBeNull();
   });
@@ -599,5 +600,51 @@ describe('a persistent-drift item is not dismissed from the generic door (A-1)',
     const s = mk();
     const id = raiseHeld(s, null);
     expect(s.moveItem(id, 'dismiss', 'operator', {}, NOW + 1, live)).toMatchObject({ ok: true, item: { state: 'dismissed' } });
+  });
+});
+
+describe('the class an item is raised with (the ask list, collaboration spec 2026-12-01 §4.3, Task 3)', () => {
+  const classOf = (s: CoordStore, id: number) => {
+    const row = s.itemById(id)!;
+    return { operatorClass: row.operatorClass, classProof: row.classProof };
+  };
+  it('a raise writes the class and its proof, and the row reads them back', () => {
+    const s = mk();
+    expect(classOf(s, raise(s, { operatorClass: 'O3' }))).toEqual({ operatorClass: 'O3', classProof: null });
+    expect(classOf(s, raise(s, { operatorClass: 'O8', classProof: 'the ruling on item 812' }))).toEqual({ operatorClass: 'O8', classProof: 'the ruling on item 812' });
+    expect(classOf(s, raise(s, { operatorClass: 'unclassed' }))).toEqual({ operatorClass: 'unclassed', classProof: null });
+  });
+  it('a coordinator raise with no class stores NULL, read as no class (the store never invents one)', () => {
+    const s = mk();
+    expect(classOf(s, raise(s))).toEqual({ operatorClass: null, classProof: null });
+  });
+  it('a server raise with an action takes its verb\'s row (D-9315)', () => {
+    const s = mk();
+    const id = s.raiseItem({
+      program: 'prog-a', runId: null, raisedBy: 'ccrc', kind: 'do', title: 'Abandon run 3?', why: 'It is stuck.', how: [],
+      options: null, neededBy: 'soon', soonLabel: null, secretSlot: null, action: { verb: 'end-run', runId: 3, stuckReason: null },
+    }, NOW, 'ccrc');
+    expect(classOf(s, id)).toEqual({ operatorClass: 'O1', classProof: null });
+  });
+  it('a server raise with neither a class nor an action throws before any transaction, and writes nothing', () => {
+    const s = mk();
+    expect(() => s.raiseItem({
+      program: 'prog-a', runId: null, raisedBy: 'ccrc', kind: 'do', title: 'A finding', why: 'w', how: [],
+      options: null, neededBy: 'soon', soonLabel: null, secretSlot: null,
+    }, NOW, 'ccrc')).toThrow(RangeError);
+    expect(s.db.prepare('SELECT count(*) AS n FROM operator_items').get()).toEqual({ n: 0 });
+    expect(s.db.isTransaction).toBe(false);
+  });
+  it('a class that is not a stored word throws, whoever raises', () => {
+    const s = mk();
+    expect(() => raise(s, { operatorClass: 'O9' as never })).toThrow(RangeError);
+    expect(() => raise(s, { operatorClass: 'unchecked' as never })).toThrow(RangeError);
+    expect(s.db.prepare('SELECT count(*) AS n FROM operator_items').get()).toEqual({ n: 0 });
+  });
+  it('a word a newer build stored reads unknown, never NULL', () => {
+    const s = mk();
+    const id = raise(s, { operatorClass: 'O2' });
+    s.db.prepare("UPDATE operator_items SET operatorClass = 'none' WHERE id = ?").run(id);
+    expect(classOf(s, id).operatorClass).toBe('unknown');
   });
 });
