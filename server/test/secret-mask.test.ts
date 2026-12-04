@@ -32,6 +32,7 @@ import { KeyedQueue } from '../src/inject/queue.js';
 import { Bus } from '../src/bus.js';
 import { openCoordDb } from '../src/coord/db.js';
 import { CoordStore } from '../src/coord/store.js';
+import { findTemplate } from '../src/flows/templates.js';
 import { NO_TICK, SessionStream } from '../src/sessionws.js';
 import { createSpawnPty } from '../src/remote/pty.js';
 import type { FleetClient } from '../src/remote/client.js';
@@ -931,6 +932,16 @@ describe('the review findings: every egress of session text is masked (D-5995)',
     } finally { await app.close(); }
   });
 
+  /** A published copy of the shipped ccrc template, made through the store: since Kit wave 15 PR A the Flows writes ask the
+   *  account gate, which this dark fixture server refuses, and these cases test the read's mask, not the writes. */
+  const seedPublishedFlow = (coord: CoordStore): number => {
+    const t = findTemplate('ccrc');
+    if (t === undefined) throw new Error('the ccrc template is not shipped');
+    const id = coord.createFlow(t.doc, { template: t.id, version: t.version }, 1);
+    expect(coord.publishFlow(id, t.doc, 2)).toMatchObject({ ok: true, version: 1 });
+    return id;
+  };
+
   // Flows wave 3a: the programmes on a flow carry each programme's title, which its coordinator wrote, so the one answer
   // hook masks the answer (`MASKED_GET_ROUTES`).
   it('GET /api/flows/:id/programmes masks an assembled credential in a programme title', async () => {
@@ -939,9 +950,7 @@ describe('the review findings: every egress of session text is masked (D-5995)',
     const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
     app = await buildServer({ ...testDeps(home), coord });
     await app.ready();
-    const made = await app.inject({ method: 'POST', url: '/api/flows', payload: { template: 'ccrc' } });
-    const id = (made.json() as { id: number }).id;
-    await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+    const id = seedPublishedFlow(coord);
     coord.db.prepare("INSERT INTO programs (slug, title, createdAt, state, flowId, flowVersion) VALUES ('programme-a', ?, 1, 'active', ?, 1)")
       .run(`rotate ${OAT} today`, id);
     const res = await app.inject({ method: 'GET', url: `/api/flows/${id}/programmes` });
@@ -956,9 +965,7 @@ describe('the review findings: every egress of session text is masked (D-5995)',
     const coord = new CoordStore(openCoordDb(path.join(home, '.ccrc', 'coord.db')));
     app = await buildServer({ ...testDeps(home), coord });
     await app.ready();
-    const made = await app.inject({ method: 'POST', url: '/api/flows', payload: { template: 'ccrc' } });
-    const id = (made.json() as { id: number }).id;
-    await app.inject({ method: 'POST', url: `/api/flows/${id}/publish` });
+    const id = seedPublishedFlow(coord);
     coord.db.prepare("INSERT INTO programs (slug, title, createdAt, state, flowId, flowVersion) VALUES ('programme-a', 'Programme A', 1, 'active', ?, 1)").run(id);
     coord.recordFlowOutcome({ program: 'programme-a', flowId: id, version: 1, blockId: 'build', outcome: `done ${OAT}`,
       nextBlock: 'verify', wouldSend: `send ${ORKEY}`, byId: 'lane-a', at: 2, evidence: `suite ran with ${OAT}` });

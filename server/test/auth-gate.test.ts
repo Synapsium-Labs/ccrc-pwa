@@ -1998,9 +1998,13 @@ describe('with CCRC_AUTH off — the shipped default', () => {
     'GET /api/kit/services', 'POST /api/kit/services/:service/sign-in',
     'POST /api/kit/services/:service/sign-in/code', 'POST /api/kit/services/:service/check',
     'POST /api/kit/services/:service/sign-out',
+    // The Flows writes (Kit wave 15 PR A): each asks the account gate with `cap: null` first, so dark each answers `auth-off`
+    // (501). Armed with a session, publish asks the step-up (403), and the other four reach their handler, which with no
+    // coordination store answers `unavailable` (503): BY DESIGN. The four Flows reads ask no account gate and stay in the sweep.
+    'POST /api/flows', 'PUT /api/flows/:id/draft', 'POST /api/flows/:id/publish', 'DELETE /api/flows/:id', 'PUT /api/flows/default',
   ]);
 
-  it('FLAG_AWARE is exactly those fifty-five — joining it is how a route leaves the sweep', () => {
+  it('FLAG_AWARE is exactly those sixty — joining it is how a route leaves the sweep', () => {
     // Review F2. The set is self-checking in ONE direction (a member is held to an
     // exact 501 dark) and nothing pinned its size, so a future route — Task 8's
     // passkey endpoints plausibly 501 when the gate is dark — could join it and
@@ -2017,6 +2021,7 @@ describe('with CCRC_AUTH off — the shipped default', () => {
     expect([...FLAG_AWARE].sort()).toEqual([
       'DELETE /api/auth/passkey/:id',
       'DELETE /api/decision-model/key',
+      'DELETE /api/flows/:id',
       'DELETE /api/linear/connection',
       'DELETE /api/linear/workspaces/:id',
       'DELETE /api/overlord/designate',
@@ -2047,6 +2052,8 @@ describe('with CCRC_AUTH off — the shipped default', () => {
       'POST /api/decision-model/rows/:id/off',
       'POST /api/doc-comments',
       'POST /api/doc-comments/:id/renotify',
+      'POST /api/flows',
+      'POST /api/flows/:id/publish',
       'POST /api/kit/services/:service/check',
       'POST /api/kit/services/:service/sign-in',
       'POST /api/kit/services/:service/sign-in/code',
@@ -2065,6 +2072,8 @@ describe('with CCRC_AUTH off — the shipped default', () => {
       'POST /api/overlord/witness',
       'POST /api/programmes/:slug/coordinator',
       'PUT /api/decision-model/key',
+      'PUT /api/flows/:id/draft',
+      'PUT /api/flows/default',
       'PUT /api/items/:id/secret',
       'PUT /api/kit/layers/:scope/:key',
       'PUT /api/kit/sources/:name',

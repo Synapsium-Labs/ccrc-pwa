@@ -2666,7 +2666,8 @@ export async function buildServer(deps: Deps, bus = new Bus(), watcher?: FleetWa
   // The operator's character choice (the Overlord face plan, Task 6), from its own file: two session-gated routes, no box token.
   // The face door serves the unused pool names checked under the private-name list in force (delegated rulings PR 13).
   registerFaceRoutes(app, { coord: deps.coord, list: () => readPrivateNameList(deps.operatorModel, deps.cfg.ccrcDir) });
-  registerFlowsRoutes(app, { coord: deps.coord });
+  // Kit wave 15 PR A: every Flows write asks the account gate first (`flows/routes.ts`'s header).
+  registerFlowsRoutes(app, { coord: deps.coord, gate: accountGate });
   // Comments on a document section's reader doors (spec 2026-11-30 §5, §6): the destination read (SC1), the send and the list
   // (SC2), behind the account gate, over the Docs index the server reads itself, the committed whole read, the store file's
   // functions (its one writer's transaction among them), bound here to the open store's handle, since binding is the
