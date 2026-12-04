@@ -181,6 +181,18 @@ describe('ccrc install: linger, the account dirs, the hooks and the wrappers', (
     }
   });
 
+  it('a first install asks the decider again once it has placed the second names, so its closing line names ovd (rebrand phase 3 PR B, review 4877 F3)', () => {
+    // `cmd_install` asks on its first line, before anything is placed, where a first install's decider answers absent.
+    // It asks again once its spine has placed the links (`_inst_bins`), so the closing line and the doctor tail of the
+    // same run read the names it just placed: the decider's answer at the time of the line, not a run behind it.
+    const { r } = converged;
+    const placedAt = r.stdout.indexOf('second-names: ovd -> ccd placed');
+    expect(placedAt, 'this install placed ovd').toBeGreaterThan(-1);
+    expect(r.stdout).toMatch(/^install: next: add your first session with: ovd menu {3}\(and read .*\/\.ccrc\/ccrc\.env\)$/m);
+    expect(r.stdout).not.toContain('add your first session with: ccd menu');
+    expect(r.stdout.indexOf('install: next:'), 'the line that reads it comes after the placement').toBeGreaterThan(placedAt);
+  });
+
   it('_inst_bins\' own closing line names every executable it placed', () => {
     // account-pool-membership wave 1, Task 4 fix round 2 (B6). That echo is a
     // SECOND, hand-kept census of the same set the assertion above measures,
@@ -698,6 +710,13 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     expect(readFileSync(join(home, '.ccrc', 'installed'), 'utf8')).toBe(`${sha}\nunsigned\n`);
   });
 
+  // The proved command in the gate line (rebrand phase 3 PR B, review 4877 F3): every `freshBox` install places the second
+  // names as our links and asks the decider again after its spine, so the gate line, printed after the spine, names
+  // `overlord`. A gate block cut out of `cmd_install` and run with ccrc sourced asks nothing and keeps `ccrc` (the
+  // simulated Mac below). A negative pin refuses both names, so it cannot pass by the name alone.
+  const N = 'overlord';
+  const AUTH_ON = /\b(?:ccrc|overlord) auth on\b/;
+
   it('says, in one line, that it wrote no passphrase and what arming the gate takes', () => {
     // Three variables in one sentence, because `CCRC_AUTH=on` alone produces a
     // console that can read and cannot act: the same unvalidated `CCRC_ORIGIN`
@@ -712,25 +731,25 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     const r = runInstall(home);
     const line = r.stdout.split('\n').find((l) => l.startsWith('install: gate: ')) ?? '';
     expect(line, r.stdout).toContain('NO PWA passphrase');
-    expect(line).toContain('ccrc passwd');
+    expect(line).toContain(`${N} passwd`);
     expect(line).toContain('CCRC_AUTH=on');
     expect(line).toContain('CCRC_RP_ID');
     expect(line).toContain('CCRC_ORIGIN');
-    expect(line).not.toContain('ccrc auth on');
+    expect(line).not.toMatch(AUTH_ON);
     // …and the install really did not write one. A passphrase this run invented
     // would be a credential nobody chose, and one it PROMPTED for cannot be
     // read at all under `curl … | bash`, where stdin is the script itself.
     expect(existsSync(join(home, '.ccrc', 'auth.scrypt'))).toBe(false);
   });
 
-  it('wave 181: on a loopback-only server box the arming remedy is ccrc passwd, then ccrc auth on', () => {
+  it('wave 181: on a loopback-only server box the arming remedy is passwd, then auth on, by the proved command', () => {
     const home = freshBox('ccrc-install-gate-auth-verb-');
     const r = runInstall(home);
     const line = r.stdout.split('\n').find((l) => l.startsWith('install: gate: ')) ?? '';
     expect(line, r.stdout).toContain('NO PWA passphrase');
     // Wave 193: on a Mac the verb acts where it can prove the job, and install has just written that job, so the gate
     // line names the verb there too (review 3971's ruling B gave the hand route until then).
-    expect(line).toContain('To arm the gate: ccrc passwd, then ccrc auth on');
+    expect(line).toContain(`To arm the gate: ${N} passwd, then ${N} auth on`);
     expect(line).not.toContain('CCRC_RP_ID');
     expect(existsSync(join(home, '.ccrc', 'auth.scrypt'))).toBe(false);
   });
@@ -765,17 +784,17 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     expect(line).toContain(join(home, '.ccrc', 'ccrc.env'));
     expect(line).not.toContain('NO PWA passphrase');
     // Wave 181 (review of wave 180): a bare `ccrc expose` exits 2 (missing subcommand), so the remedy names the arms.
-    expect(line).toContain('(or run ccrc expose duckdns, or ccrc expose byo)');
-    expect(line).not.toMatch(/ccrc expose(?! (?:duckdns|byo|ip|status)\b)/);
+    expect(line).toContain(`(or run ${N} expose duckdns, or ${N} expose byo)`);
+    expect(line).not.toMatch(/(?:ccrc|overlord) expose(?! (?:duckdns|byo|ip|status)\b)/);
   });
 
-  it('G2b (wave 181): the same on a loopback-only server box — the OFF remedy is ccrc auth on, with no restart line', () => {
+  it('G2b (wave 181): the same on a loopback-only server box — the OFF remedy is auth on, by the proved command, with no restart line', () => {
     const home = freshBox('ccrc-install-gate-file-off-local-');
     preexisting(home, 'auth.scrypt', 'fixture-not-a-real-secret\n');
     const r = runInstall(home);
     const line = gateLine(r.stdout);
     expect(line, r.stdout).toContain('a PWA passphrase file is at');
-    expect(line).toContain('the gate is OFF. To arm it: ccrc auth on');
+    expect(line).toContain(`the gate is OFF. To arm it: ${N} auth on`);
     expect(line).not.toContain('systemctl');
   });
 
@@ -785,10 +804,11 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
   // command, so no key of the file is decided and the gate line says so, not measured; the verb is not offered on
   // either. The Linux answer (systemd decides CCRC_AUTH, the hand route) is unchanged.
   // Wave 204 (ticket auth-readers-one-reader): the path is asked first, so an undecided line is the path's not-measured line.
-  const NOT_PLAIN_GATE = /^install: gate: .*\/\.ccrc\/ccrc\.env line 1 is not a plain NAME=value line, and on macOS the launchd job sources both env files with bash, so that line can change what they set, so which passphrase file the server reads was not measured — ccrc doctor's auth check says what to do$/;
+  // `n` is the command the line names: the proved one after a whole install, `ccrc` from the cut-out block (see `N`).
+  const notPlainGate = (n: string): RegExp => new RegExp(`^install: gate: .*\\/\\.ccrc\\/ccrc\\.env line 1 is not a plain NAME=value line, and on macOS the launchd job sources both env files with bash, so that line can change what they set, so which passphrase file the server reads was not measured — ${n} doctor's auth check says what to do$`);
   it.each([
     ['CCRC_ROLE=fleet recorded in ccrc.env', 'CCRC_ROLE=fleet\n', null],
-    ['a CCRC_HOST the unit reader cannot decide', 'CCRC_HOST ="127.0.0.1"\n', NOT_PLAIN_GATE],
+    ['a CCRC_HOST the unit reader cannot decide', 'CCRC_HOST ="127.0.0.1"\n', notPlainGate(N)],
     ['a foreign CCRC_ORIGIN', 'CCRC_ORIGIN=https://box.example.com\n', null],
     ['a foreign CCRC_RP_ID', 'CCRC_RP_ID=example.com\n', null],
   ] as const)('wave 181: where ccrc auth refuses, the gate line does not offer it: %s', (_name, env, onMac) => {
@@ -803,7 +823,7 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
       expect(line, r.stdout).toContain('NO PWA passphrase');
       expect(line).toContain('CCRC_AUTH=on');
     }
-    expect(line).not.toContain('ccrc auth on');
+    expect(line).not.toMatch(AUTH_ON);
   });
 
   // Fix round 3 (ruling 2): the same answer on a simulated darwin, so a Linux run goes red where a Mac would. The gate
@@ -837,8 +857,8 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     });
     it('a CCRC_HOST the unit reader cannot decide: not measured, naming the line, and the verb not offered', () => {
       const line = gateDarwin('CCRC_HOST ="127.0.0.1"\n');
-      expect(line).toMatch(NOT_PLAIN_GATE);
-      expect(line).not.toContain('ccrc auth on');
+      expect(line).toMatch(notPlainGate('ccrc'));
+      expect(line).not.toMatch(AUTH_ON);
     });
     // Wave 207 (the coordinator's 44229, the Mac legs): I1's and I2's shapes, where a Mac answers from its own cause: the
     // line is not plain, so the path is not measured before the flag is asked. I1 and I2 below are Linux rows.
@@ -876,7 +896,7 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     const line = gateLine(r.stdout);
     expect(line, r.stdout).toMatch(/RELATIVE \(secrets\/gate\.scrypt\)/);
     expect(line).toContain('make it absolute');
-    expect(line).toContain("ccrc doctor's auth check");
+    expect(line).toContain(`${N} doctor's auth check`);
   });
 
   it('G2e: a passphrase present and the exposure file CCRC_AUTH=on — names the file that decided it, and never says "armed"', () => {
@@ -920,7 +940,7 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     const r = runInstall(home);
     const line = gateLine(r.stdout);
     expect(line, r.stdout).toBe(
-      `install: gate: ${exposure} is there and cannot be read, so the CCRC_AUTH_SECRET_PATH ccrc.service receives was not read, so which passphrase file the server reads was not measured — ccrc doctor's auth check says what to do`);
+      `install: gate: ${exposure} is there and cannot be read, so the CCRC_AUTH_SECRET_PATH ccrc.service receives was not read, so which passphrase file the server reads was not measured — ${N} doctor's auth check says what to do`);
     expect(line).not.toContain('To arm the gate');
     expect(line).not.toContain('NO PWA passphrase');
   });
@@ -993,16 +1013,18 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     const r = runInstall(home);
     const line = gateLine(r.stdout);
     expect(line, r.stdout).toMatch(new RegExp(
-      `^install: gate: this box has NO PWA passphrase — install never writes one\\. To arm the gate: ccrc passwd, then set CCRC_AUTH=on in ${
+      `^install: gate: this box has NO PWA passphrase — install never writes one\\. To arm the gate: ${N} passwd, then set CCRC_AUTH=on in ${
         exposure.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, which overrides ${
-        join(home, '.ccrc', 'ccrc.env').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(ccrc expose writes it with CCRC_RP_ID and CCRC_ORIGIN\\), then: .+$`));
+        join(home, '.ccrc', 'ccrc.env').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(${N} expose writes it with CCRC_RP_ID and CCRC_ORIGIN\\), then: .+$`));
     expect(line).not.toContain('together with CCRC_RP_ID and CCRC_ORIGIN in');
     expect(line).not.toContain('not measured');
   });
 
   // Wave 204 (ticket auth-readers-one-reader): a box in order prints byte for byte what main printed (e81212c826). The
   // gate line alone, the fixture home normalised, against `fixtures/auth-in-order/install-*.txt` recorded from main's
-  // `ccd/ccrc` over these same boxes (`authGolden.ts` says how).
+  // `ccd/ccrc` over these same boxes (`authGolden.ts` says how). Since rebrand phase 3 PR B the one difference from main
+  // is the command's name: each of these installs places the second names and asks again after its spine (review 4877 F3), so
+  // each recorded line names `overlord` where main's named `ccrc`.
   describe('a box in order prints what main printed (wave 204): the gate line', () => {
     const gate = (prefix: string, setup: (home: string) => void): void => {
       const home = freshBox(prefix);
@@ -1088,7 +1110,8 @@ describe('ccrc install: the landing block, and doctor as the last word', () => {
     expect(r.code, r.stderr).toBe(0);
     expect(r.stdout).toMatch(
       /^install: PWA: http:\/\/localhost:8123\/ \(CCRC_HOST\/CCRC_PORT in .*\/\.ccrc\/ccrc\.env change this\)$/m);
-    expect(r.stdout).toMatch(/^install: next: add your first session with: ccd menu {3}\(and read .*\/\.ccrc\/ccrc\.env\)$/m);
+    // `ovd`: this install placed it as our link, and asked again after placing it (rebrand phase 3 PR B, review 4877 F3).
+    expect(r.stdout).toMatch(/^install: next: add your first session with: ovd menu {3}\(and read .*\/\.ccrc\/ccrc\.env\)$/m);
   });
 
   it('falls back to the documented default when the env file names neither key', () => {
@@ -1322,6 +1345,12 @@ describe('ccrc install: running the WHOLE verb twice', () => {
     expect(r.stdout + r.stderr).toMatch(/^second-names: REFUSED ovd .* move it aside, then run: ccrc update --to <the version this box runs> --downgrade --force \(/m);
     expect(r.stdout).toMatch(/^install: done — converged with 1 degraded step \(second-names\)$/m);
     expect(r.stdout).not.toMatch(/^install: done — every step above converged$/m);
+    // The ask after the spine, per name (review 4892 A5): overlord is ours, so the gate line names it; ovd is not, so the
+    // closing line keeps ccd. A run that wrote either second name without asking would turn one of these red.
+    expect(r.stdout).toMatch(/^install: next: add your first session with: ccd menu {3}\(and read .*\/\.ccrc\/ccrc\.env\)$/m);
+    expect(r.stdout).not.toContain('add your first session with: ovd menu');
+    const gate = r.stdout.split('\n').find((l) => l.startsWith('install: gate: ')) ?? '';
+    expect(gate, r.stdout).toContain('overlord passwd');
     // THE INSTALL RE-RUN PLACES IT (reviews 4629 F1, 4649 F1). This case runs the install spine again, not the printed
     // remedy: the remedy reinstalls the running version (`--to` it, `--downgrade --force`), which
     // `ccrc-update-phases.test.ts` shows resolving a target and running the staged install on a managed converged box;

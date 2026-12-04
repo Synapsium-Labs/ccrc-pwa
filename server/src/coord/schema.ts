@@ -5116,7 +5116,7 @@ export const MIGRATIONS: readonly string[] = [
   // Flows wave 3b (plan `2026-11-20-flows-w3b.md`): the outcomes a programme's bound coordinator reports for an instruction or
   // skill block of its pinned flow, each with the block the flow leads to and what the engine WOULD do there
   // (`flows/outcome.ts#wouldSendOf`). The engine's shadow: a row is evidence, and nothing reads it to act. Inserted once,
-  // never updated. Writer: `server/src/flows/flowsStore.ts#recordFlowOutcome` alone (156 adds its `entry` and `clientKey`,
+  // never updated. Writer: `server/src/flows/flowsStore.ts#recordFlowOutcome` alone (157 adds its `entry` and `clientKey`,
   // the same writer). ONE NEW TABLE AND ITS INDEX: an older
   // build at this `user_version` never names it. The slot is POSITIONAL: whoever lands later merges main and renumbers this
   // entry, its comment and the counts by position; RE-MEASURE (it must print 148 before this entry is counted):
@@ -5149,7 +5149,7 @@ export const MIGRATIONS: readonly string[] = [
   // ── 151: user_version 150 -> 151 ──────────────────────────────────────────
   // Flows wave 4a (plan `2026-11-20-flows-w4a.md`): an attested gate's evidence on its reported outcome
   // (`flows/outcome.ts#decideOutcome`); NULL for an instruction or skill block, and for every row written before. Writer:
-  // `server/src/flows/flowsStore.ts#recordFlowOutcome` alone, which names its columns (156's two as well). ONE NULLABLE COLUMN: an older build
+  // `server/src/flows/flowsStore.ts#recordFlowOutcome` alone, which names its columns (157's two as well). ONE NULLABLE COLUMN: an older build
   // opening a file at this `user_version` takes `db.ts` rule 3 (it warns, reads as-is, migrates nothing); its INSERT names
   // its own columns and never this one, so its rows read NULL, and its `SELECT *` read maps the fields it knows and drops
   // the rest. The slot is POSITIONAL: whoever lands later merges main and renumbers this entry, its comment and the counts
@@ -5209,7 +5209,7 @@ export const MIGRATIONS: readonly string[] = [
   // `parseCharacterName` refuses. `character` carries NO CHECK, `face_settings.character`'s reason: a word a newer build writes
   // must not stop an older build opening the file. A NEW TABLE and ONE NULLABLE COLUMN: an older build opening a file at this
   // entry's version takes `db.ts` rule 3 and boots, never reads the table, and its `face_settings` read names its own columns.
-  // The slot is POSITIONAL (the coordinator's ruling, 2026-12-03: 155 once #4136's entry lands): whoever lands later merges main
+  // The slot is POSITIONAL (it stays 154: #4136's entry landed after it as 155): whoever lands later merges main
   // and renumbers this entry, its comment and the counts by position; RE-MEASURE (it must print 153 before this entry is counted):
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
@@ -5260,6 +5260,34 @@ export const MIGRATIONS: readonly string[] = [
   `,
 
   // ── 156: user_version 155 -> 156 ──────────────────────────────────────────
+  // The start lane's counts and its last pass (Overlord spec §3.2.1, C83 and C86; plan
+  // `docs/superpowers/plans/2026-12-04-overlord-auto-start-pr2.md`, Task 7): the failed-start and the restart-and-rebind
+  // times (JSON arrays of ms), the back-off count, the next try, the digest, the stop, the last verdict word with its cause
+  // and gate, when the probe was last asked, the attempt the lane started, the binding last seen live and when, and the last
+  // Try again consumed. One writer, `overlordAutoStartStore.ts` (D-9296). Every column has a default or allows NULL, so a row
+  // PR 1 wrote reads "nothing counted". FIFTEEN ADDED COLUMNS: an older build opening a file at this `user_version` takes
+  // `db.ts` rule 3 and never reads them. The slot is POSITIONAL: whoever lands later merges main and renumbers this entry, its
+  // comment and the counts by position; RE-MEASURE (it must print 155 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  ALTER TABLE overlord_autostart ADD COLUMN failedStarts TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE overlord_autostart ADD COLUMN recoveries TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE overlord_autostart ADD COLUMN backoffCount INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE overlord_autostart ADD COLUMN nextTryAt INTEGER;
+  ALTER TABLE overlord_autostart ADD COLUMN digest TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN stopped TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN lastOutcome TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN cause TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN gate TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN probeAskedAt INTEGER;
+  ALTER TABLE overlord_autostart ADD COLUMN attemptId TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN liveSessionId TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN liveGeneration TEXT;
+  ALTER TABLE overlord_autostart ADD COLUMN wentLiveAt INTEGER;
+  ALTER TABLE overlord_autostart ADD COLUMN tryAgainConsumedAt INTEGER;
+  `,
+
+  // ── 157: user_version 156 -> 157 ──────────────────────────────────────────
   // Kit wave 15, the Flows engine live (plan `docs/superpowers/plans/2026-12-03-kit-flows-engine-live.md`, Decision 6):
   // `flow_outcomes.entry`, the entry the engine decided at report time (`shadow`, `observe <step>`, `measure <gate>`,
   // `held <why>` or `sent <role> <session> mail <id>`), defaulting `shadow` because every row written before was recorded in
@@ -5270,7 +5298,7 @@ export const MIGRATIONS: readonly string[] = [
   // `user_version` takes `db.ts` rule 3 and boots; its INSERT names its own columns, so its rows read `shadow` and a NULL
   // key, which the index admits any number of, and it reads the row as a lane it does not know. The slot is POSITIONAL:
   // whoever lands later merges main and renumbers this entry, its comment and the counts by position; RE-MEASURE (it must
-  // print 155 before this entry is counted):
+  // print 156 before this entry is counted):
   //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
   `
   ALTER TABLE flow_outcomes ADD COLUMN entry TEXT NOT NULL DEFAULT 'shadow';

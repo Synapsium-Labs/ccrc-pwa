@@ -107,6 +107,19 @@ describe('on, off and Try again (Task 6)', () => {
     expect(consentRow(r)).toMatchObject({ state: 'off', model: 'opus', accountPools: JSON.stringify({ pools: [], untagged: false }), lanes: '[]' });
   });
 
+  // Review 4869 A1: the journal not coherent (the narrowing answered row-only) on a box with no consent row. The writer writes
+  // nothing (review 4831 F2), so the consent still reads unconfirmed: the answer says so, and says nothing was recorded, never the
+  // already-off arm's `state: 'off'`.
+  it('off over no row while the journal answers row-only writes nothing and answers unconfirmed, recorded false', async () => {
+    const r = await rig();
+    const real = r.journal.appendInTx.bind(r.journal);
+    r.journal.appendInTx = (db, entry) => (entry.kind === 'authority-consent'
+      ? { ok: true, kind: 'row-only', state: { kind: 'unmeasured', why: 'journal' } } : real(db, entry));
+    expect((await send(r, { state: 'off' })).json()).toEqual({ ok: true, changed: false, state: 'unconfirmed', recorded: false });
+    expect(consentRow(r)).toBeUndefined();
+    expect(r.coord.consentRead()).toMatchObject({ word: 'unconfirmed', why: 'never' });
+  });
+
   it('Try again: consent-unconfirmed with no row, consent-off over off, ok with the flag set over on; never appends', async () => {
     const r = await rig();
     const none = await send(r, { tryAgain: true });

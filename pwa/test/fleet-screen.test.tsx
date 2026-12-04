@@ -1694,7 +1694,9 @@ describe('FleetScreen', () => {
     first.unmount();
 
     renderFleet(<FleetScreen store={store} />);
-    expect(screen.getByRole('button', { expanded: false })).toBeInTheDocument();
+    // The project's fold, by its name: the class chooser's trigger is a closed popover's button too (aria-expanded false,
+    // desktop polish wave 227).
+    expect(screen.getByRole('button', { name: /alpha/, expanded: false })).toBeInTheDocument();
   });
 
   // Whole-branch review, findings 2/3/5: the actions sheet used to be fed a

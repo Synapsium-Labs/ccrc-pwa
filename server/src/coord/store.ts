@@ -76,7 +76,7 @@ import { modelSwitchesSinceStart, readerEventsSinceStart, type HookStoreRead, ty
 import * as designation from './overlordDesignationStore.js';
 import * as consent from './overlordConsentStore.js';
 import * as autostart from './overlordAutoStartStore.js';
-import type { ConsentRead } from './overlordConsent.js';
+import type { AutoStartRowSeen, ConsentRead } from './overlordConsent.js';
 import type { RecordedActor } from '../auth/callerIdentity.js';
 import * as ladder from './overlordLadderStore.js';
 import * as readiness from './overlordReadinessStore.js';
@@ -5896,6 +5896,9 @@ export class CoordStore {
   /** Overlord §3.2.1, C83 to C85 (auto-start PR 1; `overlordConsentStore.ts`, `overlordAutoStartStore.ts`): the start consent's
    *  read and its one writer module, the start lane's boot record, and the lane's arm under the consent actor. */
   consentRead(): ConsentRead { return consent.consentRead(this.db); }
+  /** PR 2: the start lane's row, and one pass's record of it (one transaction; refuses over a consent that changed since the pass read it). */
+  autoStartRow(): AutoStartRowSeen { return consent.autoStartRowRead(this.db); }
+  recordStartPass(i: autostart.RecordStartPassInput): autostart.RecordStartPassResult { return tx(this.db, () => autostart.recordStartPassInTx(this.db, i)); }
   setConsent(j: designation.AuthorityAppender, i: Parameters<typeof consent.setConsent>[2]): consent.ConsentSetResult { return consent.setConsent(this.db, j, i); }
   requestTryAgain(i: Parameters<typeof consent.requestTryAgain>[1]): consent.TryAgainResult { return consent.requestTryAgain(this.db, i); }
   recordLaneBoot(thisEpoch: number | 'unwritten', at: number): string[] { return autostart.recordLaneBoot(this.db, thisEpoch, at); }
