@@ -45,8 +45,15 @@ describe('ccd/lib/launch-profiles.json is the role table, projected (H1)', () =>
     const parsed = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Record<string, Record<string, unknown>>;
     expect(Object.keys(parsed).sort()).toEqual([...FLEET_ROLE_NAMES].sort());
     for (const r of Object.keys(parsed)) {
-      expect(Object.keys(parsed[r]!).sort(), r).toEqual(r === 'overlord' ? SURFACED : FIVE);
+      expect(Object.keys(parsed[r]!).sort(), r).toEqual(r === 'overlord' || r === 'researcher' ? SURFACED : FIVE);
     }
+  });
+  it('a surface with no reader types renders no --agents flag: the researcher row\'s flag list (W2r PR 2, C89)', () => {
+    const parsed = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Record<string, { flags?: string[]; memory?: string; stagedSkills?: unknown }>;
+    expect(parsed.researcher!.flags).toStrictEqual(['--setting-sources', 'project', '--tools', 'WebSearch', '--strict-mcp-config']);
+    expect(parsed.researcher!.memory).toBe('lib/researcher-constitution.md');
+    expect(parsed.researcher!.stagedSkills).toStrictEqual({});
+    expect(parsed.overlord!.flags).toContain('--agents');
   });
   it('holds only what jq -cS and JSON.stringify spell alike: printable ASCII strings and integers (launchDigestOf)', () => {
     // jq and JSON.stringify differ on DEL, astral key order and exponent spellings (measured), so the digest ccd computes

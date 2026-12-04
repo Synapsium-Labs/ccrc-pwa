@@ -33,7 +33,7 @@ describe('MAIL_PACE (Overlord spec §6.4, C24, C49 and H19)', () => {
   });
   it("today's two rows keep their values; the Overlord's row starts at 15 s and 30 s", () => {
     expect(MAIL_PACE).toEqual({
-      overlord: COORDINATOR, auditor: WORKER, replay: WORKER, worker: WORKER,
+      overlord: COORDINATOR, auditor: WORKER, replay: WORKER, researcher: WORKER, worker: WORKER,
       reviewer: WORKER, coordinator: COORDINATOR, plain: WORKER,
     });
   });

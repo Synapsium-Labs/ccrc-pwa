@@ -30,7 +30,7 @@ import type { ProbeClass } from './continuity.js';
  *
  *  Derived-enumeration discipline (`SESSION_ROLE_MAP`'s idiom, `shared/api.ts#SessionRole`): the union
  *  first, the `Record` typed against it, so a missing row is TS2741 and a stray one TS2353. */
-export type FleetRole = 'overlord' | 'auditor' | 'replay' | 'worker' | 'reviewer' | 'coordinator' | 'plain';
+export type FleetRole = 'overlord' | 'auditor' | 'replay' | 'researcher' | 'worker' | 'reviewer' | 'coordinator' | 'plain';
 
 /** One role's launch switches (spec §3.6, H1). Literals only: nothing here is a secret, and ccd puts them on an argv. */
 export interface LaunchProfile {
@@ -47,19 +47,20 @@ export interface LaunchProfile {
     /** The auto-compact point sits this many points of the window above the hard cap. */
     readonly aboveHardCapPts: number;
   } | null;
-  /** The Overlord's tool surface (spec §3.6 H1; index question 12, slug `launch-profile-gains-typed-surface`): `null` on
-   *  every row but `overlord`. ccd renders it, whole or not at all, only when the route carries `profiledigest`. */
+  /** The role's tool surface (spec §3.6 H1; index question 12, slug `launch-profile-gains-typed-surface`): `null` on
+   *  every row but `overlord` and `researcher` (spec §3.9 C89). ccd renders it, whole or not at all, only when the route
+   *  carries `profiledigest`. */
   readonly surface: LaunchSurface | null;
 }
 
-/** The Overlord's tool surface (spec §3.6 H1, index question 12). Literals only; ccd puts them on an argv. ccd maps the
+/** A surfaced role's tools (spec §3.6 H1, index question 12; §3.9 C89). Literals only; ccd puts them on an argv. ccd maps the
  *  `stagedSkills` and `memory` kinds to Claude Code's paths; this file names no path in Claude Code's layout. */
 export interface LaunchSurface {
   /** `--tools`: the main thread's built-in tools. */
   readonly tools: readonly string[];
   /** `permissions.deny`, merged into the one `--settings`. */
   readonly deny: readonly string[];
-  /** `--agents`: the declared reader types, each with one tool and its model. */
+  /** `--agents`: the declared reader types, each with one tool and its model. Empty renders no `--agents` flag. */
   readonly readerTypes: Readonly<Record<string, { readonly description: string; readonly prompt: string;
     readonly model: 'sonnet'; readonly tools: readonly string[] }>>;
   /** The one tool server, under `--strict-mcp-config`. Its launch is the door process piece's. */
@@ -72,7 +73,8 @@ export interface LaunchSurface {
   readonly stagedSkills: Readonly<Record<string, string>>;
   /** The workspace memory file ccd links: its target under `~/.cc-sessions`. */
   readonly memory: string;
-  /** sha256 of `ccd/lib/overlord-constitution.md`, held equal to the file by `overlord-constitution.test.ts`. */
+  /** sha256 of the `memory` file (`ccd/lib/overlord-constitution.md`, `ccd/lib/researcher-constitution.md`), held equal to
+   *  the file by `overlord-constitution.test.ts` and `researcher-surface.test.ts`. */
   readonly constitutionSha256: string;
   /** The constitution's one predecessor, or null for none (rebrand phase 3, slug `constitution-one-predecessor`). The launch row
    *  carries the constitution's path, not its sha, so a new constitution leaves the launch digest as it was, and a designated
@@ -117,6 +119,28 @@ const OVERLORD_SURFACE: LaunchSurface = {
   // can carry it: once every designated Overlord has started again on the file above since the update that shipped it.
   constitutionPredecessorSha256: '18a4028e19ec73a4bfbe63917ad0288b093762c03f24a3aba0bee0187fea5ebb',
 };
+/** The Overlord's settings switches, which the research body shares (C89): workflows off, inbound peer messages refused,
+ *  Remote Control off at start. */
+const SURFACED_SETTINGS = { enableWorkflows: false, switchModelsOnFlag: true, skipDangerousModePermissionPrompt: true,
+  crossSessionInbound: 'refuse', remoteControlAtStartup: false } as const;
+/** The research body's surface (spec §3.9 C89; W2r PR 2, Task 10): the web search tool alone, and its three door tools
+ *  (`question`, `fetch`, `submit`) through the one tool server; every other tool denied, the web fetch included, so a page
+ *  is read only through the server's fetcher; no reader type, so no `--agents` flag; the project source alone; no skill;
+ *  and the fixed researcher constitution as its workspace memory. It runs `sonnet`, never Fable: the profile has no model
+ *  column, so the model is the lane's spawn route (PR 5). */
+export const RESEARCHER_SURFACE: LaunchSurface = {
+  tools: ['WebSearch'],
+  deny: ['Bash', 'Read', 'Glob', 'Grep', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'Agent', 'Skill', 'ToolSearch', 'Monitor',
+    'Workflow', 'CronCreate', 'CronList', 'CronDelete', 'SendMessage', 'ListAgents'],
+  readerTypes: {},
+  toolServer: 'door',
+  settingSources: ['project'],
+  skills: [],
+  stagedSkills: {},
+  memory: 'lib/researcher-constitution.md',
+  constitutionSha256: '02f0207f3d201ed1675f75aea304973fd401f7f2f57ec15033f6c245a9744f13',
+  constitutionPredecessorSha256: null,
+};
 
 export interface FleetRoleRow {
   readonly longLived: boolean;
@@ -145,8 +169,7 @@ export const FLEET_ROLES: Readonly<Record<FleetRole, FleetRoleRow>> = {
         CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' },
       // `skipDangerousModePermissionPrompt`: Task 1's M3 measured no bypass dialog with it in `--settings` (proposal 5).
       // `crossSessionInbound`: the fleet pin carries it too, and the row says it itself (§3.6 H1).
-      settings: { enableWorkflows: false, switchModelsOnFlag: true, skipDangerousModePermissionPrompt: true,
-        crossSessionInbound: 'refuse', remoteControlAtStartup: false },
+      settings: SURFACED_SETTINGS,
       autoMemory: 'off', compaction: LONG_LIVED_COMPACTION, surface: OVERLORD_SURFACE,
     },
     cardRenderer: 'overlord',
@@ -171,6 +194,18 @@ export const FLEET_ROLES: Readonly<Record<FleetRole, FleetRoleRow>> = {
     launchProfile: MEMORY_OFF,
     cardRenderer: 'plain',
     compactInstructions: PLAIN_COMPACT,
+    probeSet: [],
+    timerCap: 5,
+  },
+  // The research body (spec §3.9 C89; W2r PR 2, Task 10): a child of the research lane, short-lived, with the null card, no
+  // probes and the least timer cap. Nothing spawns one at this tip: the lane is PR 5's, and it stays dark until then.
+  researcher: {
+    longLived: false,
+    sessionRole: 'child',
+    launchProfile: { env: { CLAUDE_CODE_FORK_SUBAGENT: '0', CLAUDE_CODE_DISABLE_AGENT_VIEW: '1' }, settings: SURFACED_SETTINGS,
+      autoMemory: 'off', compaction: null, surface: RESEARCHER_SURFACE },
+    cardRenderer: 'none',
+    compactInstructions: compactText('researcher', 'the question id, every declared field and its type, and every source URL and span you have quoted'),
     probeSet: [],
     timerCap: 5,
   },

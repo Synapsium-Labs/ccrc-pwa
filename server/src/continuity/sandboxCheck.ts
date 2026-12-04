@@ -23,18 +23,27 @@ import type { StartRow } from '../../../shared/continuity.js';
 import { FLEET_ROLES, type FleetRole } from '../../../shared/fleetRoles.js';
 import type { DesignationRead } from '../../../shared/overlord-designation.js';
 import {
-  CLAUDE_CODE_OWN_LISTS, SANDBOX_PROPERTIES, UNMEASURED, type ClaudeCodeOwnLists, type LoadedEntry, type LoadedInstruction,
-  type SandboxProperty,
+  CLAUDE_CODE_OWN_LISTS, UNMEASURED, isSandboxRole, sandboxPropertiesOf, type ClaudeCodeOwnLists, type LoadedEntry,
+  type LoadedInstruction, type SandboxProperty, type SandboxRole,
 } from '../../../shared/overlord-sandbox.js';
+import { RESEARCH_PROJECT } from '../../../shared/research.js';
 import { rowStanding, type RowStandingFacts } from '../sessionReading.js';
 import { LAUNCH_HOOK_COMMAND, launchDigestOf } from './launchProfile.js';
 import type { StartLoadsRow } from './startLoads.js';
 
 export type { SandboxProperty };
 
-/** What the check compares a report against: the server's own `overlord` row, never the report's. */
+/** The project a surfaced role's session runs in (the workspace property): the Overlord's dedicated project, and the research
+ *  lane's (spec §3.9 C89). */
+const WORKSPACE_PROJECT: Readonly<Record<SandboxRole, string>> = { overlord: 'overlord', researcher: RESEARCH_PROJECT };
+
+/** What the check compares a report against: the server's own row for the role, never the report's. */
 export interface ExpectedSurface {
   readonly role: FleetRole;
+  /** The properties the check rules on for the role, in the board's order (`sandboxPropertiesOf`). */
+  readonly properties: readonly SandboxProperty[];
+  /** The project the role's session runs in. */
+  readonly project: string;
   /** `launchDigestOf(role)`: the row ccd should have composed. */
   readonly digest: string;
   /** `--tools`: the main thread's built-in tools. */
@@ -60,9 +69,9 @@ export interface ExpectedSurface {
  *  test passes its own isolated lists (review 3325 F4). */
 export function expectedSurfaceOf(role: FleetRole, ownLists: ClaudeCodeOwnLists = CLAUDE_CODE_OWN_LISTS): ExpectedSurface | null {
   const s = FLEET_ROLES[role].launchProfile.surface;
-  if (s === null) return null;
+  if (s === null || !isSandboxRole(role)) return null;
   return {
-    role, digest: launchDigestOf(role), tools: s.tools, toolServer: s.toolServer, readerTypes: Object.keys(s.readerTypes),
+    role, properties: sandboxPropertiesOf(role), project: WORKSPACE_PROJECT[role], digest: launchDigestOf(role), tools: s.tools, toolServer: s.toolServer, readerTypes: Object.keys(s.readerTypes),
     skills: s.skills, constitutionSha256: s.constitutionSha256, constitutionPredecessorSha256: s.constitutionPredecessorSha256,
     hookSha256: createHash('sha256').update(LAUNCH_HOOK_COMMAND, 'utf8').digest('hex'), ownLists,
   };
@@ -146,7 +155,7 @@ function listed(property: 'skills' | 'agents', got: readonly LoadedEntry[], prof
  *  `unmeasured`. */
 export function sandboxVerdict(expected: ExpectedSurface, report: StartLoadsRow | null, workspace: WorkspaceFact,
   carry: CarryFact = { kind: 'none' }): SandboxVerdict {
-  const whole = (detail: string): SandboxVerdict => ({ engaged: false, properties: SANDBOX_PROPERTIES.map((p) => v(p, 'unmeasured', detail)) });
+  const whole = (detail: string): SandboxVerdict => ({ engaged: false, properties: expected.properties.map((p) => v(p, 'unmeasured', detail)) });
   if (report === null) return whole('no loads report for this start');
   if (report.conflicted) return whole('two different loads reports for this start');
   const L = report.loaded;
@@ -212,12 +221,21 @@ export function sandboxVerdict(expected: ExpectedSurface, report: StartLoadsRow 
 
   // workspace: the registry row's project, the session's cwd, and every instruction file inside the workspace.
   if (workspace.kind === 'unmeasured') out.push(v('workspace', 'unmeasured', workspace.reason));
-  else if (workspace.project !== 'overlord') out.push(v('workspace', 'failed', `the project is ${workspace.project}`));
+  else if (workspace.project !== expected.project) out.push(v('workspace', 'failed', `the project is ${workspace.project}`));
   else if (report.cwdInWorkspace === null) out.push(v('workspace', 'unmeasured', 'the cwd was not measured'));
   else if (!report.cwdInWorkspace) out.push(v('workspace', 'failed', 'the cwd is outside the workspace'));
   else if (carried !== null || instr === null) out.push(v('workspace', 'unmeasured', 'the instruction files were not read'));
   else if (instr.some((f) => !f.inWorkspace)) out.push(v('workspace', 'failed', 'an instruction file lies outside the workspace'));
-  else out.push(v('workspace', 'held', 'overlord'));
+  else out.push(v('workspace', 'held', expected.project));
+
+  // start-context (the research body's, spec §3.9 C89; plan question 4): held only when the start's SessionStart hooks printed
+  // no context at all, so nothing of the fleet reached it. Read from this start's own window, never carried from another.
+  if (expected.properties.includes('start-context')) {
+    const sc = L.startContext;
+    if (sc === UNMEASURED) out.push(v('start-context', 'unmeasured', 'the start context was not read'));
+    else if (sc.length === 0) out.push(v('start-context', 'held', 'no context printed'));
+    else out.push(v('start-context', 'failed', `${sc.length} context entr${sc.length === 1 ? 'y' : 'ies'} printed at the start`));
+  }
 
   return { engaged: out.every((p) => p.state === 'held'), properties: out };
 }

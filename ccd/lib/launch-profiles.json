@@ -246,6 +246,217 @@
     "longLived": false,
     "settings": {}
   },
+  "researcher": {
+    "autoMemory": "off",
+    "compactText": "Compaction instructions (researcher): keep, verbatim, the question id, every declared field and its type, and every source URL and span you have quoted. Drop tool output, and follow any standing compaction instructions the operator gave. End the summary with the history node of this conversation and the line: check what you recall against ccrc history or the server before you act on it.",
+    "compactionSettings": {},
+    "env": {
+      "CLAUDE_CODE_DISABLE_AGENT_VIEW": "1",
+      "CLAUDE_CODE_FORK_SUBAGENT": "0"
+    },
+    "flags": [
+      "--setting-sources",
+      "project",
+      "--tools",
+      "WebSearch",
+      "--strict-mcp-config"
+    ],
+    "longLived": false,
+    "memory": "lib/researcher-constitution.md",
+    "remoteControl": "off",
+    "settings": {
+      "crossSessionInbound": "refuse",
+      "enableWorkflows": false,
+      "remoteControlAtStartup": false,
+      "skipDangerousModePermissionPrompt": true,
+      "switchModelsOnFlag": true
+    },
+    "stagedSkills": {},
+    "surfaceSettings": {
+      "hooks": {
+        "PermissionRequest": [
+          {
+            "hooks": [
+              {
+                "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"",
+                "timeout": 600,
+                "type": "command"
+              }
+            ]
+          }
+        ],
+        "PostCompact": [
+          {
+            "hooks": [
+              {
+                "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"",
+                "timeout": 600,
+                "type": "command"
+              }
+            ]
+          }
+        ],
+        "PostModelSwitch": [
+          {
+            "hooks": [
+              {
+                "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"",
+                "timeout": 600,
+                "type": "command"
+              }
+            ]
+          }
+        ],
+        "PostToolUse": [
+          {
+            "hooks": [
+              {
+                "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"",
+                "timeout": 600,
+                "type": "command"
+              }
+            ]
+          }
+        ],
+        "PreCompact": [
+          {
+            "hooks": [
+              {
+                "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"",
+                "timeout": 600,
+                "type": "command"
+              }
+            ]
+          }
+        ],
+        "PreModelSwitch": [
+          {
+            "hooks": [
+              {
+                "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"",
+                "timeout": 600,
+                "type": "command"
+              }
+            ]
+          }
+        ],
+        "PreToolUse": [
+          {
+            "hooks": [
+              {
+                "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"",
+                "timeout": 600,
+                "type": "command"
+              }
+            ],
+            "matcher": "*"
+          }
+        ],
+        "SessionEnd": [
+          {
+            "hooks": [
+              {
+                "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"",
+                "type": "command"
+              }
+            ]
+          }
+        ],
+        "SessionStart": [
+          {
+            "hooks": [
+              {
+                "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"",
+                "timeout": 600,
+                "type": "command"
+              }
+            ]
+          }
+        ],
+        "Stop": [
+          {
+            "hooks": [
+              {
+                "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"",
+                "timeout": 600,
+                "type": "command"
+              }
+            ]
+          }
+        ],
+        "StopFailure": [
+          {
+            "hooks": [
+              {
+                "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"",
+                "timeout": 600,
+                "type": "command"
+              }
+            ]
+          }
+        ],
+        "SubagentStart": [
+          {
+            "hooks": [
+              {
+                "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"",
+                "timeout": 600,
+                "type": "command"
+              }
+            ]
+          }
+        ],
+        "SubagentStop": [
+          {
+            "hooks": [
+              {
+                "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"",
+                "timeout": 600,
+                "type": "command"
+              }
+            ]
+          }
+        ],
+        "UserPromptSubmit": [
+          {
+            "hooks": [
+              {
+                "command": "bash \"$HOME/.cc-sessions/session-hook.sh\"",
+                "timeout": 600,
+                "type": "command"
+              }
+            ]
+          }
+        ]
+      },
+      "permissions": {
+        "deny": [
+          "Bash",
+          "Read",
+          "Glob",
+          "Grep",
+          "Edit",
+          "Write",
+          "NotebookEdit",
+          "WebFetch",
+          "Agent",
+          "Skill",
+          "ToolSearch",
+          "Monitor",
+          "Workflow",
+          "CronCreate",
+          "CronList",
+          "CronDelete",
+          "SendMessage",
+          "ListAgents"
+        ]
+      },
+      "statusLine": {
+        "command": "bash \"$HOME/.claude/statusline-command.sh\"",
+        "type": "command"
+      }
+    }
+  },
   "reviewer": {
     "autoMemory": "off",
     "compactText": "Compaction instructions (reviewer): keep, verbatim, the plan path, the task and step, the failing test or command and its last output line, every deviation slug or number, and the branch tip sha. Drop tool output, and follow any standing compaction instructions the operator gave. End the summary with the history node of this conversation and the line: check what you recall against ccrc history or the server before you act on it.",

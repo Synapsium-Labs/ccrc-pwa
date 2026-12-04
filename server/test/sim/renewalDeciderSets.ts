@@ -228,7 +228,7 @@ export const ROWS_WRITTEN: Record<FleetRoleName, readonly Trig[]> = {
     'term-raised', 'account-outside-set', 'class-unservable', 'account-load', 'not-local', 'resumed-long', 'soft-ceiling',
     'turns', 'two-compactions', 'idle', 'daily-backstop', 'new-install', 'probe-failed', 'compaction-refused',
     'class-changed', 'evaluation-due'],
-  auditor: [], replay: [], worker: [], reviewer: [],
+  auditor: [], replay: [], researcher: [], worker: [], reviewer: [],
   coordinator: ['operator', 'hard-cap', 'not-local', 'resumed-long', 'two-compactions', 'new-install', 'probe-failed',
     'compaction-refused', 'wave-boundary'],
   plain: [],

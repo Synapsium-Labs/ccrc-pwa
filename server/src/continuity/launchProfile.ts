@@ -98,8 +98,9 @@ export function launchRowOf(role: FleetRole): Record<string, unknown> {
   if (s === null) return sortedJson(base) as Record<string, unknown>;
   return sortedJson({
     ...base,
+    // A surface with no reader types (the research body's, W2r PR 2) renders no `--agents` flag at all, never `--agents {}`.
     flags: ['--setting-sources', s.settingSources.join(','), '--tools', s.tools.join(','), '--strict-mcp-config',
-      '--agents', JSON.stringify(sortedJson(s.readerTypes))],
+      ...(Object.keys(s.readerTypes).length > 0 ? ['--agents', JSON.stringify(sortedJson(s.readerTypes))] : [])],
     surfaceSettings: { permissions: { deny: s.deny }, hooks: surfaceHooks(),
       statusLine: { type: 'command', command: LAUNCH_STATUSLINE_COMMAND } },
     stagedSkills: s.stagedSkills,

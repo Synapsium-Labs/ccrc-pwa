@@ -4,9 +4,10 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  ADDRESS_CLASS_CASES, FETCH_TARGET_CASES, FETCH_URL_CASES, NAME_CASES, QUESTION_CASES, RECORD_CASES, REGISTRABLE_CASES, SUFFIX_CASES,
+  ADDRESS_CLASS_CASES, FETCH_TARGET_CASES, FETCH_URL_CASES, NAME_CASES, QUESTION_CASES, RECORD_CASES, REGISTRABLE_CASES, ROLE_CASES,
+  SANDBOX_LIST_CASES, SUFFIX_CASES,
   type AddressModule, type FetchModule, type NamesModule, type QuestionModule, type RecordModule, type RegistrableModule,
-  type SuffixTrapsModule,
+  type RoleModule, type SandboxListModule, type SuffixTrapsModule,
 } from '../researchCases.js';
 import type { MutantSet, SuiteCase } from './mutate.js';
 
@@ -227,11 +228,28 @@ export const RECORD_SET = setOver<RecordModule>(RR, RECORD_CASES, [
   { id: 'RA-R-38 a plus in a url value not read as a space', old: "decodeURIComponent(p.replace(/\\+/g, ' '))", new: 'decodeURIComponent(p)' },
 ]);
 
+// ── Task 10: the researcher role (RA-ROLE; rows 4 to 6 sit in the sandbox, launch-row and card sets) ──────────────────────
+
+export const ROLE_SET = setOver<RoleModule>('shared/fleetRoles.ts', ROLE_CASES, [
+  { id: 'RA-ROLE-1 a tool added to the surface', old: "  tools: ['WebSearch'],", new: "  tools: ['WebSearch', 'WebFetch']," },
+  { id: 'RA-ROLE-2 the web fetch not denied', old: "'NotebookEdit', 'WebFetch', 'Agent',", new: "'NotebookEdit', 'Agent'," },
+  { id: 'RA-ROLE-1b a reader type declared', old: '  readerTypes: {},', new: "  readerTypes: { r: { description: 'd', prompt: 'p', model: 'sonnet', tools: ['mcp__door__read'] } }," },
+  { id: 'RA-ROLE-1c the plain card for the researcher', old: "    cardRenderer: 'none',", new: "    cardRenderer: 'plain'," },
+  { id: 'RA-ROLE-2b the agent tool not denied', old: "'WebFetch', 'Agent', 'Skill',", new: "'WebFetch', 'Skill'," },
+]);
+
+export const SANDBOX_LIST_SET = setOver<SandboxListModule>('shared/overlord-sandbox.ts', SANDBOX_LIST_CASES, [
+  { id: 'RA-ROLE-3 start-context dropped from the researcher\'s list', old: "[...SANDBOX_PROPERTIES, 'start-context'] as const;", new: '[...SANDBOX_PROPERTIES] as const;' },
+  { id: 'RA-ROLE-3b the researcher reads the Overlord\'s list', old: '  researcher: RESEARCHER_SANDBOX_PROPERTIES,', new: '  researcher: SANDBOX_PROPERTIES,' },
+]);
+
 const DM = 'server/src/coord/decisionModel.ts#';
 
 export const RESEARCH_MUTANT_SETS: Record<string, MutantSet<never>> = {
   [`${RQ}#researchQuestionVerdict`]: QUESTION_SET as MutantSet<never>,
   [`${RR}#researchRecordVerdict`]: RECORD_SET as MutantSet<never>,
+  'shared/fleetRoles.ts#RESEARCHER_SURFACE': ROLE_SET as MutantSet<never>,
+  'shared/overlord-sandbox.ts#RESEARCHER_SANDBOX_PROPERTIES': SANDBOX_LIST_SET as MutantSet<never>,
   [`${FT}#fetchUrlVerdict`]: FETCH_URL_SET as MutantSet<never>,
   [`${FT}#fetchTargetVerdict`]: FETCH_TARGET_SET as MutantSet<never>,
   'server/src/coord/registrableDomain.ts#registrableDomainOf': REGISTRABLE_SET as MutantSet<never>,

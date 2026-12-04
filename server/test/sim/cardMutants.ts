@@ -217,6 +217,8 @@ export const CARD_NEVER_EMPTY_SET: MutantSet<Card> = {
     { id: 'V3 the messages lines droppable', old: "return [{ key: 'messages', rank: RANK.keep, keep: true,", new: "return [{ key: 'messages', rank: RANK.keep, keep: false," },
     { id: 'V4 the cap drops the ids line', old: 'const tail = left === 0 ? [] : [', new: 'const tail = true ? [] : [' },
     { id: 'V5 an absent messages read as none', old: 'return f.messages ?? MESSAGES_ABSENT;', new: "return f.messages ?? { kind: 'read', value: [] };" },
+    // W2r PR 2 (C89, plan question 5): the null card renders no section at all.
+    { id: 'RA-ROLE-5 a section for the null card', old: "  if (role === 'none') return [];\n", new: '' },
   ],
   suite(m): Record<string, SuiteCase> {
     const has = (role: Parameters<Card['renderCard']>[0], f: CardFacts): boolean =>
@@ -244,6 +246,10 @@ export const CARD_NEVER_EMPTY_SET: MutantSet<Card> = {
       'an absent messages field on the Overlord\'s card is named as unread, never the nothing line': () => {
         const t = text(overlord());
         expect([t.includes('\nCould not read the unsettled messages.\n'), t.includes(m.CARD_OVERLORD_NOTHING_LINE)]).toEqual([true, false]);
+      },
+      'the null card (the researcher\'s) renders no section, with nothing or with every fact (W2r PR 2)': () => {
+        expect(m.renderCard('none', empty())).toStrictEqual([]);
+        expect(m.renderCard('none', empty({ runs: read([RUN]), mailOutstanding: read([MAIL]), notes: read([noteOf(1, AT, 'n')]) }))).toStrictEqual([]);
       },
       'every role with nothing renders the line': () => {
         for (const role of ['coordinator', 'worker', 'reviewer', 'plain'] as const) expect(has(role, empty()), role).toBe(true);
