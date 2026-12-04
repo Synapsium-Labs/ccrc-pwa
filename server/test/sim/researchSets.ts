@@ -3,15 +3,18 @@
 // mutation-floors.test.ts's MUTANT_SETS, with a floor each in mutation-floors.json.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ADDRESS_CLASS_CASES, type AddressModule } from '../researchCases.js';
+import {
+  ADDRESS_CLASS_CASES, SUFFIX_CASES, type AddressModule, type SuffixTrapsModule,
+} from '../researchCases.js';
 import type { MutantSet, SuiteCase } from './mutate.js';
 
-const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
+/** A set over one module, named from the repository root, judged by one list of cases. */
 function setOver<M>(file: string, cases: readonly { name: string; run: (m: M) => void }[],
   mutants: MutantSet<M>['mutants']): MutantSet<M> {
   return {
-    modulePath: path.join(SRC, file), mutants,
+    modulePath: path.join(ROOT, file), mutants,
     suite: (m: M): Record<string, SuiteCase> => Object.fromEntries(cases.map((c) => [c.name, () => c.run(m)])),
   };
 }
@@ -19,7 +22,7 @@ function setOver<M>(file: string, cases: readonly { name: string; run: (m: M) =>
 // ── Task 1: the classifier's classes (RA-ADDR) ───────────────────────────────────────────────────────────────────────────
 
 const address = (mutants: MutantSet<AddressModule>['mutants']): MutantSet<AddressModule> =>
-  setOver('coord/decisionModel.ts', ADDRESS_CLASS_CASES, mutants);
+  setOver('server/src/coord/decisionModel.ts', ADDRESS_CLASS_CASES, mutants);
 
 export const ADDRESS_CLASS_SET = address([
   // The plan's rows: each embedded form dropped, the shared range dropped, link-local v4 dropped, the allowlist turned over.
@@ -65,9 +68,17 @@ export const ADDRESS_KEY_SET = address([
   { id: 'RA-ADDR-32 a name keyed', old: "  return v6 === null ? null : v6.map((x) => x.toString(16)).join(':');", new: "  return v6 === null ? address : v6.map((x) => x.toString(16)).join(':');" },
 ]);
 
+// ── Task 2: the fetcher's refused subset (RA-SUF) ────────────────────────────────────────────────────────────────────────
+
+export const SUFFIX_SET = setOver<SuffixTrapsModule>('shared/suffixTraps.ts', SUFFIX_CASES, [
+  { id: 'RA-SUF-1 github.io refused', old: "'ngrok.app', 'trycloudflare.com',\n];", new: "'ngrok.app', 'trycloudflare.com', 'github.io',\n];" },
+  { id: 'RA-SUF-2 duckdns.org not refused', old: "'ts.net', 'tailscale.net', 'duckdns.org', 'nip.io', 'sslip.io', 'ngrok.io',", new: "'ts.net', 'tailscale.net', 'nip.io', 'sslip.io', 'ngrok.io'," },
+]);
+
 const DM = 'server/src/coord/decisionModel.ts#';
 
 export const RESEARCH_MUTANT_SETS: Record<string, MutantSet<never>> = {
+  'shared/suffixTraps.ts#FETCH_REFUSED_SUFFIXES': SUFFIX_SET as MutantSet<never>,
   [`${DM}addressClassOf`]: ADDRESS_CLASS_SET as MutantSet<never>,
   [`${DM}isGlobalUnicast`]: GLOBAL_UNICAST_SET as MutantSet<never>,
   [`${DM}addressKeyOf`]: ADDRESS_KEY_SET as MutantSet<never>,

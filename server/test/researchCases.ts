@@ -7,6 +7,7 @@
 import { expect } from 'vitest';
 import type * as DecisionModel from '../src/coord/decisionModel.js';
 import type { AddressClass } from '../../shared/research.js';
+import type * as SuffixTraps from '../../shared/suffixTraps.js';
 
 /** An IPv4 address from its octets. */
 export const ip = (...o: number[]): string => o.join('.');
@@ -105,5 +106,22 @@ export const ADDRESS_CLASS_CASES: AddressCase[] = [
     expect(m.addressKeyOf(six(0x2400, 0xcb00, 0, 0, 0, 0, 0, 1))).toBe(m.addressKeyOf(['2400', 'CB00', '', '1'].join(':')));
     expect(m.addressKeyOf(six(0x2400, 0xcb00, 0, 0, 0, 0, 0, 1))).not.toBe(m.addressKeyOf(six(0x2400, 0xcb00, 0, 0, 0, 0, 0, 2)));
     for (const bad of ['example.org', '', '[::1]', ip(1, 2, 3)]) expect(m.addressKeyOf(bad), bad).toBeNull();
+  } },
+];
+
+// ── Task 2: the suffix traps and the fetcher's refused subset ────────────────────────────────────────────────────────────
+
+export type SuffixTrapsModule = typeof SuffixTraps;
+export const SUFFIX_CASES: { name: string; run: (m: SuffixTrapsModule) => void }[] = [
+  { name: 'the subset is a subset of the traps', run: (m) => {
+    for (const s of m.FETCH_REFUSED_SUFFIXES) expect(m.PUBLIC_SUFFIX_TRAPS, s).toContain(s);
+  } },
+  { name: 'the subset holds the tailnet, dynamic DNS and tunnel suffixes', run: (m) => {
+    expect([...m.FETCH_REFUSED_SUFFIXES].sort()).toEqual(
+      ['duckdns.org', 'ngrok.app', 'ngrok.io', 'nip.io', 'sslip.io', 'tailscale.net', 'trycloudflare.com', 'ts.net']);
+  } },
+  { name: 'the subset leaves the user-content host github.io open', run: (m) => {
+    expect(m.FETCH_REFUSED_SUFFIXES).not.toContain('github.io');
+    expect(m.PUBLIC_SUFFIX_TRAPS).toContain('github.io');
   } },
 ];

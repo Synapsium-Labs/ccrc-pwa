@@ -30,3 +30,11 @@ export const PUBLIC_SUFFIX_TRAPS: readonly string[] = [
   'ts.net', 'tailscale.net', 'duckdns.org', 'nip.io', 'sslip.io',
   'ngrok.io', 'ngrok.app', 'trycloudflare.com', 'github.io',
 ];
+
+/** The traps the research fetcher refuses (Overlord spec §3.9 C93, "The traps, a named subset"): the tailnet, dynamic DNS and
+ *  tunnel suffixes, whose names locate a box rather than a public page. Not the user-content hosts such as `github.io`, where
+ *  much public documentation lives. A name is refused when it is one of these or under one. Held a subset of
+ *  `PUBLIC_SUFFIX_TRAPS` by `suffix-traps.test.ts`; the opposite direction of `shared/artifacts.ts`'s accept list. */
+export const FETCH_REFUSED_SUFFIXES: readonly string[] = [
+  'ts.net', 'tailscale.net', 'duckdns.org', 'nip.io', 'sslip.io', 'ngrok.io', 'ngrok.app', 'trycloudflare.com',
+];

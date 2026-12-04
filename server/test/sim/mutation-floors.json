@@ -527,5 +527,6 @@
   "server/src/coord/spend.ts#overlordSpendOf": 1,
   "server/src/coord/decisionModel.ts#addressClassOf": 1,
   "server/src/coord/decisionModel.ts#isGlobalUnicast": 1,
-  "server/src/coord/decisionModel.ts#addressKeyOf": 1
+  "server/src/coord/decisionModel.ts#addressKeyOf": 1,
+  "shared/suffixTraps.ts#FETCH_REFUSED_SUFFIXES": 1
 }
