@@ -24,6 +24,10 @@ describe('the one state-to-tone table', () => {
     expect(['not-started', 'open', 'planned', 'dropped', 'closed', 'left-open'].map(toneOf)).toEqual(Array(6).fill('neutral'));
   });
 
+  it('a claim reads active as accent, lapsed as warning, released as neutral and broken as danger (wave 235)', () => {
+    expect(['active', 'lapsed', 'released', 'broken'].map(toneOf)).toEqual(['accent', 'warning', 'neutral', 'danger']);
+  });
+
   it('a word this build does not hold reads neutral, never undefined', () => {
     expect(toneOf('retired-later')).toBe('neutral');
     expect(toneOf('constructor')).toBe('neutral');

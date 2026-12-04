@@ -12,7 +12,9 @@ import type { CheckpointState, EpicState, WorkStatus } from '../../../shared/pla
 export const TONES = ['neutral', 'accent', 'success', 'warning', 'danger'] as const;
 export type Tone = (typeof TONES)[number];
 
-type StateWord = WorkStatus | EpicState | CheckpointState | RunState | 'stuck' | 'carried';
+/** A claim's word as the Runs & claims tab draws it (`claimsPanel.ts#claimWord`): the wire's `live` reads `active`. */
+export type ClaimWord = 'active' | 'lapsed' | 'released' | 'broken';
+type StateWord = WorkStatus | EpicState | CheckpointState | RunState | 'stuck' | 'carried' | ClaimWord;
 export const STATE_TONE: Readonly<Record<StateWord, Tone>> = {
   // A ticket's status (`WORK_STATUSES`).
   dropped: 'neutral', closed: 'neutral', done: 'success', 'done-unverified': 'warning', 'left-open': 'neutral',
@@ -24,5 +26,7 @@ export const STATE_TONE: Readonly<Record<StateWord, Tone>> = {
   dispatched: 'accent', 'awaiting-review': 'warning', closing: 'accent', unknown: 'neutral',
   // A ticket carried out of its phase (the status column's word, not a `WorkStatus`).
   carried: 'neutral',
+  // A claim's word (wave 235; `active` is above): a lapse is worth a look, a release is ordinary, a break was forced.
+  lapsed: 'warning', released: 'neutral', broken: 'danger',
 };
 export const toneOf = (word: string): Tone => (Object.hasOwn(STATE_TONE, word) ? STATE_TONE[word as StateWord] : 'neutral');
