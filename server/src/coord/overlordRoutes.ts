@@ -45,7 +45,7 @@ import {
 import { consentDoorVerdict, parseConsentBody, retireConsentVerdict } from './overlordConsent.js';
 import { ANCHOR_SLOT_LANE } from '../../../shared/lane-arm.js';
 import {
-  PENDING_DEADLINE_MS, createBody, drainOwedStops, laneViewOf, logUnreadLanes, raiseForeignMarker, readAccountFacts, startFactsOf,
+  PENDING_DEADLINE_MS, createBody, drainOwedStops, laneViewOf, logUnreadLanes, readAccountFacts, restartBody, startFactsOf,
 } from './overlordStartSteps.js';
 import { startPassOf, type StartPassDeps } from './overlordStartPass.js';
 import type { ActorRefused, AuthorityAppender, AuthorityRefused, RowUnreadable } from './overlordDesignationStore.js';
@@ -519,37 +519,11 @@ export function registerOverlordRoutes(app: FastifyInstance, deps: OverlordRoute
         }
         return refuseRoute(reply, 'overlord-body-alive', { detail: v.detail });
       }
+      // The steps after the verdict live in `overlordStartSteps.ts#restartBody` (auto-start PR 3, Task 2), which the start lane runs too.
       const id = binding!.sessionId;
-      if (v.endAttempt !== null) {
-        // An attempt past its deadline is over (`restart-ends-an-overdue-attempt`): failed through its one writer, in this hold,
-        // its body's stop owed. A writer that throws answers a refusal word, as the create path's calls do (review 3754 F4).
-        let ended: ReturnType<typeof coord.failPending>;
-        try { ended = coord.failPending(v.endAttempt, 'deadline-passed', now, true); } catch (err) {
-          return refuseRoute(reply, 'unavailable', { detail: `the overdue attempt of ${v.endAttempt} could not be ended: ${err instanceof Error ? err.message : String(err)}` });
-        }
-        if (!ended.ok) return refuseRoute(reply, 'unavailable', { detail: `the overdue attempt of ${v.endAttempt} could not be ended` });
-        console.warn(`ccrc-server: Restart the Overlord: the attempt of ${v.endAttempt} was past its deadline and is failed (deadline-passed)`);
-      }
-      // Restart never starts the bound body while a stop is owed on the slot (review 3754 F1): every owed stop is drained first,
-      // the ended attempt's included, and the result read. One still owed refuses as a failed forced stop does; the attempt stays
-      // ended and the id stays owed, so the next Restart drains it again (`restart-starts-nothing-while-a-stop-is-owed`).
-      const standing = coord.designationRead();
-      if (standing.kind === 'unmeasured') return refuseRoute(reply, 'unavailable', { detail: UNREADABLE });
-      const owedIds = standing.row?.stopsOwed ?? [];
-      if (owedIds.length > 0) {
-        const drained = await drainOwedStops({ body, coord }, owedIds);
-        if (drained.owed.length > 0) {
-          return refuseRoute(reply, 'overlord-body-alive', { detail: `a stop the Overlord owes failed: ${drained.owed.join(', ')}; nothing was started` });
-        }
-      }
-      console.warn(`ccrc-server: Restart the Overlord: ensuring ${id}, asked by ${actor.subject}`);
-      const ensured = await body.ensure(id);
-      if (!ensured.ok) return refuseRoute(reply, 'fleetFailed', { detail: ensured.detail, sessionId: id });
-      // The markers are guards, never the fact (C4): a failed keep-awake or first prompt is said in the answer, not refused.
-      const awake = await body.keepAwake(id, 'on');
-      if (awake.ok && awake.foreign.length > 0) raiseForeignMarker(deps, id, awake.foreign);
-      const sent = await deps.host.deliver(id, 'overlord-first-prompt');
-      return { ok: true, sessionId: id, awake: awake.ok, prompted: sent.kind === 'sent' };
+      const done = await restartBody(deps, { id, endAttempt: v.endAttempt, now, by: actor.subject });
+      if (!done.ok) return refuseRoute(reply, done.word, { detail: done.detail, ...('sessionId' in done ? { sessionId: done.sessionId } : {}) });
+      return { ok: true, sessionId: id, awake: done.awake, prompted: done.prompted };
     });
   });
 

@@ -10,6 +10,10 @@
 // bound, the set and the list, keep-awake on, then the first prompt (X4). A failure from the project step on ends the attempt,
 // owes and drains only what this create may have made, and is ANSWERED as `{ ok: false, detail, sessionId }`: the 502 is the
 // door's, because the reply stays the door's. Each function takes its dependencies explicitly, as `StartStepsDeps`.
+//
+// Auto-start PR 3 (Task 2, characterized first by `overlord-restart-steps.characterization.test.ts`) moved the Restart door's
+// steps after its verdict here too (`restartBody`), so the start lane restarts a lost body through the same steps. A rebind's
+// steps after its pending row were already `createBody`'s.
 import type { RouteFields } from '../../../shared/api.js';
 import { STATE_DEADLINE_S } from '../../../shared/continuity.js';
 import type { LaneArmLane, LaneArmRowView } from '../../../shared/lane-arm.js';
@@ -191,4 +195,50 @@ export async function createBody(d: StartStepsDeps, c: { id: string; slug: strin
   if (awake.foreign.length > 0) raiseForeignMarker(d, id, awake.foreign);
   const sent = await d.host.deliver(id, 'overlord-first-prompt');
   return { ok: true, prompted: sent.kind === 'sent' };
+}
+
+/** What Restart's steps answered: the markers and the first prompt, or the refusal word the door (or the start lane) answers. */
+export type RestartBodyAnswer =
+  | { ok: true; awake: boolean; prompted: boolean }
+  | { ok: false; word: 'unavailable' | 'overlord-body-alive'; detail: string }
+  | { ok: false; word: 'fleetFailed'; detail: string; sessionId: string };
+
+/** Restart's steps after its verdict (designation B, plan Task 7; §6.4 C23), moved out of the Restart door (auto-start PR 3, Task 2;
+ *  characterized first by `overlord-restart-steps.characterization.test.ts`) so the start lane runs the same ones: the same session
+ *  id again, by the resume path. It writes the row in two ways only, each through the existing writer: it ends an overdue attempt
+ *  (`endAttempt`, the decider's) through `failPending`, and its drain clears each stop it carries out through `stopDone`. `by` names
+ *  who asked, for the log line. */
+export async function restartBody(d: StartStepsDeps, r: { id: string; endAttempt: string | null; now: number; by: string }): Promise<RestartBodyAnswer> {
+  const { coord, body } = d;
+  const { id } = r;
+  if (r.endAttempt !== null) {
+    // An attempt past its deadline is over (`restart-ends-an-overdue-attempt`): failed through its one writer, in this hold,
+    // its body's stop owed. A writer that throws answers a refusal word, as the create path's calls do (review 3754 F4).
+    let ended: ReturnType<typeof coord.failPending>;
+    try { ended = coord.failPending(r.endAttempt, 'deadline-passed', r.now, true); } catch (err) {
+      return { ok: false, word: 'unavailable', detail: `the overdue attempt of ${r.endAttempt} could not be ended: ${err instanceof Error ? err.message : String(err)}` };
+    }
+    if (!ended.ok) return { ok: false, word: 'unavailable', detail: `the overdue attempt of ${r.endAttempt} could not be ended` };
+    console.warn(`ccrc-server: Restart the Overlord: the attempt of ${r.endAttempt} was past its deadline and is failed (deadline-passed)`);
+  }
+  // Restart never starts the bound body while a stop is owed on the slot (review 3754 F1): every owed stop is drained first,
+  // the ended attempt's included, and the result read. One still owed refuses as a failed forced stop does; the attempt stays
+  // ended and the id stays owed, so the next Restart drains it again (`restart-starts-nothing-while-a-stop-is-owed`).
+  const standing = coord.designationRead();
+  if (standing.kind === 'unmeasured') return { ok: false, word: 'unavailable', detail: 'the designation row could not be read' };
+  const owedIds = standing.row?.stopsOwed ?? [];
+  if (owedIds.length > 0) {
+    const drained = await drainOwedStops({ body, coord }, owedIds);
+    if (drained.owed.length > 0) {
+      return { ok: false, word: 'overlord-body-alive', detail: `a stop the Overlord owes failed: ${drained.owed.join(', ')}; nothing was started` };
+    }
+  }
+  console.warn(`ccrc-server: Restart the Overlord: ensuring ${id}, asked by ${r.by}`);
+  const ensured = await body.ensure(id);
+  if (!ensured.ok) return { ok: false, word: 'fleetFailed', detail: ensured.detail, sessionId: id };
+  // The markers are guards, never the fact (C4): a failed keep-awake or first prompt is said in the answer, not refused.
+  const awake = await body.keepAwake(id, 'on');
+  if (awake.ok && awake.foreign.length > 0) raiseForeignMarker(d, id, awake.foreign);
+  const sent = await d.host.deliver(id, 'overlord-first-prompt');
+  return { ok: true, awake: awake.ok, prompted: sent.kind === 'sent' };
 }
