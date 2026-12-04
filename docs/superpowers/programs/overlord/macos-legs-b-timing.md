@@ -48,10 +48,15 @@ any plan.
 
 ## For the ledger
 
-- **The merge job is part of the call `full-suite` reads.** ci.yml's `full-suite` needs the `macos` call, whose result
-  covers every job of macos.yml. So a failed `times-macos-build` reds `full-suite`. It fails only when no shard left a
-  `times.json`, or when `shards.mjs times` refuses a report it cannot make relative. Both are defects, so the red is
-  deliberate. If the coordinator wants durations to stay outside the gate, the merge step can warn instead.
+- **The durations stay outside the gate** (the coordinator's ruling, 2026-12-04). ci.yml's `full-suite` needs the
+  `macos` call, whose result covers every job of macos.yml. So `times-macos-build` never fails the call:
+  - when no shard left a `times.json`, the merge step warns and publishes nothing;
+  - when `shards.mjs times` refuses a report, the merge step also warns and publishes nothing;
+  - the upload's `if-no-files-found` is `warn`;
+  - the job is set to continue on error, so a failed checkout or download cannot red the call either.
+
+  Without a fresh artifact, the next plan reads the previous one, or the Linux times scaled. A ci-pipeline case pins all
+  of this.
 - **Plan departures, all ruled by the coordinator on 2026-12-04:**
   - the macOS uploads are named `macos-times-<shard>`, not `times-macos-<shard>` (D-9361, below);
   - the merge job runs on any ref, not on `refs/heads/main` only;
@@ -76,3 +81,6 @@ any plan.
 | times-build's pattern widened to `'*times-*'` | ci.yml's times-build pattern matches a Linux shard's upload and never a macOS one |
 | the Test step's `timeout-minutes` removed | the Test step's deadline is below the job's |
 | the upload named `times-<shard>` | every shard keeps its times, as macos-times-<shard> |
+| the merge job without `continue-on-error` | the durations stay outside the gate |
+| the merge exits 1 when no shard left a `times.json` | the merge reads both download layouts and warns rather than fails |
+| the merge calls `shards.mjs times` bare, so a refusal fails the step | times-macos-build merges on a Mac (its merge line) |

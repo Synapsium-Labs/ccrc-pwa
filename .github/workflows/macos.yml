@@ -223,12 +223,20 @@ jobs:
   # main-artifact.mjs reads only an artifact of a trusted ci.yml run on main
   # (the daily run's call publishes onto that run), so a dispatch on a branch
   # proves the merge without feeding any plan.
+  #
+  # Durations stay outside the gate (the coordinator's ruling, 2026-12-04):
+  # ci.yml's full-suite needs this whole call, so a failed merge would red it
+  # and block a promotion over a timing artifact. The merge warns and leaves no
+  # artifact instead of failing, and the job is set to continue on error, so no
+  # step of it (a checkout or a download included) can red the call. Without a
+  # fresh artifact the next plan reads the previous one, or Linux times scaled.
   times-macos-build:
     name: macOS durations
     needs: test-macos
     if: always() && (needs.test-macos.result == 'success' || needs.test-macos.result == 'failure')
     runs-on: macos-latest
     timeout-minutes: 10
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -248,16 +256,20 @@ jobs:
           shopt -u nullglob
           if [ "${#reports[@]}" -eq 0 ] && [ -f "$RUNNER_TEMP/macos-times/times.json" ]; then reports=("$RUNNER_TEMP/macos-times/times.json"); fi
           if [ "${#reports[@]}" -eq 0 ]; then
-            echo "::error::no macOS shard left a times.json; no durations are written"
-            exit 1
+            echo "::warning::no macOS shard left a times.json; no macOS durations are published"
+            exit 0
           fi
-          node .github/ci/shards.mjs times --out "$RUNNER_TEMP/ci-cache/testtimes-macos.json" "${reports[@]}"
+          # shards.mjs writes its output only once every report merged, so a
+          # refused merge leaves nothing for the upload below to publish.
+          if ! node .github/ci/shards.mjs times --out "$RUNNER_TEMP/ci-cache/testtimes-macos.json" "${reports[@]}"; then
+            echo "::warning::the macOS durations could not be merged; none are published"
+          fi
       - name: Keep the durations as an artifact
         uses: actions/upload-artifact@v7
         with:
           name: testtimes-macos
           path: ${{ runner.temp }}/ci-cache/testtimes-macos.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
 
   # THE PROBE LEG — a platform CONTRACT check that is not hostage to the suite.

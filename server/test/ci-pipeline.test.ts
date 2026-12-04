@@ -811,13 +811,21 @@ describe('macos.yml: the macOS shards record their times, and the plan reads the
     expect(b, 'on any ref: the picker, not the job, is the trust gate').not.toMatch(/refs\/heads\/main/);
     const merge = step(b, 'Merge the durations');
     expect(merge, 'a working-directory would make every key server-relative').not.toMatch(/working-directory:/);
-    expect(runScript(merge)).toContain('node .github/ci/shards.mjs times --out "$RUNNER_TEMP/ci-cache/testtimes-macos.json" "${reports[@]}"\n');
+    expect(runScript(merge)).toContain('if ! node .github/ci/shards.mjs times --out "$RUNNER_TEMP/ci-cache/testtimes-macos.json" "${reports[@]}"; then\n');
     expect(step(b, 'Keep the durations as an artifact'))
-      .toMatch(/^ {10}name: testtimes-macos\n {10}path: \$\{\{ runner\.temp \}\}\/ci-cache\/testtimes-macos\.json\n {10}if-no-files-found: error\n {10}retention-days: 14$/m);
+      .toMatch(/^ {10}name: testtimes-macos\n {10}path: \$\{\{ runner\.temp \}\}\/ci-cache\/testtimes-macos\.json\n {10}if-no-files-found: warn\n {10}retention-days: 14$/m);
   });
 
-  it('the merge reads both download layouts, as times-build does (D-6740)', () => {
-    const run = (layout: Record<string, string>) => {
+  it('the durations stay outside the gate: nothing in times-macos-build can red the call full-suite needs', () => {
+    // The coordinator's ruling (2026-12-04): a timing artifact never blocks full-suite or a stable promotion.
+    const b = macJob('times-macos-build');
+    expect(jobKey(b, 'continue-on-error'), 'a failed step would red the macos call').toBe('true');
+    expect(runScript(step(b, 'Merge the durations')), 'the merge warns, it never fails').not.toMatch(/exit [1-9]|::error::/);
+    expect(step(b, 'Keep the durations as an artifact')).not.toMatch(/if-no-files-found: error/);
+  });
+
+  it('the merge reads both download layouts, as times-build does (D-6740), and warns rather than fails', () => {
+    const run = (layout: Record<string, string>, node = 'printf "%s\\n" "$@" > "$NODE_LOG"') => {
       const ws = mkTmp('ccrc-ci-mtimes-');
       const rt = join(ws, 'rt');
       mkdirSync(join(rt, 'macos-times'), { recursive: true });
@@ -825,7 +833,7 @@ describe('macos.yml: the macOS shards record their times, and the plan reads the
         mkdirSync(path.dirname(join(rt, 'macos-times', rel)), { recursive: true });
         writeFileSync(join(rt, 'macos-times', rel), body);
       }
-      const bin = fakeBin({ node: 'printf "%s\\n" "$@" > "$NODE_LOG"' });
+      const bin = fakeBin({ node });
       const log = join(ws, 'node.log');
       const r = runStep(step(macJob('times-macos-build'), 'Merge the durations'), ws, { PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: rt, NODE_LOG: log });
       return { status: r.status, stdout: r.stdout, argv: existsSync(log) ? readFileSync(log, 'utf8') : '', rt };
@@ -838,9 +846,14 @@ describe('macos.yml: the macOS shards record their times, and the plan reads the
     expect(two.status, two.stdout).toBe(0);
     expect(two.argv).toBe(`${head(two.rt)}${two.rt}/macos-times/macos-times-1/times.json\n${two.rt}/macos-times/macos-times-2/times.json\n`);
     const none = run({ 'macos-times-1/other.json': '{}' });
-    expect(none.status).toBe(1);
-    expect(none.stdout).toContain('::error::no macOS shard left a times.json');
+    expect(none.status, 'no report is a warning, never a red call').toBe(0);
+    expect(none.stdout).toContain('::warning::no macOS shard left a times.json');
     expect(none.argv, 'shards.mjs never ran').toBe('');
+    // shards.mjs refusing a report (one it cannot make relative) is a warning too.
+    const refused = run({ 'macos-times-1/times.json': '{}' }, 'printf "%s\\n" "$@" > "$NODE_LOG"; exit 1');
+    expect(refused.status, refused.stdout).toBe(0);
+    expect(refused.stdout).toContain('::warning::the macOS durations could not be merged');
+    expect(refused.argv).toBe(`${head(refused.rt)}${refused.rt}/macos-times/macos-times-1/times.json\n`);
   });
 
   it('a direct run\'s plan fetches testtimes-macos beside testtimes and hands it to select', () => {
