@@ -537,5 +537,6 @@
   "server/src/coord/researchRecord.ts#researchRecordVerdict": 1,
   "shared/fleetRoles.ts#RESEARCHER_SURFACE": 1,
   "shared/overlord-sandbox.ts#RESEARCHER_SANDBOX_PROPERTIES": 1,
-  "server/src/roleOf.ts#roleOf": 1
+  "server/src/roleOf.ts#roleOf": 1,
+  "shared/overlordHistory.ts#RESEARCH_PROJECT": 1
 }

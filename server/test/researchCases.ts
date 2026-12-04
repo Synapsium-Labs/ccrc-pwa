@@ -19,7 +19,8 @@ import type { RecordFacts, ServedPage } from '../src/coord/researchRecord.js';
 import type * as FleetRoles from '../../shared/fleetRoles.js';
 import type * as OverlordSandbox from '../../shared/overlord-sandbox.js';
 import type * as RoleOf from '../src/roleOf.js';
-import { RESEARCH_EGRESS_REFUSED } from '../../shared/research.js';
+import { RESEARCH_EGRESS_REFUSED, RESEARCH_PROJECT } from '../../shared/research.js';
+import type * as OverlordHistory from '../../shared/overlordHistory.js';
 import { REFUSAL_STATUS } from '../../shared/refusal.js';
 import { CANARY, entriesOf, entryOf } from './private-names.mjs';
 
@@ -765,6 +766,27 @@ export const SANDBOX_LIST_CASES: { name: string; run: (m: SandboxListModule) => 
     expect(m.sandboxPropertiesOf('researcher')).toStrictEqual([...m.SANDBOX_PROPERTIES, 'start-context']);
     expect(m.sandboxPropertiesOf('overlord')).toStrictEqual(m.SANDBOX_PROPERTIES);
     expect(m.SANDBOX_PROPERTIES).not.toContain('start-context');
+  } },
+];
+
+// ── Task 13: the history door refuses the research project (RA-HIST-1) ─────────────────────────────────────────────────
+
+export type HistoryRequestModule = Pick<typeof OverlordHistory, 'readOverlordHistoryRequest'>;
+const HISTORY_SEARCH = { verb: 'search', agents: false, args: ['zq'] };
+const refusalOf = (m: HistoryRequestModule, target: unknown): string => {
+  const r = m.readOverlordHistoryRequest({ ...HISTORY_SEARCH, target });
+  return r.ok ? 'ok' : r.refusal;
+};
+export const HISTORY_REQUEST_CASES: { name: string; run: (m: HistoryRequestModule) => void }[] = [
+  { name: 'a project target naming the research project is refused research-project', run: (m) => {
+    expect(refusalOf(m, { kind: 'project', project: RESEARCH_PROJECT })).toBe('research-project');
+  } },
+  { name: 'every other project, and the all and session targets, read as before', run: (m) => {
+    expect(refusalOf(m, { kind: 'project', project: 'project-a' })).toBe('ok');
+    expect(refusalOf(m, { kind: 'project', project: `${RESEARCH_PROJECT}-b` })).toBe('ok');
+    expect(refusalOf(m, { kind: 'all' })).toBe('ok');
+    expect(refusalOf(m, { kind: 'session', session: 'lane-a-project-a' })).toBe('ok');
+    expect(refusalOf(m, { kind: 'project', project: '../x' })).toBe('bad-project');
   } },
 ];
 

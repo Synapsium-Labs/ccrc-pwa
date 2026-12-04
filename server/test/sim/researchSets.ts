@@ -5,8 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ADDRESS_CLASS_CASES, FETCH_TARGET_CASES, FETCH_URL_CASES, NAME_CASES, QUESTION_CASES, RECORD_CASES, REGISTRABLE_CASES, ROLE_CASES,
-  ROLE_OF_CASES, SANDBOX_LIST_CASES, SUFFIX_CASES,
-  type AddressModule, type FetchModule, type NamesModule, type QuestionModule, type RecordModule, type RegistrableModule,
+  HISTORY_REQUEST_CASES, ROLE_OF_CASES, SANDBOX_LIST_CASES, SUFFIX_CASES,
+  type AddressModule, type FetchModule, type HistoryRequestModule, type NamesModule, type QuestionModule, type RecordModule, type RegistrableModule,
   type RoleModule, type RoleOfModule, type SandboxListModule, type SuffixTrapsModule,
 } from '../researchCases.js';
 import type { MutantSet, SuiteCase } from './mutate.js';
@@ -245,6 +245,12 @@ export const SANDBOX_LIST_SET = setOver<SandboxListModule>('shared/overlord-sand
 
 const DM = 'server/src/coord/decisionModel.ts#';
 
+// ── Task 13: the history door refuses the research project (RA-HIST-1) ────────────────────────────────────────────────
+
+export const HISTORY_REQUEST_SET = setOver<HistoryRequestModule>('shared/overlordHistory.ts', HISTORY_REQUEST_CASES, [
+  { id: 'RA-HIST-1 the research project check dropped', old: "  if (kind === 'project' && raw['project'] === RESEARCH_PROJECT) return 'research-project';\n", new: '' },
+]);
+
 // ── Task 11: roleOf's researcher arm (RA-ROLE-7) ────────────────────────────────────────────────────────────────────────
 
 export const ROLE_OF_SET = setOver<RoleOfModule>('server/src/roleOf.ts', ROLE_OF_CASES, [
@@ -258,6 +264,7 @@ export const ROLE_OF_SET = setOver<RoleOfModule>('server/src/roleOf.ts', ROLE_OF
 
 export const RESEARCH_MUTANT_SETS: Record<string, MutantSet<never>> = {
   'server/src/roleOf.ts#roleOf': ROLE_OF_SET as MutantSet<never>,
+  'shared/overlordHistory.ts#RESEARCH_PROJECT': HISTORY_REQUEST_SET as MutantSet<never>,
   [`${RQ}#researchQuestionVerdict`]: QUESTION_SET as MutantSet<never>,
   [`${RR}#researchRecordVerdict`]: RECORD_SET as MutantSet<never>,
   'shared/fleetRoles.ts#RESEARCHER_SURFACE': ROLE_SET as MutantSet<never>,
