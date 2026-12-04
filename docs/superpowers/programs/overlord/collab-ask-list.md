@@ -49,6 +49,14 @@ Five refusal words are new: `class-required`, `bad-class`, `not-an-ask`, `needs-
 - **Two raise sites are pinned by the guard alone.** The renewal-degraded item (O5) and the foreign keep-awake marker
   (O6) raise inline, not through an exported builder. A server raise with no class throws (`checkRaise`), so both
   are pinned by their suites, which raise them, and by the census, not by a read-back case of their own.
+- **Clause 24's words.** The plan's Task 10 gave clause 24 "give its class, O1 to O8 (`shared/overlord.ts`); an N case
+  is yours to rule, and is never released". The skill size ratchet refuses it: the coordinator's `SKILL.md` may not grow
+  against `main` without a new pinned clause, and its contract must end inside the restore budget. The clause reads
+  "When you release an ask, give its class." (the plan's Q8 table), one byte shorter than the sentence it replaces. The
+  list and the N cases are in the decision procedure and the asks reference, which have no cap.
+- **The release command's placeholder.** The ask brief (`questions.ts`) and the asks reference both show the release
+  body with `"class":"O<n>"`. The placeholder is refused `bad-class`, so a release run without choosing a class leaves
+  the ask held rather than storing it `unclassed`.
 - **Mutation rows.** `mutation-run.py` runs Python modules, so the TypeScript decider rows ran through
   `server/test/sim/mutate.ts#runMutants`, its in-tree port. The wiring rows (routes, store, views, console) cannot be
   loaded as a copied module. Each was measured by one mutant written with the Edit tool, one run of its suite, and the
@@ -103,6 +111,17 @@ The first full server run caught one test the build had missed. `mail-routes.tes
 `ASK_CLASS_REFUSALS` and `SERVER_ITEM_CLASS`, and one admit in the census (run 4865's consent). That run went red for that
 reason and was then killed by the test slice's memory cap. Its other failures passed when re-run alone.
 
+The pull request's first fast run went red in eleven files that the local full run never reached, all of them the
+build's misses (so the suite stays `red`, `shallow`):
+- pins of the new columns: `ledgers-migration.test.ts` (the item columns), and the question sequence pin's
+  `expected.json`, whose taken ask row gains two null fields (the same kind of addition as the row revision's, #2965);
+- the release body's class: `asks-mint.test.ts` (the ask brief) and `ccrc-api-closed.test.ts` (the reference's example);
+- the lane list: `continuity-generations-store.test.ts`;
+- a server raise with no class: `end-request.test.ts` raised an `End run` item with no verb, so it now states O1;
+- size and form guards: the skill size ratchet (clause 24, above), the growth cap on `shared/api.ts` (the release body
+  is one code line again), the ledger's definition form (the plan's D lines take the em dash), and the contrast census
+  (the class rules name the box they sit in, so they are measured on its ground).
+
 ## Where landing will meet other branches
 
 Each of these is a mechanical conflict. Whoever lands second keeps both sides.
@@ -114,6 +133,9 @@ Each of these is a mechanical conflict. Whoever lands second keeps both sides.
 - `server/test/mail-routes.test.ts`: #4211 (and #4212) add an admit at the same end of the census chain and the same
   message tail. Keep every admit, end the last with the comma, and join the tails.
 - `server/src/coord/overlordRoutes.ts`: #4219 moves `raiseForeignMarker` (see above).
+- `server/test/continuity-generations-store.test.ts`: run 4888's row would append at the same end of the lane list.
+- `server/test/ccrc-api-closed.test.ts`: held by run 4865 (#4211); this branch changes only the release arm's expected
+  body.
 
 ## Slips
 

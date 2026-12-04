@@ -132,11 +132,12 @@
 .wl-capitem .wl-why,
 .wl-limit .wl-why { font-size: var(--fs-meta); color: var(--ink-secondary); overflow-wrap: anywhere; }
 .wl-item .wl-bounce, .wl-capitem .wl-bounce { font-size: var(--fs-meta); color: var(--ink-primary); border-left: 2px solid var(--status-dead); padding-left: var(--sp-2); overflow-wrap: anywhere; }
-/* The class a row reached you with (the ask list), in the row's quiet type; an O7 or O8 row's proof under it. */
-.wl-class { display: grid; font-size: var(--fs-xs); color: var(--ink-secondary); overflow-wrap: anywhere; }
-.wl-class-proof { color: var(--ink-primary); }
-.wl-cleared-row .wl-class { display: inline; margin-left: var(--sp-1); }
-.wl-classmix { margin: var(--sp-1) 0 0; font-size: var(--fs-meta); color: var(--ink-secondary); }
+/* The class a row reached you with (the ask list), in the row's quiet type; an O7 or O8 row's proof under it. Each coloured rule
+   names the box it sits in, so the contrast audit measures it on that box's ground; a cleared row's label keeps the row's colour. */
+.wl-item .wl-class { display: grid; font-size: var(--fs-xs); color: var(--ink-secondary); overflow-wrap: anywhere; }
+.wl-item .wl-class-proof { color: var(--ink-primary); }
+.wl-cleared-row .wl-class { margin-left: var(--sp-1); }
+.wl .wl-classmix { margin: var(--sp-1) 0 0; font-size: var(--fs-meta); color: var(--ink-secondary); }
 .wl-item .wl-meta,
 .wl-capitem .wl-meta,
 .wl-limit .wl-meta { display: grid; justify-items: end; gap: var(--sp-1); font-size: var(--fs-xs); color: var(--ink-secondary); }

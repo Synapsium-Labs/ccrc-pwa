@@ -423,24 +423,24 @@ edit (heldBy only), or the coordinator sequences me after it.
 
 Issued at the go (call 3270), Q1 to Q9 ruled as recommended. Each slug above is defined here by its number.
 
-- **D-9314** `class-proof-columns`: `operator_items.classProof` and `asks.releaseClassProof` sit beside the two class
+- **D-9314** — `class-proof-columns`: `operator_items.classProof` and `asks.releaseClassProof` sit beside the two class
   columns the spec names, written by the same writer in the same statement, so O7's `notInferable` and O8's `reservedBy`
   are stored and shown under the label (Q3).
-- **D-9315** `server-item-class-by-action-verb`: "the class their kind's row names" is read as the row of the item's
+- **D-9315** — `server-item-class-by-action-verb`: "the class their kind's row names" is read as the row of the item's
   action verb in `SERVER_ITEM_CLASS`; the six server items with no action verb name their class in their builder (Q2).
-- **D-9316** `n-code-refused-at-raise-too`: an N code is refused `not-an-ask` at the item raise as well as at the ask
+- **D-9316** — `n-code-refused-at-raise-too`: an N code is refused `not-an-ask` at the item raise as well as at the ask
   release, with the same word and text (Q4).
-- **D-9317** `secret-item-states-only-o4`: a `secret` item with no class is O4, one stating O4 is accepted, and one
+- **D-9317** — `secret-item-states-only-o4`: a `secret` item with no class is O4, one stating O4 is accepted, and one
   stating any other class is refused `bad-class` (Q5).
-- **D-9318** `unclassed-is-a-stored-word`: a missing class in shadow is stored as the literal `unclassed`; NULL keeps
+- **D-9318** — `unclassed-is-a-stored-word`: a missing class in shadow is stored as the literal `unclassed`; NULL keeps
   meaning "raised before migration 158", and both read `unknown` for every may-act decider (Q1).
-- **D-9319** `released-at-mint-shows-unchecked`: an ask minted already released shows `unchecked`, as a lapsed one does
+- **D-9319** — `released-at-mint-shows-unchecked`: an ask minted already released shows `unchecked`, as a lapsed one does
   (Q6).
-- **D-9320** `approval-release-refuses-a-class`: a class, `notInferable` or `reservedBy` on an approval release is
+- **D-9320** — `approval-release-refuses-a-class`: a class, `notInferable` or `reservedBy` on an approval release is
   refused `bad-request`; the class rule is the ask kind's alone (Q7).
-- **D-9321** `one-pinned-clause`: of the pinned coordinator clauses only clause 24 changes; the decision procedure, the
+- **D-9321** — `one-pinned-clause`: of the pinned coordinator clauses only clause 24 changes; the decision procedure, the
   asks reference and SKILL.md's class line are the unpinned rest (Q8).
-- **D-9322** `could-answer-counts-on-waiting`: the could-answer counts by class show on Waiting on you; the Shadow lanes
+- **D-9322** — `could-answer-counts-on-waiting`: the could-answer counts by class show on Waiting on you; the Shadow lanes
   card's figures for the row come with §9's measurement (Q9).
-- **D-9323** `overlord-triage-reader-later`: no triage hold reads the stored class on `main` yet; the columns are its
+- **D-9323** — `overlord-triage-reader-later`: no triage hold reads the stored class on `main` yet; the columns are its
   source when the hold is built.
