@@ -2,7 +2,6 @@
 // D-9353): the research checks' facts, measured from fixture sources. A source that throws makes its whole list unmeasured, never
 // a partial list that looks complete. Neutral names only.
 import { homedir, hostname, userInfo } from 'node:os';
-import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import {
   consoleHostsOf, fleetNamesOf, programmeSlugsOf, researchFactsOf, serverResearchSourcesOf, type ResearchFactSources,
@@ -92,16 +91,15 @@ describe('researchFactsOf: the checks\' facts', () => {
   });
 });
 
-describe('programmeSlugsOf: the programmes the coordination store has a run of', () => {
-  it('each slug once, sorted; no store is a throw, so the list is unmeasured, never empty', () => {
-    const db = new DatabaseSync(':memory:');
-    db.exec('CREATE TABLE runs (program TEXT NOT NULL)');
-    db.exec("INSERT INTO runs (program) VALUES ('quiet-harbour'), ('amber-field'), ('quiet-harbour')");
-    expect(programmeSlugsOf(db)).toEqual(['amber-field', 'quiet-harbour']);
-    db.close();
+describe('programmeSlugsOf: the programmes the coordination store holds, through its own programs()', () => {
+  it('each programme\'s slug, as the store answers them; no store is a throw, so the list is unmeasured, never empty', () => {
+    const store = { programs: () => [
+      { slug: 'amber-field', title: 'A', state: 'active' as const }, { slug: 'quiet-harbour', title: 'Q', state: 'active' as const },
+    ] };
+    expect(programmeSlugsOf(store)).toEqual(['amber-field', 'quiet-harbour']);
     expect(() => programmeSlugsOf(undefined)).toThrow(/no coordination store/);
     const s = serverResearchSourcesOf({
-      listing: SOURCES.listing, coordDb: () => undefined, accounts: SOURCES.accounts,
+      listing: SOURCES.listing, coord: () => undefined, accounts: SOURCES.accounts,
       console: () => ({ origin: '', rpId: '' }), nameList: SOURCES.nameList, maskText: SOURCES.maskText,
     });
     expect(fleetNamesOf(s)).toBe('unmeasured');
@@ -110,7 +108,7 @@ describe('programmeSlugsOf: the programmes the coordination store has a run of',
 
 describe('serverResearchSourcesOf: the composition root\'s reads, as the facts\' sources', () => {
   const reads = (console: { origin: string; rpId: string }) => serverResearchSourcesOf({
-    listing: SOURCES.listing, coordDb: () => undefined, accounts: SOURCES.accounts,
+    listing: SOURCES.listing, coord: () => undefined, accounts: SOURCES.accounts,
     console: () => console, nameList: SOURCES.nameList, maskText: SOURCES.maskText,
   });
   it('the server\'s own names come from this process', () => {

@@ -11,8 +11,8 @@
 // name are not held by the server: PR 4 closes both gaps before any fetch. The blocklist and the public repositories are measured
 // empty lists until PR 6 builds their Settings rows (D-9352); `overlordOnly` is empty until W4.
 import { homedir, hostname, userInfo } from 'node:os';
-import type { DatabaseSync } from 'node:sqlite';
 import type { FleetName, FleetNameKind } from '../../../shared/research.js';
+import type { CoordStore } from './store.js';
 import { redactShapedCount } from './redact.js';
 import type { ResearchNameListState } from './researchFetchTarget.js';
 import type { QuestionFacts } from './researchQuestion.js';
@@ -80,16 +80,17 @@ export function consoleHostsOf(c: { readonly origin: string | null; readonly rpI
   return [...new Set(out)];
 }
 
-/** Every programme slug the coordination store has a run of, or a throw with no store (the list is then unmeasured). */
-export function programmeSlugsOf(db: DatabaseSync | undefined): string[] {
-  if (db === undefined) throw new Error('no coordination store');
-  return (db.prepare('SELECT DISTINCT program FROM runs ORDER BY program').all() as { program: string }[]).map((r) => r.program);
+/** Every programme slug the coordination store holds, read through its own `programs()`, or a throw with no store (the list
+ *  is then unmeasured). */
+export function programmeSlugsOf(store: Pick<CoordStore, 'programs'> | undefined): string[] {
+  if (store === undefined) throw new Error('no coordination store');
+  return store.programs().map((p) => p.slug);
 }
 
 /** What the composition root hands over: its own reads, unread until an ask comes. */
 export interface ServerResearchReads {
   readonly listing: ResearchFactSources['listing'];
-  readonly coordDb: () => DatabaseSync | undefined;
+  readonly coord: () => Pick<CoordStore, 'programs'> | undefined;
   readonly accounts: ResearchFactSources['accounts'];
   /** The configured console origin and relying-party name; an empty one is a server never exposed. */
   readonly console: () => { readonly origin: string; readonly rpId: string };
@@ -101,7 +102,7 @@ export interface ServerResearchReads {
 export function serverResearchSourcesOf(r: ServerResearchReads): ResearchFactSources {
   return {
     listing: r.listing,
-    programmes: () => programmeSlugsOf(r.coordDb()),
+    programmes: () => programmeSlugsOf(r.coord()),
     accounts: r.accounts,
     own: () => ({ host: hostname(), user: userInfo().username, home: homedir() }),
     console: () => {
