@@ -64,7 +64,7 @@ file, flag or output.
 | # | Choice | Options | Recommended, and why |
 |---|---|---|---|
 | 1 | Does the shadow arm ask the probe? | (a) Yes, at most once a minute (the column bounds it), and only when every other gate passes. (b) No: the shadow record stops at `probe-due`. | **(a).** `ccd pool-answer` is a read, the one the operator's Start asks today. Without it the shadow can never record "would start", which is the record PR 3 needs before it lets the lane act. |
-| 2 | Does the shadow arm consume Try again? | (a) No: it records that it would; the writer is built and tested, and PR 3 wires the call. (b) Yes. | **(a).** Consuming the flag while nothing acts would spend the operator's tap on a lane that took no act. In PR 2 the counts are always empty anyway, because no start fails. |
+| 2 | Does the shadow arm consume Try again? | (a) No: it records that it would; the writer is built and tested, and PR 3 wires the call. (b) Yes. | **(a).** Consuming the flag while nothing acts would spend the operator's tap on a lane that took no act. In PR 2 no start fails, so the counts move only when a body dies within 2 hours of going live (fix round 1, review 4891 F3). |
 | 3 | What does the shadow arm write? | (a) The verdict word, its cause, its gate and the went-live mark, only on a change, plus one log line on a change. (b) Only a log line. | **(a).** PR 3's readiness cause reads these columns. A row written in shadow lets PR 3 build its reader on real rows. Writing only on a change keeps a quiet row quiet. |
 | 4 | What form does the digest take? | (a) A canonical string built by the L1 decider and stored as text, compared by equality. (b) A sha256 of that string. | **(a).** It stays pure (no `node:crypto` in L1) and readable in a row dump. It is a few hundred bytes. |
 | 5 | What does "went live" mean, as the lane can see it? | (a) The first pass that reads a live binding whose session and generation differ from the recorded ones; the lane records them and the time. (b) A go-live hook in the settle step. | **(a).** One writer: the settle step stays untouched, and the lane observes. The pass runs every 30 s, so the mark is at most 30 s late, which the 2-hour rule absorbs. |
@@ -155,12 +155,19 @@ verdict answers `unmeasured`, never a fresh count (departure `autostart-unreadab
    - a missing or stale probe (older than one minute) with every other gate passing → `probe-due`;
    - otherwise → `start` with the create's wrapper, list and spelling.
 
-The record, `autoStartRecordOf(row, verdict, facts)`, folds the attempt's outcome first. When `lastAttempt` names
-`attemptId` with a failing outcome, it appends a failed start, raises `backoffCount`, and sets `nextTryAt` to plus
-5 min after the first and plus 30 min after the second. After the third on the same digest, or the third in 24 hours,
-it sets `stopped`. A go-live outcome is never failing. A `consent-off` outcome counts nowhere (C83). It clears
-`backoffCount` once the live body has stood 2 hours, and records the went-live mark. The shadow arm calls it with no
-attempt of its own, so in PR 2 only the went-live mark and the verdict columns move.
+The record, `autoStartRecordOf(row, verdict, facts)`, reads the digest first: a changed digest starts a fresh count, so
+the pass that first sees it resets `backoffCount`, `nextTryAt` and a stored `third` together with the digest it writes,
+and keeps a stored `ceiling` or `recoveries`, the two lists and the went-live mark (fix round 1, review 4891 F2). It
+then folds the attempt's outcome. When `lastAttempt` names `attemptId` with a failing outcome, it appends a failed start,
+raises `backoffCount`, and sets `nextTryAt` to plus 5 min after the first and plus 30 min after the second. The third in
+24 hours sets `stopped` to `ceiling`, which is permanent, even when the same failure is also the third on the digest;
+otherwise the third on the same digest sets `third`; a stored `ceiling` or `recoveries` is never lowered (review 4891
+F1). A go-live outcome is never failing. A `consent-off` outcome counts nowhere (C83). The binding last seen live, read
+`asleep` or `gone` less than 2 hours after its went-live mark, is a failed start at that pass's time, counted once
+(C86; review 4891 F3, the coordinator's ruling: in PR 2, for the record and its one writer are PR 2's); `down` and an
+unmeasured body are not deaths. It clears `backoffCount` once the live body has stood 2 hours, and records the went-live
+mark. The shadow arm calls it with no attempt of its own, so in PR 2 the counts move only on an early death, and the
+went-live mark and the verdict columns move as before.
 
 ## Tasks
 
@@ -349,7 +356,9 @@ lint ratchet is never run.
 ## Not in this wave
 
 - **PR 3:** starting, restarting, rebinding and arming under the consent actor; go-live's consent re-check; the
-  wired Try again consumption; the one item on `failed`; the readiness lane's cause on every word and C23's push held
+  wired Try again consumption, re-read through `consentRead` when it is wired (review 4891 L3-F3's residual); the
+  `recoveries` stop stored on the seventh restart or rebind, when PR 3 first appends a recovery (review 4891 L1-F2's
+  residual); the one item on `failed`; the readiness lane's cause on every word and C23's push held
   while recovering; the keep-awake SAFETY bullet; the feed row for a lane armed under the consent (review 4831 A2).
 - **PR 3, from review 4869:** A5 (the never-designated case asserts each mixed pair), A6 (the consent-actor
   designate writes the admitted source's set in its own order), A7 (C45 and C46 worded by `designatedTerm`, with a case

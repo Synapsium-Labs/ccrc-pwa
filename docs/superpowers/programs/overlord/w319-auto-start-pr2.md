@@ -47,7 +47,37 @@ The five numbers were first named in the Task 7 and 8 commits and defined in the
 - The pass records `start`, `rebind`, `restart` and `arm` verdicts; PR 3 acts on them, calls `consumeTryAgainInTx`, sets the
   row's `attemptId` when it starts a body (the fold of a failed attempt keys on it) and adds the identity port's `consent()`
   caller, which PR 1's census names.
-- `recoveries` is read and never appended in PR 2 (no restart or rebind is acted on); PR 3's acts append it.
+- `recoveries` is read and never appended in PR 2 (no restart or rebind is acted on); PR 3's acts append it, and store
+  `stopped: 'recoveries'` on the seventh refusal (review 4891 L1-F2's residual).
+- When PR 3 wires `consumeTryAgainInTx`, re-read the consent through `consentRead` first (review 4891 L3-F3's residual).
+- No operator repair for a damaged lane row is documented yet (review 4891 L3-F1's residual): a doctor line or a plan
+  sentence would do. The verdict holds such a row as `unmeasured` on purpose (D-9310), and the pass now warns once per spell.
+
+## Fix round 1 (review 4891, call 3284)
+
+- **F1:** a failed start that is both the third on its digest and the third in 24 hours stores `ceiling`, which is
+  permanent, and a fold never lowers a stored `ceiling` or `recoveries`. Before, it stored `third`, which a changed digest
+  lifted once the failures slid out of the window.
+- **F2:** the pass that first sees a changed digest resets `backoffCount`, `nextTryAt` and a stored `third` together with
+  the digest it writes. Before, it overwrote the digest and kept the old count and stop, so the old `third` stood again on the
+  next pass and one failure on the new digest counted four.
+- **F3 (the coordinator's ruling: in PR 2):** the binding last seen live, read `asleep` or `gone` less than 2 hours after
+  its went-live mark, is a failed start at that pass's time, counted once (the live binding is then forgotten, so a body that
+  comes back up is a new go-live). `down` and an unmeasured body are not deaths. The record's facts now carry the verdict's
+  own body reading instead of a boolean (a refactor commit of its own, no behaviour change), so the record decides what a
+  death is in L1, not the pass. No new reader.
+- **A1:** a bound body that is asleep or gone waits on the sign-in and the journal (case, and two mutants that move the
+  bound arm ahead of each). **A2:** a probe answer stamped after the clock is not fresh (`now >= probe.at`). **A3:** the pass
+  logs one line when its record is written with a new word or a wait on a new gate, never for a write of the probe's time
+  alone (which comes once a minute while the lane would start), and warns about an unreadable row once per spell.
+  **A4:** the writers' census counts call sites, not definitions, pins each file's number, and its control plants a call
+  inside the store file itself.
+- **Mutation rows:** seventeen new rows, every one killed: R39 to R52 for the record (the digest reset, the ceiling over the
+  third, the early death and its edges), V31 to V33 for the verdict (verdict 33 rows now, record 52). Eight old rows whose text
+  moved were re-pointed (R4, R5, R10, R11, R13, R22, R23, R26). The floors stay at 1 each. The new cases failed nine times before the fix; the two
+  shadow cases failed before theirs, and dropping the latch's reset or the new-word rule reds them again.
+- A side effect of F2, intended: a failed start folded on a pass whose verdict has no digest (an early gate) now counts on
+  the stored digest, where before it restarted the count at one.
 
 ## Peer packets
 
