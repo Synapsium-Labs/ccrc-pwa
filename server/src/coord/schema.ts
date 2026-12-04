@@ -5347,6 +5347,22 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE asks ADD COLUMN releaseClassProof TEXT;
   INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('ask-class', 'shadow', 0);
   `,
+
+  // ── 159: user_version 158 -> 159 ──────────────────────────────────────────
+  // The Shadow lanes card's `overlord-research` row (Overlord W2r PR 3, the rows and the switch; plan
+  // docs/superpowers/plans/2026-12-04-overlord-w2r-rows-switch.md, Task 7), seeded `shadow` on 152's precedent: in shadow the
+  // research ask door runs every check, records the question with each verdict and answers `research-shadow`, and nothing leaves.
+  // The row is gated (`LANE_ARM_TEXT.rows['overlord-research'].gate`), so Live is refused `lane-gated` until the research lane's
+  // last pull request removes the gate text. The lane's name is the research project's (`shared/research.ts#RESEARCH_PROJECT`);
+  // a frozen migration cannot import it, so this entry is its one named second home (`research-callers.test.ts`). ONE ROW in an
+  // existing table, `INSERT OR IGNORE`: an older build opening a file at this entry's version takes `db.ts` rule 3 and boots, and
+  // reads the row as a lane it does not know. The slot is POSITIONAL and PROVISIONAL (#4232 holds 159 at this writing too):
+  // whoever lands later merges main and renumbers this entry, its comment, the counts and every rewind fixture that undoes it by
+  // position, on the coordinator's word; RE-MEASURE (it must print 158 before this entry is counted):
+  //     git show origin/main:server/src/coord/schema.ts | grep -c '^  // ── [0-9]*: user_version'
+  `
+  INSERT OR IGNORE INTO lane_arm_settings (lane, choice, updatedAt) VALUES ('overlord-research', 'shadow', 0);
+  `,
 ];
 
 /** The version this build writes. `MIGRATIONS.length` and nothing else: a
