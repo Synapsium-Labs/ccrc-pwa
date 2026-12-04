@@ -61,7 +61,7 @@ export function roleFactsOfCases(m: RoleOfModule): Record<string, SuiteCase> {
     'the facts whose readers come later are fixed, and the run kind is read only for a child': () => {
       for (const i of cases) {
         const f = m.roleFactsOf(ROLE_ID, i);
-        expect([f.designation, f.auditBody, f.replayBody], show(i)).toEqual(['none', false, false]);
+        expect([f.designation, f.auditBody, f.replayBody, f.researchBody], show(i)).toEqual(['none', false, false, false]);
         expect(f.child, show(i)).toBe(i.child);
         expect(f.childRunKind, show(i)).toBe(i.child.kind === 'child' ? i.childRunKind : 'unmeasured');
       }

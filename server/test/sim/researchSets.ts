@@ -5,9 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ADDRESS_CLASS_CASES, FETCH_TARGET_CASES, FETCH_URL_CASES, NAME_CASES, QUESTION_CASES, RECORD_CASES, REGISTRABLE_CASES, ROLE_CASES,
-  SANDBOX_LIST_CASES, SUFFIX_CASES,
+  ROLE_OF_CASES, SANDBOX_LIST_CASES, SUFFIX_CASES,
   type AddressModule, type FetchModule, type NamesModule, type QuestionModule, type RecordModule, type RegistrableModule,
-  type RoleModule, type SandboxListModule, type SuffixTrapsModule,
+  type RoleModule, type RoleOfModule, type SandboxListModule, type SuffixTrapsModule,
 } from '../researchCases.js';
 import type { MutantSet, SuiteCase } from './mutate.js';
 
@@ -245,7 +245,19 @@ export const SANDBOX_LIST_SET = setOver<SandboxListModule>('shared/overlord-sand
 
 const DM = 'server/src/coord/decisionModel.ts#';
 
+// ── Task 11: roleOf's researcher arm (RA-ROLE-7) ────────────────────────────────────────────────────────────────────────
+
+export const ROLE_OF_SET = setOver<RoleOfModule>('server/src/roleOf.ts', ROLE_OF_CASES, [
+  { id: 'RA-ROLE-7 the researcher arm dropped', old: "  if (f.researchBody) return is('researcher');\n", new: '' },
+  { id: 'RA-ROLE-7b the arm tested after the child mark',
+    old: "  if (f.researchBody) return is('researcher');\n  if (f.child.kind === 'unreadable') return between('worker-or-reviewer');\n  if (f.child.kind === 'child') {\n    if (f.childRunKind === 'work') return is('worker');\n    if (f.childRunKind === 'review') return is('reviewer');\n    return between('worker-or-reviewer');\n  }\n",
+    new: "  if (f.child.kind === 'unreadable') return between('worker-or-reviewer');\n  if (f.child.kind === 'child') {\n    if (f.childRunKind === 'work') return is('worker');\n    if (f.childRunKind === 'review') return is('reviewer');\n    return between('worker-or-reviewer');\n  }\n  if (f.researchBody) return is('researcher');\n" },
+  { id: 'RA-ROLE-7c the arm tested before the designation', old: "  if (f.designation === 'pending' || f.designation === 'live') return is('overlord');\n",
+    new: "  if (f.researchBody) return is('researcher');\n  if (f.designation === 'pending' || f.designation === 'live') return is('overlord');\n" },
+]);
+
 export const RESEARCH_MUTANT_SETS: Record<string, MutantSet<never>> = {
+  'server/src/roleOf.ts#roleOf': ROLE_OF_SET as MutantSet<never>,
   [`${RQ}#researchQuestionVerdict`]: QUESTION_SET as MutantSet<never>,
   [`${RR}#researchRecordVerdict`]: RECORD_SET as MutantSet<never>,
   'shared/fleetRoles.ts#RESEARCHER_SURFACE': ROLE_SET as MutantSet<never>,

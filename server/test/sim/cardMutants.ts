@@ -275,7 +275,7 @@ export const CARD_NEVER_EMPTY_SET: MutantSet<Card> = {
 export const CARD_ROLE_KEY = 'server/src/continuity/card.ts#cardRoleOf';
 type RoleFactsArg = Exclude<Parameters<Card['cardRoleOf']>[0], string>;
 const facts = (over: Partial<RoleFactsArg>): RoleFactsArg => ({
-  designation: 'none', auditBody: false, replayBody: false, child: { kind: 'none' }, childRunKind: 'unmeasured',
+  designation: 'none', auditBody: false, replayBody: false, researchBody: false, child: { kind: 'none' }, childRunKind: 'unmeasured',
   claimsOpenRun: 'no', declaredIntent: 'no', ...over,
 });
 export const CARD_ROLE_SET: MutantSet<Card> = {
@@ -288,7 +288,7 @@ export const CARD_ROLE_SET: MutantSet<Card> = {
     { id: 'R5 the coordinator reason inverted', old: "f.claimsOpenRun === 'yes' ? 'it claims an open run'", new: "f.claimsOpenRun === 'no' ? 'it claims an open run'" },
     { id: 'R6 the child mark read as the run kind', old: "const why = f.child.kind === 'child'", new: "const why = f.child.kind !== 'child'" },
     { id: 'R7 the registry unread drawn by the worker card', old: "worker, reviewer, coordinator or plain', renderer: 'coordinator' }", new: "worker, reviewer, coordinator or plain', renderer: 'worker' }" },
-    { id: 'R8 the registry unread folded into an unreadable marker', old: 'if (f === CARD_REGISTRY_UNREAD) {', new: "if (f === CARD_REGISTRY_UNREAD) { return cardRoleOf({ designation: 'none', auditBody: false, replayBody: false, child: { kind: 'unreadable' }, childRunKind: 'unmeasured', claimsOpenRun: 'unmeasured', declaredIntent: 'unmeasured' });" },
+    { id: 'R8 the registry unread folded into an unreadable marker', old: 'if (f === CARD_REGISTRY_UNREAD) {', new: "if (f === CARD_REGISTRY_UNREAD) { return cardRoleOf({ designation: 'none', auditBody: false, replayBody: false, researchBody: false, child: { kind: 'unreadable' }, childRunKind: 'unmeasured', claimsOpenRun: 'unmeasured', declaredIntent: 'unmeasured' });" },
   ],
   suite(m): Record<string, SuiteCase> {
     return {
@@ -300,6 +300,9 @@ export const CARD_ROLE_SET: MutantSet<Card> = {
         expect(m.cardRoleOf(facts({ child: { kind: 'child', runId: 3 }, childRunKind: 'review' }))).toMatchObject({ role: 'reviewer', renderer: 'reviewer' });
         expect(m.cardRoleOf(facts({ designation: 'live' }))).toMatchObject({ role: 'overlord', renderer: 'overlord' });
         expect(m.cardRoleOf(facts({ auditBody: true }))).toMatchObject({ role: 'auditor', renderer: 'plain' });
+        // W2r PR 2: a research child is drawn no card, whatever its child mark says.
+        expect(m.cardRoleOf(facts({ researchBody: true, child: { kind: 'child', runId: 3 }, childRunKind: 'work' })))
+          .toEqual({ role: 'researcher', roleWhy: 'the research lane wrote this session', renderer: 'none' });
       },
       'an undecided reading is drawn by the wider card and names what could not be read': () => {
         expect(m.cardRoleOf(facts({ claimsOpenRun: 'unmeasured', declaredIntent: 'unmeasured' }))).toEqual({ role: 'undecided',

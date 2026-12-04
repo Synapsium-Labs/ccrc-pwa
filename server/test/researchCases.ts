@@ -18,6 +18,7 @@ import type * as ResearchRecord from '../src/coord/researchRecord.js';
 import type { RecordFacts, ServedPage } from '../src/coord/researchRecord.js';
 import type * as FleetRoles from '../../shared/fleetRoles.js';
 import type * as OverlordSandbox from '../../shared/overlord-sandbox.js';
+import type * as RoleOf from '../src/roleOf.js';
 import { RESEARCH_EGRESS_REFUSED } from '../../shared/research.js';
 import { REFUSAL_STATUS } from '../../shared/refusal.js';
 import { CANARY, entriesOf, entryOf } from './private-names.mjs';
@@ -764,5 +765,32 @@ export const SANDBOX_LIST_CASES: { name: string; run: (m: SandboxListModule) => 
     expect(m.sandboxPropertiesOf('researcher')).toStrictEqual([...m.SANDBOX_PROPERTIES, 'start-context']);
     expect(m.sandboxPropertiesOf('overlord')).toStrictEqual(m.SANDBOX_PROPERTIES);
     expect(m.SANDBOX_PROPERTIES).not.toContain('start-context');
+  } },
+];
+
+// ── Task 11: roleOf's researcher arm (RA-ROLE-7) ────────────────────────────────────────────────────────────────────────
+
+export type RoleOfModule = Pick<typeof RoleOf, 'roleOf'>;
+const ROLE_BASE: RoleOf.RoleFacts = { designation: 'none', auditBody: false, replayBody: false, researchBody: false,
+  child: { kind: 'none' }, childRunKind: 'unmeasured', claimsOpenRun: 'no', declaredIntent: 'no' };
+const RESEARCHER = { kind: 'role', role: 'researcher' } as const;
+export const ROLE_OF_CASES: { name: string; run: (m: RoleOfModule) => void }[] = [
+  { name: 'a research row is the researcher, whatever the child mark says (a child, an unreadable mark, none)', run: (m) => {
+    expect(m.roleOf({ ...ROLE_BASE, researchBody: true, child: { kind: 'child', runId: 7 }, childRunKind: 'work' })).toEqual(RESEARCHER);
+    expect(m.roleOf({ ...ROLE_BASE, researchBody: true, child: { kind: 'child', runId: 7 }, childRunKind: 'review' })).toEqual(RESEARCHER);
+    expect(m.roleOf({ ...ROLE_BASE, researchBody: true, child: { kind: 'unreadable' } })).toEqual(RESEARCHER);
+    expect(m.roleOf({ ...ROLE_BASE, researchBody: true })).toEqual(RESEARCHER);
+    expect(m.roleOf({ ...ROLE_BASE, researchBody: true, claimsOpenRun: 'unmeasured', declaredIntent: 'yes' })).toEqual(RESEARCHER);
+  } },
+  { name: 'a designation still wins over a research row, and an audit or replay row comes before it', run: (m) => {
+    expect(m.roleOf({ ...ROLE_BASE, researchBody: true, designation: 'live' })).toEqual({ kind: 'role', role: 'overlord' });
+    expect(m.roleOf({ ...ROLE_BASE, researchBody: true, designation: 'pending' })).toEqual({ kind: 'role', role: 'overlord' });
+    expect(m.roleOf({ ...ROLE_BASE, researchBody: true, auditBody: true })).toEqual({ kind: 'role', role: 'auditor' });
+    expect(m.roleOf({ ...ROLE_BASE, researchBody: true, replayBody: true })).toEqual({ kind: 'role', role: 'replay' });
+  } },
+  { name: 'with no research row the child mark decides as before', run: (m) => {
+    expect(m.roleOf({ ...ROLE_BASE, child: { kind: 'child', runId: 7 }, childRunKind: 'work' })).toEqual({ kind: 'role', role: 'worker' });
+    expect(m.roleOf({ ...ROLE_BASE, child: { kind: 'unreadable' } })).toEqual({ kind: 'undecided', between: 'worker-or-reviewer' });
+    expect(m.roleOf(ROLE_BASE)).toEqual({ kind: 'role', role: 'plain' });
   } },
 ];
