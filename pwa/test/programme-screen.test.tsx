@@ -13,7 +13,7 @@ import { PROGRAM_SLUG_MAX_CHARS, type ProgrammeRow, type RunHit } from '../../sh
 import { ROUTES, epicPath, isProgrammeSlug, matchRoute, programmeIsOpenable, programmePath, runPath, shellViewOf, topRouteOf } from '../src/lib/routes';
 import { WORK_GROUPS, type PlanView, type WorkGroup, type WorkMapView } from '../../shared/plan';
 import { ProgrammeScreen } from '../src/ledgers/ProgrammeScreen';
-import { planKey, workCardOf, workReadNext } from '../src/ledgers/workRead';
+import { planKey, planOfRead, workCardOf, workReadNext } from '../src/ledgers/workRead';
 import { STORED_TEXT, type RemoveSecret } from '../src/ledgers/ItemView';
 import { itemPath } from '../src/ledgers/ledgerWords';
 import { createFleetStore } from '../src/stores/fleet';
@@ -1119,6 +1119,25 @@ describe('the work read: the page keeps the last view, and the time of the last 
 
   it('nothing read yet is no card', () => {
     expect(workCardOf(null, 'prog-a')).toBeNull();
+    expect(planOfRead(null, 'prog-a')).toBeNull();
+  });
+
+  // Desktop polish wave 234: the tree joins the read's `plan` with its `work`, so the page keeps the last good plan beside the last
+  // good view, by the same rule: a good view replaces both, a failed read or an unreadable work keeps both.
+  it('the page keeps the last good plan beside the last good view, and a plan it cannot walk is no plan', () => {
+    const plan = { program: 'prog-a', planned: true, initiatives: [], epics: [{ key: 'e', tickets: [], checkpoints: [] }], doneWhen: [] };
+    const r1 = workReadNext(null, 'prog-a', { answer: { ok: true, plan, work: view } }, T0);
+    expect(planOfRead(r1, 'prog-a')).toEqual(plan);
+    expect(planOfRead(r1, 'prog-b')).toBeNull();
+    expect(planOfRead(workReadNext(r1, 'prog-a', { failed: 'down' }, T0 + 1), 'prog-a')).toEqual(plan);
+    expect(planOfRead(workReadNext(r1, 'prog-a', { answer: { ok: true, plan: {}, work: { unreadable: 'read-failed' } } }, T0 + 1), 'prog-a')).toEqual(plan);
+    // A good view whose plan part cannot be walked (no epics list, or an epic with no tickets list) keeps the view and no plan.
+    expect(planOfRead(workReadNext(r1, 'prog-a', { answer: { ok: true, plan: {}, work: other } }, T0 + 2), 'prog-a')).toBeNull();
+    const badEpic = { ...plan, epics: [{ key: 'e' }] };
+    expect(planOfRead(workReadNext(r1, 'prog-a', { answer: { ok: true, plan: badEpic, work: other } }, T0 + 2), 'prog-a')).toBeNull();
+    expect(planOfRead(workReadNext(r1, 'prog-a', { answer: { ok: true, plan: { ...plan, doneWhen: 'x' }, work: other } }, T0 + 2), 'prog-a')).toBeNull();
+    // An absent work (an older server) drops both.
+    expect(planOfRead(workReadNext(r1, 'prog-a', { answer: { ok: true, plan } }, T0 + 3), 'prog-a')).toBeNull();
   });
 
   it('an unreadable work keeps the last view and the time of the read that drew it', () => {

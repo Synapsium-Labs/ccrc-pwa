@@ -7,11 +7,13 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { apiErrorText } from '../lib/refusalWords';
-import { workCardOf, workReadNext, type WorkRead } from './workRead';
+import type { PlanView } from '../../../shared/plan';
+import { planOfRead, workCardOf, workReadNext, type WorkRead } from './workRead';
 import type { WorkCardAnswer } from './workMapWords';
 
-/** What the page draws: the card's answer and when its view was read, or null for no card (nothing read yet, or an older server). */
-export function useWorkRead(slug: string, key: string): { answer: WorkCardAnswer; readAt: number } | null {
+/** What the page draws: the card's answer, when its view was read and the plan part read beside it (the Work map tree joins the
+ *  two, desktop polish wave 234), or null for no work map (nothing read yet, or an older server). */
+export function useWorkRead(slug: string, key: string): { answer: WorkCardAnswer; readAt: number; plan: PlanView | null } | null {
   const [read, setRead] = useState<WorkRead | null>(null);
   useEffect(() => {
     let live = true;
@@ -21,5 +23,6 @@ export function useWorkRead(slug: string, key: string): { answer: WorkCardAnswer
     );
     return () => { live = false; };
   }, [slug, key]);
-  return workCardOf(read, slug);
+  const card = workCardOf(read, slug);
+  return card === null ? null : { ...card, plan: planOfRead(read, slug) };
 }
