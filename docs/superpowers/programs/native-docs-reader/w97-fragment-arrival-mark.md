@@ -16,7 +16,8 @@ Chrome over the production build.
 | Docs page and drawer, plain view (no worker), at an id the plain view has (a footnote) | scrolled there; nothing marked | the same scroll; the place is tinted with the accent tint, which fades out and is gone by itself at 1.9 s |
 | Plain view, a same-page link | scrolled; nothing marked | scrolled as before; the place it scrolls to is tinted; a second arrival replaces the tint and restarts it |
 | Session drawer, its Previous (back to an entry with a fragment) | the entry's fragment is handed again and scrolled to; nothing marked | the same scroll, and the place is marked as any arrival (ruled in fix round 1, review 4954 F2; pinned in jsdom on the screen's arrival path, not measured in the browser) |
-| Reader frame, a same-page reopening while reader mode's swap into the default layout loads | (no mark before the wave) | the frame the swap opens lands on the heading and flashes it at its own ready; the frame about to go is sent nothing (fix round 1, F1) |
+| Reader frame, a same-page reopening while reader mode's swap into the default layout loads | (no mark before the wave) | the frame the swap opens lands on the heading and flashes it at its own ready; the frame about to go is sent nothing (fix round 1, F1). If that swap is dropped or its texts fail to load, the frame opened in the live layout lands there and is flashed once at its ready (review 5001 A1) |
+| Reader frame, a frame replaced before its ready (a layout chosen while the first frame loads) | the new frame opened with no hash, so the stored place won | the new frame opens at the arrival the old frame was given (the heading for an anchor under one) and flashes it at its own ready; the old frame is sent nothing (fix round 1, F13; a row since review 5001) |
 | Any surface, a fragment that names nothing (CONTROL) | no scroll, nothing said | the same: nothing scrolled, marked or said |
 
 The moment, measured in the frame with 100 ms samples taken from the frame's `ready`: the library's `flash` class stood on
@@ -57,6 +58,17 @@ second, and the browser case reads it gone after the deadline.
   surface reached).
 - **The page's Back** restores its place and marks nothing, as ruled. The drawer's Previous is not a Back inside the frame: it
   re-arrives at the entry's fragment, and is marked as any arrival (accepted in fix round 1, F2).
+- **A Back inside a frame's load window (review 5001 A3, ruled: keep the order):** a Back asked after a frame opened at an arrival
+  but before that frame's ready is held for the ready, and the flash goes first, so the place being left can flash once before
+  Back moves away. Rare, and not measured in a browser (the review could not catch a Back inside the load window); carried on the
+  follow-up ticket. Pinned in jsdom on the real bridge as the flash, then the Back.
+- **A frame replaced after its ready, while its replacement loads (review 5001 A2):** the bridge sends nothing to a frame replaced
+  before its ready, but a frame still showing at its ready is flashed even when its replacement is already asked for. Measured
+  by the review on the real bridge with a fake library, for a layout chosen while the first frame loads into a layout whose texts
+  are not yet in, which load after the first frame's ready: `mount f0 hash=goal-one, ready f0, f0.goto(goal-one), f0.destroy,
+  mount f1 hash=null, ready f1`. The visible frame flashes the place, then the replacement opens with no hash, so the stored place
+  wins, which after a flashed arrival is that heading. With a riding reopening the same window gives two arrivals in quick
+  succession, each flashed on the frame showing at the time. Not measured in a browser.
 - **The bar hold between 600 and 700 px, on the page's frame (fix round 1, F8):** there the page frame draws its own bar (the
   compact query starts below 600 px) and the library's phone rule (`max-width: 700px`) hides it on scroll, so the 1.6 s hold of
   a flashed arrival shows. Measured by the review at 650 px over the tip's build: after a flashed arrival at `#goal-20`, a 400 px
@@ -76,14 +88,14 @@ The mark's rule declares its ink and its ground, so the gate measures `var(--ink
 rule itself, in every palette, at or above its floor ("measures every docs rule that sets a colour", the Docs chrome
 group). The same pair is the gate's existing row `.wi-act .wi-rec` (`var(--ink-primary) on var(--accent-tint)`, the Waiting
 on you band group). Measured at the tip: twelve rows, one a palette, from 6.71 (gruvbox dark) to 14.78 (github light), each
-over its floor of 4.5. A mutant that paints the mark's ink in its own ground reds the gate, every row at 1.00 (M24).
+over its floor of 4.5. A mutant that paints the mark's ink in its own ground reds the gate, every row at 1.00 (M30).
 
 The fade is a new `@keyframes`, and the gate keeps every one in its registry, `KEYFRAME_TROUGHS` in `pwa/design/audit.mjs`
 (outside the brief's bounds: the coordinator allowed the one row, 2026-12-04). The row is `docs.css docs-arrival-mark 1`. Its
 figure is the gate's own reading, not a chosen one: `keyframeTroughs()` (the gate's discovery, which takes the lowest opacity
 any stop sets) answered `{"file":"docs.css","name":"docs-arrival-mark","min":1}` for the sheet, because the stops fade the
 ground and set no opacity, and the gate's failure before the row named that key. Under reduced motion the animation is off
-and the tint stands until the mark is taken off. Deleting the row reds the gate (M25).
+and the tint stands until the mark is taken off. Deleting the row reds the gate (M31).
 
 ## The spec
 
@@ -93,7 +105,8 @@ in fix round 1 to say what the code does:
   a lone anchor waits for the library follow-up (F5);
 - one clause in the bridge's `goto` row, which said the console sends `goto` only on Back and Forward. The arrival's flash is a
   third sender: once, at the ready of the frame opened at an arrival that marks (a direct load, a link from another page, the
-  drawer's Previous, a same-page reopening), never for a lone anchor, and never to a frame about to go (F10).
+  drawer's Previous, a same-page reopening), never for a lone anchor, and never to a frame replaced before its ready; a frame
+  still showing at its ready is flashed even when its replacement is already asked for (F10; review 5001 A2).
 
 ## Counts
 
@@ -103,6 +116,11 @@ Fix round 1, on the fix's code, each file alone through the test slice:
   scans 199, the md parts 47, the reduced-motion pin 7 and the contrast gate 386, all passed. The compile check is green.
 - Chrome: the wave's browser file 19 passed (19), over a fresh build.
 - Mutation rows: 32, every one measured red on the fix's code (the plan's §6).
+
+Fix round 2 (review 5001), each file alone through the test slice: the frame's arrival on the real bridge 12 passed (12), with
+two new cases (the grammar's hand-off, G1; the swap that does not mount, A1); Chrome, the wave's browser file 19 passed (19), with
+the frame helper that locates a replaced frame again, over a fresh build. Rows M20 to M28 were measured again on the 12-case file,
+and M33 to M35 are new: 35 rows, every one red.
 
 The first build's counts were 21, 10 and 6 jsdom cases, 19 in Chrome and 29 mutation rows.
 - The first run on the pull request was red in one place: the browser leg's own guard, which reads every browser file as
@@ -121,5 +139,7 @@ has anyway.
 
 Since fix round 1 the bridge asks that decision, not the frame body: it holds the rendered document and is the one file that
 imports the library, so it can hand the decision the library's own fragment grammar (F7). Every frame the bridge opens is
-opened at an arrival, and the arrival's flash is sent at that frame's own `ready`, so it cannot reach a frame that is about to
-go (F1) or be dropped by a remount or a held command before `ready` (F13). One mechanism: the separate flash door is gone.
+opened at an arrival, and the arrival's flash is sent at that frame's own `ready`, so it never reaches a frame replaced before its
+`ready` (F1) and is not dropped by a remount or a held command before `ready` (F13). One mechanism: the separate flash door is
+gone. A frame still showing at its `ready` is flashed even when its replacement is already asked for (review 5001 A2, in the
+limits).

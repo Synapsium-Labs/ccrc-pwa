@@ -59,8 +59,9 @@ Findings:
 
 ## 2. The element that takes the mark (brief question 3)
 
-The decision is one pure function, `fragmentMarkTarget`, over a document root and the fragment, using `DocLink`'s
-`fragmentTarget` id rule (ids compared as strings, the fragment as written or decoded once; never a selector):
+*As first planned (the build differs; see "As built" below):* the decision is one pure function, `fragmentMarkTarget`,
+over a document root and the fragment, using `DocLink`'s `fragmentTarget` id rule (ids compared as strings, the fragment
+as written or decoded once; never a selector):
 - the named element is an anchor (`span.doc-anchor`, empty) whose previous element sibling is `h1`…`h6`: **that heading**
   (the coordinator's ruling; F4 holds it in the rendered html);
 - an anchor with no heading directly before it: **its own block**. Measured: the library emits a line-start anchor as a
@@ -79,9 +80,9 @@ after it waits for the library follow-up, which can draw it in the frame.
 
 ## 3. The reader frame: what the host can and cannot do (brief question 2); RULING ASKED
 
-Without a library change the host can mark a heading in the frame: at the frame's first `ready` that spends a handed
-fragment (and at a same-page reopening's `ready`), call `mount.goto(id)` with `fragmentMarkTarget`'s answer over
-`result.html`. What each case then does:
+*As first planned (the ruling chose option A, built as T3 says):* without a library change the host can mark a heading
+in the frame: at the frame's first `ready` that spends a handed fragment (and at a same-page reopening's `ready`), call
+`mount.goto(id)` with `fragmentMarkTarget`'s answer over `result.html`. What each case then does:
 
 | Case | Host only (`goto` at ready) | Cost |
 |---|---|---|
@@ -133,7 +134,10 @@ Recommendation: **A now**, and C filed as a follow-up for the reduced-motion gap
 ## 5. Tasks (after the rulings)
 
 - [x] T1 `fragmentMark.ts` red first: jsdom cases for each arm of §2 (heading after anchor, anchor alone per the ruling,
-  plain id, decoded id, unknown id CONTROL, empty fragment), and `frameMarkId` over the library's real `render` html.
+  plain id, decoded id, unknown id CONTROL, empty fragment), and `frameMarkId` over the library's real `render` html. As built
+  after fix round 1 (F5, F7, F12; review 5001 A5): `fragmentMark.ts` holds `fragmentTarget` (the element carrying the id itself,
+  matched as written or decoded once), `decodedOnce` (the one decoder) and `frameArrival(html, id, inGrammar)` (the frame's
+  opening and flash); there is no `frameMarkId`, and the anchor arms and their cases are gone (§2's as-built paragraph).
 - [x] T2 plain view act: `useArrivalMark` + `useFragmentScroll` + `DocLink`, jsdom red first with fake timers: shown on
   direct load, cross-doc link, same-page click; gone at 1900 ms; a second arrival replaces; unmount clears; the unknown
   fragment CONTROL marks nothing; focus and scroll calls unchanged.
@@ -174,6 +178,10 @@ rows of the first build were replaced, since the anchor arms they guarded are go
 (7), the contrast gate `pwa/test/contrast.test.ts` (386), and B, the wave's browser file, filtered to the one case. M19 edits
 `pwa/src/screens/DocsScreen.tsx`, which this wave does not change: a local mutant only, restored from git at once.
 
+Fix round 2 (review 5001) added two cases to F, which now has 12. Rows M20 to M28 were measured again on the 12-case file, with
+the same edits (commit `578588ee1f`, whose source differs from round 1's only in the bridge's header comment), and their counts
+below are that run's. M33 to M35 are new; each was measured on the same file and restored from git.
+
 | # | Guard | Mutant | Run | Measured |
 |---|---|---|---|---|
 | M1 | a percent-encoded fragment finds its decoded id (the plain view) | the decoded comparison deleted | P | red: 1 failed, 16 passed |
@@ -182,7 +190,7 @@ rows of the first build were replaced, since the anchor arms they guarded are go
 | M4 | the frame opens at an anchor's heading (D-9348) | the opening stays the anchor | P | red: 4 failed, 13 passed |
 | M5 | an element named by its own id is flashed | no flash for it | P | red: 3 failed, 14 passed |
 | M6 | a lone anchor flashes nothing in the frame | the anchor's own id flashed | P | red: 1 failed, 16 passed |
-| M7 | a heading id outside the fragment grammar is not taken (F7) | the grammar check on the heading deleted | P | red: 1 failed, 16 passed |
+| M7 | a heading id outside the fragment grammar is not taken (F7) | the grammar check on the heading replaced, exactly: `inGrammar(headingId)` becomes `headingId !== ''` (replaced by `true` it also reds the `## ???` empty-slug case: 2 failed, 15 passed; review 5001 A6) | P | red: 1 failed, 16 passed |
 | M8 | an element id outside the grammar is not flashed | the grammar check on the element deleted | P | red: 2 failed, 15 passed |
 | M9 | a heading and its anchor are one line apart in the library's html | the whitespace between them not skipped | P | red: 4 failed, 13 passed |
 | M10 | the span is the library's `FLASH_MS` | 3800 | P | red: 1 failed, 16 passed |
@@ -195,19 +203,22 @@ rows of the first build were replaced, since the anchor arms they guarded are go
 | M17 | a same-page link marks | `scrollToFragment`'s mark call deleted | L | red: 3 failed, 5 passed |
 | M18 | a second arrival at the marked place restarts the fade (F11) | the layout read between the removal and the new mark deleted | L | red: 1 failed, 7 passed |
 | M19 | the drawer's Previous re-arrives, and so is marked (F2) | the screen's arrival-count effect never honours the fragment | L | red: 1 failed, 7 passed |
-| M20 | a frame's arrival is flashed at its `ready` | the ready's flash deleted | F | red: 7 failed, 3 passed |
-| M21 | the first frame opens at the arrival's hash | the input's document mounted as it came | F | red: 4 failed, 6 passed |
-| M22 | the flash is held until the frame's `ready` (F3) | sent at the mount, before `ready` | F | red: 4 failed, 6 passed |
-| M23 | a riding anchor's flash goes to the frame the swap opens, never to the frame about to go (F1) | the first build's path: the flash sent to the live frame, the anchor riding without it | F | red: 1 failed, 9 passed (the old frame's goto called once: the review's probe) |
-| M24 | a frame replaced before its `ready` hands its arrival on (F13) | the replacement opens with no arrival of its own | F | red: 1 failed, 9 passed |
-| M25 | the flash comes before a command held for the same `ready` | the held command first | F | red: 1 failed, 9 passed |
-| M26 | an arrival is spent at its frame's `ready` (a later remount opens with no hash) | not spent | F | red: 1 failed, 9 passed |
-| M27 | a same-page reopening opens at the anchor's arrival | it opens at the id, with no flash | F | red: 1 failed, 9 passed |
-| M28 | a mount with no `onPlace` (the reader lab) sends no `goto` | the `onPlace` check deleted | F | red: 1 failed, 9 passed |
+| M20 | a frame's arrival is flashed at its `ready` | the ready's flash deleted | F | red: 8 failed, 4 passed |
+| M21 | the first frame opens at the arrival's hash | the input's document mounted as it came | F | red: 4 failed, 8 passed |
+| M22 | the flash is held until the frame's `ready` (F3) | sent at the FIRST mount only, before `ready`, exactly: after the first mount's `startReading(frame);` the line `if (unreached.flash !== null && onPlace !== undefined) { frame.goto(unreached.flash); unreached = { ...unreached, flash: null }; }` (every mount sending at once gives more reds; review 5001 A6) | F | red: 4 failed, 8 passed |
+| M23 | a riding anchor's flash goes to the frame the swap opens, never to the frame about to go (F1) | the first build's path: the flash sent to the live frame, the anchor riding without it | F | red: 2 failed, 10 passed (the old frame's goto called once: the review's probe; the second red is fix round 2's swap that does not mount) |
+| M24 | a frame replaced before its `ready` hands its arrival on (F13) | the replacement opens with no arrival of its own | F | red: 1 failed, 11 passed |
+| M25 | the flash comes before a command held for the same `ready` | the held command first | F | red: 1 failed, 11 passed |
+| M26 | an arrival is spent at its frame's `ready` (a later remount opens with no hash) | not spent | F | red: 1 failed, 11 passed |
+| M27 | a same-page reopening opens at the anchor's arrival | it opens at the id, with no flash | F | red: 1 failed, 11 passed |
+| M28 | a mount with no `onPlace` (the reader lab) sends no `goto` | the `onPlace` check deleted | F | red: 1 failed, 11 passed |
 | M29 | under reduced motion the mark does not fade | the reduced-motion rule deleted | reduced-motion pin | red: 1 failed, 6 passed (7 passed unmutated) |
 | M30 | the contrast gate measures the mark's own pair | the ink painted in the ground's own colour | gate | red: 5 failed, 381 passed |
 | M31 | the fade is a row in the gate's keyframe registry (`KEYFRAME_TROUGHS`, `pwa/design/audit.mjs`) | the row deleted | gate | red: 5 failed, 381 passed |
 | M32 | print never draws the mark | the mark rule's block for all media, not screen only | B | red: 1 failed, 18 skipped (print read the tint, `rgb(223, 242, 229)`); the file unmutated: 19 passed |
+| M33 | the bridge hands the arrival the library's own grammar (review 5001 G1) | in `arrivalAt`, `(id) => frameLibrary.isFragmentId(id)` becomes `(_id) => true` | F | red: 1 failed, 11 passed (the long-heading case: the frame opened at the 416-character slug) |
+| M34 | a riding anchor whose swap does not mount is flashed at the ready of the frame opened in the live layout (review 5001 A1) | in `keepFrame`, `mountAgain(anchor)` becomes `mountAgain({ hash: anchor.hash, flash: null })` | F | red: 1 failed, 11 passed (the swap-not-mounting case, at its dropped arm) |
+| M35 | the same, on the arm where the texts fail to load | in the load's rejection handler, before `keepFrame()`, the line `if (pendingAnchor !== null) pendingAnchor = { hash: pendingAnchor.hash, flash: null };` | F | red: 1 failed, 11 passed (the same case, at its failed-texts arm: no `goto(goal-one)`) |
 
 Before the registry row the gate was red on the unregistered keyframe, and on a print override's transparent ground until the
 rule became screen-only (T4).
@@ -222,13 +233,29 @@ rule became screen-only (T4).
 | F4, F9 | the browser file's Back and reduced-motion cases | an upper bound, `< 120`, beside the lower |
 | F5 | `fragmentMark.ts` (the anchor arms, `arrivalMarkOf`, `fragmentMarkTarget` and their cases and rows dropped); §2; the spec's Fragment grammar row | the element carrying the id itself stays; a lone anchor marking the block after it waits for the library follow-up |
 | F6 | §6 | every row re-measured on the fix's code |
-| F7 | `frameArrival` takes the library's grammar from the bridge; P's 61-word heading case; M7, M8 | a heading id outside the grammar is not taken: the anchor opens, as before, and nothing flashes |
+| F7 | `frameArrival` takes the library's grammar from the bridge; P's 61-word heading case; F's case "an anchor under a heading whose id is outside the library's grammar opens at the anchor and sends no goto" (the bridge's hand-off, review 5001 G1); M7, M8, M33 | a heading id outside the grammar is not taken: the anchor opens, as before, and nothing flashes |
 | F8 | the task note's limits | the bar hold between 600 and 700 px, carried by the library follow-up |
 | F10 | the spec's `goto` row; T6 | says a lone anchor is not flashed, names the reopening and the drawer's Previous, and cites the plan beside D-9348 |
 | F11 | §4's three departures; M15, M18 | |
 | F12 | `fragmentTarget` decodes through `decodedOnce`; `DocLink.tsx`'s re-export removed; `mdParts.ts`'s citation now `fragmentMark.ts#fragmentTarget` | one decoder, one home |
 | F14 | P's span case; M11; the task note | `docs.css`'s 1.9 s is tied to `FRAGMENT_MARK_MS`; the library's `FLASH_MS` is not exported, so its literal copy is carried |
 | §4's residue (the refuted item) | §4 | says what was built: no DOMParser, a screen-only rule, no print rule |
+
+## 8. Fix round 2 (review 5001): where each finding is answered
+
+Tests, one browser helper and documents; no change to shipped behaviour (the bridge's header comment only).
+
+| Finding | Answered in | How |
+|---|---|---|
+| G1 | F's long-heading case on the real bridge; M33; §7's F7 row | an anchor under a 61-word heading opens at the anchor and no `goto` is sent; red when the bridge hands the arrival a grammar that is always true |
+| A1 | F's case "a riding anchor whose swap does not mount…", which holds both arms of `keepFrame` (the swap dropped by a request for the live layout, then the texts failing to load), one rig each; M34, M35 | the frame opened in the live layout lands at the heading and is flashed once at its ready; the frame that went is sent nothing |
+| A2 | the task note (the carrier sentence, the spec section, a limit with the review's measured sequence); the spec's `goto` row; the bridge's header | "a frame replaced before its ready is sent nothing; a frame still showing at its ready is flashed even when its replacement is already asked for" |
+| A3 | the task note's limits | ruled: the order stays (the flash, then a Back held for the same ready); the window is a limit, not measured in a browser, carried on the follow-up ticket |
+| A4 | the task note's contrast-gate section | the citations are M30 and M31 |
+| A5 | T1's as-built line; "as first planned" markers in §2 and §3 | |
+| A6 | §6 rows M7 and M22 | each states the mutant's exact edit |
+| Refuted, as text | the task note's table (a row for a frame replaced before its ready); the reader-mode design of 2026-11-20 (its "no opening hash" sentence, a dated clause; the file was unclaimed, claimed for this round) | |
+| The browser helper | `readerFrame` in the wave's browser file | it locates the frame again when the one it found is replaced (no content yet, or detached while waited on), until a frame's document shows, within the same 90 s |
 
 ## Deviations found
 
