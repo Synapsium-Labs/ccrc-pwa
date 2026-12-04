@@ -14,6 +14,7 @@ import { PROGRAMME_MIGRATION_RULES, PROGRAMME_STORE_REFUSALS, isProgrammeDoorWor
 import { MAIL_REJECT_CODES, RUN_REFUSE_CODES, ASK_REFUSE_CODES, isRunRefuseCode, isLifecycleGapReason, isClaimRefuseCode, isSessionLifecycle, isReclaimRefuseCode, isAskRefuseCode, isRunRouteRefuseCode, isSetAccountPoolsRefuseCode, isUpdateStoreRefuseCode, isCollectLaneRefusal, isTestboxAdminRouteRefusal } from '../../shared/api.js';
 import { isPlanKebab } from '../../shared/plan.js';
 import { isDocCommentWord } from '../../shared/docComments.js';
+import { isResearchWord } from '../../shared/research.js';
 import { isLinkingRefusal } from '../../shared/linking.js';
 import { isLinearActionVerb } from '../../shared/ledgers.js';
 import { buildServer } from '../src/server.js';
@@ -1492,6 +1493,10 @@ describe('the rejection table is total, in both directions', () => {
         // `docCommentsRoutes.ts` name comments' own refusal words as literals; each rides a route's `error` with its one
         // status. Admitted through L0's guard, derived from `DOC_COMMENT_REFUSALS`, never NOT_CODES.
         || isDocCommentWord(tok)
+        // THE RESEARCH DECIDERS (Overlord W2r PR 2, C91 to C93): `coord/researchFetchTarget.ts`, `researchQuestion.ts` and
+        // `researchRecord.ts` name their verdicts' reasons and the doors' one words as literals, for the research log. None is
+        // a mail or run code. Admitted through L0's guard, derived from `shared/research.ts`'s declared lists, never NOT_CODES.
+        || isResearchWord(tok)
         // THE START LANE AND THE START CONSENT (auto-start PR 1, §3.2.1): `coord/overlordAutoStart.ts` names its verdict's own
         // kinds (`'not-ticked'`, `'mark-spent'`) and `coord/overlordConsent.ts` its door's act (`'try-again'`) as literals. Each
         // picks a step, never a `refused` or `reject.code`. Admitted through each module's guard, derived from its map, never
