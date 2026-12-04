@@ -34,7 +34,8 @@
 // its adapters are exactly what they were before layouts. `remount` mounts the same rendered document again in another layout (the
 // Layout row's choice, and reader mode's entry and exit): the new layout's assets load first (the old frame stays meanwhile, and the
 // texts a layout loaded once are kept, so a return to it swaps at once), then the old frame is destroyed and the new one mounted with
-// no opening hash, so the stored reading place wins, and sent the reading in force before its `ready`. Texts that do not load keep
+// no opening hash, so the stored reading place wins (unless the old frame had not reached its `ready`: then the new one opens where
+// that one was going, its arrival with it), and sent the reading in force before its `ready`. Texts that do not load keep
 // the frame that was showing (never a fallback: a frame stands), a reading set while they load rides the swap, and an `openAt` drops
 // the request: the anchor wins. The one exception is reader mode's own entry into `default` (`readerAnchorRidesSwap`): an `openAt`
 // while that swap loads keeps it, and the anchor rides it, so the frame the anchor opens is the default one. A request for the layout
@@ -53,6 +54,13 @@
 // The storage port handed to the library is wrapped (`layoutKeepingPort`): the frame writes its whole prefs snapshot back on any
 // prefs change, so every write of the prefs key keeps the `layout` stored at that moment (`policy.ts#withStoredLayoutKept`), and the
 // device's layout has one writer, `layoutPref.ts` (I-3).
+//
+// The arrival (wave 97, D-9348): every frame is opened at an ARRIVAL, the opening hash the input's `document.initialHash` or an
+// `openAt` names, decided over the rendered html by `fragmentMark.ts#frameArrival` with the library's own grammar: an anchor under a
+// heading opens at the heading, and the place it opens at is flashed, by the frame's `goto(id)` with no `from`, at THAT frame's
+// `ready`, before any held command. The flash travels with the opening it belongs to, never by itself: an anchor riding reader mode's
+// swap carries it to the frame the swap opens (the old frame is sent nothing), and a frame replaced before its `ready` hands its
+// opening, flash included, to the frame that replaces it. A frame that opens with no hash flashes nothing.
 //
 // `mountReader` remounts for `openAt` (a link to this very page, spelled with its file name): the old frame is
 // destroyed and the same document is mounted again at the anchor, through the same mount function and adapters. The
@@ -81,6 +89,7 @@ import {
   type ReaderMountProfile, type ReaderReading, type ReaderAct, type ReaderItemWords,
 } from './policy';
 import { readerAnchorRidesSwap } from './readerMode';
+import { frameArrival, NO_ARRIVAL, type FrameArrival } from '../fragmentMark';
 import { loadMermaidAsset, loadReaderAssets, loadReaderFonts } from './assets';
 import { readHostAppearance } from './hostAppearance';
 import { readerAppearanceSupported } from './appearance';
@@ -184,11 +193,12 @@ export interface ReaderMount {
    *  and does nothing before `ready`). Call it from a tap's own handler. Absent: this mount has no frame to command (the
    *  assets did not load). */
   command?(name: ReaderCommand): void;
-  /** Opens the same document again at the anchor `id` (without `#`), for a link to this very page spelled with its file
-   *  name (completion plan Task 13): a new mount of the same document with `initialHash: id`, so no body is read again, in the layout
-   *  the live frame carries. A layout swap still loading is dropped (the anchor wins), except reader mode's own swap into `default`
-   *  (`readerAnchorRidesSwap`, I-4b): that one is kept, and the anchor is the opening hash of the frame it mounts. Does nothing after
-   *  `destroy`. Absent: this mount has no frame (the assets did not load). */
+  /** Opens the same document again at the anchor `id` (without `#`, decoded once), for a link to this very page spelled with its
+   *  file name (completion plan Task 13): a new mount of the same document opened at `id`'s arrival (an anchor under a heading at the
+   *  heading, wave 97), so no body is read again, in the layout the live frame carries, flashed at the new frame's `ready`. A layout
+   *  swap still loading is dropped (the anchor wins), except reader mode's own swap into `default` (`readerAnchorRidesSwap`, I-4b):
+   *  that one is kept, and the arrival, flash included, opens the frame it mounts. Does nothing after `destroy`. Absent: this mount
+   *  has no frame (the assets did not load). */
   openAt?(id: string): void;
   /** Closes the frame's full-screen figure, if one is open (a Back that pops its place), through the live frame's
    *  `closeOverlay()`. Does nothing after `destroy`, on a mount made without `onPlace` (the library throws for a host with
@@ -200,11 +210,6 @@ export interface ReaderMount {
   /** Takes the frame to the top of the document, as Back from a jump whose reader was at the top (no `from`): `goto(id,
    *  TOP_TOKEN)`. Does nothing, as `goto` does nothing. */
   gotoTop?(id: string): void;
-  /** Flashes the place `id` an arrival opened the frame at (wave 97, D-9348), through the live frame's `goto(id)` with no `from`:
-   *  the library's own jump to it, where the frame already stands, and its flash, with no focus and no `onHash`, so no history
-   *  entry. Held until the frame's `ready` as `goto` is (so it is called after `openAt`, which drops a held command). An id outside
-   *  the library's fragment grammar is dropped, as the frame would refuse it. Does nothing, as `goto` does nothing. */
-  flash?(id: string): void;
   /** Asks the live frame for a print run of its drawn figures (X2 P5.5), which come back through the input's `onPrintFigure`, and
    *  answers whether it asked. `false`, asking nothing: after `destroy`, before the live frame's `ready`, on a mount made without
    *  `onPrintFigure` or for the reader lab, and for a document the Mermaid gate keeps the diagram engine out of (no scan, no fence,
@@ -411,6 +416,13 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
   let mountGen = 0;
   let isReady = false;
   let held: Held | null = null;
+  /** The live frame's arrival (wave 97) while its `ready` has not come, `null` once it has: its `ready` flashes it, and a frame
+   *  mounted in its place before then without an arrival of its own opens at it instead (so the flash goes with the opening). Not the
+   *  `held` slot: a held command never replaces it, and a mount never drops it. */
+  let unreached: FrameArrival | null = null;
+  /** The arrival the frame opens at for the hash `hash` (`null`: none): the rendered html read with the library's own grammar. */
+  const arrivalAt = (hash: string | null): FrameArrival =>
+    (hash === null ? NO_ARRIVAL : frameArrival(document.result.html, hash, (id) => frameLibrary.isFragmentId(id)));
   // The adapters one library mount is handed, for the `features` and the comparison base the policy decided for it.
   const adaptersFor = (features: ReaderFeatures | null, changesBaseNow: string | null): HostAdapters => ({
     assets,
@@ -470,12 +482,16 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
       console.warn(`ccrc-reader: the frame refused ${h.what}`, e);
     }
   };
-  /** The adapter for frame number `gen`'s `ready`: it releases the held command, then tells the input. */
+  /** The adapter for frame number `gen`'s `ready`: it flashes the place the frame opened at (wave 97; the library's `goto(id)` with no
+   *  `from`, only on a mount with `onPlace`, as every `goto`), then releases the held command, then tells the input. */
   const readyOf = (gen: number) => (): void => {
     if (gen === mountGen) {
       isReady = true;
+      const flash = unreached === null || onPlace === undefined ? null : unreached.flash;
+      unreached = null;
       const h = held;
       held = null;
+      if (flash !== null && !destroyed) deliver({ what: 'goto', run: (f) => f.goto(flash) });
       if (h !== null && !destroyed) deliver(h);
     }
     input.onReady();
@@ -510,17 +526,22 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
     if (reading !== 'off') sendReading(f, reading);
   };
   mountGen += 1;
-  let frame = mountFrame(el, { document, adapters: adaptersNow() });
+  // The first frame opens at the input's hash read as an arrival: the input's document as it came when that changes nothing.
+  const firstHash = document.initialHash ?? null;
+  unreached = arrivalAt(firstHash);
+  let frame = mountFrame(el, {
+    document: unreached.hash === firstHash ? document : { ...document, initialHash: unreached.hash }, adapters: adaptersNow(),
+  });
   startReading(frame);
   /** The remount request in force: each `remount` takes the next number, and a load that settles under an older one changes nothing. */
   let remountGen = 0;
   /** The layout whose texts a remount is loading, `null` for none: while it stands, a reading set is recorded and not sent to the old
    *  frame (it rides the swap), and an `openAt` drops the request (unless the anchor rides it, below). */
   let pendingLayout: ReaderLayout | null = null;
-  /** The anchor an `openAt` left to ride the swap into `default` that is loading (`readerAnchorRidesSwap`), `null` for none: the swap
-   *  that mounts takes it as its opening hash; a request that drops the swap, or a swap that fails, opens it in the live layout. It
-   *  outlives a request that is replaced by a later one (the anchor wins), and ends the moment a frame is opened at it. */
-  let pendingAnchor: string | null = null;
+  /** The arrival an `openAt` left to ride the swap into `default` that is loading (`readerAnchorRidesSwap`), `null` for none: the swap
+   *  that mounts opens at it and flashes it at its `ready`; a request that drops the swap, or a swap that fails, opens it in the live
+   *  layout. It outlives a request that is replaced by a later one (the anchor wins), and ends the moment a frame is opened at it. */
+  let pendingAnchor: FrameArrival | null = null;
   /** Takes `base` as `want`'s texts (and `want` as the live layout): the layout's own texts, with the faces and the Mermaid text this
    *  mount already holds, neither of which depends on the layout. */
   const useLayoutTexts = (want: ReaderLayout, base: FrameAssets): void => {
@@ -532,22 +553,26 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
     };
     layout = want;
   };
-  /** Replaces the live frame with a new one in the layout now live, opened at the anchor `hash` (`null`: no opening hash, so the stored
-   *  place wins), sent the reading in force before its `ready`. Every library mount after the first goes through here. */
-  const mountAgain = (hash: string | null): void => {
+  /** Replaces the live frame with a new one in the layout now live, opened at `asked` and flashed there at its `ready` (wave 97), sent
+   *  the reading in force before its `ready`. `null` asks for no opening of its own: the new frame opens where the frame it replaces
+   *  was going when that one's `ready` has not come (`unreached`), else with no opening hash, so the stored place wins. Every library
+   *  mount after the first goes through here. */
+  const mountAgain = (asked: FrameArrival | null): void => {
+    const opening = asked ?? unreached ?? NO_ARRIVAL;
     frame.destroy();
     mountGen += 1;
     isReady = false;
     held = null;
-    const next = mountFrame(el, { document: { ...document, initialHash: hash }, adapters: adaptersNow() });
+    unreached = opening;
+    const next = mountFrame(el, { document: { ...document, initialHash: opening.hash }, adapters: adaptersNow() });
     frame = next;
     // The library runs host code while it mounts (a focus or insertion handler, a fallback): one that destroyed this
     // mount then reached the frame before it, so the new frame goes too.
     if (destroyed) next.destroy();
     else startReading(next);
   };
-  /** Swaps the live frame for a new one in `want`, with `base` its texts, at the anchor an `openAt` left riding it, if any (else no
-   *  opening hash: the stored place wins). */
+  /** Swaps the live frame for a new one in `want`, with `base` its texts, at the arrival an `openAt` left riding it, if any (else as
+   *  `mountAgain` opens with none of its own). */
   const swapLayout = (want: ReaderLayout, base: FrameAssets): void => {
     if (destroyed) return;
     useLayoutTexts(want, base);
@@ -627,7 +652,8 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
       if (readerAnchorRidesSwap({ reading, pending: pendingLayout })) {
         // Reader mode's own swap into default is loading (I-4b): the anchor rides it, and the frame it mounts opens there, in default,
         // where a frame opened now in the layout the mount carries would have to be replaced at once.
-        pendingAnchor = id;
+        // The old frame is sent nothing: the flash rides with the anchor to the frame that opens (wave 97).
+        pendingAnchor = arrivalAt(id);
         return;
       }
       // The anchor wins over a remount still loading: that request is dropped (a load that settles later changes nothing), and the
@@ -636,7 +662,7 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
       remountGen += 1;
       pendingLayout = null;
       pendingAnchor = null;
-      mountAgain(id);
+      mountAgain(arrivalAt(id));
     },
     setReading(mode) {
       if (destroyed) return;
@@ -671,10 +697,6 @@ export async function mountReader(el: HTMLElement, input: ReaderMountInput, deps
     },
     gotoTop(id) {
       send({ what: 'goto', run: (f) => f.goto(id, TOP_TOKEN) });
-    },
-    flash(id) {
-      if (!frameLibrary.isFragmentId(id)) return;
-      send({ what: 'goto', run: (f) => f.goto(id) });
     },
     printFigures() {
       if (destroyed || onPrintFigure === undefined || !isReady) return false;

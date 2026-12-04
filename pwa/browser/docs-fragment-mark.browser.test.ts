@@ -11,7 +11,8 @@
 //  - The plain view (a browser with no worker, a short document): the place is tinted with the accent tint and the tint goes by
 //    itself; under reduced motion it shows with no fade; print draws none; a same-page link marks the place it scrolls to.
 //  - Desk only: the stored reading place after the flash is the arrival's own (a load with no fragment returns there); reduced
-//    motion in the frame shows no mark (the known limit, D-9347); Previous to an arrival's place marks nothing; a same-page link
+//    motion in the frame shows no mark (the known limit, D-9347); the page's Back to an arrival's place marks nothing (the
+//    drawer's Previous re-arrives and marks, ruled in review 4954 F2, pinned in jsdom on the screen's arrival path); a same-page link
 //    inside the frame to an anchor flashes the anchor's empty span and leaves its heading above the window (a limit of this wave);
 //    a document above the render gate marks a heading in its part, and an anchor there opens the first part, as before.
 //
@@ -250,7 +251,8 @@ describe('the reader frame on the Docs page', () => {
     try {
       const frame = await readerFrame(app.page, '');
       const samples = await watch(frame, ['goal-20'], 400);
-      expect(samples[0]!.top['goal-20']!).toBeGreaterThanOrEqual(0);
+      expect(samples[0]!.top['goal-20']!, 'the heading is at the window\'s top, not above it').toBeGreaterThanOrEqual(0);
+      expect(samples[0]!.top['goal-20']!, 'the heading is at the window\'s top: the arrival landed').toBeLessThan(120);
       const ground = await frame.evaluate(() => getComputedStyle(document.getElementById('goal-20')!).backgroundColor);
       expect(ground, 'the library\'s sheet stops its flash, which is an animation only').toBe('rgba(0, 0, 0, 0)');
     } finally {
@@ -258,7 +260,7 @@ describe('the reader frame on the Docs page', () => {
     }
   }, 180_000);
 
-  it('Previous to an arrival\'s place restores it and marks nothing', async () => {
+  it('the page\'s Back to an arrival\'s place restores it and marks nothing', async () => {
     const app = await openPage(1280, SPEC, 'goal-20');
     try {
       const frame = await readerFrame(app.page, '');
@@ -267,7 +269,8 @@ describe('the reader frame on the Docs page', () => {
       await watch(frame, [], 2600);
       await app.page.goBack();
       const back = await watch(frame, ['goal-20'], 1200);
-      expect(back.at(-1)!.top['goal-20']!, 'the place is restored').toBeGreaterThanOrEqual(0);
+      expect(back.at(-1)!.top['goal-20']!, 'the place is restored, not above the window').toBeGreaterThanOrEqual(0);
+      expect(back.at(-1)!.top['goal-20']!, 'the place is restored: the heading is at the window\'s top').toBeLessThan(120);
       expect(back.flatMap((s) => s.flashed), 'nothing is marked on Previous').toEqual([]);
     } finally {
       await app.ctx.close();

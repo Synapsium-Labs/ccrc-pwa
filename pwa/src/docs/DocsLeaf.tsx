@@ -34,7 +34,7 @@ import { PdfLeaf, pdfOverInlineSentence } from './pdf/PdfLeaf';
 import { mockupAssetReader } from './mockup/load';
 import type { MockupContext } from './mockup/ports';
 import { ArrivalMarkContext, DocInLinkContext, DocLinkContext, type DocLinkContextValue } from './DocLink';
-import { ARRIVAL_MARK_ATTR, FRAGMENT_MARK_MS, fragmentMarkTarget, fragmentTarget } from './fragmentMark';
+import { ARRIVAL_MARK_ATTR, FRAGMENT_MARK_MS, fragmentTarget } from './fragmentMark';
 import { DOC_NOT_UTF8_NOTE, DocMarkdown, DocPlain, docMarkdownSource } from './DocMarkdown';
 import { DocsFailureView } from './DocsFailureView';
 import type { DetachedUrls } from './docsLinks';
@@ -69,10 +69,11 @@ function notOkOf(file: Extract<FileSlot, { s: 'failed' | 'auth' | 'unreachable' 
   }
 }
 
-/** The plain view's one arrival mark (wave 97, plan §4): the element `fragmentMarkTarget` names takes the fixed attribute
- *  `ARRIVAL_MARK_ATTR` (styled in `docs.css`) for `FRAGMENT_MARK_MS`. A second arrival replaces the mark, a fragment that names
- *  nothing changes nothing, and the deadline is the hook's: cleared with the mark when the leaf unmounts. It moves no focus and
- *  no scroll, and writes no history. */
+/** The plain view's one arrival mark (wave 97, plan §4): the element `fragmentTarget` names takes the fixed attribute
+ *  `ARRIVAL_MARK_ATTR` (styled in `docs.css`) for `FRAGMENT_MARK_MS`. A second arrival replaces the mark, and a fragment that names
+ *  nothing changes nothing, a standing mark included (decided here: the element rule has nothing to name). The deadline's handle
+ *  is held on a ref, armed by the arrival and cleared with the mark by the next arrival and when the leaf unmounts; a new body
+ *  under the same leaf leaves a standing mark to its deadline. It moves no focus and no scroll, and writes no history. */
 function useArrivalMark(): (root: ParentNode, fragment: string) => void {
   const held = useRef<{ readonly el: Element; readonly timer: ReturnType<typeof setTimeout> } | null>(null);
   const clear = useCallback(() => {
@@ -84,7 +85,7 @@ function useArrivalMark(): (root: ParentNode, fragment: string) => void {
   }, []);
   useEffect(() => clear, [clear]);
   return useCallback((root: ParentNode, fragment: string) => {
-    const el = fragmentMarkTarget(root, fragment);
+    const el = fragmentTarget(root, fragment);
     if (el === null) return;
     clear();
     // Read the layout once between the removal and the new mark, so a mark on the same element starts its fade again.

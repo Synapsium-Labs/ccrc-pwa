@@ -9,7 +9,9 @@ import { ARRIVAL_MARK_ATTR, FRAGMENT_MARK_MS } from '../src/docs/fragmentMark';
 import { pinFor, type DocsVisit } from '../src/docs/useDocsVisit';
 import { parseMarkdown } from '../src/lib/markdownParse';
 import type { MarkdownParser } from '../src/lib/markdownRunner';
-import { NO_RANGE_VISIT, entry, fileResponse, pageAt, treeOk, treeResponse } from './docsFixtures';
+import { DocsHostContext, type DocsHost } from '../src/docs/docsHost';
+import { DocsScreen } from '../src/screens/DocsScreen';
+import { NO_RANGE_VISIT, entry, fakeLoaders, fileResponse, okTree, pageAt, treeOk, treeResponse } from './docsFixtures';
 
 const parser: MarkdownParser = async (src) => parseMarkdown(src, 'docs');
 /** Two notes, and a same-page link to each. */
@@ -118,5 +120,54 @@ describe('a same-page fragment link', () => {
     expect(marked(container)).toEqual(['user-content-fn-1']);
     fireEvent.click(screen.getByRole('link', { name: 'to the second' }));
     expect(marked(container), 'nothing named: the standing mark stays').toEqual(['user-content-fn-1']);
+  });
+
+  it('an arrival at the place already marked takes the mark off, reads the layout once, then marks it again (the fade restarts)', async () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
+    const { container } = renderLeaf();
+    const first = await screen.findByRole('link', { name: 'to the first' });
+    fireEvent.click(first);
+    const note = container.querySelector(NOTE_1)!;
+    const seen: boolean[] = [];
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      if (this === note) seen.push(this.hasAttribute(ARRIVAL_MARK_ATTR));
+      return 0;
+    });
+    fireEvent.click(first);
+    expect(seen, 'one layout read of the place, while the mark is off').toEqual([false]);
+    expect(marked(container), 'and the mark is back on').toEqual(['user-content-fn-1']);
+  });
+});
+
+describe('the drawer\'s Previous (the screen\'s arrival count; review 4954 F2, ruled a mark)', () => {
+  it('re-arrives at the entry\'s fragment: the place is scrolled to and marked again, as any arrival is', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
+    let incoming: string | null = 'user-content-fn-1';
+    const host: DocsHost = {
+      here: () => '/docs/demo/specs/b.md', incomingFragment: () => incoming, follow: vi.fn(), back: vi.fn(), writeFragment: vi.fn(),
+      entryState: () => ({}), setEntryState: vi.fn(), onMove: () => () => {}, openVisit: () => { throw new Error('no frame here'); },
+    };
+    const r = fileResponse(DOC);
+    const f = fakeLoaders({
+      tree: okTree(treeOk({ entries: [entry('specs', 'b.md')] })),
+      file: { s: 'ok', value: { ...r, show: { ...r.show, path: 'b.md' } } },
+    });
+    const at = (arrival: number) => (
+      <DocsHostContext value={host}>
+        <DocsScreen surface="drawer" path="/docs/demo/specs/b.md" search="" loaders={f.loaders} parser={parser} reader={null} arrival={arrival} />
+      </DocsHostContext>
+    );
+    const { container, rerender } = render(at(0));
+    await waitFor(() => expect(marked(container), 'CONTROL: the drawer\'s first arrival marks').toEqual(['user-content-fn-1']));
+    act(() => { vi.advanceTimersByTime(FRAGMENT_MARK_MS + 10); });
+    expect(marked(container)).toEqual([]);
+    const scrolls = scroll.mock.calls.length;
+    incoming = 'user-content-fn-2';
+    rerender(at(1));
+    await waitFor(() => expect(marked(container), 'the Previous marks the place it steps back to').toEqual(['user-content-fn-2']));
+    expect(scroll.mock.calls.length, 'one scroll, as before the wave').toBe(scrolls + 1);
+    act(() => { vi.advanceTimersByTime(FRAGMENT_MARK_MS + 10); });
+    expect(marked(container), 'gone by itself at the deadline').toEqual([]);
   });
 });

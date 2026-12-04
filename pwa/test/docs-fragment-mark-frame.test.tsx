@@ -1,9 +1,11 @@
 // Wave 97 (run 4918): the reader frame's arrival at a fragment (plan 2026-12-04-docs-fragment-arrival-mark §3, option A,
-// D-9348). `ReaderFrame` decides over the html the library rendered, before it mounts: an anchor under a heading opens the frame
-// at the heading (one landing, never the anchor first), and the place it opened at is flashed through the mount's `flash`, which
-// the bridge holds until the frame's `ready`. The address keeps the fragment as written. Every case injects `render` and `mount`;
-// none reaches a worker, the library's host or a server. Placeholders only (`demo`).
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// D-9348). `ReaderFrame` hands the bridge the fragment decoded once, as before the wave; the bridge decides the arrival over the
+// html the library rendered, with the library's own grammar: an anchor under a heading opens the frame at the heading (one landing,
+// never the anchor first), and the place it opened at is flashed by the library's `goto(id)` at the `ready` of the frame that
+// opened there. The flash travels with the opening (review 4954 F1, F13): never sent to a frame that is about to go, never dropped
+// by a remount or a held command before `ready`. Every case injects the library's `mount`; none reaches a worker, the library's host
+// or a server. Placeholders only (`demo`).
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { render as renderMd } from '@synapsium-labs/pinax-lib/render';
@@ -12,6 +14,7 @@ import { DocsAssetContext, type DocsAssetContextValue } from '../src/docs/DocIma
 import type { DocLinkContextValue } from '../src/docs/DocLink';
 import { ReaderFrame, type ReaderDeps } from '../src/docs/ReaderFrame';
 import { mountReader, type ReaderMount, type ReaderMountInput } from '../src/docs/reader/bridge';
+import type { ReaderLayout } from '../src/docs/reader/policy';
 import type { DocFrame, HostAdapters, mountDocFrame } from '@synapsium-labs/pinax-lib/host';
 import type { RenderInput } from '@synapsium-labs/pinax-lib/frame';
 import { createFetchQueue } from '../src/docs/fetchQueue';
@@ -36,22 +39,173 @@ const LINK: Omit<DocLinkContextValue, 'urls'> = {
 /** Two goals, each a heading with a comment anchor under it, and a lone anchor before a paragraph. */
 const MD = '# Goals\n\n## Goal one\n<!-- id:g-1 -->\n\nOne.\n\n## Goal two\n<!-- id:g-2 -->\n\nTwo.\n\nIntro.\n\n<!-- id:lone -->\n\nAfter.\n';
 
-function rendered(md: string): ReaderRenderOutcome {
+function htmlOf(md: string): string {
   const r = renderMd(md, { highlight: false });
   if (r.outcome !== 'rendered') throw new Error(`fixture not rendered: ${r.outcome}`);
+  return r.html;
+}
+const HTML = htmlOf(MD);
+
+function rendered(md: string): ReaderRenderOutcome {
   return {
     kind: 'rendered',
-    result: { outcome: 'rendered', html: r.html, meta: { title: null, frontList: null, headings: [], figures: 0, mermaidKinds: [] } },
+    result: { outcome: 'rendered', html: htmlOf(md), meta: { title: null, frontList: null, headings: [], figures: 0, mermaidKinds: [] } },
     mermaid: { fences: 0, largestBytes: 0, totalBytes: 0, largestChars: 0, totalChars: 0 },
     images: [],
     imagesTruncated: false,
   };
 }
 
+/** One library frame as the bridge sees it: its `goto` (the flash is `goto(id)` with no `from`) and its `destroy`. */
+interface LibFrame {
+  readonly goto: Mock<(id: string, from?: string) => void>;
+  readonly destroy: Mock<() => void>;
+}
+
+const STUB_ASSETS = { guard: 'g', bootstrap: 'b', enhance: 'e', css: 'c' };
+
+/** The real `mountReader` over an injected library `mount`. The live layout's texts load at once; any other layout's are held
+ *  until `release`, so a swap can be caught while it loads. `ready(n)` is frame `n`'s own `ready`. */
+async function bridge(o: { hash?: string; onPlace?: boolean; layout?: ReaderLayout } = {}) {
+  const initial = o.layout ?? 'default';
+  const frames: LibFrame[] = [];
+  const opened: { document: RenderInput; adapters: HostAdapters }[] = [];
+  const mount = vi.fn((_el: HTMLElement, opts: { document: RenderInput; adapters: HostAdapters }) => {
+    opened.push(opts);
+    const f = {
+      goto: vi.fn(), destroy: vi.fn(), setReading: vi.fn(), setPrefs: vi.fn(), setAppearance: vi.fn(), update: vi.fn(), command: vi.fn(),
+      closeOverlay: vi.fn(), printFigures: vi.fn(),
+    };
+    frames.push(f);
+    return f as unknown as DocFrame;
+  });
+  const held = new Map<ReaderLayout, () => void>();
+  const el = document.createElement('div');
+  document.body.append(el);
+  const m = await mountReader(el, {
+    document: {
+      result: { outcome: 'rendered', html: HTML, meta: { title: 'T', frontList: null } },
+      ...(o.hash === undefined ? {} : { initialHash: o.hash }),
+    },
+    bytes: 100, docKey: 'demo:sec:a/b.md', title: 'b.md', prefs: { theme: 'auto' },
+    onLink: vi.fn(), onHash: vi.fn(), copy: vi.fn(), onReady: vi.fn(), onFallback: vi.fn(),
+    ...(o.onPlace === false ? {} : { onPlace: vi.fn() }),
+    ...(initial === 'default' ? {} : { layout: initial }),
+  }, {
+    mount: mount as unknown as typeof mountDocFrame, store: () => null, mermaid: () => Promise.resolve('M'), e17: 'does-not-hold',
+    assets: (layout) => (layout === initial
+      ? Promise.resolve(layout === 'default' ? STUB_ASSETS : { ...STUB_ASSETS, enhance: `e:${layout}`, layoutCss: `css:${layout}` })
+      : new Promise((resolve) => {
+        held.set(layout, () => resolve(layout === 'default' ? STUB_ASSETS : { ...STUB_ASSETS, enhance: `e:${layout}`, layoutCss: `css:${layout}` }));
+      })),
+  });
+  return {
+    m, frames,
+    /** Each frame's opening hash, in mount order (`null` for none). */
+    hashes: (): (string | null)[] => opened.map((x) => x.document.initialHash ?? null),
+    ready: (n: number): void => { opened[n]!.adapters.onReady!(); },
+    release: (l: ReaderLayout): void => { held.get(l)!(); },
+  };
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe('the bridge\'s arrival: where a frame opens and what it flashes (the real bridge)', () => {
+  it('an anchor under a heading opens the frame at the HEADING; the flash waits for that frame\'s ready (the hold)', async () => {
+    const b = await bridge({ hash: 'g-2' });
+    expect(b.hashes(), 'the frame lands on the heading, never on the anchor first').toEqual(['goal-two']);
+    expect(b.frames[0]!.goto, 'nothing is sent before ready: the library drops a command then').not.toHaveBeenCalled();
+    b.ready(0);
+    expect(b.frames[0]!.goto.mock.calls, 'the id alone, no `from`: the library flashes it').toEqual([['goal-two']]);
+  });
+
+  it('a heading id opens as written and is flashed; a lone anchor, a place that names nothing and no hash flash nothing', async () => {
+    const heading = await bridge({ hash: 'goal-one' });
+    heading.ready(0);
+    expect(heading.hashes()).toEqual(['goal-one']);
+    expect(heading.frames[0]!.goto.mock.calls).toEqual([['goal-one']]);
+    for (const hash of ['lone', 'no-such-place', undefined]) {
+      const b = await bridge(hash === undefined ? {} : { hash });
+      b.ready(0);
+      expect(b.hashes(), String(hash)).toEqual([hash ?? null]);
+      expect(b.frames[0]!.goto, String(hash)).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a mount with no `onPlace` (the reader lab) opens at the heading and sends no goto', async () => {
+    const b = await bridge({ hash: 'g-1', onPlace: false });
+    b.ready(0);
+    expect(b.hashes()).toEqual(['goal-one']);
+    expect(b.frames[0]!.goto).not.toHaveBeenCalled();
+  });
+
+  it('a Back held before ready does not replace the flash: the flash, then the Back', async () => {
+    const b = await bridge({ hash: 'g-2' });
+    b.m.goto!('goal-one', 'token');
+    expect(b.frames[0]!.goto).not.toHaveBeenCalled();
+    b.ready(0);
+    expect(b.frames[0]!.goto.mock.calls).toEqual([['goal-two'], ['goal-one', 'token']]);
+  });
+
+  it('a frame replaced before its ready hands its opening and its flash to the frame that replaces it', async () => {
+    // Review 4954 F13: a layout chosen while the first frame loads remounts before its ready.
+    const b = await bridge({ hash: 'g-2' });
+    b.m.remount!({ layout: 'review' });
+    b.release('review');
+    await vi.waitFor(() => { expect(b.frames).toHaveLength(2); });
+    expect(b.frames[0]!.destroy).toHaveBeenCalledTimes(1);
+    expect(b.hashes(), 'the new frame opens where the first was going').toEqual(['goal-two', 'goal-two']);
+    b.ready(0);
+    expect(b.frames[0]!.goto, 'the frame that went is sent nothing, even by its late ready').not.toHaveBeenCalled();
+    expect(b.frames[1]!.goto, 'nothing before the new frame\'s ready').not.toHaveBeenCalled();
+    b.ready(1);
+    expect(b.frames[1]!.goto.mock.calls).toEqual([['goal-two']]);
+    // CONTROL: a frame replaced after its ready hands nothing on: the next one opens with no hash, so the stored place wins.
+    b.m.remount!({ layout: 'default' });
+    await vi.waitFor(() => { expect(b.frames).toHaveLength(3); });
+    b.ready(2);
+    expect(b.hashes()[2]).toBeNull();
+    expect(b.frames[2]!.goto).not.toHaveBeenCalled();
+  });
+
+  it('a same-page reopening opens a new frame at the anchor\'s heading and flashes it at THAT frame\'s ready', async () => {
+    const b = await bridge();
+    b.ready(0);
+    b.m.openAt!('g-1');
+    expect(b.frames[0]!.destroy).toHaveBeenCalledTimes(1);
+    expect(b.frames[0]!.goto).not.toHaveBeenCalled();
+    expect(b.hashes()).toEqual([null, 'goal-one']);
+    expect(b.frames[1]!.goto).not.toHaveBeenCalled();
+    b.ready(1);
+    expect(b.frames[1]!.goto.mock.calls).toEqual([['goal-one']]);
+  });
+
+  it('a reopening that rides reader mode\'s swap into default: the old frame gets no command, the new frame flashes', async () => {
+    // Review 4954 F1, the behaviour lens's probe: {"oldFrameGoto":[["goal-two"]],"oldFrameDestroyed":1,
+    // "newFrameInitialHash":"goal-two","newFrameGoto":[]} before the fix; here the old frame's goto is empty and the new frame's is not.
+    const b = await bridge({ layout: 'review' });
+    b.ready(0);
+    b.m.remount!({ layout: 'default', reading: 'screens' });
+    b.m.openAt!('g-2');
+    expect(b.frames, 'the anchor rides the swap: nothing is mounted yet').toHaveLength(1);
+    expect(b.frames[0]!.goto, 'the frame about to go is sent nothing').not.toHaveBeenCalled();
+    b.release('default');
+    await vi.waitFor(() => { expect(b.frames).toHaveLength(2); });
+    expect(b.frames[0]!.destroy).toHaveBeenCalledTimes(1);
+    expect(b.frames[0]!.goto, 'the old frame never flashed').not.toHaveBeenCalled();
+    expect(b.hashes()[1], 'the swap opens at the heading').toBe('goal-two');
+    expect(b.frames[1]!.goto).not.toHaveBeenCalled();
+    b.ready(1);
+    expect(b.frames[1]!.goto.mock.calls, 'the new frame flashes at its own ready').toEqual([['goal-two']]);
+  });
+});
+
 interface Harness {
   readonly reader: ReaderDeps;
   readonly inputs: ReaderMountInput[];
-  readonly flash: ReturnType<typeof vi.fn<NonNullable<ReaderMount['flash']>>>;
   readonly openAt: ReturnType<typeof vi.fn<NonNullable<ReaderMount['openAt']>>>;
   readonly goto: ReturnType<typeof vi.fn<NonNullable<ReaderMount['goto']>>>;
   readonly focusIfAway: ReturnType<typeof vi.fn<NonNullable<ReaderMount['focusIfAway']>>>;
@@ -59,15 +213,13 @@ interface Harness {
   readonly parser: MarkdownParser;
 }
 
-function harness(md = MD, withFlash = true): Harness {
+function harness(md = MD): Harness {
   const inputs: ReaderMountInput[] = [];
-  const flash = vi.fn<NonNullable<ReaderMount['flash']>>();
   const openAt = vi.fn<NonNullable<ReaderMount['openAt']>>();
   const goto = vi.fn<NonNullable<ReaderMount['goto']>>();
   const focusIfAway = vi.fn<NonNullable<ReaderMount['focusIfAway']>>();
   const handle = {
     destroy: vi.fn(), setPrefs: vi.fn(), command: vi.fn(), openAt, goto, focusIfAway, seed: { hosted: false as const }, follow: vi.fn(),
-    ...(withFlash ? { flash } : {}),
   };
   const parser = vi.fn<MarkdownParser>(async (): Promise<ParseOutcome> => parseMarkdown('# Formatted', 'docs'));
   return {
@@ -76,7 +228,7 @@ function harness(md = MD, withFlash = true): Harness {
       mount: vi.fn<ReaderDeps['mount']>(async (_el, input) => { inputs.push(input); return handle as ReaderMount; }),
       images: vi.fn<ReaderDeps['images']>(async () => ({ urls: {}, drafts: 0, auth: 0 })),
     },
-    inputs, flash, openAt, goto, focusIfAway, consumed: vi.fn<() => void>(), parser,
+    inputs, openAt, goto, focusIfAway, consumed: vi.fn<() => void>(), parser,
   };
 }
 
@@ -101,132 +253,62 @@ async function settled(): Promise<void> {
   await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 }
 
-beforeEach(() => {
-  vi.mocked(navigate).mockClear();
-  vi.mocked(replaceFragment).mockClear();
-});
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-});
+describe('the body hands the bridge the fragment; the arrival is the bridge\'s', () => {
+  beforeEach(() => {
+    vi.mocked(navigate).mockClear();
+    vi.mocked(replaceFragment).mockClear();
+  });
 
-describe('the frame\'s arrival at a fragment (wave 97, D-9348)', () => {
-  it('an anchor under a heading opens the frame at the HEADING, and the heading is flashed once', async () => {
+  it('through the real bridge: the frame opens at the anchor\'s heading and flashes it at its ready, moving nothing else', async () => {
+    const h = harness();
+    const frames: LibFrame[] = [];
+    const opened: { document: RenderInput; adapters: HostAdapters }[] = [];
+    const lib = vi.fn((_el: HTMLElement, o: { document: RenderInput; adapters: HostAdapters }) => {
+      opened.push(o);
+      const f = { goto: vi.fn(), destroy: vi.fn(), setReading: vi.fn(), setPrefs: vi.fn(), setAppearance: vi.fn(), update: vi.fn(), command: vi.fn(), closeOverlay: vi.fn() };
+      frames.push(f);
+      return f as unknown as DocFrame;
+    });
+    const reader: ReaderDeps = {
+      ...h.reader,
+      mount: (el, input) => mountReader(el, input, {
+        mount: lib as unknown as typeof mountDocFrame, store: () => null, mermaid: () => Promise.resolve('M'), e17: 'does-not-hold',
+        assets: () => Promise.resolve(STUB_ASSETS),
+      }),
+    };
+    render(frame({ ...h, reader }, 'g-2'));
+    await waitFor(() => expect(opened).toHaveLength(1));
+    await settled();
+    expect(opened[0]!.document.initialHash).toBe('goal-two');
+    expect(frames[0]!.goto).not.toHaveBeenCalled();
+    act(() => { opened[0]!.adapters.onReady!(); });
+    expect(frames[0]!.goto.mock.calls).toEqual([['goal-two']]);
+    expect(h.consumed, 'the fragment is spent at the ready, as before').toHaveBeenCalledTimes(1);
+    expect(replaceFragment, 'the address keeps the fragment as written').not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('a direct arrival hands the fragment decoded once, and sends no goto and takes no focus of its own', async () => {
     const h = harness();
     render(frame(h, 'g-2'));
     const input = await ready(h);
     await settled();
-    expect(input.document.initialHash, 'the frame lands on the heading, never on the anchor first').toBe('goal-two');
-    expect(h.flash).toHaveBeenCalledTimes(1);
-    expect(h.flash).toHaveBeenCalledWith('goal-two');
-    act(() => { input.onReady(); });
-    expect(h.flash, 'the ready adds no second flash').toHaveBeenCalledTimes(1);
-    expect(h.consumed).toHaveBeenCalledTimes(1);
-  });
-
-  it('a heading id opens as written and is flashed', async () => {
-    const h = harness();
-    render(frame(h, 'goal-one'));
-    const input = await ready(h);
-    await settled();
-    expect(input.document.initialHash).toBe('goal-one');
-    expect(h.flash).toHaveBeenCalledWith('goal-one');
-  });
-
-  it('a lone anchor opens as before and flashes nothing (the frame flashes by id alone)', async () => {
-    const h = harness();
-    render(frame(h, 'lone'));
-    const input = await ready(h);
-    await settled();
-    expect(input.document.initialHash).toBe('lone');
-    expect(h.flash).not.toHaveBeenCalled();
-  });
-
-  it('CONTROL: a fragment that names nothing opens as before and flashes nothing', async () => {
-    const h = harness();
-    render(frame(h, 'no-such-place'));
-    const input = await ready(h);
-    await settled();
-    expect(input.document.initialHash).toBe('no-such-place');
-    expect(h.flash).not.toHaveBeenCalled();
-  });
-
-  it('no fragment: no opening hash and no flash', async () => {
-    const h = harness();
-    render(frame(h, null));
-    const input = await ready(h);
-    await settled();
-    expect(input.document.initialHash).toBeNull();
-    expect(h.flash).not.toHaveBeenCalled();
-  });
-
-  it('the arrival moves nothing else: no focus is taken, no place is gone to, the address is not written', async () => {
-    const h = harness();
-    render(frame(h, 'g-1'));
-    const input = await ready(h);
-    await settled();
+    expect(input.document.initialHash).toBe('g-2');
     act(() => { input.onReady(); });
     expect(h.goto).not.toHaveBeenCalled();
     expect(h.focusIfAway).not.toHaveBeenCalled();
-    expect(replaceFragment).not.toHaveBeenCalled();
-    expect(navigate).not.toHaveBeenCalled();
-  });
-
-  it('a mount with no flash (the reader lab, an older adapter) lands as before', async () => {
-    const h = harness(MD, false);
-    render(frame(h, 'g-1'));
-    const input = await ready(h);
-    await settled();
-    expect(input.document.initialHash).toBe('goal-one');
-    act(() => { input.onReady(); });
     expect(h.consumed).toHaveBeenCalledTimes(1);
   });
-});
 
-describe('a link to this very page spelled with its file name (the reopening)', () => {
-  it('reopens the frame at the anchor\'s heading and flashes it after openAt; the address keeps the link\'s own spelling', async () => {
+  it('a link to this very page spelled with its file name reopens at the fragment decoded once; the address keeps its spelling', async () => {
     const h = harness();
     render(frame(h, null));
     const input = await ready(h);
     await settled();
     act(() => { input.onLink({ kind: 'relative', path: 'a.md', fragment: 'g-2' }); });
-    expect(h.openAt).toHaveBeenCalledWith('goal-two');
-    expect(h.flash).toHaveBeenCalledWith('goal-two');
-    expect(h.openAt.mock.invocationCallOrder[0]!, 'the flash is asked after openAt, which drops a held command')
-      .toBeLessThan(h.flash.mock.invocationCallOrder[0]!);
+    expect(h.openAt.mock.calls).toEqual([['g-2']]);
     expect(replaceFragment).toHaveBeenCalledWith('g-2');
-  });
-
-  it('CONTROL: a reopening at a place that names nothing opens as before and flashes nothing', async () => {
-    const h = harness();
-    render(frame(h, null));
-    const input = await ready(h);
-    await settled();
     act(() => { input.onLink({ kind: 'relative', path: 'a.md', fragment: 'caf%C3%A9' }); });
-    expect(h.openAt).toHaveBeenCalledWith('café');
-    expect(h.flash).not.toHaveBeenCalled();
-  });
-});
-
-describe('the bridge\'s flash (the one adapter over the library\'s mount)', () => {
-  it('asks the live frame\'s goto with the id alone, and drops an id outside the library\'s fragment grammar', async () => {
-    const goto = vi.fn();
-    const live = { update: vi.fn(), setPrefs: vi.fn(), setAppearance: vi.fn(), destroy: vi.fn(), command: vi.fn(), closeOverlay: vi.fn(), goto, printFigures: vi.fn() };
-    let adapters: HostAdapters | null = null;
-    const mount = vi.fn((_el: HTMLElement, o: { document: RenderInput; adapters: HostAdapters }) => { adapters = o.adapters; return live as unknown as DocFrame; });
-    const store = { getItem: () => null, setItem: () => {}, removeItem: () => {}, key: () => null, length: 0 };
-    const m = await mountReader(document.createElement('div'), {
-      document: { result: { outcome: 'rendered', html: '<p>x</p>', meta: { title: 'T', frontList: null } } },
-      bytes: 100, docKey: 'demo:sec:a/b.md', title: 'b.md', prefs: { theme: 'auto' },
-      onLink: vi.fn(), onHash: vi.fn(), copy: vi.fn(), onReady: vi.fn(), onFallback: vi.fn(), onPlace: vi.fn(),
-    }, {
-      mount: mount as unknown as typeof mountDocFrame, store: () => store,
-      assets: () => Promise.resolve({ guard: 'g', bootstrap: 'b', enhance: 'e', css: 'c' }), mermaid: () => Promise.resolve('M'), e17: 'does-not-hold',
-    });
-    (adapters as HostAdapters | null)!.onReady!();
-    m.flash!('goal-two');
-    expect(goto.mock.lastCall, 'the id alone: no `from`, so the library flashes').toEqual(['goal-two']);
-    for (const bad of ['bad id', 'a/b', 'x#y', 'a'.repeat(257)]) m.flash!(bad);
-    expect(goto, 'an id outside the grammar is dropped, never sent').toHaveBeenCalledTimes(1);
+    expect(h.openAt.mock.lastCall).toEqual(['café']);
   });
 });

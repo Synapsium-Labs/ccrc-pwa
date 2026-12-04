@@ -49,10 +49,6 @@ export const DocLinkContext = createContext<DocLinkContextValue | null>(null);
  *  link. An inert link is a span with no action and does not set it. */
 export const DocInLinkContext = createContext(false);
 
-/** The element whose id is `fragment` (the one id rule, decided in `fragmentMark.ts`, wave 97); named here as well, where the
- *  plain view's links first used it. */
-export { fragmentTarget };
-
 /** Marks, for a moment, the place an arrival at `fragment` names inside `root` (wave 97): the leaf's one actor
  *  (`DocsLeaf.tsx`'s `useArrivalMark`), which owns the mark and its deadline. `null`, the default, has ONE meaning: no Docs leaf
  *  is around this link, and nothing is marked. */
